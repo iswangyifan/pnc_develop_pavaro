@@ -19,7 +19,15 @@ bool Safety::Init(const std::string& proto_config_file_path) {
     return false;
   }
 
-  if (!lat_safety_.Init(proto_config_file_path)) {
+  // if (!lat_safety_.Init(proto_config_file_path)) {
+  //   return false;
+  // }
+
+  if (!locp_.Init(proto_config_file_path)) {
+    return false;
+  }
+
+  if (!eaes_.Init(proto_config_file_path)) {
     return false;
   }
 
@@ -69,7 +77,7 @@ bool Safety::Process(const LocalView& local_view,
     return true;
   }
 
-  // check longitudinal safe
+  // 1. check longitudinal safe
   status = lon_safety_.Process(local_view, safety);
   if (status) {
     AINFO << "lon success ";
@@ -79,12 +87,32 @@ bool Safety::Process(const LocalView& local_view,
     return false;
   }
 
-  // check lateral safe
-  status = lat_safety_.Process(local_view, safety);
+  // 2. check lateral safe
+  // status = lat_safety_.Process(local_view, safety);
+  // if (status) {
+  //   AINFO << "lat success ";
+  // } else {
+  //   AERROR << "CheckLatSafety Failed.";
+  //   safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
+  //   return false;
+  // }
+
+  // 3. Lateral Obstacle Collision Prevention
+  status = locp_.Process(local_view, safety);
   if (status) {
-    AINFO << "lat success ";
+    AINFO << "locp success ";
   } else {
-    AERROR << "CheckLatSafety Failed.";
+    AERROR << "CheckLocp Failed.";
+    safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
+    return false;
+  }
+
+  // 4. Enhanced Automatic Emergency Steering
+  status = eaes_.Process(local_view, safety);
+  if (status) {
+    AINFO << "eAES success ";
+  } else {
+    AERROR << "Check eAES Failed.";
     safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
     return false;
   }

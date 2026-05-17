@@ -222,10 +222,13 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   const double initial_steer_angle =
       !first_frame_ ? pre_steering_angle_ : real_steer_angel_limit;
   if (config_.enable_stop_variable_filter()) {
+    const double stop_filter_target_angle =
+        stop_flg ? initial_steer_angle : steer_angle;
     steer_angle = ApplyStopVariableFilter(
-        steer_angle, initial_steer_angle, stop_flg, use_stop_min_alpha);
+        stop_filter_target_angle, initial_steer_angle, stop_flg,
+        use_stop_min_alpha);
   } else if (stop_flg) {
-      steer_angle = initial_steer_angle;
+    steer_angle = initial_steer_angle;
   }
   if (stop_flg) {
     ADEBUG << "stop_flg triggered, vehicle_speed: "

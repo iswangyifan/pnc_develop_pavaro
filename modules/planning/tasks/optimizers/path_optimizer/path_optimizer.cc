@@ -92,11 +92,11 @@ bool PathOptimizer::OptimizeMultiThread() {
   std::vector<std::future<bool>> results;
   for (int i = 0; i < 2; ++i) {
     auto& optimizer = truck_model_optimizers_[i];
-    optimizer.set_is_replan(frame_->is_replan());
     optimizer.set_weights(optimizer_weights);
     optimizer.SetSpeedInfo(init_speed, cruise_speed);
     optimizer.set_lane_change_status(lane_change_status);
     optimizer.set_internal(internal_);
+    optimizer.set_is_replan(frame_->is_replan(), reference_line.id());
 
     if (internal_->planning_status().has_path_point_to_pass_through()) {
       auto& target = internal_->planning_status().path_point_to_pass_through();
@@ -168,8 +168,10 @@ bool PathOptimizer::OptimizeSequence() {
   double init_speed = reference_line_info_->planning_start_point().v();
   double cruise_speed = reference_line_info_->cruise_speed();
   truck_model_optimizer_.SetSpeedInfo(init_speed, cruise_speed);
-  truck_model_optimizer_.set_is_replan(frame_->is_replan());
   truck_model_optimizer_.set_lane_change_status(lane_change_status);
+  truck_model_optimizer_.set_internal(internal_);
+  truck_model_optimizer_.set_is_replan(
+      frame_->is_replan(), reference_line_info_->reference_line().id());
   
   const auto& reference_line = reference_line_info_->reference_line();
 

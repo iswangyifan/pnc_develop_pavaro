@@ -722,7 +722,7 @@ bool StBoundaryMapper::IgnoreFrontObstaclesInOppositeLane(
       std::fmin(obs_sl_boundary_cur.end_s(), obs_sl_boundary_cur.start_s());
   if (cur_reference_line_info->reference_line().IsOnLane(obs_sl_boundary_cur,
                                                          0.3)) {
-    if (obs_s > ego_end_s + 10.0) {
+    if (obs_s > ego_end_s + 60.0) {
       ADEBUG << "On Opposite Lane, obs_s: " << obs_s
              << ", ego_end_s: " << ego_end_s;
       return true;

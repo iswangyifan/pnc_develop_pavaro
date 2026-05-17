@@ -420,7 +420,7 @@ int PathDecider::AddDestinationStop(
   pnc::SLPoint truck_destination_sl;
   reference_line_info->reference_line().XYToSL(destination,
                                                &truck_destination_sl);
-  const double stop_distance = -10.0;
+  const double stop_distance = -70.0;
   // if (truck_sl.s() > truck_destination_sl.s() + 10.0) {
   //   ADEBUG << "destination is behind truck. SKIP.";
   //   return 0;

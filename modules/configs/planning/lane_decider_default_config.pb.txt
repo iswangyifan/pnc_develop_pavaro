@@ -1,7 +1,7 @@
 curv_radius_thr: 20
 lane_follow_keep_time: {
   highway: 10.0
-  city: 3.0
+  city: 1.0
 }
 lane_change_prepare_keep_time: {
   highway: 2.0
@@ -87,10 +87,6 @@ front_static_obst_time_thr: 9.0
 reference_line_short_for_lane_change_thr: 120.0
 min_obst_dist_front_ego_lane: 20.0
 space_time_headway_prepare: {
-  highway: 2.0
-  city: 1.5
-}
-space_time_headway_lane_change: {
   highway: 1.5
   city: 1.0
 }

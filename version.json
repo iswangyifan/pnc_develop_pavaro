@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8",
+  "version": "0.1.9",
   "project_type": "application",
   "app_name": "pnc",
   "default_feature": "acu-linux-x86_64",
@@ -10,7 +10,7 @@
         "do_artifacts": [
           {
             "base": "pavaro",
-            "version": "0.7.427.9",
+            "version": "0.7.427.10",
             "dest": "apollo"
           },
           {
@@ -52,7 +52,7 @@
         "do_artifacts": [
           {
             "base": "pavaro",
-            "version": "0.7.427.9",
+            "version": "0.7.427.10",
             "dest": "apollo"
           },
           {

@@ -10,6 +10,6 @@ component {
         filesink : true
     }
     sched {
-      group : "pnc"
+      group : "safety"
     }
 }

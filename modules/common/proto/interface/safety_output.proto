@@ -95,6 +95,9 @@ message SafetyOutput {
     optional double occ_warning_distance = 8;
     optional double occ_d_min = 9;
 
+    optional uint64 lat_risk_side = 20; // 风险侧（1:左侧,0:无,2:右侧）
+
+
     optional double reserved_1 = 13;
     optional double reserved_2 = 14;
     optional double reserved_3 = 15;

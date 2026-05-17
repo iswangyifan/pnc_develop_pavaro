@@ -23,16 +23,30 @@ bool ScenarioManager::Init(
   return true;
 }
 
-void ScenarioManager::Update(const Frame& frame) {
-  *frame_ = frame;
+void ScenarioManager::Update(const Frame* frame) {
+  frame_ = frame;
 }
 
 void ScenarioManager::UpdatePlanningInternal(
     const pnc::ScenarioType& scenario_type) {
-  // Update emergency pull over status
   if (scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER) {
     auto* pull_over_status = internal_->mutable_planning_status()
-                                ->mutable_emergency_pull_over_status();
+                                 ->mutable_emergency_pull_over_status();
+    pull_over_status->set_plan_pull_over_path(false);
+  }
+
+  if (frame_ == nullptr) {
+    AERROR << "ScenarioManager frame_ is null, skip UpdatePlanningInternal";
+    return;
+  }
+
+  // Update emergency pull over status
+  const auto hnp_status = frame_->GetHNPStatus();
+  if (hnp_status == pnc::HNPStatus::HNP_OFF ||
+      hnp_status == pnc::HNPStatus::HNP_READY ||
+      hnp_status == pnc::HNPStatus::HNP_REJECT) {
+    auto* pull_over_status = internal_->mutable_planning_status()
+                                 ->mutable_emergency_pull_over_status();
     pull_over_status->set_plan_pull_over_path(false);
   }
 }

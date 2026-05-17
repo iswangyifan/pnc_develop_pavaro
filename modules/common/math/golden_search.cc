@@ -4,13 +4,13 @@
 
 #include "common/math/golden_search.h"
 
-#include <cmath>
-
 namespace deepway {
 namespace pnc {
-double GoldenSearch(const std::function<double(double)> &func,
-                    const double lower_bound, const double upper_bound,
-                    const double tol) {
+double GoldenSearch(
+    const std::function<double(double)>& func,
+    const double lower_bound, 
+    const double upper_bound,
+    const double tol) {
   static constexpr double gr = 1.618033989;
 
   double a = lower_bound;
@@ -20,7 +20,7 @@ double GoldenSearch(const std::function<double(double)> &func,
   double c = b - t;
   double d = a + t;
 
-  while (std::abs(c - d) > tol) {
+  while (std::fabs(c - d) > tol) {
     if (func(c) < func(d)) {
       b = d;
     } else {

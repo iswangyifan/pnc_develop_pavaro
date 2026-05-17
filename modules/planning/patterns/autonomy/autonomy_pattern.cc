@@ -38,6 +38,8 @@ bool AutonomyPattern::Init(
 
 Pattern::Status AutonomyPattern::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory){
+  Update(frame);
+
   internal_->mutable_planning_status()->mutable_platooning_status()
                                       ->set_pattern_type(config_.pattern_type());
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
@@ -138,7 +140,8 @@ Pattern::Status AutonomyPattern::Process(
           !frame->is_near_destination()) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
-                 frame->EmergencyStopByRemote()) {
+                 frame->EmergencyStopByRemote() || !is_current_lane_valid ||
+                 !is_current_ref_line_usable) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
@@ -152,7 +155,8 @@ Pattern::Status AutonomyPattern::Process(
                    FLAGS_enable_vehicle_follow_scenario) {
           scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
         }
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 &&
+                 is_current_lane_valid && is_current_ref_line_usable) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
       }
       break;

@@ -330,7 +330,7 @@ stage_config: {
     }
     space_min_safe_dist: {
       highway: 5.0
-      city: 5.0
+      city: 2.0
     }
     space_predicted_time_prepare: 5.0
     space_predicted_time_lane_change: 5.0
@@ -521,7 +521,7 @@ stage_config: {
     no_need_change_counter_thr: 3
     select_space_failure_counter: 5
     enable_lane_change_speed_decider: true
-    space_hysteresis_buffer: 2.0
+    space_hysteresis_buffer: 1.0
     lane_change_sucess_judge_buffer: 0.3
     front_low_speed_obst_dis_thr: 300.0
     front_low_speed_ratio_level_one: {

@@ -163,6 +163,7 @@ void TruckModelOptimizer::RsetTargetInfo() {
   pass_through_target_theta_error_ = 0.0;
   pass_through_target_index_ = std::numeric_limits<int>::max();
   target_lateral_shift_ = 0.0;
+  last_lane_id_ = reference_line_.id();
 
   // last_lane_change_status_ = lane_change_status_;
 }
@@ -372,6 +373,7 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "init state: " << init_state_;
   TrickLocalizeError();
   last_init_l_ = init_state_(0);
+  last_lane_id_ = reference_line_.id();
 }
 
 void TruckModelOptimizer::TrickLocalizeError() {
@@ -441,6 +443,37 @@ void TruckModelOptimizer::TrickLocalizeError() {
   last_init_l_ = init_state_(0);
 }
 
+void TruckModelOptimizer::CalculateTargetGapLWeightScale() {
+  if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
+    target_gap_scale_ = 1.0;
+    return;
+  }
+
+  if (is_replan_ || is_replan_delacy_) {
+    target_gap_scale_ = 1.0;
+    return;
+  }
+
+  double gap = std::fabs(target_lateral_shift_ - init_state_(0));
+  constexpr double kMaxGap = 0.5;  // scale: 0.2
+  constexpr double kMidGap = 0.2;  // scale: 0.8
+  constexpr double kMinGap = 0.08; // scale: 1.0
+  
+  constexpr double kMinLWeightScale = 0.2;
+  constexpr double kMidLWeightScale = 0.8;
+
+  if (gap < kMinGap + 1e-5) {
+    target_gap_scale_ = 1.0;
+  } else if (gap <= kMidGap + 1e-5) {
+    double scale = (1.0 - kMidLWeightScale) / (kMinGap - kMidGap) * (gap - kMinGap) + 1.0;
+    target_gap_scale_ = std::fmin(1.0, std::fmax(kMidLWeightScale, scale));
+  } else {
+    double scale = (1.0 - kMinLWeightScale) / (kMidGap - kMaxGap) * (gap - kMidGap) + 1.0;
+    target_gap_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, scale));
+    AERROR << "gap, scale, final scale: " << gap << ", " << scale << ", " << target_gap_scale_;
+  }
+}
+
 void TruckModelOptimizer::CalculateLaneChangeLWeightScale() {
   if (lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) {
     lane_change_l_weight_scale_ = 1.0;
@@ -488,6 +521,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         !is_replan_ &&
         !is_replan_delacy_) {
       l_convergence_rate = 1000.0;
+      if (target_gap_scale_ < 1.0 - 1e-5) {
+        l_convergence_rate = 100.0;
+      }
     }
   } else {
     double target_l = target_lateral_shift_;
@@ -499,6 +535,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         !is_replan_ &&
         !is_replan_delacy_) {
       l_convergence_rate = 1000.0;
+      if (target_gap_scale_ < 1.0 - 1e-5) {
+        l_convergence_rate = 100.0;
+      }
     }
   }
   if ((IsRightTurnBeforeADC() || IsLeadVehicleInTurn()) && 
@@ -516,6 +555,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
     if (l_convergence_rate < 100.0) {
       l_convergence_rate = 500.0;
+      if (target_gap_scale_ < 1.0 - 1e-5) {
+        l_convergence_rate = 100.0;
+      }
     }
 
     double target_l = target_lateral_shift_;
@@ -523,6 +565,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         std::fabs(init_theta_error) < 8.0 / 180.0 * M_PI &&
         (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_)) {
       l_convergence_rate = 1000.0;
+      if (target_gap_scale_ < 1.0 - 1e-5) {
+        l_convergence_rate = 100.0;
+      }
     }
 
     ADEBUG << "In right turn, l_convergence_rate: " << l_convergence_rate;
@@ -982,6 +1027,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   CalculateLaneChangeLWeightScale();
   CalculateLaneFollowLWeightScale();
+  CalculateTargetGapLWeightScale();
 
   // dynamics
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
@@ -1000,7 +1046,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   double kappa_limit = kappa_limit_;
   if (IsTurnAround()) {
     l_convergence_rate = 2000.0;
-    kappa_limit = 2.0 * kappa_limit_;
+    // kappa_limit = 2.0 * kappa_limit_;
   }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
@@ -1028,7 +1074,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   int right_trun_index = num_of_knots_;
   if (is_lane_change_right_turn) {
     right_trun_index = DistanceToRightTurn(0.02);
-    kappa_limit = 2.0 * kappa_limit_;
+    // kappa_limit = 2.0 * kappa_limit_;
   }
   
   if (internal_->planning_status().scenario_status().scenario_type() ==
@@ -1042,13 +1088,24 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     if (is_lane_change_right_turn && i >= right_trun_index) {
       tractor_Q_com_(0, 0) = i * 3000.0;
     }
-    tractor_ocp_qps_[i].Q = (tractor_Q_ + tractor_Q_com_) * replan_delacy_scale_ * lane_change_l_weight_scale_ * lane_follow_l_weight_scale_;
+    tractor_ocp_qps_[i].Q = 
+        (tractor_Q_ + tractor_Q_com_) * 
+        replan_delacy_scale_ * 
+        lane_change_l_weight_scale_ * 
+        lane_follow_l_weight_scale_ * 
+        target_gap_scale_;
     tractor_ocp_qps_[i].R = tractor_R_;
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
     tractor_ocp_qps_[i].r = tractor_r_;
     // Note: do not set this cost, which will make part of path deviate from the reference
-    tractor_q_[0] = (-(weights_.l() * l_convergence_rate + i * ratio_com) * target_l_[i]) * replan_delacy_scale_ * lane_change_l_weight_scale_ * lane_follow_l_weight_scale_;
+    tractor_q_[0] = (-(weights_.l() * 
+        l_convergence_rate + i * ratio_com) *
+        target_l_[i]) * 
+        replan_delacy_scale_ * 
+        lane_change_l_weight_scale_ * 
+        lane_follow_l_weight_scale_ * 
+        target_gap_scale_;
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
@@ -1079,238 +1136,244 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   bool is_lane_shift = internal_->planning_status().has_lateral_shift_status() && 
       internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE;
   
-  if ((internal_->planning_status().scenario_status().scenario_type() !=
-           pnc::ScenarioType::PLATOON  && 
-       lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) ||
-      (internal_->planning_status().scenario_status().scenario_type() ==
-           pnc::ScenarioType::PLATOON &&
-       lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) ||
-       is_lane_borrow) {
-    for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
-      std::pair<double, double> bound = 
-          CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
-    
-      tractor_ocp_qps_[i].idxbx = {0, 1, 2};
-      tractor_ocp_qps_[i].lbx = 
-          (Eigen::VectorXd(3) << bound.first,
-                                 -FLAGS_tractor_heading_error_bound,
-                                 -kappa_limit).finished();
-      tractor_ocp_qps_[i].ubx = 
-          (Eigen::VectorXd(3) << bound.second, 
-                                 FLAGS_tractor_heading_error_bound,
-                                 kappa_limit).finished();
-      
-      if (is_lane_change_right_turn && i >= right_trun_index) {
-        tractor_ocp_qps_[i].lbx = 
-          (Eigen::VectorXd(3) << -100.0,
-                                 -FLAGS_tractor_heading_error_bound * 20.0,
-                                 -kappa_limit * 2.0).finished();
-        tractor_ocp_qps_[i].ubx = 
-          (Eigen::VectorXd(3) << 100.0, 
-                                 FLAGS_tractor_heading_error_bound * 20.0,
-                                 kappa_limit * 2.0).finished();
-      }
-    }
+  if (internal_->planning_status().scenario_status().stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE &&
+      IsLeadVehicleInTurn()) {
+    // do not constraints
   } else {
-    for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
-      std::pair<double, double> bound = 
-          CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
-      double l_lb = bound.first;
-      double l_ub = bound.second;
-      Zl_opl_(0, 0) = weights_.target_l_slack();
-      Zu_opl_(0, 0) = weights_.target_l_slack();
-      if (init_state_(0) > 0.0) {
-        l_lb = -0.01;
-        lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-        lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-      } else {
-        l_ub = 0.01;
-        lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-        lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
-      }
 
-      if (is_lane_shift && internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::LEFT) {
-        if (init_state_(0) > internal_->planning_status().lateral_shift_status().distance_m()) {
-          l_lb = internal_->planning_status().lateral_shift_status().distance_m() - 0.01;
-        } else {
-          l_ub = internal_->planning_status().lateral_shift_status().distance_m() + 0.01;
+    if ((internal_->planning_status().scenario_status().scenario_type() !=
+            pnc::ScenarioType::PLATOON  && 
+        lane_change_status_.status() != LaneChangeStatus::LANE_CHANGE) ||
+        (internal_->planning_status().scenario_status().scenario_type() ==
+            pnc::ScenarioType::PLATOON &&
+        lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) ||
+        is_lane_borrow) {
+      for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
+        std::pair<double, double> bound = 
+            CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
+      
+        tractor_ocp_qps_[i].idxbx = {0, 1, 2};
+        tractor_ocp_qps_[i].lbx = 
+            (Eigen::VectorXd(3) << bound.first,
+                                  -FLAGS_tractor_heading_error_bound,
+                                  -kappa_limit).finished();
+        tractor_ocp_qps_[i].ubx = 
+            (Eigen::VectorXd(3) << bound.second, 
+                                  FLAGS_tractor_heading_error_bound,
+                                  kappa_limit).finished();
+        
+        if (is_lane_change_right_turn && i >= right_trun_index) {
+          tractor_ocp_qps_[i].lbx = 
+            (Eigen::VectorXd(3) << -100.0,
+                                  -FLAGS_tractor_heading_error_bound * 20.0,
+                                  -kappa_limit * 2.0).finished();
+          tractor_ocp_qps_[i].ubx = 
+            (Eigen::VectorXd(3) << 100.0, 
+                                  FLAGS_tractor_heading_error_bound * 20.0,
+                                  kappa_limit * 2.0).finished();
         }
       }
-
-      if (is_lane_shift && internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::RIGHT) {
-        if (init_state_(0) > -internal_->planning_status().lateral_shift_status().distance_m()) {
-          l_lb = -internal_->planning_status().lateral_shift_status().distance_m() - 0.01;
+    } else {
+      for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
+        std::pair<double, double> bound = 
+            CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
+        double l_lb = bound.first;
+        double l_ub = bound.second;
+        Zl_opl_(0, 0) = weights_.target_l_slack();
+        Zu_opl_(0, 0) = weights_.target_l_slack();
+        if (init_state_(0) > 0.0) {
+          l_lb = -0.01;
+          lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+          lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
         } else {
-          l_ub = -internal_->planning_status().lateral_shift_status().distance_m() + 0.01;
+          l_ub = 0.01;
+          lls_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+          lus_opl_ = (Eigen::VectorXd(1) << 0.0).finished();
+        }
+
+        if (is_lane_shift && internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::LEFT) {
+          if (init_state_(0) > internal_->planning_status().lateral_shift_status().distance_m()) {
+            l_lb = internal_->planning_status().lateral_shift_status().distance_m() - 0.01;
+          } else {
+            l_ub = internal_->planning_status().lateral_shift_status().distance_m() + 0.01;
+          }
+        }
+
+        if (is_lane_shift && internal_->planning_status().lateral_shift_status().type() == LateralShiftStatus::RIGHT) {
+          if (init_state_(0) > -internal_->planning_status().lateral_shift_status().distance_m()) {
+            l_lb = -internal_->planning_status().lateral_shift_status().distance_m() - 0.01;
+          } else {
+            l_ub = -internal_->planning_status().lateral_shift_status().distance_m() + 0.01;
+          }
+        }
+      
+        tractor_ocp_qps_[i].Zl = Zl_opl_;
+        tractor_ocp_qps_[i].Zu = Zu_opl_;
+        tractor_ocp_qps_[i].zl = zl_opl_; 
+        tractor_ocp_qps_[i].zu = zu_opl_;
+        tractor_ocp_qps_[i].idxs = {0};
+        tractor_ocp_qps_[i].lls = lls_opl_;
+        tractor_ocp_qps_[i].lus = lus_opl_;
+
+      
+        tractor_ocp_qps_[i].idxbx = {0, 1, 2};
+        tractor_ocp_qps_[i].lbx = 
+            (Eigen::VectorXd(3) << l_lb, 
+                                  -FLAGS_tractor_heading_error_bound,
+                                  -kappa_limit).finished();
+        tractor_ocp_qps_[i].ubx = 
+            (Eigen::VectorXd(3) << l_ub, 
+                                  FLAGS_tractor_heading_error_bound,
+                                  kappa_limit).finished();
+
+        if (is_lane_change_right_turn && i >= right_trun_index) {
+          tractor_ocp_qps_[i].lbx = 
+            (Eigen::VectorXd(3) << -100.0,
+                                  -FLAGS_tractor_heading_error_bound * 20.0,
+                                  -kappa_limit * 2.0).finished();
+          tractor_ocp_qps_[i].ubx = 
+            (Eigen::VectorXd(3) << 100.0, 
+                                  FLAGS_tractor_heading_error_bound * 20.0,
+                                  kappa_limit * 2.0).finished();
         }
       }
-    
-      tractor_ocp_qps_[i].Zl = Zl_opl_;
-      tractor_ocp_qps_[i].Zu = Zu_opl_;
-      tractor_ocp_qps_[i].zl = zl_opl_; 
-      tractor_ocp_qps_[i].zu = zu_opl_;
-      tractor_ocp_qps_[i].idxs = {0};
-      tractor_ocp_qps_[i].lls = lls_opl_;
-      tractor_ocp_qps_[i].lus = lus_opl_;
+    }
 
-    
+    for (int i = pass_through_target_index_; i < num_of_knots_; ++i) {
+      tractor_ocp_qps_[i].Zl = Zl_;
+      tractor_ocp_qps_[i].Zu = Zu_;
+      tractor_ocp_qps_[i].zl = zl_; 
+      tractor_ocp_qps_[i].zu = zu_;
+      tractor_ocp_qps_[i].idxs = {0, 1};
+      tractor_ocp_qps_[i].lls = lls_;
+      tractor_ocp_qps_[i].lus = lus_;
+
       tractor_ocp_qps_[i].idxbx = {0, 1, 2};
       tractor_ocp_qps_[i].lbx = 
-          (Eigen::VectorXd(3) << l_lb, 
-                                 -FLAGS_tractor_heading_error_bound,
-                                 -kappa_limit).finished();
+          (Eigen::VectorXd(3) << pass_through_target_l_, 
+                                pass_through_target_theta_error_,
+                                -kappa_limit).finished();
       tractor_ocp_qps_[i].ubx = 
-          (Eigen::VectorXd(3) << l_ub, 
-                                 FLAGS_tractor_heading_error_bound,
-                                 kappa_limit).finished();
-
-      if (is_lane_change_right_turn && i >= right_trun_index) {
-        tractor_ocp_qps_[i].lbx = 
-          (Eigen::VectorXd(3) << -100.0,
-                                 -FLAGS_tractor_heading_error_bound * 20.0,
-                                 -kappa_limit * 2.0).finished();
-        tractor_ocp_qps_[i].ubx = 
-          (Eigen::VectorXd(3) << 100.0, 
-                                 FLAGS_tractor_heading_error_bound * 20.0,
-                                 kappa_limit * 2.0).finished();
-      }
+          (Eigen::VectorXd(3) << pass_through_target_l_, 
+                                pass_through_target_theta_error_,
+                                kappa_limit).finished();
     }
-  }
-
-  for (int i = pass_through_target_index_; i < num_of_knots_; ++i) {
-    tractor_ocp_qps_[i].Zl = Zl_;
-    tractor_ocp_qps_[i].Zu = Zu_;
-    tractor_ocp_qps_[i].zl = zl_; 
-    tractor_ocp_qps_[i].zu = zu_;
-    tractor_ocp_qps_[i].idxs = {0, 1};
-    tractor_ocp_qps_[i].lls = lls_;
-    tractor_ocp_qps_[i].lus = lus_;
-
-    tractor_ocp_qps_[i].idxbx = {0, 1, 2};
-    tractor_ocp_qps_[i].lbx = 
-        (Eigen::VectorXd(3) << pass_through_target_l_, 
-                               pass_through_target_theta_error_,
-                               -kappa_limit).finished();
-    tractor_ocp_qps_[i].ubx = 
-        (Eigen::VectorXd(3) << pass_through_target_l_, 
-                               pass_through_target_theta_error_,
-                               kappa_limit).finished();
-  }
-  
-  // dkappa limit is error !!!
-  // negative_kl = (Eigen::VectorXd(1) << -dkappa_limit_).finished();
-  // positive_kl = (Eigen::VectorXd(1) << dkappa_limit_).finished();
-  // for (int i = 0; i < num_of_knots_ - 1; ++i) {
-  //   double delta_s = index_delta_s_map_.find(i + 1)->second;
-  //   tractor_ocp_qps_[i].idxbu = {0};
-  //   tractor_ocp_qps_[i].lbu = negative_kl * delta_s;
-  //   tractor_ocp_qps_[i].ubu = positive_kl * delta_s;
-  // }
-  // general constraints
-  // front corner and front alex of Tractor
-  const double wheel_base_tractor = truck_config_.tractor_config().wheel_base();
-  const double foh_tractor = truck_config_.tractor_config().wheel_base() + 
-      truck_config_.tractor_config().front_overhang_length();
-  const double roh_tractor = -truck_config_.tractor_config().back_overhang_length();
-  
-  if (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) {
-    for (int i = 1; i < num_of_knots_; ++i) {
-      // double distance_to_turn;
-      // reference_line_.DistanceToTurn(reference_points_[i].s(), 
-      //                                &distance_to_turn);
-      // if (std::fabs(distance_to_turn) < 1.0) {
-      //   continue;
-      // }
-      // tractor tire position constraints, in lane and no collision
-      // double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
-      // auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
-      // auto bound1 = CalculateBoundByS(path_boundary_->lane_boundary(), s_hat1);
-
-      // tractor_C_lane_ << patial1.l, patial1.theta, 0.0;
-      // tractor_lg_lane_ << bound1.first - patial1.constant;
-      // tractor_ug_lane_ << bound1.second - patial1.constant;
-      // tractor_ocp_qps_[i].C = tractor_C_lane_;
-      // tractor_ocp_qps_[i].D = tractor_D_lane_;
-      // tractor_ocp_qps_[i].lg = tractor_lg_lane_;
-      // tractor_ocp_qps_[i].ug = tractor_ug_lane_;
-
-      if (!is_lane_change_right_turn || (is_lane_change_right_turn && i < right_trun_index)) {
-        double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
-        auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
-        auto bound1 = CalculateBoundByS(path_boundary_->lane_boundary(), s_hat1);
-
-        tractor_C_lane_ << patial1.l, patial1.theta, 0.0;
-        tractor_lg_lane_ << bound1.first - patial1.constant;
-        tractor_ug_lane_ << bound1.second - patial1.constant;
-        tractor_ocp_qps_[i].C = tractor_C_lane_;
-        tractor_ocp_qps_[i].D = tractor_D_lane_;
-        tractor_ocp_qps_[i].lg = tractor_lg_lane_;
-        tractor_ocp_qps_[i].ug = tractor_ug_lane_;
-      } 
-    }
-  } else {
-    for (int i = 1; i < num_of_knots_; ++i) {
-      // double distance_to_turn;
-      // reference_line_.DistanceToTurn(reference_points_[i].s(), 
-      //                                &distance_to_turn);
-      // if (std::fabs(distance_to_turn) < 1.0) {
-      //   continue;
-      // }
-      // tractor tire position constraints, in lane and no collision
-      // double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
-      // auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
-      // auto bound1 = CalculateBoundByS(path_boundary_->path_boundary(), s_hat1);
     
-      // // tractor corner position constraints, no collision
-      // double s_hat2 = CalculateTractorStationByInIndex(i, foh_tractor);
-      // auto patial2 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_CORNER);
-      // auto bound2 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat2);
+    // dkappa limit is error !!!
+    // negative_kl = (Eigen::VectorXd(1) << -dkappa_limit_).finished();
+    // positive_kl = (Eigen::VectorXd(1) << dkappa_limit_).finished();
+    // for (int i = 0; i < num_of_knots_ - 1; ++i) {
+    //   double delta_s = index_delta_s_map_.find(i + 1)->second;
+    //   tractor_ocp_qps_[i].idxbu = {0};
+    //   tractor_ocp_qps_[i].lbu = negative_kl * delta_s;
+    //   tractor_ocp_qps_[i].ubu = positive_kl * delta_s;
+    // }
+    // general constraints
+    // front corner and front alex of Tractor
+    const double wheel_base_tractor = truck_config_.tractor_config().wheel_base();
+    const double foh_tractor = truck_config_.tractor_config().wheel_base() + 
+        truck_config_.tractor_config().front_overhang_length();
+    const double roh_tractor = -truck_config_.tractor_config().back_overhang_length();
+    
+    if (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) {
+      for (int i = 1; i < num_of_knots_; ++i) {
+        // double distance_to_turn;
+        // reference_line_.DistanceToTurn(reference_points_[i].s(), 
+        //                                &distance_to_turn);
+        // if (std::fabs(distance_to_turn) < 1.0) {
+        //   continue;
+        // }
+        // tractor tire position constraints, in lane and no collision
+        // double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
+        // auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
+        // auto bound1 = CalculateBoundByS(path_boundary_->lane_boundary(), s_hat1);
 
-      // double s_hat3 = CalculateTractorStationByInIndex(i, roh_tractor);
-      // auto patial3 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::REAR_CORNER);
-      // auto bound3 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat3);
+        // tractor_C_lane_ << patial1.l, patial1.theta, 0.0;
+        // tractor_lg_lane_ << bound1.first - patial1.constant;
+        // tractor_ug_lane_ << bound1.second - patial1.constant;
+        // tractor_ocp_qps_[i].C = tractor_C_lane_;
+        // tractor_ocp_qps_[i].D = tractor_D_lane_;
+        // tractor_ocp_qps_[i].lg = tractor_lg_lane_;
+        // tractor_ocp_qps_[i].ug = tractor_ug_lane_;
 
-      // tractor_C_ << patial1.l, patial1.theta, 0.0,
-      //               patial2.l, patial2.theta, 0.0,
-      //               patial3.l, patial3.theta, 0.0;
-      // tractor_lg_ << bound1.first - patial1.constant,
-      //                bound2.first - patial2.constant,
-      //                bound3.first - patial3.constant;
-      // tractor_ug_ << bound1.second - patial1.constant,
-      //                bound2.second - patial2.constant,
-      //                bound3.second - patial3.constant;
-      // tractor_ocp_qps_[i].C = tractor_C_;
-      // tractor_ocp_qps_[i].D = tractor_D_;
-      // tractor_ocp_qps_[i].lg = tractor_lg_;
-      // tractor_ocp_qps_[i].ug = tractor_ug_;
+        if (!is_lane_change_right_turn || (is_lane_change_right_turn && i < right_trun_index)) {
+          double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
+          auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
+          auto bound1 = CalculateBoundByS(path_boundary_->lane_boundary(), s_hat1);
 
-      if (!is_lane_change_right_turn || (is_lane_change_right_turn && i < right_trun_index)) {
-        double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
-        auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
-        auto bound1 = CalculateBoundByS(path_boundary_->path_boundary(), s_hat1);
+          tractor_C_lane_ << patial1.l, patial1.theta, 0.0;
+          tractor_lg_lane_ << bound1.first - patial1.constant;
+          tractor_ug_lane_ << bound1.second - patial1.constant;
+          tractor_ocp_qps_[i].C = tractor_C_lane_;
+          tractor_ocp_qps_[i].D = tractor_D_lane_;
+          tractor_ocp_qps_[i].lg = tractor_lg_lane_;
+          tractor_ocp_qps_[i].ug = tractor_ug_lane_;
+        } 
+      }
+    } else {
+      for (int i = 1; i < num_of_knots_; ++i) {
+        // double distance_to_turn;
+        // reference_line_.DistanceToTurn(reference_points_[i].s(), 
+        //                                &distance_to_turn);
+        // if (std::fabs(distance_to_turn) < 1.0) {
+        //   continue;
+        // }
+        // tractor tire position constraints, in lane and no collision
+        // double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
+        // auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
+        // auto bound1 = CalculateBoundByS(path_boundary_->path_boundary(), s_hat1);
       
-        // tractor corner position constraints, no collision
-        double s_hat2 = CalculateTractorStationByInIndex(i, foh_tractor);
-        auto patial2 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_CORNER);
-        auto bound2 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat2);
+        // // tractor corner position constraints, no collision
+        // double s_hat2 = CalculateTractorStationByInIndex(i, foh_tractor);
+        // auto patial2 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_CORNER);
+        // auto bound2 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat2);
 
-        double s_hat3 = CalculateTractorStationByInIndex(i, roh_tractor);
-        auto patial3 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::REAR_CORNER);
-        auto bound3 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat3);
+        // double s_hat3 = CalculateTractorStationByInIndex(i, roh_tractor);
+        // auto patial3 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::REAR_CORNER);
+        // auto bound3 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat3);
 
-        tractor_C_ << patial1.l, patial1.theta, 0.0,
-                      patial2.l, patial2.theta, 0.0,
-                      patial3.l, patial3.theta, 0.0;
-        tractor_lg_ << bound1.first - patial1.constant,
-                      bound2.first - patial2.constant,
-                      bound3.first - patial3.constant;
-        tractor_ug_ << bound1.second - patial1.constant,
-                      bound2.second - patial2.constant,
-                      bound3.second - patial3.constant;
-        tractor_ocp_qps_[i].C = tractor_C_;
-        tractor_ocp_qps_[i].D = tractor_D_;
-        tractor_ocp_qps_[i].lg = tractor_lg_;
-        tractor_ocp_qps_[i].ug = tractor_ug_;
+        // tractor_C_ << patial1.l, patial1.theta, 0.0,
+        //               patial2.l, patial2.theta, 0.0,
+        //               patial3.l, patial3.theta, 0.0;
+        // tractor_lg_ << bound1.first - patial1.constant,
+        //                bound2.first - patial2.constant,
+        //                bound3.first - patial3.constant;
+        // tractor_ug_ << bound1.second - patial1.constant,
+        //                bound2.second - patial2.constant,
+        //                bound3.second - patial3.constant;
+        // tractor_ocp_qps_[i].C = tractor_C_;
+        // tractor_ocp_qps_[i].D = tractor_D_;
+        // tractor_ocp_qps_[i].lg = tractor_lg_;
+        // tractor_ocp_qps_[i].ug = tractor_ug_;
+
+        if (!is_lane_change_right_turn || (is_lane_change_right_turn && i < right_trun_index)) {
+          double s_hat1 = CalculateTractorStationByInIndex(i, wheel_base_tractor);
+          auto patial1 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_AXLE);
+          auto bound1 = CalculateBoundByS(path_boundary_->path_boundary(), s_hat1);
+        
+          // tractor corner position constraints, no collision
+          double s_hat2 = CalculateTractorStationByInIndex(i, foh_tractor);
+          auto patial2 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::FRONT_CORNER);
+          auto bound2 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat2);
+
+          double s_hat3 = CalculateTractorStationByInIndex(i, roh_tractor);
+          auto patial3 = CalculateTractorEdgeLaterOffsetCoeff(i, CornerType::REAR_CORNER);
+          auto bound3 = CalculateBoundByS(path_boundary_->obstacle_boundary(), s_hat3);
+
+          tractor_C_ << patial1.l, patial1.theta, 0.0,
+                        patial2.l, patial2.theta, 0.0,
+                        patial3.l, patial3.theta, 0.0;
+          tractor_lg_ << bound1.first - patial1.constant,
+                        bound2.first - patial2.constant,
+                        bound3.first - patial3.constant;
+          tractor_ug_ << bound1.second - patial1.constant,
+                        bound2.second - patial2.constant,
+                        bound3.second - patial3.constant;
+          tractor_ocp_qps_[i].C = tractor_C_;
+          tractor_ocp_qps_[i].D = tractor_D_;
+          tractor_ocp_qps_[i].lg = tractor_lg_;
+          tractor_ocp_qps_[i].ug = tractor_ug_;
+        }
       }
     }
   }

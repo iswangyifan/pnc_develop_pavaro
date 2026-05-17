@@ -18,3 +18,13 @@ enable_check_occ_safety: true
 emergency_brake_required: false
 imminent_brake_cmd: 0.0
 decelerate_isvalid: false
+enable_locp_function: true
+emergency_steering_required: false
+steering: 0
+steering_isvalid: false
+steering_rate: 200
+active_max_base_sec: 15
+locp_min_vehicle_speed: 30
+locp_max_vehicle_speed: 90
+hold_duration_sec: 0.4
+recover_max_sec: 1.2

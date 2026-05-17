@@ -110,6 +110,10 @@ bool DebugTool::Init(const std::string& mode) {
         _node->CreatePublisher<visualization_msgs::msg::Marker>(
             "/debug_tool/viz/routing");
 
+    occ_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/occ_detection");
+
     clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
 
     pub_prediction_debug_marker_ =
@@ -204,6 +208,12 @@ bool DebugTool::Init(const std::string& mode) {
             std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
                       std::placeholders::_1));
 
+    occ_info_sub_ = 
+        _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
+            "/perception/em/occ_points",
+            std::bind(&DebugTool::OccInfoCallback, this,
+                      std::placeholders::_1));
+
     // prls
     prls_sub_ = _node->CreateSubscriber<
         perception_em_msgs::msg::PredictionReferenceLines>(
@@ -291,11 +301,17 @@ void DebugTool::InitParam() {
   publish_clock_ = config.publish_clock();
   gflag_config_file_path = _node->config() + config.gflag_config_file_path();
   use_rviz_sh_ = config.use_rviz_sh();
+  enable_em_obstalces_ = config.enable_em_obstalces();
+  enable_em_lane_ = config.enable_em_lane();
+  enable_prediction_ = config.enable_prediction();
+  enable_lead_vehicle_ = config.enable_lead_vehicle();
   bool use_sim_time = config.use_sim_time();
   AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
     << gflag_config_file_path << ", publish_clock_: " << publish_clock_
     << ", control_mode_: " << control_mode_ << ", use_rviz_sh: "
-    << use_rviz_sh_ << ", use sim time: " << use_sim_time;
+    << use_rviz_sh_ << ", use sim time: " << use_sim_time << ", enable_em_obstalces: "
+    << enable_em_obstalces_ << ", enable_em_lane: " << enable_em_lane_
+    << ", enable_prediction: " << enable_prediction_ << ", enable_lead_vehicle: " << enable_lead_vehicle_; 
     // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   FLAGS_truck_config_file = truck_config_file;
@@ -382,7 +398,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     pub_debug_marker_->Publish(marker_array);
   }
   
-  if (now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_em_obstalces_ && now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -394,7 +410,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     em_object_marker_pub_->Publish(marker_array);
   }
 
-  if (now - last_em_lanes_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_em_lane_ && now - last_em_lanes_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -406,7 +422,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     em_lanes_marker_pub_->Publish(marker_array);
   }
 
-  if (now - last_prediction_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_prediction_ && now - last_prediction_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -418,7 +434,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     pred_traj_marker_pub_->Publish(marker_array);
   }
 
-  if (now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (enable_lead_vehicle_ && now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -4152,6 +4168,61 @@ void DebugTool::PublishSafetyMonitorOverlayText() {
 
   safety_monitor_overlay_pub_->Publish(safety_overlay_msg);
 
+}
+
+void DebugTool::OccInfoCallback(
+    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
+  if (!occ_detection_) {
+    occ_detection_ = std::make_unique<perception_em_msgs::msg::TrailerDetection>(*msg);
+  } else {
+    *occ_detection_ = *msg;
+  }
+ 
+  AINFO << "OccInfoCallback. ";
+  PublishOccPointClouds();
+}
+
+void DebugTool::PublishOccPointClouds() {
+  // auto timer = occ_detection_->header.timestamp_sec;
+
+  auto debug_marker = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker clear_marker;
+  clear_marker.set_action(visualization_msgs::msg::Marker::DELETEALL);
+  debug_marker->add_markers()->CopyFrom(clear_marker);
+
+  if (occ_detection_->body_pts_size()) {
+    visualization_msgs::msg::Marker occ_marker;
+    occ_marker.mutable_header()->set_frame_id("vehicle");
+    occ_marker.set_ns("occ_points");
+    occ_marker.set_type(visualization_msgs::msg::Marker::POINTS);
+    occ_marker.set_action(visualization_msgs::msg::Marker::ADD);
+
+    if (debug_marker->markers_size() == 0) {
+      occ_marker.set_id(0);
+    } else {
+      occ_marker.set_id(debug_marker->markers_size());
+    }
+
+    occ_marker.mutable_scale()->set_x(0.2);
+    occ_marker.mutable_scale()->set_y(0.2);
+    occ_marker.mutable_scale()->set_z(0.1);
+
+    occ_marker.mutable_color()->set_r(0.0f);
+    occ_marker.mutable_color()->set_g(1.0f);
+    occ_marker.mutable_color()->set_b(0.0f);
+    occ_marker.mutable_color()->set_a(1.0);
+
+    for (const auto& point : occ_detection_->body_pts()) {
+      geometry_msgs::msg::Point* pt = occ_marker.add_points();
+      pt->set_x(point.x());
+      pt->set_y(point.y());
+    }
+
+    debug_marker->add_markers()->CopyFrom(occ_marker);
+  }
+
+  AINFO << "pub occ points.";
+  occ_marker_pub_->Publish(debug_marker);
 }
 
 }  // namespace planning

@@ -287,6 +287,9 @@ class DebugTool : public apollo::os::computing::Component<> {
   void SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
   void PublishSafetyControlOverlayText();
   void PublishSafetyMonitorOverlayText();
+  void OccInfoCallback(
+      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
+  void PublishOccPointClouds();
 
  private:
   //rclcpp::TimerBase::SharedPtr marker_timer_;
@@ -319,6 +322,7 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Subscriber<routing_msgs::msg::RoutingInfo>> routing_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> ref_lines_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> origin_ref_lines_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> occ_info_sub_;
 
  // prls
   std::shared_ptr<apollo::os::computing::Subscriber<
@@ -368,11 +372,13 @@ class DebugTool : public apollo::os::computing::Component<> {
       safety_control_overlay_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
       safety_monitor_overlay_pub_;
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> occ_marker_pub_;
 
 
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
   std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;
   std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_monitor_ = nullptr;
+  std::unique_ptr<perception_em_msgs::msg::TrailerDetection> occ_detection_ = nullptr;
 
   bool figure_has_opened = false;
   int row_num = 0;
@@ -478,6 +484,10 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::atomic<double> last_control_timestamp_{0.0};
 
   bool use_rviz_sh_ = false;
+  bool enable_em_obstalces_ = true;
+  bool enable_em_lane_ = true;
+  bool enable_prediction_ = true;
+  bool enable_lead_vehicle_ = true;
 };
 
 inline std::string ToObsTypeString(int val) {

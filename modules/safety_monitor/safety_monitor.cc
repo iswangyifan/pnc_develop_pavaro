@@ -93,13 +93,13 @@ bool SafetyMonitor::Process(const LocalView& local_view,
     safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
   }
 
- // 3. check insufficient braking capacity
+  // 3. check insufficient braking capacity
   if (!CheckInsufficientBrakingCapacity(safety)) {
     AERROR << "CheckInsufficientBrakingCapacity Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_INSUFFICIENT_BRAKING_ERROR);
   }
 
-    // 2.1 check vehicle drifting risk
+  // 2.1 check vehicle drifting risk
   if (!CheckVehicleDriftingCondition(safety)) {
     AERROR << "CheckVehicleDriftingCondition Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
@@ -351,6 +351,18 @@ bool SafetyMonitor::CheckOccPlanningTrajectory(
     return true;
   }
 
+  auto control_command = local_view_.control_command;
+
+  if (!control_command->has_header()) {
+    safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_CONTROL_CMD_ERROR);
+    return true;
+  }
+  bool vehicle_in_toll_station = false;  // read from map
+  if (control_command->decelerate() > config_.control_cmd_dec_threshold() &&
+      !vehicle_in_toll_station) {
+    return true;
+  }
+
   double ego_speed = pnc::TruckStateProvider::speed();
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
     AINFO << "vehicle speed too high. ";
@@ -411,7 +423,8 @@ bool SafetyMonitor::CheckOccPlanningTrajectory(
     for (auto occ_point : occ_points) {
       if (occ_point.x() < config_.occ_point_x_threshold() ||
           std::fabs(occ_point.y()) > config_.occ_point_y_threshold()) {
-        AINFO << "ignore occ points, x: " << occ_point.x();
+        AINFO << "ignore occ points, x: " << occ_point.x()
+              << " , y: " << occ_point.y();
         continue;
       }
 
@@ -515,9 +528,8 @@ bool SafetyMonitor::CheckInsufficientBrakingCapacity(
   // control_mass = 500000;
 
   // double ebs_mass = FLAGS_ebs_mass_for_test;
-  double ebs_mass = local_view_.chassis_info->vehicle_body_info().vehicle_mass_kg();
-
-
+  double ebs_mass =
+      local_view_.chassis_info->vehicle_body_info().vehicle_mass_kg();
 
   AINFO << "control vehicle mass : " << control_mass
         << "ebs vehicle mass : " << ebs_mass;
@@ -738,7 +750,8 @@ bool SafetyMonitor::CheckVehicleRolloverCondition(
   debug->set_vehicle_rollover_timer(vehicle_rollover_timer_);
 
   if (vehicle_rollover_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
-      config_.vehicle_rollover_timer()  || FLAGS_vehicle_rollover_test) {
+          config_.vehicle_rollover_timer() ||
+      FLAGS_vehicle_rollover_test) {
     AERROR << "vehicle rollover risk.";
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_ROLLOVER_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
@@ -768,7 +781,8 @@ bool SafetyMonitor::CheckVehicleDriftingCondition(
   }
   double vehicle_lat_acceleration =
       local_view_.localization->linear_acceleration().y();
-  if (std::fabs(vehicle_lat_acceleration) < 3.0 && !FLAGS_vehicle_drifting_test) {
+  if (std::fabs(vehicle_lat_acceleration) < 3.0 &&
+      !FLAGS_vehicle_drifting_test) {
     AINFO << "disable check vehicle drifting by ay: "
           << vehicle_lat_acceleration;
     return true;
@@ -811,7 +825,8 @@ bool SafetyMonitor::CheckVehicleDriftingCondition(
   debug->set_vehicle_drifting_timer(vehicle_drifting_timer_);
 
   if (vehicle_drifting_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
-      config_.vehicle_drifting_timer()  || FLAGS_vehicle_drifting_test) {
+          config_.vehicle_drifting_timer() ||
+      FLAGS_vehicle_drifting_test) {
     AERROR << "vehicle drifting risk.";
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);

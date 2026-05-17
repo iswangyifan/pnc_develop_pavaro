@@ -141,7 +141,7 @@ bool LonController::ComputeControlCommand(
 
   // 位置控制补偿
   double station_error = debug->mpc_s_error();
-  double station_dead_threshold = 0.5;
+  double station_dead_threshold = 1.0;
   if (fabs(station_error) <= station_dead_threshold) {
     station_error = 0.0;
   } else {
@@ -157,7 +157,7 @@ bool LonController::ComputeControlCommand(
   ADEBUG << "a_staion_comp: " << a_staion_comp;
 
   double target_weight_station = 1.0;
-  if (acceleration_feedforward >= 0.1) {
+  if (acceleration_feedforward >= 0) {
     target_weight_station = 0.0;
   } else {
     target_weight_station = 1.0;
@@ -184,7 +184,7 @@ bool LonController::ComputeControlCommand(
   ADEBUG << "a_speed_comp: " << a_speed_comp;
 
   double target_weight_speed = 1.0;
-  if (acceleration_feedforward >= 0.1) {
+  if (acceleration_feedforward >= 0) {
     target_weight_speed = 0.0;
   } else {
     target_weight_speed = 1.0;

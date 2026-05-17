@@ -17,6 +17,8 @@ DECLARE_double(obstacle_msg_delay_threshold);
 DECLARE_bool(test_condition_flg);
 DECLARE_double(longitudinal_distance_buffer_for_test);
 
+
+
 }  // namespace safety
 }  // namespace deepway
 

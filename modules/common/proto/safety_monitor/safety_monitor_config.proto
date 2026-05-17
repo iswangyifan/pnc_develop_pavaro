@@ -39,4 +39,7 @@ message SafetyMonitorConfig {
   optional bool enable_check_vehicle_drifting = 27;
   optional bool enable_check_insufficient_braking = 28;
   optional bool enable_check_slippery_road = 29;
+
+  optional double control_cmd_dec_threshold = 30;
+
 }

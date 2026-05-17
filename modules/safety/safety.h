@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "common/local_view.h"
+#include "eaes_controller.h"
+#include "elk_controller.h"
 #include "lat_safety.h"
+#include "locp_controller.h"
 #include "lon_safety.h"
 #include "safety_config.pb.h"
 #include "safety_output.pb.h"
@@ -41,7 +44,11 @@ class Safety {
   LocalView local_view_;
 
   LonSafety lon_safety_;
-  LonSafety lat_safety_;
+  // LatSafety lat_safety_;
+  // ElkController elk_;
+
+  LocpController locp_;
+  EaesController eaes_;
 
   pnc::SafetyOutput::RiskLevel last_risk_level_ = pnc::SafetyOutput::NO_RISK;
   // pnc::SafetyOutput::RiskType last_risk_type_ =

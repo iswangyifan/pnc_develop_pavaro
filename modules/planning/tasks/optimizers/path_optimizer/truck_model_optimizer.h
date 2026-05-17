@@ -72,13 +72,20 @@ class TruckModelOptimizer {
 
   void SetPassThroughTarget(const double x, const double y, const double theta);
 
-  void set_is_replan(const bool is_replan) {
+  void set_is_replan(
+      const bool is_replan,
+      const std::string& lane_id) {
     is_replan_ = is_replan;
-    if (is_replan_) {
+    bool replan = is_replan_ || 
+        (internal_->planning_status().lane_change_status().status() 
+             == LaneChangeStatus::LANE_FOLLOW &&
+         lane_id != reference_line_.id());
+
+    if (replan) {
       replan_start_time_ = pnc::Time::NowInSeconds();
     }
 
-    if (!is_replan_ &&
+    if (!replan &&
         pnc::Time::NowInSeconds() - replan_start_time_ > miscellaneous_.replan_delay_time()) {
       is_replan_delacy_ = false;
       replan_delacy_scale_ = 1.0;
@@ -203,6 +210,8 @@ class TruckModelOptimizer {
 
   void CalculateLaneFollowLWeightScale();
 
+  void CalculateTargetGapLWeightScale();
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -219,6 +228,13 @@ class TruckModelOptimizer {
   double replan_start_time_ = pnc::Time::NowInSeconds();
   double replan_delacy_scale_ = 1.0;
   bool is_replan_delacy_ = false;
+  
+  double shift_start_time_ = pnc::Time::NowInSeconds();
+  double shift_end_time_ = pnc::Time::NowInSeconds();
+  LateralShiftStatus::Type last_shift_type_ = LateralShiftStatus::NONE;
+  double shift_delacy_scale_ = 1.0;
+  bool is_shift_delacy_ = false;
+  double target_gap_scale_ = 1.0;
 
   double half_width_ = 1.25;
   double init_speed_ = 0.0;

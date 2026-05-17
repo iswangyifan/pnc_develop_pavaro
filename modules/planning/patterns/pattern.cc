@@ -27,7 +27,7 @@ bool Pattern::Init(
 Pattern::Status Pattern::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   (void)adc_trajectory;
-  ScenarioManager::Update(*frame);
+  ScenarioManager::Update(frame);
   return Pattern::Status::FINISHED;
 }
 

@@ -15,5 +15,6 @@ DEFINE_double(obstacle_msg_delay_threshold, 0.2,
 DEFINE_bool(test_condition_flg, false, "test condition or not .");
 DEFINE_double(longitudinal_distance_buffer_for_test, 0.0, "lon test buffer");
 
+
 }  // namespace safety
 }  // namespace deepway

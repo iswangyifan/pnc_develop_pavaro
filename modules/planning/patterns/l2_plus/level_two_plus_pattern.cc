@@ -39,6 +39,8 @@ bool LevelTwoPlusPattern::Init(std::shared_ptr<PlanningInternal>& internal) {
 
 Pattern::Status LevelTwoPlusPattern::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
+  Update(frame);
+
   internal_->mutable_planning_status()
       ->mutable_level_two_plus_status()
       ->set_pattern_type(config_.pattern_type());

@@ -205,8 +205,8 @@ void GearBoxInfoConversion(
     GearBoxInfo* const proto_ptr) {
   HeaderConversion(msg.common_header(), proto_ptr->mutable_header());
 
-  if (msg.gearbox_command() < 0 || msg.gearbox_command() > 4) {
-    AERROR << "msg.gearbox_command is out of range!";
+  if (msg.gearbox_command() > 4 || msg.gearbox_command() < 0) {
+    //AERROR << "msg.gearbox_command is out of range!";
   } else {
     proto_ptr->set_gearbox_command(
         static_cast<GearPosition>(msg.gearbox_command()));

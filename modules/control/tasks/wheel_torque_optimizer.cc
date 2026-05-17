@@ -327,16 +327,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // ADEBUG << "limit_second_start: " << limit_second_start;
   // ADEBUG << "path_remain_: " << path_remain_;
 
-  // if (trajectory_message_->replan_reason() == "lane_break" &&
-  //      trajectory_message_->is_replan()) {
-  //       if (pnc::TruckStateProvider::speed() < 0.3) {
-  //         acceleration_cmd = -2.0;
-  //       } else if (pnc::TruckStateProvider::speed() < 0.5) {
-  //         acceleration_cmd = -1.0;
-  //       }   
-  //   // debug->set_acc_after_phase_two(acceleration_cmd);
-  //   // ADEBUG << "enter phase_two_path_threshold, acc: " << acceleration_cmd;
-  // }
+  if (trajectory_message_->replan_reason() == "lane_break" &&
+      trajectory_message_->is_replan()) {
+    is_in_lane_break_hold_mode_ = true;
+
+    if (pnc::TruckStateProvider::speed() < 0.3) {
+      acceleration_cmd = -2.0;
+    } else if (pnc::TruckStateProvider::speed() < 0.5) {
+      acceleration_cmd = -1.0;
+    }
+
+    ADEBUG << "LaneBreak Logic: Applying brake with acc_cmd: "
+           << acceleration_cmd;
+  }
+  cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
+      local_view.trajectory->vehicle_body_control().temporary_stop_request());
 
   ADEBUG << "replan_reason: "
          << trajectory_message_->replan_reason();
@@ -354,46 +359,36 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double acceleration_cmd_for_torque = acceleration_cmd;
 
   // 上下坡跟停逻辑
-  if (is_in_lane_break_hold_mode_ ||
-      (trajectory_message_->replan_reason() == "lane_break" &&
-       trajectory_message_->is_replan())) {
-    if (trajectory_message_->replan_reason() == "lane_break" &&
-        trajectory_message_->is_replan()) {
-      is_in_lane_break_hold_mode_ = true;
-      ADEBUG << "LaneBreak Logic: Triggered, entering hold mode.";
-    }
-
+  if (local_view.chassis_info->vehicle_body_info().hnp_work_status() ==
+      pnc::HNPStatus::HNP_CONTROL) {
     if (pnc::TruckStateProvider::speed() < 0.3) {
+      is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = -2.0;
-    } else if (pnc::TruckStateProvider::speed() < 0.5) {
-      acceleration_cmd = -1.0;
+      cmd->set_standstill_brake(true);
+      cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
+      ADEBUG << "STOP Logic: Triggered, entering hold mode.";
     }
 
-    ADEBUG << "LaneBreak Logic: Applying brake with acc_cmd: "
-           << acceleration_cmd;
-
+    if (is_in_lane_break_hold_mode_ && wheel_torque_cmd > 1000.0) {
+      if (trajectory_message_->replan_reason() == "lane_break" &&
+          trajectory_message_->is_replan()) {
+        ADEBUG << "LaneBreak Logic: keep hold mode.";
+      } else {
+        is_in_lane_break_hold_mode_ = false;
+        acceleration_cmd = acceleration_cmd_for_torque;
+        cmd->set_standstill_brake(false);
+        cmd->mutable_vehicle_body_control()->set_temporary_stop_request(false);
+      }
+      ADEBUG << "LaneBreak Logic: wheel_torque start, exiting hold mode.";
+    }
   }
 
-  if (pnc::TruckStateProvider::speed() <= 1e-3) {
-    is_in_lane_break_hold_mode_ = true;
-    acceleration_cmd = -2.0;
-    ADEBUG << "STOP Logic: Triggered, entering hold mode.";
-  }
-
-  if (is_in_lane_break_hold_mode_ &&
-      local_view.chassis_info->throttle_info().motor_torque_actual() > 100.0 &&
-      wheel_torque_cmd > 200.0) {
-    is_in_lane_break_hold_mode_ = false;
-    acceleration_cmd = acceleration_cmd_for_torque;
-    ADEBUG << "LaneBreak Logic: wheel_torque start, exiting hold mode.";
-  }
-
-  // 扭矩补偿
-  if (pnc::TruckStateProvider::speed() <= 2.0) {
-    wheel_torque_cmd = 1.0 * wheel_torque_cmd;
-  } else {
-    wheel_torque_cmd = 1.4 * wheel_torque_cmd;
-  }
+  // // 扭矩补偿
+  // if (pnc::TruckStateProvider::speed() <= 2.0) {
+  //   wheel_torque_cmd = 1.0 * wheel_torque_cmd;
+  // } else {
+  //   wheel_torque_cmd = 1.4 * wheel_torque_cmd;
+  // }
 
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
@@ -529,7 +524,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
 
     // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
-    if (pnc::TruckStateProvider::speed() <= 10.0 / 3.6) {
+    if (pnc::TruckStateProvider::speed() <= 5.0 / 3.6) {
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
       wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
       if (brake_acceleration_cmd == 0.0) {
@@ -538,6 +533,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         use_ebs_brake = true;
       }
     }
+    // if (trajectory_message_->scenario_status().stage_type() ==
+    //     pnc::StageType::EMERGENCY_PULL_OVER_APPROACH) {
+    //   wheel_torque_cmd = std::min(wheel_torque_cmd, 0.0);
+    //   ADEBUG << "stage type: EMERGENCY_PULL_OVER_APPROACH";
+    // }
 
     flag_use_ebs_brake_ = use_ebs_brake;
 

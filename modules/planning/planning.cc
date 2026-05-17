@@ -690,6 +690,22 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       turn_signal = pnc::TurnSignal::TURN_NONE;
     }
   }
+  
+  // platoon follow stage, 确保与platoon instruction的转向灯指令一致
+  if (scenario_type == pnc::ScenarioType::PLATOON &&
+      stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+    if (PlatoonInstruction::Instance()->command().lane_change_direction() ==
+            planning::PlatoonCommand::LEFT &&
+        turn_signal != pnc::TurnSignal::TURN_LEFT) {
+      turn_signal = pnc::TurnSignal::TURN_LEFT;
+    } else if (PlatoonInstruction::Instance()
+                       ->command()
+                       .lane_change_direction() ==
+                   planning::PlatoonCommand::RIGHT &&
+               turn_signal != pnc::TurnSignal::TURN_RIGHT) {
+      turn_signal = pnc::TurnSignal::TURN_RIGHT;
+    }
+  }
 
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
 
@@ -727,6 +743,18 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   } else {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         false);
+  }
+
+  if (ptr_trajectory_pb->trajectory_type() ==
+          ADCTrajectory::TRAJECTORY_FALLBACK &&
+      (local_view_.chassis_info->has_vehicle_speed_info() &&
+       local_view_.chassis_info->vehicle_speed_info().has_speed() &&
+       local_view_.chassis_info->vehicle_speed_info().speed() <
+           pnc::TruckConfigProvider::GetConfig()
+               .tractor_config()
+               .max_abs_speed_when_stopped())) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        true);
   }
 
   // temporary_stop_request/parking epb status
@@ -769,9 +797,16 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
        break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
       (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH &&
        break_decider_signal == LaneBreakDeciderStatus::BREAK) ||
-      break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK) {
+      break_decider_signal == LaneBreakDeciderStatus::FINALPOINTBREAK ||
+      (ptr_trajectory_pb->trajectory_type() ==
+           ADCTrajectory::TRAJECTORY_FALLBACK &&
+       local_view_.chassis_info->has_vehicle_speed_info() &&
+       local_view_.chassis_info->vehicle_speed_info().has_speed() &&
+       local_view_.chassis_info->vehicle_speed_info().speed() <
+           pnc::TruckConfigProvider::GetConfig()
+               .tractor_config()
+               .max_abs_speed_when_stopped())) {
     ptr_trajectory_pb->set_reach_destination_stop(true);
-    // ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(true);
   }
 
   if ((FLAGS_enable_emergency_light_for_temparory_stop &&
@@ -1049,6 +1084,11 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
 
+    FillVehicleSignal(ptr_trajectory_pb);
+    FillPlatooningStatus(ptr_trajectory_pb);
+    FillIptsFunctionMode(ptr_trajectory_pb);
+    FillScenarioStatus(ptr_trajectory_pb);
+
     ptr_trajectory_pb->set_error_code(
         static_cast<uint64_t>(Alarm::Instance()->error_code()));
     AERROR << "Generate fallback trajectory in EMERGENCY_STOP scenario, estop.";
@@ -1072,6 +1112,13 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
   int fallback_counter = internal_->fallback_counter() + 1;
   internal_->set_fallback_counter(fallback_counter);
   if (fallback_counter >= FLAGS_fallback_counter_threshold) {
+    AERROR << "Fallback counter: " << fallback_counter
+           << " exceeds threshold: " << FLAGS_fallback_counter_threshold
+           << ", set is_report_mrm to true.";
+    pnc::EStop estop;
+    estop.set_is_estop(true);
+    estop.set_reason("trajectory_fallback");
+    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     internal_->set_is_report_mrm(true);
   }
 

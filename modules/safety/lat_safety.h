@@ -24,9 +24,7 @@ class LatSafety {
  public:
   bool Init(const std::string& proto_config_file_path);
 
-  bool Process(
-    const LocalView& local_view, 
-    pnc::SafetyOutput* const safety);
+  bool Process(const LocalView& local_view, pnc::SafetyOutput* const safety);
 
  private:
   SafetyConfig config_;

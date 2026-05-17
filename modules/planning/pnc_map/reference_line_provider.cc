@@ -720,7 +720,7 @@ bool ReferenceLineProvider::CheckLinkIdMatched(
         // ADEBUG << "found current link_id: " << lane_link_ids[i];
         link_match_trigger = true;
       }
-      if (j > 2) {  // only check three segments
+      if (j > 0) {  // only check one segments
         break;
       }
       if (link_iter != routing->link_ids().end() &&
