@@ -2167,15 +2167,16 @@ void DebugTool::LeadVehLocCallback(
 void DebugTool::GenerateChart() {
   plt::backend("TkAgg");
   while (true) {
-    if (!open_debug) {
-      if (figure_has_opened) {
-        plt::close();
-        figure_has_opened = false;
-      }
-      // std::this_thread::yield();
-      usleep(1000);
-      continue;
-    }
+    // // pavaro版本屏蔽，默认开启
+    // if (!open_debug) {
+    //   if (figure_has_opened) {
+    //     plt::close();
+    //     figure_has_opened = false;
+    //   }
+    //   // std::this_thread::yield();
+    //   usleep(1000);
+    //   continue;
+    // }
 
     if (!planning_traj_) {
       // std::this_thread::yield();
@@ -3088,13 +3089,16 @@ void DebugTool::PublishChassisOverlayText() {
         << " m/s ("
         << std::fixed << std::setprecision(0)
         << localization_->local_localize_result().velocity_in_vehicle().x() * 3.6
-        << " km/h)";
-  }
-  if (chassis_info_) {
-    chassis_ss 
+        << " km/h)"
         << std::fixed << std::setprecision(2)
-        << ", a: " << chassis_info_->acceleration() << " m/s2 \n";
+        << ", a: " << localization_->local_localize_result().linear_acceleration_in_vehicle().x()
+        << " m/s2 \n";
   }
+  // if (chassis_info_) {
+  //   chassis_ss 
+  //       << std::fixed << std::setprecision(2)
+  //       << ", a: " << chassis_info_->acceleration() << " m/s2 \n";
+  // }
 
   if (vehicle_body_) {
     chassis_ss << "trailer status: "
@@ -3169,7 +3173,7 @@ void DebugTool::PublishChassisOverlayText() {
   if (lead_vehicle_) {
     double speed = std::hypot(lead_vehicle_->prediction_obstacle().perception_obstacle().velocity().x(), 
                               lead_vehicle_->prediction_obstacle().perception_obstacle().velocity().y());
-    double acceleration = lead_vehicle_->chassis_info().acceleration();
+    double acceleration = lead_vehicle_->prediction_obstacle().perception_obstacle().acceleration().x();
     // if (v2v_lead_veh_loc_) {
     //   acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
     // }
@@ -3812,6 +3816,9 @@ void DebugTool::PublishControlOverlayText() {
                << "ms)"
                << "\n";
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque()) << " N·m \n";
+    if (chassis_info_) {
+      control_ss << "wheel_torque_actual: " << roundAndFormat(chassis_info_->motor_torque_actual()) << " N·m \n";
+    }
     control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration()) << " m/s2 \n";
     control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate()) << " m/s2 \n";
     control_ss << "yawrate: " << roundAndFormat(yawrate_*57.3) << " ° \n";
