@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# 清除log
+rm -rf output/acu-linux-x86_64/pnc/log/*
+
 # 配置文件路径
 CONFIG_FILE="output/acu-linux-x86_64/pnc/conf/pnc/simulator/simulator_play_ebag.config"
 BACKUP_CONFIG="${CONFIG_FILE}.bak"
