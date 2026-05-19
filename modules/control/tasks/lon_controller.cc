@@ -173,6 +173,7 @@ bool LonController::ComputeControlCommand(
   a_station_blend_weight_ = pnc::Clamp(a_station_blend_weight_, 0.0, 1.0);
 
   a_staion_comp = a_station_blend_weight_ * a_staion_comp;
+  a_staion_comp = std::min(a_staion_comp, 0.0);
   ADEBUG << "a_staion_comp, a_station_blend_weight_: " << a_staion_comp << ", "
          << a_station_blend_weight_;
 
