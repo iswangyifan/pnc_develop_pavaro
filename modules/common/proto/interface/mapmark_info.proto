@@ -1,0 +1,28 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+
+message MapmarkInfo {
+  optional pnc.Header header = 1;
+
+  enum WaringState {
+    INVALID = 0;
+    APPROACH = 1;
+    ON = 2;
+    EXIT = 3;
+  };
+
+  optional WaringState toll_warning_state = 2;
+  optional double toll_distance = 3;
+
+  optional WaringState intersection_warning_state = 4;
+  optional double intersection_distance = 5;
+
+  optional WaringState ramp_warning_state = 6;
+  optional double ramp_distance = 7;
+
+  optional WaringState tunnel_warning_state = 8;
+  optional double tunnel_distance = 9;
+}

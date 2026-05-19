@@ -24,10 +24,13 @@ DEFINE_double(wiper_status_for_test, 10,
               "chassis ebs mass for test, unit: kg.");
 
 DEFINE_bool(vehicle_rollover_test, false,
-            "ignore vehicle_drifting_test message delay.");
+            "vehicle_rollover_test for debug test.");
 
 DEFINE_bool(vehicle_drifting_test, false,
-            "ignore vehicle_drifting_test message delay.");
+            "vehicle_drifting_test for debug test.");
+
+DEFINE_bool(vehicle_in_toll_station, false,
+            "vehicle_in_toll_station for debug test.");
 
 }  // namespace safety
 }  // namespace deepway

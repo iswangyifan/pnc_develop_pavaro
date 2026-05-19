@@ -351,15 +351,29 @@ bool SafetyMonitor::CheckOccPlanningTrajectory(
     return true;
   }
 
-  auto control_command = local_view_.control_command;
+  auto map_mark_info = local_view_.mapmark_info;
+  if (map_mark_info && map_mark_info->has_header()) {
+    if (map_mark_info->toll_warning_state() >= pnc::MapmarkInfo::APPROACH &&
+        map_mark_info->toll_distance() < 100.0) {
+      vehicle_in_toll_station_ = true;
+      AINFO << "vehicle in toll in map.";
+    }
+  }
 
+  if (FLAGS_vehicle_in_toll_station) {
+    vehicle_in_toll_station_ = true;  // read from map
+    AINFO << "vehicle in toll for debug.";
+  }
+
+  auto control_command = local_view_.control_command;
   if (!control_command->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_CONTROL_CMD_ERROR);
     return true;
   }
-  bool vehicle_in_toll_station = false;  // read from map
+
   if (control_command->decelerate() > config_.control_cmd_dec_threshold() &&
-      !vehicle_in_toll_station) {
+      !vehicle_in_toll_station_) {
+    AINFO << "control cmd and & toll gate. ";
     return true;
   }
 

@@ -9,6 +9,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -37,7 +38,9 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
   bool lane_decider_status = lane_decider_ptr_->Process(frame);
   if (!lane_decider_status && LeadVehicle::Instance()->is_valided()) {
     lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
-  } else if (!lane_decider_status && TargetVehicle::Instance()->has_target_vehicle()) {
+  } else if (!lane_decider_status &&
+             TargetVehicle::Instance()->has_target_vehicle() &&
+             FLAGS_enable_vehicle_follow_scenario) {
     lane_decider_status = lane_decider_ptr_->VehicleFollowProcess(frame);
   }
   if (!lane_decider_status) {

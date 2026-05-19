@@ -4104,7 +4104,7 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
           }
         }
       }
-      if (std::fabs(truck_sl_.l() - leader_sl.l()) < 2.0) {
+      if (std::fabs(truck_sl_.l() - leader_sl.l()) < 1.2) {
         return true;
       }
     }
