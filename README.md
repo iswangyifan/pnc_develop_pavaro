@@ -48,7 +48,16 @@ logsim保留了pavaro播包的相关操作
 
 *  `./cli_logsim.sh`
 
+## 3 ros2 命令用法
+
 若想使用ros2的相关操作，需要加载ros2环境
 
 * `source ros_set_up.bash`
 * `ros2 topic list`
+
+需要使用plotjugglar，需要将ebag转换成ros2bag
+
+* pnc目录下需要有软件组的 `ros2bag2ebag`
+* `./ebag_convert_ros2bag.sh -b bag/0514/L4-15674/merged.ebag`
+* `source debug_tool_new/setup.bash`
+* `plotjuggler`
