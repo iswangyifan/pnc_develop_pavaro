@@ -18,6 +18,9 @@ DECLARE_bool(use_sim_time);
 
 DECLARE_bool(use_utm_coordinate);
 
+// rviz的绘图
+DECLARE_bool(enable_rviz_planning_debug);
+
 // }  // namespace pnc
 // }  // namespace deepway
 

@@ -19,9 +19,11 @@
 | 选项               | 说明               |
 | ------------------ | ------------------ |
 | `-b <ebag_path>` | 指定 ebag 文件路径 |
+| `-s <second>`    | 从某秒开始播包     |
 | `-p`             | 启用 planning 模块 |
 | `-c`             | 启用 control 模块  |
-| `-s`             | 启用 safety 模块   |
+| `-safe`          | 启用 safety 模块   |
+| `-d`             | 启用planning绘图   |
 
 进行logsim仿真之前需要进行编译，并安装第三方库，如下
 
@@ -40,6 +42,7 @@ logsim会同时启动pavaro_bridge和rviz2，如下
 * 规划仿真，`./logsim.sh -b bag/a.ebag -p`
 * 控制仿真，`./logsim.sh -b bag/a.ebag -c`
 * 安全仿真，`./logsim.sh -b bag/a.ebag -safe`
+* planning绘图，`./logsim.sh -b bag/a.ebag -d`
 
 logsim保留了pavaro播包的相关操作
 

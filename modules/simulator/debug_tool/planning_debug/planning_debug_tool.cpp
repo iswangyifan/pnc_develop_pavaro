@@ -2167,16 +2167,15 @@ void DebugTool::LeadVehLocCallback(
 void DebugTool::GenerateChart() {
   plt::backend("TkAgg");
   while (true) {
-    // // pavaro版本屏蔽，默认开启
-    // if (!open_debug) {
-    //   if (figure_has_opened) {
-    //     plt::close();
-    //     figure_has_opened = false;
-    //   }
-    //   // std::this_thread::yield();
-    //   usleep(1000);
-    //   continue;
-    // }
+    if (!open_debug && !FLAGS_enable_rviz_planning_debug) {
+      if (figure_has_opened) {
+        plt::close();
+        figure_has_opened = false;
+      }
+      // std::this_thread::yield();
+      usleep(1000);
+      continue;
+    }
 
     if (!planning_traj_) {
       // std::this_thread::yield();
@@ -3828,6 +3827,9 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "steering offset: "
                << roundAndFormat(control_command_->debug().lateral_debug().steering_offset()) << " ° \n";
     control_ss << "estimated mass: " << roundAndFormat(control_command_->vehicle_mass()) << "\n";
+    if (vehicle_body_) {
+      control_ss << "estimated mass(ebs): " << roundAndFormat(vehicle_body_->vehicle_mass_kg()) << " kg \n";
+    }
     control_ss << "sl lon err: "
                << roundAndFormat(control_command_->debug().mpc_sl_debug().mpc_s_error()) << " m \n";
     control_ss << "lateral err: "
