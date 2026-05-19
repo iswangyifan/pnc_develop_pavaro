@@ -50,13 +50,38 @@ restore_config() {
         echo "Message config 已还原"
     fi
 
-    # Ctrl+C 时，无论 CLEAN_EXTRA 如何，都杀掉桥接和 rviz，从而关闭额外终端
+    # ========== 强制终止 pavaro 及其所有子进程（进程组） ==========
+    local pavaro_pid=$(ps --ppid $$ -o pid=,comm= | grep -E 'pavaro' | awk '{print $1}' | head -1)
+    if [ -n "$pavaro_pid" ]; then
+        local pgid=$(ps -o pgid= -p "$pavaro_pid" 2>/dev/null | xargs)
+        if [ -n "$pgid" ]; then
+            echo "正在终止 pavaro 进程组 (PGID $pgid)..."
+            kill -SIGINT -"$pgid" 2>/dev/null
+            sleep 2
+            if kill -0 "$pavaro_pid" 2>/dev/null; then
+                kill -9 -"$pgid" 2>/dev/null
+            fi
+        else
+            kill -9 "$pavaro_pid" 2>/dev/null
+        fi
+    fi
+
+    pkill -9 -f "pavaro" 2>/dev/null
+    pkill -9 -f "data_recorder_master" 2>/dev/null
+    pkill -9 -f "data_recorder_slave" 2>/dev/null
+
+    # 关闭额外终端中的 bridge 和 rviz2
     echo "正在关闭额外终端（终止 pavaro_bridge 和 rviz2）..."
     pkill -f "pavaro_bridge" 2>/dev/null
     pkill -f "rviz2" 2>/dev/null
+
     # 清理可能的临时脚本
     [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null
+
+    # 恢复终端设置
     stty sane 2>/dev/null
+    clear
+    tput cnorm
     exit 0
 }
 
@@ -289,10 +314,12 @@ EOF
 fi
 
 # ========== 5. 启动 pavaro ==========
+echo "启动 pavaro: $EXEC_CMD"
+
 $EXEC_CMD
 EXIT_CODE=$?
 
-# 清理额外进程的函数（根据 CLEAN_EXTRA 决定）
+# ========== 6. 处理退出后的清理与还原 ==========
 cleanup_extra() {
     if [ $CLEAN_EXTRA -eq 1 ]; then
         echo "正在清理额外进程（pavaro_bridge / rviz2）..."
@@ -324,11 +351,16 @@ if [ $EXIT_CODE -ne 0 ]; then
         echo "Message config 已还原"
     fi
     cleanup_extra
+    # 清理可能残留的 data_recorder 进程
+    pkill -9 -f "data_recorder_master" 2>/dev/null
+    pkill -9 -f "data_recorder_slave" 2>/dev/null
     stty sane 2>/dev/null
+    clear
+    tput cnorm
     exit $EXIT_CODE
 fi
 
-# ========== 6. 正常结束，保留修改，仅删除备份 ==========
+# ========== 7. 正常结束，保留修改，仅删除备份 ==========
 if [ -f "$BACKUP_CONFIG" ]; then
     rm -f "$BACKUP_CONFIG"
     echo "脚本正常结束，配置文件修改已保留（备份已清理）"
@@ -342,5 +374,13 @@ if [ -f "$BACKUP_MESSAGE" ]; then
     echo "脚本正常结束，Message config 修改已保留（备份已清理）"
 fi
 
+# 清理可能残留的 data_recorder 子进程
+echo "正在清理可能残留的 data_recorder 进程..."
+pkill -9 -f "data_recorder_master" 2>/dev/null
+pkill -9 -f "data_recorder_slave" 2>/dev/null
+
 cleanup_extra
 stty sane 2>/dev/null
+clear
+tput cnorm
+exit 0
