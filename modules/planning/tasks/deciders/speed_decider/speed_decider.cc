@@ -46,10 +46,12 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
   state_space.C = Eigen::MatrixXd::Identity(n, n);
   state_space.D = Eigen::MatrixXd::Zero(n, 1);
 
-  const double tau = 0.2;
-  state_space.A.block(0, 1, 2, 2).setIdentity();
-  state_space.A.row(2) << 0.0, 0.0, -1 / tau;
-  state_space.B(2) = 1 / tau;
+  // const double tau = 0.2;
+  // state_space.A.block(0, 1, 2, 2).setIdentity();
+  // state_space.A.row(2) << 0.0, 0.0, -1 / tau;
+  // state_space.B(2) = 1 / tau;
+  state_space.A.row(0) << 0.0, 1.0, 0.0;
+  state_space.B(1) = 1.0;
   longitudinal_dynamics_model.init_model(state_space);
   longitudinal_dynamics_model_ = 
       std::make_shared<pnc::ContinuousTimeSystem>(longitudinal_dynamics_model);
@@ -1145,6 +1147,12 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
     double s_target_min = s_gap + kMinGapBuffer;
     effective_s_desired = s_target_min * (1.0 - transition_factor) +
                           s_desired * transition_factor;
+  }
+
+  if (params.leading_vehicle &&
+      params.leading_vehicle->is_lead_vehicle() == true && v_ego < 0.5 &&
+      v_obs > 0.1 && a_obs > 0.0) {
+    effective_s_desired = std::min(effective_s_desired, s_gap + 0.5);
   }
 
   double s_error = effective_s_desired - s_gap;
