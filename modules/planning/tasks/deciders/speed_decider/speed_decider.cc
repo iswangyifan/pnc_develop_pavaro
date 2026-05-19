@@ -46,10 +46,12 @@ SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
   state_space.C = Eigen::MatrixXd::Identity(n, n);
   state_space.D = Eigen::MatrixXd::Zero(n, 1);
 
-  const double tau = 0.2;
-  state_space.A.block(0, 1, 2, 2).setIdentity();
-  state_space.A.row(2) << 0.0, 0.0, -1 / tau;
-  state_space.B(2) = 1 / tau;
+  // const double tau = 0.2;
+  // state_space.A.block(0, 1, 2, 2).setIdentity();
+  // state_space.A.row(2) << 0.0, 0.0, -1 / tau;
+  // state_space.B(2) = 1 / tau;
+  state_space.A.row(0) << 0.0, 1.0, 0.0;
+  state_space.B(1) = 1.0;
   longitudinal_dynamics_model.init_model(state_space);
   longitudinal_dynamics_model_ = 
       std::make_shared<pnc::ContinuousTimeSystem>(longitudinal_dynamics_model);
@@ -741,6 +743,7 @@ bool SpeedDecider::FindTargetObstacle() {
   double closest_distance = std::numeric_limits<double>::infinity();
 
   SLBoundary platoon_leader_sl_boundary;
+  bool is_overlap_lead_vehicle = true;
   if (LeadVehicle::Instance()->is_valided()) {
     // check overlap
     pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
@@ -762,40 +765,37 @@ bool SpeedDecider::FindTargetObstacle() {
       AERROR << "platoon_leader_sl_boundary get failed";
       return false;
     }
-    bool is_overlap = true;
     if (platoon_leader_sl_boundary.start_l() >
             ego_tractor_sl_boundary.end_l() ||
         platoon_leader_sl_boundary.end_l() <
             ego_tractor_sl_boundary.start_l()) {
       ADEBUG << "ego is not overlap with platoon leader";
-      is_overlap = false;
+      is_overlap_lead_vehicle = false;
     }
 
-    if (is_overlap) {
-      auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
-      ADEBUG << "leading vehicle is valid, id: " << obstacle_ptr->id();
-      const auto& st_boundary = obstacle_ptr->st_boundary();
-      if (!st_boundary.IsEmpty()) {
-        const auto& lon_decision = obstacle_ptr->longitudinal_decision();
-        if (lon_decision.has_follow() || lon_decision.has_stop()) {
-          double distance_m = std::numeric_limits<double>::infinity();
-          if (lon_decision.has_stop()) {
-            has_stop_obstacle_ = true;
-            stop_obstacle_ = path_decision->Find(obstacle_ptr->id());
-            distance_m = lon_decision.stop().distance_m();
-          } else if (lon_decision.has_follow()) {
-            distance_m = lon_decision.follow().distance_m();
-          }
-          if (closest_distance > distance_m) {
-            closest_distance = distance_m;
-            target_obstacle_ = obstacle_ptr;
-          }
-        } else {
-          AERROR << "leading vehicle has not longitudinal decision";
+    auto* obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+    ADEBUG << "leading vehicle is valid, id: " << obstacle_ptr->id();
+    const auto& st_boundary = obstacle_ptr->st_boundary();
+    if (!st_boundary.IsEmpty()) {
+      const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+      if (lon_decision.has_follow() || lon_decision.has_stop()) {
+        double distance_m = std::numeric_limits<double>::infinity();
+        if (lon_decision.has_stop()) {
+          has_stop_obstacle_ = true;
+          stop_obstacle_ = path_decision->Find(obstacle_ptr->id());
+          distance_m = lon_decision.stop().distance_m();
+        } else if (lon_decision.has_follow()) {
+          distance_m = lon_decision.follow().distance_m();
+        }
+        if (closest_distance > distance_m) {
+          closest_distance = distance_m;
+          target_obstacle_ = obstacle_ptr;
         }
       } else {
-        AERROR << "leading vehicle' st_boundary is empty";
+        AERROR << "leading vehicle has not longitudinal decision";
       }
+    } else {
+      AERROR << "leading vehicle' st_boundary is empty";
     }
   }
 
@@ -1145,6 +1145,12 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
     double s_target_min = s_gap + kMinGapBuffer;
     effective_s_desired = s_target_min * (1.0 - transition_factor) +
                           s_desired * transition_factor;
+  }
+
+  if (params.leading_vehicle &&
+      params.leading_vehicle->is_lead_vehicle() == true && v_ego < 0.5 &&
+      v_obs > 0.1 && a_obs > 0.0) {
+    effective_s_desired = std::min(effective_s_desired, s_gap + 0.5);
   }
 
   double s_error = effective_s_desired - s_gap;
