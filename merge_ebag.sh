@@ -94,6 +94,9 @@ for f in "${ebag_files[@]}"; do
 done
 
 # 执行合并
-bagmerge "${ebag_files[@]}" merged.ebag
+# bagmerge "${ebag_files[@]}" merged.ebag
+
+ulimit -v 5485760
+ionice -c 3 nice -n 19 bagmerge "${ebag_files[@]}" merged.ebag
 
 echo "合并完成！输出文件：$(realpath merged.ebag)"

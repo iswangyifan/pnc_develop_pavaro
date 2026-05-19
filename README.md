@@ -31,7 +31,7 @@
 如果ebag有多个，需要合并ebag包，如下
 
 * `./merge_ebag.sh -b bag/3382/L4-14607/`
-* 会在 `L4-14607`下面生成`merged.ebag`
+* 会在 `L4-14607`下面生成 `merged.ebag`
 
 logsim会同时启动pavaro_bridge和rviz2，如下
 
@@ -43,3 +43,21 @@ logsim会同时启动pavaro_bridge和rviz2，如下
 logsim保留了pavaro播包的相关操作
 
 * 空格，暂停和继续播放
+
+在播包的同时，可另开一个终端查看topic
+
+*  `./cli_logsim.sh`
+
+## 3 ros2 命令用法
+
+若想使用ros2的相关操作，需要加载ros2环境
+
+* `source ros_set_up.bash`
+* `ros2 topic list`
+
+需要使用plotjugglar，需要将ebag转换成ros2bag
+
+* pnc目录下需要有软件组的 `ros2bag2ebag`
+* `./ebag_convert_ros2bag.sh -b bag/0514/L4-15674/merged.ebag`
+* `source debug_tool_new/setup.bash`
+* `plotjuggler`
