@@ -72,3 +72,7 @@ build_acu-linux-x86_64/
 integration/*
 
 debug_tool_new
+
+*.xml
+
+core/*
