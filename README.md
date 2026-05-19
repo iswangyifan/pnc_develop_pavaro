@@ -35,10 +35,11 @@
 
 logsim会同时启动pavaro_bridge和rviz2，如下
 
-* 播包，`/logsim.sh -b bag/a.ebag`
-* 规划仿真，`/logsim.sh -b bag/a.ebag -p`
-* 控制仿真，`/logsim.sh -b bag/a.ebag -c`
-* 安全仿真，`/logsim.sh -b bag/a.ebag -s`
+* 播包，`./logsim.sh -b bag/a.ebag`
+* 从30秒开始播包，`./logsim.sh -b bag/a.ebag -s 30`
+* 规划仿真，`./logsim.sh -b bag/a.ebag -p`
+* 控制仿真，`./logsim.sh -b bag/a.ebag -c`
+* 安全仿真，`./logsim.sh -b bag/a.ebag -safe`
 
 logsim保留了pavaro播包的相关操作
 
@@ -46,7 +47,7 @@ logsim保留了pavaro播包的相关操作
 
 在播包的同时，可另开一个终端查看topic
 
-*  `./cli_logsim.sh`
+* `./cli_logsim.sh`
 
 ## 3 ros2 命令用法
 

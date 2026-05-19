@@ -29,6 +29,9 @@ CLEAN_EXTRA=0
 # 临时脚本文件（在启动额外终端时创建，终端执行后自动删除）
 TEMP_SCRIPT=""
 
+# 新增：-s 参数的值（秒数）
+JUMP_FROM_START=""
+
 # 还原函数（中断时调用）
 restore_config() {
     if [ $CONFIG_MODIFIED -eq 1 ] && [ -f "$BACKUP_CONFIG" ]; then
@@ -103,6 +106,18 @@ while [ $# -gt 0 ]; do
             EBAG_PATH="$2"
             shift 2
             ;;
+        -s)
+            if [ -z "$2" ]; then
+                echo "错误：-s 选项需要指定秒数"
+                exit 1
+            fi
+            if ! [[ "$2" =~ ^[0-9]+$ ]]; then
+                echo "错误：-s 参数必须是正整数（秒数）"
+                exit 1
+            fi
+            JUMP_FROM_START="$2"
+            shift 2
+            ;;
         -p)
             MODIFY_PLANNING=1
             shift 1
@@ -111,7 +126,7 @@ while [ $# -gt 0 ]; do
             MODIFY_CONTROL=1
             shift 1
             ;;
-        -s)
+        -safe)
             MODIFY_SAFETY=1
             shift 1
             ;;
@@ -121,6 +136,7 @@ while [ $# -gt 0 ]; do
             ;;
         *)
             echo "未知选项: $1"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [--clean-extra]"
             exit 1
             ;;
     esac
@@ -156,7 +172,7 @@ else
     echo "警告: message config 文件不存在: $MESSAGE_CONFIG，跳过修改"
 fi
 
-# ========== 2. 处理 -b 参数 ==========
+# ========== 2. 处理 -b 参数（修改 ebag_name）==========
 if [ -n "$EBAG_PATH" ]; then
     if [ ! -f "$CONFIG_FILE" ]; then
         echo "错误: 配置文件 $CONFIG_FILE 不存在"
@@ -176,7 +192,29 @@ if [ -n "$EBAG_PATH" ]; then
     fi
 fi
 
-# ========== 3. 处理 -p / -c / -s 对 DAG 和 config 的修改 ==========
+# ========== 3. 处理 -s 参数（修改 jump_from_start）==========
+if [ -n "$JUMP_FROM_START" ]; then
+    if [ ! -f "$CONFIG_FILE" ]; then
+        echo "错误: 配置文件 $CONFIG_FILE 不存在"
+        exit 1
+    fi
+    # 备份配置文件（如果尚未备份）
+    if [ ! -f "$BACKUP_CONFIG" ]; then
+        cp "$CONFIG_FILE" "$BACKUP_CONFIG"
+        echo "已备份配置文件至 $BACKUP_CONFIG"
+    fi
+    # 替换 jump_from_start 的值（支持多种空格格式）
+    sed -i "s/^\([[:space:]]*jump_from_start[[:space:]]*:[[:space:]]*\)[0-9]*/\1$JUMP_FROM_START/" "$CONFIG_FILE"
+    if grep -q "jump_from_start[[:space:]]*:[[:space:]]*$JUMP_FROM_START" "$CONFIG_FILE"; then
+        echo "已设置 jump_from_start 为: $JUMP_FROM_START"
+        CONFIG_MODIFIED=1
+    else
+        echo "警告: 可能未成功替换 jump_from_start，请检查配置文件格式"
+        # 注意：不删除备份，因为可能后续还有其它修改（如 -b）需要备份
+    fi
+fi
+
+# ========== 4. 处理 -p / -c / -safe 对 DAG 和 config 的修改 ==========
 NEED_MODIFY=0
 [ $MODIFY_PLANNING -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_CONTROL -eq 1 ] && NEED_MODIFY=1
@@ -274,7 +312,7 @@ if [ $NEED_MODIFY -eq 1 ]; then
     fi
 fi
 
-# ========== 4. 启动额外终端（pavaro_bridge + rviz2） ==========
+# ========== 5. 启动额外终端（pavaro_bridge + rviz2） ==========
 # 检查可用的终端模拟器
 TERM_CMD=""
 if command -v gnome-terminal &>/dev/null; then
@@ -313,13 +351,13 @@ EOF
     sleep 2  # 等待终端启动
 fi
 
-# ========== 5. 启动 pavaro ==========
+# ========== 6. 启动 pavaro ==========
 echo "启动 pavaro: $EXEC_CMD"
 
 $EXEC_CMD
 EXIT_CODE=$?
 
-# ========== 6. 处理退出后的清理与还原 ==========
+# ========== 7. 处理退出后的清理与还原 ==========
 cleanup_extra() {
     if [ $CLEAN_EXTRA -eq 1 ]; then
         echo "正在清理额外进程（pavaro_bridge / rviz2）..."
@@ -360,7 +398,7 @@ if [ $EXIT_CODE -ne 0 ]; then
     exit $EXIT_CODE
 fi
 
-# ========== 7. 正常结束，保留修改，仅删除备份 ==========
+# ========== 8. 正常结束，保留修改，仅删除备份 ==========
 if [ -f "$BACKUP_CONFIG" ]; then
     rm -f "$BACKUP_CONFIG"
     echo "脚本正常结束，配置文件修改已保留（备份已清理）"
