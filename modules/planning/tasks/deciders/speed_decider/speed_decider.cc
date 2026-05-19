@@ -1880,13 +1880,36 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     // if the obstacle disappears
     if (leading_vehicle_st_boundary != nullptr &&
         !leading_vehicle_st_boundary->is_leading_vehicle() &&
-        t > leading_vehicle_st_boundary->max_t()) {
-      s_obs = 300.0;
-      v_obs = reference_line_info_->cruise_speed();
-      a_obs = 0.0;
-      obs_id = "";
-      leading_vehicle_st_boundary = nullptr;
-      ADEBUG << t << "s, target obstacle is changed to virtual leading vehicle";
+        t > leading_vehicle_st_boundary->max_t() &&
+        params.leading_vehicle != nullptr) {
+      bool is_obstacle_dissappears = false;
+      if (FLAGS_use_utm_coordinate) {
+        auto localize_pose = pnc::TruckStateProvider::localize_pose();
+        double heading_diff =
+            params.leading_vehicle->perception_obstacle().heading() -
+            localize_pose.heading;
+        if (std::fabs(heading_diff) > M_PI / 6) {
+          is_obstacle_dissappears = true;
+        }
+      } else {
+        if (std::fabs(params.leading_vehicle->perception_obstacle().heading()) >
+            M_PI / 6) {
+          ADEBUG << "obs heading: "
+                 << params.leading_vehicle->perception_obstacle().heading() *
+                        180 / M_PI;
+          is_obstacle_dissappears = true;
+        }
+      }
+
+      if (is_obstacle_dissappears) {
+        s_obs = 300.0;
+        v_obs = reference_line_info_->cruise_speed();
+        a_obs = 0.0;
+        obs_id = "";
+        leading_vehicle_st_boundary = nullptr;
+        ADEBUG << t
+               << "s, target obstacle is changed to virtual leading vehicle";
+      }
     }
 
     if (has_stop_obstacle_ && stop_s_obs < s_obs) {
