@@ -652,6 +652,25 @@ const double Frame::nearest_stop_line_distance() const {
   return nearest_stop_line_distance_;
 }
 
+const std::vector<pnc::RoadMark> Frame::toll_gate_stop_lines() const {
+  std::vector<pnc::RoadMark> toll_gate_stop_lines;
+  for (const auto& lane_info : local_view_.em_lanes->lane_info()) {
+    if (lane_info.road_mark().roadmark_type() == 301) {
+      toll_gate_stop_lines.push_back(lane_info.road_mark());
+    }
+  }
+  return toll_gate_stop_lines;
+}
+
+const pnc::TollGate Frame::GetTollGateStatus() const {
+  if (local_view_.toll_access->has_toll_gate_status()) {
+    return local_view_.toll_access->toll_gate_status();
+  } else {
+    pnc::TollGate toll_gate;
+    return toll_gate;
+  }
+}
+
 const pnc::TruckState& Frame::truck_state() const { return truck_state_; }
 
 const pnc::TrajectoryPoint& Frame::planning_start_point() const {

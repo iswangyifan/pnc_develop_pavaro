@@ -120,6 +120,10 @@ class Frame {
   const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
   const double nearest_stop_line_distance() const;
 
+  const std::vector<pnc::RoadMark> toll_gate_stop_lines() const;
+
+  const pnc::TollGate GetTollGateStatus() const;
+
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;
   const pnc::Vec2d& destination() const;
