@@ -1,0 +1,24 @@
+modules {
+    module : "module/base/play_ebag.module"
+    module : "module/base/health_slave.module"
+}
+
+messages {
+    message : "message/message_buffer.config"
+}
+
+topology {
+    enable_remote : true
+}
+
+broker {
+  inter_type : COMM_RTPS
+  remote_type : COMM_RTPS
+}
+
+log {
+    dir : "log/play_ebag"
+    prefix : "play"
+    level : INFO
+    console : false
+}

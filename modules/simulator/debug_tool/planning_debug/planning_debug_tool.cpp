@@ -301,17 +301,11 @@ void DebugTool::InitParam() {
   publish_clock_ = config.publish_clock();
   gflag_config_file_path = _node->config() + config.gflag_config_file_path();
   use_rviz_sh_ = config.use_rviz_sh();
-  enable_em_obstalces_ = config.enable_em_obstalces();
-  enable_em_lane_ = config.enable_em_lane();
-  enable_prediction_ = config.enable_prediction();
-  enable_lead_vehicle_ = config.enable_lead_vehicle();
   bool use_sim_time = config.use_sim_time();
   AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
     << gflag_config_file_path << ", publish_clock_: " << publish_clock_
     << ", control_mode_: " << control_mode_ << ", use_rviz_sh: "
-    << use_rviz_sh_ << ", use sim time: " << use_sim_time << ", enable_em_obstalces: "
-    << enable_em_obstalces_ << ", enable_em_lane: " << enable_em_lane_
-    << ", enable_prediction: " << enable_prediction_ << ", enable_lead_vehicle: " << enable_lead_vehicle_; 
+    << use_rviz_sh_ << ", use sim time: " << use_sim_time;
     // init gflag param
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path);
   FLAGS_truck_config_file = truck_config_file;
@@ -398,7 +392,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     pub_debug_marker_->Publish(marker_array);
   }
   
-  if (enable_em_obstalces_ && now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (now - last_em_obstalces_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -410,7 +404,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     em_object_marker_pub_->Publish(marker_array);
   }
 
-  if (enable_em_lane_ && now - last_em_lanes_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (now - last_em_lanes_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -422,7 +416,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     em_lanes_marker_pub_->Publish(marker_array);
   }
 
-  if (enable_prediction_ && now - last_prediction_timestamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (now - last_prediction_timestamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -434,7 +428,7 @@ void DebugTool::ClearTimeOutTopicShow() {
     pred_traj_marker_pub_->Publish(marker_array);
   }
 
-  if (enable_lead_vehicle_ && now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed) > 0.5) {
+  if (now - last_lead_vehicle_tiemstamp_.load(std::memory_order_relaxed) > 0.5) {
     auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
     visualization_msgs::msg::Marker* clear_msg = marker_array->add_markers();
     clear_msg->set_action(visualization_msgs::msg::Marker::DELETEALL);
@@ -2166,8 +2160,10 @@ void DebugTool::LeadVehLocCallback(
 
 void DebugTool::GenerateChart() {
   plt::backend("TkAgg");
+  std::string thread_name = "debug_tool_chart";
+  apollo::os::computing::util::SetThreadName(thread_name); 
   while (true) {
-    if (!open_debug) {
+    if (!open_debug && !FLAGS_enable_rviz_planning_debug) {
       if (figure_has_opened) {
         plt::close();
         figure_has_opened = false;
@@ -3088,13 +3084,16 @@ void DebugTool::PublishChassisOverlayText() {
         << " m/s ("
         << std::fixed << std::setprecision(0)
         << localization_->local_localize_result().velocity_in_vehicle().x() * 3.6
-        << " km/h)";
-  }
-  if (chassis_info_) {
-    chassis_ss 
+        << " km/h)"
         << std::fixed << std::setprecision(2)
-        << ", a: " << chassis_info_->acceleration() << " m/s2 \n";
+        << ", a: " << localization_->local_localize_result().linear_acceleration_in_vehicle().x()
+        << " m/s2 \n";
   }
+  // if (chassis_info_) {
+  //   chassis_ss 
+  //       << std::fixed << std::setprecision(2)
+  //       << ", a: " << chassis_info_->acceleration() << " m/s2 \n";
+  // }
 
   if (vehicle_body_) {
     chassis_ss << "trailer status: "
@@ -3169,7 +3168,7 @@ void DebugTool::PublishChassisOverlayText() {
   if (lead_vehicle_) {
     double speed = std::hypot(lead_vehicle_->prediction_obstacle().perception_obstacle().velocity().x(), 
                               lead_vehicle_->prediction_obstacle().perception_obstacle().velocity().y());
-    double acceleration = lead_vehicle_->chassis_info().acceleration();
+    double acceleration = lead_vehicle_->prediction_obstacle().perception_obstacle().acceleration().x();
     // if (v2v_lead_veh_loc_) {
     //   acceleration = v2v_lead_veh_loc_->local_localize_result.linear_acceleration_in_vehicle.x;
     // }
@@ -3812,15 +3811,24 @@ void DebugTool::PublishControlOverlayText() {
                << "ms)"
                << "\n";
     control_ss << "wheel_torque: " << roundAndFormat(control_command_->wheel_torque()) << " N·m \n";
+    if (chassis_info_) {
+      control_ss << "wheel_torque_actual: " << roundAndFormat(chassis_info_->motor_torque_actual()) << " N·m \n";
+    }
     control_ss << "accelerate: " << roundAndFormat(control_command_->acceleration()) << " m/s2 \n";
     control_ss << "decelerate: " << roundAndFormat(control_command_->decelerate()) << " m/s2 \n";
     control_ss << "yawrate: " << roundAndFormat(yawrate_*57.3) << " ° \n";
     control_ss << "standstill brake: " << boolToString(control_command_->standstill_brake()) << " \n";
     control_ss << "emergency brake: " << boolToString(control_command_->emergency_brake_flag()) << " \n";
     control_ss << "steering: " << roundAndFormat(control_command_->steering()) << "\n";
+    if (chassis_info_) {
+      control_ss << "steering_actual: " << roundAndFormat(chassis_info_->steer_angle_actual()*57.3) << " ° \n";
+    }
     control_ss << "steering offset: "
                << roundAndFormat(control_command_->debug().lateral_debug().steering_offset()) << " ° \n";
     control_ss << "estimated mass: " << roundAndFormat(control_command_->vehicle_mass()) << "\n";
+    if (vehicle_body_) {
+      control_ss << "estimated mass(ebs): " << roundAndFormat(vehicle_body_->vehicle_mass_kg()) << " kg \n";
+    }
     control_ss << "sl lon err: "
                << roundAndFormat(control_command_->debug().mpc_sl_debug().mpc_s_error()) << " m \n";
     control_ss << "lateral err: "
@@ -3831,12 +3839,12 @@ void DebugTool::PublishControlOverlayText() {
                << roundAndFormat(control_command_->debug().mpc_sl_debug().heading_error()*57.3) << " ° \n";
     control_ss
         << "matched kappa: "
-        << control_command_->debug().mpc_sl_debug().matched_point().path_point().kappa()
+        << roundAndFormat(control_command_->debug().mpc_sl_debug().matched_point().path_point().kappa())
         << "\n";
     control_ss << "matched acc: "
                << roundAndFormat(control_command_->debug().mpc_sl_debug().matched_point().a()) << " m/s2 \n";
-     control_ss << "solver status: " <<
-     control_command_->debug().mpc_sl_debug().solve_status()
+     control_ss << "solver status: " << std::fixed << std::setprecision(0)
+        << control_command_->debug().mpc_sl_debug().solve_status()
                 << "\n";
     control_ss << "sequence number: "
                << control_command_->common_header().sequence_num() << "\n";

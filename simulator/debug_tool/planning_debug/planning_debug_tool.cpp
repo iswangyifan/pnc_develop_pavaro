@@ -249,6 +249,17 @@ void DebugTool::TrafficLightsCallback(
   }
 }
 
+void DebugTool::TollAccessCallback(
+    const perception_nn_msgs::msg::TollAccess::SharedPtr msg) {
+  last_toll_access_timestamp_ = msg->common_header.timestamp_sec;
+  if (!toll_access_) {
+    toll_access_ =
+        std::make_unique<perception_nn_msgs::msg::TollAccess>(*msg);
+  } else {
+    perception_nn_msgs::msg::TollAccess toll_access_ = *msg;
+  }
+}
+
 void DebugTool::EmlanesCallback(
     const perception_em_msgs::msg::EmLanes::SharedPtr msg) {
   em_lane_quality_ = msg->common_header.sequence_num;
@@ -414,7 +425,8 @@ void DebugTool::EmlanesCallback(
     s_step += 5.0;
 
     // stop line
-    if (lane_info.roadmark_id != 0 && lane_info.roadmark_type == 5) {
+    if (lane_info.roadmark_id != 0 &&
+        (lane_info.roadmark_type == 5 || lane_info.roadmark_type == 301)) {
       // marker
       visualization_msgs::msg::Marker stop_line_marker;
       stop_line_marker.header.frame_id = "vehicle";
@@ -2556,13 +2568,21 @@ void DebugTool::PublishPlanningOverlayText() {
       planning_ss << "FALSE";
     }
     planning_ss << "\n";
-    planning_ss << "epb_request: ";
+    planning_ss << "EPB: ";
     if (planning_traj_->epb_request == 1) {
       planning_ss << "TRUE";
     } else if (planning_traj_->epb_request == 2) {
       planning_ss << "FALSE";
     } else {
       planning_ss << "INVALID";
+    }
+    planning_ss << ", HORN: ";
+    if (planning_traj_->horn_request == 0) {
+      planning_ss << "NONE";
+    } else if (planning_traj_->horn_request == 1) {
+      planning_ss << "ELECTRIC";
+    } else if (planning_traj_->horn_request == 2) {
+      planning_ss << "AIR";
     }
     planning_ss << "\n";
     planning_ss << std::setprecision(2)
@@ -2941,6 +2961,17 @@ void DebugTool::PublishChassisOverlayText() {
     }
   } else {
     chassis_ss << "\n" << "Color: " << "Loss";
+  }
+
+  if (toll_access_ && pnc::Time::NowInSeconds() - last_toll_access_timestamp_ < 1.0) {
+    chassis_ss << "\n"
+               << "\n"
+               << "Toll gate info, in_plaza: " << toll_access_->toll_gate.in_plaza
+               << ", in_lane: " << toll_access_->toll_gate.in_lane
+               << ", barrier arm visible: "
+               << toll_access_->toll_gate.barrier_arm_visible
+               << ", barrier_arm_raised: "
+               << toll_access_->toll_gate.barrier_arm_raised;
   }
 
   chassis_ov_msg.text = chassis_ss.str();

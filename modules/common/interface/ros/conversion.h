@@ -48,6 +48,10 @@
 #include "traffic_lights.pb.h"
 #include "perception_nn_msgs/proto/Objects.pb.h"
 
+// toll access message
+#include "toll_access.pb.h"
+#include "perception_nn_msgs/proto/TollAccess.pb.h"
+
 // chart message
 #include "chart_msgs/proto/Axis.pb.h"
 #include "chart_msgs/proto/Chart.pb.h"
@@ -222,6 +226,11 @@ void EmLanesConversion(const std::shared_ptr<perception_em_msgs::msg::EmLanes>& 
 void TrafficLightsConversion(
     const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg_ptr,
     TrafficLights* proto_ptr);
+
+// toll access message conversion
+void TollAccessConversion(
+    const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg_ptr,
+    TollAccess* proto_ptr);
 
 // debug and chart message conversion
 void DebugConversion(const Debug& proto, chart_msgs::msg::Debug* const msg);

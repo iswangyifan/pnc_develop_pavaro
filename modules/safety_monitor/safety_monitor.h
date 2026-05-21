@@ -41,7 +41,6 @@ class SafetyMonitor {
 
   void InformationStatistics(pnc::SafetyOutput* const safety);
 
-
  private:
   uint32_t sequence_num_ = 0;
   SafetyMonitorConfig config_;
@@ -89,6 +88,7 @@ class SafetyMonitor {
   uint32_t check_slippery_warning_count_ = 0;
   uint32_t check_unknown_type_count_ = 0;
 
+  bool vehicle_in_toll_station_ = false;
 };
 
 }  // namespace safety

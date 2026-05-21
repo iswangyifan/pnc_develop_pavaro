@@ -153,7 +153,7 @@ class SpeedDecider : public Task {
 
   double pre_obs_v_ = 0.0;
   double target_obstacle_acceleration_ = 0.0;
-  pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(10);
+  pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(5);
 
   pnc::MeanFilter s_obs_mean_filter_ = pnc::MeanFilter(10);
   pnc::MeanFilter v_obs_mean_filter_ = pnc::MeanFilter(10);

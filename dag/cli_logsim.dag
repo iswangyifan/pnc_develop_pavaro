@@ -1,0 +1,23 @@
+modules {
+    module : "module/base/cli_com.module"
+}
+
+messages {
+    message : "message/message_buffer.config"
+}
+
+topology {
+    enable_remote : true
+}
+
+broker {
+    inter_type : COMM_RTPS
+}
+
+log {
+    enable : true
+    dir : "log/cli"
+    prefix : "cli"
+    level : WARNING
+    console : false
+}

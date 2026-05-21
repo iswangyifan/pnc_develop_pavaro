@@ -31,6 +31,8 @@ struct LocpInput {
   bool system_health;
   double lat_ttc;
   double lat_dist;
+  double right_lat_ttc;
+  double right_lat_dist;
 };
 
 struct LocpOutput {

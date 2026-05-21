@@ -69,12 +69,19 @@ void TruckModelOptimizer::CalculateTargetInfo(
   pass_through_target_l_ = 0.0;
   pass_through_target_theta_error_ = 0.0;
   pass_through_target_index_ = std::numeric_limits<int>::max();
+  constexpr double kTargetSBuffer = 6.0;
 
   if (has_pass_through_target_) {
     pnc::SLPoint pass_through_target_pt_sl;
     reference_line.XYToSL(pnc::Vec2d(pass_through_target_x_, pass_through_target_y_), 
                           &pass_through_target_pt_sl);
     double pass_through_target_s = pass_through_target_pt_sl.s();
+    if (internal_->planning_status().emergency_pull_over_status().plan_pull_over_path()) {
+      pass_through_target_s = std::fmax(pass_through_target_s - kTargetSBuffer, 0.0);
+      if (TruckStateProvider::is_trailer_jointed()) {
+        pass_through_target_s = std::fmax(pass_through_target_s - 4.0, 0.0);
+      }
+    }
     pass_through_target_l_ = pass_through_target_pt_sl.l();
     if (std::fabs(pass_through_target_l_) < 0.01) {
       pass_through_target_l_ = 0.0;

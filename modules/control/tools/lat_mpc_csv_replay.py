@@ -9,7 +9,7 @@ Features:
 - Plot planning/reference/predicted trajectories frame-by-frame
 - Plot error model MPC predicted trajectory vs cartesian MPC predicted trajectory
 - Plot control sequences (error-model and cartesian)
-- Plot MPC steer (blended) vs final steer command history
+- Plot MPC steer (blended), LatController command, and final command history
 """
 
 from __future__ import annotations
@@ -78,6 +78,37 @@ def _to_int(value: str, default: int = 0) -> int:
         return int(float(value))
     except Exception:
         return default
+
+
+def _row_steer_cmd_final_deg(row: dict[str, str]) -> float:
+    """Read final published steering command if the CSV provides one."""
+    for key in (
+        "steer_cmd_final_deg",
+        "control_steering_deg",
+        "published_steering_deg",
+        "post_steer_cmd_deg",
+    ):
+        value = _to_float(row.get(key, "nan"))
+        if math.isfinite(value):
+            return value
+
+    wheel_cmd_rad = _to_float(row.get("wheel_cmd_rad", "nan"))
+    if math.isfinite(wheel_cmd_rad):
+        return wheel_cmd_rad * STEER_DEG_PER_RAD
+    return float("nan")
+
+
+def _load_final_steer_sidecar(csv_path: Path) -> List[float]:
+    sidecar_path = csv_path.with_name("control_final_log.csv")
+    if not sidecar_path.exists():
+        return []
+
+    final_cmd_deg: List[float] = []
+    with sidecar_path.open("r", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            final_cmd_deg.append(_row_steer_cmd_final_deg(row))
+    return final_cmd_deg
 
 
 def _parse_points(cell: str) -> List[Tuple[float, float]]:
@@ -299,7 +330,7 @@ class FrameData:
     arc_len_error2xy_pred_m: float
 
     mpc_steer_blended_deg: float
-    final_steer_cmd_deg: float
+    lat_controller_cmd_before_postprocess_deg: float
     steer_cmd_error_deg: float
     steer_cmd_cartesian_deg: float
     steer_yawrate_cmd_deg: float
@@ -416,6 +447,7 @@ class CsvReplayApp:
                 "steer_cmd_cartesian_deg": True,
                 "steer_yawrate_cmd_deg": True,
                 "mpc_steer_angle_deg": True,
+                "lat_controller_cmd_before_postprocess_deg": True,
                 "steer_cmd_final_deg": True,
                 "steer_real_deg": True,
                 "steer_heading_error_deg": True,
@@ -476,7 +508,7 @@ class CsvReplayApp:
             median_time = finite_times_sorted[len(finite_times_sorted) // 2]
             absolute_time_mode = median_time > 1e6
 
-        t_prev = None
+        t_prev: float | None = None
         t_acc = 0.0
         for fr in frames:
             t = fr.wall_time_s
@@ -487,29 +519,31 @@ class CsvReplayApp:
             else:
                 t_valid = math.isfinite(t)
 
-            if (
-                t_prev is None
-                or not t_valid
-                or math.isnan(t_prev)
-                or t <= t_prev
-            ):
-                if t_prev is None:
-                    t_acc = 0.0
-                else:
-                    t_acc += fallback_dt
+            if t_prev is None:
+                t_acc = 0.0
+                if t_valid:
+                    t_prev = t
+            elif not t_valid or t <= t_prev:
+                t_acc += fallback_dt
             else:
                 t_acc += (t - t_prev)
-            out.append(t_acc)
-            if t_valid:
                 t_prev = t
+            out.append(t_acc)
         return out
 
     @staticmethod
     def _load_frames(path: Path) -> List[FrameData]:
         frames: List[FrameData] = []
+        final_steer_sidecar = _load_final_steer_sidecar(path)
         with path.open("r", newline="") as f:
             reader = csv.DictReader(f)
             for row_idx, row in enumerate(reader):
+                steer_cmd_final_deg = _row_steer_cmd_final_deg(row)
+                if (
+                    not math.isfinite(steer_cmd_final_deg)
+                    and row_idx < len(final_steer_sidecar)
+                ):
+                    steer_cmd_final_deg = final_steer_sidecar[row_idx]
                 xy_ref_cell = row.get("xy_ref_traj_xy", "")
                 xy_ref_states = _parse_xy_ref_states(xy_ref_cell)
                 cart_ctrl_seq_deg = _parse_series(row.get("cartesian_ctrl_seq_deg", ""))
@@ -533,8 +567,13 @@ class CsvReplayApp:
                 frames.append(
                     FrameData(
                         frame_id=_to_int(row.get("frame_id", ""), row_idx),
-                        hnp_status=_to_int(row.get("HNPStatus", ""), -1),
-                        wall_time_s=_to_float(row.get("wall_time_s", "nan")),
+                        hnp_status=_to_int(
+                            row.get("HNPStatus", row.get("hnp_work_status", "")),
+                            -1,
+                        ),
+                        wall_time_s=_to_float(
+                            row.get("wall_time_s", row.get("timestamp", "nan"))
+                        ),
                         e_y=_to_float(row.get("e_y(m)", "nan")),
                         e_y_raw=_to_float(row.get("e_y_raw(m)", row.get("e_y(m)", "nan"))),
                         e_theta_deg=_to_float(row.get("e_theta(deg)", "nan")),
@@ -567,7 +606,9 @@ class CsvReplayApp:
                             row.get("arc_len_error2xy_pred_m", "nan")
                         ),
                         mpc_steer_blended_deg=_to_float(row.get("mpc_steer_blended_deg", "nan")),
-                        final_steer_cmd_deg=_to_float(row.get("final_steer_cmd_deg", "nan")),
+                        lat_controller_cmd_before_postprocess_deg=_to_float(
+                            row.get("delta_cmd(deg)", row.get("final_steer_cmd_deg", "nan"))
+                        ),
                         steer_cmd_error_deg=_to_float(row.get("steer_cmd_error_deg", "nan")),
                         steer_cmd_cartesian_deg=_to_float(row.get("steer_cmd_cartesian_deg", "nan")),
                         steer_yawrate_cmd_deg=_to_float(
@@ -576,9 +617,7 @@ class CsvReplayApp:
                         mpc_steer_angle_deg=_to_float(
                             row.get("mpc_steer_angle(deg)", row.get("mpc_steer_blended_deg", "nan"))
                         ),
-                        steer_cmd_final_deg=_to_float(
-                            row.get("delta_cmd(deg)", row.get("final_steer_cmd_deg", "nan"))
-                        ),
+                        steer_cmd_final_deg=steer_cmd_final_deg,
                         steer_real_deg=_to_float(row.get("delta_real(deg)", "nan")),
                         steer_heading_error_deg=_to_float(
                             row.get("steer_heading_error_deg", "nan")
@@ -2274,6 +2313,10 @@ class CsvReplayApp:
         steer_cart = [fr.steer_cmd_cartesian_deg for fr in self.frames[: self.idx + 1]]
         steer_yawrate = [fr.steer_yawrate_cmd_deg for fr in self.frames[: self.idx + 1]]
         mpc_total = [fr.mpc_steer_angle_deg for fr in self.frames[: self.idx + 1]]
+        lat_controller_cmd = [
+            fr.lat_controller_cmd_before_postprocess_deg
+            for fr in self.frames[: self.idx + 1]
+        ]
         steer_final = [fr.steer_cmd_final_deg for fr in self.frames[: self.idx + 1]]
         steer_real = [fr.steer_real_deg for fr in self.frames[: self.idx + 1]]
         steer_heading = [fr.steer_heading_error_deg for fr in self.frames[: self.idx + 1]]
@@ -2284,6 +2327,9 @@ class CsvReplayApp:
             self.time_s[: self.idx + 1], steer_yawrate, self.max_hist_points
         )
         _, mpc_total = self._downsample_series(self.time_s[: self.idx + 1], mpc_total, self.max_hist_points)
+        _, lat_controller_cmd = self._downsample_series(
+            self.time_s[: self.idx + 1], lat_controller_cmd, self.max_hist_points
+        )
         _, steer_final = self._downsample_series(self.time_s[: self.idx + 1], steer_final, self.max_hist_points)
         _, steer_real = self._downsample_series(self.time_s[: self.idx + 1], steer_real, self.max_hist_points)
         _, steer_heading = self._downsample_series(
@@ -2297,6 +2343,9 @@ class CsvReplayApp:
             steer_cart_b = [fr.steer_cmd_cartesian_deg for fr in frames_b_hist]
             steer_yawrate_b = [fr.steer_yawrate_cmd_deg for fr in frames_b_hist]
             mpc_total_b = [fr.mpc_steer_angle_deg for fr in frames_b_hist]
+            lat_controller_cmd_b = [
+                fr.lat_controller_cmd_before_postprocess_deg for fr in frames_b_hist
+            ]
             steer_final_b = [fr.steer_cmd_final_deg for fr in frames_b_hist]
             steer_real_b = [fr.steer_real_deg for fr in frames_b_hist]
             steer_heading_b = [fr.steer_heading_error_deg for fr in frames_b_hist]
@@ -2305,6 +2354,9 @@ class CsvReplayApp:
             _, steer_cart_b = self._downsample_series(t_b_hist, steer_cart_b, self.max_hist_points)
             _, steer_yawrate_b = self._downsample_series(t_b_hist, steer_yawrate_b, self.max_hist_points)
             _, mpc_total_b = self._downsample_series(t_b_hist, mpc_total_b, self.max_hist_points)
+            _, lat_controller_cmd_b = self._downsample_series(
+                t_b_hist, lat_controller_cmd_b, self.max_hist_points
+            )
             _, steer_final_b = self._downsample_series(t_b_hist, steer_final_b, self.max_hist_points)
             _, steer_real_b = self._downsample_series(t_b_hist, steer_real_b, self.max_hist_points)
             _, steer_heading_b = self._downsample_series(t_b_hist, steer_heading_b, self.max_hist_points)
@@ -2317,6 +2369,7 @@ class CsvReplayApp:
             steer_cart_b = []
             steer_yawrate_b = []
             mpc_total_b = []
+            lat_controller_cmd_b = []
             steer_final_b = []
             steer_real_b = []
             steer_heading_b = []
@@ -2333,8 +2386,14 @@ class CsvReplayApp:
         line_total = self.ax_steer.plot(
             t, mpc_total, label="mpc_steer_angle_deg", color=COLOR_MPC_TOTAL
         )[0]
+        line_lat_cmd = self.ax_steer.plot(
+            t,
+            lat_controller_cmd,
+            label="lat_controller_cmd_before_postprocess_deg",
+            color=COLOR_SPEED,
+        )[0]
         line_final = self.ax_steer.plot(
-            t, steer_final, label="steer_cmd_final_deg", color=COLOR_SPEED
+            t, steer_final, label="steer_cmd_final_deg", color=COLOR_EGO
         )[0]
         line_real = self.ax_steer.plot(
             t, steer_real, label="steer_real_deg", color=COLOR_STEER_REAL
@@ -2363,7 +2422,13 @@ class CsvReplayApp:
                 alpha=COMPARE_ALPHA, label="_nolegend_"
             )[0].set_visible(self.right_line_visible["steer"]["mpc_steer_angle_deg"])
             self.ax_steer.plot(
-                t_b, steer_final_b, linestyle=COMPARE_LINESTYLE, color=COLOR_SPEED,
+                t_b, lat_controller_cmd_b, linestyle=COMPARE_LINESTYLE, color=COLOR_SPEED,
+                alpha=COMPARE_ALPHA, label="_nolegend_"
+            )[0].set_visible(
+                self.right_line_visible["steer"]["lat_controller_cmd_before_postprocess_deg"]
+            )
+            self.ax_steer.plot(
+                t_b, steer_final_b, linestyle=COMPARE_LINESTYLE, color=COLOR_EGO,
                 alpha=COMPARE_ALPHA, label="_nolegend_"
             )[0].set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
             self.ax_steer.plot(
@@ -2382,6 +2447,9 @@ class CsvReplayApp:
         line_cart.set_visible(self.right_line_visible["steer"]["steer_cmd_cartesian_deg"])
         line_yawrate.set_visible(self.right_line_visible["steer"]["steer_yawrate_cmd_deg"])
         line_total.set_visible(self.right_line_visible["steer"]["mpc_steer_angle_deg"])
+        line_lat_cmd.set_visible(
+            self.right_line_visible["steer"]["lat_controller_cmd_before_postprocess_deg"]
+        )
         line_final.set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
         line_real.set_visible(self.right_line_visible["steer"]["steer_real_deg"])
         line_heading.set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
@@ -2400,25 +2468,31 @@ class CsvReplayApp:
                 [t[-1]], [mpc_total[-1]], "o", color=COLOR_MPC_TOTAL, ms=5
             )[0]
             m5 = self.ax_steer.plot(
-                [t[-1]], [steer_final[-1]], "o", color=COLOR_SPEED, ms=4
+                [t[-1]], [lat_controller_cmd[-1]], "o", color=COLOR_SPEED, ms=4
             )[0]
             m6 = self.ax_steer.plot(
-                [t[-1]], [steer_real[-1]], "o", color=COLOR_STEER_REAL, ms=4
+                [t[-1]], [steer_final[-1]], "o", color=COLOR_EGO, ms=4
             )[0]
             m7 = self.ax_steer.plot(
-                [t[-1]], [steer_heading[-1]], "o", color=COLOR_STEER_HEADING, ms=4
+                [t[-1]], [steer_real[-1]], "o", color=COLOR_STEER_REAL, ms=4
             )[0]
             m8 = self.ax_steer.plot(
+                [t[-1]], [steer_heading[-1]], "o", color=COLOR_STEER_HEADING, ms=4
+            )[0]
+            m9 = self.ax_steer.plot(
                 [t[-1]], [steer_from_kappa[-1]], "o", color=COLOR_STEER_FROM_KAPPA, ms=4
             )[0]
             m1.set_visible(self.right_line_visible["steer"]["steer_cmd_error_deg"])
             m2.set_visible(self.right_line_visible["steer"]["steer_cmd_cartesian_deg"])
             m3.set_visible(self.right_line_visible["steer"]["steer_yawrate_cmd_deg"])
             m4.set_visible(self.right_line_visible["steer"]["mpc_steer_angle_deg"])
-            m5.set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
-            m6.set_visible(self.right_line_visible["steer"]["steer_real_deg"])
-            m7.set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
-            m8.set_visible(self.right_line_visible["steer"]["steer_from_kappa_deg"])
+            m5.set_visible(
+                self.right_line_visible["steer"]["lat_controller_cmd_before_postprocess_deg"]
+            )
+            m6.set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
+            m7.set_visible(self.right_line_visible["steer"]["steer_real_deg"])
+            m8.set_visible(self.right_line_visible["steer"]["steer_heading_error_deg"])
+            m9.set_visible(self.right_line_visible["steer"]["steer_from_kappa_deg"])
         if t_b:
             self.ax_steer.plot(
                 [t_b[-1]], [steer_err_b[-1]], COMPARE_MARKER, color=COLOR_ERROR_MODEL, ms=4,
@@ -2437,7 +2511,13 @@ class CsvReplayApp:
                 alpha=COMPARE_ALPHA
             )[0].set_visible(self.right_line_visible["steer"]["mpc_steer_angle_deg"])
             self.ax_steer.plot(
-                [t_b[-1]], [steer_final_b[-1]], COMPARE_MARKER, color=COLOR_SPEED, ms=4,
+                [t_b[-1]], [lat_controller_cmd_b[-1]], COMPARE_MARKER, color=COLOR_SPEED, ms=4,
+                alpha=COMPARE_ALPHA
+            )[0].set_visible(
+                self.right_line_visible["steer"]["lat_controller_cmd_before_postprocess_deg"]
+            )
+            self.ax_steer.plot(
+                [t_b[-1]], [steer_final_b[-1]], COMPARE_MARKER, color=COLOR_EGO, ms=4,
                 alpha=COMPARE_ALPHA
             )[0].set_visible(self.right_line_visible["steer"]["steer_cmd_final_deg"])
             self.ax_steer.plot(
@@ -2461,6 +2541,7 @@ class CsvReplayApp:
                 "steer_cmd_cartesian_deg",
                 "steer_yawrate_cmd_deg",
                 "mpc_steer_angle_deg",
+                "lat_controller_cmd_before_postprocess_deg",
                 "steer_cmd_final_deg",
                 "steer_real_deg",
                 "steer_heading_error_deg",

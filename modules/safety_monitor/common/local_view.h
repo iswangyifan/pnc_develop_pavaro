@@ -21,6 +21,7 @@
 #include "prediction_obstacle.pb.h"
 #include "traffic_lights.pb.h"
 #include "trailer_detection.pb.h"
+#include "mapmark_info.pb.h"
 
 
 namespace deepway {
@@ -39,6 +40,7 @@ struct LocalView {
   static inline std::shared_mutex control_mutex = {};
   static inline std::shared_mutex reference_lines_mutex = {};
   static inline std::shared_mutex occ_detection_mutex = {};
+  static inline std::shared_mutex mapmark_info_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -52,6 +54,7 @@ struct LocalView {
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<ReferenceLines> reference_lines;
   std::shared_ptr<pnc::OccpncDetection> occ_detection;
+  std::shared_ptr<pnc::MapmarkInfo> mapmark_info;
 
   LocalView& operator=(const LocalView& local_view) {
     if (local_view.prediction_obstacles) {
@@ -172,6 +175,17 @@ struct LocalView {
             std::make_shared<pnc::OccpncDetection>(*(local_view.occ_detection));
       }
     }
+
+    if (local_view.mapmark_info) {
+      std::shared_lock<std::shared_mutex> lock(mapmark_info_mutex);
+      if (this->mapmark_info) {
+        *(this->mapmark_info) = *(local_view.mapmark_info);
+      } else {
+        this->mapmark_info =
+            std::make_shared<pnc::MapmarkInfo>(*(local_view.mapmark_info));
+      }
+    }
+
 
     return *this;
   }

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/safety_gflags.h"
 
 namespace deepway {
@@ -116,6 +116,7 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
       break;
     case LocpState::ASSIST_READY:
       output.hmi_alert_type = 2;
+      output.allow_steering = true;
       break;
     case LocpState::ACTIVE:
       output.allow_steering = true;
@@ -180,7 +181,7 @@ bool LocpStateMachine::ShouldEnterWarning(const LocpInput& input) const {
 
 bool LocpStateMachine::ShouldEnterAssistReady(const LocpInput& input) const {
   return input.risk >= RiskLevel::CAUTION && !input.turn_signal &&
-         (input.lat_ttc < 1.2f || input.lat_dist < 0.4f);
+         (input.lat_ttc < config_.lat_ttc_enter_assit_ready() || input.lat_dist < config_.lat_distance_enter_assit_ready());
 }
 
 bool LocpStateMachine::ShouldEnterActive(const LocpInput& input) const {
@@ -188,7 +189,7 @@ bool LocpStateMachine::ShouldEnterActive(const LocpInput& input) const {
 }
 
 bool LocpStateMachine::ShouldExitToHold(const LocpInput& input) const {
-  return (input.risk <= RiskLevel::CAUTION) || (input.lat_dist > 0.5f);
+  return (input.risk <= RiskLevel::CAUTION) || (input.lat_dist > config_.lat_distance_exit_hold());
 }
 
 bool LocpStateMachine::ShouldExitToRecover() const { return true; }

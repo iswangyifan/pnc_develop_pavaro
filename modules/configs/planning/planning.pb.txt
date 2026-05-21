@@ -65,7 +65,7 @@ default_task_config: {
     pull_over_obstacle_buffer: 5.0
     pull_over_lon_search_coeff: 1.5
     pull_over_lat_search_coeff: 1.5
-    pull_over_lateral_offset: -0.3
+    pull_over_lateral_offset: 0.0
     adc_bound_convergence_start_s: 30.0
     adc_bound_convergence_rate: 0.05
     nudge_front_distance: 40.0

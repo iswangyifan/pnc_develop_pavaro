@@ -242,7 +242,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         trajectory_message_->has_platooning_status() &&
         trajectory_message_->platooning_status()
                 .join_platoon_status()
-                .front_bumper_distance() < 6.0 && 
+                .front_bumper_distance() < 2.5 && 
         trajectory_message_->platooning_status()
                 .join_platoon_status()
                 .speed_difference() <= -2.0) {

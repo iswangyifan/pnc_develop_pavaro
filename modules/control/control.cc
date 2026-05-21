@@ -4,6 +4,8 @@
 
 #include "control.h"
 
+#include <iomanip>
+
 #include "common/file/file.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "tasks/task_factory.h"
@@ -56,6 +58,14 @@ bool Control::Init(const std::string proto_config_file_path) {
     return false;
   }
 
+  if (enable_csv_) {
+    control_final_log_file_.close();
+    control_final_log_file_.open("/deepway/log/control_final_log.csv", std::ios::out);
+    control_final_log_file_ << "frame_id,wall_time_s,steer_cmd_final_deg"
+                            << std::endl;
+    control_final_log_frame_id_ = 0ULL;
+  }
+
   ADEBUG << "Control::Init success. ";
   return true;
 }
@@ -92,6 +102,15 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   post_processor_.Proc(local_view, cmd);
   if (control_success) {
     diagnosis_.Proc(local_view, *cmd);
+  }
+
+  if (enable_csv_ && control_final_log_file_.is_open()) {
+    control_final_log_file_ << control_final_log_frame_id_++ << ","
+                            << std::fixed << std::setprecision(9)
+                            << cmd->header().timestamp_sec()
+                            << std::defaultfloat << ","
+                            << cmd->steering() << std::endl;
+    control_final_log_file_.flush();
   }
 
   return true;

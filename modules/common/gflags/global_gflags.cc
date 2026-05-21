@@ -15,5 +15,8 @@ DEFINE_bool(use_sim_time, false, "use ros sim time.");
 
 DEFINE_bool(use_utm_coordinate, false, "use utm coordinate.");
 
+// rviz的绘图
+DEFINE_bool(enable_rviz_planning_debug, false, "Enable rviz planning debug?");
+
 // }  // namespace pnc
 // }  // namespace deepway

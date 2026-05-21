@@ -137,6 +137,16 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::control_callback, this,
                     std::placeholders::_1));
 
+  // 12. Susbcribe toll gate barrier arm status
+  std::string toll_access_topic = "/perception/nn/tan";
+  sub_toll_access_ =
+      _node->CreateSubscriber<perception_nn_msgs::msg::TollAccess>(
+          toll_access_topic,
+          [this](
+              const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg) {
+            this->toll_access_callback(msg);
+          });
+
   // Create Publisher
   std::string planning_topic = "/pnc/planning";
   pub_planning_ =
@@ -172,6 +182,7 @@ void PlanningNode::InitLocalView() {
   local_view_.lane_change_by_paddle =
       std::make_shared<deepway::planning::LaneChangeByPaddle>();
   local_view_.traffic_lights = std::make_shared<deepway::pnc::TrafficLights>();
+  local_view_.toll_access = std::make_shared<deepway::pnc::TollAccess>();
   local_view_.lead_vehicles = std::make_shared<deepway::pnc::LeadVehicles>();
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
@@ -431,8 +442,17 @@ void PlanningNode::traffic_lights_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::traffic_lights_mutex);
   deepway::pnc::TrafficLightsConversion(msg, local_view_.traffic_lights.get());
-  ADEBUG << "Receive traffic light message: "
-         << local_view_.traffic_lights->ShortDebugString();
+  // ADEBUG << "Receive traffic light message: "
+  //        << local_view_.traffic_lights->ShortDebugString();
+}
+
+void PlanningNode::toll_access_callback(
+    const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::toll_access_mutex);
+  deepway::pnc::TollAccessConversion(msg, local_view_.toll_access.get());
+  ADEBUG << "Receive toll access message: "
+         << local_view_.toll_access->ShortDebugString();
 }
 
 void PlanningNode::PublishReferenceLins() {

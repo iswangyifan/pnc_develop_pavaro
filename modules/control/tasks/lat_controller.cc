@@ -685,6 +685,7 @@ void LatController::Reset() {
   InitControlBound();
   is_observer_initialized_ = false;
   prev_steer_angle_raw_ = real_steering_angle_;
+  prev_mpc_steer_cmd_ = real_steering_angle_;
   prev_yaw_rate_error_ = 0.0;
   prev_lateral_error_ = 0.0;
   yaw_rate_error_mean_filter_.Clear();
@@ -1037,6 +1038,26 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   mpc_solver_->SetMpcTs(mpc_ts_);
   mpc_xy_solver_->SetMpcTs(mpc_ts_);
 
+  if (enable_first_control_rate_bound_) {
+    const double first_control_delta_bound =
+        std::fabs(upper_control_rate_bound_(0)) * FLAGS_control_period;
+    Eigen::VectorXd lower_first_control_bound =
+        Eigen::VectorXd::Zero(control_size_);
+    Eigen::VectorXd upper_first_control_bound =
+        Eigen::VectorXd::Zero(control_size_);
+    lower_first_control_bound << prev_mpc_steer_cmd_ -
+                                     first_control_delta_bound;
+    upper_first_control_bound << prev_mpc_steer_cmd_ +
+                                     first_control_delta_bound;
+    mpc_solver_->SetFirstControlBound(lower_first_control_bound,
+                                      upper_first_control_bound);
+    mpc_xy_solver_->SetFirstControlBound(lower_first_control_bound,
+                                         upper_first_control_bound);
+  } else {
+    mpc_solver_->ResetFirstControlBound();
+    mpc_xy_solver_->ResetFirstControlBound();
+  }
+
   if (FLAGS_use_utm_coordinate) {
     matrix_state_xy_(0, 0) = pnc::TruckStateProvider::tractor_x();
     matrix_state_xy_(1, 0) = pnc::TruckStateProvider::tractor_y();
@@ -1290,6 +1311,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_cmd_blended = pnc::Clamp(steer_cmd_blended, -current_steer_bound,
                                  current_steer_bound);
   const double mpc_steer_blended = steer_cmd_blended;
+  prev_mpc_steer_cmd_ = mpc_steer_blended;
 
   if (use_cartesian_output && cartesian_solver_ready) {
     predicted_state = predicted_state_xy;
@@ -1479,7 +1501,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double ref_max_kappa_steer_deg =
         std::atan(wheel_base_ * std::fabs(max_kappa)) * kRadToSteerDeg;
     const double heading_comp_limit_deg =
-        std::max(ref_max_kappa_steer_deg * 0.3, 20.0);
+        std::max(ref_max_kappa_steer_deg * 0.3, 10.0);
     const double heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
     steer_heading_error_compensation = pnc::Clamp(
         steer_heading_error_compensation,
@@ -1612,6 +1634,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double pre_steer_cmd_deg =
         (pre_control_cmd_.empty() ? control_cmd[0] : pre_control_cmd_[0]) *
         kRadToSteerDeg;
+    const double wall_time_s = pnc::Time::NowInSeconds();
 
     lat_control_log_file_ << lat_csv_frame_id++ << ", "
                           << local_view.hnp_status->status() << ", "
@@ -1647,7 +1670,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << (1.0 - cartesian_blend) << ", "
                           << static_cast<int>(cartesian_blend >= 0.5) << ", "
                           << debug->iteration_number() << ", "
-                          << pnc::Time::NowInSeconds() << ", "
+                          << std::fixed << std::setprecision(9) << wall_time_s
+                          << std::defaultfloat << ", "
                           << mpc_ts_ << ", "
                           << solve_status_to_debug << ", "
                           << error_solve_status << ", "

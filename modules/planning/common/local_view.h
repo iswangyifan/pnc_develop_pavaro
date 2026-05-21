@@ -16,6 +16,7 @@
 #include "trailer_detection.pb.h"
 #include "hnp_status.pb.h"
 #include "traffic_lights.pb.h"
+#include "toll_access.pb.h"
 #include "platoon.pb.h"
 #include "lead_vehicle.pb.h"
 #include "follow_vehicle.pb.h"
@@ -41,6 +42,7 @@ struct LocalView {
   static inline std::shared_mutex hnp_status_mutex = {};
   static inline std::shared_mutex lane_change_by_panel_mutex = {};
   static inline std::shared_mutex traffic_lights_mutex = {};
+  static inline std::shared_mutex toll_access_mutex = {};
   static inline std::shared_mutex lead_vehicles_mutex = {};
   static inline std::shared_mutex follow_vehicle_mutex = {};
   static inline std::shared_mutex platoon_state_mutex = {};
@@ -55,6 +57,7 @@ struct LocalView {
   std::shared_ptr<pnc::HNPStatus> HNP_status;
   std::shared_ptr<LaneChangeByPaddle> lane_change_by_paddle;
   std::shared_ptr<pnc::TrafficLights> traffic_lights;
+  std::shared_ptr<pnc::TollAccess> toll_access;
   std::shared_ptr<pnc::LeadVehicles> lead_vehicles;
   std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
   std::shared_ptr<pnc::PlatoonState> platoon_state;
@@ -139,6 +142,15 @@ struct LocalView {
       } else {
         this->traffic_lights =
             std::make_shared<pnc::TrafficLights>(*(local_view.traffic_lights));
+      }
+    }
+    if (local_view.toll_access) {
+      std::shared_lock<std::shared_mutex> lock(toll_access_mutex);
+      if (this->toll_access) {
+        *(this->toll_access) = *(local_view.toll_access);
+      } else {
+        this->toll_access =
+            std::make_shared<pnc::TollAccess>(*(local_view.toll_access));
       }
     }
     if (local_view.lead_vehicles) {

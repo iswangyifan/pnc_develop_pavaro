@@ -22,6 +22,7 @@ DECLARE_double(wiper_status_for_test);
 DECLARE_bool(vehicle_rollover_test);
 DECLARE_bool(vehicle_drifting_test);
 
+DECLARE_bool(vehicle_in_toll_station);
 
 }  // namespace safety
 }  // namespace deepway

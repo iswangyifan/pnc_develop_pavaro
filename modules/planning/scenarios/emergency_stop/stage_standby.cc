@@ -32,7 +32,8 @@ Stage::Status EmergencyStopStageStandby::Process(
     if (LeadVehicle::Instance()->is_valided() &&
         frame->GetPlatoonLeaderReferenceLineInfo()) {
       reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-    } else if (TargetVehicle::Instance()->has_target_vehicle() &&
+    } else if (FLAGS_enable_vehicle_follow_scenario &&
+               TargetVehicle::Instance()->has_target_vehicle() &&
                frame->GetSocialTargetVehicleReferenceLineInfo()) {
       reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
     } else {

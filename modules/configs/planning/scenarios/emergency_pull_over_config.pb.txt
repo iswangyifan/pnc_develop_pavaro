@@ -1,6 +1,6 @@
 scenario_type: EMERGENCY_PULL_OVER
 emergency_pull_over_config: {
-  target_slow_down_speed: 8.0
+  target_slow_down_speed: 5.0
   stop_distance: 1.5
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.9",
+  "version": "0.1.11",
   "project_type": "application",
   "app_name": "pnc",
   "default_feature": "acu-linux-x86_64",
@@ -10,17 +10,17 @@
         "do_artifacts": [
           {
             "base": "pavaro",
-            "version": "0.7.427.10",
+            "version": "0.7.428.2",
             "dest": "apollo"
           },
           {
             "base": "interface",
-            "version": "0.1.11.1",
+            "version": "0.1.13.1",
             "dest": "interface"
           },
           {
             "base": "ros2-dep",
-            "version": "0.1.5.1",
+            "version": "0.1.6.1",
             "dest": "ros2_dep"
           },
           {
@@ -30,7 +30,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.5.1",
+            "version": "0.1.6.2",
             "dest": "guard"
           }
         ],
@@ -52,17 +52,17 @@
         "do_artifacts": [
           {
             "base": "pavaro",
-            "version": "0.7.427.10",
+            "version": "0.7.428.2",
             "dest": "apollo"
           },
           {
             "base": "interface",
-            "version": "0.1.11.1",
+            "version": "0.1.13.1",
             "dest": "interface"
           },
           {
             "base": "ros2-dep",
-            "version": "0.1.5.1",
+            "version": "0.1.6.1",
             "dest": "ros2_dep"
           },
           {
@@ -72,7 +72,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.5.1",
+            "version": "0.1.6.1",
             "dest": "guard"
           }
         ],

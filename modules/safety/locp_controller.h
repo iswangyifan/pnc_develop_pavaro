@@ -53,6 +53,25 @@ class LocpController {
   // float traj_duration_;
   // float target_offset_;
   // bool has_boundary_;
+
+  double timer_ = 0.0;
+
+  double left_occ_lon_distance_ = 25.0;
+  double left_occ_lat_distance_ = 10.0;
+
+
+  double right_occ_lon_distance_ = 25.0;
+  double right_occ_lat_distance_ = -10.0;
+
+  double wheel_base_tractor_ = 5.175;
+  double wehicle_width_ = 2.55;
+  double exe_start_time_ = 0.0;
+
+  bool trajectory_generated_ = false;
+  double origin_localization_x_;
+  double origin_localization_y_;
+  double origin_localization_heading_;
+
 };
 
 }  // namespace safety
