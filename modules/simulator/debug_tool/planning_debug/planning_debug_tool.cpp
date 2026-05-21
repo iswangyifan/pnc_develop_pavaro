@@ -3824,6 +3824,9 @@ void DebugTool::PublishControlOverlayText() {
     control_ss << "standstill brake: " << boolToString(control_command_->standstill_brake()) << " \n";
     control_ss << "emergency brake: " << boolToString(control_command_->emergency_brake_flag()) << " \n";
     control_ss << "steering: " << roundAndFormat(control_command_->steering()) << "\n";
+    if (chassis_info_) {
+      control_ss << "steering_actual: " << roundAndFormat(chassis_info_->steer_angle_actual()*57.3) << " ° \n";
+    }
     control_ss << "steering offset: "
                << roundAndFormat(control_command_->debug().lateral_debug().steering_offset()) << " ° \n";
     control_ss << "estimated mass: " << roundAndFormat(control_command_->vehicle_mass()) << "\n";

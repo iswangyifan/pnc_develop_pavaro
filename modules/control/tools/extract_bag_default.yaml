@@ -1,0 +1,96 @@
+# Default extraction config migrated from extract_pkg/extract_bag5.py.
+# The extractor writes one CSV row whenever a message from row_topic arrives.
+# Values from other topics are cached and the latest cached value is used.
+
+storage_id: auto
+input_serialization_format: cdr
+output_serialization_format: cdr
+
+row_topic: localization
+required_topics:
+  - localization
+  - chassis
+  - vehicle_body
+  - control
+
+topics:
+  localization:
+    name: /localization/output
+    type: localization_msgs/msg/LocalizeOutput
+  chassis:
+    name: /data_interface/chassis/chassis_info
+    type: chassis_msgs/msg/ChassisInfo
+  vehicle_body:
+    name: /data_interface/chassis/vehicle_body
+    type: chassis_msgs/msg/VehicleBodyInfo
+  control:
+    name: /pnc/control
+    type: control_msgs/msg/Control
+  planning:
+    name: /pnc/planning
+    type: planning_msgs/msg/Planning
+
+columns:
+  - name: timestamp
+    topic: localization
+    path: local_localize_result.sys_time_us
+    scale: 0.000001
+  - name: x
+    topic: localization
+    path: local_localize_result.position.x
+  - name: y
+    topic: localization
+    path: local_localize_result.position.y
+  - name: vx
+    topic: localization
+    path: local_localize_result.velocity_in_vehicle.x
+  - name: vy
+    topic: localization
+    path: local_localize_result.velocity_in_vehicle.y
+  - name: yawrate
+    topic: localization
+    path: local_localize_result.angular_velocity_in_vehicle.z
+  - name: wheel_real_rad
+    topic: chassis
+    path: steer_angle_actual
+    scale: 0.04032258064516129  # 1 / 24.8
+  - name: ax
+    topic: localization
+    path: local_localize_result.linear_acceleration_in_vehicle.x
+  - name: roll
+    topic: localization
+    path: global_localize_result.global_level.roll
+  - name: wheel_cmd_rad
+    topic: control
+    path: steering
+    scale: 0.0007056577522434938  # 1 / 24.8 / 57.3
+  - name: hnp_work_status
+    topic: vehicle_body
+    path: hnp_work_status
+  - name: planning_trajectory_size
+    topic: planning
+    expr: count_by_path(msg, "trajectory_point") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_rt0_v_mps
+    topic: planning
+    expr: value_at_relative_time(msg, "trajectory_point.v") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_rt0_kappa
+    topic: planning
+    expr: value_at_relative_time(msg, "trajectory_point.path_point.kappa") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_rt0_dkappa
+    topic: planning
+    expr: value_at_relative_time(msg, "trajectory_point.path_point.dkappa") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_max_abs_kappa
+    topic: planning
+    expr: max_abs_by_path(msg, "trajectory_point.path_point.kappa") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_mean_abs_kappa
+    topic: planning
+    expr: mean_abs_by_path(msg, "trajectory_point.path_point.kappa") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_max_abs_dkappa
+    topic: planning
+    expr: max_abs_by_path(msg, "trajectory_point.path_point.dkappa") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_mean_abs_dkappa
+    topic: planning
+    expr: mean_abs_by_path(msg, "trajectory_point.path_point.dkappa") if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")
+  - name: planning_trajectory_type
+    topic: planning
+    expr: msg.trajectory_type if topic_value(topics, "vehicle_body", "hnp_work_status") == 3 else float("nan")

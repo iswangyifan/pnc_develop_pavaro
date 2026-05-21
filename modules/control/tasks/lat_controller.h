@@ -242,6 +242,7 @@ class LatController : public Task {
 
   // csv
   bool enable_csv_ = false;
+  bool enable_first_control_rate_bound_ = true;
 
   // yaw rate
   pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
@@ -249,6 +250,7 @@ class LatController : public Task {
   PIDController yaw_rate_pid_controller_;
 
   double prev_steer_angle_raw_ = 0.0;
+  double prev_mpc_steer_cmd_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;
 
   double prev_lateral_error_ = 0.0;

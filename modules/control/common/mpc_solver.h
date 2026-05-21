@@ -43,7 +43,9 @@ class MpcSolver {
                        const Eigen::VectorXd& matrix_u_upper,
                        const Eigen::VectorXd& matrix_dot_u_lower,
                        const Eigen::VectorXd& matrix_dot_u_upper);
-
+  void SetFirstControlBound(const Eigen::VectorXd& matrix_first_u_lower,
+                            const Eigen::VectorXd& matrix_first_u_upper);
+                            
   void SetQRUpdated(const Eigen::MatrixXd& matrix_q_updated,
                     const Eigen::MatrixXd& matrix_q_f_updated,
                     const Eigen::MatrixXd& matrix_r_updated,
