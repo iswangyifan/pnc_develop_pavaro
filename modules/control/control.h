@@ -5,6 +5,7 @@
 #ifndef CONTROL_CONTROL_H_
 #define CONTROL_CONTROL_H_
 
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -41,6 +42,9 @@ class Control {
   ControlDiagnosis diagnosis_;
   ScenarioManager scenario_manager_;
   Scenario* scenario_ = nullptr;
+  std::ofstream control_final_log_file_;
+  bool enable_csv_ = false;
+  unsigned long long control_final_log_frame_id_ = 0ULL;
 };
 
 }  // namespace control
