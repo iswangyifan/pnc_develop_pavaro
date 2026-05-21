@@ -23,6 +23,7 @@
 #include "planning_msgs/proto/Planning.pb.h"
 #include "visualization_msgs/proto/MarkerArray.pb.h"
 #include "perception_nn_msgs/proto/Objects.pb.h"
+#include "perception_nn_msgs/proto/TollAccess.pb.h"
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "common_msgs/proto/VehicleSignal.pb.h"
@@ -63,6 +64,10 @@ class PlanningNode : public apollo::os::computing::Component<> {
 
   void traffic_lights_callback(
       const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
+
+  void toll_access_callback(
+      const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg);
+
   void lead_vehilces_callback(
         const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg);
   
@@ -98,6 +103,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
 
   std::shared_ptr<::apollo::os::computing::Subscriber<routing_msgs::msg::RoutingInfo>> sub_routing_;
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> sub_traffic_lights_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_nn_msgs::msg::TollAccess>> sub_toll_access_;
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::PredictionLeadVehicle>> sub_lead_vehicle_;
   std::shared_ptr<::apollo::os::computing::Subscriber<platoon_control_msgs::msg::PlatoonState>> sub_platoon_state_;
 

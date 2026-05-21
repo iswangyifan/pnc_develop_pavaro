@@ -109,7 +109,7 @@ Visualization Manager:
         Value: /debug_tool/chassis_overlay
       Value: true
       font: Noto Mono
-      height: 600
+      height: 1000
       hor_alignment: left
       hor_dist: 10
       line width: 4

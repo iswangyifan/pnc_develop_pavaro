@@ -22,6 +22,7 @@ class PlatoonPattern : public Pattern {
 
  private:
   bool IsLeaderReferenceLineUsable(Frame* const frame);
+  double CalculateTollGateDistance(Frame* const frame);
   int emergency_counter_ = 0;
 };
 

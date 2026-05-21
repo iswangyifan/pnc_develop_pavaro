@@ -77,6 +77,11 @@ Pattern::Status PlatoonPattern::Process(
   }
   constexpr int emergency_counter_thres = 2;
 
+  const double toll_gate_distance = CalculateTollGateDistance(frame);
+  ADEBUG << "Toll gate distance: " << toll_gate_distance;
+  constexpr double max_toll_gate_distance_thres = 30.0;
+  constexpr double min_toll_gate_distance_thres = -15.0;
+
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
     case pnc::ScenarioType::VEHICLE_FOLLOW:
@@ -96,7 +101,9 @@ Pattern::Status PlatoonPattern::Process(
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       }
       if (command.toll_gate_control_req() !=
-          planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE) {
+              planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE ||
+          (toll_gate_distance < max_toll_gate_distance_thres &&
+           toll_gate_distance > min_toll_gate_distance_thres)) {
         scenario_type = pnc::ScenarioType::PLATOON_TOLL_GATE;
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
@@ -151,18 +158,19 @@ Pattern::Status PlatoonPattern::Process(
       break;
     case pnc::ScenarioType::PLATOON_TOLL_GATE:
       if (command.toll_gate_control_req() ==
-          planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE) {
+              planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE &&
+          (toll_gate_distance > max_toll_gate_distance_thres ||
+           toll_gate_distance < min_toll_gate_distance_thres)) {
         if (PatternFsm::Instance()->pattern_type() == PatternType::AUTONOMY) {
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
         } else {
           scenario_type = pnc::ScenarioType::PLATOON;
         }
       }
-      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
-        scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
-                 emergency_counter_ > emergency_counter_thres ||
-                 frame->EmergencyStopByRemote()) {
+      if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
+          frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+          emergency_counter_ > emergency_counter_thres ||
+          frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
@@ -192,6 +200,48 @@ bool PlatoonPattern::IsLeaderReferenceLineUsable(Frame* const frame) {
     return false;
   }
   return true;
+}
+
+double PlatoonPattern::CalculateTollGateDistance(Frame* const frame) {
+  double distance = pnc::kMathBigEpsilon;
+  std::shared_ptr<ReferenceLineInfo> reference_line_info = nullptr;
+  const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+  const auto& leader_refence_line_info =
+      frame->GetPlatoonLeaderReferenceLineInfo();
+
+  if (leader_refence_line_info) {
+    reference_line_info = leader_refence_line_info;
+  } else if (cur_refrence_line_info) {
+    reference_line_info = cur_refrence_line_info;
+  } else {
+    ADEBUG << "leader_refence_line_info and cur_refrence_line_info are empty";
+    return distance;
+  }
+
+  const double ego_end_s = reference_line_info->tractor_sl_boundary().end_s();
+  double min_lateral_distance = std::numeric_limits<double>::infinity();
+  constexpr double longi_distance_buffer = 20.0;
+  constexpr double lateral_distance_thres = 5.0;
+
+  for (const auto& stop_line : frame->toll_gate_stop_lines()) {
+    pnc::Vec2d center(stop_line.mark_center().x(), stop_line.mark_center().y());
+    ADEBUG << "Toll gate stop line, center: (" << center.x() << ", " << center.y() << ")";
+    pnc::SLPoint center_sl;
+    reference_line_info->reference_line().XYToSL(center, &center_sl);
+    if (center_sl.s() < ego_end_s - longi_distance_buffer) {
+      continue;
+    }
+    if (std::fabs(center_sl.l()) < min_lateral_distance) {
+      min_lateral_distance = std::fabs(center_sl.l());
+      distance = center_sl.s() - ego_end_s;
+    }    
+  }
+  if (min_lateral_distance > lateral_distance_thres) {
+    ADEBUG << "No valid stop line for toll gate, min lateral distance: "
+           << min_lateral_distance;
+    return pnc::kMathBigEpsilon;
+  }
+  return distance;
 }
 
 } // namespace planning

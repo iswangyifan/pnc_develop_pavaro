@@ -82,12 +82,17 @@ void TollGateCreepStage::UpdateStatus(
 }
 
 bool TollGateCreepStage::IsCurrentStageFinished(Frame* const frame) {
-  (void)frame;
-  // check platoon control command
+  pnc::TollGate toll_gate_status = frame->GetTollGateStatus();
+  bool is_barrier_arm_lowered = toll_gate_status.barrier_arm_visible() == 1 &&
+                             toll_gate_status.barrier_arm_raised() == 0;
+  ADEBUG << "Toll gate status, barrier_arm_visible: " << toll_gate_status.barrier_arm_visible()
+         << ", barrier_arm_raised: " << toll_gate_status.barrier_arm_raised();
+  ADEBUG << "Is barrier arm lowered: " << is_barrier_arm_lowered;
 
   auto command = PlatoonInstruction::Instance()->command();
   if (command.toll_gate_control_req() ==
-      planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP) {
+          planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP ||
+      !is_barrier_arm_lowered) {
     return false;
   }
 

@@ -30,6 +30,14 @@ class TollGateStopStage : public Stage {
 
   bool IsCurrentStageFinished(Frame* const frame);
 
+  int BuildStopDecisionConstantDecel(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      Frame* const frame);
+
+  int BuildStopDecisionTollGateStop(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      Frame* const frame);
+
   Stage::Status FinishStage();
 
  private:

@@ -1,0 +1,17 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+
+message TollGate {
+  optional int32 in_plaza = 1; // 1: self-vehicle inside toll plaza; 0: outside; other values invalid
+  optional int32 in_lane = 2;  // 1: self-vehicle in toll payment lane; 0: not in lane; other values invalid
+  optional int32 barrier_arm_visible = 3;  // 1: toll barrier visible; 0: invisible; other values invalid
+  optional int32 barrier_arm_raised = 4;  //1: toll barrier raised; 0: lowered or not applicable; other values invalid
+}
+
+message TollAccess {
+  optional Header header = 1;
+  optional TollGate toll_gate_status = 2;
+}
