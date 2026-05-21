@@ -1,5 +1,5 @@
 {
-  "version": "0.1.9",
+  "version": "0.1.10",
   "project_type": "application",
   "app_name": "pnc",
   "default_feature": "acu-linux-x86_64",
@@ -18,13 +18,13 @@
             "name": "interface",
             "repository": "git@gitcode.deepway-inc.com:products/common/interface.git",
             "git_type": "tag",
-            "git_ref": "0.1.9"
+            "git_ref": "0.1.10"
           },
           {
             "name": "ros2_dep",
             "repository": "git@gitcode.deepway-inc.com:products/common/ros2_dep.git",
             "git_type": "tag",
-            "git_ref": "0.1.5"
+            "git_ref": "0.1.6"
           },
           {
             "name": "host-protobuf",
@@ -36,7 +36,7 @@
             "name": "guard",
             "repository": "git@gitcode.deepway-inc.com:products/app/guard.git",
             "git_type": "tag",
-            "git_ref": "0.1.6"
+            "git_ref": "0.1.7"
           }
         ]
       },
@@ -58,13 +58,13 @@
             "name": "interface",
             "repository": "git@gitcode.deepway-inc.com:products/common/interface.git",
             "git_type": "tag",
-            "git_ref": "0.1.9"
+            "git_ref": "0.1.10"
           },
           {
             "name": "ros2_dep",
             "repository": "git@gitcode.deepway-inc.com:products/common/ros2_dep.git",
             "git_type": "tag",
-            "git_ref": "0.1.5"
+            "git_ref": "0.1.6"
           },
           {
             "name": "host-protobuf",
@@ -76,7 +76,7 @@
             "name": "guard",
             "repository": "git@gitcode.deepway-inc.com:products/app/guard.git",
             "git_type": "tag",
-            "git_ref": "0.1.6"
+            "git_ref": "0.1.7"
           }
         ]
       },

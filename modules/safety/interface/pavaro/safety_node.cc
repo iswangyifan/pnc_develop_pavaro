@@ -88,7 +88,7 @@ bool SafetyNode::Init(const std::string& mode) {
           });
 
   // 5. Subscripte chassis
-  std::string chassis_info_topic = "data_interface/chassis/chassis_info";
+  std::string chassis_info_topic = "/data_interface/chassis/chassis_info";
   sub_chassis_info_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
       chassis_info_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
           this->chassis_info_callback(msg);    
