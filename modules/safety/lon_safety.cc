@@ -173,8 +173,8 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     return true;
   }
-  auto occ_points = local_view_.occ_detection->body_pts();
-  if (occ_points.empty()) {
+  auto occ_polygons = local_view_.occ_detection->polygons();
+  if (occ_polygons.empty()) {
     AINFO << "no occ detection in road.";
     return true;
   }
@@ -197,24 +197,26 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   const double wheel_base_tractor = truck_config.tractor_config().wheel_base();
 
   // choose nearest points in vehicle ahead
-  for (auto occ_point : occ_points) {
-    if (occ_point.x() < config_.occ_point_x_threshold() ||
-        std::fabs(occ_point.y()) > config_.occ_point_x_threshold()) {
-      continue;
-    }
+  for (const auto& occ_polygon : occ_polygons) {
+    for (const auto& occ_point : occ_polygon.points()) {
+      if (occ_point.x() < config_.occ_point_x_threshold() ||
+          std::fabs(occ_point.y()) > config_.occ_point_x_threshold()) {
+        continue;
+      }
 
-    double occ_lat_dis_threshold =
-        vehicle_heading * occ_point.x() +
-        front_delta / 2.0 / wheel_base_tractor * occ_point.x() * occ_point.x();
+      double occ_lat_dis_threshold =
+          vehicle_heading * occ_point.x() +
+          front_delta / 2.0 / wheel_base_tractor * occ_point.x() * occ_point.x();
 
-    if (std::fabs(occ_point.y() - occ_lat_dis_threshold) > 1.8) {
-      AINFO << "lat distance too far .";
-      continue;
-    }
+      if (std::fabs(occ_point.y() - occ_lat_dis_threshold) > 1.8) {
+        AINFO << "lat distance too far .";
+        continue;
+      }
 
-    if (occ_point.x() < occ_lon_distance_) {
-      occ_lon_distance_ = occ_point.x();
-      occ_lat_distance_ = occ_point.y();
+      if (occ_point.x() < occ_lon_distance_) {
+        occ_lon_distance_ = occ_point.x();
+        occ_lat_distance_ = occ_point.y();
+      }
     }
   }
 

@@ -126,11 +126,18 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 12 Subscripte trailer detection
-  std::string occ_detection_topic = "/perception/em/occ_points";
+  std::string occ_detection_topic = "/perception/em/occ_polygons";
   sub_occ_detection_ =
-      _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
-          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
+      _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
+          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
               this->occ_detection_callback(msg);
+          });
+
+  std::string map_mark_info_topic = "/map_mark_info";
+  sub_map_mark_info_ = 
+      _node->CreateSubscriber<map_info_msgs::msg::MapMarkInfo>(
+          map_mark_info_topic, [this](const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg) {
+              this->map_mark_info_callback(msg);
           });
 
   // Create Publisher
@@ -289,10 +296,18 @@ void SafetyMonitorNode::reference_lines_callback(
 }
 
 void SafetyMonitorNode::occ_detection_callback(
-    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
+    const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::safety::LocalView::occ_detection_mutex);
   deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ_detection.get());
+}
+
+void SafetyMonitorNode::map_mark_info_callback(
+    const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::safety::LocalView::mapmark_info_mutex);
+      AINFO << "11:" << msg->toll_distance();
+  // deepway::pnc::MapMarkInfoConversion(msg, local_view_.mapmark_info.get());
 }
 
 int SafetyMonitorNode::Run() {

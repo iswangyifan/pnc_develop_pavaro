@@ -13,6 +13,7 @@
 #include "pnc_map/reference_line.h"
 #include "em_lane.pb.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/occ/type.h"
 
 namespace deepway {
 namespace planning {
@@ -27,8 +28,16 @@ class DataPool {
     reference_lines_.push_back(ref_line);
   }
 
+  void set_occ_boxes(const std::vector<pnc::occ::OBB>& boxes) {
+    occ_boxes_ = boxes;
+  }
+
   std::list<ReferenceLine>& reference_lines() {
     return reference_lines_;
+  }
+
+  std::vector<pnc::occ::OBB>& occ_boxes() {
+    return occ_boxes_;
   }
 
   void clear() { reference_lines_.clear(); }
@@ -61,6 +70,7 @@ class DataPool {
  private:
   std::list<ReferenceLine> reference_lines_;
   std::queue<std::vector<std::vector<pnc::Point2D>>> multi_frame_lanes_;
+  std::vector<pnc::occ::OBB> occ_boxes_;
 
  private:
   DataPool() {}

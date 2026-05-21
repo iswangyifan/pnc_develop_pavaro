@@ -6,7 +6,7 @@
 #define PLANNING_PLATOON_PLATOON_INSTRUCTION_H_
 
 #include "common/design_pattern/singleton.h"
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/frame/frame.h"
 #include "perception_obstacle.pb.h"
 

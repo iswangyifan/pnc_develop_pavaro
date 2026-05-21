@@ -12,14 +12,15 @@
 
 DECLARE_string(truck_config_file);
 
+DECLARE_string(occ_config_file);
+
+DECLARE_bool(enable_rviz_planning_debug);
+
 DECLARE_string(hdmap_config_file);
 
 DECLARE_bool(use_sim_time);
 
 DECLARE_bool(use_utm_coordinate);
-
-// rviz的绘图
-DECLARE_bool(enable_rviz_planning_debug);
 
 // }  // namespace pnc
 // }  // namespace deepway

@@ -84,32 +84,36 @@ enum class ErrorType : uint64_t {
   kLeadVehicleInPlnningError = 1UL << 39,
 
   kRegularPathOptimizerFailed = 1UL << 40,
+
+  // Occ
+  kOccLost = 1UL << 41,
+  kOccDelay = 1UL << 42,
 };
 
 static const std::unordered_map<ErrorType, uint32_t> 
 ErrorTypeMap = { 
-  {ErrorType::kLocalizationLost, 0x00008001}, 
-  {ErrorType::kLocalizationDelay, 0x00008002}, 
-  {ErrorType::kBrakeInfoLost, 0x00008003}, 
-  {ErrorType::kBrakeInfoDelay, 0x00008004}, 
-  {ErrorType::kGearInfoLost, 0x00008005}, 
-  {ErrorType::kGearInfoDelay, 0x00008006}, 
-  {ErrorType::kSteerInfoLost, 0x00008007}, 
-  {ErrorType::kSteerInfoDelay, 0x00008008}, 
-  {ErrorType::kThrottleInfoLost, 0x00008009}, 
-  {ErrorType::kThrottleInfoDelay, 0x0000800A}, 
-  {ErrorType::kVehicleSpeedInfoLost, 0x0000800B}, 
-  {ErrorType::kVehicleSpeedInfoDelay, 0x0000800C}, 
-  {ErrorType::kVehicleBodyInfoLost, 0x0000800D}, 
-  {ErrorType::kVehicleBodyInfoDelay, 0x0000800E}, 
-  {ErrorType::kEmLanesLost, 0x0000800F}, 
-  {ErrorType::kEmLanesDelay, 0x00008010}, 
-  {ErrorType::kPredictionLost, 0x00008011}, 
-  {ErrorType::kPredictionDelay, 0x00008012}, 
-  {ErrorType::kTrailerDetectionLost, 0x00008013}, 
-  {ErrorType::kTrailerDetectionDelay, 0x00008014}, 
-  {ErrorType::kRoutingLost, 0x00008015}, 
-  {ErrorType::kRoutingDelay, 0x00008016}, 
+  // {ErrorType::kLocalizationLost, 0x00008001}, 
+  // {ErrorType::kLocalizationDelay, 0x00008002}, 
+  // {ErrorType::kBrakeInfoLost, 0x00008003}, 
+  // {ErrorType::kBrakeInfoDelay, 0x00008004}, 
+  // {ErrorType::kGearInfoLost, 0x00008005}, 
+  // {ErrorType::kGearInfoDelay, 0x00008006}, 
+  // {ErrorType::kSteerInfoLost, 0x00008007}, 
+  // {ErrorType::kSteerInfoDelay, 0x00008008}, 
+  // {ErrorType::kThrottleInfoLost, 0x00008009}, 
+  // {ErrorType::kThrottleInfoDelay, 0x0000800A}, 
+  // {ErrorType::kVehicleSpeedInfoLost, 0x0000800B}, 
+  // {ErrorType::kVehicleSpeedInfoDelay, 0x0000800C}, 
+  // {ErrorType::kVehicleBodyInfoLost, 0x0000800D}, 
+  // {ErrorType::kVehicleBodyInfoDelay, 0x0000800E}, 
+  // {ErrorType::kEmLanesLost, 0x0000800F}, 
+  // {ErrorType::kEmLanesDelay, 0x00008010}, 
+  // {ErrorType::kPredictionLost, 0x00008011}, 
+  // {ErrorType::kPredictionDelay, 0x00008012}, 
+  // {ErrorType::kTrailerDetectionLost, 0x00008013}, 
+  // {ErrorType::kTrailerDetectionDelay, 0x00008014}, 
+  // {ErrorType::kRoutingLost, 0x00008015}, 
+  // {ErrorType::kRoutingDelay, 0x00008016}, 
 
   {ErrorType::kLateralShiftDeciderFailed, 0x00008017}, 
   {ErrorType::kLaneBorrowDeciderFailed, 0x00008018}, 
@@ -119,18 +123,21 @@ ErrorTypeMap = {
   {ErrorType::kSTGraphDeciderFailed, 0x0000801C}, 
   {ErrorType::kSpeedDeciderFailed, 0x0000801D}, 
   {ErrorType::kSpeedOptimizerFailed, 0x0000801E}, 
-  {ErrorType::kReferenceLineEmpty, 0x0000801F}, 
-  {ErrorType::kHasReferenceLineFailed, 0x00008020}, 
+  // {ErrorType::kReferenceLineEmpty, 0x0000801F}, 
+  // {ErrorType::kHasReferenceLineFailed, 0x00008020}, 
 
-  {ErrorType::KChassisInfoLost, 0x00008021}, 
-  {ErrorType::KChassisInfoDelay, 0x00008022}, 
-  {ErrorType::kLeadVehiclesError, 0x00008023}, 
-  {ErrorType::kLocalizationNotReady, 0x00008024}, 
-  {ErrorType::kLocalizationGpsLost, 0x00008025}, 
-  {ErrorType::kLocalizationInitializing, 0x00008026}, 
+  // {ErrorType::KChassisInfoLost, 0x00008021}, 
+  // {ErrorType::KChassisInfoDelay, 0x00008022}, 
+  // {ErrorType::kLeadVehiclesError, 0x00008023}, 
+  // {ErrorType::kLocalizationNotReady, 0x00008024}, 
+  // {ErrorType::kLocalizationGpsLost, 0x00008025}, 
+  // {ErrorType::kLocalizationInitializing, 0x00008026}, 
 
-  {ErrorType::kLeadVehicleFromEMError, 0x00008027}, 
-  {ErrorType::kLeadVehicleInPlnningError, 0x00008028}, 
+  // {ErrorType::kLeadVehicleFromEMError, 0x00008027}, 
+  // {ErrorType::kLeadVehicleInPlnningError, 0x00008028}, 
+
+  // {ErrorType::kOccLost, 0x00008029}, 
+  // {ErrorType::kOccDelay, 0x00008030}, 
 };
 
 static const std::unordered_map<uint32_t, std::pair<std::string, std::string>> 
@@ -178,6 +185,9 @@ AlarmReportMessageMap = {
 
   {0x00008027, {"/PNC/PLANNING/PROCESS/LeadVehicleFromEMError", "/PNC/PLANNING/PROCESS/LeadVehicleFromEMError"}}, 
   {0x00008028, {"/PNC/PLANNING/PROCESS/LeadVehicleInPlnningError", "/PNC/PLANNING/PROCESS/LeadVehicleInPlnningError"}}, 
+
+  {0x00008029, {"/PNC/PLANNING/INPUT/OccLost", "/PNC/PLANNING/INPUT/OccLost"}}, 
+  {0x00008030, {"/PNC/PLANNING/INPUT/OccDelay", "/PNC/PLANNING/INPUT/OccDelay"}}, 
 };
 
 } // namespace planning

@@ -329,6 +329,12 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     //   is_overlap_with_platoon_leader = false;
     // }
 
+    if (obstacle->is_occ()) {
+      ADEBUG << "id " << obstacle->id()
+             << ", obstacle is occ, ignore";
+      continue;
+    }
+
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
         st_boundary.max_t() < 0.0 ||
         st_boundary.min_t() > FLAGS_trajectory_time_length) {
@@ -765,6 +771,7 @@ bool SpeedDecider::FindTargetObstacle() {
       AERROR << "platoon_leader_sl_boundary get failed";
       return false;
     }
+    
     if (platoon_leader_sl_boundary.start_l() >
             ego_tractor_sl_boundary.end_l() ||
         platoon_leader_sl_boundary.end_l() <
@@ -1910,6 +1917,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         ADEBUG << t
                << "s, target obstacle is changed to virtual leading vehicle";
       }
+
     }
 
     if (has_stop_obstacle_ && stop_s_obs < s_obs) {

@@ -249,6 +249,14 @@ class Alarm {
       error_string.append("RegularPathOptimizerFailed ");
     }
 
+    if (error_code >> 41 & just_num == 1) {
+      error_string.append("OccLost ");
+    }
+
+    if (error_code >> 42 & just_num == 1) {
+      error_string.append("OccDelay ");
+    }
+
     return error_string;
   }
 

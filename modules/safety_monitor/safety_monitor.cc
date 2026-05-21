@@ -330,14 +330,14 @@ bool SafetyMonitor::CheckOccPlanningTrajectory(
     return true;
   }
   auto debug = safety->mutable_safety_monitor_debug();
-  auto occ_points = local_view_.occ_detection->body_pts();
+  auto occ_polygons = local_view_.occ_detection->polygons();
 
   if (!local_view_.occ_detection->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     return true;
   }
 
-  if (occ_points.empty()) {
+  if (occ_polygons.empty()) {
     // safety->set_error_code(pnc::SafetyOutput::CHECK_INPUT_ERROR);
     AINFO << "no occ detection in road.";
     return true;
@@ -433,41 +433,43 @@ bool SafetyMonitor::CheckOccPlanningTrajectory(
                    vehicle_length, vehicle_width);
     // AINFO << "vehicle_length: " << vehicle_length
     //       << " ,vehicle_width: " << vehicle_width;
+    
+    for (const auto& occ_polygon : occ_polygons) {
+      for (auto occ_point : occ_polygon.points()) {
+        if (occ_point.x() < config_.occ_point_x_threshold() ||
+            std::fabs(occ_point.y()) > config_.occ_point_y_threshold()) {
+          AINFO << "ignore occ points, x: " << occ_point.x()
+                << " , y: " << occ_point.y();
+          continue;
+        }
 
-    for (auto occ_point : occ_points) {
-      if (occ_point.x() < config_.occ_point_x_threshold() ||
-          std::fabs(occ_point.y()) > config_.occ_point_y_threshold()) {
-        AINFO << "ignore occ points, x: " << occ_point.x()
-              << " , y: " << occ_point.y();
-        continue;
-      }
+        const double distance =
+            sqrt((last_occ_x_ - occ_point.x()) * (last_occ_x_ - occ_point.x()) +
+                (last_occ_y_ - occ_point.y()) * (last_occ_y_ - occ_point.y()));
+        if (distance < 0.3) {
+          AINFO << "occ points too near. ";
+          continue;
+        }
 
-      const double distance =
-          sqrt((last_occ_x_ - occ_point.x()) * (last_occ_x_ - occ_point.x()) +
-               (last_occ_y_ - occ_point.y()) * (last_occ_y_ - occ_point.y()));
-      if (distance < 0.3) {
-        AINFO << "occ points too near. ";
-        continue;
-      }
+        last_occ_x_ = occ_point.x();
+        last_occ_y_ = occ_point.y();
 
-      last_occ_x_ = occ_point.x();
-      last_occ_y_ = occ_point.y();
+        const double obstacle_length = 0.2;
+        const double obstacle_width = 0.2;
+        const double obstacle_theta = 0.0;
 
-      const double obstacle_length = 0.2;
-      const double obstacle_width = 0.2;
-      const double obstacle_theta = 0.0;
+        auto obstacle_box =
+            pnc::Box2d(occ_point.x(), occ_point.y(), obstacle_theta,
+                      obstacle_length, obstacle_width);
 
-      auto obstacle_box =
-          pnc::Box2d(occ_point.x(), occ_point.y(), obstacle_theta,
-                     obstacle_length, obstacle_width);
+        if (vehicle_box.IsOverlap(obstacle_box)) {
+          AERROR << "vehicle_box overlap obstacle_box. ";
+          is_overlap_occ_ = true;
+          debug->set_occ_x(occ_point.x());
+          debug->set_occ_y(occ_point.y());
 
-      if (vehicle_box.IsOverlap(obstacle_box)) {
-        AERROR << "vehicle_box overlap obstacle_box. ";
-        is_overlap_occ_ = true;
-        debug->set_occ_x(occ_point.x());
-        debug->set_occ_y(occ_point.y());
-
-        break;
+          break;
+        }
       }
     }
 

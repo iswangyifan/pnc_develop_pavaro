@@ -26,6 +26,7 @@
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "safety_msgs/proto/SafetyOutput.pb.h"
+#include "perception_em_msgs/proto/OccPolygons.pb.h"
 
 class SafetyNode : public apollo::os::computing::Component<> {
  public:
@@ -54,7 +55,7 @@ class SafetyNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
 
   void occ_detection_callback(
-      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
+      const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg);
 
   void emlanes_callback(
       const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg);
@@ -94,7 +95,7 @@ class SafetyNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
       sub_trailer_detection_;
 
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccPolygons>>
       sub_occ_detection_;
 
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>>

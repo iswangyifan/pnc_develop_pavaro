@@ -3,19 +3,15 @@ syntax = "proto2";
 package deepway.pnc;
 
 import "header.proto";
+import "localization_pose.proto";
 import "pnc_point.proto";
-import "error_code.proto";
+
+message OccPolygon {
+  repeated Point2D points = 1;
+}
 
 message OccpncDetection {
   optional Header header = 1;
-  optional bool valid = 2;
-  // 弧度, 范围是 [-pi, pi] 车身坐标系common_msgs/LocalizeState localize_state
-  optional double angle = 3;
-
-  optional pnc.PathPoint localize_pose = 4;
-
-  repeated Point3D head_pts = 5;
-  repeated Point3D body_pts = 6;
-
-  optional ErrorCode error_code = 7;
+  optional LocalizationPose localization_pose = 2;
+  repeated OccPolygon polygons = 3;
 }

@@ -28,6 +28,8 @@
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "common_msgs/proto/VehicleSignal.pb.h"
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
+#include "perception_em_msgs/proto/OccPolygons.pb.h"
+// #include "planning_msgs/proto/OccCluster.pb.h"
 
 #include "pavaro/component/component.h"
 
@@ -82,7 +84,12 @@ class PlanningNode : public apollo::os::computing::Component<> {
   void control_callback(
       const std::shared_ptr<control_msgs::msg::Control>& msg);
 
+  void occ_callback(
+      const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg);
+
   void PublishReferenceLins();
+
+//   void PublishOccCluster();
 
   void GetDestinationFromConfigs();
 
@@ -115,9 +122,13 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<control_msgs::msg::Control>>
       sub_control_;
 
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccPolygons>>
+      sub_occ_;
+
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::Planning>> pub_planning_;
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::ReferenceLines>> pub_ref_lines_;
+  // std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::OccCluster>> pub_occ_cluster_;
 
   // Timer
   //rclcpp::TimerBase::SharedPtr timer_;

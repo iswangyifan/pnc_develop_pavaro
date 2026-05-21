@@ -26,11 +26,13 @@ const double kStBoundaryDeltaT = 0.05;       // seconds
 Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
                    const bool is_static,
-                   const bool is_lead_vehicle)
+                   const bool is_lead_vehicle,
+                   const bool is_occ)
     : id_(id),
       perception_id_(perception_obstacle.id()),
       perception_obstacle_(perception_obstacle),
       is_lead_vehicle_(is_lead_vehicle),
+      is_occ_(is_occ),
       bounding_box_(perception_obstacle_.position().x(),
                     perception_obstacle_.position().y(),
                     perception_obstacle_.heading(),
@@ -224,6 +226,82 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     }
   }
   return obstacles;
+}
+
+std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
+    const std::vector<pnc::occ::OBB>& boxes) {
+  std::list<std::unique_ptr<Obstacle>> obstacles;
+  for (const auto& occ_box : boxes) {
+
+    pnc::PerceptionObstacle perception_obstacle;
+    TransformOccBoxToPerceptionObstacle(occ_box, &perception_obstacle);
+    
+    std::string id = "occ_" + std::to_string(occ_box.id);
+    obstacles.emplace_back(
+        new Obstacle(id, perception_obstacle, true, false, true));
+  }
+  return obstacles;
+}
+
+void Obstacle::TransformOccBoxToPerceptionObstacle(
+    const pnc::occ::OBB& occ_box,
+    pnc::PerceptionObstacle* const perception_obstacle) {
+  double length = occ_box.half_u * 2.0;
+  double width = occ_box.half_v * 2.0;
+  double half_length = occ_box.half_u;
+  double half_width = occ_box.half_v;
+
+  perception_obstacle->set_id(occ_box.id);
+
+  perception_obstacle->mutable_position()->set_x(occ_box.center[0]);
+  perception_obstacle->mutable_position()->set_y(occ_box.center[1]);
+  perception_obstacle->mutable_position()->set_z(0);
+
+  perception_obstacle->set_heading(occ_box.heading);
+
+  perception_obstacle->mutable_velocity()->set_x(0.0);
+  perception_obstacle->mutable_velocity()->set_y(0.0);
+  perception_obstacle->mutable_velocity()->set_z(0.0);
+
+  perception_obstacle->mutable_acceleration()->set_x(0.0);
+  perception_obstacle->mutable_acceleration()->set_y(0.0);
+  perception_obstacle->mutable_acceleration()->set_z(0.0);
+  
+  perception_obstacle->set_length(length);
+  perception_obstacle->set_width(width);
+  perception_obstacle->set_height(0.0);
+  
+  double cos_heading = std::cos(occ_box.heading);
+  double sin_heading = std::sin(occ_box.heading);
+  const double dx1 = cos_heading * half_length;
+  const double dy1 = sin_heading * half_length;
+  const double dx2 = sin_heading * half_width;
+  const double dy2 = -cos_heading* half_width;
+  perception_obstacle->clear_polygon_point();
+  auto* corner_pt = perception_obstacle->add_polygon_point();
+  corner_pt->set_x(occ_box.center[0] + dx1 - dx2);
+  corner_pt->set_y(occ_box.center[1] + dy1 - dy2);
+  corner_pt->set_z(0.0);
+
+  corner_pt = perception_obstacle->add_polygon_point();
+  corner_pt->set_x(occ_box.center[0] - dx1 - dx2);
+  corner_pt->set_y(occ_box.center[1] - dy1 - dy2);
+  corner_pt->set_z(0.0);
+
+  corner_pt = perception_obstacle->add_polygon_point();
+  corner_pt->set_x(occ_box.center[0] - dx1 + dx2);
+  corner_pt->set_y(occ_box.center[1] - dy1 + dy2);
+  corner_pt->set_z(0.0);
+
+  corner_pt = perception_obstacle->add_polygon_point();
+  corner_pt->set_x(occ_box.center[0] + dx1 + dx2);
+  corner_pt->set_y(occ_box.center[1] + dy1 + dy2);
+  corner_pt->set_z(0.0);
+
+  perception_obstacle->set_type(pnc::PerceptionObstacle::UNKNOWN_UNMOVABLE);
+  perception_obstacle->set_sub_type(pnc::PerceptionObstacle::ST_UNKNOWN_UNMOVABLE);
+  perception_obstacle->set_height_above_ground(0.5);
+  perception_obstacle->set_message_source(0);
 }
 
 std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
