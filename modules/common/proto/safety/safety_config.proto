@@ -43,6 +43,19 @@ message SafetyConfig {
   optional double hold_duration_sec = 29;
   optional double recover_max_sec = 30;
 
+  optional double max_offset_with_boundary = 31;
+  optional double max_offset_no_boundary = 32;
+  optional double duration_base = 33;
+  optional double duration_speed_factor = 34;
+
+  optional double lat_ttc_enter_assit_ready =35;
+  optional double lat_distance_enter_assit_ready =36;
+  optional double lat_distance_exit_hold =37;
+
+  optional double attention_lat_dis =38;
+  optional double immient_lat_dis =39;
+
+
 
 
   
