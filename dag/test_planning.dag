@@ -1,9 +1,9 @@
 modules {
     module : "module/base/health_master.module"
-    # module : "module/planning.module"
-    # module : "module/control.module"
-    # module : "module/safety.module"
-    # module : "module/safety_monitor.module"
+    module : "module/planning.module"
+    module : "module/control.module"
+    module : "module/safety.module"
+    module : "module/safety_monitor.module"
     module : "module/debug_tool.module"
     module : "module/base/sim_time.module"
     module : "module/pnc_play_ebag.module"

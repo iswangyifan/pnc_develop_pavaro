@@ -29,6 +29,8 @@ class TrajectoryPlanner {
 
   double GetTargetOffset() const { return target_offset_; }
 
+  void TrajectoryDebug();
+
  private:
   static Coefficients ComputeCoefficients(double y0, double vy0, double ay0,
                                           double yT, double vyT, double ayT,

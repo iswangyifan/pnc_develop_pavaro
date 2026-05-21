@@ -18,6 +18,7 @@
 #include "common/projection_tool/projection_tool.h"
 #include "common/gflags/global_gflags.h"
 #include "platoon/target_vehicle.h"
+#include "pnc_map/data_pool.h"
 
 namespace deepway {
 namespace planning {
@@ -49,6 +50,7 @@ bool Frame::Init(const double current_timestamp,
   truck_state_ = truck_state;
   local_view_ = local_view;
   internal_ = internal;
+  polygon_decomposer_.Init(FLAGS_occ_config_file);
 
   Reset();
   if (!InitFrameData()) {
@@ -85,6 +87,15 @@ bool Frame::InitFrameData() {
   for (auto& ptr :
        Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
+  }
+
+  if (local_view_.occ && local_view_.occ->has_header()) {
+    std::vector<pnc::occ::OBB> boxes;
+    polygon_decomposer_.Process(*local_view_.occ, &boxes);
+    // for (auto& ptr : Obstacle::CreateObstacles(boxes)) {
+    //   AddObstacle(*ptr);
+    // }
+    DataPool::Instance()->set_occ_boxes(boxes);
   }
 
   AlignFollowVehicleTime();

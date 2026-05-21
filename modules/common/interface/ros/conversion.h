@@ -78,6 +78,7 @@
 
 //occ msg
 #include "occpnc_detection.pb.h"
+#include "perception_em_msgs/proto/OccPolygons.pb.h"
 
 namespace deepway {
 namespace pnc {
@@ -278,7 +279,7 @@ void HmiVehicleConfigConversion(
     HmiVehicleConfig* const proto_ptr);
 
 void OccpncDetectionConversion(
-    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg_ptr,
+    const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg_ptr,
     OccpncDetection* const proto_ptr);
 
 void WheelSpeedInfoConversion(

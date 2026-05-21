@@ -19,6 +19,7 @@
 #include "object_decision.pb.h"
 #include "localization.pb.h"
 #include "sl_boundary.pb.h"
+#include "common/occ/type.h"
 
 namespace deepway {
 namespace planning {
@@ -40,7 +41,8 @@ class Obstacle {
   Obstacle(const std::string& id,
            const pnc::PerceptionObstacle& perception_obstacle,
            const bool is_static,
-           const bool is_lead_vehicle = false);
+           const bool is_lead_vehicle = false,
+           const bool is_occ = false);
   
   Obstacle(const std::string& id,
            const pnc::PerceptionObstacle& perception_obstacle,
@@ -54,6 +56,7 @@ class Obstacle {
   double speed() const { return speed_; }
   double acceleration() const { return acceleration_; }
   bool is_static() const { return is_static_; }
+  bool is_occ() const { return is_occ_; }
   bool is_virtual() const { return is_virtual_; }
   bool is_caution() const { return is_caution_; }
   ManeuverType maneuver_type() const { return maneuver_type_; }
@@ -83,6 +86,9 @@ class Obstacle {
 
   static std::unique_ptr<Obstacle> CreateStaticVirtualObstacles(
       const std::string& id, const pnc::Box2d& obstacle_box);
+  
+  static std::list<std::unique_ptr<Obstacle>> CreateObstacles(
+      const std::vector<pnc::occ::OBB>& boxes);
 
   static std::unique_ptr<Obstacle> CreateObstacle(
       const std::string& id, 
@@ -135,11 +141,17 @@ class Obstacle {
   void EraseStBoundary() { st_boundary_ = STBoundary(); }
 
  private:
+  static void TransformOccBoxToPerceptionObstacle(
+      const pnc::occ::OBB& occ_box,
+      pnc::PerceptionObstacle* const perception_obstacle);
+
+ private:
   std::string id_ = "";
   int32_t perception_id_ = 0;
   bool is_static_ = false;
   bool is_virtual_ = false;
   bool is_caution_ = false;
+  bool is_occ_ = false;
   double speed_ = 0.0;
   double acceleration_ = 0.0;
 

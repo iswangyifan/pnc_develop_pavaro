@@ -22,4 +22,5 @@ message PlanningParamConf {
   optional string scenario_adaptive_cruise_config_file = 17 [default = "planning/scenarios/adaptive_cruise_scenario_config.pb.txt"];
   optional string scenario_integrated_cruise_config_file =18 [default = "planning/scenarios/integrated_cruise_scenario_config.pb.txt"];
   optional string scenario_interactive_config_file = 19 [default = "planning/scenarios/interactive_scenario_config.pb.txt"];
+  optional string occ_config_file = 20 [default = "common/occ_config_file.pb.txt"];
 }

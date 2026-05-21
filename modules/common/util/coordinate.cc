@@ -90,5 +90,17 @@ void PathPointPropagate(
   }
 }
 
+void PathPointPropagate(
+    const LocalizePose& localize_pose_t1,
+    const LocalizePose& localize_pose_t2,
+    double* const x, double* const y, double* const theta) {
+  TransformVehicleToLocalCoord(
+      localize_pose_t1.x, localize_pose_t1.y, localize_pose_t1.heading,
+      x, y, theta);
+  TransformLocalToVehicleCoord(
+      localize_pose_t2.x, localize_pose_t2.y, localize_pose_t2.heading,
+      x, y, theta);
+}
+
 } // namespace pnc
 } // namespace deepway

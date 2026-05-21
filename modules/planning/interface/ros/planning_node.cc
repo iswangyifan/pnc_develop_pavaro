@@ -137,6 +137,12 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::control_callback, this,
                     std::placeholders::_1));
 
+  std::string occ_topic = "/perception/em/occ_polygons";
+  sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
+          occ_topic,
+          std::bind(&PlanningNode::occ_callback, this,
+                    std::placeholders::_1));           
+
   // 12. Susbcribe toll gate barrier arm status
   std::string toll_access_topic = "/perception/nn/tan";
   sub_toll_access_ =
@@ -155,6 +161,10 @@ bool PlanningNode::Init(const std::string& mode) {
   std::string ref_lines_topic = "/pnc/ref_lines";
   pub_ref_lines_=
       _node->CreatePublisher<planning_msgs::msg::ReferenceLines>(ref_lines_topic);
+
+  // std::string occ_cluster_topic = "/pnc/occ_cluster";
+  // pub_occ_cluster_ =
+  //     _node->CreatePublisher<planning_msgs::msg::OccCluster>(occ_cluster_topic);
   
   // Create Timer
   int cycle_time = static_cast<int>(1.0 / deepway::planning::FLAGS_planning_loop_rate * 1000.0);
@@ -187,6 +197,7 @@ void PlanningNode::InitLocalView() {
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
   local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
+  local_view_.occ = std::make_shared<deepway::pnc::OccpncDetection>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -248,6 +259,7 @@ void PlanningNode::LoadYamlConfig() {
   pattern_platoon_config_file_ = planning_base_path + config.pattern_platoon_config_file();
   pattern_fsm_config_file_ = planning_base_path + config.pattern_fsm_config_file();
   FLAGS_use_sim_time = config.use_sim_time();
+  FLAGS_occ_config_file = planning_base_path + config.occ_config_file();
 }
 
 void PlanningNode::ResetFilePath() {
@@ -455,6 +467,13 @@ void PlanningNode::toll_access_callback(
          << local_view_.toll_access->ShortDebugString();
 }
 
+void PlanningNode::occ_callback(
+   const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::occ_mutex);
+  deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ.get());
+}
+
 void PlanningNode::PublishReferenceLins() {
   static uint32_t sequence_num = 0;
   auto reference_lines = std::make_shared<planning_msgs::msg::ReferenceLines>();
@@ -520,6 +539,23 @@ void PlanningNode::PublishReferenceLins() {
   deepway::planning::DataPool::Instance()->clear();
 }
 
+// void PlanningNode::PublishOccCluster() {
+//   planning_msgs::msg::OccCluster occ_cluster;
+//   auto& occ_boxes = deepway::planning::DataPool::Instance()->occ_boxes();
+//   for (const auto& occ_box : occ_boxes) {
+//     planning_msgs::msg::Box box;
+//     box.id = occ_box.id;
+//     box.x = occ_box.center[0];
+//     box.y = occ_box.center[1];
+//     box.theta = occ_box.heading;
+//     box.length = occ_box.half_u * 2.0;
+//     box.width = occ_box.half_v * 2.0;
+
+//     occ_cluster.boxes.push_back(box);
+//   }
+//   pub_occ_cluster_->publish(occ_cluster);
+// }
+
 void PlanningNode::CalculateOverlapPoints(
     const deepway::planning::ReferenceLine& reference_line,
     planning_msgs::msg::ReferenceLine* const ref_line) {
@@ -565,6 +601,7 @@ int PlanningNode::Run() {
   deepway::pnc::PlanningConversion(trajectory_pb, planning_msg.get());
   pub_planning_->Publish(planning_msg);
   PublishReferenceLins();
+  // PublishOccCluster();
 
   // TODO(liuzhenhuan):Temp lane_change_trigger function
   if (lane_change_by_paddle_flag_) {

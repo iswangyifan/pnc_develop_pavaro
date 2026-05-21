@@ -22,6 +22,7 @@
 #include "follow_vehicle.pb.h"
 #include "platoon_state.pb.h"
 #include "control.pb.h"
+#include "occpnc_detection.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -47,6 +48,7 @@ struct LocalView {
   static inline std::shared_mutex follow_vehicle_mutex = {};
   static inline std::shared_mutex platoon_state_mutex = {};
   static inline std::shared_mutex control_mutex = {};
+  static inline std::shared_mutex occ_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -62,6 +64,7 @@ struct LocalView {
   std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   std::shared_ptr<control::ControlCommand> control_command;
+  std::shared_ptr<pnc::OccpncDetection> occ;
   
 
   LocalView& operator=(const LocalView& local_view) {
@@ -190,6 +193,17 @@ struct LocalView {
             std::make_shared<control::ControlCommand>(*(local_view.control_command));
       }
     }
+
+    if (local_view.occ) {
+      std::shared_lock<std::shared_mutex> lock(occ_mutex);
+      if (this->occ) {
+        *(this->occ) = *(local_view.occ);
+      } else {
+        this->occ =
+            std::make_shared<pnc::OccpncDetection>(*(local_view.occ));
+      }
+    }
+    
     return *this;
   }
 };

@@ -1,0 +1,7 @@
+split_sample: 5
+obb_precision: 0.92
+relative_split_gain: 0.05
+recursive_depth: 8
+min_size: 0.2
+merge_obb_angle_diff: 5.0
+merge_obb_center_dis: 2.0

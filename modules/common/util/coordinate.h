@@ -38,6 +38,11 @@ void PathPointPropagate(
     const LocalizePose& localize_pose_t2,
     PathPoint* const point);
 
+void PathPointPropagate(
+    const LocalizePose& localize_pose_t1,
+    const LocalizePose& localize_pose_t2,
+    double* const x, double* const y, double* const theta=nullptr);
+
 } // namespace pnc
 } // namespace deepway
 

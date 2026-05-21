@@ -115,6 +115,8 @@ DECLARE_bool(ignore_trailer_message_delay);
 DECLARE_double(trailer_msg_delay_threshold);
 DECLARE_bool(ignore_routing_message_delay);
 DECLARE_double(routing_msg_delay_threshold);
+DECLARE_bool(ignore_occ_message_delay);
+DECLARE_double(occ_msg_delay_threshold);
 
 DECLARE_double(fallback_counter_threshold);
 DECLARE_double(longitudinal_safe_distance);

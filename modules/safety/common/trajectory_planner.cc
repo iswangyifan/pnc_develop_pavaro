@@ -33,27 +33,18 @@ TrajectoryPlanner::Coefficients TrajectoryPlanner::ComputeCoefficients(
   coeff[1] = vy0;
   coeff[2] = ay0 / 2.0;
 
-  double delta_y = yT - y0;
-  //   double delta_vy = vyT - vy0;
-  //   double delta_ay = ayT - ay0;
+  double b0 = yT - y0 - vy0 * T - (ay0 / 2.0) * T2;
+  double b1 = vyT - vy0 - ay0 * T;
+  double b2 = ayT - ay0;
 
-  // a3 = (20*dy - 8*vy0*T - (ay0 - 3*ayT)*T^2) / (2*T^3)
-  double term1 = 20.0 * delta_y;
-  double term2 = T * (8.0 * vy0 + 2.0 * vyT);
-  double term3 = T2 * (ay0 - 3.0 * ayT);
-  coeff[3] = (term1 - term2 + term3) / (2.0 * T3);
-
-  double term4 = 30.0 * delta_y;
-  double term5 = T * (14.0 * vy0 + 16.0 * vyT);
-  double term6 = T2 * (2.0 * ay0 - 7.0 * ayT);
-  coeff[4] = (term4 - term5 + term6) / (2.0 * T4);
-
-  double term7 = 12.0 * delta_y;
-  double term8 = T * (6.0 * vy0 + 6.0 * vyT);
-  double term9 = T2 * (ay0 - 2.0 * ayT);
-  coeff[5] = (term7 - term8 + term9) / (2.0 * T5);
-
+  coeff[3] = (20.0 * b0 - 8.0 * b1 * T - b2 * T2) / (2.0 * T3);
+  coeff[4] = (-30.0 * b0 + 14.0 * b1 * T + b2 * T2) / (2.0 * T4);
+  coeff[5] = (12.0 * b0 - 6.0 * b1 * T - b2 * T2) / (2.0 * T5);
+  AINFO << "coeff[0] : "  << coeff[0]  << " ,coeff[1] : "  << coeff[1] << " ,coeff[2] : " << coeff[2]
+  << " ,coeff[3] : "  << coeff[3] << " ,coeff[4] : "  << coeff[4] << " ,coeff[5] : " << coeff[5];
+  
   return coeff;
+
 }
 
 double TrajectoryPlanner::ComputeDuration(double v_kph) const {
@@ -130,6 +121,26 @@ bool TrajectoryPlanner::GetReference(double t, double& y, double& vy,
 
   return true;
 }
+
+void TrajectoryPlanner::TrajectoryDebug() {
+
+  for (size_t i = 0; i < static_cast<size_t> (duration_ / 0.1); i++)
+  {
+    double t = static_cast<double>(i) * 0.1;
+    double t2 = t * t;
+    double t3 = t2 * t;
+    double t4 = t3 * t;
+    double t5 = t4 * t;
+
+    double y = coeffs_[0] + coeffs_[1] * t + coeffs_[2] * t2 + coeffs_[3] * t3 +
+      coeffs_[4] * t4 + coeffs_[5] * t5;
+    AINFO << "timer: " << t << " , y: " << y;
+    
+  }
+  
+  
+}
+
 
 }  // namespace safety
 }  // namespace deepway

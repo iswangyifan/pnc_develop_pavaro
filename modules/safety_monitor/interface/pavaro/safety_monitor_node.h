@@ -23,6 +23,9 @@
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "safety_msgs/proto/SafetyOutput.pb.h"
+#include "perception_em_msgs/proto/OccPolygons.pb.h"
+#include "map_info_msgs/proto/MapMarkInfo.pb.h"
+#include "mapmark_info.pb.h"
 
 class SafetyMonitorNode : public apollo::os::computing::Component<> {
  public:
@@ -74,7 +77,10 @@ class SafetyMonitorNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<planning_msgs::msg::ReferenceLines>& msg);
 
   void occ_detection_callback(
-      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
+      const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg);
+
+  void map_mark_info_callback(
+      const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg);
 
  private:
   // Subscription
@@ -112,8 +118,11 @@ class SafetyMonitorNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>>
       sub_reference_lines_;
 
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccPolygons>>
       sub_occ_detection_;
+
+  std::shared_ptr<::apollo::os::computing::Subscriber<map_info_msgs::msg::MapMarkInfo>>
+      sub_map_mark_info_;   
 
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<safety_msgs::msg::SafetyOutput>>
