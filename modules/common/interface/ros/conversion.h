@@ -229,9 +229,9 @@ void TrafficLightsConversion(
     TrafficLights* proto_ptr);
 
 // toll access message conversion
-void TollAccessConversion(
-    const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg_ptr,
-    TollAccess* proto_ptr);
+//void TollAccessConversion(
+//    const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg_ptr,
+//    TollAccess* proto_ptr);
 
 // debug and chart message conversion
 void DebugConversion(const Debug& proto, chart_msgs::msg::Debug* const msg);
