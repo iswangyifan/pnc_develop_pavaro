@@ -460,11 +460,12 @@ void PlanningNode::traffic_lights_callback(
 
 void PlanningNode::toll_access_callback(
     const std::shared_ptr<perception_nn_msgs::msg::TollAccess>& msg) {
+      /*
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::toll_access_mutex);
   deepway::pnc::TollAccessConversion(msg, local_view_.toll_access.get());
   ADEBUG << "Receive toll access message: "
-         << local_view_.toll_access->ShortDebugString();
+         << local_view_.toll_access->ShortDebugString();*/
 }
 
 void PlanningNode::occ_callback(
