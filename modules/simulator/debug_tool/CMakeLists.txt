@@ -284,7 +284,7 @@ target_link_libraries(planning_debug_tool_component
 
 #install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
-#set(module_version $ENV{MODULE_VERSION})
+set(module_version $ENV{MODULE_VERSION})
 if(NOT module_version)
     set(module_version "0.1.0")
 endif()

@@ -118,7 +118,7 @@ link_directories(
   ${CURRENT_ROOT_INSTALL_DIR}/lib
 )
 
-#set(module_version $ENV{MODULE_VERSION})
+set(module_version $ENV{MODULE_VERSION})
 if(NOT module_version)
     set(module_version "0.1.0")
 endif()
