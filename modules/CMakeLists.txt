@@ -7,8 +7,7 @@ set(version_json ${CMAKE_CURRENT_SOURCE_DIR}/../version.json)
 if(NOT DEFINED CMAKE_INTERFACE_CONFIG_DIR)
     set(CMAKE_INTERFACE_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/devops/src/build/platform/linux/cmake CACHE INTERNAL "cmake config dir")
 endif()
-
-include(${CMAKE_INTERFACE_CONFIG_DIR}/Config.cmake)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/common.cmake)
 if ("$ENV{YOCTO_RUN_ENV}" STREQUAL "true")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
     execute_process(
