@@ -161,10 +161,60 @@ int LateralShiftDecider::CalHoldOnDistanceCount(
   return hold_on_distance_count;
 }
 
+bool LateralShiftDecider::IsEmergencyShift() {
+  if (target_id_ == "" || target_id_.empty()) {
+    return false;
+  }
+  
+  const Obstacle* shift_obstacle =
+      reference_line_info_->path_decision()->Find(target_id_);
+  
+  if (shift_obstacle == nullptr) {
+    return false;
+  }
+  
+  constexpr double kTTC = 1.0;           // s
+  constexpr double kReactionTime = 0.5;  // s
+  constexpr double kMinFrontDis = 10.0;  // m
+  double ttc_distance = std::fmax(0.0, (adc_speed_ - shift_obstacle->speed()) * kTTC);
+  double reaction_distance = std::fmax(0.0, shift_obstacle->speed() * kReactionTime);
+  double ahead_distance = kMinFrontDis + ttc_distance + reaction_distance;
+
+  ADEBUG << "ttc_distance: " << ttc_distance;
+  ADEBUG << "reaction_distance: " << reaction_distance;
+  ADEBUG << "ahead_distance: " << ahead_distance;
+
+  auto& obj_sl_boundary = shift_obstacle->sl_boundary();
+  bool parallel = (obj_sl_boundary.end_s() > adc_frenet_start_s_ - 0.5) &&
+                  (obj_sl_boundary.start_s() < adc_frenet_end_s_ + 0.5);
+  
+  bool front_close_distance = (obj_sl_boundary.start_s() > adc_frenet_end_s_ - 0.5) ||
+                              (obj_sl_boundary.start_s() < adc_frenet_end_s_ + ahead_distance);
+
+  ADEBUG << "is shift target parallel: " << parallel;
+  ADEBUG << "is shift target front_close_distance: " << front_close_distance;
+
+  return parallel || front_close_distance;
+}
+
+int LateralShiftDecider::CalWarnningCount(
+    double& candidate_shift_distance) {
+  int warnning_count_thr = task_config_.warnning_count();
+  is_emergency_shift_ = IsEmergencyShift();
+  if (is_emergency_shift_) {
+    ADEBUG << "Emergency Shift Target, Reset shift count thr to 3, namely 0.3s. More shift 0.1m.";
+    warnning_count_thr = 3;
+    candidate_shift_distance += 0.1;
+  }
+  return warnning_count_thr;
+}
+
 void LateralShiftDecider::ShiftArbitration(
     const LateralShiftStatus::Type& candidate_type,
-    const double candidate_shift_distance) {
+    double& candidate_shift_distance) {
   int hold_on_distance_count_thr = CalHoldOnDistanceCount(candidate_type);
+  int warnning_count_thr = CalWarnningCount(candidate_shift_distance);
+
   auto lateral_shift_status =
       internal_->planning_status().lateral_shift_status();
   if (lateral_shift_status.type() == LateralShiftStatus::NONE &&
@@ -183,7 +233,7 @@ void LateralShiftDecider::ShiftArbitration(
     ADEBUG << "Last Shift Direction is None, but Current is "
            << LateralShiftDirection(candidate_type) 
            << ", warnning_count_ : " << warnning_count_;
-    if (warnning_count_ > task_config_.warnning_count()) {
+    if (warnning_count_ >= warnning_count_thr) {
       UpdateLateralShiftStatus(target_id_, candidate_type, candidate_shift_distance);
       ADEBUG << "New target obstacle appers, shift distance("
              << candidate_shift_distance << "), shift direction("
@@ -235,7 +285,14 @@ void LateralShiftDecider::ShiftArbitration(
              << lateral_shift_status.distance_m() << " to "
              << candidate_shift_distance << ", counting ... "
              << hold_on_distance_count_;
-      if (hold_on_distance_count_ > hold_on_distance_count_thr) {
+
+      if (is_emergency_shift_ && 
+          candidate_shift_distance > lateral_shift_status.distance_m() - 1e-5) {
+        hold_on_distance_count_thr = 1;
+        ADEBUG << "Emergency Shift Immediately, Reset count thr to 1.";
+      }
+
+      if (hold_on_distance_count_ >= hold_on_distance_count_thr) {
         ADEBUG << "Change shift distance(" << candidate_shift_distance << ")";
         UpdateLateralShiftStatus(target_id_, lateral_shift_status.type(),
                                  candidate_shift_distance);
@@ -263,6 +320,9 @@ void LateralShiftDecider::UpdateLateralShiftStatus(
   internal_->mutable_planning_status()
       ->mutable_lateral_shift_status()
       ->set_distance_m(shift_distance);
+  internal_->mutable_planning_status()
+      ->mutable_lateral_shift_status()
+      ->set_emergency_shift(is_emergency_shift_);
 }
 
 void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
@@ -331,8 +391,8 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       continue;
     } else if (obj_sl_boundary.end_s() > adc_frenet_start_s_ &&
                obj_sl_boundary.start_s() < adc_frenet_end_s_ &&
-               obstacle->speed() > adc_speed_ + 3.0 / 3.6) {
-      ADEBUG << "obstacle (id: " << obstacle->id() << ") is overlap with Ego, but speed is greater than ego, ingore.";
+               obstacle->speed() > adc_speed_ + 10.0 / 3.6) {
+      ADEBUG << "obstacle (id: " << obstacle->id() << ") is overlap with Ego, but speed is greater than ego 10kph, ingore.";
       continue;
     }
 
@@ -581,6 +641,8 @@ bool LateralShiftDecider::GetPredictedObstacleSlBoundary(
   encounter_time = std::min(encounter_time, max_encounter_time);
 
   const pnc::Box2d bounding_box = obstacle.GetBoundingBoxAtTime(encounter_time);
+  ADEBUG << "obst: " << obstacle.id() 
+         << ", box info: " << bounding_box.DebugString();
   if (!reference_line_info.reference_line().GetSLBoundary(
           bounding_box, predicted_sl_boundary)) {
     *predicted_sl_boundary = obstacle.sl_boundary();
@@ -886,6 +948,7 @@ void LateralShiftDecider::SelectShiftDirection(
 
 bool LateralShiftDecider::UpdateADCState(
     const ReferenceLineInfo& reference_line_info, const Frame& frame) {
+  is_emergency_shift_ = false;
   const ReferenceLine& reference_line =
       reference_line_info.reference_line();
   const pnc::TrajectoryPoint& planning_start_point =
