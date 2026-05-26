@@ -122,8 +122,8 @@ bool PostProcessor::Proc(const LocalView &local_view,
       local_view.trajectory->vehicle_body_control().emergency_light());
   // control_command->mutable_vehicle_body_control()->set_temporary_stop_request(
   //     local_view.trajectory->vehicle_body_control().temporary_stop_request());
-  control_command->mutable_vehicle_body_control()->set_epb_request(
-      local_view.trajectory->vehicle_body_control().epb_request());
+  // control_command->mutable_vehicle_body_control()->set_epb_request(
+  //     local_view.trajectory->vehicle_body_control().epb_request());
 
   // visualization_debug
   ADEBUG << "==================Control Visualization==================";

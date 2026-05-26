@@ -80,15 +80,20 @@ class WheelTorqueOptimizer : public Task {
   double pre_current_control_time_ = 0.0;
   std::unique_ptr<pnc::Interpolation2D> resistance_force_interpolation_;
 
+  double pre_acceleration_cmd_ = 0.0;
   double previous_brake_acceleration_cmd_ = 0.0;
 
   // kalman filter
-  KalmanFilter acceleration_kalman_filter_;
-  bool is_observer_initialized_ = false;
+  KalmanFilter torque_kalman_filter_;
+  bool is_torque_observer_initialized_ = false;
+
+  KalmanFilter acc_kalman_filter_;
+  bool is_acc_observer_initialized_ = false;
 
   bool flag_use_ebs_brake_ = false;
-
   bool is_in_lane_break_hold_mode_ = false;
+
+  pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
 };
 
 }  // namespace control

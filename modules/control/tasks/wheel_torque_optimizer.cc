@@ -84,28 +84,56 @@ void WheelTorqueOptimizer::InitFilters() {
 }
 
 void WheelTorqueOptimizer::InitKalmanFilter() {
-  // kalman filter
-  int n = 1;  // Number of states
-  int m = 1;  // Number of measurements
-  double dt = FLAGS_control_period;  // Time step, 0.02s
-  double gamma = 1.0; // error covariance value
-  double x0 = 0;
-  MatrixXd A(n, n);          // System dynamics matrix
-  MatrixXd B(n, 1);          // System dynamics matrix
-  MatrixXd C(m, n);          // Output matrix
-  MatrixXd D(m, 1);          // Output matrix
-  MatrixXd Q(n + 1, n + 1);  // Process noise covariance
-  MatrixXd R(m, m);          // Measurement noise covariance
-  MatrixXd P(n + 1, n + 1);  // Estimate error covariance
-  A << 0;
-  B << 1;
-  C << 1;
-  D << 0;
-  Q << 5e-2, 0, 0, 2e-2;
-  R << 1e-1;
-  P << gamma, 0, 0, gamma;
-  acceleration_kalman_filter_.Init(x0, dt, A, B, C, D, Q, R, P);
+  {
+    // torque kalman filter
+    int n = 1;                         // Number of states
+    int m = 1;                         // Number of measurements
+    double dt = FLAGS_control_period;  // Time step, 0.02s
+    double gamma = 1.0;                // error covariance value
+    double x0 = 0;
+    MatrixXd A(n, n);          // System dynamics matrix
+    MatrixXd B(n, 1);          // System dynamics matrix
+    MatrixXd C(m, n);          // Output matrix
+    MatrixXd D(m, 1);          // Output matrix
+    MatrixXd Q(n + 1, n + 1);  // Process noise covariance
+    MatrixXd R(m, m);          // Measurement noise covariance
+    MatrixXd P(n + 1, n + 1);  // Estimate error covariance
+    A << 0;
+    B << 1;
+    C << 1;
+    D << 0;
+    Q << 5e-2, 0, 0, 2e-2;
+    R << 1e-1;
+    P << gamma, 0, 0, gamma;
+    torque_kalman_filter_.Init(x0, dt, A, B, C, D, Q, R, P);
+  }
+
+  {
+    // acc kalman filter
+    int n = 1;                         // Number of states
+    int m = 1;                         // Number of measurements
+    double dt = FLAGS_control_period;  // Time step, 0.02s
+    double gamma = 1.0;                // error covariance value
+    double x0 = 0;
+    MatrixXd A(n, n);          // System dynamics matrix
+    MatrixXd B(n, 1);          // System dynamics matrix
+    MatrixXd C(m, n);          // Output matrix
+    MatrixXd D(m, 1);          // Output matrix
+    MatrixXd Q(n + 1, n + 1);  // Process noise covariance
+    MatrixXd R(m, m);          // Measurement noise covariance
+    MatrixXd P(n + 1, n + 1);  // Estimate error covariance
+    const double tau = 0.2;
+    A << - 1 / tau;
+    B << 1 / tau;
+    C << 1;
+    D << 0;
+    Q << 5e-2, 0, 0, 2e-2;
+    R << 1e-1;
+    P << gamma, 0, 0, gamma;
+    acc_kalman_filter_.Init(x0, dt, A, B, C, D, Q, R, P);
+  }
 }
+
 
 
 bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
@@ -141,9 +169,55 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
          << preview_acceleration_reference_;
   ADEBUG << "is_emergency_brake: " << is_emergency_brake;
 
+  cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
+      local_view.trajectory->vehicle_body_control().temporary_stop_request());
+  cmd->mutable_vehicle_body_control()->set_epb_request(
+      local_view.trajectory->vehicle_body_control().epb_request());
+
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
   ADEBUG << "raw cmd after lon_controller: " << acceleration_cmd;
+
+  // acc kalman filter
+  double acc_kalman = 0.0;
+  if (!is_acc_observer_initialized_) {
+    acc_kalman_filter_.Reset(pnc::TruckStateProvider::acceleration());
+    is_acc_observer_initialized_ = true;
+  } else {
+    VectorXd in_acceleration(1);
+    VectorXd in_acceleration_cmd(1);
+    // y
+    in_acceleration << pnc::TruckStateProvider::acceleration();
+    // u
+    in_acceleration_cmd << pre_acceleration_cmd_;
+    // kalman
+    double out_a =
+        acc_kalman_filter_.Update(in_acceleration, in_acceleration_cmd);
+    acc_kalman = out_a;
+    acc_kalman = pnc::Clamp(acc_kalman, -6.0, 0.0);
+  }
+  ADEBUG << "acceleration, acc_kalman: "
+         << pnc::TruckStateProvider::acceleration() << ", " << acc_kalman;
+
+  // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
+  if (acceleration_cmd < 0.0 && acc_kalman < -0.5) {
+    ADEBUG << "a_actrual, a_cmd: " << pnc::TruckStateProvider::acceleration()
+           << ", " << pre_acceleration_cmd_;
+    ADEBUG << "减速度响应不足，进行补偿: " << acc_kalman << " m/s2";
+
+    acceleration_cmd = acceleration_cmd + acc_kalman;
+
+    if (acc_kalman < -2.0) {
+      ADEBUG << "减速度大于-2m/s2, 使用EPB额外制动";
+      epb_request_ = pnc::EpbRequest::APPLY;
+    } else if (acc_kalman < -1.0 && epb_request_ == pnc::EpbRequest::APPLY) {
+      epb_request_ = pnc::EpbRequest::APPLY;
+    } else {
+      epb_request_ =
+          local_view.trajectory->vehicle_body_control().epb_request();
+    }
+    cmd->mutable_vehicle_body_control()->set_epb_request(epb_request_);
+  }
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &acceleration_cmd);
@@ -340,8 +414,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "LaneBreak Logic: Applying brake with acc_cmd: "
            << acceleration_cmd;
   }
-  cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
-      local_view.trajectory->vehicle_body_control().temporary_stop_request());
+  // cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
+  //     local_view.trajectory->vehicle_body_control().temporary_stop_request());
 
   ADEBUG << "replan_reason: "
          << trajectory_message_->replan_reason();
@@ -673,6 +747,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
+  pre_acceleration_cmd_ = acceleration_cmd;
   previous_brake_acceleration_cmd_ = brake_acceleration_cmd;
   previous_wheel_torque_cmd_ = wheel_torque_cmd;
 
@@ -821,9 +896,10 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
   // kalman filter
   double force_resistance_kalman = force_resistance;
-  if (!is_observer_initialized_ || flag_use_ebs_brake_ || is_in_lane_break_hold_mode_) {
-    acceleration_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
-    is_observer_initialized_ = true;
+  if (!is_torque_observer_initialized_ || flag_use_ebs_brake_ ||
+      is_in_lane_break_hold_mode_) {
+    torque_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
+    is_torque_observer_initialized_ = true;
   } else {
     VectorXd in_velocity(1);
     VectorXd in_torque_divided_mass_radius(1);
@@ -833,7 +909,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
                (injector_->vehicle_mass() *
                 truck_param_.wheel_rolling_radius());
     double out_F_divided_m =
-        acceleration_kalman_filter_.Update(in_velocity,
+        torque_kalman_filter_.Update(in_velocity,
                                                 in_torque_divided_mass_radius);
     force_resistance_kalman = out_F_divided_m * injector_->vehicle_mass();
     double force_resistance_kalman_limit = 1e6;
@@ -868,6 +944,7 @@ void WheelTorqueOptimizer::Reset() {
   ADEBUG << "previous_acceleration_cmd_: " << previous_acceleration_cmd_;
   previous_acceleration_cmd_ = 0.0;
   previous_brake_acceleration_cmd_ = 0.0;
+  epb_request_ = pnc::EpbRequest::INVALID;
   full_stop_ = false;
   InitKalmanFilter();
   acceleration_filter_.Reset();
