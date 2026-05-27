@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common/local_view.h"
+#include "common_msgs/msg/header.hpp"
 #include "eaes_controller.h"
 #include "elk_controller.h"
 #include "lat_safety.h"

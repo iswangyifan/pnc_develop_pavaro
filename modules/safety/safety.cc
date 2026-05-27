@@ -6,7 +6,7 @@
 
 // #include "common/alarm.h"
 #include "common/file/file.h"
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/safety_gflags.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -36,7 +36,6 @@ bool Safety::Init(const std::string& proto_config_file_path) {
 
 bool Safety::Process(const LocalView& local_view,
                      pnc::SafetyOutput* const safety) {
-  sequence_num_++;
   AINFO << " ================ safety sequence_num: " << sequence_num_;
 
   // Alarm::Instance()->clear();
@@ -84,7 +83,7 @@ bool Safety::Process(const LocalView& local_view,
   } else {
     AERROR << "CheckLonSafety Failed.";
     safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    return false;
+    //return false;
   }
 
   // 2. check lateral safe
@@ -97,7 +96,7 @@ bool Safety::Process(const LocalView& local_view,
   //   return false;
   // }
 
-  // 3. Lateral Obstacle Collision Prevention
+  //3. Lateral Obstacle Collision Prevention
   status = locp_.Process(local_view, safety);
   if (status) {
     AINFO << "locp success ";
@@ -148,11 +147,11 @@ void Safety::InformationStatistics(pnc::SafetyOutput* const safety) {
 }
 
 bool Safety::CheckInput() {
-  // if (!FLAGS_test_condition_flg &&
-  //     local_view_.safety_related_obstacles->perception_obstacle().empty()) {
-  //   AINFO << "obstacle is not exist. ";
-  //   return true;
-  // }
+  if (!FLAGS_test_condition_flg &&
+      local_view_.safety_related_obstacles->perception_obstacle().empty()) {
+    AINFO << "obstacle is not exist. ";
+    return true;
+  }
 
   bool is_input_ok = true;
   const double now = pnc::Time::NowInSeconds();
@@ -203,6 +202,8 @@ void Safety::FillHeader(pnc::SafetyOutput* const safety) {
 
   auto debug = safety->mutable_safety_control_debug();
   debug->set_target_obstacle_id(9999);
+  // debug->set_aeb_target_obstacle_id(9999);
+
 }
 
 }  // namespace safety

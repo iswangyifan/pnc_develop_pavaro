@@ -95,14 +95,21 @@ message SafetyOutput {
     optional double occ_warning_distance = 8;
     optional double occ_d_min = 9;
 
+    optional uint64 fcw_inhibit_mask = 10;
+    optional uint64 aeb_inhibit_mask = 11;
+
     optional uint64 lat_risk_side = 20; // 风险侧（1:左侧,0:无,2:右侧）
-
-
     optional double reserved_1 = 13;
     optional double reserved_2 = 14;
     optional double reserved_3 = 15;
     optional double reserved_4 = 18;
     optional double reserved_5 = 19;
+
+    optional uint64 aeb_target_obstacle_id = 21;
+    optional double aeb_current_distance = 22;
+    optional double aeb_warning_distance = 23;
+    optional uint64 fcw_cip = 24; 
+    optional uint64 aeb_cip = 25;
   }
 
   message SafetyMonitorDebug {

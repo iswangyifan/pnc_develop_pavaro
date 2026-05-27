@@ -21,18 +21,53 @@ class LonSafety {
   LonSafety() = default;
   ~LonSafety() = default;
 
+
  public:
   bool Init(const std::string& proto_config_file_path);
 
   bool Process(const LocalView& local_view, pnc::SafetyOutput* const safety);
+  typedef enum {
+    INHIBIT_BIT_VEHICLE_SPEED    = (1U << 0U),
+    INHIBIT_BIT_GEAR             = (1U << 1U),
+    INHIBIT_BIT_EBS_NORMAL       = (1U << 2U),
+    INHIBIT_BIT_DOOR_CLOSED      = (1U << 3U),
+    INHIBIT_BIT_DRIVER_BELT      = (1U << 4U),
+    INHIBIT_BIT_SAME_TARGET      = (1U << 5U),
+    INHIBIT_BIT_ROLLOVER_RISK    = (1U << 6U),
+    INHIBIT_BIT_LAT_ACCEL        = (1U << 7U),
+    INHIBIT_BIT_STEER_ANGLE      = (1U << 8U),
+    INHIBIT_BIT_TURN_SIGNAL      = (1U << 9U),
+    INHIBIT_BIT_YAW_RATE         = (1U << 10U)
+} InhibitBitDef_e;
+  typedef struct {
+    bool vehicle_speed;
+    bool gear;
+    bool ebs_normal;
+    bool door_closed;
+    bool driver_belt;
+    bool same_target;
+    bool rollover_risk;
+    bool lat_accel;
+    bool steer_angle;
+    bool turn_signal;
+    bool yaw_rate;
+} InhibitCondInfo_t;
+
 
  private:
   bool CheckObsSafety(pnc::SafetyOutput* const safety);
   bool CheckOccSafety(pnc::SafetyOutput* const safety);
+  double CalculateTTC(auto& obstacle, double ego_speed);
+  bool CheckInhibitNum(pnc::SafetyOutput* safety);
+  uint32_t FCW_CalInhibitMask(const InhibitCondInfo_t &inhibit);  
+  //uint32_t AEB_CalcInhibitMask(const InhibitCondInfo_t *pstCond);
 
  private:
   SafetyConfig config_;
   LocalView local_view_;
+  pnc::PerceptionObstacle fcw_obstacle;
+  pnc::PerceptionObstacle aeb_obstacle;
+
 
   double occ_lon_distance_ = 1000.0;
   double occ_lat_distance_ = 10.0;

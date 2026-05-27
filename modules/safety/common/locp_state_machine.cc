@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/safety_gflags.h"
 
 namespace deepway {

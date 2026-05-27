@@ -1,6 +1,6 @@
 #include "common/trajectory_planner.h"
 
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 
 namespace deepway {
@@ -80,14 +80,21 @@ bool TrajectoryPlanner::GenerateTrajectory(double y0, double vy0, double ay0,
   target_offset_ = LimitOffset(desired_d, boundary_valid, max_left_allowed,
                                max_right_allowed);
   if (std::abs(target_offset_) < 1e-4) {
-    trajectory_valid_ = false;
-    return false;
+    AINFO << "target_offset_: " << target_offset_;
+
+    // trajectory_valid_ = false;
+    // return false;
   }
 
-  duration_ = ComputeDuration(v_kph);
+  // duration_ = ComputeDuration(v_kph);
+  AINFO << "v_kph: "  << v_kph;
+
+  duration_ = duration_base_;
+  
   if (duration_ <= 0.0) {
-    trajectory_valid_ = false;
-    return false;
+    AINFO << "111111111111";
+    // trajectory_valid_ = false;
+    // return false;
   }
 
   double yT = target_offset_;

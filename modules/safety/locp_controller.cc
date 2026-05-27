@@ -5,7 +5,7 @@
 #include "locp_controller.h"
 
 #include "common/file/file.h"
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/safety_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
 
@@ -55,7 +55,7 @@ bool LocpController::Process(const LocalView& local_view,
 
   // 0. input messge
   local_view_ = local_view;
-  ADEBUG << "sequence number: " << safety->header().sequence_num();
+  ADEBUG << "locp_sequence number: " << safety->header().sequence_num();
 
   // safety related obstacle
   // if (!local_view_.safety_related_obstacles->has_header()) {
@@ -85,6 +85,14 @@ bool LocpController::Process(const LocalView& local_view,
   }
 
   // 1. lat risk level, set input value
+
+  left_occ_lon_distance_ = 25.0;
+  left_occ_lat_distance_ = 10.0;
+
+  right_occ_lon_distance_ = 25.0;
+  right_occ_lat_distance_ = -10.0;
+
+
   auto occ_polygons = local_view_.occ_detection->polygons();
   if (occ_polygons.empty()) {
     AINFO << "no occ detection in road.";
@@ -185,7 +193,7 @@ bool LocpController::Process(const LocalView& local_view,
 
     if ( -1 * right_occ_lat_distance_ - wehicle_width_/ 2.0  < config_.immient_lat_dis()) {
     input_.risk = safety::RiskLevel::IMMINENT;
-  } else if (-1 * right_occ_lat_distance_ -  wehicle_width_/ 2.0>  config_.attention_lat_dis())
+  } else if (-1 * right_occ_lat_distance_ -  wehicle_width_/ 2.0 <  config_.attention_lat_dis())
   {
     input_.risk = safety::RiskLevel::ATTENTION;
 
@@ -210,11 +218,16 @@ bool LocpController::Process(const LocalView& local_view,
   output_.intervention_direction = FLAGS_intervention_direction_for_test; // 1 FOR left;
   output_.allow_steering = FLAGS_allow_steering;
 
+  bool turn_light = local_view_.chassis_info->vehicle_body_info().left_turn_signal();
+
+  AINFO << "turn_light: " << turn_light;
+  
+
   AINFO << "process according to state machine. ";
   if (output_.state < LocpState::WARNING && !FLAGS_locp_test) {
     AINFO << "no lateral risk ";
-    safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
-    safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
+    // safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
+    // safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
     timer_ = 0.0;
     trajectory_generated_ = false;
   } else if ((output_.state == LocpState::WARNING ||
@@ -228,21 +241,21 @@ bool LocpController::Process(const LocalView& local_view,
   //            output_.state == LocpState::HOLD ||
   //            output_.state == LocpState::RECOVER) {
 
-    } else if (output_.allow_steering) {
+    } else if (output_.allow_steering || (turn_light && FLAGS_locp_test)) {
     // 3. state trajectory planner
     double y0 = 0.0;
     double vy0 = 0.0;
     double ay0 = 0.0;
-    double desired_d = 0.5;
+    double desired_d = 0.3;
 
     if (output_.intervention_direction > 0) {
-      desired_d = -0.5;
+      desired_d = -0.3;
     }
     AINFO  << "desired_d: " << desired_d;
     double v_kph = ego_speed * 3.6;
     bool boundary_valid = false;
-    double max_left_allowed = 0.0;
-    double max_right_allowed = 0.0;
+    double max_left_allowed = 0.5;
+    double max_right_allowed = 0.5;
 
     // active state execute once
 
@@ -287,7 +300,8 @@ bool LocpController::Process(const LocalView& local_view,
     AINFO << "delta_timer: "  << delta_timer;
     
     double steer_cmd = 0.0;
-    if (delta_timer > quintic_polynomial_planner_.GetDuration()) {
+    // if (delta_timer > quintic_polynomial_planner_.GetDuration()) {
+    if (false) {
       AINFO <<"transition to HOLD state";
     } else {
       double y_ref = 0.0;
@@ -303,12 +317,21 @@ bool LocpController::Process(const LocalView& local_view,
 
       double dx = localization_x_ - origin_localization_x_;
       double dy = localization_y_ - origin_localization_y_;
-      double cos_yaw = std::cos(origin_localization_heading_);
-      double sin_yaw = std::sin(origin_localization_heading_);
+      double heading_local = localization_heading_ - origin_localization_heading_;
+
+      double cos_yaw = std::cos(heading_local);
+      double sin_yaw = std::sin(heading_local);
 
       // double x_local =  dx * cos_yaw + dy * sin_yaw;
       double y_local = -dx * sin_yaw + dy * cos_yaw;
-      double heading_local = localization_heading_ - origin_localization_heading_;
+
+      if (heading_local > M_PI) {
+        heading_local -= 2.0 * M_PI;
+      }
+      
+      if (heading_local < -M_PI) {
+        heading_local += 2.0 * M_PI;
+      }
       AINFO << "y_local: " << y_local << " , heading_local : " << heading_local;
 
 
@@ -318,23 +341,27 @@ bool LocpController::Process(const LocalView& local_view,
       AINFO << "timer: " << timer_ << " , y_ref : " << y_ref << " , ay_ref : " << ay_ref;
     }
     
-    
 
+    double steer_cmd_deg = steer_cmd * 1424.5;
+    // double steer_cmd_deg = steer_cmd * truck_param_.tractor_config().steer_ratio() * 180 / M_PI;
+    
     safety->set_risk_type(pnc::SafetyOutput::LAT_NOT_VEHICLE_RISK);
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    safety->set_emergency_steering_required(
-        config_.emergency_steering_required());
-    safety->set_steering(config_.steering());
-    safety->set_steering_rate(config_.steering_rate());
-    safety->set_steering_isvalid(config_.steering_isvalid());
 
+    if (!FLAGS_locp_test)
+    {
+      safety->set_emergency_steering_required(config_.emergency_steering_required());
+      safety->set_steering(config_.steering());
+      safety->set_steering_rate(config_.steering_rate());
+      safety->set_steering_isvalid(config_.steering_isvalid());
+    } else {
+      safety->set_emergency_steering_required(true);
+      safety->set_steering(steer_cmd_deg);
+      safety->set_steering_rate(200.0);
+      safety->set_steering_isvalid(true);
+    }
 
-    // safety->set_emergency_steering_required(true);
-    // safety->set_steering(steer_cmd);
-    // safety->set_steering_rate(200.0);
-    // safety->set_steering_isvalid(true);
-
-    AINFO <<"steering command: " << steer_cmd;
+    AINFO <<"steering_command_deg: " << steer_cmd_deg;
 
 
     // 5. dec command
