@@ -2180,7 +2180,7 @@ bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
           pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE &&
       emergency_pull_over_status.lane_change_right() &&
       /*ego_lane_order_ != pnc::LaneOrder::FIRST_LANE &&*/
-      right_reference_line_info_) {
+      right_reference_line_info_ && CheckRightLaneHasStaticObst(60.0)) {
     *direction = LaneChangeDirection::RIGHT;
     reckless_lane_change_ = true;
     ADEBUG << "Emergency pull over, need to change lane";
@@ -3015,6 +3015,28 @@ bool LaneDecider::CheckRightLaneHasStaticObst(
   }
 
   return false;
+}
+
+bool LaneDecider::CheckRightLaneHasStaticObst(const double distance_thres) {
+  bool right_ok = true;
+  if (right_reference_line_info_) {
+    for (const auto& obs_i : right_lane_obstacles_) {
+      std::array<double, 3> state = obs_i.first;
+      if (state[0] < truck_sl_.s()) {
+        continue;
+      }
+      if (state[0] - truck_sl_.s() < distance_thres &&
+          state[1] < config_.static_obstacle_speed_threshold()) {
+        ADEBUG << "right lane has static obstacle within " << distance_thres
+               << " m, set right_ok to false";
+        right_ok = false;
+        break;
+      }
+    }
+  } else {
+    right_ok = false;
+  }
+  return right_ok;
 }
 
 bool LaneDecider::CheckRightRightLaneHasStaticObst(Frame* const frame) {
