@@ -174,6 +174,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   bool IsOnLane(const planning::SLBoundary& sl_boundary,
                 const double& lat_buffer) const;
 
+  bool IsCompletelyInsideLane(const planning::SLBoundary& sl_boundary) const;
+  bool IsCompletelyInsideLane(const planning::SLBoundary& sl_boundary,
+                              double lat_buffer) const;
+
   bool IsOnRoad(const pnc::Vec2d& xy) const;
   
   template <class XYPoint> 

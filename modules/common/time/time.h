@@ -16,11 +16,16 @@ class Time {
   static double NowInSeconds();
   static double NowInMilliSeconds();
   static double NowInNanoSeconds();
+  // Always returns wall-clock time regardless of use_sim_time.
+  // Use these for performance measurement (duration within a single cycle).
+  static double WallNowInSeconds();
+  static double WallNowInMilliSeconds();
   static std::string NowInDate();
   static std::string NowInDateWithSec(const double sec);
 
  private:
   static uint64_t Now();
+  static uint64_t WallNow();
 };
 
 } // namespace pnc

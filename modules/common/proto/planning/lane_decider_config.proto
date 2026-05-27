@@ -80,4 +80,5 @@ message LaneDeciderConfig {
   optional double max_platoon_lane_change_time = 73;
   optional bool enable_lane_change_traffic_light = 74; 
   optional bool enable_lane_change_right_by_remote_control = 75;
+  optional bool ignore_lane_change_space_check = 76;
  }

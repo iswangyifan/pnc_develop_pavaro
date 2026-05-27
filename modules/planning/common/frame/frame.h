@@ -88,7 +88,7 @@ class Frame {
     return right_reference_line_info_;
   }
 
-  std::shared_ptr<ReferenceLineInfo> GetLefLefttReferenceLineInfo() {
+  std::shared_ptr<ReferenceLineInfo> GetLeftLeftReferenceLineInfo() {
     return left_left_reference_line_info_;
   }
 
@@ -108,9 +108,22 @@ class Frame {
     return social_target_vehicle_reference_line_info_;
   }
 
+  const std::shared_ptr<ReferenceLineInfo> FindNearestReferenceLineInfo(
+      const double truck_x, const double truck_y);
+
+  const std::shared_ptr<ReferenceLineInfo> FindReferenceLineInfoById(
+      std::string id);
+
+  const std::shared_ptr<ReferenceLineInfo> FindReferenceLineInfoByOrder(
+      int order);
+
   const std::shared_ptr<ReferenceLineInfo> FindDriveReferenceLineInfo();
 
   const std::vector<const Obstacle*> obstacles() const;
+
+  std::string FindExactAdjacentLaneId(const std::string& lane_id,
+                                      const int lane_order,
+                                      const std::string& direction);
 
   const double planning_start_time() const;
   const bool is_replan() const;
@@ -214,10 +227,6 @@ class Frame {
                                const pnc::TrafficLight& nearest_light);
   bool CheckYellowLightBlinking(const bool& has_valid_nearest_traffic_light,
                                const pnc::TrafficLight& nearest_light);
-
-  std::string FindExactAdjacentLaneId(const std::string& lane_id,
-                                      const int lane_order,
-                                      const std::string& direction);  
 
   void AlignFollowVehicleTime();
 

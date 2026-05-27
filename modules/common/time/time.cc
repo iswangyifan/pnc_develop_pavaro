@@ -23,6 +23,14 @@ double Time::NowInSeconds() {
   return static_cast<double>(Now()) / 1000000000UL;
 }
 
+double Time::WallNowInSeconds() {
+  return static_cast<double>(WallNow()) / 1000000000UL;
+}
+
+double Time::WallNowInMilliSeconds() {
+  return static_cast<double>(WallNow()) / 1000000.0;
+}
+
 double Time::NowInMilliSeconds() {
   return static_cast<double>(Now()) / 1000000.0;
 }
@@ -51,17 +59,19 @@ std::string Time::NowInDateWithSec(const double sec) {
   return std::string(date);
 }
 
-uint64_t Time::Now() {
-  if (FLAGS_use_sim_time) {
-    return apollo::os::computing::time::NowNs();
-  }
+uint64_t Time::WallNow() {
   auto now = high_resolution_clock::now();
   auto nano_time_point =
       std::chrono::time_point_cast<std::chrono::nanoseconds>(now);
   auto epoch = nano_time_point.time_since_epoch();
-  uint64_t now_nano =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(epoch).count();
-  return now_nano;
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(epoch).count();
+}
+
+uint64_t Time::Now() {
+  if (FLAGS_use_sim_time) {
+    return apollo::os::computing::time::NowNs();
+  }
+  return WallNow();
 }
 
 }  // namespace pnc

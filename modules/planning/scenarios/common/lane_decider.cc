@@ -2671,7 +2671,7 @@ void LaneDecider::JudgeTrafficEfficiencyToFrontObstSpeed(
     if (left_lane_front_obs_index_ >= 0) {
       const Obstacle* left_obst_ptr =
           frame->obstacles()[left_lane_front_obs_index_];
-      if (left_obst_ptr) {
+      if (left_obst_ptr && !left_obst_ptr->is_virtual()) {
         ADEBUG << "left nearest front obstacle speed " << left_obst_ptr->speed();
         if (left_obst_ptr->speed() >=
             front_obstacle_v * config_.traffic_efficiency_ratio()) {
@@ -2740,7 +2740,7 @@ void LaneDecider::JudgeTrafficEfficiencyToFrontObstSpeed(
     if (right_lane_front_obs_index_ >= 0) {
       const Obstacle* right_obst_ptr =
           frame->obstacles()[right_lane_front_obs_index_];
-      if (right_obst_ptr) {
+      if (right_obst_ptr && !right_obst_ptr->is_virtual()) {
         ADEBUG << "right nearest front obstacle speed "
                << right_obst_ptr->speed();
         if (right_obst_ptr->speed() >=
@@ -3169,6 +3169,10 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
 }
 
 bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
+  if (config_.ignore_lane_change_space_check()) {
+    ADEBUG << "ignore lane change space check";
+    return true;
+  }
   // if (!CheckCurrentLaneBackSpace(*frame, current_lane_back_obs_index_,
   //                               current_lane_closest_obs_dist_back_)) {
   //   ADEBUG << "current lane back space is not content for lane change";
@@ -3880,7 +3884,7 @@ bool LaneDecider::LaneDeciderInit(Frame* const frame) {
   cur_reference_line_info_ = frame->GetCurrentReferenceLineInfo();
   left_reference_line_info_ = frame->GetLeftReferenceLineInfo();
   right_reference_line_info_ = frame->GetRightReferenceLineInfo();
-  left_left_reference_line_info_ = frame->GetLefLefttReferenceLineInfo();
+  left_left_reference_line_info_ = frame->GetLeftLeftReferenceLineInfo();
   right_right_reference_line_info_ = frame->GetRightRightReferenceLineInfo();
 
   CheckIsOnHighway();

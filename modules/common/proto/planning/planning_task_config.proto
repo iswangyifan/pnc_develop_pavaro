@@ -206,3 +206,74 @@ message TrajectoryOptimizerConfig {
   optional double test = 2 [default = 0.0];
 }
 
+message MultiCandiTrajOptimizerConfig {
+  optional bool enabled = 1;
+  optional double time_step = 2;
+  optional int32 horizon = 3;
+  optional TrajectoryWeights trajectory_weights = 4;
+  optional EvaluateWeights evaluate_weights = 5;
+  optional AdmmIlqrSovlerConfig admm_ilqr_solver_config = 6;
+  optional ConstraintConfig constraint_config = 7;
+  optional IdmConfigs idm_configs = 8;
+  optional PurePursuitConfigs pure_pursuit_configs = 9;
+  optional bool calculate_initial_traj_by_path_speed_data = 10;
+}
+
+message TrajectoryWeights {
+  optional double x = 1 [default = 1.0];
+  optional double y = 2 [default = 1.0];
+  optional double theta = 3 [default = 1.0];
+  optional double vel = 4 [default = 1.0];
+  optional double acc = 5 [default = 1.0];
+  optional double steer = 6 [default = 1.0];
+  optional double x_terminal = 7 [default = 1.0];
+  optional double y_terminal = 8 [default = 1.0];
+  optional double theta_terminal = 9 [default = 1.0];
+  optional double vel_terminal = 10 [default = 1.0];
+  optional double delta_acc = 11 [default = 1.0];
+  optional double delta_steer = 12 [default = 1.0];
+}
+
+message EvaluateWeights {
+  optional double safety = 1 [default = 1.0]; 
+  optional double progress = 2 [default = 1.0];
+  optional double ref_vel = 3 [default = 1.0];
+  optional double acc = 4 [default = 1.0];
+  optional double steer = 5 [default = 1.0];
+  optional double jerk_lon = 6 [default = 1.0];
+  optional double jerk_lat = 7 [default = 1.0];
+  optional double consistency = 8 [default = 1.0];
+  optional double reference_deviation = 9;
+  optional double traj_deviation = 10 [default = 1.0];
+  optional double illegal_lane_change = 11 [default = 1.0];
+  optional double lon_safe_distance_thres = 12;
+  optional double lat_safe_distance_thres = 13;
+  optional double discount_factor = 14 [default = 1.0];
+}
+
+message ConstraintConfig {
+  optional double lon_safety_margin = 1;
+  optional double lat_safety_margin = 2;
+}
+
+message AdmmIlqrSovlerConfig {
+  optional int32 max_admm_iter = 1 [default = 10]; // max ADMM iteration
+  optional double sigma = 2 [default = 10.0]; // ADMM penalty parameter
+  optional double tol_admm = 3 [default = 0.1]; // ADMM convergence tolerance
+  optional double alpha_or = 4 [default = 1.0]; // ADMM over-relaxation parameter
+  optional bool enable_adjust_sigma = 5 [default = false]; // enable adaptive sigma adjustment
+  optional int32 max_ilqr_iter = 6 [default = 50]; // max iLQR iteration per ADMM iteration
+  optional double ilqr_tol = 7 [default = 1e-1]; // iLQR convergence tolerance
+  optional bool enable_warm_start = 8 [default = true]; // enable warm start
+}
+
+message IdmConfigs {
+  optional double acceleration_exponent = 1 [default = 4.0];
+  optional double lead_acc_feedforward_gain = 2 [default = 1.0];
+}
+
+message PurePursuitConfigs {
+  optional double lookahead_dist_ratio = 1 [default = 3.0];
+  optional double min_lookahead_dist = 2 [default = 20.0];
+}
+
