@@ -260,6 +260,8 @@ void PlanningNode::LoadYamlConfig() {
   pattern_fsm_config_file_ = planning_base_path + config.pattern_fsm_config_file();
   FLAGS_use_sim_time = config.use_sim_time();
   FLAGS_occ_config_file = planning_base_path + config.occ_config_file();
+  deepway::planning::FLAGS_scenario_platoon_toll_gate_config_file = 
+      planning_base_path + config.scenario_platoon_toll_gate_config_file();
 }
 
 void PlanningNode::ResetFilePath() {
