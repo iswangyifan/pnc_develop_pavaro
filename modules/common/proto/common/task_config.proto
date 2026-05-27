@@ -21,6 +21,8 @@ message TaskConfig {
     planning.EUDMConfig eudm_config = 20;
     planning.TrajectoryOptimizerConfig trajectory_optimizer_config = 21;
 
+    planning.MultiCandiTrajOptimizerConfig multi_candi_traj_optimizer_config = 22;
+
     // control
     control.MpcOptimizerConfig mpc_optimizer_config = 10;
     control.WheelTorqueOptimizerConfig wheel_torque_optimizer_config = 11;
@@ -44,6 +46,7 @@ enum TaskType {
   SPEED_OPTIMIZER = 8;
   EUDM = 20;
   TRAJECTORY_OPTIMIZER = 21;
+  MULTI_CANDI_TRAJ_OPTIMIZER = 22;
 
   // control
   MPC_OPTIMIZER = 10;

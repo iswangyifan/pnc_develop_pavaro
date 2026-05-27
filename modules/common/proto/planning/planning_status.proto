@@ -95,6 +95,7 @@ message LateralShiftStatus {
   optional string obstacle_id = 1;
   optional Type type = 2;
   optional double distance_m = 3;
+  optional bool emergency_shift = 4;
 }
 
 message EmergencyStopStatus {

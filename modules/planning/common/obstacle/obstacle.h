@@ -64,6 +64,7 @@ class Obstacle {
 
   pnc::Box2d bounding_box() const { return bounding_box_; }
   pnc::Box2d GetBoundingBoxAtTime(const double t) const;
+  pnc::Box2d GetBoundingBoxAtS(const double s) const;
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
 
@@ -71,7 +72,7 @@ class Obstacle {
 
   pnc::Polygon2d polygon() const { return polygon_; }
 
-  pnc::Trajectory trajectory() const { return trajectory_; }
+  const pnc::Trajectory trajectory() const { return trajectory_; }
   bool HasTrajectory() const {
     return !(trajectory_.trajectory_point().empty());
   }

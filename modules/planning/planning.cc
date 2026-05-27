@@ -597,7 +597,8 @@ void Planning::FillPlanningPb(const bool replan,
   
   ptr_trajectory_pb->mutable_path_point()->Clear();
   if (best_reference_line_info) {
-    const auto& planned_path = best_reference_line_info->path_data().planned_path();
+    const auto& planned_path =
+        best_reference_line_info->raw_path_data().planned_path();
     ptr_trajectory_pb->mutable_path_point()->CopyFrom(
         {planned_path.begin(), planned_path.end()});
   }

@@ -146,6 +146,13 @@ bool PathOptimizer::OptimizeMultiThread() {
     }
   }
 
+  auto* raw_path_data = reference_line_info_->mutable_raw_path_data();
+  raw_path_data->set_start_point(planning_start_point);
+  raw_path_data->set_label(path_data->label());
+  raw_path_data->set_reference_points(path_data->reference_points());
+  raw_path_data->set_frenet_points(path_data->frenet_points());
+  raw_path_data->set_planned_path(path_data->planned_path());
+  
   DrawSLDebugInfo();
   DrawCartesianDebugInfo();
   // LogPlannedPath();

@@ -72,6 +72,8 @@ class Alarm {
       error_type = ErrorType::kSpeedDeciderFailed;
     } else if (task_name == "SPEED_OPTIMIZER") {
       error_type = ErrorType::kSpeedOptimizerFailed;
+    } else if (task_name == "MULTI_CANDI_TRAJ_OPTIMIZER") {
+      error_type = ErrorType::kMultiCandiTrajOptimizerFailed;
     } else {}
     return error_type;
   }

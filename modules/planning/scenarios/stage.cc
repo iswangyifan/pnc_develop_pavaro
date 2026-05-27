@@ -57,9 +57,9 @@ bool Stage::ProcessTaskOnReferenceLine(
   //   return false;
   // }
   for (const auto& task_ptr : task_list_) {
-    double start = pnc::Time::NowInSeconds();
+    double start = pnc::Time::WallNowInSeconds();
     bool status = task_ptr->Process(reference_line_info, frame);
-    double cost_time = (pnc::Time::NowInSeconds() - start) * 1000.0;
+    double cost_time = (pnc::Time::WallNowInSeconds() - start) * 1000.0;
     ADEBUG << "Cost Time of Task " << task_ptr->name() << " is: " << cost_time
            << "ms.";
     RecordDebugInfo(reference_line_info, task_ptr->name(), cost_time);

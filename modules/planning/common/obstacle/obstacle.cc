@@ -122,6 +122,30 @@ pnc::Box2d Obstacle::GetBoundingBoxAtTime(const double t) const {
   return GetBoundingBox(point);
 }
 
+pnc::Box2d Obstacle::GetBoundingBoxAtS(const double s) const {
+  const auto& points = trajectory_.trajectory_point();
+  if (points.size() < 2) {
+    return bounding_box_;
+  }
+
+  auto comp = [](const pnc::TrajectoryPoint& p, const double s) {
+    return p.path_point().s() < s;
+  };
+
+  auto it_lower =
+      std::lower_bound(points.begin(), points.end(), s, comp);
+
+  if (it_lower == points.begin()) {
+    return GetBoundingBox(points.begin()->path_point());
+  } else if (it_lower == points.end()) {
+    return GetBoundingBox(points.rbegin()->path_point());
+  }
+  pnc::PathPoint path_point =
+      pnc::Interpolate((it_lower - 1)->path_point(),
+                        it_lower->path_point(), s);
+  return GetBoundingBox(path_point);
+}
+
 pnc::Box2d Obstacle::GetBoundingBox(
     const pnc::TrajectoryPoint& point) const {
   return pnc::Box2d({point.path_point().x(), point.path_point().y()},

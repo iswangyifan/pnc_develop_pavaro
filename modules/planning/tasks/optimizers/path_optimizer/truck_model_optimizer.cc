@@ -461,6 +461,13 @@ void TruckModelOptimizer::CalculateTargetGapLWeightScale() {
     return;
   }
 
+  if (internal_->planning_status().has_lateral_shift_status() &&
+      internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE &&
+      internal_->planning_status().lateral_shift_status().emergency_shift()) {
+    target_gap_scale_ = 1.0;
+    return;
+  }
+
   double gap = std::fabs(target_lateral_shift_ - init_state_(0));
   constexpr double kMaxGap = 0.5;  // scale: 0.2
   constexpr double kMidGap = 0.2;  // scale: 0.8
@@ -546,6 +553,12 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         l_convergence_rate = 100.0;
       }
     }
+  }
+  if (internal_->planning_status().has_lateral_shift_status() &&
+      internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE &&
+      internal_->planning_status().lateral_shift_status().emergency_shift()) {
+    AERROR << "Emergency Shift, Set l_convergence_rate 100.";
+    l_convergence_rate = 100.0;
   }
   if ((IsRightTurnBeforeADC() || IsLeadVehicleInTurn()) && 
       init_speed_ < 55.0 / 3.6 &&

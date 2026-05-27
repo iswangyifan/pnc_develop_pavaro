@@ -98,19 +98,21 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
   }
 
   // 最小安全距离策略（低速段兜底，高速段由时距接管）：
-  //   d_min = 4.0                        (v <  5 kph，静止/极低速保护)
-  //   d_min = 4.0 + 0.2556 * (v - 5)    (5 <= v < 10 kph，线性过渡至约 5.28m)
-  //   d_min = 0.0                        (v >= 10 kph，完全依赖时距策略)
-  double min_safe_distance = FLAGS_default_following_safe_distance;
+  //   d_min = 5.278
+  double min_safe_distance = FLAGS_default_following_safe_distance;  // 5.278
   double test_safe_gap = FLAGS_test_emergency_brake_safe_distance;
-  if (v_ego < 10.0) {
-    min_safe_distance = 5.278;
-  } else {
-    min_safe_distance = 0.0;
-  }
   min_safe_distance = min_safe_distance + test_safe_gap;
+
+  double real_time_headway = time_headway;
+  if (v_ego < 10.0) {
+    real_time_headway = 0.0;
+  } else {
+    real_time_headway =
+        time_headway - min_safe_distance / (v_ego / 3.6);
+  }
+
   command_.set_min_safe_following_distance(min_safe_distance);
-  command_.set_time_headway(time_headway);
+  command_.set_time_headway(real_time_headway);
 
   command_.set_ego_vehicle_id(platoon_state.vehicle_id());
   command_.set_ego_position_in_platoon(platoon_state.vehicle_pos());

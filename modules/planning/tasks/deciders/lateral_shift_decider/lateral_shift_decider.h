@@ -66,7 +66,7 @@ class LateralShiftDecider : public Task {
 
   void ShiftArbitration(
       const LateralShiftStatus::Type& candidate_type,
-      const double candidate_shift_distance);
+      double& candidate_shift_distance);
 
   std::string LateralShiftDirection(
       const LateralShiftStatus::Type& candidate_type);
@@ -121,6 +121,10 @@ class LateralShiftDecider : public Task {
       const SLBoundary& ls_boundary_0,
       const SLBoundary& ls_boundary_1);
 
+  bool IsEmergencyShift();
+
+  int CalWarnningCount(double& candidate_shift_distance);
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
@@ -144,6 +148,7 @@ class LateralShiftDecider : public Task {
   std::unordered_set<std::string> right_candidate_obstacle_id_set_;
 
   bool is_platoon_in_narrow_lane_ = false;
+  bool is_emergency_shift_ = false;
 };
 
 }  // namespace planning

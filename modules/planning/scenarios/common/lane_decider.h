@@ -133,6 +133,8 @@ class LaneDecider {
   bool CheckRightLaneHasStaticObst(Frame* const frame,
                                    const double obstacle_lon_position);
 
+  bool CheckRightLaneHasStaticObst(const double distance_thres);
+
   bool CheckLongTimeOnNonRightRoad(
       Frame* const frame, LaneChangeDirection* const direction);
 

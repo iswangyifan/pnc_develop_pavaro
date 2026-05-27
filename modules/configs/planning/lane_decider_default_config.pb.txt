@@ -34,6 +34,7 @@ enable_lane_change_away_emergency_lane: true
 enable_lane_change_recommended_lane: true
 enable_lane_change_traffic_light: true
 enable_lane_change_right_by_remote_control: true
+ignore_lane_change_space_check: false
 prepare_speed_lower_factor: {
   highway: 0.8
   city: 0.4

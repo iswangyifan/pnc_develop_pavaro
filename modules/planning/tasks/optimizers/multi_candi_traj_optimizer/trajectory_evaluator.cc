@@ -1,0 +1,668 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <limits>
+#include <cmath>
+
+#include "common/logger/logger.h"
+#include "common/time/time.h"
+#include "common/math/math_utils.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/trajectory_evaluator.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/math/box2d.h"
+#include "common/planning_gflags/planning_gflags.h"
+
+namespace deepway {
+namespace planning {
+
+using pnc::Vec2d;
+using pnc::Box2d;
+
+void TrajectoryEvaluator::Init(
+    const MultiCandiTrajOptimizerConfig& task_config) {
+  task_config_ = task_config;
+  weights_ = task_config.evaluate_weights();
+  truck_config_ = pnc::TruckConfigProvider::GetConfig();
+
+  truck_length_ = truck_config_.tractor_config().length();
+  // if (pnc::TruckStateProvider::is_trailer_jointed()) {
+  //   truck_length_ = truck_config_.tractor_config().length() -
+  //                   truck_config_.tractor_config().back_overhang_length() +
+  //                   truck_config_.trailer_config().length() -
+  //                   truck_config_.trailer_config().front_overhang_length();
+  // }
+  truck_width_ = truck_config_.tractor_config().width();
+}
+
+int TrajectoryEvaluator::Evaluate(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::vector<const Obstacle*>& obstacles,
+    const std::string& last_best_lane_id, double target_speed,
+    std::vector<EvaluatorCandidate>* const candidates) {
+  int best_index = -1;
+  double min_cost = std::numeric_limits<double>::max();
+
+  double evaluate_start_time = pnc::Time::WallNowInSeconds();
+
+  // Filter obstacles: skip obstacles behind ego vehicle
+  std::vector<const Obstacle*> filtered_obstacles =
+      FilterObstacles(frame, obstacles);
+
+  for (size_t i = 0; i < candidates->size(); ++i) {
+    if (!CheckTrajectoryValid(candidates->at(i).states)) {
+      ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
+             << ") trajectory invalid.";
+      continue;
+    }
+
+    // if (CheckCollision(candidates->at(i).states, filtered_obstacles)) {
+    //   ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
+    //          << ") collision detected.";
+    //   continue;
+    // }
+
+    double cost = EvaluateSingleTrajectory(frame, reference_line_info,
+                                           filtered_obstacles, last_best_lane_id,
+                                           target_speed, &candidates->at(i));
+
+    if (cost < min_cost) {
+      min_cost = cost;
+      best_index = static_cast<int>(i);
+    }
+  }
+  if (best_index != -1) {
+    ADEBUG << "Best lane_id: " << candidates->at(best_index).lane_id
+           << ", cost: " << min_cost << ", candidate index: " << best_index;
+  } else {
+    ADEBUG << "No valid candidate found.";
+  }
+
+  ADEBUG << "Evaluate time cost: "
+         << (pnc::Time::WallNowInSeconds() - evaluate_start_time) * 1000 << " ms";
+
+  return best_index;
+}
+
+double TrajectoryEvaluator::EvaluateSingleTrajectory(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::vector<const Obstacle*>& obstacles,
+    const std::string& last_best_lane_id, double target_speed,
+    EvaluatorCandidate* const candidate) {
+
+  double safety_cost =
+      ComputeSafetyCost(candidate->states, obstacles) * weights_.safety();
+
+  double progress_cost =
+      ComputeProgressCost(candidate->states, target_speed) * weights_.progress();
+
+  double comfort_cost = ComputeComfortCost(candidate->controls);
+
+  double consistency_cost =
+      ComputeConsistencyCost(frame, candidate->lane_id, last_best_lane_id) *
+      weights_.consistency();
+
+  double reference_cost =
+      ComputeReferenceCost(frame, candidate->lane_id, reference_line_info) *
+      weights_.reference_deviation();
+
+  double traj_deviation_cost =
+      ComputeTrajectoryDeviationCost(frame, candidate->lane_id, candidate->states) *
+      weights_.traj_deviation();
+
+  double illegal_lane_change_cost =
+      ComputeIllegalLaneChangeCost(frame, candidate->lane_id,
+                                   frame->GetCurrentReferenceLineInfo()) *
+      weights_.illegal_lane_change();
+
+  double total_cost =
+      safety_cost + progress_cost + comfort_cost + consistency_cost +
+      reference_cost + traj_deviation_cost + illegal_lane_change_cost;
+
+  candidate->cost = total_cost;
+  
+  std::stringstream cost_debug;
+  cost_debug << std::fixed << std::setprecision(1)
+             << "lane_id: " << candidate->lane_id
+             << ", Total cost: " << total_cost << ", Safety: " << safety_cost
+             << ", Progress: " << progress_cost << ", Comfort: " << comfort_cost
+             << ", Consistency: " << consistency_cost
+             << ", Reference: " << reference_cost
+             << ", TrajDeviation: " << traj_deviation_cost
+             << ", Illegal LC: " << illegal_lane_change_cost;
+  ADEBUG << cost_debug.str();
+
+  return total_cost;
+}
+
+bool TrajectoryEvaluator::CheckCollision(
+    const std::vector<State>& states,
+    const std::vector<const Obstacle*>& obstacles) {
+  if (obstacles.empty()) {
+    return false;
+  }
+  constexpr double kLengthBuffer = 0.0;
+  constexpr double kWidthBuffer = 0.0;
+  for (int i = 0; i < states.size(); ++i) {
+    double time = i * task_config_.time_step();
+    if (time > task_config_.horizon() * task_config_.time_step() * 0.7) {
+      // trick for prediction uncertainty
+      break;
+    }
+    double x = states[i](0);
+    double y = states[i](1);
+    double theta = states[i](2);
+    // Construct ego box
+    pnc::Box2d ego_box({x, y}, theta, truck_length_ + kLengthBuffer,
+                       truck_width_ + kWidthBuffer);
+
+    for (const auto* obstacle : obstacles) {
+      if (obstacle->is_virtual()) {
+        continue;
+      }
+      pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(time);
+      if (obst_box.IsOverlap(ego_box)) {
+        ADEBUG << "Collision detected at time " << time
+               << ", obst id: " << obstacle->id();
+        ADEBUG << "Ego box: center(" << ego_box.center().x() << ", "
+               << ego_box.center().y() << "), corners: ";
+        for (const auto& corner : ego_box.corners()) {
+          ADEBUG << "(" << corner.x() << ", " << corner.y() << ")";
+        }
+        ADEBUG << "Obstacle box: center(" << obst_box.center().x() << ", "
+               << obst_box.center().y() << "), corners: ";
+        for (const auto& corner : obst_box.corners()) {
+          ADEBUG << "(" << corner.x() << ", " << corner.y() << ")";
+        }
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool TrajectoryEvaluator::CheckTrajectoryValid(
+    const std::vector<State>& states) {
+  if (states.empty()) {
+    return false;
+  }
+
+  constexpr double kMaxHeadingDelta = M_PI / 4.0;
+  constexpr double kRearFacingLimit = 3.0 * M_PI / 4.0;
+  constexpr double kMinSpeed = -1.0;
+
+  const double ref_heading = pnc::NormalizeAngle(states.front()(2));
+  for (size_t i = 0; i < states.size(); ++i) {
+    const double theta = pnc::NormalizeAngle(states[i](2));
+    if (std::abs(pnc::AngleDiff(ref_heading, theta)) > kRearFacingLimit) {
+      ADEBUG << "Trajectory invalid due to rear-facing at index " << i
+             << ", heading: " << theta << ", ref_heading: " << ref_heading;
+      return false;
+    }
+
+    const double v = states[i](3);
+    if (v < kMinSpeed) {
+      ADEBUG << "Trajectory invalid due to negative speed at index " << i
+             << ", speed: " << v;
+      return false;
+    }
+
+    if (i == 0) {
+      continue;
+    }
+
+    const double prev_theta = pnc::NormalizeAngle(states[i - 1](2));
+    if (std::abs(pnc::AngleDiff(prev_theta, theta)) > kMaxHeadingDelta) {
+      ADEBUG << "Trajectory invalid due to large heading change at index " << i
+             << ", heading: " << theta << ", prev_heading: " << prev_theta;
+      return false;
+    }
+
+    const double dx = states[i](0) - states[i - 1](0);
+    const double dy = states[i](1) - states[i - 1](1);
+    const double heading_x = std::cos(theta);
+    const double heading_y = std::sin(theta);
+    const double forward_proj = dx * heading_x + dy * heading_y;
+    if (forward_proj < -0.05) {
+      ADEBUG << "Trajectory invalid due to backward movement at index " << i
+             << ", forward_proj: " << forward_proj;
+      return false;
+    }
+  }
+
+  return true;
+}
+
+std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
+    Frame* const frame, const std::vector<const Obstacle*>& obstacles) {
+  std::vector<const Obstacle*> filtered_obstacles;
+  const auto& cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
+  if (cur_ref_line_info != nullptr) {
+    for (const auto* obs : obstacles) {
+      if (obs == nullptr) {
+        continue;
+      }
+      auto obstacle_on_cur_lane = cur_ref_line_info->path_decision()->Find(obs->id());
+      if (obstacle_on_cur_lane == nullptr) {
+        // ADEBUG << "Cannot find Obstacle [" << obs->id()
+        //        << "on current lane, keep in evaluation";
+        filtered_obstacles.push_back(obs);
+        continue;
+      }
+
+      // trick for prediction uncertainty
+      SLBoundary sl_boundary = obstacle_on_cur_lane->sl_boundary();
+      // ADEBUG << "Obstacle [" << obs->id() << "], end_s: " << sl_boundary.end_s()
+      //        << ", tractor start_s: "
+      //        << cur_ref_line_info->tractor_sl_boundary().start_s()
+      //        << ", is_completely_inside_lane: "
+      //        << cur_ref_line_info->reference_line().IsCompletelyInsideLane(
+      //               sl_boundary, 0.8);
+      bool is_in_current_lane =
+          cur_ref_line_info->reference_line().IsCompletelyInsideLane(sl_boundary,
+                                                                     0.8);
+      if (is_in_current_lane) {
+        if (sl_boundary.end_s() <
+            cur_ref_line_info->tractor_sl_boundary().start_s()) {
+          // ADEBUG << "Obstacle[" << obs->id()
+          //        << "] is behind ego, skip in evaluation";
+          continue;
+        }
+      } else {
+        // if (sl_boundary.end_s() <
+        //     cur_ref_line_info->tractor_sl_boundary().start_s() - 40.0) {
+        //   // ADEBUG << "Obstacle[" << obs->id()
+        //   //        << "] is behind ego, skip in evaluation";
+        //   continue;
+        // }
+        if (sl_boundary.start_s() <
+            cur_ref_line_info->tractor_sl_boundary().start_s()) {
+          // ADEBUG << "Obstacle[" << obs->id()
+          //        << "] is behind ego, skip in evaluation";
+          continue;
+        }
+        if (obs->perception_obstacle().type() ==
+                pnc::PerceptionObstacle::VEHICLE &&
+            obs->perception_obstacle().width() < 1.0 &&
+            obs->perception_obstacle().length() < 1.0) {
+          if (sl_boundary.end_s() <
+              cur_ref_line_info->tractor_sl_boundary().start_s()) {
+            // ADEBUG << "Vehicle Obstacle[" << obs->id()
+            //        << "] is far behind ego, skip in evaluation";
+            continue;
+          }
+        }
+      }
+
+      if ((cur_ref_line_info->tractor_sl_boundary().start_l() - sl_boundary.end_l() > 4.0 ||
+          sl_boundary.start_l() - cur_ref_line_info->tractor_sl_boundary().end_l() > 4.0) && 
+          !is_in_current_lane) {
+        // ADEBUG << "obstacle[" << obs->id() << "] is far from ego laterally,
+        // skip";
+        continue;
+      }
+      if (!obs->is_static() &&
+          sl_boundary.end_s() <
+              cur_ref_line_info->tractor_sl_boundary().end_s() &&
+          (cur_ref_line_info->tractor_sl_boundary().start_l() -
+                   sl_boundary.end_l() >
+               2.0 ||
+           sl_boundary.start_l() -
+                   cur_ref_line_info->tractor_sl_boundary().end_l() >
+               2.0)) {
+        continue;
+      }
+
+      // oncoming obst
+      if (obs->speed() * cos(obs->perception_obstacle().heading()) < -1.0) {
+        if (obs->perception_obstacle().type() ==
+                pnc::PerceptionObstacle::VEHICLE &&
+            obs->perception_obstacle().position().x() >=
+                FLAGS_longitudinal_range_oncoming_vehicle) {
+          ADEBUG << "obstacle is oncoming vehicle, x: "
+                 << obs->perception_obstacle().position().x();
+          continue;
+        } else if (obs->perception_obstacle().type() ==
+                       pnc::PerceptionObstacle::BICYCLE &&
+                   obs->perception_obstacle().position().x() >=
+                       (FLAGS_longitudinal_range_oncoming_vehicle / 2)) {
+          ADEBUG << "obstacle is oncoming bicycle, x: "
+                 << obs->perception_obstacle().position().x();
+          continue;
+        }
+      }
+
+      filtered_obstacles.push_back(obs);
+    }
+  } else {
+    filtered_obstacles = obstacles;
+  }
+  return filtered_obstacles;
+}
+
+double TrajectoryEvaluator::ComputeSafetyCost(
+    const std::vector<State>& states,
+    const std::vector<const Obstacle*>& obstacles) {
+  double cost = 0.0;
+  double lon_thres = weights_.lon_safe_distance_thres();
+  double lat_thres = weights_.lat_safe_distance_thres();
+  lon_thres = std::max(lon_thres, 1e-6);
+  lat_thres = std::max(lat_thres, 1e-6);
+
+  for (int i = 0; i < states.size(); ++i) {
+    double time = i * task_config_.time_step();
+    if (time > task_config_.horizon() * task_config_.time_step() * 0.7) {
+      // trick for prediction uncertainty
+      break;
+    }
+    double x = states[i](0);
+    double y = states[i](1);
+    double theta = states[i](2);
+    // Construct ego box
+    pnc::Box2d ego_box({x, y}, theta, truck_length_, truck_width_);
+    
+    int power = i / 10;
+    double discount = std::pow(weights_.discount_factor(), power);
+
+    for (const auto* obstacle : obstacles) {
+      pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(time);
+      double lon_distance, lat_distance;
+      pnc::Box2d::ComputeLonLatGap(ego_box, obst_box, &lon_distance,
+                                   &lat_distance); 
+      if (lon_distance < lon_thres && lat_distance < lat_thres) {
+        cost += ((lon_thres - lon_distance) / lon_thres) * 
+                ((lat_thres - lat_distance) / lat_thres) * discount;
+      }
+    }
+  }
+  return cost;
+}
+
+double TrajectoryEvaluator::ComputeProgressCost(
+    const std::vector<State>& states,
+    double target_speed) {
+  double cost = 0.0;
+  if (states.empty()) return 0.0;
+
+  // 1. Distance traveled (maximize -> negative cost)
+  double dist = 0.0;
+  if (states.size() > 1) {
+    double dx = states.back()(0) - states.front()(0);
+    double dy = states.back()(1) - states.front()(1);
+    dist = std::hypot(dx, dy);
+  }
+  cost -= dist;
+
+  // 2. Deviation from target speed
+  double speed_cost = 0.0;
+  int states_size = static_cast<int>(states.size());
+  for (int i = 0; i < states_size; ++i) {
+    double v = states[i](3);
+
+    int power = (states_size - i) / 10;
+    double discount = std::pow(weights_.discount_factor(), power);
+    speed_cost += std::pow(v - target_speed, 2) * discount;
+  }
+  if (!states.empty()) {
+    speed_cost /= static_cast<double>(states.size());
+  }
+  cost += speed_cost * weights_.ref_vel();
+
+  return cost;
+}
+
+double TrajectoryEvaluator::ComputeComfortCost(
+    const std::vector<Control>& controls) {
+  double cost = 0.0;
+  for (size_t i = 0; i < controls.size(); ++i) {
+    int power = static_cast<int>(i / 10);
+    double discount = std::pow(weights_.discount_factor(), power);
+
+    double acc = controls[i](0);
+    double steer = controls[i](1);
+    
+    cost += std::pow(acc, 2) * weights_.acc() * discount;
+    cost += std::pow(steer, 2) * weights_.steer() * discount;
+
+    if (i > 0) {
+      double jerk_lon = (acc - controls[i-1](0)) / task_config_.time_step(); 
+      double jerk_lat = steer - controls[i-1](1) / task_config_.time_step();
+      cost += std::pow(jerk_lon, 2) * weights_.jerk_lon() * discount;
+      cost += std::pow(jerk_lat, 2) * weights_.jerk_lat() * discount;
+    }
+  }
+  return cost;
+}
+
+double TrajectoryEvaluator::ComputeConsistencyCost(
+    Frame* const frame, const std::string& candi_lane_id,
+    const std::string& last_best_lane_id) {
+  if (last_best_lane_id.empty()) {
+    return 0.0;
+  }
+
+  const auto& candi_ref_line_info =
+      frame->FindReferenceLineInfoById(candi_lane_id);
+  const auto& last_ref_line_info =
+      frame->FindReferenceLineInfoById(last_best_lane_id);
+
+  if (candi_ref_line_info == nullptr || last_ref_line_info == nullptr) {
+    return 0.0;
+  }
+
+  // ADEBUG << "candi_lane_id: " << candi_lane_id
+  //        << ", last_best_lane_id: " << last_best_lane_id;
+
+  pnc::LaneOrder candi_lane_order =
+      candi_ref_line_info->reference_line().lane_order();
+  pnc::LaneOrder last_lane_order =
+      last_ref_line_info->reference_line().lane_order();
+
+  int order_diff_to_last = std::abs(static_cast<int>(candi_lane_order) -
+                            static_cast<int>(last_lane_order));
+
+  double cost = static_cast<double>(order_diff_to_last) * 0.5;
+
+  const auto& cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
+  if (cur_ref_line_info == nullptr) {
+    return cost;
+  }
+
+  pnc::LaneOrder cur_lane_order =
+      cur_ref_line_info->reference_line().lane_order();
+  int order_diff_to_cur = std::abs(static_cast<int>(candi_lane_order) -
+                                   static_cast<int>(cur_lane_order));
+
+  double consistancy_factor = 1.0;
+  const double stop_line_distance =
+      std::fabs(frame->nearest_stop_line_distance());
+  ADEBUG << "Stop line distance: " << stop_line_distance;
+  const double kStopLineDistanceThreshold = 150.0;
+  if (stop_line_distance < kStopLineDistanceThreshold &&
+      !candi_ref_line_info->reference_line().is_right_turn_lane()) {
+    consistancy_factor =
+        1.0 + (kStopLineDistanceThreshold - stop_line_distance) * 15.0 /
+                  kStopLineDistanceThreshold;
+  }
+
+  cost += static_cast<double>(order_diff_to_cur) * consistancy_factor;
+  ADEBUG << "Consistency cost: " << cost << ", candi: [" << candi_lane_id
+         << "], last_best: [" << last_best_lane_id
+         << "], order_diff_to_last: " << order_diff_to_last
+         << ", order_diff_to_cur: " << order_diff_to_cur
+         << ", consistancy_factor: " << consistancy_factor;
+
+  return cost;
+}
+
+double TrajectoryEvaluator::ComputeReferenceCost(
+    Frame* const frame, const std::string& candi_lane_id,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  if (reference_line_info == nullptr) {
+    return 0.0;
+  }
+  const auto& candi_ref_line_info =
+      frame->FindReferenceLineInfoById(candi_lane_id);
+  if (candi_ref_line_info == nullptr) {
+    return 0.0;
+  }
+  double reference_cost = 0.0;
+
+  if (candi_ref_line_info->reference_line().is_right_turn_lane() &&
+      reference_line_info->reference_line().is_death_lane().first) {
+    ADEBUG << "Candidate lane is right turn lane, reference lane is death "
+              "lane. No reference cost.";
+    return 0.0;
+  }
+
+  int candi_order =
+      static_cast<int>(candi_ref_line_info->reference_line().lane_order());
+  int ref_order =
+      static_cast<int>(reference_line_info->reference_line().lane_order());
+  reference_cost += std::abs(candi_order - ref_order);
+
+  constexpr double death_lane_length_threshold = 200.0;
+  const double death_lane_length =
+      candi_ref_line_info->reference_line().is_death_lane().second;
+  if (candi_ref_line_info->reference_line().is_death_lane().first &&
+      death_lane_length < death_lane_length_threshold && candi_order != ref_order) {
+    reference_cost +=
+        std::pow((death_lane_length_threshold - death_lane_length) / 10.0, 2.0);
+  }
+
+  // ADEBUG << "Reference cost, candi_lane_id: " << candi_lane_id
+  //        << ", is_death_lane: "
+  //        << candi_ref_line_info->reference_line().is_death_lane().first
+  //        << ", death_lane_length: "
+  //        << candi_ref_line_info->reference_line().is_death_lane().second
+  //        << ", order_diff: " << std::abs(candi_order - ref_order)
+  //        << ", reference_cost: " << reference_cost;
+  return reference_cost;
+}
+
+double TrajectoryEvaluator::ComputeTrajectoryDeviationCost(
+    Frame* const frame, const std::string& candi_lane_id,
+    const std::vector<State>& states) {
+  if (states.empty()) {
+    return 0.0;
+  }
+  const auto& candi_ref_line_info =
+      frame->FindReferenceLineInfoById(candi_lane_id);
+  if (candi_ref_line_info == nullptr) {
+    return 0.0;
+  }
+
+  const auto& ref_line = candi_ref_line_info->reference_line();
+  double cost = 0.0;
+  int valid_count = 0;
+  
+  int states_size = static_cast<int>(states.size());
+  for (int i = 0; i < states_size; ++i) {
+    double x = states[i](0);
+    double y = states[i](1);
+    pnc::SLPoint sl_point;
+    if (!ref_line.XYToSL(pnc::Vec2d(x, y), &sl_point)) {
+      continue;
+    }
+    // 折扣近期点：i越小（越靠前），power越大，权重越低
+    // 强调远期点：变道场景只需轨迹末端贴近目标车道中心
+    int power = (states_size - i) / 10;
+    double discount = std::pow(weights_.discount_factor(), power);
+    cost += std::pow(sl_point.l(), 2) * discount;
+    ++valid_count;
+  }
+
+  if (valid_count > 0) {
+    cost /= static_cast<double>(valid_count);
+  }
+
+  // ADEBUG << "TrajDeviation cost (raw): " << cost
+  //        << ", candi_lane_id: " << candi_lane_id
+  //        << ", valid_count: " << valid_count;
+  return cost;
+}
+
+double TrajectoryEvaluator::ComputeIllegalLaneChangeCost(
+    Frame* const frame, const std::string& candi_lane_id,
+    std::shared_ptr<ReferenceLineInfo> const cur_reference_line_info) {
+  if (cur_reference_line_info == nullptr) {
+    return 0.0;
+  }
+  const auto& candi_ref_line_info =
+      frame->FindReferenceLineInfoById(candi_lane_id);
+  if (candi_ref_line_info == nullptr) {
+    return 0.0;
+  }
+
+  double illegal_lane_change_cost = 0.0;
+
+  pnc::LaneMarkingType left_lane_marker, right_lane_marker;
+  double ego_s = cur_reference_line_info->tractor_sl_boundary().end_s();
+  cur_reference_line_info->reference_line().GetLaneMarkingType(
+      ego_s, &left_lane_marker, &right_lane_marker);
+
+  auto left_ref_line_info = frame->GetLeftReferenceLineInfo();
+  auto left_left_ref_line_info = frame->GetLeftLeftReferenceLineInfo();
+  auto right_ref_line_info = frame->GetRightReferenceLineInfo();
+  auto right_right_ref_line_info = frame->GetRightRightReferenceLineInfo();
+
+  if ((left_ref_line_info != nullptr &&
+       left_ref_line_info->reference_line().id() == candi_lane_id) ||
+      (left_left_ref_line_info != nullptr &&
+       left_left_ref_line_info->reference_line().id() == candi_lane_id)) {
+    if (left_lane_marker != pnc::LaneMarkingType::LBR_MARKING_NONE &&
+        left_lane_marker !=
+            pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE &&
+        left_lane_marker != pnc::LaneMarkingType::
+                                LBR_MARKING_LEFT_SOLID_LINE_RIGHT_DASHED_LINE &&
+        left_lane_marker !=
+            pnc::LaneMarkingType::
+                LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE &&
+        left_lane_marker !=
+            pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE) {
+      illegal_lane_change_cost += 1.0;
+    }
+  }
+  if ((right_ref_line_info != nullptr &&
+       right_ref_line_info->reference_line().id() == candi_lane_id) ||
+      (right_right_ref_line_info != nullptr &&
+       right_right_ref_line_info->reference_line().id() == candi_lane_id)) {
+    if (right_lane_marker != pnc::LaneMarkingType::LBR_MARKING_NONE &&
+        right_lane_marker !=
+            pnc::LaneMarkingType::LBR_MARKING_SINGLE_DASHED_LINE &&
+        right_lane_marker !=
+            pnc::LaneMarkingType::
+                LBR_MARKING_RIGHT_SOLID_LINE_LEFT_DASHED_LINE &&
+        right_lane_marker !=
+            pnc::LaneMarkingType::
+                LBR_MARKING_DOUBLE_WHITE_DOUBLE_YELLOW_DASHED_LINE &&
+        right_lane_marker !=
+            pnc::LaneMarkingType::LBR_MARKING_DOUBLE_DASHED_LINE) {
+      illegal_lane_change_cost += 1.0;
+    }
+  }
+
+  if (cur_reference_line_info->reference_line().travel_direction() !=
+          pnc::TravelDirection::IN_NEGATIVE_DIRECTION &&
+      candi_ref_line_info->reference_line().travel_direction() ==
+          pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+    illegal_lane_change_cost += 3.0;
+  } else if (cur_reference_line_info->reference_line().travel_direction() ==
+                 pnc::TravelDirection::IN_NEGATIVE_DIRECTION &&
+             candi_ref_line_info->reference_line().travel_direction() !=
+                 pnc::TravelDirection::IN_NEGATIVE_DIRECTION) {
+    illegal_lane_change_cost -= 2.0;
+  }
+
+  // ADEBUG << "Illegal lane change cost: " << illegal_lane_change_cost
+  //        << ", candi_lane_id: " << candi_lane_id
+  //        << ", left_lane_marker: " << static_cast<int>(left_lane_marker)
+  //        << ", right_lane_marker: " << static_cast<int>(right_lane_marker);
+
+  return illegal_lane_change_cost;
+}
+
+}  // namespace planning
+}  // namespace deepway

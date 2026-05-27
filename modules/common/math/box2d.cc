@@ -27,7 +27,7 @@ Box2d::Box2d(
     , half_length_(length / 2.0)
     , half_width_(width / 2.0) {
   if (length_ <= kMathEpsilon) {
-    AWARN << "length is " << width_ << " , too little.";
+    AWARN << "length is " << length_ << " , too little.";
     length_ = 0.0;
   }
   if (width_ <= kMathEpsilon) {
@@ -118,6 +118,54 @@ double Box2d::ApproximateDistance(const Box2d& box1, const Box2d& box2) {
   Polygon2d polygon1 = Polygon2d(box1);
   Polygon2d polygon2 = Polygon2d(box2);
   return polygon1.DistanceTo(polygon2);
+}
+
+void Box2d::ComputeLonLatGap(const Box2d& ego_box, const Box2d& obst_box,
+                      double* lon_dist, double* lat_dist) {
+  const double ego_heading = ego_box.heading();
+  const double cos_h = std::cos(ego_heading);
+  const double sin_h = std::sin(ego_heading);
+  const Vec2d& ego_center = ego_box.center();
+
+  double min_x = std::numeric_limits<double>::max();
+  double max_x = std::numeric_limits<double>::lowest();
+  double min_y = std::numeric_limits<double>::max();
+  double max_y = std::numeric_limits<double>::lowest();
+
+  std::vector<Vec2d> obst_corners;
+  obst_box.GetAllCorners(&obst_corners);
+
+  for (const auto& pt : obst_corners) {
+    double dx = pt.x() - ego_center.x();
+    double dy = pt.y() - ego_center.y();
+
+    double local_x = dx * cos_h + dy * sin_h;
+    double local_y = -dx * sin_h + dy * cos_h;
+
+    min_x = std::min(min_x, local_x);
+    max_x = std::max(max_x, local_x);
+    min_y = std::min(min_y, local_y);
+    max_y = std::max(max_y, local_y);
+  }
+
+  double ego_half_len = ego_box.half_length();
+  double ego_half_wid = ego_box.half_width();
+
+  if (min_x > ego_half_len) {
+    *lon_dist = min_x - ego_half_len;
+  } else if (max_x < -ego_half_len) {
+    *lon_dist = -ego_half_len - max_x;
+  } else {
+    *lon_dist = 0.0;  // overlap
+  }
+
+  if (min_y > ego_half_wid) {
+    *lat_dist = min_y - ego_half_wid;
+  } else if (max_y < -ego_half_wid) {
+    *lat_dist = -ego_half_wid - max_y;
+  } else {
+    *lat_dist = 0.0;  // overlap
+  }
 }
 
 void Box2d::Shift(const double vec_x, const double vec_y) {
