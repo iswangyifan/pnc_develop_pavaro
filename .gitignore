@@ -76,3 +76,5 @@ debug_tool_new
 *.xml
 
 core/*
+.claude/
+planning/.claude/

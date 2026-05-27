@@ -30,7 +30,10 @@ class Box2d {
 
   static double AccurateDistance(const Box2d& box1, const Box2d& box2);
   static double ApproximateDistance(const Box2d& box1, const Box2d& box2);
-  
+
+  static void ComputeLonLatGap(const Box2d& ego_box, const Box2d& obst_box,
+                               double* lon_dist, double* lat_dist);
+
   // static double Distance(const Box2d& box1, const Box2d& box2);
   void Shift(const double vec_x, const double vec_y);
 

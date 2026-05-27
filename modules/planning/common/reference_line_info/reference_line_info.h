@@ -52,6 +52,9 @@ class ReferenceLineInfo {
   const PathData& path_data() const;
   PathData* mutable_path_data();
 
+  const PathData& raw_path_data() const;
+  PathData* mutable_raw_path_data();
+
   const SpeedData& speed_data() const;
   SpeedData* mutable_speed_data();
 
@@ -160,6 +163,7 @@ class ReferenceLineInfo {
 
   PathData path_data_;
   SpeedData speed_data_;
+  PathData raw_path_data_;
 
   DiscretizedTrajectory trajectory_;
   ADCTrajectory::TrajectoryType trajectory_type_;

@@ -711,6 +711,32 @@ bool ReferenceLine::IsOnLane(
          sl_boundary.end_l() >= -right_width + lat_buffer;
 }
 
+bool ReferenceLine::IsCompletelyInsideLane(
+    const planning::SLBoundary& sl_boundary) const {
+  if (sl_boundary.end_s() < 0 || sl_boundary.start_s() > length_) {
+    return false;
+  }
+  double middle_s = (sl_boundary.start_s() + sl_boundary.end_s()) / 2.0;
+  double left_width = 0.0;
+  double right_width = 0.0;
+  GetLaneWidth(middle_s, &left_width, &right_width);
+  return sl_boundary.start_l() > -right_width &&
+         sl_boundary.end_l() < left_width;
+}
+
+bool ReferenceLine::IsCompletelyInsideLane(
+    const planning::SLBoundary& sl_boundary, double lat_buffer) const {
+  if (sl_boundary.end_s() < 0 || sl_boundary.start_s() > length_) {
+    return false;
+  }
+  double middle_s = (sl_boundary.start_s() + sl_boundary.end_s()) / 2.0;
+  double left_width = 0.0;
+  double right_width = 0.0;
+  GetLaneWidth(middle_s, &left_width, &right_width);
+  return sl_boundary.start_l() > -right_width - lat_buffer &&
+         sl_boundary.end_l() < left_width + lat_buffer;
+}
+
 bool ReferenceLine::IsOnRoad(const pnc::Vec2d& xy) const {
   pnc::SLPoint sl_point;
   if (!XYToSL(xy, &sl_point)) {

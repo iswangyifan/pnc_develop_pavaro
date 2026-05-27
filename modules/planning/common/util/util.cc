@@ -29,7 +29,9 @@ int BuildStopDecision(
   // ADEBUG << "stop_distance = " << stop_distance;
   const auto& reference_line = reference_line_info->reference_line();
   if (stop_line_s < 0 || stop_line_s > reference_line.length()) {
-    AERROR << "stop_line_s[" << stop_line_s << "] is not on reference line";
+    AERROR << "stop_line_s[" << stop_line_s
+           << "] is not on reference line, ref line length: "
+           << reference_line.length();
     return 0;
   }
 

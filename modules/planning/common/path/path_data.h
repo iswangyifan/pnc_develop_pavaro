@@ -57,11 +57,11 @@ class PathData {
   void set_label(const std::string& label) {
     label_ = label;
   }
-  
- private:
-  bool FrenetPathToCartesianPath();
 
   void UpdatePlannedPath();
+
+ private:
+  bool FrenetPathToCartesianPath();
 
   void UpdateTrailerState();
 

@@ -88,6 +88,9 @@ enum class ErrorType : uint64_t {
   // Occ
   kOccLost = 1UL << 41,
   kOccDelay = 1UL << 42,
+
+  // planning, task
+  kMultiCandiTrajOptimizerFailed = 1UL << 43,
 };
 
 static const std::unordered_map<ErrorType, uint32_t> 
@@ -133,11 +136,8 @@ ErrorTypeMap = {
   // {ErrorType::kLocalizationGpsLost, 0x00008025}, 
   // {ErrorType::kLocalizationInitializing, 0x00008026}, 
 
-  // {ErrorType::kLeadVehicleFromEMError, 0x00008027}, 
-  // {ErrorType::kLeadVehicleInPlnningError, 0x00008028}, 
-
-  // {ErrorType::kOccLost, 0x00008029}, 
-  // {ErrorType::kOccDelay, 0x00008030}, 
+  {ErrorType::kLeadVehicleFromEMError, 0x00008027}, 
+  {ErrorType::kLeadVehicleInPlnningError, 0x00008028}, 
 };
 
 static const std::unordered_map<uint32_t, std::pair<std::string, std::string>> 
@@ -188,6 +188,8 @@ AlarmReportMessageMap = {
 
   {0x00008029, {"/PNC/PLANNING/INPUT/OccLost", "/PNC/PLANNING/INPUT/OccLost"}}, 
   {0x00008030, {"/PNC/PLANNING/INPUT/OccDelay", "/PNC/PLANNING/INPUT/OccDelay"}}, 
+
+  {0x00008031, {"/PNC/PLANNING/PROCESS/MultiCandiTrajOptimizerFailed", "/PNC/PLANNING/PROCESS/MultiCandiTrajOptimizerFailed"}}, 
 };
 
 } // namespace planning

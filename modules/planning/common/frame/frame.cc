@@ -373,6 +373,54 @@ bool Frame::BuildReferenceLineInfo(
          has_target_vehicle_ref_line;
 }
 
+const std::shared_ptr<ReferenceLineInfo> Frame::FindNearestReferenceLineInfo(
+    const double truck_x, const double truck_y) {
+  double min_dis = std::numeric_limits<double>::infinity();
+  pnc::Vec2d truck_xy(truck_x, truck_y);
+  pnc::SLPoint truck_sl;
+  std::shared_ptr<ReferenceLineInfo> nearest_ref_line_info;
+  for (const auto& info : reference_line_infos_) {
+    if (!info->reference_line().XYToSL(truck_xy, &truck_sl)) {
+      continue;
+    }
+    if (std::fabs(truck_sl.l()) < min_dis) {
+      min_dis = std::fabs(truck_sl.l());
+      nearest_ref_line_info = info;
+    }
+  }
+  constexpr double kLateralOffsetThreshold = 8.0;
+  if (min_dis < kLateralOffsetThreshold) {
+    return nearest_ref_line_info;
+  }
+  return nullptr;
+}
+
+const std::shared_ptr<ReferenceLineInfo> Frame::FindReferenceLineInfoById(
+    std::string id) {
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator iter =
+      std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                     return ref->reference_line().id() == id;
+                   });
+  if (iter != reference_line_infos_.end()) {
+    return *iter;
+  }
+  return nullptr;
+}
+
+const std::shared_ptr<ReferenceLineInfo> Frame::FindReferenceLineInfoByOrder(
+    int order) {
+  std::list<std::shared_ptr<ReferenceLineInfo>>::iterator iter = std::find_if(
+      reference_line_infos_.begin(), reference_line_infos_.end(),
+      [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+        return static_cast<int>(ref->reference_line().lane_order()) == order;
+      });
+  if (iter != reference_line_infos_.end()) {
+    return *iter;
+  }
+  return nullptr;
+}
+
 const std::shared_ptr<ReferenceLineInfo> Frame::FindDriveReferenceLineInfo() {
   double min_cost = std::numeric_limits<double>::infinity();
   std::shared_ptr<ReferenceLineInfo> drive_reference_line_info = nullptr;
@@ -1218,6 +1266,51 @@ void Frame::TrafficLightDecider() {
             social_target_vehicle_reference_line_info_);
       }
     }
+    auto overlap_lane_ids =
+        RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
+    for (auto& overlap_id : overlap_lane_ids) {
+      std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+          std::find_if(reference_line_infos_.begin(),
+                       reference_line_infos_.end(),
+                       [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                         return ref->reference_line().id() == overlap_id;
+                       });
+      if (overlap_iter != reference_line_infos_.end()) {
+        pnc::SLPoint overlap_stop_line_center_sl;
+        if (!(*overlap_iter)
+                 ->reference_line()
+                 .XYToSL(std::get<2>(nearest_stop_line_),
+                         &overlap_stop_line_center_sl)) {
+          ADEBUG << "XYToSL in overlap reference line failed.";
+        } else {
+          planning::util::BuildStopDecision(obstacle,
+                                            overlap_stop_line_center_sl.s(),
+                                            stop_distance, *overlap_iter);
+        }
+      }
+    }
+    // set cruise speed to avoid unnecessary accelerating
+    double speed_limit_red_light = 3.0;
+    double speed_buffer = 0.3;
+    double cruise_speed = planning_start_point_.v() + speed_buffer;
+    cruise_speed = std::max(speed_limit_red_light, cruise_speed);
+    ADEBUG << "planning_start_point_.v(): " << planning_start_point_.v()
+           << ", planning_start_point_.a(): " << planning_start_point_.a();
+    if (front_end_to_stop_line < 100.0 && front_end_to_stop_line > 10.0) {
+      cruise_speed =
+          std::min(cruise_speed, cur_reference_line_info_->cruise_speed());
+      cur_reference_line_info_->set_cruise_speed(cruise_speed);
+      if (left_reference_line_info_) {
+        cruise_speed =
+            std::min(cruise_speed, left_reference_line_info_->cruise_speed());
+        left_reference_line_info_->set_cruise_speed(cruise_speed);
+      }
+      if (right_reference_line_info_) {
+        cruise_speed =
+            std::min(cruise_speed, right_reference_line_info_->cruise_speed());
+        right_reference_line_info_->set_cruise_speed(cruise_speed);
+      }
+    }
   }
 }
 
@@ -1226,8 +1319,16 @@ void Frame::RightTurnYieldDecider() {
     return;
   } 
   const auto& reference_line = cur_reference_line_info_->reference_line();
-  if (reference_line.lane_type() != pnc::LaneType::LAT_RIGHT_TURN_LANE ||
-      !std::get<0>(nearest_stop_line_)) {
+
+  double ego_front_edge_s =
+      cur_reference_line_info_->tractor_sl_boundary().end_s();
+  double distance_to_right_turn = 0.0;
+  reference_line.DistanceToTurn(ego_front_edge_s, &distance_to_right_turn);
+  ADEBUG << "distance_to_right_turn: " << distance_to_right_turn;
+  bool in_right_turn_lane = (distance_to_right_turn > -pnc::kMathEpsilon &&
+                             distance_to_right_turn < 30.0);
+
+  if (!in_right_turn_lane || !std::get<0>(nearest_stop_line_)) {
     stopped_stop_line_id_ = 0;
     return;
   }
@@ -1246,8 +1347,7 @@ void Frame::RightTurnYieldDecider() {
     ADEBUG << "stop_line_s[" << stop_line_s << "] is not on reference line";
     return;
   }
-  double ego_front_edge_s =
-      cur_reference_line_info_->tractor_sl_boundary().end_s();
+       
   ADEBUG << "ego_front_edge_s: " << ego_front_edge_s
          << ", stop_line_s: " << stop_line_s;
   double distance = stop_line_s - ego_front_edge_s;
@@ -1301,6 +1401,28 @@ void Frame::RightTurnYieldDecider() {
       planning::util::BuildStopDecision(obstacle, right_stop_line_center_sl.s(),
                                         stop_distance,
                                         right_reference_line_info_);
+    }
+  }
+  auto overlap_lane_ids =
+      RoadTopologyHelper::Instance()->GetOverlapLaneIds(ego_lane_id_);
+  for (auto& overlap_id : overlap_lane_ids) {
+    std::list<std::shared_ptr<ReferenceLineInfo>>::iterator overlap_iter =
+        std::find_if(reference_line_infos_.begin(), reference_line_infos_.end(),
+                     [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
+                       return ref->reference_line().id() == overlap_id;
+                     });
+    if (overlap_iter != reference_line_infos_.end()) {
+      pnc::SLPoint overlap_stop_line_center_sl;
+      if (!(*overlap_iter)
+               ->reference_line()
+               .XYToSL(std::get<2>(nearest_stop_line_),
+                       &overlap_stop_line_center_sl)) {
+        ADEBUG << "XYToSL in overlap reference line failed.";
+      } else {
+        planning::util::BuildStopDecision(obstacle,
+                                          overlap_stop_line_center_sl.s(),
+                                          stop_distance, *overlap_iter);
+      }
     }
   }
 }

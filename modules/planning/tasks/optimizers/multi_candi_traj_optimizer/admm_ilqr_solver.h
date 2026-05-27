@@ -1,0 +1,102 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_ADMM_ILQR_SOLVER_H_
+#define PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_ADMM_ILQR_SOLVER_H_
+
+#include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/bicycle_model.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/cost_function.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint_projection.h"
+#include "common/frame/frame.h"
+
+namespace deepway {
+namespace planning {
+
+class AdmmIlqrSolver {
+public:
+    AdmmIlqrSolver() = default;
+    ~AdmmIlqrSolver() = default;
+
+    void Init(const MultiCandiTrajOptimizerConfig& config);
+
+    bool Solve(const State& x0, const Control& u_prev_init,
+               const std::vector<Control>& U_init,
+               const std::vector<State>& reference, Frame* const frame,
+               std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+               std::vector<State>* const opt_X,
+               std::vector<Control>* const opt_U);
+
+    double GetFinalCost() const;
+
+private:
+    // Core iLQR methods
+    bool BackwardPass();
+    
+    bool ForwardPass();
+    
+    // ADMM specific methods.
+    // X_hat/U_hat are the over-relaxed primal iterates:
+    //   X_hat = alpha_or * X + (1 - alpha_or) * z_x_old
+    //   U_hat = alpha_or * U + (1 - alpha_or) * z_u_old
+    // Both projection (z-update) and multiplier (lambda-update) use X_hat/U_hat
+    // instead of X_/U_. With alpha_or = 1.0 this reduces to standard ADMM.
+    void UpdateMultipliers(const std::vector<State>& X_hat,
+                           const std::vector<Control>& U_hat);
+
+    bool UpdateProjection(
+        const std::vector<State>& X_hat,
+        const std::vector<Control>& U_hat,
+        Frame* const frame,
+        std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+    void ScheduleWeights(
+        double v, std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+   private:
+    MultiCandiTrajOptimizerConfig config_;
+
+
+    BicycleModel dynamics_;
+    CostFunction cost_func_;
+    ConstraintProjection constraints_;
+
+    // Horizon length
+    int horizon_;
+
+    // Current Trajectories
+    std::vector<State> X_;
+    std::vector<Control> U_;
+
+    // Reference Trajectory
+    std::vector<State> X_ref_;
+
+    // Pre-allocated Memory (Workspace) for iLQR
+    std::vector<MatrixA> A_vec_;
+    std::vector<MatrixB> B_vec_;
+    std::vector<MatrixK> K_vec_;   // Feedback gains, K
+    std::vector<VectorD> d_vec_;   // Feedforward terms, k
+    
+    // Derivatives Storage
+    std::vector<GradientX> lx_;
+    std::vector<GradientU> lu_;
+    std::vector<HessianXX> lxx_;
+    std::vector<HessianUU> luu_;
+    std::vector<HessianUX> lux_;
+
+    // ADMM Variables
+    AdmmData admm_data_;
+
+    // Previous-step control for U[0] continuity (acc, steer from
+    // planning_start_point). Used in delta_u (control-rate) cost so that the
+    // first step is not pulled toward zero.
+    Control u_prev_init_ = Control::Zero();
+
+    double current_cost_;
+};
+
+}  // namespace planning
+}  // namespace deepway
+
+#endif  // PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_ADMM_ILQR_SOLVER_H_

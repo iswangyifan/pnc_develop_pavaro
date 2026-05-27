@@ -283,6 +283,14 @@ PathData* ReferenceLineInfo::mutable_path_data() {
   return &path_data_; 
 }
 
+const PathData& ReferenceLineInfo::raw_path_data() const { 
+  return raw_path_data_;
+}
+
+PathData* ReferenceLineInfo::mutable_raw_path_data() { 
+  return &raw_path_data_; 
+}
+
 const SpeedData& ReferenceLineInfo::speed_data() const { 
   return speed_data_; 
 }
@@ -354,7 +362,8 @@ bool ReferenceLineInfo::CombinePathAndSpeedProfile(
     return false;
   }
 
-  for (double cur_rel_time = 0.0; cur_rel_time < speed_data_.TotalTime(); ) {
+  for (double cur_rel_time = 0.0;
+       cur_rel_time < speed_data_.TotalTime() + pnc::kMathEpsilon;) {
     pnc::SpeedPoint speed_point;
     if (!speed_data_.EvaluateByTime(cur_rel_time, &speed_point)) {
       AERROR << "Fail to get speed point with relative time " << cur_rel_time;
