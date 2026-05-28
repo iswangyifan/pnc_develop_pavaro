@@ -1211,7 +1211,7 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
     LocalControllers controllers = CreateLocalControllers(ref_line_info, -1.0);
     // Override PP lookahead to a fraction of the default — shorter lookahead
     // pulls the reference onto the ref line more aggressively per step.
-    constexpr double kLookaheadScale = 0.3;
+    constexpr double kLookaheadScale = 0.8;
     controllers.pp.Init(
         truck_config_.tractor_config().wheel_base(),
         task_config_.pure_pursuit_configs().lookahead_dist_ratio() *

@@ -26,7 +26,12 @@ void ConstraintProjection::Init(const MultiCandiTrajOptimizerConfig& config) {
   ADEBUG << "ConstraintProjection Init: acc_min=" << acc_min
          << ", acc_max=" << acc_max;
   double steer_ratio = truck_config_.tractor_config().steer_ratio();
-  double steer_limit = 1000.0 / 180.0 * M_PI / steer_ratio;
+  double steer_limit = 950.0 / 180.0 * M_PI / steer_ratio;
+  ADEBUG << "ConstraintProjection Init: steer_limit=" << steer_limit << " rad ("
+         << steer_limit * steer_ratio * 180.0 / M_PI
+         << " deg at wheel), equivalent kappa: "
+         << std::tan(steer_limit) /
+                truck_config_.tractor_config().wheel_base();
 
   u_min_ << acc_min, -steer_limit;
   u_max_ << acc_max, steer_limit;
@@ -578,11 +583,17 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
            << "], has_follow: " << obs_ptr->longitudinal_decision().has_follow()
            << ", has_stop: " << obs_ptr->longitudinal_decision().has_stop()
            << ", has_ignore: " << obs_ptr->longitudinal_decision().has_ignore();
-    if (obs_ptr->longitudinal_decision().has_follow() ||
-        obs_ptr->longitudinal_decision().has_stop() ||
+    if (obs_ptr->longitudinal_decision().has_stop() ||
         obs_ptr->longitudinal_decision().has_ignore()) {
+      ADEBUG << "obstacle[" << obs_ptr->id() << "] is stopped/ignored, skip";
+      continue;
+    }
+    if (obs_ptr->longitudinal_decision().has_follow() &&
+        sl_boundary.start_s() >
+            reference_line_info->tractor_sl_boundary().end_s() &&
+        (sl_boundary.start_l() < 1.5 && sl_boundary.end_l() > -1.5)) {
       ADEBUG << "obstacle[" << obs_ptr->id()
-             << "] is followed/stopped/ignored, skip";
+             << "] is followed and in front of ego, skip";
       continue;
     }
 
