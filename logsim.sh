@@ -4,23 +4,23 @@
 rm -rf output/acu-linux-x86_64/pnc/log/*
 
 # 配置文件路径
-CONFIG_FILE="output/acu-linux-x86_64/pnc/conf/pnc/simulator/simulator_play_ebag.config"
+CONFIG_FILE="output/acu-linux-x86_64/debug/pnc/conf/pnc/simulator/simulator_play_ebag.config"
 BACKUP_CONFIG="${CONFIG_FILE}.bak"
 
 # DAG 文件路径
-DAG_FILE="output/acu-linux-x86_64/pnc/dag/test_planning.dag"
+DAG_FILE="output/acu-linux-x86_64/debug/pnc/dag/test_planning.dag"
 BACKUP_DAG="${DAG_FILE}.bak"
 
 # Message config 文件路径
-MESSAGE_CONFIG="output/acu-linux-x86_64/pnc/message/message_buffer.config"
+MESSAGE_CONFIG="output/acu-linux-x86_64/debug/pnc/message/message_buffer.config"
 BACKUP_MESSAGE="${MESSAGE_CONFIG}.bak"
 
 # simulator.conf 文件路径（新增 -d 参数修改）
-SIMULATOR_CONF="output/acu-linux-x86_64/pnc/conf/pnc/simulator/simulator.conf"
+SIMULATOR_CONF="output/acu-linux-x86_64/debug/pnc/conf/pnc/simulator/simulator.conf"
 BACKUP_SIMULATOR="${SIMULATOR_CONF}.bak"
 
 # 默认执行命令
-EXEC_CMD="./output/acu-linux-x86_64/pnc/bin/pavaro -c dag/test_planning.dag"
+EXEC_CMD="./output/acu-linux-x86_64/debug/pnc/bin/pavaro -c dag/test_planning.dag"
 
 # 修改标志
 CONFIG_MODIFIED=0

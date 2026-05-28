@@ -79,3 +79,5 @@ debug_tool_new
 core/*
 .claude/
 planning/.claude/
+*.tar.gz
+bags/*
