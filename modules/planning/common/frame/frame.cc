@@ -19,6 +19,7 @@
 #include "common/gflags/global_gflags.h"
 #include "platoon/target_vehicle.h"
 #include "pnc_map/data_pool.h"
+#include "patterns/pattern_fsm.h"
 
 namespace deepway {
 namespace planning {
@@ -1433,10 +1434,16 @@ void Frame::SetCruiseSpeedForDeathLane() {
   if (cur_reference_line_info_ == nullptr) {
     return;
   }
+  if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON) {
+    return;
+  }
   std::pair<bool, double> is_current_lane_death =
       cur_reference_line_info_->reference_line().is_death_lane();
   if (!is_current_lane_death.first ||
       cur_reference_line_info_->reference_line().is_right_turn_lane()) {
+    return;
+  }
+  if (is_current_lane_death.second < 0.0) {
     return;
   }
   pnc::LaneOrder cur_lane_order =
