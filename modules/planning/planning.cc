@@ -977,6 +977,14 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
           pnc::EpbRequest::APPLY);
     }
   }
+
+  if (ptr_trajectory_pb->estop().is_estop() &&
+      scenario_type != pnc::ScenarioType::EMERGENCY_STOP &&
+      scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+      local_view_.chassis_info->vehicle_speed_info().speed() > 1.5) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
+        pnc::HornType::HORN_AIR);
+  }
 }
 
 void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {
