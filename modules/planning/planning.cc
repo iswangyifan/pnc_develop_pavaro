@@ -952,12 +952,30 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     estop.set_is_estop(true);
     estop.set_reason("LEADER_MANUAL_EMERGENCY_BRAKE");
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        true);
+    if (local_view_.chassis_info->vehicle_speed_info().speed() <
+        pnc::TruckConfigProvider::GetConfig()
+            .tractor_config()
+            .max_abs_speed_when_stopped()) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::APPLY);
+    }
   } else if (local_view_.chassis_info->vehicle_body_info()
                  .manual_emergency_brake()) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("EGO_MANUAL_EMERGENCY_BRAKE");
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
+        true);
+    if (local_view_.chassis_info->vehicle_speed_info().speed() <
+        pnc::TruckConfigProvider::GetConfig()
+            .tractor_config()
+            .max_abs_speed_when_stopped()) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::APPLY);
+    }
   }
 }
 
