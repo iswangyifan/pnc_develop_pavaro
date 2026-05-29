@@ -570,8 +570,11 @@ void LeadVehicle::set_prediction_trajectory() {
     } else {
       double delta_s = std::hypot(x - prediction_trajectroy_[i - 1].x(),
                                   y - prediction_trajectroy_[i - 1].y());
-      constexpr double kMaxDeltaS = 200.0 / 3.6 * 0.1;
-      if (delta_s > kMaxDeltaS) {
+      double dt = std::max(
+          0.1, info_.prediction_trajectory()[i].relative_time() -
+                   info_.prediction_trajectory()[i - 1].relative_time());
+      double max_delta_s = 200.0 / 3.6 * dt;
+      if (delta_s > max_delta_s) {
         Alarm::Instance()->AddErrorType(ErrorType::kLeadVehicleFromEMError);
         AERROR << "Prediction speed trj of lv is too fast.";
       }
