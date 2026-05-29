@@ -27,7 +27,7 @@ constexpr double kHornElecAirSpeed     = 30.0 / 3.6;  // 车速低于该阈值�
 constexpr double kHornDurationSec      = 3.0;         // 单次鸣笛持续时长，单位 s
 constexpr double kHornTrackExpireSec   = 10.0;        // 目标轨迹状态超时清理阈值，单位 s
 constexpr double kHornMinSpeedForCutin   = 10.0 / 3.6;   // 切入鸣笛触发最低车速，单位 m/s
-constexpr double kHornBufferExtendForParallel = 1.0; // 并行状态下额外增加的侧向缓冲距离，单位 m
+constexpr double kHornBufferExtendForParallel = 0.4; // 并行状态下额外增加的侧向缓冲距离，单位 m
 }  // namespace
 
 pnc::HornType PlatoonInstruction::MergeHorn(pnc::HornType leader,
