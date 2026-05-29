@@ -1,6 +1,6 @@
 #include "common/trajectory_planner.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/math/math_utils.h"
 
 namespace deepway {
