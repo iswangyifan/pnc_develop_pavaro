@@ -61,7 +61,7 @@ class SpeedOptimizer : public Task {
 
   double pre_obs_v_ = 0.0;
   double target_obstacle_acceleration_ = 0.0;
-  pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(10);
+  pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(5);
 
   std::shared_ptr<PiecewiseJerkSpeedOptimizer> piecewise_jerk_speed_optimizer;
 
