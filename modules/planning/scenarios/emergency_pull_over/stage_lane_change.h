@@ -23,6 +23,7 @@ class EmergencyPullOverStageLaneChange : public Stage {
 
  private:
   Stage::Status FinishStage();
+  Stage::Status GoToFinalStage();
   void UpdateStatus(const LaneChangeStatus::Status status_code,
                     const double timestamp,
                     const std::string& path_id);

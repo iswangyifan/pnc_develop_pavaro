@@ -65,11 +65,27 @@ Stage::Status EmergencyStopStageRecenter::Process(
     return FinishStage();
   }
 
+  const double ego_speed =
+      reference_line_info->truck_state().tractor_state().linear_velocity();
+  if (ego_speed <= pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config().max_abs_speed_when_stopped()) {
+    ADEBUG << "ego_speed[" << ego_speed << "] <= max_abs_speed_when_stopped["
+           << pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config().max_abs_speed_when_stopped()
+           << "], go to final stage";
+    return GoToFinalStage();
+  }
+
   return Stage::Status::PROCESSING;
 }
 
 Stage::Status EmergencyStopStageRecenter::FinishStage() {
   next_stage_type_ = pnc::StageType::EMERGENCY_STOP_APPROACH;
+  return Stage::Status::FINISHED;
+}
+
+Stage::Status EmergencyStopStageRecenter::GoToFinalStage() {
+  next_stage_type_ = pnc::StageType::EMERGENCY_STOP_STANDBY;
   return Stage::Status::FINISHED;
 }
 

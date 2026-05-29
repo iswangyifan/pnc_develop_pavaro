@@ -68,6 +68,14 @@ Stage::Status EmergencyPullOverStageSlowDown::Process(
            << kSpeedTolarence << "], slow down stage finished";
     return FinishStage();
   }
+  if (ego_speed <= pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config().max_abs_speed_when_stopped()) {
+    ADEBUG << "ego_speed[" << ego_speed << "] <= max_abs_speed_when_stopped["
+           << pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config().max_abs_speed_when_stopped()
+           << "], go to final stage";
+    return GoToFinalStage();
+  }
 
   return Stage::Status::PROCESSING;
 }
@@ -78,6 +86,11 @@ Stage::Status EmergencyPullOverStageSlowDown::FinishStage() {
   pull_over_status->set_plan_pull_over_path(true);
 
   next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_APPROACH;
+  return Stage::Status::FINISHED;
+}
+
+Stage::Status EmergencyPullOverStageSlowDown::GoToFinalStage() {
+  next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_STANDBY;
   return Stage::Status::FINISHED;
 }
 

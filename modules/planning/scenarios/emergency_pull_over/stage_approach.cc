@@ -114,6 +114,8 @@ Stage::Status EmergencyPullOverStageApproach::Process(
     return Stage::Status::ERROR;
   }
 
+  const double ego_speed =
+      reference_line_info->truck_state().tractor_state().linear_velocity();
   if (stop_line_s > 0.0) {
     const double ego_front_edge_s =
         reference_line_info->tractor_sl_boundary().end_s();
@@ -121,18 +123,29 @@ Stage::Status EmergencyPullOverStageApproach::Process(
         stop_line_s - ego_front_edge_s -
         scenario_config_->emergency_pull_over_config().stop_distance() -
         kStopDistanceBuffer;
-    const double ego_speed =
-      reference_line_info->truck_state().tractor_state().linear_velocity();
     ADEBUG << "ego_speed: " << ego_speed << ", distance: " << distance;
     if (ego_speed <= tractor_config.max_abs_speed_when_stopped() &&
         std::fabs(distance) <= kStopDistanceTolerance) {
       return FinishStage();
     }
   }
+
+  if (ego_speed <= tractor_config.max_abs_speed_when_stopped()) {
+    ADEBUG << "ego_speed[" << ego_speed << "] <= max_abs_speed_when_stopped["
+           << tractor_config.max_abs_speed_when_stopped()
+           << "], go to final stage";
+    return GoToFinalStage();
+  }
+
   return Stage::Status::PROCESSING;
 }
 
 Stage::Status EmergencyPullOverStageApproach::FinishStage() {
+  next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_STANDBY;
+  return Stage::Status::FINISHED;
+}
+
+Stage::Status EmergencyPullOverStageApproach::GoToFinalStage() {
   next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_STANDBY;
   return Stage::Status::FINISHED;
 }

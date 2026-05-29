@@ -98,6 +98,18 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
         return FinishStage();
       }
     }
+    
+    const double ego_speed =
+      reference_line_info->truck_state().tractor_state().linear_velocity();
+    if (ego_speed <= pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config().max_abs_speed_when_stopped()) {
+      ADEBUG << "ego_speed[" << ego_speed
+             << "] <= max_abs_speed_when_stopped["
+             << pnc::TruckConfigProvider::GetConfig()
+                            .tractor_config().max_abs_speed_when_stopped()
+             << "], go to final stage";
+      return GoToFinalStage();
+    }
 
     if (status) {
       return Stage::Status::PROCESSING;
@@ -116,6 +128,14 @@ Stage::Status EmergencyPullOverStageLaneChange::FinishStage() {
                                ->mutable_emergency_pull_over_status();
   pull_over_status->set_lane_change_right(false);
   next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN;
+  return Stage::Status::FINISHED;
+}
+
+Stage::Status EmergencyPullOverStageLaneChange::GoToFinalStage() {
+  auto* pull_over_status = internal_->mutable_planning_status()
+                               ->mutable_emergency_pull_over_status();
+  pull_over_status->set_lane_change_right(false);
+  next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_STANDBY;
   return Stage::Status::FINISHED;
 }
 

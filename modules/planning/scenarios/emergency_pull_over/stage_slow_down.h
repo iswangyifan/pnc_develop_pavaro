@@ -22,6 +22,7 @@ class EmergencyPullOverStageSlowDown : public Stage {
  
  private:
   Stage::Status FinishStage();
+  Stage::Status GoToFinalStage();
   std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
 };
 
