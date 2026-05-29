@@ -79,8 +79,8 @@ Pattern::Status PlatoonPattern::Process(
 
   const double toll_gate_distance = CalculateTollGateDistance(frame);
   ADEBUG << "Toll gate distance: " << toll_gate_distance;
-  constexpr double max_toll_gate_distance_thres = 30.0;
-  constexpr double min_toll_gate_distance_thres = -15.0;
+  constexpr double max_toll_gate_distance_thres = 45.0;
+  constexpr double min_toll_gate_distance_thres = 0.0;
 
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
