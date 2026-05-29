@@ -318,7 +318,10 @@ bool SpeedOptimizer::Process(
     // ref s check
     if (!reference_line_info_->reference_line().is_death_lane().first &&
         internal_->planning_status().platooning_status().pattern_type() ==
-            PatternType::PLATOON) {
+            PatternType::PLATOON &&
+        target_obstacle_ != nullptr &&
+        (target_obstacle_->is_lead_vehicle() ||
+         target_obstacle_acceleration_ <= -1.0)) {
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
         AERROR << "EvaluateByTime error, t = " << t;
@@ -456,7 +459,10 @@ bool SpeedOptimizer::Process(
     // ref speed check, only in platoon mode
     if (!reference_line_info_->reference_line().is_death_lane().first &&
         internal_->planning_status().platooning_status().pattern_type() ==
-         PatternType::PLATOON) {
+            PatternType::PLATOON &&
+        target_obstacle_ != nullptr &&
+        (target_obstacle_->is_lead_vehicle() ||
+         target_obstacle_acceleration_ <= -1.0)) {
       const double t = i * kDeltaT;
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
@@ -468,7 +474,6 @@ bool SpeedOptimizer::Process(
       if (v_ref >= 1.0) {
         upper_bound = std::min(v_ref, upper_bound);
       }
-      
     }
 
     ds_bounds_.emplace_back(0.0, upper_bound);
