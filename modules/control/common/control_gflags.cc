@@ -54,5 +54,7 @@ DEFINE_double(ctrl_dec_scale_eighth_for_full, 1.0, "for dec -3.0 ~ -2.5");
 DEFINE_double(ctrl_dec_scale_ninth_for_full, 1.0, "for dec -3.5 ~ -3.0");
 DEFINE_double(ctrl_dec_scale_tenth_for_full, 1.0, "for dec      ~ -3.5");
 
+DEFINE_double(emergency_stop_brake, -3.5, "emergency stop brake");
+
 }  // namespace control
 }  // namespace deepway
