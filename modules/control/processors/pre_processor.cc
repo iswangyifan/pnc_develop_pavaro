@@ -31,6 +31,20 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   injector_->set_estop(false);
   injector_->estop_reason().clear();
 
+  // update truck state
+  const bool status = pnc::TruckStateProvider::Update(
+      *(local_view->localization.get()), *(local_view->chassis_info.get()),
+      *(local_view->trailer_detection.get()));
+  
+  // update max acceleration
+  double max_acc = pnc::TruckStateProvider::GetMaxAcceleration();
+  ADEBUG << "truck max acc: " << max_acc;
+  for (const auto& p : local_view->trajectory->trajectory_point()) {
+    max_acc = std::max(max_acc, p.a());
+  }
+  ADEBUG << "trajectory max acc: " << max_acc;
+  pnc::TruckStateProvider::UpdateMaxAcceleration(max_acc);
+
   // add override algorithms
 
   auto debug = cmd->mutable_debug()->mutable_pre_debug();
@@ -83,20 +97,6 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     AERROR << "Input message time out.";
     return;
   }
-
-  // update truck state
-  const bool status = pnc::TruckStateProvider::Update(
-      *(local_view->localization.get()), *(local_view->chassis_info.get()),
-      *(local_view->trailer_detection.get()));
-  
-  // update max acceleration
-  double max_acc = pnc::TruckStateProvider::GetMaxAcceleration();
-  ADEBUG << "truck max acc: " << max_acc;
-  for (const auto& p : local_view->trajectory->trajectory_point()) {
-    max_acc = std::max(max_acc, p.a());
-  }
-  ADEBUG << "trajectory max acc: " << max_acc;
-  pnc::TruckStateProvider::UpdateMaxAcceleration(max_acc);
 
   if (!status) {
     injector_->set_estop(true);

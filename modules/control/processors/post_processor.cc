@@ -64,14 +64,22 @@ bool PostProcessor::Proc(const LocalView &local_view,
     if (local_view.trajectory->has_estop() &&
         (local_view.trajectory->estop().reason() == "LEADER_MANUAL_EMERGENCY_BRAKE" ||
          local_view.trajectory->estop().reason() == "EGO_MANUAL_EMERGENCY_BRAKE")) {
-      control_command->set_acceleration(-3.5);
-      control_command->set_decelerate(-3.5);
+      control_command->set_acceleration(FLAGS_emergency_stop_brake);
+      control_command->set_decelerate(FLAGS_emergency_stop_brake);
     } else {
       control_command->set_acceleration(control_conf_.soft_estop_brake());
       control_command->set_decelerate(control_conf_.soft_estop_brake());
     }
-    control_command->set_gear(pnc::GearPosition::GEAR_D);
+    
     control_command->set_steering_rate(495.0);
+
+    ADEBUG << "ESTOP, speed: " << pnc::TruckStateProvider::speed();
+    if (pnc::TruckStateProvider::speed() < 0.3) {
+      control_command->set_gear(pnc::GearPosition::GEAR_N);
+      ADEBUG << "ESTOP, full stop, set gear to N";
+    } else {
+      control_command->set_gear(pnc::GearPosition::GEAR_D);
+    }
     
   }
   pre_steering_target_ = control_command->steering();

@@ -46,6 +46,8 @@ DECLARE_double(ctrl_dec_scale_eighth_for_full);    // -3.0 ~ -2.5
 DECLARE_double(ctrl_dec_scale_ninth_for_full);     // -3.5 ~ -3.0
 DECLARE_double(ctrl_dec_scale_tenth_for_full);     //      ~ -3.5
 
+DECLARE_double(emergency_stop_brake);
+
 }  // namespace control
 }  // namespace deepway
 
