@@ -34,8 +34,9 @@ else()
   message(STATUS "pnc: Workspace build mode detected")
 endif()
 
-# Get module version from environment
-set(module_version $ENV{MODULE_VERSION})
+# Read version from local version.json
+include(${CMAKE_INTERFACE_CONFIG_DIR}/common.cmake)
+get_module_version("${CMAKE_CURRENT_SOURCE_DIR}/version.json" module_version)
 if(NOT module_version)
     set(module_version "0.1.0")
 endif()

@@ -114,9 +114,11 @@ link_directories(
 set(PROJECT_NAME_LIB safety_monitor_component)
 add_library(${PROJECT_NAME_LIB} SHARED ${SAFETY_FILES})
 
-set(module_version $ENV{MODULE_VERSION})
 if(NOT module_version)
-    set(module_version "0.1.0")
+    set(module_version $ENV{MODULE_VERSION})
+    if(NOT module_version)
+        set(module_version "0.1.0")
+    endif()
 endif()
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
 set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")

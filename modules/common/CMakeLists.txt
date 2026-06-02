@@ -111,6 +111,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/visualization_msgs
   ${ROS2_PROTO_MSG}/chart_msgs
   ${ROS2_PROTO_MSG}/control_msgs
+  ${ROS2_PROTO_MSG}/hmi_msgs
   ${ROS2_PROTO_MSG}/perception_em_msgs
   ${ROS2_PROTO_MSG}/platoon_control_msgs
   ${ROS2_PROTO_MSG}/planning_msgs
@@ -118,9 +119,11 @@ link_directories(
   ${CURRENT_ROOT_INSTALL_DIR}/lib
 )
 
-set(module_version $ENV{MODULE_VERSION})
 if(NOT module_version)
-    set(module_version "0.1.0")
+    set(module_version $ENV{MODULE_VERSION})
+    if(NOT module_version)
+        set(module_version "0.1.0")
+    endif()
 endif()
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
 set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
@@ -136,6 +139,7 @@ set(dedependent
   chart_msgs
   chassis_msgs
   control_msgs
+  hmi_msgs
   localization_msgs
   perception_em_msgs
   perception_nn_msgs

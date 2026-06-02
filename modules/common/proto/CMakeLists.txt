@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.5)
 
-# set the project name 
+# set the project name
 project(pnc_proto)
 set(CMAKE_CXX_STANDARD 11)
 
@@ -68,7 +68,7 @@ endfunction()
 # for each directory where a proto file is referenced.
 if(NOT DEFINED PROTOBUF_GENERATE_CPP_APPEND_PATH)
     set(PROTOBUF_GENERATE_CPP_APPEND_PATH TRUE)
-endif() 
+endif()
 # place where to generate protobuf sources
 set(proto_gen_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/proto)
 set(proto_lib_folder ${CMAKE_CURRENT_LIST_DIR}/../../build-special/lib)
@@ -93,13 +93,18 @@ endforeach()
 # check proto name repeated
 
 PROTOBUF_GENERATE_CPP(${proto_gen_folder} PROTO_SRCS PROTO_HDRS "${PNC_PROTO_FILES}")
- 
+
 add_library(pnc_proto SHARED
             ${PROTO_SRCS})
 
-set(module_version $ENV{MODULE_VERSION})
+# Link protobuf runtime - use library name directly since Protobuf.cmake
+target_link_libraries(pnc_proto PRIVATE protobuf)
+
 if(NOT module_version)
-    set(module_version "0.1.0")
+    set(module_version $ENV{MODULE_VERSION})
+    if(NOT module_version)
+        set(module_version "0.1.0")
+    endif()
 endif()
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
 set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
@@ -110,13 +115,12 @@ set_target_properties(pnc_proto PROPERTIES
 
 install(TARGETS pnc_proto EXPORT MyProjectTargets
         DESTINATION
-        ARCHIVE DESTINATION lib 
+        ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION lib)
 
 install(FILES ${PROTO_HDRS}
         DESTINATION include/)
- 
+
 # ament_export_targets(pnc_proto)
 
- 
