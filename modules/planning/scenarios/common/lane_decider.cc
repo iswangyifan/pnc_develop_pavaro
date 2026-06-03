@@ -144,6 +144,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           CheckLateralSpaceByCurRefLine()) {
         space_satisfied_counter_++;
       } else {
+        SelectSpaceByDirection(frame);
         space_satisfied_counter_ = 0;
       }
       ADEBUG << "space_satisfied_counter_: " << space_satisfied_counter_;
