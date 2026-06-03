@@ -116,6 +116,10 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
            << " , a: " << obstacle_ptr->acceleration()
            << " , prediction trajectory size is: "
            << obstacle_ptr->trajectory().trajectory_point_size();
+    
+    if (obstacle_ptr->is_occ()) {
+      continue;
+    }
 
     // oncoming obst
     if (obstacle_ptr->speed() *
