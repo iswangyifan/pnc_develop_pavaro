@@ -251,7 +251,7 @@ void PlatoonInstruction::UpdateHornRequest(
 
   for (const auto* obstacle :
        reference_line_info->path_decision()->obstacles().Items()) {
-    if (!obstacle || obstacle->is_virtual()) {
+    if (!obstacle || obstacle->is_virtual() || obstacle->is_occ()) {
       continue;
     }
 
