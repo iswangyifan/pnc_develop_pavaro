@@ -134,8 +134,6 @@ void WheelTorqueOptimizer::InitKalmanFilter() {
   }
 }
 
-
-
 bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                                    ControlCommand *const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
@@ -173,6 +171,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       local_view.trajectory->vehicle_body_control().temporary_stop_request());
   cmd->mutable_vehicle_body_control()->set_epb_request(
       local_view.trajectory->vehicle_body_control().epb_request());
+  ADEBUG << "planning, epb: " << local_view.trajectory->vehicle_body_control().epb_request();
 
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
@@ -200,7 +199,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
          << pnc::TruckStateProvider::acceleration() << ", " << acc_kalman;
 
   // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
-  if (acceleration_cmd < 0.0 && acc_kalman < -0.5) {
+  if (pnc::TruckStateProvider::speed() > 0.3 && acceleration_cmd < 0.0 &&
+      acc_kalman < -0.5) {
     ADEBUG << "a_actrual, a_cmd: " << pnc::TruckStateProvider::acceleration()
            << ", " << pre_acceleration_cmd_;
     ADEBUG << "减速度响应不足，进行补偿: " << acc_kalman << " m/s2";
@@ -216,8 +216,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       epb_request_ =
           local_view.trajectory->vehicle_body_control().epb_request();
     }
+    ADEBUG << "减速度不足, epb: " << epb_request_;
     cmd->mutable_vehicle_body_control()->set_epb_request(epb_request_);
   }
+  ADEBUG << "final epb: " << cmd->vehicle_body_control().epb_request();
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &acceleration_cmd);
@@ -414,8 +416,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "LaneBreak Logic: Applying brake with acc_cmd: "
            << acceleration_cmd;
   }
-  // cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
-  //     local_view.trajectory->vehicle_body_control().temporary_stop_request());
 
   ADEBUG << "replan_reason: "
          << trajectory_message_->replan_reason();
@@ -896,8 +896,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
   // kalman filter
   double force_resistance_kalman = force_resistance;
-  if (!is_torque_observer_initialized_ || flag_use_ebs_brake_ ||
-      is_in_lane_break_hold_mode_) {
+  if (!is_torque_observer_initialized_ || flag_use_ebs_brake_ || is_in_lane_break_hold_mode_) {
     torque_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
     is_torque_observer_initialized_ = true;
   } else {
