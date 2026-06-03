@@ -113,13 +113,29 @@ bool DebugTool::Init(const std::string& mode) {
     occ_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/occ_detection");
+    em_inner_radar_object_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/perception/viz/em_inner_radar_object");
+    em_inner_lidar_object_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/perception/viz/em_inner_lidar_object");
 
+    nn_lod_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/nn/viz/lod");
+    nn_fuod_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/nn/viz/fuod");
     clock_pub_ = _node->CreatePublisher<rosgraph_msgs::msg::Clock>("/clock");
 
     pub_prediction_debug_marker_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/prediction/debug_marker");
-            
+    occ_cluster_maker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+        "/debug_tool/viz/occ_cluster");
+
+    origin_occ_cluster_maker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+        "/debug_tool/viz/origin_occ_cluster");
     safety_control_overlay_pub_ =
         _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/safety_control_overlay");
@@ -213,7 +229,21 @@ bool DebugTool::Init(const std::string& mode) {
             "/perception/em/occ_points",
             std::bind(&DebugTool::OccInfoCallback, this,
                       std::placeholders::_1));
-
+    em_iner_obs_sub_ =
+        _node->CreateSubscriber<perception_em_msgs::msg::SensorFrameMessage>(
+            "/perception/em/inner/obstacles",
+            std::bind(&DebugTool::EmInnerObstaclesCallback, this,
+                      std::placeholders::_1));
+    nn_lod_sub_ =
+        _node->CreateSubscriber<perception_nn_msgs::msg::Objects>(
+            "/perception/nn/lod",
+            std::bind(&DebugTool::NNLodCallback, this,
+                      std::placeholders::_1));
+    nn_fuod_sub_ =
+        _node->CreateSubscriber<perception_nn_msgs::msg::Objects>(
+            "/perception/nn/fuod",
+            std::bind(&DebugTool::NNFuodCallback, this,
+                      std::placeholders::_1));
     // prls
     prls_sub_ = _node->CreateSubscriber<
         perception_em_msgs::msg::PredictionReferenceLines>(
@@ -240,7 +270,14 @@ bool DebugTool::Init(const std::string& mode) {
     sensorparam_sub_ = _node->CreateSubscriber<calibration_msgs::msg::TransForms>(
         "/sensorparam",
         std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
-
+/*
+    occ_cluster_sub_ = _node->CreateSubscriber<planning_msgs::msg::OccCluster>(
+            "/pnc/occ_cluster",
+            std::bind(&DebugTool::OccClusterCallback, this, std::placeholders::_1));
+    origin_occ_cluster_sub_ = _node->CreateSubscriber<planning_msgs::msg::OccCluster>(
+            "/origin/pnc/occ_cluster",
+            std::bind(&DebugTool::OriginOccClusterCallback, this, std::placeholders::_1));
+*/
     auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
           [this] {this->MarkerTimerCallback();}, _node, std::chrono::milliseconds(20));
     if (timer_task != nullptr) {
@@ -339,6 +376,7 @@ void DebugTool::InitParam() {
 
   trailer_wheel_base_ = 9.0;
   tractor_rear_axle_to_hitch_ = 0.3;  // d>0 lizhou //d<0 guozhou
+  rviz_use_utm_coordinate = false;
 }
 
 void DebugTool::SimCmdCallback(
@@ -366,6 +404,490 @@ void DebugTool::SimCmdCallback(
   }
 }
 
+void DebugTool::EmInnerObstaclesCallback(
+    const std::shared_ptr<perception_em_msgs::msg::SensorFrameMessage>& msg) {
+  last_em_obstalces_timestamp_ = msg->common_header().timestamp_sec();
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
+  clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+  //marker_array.markers.push_back(clear_marker);
+  std::vector<double> color_xyz;
+  float size_scale, color_a;
+  std::string sensor_souce = "unknwon";
+  if ("front_radar" == msg->sensor_id()){
+    color_xyz = {1.0, 0.0, 0.0};
+    size_scale = 0.0;
+    color_a = 1.0;
+    sensor_souce = "Radar";
+  }else if ("front_long_lidar" == msg->sensor_id()){
+    color_xyz = {1.0, 0.0, 1.0};
+    size_scale = 1.0;
+    color_a = 0.2;
+    sensor_souce = "";
+  }
+
+  // model
+  for (auto const& obstacle : msg->frame().objects()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    if (rviz_use_utm_coordinate) {
+      marker->mutable_header()->set_frame_id("local");
+    }
+    marker->set_ns("object_model");
+    if (marker_array->markers_size() == 1) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 2).id() + 1);
+    }
+    // marker.id = obstacle.id;
+    marker->set_type(visualization_msgs::msg::Marker::CUBE);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_pose()->mutable_position()->set_x(obstacle.center().x() - x_1_);
+    marker->mutable_pose()->mutable_position()->set_y(obstacle.center().y() - y_1_);
+    marker->mutable_pose()->mutable_position()->set_z(obstacle.center().z());
+    Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obstacle.theta());
+    marker->mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
+    marker->mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
+    marker->mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
+    marker->mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
+    marker->mutable_scale()->set_x(std::max(obstacle.size().x() * size_scale , 0.1 ));  // obstacle.length;
+    marker->mutable_scale()->set_y(std::max(obstacle.size().y() * size_scale , 0.1 ));   // obstacle.width;
+    marker->mutable_scale()->set_z(std::max(obstacle.size().z() * size_scale , 0.1 ));
+    marker->mutable_color()->set_a(color_a);
+    marker->mutable_color()->set_r(color_xyz[0]);
+    marker->mutable_color()->set_g(color_xyz[1]);
+    marker->mutable_color()->set_b(color_xyz[2]);
+    //marker_array.markers.push_back(std::move(marker));
+  }
+
+  // info
+  for (auto const& obstacle : msg->frame().objects()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    if (rviz_use_utm_coordinate) {
+      marker->mutable_header()->set_frame_id("local");
+    }
+    marker->set_ns("object_info");
+    if (marker_array->markers_size() == 1) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 2).id() + 1);
+    }
+    // marker.id = obstacle.id;
+    marker->set_type(visualization_msgs::msg::Marker::TEXT_VIEW_FACING);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_scale()->set_z(0.6);
+    marker->mutable_color()->set_r(color_xyz[0]);
+    marker->mutable_color()->set_g(color_xyz[1]);
+    marker->mutable_color()->set_b(color_xyz[2]);
+    marker->mutable_color()->set_a(color_a);
+    marker->mutable_pose()->mutable_position()->set_x(obstacle.center().x() - x_1_);
+    marker->mutable_pose()->mutable_position()->set_y(obstacle.center().y() - y_1_);
+    marker->mutable_pose()->mutable_position()->set_z(0.0);
+
+    std::stringstream ss;
+    ss << std::fixed;
+    // if (msg->common_header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
+
+
+    ss << sensor_souce << "_id" << marker->id()
+     << "_v" << std::hypot(obstacle.velocity().x(), obstacle.velocity().y()) <<
+     "\n";
+    marker->set_text(ss.str());
+    //marker_array.markers.push_back(std::move(marker));
+  }
+
+  if ("front_radar" == msg->sensor_id()){
+    em_inner_radar_object_marker_pub_->Publish(marker_array);
+
+  }else if ("front_long_lidar" == msg->sensor_id()){
+    em_inner_lidar_object_marker_pub_->Publish(marker_array);
+  }
+}
+
+void DebugTool::NNFuodCallback(
+  const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg) {
+  last_em_obstalces_timestamp_ = msg->common_header().timestamp_sec();
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
+  clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+  //marker_array.markers.push_back(clear_marker);
+  MLOG(DEBUG_TOOL, DEBUG) << "-----------NNFuodCallback:" << msg->header().frame_id()
+              << "; " << std::to_string(msg->common_header().timestamp_sec())
+              << "; obs nums is " << msg->objects_size()
+              << "; model_fov is " << msg->common_header().common_frame_id();
+
+
+  // model
+  for (auto const& obstacle : msg->objects()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    if (rviz_use_utm_coordinate) {
+      marker->mutable_header()->set_frame_id("local");
+    }
+    marker->set_ns("object_model");
+    if (marker_array->markers_size() == 1) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 2).id() + 1);
+    }
+    // marker.id = obstacle.id;
+    marker->set_type(visualization_msgs::msg::Marker::CUBE);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_pose()->mutable_position()->set_x(obstacle.box3d().center(0) - x_1_);
+    marker->mutable_pose()->mutable_position()->set_y(obstacle.box3d().center(1) - y_1_);
+    marker->mutable_pose()->mutable_position()->set_z(obstacle.box3d().center(2));
+    Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obstacle.box3d().yaw());
+    marker->mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
+    marker->mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
+    marker->mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
+    marker->mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
+    marker->mutable_scale()->set_x(obstacle.box3d().dimensions(0));  // obstacle.length;
+    marker->mutable_scale()->set_y(obstacle.box3d().dimensions(1));   // obstacle.width;
+    marker->mutable_scale()->set_z(obstacle.box3d().dimensions(2));
+    marker->mutable_color()->set_a(0.2);
+    marker->mutable_color()->set_r(0.5);
+    marker->mutable_color()->set_g(0.5);
+    marker->mutable_color()->set_b(0.0);
+    //marker_array.markers.push_back(std::move(marker));
+  }
+
+  // info
+  for (auto const& obstacle : msg->objects()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    if (rviz_use_utm_coordinate) {
+      marker->mutable_header()->set_frame_id("local");
+    }
+    marker->set_ns("object_info");
+    if (marker_array->markers_size() == 1) {
+      marker->set_id(0);
+    } else {
+      marker->set_id((marker_array->markers(marker_array->markers_size() - 2).id() + 1));
+    }
+    // marker.id = obstacle.id;
+    marker->set_type(visualization_msgs::msg::Marker::TEXT_VIEW_FACING);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_scale()->set_z(0.6);
+    marker->mutable_color()->set_r(0.5);
+    marker->mutable_color()->set_g(0.5);
+    marker->mutable_color()->set_b(0.0);
+    marker->mutable_color()->set_a(0.2);
+    marker->mutable_pose()->mutable_position()->set_x(obstacle.box3d().center(0) - x_1_);
+    marker->mutable_pose()->mutable_position()->set_y(obstacle.box3d().center(1) - y_1_);
+    marker->mutable_pose()->mutable_position()->set_z(0.0);
+
+    std::stringstream ss;
+    ss << std::fixed;
+    // if (msg->common_header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
+    ss << marker->id() << "\n";
+    //  << "type:" << ToObsTypeString(obstacle.type)
+    //  << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
+    //  << "x:" << obstacle.position.x << " y:" << obstacle.position.y << "\n"
+    //  << "heading:" << obstacle.theta
+    //  << " v:" << std::hypot(obstacle.velocity.x, obstacle.velocity.y) <<
+    //  "\n";
+    marker->set_text(ss.str());
+
+    //marker_array.markers.push_back(std::move(marker));
+  }
+
+  nn_fuod_marker_pub_->Publish(marker_array);
+
+}
+void DebugTool::NNLodCallback(
+    const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg) {
+  last_em_obstalces_timestamp_ = msg->common_header().timestamp_sec();
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
+  clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+  //marker_array.markers.push_back(clear_marker);
+  MLOG(DEBUG_TOOL, DEBUG) << "-----------NNLodCallback:" << msg->header().frame_id()
+              << "; " << std::to_string(msg->common_header().timestamp_sec())
+              << "; obs nums is " << msg->objects_size()
+              << "; model_fov is " << msg->common_header().common_frame_id();
+
+
+  // model
+  for (auto const& obstacle : msg->objects()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    if (rviz_use_utm_coordinate) {
+      marker->mutable_header()->set_frame_id("local");
+    }
+    marker->set_ns("object_model");
+    if (marker_array->markers_size() == 1) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 2).id() + 1);
+    }
+    // marker.id = obstacle.id;
+    marker->set_type(visualization_msgs::msg::Marker::CUBE);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_pose()->mutable_position()->set_x(obstacle.box3d().center(0) - x_1_);
+    marker->mutable_pose()->mutable_position()->set_y(obstacle.box3d().center(1) - y_1_);
+    marker->mutable_pose()->mutable_position()->set_z(obstacle.box3d().center(2));
+    Quaternion temp_qua;
+    temp_qua.setRPY(0.0, 0.0, obstacle.box3d().yaw());
+    marker->mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
+    marker->mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
+    marker->mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
+    marker->mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
+    marker->mutable_scale()->set_x(obstacle.box3d().dimensions(0));  // obstacle.length;
+    marker->mutable_scale()->set_y(obstacle.box3d().dimensions(1));   // obstacle.width;
+    marker->mutable_scale()->set_z(obstacle.box3d().dimensions(2));
+    marker->mutable_color()->set_a(0.2);
+    marker->mutable_color()->set_r(0.0);
+    marker->mutable_color()->set_g(1.0);
+    marker->mutable_color()->set_b(1.0);
+    //marker_array.markers.push_back(std::move(marker));
+  }
+
+  // info
+  for (auto const& obstacle : msg->objects()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    if (rviz_use_utm_coordinate) {
+      marker->mutable_header()->set_frame_id("local");
+    }
+    marker->set_ns("object_info");
+    if (marker_array->markers_size() == 1) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 2).id() + 1);
+    }
+    // marker.id = obstacle.id;
+    marker->set_type(visualization_msgs::msg::Marker::TEXT_VIEW_FACING);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_scale()->set_z(0.6);
+    marker->mutable_color()->set_r(0.0);
+    marker->mutable_color()->set_g(1.0);
+    marker->mutable_color()->set_b(1.0);
+    marker->mutable_color()->set_a(0.2);
+    marker->mutable_pose()->mutable_position()->set_x(obstacle.box3d().center(0) - x_1_);
+    marker->mutable_pose()->mutable_position()->set_y(obstacle.box3d().center(1) - y_1_);
+    marker->mutable_pose()->mutable_position()->set_z(0.0);
+
+    std::stringstream ss;
+    ss << std::fixed;
+    // if (msg->common_header.version == 99999) {
+    //   ss << "t:" << obstacle.tracking_time << " ";
+    // }
+    ss << marker->id() << "\n";
+    //  << "type:" << ToObsTypeString(obstacle.type)
+    //  << " st_type:" << ToObsSubTypeString(obstacle.sub_type) << "\n"
+    //  << "x:" << obstacle.position.x << " y:" << obstacle.position.y << "\n"
+    //  << "heading:" << obstacle.theta
+    //  << " v:" << std::hypot(obstacle.velocity.x, obstacle.velocity.y) <<
+    //  "\n";
+    marker->set_text(ss.str());
+
+    //marker_array.markers.push_back(std::move(marker));
+  }
+
+  nn_lod_marker_pub_->Publish(marker_array);
+}
+
+/*
+void DebugTool::OccClusterCallback(
+    const std::shared_ptr<planning_msgs::msg::OccCluster>& msg) {
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
+  clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+  //marker_array.markers.push_back(clear_marker);
+  
+  int id = 1;
+  for (const auto& box : msg->boxes()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    marker->set_ns("occ_box");
+    marker->set_id(id++);
+    marker->set_type(visualization_msgs::msg::Marker::LINE_LIST);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+
+    marker->mutable_scale()->set_x(0.08);
+
+    // 橙色
+    marker->mutable_color()->set_r(1.0);
+    marker->mutable_color()->set_g(0.5);
+    marker->mutable_color()->set_b(0.0);
+    marker->mutable_color()->set_a(1.0);
+
+    marker->mutable_pose()->mutable_orientation()->set_w(1.0);
+
+    double c = std::cos(box.theta());
+    double s = std::sin(box.theta());
+
+    double dx = (box.length() * 0.5);
+    double dy = (box.width()  * 0.5);
+
+    std::vector<Eigen::Vector2d> local_pts = {
+        { dx,  dy},
+        { dx, -dy},
+        {-dx, -dy},
+        {-dx,  dy}
+    };
+
+    std::vector<geometry_msgs::msg::Point> pts;
+    for (const auto& p : local_pts) {
+      geometry_msgs::msg::Point pt;
+      pt.set_x(box.x() + c * p.x() - s * p.y());
+      pt.set_y(box.y() + s * p.x() + c * p.y());
+
+      // 防止 z-fighting
+      pt.set_z(0.1);
+      pts.push_back(pt);
+    }
+
+    // 四条边
+    auto add_edge =
+        [&](int i, int j) {
+            marker->add_points()->CopyFrom(pts[i]);
+            marker->add_points()->CopyFrom(pts[j]);
+        };
+
+    add_edge(0,1);
+    add_edge(1,2);
+    add_edge(2,3);
+    add_edge(3,0);
+
+    //marker_array.markers.push_back(marker);
+  }
+
+  for (const auto& line : msg->lines()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    marker->set_ns("occ_line");
+    if (marker_array->markers_size() == 0) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 1).id() + 1);
+    }
+
+    marker->set_type(visualization_msgs::msg::Marker::LINE_STRIP);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_scale()->set_x(0.1);
+    marker->mutable_scale()->set_y(0.1);
+    marker->mutable_scale()->set_z(0.1);
+    marker->mutable_color()->set_r(0.5);
+    marker->mutable_color()->set_g(1.0);
+    marker->mutable_color()->set_b(0.0);
+    marker->mutable_color()->set_a(0.3f);
+
+    for (const auto& pt : line.points()) {
+      geometry_msgs::msg::Point* point = marker->add_points();
+      point->set_x(pt.x());
+      point->set_y(pt.y());
+      //marker.points.emplace_back(std::move(point));
+    }
+    //marker_array.markers.push_back(marker);
+  }
+
+  occ_cluster_maker_pub_->Publish(marker_array);
+}
+
+void DebugTool::OriginOccClusterCallback(
+    const std::shared_ptr<planning_msgs::msg::OccCluster>& msg) {
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
+  clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+  //marker_array.markers.push_back(clear_marker);
+  
+  int id = 1;
+  for (const auto& box : msg->boxes()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    marker->set_ns("occ_box");
+    marker->set_id(id++);
+
+    marker->set_type(visualization_msgs::msg::Marker::LINE_LIST);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+
+    marker->mutable_scale()->set_x(0.08);
+
+    // 橙色
+    marker->mutable_color()->set_r(1.0);
+    marker->mutable_color()->set_g(0.5);
+    marker->mutable_color()->set_b(0.0);
+    marker->mutable_color()->set_a(0.5);
+
+    // marker.pose.orientation.w = 1.0;
+
+    double c = std::cos(box.theta());
+    double s = std::sin(box.theta());
+
+    double dx = (box.length() * 0.5);
+    double dy = (box.width() * 0.5);
+
+    std::vector<Eigen::Vector2d> local_pts = {
+        { dx,  dy},
+        { dx, -dy},
+        {-dx, -dy},
+        {-dx,  dy}
+    };
+
+    std::vector<geometry_msgs::msg::Point> pts;
+    for (const auto& p : local_pts) {
+      geometry_msgs::msg::Point pt;
+      pt.set_x(box.x() + c * p.x() - s * p.y());
+      pt.set_y(box.y() + s * p.x() + c * p.y());
+      // 防止 z-fighting
+      pt.set_z(0.1);
+      pts.push_back(pt);
+    }
+
+    // 四条边
+    auto add_edge =
+        [&](int i, int j) {
+            marker->add_points()->CopyFrom(pts[i]);
+            marker->add_points()->CopyFrom(pts[j]);
+        };
+
+    add_edge(0,1);
+    add_edge(1,2);
+    add_edge(2,3);
+    add_edge(3,0);
+
+    //marker_array.markers.push_back(marker);
+  }
+
+  for (const auto& line : msg->lines()) {
+    visualization_msgs::msg::Marker* marker = marker_array->add_markers();
+    marker->mutable_header()->set_frame_id("vehicle");
+    marker->set_ns("occ_line");
+    if (marker_array->markers_size() == 0) {
+      marker->set_id(0);
+    } else {
+      marker->set_id(marker_array->markers(marker_array->markers_size() - 1).id() + 1);
+    }
+
+    marker->set_type(visualization_msgs::msg::Marker::LINE_STRIP);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_scale()->set_x(0.1);
+    marker->mutable_scale()->set_y(0.1);
+    marker->mutable_scale()->set_z(0.1);
+    marker->mutable_color()->set_r(0.5);
+    marker->mutable_color()->set_g(1.0);
+    marker->mutable_color()->set_b(0.0);
+    marker->mutable_color()->set_a(0.3);
+
+    for (const auto& pt : line.points()) {
+      geometry_msgs::msg::Point* point = marker->add_points();
+      point->set_x(pt.x());
+      point->set_y(pt.y());
+      //marker.points.emplace_back(std::move(point));
+    }
+    //marker_array.markers.push_back(marker);
+  }
+  origin_occ_cluster_maker_pub_->Publish(marker_array);
+}
+*/
 void DebugTool::ClearTimeOutTopicShow() {
   double now = pnc::Time::NowInSeconds();
   if (now - last_planning_timestamp_.load(std::memory_order_relaxed) > 0.5) {
@@ -614,7 +1136,7 @@ void DebugTool::EmlanesCallback(
      if (marker_array->markers_size() == 0) {
        new_id = 0;
      } else {
-       new_id = marker_array->markers(marker_array->markers_size() - 1).id() + 1;;
+       new_id = marker_array->markers(marker_array->markers_size() - 1).id() + 1;
      }
 
     if (lane_mark.type() == 1 && emergency_lane_line_ids.find(lane_mark.id()) ==
@@ -3225,6 +3747,10 @@ void DebugTool::PublishChassisOverlayText() {
       << "timestamp: " << pnc::Time::NowInDateWithSec(pre_lead_vehicle_->common_header().timestamp_sec()) 
       << "\n"
       << std::fixed << std::setprecision(2)
+      << "local ( "
+      << lead_vehicle_->local_localize_state().x()  << ", "
+      << lead_vehicle_->local_localize_state().y() << ", "
+      << lead_vehicle_->local_localize_state().theta()<< " )" << "\n"
       << "UTM ( " 
       << x << ", "
       << y << ", "
@@ -3271,37 +3797,39 @@ void DebugTool::PublishChassisOverlayText() {
       << acceleration << " m/s2"
       << "\n";
   }
+  {
+      std::lock_guard<std::mutex> lk(stats_mutex_);
+      chassis_ss
+        << "\n"
+        << "Deviation Statistics:" << "\n"
+        << "All Time:" << "\n"
+        << "....Max Pose: "
+        << std::fixed << std::setprecision(2)
+        << all_statistics_.position_error
+        << "m, (Left: "
+        << all_statistics_.left_position_error
+        << ", Right: " 
+        << all_statistics_.right_position_error
+        << "), Mean Pose: "
+        << all_statistics_.mean_position_error
+        << "m" 
+        << "\n"
+        << "....Max Speed: "
+        << all_statistics_.speed_error
+        << "m/s, Mean Speed: "
+        << all_statistics_.mean_speed_error
+        << "m/s"
+        << "\n"
 
-  chassis_ss
-    << "\n"
-    << "Deviation Statistics:" << "\n"
-    << "All Time:" << "\n"
-    << "....Max Pose: "
-    << std::fixed << std::setprecision(2)
-    << all_statistics_.position_error
-    << "m, (Left: "
-    << all_statistics_.left_position_error
-    << ", Right: " 
-    << all_statistics_.right_position_error
-    << "), Mean Pose: "
-    << all_statistics_.mean_position_error
-    << "m" 
-    << "\n"
-    << "....Max Speed: "
-    << all_statistics_.speed_error
-    << "m/s, Mean Speed: "
-    << all_statistics_.mean_speed_error
-    << "m/s"
-    << "\n"
-
-    << "Current Time:" << "\n"
-    << "....Pose: "
-    << std::fixed << std::setprecision(2)
-    << current_statistics_.position_error
-    << "m," 
-    << " Speed: "
-    << current_statistics_.speed_error
-    << "m/s";
+        << "Current Time:" << "\n"
+        << "....Pose: "
+        << std::fixed << std::setprecision(2)
+        << current_statistics_.position_error
+        << "m," 
+        << " Speed: "
+        << current_statistics_.speed_error
+        << "m/s";
+  }
 
   chassis_ss 
     << "\n"
@@ -3336,16 +3864,6 @@ void DebugTool::PublishChassisOverlayText() {
   chassis_ov_msg->set_height(40);
   chassis_ov_msg->set_text_size(13);
   chassis_overlay_pub_->Publish(chassis_ov_msg);
-}
-
-std::string DebugTool::HandleSensorParamsTopic() {
-  if (!sensorparam_) {
-    return "Lost!";
-  } else {
-    double delay = pnc::Time::NowInSeconds() - sensorparam_->header().timestamp_sec();
-    std::string res = sensorparam_->car_id() + ", DelayTime: " + std::to_string(delay) + "s.";
-    return res;
-  }
 }
 
 void DebugTool::RoutingCallback(const std::shared_ptr<routing_msgs::msg::RoutingInfo>& msg) {
@@ -3485,49 +4003,51 @@ void DebugTool::HandlePoseHistory() {
       }
     }
   }
-
-  if (is_lead_vailed_) {
-    if (lv_pose_his_.empty()) {
-      lv_pose.s = 0.0;
-    } else {
-      lv_pose.s = lv_pose_his_.back().s + 
-                      std::hypot(lv_pose.x - lv_pose_his_.back().x,
-                                 lv_pose.y - lv_pose_his_.back().y);
+  {
+    std::lock_guard<std::mutex> lk(lv_pose_his_mut_);
+    if (is_lead_vailed_) {
+      if (lv_pose_his_.empty()) {
+        lv_pose.s = 0.0;
+      } else {
+        lv_pose.s = lv_pose_his_.back().s + 
+                        std::hypot(lv_pose.x - lv_pose_his_.back().x,
+                                  lv_pose.y - lv_pose_his_.back().y);
+      }
+      if (lv_pose_his_.empty() ||
+          lv_pose.s - lv_pose_his_.back().s > 0.5 - 1e-10) {
+        lv_pose_his_.push_back(lv_pose);
+      }
     }
-    if (lv_pose_his_.empty() ||
-        lv_pose.s - lv_pose_his_.back().s > 0.5 - 1e-10) {
-      lv_pose_his_.push_back(lv_pose);
-    }
-  }
 
-  if (lv_pose_his_.empty() || !is_ego_vailed_) {
-    return;
-  }
-
-  int nearest_index = 0;
-  double nearest_dis = std::numeric_limits<double>::max();
-  int num = static_cast<int>(lv_pose_his_.size());
-  for (int i = 0; i < num; ++i) {
-    double dis = std::hypot(lv_pose_his_[i].x - ego_pose.x,
-                            lv_pose_his_[i].y - ego_pose.y);
-    if (dis < nearest_dis) {
-      nearest_dis = dis;
-      nearest_index = i;
+    if (lv_pose_his_.empty() || !is_ego_vailed_) {
+      return;
     }
-  }
 
-  if (lv_pose_his_[nearest_index].s > 50.0 + 1e-10) {
-    double delete_s = lv_pose_his_[nearest_index].s - 50.0;
-    auto iter = lv_pose_his_.begin();
-    while (iter != lv_pose_his_.end() && 
-           iter->s < delete_s - 1e-10) {
-      ++iter;
+    int nearest_index = 0;
+    double nearest_dis = std::numeric_limits<double>::max();
+    int num = static_cast<int>(lv_pose_his_.size());
+    for (int i = 0; i < num; ++i) {
+      double dis = std::hypot(lv_pose_his_[i].x - ego_pose.x,
+                              lv_pose_his_[i].y - ego_pose.y);
+      if (dis < nearest_dis) {
+        nearest_dis = dis;
+        nearest_index = i;
+      }
     }
-    lv_pose_his_.erase(lv_pose_his_.begin(), iter);
-    if (!lv_pose_his_.empty()) {
-      double start_s = lv_pose_his_.front().s;
-      for (auto& pt : lv_pose_his_) {
-        pt.s -= start_s;
+
+    if (lv_pose_his_[nearest_index].s > 50.0 + 1e-10) {
+      double delete_s = lv_pose_his_[nearest_index].s - 50.0;
+      auto iter = lv_pose_his_.begin();
+      while (iter != lv_pose_his_.end() && 
+            iter->s < delete_s - 1e-10) {
+        ++iter;
+      }
+      lv_pose_his_.erase(lv_pose_his_.begin(), iter);
+      if (!lv_pose_his_.empty()) {
+        double start_s = lv_pose_his_.front().s;
+        for (auto& pt : lv_pose_his_) {
+          pt.s -= start_s;
+        }
       }
     }
   }
@@ -3571,62 +4091,71 @@ void DebugTool::DataStatistics() {
   if (lead_vehicle_ == nullptr || localization_ == nullptr) {
     return;
   }
-  // speed error
-  current_statistics_.speed_error = v_1_ - lead_vehicle_->prediction_obstacle().perception_obstacle().velocity().x();
-  all_statistics_.speed_error = 
-      std::fabs(all_statistics_.speed_error) > std::fabs(current_statistics_.speed_error) 
-          ? all_statistics_.speed_error : current_statistics_.speed_error;
-  all_statistics_.mean_speed_error = 
-      (all_statistics_.mean_speed_error * static_cast<double>(speed_sequence_num_) + 
-          std::fabs(current_statistics_.speed_error))
-              / static_cast<double>(++speed_sequence_num_);
-
+  {
+    std::lock_guard<std::mutex> lk(stats_mutex_);
+    // speed error
+    current_statistics_.speed_error = v_1_
+      - lead_vehicle_->prediction_obstacle().perception_obstacle().velocity().x();
+    all_statistics_.speed_error = 
+        std::fabs(all_statistics_.speed_error) > std::fabs(current_statistics_.speed_error) 
+            ? all_statistics_.speed_error : current_statistics_.speed_error;
+    all_statistics_.mean_speed_error = 
+        (all_statistics_.mean_speed_error * static_cast<double>(speed_sequence_num_) + 
+            std::fabs(current_statistics_.speed_error))
+                / static_cast<double>(++speed_sequence_num_);
+  }
+ double position_error = 0;
   // position error
-  if (!is_ego_vailed_ || lv_pose_his_.empty()) {
-    return;
-  }
+  {
+    std::lock_guard<std::mutex> lk(lv_pose_his_mut_);
+    if (!is_ego_vailed_ || lv_pose_his_.empty()) {
+      return;
+    }
 
-  double ego_x = x_1_;
-  double ego_y = y_1_;
-  if (!FLAGS_use_utm_coordinate) {
-    ego_x = ego_local_loc_x_;
-    ego_y = ego_local_loc_y_;
-  }
+    double ego_x = x_1_;
+    double ego_y = y_1_;
+    if (!FLAGS_use_utm_coordinate) {
+      ego_x = ego_local_loc_x_;
+      ego_y = ego_local_loc_y_;
+    }
 
-  PoseInfo match_pt = FindMatchPoint();
-  double dx = x_1_ - match_pt.x;
-  double dy = y_1_ - match_pt.y;
-  double position_error = std::hypot(dx, dy);
-  double s = match_pt.s + position_error * std::cos(theta_1_ - match_pt.theta);
-  double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);
-  position_error = (cross > 0.0 ? 1.0 : -1.0) * position_error;
+    PoseInfo match_pt = FindMatchPoint();
+    double dx = x_1_ - match_pt.x;
+    double dy = y_1_ - match_pt.y;
+    position_error = std::hypot(dx, dy);
+    double s = match_pt.s + position_error * std::cos(theta_1_ - match_pt.theta);
+    double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);
+    position_error = (cross > 0.0 ? 1.0 : -1.0) * position_error;
 
-  if (s < lv_pose_his_.front().s - 0.5 ||
-      s > lv_pose_his_.back().s + 0.5) {
-    return;
+    if (s < lv_pose_his_.front().s - 0.5 ||
+        s > lv_pose_his_.back().s + 0.5) {
+      return;
+    }
   }
-
-  if (position_error > 0.0) {
-    current_statistics_.left_position_error = position_error;
-    current_statistics_.right_position_error = 0.0;
-    all_statistics_.left_position_error = 
-        std::fabs(all_statistics_.left_position_error) > std::fabs(position_error)
-            ? all_statistics_.left_position_error : position_error;
-  } else {
-    current_statistics_.left_position_error = 0.0;
-    current_statistics_.right_position_error = position_error;
-    all_statistics_.right_position_error = 
-        std::fabs(all_statistics_.right_position_error) > std::fabs(position_error)
-            ? all_statistics_.right_position_error : position_error;
+  {
+    std::lock_guard<std::mutex> lk(stats_mutex_);
+    if (position_error > 0.0) {
+      current_statistics_.left_position_error = position_error;
+      current_statistics_.right_position_error = 0.0;
+      all_statistics_.left_position_error = 
+          std::fabs(all_statistics_.left_position_error) > std::fabs(position_error)
+              ? all_statistics_.left_position_error : position_error;
+    } else {
+      current_statistics_.left_position_error = 0.0;
+      current_statistics_.right_position_error = position_error;
+      all_statistics_.right_position_error = 
+          std::fabs(all_statistics_.right_position_error) > std::fabs(position_error)
+              ? all_statistics_.right_position_error : position_error;
+    }
+    current_statistics_.position_error = position_error;
+    all_statistics_.position_error = 
+        std::fabs(all_statistics_.position_error) > std::fabs(position_error)
+            ? all_statistics_.position_error : position_error;
+    all_statistics_.mean_position_error = 
+        (all_statistics_.mean_position_error * static_cast<double>(position_sequence_num_) + 
+            std::fabs(position_error))
+                / static_cast<double>(++position_sequence_num_);
   }
-  current_statistics_.position_error = position_error;
-  all_statistics_.position_error = 
-      std::fabs(all_statistics_.position_error) > std::fabs(position_error)
-          ? all_statistics_.position_error : position_error;
-  all_statistics_.mean_position_error = 
-      (all_statistics_.mean_position_error * static_cast<double>(position_sequence_num_) + 
-          std::fabs(position_error))
-              / static_cast<double>(++position_sequence_num_);
 }
 
 DebugTool::PoseInfo DebugTool::FindMatchPoint() {
@@ -3685,50 +4214,53 @@ void DebugTool::PublishTrackMarker() {
   clear_marker.set_action(visualization_msgs::msg::Marker::DELETEALL);
   debug_marker->add_markers()->CopyFrom(clear_marker);
 
-  if (!lv_pose_his_.empty()) {
-    visualization_msgs::msg::Marker ref_marker;
-    ref_marker.mutable_header()->set_frame_id("vehicle");
-    if (FLAGS_use_utm_coordinate) {
-      ref_marker.mutable_header()->set_frame_id("local");
-    }
-    // ref_marker.header.stamp = this->get_clock()->now();
-    ref_marker.set_ns("lead_vehiche_path");
-    if (debug_marker->markers_size() == 0) {
-      ref_marker.set_id(0);
-    } else {
-      ref_marker.set_id(debug_marker->markers(debug_marker->markers_size() - 1).id() + 1);
-    }
-    ref_marker.set_type(visualization_msgs::msg::Marker::POINTS);
-    ref_marker.set_action(visualization_msgs::msg::Marker::ADD);
-    ref_marker.mutable_scale()->set_x(0.3);
-    ref_marker.mutable_scale()->set_y(0.3);
-    ref_marker.mutable_scale()->set_z(0.1);
-    ref_marker.mutable_color()->set_r(1.0);
-    ref_marker.mutable_color()->set_g(0.0);
-    ref_marker.mutable_color()->set_b(0.0);
-    ref_marker.mutable_color()->set_a(1.0f);
+  {
+    std::lock_guard<std::mutex> lk(lv_pose_his_mut_);
+    if (!lv_pose_his_.empty()) {
+      visualization_msgs::msg::Marker ref_marker;
+      ref_marker.mutable_header()->set_frame_id("vehicle");
+      if (FLAGS_use_utm_coordinate) {
+        ref_marker.mutable_header()->set_frame_id("local");
+      }
+      // ref_marker.header.stamp = this->get_clock()->now();
+      ref_marker.set_ns("lead_vehiche_path");
+      if (debug_marker->markers_size() == 0) {
+        ref_marker.set_id(0);
+      } else {
+        ref_marker.set_id(debug_marker->markers(debug_marker->markers_size() - 1).id() + 1);
+      }
+      ref_marker.set_type(visualization_msgs::msg::Marker::POINTS);
+      ref_marker.set_action(visualization_msgs::msg::Marker::ADD);
+      ref_marker.mutable_scale()->set_x(0.3);
+      ref_marker.mutable_scale()->set_y(0.3);
+      ref_marker.mutable_scale()->set_z(0.1);
+      ref_marker.mutable_color()->set_r(1.0);
+      ref_marker.mutable_color()->set_g(0.0);
+      ref_marker.mutable_color()->set_b(0.0);
+      ref_marker.mutable_color()->set_a(1.0f);
 
-    if (FLAGS_use_utm_coordinate) {
+      if (FLAGS_use_utm_coordinate) {
+        for (int i = 0; i < lv_pose_his_.size(); i++) {
+          geometry_msgs::msg::Point* point = ref_marker.add_points();
+          point->set_x(lv_pose_his_[i].x- x_1_);
+          point->set_y(lv_pose_his_[i].y - y_1_);
+          //ref_marker.points.emplace_back(std::move(point));
+        }
+      } else {
       for (int i = 0; i < lv_pose_his_.size(); i++) {
         geometry_msgs::msg::Point* point = ref_marker.add_points();
-        point->set_x(lv_pose_his_[i].x- x_1_);
-        point->set_y(lv_pose_his_[i].y - y_1_);
+        double x = lv_pose_his_[i].x;
+        double y = lv_pose_his_[i].y;
+        pnc::TransformLocalToVehicleCoord(
+              ego_local_loc_x_, ego_local_loc_y_, ego_local_loc_theta_,
+              &x, &y);
+        point->set_x(x);
+        point->set_y(y);
         //ref_marker.points.emplace_back(std::move(point));
+        }
       }
-    } else {
-    for (int i = 0; i < lv_pose_his_.size(); i++) {
-      geometry_msgs::msg::Point* point = ref_marker.add_points();
-      double x = lv_pose_his_[i].x;
-      double y = lv_pose_his_[i].y;
-      pnc::TransformLocalToVehicleCoord(
-            ego_local_loc_x_, ego_local_loc_y_, ego_local_loc_theta_,
-            &x, &y);
-      point->set_x(x);
-      point->set_y(y);
-      //ref_marker.points.emplace_back(std::move(point));
-      }
+      debug_marker->add_markers()->CopyFrom(ref_marker);
     }
-    debug_marker->add_markers()->CopyFrom(ref_marker);
   }
 
   if (!ego_pose_his_.empty()) {
@@ -4231,6 +4763,16 @@ void DebugTool::PublishOccPointClouds() {
 
   AINFO << "pub occ points.";
   occ_marker_pub_->Publish(debug_marker);
+}
+
+std::string DebugTool::HandleSensorParamsTopic() {
+  if (!sensorparam_) {
+    return "Lost!";
+  } else {
+    double delay = pnc::Time::NowInSeconds() - sensorparam_->header().timestamp_sec();
+    std::string res = sensorparam_->car_id() + ", DelayTime: " + std::to_string(delay) + "s.";
+    return res;
+  }
 }
 
 }  // namespace planning

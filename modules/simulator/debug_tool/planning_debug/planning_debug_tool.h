@@ -34,6 +34,7 @@
 #include "rosgraph_msgs/proto/Clock.pb.h"
 #include "routing_msgs/proto/RoutingInfo.pb.h"
 #include "rviz_2d_overlay_msgs.pb.h"
+#include "perception_em_msgs/proto/SensorFrameMessage.pb.h"
 #include "simulator/debug_tool/matplotlibcpp.h"
 //#include "tf2/LinearMath/Quaternion.h"
 //#include "tf2/utils.h"
@@ -43,6 +44,7 @@
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
+//#include "planning_msgs/proto/OccCluster.pb.h"
 #include "control_msgs/proto/Control.pb.h"
 #include "control_msgs/proto/ControlDebug.pb.h"
 #include "perception_em_msgs/proto/PredictionReferenceLines.pb.h"
@@ -222,7 +224,16 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   void SensorparamCallback(
       const std::shared_ptr<calibration_msgs::msg::TransForms>& msg);
-
+  //void OccClusterCallback(
+  //    const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
+  void EmInnerObstaclesCallback(
+      const std::shared_ptr<perception_em_msgs::msg::SensorFrameMessage>& msg);
+  void NNLodCallback(
+      const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
+  void NNFuodCallback(
+      const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
+  //void OriginOccClusterCallback(
+  //    const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
   std::string ToLineTypeKeyWord(const uint val);
@@ -290,7 +301,6 @@ class DebugTool : public apollo::os::computing::Component<> {
   void OccInfoCallback(
       const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
   void PublishOccPointClouds();
-
  private:
   //rclcpp::TimerBase::SharedPtr marker_timer_;
   std::shared_ptr<apollo::os::computing::Subscriber<geometry_msgs::msg::PoseWithCovarianceStamped>>
@@ -323,22 +333,28 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> ref_lines_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> origin_ref_lines_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> occ_info_sub_;
-
- // prls
+  std::shared_ptr<apollo::os::computing::Subscriber<calibration_msgs::msg::TransForms>> sensorparam_sub_;
+  //std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::OccCluster>> occ_cluster_sub_, origin_occ_cluster_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::SensorFrameMessage>> em_iner_obs_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> nn_lod_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> nn_fuod_sub_;
+  // prls
   std::shared_ptr<apollo::os::computing::Subscriber<
       perception_em_msgs::msg::PredictionReferenceLines>> prls_sub_;
   //std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
   //    pub_prediction_debug_marker_;
   // prls
-  std::shared_ptr<apollo::os::computing::Subscriber<
-      calibration_msgs::msg::TransForms>> sensorparam_sub_;
    // prls
   //std::shared_ptr<apollo::os::computing::Subscriber<
   //    perception_em_msgs::msg::PredictionReferenceLines>> prls_sub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       pub_prediction_debug_marker_;
   // prls
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+      occ_cluster_maker_pub_, origin_occ_cluster_maker_pub_;
 
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+      em_inner_radar_object_marker_pub_, em_inner_lidar_object_marker_pub_, nn_lod_marker_pub_, nn_fuod_marker_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       ego_marker_pub_, lead_vehicle_marker_pub_,
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
@@ -384,11 +400,9 @@ class DebugTool : public apollo::os::computing::Component<> {
   int row_num = 0;
   int col_num = 0;
   bool open_debug = false;
-
-  std::unique_ptr<planning_msgs::msg::Planning> planning_traj_ = nullptr;
-  std::unique_ptr<localization_msgs::msg::LocalizeOutput> localization_ =
-      nullptr;
   std::unique_ptr<calibration_msgs::msg::TransForms> sensorparam_ = nullptr;
+  std::unique_ptr<planning_msgs::msg::Planning> planning_traj_ = nullptr;
+  std::unique_ptr<localization_msgs::msg::LocalizeOutput> localization_ = nullptr;
   bool is_trailer_ = false;
   double trailer_angle_ = 0.0;
   double trailer_rec_time_ = 0.0;
@@ -396,7 +410,8 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Publisher<rosgraph_msgs::msg::Clock>> clock_pub_;
   bool publish_clock_ = false;
   double sim_rate_ = 1.0;
- bool use_vld_ = false;
+  bool use_vld_ = false;
+  bool rviz_use_utm_coordinate = false;
   //rclcpp::Time real_time_;
   //rosgraph_msgs::msg::Clock msg_;
   uint64_t real_time_;
@@ -459,10 +474,12 @@ class DebugTool : public apollo::os::computing::Component<> {
   bool is_lead_vailed_;
   bool is_ego_vailed_;
   bool find_lead_vehicle_;
+  std::mutex lv_pose_his_mut_;
   std::vector<PoseInfo> lv_pose_his_;
   std::vector<PoseInfo> ego_pose_his_;
   std::vector<SpeedInfo> lv_speed_his_;
   std::vector<SpeedInfo> ego_speed_his_;
+  std::mutex stats_mutex_;
   Statistics all_statistics_;
   Statistics current_statistics_;
   uint64_t speed_sequence_num_ = 0;

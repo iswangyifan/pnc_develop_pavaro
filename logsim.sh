@@ -166,7 +166,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-source output/acu-linux-x86_64/pnc/setup.bash
+source output/acu-linux-x86_64/debug/pnc/setup.bash
 
 # ========== 1. 修改 message_buffer.config ==========
 if [ -f "$MESSAGE_CONFIG" ]; then
