@@ -179,14 +179,17 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // acc kalman filter
   double acc_kalman = 0.0;
+  // double acc_observation = pnc::TruckStateProvider::acceleration();
+  double acc_observation =
+      local_view.chassis_info->vehicle_speed_info().acceleration();
   if (!is_acc_observer_initialized_) {
-    acc_kalman_filter_.Reset(pnc::TruckStateProvider::acceleration());
+    acc_kalman_filter_.Reset(acc_observation);
     is_acc_observer_initialized_ = true;
   } else {
     VectorXd in_acceleration(1);
     VectorXd in_acceleration_cmd(1);
     // y
-    in_acceleration << pnc::TruckStateProvider::acceleration();
+    in_acceleration << acc_observation;
     // u
     in_acceleration_cmd << pre_acceleration_cmd_;
     // kalman
@@ -196,11 +199,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     acc_kalman = pnc::Clamp(acc_kalman, -6.0, 0.0);
   }
   ADEBUG << "acceleration, acc_kalman: "
-         << pnc::TruckStateProvider::acceleration() << ", " << acc_kalman;
+         << acc_observation << ", " << acc_kalman;
 
   // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
   if (pnc::TruckStateProvider::speed() > 0.3 && acceleration_cmd < 0.0 &&
       acc_kalman < -0.5) {
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(true);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acc_kalman);
+
     ADEBUG << "a_actrual, a_cmd: " << pnc::TruckStateProvider::acceleration()
            << ", " << pre_acceleration_cmd_;
     ADEBUG << "减速度响应不足，进行补偿: " << acc_kalman << " m/s2";
