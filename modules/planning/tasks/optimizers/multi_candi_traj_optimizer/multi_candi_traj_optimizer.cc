@@ -1161,7 +1161,8 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
          << ", da: " << planning_start_point_.da();
   int horizon = task_config_.horizon();
   int step = 0;
-  ADEBUG << "trajectory total time: " << trajectory.back().relative_time();
+  ADEBUG << "trajectory total time: " << trajectory.back().relative_time()
+         << ", total s: " << trajectory.back().path_point().s();
   for (double time = relative_time;
        time < trajectory.back().relative_time() + 1e-3;
        time += task_config_.time_step()) {
@@ -1200,6 +1201,30 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
   //            << ", steer_angle=" << ref_controls[i](1);
   //   }
   // }
+
+  if (ref_traj.empty() || ref_controls.empty()) {
+    AERROR << "Empty path-speed reference trajectory.";
+    return false;
+  }
+
+  // The combined path+speed trajectory can be shorter than the optimizer
+  // horizon: at high speed the (limited-length) upstream path is consumed in
+  // fewer than horizon*time_step seconds, so the loop above yields < horizon+1
+  // states. Previously this candidate was discarded and the solver silently
+  // fell back to the IDM feed-forward simulation, which caps the speed at
+  // cruise_speed and prevents the truck from catching up to the platoon lead.
+  // Instead, pad the reference out to the full horizon with constant-velocity
+  // (a=0) controls. The Pure Pursuit pass below rebuilds the geometry along the
+  // reference line, so the padded tail stays on-lane while holding the last
+  // (high) speed, removing the artificial speed cap.
+  if (static_cast<int>(ref_controls.size()) < horizon) {
+    ADEBUG << "path-speed reference shorter than horizon (controls="
+           << ref_controls.size() << ", horizon=" << horizon
+           << "), padding tail with constant-velocity controls.";
+    while (static_cast<int>(ref_controls.size()) < horizon) {
+      ref_controls.emplace_back(Control::Zero());
+    }
+  }
 
   // Replace ref_traj with a Pure Pursuit forward simulation that starts at the
   // path_data initial point (preserving init lateral offset) and gradually
