@@ -152,6 +152,7 @@ void LeadVehicle::reset() {
 
   supplement_points_.clear();
   last_history_s_ = 0.0;
+  jump_count_ = 0;
 
   is_lane_change_ = false;
   lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
@@ -615,6 +616,57 @@ bool LeadVehicle::IsMoveBack(const HistoryDate& current_data) {
                     pnc::Vec2d(current_data.x, current_data.y));
 }
 
+bool LeadVehicle::HandlePositionJump(HistoryDate current_data) {
+  // Reject lead-vehicle position jumps before they enter the fit. A sudden
+  // large step (especially a lateral one) is non-physical; once such an outlier
+  // is fed into the spline it makes the reference line curl into a loop
+  // ("画圈"). Drop the outlier frame; if the jump persists it is a genuine
+  // relocation, so rebuild the history from the new position.
+  if (histroy_trajectory_.empty()) {
+    return false;
+  }
+
+  const auto& back = histroy_trajectory_.back();
+  const double dt =
+      std::fmax(current_data.timestamp - history_datas_.back().timestamp, 0.0);
+  const double dx = current_localize_.x() - back.x();
+  const double dy = current_localize_.y() - back.y();
+  const double step = std::hypot(dx, dy);
+  const double prev_theta = back.theta();
+  const double lon = dx * std::cos(prev_theta) + dy * std::sin(prev_theta);
+  const double lat = -dx * std::sin(prev_theta) + dy * std::cos(prev_theta);
+
+  constexpr double kMaxLatStep = 1.5;   // m, lead cannot slide sideways
+  constexpr double kStepFactor = 3.0;
+  constexpr double kStepMargin = 5.0;   // m
+  constexpr int kMaxConsecutiveJumps = 5;
+  const double expected_step =
+      std::fmax(speed_, TruckStateProvider::speed()) * dt;
+  const bool is_jump =
+      step > expected_step * kStepFactor + kStepMargin ||
+      std::fabs(lat) > kMaxLatStep + 0.3 * std::fabs(lon);
+
+  if (!is_jump) {
+    jump_count_ = 0;
+    return false;
+  }
+
+  AWARN << "Lead vehicle position jump detected, step: " << step
+        << ", lat: " << lat << ", expected_step: " << expected_step
+        << ", jump_count: " << jump_count_ + 1;
+  if (++jump_count_ >= kMaxConsecutiveJumps) {
+    // Persistent jump => real relocation, rebuild history from here.
+    histroy_trajectory_.clear();
+    history_datas_.clear();
+    last_history_s_ = 0.0;
+    jump_count_ = 0;
+    current_data.s = 0.0;
+    histroy_trajectory_.push_back(current_localize_);
+    history_datas_.push_back(current_data);
+  }
+  return true;
+}
+
 void LeadVehicle::set_history_trajectory() {
   if (IsLeadVehicleLegal() == false) {
     ADEBUG << "clear history point due to leader illegal";
@@ -641,6 +693,10 @@ void LeadVehicle::set_history_trajectory() {
 
   if (IsMoveBack(current_data)) {
     ADEBUG << "Lead vehicle move back,";
+    return;
+  }
+
+  if (HandlePositionJump(current_data)) {
     return;
   }
 
