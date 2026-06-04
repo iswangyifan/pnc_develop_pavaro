@@ -8,6 +8,7 @@
 
 #include "common/time/time.h"
 #include "common/gflags/global_gflags.h"
+#include "common/planning_estop_type.h"
 
 namespace deepway {
 namespace control {
@@ -30,6 +31,11 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   // init estop and estop reason
   injector_->set_estop(false);
   injector_->estop_reason().clear();
+  injector_->set_planning_estop_type(PlanningEstopType::kNone);
+
+  const PlanningEstopType planning_estop_type =
+      GetPlanningEstopType(*local_view->trajectory);
+  injector_->set_planning_estop_type(planning_estop_type);
 
   // update truck state
   const bool status = pnc::TruckStateProvider::Update(
@@ -65,14 +71,19 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
             << local_view->trajectory->header().timestamp_sec();
     }
     return;
-  } else if (local_view->trajectory->has_estop() &&
-             local_view->trajectory->estop().is_estop()) {
+  } else if (planning_estop_type == PlanningEstopType::kNormal) {
     injector_->set_estop(true);
     injector_->set_estop_reason("planning send estop.");
     AERROR << "planning send estop, time :" << std::fixed
            << std::setprecision(10)
            << local_view->trajectory->header().timestamp_sec();
     return;
+  } else if (planning_estop_type ==
+             PlanningEstopType::kKeepLateralControlWithBrake) {
+    AERROR << "planning send manual emergency brake estop, keep lateral "
+              "control calculation, time :"
+           << std::fixed << std::setprecision(10)
+           << local_view->trajectory->header().timestamp_sec();
   }
 
   if (local_view->trajectory->trajectory_point().size() < 1) {

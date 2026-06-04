@@ -19,6 +19,7 @@ DECLARE_double(longitudinal_distance_buffer_for_test);
 DECLARE_bool(allow_steering);
 DECLARE_bool(locp_test);
 DECLARE_double(intervention_direction_for_test);
+DECLARE_bool(enable_safety_control_request);
 
 
 
