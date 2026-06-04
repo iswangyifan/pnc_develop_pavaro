@@ -1537,6 +1537,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
          << frame_->planning_start_point().path_point().s() << ", " 
          << frame_->planning_start_point().v() << ", " 
          << frame_->planning_start_point().a();
+  ADEBUG << "v: " << v;
   ADEBUG << "s_obs, v_obs, a_obs: " << s_obs << ", " << v_obs << ", " << a_obs;
 
   double a_pre = frame_->planning_start_point().a();
@@ -1586,6 +1587,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     max_speed_limit = reference_line_info_->reference_line().max_speed_limit();
   }
 
+  ADEBUG << "v: " << v;
   for (int i = 0; i <= params.dimension_t; i++) {
     params.time_index = i;
     double t = i * params.unit_t;
@@ -1864,7 +1866,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     s_current = std::fmax(pre_s_state + s_delta_state, 0.0);
     pre_s_state = s_current;
 
-    v_state = std::fmin(v_state, v_ref_prefered);
+    // v_state = std::fmin(v_state, v_ref_prefered);
     v = std::fmax(v_state, 0.0);
 
     // s_current += std::fmax(v * params.unit_t + 0.5 * a_desired * params.unit_t * params.unit_t, 0.0);
