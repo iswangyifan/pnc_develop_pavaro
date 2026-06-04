@@ -844,7 +844,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto cur_obsts =
           cur_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : cur_obsts) {
-        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual() ||
+            obstacle_ptr->is_occ()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
@@ -862,7 +863,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto left_obsts =
           left_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : left_obsts) {
-        if (!obstacle_ptr->is_static()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual() ||
+            obstacle_ptr->is_occ()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
@@ -880,7 +882,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto right_obsts =
           right_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : right_obsts) {
-        if (!obstacle_ptr->is_static()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual() ||
+            obstacle_ptr->is_occ()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
