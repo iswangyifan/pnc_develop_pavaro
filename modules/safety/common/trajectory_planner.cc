@@ -141,7 +141,7 @@ void TrajectoryPlanner::TrajectoryDebug() {
 
     double y = coeffs_[0] + coeffs_[1] * t + coeffs_[2] * t2 + coeffs_[3] * t3 +
       coeffs_[4] * t4 + coeffs_[5] * t5;
-    AINFO << "timer: " << t << " , y: " << y;
+    AINFO << "TrajectoryDebug()_time: " << t << " , y: " << y;
     
   }
   

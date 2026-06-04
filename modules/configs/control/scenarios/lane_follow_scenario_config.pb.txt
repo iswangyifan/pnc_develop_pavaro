@@ -1,3 +1,4 @@
+# Date 0603
 scenario_type: CONTROL_LANE_FOLLOW
 stage_type: CONTROL_DEFAULT_STAGE
 
@@ -665,23 +666,23 @@ stage_config: {
         } 
         scheduler {
           speed: 50.0
-          ratio: 50
+          ratio: 60
         }     
         scheduler {
           speed: 60.0
-          ratio: 40
+          ratio: 60
         }   
         scheduler {
           speed: 70.0
-          ratio: 30
+          ratio: 60
         }   
         scheduler {
           speed: 80.0
-          ratio: 30
+          ratio: 60
         }   
         scheduler {
           speed: 90.0
-          ratio: 30
+          ratio: 60
         }   
       }      
       steer_gain_scheduler: {
@@ -699,19 +700,19 @@ stage_config: {
         }
         scheduler {
           speed: 40.0
-          ratio: 80
+          ratio: 100
         }
         scheduler {
           speed: 50.0
-          ratio: 60
+          ratio: 80
         }
         scheduler {
           speed: 60.0
-          ratio: 50
+          ratio: 60
         }
         scheduler {
           speed: 72.0
-          ratio: 30
+          ratio: 40
         }
         scheduler {
           speed: 90.0
@@ -1460,34 +1461,113 @@ stage_config: {
         }
       }
 
-      lat_err_gain_scheduler: {
+      lat_err_mass_gain_scheduler: {
         scheduler {
           speed: 1.5
-          ratio: 10.0 # 5.0
+          mass_kg: 11000
+          ratio: 10.0
         }
         scheduler {
           speed: 2.5
-          ratio: 10.0 # 10.0
+          mass_kg: 11000
+          ratio: 10.0
         }
         scheduler {
           speed: 5.6
-          ratio: 10.0 # 5.0
+          mass_kg: 11000
+          ratio: 10.0
         }
         scheduler {
           speed: 8.33
-          ratio: 1.0 # 5.0
+          mass_kg: 11000
+          ratio: 1.0
         }
         scheduler {
           speed: 15
-          ratio: 1.0 # 5.0
+          mass_kg: 11000
+          ratio: 1.0
         }
         scheduler {
           speed: 20
-          ratio: 1.0 # 20.0
+          mass_kg: 11000
+          ratio: 0.4
         }
         scheduler {
           speed: 25
-          ratio: 1.0 # 20.0
+          mass_kg: 11000
+          ratio: 0.4
+        }
+
+        scheduler {
+          speed: 1.5
+          mass_kg: 17000
+          ratio: 10.0
+        }
+        scheduler {
+          speed: 2.5
+          mass_kg: 17000
+          ratio: 10.0
+        }
+        scheduler {
+          speed: 5.6
+          mass_kg: 17000
+          ratio: 10.0
+        }
+        scheduler {
+          speed: 8.33
+          mass_kg: 17000
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          mass_kg: 17000
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          mass_kg: 17000
+          ratio: 0.7
+        }
+        scheduler {
+          speed: 25
+          mass_kg: 17000
+          ratio: 0.7
+        }
+
+        scheduler {
+          speed: 1.5
+          mass_kg: 49000
+          ratio: 10.0
+        }
+        scheduler {
+          speed: 2.5
+          mass_kg: 49000
+          ratio: 10.0
+        }
+        scheduler {
+          speed: 5.6
+          mass_kg: 49000
+          ratio: 10.0
+        }
+        scheduler {
+          speed: 8.33
+          mass_kg: 49000
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 15
+          mass_kg: 49000
+          ratio: 1.0
+        }
+        scheduler {
+          speed: 20
+          mass_kg: 49000
+          ratio: 0.7
+        }
+        scheduler {
+          speed: 25
+          mass_kg: 49000
+          ratio: 0.7
         }
       }
       heading_gain_scheduler: {
@@ -1519,7 +1599,7 @@ stage_config: {
         }
         scheduler {
           speed: 1.4
-          ratio: 0.0
+          ratio: 1.0
         }
         scheduler {
           speed: 2.8
@@ -1531,17 +1611,17 @@ stage_config: {
         }
         scheduler {
           speed: 10.0
-          ratio: 0.8
+          ratio: 1.0
         }
         scheduler {
           speed: 20.0
-          ratio: 0.8
+          ratio: 1.0
         }
       }
       k_delta_gain_scheduler: {
         scheduler {
           mass_kg: 17000
-          ratio: 0.002
+          ratio: 0.001
         }
         scheduler {
           mass_kg: 49000
@@ -1689,39 +1769,39 @@ stage_config: {
         }
         scheduler {
           speed: 20.0
-          ratio: 900.0
+          ratio: 613.0
         }
         scheduler {
           speed: 30.0
-          ratio: 230.0
+          ratio: 303.0
         }
         scheduler {
           speed: 40.0
-          ratio: 100.0
+          ratio: 185.0
         }
         scheduler {
           speed: 50.0
-          ratio: 60.0
+          ratio: 129.0
         }
         scheduler {
           speed: 60.0
-          ratio: 50.0
+          ratio: 106.0
         }
         scheduler {
           speed: 70.0
-          ratio: 30.0
+          ratio: 85.0
         }
         scheduler {
           speed: 80.0
-          ratio: 30.0
+          ratio: 56.0
         }
         scheduler {
           speed: 90.0
-          ratio: 30.0
+          ratio: 45.0
         }
         scheduler {
           speed: 100.0
-          ratio: 30.0
+          ratio: 33.0
         }      
       }
       steer_rate_bound_gain_scheduler: {
@@ -1751,19 +1831,19 @@ stage_config: {
         }      
         scheduler {
           speed: 60.0
-          ratio: 40
+          ratio: 50
         }   
         scheduler {
           speed: 70.0
-          ratio: 30
+          ratio: 50
         }   
         scheduler {
           speed: 80.0
-          ratio: 30
+          ratio: 50
         }   
         scheduler {
           speed: 90.0
-          ratio: 30
+          ratio: 50
         }  
       }
       kappa_lateral_gain_scheduler: {

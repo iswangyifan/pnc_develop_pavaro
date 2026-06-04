@@ -8,6 +8,7 @@
 #include "Eigen/Core"
 #include "common/dependency_injector.h"
 #include "common/math/interpolation_1d_linear.h"
+#include "common/math/interpolation_2d.h"
 #include "common/filter/digital_filter.h"
 #include "common/filter/mean_filter.h"
 #include "common/filter/second_order_lowpass_filter.h"
@@ -114,7 +115,7 @@ class LatController : public Task {
   int prediction_horizon_xy_ = 0;
   int control_horizon_xy_ = 0;
 
-  std::unique_ptr<pnc::Interpolation1DLinear> lat_err_interpolation_table_;
+  std::unique_ptr<pnc::Interpolation2D> lat_err_mass_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> heading_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_real_interpolation_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_interpolation_table_;
@@ -242,7 +243,7 @@ class LatController : public Task {
 
   // csv
   bool enable_csv_ = false;
-  bool enable_first_control_rate_bound_ = true;
+  // bool enable_first_control_rate_bound_ = true;
 
   // yaw rate
   pnc::SecondOrderLowPassFilter yaw_rate_error_filter_;
@@ -250,7 +251,7 @@ class LatController : public Task {
   PIDController yaw_rate_pid_controller_;
 
   double prev_steer_angle_raw_ = 0.0;
-  double prev_mpc_steer_cmd_ = 0.0;
+  // double prev_mpc_steer_cmd_ = 0.0;
   double prev_yaw_rate_error_ = 0.0;
 
   double prev_lateral_error_ = 0.0;

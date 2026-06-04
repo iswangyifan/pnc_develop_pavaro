@@ -5,33 +5,24 @@ package deepway.safety;
 message SafetyConfig {
   optional double test = 1;
   optional double ego_max_acc_limit = 2;
-
   optional double ego_soft_brake_decel = 7;
   optional double ego_max_brake_decel = 3;
-
   optional double lead_max_brake_decel = 4;
-
   optional double system_response_time = 5;
-
   optional double vehicle_length = 6;
   optional double safe_distance_buffer = 8;
   optional double warning_time_threshold = 9;
   optional double warning_ttc = 10;
-  
   optional double occ_point_x_threshold = 11;
   optional double occ_point_y_threshold = 12;
   optional double occ_speed_threshold = 13;
   optional uint32 occ_warning_seq = 14;
   optional uint32 occ_control_seq = 15;
-
   optional bool enable_check_obs_safety = 16;
   optional bool enable_check_occ_safety = 17;
-
   optional double imminent_brake_cmd = 18;
   optional bool decelerate_isvalid = 19;
   optional bool emergency_brake_required = 20;
-
-
   optional bool enable_locp_function = 21;
   optional bool emergency_steering_required = 22;
   optional double steering = 23;
@@ -42,21 +33,86 @@ message SafetyConfig {
   optional double locp_max_vehicle_speed = 28;
   optional double hold_duration_sec = 29;
   optional double recover_max_sec = 30;
-
   optional double max_offset_with_boundary = 31;
   optional double max_offset_no_boundary = 32;
   optional double duration_base = 33;
   optional double duration_speed_factor = 34;
-
   optional double lat_ttc_enter_assit_ready =35;
   optional double lat_distance_enter_assit_ready =36;
   optional double lat_distance_exit_hold =37;
-
   optional double attention_lat_dis =38;
   optional double immient_lat_dis =39;
 
+// eAES 标定参数（新增）
+  optional EaesCalibration eaes_calibration = 40;
 
+  // ========== eAES 标定参数消息 ==========
+  message EaesCalibration {
+    // 目标提取参数
+    optional double max_ttc = 1 [default = 25.5];
+    optional double max_xolc = 2 [default = 30.0];
+    optional uint32 objects_conf_min = 3 [default = 60];
+    optional double max_tgt_long_range = 4 [default = 100.0];
+    optional double max_tgt_lat_range = 5 [default = 7.0];
 
+    // TOI 参数
+    optional double toi_min_ttc = 6 [default = 0.0];
+    optional double toi_max_ttc = 7 [default = 8.0];
+    optional double toi_min_overlap = 8 [default = 0.0];
+    optional double toi_max_overlap = 9 [default = 1.0];
 
-  
+    // 运动控制参数
+    optional double stable_lat_error_threshold = 10 [default = 0.6];
+    optional double steer_complete_delay_buffer = 11 [default = 0.2];
+    optional double forced_complete_time = 12 [default = 5.0];
+
+    // 路径规划参数
+    optional double lat_bias_step = 13 [default = 0.2];
+    optional double max_lat_accel = 14 [default = 3.0];
+    optional double ttc_ratio = 15 [default = 1.2];
+    optional uint32 num_lat_bias = 16 [default = 40];
+    optional double min_lat_bias = 17 [default = 0.7];
+
+    // 驾驶员转向参数
+    optional double left_drv_torq_hi_thres = 18 [default = 1.0];
+    optional double left_drv_torq_lo_thres = 19 [default = 0.8];
+    optional double left_str_ang_hi_thres = 20 [default = 5.0];
+    optional double left_str_ang_lo_thres = 21 [default = 2.0];
+    optional double right_drv_torq_hi_thres = 22 [default = -1.0];
+    optional double right_drv_torq_lo_thres = 23 [default = -0.8];
+    optional double right_str_ang_hi_thres = 24 [default = -5.0];
+    optional double right_str_ang_lo_thres = 25 [default = -2.0];
+    optional double drv_tq_satisfy_maintain = 26 [default = 0.1];
+    optional double drv_tq_not_satisfy_maintain = 27 [default = 0.5];
+
+    // 场景分类参数
+    optional double obj_runup_min_long_spd = 28 [default = 1.0472];
+    optional double obj_runup_max_lat_spd = 29 [default = 0.4];
+    optional double obj_cross_min_lat_spd = 30 [default = 0.8];
+    optional double obj_cross_max_long_spd = 31 [default = 1.0];
+
+    // 车道占用参数
+    optional double occupay_lat_dis_buf = 32 [default = 2.5];
+    optional double occupay_lon_dis_buf = 33 [default = 10.0];
+    optional bool neighbor_lane_occ_check_enable = 34 [default = true];
+
+    // 目标维持时间
+    optional double max_tgt_sustain_time = 35 [default = 2.0];
+    optional double age_thr_cross = 36 [default = 3.0];
+    optional double age_thr_default = 37 [default = 5.0];
+
+    // PID 控制参数（新增）
+    optional double pid_kp_y = 38 [default = 0.5];
+    optional double pid_max_desired_heading_rad = 39 [default = 0.4];
+    optional double pid_kp_psi = 40 [default = 1.2];
+    optional double pid_kd_psi = 41 [default = 0.3];
+    optional double pid_max_desired_yaw_rate_rps = 42 [default = 0.6];
+    optional bool pid_enable_ff = 43 [default = true];
+    optional double pid_steering_ratio = 44 [default = 16.0];
+    optional double pid_max_steer_angle_deg = 45 [default = 300.0];
+    optional double pid_min_vehicle_speed_mps = 46 [default = 0.5];
+
+    // 其他可扩展参数（预留）
+    optional double task_period_s = 47 [default = 0.02];
+  }
 }

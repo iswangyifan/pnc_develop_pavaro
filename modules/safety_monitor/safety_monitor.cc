@@ -73,39 +73,38 @@ bool SafetyMonitor::Process(const LocalView& local_view,
   // pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   // pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
 
-  // 1. check longitudinal safe
-
+  // 1. check longitudinal safety based on planning trajectory 轨迹检查安全监控
   if (!CheckPlanningTrajectory(safety)) {
     AERROR << "CheckLonSafety Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_PLANNING_TRAJECTORY_ERROR);
   }
 
-  // 1.1 check occ based planning trajectory
+  // 1.1 check occ based planning trajectory 安全监控基于障碍物占用的轨迹检查
   if (!CheckOccPlanningTrajectory(safety)) {
     AERROR << "CheckOccPlanningTrajectory Failed.";
     safety->set_error_code(
         pnc::SafetyOutput::CHECK_OCC_PLANNING_TRAJECTORY_ERROR);
   }
 
-  // 4. check slippery road condition
+  // 4. check slippery road condition 路面打滑
   if (!CheckSlipperyRoadCondition(safety)) {
     AERROR << "CheckSlipperyRoadCondition Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
   }
 
-  // 3. check insufficient braking capacity
+  // 3. check insufficient braking capacity 制动不足
   if (!CheckInsufficientBrakingCapacity(safety)) {
     AERROR << "CheckInsufficientBrakingCapacity Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_INSUFFICIENT_BRAKING_ERROR);
   }
 
-  // 2.1 check vehicle drifting risk
+  // 2.1 check vehicle drifting risk  甩尾
   if (!CheckVehicleDriftingCondition(safety)) {
     AERROR << "CheckVehicleDriftingCondition Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
   }
 
-  // 2. check vehicle rollover risk
+  // 2. check vehicle rollover risk  侧翻
   if (!CheckVehicleRolloverCondition(safety)) {
     AERROR << "CheckVehicleRolloverCondition Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
@@ -915,7 +914,7 @@ void SafetyMonitor::FillHeader(pnc::SafetyOutput* const safety) {
     safety->mutable_header()->set_radar_timestamp(
         local_view_.adc_trajectory->header().radar_timestamp());
   }
-  header->set_sequence_num(++sequence_num_);
+  header->set_sequence_num(sequence_num_);
   // header->set_frame_id("vehicle");
 }
 

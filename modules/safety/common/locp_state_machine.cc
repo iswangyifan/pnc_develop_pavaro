@@ -5,6 +5,32 @@
 #include "common/logger.h"
 #include "common/safety_gflags.h"
 
+namespace {
+
+const char* LocpStateName(deepway::safety::LocpState state) {
+  switch (state) {
+    case deepway::safety::LocpState::OFF:
+      return "OFF";
+    case deepway::safety::LocpState::MONITORING:
+      return "MONITORING";
+    case deepway::safety::LocpState::WARNING:
+      return "WARNING";
+    case deepway::safety::LocpState::ASSIST_READY:
+      return "ASSIST_READY";
+    case deepway::safety::LocpState::ACTIVE:
+      return "ACTIVE";
+    case deepway::safety::LocpState::HOLD:
+      return "HOLD";
+    case deepway::safety::LocpState::RECOVER:
+      return "RECOVER";
+    case deepway::safety::LocpState::FAILSAFE:
+      return "FAILSAFE";
+  }
+  return "UNKNOWN";
+}
+
+}  // namespace
+
 namespace deepway {
 namespace safety {
 
@@ -52,7 +78,10 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
       case LocpState::MONITORING:
         if (ShouldEnterWarning(input)) {
           TransitionTo(LocpState::WARNING);
+        } else if (ShouldEnterActive(input)) {
+          TransitionTo(LocpState::ACTIVE);
         }
+        
         break;
 
       case LocpState::WARNING:
@@ -123,7 +152,8 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
       output.allow_braking = (input.risk == RiskLevel::CRITICAL);
       output.hmi_alert_type = 3;
       // direction
-      output.intervention_direction = (input.lat_dist < 0 ? 1.0f : -1.0f);
+      //NOTE intervention is flipped 
+      output.intervention_direction = (input.lat_dist < 0 ? 1.0f : -1.0f); 
       break;
     case LocpState::HOLD:
       output.allow_steering = true;
@@ -144,6 +174,8 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
 void LocpStateMachine::TransitionTo(LocpState new_state) {
   if (current_state_ == new_state) return;
 
+  AINFO << "locp state machine: " << LocpStateName(current_state_)
+        << " -> " << LocpStateName(new_state);
   OnStateExit(current_state_);
 
   current_state_ = new_state;
@@ -195,7 +227,8 @@ bool LocpStateMachine::ShouldExitToHold(const LocpInput& input) const {
 bool LocpStateMachine::ShouldExitToRecover() const { return true; }
 
 bool LocpStateMachine::ShouldExitToMonitoring(const LocpInput& input) const {
-  AINFO << "lat ttc : " << input.lat_ttc << " , lat dist : " << input.lat_dist;
+  ADEBUG << "locp recover check: lat_ttc=" << input.lat_ttc
+         << " lat_dist=" << input.lat_dist;
 
   return (state_timer_ >= config_.recover_max_sec());
 }
