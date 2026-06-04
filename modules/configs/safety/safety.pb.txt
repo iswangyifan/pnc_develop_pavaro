@@ -15,14 +15,14 @@ occ_warning_seq: 3
 occ_control_seq: 3
 enable_check_obs_safety: true
 enable_check_occ_safety: true
-emergency_brake_required: false
-imminent_brake_cmd: 0.0
+emergency_brake_required: true
+imminent_brake_cmd: -6.0
 decelerate_isvalid: false
 enable_locp_function: true
 emergency_steering_required: false
 steering: 0
 steering_isvalid: false
-steering_rate: 200
+steering_rate: 100
 active_max_base_sec: 15
 locp_min_vehicle_speed: 15
 locp_max_vehicle_speed: 80
@@ -30,11 +30,10 @@ hold_duration_sec: 0.4
 recover_max_sec: 1.2
 max_offset_with_boundary: 0.5
 max_offset_no_boundary: 0.5
-duration_base: 1.2
+duration_base: 1.5
 duration_speed_factor: 0.005
 lat_ttc_enter_assit_ready: 1.2
-lat_distance_enter_assit_ready: 0.4
+lat_distance_enter_assit_ready: 0.6
 lat_distance_exit_hold: 0.5
-
-attention_lat_dis: 0.5
-immient_lat_dis: 0.3
+attention_lat_dis: 0.8
+immient_lat_dis: 0.4
