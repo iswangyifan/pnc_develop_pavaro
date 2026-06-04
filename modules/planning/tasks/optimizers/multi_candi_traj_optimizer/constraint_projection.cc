@@ -564,6 +564,10 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
       continue;
     }
 
+    if (obs_ptr->is_occ()) {
+      continue;
+    }
+
     // need to refine the obstacle filtering logic
     // trick for prediction uncertainty
     SLBoundary sl_boundary = obs_ptr->sl_boundary();
