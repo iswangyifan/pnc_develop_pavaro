@@ -367,6 +367,9 @@ double TrajectoryEvaluator::ComputeSafetyCost(
     double discount = std::pow(weights_.discount_factor(), power);
 
     for (const auto* obstacle : obstacles) {
+      if (obstacle->is_occ()) {
+        continue;
+      }
       pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(time);
       double lon_distance, lat_distance;
       pnc::Box2d::ComputeLonLatGap(ego_box, obst_box, &lon_distance,
