@@ -16,6 +16,16 @@ message MassGainSchedulerInfo {
   optional double ratio = 2;
 }
 
+message SpeedMassGainScheduler {
+  repeated SpeedMassGainSchedulerInfo scheduler = 1;
+}
+
+message SpeedMassGainSchedulerInfo {
+  optional double speed = 1;
+  optional double mass_kg = 2;
+  optional double ratio = 3;
+}
+
 message MpcOptimizerConfig {
   optional double weight_x = 1;
   optional double weight_y = 2;
@@ -297,6 +307,7 @@ message LatControllerConfig {
   optional MassGainScheduler k_delta_gain_scheduler = 64;
   optional bool enable_steer_adaptive_filter = 65 [default = false];
   optional GainScheduler steer_filter_tau_gain_scheduler = 66;  // speed = kph, ratio = tau(s)
+  optional SpeedMassGainScheduler lat_err_mass_gain_scheduler = 67;
 }
 
 message LatControllerXyConfig {
