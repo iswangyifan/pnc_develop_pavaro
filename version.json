@@ -10,12 +10,12 @@
         "do_artifacts": [
           {
             "base": "pavaro",
-            "version": "0.7.428.2",
+            "version": "0.7.429.4",
             "dest": "apollo"
           },
           {
             "base": "interface",
-            "version": "0.1.13.1",
+            "version": "0.1.13.16",
             "dest": "interface"
           },
           {
@@ -30,7 +30,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.6.2",
+            "version": "0.1.6.3",
             "dest": "guard"
           }
         ],
@@ -52,12 +52,12 @@
         "do_artifacts": [
           {
             "base": "pavaro",
-            "version": "0.7.428.2",
+            "version": "0.7.429.4",
             "dest": "apollo"
           },
           {
             "base": "interface",
-            "version": "0.1.13.1",
+            "version": "0.1.13.16",
             "dest": "interface"
           },
           {
@@ -72,7 +72,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.6.2",
+            "version": "0.1.6.3",
             "dest": "guard"
           }
         ],

@@ -98,7 +98,7 @@ message SafetyOutput {
     optional uint64 fcw_inhibit_mask = 10;
     optional uint64 aeb_inhibit_mask = 11;
 
-    optional uint64 lat_risk_side = 20; // 风险侧（1:左侧,0:无,2:右侧）
+    optional uint64 lat_risk_side = 12; // 风险侧（1:左侧,0:无,2:右侧）
     optional double reserved_1 = 13;
     optional double reserved_2 = 14;
     optional double reserved_3 = 15;
@@ -110,6 +110,34 @@ message SafetyOutput {
     optional double aeb_warning_distance = 23;
     optional uint64 fcw_cip = 24; 
     optional uint64 aeb_cip = 25;
+
+  // eAES
+    optional uint64 aes_main_tar_id = 26;
+    optional uint64 aes_main_tar_type = 27;
+    optional uint64 aes_main_tar_scenetype = 28;
+    optional double aes_main_tar_ttc = 29;
+    optional double aes_main_tar_posnx = 30;
+    optional double aes_main_tar_posny = 31;
+    optional uint64 aes_left_cond_bits = 32;
+    optional uint64 aes_right_cond_bits = 33;
+    optional double aes_main_tar_overlap = 34;
+    optional double aes_latdistlimit_left = 35;
+    optional double aes_latdistlimit_right = 36;
+    optional double aes_plan_transtime = 37;
+    optional double aes_plan_latoffset = 38;
+    optional double aes_plan_ttc = 39;
+    optional bool aes_plan_leftavoid = 40;
+    optional bool aes_plan_rightavoid = 41;
+    optional uint64 aes_plan_direction = 42;
+    optional double aes_plan_hostcurvrad = 43;
+    optional bool aes_mm_featureactive = 44;
+    optional uint64 aes_innerstate = 45;
+    optional double aes_lat_dist_preview = 46;
+    optional double aes_hdg_preview = 47;
+    optional bool aes_steer_complete = 48;
+    optional bool aes_control_active = 49;
+    optional double aes_control_angle = 50;
+    optional uint64 aes_arbi_state = 51;
   }
 
   message SafetyMonitorDebug {
