@@ -11,7 +11,6 @@
 #include "math.h"
 
 #include "common/gflags/global_gflags.h"
-#include "common/planning_estop_type.h"
 
 namespace deepway {
 namespace control {
@@ -39,16 +38,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
   if (first_frame_) {
     first_frame_ = false;
   }
-  const PlanningEstopType planning_estop_type =
-      injector_->planning_estop_type();
-  const bool keep_lateral_control_with_brake_estop =
-      planning_estop_type ==
-      PlanningEstopType::kKeepLateralControlWithBrake;
-  const bool keep_calculated_lateral =
-      keep_lateral_control_with_brake_estop && !injector_->estop();
-  const bool estop_control =
-      injector_->estop() || keep_lateral_control_with_brake_estop;
-  if (estop_control) {
+  if (injector_->estop()) {
     if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
         local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
       if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
@@ -63,17 +53,17 @@ bool PostProcessor::Proc(const LocalView &local_view,
     debug->set_is_estop(true);
     // set emergency stop command
     control_command->set_wheel_torque(0.0);
-    if (!keep_calculated_lateral) {
-      if (!first_frame_) {
-        control_command->set_steering(pre_steering_target_);
-      } else {
-        control_command->set_steering(
-            pnc::TruckStateProvider::steering_angle() *
-            truck_param_.tractor_config().steer_ratio() * 180 / M_PI);  //
-      }
+    if (!first_frame_) {
+      control_command->set_steering(pre_steering_target_);
+    } else {
+      control_command->set_steering(
+          pnc::TruckStateProvider::steering_angle() *
+          truck_param_.tractor_config().steer_ratio() * 180 / M_PI);  //
     }
 
-    if (keep_lateral_control_with_brake_estop) {
+    if (local_view.trajectory->has_estop() &&
+        (local_view.trajectory->estop().reason() == "LEADER_MANUAL_EMERGENCY_BRAKE" ||
+         local_view.trajectory->estop().reason() == "EGO_MANUAL_EMERGENCY_BRAKE")) {
       control_command->set_acceleration(FLAGS_emergency_stop_brake);
       control_command->set_decelerate(FLAGS_emergency_stop_brake);
     } else {

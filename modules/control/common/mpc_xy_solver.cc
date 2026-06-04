@@ -267,12 +267,12 @@ void MpcXySolver::CalculateConstraintVectors(
       lowerInequality(control_dim_ * i + state_num_) = matrix_u_ref_[i](0);
       upperInequality(control_dim_ * i + state_num_) = matrix_u_ref_[i](0);
     }
-    // if (i == 0) {
-    //   lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
-    //                         1) = matrix_first_u_lower_;
-    //   upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
-    //                         1) = matrix_first_u_upper_;
-    // }
+    if (i == 0) {
+      lowerInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
+                            1) = matrix_first_u_lower_;
+      upperInequality.block(control_dim_ * i + state_num_, 0, control_dim_,
+                            1) = matrix_first_u_upper_;
+    }
   }
 
   // control dot u constraints

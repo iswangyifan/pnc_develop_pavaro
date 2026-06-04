@@ -15,7 +15,6 @@
 #include "lat_safety.h"
 #include "locp_controller.h"
 #include "lon_safety.h"
-#include "safety_arbitrator.h"
 #include "safety_config.pb.h"
 #include "safety_output.pb.h"
 
@@ -50,7 +49,6 @@ class Safety {
 
   LocpController locp_;
   EaesController eaes_;
-  SafetyArbitrator safety_arbitrator_;
 
   pnc::SafetyOutput::RiskLevel last_risk_level_ = pnc::SafetyOutput::NO_RISK;
   // pnc::SafetyOutput::RiskType last_risk_type_ =

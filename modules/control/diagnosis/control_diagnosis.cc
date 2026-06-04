@@ -22,7 +22,6 @@ constexpr char kLateralErrorAlarmName[] = "/PNC/CONTROL_LATERAL_ERROR_EXCEED";
 constexpr char kLongitudinalErrorAlarmName[] =
     "/PNC/CONTROL_LONGITUDINAL_ERROR_EXCEED";
 constexpr char kHeadingErrorAlarmName[] = "/PNC/CONTROL_HEADING_ERROR_EXCEED";
-constexpr char kSpeedErrorAlarmName[] = "/PNC/CONTROL_SPEED_ERROR_EXCEED";
 constexpr char kBrakeOutputExcessiveRiskAlarmName[] =
     "/PNC/CONTROL_BRAKE_OUTPUT_EXCESSIVE_RISK";
 constexpr char kBrakeOutputInsufficientRiskAlarmName[] =
@@ -70,23 +69,6 @@ std::string BuildHeadingRestoreMessage(const double error_deg,
   std::ostringstream oss;
   oss << std::fixed << std::setprecision(3) << "Heading error restored: "
       << error_deg << " deg, threshold: " << threshold_deg << " deg";
-  return oss.str();
-}
-
-std::string BuildSpeedErrorMessage(const double error_mps,
-                                   const double threshold_mps) {
-  std::ostringstream oss;
-  oss << std::fixed << std::setprecision(3)
-      << "Speed error too large: " << error_mps
-      << " m/s, threshold: " << threshold_mps << " m/s";
-  return oss.str();
-}
-
-std::string BuildSpeedRestoreMessage(const double error_mps,
-                                     const double threshold_mps) {
-  std::ostringstream oss;
-  oss << std::fixed << std::setprecision(3) << "Speed error restored: "
-      << error_mps << " m/s, threshold: " << threshold_mps << " m/s";
   return oss.str();
 }
 
@@ -199,8 +181,6 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
       control_conf_.longitudinal_error_report_threshold_m();
   heading_error_report_threshold_deg_ =
       control_conf_.heading_error_report_threshold_deg();
-  speed_error_report_threshold_mps_ =
-      control_conf_.speed_error_report_threshold_mps();
   longitudinal_acc_response_error_report_threshold_mps2_ =
       control_conf_.longitudinal_acc_response_error_report_threshold_mps2();
   deceleration_request_enable_threshold_mps2_ =
@@ -224,8 +204,6 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
         << longitudinal_error_report_threshold_m_
         << ", heading_error_report_threshold_deg: "
         << heading_error_report_threshold_deg_
-        << ", speed_error_report_threshold_mps: "
-        << speed_error_report_threshold_mps_
         << ", longitudinal_acc_response_error_report_threshold_mps2: "
         << longitudinal_acc_response_error_report_threshold_mps2_
         << ", deceleration_request_enable_threshold_mps2: "
@@ -260,7 +238,6 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     lateral_error_alarm_active_ = false;
     longitudinal_error_alarm_active_ = false;
     heading_error_alarm_active_ = false;
-    speed_error_alarm_active_ = false;
     brake_output_excessive_risk_alarm_active_ = false;
     brake_output_insufficient_risk_alarm_active_ = false;
     ehps_steering_output_excessive_risk_alarm_active_ = false;
@@ -319,19 +296,6 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
           BuildHeadingRestoreMessage(heading_error_deg,
                                      heading_error_report_threshold_deg_),
           &heading_error_alarm_active_);
-    }
-
-    if (speed_error_report_threshold_mps_ > 0.0 && debug.has_speed_error()) {
-      const double speed_error_mps = std::fabs(debug.speed_error());
-      const bool has_speed_error =
-          speed_error_mps > speed_error_report_threshold_mps_;
-      ReportAlarmOnStateChange(
-          has_speed_error, kSpeedErrorAlarmName,
-          BuildSpeedErrorMessage(speed_error_mps,
-                                 speed_error_report_threshold_mps_),
-          BuildSpeedRestoreMessage(speed_error_mps,
-                                   speed_error_report_threshold_mps_),
-          &speed_error_alarm_active_);
     }
   }
 

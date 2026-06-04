@@ -685,7 +685,7 @@ void LatController::Reset() {
   InitControlBound();
   is_observer_initialized_ = false;
   prev_steer_angle_raw_ = real_steering_angle_;
-  // prev_mpc_steer_cmd_ = real_steering_angle_;
+  prev_mpc_steer_cmd_ = real_steering_angle_;
   prev_yaw_rate_error_ = 0.0;
   prev_lateral_error_ = 0.0;
   yaw_rate_error_mean_filter_.Clear();
@@ -742,8 +742,7 @@ void LatController::LoadInitialQRState() {
 }
 
 bool LatController::LoadMpcGainScheduler() {
-  const auto& lat_err_mass_scheduler =
-      config_.lat_err_mass_gain_scheduler();
+  const auto& lat_err_scheduler = config_.lat_err_gain_scheduler();
   const auto& heading_scheduler = config_.heading_gain_scheduler();
   const auto& steer_real_scheduler = config_.steer_real_gain_scheduler();
   const auto& station_scheduler = config_.station_gain_scheduler();
@@ -767,13 +766,11 @@ bool LatController::LoadMpcGainScheduler() {
   const auto& acceleration_weight_gain_scheduler =
       config_.acceleration_weight_gain_scheduler();
 
-  pnc::Interpolation1DLinear::DataType xy1, xy2, xy4, xy5, xy6, xy7, xy8,
+  pnc::Interpolation1DLinear::DataType xy1, xy2, xy3, xy4, xy5, xy6, xy7, xy8,
       xy9, xy10, xy11, xy12, xy13, xy14, xy15;
 
-  pnc::Interpolation2D::DataType lat_err_mass_table;
-  for (const auto& scheduler : lat_err_mass_scheduler.scheduler()) {
-    lat_err_mass_table.emplace_back(std::make_tuple(
-        scheduler.speed(), scheduler.mass_kg(), scheduler.ratio()));
+  for (const auto& scheduler : lat_err_scheduler.scheduler()) {
+    xy3.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
   }
   for (const auto& scheduler : heading_scheduler.scheduler()) {
     xy1.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
@@ -835,13 +832,9 @@ bool LatController::LoadMpcGainScheduler() {
                                      xy15.front().second));
   }
 
-  if (lat_err_mass_table.empty()) {
-    AERROR << "lat_err_mass_gain_scheduler is empty.";
-    return false;
-  }
-  lat_err_mass_interpolation_table_.reset(new pnc::Interpolation2D);
-  if (!lat_err_mass_interpolation_table_->Init(lat_err_mass_table)) {
-    AERROR << "lat_err_mass_interpolation_table Fail to load gain "
+  lat_err_interpolation_table_.reset(new pnc::Interpolation1DLinear);
+  if (!lat_err_interpolation_table_->Init(xy3)) {
+    AERROR << "lat_err_interpolation_table Fail to load gain "
               "scheduler.";
     return false;
   }
@@ -1045,25 +1038,25 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   mpc_solver_->SetMpcTs(mpc_ts_);
   mpc_xy_solver_->SetMpcTs(mpc_ts_);
 
-  // if (enable_first_control_rate_bound_) {
-  //   const double first_control_delta_bound =
-  //       std::fabs(upper_control_rate_bound_(0)) * FLAGS_control_period;
-  //   Eigen::VectorXd lower_first_control_bound =
-  //       Eigen::VectorXd::Zero(control_size_);
-  //   Eigen::VectorXd upper_first_control_bound =
-  //       Eigen::VectorXd::Zero(control_size_);
-  //   lower_first_control_bound << prev_mpc_steer_cmd_ -
-  //                                    first_control_delta_bound;
-  //   upper_first_control_bound << prev_mpc_steer_cmd_ +
-  //                                    first_control_delta_bound;
-  //   mpc_solver_->SetFirstControlBound(lower_first_control_bound,
-  //                                     upper_first_control_bound);
-  //   mpc_xy_solver_->SetFirstControlBound(lower_first_control_bound,
-  //                                        upper_first_control_bound);
-  // } else {
-  //   mpc_solver_->ResetFirstControlBound();
-  //   mpc_xy_solver_->ResetFirstControlBound();
-  // }
+  if (enable_first_control_rate_bound_) {
+    const double first_control_delta_bound =
+        std::fabs(upper_control_rate_bound_(0)) * FLAGS_control_period;
+    Eigen::VectorXd lower_first_control_bound =
+        Eigen::VectorXd::Zero(control_size_);
+    Eigen::VectorXd upper_first_control_bound =
+        Eigen::VectorXd::Zero(control_size_);
+    lower_first_control_bound << prev_mpc_steer_cmd_ -
+                                     first_control_delta_bound;
+    upper_first_control_bound << prev_mpc_steer_cmd_ +
+                                     first_control_delta_bound;
+    mpc_solver_->SetFirstControlBound(lower_first_control_bound,
+                                      upper_first_control_bound);
+    mpc_xy_solver_->SetFirstControlBound(lower_first_control_bound,
+                                         upper_first_control_bound);
+  } else {
+    mpc_solver_->ResetFirstControlBound();
+    mpc_xy_solver_->ResetFirstControlBound();
+  }
 
   if (FLAGS_use_utm_coordinate) {
     matrix_state_xy_(0, 0) = pnc::TruckStateProvider::tractor_x();
@@ -1318,7 +1311,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_cmd_blended = pnc::Clamp(steer_cmd_blended, -current_steer_bound,
                                  current_steer_bound);
   const double mpc_steer_blended = steer_cmd_blended;
-  // prev_mpc_steer_cmd_ = mpc_steer_blended;
+  prev_mpc_steer_cmd_ = mpc_steer_blended;
 
   if (use_cartesian_output && cartesian_solver_ready) {
     predicted_state = predicted_state_xy;
@@ -1508,7 +1501,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double ref_max_kappa_steer_deg =
         std::atan(wheel_base_ * std::fabs(max_kappa)) * kRadToSteerDeg;
     const double heading_comp_limit_deg =
-        std::max(ref_max_kappa_steer_deg * 0.3, 15.0);
+        std::max(ref_max_kappa_steer_deg * 0.3, 10.0);
     const double heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
     steer_heading_error_compensation = pnc::Clamp(
         steer_heading_error_compensation,
@@ -2442,11 +2435,12 @@ void LatController::UpdateQRMatrixXy() {
 
 
 void LatController::UpdateQRMatrix() {
-  const double lat_err_gain =
-      lat_err_mass_interpolation_table_->Interpolate(std::make_pair(
-          pnc::TruckStateProvider::speed(), injector_->vehicle_mass()));
-  matrix_q_updated_(0, 0) = matrix_q_(0, 0) * lat_err_gain;
-  matrix_qf_updated_(0, 0) = matrix_qf_(0, 0) * lat_err_gain;
+  matrix_q_updated_(0, 0) =
+      matrix_q_(0, 0) * lat_err_interpolation_table_->Interpolate(
+                            pnc::TruckStateProvider::speed());
+  matrix_qf_updated_(0, 0) =
+      matrix_qf_(0, 0) * lat_err_interpolation_table_->Interpolate(
+                             pnc::TruckStateProvider::speed());
   matrix_q_updated_(1, 1) =
       matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(
                             pnc::TruckStateProvider::speed());

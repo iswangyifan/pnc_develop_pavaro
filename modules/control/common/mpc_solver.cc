@@ -16,34 +16,34 @@ void MpcSolver::SetControlBound(const Eigen::VectorXd &matrix_u_lower,
   matrix_u_upper_ = matrix_u_upper;
   matrix_dot_u_lower_ = matrix_dot_u_lower;
   matrix_dot_u_upper_ = matrix_dot_u_upper;
-//   matrix_first_u_lower_ = matrix_u_lower_;
-//   matrix_first_u_upper_ = matrix_u_upper_;
-// }
+  matrix_first_u_lower_ = matrix_u_lower_;
+  matrix_first_u_upper_ = matrix_u_upper_;
+}
 
-// void MpcSolver::SetFirstControlBound(
-//     const Eigen::VectorXd &matrix_first_u_lower,
-//     const Eigen::VectorXd &matrix_first_u_upper) {
-//   if (matrix_first_u_lower.size() != matrix_u_lower_.size() ||
-//       matrix_first_u_upper.size() != matrix_u_upper_.size()) {
-//     AERROR << "Invalid first control bound dimension.";
-//     matrix_first_u_lower_ = matrix_u_lower_;
-//     matrix_first_u_upper_ = matrix_u_upper_;
-//     return;
-//   }
+void MpcSolver::SetFirstControlBound(
+    const Eigen::VectorXd &matrix_first_u_lower,
+    const Eigen::VectorXd &matrix_first_u_upper) {
+  if (matrix_first_u_lower.size() != matrix_u_lower_.size() ||
+      matrix_first_u_upper.size() != matrix_u_upper_.size()) {
+    AERROR << "Invalid first control bound dimension.";
+    matrix_first_u_lower_ = matrix_u_lower_;
+    matrix_first_u_upper_ = matrix_u_upper_;
+    return;
+  }
 
-//   matrix_first_u_lower_ = matrix_first_u_lower.cwiseMax(matrix_u_lower_);
-//   matrix_first_u_upper_ = matrix_first_u_upper.cwiseMin(matrix_u_upper_);
-//   for (int i = 0; i < matrix_first_u_lower_.size(); ++i) {
-//     if (matrix_first_u_lower_(i) <= matrix_first_u_upper_(i)) {
-//       continue;
-//     }
-//     const double first_u_center =
-//         0.5 * (matrix_first_u_lower(i) + matrix_first_u_upper(i));
-//     const double feasible_first_u = std::min(
-//         matrix_u_upper_(i), std::max(matrix_u_lower_(i), first_u_center));
-//     matrix_first_u_lower_(i) = feasible_first_u;
-//     matrix_first_u_upper_(i) = feasible_first_u;
-//   }
+  matrix_first_u_lower_ = matrix_first_u_lower.cwiseMax(matrix_u_lower_);
+  matrix_first_u_upper_ = matrix_first_u_upper.cwiseMin(matrix_u_upper_);
+  for (int i = 0; i < matrix_first_u_lower_.size(); ++i) {
+    if (matrix_first_u_lower_(i) <= matrix_first_u_upper_(i)) {
+      continue;
+    }
+    const double first_u_center =
+        0.5 * (matrix_first_u_lower(i) + matrix_first_u_upper(i));
+    const double feasible_first_u = std::min(
+        matrix_u_upper_(i), std::max(matrix_u_lower_(i), first_u_center));
+    matrix_first_u_lower_(i) = feasible_first_u;
+    matrix_first_u_upper_(i) = feasible_first_u;
+  }
 }
 
 void MpcSolver::CalculateKernel(std::vector<c_float> *P_data,

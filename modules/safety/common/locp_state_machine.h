@@ -40,7 +40,7 @@ struct LocpOutput {
   bool allow_steering;
   bool allow_braking;
   int hmi_alert_type;  // 0:无报警 1:预警 2:预触发 3:主动介入 4:故障
-  double intervention_direction;  //NOTE fixed  1 = left, -1 = right
+  double intervention_direction;  // -1:左转, 0:无, +1:右转（用于轨迹规划）
 };
 
 class LocpStateMachine {

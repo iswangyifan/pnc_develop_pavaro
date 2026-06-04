@@ -76,21 +76,14 @@ bool Safety::Process(const LocalView& local_view,
     return true;
   }
 
-  pnc::SafetyOutput lon_safety_output;
-  pnc::SafetyOutput locp_output;
-  pnc::SafetyOutput eaes_output;
-  lon_safety_output.mutable_header()->CopyFrom(safety->header());
-  locp_output.mutable_header()->CopyFrom(safety->header());
-  eaes_output.mutable_header()->CopyFrom(safety->header());
-
   // 1. check longitudinal safe
-  status = lon_safety_.Process(local_view, &lon_safety_output);
+  status = lon_safety_.Process(local_view, safety);
   if (status) {
     AINFO << "lon success ";
   } else {
     AERROR << "CheckLonSafety Failed.";
     safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    // return false;
+    //return false;
   }
 
   // 2. check lateral safe
@@ -103,28 +96,25 @@ bool Safety::Process(const LocalView& local_view,
   //   return false;
   // }
 
-  // 3. Lateral Obstacle Collision Prevention
-  status = locp_.Process(local_view, &locp_output);
+  //3. Lateral Obstacle Collision Prevention
+  status = locp_.Process(local_view, safety);
   if (status) {
     AINFO << "locp success ";
   } else {
     AERROR << "CheckLocp Failed.";
     safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    // return false;
+    return false;
   }
 
   // 4. Enhanced Automatic Emergency Steering
-  status = eaes_.Process(local_view, lon_safety_output, &eaes_output);
+  status = eaes_.Process(local_view, safety);
   if (status) {
     AINFO << "eAES success ";
   } else {
     AERROR << "Check eAES Failed.";
     safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    // return false;
+    return false;
   }
-
-  safety_arbitrator_.Process(lon_safety_output, locp_output, eaes_output,
-                             safety);
 
   InformationStatistics(safety);
 
@@ -199,8 +189,7 @@ void Safety::FillHeader(pnc::SafetyOutput* const safety) {
   auto* header = safety->mutable_header();
   header->set_module_name("safety_control");
   header->set_timestamp_sec(now_time);
-  if (local_view_.prediction_obstacles &&
-      local_view_.prediction_obstacles->has_header()) {
+  if (local_view_.safety_related_obstacles->has_header()) {
     safety->mutable_header()->set_lidar_timestamp(
         local_view_.prediction_obstacles->header().lidar_timestamp());
     safety->mutable_header()->set_camera_timestamp(

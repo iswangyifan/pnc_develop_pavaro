@@ -51,10 +51,9 @@ double CascadePid::Compute(double y_ref, double ay_ref, double y_act,
   // 3. 内环：航向角误差 → 期望横摆角速度
   double psi_err = psi_des - psi_act;
   // 角度归一化到 [-π, π]
-  // if (psi_err > M_PI) psi_err -= 2.0 * M_PI;
-  // if (psi_err < -M_PI) psi_err += 2.0 * M_PI;
-  psi_err = pnc::NormalizeAngle(psi_err);
-  
+  if (psi_err > M_PI) psi_err -= 2.0 * M_PI;
+  if (psi_err < -M_PI) psi_err += 2.0 * M_PI;
+
   double psi_dot_des = inner_pid_.Update(psi_err);
   psi_dot_des = pnc::Clamp(psi_dot_des, -max_yaw_rate_, max_yaw_rate_);
 

@@ -29,7 +29,6 @@ class ControlDiagnosis {
   double lateral_error_report_threshold_m_ = 0.5;
   double longitudinal_error_report_threshold_m_ = 6.0;
   double heading_error_report_threshold_deg_ = 5.0;
-  double speed_error_report_threshold_mps_ = 2.0;
   double longitudinal_acc_response_error_report_threshold_mps2_ = 2.0;
   double deceleration_request_enable_threshold_mps2_ = -0.1;
   double longitudinal_acc_response_error_hold_ms_ = 200.0;
@@ -42,7 +41,6 @@ class ControlDiagnosis {
   bool lateral_error_alarm_active_ = false;
   bool longitudinal_error_alarm_active_ = false;
   bool heading_error_alarm_active_ = false;
-  bool speed_error_alarm_active_ = false;
   bool brake_output_excessive_risk_alarm_active_ = false;
   bool brake_output_insufficient_risk_alarm_active_ = false;
   bool ehps_steering_output_excessive_risk_alarm_active_ = false;
