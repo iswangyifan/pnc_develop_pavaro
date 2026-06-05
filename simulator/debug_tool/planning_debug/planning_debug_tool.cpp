@@ -256,7 +256,7 @@ void DebugTool::TollAccessCallback(
     toll_access_ =
         std::make_unique<perception_nn_msgs::msg::TollAccess>(*msg);
   } else {
-    perception_nn_msgs::msg::TollAccess toll_access_ = *msg;
+    *toll_access_ = *msg;
   }
 }
 
@@ -469,6 +469,26 @@ void DebugTool::EmlanesCallback(
       stop_line_marker.color.r = 1.0;
       stop_line_marker.color.g = 1.0;
       stop_line_marker.color.b = 1.0;
+      if (toll_access_ != nullptr) {
+        AERROR << "toll_access_->toll_gate.barrier_arm_visible: " << toll_access_->toll_gate.barrier_arm_visible
+               << ", toll_access_->toll_gate.barrier_arm_raised: " << toll_access_->toll_gate.barrier_arm_raised;
+      } else {
+        AERROR << "toll_access_ is nullptr";
+      }
+      
+      if (lane_info.roadmark_type == 301 && toll_access_ != nullptr) {
+        if (toll_access_->toll_gate.barrier_arm_visible == 1 &&
+            toll_access_->toll_gate.barrier_arm_raised == 0) {
+          stop_line_marker.color.r = 1.0;
+          stop_line_marker.color.g = 0.0;
+          stop_line_marker.color.b = 0.0;
+        } else if (toll_access_->toll_gate.barrier_arm_visible == 1 &&
+                   toll_access_->toll_gate.barrier_arm_raised == 1) {
+          stop_line_marker.color.r = 0.0;
+          stop_line_marker.color.g = 1.0;
+          stop_line_marker.color.b = 0.0;
+        }
+      }
       marker_array.markers.push_back(stop_line_marker);
       // info
       visualization_msgs::msg::Marker info_text;
@@ -2963,12 +2983,15 @@ void DebugTool::PublishChassisOverlayText() {
     chassis_ss << "\n" << "Color: " << "Loss";
   }
 
-  if (toll_access_ && pnc::Time::NowInSeconds() - last_toll_access_timestamp_ < 1.0) {
+  if (toll_access_ &&
+      pnc::Time::NowInSeconds() - last_toll_access_timestamp_ < 1.0) {
     chassis_ss << "\n"
                << "\n"
-               << "Toll gate info, in_plaza: " << toll_access_->toll_gate.in_plaza
+               << "Toll gate info, in_plaza: "
+               << toll_access_->toll_gate.in_plaza
                << ", in_lane: " << toll_access_->toll_gate.in_lane
-               << ", barrier arm visible: "
+               << "\n"
+               << "barrier arm visible: "
                << toll_access_->toll_gate.barrier_arm_visible
                << ", barrier_arm_raised: "
                << toll_access_->toll_gate.barrier_arm_raised;

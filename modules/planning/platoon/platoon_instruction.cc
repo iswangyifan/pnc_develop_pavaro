@@ -21,13 +21,13 @@ constexpr double kHornBufferPedestrian = 1.0;         // 行人侧向缓冲距�
 constexpr double kHornBufferBicycle    = 2.0;         // 非机动车侧向缓冲距离，单位 m
 constexpr double kHornCutinFirstSec    = 1.0;         // 切入持续超过该时长触发首次鸣笛，单位 s
 constexpr double kHornCutinSecondSec   = 6.0;         // 切入持续超过该时长触发二次鸣笛，单位 s
-constexpr double kHornParallelSec      = 10.0;        // 并行持续超过该时长触发鸣笛，单位 s
+constexpr double kHornParallelSec      = 20.0;        // 并行持续超过该时长触发鸣笛，单位 s
 constexpr double kHornParallelSpeed    = 60.0 / 3.6;  // 并行鸣笛触发最低车速，单位 m/s
 constexpr double kHornElecAirSpeed     = 30.0 / 3.6;  // 车速低于该阈值优先电喇叭，单位 m/s
 constexpr double kHornDurationSec      = 3.0;         // 单次鸣笛持续时长，单位 s
 constexpr double kHornTrackExpireSec   = 10.0;        // 目标轨迹状态超时清理阈值，单位 s
 constexpr double kHornMinSpeedForCutin   = 10.0 / 3.6;   // 切入鸣笛触发最低车速，单位 m/s
-constexpr double kHornBufferExtendForParallel = 0.4; // 并行状态下额外增加的侧向缓冲距离，单位 m
+constexpr double kHornBufferExtendForParallel = 0.2; // 并行状态下额外增加的侧向缓冲距离，单位 m
 }  // namespace
 
 pnc::HornType PlatoonInstruction::MergeHorn(pnc::HornType leader,
