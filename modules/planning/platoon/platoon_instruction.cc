@@ -61,7 +61,8 @@ double PlatoonInstruction::GetBufferByType(pnc::PerceptionObstacle::Type type) {
 }
 
 void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
-                                const pnc::LeadVehicles& lead_vehicles) {
+                                const pnc::LeadVehicles& lead_vehicles,
+                                const std::shared_ptr<PlanningInternal> internal) {
   if (platoon_state.state() == pnc::PlatoonState::OFF ||
       platoon_state.state() == pnc::PlatoonState::REJECT ||
       platoon_state.state() == pnc::PlatoonState::READY ||
@@ -99,7 +100,13 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
 
   // 最小安全距离策略（低速段兜底，高速段由时距接管）：
   //   d_min = 5.278
+  auto scenario_status = internal->planning_status().scenario_status();
   double min_safe_distance = FLAGS_default_following_safe_distance;  // 5.278
+  if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    min_safe_distance = FLAGS_default_following_safe_distance + 3; // 8.278
+  } else {
+    min_safe_distance = FLAGS_default_following_safe_distance;  // 5.278
+  }
   double test_safe_gap = FLAGS_test_emergency_brake_safe_distance;
   min_safe_distance = min_safe_distance + test_safe_gap;
 
