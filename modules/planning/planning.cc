@@ -148,9 +148,8 @@ bool Planning::Process(const LocalView& local_view,
     LeadVehicle::Instance()->reset();
   }
 
-  PlatoonInstruction::Instance()->Update(
-      *local_view_.platoon_state,
-      *local_view_.lead_vehicles);
+  PlatoonInstruction::Instance()->Update(*local_view_.platoon_state,
+                                         *local_view_.lead_vehicles, internal_);
   // Pattern Fsm and Platton Fsm
   PatternFsm::Instance()->Update(*local_view_.platoon_state,
                                  *local_view_.lead_vehicles);

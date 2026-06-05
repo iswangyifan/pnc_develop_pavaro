@@ -16,7 +16,8 @@ namespace planning {
 class PlatoonInstruction {
  public:
   void Update(const pnc::PlatoonState& platoon_state,
-              const pnc::LeadVehicles& lead_vehicles);
+              const pnc::LeadVehicles& lead_vehicles,
+              const std::shared_ptr<PlanningInternal> internal);
 
   void UpdateHornRequest(Frame* const frame, const PlanningStatus& planning_status);
 
