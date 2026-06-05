@@ -295,6 +295,11 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     ADEBUG << "lead_vehicle_min_s: " << st_boundary.min_s();
   }
 
+  pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(), 
+                      pnc::TruckStateProvider::tractor_y());
+  pnc::SLPoint truck_sl;
+  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+
   SLBoundary platoon_leader_sl_boundary;
   if (LeadVehicle::Instance()->is_valided()) {
     if (!reference_line_info_->reference_line().GetSLBoundary(
@@ -308,6 +313,9 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     ADEBUG << "lead vechile l: " << platoon_leader_sl_boundary.start_l() << ", "
            << platoon_leader_sl_boundary.end_l();
   }
+
+  double lead_vehicle_end_s = platoon_leader_sl_boundary.end_s() - truck_sl.s();
+  ADEBUG << "lead_vehicle_end_s: " << lead_vehicle_end_s;
 
   // em obstacle
   PathDecision* path_decision = reference_line_info_->path_decision();
@@ -353,7 +361,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
         internal_->planning_status().scenario_status().stage_type() ==
             pnc::StageType::PLATOON_FOLLOW_STAGE &&
         // is_overlap_with_platoon_leader &&
-        st_boundary.min_s() > platoon_leader_sl_boundary.end_s()) {
+        st_boundary.min_s() > lead_vehicle_end_s) {
       ADEBUG << "id " << obstacle->id()
              << ", min_s greater than lead vehicle, ignore";
       continue;
