@@ -695,7 +695,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   std::pair<std::array<double, 3>, double> obs_state;
   for (const auto* iter : frame->obstacles()) {
     i++;
-    if (iter->is_virtual()) {
+    if (iter->is_virtual() || iter->is_occ()) {
       continue;
     }
     // judge if obstacle is in current lane

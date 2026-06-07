@@ -57,6 +57,24 @@ class PurePursuitController {
                          const double lookahead_dist,
                          pnc::PathPoint* const target_point);
 
+  /**
+   * @brief Build a virtual target point beyond the end of a finite-length path.
+   *
+   * When the vehicle has reached or passed the last path point, pinning the
+   * target to that fixed point makes pure pursuit curl back toward it once the
+   * vehicle overshoots, fabricating a spurious sharp turn. Instead, project a
+   * target straight ahead along the last point's heading, kept a full lookahead
+   * distance in front of the vehicle, so the controller drives straight out of
+   * the path end.
+   * @param last_point The last point of the path.
+   * @param vehicle_state The current vehicle state.
+   * @param lookahead_dist The lookahead distance.
+   * @return The extrapolated virtual target point.
+   */
+  pnc::PathPoint ExtrapolateTargetBeyondEnd(
+      const pnc::PathPoint& last_point,
+      const Eigen::Vector4d& vehicle_state, double lookahead_dist) const;
+
   double wheelbase_ = 0.0;
   double lookahead_dist_ratio_ = 0.0;
   double min_lookahead_dist_ = 0.0;

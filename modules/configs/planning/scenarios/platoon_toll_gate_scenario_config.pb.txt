@@ -1,7 +1,7 @@
 scenario_type: PLATOON_TOLL_GATE
 platoon_toll_gate_scenario_config: {
   max_stop_deceleration: 2.0
-  stop_distance: 0.0
+  stop_distance: -1.5
   target_creep_speed: 1.0
 }
 

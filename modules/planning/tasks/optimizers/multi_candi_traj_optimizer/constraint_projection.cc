@@ -276,7 +276,7 @@ bool ConstraintProjection::ProjectObstacles(
   if (ego_speed <= v_low) {
     lat_safety_margin = base_lat_margin;
   } else if (ego_speed >= v_high) {
-    lat_safety_margin = base_lat_margin + 0.3;
+    lat_safety_margin = base_lat_margin + 0.4;
   } else {
     lat_safety_margin = base_lat_margin + (ego_speed - v_low) / (v_high - v_low) * 0.3;
   }

@@ -127,8 +127,7 @@ int TollGateStopStage::BuildStopDecisionConstantDecel(
       reference_line_info->truck_state().tractor_state().linear_velocity();
   const double ego_front_edge_s =
       reference_line_info->tractor_sl_boundary().end_s();
-  const double stop_distance =
-      scenario_config_->platoon_toll_gate_scenario_config().stop_distance();
+  const double stop_distance = 0.0;
 
   bool stop_fence_exist = false;
   double stop_line_s;
@@ -273,7 +272,9 @@ int TollGateStopStage::BuildStopDecisionTollGateStop(
       "8700000" + reference_line_info->reference_line().id();
   const double stop_wall_length = 0.5;
   const double stop_wall_width = 12.0;
-  double stop_distance = stop_wall_length / 2;
+  double stop_distance =
+      stop_wall_length / 2 +
+      scenario_config_->platoon_toll_gate_scenario_config().stop_distance();
   ADEBUG << "Create stop wall for toll gate, stop_line_s: " << stop_line_s
          << ", stop_distance: " << stop_distance;
   const auto* obstacle =

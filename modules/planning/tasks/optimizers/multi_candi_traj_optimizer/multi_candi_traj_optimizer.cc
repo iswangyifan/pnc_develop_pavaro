@@ -1250,14 +1250,38 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
     // double last_steer = std::atan(planning_start_point_.path_point().kappa() *
     //                               truck_config_.tractor_config().wheel_base());
 
+    // The reference line is only as long as the upstream path (often < horizon
+    // * time_step * v). Once the forward simulation drives the ego past the end
+    // of the reference line, Pure Pursuit has no point ahead to track and would
+    // curl the trajectory back toward the last reference point, fabricating a
+    // spurious high-speed sharp turn that forces the downstream solver to brake
+    // hard. Detect that crossing geometrically and, beyond it, freeze the
+    // heading (steer = 0) so the padded tail extrapolates straight along the
+    // reference line's end heading instead.
+    const pnc::PathPoint& ref_end = target_path.back();
+    const double end_dir_x = std::cos(ref_end.theta());
+    const double end_dir_y = std::sin(ref_end.theta());
+
     std::vector<State> projected_traj;
     projected_traj.reserve(ref_traj.size());
     State current = ref_traj[0];
     projected_traj.push_back(current);
 
     for (size_t k = 0; k < ref_controls.size(); ++k) {
+      // Signed longitudinal distance of the ego beyond the reference line end,
+      // measured along the end heading (>= 0 means the ego has passed the end).
+      const double s_past_end = (current(0) - ref_end.x()) * end_dir_x +
+                                (current(1) - ref_end.y()) * end_dir_y;
+
       double steer_angle = 0.0;
-      controllers.pp.ComputeControlCommand(target_path, current, &steer_angle);
+      if (s_past_end < 0.0) {
+        // Still on the reference line: follow it with Pure Pursuit.
+        controllers.pp.ComputeControlCommand(target_path, current,
+                                             &steer_angle);
+      } else {
+        // Past the end: freeze heading and extrapolate straight (steer = 0).
+        steer_angle = 0.0;
+      }
       // LimitLateralControl(dt, current(3), last_steer, &steer_angle);
 
       const double a_k = ref_controls[k](0);
