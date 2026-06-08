@@ -725,12 +725,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   ADEBUG << "last_stop_flag_: " << last_stop_flag_;
 
 
-  // 13. set control command for real vehicle
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
-      local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
-    wheel_torque_cmd =
-        local_view.chassis_info->throttle_info().motor_torque_actual();
-  }
+  // // 13. set control command for real vehicle
+  // if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
+  //     local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
+  //   wheel_torque_cmd =
+  //       local_view.chassis_info->throttle_info().motor_torque_actual();
+  // }
 
   // 14. limit max_wheel_torque
   double veh_max_drv_tq =

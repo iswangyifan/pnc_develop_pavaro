@@ -358,10 +358,10 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                            max_steer_degree_);  // rad
   ADEBUG << "steer_angle after physics limit: " << steer_angle * steer_ratio_ * 180 / M_PI << " deg.";
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
-      local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
-    steer_angle = real_steer_angel_limit;
-  }
+  // if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
+  //     local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
+  //   steer_angle = real_steer_angel_limit;
+  // }
 
   // 7. final steer command
   double steering_angle_command =
