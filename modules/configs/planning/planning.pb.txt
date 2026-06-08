@@ -442,20 +442,20 @@ default_task_config: {
 default_task_config: {
   task_type: MULTI_CANDI_TRAJ_OPTIMIZER
   multi_candi_traj_optimizer_config {
-    enabled: true
+    enabled: false
     time_step: 0.1
     horizon: 80
     trajectory_weights {
       x: 0.1
       y: 0.1
       theta: 0.0
-      vel: 100.0
+      vel: 1.0
       acc: 0.5
       steer: 500.0
       x_terminal: 0.1
       y_terminal: 0.1
       theta_terminal: 0.0
-      vel_terminal: 100.0
+      vel_terminal: 1.0
       delta_acc: 5.0
       delta_steer: 1500.0
     }

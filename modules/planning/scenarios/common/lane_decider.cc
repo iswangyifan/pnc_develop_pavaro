@@ -187,7 +187,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           prioritize_follow_leader_, &reference_line_infos_priority);
     } else {
       ADEBUG << "lane changing ......";
-      if (!CheckSpaceByDirection(frame)) {
+      if (!CheckFollowLeaderTrajSafety(frame)) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                      cur_reference_line_info_->reference_line().id());
         last_lane_change_status_ = LaneChangeStatus::LANE_CHANGE;
@@ -2036,7 +2036,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
-    if (obstacle->is_static()) {
+    if (obstacle->is_static() || obstacle->is_occ()) {
       ego_back_end_s =
           cur_reference_line_info_->tractor_sl_boundary().start_s();
     }
@@ -2096,7 +2096,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
-    if (obstacle->is_static()) {
+    if (obstacle->is_static() || obstacle->is_occ()) {
       continue;
     }
     if (obst_sl_boundary.start_s() > ego_front_end_s ||
@@ -2160,7 +2160,7 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
                              ? pnc::TruckHelper::TractorTrailerBox(ego_pt)
                              : pnc::TruckHelper::TractorBox(ego_pt);
     for (const auto obstacle : obstacles) {
-      if (obstacle->is_static()) {
+      if (obstacle->is_static() || obstacle->is_occ()) {
         continue;
       }
       pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(t);
@@ -2291,6 +2291,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
+      stage_type == pnc::StageType::TOLL_GATE_CREEP_STAGE ||
+      stage_type == pnc::StageType::TOLL_GATE_STOP_STAGE ||
       CheckCurReferencelineShort()) {
     prioritize_follow_leader_ = true;
   } else {

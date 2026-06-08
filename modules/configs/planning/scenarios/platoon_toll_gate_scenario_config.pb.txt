@@ -25,6 +25,13 @@ stage_config: {
       enabled: true
     }
   }
+
+  task_config: {
+    task_type: MULTI_CANDI_TRAJ_OPTIMIZER
+    multi_candi_traj_optimizer_config {
+      enabled: false
+    }
+  }
 }
 
 stage_config: {
@@ -42,6 +49,13 @@ stage_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {
       enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: MULTI_CANDI_TRAJ_OPTIMIZER
+    multi_candi_traj_optimizer_config {
+      enabled: false
     }
   }
 }
