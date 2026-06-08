@@ -49,6 +49,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
   const bool estop_control =
       injector_->estop() || keep_lateral_control_with_brake_estop;
   if (estop_control) {
+    ADEBUG << "estop_control, hnp_status: " << local_view.hnp_status->status();
     if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
         local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
       if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
