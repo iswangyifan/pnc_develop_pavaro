@@ -98,14 +98,6 @@ void GearBoxInfoConversion(
     const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg_ptr,
     GearBoxInfo* const proto_ptr) {
   HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
-
-  if (msg_ptr->gearbox_command() < 0 || msg_ptr->gearbox_command() > 4) {
-    AERROR << "msg_ptr->gearbox_command is out of range!";
-  } else {
-    proto_ptr->set_gearbox_command(
-        static_cast<GearPosition>(msg_ptr->gearbox_command()));
-  }
-
   if (msg_ptr->gearbox_actual() < 0 || msg_ptr->gearbox_actual() > 4) {
     AERROR << "msg_ptr->gearbox_actual is out of range!";
   } else {

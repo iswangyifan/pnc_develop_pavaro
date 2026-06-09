@@ -5,6 +5,11 @@ component {
     class_name : "PlanningNode"
     config : "conf/pnc/"
     log {
+        name : "pnc"
+        level : INFO
+        filesink : true
+    }
+    log {
         name : "planning"
         level : INFO
         filesink : true

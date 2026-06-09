@@ -297,7 +297,7 @@ bool DebugTool::Init(const std::string& mode) {
       clock_thread.detach();
     }
 
-    AINFO << "debug_tool Node Created!";
+    MLOG(DEBUG_TOOL, INFO) << "debug_tool Node Created!";
     return true;
 }
 void DebugTool::InitParam() {
@@ -318,7 +318,7 @@ void DebugTool::InitParam() {
   deepway::simulator::SimulatorConfig config;
   bool res = module_loader.ReadConfig(config_path.c_str(), &config);
   if (!res) {
-    AERROR << "read pnc planning config error." << config_path;
+    MLOG(DEBUG_TOOL, ERROR) << "read pnc planning config error." << config_path;
     return;
   }
   FLAGS_use_utm_coordinate = false;
@@ -339,7 +339,7 @@ void DebugTool::InitParam() {
   gflag_config_file_path = _node->config() + config.gflag_config_file_path();
   use_rviz_sh_ = config.use_rviz_sh();
   bool use_sim_time = config.use_sim_time();
-  AINFO << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
+  MLOG(DEBUG_TOOL, INFO) << "truck_config_file: " << truck_config_file << ", gflag_config_file_path: "
     << gflag_config_file_path << ", publish_clock_: " << publish_clock_
     << ", control_mode_: " << control_mode_ << ", use_rviz_sh: "
     << use_rviz_sh_ << ", use sim time: " << use_sim_time;
@@ -382,7 +382,7 @@ void DebugTool::InitParam() {
 void DebugTool::SimCmdCallback(
     const std::shared_ptr<geometry_msgs::msg::PoseWithCovarianceStamped>& msg) {
   if (msg->header().frame_id() == "planning_chart") {
-    ADEBUG << "Receive SimCmd msg: " << msg->header().frame_id() << "  "
+    MLOG(DEBUG_TOOL, DEBUG) << "Receive SimCmd msg: " << msg->header().frame_id() << "  "
            << msg->pose().covariance(0);
     if (msg->pose().covariance(0) > 0) {
       open_debug = true;
@@ -390,11 +390,11 @@ void DebugTool::SimCmdCallback(
       open_debug = false;
     }
   } else if (msg->header().frame_id() == "change_sim_rate") {
-    ADEBUG << "Receive SimCmd msg: " << msg->header().frame_id()
+    MLOG(DEBUG_TOOL, DEBUG) << "Receive SimCmd msg: " << msg->header().frame_id()
            << "  sim_rate:" << msg->pose().covariance(0);
     sim_rate_ = msg->pose().covariance(0);
   } else if (msg->header().frame_id() == "vld") {
-    ADEBUG << "Receive SimCmd msg: " << msg->header().frame_id()
+    MLOG(DEBUG_TOOL, DEBUG) << "Receive SimCmd msg: " << msg->header().frame_id()
            << "  use_vld:" << msg->pose().covariance(0);
     if (msg->pose().covariance(0) > 0) {
       use_vld_ = true;
@@ -1455,7 +1455,7 @@ void DebugTool::VldCallback(
   }
 
   for (const auto& laneline : msg->lanelines) {
-    ADEBUG << "laneline id: " << laneline.id;
+    MLOG(DEBUG_TOOL, DEBUG) << "laneline id: " << laneline.id;
 
     std::vector<deepway::pnc::Vec2d> points;
     for (const auto& point : laneline.line3d[0].points) {
@@ -1472,7 +1472,7 @@ void DebugTool::VldCallback(
     }
 
     // 实线: 1、3、5、7，虚线: 2、4、6、8，路沿: 9
-    ADEBUG << "line3d type: " << laneline.line3d[0].type.laneline_type;
+    MLOG(DEBUG_TOOL, DEBUG) << "line3d type: " << laneline.line3d[0].type.laneline_type;
     if (laneline.line3d[0].type.laneline_type == 1 ||
         laneline.line3d[0].type.laneline_type == 3 ||
         laneline.line3d[0].type.laneline_type == 5 ||
@@ -1936,7 +1936,7 @@ void DebugTool::PRLsCallback(
     ref_marker.mutable_color()->set_g(1.0);
     ref_marker.mutable_color()->set_b(0.0);
     ref_marker.mutable_color()->set_a(0.3f);
-    ADEBUG << "PRL type: " << iter.type();
+    MLOG(DEBUG_TOOL, DEBUG) << "PRL type: " << iter.type();
     if (iter.type() ==
         perception_em_msgs::msg::PredictionReferenceLine::LEAD_VEHICLE) {
       ref_marker.mutable_scale()->set_x(0.3f);
@@ -2041,7 +2041,7 @@ void DebugTool::PRLsCallback(
     // debug_marker.markers.push_back(arrow_marker);
   }
 
-  ADEBUG << "PRLs to rviz!";
+  MLOG(DEBUG_TOOL, DEBUG) << "PRLs to rviz!";
   pub_prediction_debug_marker_->Publish(debug_marker);
 }
 // prls
@@ -2288,7 +2288,7 @@ void DebugTool::PredictionLeadVehicleCallback(
   }
   tractor_marker.mutable_pose()->mutable_position()->set_x(tractor_box_center_x - x_1_);
   tractor_marker.mutable_pose()->mutable_position()->set_y(tractor_box_center_y - y_1_);
-  // AERROR << "lead vehicle pose: " << (tractor_box_center_x - x_1_) << ", " << (tractor_box_center_y - y_1_);
+  // MLOG(DEBUG_TOOL, ERROR) << "lead vehicle pose: " << (tractor_box_center_x - x_1_) << ", " << (tractor_box_center_y - y_1_);
   tractor_marker.mutable_pose()->mutable_position()->set_z(0.0);
   Quaternion temp_qua;
 
@@ -2877,7 +2877,7 @@ void DebugTool::MarkerTimerCallback() {
   }
   tractor_marker.mutable_pose()->mutable_position()->set_x(tractor_box_center_x - x_1_);
   tractor_marker.mutable_pose()->mutable_position()->set_y(tractor_box_center_y - y_1_);
-  // AERROR << "ego pose: " << (tractor_box_center_x - x_1_) << ", " << (tractor_box_center_y - y_1_);
+  // MLOG(DEBUG_TOOL, ERROR) << "ego pose: " << (tractor_box_center_x - x_1_) << ", " << (tractor_box_center_y - y_1_);
   tractor_marker.mutable_pose()->mutable_position()->set_z(0.0);
   Quaternion temp_qua;
 
@@ -3033,7 +3033,7 @@ void DebugTool::PublishPlanningDebugInfo() {
     geometry_msgs::msg::Point* point = traj_marker.add_points();
     point->set_x(planning_traj_->trajectory_point(i).path_point().x() - x_1_);
     point->set_y(planning_traj_->trajectory_point(i).path_point().y() - y_1_);
-    // AERROR << "planning traj: " << point->x() << ", " << point->y();
+    // MLOG(DEBUG_TOOL, ERROR) << "planning traj: " << point->x() << ", " << point->y();
     //traj_marker.points.emplace_back(std::move(point));
     std_msgs::msg::ColorRGBA* color = traj_marker.add_colors();
     static const double max_v_threshold = 28.0;
@@ -4598,7 +4598,7 @@ void DebugTool::SafetyControlInfoCallback(const std::shared_ptr<safety_msgs::msg
     *safety_command_ = *msg;
   }
  
-  AINFO << "SafetyControlInfoCallback. ";
+  MLOG(DEBUG_TOOL, INFO) << "SafetyControlInfoCallback. ";
   PublishSafetyControlOverlayText();
 }
 
@@ -4610,7 +4610,7 @@ void DebugTool::SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg
     *safety_monitor_ = *msg;
   }
 
-  AINFO << "SafetyMonitorInfoCallback. ";
+  MLOG(DEBUG_TOOL, INFO) << "SafetyMonitorInfoCallback. ";
   PublishSafetyMonitorOverlayText();
 
 }
@@ -4718,7 +4718,7 @@ void DebugTool::OccInfoCallback(
     *occ_detection_ = *msg;
   }
  
-  AINFO << "OccInfoCallback. ";
+  MLOG(DEBUG_TOOL, INFO) << "OccInfoCallback. ";
   PublishOccPointClouds();
 }
 
@@ -4761,7 +4761,7 @@ void DebugTool::PublishOccPointClouds() {
     debug_marker->add_markers()->CopyFrom(occ_marker);
   }
 
-  AINFO << "pub occ points.";
+  MLOG(DEBUG_TOOL, INFO) << "pub occ points.";
   occ_marker_pub_->Publish(debug_marker);
 }
 
