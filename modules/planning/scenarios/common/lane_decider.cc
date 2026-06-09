@@ -2032,7 +2032,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
         cur_reference_line_info_->trailer_sl_boundary().start_s();
   }
 
-  double lateral_buffer = 4.0;
+  double lateral_buffer = 3.75;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
@@ -2092,7 +2092,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
         cur_reference_line_info_->trailer_sl_boundary().start_s() - lon_buffer;
   }
 
-  double lateral_buffer = 4.0;
+  double lateral_buffer = 3.75;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
