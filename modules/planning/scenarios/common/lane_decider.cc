@@ -2035,8 +2035,11 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
   double lateral_buffer = 3.75;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
+    if (obstacle->is_occ()) {
+      continue;
+    }
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
-    if (obstacle->is_static() || obstacle->is_occ()) {
+    if (obstacle->is_static()) {
       ego_back_end_s =
           cur_reference_line_info_->tractor_sl_boundary().start_s();
     }
@@ -2095,9 +2098,13 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
   double lateral_buffer = 3.75;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
-    SLBoundary obst_sl_boundary = obstacle->sl_boundary();
-    if (obstacle->is_static() || obstacle->is_occ()) {
+    if (obstacle->is_occ()) {
       continue;
+    }
+    SLBoundary obst_sl_boundary = obstacle->sl_boundary();
+    if (obstacle->is_static()) {
+      ego_back_end_s =
+          cur_reference_line_info_->tractor_sl_boundary().start_s();
     }
     if (obst_sl_boundary.start_s() > ego_front_end_s ||
         obst_sl_boundary.end_s() < ego_back_end_s) {
@@ -3135,8 +3142,8 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   lane_change_status->set_prepare_acceleration((feasible_state).at(0));
   lane_change_status->set_prepare_speed((feasible_state).at(1));
   lane_change_status->set_prepare_time((feasible_state).at(2));
-  if (!config_.enable_lane_change_speed_decider() || is_on_highway_) {
-    ADEBUG << "lane_change_speed_decider is disabled or is_on_highway_";
+  if (!config_.enable_lane_change_speed_decider()) {
+    ADEBUG << "lane_change_speed_decider is disabled";
     return false;
   }
 

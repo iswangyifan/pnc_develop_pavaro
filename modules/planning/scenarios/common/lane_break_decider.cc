@@ -52,7 +52,11 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     return false;
   }
   // 1. ego car stop flag
-  constexpr double ego_stop_speed_thres = 0.5;
+  double ego_stop_speed_thres = 0.5;
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    ego_stop_speed_thres = 0.1;
+  }
   bool ego_is_stop = pnc::TruckStateProvider::speed() < ego_stop_speed_thres;
   // get obstacle vector
   auto obstacles = 
