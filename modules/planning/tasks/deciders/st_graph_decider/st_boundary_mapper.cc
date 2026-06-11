@@ -117,8 +117,15 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
            << " , prediction trajectory size is: "
            << obstacle_ptr->trajectory().trajectory_point_size();
     
-    if (obstacle_ptr->is_occ()) {
-      continue;
+    if (FLAGS_enable_occ_in_speed_planning) {
+      if (obstacle_ptr->is_occ() &&
+          obstacle_ptr->speed() >= FLAGS_speed_using_occ_in_speed_planning) {
+        continue;
+      }
+    } else {
+      if (obstacle_ptr->is_occ()) {
+        continue;
+      }
     }
 
     // oncoming obst
@@ -350,7 +357,7 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
          << obs_sl_point.s() << ", " 
          << init_s_frenet_point;
          
-  if (!obstacle.HasTrajectory() && obstacle.is_static()) {
+  if (!obstacle.HasTrajectory() && obstacle.is_static() && !obstacle.is_lead_vehicle()) {
     ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
     if (obs_sl_point.s() < init_s_frenet_point ) {
       ADEBUG << "obstacle trajectory point is out of range";
@@ -417,7 +424,42 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
       upper_st_points->emplace_back(upper_s, traj_point_time);
     }
   } else {
-    pnc::Trajectory obs_trajectory = obstacle.trajectory();
+    pnc::Trajectory obs_trajectory;
+    if (!obstacle.is_occ()) {
+      obs_trajectory = obstacle.trajectory();
+    } else {
+      double x0 = obstacle.perception_obstacle().position().x();
+      double y0 = obstacle.perception_obstacle().position().y();
+      // double theta = obstacle.perception_obstacle().heading();
+      double theta = 0.0;
+      double v0 = obstacle.speed();
+      double a = obstacle.acceleration();
+      ADEBUG << "is_lead_vehicle=" << obstacle.is_lead_vehicle() << ", x=" << x0
+            << ", y=" << y0 << ", theta=" << theta * 57.3 << ", v=" << v0
+            << ", a=" << a;
+
+      const double kDeltaT = 0.1;
+      double time_length = obstacle.is_lead_vehicle() ? 8.0 : 3.0;
+      int n_steps = static_cast<int>(time_length / kDeltaT); 
+      for (int i = 1.0; i < n_steps; ++i) {
+        double t = i * kDeltaT;
+        double v = v0 + a * t;
+        double s = v0 * t + 0.5 * a * t * t;
+        double x = x0 + s * std::cos(theta);
+        double y = y0 + s * std::sin(theta);
+        pnc::TrajectoryPoint point;
+        point.mutable_path_point()->set_x(x);
+        point.mutable_path_point()->set_y(y);
+        point.mutable_path_point()->set_theta(theta);
+        point.set_v(v);
+        point.set_a(a);
+        point.set_relative_time(t);
+        auto tem_pt = obs_trajectory.add_trajectory_point();
+        *tem_pt = point;
+        ADEBUG << ", x=" << x << ", y=" << y << ", theta=" << theta * 57.3
+               << ", v=" << v;
+      }
+    }
     for (int i = 0; i < obs_trajectory.trajectory_point_size(); ++i) {
       const auto& obs_trajectory_point = obs_trajectory.trajectory_point(i);
       double traj_point_time = obs_trajectory_point.relative_time();

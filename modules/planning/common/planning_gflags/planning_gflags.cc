@@ -245,5 +245,9 @@ DEFINE_uint64(speed_control_horizon, 10, "speed control horizon");
 // 急刹安全距离增加
 DEFINE_double(test_emergency_brake_safe_distance, 0.0, "test the safe distance of emergency brake ");
 
+// 速度规划开启occ
+DEFINE_bool(enable_occ_in_speed_planning, false, "enable occ in speed planning");
+DEFINE_double(speed_using_occ_in_speed_planning, 8.33, "speed using occ in speed planning");
+
 }  // namespace planning
 } // namesapce deepway
