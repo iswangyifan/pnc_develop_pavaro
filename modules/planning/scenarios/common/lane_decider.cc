@@ -2314,6 +2314,26 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
          << ", leader_lane_id_before_lane_change: "
          << leader_lane_id_before_lane_change
          << ", ego_lane_id: " << ego_lane_id;
+  
+  ADEBUG << "IsOverlap: " << RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, leader_lane_id)
+         << ", hasOverlap: " << RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s())
+         << ", overlapType: " << static_cast<int>(RoadTopologyHelper::Instance()->OverlapType(leader_lane_id, ego_lane_id));
+  if (stage_type == pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE &&
+      RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s())) {
+    if (RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id,
+                                                  leader_lane_id)) {
+      auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(
+          leader_lane_id, ego_lane_id);
+      if (overlap_type == OverlapInfo::Type::kSplit) {
+        prioritize_follow_leader_ = true;
+        ADEBUG << "leader is in split lane, prioritize follow leader";
+      }
+    } else if (leader_lane_id == ego_lane_id) {
+      prioritize_follow_leader_ = true;
+      ADEBUG << "leader is in same lane, prioritize follow leader";
+    }
+  }
+
   pnc::LaneOrder ego_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
   pnc::LaneOrder leader_lane_order = ego_lane_order;
