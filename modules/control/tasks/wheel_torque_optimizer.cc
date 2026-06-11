@@ -928,9 +928,10 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     VectorXd in_torque_divided_mass_radius(1);
     in_velocity << pnc::TruckStateProvider::speed();
     double one_divided_m_r = 1 / (injector_->vehicle_mass() * r);
-    double in_torque = pnc::TruckStateProvider::speed() >= 3.5 / 3.6
-                           ? T_m
-                           : T_m - F_i * r - F_b * r;
+    double in_torque =
+        pnc::TruckStateProvider::speed() <= 3.0 / 3.6 && acceleration_cmd >= 0
+            ? T_m - F_i * r - F_b * r
+            : T_m;
     in_torque_divided_mass_radius << in_torque * one_divided_m_r;
     double out_F_divided_m = torque_kalman_filter_.Update(
         in_velocity, in_torque_divided_mass_radius);
