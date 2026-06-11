@@ -260,6 +260,8 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
   }
 
   // leading vehicle
+  double lead_vehicle_min_s = std::numeric_limits<double>::max();
+  double lead_vehicle_max_s = std::numeric_limits<double>::max();
   if (LeadVehicle::Instance()->is_valided()) {
     auto mutable_obstacle = LeadVehicle::Instance()->obstacle_ptr();
     const auto& st_boundary = mutable_obstacle->st_boundary();
@@ -292,7 +294,11 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
 
     // ADEBUG << "st_boundary id: " << st_boundary.id()
     //        << " boundary_type is: " << st_boundary.boundary_type();
-    ADEBUG << "lead_vehicle_min_s: " << st_boundary.min_s();
+    lead_vehicle_min_s = st_boundary.min_s();
+    lead_vehicle_max_s =
+        st_boundary.min_s() + mutable_obstacle->perception_obstacle().length();
+    ADEBUG << "lead_vehicle_min_s, lead_vehicle_max_s: " << lead_vehicle_min_s
+           << ", " << lead_vehicle_max_s;
   }
 
   pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(), 
@@ -315,7 +321,9 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
   }
 
   double lead_vehicle_end_s = platoon_leader_sl_boundary.end_s() - truck_sl.s();
-  ADEBUG << "lead_vehicle_end_s: " << lead_vehicle_end_s;
+  double lead_vehicle_start_s = platoon_leader_sl_boundary.start_s() - truck_sl.s();
+  ADEBUG << "lead_vehicle_start_s ,lead_vehicle_end_s: " << lead_vehicle_start_s
+         << ", " << lead_vehicle_end_s;
 
   // em obstacle
   PathDecision* path_decision = reference_line_info_->path_decision();
@@ -337,10 +345,25 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     //   is_overlap_with_platoon_leader = false;
     // }
 
+    if (FLAGS_enable_occ_in_speed_planning) {
+      if (obstacle->is_occ() &&
+          obstacle->speed() >= FLAGS_speed_using_occ_in_speed_planning) {
+        ADEBUG << "id " << obstacle->id() << ", v " << obstacle->speed()
+               << ", obstacle is occ, ignore";
+        continue;
+      }
+    } else {
+      if (obstacle->is_occ()) {
+        ADEBUG << "id " << obstacle->id() << ", obstacle is occ, ignore";
+        continue;
+      }
+    }
+
+    double lead_vehicle_s = lead_vehicle_min_s;
     if (obstacle->is_occ()) {
-      ADEBUG << "id " << obstacle->id()
-             << ", obstacle is occ, ignore";
-      continue;
+      lead_vehicle_s = lead_vehicle_min_s;
+    } else {
+      lead_vehicle_s = lead_vehicle_max_s;
     }
 
     if (st_boundary.IsEmpty() || st_boundary.max_s() < 0.0 ||
@@ -361,7 +384,7 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
         internal_->planning_status().scenario_status().stage_type() ==
             pnc::StageType::PLATOON_FOLLOW_STAGE &&
         // is_overlap_with_platoon_leader &&
-        st_boundary.min_s() > lead_vehicle_end_s) {
+        st_boundary.min_s() > lead_vehicle_s) {
       ADEBUG << "id " << obstacle->id()
              << ", min_s greater than lead vehicle, ignore";
       continue;

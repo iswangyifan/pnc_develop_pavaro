@@ -172,6 +172,10 @@ DECLARE_uint64(speed_control_horizon);
 // 急刹安全距离增加
 DECLARE_double(test_emergency_brake_safe_distance);
 
+// 速度规划开启occ
+DECLARE_bool(enable_occ_in_speed_planning);
+DECLARE_double(speed_using_occ_in_speed_planning);
+
 } // namespace planning
 } // namesapce deepway
 
