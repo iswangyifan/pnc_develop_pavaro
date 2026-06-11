@@ -39,7 +39,12 @@ bool LaneFollowScenario::Reset() {
   }
 
   for (auto* task : task_list_) {
-    task->Reset();
+    if (task) {
+      task->Reset();
+    } else {
+      AERROR << "task is nullptr!!!";
+      return false;
+    }
     // ADEBUG << "current task: " << task->name() << "reset. ";
   }
   return true;
