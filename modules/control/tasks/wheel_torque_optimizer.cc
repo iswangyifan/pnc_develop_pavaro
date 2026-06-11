@@ -604,8 +604,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
 
     // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
-    if (pnc::TruckStateProvider::speed() <= 10.0 / 3.6) {
+    if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+      if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
+        brake_acceleration_cmd += -0.5;
+      }
       wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
       if (brake_acceleration_cmd == 0.0) {
         use_ebs_brake = false;
@@ -706,6 +709,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
     wheel_torque_cmd =
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
+  }
+  if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
+    wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
   }
 
   if (last_stop_flag_ == 1 && trajectory_message_->replan_reason() != "lane_break") {
@@ -902,34 +908,46 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
   // kalman filter
   double force_resistance_kalman = force_resistance;
-  if (!is_torque_observer_initialized_ || flag_use_ebs_brake_ || is_in_lane_break_hold_mode_) {
+  double pitch =
+      pnc::Clamp(pnc::TruckStateProvider::pitch(), -3.0 / 57.3, 3.0 / 57.3);
+  double F_i =
+      injector_->vehicle_mass() * GRA_ACC * pitch;
+  double F_b = injector_->vehicle_mass() * previous_brake_acceleration_cmd_;
+  double T_m = local_view.chassis_info->throttle_info().motor_torque_actual();
+  double r = truck_param_.wheel_rolling_radius();
+  if (pnc::TruckStateProvider::speed() <= 0.3) {
+    T_m = std::max(T_m, 0.0);
+  }
+  bool is_stop = previous_brake_acceleration_cmd_ == -2 && pre_acceleration_cmd_ == -2;
+
+  if (!is_torque_observer_initialized_ || trajectory_message_->is_replan() || is_stop) {
     torque_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
     is_torque_observer_initialized_ = true;
   } else {
     VectorXd in_velocity(1);
     VectorXd in_torque_divided_mass_radius(1);
     in_velocity << pnc::TruckStateProvider::speed();
-    in_torque_divided_mass_radius
-        << local_view.chassis_info->throttle_info().motor_torque_actual() /
-               (injector_->vehicle_mass() *
-                truck_param_.wheel_rolling_radius());
-    double out_F_divided_m =
-        torque_kalman_filter_.Update(in_velocity,
-                                                in_torque_divided_mass_radius);
+    double one_divided_m_r = 1 / (injector_->vehicle_mass() * r);
+    double in_torque = pnc::TruckStateProvider::speed() >= 3.5 / 3.6
+                           ? T_m
+                           : T_m - F_i * r - F_b * r;
+    in_torque_divided_mass_radius << in_torque * one_divided_m_r;
+    double out_F_divided_m = torque_kalman_filter_.Update(
+        in_velocity, in_torque_divided_mass_radius);
     force_resistance_kalman = out_F_divided_m * injector_->vehicle_mass();
     double force_resistance_kalman_limit = 1e6;
     force_resistance_kalman =
         pnc::Clamp(force_resistance_kalman, -force_resistance_kalman_limit,
                    force_resistance_kalman_limit);
   }
+  ADEBUG << "F_m, F_i, F_b: " << T_m / r << ", " << F_i << ", " << F_b;
   ADEBUG << "force_resistance_kalman, force_resistance: "
          << force_resistance_kalman << " N" << ", " << force_resistance << "N";
 
   // output
   double force_inertial = vehicle_mass * acceleration_cmd;
   ADEBUG << "force_inertial: " << force_inertial;
-  double wheel_torque =
-      (force_resistance_kalman + force_inertial) * truck_param_.wheel_rolling_radius();
+  double wheel_torque = (force_resistance_kalman + force_inertial) * r;
 
 
   return wheel_torque;
@@ -953,6 +971,7 @@ void WheelTorqueOptimizer::Reset() {
   full_stop_ = false;
   InitKalmanFilter();
   acceleration_filter_.Reset();
+  is_torque_observer_initialized_ = false;
   if (config_.enable_acceleration_mean_filter()) {
       acceleration_mean_filter_.Clear();
       ADEBUG << "clear acceleration_mean_filter_";
