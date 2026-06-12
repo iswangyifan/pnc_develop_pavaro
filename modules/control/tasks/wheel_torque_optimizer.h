@@ -94,6 +94,8 @@ class WheelTorqueOptimizer : public Task {
   bool is_in_lane_break_hold_mode_ = false;
 
   pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
+
+  bool flag_use_negative_torque_ = true;
 };
 
 }  // namespace control
