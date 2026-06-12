@@ -140,8 +140,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
-      if (CheckSpaceByDirection(frame) &&
-          CheckLateralSpaceByCurRefLine()) {
+      if ((CheckSpaceByDirection(frame) && CheckLateralSpaceByCurRefLine()) ||
+          (CheckCurReferencelineShort() && prioritize_follow_leader_)) {
         space_satisfied_counter_++;
       } else {
         SelectSpaceByDirection(frame);
