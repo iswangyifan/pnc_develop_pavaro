@@ -5,6 +5,7 @@
 
 #include "planning_debug_tool.h"
 
+#include <Eigen/Core> 
 #include "planning/common/alarm.h"
 #include "simulator/common/color_bar.h"
 #include "simulator/common/line_marker/line_marker.h"
@@ -270,14 +271,14 @@ bool DebugTool::Init(const std::string& mode) {
     sensorparam_sub_ = _node->CreateSubscriber<calibration_msgs::msg::TransForms>(
         "/sensorparam",
         std::bind(&DebugTool::SensorparamCallback, this, std::placeholders::_1));
-/*
+
     occ_cluster_sub_ = _node->CreateSubscriber<planning_msgs::msg::OccCluster>(
             "/pnc/occ_cluster",
             std::bind(&DebugTool::OccClusterCallback, this, std::placeholders::_1));
     origin_occ_cluster_sub_ = _node->CreateSubscriber<planning_msgs::msg::OccCluster>(
             "/origin/pnc/occ_cluster",
             std::bind(&DebugTool::OriginOccClusterCallback, this, std::placeholders::_1));
-*/
+
     auto timer_task = ::apollo::os::computing::Timer::Instance()->AddTask(
           [this] {this->MarkerTimerCallback();}, _node, std::chrono::milliseconds(20));
     if (timer_task != nullptr) {
@@ -694,7 +695,6 @@ void DebugTool::NNLodCallback(
   nn_lod_marker_pub_->Publish(marker_array);
 }
 
-/*
 void DebugTool::OccClusterCallback(
     const std::shared_ptr<planning_msgs::msg::OccCluster>& msg) {
   auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
@@ -887,7 +887,7 @@ void DebugTool::OriginOccClusterCallback(
   }
   origin_occ_cluster_maker_pub_->Publish(marker_array);
 }
-*/
+
 void DebugTool::ClearTimeOutTopicShow() {
   double now = pnc::Time::NowInSeconds();
   if (now - last_planning_timestamp_.load(std::memory_order_relaxed) > 0.5) {

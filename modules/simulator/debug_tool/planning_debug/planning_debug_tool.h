@@ -44,7 +44,7 @@
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
-//#include "planning_msgs/proto/OccCluster.pb.h"
+#include "planning_msgs/proto/OccCluster.pb.h"
 #include "control_msgs/proto/Control.pb.h"
 #include "control_msgs/proto/ControlDebug.pb.h"
 #include "perception_em_msgs/proto/PredictionReferenceLines.pb.h"
@@ -224,16 +224,16 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   void SensorparamCallback(
       const std::shared_ptr<calibration_msgs::msg::TransForms>& msg);
-  //void OccClusterCallback(
-  //    const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
+  void OccClusterCallback(
+      const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
   void EmInnerObstaclesCallback(
       const std::shared_ptr<perception_em_msgs::msg::SensorFrameMessage>& msg);
   void NNLodCallback(
       const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
   void NNFuodCallback(
       const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
-  //void OriginOccClusterCallback(
-  //    const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
+  void OriginOccClusterCallback(
+      const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
   std::string ToLineTypeKeyWord(const uint val);
@@ -334,7 +334,7 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> origin_ref_lines_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> occ_info_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<calibration_msgs::msg::TransForms>> sensorparam_sub_;
-  //std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::OccCluster>> occ_cluster_sub_, origin_occ_cluster_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::OccCluster>> occ_cluster_sub_, origin_occ_cluster_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::SensorFrameMessage>> em_iner_obs_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> nn_lod_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> nn_fuod_sub_;
