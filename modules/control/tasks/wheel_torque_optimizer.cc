@@ -578,6 +578,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     // ADEBUG << "station_error, path_remain_: " << station_error << ", "
     //        << path_remain_;
 
+    // 是否使用负扭矩
+    if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
+      flag_use_negative_torque_ = false;
+    } else if (pnc::TruckStateProvider::speed() >= 5.0 / 3.6) {
+      flag_use_negative_torque_ = true;
+    }
+    ADEBUG << "flag_use_negative_torque: " << flag_use_negative_torque_;
+
     // 使用EBS制动
     static bool ebs_brake_was_active = false;
     static double ebs_active_time = 0.0;
@@ -604,7 +612,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
 
     // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
-    if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
+    if (!flag_use_negative_torque_) {
       brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
       if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
         brake_acceleration_cmd += -0.5;
@@ -710,7 +718,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd =
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
   }
-  if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
+
+  if (!flag_use_negative_torque_) {
     wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
   }
 
@@ -940,6 +949,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     force_resistance_kalman =
         pnc::Clamp(force_resistance_kalman, -force_resistance_kalman_limit,
                    force_resistance_kalman_limit);
+    ADEBUG << "v, a_cmd: " << pnc::TruckStateProvider::speed() << ", "
+           << acceleration_cmd;
   }
   ADEBUG << "F_m, F_i, F_b: " << T_m / r << ", " << F_i << ", " << F_b;
   ADEBUG << "force_resistance_kalman, force_resistance: "
@@ -947,7 +958,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
   // output
   double force_inertial = vehicle_mass * acceleration_cmd;
-  ADEBUG << "force_inertial: " << force_inertial;
+  ADEBUG << "force_inertial: " << force_inertial << "N";
   double wheel_torque = (force_resistance_kalman + force_inertial) * r;
 
 
