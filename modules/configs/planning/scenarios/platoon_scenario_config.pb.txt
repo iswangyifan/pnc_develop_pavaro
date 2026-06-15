@@ -329,8 +329,8 @@ stage_config: {
     reference_line_short_for_lane_change_thr: 120.0
     min_obst_dist_front_ego_lane: 20.0
     space_time_headway_prepare: {
-      highway: 1.0
-      city: 0.8
+      highway: 0.8
+      city: 0.6
     }
     space_time_headway_lane_change: {
       highway: 0.8
@@ -340,8 +340,8 @@ stage_config: {
       highway: 5.0
       city: 2.0
     }
-    space_predicted_time_prepare: 5.0
-    space_predicted_time_lane_change: 5.0
+    space_predicted_time_prepare: 3.0
+    space_predicted_time_lane_change: 3.0
     highway_speed_threshold_kph: 52.0 
     highway_speed_hysteresis_buffer_kph: 10.0
     back_obst_overtake_speed_ratio: 1.1
@@ -537,7 +537,7 @@ stage_config: {
     no_need_change_counter_thr: 3
     select_space_failure_counter: 5
     enable_lane_change_speed_decider: true
-    space_hysteresis_buffer: 1.0
+    space_hysteresis_buffer: 2.0
     lane_change_sucess_judge_buffer: 0.3
     front_low_speed_obst_dis_thr: 300.0
     front_low_speed_ratio_level_one: {
@@ -569,8 +569,8 @@ stage_config: {
     reference_line_short_for_lane_change_thr: 120.0
     min_obst_dist_front_ego_lane: 20.0
     space_time_headway_prepare: {
-      highway: 1.0
-      city: 0.8
+      highway: 0.8
+      city: 0.6
     }
     space_time_headway_lane_change: {
       highway: 0.8
@@ -578,10 +578,10 @@ stage_config: {
     }
     space_min_safe_dist: {
       highway: 5.0
-      city: 5.0
+      city: 2.0
     }
-    space_predicted_time_prepare: 5.0
-    space_predicted_time_lane_change: 5.0
+    space_predicted_time_prepare: 3.0
+    space_predicted_time_lane_change: 3.0
     highway_speed_threshold_kph: 52.0 
     highway_speed_hysteresis_buffer_kph: 10.0
     back_obst_overtake_speed_ratio: 1.1
