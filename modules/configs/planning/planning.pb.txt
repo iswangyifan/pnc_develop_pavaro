@@ -486,7 +486,7 @@ default_task_config: {
       enable_warm_start: true
     }
     constraint_config {
-      lon_safety_margin: 6.0
+      lon_safety_margin: 3.0
       lat_safety_margin: 1.0
     }
     idm_configs {

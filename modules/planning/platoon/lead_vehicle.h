@@ -162,6 +162,10 @@ class LeadVehicle {
     return lane_change_direction_;
   }
 
+  TurnSignal last_lane_change_direction() const {
+    return last_lane_change_direction_;
+  }
+
   PathPoint lane_change_start_point() const {
     PathPoint pt = lane_change_start_point_;
     if (!FLAGS_use_utm_coordinate) {

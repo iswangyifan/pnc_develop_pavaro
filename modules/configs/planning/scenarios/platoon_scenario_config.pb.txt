@@ -333,15 +333,15 @@ stage_config: {
       city: 0.6
     }
     space_time_headway_lane_change: {
-      highway: 0.8
-      city: 0.6
+      highway: 0.6
+      city: 0.4
     }
     space_min_safe_dist: {
       highway: 5.0
       city: 2.0
     }
     space_predicted_time_prepare: 3.0
-    space_predicted_time_lane_change: 3.0
+    space_predicted_time_lane_change: 2.0
     highway_speed_threshold_kph: 52.0 
     highway_speed_hysteresis_buffer_kph: 10.0
     back_obst_overtake_speed_ratio: 1.1
@@ -573,15 +573,15 @@ stage_config: {
       city: 0.6
     }
     space_time_headway_lane_change: {
-      highway: 0.8
-      city: 0.6
+      highway: 0.6
+      city: 0.4
     }
     space_min_safe_dist: {
       highway: 5.0
       city: 2.0
     }
     space_predicted_time_prepare: 3.0
-    space_predicted_time_lane_change: 3.0
+    space_predicted_time_lane_change: 2.0
     highway_speed_threshold_kph: 52.0 
     highway_speed_hysteresis_buffer_kph: 10.0
     back_obst_overtake_speed_ratio: 1.1

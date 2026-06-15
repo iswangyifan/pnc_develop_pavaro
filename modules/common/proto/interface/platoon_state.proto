@@ -54,4 +54,10 @@ message PlatoonState{
   optional double time_headway = 6;
 
   optional TollGateControlReq toll_gate_control_req = 7;
+  
+  // weight of the vehicle, kg
+  optional double vehicle_weight = 8;
+
+  // length of the vehicle, m
+  optional double vehicle_length = 9;
 }

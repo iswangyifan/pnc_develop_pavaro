@@ -187,7 +187,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
           prioritize_follow_leader_, &reference_line_infos_priority);
     } else {
       ADEBUG << "lane changing ......";
-      if (!CheckFollowLeaderTrajSafety(frame)) {
+      if (!CheckSpaceByDirection(frame)) {
         UpdateStatus(LaneChangeStatus::LANE_FOLLOW, current_time_,
                      cur_reference_line_info_->reference_line().id());
         last_lane_change_status_ = LaneChangeStatus::LANE_CHANGE;
@@ -4209,10 +4209,19 @@ void LaneDecider::FindLeaderTargetLaneId() {
       left_reference_line_info_ != nullptr ? left_reference_line_info_->reference_line().id() : "",
       left_left_reference_line_info_ != nullptr ? left_left_reference_line_info_->reference_line().id() : ""};
 
+  pnc::TurnSignal leader_change_direction =
+      LeadVehicle::Instance()->lane_change_direction();
+  pnc::TurnSignal leader_last_lane_change_direction =
+      LeadVehicle::Instance()->last_lane_change_direction();
+  ADEBUG << "leader_change_direction: " << leader_change_direction
+         << ", leader_last_lane_change_direction: "
+         << leader_last_lane_change_direction;
+
   if (!leader_target_lane_id_.empty()) {
     auto it =
         std::find(lane_ids.begin(), lane_ids.end(), leader_target_lane_id_);
-    if (it != lane_ids.end()) {
+    if (it != lane_ids.end() &&
+        leader_change_direction == leader_last_lane_change_direction) {
       ADEBUG << "leader already has target lane id: " << leader_target_lane_id_;
       return;
     }
@@ -4231,8 +4240,7 @@ void LaneDecider::FindLeaderTargetLaneId() {
       return;
     }
   }
-  pnc::TurnSignal leader_change_direction =
-        LeadVehicle::Instance()->lane_change_direction();
+
   if (leader_change_direction == pnc::TurnSignal::TURN_LEFT) {
     if (iter + 1 != lane_ids.end()) {
       leader_target_lane_id_ = *(iter + 1);
