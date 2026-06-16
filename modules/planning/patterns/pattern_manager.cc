@@ -331,7 +331,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
 
     if (is_in_same_lane) {
       for (const auto* iter : frame.obstacles()) {
-        if (iter->is_occ() && iter->is_lead_vehicle()) {
+        if (iter->is_occ() || iter->is_lead_vehicle()) {
           continue;
         }
         SLBoundary obstacle_sl_boundary_cur;

@@ -81,6 +81,10 @@ Pattern::Status PlatoonPattern::Process(
   ADEBUG << "Toll gate distance: " << toll_gate_distance;
   constexpr double max_toll_gate_distance_thres = 45.0;
   constexpr double min_toll_gate_distance_thres = -5.0;
+  const bool manual_brake =
+      PlatoonInstruction::Instance()->command().manual_emergency_brake() ||
+      frame->GetManualEmergencyBrakeStatus();
+  ADEBUG << "Manual brake: " << manual_brake;
 
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
@@ -92,6 +96,8 @@ Pattern::Status PlatoonPattern::Process(
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+                 manual_brake ||
                  frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
@@ -115,6 +121,8 @@ Pattern::Status PlatoonPattern::Process(
         }
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
                  emergency_counter_ > emergency_counter_thres ||
+                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+                 manual_brake ||
                  frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
@@ -122,6 +130,7 @@ Pattern::Status PlatoonPattern::Process(
     case pnc::ScenarioType::EMERGENCY_PULL_OVER:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
           frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_3 && !manual_brake &&
           !frame->EmergencyStopByRemote()) {
         if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON &&
             is_leader_ref_line_usable) {
@@ -130,7 +139,8 @@ Pattern::Status PlatoonPattern::Process(
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
         }
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
-                 emergency_counter_ > emergency_counter_thres ||
+                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+                 manual_brake || emergency_counter_ > emergency_counter_thres ||
                  frame->EmergencyStopByRemote() ||
                  !frame->IsCurrentLaneMarkingValid() ||
                  frame->GetCurrentReferenceLineInfo() == nullptr) {
@@ -140,6 +150,7 @@ Pattern::Status PlatoonPattern::Process(
     case pnc::ScenarioType::EMERGENCY_STOP:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
           frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 && 
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_3 && !manual_brake &&
           !frame->EmergencyStopByRemote()) {
         if (PatternFsm::Instance()->pattern_type() == PatternType::PLATOON &&
             is_leader_ref_line_usable) {
@@ -169,6 +180,7 @@ Pattern::Status PlatoonPattern::Process(
       }
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
           frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+          frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 || manual_brake ||
           emergency_counter_ > emergency_counter_thres ||
           frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;

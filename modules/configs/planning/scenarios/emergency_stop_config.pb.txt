@@ -3,6 +3,7 @@ emergency_stop_config: {
   max_stop_deceleration: 1.0
   stop_distance: 1.0
   center_line_offset_threshold: 0.5
+  max_emergency_stop_deceleration: 4.5
 }
 
 stage_type: EMERGENCY_STOP_RECENTER

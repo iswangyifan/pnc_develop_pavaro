@@ -191,6 +191,16 @@ class Frame {
     }
   }
 
+  const bool GetManualEmergencyBrakeStatus() const {
+    if (local_view_.chassis_info != nullptr &&
+        local_view_.chassis_info->has_vehicle_body_info()) {
+      return local_view_.chassis_info->vehicle_body_info()
+          .manual_emergency_brake();
+    } else {
+      return false;
+    }
+  }
+
   const std::shared_ptr<pnc::TrafficLights> GetTrafficLightsInfo() const {
     return local_view_.traffic_lights;
   }
