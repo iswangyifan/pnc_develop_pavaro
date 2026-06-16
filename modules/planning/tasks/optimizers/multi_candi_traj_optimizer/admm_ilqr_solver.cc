@@ -14,7 +14,9 @@
 namespace deepway {
 namespace planning {
 
-void AdmmIlqrSolver::Init(const MultiCandiTrajOptimizerConfig& config) {
+void AdmmIlqrSolver::Init(const std::shared_ptr<PlanningInternal>& internal,
+                          const MultiCandiTrajOptimizerConfig& config) {
+  internal_ = internal;
   config_ = config;
   horizon_ = config_.horizon();
 
@@ -51,7 +53,7 @@ void AdmmIlqrSolver::Init(const MultiCandiTrajOptimizerConfig& config) {
       config_.time_step(),
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base());
   cost_func_.Init(config_.trajectory_weights());
-  constraints_.Init(config_);
+  constraints_.Init(internal, config_);
 }
 
 double AdmmIlqrSolver::GetFinalCost() const {

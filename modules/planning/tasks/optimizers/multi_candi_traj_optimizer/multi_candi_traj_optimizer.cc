@@ -31,7 +31,7 @@ void MultiCandiTrajOptimizer::Init(const pnc::TaskConfig& config) {
   task_config_ = config_.multi_candi_traj_optimizer_config();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
 
-  admm_ilqr_solver_.Init(task_config_);
+  admm_ilqr_solver_.Init(internal_, task_config_);
   evaluator_.Init(task_config_);
 }
 
@@ -172,7 +172,7 @@ bool MultiCandiTrajOptimizer::RunPerLaneTasks(
                     truck_config_.tractor_config().wheel_base());
       for (size_t i = 0; i < result.candidates.size(); ++i) {
         AdmmIlqrSolver solver;
-        solver.Init(task_config_);
+        solver.Init(internal_, task_config_);
         bool ret = solver.Solve(
             init_state_, u_prev_init, result.candidates[i].controls,
             result.candidates[i].reference, frame,

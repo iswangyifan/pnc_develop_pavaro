@@ -14,7 +14,10 @@
 namespace deepway {
 namespace planning {
 
-void ConstraintProjection::Init(const MultiCandiTrajOptimizerConfig& config) {
+void ConstraintProjection::Init(
+    const std::shared_ptr<PlanningInternal>& internal,
+    const MultiCandiTrajOptimizerConfig& config) {
+  internal_ = internal;
   target_directions_.clear();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   config_ = config;
@@ -558,7 +561,6 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
 
   constexpr double kMinVehicleLengtn = 4.5;
   constexpr double kMinVehicleWidth = 1.8;
-  constexpr double kIgnoreOccEgoSpeedThreshold = 20.0 / 3.6;
 
   if (reference_line_info == nullptr) {
     return false;
@@ -578,7 +580,8 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
       if (obs_ptr->is_lead_vehicle() || !obs_ptr->is_static()) {
         continue;
       }
-      if (frame->planning_start_point().v() > kIgnoreOccEgoSpeedThreshold) {
+      if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE) {
         continue;
       }
     }
