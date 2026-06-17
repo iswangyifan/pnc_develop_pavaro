@@ -66,6 +66,7 @@ Planning::~Planning() {
   if (reference_line_provider_ptr_) {
     reference_line_provider_ptr_->Stop();
   }
+  AERROR << "call planning::~planning";
 }
 
 bool Planning::Process(const LocalView& local_view,

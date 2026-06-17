@@ -62,7 +62,8 @@ bool DebugTool::Init(const std::string& mode) {
     ego_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/ego_model");
-
+    occ_marker_pub_ = _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+        "/pnc/occ_detection");
     lead_vehicle_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/lead_vehicle_model");
@@ -111,7 +112,7 @@ bool DebugTool::Init(const std::string& mode) {
         _node->CreatePublisher<visualization_msgs::msg::Marker>(
             "/debug_tool/viz/routing");
 
-    occ_marker_pub_ =
+    occ_marker_pub_1_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/occ_detection");
     em_inner_radar_object_marker_pub_ =
@@ -168,7 +169,9 @@ bool DebugTool::Init(const std::string& mode) {
             "/origin/pnc/ref_lines",
             std::bind(&DebugTool::OriginReferenceLinesCallback, this,
                       std::placeholders::_1));
-
+    occ_info_sub_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
+        "/perception/em/occ_polygons",
+        std::bind(&DebugTool::OccInfoCallback, this, std::placeholders::_1));
     origin_planning_traj_sub_ =
         _node->CreateSubscriber<planning_msgs::msg::Planning>(
             "/origin/pnc/planning",
@@ -224,12 +227,12 @@ bool DebugTool::Init(const std::string& mode) {
             "/perception/em/predictionleadervehicle",
             std::bind(&DebugTool::PredictionLeadVehicleCallback, this,
                       std::placeholders::_1));
-
-    occ_info_sub_ = 
+/*
+    occ_info_sub_1_ = 
         _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
             "/perception/em/occ_points",
             std::bind(&DebugTool::OccInfoCallback, this,
-                      std::placeholders::_1));
+                      std::placeholders::_1));*/
     em_iner_obs_sub_ =
         _node->CreateSubscriber<perception_em_msgs::msg::SensorFrameMessage>(
             "/perception/em/inner/obstacles",
@@ -4710,6 +4713,7 @@ void DebugTool::PublishSafetyMonitorOverlayText() {
 
 }
 
+/*
 void DebugTool::OccInfoCallback(
     const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
   if (!occ_detection_) {
@@ -4762,9 +4766,9 @@ void DebugTool::PublishOccPointClouds() {
   }
 
   MLOG(DEBUG_TOOL, INFO) << "pub occ points.";
-  occ_marker_pub_->Publish(debug_marker);
+  occ_marker_pub_1_->Publish(debug_marker);
 }
-
+*/
 std::string DebugTool::HandleSensorParamsTopic() {
   if (!sensorparam_) {
     return "Lost!";
@@ -4773,6 +4777,119 @@ std::string DebugTool::HandleSensorParamsTopic() {
     std::string res = sensorparam_->car_id() + ", DelayTime: " + std::to_string(delay) + "s.";
     return res;
   }
+}
+
+void DebugTool::OccInfoCallback(
+    const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+  if (!occ_detection_) {
+    occ_detection_ = std::make_unique<perception_em_msgs::msg::OccObstacles>(*msg);
+  } else {
+    *occ_detection_ = *msg;
+  }
+
+  MLOG(DEBUG_TOOL, INFO) << "OccInfoCallback. ";
+  PublishOccPointPolygons();
+}
+
+void DebugTool::PublishOccPointPolygons() {
+  auto debug_marker = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  visualization_msgs::msg::Marker* clear_marker = debug_marker->add_markers();
+  clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+  //debug_marker.markers.push_back(clear_marker);
+
+  if (!(occ_detection_->occ_obstacles_size() == 0)) {
+    for (const auto& occ_obstacle : occ_detection_->occ_obstacles()) {
+      visualization_msgs::msg::Marker* occ_marker = debug_marker->add_markers();
+      occ_marker->mutable_header()->set_frame_id("vehicle");
+      occ_marker->set_ns("occ_polygons");
+      occ_marker->set_type(visualization_msgs::msg::Marker::LINE_STRIP);
+      occ_marker->set_action(visualization_msgs::msg::Marker::ADD);
+
+      if (debug_marker->markers_size() == 1) {
+        occ_marker->set_id(0);
+      } else {
+        occ_marker->set_id(debug_marker->markers_size() - 1);
+      }
+
+      occ_marker->mutable_scale()->set_x(0.2);
+      occ_marker->mutable_scale()->set_y(0.2);
+      occ_marker->mutable_scale()->set_z(0.1);
+
+      occ_marker->mutable_color()->set_r(0.0f);
+      occ_marker->mutable_color()->set_g(1.0f);
+      occ_marker->mutable_color()->set_b(0.0f);
+      occ_marker->mutable_color()->set_a(1.0);
+
+      for (const auto& point : occ_obstacle.occ_points()) {
+        geometry_msgs::msg::Point* pt = occ_marker->add_points();
+        pt->set_x(point.x());
+        pt->set_y(point.y());
+        //occ_marker.points.push_back(std::move(pt));
+      }
+      if (!(occ_obstacle.occ_points_size() == 0)) {
+        geometry_msgs::msg::Point* pt = occ_marker->add_points();
+        pt->set_x(occ_obstacle.occ_points(0).x());
+        pt->set_y(occ_obstacle.occ_points(0).y());
+        //occ_marker.points.push_back(std::move(pt));
+      }
+
+      //debug_marker.markers.push_back(occ_marker);
+    }
+  }
+
+  if (!(occ_detection_->occ_obstacles_size() == 0)) {
+    for (const auto& occ_obstalce : occ_detection_->occ_obstacles()) {
+      if (occ_obstalce.occ_points_size() < 3) {
+        continue;
+      }
+
+      visualization_msgs::msg::Marker* marker = debug_marker->add_markers();
+      marker->mutable_header()->set_frame_id("vehicle");
+      marker->set_ns("occ_info");
+      marker->set_type(visualization_msgs::msg::Marker::TEXT_VIEW_FACING);
+      marker->set_action(visualization_msgs::msg::Marker::ADD);
+      marker->mutable_scale()->set_z(0.6);
+      marker->mutable_color()->set_r(1.0);
+      marker->mutable_color()->set_g(1.0);
+      marker->mutable_color()->set_b(1.0);
+      marker->mutable_color()->set_a(0.2);
+
+      if (debug_marker->markers_size() == 1) {
+        marker->set_id(0);
+      } else {
+        marker->set_id(debug_marker->markers_size() - 1);
+      }
+      
+      double x = 0.0, y = 0.0;
+      for (const auto& point : occ_obstalce.occ_points()) {
+        x += point.x();
+        y += point.y();
+      }
+      x = x / occ_obstalce.occ_points_size();
+      y = y / occ_obstalce.occ_points_size();
+
+      marker->mutable_pose()->mutable_position()->set_x(x);
+      marker->mutable_pose()->mutable_position()->set_y(y);
+      marker->mutable_pose()->mutable_position()->set_z(0.0);
+      
+      auto sign = [](double x) { return (x > 0.0) - (x < 0.0); };
+      const double occ_speed =
+          std::hypot(occ_obstalce.velocity().x(), occ_obstalce.velocity().y()) *
+          sign(occ_obstalce.velocity().x());
+
+      std::stringstream ss;
+      ss << std::fixed;
+      ss << "id:" << occ_obstalce.id() << "\n"
+         << "v:" << std::fixed << std::setprecision(3) << occ_speed << "\n"
+         << "\n";
+      marker->set_text(ss.str());
+
+      //debug_marker.markers.push_back(marker);
+    }
+  }
+
+  MLOG(DEBUG_TOOL, INFO) << "pub occ polygons.";
+  occ_marker_pub_->Publish(debug_marker);
 }
 
 }  // namespace planning

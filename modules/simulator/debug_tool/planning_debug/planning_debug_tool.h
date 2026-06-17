@@ -50,6 +50,7 @@
 #include "perception_em_msgs/proto/PredictionReferenceLines.pb.h"
 #include "perception_em_msgs/proto/PredictionReferenceLine.pb.h"
 #include "safety_msgs/proto/SafetyOutput.pb.h"
+#include "perception_em_msgs/proto/OccObstacles.pb.h"
 #include "pavaro/component/component.h"
 
 #include "TFMessage.pb.h"
@@ -234,6 +235,7 @@ class DebugTool : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
   void OriginOccClusterCallback(
       const std::shared_ptr<planning_msgs::msg::OccCluster>& msg);
+  void OccInfoCallback(const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
   std::string ToColorKeyWord(const float r, const float g, const float b);
 
   std::string ToLineTypeKeyWord(const uint val);
@@ -298,9 +300,10 @@ class DebugTool : public apollo::os::computing::Component<> {
   void SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
   void PublishSafetyControlOverlayText();
   void PublishSafetyMonitorOverlayText();
-  void OccInfoCallback(
-      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
-  void PublishOccPointClouds();
+  //void OccInfoCallback(
+  //    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
+  //void PublishOccPointClouds();
+  void PublishOccPointPolygons();
  private:
   //rclcpp::TimerBase::SharedPtr marker_timer_;
   std::shared_ptr<apollo::os::computing::Subscriber<geometry_msgs::msg::PoseWithCovarianceStamped>>
@@ -332,12 +335,13 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::shared_ptr<apollo::os::computing::Subscriber<routing_msgs::msg::RoutingInfo>> routing_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> ref_lines_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::ReferenceLines>> origin_ref_lines_sub_;
-  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> occ_info_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> occ_info_sub_1_;
   std::shared_ptr<apollo::os::computing::Subscriber<calibration_msgs::msg::TransForms>> sensorparam_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<planning_msgs::msg::OccCluster>> occ_cluster_sub_, origin_occ_cluster_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::SensorFrameMessage>> em_iner_obs_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> nn_lod_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>> nn_fuod_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>> occ_info_sub_; 
   // prls
   std::shared_ptr<apollo::os::computing::Subscriber<
       perception_em_msgs::msg::PredictionReferenceLines>> prls_sub_;
@@ -375,7 +379,7 @@ class DebugTool : public apollo::os::computing::Component<> {
       pub_track_marker_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
       ego_planning_loop_marker_pub_;
-
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> occ_marker_pub_1_;
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> control_info_sub_;
   std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
       control_overlay_pub_;
@@ -394,8 +398,8 @@ class DebugTool : public apollo::os::computing::Component<> {
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
   std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;
   std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_monitor_ = nullptr;
-  std::unique_ptr<perception_em_msgs::msg::TrailerDetection> occ_detection_ = nullptr;
-
+  //std::unique_ptr<perception_em_msgs::msg::TrailerDetection> occ_detection_ = nullptr;
+  std::unique_ptr<perception_em_msgs::msg::OccObstacles> occ_detection_ = nullptr;
   bool figure_has_opened = false;
   int row_num = 0;
   int col_num = 0;
