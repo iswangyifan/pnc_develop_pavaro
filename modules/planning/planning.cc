@@ -993,8 +993,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   }
 
   if (ptr_trajectory_pb->estop().is_estop() &&
-      scenario_type != pnc::ScenarioType::EMERGENCY_STOP &&
-      scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+      (ptr_trajectory_pb->estop().reason() == "EGO_MANUAL_EMERGENCY_BRAKE" ||
+       ptr_trajectory_pb->estop().reason() ==
+           "LEADER_MANUAL_EMERGENCY_BRAKE") &&
       local_view_.chassis_info->vehicle_speed_info().speed() > 1.5) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
         pnc::HornType::HORN_AIR);
