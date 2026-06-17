@@ -73,10 +73,14 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
     ADEBUG << "[LaneBreakDecider] delta_s is :" << delta_s << ","
            << "longitudinal_distance_buffer is : " 
            << obstacle_ptr->st_boundary().longitudinal_distance_buffer();
-    const double debounce_buffer =
+    double debounce_buffer =
         internal_->mutable_planning_status()
                     ->mutable_lane_break_decider_status()
                     ->status() == LaneBreakDeciderStatus::FOLLOW ? 5.0 : 10.0;
+    if (obstacle_ptr->id().find("8700000") != std::string::npos) {
+      ADEBUG << "[LaneBreakDecider] toll gate obstacle, set debounce_buffer to 0.0";
+      debounce_buffer = 0.0;
+    }
     lon_dis_buffer = obstacle_ptr
         ->st_boundary().longitudinal_distance_buffer() + debounce_buffer;
     if (obstacle_ptr->longitudinal_decision().has_stop() &&

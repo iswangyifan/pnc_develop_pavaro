@@ -91,11 +91,22 @@ bool TollGateCreepStage::IsCurrentStageFinished(Frame* const frame) {
 
   auto command = PlatoonInstruction::Instance()->command();
   if (command.toll_gate_control_req() ==
-          planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP &&
-      !is_barrier_arm_lowered) {
-    return false;
-  }
-
+          planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP) {
+    if (!is_barrier_arm_lowered) {
+      return false;
+    } else {
+      return true;
+    }
+  } else if (command.toll_gate_control_req() ==
+          planning::PlatoonCommand::TOLL_GATE_CONTROL_STOP) {
+    return true;
+  } else {
+    if (!is_barrier_arm_lowered) {
+      return false;
+    } else {
+      return true;
+    }
+  } 
   return true;
 }
 
