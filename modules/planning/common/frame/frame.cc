@@ -266,6 +266,9 @@ bool Frame::BuildReferenceLineInfo(
               overlap_id, truck_sl_on_overlap_lane.s())) {
         continue;
       }
+      const double length_thr = 8.0;
+      double overlapped_lane_front_length =
+          (*overlap_iter)->reference_line().length() - truck_sl_on_overlap_lane.s();
 
       if (local_view_.routing->link_ids_size() > 0 && FLAGS_use_road_level_routing) {
         // Check lane matching with routing link ids
@@ -292,7 +295,7 @@ bool Frame::BuildReferenceLineInfo(
                  !leader_lane_id.empty() && leader_lane_id != ego_lane_id_) {
         if (leader_lane_id == overlap_id) {
           ADEBUG << "leader lane id is overlapped with ego lane id, use leader "
-                    "lane id";
+                    "lane id, overlap_type: " << overlap_type;
           ego_lane_length = (*overlap_iter)->reference_line().length();
           truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();
           ego_lane_id_ = overlap_id;
@@ -320,13 +323,20 @@ bool Frame::BuildReferenceLineInfo(
             }
           }
         }
+      } else if (LeadVehicle::Instance()->is_valided() &&
+                 !leader_lane_id.empty() && leader_lane_id == ego_lane_id_) {
+        // Ego is already on the leader's lane at this split/cross. Keep
+        // following the leader instead of switching to the geometrically
+        // longer overlap lane; otherwise ego_lane_id_ flip-flops between the
+        // two split branches every frame (leader-follow branch pulls it back
+        // to the leader lane, the "longest front length" branch pushes it to
+        // the longer branch).
+        ADEBUG << "leader lane id is same as ego lane id, use leader lane id, "
+                  "overlap_type: " << overlap_type;
+        continue;
       } else {
         // find the longest one
         double ego_lane_front_length = ego_lane_length - truck_s_on_ego_lane;
-        const double length_thr = 8.0;
-        double overlapped_lane_front_length =
-            (*overlap_iter)->reference_line().length() -
-            truck_sl_on_overlap_lane.s();
         if (overlapped_lane_front_length > ego_lane_front_length + length_thr) {
           ego_lane_length = (*overlap_iter)->reference_line().length();
           truck_s_on_ego_lane = truck_sl_on_overlap_lane.s();

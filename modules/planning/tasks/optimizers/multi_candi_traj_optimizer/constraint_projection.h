@@ -20,7 +20,8 @@ class ConstraintProjection {
   ConstraintProjection() = default;
   ~ConstraintProjection() = default;
 
-  void Init(const MultiCandiTrajOptimizerConfig& config);
+  void Init(const std::shared_ptr<PlanningInternal>& internal,
+            const MultiCandiTrajOptimizerConfig& config);
 
   bool GenerateObstacleEllipse(
       Frame* const frame,
@@ -61,6 +62,7 @@ class ConstraintProjection {
       double truck_width_half);
 
  private:
+  std::shared_ptr<PlanningInternal> internal_;
   MultiCandiTrajOptimizerConfig config_;
   pnc::TruckConfig truck_config_;
   Control u_min_;

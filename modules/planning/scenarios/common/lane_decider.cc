@@ -140,8 +140,8 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
-      if (CheckSpaceByDirection(frame) &&
-          CheckLateralSpaceByCurRefLine()) {
+      if ((CheckSpaceByDirection(frame) && CheckLateralSpaceByCurRefLine()) ||
+          (CheckCurReferencelineShort() && prioritize_follow_leader_)) {
         space_satisfied_counter_++;
       } else {
         SelectSpaceByDirection(frame);
@@ -695,7 +695,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
   std::pair<std::array<double, 3>, double> obs_state;
   for (const auto* iter : frame->obstacles()) {
     i++;
-    if (iter->is_virtual()) {
+    if (iter->is_virtual() || iter->is_occ()) {
       continue;
     }
     // judge if obstacle is in current lane
@@ -2032,9 +2032,12 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
         cur_reference_line_info_->trailer_sl_boundary().start_s();
   }
 
-  double lateral_buffer = 4.0;
+  double lateral_buffer = 3.75;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
+    if (obstacle->is_occ()) {
+      continue;
+    }
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
     if (obstacle->is_static()) {
       ego_back_end_s =
@@ -2092,12 +2095,16 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
         cur_reference_line_info_->trailer_sl_boundary().start_s() - lon_buffer;
   }
 
-  double lateral_buffer = 4.0;
+  double lateral_buffer = 3.75;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
+    if (obstacle->is_occ()) {
+      continue;
+    }
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
     if (obstacle->is_static()) {
-      continue;
+      ego_back_end_s =
+          cur_reference_line_info_->tractor_sl_boundary().start_s();
     }
     if (obst_sl_boundary.start_s() > ego_front_end_s ||
         obst_sl_boundary.end_s() < ego_back_end_s) {
@@ -2160,7 +2167,7 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
                              ? pnc::TruckHelper::TractorTrailerBox(ego_pt)
                              : pnc::TruckHelper::TractorBox(ego_pt);
     for (const auto obstacle : obstacles) {
-      if (obstacle->is_static()) {
+      if (obstacle->is_static() || obstacle->is_occ()) {
         continue;
       }
       pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(t);
@@ -2291,6 +2298,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
+      stage_type == pnc::StageType::TOLL_GATE_CREEP_STAGE ||
+      stage_type == pnc::StageType::TOLL_GATE_STOP_STAGE ||
       CheckCurReferencelineShort()) {
     prioritize_follow_leader_ = true;
   } else {
@@ -2305,6 +2314,26 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
          << ", leader_lane_id_before_lane_change: "
          << leader_lane_id_before_lane_change
          << ", ego_lane_id: " << ego_lane_id;
+  
+  ADEBUG << "IsOverlap: " << RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, leader_lane_id)
+         << ", hasOverlap: " << RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s())
+         << ", overlapType: " << static_cast<int>(RoadTopologyHelper::Instance()->OverlapType(leader_lane_id, ego_lane_id));
+  if (stage_type == pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE &&
+      RoadTopologyHelper::Instance()->HasOverlap(ego_lane_id, truck_sl_.s())) {
+    if (RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id,
+                                                  leader_lane_id)) {
+      auto overlap_type = RoadTopologyHelper::Instance()->OverlapType(
+          leader_lane_id, ego_lane_id);
+      if (overlap_type == OverlapInfo::Type::kSplit) {
+        prioritize_follow_leader_ = true;
+        ADEBUG << "leader is in split lane, prioritize follow leader";
+      }
+    } else if (leader_lane_id == ego_lane_id) {
+      prioritize_follow_leader_ = true;
+      ADEBUG << "leader is in same lane, prioritize follow leader";
+    }
+  }
+
   pnc::LaneOrder ego_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
   pnc::LaneOrder leader_lane_order = ego_lane_order;
@@ -3133,8 +3162,8 @@ bool LaneDecider::SelectSpaceByDirection(Frame* const frame) {
   lane_change_status->set_prepare_acceleration((feasible_state).at(0));
   lane_change_status->set_prepare_speed((feasible_state).at(1));
   lane_change_status->set_prepare_time((feasible_state).at(2));
-  if (!config_.enable_lane_change_speed_decider() || is_on_highway_) {
-    ADEBUG << "lane_change_speed_decider is disabled or is_on_highway_";
+  if (!config_.enable_lane_change_speed_decider()) {
+    ADEBUG << "lane_change_speed_decider is disabled";
     return false;
   }
 
@@ -4180,10 +4209,19 @@ void LaneDecider::FindLeaderTargetLaneId() {
       left_reference_line_info_ != nullptr ? left_reference_line_info_->reference_line().id() : "",
       left_left_reference_line_info_ != nullptr ? left_left_reference_line_info_->reference_line().id() : ""};
 
+  pnc::TurnSignal leader_change_direction =
+      LeadVehicle::Instance()->lane_change_direction();
+  pnc::TurnSignal leader_last_lane_change_direction =
+      LeadVehicle::Instance()->last_lane_change_direction();
+  ADEBUG << "leader_change_direction: " << leader_change_direction
+         << ", leader_last_lane_change_direction: "
+         << leader_last_lane_change_direction;
+
   if (!leader_target_lane_id_.empty()) {
     auto it =
         std::find(lane_ids.begin(), lane_ids.end(), leader_target_lane_id_);
-    if (it != lane_ids.end()) {
+    if (it != lane_ids.end() &&
+        leader_change_direction == leader_last_lane_change_direction) {
       ADEBUG << "leader already has target lane id: " << leader_target_lane_id_;
       return;
     }
@@ -4202,8 +4240,7 @@ void LaneDecider::FindLeaderTargetLaneId() {
       return;
     }
   }
-  pnc::TurnSignal leader_change_direction =
-        LeadVehicle::Instance()->lane_change_direction();
+
   if (leader_change_direction == pnc::TurnSignal::TURN_LEFT) {
     if (iter + 1 != lane_ids.end()) {
       leader_target_lane_id_ = *(iter + 1);

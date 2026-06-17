@@ -14,7 +14,10 @@
 namespace deepway {
 namespace planning {
 
-void ConstraintProjection::Init(const MultiCandiTrajOptimizerConfig& config) {
+void ConstraintProjection::Init(
+    const std::shared_ptr<PlanningInternal>& internal,
+    const MultiCandiTrajOptimizerConfig& config) {
+  internal_ = internal;
   target_directions_.clear();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   config_ = config;
@@ -276,11 +279,14 @@ bool ConstraintProjection::ProjectObstacles(
   if (ego_speed <= v_low) {
     lat_safety_margin = base_lat_margin;
   } else if (ego_speed >= v_high) {
-    lat_safety_margin = base_lat_margin + 0.3;
+    lat_safety_margin = base_lat_margin + 0.4;
   } else {
     lat_safety_margin = base_lat_margin + (ego_speed - v_low) / (v_high - v_low) * 0.3;
   }
   double truck_w_half = 0.5 * truck_width + lat_safety_margin;
+
+  constexpr double kLonSafetyMarginOcc = 1.0;
+  constexpr double kLatSafetyMarginOcc = 0.2;
 
   // Per-step per-direction extreme shift scalars along n_curr.
   // Using extrema (max/min) instead of accumulation avoids over-shifting when
@@ -290,6 +296,11 @@ bool ConstraintProjection::ProjectObstacles(
   std::vector<double> t_neg_min(horizon_ + 1, 0.0);  // min t for right-evade (direction < 0)
   std::vector<Position> n_curr_arr(horizon_ + 1, Position::Zero());
   for (const auto& obs_ellipse : obstacle_ellipses_) {
+    if (obs_ellipse.obstacle_ptr != nullptr &&
+        obs_ellipse.obstacle_ptr->is_occ()) {
+      truck_l_half = 0.5 * truck_length + kLonSafetyMarginOcc;
+      truck_w_half = 0.5 * truck_width + kLatSafetyMarginOcc;
+    }
     double obs_a = obs_ellipse.a;
     double obs_b = obs_ellipse.b;
     if (obs_a < 1e-6 || obs_b < 1e-6) {
@@ -556,16 +567,23 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
   }
   const auto& obstacles =
       reference_line_info->path_decision()->obstacles().Items();
-  double ego_start_s = reference_line_info->trailer_sl_boundary_vailed() ?
-                         reference_line_info->trailer_sl_boundary().start_s() :
-                         reference_line_info->tractor_sl_boundary().start_s();
+  // double ego_start_s = reference_line_info->trailer_sl_boundary_vailed() ?
+  //                        reference_line_info->trailer_sl_boundary().start_s() :
+  //                        reference_line_info->tractor_sl_boundary().start_s();
+  double ego_end_s = reference_line_info->tractor_sl_boundary().end_s();
   for (const auto& obs_ptr : obstacles) {
     if (obs_ptr == nullptr || obs_ptr->is_virtual()) {
       continue;
     }
 
     if (obs_ptr->is_occ()) {
-      continue;
+      if (obs_ptr->is_lead_vehicle() || !obs_ptr->is_static()) {
+        continue;
+      }
+      if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE) {
+        continue;
+      }
     }
 
     // need to refine the obstacle filtering logic
@@ -575,7 +593,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
         reference_line_info->reference_line().IsCompletelyInsideLane(
             sl_boundary, 1.2);
 
-    if (sl_boundary.end_s() < ego_start_s) {
+    if (sl_boundary.end_s() < ego_end_s) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is behind ego, skip";
       continue;
     }

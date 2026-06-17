@@ -10,9 +10,14 @@
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/platoon_instruction.h"
+#include "common/util/coordinate.h"
+#include "common/util/util.h"
 
 namespace deepway {
 namespace planning {
+
+constexpr double kDistanceBuffer = 10.0;
 
 EmergencyStopStageRecenter::EmergencyStopStageRecenter(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
@@ -40,6 +45,111 @@ Stage::Status EmergencyStopStageRecenter::Process(
   const double now_time = frame->planning_start_time();
   UpdateStatus(LaneChangeStatus::LANE_FOLLOW, now_time,
                reference_line_info->path_id());
+
+  const double ego_speed =
+      reference_line_info->truck_state().tractor_state().linear_velocity();
+  const auto& reference_line = reference_line_info->reference_line();
+  const bool manual_brake =
+      PlatoonInstruction::Instance()->command().manual_emergency_brake() ||
+      frame->GetManualEmergencyBrakeStatus();
+  if (manual_brake) {
+  const double ego_front_edge_s =
+      reference_line_info->tractor_sl_boundary().end_s();
+  const double stop_distance =
+      scenario_config_->emergency_stop_config().stop_distance();
+    ADEBUG << "Manual emergency brake is triggered.";
+    bool stop_fence_exist = false;
+    double stop_line_s;
+    const auto& emergency_stop_status =
+        internal_->planning_status().emergency_stop_status();
+    auto localize_pose = pnc::TruckStateProvider::localize_pose();
+
+    if (emergency_stop_status.has_local_stop_fence_point()) {
+      double stop_point_x = emergency_stop_status.local_stop_fence_point().x();
+      double stop_point_y = emergency_stop_status.local_stop_fence_point().y();
+
+      if (!FLAGS_use_utm_coordinate) {
+        // transform stop fence point from local to vehicle coordinate
+        pnc::TransformLocalToVehicleCoord(localize_pose.x, localize_pose.y,
+                                          localize_pose.heading, &stop_point_x,
+                                          &stop_point_y);
+      }
+
+      pnc::Vec2d veh_stop_fence_point(stop_point_x, stop_point_y);
+      ADEBUG << "Stop fence point in vehicle coord.: (" << stop_point_x << ", "
+             << stop_point_y << "), in local coord.: ("
+             << emergency_stop_status.local_stop_fence_point().x() << ", "
+             << emergency_stop_status.local_stop_fence_point().y() << ")";
+
+      pnc::SLPoint stop_fence_sl;
+      reference_line.XYToSL(veh_stop_fence_point, &stop_fence_sl);
+      if (stop_fence_sl.s() > ego_front_edge_s) {
+        stop_fence_exist = true;
+        stop_line_s = stop_fence_sl.s();
+      }
+    }
+
+    if (!stop_fence_exist) {
+      const double deceleration = scenario_config_->emergency_stop_config()
+                                      .max_emergency_stop_deceleration();
+
+      double travel_distance = ego_speed * ego_speed / 2 / deceleration;
+      const double ego_accel = reference_line_info->truck_state()
+                                   .tractor_state()
+                                   .linear_acceleration();
+      if (ego_accel > (-deceleration)) {
+        double time_temp = (ego_accel - (-deceleration)) /
+                           (-FLAGS_longitudinal_jerk_lower_bound);
+        double v_temp =
+            ego_speed + ego_accel * time_temp +
+            0.5 * FLAGS_longitudinal_jerk_lower_bound * std::pow(time_temp, 2);
+        v_temp = std::max(v_temp, 0.0);
+        travel_distance =
+            ego_speed * time_temp + 0.5 * ego_accel * std::pow(time_temp, 2) +
+            FLAGS_longitudinal_jerk_lower_bound * std::pow(time_temp, 3) / 6 +
+            std::pow(v_temp, 2) / 2 / deceleration;
+      }
+      stop_line_s =
+          ego_front_edge_s + travel_distance + kDistanceBuffer + stop_distance;
+      ADEBUG << "stop_distance: " << stop_distance
+             << ", max_stop_deceleration: " << deceleration
+             << ", ego_speed: " << ego_speed << ", ego_accel: " << ego_accel
+             << ", travel_distance: " << travel_distance
+             << ", ego_front_edge_s: " << ego_front_edge_s
+             << ", stop_line_s: " << stop_line_s;
+      const auto& stop_fence_point =
+          reference_line.GetReferencePoint(stop_line_s);
+      double stop_point_x = stop_fence_point.x();
+      double stop_point_y = stop_fence_point.y();
+      if (!FLAGS_use_utm_coordinate) {
+        // transform stop fence point from vehicle to localize coordinate
+        pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
+                                          localize_pose.heading, &stop_point_x,
+                                          &stop_point_y);
+      }
+      ADEBUG << "Stop fence point in vehicle coord.: (" << stop_fence_point.x()
+             << ", " << stop_fence_point.y() << "), in local coord.: ("
+             << stop_point_x << ", " << stop_point_y << ")";
+
+      auto* emergency_stop_fence_point = internal_->mutable_planning_status()
+                                             ->mutable_emergency_stop_status()
+                                             ->mutable_local_stop_fence_point();
+      emergency_stop_fence_point->set_x(stop_point_x);
+      emergency_stop_fence_point->set_y(stop_point_y);
+    }
+
+    const std::string virtual_obstacle_id = "8400000" + reference_line.id();
+    int ret = planning::util::BuildStopDecision(virtual_obstacle_id,
+                                                stop_line_s, stop_distance,
+                                                frame, reference_line_info);
+    if (ret == -1) {
+      return Stage::Status::ERROR;
+    }
+
+    ADEBUG << "Build a stop fence for emergency_stop: id ["
+           << virtual_obstacle_id << "], s [" << stop_line_s << "]";
+  }
+
   bool status = ProcessTaskOnReferenceLine(reference_line_info, frame);
   if (!status) {
     AERROR << "EmergencyStopStageRecenter planning error";
@@ -65,8 +175,6 @@ Stage::Status EmergencyStopStageRecenter::Process(
     return FinishStage();
   }
 
-  const double ego_speed =
-      reference_line_info->truck_state().tractor_state().linear_velocity();
   if (ego_speed <= pnc::TruckConfigProvider::GetConfig()
                             .tractor_config().max_abs_speed_when_stopped()) {
     ADEBUG << "ego_speed[" << ego_speed << "] <= max_abs_speed_when_stopped["

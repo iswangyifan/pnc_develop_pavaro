@@ -108,6 +108,17 @@ bool PurePursuitController::SearchTargetPoint(
     return false;
   }
 
+  // Boundary protection: if the closest point is the last path point, the
+  // vehicle has reached or driven past the end of the finite-length path.
+  // Pinning the target to the fixed last point would make pure pursuit curl
+  // back toward it once the vehicle overshoots; extrapolate a virtual target
+  // straight ahead along the end heading instead.
+  if (closest_point_index == static_cast<int>(path.size()) - 1) {
+    *target_point =
+        ExtrapolateTargetBeyondEnd(path.back(), vehicle_state, lookahead_dist);
+    return true;
+  }
+
   // Starting from the closest point, search backwards for the first point with
   // a distance greater than the lookahead distance
   for (int i = closest_point_index; i < path.size(); ++i) {
@@ -142,10 +153,35 @@ bool PurePursuitController::SearchTargetPoint(
     }
   }
 
-  // If no point beyond the lookahead distance is found after traversing the
-  // path, use the last point of the path as the target point
-  *target_point = path.back();
+  // No point beyond the lookahead distance was found before the path ended:
+  // the vehicle is near/past the end. Extrapolate straight ahead rather than
+  // pinning the target to the last point.
+  *target_point =
+      ExtrapolateTargetBeyondEnd(path.back(), vehicle_state, lookahead_dist);
   return true;
+}
+
+pnc::PathPoint PurePursuitController::ExtrapolateTargetBeyondEnd(
+    const pnc::PathPoint& last_point, const Eigen::Vector4d& vehicle_state,
+    double lookahead_dist) const {
+  const double heading = last_point.theta();
+  const double dir_x = std::cos(heading);
+  const double dir_y = std::sin(heading);
+
+  // Longitudinal coordinate of the vehicle relative to the last path point,
+  // measured along the end heading (positive => vehicle is past the end).
+  const double s_vehicle = (vehicle_state(0) - last_point.x()) * dir_x +
+                           (vehicle_state(1) - last_point.y()) * dir_y;
+
+  // Keep the target a full lookahead distance ahead of the vehicle so the
+  // resulting steering points straight forward along the end heading.
+  const double target_s = s_vehicle + lookahead_dist;
+
+  pnc::PathPoint target;
+  target.set_x(last_point.x() + target_s * dir_x);
+  target.set_y(last_point.y() + target_s * dir_y);
+  target.set_theta(heading);
+  return target;
 }
 
 }  // namespace planning

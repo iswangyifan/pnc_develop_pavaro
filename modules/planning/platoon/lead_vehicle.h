@@ -162,6 +162,10 @@ class LeadVehicle {
     return lane_change_direction_;
   }
 
+  TurnSignal last_lane_change_direction() const {
+    return last_lane_change_direction_;
+  }
+
   PathPoint lane_change_start_point() const {
     PathPoint pt = lane_change_start_point_;
     if (!FLAGS_use_utm_coordinate) {
@@ -293,6 +297,11 @@ class LeadVehicle {
   void set_current_localize();
 
   void set_history_trajectory();
+
+  // Detects and handles a lead-vehicle position jump for the current frame.
+  // Returns true if the frame is an outlier and should not be appended to the
+  // history as usual (a persistent jump rebuilds the history internally).
+  bool HandlePositionJump(HistoryDate current_data);
 
   void set_prediction_trajectory();
 
@@ -556,6 +565,7 @@ class LeadVehicle {
   std::vector<SXYPoint> supplement_points_;
   double last_history_s_ = 0.0;
   double forward_s_ = 0.0;
+  int jump_count_ = 0;
   Eigen::VectorXd last_supplement_coeffs_;
   Method last_supplement_method_;
   std::vector<PoseInfo> last_ref_line_pts_;

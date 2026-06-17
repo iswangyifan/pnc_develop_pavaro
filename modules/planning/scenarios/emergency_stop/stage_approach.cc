@@ -13,6 +13,7 @@
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -80,16 +81,24 @@ Stage::Status EmergencyStopStageApproach::Process(
     }
   }
 
+  const bool manual_brake =
+      PlatoonInstruction::Instance()->command().manual_emergency_brake() ||
+      frame->GetManualEmergencyBrakeStatus();
+
   if (!stop_fence_exist) {
     const double deceleration =
-        scenario_config_->emergency_stop_config().max_stop_deceleration();
+        manual_brake
+            ? scenario_config_->emergency_stop_config()
+                  .max_emergency_stop_deceleration()
+            : scenario_config_->emergency_stop_config().max_stop_deceleration();
+
     double travel_distance = ego_speed * ego_speed / 2 / deceleration;
     const double ego_accel = reference_line_info->truck_state()
                                  .tractor_state()
                                  .linear_acceleration();
     if (ego_accel > (-deceleration)) {
-      double time_temp =
-         (ego_accel - (-deceleration)) / (-FLAGS_longitudinal_jerk_lower_bound);
+      double time_temp = (ego_accel - (-deceleration)) /
+                         (-FLAGS_longitudinal_jerk_lower_bound);
       double v_temp =
           ego_speed + ego_accel * time_temp +
           0.5 * FLAGS_longitudinal_jerk_lower_bound * std::pow(time_temp, 2);
@@ -103,16 +112,16 @@ Stage::Status EmergencyStopStageApproach::Process(
         ego_front_edge_s + travel_distance + kDistanceBuffer + stop_distance;
     ADEBUG << "stop_distance: " << stop_distance
            << ", max_stop_deceleration: " << deceleration
-           << ", ego_speed: " << ego_speed
-           << ", ego_accel: " << ego_accel
+           << ", ego_speed: " << ego_speed << ", ego_accel: " << ego_accel
            << ", travel_distance: " << travel_distance
            << ", ego_front_edge_s: " << ego_front_edge_s
            << ", stop_line_s: " << stop_line_s;
-    const auto& stop_fence_point = reference_line.GetReferencePoint(stop_line_s);
+    const auto& stop_fence_point =
+        reference_line.GetReferencePoint(stop_line_s);
     double stop_point_x = stop_fence_point.x();
     double stop_point_y = stop_fence_point.y();
     if (!FLAGS_use_utm_coordinate) {
-      // transform stop fence point from vehicle to localize coordinate 
+      // transform stop fence point from vehicle to localize coordinate
       pnc::TransformVehicleToLocalCoord(localize_pose.x, localize_pose.y,
                                         localize_pose.heading, &stop_point_x,
                                         &stop_point_y);
@@ -127,15 +136,15 @@ Stage::Status EmergencyStopStageApproach::Process(
     emergency_stop_fence_point->set_x(stop_point_x);
     emergency_stop_fence_point->set_y(stop_point_y);
   }
-  
+
   const std::string virtual_obstacle_id = "8400000" + reference_line.id();
-  int ret = planning::util::BuildStopDecision(virtual_obstacle_id,
-                                                 stop_line_s, stop_distance,
-                                                 frame, reference_line_info);
+  int ret = planning::util::BuildStopDecision(virtual_obstacle_id, stop_line_s,
+                                              stop_distance, frame,
+                                              reference_line_info);
   if (ret == -1) {
     return Stage::Status::ERROR;
   }
-  
+
   ADEBUG << "Build a stop fence for emergency_stop: id [" << virtual_obstacle_id
          << "], s [" << stop_line_s << "]";
 

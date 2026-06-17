@@ -331,7 +331,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
 
     if (is_in_same_lane) {
       for (const auto* iter : frame.obstacles()) {
-        if (iter->is_occ() && iter->is_lead_vehicle()) {
+        if (iter->is_occ() || iter->is_lead_vehicle()) {
           continue;
         }
         SLBoundary obstacle_sl_boundary_cur;
@@ -340,7 +340,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
         if (obstacle_in_cur_ref) {
           obstacle_sl_boundary_cur = obstacle_in_cur_ref->sl_boundary();
           if (reference_line_info->reference_line().IsOnLane(
-                  obstacle_sl_boundary_cur)) {
+                  obstacle_sl_boundary_cur, 0.8)) {
             double obst_start_s = obstacle_sl_boundary_cur.start_s();
             double obst_end_s = obstacle_sl_boundary_cur.end_s();
             if ((obst_start_s > ego_end_s && obst_start_s < leader_start_s) ||

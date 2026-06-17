@@ -844,7 +844,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto cur_obsts =
           cur_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : cur_obsts) {
-        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual() ||
+            obstacle_ptr->is_occ()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
@@ -862,7 +863,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto left_obsts =
           left_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : left_obsts) {
-        if (!obstacle_ptr->is_static()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual() ||
+            obstacle_ptr->is_occ()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
@@ -880,7 +882,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       auto right_obsts =
           right_reference_line_info->path_decision()->obstacles().Items();
       for (auto obstacle_ptr : right_obsts) {
-        if (!obstacle_ptr->is_static()) {
+        if (!obstacle_ptr->is_static() || obstacle_ptr->is_virtual() ||
+            obstacle_ptr->is_occ()) {
           continue;
         }
         double delta_s = obstacle_ptr->sl_boundary().start_s() - ego_end_s;
@@ -978,9 +981,21 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
 
+  if (scenario_type == pnc::ScenarioType::PLATOON &&
+      PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
+          planning::PlatoonCommand::EPB_PARKING &&
+      local_view_.chassis_info->vehicle_speed_info().speed() <
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .max_abs_speed_when_stopped()) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
+  }
+
   if (ptr_trajectory_pb->estop().is_estop() &&
-      scenario_type != pnc::ScenarioType::EMERGENCY_STOP &&
-      scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+      (ptr_trajectory_pb->estop().reason() == "EGO_MANUAL_EMERGENCY_BRAKE" ||
+       ptr_trajectory_pb->estop().reason() ==
+           "LEADER_MANUAL_EMERGENCY_BRAKE") &&
       local_view_.chassis_info->vehicle_speed_info().speed() > 1.5) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
         pnc::HornType::HORN_AIR);

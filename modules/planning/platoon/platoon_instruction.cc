@@ -21,13 +21,13 @@ constexpr double kHornBufferPedestrian = 1.0;         // 行人侧向缓冲距�
 constexpr double kHornBufferBicycle    = 2.0;         // 非机动车侧向缓冲距离，单位 m
 constexpr double kHornCutinFirstSec    = 1.0;         // 切入持续超过该时长触发首次鸣笛，单位 s
 constexpr double kHornCutinSecondSec   = 6.0;         // 切入持续超过该时长触发二次鸣笛，单位 s
-constexpr double kHornParallelSec      = 10.0;        // 并行持续超过该时长触发鸣笛，单位 s
+constexpr double kHornParallelSec      = 20.0;        // 并行持续超过该时长触发鸣笛，单位 s
 constexpr double kHornParallelSpeed    = 60.0 / 3.6;  // 并行鸣笛触发最低车速，单位 m/s
 constexpr double kHornElecAirSpeed     = 30.0 / 3.6;  // 车速低于该阈值优先电喇叭，单位 m/s
 constexpr double kHornDurationSec      = 3.0;         // 单次鸣笛持续时长，单位 s
 constexpr double kHornTrackExpireSec   = 10.0;        // 目标轨迹状态超时清理阈值，单位 s
 constexpr double kHornMinSpeedForCutin   = 10.0 / 3.6;   // 切入鸣笛触发最低车速，单位 m/s
-constexpr double kHornBufferExtendForParallel = 0.4; // 并行状态下额外增加的侧向缓冲距离，单位 m
+constexpr double kHornBufferExtendForParallel = 0.2; // 并行状态下额外增加的侧向缓冲距离，单位 m
 }  // namespace
 
 pnc::HornType PlatoonInstruction::MergeHorn(pnc::HornType leader,
@@ -178,6 +178,18 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
     command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE);
   }
 
+  if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_NULL) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_NULL);
+  } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_PARKING) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_PARKING);
+  } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_RELEASE_PARKING) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_RELEASE_PARKING);
+  } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_RESERVED) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_RESERVED);
+  } else {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_NULL);
+  }
+
   ADEBUG << "Platoon instruction, target_speed: " << command_.target_speed()
          << ", min_dist: " << command_.min_safe_following_distance()
          << ", thw: " << command_.time_headway()
@@ -185,7 +197,8 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
          << ", ego_pos: " << command_.ego_position_in_platoon()
          << ", lane_change_direction: " << command_.lane_change_direction()
          << ", emergency_light: " << command_.emergency_light()
-         << ", toll_gate_control_req: " << static_cast<int>(command_.toll_gate_control_req());
+         << ", toll_gate_control_req: " << static_cast<int>(command_.toll_gate_control_req())
+         << ", platoon_epb_mode_req: " << static_cast<int>(command_.platoon_epb_mode_req());
 }
 
 void PlatoonInstruction::UpdateHornRequest(

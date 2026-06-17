@@ -19,7 +19,8 @@ public:
     AdmmIlqrSolver() = default;
     ~AdmmIlqrSolver() = default;
 
-    void Init(const MultiCandiTrajOptimizerConfig& config);
+    void Init(const std::shared_ptr<PlanningInternal>& internal,
+              const MultiCandiTrajOptimizerConfig& config);
 
     bool Solve(const State& x0, const Control& u_prev_init,
                const std::vector<Control>& U_init,
@@ -55,6 +56,7 @@ private:
         double v, std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
    private:
+    std::shared_ptr<PlanningInternal> internal_;
     MultiCandiTrajOptimizerConfig config_;
 
 

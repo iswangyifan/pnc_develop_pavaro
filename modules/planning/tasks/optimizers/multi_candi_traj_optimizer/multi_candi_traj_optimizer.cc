@@ -31,7 +31,7 @@ void MultiCandiTrajOptimizer::Init(const pnc::TaskConfig& config) {
   task_config_ = config_.multi_candi_traj_optimizer_config();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
 
-  admm_ilqr_solver_.Init(task_config_);
+  admm_ilqr_solver_.Init(internal_, task_config_);
   evaluator_.Init(task_config_);
 }
 
@@ -172,7 +172,7 @@ bool MultiCandiTrajOptimizer::RunPerLaneTasks(
                     truck_config_.tractor_config().wheel_base());
       for (size_t i = 0; i < result.candidates.size(); ++i) {
         AdmmIlqrSolver solver;
-        solver.Init(task_config_);
+        solver.Init(internal_, task_config_);
         bool ret = solver.Solve(
             init_state_, u_prev_init, result.candidates[i].controls,
             result.candidates[i].reference, frame,
@@ -1139,7 +1139,16 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
     return false;
   }
 
-  // Aggregate the path and speed profile into a single trajectory for optimization
+  // ref_traj source: true -> B (Pure Pursuit reference-line tracking),
+  //                   false -> A (path_data+speed_data combined traj points).
+  constexpr bool kUseRefLineTrackingAsRefTraj = false;
+  ADEBUG << "GenerateCandidatesByPathSpeedData ref_traj source: "
+         << (kUseRefLineTrackingAsRefTraj
+                 ? "B (Pure Pursuit reference-line tracking)"
+                 : "A (path_data+speed_data combined traj points)")
+         << ", lane: " << task_info.lane_id;
+
+  // Aggregate path and speed profile into a single trajectory.
   DiscretizedTrajectory trajectory;
   if (!ref_line_info->CombinePathAndSpeedProfile(&trajectory)) {
     AERROR << "Fail to aggregate planning trajectory.";
@@ -1179,8 +1188,7 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
       ref_traj.push_back(state);
       ref_controls.push_back(control);
     } else if (step == horizon) {
-      // Ensure the reference trajectory has exactly horizon+1 states and
-      // horizon controls
+      // horizon+1-th state (no matching control), to get horizon+1 states.
       ref_traj.push_back(state);
     } else {
       break;
@@ -1188,35 +1196,16 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
     step++;
   }
 
-  // for (size_t i = 0; i < ref_traj.size(); ++i) {
-  //   if (i % 5 == 0) {
-  //     ADEBUG << "Reference trajectory point " << i << ": x=" << ref_traj[i](0)
-  //            << ", y=" << ref_traj[i](1) << ", theta=" << ref_traj[i](2)
-  //            << ", v=" << ref_traj[i](3);
-  //   }
-  // }
-  // for (size_t i = 0; i < ref_controls.size(); ++i) {
-  //   if (i % 5 == 0) {
-  //     ADEBUG << "Reference control point " << i << ": a=" << ref_controls[i](0)
-  //            << ", steer_angle=" << ref_controls[i](1);
-  //   }
-  // }
-
   if (ref_traj.empty() || ref_controls.empty()) {
     AERROR << "Empty path-speed reference trajectory.";
     return false;
   }
 
-  // The combined path+speed trajectory can be shorter than the optimizer
-  // horizon: at high speed the (limited-length) upstream path is consumed in
-  // fewer than horizon*time_step seconds, so the loop above yields < horizon+1
-  // states. Previously this candidate was discarded and the solver silently
-  // fell back to the IDM feed-forward simulation, which caps the speed at
-  // cruise_speed and prevents the truck from catching up to the platoon lead.
-  // Instead, pad the reference out to the full horizon with constant-velocity
-  // (a=0) controls. The Pure Pursuit pass below rebuilds the geometry along the
-  // reference line, so the padded tail stays on-lane while holding the last
-  // (high) speed, removing the artificial speed cap.
+  // The combined path+speed trajectory can be shorter than the horizon (the
+  // upstream path is consumed in < horizon*time_step seconds at high speed).
+  // Pad the controls out to the full horizon with constant-velocity (a=0)
+  // controls so the candidate holds the last speed instead of being discarded
+  // and falling back to the cruise-capped IDM simulation.
   if (static_cast<int>(ref_controls.size()) < horizon) {
     ADEBUG << "path-speed reference shorter than horizon (controls="
            << ref_controls.size() << ", horizon=" << horizon
@@ -1226,16 +1215,13 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
     }
   }
 
-  // Replace ref_traj with a Pure Pursuit forward simulation that starts at the
-  // path_data initial point (preserving init lateral offset) and gradually
-  // converges to the reference line. Use a SHORTER lookahead than the default
-  // config so the reference converges faster per step and stays inside the
-  // lane through curves. ref_controls (original a, steer from path_data) is
-  // left untouched as the iLQR warm-start.
-  {
+  // B: rebuild ref_traj via Pure Pursuit forward simulation, starting at the
+  // path_data initial point and converging onto the reference line. ref_controls
+  // is left untouched as the iLQR warm-start.
+  if (kUseRefLineTrackingAsRefTraj) {
     LocalControllers controllers = CreateLocalControllers(ref_line_info, -1.0);
-    // Override PP lookahead to a fraction of the default — shorter lookahead
-    // pulls the reference onto the ref line more aggressively per step.
+    // Shorter-than-default lookahead pulls the reference onto the ref line more
+    // aggressively per step.
     constexpr double kLookaheadScale = 0.8;
     controllers.pp.Init(
         truck_config_.tractor_config().wheel_base(),
@@ -1246,9 +1232,14 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
 
     const std::vector<pnc::PathPoint> target_path =
         ref_line_info->reference_line().reference_points();
-    // const double dt = task_config_.time_step();
-    // double last_steer = std::atan(planning_start_point_.path_point().kappa() *
-    //                               truck_config_.tractor_config().wheel_base());
+
+    // Once the ego passes the end of the (short) reference line, Pure Pursuit
+    // has no point ahead and would curl the trajectory back, fabricating a sharp
+    // turn. Detect that crossing geometrically and beyond it freeze the heading
+    // (steer = 0) to extrapolate straight along the end heading.
+    const pnc::PathPoint& ref_end = target_path.back();
+    const double end_dir_x = std::cos(ref_end.theta());
+    const double end_dir_y = std::sin(ref_end.theta());
 
     std::vector<State> projected_traj;
     projected_traj.reserve(ref_traj.size());
@@ -1256,22 +1247,38 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
     projected_traj.push_back(current);
 
     for (size_t k = 0; k < ref_controls.size(); ++k) {
-      double steer_angle = 0.0;
-      controllers.pp.ComputeControlCommand(target_path, current, &steer_angle);
-      // LimitLateralControl(dt, current(3), last_steer, &steer_angle);
+      // Signed distance of the ego beyond the reference line end (>= 0: passed).
+      const double s_past_end = (current(0) - ref_end.x()) * end_dir_x +
+                                (current(1) - ref_end.y()) * end_dir_y;
 
-      const double a_k = ref_controls[k](0);
+      double steer_angle = 0.0;
+      if (s_past_end < 0.0) {
+        controllers.pp.ComputeControlCommand(target_path, current,
+                                             &steer_angle);
+      }  // else: past the end, freeze heading (steer = 0).
+
       Control u;
-      u << a_k, steer_angle;
+      u << ref_controls[k](0), steer_angle;
       State next = controllers.dynamics.Step(current, u);
       if (next(3) < 0.0) {
         next(3) = 0.0;
       }
       projected_traj.push_back(next);
       current = next;
-      // last_steer = steer_angle;
     }
     ref_traj.swap(projected_traj);
+  } else {
+    // A: keep the sampled path-speed traj points as ref_traj, extrapolating any
+    // missing tail from the last state with the padded (a=0, steer=0) controls.
+    LocalControllers controllers = CreateLocalControllers(ref_line_info, -1.0);
+    while (static_cast<int>(ref_traj.size()) < horizon + 1) {
+      const size_t k = ref_traj.size() - 1;
+      State next = controllers.dynamics.Step(ref_traj.back(), ref_controls[k]);
+      if (next(3) < 0.0) {
+        next(3) = 0.0;
+      }
+      ref_traj.push_back(next);
+    }
   }
 
   if (ref_traj.size() != ref_controls.size() + 1 ||
