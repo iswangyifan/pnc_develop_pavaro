@@ -178,6 +178,18 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
     command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE);
   }
 
+  if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_NULL) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_NULL);
+  } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_PARKING) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_PARKING);
+  } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_RELEASE_PARKING) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_RELEASE_PARKING);
+  } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_RESERVED) {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_RESERVED);
+  } else {
+    command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_NULL);
+  }
+
   ADEBUG << "Platoon instruction, target_speed: " << command_.target_speed()
          << ", min_dist: " << command_.min_safe_following_distance()
          << ", thw: " << command_.time_headway()
@@ -185,7 +197,8 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
          << ", ego_pos: " << command_.ego_position_in_platoon()
          << ", lane_change_direction: " << command_.lane_change_direction()
          << ", emergency_light: " << command_.emergency_light()
-         << ", toll_gate_control_req: " << static_cast<int>(command_.toll_gate_control_req());
+         << ", toll_gate_control_req: " << static_cast<int>(command_.toll_gate_control_req())
+         << ", platoon_epb_mode_req: " << static_cast<int>(command_.platoon_epb_mode_req());
 }
 
 void PlatoonInstruction::UpdateHornRequest(

@@ -46,6 +46,13 @@ message PlatoonCommand {
     TOLL_GATE_CONTROL_CREEP = 2;
   };
 
+  enum PlatoonEpbMode {
+    EPB_NULL = 0;
+    EPB_PARKING = 1;
+    EPB_RELEASE_PARKING = 2;
+    EPB_RESERVED = 3;
+  };
+
   optional string ego_vehicle_id = 1;
 
   // ego vechicle's position in platoon, 0: leader; -1: free vechicle; 1: 1st follower...
@@ -70,6 +77,8 @@ message PlatoonCommand {
   optional TollGateControlReq toll_gate_control_req = 15;
 
   optional bool manual_emergency_brake = 16;
+
+  optional PlatoonEpbMode platoon_epb_mode_req = 17; 
 
   // optional double overtaking_allowed = 7;
   

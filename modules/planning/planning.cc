@@ -981,6 +981,17 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   }
 
+  if (scenario_type == pnc::ScenarioType::PLATOON &&
+      PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
+          planning::PlatoonCommand::EPB_PARKING &&
+      local_view_.chassis_info->vehicle_speed_info().speed() <
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .max_abs_speed_when_stopped()) {
+    ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
+  }
+
   if (ptr_trajectory_pb->estop().is_estop() &&
       scenario_type != pnc::ScenarioType::EMERGENCY_STOP &&
       scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER &&

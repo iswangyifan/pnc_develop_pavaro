@@ -37,6 +37,22 @@ message PlatoonState{
     TOLL_GATE_CONTROL_CREEP = 2;
   };
 
+  enum PlatoonTollStationModeSet {
+    MODE_NULL = 0;
+    MODE_MANUAL = 1;
+    MODE_CARD = 2;
+    MODE_ETC = 3;
+    MODE_NO = 4;
+    MODE_UNKNOWN = 5;
+  };
+
+  enum PlatoonEpbMode {
+    EPB_NULL = 0;
+    EPB_PARKING = 1;
+    EPB_RELEASE_PARKING = 2;
+    EPB_RESERVED = 3;
+  };
+
   optional Header header = 1;
 
   optional State state = 2;
@@ -60,4 +76,8 @@ message PlatoonState{
 
   // length of the vehicle, m
   optional double vehicle_length = 9;
+
+  optional PlatoonTollStationModeSet platoon_toll_station_mode_set = 10;
+
+  optional PlatoonEpbMode platoon_epb_mode_req = 11;
 }
