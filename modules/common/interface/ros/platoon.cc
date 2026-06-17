@@ -149,8 +149,8 @@ void PlatoonStateConversion(
   proto_ptr->set_target_speed(msg_ptr->target_speed());
   proto_ptr->set_time_headway(msg_ptr->target_time_headway());
 
-  proto_ptr->set_vehicle_weight(msg_ptr->self_state.vehicle_weight * 1000.0); // convert ton to kg
-  proto_ptr->set_vehicle_length(msg_ptr->self_state.vehicle_length);
+  proto_ptr->set_vehicle_weight(msg_ptr->self_state().vehicle_weight() * 1000.0); // convert ton to kg
+  proto_ptr->set_vehicle_length(msg_ptr->self_state().vehicle_length());
 
   if (msg_ptr->platoon_toll_station_control_req() ==
       platoon_control_msgs::msg::PlatoonState::TOLL_STATION_NULL) {
@@ -169,23 +169,23 @@ void PlatoonStateConversion(
         pnc::PlatoonState::TOLL_GATE_CONTROL_NONE);
   }
 
-  if (msg_ptr->platoon_toll_station_mode_set ==
+  if (msg_ptr->platoon_toll_station_mode_set() ==
       platoon_control_msgs::msg::PlatoonState::MODE_NULL) {
     proto_ptr->set_platoon_toll_station_mode_set(pnc::PlatoonState::MODE_NULL);
-  } else if (msg_ptr->platoon_toll_station_mode_set ==
+  } else if (msg_ptr->platoon_toll_station_mode_set() ==
              platoon_control_msgs::msg::PlatoonState::MODE_MANUAL) {
     proto_ptr->set_platoon_toll_station_mode_set(
         pnc::PlatoonState::MODE_MANUAL);
-  } else if (msg_ptr->platoon_toll_station_mode_set ==
+  } else if (msg_ptr->platoon_toll_station_mode_set() ==
              platoon_control_msgs::msg::PlatoonState::MODE_CARD) {
     proto_ptr->set_platoon_toll_station_mode_set(pnc::PlatoonState::MODE_CARD);
-  } else if (msg_ptr->platoon_toll_station_mode_set ==
+  } else if (msg_ptr->platoon_toll_station_mode_set() ==
              platoon_control_msgs::msg::PlatoonState::MODE_ETC) {
     proto_ptr->set_platoon_toll_station_mode_set(pnc::PlatoonState::MODE_ETC);
-  } else if (msg_ptr->platoon_toll_station_mode_set ==
+  } else if (msg_ptr->platoon_toll_station_mode_set() ==
              platoon_control_msgs::msg::PlatoonState::MODE_NO) {
     proto_ptr->set_platoon_toll_station_mode_set(pnc::PlatoonState::MODE_NO);
-  } else if (msg_ptr->platoon_toll_station_mode_set ==
+  } else if (msg_ptr->platoon_toll_station_mode_set() ==
              platoon_control_msgs::msg::PlatoonState::MODE_UNKNOWN) {
     proto_ptr->set_platoon_toll_station_mode_set(
         pnc::PlatoonState::MODE_UNKNOWN);
@@ -193,16 +193,16 @@ void PlatoonStateConversion(
     proto_ptr->set_platoon_toll_station_mode_set(pnc::PlatoonState::MODE_NULL);
   }
 
-  if (msg_ptr->platoon_epb_mode_req ==
+  if (msg_ptr->platoon_epb_mode_req() ==
       platoon_control_msgs::msg::PlatoonState::EPB_NULL) {
     proto_ptr->set_platoon_epb_mode_req(pnc::PlatoonState::EPB_NULL);
-  } else if (msg_ptr->platoon_epb_mode_req ==
+  } else if (msg_ptr->platoon_epb_mode_req() ==
              platoon_control_msgs::msg::PlatoonState::EPB_PARKING) {
     proto_ptr->set_platoon_epb_mode_req(pnc::PlatoonState::EPB_PARKING);
-  } else if (msg_ptr->platoon_epb_mode_req ==
+  } else if (msg_ptr->platoon_epb_mode_req() ==
              platoon_control_msgs::msg::PlatoonState::EPB_RELEASE_PARKING) {
     proto_ptr->set_platoon_epb_mode_req(pnc::PlatoonState::EPB_RELEASE_PARKING);
-  } else if (msg_ptr->platoon_epb_mode_req ==
+  } else if (msg_ptr->platoon_epb_mode_req() ==
              platoon_control_msgs::msg::PlatoonState::EPB_RESERVED) {
     proto_ptr->set_platoon_epb_mode_req(pnc::PlatoonState::EPB_RESERVED);
   } else {
