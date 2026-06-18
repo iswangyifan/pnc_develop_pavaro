@@ -1246,7 +1246,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   pnc::PathPoint ego_pos;
   if (pnc::TruckStateProvider::speed() <= 20.0 / 3.6) {
     is_use_ego_position_ = false;
-  } else if (pnc::TruckStateProvider::speed() <= 30.0 / 3.6) {
+  } else if (pnc::TruckStateProvider::speed() >= 30.0 / 3.6) {
     is_use_ego_position_ = true;
   }
   if (is_use_ego_position_) {
@@ -1292,12 +1292,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         if (params.leading_vehicle == nullptr && 
           obstacle != nullptr &&
           sl_boundary.start_s() >= ego_end_s) {
-          params.leading_vehicle = const_cast<Obstacle*>(obstacle);
+          params.leading_vehicle = obstacle;
           leading_vehicle_sl_boundary = sl_boundary;
           ADEBUG << "自车前方";
         } else if (obstacle != nullptr && sl_boundary.end_s() >= ego_end_s &&
             sl_boundary.start_s() < leading_vehicle_sl_boundary.start_s()) {
-          params.leading_vehicle = const_cast<Obstacle*>(obstacle);
+          params.leading_vehicle = obstacle;
           leading_vehicle_sl_boundary = sl_boundary;
           ADEBUG << "自车前方更近的车";
         }
@@ -1305,6 +1305,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     }
   } else {
     params.leading_vehicle = target_obstacle_;
+  }
+  if (params.leading_vehicle) {
+      ADEBUG << "target_obstacle: " << params.leading_vehicle->id();
   }
 
   // get platoon leadding vechile position
@@ -1752,6 +1755,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_max_approach = std::max(s - safe_distance, 0.5);
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
       }
+      if (params.leading_vehicle && !params.leading_vehicle->is_lead_vehicle() &&
+          (params.leading_vehicle->maneuver_type() == ManeuverType::LEFT_CHANGE ||
+          params.leading_vehicle->maneuver_type() == ManeuverType::RIGHT_CHANGE)) {
+        dec_safe = 0.0;
+      }
       // if (i % kDebugStep == 0 && i <= 10) {
       //   ADEBUG << "v, v_obs, s, safe_distance + v * thw: " 
       //             << v << ", " << v_obs << ", " << s << ", " << safe_distance + v * thw;
@@ -1864,8 +1872,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
     // jerk limit, except for emergency braking
     if (params.leading_vehicle && !params.leading_vehicle->is_lead_vehicle()) {
-      if (a_obs > -1 * params.kDeltaDeceleration &&
-          a_desired > -1 * params.kDeltaDeceleration) {
+      if (params.leading_vehicle->maneuver_type() ==
+              ManeuverType::LEFT_CHANGE ||
+          params.leading_vehicle->maneuver_type() ==
+              ManeuverType::RIGHT_CHANGE) {
+        const double kCutInJerk = 0.5 * soft_jerk;  // 2.0
+        a_desired = pnc::Clamp(a_desired, a_pre - kCutInJerk * params.unit_t,
+                               a_pre * kCutInJerk * params.unit_t);
+      } else if (a_obs > -1 * params.kDeltaDeceleration &&
+                 a_desired > -1 * params.kDeltaDeceleration) {
         a_desired = pnc::Clamp(a_desired, a_pre - soft_jerk * params.unit_t,
                                a_pre + soft_jerk * params.unit_t);
       } else {

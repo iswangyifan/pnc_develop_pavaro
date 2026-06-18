@@ -625,6 +625,29 @@ bool SpeedOptimizer::Process(
       return false;
     }
   }
+
+  double max_deceleration_decider = 0.0;
+  double max_deceleration_optimizer = 0.0;
+  for (int i = 0; i < num_of_knots; i++) {
+    pnc::SpeedPoint speed_point;
+    speed_data->EvaluateByTime(i * kDeltaT, &speed_point);
+    if (speed_point.a() < 0) {
+      max_deceleration_decider =
+          std::min(max_deceleration_decider, speed_point.a());
+    }
+    if (opt_dds[i] < 0) {
+      max_deceleration_optimizer =
+          std::min(max_deceleration_optimizer, opt_dds[i]);
+    }
+  }
+  ADEBUG << "max_deceleration_decider, max_deceleration_optimizer: "
+         << max_deceleration_decider << ", " << max_deceleration_optimizer;
+
+  if (max_deceleration_optimizer - max_deceleration_decider < -0.1) {
+    AERROR << "optimizer less than decider. use speed decider data...";
+    return true;
+  }
+
   speed_data->clear();
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
