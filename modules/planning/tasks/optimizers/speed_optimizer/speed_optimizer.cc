@@ -235,6 +235,9 @@ bool SpeedOptimizer::Process(
 
     bool has_stop_obs = false;
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+      if (obstacle_ptr->st_boundary().IsEmpty()) {
+        continue;
+      }
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
       // const double lon_buffer = st_boundary.longitudinal_distance_buffer();
