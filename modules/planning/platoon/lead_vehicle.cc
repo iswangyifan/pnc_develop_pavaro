@@ -88,6 +88,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   width_ = info_.width();
   length_ = info_.length();
   speed_ = info_.speed();
+  is_trailer_valided_ = info_.tralier_valid();
+  ADEBUG << "is_trailer_valided_: " << is_trailer_valided_;
 
   ADEBUG << "C" << v2v_localization.linear_acceleration().x()
          << ", " << info_.accelerate();
@@ -148,6 +150,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   set_history_trajectory();
   set_prediction_trajectory();
   CreateObstacle();
+  CreateTractorTrailerObstacle();
 }
 
 void LeadVehicle::reset() {
@@ -434,8 +437,16 @@ void LeadVehicle::set_current_localize() {
     current_path_point_.set_theta(theta);
 
     // shift position from center to tractor back axle
+    // double shift_dis =
+    //     FLAGS_leader_vehicle_center_to_tractor_back_axle_distance;
+    const double rear_axle_to_center =
+        TruckConfigProvider::GetConfig().tractor_config().rear_axle_to_center();
+    const double front_edge_to_center = TruckConfigProvider::GetConfig()
+                                            .tractor_config()
+                                            .front_edge_to_center();
     double shift_dis =
-        FLAGS_leader_vehicle_center_to_tractor_back_axle_distance;
+        info_.length() / 2 - (front_edge_to_center + rear_axle_to_center);
+    ADEBUG << "shift_dis: " << shift_dis;
     if ((message_source_ == 2 ||
          (message_source_ == 1 && info_.perception_id() == 0)) &&
         is_trailer_towing()) {
@@ -2030,6 +2041,119 @@ void LeadVehicle::CreateObstacle() {
   // }
   obstacle_ptr_ = std::move(Obstacle::CreateObstacle(
       id_, speed_, accelerate_, box_, prediction_, maneuver_type_, true));
+}
+
+void LeadVehicle::CreateTractorTrailerObstacle() {
+  // parameters
+  const double rear_axle_to_center =
+      TruckConfigProvider::GetConfig().tractor_config().rear_axle_to_center();
+  const double tractor_rear_axle_to_hitch =
+      TruckConfigProvider::GetConfig().tractor_rear_axle_to_hitch();
+  // const double hitch_to_trailer_center =
+  //     -TruckConfigProvider::GetConfig().trailer_config().front_axle_to_center();
+  const double front_edge_to_center =
+      TruckConfigProvider::GetConfig().tractor_config().front_edge_to_center();
+
+  double em_x = info_.position().x();
+  double em_y = info_.position().y();
+  double em_theta = info_.position().theta();
+  double em_length = info_.length();
+  double em_width = info_.width();
+
+  double lead_shift_dis =
+      em_length / 2 - (front_edge_to_center + rear_axle_to_center);
+
+  double tractor_rear_axle_x = em_x + lead_shift_dis * cos(em_theta);
+  double tractor_rear_axle_y = em_y + lead_shift_dis * sin(em_theta);
+
+  double trailer_length =
+      em_length -
+      (front_edge_to_center + rear_axle_to_center + tractor_rear_axle_to_hitch);
+  double trailer_width = em_width;
+  double trailer_theta = pnc::NormalizeAngle(em_theta + info_.tralier_angle());
+
+  // tractor
+  Vec2d tractor_center(
+      tractor_rear_axle_x + rear_axle_to_center * std::cos(em_theta),
+      tractor_rear_axle_y + rear_axle_to_center * std::sin(em_theta));
+  double tractor_theta = em_theta;
+
+  ADEBUG << "tractor(x, y): "
+         << tractor_rear_axle_x + rear_axle_to_center * std::cos(em_theta)
+         << ", "
+         << tractor_rear_axle_y + rear_axle_to_center * std::sin(em_theta);
+
+  if (!FLAGS_use_utm_coordinate) {
+    pnc::LocalizePose from;
+    pnc::LocalizePose to;
+    from.x = prediction_localize_.x();
+    from.y = prediction_localize_.y();
+    from.heading = prediction_localize_.theta();
+    to.x = origin_.x();
+    to.y = origin_.y();
+    to.heading = ego_heading_;
+
+    pnc::PathPoint tractor_center_point;
+    tractor_center_point.set_x(tractor_center.x());
+    tractor_center_point.set_y(tractor_center.y());
+    tractor_center_point.set_theta(tractor_theta);
+    pnc::PathPointPropagate(from, to, &tractor_center_point);
+
+    tractor_center.set_x(tractor_center_point.x());
+    tractor_center.set_y(tractor_center_point.y());
+    tractor_theta = tractor_center_point.theta();
+  }
+
+  tractor_box_ = pnc::Box2d(tractor_center.x(), tractor_center.y(),
+                            tractor_theta, length_, width_);
+
+  tractor_obstacle_ptr_ =
+      std::move(Obstacle::CreateObstacle(id_, speed_, accelerate_, tractor_box_,
+                                         prediction_, maneuver_type_, true));
+
+  // trailer
+  if (is_trailer_valided_) {
+    Vec2d hitch_pt(
+        tractor_rear_axle_x - tractor_rear_axle_to_hitch * std::cos(em_theta),
+        tractor_rear_axle_y - tractor_rear_axle_to_hitch * std::sin(em_theta));
+
+    Vec2d trailer_center(
+        hitch_pt.x() - trailer_length / 2 * std::cos(trailer_theta),
+        hitch_pt.y() - trailer_length / 2 * std::sin(trailer_theta));
+
+    ADEBUG << "trailer(x, y): "
+           << hitch_pt.x() - trailer_length / 2 * std::cos(trailer_theta)
+           << ", "
+           << hitch_pt.y() - trailer_length / 2 * std::sin(trailer_theta);
+
+    if (!FLAGS_use_utm_coordinate) {
+      pnc::LocalizePose from;
+      pnc::LocalizePose to;
+      from.x = prediction_localize_.x();
+      from.y = prediction_localize_.y();
+      from.heading = prediction_localize_.theta();
+      to.x = origin_.x();
+      to.y = origin_.y();
+      to.heading = ego_heading_;
+
+      pnc::PathPoint trailer_center_point;
+      trailer_center_point.set_x(trailer_center.x());
+      trailer_center_point.set_y(trailer_center.y());
+      trailer_center_point.set_theta(trailer_theta);
+      pnc::PathPointPropagate(from, to, &trailer_center_point);
+
+      trailer_center.set_x(trailer_center_point.x());
+      trailer_center.set_y(trailer_center_point.y());
+      trailer_theta = trailer_center_point.theta();
+    }
+
+    trailer_box_ = pnc::Box2d(trailer_center.x(), trailer_center.y(),
+                              trailer_theta, trailer_length, trailer_width);
+
+    trailer_obstacle_ptr_ = std::move(
+        Obstacle::CreateObstacle(id_, speed_, accelerate_, trailer_box_,
+                                 prediction_, maneuver_type_, true));
+  }
 }
 
 bool LeadVehicle::IsOvertakeLeadVehicle(

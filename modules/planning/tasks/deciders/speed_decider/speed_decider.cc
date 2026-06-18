@@ -1314,9 +1314,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   SLBoundary platoon_leader_sl_boundary;
   double platoon_obs_start_s = 300.0;
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
-    if(reference_line_info_->reference_line().GetSLBoundary(
-        LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
-        &platoon_leader_sl_boundary)) {
+    if (LeadVehicle::Instance()->is_trailer_valided() &&
+        reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
+            &platoon_leader_sl_boundary)) {
+      platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
+    } else if (reference_line_info_->reference_line().GetSLBoundary(
+                   LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+                   &platoon_leader_sl_boundary)) {
       platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
     }
   } else {
@@ -1359,9 +1364,21 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           leading_vehicle_st_boundary = const_cast<STBoundary*>(boundary);
           if (params.leading_vehicle->is_lead_vehicle()) {
             SLBoundary leader_sl_boundary;
-            if(reference_line_info_->reference_line().GetSLBoundary(
-               LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
-               &leader_sl_boundary)) {
+            if (LeadVehicle::Instance()->is_trailer_valided() &&
+                reference_line_info_->reference_line().GetSLBoundary(
+                    LeadVehicle::Instance()
+                        ->trailer_obstacle_ptr()
+                        ->bounding_box(),
+                    &leader_sl_boundary)) {
+              s_obs = leader_sl_boundary.start_s() - ego_end_s;
+              t_obs = leading_vehicle_st_boundary->bottom_left_point().t();
+              ADEBUG << "leader_start_s: " << leader_sl_boundary.start_s()
+                     << ", leader_end_s: " << leader_sl_boundary.end_s();
+            } else if (reference_line_info_->reference_line().GetSLBoundary(
+                           LeadVehicle::Instance()
+                               ->obstacle_ptr()
+                               ->bounding_box(),
+                           &leader_sl_boundary)) {
               s_obs = leader_sl_boundary.start_s() - ego_end_s;
               t_obs = leading_vehicle_st_boundary->bottom_left_point().t();
               ADEBUG << "leader_start_s: " << leader_sl_boundary.start_s()

@@ -223,12 +223,28 @@ class LeadVehicle {
     return obstacle_ptr_;
   }
 
+  std::shared_ptr<Obstacle> tractor_obstacle_ptr() const {
+    return tractor_obstacle_ptr_;
+  }
+
+  std::shared_ptr<Obstacle> trailer_obstacle_ptr() const {
+    return trailer_obstacle_ptr_;
+  }
+
   // Obstacle obstacle() const {
   //   return *(obstacle_ptr_.get());
   // }
 
-  pnc::Box2d box() {
-    return box_;
+  pnc::Box2d tractor_box() {
+    return tractor_box_;
+  }
+
+  bool is_trailer_valided() {
+    return is_trailer_valided_;
+  }
+
+  pnc::Box2d trailer_box() {
+    return trailer_box_;
   }
 
   double length() {
@@ -294,6 +310,8 @@ class LeadVehicle {
       pnc::LeadVehicle* const lead_vehicle_ptr);
 
   void CreateObstacle();
+
+  void CreateTractorTrailerObstacle();
 
   void set_current_localize();
 
@@ -519,13 +537,18 @@ class LeadVehicle {
   double steer_angle_;
   double planning_start_time_;
   bool is_valided_ = true;
+  bool is_trailer_valided_ = false;
   pnc::LeadVehicle info_;
   double lead_vehicle_timestamp_ = 0.0;
   uint32_t message_source_ = 2;
 
   pnc::Box2d box_;
+  pnc::Box2d tractor_box_;
+  pnc::Box2d trailer_box_;
   // Obstacle obstacle_;
   std::shared_ptr<Obstacle> obstacle_ptr_;
+  std::shared_ptr<Obstacle> tractor_obstacle_ptr_;
+  std::shared_ptr<Obstacle> trailer_obstacle_ptr_;
 
   std::vector<LocalizationPose> histroy_trajectory_;
   std::vector<HistoryDate> history_datas_;
