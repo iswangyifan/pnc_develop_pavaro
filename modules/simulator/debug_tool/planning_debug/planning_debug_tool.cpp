@@ -190,6 +190,12 @@ bool DebugTool::Init(const std::string& mode) {
             std::bind(&DebugTool::TrailerDetectionCallback, this,
                       std::placeholders::_1));
 
+    v2v_trailer_sub_ =
+        _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
+            "v2v/perception/em/inner/lidar_trailer_detection",
+            std::bind(&DebugTool::V2VTrailerDetectionCallback, this,
+                      std::placeholders::_1));
+
     traffic_lights_sub_ =
         _node->CreateSubscriber<perception_nn_msgs::msg::Objects>(
             "/perception/nn/tlr",
@@ -372,6 +378,9 @@ void DebugTool::InitParam() {
   tractor_length_ = 7.975;
   tractor_width_ = 2.55;
   tractor_height_ = 3.95;
+
+  front_edge_to_center_ = 3.9875;
+  rear_axle_to_center_ = 2.5335;
 
   trailer_rear_to_back_ = 3.07;
   trailer_length_ = 12.92;
@@ -1053,6 +1062,13 @@ void DebugTool::TrailerDetectionCallback(
   trailer_rec_time_ = pnc::Time::NowInSeconds();
   is_trailer_ = msg->valid();
   trailer_angle_ = msg->angle();  // vehicle
+}
+
+void DebugTool::V2VTrailerDetectionCallback(
+    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
+  v2v_trailer_rec_time_ = pnc::Time::NowInSeconds();
+  is_v2v_trailer_ = msg->valid();
+  v2v_trailer_angle_ = msg->angle();  // vehicle
 }
 
 void DebugTool::TrafficLightsCallback(
@@ -2255,6 +2271,23 @@ void DebugTool::PredictionLeadVehicleCallback(
     theta = msg.prediction_obstacle().perception_obstacle().theta();
   }
 
+  // tractor box back axle center
+  double em_length = msg.prediction_obstacle().perception_obstacle().length();
+  double em_width = msg.prediction_obstacle().perception_obstacle().width();
+
+  double lead_shift_dis =
+      em_length / 2 - (front_edge_to_center_ + rear_axle_to_center_);
+  x = x + lead_shift_dis * cos(theta);
+  y = y + lead_shift_dis * sin(theta);
+
+  // trailer length
+  double trailer_length =
+      em_length - (front_edge_to_center_ + rear_axle_to_center_ +
+                   tractor_rear_axle_to_hitch_);
+  double trailer_width = em_width;
+  MLOG(DEBUG_TOOL, DEBUG) << "trailer_length: " << trailer_length;
+
+  // display tractor model
   visualization_msgs::msg::Marker tractor_marker;
   // tractor_marker.mutable_header()->set_frame_id("local";
   tractor_marker.mutable_header()->set_frame_id("vehicle");
@@ -2270,12 +2303,12 @@ void DebugTool::PredictionLeadVehicleCallback(
   }
   tractor_marker.set_type(1);
   tractor_marker.set_action(0);
-  //tractor_marker.mutable_scale()->set_x(tractor_length_);
-  //tractor_marker.mutable_scale()->set_y(tractor_width_);
-  //tractor_marker.mutable_scale()->set_z(tractor_height_);
-  tractor_marker.mutable_scale()->set_x(msg.prediction_obstacle().perception_obstacle().length());
-  tractor_marker.mutable_scale()->set_y(msg.prediction_obstacle().perception_obstacle().width());
-  tractor_marker.mutable_scale()->set_z(msg.prediction_obstacle().perception_obstacle().height());
+  tractor_marker.mutable_scale()->set_x(tractor_length_);
+  tractor_marker.mutable_scale()->set_y(tractor_width_);
+  tractor_marker.mutable_scale()->set_z(tractor_height_);
+  // tractor_marker.mutable_scale()->set_x(msg.prediction_obstacle().perception_obstacle().length());
+  // tractor_marker.mutable_scale()->set_y(msg.prediction_obstacle().perception_obstacle().width());
+  // tractor_marker.mutable_scale()->set_z(msg.prediction_obstacle().perception_obstacle().height());
   // Orange
   tractor_marker.mutable_color()->set_b(0);
   tractor_marker.mutable_color()->set_g(0.65);
@@ -2289,6 +2322,10 @@ void DebugTool::PredictionLeadVehicleCallback(
     tractor_box_center_x = x + shift_dis * std::cos(theta);
     tractor_box_center_y = y + shift_dis * std::sin(theta);
   }
+
+  // MLOG(DEBUG_TOOL, DEBUG) << "tractor(x, y): " << tractor_box_center_x << ", "
+  //       << tractor_box_center_y;
+
   tractor_marker.mutable_pose()->mutable_position()->set_x(tractor_box_center_x - x_1_);
   tractor_marker.mutable_pose()->mutable_position()->set_y(tractor_box_center_y - y_1_);
   // MLOG(DEBUG_TOOL, ERROR) << "lead vehicle pose: " << (tractor_box_center_x - x_1_) << ", " << (tractor_box_center_y - y_1_);
@@ -2306,56 +2343,67 @@ void DebugTool::PredictionLeadVehicleCallback(
   marker_array->add_markers()->CopyFrom(tractor_marker);
 
   // display trailer model
-  // if (msg.pred_v2v_hmi_veh_conf().towing() != 2) {
-  //   visualization_msgs::msg::Marker* trailer_marker = marker_array->add_markers();
-  //   trailer_marker->mutable_header()->set_frame_id("vehicle");
-  //   if (FLAGS_use_utm_coordinate) {
-  //     trailer_marker->mutable_header()->set_frame_id("local");
-  //   }
-  //   trailer_marker->set_ns("trailer");
-  //   trailer_marker->set_id(++unique_id);
-  //   // if (marker_array->markers_size() == 0) {
-  //   //   trailer_marker->set_id(0);
-  //   // } else {
-  //   //   trailer_marker->set_id(marker_array->markers(marker_array->markers_size() - 1).id() + 1);
-  //   // }
-  //   trailer_marker->set_type(1);
-  //   trailer_marker->set_action(0);
-  //   trailer_marker->mutable_scale()->set_x(trailer_length_);
-  //   trailer_marker->mutable_scale()->set_y(trailer_width_);
-  //   trailer_marker->mutable_scale()->set_z(trailer_height_);
-  //   trailer_marker->mutable_color()->set_b(1.0);
-  //   trailer_marker->mutable_color()->set_g(1.0);
-  //   trailer_marker->mutable_color()->set_r(0.0);
-  //   trailer_marker->mutable_color()->set_a(0.3);
+  MLOG(DEBUG_TOOL, DEBUG) << "is_v2v_trailer_: " << is_v2v_trailer_;
+  if (is_v2v_trailer_ && pnc::Time::NowInSeconds() - v2v_trailer_rec_time_ < 1.0) {
+    visualization_msgs::msg::Marker* trailer_marker = marker_array->add_markers();
+    trailer_marker->mutable_header()->set_frame_id("vehicle");
+    if (FLAGS_use_utm_coordinate) {
+      trailer_marker->mutable_header()->set_frame_id("local");
+    }
+    trailer_marker->set_ns("trailer");
+    // trailer_marker->set_id(++unique_id);
+    if (marker_array->markers_size() == 0) {
+      trailer_marker->set_id(0);
+    } else {
+      trailer_marker->set_id(marker_array->markers(marker_array->markers_size() - 1).id() + 1);
+    }
+    trailer_marker->set_type(1);
+    trailer_marker->set_action(0);
+    trailer_marker->mutable_scale()->set_x(trailer_length_);
+    trailer_marker->mutable_scale()->set_y(trailer_width_);
+    trailer_marker->mutable_scale()->set_z(trailer_height_);
+    trailer_marker->mutable_color()->set_b(1.0);
+    trailer_marker->mutable_color()->set_g(1.0);
+    trailer_marker->mutable_color()->set_r(1.0);
+    trailer_marker->mutable_color()->set_a(0.4);
 
-  //   // hinge point
-  //   double trailer_angle = theta;
-  //   double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
-  //   double hinge_y = 0.0;
-  //   if (FLAGS_use_utm_coordinate) {
-  //     hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
-  //     hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
-  //   }
-  //   // trailer point
-  //   double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
-  //   double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
+    // hinge point
+    double trailer_angle = v2v_trailer_angle_ + theta;
+    // double hinge_x = 0.0 - tractor_rear_axle_to_hitch_;
+    // double hinge_y = 0.0;
+    // if (FLAGS_use_utm_coordinate) {
+    //   hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
+    //   hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
+    // }
+    double hinge_x = x - tractor_rear_axle_to_hitch_ * std::cos(theta);
+    double hinge_y = y - tractor_rear_axle_to_hitch_ * std::sin(theta);
 
-  //   shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
-  //   double trailer_box_center_x =
-  //       trailer_x + shift_dis * std::cos(trailer_angle);
-  //   double trailer_box_center_y =
-  //       trailer_y + shift_dis * std::sin(trailer_angle);
-  //   trailer_marker->mutable_pose()->mutable_position()->set_x(trailer_box_center_x - x_1_);
-  //   trailer_marker->mutable_pose()->mutable_position()->set_y(trailer_box_center_y - y_1_);
-  //   trailer_marker->mutable_pose()->mutable_position()->set_z(0.0);
-  //   temp_qua.setRPY(0.0, 0.0, trailer_angle);
-  //   trailer_marker->mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
-  //   trailer_marker->mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
-  //   trailer_marker->mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
-  //   trailer_marker->mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
-  //   //marker_array.markers.push_back(trailer_marker);
-  // }
+    // // trailer point
+    // double trailer_x = hinge_x - trailer_wheel_base_ * std::cos(trailer_angle);
+    // double trailer_y = hinge_y - trailer_wheel_base_ * std::sin(trailer_angle);
+
+    // shift_dis = (trailer_length_) / 2.0 - trailer_rear_to_back_;
+    // double trailer_box_center_x =
+    //     trailer_x + shift_dis * std::cos(trailer_angle);
+    // double trailer_box_center_y =
+    //     trailer_y + shift_dis * std::sin(trailer_angle);
+
+    double trailer_box_center_x = hinge_x - trailer_length / 2 * std::cos(trailer_angle);
+    double trailer_box_center_y = hinge_y - trailer_length / 2 * std::sin(trailer_angle);
+
+    // MLOG(DEBUG_TOOL, DEBUG) << "trailer(x, y): " << trailer_box_center_x << ", "
+    //      << trailer_box_center_y;
+
+    trailer_marker->mutable_pose()->mutable_position()->set_x(trailer_box_center_x - x_1_);
+    trailer_marker->mutable_pose()->mutable_position()->set_y(trailer_box_center_y - y_1_);
+    trailer_marker->mutable_pose()->mutable_position()->set_z(0.0);
+    temp_qua.setRPY(0.0, 0.0, trailer_angle);
+    trailer_marker->mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
+    trailer_marker->mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
+    trailer_marker->mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
+    trailer_marker->mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
+    //marker_array.markers.push_back(trailer_marker);
+  }
 
   // prediction traj
   visualization_msgs::msg::Marker marker;
@@ -2412,6 +2460,15 @@ void DebugTool::EmObstaclesCallback(
 
   // model
   for (auto const& obstacle : msg->em_obstacle()) {
+    // ignore lead vehicle
+    if (lead_vehicle_ &&
+        fabs(lead_vehicle_->prediction_obstacle().perception_obstacle().position().x() -
+             obstacle.position().x()) < 0.2 &&
+        fabs(lead_vehicle_->prediction_obstacle().perception_obstacle().position().y() -
+             obstacle.position().y()) < 0.2) {
+      continue;
+    }
+
     visualization_msgs::msg::Marker marker;
     marker.mutable_header()->set_frame_id("vehicle");
     if (FLAGS_use_utm_coordinate) {
