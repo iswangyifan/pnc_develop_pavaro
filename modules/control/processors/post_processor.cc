@@ -51,7 +51,9 @@ bool PostProcessor::Proc(const LocalView &local_view,
   if (estop_control) {
     ADEBUG << "estop_control, hnp_status: " << local_view.hnp_status->status();
     if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
-        local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
+        local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1 ||
+        local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_2 ||
+        local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_3) {
       if (std::fabs(pnc::TruckStateProvider::speed()) < 0.5) {
         AINFO << "postprocessor estop control command !";
       } else {
@@ -101,7 +103,9 @@ bool PostProcessor::Proc(const LocalView &local_view,
   control_command->mutable_header()->set_sequence_num(++control_count_);
 
   if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
-      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1 ||
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_2 ||
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_3) {
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);
@@ -147,7 +151,9 @@ bool PostProcessor::Proc(const LocalView &local_view,
   // visualization_debug
   ADEBUG << "==================Control Visualization==================";
   if (local_view.hnp_status->status() == pnc::HNPStatus::HNP_CONTROL ||
-      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1) {
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_1 ||
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_2 ||
+      local_view.hnp_status->status() == pnc::HNPStatus::HNP_MRM_3) {
     const double visualization_debug_time = pnc::Time::NowInMilliSeconds();
     ControlVisualization(control_command);
     ADEBUG << "visualization_debug_time:"
