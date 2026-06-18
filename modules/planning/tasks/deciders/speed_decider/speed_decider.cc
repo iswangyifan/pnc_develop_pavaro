@@ -1863,16 +1863,17 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                             pnc::TruckStateProvider::GetMaxAcceleration());
 
     // jerk limit, except for emergency braking
-    if (a_obs > -1 * params.kDeltaDeceleration &&
-        a_desired > -1 * params.kDeltaDeceleration) {
-      a_desired = pnc::Clamp(a_desired, 
-                             a_pre - soft_jerk * params.unit_t, 
-                             a_pre + soft_jerk * params.unit_t);
-    } else {
-      const double kEmergencyJerk = 10.0;
-      a_desired = pnc::Clamp(a_desired, 
-                             a_pre - kEmergencyJerk * params.unit_t, 
-                             a_pre + 0.5 * kEmergencyJerk * params.unit_t);
+    if (params.leading_vehicle && !params.leading_vehicle->is_lead_vehicle()) {
+      if (a_obs > -1 * params.kDeltaDeceleration &&
+          a_desired > -1 * params.kDeltaDeceleration) {
+        a_desired = pnc::Clamp(a_desired, a_pre - soft_jerk * params.unit_t,
+                               a_pre + soft_jerk * params.unit_t);
+      } else {
+        const double kEmergencyJerk = 10.0;
+        a_desired =
+            pnc::Clamp(a_desired, a_pre - kEmergencyJerk * params.unit_t,
+                       a_pre + 0.5 * kEmergencyJerk * params.unit_t);
+      }
     }
     if (i % kDebugStep == 0 && i <= 10) {
       ADEBUG << "dec_emergency= " << dec_emergency << ", a_pre=" << a_pre;
