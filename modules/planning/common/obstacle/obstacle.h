@@ -168,7 +168,7 @@ class Obstacle {
   ObjectDecisionType longitudinal_decision_;
   ObjectDecisionType lateral_decision_;
   
-  ManeuverType maneuver_type_;
+  ManeuverType maneuver_type_ = ManeuverType::UNKNOWN;
 
   bool is_lead_vehicle_ = false;
 

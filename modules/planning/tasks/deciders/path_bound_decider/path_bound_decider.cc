@@ -952,7 +952,7 @@ void PathBoundDecider::InitPathBoundDecider(
   if (internal_->planning_status().scenario_status().scenario_type() ==
         pnc::ScenarioType::PLATOON &&
       LeadVehicle::Instance()->is_valided()) {
-    auto box = LeadVehicle::Instance()->box();
+    auto box = LeadVehicle::Instance()->tractor_box();
     SLBoundary sl_box;
     reference_line.GetSLBoundary(box, &sl_box);
     lead_vehicle_s_ = (sl_box.start_s() + sl_box.end_s()) / 2.0;

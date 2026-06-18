@@ -85,6 +85,8 @@ void LeadVehicleConversion(
   }
   HmiVehicleConfigConversion(msg.pred_v2v_hmi_veh_conf(), proto_ptr->mutable_vehicle_config());
   proto_ptr->set_message_source(msg.prediction_obstacle().perception_obstacle().message_source());
+  proto_ptr->set_tralier_valid(msg.tralier_valid());
+  proto_ptr->set_tralier_angle(msg.tralier_angle());
 }
 
 

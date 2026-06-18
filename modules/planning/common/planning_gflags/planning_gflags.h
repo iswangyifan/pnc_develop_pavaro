@@ -176,6 +176,9 @@ DECLARE_double(test_emergency_brake_safe_distance);
 DECLARE_bool(enable_occ_in_speed_planning);
 DECLARE_double(speed_using_occ_in_speed_planning);
 
+// 直接使用v2v加速度
+DECLARE_bool(enable_direct_use_v2v_acceleration);
+
 } // namespace planning
 } // namesapce deepway
 

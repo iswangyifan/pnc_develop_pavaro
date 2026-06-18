@@ -84,6 +84,13 @@ bool PlanningNode::Init(const std::string& mode) {
               this->localization_callback(msg);
           });
 
+  std::string v2v_localization_topic = "/v2v/localization/output";
+  sub_v2v_localization_ =
+      _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
+          v2v_localization_topic,
+          [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>&
+                     msg) { this->v2v_localization_callback(msg); });
+
   // 5. Subscripte chassis
   std::string chassis_info_topic = "/data_interface/chassis/chassis_info";
   sub_chassis_info_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
@@ -184,6 +191,7 @@ void PlanningNode::InitLocalView() {
       std::make_shared<deepway::pnc::PredictionObstacles>();
   local_view_.chassis_info = std::make_shared<deepway::pnc::ChassisInfo>();
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
+  local_view_.v2v_localization = std::make_shared<deepway::pnc::Localization>();
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
@@ -364,6 +372,14 @@ void PlanningNode::localization_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::localization_mutex);
   deepway::pnc::LocalizationConversion(msg, local_view_.localization.get());
+}
+
+void PlanningNode::v2v_localization_callback(
+    const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
+  // loc in vehicle coodinate
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::v2v_localization_mutex);
+  deepway::pnc::LocalizationConversion(msg, local_view_.v2v_localization.get());
 }
 
 void PlanningNode::chassis_info_callback(

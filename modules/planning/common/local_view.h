@@ -37,6 +37,7 @@ struct LocalView {
   static inline std::shared_mutex chassis_info_mutex = {};
   static inline std::shared_mutex chassis_info_vehiclebody_mutex = {};
   static inline std::shared_mutex localization_mutex = {};
+  static inline std::shared_mutex v2v_localization_mutex = {};
   static inline std::shared_mutex trailer_detection_mutex = {};
   static inline std::shared_mutex em_lanes_mutex = {};
   static inline std::shared_mutex routing_mutex = {};
@@ -53,6 +54,7 @@ struct LocalView {
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
   std::shared_ptr<pnc::Localization> localization;
+  std::shared_ptr<pnc::Localization> v2v_localization;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
   std::shared_ptr<pnc::EmLanes> em_lanes;
   std::shared_ptr<pnc::Routing> routing;
@@ -94,6 +96,15 @@ struct LocalView {
       } else {
         this->localization =
             std::make_shared<pnc::Localization>(*(local_view.localization));
+      }
+    }
+    if (local_view.v2v_localization) {
+      std::shared_lock<std::shared_mutex> lock(v2v_localization_mutex);
+      if (this->v2v_localization) {
+        *(this->v2v_localization) = *(local_view.v2v_localization);
+      } else {
+        this->v2v_localization =
+            std::make_shared<pnc::Localization>(*(local_view.v2v_localization));
       }
     }
     if (local_view.trailer_detection) {

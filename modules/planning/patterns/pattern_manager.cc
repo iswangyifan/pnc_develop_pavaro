@@ -287,9 +287,15 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
 
     SLBoundary leader_sl_boundary;
     double leader_start_s, leader_end_s;
-    if (reference_line_info->reference_line().GetSLBoundary(
-            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+    if (LeadVehicle::Instance()->is_trailer_valided() &&
+        reference_line_info->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
             &leader_sl_boundary)) {
+      leader_start_s = leader_sl_boundary.start_s();
+      leader_end_s = leader_sl_boundary.end_s();
+    } else if (reference_line_info->reference_line().GetSLBoundary(
+                   LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+                   &leader_sl_boundary)) {
       leader_start_s = leader_sl_boundary.start_s();
       leader_end_s = leader_sl_boundary.end_s();
     } else {

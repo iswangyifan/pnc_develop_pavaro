@@ -1246,7 +1246,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   pnc::PathPoint ego_pos;
   if (pnc::TruckStateProvider::speed() <= 20.0 / 3.6) {
     is_use_ego_position_ = false;
-  } else if (pnc::TruckStateProvider::speed() <= 30.0 / 3.6) {
+  } else if (pnc::TruckStateProvider::speed() >= 30.0 / 3.6) {
     is_use_ego_position_ = true;
   }
   if (is_use_ego_position_) {
@@ -1292,12 +1292,12 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         if (params.leading_vehicle == nullptr && 
           obstacle != nullptr &&
           sl_boundary.start_s() >= ego_end_s) {
-          params.leading_vehicle = const_cast<Obstacle*>(obstacle);
+          params.leading_vehicle = obstacle;
           leading_vehicle_sl_boundary = sl_boundary;
           ADEBUG << "自车前方";
         } else if (obstacle != nullptr && sl_boundary.end_s() >= ego_end_s &&
             sl_boundary.start_s() < leading_vehicle_sl_boundary.start_s()) {
-          params.leading_vehicle = const_cast<Obstacle*>(obstacle);
+          params.leading_vehicle = obstacle;
           leading_vehicle_sl_boundary = sl_boundary;
           ADEBUG << "自车前方更近的车";
         }
@@ -1306,14 +1306,22 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   } else {
     params.leading_vehicle = target_obstacle_;
   }
+  if (params.leading_vehicle) {
+      ADEBUG << "target_obstacle: " << params.leading_vehicle->id();
+  }
 
   // get platoon leadding vechile position
   SLBoundary platoon_leader_sl_boundary;
   double platoon_obs_start_s = 300.0;
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
-    if(reference_line_info_->reference_line().GetSLBoundary(
-        LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
-        &platoon_leader_sl_boundary)) {
+    if (LeadVehicle::Instance()->is_trailer_valided() &&
+        reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
+            &platoon_leader_sl_boundary)) {
+      platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
+    } else if (reference_line_info_->reference_line().GetSLBoundary(
+                   LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+                   &platoon_leader_sl_boundary)) {
       platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
     }
   } else {
@@ -1356,9 +1364,21 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           leading_vehicle_st_boundary = const_cast<STBoundary*>(boundary);
           if (params.leading_vehicle->is_lead_vehicle()) {
             SLBoundary leader_sl_boundary;
-            if(reference_line_info_->reference_line().GetSLBoundary(
-               LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
-               &leader_sl_boundary)) {
+            if (LeadVehicle::Instance()->is_trailer_valided() &&
+                reference_line_info_->reference_line().GetSLBoundary(
+                    LeadVehicle::Instance()
+                        ->trailer_obstacle_ptr()
+                        ->bounding_box(),
+                    &leader_sl_boundary)) {
+              s_obs = leader_sl_boundary.start_s() - ego_end_s;
+              t_obs = leading_vehicle_st_boundary->bottom_left_point().t();
+              ADEBUG << "leader_start_s: " << leader_sl_boundary.start_s()
+                     << ", leader_end_s: " << leader_sl_boundary.end_s();
+            } else if (reference_line_info_->reference_line().GetSLBoundary(
+                           LeadVehicle::Instance()
+                               ->obstacle_ptr()
+                               ->bounding_box(),
+                           &leader_sl_boundary)) {
               s_obs = leader_sl_boundary.start_s() - ego_end_s;
               t_obs = leading_vehicle_st_boundary->bottom_left_point().t();
               ADEBUG << "leader_start_s: " << leader_sl_boundary.start_s()
@@ -1752,6 +1772,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         s_max_approach = std::max(s - safe_distance, 0.5);
         dec_safe = v_approach_positive * v_approach_positive / (-2 * s_max_approach);
       }
+      if (params.leading_vehicle && !params.leading_vehicle->is_lead_vehicle() &&
+          (params.leading_vehicle->maneuver_type() == ManeuverType::LEFT_CHANGE ||
+          params.leading_vehicle->maneuver_type() == ManeuverType::RIGHT_CHANGE)) {
+        dec_safe = 0.0;
+      }
       // if (i % kDebugStep == 0 && i <= 10) {
       //   ADEBUG << "v, v_obs, s, safe_distance + v * thw: " 
       //             << v << ", " << v_obs << ", " << s << ", " << safe_distance + v * thw;
@@ -1863,16 +1888,24 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                             pnc::TruckStateProvider::GetMaxAcceleration());
 
     // jerk limit, except for emergency braking
-    if (a_obs > -1 * params.kDeltaDeceleration &&
-        a_desired > -1 * params.kDeltaDeceleration) {
-      a_desired = pnc::Clamp(a_desired, 
-                             a_pre - soft_jerk * params.unit_t, 
-                             a_pre + soft_jerk * params.unit_t);
-    } else {
-      const double kEmergencyJerk = 10.0;
-      a_desired = pnc::Clamp(a_desired, 
-                             a_pre - kEmergencyJerk * params.unit_t, 
-                             a_pre + 0.5 * kEmergencyJerk * params.unit_t);
+    if (params.leading_vehicle && !params.leading_vehicle->is_lead_vehicle()) {
+      if (params.leading_vehicle->maneuver_type() ==
+              ManeuverType::LEFT_CHANGE ||
+          params.leading_vehicle->maneuver_type() ==
+              ManeuverType::RIGHT_CHANGE) {
+        const double kCutInJerk = 0.5 * soft_jerk;  // 2.0
+        a_desired = pnc::Clamp(a_desired, a_pre - kCutInJerk * params.unit_t,
+                               a_pre * kCutInJerk * params.unit_t);
+      } else if (a_obs > -1 * params.kDeltaDeceleration &&
+                 a_desired > -1 * params.kDeltaDeceleration) {
+        a_desired = pnc::Clamp(a_desired, a_pre - soft_jerk * params.unit_t,
+                               a_pre + soft_jerk * params.unit_t);
+      } else {
+        const double kEmergencyJerk = 10.0;
+        a_desired =
+            pnc::Clamp(a_desired, a_pre - kEmergencyJerk * params.unit_t,
+                       a_pre + 0.5 * kEmergencyJerk * params.unit_t);
+      }
     }
     if (i % kDebugStep == 0 && i <= 10) {
       ADEBUG << "dec_emergency= " << dec_emergency << ", a_pre=" << a_pre;

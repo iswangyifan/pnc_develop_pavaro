@@ -190,6 +190,9 @@ class DebugTool : public apollo::os::computing::Component<> {
   void TrailerDetectionCallback(
       const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
 
+  void V2VTrailerDetectionCallback(
+      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
+
   void TrafficLightsCallback(
       const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg);
 
@@ -315,6 +318,8 @@ class DebugTool : public apollo::os::computing::Component<> {
       localization_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
       trailer_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
+      v2v_trailer_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>>
       em_lanes_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_nn_msgs::msg::Objects>>
@@ -411,6 +416,10 @@ class DebugTool : public apollo::os::computing::Component<> {
   double trailer_angle_ = 0.0;
   double trailer_rec_time_ = 0.0;
 
+  bool is_v2v_trailer_ = false;
+  double v2v_trailer_angle_ = 0.0;
+  double v2v_trailer_rec_time_ = 0.0;
+
   std::shared_ptr<apollo::os::computing::Publisher<rosgraph_msgs::msg::Clock>> clock_pub_;
   bool publish_clock_ = false;
   double sim_rate_ = 1.0;
@@ -426,6 +435,8 @@ class DebugTool : public apollo::os::computing::Component<> {
   double tractor_length_;
   double tractor_width_;
   double tractor_height_;
+  double front_edge_to_center_;
+  double rear_axle_to_center_;
   double trailer_rear_to_back_;
   double trailer_length_;
   double trailer_width_;

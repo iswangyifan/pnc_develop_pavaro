@@ -156,13 +156,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   debug->mutable_preview_point()->CopyFrom(preview_point_);
   // pre_current_control_time_ = current_control_time;
 
-  preview_speed_reference_ = preview_point_.v();
-  preview_acceleration_reference_ = preview_point_.a();
+  double delta_a = preview_point_.a() - preview_acceleration_reference_;
   const double kEmergencyBrake = -4.0;
+  const double kDeltaBrake = -0.5;
   bool is_emergency_brake = false;
-  if (preview_acceleration_reference_ < kEmergencyBrake) {
+  if ((preview_point_.a() < 0 && delta_a < kDeltaBrake) ||
+      preview_acceleration_reference_ < kEmergencyBrake) {
     is_emergency_brake = true;
   }
+  preview_speed_reference_ = preview_point_.v();
+  preview_acceleration_reference_ = preview_point_.a();
   ADEBUG << "preview(v, a): " << preview_speed_reference_ << ", "
          << preview_acceleration_reference_;
   ADEBUG << "is_emergency_brake: " << is_emergency_brake;
@@ -350,7 +353,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                      config_.vehicle_jerk_limit() * FLAGS_control_period);
     }
   } else {
-    const double kEmergencyJerk = 10.0;
+    const double kEmergencyJerk = 20.0;
     acceleration_cmd = pnc::Clamp(
         acceleration_cmd,
         previous_acceleration_cmd_ - kEmergencyJerk * FLAGS_control_period,
@@ -558,6 +561,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     } else if (count_acc2dec_ >= theshold_switching_acc_dec) {
       use_ebs_brake = true;
       ADEBUG << "count_acc2dec, use ebs brake";
+    }
+
+    if (preview_point_.a() <= -1.2) {
+      use_ebs_brake = true;
     }
 
     // // 低速减速度缓冲区

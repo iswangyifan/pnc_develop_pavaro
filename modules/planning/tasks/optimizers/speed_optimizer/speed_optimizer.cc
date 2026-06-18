@@ -43,7 +43,9 @@ void SpeedOptimizer::Init(const pnc::TaskConfig& config) {
   return;
 }
 
-void SpeedOptimizer::Reset() {}
+void SpeedOptimizer::Reset() {
+  pre_a_obs_ = 0.0;
+}
 
 bool SpeedOptimizer::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -233,6 +235,9 @@ bool SpeedOptimizer::Process(
 
     bool has_stop_obs = false;
     for (const auto* obstacle_ptr : path_decision->obstacles().Items()) {
+      if (obstacle_ptr->st_boundary().IsEmpty()) {
+        continue;
+      }
       const auto& st_boundary = obstacle_ptr->st_boundary();
       const auto& lon_decision = obstacle_ptr->longitudinal_decision();
       // const double lon_buffer = st_boundary.longitudinal_distance_buffer();
@@ -507,7 +512,10 @@ bool SpeedOptimizer::Process(
   } else if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
     a_obs = target_obstacle_->acceleration();
   }
-  ADEBUG << "a_obs: " << a_obs;
+  double a_delta = a_obs - pre_a_obs_;
+  pre_a_obs_ = a_obs;
+  ADEBUG << "a_obs=" << a_obs << ", pre_a_obs=" << pre_a_obs_
+         << ", a_delta=" << a_delta;
   double is_dangerous = false;
   if (target_obstacle_) {
     if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
@@ -573,7 +581,11 @@ bool SpeedOptimizer::Process(
       }
     }
   }
-  
+
+  if (a_obs < 0 && a_delta < -0.5) {
+    is_dangerous = true;
+    ADEBUG << "a_delta less than -0.5, dangerous!!!";
+  }
 
   // optimize and get speed data
   std::vector<double> opt_s;
@@ -625,6 +637,29 @@ bool SpeedOptimizer::Process(
       return false;
     }
   }
+
+  double max_deceleration_decider = 0.0;
+  double max_deceleration_optimizer = 0.0;
+  for (int i = 0; i < num_of_knots; i++) {
+    pnc::SpeedPoint speed_point;
+    speed_data->EvaluateByTime(i * kDeltaT, &speed_point);
+    if (speed_point.a() < 0) {
+      max_deceleration_decider =
+          std::min(max_deceleration_decider, speed_point.a());
+    }
+    if (opt_dds[i] < 0) {
+      max_deceleration_optimizer =
+          std::min(max_deceleration_optimizer, opt_dds[i]);
+    }
+  }
+  ADEBUG << "max_deceleration_decider, max_deceleration_optimizer: "
+         << max_deceleration_decider << ", " << max_deceleration_optimizer;
+
+  if (max_deceleration_optimizer - max_deceleration_decider < -0.1) {
+    AERROR << "optimizer less than decider. use speed decider data...";
+    return true;
+  }
+
   speed_data->clear();
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
   for (int i = 1; i < num_of_knots; i++) {
