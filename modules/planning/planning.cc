@@ -144,7 +144,8 @@ bool Planning::Process(const LocalView& local_view,
   if (local_view_.platoon_state->vehicle_pos() != 0) {
     LeadVehicle::Instance()->UpdateInfo(start_timestamp,
                                         *local_view_.lead_vehicles,
-                                        *local_view_.platoon_state);
+                                        *local_view_.platoon_state,
+                                        *local_view_.v2v_localization);
   } else {
     LeadVehicle::Instance()->reset();
   }

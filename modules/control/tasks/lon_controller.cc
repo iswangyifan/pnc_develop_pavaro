@@ -132,9 +132,9 @@ bool LonController::ComputeControlCommand(
 
   // 3.4 加速度前馈
   double acceleration_feedforward = preview_point_.a(); // 使用预瞄点的加速度
-  acceleration_feedforward = pnc::Clamp(acceleration_feedforward, 
-                                        pre_acceleration_feedforward_ - 0.1,
-                                        pre_acceleration_feedforward_ + 0.1);
+  // acceleration_feedforward = pnc::Clamp(acceleration_feedforward, 
+  //                                       pre_acceleration_feedforward_ - 0.1,
+  //                                       pre_acceleration_feedforward_ + 0.1);
   pre_acceleration_feedforward_ = acceleration_feedforward;
 
   ADEBUG << "a_ff: " << acceleration_feedforward;

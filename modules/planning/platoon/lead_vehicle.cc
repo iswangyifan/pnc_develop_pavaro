@@ -54,7 +54,8 @@ bool LeadVehicle::ChooseLeadVehicle(
 
 void LeadVehicle::UpdateInfo(const double planning_start_time,
                              const pnc::LeadVehicles& lead_vehicles,
-                             const pnc::PlatoonState& platoon_state) {
+                             const pnc::PlatoonState& platoon_state,
+                             const pnc::Localization& v2v_localization) {
   if (!lead_vehicles.has_header() ||
       !lead_vehicles.header().has_timestamp_sec()) {
     reset();
@@ -88,18 +89,27 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   length_ = info_.length();
   speed_ = info_.speed();
 
+  ADEBUG << "C" << v2v_localization.linear_acceleration().x()
+         << ", " << info_.accelerate();
+
+  double current_acc = 0.0;
+  if (FLAGS_enable_direct_use_v2v_acceleration && info_.accelerate() != 99.0) {
+    current_acc = v2v_localization.linear_acceleration().x();
+  } else {
+    current_acc = info_.accelerate();
+  }
+
   const double kMaxAccChange = 4.0;
-  double acc_diff = std::fabs(prev_accelerate_ - info_.accelerate());
-  if (info_.accelerate() <= 5.0 && info_.accelerate() >= -10.0 && acc_diff <= kMaxAccChange) {
-    accelerate_ = info_.accelerate();
+  double acc_diff = std::fabs(prev_accelerate_ - current_acc);
+  if (current_acc <= 5.0 && current_acc >= -10.0 && acc_diff <= kMaxAccChange) {
+    accelerate_ = current_acc;
     is_acc_invalid_ = false;
     ADEBUG << "accelerate is valid";
   } else {
-    accelerate_ = 0.0;
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
-  ADEBUG << "info_.accelerate(): " << info_.accelerate();
+  ADEBUG << "current_acc: " << current_acc;
   ADEBUG << "prev_accelerate_, accelerate_: " << prev_accelerate_ << ", "
          << accelerate_;
 

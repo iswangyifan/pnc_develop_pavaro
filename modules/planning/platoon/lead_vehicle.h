@@ -136,7 +136,8 @@ class LeadVehicle {
   void UpdateInfo(
       const double planning_start_time,
       const pnc::LeadVehicles& lead_vehicles,
-      const pnc::PlatoonState& platoon_state);
+      const pnc::PlatoonState& platoon_state,
+      const pnc::Localization& v2v_localization);
   
   // lane of lead vehicle
   std::string lane_id() const {

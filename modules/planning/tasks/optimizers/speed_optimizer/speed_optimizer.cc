@@ -43,7 +43,9 @@ void SpeedOptimizer::Init(const pnc::TaskConfig& config) {
   return;
 }
 
-void SpeedOptimizer::Reset() {}
+void SpeedOptimizer::Reset() {
+  pre_a_obs_ = 0.0;
+}
 
 bool SpeedOptimizer::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -507,7 +509,10 @@ bool SpeedOptimizer::Process(
   } else if (target_obstacle_ != nullptr && target_obstacle_->is_lead_vehicle()) {
     a_obs = target_obstacle_->acceleration();
   }
-  ADEBUG << "a_obs: " << a_obs;
+  double a_delta = a_obs - pre_a_obs_;
+  pre_a_obs_ = a_obs;
+  ADEBUG << "a_obs=" << a_obs << ", pre_a_obs=" << pre_a_obs_
+         << ", a_delta=" << a_delta;
   double is_dangerous = false;
   if (target_obstacle_) {
     if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
@@ -573,7 +578,11 @@ bool SpeedOptimizer::Process(
       }
     }
   }
-  
+
+  if (a_obs < 0 && a_delta < -0.5) {
+    is_dangerous = true;
+    ADEBUG << "a_delta less than -0.5, dangerous!!!";
+  }
 
   // optimize and get speed data
   std::vector<double> opt_s;

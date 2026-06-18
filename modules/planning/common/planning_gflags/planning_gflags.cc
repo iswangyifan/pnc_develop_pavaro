@@ -249,5 +249,8 @@ DEFINE_double(test_emergency_brake_safe_distance, 0.0, "test the safe distance o
 DEFINE_bool(enable_occ_in_speed_planning, false, "enable occ in speed planning");
 DEFINE_double(speed_using_occ_in_speed_planning, 8.33, "speed using occ in speed planning");
 
+// 直接使用v2v加速度
+DEFINE_bool(enable_direct_use_v2v_acceleration, false, "Enable direct use of V2V acceleration flag");
+
 }  // namespace planning
 } // namesapce deepway

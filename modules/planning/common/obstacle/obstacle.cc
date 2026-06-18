@@ -12,6 +12,7 @@
 #include "common/util/coordinate.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/gflags/global_gflags.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 namespace deepway {
 namespace planning {
@@ -45,10 +46,20 @@ Obstacle::Obstacle(const std::string& id,
   polygon_ = pnc::Polygon2d(polygon_points);
   is_static_ = is_static;
   is_virtual_ = (perception_obstacle.id() < 0);
-  speed_ = std::hypot(perception_obstacle.velocity().x(),
-                      perception_obstacle.velocity().y());
-  acceleration_ = std::hypot(perception_obstacle.acceleration().x(),
-                      perception_obstacle.acceleration().y());
+  // speed_ = std::hypot(perception_obstacle.velocity().x(),
+  //                     perception_obstacle.velocity().y());
+  // acceleration_ = std::hypot(perception_obstacle.acceleration().x(),
+  //                     perception_obstacle.acceleration().y());
+
+  // x·cosθ + y·sinθ = acc*(cos²θ+sin²θ) = acc
+  speed_ = perception_obstacle.velocity().x() *
+               std::cos(perception_obstacle.heading()) +
+           perception_obstacle.velocity().y() *
+               std::sin(perception_obstacle.heading());
+  acceleration_ = perception_obstacle.acceleration().x() *
+                      std::cos(perception_obstacle.heading()) +
+                  perception_obstacle.acceleration().y() *
+                      std::sin(perception_obstacle.heading());
 }
 
 Obstacle::Obstacle(const std::string& id,
@@ -77,7 +88,8 @@ Obstacle::Obstacle(const std::string& id,
         pnc::Distance(prev.path_point(), cur.path_point());
     trajectory_points[i].mutable_path_point()->set_s(cumulative_s);
   }
-  if (is_lead_vehicle_ && trajectory_points.size() > 0) {
+  if (is_lead_vehicle_ && trajectory_points.size() > 0 &&
+      !FLAGS_enable_direct_use_v2v_acceleration) {
     acceleration_ = GetPointAtTime(0).a();
   }
 }

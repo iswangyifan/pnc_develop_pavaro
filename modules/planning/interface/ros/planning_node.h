@@ -54,6 +54,9 @@ class PlanningNode : public apollo::os::computing::Component<> {
 
   void localization_callback(
       const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
+  
+  void v2v_localization_callback(
+      const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
 
   void chassis_info_callback(
       const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg);
@@ -103,6 +106,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> sub_trailer_detection_;
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>> sub_emlanes_;
   std::shared_ptr<::apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>> sub_localization_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>> sub_v2v_localization_;
   // chassis info
   std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>> sub_vehicle_body_;
   std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::ChassisInfo>> sub_chassis_info_;

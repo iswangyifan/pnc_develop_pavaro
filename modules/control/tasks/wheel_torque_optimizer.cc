@@ -563,6 +563,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "count_acc2dec, use ebs brake";
     }
 
+    if (preview_point_.a() <= -1.2) {
+      use_ebs_brake = true;
+    }
+
     // // 低速减速度缓冲区
     // if (pnc::TruckStateProvider::speed() <= 2.0) {
     //   if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
