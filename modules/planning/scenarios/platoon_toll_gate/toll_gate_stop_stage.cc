@@ -46,6 +46,12 @@ Stage::Status TollGateStopStage::Process(
     return Stage::Status::ERROR;
   }
 
+  // Set target cruise speed
+  const double targte_creep_speed =
+      scenario_config_->platoon_toll_gate_scenario_config()
+          .target_creep_speed();
+  reference_line_info->set_cruise_speed(targte_creep_speed);
+
   if (PlatoonInstruction::Instance()->command().toll_gate_control_req() !=
       planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE) {
     ADEBUG << "Platoon toll gate control command: "
