@@ -43,6 +43,8 @@ void LonController::Reset() {
   
   a_station_blend_weight_ = 0.0;
   a_speed_blend_weight_ = 0.0;
+
+  pre_station_error_ = 0.0;
 }
 
 bool LonController::Execute(const LocalView& local_view, ControlCommand* const cmd) {
