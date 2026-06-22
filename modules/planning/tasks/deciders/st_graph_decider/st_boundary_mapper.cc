@@ -116,10 +116,11 @@ bool StBoundaryMapper::MapObstaclesToSTBoundaries() {
            << " , a: " << obstacle_ptr->acceleration()
            << " , prediction trajectory size is: "
            << obstacle_ptr->trajectory().trajectory_point_size();
-    
+
     if (FLAGS_enable_occ_in_speed_planning) {
       if (obstacle_ptr->is_occ() &&
-          obstacle_ptr->speed() >= FLAGS_speed_using_occ_in_speed_planning) {
+          pnc::TruckStateProvider::speed() >=
+              FLAGS_speed_using_occ_in_speed_planning) {
         continue;
       }
     } else {

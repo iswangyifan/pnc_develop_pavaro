@@ -346,8 +346,8 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     // }
 
     if (FLAGS_enable_occ_in_speed_planning) {
-      if (obstacle->is_occ() &&
-          obstacle->speed() >= FLAGS_speed_using_occ_in_speed_planning) {
+      if (obstacle->is_occ() && pnc::TruckStateProvider::speed() >=
+                                    FLAGS_speed_using_occ_in_speed_planning) {
         ADEBUG << "id " << obstacle->id() << ", v " << obstacle->speed()
                << ", obstacle is occ, ignore";
         continue;
