@@ -925,7 +925,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   // kalman filter
   double force_resistance_kalman = force_resistance;
   double pitch =
-      pnc::Clamp(pnc::TruckStateProvider::pitch(), -3.0 / 57.3, 3.0 / 57.3);
+      pnc::Clamp(pnc::TruckStateProvider::pitch(), -3.0 / 57.3, 0.0 / 57.3);
   double F_i =
       injector_->vehicle_mass() * GRA_ACC * pitch;
   double F_b = injector_->vehicle_mass() * previous_brake_acceleration_cmd_;
