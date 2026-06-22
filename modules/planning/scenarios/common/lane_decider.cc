@@ -2131,6 +2131,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
 }
 
 bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
+  ADEBUG << "CheckFollowLeaderTrajSafety";
   if (cur_reference_line_info_ == nullptr) {
     return true;
   }
@@ -2149,9 +2150,9 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
   leader_reference_line_info->reference_line().XYToSL(plannig_start_point_,
                                                       &truck_sl);
 
-  if (std::fabs(truck_sl.l()) < 1.0) {
-    return true;
-  }
+  // if (std::fabs(truck_sl.l()) < 1.0) {
+  //   return true;
+  // }
 
   double init_s = truck_sl.s();
   constexpr double dt = 0.2;
@@ -2378,6 +2379,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
 
   FindLeaderTargetLaneId();
   ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
+  const bool is_platoon_in_same_lane = CheckPlatoonInSameLane(frame);
+  ADEBUG << "is_platoon_in_same_lane: " << is_platoon_in_same_lane;
   if (is_leader_lane_change_) {
     pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
@@ -2411,8 +2414,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     DirectionDebugLog(pre_desision_direction_);
   } else {
     leader_target_lane_id_ = "";
-    if (!CheckPlatoonInSameLane(frame) && !has_right_turn_lane &&
-        !is_in_u_turn) {
+    if (!is_platoon_in_same_lane && !has_right_turn_lane && !is_in_u_turn) {
       if (static_cast<int>(leader_lane_order) >
               static_cast<int>(ego_lane_order) &&
           LeadVehicle::Instance()->current_turn_signal() !=
@@ -2438,7 +2440,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   }
 
   if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
-      prioritize_follow_leader_) {
+      prioritize_follow_leader_ && !is_platoon_in_same_lane) {
     if (!CheckFollowLeaderTrajSafety(frame)) {
       ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
                 "false";
