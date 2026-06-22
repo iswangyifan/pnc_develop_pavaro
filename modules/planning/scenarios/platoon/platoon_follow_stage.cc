@@ -6,6 +6,7 @@
 
 #include "common/time/time.h"
 #include "common/logger.h"
+#include "common/math/math_utils.h"
 
 namespace deepway {
 namespace planning {
@@ -182,6 +183,18 @@ bool PlatoonFollowStage::IsCurReferenceLineUsable(Frame* const frame) {
                        .reference_points().back().s() + longi_offset_thres) {
     ADEBUG << "Longi offset to cur ref line is larger than "
            << longi_offset_thres;
+    return false;
+  }
+
+  constexpr double heading_offset_thres = M_PI / 4.0;
+  const double ref_heading =
+      cur_ref_line_info->reference_line().GetReferencePoint(start_sl.s())
+          .theta();
+  const double heading_offset = std::fabs(
+      pnc::AngleDiff(planning_start_point.path_point().theta(), ref_heading));
+  if (heading_offset > heading_offset_thres) {
+    ADEBUG << "Heading offset to cur ref line is " << heading_offset
+           << ", larger than " << heading_offset_thres;
     return false;
   }
 

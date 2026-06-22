@@ -184,7 +184,7 @@ bool LevelTwoPlusPattern::IsCurReferenceLineUsable(Frame* const frame) {
     return false;
   }
 
-constexpr double lateral_offset_thres = 3.5;
+  constexpr double lateral_offset_thres = 3.5;
   if (std::fabs(start_sl.l()) > lateral_offset_thres) {
     ADEBUG << "Lateral offset to cur ref line is " << start_sl.l()
            << ", larger than " << lateral_offset_thres;
@@ -197,6 +197,18 @@ constexpr double lateral_offset_thres = 3.5;
                        .reference_points().back().s() + longi_offset_thres) {
     ADEBUG << "Longi offset to cur ref line is larger than "
            << longi_offset_thres;
+    return false;
+  }
+
+  constexpr double heading_offset_thres = M_PI / 4.0;
+  const double ref_heading =
+      cur_ref_line_info->reference_line().GetReferencePoint(start_sl.s())
+          .theta();
+  const double heading_offset = std::fabs(
+      pnc::AngleDiff(planning_start_point.path_point().theta(), ref_heading));
+  if (heading_offset > heading_offset_thres) {
+    ADEBUG << "Heading offset to cur ref line is " << heading_offset
+           << ", larger than " << heading_offset_thres;
     return false;
   }
 
