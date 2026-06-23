@@ -55,7 +55,7 @@ class SafetyNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
 
   void occ_detection_callback(
-      const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg);
+      const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
 
   void emlanes_callback(
       const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg);

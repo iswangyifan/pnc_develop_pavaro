@@ -29,6 +29,7 @@
 #include "common_msgs/proto/VehicleSignal.pb.h"
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
 #include "perception_em_msgs/proto/OccPolygons.pb.h"
+#include "perception_em_msgs/proto/OccObstacles.pb.h"
 // #include "planning_msgs/proto/OccCluster.pb.h"
 
 #include "pavaro/component/component.h"
@@ -88,7 +89,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<control_msgs::msg::Control>& msg);
 
   void occ_callback(
-      const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg);
+      const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
 
   void PublishReferenceLins();
 

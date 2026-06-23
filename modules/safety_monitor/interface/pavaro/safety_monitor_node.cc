@@ -296,7 +296,7 @@ void SafetyMonitorNode::reference_lines_callback(
 }
 
 void SafetyMonitorNode::occ_detection_callback(
-    const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
+    const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::safety::LocalView::occ_detection_mutex);
   deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ_detection.get());

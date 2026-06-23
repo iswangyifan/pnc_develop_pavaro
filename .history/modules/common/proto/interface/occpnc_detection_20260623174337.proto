@@ -1,0 +1,23 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "localization_pose.proto";
+import "pnc_point.proto";
+
+message OccPolygon {
+  repeated Point2D occ_points = 1;
+}
+
+// message OccpncDetection {
+//  optional Header header = 1;
+//  optional LocalizationPose localization_pose = 2;
+//  repeated OccPolygon polygons = 3;
+//}
+
+message OccpncDetection {
+  optional Header header = 1;
+  optional LocalizationPose localize_state = 2;
+  repeated OccPolygon occ_obstacles = 3;
+}

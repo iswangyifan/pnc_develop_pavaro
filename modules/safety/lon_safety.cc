@@ -35,10 +35,10 @@ bool LonSafety::Process(const LocalView& local_view,
 
   }
 
-  if (!CheckObsSafety(safety)) {
-    safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
-    AERROR << "CheckObsSafety FAILED.";
-  }
+  // if (!CheckObsSafety(safety)) {
+  //   safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
+  //   AERROR << "CheckObsSafety FAILED.";
+  // }
 
   if (!CheckOccSafety(safety)) {
     safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OCC_SAFETY_FAILED);
@@ -68,6 +68,8 @@ bool LonSafety::Process(const LocalView& local_view,
     inhibit.yaw_rate = false;
 
     double  vehicle_speed_kph = pnc::TruckStateProvider::speed() * 3.6;
+    AINFO << "speed is";
+    AINFO << vehicle_speed_kph;
     static bool last_veh_inhibit = true;
 
     if (vehicle_speed_kph < 10.0f) {
@@ -78,6 +80,7 @@ bool LonSafety::Process(const LocalView& local_view,
         inhibit.vehicle_speed = last_veh_inhibit;
     }
     last_veh_inhibit = inhibit.vehicle_speed;
+    inhibit.vehicle_speed = false;
 
     uint32_t fcw_mask = LonSafety::FCW_CalInhibitMask(inhibit);
     //auto* debug = safety->mutable_safety_control_debug();
@@ -345,9 +348,13 @@ bool LonSafety::Process(const LocalView& local_view,
     AERROR << "current distance less safe distance";
     safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    // safety->set_emergency_brake_required(config_.emergency_brake_required());
-    // safety->set_decelerate(config_.imminent_brake_cmd());
-    // safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+    safety->set_emergency_brake_required(config_.emergency_brake_required());
+    // safety->set_emergency_brake_required(true);
+    AERROR << config_.emergency_brake_required();
+    AERROR << config_.imminent_brake_cmd();
+    safety->set_decelerate(config_.imminent_brake_cmd());
+    // safety->set_decelerate(-3.0);
+    safety->set_decelerate_isvalid(config_.decelerate_isvalid());
   }
   AINFO << "risk_level: " << safety->risk_level()
         << " ,emergency_brake_required: " << safety->emergency_brake_required();
@@ -383,7 +390,10 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     return true;
   }
+
+  AINFO << local_view_.occ_detection;
   auto occ_polygons = local_view_.occ_detection->polygons();
+  // auto occ_polygons = local_view_.occ_detection->occ_obstacles();
   if (occ_polygons.empty()) {
     AINFO << "no occ detection in road.";
     return true;
@@ -413,6 +423,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
       AINFO << "occ_polygon count:" << i++;
       AINFO << "occ_polygon length:" << occ_polygons.size();
     for (const auto& occ_point : occ_polygon.points()) {
+    // for (const auto& occ_point : occ_polygon.occ_points()) {
 
       AINFO <<"occ_point x ==" << occ_point.x()
             << "occ_point y ==" << occ_point.y();
@@ -493,12 +504,18 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
 
   if (occ_control_seq_ > config_.occ_control_seq()) {
     AERROR << "current occ distance less than safe distance";
+
     safety->set_risk_type(pnc::SafetyOutput::LON_OCC_RISK);
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-
-    // safety->set_emergency_brake_required(config_.emergency_brake_required());
-    // safety->set_decelerate(config_.imminent_brake_cmd());
-    // safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+    AERROR << "***************";
+    AERROR << pnc::SafetyOutput::LON_OCC_RISK;
+    AERROR << pnc::SafetyOutput::IMMINENT_BRAKE;
+    AERROR << config_.emergency_brake_required();
+    AERROR << config_.imminent_brake_cmd();
+    AERROR << config_.decelerate_isvalid();
+    safety->set_emergency_brake_required(config_.emergency_brake_required());
+    safety->set_decelerate(config_.imminent_brake_cmd());
+    safety->set_decelerate_isvalid(config_.decelerate_isvalid());
   }
 
   AINFO << "occ risk_level: " << safety->risk_level()
