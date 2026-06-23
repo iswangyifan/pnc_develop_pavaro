@@ -86,14 +86,14 @@ bool PostProcessor::Proc(const LocalView &local_view,
     
     control_command->set_steering_rate(495.0);
 
-    ADEBUG << "ESTOP, speed: " << pnc::TruckStateProvider::speed();
-    if (pnc::TruckStateProvider::speed() < 0.3) {
+    ADEBUG << "ESTOP, speed: "
+           << local_view.chassis_info->vehicle_speed_info().speed();
+    if (local_view.chassis_info->vehicle_speed_info().speed() < 0.3) {
       control_command->set_gear(pnc::GearPosition::GEAR_N);
       ADEBUG << "ESTOP, full stop, set gear to N";
     } else {
       control_command->set_gear(pnc::GearPosition::GEAR_D);
     }
-    
   }
   pre_steering_target_ = control_command->steering();
   const double curent_time = pnc::Time::NowInSeconds();
