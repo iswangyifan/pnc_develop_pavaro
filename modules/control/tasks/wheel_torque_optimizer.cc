@@ -814,7 +814,8 @@ void WheelTorqueOptimizer::CalculateCommandByPathRemain(
   GetPathRemain(debug);
 
   if (full_stop_) {
-    *acceleration_cmd = config_.standstill_acceleration();
+    *acceleration_cmd =
+        std::min(config_.standstill_acceleration(), *acceleration_cmd);
     ADEBUG << "stop position reached, acc: "
            << config_.standstill_acceleration();
     debug->set_is_full_stop(true);
