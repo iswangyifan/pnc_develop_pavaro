@@ -71,6 +71,12 @@ bool PathDecider::MakeObjectDecision(const PathData& path_data,
     AERROR << "failed to make decisions for static obstacles";
     return false;
   }
+  for (const auto* obstacle : path_decision->obstacles().Items()) {
+    ADEBUG << "final obstacle id is : " << obstacle->id() << ", "
+           << (obstacle->longitudinal_decision().has_ignore()
+                   ? "is ignore."
+                   : "is not ignore.");
+  }
   return true;
 }
 
@@ -112,7 +118,10 @@ bool PathDecider::MakeStaticObstacleDecision(
       continue;
     }
     ADEBUG << "obstacle id is : " << obstacle->id() << ", "
-           << (obstacle->is_static() ? "is static." : "is not static.");
+           << (obstacle->is_static() ? "is static, " : "is not static, ")
+           << (obstacle->longitudinal_decision().has_ignore()
+                   ? "is ignore."
+                   : "is not ignore.");
     // const std::string& obstacle_id = obstacle->id();
     if (/*blocking_obstacle_id.empty() &&*/
         (!obstacle->is_static() || obstacle->is_virtual())) {
@@ -199,8 +208,9 @@ bool PathDecider::MakeStaticObstacleDecision(
     ADEBUG << "end_s of obstacle is : " << sl_boundary.end_s();
     ADEBUG << "start_s of planned path is : " << frenet_path.front().s();
     ADEBUG << "end_s of planned path is : " << frenet_path.back().s();
-    if (sl_boundary.end_s() < frenet_path.front().s() ||
-        sl_boundary.start_s() > frenet_path.back().s()) {
+    if (!obstacle->is_static() &&
+        (sl_boundary.end_s() < frenet_path.front().s() ||
+         sl_boundary.start_s() > frenet_path.back().s())) {
       path_decision->SetLongitudinalDecision(obstacle->id(), object_decision);
       path_decision->SetLateralDecision(obstacle->id(), object_decision);
       continue;
