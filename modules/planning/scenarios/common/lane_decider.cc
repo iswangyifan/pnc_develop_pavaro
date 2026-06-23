@@ -2033,6 +2033,9 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
   }
 
   double lateral_buffer = 3.75;
+  if (!is_on_highway_) {
+    lateral_buffer = lateral_buffer / 2.0;
+  }
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     if (obstacle->is_occ()) {
@@ -2131,7 +2134,6 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
 }
 
 bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
-  ADEBUG << "CheckFollowLeaderTrajSafety";
   if (cur_reference_line_info_ == nullptr) {
     return true;
   }
@@ -2156,9 +2158,18 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
 
   double init_s = truck_sl.s();
   constexpr double dt = 0.2;
-  constexpr double horizon = 4.0;
-  constexpr double length_extend = 4.0;
-  constexpr double width_extend = 2.0;
+  constexpr double max_horizon = 4.0;
+  constexpr double min_horizon = 0.4;
+  constexpr double length_extend = 0.0;
+  constexpr double width_extend = 0.4;
+  
+  constexpr double min_speed = 15.0 / 3.6;
+  constexpr double max_speed = 30.0 / 3.6;
+
+  double horizon = (ego_speed - min_speed) / (max_speed - min_speed) *
+                       (max_horizon - min_horizon) + min_horizon;
+  horizon = std::max(min_horizon, std::min(max_horizon, horizon));
+  ADEBUG << "CheckFollowLeaderTrajSafety, horizon: " << horizon;
 
   for (double t = 0.0; t < horizon; t += dt) {
     double cur_s = init_s + ego_speed * t;
@@ -2175,6 +2186,8 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
       obst_box.Extend(length_extend, width_extend);
       if (ego_box.IsOverlap(obst_box)) {
         ADEBUG << "not safe at time " << t << ", obst id: " << obstacle->id();
+        ADEBUG << "ego_box: " << ego_box.DebugString();
+        ADEBUG << "obst_box: " << obst_box.DebugString();
         return false;
       }
     }
@@ -3205,6 +3218,19 @@ bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
     ADEBUG << "ignore lane change space check";
     return true;
   }
+
+  if (!is_on_highway_ &&
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON) {
+    if (CheckFollowLeaderTrajSafety(frame)) {
+      ADEBUG << "follow leader traj is safe for lane change";
+      return true;
+    } else {
+      ADEBUG << "follow leader traj is not safe for lane change";
+      return false;
+      }
+  }
+
   // if (!CheckCurrentLaneBackSpace(*frame, current_lane_back_obs_index_,
   //                               current_lane_closest_obs_dist_back_)) {
   //   ADEBUG << "current lane back space is not content for lane change";
