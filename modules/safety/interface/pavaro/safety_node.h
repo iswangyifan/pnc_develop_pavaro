@@ -27,6 +27,7 @@
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "safety_msgs/proto/SafetyOutput.pb.h"
 #include "perception_em_msgs/proto/OccPolygons.pb.h"
+#include "perception_em_msgs/proto/OccObstacles.pb.h"
 
 class SafetyNode : public apollo::os::computing::Component<> {
  public:
@@ -95,7 +96,7 @@ class SafetyNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
       sub_trailer_detection_;
 
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccPolygons>>
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
       sub_occ_detection_;
 
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>>

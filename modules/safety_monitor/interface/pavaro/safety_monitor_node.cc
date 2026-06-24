@@ -126,10 +126,11 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 12 Subscripte trailer detection
-  std::string occ_detection_topic = "/perception/em/inner/occ_polygons";
+//   std::string occ_detection_topic = "/perception/em/inner/occ_polygons";
+  std::string occ_detection_topic = "/perception/em/occ_polygons";
   sub_occ_detection_ =
-      _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
-          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
+      _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
+          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
               this->occ_detection_callback(msg);
           });
 

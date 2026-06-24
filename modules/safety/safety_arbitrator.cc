@@ -22,7 +22,7 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
   const bool has_lon_control = HasLongitudinalControl(lon_safety_output);
   const bool has_eaes_lon_control = HasLongitudinalControl(eaes_output);
 
-  if (has_lon_control || has_eaes_lon_control) {
+  if (has_lon_control || has_eaes_lon_coset_decelerateset_deceleratesetset_decelerate_decelerateset_decelerateset_deceleratesetset_decelerate_decelerate             set_decelerateset_deceleratesetset_decelerate_deceleratentrol) {
     const pnc::SafetyOutput* selected_lon_output = nullptr;
     if (has_eaes_lon_control) {
       AERROR << "current control eaes_output";

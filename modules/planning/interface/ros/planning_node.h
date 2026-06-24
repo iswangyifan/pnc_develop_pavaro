@@ -127,7 +127,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<control_msgs::msg::Control>>
       sub_control_;
 
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccPolygons>>
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
       sub_occ_;
 
   // Publisher
