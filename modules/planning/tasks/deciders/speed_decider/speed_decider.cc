@@ -1319,7 +1319,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
             LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
             &platoon_leader_sl_boundary)) {
       platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
-    } else if (reference_line_info_->reference_line().GetSLBoundary(
+    } else if (LeadVehicle::Instance()->is_valided() &&
+               reference_line_info_->reference_line().GetSLBoundary(
                    LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
                    &platoon_leader_sl_boundary)) {
       platoon_obs_start_s = platoon_leader_sl_boundary.start_s();
@@ -1374,7 +1375,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               t_obs = leading_vehicle_st_boundary->bottom_left_point().t();
               ADEBUG << "leader_start_s: " << leader_sl_boundary.start_s()
                      << ", leader_end_s: " << leader_sl_boundary.end_s();
-            } else if (reference_line_info_->reference_line().GetSLBoundary(
+            } else if (LeadVehicle::Instance()->is_valided() &&
+                       reference_line_info_->reference_line().GetSLBoundary(
                            LeadVehicle::Instance()
                                ->obstacle_ptr()
                                ->bounding_box(),
