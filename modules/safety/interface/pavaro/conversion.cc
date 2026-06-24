@@ -158,6 +158,7 @@ void SafetyOutputConversion(
   }
 
   msg->set_decelerate(proto.decelerate());
+  AERROR << proto.decelerate();
   msg->set_steering(proto.steering());
   msg->set_steering_rate(proto.steering_rate());
 

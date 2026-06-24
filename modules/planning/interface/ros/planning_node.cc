@@ -145,7 +145,7 @@ bool PlanningNode::Init(const std::string& mode) {
                     std::placeholders::_1));
 
   std::string occ_topic = "/perception/em/occ_polygons";
-  sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
+  sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
           occ_topic,
           std::bind(&PlanningNode::occ_callback, this,
                     std::placeholders::_1));           
@@ -487,7 +487,7 @@ void PlanningNode::toll_access_callback(
 }
 
 void PlanningNode::occ_callback(
-   const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
+   const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::occ_mutex);
   deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ.get());

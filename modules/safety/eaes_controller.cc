@@ -89,8 +89,8 @@ bool EaesController::Process(const LocalView& local_view,
   safety->set_steering(aes_output.steering_angle_deg);
   safety->set_steering_isvalid(aes_output.steering_valid);
   safety->set_emergency_brake_required(aes_output.emergency_brake_required);
-  safety->set_decelerate(aes_output.brake_deceleration_mps2);
-  safety->set_decelerate_isvalid(aes_output.decelerate_isvalid);
+  // safety->set_decelerate(aes_output.brake_deceleration_mps2);
+  // safety->set_decelerate_isvalid(aes_output.decelerate_isvalid);
 
   if (aes_output.emergency_brake_required) {
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
