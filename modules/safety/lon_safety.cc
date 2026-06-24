@@ -35,10 +35,10 @@ bool LonSafety::Process(const LocalView& local_view,
 
   }
 
-  // if (!CheckObsSafety(safety)) {
-  //   safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
-  //   AERROR << "CheckObsSafety FAILED.";
-  // }
+  if (!CheckObsSafety(safety)) {
+    safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
+    AERROR << "CheckObsSafety FAILED.";
+  }
 
   if (!CheckOccSafety(safety)) {
     safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OCC_SAFETY_FAILED);
