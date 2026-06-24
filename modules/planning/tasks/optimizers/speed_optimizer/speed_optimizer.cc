@@ -519,16 +519,15 @@ bool SpeedOptimizer::Process(
   double is_dangerous = false;
   if (target_obstacle_) {
     if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
-      auto obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
-      const auto& st_boundary = obstacle_ptr->st_boundary();
+      const auto& st_boundary = target_obstacle_->st_boundary();
       if (!st_boundary.IsEmpty()) {
-        const auto& lon_decision = obstacle_ptr->longitudinal_decision();
+        const auto& lon_decision = target_obstacle_->longitudinal_decision();
         if (lon_decision.has_follow() || lon_decision.has_stop()) {
-          double v_obs = obstacle_ptr->speed();
+          double v_obs = target_obstacle_->speed();
           double v = frame_->planning_start_point().v();
           double s_obs = st_boundary.bottom_left_point().s();
           double v_approach_positive = std::max(v - v_obs, 0.0); // 10 - 5 = 5
-          double obs_time = GetObsTime(obstacle_ptr->id());
+          double obs_time = GetObsTime(target_obstacle_->id());
           double obs_factor = obs_time / 3.0;
           obs_factor = pnc::Clamp(obs_factor, 0.0, 1.0);
           double s_max_approach = std::max(s_obs - safe_distance, 1.0); // 20 - 40 = -20

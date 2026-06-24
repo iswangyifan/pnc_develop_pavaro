@@ -46,20 +46,24 @@ Obstacle::Obstacle(const std::string& id,
   polygon_ = pnc::Polygon2d(polygon_points);
   is_static_ = is_static;
   is_virtual_ = (perception_obstacle.id() < 0);
-  // speed_ = std::hypot(perception_obstacle.velocity().x(),
-  //                     perception_obstacle.velocity().y());
-  // acceleration_ = std::hypot(perception_obstacle.acceleration().x(),
-  //                     perception_obstacle.acceleration().y());
-
-  // x·cosθ + y·sinθ = acc*(cos²θ+sin²θ) = acc
-  speed_ = perception_obstacle.velocity().x() *
-               std::cos(perception_obstacle.heading()) +
-           perception_obstacle.velocity().y() *
-               std::sin(perception_obstacle.heading());
-  acceleration_ = perception_obstacle.acceleration().x() *
-                      std::cos(perception_obstacle.heading()) +
-                  perception_obstacle.acceleration().y() *
-                      std::sin(perception_obstacle.heading());
+  
+  if (is_occ_) {
+    speed_ = std::hypot(perception_obstacle.velocity().x(),
+                        perception_obstacle.velocity().y()) *
+             (perception_obstacle.velocity().x() >= 0 ? 1.0 : -1.0);
+    acceleration_ = std::hypot(perception_obstacle.acceleration().x(),
+                               perception_obstacle.acceleration().y()) *
+                    (perception_obstacle.acceleration().x() >= 0 ? 1.0 : -1.0);
+  } else {
+    speed_ = perception_obstacle.velocity().x() *
+                 std::cos(perception_obstacle.heading()) +
+             perception_obstacle.velocity().y() *
+                 std::sin(perception_obstacle.heading());
+    acceleration_ = perception_obstacle.acceleration().x() *
+                        std::cos(perception_obstacle.heading()) +
+                    perception_obstacle.acceleration().y() *
+                        std::sin(perception_obstacle.heading());
+  }
 }
 
 Obstacle::Obstacle(const std::string& id,

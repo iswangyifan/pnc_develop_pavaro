@@ -91,10 +91,22 @@ bool Frame::InitFrameData() {
   }
 
   if (local_view_.occ && local_view_.occ->has_header()) {
+    // for (const auto& occ_obstacle : local_view_.occ->occ_obstacles()) {
+    //   ADEBUG << "em occ id: " << occ_obstacle.id()
+    //          << " , v: " << occ_obstacle.velocity().x()
+    //          << " , a: " << occ_obstacle.acceleration().x()
+    //          << " , is_lead: " << (occ_obstacle.platoon_veh_order() == 0);
+    // }
+    
     std::vector<pnc::occ::OBB> boxes;
     polygon_decomposer_.Process(*local_view_.occ, &boxes);
     // for (auto& ptr : Obstacle::CreateObstacles(boxes)) {
     //   AddObstacle(*ptr);
+    //   // ADEBUG << "occ id: " << ptr->id()
+    //   //        << " , x: " << ptr->perception_obstacle().position().x()
+    //   //        << " , y: " << ptr->perception_obstacle().position().y()
+    //   //        << " , v: " << ptr->speed() << " , a: " << ptr->acceleration()
+    //   //        << " , is_lead: " << ptr->is_lead_vehicle();
     // }
     DataPool::Instance()->set_occ_boxes(boxes);
   }
