@@ -2149,9 +2149,9 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
   leader_reference_line_info->reference_line().XYToSL(plannig_start_point_,
                                                       &truck_sl);
 
-  if (std::fabs(truck_sl.l()) < 1.0) {
-    return true;
-  }
+  // if (std::fabs(truck_sl.l()) < 1.0) {
+  //   return true;
+  // }
 
   double init_s = truck_sl.s();
   constexpr double dt = 0.2;
@@ -2306,6 +2306,19 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     prioritize_follow_leader_ = false;
   }
 
+  const ReferenceLine cur_reference_line =
+      cur_reference_line_info_->reference_line();
+  pnc::LaneMarkingType left_lane_marker, right_lane_marker;
+  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0,
+                                        &left_lane_marker, &right_lane_marker);
+  if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+      right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) {
+    ADEBUG << "virtual lane marking, prioritize follow leader";
+    prioritize_follow_leader_ = true;
+    pre_desision_direction_ = LaneChangeDirection::FORWARD;
+    return true;
+  }
+
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
   std::string leader_lane_id_before_lane_change =
       LeadVehicle::Instance()->lane_id_before_lane_change();
@@ -2378,6 +2391,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
 
   FindLeaderTargetLaneId();
   ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
+  const bool is_platoon_in_same_lane = CheckPlatoonInSameLane(frame);
+  ADEBUG << "is_platoon_in_same_lane: " << is_platoon_in_same_lane;
   if (is_leader_lane_change_) {
     pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
@@ -2411,8 +2426,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     DirectionDebugLog(pre_desision_direction_);
   } else {
     leader_target_lane_id_ = "";
-    if (!CheckPlatoonInSameLane(frame) && !has_right_turn_lane &&
-        !is_in_u_turn) {
+    if (!is_platoon_in_same_lane && !has_right_turn_lane && !is_in_u_turn) {
       if (static_cast<int>(leader_lane_order) >
               static_cast<int>(ego_lane_order) &&
           LeadVehicle::Instance()->current_turn_signal() !=
@@ -2438,7 +2452,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   }
 
   if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
-      prioritize_follow_leader_) {
+      prioritize_follow_leader_ && !is_platoon_in_same_lane) {
     if (!CheckFollowLeaderTrajSafety(frame)) {
       ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
                 "false";
@@ -3203,6 +3217,7 @@ bool LaneDecider::CheckSpaceByDirection(Frame* const frame) {
     ADEBUG << "ignore lane change space check";
     return true;
   }
+
   // if (!CheckCurrentLaneBackSpace(*frame, current_lane_back_obs_index_,
   //                               current_lane_closest_obs_dist_back_)) {
   //   ADEBUG << "current lane back space is not content for lane change";
@@ -4102,6 +4117,18 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                                    ? LeadVehicle::Instance()->lane_id()
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
+
+  const ReferenceLine cur_reference_line =
+      cur_refrence_line_info->reference_line();
+  pnc::LaneMarkingType left_lane_marker, right_lane_marker;
+  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0,
+                                        &left_lane_marker, &right_lane_marker);
+  if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+      right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) {
+    ADEBUG << "current lane is virtual lane, not check platoon in same lane";
+    return true;
+  }
+
   auto reference_line_infos = frame->GetReferenceLineInfos();
   std::list<std::shared_ptr<ReferenceLineInfo>>::iterator leader_iter =
       std::find_if(reference_line_infos.begin(), reference_line_infos.end(),
