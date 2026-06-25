@@ -15,7 +15,7 @@
           },
           {
             "base": "interface",
-            "version": "0.1.13.24",
+            "version": "0.1.13.32",
             "dest": "interface"
           },
           {
@@ -30,7 +30,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.6.3",
+            "version": "0.1.6.4",
             "dest": "guard"
           }
         ],
@@ -57,7 +57,7 @@
           },
           {
             "base": "interface",
-            "version": "0.1.13.24",
+            "version": "0.1.13.32",
             "dest": "interface"
           },
           {
@@ -72,7 +72,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.6.3",
+            "version": "0.1.6.4",
             "dest": "guard"
           }
         ],
