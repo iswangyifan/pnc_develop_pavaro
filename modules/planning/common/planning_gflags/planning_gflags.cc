@@ -253,5 +253,8 @@ DEFINE_double(speed_using_occ_in_speed_planning, 8.33, "speed using occ in speed
 // 直接使用v2v加速度
 DEFINE_bool(enable_direct_use_v2v_acceleration, false, "Enable direct use of V2V acceleration flag");
 
+// 是否要在非收费站场景下使用occ进行路径规划
+DEFINE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario, false, "Enable use of OCC in path planning in non-toll gate scenario flag");
+
 }  // namespace planning
 } // namesapce deepway
