@@ -2311,12 +2311,16 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   pnc::LaneMarkingType left_lane_marker, right_lane_marker;
   cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0,
                                         &left_lane_marker, &right_lane_marker);
-  if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
-      right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) {
-    ADEBUG << "virtual lane marking, prioritize follow leader";
-    prioritize_follow_leader_ = true;
-    pre_desision_direction_ = LaneChangeDirection::FORWARD;
-    return true;
+  if ((left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+       right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) &&
+      !is_on_highway_) {
+    ADEBUG << "virtual lane marking, CheckFollowLeaderTrajSafety";
+    if (CheckFollowLeaderTrajSafety(frame)) {
+      ADEBUG << "virtual lane marking, prioritize follow leader";
+      prioritize_follow_leader_ = true;
+      pre_desision_direction_ = LaneChangeDirection::FORWARD;
+      return true;
+    }
   }
 
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
@@ -4117,14 +4121,33 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                                    ? LeadVehicle::Instance()->lane_id()
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
-
   const ReferenceLine cur_reference_line =
       cur_refrence_line_info->reference_line();
-  pnc::LaneMarkingType left_lane_marker, right_lane_marker;
-  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0,
-                                        &left_lane_marker, &right_lane_marker);
-  if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
-      right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) {
+
+  pnc::Vec2d leader_xy(LeadVehicle::Instance()
+                           ->obstacle_ptr()
+                           ->perception_obstacle()
+                           .position()
+                           .x(),
+                       LeadVehicle::Instance()
+                           ->obstacle_ptr()
+                           ->perception_obstacle()
+                           .position()
+                           .y());
+  pnc::SLPoint leader_sl;
+  cur_reference_line.XYToSL(leader_xy, &leader_sl);
+
+  pnc::LaneMarkingType ego_left_lane_marker, ego_right_lane_marker,
+      leader_left_lane_marker, leader_right_lane_marker;
+  cur_reference_line.GetLaneMarkingType(
+      truck_sl_.s(), &ego_left_lane_marker, &ego_right_lane_marker);
+  cur_reference_line.GetLaneMarkingType(leader_sl.s(), &leader_left_lane_marker,
+                                        &leader_right_lane_marker);
+  if ((ego_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+       ego_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) && 
+       (leader_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+       leader_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) &&
+      !is_on_highway_) {
     ADEBUG << "current lane is virtual lane, not check platoon in same lane";
     return true;
   }
@@ -4140,19 +4163,6 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
   }
   if (cur_refrence_line_info) {
     std::string ego_lane_id = cur_refrence_line_info->reference_line().id();
-
-    pnc::Vec2d leader_xy(LeadVehicle::Instance()
-                             ->obstacle_ptr()
-                             ->perception_obstacle()
-                             .position()
-                             .x(),
-                         LeadVehicle::Instance()
-                             ->obstacle_ptr()
-                             ->perception_obstacle()
-                             .position()
-                             .y());
-    pnc::SLPoint leader_sl;
-    cur_refrence_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
 
     if (leader_lane_id == "" || leader_lane_id == ego_lane_id) {
       return true;
