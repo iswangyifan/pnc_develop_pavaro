@@ -214,6 +214,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   }
 
   if (!LeadVehicle::Instance()->is_valided()) {
+    ADEBUG << "no valid leading vehicle, cannot calculate platoon states";
     return false;
   }
 

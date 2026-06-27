@@ -762,7 +762,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
           &current_lane_back_obs_index_);
     }
 
-    const double lateral_buffer = is_on_highway_ ? 0.0 : 0.3;
+    const double lateral_buffer = is_on_highway_ ? 0.3 : 0.5;
     if (left_reference_line_info_ && obstacle_in_left_ref && obstacle_in_cur_ref &&
         left_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_left, lateral_buffer)) {
@@ -2188,7 +2188,9 @@ bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
           pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE &&
       emergency_pull_over_status.lane_change_right() &&
       /*ego_lane_order_ != pnc::LaneOrder::FIRST_LANE &&*/
-      right_reference_line_info_ && CheckRightLaneHasStaticObst(60.0)) {
+      right_reference_line_info_ &&
+      !right_reference_line_info_->reference_line().is_emergency_lane() &&
+      CheckRightLaneHasStaticObst(60.0)) {
     *direction = LaneChangeDirection::RIGHT;
     reckless_lane_change_ = true;
     ADEBUG << "Emergency pull over, need to change lane";

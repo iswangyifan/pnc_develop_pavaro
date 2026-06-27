@@ -966,7 +966,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
           pnc::EpbRequest::APPLY);
     }
   } else if (local_view_.chassis_info->vehicle_body_info()
-                 .manual_emergency_brake()) {
+                 .manual_emergency_brake() ||
+             hnp_status == pnc::HNPStatus::HNP_MRM_3) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("EGO_MANUAL_EMERGENCY_BRAKE");
