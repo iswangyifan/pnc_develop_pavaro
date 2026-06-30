@@ -48,6 +48,7 @@ Obstacle::Obstacle(const std::string& id,
   is_virtual_ = (perception_obstacle.id() < 0);
   
   if (is_occ_) {
+    // occ obstacle
     speed_ = std::hypot(perception_obstacle.velocity().x(),
                         perception_obstacle.velocity().y()) *
              (perception_obstacle.velocity().x() >= 0 ? 1.0 : -1.0);
@@ -55,14 +56,26 @@ Obstacle::Obstacle(const std::string& id,
                                perception_obstacle.acceleration().y()) *
                     (perception_obstacle.acceleration().x() >= 0 ? 1.0 : -1.0);
   } else {
-    speed_ = perception_obstacle.velocity().x() *
-                 std::cos(perception_obstacle.heading()) +
-             perception_obstacle.velocity().y() *
-                 std::sin(perception_obstacle.heading());
-    acceleration_ = perception_obstacle.acceleration().x() *
-                        std::cos(perception_obstacle.heading()) +
-                    perception_obstacle.acceleration().y() *
-                        std::sin(perception_obstacle.heading());
+    if (is_lead_vehicle) {
+      // platoon
+      speed_ = perception_obstacle.velocity().x() *
+                   std::cos(perception_obstacle.heading()) +
+               perception_obstacle.velocity().y() *
+                   std::sin(perception_obstacle.heading());
+      acceleration_ = perception_obstacle.acceleration().x() *
+                          std::cos(perception_obstacle.heading()) +
+                      perception_obstacle.acceleration().y() *
+                          std::sin(perception_obstacle.heading());
+    } else {
+      // em obstacle
+      double heading = std::atan2(perception_obstacle.velocity().y(),
+                                  perception_obstacle.velocity().x());
+      speed_ = perception_obstacle.velocity().x() * std::cos(heading) +
+               perception_obstacle.velocity().y() * std::sin(heading);
+      acceleration_ =
+          perception_obstacle.acceleration().x() * std::cos(heading) +
+          perception_obstacle.acceleration().y() * std::sin(heading);
+    }
   }
 }
 
