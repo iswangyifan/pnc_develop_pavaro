@@ -100,6 +100,18 @@ class SpeedDecider : public Task {
   
   bool FindTargetObstacle();
 
+  struct FrontFrontVehicleInfo {
+    bool is_valid = false;
+    double s_obs = 300.0;
+    double v_obs = 0.0;
+    double a_obs = 0.0;
+  };
+  FrontFrontVehicleInfo FindFrontFrontVehicle(
+      const Obstacle* leading_vehicle,
+      const PathDecision* path_decision,
+      const SLBoundary& ego_tractor_sl_boundary,
+      double ego_end_s) const;
+
   void GetTargetObstacleAcc();
 
   double CalThwRatio(std::string obs_id);
