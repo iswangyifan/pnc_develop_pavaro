@@ -1952,22 +1952,20 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (has_front_front_vehicle) {
         double ff_s_gap = std::fmax(ff_s_obs - s_current, 0.5);
         double ff_v_approach = std::fmax(v - ff_v_obs, 0.0);
-        // use platoon thw/safe_distance if leading vehicle is the platoon leader,
-        // otherwise use default social vehicle parameters
-        double ff_thw = FLAGS_longitudinal_follow_time_gap;
-        double ff_safe_dist = FLAGS_longitudinal_safe_distance;
-        if (params.leading_vehicle != nullptr &&
-            params.leading_vehicle->is_lead_vehicle()) {
-          ff_thw = PlatoonInstruction::Instance()->command().time_headway();
-          ff_safe_dist = PlatoonInstruction::Instance()->command().min_safe_following_distance();
-        }
-        double ff_safe_distance = ff_safe_dist + std::fmax(0.0, v * ff_thw);
-        double ff_s_available = std::fmax(ff_s_gap - ff_safe_distance, 0.5);
-        double dec_ff = ff_v_approach * ff_v_approach / (-2.0 * ff_s_available);
-        a_desired = std::fmin(a_desired, dec_ff);
-        if (i % kDebugStep == 0 && i <= 10) {
-          ADEBUG << "ff: s_gap=" << ff_s_gap << ", v_app=" << ff_v_approach
-                 << ", dec_ff=" << dec_ff;
+        if (ff_v_approach > kEpsilon) {
+          double ff_thw = FLAGS_longitudinal_follow_time_gap;
+          double ff_safe_dist = FLAGS_longitudinal_safe_distance;
+          
+          double ff_safe_distance = ff_safe_dist + std::fmax(0.0, v * ff_thw);
+          double ff_s_available = std::fmax(ff_s_gap - ff_safe_distance, 0.5);
+          double dec_ff = ff_v_approach * ff_v_approach / (-2.0 * ff_s_available);
+          if (dec_ff <= -0.1) {
+            a_desired = std::fmin(a_desired, dec_ff);
+          }
+          if (i % kDebugStep == 0 && i <= 10) {
+            ADEBUG << "ff: s_gap=" << ff_s_gap << ", v_app=" << ff_v_approach
+                   << ", dec_ff=" << dec_ff;
+          }
         }
       }
 
