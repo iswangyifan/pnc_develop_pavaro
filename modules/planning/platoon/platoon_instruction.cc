@@ -103,7 +103,8 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
   auto scenario_status = internal->planning_status().scenario_status();
   double min_safe_distance = FLAGS_default_following_safe_distance;  // 5.278
   if (scenario_status.scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE) {
-    min_safe_distance = FLAGS_default_following_safe_distance + 3; // 8.278
+    min_safe_distance = FLAGS_default_following_safe_distance +
+                        FLAGS_toll_gate_following_safe_distance_extra;
   } else {
     min_safe_distance = FLAGS_default_following_safe_distance;  // 5.278
   }

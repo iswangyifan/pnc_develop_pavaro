@@ -327,7 +327,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         trajectory_message_->has_platooning_status() &&
         trajectory_message_->platooning_status()
                 .join_platoon_status()
-                .front_bumper_distance() < 2.5 && 
+                .front_bumper_distance() < 4.0 && 
         trajectory_message_->platooning_status()
                 .join_platoon_status()
                 .speed_difference() <= -2.0) {
@@ -800,8 +800,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   // 14. set gear location
-  CalculateGearPositionCommand(
-      local_view.chassis_info->gear_info().gearbox_actual(), cmd);
+  CalculateGearPositionCommand(local_view, cmd);
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
   debug->set_cost_time(task_end_time - task_start_time);
@@ -937,6 +936,14 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   }
   bool is_stop = previous_brake_acceleration_cmd_ == -2 && pre_acceleration_cmd_ == -2;
 
+  bool is_use_slop_and_brake = false;
+  if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6 && acceleration_cmd >= 0 &&
+      trajectory_message_->scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    is_use_slop_and_brake = true;
+  }
+  ADEBUG << "is_use_slop_and_brake: " << is_use_slop_and_brake;
+
   if (!is_torque_observer_initialized_ || trajectory_message_->is_replan() || is_stop) {
     torque_kalman_filter_.Reset(pnc::TruckStateProvider::speed());
     is_torque_observer_initialized_ = true;
@@ -945,10 +952,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     VectorXd in_torque_divided_mass_radius(1);
     in_velocity << pnc::TruckStateProvider::speed();
     double one_divided_m_r = 1 / (injector_->vehicle_mass() * r);
-    double in_torque =
-        pnc::TruckStateProvider::speed() <= 3.0 / 3.6 && acceleration_cmd >= 0
-            ? T_m - F_i * r - F_b * r
-            : T_m;
+    double in_torque = is_use_slop_and_brake ? T_m - F_i * r - F_b * r : T_m;
     in_torque_divided_mass_radius << in_torque * one_divided_m_r;
     double out_F_divided_m = torque_kalman_filter_.Update(
         in_velocity, in_torque_divided_mass_radius);
@@ -960,12 +964,20 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
     ADEBUG << "v, a_cmd: " << pnc::TruckStateProvider::speed() << ", "
            << acceleration_cmd;
   }
+
+  // // limit
+  // force_resistance_kalman = std::max(force_resistance_kalman, force_resistance);
+
   ADEBUG << "F_m, F_i, F_b: " << T_m / r << ", " << F_i << ", " << F_b;
   ADEBUG << "force_resistance_kalman, force_resistance: "
          << force_resistance_kalman << " N" << ", " << force_resistance << "N";
 
   // output
   double force_inertial = vehicle_mass * acceleration_cmd;
+  // if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6 &&
+  //     is_use_slop_and_brake == false) {
+  //   force_inertial = force_inertial * 2.0;
+  // }
   ADEBUG << "force_inertial: " << force_inertial << "N";
   double wheel_torque = (force_resistance_kalman + force_inertial) * r;
 
@@ -974,12 +986,31 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 }
 
 void WheelTorqueOptimizer::CalculateGearPositionCommand(
-    const pnc::GearPosition &gear_position, ControlCommand *const cmd) {
-  cmd->set_gear(pnc::GearPosition::GEAR_D);
-  // ADEBUG << "gear_position: " << cmd->gear();
+    const LocalView& local_view, ControlCommand* const cmd) {
+  auto actual_gear = local_view.chassis_info->gear_info().gearbox_actual();
+  auto hnp_status = local_view.hnp_status->status();
+  ADEBUG << "hnp status: " << hnp_status << ", actual gear: " << actual_gear;
 
-  if (gear_position != pnc::GearPosition::GEAR_D) {
-    //------------------
+  // 检测 hnp_status 变为 3 的上升沿，触发挂 D 挡并持续 200ms
+  static pnc::HNPStatus_Status prev_hnp_status = pnc::HNPStatus::HNP_OFF;
+  static double trigger_time = 0.0;
+  double now = pnc::Time::NowInSeconds();
+
+  if (hnp_status == pnc::HNPStatus::HNP_CONTROL &&
+      prev_hnp_status != pnc::HNPStatus::HNP_CONTROL) {
+    trigger_time = now;
+    ADEBUG << "HNP activated (status -> 3), start 200ms gear D trigger";
+  }
+  prev_hnp_status = hnp_status;
+
+  double elapsed_ms = (now - trigger_time) * 1000.0;
+
+  if (trigger_time > 0.0 && elapsed_ms <= 200.0) {
+    cmd->set_gear(pnc::GearPosition::GEAR_D);
+    ADEBUG << "HNP gear D trigger active, elapsed: " << elapsed_ms << "ms";
+  } else {
+    trigger_time = 0.0;
+    cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
   }
 }
 

@@ -431,7 +431,7 @@ stage_config: {
     task_type: WHEEL_TORQUE_OPTIMIZER
     wheel_torque_optimizer_config: {
       max_path_length_when_stopped: 0.5
-      standstill_acceleration: -2.0
+      standstill_acceleration: -0.4
       wheel_torque_rate_limit: 10000
       wheel_torque_max_limit: 100000
       wheel_torque_min_limit: -100000
@@ -1176,7 +1176,7 @@ stage_config: {
       speed_controller_input_limit: 2.0
       station_error_limit: 4.0
       preview_window: 10 # 20.0
-      standstill_acceleration: -2.0
+      standstill_acceleration: -0.4
       fullstop_out_count_threshold: 10
       fullstop_in_count_threshold: 10
       acceleration_observer_damp_ratio: 4.707

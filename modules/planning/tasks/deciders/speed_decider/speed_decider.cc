@@ -869,6 +869,93 @@ bool SpeedDecider::FindTargetObstacle() {
   return false;
 }
 
+SpeedDecider::FrontFrontVehicleInfo SpeedDecider::FindFrontFrontVehicle(
+    const Obstacle* leading_vehicle,
+    const PathDecision* path_decision,
+    const SLBoundary& ego_tractor_sl_boundary,
+    double ego_end_s) const {
+  FrontFrontVehicleInfo result;
+
+  // collect all candidate obstacles with valid longitudinal decisions,
+  // following the same pattern as FindTargetObstacle()
+  struct CandidateInfo {
+    const Obstacle* obstacle;
+    double distance_m;
+  };
+  std::vector<CandidateInfo> candidates;
+
+  // include leading vehicle from LeadVehicle instance
+  if (LeadVehicle::Instance()->is_valided()) {
+    auto* lv_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+    const auto& st_boundary = lv_ptr->st_boundary();
+    if (!st_boundary.IsEmpty()) {
+      const auto& lon_decision = lv_ptr->longitudinal_decision();
+      if (lon_decision.has_follow() || lon_decision.has_stop()) {
+        double dist = lon_decision.has_stop() ? lon_decision.stop().distance_m()
+                                              : lon_decision.follow().distance_m();
+        candidates.push_back({lv_ptr, dist});
+      }
+    }
+  }
+
+  // include all obstacles from path_decision
+  for (const auto* obs_ptr : path_decision->obstacles().Items()) {
+    const auto& st_boundary = obs_ptr->st_boundary();
+    if (st_boundary.IsEmpty()) continue;
+    const auto& lon_decision = obs_ptr->longitudinal_decision();
+    if (!lon_decision.has_follow() && !lon_decision.has_stop()) continue;
+
+    // skip if this is the same obstacle as the LeadVehicle already added
+    if (LeadVehicle::Instance()->is_valided() &&
+        obs_ptr->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+      continue;
+    }
+
+    double dist = lon_decision.has_stop() ? lon_decision.stop().distance_m()
+                                          : lon_decision.follow().distance_m();
+    candidates.push_back({obs_ptr, dist});
+  }
+
+  // sort by distance_m ascending
+  std::sort(candidates.begin(), candidates.end(),
+            [](const CandidateInfo& a, const CandidateInfo& b) {
+              return a.distance_m < b.distance_m;
+            });
+
+  // skip the current target obstacle (nearest leading vehicle),
+  // then pick the first candidate that overlaps laterally with ego lane
+  for (size_t idx = 0; idx < candidates.size(); ++idx) {
+    const auto* cand = candidates[idx].obstacle;
+    // skip the current leading vehicle
+    if (leading_vehicle != nullptr &&
+        cand->id() == leading_vehicle->id()) {
+      continue;
+    }
+    // check lateral overlap with ego lane
+    SLBoundary cand_sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            cand->bounding_box(), &cand_sl_boundary)) {
+      continue;
+    }
+    if (cand_sl_boundary.start_l() >= ego_tractor_sl_boundary.end_l() ||
+        cand_sl_boundary.end_l() <= ego_tractor_sl_boundary.start_l()) {
+      continue;  // not in same lane
+    }
+
+    // found the front-front vehicle
+    result.is_valid = true;
+    result.s_obs = cand_sl_boundary.start_s() - ego_end_s;
+    result.v_obs = cand->speed();
+    result.a_obs = cand->acceleration();
+    ADEBUG << "front_front_vehicle: id=" << cand->id()
+           << ", s=" << result.s_obs << ", v=" << result.v_obs
+           << ", a=" << result.a_obs;
+    break;
+  }
+
+  return result;
+}
+
 void SpeedDecider::GetTargetObstacleAcc() {
   std::string obs_id = "";
   double obs_v = 0.0;
@@ -1195,7 +1282,15 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
   s_error = pnc::Clamp(s_error, -15.0, 60.0);
   double a_position = -kP * s_error;
 
-  double v_error = v_ego - std::min(v_obs, v_ref);
+  const double kGapBlendStart = 1.5 * s_desired;
+  const double kGapBlendEnd = 2.5 * s_desired;
+  double gap_ratio = std::clamp(
+      (s_gap - kGapBlendStart) / (kGapBlendEnd - kGapBlendStart + kEpsilon),
+      0.0, 1.0);
+  double v_target = (1.0 - gap_ratio) * std::min(v_obs, v_ref) +
+                    gap_ratio * v_ref;
+
+  double v_error = v_ego - v_target;
   double a_velocity = -kV * v_error;
 
   auto CalcDistFactor = [s_desired](double s_gap) {
@@ -1432,8 +1527,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     obs_id = params.leading_vehicle->id();
 
     // range
-    static constexpr double kConsiderRange = 100;
-    if (s_obs > kConsiderRange) {
+    double consider_range = 100;
+    if (params.leading_vehicle->is_lead_vehicle()) {
+      consider_range = 300;
+    }
+    if (s_obs > consider_range) {
       s_obs = 300.0;
       v_obs = reference_line_info_->cruise_speed();
       obs_id = "";
@@ -1624,6 +1722,21 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     is_oncoming_vehicle = true;
   }
   ADEBUG << "is_oncoming_vehicle: " << is_oncoming_vehicle;
+
+  // find front-front vehicle (disabled when leading vehicle is platoon leader)
+  double ff_s_obs = 300.0;
+  double ff_v_obs = 0.0;
+  double ff_a_obs = 0.0;
+  bool has_front_front_vehicle = false;
+  if (params.leading_vehicle == nullptr ||
+      !params.leading_vehicle->is_lead_vehicle()) {
+    auto ff_info = FindFrontFrontVehicle(params.leading_vehicle, path_decision,
+                                         ego_tractor_sl_boundary, ego_end_s);
+    ff_s_obs = ff_info.s_obs;
+    ff_v_obs = ff_info.v_obs;
+    ff_a_obs = ff_info.a_obs;
+    has_front_front_vehicle = ff_info.is_valid;
+  }
 
   // dynamic model
   Eigen::VectorXd init_states(3);
@@ -1835,6 +1948,29 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         a_desired = std::fmin(a_desired, dec_safe);
       }
 
+      // front-front vehicle safety constraint
+      if (has_front_front_vehicle) {
+        double ff_s_gap = std::fmax(ff_s_obs - s_current, 0.5);
+        double ff_v_approach = std::fmax(v - ff_v_obs, 0.0);
+        // use platoon thw/safe_distance if leading vehicle is the platoon leader,
+        // otherwise use default social vehicle parameters
+        double ff_thw = FLAGS_longitudinal_follow_time_gap;
+        double ff_safe_dist = FLAGS_longitudinal_safe_distance;
+        if (params.leading_vehicle != nullptr &&
+            params.leading_vehicle->is_lead_vehicle()) {
+          ff_thw = PlatoonInstruction::Instance()->command().time_headway();
+          ff_safe_dist = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+        }
+        double ff_safe_distance = ff_safe_dist + std::fmax(0.0, v * ff_thw);
+        double ff_s_available = std::fmax(ff_s_gap - ff_safe_distance, 0.5);
+        double dec_ff = ff_v_approach * ff_v_approach / (-2.0 * ff_s_available);
+        a_desired = std::fmin(a_desired, dec_ff);
+        if (i % kDebugStep == 0 && i <= 10) {
+          ADEBUG << "ff: s_gap=" << ff_s_gap << ", v_app=" << ff_v_approach
+                 << ", dec_ff=" << dec_ff;
+        }
+      }
+
       // pull over 
       a_desired = std::fmin(a_desired, dec_pull_over);
 
@@ -1951,6 +2087,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       v_obs = std::fmax(v_obs, 0.0);
     } else {
       v_obs = std::fmin(v_obs, 0.0);
+    }
+
+    // update front-front vehicle prediction
+    if (has_front_front_vehicle) {
+      ff_s_obs += std::fmax(ff_v_obs * params.unit_t +
+                            0.5 * ff_a_obs * params.unit_t * params.unit_t, 0.0);
+      ff_v_obs += ff_a_obs * params.unit_t;
+      ff_v_obs = std::fmax(ff_v_obs, 0.0);
     }
 
     // if the obstacle disappears
