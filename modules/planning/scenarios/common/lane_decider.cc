@@ -2018,7 +2018,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
   double ego_front_end_s =
       cur_reference_line_info_->tractor_sl_boundary().end_s() + lon_buffer;
   double ego_back_end_s =
-      cur_reference_line_info_->tractor_sl_boundary().start_s();
+      cur_reference_line_info_->tractor_sl_boundary().start_s() - lon_buffer;
   double ego_start_l =
       cur_reference_line_info_->tractor_sl_boundary().start_l();
   double ego_end_l = cur_reference_line_info_->tractor_sl_boundary().end_l();
@@ -4139,16 +4139,11 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
   pnc::SLPoint leader_sl;
   cur_reference_line.XYToSL(leader_xy, &leader_sl);
 
-  pnc::LaneMarkingType ego_left_lane_marker, ego_right_lane_marker,
-      leader_left_lane_marker, leader_right_lane_marker;
+  pnc::LaneMarkingType ego_left_lane_marker, ego_right_lane_marker;
   cur_reference_line.GetLaneMarkingType(
       truck_sl_.s(), &ego_left_lane_marker, &ego_right_lane_marker);
-  cur_reference_line.GetLaneMarkingType(leader_sl.s(), &leader_left_lane_marker,
-                                        &leader_right_lane_marker);
   if ((ego_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
-       ego_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) && 
-       (leader_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
-       leader_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) &&
+       ego_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) &&
       !is_on_highway_) {
     ADEBUG << "current lane is virtual lane, not check platoon in same lane";
     return true;
