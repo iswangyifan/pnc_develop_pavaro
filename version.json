@@ -30,7 +30,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.6.4",
+            "version": "0.1.6.5",
             "dest": "guard"
           }
         ],
@@ -72,7 +72,7 @@
           },
           {
             "base": "guard",
-            "version": "0.1.6.4",
+            "version": "0.1.6.5",
             "dest": "guard"
           }
         ],

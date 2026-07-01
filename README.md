@@ -5,12 +5,14 @@
 ### x86
 
 * 进入docker环境，`./dev_into_x86.sh`
+* 修改`version.json`，把各模块版本号与发版集成表格中的版本号对齐；连接VPN,准备拉取依赖
 * 下载依赖项，`./download_deps.sh`
 * 编译，`./build.sh -qpa`
 
 ### arm
 
 * 进入docker环境，`./dev_into_cross.sh`
+* 修改`version.json`，把各模块版本号与发版集成表格中的版本号对齐；连接VPN,准备拉取依赖
 * 下载依赖项，`./download_deps.sh -J`
 * 编译，`./build.sh -Jqpa`
 
