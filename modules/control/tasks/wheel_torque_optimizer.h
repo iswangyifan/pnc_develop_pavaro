@@ -37,7 +37,7 @@ class WheelTorqueOptimizer : public Task {
   double InverseLongitudinalModel(LongitudinalDebug* const debug,
                                   const LocalView& local_view,
                                   const double& acceleration_cmd);
-  void CalculateGearPositionCommand(const pnc::GearPosition& gear_position,
+  void CalculateGearPositionCommand(const LocalView& local_view,
                                     ControlCommand* const cmd);
   bool LoadScheduler();
 
