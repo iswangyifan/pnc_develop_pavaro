@@ -55,9 +55,8 @@ class EaesController {
   // Load calibration parameters from protobuf configuration (CalibrationParams)
   CalibrationParams LoadCalibrationFromConfig() const;
 
-  AES_TargetType MapTargetType(
-      deepway::pnc::PerceptionObstacle_Type type,
-      deepway::pnc::PerceptionObstacle_SubType sub_type);
+  AES_TargetType MapTargetType(deepway::pnc::PerceptionObstacle_Type type,
+                               deepway::pnc::PerceptionObstacle_SubType sub_type);
 
   AES_LineType MapLineType(deepway::pnc::LaneMarkingType proto_type);
 
@@ -74,10 +73,8 @@ class EaesController {
   bool GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
                       AESStateMemory& state, float task_period_s);
 
-  // Obtain fault flags (system/sensor faults)
   bool GetFaultFlag() const;
 
-  // Obtain eAES switch status (0=off, 1=on)
   int GetEAESSwitch() const;
 
   float LaneAngleDiffCalculator(float left_a1, float right_a1, bool left_valid,

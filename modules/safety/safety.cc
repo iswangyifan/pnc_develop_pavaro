@@ -69,11 +69,12 @@ bool Safety::Process(const LocalView& local_view,
 
   // pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   // pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-
-  if (!IsHNPStatusReady()) {
-    AINFO << "HNP status not ready !";
-    safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
-    return true;
+  if (!(FLAGS_enable_eaes_safety && FLAGS_longitudinal_distance_buffer_for_test >= 5)){
+    if (!IsHNPStatusReady()) {
+      AINFO << "HNP status not ready !";
+      safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
+      return true;
+    }
   }
 
   pnc::SafetyOutput lon_safety_output;
@@ -84,13 +85,19 @@ bool Safety::Process(const LocalView& local_view,
   eaes_output.mutable_header()->CopyFrom(safety->header());
 
   // 1. check longitudinal safe
-  status = lon_safety_.Process(local_view, &lon_safety_output);
-  if (status) {
-    AINFO << "lon success ";
+  if (FLAGS_enable_lon_safety) {
+    status = lon_safety_.Process(local_view, &lon_safety_output);
+    if (status) {
+      AINFO << "lon success ";
+    } else {
+      AERROR << "CheckLonSafety Failed.";
+      safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
+      // return false;
+    }
   } else {
-    AERROR << "CheckLonSafety Failed.";
-    safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    // return false;
+    AINFO << "lon safety disabled by config";
+    lon_safety_output.set_risk_level(pnc::SafetyOutput::NO_RISK);
+    lon_safety_output.set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
   }
 
   // 2. check lateral safe
@@ -104,27 +111,100 @@ bool Safety::Process(const LocalView& local_view,
   // }
 
   // 3. Lateral Obstacle Collision Prevention
-  status = locp_.Process(local_view, &locp_output);
-  if (status) {
-    AINFO << "locp success ";
+  if (FLAGS_enable_locp_safety) {
+    status = locp_.Process(local_view, &locp_output);
+    if (status) {
+      AINFO << "locp success ";
+    } else {
+      AERROR << "CheckLocp Failed.";
+      safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
+      // return false;
+    }
   } else {
-    AERROR << "CheckLocp Failed.";
-    safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    // return false;
+    AINFO << "locp safety disabled by config";
+    locp_output.set_risk_level(pnc::SafetyOutput::NO_RISK);
+    locp_output.set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
   }
 
   // 4. Enhanced Automatic Emergency Steering
-  status = eaes_.Process(local_view, lon_safety_output, &eaes_output);
-  if (status) {
-    AINFO << "eAES success ";
+  if (FLAGS_enable_eaes_safety) {
+    status = eaes_.Process(local_view, lon_safety_output, &eaes_output);
+    if (status) {
+      AINFO << "eAES success ";
+    } else {
+      AERROR << "Check eAES Failed.";
+      safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
+      // return false;
+    }
   } else {
-    AERROR << "Check eAES Failed.";
-    safety->set_error_code(pnc::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
-    // return false;
+    AINFO << "eAES safety disabled by config";
+    eaes_output.set_risk_level(pnc::SafetyOutput::NO_RISK);
+    eaes_output.set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
+  }
+
+  if (FLAGS_enable_cascade_pid_debug_log) {
+    AINFO << "[locp_debug][pre_arbitrator_locp]"
+          << " has_header=" << locp_output.has_header()
+          << " has_risk_level=" << locp_output.has_risk_level()
+          << " risk_level=" << locp_output.risk_level()
+          << " has_risk_type=" << locp_output.has_risk_type()
+          << " risk_type=" << locp_output.risk_type()
+          << " has_error_code=" << locp_output.has_error_code()
+          << " error_code=" << locp_output.error_code()
+          << " has_emergency_steering_required="
+          << locp_output.has_emergency_steering_required()
+          << " emergency_steering_required="
+          << locp_output.emergency_steering_required()
+          << " has_steering=" << locp_output.has_steering()
+          << " steering=" << locp_output.steering()
+          << " has_steering_rate=" << locp_output.has_steering_rate()
+          << " steering_rate=" << locp_output.steering_rate()
+          << " has_steering_isvalid=" << locp_output.has_steering_isvalid()
+          << " steering_isvalid=" << locp_output.steering_isvalid()
+          << " has_emergency_brake_required="
+          << locp_output.has_emergency_brake_required()
+          << " emergency_brake_required="
+          << locp_output.emergency_brake_required()
+          << " has_decelerate=" << locp_output.has_decelerate()
+          << " decelerate=" << locp_output.decelerate()
+          << " has_decelerate_isvalid=" << locp_output.has_decelerate_isvalid()
+          << " decelerate_isvalid=" << locp_output.decelerate_isvalid()
+          << " has_safety_control_debug="
+          << locp_output.has_safety_control_debug();
   }
 
   safety_arbitrator_.Process(lon_safety_output, locp_output, eaes_output,
                              safety);
+
+  if (FLAGS_enable_cascade_pid_debug_log) {
+    AINFO << "[locp_debug][post_arbitrator_safety]"
+          << " has_header=" << safety->has_header()
+          << " has_risk_level=" << safety->has_risk_level()
+          << " risk_level=" << safety->risk_level()
+          << " has_risk_type=" << safety->has_risk_type()
+          << " risk_type=" << safety->risk_type()
+          << " has_error_code=" << safety->has_error_code()
+          << " error_code=" << safety->error_code()
+          << " has_emergency_steering_required="
+          << safety->has_emergency_steering_required()
+          << " emergency_steering_required="
+          << safety->emergency_steering_required()
+          << " has_steering=" << safety->has_steering()
+          << " steering=" << safety->steering()
+          << " has_steering_rate=" << safety->has_steering_rate()
+          << " steering_rate=" << safety->steering_rate()
+          << " has_steering_isvalid=" << safety->has_steering_isvalid()
+          << " steering_isvalid=" << safety->steering_isvalid()
+          << " has_emergency_brake_required="
+          << safety->has_emergency_brake_required()
+          << " emergency_brake_required=" << safety->emergency_brake_required()
+          << " has_decelerate=" << safety->has_decelerate()
+          << " decelerate=" << safety->decelerate()
+          << " has_decelerate_isvalid=" << safety->has_decelerate_isvalid()
+          << " decelerate_isvalid=" << safety->decelerate_isvalid()
+          << " has_safety_control_debug="
+          << safety->has_safety_control_debug();
+  }
 
   InformationStatistics(safety);
 
@@ -214,7 +294,6 @@ void Safety::FillHeader(pnc::SafetyOutput* const safety) {
   auto debug = safety->mutable_safety_control_debug();
   debug->set_target_obstacle_id(9999);
   // debug->set_aeb_target_obstacle_id(9999);
-
 }
 
 }  // namespace safety

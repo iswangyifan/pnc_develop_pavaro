@@ -76,12 +76,9 @@ enum class AES_MotionState : uint8_t {
 
 struct AES_LineElement_T {
   uint8_t ID;  // ID
-  uint8_t
-      Source;  // source (0: vision, 1: map, 2: vision+map, 3: other/reserved)
-  float LongDistToStart;  // host vehicle to lane line start longitudinal
-                          // distance (m)
-  float
-      LongDistToEnd;  // host vehicle to lane line end longitudinal distance (m)
+  uint8_t Source;  // source (0: vision, 1: map, 2: vision+map, 3: other/reserved)
+  float LongDistToStart;  // host vehicle to lane line start longitudinal distance (m)
+  float LongDistToEnd;  // host vehicle to lane line end longitudinal distance (m)
   AES_LineColor Color;  // lane line color
   float Conf;           // confidence (0~100)
   AES_LineType Type;    // lane line type
@@ -96,8 +93,7 @@ struct AES_LineElement_T {
 struct AES_Line_T {
   AES_LineElement_T left;   // left current lane line
   AES_LineElement_T right;  // right current lane line
-  AES_LineElement_T
-      next_left;  // left adjacent lane line (next segment, for远视)
+  AES_LineElement_T next_left;  // left adjacent lane line (next segment, for远视)
   AES_LineElement_T next_right;  // right adjacent lane line (next segment)
   AES_LineElement_T left_edge;   // left road edge
   AES_LineElement_T right_edge;  // right road edge
@@ -112,20 +108,16 @@ struct AES_AI_HostInfo {
   bool AI_RightFrontWhlSpd_Valid;  // right front wheel speed valid flag
   float AI_RightRearWhlSpd_kph;    // right rear wheel speed (km/h)
   bool AI_RightRearWhlSpd_Valid;   // right rear wheel speed valid flag
-  float AI_Host_LongAccel_mps2;    // host vehicle longitudinal acceleration
-                                   // (m/s², forward is positive)
-  float AI_Host_LatAccel_mps2;  // host vehicle lateral acceleration (m/s², left
-                                // is positive)
+  float AI_Host_LongAccel_mps2;    // host vehicle longitudinal acceleration (m/s², forward is positive)
+  float AI_Host_LatAccel_mps2;  // host vehicle lateral acceleration (m/s², left is positive)
   float AI_Host_YawRate_rps;  // yaw rate (rad/s, clockwise is positive)
   float AI_Host_Spd_kph;      // host vehicle speed (km/h, forward is positive)
   float AI_Host_Length;       // host vehicle length (m)
   float AI_Host_Width;        // host vehicle width (m)
-  float AI_Host_DistanceFromRAtoFB;  // host vehicle distance from rear axis to
-                                     // front bumper (m)
+  float AI_Host_DistanceFromRAtoFB;  // host vehicle distance from rear axis to front bumper (m)
   float AI_Host_WheelBase;           // host vehicle wheelbase (m)
   float AI_HandTorque_Nm;            // steering wheel torque (Nm)
-  float AI_StrWhlAng_Deg;     // steering wheel angle (degrees, left turn is
-                              // positive)
+  float AI_StrWhlAng_Deg;     // steering wheel angle (degrees, left turn is positive)
   float AI_StrWhlAngSpd_Dps;  // steering wheel angle speed (degrees/second)
   float AI_EPSMed_deg;        // EPS median angle (degrees, steering wheel zero
                               // position offset)
@@ -135,31 +127,24 @@ struct AES_ObjElement_T {
   uint8_t ID;               // target unique ID (0~255)
   uint8_t Conf;             // confidence (0~255, 255=highest)
   AES_TargetType Type;      // target type (vehicle, pedestrian, cyclist, etc.)
-  AES_SceneType SceneType;  // scene type (stationary, same direction, merging,
-                            // lateral, opposite)
+  AES_SceneType SceneType;  // scene type (stationary, same direction, merging, lateral, opposite)
   AES_MotionState MotionState;  // motion state (stationary/moving)
   uint8_t TaFailCheck;  // threat assessment failure check flag (non-zero
                         // indicates risk)
   float Width;          // target width (m)
   float Length;         // target length (m)
   float Angle;  // target heading angle (rad, counter-clockwise is positive)
-  float
-      PosnX;  // longitudinal position (m, forward of host vehicle is positive)
+  float PosnX;  // longitudinal position (m, forward of host vehicle is positive)
   float PosnY;  // lateral position (m, left of host vehicle is positive)
-  float Box_LeftBottom_LongDist;  // boundary box left bottom longitudinal
-                                  // distance (m)
-  float
-      Box_LeftBottom_LatDist;   // boundary box left bottom lateral distance (m)
-  float Box_RightTop_LongDist;  // boundary box right top longitudinal distance
-                                // (m)
+  float Box_LeftBottom_LongDist;  // boundary box left bottom longitudinal distance (m)
+  float Box_LeftBottom_LatDist;   // boundary box left bottom lateral distance (m)
+  float Box_RightTop_LongDist;  // boundary box right top longitudinal distance (m)
   float Box_RightTop_LatDist;   // boundary box right top lateral distance (m)
-  float VelX_Abs_mps;     // absolute longitudinal velocity (m/s, forward is
-                          // positive)
+  float VelX_Abs_mps;     // absolute longitudinal velocity (m/s, forward is positive)
   float VelY_Abs_mps;     // absolute lateral velocity (m/s, left is positive)
   float AccelX_Abs_mps2;  // absolute longitudinal acceleration (m/s²)
   float AccelY_Abs_mps2;  // absolute lateral acceleration (m/s²)
-  float VelX_Rel_mps;     // relative longitudinal velocity (m/s, approaching is
-                          // negative)
+  float VelX_Rel_mps;     // relative longitudinal velocity (m/s, approaching is negative)
   float VelY_Rel_mps;     // relative lateral velocity (m/s)
   float AccelX_Rel_mps2;  // relative longitudinal acceleration (m/s²)
   float Jerk_mps3;        // jerk (m/s³)
@@ -170,10 +155,8 @@ struct AES_ObjElement_T {
 struct AES_Obj_T {
   AES_ObjElement_T obstacle_Front_FCW_Car;  // front FCW vehicle target
   AES_ObjElement_T obstacle_Front_AEB_Car;  // front AEB vehicle target
-  AES_ObjElement_T
-      obstacle_Front_FCW_Vru;  // front FCW vulnerable road user (VRU) target
-  AES_ObjElement_T
-      obstacle_Front_AEB_Vru;  // front AEB vulnerable road user target
+  AES_ObjElement_T obstacle_Front_FCW_Vru;  // front FCW vulnerable road user (VRU) target
+  AES_ObjElement_T obstacle_Front_AEB_Vru;  // front AEB vulnerable road user target
   AES_ObjElement_T obstacle_Front_FCW_Cross;  // front FCW intersection target
   AES_ObjElement_T obstacle_Front_AEB_Cross;  // front AEB intersection target
   AES_ObjElement_T obstacle_Front_FCW_OC;     // front FCW other category target

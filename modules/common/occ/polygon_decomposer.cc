@@ -43,7 +43,7 @@ void PolygonDecomposer::Process(
 }
 
 void PolygonDecomposer::Process(
-    const pnc::EmOccObstalces& occ_input,
+    const pnc::EmOccObstacles& occ_input,
     std::vector<OBB>* const boxes_out) {
   next_box_id_ = 0;
   boxes_out->clear();
@@ -92,7 +92,7 @@ void PolygonDecomposer::TransformToEgoLoc(
 }
 
 void PolygonDecomposer::TransformToEgoLoc(
-    const pnc::EmOccObstalces& occ_input,
+    const pnc::EmOccObstacles& occ_input,
     std::vector<OccPolygon>* const polygons) {
   pnc::LocalizePose from = pnc::TruckStateProvider::localize_pose();
   pnc::LocalizePose to = pnc::TruckStateProvider::localize_pose();
@@ -445,7 +445,7 @@ void PolygonDecomposer::CollectLeafBoxes(
 }
 
 void PolygonDecomposer::CollectLeafBoxes(
-    const pnc::EmOccObstalce& occ_obstacle,
+    const pnc::EmOccObstacle& occ_obstacle,
     PolygonDecomposer::Node* const node,
     std::vector<OBB>* const boxes) {
   if (!node) {

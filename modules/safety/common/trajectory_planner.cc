@@ -1,5 +1,6 @@
 #include "common/trajectory_planner.h"
 
+#include "common/lookup_table_1d.h"
 #include "common/logger.h"
 #include "common/math/math_utils.h"
 
@@ -48,8 +49,13 @@ TrajectoryPlanner::Coefficients TrajectoryPlanner::ComputeCoefficients(
 }
 
 double TrajectoryPlanner::ComputeDuration(double v_kph) const {
-  // 时长随车速增加而减小，但不低于最小0.6秒，不超过1.5秒
-  double T = duration_base_ - duration_speed_factor_ * (v_kph - 30.0);
+  const LookupTable1D::Points duration_control_points = {
+      {20.0, 1.5}, {40.0, 1.25}, {60.0, 1.19},
+      {80.0, 1.2}, {100.0, 1.2}, {120.0, 1.1}};
+  const LookupTable1D duration_lut(duration_control_points,
+                                   LookupTable1D::ExtrapolationMode::kClamp);
+
+  double T = duration_lut.Lookup(v_kph);
   T = pnc::Clamp(T, 0.6, 1.5);
   return T;
 }
@@ -86,10 +92,8 @@ bool TrajectoryPlanner::GenerateTrajectory(double y0, double vy0, double ay0,
     // return false;
   }
 
-  // duration_ = ComputeDuration(v_kph);
+  duration_ = ComputeDuration(v_kph);
   AINFO << "v_kph: "  << v_kph;
-
-  duration_ = duration_base_;
   
   if (duration_ <= 0.0) {
     AINFO << "111111111111";

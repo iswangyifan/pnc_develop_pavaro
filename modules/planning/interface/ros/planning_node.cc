@@ -205,7 +205,7 @@ void PlanningNode::InitLocalView() {
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
   local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
-  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstalces>();
+  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
 }
 
 void PlanningNode::DeclareParameter() {

@@ -226,50 +226,58 @@ void MotionPlanner::ThreatAssessment(AES_ObjElement_T& obj,
 
 bool MotionPlanner::CheckCollision(
     uint16_t num_points, float task_period_s,
-    float /*lat_dist_to_lane*/, 
+    float lat_dist_to_lane, 
     float cv_time, const AES_LineElement_T& lane_marker,
     const float link_poly[6], float host_speed_mps, float host_distance_to_fb,
     float host_length, float host_width, const AES_ObjElement_T& target_info,
     float safety_x, float safety_y) {
 
+  // ================= 1. 计算当前（t=0）主车初始位姿（在世界车道坐标系下） =================
+  // 车道中心线模型：y = A0 + A1*x + A2*x^2 + A3*x^3
+  // 当前主车在车道线上的投影 x=0，横向偏移 l0 = -A0（与 Plan 函数中 l0 的定义一致）
+  // float l0 = -lane_marker.A0;
+  // 初始航向角：车道切线方向的角度（假设车辆完美沿车道线行驶）
+  float host_heading0 = atanf(lane_marker.A1);
+
+  // ================= 2. 计算目标当前两个角点（LB, RT）在世界坐标系下的坐标 =================
+  // 注意：LongDist / LatDist 是在当前主车车体坐标系下的坐标
+  // 主车车体系：X 向前，Y 向左；当前主车原点在世界系下的坐标设为 (0, l0)
+  float cos_h0 = cosf(host_heading0);
+  float sin_h0 = sinf(host_heading0);
+
+  // 目标左下角点（Box_LeftBottom）
+  float obj_lb0_x = 0.0f + target_info.Box_LeftBottom_LongDist * cos_h0
+                    - target_info.Box_LeftBottom_LatDist * sin_h0;
+  float obj_lb0_y = lat_dist_to_lane + target_info.Box_LeftBottom_LongDist * sin_h0
+                    + target_info.Box_LeftBottom_LatDist * cos_h0;
+
+  // 目标右上角点（Box_RightTop）
+  float obj_rt0_x = 0.0f + target_info.Box_RightTop_LongDist * cos_h0
+                    - target_info.Box_RightTop_LatDist * sin_h0;
+  float obj_rt0_y = lat_dist_to_lane + target_info.Box_RightTop_LongDist * sin_h0
+                    + target_info.Box_RightTop_LatDist * cos_h0;
+
+  // ================= 3. 逐时间步检测 =================
   for (uint16_t j = 1; j <= num_points; ++j) {
-    float dt = task_period_s * j; 
+    float dt = task_period_s * j;
+
+    // --- 3.1 计算未来主车在世界系下的位置和航向 ---
     float host_x = host_speed_mps * (cv_time + dt);
     float host_y =
         ((((link_poly[5] * dt + link_poly[4]) * dt + link_poly[3]) * dt +
-          link_poly[2]) *
-             dt +
-         link_poly[1]) *
-            dt +
+          link_poly[2]) * dt + link_poly[1]) * dt +
         link_poly[0] +
-        ((lane_marker.A3 * host_x + lane_marker.A2) * host_x + lane_marker.A1) *
-            host_x;
+        ((lane_marker.A3 * host_x + lane_marker.A2) * host_x + lane_marker.A1) * host_x;
 
     float host_dy =
-        (((5 * link_poly[5] * dt + 4 * link_poly[4]) * dt + 3 * link_poly[3]) *
-             dt +
-         2 * link_poly[2]) *
-            dt +
-        link_poly[1];
+        (((5 * link_poly[5] * dt + 4 * link_poly[4]) * dt + 3 * link_poly[3]) * dt +
+         2 * link_poly[2]) * dt + link_poly[1];
     float host_heading =
         host_dy / std::max(0.0078125f, host_speed_mps) +
         (2 * lane_marker.A2 * host_x + 3 * lane_marker.A3 * host_x * host_x);
     float cos_h = cosf(host_heading), sin_h = sinf(host_heading);
 
-    float fl_x =
-        host_x + host_distance_to_fb * cos_h - 0.5f * host_width * sin_h;
-    float fl_y =
-        host_y + host_distance_to_fb * sin_h + 0.5f * host_width * cos_h;
-    float fr_x =
-        host_x + host_distance_to_fb * cos_h + 0.5f * host_width * sin_h;
-    float fr_y =
-        host_y + host_distance_to_fb * sin_h - 0.5f * host_width * cos_h;
-    float rl_x = fl_x - host_length * cos_h;
-    float rl_y = fl_y - host_length * sin_h;
-    float rr_x = fr_x - host_length * cos_h;
-    float rr_y = fr_y - host_length * sin_h;
-    float host_rect[8] = {fl_x, fl_y, fr_x, fr_y, rl_x, rl_y, rr_x, rr_y};
-
+    // --- 3.2 计算目标未来的世界位移（世界坐标系下） ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
       float t_total = cv_time + dt;
@@ -279,21 +287,62 @@ bool MotionPlanner::CheckCollision(
                   0.5f * target_info.AccelY_Abs_mps2 * t_total * t_total;
     }
 
-    float target_lb_x =
-        target_info.Box_LeftBottom_LongDist + target_dx - host_x - safety_x;
-    float target_lb_y =
-        target_info.Box_LeftBottom_LatDist + target_dy - host_y - safety_y;
-    float target_rt_x =
-        target_info.Box_RightTop_LongDist + target_dx - host_x + safety_x;
-    float target_rt_y =
-        target_info.Box_RightTop_LatDist + target_dy - host_y + safety_y;
+    // --- 3.3 目标角点未来世界坐标 = 初始世界坐标 + 未来位移 ---
+    float obj_lb_future_x = obj_lb0_x + target_dx;
+    float obj_lb_future_y = obj_lb0_y + target_dy;
+    float obj_rt_future_x = obj_rt0_x + target_dx;
+    float obj_rt_future_y = obj_rt0_y + target_dy;
 
-    float xmin = std::min(target_lb_x, target_rt_x);
-    float xmax = std::max(target_lb_x, target_rt_x);
-    float ymin = std::min(target_lb_y, target_rt_y);
-    float ymax = std::max(target_lb_y, target_rt_y);
+    // --- 3.4 将目标未来世界坐标转换到未来主车车体坐标系 ---
+    // 未来主车原点在世界系下为 (host_x, host_y)，航向 host_heading
+    // 变换公式（世界 → 车体）：
+    //   x_body =  (dx)*cos_h + (dy)*sin_h
+    //   y_body = -(dx)*sin_h + (dy)*cos_h
+    float dx_lb = obj_lb_future_x - host_x;
+    float dy_lb = obj_lb_future_y - host_y;
+    float target_lb_x_body =  dx_lb * cos_h + dy_lb * sin_h;
+    float target_lb_y_body = -dx_lb * sin_h + dy_lb * cos_h;
+
+    float dx_rt = obj_rt_future_x - host_x;
+    float dy_rt = obj_rt_future_y - host_y;
+    float target_rt_x_body =  dx_rt * cos_h + dy_rt * sin_h;
+    float target_rt_y_body = -dx_rt * sin_h + dy_rt * cos_h;
+
+    // --- 3.5 应用安全裕度，得到扩展后的目标矩形（在车体坐标系下）---
+    float lb_x = target_lb_x_body - safety_x;
+    float lb_y = target_lb_y_body - safety_y;
+    float rt_x = target_rt_x_body + safety_x;
+    float rt_y = target_rt_y_body + safety_y;
+
+    float xmin = std::min(lb_x, rt_x);
+    float xmax = std::max(lb_x, rt_x);
+    float ymin = std::min(lb_y, rt_y);
+    float ymax = std::max(lb_y, rt_y);
     float target_rect[8] = {xmin, ymax, xmax, ymax, xmin, ymin, xmax, ymin};
 
+    // --- 3.6 构建未来主车矩形（在车体坐标系下）---
+    // 主车车体系原点通常在后轴中心，本代码使用 distance_to_fb 作为前向参考点
+    // 角点顺序: FL, FR, RL, RR
+    float fl_x_body = host_distance_to_fb;
+    float fl_y_body = 0.5f * host_width;
+    float fr_x_body = host_distance_to_fb;
+    float fr_y_body = -0.5f * host_width;
+    float rl_x_body = host_distance_to_fb - host_length;
+    float rl_y_body = 0.5f * host_width;
+    float rr_x_body = host_distance_to_fb - host_length;
+    float rr_y_body = -0.5f * host_width;
+    float host_rect[8] = {fl_x_body, fl_y_body, fr_x_body, fr_y_body,
+                          rl_x_body, rl_y_body, rr_x_body, rr_y_body};
+
+    // ADEBUG << "eAES CheckCollision: dt=" << dt
+    //        << " , host_rect_fl=(" << fl_x_body << "," << fl_y_body << ")"
+    //        << " , fr=(" << fr_x_body << "," << fr_y_body << ")"
+    //        << " , rl=(" << rl_x_body << "," << rl_y_body << ")"
+    //        << " , rr=(" << rr_x_body << "," << rr_y_body << ")";
+    // ADEBUG << "eAES CheckCollision: target_dx=" << target_dx
+    //        << " , target_dy=" << target_dy
+    //        << " , target_rect= xmin=" << xmin << " ymax=" << ymax
+    //        << " xmax=" << xmax << " ymin=" << ymin;
     if (RectCollisionDetector::IsRectOverlap(host_rect, target_rect)) {
       return false;
     }
@@ -337,6 +386,7 @@ void MotionPlanner::Plan(
 
   // Iterate over different lateral offsets
   for (uint8_t i = 0; i <= cal.k_Num_LatBias; ++i) {
+    ADEBUG << "eAES Planner: i=" << i;
     float lat_bias = cal.k_latBiasStep * i + cal.k_Min_LatBias;
 
     // Calculate final lateral offset relative to lane center based on steering direction
@@ -352,7 +402,10 @@ void MotionPlanner::Plan(
             -lane_marker.A0 + target_info.Box_LeftBottom_LatDist +
             target_lat_move_dist + 0.5f * host_width + lat_bias;
       }
-      if (end_state_lat_offset > latdistlimit) break;  // Exceeds limit, exit iteration
+      if (end_state_lat_offset > latdistlimit) {
+      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset;
+        break;
+      }  // Exceeds limit, exit iteration
     } else { 
       if (target_info.SceneType == AES_SceneType::kCross) {
         end_state_lat_offset =
@@ -365,11 +418,14 @@ void MotionPlanner::Plan(
             -lane_marker.A0 + target_info.Box_RightTop_LatDist -
             0.5f * host_width + target_lat_move_dist - lat_bias;
       }
-      if (end_state_lat_offset < latdistlimit) break;
+      if (end_state_lat_offset < latdistlimit) {
+      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset;
+        break;
+      }
     }
-
+    ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset;
     // Exit early if offset is too large
-    if (fabsf(end_state_lat_offset + lane_marker.A0) - cal.k_Min_LatBias > 2.5f)
+    if (fabsf(end_state_lat_offset + lane_marker.A0) - cal.k_Min_LatBias > 4.5f)
       break;
 
     // Calculate transition time: T = sqrtf(5.773 * lateral_offset / max_lateral_accel)
@@ -378,7 +434,7 @@ void MotionPlanner::Plan(
         sqrtf(5.773f * fabsf(end_state_lat_offset + lane_marker.A0) /
               cal.k_MaxLatAccel);
     if (transition_time <= 0.0f) continue;
-
+    ADEBUG << "eAES Planner: transition_time=" << transition_time;
     // ---------- Threat assessment stage ----------
     bool threat_fail = true;  // Whether any target is judged dangerous and cannot extend
     bool threat_extend = true;  // Whether all dangerous targets allow extending lateral bias
@@ -388,6 +444,8 @@ void MotionPlanner::Plan(
                          host_width, end_state_lat_offset + lane_marker.A0,
                          transition_time);
         uint8_t fail = objects_info[idx].TaFailCheck;
+        ADEBUG << "eAES Planner: Obj_idx=" << idx;
+        ADEBUG << "eAES Planner: fail_num=" << fail;
         if (fail == 0) continue;
         if (!(fail == 2 || fail == 9 || fail == 10 || fail == 11)) {
           threat_extend = false;  // Dangerous and cannot extend
@@ -397,6 +455,8 @@ void MotionPlanner::Plan(
         }
       }
     }
+    ADEBUG << "eAES Planner: threat_fail=" << threat_fail;
+    ADEBUG << "eAES Planner: threat_extend=" << threat_extend;
     if (!threat_fail && !threat_extend) break;  // Cannot continue increasing bias
     if (!threat_fail && threat_extend)
       continue;  // Current bias not usable, try larger bias
@@ -432,14 +492,14 @@ void MotionPlanner::Plan(
       base_ttc = cal.k_TTC_Ratio * transition_time;
       float cv_time =
           (target_info.TTC >= base_ttc) ? (target_info.TTC - base_ttc) : 0.0f;
-
+      ADEBUG << "eAES Planner: cv_time=" << cv_time;
       // Collision check with main target
       no_collision = CheckCollision(
           num_points, task_period_s, -lane_marker.A0, cv_time, lane_marker,
           link_poly, host_speed_mps, host_distance_to_fb, host_length,
           host_width, target_info, 0.0f, 0.0f);
+      ADEBUG << "eAES Planner: no_collision1= " << no_collision;
       if (!no_collision) continue;
-
       // Check all other obstacles
       for (uint8_t idx = 0; idx < objects_num; ++idx) {
         if (objects_info[idx].ID != 0 &&
@@ -461,7 +521,7 @@ void MotionPlanner::Plan(
               host_width, objects_info[idx],
               cal.kf32_AES_PP_ColCheckSafetyDis_x,
               cal.kf32_AES_PP_ColCheckSafetyDis_y);
-
+          ADEBUG << "eAES Planner: no_collision2= " << no_collision;
           if (!no_collision) break;
         }
       }

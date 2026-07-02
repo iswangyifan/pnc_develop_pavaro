@@ -3,14 +3,14 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
-#include "common/logger/logger.h"
+// #include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc {
 
 void EmOccObstaclesConversion(
     const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg_ptr,
-    EmOccObstalces* const proto_ptr) {
+    EmOccObstacles* const proto_ptr) {
   HeaderConversion(msg_ptr->common_header(), proto_ptr->mutable_header());
 
   proto_ptr->mutable_localization_pose()->set_x(msg_ptr->localize_state().x());

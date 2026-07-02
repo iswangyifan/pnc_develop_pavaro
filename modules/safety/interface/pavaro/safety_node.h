@@ -28,7 +28,8 @@
 #include "safety_msgs/proto/SafetyOutput.pb.h"
 #include "perception_em_msgs/proto/OccPolygons.pb.h"
 #include "perception_em_msgs/proto/OccObstacles.pb.h"
-
+#include "perception_nn_msgs/proto/LaneLines.pb.h"
+#include "common/filter/first_order_lowpass_filter.h"
 class SafetyNode : public apollo::os::computing::Component<> {
  public:
   SafetyNode();
@@ -56,10 +57,18 @@ class SafetyNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
 
   void occ_detection_callback(
+      const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg);
+
+  void occ_obstacles_callback(
+      const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
+
+  void occ_obstacles_targets_callback(
       const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
 
   void emlanes_callback(
       const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg);
+  
+  void vld_callback(const std::shared_ptr<perception_nn_msgs::msg::LaneLines>& msg);
 
   void localization_callback(
       const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
@@ -96,14 +105,23 @@ class SafetyNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>>
       sub_trailer_detection_;
 
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccPolygons>>
       sub_occ_detection_;
+
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
+      sub_occ_obstacles_;
 
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>>
       sub_emlanes_;
 
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_nn_msgs::msg::LaneLines>>
+      sub_vld_;
+      
   std::shared_ptr<::apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>>
       sub_localization_;
+
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
+      sub_occ_obstacles_targets_;
 
   // chassis info
   std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>>
@@ -139,6 +157,10 @@ class SafetyNode : public apollo::os::computing::Component<> {
   deepway::safety::LocalView local_view_;
   deepway::safety::Safety safety_;
 
+  private:
+  deepway::pnc::FirstOrderLowPassFilter yaw_rate_filter_{0.01f, 2.0f};
+  deepway::pnc::FirstOrderLowPassFilter lat_accel_filter_{0.01f, 2.0f};
+  deepway::pnc::FirstOrderLowPassFilter lat_velocity_filter_{0.01f, 2.0f};
 };
 
 #endif  // SAFETY_INTERFACE_ROS_SAFETY_NODE_H_

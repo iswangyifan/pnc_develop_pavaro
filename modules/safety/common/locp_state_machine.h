@@ -4,6 +4,8 @@
 #ifndef SAFETY_COMMON_LOCP_STATE_MACHINE_H_
 #define SAFETY_COMMON_LOCP_STATE_MACHINE_H_
 
+#include <cstdint>
+
 #include "safety_config.pb.h"
 
 namespace deepway {
@@ -23,23 +25,27 @@ enum class LocpState {
 };
 
 struct LocpInput {
-  RiskLevel risk;
-  double v_kph;
   bool turn_signal;
-  double brake_pedal;
   bool lane_boundary_valid;
   bool system_health;
+  RiskLevel risk;
+  double v_kph;
+  double brake_pedal;
   double lat_ttc;
+  // Signed obstacle lateral position in vehicle frame (centerline-based).
   double lat_dist;
+  // Ego half width used to convert lat_dist to edge clearance.
+  double ego_half_width_m{0.0};
   double right_lat_ttc;
   double right_lat_dist;
 };
 
 struct LocpOutput {
-  LocpState state;
   bool allow_steering;
   bool allow_braking;
+  bool warning_active;
   int hmi_alert_type;  // 0:无报警 1:预警 2:预触发 3:主动介入 4:故障
+  LocpState state;
   double intervention_direction;  //NOTE fixed  1 = left, -1 = right
 };
 
@@ -57,11 +63,13 @@ class LocpStateMachine {
 
  private:
   void TransitionTo(LocpState new_state);
-  bool ShouldGoOff(const LocpInput& input) const;
+  void UpdateFunctionAvailability(const LocpInput& input);
+  void UpdateWarningFilter(const LocpInput& input);
+  bool ShouldGoOff() const;
   bool ShouldEnterWarning(const LocpInput& input) const;
   bool ShouldEnterAssistReady(const LocpInput& input) const;
   bool ShouldEnterActive(const LocpInput& input) const;
-  bool ShouldExitToHold(const LocpInput& input) const;
+  bool ShouldExitToHold(const LocpInput& input);
   bool ShouldExitToRecover() const;
   bool ShouldExitToMonitoring(const LocpInput& input) const;
 
@@ -71,6 +79,18 @@ class LocpStateMachine {
   LocpState current_state_;
   double state_timer_;
   double active_time_limit_;
+  double t_stamp_object_lost_{0.0};
+  double lat_dist_latest_{10.0};
+  double speed_hysteresis_kph_{1.0};
+  uint32_t enable_confirm_cycles_{3};
+  uint32_t disable_confirm_cycles_{3};
+  uint32_t warning_on_confirm_cycles_{2};
+  uint32_t warning_off_confirm_cycles_{5};
+  uint32_t function_confirm_count_{0};
+  uint32_t warning_confirm_count_{0};
+  bool speed_hysteresis_candidate_{false};
+  bool function_enabled_{false};
+  bool warning_active_{false};
   bool hold_recover_with_boundary_;  // HOLD 后是否允许 RECOVER（有边界时为
                                      // true）
   SafetyConfig config_;

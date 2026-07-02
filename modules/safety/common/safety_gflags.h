@@ -20,8 +20,10 @@ DECLARE_bool(allow_steering);
 DECLARE_bool(locp_test);
 DECLARE_double(intervention_direction_for_test);
 DECLARE_bool(enable_safety_control_request);
-
-
+DECLARE_bool(enable_lon_safety);
+DECLARE_bool(enable_locp_safety);
+DECLARE_bool(enable_eaes_safety);
+DECLARE_bool(enable_cascade_pid_debug_log);
 
 }  // namespace safety
 }  // namespace deepway

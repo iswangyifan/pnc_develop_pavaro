@@ -67,7 +67,7 @@ class CascadePid {
   CascadePid(double wheelbase, double dt, double kp_y = 0.5,
              double kp_psi = 1.0, double kd_psi = 0.5, double max_yaw_des = 0.2,
              double max_yaw_rate = 0.6, double max_delta = 0.4,
-             double max_delta_rate = 0.2);
+             double max_delta_rate = 0.5);
 
   void Reset();
 
@@ -86,7 +86,7 @@ class CascadePid {
                  double v_mps);
 
  private:
-  double wheelbase_;
+  double wheelbase_{5.9};
   double dt_;
 
   double kp_y_;

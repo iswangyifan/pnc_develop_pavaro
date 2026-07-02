@@ -24,7 +24,6 @@ class LonSafety {
 
  public:
   bool Init(const std::string& proto_config_file_path);
-
   bool Process(const LocalView& local_view, pnc::SafetyOutput* const safety);
   typedef enum {
     INHIBIT_BIT_VEHICLE_SPEED    = (1U << 0U),
@@ -68,12 +67,17 @@ class LonSafety {
   pnc::PerceptionObstacle fcw_obstacle;
   pnc::PerceptionObstacle aeb_obstacle;
 
-
-  double occ_lon_distance_ = 1000.0;
+  double occ_lon_distance_ = 200.0;
   double occ_lat_distance_ = 10.0;
+  double occ_lon_speed_ = 100;
+  double occ_lat_speed_ = 100;
 
   uint32_t occ_warning_seq_ = 0;
   uint32_t occ_control_seq_ = 0;
+  bool occ_brake_latch_ = false;
+  uint32_t brake_time_ = 0;
+  bool occ_warning_latch_ = false;
+  uint32_t warning_time_ = 0;
 };
 
 }  // namespace safety
