@@ -233,9 +233,12 @@ int TollGateStopStage::BuildStopDecisionTollGateStop(
       pnc::Vec2d(planning_start_point.path_point().x(),
                  planning_start_point.path_point().y()),
       &ego_sl);
+  auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  const double ego_front_edge_s = ego_sl.s() + tractor_config.wheel_base() +
+                                  tractor_config.front_overhang_length();
 
   double min_lateral_distance = std::numeric_limits<double>::infinity();
-  constexpr double longi_distance_buffer = 10.0;
+  constexpr double longi_distance_buffer = 1.0;
   constexpr double lateral_distance_thres = 5.0;
   pnc::SLPoint stop_line_sl;
   bool find_valid_stop_line = false;
@@ -243,7 +246,7 @@ int TollGateStopStage::BuildStopDecisionTollGateStop(
     pnc::Vec2d center(stop_line.mark_center().x(), stop_line.mark_center().y());
     pnc::SLPoint center_sl;
     reference_line_info->reference_line().XYToSL(center, &center_sl);
-    if (center_sl.s() < ego_sl.s() - longi_distance_buffer) {
+    if (center_sl.s() < ego_front_edge_s - longi_distance_buffer) {
       continue;
     }
     if (std::fabs(center_sl.l()) > lateral_distance_thres) {

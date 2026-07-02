@@ -762,7 +762,7 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
           &current_lane_back_obs_index_);
     }
 
-    const double lateral_buffer = is_on_highway_ ? 0.0 : 0.3;
+    const double lateral_buffer = is_on_highway_ ? 0.3 : 0.5;
     if (left_reference_line_info_ && obstacle_in_left_ref && obstacle_in_cur_ref &&
         left_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_left, lateral_buffer)) {
@@ -2018,7 +2018,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
   double ego_front_end_s =
       cur_reference_line_info_->tractor_sl_boundary().end_s() + lon_buffer;
   double ego_back_end_s =
-      cur_reference_line_info_->tractor_sl_boundary().start_s();
+      cur_reference_line_info_->tractor_sl_boundary().start_s() - lon_buffer;
   double ego_start_l =
       cur_reference_line_info_->tractor_sl_boundary().start_l();
   double ego_end_l = cur_reference_line_info_->tractor_sl_boundary().end_l();
@@ -2188,7 +2188,9 @@ bool LaneDecider::PreDecisionForPullOver(LaneChangeDirection* const direction) {
           pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE &&
       emergency_pull_over_status.lane_change_right() &&
       /*ego_lane_order_ != pnc::LaneOrder::FIRST_LANE &&*/
-      right_reference_line_info_ && CheckRightLaneHasStaticObst(60.0)) {
+      right_reference_line_info_ &&
+      !right_reference_line_info_->reference_line().is_emergency_lane() &&
+      CheckRightLaneHasStaticObst(60.0)) {
     *direction = LaneChangeDirection::RIGHT;
     reckless_lane_change_ = true;
     ADEBUG << "Emergency pull over, need to change lane";
@@ -2311,12 +2313,16 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   pnc::LaneMarkingType left_lane_marker, right_lane_marker;
   cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0,
                                         &left_lane_marker, &right_lane_marker);
-  if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
-      right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) {
-    ADEBUG << "virtual lane marking, prioritize follow leader";
-    prioritize_follow_leader_ = true;
-    pre_desision_direction_ = LaneChangeDirection::FORWARD;
-    return true;
+  if ((left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+       right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) &&
+      !is_on_highway_) {
+    ADEBUG << "virtual lane marking, CheckFollowLeaderTrajSafety";
+    if (CheckFollowLeaderTrajSafety(frame)) {
+      ADEBUG << "virtual lane marking, prioritize follow leader";
+      prioritize_follow_leader_ = true;
+      pre_desision_direction_ = LaneChangeDirection::FORWARD;
+      return true;
+    }
   }
 
   std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
@@ -4117,14 +4123,28 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                                    ? LeadVehicle::Instance()->lane_id()
                                    : "";
   const auto& cur_refrence_line_info = frame->GetCurrentReferenceLineInfo();
-
   const ReferenceLine cur_reference_line =
       cur_refrence_line_info->reference_line();
-  pnc::LaneMarkingType left_lane_marker, right_lane_marker;
-  cur_reference_line.GetLaneMarkingType(front_bumper_sl_.s() + 10.0,
-                                        &left_lane_marker, &right_lane_marker);
-  if (left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
-      right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) {
+
+  pnc::Vec2d leader_xy(LeadVehicle::Instance()
+                           ->obstacle_ptr()
+                           ->perception_obstacle()
+                           .position()
+                           .x(),
+                       LeadVehicle::Instance()
+                           ->obstacle_ptr()
+                           ->perception_obstacle()
+                           .position()
+                           .y());
+  pnc::SLPoint leader_sl;
+  cur_reference_line.XYToSL(leader_xy, &leader_sl);
+
+  pnc::LaneMarkingType ego_left_lane_marker, ego_right_lane_marker;
+  cur_reference_line.GetLaneMarkingType(
+      truck_sl_.s(), &ego_left_lane_marker, &ego_right_lane_marker);
+  if ((ego_left_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+       ego_right_lane_marker == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL) &&
+      !is_on_highway_) {
     ADEBUG << "current lane is virtual lane, not check platoon in same lane";
     return true;
   }
@@ -4140,19 +4160,6 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
   }
   if (cur_refrence_line_info) {
     std::string ego_lane_id = cur_refrence_line_info->reference_line().id();
-
-    pnc::Vec2d leader_xy(LeadVehicle::Instance()
-                             ->obstacle_ptr()
-                             ->perception_obstacle()
-                             .position()
-                             .x(),
-                         LeadVehicle::Instance()
-                             ->obstacle_ptr()
-                             ->perception_obstacle()
-                             .position()
-                             .y());
-    pnc::SLPoint leader_sl;
-    cur_refrence_line_info->reference_line().XYToSL(leader_xy, &leader_sl);
 
     if (leader_lane_id == "" || leader_lane_id == ego_lane_id) {
       return true;

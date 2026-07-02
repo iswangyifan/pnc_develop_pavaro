@@ -570,7 +570,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
   // double ego_start_s = reference_line_info->trailer_sl_boundary_vailed() ?
   //                        reference_line_info->trailer_sl_boundary().start_s() :
   //                        reference_line_info->tractor_sl_boundary().start_s();
-  double ego_end_s = reference_line_info->tractor_sl_boundary().end_s();
+  double ego_start_s = reference_line_info->tractor_sl_boundary().start_s();
   for (const auto& obs_ptr : obstacles) {
     if (obs_ptr == nullptr || obs_ptr->is_virtual()) {
       continue;
@@ -593,7 +593,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
         reference_line_info->reference_line().IsCompletelyInsideLane(
             sl_boundary, 1.2);
 
-    if (sl_boundary.end_s() < ego_end_s) {
+    if (sl_boundary.end_s() < ego_start_s) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is behind ego, skip";
       continue;
     }

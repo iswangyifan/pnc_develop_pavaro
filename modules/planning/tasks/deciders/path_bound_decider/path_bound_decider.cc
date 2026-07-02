@@ -2782,6 +2782,34 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       additional_buffer = {0.0, 0.0};
     }
 
+    double obstacle_lat_buffer = FLAGS_obstacle_lat_buffer;
+    if (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN) {
+      obstacle_lat_buffer = FLAGS_obstacle_lat_buffer / 2.0;
+    }
+
+    if (FLAGS_enable_use_occ_in_path_planning_in_non_toll_gate_scenario) {
+      if (obstacle->is_occ() && pnc::TruckStateProvider::speed() > 30 / 3.6) {
+        continue;
+      }
+    } else {
+      if (obstacle->is_occ() &&
+          internal_->planning_status().scenario_status().scenario_type() !=
+              pnc::ScenarioType::PLATOON_TOLL_GATE) {
+        continue;
+      }
+    }
+
+    if (obstacle->is_occ() &&  
+        pnc::TruckStateProvider::speed() < 10 / 3.6 &&
+        (internal_->planning_status().scenario_status().scenario_type() 
+            == pnc::ScenarioType::PLATOON_TOLL_GATE || 
+         internal_->planning_status().scenario_status().scenario_type() 
+            == pnc::ScenarioType::PLATOON)) {
+      obstacle_lat_buffer = 0.1;
+    } else if (obstacle->is_occ()) {
+      obstacle_lat_buffer = 0.2;
+    }
+
     if (obstacle->id() == lane_change_target_obstacle_id_) {
       lane_change_tagert_add_buffer = 5.0;
     } else {

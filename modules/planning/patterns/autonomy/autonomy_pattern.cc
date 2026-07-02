@@ -16,6 +16,7 @@
 #include "scenarios/scenario_factory.h"
 #include "platoon/target_vehicle.h"
 #include "common/math/math_utils.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -104,6 +105,11 @@ Pattern::Status AutonomyPattern::Process(
   }
   constexpr int emergency_counter_thres = 2;
 
+  const bool manual_brake =
+      PlatoonInstruction::Instance()->command().manual_emergency_brake() ||
+      frame->GetManualEmergencyBrakeStatus();
+  ADEBUG << "Manual brake: " << manual_brake;
+
   switch (current_scenario_->scenario_type()) {
     case pnc::ScenarioType::LANE_FOLLOW:
       if (!is_current_lane_valid || !is_current_ref_line_usable) {
@@ -117,8 +123,9 @@ Pattern::Status AutonomyPattern::Process(
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1 ||
           frame->is_near_destination()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 || 
-                 frame->EmergencyStopByRemote()) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+                 manual_brake || frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
@@ -131,24 +138,28 @@ Pattern::Status AutonomyPattern::Process(
       if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
         scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
-                 frame->EmergencyStopByRemote()) {
+                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+                 manual_brake || frame->EmergencyStopByRemote()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_PULL_OVER:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
           frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_3 && !manual_brake &&
           !frame->is_near_destination()) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
-                 frame->EmergencyStopByRemote() || !is_current_lane_valid ||
-                 !is_current_ref_line_usable) {
+                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+                 manual_brake || frame->EmergencyStopByRemote() ||
+                 emergency_counter_ > emergency_counter_thres) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;
     case pnc::ScenarioType::EMERGENCY_STOP:
       if (frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_1 &&
-          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 && 
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_2 &&
+          frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_3 && !manual_brake &&
           !frame->EmergencyStopByRemote()) {
         if (is_current_lane_valid && is_current_ref_line_usable) {
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
