@@ -82,6 +82,20 @@ bool PathBoundDecider::IsWithinPathDeciderScopeObstacle(
            << obstacle.speed();
     return false;
   }
+
+  double speed = std::hypot(obstacle.perception_obstacle().velocity().x(),
+                            obstacle.perception_obstacle().velocity().y());
+  
+  if (speed > FLAGS_static_obstacle_speed_threshold) {
+    ADEBUG << "obstacle(" << obstacle.id() << ") is not static, and speed is "
+           << speed;
+    return false;
+  }
+
+  if (obstacle.is_occ() && obstacle.is_lead_vehicle()) {
+    ADEBUG << "obstacle(" << obstacle.id() << ") Occ Obstacle of Lead Vehicle. ";
+    return false;
+  }
   
   if (IsADCInRightTurn() &&
       internal_->planning_status().lane_change_status().status() != 
@@ -177,7 +191,15 @@ void PathBoundDecider::PostProcessBound(
   double obs_bounds_right = std::numeric_limits<double>::lowest();
   double obs_bounds_left = std::numeric_limits<double>::infinity();
 
-  int max_size = std::min(7, static_cast<int>(lane_bounds->size()));
+  const auto& truck_config = pnc::TruckConfigProvider::GetConfig();
+  double length = truck_config.tractor_config().length();
+  double width = truck_config.tractor_config().width();
+  constexpr double kStartPointBuffer = 0.1;
+  double left_bound_min = adc_frenet_l_ + width / 2.0 + kStartPointBuffer;
+  double right_bound_min = adc_frenet_l_ - width / 2.0 - kStartPointBuffer;
+  
+  int max_size = static_cast<int>(std::ceil(length / 0.5) + 1);
+  max_size = std::min(max_size, static_cast<int>(lane_bounds->size()));
   max_size = std::min(max_size, static_cast<int>(obstacle_bounds->size()));
 
   for (int i = 0; i < max_size; ++i) {
@@ -188,10 +210,10 @@ void PathBoundDecider::PostProcessBound(
   }
 
   for (int i = 0; i < max_size; ++i) {
-    lane_bounds->at(i).first = lane_bounds_right;
-    lane_bounds->at(i).second = lane_bounds_left;
-    obstacle_bounds->at(i).first = obs_bounds_right;
-    obstacle_bounds->at(i).second = obs_bounds_left;
+    lane_bounds->at(i).first = std::fmin(lane_bounds_right, right_bound_min);
+    lane_bounds->at(i).second = std::fmax(lane_bounds_left, left_bound_min);
+    obstacle_bounds->at(i).first = std::fmin(obs_bounds_right, right_bound_min);
+    obstacle_bounds->at(i).second = std::fmax(obs_bounds_left, left_bound_min);
   }
 }
 
@@ -437,6 +459,17 @@ bool PathBoundDecider::Process(
 
 void PathBoundDecider::AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
     double* const left_buffer, double* const right_buffer) {
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+      internal_->planning_status().scenario_status().stage_type() == 
+          pnc::StageType::PLATOON_FOLLOW_STAGE &&
+      internal_->planning_status().lane_change_status().status() == 
+          LaneChangeStatus::LANE_CHANGE && 
+      pnc::TruckStateProvider::speed() < 50 / 3.6) {
+    *left_buffer = 1.0;
+    *right_buffer = 1.0;
+    return;
+  }
   if (internal_->planning_status().scenario_status().scenario_type() !=
           pnc::ScenarioType::PLATOON ||
       pnc::TruckStateProvider::speed() < 50 / 3.6) {
@@ -1188,9 +1221,20 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
   constexpr double kLatBuffer = 1.0;
 
   double left_buffer =
-      (is_left_lane_boundary && left_lane_bound_soft_) ? kLatBuffer : 0.0;
+      (is_left_lane_boundary && left_lane_bound_soft_) ? kLatBuffer : 0.01;
   double right_buffer =
-      (is_right_lane_boundary && right_lane_bound_soft_) ? kLatBuffer : 0.0;
+      (is_right_lane_boundary && right_lane_bound_soft_) ? kLatBuffer : 0.01;
+
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+      internal_->planning_status().scenario_status().stage_type() == 
+          pnc::StageType::PLATOON_FOLLOW_STAGE &&
+      internal_->planning_status().lane_change_status().status() == 
+          LaneChangeStatus::LANE_CHANGE && 
+      pnc::TruckStateProvider::speed() < 50 / 3.6) {
+    left_buffer = 1.0;
+    right_buffer = 1.0;
+  }
 
   ADEBUG << "left_buffer:" << left_buffer << ", right_buffer:" << right_buffer;
   for (const auto& bound : lane_bound) {
@@ -1795,6 +1839,12 @@ bool PathBoundDecider::CheckBlocking(
 
   ADEBUG << " CheckBlocking , path_blocked_idx is " << path_blocked_idx;
   ADEBUG << " CheckBlocking , blocking_obstacle_id is " << *blocking_obstacle_id;
+  // auto* ooooo = reference_line_info_->path_decision()->Find(*blocking_obstacle_id);
+  // if (ooooo != nullptr) {
+  //   if (ooooo->is_occ()) {
+  //     ADEBUG << " occ id : " << ooooo->occ_obb().occ_obstacle_id;
+  //   }
+  // }
   TrimPathBounds(path_blocked_idx, lane_bound);
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   return true;
@@ -2774,7 +2824,10 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
            << ")"
            << "(x, y, heading) " << obstacle->perception_obstacle().position().x()
            << ", " << obstacle->perception_obstacle().position().y() 
-           << ", " << obstacle->perception_obstacle().heading()<< ")";
+           << ", " << obstacle->perception_obstacle().heading()<< ")"
+           << ", speed: " << obstacle->speed() 
+           << ", v_x: " << obstacle->perception_obstacle().velocity().x() 
+           << ", v_y: " << obstacle->perception_obstacle().velocity().y();
 
     if (nudge_obstacle_id == obstacle->id()) {
       additional_buffer = NudgeObstacleAddtionalBuffer();
@@ -2812,18 +2865,27 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
 
     if (obstacle->id() == lane_change_target_obstacle_id_) {
       lane_change_tagert_add_buffer = 5.0;
+      if (internal_->planning_status().scenario_status().scenario_type() 
+              == pnc::ScenarioType::PLATOON &&
+          ((obstacle_sl.start_l() > 0.0 &&  obstacle_sl.start_l() < 2.4) ||
+           (obstacle_sl.end_l() < 0.0 && obstacle_sl.end_l() > -2.4))
+          ) {
+        lane_change_tagert_add_buffer = 10.0;
+        obstacle_lat_buffer += 0.5;
+      }
     } else {
       lane_change_tagert_add_buffer = 0.0;
     }
-    
+
     sorted_obstacles.emplace_back(
         1, obstacle_sl.start_s() - FLAGS_obstacle_lon_start_buffer - lane_change_tagert_add_buffer,
-        obstacle_sl.start_l() - FLAGS_obstacle_lat_buffer - additional_buffer.first,
-        obstacle_sl.end_l() + FLAGS_obstacle_lat_buffer + additional_buffer.second, obstacle->id());
+        obstacle_sl.start_l() - obstacle_lat_buffer - additional_buffer.first,
+        obstacle_sl.end_l() + obstacle_lat_buffer + additional_buffer.second, obstacle->id());
     sorted_obstacles.emplace_back(
         0, obstacle_sl.end_s() + obstacle_lon_end_buffer,
-        obstacle_sl.start_l() - FLAGS_obstacle_lat_buffer - additional_buffer.first,
-        obstacle_sl.end_l() + FLAGS_obstacle_lat_buffer + additional_buffer.second, obstacle->id());
+        obstacle_sl.start_l() - obstacle_lat_buffer - additional_buffer.first,
+        obstacle_sl.end_l() + obstacle_lat_buffer + additional_buffer.second, obstacle->id());
+
   }
 
   // Sort.
@@ -2928,24 +2990,34 @@ bool PathBoundDecider::ConvergentADCBound(
 
   if (internal_->planning_status().lane_change_status().status() != 
           LaneChangeStatus::LANE_CHANGE) {
-    for (size_t i = 0; i < bound_size; ++i) {
-      double ds = std::get<0>(path_bound[i]) - bound_start_s;
-      if (ds < task_config_.adc_bound_convergence_start_s() + s_buffer + kMathEpsilon) {
-        double left_adc_width = adc_bound.first;
-        double right_adc_width = adc_bound.second;
-        convergent_abc_bound->at(i).first = left_adc_width;
-        convergent_abc_bound->at(i).second = right_adc_width;
-      } else {
-        double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
-                                (ds - task_config_.adc_bound_convergence_start_s()));
-        double left_adc_width = (adc_bound.first - adc_width - adc_width_buffer) * ratio 
-            + adc_width + adc_width_buffer;
-        double right_adc_width = (adc_bound.second + adc_width + adc_width_buffer) * ratio 
-            - adc_width - adc_width_buffer;
-        convergent_abc_bound->at(i).first = left_adc_width;
-        convergent_abc_bound->at(i).second = right_adc_width;
+    // if (internal_->planning_status().lane_borrow_status().
+    //       is_in_lane_borrow_scenario() &&
+    //     internal_->planning_status().lane_borrow_status().
+    //       side_pass_direction() != LaneBorrowStatus::NONE) {
+    //   for (size_t i = 0; i < bound_size; ++i) {
+    //     convergent_abc_bound->at(i).first = adc_bound.first;;
+    //     convergent_abc_bound->at(i).second = adc_bound.second;
+    //   }
+    // } else {
+      for (size_t i = 0; i < bound_size; ++i) {
+        double ds = std::get<0>(path_bound[i]) - bound_start_s;
+        if (ds < task_config_.adc_bound_convergence_start_s() + s_buffer + kMathEpsilon) {
+          double left_adc_width = adc_bound.first;
+          double right_adc_width = adc_bound.second;
+          convergent_abc_bound->at(i).first = left_adc_width;
+          convergent_abc_bound->at(i).second = right_adc_width;
+        } else {
+          double ratio = std::exp(-task_config_.adc_bound_convergence_rate() * 
+                                  (ds - task_config_.adc_bound_convergence_start_s()));
+          double left_adc_width = (adc_bound.first - adc_width - adc_width_buffer) * ratio 
+              + adc_width + adc_width_buffer;
+          double right_adc_width = (adc_bound.second + adc_width + adc_width_buffer) * ratio 
+              - adc_width - adc_width_buffer;
+          convergent_abc_bound->at(i).first = left_adc_width;
+          convergent_abc_bound->at(i).second = right_adc_width;
+        }
       }
-    }
+    // }      
   } else {
     std::string ego_lane_id = frame_->ego_lane_id();
     bool is_merge = false;
@@ -3075,17 +3147,41 @@ bool PathBoundDecider::ExpandLaneBoundWithLaneBorrow(
     ADEBUG << "Expane lane width position: " << nudge_start_s << " ~ " << nudge_end_s;
     ADEBUG << "LaneBorrow, Expane Left lane width is: " << expand_lane_width_left;
     ADEBUG << "LaneBorrow, Expane Right lane width is: " << expand_lane_width_right;
-
-    for (int i = 0; i < bound_size; ++i) {
-      double current_s = std::get<0>(path_bound[i]);
-      if (current_s > nudge_start_s && current_s < nudge_end_s) {
+    
+    if (internal_->planning_status().lane_borrow_status().
+          side_pass_direction() == LaneBorrowStatus::LEFT_BORROW) {
+      for (int i = 0; i < bound_size; ++i) {
+        double current_s = std::get<0>(path_bound[i]);
+        if (current_s > nudge_start_s && current_s < nudge_end_s) {
+          expand_lane_width->at(i).second = expand_lane_width_right;
+        } else {
+          expand_lane_width->at(i).second = 0.0;
+        }
         expand_lane_width->at(i).first = expand_lane_width_left;
+      }
+    } else if (internal_->planning_status().lane_borrow_status().
+          side_pass_direction() == LaneBorrowStatus::RIGHT_BORROW) {
+      for (int i = 0; i < bound_size; ++i) {
+        double current_s = std::get<0>(path_bound[i]);
+        if (current_s > nudge_start_s && current_s < nudge_end_s) {
+          expand_lane_width->at(i).first = expand_lane_width_left;
+        } else {
+          expand_lane_width->at(i).first = 0.0;
+        }
         expand_lane_width->at(i).second = expand_lane_width_right;
-      } else {
-        expand_lane_width->at(i).first = 0.0;
-        expand_lane_width->at(i).second = 0.0;
       }
     }
+
+    // for (int i = 0; i < bound_size; ++i) {
+    //   double current_s = std::get<0>(path_bound[i]);
+    //   if (current_s > nudge_start_s && current_s < nudge_end_s) {
+    //     expand_lane_width->at(i).first = expand_lane_width_left;
+    //     expand_lane_width->at(i).second = expand_lane_width_right;
+    //   } else {
+    //     expand_lane_width->at(i).first = 0.0;
+    //     expand_lane_width->at(i).second = 0.0;
+    //   }
+    // }
   }
   return true;
 }
@@ -3106,6 +3202,16 @@ void PathBoundDecider::CalNudegeBuffer() {
   } 
 
   if (pnc::TruckStateProvider::speed() > 50 / 3.6) {
+    nudge_obstacle_l_buffer_additional_ = 
+        task_config_.nudge_obstacle_l_buffer_additional() / 2.0; 
+  }
+
+  std::string nudge_obstacle_id = NudgeObstacleID();
+  auto* nudge_obstacle_ptr = reference_line_info_->path_decision()->Find(nudge_obstacle_id);
+  if (nudge_obstacle_ptr == nullptr) {
+    return;
+  }
+  if (nudge_obstacle_ptr->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN) {
     nudge_obstacle_l_buffer_additional_ = 
         task_config_.nudge_obstacle_l_buffer_additional() / 2.0; 
   }
@@ -3516,10 +3622,8 @@ bool PathBoundDecider::IsADCInRightTurn() {
 void PathBoundDecider::CalLaneChangeInfo() {
   if (internal_->planning_status().lane_change_status().status() 
           == LaneChangeStatus::LANE_CHANGE) {
-    if (!is_last_status_lane_change_) {
-      is_last_status_lane_change_ = true;
-      CalLaneChangeTargetObs();
-    }
+    is_last_status_lane_change_ = true;
+    CalLaneChangeTargetObs();
   } else {
     if (is_last_status_lane_change_) {
       lance_change_cancle_time_ = pnc::Time::NowInSeconds();

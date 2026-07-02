@@ -6,6 +6,7 @@
 
 #include "common/occ/type.h"
 #include "occpnc_detection.pb.h"
+#include "em_occ_obstacle.pb.h"
 #include "occ_config.pb.h"
 #include "common/math/box2d.h"
 #include "common/math/line_segment2d.h"
@@ -35,9 +36,17 @@ class PolygonDecomposer {
       const pnc::OccpncDetection& occ_input,
       std::vector<OBB>* const boxes_out);
 
+  void Process(
+      const pnc::EmOccObstalces& occ_input,
+      std::vector<OBB>* const boxes_out);
+
  private:
   void TransformToEgoLoc(
       const pnc::OccpncDetection& occ_input,
+      std::vector<OccPolygon>* const polygons);
+
+  void TransformToEgoLoc(
+      const pnc::EmOccObstalces& occ_input,
       std::vector<OccPolygon>* const polygons);
 
   std::unique_ptr<Node> BuildTree(
@@ -45,6 +54,14 @@ class PolygonDecomposer {
       int depth = 0);
 
   OBB FitOBB(const OccPolygon& poly);
+
+  OBB HybridFitOBB(const OccPolygon& poly);
+
+  double ComputeHybridHeading(const OccPolygon& poly);
+
+  double ComputePCAHeading(const OccPolygon& poly);
+
+  double ComputeLongestEdgeHeading(const OccPolygon& poly);
 
   OccPolygon ClipPolygon(
       const OccPolygon& poly,
@@ -63,7 +80,13 @@ class PolygonDecomposer {
       int depth);
 
   void CollectLeafBoxes(
-      Node* node, std::vector<OBB>* const boxes);
+      Node* const node, 
+      std::vector<OBB>* const boxes);
+
+  void CollectLeafBoxes(
+      const pnc::EmOccObstalce& occ_obstacle,
+      Node* const node, 
+      std::vector<OBB>* const boxes);
   
   bool CanMergeOBB(
       const OBB& a, const OBB& b);
@@ -84,6 +107,8 @@ class PolygonDecomposer {
   std::unordered_map<int, OBB> obb_tracks_;
 
   pnc::LocalizePose last_localize_pose_;
+
+  bool is_leadvehicle_ = false;
 };
 
 } // namespace occ

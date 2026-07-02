@@ -42,7 +42,8 @@ class Obstacle {
            const pnc::PerceptionObstacle& perception_obstacle,
            const bool is_static,
            const bool is_lead_vehicle = false,
-           const bool is_occ = false);
+           const bool is_occ = false,
+           const pnc::occ::OBB& occ_obb = pnc::occ::OBB());
   
   Obstacle(const std::string& id,
            const pnc::PerceptionObstacle& perception_obstacle,
@@ -67,6 +68,10 @@ class Obstacle {
   pnc::Box2d GetBoundingBoxAtS(const double s) const;
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
+
+  const pnc::occ::OBB& occ_obb() {
+    return occ_obb_;
+  }
 
   pnc::TrajectoryPoint GetPointAtTime(const double relative_time) const;
 
@@ -171,7 +176,8 @@ class Obstacle {
   ManeuverType maneuver_type_ = ManeuverType::UNKNOWN;
 
   bool is_lead_vehicle_ = false;
-
+  
+  pnc::occ::OBB occ_obb_;
 };
 
 typedef IndexedList<std::string, Obstacle> IndexedObstacles;

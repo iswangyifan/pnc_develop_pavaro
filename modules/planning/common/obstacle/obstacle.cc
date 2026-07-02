@@ -28,12 +28,14 @@ Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
                    const bool is_static,
                    const bool is_lead_vehicle,
-                   const bool is_occ)
+                   const bool is_occ,
+                   const pnc::occ::OBB& occ_obb)
     : id_(id),
       perception_id_(perception_obstacle.id()),
       perception_obstacle_(perception_obstacle),
       is_lead_vehicle_(is_lead_vehicle),
       is_occ_(is_occ),
+      occ_obb_(occ_obb),
       bounding_box_(perception_obstacle_.position().x(),
                     perception_obstacle_.position().y(),
                     perception_obstacle_.heading(),
@@ -290,8 +292,12 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     TransformOccBoxToPerceptionObstacle(occ_box, &perception_obstacle);
     
     std::string id = "occ_" + std::to_string(occ_box.id);
+    double occ_speed = std::hypot(occ_box.velocity.x(), occ_box.velocity.y());
+    bool is_static = occ_speed < 0.5;
+
+    bool is_lead_vehicle = occ_box.platoon_veh_order == 0;
     obstacles.emplace_back(
-        new Obstacle(id, perception_obstacle, true, false, true));
+        new Obstacle(id, perception_obstacle, true, false, true, occ_box));
   }
   return obstacles;
 }
@@ -312,13 +318,13 @@ void Obstacle::TransformOccBoxToPerceptionObstacle(
 
   perception_obstacle->set_heading(occ_box.heading);
 
-  perception_obstacle->mutable_velocity()->set_x(0.0);
-  perception_obstacle->mutable_velocity()->set_y(0.0);
-  perception_obstacle->mutable_velocity()->set_z(0.0);
+  perception_obstacle->mutable_velocity()->set_x(occ_box.velocity.x());
+  perception_obstacle->mutable_velocity()->set_y(occ_box.velocity.y());
+  perception_obstacle->mutable_velocity()->set_z(occ_box.velocity.z());
 
-  perception_obstacle->mutable_acceleration()->set_x(0.0);
-  perception_obstacle->mutable_acceleration()->set_y(0.0);
-  perception_obstacle->mutable_acceleration()->set_z(0.0);
+  perception_obstacle->mutable_acceleration()->set_x(occ_box.acceleration.x());
+  perception_obstacle->mutable_acceleration()->set_y(occ_box.acceleration.y());
+  perception_obstacle->mutable_acceleration()->set_z(occ_box.acceleration.z());
   
   perception_obstacle->set_length(length);
   perception_obstacle->set_width(width);
@@ -351,8 +357,8 @@ void Obstacle::TransformOccBoxToPerceptionObstacle(
   corner_pt->set_y(occ_box.center[1] + dy1 + dy2);
   corner_pt->set_z(0.0);
 
-  perception_obstacle->set_type(pnc::PerceptionObstacle::UNKNOWN_UNMOVABLE);
-  perception_obstacle->set_sub_type(pnc::PerceptionObstacle::ST_UNKNOWN_UNMOVABLE);
+  perception_obstacle->set_type(occ_box.type);
+  perception_obstacle->set_sub_type(occ_box.sub_type);
   perception_obstacle->set_height_above_ground(0.5);
   perception_obstacle->set_message_source(0);
 }
