@@ -180,6 +180,9 @@ void SafetyNode::InitLocalView() {
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.occ_detection = std::make_shared<deepway::pnc::OccpncDetection>();
+  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
+  local_view_.occ_obstacles_targets =
+      std::make_shared<deepway::pnc::EmOccObstacles>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
   local_view_.lead_vehicles = std::make_shared<deepway::pnc::LeadVehicles>();
