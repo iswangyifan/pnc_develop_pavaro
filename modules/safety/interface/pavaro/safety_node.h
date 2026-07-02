@@ -111,6 +111,9 @@ class SafetyNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
       sub_occ_obstacles_;
 
+  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
+      sub_occ_obstacles_targets_;
+
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::EmLanes>>
       sub_emlanes_;
 
@@ -119,9 +122,6 @@ class SafetyNode : public apollo::os::computing::Component<> {
       
   std::shared_ptr<::apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>>
       sub_localization_;
-
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
-      sub_occ_obstacles_targets_;
 
   // chassis info
   std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>>

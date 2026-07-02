@@ -332,7 +332,8 @@ bool LonSafety::Process(const LocalView& local_view,
         << " ,emergency_brake_required: " << safety->emergency_brake_required();
   return true;
 }
-double LonSafety::CalculateTTC(auto& obstacle,double ego_vehspd){
+template<typename T>
+double LonSafety::CalculateTTC(const T& obstacle,double ego_vehspd){
 
     double relative_distance = obstacle.position().x() - config_.vehicle_length();
     double relative_speed = obstacle.velocity().x() - ego_vehspd;
@@ -356,7 +357,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   //   return true;
   // }
 
-  if (!local_view_.occ_obstacles_targets->has_header()) {
+  if (local_view_.occ_obstacles_targets != nullptr && !local_view_.occ_obstacles_targets->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     AINFO << "occ obstacles data loss";
     return true;
@@ -463,6 +464,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   AINFO << "occ_lon_distance_raw: " << occ_lon_distance_ 
         <<",occ_lat_distance_raw: " << occ_lat_distance_;
   // RSS Model
+  occ_lon_speed_ =std::clamp(occ_lon_speed_, 0.0, 100.0);
   double occ_current_distance = occ_lon_distance_ - config_.vehicle_length();
 
   double term1 = ego_speed * config_.system_response_time();
@@ -489,7 +491,6 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   AINFO << "occ_lat_speed_: "<< occ_lat_speed_;
   AINFO << "occ_d_min: " << d_min;
 
-  occ_lon_speed_ =std::clamp(occ_lon_speed_, 0.0, 100.0);
   double occ_relative_speed = ego_speed - occ_lon_speed_;
   
   if (occ_relative_speed < 0.01) {

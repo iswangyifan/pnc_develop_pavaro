@@ -56,7 +56,8 @@ class LonSafety {
  private:
   bool CheckObsSafety(pnc::SafetyOutput* const safety);
   bool CheckOccSafety(pnc::SafetyOutput* const safety);
-  double CalculateTTC(auto& obstacle, double ego_speed);
+  template<typename T>
+  double CalculateTTC(const T& obstacle, double ego_speed);
   bool CheckInhibitNum(pnc::SafetyOutput* safety);
   uint32_t FCW_CalInhibitMask(const InhibitCondInfo_t &inhibit);  
   //uint32_t AEB_CalcInhibitMask(const InhibitCondInfo_t *pstCond);
