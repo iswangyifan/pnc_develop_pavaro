@@ -4180,8 +4180,8 @@ void DebugTool::DataStatistics() {
     }
 
     PoseInfo match_pt = FindMatchPoint();
-    double dx = x_1_ - match_pt.x;
-    double dy = y_1_ - match_pt.y;
+    double dx = ego_x - match_pt.x;
+    double dy = ego_y - match_pt.y;
     position_error = std::hypot(dx, dy);
     double s = match_pt.s + position_error * std::cos(theta_1_ - match_pt.theta);
     double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);
