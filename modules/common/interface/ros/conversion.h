@@ -284,13 +284,21 @@ void OccpncDetectionConversion(
     const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg_ptr,
     OccpncDetection* const proto_ptr);
 
+void OccpncDetectionConversion(
+    const std::shared_ptr<perception_em_msgs::msg::OccPolygons> &msg_ptr,
+    OccpncDetection *const proto_ptr);
+
+void EmOccObstaclesConversion(
+    const std::shared_ptr<perception_em_msgs::msg::OccObstacles> &msg_ptr,
+    EmOccObstacles *const proto_ptr);
+
 void WheelSpeedInfoConversion(
     const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg,
     WheelSpeedInfo* const proto_ptr);
 
 void EmOccObstaclesConversion(
     const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg_ptr,
-    EmOccObstalces* const proto_ptr);
+    EmOccObstacles* const proto_ptr);
 
 }  // namespace pnc
 }  // namespace deepway

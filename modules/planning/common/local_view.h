@@ -67,7 +67,7 @@ struct LocalView {
   std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   std::shared_ptr<control::ControlCommand> control_command;
-  std::shared_ptr<pnc::EmOccObstalces> occ_obstacles;
+  std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   
 
   LocalView& operator=(const LocalView& local_view) {
@@ -212,7 +212,7 @@ struct LocalView {
         *(this->occ_obstacles) = *(local_view.occ_obstacles);
       } else {
         this->occ_obstacles =
-            std::make_shared<pnc::EmOccObstalces>(*(local_view.occ_obstacles));
+            std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles));
       }
     }
     

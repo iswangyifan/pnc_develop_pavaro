@@ -30,7 +30,8 @@ class SafetyMonitor {
   bool CheckInput();
   bool CheckPlanningTrajectory(pnc::SafetyOutput* const safety);
   bool CheckOccPlanningTrajectory(pnc::SafetyOutput* const safety);
-
+  bool CheckPlanningPlannerSway(pnc::SafetyOutput* const safety);
+  bool CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safety);
   bool CheckInsufficientBrakingCapacity(pnc::SafetyOutput* const safety);
   bool CheckSlipperyRoadCondition(pnc::SafetyOutput* const safety);
   bool CheckVehicleRolloverCondition(pnc::SafetyOutput* const safety);
@@ -52,6 +53,7 @@ class SafetyMonitor {
 
   bool is_overlap_ = false;
   bool is_overlap_occ_ = false;
+  uint32_t is_overlap_timer_ = 0;
   uint32_t is_overlap_occ_timer_ = 0;
 
   bool is_first_hit_ = true;
@@ -86,9 +88,25 @@ class SafetyMonitor {
   uint32_t check_vehicle_drifting_warning_count_ = 0;
   uint32_t check_insufficient_braking_warning_count_ = 0;
   uint32_t check_slippery_warning_count_ = 0;
+  uint32_t check_planning_planner_sway_error_count_ = 0;
+  uint32_t check_planning_planner_crosslane_error_count_ = 0;
   uint32_t check_unknown_type_count_ = 0;
 
   bool vehicle_in_toll_station_ = false;
+
+  // PlannerSway
+  struct SwayEvent {
+    double timestamp;
+  };
+  std::vector<SwayEvent> sway_events_;   // 存储摆动事件时间戳
+  double last_left_exceed_time_ = 0.0;   // 上一次左转超过阈值的时间
+  double last_right_exceed_time_ = 0.0;  // 上一次右转超过阈值的时间
+  int current_sway_state_ = 0;           // 0:无方向, 1:左转超阈值, 2:右转超阈值
+
+  // PlannerCrosslane
+  uint32_t cross_lane_continuous_counter_ = 0;   // 连续压线计数（每帧+1，不压线清零）
+  std::vector<double> cross_lane_history_;       // 记录最近压线的时间戳（秒）
+
 };
 
 }  // namespace safety

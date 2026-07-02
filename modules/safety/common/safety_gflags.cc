@@ -19,7 +19,11 @@ DEFINE_bool(locp_test, false, "locp test");
 DEFINE_double(intervention_direction_for_test, -1, "locp state machine");
 DEFINE_bool(enable_safety_control_request, true,
             "enable safety emergency brake and steering request flags");
-
+DEFINE_bool(enable_lon_safety, true, "enable longitudinal safety process");
+DEFINE_bool(enable_locp_safety, true, "enable locp safety process");
+DEFINE_bool(enable_eaes_safety, true, "enable eaes safety process");
+DEFINE_bool(enable_cascade_pid_debug_log, false,
+            "enable verbose AINFO logs for CascadePid");
 
 }  // namespace safety
 }  // namespace deepway

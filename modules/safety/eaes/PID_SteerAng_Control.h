@@ -16,18 +16,17 @@ namespace safety {
 struct PIDSteerParams {
   float kp_y = 0.5f;  
   float max_desired_heading_rad = 0.4f;  
+  float min_vehicle_speed_mps = 0.5f; 
   float kp_psi = 1.2f; 
   float kd_psi = 0.3f; 
   bool enable_ff = true; 
   float steering_ratio = 24.85f; 
-  float max_steer_angle_deg = 300.0f; 
-  float min_vehicle_speed_mps = 0.5f; 
+  float max_steer_angle_deg = 200.0f; 
   float max_desired_yaw_rate_rps = 0.6f; 
-  float max_steer_rate_dps = 300.0f; 
+  float max_steer_rate_dps = 150.0f; 
   float max_lateral_accel_mps2 = 3.0f;
   float speed_steer_limit_x[6] = {0.0f, 30.0f, 60.0f, 90.0f, 120.0f, 150.0f};
-  float speed_steer_limit_y[6] = {450.0f, 375.0f, 270.0f,
-                                  180.0f, 120.0f, 90.0f};
+  float speed_steer_limit_y[6] = {300.0f, 250.0f, 180.0f, 120.0f, 80.0f, 60.0f};
   int speed_steer_limit_size = 6;
   float output_filter_tau_s = 0.05f; 
 };
@@ -39,13 +38,11 @@ class PIDSteerControl {
 
   void Reset();
 
-  void SetParams(const PIDSteerParams& params);
+  void SetParams(const CalibrationParams& cal);
 
   float ComputeWithConstraints(const HostContext& host, float lat_error_m,
-                               float heading_error_rad,
-                               float actual_heading_rad,
+                               float heading_err_rad,
                                float desired_lat_rate_mps,
-                               float desired_hdg,
                                float desired_curvature, float task_period_s);
 
  private:

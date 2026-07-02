@@ -67,12 +67,12 @@ class EaesAlgorithm {
   // whether there is a collision risk.
   bool CollisionEvaluator(float host_speed_mps, float host_yaw_rate,
                           float host_width, float host_length, float host_d,
-                          const AES_ObjElement_T& target, float task_period_s);
+                          const AES_ObjElement_T& target, const CalibrationParams& cal, float task_period_s);
 
   // ========== Target Lateral Bias Evaluator ==========
   // Evaluate whether the target's lateral position or width prohibits evasion
   // on a side.
-  void TargetLateralBiasEvaluator(float box_left_lat, float box_right_lat,
+  void TargetLateralBiasEvaluator(float box_left_lat, float box_right_lat, float Width, 
                                   AES_TargetType type, AES_SceneType scene,
                                   float vel_y_abs, float host_width,
                                   float main_tgt_big_width,
@@ -83,17 +83,13 @@ class EaesAlgorithm {
   // ========== Movement Type Evaluator ==========
   // Determine whether the target's longitudinal/lateral motion meets evasion
   // enable conditions.
-  // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-  bool IsLongMoveValid(const AES_ObjElement_T& target, float overlap,
-                       float rel_vel_threshold = 2.0f, float ttc_min = 0.5f,
-                       float ttc_max = 8.0f);
-  // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+  bool IsLongMoveValid(const AES_ObjElement_T& target, float overlap,float rel_vel_threshold,
+                        float ttc_min = 0.5f, float ttc_max = 8.0f);
+
   bool IsLeftMoveValid(const AES_ObjElement_T& target, float overlap,
-                       float lat_vel_threshold = 0.3f,
-                       float overlap_threshold = 0.8f);
+                       float lat_vel_threshold = 0.3f, float overlap_threshold = 0.8f);
   bool IsRightMoveValid(const AES_ObjElement_T& target, float overlap,
-                        float lat_vel_threshold = 0.3f,
-                        float overlap_threshold = 0.8f);
+                        float lat_vel_threshold = 0.3f, float overlap_threshold = 0.8f);
 
   // ========== Driver Steering Evaluator ==========
   // Based on hand torque and steering wheel angle, determine driver's
@@ -102,6 +98,7 @@ class EaesAlgorithm {
                             float task_period_s, const CalibrationParams& cal,
                             bool& left_intent, bool& right_intent);
   bool CheckLeftActive(float torque, float angle, const CalibrationParams& cal);
+
   bool CheckLeftRelease(float torque, float angle,
                         const CalibrationParams& cal);
   bool CheckRightActive(float torque, float angle,
@@ -110,8 +107,7 @@ class EaesAlgorithm {
                          const CalibrationParams& cal);
 
   // ========== TOI Evaluator ==========
-  // Check whether the target is a valid Target Of Interest and distinguish high
-  // confidence.
+  // Check whether the target is a valid Target Of Interest and distinguish high confidence.
   void TOIEvaluator(const AES_ObjElement_T& target, float overlap,
                     const AES_LineElement_T& left_lane,
                     const CalibrationParams& cal, bool& is_conf,
@@ -151,9 +147,11 @@ class EaesAlgorithm {
                                 bool right_enable, float wheelbase,
                                 float steer_ratio, float task_period_s);
   float CalculateMotionCurvature(float speed, float yaw_rate);
-  float CalculateSteerCurvature(float steer_angle, float wheelbase,
-                                float steer_ratio);
+
+  float CalculateSteerCurvature(float steer_angle, float wheelbase, float steer_ratio);
+  
   float FuseCurvatures(float motion_curv, float steer_curv, float speed);
+
   void ApplyRateLimit(float& raw_curv, float task_period_s);
 
   // ========== AEB Avoidance Confirmer ==========
@@ -204,7 +202,7 @@ class EaesAlgorithm {
                              const ObjectContext& objects,
                              const HostContext& host,
                              const pnc::SafetyOutput& lon_safety_output,
-                             AESOutput& output,
+                             AESOutput& output,const CalibrationParams& cal,
                              pnc::SafetyOutput* const safety);
 
   CalibrationParams calibration_;             // calibration parameters
@@ -215,16 +213,11 @@ class EaesAlgorithm {
   RectCollisionDetector collision_detector_;  // collision detector
 
   bool pid_initialized_ = false;   // whether PID is initialized
-  float lat_dist_preview_ = 0.0f;  // preview lateral distance (m)
-  float hdg_preview_ = 0.0f;       // preview point heading angle (rad)
   uint8_t prev_processed_id_ = 0;  // target ID processed in previous cycle
-  AES_SceneType prev_processed_scene_ =
-      AES_SceneType::kUnknown;  // scene type processed in previous cycle
+  AES_SceneType prev_processed_scene_ = AES_SceneType::kUnknown;  // scene type processed in previous cycle
   float sustain_time_ = 0.0f;  // duration the current target has been sustained
-  bool left_big_ = false;  // flag that left-side target lateral deviation is
-                           // too large (with hysteresis)
-  bool right_big_ =
-      false;  // flag that right-side target lateral deviation is too large
+  bool left_big_ = false;  // flag that left-side target lateral deviation is too large (with hysteresis)
+  bool right_big_ = false;  // flag that right-side target lateral deviation is too large
   float filtered_curv_ = 0.0f;  // filtered curvature
   float last_raw_curv_ = 0.0f;  // raw curvature from previous cycle
   int left_state_ = 0;          // current state of left turn state machine
@@ -234,8 +227,7 @@ class EaesAlgorithm {
   uint8_t left_counter_ = 0;    // consecutive count for left cut-out
   uint8_t right_counter_ = 0;   // consecutive count for right cut-out
   uint8_t none_counter_ = 0;    // consecutive count for no cut-out
-  CutOutDirection last_valid_ =
-      CutOutDirection::kNone;  // last confirmed direction
+  CutOutDirection last_valid_ = CutOutDirection::kNone;  // last confirmed direction
   uint8_t history_ = 0;        // bitmask of last 3 frames state
   bool confirmed_ = false;     // flag after confirmation
 };

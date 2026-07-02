@@ -37,7 +37,7 @@ class PolygonDecomposer {
       std::vector<OBB>* const boxes_out);
 
   void Process(
-      const pnc::EmOccObstalces& occ_input,
+      const pnc::EmOccObstacles& occ_input,
       std::vector<OBB>* const boxes_out);
 
  private:
@@ -46,7 +46,7 @@ class PolygonDecomposer {
       std::vector<OccPolygon>* const polygons);
 
   void TransformToEgoLoc(
-      const pnc::EmOccObstalces& occ_input,
+      const pnc::EmOccObstacles& occ_input,
       std::vector<OccPolygon>* const polygons);
 
   std::unique_ptr<Node> BuildTree(
@@ -84,7 +84,7 @@ class PolygonDecomposer {
       std::vector<OBB>* const boxes);
 
   void CollectLeafBoxes(
-      const pnc::EmOccObstalce& occ_obstacle,
+      const pnc::EmOccObstacle& occ_obstacle,
       Node* const node, 
       std::vector<OBB>* const boxes);
   

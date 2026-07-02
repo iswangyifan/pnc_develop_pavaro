@@ -7,7 +7,7 @@ import "localization_pose.proto";
 import "pnc_point.proto";
 import "perception_obstacle.proto";
 
-message EmOccObstalce {
+message EmOccObstacle {
   optional int32 id = 1;
   repeated Point2D points = 2;
   optional Point3D velocity = 3;
@@ -20,8 +20,8 @@ message EmOccObstalce {
   optional int32 platoon_veh_order = 10;
 }
 
-message EmOccObstalces {
+message EmOccObstacles {
   optional Header header = 1;
   optional LocalizationPose localization_pose = 2;
-  repeated EmOccObstalce occ_obstacles = 3;
+  repeated EmOccObstacle occ_obstacles = 3;
 }
