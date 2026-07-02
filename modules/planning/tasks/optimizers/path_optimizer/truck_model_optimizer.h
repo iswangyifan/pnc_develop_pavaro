@@ -348,6 +348,7 @@ class TruckModelOptimizer {
   Eigen::VectorXd lus_opl_ = Eigen::VectorXd::Zero(1);
 
   Eigen::MatrixXd tractor_Q_com_ = Eigen::MatrixXd::Zero(3, 3);
+  double leave_toll_scenario_time_ = pnc::Time::NowInSeconds();
 };
 
 } // namespace planning

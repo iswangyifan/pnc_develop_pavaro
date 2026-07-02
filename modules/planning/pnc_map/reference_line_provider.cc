@@ -595,6 +595,7 @@ void ReferenceLineProvider::SetLaneProperties(
 
   ADEBUG << "ref_line id: " << lane_id << ", order: " << lane_order
          << ", length: " << reference_line->length()
+         << ", width: " << reference_line->lane_width()
          << ", matched_routing_links: "
          << reference_line->is_matched_routing_links()
          << ", recommended: " << reference_line->is_recommended_lane()

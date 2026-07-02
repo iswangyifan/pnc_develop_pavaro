@@ -171,7 +171,7 @@ stage_config: {
       lane_change_weights {
         speed: 16.67
         weights {
-          l: 10.0
+          l: 5.0
           theta: 485.256
           beta: 0.0
           kappa: 1333600.0
@@ -181,7 +181,7 @@ stage_config: {
       lane_change_weights {
         speed: 19.44
         weights {
-          l: 10.0
+          l: 5.0
           theta: 734.664
           beta: 0.0
           kappa: 1555200.0
@@ -191,12 +191,18 @@ stage_config: {
       lane_change_weights {
         speed: 22.22
         weights {
-          l: 10.0
+          l: 5.0
           theta: 1097.065
           beta: 0.0
           kappa: 1777600.0
           dkappa: 4444000000.0
         }
+      }
+      miscellaneous {
+        replan_delay_scale: 0.02
+        replan_delay_time: 3.0
+        shift_delay_scale: 0.02
+        shift_delay_time: 1.5
       }
     }
   }

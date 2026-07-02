@@ -40,7 +40,8 @@ class LateralShiftDecider : public Task {
 
   bool GetPredictedObstacleSlBoundary(
       const ReferenceLineInfo& reference_line_info, const Obstacle& obstacle,
-      SLBoundary* const predicted_sl_boundary);
+      SLBoundary* const predicted_sl_boundary,
+      const double max_encounter_time = 5.0);
 
   bool IsNeedPayAttention(
       const Obstacle& obstacle,
@@ -51,7 +52,7 @@ class LateralShiftDecider : public Task {
       const ReferenceLineInfo& reference_line_info) const;
 
   double CalculateShiftDistances(const LateralShiftStatus::Type& type,
-                                 const double distance_to_bound) const;
+                                 const double distance_to_bound);
 
   void SelectShiftDirection(const ReferenceLineInfo& reference_line_info,
                             const double lateral_shift_distance_left,
@@ -120,10 +121,28 @@ class LateralShiftDecider : public Task {
   bool IsOverlap(
       const SLBoundary& ls_boundary_0,
       const SLBoundary& ls_boundary_1);
+  
+  bool IsSafeWithEgo(
+      const Obstacle* const obstacle_ptr);
 
   bool IsEmergencyShift();
 
   int CalWarnningCount(double& candidate_shift_distance);
+
+  void ResetLastFrameInfo();
+
+  void ConstraintShiftWithLanes(
+      const LateralShiftStatus::Type& type,
+      double* const shift_distance);
+
+  bool NeedShiftReturnInFuture(
+      const Obstacle& obstacle,
+      const LateralShiftStatus::Type& shift_type,
+      const double shift_distance);
+
+  bool IsBackVehicleInvade(
+      const Obstacle& obstacle,
+      const SLBoundary& pre_ls_boundary);
 
  private:
   LateralShiftDeciderConfig task_config_;
@@ -132,6 +151,7 @@ class LateralShiftDecider : public Task {
   double adc_frenet_end_s_ = 0.0; 
   double adc_frenet_l_ = 0.0;
   double adc_speed_ = 0.0;
+  double ego_speed_ = 0.0;
   int safe_count_ = 0;
   int warnning_count_ = 0;
   int hold_on_direction_count_ = 0;
@@ -149,6 +169,11 @@ class LateralShiftDecider : public Task {
 
   bool is_platoon_in_narrow_lane_ = false;
   bool is_emergency_shift_ = false;
+
+  std::string last_reference_line_id_ = "";
+  LateralShiftStatus::Type last_lane_shift_direction_ = LateralShiftStatus::NONE;
+  double last_lane_shift_distance_ = 0.0;
+  bool is_need_road_boundary_ = false;
 };
 
 }  // namespace planning

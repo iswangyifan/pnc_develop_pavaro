@@ -90,7 +90,7 @@ bool Frame::InitFrameData() {
     AddObstacle(*ptr);
   }
 
-  if (local_view_.occ && local_view_.occ->has_header()) {
+  if (local_view_.occ_obstacles && local_view_.occ_obstacles->has_header()) {
     // for (const auto& occ_obstacle : local_view_.occ->occ_obstacles()) {
     //   ADEBUG << "em occ id: " << occ_obstacle.id()
     //          << " , v: " << occ_obstacle.velocity().x()
@@ -99,7 +99,7 @@ bool Frame::InitFrameData() {
     // }
     
     std::vector<pnc::occ::OBB> boxes;
-    polygon_decomposer_.Process(*local_view_.occ, &boxes);
+    polygon_decomposer_.Process(*local_view_.occ_obstacles, &boxes);
     // for (auto& ptr : Obstacle::CreateObstacles(boxes)) {
     //   AddObstacle(*ptr);
     //   // ADEBUG << "occ id: " << ptr->id()

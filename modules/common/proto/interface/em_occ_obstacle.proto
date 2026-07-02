@@ -1,0 +1,27 @@
+syntax = "proto2";
+
+package deepway.pnc;
+
+import "header.proto";
+import "localization_pose.proto";
+import "pnc_point.proto";
+import "perception_obstacle.proto";
+
+message EmOccObstalce {
+  optional int32 id = 1;
+  repeated Point2D points = 2;
+  optional Point3D velocity = 3;
+  optional Point3D acceleration = 4;
+  optional PerceptionObstacle.Type type = 5;
+  optional PerceptionObstacle.SubType sub_type = 6;
+  optional double tracking_time = 7;
+  repeated int32 lane_ids = 8;
+  optional int32 fusion_state = 9;
+  optional int32 platoon_veh_order = 10;
+}
+
+message EmOccObstalces {
+  optional Header header = 1;
+  optional LocalizationPose localization_pose = 2;
+  repeated EmOccObstalce occ_obstacles = 3;
+}

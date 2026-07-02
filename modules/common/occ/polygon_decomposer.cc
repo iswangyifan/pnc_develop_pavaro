@@ -42,18 +42,43 @@ void PolygonDecomposer::Process(
   }
 }
 
+void PolygonDecomposer::Process(
+    const pnc::EmOccObstalces& occ_input,
+    std::vector<OBB>* const boxes_out) {
+  next_box_id_ = 0;
+  boxes_out->clear();
+  std::vector<OccPolygon> polygons;
+  TransformToEgoLoc(occ_input, &polygons);
+
+  int num = static_cast<int>(polygons.size());
+  for (int i = 0; i < num; ++i) {
+    const auto& occ_obstacle = occ_input.occ_obstacles(i);
+    is_leadvehicle_ = occ_obstacle.platoon_veh_order() == 0;
+    ADEBUG << "polygon id: " << occ_obstacle.id()
+           << ", " << is_leadvehicle_
+           << ", type: " << occ_obstacle.type()
+           << ", sub type: " << occ_obstacle.sub_type();
+    const auto& poly = polygons[i];
+    auto tree = BuildTree(poly);
+    CollectLeafBoxes(occ_obstacle, tree.get(), boxes_out);
+  }
+}
+
 void PolygonDecomposer::TransformToEgoLoc(
     const pnc::OccpncDetection& occ_input,
     std::vector<OccPolygon>* const polygons) {
   pnc::LocalizePose from = pnc::TruckStateProvider::localize_pose();
   pnc::LocalizePose to = pnc::TruckStateProvider::localize_pose();
-  // if (occ_input.has_localization_pose()) {
-  //   from.x = occ_input.localization_pose().x();
-  //   from.y = occ_input.localization_pose().y();
-  //   from.heading = occ_input.localization_pose().theta();
-  // }
+  if (occ_input.has_localization_pose()) {
+    from.x = occ_input.localization_pose().x();
+    from.y = occ_input.localization_pose().y();
+    from.heading = occ_input.localization_pose().theta();
+  }
 
   for (const auto& occ_polygon : occ_input.polygons()) {
+    if (occ_polygon.points_size() < 3) {
+      continue;
+    }
     OccPolygon polygon;
     for (const auto& pt : occ_polygon.points()) {
       double x = pt.x();
@@ -66,21 +91,49 @@ void PolygonDecomposer::TransformToEgoLoc(
   
 }
 
+void PolygonDecomposer::TransformToEgoLoc(
+    const pnc::EmOccObstalces& occ_input,
+    std::vector<OccPolygon>* const polygons) {
+  pnc::LocalizePose from = pnc::TruckStateProvider::localize_pose();
+  pnc::LocalizePose to = pnc::TruckStateProvider::localize_pose();
+  if (occ_input.has_localization_pose()) {
+    from.x = occ_input.localization_pose().x();
+    from.y = occ_input.localization_pose().y();
+    from.heading = occ_input.localization_pose().theta();
+  }
+
+  for (const auto& occ_obstacle : occ_input.occ_obstacles()) {
+    if (occ_obstacle.points_size() < 3) {
+      continue;
+    }
+
+    OccPolygon polygon;
+    for (const auto& pt : occ_obstacle.points()) {
+      double x = pt.x();
+      double y = pt.y();
+      pnc::PathPointPropagate(from, to, &x, &y);
+      polygon.outer().push_back(OccPoint(x, y));
+    }
+    bg::correct(polygon);
+    polygons->push_back(polygon);
+  }
+}
+
 std::unique_ptr<PolygonDecomposer::Node> 
 PolygonDecomposer::BuildTree(const OccPolygon& poly, int depth) {
   auto node = std::make_unique<Node>();
   node->poly = poly;
-  node->box = FitOBB(poly);
+  node->box = HybridFitOBB(poly);
+  if (is_leadvehicle_) {
+    return node;
+  }
+
   if (StopCriterion(poly, node->box, depth)) {
     return node;
   }
 
-  Eigen::Vector2d axis = node->box.axis_u;
-  double best_cost = std::numeric_limits<double>::max();
-
-  OccPolygon best_left;
-  OccPolygon best_right;
-
+  // ---------------- longest axis ----------------
+  Eigen::Vector2d axis = node->box.half_u > node->box.half_v ? node->box.axis_u : node->box.axis_v;
   double min_proj = 1e18;
   double max_proj = -1e18;
 
@@ -89,39 +142,26 @@ PolygonDecomposer::BuildTree(const OccPolygon& poly, int depth) {
     min_proj = std::fmin(min_proj, v);
     max_proj = std::fmax(max_proj, v);
   }
+  double s = 0.5 * (min_proj + max_proj); // 中点切分
   
-  int split_sample = static_cast<int>(config_.split_sample());
-  for (int i = 1; i <= split_sample; i++) {
-    double t = i / (split_sample + 1.0);
-    double s = min_proj * (1 - t) + max_proj * t;
-    auto res = SplitPolygon(poly, axis, s);
-    if (res.first.outer().size() < 4) {
-      continue;
-    }
-    
-    if (res.second.outer().size() < 4) {
-      continue;
-    }
-
-    OBB b1 = FitOBB(res.first);
-    OBB b2 = FitOBB(res.second);
-    double cost = b1.area + b2.area;
-    if (cost < best_cost) {
-      best_cost = cost;
-      best_left = res.first;
-      best_right = res.second;
-    }
+  auto res = SplitPolygon(poly, axis, s);
+  if (res.first.outer().size() < 4 || res.second.outer().size() < 4) {
+    return node;
   }
-
-  double gain = node->box.area - best_cost;
+    
+  OBB b1 = HybridFitOBB(res.first);
+  OBB b2 = HybridFitOBB(res.second);
+  double cost = b1.area + b2.area;
+  double gain = node->box.area - cost;
   double relative_gain = gain / node->box.area;
+
   if (relative_gain < config_.relative_split_gain()) {
     return node;
   }
 
   node->leaf = false;
-  node->left = BuildTree(best_left, depth + 1);
-  node->right = BuildTree(best_right, depth + 1);
+  node->left = BuildTree(res.first, depth + 1);
+  node->right = BuildTree(res.second, depth + 1);
 
   return node;
 }
@@ -191,6 +231,128 @@ OBB PolygonDecomposer::FitOBB(const OccPolygon& poly) {
   return box;
 }
 
+OBB PolygonDecomposer::HybridFitOBB(const OccPolygon& poly) {
+  const auto& pts = poly.outer();
+  size_t N = pts.size()-1;
+
+  double heading = ComputeHybridHeading(poly);
+
+  // // 构建旋转矩阵
+  Eigen::Vector2d u(std::cos(heading), std::sin(heading));
+  Eigen::Vector2d v(-u.y(), u.x());
+  double min_u = 1e18, max_u = -1e18;
+  double min_v = 1e18, max_v = -1e18;
+
+  for (size_t i = 0; i < N; i++) {
+    Eigen::Vector2d p(bg::get<0>(pts[i]), bg::get<1>(pts[i]));
+    double proj_u = p.dot(u);
+    double proj_v = p.dot(v);
+
+    min_u = std::min(min_u, proj_u);
+    max_u = std::max(max_u, proj_u);
+    min_v = std::min(min_v, proj_v);
+    max_v = std::max(max_v, proj_v);
+  }
+
+  OBB box;
+  box.half_u = 0.5 * (max_u - min_u);
+  box.half_v = 0.5 * (max_v - min_v);
+  box.center = 0.5 * (min_u + max_u) * u + 0.5 * (min_v + max_v) * v;
+  box.axis_u = u;
+  box.axis_v = v;
+  box.heading = heading;
+  box.area = (2.0 * box.half_u) * (2.0 * box.half_v);
+
+  // 生成四角 polygon
+  box.polygon.outer().resize(5);
+  Eigen::Vector2d corners[4] = {
+    box.center +  box.half_u * u +  box.half_v * v,
+    box.center -  box.half_u * u +  box.half_v * v,
+    box.center -  box.half_u * u -  box.half_v * v,
+    box.center +  box.half_u * u -  box.half_v * v
+  };
+
+  for (int i = 0; i < 4; i++) {
+    bg::set<0>(box.polygon.outer()[i], corners[i].x());
+    bg::set<1>(box.polygon.outer()[i], corners[i].y());
+  }
+  box.polygon.outer()[4] = box.polygon.outer()[0]; // 闭合
+  bg::correct(box.polygon);
+
+  return box;
+}
+
+double PolygonDecomposer::ComputeHybridHeading(
+    const OccPolygon& poly) {
+  double pca_heading = ComputePCAHeading(poly);
+  double edge_heading = ComputeLongestEdgeHeading(poly);
+  if (is_leadvehicle_) {
+    return edge_heading;
+  }
+  
+  if (config_.parallel_ego()) {
+    return 0.0;
+  }
+
+  double diff = edge_heading - pca_heading;
+  while (diff > M_PI) {
+    diff -= 2.0 * M_PI;
+  }
+  while (diff < -M_PI) {
+    diff += 2.0 * M_PI;
+  }
+
+  const double threshold = 0.0 * M_PI / 180.0; // 10度
+  if(std::fabs(diff) > threshold) {
+    return edge_heading;
+  } 
+  return pca_heading;
+}
+
+// PCA Heading
+double PolygonDecomposer::ComputePCAHeading(
+    const OccPolygon& poly) {
+  const auto& pts = poly.outer();
+  size_t N = pts.size() - 1;
+
+  Eigen::MatrixXd data(2, N);
+  for(size_t i = 0; i < N; i++) {
+    data(0,i) = bg::get<0>(pts[i]);
+    data(1,i) = bg::get<1>(pts[i]);
+  }
+
+  Eigen::Vector2d mean = data.rowwise().mean();
+  Eigen::MatrixXd centered = data.colwise() - mean;
+  Eigen::Matrix2d cov = centered * centered.transpose() / double(N);
+
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> solver(cov);
+  Eigen::Vector2d major_axis = solver.eigenvectors().col(1).normalized();
+
+  double heading = std::atan2(major_axis.y(), major_axis.x());
+  return heading;
+}
+
+// Longest Edge Heading
+double PolygonDecomposer::ComputeLongestEdgeHeading(
+    const OccPolygon& poly) {
+  const auto& pts = poly.outer();
+  size_t N = pts.size()-1;
+
+  double max_len = -1.0;
+  double heading = 0.0;
+
+  for(size_t i = 0; i < N; i++) {
+    double dx = bg::get<0>(pts[i + 1]) - bg::get<0>(pts[i]);
+    double dy = bg::get<1>(pts[i + 1]) - bg::get<1>(pts[i]);
+    double len = std::hypot(dx, dy);
+    if(len > max_len) {
+      max_len = len;
+      heading = std::atan2(dy, dx);
+    }
+  }
+  return heading;
+}
+
 OccPolygon PolygonDecomposer::ClipPolygon(
     const OccPolygon& poly,
     const Eigen::Vector2d& n,
@@ -221,7 +383,7 @@ OccPolygon PolygonDecomposer::ClipPolygon(
   if (!out.outer().empty()) {
     out.outer().push_back(out.outer().front());
   }
-        
+  bg::correct(out); 
   return out;
 }
 
@@ -239,7 +401,12 @@ bool PolygonDecomposer::StopCriterion(
     const OccPolygon& poly,
     const OBB& box,
     int depth) {
-  double precision = bg::area(poly) / box.area;
+  double precision = std::fabs(bg::area(poly)) / box.area;
+  // if (depth == 0) {
+  //   AERROR << "precision: " << precision
+  //          << ", polygon area: " << bg::area(poly)
+  //          << ", obb area: " << box.area;
+  // }
   if (precision > config_.obb_precision()) {
     return true;
   }
@@ -260,7 +427,7 @@ bool PolygonDecomposer::StopCriterion(
 }
 
 void PolygonDecomposer::CollectLeafBoxes(
-    PolygonDecomposer::Node* node,
+    PolygonDecomposer::Node* const node,
     std::vector<OBB>* const boxes) {
   if (!node) {
     return;
@@ -275,6 +442,40 @@ void PolygonDecomposer::CollectLeafBoxes(
 
   CollectLeafBoxes(node->left.get(), boxes);
   CollectLeafBoxes(node->right.get(), boxes);
+}
+
+void PolygonDecomposer::CollectLeafBoxes(
+    const pnc::EmOccObstalce& occ_obstacle,
+    PolygonDecomposer::Node* const node,
+    std::vector<OBB>* const boxes) {
+  if (!node) {
+    return;
+  }  
+
+  if (node->leaf) {
+    node->box.id = next_box_id_;
+    next_box_id_++;
+
+    node->box.occ_obstacle_id = occ_obstacle.id();
+    node->box.velocity = occ_obstacle.velocity();
+    node->box.acceleration = occ_obstacle.acceleration();
+    node->box.type = occ_obstacle.type();
+    node->box.sub_type = occ_obstacle.sub_type();
+    
+    node->box.lane_ids.clear();
+    for (const auto& lane_id : occ_obstacle.lane_ids()) {
+      node->box.lane_ids.push_back(lane_id);
+    }
+
+    node->box.fusion_state = occ_obstacle.fusion_state();
+    node->box.platoon_veh_order = occ_obstacle.platoon_veh_order();
+
+    boxes->push_back(node->box);
+    return;
+  }
+
+  CollectLeafBoxes(occ_obstacle, node->left.get(), boxes);
+  CollectLeafBoxes(occ_obstacle, node->right.get(), boxes);
 }
 
 bool PolygonDecomposer::CanMergeOBB(
