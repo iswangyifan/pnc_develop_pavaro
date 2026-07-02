@@ -127,6 +127,8 @@ class LatController : public Task {
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_bound_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> k_delta_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_heading_comp_gain_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_heading_comp_limit_base_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> yaw_rate_steer_limit_table_;
 
   std::unique_ptr<pnc::Interpolation1DLinear> kappa_lateral_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> kappa_steer_table_;

@@ -606,6 +606,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "e_theta_raw(deg),"
                           << "e_theta_before(deg),"
                           << "theta_bias(deg),"
+                          << "theta_bias_comp_deg,"
                           << "kappa,"
                           << "delta_real(deg),"
                           << "delta_cmd(deg),"
@@ -759,6 +760,10 @@ bool LatController::LoadMpcGainScheduler() {
       config_.steer_heading_comp_gain_scheduler();
   const auto& steer_filter_tau_gain_scheduler =
       config_.steer_filter_tau_gain_scheduler();
+  const auto& steer_heading_comp_limit_base_scheduler =
+      config_.steer_heading_comp_limit_base_scheduler();
+  const auto& yaw_rate_steer_limit_scheduler =
+      config_.yaw_rate_steer_limit_scheduler();
 
   const auto& kappa_lateral_gain_scheduler =
       config_.kappa_lateral_gain_scheduler();
@@ -768,7 +773,7 @@ bool LatController::LoadMpcGainScheduler() {
       config_.acceleration_weight_gain_scheduler();
 
   pnc::Interpolation1DLinear::DataType xy1, xy2, xy4, xy5, xy6, xy7, xy8,
-      xy9, xy10, xy11, xy12, xy13, xy14, xy15;
+      xy9, xy10, xy11, xy12, xy13, xy14, xy15, xy16, xy17;
 
   pnc::Interpolation2D::DataType lat_err_mass_table;
   for (const auto& scheduler : lat_err_mass_scheduler.scheduler()) {
@@ -833,6 +838,28 @@ bool LatController::LoadMpcGainScheduler() {
   } else if (xy15.size() == 1) {
     xy15.emplace_back(std::make_pair(xy15.front().first + 1.0,
                                      xy15.front().second));
+  }
+  for (const auto& scheduler :
+       steer_heading_comp_limit_base_scheduler.scheduler()) {
+    xy16.emplace_back(std::make_pair(scheduler.speed(), scheduler.ratio()));
+  }
+  if (xy16.empty()) {
+    xy16.emplace_back(std::make_pair(0.0, 15.0));
+    xy16.emplace_back(std::make_pair(200.0, 10.0));
+  } else if (xy16.size() == 1) {
+    xy16.emplace_back(std::make_pair(xy16.front().first + 1.0,
+                                     xy16.front().second));
+  }
+  for (const auto& scheduler : yaw_rate_steer_limit_scheduler.scheduler()) {
+    xy17.emplace_back(std::make_pair(
+        scheduler.speed(), scheduler.ratio() / kRadToSteerDeg));
+  }
+  if (xy17.empty()) {
+    xy17.emplace_back(std::make_pair(0.0, 10.0 / kRadToSteerDeg));
+    xy17.emplace_back(std::make_pair(200.0, 10.0 / kRadToSteerDeg));
+  } else if (xy17.size() == 1) {
+    xy17.emplace_back(std::make_pair(xy17.front().first + 1.0,
+                                     xy17.front().second));
   }
 
   if (lat_err_mass_table.empty()) {
@@ -931,6 +958,17 @@ bool LatController::LoadMpcGainScheduler() {
   steer_filter_tau_table_.reset(new pnc::Interpolation1DLinear);
   if (!steer_filter_tau_table_->Init(xy15)) {
     AERROR << "steer_filter_tau_table_ Fail to load gain scheduler.";
+    return false;
+  }
+  steer_heading_comp_limit_base_table_.reset(new pnc::Interpolation1DLinear);
+  if (!steer_heading_comp_limit_base_table_->Init(xy16)) {
+    AERROR << "steer_heading_comp_limit_base_table_ Fail to load gain "
+              "scheduler.";
+    return false;
+  }
+  yaw_rate_steer_limit_table_.reset(new pnc::Interpolation1DLinear);
+  if (!yaw_rate_steer_limit_table_->Init(xy17)) {
+    AERROR << "yaw_rate_steer_limit_table_ Fail to load gain scheduler.";
     return false;
   }
 
@@ -1457,7 +1495,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
-  steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -0.007, 0.007);
+  const double yaw_rate_steer_limit =
+      yaw_rate_steer_limit_table_->Interpolate(
+          std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6);
+  steer_angle_yaw_rate = pnc::Clamp(
+      steer_angle_yaw_rate, -yaw_rate_steer_limit, yaw_rate_steer_limit);
 
   debug->set_lateral_error_rate(steer_angle_yaw_rate * 57.3 * 24.8);
 
@@ -1507,14 +1549,21 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if (enable_steer_heading_compensation_limit_) {
     const double ref_max_kappa_steer_deg =
         std::atan(wheel_base_ * std::fabs(max_kappa)) * kRadToSteerDeg;
+    const double speed_kph =
+        std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6;
+    const double heading_comp_limit_base_deg =
+        steer_heading_comp_limit_base_table_->Interpolate(speed_kph);
     const double heading_comp_limit_deg =
-        std::max(ref_max_kappa_steer_deg * 0.3, 15.0);
+        ref_max_kappa_steer_deg * 0.3 + heading_comp_limit_base_deg;
     const double heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
     steer_heading_error_compensation = pnc::Clamp(
         steer_heading_error_compensation,
         -heading_comp_limit_rad,
         heading_comp_limit_rad);
     ADEBUG << "heading_comp_limit_deg(dynamic): " << heading_comp_limit_deg
+           << ", heading_comp_limit_base_deg: "
+           << heading_comp_limit_base_deg
+           << ", speed_kph: " << speed_kph
            << ", ref_max_kappa_steer_deg: " << ref_max_kappa_steer_deg;
   }
   ADEBUG << "steer_heading_error_compensation: "
@@ -1651,6 +1700,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << heading_error_before_ * 57.3 << ", "
                           << heading_error_before_ * 57.3 << ", "
                           << theta_bias_ * 57.3 << ", "
+                          << theta_bias_ * theta_blend_weight_ * 57.3 << ", "
                           << debug->matched_position_point().path_point().kappa() << ", "
                           << real_steering_angle_ * 57.3 * 24.8 << ", "
                           << steer_angle_raw_filter * 57.3 * 24.8 << ", "
@@ -1955,7 +2005,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     double out_v_sin_heading_err =
         -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
     theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
-    double theta_bias_limit = 3.0 / 180 * M_PI;
+    double theta_bias_limit = 0.3 / 180 * M_PI;
     theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
     theta_bias_ = theta_bias;
   }
@@ -1977,7 +2027,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   theta_blend_weight_ = pnc::Clamp(theta_blend_weight_, 0.0, 1.0);
   ADEBUG << "theta_blend_weight_: " << theta_blend_weight_;
 
-  heading_error = heading_error + theta_bias_ * theta_blend_weight_ * 0;
+  heading_error = heading_error + theta_bias_ * theta_blend_weight_;
   // heading_error = heading_error;
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);
