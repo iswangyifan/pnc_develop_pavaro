@@ -48,10 +48,6 @@ struct LocalView {
   static inline std::shared_mutex occ_obstacles_mutex = {};
   static inline std::shared_mutex occ_obstacles_targets_mutex = {};
 
-
-  
-
-
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::EmpncObstacles> safety_related_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -68,9 +64,6 @@ struct LocalView {
   std::shared_ptr<pnc::OccpncDetection> occ_detection;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles_targets;
-
-
-  
 
   LocalView& operator=(const LocalView& local_view) {
     if (local_view.prediction_obstacles) {
@@ -133,8 +126,6 @@ struct LocalView {
             *(local_view.occ_detection));
       }
     }
-
-
 
     if (local_view.em_lanes) {
       std::shared_lock<std::shared_mutex> lock(em_lanes_mutex);
