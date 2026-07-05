@@ -14,6 +14,9 @@ DEFINE_double(obstacle_msg_delay_threshold, 0.2,
               "obstacle msg delay threshold, unit: s.");
 DEFINE_bool(test_condition_flg, false, "test condition or not .");
 DEFINE_double(longitudinal_distance_buffer_for_test, 0.0, "lon test buffer");
+DEFINE_double(aes_lon_distance_buffer_for_test, 0.0, "aes lon test buffer");
+DEFINE_double(aes_lat_distance_buffer_for_test, 0.0, "aes lat test buffer");
+DEFINE_bool(aes_active_trigger_from_aeb, true, "aes active trigger from aeb");
 DEFINE_bool(allow_steering, false, "allow_steering");
 DEFINE_bool(locp_test, false, "locp test");
 DEFINE_double(intervention_direction_for_test, -1, "locp state machine");

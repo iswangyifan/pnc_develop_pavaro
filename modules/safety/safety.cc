@@ -69,7 +69,7 @@ bool Safety::Process(const LocalView& local_view,
 
   // pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   // pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-  if (!(FLAGS_enable_eaes_safety && FLAGS_longitudinal_distance_buffer_for_test >= 5)){
+  if (!(FLAGS_enable_eaes_safety && FLAGS_aes_lon_distance_buffer_for_test >= 5)){
     if (!IsHNPStatusReady()) {
       AINFO << "HNP status not ready !";
       safety->set_risk_level(pnc::SafetyOutput::NO_RISK);

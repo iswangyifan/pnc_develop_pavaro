@@ -15,223 +15,304 @@
 namespace deepway {
 namespace safety {
 
+void MotionPlanner::Init(const SafetyConfig& config) {
+    config_ = config;
+}
+  
+float MotionPlanner::Poly(float t, const float p[6]) {
+    return ((((p[5]*t + p[4])*t + p[3])*t + p[2])*t + p[1])*t + p[0];
+}
+float MotionPlanner::PolyDerivative(float t, const float p[6]) {
+    return (((5*p[5]*t + 4*p[4])*t + 3*p[3])*t + 2*p[2])*t + p[1];
+}
+
 void MotionPlanner::ThreatAssessment(AES_ObjElement_T& obj,
                                      float host_speed_mps, float host_length,
                                      float host_width, float lat_bias_dist,
                                      float lat_steer_time) {
+  // ---------- 常量 ----------
+  const float kFrontTargetRelVelUpThred   = -22.2f;
+  const float kRearTargetRelVelUpThred    = 16.67f;
+  const float kRearRangeCloseHost         = -10.0f;
+  const float kRearTargetLowRelvelSafeRng = -15.0f;
+  const float kRearTargetStationaryBuffer = -4.0f;
+  const float kTargetCutinRearBuffer      = -4.0f;
+  const float kTargetInZoneSideBuffer     = 0.5f;
+  const float kEstimatedHostBrakeAccel    = 5.0f;
+  const float kEstimatedInAvoidPathTargetBrakeAccel = 3.0f;
+  // ---------- 变量 ----------
+  const float host_cv_dist = host_speed_mps * lat_steer_time;
 
-  const float front_target_relvel_upthred = -22.2f;  
-  const float rear_target_relvel_upthred = 16.67f;  
-  const float rear_range_close_host = -10.0f; 
-  const float rear_target_low_relvel_safe_range = -15.0f; 
-  const float rear_target_stationary_buffer = -4.0f; 
-  const float target_cutin_rear_buffer = -4.0f;
-  const float target_in_zone_side_buffer = 0.5f;
-  const float estimated_host_brake_accel = 5.0f;
-  const float estimated_in_avoid_path_target_brake_accel = 3.0f;
-
-  float host_cv_dist =
-      host_speed_mps * lat_steer_time;
-
-  // ---- Scenario: CutInOut and target is within the buffer zone behind the host ----
+  // ---------- CutInOut 尾部缓冲区检查 ----------
   if (obj.SceneType == AES_SceneType::kCutInOut &&
-      obj.Box_RightTop_LongDist > -host_length + target_cutin_rear_buffer) {
-    bool overlap_left =
-        (lat_bias_dist >= 0 &&
-         ((0 <= obj.Box_RightTop_LatDist &&
-           obj.Box_RightTop_LatDist <= lat_bias_dist + 0.5f * host_width +
-                                           target_in_zone_side_buffer) ||
-          (0 <= obj.Box_LeftBottom_LatDist &&
-           obj.Box_LeftBottom_LatDist <= lat_bias_dist + 0.5f * host_width +
-                                             target_in_zone_side_buffer)));
-    bool overlap_right =
-        (lat_bias_dist < 0 &&
-         ((lat_bias_dist - 0.5f * host_width - target_in_zone_side_buffer <=
-               obj.Box_LeftBottom_LatDist &&
-           obj.Box_LeftBottom_LatDist <= 0) ||
-          (lat_bias_dist - 0.5f * host_width - target_in_zone_side_buffer <=
-               obj.Box_RightTop_LatDist &&
-           obj.Box_RightTop_LatDist <= 0)));
-    if (overlap_left || overlap_right) {
-      obj.TaFailCheck = 11; 
+    obj.Box_RightTop_LongDist > -host_length + kTargetCutinRearBuffer) {
+    const float half_width = 0.5f * host_width;
+    auto in_range_left = [&](float y) {
+        return y >= 0 && y <= lat_bias_dist + half_width + kTargetInZoneSideBuffer;
+    };
+    auto in_range_right = [&](float y) {
+        return y >= lat_bias_dist - half_width - kTargetInZoneSideBuffer && y <= 0;
+    };
+
+    bool overlap = false;
+    if (lat_bias_dist >= 0) {
+      overlap = in_range_left(obj.Box_RightTop_LatDist) ||
+                in_range_left(obj.Box_LeftBottom_LatDist);
+    } else {
+      overlap = in_range_right(obj.Box_LeftBottom_LatDist) ||
+                in_range_right(obj.Box_RightTop_LatDist);
+    }
+    if (overlap) {
+      obj.TaFailCheck = 11;
       return;
     }
   }
 
-  // ---- Determine whether the target is within the planned evasive path region ----
-  bool in_avoid_path = false;
-  if ((obj.SceneType == AES_SceneType::kStationary ||
-       obj.SceneType == AES_SceneType::kSameDirection ||
-       obj.SceneType == AES_SceneType::kOncoming) &&
-      ((lat_bias_dist - 0.5f * host_width - target_in_zone_side_buffer <=
-            obj.Box_RightTop_LatDist &&
-        obj.Box_RightTop_LatDist <=
-            lat_bias_dist + 0.5f * host_width + target_in_zone_side_buffer) ||
-       (lat_bias_dist - 0.5f * host_width - target_in_zone_side_buffer <=
-            obj.Box_LeftBottom_LatDist &&
-        obj.Box_LeftBottom_LatDist <=
-            lat_bias_dist + 0.5f * host_width + target_in_zone_side_buffer))) {
-    in_avoid_path = true;
-  }
+  // ---------- 是否在规划的避让路径横向范围内 ----------
+  const float half_w = 0.5f * host_width;
+  const float lo = lat_bias_dist - half_w - kTargetInZoneSideBuffer;
+  const float hi = lat_bias_dist + half_w + kTargetInZoneSideBuffer;
+  const bool in_avoid_path =
+      (obj.SceneType == AES_SceneType::kStationary ||
+        obj.SceneType == AES_SceneType::kSameDirection ||
+        obj.SceneType == AES_SceneType::kOncoming) &&
+      ((obj.Box_RightTop_LatDist >= lo && obj.Box_RightTop_LatDist <= hi) ||
+        (obj.Box_LeftBottom_LatDist >= lo && obj.Box_LeftBottom_LatDist <= hi));
 
   if (!in_avoid_path) {
     obj.TaFailCheck = 0;
     return;
   }
 
-  // ---- Handle separately according to scene type ----
+  // ---------- 按场景分发 ----------
   if (obj.SceneType == AES_SceneType::kStationary) {
-    if ((obj.Box_RightTop_LongDist >=
-             -host_length + rear_target_stationary_buffer &&
-         obj.Box_RightTop_LongDist <= 0) ||
-        (obj.Box_LeftBottom_LongDist >=
-             -host_length + rear_target_stationary_buffer &&
-         obj.Box_LeftBottom_LongDist <= 0)) {
-      obj.TaFailCheck = 12;
-      return;
-    }
-    if (obj.Box_LeftBottom_LongDist > 0 &&
-        (obj.Box_LeftBottom_LongDist <= host_cv_dist ||
-         ((host_speed_mps * host_speed_mps / (2 * estimated_host_brake_accel) +
-           host_cv_dist) >= obj.Box_LeftBottom_LongDist))) {
-      float width =
-          fabsf(obj.Box_RightTop_LatDist - obj.Box_LeftBottom_LatDist);
-      obj.TaFailCheck = (width > 1.5f) ? 1 : 2; 
-      return;
-    }
-    obj.TaFailCheck = 0;
-    return;
+    CheckStationary(obj, host_speed_mps, host_length,
+                    kRearTargetStationaryBuffer, host_cv_dist,
+                    kEstimatedHostBrakeAccel);
   } else if (obj.SceneType == AES_SceneType::kOncoming) {
     obj.TaFailCheck = 3;
+  } else {
+    // SameDirection / CutInOut（未在 CutInOut 分支被捕获时）
+    CheckSameDirectionOrCutIn(obj, host_speed_mps, host_length,
+                              host_cv_dist, lat_steer_time,
+                              kEstimatedHostBrakeAccel,
+                              kEstimatedInAvoidPathTargetBrakeAccel,
+                              kRearRangeCloseHost,
+                              kRearTargetLowRelvelSafeRng,
+                              kRearTargetRelVelUpThred,
+                              kFrontTargetRelVelUpThred);
+  }
+}
+
+// ================== 辅助函数实现 ==================
+
+void MotionPlanner::CheckStationary(AES_ObjElement_T& obj,
+                                    float host_speed_mps, float host_length,
+                                    float rear_buffer, float host_cv_dist,
+                                    float host_brake_accel) {
+  // 在后方缓冲区且纵向重叠主机
+  if ((obj.Box_RightTop_LongDist >= -host_length + rear_buffer &&
+                obj.Box_RightTop_LongDist <= 0) ||
+              (obj.Box_LeftBottom_LongDist >= -host_length + rear_buffer &&
+                obj.Box_LeftBottom_LongDist <= 0)) {
+    obj.TaFailCheck = 12;
     return;
-  } else { 
-    bool is_fast_vehicle = (obj.Type == AES_TargetType::kCar ||
-                            obj.Type == AES_TargetType::kTricycle ||
-                            obj.Type == AES_TargetType::kRoadBlock ||
-                            obj.Type == AES_TargetType::kMotorcycle);
+  }
 
-    // Case 1: Target behind the host's rear bumper and is a fast vehicle
-    if (obj.Box_RightTop_LongDist <= -host_length && is_fast_vehicle) {
-      if (obj.VelX_Rel_mps > 0.001f) {
-        float dist_after_steer = obj.VelX_Abs_mps * lat_steer_time -
-                                 host_cv_dist + obj.Box_RightTop_LongDist +
-                                 host_length;
-        float ttc_temp = math_utils_.SafeDivision(
-            fabsf(dist_after_steer), fabsf(obj.VelX_Rel_mps), 100.0f);
-        if (dist_after_steer >= rear_range_close_host || ttc_temp < 2.5f) {
-          obj.TaFailCheck = 4;
-          return;
-        }
-      } else if (obj.VelX_Rel_mps < 0.001f &&
-                 obj.Box_RightTop_LongDist >
-                     -host_length + rear_target_low_relvel_safe_range) {
-        obj.TaFailCheck = 4;
-        return;
-      } else if (obj.VelX_Rel_mps > rear_target_relvel_upthred) {
-        obj.TaFailCheck = 4;
-        return;
-      }
+  // 前方且在转向距离内或制动距离内
+  if (obj.Box_LeftBottom_LongDist > 0 &&
+        (obj.Box_LeftBottom_LongDist <= host_cv_dist ||
+          (host_speed_mps * host_speed_mps / (2.0f * host_brake_accel) + host_cv_dist)
+              >= obj.Box_LeftBottom_LongDist)) {
+    float width = fabsf(obj.Box_RightTop_LatDist - obj.Box_LeftBottom_LatDist);
+    obj.TaFailCheck = (width > 1.5f) ? 1 : 2;
+    return;
+  }
+
+  obj.TaFailCheck = 0;
+}
+
+void MotionPlanner::CheckSameDirectionOrCutIn(
+        AES_ObjElement_T& obj,
+        float host_speed_mps, float host_length,
+        float host_cv_dist, float lat_steer_time,
+        float host_brake_accel, float target_brake_accel,
+        float rear_range_close, float rear_low_relvel_safe,
+        float rear_relvel_up_thred, float front_relvel_up_thred) {
+
+  auto is_fast_vehicle = [&]() {
+    return obj.Type == AES_TargetType::kCar ||
+            obj.Type == AES_TargetType::kTricycle ||
+            obj.Type == AES_TargetType::kRoadBlock ||
+            obj.Type == AES_TargetType::kMotorcycle;
+  };
+
+  // Case 1: 后方快速车辆（完全在车后）
+  if (obj.Box_RightTop_LongDist <= -host_length && is_fast_vehicle()) {
+    if (CheckRearFastVehicle(obj, host_speed_mps, host_length,
+                              lat_steer_time, host_cv_dist,
+                              rear_range_close, rear_low_relvel_safe,
+                              rear_relvel_up_thred)) {
+      return;
     }
+  }
 
-    // Case 2: Target within 20m behind the host with deceleration greater than 2 m/s²
-    if (((obj.Box_RightTop_LongDist < -host_length &&
-          obj.Box_RightTop_LongDist >= -20.0f && obj.AccelX_Abs_mps2 < -2.0f) ||
-         (obj.Box_LeftBottom_LongDist > 0 && obj.AccelX_Abs_mps2 < -2.0f)) &&
-        is_fast_vehicle) {
+  // Case 2: 后方 20m 内快速减速或前方快速减速
+  if (CheckFastDeceleration(obj, host_length, is_fast_vehicle())) {
+    obj.TaFailCheck = 4;
+    return;
+  }
+
+  // Case 3: 纵向与自车重叠
+  if ((-host_length <= obj.Box_RightTop_LongDist && obj.Box_RightTop_LongDist <= 0) ||
+      (-host_length <= obj.Box_LeftBottom_LongDist && obj.Box_LeftBottom_LongDist <= 0)) {
+    obj.TaFailCheck = 5;
+    return;
+  }
+
+  // Case 4: 前方目标相对速度过快
+  if (obj.Box_LeftBottom_LongDist > 0 &&
+      obj.VelX_Rel_mps < front_relvel_up_thred) {
+    obj.TaFailCheck = 6;
+    return;
+  }
+
+  // Case 5: 前方目标在转向距离内
+  if (obj.Box_LeftBottom_LongDist > 0 &&
+      obj.Box_LeftBottom_LongDist <= host_cv_dist) {
+    if (CheckFrontWithinSteerDist(obj, host_speed_mps,
+                                  host_cv_dist, lat_steer_time,
+                                  host_brake_accel, target_brake_accel)) {
+      return;
+    }
+  }
+
+  // Case 6: 前方目标超出转向距离，但制动后可能碰撞
+  if (obj.Box_LeftBottom_LongDist > host_cv_dist) {
+      CheckFrontBeyondSteerDist(obj, host_speed_mps,
+                                host_cv_dist, lat_steer_time,
+                                host_brake_accel);
+    return; // 此分支要么设置10，要么0，已经处理完
+  }
+
+  obj.TaFailCheck = 0;
+}
+
+bool MotionPlanner::CheckRearFastVehicle(
+    AES_ObjElement_T& obj,
+    float host_speed_mps, float host_length,
+    float lat_steer_time, float host_cv_dist,
+    float rear_range_close, float rear_low_relvel_safe,
+    float rear_relvel_up_thred) {
+
+  (void)host_speed_mps;
+  if (obj.VelX_Rel_mps > 0.001f) {
+    float dist_after_steer = obj.VelX_Abs_mps * lat_steer_time -
+                              host_cv_dist + obj.Box_RightTop_LongDist +
+                              host_length;
+    float ttc_temp = math_utils_.SafeDivision(
+        fabsf(dist_after_steer), fabsf(obj.VelX_Rel_mps), 100.0f);
+    if (dist_after_steer >= rear_range_close || ttc_temp < 2.5f) {
       obj.TaFailCheck = 4;
-      return;
+      return true;
     }
+  } else if (obj.VelX_Rel_mps < 0.001f &&
+              obj.Box_RightTop_LongDist > -host_length + rear_low_relvel_safe) {
+    obj.TaFailCheck = 4;
+    return true;
+  } else if (obj.VelX_Rel_mps > rear_relvel_up_thred) {
+    obj.TaFailCheck = 4;
+    return true;
+  }
+  return false;
+}
 
-    // Case 3: Target longitudinally overlaps with host (within host length range)
-    if ((-host_length <= obj.Box_RightTop_LongDist &&
-         obj.Box_RightTop_LongDist <= 0) ||
-        (-host_length <= obj.Box_LeftBottom_LongDist &&
-         obj.Box_LeftBottom_LongDist <= 0)) {
-      obj.TaFailCheck = 5;
-      return;
+bool MotionPlanner::CheckFastDeceleration(const AES_ObjElement_T& obj,
+                                         float host_length, bool is_fast) {
+  if (!is_fast) return false;
+  return (obj.Box_RightTop_LongDist < -host_length &&
+          obj.Box_RightTop_LongDist >= -20.0f &&
+          obj.AccelX_Abs_mps2 < -2.0f) ||
+          (obj.Box_LeftBottom_LongDist > 0.0f &&
+          obj.Box_LeftBottom_LongDist <= 30.0f &&
+          obj.AccelX_Abs_mps2 < -2.0f);
+}
+
+bool MotionPlanner::CheckFrontWithinSteerDist(
+    AES_ObjElement_T& obj,
+    float host_speed_mps,
+    float host_cv_dist, float lat_steer_time,
+    float host_brake_accel, float target_brake_accel) {
+
+  // 先尝试目标减速场景
+  float obj_max_decel_time = std::min(
+      obj.VelX_Abs_mps / target_brake_accel, lat_steer_time);
+  float dist_diff = host_cv_dist -
+      (obj.VelX_Abs_mps * obj_max_decel_time -
+        0.5f * target_brake_accel * obj_max_decel_time * obj_max_decel_time);
+
+  if (dist_diff >= obj.Box_LeftBottom_LongDist) {
+    float width = fabsf(obj.Box_RightTop_LatDist - obj.Box_LeftBottom_LatDist);
+    // 根据目标类型和宽度设置 fail code
+    if (obj.Type == AES_TargetType::kCar ||
+                          (width > 1.5f && (obj.Type == AES_TargetType::kTricycle ||
+                          obj.Type == AES_TargetType::kBicycle))) {
+      obj.TaFailCheck = 7;
+    } else {
+      obj.TaFailCheck = 11;
     }
+    return true;
+  }
 
-    // Case 4: Leading target relative speed below -80 km/h (fast approaching)
-    if (obj.Box_LeftBottom_LongDist > 0 &&
-        obj.VelX_Rel_mps < front_target_relvel_upthred) {
-      obj.TaFailCheck = 6;
-      return;
+  // 否则考虑自车制动
+  float host_brake_dist = host_speed_mps * host_speed_mps / (2.0f * host_brake_accel);
+  float host_brake_time = host_speed_mps / host_brake_accel;
+  float obj_predict_dist = obj.VelX_Abs_mps * (lat_steer_time + host_brake_time) -
+          0.5f * target_brake_accel *
+          (lat_steer_time + host_brake_time) *
+          (lat_steer_time + host_brake_time);
+
+  if (host_brake_dist + host_cv_dist - obj_predict_dist >= obj.Box_LeftBottom_LongDist) {
+    float width = fabsf(obj.Box_RightTop_LatDist - obj.Box_LeftBottom_LatDist);
+    if (obj.Type == AES_TargetType::kCar ||
+        (width > 1.5f && (obj.Type == AES_TargetType::kTricycle ||
+                          obj.Type == AES_TargetType::kBicycle))) {
+        obj.TaFailCheck = 8;
+    } else {
+        obj.TaFailCheck = 9;
     }
+    return true;
+  }
 
-    // Case 5: Target ahead of host and within steering distance range
-    if (obj.Box_LeftBottom_LongDist > 0 &&
-        obj.Box_LeftBottom_LongDist <= host_cv_dist) {
-      float obj_max_decel_time = std::min(
-          obj.VelX_Abs_mps / estimated_in_avoid_path_target_brake_accel,
-          lat_steer_time);
-      float dist_diff =
-          host_cv_dist - (obj.VelX_Abs_mps * obj_max_decel_time -
-                          0.5f * estimated_in_avoid_path_target_brake_accel *
-                              obj_max_decel_time * obj_max_decel_time);
-      if (dist_diff >= obj.Box_LeftBottom_LongDist) {
-        float width =
-            fabsf(obj.Box_RightTop_LatDist - obj.Box_LeftBottom_LatDist);
-        if (obj.Type == AES_TargetType::kCar ||
-            (width > 1.5f && (obj.Type == AES_TargetType::kTricycle ||
-                              obj.Type == AES_TargetType::kBicycle))) {
-          obj.TaFailCheck = 7;
-        } else {
-          obj.TaFailCheck = 11;
-        }
-        return;
-      } else {
-        float host_brake_dist = host_speed_mps * host_speed_mps /
-                                (2.0f * estimated_host_brake_accel);
-        float host_brake_time = host_speed_mps / estimated_host_brake_accel;
-        float obj_predict_dist =
-            obj.VelX_Abs_mps * (lat_steer_time + host_brake_time) -
-            0.5f * estimated_in_avoid_path_target_brake_accel *
-                (lat_steer_time + host_brake_time) *
-                (lat_steer_time + host_brake_time);
-        if (host_brake_dist + host_cv_dist - obj_predict_dist >=
-            obj.Box_LeftBottom_LongDist) {
-          float width =
-              fabsf(obj.Box_RightTop_LatDist - obj.Box_LeftBottom_LatDist);
-          if (obj.Type == AES_TargetType::kCar ||
-              (width > 1.5f && (obj.Type == AES_TargetType::kTricycle ||
-                                obj.Type == AES_TargetType::kBicycle))) {
-            obj.TaFailCheck = 8;
-          } else {
-            obj.TaFailCheck = 9;
-          }
-          return;
-        }
-      }
-    }
+  return false; // 两种假设下均不碰撞，继续后续检查
+}
 
-    // Case 6: Target is farther ahead after steering completes
-    if (obj.Box_LeftBottom_LongDist > host_cv_dist) {
-      float host_brake_dist =
-          host_speed_mps * host_speed_mps / (2.0f * estimated_host_brake_accel);
-      float host_brake_time = host_speed_mps / estimated_host_brake_accel;
-      float obj_predict_dist =
-          obj.VelX_Abs_mps * (lat_steer_time + host_brake_time) +
+void MotionPlanner::CheckFrontBeyondSteerDist(
+    AES_ObjElement_T& obj,
+    float host_speed_mps,
+    float host_cv_dist, float lat_steer_time,
+    float host_brake_accel) {
+
+  float host_brake_dist = host_speed_mps * host_speed_mps / (2.0f * host_brake_accel);
+  float host_brake_time = host_speed_mps / host_brake_accel;
+  float obj_predict_dist = obj.VelX_Abs_mps * (lat_steer_time + host_brake_time) +
           0.5f * obj.AccelX_Abs_mps2 * (lat_steer_time + host_brake_time) *
-              (lat_steer_time + host_brake_time);
-      if (host_brake_dist + host_cv_dist - obj_predict_dist >=
-          obj.Box_LeftBottom_LongDist) {
-        obj.TaFailCheck = 10;
-        return;
-      }
-    }
+          (lat_steer_time + host_brake_time);
 
-    obj.TaFailCheck = 0; 
+  if (host_brake_dist + host_cv_dist - obj_predict_dist >= obj.Box_LeftBottom_LongDist) {
+      obj.TaFailCheck = 10;
+  } else {
+      obj.TaFailCheck = 0;
   }
 }
 
 bool MotionPlanner::CheckCollision(
-    uint16_t num_points, float task_period_s,
-    float lat_dist_to_lane, 
-    float cv_time, const AES_LineElement_T& lane_marker,
-    const float link_poly[6], float host_speed_mps, float host_distance_to_fb,
+    uint16_t num_points, float task_period_s, float transition_time, float cv_time, 
+    const AES_LineElement_T& lane_marker, const float link_poly[6], 
+    float end_state_lat_offset, float host_speed_mps, float host_distance_to_fb,
     float host_length, float host_width, const AES_ObjElement_T& target_info,
     float safety_x, float safety_y) {
-
+  (void)cv_time;
   // ================= 1. 计算当前（t=0）主车初始位姿（在世界车道坐标系下） =================
   // 车道中心线模型：y = A0 + A1*x + A2*x^2 + A3*x^3
   // 当前主车在车道线上的投影 x=0，横向偏移 l0 = -A0（与 Plan 函数中 l0 的定义一致）
@@ -248,43 +329,67 @@ bool MotionPlanner::CheckCollision(
   // 目标左下角点（Box_LeftBottom）
   float obj_lb0_x = 0.0f + target_info.Box_LeftBottom_LongDist * cos_h0
                     - target_info.Box_LeftBottom_LatDist * sin_h0;
-  float obj_lb0_y = lat_dist_to_lane + target_info.Box_LeftBottom_LongDist * sin_h0
+  float obj_lb0_y = -lane_marker.A0 + target_info.Box_LeftBottom_LongDist * sin_h0
                     + target_info.Box_LeftBottom_LatDist * cos_h0;
 
   // 目标右上角点（Box_RightTop）
   float obj_rt0_x = 0.0f + target_info.Box_RightTop_LongDist * cos_h0
                     - target_info.Box_RightTop_LatDist * sin_h0;
-  float obj_rt0_y = lat_dist_to_lane + target_info.Box_RightTop_LongDist * sin_h0
+  float obj_rt0_y = -lane_marker.A0 + target_info.Box_RightTop_LongDist * sin_h0
                     + target_info.Box_RightTop_LatDist * cos_h0;
+  // ADEBUG << "eAES CheckCollision: host_heading0=" << host_heading0 * RAD_TO_DEG_F << " deg" 
+  //       << " , cos_h0=" << cos_h0
+  //       << " , sin_h0=" << sin_h0 
+  //       << " , obj_lb0_x=" << obj_lb0_x
+  //       << " , obj_lb0_y=" << obj_lb0_y 
+  //       << " , obj_rt0_x=" << obj_rt0_x
+  //       << " , obj_rt0_y=" << obj_rt0_y;
 
   // ================= 3. 逐时间步检测 =================
   for (uint16_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
+    // ADEBUG << "eAES CheckCollision: dt=" << dt;
 
     // --- 3.1 计算未来主车在世界系下的位置和航向 ---
-    float host_x = host_speed_mps * (cv_time + dt);
-    float host_y =
-        ((((link_poly[5] * dt + link_poly[4]) * dt + link_poly[3]) * dt +
-          link_poly[2]) * dt + link_poly[1]) * dt +
-        link_poly[0] +
-        ((lane_marker.A3 * host_x + lane_marker.A2) * host_x + lane_marker.A1) * host_x;
+    float host_x = host_speed_mps * dt;
+    float lateral_offset = -lane_marker.A0 + MotionPlanner::Poly(dt, link_poly);
+    if (dt > transition_time) {
+        lateral_offset = end_state_lat_offset;
+    }
 
-    float host_dy =
-        (((5 * link_poly[5] * dt + 4 * link_poly[4]) * dt + 3 * link_poly[3]) * dt +
-         2 * link_poly[2]) * dt + link_poly[1];
+    float host_y = lateral_offset + ((lane_marker.A3 * host_x + lane_marker.A2) * host_x + lane_marker.A1) * host_x;
+    
+    // 航向计算也需对应调整
+    float host_dy = MotionPlanner::PolyDerivative(dt, link_poly);
+    if (dt > transition_time) {
+      host_dy = 0.0f;   // 转向完成后横向速度归零
+    }
+
     float host_heading =
-        host_dy / std::max(0.0078125f, host_speed_mps) +
+        atanf(host_dy / std::max(0.0078125f, host_speed_mps)) +
         (2 * lane_marker.A2 * host_x + 3 * lane_marker.A3 * host_x * host_x);
+    if (dt > transition_time) {
+        host_heading = atanf(lane_marker.A1 + 2.0f * lane_marker.A2 * host_x 
+                         + 3.0f * lane_marker.A3 * host_x * host_x);
+    }
+
     float cos_h = cosf(host_heading), sin_h = sinf(host_heading);
+
+    // ADEBUG << "eAES CheckCollision: host_x=" << host_x
+    //     << " , host_y=" << host_y 
+    //     << " , host_dy=" << host_dy
+    //     << " , host_heading=" << host_heading * RAD_TO_DEG_F << " deg" 
+    //     << " , cos_h=" << cos_h
+    //     << " , sin_h=" << sin_h;
 
     // --- 3.2 计算目标未来的世界位移（世界坐标系下） ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
-      float t_total = cv_time + dt;
-      target_dx = target_info.VelX_Abs_mps * t_total +
-                  0.5f * target_info.AccelX_Abs_mps2 * t_total * t_total;
-      target_dy = target_info.VelY_Abs_mps * t_total +
-                  0.5f * target_info.AccelY_Abs_mps2 * t_total * t_total;
+      target_dx = target_info.VelX_Abs_mps * dt +
+                  0.5f * target_info.AccelX_Abs_mps2 * dt * dt;
+      // target_dy = target_info.VelY_Abs_mps * dt +
+      //             0.5f * target_info.AccelY_Abs_mps2 * dt * dt;
+      target_dy = target_info.VelY_Abs_mps * dt;
     }
 
     // --- 3.3 目标角点未来世界坐标 = 初始世界坐标 + 未来位移 ---
@@ -292,6 +397,13 @@ bool MotionPlanner::CheckCollision(
     float obj_lb_future_y = obj_lb0_y + target_dy;
     float obj_rt_future_x = obj_rt0_x + target_dx;
     float obj_rt_future_y = obj_rt0_y + target_dy;
+
+    // ADEBUG << "eAES CheckCollision: target_dx=" << target_dx
+    //        << " , target_dy=" << target_dy
+    //        << " , obj_lb_future_x=" << obj_lb_future_x 
+    //        << " , obj_lb_future_y=" << obj_lb_future_y
+    //        << " , obj_rt_future_x=" << obj_rt_future_x 
+    //        << " , obj_rt_future_y=" << obj_rt_future_y;
 
     // --- 3.4 将目标未来世界坐标转换到未来主车车体坐标系 ---
     // 未来主车原点在世界系下为 (host_x, host_y)，航向 host_heading
@@ -308,131 +420,110 @@ bool MotionPlanner::CheckCollision(
     float target_rt_x_body =  dx_rt * cos_h + dy_rt * sin_h;
     float target_rt_y_body = -dx_rt * sin_h + dy_rt * cos_h;
 
-    // --- 3.5 应用安全裕度，得到扩展后的目标矩形（在车体坐标系下）---
-    float lb_x = target_lb_x_body - safety_x;
-    float lb_y = target_lb_y_body - safety_y;
-    float rt_x = target_rt_x_body + safety_x;
-    float rt_y = target_rt_y_body + safety_y;
+    // ADEBUG << "eAES CheckCollision: dx_lb=" << dx_lb
+    //        << " , dy_lb=" << dy_lb
+    //        << " , dx_rt=" << dx_rt 
+    //        << " , dy_rt=" << dy_rt
+    //        << " , target_lb_x_body=" << target_lb_x_body 
+    //        << " , target_lb_y_body=" << target_lb_y_body
+    //        << " , target_rt_x_body=" << target_rt_x_body 
+    //        << " , target_rt_y_body=" << target_rt_y_body;
 
-    float xmin = std::min(lb_x, rt_x);
-    float xmax = std::max(lb_x, rt_x);
-    float ymin = std::min(lb_y, rt_y);
-    float ymax = std::max(lb_y, rt_y);
-    float target_rect[8] = {xmin, ymax, xmax, ymax, xmin, ymin, xmax, ymin};
+    // 3.5 应用安全裕度（修正版）
+    // 先计算原始横向范围（忽略角点顺序）
+    float y_min_raw = std::min(target_lb_y_body, target_rt_y_body);
+    float y_max_raw = std::max(target_lb_y_body, target_rt_y_body);
 
-    // --- 3.6 构建未来主车矩形（在车体坐标系下）---
-    // 主车车体系原点通常在后轴中心，本代码使用 distance_to_fb 作为前向参考点
-    // 角点顺序: FL, FR, RL, RR
-    float fl_x_body = host_distance_to_fb;
-    float fl_y_body = 0.5f * host_width;
-    float fr_x_body = host_distance_to_fb;
-    float fr_y_body = -0.5f * host_width;
-    float rl_x_body = host_distance_to_fb - host_length;
-    float rl_y_body = 0.5f * host_width;
-    float rr_x_body = host_distance_to_fb - host_length;
-    float rr_y_body = -0.5f * host_width;
-    float host_rect[8] = {fl_x_body, fl_y_body, fr_x_body, fr_y_body,
-                          rl_x_body, rl_y_body, rr_x_body, rr_y_body};
-
-    // ADEBUG << "eAES CheckCollision: dt=" << dt
-    //        << " , host_rect_fl=(" << fl_x_body << "," << fl_y_body << ")"
-    //        << " , fr=(" << fr_x_body << "," << fr_y_body << ")"
-    //        << " , rl=(" << rl_x_body << "," << rl_y_body << ")"
-    //        << " , rr=(" << rr_x_body << "," << rr_y_body << ")";
-    // ADEBUG << "eAES CheckCollision: target_dx=" << target_dx
-    //        << " , target_dy=" << target_dy
-    //        << " , target_rect= xmin=" << xmin << " ymax=" << ymax
-    //        << " xmax=" << xmax << " ymin=" << ymin;
-    if (RectCollisionDetector::IsRectOverlap(host_rect, target_rect)) {
-      return false;
+    // 根据目标位置决定扩展方向
+    float y_min, y_max;
+    if (y_max_raw < 0) {
+        // 目标完全在右侧（y为负），应整体向右移动（更负）
+        y_min = y_min_raw - safety_y;
+        y_max = y_max_raw - safety_y;
+    } else if (y_min_raw > 0) {
+        // 目标完全在左侧（y为正），应整体向左移动（更正）
+        y_min = y_min_raw + safety_y;
+        y_max = y_max_raw + safety_y;
+    } else {
+        // 目标跨越自车中心线，向两侧扩展
+        y_min = y_min_raw - safety_y;
+        y_max = y_max_raw + safety_y;
     }
+
+    // x方向统一向外扩展（目标在前方或后方都适用）
+    float x_min_raw = std::min(target_lb_x_body, target_rt_x_body);
+    float x_max_raw = std::max(target_lb_x_body, target_rt_x_body);
+    float x_min = x_min_raw - safety_x;
+    float x_max = x_max_raw + safety_x;
+
+    // ADEBUG << "eAES CheckCollision: obj_x=[" << x_min << ", " << x_max
+//                 << "], obj_y=[" << y_min << ", " << y_max << "]";
+
+    // --- 3.6 构建未来主车边界并检测重叠 ---
+    // 主车在车体坐标系下的边界（后轴中心为原点）
+    float host_x_min = host_distance_to_fb - host_length;
+    float host_x_max = host_distance_to_fb;
+    float host_y_min = -0.5f * host_width;
+    float host_y_max =  0.5f * host_width;
+
+    // ADEBUG << "eAES CheckCollision: host_x=[" << host_x_min << ", " << host_x_max
+    //       << "], host_y=[" << host_y_min << ", " << host_y_max << "]";
+
+    // 目标边界已由 xmin, xmax, ymin, ymax 给出，直接比较
+    bool overlap = !(host_x_max < x_min || host_x_min > x_max ||
+                    host_y_max < y_min || host_y_min > y_max);
+    if (overlap)return false;
   }
   return true;
 }
 
 void MotionPlanner::Plan(
     const AES_LineElement_T& lane_marker, float latdistlimit,
-    const CalibrationParams& cal, float host_speed_mps, float host_curve_rad,
+    float host_speed_mps, float host_curve_rad,
     float host_length, float host_width, float host_distance_to_fb,
     const AES_ObjElement_T& target_info, uint8_t direction_idx,
     AES_ObjElement_T* objects_info, uint8_t objects_num,
     const FreeSpacePoint* /*free_space_points*/, uint8_t /*fs_points_num*/,
     float task_period_s, float link_poly[6], bool& no_collision,
-    float& transition_time, float& end_state_lat_offset, float& base_ttc) {
+    float& transition_time, float& end_lat_offset_real, float& base_ttc) {
 
   no_collision = false;
   transition_time = 0.0f;
-  end_state_lat_offset = 0.0f;
   base_ttc = 0.0f;
+  float end_state_lat_offset = 0.0f;
+ 
   bool can_extend = true;// Flag indicating whether lateral bias can be further increased
 
-  // Pre-calculate target lateral movement distance (only valid for cross or oncoming scenarios)
-  float target_lat_move_dist = 0.0f;
-  if (target_info.SceneType == AES_SceneType::kCross ||
-      target_info.SceneType == AES_SceneType::kOncoming) {
-    if (target_info.Type == AES_TargetType::kPedestrian ||
-        target_info.Type == AES_TargetType::kBicycle) {
-      target_lat_move_dist = target_info.VelY_Abs_mps * target_info.TTC;
-    } else {
-      if (fabsf(target_info.AccelY_Abs_mps2) > 0.1f) {
-        target_lat_move_dist = target_info.VelY_Abs_mps * target_info.TTC +
-                               0.5f * target_info.AccelY_Abs_mps2 *
-                                   target_info.TTC * target_info.TTC;
-      } else {
-        target_lat_move_dist = target_info.VelY_Abs_mps * target_info.TTC;
-      }
-    }
-  }
 
   // Iterate over different lateral offsets
-  for (uint8_t i = 0; i <= cal.k_Num_LatBias; ++i) {
+  for (uint8_t i = 0; i <= static_cast<uint8_t>(config_.kaes_num_lat_bias()); ++i) {
     ADEBUG << "eAES Planner: i=" << i;
-    float lat_bias = cal.k_latBiasStep * i + cal.k_Min_LatBias;
+    float lat_bias = static_cast<float>(config_.kaes_lat_bias_step()) * i + static_cast<float>(config_.kaes_min_lat_bias());
 
     // Calculate final lateral offset relative to lane center based on steering direction
     if (direction_idx == 1) { 
-      if (target_info.SceneType == AES_SceneType::kCross) {
-        end_state_lat_offset =
-            -lane_marker.A0 +
-            1.25f * (target_info.Box_LeftBottom_LatDist + target_lat_move_dist +
-                     0.5f * host_width) +
-            lat_bias;
-      } else {
-        end_state_lat_offset =
-            -lane_marker.A0 + target_info.Box_LeftBottom_LatDist +
-            target_lat_move_dist + 0.5f * host_width + lat_bias;
-      }
-      if (end_state_lat_offset > latdistlimit) {
-      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset;
+        end_state_lat_offset = -lane_marker.A0 + lat_bias;
+      if (end_state_lat_offset  + lane_marker.A0 > latdistlimit) {
+      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
         break;
       }  // Exceeds limit, exit iteration
     } else { 
-      if (target_info.SceneType == AES_SceneType::kCross) {
-        end_state_lat_offset =
-            -lane_marker.A0 +
-            1.25f * (target_info.Box_RightTop_LatDist + target_lat_move_dist -
-                     0.5f * host_width) -
-            lat_bias;
-      } else {
-        end_state_lat_offset =
-            -lane_marker.A0 + target_info.Box_RightTop_LatDist -
-            0.5f * host_width + target_lat_move_dist - lat_bias;
-      }
-      if (end_state_lat_offset < latdistlimit) {
-      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset;
+        end_state_lat_offset = -lane_marker.A0 - lat_bias;
+      if (end_state_lat_offset  + lane_marker.A0 < latdistlimit) {
+      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
         break;
       }
     }
-    ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset;
+    ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
     // Exit early if offset is too large
-    if (fabsf(end_state_lat_offset + lane_marker.A0) - cal.k_Min_LatBias > 4.5f)
+    if (fabsf(end_state_lat_offset + lane_marker.A0) - static_cast<float>(config_.kaes_min_lat_bias()) > 4.5f)
       break;
-
+    end_lat_offset_real = end_state_lat_offset + lane_marker.A0;
     // Calculate transition time: T = sqrtf(5.773 * lateral_offset / max_lateral_accel)
     // Coefficient 5.773 ≈ 10/√3, derived from quintic polynomial boundary conditions
     transition_time =
         sqrtf(5.773f * fabsf(end_state_lat_offset + lane_marker.A0) /
-              cal.k_MaxLatAccel);
+              static_cast<float>(config_.kaes_max_lat_accel()));
     if (transition_time <= 0.0f) continue;
     ADEBUG << "eAES Planner: transition_time=" << transition_time;
     // ---------- Threat assessment stage ----------
@@ -444,8 +535,22 @@ void MotionPlanner::Plan(
                          host_width, end_state_lat_offset + lane_marker.A0,
                          transition_time);
         uint8_t fail = objects_info[idx].TaFailCheck;
-        ADEBUG << "eAES Planner: Obj_idx=" << idx;
-        ADEBUG << "eAES Planner: fail_num=" << fail;
+        // 0：无威胁（安全）
+        // 1：前方静止目标（大型/宽体）
+        // 2：前方静止目标（小型/窄体）
+        // 3：对向来车（Oncoming）
+        // 4：后方快速接近 或 快速减速（紧急追尾风险）
+        // 5：纵向与自车重叠（侧方盲区 / 并排）
+        // 6：前方目标相对速度过快
+        // 7：前方目标在转向距离内，目标减速不足（大型/宽体）
+        // 8：前方目标在转向距离内，需本车全力制动（大型/宽体）
+        // 9：前方目标在转向距离内，需本车全力制动（小型/窄体）
+        // 10：前方目标超出转向距离，制动后仍可能碰撞
+        // 11：Cut-In 尾部入侵 或 前方窄目标避让失败
+        // 12：后方静止目标入侵尾部缓冲区
+
+        ADEBUG << "eAES Planner: Obj_idx=" << idx
+               << " , TaFailCheck=" << fail;
         if (fail == 0) continue;
         if (!(fail == 2 || fail == 9 || fail == 10 || fail == 11)) {
           threat_extend = false;  // Dangerous and cannot extend
@@ -455,11 +560,10 @@ void MotionPlanner::Plan(
         }
       }
     }
-    ADEBUG << "eAES Planner: threat_fail=" << threat_fail;
-    ADEBUG << "eAES Planner: threat_extend=" << threat_extend;
+    ADEBUG << "eAES Planner: threat_fail=" << threat_fail
+           << " , threat_extend=" << threat_extend;
     if (!threat_fail && !threat_extend) break;  // Cannot continue increasing bias
-    if (!threat_fail && threat_extend)
-      continue;  // Current bias not usable, try larger bias
+    if (!threat_fail && threat_extend) continue;  // Current bias not usable, try larger bias
 
     //---------- Calculate quintic polynomial coefficients ----------
     float l0 = -lane_marker.A0;
@@ -486,44 +590,47 @@ void MotionPlanner::Plan(
                    math_utils_.SafeDivision(3.0f * dl0, T4, 0.0f) -
                    math_utils_.SafeDivision(ddl0, 2.0f * T3, 0.0f);
 
+    base_ttc = static_cast<float>(config_.kaes_ttc_ratio()) * transition_time;
+    float cv_time =
+        (target_info.TTC >= base_ttc) ? (target_info.TTC - base_ttc) : 0.0f;
+    // ADEBUG << "eAES Planner: cv_time=" << cv_time;
+
+    float check_duration = std::max(transition_time, target_info.TTC + 0.5f);
     uint16_t num_points =
-        static_cast<uint16_t>(roundf(transition_time / task_period_s));
-    if (num_points > 0) {
-      base_ttc = cal.k_TTC_Ratio * transition_time;
-      float cv_time =
-          (target_info.TTC >= base_ttc) ? (target_info.TTC - base_ttc) : 0.0f;
-      ADEBUG << "eAES Planner: cv_time=" << cv_time;
-      // Collision check with main target
-      no_collision = CheckCollision(
-          num_points, task_period_s, -lane_marker.A0, cv_time, lane_marker,
-          link_poly, host_speed_mps, host_distance_to_fb, host_length,
-          host_width, target_info, 0.0f, 0.0f);
-      ADEBUG << "eAES Planner: no_collision1= " << no_collision;
-      if (!no_collision) continue;
-      // Check all other obstacles
-      for (uint8_t idx = 0; idx < objects_num; ++idx) {
-        if (objects_info[idx].ID != 0 &&
-            objects_info[idx].ID != target_info.ID) {
-          float width = fabsf(objects_info[idx].Box_RightTop_LatDist -
-                              objects_info[idx].Box_LeftBottom_LatDist);
-          if (target_info.Type == AES_TargetType::kCar ||
-              target_info.Type == AES_TargetType::kMotorcycle ||
-              ((target_info.Type == AES_TargetType::kTricycle ||
-                target_info.Type == AES_TargetType::kBicycle) &&
-               width > 1.5f)) {
-            can_extend = false;
-          } else {
-            can_extend = true;
-          }
-          no_collision = CheckCollision(
-              num_points, task_period_s, -lane_marker.A0, cv_time, lane_marker,
-              link_poly, host_speed_mps, host_distance_to_fb, host_length,
-              host_width, objects_info[idx],
-              cal.kf32_AES_PP_ColCheckSafetyDis_x,
-              cal.kf32_AES_PP_ColCheckSafetyDis_y);
-          ADEBUG << "eAES Planner: no_collision2= " << no_collision;
-          if (!no_collision) break;
+        static_cast<uint16_t>(roundf(check_duration / task_period_s));
+
+    // Collision check with main target
+    no_collision = CheckCollision(
+        num_points, task_period_s, transition_time, cv_time, lane_marker,
+        link_poly, end_state_lat_offset, host_speed_mps, host_distance_to_fb, host_length,
+        host_width, target_info, 
+        static_cast<float>(config_.kaes_pp_col_check_safety_dis_x()), 
+        static_cast<float>(config_.kaes_pp_col_check_safety_dis_y()));
+    ADEBUG << "eAES Planner: no_collision1= " << no_collision;
+    if (!no_collision) continue;
+    // Check all other obstacles
+    for (uint8_t idx = 0; idx < objects_num; ++idx) {
+      if (objects_info[idx].ID != 0 &&
+          objects_info[idx].ID != target_info.ID) {
+        float width = fabsf(objects_info[idx].Box_RightTop_LatDist -
+                            objects_info[idx].Box_LeftBottom_LatDist);
+        if (target_info.Type == AES_TargetType::kCar ||
+            target_info.Type == AES_TargetType::kMotorcycle ||
+            ((target_info.Type == AES_TargetType::kTricycle ||
+              target_info.Type == AES_TargetType::kBicycle) &&
+              width > 1.5f)) {
+          can_extend = false;
+        } else {
+          can_extend = true;
         }
+        no_collision = CheckCollision(
+            num_points, task_period_s, transition_time, cv_time, lane_marker,
+            link_poly, end_state_lat_offset, host_speed_mps, host_distance_to_fb, host_length,
+            host_width, objects_info[idx],
+            static_cast<float>(config_.kaes_pp_col_check_safety_dis_x()),
+            static_cast<float>(config_.kaes_pp_col_check_safety_dis_y()));
+        ADEBUG << "eAES Planner: no_collision2= " << no_collision;
+        if (!no_collision) break;
       }
     }
 
@@ -532,7 +639,7 @@ void MotionPlanner::Plan(
       ADEBUG << "eAES Planner: dir=" << (direction_idx == 1 ? "LEFT" :
       "RIGHT")
           << ", T=" << transition_time
-          << ", end_offset=" << end_state_lat_offset
+          << ", end_offset=" << end_state_lat_offset + lane_marker.A0
           << ", base_TTC=" << base_ttc;
     }
 
