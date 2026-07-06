@@ -1,4 +1,4 @@
-cd  output/acu-linux-x86_64/pnc
+cd  output/acu-linux-x86_64/debug/pnc
 
 source setup.bash
 
