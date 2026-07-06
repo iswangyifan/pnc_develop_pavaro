@@ -192,7 +192,7 @@ bool DebugTool::Init(const std::string& mode) {
 
     v2v_trailer_sub_ =
         _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
-            "v2v/perception/em/inner/lidar_trailer_detection",
+            "/v2v/perception/em/inner/lidar_trailer_detection",
             std::bind(&DebugTool::V2VTrailerDetectionCallback, this,
                       std::placeholders::_1));
 
