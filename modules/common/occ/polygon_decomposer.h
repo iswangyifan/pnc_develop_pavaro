@@ -81,12 +81,14 @@ class PolygonDecomposer {
 
   void CollectLeafBoxes(
       Node* const node, 
-      std::vector<OBB>* const boxes);
+      std::vector<OBB>* const boxes,
+      const OccPolygon* const original_polygon = nullptr);
 
   void CollectLeafBoxes(
       const pnc::EmOccObstacle& occ_obstacle,
       Node* const node, 
-      std::vector<OBB>* const boxes);
+      std::vector<OBB>* const boxes,
+      const OccPolygon* const original_polygon = nullptr);
   
   bool CanMergeOBB(
       const OBB& a, const OBB& b);

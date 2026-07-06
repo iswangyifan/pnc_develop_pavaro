@@ -357,8 +357,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
   ADEBUG << "obs_sl_point.s(), init_s_frenet_point: " 
          << obs_sl_point.s() << ", " 
          << init_s_frenet_point;
-         
-  if (!obstacle.HasTrajectory() && obstacle.is_static() && !obstacle.is_lead_vehicle()) {
+
+  if (!obstacle.HasTrajectory() && obstacle.is_static() &&
+      !obstacle.is_lead_vehicle() && !obstacle.is_occ()) {
     ADEBUG << "obs: " << obstacle.id() << " does not has trajectory";
     if (obs_sl_point.s() < init_s_frenet_point ) {
       ADEBUG << "obstacle trajectory point is out of range";
@@ -505,7 +506,14 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
              << ", " << obs_trajectory_point.path_point().theta() * 57.3;
       // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
       // ADEBUG << "obs_box: " << obs_box.DebugString();
-      if (!CheckOverlap(match_point, obs_box)) {
+      if (obstacle.is_occ() &&
+          !obstacle.original_occ_polygon().outer().empty()) {
+        pnc::Polygon2d occ_polygon = GetOccPolygon(obstacle, obs_trajectory_point);
+        if (!CheckOccOverlap(match_point, occ_polygon)) {
+          ADEBUG << "obstacle trajectory point is out of range";
+          continue;
+        }
+      } else if (!CheckOverlap(match_point, obs_box)) {
         ADEBUG << "obstacle trajectory point is out of range";
         continue;
       }
@@ -679,6 +687,49 @@ bool StBoundaryMapper::CheckOverlap(const pnc::PathPoint& path_point,
   //   }
   // }
   return  is_overlap;
+}
+
+pnc::Polygon2d StBoundaryMapper::GetOccPolygon(
+    const Obstacle& obstacle,
+    const pnc::TrajectoryPoint& traj_point) const {
+  const auto& original_polygon = obstacle.original_occ_polygon();
+  const auto& perception_obstacle = obstacle.perception_obstacle();
+
+  // Compute the transform from original perception position to trajectory point position
+  double origin_x = perception_obstacle.position().x();
+  double origin_y = perception_obstacle.position().y();
+  double origin_theta = perception_obstacle.heading();
+
+  double traj_x = traj_point.path_point().x();
+  double traj_y = traj_point.path_point().y();
+  double traj_theta = traj_point.path_point().theta();
+
+  double d_theta = traj_theta - origin_theta;
+  double cos_d_theta = std::cos(d_theta);
+  double sin_d_theta = std::sin(d_theta);
+
+  // Transform each point of the original polygon:
+  // 1. Translate to origin-relative coordinates
+  // 2. Rotate by heading difference
+  // 3. Translate to trajectory point position
+  std::vector<pnc::Vec2d> transformed_points;
+  for (const auto& pt : original_polygon.outer()) {
+    double rel_x = pt.x() - origin_x;
+    double rel_y = pt.y() - origin_y;
+    double new_x = rel_x * cos_d_theta - rel_y * sin_d_theta + traj_x;
+    double new_y = rel_x * sin_d_theta + rel_y * cos_d_theta + traj_y;
+    transformed_points.emplace_back(new_x, new_y);
+  }
+
+  return pnc::Polygon2d(transformed_points);
+}
+
+bool StBoundaryMapper::CheckOccOverlap(
+    const pnc::PathPoint& path_point,
+    pnc::Polygon2d& occ_polygon) {
+  double l_buffer = st_graph_config_.boundary_buffer_l();
+  const pnc::Box2d& tractor_box = GenerateTractorBox(path_point, l_buffer);
+  return occ_polygon.IsOverlap(tractor_box);
 }
 
 //calcuate tractor's box
