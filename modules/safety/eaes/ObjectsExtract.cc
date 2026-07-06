@@ -15,6 +15,10 @@
 namespace deepway {
 namespace safety {
 
+void ObjectsExtractor::Init(const SafetyConfig& config) {
+    config_ = config;
+}
+
 // Convert target rear axle center coordinates to longitudinal/lateral distances in host vehicle coordinate system (shift to target center)
 void ObjectsExtractor::RearToVCS(float pos_x, float pos_y, float angle,
                                  float length, float& long_dist,
@@ -74,8 +78,7 @@ void ObjectsExtractor::CalculateRelativeVelocity(
 // Re-evaluate scene type (stationary/same direction/cut-in-out/cross/oncoming) based on target motion state and geometry
 AES_SceneType ObjectsExtractor::ResetSceneType(const AES_ObjElement_T& obj,
                                                float host_width,
-                                               float host_length,
-                                               const CalibrationParams& cal) {
+                                               float host_length) {
   float normalized_angle = math_utils_.NormalizeAngle(obj.Angle);
 
   if (obj.MotionState == AES_MotionState::kUnknown)
@@ -84,28 +87,28 @@ AES_SceneType ObjectsExtractor::ResetSceneType(const AES_ObjElement_T& obj,
     return AES_SceneType::kStationary;
 
   // Same direction scenario: sufficient longitudinal speed, small lateral speed and heading angle
-  if (obj.VelX_Abs_mps >= cal.ObjRunUpMinLongSpd &&
-      fabsf(obj.VelY_Abs_mps) <= cal.ObjRunUpMaxLatSpd &&
-      fabsf(normalized_angle) <= cal.ObjRunUpMaxHeadingAng) {
+  if (obj.VelX_Abs_mps >= calibration_.k_ObjRunUpMinLongSpd &&
+      fabsf(obj.VelY_Abs_mps) <= calibration_.k_ObjRunUpMaxLatSpd &&
+      fabsf(normalized_angle) <= calibration_.k_ObjRunUpMaxHeadingAng) {
     return AES_SceneType::kSameDirection;
   }
 
   // Cross traffic scenario: sufficient lateral speed, small longitudinal speed, and target near front of host
-  bool cross_condition = ((obj.VelY_Abs_mps <= -cal.ObjCrossMinLatSpd &&
-                           -cal.ObjCrossMinHeadingAng >= normalized_angle &&
-                           normalized_angle >= -cal.ObjCrossMaxHeadingAng) ||
-                          (obj.VelY_Abs_mps >= cal.ObjCrossMinLatSpd &&
-                           cal.ObjCrossMinHeadingAng <= normalized_angle &&
-                           normalized_angle <= cal.ObjCrossMaxHeadingAng));
+  bool cross_condition = ((obj.VelY_Abs_mps <= -calibration_.k_ObjCrossMinLatSpd &&
+                           -calibration_.k_ObjCrossMinHeadingAng >= normalized_angle &&
+                           normalized_angle >= -calibration_.k_ObjCrossMaxHeadingAng) ||
+                          (obj.VelY_Abs_mps >= calibration_.k_ObjCrossMinLatSpd &&
+                           calibration_.k_ObjCrossMinHeadingAng <= normalized_angle &&
+                           normalized_angle <= calibration_.k_ObjCrossMaxHeadingAng));
 
-  if (cross_condition && fabsf(obj.VelX_Abs_mps) <= cal.ObjCrossMaxLongSpd &&
-      obj.Box_RightTop_LongDist >= -host_length - cal.ObjCrossMinLongDist) {
+  if (cross_condition && fabsf(obj.VelX_Abs_mps) <= calibration_.k_ObjCrossMaxLongSpd &&
+      obj.Box_RightTop_LongDist >= -host_length - calibration_.k_ObjCrossMinLongDist) {
     return AES_SceneType::kCross;
   }
 
   // Oncoming scenario: negative longitudinal speed (towards each other) and heading angle near ±π
-  if (obj.VelX_Abs_mps <= cal.ObjOnComingMaxLongSpd &&
-      obj.Box_RightTop_LongDist >= -host_length - cal.ObjOnComingMinLongDist) {
+  if (obj.VelX_Abs_mps <= calibration_.k_ObjOnComingMaxLongSpd &&
+      obj.Box_RightTop_LongDist >= -host_length - calibration_.k_ObjOnComingMinLongDist) {
     const float pi_eps = 0.01f;
     bool angle_near_pi = (fabsf(normalized_angle) > M_PI_F - pi_eps);
     bool left_oncoming =
@@ -131,7 +134,7 @@ AES_SceneType ObjectsExtractor::ResetSceneType(const AES_ObjElement_T& obj,
 }
 
 // Clear target info, set to default invalid values (for unmatched or invalid targets)
-void ObjectsExtractor::ClearObjInfo(AES_ObjElement_T& obj, float max_xolc, float max_ttc) {
+void ObjectsExtractor::ClearObjInfo(AES_ObjElement_T& obj) {
   obj.ID = 0;
   obj.Conf = 0;
   obj.Type = AES_TargetType::kUnknown;
@@ -155,8 +158,8 @@ void ObjectsExtractor::ClearObjInfo(AES_ObjElement_T& obj, float max_xolc, float
   obj.VelY_Rel_mps = 0.0f;
   obj.AccelX_Rel_mps2 = 0.0f;
   obj.Jerk_mps3 = 0.0f;
-  obj.Xolc = max_xolc;
-  obj.TTC = max_ttc;
+  obj.Xolc = calibration_.kf_MaxXOLC;
+  obj.TTC = calibration_.kf_MaxTTC;
   obj.Age = 0.0f;
 }
 
@@ -170,8 +173,6 @@ float ObjectsExtractor::TargetAgeThrCalc(AES_SceneType scene_type,
 void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
                                          const AES_ObjElement_T& fusion_obj,
                                          const HostContext& host,
-                                         const CalibrationParams& cal,
-                                         float max_ttc, float max_xolc,
                                          float delta_t) {
   obj_element.ID = fusion_obj.ID;
   obj_element.Conf = fusion_obj.Conf;
@@ -180,37 +181,37 @@ void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
   obj_element.Angle = fusion_obj.Angle;
 
   // Target type override (calibration can force a specific type)
-  if (cal.TgtIsBicycle)
+  if (calibration_.kt_TgtIsBicycle)
     obj_element.Type = AES_TargetType::kBicycle;
-  else if (cal.TgtIsCar)
+  else if (calibration_.kt_TgtIsCar)
     obj_element.Type = AES_TargetType::kCar;
   else
     obj_element.Type = fusion_obj.Type;
 
   // Validity check: ID, confidence, type, position range
-  if (obj_element.ID == 0 || obj_element.Conf <= cal.ObjectsConfMin ||
+  if (obj_element.ID == 0 || obj_element.Conf <= calibration_.kf_ObjectsConfMin ||
       obj_element.Type == AES_TargetType::kUnknown ||
-      obj_element.PosnX > cal.MaxTgtLongRange ||
-      obj_element.PosnX < -cal.MaxTgtLongRange ||
-      obj_element.PosnY > cal.MaxTgtLatRange ||
-      obj_element.PosnY < -cal.MaxTgtLatRange) {
-    ClearObjInfo(obj_element, max_xolc, max_ttc);
+      obj_element.PosnX > calibration_.k_MaxTgtLongRange ||
+      obj_element.PosnX < -calibration_.k_MaxTgtLongRange ||
+      obj_element.PosnY > calibration_.k_MaxTgtLatRange ||
+      obj_element.PosnY < -calibration_.k_MaxTgtLatRange) {
+    ClearObjInfo(obj_element);
     return;
   }
 
   // Dimension handling (calibration can provide default dimensions or width offset)
-  if (cal.TgtDefaultInfo && obj_element.Type == AES_TargetType::kPedestrian) {
+  if (calibration_.kt_TgtDefaultInfo && obj_element.Type == AES_TargetType::kPedestrian) {
     obj_element.Width = 0.5f;
     obj_element.Length = 0.6f;
-  } else if (cal.TgtDefaultInfo && obj_element.Type == AES_TargetType::kCar) {
+  } else if (calibration_.kt_TgtDefaultInfo && obj_element.Type == AES_TargetType::kCar) {
     obj_element.Width = 2.0f;
     obj_element.Length = 4.0f;
-  } else if (cal.TgtDefaultInfo &&
+  } else if (calibration_.kt_TgtDefaultInfo &&
              obj_element.Type == AES_TargetType::kBicycle) {
     obj_element.Width = 0.7f;
     obj_element.Length = 1.7f;
-  } else if (cal.AdjustVehWidth && obj_element.Type == AES_TargetType::kCar) {
-    obj_element.Width = fusion_obj.Width + cal.VehWidthOffset;
+  } else if (calibration_.kt_AdjustVehWidth && obj_element.Type == AES_TargetType::kCar) {
+    obj_element.Width = fusion_obj.Width + calibration_.kt_VehWidthOffset;
     obj_element.Length = fusion_obj.Length;
   } else {
     obj_element.Width = fusion_obj.Width;
@@ -233,8 +234,8 @@ void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
   obj_element.VelY_Abs_mps = fusion_obj.VelY_Abs_mps;
   obj_element.AccelX_Abs_mps2 = fusion_obj.AccelX_Abs_mps2;
   obj_element.AccelY_Abs_mps2 = fusion_obj.AccelY_Abs_mps2;
-  obj_element.MotionState = ResetMotionState(obj_element, cal.ObjMove_LonSpdThr,
-                                             cal.ObjMove_LatSpdThr);
+  obj_element.MotionState = ResetMotionState(obj_element, calibration_.k_ObjMove_LonSpdThr,
+                                             calibration_.k_ObjMove_LatSpdThr);
 
   float rel_vel_x, rel_vel_y;
   CalculateRelativeVelocity(host.speed_mps, host.yaw_rate_rps, delta_t,
@@ -247,19 +248,18 @@ void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
   obj_element.Jerk_mps3 = 0.0f;
 
   obj_element.SceneType =
-      ResetSceneType(obj_element, host.width_m, host.length_m, cal);
+      ResetSceneType(obj_element, host.width_m, host.length_m);
   obj_element.Xolc =
       CalculateXOLC(obj_element.PosnX, obj_element.PosnY,
                     host.estimated_radius_m, host.yaw_rate_rps, 0);
-  obj_element.TTC = CalculateTTC(obj_element, max_ttc);
+  obj_element.TTC = CalculateTTC(obj_element);
   obj_element.Age = fusion_obj.Age;
 }
 
 // extract from fused targets, maintain tracked target list, and determine the AES main target
 void ObjectsExtractor::Extract(
     const AES_ObjElement_T fusion_objects[MAX_OBJ_NUM], const HostContext& host,
-    const CalibrationParams& cal, ObjectContext& obj_ctx,
-    AES_ObjElement_T& main_target, float task_period_s) {
+    ObjectContext& obj_ctx, AES_ObjElement_T& main_target, float task_period_s) {
   const uint8_t num_objs = MAX_OBJ_NUM;
   const float delta_t = task_period_s;
 
@@ -281,13 +281,11 @@ void ObjectsExtractor::Extract(
       if (fusion_objects[i].ID == obj_ctx.tracked[j].ID) {
         found = true;
 
-        ExtractFromFusion(obj_ctx.tracked[j], fusion_objects[i], host, cal,
-                          cal.MaxTTC, cal.MaxXOLC, delta_t);
+        ExtractFromFusion(obj_ctx.tracked[j], fusion_objects[i], host, delta_t);
         map_for_aes[j][1] = 1;
-
+//===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
         // If this target is the current main target and its age exceeds the scene threshold, perform scene migration (state transition)
-        // float age_thr = TargetAgeThrCalc(obj_ctx.tracked[j].SceneType,
-        // cal.AgeThr_Cross, cal.AgeThr_Default);
+//===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
         uint8_t main_id = obj_ctx.main_target.ID;
         AES_SceneType main_scene = obj_ctx.main_target.SceneType;
 
@@ -326,11 +324,10 @@ void ObjectsExtractor::Extract(
   fus_index = 0;
   for (uint8_t i = 0; i < num_objs; i++) {
     if (map_for_aes[i][1] == 0) {
-      ClearObjInfo(obj_ctx.tracked[i], cal.MaxXOLC, cal.MaxTTC);
+      ClearObjInfo(obj_ctx.tracked[i]);
       if (fus_index < MAX_OBJ_NUM && map_for_fus[fus_index][1] != 0xFF) {
         uint8_t fusion_idx = map_for_fus[fus_index][1];
-        ExtractFromFusion(obj_ctx.tracked[i], fusion_objects[fusion_idx], host,
-                          cal, cal.MaxTTC, cal.MaxXOLC, delta_t);
+        ExtractFromFusion(obj_ctx.tracked[i], fusion_objects[fusion_idx], host, delta_t);
         fus_index++;
       }
     }
@@ -347,27 +344,26 @@ void ObjectsExtractor::Extract(
           << ", TTC=" << main_target.TTC << ", PosX=" << main_target.PosnX
           << ", PosY=" << main_target.PosnY;
   } else {
-    ClearObjInfo(main_target, cal.MaxXOLC, cal.MaxTTC);
+    ClearObjInfo(main_target);
     obj_ctx.main_target = main_target;
     AWARN << "eAES input summary: MainTarget: none valid";
   }
 }
 // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
 // Check whether adjacent lanes are occupied by other targets (to determine feasibility of evasive direction)
-void ObjectsExtractor::CheckNeighborLane(uint8_t main_tar_id,
+void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
                                          const HostContext& host,
                                          const ObjectContext& obj_ctx,
-                                         const CalibrationParams& cal,
-                                         bool& left_lane_occupy,
-                                         bool& right_lane_occupy) {
+                                         bool& left_lane_obj,
+                                         bool& right_lane_obj) {
 // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-  left_lane_occupy = false;
-  right_lane_occupy = false;
-  if (!cal.NeighborLaneOccEnable) return;
+  left_lane_obj = false;
+  right_lane_obj = false;
+  if (!config_.kaes_neighbor_lane_obj_enable()) return;
 
   float half_host_width = host.width_m * 0.5f;
-  int left_lane_occupy_cnt = 0;
-  int right_lane_occupy_cnt = 0;
+  int left_lane_obj_cnt = 0;
+  int right_lane_obj_cnt = 0;
   for (uint8_t i = 0; i < MAX_OBJ_NUM; ++i) {
     const auto& obj = obj_ctx.tracked[i];
     if (obj.ID == 0 || obj.Type == AES_TargetType::kUnknown ||
@@ -379,15 +375,16 @@ void ObjectsExtractor::CheckNeighborLane(uint8_t main_tar_id,
       continue;    
     }
     // ----- 1. Longitudinal range filter -----
-    float obj_min_x = obj.Box_RightTop_LongDist;
-    float obj_max_x = obj.Box_LeftBottom_LongDist;
+    float obj_min_x = obj.Box_LeftBottom_LongDist;
+    float obj_max_x = obj.Box_RightTop_LongDist;
     bool in_front =
-        (obj_min_x <= cal.NeighborLaneOccLongFront && obj_max_x >= 0);
+        (obj_min_x <= static_cast<float>(config_.kaes_neighbor_lane_obj_long_front()) && obj_max_x >= 0);
     bool in_rear =
-        (obj_max_x >= -cal.NeighborLaneOccLongRear && obj_min_x <= 0);
-    ADEBUG << "eAES CheckNeighborLane 1: in_front=" << in_front 
+        (obj_max_x >= -static_cast<float>(config_.kaes_neighbor_lane_obj_long_rear()) && obj_min_x <= 0);
+    ADEBUG << "eAES CheckNeighbor_obj 1: in_front=" << in_front 
                                       << ", in_rear=" << in_rear 
-                                      << ", obj_max_x=" << obj_max_x;
+                                      << ", obj_max_x=" << obj_max_x
+                                      << ", obj_min_x=" << obj_min_x;
     if (!in_front && !in_rear) continue;
 
     // ----- 2. Lateral overlap check (with buffer) -----
@@ -397,50 +394,81 @@ void ObjectsExtractor::CheckNeighborLane(uint8_t main_tar_id,
         fabsf(obj.Box_LeftBottom_LatDist - obj.Box_RightTop_LatDist) * 0.5f;
     bool lat_overlap =
         (fabsf(obj_center_y) <
-         half_host_width + cal.NeighborLaneOccLatThr + obj_half_width);
-    ADEBUG << "eAES CheckNeighborLane 2: obj_center_y=" << obj_center_y 
+         half_host_width + obj_half_width + static_cast<float>(config_.kaes_neighbor_lane_obj_lat_thr()));
+    ADEBUG << "eAES CheckNeighbor_obj 2: obj_center_y=" << obj_center_y 
+                                << ", half_host_width=" << half_host_width
                                 << ", obj_half_width=" << obj_half_width
-                                      << ", lat_overlap=" << lat_overlap;
+                                << ", lat_overlap=" << lat_overlap;
     if (!lat_overlap) continue;
 
     // ----- 3. Approaching trend judgment -----
-    float rel_vel_long =
-        obj.VelX_Abs_mps - host.speed_mps;
+    float rel_vel_long = obj.VelX_Abs_mps - host.speed_mps;
+    float rear_TTC = math_utils_.SafeDivision(fabsf(obj_max_x), fabsf(rel_vel_long), 25.5f);
     bool approaching = false;
-    ADEBUG << "eAES CheckNeighborLane 3: rel_vel_long=" << rel_vel_long
-                                      << " , obj.TTC=" << obj.TTC 
-                                      << ", threshold=" << cal.NeighborLaneOccTTCThr;
-    if (obj_max_x > 30) {
-      approaching =
-          (rel_vel_long < -cal.NeighborLaneOccApproachVelThr && obj.TTC <= cal.NeighborLaneOccTTCThr); 
-    } else if (obj_min_x < -20) { 
-      approaching =
-          (rel_vel_long > cal.NeighborLaneOccApproachVelThr); 
+    ADEBUG << "eAES CheckNeighbor_obj 3: rel_vel_long=" << rel_vel_long
+                                      << " , front_TTC=" << obj.TTC
+                                      << " , rear_TTC=" << rear_TTC;
+    if (obj_min_x > 30) {
+      approaching = (obj.TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr())); 
+    } else if (obj_max_x < -40) { 
+      approaching = ((rel_vel_long >= static_cast<float>(config_.kaes_neighbor_lane_obj_approach_vel_thr())) && 
+                    (rear_TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr()))); 
     } else {
       approaching = true;
     }
-    ADEBUG << "eAES CheckNeighborLane 4: approaching=" << approaching;
+    ADEBUG << "eAES CheckNeighbor_obj 4: approaching=" << approaching;
     if (!approaching) continue;
 
     // ----- 4. Determine occupancy left/right -----
     if (obj_center_y > 0.0f){
-      left_lane_occupy = true;
-      left_lane_occupy_cnt++;
+      left_lane_obj = true;
+      left_lane_obj_cnt++;
     }
     else {
-      right_lane_occupy = true;
-      right_lane_occupy_cnt++;
+      right_lane_obj = true;
+      right_lane_obj_cnt++;
     }
-    if (left_lane_occupy_cnt > 0 && right_lane_occupy_cnt > 0) break;
+    if (left_lane_obj_cnt > 0 && right_lane_obj_cnt > 0) break;
   }
-  if (left_lane_occupy_cnt > 0) left_lane_occupy = true;
-  if (right_lane_occupy_cnt > 0) right_lane_occupy = true;
-  if (left_lane_occupy || right_lane_occupy) {
-    AINFO << "eAES LaneOcc: left=" << left_lane_occupy
-          << ", right=" << right_lane_occupy
-          << ", left_lane_occupy_cnt=" << left_lane_occupy_cnt
-          << ", right_lane_occupy_cnt=" << right_lane_occupy_cnt;
+  if (left_lane_obj_cnt > 0) left_lane_obj = true;
+  if (right_lane_obj_cnt > 0) right_lane_obj = true;
+  if (left_lane_obj || right_lane_obj) {
+    AINFO << "eAES LaneObj: left=" << left_lane_obj
+          << ", right=" << right_lane_obj
+          << ", left_lane_obj_cnt=" << left_lane_obj_cnt
+          << ", right_lane_obj_cnt=" << right_lane_obj_cnt;
   }
+}
+
+// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+// Check whether adjacent lanes are occupied by other targets (to determine feasibility of evasive direction)
+void ObjectsExtractor::CheckNeighbor_occ(uint8_t main_tar_id,
+                                         const HostContext& host,
+                                         const ObjectContext& obj_ctx,
+                                         bool& left_lane_occupy,
+                                         bool& right_lane_occupy) {
+// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+  (void)main_tar_id;
+  (void)host;
+  (void)obj_ctx;
+  left_lane_occupy = false;
+  right_lane_occupy = false;
+  if (!config_.kaes_neighbor_lane_occ_enable()) return;
+  // auto occ_polygons = local_view_.occ_detection->polygons();
+  // if (occ_polygons.empty()) {
+  //   AINFO << "eAES CheckNeighbor_occ: No OCC detection in road.";
+  // } else {
+  //   for (const auto& occ_polygon : occ_polygons) {
+  //     for (const auto& occ_point : occ_polygon.points()) {
+  //       const double point_x = occ_point.x();
+  //       const double point_y = occ_point.y();
+  //       if (point_x > 10.0 || point_x < 0.0 ||
+  //           std::fabs(point_y) > 4) {
+  //         continue;
+  //       }
+  //     }
+  //   }
+  // }
 }
 
 // Calculate eXtended Offset to Line of Collision (XOLC)
@@ -470,7 +498,7 @@ float ObjectsExtractor::CalculateXOLC(float obj_long_dis, float obj_lat_dis,
 }
 
 // Calculate Time To Collision (TTC), considering relative velocity and relative acceleration
-float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object, float max_ttc) {
+float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object) {
   if (object.Box_LeftBottom_LongDist >= 0.0f) {
     float delta_dist = object.Box_LeftBottom_LongDist;
     float delta = object.VelX_Rel_mps * object.VelX_Rel_mps - 2.0f * object.AccelX_Rel_mps2 * delta_dist;
@@ -482,18 +510,18 @@ float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object, float max_t
         float root2 =
             (-object.VelX_Rel_mps - sqrtf(delta)) / object.AccelX_Rel_mps2;
         if (root1 > 0 && root2 > 0) {
-          return std::min(std::min(root1, root2), max_ttc);
+          return std::min(std::min(root1, root2), calibration_.kf_MaxTTC);
         } else if (root1 < 0.001f && root2 > 0) {
-          return std::min(root2, max_ttc);
+          return std::min(root2, calibration_.kf_MaxTTC);
         } else if (root1 > 0.001f && root2 < 0) {
-          return std::min(root1, max_ttc);
+          return std::min(root1, calibration_.kf_MaxTTC);
         }
       } else if (object.VelX_Rel_mps < -0.001f) {
-        return std::min( math_utils_.SafeDivision(fabsf(delta_dist), fabsf(object.VelX_Rel_mps), max_ttc), max_ttc);
+        return std::min( math_utils_.SafeDivision(fabsf(delta_dist), fabsf(object.VelX_Rel_mps), calibration_.kf_MaxTTC), calibration_.kf_MaxTTC);
       }
     }
   }
-  return max_ttc;  // 
+  return calibration_.kf_MaxTTC;  // 
 }
 
 }  // namespace safety

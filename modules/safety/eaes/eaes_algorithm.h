@@ -7,12 +7,12 @@
 #define SAFETY_EAES_ALGORITHM_H
 
 #include "eaes/AES_Context.h"
-#include "eaes/BusDefines.h"
 #include "eaes/MotionPlanner.h"
 #include "eaes/ObjectsExtract.h"
 #include "eaes/PID_SteerAng_Control.h"
 #include "eaes/Tools.h"
 #include "safety_output.pb.h"
+#include "safety_config.pb.h"
 
 namespace deepway {
 namespace safety {
@@ -22,9 +22,9 @@ class EaesAlgorithm {
   EaesAlgorithm() = default;
   ~EaesAlgorithm() = default;
 
-  void Init(const CalibrationParams& cal);
+  void Init(const SafetyConfig& config);
 
-  void Run(bool inhibit_flg, bool fault_flg, const CalibrationParams& cal,
+  void Run(bool inhibit_flg, bool fault_flg, 
            HostContext& host, AES_Line_T& lanes, ObjectContext& objects,
            AESStateMemory& state, PlanningOutput& plan_out, AESOutput& output,
            const pnc::SafetyOutput& lon_safety_output,
@@ -47,12 +47,13 @@ class EaesAlgorithm {
   // (e.g., double solid lines/road shoulder are forbidden).
   void LaneTypeEvaluator(AES_LineType left_type, AES_LineType right_type,
                          AES_LineColor left_color, AES_LineColor right_color,
-                         AES_LineType next_left_type,
-                         AES_LineType next_right_type,
-                         AES_LineColor next_left_color,
-                         AES_LineColor next_right_color, float next_left_A0,
-                         float next_right_A0, bool& left_denied,
-                         bool& right_denied);
+                         AES_LineType next_left_type, AES_LineType next_right_type,
+                         AES_LineColor next_left_color, AES_LineColor next_right_color, 
+                         float left_A0, float right_A0,
+                         float next_left_A0, float next_right_A0, 
+                         float box_left_lat, float box_right_lat, float host_width,
+                         bool& left_denied, bool& right_denied, 
+                         bool& left_inner_denied, bool& right_inner_denied);
 
   // ========== Target Overlap Evaluator ==========
   // Predict the lateral overlap ratio (0~1) between ego and target at TTC
@@ -67,7 +68,7 @@ class EaesAlgorithm {
   // whether there is a collision risk.
   bool CollisionEvaluator(float host_speed_mps, float host_yaw_rate,
                           float host_width, float host_length, float host_d,
-                          const AES_ObjElement_T& target, const CalibrationParams& cal, float task_period_s);
+                          const AES_ObjElement_T& target, float task_period_s);
 
   // ========== Target Lateral Bias Evaluator ==========
   // Evaluate whether the target's lateral position or width prohibits evasion
@@ -95,22 +96,20 @@ class EaesAlgorithm {
   // Based on hand torque and steering wheel angle, determine driver's
   // left/right steering intent via state machine.
   void DriverSteerEvaluator(float hand_torque_nm, float steer_angle_deg,
-                            float task_period_s, const CalibrationParams& cal,
+                            float task_period_s,
                             bool& left_intent, bool& right_intent);
-  bool CheckLeftActive(float torque, float angle, const CalibrationParams& cal);
+  bool CheckLeftActive(float torque, float angle);
 
-  bool CheckLeftRelease(float torque, float angle,
-                        const CalibrationParams& cal);
-  bool CheckRightActive(float torque, float angle,
-                        const CalibrationParams& cal);
-  bool CheckRightRelease(float torque, float angle,
-                         const CalibrationParams& cal);
+  bool CheckLeftRelease(float torque, float angle);
+
+  bool CheckRightActive(float torque, float angle);
+
+  bool CheckRightRelease(float torque, float angle);
 
   // ========== TOI Evaluator ==========
   // Check whether the target is a valid Target Of Interest and distinguish high confidence.
   void TOIEvaluator(const AES_ObjElement_T& target, float overlap,
-                    const AES_LineElement_T& left_lane,
-                    const CalibrationParams& cal, bool& is_conf,
+                    const AES_LineElement_T& left_lane, bool& is_conf,
                     bool& is_high_conf);
 
   // ========== CutOut Evaluator ==========
@@ -122,15 +121,21 @@ class EaesAlgorithm {
 
   // ========== Enable Checker ==========
   // Synthesize all conditions to determine whether left/right AES is enabled.
-  void EnableChecker(bool main_tgt_valid, bool left_active, bool right_active,
-                     bool drv_left, bool drv_right, bool lat_bias_left_denied,
-                     bool lat_bias_right_denied, bool left_lane_denied,
-                     bool right_lane_denied, bool left_lane_occ,
-                     bool right_lane_occ, bool collision_exist,
+  void EnableChecker(bool main_tgt_valid, 
+                     bool left_active, bool right_active,
+                     bool drv_left, bool drv_right, 
+                     bool lat_bias_left_denied, bool lat_bias_right_denied, 
+                     bool left_lane_denied, bool right_lane_denied, 
+                     bool left_inner_lane_denied, bool right_inner_lane_denied, 
+                     bool left_lane_obj, bool right_lane_obj, 
+                     bool left_lane_occ, bool right_lane_occ, 
+                     bool collision_exist,
                      CutOutDirection cut_dir, float overlap,
-                     bool long_move_valid, bool left_move_valid,
-                     bool right_move_valid, bool& left_enable,
-                     bool& right_enable, pnc::SafetyOutput* const safety);
+                     bool long_move_valid, 
+                     bool left_move_valid, bool right_move_valid, 
+                     bool& left_enable, bool& right_enable, 
+                     bool& left_inner_enable, bool& right_inner_enable, 
+                     pnc::SafetyOutput* const safety);
 
   // ========== Desired Path Calculator ==========
   // Calculate desired lateral position, heading angle, lateral rate, and
@@ -143,9 +148,11 @@ class EaesAlgorithm {
   // ========== Host Curvature Calculator ==========
   // Fuse kinematic curvature and steering curvature, with rate limiting and
   // low-pass filtering.
-  float HostCurvatureCalculator(const HostContext& host, bool left_enable,
-                                bool right_enable, float wheelbase,
-                                float steer_ratio, float task_period_s);
+  float HostCurvatureCalculator(const HostContext& host, 
+                                bool left_enable, bool right_enable, 
+                                bool left_inner_enable, bool right_inner_enable, 
+                                float wheelbase, float steer_ratio, float task_period_s);
+
   float CalculateMotionCurvature(float speed, float yaw_rate);
 
   float CalculateSteerCurvature(float steer_angle, float wheelbase, float steer_ratio);
@@ -185,27 +192,24 @@ class EaesAlgorithm {
   // on enable, activation conditions.
   void InnerStateflow(bool inhibit_flg, bool disable_flg,
                       const PlanningOutput& plan, const ObjectContext& objects,
-                      AESStateMemory& state, const CalibrationParams& cal,
+                      AESStateMemory& state,
                       pnc::SafetyOutput* const safety, float task_period_s);
 
   // Motion control: compute preview point from planned path, generate steering
   // wheel angle via PID, determine steering completion.
   void MotionControl(const HostContext& host, const AES_Line_T& lanes,
                      const PlanningOutput& plan, AESStateMemory& state,
-                     const CalibrationParams& cal,
                      pnc::SafetyOutput* const safety, float task_period_s,
                      AESOutput& output);
 
   // Brake and steering arbitration: decide final output between AEB braking and
   // AES steering.
   void BrakeSteerArbitration(AESStateMemory& state, const PlanningOutput& plan,
-                             const ObjectContext& objects,
-                             const HostContext& host,
-                             const pnc::SafetyOutput& lon_safety_output,
-                             AESOutput& output,const CalibrationParams& cal,
-                             pnc::SafetyOutput* const safety);
+                             const ObjectContext& objects, const HostContext& host,
+                             const pnc::SafetyOutput& lon_safety_output, float task_period_s,
+                             AESOutput& output, pnc::SafetyOutput* const safety);
 
-  CalibrationParams calibration_;             // calibration parameters
+  SafetyConfig config_;
   ObjectsExtractor objects_extractor_;        // target extractor
   PIDSteerControl pid_controller_;            // steering controller
   MotionPlanner motion_planner_;              // motion planner

@@ -31,7 +31,7 @@ enable_check_slippery_road: true
 enable_check_planning_planner_sway: true
 enable_check_planning_planner_crosslane: true
 control_cmd_dec_threshold: -0.5
-kswayangleth: 30.0
+kswayangleth: 10.0
 kswaytimewindow: 3.0
 kswaytotalwindow: 6.0
 kswayminswaycount: 2

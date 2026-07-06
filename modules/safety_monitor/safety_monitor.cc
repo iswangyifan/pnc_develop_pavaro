@@ -437,11 +437,11 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     return true;
   }
   
-  if (control_command->linear_acceleration().x() > config_.control_cmd_dec_threshold() &&
-      !vehicle_in_toll_station_) {
-    AINFO << "CheckOccPlanningTrajectory control cmd and & toll gate. ";
-    return true;
-  }
+  // if (control_command->linear_acceleration().x() > config_.control_cmd_dec_threshold() &&
+  //     !vehicle_in_toll_station_) {
+  //   AINFO << "CheckOccPlanningTrajectory control cmd and & toll gate. ";
+  //   return true;
+  // }
 
   double ego_speed = pnc::TruckStateProvider::speed();
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
@@ -466,7 +466,7 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     // find relative time larger than zero
     relative_time_ = trajectory_point.relative_time();
     // ADEBUG << "CheckOccPlanningTrajectory_relative_time_: " << relative_time_;
-    if (relative_time_ < 0.0 || relative_time_ > 2.5 || trajectory_point.path_point().x() > 25.0) {
+    if (relative_time_ < 0.0 || relative_time_ > 1.5 || trajectory_point.path_point().x() > 25.0) {
       // AINFO << "CheckOccPlanningTrajectory relative less than zero or large than three";
       continue;
     } else {
@@ -706,11 +706,20 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
     }
   } else {
     // 角度小于阈值，重置状态机
-    current_sway_state_ = 0;
-    last_left_exceed_time_ = 0.0;
-    last_right_exceed_time_ = 0.0;
+    if (now - last_left_exceed_time_ > config_.kswaytotalwindow() &&
+    now - last_right_exceed_time_ > config_.kswaytotalwindow()) {
+      current_sway_state_ = 0;
+      last_left_exceed_time_ = 0.0;
+      last_right_exceed_time_ = 0.0;
+    }
   }
-
+  ADEBUG << "CheckPlanningPlannerSway current_sway_state_= " << current_sway_state_
+        << " , last_left_exceed_time_= " << last_left_exceed_time_
+        << " , last_right_exceed_time_= " << last_right_exceed_time_
+        << " , now= " << now
+        << " , rightswaytimewindow=" << now - last_right_exceed_time_
+        << " , leftswaytimewindow=" << now - last_left_exceed_time_
+        << " , sway_events_.size()= " << sway_events_.size();
   // 判断摆动次数是否达到风险阈值
   if (sway_events_.size() >= static_cast<int>(config_.kswayminswaycount())) {
     AINFO << "CheckPlanningPlannerSway Planning trajectory causes vehicle sway, count = "
