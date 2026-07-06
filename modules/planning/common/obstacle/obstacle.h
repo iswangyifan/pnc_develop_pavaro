@@ -73,6 +73,10 @@ class Obstacle {
     return occ_obb_;
   }
 
+  const pnc::occ::OccPolygon& original_occ_polygon() const {
+    return occ_obb_.original_polygon;
+  }
+
   pnc::TrajectoryPoint GetPointAtTime(const double relative_time) const;
 
   pnc::Polygon2d polygon() const { return polygon_; }

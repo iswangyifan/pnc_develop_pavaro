@@ -38,7 +38,7 @@ void PolygonDecomposer::Process(
   TransformToEgoLoc(occ_input, &polygons);
   for (const auto& poly : polygons) {
     auto tree = BuildTree(poly);
-    CollectLeafBoxes(tree.get(), boxes_out);
+    CollectLeafBoxes(tree.get(), boxes_out, &poly);
   }
 }
 
@@ -60,7 +60,7 @@ void PolygonDecomposer::Process(
            << ", sub type: " << occ_obstacle.sub_type();
     const auto& poly = polygons[i];
     auto tree = BuildTree(poly);
-    CollectLeafBoxes(occ_obstacle, tree.get(), boxes_out);
+    CollectLeafBoxes(occ_obstacle, tree.get(), boxes_out, &poly);
   }
 }
 
@@ -428,7 +428,8 @@ bool PolygonDecomposer::StopCriterion(
 
 void PolygonDecomposer::CollectLeafBoxes(
     PolygonDecomposer::Node* const node,
-    std::vector<OBB>* const boxes) {
+    std::vector<OBB>* const boxes,
+    const OccPolygon* const original_polygon) {
   if (!node) {
     return;
   }  
@@ -436,18 +437,22 @@ void PolygonDecomposer::CollectLeafBoxes(
   if (node->leaf) {
     node->box.id = next_box_id_;
     next_box_id_++;
+    if (original_polygon != nullptr) {
+      node->box.original_polygon = *original_polygon;
+    }
     boxes->push_back(node->box);
     return;
   }
 
-  CollectLeafBoxes(node->left.get(), boxes);
-  CollectLeafBoxes(node->right.get(), boxes);
+  CollectLeafBoxes(node->left.get(), boxes, original_polygon);
+  CollectLeafBoxes(node->right.get(), boxes, original_polygon);
 }
 
 void PolygonDecomposer::CollectLeafBoxes(
     const pnc::EmOccObstacle& occ_obstacle,
     PolygonDecomposer::Node* const node,
-    std::vector<OBB>* const boxes) {
+    std::vector<OBB>* const boxes,
+    const OccPolygon* const original_polygon) {
   if (!node) {
     return;
   }  
@@ -470,12 +475,16 @@ void PolygonDecomposer::CollectLeafBoxes(
     node->box.fusion_state = occ_obstacle.fusion_state();
     node->box.platoon_veh_order = occ_obstacle.platoon_veh_order();
 
+    if (original_polygon != nullptr) {
+      node->box.original_polygon = *original_polygon;
+    }
+
     boxes->push_back(node->box);
     return;
   }
 
-  CollectLeafBoxes(occ_obstacle, node->left.get(), boxes);
-  CollectLeafBoxes(occ_obstacle, node->right.get(), boxes);
+  CollectLeafBoxes(occ_obstacle, node->left.get(), boxes, original_polygon);
+  CollectLeafBoxes(occ_obstacle, node->right.get(), boxes, original_polygon);
 }
 
 bool PolygonDecomposer::CanMergeOBB(

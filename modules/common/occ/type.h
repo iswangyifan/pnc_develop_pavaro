@@ -46,6 +46,8 @@ struct OBB {
 
   OccPolygon polygon;
 
+  OccPolygon original_polygon;
+
   int occ_obstacle_id;
   pnc::Point3D velocity;
   pnc::Point3D acceleration;
