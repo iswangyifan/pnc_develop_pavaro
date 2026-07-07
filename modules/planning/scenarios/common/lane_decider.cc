@@ -4230,10 +4230,13 @@ void LaneDecider::FindLeaderTargetLaneId() {
   }
   std::string leader_lane_id_before_lane_change =
       LeadVehicle::Instance()->lane_id_before_lane_change();
-  if (leader_lane_id_before_lane_change.empty()) {
+  std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
+  if (leader_lane_id_before_lane_change.empty() && leader_lane_id.empty()) {
     ADEBUG << "leader lane id is empty";
     leader_target_lane_id_ = "";
     return;
+  } else if (leader_lane_id_before_lane_change.empty()) {
+    leader_lane_id_before_lane_change = leader_lane_id;
   }
 
   std::vector<std::string> lane_ids{

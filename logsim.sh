@@ -55,6 +55,16 @@ clean_stale_shm() {
     rm -f /dev/shm/pavaro_inter /dev/shm/sem.pavaro_inter* 2>/dev/null
 }
 
+# 复原终端：被 SIGKILL 的 play_ebag 交互菜单(TUI)来不及还原终端模式。
+# stty sane 只管内核行规程(回显/行缓冲/信号键)，管不到鼠标上报、备用滚动(滚轮→方向键)、
+# 隐藏光标这些终端私有转义模式，这里一并复原，避免退出后滚轮滚历史、光标消失。
+restore_terminal() {
+    stty sane 2>/dev/null
+    # 关鼠标上报(1000/1002/1003/1006/1015) + 关备用滚动(1007) + 显示光标(25h) +
+    # 退备用屏(1049l) + 正常键盘(>)/正常光标键(1l)
+    printf '\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1015l\033[?1007l\033[?25h\033[?1049l\033>\033[?1l' 2>/dev/null
+}
+
 # ========== 还原函数（中断时调用）==========
 restore_config() {
     # 1. 先终止 pavaro（但不立即强杀，给一点时间自然退出）
@@ -107,7 +117,7 @@ restore_config() {
 
     # 4. 清理临时脚本和终端设置
     [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null
-    stty sane 2>/dev/null
+    restore_terminal
     exit 0
 }
 
@@ -504,7 +514,7 @@ if [ $EXIT_CODE -ne 0 ]; then
     # 清理可能的临时脚本
     [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null
 
-    stty sane 2>/dev/null
+    restore_terminal
     exit $EXIT_CODE
 fi
 
@@ -546,5 +556,5 @@ clean_stale_shm
 [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null
 
 cleanup_extra
-stty sane 2>/dev/null
+restore_terminal
 exit 0
