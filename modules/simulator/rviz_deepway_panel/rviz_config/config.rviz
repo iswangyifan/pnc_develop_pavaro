@@ -236,7 +236,7 @@ Visualization Manager:
         Value: /debug_tool/control_overlay
       Value: true
       font: Noto Mono
-      height: 300
+      height: 550
       hor_alignment: right
       hor_dist: 50
       line width: 4

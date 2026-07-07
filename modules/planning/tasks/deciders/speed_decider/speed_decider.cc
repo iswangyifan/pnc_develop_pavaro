@@ -447,8 +447,18 @@ ObjectFollow SpeedDecider::GenerateObjectFollowDecision(
       truck_config.tractor_config().front_overhang_length();
   follow_decision.set_distance_m(delta_s_from_ego_head);
 
-  auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
-                                                   delta_s_from_ego_head);
+  pnc::PathPoint match_point;
+  if (st_boundary.is_leading_vehicle()) {
+    pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(),
+                        pnc::TruckStateProvider::tractor_y());
+    pnc::SLPoint truck_sl;
+    reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+    match_point = reference_line_info_->reference_line().GetReferencePoint(
+        truck_sl.s() + delta_s_from_ego_head);
+  } else {
+    match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+                                                delta_s_from_ego_head);
+  }
   follow_decision.mutable_fence_point()->set_x(match_point.x());
   follow_decision.mutable_fence_point()->set_y(match_point.y());
   follow_decision.set_fence_heading(match_point.theta());
@@ -470,14 +480,43 @@ ObjectStop SpeedDecider::GenerateObjectStopDecision(
 
   const auto& path_data = reference_line_info_->path_data();
   double stop_distance_ = st_boundary.longitudinal_distance_buffer();
-  const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
-            path_data.planned_path(), stop_point.x(), stop_point.y());
 
-  double delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+  double delta_s_from_ego_head = 0.0;
+  if (st_boundary.is_leading_vehicle()) {
+    pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(),
+                        pnc::TruckStateProvider::tractor_y());
+    pnc::SLPoint truck_sl;
+    reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+    SLBoundary leader_sl_boundary;
+    if (reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &leader_sl_boundary)) {
+      double leader_relative_s = leader_sl_boundary.start_s() - truck_sl.s();
+      delta_s_from_ego_head = leader_relative_s - stop_distance_;
+    } else {
+      const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
+                path_data.planned_path(), stop_point.x(), stop_point.y());
+      delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+    }
+  } else {
+    const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
+              path_data.planned_path(), stop_point.x(), stop_point.y());
+    delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+  }
   stop_decision.set_distance_m(delta_s_from_ego_head);
 
-  const auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
-                                                   delta_s_from_ego_head);
+  pnc::PathPoint match_point;
+  if (st_boundary.is_leading_vehicle()) {
+    pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(),
+                        pnc::TruckStateProvider::tractor_y());
+    pnc::SLPoint truck_sl;
+    reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+    match_point = reference_line_info_->reference_line().GetReferencePoint(
+        truck_sl.s() + delta_s_from_ego_head);
+  } else {
+    match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+                                                delta_s_from_ego_head);
+  }
   stop_decision.mutable_fence_point()->set_x(match_point.x());
   stop_decision.mutable_fence_point()->set_y(match_point.y());
   stop_decision.set_fence_heading(match_point.theta());
@@ -490,13 +529,44 @@ void SpeedDecider::UpdateObjectStopDecision(
   double stop_distance_ = st_boundary.longitudinal_distance_buffer();
   const auto& path_data = reference_line_info_->path_data();
   const auto& stop_point = stop_decision->stop().stop_point();
-  const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
-            path_data.planned_path(), stop_point.x(), stop_point.y());
 
-  double delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+  double delta_s_from_ego_head = 0.0;
+  if (st_boundary.is_leading_vehicle()) {
+    pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(),
+                        pnc::TruckStateProvider::tractor_y());
+    pnc::SLPoint truck_sl;
+    reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+    SLBoundary leader_sl_boundary;
+    if (reference_line_info_->reference_line().GetSLBoundary(
+            LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+            &leader_sl_boundary)) {
+      double leader_relative_s = leader_sl_boundary.start_s() - truck_sl.s();
+      delta_s_from_ego_head = leader_relative_s - stop_distance_;
+    } else {
+      const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
+                path_data.planned_path(), stop_point.x(), stop_point.y());
+      delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+    }
+  } else {
+    const auto& match_stop_point = pnc::PathMatcher::MatchToPath(
+              path_data.planned_path(), stop_point.x(), stop_point.y());
+    delta_s_from_ego_head = match_stop_point.s() - stop_distance_;
+  }
 
-  const auto match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
-                                                   delta_s_from_ego_head);
+  stop_decision->mutable_stop()->set_distance_m(delta_s_from_ego_head);
+
+  pnc::PathPoint match_point;
+  if (st_boundary.is_leading_vehicle()) {
+    pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(),
+                        pnc::TruckStateProvider::tractor_y());
+    pnc::SLPoint truck_sl;
+    reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
+    match_point = reference_line_info_->reference_line().GetReferencePoint(
+        truck_sl.s() + delta_s_from_ego_head);
+  } else {
+    match_point = pnc::PathMatcher::MatchToPath(path_data.planned_path(),
+                                                delta_s_from_ego_head);
+  }
   stop_decision->mutable_stop()->mutable_fence_point()->set_x(match_point.x());
   stop_decision->mutable_stop()->mutable_fence_point()->set_y(match_point.y());
   stop_decision->mutable_stop()->set_fence_heading(match_point.theta());
