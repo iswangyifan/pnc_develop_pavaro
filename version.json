@@ -1,92 +1,92 @@
 {
-  "version": "0.1.12",
-  "project_type": "application",
-  "app_name": "pnc",
-  "default_feature": "acu-linux-x86_64",
-  "feature_definition": [
-    {
-      "feature": "j6m-linux-aarch64",
-      "dependency": {
-        "do_artifacts": [
-          {
-            "base": "pavaro",
-            "version": "0.7.429.4",
-            "dest": "apollo"
-          },
-          {
-            "base": "interface",
-            "version": "0.1.13.32",
-            "dest": "interface"
-          },
-          {
-            "base": "ros2-dep",
-            "version": "0.1.6.1",
-            "dest": "ros2_dep"
-          },
-          {
-            "base": "protobuf",
-            "version": "3.6.0.2",
-            "dest": "protobuf"
-          },
-          {
-            "base": "guard",
-            "version": "0.1.6.4",
-            "dest": "guard"
-          }
-        ],
-        "host_artifacts": [
-          {
-            "base": "protobuf",
-            "version": "3.6.0.2",
-            "dest": "protobuf"
-          }
-        ]
-      },
-      "install": {
-        "skip_thirdparty": "true"
-      }
-    },
-    {
-      "feature": "acu-linux-x86_64",
-      "dependency": {
-        "do_artifacts": [
-          {
-            "base": "pavaro",
-            "version": "0.7.429.4",
-            "dest": "apollo"
-          },
-          {
-            "base": "interface",
-            "version": "0.1.13.32",
-            "dest": "interface"
-          },
-          {
-            "base": "ros2-dep",
-            "version": "0.1.6.1",
-            "dest": "ros2_dep"
-          },
-          {
-            "base": "protobuf",
-            "version": "3.6.0.2",
-            "dest": "protobuf"
-          },
-          {
-            "base": "guard",
-            "version": "0.1.6.4",
-            "dest": "guard"
-          }
-        ],
-        "host_artifacts": [
-          {
-            "base": "protobuf",
-            "version": "3.6.0.2",
-            "dest": "protobuf"
-          }
-        ]
-      },
-      "install": {
-        "skip_thirdparty": "false"
-      }
-    }
-  ]
+    "version": "0.1.12",
+    "project_type": "application",
+    "app_name": "pnc",
+    "default_feature": "acu-linux-x86_64",
+    "feature_definition": [
+        {
+            "feature": "j6m-linux-aarch64",
+            "dependency": {
+                "do_artifacts": [
+                    {
+                        "base": "pavaro-dpw",
+                        "version": "0.7.430.15",
+                        "dest": "apollo"
+                    },
+                    {
+                        "base": "interface-new",
+                        "version": "0.1.15.8",
+                        "dest": "interface"
+                    },
+                    {
+                        "base": "ros2-dep-new",
+                        "version": "0.1.7.6",
+                        "dest": "ros2_dep"
+                    },
+                    {
+                        "base": "protobuf",
+                        "version": "3.6.1.3",
+                        "dest": "protobuf"
+                    },
+                    {
+                        "base": "guard-new",
+                        "version": "0.1.7.5",
+                        "dest": "guard"
+                    }
+                ],
+                "host_artifacts": [
+                    {
+                        "base": "protobuf",
+                        "version": "3.6.1.3",
+                        "dest": "protobuf"
+                    }
+                ]
+            },
+            "install": {
+                "skip_thirdparty": "true"
+            }
+        },
+        {
+            "feature": "acu-linux-x86_64",
+            "dependency": {
+                "do_artifacts": [
+                    {
+                        "base": "pavaro-dpw",
+                        "version": "0.7.430.15",
+                        "dest": "apollo"
+                    },
+                    {
+                        "base": "interface-new",
+                        "version": "0.1.15.8",
+                        "dest": "interface"
+                    },
+                    {
+                        "base": "ros2-dep-new",
+                        "version": "0.1.7.6",
+                        "dest": "ros2_dep"
+                    },
+                    {
+                        "base": "protobuf",
+                        "version": "3.6.1.3",
+                        "dest": "protobuf"
+                    },
+                    {
+                        "base": "guard-new",
+                        "version": "0.1.7.5",
+                        "dest": "guard"
+                    }
+                ],
+                "host_artifacts": [
+                    {
+                        "base": "protobuf",
+                        "version": "3.6.1.3",
+                        "dest": "protobuf"
+                    }
+                ]
+            },
+            "install": {
+                "skip_thirdparty": "false"
+            }
+        }
+    ]
 }
