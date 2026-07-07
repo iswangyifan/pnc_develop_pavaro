@@ -205,7 +205,7 @@ void PlanningNode::InitLocalView() {
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
   local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
-  local_view_.occ = std::make_shared<deepway::pnc::OccpncDetection>();
+  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -489,8 +489,8 @@ void PlanningNode::toll_access_callback(
 void PlanningNode::occ_callback(
    const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::occ_mutex);
-  deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ.get());
+      deepway::planning::LocalView::occ_obstacles_mutex);
+  deepway::pnc::EmOccObstaclesConversion(msg, local_view_.occ_obstacles.get());
 }
 
 void PlanningNode::PublishReferenceLins() {
@@ -620,7 +620,7 @@ int PlanningNode::Run() {
   deepway::pnc::PlanningConversion(trajectory_pb, planning_msg.get());
   pub_planning_->Publish(planning_msg);
   PublishReferenceLins();
-  // PublishOccCluster();
+//   PublishOccCluster();
 
   // TODO(liuzhenhuan):Temp lane_change_trigger function
   if (lane_change_by_paddle_flag_) {

@@ -89,13 +89,12 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   length_ = info_.length();
   speed_ = info_.speed();
   is_trailer_valided_ = info_.tralier_valid();
-  ADEBUG << "is_trailer_valided_: " << is_trailer_valided_;
 
-  ADEBUG << "C" << v2v_localization.linear_acceleration().x()
+  ADEBUG << "v2v a, em a: " << v2v_localization.linear_acceleration().x()
          << ", " << info_.accelerate();
 
   double current_acc = 0.0;
-  if (FLAGS_enable_direct_use_v2v_acceleration && info_.accelerate() != 99.0) {
+  if (FLAGS_enable_direct_use_v2v_acceleration && info_.accelerate() != -99.0) {
     current_acc = v2v_localization.linear_acceleration().x();
   } else {
     current_acc = info_.accelerate();
@@ -108,6 +107,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     is_acc_invalid_ = false;
     ADEBUG << "accelerate is valid";
   } else {
+    accelerate_ = 0.0;
     is_acc_invalid_ = true;
     ADEBUG << "accelerate is invalid !!!";
   }
@@ -146,7 +146,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   HandlePoseHistory();
   HandleSpeedHistory();
   DataStatistics();
-  DrawDebugInfo();
+  // DrawDebugInfo();
   set_history_trajectory();
   set_prediction_trajectory();
   CreateObstacle();
@@ -1571,7 +1571,12 @@ void LeadVehicle::ChangeFitParams(
   *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
   *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
 
-  if (v < 10 / 3.6 && std::fabs(current_path_point_.theta()) > M_PI / 4.0) {
+  if (v < 15 / 3.6 && std::fabs(current_path_point_.theta()) > (40.0 / 180.0 * M_PI)) {
+    *weight = 0.15;
+    *seg_length = 3.5;
+  }
+
+  if (v < 15 / 3.6 && speed_ < 15 / 3.6) {
     *weight = 0.15;
     *seg_length = 3.5;
   }
@@ -1831,7 +1836,7 @@ void LeadVehicle::SmoothPointsSample(
   //                                    prediction_trajectroy_[index_final].s();
   // }
   if (!s_vec->empty()) {
-    *sampled_end_s = s_vec->back() + 15.0;
+    *sampled_end_s = s_vec->back() + 5.0;
   }
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
 }
@@ -2495,6 +2500,16 @@ bool LeadVehicle::IsLaneChangePointDeadth(
 
   if (nearest_index == 0 &&
       (ego_sl.s() - lane_change_pt_sl.s()) > pnc::kMathEpsilon) {
+    return true;
+  }
+  
+  SLPoint ego_sl_on_lv;
+  if (!reference_line_.XYToSL(Vec2d(0.0, 0.0), &ego_sl_on_lv)) {
+    return true;
+  }
+
+  if (std::fabs(ego_sl_on_lv.l()) < 0.5 &&
+      ego_sl.s() - lane_change_pt_sl.s() > 30.0) {
     return true;
   }
 

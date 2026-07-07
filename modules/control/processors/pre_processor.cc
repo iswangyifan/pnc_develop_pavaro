@@ -4,14 +4,36 @@
 
 #include "processors/pre_processor.h"
 
+#include <algorithm>
 #include <iomanip>
 
 #include "common/time/time.h"
+#include "common/trajectory_analyzer.h"
 #include "common/gflags/global_gflags.h"
 #include "common/planning_estop_type.h"
 
 namespace deepway {
 namespace control {
+namespace {
+
+constexpr double kMinPlanningEstopForwardTrajectoryTimeSec = 3.0;
+
+double ComputeForwardTrajectoryTimeSec(const planning::ADCTrajectory& trajectory,
+                                       const double x, const double y) {
+  double max_relative_time = 0.0;
+  for (const auto& trajectory_point : trajectory.trajectory_point()) {
+    max_relative_time =
+        std::max(max_relative_time, trajectory_point.relative_time());
+  }
+
+  TrajectoryAnalyzer trajectory_analyzer;
+  trajectory_analyzer.Update(&trajectory);
+  const auto matched_point = trajectory_analyzer.QueryMatchedTrajectoryPoint(x, y);
+  return max_relative_time - matched_point.relative_time();
+}
+
+}  // namespace
+
 
 bool PreProcessor::Init(const PreProcessorConfig& control_conf) {
   control_conf_ = control_conf;
@@ -72,12 +94,51 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
     }
     return;
   } else if (planning_estop_type == PlanningEstopType::kNormal) {
-    injector_->set_estop(true);
-    injector_->set_estop_reason("planning send estop.");
-    AERROR << "planning send estop, time :" << std::fixed
-           << std::setprecision(10)
-           << local_view->trajectory->header().timestamp_sec();
-    return;
+    planning::ADCTrajectory trajectory_for_match = *local_view->trajectory;
+    double match_x = 0.0;
+    double match_y = 0.0;
+    if (FLAGS_use_utm_coordinate) {
+      match_x = pnc::TruckStateProvider::tractor_x();
+      match_y = pnc::TruckStateProvider::tractor_y();
+    } else {
+      pnc::LocalizePose localize_pose_origin;
+      if (planning_sequence_num_ !=
+          static_cast<int>(local_view->trajectory->header().sequence_num())) {
+        localize_pose_origin.x = local_view->trajectory->localize_pose().x();
+        localize_pose_origin.y = local_view->trajectory->localize_pose().y();
+        localize_pose_origin.heading =
+            local_view->trajectory->localize_pose().theta();
+      } else {
+        localize_pose_origin = last_localize_pose_;
+      }
+
+      const auto localize_pose = pnc::TruckStateProvider::localize_pose();
+      for (auto& trajectory_point :
+           *trajectory_for_match.mutable_trajectory_point()) {
+        pnc::PathPointPropagate(localize_pose_origin, localize_pose,
+                                trajectory_point.mutable_path_point());
+      }
+    }
+
+    const double forward_trajectory_time =
+        ComputeForwardTrajectoryTimeSec(trajectory_for_match, match_x, match_y);
+    if (forward_trajectory_time >
+        kMinPlanningEstopForwardTrajectoryTimeSec) {
+      injector_->set_planning_estop_type(
+          PlanningEstopType::kKeepLateralControlWithBrake);
+      AERROR << "planning send estop, but forward trajectory time is "
+             << forward_trajectory_time
+             << " s. Keep lateral control calculation with brake, time :"
+             << std::fixed << std::setprecision(10)
+             << local_view->trajectory->header().timestamp_sec();
+    } else {
+      injector_->set_estop(true);
+      injector_->set_estop_reason("planning send estop.");
+      AERROR << "planning send estop, time :" << std::fixed
+             << std::setprecision(10)
+             << local_view->trajectory->header().timestamp_sec();
+      return;
+    }
   } else if (planning_estop_type ==
              PlanningEstopType::kKeepLateralControlWithBrake) {
     AERROR << "planning send manual emergency brake estop, keep lateral "
@@ -94,7 +155,9 @@ void PreProcessor::Proc(LocalView* local_view, ControlCommand* const cmd) {
   // for planning fallback in none control mode
   if ((local_view->hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) &&
       (local_view->trajectory->trajectory_type() !=
-       planning::ADCTrajectory::NORMAL)) {
+       planning::ADCTrajectory::NORMAL) &&
+      (injector_->planning_estop_type() !=
+       PlanningEstopType::kKeepLateralControlWithBrake)) {
     injector_->set_estop(true);
     injector_->set_estop_reason(
         "Planning message fallback in none control mode");

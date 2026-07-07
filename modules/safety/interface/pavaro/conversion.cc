@@ -123,7 +123,15 @@ void SafetyOutputConversion(
     case SafetyOutput::OCC_TRAJECTORY_OVERLAP_RISK:
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::OCC_TRAJECTORY_OVERLAP_RISK);
       break;
-
+    case SafetyOutput::VEHICLE_DRIFTING_RISK:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::VEHICLE_DRIFTING_RISK);
+      break;
+    case SafetyOutput::PLANNING_PLANNER_SWAY_ERROR:
+      // msg->set_risk_type(satety_msgs::msg::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
+      break;
+    case SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR:
+      // msg->set_risk_type(satety_msgs::msg::SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR);
+      break;
     default:
       break;
   }
@@ -137,11 +145,42 @@ void SafetyOutputConversion(
       break;
     case SafetyOutput::UPDATE_VEHICLE_STATE_ERROR:
       msg->set_error_code(safety_msgs::msg::SafetyOutput::UPDATE_VEHICLE_STATE_ERROR);
+      break;
     case SafetyOutput::CAL_SAFETY_CONTROL_ERROR:
       msg->set_error_code(safety_msgs::msg::SafetyOutput::CAL_SAFETY_CONTROL_ERROR);
       break;
+    case SafetyOutput::CAL_SAFETY_MONITOR_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CAL_SAFETY_MONITOR_ERROR);
+      break;
+    case SafetyOutput::NOT_RECEIVE_CONTROL_CMD_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::NOT_RECEIVE_CONTROL_CMD_ERROR);
+      break;
+    case SafetyOutput::PLANNED_TRAJECTORY_EMPTY_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::PLANNED_TRAJECTORY_EMPTY_ERROR);
+      break;
+    case SafetyOutput::NOT_RECEIVE_VEHICLE_BODY_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::NOT_RECEIVE_VEHICLE_BODY_ERROR);
+      break;
+    case SafetyOutput::NOT_RECEIVE_LOCALIZATION_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::NOT_RECEIVE_LOCALIZATION_ERROR);
+      break;
     case SafetyOutput::NOT_RECEIVE_SAFETY_OBS_ERROR:
       msg->set_error_code(safety_msgs::msg::SafetyOutput::NOT_RECEIVE_SAFETY_OBS_ERROR);
+      break;
+    case SafetyOutput::CHECK_PLANNING_TRAJECTORY_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_PLANNING_TRAJECTORY_ERROR);
+      break;
+    case SafetyOutput::CHECK_OCC_PLANNING_TRAJECTORY_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_OCC_PLANNING_TRAJECTORY_ERROR);
+      break;
+    case SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
+      break;
+    case SafetyOutput::CHECK_INSUFFICIENT_BRAKING_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_INSUFFICIENT_BRAKING_ERROR);
+      break;
+    case SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
       break;
     case SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED:
       msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
@@ -161,6 +200,7 @@ void SafetyOutputConversion(
   AERROR << proto.decelerate();
   msg->set_steering(proto.steering());
   msg->set_steering_rate(proto.steering_rate());
+  msg->set_emergency_steering_required(proto.emergency_steering_required());
 
   msg->set_decelerate_isvalid(proto.decelerate_isvalid());
   msg->set_steering_isvalid(proto.steering_isvalid());
@@ -199,7 +239,16 @@ void SafetyOutputConversion(
       proto.safety_control_debug().reserved_4());
   msg->mutable_safety_control_debug()->set_reserved_5(
       proto.safety_control_debug().reserved_5());
-
+  msg->mutable_safety_control_debug()->set_reserved_6(
+      proto.safety_control_debug().reserved_6());
+  msg->mutable_safety_control_debug()->set_reserved_7(
+      proto.safety_control_debug().reserved_7());
+  msg->mutable_safety_control_debug()->set_reserved_8(
+      proto.safety_control_debug().reserved_8());
+  msg->mutable_safety_control_debug()->set_reserved_9(
+      proto.safety_control_debug().reserved_9());
+  msg->mutable_safety_control_debug()->set_reserved_10(
+      proto.safety_control_debug().reserved_10());
   // safety monitor debug
   // msg->safety_monitor_debug.vehicle_mass_estimated_timer =
   //     proto.safety_monitor_debug().vehicle_mass_estimated_timer();
@@ -272,6 +321,49 @@ void SafetyOutputConversion(
       break;
   }
 }
+void NnLanesConversion(
+    const std::shared_ptr<perception_nn_msgs::msg::LaneLines>& msg_ptr,
+    safety::NnLanes* const lanes_ptr) {
+  if (!msg_ptr || !lanes_ptr) {
+    AWARN << "NnLanesConversion: null pointer input";
+    return;
+  }
 
+  lanes_ptr->timestamp_sec = msg_ptr->common_header().timestamp_sec();
+  lanes_ptr->lanelines.clear();
+
+  // Convert each NN lane line
+  for (const auto& ros_laneline : msg_ptr->lanelines()) {
+    safety::NnLaneLine lane_line;
+
+    lane_line.id = ros_laneline.id();
+    lane_line.laneline_type = 0;
+    lane_line.confidence = 0.0;
+
+    // Convert 3D points from the laneline
+    // The ROS message structure has line3d[0].points
+    if (!ros_laneline.line3d().empty()) {
+      const auto& ros_line3d = ros_laneline.line3d(0);
+      lane_line.laneline_type =
+          static_cast<int>(ros_line3d.type().laneline_type());
+      for (const auto& ros_pt : ros_line3d.points()) {
+        safety::NnLanePoint point;
+        point.x = ros_pt.x();
+        point.y = ros_pt.y();
+        point.z = ros_pt.z();
+        lane_line.points.push_back(point);
+      }
+    }
+
+    lane_line.valid = !lane_line.points.empty();
+    if (lane_line.valid) {
+      lane_line.confidence = 1.0;
+    }
+    lanes_ptr->lanelines.push_back(lane_line);
+  }
+
+  AINFO << "NnLanesConversion: converted " << lanes_ptr->lanelines.size()
+        << " NN lanes";
+}
 }  // namespace pnc
 }  // namespace deepway

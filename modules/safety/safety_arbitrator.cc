@@ -25,16 +25,12 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
   if (has_lon_control || has_eaes_lon_control) {
     const pnc::SafetyOutput* selected_lon_output = nullptr;
     if (has_eaes_lon_control) {
-      AERROR << "current control eaes_output";
       selected_lon_output = &eaes_output;
     } else if (has_lon_control) {
-      AERROR << "current control lon_safety_output";
       selected_lon_output = &lon_safety_output;
     }
 
     safety_output->set_decelerate(selected_lon_output->decelerate());
-    AERROR << "current decelerate";
-    AERROR << selected_lon_output->decelerate();
     safety_output->set_decelerate_isvalid(
         !selected_lon_output->has_decelerate_isvalid() ||
         selected_lon_output->decelerate_isvalid());
@@ -86,15 +82,12 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
   pnc::SafetyOutput::RiskLevel risk_level = pnc::SafetyOutput::NO_RISK;
   if (HasRisk(lon_safety_output)) {
     risk_level = MaxRiskLevel(risk_level, lon_safety_output.risk_level());
-    AERROR << "risk_level lon_safety_output";
   }
   if (HasRisk(locp_output)) {
     risk_level = MaxRiskLevel(risk_level, locp_output.risk_level());
-    AERROR << "risk_level locp_output";
   }
   if (HasRisk(eaes_output)) {
     risk_level = MaxRiskLevel(risk_level, eaes_output.risk_level());
-    AERROR << "risk_level eaes_output";
   }
   safety_output->set_risk_level(risk_level);
 
@@ -107,19 +100,14 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
 
   if (has_lon_risk && has_lateral_risk) {
     safety_output->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
-    AERROR << "risk_level has_lon_risk or has_lateral_risk";
   } else if (has_locp_risk && IsLateralRisk(locp_output)) {
     safety_output->set_risk_type(locp_output.risk_type());
-    AERROR << "risk_level locp_output";
   } else if (has_eaes_risk && IsLateralRisk(eaes_output)) {
     safety_output->set_risk_type(eaes_output.risk_type());
-    AERROR << "risk_level eaes_output";
   } else if (has_lon_risk) {
     safety_output->set_risk_type(lon_safety_output.risk_type());
-    AERROR << "risk_level lon_safety_output";
   } else {
     safety_output->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
-    AERROR << "risk_level NO_RISK_TYPE";
   }
 
   if (!FLAGS_enable_safety_control_request) {
@@ -155,7 +143,8 @@ bool SafetyArbitrator::IsLateralRisk(
     return false;
   }
   return safety_output.risk_type() == pnc::SafetyOutput::LAT_VEHICLE_RISK ||
-         safety_output.risk_type() == pnc::SafetyOutput::LAT_NOT_VEHICLE_RISK;
+         safety_output.risk_type() == pnc::SafetyOutput::LAT_NOT_VEHICLE_RISK ||
+         safety_output.risk_type() == pnc::SafetyOutput::LON_LAT_RISK;
 }
 
 pnc::SafetyOutput::RiskLevel SafetyArbitrator::MaxRiskLevel(

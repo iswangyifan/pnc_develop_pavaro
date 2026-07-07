@@ -9,6 +9,7 @@
 #include <shared_mutex>
 
 #include "common/reference_line.h"
+#include "common/nn_lanes.h"
 
 #include "chassis.pb.h"
 #include "em_lane.pb.h"
@@ -23,6 +24,8 @@
 #include "planning.pb.h"
 #include "control.pb.h"
 #include "occpnc_detection.pb.h"
+#include "em_occ_obstacle.pb.h"
+
 
 namespace deepway {
 namespace safety {
@@ -35,12 +38,15 @@ struct LocalView {
   static inline std::shared_mutex trailer_detection_mutex = {};
   static inline std::shared_mutex occ_detection_mutex = {};
   static inline std::shared_mutex em_lanes_mutex = {};
+  static inline std::shared_mutex nn_lanes_mutex = {};
   static inline std::shared_mutex hnp_status_mutex = {};
   static inline std::shared_mutex lead_vehicles_mutex = {};
   static inline std::shared_mutex platoon_state_mutex = {};
   static inline std::shared_mutex planning_mutex = {};
   static inline std::shared_mutex control_mutex = {};
   static inline std::shared_mutex reference_lines_mutex = {};
+  static inline std::shared_mutex occ_obstacles_mutex = {};
+  static inline std::shared_mutex occ_obstacles_targets_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::EmpncObstacles> safety_related_obstacles;
@@ -48,6 +54,7 @@ struct LocalView {
   std::shared_ptr<pnc::Localization> localization;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
   std::shared_ptr<pnc::EmLanes> em_lanes;
+  std::shared_ptr<NnLanes> nn_lanes;
   std::shared_ptr<pnc::HNPStatus> HNP_status;
   std::shared_ptr<pnc::LeadVehicles> lead_vehicles;
   std::shared_ptr<pnc::PlatoonState> platoon_state;
@@ -55,7 +62,8 @@ struct LocalView {
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<ReferenceLines> reference_lines;
   std::shared_ptr<pnc::OccpncDetection> occ_detection;
-  
+  std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
+  std::shared_ptr<pnc::EmOccObstacles> occ_obstacles_targets;
 
   LocalView& operator=(const LocalView& local_view) {
     if (local_view.prediction_obstacles) {
@@ -119,8 +127,6 @@ struct LocalView {
       }
     }
 
-
-
     if (local_view.em_lanes) {
       std::shared_lock<std::shared_mutex> lock(em_lanes_mutex);
       if (this->em_lanes) {
@@ -128,6 +134,15 @@ struct LocalView {
       } else {
         this->em_lanes =
             std::make_shared<pnc::EmLanes>(*(local_view.em_lanes));
+      }
+    }
+
+    if (local_view.nn_lanes) {
+      std::shared_lock<std::shared_mutex> lock(nn_lanes_mutex);
+      if (this->nn_lanes) {
+        *(this->nn_lanes) = *(local_view.nn_lanes);
+      } else {
+        this->nn_lanes = std::make_shared<NnLanes>(*(local_view.nn_lanes));
       }
     }
 
@@ -187,6 +202,26 @@ struct LocalView {
       } else {
         this->reference_lines =
             std::make_shared<ReferenceLines>(*(local_view.reference_lines));
+      }
+    }
+
+    if (local_view.occ_obstacles) {
+      std::shared_lock<std::shared_mutex> lock(occ_obstacles_mutex);
+      if (this->occ_obstacles) {
+        *(this->occ_obstacles) = *(local_view.occ_obstacles);
+      } else {
+        this->occ_obstacles =
+            std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles));
+      }
+    }
+
+    if (local_view.occ_obstacles_targets) {
+      std::shared_lock<std::shared_mutex> lock(occ_obstacles_targets_mutex);
+      if (this->occ_obstacles_targets) {
+        *(this->occ_obstacles_targets) = *(local_view.occ_obstacles_targets);
+      } else {
+        this->occ_obstacles_targets =
+            std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles_targets));
       }
     }
 

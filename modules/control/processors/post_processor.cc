@@ -95,6 +95,15 @@ bool PostProcessor::Proc(const LocalView &local_view,
       control_command->set_gear(pnc::GearPosition::GEAR_D);
     }
   }
+  const auto hnp_status = local_view.hnp_status->status();
+  if (hnp_status == pnc::HNPStatus::HNP_OFF ||
+      hnp_status == pnc::HNPStatus::HNP_REJECT ||
+      hnp_status == pnc::HNPStatus::HNP_READY ||
+      hnp_status == pnc::HNPStatus::HNP_FAILURE) {
+    control_command->set_steering(
+        pnc::TruckStateProvider::steering_angle() * 180.0 / M_PI);
+  }
+
   pre_steering_target_ = control_command->steering();
   const double curent_time = pnc::Time::NowInSeconds();
 

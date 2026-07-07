@@ -14,12 +14,19 @@ DEFINE_double(obstacle_msg_delay_threshold, 0.2,
               "obstacle msg delay threshold, unit: s.");
 DEFINE_bool(test_condition_flg, false, "test condition or not .");
 DEFINE_double(longitudinal_distance_buffer_for_test, 0.0, "lon test buffer");
+DEFINE_double(aes_lon_distance_buffer_for_test, 0.0, "aes lon test buffer");
+DEFINE_double(aes_lat_distance_buffer_for_test, 0.0, "aes lat test buffer");
+DEFINE_bool(aes_active_trigger_from_aeb, true, "aes active trigger from aeb");
 DEFINE_bool(allow_steering, false, "allow_steering");
 DEFINE_bool(locp_test, false, "locp test");
 DEFINE_double(intervention_direction_for_test, -1, "locp state machine");
 DEFINE_bool(enable_safety_control_request, true,
             "enable safety emergency brake and steering request flags");
-
+DEFINE_bool(enable_lon_safety, true, "enable longitudinal safety process");
+DEFINE_bool(enable_locp_safety, true, "enable locp safety process");
+DEFINE_bool(enable_eaes_safety, true, "enable eaes safety process");
+DEFINE_bool(enable_cascade_pid_debug_log, false,
+            "enable verbose AINFO logs for CascadePid");
 
 }  // namespace safety
 }  // namespace deepway

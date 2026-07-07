@@ -8,10 +8,12 @@
 
 #include <cstdint>
 
-#include "eaes/BusDefines.h"
-
 namespace deepway {
 namespace safety {
+
+#ifndef M_PI_F
+#define M_PI_F 3.14159265358979323846f  // float
+#endif
 
 struct Vec2 {
   float x, y;

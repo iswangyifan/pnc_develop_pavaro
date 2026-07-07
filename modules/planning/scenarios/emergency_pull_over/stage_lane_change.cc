@@ -78,13 +78,15 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
       AERROR << "Counld not get planned trajectory";
       continue;
     }
-
+    
+    auto right_ref_line_info = frame->GetRightReferenceLineInfo();
+    auto lane_order = reference_line_info->reference_line().lane_order();
     if ((reference_line_info->path_id() == frame->ego_lane_id() ||
          reference_line_info->path_id() == "9999" ||
          reference_line_info->path_id() == "9998") &&
-        (reference_line_info->reference_line().lane_order() ==
-             pnc::LaneOrder::FIRST_LANE ||
-         !frame->GetRightReferenceLineInfo())) {
+        (lane_order == pnc::LaneOrder::FIRST_LANE || !right_ref_line_info ||
+         (lane_order == pnc::LaneOrder::SECOND_LANE &&
+          right_ref_line_info->reference_line().is_emergency_lane()))) {
       pnc::SLPoint truck_sl;
       reference_line_info->reference_line().XYToSL(
           {frame->planning_start_point().path_point().x(),
@@ -98,7 +100,7 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
         return FinishStage();
       }
     }
-    
+
     const double ego_speed =
       reference_line_info->truck_state().tractor_state().linear_velocity();
     if (ego_speed <= pnc::TruckConfigProvider::GetConfig()

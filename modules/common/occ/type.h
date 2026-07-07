@@ -19,6 +19,9 @@
 #include <boost/geometry/algorithms/area.hpp>
 #include <boost/geometry/algorithms/convex_hull.hpp>
 
+#include "pnc_point.pb.h"
+#include "perception_obstacle.pb.h"
+
 namespace deepway {
 namespace pnc {
 namespace occ {
@@ -42,6 +45,17 @@ struct OBB {
   double area;
 
   OccPolygon polygon;
+
+  OccPolygon original_polygon;
+
+  int occ_obstacle_id;
+  pnc::Point3D velocity;
+  pnc::Point3D acceleration;
+  pnc::PerceptionObstacle::Type type;
+  pnc::PerceptionObstacle::SubType sub_type;
+  std::vector<int> lane_ids;
+  int fusion_state;
+  int platoon_veh_order;
 };
 
 } // namespace occ

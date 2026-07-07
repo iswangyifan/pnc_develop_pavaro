@@ -7,6 +7,8 @@
 #include "common/logger.h"
 #include "common/time/time.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/target_vehicle.h"
+#include "common/util/truck_helper.h"
 
 namespace deepway {
 namespace planning {
@@ -144,6 +146,14 @@ bool LaneBorrowDecider::UpdateADCState() {
          << ", adc_frenet_l: " << adc_frenet_l_
          << ", adc_speed: " << adc_speed_;
 
+  pnc::PathPoint ego_pt;
+  ego_pt.set_x(0.0); ego_pt.set_y(0.0); ego_pt.set_theta(0.0);
+  auto ego_box = pnc::TruckHelper::TractorBox(ego_pt);
+  SLBoundary ego_sl_boundary;
+  reference_line.GetSLBoundary(ego_box, &ego_sl_boundary);
+  ego_start_s_ = ego_sl_boundary.start_s();
+  ego_end_s_ = ego_sl_boundary.end_s();
+
   // if (reference_line_info_->truck_state().trailer_state_valid()) {
   //   ADEBUG << "Trailer state is valid.";
   //   double tractor_heading =
@@ -192,6 +202,12 @@ bool LaneBorrowDecider::IsNecessaryToBorrowLane(
     return false;
   }
 
+  if (IsSkipInFollowModel(static_obstacle)) {
+    ADEBUG << "Static Obstacle " << static_obstacle.id() 
+           << " is in front of Lead Vehicle, not to LaneBorrow.";
+    return false;
+  }
+
   if (IsBlockInEgoLane(static_obstacle)) {
     ADEBUG << "Ego lane block. not to LaneBorrow.";
     return false;
@@ -233,6 +249,8 @@ void LaneBorrowDecider::ReComputeLaneShift(
 
   const double lane_width = reference_line_info_->reference_line().lane_width() / 2.0;
   const double adc_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+
+  ADEBUG << "Has no Lane to Borrow, To Shift.";
 
   // const auto& obj_sl_boundary = obstacle->sl_boundary();
   std::string obs_id = obstacle.id();
@@ -277,6 +295,13 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
     return false;
   }
 
+  std::string last_nudge_id = "";
+  if (internal_->planning_status().has_lane_borrow_status() &&
+      internal_->planning_status().lane_borrow_status().is_in_lane_borrow_scenario() &&
+      internal_->planning_status().lane_borrow_status().has_front_static_obstacle_id()) {
+    last_nudge_id = internal_->planning_status().lane_borrow_status().front_static_obstacle_id();
+  }
+
   double front_check_distance = 
       std::fmax(adc_speed_ * task_config_.forward_check_time(), 
                 task_config_.forward_check_min_distance());
@@ -295,6 +320,15 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
       continue;
     }
 
+    if (obstacle->is_occ()) {
+      continue;
+    }
+
+    if (obstacle->is_occ() && obstacle->is_lead_vehicle()) {
+      ADEBUG << "Obstacle " << obstacle->id() << " is Occ Obstacle of Lead Vehicle.";
+      continue;
+    }
+
     const auto& obj_sl_boundary = obstacle->sl_boundary();
 
     if (obj_sl_boundary.end_s() < adc_frenet_s_) {
@@ -302,6 +336,11 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
       continue;
     } else if (obj_sl_boundary.start_s() > adc_frenet_s_ + front_check_distance) {
       ADEBUG << "Obstacle " << obstacle->id() << " is not in front check range.";
+      continue;
+    }
+
+    if (obj_sl_boundary.end_s() < ego_end_s_ + 2.0 &&
+        obstacle->id() != last_nudge_id) {
       continue;
     }
 
@@ -382,6 +421,33 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
     *static_obstacle = block_obstacles.begin()->second;
     return true;
   }
+}
+
+bool LaneBorrowDecider::IsSkipInFollowModel(
+    const Obstacle& obstacle) {
+  auto stage_type = internal_->planning_status().scenario_status().stage_type();
+  if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE) {
+    if (LeadVehicle::Instance()->is_valided()) {
+      auto* lv_ptr = LeadVehicle::Instance()->obstacle_ptr().get();
+      double lv_x = lv_ptr->perception_obstacle().position().x();
+      double obs_x = obstacle.perception_obstacle().position().x();
+      if (obs_x + obstacle.perception_obstacle().length() / 2.0 > 
+          lv_x - lv_ptr->perception_obstacle().length() / 2.0 - 0.5) {
+        return true;
+      }
+    }
+  } else if (stage_type == pnc::StageType::VEHICLE_FOLLOW_STAGE) {
+    if (TargetVehicle::Instance()->has_target_vehicle()) {
+      const Obstacle* lv_ptr = TargetVehicle::Instance()->target_vehicle_obstacle();
+      double lv_x = lv_ptr->perception_obstacle().position().x();
+      double obs_x = obstacle.perception_obstacle().position().x();
+      if (obs_x  + obstacle.perception_obstacle().length() / 2.0 > 
+          lv_x - lv_ptr->perception_obstacle().length() / 2.0 - 0.5) {
+        return true;
+      }
+    }
+  } 
+  return false;
 }
 
 LaneBorrowStatus::LaneBorrowDirection

@@ -48,8 +48,10 @@ COLOR_E_Y = "#2ca02c"
 COLOR_E_Y_RAW = "#1f77b4"
 COLOR_E_THETA = "#ff7f0e"
 COLOR_E_THETA_RAW = "#d62728"
+COLOR_THETA_BIAS = "#2ca02c"
+COLOR_THETA_BIAS_COMP = "#9467bd"
 COLOR_SPEED = "#17becf"
-COLOR_MPC_TOTAL = "#2f2f2f"
+COLOR_MPC_TOTAL = "#0072b2"
 COLOR_STEER_REAL = "#bcbd22"
 COLOR_STEER_YAWRATE = "#e377c2"
 COLOR_STEER_HEADING = "#2ca25f"
@@ -98,17 +100,55 @@ def _row_steer_cmd_final_deg(row: dict[str, str]) -> float:
     return float("nan")
 
 
-def _load_final_steer_sidecar(csv_path: Path) -> List[float]:
+def _load_final_steer_sidecar(
+    csv_path: Path,
+) -> Tuple[List[Tuple[float, float]], List[float]]:
     sidecar_path = csv_path.with_name("control_final_log.csv")
     if not sidecar_path.exists():
-        return []
+        return [], []
 
+    timed_samples: List[Tuple[float, float]] = []
     final_cmd_deg: List[float] = []
     with sidecar_path.open("r", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            final_cmd_deg.append(_row_steer_cmd_final_deg(row))
-    return final_cmd_deg
+            steer_cmd_deg = _row_steer_cmd_final_deg(row)
+            final_cmd_deg.append(steer_cmd_deg)
+            wall_time_s = _to_float(
+                row.get("wall_time_s", row.get("timestamp", "nan"))
+            )
+            if math.isfinite(wall_time_s) and math.isfinite(steer_cmd_deg):
+                timed_samples.append((wall_time_s, steer_cmd_deg))
+    timed_samples.sort(key=lambda sample: sample[0])
+    return timed_samples, final_cmd_deg
+
+
+def _match_final_steer_deg(
+    timed_samples: List[Tuple[float, float]],
+    timestamps: List[float],
+    fallback_values: List[float],
+    wall_time_s: float,
+    row_idx: int,
+) -> float:
+    """Match final steering by timestamp; use row index only for legacy logs."""
+    if timed_samples and math.isfinite(wall_time_s):
+        idx = bisect_left(timestamps, wall_time_s)
+        candidates = []
+        if idx < len(timed_samples):
+            candidates.append(timed_samples[idx])
+        if idx > 0:
+            candidates.append(timed_samples[idx - 1])
+        if candidates:
+            matched_time_s, matched_steer_deg = min(
+                candidates, key=lambda sample: abs(sample[0] - wall_time_s)
+            )
+            if abs(matched_time_s - wall_time_s) <= 0.05:
+                return matched_steer_deg
+            return float("nan")
+
+    if row_idx < len(fallback_values):
+        return fallback_values[row_idx]
+    return float("nan")
 
 
 def _parse_points(cell: str) -> List[Tuple[float, float]]:
@@ -311,6 +351,8 @@ class FrameData:
     e_y_raw: float
     e_theta_deg: float
     e_theta_raw_deg: float
+    theta_bias_deg: float
+    theta_bias_comp_deg: float
     speed_mps: float
     solve_status: int
     iteration_num: float
@@ -423,6 +465,8 @@ class CsvReplayApp:
         ]
         self.map_legend = None
         self.map_user_zoomed = False
+        self.map_equal_aspect = True
+        self.map_current_free_xlim = None
         self.map_legend_loc = "upper right"
         self.map_width_scale = 2.0 / 3.0
         self.panel_divider_gap = 0.012
@@ -441,15 +485,17 @@ class CsvReplayApp:
             "err": {
                 "e_theta_deg": True,
                 "e_theta_raw_deg": True,
+                "theta_bias_deg": False,
+                "theta_bias_comp_deg": True,
             },
             "steer": {
-                "steer_cmd_error_deg": True,
-                "steer_cmd_cartesian_deg": True,
+                "steer_cmd_error_deg": False,
+                "steer_cmd_cartesian_deg": False,
                 "steer_yawrate_cmd_deg": True,
                 "mpc_steer_angle_deg": True,
-                "lat_controller_cmd_before_postprocess_deg": True,
+                "lat_controller_cmd_before_postprocess_deg": False,
                 "steer_cmd_final_deg": True,
-                "steer_real_deg": True,
+                "steer_real_deg": False,
                 "steer_heading_error_deg": True,
                 "steer_from_kappa_deg": True,
             },
@@ -484,6 +530,7 @@ class CsvReplayApp:
         self.map_points_visible = False
         self.map_marker_sizes = {}
         self.compare_button = None
+        self.aspect_button = None
         self.right_hover_x = None
         self.right_hover_source_key = None
         self.right_hover_vlines = {}
@@ -534,16 +581,23 @@ class CsvReplayApp:
     @staticmethod
     def _load_frames(path: Path) -> List[FrameData]:
         frames: List[FrameData] = []
-        final_steer_sidecar = _load_final_steer_sidecar(path)
+        final_steer_timed, final_steer_fallback = _load_final_steer_sidecar(path)
+        final_steer_timestamps = [sample[0] for sample in final_steer_timed]
         with path.open("r", newline="") as f:
             reader = csv.DictReader(f)
             for row_idx, row in enumerate(reader):
                 steer_cmd_final_deg = _row_steer_cmd_final_deg(row)
-                if (
-                    not math.isfinite(steer_cmd_final_deg)
-                    and row_idx < len(final_steer_sidecar)
-                ):
-                    steer_cmd_final_deg = final_steer_sidecar[row_idx]
+                wall_time_s = _to_float(
+                    row.get("wall_time_s", row.get("timestamp", "nan"))
+                )
+                if not math.isfinite(steer_cmd_final_deg):
+                    steer_cmd_final_deg = _match_final_steer_deg(
+                        final_steer_timed,
+                        final_steer_timestamps,
+                        final_steer_fallback,
+                        wall_time_s,
+                        row_idx,
+                    )
                 xy_ref_cell = row.get("xy_ref_traj_xy", "")
                 xy_ref_states = _parse_xy_ref_states(xy_ref_cell)
                 cart_ctrl_seq_deg = _parse_series(row.get("cartesian_ctrl_seq_deg", ""))
@@ -571,9 +625,7 @@ class CsvReplayApp:
                             row.get("HNPStatus", row.get("hnp_work_status", "")),
                             -1,
                         ),
-                        wall_time_s=_to_float(
-                            row.get("wall_time_s", row.get("timestamp", "nan"))
-                        ),
+                        wall_time_s=wall_time_s,
                         e_y=_to_float(row.get("e_y(m)", "nan")),
                         e_y_raw=_to_float(row.get("e_y_raw(m)", row.get("e_y(m)", "nan"))),
                         e_theta_deg=_to_float(row.get("e_theta(deg)", "nan")),
@@ -582,6 +634,10 @@ class CsvReplayApp:
                                 "e_theta_raw(deg)",
                                 row.get("e_theta_before(deg)", row.get("e_theta(deg)", "nan")),
                             )
+                        ),
+                        theta_bias_deg=_to_float(row.get("theta_bias(deg)", "nan")),
+                        theta_bias_comp_deg=_to_float(
+                            row.get("theta_bias_comp_deg", row.get("theta_bias(deg)", "nan"))
                         ),
                         speed_mps=_to_float(row.get("speed_mps", "nan")),
                         solve_status=_to_int(row.get("solve_status", ""), -999),
@@ -682,6 +738,22 @@ class CsvReplayApp:
         if sampled and sampled[-1] != points[-1]:
             sampled.append(points[-1])
         return sampled
+
+    @staticmethod
+    def _padded_xlim_from_xs(xs: List[float]) -> Tuple[float, float] | None:
+        finite_xs = [x for x in xs if math.isfinite(x)]
+        if not finite_xs:
+            return None
+        xmin = min(finite_xs)
+        xmax = max(finite_xs)
+        span = xmax - xmin
+        if span <= 1e-9:
+            center = 0.5 * (xmin + xmax)
+            span = 0.1
+            xmin = center - 0.5 * span
+            xmax = center + 0.5 * span
+        pad = span * 0.2
+        return xmin - pad, xmax + pad
 
     @staticmethod
     def _downsample_series(t: List[float], y: List[float], max_points: int) -> Tuple[List[float], List[float]]:
@@ -801,7 +873,7 @@ class CsvReplayApp:
         return frames_b_hist[-1], frames_b_hist, time_hist, idx_b
 
     def _set_default_map_limits(self) -> None:
-        """Keep fixed y-range, derive x-range from axis box to maximize draw area."""
+        """Set default map limits for the current aspect mode."""
         y_min, y_max = self.map_ylim
         y_span = max(1e-3, y_max - y_min)
 
@@ -811,6 +883,13 @@ class CsvReplayApp:
             pos = self.map_axes_target_pos
         else:
             pos = self.ax_map.get_position()
+
+        if not self.map_equal_aspect:
+            xlim = self.map_current_free_xlim or self.map_xlim
+            self.ax_map.set_xlim(xlim[0], xlim[1])
+            self.ax_map.set_ylim(y_min, y_max)
+            return
+
         # Use real physical width/height ratio instead of normalized figure ratio.
         fig_w, fig_h = self.fig.get_size_inches()
         axes_w = max(1e-6, pos.width * fig_w)
@@ -822,6 +901,12 @@ class CsvReplayApp:
 
         self.ax_map.set_xlim(x_center - 0.5 * x_span, x_center + 0.5 * x_span)
         self.ax_map.set_ylim(y_min, y_max)
+
+    def _apply_map_aspect(self) -> None:
+        if self.map_equal_aspect:
+            self.ax_map.set_aspect("equal", adjustable="datalim")
+        else:
+            self.ax_map.set_aspect("auto", adjustable="box")
 
     def _build_figure(self) -> None:
         self.fig = plt.figure(figsize=(18, 12))
@@ -899,7 +984,7 @@ class CsvReplayApp:
         self.ax_map.set_ylabel("forward [m]")
         self.ax_map.grid(True)
         # Keep x/y scale identical while keeping map axes box size fixed.
-        self.ax_map.set_aspect("equal", adjustable="datalim")
+        self._apply_map_aspect()
         self.ax_map.set_anchor("C")
         self._set_default_map_limits()
 
@@ -1016,8 +1101,13 @@ class CsvReplayApp:
             plt.axes(self._scale_left_control_rect(0.526, 0.075, 0.028, 0.035)),
             "Pts On",
         )
+        self.aspect_button = Button(
+            plt.axes(self._scale_left_control_rect(0.558, 0.075, 0.032, 0.035)),
+            "XY Eq",
+        )
         self.btn_fig2.label.set_fontsize(self.btn_fig2.label.get_fontsize() * (2.0 / 3.0))
         self.btn_points.label.set_fontsize(self.btn_points.label.get_fontsize() * (2.0 / 3.0))
+        self.aspect_button.label.set_fontsize(self.aspect_button.label.get_fontsize() * (2.0 / 3.0))
         self.compare_button = Button(plt.axes([0.886, 0.945, 0.090, 0.030]), "Compare A")
 
         self.btn_play.on_clicked(lambda _e: self.toggle_play())
@@ -1027,6 +1117,7 @@ class CsvReplayApp:
         self.btn_s4.on_clicked(lambda _e: self.set_speed(4.0))
         self.btn_fig2.on_clicked(lambda _e: self.toggle_right_plot_mode())
         self.btn_points.on_clicked(lambda _e: self.toggle_map_points())
+        self.aspect_button.on_clicked(lambda _e: self.toggle_map_aspect())
         self.compare_button.on_clicked(lambda _e: self.toggle_compare_mode())
         self.speed_buttons = {
             0.5: self.btn_s05,
@@ -1036,6 +1127,7 @@ class CsvReplayApp:
         }
         self._update_speed_button_style()
         self._update_points_button_style()
+        self._update_aspect_button_style()
         self._update_compare_button_style()
 
         self.map_rect_selector = RectangleSelector(
@@ -1043,8 +1135,8 @@ class CsvReplayApp:
             self._on_map_rect_zoom,
             useblit=True,
             button=[1],
-            minspanx=0.5,
-            minspany=0.5,
+            minspanx=1e-9,
+            minspany=1e-9,
             spancoords="data",
             interactive=False,
         )
@@ -1139,6 +1231,8 @@ class CsvReplayApp:
             self._reset_map_view()
         elif event.key in ["m", "M"]:
             self.toggle_right_plot_mode()
+        elif event.key in ["a", "A"]:
+            self.toggle_map_aspect()
         elif event.key in ["c", "C"]:
             self.toggle_compare_mode()
 
@@ -1221,6 +1315,19 @@ class CsvReplayApp:
         self.btn_points.ax.set_facecolor(face)
         self.btn_points.label.set_color(txt)
 
+    def _update_aspect_button_style(self) -> None:
+        if self.aspect_button is None:
+            return
+        active = self.map_equal_aspect
+        self.aspect_button.label.set_text("XY Eq" if active else "XY Free")
+        face = "#4f5d75" if active else "#e0e0e0"
+        hover = "#65738f" if active else "#f0f0f0"
+        txt = "white" if active else "black"
+        self.aspect_button.color = face
+        self.aspect_button.hovercolor = hover
+        self.aspect_button.ax.set_facecolor(face)
+        self.aspect_button.label.set_color(txt)
+
     def _update_compare_button_style(self) -> None:
         if self.compare_button is None:
             return
@@ -1253,6 +1360,15 @@ class CsvReplayApp:
         self.map_points_visible = not self.map_points_visible
         self._apply_map_marker_visibility()
         self._update_points_button_style()
+        self.fig.canvas.draw_idle()
+
+    def toggle_map_aspect(self) -> None:
+        self.map_equal_aspect = not self.map_equal_aspect
+        self._apply_map_aspect()
+        self._update_aspect_button_style()
+        self.map_user_zoomed = False
+        self._set_default_map_limits()
+        self._update_info_text()
         self.fig.canvas.draw_idle()
 
     def toggle_right_plot_mode(self) -> None:
@@ -1463,9 +1579,12 @@ class CsvReplayApp:
             return
         if erelease.xdata is None or erelease.ydata is None:
             return
+        pixel_span = math.hypot(erelease.x - eclick.x, erelease.y - eclick.y)
+        if pixel_span < 4.0:
+            return
         x0, x1 = sorted([eclick.xdata, erelease.xdata])
         y0, y1 = sorted([eclick.ydata, erelease.ydata])
-        if (x1 - x0) < 0.5 or (y1 - y0) < 0.5:
+        if (x1 - x0) <= 1e-12 or (y1 - y0) <= 1e-12:
             return
         self.suppress_pick_until = time.perf_counter() + 0.3
         self.map_user_zoomed = True
@@ -1489,35 +1608,92 @@ class CsvReplayApp:
         self._sync_right_x_limits(ax, (x0, x1))
         self.fig.canvas.draw_idle()
 
+    def _scroll_zoom_target(self, event):
+        axis_pad_px = 42.0
+        axis_inside_px = 18.0
+
+        axes = [self.ax_map] + [ax for ax, _key in self._right_visible_axes()]
+        if event.inaxes is not None:
+            ax = self.ax_speed if event.inaxes is self.ax_speed_right else event.inaxes
+            if ax not in axes:
+                return None
+        else:
+            ax = None
+            for candidate in axes:
+                bbox = candidate.bbox
+                inside_x = bbox.x0 <= event.x <= bbox.x1
+                inside_y = bbox.y0 <= event.y <= bbox.y1
+                near_x_axis = (
+                    inside_x and bbox.y0 - axis_pad_px <= event.y <= bbox.y0 + axis_inside_px
+                )
+                near_y_axis = (
+                    bbox.x0 - axis_pad_px <= event.x <= bbox.x0 + axis_inside_px and inside_y
+                )
+                if near_x_axis or near_y_axis or (inside_x and inside_y):
+                    ax = candidate
+                    break
+            if ax is None:
+                return None
+
+        bbox = ax.bbox
+        inside_x = bbox.x0 <= event.x <= bbox.x1
+        inside_y = bbox.y0 <= event.y <= bbox.y1
+        near_x_axis = (
+            inside_x and bbox.y0 - axis_pad_px <= event.y <= bbox.y0 + axis_inside_px
+        )
+        near_y_axis = (
+            bbox.x0 - axis_pad_px <= event.x <= bbox.x0 + axis_inside_px and inside_y
+        )
+
+        if near_x_axis and near_y_axis:
+            mode = "x" if abs(event.y - bbox.y0) <= abs(event.x - bbox.x0) else "y"
+        elif near_x_axis:
+            mode = "x"
+        elif near_y_axis:
+            mode = "y"
+        else:
+            mode = "xy"
+
+        xdata, ydata = ax.transData.inverted().transform((event.x, event.y))
+        xmin, xmax = ax.get_xlim()
+        ymin, ymax = ax.get_ylim()
+        xdata = min(max(xdata, min(xmin, xmax)), max(xmin, xmax))
+        ydata = min(max(ydata, min(ymin, ymax)), max(ymin, ymax))
+        return ax, mode, xdata, ydata
+
     def _on_scroll_zoom(self, event) -> None:
-        ax = event.inaxes
-        if ax is None:
-            return
-        if ax is self.ax_speed_right:
-            ax = self.ax_speed
-        if event.xdata is None or event.ydata is None:
-            return
         if event.button not in ["up", "down"]:
             return
+        target = self._scroll_zoom_target(event)
+        if target is None:
+            return
+        ax, mode, xdata, ydata = target
 
         scale = 0.90 if event.button == "up" else 1.10
         xmin, xmax = ax.get_xlim()
         ymin, ymax = ax.get_ylim()
-        xdata, ydata = event.xdata, event.ydata
 
         new_xmin = xdata - (xdata - xmin) * scale
         new_xmax = xdata + (xmax - xdata) * scale
         new_ymin = ydata - (ydata - ymin) * scale
         new_ymax = ydata + (ymax - ydata) * scale
 
-        ax.set_xlim(new_xmin, new_xmax)
-        ax.set_ylim(new_ymin, new_ymax)
         if ax is self.ax_map:
+            if "x" in mode:
+                ax.set_xlim(new_xmin, new_xmax)
+            if "y" in mode:
+                ax.set_ylim(new_ymin, new_ymax)
             self.map_user_zoomed = True
         elif ax in self.axis_zoom_keys:
             key = self.axis_zoom_keys[ax]
-            self._autoscale_right_axis_y(ax, key)
-            self._sync_right_x_limits(ax, (new_xmin, new_xmax))
+            if "x" in mode:
+                ax.set_xlim(new_xmin, new_xmax)
+                if mode == "x":
+                    self._autoscale_right_axis_y(ax, key)
+                self._sync_right_x_limits(ax, ax.get_xlim())
+            if "y" in mode:
+                ax.set_ylim(new_ymin, new_ymax)
+                self.right_zoom_limits[key] = (ax.get_xlim(), ax.get_ylim())
         self.fig.canvas.draw_idle()
 
     def _on_mouse_press(self, event) -> None:
@@ -2022,6 +2198,16 @@ class CsvReplayApp:
 
         self.point_ego.set_data([0.0], [0.0])
         self.line_heading.set_data([0.0, 0.0], [0.0, 2.0])
+        current_free_xs = (
+            [0.0]
+            + px
+            + rx
+            + erx
+            + qx
+            + qix
+            + exx
+            + e2x
+        )
 
         if fr_b is not None:
             ex_b = fr_b.ego_x if not math.isnan(fr_b.ego_x) else 0.0
@@ -2065,6 +2251,16 @@ class CsvReplayApp:
             self.line_err2xy_pred_b.set_data(e2x_b, e2y_b)
             self.point_ego_b.set_data([0.0], [0.0])
             self.line_heading_b.set_data([0.0, 0.0], [0.0, 2.0])
+            current_free_xs.extend(
+                [0.0]
+                + px_b
+                + rx_b
+                + erx_b
+                + qx_b
+                + qix_b
+                + exx_b
+                + e2x_b
+            )
         else:
             self.line_plan_b.set_data([], [])
             self.line_ref_b.set_data([], [])
@@ -2075,6 +2271,7 @@ class CsvReplayApp:
             self.line_err2xy_pred_b.set_data([], [])
             self.point_ego_b.set_data([], [])
             self.line_heading_b.set_data([], [])
+        self.map_current_free_xlim = self._padded_xlim_from_xs(current_free_xs)
         self._apply_layer_visibility()
 
         if not self.map_user_zoomed:
@@ -2250,20 +2447,39 @@ class CsvReplayApp:
         t = self.time_s[: self.idx + 1]
         et = [fr.e_theta_deg for fr in self.frames[: self.idx + 1]]
         et_raw = [fr.e_theta_raw_deg for fr in self.frames[: self.idx + 1]]
+        theta_bias = [fr.theta_bias_deg for fr in self.frames[: self.idx + 1]]
+        theta_bias_comp = [fr.theta_bias_comp_deg for fr in self.frames[: self.idx + 1]]
         t, et = self._downsample_series(t, et, self.max_hist_points)
         _, et_raw = self._downsample_series(
             self.time_s[: self.idx + 1], et_raw, self.max_hist_points
         )
+        _, theta_bias = self._downsample_series(
+            self.time_s[: self.idx + 1], theta_bias, self.max_hist_points
+        )
+        _, theta_bias_comp = self._downsample_series(
+            self.time_s[: self.idx + 1], theta_bias_comp, self.max_hist_points
+        )
         if fr_b is not None:
             et_b = [fr.e_theta_deg for fr in frames_b_hist]
             et_raw_b = [fr.e_theta_raw_deg for fr in frames_b_hist]
+            theta_bias_b = [fr.theta_bias_deg for fr in frames_b_hist]
+            theta_bias_comp_b = [fr.theta_bias_comp_deg for fr in frames_b_hist]
             t_b, et_b = self._downsample_series(t_b_hist, et_b, self.max_hist_points)
             _, et_raw_b = self._downsample_series(t_b_hist, et_raw_b, self.max_hist_points)
+            _, theta_bias_b = self._downsample_series(t_b_hist, theta_bias_b, self.max_hist_points)
+            _, theta_bias_comp_b = self._downsample_series(t_b_hist, theta_bias_comp_b, self.max_hist_points)
         else:
-            t_b, et_b, et_raw_b = [], [], []
+            t_b, et_b, et_raw_b, theta_bias_b, theta_bias_comp_b = [], [], [], [], []
         line_et = self.ax_err.plot(t, et, label="e_theta_deg", color=COLOR_E_THETA)[0]
         line_et_raw = self.ax_err.plot(
             t, et_raw, "--", label="e_theta_raw_deg", color=COLOR_E_THETA_RAW
+        )[0]
+        line_theta_bias = self.ax_err.plot(
+            t, theta_bias, ":", label="theta_bias_deg", color=COLOR_THETA_BIAS
+        )[0]
+        line_theta_bias_comp = self.ax_err.plot(
+            t, theta_bias_comp, "-.", label="theta_bias_comp_deg",
+            color=COLOR_THETA_BIAS_COMP
         )[0]
         if t_b:
             self.ax_err.plot(
@@ -2274,8 +2490,18 @@ class CsvReplayApp:
                 t_b, et_raw_b, linestyle=":", color=COLOR_E_THETA_RAW,
                 alpha=COMPARE_ALPHA, label="_nolegend_"
             )[0].set_visible(self.right_line_visible["err"]["e_theta_raw_deg"])
+            self.ax_err.plot(
+                t_b, theta_bias_b, linestyle=":", color=COLOR_THETA_BIAS,
+                alpha=COMPARE_ALPHA, label="_nolegend_"
+            )[0].set_visible(self.right_line_visible["err"]["theta_bias_deg"])
+            self.ax_err.plot(
+                t_b, theta_bias_comp_b, linestyle="-.", color=COLOR_THETA_BIAS_COMP,
+                alpha=COMPARE_ALPHA, label="_nolegend_"
+            )[0].set_visible(self.right_line_visible["err"]["theta_bias_comp_deg"])
         line_et.set_visible(self.right_line_visible["err"]["e_theta_deg"])
         line_et_raw.set_visible(self.right_line_visible["err"]["e_theta_raw_deg"])
+        line_theta_bias.set_visible(self.right_line_visible["err"]["theta_bias_deg"])
+        line_theta_bias_comp.set_visible(self.right_line_visible["err"]["theta_bias_comp_deg"])
         if t:
             marker_et = self.ax_err.plot(
                 [t[-1]], [et[-1]], "o", color=COLOR_E_THETA, ms=5
@@ -2283,8 +2509,16 @@ class CsvReplayApp:
             marker_et_raw = self.ax_err.plot(
                 [t[-1]], [et_raw[-1]], "o", color=COLOR_E_THETA_RAW, ms=5
             )[0]
+            marker_theta_bias = self.ax_err.plot(
+                [t[-1]], [theta_bias[-1]], "o", color=COLOR_THETA_BIAS, ms=5
+            )[0]
+            marker_theta_bias_comp = self.ax_err.plot(
+                [t[-1]], [theta_bias_comp[-1]], "o", color=COLOR_THETA_BIAS_COMP, ms=5
+            )[0]
             marker_et.set_visible(self.right_line_visible["err"]["e_theta_deg"])
             marker_et_raw.set_visible(self.right_line_visible["err"]["e_theta_raw_deg"])
+            marker_theta_bias.set_visible(self.right_line_visible["err"]["theta_bias_deg"])
+            marker_theta_bias_comp.set_visible(self.right_line_visible["err"]["theta_bias_comp_deg"])
         if t_b:
             self.ax_err.plot(
                 [t_b[-1]], [et_b[-1]], COMPARE_MARKER, color=COLOR_E_THETA,
@@ -2294,9 +2528,20 @@ class CsvReplayApp:
                 [t_b[-1]], [et_raw_b[-1]], COMPARE_MARKER, color=COLOR_E_THETA_RAW,
                 ms=4, alpha=COMPARE_ALPHA
             )[0].set_visible(self.right_line_visible["err"]["e_theta_raw_deg"])
+            self.ax_err.plot(
+                [t_b[-1]], [theta_bias_b[-1]], COMPARE_MARKER,
+                color=COLOR_THETA_BIAS, ms=4, alpha=COMPARE_ALPHA
+            )[0].set_visible(self.right_line_visible["err"]["theta_bias_deg"])
+            self.ax_err.plot(
+                [t_b[-1]], [theta_bias_comp_b[-1]], COMPARE_MARKER,
+                color=COLOR_THETA_BIAS_COMP, ms=4, alpha=COMPARE_ALPHA
+            )[0].set_visible(self.right_line_visible["err"]["theta_bias_comp_deg"])
         legend = self.ax_err.legend(loc="upper left")
         self._register_right_legend_pick(
-            legend, "err", ["e_theta_deg", "e_theta_raw_deg"]
+            legend, "err", [
+                "e_theta_deg", "e_theta_raw_deg", "theta_bias_deg",
+                "theta_bias_comp_deg"
+            ]
         )
         self._apply_stored_zoom(self.ax_err, "err")
 
@@ -2646,6 +2891,7 @@ class CsvReplayApp:
         )
         text = (
             f"view={'A+B' if self.compare_mode else 'A'}  "
+            f"aspect={'equal' if self.map_equal_aspect else 'free'}  "
             f"solve_status={fr.solve_status}  iter={fr.iteration_num:.1f}  "
             f"arc[m]: ref={fmt(fr.arc_len_xy_ref_m)}  "
             f"xy_pred={fmt(fr.arc_len_xy_pred_m)}  "
@@ -2672,8 +2918,9 @@ class CsvReplayApp:
         print("  Hold Left/Right or Prev/Next (>0.5s): Continuous reverse/forward at selected speed")
         print("  Up/Down or +/-: Increase/Decrease play speed")
         print("  SeqView button or M: Toggle right panel view mode")
+        print("  XY Eq/XY Free button or A: Toggle equal/free map x-y aspect")
         print("  C or Compare button: Toggle A / A-B compare view")
-        print("  Mouse wheel: Zoom in/out (all subplots)")
+        print("  Mouse wheel: Zoom in/out")
         print("  Middle mouse drag: Pan view")
         print("  Drag on any subplot (left mouse): Box zoom")
         print("  Click legend item: Toggle that curve")

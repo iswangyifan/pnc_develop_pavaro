@@ -192,7 +192,7 @@ bool DebugTool::Init(const std::string& mode) {
 
     v2v_trailer_sub_ =
         _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
-            "v2v/perception/em/inner/lidar_trailer_detection",
+            "/v2v/perception/em/inner/lidar_trailer_detection",
             std::bind(&DebugTool::V2VTrailerDetectionCallback, this,
                       std::placeholders::_1));
 
@@ -2345,27 +2345,27 @@ void DebugTool::PredictionLeadVehicleCallback(
   // display trailer model
   MLOG(DEBUG_TOOL, DEBUG) << "is_v2v_trailer_: " << is_v2v_trailer_;
   if (is_v2v_trailer_ && pnc::Time::NowInSeconds() - v2v_trailer_rec_time_ < 1.0) {
-    visualization_msgs::msg::Marker* trailer_marker = marker_array->add_markers();
-    trailer_marker->mutable_header()->set_frame_id("vehicle");
+    visualization_msgs::msg::Marker trailer_marker;
+    trailer_marker.mutable_header()->set_frame_id("vehicle");
     if (FLAGS_use_utm_coordinate) {
-      trailer_marker->mutable_header()->set_frame_id("local");
+      trailer_marker.mutable_header()->set_frame_id("local");
     }
-    trailer_marker->set_ns("trailer");
-    // trailer_marker->set_id(++unique_id);
+    trailer_marker.set_ns("trailer");
+    // trailer_marker.set_id(++unique_id);
     if (marker_array->markers_size() == 0) {
-      trailer_marker->set_id(0);
+      trailer_marker.set_id(0);
     } else {
-      trailer_marker->set_id(marker_array->markers(marker_array->markers_size() - 1).id() + 1);
+      trailer_marker.set_id(marker_array->markers(marker_array->markers_size() - 1).id() + 1);
     }
-    trailer_marker->set_type(1);
-    trailer_marker->set_action(0);
-    trailer_marker->mutable_scale()->set_x(trailer_length_);
-    trailer_marker->mutable_scale()->set_y(trailer_width_);
-    trailer_marker->mutable_scale()->set_z(trailer_height_);
-    trailer_marker->mutable_color()->set_b(1.0);
-    trailer_marker->mutable_color()->set_g(1.0);
-    trailer_marker->mutable_color()->set_r(1.0);
-    trailer_marker->mutable_color()->set_a(0.4);
+    trailer_marker.set_type(1);
+    trailer_marker.set_action(0);
+    trailer_marker.mutable_scale()->set_x(trailer_length_);
+    trailer_marker.mutable_scale()->set_y(trailer_width_);
+    trailer_marker.mutable_scale()->set_z(trailer_height_);
+    trailer_marker.mutable_color()->set_b(1.0);
+    trailer_marker.mutable_color()->set_g(1.0);
+    trailer_marker.mutable_color()->set_r(1.0);
+    trailer_marker.mutable_color()->set_a(0.4);
 
     // hinge point
     double trailer_angle = v2v_trailer_angle_ + theta;
@@ -2394,15 +2394,15 @@ void DebugTool::PredictionLeadVehicleCallback(
     // MLOG(DEBUG_TOOL, DEBUG) << "trailer(x, y): " << trailer_box_center_x << ", "
     //      << trailer_box_center_y;
 
-    trailer_marker->mutable_pose()->mutable_position()->set_x(trailer_box_center_x - x_1_);
-    trailer_marker->mutable_pose()->mutable_position()->set_y(trailer_box_center_y - y_1_);
-    trailer_marker->mutable_pose()->mutable_position()->set_z(0.0);
+    trailer_marker.mutable_pose()->mutable_position()->set_x(trailer_box_center_x - x_1_);
+    trailer_marker.mutable_pose()->mutable_position()->set_y(trailer_box_center_y - y_1_);
+    trailer_marker.mutable_pose()->mutable_position()->set_z(0.0);
     temp_qua.setRPY(0.0, 0.0, trailer_angle);
-    trailer_marker->mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
-    trailer_marker->mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
-    trailer_marker->mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
-    trailer_marker->mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
-    //marker_array.markers.push_back(trailer_marker);
+    trailer_marker.mutable_pose()->mutable_orientation()->set_x(temp_qua.x());
+    trailer_marker.mutable_pose()->mutable_orientation()->set_y(temp_qua.y());
+    trailer_marker.mutable_pose()->mutable_orientation()->set_z(temp_qua.z());
+    trailer_marker.mutable_pose()->mutable_orientation()->set_w(temp_qua.w());
+    marker_array->add_markers()->CopyFrom(trailer_marker);
   }
 
   // prediction traj
@@ -4180,8 +4180,8 @@ void DebugTool::DataStatistics() {
     }
 
     PoseInfo match_pt = FindMatchPoint();
-    double dx = x_1_ - match_pt.x;
-    double dy = y_1_ - match_pt.y;
+    double dx = ego_x - match_pt.x;
+    double dy = ego_y - match_pt.y;
     position_error = std::hypot(dx, dy);
     double s = match_pt.s + position_error * std::cos(theta_1_ - match_pt.theta);
     double cross = dy * std::cos(match_pt.theta) - dx * std::sin(match_pt.theta);

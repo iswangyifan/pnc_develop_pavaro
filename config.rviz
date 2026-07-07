@@ -242,7 +242,7 @@ Visualization Manager:
       text size: 10
       ver_alignment: top
       ver_dist: 10
-      width: 350
+      width: 550
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: LeadVehicle

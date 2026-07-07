@@ -52,6 +52,8 @@ message SafetyOutput {
     CHECK_SLIPPERY_ROAD_ERROR = 14;
     CHECK_LON_OBS_SAFETY_FAILED = 15;
     CHECK_LON_OCC_SAFETY_FAILED = 16;
+    CHECK_PLANNING_PLANNER_SWAY_ERROR = 18;
+    CHECK_PLANNING_PLANNER_CROSSLANE_ERROR = 19;
   }
 
   optional ErrorCodeType error_code = 16;
@@ -71,6 +73,8 @@ message SafetyOutput {
     LON_LAT_RISK = 11;
     OCC_TRAJECTORY_OVERLAP_RISK = 12;
     VEHICLE_DRIFTING_RISK = 13;
+    PLANNING_PLANNER_SWAY_ERROR = 14;
+    PLANNING_PLANNER_CROSSLANE_ERROR =15;
   }
   optional RiskType risk_type = 17;
 
@@ -104,6 +108,11 @@ message SafetyOutput {
     optional double reserved_3 = 15;
     optional double reserved_4 = 18;
     optional double reserved_5 = 19;
+    optional double reserved_6 = 52;
+    optional double reserved_7 = 53;
+    optional double reserved_8 = 54;
+    optional double reserved_9 = 55;
+    optional double reserved_10 = 56;
 
     optional uint64 aeb_target_obstacle_id = 21;
     optional double aeb_current_distance = 22;
@@ -148,31 +157,35 @@ message SafetyOutput {
     optional double cal_vehicle_lat_acceleration = 5;
     optional double ltr = 6;
     optional uint64 vehicle_rollover_timer = 7;
-    optional bool is_overlap = 8;
-    optional bool is_overlap_occ = 9;
-    optional uint64 is_overlap_occ_timer = 10;
+    optional uint64 is_overlap_timer = 8;
+    optional uint64 is_overlap_occ_timer = 9;
+    optional double front_left_slip_rate = 10;
+    optional double front_right_slip_rate = 11;
+    optional double rear_left_slip_rate = 12;
+    optional double rear_right_slip_rate = 13;
 
-    optional double front_left_slip_rate = 11;
-    optional double front_right_slip_rate = 12;
-    optional double rear_left_slip_rate = 13;
-    optional double rear_right_slip_rate = 14;
+    optional double reserved_1 = 14;
+    optional double reserved_2 = 15;
+    optional double reserved_3 = 16;
+    optional double reserved_4 = 17;
+    optional double reserved_5 = 18;
 
-    optional double reserved_1 = 15;
-    optional double reserved_2 = 16;
-    optional double reserved_3 = 17;
-    optional double reserved_4 = 18;
-    optional double reserved_5 = 19;
+    optional uint64 front_left_slip_rate_timer = 19;
+    optional uint64 front_right_slip_rate_timer = 20;
+    optional uint64 rear_left_slip_rate_timer = 21;
+    optional uint64 rear_right_slip_rate_timer = 22;
 
-    optional uint64 front_left_slip_rate_timer = 20;
-    optional uint64 front_right_slip_rate_timer = 21;
-    optional uint64 rear_left_slip_rate_timer = 22;
-    optional uint64 rear_right_slip_rate_timer = 23;
-
-    optional double occ_x = 24;
-    optional double occ_y = 25;
-    optional uint64 target_obstacle_id = 26;
-    optional double target_obstacle_lon_distance = 27;
-    optional double yaw_rate_reference = 28;
-    optional uint64 vehicle_drifting_timer = 29;
+    optional double occ_x = 23;
+    optional double occ_y = 24;
+    optional uint64 target_obstacle_id = 25;
+    optional double target_obstacle_lon_distance = 26;
+    optional double yaw_rate_reference = 27;
+    optional uint64 vehicle_drifting_timer = 28;
+    optional uint64 cross_lane_continuous_counter = 29;
+    optional double total_crossing_duration_in_window = 30;
+    optional bool is_overlap = 31;
+    optional bool is_overlap_occ = 32;
+    optional bool is_sway = 33;
+    optional bool is_crosslane = 34;
   }
 }

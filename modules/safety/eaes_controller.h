@@ -12,9 +12,6 @@
 
 #include "common/local_view.h"
 #include "eaes/AES_Context.h"
-#include "eaes/MotionPlanner.h"
-#include "eaes/ObjectsExtract.h"
-#include "eaes/PID_SteerAng_Control.h"
 #include "eaes/Tools.h"
 #include "eaes/eaes_algorithm.h"
 #include "safety_config.pb.h"
@@ -23,41 +20,23 @@
 namespace deepway {
 namespace safety {
 
-// Responsible for receiving external input (LocalView), transforming data,
-// invoking core algorithms, and outputting control commands.
 class EaesController {
  public:
   EaesController() = default;
   ~EaesController() = default;
 
-  // Initialize the controller, load configuration file (including calibration
-  // parameters, eAES switch, etc.)
   bool Init(const std::string& proto_config_file_path);
 
-  // Main processing function: called each cycle, input current environment
-  // information, output safety control commands
-  bool Process(const LocalView& local_view,
-               const pnc::SafetyOutput& lon_safety_output,
+  bool Process(const LocalView& local_view, const pnc::SafetyOutput& lon_safety_output,
                pnc::SafetyOutput* const safety);
 
  private:
-  // Run the AES core algorithm (target extraction, enablement judgment, path
-  // planning, state machine, control, arbitration)
-  void RunAESAlgorithm(bool inhibit_flg, bool fault_flg,
-                       const CalibrationParams& cal,
-                       const pnc::SafetyOutput& lon_safety_output,
-                       pnc::SafetyOutput* const safety, AESOutput& output);
-
-  // Convert data from LocalView to AES internal context structure (host_,
-  // lanes_, objects_)
   void ConvertLocalViewToAESContext();
 
-  // Load calibration parameters from protobuf configuration (CalibrationParams)
-  CalibrationParams LoadCalibrationFromConfig() const;
+  void Display();
 
-  AES_TargetType MapTargetType(
-      deepway::pnc::PerceptionObstacle_Type type,
-      deepway::pnc::PerceptionObstacle_SubType sub_type);
+  AES_TargetType MapTargetType(deepway::pnc::PerceptionObstacle_Type type,
+                               deepway::pnc::PerceptionObstacle_SubType sub_type);
 
   AES_LineType MapLineType(deepway::pnc::LaneMarkingType proto_type);
 
@@ -70,14 +49,11 @@ class EaesController {
   void FillLineFromMark(const deepway::pnc::LaneMark& mark,
                         AES_LineElement_T& line, bool set_valid = true);
 
-  // Obtain inhibition flags (e.g., ESC intervention, driver override, etc.)
   bool GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
                       AESStateMemory& state, float task_period_s);
 
-  // Obtain fault flags (system/sensor faults)
   bool GetFaultFlag() const;
 
-  // Obtain eAES switch status (0=off, 1=on)
   int GetEAESSwitch() const;
 
   float LaneAngleDiffCalculator(float left_a1, float right_a1, bool left_valid,
@@ -96,23 +72,16 @@ class EaesController {
                             float rr_spd_kph, bool rr_valid,
                             float long_accel_mps2, float task_period_s);
 
-  SafetyConfig config_;  // Protobuf configuration (including eAES switch,
-                         // calibration, etc.)
-  LocalView local_view_;    // Environmental input of the current cycle (localization,
-                      // chassis, lane lines, obstacles, etc.)
-  HostContext host_;  // Host vehicle motion information (speed, acceleration,
-                      // steering angle, dimensions, etc.)
-  AES_Line_T lanes_;  // Lane line information (left/right lanes, adjacent
-                      // lanes, road edges)
-  ObjectContext objects_;  // Target list (fused raw targets + internal tracked
-                           // targets + host target)
-  AESStateMemory state_;  // State machine memory (modes, timers, history flags,
-                          // filters, etc.)
-  PlanningOutput plan_;   // Planning output (obstacle avoidance paths,
-                          // directions, transition times, etc.)
-  EaesAlgorithm algorithm_; // Core algorithm manager (invokes the above modules)
-
-  MathUtils math_utils_;  // math utilities
+  SafetyConfig config_;
+  LocalView local_view_;
+  HostContext host_;
+  AES_Line_T lanes_;
+  ObjectContext objects_;
+  AESStateMemory state_;
+  PlanningOutput plan_;
+  EaesAlgorithm algorithm_;
+  MathUtils math_utils_;
+  AESOutput aes_output;
 
   float task_period_s_ = 0.1f;  // Algorithm execution period (s), default 10Hz
 
