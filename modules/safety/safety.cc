@@ -69,12 +69,10 @@ bool Safety::Process(const LocalView& local_view,
 
   // pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   // pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-  if (!(FLAGS_enable_eaes_safety && FLAGS_aes_lon_distance_buffer_for_test >= 5)){
-    if (!IsHNPStatusReady()) {
-      AINFO << "HNP status not ready !";
-      safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
-      return true;
-    }
+  if (!IsHNPStatusReady() && !eAES_active_flg) {
+    AINFO << "HNP status not ready !";
+    safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
+    return true;
   }
 
   pnc::SafetyOutput lon_safety_output;
@@ -129,6 +127,7 @@ bool Safety::Process(const LocalView& local_view,
   // 4. Enhanced Automatic Emergency Steering
   if (FLAGS_enable_eaes_safety) {
     status = eaes_.Process(local_view, lon_safety_output, &eaes_output);
+    eAES_active_flg = eaes_output.has_decelerate();
     if (status) {
       AINFO << "eAES success ";
     } else {

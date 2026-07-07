@@ -708,7 +708,7 @@ void EaesAlgorithm::DesiredPathCalculator(
                                   << ", a4=" << a4
                                   << ", a5=" << a5;
 
-  desired_lat_dist = ((((a5 * T + a4) * T + a3) * T + a2) * T + a1) * T + a0;
+  desired_lat_dist = ((((a5 * T + a4) * T + a3) * T + a2) * T + a1) * T;
 
   desired_lat_rate = (((5.0f * a5 * T + 4.0f * a4) * T + 3.0f * a3) * T + 2.0f * a2) * T + a1;
 
@@ -1278,7 +1278,7 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
   auto debug = safety->mutable_safety_control_debug();
 
   float host_speed_mps = host.speed_mps;
-  float preview_dist = host_speed_mps * 0.25f;
+  float preview_dist = host_speed_mps * 0.3f;
   if (preview_dist < 5.0f) preview_dist = 5.0f;
   if (preview_dist > 40.0f) preview_dist = 40.0f;
   float x = preview_dist;
@@ -1295,29 +1295,29 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
   float center_lane_hdg_preview_ = 0.0f;
 
   if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
-    center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f - 0.01f) 
-                                        : (lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f + 0.01f): 0.0f));
+    center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f) 
+                                        : (lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
 
     bool left_line_change = fabsf( lanes.left.A0 - state.left_line_A0_n1 ) > 3.0f;
 
     if ((state.bsa_steering_active_n_1 && left_line_change ) || state.active_line_change) {
-      center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat - host.lane_width_m * 0.5f - 0.01f) 
-                                              : (lanes.left.Valid ? (left_lat - host.lane_width_m * 1.5f + 0.01f): 0.0f));
+      center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat - host.lane_width_m * 0.5f) 
+                                              : (lanes.left.Valid ? (left_lat - host.lane_width_m * 1.5f): 0.0f));
       center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
 
       state.active_line_change = true;
     }
   } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
-    center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f + 0.01f) 
-                                          : (lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f - 0.01f): 0.0f));
+    center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f) 
+                                          : (lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
 
     bool right_line_change = fabsf( lanes.right.A0 - state.right_line_A0_n1 ) > 3.0f;
     
     if ((state.bsa_steering_active_n_1 && right_line_change ) || state.active_line_change) {
-      center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat + host.lane_width_m * 0.5f + 0.01f)
-                                              : (lanes.right.Valid ? (right_lat + host.lane_width_m * 1.5f + 0.01f): 0.0f));
+      center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat + host.lane_width_m * 0.5f)
+                                              : (lanes.right.Valid ? (right_lat + host.lane_width_m * 1.5f): 0.0f));
       center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
 
       state.active_line_change = true;
@@ -1357,8 +1357,9 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
       host_speed_mps * 3.6f, heading_err_x_table, heading_err_y_table,
       table_size);
   bool stable_cond = (lateral_error <= static_cast<float>(config_.kaes_stable_lat_error_threshold()) &&
-                      heading_error <= heading_thresh * 4);
-  if (active_timer <= 1.0f) stable_cond = false;
+                      heading_error <= 2.2f * heading_thresh && 
+                       active_timer >= 1.0f &&
+                       fabsf(host.steer_angle_deg) <= 50.0f);
   if (stable_cond) {
     state.stable_timer += task_period_s;
     if (state.stable_timer > static_cast<float>(config_.kaes_steer_cmplt_delay_buffer()))
@@ -1367,15 +1368,9 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     state.stable_timer = 0.0f;
   }
 
-  bool stable_cond2 = false;
-  if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    stable_cond2 =
-      (state.stable_timer >= 0.3f) && (active_timer > plan.transition_time_s);
-  }else{
-    stable_cond2 = 
+  bool stable_cond2 = 
       (state.stable_timer >= static_cast<float>(config_.kaes_steer_cmplt_delay_buffer())) && 
        (active_timer > plan.transition_time_s);
-  }
   bool stable_cond3 = (active_timer > static_cast<float>(config_.kaes_forced_complete_atv_tim()));
   bool steer_complete = stable_cond2 || stable_cond3;
   state.steer_complete_n_1 = steer_complete;
@@ -1389,7 +1384,7 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     float desired_hdg = 0.0f;
     float desired_lat_rate = 0.0f;
     float desired_curv = 0.0f;
-    float preview_time = 0.0f * preview_dist / std::max(host_speed_mps, 0.1f);  //临时去掉o预瞄///////////////////////////////////////////
+    float preview_time = preview_dist / std::max(host_speed_mps, 0.01f);
     float T_des = active_timer + preview_time;          // 预瞄点对应的规划时间
     EaesAlgorithm::DesiredPathCalculator(plan.link_poly, T_des, plan.transition_time_s,
                           host_speed_mps, desired_lat, desired_hdg, desired_lat_rate, desired_curv);
@@ -1403,7 +1398,7 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     ADEBUG << "eAES MotionControl: result_lat_err=" << result_lat_err
            << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
     output.steering_angle_deg = pid_controller_.ComputeWithConstraints(
-                host, result_heading_err, desired_hdg, desired_lat_rate,
+                host, result_lat_err, result_heading_err, desired_lat_rate,
                 desired_curv, task_period_s);
   } else {
     output.steering_angle_deg = 0.0f;

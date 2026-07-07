@@ -362,11 +362,13 @@ void EaesController::ConvertLocalViewToAESContext() {
       obj.Conf = 100;
       obj.Type = EaesController::MapTargetType(obs_related.type(), obs_related.sub_type());
       obj.Age = 3.0f;
-      obj.PosnX = static_cast<float>(obs_related.position().x() - FLAGS_aes_lon_distance_buffer_for_test);
-      obj.PosnY = static_cast<float>(obs_related.position().y() - FLAGS_aes_lat_distance_buffer_for_test);
       obj.Length = static_cast<float>(obs_related.length());
       obj.Width  = static_cast<float>(obs_related.width());
       obj.Angle  = static_cast<float>(obs_related.heading());
+      float cx = static_cast<float>(obs_related.position().x() - FLAGS_aes_lon_distance_buffer_for_test);
+      float cy = static_cast<float>(obs_related.position().y() - FLAGS_aes_lat_distance_buffer_for_test);
+      obj.PosnX = cx + obj.Length * 0.5f * cosf(obj.Angle);
+      obj.PosnY = cy + obj.Length * 0.5f * sinf(obj.Angle);
       float vx_abs = static_cast<float>(obs_related.velocity().x());
       float vy_abs = static_cast<float>(obs_related.velocity().y());
       obj.VelX_Abs_mps = vx_abs;
@@ -383,8 +385,7 @@ void EaesController::ConvertLocalViewToAESContext() {
       obj.Jerk_mps3 = 0.0f;
       float abs_speed = sqrtf(vx_abs * vx_abs + vy_abs * vy_abs);
       obj.MotionState = (abs_speed < kStationarySpeedThresh) 
-                      ? AES_MotionState::kStationary 
-                      : AES_MotionState::kMoving;
+                      ? AES_MotionState::kStationary : AES_MotionState::kMoving;
       float target_proj_on_ego = vx_abs * static_cast<float>(cos_h) + vy_abs * static_cast<float>(sin_h);
       bool same_direction = (target_proj_on_ego > kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
       bool oncoming = (target_proj_on_ego < -kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
@@ -858,7 +859,7 @@ bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
     ADEBUG << "eAES speed_mps: " << host.speed_mps;
     return true;
   }
-  if (fabs(host.hand_torque_nm) > 2.1f) {
+  if (state.bsa_steering_active_n_1 && fabs(host.hand_torque_nm) > 2.1f) {
     state.hand_torque_cnt ++;
     if (state.hand_torque_cnt > 3)state.hand_torque_cnt = 50;
   } else {
