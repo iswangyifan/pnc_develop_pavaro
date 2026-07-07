@@ -11,7 +11,7 @@ component {
     }
     log {
         name : "planning"
-        level : INFO
+        level : DEBUG
         filesink : true
     }
     sched : {

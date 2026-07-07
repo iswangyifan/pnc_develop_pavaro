@@ -11,6 +11,100 @@
 - **看日志**：`output/acu-linux-x86_64/debug/pnc/log/`，前缀 `pnc`（planning → `pnc.planning.log`）。
 - **当前版本**：`version.json` = `0.1.12` → 产物后缀 `lib*.so.0.1.12`。
 
+## 项目架构总览
+`pavaro` 是基于 **Apollo-style DAG** 框架的规控二进制。运行时 `dag/test_planning.dag` 装载各 `module/*.module`，每个 module 指向一个组件 `.so`，组件在框架线程池（executor group `pnc`）中调度。四个算法组件 + 一个调试工具 + 公共库：
+
+| 组件 | 命名空间 | 入口类（文件） | 作用 / 产出 |
+|---|---|---|---|
+| planning | `deepway::planning` | `Planning`（`planning.cc`） | 行为决策 + 轨迹规划 → `ADCTrajectory` |
+| control | `deepway::control` | `Control`（`control.cc`） | 横纵向控制 → `ControlCommand` |
+| safety | `deepway::safety` | `Safety`（`safety.cc`） | 独立纵/横向安全（AEB/AES/ELK/LOCP）→ `SafetyOutput` |
+| safety_monitor | `deepway::safety` | `SafetyMonitor`（`safety_monitor.cc`） | 只读监控规划轨迹/车身风险 |
+| simulator/debug_tool | — | — | 回放 / 可视化 / 仿真（见「仿真回放」） |
+| common | `pnc::` / `deepway::*` | — | proto、数学库、卡车模型、滤波、IDM、OCC 等 |
+
+各组件的 `interface/` 里有 Node（planning、control 在 `interface/ros`；safety、safety_monitor 在 `interface/pavaro`），继承 Apollo `apollo::os::computing::Component<>`，用 FastDDS/RTPS 订阅/发布 proto。`LocalView`（各模块 `common/local_view.h`）把所有订阅输入聚合成一个结构体，字段级 `shared_mutex` 保护（回调线程写、主处理线程读）。topic 契约见 `docs/PNC_订阅Topic清单.md` / `docs/PNC_发布Topic清单.md`。
+
+### Planning 分层：Pattern → Scenario → Stage → Task
+理解 planning 的核心。四层每层都是「**配置驱动 + 工厂注册 + 状态机**」：
+
+```
+Planning::Process (每帧 ~10Hz = FLAGS_planning_loop_rate)
+ ├─ CheckInput            校验 LocalView 各输入就绪/超时（丢帧→ Alarm + fallback）
+ ├─ TruckStateProvider    更新牵引车+挂车运动状态（truck_state/）
+ ├─ TrajectoryStitcher    轨迹拼接 / 判断 replan
+ ├─ LeadVehicle / PlatoonInstruction / PatternFsm   编队状态更新
+ ├─ ReferenceLineProvider 由 routing + em_lanes 生成参考线（pnc_map/，异步线程）
+ ├─ Frame::Init           构建 ReferenceLineInfo 列表、障碍物、决策上下文
+ ├─ Plan()  PatternManager → Pattern::Process
+ │    └─ Pattern(=ScenarioManager 子类) 场景状态机 → Scenario::Process
+ │         └─ Scenario 的 Stage 状态机 → Stage::Process
+ │              └─ Stage 按 stage_config 顺序跑 Task 流水线(ProcessTaskOnReferenceLine)
+ └─ FillPlanningPb        回填 ADCTrajectory（决策/车身信号/编队状态/estop）
+                          任一步失败 → GenerateFallbackTrajectory（沿用上帧 / estop）
+```
+
+- **Pattern（顶层驾驶模式，`patterns/`）**：`autonomy`(L4 自动驾驶) / `l2_plus`(L2+) / `platoon`(编队)。`Pattern` 继承 `ScenarioManager`，本身是「在若干 scenario 间切换」的状态机；`PatternManager` 依据 `PatternFsm`（由 `platoon_state`/`lead_vehicles` 驱动）选当前 pattern。
+- **Scenario（工况，`scenarios/`）**：`lane_follow` `ramp` `emergency_stop` `emergency_pull_over` `vehicle_follow` `adaptive_cruise` `integrated_cruise` `interactive` `platoon` `platoon_toll_gate`。由 `ScenarioFactory` 创建；切换逻辑写在各 Pattern 的 `Process`（如 `autonomy_pattern.cc` 的 `switch(scenario_type)`，默认 `LANE_FOLLOW`）。
+- **Stage（阶段，各 scenario 目录 `stage_*.cc`）**：如 `emergency_pull_over` = standby/approach/slow_down/lane_change。`Stage::Process` 调 `ProcessTaskOnReferenceLine` 顺序执行 `task_list_`，返回 `NEXT/FINISHED` 触发阶段跳转。
+- **Task（`tasks/`）**：`TaskFactory` 注册，`stage_config.pb.txt` 里 `task_type` 列表决定某 stage 跑哪些、什么顺序；分 **deciders**（决策）与 **optimizers**（优化）。
+
+### Planning 任务流水线（以 lane_follow 为例，Apollo 路径-速度解耦）
+`LATERAL_SHIFT_DECIDER → LANE_BORROW_DECIDER → PATH_BOUND_DECIDER → PATH_OPTIMIZER → PATH_DECIDER → ST_GRAPH_DECIDER → SPEED_DECIDER → SPEED_OPTIMIZER`
+
+**Deciders（`tasks/deciders/`）**
+- `lateral_shift_decider`：横向偏移决策（借道/避让微调）。
+- `lane_borrow_decider`：借道决策。
+- `path_bound_decider`：生成 SL 路径边界（含后处理，`docs/planning/PathBoundDecider后处理设计文档`）。
+- `path_decider`：对路径障碍物做 nudge/stop/ignore 决策。
+- `st_graph_decider`：ST 图构建 —— `st_boundary_mapper`（障碍物投影 ST）+ `speed_limit_decider`（限速）。
+- `speed_decider`：ST 图动态规划（`gridded_path_time_graph` + `dp_st_cost` + `kinematics_model` + `feasible_region`）。
+- `eudm`：**EUDM/EPSILON 式交互式行为决策**（`dcp_tree` 语义动作树 + `forward_simulation` 前向仿真 + `key_vehicles` 关键车辆 + `safe_checker` 安全校验 + `controller`/`applicable`/`sorce`）；用于 `interactive`/`integrated_cruise`。
+
+**Optimizers（`tasks/optimizers/`）**
+- `path_optimizer`：QP 路径优化，多模型可选 —— `truck_model_optimizer`(_osqp) / `mass_point_model_optimizer`。
+- `speed_optimizer`：分段 jerk 速度优化 —— `piecewise_jerk_osqp` / `piecewise_jerk_phralm`。
+- `trajectory_optimizer`：轨迹级优化。
+- `multi_candi_traj_optimizer`：多候选轨迹**联合时空优化 —— ADMM-iLQR**（`admm_ilqr_solver` + `bicycle_model` + `cost_function` + `constraint_projection`），局部控制器 IDM + PurePursuit，`trajectory_evaluator` 选优。
+
+### 编队 platooning（一等公民）
+`platoon/`：`lead_vehicle`(前车/头车) `follow_vehicle`(跟随车) `target_vehicle`(目标车) `platoon_instruction`(头车指令：变道/灯光/雨刮/鸣笛/EPB/急停)。输入含 `platoon_state`、`v2v_localization`(V2V 定位)、`lead_vehicles`。`PatternFsm`(`patterns/pattern_fsm.*`) 管编队/自动模式切换；场景 `platoon`（`platoon_follow`/`platoon_autonomous_follow` stage）与 `platoon_toll_gate`（收费站 creep/stop）。`FillVehicleSignal`/`FillIptsFunctionMode` 把编队指令翻译成车身信号与功能模式。
+
+### pnc_map（轻地图 / 参考线）
+`planning/pnc_map/`：`reference_line_provider`(异步线程生成参考线) + `topology_cognition`(拓扑认知) + `data_pool`。参考线来自 **routing + em_lanes（感知车道线）**，非重型高精地图。
+
+## Control（`modules/control/`）
+`Control::Proc`：`pre_processor_.Proc`(轨迹/坐标预处理) → `VehicleMotionControl`(`scenario_manager_` 选场景 → `Scenario::Process` 跑控制 task) → `post_processor_.Proc`(后处理/限幅/滤波) → `diagnosis_.Proc`(`control_diagnosis` 告警)。`DependencyInjector` 贯穿共享状态。
+控制 Task（`tasks/`，`TaskFactory` 注册）：`MPC_OPTIMIZER` / `MPC_SL_OPTIMIZER`（模型预测控制，设计见 `docs/control/06、08、12`）、`LAT_CONTROLLER` / `LON_CONTROLLER`、`WHEEL_TORQUE_OPTIMIZER`(轮扭矩)、`STEER_ANGLE_OPTIMIZER`(转角)、`MASS_IDENTIFICATION`(整车质量在线辨识，Kalman)。辅助：`leadlag_controller`、`kalman_filter`、`trajectory_generator`(五次多项式 `quintic_polynomials_planner`)。设计文档全套在 `docs/control/`。
+
+## Safety（`modules/safety/`，独立安全层）
+与规划解耦的独立安全冗余，输出 `pnc::SafetyOutput`(RiskLevel)：
+- `lon_safety`：纵向安全（AEB 式），带 inhibit 条件位域（车速/挡位/EBS/门/安全带/横摆/转角/转向灯…）。
+- `locp_controller`：横向防碰撞/保持（`locp_state_machine`/`locp_lane_manager`/`ltcp_manager`/`cascade_pid`/`trajectory_planner`）。`eaes_controller`：自动紧急转向 AES（`eaes/MotionPlanner`/`ObjectsExtract`/`PID_SteerAng_Control`）。`elk_controller`：紧急车道保持。`lat_safety`：横向安全。
+- `safety_arbitrator`：仲裁各安全控制器输出（纵/横向控制权、风险等级）。
+- 注：`safety.h` 当前实际启用 `lon_safety_`+`locp_`+`eaes_`+`safety_arbitrator_`，`lat_safety`/`elk` 已注释（以代码为准）。
+
+## Safety_monitor（`modules/safety_monitor/`）
+只读监控，检查规划轨迹与车身状态并报风险：`CheckPlanningTrajectory`、`CheckOccPlanningTrajectory`、`CheckPlanningPlannerSway`(画龙)、`CheckPlanningPlannerCrosslane`(压线)、`CheckInsufficientBrakingCapacity`、`CheckSlipperyRoadCondition`、`CheckVehicleRolloverCondition`(侧翻)、`CheckVehicleDriftingCondition`(漂移)。多为「连续 N 帧计数 → 触发」的时序判据。
+
+## Common（`modules/common/`）
+- `proto/`：全部 protobuf，按命名空间分组 `common`(header/pnc_point/truck_state/各 config) / `interface`(chassis/em_lane/localization/routing/prediction/platoon…) / `planning` / `control` / `safety` / `safety_monitor` / `simulator`。产 `libpnc_proto.so`。
+- `math/`：`box2d`/`polygon2d`/`vec2d`、`cartesian_frenet_conversion`、`curve_math`、`spline`、`qp_solver`、`smoothness`、`linear_quadratic_regulator`(LQR)、`interpolation_*`、`path_matcher`。
+- `truck_state/`(`truck_model` 牵引车+挂车运动学、`truck_state_provider` 单例) + `truck_config/`(`truck_config_provider` 单例，车型参数) —— 本平台是**半挂卡车**。
+- 其它：`idm`(智能驾驶员模型)、`occ`(占据/多边形分解 `polygon_decomposer`)、`filter`(biquad/butterworth/kalman/lowpass/mean/steering_adaptive)、`data_manager`、`thread_pool`、`design_pattern`、`time`、`file`、`logger`、`gflags`、`util`、`cybernetics`。产 `libpnc_common.so`。
+
+## 代码风格与约定
+- **血统**：整体 **Apollo 血统**（DAG/Component、Scenario-Stage-Task、AINFO 日志、gflags、proto 配置），在其上做卡车 + 编队定制。
+- **文件头**：每个源文件顶部 `Copyright 2023 The DeepWay Authors. All Rights Reserved.` 版权块。
+- **命名空间**：算法类在 `deepway::planning` / `deepway::control` / `deepway::safety`；proto/公共类型多在 `pnc::`。
+- **Google C++ Style**：2 空格缩进；类型/函数 `PascalCase`、局部变量 `snake_case`、成员变量后缀下划线（`frame_`、`internal_`、`config_`）；头文件 `#ifndef MODULE_PATH_FILE_H_` guard；`.h`/`.cc` 成对，单测 `*_test.cc`。
+- **生命周期**：`Init(config)` + `Process()`/`Proc()`。工厂 + 注册表（`TaskFactory`/`ScenarioFactory`）；**配置驱动**（`.pb.txt` 文本 proto 决定 pattern/scenario/stage/task 的组合与开关 `enabled`）。
+- **单例**：`XXX::Instance()`（`LeadVehicle`、`PatternFsm`、`PlatoonInstruction`、`Alarm`、`AlarmReporter`、`TruckStateProvider`、`TruckConfigProvider`）。
+- **日志**：Apollo/glog 宏 `AINFO/AWARN/AERROR/ADEBUG` + `VLOG`；分模块 logger 与级别见「日志」节（`.module` + `planning.conf` glog flags）。
+- **参数**：gflags `FLAGS_xxx`，定义在各模块 `*_gflags.cc`（`planning_gflags`/`control_gflags`/`safety_gflags`/`global_gflags`），启动值在 `conf/.../*.conf`。
+- **共享状态**：输入聚合走 `LocalView`(字段级 `shared_mutex`)；跨帧/跨 task 状态走 `PlanningInternal`(planning) / `DependencyInjector`(control)。
+- **错误处理**：`Alarm`/`ErrorType` 累积错误码；planning 任一环节失败即 `GenerateFallbackTrajectory`（沿用上帧或 estop），不抛异常。
+
 ## 进入 docker
 - X86：`bash dev_into_x86.sh`（在 pnc/ 目录）
 - arm：`./dev_into_cross.sh`
