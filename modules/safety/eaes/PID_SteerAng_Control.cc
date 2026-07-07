@@ -39,7 +39,7 @@ float PIDSteerControl::ComputeWithConstraints(
                std::min(heading_correction, static_cast<float>(config_.kaes_max_desired_heading_rad())));
   AINFO << "eAES MotionControl: PID Constrained: heading_correction=" << heading_correction * RAD_TO_DEG_F;
   // 最终的期望航向 = 路径航向误差 + 横向修正
-  float total_heading_error = heading_err_rad + heading_correction;
+  float total_heading_error = static_cast<float>(config_.kaes_p_psi()) * (heading_err_rad + heading_correction);
   total_heading_error = math_utils_.NormalizeAngle(total_heading_error);
   AINFO << "eAES MotionControl: PID Constrained: total_heading_error=" << total_heading_error * RAD_TO_DEG_F;
 
@@ -64,10 +64,9 @@ float PIDSteerControl::ComputeWithConstraints(
   last_filtered_heading_dot_ = heading_error_dot;
 
   AINFO << "eAES MotionControl: PID Constrained: heading_error_dot_raw=" << heading_error_dot_raw * RAD_TO_DEG_F
-        << " , heading_error_dot=" << heading_error_dot * RAD_TO_DEG_F;
+        << " , heading_error_dot=" << heading_error_dot * RAD_TO_DEG_F * static_cast<float>(config_.kaes_d_psi());
 
-  float desired_yaw_rate = 
-        static_cast<float>(config_.kaes_p_psi()) * total_heading_error + static_cast<float>(config_.kaes_d_psi()) * heading_error_dot;
+  float desired_yaw_rate = total_heading_error + static_cast<float>(config_.kaes_d_psi()) * heading_error_dot;
   desired_yaw_rate = std::max(-static_cast<float>(config_.kaes_max_desired_yaw_rate_rps()),
                std::min(desired_yaw_rate, static_cast<float>(config_.kaes_max_desired_yaw_rate_rps())));
 

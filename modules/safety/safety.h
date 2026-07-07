@@ -61,6 +61,7 @@ class Safety {
 
   uint32_t lat_safety_warning_count_ = 0;
   uint32_t lat_safety_control_count_ = 0;
+  bool eAES_active_flg = false;
 };
 
 }  // namespace safety

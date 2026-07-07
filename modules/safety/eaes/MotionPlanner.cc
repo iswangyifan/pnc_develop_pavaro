@@ -352,7 +352,7 @@ bool MotionPlanner::CheckCollision(
 
     // --- 3.1 计算未来主车在世界系下的位置和航向 ---
     float host_x = host_speed_mps * dt;
-    float lateral_offset = -lane_marker.A0 + MotionPlanner::Poly(dt, link_poly);
+    float lateral_offset = -lane_marker.A0 + MotionPlanner::Poly(dt, link_poly); //????????
     if (dt > transition_time) {
         lateral_offset = end_state_lat_offset;
     }
@@ -433,22 +433,8 @@ bool MotionPlanner::CheckCollision(
     // 先计算原始横向范围（忽略角点顺序）
     float y_min_raw = std::min(target_lb_y_body, target_rt_y_body);
     float y_max_raw = std::max(target_lb_y_body, target_rt_y_body);
-
-    // 根据目标位置决定扩展方向
-    float y_min, y_max;
-    if (y_max_raw < 0) {
-        // 目标完全在右侧（y为负），应整体向右移动（更负）
-        y_min = y_min_raw - safety_y;
-        y_max = y_max_raw - safety_y;
-    } else if (y_min_raw > 0) {
-        // 目标完全在左侧（y为正），应整体向左移动（更正）
-        y_min = y_min_raw + safety_y;
-        y_max = y_max_raw + safety_y;
-    } else {
-        // 目标跨越自车中心线，向两侧扩展
-        y_min = y_min_raw - safety_y;
-        y_max = y_max_raw + safety_y;
-    }
+    float y_min = y_min_raw - safety_y;
+    float y_max = y_max_raw + safety_y;
 
     // x方向统一向外扩展（目标在前方或后方都适用）
     float x_min_raw = std::min(target_lb_x_body, target_rt_x_body);
