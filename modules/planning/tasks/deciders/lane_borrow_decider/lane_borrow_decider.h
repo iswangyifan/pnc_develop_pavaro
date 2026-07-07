@@ -94,11 +94,15 @@ class LaneBorrowDecider : public Task {
       const LaneBorrowStatus::LaneBorrowDirection& direction,
       const Obstacle& obstacle);
 
+  bool IsSkipInFollowModel(const Obstacle& obstacle);
+
  private:
   LaneBorrowDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
   double adc_frenet_l_ = 0.0;
   double adc_speed_ = 0.0;
+  double ego_start_s_ = 0.0;
+  double ego_end_s_ = 0.0;
 
   int hold_on_nudge_count_ = 0;
   int hold_on_cancle_count_ = 0;

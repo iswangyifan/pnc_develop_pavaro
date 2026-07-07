@@ -180,6 +180,9 @@ DECLARE_double(speed_using_occ_in_speed_planning);
 // 直接使用v2v加速度
 DECLARE_bool(enable_direct_use_v2v_acceleration);
 
+// 是否要在非收费站场景下使用occ进行路径规划
+DECLARE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario);
+
 } // namespace planning
 } // namesapce deepway
 

@@ -24,16 +24,16 @@ namespace safety {
 // algorithm, Kalman filter, and state memory
 bool EaesController::Init(const std::string& proto_config_file_path) {
   // From proto file load SafetyConfig configuration
-  if (!pnc::File::GetProtoConfig<SafetyConfig>(proto_config_file_path,
-                                               &config_)) {
+  if (!pnc::File::GetProtoConfig<SafetyConfig>(proto_config_file_path, &config_)) {
     AERROR << "eAES init error. ";
     return false;
   }
 
-  CalibrationParams cal = LoadCalibrationFromConfig();
+  task_period_s_ = 1.0f / static_cast<float>(FLAGS_safety_loop_rate); // Calculate task period
+  AINFO << "eAES task_period_s= " << task_period_s_;
 
   // Initialize core algorithm (load calibration parameters, PID, etc.)
-  algorithm_.Init(cal);
+  algorithm_.Init(config_);
 
   // Initialize the Kalman filter in the state memory (yaw rate,
   // longitudinal/lateral acceleration)
@@ -48,204 +48,80 @@ bool EaesController::Init(const std::string& proto_config_file_path) {
 bool EaesController::Process(const LocalView& local_view,
                              const pnc::SafetyOutput& lon_safety_output,
                              pnc::SafetyOutput* const safety) {
-  local_view_ = local_view;  // Save the current cycle input
+  local_view_ = local_view;
   ADEBUG << "eaes_sequence number: " << safety->header().sequence_num();
   AINFO << "eAES process. ";
 
-  // Convert data from LocalView to AES internal context (host_,lanes_,objects_)
+  if (!local_view_.em_lanes->has_header()) {
+    AERROR << "Check EmLine FAILED.";
+    return false;
+  }
+
+  if (!local_view_.safety_related_obstacles->has_header()) {
+    AERROR << "Check RelatedObstacles FAILED.";
+    return false;
+  }
+
   ConvertLocalViewToAESContext();
 
-  // Reload calibration parameters (allowing dynamic changes)
-  CalibrationParams cal = LoadCalibrationFromConfig();
-
-  // Obtain external flags: inhibition, fault, eAES switch
   int eaes_switch = GetEAESSwitch();
   bool fault_flg = GetFaultFlag();
   bool inhibit_flg = GetInhibitFlag(host_, lanes_, state_, task_period_s_);
 
-  // When the switch is 0 (off): output safe default values and do not execute
-  // any steering requests.
   if (eaes_switch == 0) {
     AINFO << "eAES switch is OFF";
     return true;
   }
 
-  // When the switch value is invalid (not 0 or 1): return error
   if (eaes_switch != 1) {
     AERROR << "eAES switch invalid value: " << eaes_switch;
     return false;
   }
-
   AINFO << "eAES switch is ON, running algorithm";
 
-  AESOutput aes_output;
-  // Run the complete algorithm (target extraction, enablement judgment, path
-  // planning, state machine, control, arbitration)
-  RunAESAlgorithm(inhibit_flg, fault_flg, cal, lon_safety_output, safety,
-                  aes_output);
+  if (inhibit_flg || fault_flg) {
+    // if (output.emergency_brake_required){
+    //   output.emergency_steering_required = false;
+    //   output.steering_angle_deg = 0.0f;
+    //   output.steering_rate_dps = 0.0f;
+    //   output.steering_valid = false;
+    // }else{
+      aes_output.Reset();
+    // }
+    if (inhibit_flg){
+      AWARN << "eAES inhibit state=" << inhibit_flg;
+      return true;
+    }else{
+      AWARN << "eAES fault state=" << fault_flg;
+      return false;
+    }
+  }
 
-  // Fill SafetyOutput (adjust according to actual proto method names)
+  EaesController::Display();
+
+  algorithm_.Run(inhibit_flg, fault_flg, host_, lanes_, objects_, state_,
+                 plan_, aes_output, lon_safety_output, safety, task_period_s_);
+
   safety->set_emergency_steering_required(aes_output.emergency_steering_required);
   safety->set_steering(aes_output.steering_angle_deg);
+  safety->set_steering_rate(aes_output.steering_rate_dps);
   safety->set_steering_isvalid(aes_output.steering_valid);
   safety->set_emergency_brake_required(aes_output.emergency_brake_required);
-  // safety->set_decelerate(aes_output.brake_deceleration_mps2);
-  // safety->set_decelerate_isvalid(aes_output.decelerate_isvalid);
+  safety->set_decelerate(aes_output.brake_deceleration_mps2);
+  safety->set_decelerate_isvalid(aes_output.decelerate_isvalid);
 
-  if (aes_output.emergency_brake_required) {
+  if (aes_output.emergency_steering_required) {
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
     safety->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
   }
 
   AINFO << "eAES process finished. steering_angle="
         << aes_output.steering_angle_deg
+        << ", steering_rate="
+        << aes_output.steering_rate_dps
         << ", aes_active=" << aes_output.emergency_steering_required;
 
   return true;
-}
-
-// Run the AES core algorithm (only when there is no inhibition and no fault).
-void EaesController::RunAESAlgorithm(bool inhibit_flg, bool fault_flg,
-                                     const CalibrationParams& cal,
-                                     const pnc::SafetyOutput& lon_safety_output,
-                                     pnc::SafetyOutput* const safety,
-                                     AESOutput& output) {
-  // If inhibited or a fault exists, output safe default values (zero steering
-  // angle, invalid)
-  if (inhibit_flg || fault_flg) {
-    output.Reset();
-    AWARN << "eAES inhibited - inhibit=" << inhibit_flg
-          << ", fault=" << fault_flg;
-    return;
-  }
-
-  //   调用算法总控，传入所有上下文数据
-  ADEBUG << "eAES input summary: "
-         // 自车运动状态
-         << "speed_mps=" << host_.speed_mps << ", heading=" << host_.heading
-         << ", yaw_rate_rps=" << host_.yaw_rate_rps
-         << ", long_accel_mps2=" << host_.long_accel_mps2
-         << ", lat_accel_mps2=" << host_.lat_accel_mps2
-         << ", steer_angle_deg=" << host_.steer_angle_deg
-         << ", steer_angle_speed_dps=" << host_.steer_angle_speed_dps;
-  ADEBUG << "eAES input summary: "
-         // 车辆参数
-         << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
-         << ", wheelbase_m=" << host_.wheelbase_m
-         << ", front_overhang_m=" << host_.front_overhang_m;
-  ADEBUG << "eAES left lane: " << "valid=" << lanes_.left.Valid
-         << ", ID=" << static_cast<int>(lanes_.left.ID)
-         << ", source=" << static_cast<int>(lanes_.left.Source)
-         << ", type=" << static_cast<int>(lanes_.left.Type)
-         << ", color=" << static_cast<int>(lanes_.left.Color)
-         << ", conf=" << lanes_.left.Conf
-         << ", status=" << static_cast<int>(lanes_.left.Status)
-         << ", start_m=" << lanes_.left.LongDistToStart
-         << ", end_m=" << lanes_.left.LongDistToEnd << ", A0=" << lanes_.left.A0
-         << ", A1=" << lanes_.left.A1 << ", A2=" << lanes_.left.A2
-         << ", A3=" << lanes_.left.A3;
-  ADEBUG << "eAES right lane: " << "valid=" << lanes_.right.Valid
-         << ", ID=" << static_cast<int>(lanes_.right.ID)
-         << ", source=" << static_cast<int>(lanes_.right.Source)
-         << ", type=" << static_cast<int>(lanes_.right.Type)
-         << ", color=" << static_cast<int>(lanes_.right.Color)
-         << ", conf=" << lanes_.right.Conf
-         << ", status=" << static_cast<int>(lanes_.right.Status)
-         << ", start_m=" << lanes_.right.LongDistToStart
-         << ", end_m=" << lanes_.right.LongDistToEnd
-         << ", A0=" << lanes_.right.A0 << ", A1=" << lanes_.right.A1
-         << ", A2=" << lanes_.right.A2 << ", A3=" << lanes_.right.A3;
-  ADEBUG << "eAES nextleft lane: " << "valid=" << lanes_.next_left.Valid
-         << ", ID=" << static_cast<int>(lanes_.next_left.ID)
-         << ", source=" << static_cast<int>(lanes_.next_left.Source)
-         << ", type=" << static_cast<int>(lanes_.next_left.Type)
-         << ", color=" << static_cast<int>(lanes_.next_left.Color)
-         << ", conf=" << lanes_.next_left.Conf
-         << ", status=" << static_cast<int>(lanes_.next_left.Status)
-         << ", start_m=" << lanes_.next_left.LongDistToStart
-         << ", end_m=" << lanes_.next_left.LongDistToEnd
-         << ", A0=" << lanes_.next_left.A0 << ", A1=" << lanes_.next_left.A1
-         << ", A2=" << lanes_.next_left.A2 << ", A3=" << lanes_.next_left.A3;
-  ADEBUG << "eAES nextright lane: " << "valid=" << lanes_.next_right.Valid
-         << ", ID=" << static_cast<int>(lanes_.next_right.ID)
-         << ", source=" << static_cast<int>(lanes_.next_right.Source)
-         << ", type=" << static_cast<int>(lanes_.next_right.Type)
-         << ", color=" << static_cast<int>(lanes_.next_right.Color)
-         << ", conf=" << lanes_.next_right.Conf
-         << ", status=" << static_cast<int>(lanes_.next_right.Status)
-         << ", start_m=" << lanes_.next_right.LongDistToStart
-         << ", end_m=" << lanes_.next_right.LongDistToEnd
-         << ", A0=" << lanes_.next_right.A0 << ", A1=" << lanes_.next_right.A1
-         << ", A2=" << lanes_.next_right.A2 << ", A3=" << lanes_.next_right.A3;
-  ADEBUG << "eAES left_edge lane: " << "valid=" << lanes_.left_edge.Valid
-         << ", ID=" << static_cast<int>(lanes_.left_edge.ID)
-         << ", source=" << static_cast<int>(lanes_.left_edge.Source)
-         << ", type=" << static_cast<int>(lanes_.left_edge.Type)
-         << ", color=" << static_cast<int>(lanes_.left_edge.Color)
-         << ", conf=" << lanes_.left_edge.Conf
-         << ", status=" << static_cast<int>(lanes_.left_edge.Status)
-         << ", start_m=" << lanes_.left_edge.LongDistToStart
-         << ", end_m=" << lanes_.left_edge.LongDistToEnd
-         << ", A0=" << lanes_.left_edge.A0 << ", A1=" << lanes_.left_edge.A1
-         << ", A2=" << lanes_.left_edge.A2 << ", A3=" << lanes_.left_edge.A3;
-  ADEBUG << "eAES right_edge lane: " << "valid=" << lanes_.right_edge.Valid
-         << ", ID=" << static_cast<int>(lanes_.right_edge.ID)
-         << ", source=" << static_cast<int>(lanes_.right_edge.Source)
-         << ", type=" << static_cast<int>(lanes_.right_edge.Type)
-         << ", color=" << static_cast<int>(lanes_.right_edge.Color)
-         << ", conf=" << lanes_.right_edge.Conf
-         << ", status=" << static_cast<int>(lanes_.right_edge.Status)
-         << ", start_m=" << lanes_.right_edge.LongDistToStart
-         << ", end_m=" << lanes_.right_edge.LongDistToEnd
-         << ", A0=" << lanes_.right_edge.A0 << ", A1=" << lanes_.right_edge.A1
-         << ", A2=" << lanes_.right_edge.A2 << ", A3=" << lanes_.right_edge.A3;
-  ADEBUG << "eAES fusion[0]: " << "valid="
-         << (objects_.fusion[0].Type != AES_TargetType::kUnknown)
-         << ", ID=" << static_cast<int>(objects_.fusion[0].ID)
-         << ", type=" << static_cast<int>(objects_.fusion[0].Type)
-         << ", scene=" << static_cast<int>(objects_.fusion[0].SceneType)
-         << ", motion=" << static_cast<int>(objects_.fusion[0].MotionState)
-         << ", width=" << objects_.fusion[0].Width
-         << ", length=" << objects_.fusion[0].Length
-         << ", angle=" << objects_.fusion[0].Angle
-         << ", pos_x=" << objects_.fusion[0].PosnX
-         << ", pos_y=" << objects_.fusion[0].PosnY
-         << ", box_LB_x=" << objects_.fusion[0].Box_LeftBottom_LongDist
-         << ", box_LB_y=" << objects_.fusion[0].Box_LeftBottom_LatDist
-         << ", box_RT_x=" << objects_.fusion[0].Box_RightTop_LongDist
-         << ", box_RT_y=" << objects_.fusion[0].Box_RightTop_LatDist
-         << ", vel_abs_x=" << objects_.fusion[0].VelX_Abs_mps
-         << ", vel_abs_y=" << objects_.fusion[0].VelY_Abs_mps
-         << ", acc_abs_x=" << objects_.fusion[0].AccelX_Abs_mps2
-         << ", acc_abs_y=" << objects_.fusion[0].AccelY_Abs_mps2
-         << ", vel_rel_x=" << objects_.fusion[0].VelX_Rel_mps
-         << ", vel_rel_y=" << objects_.fusion[0].VelY_Rel_mps
-         << ", acc_rel_x=" << objects_.fusion[0].AccelX_Rel_mps2;
-  ADEBUG << "eAES fusion[1]: " << "valid="
-         << (objects_.fusion[1].Type != AES_TargetType::kUnknown)
-         << ", ID=" << static_cast<int>(objects_.fusion[1].ID)
-         << ", type=" << static_cast<int>(objects_.fusion[1].Type)
-         << ", scene=" << static_cast<int>(objects_.fusion[1].SceneType)
-         << ", motion=" << static_cast<int>(objects_.fusion[1].MotionState)
-         << ", width=" << objects_.fusion[1].Width
-         << ", length=" << objects_.fusion[1].Length
-         << ", angle=" << objects_.fusion[1].Angle
-         << ", pos_x=" << objects_.fusion[1].PosnX
-         << ", pos_y=" << objects_.fusion[1].PosnY
-         << ", box_LB_x=" << objects_.fusion[1].Box_LeftBottom_LongDist
-         << ", box_LB_y=" << objects_.fusion[1].Box_LeftBottom_LatDist
-         << ", box_RT_x=" << objects_.fusion[1].Box_RightTop_LongDist
-         << ", box_RT_y=" << objects_.fusion[1].Box_RightTop_LatDist
-         << ", vel_abs_x=" << objects_.fusion[1].VelX_Abs_mps
-         << ", vel_abs_y=" << objects_.fusion[1].VelY_Abs_mps
-         << ", acc_abs_x=" << objects_.fusion[1].AccelX_Abs_mps2
-         << ", acc_abs_y=" << objects_.fusion[1].AccelY_Abs_mps2
-         << ", vel_rel_x=" << objects_.fusion[1].VelX_Rel_mps
-         << ", vel_rel_y=" << objects_.fusion[1].VelY_Rel_mps
-         << ", acc_rel_x=" << objects_.fusion[1].AccelX_Rel_mps2;
-
-  algorithm_.Run(inhibit_flg, fault_flg, cal, host_, lanes_, objects_, state_,
-                 plan_, output, lon_safety_output, safety, task_period_s_);
 }
 
 // Convert the perception/localization/chassis data in LocalView to the AES
@@ -256,7 +132,8 @@ void EaesController::ConvertLocalViewToAESContext() {
   auto chassis = local_view_.chassis_info;
   auto tractor = pnc::TruckConfigProvider::GetConfig();
   host_.speed_mps = static_cast<float>(loc->linear_velocity().x());
-  host_.heading = static_cast<float>(loc->heading()); 
+  host_.heading = 
+      static_cast<float>(atan2(loc->linear_velocity().y(), loc->linear_velocity().y()));
   float raw_yaw_rate = static_cast<float>(loc->angular_velocity().z());
   float raw_long_accel = static_cast<float>(loc->linear_acceleration().x());
   float raw_lat_accel = static_cast<float>(loc->linear_acceleration().y());
@@ -266,8 +143,7 @@ void EaesController::ConvertLocalViewToAESContext() {
   float raw_steer_angle_speed =
       static_cast<float>(chassis->steer_info().steer_angle_speed()) *
       DEG_TO_RAD_F;
-  host_.hand_torque_nm =
-      0.0f;  // Currently no hand force data, interface reserved.
+  host_.hand_torque_nm = static_cast<float>(chassis->steer_info().steer_torque());
   host_.emergency_light_signal =
       static_cast<bool>(chassis->vehicle_body_info().emergency_light_signal());
 
@@ -300,7 +176,6 @@ void EaesController::ConvertLocalViewToAESContext() {
 
   // These members will be filled by the algorithm in subsequent calculations;
   // they are cleared to zero here.
-  // ////////////////////////////////////////////////
   host_.estimated_radius_m = 0.0f;
   host_.lane_width_m = 0.0f;
   host_.lane_angle_diff_rad = 0.0f;
@@ -323,12 +198,10 @@ void EaesController::ConvertLocalViewToAESContext() {
 
   // ---------- 1. Get the current lane ----------
   // Strategy: If you can guarantee that the first lane is the ego lane,
-  // directly take index 0; otherwise, additional lane matching logic can be
-  // added.
+  // directly take index 0; otherwise, additional lane matching logic can be added.
   int current_lane_idx = 0;
   if (em.lane_info_size() == 0) return;
-  // Select lane based on ego vehicle width and lateral offset from the lane
-  // centerline.
+  // Select lane based on ego vehicle width and lateral offset from the lane centerline.
   float host_half_width = host_.width_m * 0.5f;
   for (int i = 0; i < em.lane_info_size(); ++i) {
     const auto& li = em.lane_info(i);
@@ -469,14 +342,6 @@ void EaesController::ConvertLocalViewToAESContext() {
   constexpr float kSameDirSpeedThresh = 2.0f;  // Minimum projection speed in the same direction (m/s)
   constexpr float kHalfLaneWidth = 1.75f;  // Half lane width, used to determine if an object is in the
               // current lane
-
-  const auto& obs_list =
-      local_view_.safety_related_obstacles->perception_obstacle();
-  int cnt = 0;
-  if (obs_list.empty()) return;
-
-  // Pre-compute the velocity and acceleration vectors of the ego vehicle in the
-  // world coordinate system
   const double cos_h = cosf(host_.heading);
   const double sin_h = sinf(host_.heading);
   const double ego_vx = host_.speed_mps * cos_h;
@@ -484,17 +349,122 @@ void EaesController::ConvertLocalViewToAESContext() {
   const double ego_ax = host_.long_accel_mps2 * cos_h;
   const double ego_ay = host_.long_accel_mps2 * sin_h;
 
-  for (const auto& obs : obs_list) {
+  const auto& obs_list_related = local_view_.safety_related_obstacles->perception_obstacle();
+  if (obs_list_related.empty()) {
+    AINFO << "related obstacles is empty.";
+    return;
+  }
+  int cnt_related = 0;
+  for (const auto& obs_related : obs_list_related) {
+    if (cnt_related >= 1) break;
+      AES_ObjElement_T& obj = objects_.fusion[0];
+      obj.ID = static_cast<uint8_t>(cnt_related + 1);
+      obj.Conf = 100;
+      obj.Type = EaesController::MapTargetType(obs_related.type(), obs_related.sub_type());
+      obj.Age = 3.0f;
+      obj.PosnX = static_cast<float>(obs_related.position().x() - FLAGS_aes_lon_distance_buffer_for_test);
+      obj.PosnY = static_cast<float>(obs_related.position().y() - FLAGS_aes_lat_distance_buffer_for_test);
+      obj.Length = static_cast<float>(obs_related.length());
+      obj.Width  = static_cast<float>(obs_related.width());
+      obj.Angle  = static_cast<float>(obs_related.heading());
+      float vx_abs = static_cast<float>(obs_related.velocity().x());
+      float vy_abs = static_cast<float>(obs_related.velocity().y());
+      obj.VelX_Abs_mps = vx_abs;
+      obj.VelY_Abs_mps = vy_abs;
+      obj.AccelX_Abs_mps2 = static_cast<float>(obs_related.acceleration().x());
+      obj.AccelY_Abs_mps2 = static_cast<float>(obs_related.acceleration().y());
+      float dvx = vx_abs - static_cast<float>(ego_vx);
+      float dvy = vy_abs - static_cast<float>(ego_vy);
+      obj.VelX_Rel_mps = dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
+      obj.VelY_Rel_mps = -dvx * static_cast<float>(sin_h) + dvy * static_cast<float>(cos_h);
+      float dax = obj.AccelX_Abs_mps2 - static_cast<float>(ego_ax);
+      float day = obj.AccelY_Abs_mps2 - static_cast<float>(ego_ay);
+      obj.AccelX_Rel_mps2 = dax * static_cast<float>(cos_h) + day * static_cast<float>(sin_h);
+      obj.Jerk_mps3 = 0.0f;
+      float abs_speed = sqrtf(vx_abs * vx_abs + vy_abs * vy_abs);
+      obj.MotionState = (abs_speed < kStationarySpeedThresh) 
+                      ? AES_MotionState::kStationary 
+                      : AES_MotionState::kMoving;
+      float target_proj_on_ego = vx_abs * static_cast<float>(cos_h) + vy_abs * static_cast<float>(sin_h);
+      bool same_direction = (target_proj_on_ego > kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
+      bool oncoming = (target_proj_on_ego < -kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
+      bool stationary = (abs_speed < kStationarySpeedThresh);
+      float half_ego_width = static_cast<float>(host_.width_m * 0.5);
+      float half_obj_width = obj.Width * 0.5f;
+      bool in_ego_lane = fabsf(obj.PosnY) < (half_ego_width + half_obj_width);
+      bool in_adjacent_lane = !in_ego_lane && (fabsf(obj.PosnY) < (kHalfLaneWidth + half_obj_width * 2.0f));
+      bool cutting_in = false;
+      if (!stationary && in_adjacent_lane) {
+          if ((obj.PosnY > 0 && obj.VelY_Rel_mps < -0.2f) ||
+              (obj.PosnY < 0 && obj.VelY_Rel_mps > 0.2f)) { 
+              cutting_in = true;
+          }
+      }
+      if (stationary) {
+          obj.SceneType = AES_SceneType::kStationary;
+      } else if (cutting_in) {
+          obj.SceneType = AES_SceneType::kCutInOut;
+      } else if (oncoming) {
+          obj.SceneType = AES_SceneType::kOncoming;
+      } else if (same_direction) {
+          obj.SceneType = AES_SceneType::kSameDirection;
+      } else if (!stationary && fabsf(obj.VelY_Rel_mps) > 1.0f && !in_ego_lane) {
+          obj.SceneType = AES_SceneType::kCross;
+      } else {
+          obj.SceneType = AES_SceneType::kUnknown;
+      }
+      float rear  = obj.Length * 0.5f;
+      float front = obj.Length * 0.5f;
+      float half_w = obj.Width * 0.5f;
+      float corners[4][2] = {
+          { -rear,  half_w },  // rl
+          {  front, half_w },  // fl
+          {  front, -half_w }, // fr
+          { -rear,  -half_w }  // rr
+      };
+      float cos_obj = cosf(obj.Angle);
+      float sin_obj = sinf(obj.Angle);
+      float min_x = 1e9f, max_x = -1e9f;
+      float min_y = 1e9f, max_y = -1e9f;
+      for (auto& c : corners) {
+          float rx = c[0] * cos_obj - c[1] * sin_obj;
+          float ry = c[0] * sin_obj + c[1] * cos_obj;
+          float gx = rx + obj.PosnX;
+          float gy = ry + obj.PosnY;
+          if (gx < min_x) min_x = gx;
+          if (gx > max_x) max_x = gx;
+          if (gy < min_y) min_y = gy;
+          if (gy > max_y) max_y = gy;
+      }
+      obj.Box_LeftBottom_LongDist = min_x;
+      obj.Box_LeftBottom_LatDist  = max_y;
+      obj.Box_RightTop_LongDist   = max_x;
+      obj.Box_RightTop_LatDist    = min_y;
+      obj.Xolc = 30.0f;
+      obj.TTC  = 25.5f;
+      obj.TaFailCheck = 0;
+    ++cnt_related;
+  }
+
+  const auto& obs_list =
+      local_view_.prediction_obstacles->prediction_obstacle();
+  int cnt = 1;
+  if (obs_list.empty()) {
+    AINFO << "prediction obstacles is empty.";
+    return;
+  }
+  // Pre-compute the velocity and acceleration vectors of the ego vehicle in the world coordinate system
+  for (const auto& pred_obs : obs_list) {
     if (cnt >= MAX_OBJ_NUM) break;
     AES_ObjElement_T& obj = objects_.fusion[cnt];
-
+    const auto& obs = pred_obs.perception_obstacle();
     // ---------- 1. Basic information ----------
     obj.ID = static_cast<uint8_t>(cnt + 1);
-    obj.Conf = 100;  // The perception module has no confidence output;
-                     // temporarily set a fixed value.
+    obj.Conf = 100;
     obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
-    obj.Age = 3.0f;  // The lifecycle is maintained by the upstream tracking
-                     // module; this is a placeholder.
+    // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+    obj.Age = 3.0f;
+    // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
 
     // ---------- 2. Position (directly use the relative coordinates of the ego
     // vehicle's rear axle given by perception) ---------- Explanation:
@@ -502,21 +472,16 @@ void EaesController::ConvertLocalViewToAESContext() {
     // center to the target's rear axle center (positive forward), position.y is
     // the lateral distance (positive to the left)
 
-    // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-    // obj.PosnX = static_cast<float>(obs.position().x()) - 7.0f;  // Temporary adjustment for testing
     obj.PosnX = static_cast<float>(obs.position().x());
-    // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
     obj.PosnY = static_cast<float>(obs.position().y());
 
     // ---------- 3. Dimensions and heading ----------
     obj.Length = static_cast<float>(obs.length());
     obj.Width = static_cast<float>(obs.width());
-    obj.Angle =
-        static_cast<float>(obs.heading());  // Target heading (in the ego
-                                            // vehicle's coordinate system)
+    obj.Angle = static_cast<float>(obs.heading());  // Target heading 
+                                                    // in the ego vehicle's coordinate system;
 
     // ---------- 4. Absolute motion information (world coordinate system)
-    // ----------
     float vx_abs = static_cast<float>(obs.velocity().x());
     float vy_abs = static_cast<float>(obs.velocity().y());
     obj.VelX_Abs_mps = vx_abs;
@@ -524,8 +489,8 @@ void EaesController::ConvertLocalViewToAESContext() {
     obj.AccelX_Abs_mps2 = static_cast<float>(obs.acceleration().x());
     obj.AccelY_Abs_mps2 = static_cast<float>(obs.acceleration().y());
 
-    // ---------- 5. Relative motion information (rotated to the ego vehicle's
-    // coordinate system) ---------- World velocity difference
+    // ---------- 5. Relative motion information (rotated to the ego vehicle's coordinate system)
+    //  ---------- World velocity difference
     float dvx = vx_abs - static_cast<float>(ego_vx);
     float dvy = vy_abs - static_cast<float>(ego_vy);
     // Rotate to ego vehicle coordinate system (heading angle H, world->ego
@@ -647,8 +612,7 @@ void EaesController::ConvertLocalViewToAESContext() {
   }
 }
 
-AES_TargetType EaesController::MapTargetType(
-    deepway::pnc::PerceptionObstacle_Type type,
+AES_TargetType EaesController::MapTargetType( deepway::pnc::PerceptionObstacle_Type type,
     deepway::pnc::PerceptionObstacle_SubType sub_type) {
   using deepway::pnc::PerceptionObstacle;
   switch (sub_type) {
@@ -706,8 +670,7 @@ AES_TargetType EaesController::MapTargetType(
 }
 
 // ========== Enum mapping function ==========
-AES_LineType EaesController::MapLineType(
-    deepway::pnc::LaneMarkingType proto_type) {
+AES_LineType EaesController::MapLineType(deepway::pnc::LaneMarkingType proto_type) {
   using namespace deepway::pnc;
   switch (proto_type) {
     case LBR_MARKING_SINGLE_SOLID_LINE:
@@ -742,8 +705,7 @@ AES_LineType EaesController::MapLineType(
   }
 }
 
-AES_LineColor EaesController::MapLineColor(
-    deepway::pnc::LaneMarkingColor proto_color) {
+AES_LineColor EaesController::MapLineColor(deepway::pnc::LaneMarkingColor proto_color) {
   using namespace deepway::pnc;
   switch (proto_color) {
     case COLOR_WHITE:
@@ -760,8 +722,7 @@ AES_LineColor EaesController::MapLineColor(
 }
 
 // ========== Fit a cubic polynomial from discrete points. ==========
-bool EaesController::FitCubicFromPoints(
-    const std::vector<deepway::pnc::Point2D>& pts, float& a0, float& a1,
+bool EaesController::FitCubicFromPoints(const std::vector<deepway::pnc::Point2D>& pts, float& a0, float& a1,
     float& a2, float& a3, float& start, float& end) {
   if (pts.size() < 4)
     return false;  // Cubic fitting requires at least 4 points.
@@ -822,8 +783,7 @@ bool EaesController::FitCubicFromPoints(
 }
 
 // ========== Fill a single lane line element ==========
-void EaesController::FillLineFromMark(const deepway::pnc::LaneMark& mark,
-                                      AES_LineElement_T& line, bool set_valid) {
+void EaesController::FillLineFromMark(const deepway::pnc::LaneMark& mark, AES_LineElement_T& line, bool set_valid) {
   line.Valid = set_valid && mark.has_curve_vehicle_coord();
   line.ID = 1 + static_cast<uint8_t>(mark.id());
   line.Source = static_cast<uint8_t>(mark.source_type());
@@ -847,10 +807,8 @@ void EaesController::FillLineFromMark(const deepway::pnc::LaneMark& mark,
 }
 
 // Get inhibit flag: ESC activated or driver overtake
-bool EaesController::GetInhibitFlag(HostContext& host,
-                                    const AES_Line_T& lanes,
-                                    AESStateMemory& state,
-                                    float task_period_s)  {
+bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
+                                    AESStateMemory& state, float task_period_s)  {
   float curvature = EaesController::CurvatureEstimator(
       lanes.left.A2, lanes.right.A2, lanes.left.Valid, lanes.right.Valid);
   math_utils_.LowPassFilter(curvature, state.filtered_curvature, 0.2f,
@@ -896,17 +854,32 @@ bool EaesController::GetInhibitFlag(HostContext& host,
 
   ADEBUG << "eAES input summary: " << "road_slope_deg=" << host.road_slope_deg;
 
+  if (host.speed_mps < 5.55f && !state.bsa_steering_active_n_1) {
+    ADEBUG << "eAES speed_mps: " << host.speed_mps;
+    return true;
+  }
+  if (fabs(host.hand_torque_nm) > 2.1f) {
+    state.hand_torque_cnt ++;
+    if (state.hand_torque_cnt > 3)state.hand_torque_cnt = 50;
+  } else {
+      state.hand_torque_cnt --;
+    if (state.hand_torque_cnt < 0)state.hand_torque_cnt = 0;
+  }
+
+  if (state.hand_torque_cnt >= 3) {
+    ADEBUG << "eAES hand_torque: " << host.hand_torque_nm 
+           << " , eAES hand_torque_cnt= " << state.hand_torque_cnt;
+    return true;
+  }
   return false;
 }
 
 // Calculate angle deviation (rad) between ego heading and lane lines, combining
 // current and adjacent lane info
-float EaesController::LaneAngleDiffCalculator(float left_a1, float right_a1,
+float EaesController::LaneAngleDiffCalculator(float left_a1, float right_a1, 
                                               bool left_valid, bool right_valid,
-                                              float next_left_a1,
-                                              float next_right_a1,
-                                              bool next_left_valid,
-                                              bool next_right_valid) {
+                                              float next_left_a1, float next_right_a1, 
+                                              bool next_left_valid, bool next_right_valid) {
   float error1 = 0.0;
   float error2 = 0.0;
 
@@ -938,8 +911,7 @@ float EaesController::LaneAngleDiffCalculator(float left_a1, float right_a1,
 
 // Calculate lane width: left lane A0 - right lane A0; return default 3.5m if
 // invalid
-float EaesController::LaneWidthCalculator(float left_a0, float right_a0,
-                                          bool left_valid, bool right_valid) {
+float EaesController::LaneWidthCalculator(float left_a0, float right_a0, bool left_valid, bool right_valid) {
   if (left_valid && right_valid)
     return left_a0 - right_a0;
   else
@@ -948,8 +920,7 @@ float EaesController::LaneWidthCalculator(float left_a0, float right_a0,
 
 // Estimate road curvature: sum of absolute values of left/right lane A2
 // coefficients (half curvature); double if only one side valid
-float EaesController::CurvatureEstimator(float left_a2, float right_a2,
-                                         bool left_valid, bool right_valid) {
+float EaesController::CurvatureEstimator(float left_a2, float right_a2, bool left_valid, bool right_valid) {
   if (left_valid && right_valid)
     return fabsf(left_a2) + fabsf(right_a2);
   else if (left_valid && !right_valid)
@@ -1014,10 +985,175 @@ bool EaesController::GetFaultFlag() const { return false; }
 // Get eAES switch status:
 int EaesController::GetEAESSwitch() const { return 1; }
 
-// Load CalibrationParams (calibration parameters) from protobuf configuration.
-CalibrationParams EaesController::LoadCalibrationFromConfig() const {
-  CalibrationParams cal;
-  return cal;
+void EaesController::Display() {
+  //   调用算法总控，传入所有上下文数据
+  ADEBUG << "eAES input summary: "         // 自车运动状态
+         << "speed_mps=" << host_.speed_mps 
+         << ", heading=" << host_.heading * RAD_TO_DEG_F
+         << ", yaw_rate_rps=" << host_.yaw_rate_rps
+         << ", long_accel_mps2=" << host_.long_accel_mps2
+         << ", lat_accel_mps2=" << host_.lat_accel_mps2
+         << ", hand_torque_nm=" << host_.hand_torque_nm
+         << ", steer_angle_deg=" << host_.steer_angle_deg
+         << ", steer_angle_speed_dps=" << host_.steer_angle_speed_dps;
+  ADEBUG << "eAES input summary: "         // 车辆参数
+         << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
+         << ", wheelbase_m=" << host_.wheelbase_m
+         << ", front_overhang_m=" << host_.front_overhang_m;
+  ADEBUG << "eAES left lane: " << "valid=" << lanes_.left.Valid
+         << ", ID=" << static_cast<int>(lanes_.left.ID)
+         << ", source=" << static_cast<int>(lanes_.left.Source)
+         << ", type=" << static_cast<int>(lanes_.left.Type)
+         << ", color=" << static_cast<int>(lanes_.left.Color)
+         << ", conf=" << lanes_.left.Conf
+         << ", status=" << static_cast<int>(lanes_.left.Status)
+         << ", start_m=" << lanes_.left.LongDistToStart
+         << ", end_m=" << lanes_.left.LongDistToEnd << ", A0=" << lanes_.left.A0
+         << ", A1=" << lanes_.left.A1 << ", A2=" << lanes_.left.A2
+         << ", A3=" << lanes_.left.A3;
+  ADEBUG << "eAES right lane: " << "valid=" << lanes_.right.Valid
+         << ", ID=" << static_cast<int>(lanes_.right.ID)
+         << ", source=" << static_cast<int>(lanes_.right.Source)
+         << ", type=" << static_cast<int>(lanes_.right.Type)
+         << ", color=" << static_cast<int>(lanes_.right.Color)
+         << ", conf=" << lanes_.right.Conf
+         << ", status=" << static_cast<int>(lanes_.right.Status)
+         << ", start_m=" << lanes_.right.LongDistToStart
+         << ", end_m=" << lanes_.right.LongDistToEnd
+         << ", A0=" << lanes_.right.A0 << ", A1=" << lanes_.right.A1
+         << ", A2=" << lanes_.right.A2 << ", A3=" << lanes_.right.A3;
+  ADEBUG << "eAES nextleft lane: " << "valid=" << lanes_.next_left.Valid
+         << ", ID=" << static_cast<int>(lanes_.next_left.ID)
+         << ", source=" << static_cast<int>(lanes_.next_left.Source)
+         << ", type=" << static_cast<int>(lanes_.next_left.Type)
+         << ", color=" << static_cast<int>(lanes_.next_left.Color)
+         << ", conf=" << lanes_.next_left.Conf
+         << ", status=" << static_cast<int>(lanes_.next_left.Status)
+         << ", start_m=" << lanes_.next_left.LongDistToStart
+         << ", end_m=" << lanes_.next_left.LongDistToEnd
+         << ", A0=" << lanes_.next_left.A0 << ", A1=" << lanes_.next_left.A1
+         << ", A2=" << lanes_.next_left.A2 << ", A3=" << lanes_.next_left.A3;
+  ADEBUG << "eAES nextright lane: " << "valid=" << lanes_.next_right.Valid
+         << ", ID=" << static_cast<int>(lanes_.next_right.ID)
+         << ", source=" << static_cast<int>(lanes_.next_right.Source)
+         << ", type=" << static_cast<int>(lanes_.next_right.Type)
+         << ", color=" << static_cast<int>(lanes_.next_right.Color)
+         << ", conf=" << lanes_.next_right.Conf
+         << ", status=" << static_cast<int>(lanes_.next_right.Status)
+         << ", start_m=" << lanes_.next_right.LongDistToStart
+         << ", end_m=" << lanes_.next_right.LongDistToEnd
+         << ", A0=" << lanes_.next_right.A0 << ", A1=" << lanes_.next_right.A1
+         << ", A2=" << lanes_.next_right.A2 << ", A3=" << lanes_.next_right.A3;
+  ADEBUG << "eAES left_edge lane: " << "valid=" << lanes_.left_edge.Valid
+         << ", ID=" << static_cast<int>(lanes_.left_edge.ID)
+         << ", source=" << static_cast<int>(lanes_.left_edge.Source)
+         << ", type=" << static_cast<int>(lanes_.left_edge.Type)
+         << ", color=" << static_cast<int>(lanes_.left_edge.Color)
+         << ", conf=" << lanes_.left_edge.Conf
+         << ", status=" << static_cast<int>(lanes_.left_edge.Status)
+         << ", start_m=" << lanes_.left_edge.LongDistToStart
+         << ", end_m=" << lanes_.left_edge.LongDistToEnd
+         << ", A0=" << lanes_.left_edge.A0 << ", A1=" << lanes_.left_edge.A1
+         << ", A2=" << lanes_.left_edge.A2 << ", A3=" << lanes_.left_edge.A3;
+  ADEBUG << "eAES right_edge lane: " << "valid=" << lanes_.right_edge.Valid
+         << ", ID=" << static_cast<int>(lanes_.right_edge.ID)
+         << ", source=" << static_cast<int>(lanes_.right_edge.Source)
+         << ", type=" << static_cast<int>(lanes_.right_edge.Type)
+         << ", color=" << static_cast<int>(lanes_.right_edge.Color)
+         << ", conf=" << lanes_.right_edge.Conf
+         << ", status=" << static_cast<int>(lanes_.right_edge.Status)
+         << ", start_m=" << lanes_.right_edge.LongDistToStart
+         << ", end_m=" << lanes_.right_edge.LongDistToEnd
+         << ", A0=" << lanes_.right_edge.A0 << ", A1=" << lanes_.right_edge.A1
+         << ", A2=" << lanes_.right_edge.A2 << ", A3=" << lanes_.right_edge.A3;
+  ADEBUG << "eAES fusion[0]: " 
+         << "valid=" << (objects_.fusion[0].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[0].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[0].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[0].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[0].MotionState)
+         << ", width=" << objects_.fusion[0].Width
+         << ", length=" << objects_.fusion[0].Length
+         << ", angle=" << objects_.fusion[0].Angle
+         << ", pos_x=" << objects_.fusion[0].PosnX
+         << ", pos_y=" << objects_.fusion[0].PosnY
+         << ", box_LB_x=" << objects_.fusion[0].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[0].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[0].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[0].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[0].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[0].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[0].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[0].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[0].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[0].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[0].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[1]: " 
+         << "valid=" << (objects_.fusion[1].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[1].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[1].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[1].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[1].MotionState)
+         << ", width=" << objects_.fusion[1].Width
+         << ", length=" << objects_.fusion[1].Length
+         << ", angle=" << objects_.fusion[1].Angle
+         << ", pos_x=" << objects_.fusion[1].PosnX
+         << ", pos_y=" << objects_.fusion[1].PosnY
+         << ", box_LB_x=" << objects_.fusion[1].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[1].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[1].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[1].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[1].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[1].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[1].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[1].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[1].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[1].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[1].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[2]: " 
+         << "valid=" << (objects_.fusion[2].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[2].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[2].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[2].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[2].MotionState)
+         << ", width=" << objects_.fusion[2].Width
+         << ", length=" << objects_.fusion[2].Length
+         << ", angle=" << objects_.fusion[2].Angle
+         << ", pos_x=" << objects_.fusion[2].PosnX
+         << ", pos_y=" << objects_.fusion[2].PosnY
+         << ", box_LB_x=" << objects_.fusion[2].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[2].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[2].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[2].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[2].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[2].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[2].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[2].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[2].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[2].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[2].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[3]: " 
+         << "valid=" << (objects_.fusion[3].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[3].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[3].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[3].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[3].MotionState)
+         << ", width=" << objects_.fusion[3].Width
+         << ", length=" << objects_.fusion[3].Length
+         << ", angle=" << objects_.fusion[3].Angle
+         << ", pos_x=" << objects_.fusion[3].PosnX
+         << ", pos_y=" << objects_.fusion[3].PosnY
+         << ", box_LB_x=" << objects_.fusion[3].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[3].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[3].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[3].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[3].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[3].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[3].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[3].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[3].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[3].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[3].AccelX_Rel_mps2;
 }
 
 }  // namespace safety

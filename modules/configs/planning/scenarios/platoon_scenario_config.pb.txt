@@ -171,7 +171,7 @@ stage_config: {
       lane_change_weights {
         speed: 16.67
         weights {
-          l: 10.0
+          l: 5.0
           theta: 485.256
           beta: 0.0
           kappa: 1333600.0
@@ -181,7 +181,7 @@ stage_config: {
       lane_change_weights {
         speed: 19.44
         weights {
-          l: 10.0
+          l: 5.0
           theta: 734.664
           beta: 0.0
           kappa: 1555200.0
@@ -191,12 +191,18 @@ stage_config: {
       lane_change_weights {
         speed: 22.22
         weights {
-          l: 10.0
+          l: 5.0
           theta: 1097.065
           beta: 0.0
           kappa: 1777600.0
           dkappa: 4444000000.0
         }
+      }
+      miscellaneous {
+        replan_delay_scale: 0.02
+        replan_delay_time: 3.0
+        shift_delay_scale: 0.02
+        shift_delay_time: 1.5
       }
     }
   }
@@ -342,8 +348,8 @@ stage_config: {
     }
     space_predicted_time_prepare: 3.0
     space_predicted_time_lane_change: 2.0
-    highway_speed_threshold_kph: 52.0 
-    highway_speed_hysteresis_buffer_kph: 10.0
+    highway_speed_threshold_kph: 30.0 
+    highway_speed_hysteresis_buffer_kph: 5.0
     back_obst_overtake_speed_ratio: 1.1
 
     change_to_default_lane_speed_ratio: 0.9
@@ -582,8 +588,8 @@ stage_config: {
     }
     space_predicted_time_prepare: 3.0
     space_predicted_time_lane_change: 2.0
-    highway_speed_threshold_kph: 52.0 
-    highway_speed_hysteresis_buffer_kph: 10.0
+    highway_speed_threshold_kph: 30.0 
+    highway_speed_hysteresis_buffer_kph: 5.0
     back_obst_overtake_speed_ratio: 1.1
 
     change_to_default_lane_speed_ratio: 0.9

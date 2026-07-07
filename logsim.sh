@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # 清除log
-rm -rf output/acu-linux-x86_64/pnc/log/*
+rm -rf output/acu-linux-x86_64/debug/pnc/log/*
 
 # 配置文件路径
 CONFIG_FILE="output/acu-linux-x86_64/debug/pnc/conf/pnc/simulator/simulator_play_ebag.config"
@@ -34,44 +34,40 @@ CLEAN_EXTRA=0
 # 临时脚本文件（在启动额外终端时创建，终端执行后自动删除）
 TEMP_SCRIPT=""
 
+# pavaro 主进程 PID（在下方启动 pavaro 后赋值，供 trap 精确清理使用）
+PAVARO_PID=""
+
 # 新增：-s 参数的值（秒数）
 JUMP_FROM_START=""
 
 # 新增：-d 参数标志
 MODIFY_RVIZ_DEBUG=0
 
+# ========== 清理残留的 DDS / 共享内存段 ==========
+# 现象：反复起停仿真后，rviz 画面闪烁、像是有“重复的 topic”在发。
+# 原因：ROS2 用的 FastDDS 走共享内存(/dev/shm/fastrtps_*)，进程被强杀(SIGKILL)后这些段
+#       不会自动回收；尤其是固定名的“发现端口”段 fastrtps_port*，里面残留着上一轮已死
+#       节点的读/写者信息，下一轮 rviz 会匹配到这些“幽灵发布者”→ 表现为话题重复/画面闪烁。
+#       pavaro_inter 是 pavaro 自身的固定名共享段，残留后也可能被下次复用而出错。
+# 仅在相关进程(pavaro/bridge/rviz2)都已退出后调用，避免误删正在使用的段。
+clean_stale_shm() {
+    rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* 2>/dev/null
+    rm -f /dev/shm/pavaro_inter /dev/shm/sem.pavaro_inter* 2>/dev/null
+}
+
 # ========== 还原函数（中断时调用）==========
 restore_config() {
-    # 1. 先终止 pavaro 及其子进程（但不立即强杀，等待自然退出）
-    local pavaro_pid=$(ps --ppid $$ -o pid=,comm= | grep -E 'pavaro' | awk '{print $1}' | head -1)
+    # 1. 先终止 pavaro（但不立即强杀，给一点时间自然退出）
+    # 注意：pavaro 与本脚本处于同一进程组，绝不能对整个进程组发信号(kill -9 -pgid)，
+    # 否则会连本脚本一起杀掉，导致后续配置无法还原。这里只精确按 PID 处理。
+    local pavaro_pid="$PAVARO_PID"
+    [ -z "$pavaro_pid" ] && pavaro_pid=$(ps --ppid $$ -o pid=,comm= | grep -E 'pavaro' | awk '{print $1}' | head -1)
     if [ -n "$pavaro_pid" ]; then
-        local pgid=$(ps -o pgid= -p "$pavaro_pid" 2>/dev/null | xargs)
-        echo "正在等待 pavaro 进程 (PID $pavaro_pid) 退出..."
-        # 给进程最多 5 秒自然退出（Ctrl+C 已发 SIGINT）
-        local waited=0
-        while kill -0 "$pavaro_pid" 2>/dev/null && [ $waited -lt 5 ]; do
-            sleep 1
-            ((waited++))
-        done
-        if kill -0 "$pavaro_pid" 2>/dev/null; then
-            echo "pavaro 未响应，尝试发送 SIGTERM..."
-            if [ -n "$pgid" ]; then
-                kill -SIGTERM -"$pgid" 2>/dev/null
-            else
-                kill -SIGTERM "$pavaro_pid" 2>/dev/null
-            fi
-            sleep 2
-            if kill -0 "$pavaro_pid" 2>/dev/null; then
-                echo "强制终止 pavaro..."
-                if [ -n "$pgid" ]; then
-                    kill -9 -"$pgid" 2>/dev/null
-                else
-                    kill -9 "$pavaro_pid" 2>/dev/null
-                fi
-            fi
-        else
-            echo "pavaro 已正常退出"
-        fi
+        # pavaro 的交互式退出流程偶发死锁，而且它会捕获 SIGINT/SIGTERM 后卡住，
+        # 等它“自然退出”没有意义（每次都要等超时再强杀）。这里直接对该 PID 发
+        # SIGKILL（不可被捕获，一定生效）；它遗留的共享内存段随后由 clean_stale_shm 清理。
+        echo "正在停止 pavaro 进程 (PID $pavaro_pid) ..."
+        kill -9 "$pavaro_pid" 2>/dev/null
     fi
 
     # 2. 清理额外进程（bridge / rviz2 / data_recorder）
@@ -79,6 +75,13 @@ restore_config() {
     pkill -f "rviz2" 2>/dev/null
     pkill -9 -f "data_recorder_master" 2>/dev/null
     pkill -9 -f "data_recorder_slave" 2>/dev/null
+    # 确保 bridge/rviz2 彻底退出后再清共享内存（先给 1 秒优雅退出，再强杀）
+    sleep 1
+    pkill -9 -f "pavaro_bridge" 2>/dev/null
+    pkill -9 -f "rviz2" 2>/dev/null
+
+    # 2.1 清理残留的 DDS / 共享内存段（避免下次仿真话题重复 / rviz 闪烁）
+    clean_stale_shm
 
     # 3. 还原配置文件（此时进程已终止）
     if [ $CONFIG_MODIFIED -eq 1 ] && [ -f "$BACKUP_CONFIG" ]; then
@@ -366,6 +369,35 @@ if [ $MODIFY_RVIZ_DEBUG -eq 1 ]; then
 fi
 
 # ========== 6. 启动额外终端（pavaro_bridge + rviz2） ==========
+
+# 启动前清理可能残留的 pavaro / pavaro_bridge / rviz2 进程（防止重复 topic）
+echo "检查并清理残留进程..."
+# 注意：不能用 pkill -f "pavaro"，因为脚本路径中也包含 "pavaro" 会误杀自身
+# 用 pkill -x 按进程名精确匹配，只杀 comm 为 "pavaro" 的进程
+pkill -x pavaro 2>/dev/null
+pkill -f "pavaro_bridge" 2>/dev/null
+pkill -f "rviz2" 2>/dev/null
+pkill -9 -f "data_recorder_master" 2>/dev/null
+pkill -9 -f "data_recorder_slave" 2>/dev/null
+# 等待进程退出
+sleep 1
+# 确认已清理
+if pgrep -x pavaro >/dev/null 2>&1; then
+    echo "警告: 仍有残留的 pavaro 进程，强制终止..."
+    pkill -9 -x pavaro 2>/dev/null
+    sleep 1
+fi
+if pgrep -f "pavaro_bridge" >/dev/null 2>&1; then
+    echo "警告: 仍有残留的 pavaro_bridge 进程，强制终止..."
+    pkill -9 -f "pavaro_bridge" 2>/dev/null
+    sleep 1
+fi
+# 强制清掉可能残留的 rviz2
+pkill -9 -f "rviz2" 2>/dev/null
+# 清理上一轮仿真残留的 DDS / 共享内存段，保证本次以干净的 DDS 状态启动
+# （否则 fastrtps_port* 里的幽灵节点会让 rviz 出现重复 topic / 闪烁）
+clean_stale_shm
+
 # 检查可用的终端模拟器
 TERM_CMD=""
 if command -v gnome-terminal &>/dev/null; then
@@ -406,8 +438,21 @@ fi
 
 # ========== 7. 启动 pavaro ==========
 echo "启动 pavaro: $EXEC_CMD"
+echo "==================================================================="
+echo "  交互菜单可正常使用 (i/f/b/r/l/o/q)。"
+echo "  若按 q 后卡住无响应，按 Ctrl+C 即可强制停止并自动清理/还原配置。"
+echo "==================================================================="
 
-$EXEC_CMD
+# 用后台任务 + wait 启动 pavaro：
+#  - 非交互脚本里 '&' 不会新建进程组，pavaro 仍与本脚本同处前台进程组，
+#    因此它照常独占终端、交互菜单(wgetch)正常工作。
+#  - 但本脚本此时阻塞在 wait(内建命令) 而非前台外部命令上，一旦收到 SIGINT，
+#    trap(restore_config) 会“立即”执行；若像原来那样前台直接跑 pavaro，
+#    bash 会把 SIGINT 挂起到前台命令返回后才处理，而 pavaro 死锁时永不返回，
+#    于是 Ctrl+C 表现为“毫无反应”。
+$EXEC_CMD <&0 &
+PAVARO_PID=$!
+wait "$PAVARO_PID"
 EXIT_CODE=$?
 
 # ========== 8. 处理退出后的清理与还原 ==========
@@ -490,6 +535,12 @@ pkill -9 -f "data_recorder_slave" 2>/dev/null
 echo "正在关闭额外终端（终止 pavaro_bridge 和 rviz2）..."
 pkill -f "pavaro_bridge" 2>/dev/null
 pkill -f "rviz2" 2>/dev/null
+sleep 1
+pkill -9 -f "pavaro_bridge" 2>/dev/null
+pkill -9 -f "rviz2" 2>/dev/null
+
+# 清理残留的 DDS / 共享内存段（避免下次仿真话题重复 / rviz 闪烁）
+clean_stale_shm
 
 # 清理可能的临时脚本
 [ -n "$TEMP_SCRIPT" ] && rm -f "$TEMP_SCRIPT" 2>/dev/null

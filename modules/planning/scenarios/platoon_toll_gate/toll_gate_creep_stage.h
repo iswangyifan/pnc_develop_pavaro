@@ -6,10 +6,13 @@
 #define PLANNING_SCENARIOS_PLATOON_TOLL_GATE_TOLL_GATE_CREEP_STAGE_H_
 
 #include <memory>
+#include <limits>
 
 #include "scenarios/stage.h"
 #include "scenarios/common/lane_decider.h"
 #include "scenarios/common/lane_break_decider.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/util/util.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 
@@ -32,9 +35,15 @@ class TollGateCreepStage : public Stage {
 
   Stage::Status FinishStage();
 
+  int BuildMandatoryStopAtBarrier(
+      std::shared_ptr<ReferenceLineInfo> reference_line_info,
+      Frame* frame);
+
  private:
   std::unique_ptr<LaneDecider> lane_decider_ptr_;
   std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
+
+  bool has_made_mandatory_stop_ = false;
 };
 
 } // namespace planning

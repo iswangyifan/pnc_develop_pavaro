@@ -265,7 +265,7 @@ bool Planning::CheckInput() {
     is_input_ok = false;
   }
 
-  if (!local_view_.occ->has_header()) {
+  if (!local_view_.occ_obstacles->has_header()) {
     AERROR << "Input occ is not ready!";
     Alarm::Instance()->AddErrorType(ErrorType::kOccLost);
     // is_input_ok = false;
@@ -390,10 +390,10 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (std::fabs(now - local_view_.occ->header().timestamp_sec()) > 
+  if (std::fabs(now - local_view_.occ_obstacles->header().timestamp_sec()) > 
           FLAGS_occ_msg_delay_threshold) {
     AERROR << "Input occ is delay! delay time: "
-           << now - local_view_.occ->header().timestamp_sec();
+           << now - local_view_.occ_obstacles->header().timestamp_sec();
     Alarm::Instance()->AddErrorType(ErrorType::kOccDelay);
     if (!FLAGS_ignore_occ_message_delay) {
       is_input_ok = false;
@@ -966,7 +966,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
           pnc::EpbRequest::APPLY);
     }
   } else if (local_view_.chassis_info->vehicle_body_info()
-                 .manual_emergency_brake()) {
+                 .manual_emergency_brake() ||
+             hnp_status == pnc::HNPStatus::HNP_MRM_3) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("EGO_MANUAL_EMERGENCY_BRAKE");

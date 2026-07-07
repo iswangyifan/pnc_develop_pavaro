@@ -65,14 +65,26 @@ bool SafetyNode::Init(const std::string& mode) {
           });
 
   // 2.1 Subscripte trailer detection
-//   std::string occ_detection_topic = "/perception/em/inner/occ_polygons";
   std::string occ_detection_topic = "/perception/em/occ_polygons";
   sub_occ_detection_ =
-      _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
-          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+      _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
+          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
               this->occ_detection_callback(msg);
           });
+          
+  // 2.2 Subscripte occ_polygons_target  
+  std::string occ_obstacles_targets_topic = "/perception/em/occ_polygons_target";
+  sub_occ_obstacles_targets_ =
+      _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
+          occ_obstacles_targets_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+              this->occ_obstacles_targets_callback(msg);
+          });
 
+  std::string occ_obstacles_topic = "/perception/em/occ_polygons";
+  sub_occ_obstacles_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
+      occ_obstacles_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+          this->occ_obstacles_callback(msg);
+      });
   // 3. Subscripte em lanes
   std::string emlanes_topic = "/perception/em/lanes";
   sub_emlanes_ = _node->CreateSubscriber<perception_em_msgs::msg::EmLanes>(
@@ -175,6 +187,8 @@ void SafetyNode::InitLocalView() {
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
   local_view_.occ_detection = std::make_shared<deepway::pnc::OccpncDetection>();
+  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
+  local_view_.occ_obstacles_targets = std::make_shared<deepway::pnc::EmOccObstacles>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
   local_view_.HNP_status = std::make_shared<deepway::pnc::HNPStatus>();
   local_view_.lead_vehicles = std::make_shared<deepway::pnc::LeadVehicles>();
@@ -248,10 +262,24 @@ void SafetyNode::trailer_detection_callback(
 }
 
 void SafetyNode::occ_detection_callback(
-    const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+    const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
   std::unique_lock<std::shared_mutex> lock(
       deepway::safety::LocalView::occ_detection_mutex);
   deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ_detection.get());
+}
+
+void SafetyNode::occ_obstacles_callback(
+    const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::safety::LocalView::occ_obstacles_mutex);
+  deepway::pnc::EmOccObstaclesConversion(msg, local_view_.occ_obstacles.get());
+}
+
+void SafetyNode::occ_obstacles_targets_callback(
+    const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::safety::LocalView::occ_obstacles_targets_mutex);
+  deepway::pnc::EmOccObstaclesConversion(msg, local_view_.occ_obstacles_targets.get());
 }
 
 void SafetyNode::emlanes_callback(

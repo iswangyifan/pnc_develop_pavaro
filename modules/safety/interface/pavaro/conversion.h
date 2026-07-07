@@ -15,8 +15,8 @@
 #include "perception_em_msgs/proto/EmObstacles.pb.h"
 
 #include "common/logger.h"
-
-
+#include "common/nn_lanes.h"
+#include "perception_nn_msgs/proto/LaneLines.pb.h"
 namespace deepway {
 namespace pnc {
 
@@ -32,5 +32,8 @@ void SafetyRelatedObstaclesConversion(
     const std::shared_ptr<perception_em_msgs::msg::EmObstacles>& msg_ptr,
     EmpncObstacles* const proto_ptr);
 
+void NnLanesConversion(
+    const std::shared_ptr<perception_nn_msgs::msg::LaneLines>& msg_ptr,
+    safety::NnLanes* const lanes_ptr);
 }  // namespace pnc
 }  // namespace deepway

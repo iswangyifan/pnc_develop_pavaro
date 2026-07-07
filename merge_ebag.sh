@@ -53,7 +53,7 @@ if [ ! -d "$BAG_DIR" ]; then
 fi
 
 # 自动加载 bagmerge 所需的环境（假设当前工作目录为 /workspace 或包含 output 的目录）
-SETUP_SCRIPT="output/acu-linux-x86_64/pnc/setup.bash"
+SETUP_SCRIPT="output/acu-linux-x86_64/debug/pnc/setup.bash"
 if [ -f "$SETUP_SCRIPT" ]; then
     echo "正在加载环境: source $SETUP_SCRIPT"
     set +u  # 临时允许未定义变量，避免 setup.bash 中引用未定义变量导致脚本退出

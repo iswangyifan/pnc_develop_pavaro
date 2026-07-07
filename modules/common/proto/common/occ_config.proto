@@ -3,7 +3,7 @@ syntax = "proto2";
 package deepway.pnc;
 
 message OccConfig {
-  optional int32 split_sample = 1 [default = 5];
+  optional bool parallel_ego = 1 [default = true];
   optional double obb_precision = 2 [default = 0.92];
   optional double relative_split_gain = 3 [default = 0.05];
   optional int32 recursive_depth = 4 [default = 8];

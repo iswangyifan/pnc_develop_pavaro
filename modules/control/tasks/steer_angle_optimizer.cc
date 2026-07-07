@@ -180,9 +180,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
 
   // 4. if vehicle standstill, steering wheel not permited to turn
-  if (first_frame_) {
-    first_frame_ = false;
-  }
   // double real_steer_angel_limit =
   //     real_steering_angle / steer_ratio_ - config_.angle_filter_cutoff_freq()
   //     /
@@ -192,6 +189,22 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       real_steering_angle / steer_ratio_;  // wheel angle, rad
 
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
+
+  const auto hnp_status = local_view.hnp_status->status();
+  const bool hnp_control_active =
+      hnp_status == pnc::HNPStatus::HNP_CONTROL;
+  const bool hnp_control_inactive =
+      hnp_status == pnc::HNPStatus::HNP_OFF ||
+      hnp_status == pnc::HNPStatus::HNP_REJECT ||
+      hnp_status == pnc::HNPStatus::HNP_READY ||
+      hnp_status == pnc::HNPStatus::HNP_FAILURE;
+  if (hnp_control_inactive) {
+    pre_steering_angle_ = real_steer_angel_limit;
+    first_frame_ = true;
+  } else if (hnp_control_active && first_frame_) {
+    pre_steering_angle_ = real_steer_angel_limit;
+    first_frame_ = false;
+  }
 
   double trajectory_length = local_view.trajectory->total_path_length();
   if (trajectory_length <= 0.0 &&
@@ -389,6 +402,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 }
 
 void SteerAngleOptimizer::Reset() {
+  first_frame_ = true;
   stop_filter_initialized_ = false;
   stop_filter_alpha_ = 0.0;
   stop_filter_steering_angle_ = 0.0;

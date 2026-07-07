@@ -378,7 +378,7 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
-  TrickLocalizeError();
+  // TrickLocalizeError();
   last_init_l_ = init_state_(0);
   last_lane_id_ = reference_line_.id();
 }
@@ -497,7 +497,7 @@ void TruckModelOptimizer::CalculateLaneChangeLWeightScale() {
   if (lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) {
     constexpr double kDefaultLaneWidth = 3.6;
     constexpr double kMaxLaneWidth = 4.5;
-    constexpr double kMinLWeightScale = 0.6;
+    constexpr double kMinLWeightScale = 0.3;
     double init_l = std::fabs(init_state_(0));
     double scale = (1.0 - kMinLWeightScale) / (kDefaultLaneWidth - kMaxLaneWidth) * (init_l - kDefaultLaneWidth) + 1.0;
     lane_change_l_weight_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, scale));
@@ -557,8 +557,17 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
   if (internal_->planning_status().has_lateral_shift_status() &&
       internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE &&
       internal_->planning_status().lateral_shift_status().emergency_shift()) {
-    AERROR << "Emergency Shift, Set l_convergence_rate 100.";
-    l_convergence_rate = 100.0;
+    double shift_gap = std::fabs(init_l - target_lateral_shift_);
+    if (shift_gap < 0.1) {
+      AERROR << "Emergency Shift, Set l_convergence_rate 100.";
+      l_convergence_rate = 100.0;
+    } else if (shift_gap < 0.3) {
+      AERROR << "Emergency Shift, Set l_convergence_rate 100.";
+      l_convergence_rate = 100.0;
+    } else {
+      AERROR << "Emergency Shift, Set l_convergence_rate 50.";
+      l_convergence_rate = 50.0;
+    }
   }
   if ((IsRightTurnBeforeADC() || IsLeadVehicleInTurn()) && 
       init_speed_ < 55.0 / 3.6 &&
@@ -612,6 +621,19 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       }
     }
   }
+  if (internal_->planning_status().scenario_status().scenario_type() 
+         == pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      init_speed_ < 10.0 / 3.6) {
+    l_convergence_rate = 1000.0;
+    leave_toll_scenario_time_ = pnc::Time::NowInSeconds();
+    ADEBUG << "In PLATOON_TOLL_GATE Scenario";
+  } else {
+    double leave_toll_duration = pnc::Time::NowInSeconds() - leave_toll_scenario_time_;
+    if (leave_toll_duration < 5.0) {
+      l_convergence_rate = 1000.0;
+      ADEBUG << "Just Leave PLATOON_TOLL_GATE Scenario";
+    }
+  }
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
   return l_convergence_rate;
 }
@@ -621,6 +643,13 @@ bool TruckModelOptimizer::IsLeadVehicleInTurn() {
           pnc::ScenarioType::PLATOON &&
       internal_->planning_status().scenario_status().scenario_type() !=
           pnc::ScenarioType::VEHICLE_FOLLOW) {
+    return false;
+  }
+
+  if (internal_->planning_status().scenario_status().stage_type() 
+          == pnc::StageType::PLATOON_FOLLOW_STAGE &&
+      internal_->planning_status().lane_change_status().status() == 
+          LaneChangeStatus::LANE_CHANGE ) {
     return false;
   }
   double ego_speed = pnc::TruckStateProvider::speed();
@@ -640,7 +669,7 @@ bool TruckModelOptimizer::IsLeadVehicleInTurn() {
   double preview = 50.0;
   preview = std::fmin(ego_sl_point.s() + preview, lv_sl_point.s());
   
-  constexpr double max_kappa = 0.02;
+  constexpr double max_kappa = 0.01;
   for (const auto& pt : reference_line_.reference_points()) {
     if (pt.s() < ego_sl_point.s() - 10.0) {
       continue;
@@ -797,10 +826,10 @@ void TruckModelOptimizer::CalculatePathBoundClear() {
     return;
   }
   for (int i = 0; i < bound_size; ++i) {
-    if (path_boundary_->lane_boundary().at(i).first < 
-            path_boundary_->obstacle_boundary().at(i).first + pnc::kMathEpsilon ||
-        path_boundary_->lane_boundary().at(i).second > 
-            path_boundary_->obstacle_boundary().at(i).second - pnc::kMathEpsilon) {
+    if (std::fabs(path_boundary_->lane_boundary().at(i).first - 
+            path_boundary_->obstacle_boundary().at(i).first) < pnc::kMathEpsilon ||
+        std::fabs(path_boundary_->lane_boundary().at(i).second - 
+            path_boundary_->obstacle_boundary().at(i).second) < pnc::kMathEpsilon) {
       is_path_boundary_clear_ = false;
       return;
     }
@@ -1080,7 +1109,9 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
       internal_->planning_status().lane_change_status().turn_signal() != 
           pnc::TurnSignal::TURN_NONE) {
     tractor_Q_(2, 2) = weights_.kappa();
-    tractor_R_(0, 0) = weights_.dkappa() * 5.0;
+    // if (init_speed_ > 50.0 / 3.6) {
+      tractor_R_(0, 0) = weights_.dkappa() * 5.0;
+    // }
   }
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   // AERROR << "weight l: " << weights_.l() * l_convergence_rate 
@@ -1158,6 +1189,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   
   if (internal_->planning_status().scenario_status().stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE &&
       IsLeadVehicleInTurn()) {
+    AINFO<< "IsLeadVehicleInTurn,  do not constraints";
     // do not constraints
   } else {
 
@@ -1837,11 +1869,13 @@ bool TruckModelOptimizer::IsADCInRightTurn() {
 }
 
 bool TruckModelOptimizer::IsTurnAround() {
-  if ((internal_->planning_status().scenario_status().scenario_type() ==
-         pnc::ScenarioType::LANE_FOLLOW &&
-       lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE)) {
-    return false;
-  }
+  // if (((internal_->planning_status().scenario_status().scenario_type() ==
+  //           pnc::ScenarioType::LANE_FOLLOW || 
+  //       internal_->planning_status().scenario_status().scenario_type() ==
+  //           pnc::ScenarioType::PLATOON) &&
+  //      lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE)) {
+  //   return false;
+  // }
 
   if (init_speed_ > 30.0 / 3.6) {
     return false;
