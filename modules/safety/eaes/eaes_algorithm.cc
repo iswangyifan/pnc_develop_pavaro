@@ -1183,7 +1183,7 @@ void EaesAlgorithm::InnerStateflow(bool inhibit_flg, bool disable_flg,
   ADEBUG << "eAES InnerStateflow: suppress_timer=" << state.suppress_timer;
   bool MM_FeatureActive = (!state.feature_active) &&
                           (left_active_ready || right_active_ready) &&
-                          objects.main_target.TTC < 5.2f;
+                          objects.main_target.TTC < 8.0f;
 
   AINFO << "eAES InnerStateflow: MM_FeatureActive=" << MM_FeatureActive;
 
@@ -1434,15 +1434,17 @@ void EaesAlgorithm::BrakeSteerArbitration(
       static_cast<float>(lon_safety_output.safety_control_debug().occ_d_min()),
       1.2f);
   bool AEB_CanAvoid = AEB_CanAvoid_obj || AEB_CanAvoid_occ;
-  
-  AINFO << "eAES Arbitration: obj_dis= " << objects.fusion[0].PosnX - 6.5f
-        << " , obj_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
-        << " , occ_dis= " << static_cast<float>(lon_safety_output.safety_control_debug().occ_x()) - 6.5f
-        << " , occ_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().occ_d_min());
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
     AEB_Active = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
     AEB_Trigger = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
     AEB_CanAvoid = false;
+  }else{
+    AINFO << "eAES Arbitration: obj_dis= " << objects.fusion[0].PosnX - 6.5f
+            << " , obj_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
+            << " , AEB_CanAvoid_obj= " << AEB_CanAvoid_obj
+            << " , occ_dis= " << static_cast<float>(lon_safety_output.safety_control_debug().occ_x()) - 6.5f
+            << " , occ_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().occ_d_min())
+            << " , AEB_CanAvoid_occ= " << AEB_CanAvoid_occ;
   }
   bool AES_Active =
       (state.left_steer_active_n_1 || state.right_steer_active_n_1);
