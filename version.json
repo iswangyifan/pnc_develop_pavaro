@@ -10,17 +10,17 @@
                 "do_artifacts": [
                     {
                         "base": "pavaro-dpw",
-                        "version": "0.7.430.15",
+                        "version": "0.7.430.18",
                         "dest": "apollo"
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.8",
+                        "version": "0.1.15.10",
                         "dest": "interface"
                     },
                     {
                         "base": "ros2-dep-new",
-                        "version": "0.1.7.6",
+                        "version": "0.1.7.8",
                         "dest": "ros2_dep"
                     },
                     {
@@ -30,7 +30,7 @@
                     },
                     {
                         "base": "guard-new",
-                        "version": "0.1.7.5",
+                        "version": "0.1.7.7",
                         "dest": "guard"
                     }
                 ],
@@ -52,17 +52,17 @@
                 "do_artifacts": [
                     {
                         "base": "pavaro-dpw",
-                        "version": "0.7.430.15",
+                        "version": "0.7.430.18",
                         "dest": "apollo"
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.8",
+                        "version": "0.1.15.10",
                         "dest": "interface"
                     },
                     {
                         "base": "ros2-dep-new",
-                        "version": "0.1.7.6",
+                        "version": "0.1.7.8",
                         "dest": "ros2_dep"
                     },
                     {
@@ -72,7 +72,7 @@
                     },
                     {
                         "base": "guard-new",
-                        "version": "0.1.7.5",
+                        "version": "0.1.7.7",
                         "dest": "guard"
                     }
                 ],
