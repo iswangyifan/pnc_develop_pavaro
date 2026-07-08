@@ -235,14 +235,14 @@ Visualization Manager:
         Value: /debug_tool/control_overlay
       Value: true
       font: Noto Mono
-      height: 300
+      height: 550
       hor_alignment: right
       hor_dist: 50
       line width: 4
       text size: 10
       ver_alignment: top
       ver_dist: 10
-      width: 550
+      width: 350
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: LeadVehicle

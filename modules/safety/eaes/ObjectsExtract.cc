@@ -381,7 +381,8 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
         (obj_min_x <= static_cast<float>(config_.kaes_neighbor_lane_obj_long_front()) && obj_max_x >= 0);
     bool in_rear =
         (obj_max_x >= -static_cast<float>(config_.kaes_neighbor_lane_obj_long_rear()) && obj_min_x <= 0);
-    ADEBUG << "eAES CheckNeighbor_obj 1: in_front=" << in_front 
+    ADEBUG << "eAES CheckNeighbor_obj 1: obj_ID=" << obj.ID
+                                      << ", in_front=" << in_front 
                                       << ", in_rear=" << in_rear 
                                       << ", obj_max_x=" << obj_max_x
                                       << ", obj_min_x=" << obj_min_x;
