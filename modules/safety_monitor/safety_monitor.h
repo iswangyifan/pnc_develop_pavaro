@@ -11,6 +11,7 @@
 
 #include "common/local_view.h"
 #include "safety_monitor_config.pb.h"
+#include "diagnosis/safety_monitor_diagnosis.h"
 #include "safety_output.pb.h"
 
 namespace deepway {
@@ -46,6 +47,7 @@ class SafetyMonitor {
   uint32_t sequence_num_ = 0;
   SafetyMonitorConfig config_;
   LocalView local_view_;
+  safetymonitorDiagnosis safetymonitordiagnosis_;
 
   double wheel_base_tractor_ = 5.0;
   double relative_time_ = 0.0;

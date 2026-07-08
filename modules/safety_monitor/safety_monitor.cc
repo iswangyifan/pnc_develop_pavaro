@@ -127,6 +127,9 @@ bool SafetyMonitor::Process(const LocalView& local_view, pnc::SafetyOutput* cons
   //
   InformationStatistics(safety);
 
+  std::shared_ptr<pnc::SafetyOutput> safety_shared(safety, [](pnc::SafetyOutput*) {});
+  safetymonitordiagnosis_.Proc(safety_shared);
+
   return true;
 }
 
@@ -721,13 +724,17 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
         << " , leftswaytimewindow=" << now - last_left_exceed_time_
         << " , sway_events_.size()= " << sway_events_.size();
   // 判断摆动次数是否达到风险阈值
+  bool is_sway_flg = false;
   if (sway_events_.size() >= static_cast<int>(config_.kswayminswaycount())) {
     AINFO << "CheckPlanningPlannerSway Planning trajectory causes vehicle sway, count = "
           << sway_events_.size() ;
     AERROR << "CheckPlanningPlannerSway PlanningPlannerSwayError.";
+    is_sway_flg = true;
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);         //临时使用Drifting来替代PLANNING_PLANNER_SWAY_ERROR
     safety->set_risk_level(pnc::SafetyOutput::CRITICAL);                      //临时使用Drifting来替代WARNING
   } 
+  auto debug = safety->mutable_safety_monitor_debug();
+  debug->set_is_sway(is_sway_flg);
   return true;
 }
 
@@ -886,6 +893,7 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
   auto debug = safety->mutable_safety_monitor_debug();
   debug->set_cross_lane_continuous_counter(cross_lane_continuous_counter_);
   debug->set_total_crossing_duration_in_window(total_crossing_duration);
+  debug->set_is_crosslane(should_alert);
 
   return true;
 }
