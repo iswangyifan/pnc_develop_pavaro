@@ -24,6 +24,9 @@ namespace planning {
 namespace {
   constexpr double kRetainLength = 50.0;
   constexpr double kReferenceLineMaxLength = 200.0;
+  constexpr double kLeaderNearStationarySpeed = 0.1;
+  constexpr double kMinFoldBackSegmentLength = 0.1;
+  constexpr double kFoldBackCosThreshold = -0.3;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
 }
@@ -1597,6 +1600,12 @@ bool LeadVehicle::GenerateReferencePoints(
   ChangeFitParams(&weight_position, &seg_length);
   ADEBUG << "seg_length, weight_position: " << seg_length << ", " << weight_position;
   SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
+  if (use_history_data_ && speed_ < kLeaderNearStationarySpeed) {
+    TrimFoldBackSamplePoints(&s_vec, &x_vec, &y_vec);
+    if (!s_vec.empty()) {
+      sampled_end_s = std::min(sampled_end_s, s_vec.back());
+    }
+  }
 
   if (s_vec.size() < 4) {
     ADEBUG << "Sample points is not enought.";
@@ -1651,6 +1660,70 @@ bool LeadVehicle::GenerateReferencePoints(
   // }
 
   return true;
+}
+
+void LeadVehicle::TrimFoldBackSamplePoints(
+    std::vector<double>* const s_vec,
+    std::vector<double>* const x_vec,
+    std::vector<double>* const y_vec) {
+  if (s_vec == nullptr || x_vec == nullptr || y_vec == nullptr) {
+    return;
+  }
+  if (s_vec->size() != x_vec->size() || s_vec->size() != y_vec->size() ||
+      s_vec->size() < 4) {
+    return;
+  }
+
+  const std::size_t original_size = s_vec->size();
+  bool has_reference_direction = false;
+  double reference_dx = 0.0;
+  double reference_dy = 0.0;
+  std::size_t trim_index = original_size;
+  double fold_back_cos = 1.0;
+  double fold_back_segment_length = 0.0;
+
+  for (std::size_t index = 1; index < original_size; ++index) {
+    const double dx = x_vec->at(index) - x_vec->at(index - 1);
+    const double dy = y_vec->at(index) - y_vec->at(index - 1);
+    const double segment_length = std::hypot(dx, dy);
+    if (segment_length < kMinFoldBackSegmentLength) {
+      continue;
+    }
+
+    const double unit_dx = dx / segment_length;
+    const double unit_dy = dy / segment_length;
+    if (!has_reference_direction) {
+      reference_dx = unit_dx;
+      reference_dy = unit_dy;
+      has_reference_direction = true;
+      continue;
+    }
+
+    const double cos_theta = unit_dx * reference_dx + unit_dy * reference_dy;
+    if (cos_theta < kFoldBackCosThreshold) {
+      trim_index = index;
+      fold_back_cos = cos_theta;
+      fold_back_segment_length = segment_length;
+      break;
+    }
+
+    reference_dx = unit_dx;
+    reference_dy = unit_dy;
+  }
+
+  if (trim_index >= original_size) {
+    return;
+  }
+
+  s_vec->erase(s_vec->begin() + trim_index, s_vec->end());
+  x_vec->erase(x_vec->begin() + trim_index, x_vec->end());
+  y_vec->erase(y_vec->begin() + trim_index, y_vec->end());
+  AWARN << "Trim near-stationary leader fold-back samples, speed: "
+        << speed_ << ", original_size: " << original_size
+        << ", trimmed_size: " << s_vec->size()
+        << ", trim_index: " << trim_index
+        << ", cos_theta: " << fold_back_cos
+        << ", segment_length: " << fold_back_segment_length;
 }
 
 void LeadVehicle::ConstructPointFromSpline(
