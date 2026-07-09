@@ -4,6 +4,7 @@
 
 #include "tasks/optimizers/path_optimizer/mass_point_model_optimizer.h"
 
+#include <algorithm>
 #include <cmath>
 #include "Eigen/Core"
 #include "Eigen/Dense"
@@ -324,10 +325,15 @@ MassPointModelOptimizer::CalculateBoundByS(
     const double s) {
   double delta_s = s - boundary_start_s_;
   size_t num_of_bound = bounds.size();
-  size_t front_index = std::max(std::min(
-      static_cast<size_t>(std::floor(delta_s / boundary_delta_s_)), num_of_bound - 1), static_cast<size_t>(0));
-  size_t back_index = std::min(std::max(
-      static_cast<size_t>(std::ceil(delta_s / boundary_delta_s_)), static_cast<size_t>(0)), num_of_bound - 1);
+  const int max_index = static_cast<int>(num_of_bound) - 1;
+  const int front_index_signed = std::clamp(
+      static_cast<int>(std::floor(delta_s / boundary_delta_s_)),
+      0, max_index);
+  const int back_index_signed = std::clamp(
+      static_cast<int>(std::ceil(delta_s / boundary_delta_s_)),
+      0, max_index);
+  const size_t front_index = static_cast<size_t>(front_index_signed);
+  const size_t back_index = static_cast<size_t>(back_index_signed);
   
   // conservative strategy
   std::pair<double, double> bound;
