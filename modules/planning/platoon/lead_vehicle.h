@@ -368,6 +368,11 @@ class LeadVehicle {
       std::vector<double>* const y_vec,
       double* const sampled_end_s);
 
+  void TrimFoldBackSamplePoints(
+      std::vector<double>* const s_vec,
+      std::vector<double>* const x_vec,
+      std::vector<double>* const y_vec);
+
   void SetReferenceLineProperties(
       ReferenceLine* const reference_line,
       const bool has_map);
