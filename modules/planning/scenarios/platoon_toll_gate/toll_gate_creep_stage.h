@@ -44,6 +44,7 @@ class TollGateCreepStage : public Stage {
   std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
 
   bool has_made_mandatory_stop_ = false;
+  int mandatory_stop_timeout_counter_ = 0;
 };
 
 } // namespace planning
