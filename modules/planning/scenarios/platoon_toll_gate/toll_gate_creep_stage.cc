@@ -25,6 +25,7 @@ TollGateCreepStage::TollGateCreepStage(
   }
   lane_break_decider_ptr_.reset(new LaneBreakDecider(internal_));
   has_made_mandatory_stop_ = false;
+  mandatory_stop_timeout_counter_ = 0;
 }
 
 Stage::Status TollGateCreepStage::Process(
@@ -195,8 +196,20 @@ int TollGateCreepStage::BuildMandatoryStopAtBarrier(
     double dist_to_stop = stop_line_sl.s() - ego_front_edge_s;
     if (ego_speed < 0.5 && dist_to_stop < 3.0) {
       has_made_mandatory_stop_ = true;
+      mandatory_stop_timeout_counter_ = 0;
       ADEBUG << "Mandatory stop achieved: speed=" << ego_speed
              << ", dist_to_stop=" << dist_to_stop;
+    } else if (ego_speed < 0.1) {
+      constexpr int kMandatoryStopTimeoutFrames =5;
+      mandatory_stop_timeout_counter_++;
+      if (mandatory_stop_timeout_counter_ >= kMandatoryStopTimeoutFrames) {
+        has_made_mandatory_stop_ = true;
+        AWARN << "Mandatory stop timeout fallback triggered: speed=" << ego_speed
+              << ", dist_to_stop=" << dist_to_stop
+              << ", timeout_frames=" << mandatory_stop_timeout_counter_;
+      }
+    } else {
+      mandatory_stop_timeout_counter_ = 0;
     }
   }
   return ret;
