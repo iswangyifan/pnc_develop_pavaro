@@ -192,13 +192,13 @@ if [ -f "$MESSAGE_CONFIG" ]; then
         fi
 
         if ! grep -q '^[[:space:]]*#allow_addrs' "$MESSAGE_CONFIG"; then
-            sed -i 's/^\([[:space:]]*\)allow_addrs : "172.16.4.20"/\1#allow_addrs : "172.16.4.20"/' "$MESSAGE_CONFIG"
+            sed -i 's/^\([[:space:]]*\)allow_addrs : "172.16.4.10"/\1#allow_addrs : "172.16.4.10"/' "$MESSAGE_CONFIG"
             echo "已注释 allow_addrs 行"
         fi
 
         if ! grep -q 'history : 1' "$MESSAGE_CONFIG"; then
             INDENT=$(grep -o '^[[:space:]]*' "$MESSAGE_CONFIG" | head -1)
-            sed -i "/^[[:space:]]*#allow_addrs : \"172.16.4.20\"/i\    history : 1" "$MESSAGE_CONFIG"
+            sed -i "/^[[:space:]]*#allow_addrs : \"172.16.4.10\"/i\    history : 1" "$MESSAGE_CONFIG"
             echo "已添加 history : 1"
         fi
 
