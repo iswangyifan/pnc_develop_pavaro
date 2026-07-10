@@ -446,7 +446,7 @@ bool SpeedOptimizer::Process(
     double v_diff = init_s[1] - speed_limit;
     v_diff = std::max(v_diff, 0.0);
     if (v_diff <= 10 / 3.6 && current_min_speed > speed_limit) {
-      ADEBUG << "less than speed limit";
+      // ADEBUG << "less than speed limit";
       double a_factor = i * 0.05;
       a_factor = pnc::Clamp(a_factor, 0.0, 1.0);
       min_speed =
@@ -654,7 +654,9 @@ bool SpeedOptimizer::Process(
   ADEBUG << "max_deceleration_decider, max_deceleration_optimizer: "
          << max_deceleration_decider << ", " << max_deceleration_optimizer;
 
-  if (max_deceleration_optimizer - max_deceleration_decider < -0.1) {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+      max_deceleration_optimizer - max_deceleration_decider < -0.1) {
     AERROR << "optimizer less than decider. use speed decider data...";
     return true;
   }
