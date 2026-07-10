@@ -182,8 +182,11 @@ done
 source output/acu-linux-x86_64/debug/pnc/setup.bash
 
 # ========== 1. 修改 message_buffer.config ==========
+# def_qos.allow_addrs 是中间件地址白名单：不注释掉它，DDS 能发现但收不到数据，rviz 全黑。
+# 不要写死 IP —— download_deps.sh 会重装此配置并可能改地址，写死会静默失配。
+ALLOW_ADDRS_RE='^[[:space:]]*#[[:space:]]*allow_addrs'
 if [ -f "$MESSAGE_CONFIG" ]; then
-    if grep -q 'history : 1' "$MESSAGE_CONFIG" && grep -q '^[[:space:]]*#allow_addrs' "$MESSAGE_CONFIG"; then
+    if grep -q 'history : 1' "$MESSAGE_CONFIG" && grep -qE "$ALLOW_ADDRS_RE" "$MESSAGE_CONFIG"; then
         echo "message config 已经是目标状态，无需修改"
     else
         if [ ! -f "$BACKUP_MESSAGE" ]; then
@@ -191,15 +194,24 @@ if [ -f "$MESSAGE_CONFIG" ]; then
             echo "已备份 message config 至 $BACKUP_MESSAGE"
         fi
 
-        if ! grep -q '^[[:space:]]*#allow_addrs' "$MESSAGE_CONFIG"; then
-            sed -i 's/^\([[:space:]]*\)allow_addrs : "172.16.4.10"/\1#allow_addrs : "172.16.4.10"/' "$MESSAGE_CONFIG"
-            echo "已注释 allow_addrs 行"
+        # 注释掉 allow_addrs（匹配任意地址）
+        if ! grep -qE "$ALLOW_ADDRS_RE" "$MESSAGE_CONFIG"; then
+            sed -i -E 's/^([[:space:]]*)(allow_addrs[[:space:]]*:.*)$/\1#\2/' "$MESSAGE_CONFIG"
+            if grep -qE "$ALLOW_ADDRS_RE" "$MESSAGE_CONFIG"; then
+                echo "已注释 allow_addrs 行"
+            else
+                echo "警告: 未能注释 allow_addrs（配置里没有该项？）——rviz 很可能收不到数据！" >&2
+            fi
         fi
 
+        # 在 #allow_addrs 之前插入 history : 1
         if ! grep -q 'history : 1' "$MESSAGE_CONFIG"; then
-            INDENT=$(grep -o '^[[:space:]]*' "$MESSAGE_CONFIG" | head -1)
-            sed -i "/^[[:space:]]*#allow_addrs : \"172.16.4.10\"/i\    history : 1" "$MESSAGE_CONFIG"
-            echo "已添加 history : 1"
+            sed -i -E "/$ALLOW_ADDRS_RE/i\\    history : 1" "$MESSAGE_CONFIG"
+            if grep -q 'history : 1' "$MESSAGE_CONFIG"; then
+                echo "已添加 history : 1"
+            else
+                echo "警告: 未能添加 history : 1（未找到 #allow_addrs 锚点）" >&2
+            fi
         fi
 
         MESSAGE_MODIFIED=1
