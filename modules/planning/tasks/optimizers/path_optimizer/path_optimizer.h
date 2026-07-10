@@ -31,10 +31,19 @@ class PathOptimizer : public Task {
   void CreateLogFile(std::fstream& log_file, std::string name);
   void LogInfoToFile();
   bool LookupOptimizerWights(const double speed, PathOptimizerWeights* const weights);
+  void UpdateReferenceLineSwitchProtection(
+      const pnc::PathPoint& planning_start_point,
+      const ReferenceLine& reference_line,
+      const double ego_speed);
+  bool IsReferenceLineSwitchProtectionActive();
   PathOptimizerWeights InterpolateWeights(
       const PathOptimizerWeightsScheduler& ws_0,
       const PathOptimizerWeightsScheduler& ws_1, 
       const double v);
+
+  pnc::FrenetFramePoint CalculateInitFrenetPoint(
+      const pnc::PathPoint& planning_start_point,
+      const ReferenceLine& reference_line) const;
 
  private:
   TruckModelOptimizer truck_model_optimizer_;
@@ -46,6 +55,13 @@ class PathOptimizer : public Task {
   //     truck_model_optimizers_{TruckModelOptimizerOSQP(), TruckModelOptimizerOSQP()};
   std::vector<std::pair<double, double>> smooth_kappas_;
   std::vector<double> target_l_;
+  double debug_l_convergence_rate_{1.0};
+  bool switch_protection_active_{false};
+  double switch_protection_end_time_{0.0};
+  double debug_switch_line_cross_time_{0.0};
+  std::string last_reference_line_id_;
+  pnc::FrenetFramePoint last_init_frenet_point_;
+  bool has_last_init_frenet_point_{false};
 };
 
 } // namespace planning

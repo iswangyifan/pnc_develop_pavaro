@@ -4,11 +4,14 @@
 
 #include "tasks/optimizers/path_optimizer/path_optimizer.h"
 
+#include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <fstream>
 #include <future>
 
 #include "common/logger.h"
+#include "common/time/time.h"
 #include "common/util/truck_helper.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/linear_interpolation.h"
@@ -19,6 +22,14 @@ namespace planning {
 namespace {
 using deepway::pnc::PathPoint;
 using deepway::pnc::TrajectoryPoint;
+
+constexpr char kVirtualReferenceLineId[] = "9999";
+constexpr double kSwitchLJumpThreshold = 0.3;
+constexpr double kSwitchThetaJumpThreshold = 3.0 / 180.0 * M_PI;
+constexpr double kSwitchKappaJumpThreshold = 0.01;
+constexpr double kMinSwitchProtectionTime = 1.0;
+constexpr double kMaxSwitchProtectionTime = 2.0;
+constexpr double kMinLineCrossLatSpeed = 0.2;
 } // namespace
 
 PathOptimizer::PathOptimizer(
@@ -72,16 +83,18 @@ bool PathOptimizer::OptimizeMultiThread() {
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
   
   const double current_speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
+  double init_speed = reference_line_info_->planning_start_point().v();
+  double cruise_speed = reference_line_info_->cruise_speed();
+  
+  const auto& reference_line = reference_line_info_->reference_line();
+  UpdateReferenceLineSwitchProtection(
+      planning_start_point, reference_line, current_speed);
+
   PathOptimizerWeights optimizer_weights;
   if (!LookupOptimizerWights(current_speed, &optimizer_weights)) {
     AERROR << "Can not get path optimizer weights.";
     return false;
   }
-
-  double init_speed = reference_line_info_->planning_start_point().v();
-  double cruise_speed = reference_line_info_->cruise_speed();
-  
-  const auto& reference_line = reference_line_info_->reference_line();
 
   const std::vector<PathBoundary>& path_boundarys = reference_line_info_->path_boundary();
   if (path_boundarys.size() != 2) {
@@ -95,6 +108,8 @@ bool PathOptimizer::OptimizeMultiThread() {
     optimizer.set_weights(optimizer_weights);
     optimizer.SetSpeedInfo(init_speed, cruise_speed);
     optimizer.set_lane_change_status(lane_change_status);
+    optimizer.set_reference_line_switch_protection_active(
+        switch_protection_active_);
     optimizer.set_internal(internal_);
     optimizer.set_is_replan(frame_->is_replan(), reference_line.id());
 
@@ -135,6 +150,7 @@ bool PathOptimizer::OptimizeMultiThread() {
       path_data->set_label(optimizer.boundary_label());
       smooth_kappas_ = optimizer.smooth_kappas();
       target_l_ = optimizer.target_l();
+      debug_l_convergence_rate_ = optimizer.debug_l_convergence_rate();
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
       ADEBUG << "Use fallback bound.";
@@ -142,6 +158,7 @@ bool PathOptimizer::OptimizeMultiThread() {
       path_data->set_label(optimizer.boundary_label());
       smooth_kappas_ = optimizer.smooth_kappas();
       target_l_ = optimizer.target_l();
+      debug_l_convergence_rate_ = optimizer.debug_l_convergence_rate();
       break;
     }
   }
@@ -165,6 +182,10 @@ bool PathOptimizer::OptimizeSequence() {
 
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
   const double current_speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
+  const auto& reference_line = reference_line_info_->reference_line();
+  UpdateReferenceLineSwitchProtection(
+      planning_start_point, reference_line, current_speed);
+
   PathOptimizerWeights optimizer_weights;
   if (!LookupOptimizerWights(current_speed, &optimizer_weights)) {
     AERROR << "Can not get path optimizer weights.";
@@ -176,12 +197,12 @@ bool PathOptimizer::OptimizeSequence() {
   double cruise_speed = reference_line_info_->cruise_speed();
   truck_model_optimizer_.SetSpeedInfo(init_speed, cruise_speed);
   truck_model_optimizer_.set_lane_change_status(lane_change_status);
+  truck_model_optimizer_.set_reference_line_switch_protection_active(
+      switch_protection_active_);
   truck_model_optimizer_.set_internal(internal_);
   truck_model_optimizer_.set_is_replan(
       frame_->is_replan(), reference_line_info_->reference_line().id());
   
-  const auto& reference_line = reference_line_info_->reference_line();
-
   const std::vector<PathBoundary>& path_boundarys = reference_line_info_->path_boundary();
   bool status = false;
   for (const auto& path_boundary : path_boundarys) {
@@ -209,6 +230,7 @@ bool PathOptimizer::OptimizeSequence() {
     path_data->set_label(truck_model_optimizer_.boundary_label());
     smooth_kappas_ = truck_model_optimizer_.smooth_kappas();
     target_l_ = truck_model_optimizer_.target_l();
+    debug_l_convergence_rate_ = truck_model_optimizer_.debug_l_convergence_rate();
     
     if (status && path_boundary.label() == "regular") {
       break;
@@ -228,13 +250,117 @@ bool PathOptimizer::OptimizeSequence() {
   return true;
 }
 
+pnc::FrenetFramePoint PathOptimizer::CalculateInitFrenetPoint(
+    const pnc::PathPoint& planning_start_point,
+    const ReferenceLine& reference_line) const {
+  pnc::FrenetFramePoint init_frenet_point =
+      reference_line.GetFrenetPoint(planning_start_point);
+  if (reference_line.reference_points().empty()) {
+    init_frenet_point.set_kappa(planning_start_point.kappa());
+    return init_frenet_point;
+  }
+
+  const PathPoint reference_point =
+      reference_line.GetReferencePoint(init_frenet_point.s());
+  init_frenet_point.set_tractor_heading_error(
+      pnc::NormalizeAngle(
+          planning_start_point.theta() - reference_point.theta()));
+  init_frenet_point.set_kappa(planning_start_point.kappa());
+  return init_frenet_point;
+}
+
+bool PathOptimizer::IsReferenceLineSwitchProtectionActive() {
+  if (!switch_protection_active_) {
+    return false;
+  }
+
+  const double now = pnc::Time::NowInSeconds();
+  if (now <= switch_protection_end_time_) {
+    return true;
+  }
+
+  switch_protection_active_ = false;
+  return false;
+}
+
+void PathOptimizer::UpdateReferenceLineSwitchProtection(
+    const pnc::PathPoint& planning_start_point,
+    const ReferenceLine& reference_line,
+    const double ego_speed) {
+  const std::string current_reference_line_id = reference_line.id();
+  const pnc::FrenetFramePoint current_init_frenet_point =
+      CalculateInitFrenetPoint(planning_start_point, reference_line);
+
+  const auto& planning_status = internal_->planning_status();
+  const bool is_platoon_autonomous_follow =
+      planning_status.scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+      planning_status.scenario_status().stage_type() ==
+          pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+  const bool is_lane_follow =
+      planning_status.lane_change_status().status() ==
+          LaneChangeStatus::LANE_FOLLOW;
+  const bool reference_line_switch =
+      has_last_init_frenet_point_ &&
+      last_reference_line_id_ == kVirtualReferenceLineId &&
+      current_reference_line_id != kVirtualReferenceLineId &&
+      !current_reference_line_id.empty();
+
+  if (!is_platoon_autonomous_follow || !is_lane_follow ||
+      current_reference_line_id == kVirtualReferenceLineId) {
+    switch_protection_active_ = false;
+  }
+
+  if (reference_line_switch && is_platoon_autonomous_follow && is_lane_follow) {
+    const double delta_l =
+        std::fabs(current_init_frenet_point.l() - last_init_frenet_point_.l());
+    const double delta_theta =
+        std::fabs(current_init_frenet_point.tractor_heading_error() -
+                  last_init_frenet_point_.tractor_heading_error());
+    const double delta_kappa =
+        std::fabs(current_init_frenet_point.kappa() -
+                  last_init_frenet_point_.kappa());
+    const bool init_state_jump =
+        delta_l > kSwitchLJumpThreshold ||
+        delta_theta > kSwitchThetaJumpThreshold ||
+        delta_kappa > kSwitchKappaJumpThreshold;
+
+    if (init_state_jump) {
+      const double now = pnc::Time::NowInSeconds();
+      const double lateral_speed = std::fabs(
+          ego_speed * std::sin(current_init_frenet_point.tractor_heading_error()));
+      const double line_cross_time = std::fabs(current_init_frenet_point.l()) /
+          std::fmax(lateral_speed, kMinLineCrossLatSpeed);
+      const double protection_duration = std::min(
+          kMaxSwitchProtectionTime,
+          std::max(kMinSwitchProtectionTime, line_cross_time));
+      switch_protection_active_ = true;
+      debug_switch_line_cross_time_ = line_cross_time;
+      switch_protection_end_time_ = now + protection_duration;
+    }
+  }
+
+  IsReferenceLineSwitchProtectionActive();
+  last_reference_line_id_ = current_reference_line_id;
+  last_init_frenet_point_ = current_init_frenet_point;
+  has_last_init_frenet_point_ = true;
+}
+
 bool PathOptimizer::LookupOptimizerWights(
     const double speed, PathOptimizerWeights* const weights) {
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
 
   auto weights_scheduler = 
       config_.path_optimizer_config().default_weights();
-  if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
+  if (switch_protection_active_) {
+    const auto& lane_change_weights_scheduler =
+        config_.path_optimizer_config().lane_change_weights();
+    if (lane_change_weights_scheduler.empty()) {
+      weights_scheduler = config_.path_optimizer_config().default_weights();
+    } else {
+      weights_scheduler = lane_change_weights_scheduler;
+    }
+  } else if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
     AINFO << "IN LaneChange!";
     weights_scheduler = config_.path_optimizer_config().lane_change_weights();
   }
@@ -325,7 +451,12 @@ void PathOptimizer::DrawSLDebugInfo() {
   chart_s_l->mutable_options()->mutable_y()->set_label_string("l(m)");
 
   pnc::Line* line_l = chart_s_l->add_line();
-  std::string ocp_label = "OCP_" + path_data.label();
+  std::string ocp_label =
+      "OCP_" + path_data.label() + "_lrate_" +
+      std::to_string(debug_l_convergence_rate_);
+  if (switch_protection_active_) {
+    ocp_label += "_switch";
+  }
   line_l->set_label(ocp_label);
   (*line_l->mutable_properties())["color"] = "k";
   for (const auto& sl_pt : planned_sl_path) {
