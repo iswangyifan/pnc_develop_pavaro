@@ -636,6 +636,7 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
     }
   }
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
+  debug_l_convergence_rate_ = l_convergence_rate;
   return l_convergence_rate;
 }
 
@@ -1098,6 +1099,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     l_convergence_rate = 2000.0;
     // kappa_limit = 2.0 * kappa_limit_;
   }
+  if (reference_line_switch_protection_active_) {
+    l_convergence_rate = 200.0;
+    debug_l_convergence_rate_ = l_convergence_rate;
+  }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
@@ -1113,6 +1118,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     // if (init_speed_ > 50.0 / 3.6) {
       tractor_R_(0, 0) = weights_.dkappa() * 5.0;
     // }
+  }
+  if (reference_line_switch_protection_active_) {
+    tractor_Q_(2, 2) = weights_.kappa();
+    tractor_R_(0, 0) = weights_.dkappa() * 5.0;
   }
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   // AERROR << "weight l: " << weights_.l() * l_convergence_rate 
