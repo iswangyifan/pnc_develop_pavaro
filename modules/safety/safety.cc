@@ -127,7 +127,7 @@ bool Safety::Process(const LocalView& local_view,
   // 4. Enhanced Automatic Emergency Steering
   if (FLAGS_enable_eaes_safety) {
     status = eaes_.Process(local_view, lon_safety_output, &eaes_output);
-    eAES_active_flg = eaes_output.has_decelerate();
+    eAES_active_flg = (eaes_output.has_emergency_steering_required()) || (eaes_output.has_emergency_brake_required());
     if (status) {
       AINFO << "eAES success ";
     } else {

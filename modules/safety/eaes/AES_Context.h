@@ -308,6 +308,7 @@ class HostContext {
 
   // Motion state
   float heading = 0.0f;       // Host vehicle heading angle (rad, positive left)
+  float abs_heading = 0.0f;       // Host vehicle heading angle for xyz(rad, positive left)
   float speed_mps = 0.0f;     // Host vehicle speed (m/s, forward positive)
   float yaw_rate_rps = 0.0f;  // Yaw rate (rad/s, clockwise positive)
   float long_accel_mps2 = 0.0f;  // Longitudinal acceleration (m/s², forward positive)
@@ -362,15 +363,6 @@ class AESStateMemory {
 
   void InitKalman();  // Initialize Kalman filters (yaw rate, longitudinal/lateral acceleration)
 
-  // inhibit & error
-  int hand_torque_cnt = 0;
-
-  // Mode and timing
-  AES_Mode mode = AES_Mode::kPassive;  // Current AES mode
-  float sustain_time = 0.0f;           // Duration in current mode (s)
-  float active_timer_sec = 0.0f;       // Activation state timer (s)
-  float stable_timer = 0.0f;           // Stable state timer (s)
-
   // Target history
   bool tgt_is_high_conf_n_1 = false;  // Whether main target was high confidence in previous cycle
   bool drv_left_str_n_1 = false;  // Driver left turn intent flag in previous cycle
@@ -398,41 +390,12 @@ class AESStateMemory {
   bool bsa_steering_active_n_1 = false;  // BSA steering activation flag at T-1
   bool bsa_steering_active_n_2 = false;  // BSA steering activation flag at T-2
 
-  // Slope calculation history
-  float prev_avg_whl_spd_mps = -1.0f;  // Average wheel speed from previous cycle (m/s)
-
   // Filtered values
   float filtered_curvature = 0.0f;  // Filtered lane curvature (1/m)
-  float last_raw_curv = 0.0f;       // Raw curvature from previous cycle
-  float filtered_lane_angle_diff = 0.0f;  // Filtered lane heading deviation (rad)
 
-  // Driver steering state machine internal states
-  int left_drv_state = 0;  // Current state of left turn hand torque state machine
-  float left_drv_timer = 0.0f;  // Timer for left turn hand torque state (s)
-  int right_drv_state = 0;  // Current state of right turn hand torque state machine
-  float right_drv_timer = 0.0f;  // Timer for right turn hand torque state (s)
+  bool steering_returning_ = false;
+  bool emergency_brake_latched_ = false;
 
-  // CutOut confirmation counters
-  uint8_t cutout_left_counter = 0;   // Continuous count for left cut-out
-  uint8_t cutout_right_counter = 0;  // Continuous count for right cut-out
-  uint8_t cutout_none_counter = 0;   // Continuous count for no cut-out
-  CutOutDirection last_cutout_direction = CutOutDirection::kNone;  // Last cut-out direction
-
-  // AEB CanAvoid confirmation history (currently unused, reserved)
-  uint8_t aeb_canavoid_history = 0;     // History bitmask of AEB avoidable flag
-  bool aeb_canavoid_confirmed = false;  // Confirmed AEB avoidable flag
-
-  ArbiState arbi_state = ArbiState::kInit;  // Current state of arbitration state machine
-  bool emergency_brake_latched_ = false;   // 锁存状态
-  int emergency_brake_counter_ = 0;        // 锁存计数
-
-  // Timer and flag to suppress re-activation after steering completion (to
-  // resolve multi-instance shared static variable issue)
-  float suppress_timer = 0.0f;  // Suppression timer (s)
-  bool feature_active = false;  // Suppression active flag
-  float left_line_A0_n1 = 0.0f;    // 上一周期的左车道线A0
-  float right_line_A0_n1 = 0.0f;   // 上一周期的右车道线A0
-  bool active_line_change = false;  // 已换道标志位
   Kalman1D yaw_kf;      // Kalman filter for yaw rate
   Kalman1D lon_acc_kf;  // Kalman filter for longitudinal acceleration
   Kalman1D lat_acc_kf;  // Kalman filter for lateral acceleration

@@ -177,7 +177,7 @@ class EaesAlgorithm {
   // determine enable status on left/right.
   void EnableEvaluation(const HostContext& host, const AES_Line_T& lanes,
                         ObjectContext& obj_ctx, AESStateMemory& state,
-                        PlanningOutput& plan_out, AESOutput& output,
+                        PlanningOutput& plan_out,
                         pnc::SafetyOutput* const safety, float task_period_s);
 
   // Path planning: generate evasion paths for left and right directions, select
@@ -232,8 +232,29 @@ class EaesAlgorithm {
   uint8_t right_counter_ = 0;   // consecutive count for right cut-out
   uint8_t none_counter_ = 0;    // consecutive count for no cut-out
   CutOutDirection last_valid_ = CutOutDirection::kNone;  // last confirmed direction
-  uint8_t history_ = 0;        // bitmask of last 3 frames state
-  bool confirmed_ = false;     // flag after confirmation
+
+  float stable_timer_memory = 0.0f;           // Stable state timer (s)
+  float active_timer_memory = 0.0f;       // Activation state timer (s)
+
+  // Mode and timing
+  AES_Mode aes_inner_mode = AES_Mode::kPassive;  // Current AES mode
+
+  ArbiState arbi_state = ArbiState::kInit;  // Current state of arbitration state machine
+
+  float steering_return_value = 0.0f;  // Timer for steering return value
+  float steering_return_value_orign = 0.0f;  // Original steering return value
+
+  // Timer and flag to suppress re-activation after steering completion (to
+  // resolve multi-instance shared static variable issue)
+  float suppress_timer = 0.0f;  // Suppression timer (s)
+  bool feature_active = false;  // Suppression active flag
+
+  float init_ego_heading_ = 0.0f;     // 触发时记录的初始绝对航向角
+  float ego_heading_diff_ = 0.0f;     // 当前与初始的差值
+
+  float left_line_A0_n1 = 0.0f;    // 上一周期的左车道线A0
+  float right_line_A0_n1 = 0.0f;   // 上一周期的右车道线A0
+  bool active_line_change = false;  // 已换道标志位
 };
 
 }  // namespace safety

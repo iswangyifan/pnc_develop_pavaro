@@ -80,14 +80,7 @@ bool EaesController::Process(const LocalView& local_view,
   AINFO << "eAES switch is ON, running algorithm";
 
   if (inhibit_flg || fault_flg) {
-    // if (output.emergency_brake_required){
-    //   output.emergency_steering_required = false;
-    //   output.steering_angle_deg = 0.0f;
-    //   output.steering_rate_dps = 0.0f;
-    //   output.steering_valid = false;
-    // }else{
-      aes_output.Reset();
-    // }
+    aes_output.Reset();
     if (inhibit_flg){
       AWARN << "eAES inhibit state=" << inhibit_flg;
       return true;
@@ -110,7 +103,7 @@ bool EaesController::Process(const LocalView& local_view,
   safety->set_decelerate(aes_output.brake_deceleration_mps2);
   safety->set_decelerate_isvalid(aes_output.decelerate_isvalid);
 
-  if (aes_output.emergency_steering_required) {
+  if (aes_output.emergency_steering_required || aes_output.emergency_brake_required) {
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
     safety->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
   }
@@ -119,7 +112,8 @@ bool EaesController::Process(const LocalView& local_view,
         << aes_output.steering_angle_deg
         << ", steering_rate="
         << aes_output.steering_rate_dps
-        << ", aes_active=" << aes_output.emergency_steering_required;
+        << ", aes_active=" << aes_output.emergency_steering_required
+        << ", brake_active=" << aes_output.emergency_brake_required;
 
   return true;
 }
@@ -132,8 +126,9 @@ void EaesController::ConvertLocalViewToAESContext() {
   auto chassis = local_view_.chassis_info;
   auto tractor = pnc::TruckConfigProvider::GetConfig();
   host_.speed_mps = static_cast<float>(loc->linear_velocity().x());
+  host_.abs_heading =  static_cast<float>(loc->heading());
   host_.heading = 
-      static_cast<float>(atan2(loc->linear_velocity().y(), loc->linear_velocity().y()));
+      static_cast<float>(atan2(loc->linear_velocity().y(), loc->linear_velocity().x()));
   float raw_yaw_rate = static_cast<float>(loc->angular_velocity().z());
   float raw_long_accel = static_cast<float>(loc->linear_acceleration().x());
   float raw_lat_accel = static_cast<float>(loc->linear_acceleration().y());
@@ -223,6 +218,8 @@ void EaesController::ConvertLocalViewToAESContext() {
     for (const auto& mark : em.lane_mark()) {
       if (mark.id() == target_id) {
         FillLineFromMark(mark, lanes_.left);
+        if ((lanes_.left.A0 == 0.0f && lanes_.left.A1 == 0.0f && lanes_.left.A2 == 0.0f &&
+            lanes_.left.A3 == 0.0f)||(fabsf(lanes_.left.A0) > 5.0f)) reset_line(lanes_.left);
         break;
       }
     }
@@ -232,6 +229,8 @@ void EaesController::ConvertLocalViewToAESContext() {
     for (const auto& mark : em.lane_mark()) {
       if (mark.id() == target_id) {
         FillLineFromMark(mark, lanes_.right);
+        if ((lanes_.right.A0 == 0.0f && lanes_.right.A1 == 0.0f && lanes_.right.A2 == 0.0f &&
+            lanes_.right.A3 == 0.0f)||(fabsf(lanes_.right.A0) > 5.0f)) reset_line(lanes_.right);
         break;
       }
     }
@@ -252,6 +251,8 @@ void EaesController::ConvertLocalViewToAESContext() {
         for (const auto& mark : em.lane_mark()) {
           if (mark.id() == id) {
             FillLineFromMark(mark, lanes_.next_left);
+            if ((lanes_.next_left.A0 == 0.0f && lanes_.next_left.A1 == 0.0f && lanes_.next_left.A2 == 0.0f &&
+            lanes_.next_left.A3 == 0.0f)||(fabsf(lanes_.next_left.A0) > 10.0f)) reset_line(lanes_.next_left);
             break;
           }
         }
@@ -263,6 +264,8 @@ void EaesController::ConvertLocalViewToAESContext() {
         for (const auto& mark : em.lane_mark()) {
           if (mark.id() == id) {
             FillLineFromMark(mark, lanes_.next_right);
+            if ((lanes_.next_right.A0 == 0.0f && lanes_.next_right.A1 == 0.0f && lanes_.next_right.A2 == 0.0f &&
+            lanes_.next_right.A3 == 0.0f)||(fabsf(lanes_.next_right.A0) > 10.0f)) reset_line(lanes_.next_right);
             break;
           }
         }
@@ -289,6 +292,8 @@ void EaesController::ConvertLocalViewToAESContext() {
                 << ", next_left_A0=" << lanes_.next_left.A0;
         }
       }
+      if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f &&
+      a3 == 0.0f)||(fabsf(a0) > 15.0f)) valid_edge = false;
       if (valid_edge) {
         lanes_.left_edge.Valid = true;
         lanes_.left_edge.ID = 11;
@@ -320,6 +325,8 @@ void EaesController::ConvertLocalViewToAESContext() {
                 << ", next_right_A0=" << lanes_.next_right.A0;
         }
       }
+      if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f &&
+      a3 == 0.0f)||(fabsf(a0) > 15.0f)) valid_edge = false;
       if (valid_edge) {
         lanes_.right_edge.Valid = true;
         lanes_.right_edge.ID = 12;
@@ -366,7 +373,7 @@ void EaesController::ConvertLocalViewToAESContext() {
       obj.Width  = static_cast<float>(obs_related.width());
       obj.Angle  = static_cast<float>(obs_related.heading());
       float cx = static_cast<float>(obs_related.position().x() - FLAGS_aes_lon_distance_buffer_for_test);
-      float cy = static_cast<float>(obs_related.position().y() - FLAGS_aes_lat_distance_buffer_for_test);
+      float cy = static_cast<float>(obs_related.position().y() + FLAGS_aes_lat_distance_buffer_for_test);
       obj.PosnX = cx + obj.Length * 0.5f * cosf(obj.Angle);
       obj.PosnY = cy + obj.Length * 0.5f * sinf(obj.Angle);
       float vx_abs = static_cast<float>(obs_related.velocity().x());
@@ -839,9 +846,9 @@ bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
     else
       return 0.15f;
   };
-  math_utils_.LowPassFilter(angle_diff, state.filtered_lane_angle_diff, alpha(),
+  math_utils_.LowPassFilter(angle_diff, filtered_lane_angle_diff, alpha(),
                             task_period_s);
-  host.lane_angle_diff_rad = state.filtered_lane_angle_diff;
+  host.lane_angle_diff_rad = filtered_lane_angle_diff;
 
   ADEBUG << "eAES input summary: " << "lane_angle_diff_rad="
          << host.lane_angle_diff_rad;
@@ -855,21 +862,21 @@ bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
 
   ADEBUG << "eAES input summary: " << "road_slope_deg=" << host.road_slope_deg;
 
-  if (host.speed_mps < 5.55f && !state.bsa_steering_active_n_1) {
-    ADEBUG << "eAES speed_mps: " << host.speed_mps;
+  if (!state.emergency_brake_latched_ && host.speed_mps < 5.55f) {
+    AINFO << "eAES speed_mps: " << host.speed_mps;
     return true;
   }
-  if (state.bsa_steering_active_n_1 && fabs(host.hand_torque_nm) > 2.1f) {
-    state.hand_torque_cnt ++;
-    if (state.hand_torque_cnt > 3)state.hand_torque_cnt = 50;
+  if (state.steering_returning_ && fabs(host.hand_torque_nm) > 2.1f) {
+    hand_torque_cnt ++;
+    if (hand_torque_cnt > 3)hand_torque_cnt = 50;
   } else {
-      state.hand_torque_cnt --;
-    if (state.hand_torque_cnt < 0)state.hand_torque_cnt = 0;
+      hand_torque_cnt --;
+    if (hand_torque_cnt < 0)hand_torque_cnt = 0;
   }
 
-  if (state.hand_torque_cnt >= 3) {
-    ADEBUG << "eAES hand_torque: " << host.hand_torque_nm 
-           << " , eAES hand_torque_cnt= " << state.hand_torque_cnt;
+  if (hand_torque_cnt >= 3) {
+    AINFO << "eAES hand_torque: " << host.hand_torque_nm 
+           << " , eAES hand_torque_cnt= " << hand_torque_cnt;
     return true;
   }
   return false;
@@ -988,20 +995,21 @@ int EaesController::GetEAESSwitch() const { return 1; }
 
 void EaesController::Display() {
   //   调用算法总控，传入所有上下文数据
-  ADEBUG << "eAES input summary: "         // 自车运动状态
+  AINFO << "eAES input summary: "         // 自车运动状态
          << "speed_mps=" << host_.speed_mps 
          << ", heading=" << host_.heading * RAD_TO_DEG_F
+         << ", abs_heading=" << host_.abs_heading * RAD_TO_DEG_F
          << ", yaw_rate_rps=" << host_.yaw_rate_rps
          << ", long_accel_mps2=" << host_.long_accel_mps2
          << ", lat_accel_mps2=" << host_.lat_accel_mps2
          << ", hand_torque_nm=" << host_.hand_torque_nm
          << ", steer_angle_deg=" << host_.steer_angle_deg
          << ", steer_angle_speed_dps=" << host_.steer_angle_speed_dps;
-  ADEBUG << "eAES input summary: "         // 车辆参数
+  AINFO << "eAES input summary: "         // 车辆参数
          << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
          << ", wheelbase_m=" << host_.wheelbase_m
          << ", front_overhang_m=" << host_.front_overhang_m;
-  ADEBUG << "eAES left lane: " << "valid=" << lanes_.left.Valid
+  AINFO << "eAES left lane: " << "valid=" << lanes_.left.Valid
          << ", ID=" << static_cast<int>(lanes_.left.ID)
          << ", source=" << static_cast<int>(lanes_.left.Source)
          << ", type=" << static_cast<int>(lanes_.left.Type)
@@ -1012,7 +1020,7 @@ void EaesController::Display() {
          << ", end_m=" << lanes_.left.LongDistToEnd << ", A0=" << lanes_.left.A0
          << ", A1=" << lanes_.left.A1 << ", A2=" << lanes_.left.A2
          << ", A3=" << lanes_.left.A3;
-  ADEBUG << "eAES right lane: " << "valid=" << lanes_.right.Valid
+  AINFO << "eAES right lane: " << "valid=" << lanes_.right.Valid
          << ", ID=" << static_cast<int>(lanes_.right.ID)
          << ", source=" << static_cast<int>(lanes_.right.Source)
          << ", type=" << static_cast<int>(lanes_.right.Type)
@@ -1023,7 +1031,7 @@ void EaesController::Display() {
          << ", end_m=" << lanes_.right.LongDistToEnd
          << ", A0=" << lanes_.right.A0 << ", A1=" << lanes_.right.A1
          << ", A2=" << lanes_.right.A2 << ", A3=" << lanes_.right.A3;
-  ADEBUG << "eAES nextleft lane: " << "valid=" << lanes_.next_left.Valid
+  AINFO << "eAES nextleft lane: " << "valid=" << lanes_.next_left.Valid
          << ", ID=" << static_cast<int>(lanes_.next_left.ID)
          << ", source=" << static_cast<int>(lanes_.next_left.Source)
          << ", type=" << static_cast<int>(lanes_.next_left.Type)
@@ -1034,7 +1042,7 @@ void EaesController::Display() {
          << ", end_m=" << lanes_.next_left.LongDistToEnd
          << ", A0=" << lanes_.next_left.A0 << ", A1=" << lanes_.next_left.A1
          << ", A2=" << lanes_.next_left.A2 << ", A3=" << lanes_.next_left.A3;
-  ADEBUG << "eAES nextright lane: " << "valid=" << lanes_.next_right.Valid
+  AINFO << "eAES nextright lane: " << "valid=" << lanes_.next_right.Valid
          << ", ID=" << static_cast<int>(lanes_.next_right.ID)
          << ", source=" << static_cast<int>(lanes_.next_right.Source)
          << ", type=" << static_cast<int>(lanes_.next_right.Type)
@@ -1045,7 +1053,7 @@ void EaesController::Display() {
          << ", end_m=" << lanes_.next_right.LongDistToEnd
          << ", A0=" << lanes_.next_right.A0 << ", A1=" << lanes_.next_right.A1
          << ", A2=" << lanes_.next_right.A2 << ", A3=" << lanes_.next_right.A3;
-  ADEBUG << "eAES left_edge lane: " << "valid=" << lanes_.left_edge.Valid
+  AINFO << "eAES left_edge lane: " << "valid=" << lanes_.left_edge.Valid
          << ", ID=" << static_cast<int>(lanes_.left_edge.ID)
          << ", source=" << static_cast<int>(lanes_.left_edge.Source)
          << ", type=" << static_cast<int>(lanes_.left_edge.Type)
@@ -1056,7 +1064,7 @@ void EaesController::Display() {
          << ", end_m=" << lanes_.left_edge.LongDistToEnd
          << ", A0=" << lanes_.left_edge.A0 << ", A1=" << lanes_.left_edge.A1
          << ", A2=" << lanes_.left_edge.A2 << ", A3=" << lanes_.left_edge.A3;
-  ADEBUG << "eAES right_edge lane: " << "valid=" << lanes_.right_edge.Valid
+  AINFO << "eAES right_edge lane: " << "valid=" << lanes_.right_edge.Valid
          << ", ID=" << static_cast<int>(lanes_.right_edge.ID)
          << ", source=" << static_cast<int>(lanes_.right_edge.Source)
          << ", type=" << static_cast<int>(lanes_.right_edge.Type)

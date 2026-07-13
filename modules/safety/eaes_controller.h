@@ -84,8 +84,10 @@ class EaesController {
   AESOutput aes_output;
 
   float task_period_s_ = 0.1f;  // Algorithm execution period (s), default 10Hz
-
+  float filtered_lane_angle_diff = 0.0f;  // Filtered lane heading deviation (rad)
   float prev_long_accel_from_whl_spd_ = -1.0f;
+  // inhibit & error
+  int hand_torque_cnt = 0;
 };
 
 }  // namespace safety

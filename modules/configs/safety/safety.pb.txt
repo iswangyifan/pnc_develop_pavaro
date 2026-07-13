@@ -85,19 +85,21 @@ kaes_max_lat_accel: 3.0
 kaes_ttc_ratio: 1.1
 kaes_num_lat_bias: 40
 kaes_min_lat_bias: 0.3
-kaes_pp_col_check_safety_dis_x: 0.2
-kaes_pp_col_check_safety_dis_y: 0.2
+kaes_pp_col_check_safety_dis_x: 0.8
+kaes_pp_col_check_safety_dis_y: 0.3
 
 kaes_stable_lat_error_threshold: 0.2
+kaes_stable_head_error_k: 1.2
+kaes_stable_steer_error_threshold: 35.0
 kaes_steer_cmplt_delay_buffer: 0.2
 kaes_forced_complete_atv_tim: 5.0
-kaes_function_reset_tim: 20.0
+kaes_function_reset_tim: 10.0
 
-kaes_p_y: 0.15
+kaes_p_y: 0.12
 kaes_max_desired_heading_rad: 0.4
 kaes_min_vehicle_speed_mps: 0.5
-kaes_p_psi: 0.55
-kaes_d_psi: 1.1
+kaes_p_psi: 0.48
+kaes_d_psi: 0.8
 kaes_dot_tf: 0.05
 kaes_enable_ff: false
 kaes_max_steer_angle_deg: 150.0
@@ -106,8 +108,6 @@ kaes_max_desired_yaw_rate_rps: 0.6
 kaes_max_steer_rate_dps: 400.0
 kaes_max_lateral_accel_mps2: 3.0
 kaes_speed_steer_limit_x: [0.0, 30.0, 60.0, 90.0, 120.0, 150.0]
-kaes_speed_steer_limit_y: [300.0, 250.0, 180.0, 120.0, 80.0, 60.0]
+kaes_speed_steer_limit_y: [250.0, 180.0, 120.0, 80.0, 60.0, 50.0]
 kaes_speed_steer_limit_size: 6
 kaes_output_filter_tau_s: 0.05
-
-kaes_brake_hold_time: 10.0
