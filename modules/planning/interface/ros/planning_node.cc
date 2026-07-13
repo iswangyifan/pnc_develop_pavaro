@@ -144,6 +144,13 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::control_callback, this,
                     std::placeholders::_1));
 
+  std::string safety_control_topic = "/pnc/safety_control";
+  sub_safety_control_ =
+      _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+          safety_control_topic,
+          std::bind(&PlanningNode::safety_control_callback, this,
+                    std::placeholders::_1));
+
   std::string occ_topic = "/perception/em/occ_polygons";
   sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
           occ_topic,
@@ -205,6 +212,7 @@ void PlanningNode::InitLocalView() {
   local_view_.follow_vehicle = std::make_shared<deepway::pnc::FollowVehicle>();
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
   local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
+  local_view_.safety_output = std::make_shared<deepway::pnc::SafetyOutput>();
   local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
 }
 
@@ -349,6 +357,13 @@ void PlanningNode::control_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::control_mutex);
   deepway::pnc::ControlConversion(msg, local_view_.control_command.get());
+}
+
+void PlanningNode::safety_control_callback(
+    const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::safety_output_mutex);
+  deepway::pnc::SafetyOutputConversion(msg, local_view_.safety_output.get());
 }
 
 void PlanningNode::trailer_detection_callback(

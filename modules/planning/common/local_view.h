@@ -22,6 +22,7 @@
 #include "follow_vehicle.pb.h"
 #include "platoon_state.pb.h"
 #include "control.pb.h"
+#include "safety_output.pb.h"
 #include "occpnc_detection.pb.h"
 #include "em_occ_obstacle.pb.h"
 
@@ -50,6 +51,7 @@ struct LocalView {
   static inline std::shared_mutex follow_vehicle_mutex = {};
   static inline std::shared_mutex platoon_state_mutex = {};
   static inline std::shared_mutex control_mutex = {};
+  static inline std::shared_mutex safety_output_mutex = {};
   static inline std::shared_mutex occ_obstacles_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
@@ -67,6 +69,7 @@ struct LocalView {
   std::shared_ptr<pnc::FollowVehicle> follow_vehicle;
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   std::shared_ptr<control::ControlCommand> control_command;
+  std::shared_ptr<pnc::SafetyOutput> safety_output;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   
 
@@ -203,6 +206,16 @@ struct LocalView {
       } else {
         this->control_command =
             std::make_shared<control::ControlCommand>(*(local_view.control_command));
+      }
+    }
+
+    if (local_view.safety_output) {
+      std::shared_lock<std::shared_mutex> lock(safety_output_mutex);
+      if (this->safety_output) {
+        *(this->safety_output) = *(local_view.safety_output);
+      } else {
+        this->safety_output =
+            std::make_shared<pnc::SafetyOutput>(*(local_view.safety_output));
       }
     }
 

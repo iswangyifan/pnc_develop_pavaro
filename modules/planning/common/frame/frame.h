@@ -209,6 +209,10 @@ class Frame {
     return local_view_.chassis_info;
   }
 
+  const std::shared_ptr<pnc::SafetyOutput> GetSafetyOutput() const {
+    return local_view_.safety_output;
+  }
+
   void SystemStatusTreatment(Frame* const frame);
 
  private:

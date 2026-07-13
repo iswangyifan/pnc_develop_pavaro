@@ -50,7 +50,9 @@ void PathOptimizer::Init(const pnc::TaskConfig& config) {
 }
 
 void PathOptimizer::Reset() {
-  
+  has_last_emergency_steering_required_ = false;
+  last_emergency_steering_required_ = false;
+  emergency_steering_falling_edge_ = false;
 }
 
 bool PathOptimizer::Process(
@@ -65,6 +67,11 @@ bool PathOptimizer::Process(
   if (!internal_->planning_status().has_lane_change_status()) {
     AERROR << "Do not get lane change status.";
     return false;
+  }
+
+  emergency_steering_falling_edge_ = UpdateEmergencySteeringFallingEdge();
+  if (emergency_steering_falling_edge_) {
+    AINFO << "Safety emergency steering requirement released.";
   }
 
   if (config_.path_optimizer_config().enable_multi_thread()) {
@@ -283,6 +290,27 @@ bool PathOptimizer::IsReferenceLineSwitchProtectionActive() {
   return false;
 }
 
+bool PathOptimizer::UpdateEmergencySteeringFallingEdge() {
+  const auto safety_output = frame_->GetSafetyOutput();
+  if (safety_output == nullptr ||
+      !safety_output->has_emergency_steering_required()) {
+    return false;
+  }
+
+  const bool emergency_steering_required =
+      safety_output->emergency_steering_required();
+  if (!has_last_emergency_steering_required_) {
+    last_emergency_steering_required_ = emergency_steering_required;
+    has_last_emergency_steering_required_ = true;
+    return false;
+  }
+
+  const bool is_falling_edge = last_emergency_steering_required_ &&
+      !emergency_steering_required;
+  last_emergency_steering_required_ = emergency_steering_required;
+  return is_falling_edge;
+}
+
 void PathOptimizer::UpdateReferenceLineSwitchProtection(
     const pnc::PathPoint& planning_start_point,
     const ReferenceLine& reference_line,
@@ -453,7 +481,7 @@ void PathOptimizer::DrawSLDebugInfo() {
   pnc::Line* line_l = chart_s_l->add_line();
   std::string ocp_label =
       "OCP_" + path_data.label() + "_lrate_" +
-      std::to_string(debug_l_convergence_rate_);
+      std::to_string(static_cast<int>(debug_l_convergence_rate_));
   if (switch_protection_active_) {
     ocp_label += "_switch";
   }
