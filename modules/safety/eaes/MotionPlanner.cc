@@ -313,42 +313,24 @@ bool MotionPlanner::CheckCollision(
     float host_length, float host_width, const AES_ObjElement_T& target_info,
     float safety_x, float safety_y) {
   (void)cv_time;
-  // ================= 1. 计算当前（t=0）主车初始位姿（在世界车道坐标系下） =================
-  // 车道中心线模型：y = A0 + A1*x + A2*x^2 + A3*x^3
-  // 当前主车在车道线上的投影 x=0，横向偏移 l0 = -A0（与 Plan 函数中 l0 的定义一致）
-  // float l0 = -lane_marker.A0;
-  // 初始航向角：车道切线方向的角度（假设车辆完美沿车道线行驶）
-  float host_heading0 = atanf(lane_marker.A1);
 
-  // ================= 2. 计算目标当前两个角点（LB, RT）在世界坐标系下的坐标 =================
-  // 注意：LongDist / LatDist 是在当前主车车体坐标系下的坐标
-  // 主车车体系：X 向前，Y 向左；当前主车原点在世界系下的坐标设为 (0, l0)
-  float cos_h0 = cosf(host_heading0);
-  float sin_h0 = sinf(host_heading0);
-
+  // ================= 1. 计算目标当前两个角点（LB, RT）在世界坐标系下的坐标 =================
   // 目标左下角点（Box_LeftBottom）
-  float obj_lb0_x = 0.0f + target_info.Box_LeftBottom_LongDist * cos_h0
-                    - target_info.Box_LeftBottom_LatDist * sin_h0;
-  float obj_lb0_y = -lane_marker.A0 + target_info.Box_LeftBottom_LongDist * sin_h0
-                    + target_info.Box_LeftBottom_LatDist * cos_h0;
+  float obj_lb0_x = target_info.Box_LeftBottom_LongDist;
+  float obj_lb0_y = -lane_marker.A0 + target_info.Box_LeftBottom_LatDist;
 
   // 目标右上角点（Box_RightTop）
-  float obj_rt0_x = 0.0f + target_info.Box_RightTop_LongDist * cos_h0
-                    - target_info.Box_RightTop_LatDist * sin_h0;
-  float obj_rt0_y = -lane_marker.A0 + target_info.Box_RightTop_LongDist * sin_h0
-                    + target_info.Box_RightTop_LatDist * cos_h0;
-  // ADEBUG << "eAES CheckCollision: host_heading0=" << host_heading0 * RAD_TO_DEG_F << " deg" 
-  //       << " , cos_h0=" << cos_h0
-  //       << " , sin_h0=" << sin_h0 
-  //       << " , obj_lb0_x=" << obj_lb0_x
-  //       << " , obj_lb0_y=" << obj_lb0_y 
-  //       << " , obj_rt0_x=" << obj_rt0_x
-  //       << " , obj_rt0_y=" << obj_rt0_y;
+  float obj_rt0_x = target_info.Box_RightTop_LongDist;
+  float obj_rt0_y = -lane_marker.A0 + target_info.Box_RightTop_LatDist;
+  ADEBUG << "eAES CheckCollision: obj_lb0_x=" << obj_lb0_x
+        << " , obj_lb0_y=" << obj_lb0_y 
+        << " , obj_rt0_x=" << obj_rt0_x
+        << " , obj_rt0_y=" << obj_rt0_y;
 
-  // ================= 3. 逐时间步检测 =================
+  // ================= 2. 逐时间步检测 =================
   for (uint16_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
-    // ADEBUG << "eAES CheckCollision: dt=" << dt;
+    ADEBUG << "eAES CheckCollision: dt=" << dt;
 
     // --- 3.1 计算未来主车在世界系下的位置和航向 ---
     float host_x = host_speed_mps * dt;
@@ -375,37 +357,38 @@ bool MotionPlanner::CheckCollision(
 
     float cos_h = cosf(host_heading), sin_h = sinf(host_heading);
 
-    // ADEBUG << "eAES CheckCollision: host_x=" << host_x
-    //     << " , host_y=" << host_y 
-    //     << " , host_dy=" << host_dy
-    //     << " , host_heading=" << host_heading * RAD_TO_DEG_F << " deg" 
-    //     << " , cos_h=" << cos_h
-    //     << " , sin_h=" << sin_h;
+    ADEBUG << "eAES CheckCollision: host_x=" << host_x
+        << " , host_y=" << host_y 
+        << " , host_dy=" << host_dy
+        << " , host_heading=" << host_heading * RAD_TO_DEG_F << " deg" 
+        << " , cos_h=" << cos_h
+        << " , sin_h=" << sin_h;
 
-    // --- 3.2 计算目标未来的世界位移（世界坐标系下） ---
+    // --- 2.2 计算目标未来的世界位移（世界坐标系下） ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
       target_dx = target_info.VelX_Abs_mps * dt +
                   0.5f * target_info.AccelX_Abs_mps2 * dt * dt;
       // target_dy = target_info.VelY_Abs_mps * dt +
       //             0.5f * target_info.AccelY_Abs_mps2 * dt * dt;
-      target_dy = target_info.VelY_Abs_mps * dt;
+      // target_dy = target_info.VelY_Abs_mps * dt;
+      target_dy = target_info.VelY_Abs_mps * dt * 0.5f; // 目标横向速度按 0.5 倍衰减，避免过度预测
     }
 
-    // --- 3.3 目标角点未来世界坐标 = 初始世界坐标 + 未来位移 ---
+    // --- 2.3 目标角点未来世界坐标 = 初始世界坐标 + 未来位移 ---
     float obj_lb_future_x = obj_lb0_x + target_dx;
     float obj_lb_future_y = obj_lb0_y + target_dy;
     float obj_rt_future_x = obj_rt0_x + target_dx;
     float obj_rt_future_y = obj_rt0_y + target_dy;
 
-    // ADEBUG << "eAES CheckCollision: target_dx=" << target_dx
-    //        << " , target_dy=" << target_dy
-    //        << " , obj_lb_future_x=" << obj_lb_future_x 
-    //        << " , obj_lb_future_y=" << obj_lb_future_y
-    //        << " , obj_rt_future_x=" << obj_rt_future_x 
-    //        << " , obj_rt_future_y=" << obj_rt_future_y;
+    ADEBUG << "eAES CheckCollision: target_dx=" << target_dx
+           << " , target_dy=" << target_dy
+           << " , obj_lb_future_x=" << obj_lb_future_x 
+           << " , obj_lb_future_y=" << obj_lb_future_y
+           << " , obj_rt_future_x=" << obj_rt_future_x 
+           << " , obj_rt_future_y=" << obj_rt_future_y;
 
-    // --- 3.4 将目标未来世界坐标转换到未来主车车体坐标系 ---
+    // --- 2.4 将目标未来世界坐标转换到未来主车车体坐标系 ---
     // 未来主车原点在世界系下为 (host_x, host_y)，航向 host_heading
     // 变换公式（世界 → 车体）：
     //   x_body =  (dx)*cos_h + (dy)*sin_h
@@ -420,16 +403,16 @@ bool MotionPlanner::CheckCollision(
     float target_rt_x_body =  dx_rt * cos_h + dy_rt * sin_h;
     float target_rt_y_body = -dx_rt * sin_h + dy_rt * cos_h;
 
-    // ADEBUG << "eAES CheckCollision: dx_lb=" << dx_lb
-    //        << " , dy_lb=" << dy_lb
-    //        << " , dx_rt=" << dx_rt 
-    //        << " , dy_rt=" << dy_rt
-    //        << " , target_lb_x_body=" << target_lb_x_body 
-    //        << " , target_lb_y_body=" << target_lb_y_body
-    //        << " , target_rt_x_body=" << target_rt_x_body 
-    //        << " , target_rt_y_body=" << target_rt_y_body;
+    ADEBUG << "eAES CheckCollision: dx_lb=" << dx_lb
+           << " , dy_lb=" << dy_lb
+           << " , dx_rt=" << dx_rt 
+           << " , dy_rt=" << dy_rt
+           << " , target_lb_x_body=" << target_lb_x_body 
+           << " , target_lb_y_body=" << target_lb_y_body
+           << " , target_rt_x_body=" << target_rt_x_body 
+           << " , target_rt_y_body=" << target_rt_y_body;
 
-    // 3.5 应用安全裕度（修正版）
+    // 2.5 应用安全裕度（修正版）
     // 先计算原始横向范围（忽略角点顺序）
     float y_min_raw = std::min(target_lb_y_body, target_rt_y_body);
     float y_max_raw = std::max(target_lb_y_body, target_rt_y_body);
@@ -442,18 +425,18 @@ bool MotionPlanner::CheckCollision(
     float x_min = x_min_raw - safety_x;
     float x_max = x_max_raw + safety_x;
 
-    // ADEBUG << "eAES CheckCollision: obj_x=[" << x_min << ", " << x_max
-//                 << "], obj_y=[" << y_min << ", " << y_max << "]";
+    ADEBUG << "eAES CheckCollision: obj_x=[" << x_min << ", " << x_max
+                << "], obj_y=[" << y_min << ", " << y_max << "]";
 
-    // --- 3.6 构建未来主车边界并检测重叠 ---
+    // --- 2.6 构建未来主车边界并检测重叠 ---
     // 主车在车体坐标系下的边界（后轴中心为原点）
     float host_x_min = host_distance_to_fb - host_length;
     float host_x_max = host_distance_to_fb;
     float host_y_min = -0.5f * host_width;
     float host_y_max =  0.5f * host_width;
 
-    // ADEBUG << "eAES CheckCollision: host_x=[" << host_x_min << ", " << host_x_max
-    //       << "], host_y=[" << host_y_min << ", " << host_y_max << "]";
+    ADEBUG << "eAES CheckCollision: host_x=[" << host_x_min << ", " << host_x_max
+          << "], host_y=[" << host_y_min << ", " << host_y_max << "]";
 
     // 目标边界已由 xmin, xmax, ymin, ymax 给出，直接比较
     bool overlap = !(host_x_max < x_min || host_x_min > x_max ||

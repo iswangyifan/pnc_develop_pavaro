@@ -85,34 +85,31 @@ float PIDSteerControl::ComputeWithConstraints(
 
   float raw_steer_angle = 
         front_wheel_angle_total * RAD_TO_DEG_F * static_cast<float>(config_.kaes_steering_ratio());
-  float angle_SteerRate_limited =
-      ApplySteerRateLimit(raw_steer_angle, host, task_period_s);
   float angle_SpeedBased_limited =
-      ApplySpeedBasedLimit(angle_SteerRate_limited, host.speed_mps);
-  float angle_LateralAccel_limited = ApplyLateralAccelLimit(
-        angle_SpeedBased_limited, host.speed_mps, host.wheelbase_m);
-  float limited_angle = std::max(
-      -static_cast<float>(config_.kaes_max_steer_angle_deg()),
-      std::min(angle_LateralAccel_limited, static_cast<float>(config_.kaes_max_steer_angle_deg())));
-
-  last_steer_angle_deg_ = limited_angle;
+      ApplySpeedBasedLimit(raw_steer_angle, host.speed_mps);
+  float angle_SteerRate_limited =
+      ApplySteerRateLimit(angle_SpeedBased_limited, host, task_period_s);
+  float angle_LateralAccel_limited = 
+      ApplyLateralAccelLimit(angle_SteerRate_limited, host.speed_mps, host.wheelbase_m);
+  last_steer_angle_deg_ = angle_LateralAccel_limited;
   has_last_steer_angle_ = true;
-
   if (!has_last_filtered_angle_) {
-    last_filtered_angle_deg_ = limited_angle;
+    last_filtered_angle_deg_ = angle_LateralAccel_limited;
     has_last_filtered_angle_ = true;
   } else {
-    math_utils_.LowPassFilter(limited_angle, last_filtered_angle_deg_,
+    math_utils_.LowPassFilter(angle_LateralAccel_limited, last_filtered_angle_deg_,
                               static_cast<float>(config_.kaes_output_filter_tau_s()), task_period_s);
   }
-
+  float limited_angle = 
+      std::max(-static_cast<float>(config_.kaes_max_steer_angle_deg()),
+      std::min(last_filtered_angle_deg_, static_cast<float>(config_.kaes_max_steer_angle_deg())));
   AINFO << "eAES MotionControl: PID Constrained: raw=" << raw_steer_angle
-        << ", SteerRate_limited=" << angle_SteerRate_limited
         << ", SpeedBased_limited=" << angle_SpeedBased_limited
+        << ", SteerRate_limited=" << angle_SteerRate_limited
         << ", LateralAccel_limited=" << angle_LateralAccel_limited
         << ", filtered_angle=" << last_filtered_angle_deg_;
 
-  return last_filtered_angle_deg_;
+  return limited_angle;
 }
 
 float PIDSteerControl::ApplySteerRateLimit(float desired_angle,
