@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <limits>
 #include <memory>
+#include <string>
 
 #include "common/third_party/hpipm_cpp/hpipm_cpp.h"
 #include "pnc_map/reference_line.h"
@@ -27,6 +28,32 @@ namespace planning {
 
 class TruckModelOptimizer {
  public:
+  struct OcpDebugSnapshot {
+    std::string boundary;
+    PathOptimizerWeights weights;
+    double init_l = 0.0;
+    double init_theta = 0.0;
+    double init_kappa = 0.0;
+    double init_beta = 0.0;
+    double l_rate = 1.0;
+    double replan_scale = 1.0;
+    double lane_change_scale = 1.0;
+    double lane_follow_scale = 1.0;
+    double target_gap_scale = 1.0;
+    double ratio_com = 0.0;
+    double pass_through_target_l = 0.0;
+    double pass_through_target_theta = 0.0;
+    int pass_through_target_index = -1;
+    int constraint_mode = 0;
+    int right_turn_index = -1;
+    bool valid = false;
+    bool trailer = false;
+    bool has_pass_through_target = false;
+    bool switch_protection = false;
+    bool path_boundary_clear = false;
+    bool lane_change_right_turn = false;
+  };
+
   struct Partial {
     double l;
     double theta;
@@ -118,6 +145,10 @@ class TruckModelOptimizer {
 
   double debug_l_convergence_rate() const {
     return debug_l_convergence_rate_;
+  }
+
+  const OcpDebugSnapshot& ocp_debug_snapshot() const {
+    return ocp_debug_snapshot_;
   }
 
  private:
@@ -220,6 +251,11 @@ class TruckModelOptimizer {
 
   void CalculateTargetGapLWeightScale();
 
+  void CaptureOcpDebugSnapshot(
+      const bool trailer, const double l_rate, const double ratio_com,
+      const int constraint_mode, const bool lane_change_right_turn,
+      const int right_turn_index);
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
@@ -286,6 +322,7 @@ class TruckModelOptimizer {
 
   std::vector<pnc::hpipm::OcpQpSolution> solution_;
   Eigen::VectorXd init_state_;
+  OcpDebugSnapshot ocp_debug_snapshot_;
   // std::array<double, 4> scale_factor_ = {{1.0, 100.0, 100.0, 100.0}};
   std::vector<pnc::FrenetFramePoint> frenet_points_;
   // truck

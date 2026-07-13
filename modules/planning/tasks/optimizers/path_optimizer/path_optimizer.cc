@@ -84,6 +84,7 @@ bool PathOptimizer::Process(
 }
 
 bool PathOptimizer::OptimizeMultiThread() {
+  ocp_debug_snapshot_.valid = false;
   const auto& planning_start_point = 
       reference_line_info_->planning_start_point().path_point();
 
@@ -158,6 +159,7 @@ bool PathOptimizer::OptimizeMultiThread() {
       smooth_kappas_ = optimizer.smooth_kappas();
       target_l_ = optimizer.target_l();
       debug_l_convergence_rate_ = optimizer.debug_l_convergence_rate();
+      ocp_debug_snapshot_ = optimizer.ocp_debug_snapshot();
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
       ADEBUG << "Use fallback bound.";
@@ -166,6 +168,7 @@ bool PathOptimizer::OptimizeMultiThread() {
       smooth_kappas_ = optimizer.smooth_kappas();
       target_l_ = optimizer.target_l();
       debug_l_convergence_rate_ = optimizer.debug_l_convergence_rate();
+      ocp_debug_snapshot_ = optimizer.ocp_debug_snapshot();
       break;
     }
   }
@@ -184,6 +187,7 @@ bool PathOptimizer::OptimizeMultiThread() {
 }
 
 bool PathOptimizer::OptimizeSequence() {
+  ocp_debug_snapshot_.valid = false;
   const auto& planning_start_point = 
       reference_line_info_->planning_start_point().path_point();
 
@@ -238,6 +242,7 @@ bool PathOptimizer::OptimizeSequence() {
     smooth_kappas_ = truck_model_optimizer_.smooth_kappas();
     target_l_ = truck_model_optimizer_.target_l();
     debug_l_convergence_rate_ = truck_model_optimizer_.debug_l_convergence_rate();
+    ocp_debug_snapshot_ = truck_model_optimizer_.ocp_debug_snapshot();
     
     if (status && path_boundary.label() == "regular") {
       break;
@@ -442,8 +447,52 @@ PathOptimizerWeights PathOptimizer::InterpolateWeights(
   return weights;
 }
 
+void PathOptimizer::WriteOcpDebugSnapshot(pnc::Debug* debug_info) const {
+  if (debug_info == nullptr || !ocp_debug_snapshot_.valid) {
+    return;
+  }
+
+  const auto& snapshot = ocp_debug_snapshot_;
+  auto* numeric_values = debug_info->mutable_name_value1();
+  auto* string_values = debug_info->mutable_name_value2();
+  (*string_values)["ocp.v"] = "1";
+  (*string_values)["ocp.model"] = snapshot.trailer ? "trailer" : "tractor";
+  (*string_values)["ocp.boundary"] = snapshot.boundary;
+
+  (*numeric_values)["ocp.il"] = snapshot.init_l;
+  (*numeric_values)["ocp.it"] = snapshot.init_theta;
+  (*numeric_values)["ocp.ik"] = snapshot.init_kappa;
+  (*numeric_values)["ocp.ib"] = snapshot.init_beta;
+  (*numeric_values)["ocp.wl"] = snapshot.weights.l();
+  (*numeric_values)["ocp.wt"] = snapshot.weights.theta();
+  (*numeric_values)["ocp.wb"] = snapshot.weights.beta();
+  (*numeric_values)["ocp.wk"] = snapshot.weights.kappa();
+  (*numeric_values)["ocp.wd"] = snapshot.weights.dkappa();
+  (*numeric_values)["ocp.wls"] = snapshot.weights.target_l_slack();
+  (*numeric_values)["ocp.wts"] = snapshot.weights.target_theta_slack();
+  (*numeric_values)["ocp.wlmax"] = snapshot.weights.max_target_l_slack();
+  (*numeric_values)["ocp.wtmax"] =
+      snapshot.weights.max_target_theta_slack();
+  (*numeric_values)["ocp.lr"] = snapshot.l_rate;
+  (*numeric_values)["ocp.rs"] = snapshot.replan_scale;
+  (*numeric_values)["ocp.lcs"] = snapshot.lane_change_scale;
+  (*numeric_values)["ocp.lfs"] = snapshot.lane_follow_scale;
+  (*numeric_values)["ocp.tgs"] = snapshot.target_gap_scale;
+  (*numeric_values)["ocp.rc"] = snapshot.ratio_com;
+  (*numeric_values)["ocp.pth"] = snapshot.has_pass_through_target ? 1.0 : 0.0;
+  (*numeric_values)["ocp.pti"] = snapshot.pass_through_target_index;
+  (*numeric_values)["ocp.ptl"] = snapshot.pass_through_target_l;
+  (*numeric_values)["ocp.ptt"] = snapshot.pass_through_target_theta;
+  (*numeric_values)["ocp.sw"] = snapshot.switch_protection ? 1.0 : 0.0;
+  (*numeric_values)["ocp.pbc"] = snapshot.path_boundary_clear ? 1.0 : 0.0;
+  (*numeric_values)["ocp.cm"] = snapshot.constraint_mode;
+  (*numeric_values)["ocp.rtc"] = snapshot.lane_change_right_turn ? 1.0 : 0.0;
+  (*numeric_values)["ocp.rti"] = snapshot.right_turn_index;
+}
+
 void PathOptimizer::DrawSLDebugInfo() {
   pnc::Debug* debug_info = internal_->mutable_debug_info();
+  WriteOcpDebugSnapshot(debug_info);
 
   const auto& reference_points = 
       reference_line_info_->reference_line().reference_points();

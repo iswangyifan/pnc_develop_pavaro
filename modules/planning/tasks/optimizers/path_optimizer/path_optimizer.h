@@ -25,6 +25,7 @@ class PathOptimizer : public Task {
  private:
   bool OptimizeMultiThread();
   bool OptimizeSequence();
+  void WriteOcpDebugSnapshot(pnc::Debug* debug_info) const;
   void DrawSLDebugInfo();
   void DrawCartesianDebugInfo();
   void LogPlannedPath();
@@ -57,6 +58,7 @@ class PathOptimizer : public Task {
   std::vector<std::pair<double, double>> smooth_kappas_;
   std::vector<double> target_l_;
   double debug_l_convergence_rate_{1.0};
+  TruckModelOptimizer::OcpDebugSnapshot ocp_debug_snapshot_;
   bool switch_protection_active_{false};
   double switch_protection_end_time_{0.0};
   double debug_switch_line_cross_time_{0.0};
