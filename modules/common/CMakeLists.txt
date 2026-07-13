@@ -116,6 +116,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/platoon_control_msgs
   ${ROS2_PROTO_MSG}/planning_msgs
   ${ROS2_PROTO_MSG}/routing_msgs
+  ${ROS2_PROTO_MSG}/safety_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
 )
 
@@ -146,6 +147,7 @@ set(dedependent
   platoon_control_msgs
   planning_msgs
   routing_msgs
+  safety_msgs
 )
 
 target_link_libraries(pnc_common
