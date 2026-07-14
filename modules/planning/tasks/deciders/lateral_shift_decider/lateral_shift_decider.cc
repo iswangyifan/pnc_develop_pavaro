@@ -4,7 +4,7 @@
 
 #include "tasks/deciders/lateral_shift_decider/lateral_shift_decider.h"
 
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -898,6 +898,55 @@ bool LateralShiftDecider::IsJaywalkingPedestrian(
   return false;
 }
 
+double LateralShiftDecider::GetLeadVehicleLateralOffset() const {
+  if (!LeadVehicle::Instance()->is_valided()) {
+    ADEBUG << "LV not validated, skip lateral offset.";
+    return 0.0;
+  }
+
+  auto lv_obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
+  if (!lv_obstacle_ptr) {
+    ADEBUG << "LV obstacle ptr is null, skip lateral offset.";
+    return 0.0;
+  }
+
+  // Get lead vehicle position in ego coordinate frame
+  double lv_x = lv_obstacle_ptr->perception_obstacle().position().x();
+  double lv_y = lv_obstacle_ptr->perception_obstacle().position().y();
+
+  // Only consider lead vehicle that is ahead of ego
+  if (lv_x < 5.0) {
+    return 0.0;
+  }
+
+  // Use lane center reference line (not LV trajectory) to calculate lateral offset
+  // reference_line_info_ is LV trajectory (id=9999), need to use current lane reference line
+  auto cur_lane_ref_info = frame_->GetCurrentReferenceLineInfo();
+  if (!cur_lane_ref_info) {
+    ADEBUG << "Failed to get current lane reference line.";
+    return 0.0;
+  }
+
+  // Project lead vehicle onto lane center reference line to get frenet coordinates.
+  // Since the reference line IS the lane center, lv_sl.l() directly represents
+  // the lateral offset of the lead vehicle relative to the lane center.
+  // Positive = left of lane center, Negative = right of lane center.
+  pnc::SLPoint lv_sl;
+  if (!cur_lane_ref_info->reference_line().XYToSL(
+          pnc::Vec2d(lv_x, lv_y), &lv_sl)) {
+    ADEBUG << "Failed to project LV onto lane center reference line.";
+    return 0.0;
+  }
+
+  ADEBUG << "LV lateral offset: l=" << lv_sl.l();
+
+  if (std::fabs(lv_sl.l()) < 0.05) {
+    return 0.0;
+  }
+
+  return lv_sl.l();
+}
+
 double LateralShiftDecider::CalculateShiftDistances(
     const LateralShiftStatus::Type& type,
     const double distance_to_bound) {
@@ -928,6 +977,23 @@ double LateralShiftDecider::CalculateShiftDistances(
   }
   shift_distance = std::fmin(shift_distance, lane_width - adc_width - buffer);
   ConstraintShiftWithLanes(type, &shift_distance);
+
+  // Compensate for lead vehicle lateral offset when shifting away from LV
+  double lv_lateral_offset = GetLeadVehicleLateralOffset();
+  double original_shift_distance = shift_distance;
+  if (type == LateralShiftStatus::LEFT && lv_lateral_offset < -0.05) {
+    // LV is to the right, compensate left shift
+    shift_distance += std::fabs(lv_lateral_offset);
+    ADEBUG << "LV offset right by " << std::fabs(lv_lateral_offset)
+           << " m, boost left shift: " << original_shift_distance
+           << " -> " << shift_distance;
+  } else if (type == LateralShiftStatus::RIGHT && lv_lateral_offset > 0.05) {
+    // LV is to the left, compensate right shift
+    shift_distance += lv_lateral_offset;
+    ADEBUG << "LV offset left by " << lv_lateral_offset
+           << " m, boost right shift: " << original_shift_distance
+           << " -> " << shift_distance;
+  }
 
   return shift_distance;
 }
@@ -1297,10 +1363,34 @@ double LateralShiftDecider::CalculateLateralSafeBuffer(const Frame& frame) {
   //     }
   //   }
   // }
-  // ADEBUG << "lat_safe_buff: " << lat_safe_buff;
+  
+  constexpr double kLowSpeed = 5.0; // m/s (~36 km/h)
+  constexpr double kHighSpeed = 10.0; // m/s (~72 km/h)
+  constexpr double kLowSpeedRatio = 0.7;
+  constexpr double kRightTurnRatio = 0.7;  
+  
   if (is_platoon_in_narrow_lane_) {
     lat_safe_buff = 0.3;
     ADEBUG << "platoon_in_narrow_lane, lat_safe_buff: " << lat_safe_buff;
+  } else {
+    double ratio = 1.0;
+    
+    if (ego_speed_ <= kLowSpeed) {
+      ratio = kLowSpeedRatio;
+    } else if (ego_speed_ >= kHighSpeed) {
+      ratio = 1.0;
+    } else {
+      ratio = kLowSpeedRatio + (ego_speed_ - kLowSpeed) / (kHighSpeed - kLowSpeed) * (1.0 - kLowSpeedRatio);
+    }
+    
+    if (IsRightTurnBeforeADC()) {
+      ratio = std::min(ratio, kRightTurnRatio);
+      ADEBUG << "Right turn scenario, ratio: " << ratio;
+    }
+    
+    lat_safe_buff = lat_safe_buff * ratio;
+    ADEBUG << "ego_speed: " << ego_speed_ << ", ratio: " << ratio 
+           << ", lat_safe_buff: " << lat_safe_buff;
   }
   return lat_safe_buff;
 }
@@ -1331,6 +1421,7 @@ bool LateralShiftDecider::IsParralVehiles(
     return true;
   }
   const auto& target_sl_boundary = shift_target_obs_ptr->sl_boundary();
+  double adc_half_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
 
   if (shift_type == LateralShiftStatus::LEFT && 
       !left_candidate_obstacle_id_set_.empty()) {
@@ -1371,10 +1462,15 @@ bool LateralShiftDecider::IsParralVehiles(
     }
 
     if (IsOverlap(target_sl_boundary, obstacle->sl_boundary()) &&
-        std::fabs(shift_target_obs_ptr->speed() - obstacle->speed() < 10.0 / 3.6)) {
+        std::fabs(shift_target_obs_ptr->speed() - obstacle->speed()) < 10.0 / 3.6) {
       if (shift_type == LateralShiftStatus::RIGHT &&
           obstacle->sl_boundary().end_l() < 0.0) {
-        if (target_sl_boundary.start_l() - obstacle->sl_boundary().end_l() < 3.75 + 1.0) {
+        // 原逻辑：检查被避让车与邻车之间的横向间隙
+        // if (target_sl_boundary.start_l() - obstacle->sl_boundary().end_l() < 3.75 + 1.0) {
+        // 新逻辑：检查自车右边缘到邻车左边缘的距离
+        double ego_right_edge = adc_frenet_l_ - adc_half_width;
+        double obstacle_left_edge = obstacle->sl_boundary().end_l();
+        if (ego_right_edge - obstacle_left_edge < 2.0) {
           AERROR << "parral vehile in shife direction, obstacle id : " << obstacle->id();
           if (obstacle->is_occ() && obstacle->sl_boundary().end_l() < -3.75 / 2.0 - 0.1) {
             // do nothing
@@ -1386,7 +1482,12 @@ bool LateralShiftDecider::IsParralVehiles(
       
       if (shift_type == LateralShiftStatus::LEFT &&
           obstacle->sl_boundary().start_l() > 0.0) {
-        if (obstacle->sl_boundary().start_l() - target_sl_boundary.end_l() < 3.75 + 1.0) {
+        // 原逻辑：检查邻车与避让车之间的横向间隙
+        // if (obstacle->sl_boundary().start_l() - target_sl_boundary.end_l() < 3.75 + 1.0) {
+        // 新逻辑：检查自车左边缘到邻车右边缘的距离
+        double ego_left_edge = adc_frenet_l_ + adc_half_width;
+        double obstacle_right_edge = obstacle->sl_boundary().start_l();
+        if (obstacle_right_edge - ego_left_edge < 2.0) {
           AERROR << "parral vehile in shife direction, obstacle id : " << obstacle->id();
           if (obstacle->is_occ() && obstacle->sl_boundary().start_l() > 3.75 / 2.0 + 0.1) {
             // do nothing
@@ -1491,7 +1592,8 @@ bool LateralShiftDecider::IsSafeOnShiftDirection(
         }
       }
     } else {
-      if (!obstacle->is_occ() && NeedShiftReturnInFuture(*obstacle, shift_type, shift_distance)) {
+      if (!obstacle->is_occ() && !is_emergency_shift_ &&
+          NeedShiftReturnInFuture(*obstacle, shift_type, shift_distance)) {
         AERROR << "NeedShiftReturnInFuture";
         return false;
       }
@@ -1506,6 +1608,14 @@ bool LateralShiftDecider::NeedShiftReturnInFuture(
     const LateralShiftStatus::Type& shift_type,
     const double shift_distance) {
   constexpr double kTTC = 3.0; //s
+
+  // Longitudinal check: if obstacle is ahead and faster than ego,
+  // it is moving away and should not block the shift.
+  double front_dist = obstacle.sl_boundary().start_s() - adc_frenet_end_s_;
+  if (front_dist > 10.0 && obstacle.speed() > ego_speed_ + 2.0) {
+    return false;
+  }
+
   SLBoundary obj_predicted_sl_boundary;
   GetPredictedObstacleSlBoundary(
       *(reference_line_info_.get()), obstacle, &obj_predicted_sl_boundary, kTTC);

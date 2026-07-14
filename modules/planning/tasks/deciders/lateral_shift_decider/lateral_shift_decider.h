@@ -144,6 +144,8 @@ class LateralShiftDecider : public Task {
       const Obstacle& obstacle,
       const SLBoundary& pre_ls_boundary);
 
+  double GetLeadVehicleLateralOffset() const;
+
  private:
   LateralShiftDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;
