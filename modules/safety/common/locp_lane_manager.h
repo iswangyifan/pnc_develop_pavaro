@@ -114,6 +114,13 @@ class LocpLaneManager {
   // Get planner bounds derived from selected ego lane
   const LaneTrajectoryBounds& trajectory_bounds() const;
 
+  // Reset all internal state (used when lane info should be suppressed)
+  void Reset();
+
+  // Platoon-following mode: only use hard boundaries (curb/guardrail/solid)
+  // as trajectory bounds, skipping lane-centerline identification.
+  void UpdateRoadBoundaryOnly(const LocalView& local_view);
+
  private:
   // Extraction pipeline steps
   void ExtractEmLaneMarkings(const pnc::EmLanes& em_lanes);

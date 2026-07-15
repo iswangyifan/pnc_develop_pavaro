@@ -10,6 +10,7 @@
 #include "common/cascade_pid.h"
 #include "common/local_view.h"
 #include "common/locp_lane_manager.h"
+#include "common/locp_components.h"
 #include "common/locp_state_machine.h"
 #include "common/ltcp_manager.h"
 #include "common/trajectory_planner.h"
@@ -46,7 +47,34 @@ class LocpController {
     uint32_t count{0};
   };
 
+  struct LocpDebugData {
+    double y_ref{0.0};
+    double delta_timer{0.0};
+    double y_local{0.0};
+    double ay_ref{0.0};
+    double ego_lateral_acceleration{0.0};
+    double target_obstacle_x{0.0};
+    double target_obstacle_y{0.0};
+    double steering_angle_deg{0.0};
+    double yaw_rate_rad_per_s{0.0};
+    double ego_speed_mps{0.0};
+    double vehicle_speed_kph{0.0};
+    double lat_dist{0.0};
+    double localization_x{0.0};
+    double localization_y{0.0};
+    double localization_heading{0.0};
+    double predicted_ttc_sec{5.0};
+    EgoCurvatureEstimatorOutput curvature_output;
+    pnc::SafetyOutput::RiskLevel safety_level{pnc::SafetyOutput::NO_RISK};
+    int zero_reason_code{9};
+  };
+
   void ResetTrajectoryState();
+  void WriteLocpDebug(pnc::SafetyOutput* safety,
+                      const LocpDebugData& data) const;
+  void WriteLocpEnvelopeDebug(
+      pnc::SafetyOutput* safety,
+      const std::vector<EgoPredictedState>& predicted_states) const;
   void ResetSideRiskFilters();
   bool UpdateSteeringSpeedAvailability(double vehicle_speed_kph);
   RiskLevel UpdateSideRisk(RiskLevel raw_risk,
@@ -56,6 +84,12 @@ class LocpController {
       double delta_timer, double trajectory_duration,
       double intervention_direction, RiskLevel left_risk, RiskLevel right_risk,
       bool* saturated) const;
+  void ResetSteeringReturnState();
+  void ResetSteeringSoftRampOutState();
+  bool ApplySteeringSoftRampOut(pnc::SafetyOutput* safety);
+  void ResetSteeringOverlayState();
+  bool ApplySteeringOverlayBlend(pnc::SafetyOutput* safety,
+                                 bool force_overlay_ramp_out);
 
   SafetyConfig config_;
   LocalView local_view_;
@@ -66,6 +100,12 @@ class LocpController {
   LocpLaneManager locp_lane_manager_;
   LtcpManager ltcp_manager_;
   LtcpOutput ltcp_output_{};
+  EgoCurvatureEstimator ego_curvature_estimator_;
+  EgoMotionPredictor ego_motion_predictor_;
+  EgoEnvelopeCollisionChecker ego_envelope_collision_checker_;
+  bool ego_envelope_collision_enabled_{false};
+  double collision_ttc_threshold_sec_{2.0};
+  double no_collision_ttc_sec_{5.0};
   deepway::safety::LocpState last_state_ = deepway::safety::LocpState::OFF;
   RiskDebounceState left_risk_filter_;
   RiskDebounceState right_risk_filter_;
@@ -99,7 +139,9 @@ class LocpController {
   double right_occ_lat_distance_ = -10.0;
 
   double wheel_base_tractor_ = 5.175;
+  double vehicle_length_ = 7.975;
   double vehicle_width_ = 2.55;
+  double rear_axle_to_center_ = 2.5335;
   double exe_start_time_ = 0.0;
 
   bool trajectory_generated_ = false;
@@ -110,6 +152,24 @@ class LocpController {
   double trajectory_tracking_y_local_ = 0.0;
   double trajectory_tracking_heading_local_ = 0.0;
   double trajectory_tracking_last_time_ms_ = 0.0;
+  double last_steering_cmd_deg_ = 0.0;
+  bool has_last_steering_cmd_ = false;
+  mutable double steering_return_filter_output_deg_ = 0.0;
+  mutable bool steering_return_filter_initialized_ = false;
+  bool steering_soft_ramp_out_active_ = false;
+  double steering_soft_ramp_out_start_time_ms_ = 0.0;
+  double steering_soft_ramp_out_initial_cmd_deg_ = 0.0;
+  double steering_soft_ramp_out_last_cmd_deg_ = 0.0;
+  bool last_steering_output_valid_ = false;
+  double last_steering_output_cmd_deg_ = 0.0;
+  bool has_last_steering_output_state_ = false;
+  double steering_overlay_ratio_ = 0.0;
+  double steering_overlay_last_time_ms_ = 0.0;
+  double steering_overlay_last_delta_cmd_deg_ = 0.0;
+  bool steering_overlay_active_ = false;
+  double main_steering_overlay_ratio_ = 1.0;
+  double main_steering_overlay_start_time_ms_ = 0.0;
+  bool main_steering_overlay_active_ = false;
 };
 
 }  // namespace safety

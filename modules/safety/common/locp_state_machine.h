@@ -38,6 +38,7 @@ struct LocpInput {
   double ego_half_width_m{0.0};
   double right_lat_ttc;
   double right_lat_dist;
+  bool triggered_by_trajectory_collision{false};
 };
 
 struct LocpOutput {
@@ -91,6 +92,7 @@ class LocpStateMachine {
   bool speed_hysteresis_candidate_{false};
   bool function_enabled_{false};
   bool warning_active_{false};
+  bool active_triggered_by_trajectory_collision_{false};
   bool hold_recover_with_boundary_;  // HOLD 后是否允许 RECOVER（有边界时为
                                      // true）
   SafetyConfig config_;

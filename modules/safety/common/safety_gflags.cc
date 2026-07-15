@@ -27,6 +27,10 @@ DEFINE_bool(enable_locp_safety, true, "enable locp safety process");
 DEFINE_bool(enable_eaes_safety, true, "enable eaes safety process");
 DEFINE_bool(enable_cascade_pid_debug_log, false,
             "enable verbose AINFO logs for CascadePid");
+DEFINE_bool(enable_locp_curvature_calibration_debug, false,
+            "use LOCP reserved debug fields for curvature calibration");
+DEFINE_bool(locp_debug_mode, false,
+            "enable LOCP debug topic and visualization data");
 
 }  // namespace safety
 }  // namespace deepway
