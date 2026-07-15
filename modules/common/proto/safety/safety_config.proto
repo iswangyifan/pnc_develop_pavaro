@@ -53,17 +53,17 @@ message SafetyConfig {
   optional double locp_steering_max_vehicle_speed = 48 [default = 35.0];
 
   // EnableEvaluation 相关
-  optional double kaes_main_tgt_big_width = 49;
-  optional double kaes_lat_bias_offset = 50;
-  optional double kaes_tgt_lat_move_spd_thred = 51;
-  optional double kaes_drv_torq_hi_thres = 52;
-  optional double kaes_drv_torq_lo_thres = 53;
-  optional double kaes_str_ang_hi_thres = 54;
-  optional double kaes_str_ang_lo_thres = 55;
-  optional double kaes_drv_tq_satisfy_maintain = 56;
-  optional double kaes_drv_tq_not_satisfy_maintain = 57;
-  optional double kaes_log_vel_threshold = 58;
-  optional double kaes_time_to_collision_eval = 59;
+  optional double kaes_main_tgt_big_width = 49 [default = 2.65];
+  optional double kaes_lat_bias_offset = 50 [default = 0.2];
+  optional double kaes_tgt_lat_move_spd_thred = 51 [default = 0.15];
+  optional double kaes_drv_torq_hi_thres = 52 [default = 1.0];
+  optional double kaes_drv_torq_lo_thres = 53 [default = 0.8];
+  optional double kaes_str_ang_hi_thres = 54 [default = 6.0];
+  optional double kaes_str_ang_lo_thres = 55 [default = 2.0];
+  optional double kaes_drv_tq_satisfy_maintain = 56 [default = 0.1];
+  optional double kaes_drv_tq_not_satisfy_maintain = 57 [default = 0.5];
+  optional double kaes_log_vel_threshold = 58 [default = 2.0];
+  optional double kaes_time_to_collision_eval = 59 [default = 5.2];
 
   // NeighborLaneOcc 相关
   optional bool kaes_neighbor_lane_obj_enable = 60 [default = true];
@@ -93,29 +93,29 @@ message SafetyConfig {
   optional double kaes_ttc_ratio = 80 [default = 1.1];
   optional uint32 kaes_num_lat_bias = 81 [default = 40];
   optional double kaes_min_lat_bias = 82 [default = 0.3];
-  optional double kaes_pp_col_check_safety_dis_x = 83 [default = 0.5];
-  optional double kaes_pp_col_check_safety_dis_y = 84 [default = 0.8];
+  optional double kaes_pp_col_check_safety_dis_x = 83 [default = 0.8];
+  optional double kaes_pp_col_check_safety_dis_y = 84 [default = 0.3];
 
   // MotionControl 相关
-  optional double kaes_stable_lat_error_threshold = 85 [default = 0.25];
-  optional double kaes_stable_head_error_k = 86 [default = 2.5];
-  optional double kaes_stable_steer_error_threshold = 87 [default = 80.0];
-  optional double kaes_steer_cmplt_delay_buffer = 88 [default = 0.5];
-  optional double kaes_forced_complete_atv_tim = 89 [default = 7.0];
-  optional double kaes_function_reset_tim = 90 [default = 20.0];
+  optional double kaes_stable_lat_error_threshold = 85 [default = 0.2];
+  optional double kaes_stable_head_error_k = 86 [default = 1.2];
+  optional double kaes_stable_steer_error_threshold = 87 [default = 35.0];
+  optional double kaes_steer_cmplt_delay_buffer = 88 [default = 0.2];
+  optional double kaes_forced_complete_atv_tim = 89 [default = 5.0];
+  optional double kaes_function_reset_tim = 90 [default = 10.0];
 
   // PID 相关
-  optional double kaes_p_y = 91 [default = 1.2];
+  optional double kaes_p_y = 91 [default = 0.12];
   optional double kaes_max_desired_heading_rad = 92 [default = 0.4];
   optional double kaes_min_vehicle_speed_mps = 93 [default = 0.5];
-  optional double kaes_p_psi = 94 [default = 0.8];
-  optional double kaes_d_psi = 95 [default = 0.2];
-  optional double kaes_dot_tf = 96 [default = 0.01];
-  optional bool kaes_enable_ff = 97 [default = true];
+  optional double kaes_p_psi = 94 [default = 0.48];
+  optional double kaes_d_psi = 95 [default = 0.8];
+  optional double kaes_dot_tf = 96 [default = 0.05];
+  optional bool kaes_enable_ff = 97 [default = false];
   optional double kaes_max_steer_angle_deg = 98 [default = 150.0];
   optional double kaes_steering_ratio = 99 [default = 24.85];
   optional double kaes_max_desired_yaw_rate_rps = 100 [default = 0.6];
-  optional double kaes_max_steer_rate_dps = 101 [default = 350.0];
+  optional double kaes_max_steer_rate_dps = 101 [default = 400.0];
   optional double kaes_max_lateral_accel_mps2 = 102 [default = 3.0];
   repeated double kaes_speed_steer_limit_x = 103;
   repeated double kaes_speed_steer_limit_y = 104;

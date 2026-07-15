@@ -152,6 +152,7 @@ class SafetyNode : public apollo::os::computing::Component<> {
   uint64_t safety_timer_id_{0};
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
+  std::string truck_config_file_;
  
  private:
   deepway::safety::LocalView local_view_;

@@ -36,6 +36,8 @@ bool SafetyNode::Init(const std::string& mode) {
   deepway::pnc::File::GetGflagConfig(gflag_config_file_path_);
   deepway::pnc::File::LogGflagConfig(gflag_config_file_path_);
 
+  FLAGS_truck_config_file = truck_config_file_;
+
   InitLocalView();
 
   // Create Subscriptions
@@ -65,7 +67,7 @@ bool SafetyNode::Init(const std::string& mode) {
           });
 
   // 2.1 Subscripte trailer detection
-  std::string occ_detection_topic = "/perception/em/occ_polygons";
+  std::string occ_detection_topic = "/perception/em/inner/occ_polygons";
   sub_occ_detection_ =
       _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
           occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
@@ -202,7 +204,7 @@ void SafetyNode::InitLocalView() {
 }
 
 void SafetyNode::LoadConfig() {
-  std::string config_path = _node->config() + "/common/safety_param_config.conf";
+  std::string config_path = _node->config() + "common/safety_param_config.conf";
   ::apollo::os::computing::ModuleLoader module_loader;
   deepway::pnc::SafetyParamConf config;
   bool res = module_loader.ReadConfig(config_path.c_str(), &config);
@@ -213,6 +215,7 @@ void SafetyNode::LoadConfig() {
   std::string safety_base_path = _node->config();
   proto_config_file_path_ = safety_base_path + config.proto_config_file_path();
   gflag_config_file_path_ = safety_base_path + config.gflag_config_file_path();
+  truck_config_file_ = safety_base_path + config.truck_config_file();
   FLAGS_use_sim_time = config.use_sim_time();
 }
 
