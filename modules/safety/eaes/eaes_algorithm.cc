@@ -752,7 +752,13 @@ void EaesAlgorithm::AdaptorInput(HostContext& host, AES_Line_T& lanes,
   // Target extraction (filter, track from fused targets, determine main target)
   objects_extractor_.Extract(objects.fusion, host, objects,
                              objects.main_target, task_period_s);
-
+  float driver_front_wheel_angle =
+      host.steer_angle_deg / static_cast<float>(config_.kaes_steering_ratio()) * DEG_TO_RAD_F;
+  float driver_ay_estimate =
+      host.speed_mps * host.speed_mps * tanf(driver_front_wheel_angle) / host.wheelbase_m;
+  AINFO << "eAES AdaptorInput: driver_front_wheel_angle= " << driver_front_wheel_angle * RAD_TO_DEG_F
+        << " , driver_ay_estimate=  " << driver_ay_estimate;
+        
   ADEBUG << "eAES tracked[0]: " << "valid="
          << (objects.tracked[0].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects.tracked[0].ID)

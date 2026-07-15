@@ -185,7 +185,7 @@ void SafetyMonitorNode::InitLocalView() {
 }
 
 void SafetyMonitorNode::LoadConfig() {
-  std::string config_path = _node->config() + "/common/safety_monitor_param_config.conf";
+  std::string config_path = _node->config() + "common/safety_monitor_param_config.conf";
   ::apollo::os::computing::ModuleLoader module_loader;
   deepway::pnc::SafetyMonitorParamConf config;
   bool res = module_loader.ReadConfig(config_path.c_str(), &config);
