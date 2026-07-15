@@ -77,6 +77,7 @@ void LocpStateMachine::Reset() {
   speed_hysteresis_candidate_ = false;
   function_enabled_ = false;
   warning_active_ = false;
+  active_triggered_by_trajectory_collision_ = false;
 }
 
 void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
@@ -111,6 +112,9 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
           TransitionTo(LocpState::WARNING);
         } else if (ShouldEnterActive(input)) {
           TransitionTo(LocpState::ACTIVE);
+          if (input.triggered_by_trajectory_collision) {
+            active_triggered_by_trajectory_collision_ = true;
+          }
         }
         
         break;
@@ -126,6 +130,9 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
       case LocpState::ASSIST_READY:
         if (ShouldEnterActive(input)) {
           TransitionTo(LocpState::ACTIVE);
+          if (input.triggered_by_trajectory_collision) {
+            active_triggered_by_trajectory_collision_ = true;
+          }
         } else if (input.risk <= RiskLevel::ATTENTION) {
           TransitionTo(LocpState::WARNING);
         }
@@ -137,7 +144,16 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
         if (lat_clearance < lat_dist_latest_) {
           lat_dist_latest_ = lat_clearance;
         }
-        if (ShouldExitToHold(input)) {
+        if (input.triggered_by_trajectory_collision &&
+            !active_triggered_by_trajectory_collision_) {
+          active_triggered_by_trajectory_collision_ = true;
+        }
+        if (active_triggered_by_trajectory_collision_ &&
+            state_timer_ < active_time_limit_) {
+          AINFO << "locp keep ACTIVE for trajectory collision latch: "
+                << "state_timer=" << state_timer_
+                << " active_time_limit=" << active_time_limit_;
+        } else if (ShouldExitToHold(input)) {
           TransitionTo(LocpState::HOLD);
         } else if (state_timer_ >= active_time_limit_) {
           TransitionTo(LocpState::HOLD);
@@ -240,7 +256,10 @@ void LocpStateMachine::OnStateEnter(LocpState state) {
 
 void LocpStateMachine::OnStateExit(LocpState state) {
   // ==========
-  (void)state;
+  if (state == LocpState::ACTIVE) {
+    active_triggered_by_trajectory_collision_ = false;
+    lat_dist_latest_ = 10.0;
+  }
 }
 
 void LocpStateMachine::UpdateFunctionAvailability(const LocpInput& input) {

@@ -175,6 +175,10 @@ bool Safety::Process(const LocalView& local_view,
   safety_arbitrator_.Process(lon_safety_output, locp_output, eaes_output,
                              safety);
 
+  if (FLAGS_locp_debug_mode && locp_output.has_locp_debug()) {
+    safety->mutable_locp_debug()->CopyFrom(locp_output.locp_debug());
+  }
+
   if (FLAGS_enable_cascade_pid_debug_log) {
     AINFO << "[locp_debug][post_arbitrator_safety]"
           << " has_header=" << safety->has_header()
