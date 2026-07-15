@@ -215,7 +215,7 @@ void SafetyNode::LoadConfig() {
   std::string safety_base_path = _node->config();
   proto_config_file_path_ = safety_base_path + config.proto_config_file_path();
   gflag_config_file_path_ = safety_base_path + config.gflag_config_file_path();
-  truck_config_file_ = safety_base_path + config.truck_config_file();
+  truck_config_file_ = safety_base_path + "common/truck_config.pb.txt";
   FLAGS_use_sim_time = config.use_sim_time();
 }
 
