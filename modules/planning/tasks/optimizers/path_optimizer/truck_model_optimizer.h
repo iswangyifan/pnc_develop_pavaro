@@ -131,6 +131,11 @@ class TruckModelOptimizer {
     reference_line_switch_protection_active_ = active;
   }
 
+  void set_lane_cruise_to_lead_follow_switch_protection_active(
+      const bool active) {
+    lane_cruise_to_lead_follow_switch_protection_active_ = active;
+  }
+
   void set_internal(const std::shared_ptr<PlanningInternal>& internal) {
     internal_ = internal;
   }
@@ -141,10 +146,6 @@ class TruckModelOptimizer {
 
   std::vector<double> target_l() const {
     return target_l_;
-  }
-
-  double debug_l_convergence_rate() const {
-    return debug_l_convergence_rate_;
   }
 
   const OcpDebugSnapshot& ocp_debug_snapshot() const {
@@ -263,8 +264,8 @@ class TruckModelOptimizer {
   // LaneChangeStatus last_lane_change_status_;
   double lane_change_l_weight_scale_ = 1.0;
   double lane_follow_l_weight_scale_ = 1.0;
-  double debug_l_convergence_rate_{1.0};
   bool reference_line_switch_protection_active_{false};
+  bool lane_cruise_to_lead_follow_switch_protection_active_{false};
   bool status_ = false;
   std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();

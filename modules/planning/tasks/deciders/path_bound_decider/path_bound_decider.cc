@@ -18,6 +18,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/path_matcher.h"
 #include "pnc_map/topology_cognition/road_topology_helper.h"
+#include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
 #include "common/time/time.h"
 
@@ -436,6 +437,11 @@ bool PathBoundDecider::Process(
                                       std::get<2>(obstacles_bound[i]));
   }
   PostProcessBound(&lane_bound_pair, &obstacles_bound_pair);
+  if (!ApplyPlatoonTurnAroundVirtualBound(
+          *reference_line_info, &lane_bound_pair, &obstacles_bound_pair)) {
+    AERROR << "Failed to apply platoon turn-around virtual bound.";
+    return false;
+  }
   GeneratePathBoundary(lane_bound_pair, obstacles_bound_pair, &path_bound_pair);
   
   regular_boundary.set_start_s(std::get<0>(lane_bound[0]));
@@ -2938,6 +2944,278 @@ bool PathBoundDecider::GeneratePathBoundary(
         std::fmin(lane_bound_pair[i].second, obstacles_bound_pair[i].second);
     path_bound_pair->emplace_back(l_min, l_max);
   }
+  return true;
+}
+
+bool PathBoundDecider::FindPlatoonLeftTurnAroundPhase(
+    const ReferenceLine& reference_line, double* const phase_start_s,
+    double* const apex_s) const {
+  constexpr double kMaxTurnAroundSpeed = 30.0 / 3.6;
+  constexpr double kTurnAroundKappaThreshold = 0.05;
+  constexpr double kNearZeroKappaThreshold = 0.01;
+  constexpr double kEffectivePointQuantile = 0.75;
+  if (phase_start_s == nullptr || apex_s == nullptr) {
+    AERROR << "Invalid platoon turn-around phase output.";
+    return false;
+  }
+
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON ||
+      reference_line.id() != "9999" ||
+      pnc::TruckStateProvider::speed() > kMaxTurnAroundSpeed) {
+    return false;
+  }
+
+  bool has_near_zero_point = false;
+  double last_near_zero_s = s_range_start_;
+  double near_zero_s = 0.0;
+  bool in_left_turn_curve = false;
+  double trigger_s = 0.0;
+  double effective_s = 0.0;
+  double max_left_kappa = 0.0;
+  for (const auto& point : reference_line.reference_points()) {
+    if (point.s() < s_range_start_ || point.s() > s_range_end_) {
+      continue;
+    }
+
+    const double kappa = point.kappa();
+    if (!in_left_turn_curve) {
+      if (std::fabs(kappa) <= kNearZeroKappaThreshold) {
+        has_near_zero_point = true;
+        last_near_zero_s = point.s();
+      }
+      if (kappa > 0.0 &&
+          std::fabs(kappa) > kTurnAroundKappaThreshold) {
+        in_left_turn_curve = true;
+        trigger_s = point.s();
+        near_zero_s = has_near_zero_point ? last_near_zero_s : trigger_s;
+        effective_s = near_zero_s + kEffectivePointQuantile *
+            (trigger_s - near_zero_s);
+        if (s_resolution_ > pnc::kMathEpsilon) {
+          const double effective_idx = std::ceil(
+              (effective_s - s_range_start_) / s_resolution_);
+          *phase_start_s = s_range_start_ + std::fmax(0.0, effective_idx) *
+              s_resolution_;
+        } else {
+          *phase_start_s = effective_s;
+        }
+        *apex_s = point.s();
+        max_left_kappa = kappa;
+      }
+      continue;
+    }
+
+    if (kappa > max_left_kappa) {
+      max_left_kappa = kappa;
+      *apex_s = point.s();
+    }
+    if (kappa <= kNearZeroKappaThreshold) {
+      break;
+    }
+  }
+
+  if (!in_left_turn_curve) {
+    return false;
+  }
+  ADEBUG << "Platoon left turn-around phase: preparation start="
+         << *phase_start_s << ", s0=" << near_zero_s
+         << ", s1=" << trigger_s << ", q=" << kEffectivePointQuantile
+         << ", effective=" << effective_s << ", apex=" << *apex_s
+         << ", peak kappa=" << max_left_kappa;
+  return true;
+}
+
+bool PathBoundDecider::HasStaticObstacleInRange(
+    const ReferenceLineInfo& reference_line_info, const double s_begin,
+    const double s_end) {
+  for (const auto* obstacle : reference_line_info.path_decision().obstacles().Items()) {
+    if (!IsWithinPathDeciderScopeObstacle(*obstacle)) {
+      continue;
+    }
+    const auto& obstacle_sl = obstacle->sl_boundary();
+    if (obstacle_sl.end_s() >= s_begin && obstacle_sl.start_s() <= s_end) {
+      ADEBUG << "Static obstacle " << obstacle->id()
+             << " intersects platoon turn-around THW range [" << s_begin
+             << ", " << s_end << "].";
+      return true;
+    }
+  }
+  return false;
+}
+
+bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
+    const ReferenceLineInfo& reference_line_info,
+    std::vector<std::pair<double, double>>* const lane_bounds,
+    std::vector<std::pair<double, double>>* const obstacle_bounds) {
+  constexpr double kThwBegin = 1.0;
+  constexpr double kThwEnd = 3.0;
+  constexpr double kMinFrontLookahead = 5.0;
+  constexpr double kMinThwRangeLength = 5.0;
+  constexpr double kMinimalVirtualBoundLength = 15.0;
+  constexpr double kVirtualBoundBuffer = 0.75;
+
+  if (lane_bounds == nullptr || obstacle_bounds == nullptr ||
+      lane_bounds->empty() || lane_bounds->size() != obstacle_bounds->size() ||
+      s_resolution_ <= pnc::kMathEpsilon) {
+    AERROR << "Invalid platoon turn-around virtual bound inputs.";
+    return false;
+  }
+
+  double phase_start_s = 0.0;
+  double apex_s = 0.0;
+  if (!FindPlatoonLeftTurnAroundPhase(reference_line_info.reference_line(),
+                                      &phase_start_s, &apex_s)) {
+    return true;
+  }
+
+  auto* const lead_vehicle = LeadVehicle::Instance();
+  if (!lead_vehicle->is_valided() ||
+      lead_vehicle->width() <= pnc::kMathEpsilon) {
+    ADEBUG << "Skip platoon turn-around virtual bound: invalid lead vehicle.";
+    return true;
+  }
+
+  const double ego_speed = std::fmax(0.0, pnc::TruckStateProvider::speed());
+  double combined_ego_front_s =
+      reference_line_info.tractor_sl_boundary().end_s();
+  if (reference_line_info.trailer_sl_boundary_vailed()) {
+    combined_ego_front_s = std::fmax(
+        combined_ego_front_s, reference_line_info.trailer_sl_boundary().end_s());
+  }
+  const double s_begin = std::fmax(
+      combined_ego_front_s + kMinFrontLookahead,
+      adc_frenet_s_ + ego_speed * kThwBegin);
+  const double s_end = s_begin + std::fmax(
+      ego_speed * (kThwEnd - kThwBegin), kMinThwRangeLength);
+  const double boundary_start_s = s_range_start_;
+  const double boundary_end_s =
+      boundary_start_s + (lane_bounds->size() - 1) * s_resolution_;
+  const double apply_start_s = std::fmax(
+      std::fmax(s_begin, boundary_start_s), phase_start_s);
+  const double base_apply_end_s = std::fmin(
+      std::fmin(s_end, boundary_end_s), apex_s);
+  if (apply_start_s > base_apply_end_s) {
+    ADEBUG << "Skip platoon turn-around virtual bound: no overlap between THW ["
+           << s_begin << ", " << s_end << "] and phase ["
+           << phase_start_s << ", " << apex_s << "].";
+    return true;
+  }
+  if (boundary_end_s - apply_start_s <
+      kMinimalVirtualBoundLength - pnc::kMathEpsilon) {
+    ADEBUG << "Skip platoon turn-around virtual bound: insufficient path-bound "
+           << "horizon from s=" << apply_start_s << " to " << boundary_end_s
+           << " for minimal length " << kMinimalVirtualBoundLength << ".";
+    return true;
+  }
+  const double apply_end_s = std::fmax(
+      base_apply_end_s, apply_start_s + kMinimalVirtualBoundLength);
+  ADEBUG << "Platoon turn-around virtual bound range: base=["
+         << apply_start_s << ", " << base_apply_end_s << "], final=["
+         << apply_start_s << ", " << apply_end_s << "].";
+
+  size_t first_after_front_idx = lane_bounds->size();
+  for (size_t i = 0; i < lane_bounds->size(); ++i) {
+    const double s = boundary_start_s + i * s_resolution_;
+    if (s > combined_ego_front_s + pnc::kMathEpsilon) {
+      first_after_front_idx = i;
+      break;
+    }
+  }
+  if (first_after_front_idx == lane_bounds->size() ||
+      first_after_front_idx + 1 >= lane_bounds->size()) {
+    ADEBUG << "Skip platoon turn-around virtual bound: cannot find the second "
+           << "path-bound point after ego front.";
+    return true;
+  }
+  const double ramp_start_s = boundary_start_s +
+      (first_after_front_idx + 1) * s_resolution_;
+  const bool has_lower_ramp =
+      ramp_start_s < apply_start_s - pnc::kMathEpsilon;
+  const double virtual_start_s = has_lower_ramp ? ramp_start_s : apply_start_s;
+  ADEBUG << "Platoon turn-around virtual bound ramp: ego front="
+         << combined_ego_front_s << ", first point="
+         << boundary_start_s + first_after_front_idx * s_resolution_
+         << ", second point=" << ramp_start_s << ", lower ramp=["
+         << virtual_start_s << ", " << apply_start_s << "].";
+
+  if (HasStaticObstacleInRange(
+          reference_line_info, virtual_start_s, boundary_end_s)) {
+    ADEBUG << "Skip platoon turn-around virtual bound: static obstacle in ["
+           << virtual_start_s << ", " << boundary_end_s << "].";
+    return true;
+  }
+
+  const double virtual_lower = -(adc_width_ / 2.0 + kVirtualBoundBuffer);
+  const double max_inset = std::fmin(lead_vehicle->width(), adc_width_);
+  std::vector<std::pair<double, double>> virtual_bounds(
+      lane_bounds->size());
+  for (size_t i = 0; i < lane_bounds->size(); ++i) {
+    const double s = boundary_start_s + i * s_resolution_;
+    if (s < virtual_start_s - pnc::kMathEpsilon ||
+        s > boundary_end_s + pnc::kMathEpsilon) {
+      continue;
+    }
+
+    const double original_lower = std::fmax(
+        lane_bounds->at(i).first, obstacle_bounds->at(i).first);
+    const double full_new_lower = std::fmax(original_lower, virtual_lower);
+    double new_lower = full_new_lower;
+    if (has_lower_ramp && s < apply_start_s) {
+      const double ramp_ratio = std::fmin(
+          1.0, std::fmax(0.0, (s - ramp_start_s) /
+                                    (apply_start_s - ramp_start_s)));
+      new_lower = original_lower +
+          ramp_ratio * (full_new_lower - original_lower);
+    } else if (s > apply_end_s + pnc::kMathEpsilon &&
+               boundary_end_s > apply_end_s + pnc::kMathEpsilon) {
+      const double release_ratio = std::fmin(
+          1.0, std::fmax(0.0, (boundary_end_s - s) /
+                                    (boundary_end_s - apply_end_s)));
+      new_lower = original_lower +
+          release_ratio * (full_new_lower - original_lower);
+    }
+    const double requested_inset = new_lower - original_lower;
+    if (requested_inset > max_inset + pnc::kMathEpsilon) {
+      AWARN << "Skip platoon turn-around virtual bound: requested inset "
+             << requested_inset << " m, exceeding max " << max_inset
+             << " m at s=" << s;
+      return true;
+    }
+    const double upper = std::fmin(
+        lane_bounds->at(i).second, obstacle_bounds->at(i).second);
+    const double kappa = i < filted_kappas_.size() ? filted_kappas_[i] : 0.0;
+    const double required_width = GetWidthAccordingKappa(
+        adc_length_, adc_width_, kappa, task_config_.adc_bound_buffer() * 2.0);
+    const double target_upper = std::fmax(
+        upper, full_new_lower + required_width);
+    if (target_upper > upper + pnc::kMathEpsilon) {
+      ADEBUG << "Extend platoon turn-around virtual upper bound at s=" << s
+             << ", from " << upper << " to " << target_upper
+             << ", required width=" << required_width;
+    }
+    virtual_bounds[i] = std::make_pair(new_lower, target_upper);
+  }
+
+  for (size_t i = 0; i < lane_bounds->size(); ++i) {
+    const double s = boundary_start_s + i * s_resolution_;
+    if (s < virtual_start_s - pnc::kMathEpsilon ||
+        s > boundary_end_s + pnc::kMathEpsilon) {
+      continue;
+    }
+    lane_bounds->at(i).first = std::fmax(
+        lane_bounds->at(i).first, virtual_bounds[i].first);
+    obstacle_bounds->at(i).first = std::fmax(
+        obstacle_bounds->at(i).first, virtual_bounds[i].first);
+    lane_bounds->at(i).second = std::fmax(
+        lane_bounds->at(i).second, virtual_bounds[i].second);
+    obstacle_bounds->at(i).second = std::fmax(
+        obstacle_bounds->at(i).second, virtual_bounds[i].second);
+  }
+  ADEBUG << "Apply platoon turn-around virtual bounds, lower="
+        << virtual_lower << ", full lower on [" << apply_start_s << ", "
+        << apply_end_s << "], lower release on (" << apply_end_s << ", "
+        << boundary_end_s << "], upper expansion on [" << virtual_start_s
+        << ", " << boundary_end_s << "].";
   return true;
 }
 
