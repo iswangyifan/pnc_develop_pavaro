@@ -7,6 +7,8 @@
 #include <cmath>
 #include "PID_SteerAng_Control.h"
 #include "common/logger.h"
+#include "common/safety_gflags.h"
+#include "common/truck_state/truck_state_provider.h"
 
 namespace deepway {
 namespace safety {
@@ -34,7 +36,20 @@ float PIDSteerControl::ComputeWithConstraints(
   float v = std::max(host.speed_mps, static_cast<float>(config_.kaes_min_vehicle_speed_mps()));
 
   // 横向位置误差 → 期望航向修正量（左正，右负）
-  float heading_correction = static_cast<float>(config_.kaes_p_y()) * lat_error_m;
+  float PID_kaes_p_y = static_cast<float>(config_.kaes_p_y());
+  if (FLAGS_enable_eaes_mass_config) {
+    float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
+    if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
+      PID_kaes_p_y = PID_kaes_p_y * 1.83f;
+    } else if (vehicle_mass > 25000.0f) { // 25t~40t 中载
+      PID_kaes_p_y = PID_kaes_p_y * 1.66f;
+    } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
+      PID_kaes_p_y = PID_kaes_p_y * 1.33f;
+    } 
+    AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
+           << " , vehicle_mass=" << vehicle_mass;
+  }
+  float heading_correction = PID_kaes_p_y * lat_error_m;
   heading_correction = std::max(-static_cast<float>(config_.kaes_max_desired_heading_rad()),
                std::min(heading_correction, static_cast<float>(config_.kaes_max_desired_heading_rad())));
   AINFO << "eAES MotionControl: PID Constrained: heading_correction=" << heading_correction * RAD_TO_DEG_F;
@@ -120,7 +135,20 @@ float PIDSteerControl::ApplySteerRateLimit(float desired_angle,
     has_last_steer_angle_ = true;
   }
   if (dt_s <= 1e-6f) return desired_angle;
-  float max_delta = static_cast<float>(config_.kaes_max_steer_rate_dps()) * dt_s;
+
+  float max_steer_rate = static_cast<float>(config_.kaes_max_steer_rate_dps());
+  // if (FLAGS_enable_eaes_mass_config) {
+  //   float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
+  //   if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
+  //     max_steer_rate = std::min(max_steer_rate, 320.0f);
+  //   } else if (vehicle_mass > 25000.0f) { // 25t~40t 中载
+  //     max_steer_rate = std::min(max_steer_rate, 350.0f);
+  //   } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
+  //     max_steer_rate = std::min(max_steer_rate, 380.0f);
+  //   } 
+  //   AINFO << "eAES PID: max_steer_rate=" << max_steer_rate;
+  // }
+  float max_delta = max_steer_rate * dt_s;
   float delta = desired_angle - last_steer_angle_deg_;
   if (delta > max_delta) {
     return last_steer_angle_deg_ + max_delta;
@@ -151,13 +179,29 @@ float PIDSteerControl::ApplyLateralAccelLimit(float desired_angle,
   }
   float front_wheel_angle =
       desired_angle / static_cast<float>(config_.kaes_steering_ratio()) * DEG_TO_RAD_F;
+
   float ay_estimate =
       speed_mps * speed_mps * tanf(front_wheel_angle) / wheelbase;
-  if (fabsf(ay_estimate) <= static_cast<float>(config_.kaes_max_lateral_accel_mps2())) {
+
+  // Dynamically adjust max lateral acceleration based on vehicle mass
+  float max_lat_accel = static_cast<float>(config_.kaes_max_lateral_accel_mps2());
+  // if (FLAGS_enable_eaes_mass_config) {
+  //   float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
+  //   if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
+  //     max_lat_accel = std::min(max_lat_accel, 2.6f);
+  //   } else if (vehicle_mass > 25000.0f) { // 25t~40t 中载
+  //     max_lat_accel = std::min(max_lat_accel, 2.8f);
+  //   } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
+  //     max_lat_accel = std::min(max_lat_accel, 3.0f);
+  //   } 
+  //   AINFO << "eAES PID: vehicle_mass=" << vehicle_mass
+  //          << " , max_lat_accel=" << max_lat_accel;
+  // }
+
+  if (fabsf(ay_estimate) <= max_lat_accel) {
     return desired_angle;
   }
-  float ratio = 
-      static_cast<float>(config_.kaes_max_lateral_accel_mps2()) / fabsf(ay_estimate);
+  float ratio = max_lat_accel / fabsf(ay_estimate);
   float limited_angle = desired_angle * ratio;
   AINFO << "Lateral accel limit: ay_est=" << ay_estimate << ", ratio=" << ratio
         << ", angle reduced to " << limited_angle;

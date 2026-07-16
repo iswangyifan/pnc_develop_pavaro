@@ -177,6 +177,14 @@ void EaesController::ConvertLocalViewToAESContext() {
   host_.road_slope_deg = 0.0f;
 
   // ========== 4. Fill lane line information lanes_ ==========
+  // Save current valid values before resetting (for hold logic)
+  lane_line_backup_[0] = lanes_.left;
+  lane_line_backup_[1] = lanes_.right;
+  lane_line_backup_[2] = lanes_.next_left;
+  lane_line_backup_[3] = lanes_.next_right;
+  lane_line_backup_[4] = lanes_.left_edge;
+  lane_line_backup_[5] = lanes_.right_edge;
+
   auto reset_line = [](AES_LineElement_T& line) {
     std::memset(&line, 0, sizeof(line));
     line.Valid = false;
@@ -187,6 +195,21 @@ void EaesController::ConvertLocalViewToAESContext() {
   reset_line(lanes_.next_right);
   reset_line(lanes_.left_edge);
   reset_line(lanes_.right_edge);
+
+  // Hold-or-reset logic: keep the previous valid value for up to 2 consecutive
+  // invalid frames, then let it reset.
+  auto hold_or_reset = [&](AES_LineElement_T& line, uint8_t idx, bool sanity_ok) {
+    if (sanity_ok) {
+      lane_line_invalid_cnt_[idx] = 0;
+      lane_line_backup_[idx] = line;
+    } else {
+      if (lane_line_invalid_cnt_[idx] < 2) {
+        ++lane_line_invalid_cnt_[idx];
+        line = lane_line_backup_[idx];
+      }
+      // else: count >= 2, keep it as reset (already done by reset_line above)
+    }
+  };
 
   if (!local_view_.em_lanes) return;
   const auto& em = *local_view_.em_lanes;
@@ -218,8 +241,10 @@ void EaesController::ConvertLocalViewToAESContext() {
     for (const auto& mark : em.lane_mark()) {
       if (mark.id() == target_id) {
         FillLineFromMark(mark, lanes_.left);
-        if ((lanes_.left.A0 == 0.0f && lanes_.left.A1 == 0.0f && lanes_.left.A2 == 0.0f &&
-            lanes_.left.A3 == 0.0f)||(fabsf(lanes_.left.A0) > 5.0f)) reset_line(lanes_.left);
+        bool left_ok = !((lanes_.left.A0 == 0.0f && lanes_.left.A1 == 0.0f &&
+                          lanes_.left.A2 == 0.0f && lanes_.left.A3 == 0.0f) ||
+                         (fabsf(lanes_.left.A0) > 5.0f));
+        hold_or_reset(lanes_.left, 0, left_ok);
         break;
       }
     }
@@ -229,43 +254,111 @@ void EaesController::ConvertLocalViewToAESContext() {
     for (const auto& mark : em.lane_mark()) {
       if (mark.id() == target_id) {
         FillLineFromMark(mark, lanes_.right);
-        if ((lanes_.right.A0 == 0.0f && lanes_.right.A1 == 0.0f && lanes_.right.A2 == 0.0f &&
-            lanes_.right.A3 == 0.0f)||(fabsf(lanes_.right.A0) > 5.0f)) reset_line(lanes_.right);
+        bool right_ok = !((lanes_.right.A0 == 0.0f && lanes_.right.A1 == 0.0f &&
+                           lanes_.right.A2 == 0.0f && lanes_.right.A3 == 0.0f) ||
+                          (fabsf(lanes_.right.A0) > 5.0f));
+        hold_or_reset(lanes_.right, 1, right_ok);
         break;
       }
     }
   }
 
   // ---------- 3. Fill next_left / next_right ----------
-  // Strategy A: Look for segments of the same lane line further away (if
-  // multiple segments exist with the same ID) Strategy B: Take the
-  // corresponding boundaries of adjacent lanes Here we implement Strategy B
-  // (right boundary of left adjacent lane → next_left, left boundary of right
-  // adjacent lane → next_right) Note: lane_info must be sorted by lane_order,
-  // and indices of adjacent lanes must be consecutive
-  for (int i = 0; i < em.lane_info_size(); ++i) {
-    const auto& li = em.lane_info(i);
-    if (li.lane_order() == lane.lane_order() + 1) {  // next_left
-      if (li.has_leftline_id()) {
-        int32_t id = li.leftline_id();
+  // Strategy: Use spatial proximity of lane centerlines to find adjacent lanes.
+  // This is more robust than relying on lane_order being consecutive, which
+  // can miss cases when lane_order values skip numbers.
+  //
+  // Logic:
+  //   1. Get the current lane's centerline lateral offset (c0).
+  //   2. Find the lane with the closest larger c0  → left adjacent lane.
+  //   3. Find the lane with the closest smaller c0 → right adjacent lane.
+  //   4. next_left  = left adjacent lane's  left boundary (leftline_id).
+  //   5. next_right = right adjacent lane's right boundary (rightline_id).
+  //   6. Fallback to lane_order method if centerline data is unavailable.
+  {
+    float current_c0 = 0.0f;
+    bool have_current_c0 = false;
+    if (lane.has_curve_center()) {
+      current_c0 = lane.curve_center().c0();
+      have_current_c0 = true;
+    }
+
+    int left_adj_idx = -1;
+    int right_adj_idx = -1;
+
+    if (have_current_c0) {
+      // Find left adjacent lane: smallest c0 greater than current_c0
+      float min_left_diff = 1e9f;
+      for (int i = 0; i < em.lane_info_size(); ++i) {
+        if (i == current_lane_idx) continue;
+        const auto& li = em.lane_info(i);
+        if (li.has_curve_center()) {
+          float c0 = li.curve_center().c0();
+          float diff = c0 - current_c0;
+          if (diff > 0.0f && diff < min_left_diff) {
+            min_left_diff = diff;
+            left_adj_idx = i;
+          }
+        }
+      }
+
+      // Find right adjacent lane: largest c0 less than current_c0
+      float min_right_diff = 1e9f;
+      for (int i = 0; i < em.lane_info_size(); ++i) {
+        if (i == current_lane_idx) continue;
+        const auto& li = em.lane_info(i);
+        if (li.has_curve_center()) {
+          float c0 = li.curve_center().c0();
+          float diff = current_c0 - c0;
+          if (diff > 0.0f && diff < min_right_diff) {
+            min_right_diff = diff;
+            right_adj_idx = i;
+          }
+        }
+      }
+    }
+
+    // Fallback: use lane_order if spatial approach didn't find a match
+    // (e.g., current lane has no center curve data)
+    if (left_adj_idx < 0) {
+      for (int i = 0; i < em.lane_info_size(); ++i) {
+        if (em.lane_info(i).lane_order() == lane.lane_order() + 1) {
+          left_adj_idx = i;
+          break;
+        }
+      }
+    }
+    if (right_adj_idx < 0) {
+      for (int i = 0; i < em.lane_info_size(); ++i) {
+        if (em.lane_info(i).lane_order() == lane.lane_order() - 1) {
+          right_adj_idx = i;
+          break;
+        }
+      }
+    }
+
+    // Fill next_left from left adjacent lane's left boundary
+    if (left_adj_idx >= 0) {
+      const auto& left_adj = em.lane_info(left_adj_idx);
+      if (left_adj.has_leftline_id()) {
+        int32_t target_id = left_adj.leftline_id();
         for (const auto& mark : em.lane_mark()) {
-          if (mark.id() == id) {
+          if (mark.id() == target_id) {
             FillLineFromMark(mark, lanes_.next_left);
-            if ((lanes_.next_left.A0 == 0.0f && lanes_.next_left.A1 == 0.0f && lanes_.next_left.A2 == 0.0f &&
-            lanes_.next_left.A3 == 0.0f)||(fabsf(lanes_.next_left.A0) > 10.0f)) reset_line(lanes_.next_left);
             break;
           }
         }
       }
     }
-    if (li.lane_order() == lane.lane_order() - 1) {  // next_right
-      if (li.has_rightline_id()) {
-        int32_t id = li.rightline_id();
+
+    // Fill next_right from right adjacent lane's right boundary
+    if (right_adj_idx >= 0) {
+      const auto& right_adj = em.lane_info(right_adj_idx);
+      if (right_adj.has_rightline_id()) {
+        int32_t target_id = right_adj.rightline_id();
         for (const auto& mark : em.lane_mark()) {
-          if (mark.id() == id) {
+          if (mark.id() == target_id) {
             FillLineFromMark(mark, lanes_.next_right);
-            if ((lanes_.next_right.A0 == 0.0f && lanes_.next_right.A1 == 0.0f && lanes_.next_right.A2 == 0.0f &&
-            lanes_.next_right.A3 == 0.0f)||(fabsf(lanes_.next_right.A0) > 10.0f)) reset_line(lanes_.next_right);
             break;
           }
         }
@@ -273,75 +366,223 @@ void EaesController::ConvertLocalViewToAESContext() {
     }
   }
 
+  // Sanity checks for next_left / next_right
+  {
+    bool next_left_ok = !((lanes_.next_left.A0 == 0.0f && lanes_.next_left.A1 == 0.0f &&
+                           lanes_.next_left.A2 == 0.0f && lanes_.next_left.A3 == 0.0f) ||
+                          (fabsf(lanes_.next_left.A0) > 10.0f));
+    hold_or_reset(lanes_.next_left, 2, next_left_ok);
+  }
+  {
+    bool next_right_ok = !((lanes_.next_right.A0 == 0.0f && lanes_.next_right.A1 == 0.0f &&
+                            lanes_.next_right.A2 == 0.0f && lanes_.next_right.A3 == 0.0f) ||
+                           (fabsf(lanes_.next_right.A0) > 10.0f));
+    hold_or_reset(lanes_.next_right, 3, next_right_ok);
+  }
+
   // ---------- 4. Road edge: fit a cubic curve from discrete points. ----------
   // Left edge
-  if (em.left_road_boudary_size() >= 4) {
-    std::vector<deepway::pnc::Point2D> pts;
-    for (const auto& p : em.left_road_boudary())
-      pts.push_back(p);  // Already in the vehicle body coordinate system
-    float a0, a1, a2, a3, start, end;
-    if (FitCubicFromPoints(pts, a0, a1, a2, a3, start, end)) {
-      // Reasonableness check: if a left adjacent lane line exists, the road
-      // edge must be further to its left.
-      bool valid_edge = true;
-      if (lanes_.next_left.Valid) {
-        if (a0 <= lanes_.next_left.A0) {  // Road edge is not left enough (the
-                                          // value should be larger).
-          valid_edge = false;
-          AWARN << "Left edge is not far enough left: edge_A0=" << a0
-                << ", next_left_A0=" << lanes_.next_left.A0;
+  {
+    bool left_edge_ok = false;
+    if (em.left_road_boudary_size() >= 4) {
+      std::vector<deepway::pnc::Point2D> pts;
+      for (const auto& p : em.left_road_boudary())
+        pts.push_back(p);  // Already in the vehicle body coordinate system
+
+      // (a) Outlier rejection: iteratively remove points with extreme lateral
+      //     deviation (> 3σ from mean), to prevent a single bad point from
+      //     pulling the least-squares fit.
+      for (int iter = 0; iter < 3; ++iter) {
+        if (pts.size() < 4) break;
+        double sum_y = 0.0;
+        for (const auto& p : pts) sum_y += p.y();
+        double mean_y = sum_y / static_cast<double>(pts.size());
+        double sum_sq = 0.0;
+        for (const auto& p : pts) {
+          double d = p.y() - mean_y;
+          sum_sq += d * d;
+        }
+        double std_y = std::sqrt(sum_sq / static_cast<double>(pts.size()));
+        if (std_y < 0.1) break;  // Points already tight, no outliers
+        auto it = std::remove_if(pts.begin(), pts.end(),
+            [mean_y, std_y](const deepway::pnc::Point2D& p) {
+              return std::fabs(p.y() - mean_y) > 3.0 * std_y;
+            });
+        pts.erase(it, pts.end());
+      }
+
+      // (b) Minimum longitudinal span check: a cubic fit over a very short
+      //     distance (e.g., < 5 m) can produce wild oscillations.
+      if (pts.size() >= 4) {
+        float min_x = 1e9f, max_x = -1e9f;
+        for (const auto& p : pts) {
+          if (static_cast<float>(p.x()) < min_x) min_x = static_cast<float>(p.x());
+          if (static_cast<float>(p.x()) > max_x) max_x = static_cast<float>(p.x());
+        }
+        bool span_ok = (max_x - min_x) >= 5.0f;
+        if (!span_ok) {
+          AWARN << "Left edge longitudinal span too small (" << (max_x - min_x)
+                << " m), need >= 5.0 m, pts=" << pts.size();
+        }
+
+        if (span_ok) {
+          float a0, a1, a2, a3, start, end;
+          if (FitCubicFromPoints(pts, a0, a1, a2, a3, start, end)) {
+            // (c) RMS residual check: evaluate how well the fitted curve
+            //     matches the original points. RMS > 0.5 m → poor fit.
+            double rms = 0.0;
+            for (const auto& p : pts) {
+              double x = p.x();
+              double y_fit = static_cast<double>(a0) + static_cast<double>(a1) * x +
+                             static_cast<double>(a2) * x * x +
+                             static_cast<double>(a3) * x * x * x;
+              double d = p.y() - y_fit;
+              rms += d * d;
+            }
+            rms = std::sqrt(rms / static_cast<double>(pts.size()));
+
+            // Reasonableness checks
+            bool valid_edge = true;
+            if (lanes_.next_left.Valid) {
+              if (a0 <= lanes_.next_left.A0) {  // Road edge is not left enough
+                valid_edge = false;
+                AWARN << "Left edge is not far enough left: edge_A0=" << a0
+                      << ", next_left_A0=" << lanes_.next_left.A0;
+              }
+            }
+            if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f && a3 == 0.0f) ||
+                (fabsf(a0) > 15.0f)) {
+              valid_edge = false;
+            }
+            if (rms > 0.5) {
+              valid_edge = false;
+              AWARN << "Left edge fit RMS too large: " << rms << " m, pts="
+                    << pts.size();
+            }
+            if (fabsf(a1) > 0.5f) {  // Slope at x=0 > 28°, physically unlikely
+              valid_edge = false;
+              AWARN << "Left edge A1 slope too steep: " << a1 << " rad";
+            }
+
+            if (valid_edge) {
+              left_edge_ok = true;
+              lanes_.left_edge.Valid = true;
+              lanes_.left_edge.ID = 11;
+              lanes_.left_edge.Source = 3;
+              lanes_.left_edge.Conf = 0.85f;
+              lanes_.left_edge.Color = AES_LineColor::kUnknown;
+              lanes_.left_edge.Type = AES_LineType::kRoadEdge;
+              lanes_.left_edge.LongDistToStart = start;
+              lanes_.left_edge.LongDistToEnd = end;
+              lanes_.left_edge.A0 = a0;
+              lanes_.left_edge.A1 = a1;
+              lanes_.left_edge.A2 = a2;
+              lanes_.left_edge.A3 = a3;
+            }
+          }
         }
       }
-      if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f &&
-      a3 == 0.0f)||(fabsf(a0) > 15.0f)) valid_edge = false;
-      if (valid_edge) {
-        lanes_.left_edge.Valid = true;
-        lanes_.left_edge.ID = 11;
-        lanes_.left_edge.Source = 3;
-        lanes_.left_edge.Conf = 0.85f;
-        lanes_.left_edge.Color = AES_LineColor::kUnknown;
-        lanes_.left_edge.Type = AES_LineType::kRoadEdge;
-        lanes_.left_edge.LongDistToStart = start;
-        lanes_.left_edge.LongDistToEnd = end;
-        lanes_.left_edge.A0 = a0;
-        lanes_.left_edge.A1 = a1;
-        lanes_.left_edge.A2 = a2;
-        lanes_.left_edge.A3 = a3;
-      }
     }
+    hold_or_reset(lanes_.left_edge, 4, left_edge_ok);
   }
   // Right edge
-  if (em.right_road_boudary_size() >= 4) {
-    std::vector<deepway::pnc::Point2D> pts;
-    for (const auto& p : em.right_road_boudary()) pts.push_back(p);
-    float a0, a1, a2, a3, start, end;
-    if (FitCubicFromPoints(pts, a0, a1, a2, a3, start, end)) {
-      bool valid_edge = true;
-      if (lanes_.next_right.Valid) {
-        if (a0 >= lanes_.next_right.A0) {  // The right road edge should be more
-                                           // negative, i.e., smaller in value.
-          valid_edge = false;
-          AWARN << "Right edge is not far enough right: edge_A0=" << a0
-                << ", next_right_A0=" << lanes_.next_right.A0;
+  {
+    bool right_edge_ok = false;
+    if (em.right_road_boudary_size() >= 4) {
+      std::vector<deepway::pnc::Point2D> pts;
+      for (const auto& p : em.right_road_boudary()) pts.push_back(p);
+
+      // (a) Outlier rejection (same as left edge)
+      for (int iter = 0; iter < 3; ++iter) {
+        if (pts.size() < 4) break;
+        double sum_y = 0.0;
+        for (const auto& p : pts) sum_y += p.y();
+        double mean_y = sum_y / static_cast<double>(pts.size());
+        double sum_sq = 0.0;
+        for (const auto& p : pts) {
+          double d = p.y() - mean_y;
+          sum_sq += d * d;
+        }
+        double std_y = std::sqrt(sum_sq / static_cast<double>(pts.size()));
+        if (std_y < 0.1) break;
+        auto it = std::remove_if(pts.begin(), pts.end(),
+            [mean_y, std_y](const deepway::pnc::Point2D& p) {
+              return std::fabs(p.y() - mean_y) > 3.0 * std_y;
+            });
+        pts.erase(it, pts.end());
+      }
+
+      // (b) Minimum longitudinal span check
+      if (pts.size() >= 4) {
+        float min_x = 1e9f, max_x = -1e9f;
+        for (const auto& p : pts) {
+          if (static_cast<float>(p.x()) < min_x) min_x = static_cast<float>(p.x());
+          if (static_cast<float>(p.x()) > max_x) max_x = static_cast<float>(p.x());
+        }
+        bool span_ok = (max_x - min_x) >= 5.0f;
+        if (!span_ok) {
+          AWARN << "Right edge longitudinal span too small (" << (max_x - min_x)
+                << " m), need >= 5.0 m, pts=" << pts.size();
+        }
+
+        if (span_ok) {
+          float a0, a1, a2, a3, start, end;
+          if (FitCubicFromPoints(pts, a0, a1, a2, a3, start, end)) {
+            // (c) RMS residual check
+            double rms = 0.0;
+            for (const auto& p : pts) {
+              double x = p.x();
+              double y_fit = static_cast<double>(a0) + static_cast<double>(a1) * x +
+                             static_cast<double>(a2) * x * x +
+                             static_cast<double>(a3) * x * x * x;
+              double d = p.y() - y_fit;
+              rms += d * d;
+            }
+            rms = std::sqrt(rms / static_cast<double>(pts.size()));
+
+            // Reasonableness checks
+            bool valid_edge = true;
+            if (lanes_.next_right.Valid) {
+              if (a0 >= lanes_.next_right.A0) {  // Right edge should be more negative
+                valid_edge = false;
+                AWARN << "Right edge is not far enough right: edge_A0=" << a0
+                      << ", next_right_A0=" << lanes_.next_right.A0;
+              }
+            }
+            if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f && a3 == 0.0f) ||
+                (fabsf(a0) > 15.0f)) {
+              valid_edge = false;
+            }
+            if (rms > 0.5) {
+              valid_edge = false;
+              AWARN << "Right edge fit RMS too large: " << rms << " m, pts="
+                    << pts.size();
+            }
+            if (fabsf(a1) > 0.5f) {
+              valid_edge = false;
+              AWARN << "Right edge A1 slope too steep: " << a1 << " rad";
+            }
+
+            if (valid_edge) {
+              right_edge_ok = true;
+              lanes_.right_edge.Valid = true;
+              lanes_.right_edge.ID = 12;
+              lanes_.right_edge.Source = 3;
+              lanes_.right_edge.Conf = 0.85f;
+              lanes_.right_edge.Color = AES_LineColor::kUnknown;
+              lanes_.right_edge.Type = AES_LineType::kRoadEdge;
+              lanes_.right_edge.LongDistToStart = start;
+              lanes_.right_edge.LongDistToEnd = end;
+              lanes_.right_edge.A0 = a0;
+              lanes_.right_edge.A1 = a1;
+              lanes_.right_edge.A2 = a2;
+              lanes_.right_edge.A3 = a3;
+            }
+          }
         }
       }
-      if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f &&
-      a3 == 0.0f)||(fabsf(a0) > 15.0f)) valid_edge = false;
-      if (valid_edge) {
-        lanes_.right_edge.Valid = true;
-        lanes_.right_edge.ID = 12;
-        lanes_.right_edge.Source = 3;
-        lanes_.right_edge.Conf = 0.85f;
-        lanes_.right_edge.Color = AES_LineColor::kUnknown;
-        lanes_.right_edge.Type = AES_LineType::kRoadEdge;
-        lanes_.right_edge.LongDistToStart = start;
-        lanes_.right_edge.LongDistToEnd = end;
-        lanes_.right_edge.A0 = a0;
-        lanes_.right_edge.A1 = a1;
-        lanes_.right_edge.A2 = a2;
-        lanes_.right_edge.A3 = a3;
-      }
     }
+    hold_or_reset(lanes_.right_edge, 5, right_edge_ok);
   }
 
   // ========== 5. Populate the target list objects_ (fused targets). ==========

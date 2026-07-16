@@ -77,7 +77,7 @@ kaes_drv_tq_not_satisfy_maintain: 0.5
 kaes_log_vel_threshold: 2.0
 kaes_time_to_collision_eval: 5.2
 
-kaes_neighbor_lane_obj_enable: true
+kaes_neighbor_lane_obj_enable: false
 kaes_neighbor_lane_obj_ttc_thr: 4.0
 kaes_neighbor_lane_obj_approach_vel_thr: 5.5
 kaes_neighbor_lane_obj_long_front: 50.0
