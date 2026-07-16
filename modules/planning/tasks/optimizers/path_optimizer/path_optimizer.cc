@@ -57,9 +57,6 @@ void PathOptimizer::Init(const pnc::TaskConfig& config) {
 }
 
 void PathOptimizer::Reset() {
-  has_last_emergency_steering_required_ = false;
-  last_emergency_steering_required_ = false;
-  emergency_steering_falling_edge_ = false;
   lane_cruise_to_lead_follow_switch_protection_active_ = false;
   lane_cruise_to_lead_follow_switch_protection_end_time_ = 0.0;
 }
@@ -76,11 +73,6 @@ bool PathOptimizer::Process(
   if (!internal_->planning_status().has_lane_change_status()) {
     AERROR << "Do not get lane change status.";
     return false;
-  }
-
-  emergency_steering_falling_edge_ = UpdateEmergencySteeringFallingEdge();
-  if (emergency_steering_falling_edge_) {
-    AINFO << "Safety emergency steering requirement released.";
   }
 
   if (config_.path_optimizer_config().enable_multi_thread()) {
@@ -303,27 +295,6 @@ bool PathOptimizer::IsReferenceLineSwitchProtectionActive() {
 
   switch_protection_active_ = false;
   return false;
-}
-
-bool PathOptimizer::UpdateEmergencySteeringFallingEdge() {
-  const auto safety_output = frame_->GetSafetyOutput();
-  if (safety_output == nullptr ||
-      !safety_output->has_emergency_steering_required()) {
-    return false;
-  }
-
-  const bool emergency_steering_required =
-      safety_output->emergency_steering_required();
-  if (!has_last_emergency_steering_required_) {
-    last_emergency_steering_required_ = emergency_steering_required;
-    has_last_emergency_steering_required_ = true;
-    return false;
-  }
-
-  const bool is_falling_edge = last_emergency_steering_required_ &&
-      !emergency_steering_required;
-  last_emergency_steering_required_ = emergency_steering_required;
-  return is_falling_edge;
 }
 
 void PathOptimizer::UpdateReferenceLineSwitchProtection(

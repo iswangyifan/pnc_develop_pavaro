@@ -170,6 +170,11 @@ class LocpController {
   double main_steering_overlay_ratio_ = 1.0;
   double main_steering_overlay_start_time_ms_ = 0.0;
   bool main_steering_overlay_active_ = false;
+
+  // Cached cascade PID gains for FF→FB blend logic.
+  double locp_cascade_kp_y_ = 0.0;
+  double locp_cascade_kp_psi_ = 0.0;
+  double locp_cascade_kd_psi_ = 0.0;
 };
 
 }  // namespace safety
