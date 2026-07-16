@@ -345,6 +345,21 @@ class PathBoundDecider : public Task {
 
   bool IsADCInRightTurn();
 
+  bool FindPlatoonLeftTurnAroundPhase(
+      const ReferenceLine& reference_line, double* const phase_start_s,
+      double* const apex_s) const;
+
+  bool HasStaticObstacleInRange(
+      const ReferenceLineInfo& reference_line_info, const double s_begin,
+      const double s_end);
+
+  // Returns false only when the PathBound cannot be safely processed because
+  // of invalid inputs. A skipped virtual bound is a successful no-op.
+  bool ApplyPlatoonTurnAroundVirtualBound(
+      const ReferenceLineInfo& reference_line_info,
+      std::vector<std::pair<double, double>>* const lane_bounds,
+      std::vector<std::pair<double, double>>* const obstacle_bounds);
+
   void PostProcessBound(
       std::vector<std::pair<double, double>>* const lane_bounds,
       std::vector<std::pair<double, double>>* const obstacle_bounds);
