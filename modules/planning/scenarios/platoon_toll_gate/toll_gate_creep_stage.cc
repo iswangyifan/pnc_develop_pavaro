@@ -73,9 +73,11 @@ Stage::Status TollGateCreepStage::Process(
   }
 
   if (status) {
-    bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
-    if (!lane_break_decider_status) {
-      return Stage::Status::ERROR;
+    if (has_made_mandatory_stop_) {
+      bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+      if (!lane_break_decider_status) {
+        return Stage::Status::ERROR;
+      }
     }
     if (IsCurrentStageFinished(frame)) {
       return FinishStage();
@@ -202,7 +204,8 @@ int TollGateCreepStage::BuildMandatoryStopAtBarrier(
     } else if (ego_speed < 0.1) {
       constexpr int kMandatoryStopTimeoutFrames =5;
       mandatory_stop_timeout_counter_++;
-      if (mandatory_stop_timeout_counter_ >= kMandatoryStopTimeoutFrames) {
+      if (mandatory_stop_timeout_counter_ >= kMandatoryStopTimeoutFrames &&
+          dist_to_stop < 6.0) {
         has_made_mandatory_stop_ = true;
         AWARN << "Mandatory stop timeout fallback triggered: speed=" << ego_speed
               << ", dist_to_stop=" << dist_to_stop

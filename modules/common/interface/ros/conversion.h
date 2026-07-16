@@ -24,6 +24,10 @@
 #include "control.pb.h"
 #include "control_msgs/proto/Control.pb.h"
 
+// safety message
+#include "safety_output.pb.h"
+#include "safety_msgs/proto/SafetyOutput.pb.h"
+
 // localization message
 #include "localization.pb.h"
 #include "localization_msgs/proto/LocalizeOutput.pb.h"
@@ -180,6 +184,11 @@ void ControlConversion(const control_msgs::msg::Control& msg,
 
 void ControlConversion(const control::ControlCommand& proto,
     std::shared_ptr<control_msgs::msg::Control>& msg);
+
+// safety message conversion
+void SafetyOutputConversion(
+    const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg,
+    SafetyOutput* const proto);
 
 // localization message conversion
 void QuaternionConversion(const std::shared_ptr<common_msgs::msg::Quaternion>& msg,

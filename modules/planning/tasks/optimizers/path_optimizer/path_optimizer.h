@@ -25,16 +25,27 @@ class PathOptimizer : public Task {
  private:
   bool OptimizeMultiThread();
   bool OptimizeSequence();
+  void WriteOcpDebugSnapshot(pnc::Debug* debug_info) const;
   void DrawSLDebugInfo();
   void DrawCartesianDebugInfo();
   void LogPlannedPath();
   void CreateLogFile(std::fstream& log_file, std::string name);
   void LogInfoToFile();
   bool LookupOptimizerWights(const double speed, PathOptimizerWeights* const weights);
+  void UpdateReferenceLineSwitchProtection(
+      const pnc::PathPoint& planning_start_point,
+      const ReferenceLine& reference_line,
+      const double ego_speed);
+  bool IsReferenceLineSwitchProtectionActive();
+    bool UpdateEmergencySteeringFallingEdge();
   PathOptimizerWeights InterpolateWeights(
       const PathOptimizerWeightsScheduler& ws_0,
       const PathOptimizerWeightsScheduler& ws_1, 
       const double v);
+
+  pnc::FrenetFramePoint CalculateInitFrenetPoint(
+      const pnc::PathPoint& planning_start_point,
+      const ReferenceLine& reference_line) const;
 
  private:
   TruckModelOptimizer truck_model_optimizer_;
@@ -46,6 +57,17 @@ class PathOptimizer : public Task {
   //     truck_model_optimizers_{TruckModelOptimizerOSQP(), TruckModelOptimizerOSQP()};
   std::vector<std::pair<double, double>> smooth_kappas_;
   std::vector<double> target_l_;
+  double debug_l_convergence_rate_{1.0};
+  TruckModelOptimizer::OcpDebugSnapshot ocp_debug_snapshot_;
+  bool switch_protection_active_{false};
+  double switch_protection_end_time_{0.0};
+  double debug_switch_line_cross_time_{0.0};
+  std::string last_reference_line_id_;
+  pnc::FrenetFramePoint last_init_frenet_point_;
+  bool has_last_init_frenet_point_{false};
+    bool has_last_emergency_steering_required_{false};
+    bool last_emergency_steering_required_{false};
+    bool emergency_steering_falling_edge_{false};
 };
 
 } // namespace planning

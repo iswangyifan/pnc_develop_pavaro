@@ -4,6 +4,7 @@ package deepway.pnc;
 
 import "header.proto";
 import "vehicle_signal.proto";
+import "pnc_point.proto";
 
 message SafetyOutput {
   optional pnc.Header header = 1;
@@ -87,6 +88,21 @@ message SafetyOutput {
   optional SafetyControlDebug safety_control_debug = 20;
 
   optional SafetyMonitorDebug safety_monitor_debug = 21;
+
+  optional LocpDebug locp_debug = 22;
+
+  message LocpDebug {
+    repeated pnc.Point2D left_swath_points = 1;
+    repeated pnc.Point2D right_swath_points = 2;
+    optional bool envelope_valid = 3;
+    repeated pnc.Point2D fill_left_swath_points = 4;
+    repeated pnc.Point2D fill_right_swath_points = 5;
+    optional bool fill_valid = 6;
+    repeated pnc.Point2D overlap_points = 7;
+    repeated pnc.Point2D swath_candidate_polygon_points = 8;
+    repeated pnc.Point2D collision_circle5_points = 9;
+    optional pnc.Point2D polygon_forward_boundary_point = 10;
+  }
 
   message SafetyControlDebug {
     optional uint64 target_obstacle_id = 1;

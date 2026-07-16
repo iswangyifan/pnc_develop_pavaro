@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "locp_controller.h"
 
@@ -120,6 +121,18 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
   AINFO << "steering_isvalid = " << config_.steering_isvalid();
   AINFO << "steering_rate = " << config_.steering_rate();
   AINFO << "active_max_base_sec = " << config_.active_max_base_sec();
+  AINFO << "locp_steering_return_duration_factor = "
+        << config_.locp_steering_return_duration_factor();
+  AINFO << "locp_steering_overlay_enabled = "
+        << config_.locp_steering_overlay_enabled();
+  AINFO << "locp_steering_overlay_ramp_in_sec = "
+        << config_.locp_steering_overlay_ramp_in_sec();
+  AINFO << "locp_steering_overlay_ramp_out_sec = "
+        << config_.locp_steering_overlay_ramp_out_sec();
+  AINFO << "locp_steering_overlay_max_delta_deg = "
+        << config_.locp_steering_overlay_max_delta_deg();
+  AINFO << "locp_steering_soft_ramp_out_rate_factor = "
+        << config_.locp_steering_soft_ramp_out_rate_factor();
   AINFO << "locp_min_vehicle_speed = " << config_.locp_min_vehicle_speed();
   AINFO << "locp_max_vehicle_speed = " << config_.locp_max_vehicle_speed();
   AINFO << "locp_steering_min_vehicle_speed = "
@@ -155,6 +168,8 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
   AINFO << "lat_distance_exit_hold = " << config_.lat_distance_exit_hold();
   AINFO << "attention_lat_dis = " << config_.attention_lat_dis();
   AINFO << "immient_lat_dis = " << config_.immient_lat_dis();
+  AINFO << "locp_platoon_hard_boundary_mask = "
+        << config_.locp_platoon_hard_boundary_mask();
 
   const double max_offset_with_boundary = config_.max_offset_with_boundary();
   const double max_offset_no_boundary = config_.max_offset_no_boundary();
@@ -178,7 +193,91 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
           << ", using default 2.5m";
     vehicle_width_ = 2.5;
   }
+  vehicle_length_ = truck_config.tractor_config().length();
+  if (!std::isfinite(vehicle_length_) || vehicle_length_ < 1.0) {
+    AERROR << "vehicle_length_ is invalid: " << vehicle_length_
+           << ", using default 7.975m";
+    vehicle_length_ = 7.975;
+  }
+  rear_axle_to_center_ =
+      truck_config.tractor_config().rear_axle_to_center();
+  if (!std::isfinite(rear_axle_to_center_)) {
+    AERROR << "rear_axle_to_center_ is invalid: "
+           << rear_axle_to_center_ << ", using default 2.5335m";
+    rear_axle_to_center_ = 2.5335;
+  }
   AINFO << "locp wheel_base_tractor_ = " << wheel_base_tractor_;
+  EgoCurvatureEstimatorConfig curvature_estimator_config =
+      ego_curvature_estimator_.Config();
+  curvature_estimator_config.wheelbase_m = wheel_base_tractor_;
+  curvature_estimator_config.steering_ratio =
+      config_.locp_steering_ratio();
+  curvature_estimator_config.steering_offset_deg =
+      config_.locp_steering_offset_deg();
+  curvature_estimator_config.backlash_deg =
+      config_.locp_backlash_deg();
+  curvature_estimator_config.steering_scale =
+      config_.locp_steering_scale();
+  curvature_estimator_config.understeer_coefficient_s2_per_m =
+      config_.locp_understeer_coefficient_s2_per_m();
+  curvature_estimator_config.sample_time_sec =
+      1.0 / FLAGS_safety_loop_rate;
+  curvature_estimator_config.steering_filter_cutoff_hz =
+      config_.locp_steering_filter_cutoff_hz();
+  curvature_estimator_config.steering_filter_prefill_samples =
+      config_.locp_steering_filter_prefill_samples();
+  curvature_estimator_config.curvature_rate_filter_cutoff_hz =
+      config_.locp_curvature_rate_filter_cutoff_hz();
+  curvature_estimator_config.maximum_curvature_rate_1pmps =
+      config_.locp_maximum_curvature_rate_1pmps();
+  curvature_estimator_config.curvature_disagreement_full_scale_1pm =
+      config_.locp_curvature_disagreement_full_scale_1pm();
+  EgoMotionPredictionConfig motion_prediction_config;
+  motion_prediction_config.horizon_sec = std::max(
+      config_.locp_prediction_horizon_sec(),
+      config_.locp_collision_ttc_threshold_sec());
+  motion_prediction_config.time_step_sec =
+      config_.locp_prediction_time_step_sec();
+  motion_prediction_config.yaw_rate_time_constant_sec =
+      config_.locp_yaw_rate_time_constant_sec();
+  motion_prediction_config.curvature_rate_decay_time_sec =
+      config_.locp_curvature_rate_decay_time_sec();
+  EgoEnvelopeConfig envelope_config;
+  envelope_config.vehicle_length_m = vehicle_length_;
+  envelope_config.vehicle_width_m = vehicle_width_;
+  envelope_config.rear_axle_to_center_m = rear_axle_to_center_;
+  envelope_config.longitudinal_margin_m =
+      config_.locp_envelope_longitudinal_margin_m();
+  envelope_config.lateral_margin_m =
+      config_.locp_envelope_lateral_margin_m();
+  collision_ttc_threshold_sec_ =
+      config_.locp_collision_ttc_threshold_sec();
+  no_collision_ttc_sec_ = config_.locp_no_collision_ttc_sec();
+  ego_envelope_collision_enabled_ =
+      config_.enable_locp_ego_envelope_collision();
+  if (!ego_curvature_estimator_.SetConfig(curvature_estimator_config)) {
+    AERROR << "failed to configure ego curvature estimator; "
+              "envelope collision disabled";
+    ego_envelope_collision_enabled_ = false;
+  }
+  if (!ego_motion_predictor_.SetConfig(motion_prediction_config)) {
+    AERROR << "failed to configure ego motion predictor; "
+              "envelope collision disabled";
+    ego_envelope_collision_enabled_ = false;
+  }
+  if (!ego_envelope_collision_checker_.SetConfig(envelope_config) ||
+      !std::isfinite(collision_ttc_threshold_sec_) ||
+      collision_ttc_threshold_sec_ <= 0.0 ||
+      !std::isfinite(no_collision_ttc_sec_) ||
+      no_collision_ttc_sec_ <= collision_ttc_threshold_sec_) {
+    AERROR << "failed to configure ego envelope collision checker; "
+              "envelope collision disabled";
+    ego_envelope_collision_enabled_ = false;
+  }
+  AINFO << "locp ego envelope collision enabled="
+        << ego_envelope_collision_enabled_
+        << " ttc_threshold_sec=" << collision_ttc_threshold_sec_
+        << " no_collision_ttc_sec=" << no_collision_ttc_sec_;
   AINFO << "locp vehicle_width_ = " << vehicle_width_;
   const double dt = 1.0 / FLAGS_safety_loop_rate;
   // constexpr double kTunedKpY = 0.85;
@@ -246,8 +345,9 @@ double LocpController::ApplySteeringReturnSaturation(
   }
 
   constexpr double kSteeringReturnSaturationEpsilon = 1e-6;
-  const bool trajectory_second_half =
-      delta_timer >= 0.5 * trajectory_duration;
+  const double trajectory_return_gate_sec = 0.25 * trajectory_duration;
+  const bool trajectory_return_gate =
+      delta_timer >= trajectory_return_gate_sec;
   const bool avoid_left =
       intervention_direction > kSteeringReturnSaturationEpsilon;
   const bool avoid_right =
@@ -261,29 +361,85 @@ double LocpController::ApplySteeringReturnSaturation(
   const bool left_risk_blocks_return = true; // Temporarily always block return.
       // left_risk >= RiskLevel::ATTENTION;
 
-  if (!(active_steering_control && trajectory_second_half &&
-        ((avoid_left && steer_right && right_risk_blocks_return) ||
-         (avoid_right && steer_left && left_risk_blocks_return)))) {
+  const bool same_steering_sign =
+      has_last_steering_cmd_ &&
+      steer_cmd_deg * last_steering_cmd_deg_ >
+          kSteeringReturnSaturationEpsilon;
+  const bool moving_toward_zero =
+      same_steering_sign &&
+      std::fabs(steer_cmd_deg) + kSteeringReturnSaturationEpsilon <
+          std::fabs(last_steering_cmd_deg_);
+  const bool moving_toward_zero_from_avoid_direction =
+      moving_toward_zero &&
+      ((avoid_left && steer_left) || (avoid_right && steer_right));
+  const bool reversing_toward_blocked_side =
+      (avoid_left && steer_right && right_risk_blocks_return) ||
+      (avoid_right && steer_left && left_risk_blocks_return);
+
+  if (!(active_steering_control && trajectory_return_gate &&
+        (moving_toward_zero_from_avoid_direction ||
+         reversing_toward_blocked_side))) {
+    steering_return_filter_output_deg_ = 0.0;
+    steering_return_filter_initialized_ = false;
     return steer_cmd_deg;
   }
 
   if (saturated != nullptr) {
     *saturated = true;
   }
-  const bool blocked_on_left = avoid_right && steer_left;
+  const bool blocked_on_left = avoid_right;
   const RiskLevel blocked_side_risk =
       blocked_on_left ? left_risk : right_risk;
+  const char* return_trigger_reason =
+      moving_toward_zero_from_avoid_direction ? "toward_zero"
+                                              : "reverse_steer";
+  const double return_duration_sec =
+      std::max(config_.active_max_base_sec() *
+                   config_.locp_steering_return_duration_factor(),
+               1.0 / static_cast<double>(FLAGS_safety_loop_rate));
+  const double previous_steer_cmd_deg =
+      has_last_steering_cmd_ ? last_steering_cmd_deg_ : steer_cmd_deg;
+  const double rate_limit_deg_per_s =
+      std::fabs(previous_steer_cmd_deg) / return_duration_sec;
+  const double max_delta_deg =
+      rate_limit_deg_per_s / static_cast<double>(FLAGS_safety_loop_rate);
+  double saturated_steer_cmd_deg = 0.0;
+  if (previous_steer_cmd_deg > kSteeringReturnSaturationEpsilon) {
+    saturated_steer_cmd_deg =
+        std::max(0.0, previous_steer_cmd_deg - max_delta_deg);
+  } else if (previous_steer_cmd_deg < -kSteeringReturnSaturationEpsilon) {
+    saturated_steer_cmd_deg =
+        std::min(0.0, previous_steer_cmd_deg + max_delta_deg);
+  }
+  constexpr double kReturnFilterAlpha = 0.35;
+  if (!steering_return_filter_initialized_) {
+    steering_return_filter_output_deg_ = previous_steer_cmd_deg;
+    steering_return_filter_initialized_ = true;
+  }
+  steering_return_filter_output_deg_ +=
+      kReturnFilterAlpha *
+      (saturated_steer_cmd_deg - steering_return_filter_output_deg_);
   AINFO << "locp steering return saturation: raw_steer_cmd_deg="
         << steer_cmd_deg
-        << " saturated_steer_cmd_deg=" << 0.0
+        << " saturated_steer_cmd_deg=" << steering_return_filter_output_deg_
+        << " rate_limited_steer_cmd_deg=" << saturated_steer_cmd_deg
+        << " filtered_steer_cmd_deg=" << steering_return_filter_output_deg_
+        << " previous_steer_cmd_deg=" << previous_steer_cmd_deg
         << " delta_timer=" << delta_timer
         << " duration=" << trajectory_duration
+        << " trajectory_return_gate_sec=" << trajectory_return_gate_sec
+        << " return_duration_sec=" << return_duration_sec
+        << " rate_limit_deg_per_s=" << rate_limit_deg_per_s
+        << " return_filter_alpha=" << kReturnFilterAlpha
+        << " return_trigger_reason=" << return_trigger_reason
+        << " moving_toward_zero=" << moving_toward_zero
+        << " last_steering_cmd_deg=" << last_steering_cmd_deg_
         << " intervention_direction="
         << (avoid_left ? "left" : "right")
         << " blocked_risk_side="
         << (blocked_on_left ? "left" : "right")
         << " blocked_side_risk=" << RiskLevelName(blocked_side_risk);
-  return 0.0;
+  return steering_return_filter_output_deg_;
 }
 
 bool LocpController::UpdateSteeringSpeedAvailability(
@@ -320,6 +476,504 @@ bool LocpController::UpdateSteeringSpeedAvailability(
   return steering_speed_available_;
 }
 
+void LocpController::ResetSteeringReturnState() {
+  last_steering_cmd_deg_ = 0.0;
+  has_last_steering_cmd_ = false;
+  steering_return_filter_output_deg_ = 0.0;
+  steering_return_filter_initialized_ = false;
+}
+
+void LocpController::ResetSteeringSoftRampOutState() {
+  steering_soft_ramp_out_active_ = false;
+  steering_soft_ramp_out_start_time_ms_ = 0.0;
+  steering_soft_ramp_out_initial_cmd_deg_ = 0.0;
+  steering_soft_ramp_out_last_cmd_deg_ = 0.0;
+  last_steering_output_valid_ = false;
+  last_steering_output_cmd_deg_ = 0.0;
+  has_last_steering_output_state_ = false;
+}
+
+bool LocpController::ApplySteeringSoftRampOut(pnc::SafetyOutput* safety) {
+  if (safety == nullptr) {
+    return false;
+  }
+
+  constexpr double kSteeringSoftRampOutDurationSec = 1.0;
+  constexpr double kSteeringSoftRampOutEpsilon = 1e-6;
+  const bool steering_output_valid =
+      safety->emergency_steering_required() && safety->steering_isvalid();
+  const bool current_steering_finite = std::isfinite(safety->steering());
+  const double current_steering_cmd_deg =
+      current_steering_finite ? safety->steering() : 0.0;
+  const bool current_steering_zero =
+      std::fabs(current_steering_cmd_deg) <= kSteeringSoftRampOutEpsilon;
+
+  if (!steering_soft_ramp_out_active_) {
+    const bool has_ramp_out_initial_cmd =
+        has_last_steering_output_state_ && last_steering_output_valid_ &&
+        std::isfinite(last_steering_output_cmd_deg_) &&
+        std::fabs(last_steering_output_cmd_deg_) > kSteeringSoftRampOutEpsilon;
+    const bool steering_cmd_dropped_to_zero = current_steering_zero;
+    const bool should_start_soft_ramp_out =
+        has_ramp_out_initial_cmd && steering_cmd_dropped_to_zero;
+
+    if (!should_start_soft_ramp_out) {
+      steering_soft_ramp_out_start_time_ms_ = 0.0;
+      steering_soft_ramp_out_initial_cmd_deg_ = 0.0;
+      steering_soft_ramp_out_last_cmd_deg_ = 0.0;
+      if (current_steering_finite) {
+        last_steering_output_valid_ = steering_output_valid;
+        last_steering_output_cmd_deg_ = current_steering_cmd_deg;
+        has_last_steering_output_state_ = true;
+      }
+      return false;
+    }
+    steering_soft_ramp_out_active_ = true;
+    steering_soft_ramp_out_start_time_ms_ = pnc::Time::NowInMilliSeconds();
+    steering_soft_ramp_out_initial_cmd_deg_ =
+        last_steering_output_cmd_deg_;
+    steering_soft_ramp_out_last_cmd_deg_ = last_steering_output_cmd_deg_;
+  }
+
+  const double elapsed_sec =
+      (pnc::Time::NowInMilliSeconds() -
+       steering_soft_ramp_out_start_time_ms_) /
+      1000.0;
+  if (elapsed_sec >= kSteeringSoftRampOutDurationSec) {
+    const double initial_cmd_deg = steering_soft_ramp_out_initial_cmd_deg_;
+    ResetSteeringSoftRampOutState();
+    safety->set_emergency_steering_required(false);
+    safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
+    safety->set_steering_isvalid(false);
+    AINFO << "locp steering soft ramp out: elapsed_sec=" << elapsed_sec
+          << " initial_cmd_deg=" << initial_cmd_deg
+          << " ramp_out_cmd_deg=" << 0.0
+          << " emergency_steering_required="
+          << safety->emergency_steering_required()
+          << " steering_isvalid=" << safety->steering_isvalid();
+    return false;
+  }
+
+  const double progress =
+      std::clamp(elapsed_sec / kSteeringSoftRampOutDurationSec, 0.0, 1.0);
+  const double target_cmd_deg =
+      steering_soft_ramp_out_initial_cmd_deg_ * (1.0 - progress);
+  const double base_steering_rate_deg_per_s =
+      std::fabs(steering_soft_ramp_out_initial_cmd_deg_) /
+      kSteeringSoftRampOutDurationSec;
+  const double soft_ramp_out_rate_factor =
+      std::max(0.0, config_.locp_steering_soft_ramp_out_rate_factor());
+  const double steering_rate_deg_per_s =
+      base_steering_rate_deg_per_s * soft_ramp_out_rate_factor;
+  const double max_delta_deg =
+      steering_rate_deg_per_s / static_cast<double>(FLAGS_safety_loop_rate);
+  const double last_cmd_deg = steering_soft_ramp_out_last_cmd_deg_;
+  const double ramp_out_cmd_deg = pnc::Clamp(
+      target_cmd_deg, last_cmd_deg - max_delta_deg,
+      last_cmd_deg + max_delta_deg);
+  safety->set_emergency_steering_required(true);
+  safety->set_steering(ramp_out_cmd_deg);
+  safety->set_steering_rate(steering_rate_deg_per_s);
+  safety->set_steering_isvalid(true);
+  steering_soft_ramp_out_last_cmd_deg_ = ramp_out_cmd_deg;
+  AINFO << "locp steering soft ramp out: elapsed_sec=" << elapsed_sec
+        << " initial_cmd_deg=" << steering_soft_ramp_out_initial_cmd_deg_
+        << " target_cmd_deg=" << target_cmd_deg
+        << " last_cmd_deg=" << last_cmd_deg
+        << " ramp_out_cmd_deg=" << ramp_out_cmd_deg
+        << " base_steering_rate_deg_per_s="
+        << base_steering_rate_deg_per_s
+        << " soft_ramp_out_rate_factor=" << soft_ramp_out_rate_factor
+        << " steering_rate_deg_per_s=" << steering_rate_deg_per_s
+        << " max_delta_deg=" << max_delta_deg
+        << " force_hold=" << 1
+        << " emergency_steering_required="
+        << safety->emergency_steering_required()
+        << " steering_isvalid=" << safety->steering_isvalid();
+  return true;
+}
+
+void LocpController::ResetSteeringOverlayState() {
+  steering_overlay_ratio_ = 0.0;
+  steering_overlay_last_time_ms_ = 0.0;
+  steering_overlay_last_delta_cmd_deg_ = 0.0;
+  steering_overlay_active_ = false;
+  main_steering_overlay_ratio_ = 1.0;
+  main_steering_overlay_start_time_ms_ = 0.0;
+  main_steering_overlay_active_ = false;
+}
+
+bool LocpController::ApplySteeringOverlayBlend(
+    pnc::SafetyOutput* safety, bool force_overlay_ramp_out) {
+  if (safety == nullptr) {
+    return false;
+  }
+
+  if (!config_.locp_steering_overlay_enabled()) {
+    ResetSteeringOverlayState();
+    return false;
+  }
+
+  constexpr double kSteeringOverlayEpsilon = 1e-6;
+  const double upstream_steering_rate_deg_per_s =
+      std::isfinite(safety->steering_rate()) ? safety->steering_rate() : 0.0;
+  const bool locp_output_valid =
+      safety->emergency_steering_required() && safety->steering_isvalid() &&
+      std::isfinite(safety->steering());
+  const double raw_locp_delta_cmd_deg =
+      locp_output_valid ? safety->steering() : 0.0;
+  const double max_overlay_delta_deg =
+      std::max(0.0, config_.locp_steering_overlay_max_delta_deg());
+  const double locp_delta_cmd_deg =
+      pnc::Clamp(raw_locp_delta_cmd_deg, -max_overlay_delta_deg,
+                 max_overlay_delta_deg);
+  const bool has_current_delta =
+      locp_output_valid &&
+      std::fabs(locp_delta_cmd_deg) > kSteeringOverlayEpsilon;
+
+  const double now_ms = pnc::Time::NowInMilliSeconds();
+  double dt_sec = 1.0 / static_cast<double>(FLAGS_safety_loop_rate);
+  if (steering_overlay_last_time_ms_ > 0.0) {
+    const double measured_dt_sec =
+        (now_ms - steering_overlay_last_time_ms_) / 1000.0;
+    if (measured_dt_sec > 0.0 && measured_dt_sec < 1.0) {
+      dt_sec = measured_dt_sec;
+    }
+  }
+  steering_overlay_last_time_ms_ = now_ms;
+
+  const char* ramp_phase = "idle";
+  if (has_current_delta) {
+    steering_overlay_last_delta_cmd_deg_ = locp_delta_cmd_deg;
+  }
+  if (has_current_delta && !force_overlay_ramp_out) {
+    steering_overlay_active_ = true;
+    const double ramp_in_sec =
+        std::max(0.0, config_.locp_steering_overlay_ramp_in_sec());
+    if (ramp_in_sec <= kSteeringOverlayEpsilon) {
+      steering_overlay_ratio_ = 1.0;
+    } else {
+      steering_overlay_ratio_ =
+          std::min(1.0, steering_overlay_ratio_ + dt_sec / ramp_in_sec);
+    }
+    ramp_phase = "ramp_in";
+  } else if (force_overlay_ramp_out || steering_overlay_active_ ||
+             steering_overlay_ratio_ > kSteeringOverlayEpsilon) {
+    const double ramp_out_sec =
+        std::max(0.0, config_.locp_steering_overlay_ramp_out_sec());
+    if (ramp_out_sec <= kSteeringOverlayEpsilon) {
+      steering_overlay_ratio_ = 0.0;
+    } else {
+      steering_overlay_ratio_ =
+          std::max(0.0, steering_overlay_ratio_ - dt_sec / ramp_out_sec);
+    }
+    ramp_phase =
+        force_overlay_ramp_out ? "ramp_out_with_soft_ramp_out" : "ramp_out";
+  } else {
+    ResetSteeringOverlayState();
+    return false;
+  }
+
+  const double main_steering_cmd_deg =
+      (local_view_.control_command &&
+       local_view_.control_command->steering_isvalid() &&
+       std::isfinite(local_view_.control_command->steering()))
+          ? local_view_.control_command->steering()
+          : 0.0;
+  const bool main_steering_valid =
+      local_view_.control_command &&
+      local_view_.control_command->steering_isvalid() &&
+      std::isfinite(local_view_.control_command->steering());
+  double main_blend_elapsed_sec = 0.0;
+  const double main_blend_duration_sec = std::max(
+      config_.active_max_base_sec() + config_.hold_duration_sec(),
+      1.0 / static_cast<double>(FLAGS_safety_loop_rate));
+  if (main_steering_overlay_active_ &&
+      main_steering_overlay_start_time_ms_ > 0.0) {
+    main_blend_elapsed_sec =
+        std::max(0.0, (now_ms - main_steering_overlay_start_time_ms_) /
+                          1000.0);
+    main_steering_overlay_ratio_ = std::clamp(
+        main_blend_elapsed_sec / main_blend_duration_sec, 0.0, 1.0);
+    if (main_steering_overlay_ratio_ >= 1.0 - kSteeringOverlayEpsilon) {
+      main_steering_overlay_ratio_ = 1.0;
+      main_steering_overlay_active_ = false;
+    }
+  } else {
+    main_steering_overlay_ratio_ = 1.0;
+  }
+  const double blended_main_steering_cmd_deg =
+      main_steering_overlay_ratio_ * main_steering_cmd_deg;
+  const double blended_delta_cmd_deg =
+      steering_overlay_ratio_ * steering_overlay_last_delta_cmd_deg_;
+  const double final_steering_cmd_deg =
+      blended_main_steering_cmd_deg + blended_delta_cmd_deg;
+
+  if (steering_overlay_ratio_ <= kSteeringOverlayEpsilon &&
+      !has_current_delta) {
+    ResetSteeringOverlayState();
+    safety->set_emergency_steering_required(false);
+    safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
+    safety->set_steering_isvalid(false);
+  } else {
+    safety->set_emergency_steering_required(true);
+    safety->set_steering(final_steering_cmd_deg);
+    safety->set_steering_rate(upstream_steering_rate_deg_per_s);
+    safety->set_steering_isvalid(true);
+  }
+
+  AINFO << "locp steering overlay blend: main_steering_cmd_deg="
+        << main_steering_cmd_deg
+        << " main_steering_valid=" << main_steering_valid
+        << " main_steering_overlay_ratio="
+        << main_steering_overlay_ratio_
+        << " main_blend_duration_sec=" << main_blend_duration_sec
+        << " main_blend_elapsed_sec=" << main_blend_elapsed_sec
+        << " blended_main_steering_cmd_deg="
+        << blended_main_steering_cmd_deg
+        << " raw_locp_delta_cmd_deg=" << raw_locp_delta_cmd_deg
+        << " locp_delta_cmd_deg=" << locp_delta_cmd_deg
+        << " overlay_last_delta_cmd_deg="
+        << steering_overlay_last_delta_cmd_deg_
+        << " steering_overlay_ratio=" << steering_overlay_ratio_
+        << " blended_delta_cmd_deg=" << blended_delta_cmd_deg
+        << " final_steering_cmd_deg=" << safety->steering()
+        << " upstream_steering_rate_deg_per_s="
+        << upstream_steering_rate_deg_per_s
+        << " ramp_phase=" << ramp_phase
+        << " force_overlay_ramp_out=" << force_overlay_ramp_out
+        << " soft_ramp_out_active=" << steering_soft_ramp_out_active_
+        << " locp_output_valid=" << locp_output_valid
+        << " dt_sec=" << dt_sec;
+  return true;
+}
+
+void LocpController::WriteLocpEnvelopeDebug(
+    pnc::SafetyOutput* safety,
+    const std::vector<EgoPredictedState>& predicted_states) const {
+  if (safety == nullptr || predicted_states.empty()) {
+    return;
+  }
+
+  auto* locp_debug = safety->mutable_locp_debug();
+  locp_debug->clear_left_swath_points();
+  locp_debug->clear_right_swath_points();
+  locp_debug->clear_fill_left_swath_points();
+  locp_debug->clear_fill_right_swath_points();
+  locp_debug->clear_overlap_points();
+  locp_debug->clear_swath_candidate_polygon_points();
+  locp_debug->clear_collision_circle5_points();
+  locp_debug->clear_polygon_forward_boundary_point();
+
+  const double lateral_offset =
+      0.5 * vehicle_width_ + config_.locp_envelope_lateral_margin_m();
+  const double half_vehicle_length = 0.5 * vehicle_length_;
+  constexpr double kMinimumFrontExtensionM = 1.0;
+  const auto& first_state = predicted_states.front();
+  const double first_cosine = std::cos(first_state.heading_rad);
+  const double first_sine = std::sin(first_state.heading_rad);
+  const double first_center_x =
+      first_state.rear_axle_x + rear_axle_to_center_ * first_cosine;
+  const double first_center_y =
+      first_state.rear_axle_y + rear_axle_to_center_ * first_sine;
+  const double start_rear_center_x =
+      first_center_x - half_vehicle_length * first_cosine;
+  const double start_rear_center_y =
+      first_center_y - half_vehicle_length * first_sine;
+
+  auto add_swath_points = [lateral_offset](
+      double center_x, double center_y, double sine, double cosine,
+      auto* left_points, auto* right_points) {
+    auto* left_point = left_points->Add();
+    left_point->set_x(center_x - lateral_offset * sine);
+    left_point->set_y(center_y + lateral_offset * cosine);
+
+    auto* right_point = right_points->Add();
+    right_point->set_x(center_x + lateral_offset * sine);
+    right_point->set_y(center_y - lateral_offset * cosine);
+  };
+
+  auto add_full_front_points = [&](const EgoPredictedState& state) {
+    const double cosine = std::cos(state.heading_rad);
+    const double sine = std::sin(state.heading_rad);
+    const double center_x =
+        state.rear_axle_x + rear_axle_to_center_ * cosine;
+    const double center_y =
+        state.rear_axle_y + rear_axle_to_center_ * sine;
+    const double front_center_x = center_x + half_vehicle_length * cosine;
+    const double front_center_y = center_y + half_vehicle_length * sine;
+    add_swath_points(front_center_x, front_center_y, sine, cosine,
+                     locp_debug->mutable_left_swath_points(),
+                     locp_debug->mutable_right_swath_points());
+    return std::pair<double, double>(front_center_x, front_center_y);
+  };
+
+  auto add_fill_front_points = [&](const EgoPredictedState& state) {
+    const double cosine = std::cos(state.heading_rad);
+    const double sine = std::sin(state.heading_rad);
+    const double center_x =
+        state.rear_axle_x + rear_axle_to_center_ * cosine;
+    const double center_y =
+        state.rear_axle_y + rear_axle_to_center_ * sine;
+    const double front_center_x = center_x + half_vehicle_length * cosine;
+    const double front_center_y = center_y + half_vehicle_length * sine;
+    add_swath_points(front_center_x, front_center_y, sine, cosine,
+                     locp_debug->mutable_fill_left_swath_points(),
+                     locp_debug->mutable_fill_right_swath_points());
+    return std::pair<double, double>(front_center_x, front_center_y);
+  };
+
+  add_swath_points(start_rear_center_x, start_rear_center_y,
+                   first_sine, first_cosine,
+                   locp_debug->mutable_left_swath_points(),
+                   locp_debug->mutable_right_swath_points());
+
+  double last_full_front_center_x = start_rear_center_x;
+  double last_full_front_center_y = start_rear_center_y;
+  for (const auto& state : predicted_states) {
+    const auto front_center = add_full_front_points(state);
+    last_full_front_center_x = front_center.first;
+    last_full_front_center_y = front_center.second;
+  }
+
+  const double minimum_swath_length_m =
+      vehicle_length_ + kMinimumFrontExtensionM;
+  const double current_full_swath_length_m =
+      (last_full_front_center_x - start_rear_center_x) * first_cosine +
+      (last_full_front_center_y - start_rear_center_y) * first_sine;
+  if (current_full_swath_length_m < minimum_swath_length_m) {
+    const double extended_front_center_x =
+        start_rear_center_x + minimum_swath_length_m * first_cosine;
+    const double extended_front_center_y =
+        start_rear_center_y + minimum_swath_length_m * first_sine;
+    add_swath_points(extended_front_center_x, extended_front_center_y,
+                     first_sine, first_cosine,
+                     locp_debug->mutable_left_swath_points(),
+                     locp_debug->mutable_right_swath_points());
+  }
+
+  const double ttc_threshold_sec = collision_ttc_threshold_sec_;
+  add_fill_front_points(first_state);
+  bool added_ttc_terminal = first_state.relative_time_sec >= ttc_threshold_sec;
+  for (size_t index = 1; index < predicted_states.size(); ++index) {
+    const auto& previous = predicted_states[index - 1];
+    const auto& current = predicted_states[index];
+    if (current.relative_time_sec < ttc_threshold_sec) {
+      add_fill_front_points(current);
+      continue;
+    }
+
+    EgoPredictedState terminal_state = current;
+    const double time_span = current.relative_time_sec - previous.relative_time_sec;
+    if (time_span > 1e-6 && previous.relative_time_sec < ttc_threshold_sec) {
+      const double ratio =
+          (ttc_threshold_sec - previous.relative_time_sec) / time_span;
+      terminal_state.relative_time_sec = ttc_threshold_sec;
+      terminal_state.rear_axle_x =
+          previous.rear_axle_x + ratio * (current.rear_axle_x - previous.rear_axle_x);
+      terminal_state.rear_axle_y =
+          previous.rear_axle_y + ratio * (current.rear_axle_y - previous.rear_axle_y);
+      terminal_state.heading_rad = pnc::NormalizeAngle(
+          previous.heading_rad + ratio * pnc::NormalizeAngle(
+              current.heading_rad - previous.heading_rad));
+    }
+    add_fill_front_points(terminal_state);
+    added_ttc_terminal = true;
+    break;
+  }
+  if (!added_ttc_terminal && predicted_states.size() > 1U) {
+    add_fill_front_points(predicted_states.back());
+  }
+
+  const auto& fill_left_points = locp_debug->fill_left_swath_points();
+  const double fill_end_x = fill_left_points.empty()
+                                ? start_rear_center_x
+                                : fill_left_points.Get(fill_left_points.size() - 1).x();
+  const double fill_end_y = fill_left_points.empty()
+                                ? start_rear_center_y
+                                : fill_left_points.Get(fill_left_points.size() - 1).y();
+  const double minimum_fill_front_x =
+      first_center_x + (half_vehicle_length + kMinimumFrontExtensionM) * first_cosine;
+  const double minimum_fill_front_y =
+      first_center_y + (half_vehicle_length + kMinimumFrontExtensionM) * first_sine;
+  const double fill_length_from_rear_m =
+      (fill_end_x - start_rear_center_x) * first_cosine +
+      (fill_end_y - start_rear_center_y) * first_sine;
+  if (fill_length_from_rear_m < minimum_swath_length_m) {
+    add_swath_points(minimum_fill_front_x, minimum_fill_front_y,
+                     first_sine, first_cosine,
+                     locp_debug->mutable_fill_left_swath_points(),
+                     locp_debug->mutable_fill_right_swath_points());
+  }
+
+  locp_debug->set_envelope_valid(
+      locp_debug->left_swath_points_size() >= 2 &&
+      locp_debug->right_swath_points_size() >= 2);
+  locp_debug->set_fill_valid(
+      locp_debug->fill_left_swath_points_size() >= 2 &&
+      locp_debug->fill_right_swath_points_size() >= 2);
+}
+
+void LocpController::WriteLocpDebug(
+    pnc::SafetyOutput* safety, const LocpDebugData& data) const {
+  auto* debug = safety->mutable_safety_control_debug();
+  int direction_code = 0;
+  if (output_.intervention_direction > 0.0) {
+    direction_code = 1;
+  } else if (output_.intervention_direction < 0.0) {
+    direction_code = 2;
+  }
+  const int legacy5 =
+      data.zero_reason_code * 10000 + static_cast<int>(output_.state) * 1000 +
+      static_cast<int>(data.safety_level) * 10 + direction_code;
+  const int lat_bucket = static_cast<int>(std::round(
+      (pnc::Clamp(data.lat_dist, -9.99, 9.99) + 10.0) * 100.0));
+  const int speed_bucket = static_cast<int>(
+      std::round(pnc::Clamp(data.vehicle_speed_kph, 0.0, 99.0) * 10.0));
+  const long long packed_reserved_10 =
+      static_cast<long long>(lat_bucket) * 100000000LL +
+      static_cast<long long>(speed_bucket) * 100000LL + legacy5;
+
+  // Keep delta timer readable to legacy tools while encoding curvature in
+  // lower decimal digits: 1 ms timer and 1e-6 1/m curvature resolution.
+  const long long delta_ms = static_cast<long long>(std::llround(
+      pnc::Clamp(data.delta_timer, 0.0, 3.0) * 1000.0));
+  const long long curvature_code = static_cast<long long>(std::llround(
+      pnc::Clamp(data.curvature_output.curvature_1pm, -1.0, 1.0) *
+      1000000.0)) + 1000000LL;
+  const double encoded_timer_curvature =
+      static_cast<double>(delta_ms) / 1000.0 +
+      static_cast<double>(curvature_code) / 10000000000.0;
+
+  if (FLAGS_enable_locp_curvature_calibration_debug) {
+    debug->set_reserved_1(data.predicted_ttc_sec);
+    debug->set_reserved_2(data.curvature_output.curvature_1pm);
+    debug->set_reserved_3(data.ego_speed_mps);
+    debug->set_reserved_4(data.localization_x);
+    debug->set_reserved_5(data.localization_y);
+    debug->set_reserved_6(data.localization_heading);
+    debug->set_reserved_7(data.steering_angle_deg);
+    debug->set_reserved_8(data.yaw_rate_rad_per_s);
+    debug->set_reserved_9(data.curvature_output.steering_curvature_1pm);
+    debug->set_reserved_10(
+        data.curvature_output.filtered_yaw_rate_curvature_1pm);
+    return;
+  }
+
+  debug->set_reserved_1(data.predicted_ttc_sec);
+  debug->set_reserved_2(encoded_timer_curvature);
+  debug->set_reserved_3(data.y_local);
+  debug->set_reserved_4(data.steering_angle_deg);
+  debug->set_reserved_5(data.yaw_rate_rad_per_s);
+  debug->set_reserved_6(data.ay_ref);
+  debug->set_reserved_7(data.ego_lateral_acceleration);
+  debug->set_reserved_8(data.target_obstacle_x);
+  debug->set_reserved_9(data.target_obstacle_y);
+  debug->set_reserved_10(static_cast<double>(packed_reserved_10));
+}
+
 void LocpController::ResetTrajectoryState() {
   timer_ = 0.0;
   exe_start_time_ = 0.0;
@@ -331,24 +985,42 @@ void LocpController::ResetTrajectoryState() {
   trajectory_tracking_y_local_ = 0.0;
   trajectory_tracking_heading_local_ = 0.0;
   trajectory_tracking_last_time_ms_ = 0.0;
+  ResetSteeringReturnState();
   cascade_pid_.Reset();
 }
 
 bool LocpController::Process(const LocalView& local_view,
                              pnc::SafetyOutput* const safety) {
-  if (!config_.enable_locp_function()) {
-    AINFO << "skip LocpController by config.";
-    return true;
-  }
-
   local_view_ = local_view;
   AINFO << "locp_sequence number: " << safety->header().sequence_num();
   
-  // Update lane manager with current sensor data
-  locp_lane_manager_.Update(local_view_);
+  LocpDebugData debug_data;
+  debug_data.predicted_ttc_sec = no_collision_ttc_sec_;
   
-  auto locp_safety_level = pnc::SafetyOutput::NO_RISK;
+  // Update lane manager with current sensor data.
+  // In platoon following mode, lane centerlines are not used;
+  // only hard boundaries (curb/guardrail/solid) are kept as safety limits.
+  const bool is_platoon_following =
+      local_view_.platoon_state &&
+      local_view_.platoon_state->state() ==
+          pnc::PlatoonState::FOLLOW_PLATOONING;
+  if (is_platoon_following) {
+    locp_lane_manager_.UpdateRoadBoundaryOnly(local_view_);
+    AINFO << "locp lane manager: platoon following mode, "
+             "using road boundaries only";
+  } else {
+  locp_lane_manager_.Update(local_view_);
+  }
+  
   const auto current_localize_pose = pnc::TruckStateProvider::localize_pose();
+
+  if (!local_view_.chassis_info || !local_view_.localization) {
+    AERROR << "locp missing chassis_info or localization";
+    safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
+    WriteLocpDebug(safety, debug_data);
+    return true;
+  }
+
   const double steer =
       local_view_.chassis_info->steer_info().steer_angle_actual();
   const double ego_yaw_rate = local_view_.localization->angular_velocity().z();
@@ -356,6 +1028,44 @@ bool LocpController::Process(const LocalView& local_view,
       local_view_.localization->linear_acceleration().y();
   const double ego_lateral_speed =
       local_view_.localization->linear_velocity().y();
+  constexpr double kRadiansToDegrees = 57.29577951308232;
+  const double curvature_speed_mps =
+      std::fabs(pnc::TruckStateProvider::speed());
+  EgoCurvatureEstimatorInput curvature_input;
+  curvature_input.steering_angle_deg = steer * kRadiansToDegrees;
+  curvature_input.yaw_rate_rad_per_s = ego_yaw_rate;
+  curvature_input.speed_mps = curvature_speed_mps;
+
+  debug_data.steering_angle_deg = curvature_input.steering_angle_deg;
+  debug_data.yaw_rate_rad_per_s = curvature_input.yaw_rate_rad_per_s;
+  debug_data.ego_speed_mps = curvature_speed_mps;
+  debug_data.vehicle_speed_kph = curvature_speed_mps * 3.6;
+  debug_data.localization_x = current_localize_pose.x;
+  debug_data.localization_y = current_localize_pose.y;
+  debug_data.localization_heading = current_localize_pose.heading;
+  debug_data.ego_lateral_acceleration = ego_lateral_acceleration;
+  debug_data.curvature_output = ego_curvature_estimator_.Update(curvature_input);
+  if (FLAGS_locp_debug_mode) {
+    std::vector<EgoPredictedState> predicted_states;
+    if (debug_data.curvature_output.Valid()) {
+      EgoMotionPredictionInput prediction_input;
+      prediction_input.speed_mps = curvature_speed_mps;
+      prediction_input.yaw_rate_rad_per_s = ego_yaw_rate;
+      prediction_input.curvature_1pm =
+          debug_data.curvature_output.curvature_1pm;
+      prediction_input.curvature_rate_1pmps =
+          debug_data.curvature_output.curvature_rate_1pmps;
+      predicted_states = ego_motion_predictor_.Predict(prediction_input);
+    }
+    WriteLocpEnvelopeDebug(safety, predicted_states);
+  }
+  auto& locp_safety_level = debug_data.safety_level;
+
+  if (!config_.enable_locp_function()) {
+    AINFO << "skip LocpController by config.";
+    WriteLocpDebug(safety, debug_data);
+    return true;
+  }
   AINFO << "steer angle : " << steer * 57.3 << " degree";
   AINFO << "ego speed : " << pnc::TruckStateProvider::speed() * 3.6 << " kph";
   AINFO << "ego yaw rate : " << ego_yaw_rate;
@@ -364,10 +1074,17 @@ bool LocpController::Process(const LocalView& local_view,
   AINFO << "ego lateral acceleration : " << ego_lateral_acceleration;
   AINFO << "ego lateral speed : " << ego_lateral_speed;
 
+  if (!local_view_.occ_detection) {
+    AERROR << "occ detection is nullptr!";
+    safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
+    WriteLocpDebug(safety, debug_data);
+    return true;
+  }
   if (!local_view_.occ_detection->has_header()) {
     AERROR << "occ polygen is not ready!";
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     if (!FLAGS_locp_test) {
+      WriteLocpDebug(safety, debug_data);
       return true;
     }
   }
@@ -415,6 +1132,24 @@ bool LocpController::Process(const LocalView& local_view,
   const double kCycle5RadiusSquared = (kCycle5Radius + kEgoDistanceInLoop) *
                                       (kCycle5Radius + kEgoDistanceInLoop);
 
+  if (FLAGS_locp_debug_mode) {
+    constexpr int kCollisionCirclePointCount = 20;
+    constexpr double kTwoPi = 6.28318530717958647692;
+    const double kCycle5EffectiveRadius =
+        kCycle5Radius + kEgoDistanceInLoop;
+    for (int index = 0; index < kCollisionCirclePointCount; ++index) {
+      const double theta =
+          kTwoPi * static_cast<double>(index) /
+          static_cast<double>(kCollisionCirclePointCount);
+      auto* circle_point =
+          safety->mutable_locp_debug()->add_collision_circle5_points();
+      circle_point->set_x(kCycle5CenterX +
+                          kCycle5EffectiveRadius * std::cos(theta));
+      circle_point->set_y(kCycle5CenterY +
+                          kCycle5EffectiveRadius * std::sin(theta));
+    }
+  }
+
   const auto is_colliding_with_cycle1 =
       [kCycle1CenterX, kCycle1CenterY, kCycle1RadiusSquared](double point_x,
                                                              double point_y) {
@@ -456,22 +1191,88 @@ bool LocpController::Process(const LocalView& local_view,
         return is_colliding_with_cycle4(point_x, point_y) ||
                is_colliding_with_cycle5(point_x, point_y);
       };
+  const auto is_colliding_with_all =
+      [is_colliding_with_cycle1, is_colliding_with_cycle2,
+       is_colliding_with_cycle3, is_colliding_with_cycle4,
+       is_colliding_with_cycle5](double point_x, double point_y) {
+        return is_colliding_with_cycle1(point_x, point_y) ||
+               is_colliding_with_cycle2(point_x, point_y) ||
+               is_colliding_with_cycle3(point_x, point_y) ||
+               is_colliding_with_cycle4(point_x, point_y) ||
+               is_colliding_with_cycle5(point_x, point_y);
+      };
 
-  const double kLateralBoundary = 4.0;
+  const double kLateralBoundary = 6.0;
+  double lead_vehicle_distance_m = 10.0;
+  if (local_view_.lead_vehicles) {
+    for (const auto& lead_vehicle :
+         local_view_.lead_vehicles->lead_vehicles()) {
+      if (!lead_vehicle.has_position()) {
+        continue;
+      }
+      const double lead_x = lead_vehicle.position().x();
+      const double lead_y = lead_vehicle.position().y();
+      if (!std::isfinite(lead_x) || !std::isfinite(lead_y) ||
+          lead_x <= 0.0) {
+        continue;
+      }
+      const double lead_manhattan_distance =
+          std::fabs(lead_x) + std::fabs(lead_y);
+      lead_vehicle_distance_m =
+          std::min(lead_vehicle_distance_m, lead_manhattan_distance);
+    }
+  }
+  const double polygon_center_forward_boundary_m =
+      std::max(std::max(kEgoSpeed * 1.2 + vehicle_length_, 10.0), lead_vehicle_distance_m - 1.0);
+  const double polygon_center_rear_boundary_m =
+      rear_axle_to_center_ - 0.5 * vehicle_length_;
+  AINFO << "locp polygon center boundary: rear="
+        << polygon_center_rear_boundary_m
+        << " forward=" << polygon_center_forward_boundary_m
+        << " lead_vehicle_distance_m=" << lead_vehicle_distance_m;
+  if (FLAGS_locp_debug_mode) {
+    auto* forward_boundary_point =
+        safety->mutable_locp_debug()->mutable_polygon_forward_boundary_point();
+    forward_boundary_point->set_x(polygon_center_forward_boundary_m);
+    forward_boundary_point->set_y(0.0);
+  }
   auto occ_polygons = local_view_.occ_detection->polygons();
+  std::vector<EgoEnvelopeOccPolygon> envelope_candidate_polygons;
   if (occ_polygons.empty()) {
     AINFO << "No OCC detection in road.";
   } else {
     for (const auto& occ_polygon : occ_polygons) {
+      const auto& polygon_points = occ_polygon.points();
+      double polygon_center_x = 0.0;
+      double polygon_center_y = 0.0;
+      for (const auto& occ_point : polygon_points) {
+        polygon_center_x += occ_point.x();
+        polygon_center_y += occ_point.y();
+      }
+      if (!polygon_points.empty()) {
+        const double inv_polygon_point_size =
+            1.0 / static_cast<double>(polygon_points.size());
+        polygon_center_x *= inv_polygon_point_size;
+        polygon_center_y *= inv_polygon_point_size;
+      }
+      if (polygon_points.empty() ||
+          polygon_center_x > polygon_center_forward_boundary_m ||
+          polygon_center_x < polygon_center_rear_boundary_m ||
+          std::fabs(polygon_center_y) > kLateralBoundary) {
+        continue;
+      }
+
+      EgoEnvelopeOccPolygon envelope_polygon{};
       for (const auto& occ_point : occ_polygon.points()) {
         const double point_x = occ_point.x();
         const double point_y = occ_point.y();
 
-        if (point_x > 10.0 || point_x < 0.0 ||
-            std::fabs(point_y) > kLateralBoundary) {
-          continue;
-        }
-        if (!is_colliding_with_front(point_x, point_y)) {
+        // Point-level: add all points to the envelope polygon for
+        // trajectory collision prediction, but only update the
+        // nearest obstacle distance from points within the 5-circle
+        // model (near-field risk assessment).
+        envelope_polygon.points.emplace_back(point_x, point_y);
+        if (!is_colliding_with_all(point_x, point_y)) {
           continue;
         }
 
@@ -489,8 +1290,27 @@ bool LocpController::Process(const LocalView& local_view,
 
         AINFO << "cycle4 collision point x: " << point_x << " y: " << point_y;
       }
+      if (envelope_polygon.points.size() > 2U) {
+        envelope_candidate_polygons.push_back(std::move(envelope_polygon));
     }
   }
+  }
+  if (FLAGS_locp_debug_mode) {
+    int swath_candidate_polygon_debug_points = 0;
+    for (const auto& envelope_polygon : envelope_candidate_polygons) {
+      for (const auto& polygon_point : envelope_polygon.points) {
+        auto* debug_point =
+            safety->mutable_locp_debug()->add_swath_candidate_polygon_points();
+        debug_point->set_x(polygon_point.x());
+        debug_point->set_y(polygon_point.y());
+        ++swath_candidate_polygon_debug_points;
+      }
+    }
+    AINFO << "locp swath candidate polygon debug points: polygons="
+          << envelope_candidate_polygons.size()
+          << " points=" << swath_candidate_polygon_debug_points;
+  }
+
 
   AINFO << "occ summary: left(lat=" << left_occ_lat_distance_
          << ", lon=" << left_occ_lon_distance_ << ") right(lat="
@@ -509,6 +1329,7 @@ bool LocpController::Process(const LocalView& local_view,
   input_.lat_ttc = 5.0;
   input_.right_lat_ttc = 5.0;
   input_.right_lat_dist = right_occ_lat_distance_;
+  input_.triggered_by_trajectory_collision = false;
 
   const auto evaluate_lat_risk = [this](double lateral_clearance) {
     if (lateral_clearance < config_.immient_lat_dis()) {
@@ -551,6 +1372,10 @@ bool LocpController::Process(const LocalView& local_view,
       dominant_left_side ? left_occ_lon_distance_ : right_occ_lon_distance_;
   const double target_obstacle_y =
       dominant_left_side ? left_occ_lat_distance_ : right_occ_lat_distance_;
+  debug_data.target_obstacle_x = target_obstacle_x;
+  debug_data.target_obstacle_y = target_obstacle_y;
+  debug_data.vehicle_speed_kph = input_.v_kph;
+  debug_data.lat_dist = input_.lat_dist;
 
   if (left_risk == safety::RiskLevel::IMMINENT &&
       right_risk == safety::RiskLevel::IMMINENT) {
@@ -560,6 +1385,70 @@ bool LocpController::Process(const LocalView& local_view,
   } else {
     input_.risk = (left_risk > right_risk) ? left_risk : right_risk;
   }
+
+  EgoEnvelopeCollisionResult envelope_collision;
+  if (ego_envelope_collision_enabled_ &&
+      !envelope_candidate_polygons.empty() &&
+      debug_data.curvature_output.Valid()) {
+    EgoMotionPredictionInput prediction_input;
+    prediction_input.speed_mps = curvature_speed_mps;
+    prediction_input.yaw_rate_rad_per_s = ego_yaw_rate;
+    prediction_input.curvature_1pm =
+        debug_data.curvature_output.curvature_1pm;
+    prediction_input.curvature_rate_1pmps =
+        debug_data.curvature_output.curvature_rate_1pmps;
+    const auto predicted_states =
+        ego_motion_predictor_.Predict(prediction_input);
+    envelope_collision = ego_envelope_collision_checker_.Check(
+        predicted_states, envelope_candidate_polygons);
+  }
+  if (envelope_collision.collision &&
+      envelope_collision.ttc_sec <= collision_ttc_threshold_sec_) {
+    const bool collision_on_left =
+        envelope_collision.side == CollisionSide::kLeft;
+    const double minimum_signed_lateral_distance =
+        vehicle_width_ * 0.5 + 0.01;
+    const double collision_lateral_magnitude =
+        std::max(std::fabs(envelope_collision
+                               .collision_lateral_distance_to_trajectory_m),
+                 minimum_signed_lateral_distance);
+    input_.risk = safety::RiskLevel::IMMINENT;
+    input_.lat_dist =
+        collision_on_left ? collision_lateral_magnitude
+                          : -collision_lateral_magnitude;
+    input_.lat_ttc = envelope_collision.ttc_sec;
+    input_.right_lat_ttc =
+        collision_on_left ? no_collision_ttc_sec_
+                          : envelope_collision.ttc_sec;
+    input_.right_lat_dist =
+        collision_on_left ? right_occ_lat_distance_ : input_.lat_dist;
+    input_.triggered_by_trajectory_collision = true;
+    debug_data.target_obstacle_x = envelope_collision.collision_x;
+    debug_data.target_obstacle_y = envelope_collision.collision_y;
+    debug_data.lat_dist = input_.lat_dist;
+    debug_data.predicted_ttc_sec = envelope_collision.ttc_sec;
+    if (FLAGS_locp_debug_mode) {
+      auto* overlap_point = safety->mutable_locp_debug()->add_overlap_points();
+      overlap_point->set_x(envelope_collision.collision_x);
+      overlap_point->set_y(envelope_collision.collision_y);
+    }
+  }
+  AINFO << "locp envelope collision: enabled="
+        << ego_envelope_collision_enabled_
+        << " candidate_polygons=" << envelope_candidate_polygons.size()
+        << " collision=" << envelope_collision.collision
+        << " ttc_sec=" << debug_data.predicted_ttc_sec
+        << " side=" << static_cast<int>(envelope_collision.side)
+        << " polygon_index="
+        << envelope_collision.collision_polygon_index
+        << " collision_x=" << envelope_collision.collision_x
+        << " collision_y=" << envelope_collision.collision_y
+        << " collision_lateral_distance_to_trajectory_m="
+        << envelope_collision.collision_lateral_distance_to_trajectory_m
+        << " triggered_by_trajectory_collision="
+        << input_.triggered_by_trajectory_collision
+        << " minimum_clearance_m="
+        << envelope_collision.minimum_clearance_m;
 
   AINFO << "locp lateral summary: ego_speed_kph=" << input_.v_kph
         << " left_clearance=" << left_lateral_clearance
@@ -580,8 +1469,12 @@ bool LocpController::Process(const LocalView& local_view,
   state_machine_.Update(input_, output_);
 
   // Run LTCP (rear lateral obstacle) manager and log its output for future use.
+  if (local_view_.safety_related_obstacles) {
   ltcp_manager_.Update(*local_view_.safety_related_obstacles);
   ltcp_output_ = ltcp_manager_.output();
+  } else {
+    ltcp_output_ = LtcpOutput{};
+  }
   const bool ltcp_bilateral_suppress =
       (ltcp_output_.state == LtcpState::BILATERAL_ACTIVE) ||
       ltcp_output_.both_sides_active;
@@ -636,9 +1529,14 @@ bool LocpController::Process(const LocalView& local_view,
       last_state_ != LocpState::ACTIVE && output_.state == LocpState::ACTIVE;
   if (entering_active) {
     steering_intervention_allowed_ = steering_speed_available;
+    main_steering_overlay_ratio_ = 0.0;
+    main_steering_overlay_start_time_ms_ = pnc::Time::NowInMilliSeconds();
+    main_steering_overlay_active_ = true;
     AINFO << "locp steering speed gate at ACTIVE entry: allowed="
           << steering_intervention_allowed_ << " vehicle_speed_kph="
-          << input_.v_kph;
+          << input_.v_kph
+          << " main_steering_overlay_start_time_ms="
+          << main_steering_overlay_start_time_ms_;
   } else if (output_.state == LocpState::ACTIVE &&
              steering_intervention_allowed_ &&
              !steering_speed_available) {
@@ -682,15 +1580,15 @@ bool LocpController::Process(const LocalView& local_view,
   const bool active_steering_control =
       active_locp_control && steering_intervention_allowed_;
   double debug_desired_d = 0.0;
-  double debug_delta_timer = 0.0;
+  double& debug_delta_timer = debug_data.delta_timer;
   double debug_duration = 0.0;
-  double debug_y_ref = 0.0;
-  double debug_ay_ref = 0.0;
-  double debug_y_local = 0.0;
+  double& debug_y_ref = debug_data.y_ref;
+  double& debug_ay_ref = debug_data.ay_ref;
+  double& debug_y_local = debug_data.y_local;
   double debug_heading_local = 0.0;
   double debug_pre_clamp_deg = 0.0;
   double debug_post_clamp_deg = 0.0;
-  int zero_reason_code = 9;
+  int& zero_reason_code = debug_data.zero_reason_code;
 
   if (active_locp_control || (turn_light && FLAGS_locp_test)) {
     const double y0 = 0.0;
@@ -708,12 +1606,16 @@ bool LocpController::Process(const LocalView& local_view,
     const auto& v_kph = input_.v_kph;
     const auto& lane_bounds = locp_lane_manager_.trajectory_bounds();
     const bool boundary_valid = lane_bounds.valid && !lane_bounds.disable_limit;
+    const double fallback_offset = std::isfinite(config_.max_offset_no_boundary()) &&
+        config_.max_offset_no_boundary() > 0.0
+        ? config_.max_offset_no_boundary() : 0.35;
     const double max_left_allowed =
-      boundary_valid ? lane_bounds.max_left_allowed_m : 0.35;
+      boundary_valid ? lane_bounds.max_left_allowed_m : fallback_offset;
     const double max_right_allowed =
-      boundary_valid ? lane_bounds.max_right_allowed_m : 0.35;
+      boundary_valid ? lane_bounds.max_right_allowed_m : fallback_offset;
     if (lane_bounds.disable_limit) {
-      AINFO << "locp trajectory bounds disabled: all lane center c0 are far from ego";
+      AINFO << "locp trajectory bounds disabled: "
+               "no valid lane/boundary constraints available";
     }
     AINFO << "locp planner bounds: boundary_valid=" << boundary_valid
         << " max_left_allowed=" << max_left_allowed
@@ -726,6 +1628,7 @@ bool LocpController::Process(const LocalView& local_view,
               y0, vy0, ay0, desired_d, v_kph, boundary_valid, max_left_allowed,
               max_right_allowed)) {
         AERROR << "quintic_polynomial_planner failed ! ";
+        WriteLocpDebug(safety, debug_data);
         return false;
       }
 
@@ -855,6 +1758,8 @@ bool LocpController::Process(const LocalView& local_view,
       steer_cmd_deg = pnc::Clamp(steer_cmd_deg,
                                  -config_.steering_rate() * 0.5,
                                  config_.steering_rate() * 0.5);
+      last_steering_cmd_deg_ = steer_cmd_deg;
+      has_last_steering_cmd_ = true;
       debug_post_clamp_deg = steer_cmd_deg;
       if (std::fabs(steer_cmd_deg) > 1e-6) {
         zero_reason_code = 0;
@@ -927,84 +1832,47 @@ bool LocpController::Process(const LocalView& local_view,
     safety->set_steering_isvalid(false);
   }
 
+  ApplySteeringSoftRampOut(safety);
   debug_post_clamp_deg = safety->steering();
 
-  auto* locp_debug = safety->mutable_safety_control_debug();
-  // reserved_10 decode (three-stage):
-  // Highest digits (lat_bucket): value / 100000000
-  //   latBucket (1..1999 for valid inputs: range [-9.99, +9.99] with 0.01m precision)
-  //   lat_dist = latBucket / 100.0 - 10.0
-  // Middle 3 digits (v_kph_bucket): (value / 100000) % 1000
-  //   v_kph bucket in 0.1kph: range [0, 990] from clamp(v_kph, 0.0, 99.0)
-  //   v_kph = v_kph_bucket / 10.0
-  // Low 5 digits (legacy5): value % 100000
-  //   reason = legacy5 / 10000
-  //   state = (legacy5 % 10000) / 1000
-  //   level = (legacy5 % 1000) / 10
-  //   dirCode = legacy5 % 10 (0=neutral, 1=left, 2=right)
-  int planner_dir_code = 0;
-  if (output_.intervention_direction > 0.0) {
-    planner_dir_code = 1;
-  } else if (output_.intervention_direction < 0.0) {
-    planner_dir_code = 2;
-  }
-  const int locp_state_code = static_cast<int>(output_.state);
-
-  locp_debug->set_reserved_1(debug_y_ref);
-  locp_debug->set_reserved_2(debug_delta_timer);
-  locp_debug->set_reserved_3(debug_y_local);
-  locp_debug->set_reserved_4(steer * 57.3);
-  locp_debug->set_reserved_5(ego_yaw_rate);
-  locp_debug->set_reserved_6(debug_ay_ref);
-  locp_debug->set_reserved_7(ego_lateral_acceleration);
-  locp_debug->set_reserved_8(target_obstacle_x);
-  locp_debug->set_reserved_9(target_obstacle_y);
-
-  // Pack legacy fields (reason, state, level, direction)
-  const int legacy5 = zero_reason_code * 10000 + locp_state_code * 1000 +
-                      static_cast<int>(locp_safety_level) * 10 +
-                      planner_dir_code;
-
-  // Encode lat_dist in high digits: clamp to [-9.99, 9.99] with 0.01m precision
-  const double clamped_lat_dist =
-      std::max(-9.99, std::min(9.99, input_.lat_dist));
-  const int lat_bucket = static_cast<int>(
-      std::round((clamped_lat_dist + 10.0) * 100.0));
-    const double clamped_v_kph = std::max(0.0, std::min(99.0, input_.v_kph));
-    const int v_kph_bucket =
-      static_cast<int>(std::round(clamped_v_kph * 10.0));
-    const long long packed_reserved_10 =
-      static_cast<long long>(lat_bucket) * 100000000LL +
-      static_cast<long long>(v_kph_bucket) * 100000LL + legacy5;
-
-  locp_debug->set_reserved_10(static_cast<double>(packed_reserved_10));
-
-  // ADEBUG << "locp reserved_10 packing: lat_dist=" << input_.lat_dist
-  //        << " clamped=" << clamped_lat_dist
-    //        << " v_kph=" << input_.v_kph
-    //        << " v_kph_clamped=" << clamped_v_kph
-  //        << " lat_bucket=" << lat_bucket
-    //        << " v_kph_bucket=" << v_kph_bucket
-  //        << " legacy5=" << legacy5
-  //        << " packed=" << packed_reserved_10;
+  debug_data.vehicle_speed_kph = input_.v_kph;
+  debug_data.lat_dist = input_.lat_dist;
+  WriteLocpDebug(safety, debug_data);
 
   AINFO << "locp steering command: steer_cmd_deg=" << safety->steering();
   AINFO << "locp risk_level: " << locp_safety_level
         << " ,emergency_steering_required: "
         << safety->emergency_steering_required();
   // ltcp_steering_suppress == true 
+  const bool suppress_steering_by_ltcp =
+      ltcp_steering_suppress && !steering_soft_ramp_out_active_;
+  if (suppress_steering_by_ltcp) {
+    ResetSteeringReturnState();
+    ResetSteeringSoftRampOutState();
+    ResetSteeringOverlayState();
+  }
   safety->set_emergency_steering_required(
-      safety->emergency_steering_required() && !ltcp_steering_suppress);
+      safety->emergency_steering_required() && !suppress_steering_by_ltcp);
    AINFO << "locp final emergency_steering_required after ltcp check: "
          << safety->emergency_steering_required();
   safety->set_steering(
-      ltcp_steering_suppress ? 0.0 : safety->steering());
-  safety->set_steering_isvalid(safety->steering_isvalid() && !ltcp_steering_suppress);
+      suppress_steering_by_ltcp ? 0.0 : safety->steering());
+  if (suppress_steering_by_ltcp) {
+    safety->set_steering_rate(0.0);
+  }
+  safety->set_steering_isvalid(safety->steering_isvalid() && !suppress_steering_by_ltcp);
    AINFO << "locp final emergency_steering_required after ltcp check: "
          << safety->emergency_steering_required();       
   if (FLAGS_allow_steering == false) {
+    ResetSteeringReturnState();
+    ResetSteeringSoftRampOutState();
+    ResetSteeringOverlayState();
+    safety->set_emergency_steering_required(false);
     safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
     safety->set_steering_isvalid(false);
+  } else {
+    ApplySteeringOverlayBlend(safety, steering_soft_ramp_out_active_);
   }
   return true;
 }
@@ -1021,6 +1889,8 @@ void LocpController::Reset() {
   steering_speed_available_ = false;
   steering_intervention_allowed_ = false;
   last_state_ = LocpState::OFF;
+  ResetSteeringSoftRampOutState();
+  ResetSteeringOverlayState();
   ResetTrajectoryState();
 }
 

@@ -636,6 +636,7 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
     }
   }
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
+  debug_l_convergence_rate_ = l_convergence_rate;
   return l_convergence_rate;
 }
 
@@ -794,6 +795,7 @@ bool TruckModelOptimizer::InitLocalVirables(
   planning_end_s_ = boundary_end_s_;
   cost_ = std::numeric_limits<double>::infinity();
   status_ = false;
+  ocp_debug_snapshot_.valid = false;
   boundary_label_ = boundary->label();
   ADEBUG << "boundary_start_s_: " << boundary_start_s_;
   ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
@@ -801,6 +803,40 @@ bool TruckModelOptimizer::InitLocalVirables(
   ADEBUG << "planning_end_s_: " << planning_end_s_;
   CalculatePathBoundClear();
   return true;
+}
+
+void TruckModelOptimizer::CaptureOcpDebugSnapshot(
+    const bool trailer, const double l_rate, const double ratio_com,
+    const int constraint_mode, const bool lane_change_right_turn,
+    const int right_turn_index) {
+  ocp_debug_snapshot_.valid = true;
+  ocp_debug_snapshot_.trailer = trailer;
+  ocp_debug_snapshot_.boundary = boundary_label_;
+  ocp_debug_snapshot_.init_l = init_state_(0);
+  ocp_debug_snapshot_.init_theta = init_state_(1);
+  ocp_debug_snapshot_.init_kappa = init_state_(trailer ? 3 : 2);
+  ocp_debug_snapshot_.init_beta = trailer ? init_state_(2) : 0.0;
+  ocp_debug_snapshot_.weights = weights_;
+  ocp_debug_snapshot_.l_rate = l_rate;
+  ocp_debug_snapshot_.replan_scale = replan_delacy_scale_;
+  ocp_debug_snapshot_.lane_change_scale = lane_change_l_weight_scale_;
+  ocp_debug_snapshot_.lane_follow_scale = lane_follow_l_weight_scale_;
+  ocp_debug_snapshot_.target_gap_scale = target_gap_scale_;
+  ocp_debug_snapshot_.ratio_com = ratio_com;
+  ocp_debug_snapshot_.has_pass_through_target = has_pass_through_target_;
+  ocp_debug_snapshot_.pass_through_target_index =
+      has_pass_through_target_ ? pass_through_target_index_ : -1;
+  ocp_debug_snapshot_.pass_through_target_l = pass_through_target_l_;
+  ocp_debug_snapshot_.pass_through_target_theta =
+      pass_through_target_theta_error_;
+  ocp_debug_snapshot_.switch_protection =
+      reference_line_switch_protection_active_;
+  ocp_debug_snapshot_.path_boundary_clear =
+      path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_;
+  ocp_debug_snapshot_.constraint_mode = constraint_mode;
+  ocp_debug_snapshot_.lane_change_right_turn = lane_change_right_turn;
+  ocp_debug_snapshot_.right_turn_index =
+      lane_change_right_turn ? right_turn_index : -1;
 }
 
 bool TruckModelOptimizer::Check() {
@@ -1062,6 +1098,9 @@ bool TruckModelOptimizer::OptimizeWithTrailer() {
   pnc::hpipm::OcpQpIpmSolverSettings solver_settings;
   SetIpmSolverSettings(&solver_settings);
 
+  CaptureOcpDebugSnapshot(
+      true, l_convergence_rate, 0.0,
+      has_pass_through_target_ ? 4 : 0, false, -1);
   pnc::hpipm::OcpQpIpmSolver solver;
   solver.set_solver_settings(solver_settings);
   const auto status = solver.solve(truck_ocp_qps_, solution_);
@@ -1098,6 +1137,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     l_convergence_rate = 2000.0;
     // kappa_limit = 2.0 * kappa_limit_;
   }
+  if (reference_line_switch_protection_active_) {
+    l_convergence_rate = 200.0;
+    debug_l_convergence_rate_ = l_convergence_rate;
+  }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
@@ -1113,6 +1156,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     // if (init_speed_ > 50.0 / 3.6) {
       tractor_R_(0, 0) = weights_.dkappa() * 5.0;
     // }
+  }
+  if (reference_line_switch_protection_active_) {
+    tractor_Q_(2, 2) = weights_.kappa();
+    tractor_R_(0, 0) = weights_.dkappa() * 5.0;
   }
   // tractor_q_[1] = -weights_.theta() * target_theta_error_;
   // AERROR << "weight l: " << weights_.l() * l_convergence_rate 
@@ -1187,10 +1234,12 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
       internal_->planning_status().lane_borrow_status().is_in_lane_borrow_scenario();
   bool is_lane_shift = internal_->planning_status().has_lateral_shift_status() && 
       internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE;
+  int constraint_mode = has_pass_through_target_ ? 4 : 0;
   
   if (internal_->planning_status().scenario_status().stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE &&
       IsLeadVehicleInTurn()) {
     AINFO<< "IsLeadVehicleInTurn,  do not constraints";
+    constraint_mode = 3;
     // do not constraints
   } else {
 
@@ -1201,6 +1250,9 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
             pnc::ScenarioType::PLATOON &&
         lane_change_status_.status() == LaneChangeStatus::LANE_CHANGE) ||
         is_lane_borrow) {
+      if (is_lane_borrow) {
+        constraint_mode = 2;
+      }
       for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
         std::pair<double, double> bound = 
             CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
@@ -1227,6 +1279,7 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
         }
       }
     } else {
+      constraint_mode = 1;
       for (int i = 1; i < num_of_knots_ && i < pass_through_target_index_; ++i) {
         std::pair<double, double> bound = 
             CalculateBoundByS(path_boundary_->path_boundary(), reference_points_[i].s());
@@ -1434,6 +1487,9 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   pnc::hpipm::OcpQpIpmSolverSettings solver_settings;
   SetIpmSolverSettings(&solver_settings);
 
+  CaptureOcpDebugSnapshot(
+      false, l_convergence_rate, ratio_com, constraint_mode,
+      is_lane_change_right_turn, right_trun_index);
   pnc::hpipm::OcpQpIpmSolver solver;
   solver.set_solver_settings(solver_settings);
   const auto status = solver.solve(tractor_ocp_qps_, solution_);

@@ -247,7 +247,7 @@ bool EmergencyStopStageRecenter::IsCurReferenceLineUsable(Frame* const frame) {
     return false;
   }
 
-  constexpr double heading_offset_thres = M_PI / 4.0;
+  constexpr double heading_offset_thres = M_PI / 6.0;
   const double ref_heading =
       cur_ref_line_info->reference_line().GetReferencePoint(start_sl.s())
           .theta();

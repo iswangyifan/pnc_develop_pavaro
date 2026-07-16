@@ -1837,6 +1837,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                                            frame_->planning_start_point().a());
       // ADEBUG << "t, speed_limit, min_speed: " << i * unit_t << ", " << v_limit << ", " << min_speed;
       v_ref = std::fmax(std::fmax(v_limit, min_speed), 0.0); // target_speed
+      double target_speed = reference_line_info_->cruise_speed();
       const auto& lane_change_status = internal_->planning_status().lane_change_status();
       if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE_PREPARE) {
         v_ref = std::fmin(v_ref, lane_change_status.prepare_speed());
@@ -1971,18 +1972,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // pull over
       double dec_pull_over = 5.0;
       // const double min_v_pull_over = 18.0 / 3.6;
-      if (internal_->planning_status().scenario_status().stage_type() ==
-              pnc::StageType::EMERGENCY_PULL_OVER_SLOW_DOWN) {
-        dec_pull_over = 0.0;
-      } 
-      // else if (internal_->planning_status().scenario_status().stage_type() ==
-      //         pnc::StageType::EMERGENCY_PULL_OVER_LANE_CHANGE) {
-      //   if (v > min_v_pull_over) {
-      //     dec_pull_over = -1.0;
-      //   } else {
-      //     dec_pull_over = 0.0;
-      //   }
-      // }
+      if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+        dec_pull_over = gain_velocity * (target_speed - v);
+        dec_pull_over = std::max(dec_pull_over, -1.0);
+      }
 
       // 取减速意愿比较弱的
       if (s_obs > s_desired) {
