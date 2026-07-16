@@ -8,6 +8,7 @@
 #include "common/logger.h"
 #include "common/safety_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "common/time/time.h"
 #include "cmath"
 #include "algorithm"
 
@@ -258,7 +259,7 @@ bool LonSafety::Process(const LocalView& local_view,
       ego_speed + config_.system_response_time() * config_.ego_max_acc_limit();
 
   double term3 = (speed_after_reaction * speed_after_reaction) /
-                 (-5 * 2 );
+                 (config_.ego_max_brake_decel() * 2 );
   double term4 = (aeb_front_vehicle_speed * aeb_front_vehicle_speed) /
                  (2 * config_.lead_max_brake_decel());
 
@@ -322,11 +323,20 @@ bool LonSafety::Process(const LocalView& local_view,
     // safety->set_risk_level(0);
   } else {
     AERROR << "current distance less safe distance";
+    relative_speed = std::clamp(relative_speed, -100.0, 0.0);
+    double brake_distance_ = FLAGS_longitudinal_distance_buffer_for_test
+                           - aeb_current_distance;
+    brake_distance_ = std::clamp(brake_distance_,-100.0,-0.1);
+    double aeb_brake_decelerate_ = relative_speed / (2 * brake_distance_);
+    aeb_brake_decelerate_ = std::clamp(aeb_brake_decelerate_,-6.0,-1.0);
+
     safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    // safety->set_emergency_brake_required(config_.emergency_brake_required());
-    // safety->set_decelerate(config_.imminent_brake_cmd());
-    // safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+    safety->set_emergency_brake_required(config_.emergency_brake_required());
+    //safety->set_decelerate(aeb_brake_decelerate_);
+    
+    safety->set_decelerate(config_.imminent_brake_cmd());
+    safety->set_decelerate_isvalid(config_.decelerate_isvalid());
   }
   AINFO << "risk_level: " << safety->risk_level()
         << " ,emergency_brake_required: " << safety->emergency_brake_required();
@@ -357,17 +367,27 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   //   return true;
   // }
 
-  if (local_view_.occ_obstacles_targets != nullptr && !local_view_.occ_obstacles_targets->has_header()) {
+  if (local_view_.occ_obstacles_targets == nullptr ||
+      !local_view_.occ_obstacles_targets->has_header() ||
+      local_view_.occ_obstacles_targets->occ_obstacles().empty()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     AINFO << "occ obstacles data loss";
     return true;
   }
-  // auto occ_polygons = local_view_.occ_detection->polygons();
-  // if (occ_polygons.empty()) {
-  //   AINFO << "no occ detection in road.";
-  //   return true;
-  // }
+ 
+    const double now = pnc::Time::NowInSeconds();
+  if (std::fabs(
+          now -
+          local_view_.occ_obstacles_targets->header().timestamp_sec()) >
+      FLAGS_obstacle_msg_delay_threshold) {
+    AERROR
+        << "Input occ obstacles is delay! delay time: "
+        << now - local_view_.occ_obstacles_targets->header().timestamp_sec();
+    return true;
 
+  }
+
+  
   double ego_speed = pnc::TruckStateProvider::speed();
 
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
@@ -395,6 +415,10 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   int aeb_select_occ_fusn_state = -2;
 
   auto occ_obstacles = local_view_.occ_obstacles;
+  if (occ_obstacles == nullptr) {
+    AINFO << "occ_obstacles is null, skip occ safety check";
+    return true;
+  }
 
   for (const auto& occ_obstacle : occ_obstacles->occ_obstacles()) {
       // AINFO << "occ_polygon count:" << count++;
