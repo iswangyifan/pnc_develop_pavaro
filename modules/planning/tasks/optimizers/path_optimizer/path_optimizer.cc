@@ -30,6 +30,13 @@ constexpr double kSwitchKappaJumpThreshold = 0.01;
 constexpr double kMinSwitchProtectionTime = 1.0;
 constexpr double kMaxSwitchProtectionTime = 2.0;
 constexpr double kMinLineCrossLatSpeed = 0.2;
+constexpr double kLaneCruiseToLeadFollowLJumpThreshold = 0.5;
+constexpr double kLaneCruiseToLeadFollowThetaJumpThreshold =
+    3.0 / 180.0 * M_PI;
+constexpr double kLaneCruiseToLeadFollowKappaJumpThreshold = 0.01;
+constexpr double kMinLaneCruiseToLeadFollowProtectionTime = 1.0;
+constexpr double kMaxLaneCruiseToLeadFollowProtectionTime = 1.5;
+constexpr double kMinLaneCruiseToLeadFollowLatSpeed = 0.2;
 } // namespace
 
 PathOptimizer::PathOptimizer(
@@ -53,6 +60,8 @@ void PathOptimizer::Reset() {
   has_last_emergency_steering_required_ = false;
   last_emergency_steering_required_ = false;
   emergency_steering_falling_edge_ = false;
+  lane_cruise_to_lead_follow_switch_protection_active_ = false;
+  lane_cruise_to_lead_follow_switch_protection_end_time_ = 0.0;
 }
 
 bool PathOptimizer::Process(
@@ -118,6 +127,8 @@ bool PathOptimizer::OptimizeMultiThread() {
     optimizer.set_lane_change_status(lane_change_status);
     optimizer.set_reference_line_switch_protection_active(
         switch_protection_active_);
+    optimizer.set_lane_cruise_to_lead_follow_switch_protection_active(
+        lane_cruise_to_lead_follow_switch_protection_active_);
     optimizer.set_internal(internal_);
     optimizer.set_is_replan(frame_->is_replan(), reference_line.id());
 
@@ -158,7 +169,6 @@ bool PathOptimizer::OptimizeMultiThread() {
       path_data->set_label(optimizer.boundary_label());
       smooth_kappas_ = optimizer.smooth_kappas();
       target_l_ = optimizer.target_l();
-      debug_l_convergence_rate_ = optimizer.debug_l_convergence_rate();
       ocp_debug_snapshot_ = optimizer.ocp_debug_snapshot();
       break;
     } else if (!use_regular && optimizer.boundary_label() == "fallback") {
@@ -167,7 +177,6 @@ bool PathOptimizer::OptimizeMultiThread() {
       path_data->set_label(optimizer.boundary_label());
       smooth_kappas_ = optimizer.smooth_kappas();
       target_l_ = optimizer.target_l();
-      debug_l_convergence_rate_ = optimizer.debug_l_convergence_rate();
       ocp_debug_snapshot_ = optimizer.ocp_debug_snapshot();
       break;
     }
@@ -210,6 +219,8 @@ bool PathOptimizer::OptimizeSequence() {
   truck_model_optimizer_.set_lane_change_status(lane_change_status);
   truck_model_optimizer_.set_reference_line_switch_protection_active(
       switch_protection_active_);
+  truck_model_optimizer_.set_lane_cruise_to_lead_follow_switch_protection_active(
+      lane_cruise_to_lead_follow_switch_protection_active_);
   truck_model_optimizer_.set_internal(internal_);
   truck_model_optimizer_.set_is_replan(
       frame_->is_replan(), reference_line_info_->reference_line().id());
@@ -241,7 +252,6 @@ bool PathOptimizer::OptimizeSequence() {
     path_data->set_label(truck_model_optimizer_.boundary_label());
     smooth_kappas_ = truck_model_optimizer_.smooth_kappas();
     target_l_ = truck_model_optimizer_.target_l();
-    debug_l_convergence_rate_ = truck_model_optimizer_.debug_l_convergence_rate();
     ocp_debug_snapshot_ = truck_model_optimizer_.ocp_debug_snapshot();
     
     if (status && path_boundary.label() == "regular") {
@@ -330,9 +340,21 @@ void PathOptimizer::UpdateReferenceLineSwitchProtection(
           pnc::ScenarioType::PLATOON &&
       planning_status.scenario_status().stage_type() ==
           pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+  const bool is_allowed_platoon_follow_stage =
+      planning_status.scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON &&
+      (planning_status.scenario_status().stage_type() ==
+           pnc::StageType::PLATOON_FOLLOW_STAGE ||
+       planning_status.scenario_status().stage_type() ==
+           pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE);
   const bool is_lane_follow =
       planning_status.lane_change_status().status() ==
           LaneChangeStatus::LANE_FOLLOW;
+  const bool is_lane_change_prepare_or_change =
+      planning_status.lane_change_status().status() ==
+          LaneChangeStatus::LANE_CHANGE_PREPARE ||
+      planning_status.lane_change_status().status() ==
+          LaneChangeStatus::LANE_CHANGE;
   const bool reference_line_switch =
       has_last_init_frenet_point_ &&
       last_reference_line_id_ == kVirtualReferenceLineId &&
@@ -374,9 +396,73 @@ void PathOptimizer::UpdateReferenceLineSwitchProtection(
   }
 
   IsReferenceLineSwitchProtectionActive();
+  UpdateLaneCruiseToLeadFollowSwitchProtection(
+      current_init_frenet_point, current_reference_line_id,
+      is_allowed_platoon_follow_stage, is_lane_change_prepare_or_change,
+      ego_speed);
   last_reference_line_id_ = current_reference_line_id;
   last_init_frenet_point_ = current_init_frenet_point;
   has_last_init_frenet_point_ = true;
+}
+
+void PathOptimizer::UpdateLaneCruiseToLeadFollowSwitchProtection(
+    const pnc::FrenetFramePoint& current_init_frenet_point,
+    const std::string& current_reference_line_id,
+    const bool is_allowed_platoon_follow_stage,
+    const bool is_lane_change_prepare_or_change,
+    const double ego_speed) {
+  if (!is_allowed_platoon_follow_stage ||
+      !is_lane_change_prepare_or_change ||
+      current_reference_line_id != kVirtualReferenceLineId) {
+    lane_cruise_to_lead_follow_switch_protection_active_ = false;
+    return;
+  }
+
+  const bool reference_line_switch =
+      has_last_init_frenet_point_ && !last_reference_line_id_.empty() &&
+      last_reference_line_id_ != kVirtualReferenceLineId;
+  if (reference_line_switch) {
+    const double delta_l = std::fabs(
+        current_init_frenet_point.l() - last_init_frenet_point_.l());
+    const double delta_theta = std::fabs(
+        current_init_frenet_point.tractor_heading_error() -
+        last_init_frenet_point_.tractor_heading_error());
+    const double delta_kappa = std::fabs(
+        current_init_frenet_point.kappa() - last_init_frenet_point_.kappa());
+    const bool init_state_jump =
+        delta_l > kLaneCruiseToLeadFollowLJumpThreshold ||
+        delta_theta > kLaneCruiseToLeadFollowThetaJumpThreshold ||
+        delta_kappa > kLaneCruiseToLeadFollowKappaJumpThreshold;
+    if (init_state_jump) {
+      const double now = pnc::Time::NowInSeconds();
+      const double lateral_speed = std::fabs(
+          ego_speed * std::sin(
+              current_init_frenet_point.tractor_heading_error()));
+      const double tlc = std::fabs(current_init_frenet_point.l()) /
+          std::fmax(lateral_speed, kMinLaneCruiseToLeadFollowLatSpeed);
+      const double protection_duration = std::min(
+          kMaxLaneCruiseToLeadFollowProtectionTime,
+          std::max(kMinLaneCruiseToLeadFollowProtectionTime, tlc));
+      lane_cruise_to_lead_follow_switch_protection_active_ = true;
+      lane_cruise_to_lead_follow_switch_protection_end_time_ =
+          now + protection_duration;
+      ADEBUG << "Lane-cruise to lead-follow protection triggered: "
+             << "last_id=" << last_reference_line_id_
+             << ", current_id=" << current_reference_line_id
+             << ", delta_l=" << delta_l
+             << ", delta_theta=" << delta_theta
+             << ", delta_kappa=" << delta_kappa
+             << ", tlc=" << tlc
+             << ", duration=" << protection_duration;
+      return;
+    }
+  }
+
+  if (lane_cruise_to_lead_follow_switch_protection_active_ &&
+      pnc::Time::NowInSeconds() >
+          lane_cruise_to_lead_follow_switch_protection_end_time_) {
+    lane_cruise_to_lead_follow_switch_protection_active_ = false;
+  }
 }
 
 bool PathOptimizer::LookupOptimizerWights(
@@ -528,10 +614,13 @@ void PathOptimizer::DrawSLDebugInfo() {
   chart_s_l->mutable_options()->mutable_y()->set_label_string("l(m)");
 
   pnc::Line* line_l = chart_s_l->add_line();
+  const std::string l_rate_label = ocp_debug_snapshot_.valid
+      ? std::to_string(static_cast<int>(ocp_debug_snapshot_.l_rate))
+      : "na";
   std::string ocp_label =
-      "OCP_" + path_data.label() + "_lrate_" +
-      std::to_string(static_cast<int>(debug_l_convergence_rate_));
-  if (switch_protection_active_) {
+      "OCP_" + path_data.label() + "_lrate_" + l_rate_label;
+  if (switch_protection_active_ ||
+      lane_cruise_to_lead_follow_switch_protection_active_) {
     ocp_label += "_switch";
   }
   line_l->set_label(ocp_label);

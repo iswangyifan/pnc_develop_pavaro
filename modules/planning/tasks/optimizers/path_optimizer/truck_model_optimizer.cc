@@ -636,7 +636,6 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
     }
   }
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
-  debug_l_convergence_rate_ = l_convergence_rate;
   return l_convergence_rate;
 }
 
@@ -830,7 +829,8 @@ void TruckModelOptimizer::CaptureOcpDebugSnapshot(
   ocp_debug_snapshot_.pass_through_target_theta =
       pass_through_target_theta_error_;
   ocp_debug_snapshot_.switch_protection =
-      reference_line_switch_protection_active_;
+      reference_line_switch_protection_active_ ||
+      lane_cruise_to_lead_follow_switch_protection_active_;
   ocp_debug_snapshot_.path_boundary_clear =
       path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_;
   ocp_debug_snapshot_.constraint_mode = constraint_mode;
@@ -1133,19 +1133,25 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   double l_convergence_rate = CalculateLateralConvergenceRate();
   double kappa_limit = kappa_limit_;
-  if (IsTurnAround()) {
+  const bool is_turn_around = IsTurnAround();
+  if (is_turn_around) {
     l_convergence_rate = 2000.0;
     // kappa_limit = 2.0 * kappa_limit_;
   }
   if (reference_line_switch_protection_active_) {
     l_convergence_rate = 200.0;
-    debug_l_convergence_rate_ = l_convergence_rate;
+  }
+  if (lane_cruise_to_lead_follow_switch_protection_active_) {
+    l_convergence_rate = 50.0;
   }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
   // tractor_Q_(2, 2) = weights_.kappa();
   tractor_R_(0, 0) = weights_.dkappa();
+  if (is_turn_around) {
+    tractor_R_(0, 0) = weights_.dkappa() * 0.03;
+  }
   if (internal_->planning_status().scenario_status().scenario_type() ==
           pnc::ScenarioType::PLATOON &&
       internal_->planning_status().lane_change_status().status() == 
@@ -1158,6 +1164,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     // }
   }
   if (reference_line_switch_protection_active_) {
+    tractor_Q_(2, 2) = weights_.kappa();
+    tractor_R_(0, 0) = weights_.dkappa() * 5.0;
+  }
+  if (lane_cruise_to_lead_follow_switch_protection_active_) {
     tractor_Q_(2, 2) = weights_.kappa();
     tractor_R_(0, 0) = weights_.dkappa() * 5.0;
   }

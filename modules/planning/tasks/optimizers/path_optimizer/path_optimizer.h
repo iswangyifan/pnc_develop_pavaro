@@ -37,7 +37,13 @@ class PathOptimizer : public Task {
       const ReferenceLine& reference_line,
       const double ego_speed);
   bool IsReferenceLineSwitchProtectionActive();
-    bool UpdateEmergencySteeringFallingEdge();
+  void UpdateLaneCruiseToLeadFollowSwitchProtection(
+      const pnc::FrenetFramePoint& current_init_frenet_point,
+      const std::string& current_reference_line_id,
+      const bool is_allowed_platoon_follow_stage,
+      const bool is_lane_change_prepare_or_change,
+      const double ego_speed);
+  bool UpdateEmergencySteeringFallingEdge();
   PathOptimizerWeights InterpolateWeights(
       const PathOptimizerWeightsScheduler& ws_0,
       const PathOptimizerWeightsScheduler& ws_1, 
@@ -57,11 +63,12 @@ class PathOptimizer : public Task {
   //     truck_model_optimizers_{TruckModelOptimizerOSQP(), TruckModelOptimizerOSQP()};
   std::vector<std::pair<double, double>> smooth_kappas_;
   std::vector<double> target_l_;
-  double debug_l_convergence_rate_{1.0};
   TruckModelOptimizer::OcpDebugSnapshot ocp_debug_snapshot_;
   bool switch_protection_active_{false};
   double switch_protection_end_time_{0.0};
   double debug_switch_line_cross_time_{0.0};
+  bool lane_cruise_to_lead_follow_switch_protection_active_{false};
+  double lane_cruise_to_lead_follow_switch_protection_end_time_{0.0};
   std::string last_reference_line_id_;
   pnc::FrenetFramePoint last_init_frenet_point_;
   bool has_last_init_frenet_point_{false};
