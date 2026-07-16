@@ -43,7 +43,6 @@ class PathOptimizer : public Task {
       const bool is_allowed_platoon_follow_stage,
       const bool is_lane_change_prepare_or_change,
       const double ego_speed);
-  bool UpdateEmergencySteeringFallingEdge();
   PathOptimizerWeights InterpolateWeights(
       const PathOptimizerWeightsScheduler& ws_0,
       const PathOptimizerWeightsScheduler& ws_1, 
@@ -72,9 +71,6 @@ class PathOptimizer : public Task {
   std::string last_reference_line_id_;
   pnc::FrenetFramePoint last_init_frenet_point_;
   bool has_last_init_frenet_point_{false};
-    bool has_last_emergency_steering_required_{false};
-    bool last_emergency_steering_required_{false};
-    bool emergency_steering_falling_edge_{false};
 };
 
 } // namespace planning

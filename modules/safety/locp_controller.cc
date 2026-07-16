@@ -280,14 +280,21 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
         << " no_collision_ttc_sec=" << no_collision_ttc_sec_;
   AINFO << "locp vehicle_width_ = " << vehicle_width_;
   const double dt = 1.0 / FLAGS_safety_loop_rate;
-  // constexpr double kTunedKpY = 0.85;
-  // constexpr double kTunedKpPsi = 1.35;
-  // constexpr double kTunedKdPsi = 0.18;
-  constexpr double kTunedKpY = 0.0;
-  constexpr double kTunedKpPsi = 0.0;
-  constexpr double kTunedKdPsi = 0.0;
+  const double kp_y = config_.has_locp_cascade_kp_y()
+                          ? config_.locp_cascade_kp_y()
+                          : 0.0;
+  const double kp_psi = config_.has_locp_cascade_kp_psi()
+                            ? config_.locp_cascade_kp_psi()
+                            : 0.0;
+  const double kd_psi = config_.has_locp_cascade_kd_psi()
+                            ? config_.locp_cascade_kd_psi()
+                            : 0.0;
   cascade_pid_ =
-      CascadePid(wheel_base_tractor_, dt, kTunedKpY, kTunedKpPsi, kTunedKdPsi);
+      CascadePid(wheel_base_tractor_, dt, kp_y, kp_psi, kd_psi);
+
+  locp_cascade_kp_y_ = kp_y;
+  locp_cascade_kp_psi_ = kp_psi;
+  locp_cascade_kd_psi_ = kd_psi;
 
   // Initialize lane manager
   locp_lane_manager_.Init(config_, vehicle_width_);
@@ -498,7 +505,8 @@ bool LocpController::ApplySteeringSoftRampOut(pnc::SafetyOutput* safety) {
     return false;
   }
 
-  constexpr double kSteeringSoftRampOutDurationSec = 1.0;
+  const double kSteeringSoftRampOutDurationSec =
+      std::max(0.1, config_.locp_steering_soft_ramp_out_duration_sec());
   constexpr double kSteeringSoftRampOutEpsilon = 1e-6;
   const bool steering_output_valid =
       safety->emergency_steering_required() && safety->steering_isvalid();
@@ -1478,13 +1486,26 @@ bool LocpController::Process(const LocalView& local_view,
   const bool ltcp_bilateral_suppress =
       (ltcp_output_.state == LtcpState::BILATERAL_ACTIVE) ||
       ltcp_output_.both_sides_active;
+  // Only suppress when LOCP steering direction points toward the
+  // LTCP rear threat: intervention_direction signs are opposite.
+  // e.g. LOCP wants -1 (steer right) but rear threat is on right
+  //      (ltcp direction +1), steering toward the threat → suppress.
+  // e.g. LOCP wants -1 (steer right) and rear threat is on left
+  //      (ltcp direction -1), steering away from threat → allow.
+  const bool ltcp_direction_conflict =
+      ltcp_output_.ttc_based_suppression &&
+      (output_.intervention_direction * ltcp_output_.intervention_direction <
+       0.0);
   const bool ltcp_steering_suppress =
-      ltcp_bilateral_suppress || ltcp_output_.ttc_based_suppression;
+      ltcp_bilateral_suppress || ltcp_direction_conflict;
   if (ltcp_steering_suppress) {
     AWARN << "locp steering suppressed by ltcp rear threat"
           << " ltcp_state=" << static_cast<int>(ltcp_output_.state)
           << " bilateral_suppress=" << ltcp_bilateral_suppress
           << " ttc_based_suppression=" << ltcp_output_.ttc_based_suppression
+          << " direction_conflict=" << ltcp_direction_conflict
+          << " locp_dir=" << output_.intervention_direction
+          << " ltcp_dir=" << ltcp_output_.intervention_direction
           << " min_rear_ttc_sec=" << ltcp_output_.min_rear_ttc_sec;
   }
   AINFO << "ltcp output: state=" << static_cast<int>(ltcp_output_.state)
@@ -1681,12 +1702,22 @@ bool LocpController::Process(const LocalView& local_view,
       AINFO << "locp trajectory timer: " << delta_timer << " s";
     }
     if (delta_timer > quintic_polynomial_planner_.GetDuration()) {
-      AWARN << "locp trajectory expired after " << delta_timer
-            << " s; publishing zero steering for the rest of this ACTIVE "
-               "episode";
-      ResetTrajectoryState();
-      steer_cmd_degraded = true;
-      zero_reason_code = 3;
+      if (config_.locp_hold_steering_on_traj_expiry() &&
+          has_last_steering_cmd_ &&
+          std::fabs(last_steering_cmd_deg_) > 1e-6) {
+        AWARN << "locp trajectory expired after " << delta_timer
+              << " s; holding last steering and blending to main control";
+        steer_cmd_deg = last_steering_cmd_deg_;
+        steer_cmd_degraded = false;
+        zero_reason_code = 8;  // 8 = trajectory expired, holding last steer
+      } else {
+        AWARN << "locp trajectory expired after " << delta_timer
+              << " s; publishing zero steering for the rest of this ACTIVE "
+                 "episode";
+        ResetTrajectoryState();
+        steer_cmd_degraded = true;
+        zero_reason_code = 3;
+      }
     }
 
     double y_ref = 0.0;
@@ -1740,8 +1771,29 @@ bool LocpController::Process(const LocalView& local_view,
       debug_y_local = y_local;
       debug_heading_local = heading_local;
 
+      // FF→FB blend: pure feedforward at trajectory start,
+      // gradually engage PID feedback toward trajectory end.
+      const double fb_ratio = std::max(0.0, std::min(1.0,
+          config_.locp_pid_engage_time_ratio()));
+      const double traj_dur = quintic_polynomial_planner_.GetDuration();
+      double fb_scale = 1.0;
+      if (traj_dur > 1e-6 && fb_ratio > 1e-6) {
+        const double engage_t = fb_ratio * traj_dur;
+        if (delta_timer < engage_t) {
+          fb_scale = 0.0;
+        } else {
+          fb_scale = std::min(1.0, (delta_timer - engage_t) /
+              std::max(1e-6, traj_dur - engage_t));
+        }
+      }
+      cascade_pid_.SetGains(
+          locp_cascade_kp_y_ * fb_scale,
+          locp_cascade_kp_psi_ * fb_scale,
+          locp_cascade_kd_psi_ * fb_scale);
       const double steer_cmd = cascade_pid_.Compute(y_ref, ay_ref, y_local,
                                                     heading_local, ego_speed);
+      cascade_pid_.SetGains(
+          locp_cascade_kp_y_, locp_cascade_kp_psi_, locp_cascade_kd_psi_);
 
       timer_ += (1.0 / static_cast<double>(FLAGS_safety_loop_rate));
       AINFO << "trajectory ref: timer=" << timer_ << " y_ref=" << y_ref
@@ -1816,20 +1868,20 @@ bool LocpController::Process(const LocalView& local_view,
     zero_reason_code = 1;
   }
   // reset to WARNING if currently in RECOVER and risk is IMMINENT_BRAKE and speed is above threshold.
+  // NOTE: Do NOT zero steering immediately; let ApplySteeringSoftRampOut
+  // manage the smooth transition back to main control.
   constexpr double kRecoverImminentBrakeSpeedThresholdKph = 5.0;
   if ((output_.state == LocpState::RECOVER) &&
       (input_.v_kph > kRecoverImminentBrakeSpeedThresholdKph)) {
-    AINFO << "locp RECOVER override: publishing warning with steering "
-             "request disabled";
+    AINFO << "locp RECOVER override: publishing warning, "
+             "steering smoothed by soft ramp out";
     if (safety->risk_level() > pnc::SafetyOutput::WARNING) {
       AINFO << "locp RECOVER override: overriding risk level "
             << safety->risk_level() << " -> WARNING";
       safety->set_risk_level(pnc::SafetyOutput::WARNING);
     }
-    safety->set_emergency_steering_required(false);
-    safety->set_steering(0.0);
-    safety->set_steering_rate(0.0);
-    safety->set_steering_isvalid(false);
+    // Let soft ramp out manage the steering transition smoothly.
+    // Do NOT force steering to zero here.
   }
 
   ApplySteeringSoftRampOut(safety);

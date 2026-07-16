@@ -161,4 +161,21 @@ message SafetyConfig {
   repeated double kaes_speed_steer_limit_y = 133;
   optional uint32 kaes_speed_steer_limit_size = 134 [default = 6];
   optional double kaes_output_filter_tau_s = 135 [default = 0.05];
+
+  // === LOCP cascade PID parameters ===
+  // Outer-loop P gain: lateral error (m) → desired heading (rad)
+  optional double locp_cascade_kp_y = 136 [default = 0.0];
+  // Inner-loop P gain: heading error (rad) → yaw rate command
+  optional double locp_cascade_kp_psi = 137 [default = 0.0];
+  // Inner-loop D gain: heading error derivative damping
+  optional double locp_cascade_kd_psi = 138 [default = 0.0];
+  // Fraction of trajectory duration after which PID engages.
+  // 0.0 = PID always on; 1.0 = pure feedforward throughout.
+  optional double locp_pid_engage_time_ratio = 139 [default = 0.2];
+  // Duration of soft ramp-out when steering is dropped to zero (seconds).
+  optional double locp_steering_soft_ramp_out_duration_sec = 140
+      [default = 1.0];
+  // When trajectory expires, hold the last steering command and blend
+  // to main control instead of immediately dropping to zero.
+  optional bool locp_hold_steering_on_traj_expiry = 141 [default = false];
 }

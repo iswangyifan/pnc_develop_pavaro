@@ -86,6 +86,8 @@ class Planning {
   PatternManager pattern_manager_;
   StitcherInfo sticher_info_;
   std::string follow_vehicle_id_ = "";
+  bool has_last_emergency_steering_required_{false};
+  bool last_emergency_steering_required_{false};
 };
 
 } // namespace planning
