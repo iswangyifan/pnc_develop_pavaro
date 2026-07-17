@@ -372,7 +372,7 @@ bool MotionPlanner::CheckCollision(
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
       target_dx = target_info.VelX_Abs_mps * dt +
-                  0.5f * target_info.AccelX_Abs_mps2 * dt * dt;
+                  0.5f * std::min(target_info.AccelX_Abs_mps2, -2.5f) * dt * dt;
       // target_dy = target_info.VelY_Abs_mps * dt +
       //             0.5f * target_info.AccelY_Abs_mps2 * dt * dt;
       // target_dy = target_info.VelY_Abs_mps * dt;
@@ -585,7 +585,7 @@ void MotionPlanner::Plan(
     // ADEBUG << "eAES Planner: cv_time=" << cv_time;
 
     // AES 触发时伴随 -2 m/s² 减速度，确保碰撞检测覆盖到自车停稳
-    float aes_decel = 1.5f;
+    float aes_decel = 2.0f;
     float host_stop_time = host_speed_mps / aes_decel;
     float check_duration = std::max(transition_time, host_stop_time);
     uint16_t num_points =
