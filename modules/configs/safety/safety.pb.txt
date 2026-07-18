@@ -26,10 +26,10 @@ steering_rate: 180
 active_max_base_sec: 2.0
 locp_steering_return_duration_factor: 2.0
 locp_steering_overlay_enabled: true
-locp_steering_overlay_ramp_in_sec: 0.0
+locp_steering_overlay_ramp_in_sec: 0.5
 locp_steering_overlay_ramp_out_sec: 3.0
-locp_steering_overlay_max_delta_deg: 90.0
-locp_steering_soft_ramp_out_rate_factor: 0.5
+locp_steering_overlay_max_delta_deg: 45.0
+locp_steering_soft_ramp_out_rate_factor: 0.2
 locp_platoon_hard_boundary_mask: 15
 locp_min_vehicle_speed: 10
 locp_max_vehicle_speed: 80
@@ -57,11 +57,11 @@ locp_envelope_longitudinal_margin_m: 0.3
 locp_envelope_lateral_margin_m: 0.6
 locp_collision_ttc_threshold_sec: 2.5
 locp_no_collision_ttc_sec: 5.0
-locp_cascade_kp_y: 0.35
-locp_cascade_kp_psi: 0.8
-locp_cascade_kd_psi: 0.12
+locp_cascade_kp_y: 0.2
+locp_cascade_kp_psi: 0.5
+locp_cascade_kd_psi: 0.08
 locp_pid_engage_time_ratio: 0.2
-locp_steering_soft_ramp_out_duration_sec: 2.0
+locp_steering_soft_ramp_out_duration_sec: 3.0
 locp_hold_steering_on_traj_expiry: true
 
 # ---------- EaesConfig ----------
