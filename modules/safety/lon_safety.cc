@@ -332,11 +332,11 @@ bool LonSafety::Process(const LocalView& local_view,
 
     safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    safety->set_emergency_brake_required(config_.emergency_brake_required());
+    //safety->set_emergency_brake_required(config_.emergency_brake_required());
     //safety->set_decelerate(aeb_brake_decelerate_);
     
-    safety->set_decelerate(config_.imminent_brake_cmd());
-    safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+    // safety->set_decelerate(config_.imminent_brake_cmd());
+    // safety->set_decelerate_isvalid(config_.decelerate_isvalid());
   }
   AINFO << "risk_level: " << safety->risk_level()
         << " ,emergency_brake_required: " << safety->emergency_brake_required();
