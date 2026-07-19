@@ -68,32 +68,42 @@ void EaesAlgorithm::LaneTypeEvaluator(
     float box_left_lat, float box_right_lat, float host_width,
     bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied) {
   bool left_type_condition = !(left_type == AES_LineType::kUnknown ||
-                               left_type == AES_LineType::kRoadEdge);
+                               left_type == AES_LineType::kRoadEdge ||
+                               left_type == AES_LineType::kDoubleSolid ||
+                               left_type == AES_LineType::kDoubleDashed ||
+                               left_type == AES_LineType::kDashedSolid ||
+                               left_type == AES_LineType::kSolidDashed);
   bool left_type_condition2 = !(left_type == AES_LineType::kUnknown);
   bool left_color_condition = (left_color == AES_LineColor::kWhite);
+  bool left_color_condition2 = (left_color == AES_LineColor::kUnknown);
 
   bool next_left_type_condition = !(next_left_type == AES_LineType::kUnknown);
   bool next_left_color_condition = !(next_left_color == AES_LineColor::kUnknown);
   bool next_left_dis_condition = (next_left_A0 >= 3.0f);
   float left_space = fabsf(left_A0 - box_left_lat);
 
-  left_inner_denied = !(left_type_condition2 && left_color_condition && (left_space > host_width));
+  left_inner_denied = !(left_type_condition2 && left_color_condition2 && (left_space > host_width));
 
   left_denied = !(left_type_condition && left_color_condition &&
                   next_left_type_condition && next_left_color_condition &&
                   next_left_dis_condition);
 
   bool right_type_condition = !(right_type == AES_LineType::kUnknown ||
-                                right_type == AES_LineType::kRoadEdge);
+                                right_type == AES_LineType::kRoadEdge ||
+                                right_type == AES_LineType::kDoubleSolid ||
+                                right_type == AES_LineType::kDoubleDashed ||
+                                right_type == AES_LineType::kDashedSolid ||
+                                right_type == AES_LineType::kSolidDashed);
   bool right_type_condition2 = !(right_type == AES_LineType::kUnknown);
   bool right_color_condition = (right_color == AES_LineColor::kWhite);
+  bool right_color_condition2 = (left_color == AES_LineColor::kUnknown);
 
   bool next_right_type_condition = !(next_right_type == AES_LineType::kUnknown);
   bool next_right_color_condition = !(next_right_color == AES_LineColor::kUnknown);
   bool next_right_dis_condition = (next_right_A0 <= -3.0f);
   float right_space = fabsf(right_A0 - box_right_lat);
 
-  right_inner_denied = !(right_type_condition2 && right_color_condition && (right_space > host_width));
+  right_inner_denied = !(right_type_condition2 && right_color_condition2 && (right_space > host_width));
 
   right_denied = !(right_type_condition && right_color_condition &&
                    next_right_type_condition && next_right_color_condition &&

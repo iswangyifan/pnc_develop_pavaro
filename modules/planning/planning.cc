@@ -32,6 +32,39 @@ namespace planning {
 
 namespace {
 using TrajectoryPoint = pnc::TrajectoryPoint;
+constexpr double kEmergencySteeringFallingEdgeReplanSpeed = 7.0 / 3.6;
+constexpr char kEmergencySteeringFallingEdgeReplanReason[] =
+    "safety_emergency_steering_released_low_speed";
+
+bool UpdateEmergencySteeringFallingEdge(
+    const pnc::SafetyOutput* const safety_output, const double ego_speed_mps,
+    bool* const has_last_emergency_steering_required,
+    bool* const last_emergency_steering_required) {
+  if (safety_output == nullptr ||
+      !safety_output->has_emergency_steering_required()) {
+    return false;
+  }
+
+  const bool emergency_steering_required =
+      safety_output->emergency_steering_required();
+  if (!*has_last_emergency_steering_required) {
+    *last_emergency_steering_required = emergency_steering_required;
+    *has_last_emergency_steering_required = true;
+    return false;
+  }
+
+  const bool is_falling_edge = *last_emergency_steering_required &&
+      !emergency_steering_required;
+  *last_emergency_steering_required = emergency_steering_required;
+  const bool is_low_speed =
+      std::fabs(ego_speed_mps) <= kEmergencySteeringFallingEdgeReplanSpeed;
+  if (is_falling_edge && !is_low_speed) {
+    AINFO << "Safety emergency steering requirement released at speed "
+          << ego_speed_mps * 3.6 << " km/h, force replan.";
+    return true;
+  }
+  return false;
+}
 }  // namespace
 
 bool Planning::Init(const std::string& proto_config_file_path) {
@@ -60,6 +93,8 @@ void Planning::Init() {
   frame_ = std::make_unique<Frame>();
   reference_line_provider_ptr_ = std::make_unique<ReferenceLineProvider>();
   internal_->Init();
+  has_last_emergency_steering_required_ = false;
+  last_emergency_steering_required_ = false;
 }
 
 Planning::~Planning() {
@@ -124,7 +159,17 @@ bool Planning::Process(const LocalView& local_view,
 
   const double planning_cycle_time =
       1.0 / static_cast<double>(FLAGS_planning_loop_rate);
-  
+  const bool safety_emergency_steering_released =
+      UpdateEmergencySteeringFallingEdge(
+          local_view_.safety_output.get(),
+          truck_state.tractor_state().linear_velocity(),
+          &has_last_emergency_steering_required_,
+          &last_emergency_steering_required_);
+  const PublishableTrajectory* const previous_trajectory =
+      safety_emergency_steering_released
+          ? nullptr
+          : internal_->mutable_publishable_trajectory();
+
   bool is_replan = false;
   std::string replan_reason = "";
   std::vector<pnc::TrajectoryPoint> stitching_trajectory =
@@ -132,8 +177,12 @@ bool Planning::Process(const LocalView& local_view,
           truck_state, local_view_.HNP_status.get(),
           internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(), start_timestamp,
-          planning_cycle_time, internal_->mutable_publishable_trajectory(),
+          planning_cycle_time, previous_trajectory,
           &is_replan, &replan_reason);
+  if (safety_emergency_steering_released) {
+    is_replan = true;
+    replan_reason = kEmergencySteeringFallingEdgeReplanReason;
+  }
 
   // To enter platoon mode at any time, it is necessary to compute at all times.
   AINFO << "platoon_state->vehicle_pos: "

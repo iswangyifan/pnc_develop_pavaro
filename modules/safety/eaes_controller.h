@@ -88,6 +88,13 @@ class EaesController {
   float prev_long_accel_from_whl_spd_ = -1.0f;
   // inhibit & error
   int hand_torque_cnt = 0;
+
+  // Lane line invalid frame counters & backups for hold logic.
+  // Indices: [0:left, 1:right, 2:next_left, 3:next_right, 4:left_edge, 5:right_edge]
+  // When a sanity check fails, the previous valid value is held for up to 2 frames
+  // before being reset, to avoid flickering due to transient perception loss.
+  uint8_t lane_line_invalid_cnt_[6] = {0};
+  AES_LineElement_T lane_line_backup_[6];
 };
 
 }  // namespace safety

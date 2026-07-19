@@ -31,6 +31,9 @@ DEFINE_bool(enable_locp_curvature_calibration_debug, false,
             "use LOCP reserved debug fields for curvature calibration");
 DEFINE_bool(locp_debug_mode, false,
             "enable LOCP debug topic and visualization data");
+DEFINE_bool(enable_eaes_mass_config, true,
+            "enable eaes mass config");
+            
 
 }  // namespace safety
 }  // namespace deepway
