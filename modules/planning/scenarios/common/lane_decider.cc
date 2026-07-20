@@ -4291,6 +4291,12 @@ void LaneDecider::FindLeaderTargetLaneId() {
 
 bool LaneDecider::IsADCInRightTurn(Frame* const frame) {
   bool is_in_right_turn = false;
+  const double nearest_stop_line_distance = frame->nearest_stop_line_distance();
+  ADEBUG << "nearest_stop_line_distance: " << nearest_stop_line_distance;
+  if (nearest_stop_line_distance > 60.0 || nearest_stop_line_distance < -50.0) {
+    ADEBUG << "nearest stop line distance is too far or invalid, not in right turn";
+    return false;
+  }
   for (const auto& line_info : frame->GetReferenceLineInfos()) {
     if (!line_info) {
       continue;
@@ -4301,7 +4307,7 @@ bool LaneDecider::IsADCInRightTurn(Frame* const frame) {
     line_info->reference_line().XYToSL(truck_xy, &truck_sl);
     double distance = 0.0;
     line_info->reference_line().DistanceToTurn(truck_sl.s(), &distance);
-    constexpr double buffer = 40.0;
+    constexpr double buffer = pnc::kMathEpsilon;
     if (distance > -buffer && distance < buffer) {
       is_in_right_turn = true;
       break;
