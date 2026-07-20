@@ -699,8 +699,9 @@ float EaesAlgorithm::HostCurvatureCalculator(const HostContext& host,
 // Confirm exit condition over 1 consecutive frames
 bool EaesAlgorithm::AEBCanAvoidConfirmer(float ego_distance, float aeb_distance,
                                          float offset) {
-  if (aeb_distance == 0.0f) return true;
-  bool raw = (aeb_distance > 0.0f) && (ego_distance + offset > aeb_distance);
+  if (aeb_distance == 0.0f) return false;
+  if (ego_distance <= 0.0f) return false;
+  bool raw = (ego_distance + offset) > aeb_distance;
   return raw;
 }
 // Calculate desired lateral position, heading angle, lateral rate, curvature
@@ -1510,11 +1511,11 @@ void EaesAlgorithm::BrakeSteerArbitration(
   bool AEB_CanAvoid_obj = EaesAlgorithm::AEBCanAvoidConfirmer(
       objects.fusion[0].PosnX - 6.5f,
       static_cast<float>(lon_safety_output.safety_control_debug().d_min()),
-      1.2f);
+      2.5f);
   bool AEB_CanAvoid_occ = EaesAlgorithm::AEBCanAvoidConfirmer(
       static_cast<float>(lon_safety_output.safety_control_debug().occ_x()) - 6.5f,
       static_cast<float>(lon_safety_output.safety_control_debug().occ_d_min()),
-      1.2f);
+      2.5f);
   bool AEB_CanAvoid = AEB_CanAvoid_obj || AEB_CanAvoid_occ;
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
     AEB_Active = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;

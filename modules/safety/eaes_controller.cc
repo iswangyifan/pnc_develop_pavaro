@@ -108,10 +108,18 @@ bool EaesController::Process(const LocalView& local_view,
     safety->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
   }
 
-  AINFO << "eAES process finished. steering_angle="
-        << aes_output.steering_angle_deg
-        << ", steering_rate="
-        << aes_output.steering_rate_dps
+  if (!FLAGS_aes_allow_steering) {
+      safety->set_emergency_steering_required(false);
+      safety->set_steering(0.0f);
+      safety->set_steering_rate(0.0f);
+      safety->set_steering_isvalid(false);
+      safety->set_emergency_brake_required(false);
+      safety->set_decelerate(0.0f);
+      safety->set_decelerate_isvalid(false);
+  }
+
+  AINFO << "eAES process finished. steering_angle=" << aes_output.steering_angle_deg
+        << ", steering_rate=" << aes_output.steering_rate_dps
         << ", aes_active=" << aes_output.emergency_steering_required
         << ", brake_active=" << aes_output.emergency_brake_required;
 
