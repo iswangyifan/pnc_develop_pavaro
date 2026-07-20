@@ -321,18 +321,24 @@ void PlatoonInstruction::UpdateHornRequest(
         } else {
           ht = pnc::HORN_ELECTRIC;
         }
-        active_horns_.push_back({ht, now + kHornDurationSec});
-        ADEBUG << "CutIn 1s horn: obs_pid=" << obs_pid << " type=" << tgt_type
-               << " horn=" << ht << " cutin_dur=" << dur;
+        if (tgt_type == pnc::PerceptionObstacle::VEHICLE || 
+          tgt_type == pnc::PerceptionObstacle::BICYCLE || 
+          tgt_type == pnc::PerceptionObstacle::PEDESTRIAN) {
+          active_horns_.push_back({ht, now + kHornDurationSec});
+          ADEBUG << "CutIn 1s horn: obs_pid=" << obs_pid << " type=" << tgt_type
+                << " horn=" << ht << " cutin_dur=" << dur;}
       }
       if (dur > kHornCutinSecondSec && !state.honked_6s) {
         state.honked_6s = true;
         const pnc::HornType ht = (tgt_type == pnc::PerceptionObstacle::VEHICLE)
                                      ? pnc::HORN_AIR
                                      : pnc::HORN_ELECTRIC;
-        active_horns_.push_back({ht, now + kHornDurationSec});
-        ADEBUG << "CutIn 6s horn: obs_pid=" << obs_pid << " type=" << tgt_type
-               << " horn=" << ht;
+        if (tgt_type == pnc::PerceptionObstacle::VEHICLE || 
+          tgt_type == pnc::PerceptionObstacle::BICYCLE || 
+          tgt_type == pnc::PerceptionObstacle::PEDESTRIAN) {
+          active_horns_.push_back({ht, now + kHornDurationSec});
+          ADEBUG << "CutIn 6s horn: obs_pid=" << obs_pid << " type=" << tgt_type
+                << " horn=" << ht;}
       }
     } else if (is_parallel) {
       if (state.first_parallel_ts < 0.0) state.first_parallel_ts = now;
@@ -340,8 +346,11 @@ void PlatoonInstruction::UpdateHornRequest(
       if (now - state.first_parallel_ts > kHornParallelSec &&
           !state.honked_parallel && v_ego > kHornParallelSpeed) {
         state.honked_parallel = true;
+        if (tgt_type == pnc::PerceptionObstacle::VEHICLE || 
+          tgt_type == pnc::PerceptionObstacle::BICYCLE || 
+          tgt_type == pnc::PerceptionObstacle::PEDESTRIAN) {
         active_horns_.push_back({pnc::HORN_AIR, now + kHornDurationSec});
-        ADEBUG << "Parallel 10s horn: obs_pid=" << obs_pid;
+        ADEBUG << "Parallel 10s horn: obs_pid=" << obs_pid;}
       }
     }
   }
