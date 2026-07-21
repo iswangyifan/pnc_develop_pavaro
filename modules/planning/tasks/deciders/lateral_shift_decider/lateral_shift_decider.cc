@@ -898,55 +898,6 @@ bool LateralShiftDecider::IsJaywalkingPedestrian(
   return false;
 }
 
-double LateralShiftDecider::GetLeadVehicleLateralOffset() const {
-  if (!LeadVehicle::Instance()->is_valided()) {
-    ADEBUG << "LV not validated, skip lateral offset.";
-    return 0.0;
-  }
-
-  auto lv_obstacle_ptr = LeadVehicle::Instance()->obstacle_ptr();
-  if (!lv_obstacle_ptr) {
-    ADEBUG << "LV obstacle ptr is null, skip lateral offset.";
-    return 0.0;
-  }
-
-  // Get lead vehicle position in ego coordinate frame
-  double lv_x = lv_obstacle_ptr->perception_obstacle().position().x();
-  double lv_y = lv_obstacle_ptr->perception_obstacle().position().y();
-
-  // Only consider lead vehicle that is ahead of ego
-  if (lv_x < 5.0) {
-    return 0.0;
-  }
-
-  // Use lane center reference line (not LV trajectory) to calculate lateral offset
-  // reference_line_info_ is LV trajectory (id=9999), need to use current lane reference line
-  auto cur_lane_ref_info = frame_->GetCurrentReferenceLineInfo();
-  if (!cur_lane_ref_info) {
-    ADEBUG << "Failed to get current lane reference line.";
-    return 0.0;
-  }
-
-  // Project lead vehicle onto lane center reference line to get frenet coordinates.
-  // Since the reference line IS the lane center, lv_sl.l() directly represents
-  // the lateral offset of the lead vehicle relative to the lane center.
-  // Positive = left of lane center, Negative = right of lane center.
-  pnc::SLPoint lv_sl;
-  if (!cur_lane_ref_info->reference_line().XYToSL(
-          pnc::Vec2d(lv_x, lv_y), &lv_sl)) {
-    ADEBUG << "Failed to project LV onto lane center reference line.";
-    return 0.0;
-  }
-
-  ADEBUG << "LV lateral offset: l=" << lv_sl.l();
-
-  if (std::fabs(lv_sl.l()) < 0.05) {
-    return 0.0;
-  }
-
-  return lv_sl.l();
-}
-
 double LateralShiftDecider::CalculateShiftDistances(
     const LateralShiftStatus::Type& type,
     const double distance_to_bound) {
@@ -977,23 +928,6 @@ double LateralShiftDecider::CalculateShiftDistances(
   }
   shift_distance = std::fmin(shift_distance, lane_width - adc_width - buffer);
   ConstraintShiftWithLanes(type, &shift_distance);
-
-  // Compensate for lead vehicle lateral offset when shifting away from LV
-  double lv_lateral_offset = GetLeadVehicleLateralOffset();
-  double original_shift_distance = shift_distance;
-  if (type == LateralShiftStatus::LEFT && lv_lateral_offset < -0.05) {
-    // LV is to the right, compensate left shift
-    shift_distance += std::fabs(lv_lateral_offset);
-    ADEBUG << "LV offset right by " << std::fabs(lv_lateral_offset)
-           << " m, boost left shift: " << original_shift_distance
-           << " -> " << shift_distance;
-  } else if (type == LateralShiftStatus::RIGHT && lv_lateral_offset > 0.05) {
-    // LV is to the left, compensate right shift
-    shift_distance += lv_lateral_offset;
-    ADEBUG << "LV offset left by " << lv_lateral_offset
-           << " m, boost right shift: " << original_shift_distance
-           << " -> " << shift_distance;
-  }
 
   return shift_distance;
 }
@@ -1027,7 +961,7 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
     return;
   }
 
-  if (std::fabs(look_forward_sl_pt.l() > 1.0)) {
+  if (std::fabs(look_forward_sl_pt.l()) > 1.0) {
     ADEBUG << "Lead Vehicle Far from Lane.";
     return;
   }
@@ -1048,6 +982,9 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
     ADEBUG << "final Shift distance: " << (*shift_distance);
   }
   
+  ADEBUG << "Road width at s=" << look_forward_sl_pt.s() 
+         << ", look_forward_sl_pt.l()=" << look_forward_sl_pt.l();
+
   if (origin_shift_distance - *shift_distance > 0.1) {
     double left_road_width = 0.0;
     double right_road_width = 0.0;
@@ -1056,21 +993,40 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
       ADEBUG << "Fialed get road width.";
       return;
     }
-    
+
+    ADEBUG << "left_road_width=" << left_road_width 
+           << ", right_road_width=" << right_road_width;
     is_need_road_boundary_ = true;
 
-    if (type == LateralShiftStatus::RIGHT) {
-      *shift_distance = std::fmin(origin_shift_distance, left_road_width + look_forward_sl_pt.l() - adc_width - 0.1);
+    if (type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) {
+      *shift_distance = std::fmin(origin_shift_distance, right_road_width + look_forward_sl_pt.l() - adc_width - 0.1);
       *shift_distance = std::fmax(*shift_distance, 0.0);
       ADEBUG << "final Shift distance: " << (*shift_distance);
     }
 
     if (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane()) {
       ADEBUG << "ADC in Left Most Lane. Shift Left. Origin Shift distance: " << (*shift_distance);
-      *shift_distance = std::fmin(origin_shift_distance, right_road_width - look_forward_sl_pt.l() - adc_width - 0.1);
+      *shift_distance = std::fmin(origin_shift_distance, left_road_width - look_forward_sl_pt.l() - adc_width - 0.1);
       *shift_distance = std::fmax(*shift_distance, 0.0);
       ADEBUG << "final Shift distance: " << (*shift_distance);
     }
+  }
+
+  // Compensate for lead vehicle lateral offset when shifting away from LV
+  double lv_lateral_offset = look_forward_sl_pt.l();
+  double original_shift_distance = *shift_distance;
+  if (type == LateralShiftStatus::LEFT && lv_lateral_offset < -0.05) {
+    // LV is to the right, compensate left shift
+    *shift_distance += std::fabs(lv_lateral_offset);
+    ADEBUG << "LV offset right by " << std::fabs(lv_lateral_offset)
+           << " m, boost left shift: " << original_shift_distance
+           << " -> " << *shift_distance;
+  } else if (type == LateralShiftStatus::RIGHT && lv_lateral_offset > 0.05) {
+    // LV is to the left, compensate right shift
+    *shift_distance += lv_lateral_offset;
+    ADEBUG << "LV offset left by " << lv_lateral_offset
+           << " m, boost right shift: " << original_shift_distance
+           << " -> " << *shift_distance;
   }
 }
 
