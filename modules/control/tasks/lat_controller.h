@@ -271,6 +271,9 @@ class LatController : public Task {
   bool enable_steer_heading_compensation_limit_ = false;
   double steer_heading_compensation_min_deg_ = -14.21;
   double steer_heading_compensation_max_deg_ = 14.21;
+
+  // zjc@20260720：Add debug info 
+  google::protobuf::Map<std::string, double>* nv_ptr_ = nullptr;
 };
 
 }  // namespace control
