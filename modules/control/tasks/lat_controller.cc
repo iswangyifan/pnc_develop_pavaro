@@ -23,7 +23,8 @@ namespace deepway {
 namespace control {
 
 namespace {
-constexpr double kRadToSteerDeg = 57.3 * 24.8;
+constexpr double kRadToDeg = 180.0 / M_PI;
+constexpr double kRadToSteerDeg = kRadToDeg * 24.8;
 constexpr double kCartesianMpcSteerWheelBoundDeg = 1000.0;
 
 std::string SerializeDoubleVector(const std::vector<double>& values,
@@ -668,7 +669,6 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "arc_len_xy_ref_m,"
                           << "arc_len_xy_pred_m,"
                           << "arc_len_error2xy_pred_m,"
-                          << "mpc_steer_blended_deg,"
                           << "final_steer_cmd_deg,"
                           << "error_ctrl_seq_deg,"
                           << "cartesian_ctrl_seq_deg,"
@@ -712,11 +712,11 @@ void LatController::loadTruckParameter() {
   steer_ratio_ = truck_param_.tractor_config().steer_ratio();
   // 850 to rads
   steer_single_direction_max_degree_ =
-      truck_param_.tractor_config().max_steer_angle() / 180.0 * M_PI;
+      truck_param_.tractor_config().max_steer_angle() / kRadToDeg;
   max_steer_degree_ = steer_single_direction_max_degree_ / steer_ratio_;
 
   max_steer_rate_ = truck_param_.tractor_config().max_steer_angle_rate() /
-                    steer_ratio_ / 180.0 * M_PI;
+                    steer_ratio_ / kRadToDeg;
   // ADEBUG << "max_steer_degree: " << max_steer_degree_;
 }
 
@@ -803,13 +803,13 @@ bool LatController::LoadMpcGainScheduler() {
 
   for (const auto& scheduler : steer_bound_scheduler.scheduler()) {
     const double steer_bound =
-        scheduler.ratio() / 180.0 * M_PI / steer_ratio_;
+        scheduler.ratio() / kRadToDeg / steer_ratio_;
     xy8.emplace_back(std::make_pair(scheduler.speed(), steer_bound));
   }
 
   for (const auto& scheduler : steer_rate_bound_scheduler.scheduler()) {
     const double steer_rate_bound =
-        scheduler.ratio() / 180.0 * M_PI / steer_ratio_;
+        scheduler.ratio() / kRadToDeg / steer_ratio_;
     xy9.emplace_back(std::make_pair(scheduler.speed(), steer_rate_bound));
   }
 
@@ -1027,6 +1027,8 @@ void LatController::InitKalmanFilter() {
   heading_angle_kalman_filter_.Init(x0, dt, A, B, C, D, Q, R, P);
 }
 
+// 调用入口
+// Execute() 是 Task 基类的纯虚函数，由 LaneFollowScenario::Process() 中的任务循环调用
 bool LatController::Execute(const LocalView& local_view,
                             ControlCommand* const cmd) {
   auto status = ComputeControlCommand(local_view, cmd);
@@ -1037,6 +1039,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                                           ControlCommand* const cmd) {
   // time
   const double task_start_time = pnc::Time::NowInMilliSeconds();
+
+  // zjc@20260720：Add debug info 
+  // visualization_debug
+  auto* vis_debug = cmd->mutable_visualization_debug();
+  nv_ptr_ = vis_debug->mutable_name_value1();
+  if(nv_ptr_ == nullptr) {
+    AERROR << "nv_ptr_ is nullptr!";
+  }
+  (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -1193,6 +1204,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   UpdateQRMatrix();
   UpdateQRMatrixXy();
 
+  // 双MPC选择开关
   // warm start
   const bool run_both_mpc = run_both_mpc_;
   const bool run_cartesian_only = !run_both_mpc && use_cartesian_mpc_;
@@ -1211,6 +1223,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     mpc_xy_solver_->ResetFirstControlBound();
   }
 
+  // 热启动初始化
   bool cartesian_warm_start_applied = false;
   double cartesian_warm_start_u0_input =
       std::numeric_limits<double>::quiet_NaN();
@@ -1238,33 +1251,39 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   std::vector<double> predicted_state_error;
   std::vector<double> control_cmd_error;
-  bool error_solver_ready = false;
-  int error_solve_status = -3;
-  double error_iteration_number = 0.0;
+  bool error_solver_ready = false;      // 误差MPC输出状态
+  int error_solve_status = -3;          // 误差MPC求解状态
+  double error_iteration_number = 0.0;  // 误差MPC迭代次数
 
   std::vector<double> predicted_state_xy;
   std::vector<double> control_cmd_xy;
-  bool cartesian_solver_ready = false;
-  int cartesian_solve_status = -3;
-  double cartesian_iteration_number = 0.0;
+  bool cartesian_solver_ready = false;      // 笛卡尔MPC输出状态
+  int cartesian_solve_status = -3;          // 笛卡尔MPC求解状态
+  double cartesian_iteration_number = 0.0;  // 笛卡尔MPC迭代次数
 
+  // ==================================    笛卡尔MPC控制器求解    ==================================
   if (run_cartesian_only || run_both_mpc) {
+    // 求解器更新输入
     mpc_xy_solver_->Update(matrix_a_vec_xy_, matrix_b_vec_xy_, matrix_wd_vec_xy_,
                            matrix_state_xy_, reference_state_vec_xy_,
                            reference_control_vec_xy_);
+    // QP 二次规划求解核心函数
     if (!mpc_xy_solver_->Solve(&predicted_state_xy, &control_cmd_xy)) {
+      // QP求解失败
       mpc_xy_failure_count_++;
       AERROR << "MPC cartesian-model solver failed, count: " << mpc_xy_failure_count_;
       cartesian_solve_status = mpc_xy_solver_->SolveStatus();
       cartesian_iteration_number =
           static_cast<double>(mpc_xy_solver_->IterationNumber());
 
+      // 处理求解失败容错：缓存上一周期有效解兜底、连续失败次数超限标记求解器不可用；
       if (!pre_control_cmd_xy_.empty() && !pre_predicted_state_xy_.empty()) {
         predicted_state_xy = pre_predicted_state_xy_;
         control_cmd_xy = pre_control_cmd_xy_;
         cartesian_solver_ready = true;
       }
 
+      // 连续失败次数超过预测时域长度，判定模型 / 轨迹 / 参数严重异常
       if (mpc_xy_failure_count_ > prediction_horizon_xy_) {
         AERROR << "MPC cartesian-model solver failed too many times!";
         cartesian_solver_ready = false;
@@ -1283,6 +1302,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     }
   }
 
+  // ==================================    误差MPC控制器求解    ==================================
   if (run_error_only || run_both_mpc) {
     mpc_solver_->Update(matrix_a_vec_, matrix_b_vec_, matrix_wd_vec_,
                         matrix_state_, reference_state_vec_,
@@ -1313,11 +1333,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     }
   }
 
+  // 双MPC求解失败时
   if (!error_solver_ready && !cartesian_solver_ready) {
     AERROR << "Both MPC solvers are unavailable.";
     return false;
   }
 
+  // ==================================    双MPC控制器输出选择    ==================================
   // Keep output switching strategy unchanged: still select by use_cartesian_mpc_.
   const double cartesian_blend = use_cartesian_mpc_ ? 1.0 : 0.0;
   const double error_blend = 1.0 - cartesian_blend;
@@ -1350,6 +1372,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "No valid steer command from active MPC solver.";
     return false;
   }
+
+  // 限制方向盘转角
   const double current_steer_bound =
       std::max(std::fabs(lower_control_bound_(0)),
                std::fabs(upper_control_bound_(0)));
@@ -1365,6 +1389,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   } else if (cartesian_solver_ready) {
     predicted_state = predicted_state_xy;
   }
+  // 控制器结果
   control_cmd = std::vector<double>(1, steer_cmd_blended);
 
   int solve_status_to_debug = error_solve_status;
@@ -1380,6 +1405,16 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   debug->set_solve_status(solve_status_to_debug);
   debug->set_iteration_number(iteration_to_debug);
 
+  /**
+   * 分析OSQP 求解器指标：
+   * 
+   * OsqpObjectiveValue():
+   *  QP 优化最终代价函数值，MPC 代价 = 跟踪误差权重项 + 控制量权重项 + 控制增量权重项；
+   * OsqpRunTimeSec ()
+   *  单次 QP 求解计算耗时
+   * OsqpRhoEstimate():
+   *  OSQP 算法内部 ADMM 迭代惩罚系数 ρ，ρ 过小：迭代收敛慢，耗时变长；ρ 过大：QP 优化结果偏差大
+   */
   const double error_osqp_obj =
       error_solver_ready ? mpc_solver_->OsqpObjectiveValue() : kNaN;
   const double error_osqp_run_time_s =
@@ -1393,12 +1428,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   const double cartesian_osqp_rho_estimate =
       cartesian_solver_ready ? mpc_xy_solver_->OsqpRhoEstimate() : kNaN;
 
+  // 热启动首步控制量
   const double error_warm_start_u0 =
       error_solver_ready ? mpc_solver_->WarmStartFirstControl() : kNaN;
+  // 首步控制上下界
   const double error_ctrl_lower =
       error_solver_ready ? mpc_solver_->ControlLowerBound0() : kNaN;
   const double error_ctrl_upper =
       error_solver_ready ? mpc_solver_->ControlUpperBound0() : kNaN;
+  // 首步控制增量上限
   const double error_ctrl_rate_upper =
       error_solver_ready ? mpc_solver_->ControlRateUpperBound0() : kNaN;
 
@@ -1407,12 +1445,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   const double cartesian_warm_start_u0 =
       cartesian_warm_start_applied ? cartesian_warm_start_u0_input
                                    : std::numeric_limits<double>::quiet_NaN();
+  // 笛卡尔MPC硬约束：首步控制量上下界、首步控制增量上限
   const double cartesian_ctrl_lower = mpc_xy_solver_->ControlLowerBound0();
   const double cartesian_ctrl_upper = mpc_xy_solver_->ControlUpperBound0();
   const double cartesian_ctrl_rate_upper = mpc_xy_solver_->ControlRateUpperBound0();
-  const double kMinFirstStepRad = 2.0 / 57.3 / 24.8;
+  const double kMinFirstStepRad = 2.0 / kRadToSteerDeg;
   const double cartesian_du_limit =
       std::max(kMinFirstStepRad, std::fabs(cartesian_ctrl_rate_upper) * mpc_ts_);
+  // 基于热启动值估算当前步控制量软边界
   double cartesian_first_u_lower_est = std::numeric_limits<double>::quiet_NaN();
   double cartesian_first_u_upper_est = std::numeric_limits<double>::quiet_NaN();
   if (std::isfinite(cartesian_warm_start_u0) && std::isfinite(cartesian_ctrl_lower) &&
@@ -1456,9 +1496,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   ADEBUG << "cartesian_blend_weight: " << cartesian_blend
-         << ", steer_cmd_error: " << steer_cmd_error * 1421
-         << ", steer_cmd_cartesian: " << steer_cmd_cartesian * 1421;
-  ADEBUG << "control_cmd[0]: " << control_cmd[0] * 1421;
+         << ", steer_cmd_error: " << steer_cmd_error * kRadToSteerDeg
+         << ", steer_cmd_cartesian: " << steer_cmd_cartesian * kRadToSteerDeg;
+  ADEBUG << "control_cmd[0]: " << control_cmd[0] * kRadToSteerDeg;
 
   auto end_time = pnc::Time::NowInMilliSeconds();
   debug->set_slmpc_cost_time(end_time - start_time);
@@ -1469,15 +1509,24 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     mpc_xy_solver_->ResetFirstControlBound();
   }
 
+  // ==================================    横摆角速度偏差补偿项（直接使用）    ==================================
   // yaw_rate i control
   double kappa = debug->matched_position_point().path_point().kappa();
   double yaw_rate = local_view.localization->angular_velocity().z();
+  // δ = L / R = L * kappa  => kappa = δ / L
+  // ω = v / R = v * kappa = v * δ / L
+  // 当前控制指令对应的角速度
   double yaw_rate_ref = control_cmd[0] * pnc::TruckStateProvider::speed() / wheel_base_;
+  // 当前轨迹对应的角速度
   double yaw_rate_traj_ref = kappa * pnc::TruckStateProvider::speed();
+  // 控制指令角速度与轨迹角速度 的偏差
   double yaw_rate_cmd_error = yaw_rate_ref - yaw_rate_traj_ref;
+  // 实际角速度与轨迹角速度 的偏差
   double yaw_rate_traj_error = yaw_rate - yaw_rate_traj_ref;
+  // 实际角速度与 控制指令角速度与轨迹角速度的均值 的偏差
   double yaw_rate_error = yaw_rate_traj_error - 0.5 * yaw_rate_cmd_error;
 
+  // 横摆角速度偏差滤波
   // double yaw_rate_error = yaw_rate - yaw_rate_ref;
   // yaw_rate_error = yaw_rate_error_filter_.Filter(yaw_rate_error);
   yaw_rate_error = yaw_rate_error_mean_filter_.Update(yaw_rate_error);
@@ -1488,34 +1537,65 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   } else {
     yaw_rate_error = pnc::Clamp(yaw_rate_error, -0.05, 0.05);
   }
+  // 根据角速度的偏差，使用PID计算控制指令补偿量
   double steer_angle_yaw_rate = 
       -1 * yaw_rate_pid_controller_.Control(yaw_rate_error, FLAGS_control_period);
   steer_angle_yaw_rate = pnc::Clamp(steer_angle_yaw_rate, -5.0, 5.0);
+
+  // 车速相关增益修正, 车速越高，增益越小， 此处增益为 0.3 ~ 1.0，只缩小不增大
+  // 由 δ = ω * L / v 知： 横摆角速度误差与前轮转角的理论增益为 L / v
   steer_angle_yaw_rate *= pnc::Clamp(wheel_base_/v_temp, 0.3, 1.0);
+
+  // 大曲率弯道衰减因子
+  // 道路最小半径小于100m时，衰减因子为0.0，完全关闭横摆率修正
+  // 直道时，衰减因子为1.0，完全使用横摆率修正
   double max_kappa_factor = -100 * std::fabs(max_kappa) + 1;
   max_kappa_factor = pnc::Clamp(max_kappa_factor, 0.0, 1.0);
   steer_angle_yaw_rate = max_kappa_factor * steer_angle_yaw_rate;
+
+  // 通过车速查表得到不同车速下允许的最大横摆率修正转角，限制横摆率修正转角
   const double yaw_rate_steer_limit =
       yaw_rate_steer_limit_table_->Interpolate(
           std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6);
   steer_angle_yaw_rate = pnc::Clamp(
       steer_angle_yaw_rate, -yaw_rate_steer_limit, yaw_rate_steer_limit);
 
-  debug->set_lateral_error_rate(steer_angle_yaw_rate * 57.3 * 24.8);
+  debug->set_lateral_error_rate(steer_angle_yaw_rate * kRadToSteerDeg);
 
-  // dead control
-  double dead_threshold = 2.5 / 57.3 / 24.8;
-  if (fabs(control_cmd[0]) <= dead_threshold) {
-    control_cmd[0] = 0.0;
-  } else {
-    if (control_cmd[0] > 0) {
-      control_cmd[0] = control_cmd[0] - dead_threshold;
-    } else {
-      control_cmd[0] = control_cmd[0] + dead_threshold;
-    }
+  // 是否使用yaw_rate控制
+  // 换道、大曲率弯道（半径小于250）、低速（10m/s内）时，target_weight = 0.0，不启用横摆角速度偏差修正，steer_blend_weight_ 趋于0
+  double target_weight = 1.0;
+  if (local_view.trajectory->lane_change_status().status() ==
+          deepway::planning::LaneChangeStatus::LANE_CHANGE ||
+      std::fabs(max_kappa) >= 1.0 / 250.0 || 
+      pnc::TruckStateProvider::speed() < 10) {
+    ADEBUG << "lane change";
+    target_weight = 0.0;
+  // } else {
+  //   ADEBUG << "lane follow";
+  //   double target_weight = 1.0;
   }
 
+  // 一阶低通滤波平滑过渡
+  double dt = FLAGS_control_period;
+  double time_constant = 2.0;
+  double alpha = dt / (time_constant + dt);
+  // alpha = 0.02 / 2.02 = 1/101 ≈ 0.0099
+  // 横摆角速度偏差修正增益
+  steer_blend_weight_ =
+      steer_blend_weight_ + alpha * (target_weight - steer_blend_weight_);
+  steer_blend_weight_ = pnc::Clamp(steer_blend_weight_, 0.0, 1.0);
+
+  ADEBUG << "steer_blend_weight: " << steer_blend_weight_;
+  ADEBUG << "steer_angle_yaw_rate: "
+         << steer_blend_weight_ * steer_angle_yaw_rate * kRadToSteerDeg;
+  const double steer_yawrate_cmd =
+      steer_blend_weight_ * steer_angle_yaw_rate;
+
+
+  // ==================================    横摆动力学状态耦合补偿项（实际未使用）    ==================================
   // steady heading error
+  // 横摆动力学状态耦合补偿项（后轴侧偏 + 质心离心耦合项）
   double Cr = 5e6;
   double lf = wheel_base_ * 0.5;
   double lr = wheel_base_ * 0.5;
@@ -1523,17 +1603,23 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed() * 
       kappa / wheel_base_;
   double steer_angle_e2_ss = -1 * e2_ss;
+  // 大曲率弯道衰减因子
+  // 道路最小半径小于100m时，衰减因子为0.0，大于100m时，完全关闭补偿
   double e2_ss_factor = -200 * std::fabs(max_kappa) + 2;
   e2_ss_factor = pnc::Clamp(e2_ss_factor, 0.0, 1.0);
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
-  debug->set_lateral_jerk(steer_angle_e2_ss * 57.3 * 24.8);
+  debug->set_lateral_jerk(steer_angle_e2_ss * kRadToSteerDeg);
 
+
+  // ==================================    航向角误差补偿项（直接使用）    ==================================
   // heading error compensation
+  // 航向角误差补偿
   auto compute_steer_heading_comp = [&](double max_kappa, double heading_error,
                                        double velocity) -> double {
     ADEBUG << "max_kappa, heading_error, velocity: " << max_kappa << ", "
-           << heading_error * 57.3 << ", " << velocity;
+           << heading_error * kRadToDeg << ", " << velocity;
 
+    // 根据车速查表得到不同车速下允许的最大航向角误差补偿增益
     if (velocity < 0.0) velocity = 0.0;
     const double heading_comp_gain =
         steer_heading_comp_gain_table_->Interpolate(velocity);
@@ -1547,15 +1633,21 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_heading_error_compensation = compute_steer_heading_comp(
       max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
   if (enable_steer_heading_compensation_limit_) {
+    // 最大曲率计算的方向盘转角
     const double ref_max_kappa_steer_deg =
         std::atan(wheel_base_ * std::fabs(max_kappa)) * kRadToSteerDeg;
+
     const double speed_kph =
         std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6;
     const double heading_comp_limit_base_deg =
         steer_heading_comp_limit_base_table_->Interpolate(speed_kph);
+    // 航向角误差补偿限制
     const double heading_comp_limit_deg =
         ref_max_kappa_steer_deg * 0.3 + heading_comp_limit_base_deg;
+    // 航向角误差补偿限制
     const double heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
+
+    // 航向角误差补偿量
     steer_heading_error_compensation = pnc::Clamp(
         steer_heading_error_compensation,
         -heading_comp_limit_rad,
@@ -1567,57 +1659,45 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
            << ", ref_max_kappa_steer_deg: " << ref_max_kappa_steer_deg;
   }
   ADEBUG << "steer_heading_error_compensation: "
-         << steer_heading_error_compensation * 57.3 * 24.8;
-
-  // feedforward, not used
-  double matched_kappa = matched_position_point_.path_point().kappa();
-  double steer_feedforward = wheel_base_ * matched_kappa;
-
-  // 是否使用yaw_rate控制
-  double target_weight = 1.0;
-  if (local_view.trajectory->lane_change_status().status() ==
-          deepway::planning::LaneChangeStatus::LANE_CHANGE ||
-      std::fabs(max_kappa) >= 1.0 / 250.0 || 
-      pnc::TruckStateProvider::speed() < 10) {
-    ADEBUG << "lane change";
-    target_weight = 0.0;
-  } else {
-    ADEBUG << "lane follow";
-    double target_weight = 1.0;
-  }
-  ADEBUG << "steer_angle_e2_ss: " << steer_angle_e2_ss * 1421;
-
-  double dt = FLAGS_control_period;
-  double time_constant = 2.0;
-  double alpha = dt / (time_constant + dt);
-
-  steer_blend_weight_ =
-      steer_blend_weight_ + alpha * (target_weight - steer_blend_weight_);
-  steer_blend_weight_ = pnc::Clamp(steer_blend_weight_, 0.0, 1.0);
-
-  ADEBUG << "steer_blend_weight: " << steer_blend_weight_;
-  ADEBUG << "steer_angle_yaw_rate: "
-         << steer_blend_weight_ * steer_angle_yaw_rate * 1421;
+         << steer_heading_error_compensation * kRadToSteerDeg;
 
   // 是否使用航向角补偿
+  // 换道、非智驾时，target_weight_2 = 0.0，不启用航向偏差修正，target_weight_2 趋于0
   double target_weight_2 = 1.0;
   if (local_view.trajectory->lane_change_status().status() ==
       deepway::planning::LaneChangeStatus::LANE_CHANGE || 
     local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     target_weight_2 = 0.0;
-  } else {
-    double target_weight_2 = 1.0;
+  // } else {
+  //   double target_weight_2 = 1.0;
   }
+  // 航向角速度偏差修正增益
   heading_comp_blend_weight_ =
       heading_comp_blend_weight_ +
       alpha * (target_weight_2 - heading_comp_blend_weight_);
   heading_comp_blend_weight_ = pnc::Clamp(heading_comp_blend_weight_, 0.0, 1.0);
   ADEBUG << "heading_comp_blend_weight_: " << heading_comp_blend_weight_;
 
-  const double steer_yawrate_cmd =
-      steer_blend_weight_ * steer_angle_yaw_rate;
   const double steer_heading_error =
       heading_comp_blend_weight_ * steer_heading_error_compensation;
+
+
+  // ==================================    曲率补偿项（未使用）    ==================================
+  // feedforward, not used
+  double matched_kappa = matched_position_point_.path_point().kappa();
+  double steer_feedforward = wheel_base_ * matched_kappa;
+
+    // dead control
+  double dead_threshold = 2.5 / kRadToSteerDeg;
+  if (fabs(control_cmd[0]) <= dead_threshold) {
+    control_cmd[0] = 0.0;
+  } else {
+    if (control_cmd[0] > 0) {
+      control_cmd[0] = control_cmd[0] - dead_threshold;
+    } else {
+      control_cmd[0] = control_cmd[0] + dead_threshold;
+    }
+  }
 
   // mpc calculation result
   ADEBUG << "------Command Update------";
@@ -1626,6 +1706,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       steer_yawrate_cmd + steer_heading_error;
   steer_angle_raw =
       pnc::Clamp(steer_angle_raw, -current_steer_bound, current_steer_bound);
+
+  (*nv_ptr_)["steer_angle_raw"] = steer_angle_raw * kRadToSteerDeg;
+  (*nv_ptr_)["mpc_steering"] = control_cmd[0] * kRadToSteerDeg;
+  (*nv_ptr_)["steer_yawrate_cmd"] = steer_yawrate_cmd * kRadToSteerDeg;
+  (*nv_ptr_)["steer_heading_error"] = steer_heading_error * kRadToSteerDeg;
 
   double steer_angle_raw_filter = 0.0;
   if (config_.enable_steer_adaptive_filter()) {
@@ -1642,7 +1727,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   
   injector_->set_steering(steer_angle_raw_filter);
   debug->set_steering(steer_angle_raw_filter);
-  AINFO << "raw steering: " << steer_angle_raw_filter * 1421;
+  AINFO << "raw steering: " << steer_angle_raw_filter * kRadToSteerDeg;
+  (*nv_ptr_)["steer_angle_raw_filter"] = steer_angle_raw_filter * kRadToSteerDeg;
 
   // performance analysis
   // PerformanceAnalysis(predicted_state, control_cmd, debug);
@@ -1696,31 +1782,31 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << local_view.hnp_status->status() << ", "
                           << debug->mpc_l_error() << ", "
                           << lateral_error_raw_ << ", "
-                          << debug->heading_error() * 57.3 << ", "
-                          << heading_error_before_ * 57.3 << ", "
-                          << heading_error_before_ * 57.3 << ", "
-                          << theta_bias_ * 57.3 << ", "
-                          << theta_bias_ * theta_blend_weight_ * 57.3 << ", "
+                          << debug->heading_error() * kRadToDeg << ", "
+                          << pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta()) * kRadToDeg << ", "
+                          << heading_error_before_ * kRadToDeg << ", "
+                          << theta_bias_ * kRadToDeg << ", "
+                          << theta_bias_ * theta_blend_weight_ * kRadToDeg << ", "
                           << debug->matched_position_point().path_point().kappa() << ", "
-                          << real_steering_angle_ * 57.3 * 24.8 << ", "
-                          << steer_angle_raw_filter * 57.3 * 24.8 << ", "
-                          << steer_feedforward * 57.3 * 24.8 << ", "
+                          << real_steering_angle_ * kRadToSteerDeg << ", "
+                          << steer_angle_raw_filter * kRadToSteerDeg << ", "
+                          << steer_feedforward * kRadToSteerDeg << ", "
                           << yaw_rate << ", "
                           << yaw_rate_ref << ", "
                           << yaw_rate_error << ", "
                           << (yaw_rate_error - prev_yaw_rate_error_) / 0.01 << ", "
-                          << steer_angle_yaw_rate * 57.3 * 24.8 << ", "
-                          << steer_angle_e2_ss * 57.3 * 24.8 << ", "
+                          << steer_angle_yaw_rate * kRadToSteerDeg << ", "
+                          << steer_angle_e2_ss * kRadToSteerDeg << ", "
                           << (debug->mpc_l_error() - prev_lateral_error_) / FLAGS_control_period << ", "
                           << max_kappa << ", "
-                          << steer_angle_raw * 57.3 * 24.8 << ", "
+                          << steer_angle_raw * kRadToSteerDeg << ", "
                           << mpc_steer_blended_deg << ", "
                           << pre_steer_cmd_deg << ", "
-                          << steer_cmd_error * 57.3 * 24.8 << ", "
-                          << steer_cmd_cartesian * 57.3 * 24.8 << ", "
-                          << steer_yawrate_cmd * 57.3 * 24.8 << ", "
-                          << steer_heading_error_compensation * 57.3 * 24.8 << ", "
-                          << steer_heading_error * 57.3 * 24.8 << ", "
+                          << steer_cmd_error * kRadToSteerDeg << ", "
+                          << steer_cmd_cartesian * kRadToSteerDeg << ", "
+                          << steer_yawrate_cmd * kRadToSteerDeg << ", "
+                          << steer_heading_error_compensation * kRadToSteerDeg << ", "
+                          << steer_heading_error * kRadToSteerDeg << ", "
                           << heading_comp_blend_weight_ << ", "
                           << pnc::TruckStateProvider::speed() << ", "
                           << cartesian_blend << ", "
@@ -1763,7 +1849,6 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << arc_len_xy_ref_m << ", "
                           << arc_len_xy_pred_m << ", "
                           << arc_len_error2xy_pred_m << ", "
-                          << mpc_steer_blended_deg << ", "
                           << final_steer_cmd_deg << ", "
                           << error_ctrl_seq_deg << ", "
                           << cartesian_ctrl_seq_deg << ", "
@@ -1795,7 +1880,7 @@ void LatController::UpdateControlBound() {
           pnc::TruckStateProvider::speed() * 3.6);
   const double cartesian_steer_bound = std::max(
       current_steer_bound,
-      kCartesianMpcSteerWheelBoundDeg / 180.0 * M_PI / steer_ratio_);
+      kCartesianMpcSteerWheelBoundDeg / kRadToDeg / steer_ratio_);
   lower_control_bound_ << -1.0 * current_steer_bound;
   upper_control_bound_ << current_steer_bound;
 
@@ -1843,9 +1928,20 @@ void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_
   matrix_state_(2, 0) = real_steering_angle_;
 
   ADEBUG << "l, theta, delta_real: " 
-         << debug->mpc_l_error() << ", " << debug->heading_error() * 180 / M_PI << ", " << real_steering_angle_;
+         << debug->mpc_l_error() << ", " << debug->heading_error() * kRadToDeg << ", " << real_steering_angle_;
 }
 
+/**
+ * 计算横纵向误差
+ * 根据时间匹配点主要用于纵向误差的计算
+ * 根据位置匹配点主要用于横向误差的计算
+ * 
+ * 在变道过程中用预瞄，在大曲率弯道不用预瞄
+ * 
+ * 横向误差变化太大（单帧0.01m, 每秒超过0.5m）时对横向误差做滤波，95%历史数据
+ * 车速较高（> 20 km/h）时对航向角误差做修正，基于卡尔曼滤波优化航向角误差
+ *                    车速高低速切换时， 对航向角误差的修正做平滑过渡
+ */
 void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, const LocalView& local_view) {
   ADEBUG << "------Compute Longitudinal and Lateral Errors------";
   const double find_matched_point_time = pnc::Time::NowInSeconds();
@@ -1882,12 +1978,20 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   if (pre_lane_change_status_ == planning::LaneChangeStatus::LANE_CHANGE &&
       local_view.trajectory->lane_change_status().status() == 
           planning::LaneChangeStatus::LANE_FOLLOW) {
+    // 从变道结束，进入正常车道
     is_first_lane_change_ = false;
   }
+  /**
+   * QueryMatchedTrajectoryPoint(x, y) 的作用是在参考轨迹上找到距离坐标 (x, y) 最近的点。
+   * 在车辆本体坐标系中, x 方向 = 车头朝向（纵向）, y 方向 = 车身左侧（横向）。
+   * QueryMatchedTrajectoryPoint(x, 0.0) 的含义是：在车头正前方 x 米处找轨迹上的匹配点
+   */
   if ((local_view.trajectory->lane_change_status().status() == 
           planning::LaneChangeStatus::LANE_CHANGE) &&
       !is_first_lane_change_) {
+    // 在变道中
     AERROR << "In lane change, ignore lateral gain";
+    // 变道过程中，逐步增大预瞄距离
     kappa_lateral_gain_ += FLAGS_control_period * 0.5;
     kappa_lateral_gain_ = std::fmin(kappa_lateral_gain_, 0.8); // 只有变道用预瞄
     double lon_diff = matched_point_.path_point().s() - s_matched;
@@ -1898,6 +2002,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   } else {
     kappa_lateral_gain_ = config_.kappa_lateral_gain();
     if (matched_position_point_.path_point().kappa() >= 1.0 / 500.0) {
+      // 大曲率不用预瞄
       kappa_lateral_gain_ = 0.0;
     }
     matched_position_point_ =
@@ -1974,6 +2079,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   lateral_error_raw_ = lateral_error;
   // lateral_error = lateral_error_mean_filter_.Update(lateral_error);
  
+  // 横向误差变化太大（单帧0.01m, 每秒超过0.5m）时做滤波，95%历史数据
   double diff_lateral_error = 
     (lateral_error - prev_lateral_error_) / FLAGS_control_period;
   const double KDiffLateralERROR = 0.5;
@@ -1994,34 +2100,76 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   }
 
   double theta_bias = 0.0;
+  // 卡尔曼滤波
   if (!is_observer_initialized_) {
     heading_angle_kalman_filter_.Reset(lateral_error);
     is_observer_initialized_ = true;
   } else {
     VectorXd in_lat_err(1);
     VectorXd in_v_sin_heading_err(1);
+    // 观测量：lateral_error — 实际横向误差
     in_lat_err << lateral_error;
+    // 观测输入：v·sin(θ_err) — 横向误差的理论变化率
     in_v_sin_heading_err << pnc::TruckStateProvider::speed() * std::sin(heading_error);
+    /**
+     * 滤波器的核心思想是：如果横向误差的实际变化与理论预测不一致，说明存在未建模的扰动——即航向角偏差。
+     * 
+     * 预测: 横向误差_{k+1} = 横向误差_k - 0.02 × 扰动_k + 0.02 × u_k
+     *      其中 u = v · sin(θ_err) 是已知的输入（横向误差的理论变化率）
+     * 
+     * 横向误差变化 = v·sin(θ_err + θ_bias)
+     *            ≈ v·sin(θ_err) + v·θ_bias
+     *                ─────────    ───────── 
+     *                已知输入 u    未知扰动（滤波器要估计的）
+     * 所以此处滤波器返回的 out_v_sin_heading_err 是这个未知扰动 = v · sin(θ_bias)。
+     */
+    // 卡尔曼更新：从横向误差的"预测 vs 实际"差异中反推航向偏差，由航向角偏差引起的横向速度扰动量
     double out_v_sin_heading_err =
         -1 * heading_angle_kalman_filter_.Update(in_lat_err, in_v_sin_heading_err);
+    // 将横向速度偏差转换回角度偏差
+    /**
+     * out_v_sin_heading_err = v · sin(θ_bias)
+     * → sin(θ_bias) = out_v_sin_heading_err / v
+     * → θ_bias ≈ sin(θ_bias) = out_v_sin_heading_err / v
+     */
     theta_bias = out_v_sin_heading_err / (pnc::TruckStateProvider::speed() + 0.5);
-    double theta_bias_limit = 0.3 / 180 * M_PI;
+    // 偏差估计值限制在 ±0.3° 以内
+    double theta_bias_limit = 0.3 / kRadToDeg;
     theta_bias = pnc::Clamp(theta_bias, -theta_bias_limit, theta_bias_limit);
     theta_bias_ = theta_bias;
   }
+
+  // zjc@20260720：Abnormal heading error changes
+  (*nv_ptr_)["heading_error_raw"] = heading_error;
+  double diff_heading_error = 
+    (heading_error - heading_error_before_) / FLAGS_control_period;
+  const double KDiffHeadingERROR = 15.0 / kRadToDeg;
+  if (std::fabs(diff_heading_error) >= KDiffHeadingERROR) {
+    AERROR << "Abnormal heading error changes !!!";
+    const double kAlpha = 0.05;
+    heading_error = kAlpha * heading_error + (1 - kAlpha) * heading_error_before_;
+  }
+  (*nv_ptr_)["diff_heading_error"] = diff_heading_error;
+  (*nv_ptr_)["heading_error_filtered"] = heading_error;
+  (*nv_ptr_)["theta_bias"] = theta_bias;
+
   heading_error_before_ = heading_error;
   ADEBUG << "is_observer_initialized_, theta_bias_: " << is_observer_initialized_ << ", " << theta_bias_;
 
   // 是否使用航向角修正
+  // 车速 > 20 km/h → target_weight = 1.0，启用航向修正，theta_blend_weight_逐渐n增大至1
+  // 车速 < 20 km/h → target_weight = 0.0，不启用航向修正，theta_blend_weight_逐渐减小至0
   double target_weight = 1.0;
   if (pnc::TruckStateProvider::speed() <= 20.0 / 3.6) {
     target_weight = 0.0;
-  } else {
-    double target_weight = 1.0;
+  // } else {
+  //   double target_weight = 1.0;
   }
+  // 一阶低通滤波平滑过渡
   double dt = FLAGS_control_period;
   double time_constant = 2.0;
   double alpha = dt / (time_constant + dt);
+  // alpha = 0.02 / 2.02 = 1/101 ≈ 0.0099
   theta_blend_weight_ =
       theta_blend_weight_ + alpha * (target_weight - theta_blend_weight_);
   theta_blend_weight_ = pnc::Clamp(theta_blend_weight_, 0.0, 1.0);
@@ -2032,6 +2180,9 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);
   // debug->set_lateral_error_rate(theta_bias);
+
+  (*nv_ptr_)["theta_blend_weight"] = theta_blend_weight_;
+  (*nv_ptr_)["heading_error_used"] = heading_error;
 
   // 计算纵向误差
   double lon_acceleration = linear_a * std::cos(heading_error);
@@ -2060,7 +2211,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
          << debug->mpc_s_error() << "m, "
          << debug->speed_error() << "m/s, "
          << lateral_error << "m, "
-         << heading_error * 180 / M_PI << "deg";
+         << heading_error * kRadToDeg << "deg";
 
   // lateral performance analysis
   double lateral_error_rate =
@@ -2697,7 +2848,7 @@ void LatController::PredictedTrajectoryCalculation(
 
   ADEBUG << "(optimization)l, theta: " 
          << lateral_error_average << "m, "
-         << heading_error_average * 180 / M_PI << "deg";
+         << heading_error_average * kRadToDeg << "deg";
 
   debug->set_lateral_error_average(lateral_error_average);
   debug->set_heading_error_average(heading_error_average);
@@ -2720,15 +2871,15 @@ void LatController::CsvAnalysis(
   for (int i = 0; i <= prediction_horizon_; i++) {
     if (i != prediction_horizon_) {
       mpc_log_file_ << predicted_state->at(i * state_size_ + 0) << ", "
-                    << predicted_state->at(i * state_size_ + 1) * 57.3 << ", "
-                    << predicted_state->at(i * state_size_ + 2) * 57.3 * 24.8 << ", "
-                    << control_cmd->at(i * control_size_ + 0) * 57.3 * 24.8 << ", "
+                    << predicted_state->at(i * state_size_ + 1) * kRadToDeg << ", "
+                    << predicted_state->at(i * state_size_ + 2) * kRadToSteerDeg << ", "
+                    << control_cmd->at(i * control_size_ + 0) * kRadToSteerDeg << ", "
                     << std::endl;
     } else {
       mpc_log_file_ << predicted_state->at(i * state_size_ + 0) << ", "
-                    << predicted_state->at(i * state_size_ + 1) * 57.3 << ", "
-                    << predicted_state->at(i * state_size_ + 2) * 57.3 * 24.8 << ", "
-                    << control_cmd->at((i - 1) * control_size_ + 0) * 57.3 * 24.8 << ", "
+                    << predicted_state->at(i * state_size_ + 1) * kRadToDeg << ", "
+                    << predicted_state->at(i * state_size_ + 2) * kRadToSteerDeg << ", "
+                    << control_cmd->at((i - 1) * control_size_ + 0) * kRadToSteerDeg << ", "
                     << std::endl;
     }
   }
