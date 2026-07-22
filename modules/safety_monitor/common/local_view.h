@@ -15,13 +15,13 @@
 #include "hnp_status.pb.h"
 #include "lead_vehicle.pb.h"
 #include "localization.pb.h"
-#include "occpnc_detection.pb.h"
 #include "planning.pb.h"
 #include "platoon_state.pb.h"
 #include "prediction_obstacle.pb.h"
 #include "traffic_lights.pb.h"
 #include "trailer_detection.pb.h"
 #include "mapmark_info.pb.h"
+#include "em_occ_obstacle.pb.h"
 
 
 namespace deepway {
@@ -39,7 +39,7 @@ struct LocalView {
   static inline std::shared_mutex planning_mutex = {};
   static inline std::shared_mutex control_mutex = {};
   static inline std::shared_mutex reference_lines_mutex = {};
-  static inline std::shared_mutex occ_detection_mutex = {};
+  static inline std::shared_mutex occ_obstacles_mutex = {};
   static inline std::shared_mutex mapmark_info_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
@@ -53,7 +53,7 @@ struct LocalView {
   std::shared_ptr<planning::ADCTrajectory> adc_trajectory;
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<ReferenceLines> reference_lines;
-  std::shared_ptr<pnc::OccpncDetection> occ_detection;
+  std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   std::shared_ptr<pnc::MapmarkInfo> mapmark_info;
 
   LocalView& operator=(const LocalView& local_view) {
@@ -166,13 +166,13 @@ struct LocalView {
       }
     }
 
-    if (local_view.occ_detection) {
-      std::shared_lock<std::shared_mutex> lock(occ_detection_mutex);
-      if (this->occ_detection) {
-        *(this->occ_detection) = *(local_view.occ_detection);
+    if (local_view.occ_obstacles) {
+      std::shared_lock<std::shared_mutex> lock(occ_obstacles_mutex);
+      if (this->occ_obstacles) {
+        *(this->occ_obstacles) = *(local_view.occ_obstacles);
       } else {
-        this->occ_detection =
-            std::make_shared<pnc::OccpncDetection>(*(local_view.occ_detection));
+        this->occ_obstacles =
+            std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles));
       }
     }
 

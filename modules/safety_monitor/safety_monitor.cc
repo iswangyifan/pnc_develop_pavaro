@@ -242,7 +242,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
     if (relative_time_ < 0.0) {
       // AINFO << "CheckPlanningTrajectory relative less than zero";
       continue;
-    } else if (relative_time_ > 2.5) {
+    } else if (relative_time_ > config_.kobj_relative_time()) {
       // AINFO << "CheckPlanningTrajectory relative greater than three";
       continue;
     } else {
@@ -395,14 +395,14 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     return true;
   }
   auto debug = safety->mutable_safety_monitor_debug();
-  auto occ_polygons = local_view_.occ_detection->polygons();
+  auto occ_obstacles = local_view_.occ_obstacles->occ_obstacles();
 
-  if (!local_view_.occ_detection->has_header()) {
+  if (!local_view_.occ_obstacles->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     return true;
   }
 
-  if (occ_polygons.empty()) {
+  if (occ_obstacles.empty()) {
     // safety->set_error_code(pnc::SafetyOutput::CHECK_INPUT_ERROR);
     AINFO << "CheckOccPlanningTrajectory no occ detection in road.";
     return true;
@@ -468,7 +468,7 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     if (relative_time_ < 0.0) {
       // AINFO << "CheckOccPlanningTrajectory relative less than zero";
       continue;
-    } else if (relative_time_ > 2.0) {
+    } else if (relative_time_ > config_.kocc_relative_time()) {
       // AINFO << "CheckOccPlanningTrajectory relative large than 1.5s";
       continue;
     } else if (trajectory_point.path_point().x() > 25.0) {
@@ -506,8 +506,19 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     // AINFO << "CheckOccPlanningTrajectory: vehicle_length: " << vehicle_length
     //       << " ,vehicle_width: " << vehicle_width;
     
-    for (const auto& occ_polygon : occ_polygons) {
-      for (auto occ_point : occ_polygon.points()) {
+    for (const auto& occ_obstacle : occ_obstacles) {
+      const auto& velocity = occ_obstacle.velocity();
+      const auto& acceleration = occ_obstacle.acceleration();
+
+      for (auto occ_point : occ_obstacle.points()) {
+        // 使用速度和加速度计算预测位置，用于碰撞检测
+        double predicted_x = occ_point.x() +
+                             velocity.x() * relative_time_ +
+                             0.5 * acceleration.x() * relative_time_ * relative_time_;
+        double predicted_y = occ_point.y() +
+                             velocity.y() * relative_time_ +
+                             0.5 * acceleration.y() * relative_time_ * relative_time_;
+
         if (occ_point.x() < config_.occ_point_x_threshold() ||
             std::fabs(occ_point.y()) > config_.occ_point_y_threshold()) {
           // AINFO << "CheckOccPlanningTrajectory: ignore occ points, x: " << occ_point.x()
@@ -516,34 +527,36 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
         }
 
         const double distance =
-            sqrt((last_occ_x_ - occ_point.x()) * (last_occ_x_ - occ_point.x()) +
-                (last_occ_y_ - occ_point.y()) * (last_occ_y_ - occ_point.y()));
+            sqrt((last_occ_x_ - predicted_x) * (last_occ_x_ - predicted_x) +
+                (last_occ_y_ - predicted_y) * (last_occ_y_ - predicted_y));
         if (distance < 0.3) {
           // AINFO << "CheckOccPlanningTrajectory occ points too near. ";
           continue;
         }
 
-        last_occ_x_ = occ_point.x();
-        last_occ_y_ = occ_point.y();
+        last_occ_x_ = predicted_x;
+        last_occ_y_ = predicted_y;
 
         const double obstacle_length = 0.2;
         const double obstacle_width = 0.2;
         const double obstacle_theta = 0.0;
 
         auto obstacle_box =
-            pnc::Box2d(occ_point.x(), occ_point.y(), obstacle_theta,
+            pnc::Box2d(predicted_x, predicted_y, obstacle_theta,
                       obstacle_length, obstacle_width);
 
         if (vehicle_box.IsOverlap(obstacle_box)) {
           AINFO << "CheckOccPlanningTrajectory vehicle_box overlap obstacle_box. ";
           AINFO << "CheckOccPlanningTrajectory: relative_time=" << relative_time_
-                 << ", vehicle_center_x=" << vehicle_center_x
-                 << ", vehicle_center_y=" << vehicle_center_y
-                 << ", occ_point_x=" << occ_point.x()
-                 << ", occ_point_y=" << occ_point.y();
+                 << ", vehicle_center, x=" << vehicle_center_x
+                 << ", y=" << vehicle_center_y
+                 << ", predicted, x=" << predicted_x
+                 << ", y=" << predicted_y
+                 << " , occ points, x: " << occ_point.x()
+                 << " , y: " << occ_point.y();
           is_overlap_occ_ = true;
-          debug->set_occ_x(occ_point.x());
-          debug->set_occ_y(occ_point.y());
+          debug->set_occ_x(predicted_x);
+          debug->set_occ_y(predicted_y);
 
           break;
         }
