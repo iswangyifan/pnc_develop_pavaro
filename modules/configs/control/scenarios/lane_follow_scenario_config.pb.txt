@@ -700,11 +700,11 @@ stage_config: {
         }
         scheduler {
           speed: 40.0
-          ratio: 100
+          ratio: 140
         }
         scheduler {
           speed: 50.0
-          ratio: 80
+          ratio: 100
         }
         scheduler {
           speed: 60.0

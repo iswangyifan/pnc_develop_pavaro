@@ -62,7 +62,11 @@ class SteerAngleOptimizer : public Task {
   bool is_eps_alarm_start_ = false;
   double eps_alarm_start_time_ = 0.0;
 
-
+  // zjc@20260721: Add debug info 
+  google::protobuf::Map<std::string, double>* nv_ptr_ = nullptr;
+  
+  // zjc@20260721: Optimize steering limit by speed
+  double wheel_base_ = 0.0;
 };
 
 }  // namespace control
