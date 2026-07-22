@@ -194,9 +194,9 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
   }
 
   double ego_speed = pnc::TruckStateProvider::speed();
-  AINFO << "CheckPlanningTrajectory ego_speed= " << ego_speed << " m/s";
-  if (ego_speed < 1.388) {
-    // AINFO << "CheckPlanningTrajectory vehicle is stop.";
+  // AINFO << "CheckPlanningTrajectory ego_speed= " << ego_speed << " m/s";
+  if (ego_speed < 0.55) {
+    // AINFO << "CheckPlanningTrajectory vehicle is stop." << ego_speed << " m/s";
     return true;
   }
 
@@ -444,7 +444,7 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   double ego_speed = pnc::TruckStateProvider::speed();
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
-    AINFO << "CheckOccPlanningTrajectory vehicle speed too high. ";
+    AINFO << "CheckOccPlanningTrajectory vehicle speed too high. " << ego_speed << " m/s";
     return true;
   }
 
@@ -468,7 +468,7 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     if (relative_time_ < 0.0) {
       // AINFO << "CheckOccPlanningTrajectory relative less than zero";
       continue;
-    } else if (relative_time_ > 1.5) {
+    } else if (relative_time_ > 2.0) {
       // AINFO << "CheckOccPlanningTrajectory relative large than 1.5s";
       continue;
     } else if (trajectory_point.path_point().x() > 25.0) {

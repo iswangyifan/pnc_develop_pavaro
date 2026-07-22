@@ -308,6 +308,8 @@ bool LonSafety::Process(const LocalView& local_view,
   debug->set_warning_distance(fcw_warning_distance);
   debug->set_target_obstacle_id(fcw_target_obstacle_id);
   debug->set_d_min(d_min);
+  debug->set_aeb_current_distance(aeb_current_distance);
+  debug->set_aeb_target_obstacle_id(aeb_target_obstacle_id);
 
   if (fcw_current_distance > fcw_warning_distance) {
     AINFO << "current distance large  soft safe distance";

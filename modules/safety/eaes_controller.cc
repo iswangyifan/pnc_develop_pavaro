@@ -90,7 +90,7 @@ bool EaesController::Process(const LocalView& local_view,
     }
   }
 
-  EaesController::Display();
+  EaesController::Display(lon_safety_output);
 
   algorithm_.Run(inhibit_flg, fault_flg, host_, lanes_, objects_, state_,
                  plan_, aes_output, lon_safety_output, safety, task_period_s_);
@@ -113,9 +113,9 @@ bool EaesController::Process(const LocalView& local_view,
       safety->set_steering(0.0f);
       safety->set_steering_rate(0.0f);
       safety->set_steering_isvalid(false);
-      safety->set_emergency_brake_required(false);
-      safety->set_decelerate(0.0f);
-      safety->set_decelerate_isvalid(false);
+      // safety->set_emergency_brake_required(false);
+      // safety->set_decelerate(0.0f);
+      // safety->set_decelerate_isvalid(false);
   }
 
   AINFO << "eAES process finished. steering_angle=" << aes_output.steering_angle_deg
@@ -214,8 +214,13 @@ void EaesController::ConvertLocalViewToAESContext() {
       if (lane_line_invalid_cnt_[idx] < 2) {
         ++lane_line_invalid_cnt_[idx];
         line = lane_line_backup_[idx];
+      } else {
+        // count >= 2: explicitly clear Valid because FillLineFromMark may have
+        // set Valid=true after reset_line() above, causing Valid to persist
+        // indefinitely even when the data is all zeros.
+        std::memset(&line, 0, sizeof(line));
+        line.Valid = false;
       }
-      // else: count >= 2, keep it as reset (already done by reset_line above)
     }
   };
 
@@ -615,6 +620,7 @@ void EaesController::ConvertLocalViewToAESContext() {
     if (cnt_related >= 1) break;
       AES_ObjElement_T& obj = objects_.fusion[0];
       obj.ID = static_cast<uint8_t>(cnt_related + 1);
+      obj.ID_Orgn = obs_related.id();
       obj.Conf = 100;
       obj.Type = EaesController::MapTargetType(obs_related.type(), obs_related.sub_type());
       obj.Age = 3.0f;
@@ -717,6 +723,7 @@ void EaesController::ConvertLocalViewToAESContext() {
     const auto& obs = pred_obs.perception_obstacle();
     // ---------- 1. Basic information ----------
     obj.ID = static_cast<uint8_t>(cnt + 1);
+    obj.ID_Orgn = obs.id();
     obj.Conf = 100;
     obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
     // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
@@ -1167,12 +1174,24 @@ float EaesController::LaneAngleDiffCalculator(float left_a1, float right_a1,
 }
 
 // Calculate lane width: left lane A0 - right lane A0; return default 3.5m if
-// invalid
+// invalid. Applies amplitude limiting and low-pass filtering to suppress
+// sudden jumps caused by lane line ID switching.
 float EaesController::LaneWidthCalculator(float left_a0, float right_a0, bool left_valid, bool right_valid) {
-  if (left_valid && right_valid)
-    return left_a0 - right_a0;
-  else
-    return 3.5f;  // default standard lane width
+  float raw_width = 3.5f;  // default standard lane width
+  if (left_valid && right_valid) {
+    raw_width = left_a0 - right_a0;
+  }
+
+  // Amplitude limiting: clamp to a reasonable range.
+  // Minimum = max(vehicle_width * 1.2, 3.0m), maximum = 5.0m.
+  float min_width = std::max(host_.width_m * 1.2f, 3.0f);
+  float max_width = 5.0f;
+  raw_width = std::max(min_width, std::min(raw_width, max_width));
+
+  // Low-pass filter to smooth out transient jumps
+  MathUtils::LowPassFilter(raw_width, filtered_lane_width_, 0.5f, task_period_s_);
+
+  return filtered_lane_width_;
 }
 
 // Estimate road curvature: sum of absolute values of left/right lane A2
@@ -1242,9 +1261,9 @@ bool EaesController::GetFaultFlag() const { return false; }
 // Get eAES switch status:
 int EaesController::GetEAESSwitch() const { return 1; }
 
-void EaesController::Display() {
-  //   调用算法总控，传入所有上下文数据
-  AINFO << "eAES input summary: "         // 自车运动状态
+void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
+
+  AINFO << "eAES input summary: " 
          << "speed_mps=" << host_.speed_mps 
          << ", heading=" << host_.heading * RAD_TO_DEG_F
          << ", abs_heading=" << host_.abs_heading * RAD_TO_DEG_F
@@ -1254,7 +1273,7 @@ void EaesController::Display() {
          << ", hand_torque_nm=" << host_.hand_torque_nm
          << ", steer_angle_deg=" << host_.steer_angle_deg
          << ", steer_angle_speed_dps=" << host_.steer_angle_speed_dps;
-  AINFO << "eAES input summary: "         // 车辆参数
+  AINFO << "eAES input summary: " 
          << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
          << ", wheelbase_m=" << host_.wheelbase_m
          << ", front_overhang_m=" << host_.front_overhang_m;
@@ -1327,6 +1346,7 @@ void EaesController::Display() {
   ADEBUG << "eAES fusion[0]: " 
          << "valid=" << (objects_.fusion[0].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[0].ID)
+         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[0].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[0].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[0].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[0].MotionState)
@@ -1349,6 +1369,7 @@ void EaesController::Display() {
   ADEBUG << "eAES fusion[1]: " 
          << "valid=" << (objects_.fusion[1].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[1].ID)
+         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[1].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[1].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[1].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[1].MotionState)
@@ -1371,6 +1392,7 @@ void EaesController::Display() {
   ADEBUG << "eAES fusion[2]: " 
          << "valid=" << (objects_.fusion[2].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[2].ID)
+         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[2].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[2].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[2].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[2].MotionState)
@@ -1393,6 +1415,7 @@ void EaesController::Display() {
   ADEBUG << "eAES fusion[3]: " 
          << "valid=" << (objects_.fusion[3].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[3].ID)
+         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[3].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[3].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[3].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[3].MotionState)
@@ -1412,6 +1435,8 @@ void EaesController::Display() {
          << ", vel_rel_x=" << objects_.fusion[3].VelX_Rel_mps
          << ", vel_rel_y=" << objects_.fusion[3].VelY_Rel_mps
          << ", acc_rel_x=" << objects_.fusion[3].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion aeb_target_obstacle_id= " 
+         << static_cast<float>(lon_safety_output.safety_control_debug().aeb_target_obstacle_id());
 }
 
 }  // namespace safety
