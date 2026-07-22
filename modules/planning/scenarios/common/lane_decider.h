@@ -279,6 +279,7 @@ class LaneDecider {
   LaneChangeStatus::Status last_lane_change_status_ = LaneChangeStatus::LANE_FOLLOW;
 
   bool lane_change_for_traffic_light_ = false;
+  bool is_platoon_in_same_lane_ = true;
 };
 
 }  // namespace planning

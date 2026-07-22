@@ -229,6 +229,20 @@ bool Frame::BuildReferenceLineInfo(
       continue;
     }
 
+    constexpr double longi_offset_thres = 0.0;
+    if (truck_sl.s() < reference_line_info->reference_line()
+                               .reference_points()
+                               .front()
+                               .s() -
+                           longi_offset_thres ||
+        truck_sl.s() > reference_line_info->reference_line()
+                               .reference_points()
+                               .back()
+                               .s() +
+                           longi_offset_thres) {
+      continue;
+    }
+
     if (!last_ego_lane_id_.empty() &&
         std::fabs(truck_sl.l()) < FLAGS_keep_lane_id_range &&
         last_ego_lane_id_ == reference_line_info->reference_line().id()) {

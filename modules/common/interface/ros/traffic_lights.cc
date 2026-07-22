@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/interface/ros/conversion.h"
+#include "common/logger/logger.h"
 
 namespace deepway {
 namespace pnc {
@@ -15,9 +16,15 @@ void TrafficLightsConversion(
   proto_ptr->mutable_traffic_light()->Clear();
   for (auto const& msg_object : msg_ptr->objects()) {
     auto* proto_light = proto_ptr->add_traffic_light();
-    proto_light->mutable_position()->set_x(msg_object.box3d().center(0));
-    proto_light->mutable_position()->set_y(msg_object.box3d().center(1));
-    proto_light->mutable_position()->set_z(msg_object.box3d().center(2));
+    const auto& box3d = msg_object.box3d();
+    if (box3d.center_size() >= 3) {
+      proto_light->mutable_position()->set_x(box3d.center(0));
+      proto_light->mutable_position()->set_y(box3d.center(1));
+      proto_light->mutable_position()->set_z(box3d.center(2));
+    } else {
+      ADEBUG << "TrafficLightsConversion: box3d center_size="
+             << box3d.center_size() << " < 3, skip position";
+    }
     if (msg_object.type().type() ==
         perception_nn_msgs::msg::Type::OBJECT_TYPE_UNKNOWN) {
       proto_light->set_color(deepway::pnc::TrafficLight::RED);
