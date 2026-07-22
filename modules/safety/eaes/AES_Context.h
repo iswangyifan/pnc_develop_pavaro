@@ -134,8 +134,8 @@ struct AES_ObjElement_T {
   AES_TargetType Type;      // target type (vehicle, pedestrian, cyclist, etc.)
   AES_SceneType SceneType;  // scene type (stationary, same direction, merging, lateral, opposite)
   AES_MotionState MotionState;  // motion state (stationary/moving)
-  uint8_t TaFailCheck;  // threat assessment failure check flag (non-zero
-                        // indicates risk)
+  uint8_t TaFailCheck;  // threat assessment failure check flag (non-zero indicates risk)
+  float ID_Orgn;          // target orignal ID
   float Width;          // target width (m)
   float Length;         // target length (m)
   float Angle;  // target heading angle (rad, counter-clockwise is positive)
@@ -224,80 +224,6 @@ struct CalibrationParams {
   float k_ObjMove_LatSpdThr = 0.4f;  // Lateral speed threshold to determine target motion (m/s)
   float k_AgeThr_Cross = 3.0f;  // Maximum existence time for cross traffic target (s)
   float k_AgeThr_Default = 5.0f;  // Default maximum existence time for target (s)
-
-  // // ---------- Enable_Evaluation ----------
-  // float k_MainTgtBigWidth = 2.65f;  // Main target width above this value is considered "large target" (m)
-  // float k_LatBiasOffset = 0.2f;     // Lateral bias offset (m)
-  // float k_TgtLatMove_SpdThred = 0.15f;  // Target lateral movement speed threshold (m/s)
-  // float k_LeftDrvTorqHiThres = 1.0f;  // Left driver hand torque high threshold (Nm)
-  // float k_LeftDrvTorqLoThres = 0.8f;  // Left driver hand torque low threshold (Nm)
-  // float k_LeftStrAngHiThres = 6.0f;  // Left steering wheel angle high threshold (deg)
-  // float k_LeftStrAngLoThres = 2.0f;  // Left steering wheel angle low threshold (deg)
-  // float k_RightDrvTorqHiThres = -1.0f;  // Right driver hand torque high threshold (Nm)
-  // float k_RightDrvTorqLoThres = -0.8f;  // Right driver hand torque low threshold (Nm)
-  // float k_RightStrAngHiThres = -6.0f;  // Right steering wheel angle high threshold (deg)
-  // float k_RightStrAngLoThres = -2.0f;  // Right steering wheel angle low threshold (deg)
-  // float k_DrvTqSatisfy_maintain = 0.1f;  // Duration to maintain hand torque satisfaction condition (s)
-  // float k_DrvTqNotSatisfy_maintain = 0.5f;  // Duration to maintain hand torque dissatisfaction condition (s)
-  // float k_log_vel_threshold = 2.0f;   // 相对速度阈值 (m/s)
-  // float k_time_to_collision_eval = 5.2f;  // Time horizon for collision evaluation (s)
-
-  // // ---------- NeighborLaneOcc ----------
-  // bool k_NeighborLaneObjEnable = true;  // Switch for adjacent lane obj check parameters
-  // float k_NeighborLaneObjTTCThr = 4.0f;  // TTC threshold (s), only considered dangerous if below this
-  // float k_NeighborLaneObjApproachVelThr = 5.5f;  // Approach speed threshold (m/s), only considered if relative speed (approaching) exceeds this
-  // float k_NeighborLaneObjLongFront = 50.0f;  // Forward check distance (m)
-  // float k_NeighborLaneObjLongRear = 50.0f;   // Rearward check distance (m)
-  // float k_NeighborLaneObjLatThr = 2.8f;      // Lateral overlap buffer (m)
-  // bool k_NeighborLaneOccEnable = false;  // Switch for adjacent lane occupancy check parameters
-
-  // // ---------- TOI ----------
-  // float k_TOI_min_long_dist = -5.0f;      // Minimum longitudinal distance (m)
-  // float k_TOI_max_long_dist = 150.0f;     // Maximum longitudinal distance (m)
-  // float k_TOI_min_ttc = 0.0f;             // Minimum time to collision (s)
-  // float k_TOI_max_ttc = 8.0f;             // Maximum time to collision (s)
-  // float k_TOI_max_rel_vel_mps = 30.0f;    // Maximum relative speed (m/s)
-  // float k_TOI_max_abs_vel_mps = 50.0f;    // Maximum absolute speed (m/s)
-  // float k_TOI_max_abs_accel_mps2 = 8.0f;  // Maximum absolute acceleration (m/s²)
-  // float k_TOI_max_abs_lat_vel_mps = 5.0f;  // Maximum absolute lateral speed (m/s)
-  // float k_TOI_min_overlap = 0.0f;          // Minimum overlap ratio (0~1)
-  // float k_TOI_max_overlap = 1.0f;          // Maximum overlap ratio
-  // float k_TOI_max_heading_angle_rad = M_PI_F / 3.0f;  // Maximum heading angle (rad)
-
-  // // ---------- Path_Planning ----------
-  // float k_latBiasStep = 0.1f;  // Lateral bias step size (m)
-  // float k_MaxLatAccel = 3.0f;  // Maximum lateral acceleration (m/s²)
-  // float k_TTC_Ratio = 1.1f;    // TTC safety factor
-  // uint8_t k_Num_LatBias = 40;  // Number of lateral bias sample points横向偏置采样点数
-  // float k_Min_LatBias = 0.3f;  // Minimum lateral bias (m)最小横向偏置
-  // float k_PP_ColCheckSafetyDis_x = 0.5f;  // Collision check longitudinal safety distance (m)碰撞检查纵向安全距离
-  // float k_PP_ColCheckSafetyDis_y = 0.8f;  // Collision check lateral safety distance (m)碰撞检查横向安全距离
-
-  // // ---------- Motion_Control ----------
-  // float k_MC_Stable_LatError_Threshold = 0.25f;      // Stable lateral error threshold (m)
-  // float k_MC_SteerCmplt_DelayBuffer = 0.5f;  // Steering completion delay buffer (s)
-  // float k_MC_ForcedCompleteAtvTim = 7.0f;    // forced completion time (s)
-  // float k_MC_FunctionResetTim = 20.0f;       // function reset time (s)
-
-  // // ---------- PID ----------
-  // float k_p_y = 1.2f; // Proportional gain for lateral error
-  // float k_max_desired_heading_rad = 0.4f;   // Maximum desired heading correction (rad)
-  // float k_min_vehicle_speed_mps = 0.5f;     // Minimum vehicle speed for control (m/s)
-  // float k_p_psi = 0.8f;  // Proportional gain for heading error
-  // float k_d_psi = 0.2f;  // Derivative gain for heading error
-  // bool k_enable_ff = true;  // Whether to enable feedforward control based on desired curvature
-  // float k_max_steer_angle_deg = 150.0f;  // Maximum steering angle (deg)
-  // float k_steering_ratio = 24.85f;  // Steering ratio (for converting wheel angle to steering angle)
-  // float k_max_desired_yaw_rate_rps = 0.6f;  // Maximum desired yaw rate (rad/s)
-  // float k_max_steer_rate_dps = 350.0f;  // Maximum steering angle rate (deg/s)
-  // float k_max_lateral_accel_mps2 = 3.0f; // Maximum lateral acceleration (m/s²)
-  // float k_speed_steer_limit_x[6] = {0.0f, 30.0f, 60.0f, 90.0f, 120.0f, 150.0f}; // Speed breakpoints for steering angle limit (km/h)
-  // float k_speed_steer_limit_y[6] = {300.0f, 250.0f, 180.0f, 120.0f, 80.0f, 60.0f}; // Corresponding maximum steering angles at the speed breakpoints (deg)
-  // int k_speed_steer_limit_size = 6; // Size of the speed_steer_limit tables
-  // float k_output_filter_tau_s = 0.05f;  // Time constant for low-pass filtering the steering output (s)
-
-  // // ---------- Arbitration ----------
-  // float k_Brake_Hold_Time = 10.0f;       // Brake Hold Time (s)
 };
 
 // ========== Host vehicle dynamic information ==========

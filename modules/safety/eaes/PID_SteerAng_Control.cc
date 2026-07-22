@@ -42,9 +42,9 @@ float PIDSteerControl::ComputeWithConstraints(
     if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
       PID_kaes_p_y = PID_kaes_p_y * 1.83f;
     } else if (vehicle_mass > 25000.0f) { // 25t~40t 中载
-      PID_kaes_p_y = PID_kaes_p_y * 1.66f;
+      PID_kaes_p_y = PID_kaes_p_y * 1.745f;
     } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
-      PID_kaes_p_y = PID_kaes_p_y * 1.33f;
+      PID_kaes_p_y = PID_kaes_p_y * 1.66f;
     } 
     AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
            << " , vehicle_mass=" << vehicle_mass;

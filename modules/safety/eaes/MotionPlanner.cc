@@ -336,7 +336,7 @@ bool MotionPlanner::CheckCollision(
 
     // --- 3.1 计算未来主车在世界系下的位置和航向 ---
     // 考虑 AES 触发时的 -2 m/s² 减速度，使用匀减速模型
-    float aes_decel = 2.0f;
+    float aes_decel = 1.8f;
     float host_x = host_speed_mps * dt - 0.5f * aes_decel * dt * dt;
     float lateral_offset = -lane_marker.A0 + MotionPlanner::Poly(dt, link_poly);
     if (dt > transition_time) {
@@ -371,8 +371,13 @@ bool MotionPlanner::CheckCollision(
     // --- 2.2 计算目标未来的世界位移（世界坐标系下） ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
-      target_dx = target_info.VelX_Abs_mps * dt +
-                  0.5f * std::min(target_info.AccelX_Abs_mps2, -2.5f) * dt * dt;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
+        target_dx = target_info.VelX_Abs_mps * dt +
+                    0.5f * std::min(target_info.AccelX_Abs_mps2, -2.5f) * dt * dt;
+      }else{
+        target_dx = target_info.VelX_Abs_mps * dt +
+                    0.5f * target_info.AccelX_Abs_mps2 * dt * dt;
+      }
       // target_dy = target_info.VelY_Abs_mps * dt +
       //             0.5f * target_info.AccelY_Abs_mps2 * dt * dt;
       // target_dy = target_info.VelY_Abs_mps * dt;
@@ -584,8 +589,8 @@ void MotionPlanner::Plan(
         (target_info.TTC >= base_ttc) ? (target_info.TTC - base_ttc) : 0.0f;
     // ADEBUG << "eAES Planner: cv_time=" << cv_time;
 
-    // AES 触发时伴随 -2 m/s² 减速度，确保碰撞检测覆盖到自车停稳
-    float aes_decel = 2.0f;
+    // AES 触发时伴随 -1.8 m/s² 减速度，确保碰撞检测覆盖到自车停稳
+    float aes_decel = 1.8f;
     float host_stop_time = host_speed_mps / aes_decel;
     float check_duration = std::max(transition_time, host_stop_time);
     uint16_t num_points =
