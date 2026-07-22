@@ -67,11 +67,11 @@ bool SafetyNode::Init(const std::string& mode) {
           });
 
   // 2.1 Subscripte trailer detection
-  std::string occ_detection_topic = "/perception/em/inner/occ_polygons";
-  sub_occ_detection_ =
+  std::string occ_detect_no_spd_topic = "/perception/em/inner/occ_polygons";
+  sub_occ_detect_no_spd_ =
       _node->CreateSubscriber<perception_em_msgs::msg::OccPolygons>(
-          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
-              this->occ_detection_callback(msg);
+          occ_detect_no_spd_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
+              this->occ_detect_no_spd_callback(msg);
           });
           
   // 2.2 Subscripte occ_polygons_target  
@@ -188,7 +188,7 @@ void SafetyNode::InitLocalView() {
   local_view_.localization = std::make_shared<deepway::pnc::Localization>();
   local_view_.trailer_detection =
       std::make_shared<deepway::pnc::TrailerDetection>();
-  local_view_.occ_detection = std::make_shared<deepway::pnc::OccpncDetection>();
+  local_view_.occ_detect_no_spd = std::make_shared<deepway::pnc::OccpncDetection>();
   local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
   local_view_.occ_obstacles_targets = std::make_shared<deepway::pnc::EmOccObstacles>();
   local_view_.em_lanes = std::make_shared<deepway::pnc::EmLanes>();
@@ -264,11 +264,11 @@ void SafetyNode::trailer_detection_callback(
                                            local_view_.trailer_detection.get());
 }
 
-void SafetyNode::occ_detection_callback(
+void SafetyNode::occ_detect_no_spd_callback(
     const std::shared_ptr<perception_em_msgs::msg::OccPolygons>& msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::safety::LocalView::occ_detection_mutex);
-  deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ_detection.get());
+      deepway::safety::LocalView::occ_detect_no_spd_mutex);
+  deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ_detect_no_spd.get());
 }
 
 void SafetyNode::occ_obstacles_callback(

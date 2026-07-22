@@ -455,7 +455,7 @@ void ObjectsExtractor::CheckNeighbor_occ(uint8_t main_tar_id,
   left_lane_occupy = false;
   right_lane_occupy = false;
   if (!config_.kaes_neighbor_lane_occ_enable()) return;
-  // auto occ_polygons = local_view_.occ_detection->polygons();
+  // auto occ_polygons = local_view_.occ_obstacles->polygons();
   // if (occ_polygons.empty()) {
   //   AINFO << "eAES CheckNeighbor_occ: No OCC detection in road.";
   // } else {

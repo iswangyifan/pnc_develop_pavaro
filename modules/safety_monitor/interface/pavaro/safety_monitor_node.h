@@ -23,7 +23,6 @@
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "platoon_control_msgs/proto/PlatoonState.pb.h"
 #include "safety_msgs/proto/SafetyOutput.pb.h"
-#include "perception_em_msgs/proto/OccPolygons.pb.h"
 #include "perception_em_msgs/proto/OccObstacles.pb.h"
 #include "map_info_msgs/proto/MapMarkInfo.pb.h"
 #include "mapmark_info.pb.h"
@@ -77,7 +76,7 @@ class SafetyMonitorNode : public apollo::os::computing::Component<> {
   void reference_lines_callback(
       const std::shared_ptr<planning_msgs::msg::ReferenceLines>& msg);
 
-  void occ_detection_callback(
+  void occ_obstacles_callback(
       const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
 
   void map_mark_info_callback(
@@ -120,7 +119,7 @@ class SafetyMonitorNode : public apollo::os::computing::Component<> {
       sub_reference_lines_;
 
   std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
-      sub_occ_detection_;
+      sub_occ_obstacles_;
 
   std::shared_ptr<::apollo::os::computing::Subscriber<map_info_msgs::msg::MapMarkInfo>>
       sub_map_mark_info_;   
