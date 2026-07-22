@@ -444,7 +444,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 上下坡跟停逻辑
   if (local_view.chassis_info->vehicle_body_info().hnp_work_status() ==
       pnc::HNPStatus::HNP_CONTROL) {
-    if (pnc::TruckStateProvider::speed() < 0.3) {
+    if (pnc::TruckStateProvider::speed() < 0.3 && 
+        trajectory_message_->scenario_status().scenario_type() !=
+        pnc::ScenarioType::PLATOON_TOLL_GATE) {
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = -2.0;
       cmd->set_standstill_brake(true);
