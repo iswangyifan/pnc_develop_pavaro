@@ -4,7 +4,7 @@
 
 #include "tasks/deciders/lane_borrow_decider/lane_borrow_decider.h"
 
-#include "common/logger.h"
+#include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/target_vehicle.h"
@@ -296,10 +296,25 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
   }
 
   std::string last_nudge_id = "";
+  bool is_already_in_lane_borrow = false;
   if (internal_->planning_status().has_lane_borrow_status() &&
       internal_->planning_status().lane_borrow_status().is_in_lane_borrow_scenario() &&
       internal_->planning_status().lane_borrow_status().has_front_static_obstacle_id()) {
     last_nudge_id = internal_->planning_status().lane_borrow_status().front_static_obstacle_id();
+    is_already_in_lane_borrow = true;
+  }
+
+  // Dual-threshold design: use loose thresholds when already in lane borrow
+  // to avoid count reset due to perception noise at threshold boundary
+  double safe_distance = task_config_.safe_distance_of_pass_obstacle();
+  double max_invade = task_config_.pass_obstacle_max_invade_to_nudge();
+  if (is_already_in_lane_borrow) {
+    constexpr double kSafeDistanceHysteresisMargin = 0.1;
+    constexpr double kPassObstacleMaxInvadeHysteresisMargin = 0.2;
+    safe_distance += kSafeDistanceHysteresisMargin;
+    max_invade += kPassObstacleMaxInvadeHysteresisMargin;
+    ADEBUG << "Using loose thresholds: safe_distance=" << safe_distance
+           << ", max_invade=" << max_invade;
   }
 
   double front_check_distance = 
@@ -353,11 +368,11 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
     }
 
     if (obj_sl_boundary.end_l() < 
-         -lane_width_right - task_config_.safe_distance_of_pass_obstacle()) {
+         -lane_width_right - safe_distance) {
       ADEBUG << "Obstacle " << obstacle->id() << " is far away right lane marking.";
       continue;
     } else if (obj_sl_boundary.start_l() > 
-        lane_width_left + task_config_.safe_distance_of_pass_obstacle()) {
+        lane_width_left + safe_distance) {
       ADEBUG << "Obstacle " << obstacle->id() << " is far away left lane marking.";
       continue;
     } else if (obj_sl_boundary.start_l() * obj_sl_boundary.end_l() < pnc::kMathEpsilon) {
@@ -365,12 +380,12 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
       continue;
     } else if (obj_sl_boundary.start_l() < 0.0 &&
                obj_sl_boundary.end_l() > 
-                 -lane_width_right + task_config_.pass_obstacle_max_invade_to_nudge()) {
+                 -lane_width_right + max_invade) {
       ADEBUG << "Obstacle " << obstacle->id() << " is in the right, but invade too much.";
       continue;
     } else if (obj_sl_boundary.end_l() > 0 &&
                obj_sl_boundary.start_l() < 
-                 lane_width_left - task_config_.pass_obstacle_max_invade_to_nudge()) {
+                 lane_width_left - max_invade) {
       ADEBUG << "Obstacle " << obstacle->id() << " is in the left, but invade too much.";
       continue;
     }
