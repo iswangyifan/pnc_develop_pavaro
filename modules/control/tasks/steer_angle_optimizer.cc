@@ -33,6 +33,9 @@ bool SteerAngleOptimizer::Init(const pnc::TaskConfig& config) {
                     steer_ratio_ / 180.0 * M_PI;
   ADEBUG << "max_steer_rate: " << max_steer_rate_;  // 400deg/s
 
+  // zjc@20260721: Optimize steering limit by speed
+  wheel_base_ = truck_param_.tractor_config().wheel_base();
+
   // load steer limit table
   if (!LoadSteerLimitTable()) {
     return false;
@@ -141,14 +144,26 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                                   ControlCommand* const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
+  // zjc@20260721: Add debug info 
+  // visualization_debug
+  auto* vis_debug = cmd->mutable_visualization_debug();
+  nv_ptr_ = vis_debug->mutable_name_value1();
+  if(nv_ptr_ == nullptr) {
+    AERROR << "nv_ptr_ is nullptr!";
+  }
+
   auto debug = cmd->mutable_debug()->mutable_lateral_debug();
 
+  // 4项之和滤波后
   double steer_angle = injector_->steering();
   ADEBUG << "raw steer_angle: " << steer_angle * 180 / M_PI * steer_ratio_
          << " deg";
 
   double real_steering_angle =
       local_view.chassis_info->steer_info().steer_angle_actual();
+  (*nv_ptr_)["real_steering_angle"] = real_steering_angle * 180 / M_PI;
+  ADEBUG << "real_steering_angle: " << real_steering_angle * 180 / M_PI << " deg";
+
   if (enable_steering_offset_) {
     // real_steering_angle =
     //     local_view.chassis_info->steer_info().steer_angle_actual() -
@@ -160,21 +175,34 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
 
   // 1. leadlag controller for actuator compensation
-  if (config_.enable_leadlag_controller()) {
+  if (config_.enable_leadlag_controller()) { // false
     steer_angle =
         leadlag_controller_.Control(steer_angle, FLAGS_control_period);
     ADEBUG << "steer_angle after leadlag: " << steer_angle;
   }
 
   // 2. limit steer angle by current vehicle speed
-  const double steer_limited_by_speed =
+  // zjc@20260721: Optimize steering limit by speed
+  double steer_limited_by_speed =
       steer_angle_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
+  (*nv_ptr_)["steer_bound_by_speed_raw"] = steer_limited_by_speed * steer_ratio_ * 180 / M_PI;
+  ADEBUG << "steer_bound_by_speed_raw: " << steer_limited_by_speed * steer_ratio_ * 180 / M_PI;
+  
+  const double steer_feedforward = wheel_base_ * std::fabs(
+    cmd->debug().mpc_sl_debug().matched_position_point().path_point().kappa());
+  if (steer_feedforward > 1.5 * steer_limited_by_speed) {
+    steer_limited_by_speed *= 1.1;
+  }
+  
   steer_angle = pnc::Clamp(steer_angle, -1 * steer_limited_by_speed,
                            steer_limited_by_speed);
   ADEBUG << "steer_angle after limit by vehicle speed: " << steer_angle * steer_ratio_ * 180 / M_PI;
+  ADEBUG << "steer_bound_by_speed: " << steer_limited_by_speed * steer_ratio_ * 180 / M_PI;
+  (*nv_ptr_)["steer_bound_by_speed"] = steer_limited_by_speed * steer_ratio_ * 180 / M_PI;
+  (*nv_ptr_)["steer_cmd_limited_by_speed"] = steer_angle * steer_ratio_ * 180 / M_PI;
 
   // 3. digital filter
-  if (config_.enable_steer_angle_filter()) {
+  if (config_.enable_steer_angle_filter()) { // false
     steer_angle = steer_angle_filter_.Filter(steer_angle);
     ADEBUG << "steer_angle after filter: " << steer_angle;
   }
@@ -190,6 +218,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
 
   debug->set_real_steer_wheel_angle(real_steer_angel_limit);
 
+  // 判断第一次进入控制
   const auto hnp_status = local_view.hnp_status->status();
   const bool hnp_control_active =
       hnp_status == pnc::HNPStatus::HNP_CONTROL;
@@ -225,7 +254,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       (local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_D ||
        local_view.chassis_info->gear_info().gearbox_actual() ==
-           pnc::GearPosition::GEAR_R || local_view.chassis_info->gear_info().gearbox_actual() ==
+           pnc::GearPosition::GEAR_R || 
+       local_view.chassis_info->gear_info().gearbox_actual() ==
            pnc::GearPosition::GEAR_N)) ||
       short_trajectory_flg;
   const bool use_stop_min_alpha =
@@ -234,7 +264,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
           config_.stop_filter_max_speed_kph();
   const double initial_steer_angle =
       !first_frame_ ? pre_steering_angle_ : real_steer_angel_limit;
-  if (config_.enable_stop_variable_filter()) {
+  if (config_.enable_stop_variable_filter()) { // true
     const double stop_filter_target_angle =
         stop_flg ? initial_steer_angle : steer_angle;
     steer_angle = ApplyStopVariableFilter(
@@ -249,6 +279,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
            << ", trajectory_length: " << trajectory_length;
     ADEBUG << "steer_angle in standstill: " << steer_angle;
   }
+  ADEBUG << "steer_angle_limited_by_stop: " << steer_angle * steer_ratio_ * 180 / M_PI;
+  (*nv_ptr_)["steer_angle_limited_by_stop"] = steer_angle * steer_ratio_ * 180 / M_PI;
 
   // 4.5 steering offset compensation
   if (enable_steering_offset_ && pnc::TruckStateProvider::speed() >= 0.5) {
@@ -262,6 +294,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
            << steering_offset_estimator_->SteeringOffset() * 180 / M_PI *
                   steer_ratio_
            << " deg.";
+    (*nv_ptr_)["steering_offset_1"] = 
+      steering_offset_estimator_->SteeringOffset() * steer_ratio_ * 180 / M_PI;
 
     // method two
     double steer_zero_deg =
@@ -320,10 +354,15 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                                180 / M_PI * steer_ratio_);  // steering offset
     debug->set_steer_angle_after_offset(
         steer_angle + steering_offset_estimator_->SteeringOffset());  //
+    (*nv_ptr_)["steering_offset_2"] = 
+      steering_offset_estimator_->SteeringOffset() * steer_ratio_ * 180 / M_PI;
     if(!stop_flg){
       steer_angle += steering_offset_estimator_->SteeringOffset();
     }
   }
+  ADEBUG << "steering_offset: " << steering_offset_estimator_->SteeringOffset() * steer_ratio_ * 180 / M_PI;
+  ADEBUG << "steer_angle_after_offset: " << steer_angle * steer_ratio_ * 180 / M_PI;
+  (*nv_ptr_)["steer_angle_after_offset"] = steer_angle * steer_ratio_ * 180 / M_PI;
 
   // 5.  steering wheel rate limit
   double steer_rate_limited_by_speed =
@@ -345,6 +384,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       pre_steering_angle_ - steer_rate_limited_by_speed * FLAGS_control_period,
       pre_steering_angle_ + steer_rate_limited_by_speed * FLAGS_control_period);
   ADEBUG << "steer_angle after rate limit: " << steer_angle * steer_ratio_ * 180 / M_PI;
+  (*nv_ptr_)["steer_rate_limited_by_speed"] = steer_rate_limited_by_speed * steer_ratio_ * 180 / M_PI;
+  (*nv_ptr_)["steer_angle_rate_limit"] = steer_angle * steer_ratio_ * 180 / M_PI;
 
   // // 5.5 clamp the steer angle based on chassis real steer angle
   // if ((std::fabs(real_steer_angel_limit - injector_->steering()) > 0.017 * 2) &&
@@ -370,6 +411,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   steer_angle = pnc::Clamp(steer_angle, -1 * max_steer_degree_,
                            max_steer_degree_);  // rad
   ADEBUG << "steer_angle after physics limit: " << steer_angle * steer_ratio_ * 180 / M_PI << " deg.";
+  (*nv_ptr_)["steer_angle_physics_limit"] = steer_angle * steer_ratio_ * 180 / M_PI;
 
   // if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL &&
   //     local_view.hnp_status->status() != pnc::HNPStatus::HNP_MRM_1) {
@@ -388,6 +430,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // wheel offset, remove later
 
   cmd->set_steering(steering_angle_command);
+  (*nv_ptr_)["steer_angle_out"] = steering_angle_command;
   // for simulation
   if (FLAGS_enable_control_test) {
     cmd->set_steering(injector_->steering() * steer_ratio_ * 180 / M_PI);

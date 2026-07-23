@@ -1040,7 +1040,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // time
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
-  // zjc@20260720：Add debug info 
+  // zjc@20260720: Add debug info 
   // visualization_debug
   auto* vis_debug = cmd->mutable_visualization_debug();
   nv_ptr_ = vis_debug->mutable_name_value1();
@@ -1560,6 +1560,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   steer_angle_yaw_rate = pnc::Clamp(
       steer_angle_yaw_rate, -yaw_rate_steer_limit, yaw_rate_steer_limit);
 
+  // 横摆角速度偏差补偿项（原始值）
   debug->set_lateral_error_rate(steer_angle_yaw_rate * kRadToSteerDeg);
 
   // 是否使用yaw_rate控制
@@ -1608,6 +1609,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double e2_ss_factor = -200 * std::fabs(max_kappa) + 2;
   e2_ss_factor = pnc::Clamp(e2_ss_factor, 0.0, 1.0);
   steer_angle_e2_ss = e2_ss_factor * steer_angle_e2_ss;
+  // 横摆动力学状态耦合补偿项
   debug->set_lateral_jerk(steer_angle_e2_ss * kRadToSteerDeg);
 
 
@@ -1704,11 +1706,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_raw =
       control_cmd[0] + 0 * steer_angle_e2_ss +
       steer_yawrate_cmd + steer_heading_error;
+  AINFO << "raw steering before bound limit: " << steer_angle_raw * kRadToSteerDeg;
+  (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
   steer_angle_raw =
       pnc::Clamp(steer_angle_raw, -current_steer_bound, current_steer_bound);
 
   (*nv_ptr_)["steer_angle_raw"] = steer_angle_raw * kRadToSteerDeg;
   (*nv_ptr_)["mpc_steering"] = control_cmd[0] * kRadToSteerDeg;
+  (*nv_ptr_)["steer_angle_e2_ss"] = steer_angle_e2_ss * kRadToSteerDeg;
   (*nv_ptr_)["steer_yawrate_cmd"] = steer_yawrate_cmd * kRadToSteerDeg;
   (*nv_ptr_)["steer_heading_error"] = steer_heading_error * kRadToSteerDeg;
 
@@ -2139,7 +2144,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     theta_bias_ = theta_bias;
   }
 
-  // zjc@20260720：Abnormal heading error changes
+  // zjc@20260720: Abnormal heading error changes
   (*nv_ptr_)["heading_error_raw"] = heading_error;
   double diff_heading_error = 
     (heading_error - heading_error_before_) / FLAGS_control_period;
