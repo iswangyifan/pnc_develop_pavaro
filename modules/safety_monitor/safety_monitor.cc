@@ -232,7 +232,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
 
   const double roh_tractor =
       truck_config.tractor_config().back_overhang_length();
-
+  double last_relative_time_ =  -1.0;
   for (auto trajectory_point : planned_trajectory) {  // trajectory_point
     is_overlap_ = false;
 
@@ -242,18 +242,16 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
     if (relative_time_ < 0.0) {
       // AINFO << "CheckPlanningTrajectory relative less than zero";
       continue;
-    } else if (relative_time_ > config_.kobj_relative_time()) {
+    }
+    if (relative_time_ > config_.kobj_relative_time()) {
       // AINFO << "CheckPlanningTrajectory relative greater than three";
       continue;
-    } else {
-      if (relative_time_ - last_relative_time_ <= 0.08) {
-        // AINFO << "CheckPlanningTrajectory two points too near.";
-        last_relative_time_ = relative_time_;
-        continue;
-      }
-
-      last_relative_time_ = relative_time_;
+    } 
+    if (relative_time_ - last_relative_time_ <= 0.5) {
+      // AINFO << "CheckPlanningTrajectory two points too near.";
+      continue;
     }
+    last_relative_time_ = relative_time_;
 
     // generated vehicle box
     double vehicle_center_theta = trajectory_point.path_point().theta();
@@ -278,8 +276,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
       const double obstacle_theta =
           prediction_obstacle.perception_obstacle().heading();
 
-      if (prediction_obstacle.prediction_trajectory().empty() &&
-          relative_time_ < 0.1) {  // no Trajectory
+      if (prediction_obstacle.prediction_trajectory().empty()) {
         auto obstacle_box =
             pnc::Box2d(prediction_obstacle.perception_obstacle().position().x(),
                        prediction_obstacle.perception_obstacle().position().y(),
@@ -324,8 +321,12 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
             }
 
             // generated obs box
+            double point_x = point.path_point().x();
+            if (config_.kobj_relative_time() >= 5.0){
+              point_x = point.path_point().x() - 20.0;
+            }
             auto obstacle_box = pnc::Box2d(
-                point.path_point().x(), point.path_point().y(),
+                point_x, point.path_point().y(),
                 point.path_point().theta(), obstacle_length, obstacle_width);
 
             if (vehicle_box.IsOverlap(obstacle_box)) {
@@ -333,7 +334,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
               AINFO << "CheckPlanningTrajectory: relative_time=" << relative_time_
                  << ", vehicle_center_x=" << vehicle_center_x
                  << ", vehicle_center_y=" << vehicle_center_y
-                 << ", pre_point_x=" << point.path_point().x()
+                 << ", pre_point_x=" << point_x
                  << ", pre_point_y=" << point.path_point().y();
               is_overlap_ = true;
               debug->set_target_obstacle_id(
@@ -399,6 +400,7 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   if (!local_view_.occ_obstacles->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
+    AINFO << "CheckOccPlanningTrajectory no occ.";
     return true;
   }
 
@@ -459,7 +461,8 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   const double roh_tractor =
       truck_config.tractor_config().back_overhang_length();
-
+  double last_relative_time_occ_ = -1.0;
+  double last_path_point_x_ = -0.5;
   for (auto trajectory_point : planned_trajectory) {  // trajectory_point
     is_overlap_occ_ = false;
     // find relative time larger than zero
@@ -468,28 +471,25 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     if (relative_time_ < 0.0) {
       // AINFO << "CheckOccPlanningTrajectory relative less than zero";
       continue;
-    } else if (relative_time_ > config_.kocc_relative_time()) {
+    }
+    if (relative_time_ > config_.kocc_relative_time()) {
       // AINFO << "CheckOccPlanningTrajectory relative large than 1.5s";
       continue;
-    } else if (trajectory_point.path_point().x() > 25.0) {
+    } 
+    if (trajectory_point.path_point().x() > 25.0) {
       // AINFO << "CheckOccPlanningTrajectory trajectory point x large than 25.0";
       continue;
-    } else {
-      if (relative_time_ - last_relative_time_ <= 0.08) {
-        // AINFO << "CheckOccPlanningTrajectory two points too near.";
-        last_relative_time_ = relative_time_;
-        continue;
-      }
-      last_relative_time_ = relative_time_;
     }
-
-    if (std::fabs(trajectory_point.path_point().x() - last_path_point_x_) <
-        0.2) {
-      last_path_point_x_ = trajectory_point.path_point().x();
+    if (relative_time_ - last_relative_time_occ_ <= 0.08) {
+      // AINFO << "CheckOccPlanningTrajectory two points too near.";
       continue;
-    } else {
-      last_path_point_x_ = trajectory_point.path_point().x();
     }
+    last_relative_time_occ_ = relative_time_;
+    if (std::fabs(trajectory_point.path_point().x() - last_path_point_x_) < 0.2) {
+      // AINFO << "CheckOccPlanningTrajectory two position too near.";
+      continue;
+    }
+    last_path_point_x_ = trajectory_point.path_point().x();
 
     // generated vehicle box
     double vehicle_center_theta = trajectory_point.path_point().theta();
@@ -540,9 +540,12 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
         const double obstacle_length = 0.2;
         const double obstacle_width = 0.2;
         const double obstacle_theta = 0.0;
-
+        double predicted_x_test = predicted_x;
+        if (config_.kocc_relative_time() >= 5.0){
+          predicted_x_test = predicted_x - 10.0;
+        }
         auto obstacle_box =
-            pnc::Box2d(predicted_x, predicted_y, obstacle_theta,
+            pnc::Box2d(predicted_x_test, predicted_y, obstacle_theta,
                       obstacle_length, obstacle_width);
 
         if (vehicle_box.IsOverlap(obstacle_box)) {
@@ -550,12 +553,12 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
           AINFO << "CheckOccPlanningTrajectory: relative_time=" << relative_time_
                  << ", vehicle_center, x=" << vehicle_center_x
                  << ", y=" << vehicle_center_y
-                 << ", predicted, x=" << predicted_x
+                 << ", predicted, x=" << predicted_x_test
                  << ", y=" << predicted_y
                  << " , occ points, x: " << occ_point.x()
                  << " , y: " << occ_point.y();
           is_overlap_occ_ = true;
-          debug->set_occ_x(predicted_x);
+          debug->set_occ_x(predicted_x_test);
           debug->set_occ_y(predicted_y);
 
           break;
