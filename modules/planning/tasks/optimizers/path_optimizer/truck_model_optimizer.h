@@ -5,12 +5,13 @@
 #ifndef PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIZER_TRUCK_MODEL_OCP_H_
 #define PLANNING_TASKS_OPTIMIZERS_PATH_OPTIMIZER_TRUCK_MODEL_OCP_H_
 
+#include <algorithm>
 #include <array>
-#include <vector>
-#include <unordered_map>
 #include <limits>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "common/third_party/hpipm_cpp/hpipm_cpp.h"
 #include "pnc_map/reference_line.h"
@@ -103,24 +104,22 @@ class TruckModelOptimizer {
       const bool is_replan,
       const std::string& lane_id) {
     is_replan_ = is_replan;
-    bool replan = is_replan_ || 
+    const bool force_reset = is_replan_ ||
         (internal_->planning_status().lane_change_status().status() 
              == LaneChangeStatus::LANE_FOLLOW &&
          lane_id != reference_line_.id());
-
-    if (replan) {
-      replan_start_time_ = pnc::Time::NowInSeconds();
-    }
-
-    if (!replan &&
-        pnc::Time::NowInSeconds() - replan_start_time_ > miscellaneous_.replan_delay_time()) {
-      is_replan_delacy_ = false;
-      replan_delacy_scale_ = 1.0;
-    } else {
-      is_replan_delacy_ = true;
-      double ratio = (pnc::Time::NowInSeconds() - replan_start_time_) / miscellaneous_.replan_delay_time();
-      replan_delacy_scale_ = (1.0 - ratio) * miscellaneous_.replan_delay_scale() + ratio * 1.0;
-    }
+    const bool force_reset_lane_change_prepare = (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE_PREPARE &&
+                                                  lane_id != reference_line_.id());
+    const bool force_reset_lane_change = (internal_->planning_status().lane_change_status().status() == LaneChangeStatus::LANE_CHANGE &&
+                                                  lane_id != reference_line_.id());
+    const bool reset_trigger = force_reset || force_reset_lane_change_prepare || force_reset_lane_change;
+    const ReplanScaleStateMachine::Result result =
+        replan_scale_state_machine_.Update(
+            pnc::Time::NowInSeconds(), reset_trigger, lane_id,
+            miscellaneous_.replan_delay_time(),
+            miscellaneous_.replan_delay_scale());
+    is_replan_delacy_ = result.is_delay_active;
+    replan_delacy_scale_ = result.scale;
   }
 
   void set_lane_change_status(const LaneChangeStatus& lane_change_status) {
@@ -258,6 +257,109 @@ class TruckModelOptimizer {
       const int right_turn_index);
 
  private:
+  class ReplanScaleStateMachine {
+   public:
+    // Keep the scale profile as an internal extension point. The quadratic
+    // profile is the default; configuration exposure is intentionally deferred.
+    enum class ScaleProfile {
+      LINEAR,
+      QUADRATIC_TO_FIXED_SLOPE,
+    };
+
+    struct Result {
+      bool is_delay_active = false;
+      double scale = 1.0;
+    };
+
+    Result Update(const double now, const bool force_reset,
+                  const std::string& lane_id, const double delay_time,
+                  const double delay_scale) {
+      const bool lane_id_changed =
+          has_last_non_empty_lane_id_ && !lane_id.empty() &&
+          lane_id != last_non_empty_lane_id_;
+      const bool reset_for_lane_id_change =
+          state_ == State::ACTIVE && lane_id_changed;
+      if (force_reset || reset_for_lane_id_change) {
+        state_ = State::ACTIVE;
+        scale_start_time_ = now;
+      }
+
+      if (!lane_id.empty()) {
+        last_non_empty_lane_id_ = lane_id;
+        has_last_non_empty_lane_id_ = true;
+      }
+
+      Result result;
+      if (state_ == State::IDLE || delay_time <= 0.0) {
+        state_ = State::IDLE;
+        result.scale = 1.0;
+        return result;
+      }
+
+      const double elapsed_time = std::max(0.0, now - scale_start_time_);
+      if (elapsed_time >= GetTotalDelayTime(delay_time)) {
+        state_ = State::IDLE;
+        result.scale = 1.0;
+        return result;
+      }
+
+      result.is_delay_active = true;
+      result.scale = CalculateScale(elapsed_time, delay_time, delay_scale);
+      return result;
+    }
+
+   private:
+    double GetTotalDelayTime(const double delay_time) const {
+      if (scale_profile_ == ScaleProfile::LINEAR) {
+        return delay_time;
+      }
+
+      return delay_time + GetQuadraticPhaseTime(delay_time) * 0.5;
+    }
+
+    double GetQuadraticPhaseTime(const double delay_time) const {
+      // Ensure the quadratic section reaches no more than scale 1 even if a
+      // non-default, short delay_time is configured.
+      constexpr double kQuadraticPhaseTime = 1.5;
+      return std::min(kQuadraticPhaseTime, 2.0 * delay_time);
+    }
+
+    double CalculateScale(const double elapsed_time, const double delay_time,
+                          const double delay_scale) const {
+      const double start_scale = std::max(0.0, std::min(1.0, delay_scale));
+      const double linear_slope = (1.0 - start_scale) / delay_time;
+      double scale = 1.0;
+      if (scale_profile_ == ScaleProfile::LINEAR) {
+        scale = start_scale + linear_slope * elapsed_time;
+      } else {
+        const double quadratic_phase_time = GetQuadraticPhaseTime(delay_time);
+        const double scale_at_switch = start_scale +
+            linear_slope * quadratic_phase_time * 0.5;
+        if (elapsed_time < quadratic_phase_time) {
+          scale = start_scale + linear_slope * elapsed_time * elapsed_time /
+              (2.0 * quadratic_phase_time);
+        } else {
+          scale = scale_at_switch +
+              linear_slope * (elapsed_time - quadratic_phase_time);
+        }
+      }
+      return std::max(0.0, std::min(1.0, scale));
+    }
+
+    enum class State {
+      IDLE,
+      ACTIVE,
+    };
+
+    // Preserve the existing startup behavior: scale ramps for one recovery
+    // window from optimizer construction even when no replan event has arrived.
+    State state_ = State::ACTIVE;
+    ScaleProfile scale_profile_ = ScaleProfile::QUADRATIC_TO_FIXED_SLOPE;
+    double scale_start_time_ = pnc::Time::NowInSeconds();
+    std::string last_non_empty_lane_id_;
+    bool has_last_non_empty_lane_id_ = false;
+  };
+
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
   LaneChangeStatus lane_change_status_;
@@ -272,7 +374,7 @@ class TruckModelOptimizer {
   pnc::TruckConfig truck_config_;
   PathOptimizerWeights weights_;
   Miscellaneous miscellaneous_;
-  double replan_start_time_ = pnc::Time::NowInSeconds();
+  ReplanScaleStateMachine replan_scale_state_machine_{};
   double replan_delacy_scale_ = 1.0;
   bool is_replan_delacy_ = false;
   
