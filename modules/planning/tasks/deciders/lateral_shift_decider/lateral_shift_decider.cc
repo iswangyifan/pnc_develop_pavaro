@@ -216,7 +216,7 @@ bool LateralShiftDecider::IsEmergencyShift() {
   bool parallel = (obj_sl_boundary.end_s() > adc_frenet_start_s_ + parallel_back_dis - 0.5) &&
                   (obj_sl_boundary.end_s() < adc_frenet_end_s_ + 0.5);
   
-  bool front_close_distance = (obj_sl_boundary.start_s() > adc_frenet_end_s_ - 0.5) ||
+  bool front_close_distance = (obj_sl_boundary.start_s() > adc_frenet_end_s_ - 0.5) &&
                               (obj_sl_boundary.start_s() < adc_frenet_end_s_ + ahead_distance);
 
   bool parallel_back = (obj_sl_boundary.end_s() > adc_frenet_start_s_ - 0.5) &&
@@ -403,8 +403,8 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
     }
 
     if (obstacle->id() == target_id_ && ego_speed_ > obstacle->speed() + 2.0 &&
-        (std::fabs(adc_frenet_start_s_ - obj_sl_boundary.end_s() < task_config_.keep_shift_distance() ||
-         std::fabs(adc_frenet_end_s_ - obj_sl_boundary.start_s() < task_config_.keep_shift_distance())))) {
+        (std::fabs(adc_frenet_start_s_ - obj_sl_boundary.end_s()) < task_config_.keep_shift_distance() ||
+         std::fabs(adc_frenet_end_s_ - obj_sl_boundary.start_s()) < task_config_.keep_shift_distance())) {
       if (adc_frenet_start_s_ - obj_sl_boundary.end_s() < pnc::kMathEpsilon) {
         keep_lateral_shift_count_ = 0;
       } else {
@@ -1597,7 +1597,7 @@ bool LateralShiftDecider::NeedShiftReturnInFuture(
 
   if (shift_type == LateralShiftStatus::RIGHT && 
       obj_predicted_sl_boundary.end_l() < 0.0 &&
-      -obj_predicted_sl_boundary.end_l() - lane_width_left - shift_distance < lateral_safe_buff_) {
+      -obj_predicted_sl_boundary.end_l() - lane_width_right - shift_distance < lateral_safe_buff_) {
     return true;
   }
 
