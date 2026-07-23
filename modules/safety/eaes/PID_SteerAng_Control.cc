@@ -37,14 +37,14 @@ float PIDSteerControl::ComputeWithConstraints(
 
   // 横向位置误差 → 期望航向修正量（左正，右负）
   float PID_kaes_p_y = static_cast<float>(config_.kaes_p_y());
-  if (FLAGS_enable_eaes_mass_config) {
+  if (FLAGS_aes_enable_mass_config) {
     float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
     if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
       PID_kaes_p_y = PID_kaes_p_y * 1.83f;
     } else if (vehicle_mass > 25000.0f) { // 25t~40t 中载
-      PID_kaes_p_y = PID_kaes_p_y * 1.66f;
+      PID_kaes_p_y = PID_kaes_p_y * 1.745f;
     } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
-      PID_kaes_p_y = PID_kaes_p_y * 1.33f;
+      PID_kaes_p_y = PID_kaes_p_y * 1.66f;
     } 
     AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
            << " , vehicle_mass=" << vehicle_mass;
@@ -137,7 +137,7 @@ float PIDSteerControl::ApplySteerRateLimit(float desired_angle,
   if (dt_s <= 1e-6f) return desired_angle;
 
   float max_steer_rate = static_cast<float>(config_.kaes_max_steer_rate_dps());
-  // if (FLAGS_enable_eaes_mass_config) {
+  // if (FLAGS_aes_enable_mass_config) {
   //   float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
   //   if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
   //     max_steer_rate = std::min(max_steer_rate, 320.0f);
@@ -185,7 +185,7 @@ float PIDSteerControl::ApplyLateralAccelLimit(float desired_angle,
 
   // Dynamically adjust max lateral acceleration based on vehicle mass
   float max_lat_accel = static_cast<float>(config_.kaes_max_lateral_accel_mps2());
-  // if (FLAGS_enable_eaes_mass_config) {
+  // if (FLAGS_aes_enable_mass_config) {
   //   float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
   //   if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
   //     max_lat_accel = std::min(max_lat_accel, 2.6f);

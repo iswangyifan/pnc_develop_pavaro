@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-// eaes_algorithm.cpp
+// eaes_algorithm.cc
 #include "eaes_algorithm.h"
 
 #include <algorithm>
@@ -699,8 +699,9 @@ float EaesAlgorithm::HostCurvatureCalculator(const HostContext& host,
 // Confirm exit condition over 1 consecutive frames
 bool EaesAlgorithm::AEBCanAvoidConfirmer(float ego_distance, float aeb_distance,
                                          float offset) {
-  if (aeb_distance == 0.0f) return true;
-  bool raw = (aeb_distance > 0.0f) && (ego_distance + offset > aeb_distance);
+  if (aeb_distance == 0.0f) return false;
+  if (ego_distance <= 0.0f) return false;
+  bool raw = (ego_distance + offset) > aeb_distance;
   return raw;
 }
 // Calculate desired lateral position, heading angle, lateral rate, curvature
@@ -1271,6 +1272,9 @@ void EaesAlgorithm::InnerStateflow(bool inhibit_flg, bool disable_flg,
     case AES_Mode::kLeftInnerActive:
       if (disable_flg)
         next_state = AES_Mode::kPassive;
+      else if (!SteerActive_n_1 && !MM_FeatureActive) {
+          next_state = AES_Mode::kEnable;
+      }
       else if (steer_complete || !left_active_ready) {
         if (left_enable || right_enable || left_inner_enable || right_inner_enable)
           next_state = AES_Mode::kEnable;
@@ -1281,6 +1285,9 @@ void EaesAlgorithm::InnerStateflow(bool inhibit_flg, bool disable_flg,
     case AES_Mode::kRightInnerActive:
       if (disable_flg)
         next_state = AES_Mode::kPassive;
+      else if (!SteerActive_n_1 && !MM_FeatureActive) {
+          next_state = AES_Mode::kEnable;
+      }
       else if (steer_complete || !right_active_ready) {
         if (left_enable || right_enable || left_inner_enable || right_inner_enable)
           next_state = AES_Mode::kEnable;
@@ -1291,6 +1298,9 @@ void EaesAlgorithm::InnerStateflow(bool inhibit_flg, bool disable_flg,
     case AES_Mode::kLeftActive:
       if (disable_flg)
         next_state = AES_Mode::kPassive;
+      else if (!SteerActive_n_1 && !MM_FeatureActive) {
+          next_state = AES_Mode::kEnable;
+      }
       else if (steer_complete || !left_active_ready) {
         if (left_enable || right_enable || left_inner_enable || right_inner_enable)
           next_state = AES_Mode::kEnable;
@@ -1301,6 +1311,9 @@ void EaesAlgorithm::InnerStateflow(bool inhibit_flg, bool disable_flg,
     case AES_Mode::kRightActive:
       if (disable_flg)
         next_state = AES_Mode::kPassive;
+      else if (!SteerActive_n_1 && !MM_FeatureActive) {
+          next_state = AES_Mode::kEnable;
+      }
       else if (steer_complete || !right_active_ready) {
         if (left_enable || right_enable || left_inner_enable || right_inner_enable)
           next_state = AES_Mode::kEnable;
@@ -1358,11 +1371,25 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     bool left_line_change = fabsf( lanes.left.A0 - left_line_A0_n1 ) > 3.0f;
 
     if ((state.bsa_steering_active_n_1 && left_line_change ) || active_line_change) {
-      center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat - host.lane_width_m * 0.5f) 
-                                              : (lanes.left.Valid ? (left_lat - host.lane_width_m * 1.5f): 0.0f));
-      center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
+      // 检测是否返回原车道（压过右侧车道线回到原车道）
+      bool returned_to_original = false;
+      if (active_line_change) {
+        bool right_line_return = fabsf( lanes.right.A0 - right_line_A0_n1 ) > 3.0f;
+        if (right_line_return) {
+          active_line_change = false;
+          returned_to_original = true;
+        }
+      }
 
-      active_line_change = true;
+      if (active_line_change) {
+        center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat - host.lane_width_m * 0.5f) 
+                                                : (lanes.left.Valid ? (left_lat - host.lane_width_m * 1.5f): 0.0f));
+        center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
+      } else {
+        if (!returned_to_original && state.bsa_steering_active_n_1 && left_line_change) {
+          active_line_change = true;
+        }
+      }
     }
   } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
     center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f) 
@@ -1372,11 +1399,25 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     bool right_line_change = fabsf( lanes.right.A0 - right_line_A0_n1 ) > 3.0f;
     
     if ((state.bsa_steering_active_n_1 && right_line_change ) || active_line_change) {
-      center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat + host.lane_width_m * 0.5f)
-                                              : (lanes.right.Valid ? (right_lat + host.lane_width_m * 1.5f): 0.0f));
-      center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
+      // 检测是否返回原车道（压过左侧车道线回到原车道）
+      bool returned_to_original = false;
+      if (active_line_change) {
+        bool left_line_return = fabsf( lanes.left.A0 - left_line_A0_n1 ) > 3.0f;
+        if (left_line_return) {
+          active_line_change = false;
+          returned_to_original = true;
+        }
+      }
 
-      active_line_change = true;
+      if (active_line_change) {
+        center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat + host.lane_width_m * 0.5f)
+                                                : (lanes.right.Valid ? (right_lat + host.lane_width_m * 1.5f): 0.0f));
+        center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
+      } else {
+        if (!returned_to_original && state.bsa_steering_active_n_1 && right_line_change) {
+          active_line_change = true;
+        }
+      }
     }
   }
   left_line_A0_n1 = lanes.left.A0;
@@ -1504,29 +1545,25 @@ void EaesAlgorithm::BrakeSteerArbitration(
     
   (void)task_period_s;
   bool AEB_Active =
-      lon_safety_output.risk_level() == pnc::SafetyOutput::IMMINENT_BRAKE;
+      (lon_safety_output.risk_level() == pnc::SafetyOutput::IMMINENT_BRAKE) &&
+      ((lon_safety_output.risk_type() == pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK) ||
+      (lon_safety_output.risk_type() == pnc::SafetyOutput::LON_SOCIAL_VEHICLE_RISK) ||
+      (lon_safety_output.risk_type() == pnc::SafetyOutput::LON_NOT_VEHICLE_RISK));
   bool AEB_Trigger =
-      lon_safety_output.risk_level() == pnc::SafetyOutput::IMMINENT_BRAKE;
-  bool AEB_CanAvoid_obj = EaesAlgorithm::AEBCanAvoidConfirmer(
-      objects.fusion[0].PosnX - 6.5f,
+      (objects.main_target.TTC <= 5.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f);
+  bool AEB_CanAvoid = EaesAlgorithm::AEBCanAvoidConfirmer(
+      static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance()),
       static_cast<float>(lon_safety_output.safety_control_debug().d_min()),
-      1.2f);
-  bool AEB_CanAvoid_occ = EaesAlgorithm::AEBCanAvoidConfirmer(
-      static_cast<float>(lon_safety_output.safety_control_debug().occ_x()) - 6.5f,
-      static_cast<float>(lon_safety_output.safety_control_debug().occ_d_min()),
-      1.2f);
-  bool AEB_CanAvoid = AEB_CanAvoid_obj || AEB_CanAvoid_occ;
+      1.5f);
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
     AEB_Active = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
     AEB_Trigger = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
     AEB_CanAvoid = false;
   }else{
-    AINFO << "eAES Arbitration: obj_dis= " << objects.fusion[0].PosnX - 6.5f
-            << " , obj_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
-            << " , AEB_CanAvoid_obj= " << AEB_CanAvoid_obj
-            << " , occ_dis= " << static_cast<float>(lon_safety_output.safety_control_debug().occ_x()) - 6.5f
-            << " , occ_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().occ_d_min())
-            << " , AEB_CanAvoid_occ= " << AEB_CanAvoid_occ;
+    AINFO << "eAES Arbitration: aeb_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
+          << " , aeb_current_distance= " << static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance())
+          << " , aeb_ttc= " << static_cast<float>(lon_safety_output.safety_control_debug().ttc())
+          << " , AEB_CanAvoid= " << AEB_CanAvoid;
   }
   bool AES_Active =
       (state.left_steer_active_n_1 || state.right_steer_active_n_1);
@@ -1538,8 +1575,8 @@ void EaesAlgorithm::BrakeSteerArbitration(
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
     switch (current) {
       case ArbiState::kInit:
-        if (AEB_Trigger) {
-          if (AEB_Active && !AEB_CanAvoid && AES_Active && AES_CanAvoid) {
+        if (AEB_Active) {
+          if (AEB_Trigger && !AEB_CanAvoid && AES_Active && AES_CanAvoid) {
             next = ArbiState::kSteer;
           } else {
             next = ArbiState::kInit;
@@ -1549,7 +1586,7 @@ void EaesAlgorithm::BrakeSteerArbitration(
         }
         break;
       case ArbiState::kBrake:
-        if (!AEB_Trigger) {
+        if (!AEB_Active) {
           next = ArbiState::kInit;
         } else {
           next = ArbiState::kBrake;
@@ -1569,8 +1606,8 @@ void EaesAlgorithm::BrakeSteerArbitration(
   }else{
     switch (current) {
       case ArbiState::kInit:
-        if (AEB_Trigger) {
-          if (AEB_Active && !AEB_CanAvoid && AES_Active && AES_CanAvoid) {
+        if (AEB_Active) {
+          if (AEB_Trigger && !AEB_CanAvoid && AES_Active && AES_CanAvoid) {
             next = ArbiState::kSteer;
           } else {
             next = ArbiState::kBrake;
@@ -1580,7 +1617,7 @@ void EaesAlgorithm::BrakeSteerArbitration(
         }
         break;
       case ArbiState::kBrake:
-        if (!AEB_Trigger) {
+        if (!AEB_Active) {
           next = ArbiState::kInit;
         } else {
           next = ArbiState::kBrake;
@@ -1605,9 +1642,8 @@ void EaesAlgorithm::BrakeSteerArbitration(
 
   bool aeb_intv = (next == ArbiState::kBrake) || (next == ArbiState::kInit);
 
-  AINFO << "eAES Arbitration: AEB_Trigger=" << AEB_Trigger
-        << ", AEB_Active=" << AEB_Active << ", AEB_CanAvoid=" << AEB_CanAvoid
-        << ", AES_Active=" << AES_Active
+  AINFO << "eAES Arbitration: AEB_Active=" << AEB_Active << ", AEB_Trigger=" << AEB_Trigger 
+        << ", AEB_CanAvoid=" << AEB_CanAvoid << ", AES_Active=" << AES_Active
         << ", result: " << (next == ArbiState::kSteer ? "STEER" : (next == ArbiState::kBrake ? "BRAKE" : "NONE"));
   auto debug = safety->mutable_safety_control_debug();
   debug->set_aes_arbi_state(static_cast<int>(arbi_state));

@@ -122,7 +122,7 @@ bool SafetyMonitor::Process(const LocalView& local_view, pnc::SafetyOutput* cons
     safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
   }
 
-  ADEBUG << "safety_monitor process finished. risk_type=" << safety->risk_type()
+  AWARN << "safety_monitor process finished. risk_type=" << safety->risk_type()
          << ", risk_level=" << safety->risk_level();
   //
   InformationStatistics(safety);
@@ -194,9 +194,9 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
   }
 
   double ego_speed = pnc::TruckStateProvider::speed();
-  AINFO << "CheckPlanningTrajectory ego_speed= " << ego_speed << " m/s";
-  if (ego_speed < 1.388) {
-    AINFO << "CheckPlanningTrajectory vehicle is stop.";
+  // AINFO << "CheckPlanningTrajectory ego_speed= " << ego_speed << " m/s";
+  if (ego_speed < 0.55) {
+    // AINFO << "CheckPlanningTrajectory vehicle is stop." << ego_speed << " m/s";
     return true;
   }
 
@@ -242,7 +242,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
     if (relative_time_ < 0.0) {
       // AINFO << "CheckPlanningTrajectory relative less than zero";
       continue;
-    } else if (relative_time_ > 2.5) {
+    } else if (relative_time_ > config_.kobj_relative_time()) {
       // AINFO << "CheckPlanningTrajectory relative greater than three";
       continue;
     } else {
@@ -286,7 +286,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
                        obstacle_theta, obstacle_length, obstacle_width);
 
         if (vehicle_box.IsOverlap(obstacle_box)) {
-          AERROR << "CheckPlanningTrajectory vehicle_box overlap obstacle_box. ";
+          AINFO << "CheckPlanningTrajectory vehicle_box overlap obstacle_box. ";
           AINFO << "CheckPlanningTrajectory relative_time=" << relative_time_
                  << ", vehicle_center_x=" << vehicle_center_x
                  << ", vehicle_center_y=" << vehicle_center_y
@@ -329,7 +329,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
                 point.path_point().theta(), obstacle_length, obstacle_width);
 
             if (vehicle_box.IsOverlap(obstacle_box)) {
-              AERROR << "CheckPlanningTrajectory predicted vehicle_box overlap obstacle_box. ";
+              AINFO << "CheckPlanningTrajectory predicted vehicle_box overlap obstacle_box. ";
               AINFO << "CheckPlanningTrajectory: relative_time=" << relative_time_
                  << ", vehicle_center_x=" << vehicle_center_x
                  << ", vehicle_center_y=" << vehicle_center_y
@@ -376,19 +376,15 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
   debug->set_is_overlap(is_overlap_);
   debug->set_is_overlap_timer(is_overlap_timer_);
 
- if (is_overlap_timer_ < config_.is_overlap_timer()){
-    AINFO << "CheckPlanningTrajectory no overlap.";
-    safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
-    safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
-  } else {
-    AERROR << "CheckPlanningTrajectory planned trajectory overlap with obstacles.";
+ if (is_overlap_timer_ >= config_.is_overlap_timer()){
+    AWARN << "CheckPlanningTrajectory planned trajectory overlap with obstacles.";
     safety->set_risk_type(pnc::SafetyOutput::TRAJECTORY_OVERLAP_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
-  AINFO << "CheckPlanningTrajectory cost time: "
-        << task_end_time - task_start_time;
+  ADEBUG << "CheckPlanningTrajectory cost time: "
+         << task_end_time - task_start_time;
 
   return true;
 }
@@ -399,14 +395,14 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     return true;
   }
   auto debug = safety->mutable_safety_monitor_debug();
-  auto occ_polygons = local_view_.occ_detection->polygons();
+  auto occ_obstacles = local_view_.occ_obstacles->occ_obstacles();
 
-  if (!local_view_.occ_detection->has_header()) {
+  if (!local_view_.occ_obstacles->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     return true;
   }
 
-  if (occ_polygons.empty()) {
+  if (occ_obstacles.empty()) {
     // safety->set_error_code(pnc::SafetyOutput::CHECK_INPUT_ERROR);
     AINFO << "CheckOccPlanningTrajectory no occ detection in road.";
     return true;
@@ -448,7 +444,7 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   double ego_speed = pnc::TruckStateProvider::speed();
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
-    AINFO << "CheckOccPlanningTrajectory vehicle speed too high. ";
+    AINFO << "CheckOccPlanningTrajectory vehicle speed too high. " << ego_speed << " m/s";
     return true;
   }
 
@@ -468,9 +464,15 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     is_overlap_occ_ = false;
     // find relative time larger than zero
     relative_time_ = trajectory_point.relative_time();
-    // ADEBUG << "CheckOccPlanningTrajectory_relative_time_: " << relative_time_;
-    if (relative_time_ < 0.0 || relative_time_ > 1.5 || trajectory_point.path_point().x() > 25.0) {
-      // AINFO << "CheckOccPlanningTrajectory relative less than zero or large than three";
+    // AINFO << "CheckOccPlanningTrajectory_relative_time_: " << relative_time_;
+    if (relative_time_ < 0.0) {
+      // AINFO << "CheckOccPlanningTrajectory relative less than zero";
+      continue;
+    } else if (relative_time_ > config_.kocc_relative_time()) {
+      // AINFO << "CheckOccPlanningTrajectory relative large than 1.5s";
+      continue;
+    } else if (trajectory_point.path_point().x() > 25.0) {
+      // AINFO << "CheckOccPlanningTrajectory trajectory point x large than 25.0";
       continue;
     } else {
       if (relative_time_ - last_relative_time_ <= 0.08) {
@@ -504,8 +506,19 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     // AINFO << "CheckOccPlanningTrajectory: vehicle_length: " << vehicle_length
     //       << " ,vehicle_width: " << vehicle_width;
     
-    for (const auto& occ_polygon : occ_polygons) {
-      for (auto occ_point : occ_polygon.points()) {
+    for (const auto& occ_obstacle : occ_obstacles) {
+      const auto& velocity = occ_obstacle.velocity();
+      const auto& acceleration = occ_obstacle.acceleration();
+
+      for (auto occ_point : occ_obstacle.points()) {
+        // 使用速度和加速度计算预测位置，用于碰撞检测
+        double predicted_x = occ_point.x() +
+                             velocity.x() * relative_time_ +
+                             0.5 * acceleration.x() * relative_time_ * relative_time_;
+        double predicted_y = occ_point.y() +
+                             velocity.y() * relative_time_ +
+                             0.5 * acceleration.y() * relative_time_ * relative_time_;
+
         if (occ_point.x() < config_.occ_point_x_threshold() ||
             std::fabs(occ_point.y()) > config_.occ_point_y_threshold()) {
           // AINFO << "CheckOccPlanningTrajectory: ignore occ points, x: " << occ_point.x()
@@ -514,34 +527,36 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
         }
 
         const double distance =
-            sqrt((last_occ_x_ - occ_point.x()) * (last_occ_x_ - occ_point.x()) +
-                (last_occ_y_ - occ_point.y()) * (last_occ_y_ - occ_point.y()));
+            sqrt((last_occ_x_ - predicted_x) * (last_occ_x_ - predicted_x) +
+                (last_occ_y_ - predicted_y) * (last_occ_y_ - predicted_y));
         if (distance < 0.3) {
           // AINFO << "CheckOccPlanningTrajectory occ points too near. ";
           continue;
         }
 
-        last_occ_x_ = occ_point.x();
-        last_occ_y_ = occ_point.y();
+        last_occ_x_ = predicted_x;
+        last_occ_y_ = predicted_y;
 
         const double obstacle_length = 0.2;
         const double obstacle_width = 0.2;
         const double obstacle_theta = 0.0;
 
         auto obstacle_box =
-            pnc::Box2d(occ_point.x(), occ_point.y(), obstacle_theta,
+            pnc::Box2d(predicted_x, predicted_y, obstacle_theta,
                       obstacle_length, obstacle_width);
 
         if (vehicle_box.IsOverlap(obstacle_box)) {
-          AERROR << "CheckOccPlanningTrajectory vehicle_box overlap obstacle_box. ";
+          AINFO << "CheckOccPlanningTrajectory vehicle_box overlap obstacle_box. ";
           AINFO << "CheckOccPlanningTrajectory: relative_time=" << relative_time_
-                 << ", vehicle_center_x=" << vehicle_center_x
-                 << ", vehicle_center_y=" << vehicle_center_y
-                 << ", occ_point_x=" << occ_point.x()
-                 << ", occ_point_y=" << occ_point.y();
+                 << ", vehicle_center, x=" << vehicle_center_x
+                 << ", y=" << vehicle_center_y
+                 << ", predicted, x=" << predicted_x
+                 << ", y=" << predicted_y
+                 << " , occ points, x: " << occ_point.x()
+                 << " , y: " << occ_point.y();
           is_overlap_occ_ = true;
-          debug->set_occ_x(occ_point.x());
-          debug->set_occ_y(occ_point.y());
+          debug->set_occ_x(predicted_x);
+          debug->set_occ_y(predicted_y);
 
           break;
         }
@@ -565,14 +580,14 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
   debug->set_is_overlap_occ_timer(is_overlap_occ_timer_);
 
   if (is_overlap_occ_timer_ > config_.is_overlap_occ_timer()) {
-    AERROR << "CheckOccPlanningTrajectory planned trajectory overlap with occ.";
+    AWARN << "CheckOccPlanningTrajectory planned trajectory overlap with occ.";
     safety->set_risk_type(pnc::SafetyOutput::OCC_TRAJECTORY_OVERLAP_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 
   const double task_end_time = pnc::Time::NowInMilliSeconds();
-  AINFO << "CheckOccPlanningTrajectory cost time: "
-        << task_end_time - task_start_time;
+  ADEBUG << "CheckOccPlanningTrajectory cost time: "
+         << task_end_time - task_start_time;
 
   return true;
 }
@@ -633,7 +648,7 @@ bool SafetyMonitor::CheckInsufficientBrakingCapacity( pnc::SafetyOutput* const s
 
   if (insufficient_braking_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
       config_.insufficient_braking_skip_timer()) {
-    AERROR << "CheckInsufficientBrakingCapacity insufficient braking capacity.";
+    AWARN << "CheckInsufficientBrakingCapacity insufficient braking capacity.";
     safety->set_risk_type(pnc::SafetyOutput::INSUFFICIENT_BRAKING_CAPACITY);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
@@ -716,7 +731,7 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
       last_right_exceed_time_ = 0.0;
     }
   }
-  ADEBUG << "CheckPlanningPlannerSway current_sway_state_= " << current_sway_state_
+  AINFO << "CheckPlanningPlannerSway current_sway_state_= " << current_sway_state_
         << " , last_left_exceed_time_= " << last_left_exceed_time_
         << " , last_right_exceed_time_= " << last_right_exceed_time_
         << " , now= " << now
@@ -728,7 +743,7 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
   if (sway_events_.size() >= static_cast<int>(config_.kswayminswaycount())) {
     AINFO << "CheckPlanningPlannerSway Planning trajectory causes vehicle sway, count = "
           << sway_events_.size() ;
-    AERROR << "CheckPlanningPlannerSway PlanningPlannerSwayError.";
+    AWARN << "CheckPlanningPlannerSway PlanningPlannerSwayError.";
     is_sway_flg = true;
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);         //临时使用Drifting来替代PLANNING_PLANNER_SWAY_ERROR
     safety->set_risk_level(pnc::SafetyOutput::CRITICAL);                      //临时使用Drifting来替代WARNING
@@ -877,10 +892,10 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
 
   bool should_alert = false;
   if (cross_lane_continuous_counter_ > continuous_threshold) {
-    AERROR << "CheckPlanningPlannerCrosslane_PlanningPlannerCrosslaneError_Typ1.";
+    AWARN << "CheckPlanningPlannerCrosslane_PlanningPlannerCrosslaneError_Typ1.";
     should_alert = true;
   } else if (total_crossing_duration > config_.kcrosslane_du_thresh()) {
-    AERROR << "CheckPlanningPlannerCrosslane_PlanningPlannerCrosslaneError_Typ2.";
+    AWARN << "CheckPlanningPlannerCrosslane_PlanningPlannerCrosslaneError_Typ2.";
     should_alert = true;
   }
 
@@ -931,7 +946,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
 
   if (high_speed_wiper_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
       config_.high_speed_wiper_timer()) {
-    AERROR << "CheckSlipperyRoadCondition slip road by wiper.";
+    AWARN << "CheckSlipperyRoadCondition slip road by wiper.";
     safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
@@ -990,7 +1005,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
   debug->set_front_left_slip_rate_timer(front_left_slip_rate_timer_);
   if (front_left_slip_rate_timer_ >
       config_.front_left_slip_rate_timer_threshold()) {
-    AERROR << "CheckSlipperyRoadCondition slip road by slip rate.";
+    AWARN << "CheckSlipperyRoadCondition slip road by slip rate.";
     safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
     return true;
@@ -1007,7 +1022,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
 
   if (front_right_slip_rate_timer_ >
       config_.front_right_slip_rate_timer_threshold()) {
-    AERROR << "CheckSlipperyRoadCondition slip road by slip rate.";
+    AWARN << "CheckSlipperyRoadCondition slip road by slip rate.";
     safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
     return true;
@@ -1024,7 +1039,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
 
   if (rear_left_slip_rate_timer_ >
       config_.rear_left_slip_rate_timer_threshold()) {
-    AERROR << "CheckSlipperyRoadCondition slip road by slip rate.";
+    AWARN << "CheckSlipperyRoadCondition slip road by slip rate.";
     // safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
     // safety->set_risk_level(pnc::SafetyOutput::WARNING);
     // return true;
@@ -1041,7 +1056,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
 
   if (rear_right_slip_rate_timer_ >
       config_.rear_right_slip_rate_timer_threshold()) {
-    AERROR << "CheckSlipperyRoadCondition slip road by slip rate.";
+    AWARN << "CheckSlipperyRoadCondition slip road by slip rate.";
     // safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
     // safety->set_risk_level(pnc::SafetyOutput::WARNING);
     // return true;
@@ -1094,7 +1109,7 @@ bool SafetyMonitor::CheckVehicleRolloverCondition( pnc::SafetyOutput* const safe
   if (vehicle_rollover_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
           config_.vehicle_rollover_timer() ||
       FLAGS_vehicle_rollover_test) {
-    AERROR << "CheckVehicleRolloverCondition vehicle rollover risk";
+    AWARN << "CheckVehicleRolloverCondition vehicle rollover risk";
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_ROLLOVER_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
@@ -1168,7 +1183,7 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
   if (vehicle_drifting_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
           config_.vehicle_drifting_timer() ||
       FLAGS_vehicle_drifting_test) {
-    AERROR << "CheckVehicleDriftingCondition vehicle drifting risk";
+    AWARN << "CheckVehicleDriftingCondition vehicle drifting risk";
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }

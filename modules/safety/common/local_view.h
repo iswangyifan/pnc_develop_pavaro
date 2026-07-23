@@ -36,7 +36,7 @@ struct LocalView {
   static inline std::shared_mutex chassis_info_mutex = {};
   static inline std::shared_mutex localization_mutex = {};
   static inline std::shared_mutex trailer_detection_mutex = {};
-  static inline std::shared_mutex occ_detection_mutex = {};
+  static inline std::shared_mutex occ_detect_no_spd_mutex = {};
   static inline std::shared_mutex em_lanes_mutex = {};
   static inline std::shared_mutex nn_lanes_mutex = {};
   static inline std::shared_mutex hnp_status_mutex = {};
@@ -61,7 +61,7 @@ struct LocalView {
   std::shared_ptr<planning::ADCTrajectory> adc_trajectory;
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<ReferenceLines> reference_lines;
-  std::shared_ptr<pnc::OccpncDetection> occ_detection;
+  std::shared_ptr<pnc::OccpncDetection> occ_detect_no_spd;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles_targets;
 
@@ -117,13 +117,13 @@ struct LocalView {
       }
     }
 
-    if (local_view.occ_detection) {
-      std::shared_lock<std::shared_mutex> lock(occ_detection_mutex);
-      if (this->occ_detection) {
-        *(this->occ_detection) = *(local_view.occ_detection);
+    if (local_view.occ_detect_no_spd) {
+      std::shared_lock<std::shared_mutex> lock(occ_detect_no_spd_mutex);
+      if (this->occ_detect_no_spd) {
+        *(this->occ_detect_no_spd) = *(local_view.occ_detect_no_spd);
       } else {
-        this->occ_detection = std::make_shared<pnc::OccpncDetection>(
-            *(local_view.occ_detection));
+        this->occ_detect_no_spd = std::make_shared<pnc::OccpncDetection>(
+            *(local_view.occ_detect_no_spd));
       }
     }
 

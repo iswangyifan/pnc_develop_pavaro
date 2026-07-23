@@ -336,7 +336,7 @@ bool MotionPlanner::CheckCollision(
 
     // --- 3.1 计算未来主车在世界系下的位置和航向 ---
     // 考虑 AES 触发时的 -2 m/s² 减速度，使用匀减速模型
-    float aes_decel = 2.0f;
+    float aes_decel = 1.8f;
     float host_x = host_speed_mps * dt - 0.5f * aes_decel * dt * dt;
     float lateral_offset = -lane_marker.A0 + MotionPlanner::Poly(dt, link_poly);
     if (dt > transition_time) {
@@ -371,8 +371,13 @@ bool MotionPlanner::CheckCollision(
     // --- 2.2 计算目标未来的世界位移（世界坐标系下） ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
-      target_dx = target_info.VelX_Abs_mps * dt +
-                  0.5f * std::min(target_info.AccelX_Abs_mps2, -2.5f) * dt * dt;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
+        target_dx = target_info.VelX_Abs_mps * dt +
+                    0.5f * std::min(target_info.AccelX_Abs_mps2, -2.5f) * dt * dt;
+      }else{
+        target_dx = target_info.VelX_Abs_mps * dt +
+                    0.5f * target_info.AccelX_Abs_mps2 * dt * dt;
+      }
       // target_dy = target_info.VelY_Abs_mps * dt +
       //             0.5f * target_info.AccelY_Abs_mps2 * dt * dt;
       // target_dy = target_info.VelY_Abs_mps * dt;
@@ -497,7 +502,7 @@ void MotionPlanner::Plan(
     // Dynamically adjust max lateral acceleration based on vehicle mass:
     //   heavier vehicle -> lower lateral acceleration -> longer/smoother transition
     float max_lat_accel = static_cast<float>(config_.kaes_max_lat_accel());
-    // if (FLAGS_enable_eaes_mass_config) {
+    // if (FLAGS_aes_enable_mass_config) {
     //   float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
     //   if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
     //     max_lat_accel = std::min(max_lat_accel, 2.6f);
@@ -584,8 +589,8 @@ void MotionPlanner::Plan(
         (target_info.TTC >= base_ttc) ? (target_info.TTC - base_ttc) : 0.0f;
     // ADEBUG << "eAES Planner: cv_time=" << cv_time;
 
-    // AES 触发时伴随 -2 m/s² 减速度，确保碰撞检测覆盖到自车停稳
-    float aes_decel = 2.0f;
+    // AES 触发时伴随 -1.8 m/s² 减速度，确保碰撞检测覆盖到自车停稳
+    float aes_decel = 1.8f;
     float host_stop_time = host_speed_mps / aes_decel;
     float check_duration = std::max(transition_time, host_stop_time);
     uint16_t num_points =
@@ -601,29 +606,30 @@ void MotionPlanner::Plan(
     ADEBUG << "eAES Planner: no_collision1= " << no_collision;
     if (!no_collision) continue;
     // Check all other obstacles
-    // for (uint8_t idx = 0; idx < objects_num; ++idx) {
-    //   if (objects_info[idx].ID != 0 &&
-    //       objects_info[idx].ID != target_info.ID) {
-    //     // float width = fabsf(objects_info[idx].Box_RightTop_LatDist -
-    //     //                     objects_info[idx].Box_LeftBottom_LatDist);
-    //     // // 使用当前障碍物的类型判断是否可扩展（can_extend 只允许 false，不允许被覆盖回 true）
-    //     // if (objects_info[idx].Type == AES_TargetType::kCar ||
-    //     //     objects_info[idx].Type == AES_TargetType::kMotorcycle ||
-    //     //     ((objects_info[idx].Type == AES_TargetType::kTricycle ||
-    //     //       objects_info[idx].Type == AES_TargetType::kBicycle) &&
-    //     //       width > 1.5f)) {
-    //     //   can_extend = false;
-    //     // }
-    //     no_collision = CheckCollision(
-    //         num_points, task_period_s, transition_time, cv_time, lane_marker,
-    //         link_poly, end_state_lat_offset, host_speed_mps, host_distance_to_fb, host_length,
-    //         host_width, objects_info[idx],
-    //         static_cast<float>(config_.kaes_pp_col_check_safety_dis_x()),
-    //         static_cast<float>(config_.kaes_pp_col_check_safety_dis_y()));
-    //     ADEBUG << "eAES Planner: no_collision2= " << no_collision;
-    //     if (!no_collision) break;
-    //   }
-    // }
+    if (config_.kaes_neighbor_lane_obj_enable()) {
+      for (uint8_t idx = 0; idx < objects_num; ++idx) {
+        if (objects_info[idx].ID != 0 && objects_info[idx].ID != target_info.ID) {
+          // float width = fabsf(objects_info[idx].Box_RightTop_LatDist -
+          //                     objects_info[idx].Box_LeftBottom_LatDist);
+          // // 使用当前障碍物的类型判断是否可扩展（can_extend 只允许 false，不允许被覆盖回 true）
+          // if (objects_info[idx].Type == AES_TargetType::kCar ||
+          //     objects_info[idx].Type == AES_TargetType::kMotorcycle ||
+          //     ((objects_info[idx].Type == AES_TargetType::kTricycle ||
+          //       objects_info[idx].Type == AES_TargetType::kBicycle) &&
+          //       width > 1.5f)) {
+          //   can_extend = false;
+          // }
+          no_collision = CheckCollision(
+              num_points, task_period_s, transition_time, cv_time, lane_marker,
+              link_poly, end_state_lat_offset, host_speed_mps, host_distance_to_fb, host_length,
+              host_width, objects_info[idx],
+              static_cast<float>(config_.kaes_pp_col_check_safety_dis_x()),
+              static_cast<float>(config_.kaes_pp_col_check_safety_dis_y()));
+          ADEBUG << "eAES Planner: no_collision2= " << no_collision;
+          if (!no_collision) break;
+        }
+      }
+    }
     // ========== New: Print when collision-free path is found ==========
     if (no_collision) {
       ADEBUG << "eAES Planner: dir=" << (direction_idx == 1 ? "LEFT" :

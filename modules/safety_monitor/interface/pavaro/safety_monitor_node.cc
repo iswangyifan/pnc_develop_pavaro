@@ -125,13 +125,12 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
               this->reference_lines_callback(msg);
           });
 
-  // 12 Subscripte trailer detection
-//   std::string occ_detection_topic = "/perception/em/inner/occ_polygons";
-  std::string occ_detection_topic = "/perception/em/occ_polygons";
-  sub_occ_detection_ =
+  // 12 Subscripte occ obstacles
+  std::string occ_obstacles_topic = "/perception/em/occ_polygons";
+  sub_occ_obstacles_ =
       _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
-          occ_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
-              this->occ_detection_callback(msg);
+          occ_obstacles_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
+              this->occ_obstacles_callback(msg);
           });
 
   std::string map_mark_info_topic = "/map_mark_info";
@@ -181,7 +180,7 @@ void SafetyMonitorNode::InitLocalView() {
       std::make_shared<deepway::planning::ADCTrajectory>();
   local_view_.reference_lines =
       std::make_shared<deepway::safety::ReferenceLines>();
-  local_view_.occ_detection = std::make_shared<deepway::pnc::OccpncDetection>();
+  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
 }
 
 void SafetyMonitorNode::LoadConfig() {
@@ -296,11 +295,11 @@ void SafetyMonitorNode::reference_lines_callback(
                                          local_view_.reference_lines.get());
 }
 
-void SafetyMonitorNode::occ_detection_callback(
+void SafetyMonitorNode::occ_obstacles_callback(
     const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
   std::unique_lock<std::shared_mutex> lock(
-      deepway::safety::LocalView::occ_detection_mutex);
-  deepway::pnc::OccpncDetectionConversion(msg, local_view_.occ_detection.get());
+      deepway::safety::LocalView::occ_obstacles_mutex);
+  deepway::pnc::EmOccObstaclesConversion(msg, local_view_.occ_obstacles.get());
 }
 
 void SafetyMonitorNode::map_mark_info_callback(

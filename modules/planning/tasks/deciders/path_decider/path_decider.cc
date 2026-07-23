@@ -37,15 +37,17 @@ bool PathDecider::Process(
     return false;
   }
 
-  // if (internal_->planning_status().platooning_status().pattern_type() !=
-  //         PatternType::PLATOON ||
-  //     internal_->planning_status().platooning_status().platoon_mode() !=
-  //         PlatoonMode::FOLLOW_MODE) {
-  //   // reference_line_short stop wall
-  //   if (AddReferencelineEndStop(frame, reference_line_info) == -1) {
-  //     AERROR << "Creation of refernce_line_end_stop wall is failed ";
-  //   }
-  // }
+  if (/* internal_->planning_status().platooning_status().pattern_type() !=
+          PatternType::PLATOON ||
+      internal_->planning_status().platooning_status().platoon_mode() !=
+          PlatoonMode::FOLLOW_MODE || */
+      reference_line_info->reference_line().platoon_property().type !=
+          PlatooningRefLineProperty::LEADING_VEHICLE_CRUISE_PATH) {
+    // reference_line_short stop wall
+    if (AddReferencelineEndStop(frame, reference_line_info) == -1) {
+      AERROR << "Creation of refernce_line_end_stop wall is failed ";
+    }
+  }
 
   // path_end_stop wall
   if (blocking_obstacle_id.empty()) {

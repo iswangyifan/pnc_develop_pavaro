@@ -26,30 +26,32 @@ message SafetyMonitorConfig {
 
   optional double is_overlap_timer = 18;
   optional double is_overlap_occ_timer = 19;
+  optional double kobj_relative_time = 20;
+  optional double kocc_relative_time = 21;
+  
+  optional double occ_point_x_threshold = 22;
+  optional double occ_point_y_threshold = 23;
 
-  optional double occ_point_x_threshold = 20;
-  optional double occ_point_y_threshold = 21;
+  optional double vehicle_yaw_rate_threshold = 24;
+  optional double vehicle_drifting_timer = 25;
+  optional double drifting_speed_threshold = 26;
 
-  optional double vehicle_yaw_rate_threshold = 22;
-  optional double vehicle_drifting_timer = 23;
-  optional double drifting_speed_threshold = 24;
+  optional bool enable_check_planning_trajectory = 27;
+  optional bool enable_check_occ_planning_trajectory = 28;
+  optional bool enable_check_vehicle_rollover = 29;
+  optional bool enable_check_vehicle_drifting = 30;
+  optional bool enable_check_insufficient_braking = 31;
+  optional bool enable_check_slippery_road = 32;
+  optional bool enable_check_planning_planner_sway = 33;
+  optional bool enable_check_planning_planner_crosslane = 34;
+  optional double control_cmd_dec_threshold = 35;
 
-  optional bool enable_check_planning_trajectory = 25;
-  optional bool enable_check_occ_planning_trajectory = 26;
-  optional bool enable_check_vehicle_rollover = 27;
-  optional bool enable_check_vehicle_drifting = 28;
-  optional bool enable_check_insufficient_braking = 29;
-  optional bool enable_check_slippery_road = 30;
-  optional bool enable_check_planning_planner_sway = 31;
-  optional bool enable_check_planning_planner_crosslane = 32;
-  optional double control_cmd_dec_threshold = 33;
-
-  optional double kswayangleth = 34;
-  optional double kswaytimewindow = 35;
-  optional double kswaytotalwindow = 36;
-  optional double kswayminswaycount = 37;
-  optional double kcrosslane_continuous = 38;
-  optional double kcrosslane_window_du = 39;
-  optional double kcrosslane_du_thresh = 40;
+  optional double kswayangleth = 36;
+  optional double kswaytimewindow = 37;
+  optional double kswaytotalwindow = 38;
+  optional double kswayminswaycount = 39;
+  optional double kcrosslane_continuous = 40;
+  optional double kcrosslane_window_du = 41;
+  optional double kcrosslane_du_thresh = 42;
 
 }

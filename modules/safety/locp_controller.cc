@@ -1082,13 +1082,13 @@ bool LocpController::Process(const LocalView& local_view,
   AINFO << "ego lateral acceleration : " << ego_lateral_acceleration;
   AINFO << "ego lateral speed : " << ego_lateral_speed;
 
-  if (!local_view_.occ_detection) {
+  if (!local_view_.occ_detect_no_spd) {
     AERROR << "occ detection is nullptr!";
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     WriteLocpDebug(safety, debug_data);
     return true;
   }
-  if (!local_view_.occ_detection->has_header()) {
+  if (!local_view_.occ_detect_no_spd->has_header()) {
     AERROR << "occ polygen is not ready!";
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     if (!FLAGS_locp_test) {
@@ -1244,7 +1244,7 @@ bool LocpController::Process(const LocalView& local_view,
     forward_boundary_point->set_x(polygon_center_forward_boundary_m);
     forward_boundary_point->set_y(0.0);
   }
-  auto occ_polygons = local_view_.occ_detection->polygons();
+  auto occ_polygons = local_view_.occ_detect_no_spd->polygons();
   std::vector<EgoEnvelopeOccPolygon> envelope_candidate_polygons;
   if (occ_polygons.empty()) {
     AINFO << "No OCC detection in road.";

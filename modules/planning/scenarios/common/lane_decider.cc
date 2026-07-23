@@ -140,8 +140,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
   } else if (lane_change_status->status() ==
              LaneChangeStatus::LANE_CHANGE_PREPARE) {
     if (pre_desision_direction_ != LaneChangeDirection::FORWARD) {
-      if ((CheckSpaceByDirection(frame) && CheckLateralSpaceByCurRefLine()) ||
-          (CheckCurReferencelineShort() && prioritize_follow_leader_)) {
+      if ((CheckSpaceByDirection(frame) && CheckLateralSpaceByCurRefLine())) {
         space_satisfied_counter_++;
       } else {
         SelectSpaceByDirection(frame);
@@ -172,7 +171,7 @@ bool LaneDecider::PlatooningProcess(Frame* const frame) {
     }
   } else if (lane_change_status->status() == LaneChangeStatus::LANE_CHANGE) {
     prioritize_follow_leader_ = true;
-    if (CheckPlatoonInSameLane(frame) &&
+    if (is_platoon_in_same_lane_ &&
         (cur_reference_line_info_->reference_line().id() !=
              lane_change_status->path_id() ||
          current_time_ - lane_change_status->timestamp() >
@@ -748,10 +747,11 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
     cur_reference_line_info_->reference_line().XYToSL(obstacle_xy,
                                                       &obstacle_sl);
 
-    double lateral_buffer_cur_lane = is_on_highway_ ? 0.0 : 0.5;
-    if (cur_reference_line_info_->reference_line().is_right_turn_lane()) {
-      lateral_buffer_cur_lane = 1.5;
-    }
+    // double lateral_buffer_cur_lane = is_on_highway_ ? 0.0 : 0.5;
+    // if (cur_reference_line_info_->reference_line().is_right_turn_lane()) {
+    //   lateral_buffer_cur_lane = 1.5;
+    // }
+    double lateral_buffer_cur_lane = 1.5;
     if (obstacle_in_cur_ref &&
         cur_reference_line_info_->reference_line().IsOnLane(
             obstacle_sl_boundary_cur, lateral_buffer_cur_lane)) {
@@ -760,6 +760,8 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
           obstacle_sl_boundary_cur, &current_lane_closest_obs_dist_front_,
           &current_lane_closest_obs_dist_back_, &current_lane_front_obs_index_,
           &current_lane_back_obs_index_);
+      ADEBUG << "obstacle id = " << iter->id() << " is in current lane";
+      continue;
     }
 
     const double lateral_buffer = is_on_highway_ ? 0.3 : 0.5;
@@ -2397,8 +2399,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
 
   FindLeaderTargetLaneId();
   ADEBUG << "leader_target_lane_id_: " << leader_target_lane_id_;
-  const bool is_platoon_in_same_lane = CheckPlatoonInSameLane(frame);
-  ADEBUG << "is_platoon_in_same_lane: " << is_platoon_in_same_lane;
+  is_platoon_in_same_lane_ = CheckPlatoonInSameLane(frame);
+  ADEBUG << "is_platoon_in_same_lane_: " << is_platoon_in_same_lane_;
   if (is_leader_lane_change_) {
     pnc::TurnSignal leader_change_direction =
         LeadVehicle::Instance()->lane_change_direction();
@@ -2432,7 +2434,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     DirectionDebugLog(pre_desision_direction_);
   } else {
     leader_target_lane_id_ = "";
-    if (!is_platoon_in_same_lane && !has_right_turn_lane && !is_in_u_turn) {
+    if (!is_platoon_in_same_lane_ && !has_right_turn_lane && !is_in_u_turn) {
       if (static_cast<int>(leader_lane_order) >
               static_cast<int>(ego_lane_order) &&
           LeadVehicle::Instance()->current_turn_signal() !=
@@ -2458,7 +2460,7 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   }
 
   if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
-      prioritize_follow_leader_ && !is_platoon_in_same_lane) {
+      prioritize_follow_leader_ && !is_platoon_in_same_lane_) {
     if (!CheckFollowLeaderTrajSafety(frame)) {
       ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
                 "false";
@@ -4162,7 +4164,20 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
     std::string ego_lane_id = cur_refrence_line_info->reference_line().id();
 
     if (leader_lane_id == "" || leader_lane_id == ego_lane_id) {
-      return true;
+      ADEBUG << "lateral diff between ego and leader: "
+             << std::fabs(truck_sl_.l() - leader_sl.l());
+      if (!is_platoon_in_same_lane_) {
+        if (std::fabs(truck_sl_.l() - leader_sl.l()) < 0.5) {
+          ADEBUG << "leader_lane_id == ego_lane_id, lateral diff < 0.5, platoon in same lane";
+          return true;
+        } else {
+          ADEBUG << "leader_lane_id == ego_lane_id, lateral diff > 0.5, platoon not in same lane";
+          return false;
+        }
+      } else {
+        ADEBUG << "leader_lane_id == ego_lane_id, platoon in same lane";
+        return true;
+      }
     } else {
       if (RoadTopologyHelper::Instance()->IsOverlap(leader_lane_id,
                                                     ego_lane_id)) {

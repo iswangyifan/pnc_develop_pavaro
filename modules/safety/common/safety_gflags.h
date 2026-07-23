@@ -19,6 +19,8 @@ DECLARE_double(longitudinal_distance_buffer_for_test);
 DECLARE_double(aes_lon_distance_buffer_for_test);
 DECLARE_double(aes_lat_distance_buffer_for_test);
 DECLARE_bool(aes_active_trigger_from_aeb);
+DECLARE_bool(aes_enable_mass_config);
+DECLARE_bool(aes_allow_steering);
 DECLARE_bool(allow_steering);
 DECLARE_bool(locp_test);
 DECLARE_double(intervention_direction_for_test);
@@ -29,8 +31,6 @@ DECLARE_bool(enable_eaes_safety);
 DECLARE_bool(enable_cascade_pid_debug_log);
 DECLARE_bool(enable_locp_curvature_calibration_debug);
 DECLARE_bool(locp_debug_mode);
-DECLARE_bool(enable_eaes_mass_config);
-
 }  // namespace safety
 }  // namespace deepway
 
