@@ -51,7 +51,6 @@ class SafetyMonitor {
 
   double wheel_base_tractor_ = 5.0;
   double relative_time_ = 0.0;
-  double last_relative_time_ = -1.0;
 
   bool is_overlap_ = false;
   bool is_overlap_occ_ = false;
@@ -72,7 +71,6 @@ class SafetyMonitor {
   uint32_t rear_left_slip_rate_timer_ = 0;
   uint32_t rear_right_slip_rate_timer_ = 0;
 
-  double last_path_point_x_ = 0;
   uint32_t vehicle_drifting_timer_ = 0;
 
   double last_occ_x_ = 0.0;

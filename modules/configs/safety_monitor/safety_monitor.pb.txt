@@ -9,7 +9,7 @@ occ_speed_threshold: 35.0
 is_overlap_timer: 3
 is_overlap_occ_timer: 5
 kobj_relative_time: 2.5
-kocc_relative_time: 2.0
+kocc_relative_time: 2.5
 slip_rate_speed_threshold: 5.0
 front_left_slip_rate_threshold: 0.15
 front_right_slip_rate_threshold: 0.15
