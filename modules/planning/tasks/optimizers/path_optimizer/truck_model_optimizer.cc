@@ -630,7 +630,7 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
     ADEBUG << "In PLATOON_TOLL_GATE Scenario";
   } else {
     double leave_toll_duration = pnc::Time::NowInSeconds() - leave_toll_scenario_time_;
-    if (leave_toll_duration < 5.0) {
+    if (leave_toll_duration < 5.0 && leave_toll_duration > 0.0) {
       l_convergence_rate = 1000.0;
       ADEBUG << "Just Leave PLATOON_TOLL_GATE Scenario";
     }
@@ -1138,16 +1138,20 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     l_convergence_rate = 2000.0;
     // kappa_limit = 2.0 * kappa_limit_;
   }
-  if (reference_line_switch_protection_active_) {
-    l_convergence_rate = 200.0;
+  if (reference_line_switch_protection_active_)
+  {
+    l_convergence_rate = std::min(
+        l_convergence_rate, 200.0);
   }
-  if (lane_cruise_to_lead_follow_switch_protection_active_) {
-    l_convergence_rate = 50.0;
+  if (lane_cruise_to_lead_follow_switch_protection_active_)
+  {
+    l_convergence_rate = std::min(l_convergence_rate, 50.0);
   }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
   // tractor_Q_(2, 2) = weights_.kappa();
+  tractor_Q_(2, 2) = 0.0;
   tractor_R_(0, 0) = weights_.dkappa();
   if (is_turn_around) {
     tractor_R_(0, 0) = weights_.dkappa() * 0.03;
