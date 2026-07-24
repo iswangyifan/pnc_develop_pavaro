@@ -339,6 +339,13 @@ void SafetyNode::reference_lines_callback(
 }
 
 int SafetyNode::Run() {
+  const uint64_t now_sim_time_ns =
+      static_cast<uint64_t>(deepway::pnc::Time::NowInNanoSeconds());
+  if (now_sim_time_ns == last_run_sim_time_ns_) {
+    return 0;
+  }
+  last_run_sim_time_ns_ = now_sim_time_ns;
+
   deepway::pnc::SafetyOutput safe_output_proto;
 
   safety_.Process(local_view_, &safe_output_proto);

@@ -90,6 +90,7 @@ class ControlNode : public apollo::os::computing::Component<> {
 
   uint32_t num_ = 0;
   uint64_t run_timer_id_{0};
+  uint64_t last_run_sim_time_ns_{0};
   std::shared_ptr<deepway::planning::ADCTrajectory> trajectory_ptr_;
   std::shared_ptr<deepway::pnc::Localization> localization_;
   std::shared_ptr<deepway::pnc::ChassisInfo> chassis_info_;

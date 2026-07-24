@@ -311,6 +311,13 @@ void SafetyMonitorNode::map_mark_info_callback(
 }
 
 int SafetyMonitorNode::Run() {
+  const uint64_t now_sim_time_ns =
+      static_cast<uint64_t>(deepway::pnc::Time::NowInNanoSeconds());
+  if (now_sim_time_ns == last_run_sim_time_ns_) {
+    return 0;
+  }
+  last_run_sim_time_ns_ = now_sim_time_ns;
+
   deepway::pnc::SafetyOutput safe_output_proto;
 
   safety_monitor_.Process(local_view_, &safe_output_proto);

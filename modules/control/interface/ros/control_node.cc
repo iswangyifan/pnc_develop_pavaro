@@ -311,6 +311,13 @@ bool ControlNode::Init(const std::string& mode) {
 }
 
 void ControlNode::Run() {
+  const uint64_t now_sim_time_ns =
+      static_cast<uint64_t>(deepway::pnc::Time::NowInNanoSeconds());
+  if (now_sim_time_ns == last_run_sim_time_ns_) {
+    return;
+  }
+  last_run_sim_time_ns_ = now_sim_time_ns;
+
   ADEBUG << "<========================Run Start========================>";
   std::lock_guard<std::mutex> lock(mutex_);
   const double start_time = deepway::pnc::Time::NowInSeconds();
