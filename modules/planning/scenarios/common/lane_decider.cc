@@ -2034,7 +2034,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
         cur_reference_line_info_->trailer_sl_boundary().start_s();
   }
 
-  double lateral_buffer = 3.75;
+  double lateral_buffer = 2.5;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     if (obstacle->is_occ()) {
@@ -2053,7 +2053,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
       if (obst_sl_boundary.end_l() > ego_end_l &&
           obst_sl_boundary.start_l() < ego_end_l + lateral_buffer) {
         is_safe = false;
-        ADEBUG << "left obstacle exists, not safe";
+        ADEBUG << "left obstacle exists, not safe, obst id: " << obstacle->id();
         break;
       }
     }
@@ -2061,7 +2061,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
       if (obst_sl_boundary.start_l() < ego_start_l &&
           obst_sl_boundary.end_l() > ego_start_l - lateral_buffer) {
         is_safe = false;
-        ADEBUG << "right obstacle exists, not safe";
+        ADEBUG << "right obstacle exists, not safe, obst id: " << obstacle->id();
         break;
       }
     }
@@ -2097,7 +2097,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
         cur_reference_line_info_->trailer_sl_boundary().start_s() - lon_buffer;
   }
 
-  double lateral_buffer = 3.75;
+  double lateral_buffer = 2.5;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     if (obstacle->is_occ()) {
@@ -2116,7 +2116,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
       if (obst_sl_boundary.end_l() > ego_end_l &&
           obst_sl_boundary.start_l() < ego_end_l + lateral_buffer) {
         is_safe = false;
-        ADEBUG << "left obstacle exists, not safe";
+        ADEBUG << "left obstacle exists, not safe, obst id: " << obstacle->id();
         break;
       }
     }
@@ -2124,7 +2124,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine(std::string direction) {
       if (obst_sl_boundary.start_l() < ego_start_l &&
           obst_sl_boundary.end_l() > ego_start_l - lateral_buffer) {
         is_safe = false;
-        ADEBUG << "right obstacle exists, not safe";
+        ADEBUG << "right obstacle exists, not safe, obst id: " << obstacle->id();
         break;
       }
     }
