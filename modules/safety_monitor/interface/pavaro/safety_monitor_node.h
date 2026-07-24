@@ -130,6 +130,7 @@ class SafetyMonitorNode : public apollo::os::computing::Component<> {
 
  private:
   uint64_t safety_timer_id_{0};
+  uint64_t last_run_sim_time_ns_{0};
   std::string proto_config_file_path_;
   std::string gflag_config_file_path_;
   std::string truck_config_file_;
