@@ -269,47 +269,27 @@ void ObjectsExtractor::Extract(
   uint8_t map_for_fus[MAX_OBJ_NUM][2] = {0};
   memset(map_for_aes, 0, sizeof(map_for_aes));
   for (uint8_t k = 0; k < num_objs; ++k) map_for_fus[k][1] = 0xFF;
-
   uint8_t fus_index = 0, aeb_target_idx = 0;
 
   // First pass: match and update existing targets
   for (uint8_t i = 0; i < num_objs; i++) {
     if (fusion_objects[i].ID == 0) continue;
-
     bool found = false;
     for (uint8_t j = 0; j < num_objs; j++) {
       if (fusion_objects[i].ID == obj_ctx.tracked[j].ID) {
         found = true;
-
         ExtractFromFusion(obj_ctx.tracked[j], fusion_objects[i], host, delta_t);
         map_for_aes[j][1] = 1;
-//===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-        // If this target is the current main target and its age exceeds the scene threshold, perform scene migration (state transition)
-//===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+        //===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+        // Select the main target: update if this tracked target matches the current main target
+        //===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
         uint8_t main_id = obj_ctx.main_target.ID;
-        AES_SceneType main_scene = obj_ctx.main_target.SceneType;
 
-        // if (main_id == obj_ctx.tracked[j].ID && main_id != 0 &&
-        //     obj_ctx.tracked[j].Age >= age_thr) {
         if (main_id == obj_ctx.tracked[j].ID && main_id != 0 ) {
-        if (obj_ctx.tracked[j].PosnX <= 0.0f) continue;
-        float lat_abs = fabsf(obj_ctx.tracked[j].PosnY);
-        if (lat_abs > 2.0f) continue;                                                                                               // 需要标定此参数
-
+          if (obj_ctx.tracked[j].PosnX <= 0.0f) { break; }
+          float lat_abs = fabsf(obj_ctx.tracked[j].PosnY);
+          if (lat_abs > 3.0f) { break; }
           aeb_target_idx = j;
-          // Update current target's scene based on original main target scene (prevent jumping)
-          if (main_scene == AES_SceneType::kStationary) {
-            obj_ctx.tracked[j].SceneType =
-                (obj_ctx.tracked[j].MotionState == AES_MotionState::kStationary)
-                    ? AES_SceneType::kStationary
-                    : AES_SceneType::kSameDirection;
-          // } else if (main_scene == AES_SceneType::kSameDirection) {
-          //   obj_ctx.tracked[j].SceneType = AES_SceneType::kCutInOut;
-          // } else if (main_scene == AES_SceneType::kCutInOut) {
-          //   obj_ctx.tracked[j].SceneType = AES_SceneType::kCross;
-          // } else if (main_scene == AES_SceneType::kCross) {
-          //   obj_ctx.tracked[j].SceneType = AES_SceneType::kOncoming;
-          }
         }
         break;
       }
@@ -500,29 +480,31 @@ float ObjectsExtractor::CalculateXOLC(float obj_long_dis, float obj_lat_dis,
 
 // Calculate Time To Collision (TTC), considering relative velocity and relative acceleration
 float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object) {
-  if (object.Box_LeftBottom_LongDist >= 0.0f) {
+  if (object.Box_LeftBottom_LongDist >= 0.0f && object.PosnX < 100.0f) {
     float delta_dist = object.Box_LeftBottom_LongDist;
-    float delta = object.VelX_Rel_mps * object.VelX_Rel_mps - 2.0f * object.AccelX_Rel_mps2 * delta_dist;
+    float v_rel = object.VelX_Rel_mps;
+    float a_rel = object.AccelX_Rel_mps2;
+    float delta = v_rel * v_rel - 2.0f * a_rel * delta_dist;
 
-    if (delta >= 0) {
-      if (fabsf(object.AccelX_Rel_mps2) >= 0.025f) {
-        float root1 =
-            (-object.VelX_Rel_mps + sqrtf(delta)) / object.AccelX_Rel_mps2;
-        float root2 =
-            (-object.VelX_Rel_mps - sqrtf(delta)) / object.AccelX_Rel_mps2;
-        if (root1 > 0 && root2 > 0) {
-          return std::min(std::min(root1, root2), calibration_.kf_MaxTTC);
-        } else if (root1 < 0.001f && root2 > 0) {
-          return std::min(root2, calibration_.kf_MaxTTC);
-        } else if (root1 > 0.001f && root2 < 0) {
-          return std::min(root1, calibration_.kf_MaxTTC);
-        }
-      } else if (object.VelX_Rel_mps < -0.001f) {
-        return std::min( math_utils_.SafeDivision(fabsf(delta_dist), fabsf(object.VelX_Rel_mps), calibration_.kf_MaxTTC), calibration_.kf_MaxTTC);
+    if (delta >= 0.0f) {
+      float ttc = calibration_.kf_MaxTTC;
+
+      if (fabsf(a_rel) >= 0.025f) {
+        float sqrt_delta = sqrtf(delta);
+        float root1 = (-v_rel + sqrt_delta) / a_rel;
+        float root2 = (-v_rel - sqrt_delta) / a_rel;
+        // Take the smallest positive root as TTC
+        if (root1 > 0.0f) ttc = std::min(ttc, root1);
+        if (root2 > 0.0f) ttc = std::min(ttc, root2);
+      } else if (v_rel < 0.0f) {
+        // Constant-velocity approximation
+        ttc = std::min(ttc, math_utils_.SafeDivision(delta_dist, -v_rel, calibration_.kf_MaxTTC));
       }
+
+      return ttc;
     }
   }
-  return calibration_.kf_MaxTTC;  // 
+  return calibration_.kf_MaxTTC;
 }
 
 }  // namespace safety

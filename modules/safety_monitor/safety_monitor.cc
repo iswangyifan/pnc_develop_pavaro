@@ -377,7 +377,18 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
   debug->set_is_overlap(is_overlap_);
   debug->set_is_overlap_timer(is_overlap_timer_);
 
- if (is_overlap_timer_ >= config_.is_overlap_timer()){
+  bool active = is_overlap_timer_ >= config_.is_overlap_timer();
+  if (active) {
+    active_start_time_ms_ = pnc::Time::NowInMilliSeconds();
+  } else if (active_start_time_ms_ > 0.0) {
+    const double now = pnc::Time::NowInMilliSeconds();
+    if ((now - active_start_time_ms_) < 2000.0) {
+      active = true;
+    } else {
+      active_start_time_ms_ = 0.0;
+    }
+  }
+  if (active) {
     AWARN << "CheckPlanningTrajectory planned trajectory overlap with obstacles.";
     safety->set_risk_type(pnc::SafetyOutput::TRAJECTORY_OVERLAP_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
@@ -581,8 +592,18 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   debug->set_is_overlap_occ(is_overlap_occ_);
   debug->set_is_overlap_occ_timer(is_overlap_occ_timer_);
-
-  if (is_overlap_occ_timer_ > config_.is_overlap_occ_timer()) {
+  bool active_occ = is_overlap_occ_timer_ > config_.is_overlap_occ_timer();
+  if (active_occ) {
+    active_occ_start_time_ms_ = pnc::Time::NowInMilliSeconds();
+  } else if (active_occ_start_time_ms_ > 0.0) {
+    const double now = pnc::Time::NowInMilliSeconds();
+    if ((now - active_occ_start_time_ms_) < 2000.0) {
+      active_occ = true;
+    } else {
+      active_occ_start_time_ms_ = 0.0;
+    }
+  }
+  if (active_occ) {
     AWARN << "CheckOccPlanningTrajectory planned trajectory overlap with occ.";
     safety->set_risk_type(pnc::SafetyOutput::OCC_TRAJECTORY_OVERLAP_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);

@@ -106,8 +106,8 @@ kaes_pp_col_check_safety_dis_x: 0.8
 kaes_pp_col_check_safety_dis_y: 0.3
 
 kaes_stable_lat_error_threshold: 0.2
-kaes_stable_head_error_k: 1.2
-kaes_stable_steer_error_threshold: 35.0
+kaes_stable_head_error_k: 0.5
+kaes_stable_steer_error_threshold: 30.0
 kaes_steer_cmplt_delay_buffer: 0.2
 kaes_forced_complete_atv_tim: 5.0
 kaes_function_reset_tim: 10.0

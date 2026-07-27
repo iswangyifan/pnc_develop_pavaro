@@ -1468,7 +1468,12 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
   } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
     lateral_error_valid = lateral_error >= -static_cast<float>(config_.kaes_stable_lat_error_threshold());
   }
-  bool heading_diff_valid = fabsf(ego_heading_diff_) <= static_cast<float>(config_.kaes_stable_head_error_k()) * heading_thresh;
+  bool heading_diff_valid = false;
+    if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
+      heading_diff_valid = ego_heading_diff_ <= static_cast<float>(config_.kaes_stable_head_error_k()) * heading_thresh;
+    } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
+      heading_diff_valid = ego_heading_diff_ >= -static_cast<float>(config_.kaes_stable_head_error_k()) * heading_thresh;
+    }
   bool steer_angle_valid = fabsf(host.steer_angle_deg) <= static_cast<float>(config_.kaes_stable_steer_error_threshold());
   
   bool stable_cond = (lateral_error_valid && heading_diff_valid && steer_angle_valid && active_timer >= 1.0f);

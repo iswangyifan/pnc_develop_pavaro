@@ -129,13 +129,13 @@ struct AES_AI_HostInfo {
 };
 
 struct AES_ObjElement_T {
-  uint8_t ID;               // target unique ID (0~255)
+  uint8_t Num;              // target number
+  float ID;               // target unique ID (0~255)
   uint8_t Conf;             // confidence (0~255, 255=highest)
   AES_TargetType Type;      // target type (vehicle, pedestrian, cyclist, etc.)
   AES_SceneType SceneType;  // scene type (stationary, same direction, merging, lateral, opposite)
   AES_MotionState MotionState;  // motion state (stationary/moving)
   uint8_t TaFailCheck;  // threat assessment failure check flag (non-zero indicates risk)
-  float ID_Orgn;          // target orignal ID
   float Width;          // target width (m)
   float Length;         // target length (m)
   float Angle;  // target heading angle (rad, counter-clockwise is positive)
@@ -219,7 +219,7 @@ struct CalibrationParams {
   float k_ObjOnComingMinLongDist = 0.1f;  // Minimum longitudinal distance for "oncoming" scenario (m)
   float k_ObjOnComingMaxHeadingAngle = 2.0944f;  // Maximum heading angle for "oncoming" scenario (rad)
   float k_MaxTgtLongRange = 120.0f;  // Maximum longitudinal detection range of target (m)
-  float k_MaxTgtLatRange = 7.0f;  // Maximum lateral detection range of target (m)
+  float k_MaxTgtLatRange = 8.0f;  // Maximum lateral detection range of target (m)
   float k_ObjMove_LonSpdThr = 0.4f;  // Longitudinal speed threshold to determine target motion (m/s)
   float k_ObjMove_LatSpdThr = 0.4f;  // Lateral speed threshold to determine target motion (m/s)
   float k_AgeThr_Cross = 3.0f;  // Maximum existence time for cross traffic target (s)
@@ -277,8 +277,6 @@ class ObjectContext {
   AES_ObjElement_T tracked[MAX_OBJ_NUM];  // Internally maintained tracked targets (filtered across cycles)
   uint8_t main_target_idx = 0;   // Index of main target in tracked array
   AES_ObjElement_T main_target;  // Copy of main target (for easy access)
- private:
-  void UpdateMainTarget();  // Update main_target copy based on main_target_idx
 };
 
 // ========== AES state machine memory (across cycles) ==========
