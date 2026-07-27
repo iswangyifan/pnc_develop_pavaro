@@ -16,9 +16,9 @@ namespace deepway {
 namespace planning {
 
 namespace {
-constexpr double kHornBufferVehicle    = 0.8;         // 车辆侧向缓冲距离，单位 m
-constexpr double kHornBufferPedestrian = 1.0;         // 行人侧向缓冲距离，单位 m
-constexpr double kHornBufferBicycle    = 2.0;         // 非机动车侧向缓冲距离，单位 m
+constexpr double kHornBufferVehicle    = 0.6;         // 车辆侧向缓冲距离，单位 m
+constexpr double kHornBufferPedestrian = 0.8;         // 行人侧向缓冲距离，单位 m
+constexpr double kHornBufferBicycle    = 1.5;         // 非机动车侧向缓冲距离，单位 m
 constexpr double kHornCutinFirstSec    = 1.0;         // 切入持续超过该时长触发首次鸣笛，单位 s
 constexpr double kHornCutinSecondSec   = 6.0;         // 切入持续超过该时长触发二次鸣笛，单位 s
 constexpr double kHornParallelSec      = 20.0;        // 并行持续超过该时长触发鸣笛，单位 s
@@ -264,7 +264,7 @@ void PlatoonInstruction::UpdateHornRequest(
     leader_start_s = leader_sl.s() + LeadVehicle::Instance()->length() / 2;
     leader_end_s = leader_sl.s() - LeadVehicle::Instance()->length() / 2;
   }
-  ADEBUG << "leader_start_s: " << leader_start_s
+  ADEBUG << "UpdateHornRequest, leader_start_s: " << leader_start_s
          << ", leader_end_s: " << leader_end_s;
 
   const double ego_half_width =
