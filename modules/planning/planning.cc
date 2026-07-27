@@ -952,7 +952,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     auto& lane_change_status =
         internal_->planning_status().lane_change_status();
     if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE_PREPARE ||
-        lane_change_status.status() == LaneChangeStatus::LANE_FOLLOW) {
+        lane_change_status.status() == LaneChangeStatus::LANE_FOLLOW &&
+            scenario_type == pnc::ScenarioType::LANE_FOLLOW) {
       if ((cur_lane_has_obst && !left_reference_line_info &&
            !right_reference_line_info) ||
           (cur_lane_has_obst && left_lane_has_obst &&
@@ -967,7 +968,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
               ->set_emergency_light(false);
         }
       }
-    } else if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE) {
+    } else if (lane_change_status.status() == LaneChangeStatus::LANE_CHANGE &&
+               scenario_type == pnc::ScenarioType::LANE_FOLLOW) {
       bool target_lane_has_obst = false;
       auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
       if (best_reference_line_info) {
