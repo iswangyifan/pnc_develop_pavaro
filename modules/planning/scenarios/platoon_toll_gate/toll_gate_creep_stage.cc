@@ -31,6 +31,13 @@ TollGateCreepStage::TollGateCreepStage(
 Stage::Status TollGateCreepStage::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
+
+  auto* lb_status = internal_->mutable_planning_status()
+      ->mutable_lane_break_decider_status();
+  if (lb_status->status() != LaneBreakDeciderStatus::FOLLOW) {
+    lb_status->set_status(LaneBreakDeciderStatus::FOLLOW);
+  }
+
   bool lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
   if (!lane_decider_status) {
     return Stage::Status::ERROR;
