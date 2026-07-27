@@ -56,6 +56,8 @@ class SafetyMonitor {
   bool is_overlap_occ_ = false;
   uint32_t is_overlap_timer_ = 0;
   uint32_t is_overlap_occ_timer_ = 0;
+  double active_start_time_ms_ = 0.0;
+  double active_occ_start_time_ms_ = 0.0;
 
   bool is_first_hit_ = true;
   bool vehicle_mass_estimated_flg_ = false;

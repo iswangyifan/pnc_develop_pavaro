@@ -8,17 +8,6 @@
 namespace deepway {
 namespace safety {
 
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-void ObjectContext::UpdateMainTarget() {
-  if (main_target_idx < MAX_OBJ_NUM && tracked[main_target_idx].ID != 0) {
-    main_target = tracked[main_target_idx];
-  } else {
-    main_target_idx = 0;
-    memset(&main_target, 0, sizeof(main_target));
-  }
-}
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-
 void AESStateMemory::InitKalman() {
   yaw_kf.Init(0.0f, 1.0f, 0.005f, 0.03f);
   lon_acc_kf.Init(0.0f, 1.0f, 0.05f, 0.3f);
