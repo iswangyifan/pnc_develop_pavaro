@@ -83,6 +83,17 @@ void VehicleBodyInfoConversion(
   proto_ptr->set_right_turn_signal(msg_ptr->light_info().right_turnlight_status());
   proto_ptr->set_emergency_light_signal(msg_ptr->light_info().emergency_light());
 
+  proto_ptr->set_low_beam_signal(msg_ptr->light_info().low_beam_status());
+  proto_ptr->set_high_beam_signal(msg_ptr->light_info().high_beam_status());
+  proto_ptr->set_front_fog_light(msg_ptr->light_info().front_foglight_status());
+  proto_ptr->set_wiper(msg_ptr->wiper());
+  proto_ptr->set_wiper_valid(msg_ptr->wiper_vld());
+  proto_ptr->set_horn(msg_ptr->cbcm_horn_work_st());
+
+  proto_ptr->set_vehicle_mass_kg(msg_ptr->vehicle_mass_kg());
+
+  proto_ptr->set_manual_emergency_brake(msg_ptr->manual_emergency_brake());
+
   if (msg_ptr->leader_vehicle_mode_req() < 1 ||
       msg_ptr->leader_vehicle_mode_req() > 2) {
     proto_ptr->set_ipts_function_mode_req(
@@ -181,6 +192,18 @@ void VehicleBodyInfoConversion(
   proto_ptr->set_left_turn_signal(msg.light_info().left_turnlight_status());
   proto_ptr->set_right_turn_signal(msg.light_info().right_turnlight_status());
   proto_ptr->set_emergency_light_signal(msg.light_info().emergency_light());
+
+  
+  proto_ptr->set_low_beam_signal(msg.light_info().low_beam_status());
+  proto_ptr->set_high_beam_signal(msg.light_info().high_beam_status());
+  proto_ptr->set_front_fog_light(msg.light_info().front_foglight_status());
+  proto_ptr->set_wiper(msg.wiper());
+  proto_ptr->set_wiper_valid(msg.wiper_vld());
+  proto_ptr->set_horn(msg.cbcm_horn_work_st());
+
+  proto_ptr->set_vehicle_mass_kg(msg.vehicle_mass_kg());
+
+  proto_ptr->set_manual_emergency_brake(msg.manual_emergency_brake());
 
   if (msg.leader_vehicle_mode_req() < 1 || msg.leader_vehicle_mode_req() > 2) {
     proto_ptr->set_ipts_function_mode_req(

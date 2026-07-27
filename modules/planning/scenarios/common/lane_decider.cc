@@ -2161,6 +2161,23 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
   constexpr double length_extend = 4.0;
   constexpr double width_extend = 2.0;
 
+  std::vector<std::string> valid_obst_ids;
+  for (const auto obstacle : obstacles) {
+    SLBoundary obstacle_sl_boundary;
+    Obstacle* obstacle_in_ref =
+        leader_reference_line_info->path_decision()->Find(obstacle->id());
+    if (obstacle_in_ref) {
+      obstacle_sl_boundary = obstacle_in_ref->sl_boundary();
+    } else {
+      continue;
+    }
+    if (leader_reference_line_info->reference_line().IsOnLane(
+            obstacle_sl_boundary, 1.5)) {
+      continue;
+    }
+    valid_obst_ids.push_back(obstacle->id());
+  }
+
   for (double t = 0.0; t < horizon; t += dt) {
     double cur_s = init_s + ego_speed * t;
     pnc::PathPoint ego_pt =
@@ -2170,6 +2187,10 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
                              : pnc::TruckHelper::TractorBox(ego_pt);
     for (const auto obstacle : obstacles) {
       if (obstacle->is_static() || obstacle->is_occ()) {
+        continue;
+      }
+      if (std::find(valid_obst_ids.begin(), valid_obst_ids.end(),
+                    obstacle->id()) == valid_obst_ids.end()) {
         continue;
       }
       pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(t);
