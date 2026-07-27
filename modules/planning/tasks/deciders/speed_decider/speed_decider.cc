@@ -2093,9 +2093,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
               ManeuverType::LEFT_CHANGE ||
           params.leading_vehicle->maneuver_type() ==
               ManeuverType::RIGHT_CHANGE) {
-        const double kCutInJerk = 0.5 * soft_jerk;  // 2.0
-        a_desired = pnc::Clamp(a_desired, a_pre - kCutInJerk * params.unit_t,
-                               a_pre * kCutInJerk * params.unit_t);
+        if (v > v_obs) {
+          const double kCutInJerk = soft_jerk;  // 2.0
+          a_desired = pnc::Clamp(a_desired, a_pre - kCutInJerk * params.unit_t,
+                                 a_pre * kCutInJerk * params.unit_t);
+        } else {
+          const double kCutInJerk = 0.5 * soft_jerk;  // 2.0
+          a_desired = pnc::Clamp(a_desired, a_pre - kCutInJerk * params.unit_t,
+                                 a_pre * kCutInJerk * params.unit_t);
+        }
       } else if (a_obs > -1 * params.kDeltaDeceleration &&
                  a_desired > -1 * params.kDeltaDeceleration) {
         a_desired = pnc::Clamp(a_desired, a_pre - soft_jerk * params.unit_t,
