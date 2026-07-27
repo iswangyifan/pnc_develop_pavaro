@@ -1161,7 +1161,7 @@ bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
     AINFO << "eAES speed_mps: " << host.speed_mps;
     return true;
   }
-  if (state.steering_returning_ && fabs(host.hand_torque_nm) > 2.1f) {
+  if (state.steering_returning_ && fabs(host.hand_torque_nm) > 2.6f) {
     hand_torque_cnt ++;
     if (hand_torque_cnt > 3)hand_torque_cnt = 50;
   } else {
