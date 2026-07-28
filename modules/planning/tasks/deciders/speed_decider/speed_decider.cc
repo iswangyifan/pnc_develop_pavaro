@@ -1978,6 +1978,31 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         dec_pull_over = std::max(dec_pull_over, -1.0);
       }
 
+      // emergency stop
+      double dec_stop = 5.0;
+      if (internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::EMERGENCY_STOP) {
+        if (has_stop_obstacle_ && stop_obstacle_ != nullptr) {
+          const auto& st_boundary = stop_obstacle_->st_boundary();
+          if (!st_boundary.IsEmpty() &&
+              st_boundary.boundary_type() == STBoundary::BoundaryType::STOP) {
+            SLBoundary stop_sl_boundary;
+            if (reference_line_info_->reference_line().GetSLBoundary(
+                    stop_obstacle_->bounding_box(), &stop_sl_boundary)) {
+              double stop_distance = std::fmax(
+                  stop_sl_boundary.start_s() - ego_end_s - s_current, 0.5);
+              double v_approach = std::fmax(v, 0.0);
+              // Compute safe deceleration: v^2 = 2 * |a| * s => a = -v^2 / (2*s)
+              double dec_stop_calc = -(v_approach * v_approach) / (2.0 * stop_distance);
+              dec_stop = std::fmin(dec_stop, dec_stop_calc);
+              ADEBUG << "EMERGENCY_STOP: stop_obs_id=" << stop_obstacle_->id()
+                     << ", stop_distance=" << stop_distance
+                     << ", v=" << v << ", dec_stop=" << dec_stop_calc;
+            }
+          }
+        }
+      }
+
       // 取减速意愿比较弱的
       if (s_obs > s_desired) {
         // a_desired
@@ -2036,7 +2061,10 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       // pull over 
       a_desired = std::fmin(a_desired, dec_pull_over);
 
-      // 加速度限值、
+      // emergency stop
+      a_desired = std::fmin(a_desired, dec_stop);
+
+      // 加速度限值
       a_desired = std::fmin(a_desired, params.max_acceleration);
 
       // // 防止二次起步
@@ -2049,6 +2077,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                << ", a_desired_economical=" << a_desired_economical
                << ", a_cruise=" << a_cruise << ", dec_safe=" << dec_safe
                << ", dec_pull_over=" << dec_pull_over
+               << ", dec_stop=" << dec_stop
                << ", max_acceleration=" << params.max_acceleration;
         ADEBUG << "a_desired: " << a_desired;
       }
