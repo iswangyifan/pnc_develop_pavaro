@@ -8,7 +8,7 @@
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/math/math_utils.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/trajectory_evaluator.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/box2d.h"
 #include "common/planning_gflags/planning_gflags.h"

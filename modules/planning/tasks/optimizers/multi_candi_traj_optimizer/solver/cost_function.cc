@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "tasks/optimizers/multi_candi_traj_optimizer/cost_function.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/solver/cost_function.h"
 
 namespace deepway {
 namespace planning {

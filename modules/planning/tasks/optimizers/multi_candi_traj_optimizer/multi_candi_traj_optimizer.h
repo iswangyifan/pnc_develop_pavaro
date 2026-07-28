@@ -13,9 +13,9 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/idm.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/bicycle_model.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/admm_ilqr_solver.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/trajectory_evaluator.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/solver/bicycle_model.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/solver/admm_ilqr_solver.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.h"
 
 namespace deepway {
 namespace planning {

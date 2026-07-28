@@ -1901,14 +1901,26 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       double speed_diff = ego_speed - back_obstacle_ptr->speed();
       double distance_threshold = judge_speed * time_headway + min_safe_dist -
                                   speed_diff * predicted_time;
+      ADEBUG << "distance_threshold = " << judge_speed << " * " << time_headway << " + " << min_safe_dist
+             << " - " << speed_diff << " * " << predicted_time;
       double distance_threshold_prepare_over =
           judge_speed * time_headway + min_safe_dist -
           speed_diff * predicted_time - speed_diff * prepare_remain_time;
+      ADEBUG << "distance_threshold_prepare_over = " << judge_speed << " * " << time_headway << " + " << min_safe_dist
+             << " - " << speed_diff << " * " << predicted_time
+             << " - " << speed_diff << " * " << prepare_remain_time;
       distance_threshold =
           std::max(distance_threshold, min_safe_dist) + dist_buffer;
+      ADEBUG << "back distance_threshold: " << distance_threshold
+             << ", min_safe_dist: " << min_safe_dist
+             << ", dist_buffer: " << dist_buffer;
       distance_threshold_prepare_over =
           std::max(distance_threshold_prepare_over, min_safe_dist) +
           dist_buffer;
+      ADEBUG << "back distance_threshold_prepare_over: "
+             << distance_threshold_prepare_over
+             << ", min_safe_dist: " << min_safe_dist
+             << ", dist_buffer: " << dist_buffer;
       ADEBUG << "back distance_threshold: " << distance_threshold
              << ", distance_threshold_prepare_over: "
              << distance_threshold_prepare_over;
@@ -1958,14 +1970,26 @@ bool LaneDecider::CheckNearLaneFrontAndBackSpace(
       double speed_diff = front_obstacle_ptr->speed() - ego_speed;
       double distance_threshold = judge_speed * time_headway + min_safe_dist -
                                   speed_diff * predicted_time;
+      ADEBUG << "distance_threshold = " << judge_speed << " * " << time_headway << " + " << min_safe_dist
+             << " - " << speed_diff << " * " << predicted_time;
       double distance_threshold_prepare_over =
           judge_speed * time_headway + min_safe_dist -
           speed_diff * predicted_time - speed_diff * prepare_remain_time;
+      ADEBUG << "distance_threshold_prepare_over = " << judge_speed << " * " << time_headway << " + " << min_safe_dist
+             << " - " << speed_diff << " * " << predicted_time
+             << " - " << speed_diff << " * " << prepare_remain_time;
       distance_threshold =
           std::max(distance_threshold, min_safe_dist) + dist_buffer;
+      ADEBUG << "front distance_threshold: " << distance_threshold
+             << ", min_safe_dist: " << min_safe_dist
+             << ", dist_buffer: " << dist_buffer;
       distance_threshold_prepare_over =
           std::max(distance_threshold_prepare_over, min_safe_dist) +
           dist_buffer;
+      ADEBUG << "front distance_threshold_prepare_over: "
+             << distance_threshold_prepare_over
+             << ", min_safe_dist: " << min_safe_dist
+             << ", dist_buffer: " << dist_buffer;
       ADEBUG << "front distance_threshold: " << distance_threshold
              << ", distance_threshold_prepare_over: "
              << distance_threshold_prepare_over;

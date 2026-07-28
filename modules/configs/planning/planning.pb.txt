@@ -488,6 +488,7 @@ default_task_config: {
     constraint_config {
       lon_safety_margin: 3.0
       lat_safety_margin: 1.0
+      use_polygon_projection: true
     }
     idm_configs {
       acceleration_exponent: 4.0

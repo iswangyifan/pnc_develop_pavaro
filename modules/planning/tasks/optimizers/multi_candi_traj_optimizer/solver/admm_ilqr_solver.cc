@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "tasks/optimizers/multi_candi_traj_optimizer/admm_ilqr_solver.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/solver/admm_ilqr_solver.h"
 #include "planning_task_config.pb.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/time/time.h"
@@ -113,6 +113,10 @@ bool AdmmIlqrSolver::Solve(
                               horizon_, &current_cost_);
 
   constraints_.GenerateObstacleEllipsePlatoon(frame, reference_line_info);
+  // Pre-compute Minkowski collision polygons for this candidate's X_ref
+  // (no-op unless use_polygon_projection is enabled). Reused across all ADMM
+  // iterations below; each candidate trajectory has its own reference heading.
+  constraints_.BuildCollisionPolygons(X_ref_);
 
   int max_admm_iter = config_.admm_ilqr_solver_config().max_admm_iter();
   int max_ilqr_iter = config_.admm_ilqr_solver_config().max_ilqr_iter();
