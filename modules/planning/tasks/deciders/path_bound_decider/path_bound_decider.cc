@@ -199,7 +199,12 @@ void PathBoundDecider::PostProcessBound(
   double left_bound_min = adc_frenet_l_ + width / 2.0 + kStartPointBuffer;
   double right_bound_min = adc_frenet_l_ - width / 2.0 - kStartPointBuffer;
   
-  int max_size = static_cast<int>(std::ceil(length / 0.5) + 1);
+  const auto ego_speed_mps = std::clamp(
+      pnc::TruckStateProvider::speed(), 5.0 / 3.6, 120.0 / 3.6);
+  const double planning_cycle_time_s =
+      1.0 / FLAGS_planning_loop_rate;
+  int max_size = static_cast<int>(
+      std::ceil((length + ego_speed_mps * planning_cycle_time_s) / 0.5) + 1);
   max_size = std::min(max_size, static_cast<int>(lane_bounds->size()));
   max_size = std::min(max_size, static_cast<int>(obstacle_bounds->size()));
 
@@ -245,6 +250,9 @@ bool PathBoundDecider::Process(
   // filt kappas with max sliding window
   FiltTrajectoryKappas(reference_line_info->reference_line(), s_range_start_,
                        s_range_end_, s_resolution_, &filted_kappas_);
+  if (filted_kappas_.empty()) {
+    AWARN << "Filtered kappas are empty. Fall back to zero kappa.";
+  }
 
   // Get the lateral shift info.
   std::pair<double, double> shift_distance = 
@@ -1110,6 +1118,16 @@ void PathBoundDecider::FiltKappas(
   }
 }
 
+double PathBoundDecider::GetFilteredKappa(const size_t index) const {
+  if (filted_kappas_.empty()) {
+    return 0.0;
+  }
+  if (index >= filted_kappas_.size()) {
+    return filted_kappas_.back();
+  }
+  return filted_kappas_[index];
+}
+
 bool PathBoundDecider::InitPathBound(PathBound* const path_bound) {
   // Sanity checks.
   if (path_bound == nullptr) {
@@ -1195,6 +1213,14 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
     AERROR << "Obstacle Bound is nullptr.";
     return false;
   }
+  if (lane_bound.empty()) {
+    AERROR << "Lane bound is empty.";
+    return false;
+  }
+  if (lane_bound.size() > filted_kappas_.size()) {
+    AWARN << "Insufficient filtered kappas. lane_bound="
+           << lane_bound.size() << ", kappas=" << filted_kappas_.size();
+  }
   obstacles_bound->clear();
 
   constexpr double kBufferBetweenRoadAndLane = 0.05;  // meter
@@ -1260,9 +1286,14 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
   }
   
   int path_blocked_idx = -1;
+  if (obstacles_bound->size() > filted_kappas_.size()) {
+    AWARN << "Insufficient filtered kappas. obstacles_bound="
+           << obstacles_bound->size() << ", kappas="
+           << filted_kappas_.size();
+  }
   for (size_t i = 0; i < obstacles_bound->size(); ++i) {
     double width_limited_by_kappa = GetWidthAccordingKappa(
-        adc_length_for_extend_bound, adc_width_, filted_kappas_.at(i),
+        adc_length_for_extend_bound, adc_width_, GetFilteredKappa(i),
         task_config_.adc_bound_buffer() * 2); //task_config_.adc_bound_buffer() : 0.3
     // ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
     if (!UpdatePathBoundWithKappa(i, std::get<2>(obstacles_bound->at(i)), 
@@ -1580,6 +1611,10 @@ bool PathBoundDecider::CheckBlocking(
     AERROR << "Lane bound size is not equal to obstacles bound size.";
     return false;
   }
+  if (lane_bound->size() > filted_kappas_.size()) {
+    AWARN << "Insufficient filtered kappas. lane_bound="
+           << lane_bound->size() << ", kappas=" << filted_kappas_.size();
+  }
 
   int path_blocked_idx = -1;
   BlockType block_type = BlockType::kNo;
@@ -1604,9 +1639,9 @@ bool PathBoundDecider::CheckBlocking(
 
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double lane_width_limited_by_kappa = GetWidthAccordingKappa(
-        adc_length_base, adc_width_, filted_kappas_.at(i), 0.0);
+        adc_length_base, adc_width_, GetFilteredKappa(i), 0.0);
     double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-        adc_length, adc_width_, filted_kappas_.at(i), 0.0);
+        adc_length, adc_width_, GetFilteredKappa(i), 0.0);
 
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             lane_width_limited_by_kappa) {
@@ -1626,7 +1661,9 @@ bool PathBoundDecider::CheckBlocking(
 
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(obstacles_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-      if (BlockCheckInPlatoon(std::get<0>(lane_bound->at(i)), std::get<2>(lane_bound->at(i)), std::get<1>(lane_bound->at(i)))) {
+      if (BlockCheckInPlatoon(std::get<0>(lane_bound->at(i)),
+                              std::get<2>(lane_bound->at(i)),
+                              std::get<1>(obstacles_bound->at(i)))) {
         block_type = BlockType::kRightObstacleLeftLane;
         path_blocked_idx = static_cast<int>(i);
         break;
@@ -1635,7 +1672,9 @@ bool PathBoundDecider::CheckBlocking(
 
     if (std::get<2>(obstacles_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-      if (BlockCheckInPlatoon(std::get<0>(lane_bound->at(i)), std::get<2>(lane_bound->at(i)), std::get<1>(lane_bound->at(i)))) {
+      if (BlockCheckInPlatoon(std::get<0>(lane_bound->at(i)),
+                              std::get<2>(obstacles_bound->at(i)),
+                              std::get<1>(lane_bound->at(i)))) {
         block_type = BlockType::kLeftObstacleRightLane;
         path_blocked_idx = static_cast<int>(i);
         break;
@@ -1857,7 +1896,7 @@ bool PathBoundDecider::CheckBlocking(
 }
 
 bool PathBoundDecider::BlockCheckInPlatoon(
-    const double s, const double left_l, const double right_l) const {
+    const double s, const double free_left_l, const double free_right_l) const {
   if (internal_->planning_status().scenario_status().scenario_type() !=
           pnc::ScenarioType::PLATOON &&
       internal_->planning_status().scenario_status().scenario_type() !=
@@ -1868,23 +1907,39 @@ bool PathBoundDecider::BlockCheckInPlatoon(
   if (s > lead_vehicle_s_) {
     return false;
   }
+  if (free_left_l <= free_right_l + pnc::kMathEpsilon) {
+    AERROR << "Invalid platoon free corridor at s=" << s << ": ["
+           << free_right_l << ", " << free_left_l << "]";
+    return true;
+  }
+  if (lead_vehicle_sl_.empty()) {
+    AWARN << "Lead vehicle path envelope is empty at s=" << s
+          << ", keep blocking conservatively.";
+    return true;
+  }
 
   auto func = [](const PathBoundPoint& ppt, const double ss) {
     return std::get<0>(ppt) < ss;
   };
 
   auto it_lower = std::lower_bound(
-      lead_vehicle_sl_.begin(), 
+      lead_vehicle_sl_.begin(),
       lead_vehicle_sl_.end(), s, func);
-  AERROR << std::get<1>(*it_lower) << ", " << left_l << ", " << std::get<2>(*it_lower) << ", " <<  right_l;
-  if (std::get<1>(*it_lower) < left_l && std::get<2>(*it_lower) > right_l) {
-    AERROR << "not in lead vehicle path";
-    return false;
-  } if (std::get<1>(*it_lower) > left_l || std::get<2>(*it_lower) < right_l) {
-    AERROR << "in lead vehicle path";
-    return false;
+  if (it_lower == lead_vehicle_sl_.end()) {
+    AWARN << "Lead vehicle path envelope does not cover s=" << s
+          << ", keep blocking conservatively.";
+    return true;
   }
-  return true;
+  const double lead_right_l = std::get<1>(*it_lower);
+  const double lead_left_l = std::get<2>(*it_lower);
+  const bool overlaps_lead_path =
+      lead_right_l < free_left_l - pnc::kMathEpsilon &&
+      lead_left_l > free_right_l + pnc::kMathEpsilon;
+  ADEBUG << "Platoon blocking check at s=" << s << ", free corridor=["
+         << free_right_l << ", " << free_left_l << "], lead envelope=["
+         << lead_right_l << ", " << lead_left_l << "], overlap="
+         << overlaps_lead_path;
+  return overlaps_lead_path;
 }
 
 void PathBoundDecider::BothSideObstacleLaneBlockInfo(
@@ -1953,7 +2008,8 @@ void PathBoundDecider::LeftObstacleRightLaneBlockInfo(
   for (const auto& section : externded_left_obstacle_bound_sections) {
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-              adc_length, adc_width_, filted_kappas_.at(path_blocked_idx), 0.0);
+              adc_length, adc_width_,
+              GetFilteredKappa(static_cast<size_t>(path_blocked_idx)), 0.0);
       if (section.start_l - std::get<1>(lane_bound.at(path_blocked_idx)) <
             obtacle_width_limited_by_kappa &&
             static_cast<int>(section.start_idx) < *left_blocked_idx) {
@@ -1997,7 +2053,7 @@ void PathBoundDecider::RightObstacleLeftLaneBlockInfo(
       for(const auto& obs_bound : section.obs_bounds) {
         size_t index = obs_bound.start_idx;
         double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+              adc_length, adc_width_, GetFilteredKappa(index), 0.0);
         if (std::get<2>(lane_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
             obtacle_width_limited_by_kappa) {
           *right_blocking_obstacle_id = obs_bound.obstacle_id;
@@ -2039,7 +2095,7 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
         for (const auto& right_sub_section : right_section.obs_bounds) {
           size_t index = right_sub_section.start_idx;
           double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+              adc_length, adc_width_, GetFilteredKappa(index), 0.0);
           if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
               obtacle_width_limited_by_kappa) {
             *right_blocking_obstacle_id = right_sub_section.obstacle_id;
@@ -2057,7 +2113,7 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
         for (const auto& left_sub_section : left_section.obs_bounds) {
           size_t index = left_sub_section.start_idx;
           double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-              adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+              adc_length, adc_width_, GetFilteredKappa(index), 0.0);
           if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
               obtacle_width_limited_by_kappa) {
             *left_blocking_obstacle_id = left_sub_section.obstacle_id;
@@ -2088,7 +2144,7 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
                 auto over_sec = overlap_section(left_sub_section, right_sub_section);
                 size_t index = over_sec.start_idx;
                 double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-                    adc_length, adc_width_, filted_kappas_.at(index), 0.0);
+                    adc_length, adc_width_, GetFilteredKappa(index), 0.0);
                 if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
                     obtacle_width_limited_by_kappa) {
                   if (left_sub_section.start_idx > index) {
@@ -2471,8 +2527,9 @@ std::pair<double, double> PathBoundDecider::UpdateShiftDistance(
     for (int i = 0;
          i * s_resolution_ < kappa_check_distance && i < filted_kappas_.size();
          ++i) {
-      if (filted_kappas_.at(i) > kKappaThresholdToCancleShift) {
-        ADEBUG << "Kappas(" << filted_kappas_.at(i)
+      const double kappa = GetFilteredKappa(static_cast<size_t>(i));
+      if (kappa > kKappaThresholdToCancleShift) {
+        ADEBUG << "Kappas(" << kappa
                << ") is larger than threshold(" << kKappaThresholdToCancleShift
                << "), and cancle lateral shift.";
         shift_distance_to_left = 0.0;
@@ -2576,7 +2633,7 @@ bool PathBoundDecider::GetBoundaryFromLanesAndADC(
 
     // 3. Update the boundary by adc bound.
     double width_limited_by_kappa = GetWidthAccordingKappa(
-        adc_length_for_extend_bound, adc_width_, filted_kappas_.at(i),
+        adc_length_for_extend_bound, adc_width_, GetFilteredKappa(i),
         task_config_.adc_bound_buffer() * 2);
     // ADEBUG << "width_limited_by_kappa " << width_limited_by_kappa;
 
@@ -3183,7 +3240,7 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
     }
     const double upper = std::fmin(
         lane_bounds->at(i).second, obstacle_bounds->at(i).second);
-    const double kappa = i < filted_kappas_.size() ? filted_kappas_[i] : 0.0;
+    const double kappa = GetFilteredKappa(i);
     const double required_width = GetWidthAccordingKappa(
         adc_length_, adc_width_, kappa, task_config_.adc_bound_buffer() * 2.0);
     const double target_upper = std::fmax(
@@ -3566,9 +3623,11 @@ bool PathBoundDecider::PlanningStartPointState(
         pnc::NormalizeAngle(planning_start_point.path_point().theta_sub() - 
                             planning_start_point.path_point().theta());
 
-    int kappa_index = static_cast<int>(std::floor((matched_reference_pt.s() - s_range_start_) / s_resolution_));
-    kappa_index = std::max(0, std::min(kappa_index, static_cast<int>(filted_kappas_.size() - 1)));
-    double kappa = filted_kappas_[kappa_index];
+    const int kappa_index = std::max(
+        0, static_cast<int>(std::floor(
+               (matched_reference_pt.s() - s_range_start_) / s_resolution_)));
+    const double kappa =
+        GetFilteredKappa(static_cast<size_t>(kappa_index));
     double l_trailer = CalculateTrailerOffset(l, tractor_theta_error, trailer_theta_error, kappa);
     AERROR << "l_trailer: " << l_trailer;
     l_min = std::fmin(l_min, l_trailer - GetBufferBetweenADCCenterAndEdge() - l_buffer);
@@ -3952,7 +4011,7 @@ void PathBoundDecider::CalLaneChangeTargetObs() {
   }
 
   lane_change_target_obstacle_id_ = std::get<1>(*candidate_obstacles.begin());
-  AERROR << "lane_change_target_obstacle_id_: " << lane_change_target_obstacle_id_;
+  ADEBUG << "lane_change_target_obstacle_id_: " << lane_change_target_obstacle_id_;
 }
 
 }  // namespace planning

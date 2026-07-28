@@ -285,6 +285,11 @@ class PathBoundDecider : public Task {
       const double s_resolution,
       std::vector<double>* const filted_kappas);
 
+  // Uses the last filtered kappa outside the sampled range and zero kappa
+  // when filtering produced no samples, so a kappa coverage issue does not
+  // interrupt the planning cycle.
+  double GetFilteredKappa(const size_t index) const;
+
   int IsPointWithinPathBound(
       const ReferenceLineInfo& reference_line_info, const double x,
       const double y,
@@ -367,8 +372,10 @@ class PathBoundDecider : public Task {
   void AddLaneBoundBufferWhenLaneChangeFollowLeadVehicle(
       double* const left_buffer, double* const right_buffer);
 
-  bool BlockCheckInPlatoon (
-    const double s, const double left_l, const double right_l) const;
+  // Returns whether the free corridor overlaps the lead vehicle path envelope.
+  bool BlockCheckInPlatoon(
+      const double s, const double free_left_l,
+      const double free_right_l) const;
 
   pnc::Box2d GenerateTractorBox (
     const pnc::PathPoint& path_point) const;
@@ -413,7 +420,7 @@ class PathBoundDecider : public Task {
   // lane change obstalce info 
   std::string lane_change_target_obstacle_id_ = "";
   bool is_last_status_lane_change_ = false;
-  bool lane_change_status_cancle_delay_time_thr_ = 2.0; //s
+  double lane_change_status_cancle_delay_time_thr_ = 2.0; //s
   double lance_change_cancle_time_ = 0.0;
 
   double nudge_obstacle_l_buffer_additional_ = 0.0;
