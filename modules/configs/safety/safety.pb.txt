@@ -88,22 +88,22 @@ kaes_log_vel_threshold: 2.0
 kaes_time_to_collision_eval: 5.2
 
 kaes_neighbor_lane_obj_enable: true
-kaes_neighbor_lane_obj_ttc_thr: 4.0
-kaes_neighbor_lane_obj_approach_vel_thr: 5.5
-kaes_neighbor_lane_obj_long_front: 50.0
-kaes_neighbor_lane_obj_long_rear: 50.0
-kaes_neighbor_lane_obj_lat_thr: 2.8
+kaes_neighbor_lane_obj_ttc_thr: 5.0
+kaes_neighbor_lane_obj_approach_vel_thr: 4.16
+kaes_neighbor_lane_obj_long_front: 60.0
+kaes_neighbor_lane_obj_long_rear: 60.0
+kaes_neighbor_lane_obj_lat_thr: 4.8
 kaes_neighbor_lane_occ_enable: false
 
-kaes_min_long_dist: -5.0
-kaes_max_long_dist: 150.0
-kaes_min_ttc: 0.0
+kaes_min_long_dist: 0.5
+kaes_max_long_dist: 60.0
+kaes_min_ttc: 0.01
 kaes_max_ttc: 8.0
 kaes_max_rel_vel_mps: 30.0
 kaes_max_abs_vel_mps: 50.0
 kaes_max_abs_accel_mps2: 8.0
 kaes_max_abs_lat_vel_mps: 5.0
-kaes_min_overlap: 0.0
+kaes_min_overlap: 0.05
 kaes_max_overlap: 1.0
 kaes_max_heading_angle_rad: 1.047197551
 
@@ -117,9 +117,9 @@ kaes_pp_col_check_safety_dis_y: 0.3
 
 kaes_stable_lat_error_threshold: 0.2
 kaes_stable_head_error_k: 0.5
-kaes_stable_steer_error_threshold: 30.0
+kaes_stable_steer_error_threshold: 100.0
 kaes_steer_cmplt_delay_buffer: 0.2
-kaes_forced_complete_atv_tim: 5.0
+kaes_forced_complete_atv_tim: 6.0
 kaes_function_reset_tim: 10.0
 
 kaes_p_y: 0.12

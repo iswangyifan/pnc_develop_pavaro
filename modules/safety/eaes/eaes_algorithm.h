@@ -161,6 +161,11 @@ class EaesAlgorithm {
 
   void ApplyRateLimit(float& raw_curv, float task_period_s);
 
+  // ========== AEB Deceleration Sufficiency Check ==========
+  bool IsAEBDecelSufficient(const AES_ObjElement_T& main_target,
+                            float host_speed_mps, float host_front_overhang_m,
+                            float system_response_time, float min_decel_magnitude);
+
   // ========== AEB Avoidance Confirmer ==========
   // Confirm whether AEB can avoid collision over 3 consecutive frames
   // (currently unused, reserved).
