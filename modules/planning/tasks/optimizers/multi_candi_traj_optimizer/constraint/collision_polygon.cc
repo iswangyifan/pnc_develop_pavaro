@@ -1,0 +1,228 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/collision_polygon.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace deepway {
+namespace planning {
+
+namespace {
+
+constexpr double kDupEps = 1e-9;
+
+// Drop consecutive duplicate vertices (and a closing duplicate), then re-order
+// to CCW winding starting at the bottom-most vertex (min y, ties broken by min
+// x). The bottom-start ordering makes the edge sequence monotonic in polar
+// angle, which the Minkowski merge relies on.
+void PrepareConvex(std::vector<PolyPoint>* const pts) {
+  std::vector<PolyPoint> out;
+  out.reserve(pts->size());
+  for (const auto& v : *pts) {
+    if (out.empty() || (v - out.back()).norm() > kDupEps) {
+      out.push_back(v);
+    }
+  }
+  if (out.size() >= 2 && (out.front() - out.back()).norm() < kDupEps) {
+    out.pop_back();
+  }
+  if (out.size() < 3) {
+    *pts = out;
+    return;
+  }
+
+  double area2 = 0.0;
+  for (size_t i = 0; i < out.size(); ++i) {
+    const auto& a = out[i];
+    const auto& b = out[(i + 1) % out.size()];
+    area2 += a.x() * b.y() - b.x() * a.y();
+  }
+  if (area2 < 0.0) {
+    std::reverse(out.begin(), out.end());
+  }
+
+  size_t start = 0;
+  for (size_t i = 1; i < out.size(); ++i) {
+    if (out[i].y() < out[start].y() ||
+        (out[i].y() == out[start].y() && out[i].x() < out[start].x())) {
+      start = i;
+    }
+  }
+  std::rotate(out.begin(), out.begin() + start, out.end());
+  *pts = out;
+}
+
+}  // namespace
+
+void ConvexCollisionPoly::Finalize() {
+  valid = false;
+  normals.clear();
+  offsets.clear();
+
+  PrepareConvex(&vertices);
+  if (vertices.size() < 3) {
+    return;
+  }
+
+  // Reject degenerate (collinear / near-zero-area) polygons: they have no
+  // interior, so treating them as a collision region is meaningless. Real
+  // collision polygons always contain the ego footprint (area >> 1 m^2), so
+  // this never rejects a legitimate one.
+  double area2 = 0.0;
+  for (size_t i = 0; i < vertices.size(); ++i) {
+    const auto& a = vertices[i];
+    const auto& b = vertices[(i + 1) % vertices.size()];
+    area2 += a.x() * b.y() - b.x() * a.y();
+  }
+  if (std::abs(area2) < 1e-9) {
+    return;  // valid stays false
+  }
+
+  const size_t n = vertices.size();
+  normals.reserve(n);
+  offsets.reserve(n);
+  min_x = max_x = vertices[0].x();
+  min_y = max_y = vertices[0].y();
+
+  for (size_t i = 0; i < n; ++i) {
+    const auto& a = vertices[i];
+    const auto& b = vertices[(i + 1) % n];
+    PolyPoint edge = b - a;
+    // Outward unit normal for CCW winding: (dy, -dx).
+    PolyPoint nrm(edge.y(), -edge.x());
+    const double len = nrm.norm();
+    if (len > 1e-12) {
+      nrm /= len;
+    }
+    normals.push_back(nrm);
+    offsets.push_back(nrm.dot(a));
+
+    min_x = std::min(min_x, a.x());
+    max_x = std::max(max_x, a.x());
+    min_y = std::min(min_y, a.y());
+    max_y = std::max(max_y, a.y());
+  }
+  valid = true;
+}
+
+bool ConvexCollisionPoly::Contains(const PolyPoint& p, double eps) const {
+  if (!valid) {
+    return false;
+  }
+  if (p.x() < min_x - eps || p.x() > max_x + eps || p.y() < min_y - eps ||
+      p.y() > max_y + eps) {
+    return false;
+  }
+  for (size_t j = 0; j < normals.size(); ++j) {
+    if (normals[j].dot(p) > offsets[j] + eps) {
+      return false;
+    }
+  }
+  return true;
+}
+
+double ConvexCollisionPoly::RayExitDistance(const PolyPoint& p,
+                                            const PolyPoint& n) const {
+  if (!valid) {
+    return 0.0;
+  }
+  double t_min = std::numeric_limits<double>::infinity();
+  bool found = false;
+  for (size_t j = 0; j < normals.size(); ++j) {
+    const double denom = normals[j].dot(n);
+    if (denom > 1e-9) {  // edge faces the ray
+      const double t = (offsets[j] - normals[j].dot(p)) / denom;
+      if (t < t_min) {
+        t_min = t;
+        found = true;
+      }
+    }
+  }
+  if (!found || t_min < 0.0) {
+    return 0.0;
+  }
+  return t_min;
+}
+
+std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta, double half_len,
+                                                  double half_wid,
+                                                  double center_offset) {
+  const double c = std::cos(theta);
+  const double s = std::sin(theta);
+  const int signs[4][2] = {{1, 1}, {1, -1}, {-1, -1}, {-1, 1}};
+  std::vector<PolyPoint> corners;
+  corners.reserve(4);
+  for (const auto& sg : signs) {
+    // Body-frame corner relative to the state reference point (rear axle):
+    // the box centre sits center_offset ahead of the reference along +x_body.
+    const double bx = center_offset + sg[0] * half_len;
+    const double by = sg[1] * half_wid;
+    const double wx = c * bx - s * by;
+    const double wy = s * bx + c * by;
+    corners.emplace_back(-wx, -wy);  // reflection: -E
+  }
+  return corners;
+}
+
+std::vector<PolyPoint> BuildBoxCorners(double cx, double cy, double theta,
+                                       double half_len, double half_wid) {
+  const double c = std::cos(theta);
+  const double s = std::sin(theta);
+  const int signs[4][2] = {{1, 1}, {1, -1}, {-1, -1}, {-1, 1}};
+  std::vector<PolyPoint> corners;
+  corners.reserve(4);
+  for (const auto& sg : signs) {
+    const double bx = sg[0] * half_len;
+    const double by = sg[1] * half_wid;
+    corners.emplace_back(cx + c * bx - s * by, cy + s * bx + c * by);
+  }
+  return corners;
+}
+
+ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
+                                       const std::vector<PolyPoint>& b) {
+  ConvexCollisionPoly result;
+
+  std::vector<PolyPoint> pa = a;
+  std::vector<PolyPoint> pb = b;
+  PrepareConvex(&pa);
+  PrepareConvex(&pb);
+  if (pa.size() < 3 || pb.size() < 3) {
+    return result;  // invalid (valid == false)
+  }
+
+  const size_t na = pa.size();
+  const size_t nb = pb.size();
+  result.vertices.reserve(na + nb);
+
+  size_t i = 0;
+  size_t j = 0;
+  while (i < na || j < nb) {
+    result.vertices.push_back(pa[i % na] + pb[j % nb]);
+    const PolyPoint ea = pa[(i + 1) % na] - pa[i % na];
+    const PolyPoint eb = pb[(j + 1) % nb] - pb[j % nb];
+    const double cross = ea.x() * eb.y() - ea.y() * eb.x();
+    if (i >= na) {
+      ++j;
+    } else if (j >= nb) {
+      ++i;
+    } else if (cross > 0.0) {
+      ++i;
+    } else if (cross < 0.0) {
+      ++j;
+    } else {
+      ++i;
+      ++j;
+    }
+  }
+
+  result.Finalize();
+  return result;
+}
+
+}  // namespace planning
+}  // namespace deepway
