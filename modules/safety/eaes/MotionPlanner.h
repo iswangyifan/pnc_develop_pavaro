@@ -42,7 +42,7 @@ class MotionPlanner {
       float end_state_lat_offset, float host_speed_mps,
       float host_distance_to_fb, float host_length,
       float host_width, const AES_ObjElement_T& target_info,
-      float safety_x, float safety_y);
+      bool Target_check, float safety_x, float safety_y);
 
   void ThreatAssessment(AES_ObjElement_T& obj, float host_speed_mps,
       float host_length, float host_width,

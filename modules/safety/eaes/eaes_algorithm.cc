@@ -444,61 +444,78 @@ CutOutDirection EaesAlgorithm::CutOutEvaluator(const AES_ObjElement_T& target,
 void EaesAlgorithm::TOIEvaluator(const AES_ObjElement_T& target, float overlap,
                                  const AES_LineElement_T& left_lane, bool& is_conf,
                                  bool& is_high_conf) {
-  is_conf = true;
-  is_high_conf = true;
+  is_conf = false;
+  is_high_conf = false;
 
-  if (target.ID == 0 || target.Type == AES_TargetType::kUnknown) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 1";
+  uint16_t tgt_cond_bits = 0;
+
+  bool cond1 = (target.ID != 0 && target.Type != AES_TargetType::kUnknown);
+  if (cond1) tgt_cond_bits |= (1 << 0);
+  if (!cond1) return;
 
   float long_dist = target.PosnX;
-  if (long_dist < static_cast<float>(config_.kaes_min_long_dist()) || long_dist > static_cast<float>(config_.kaes_max_long_dist()))
-    return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 2";
+  bool cond2 = (long_dist >= static_cast<float>(config_.kaes_min_long_dist()) &&
+                long_dist <= static_cast<float>(config_.kaes_max_long_dist()));
+  if (cond2) tgt_cond_bits |= (1 << 1);
+  if (!cond2) return;
 
-  if (target.TTC < static_cast<float>(config_.kaes_min_ttc()) || target.TTC > static_cast<float>(config_.kaes_max_ttc())) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 3";
+  bool cond3 = (target.TTC >= static_cast<float>(config_.kaes_min_ttc()) &&
+                target.TTC <= static_cast<float>(config_.kaes_max_ttc()));
+  if (cond3) tgt_cond_bits |= (1 << 2);
+  if (!cond3) return;
 
   AES_SceneType scene = target.SceneType;
-  if (scene == AES_SceneType::kCutInOut || scene == AES_SceneType::kUnknown)
-    return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 4";
+  bool cond4 = (scene != AES_SceneType::kCutInOut && scene != AES_SceneType::kUnknown);
+  if (cond4) tgt_cond_bits |= (1 << 3);
+  if (!cond4) return;
 
-  if (fabsf(target.VelX_Rel_mps) > static_cast<float>(config_.kaes_max_rel_vel_mps())) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 5";
+  bool cond5 = (fabsf(target.VelX_Rel_mps) <= static_cast<float>(config_.kaes_max_rel_vel_mps()));
+  if (cond5) tgt_cond_bits |= (1 << 4);
+  if (!cond5) return;
 
-  if (fabsf(target.VelX_Abs_mps) > static_cast<float>(config_.kaes_max_abs_vel_mps())) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 6";
+  bool cond6 = (fabsf(target.VelX_Abs_mps) <= static_cast<float>(config_.kaes_max_abs_vel_mps()));
+  if (cond6) tgt_cond_bits |= (1 << 5);
+  if (!cond6) return;
 
-  if (fabsf(target.AccelX_Abs_mps2) > static_cast<float>(config_.kaes_max_abs_accel_mps2())) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 7";
+  bool cond7 = (fabsf(target.AccelX_Abs_mps2) <= static_cast<float>(config_.kaes_max_abs_accel_mps2()));
+  if (cond7) tgt_cond_bits |= (1 << 6);
+  if (!cond7) return;
 
-  if (fabsf(target.VelY_Abs_mps) > static_cast<float>(config_.kaes_max_abs_lat_vel_mps())) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 8";
+  bool cond8 = (fabsf(target.VelY_Abs_mps) <= static_cast<float>(config_.kaes_max_abs_lat_vel_mps()));
+  if (cond8) tgt_cond_bits |= (1 << 7);
+  if (!cond8) return;
 
-  if (overlap < static_cast<float>(config_.kaes_min_overlap()) || overlap > static_cast<float>(config_.kaes_max_overlap())) return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 9";
+  bool cond9 = (overlap >= static_cast<float>(config_.kaes_min_overlap()) &&
+                overlap <= static_cast<float>(config_.kaes_max_overlap()));
+  if (cond9) tgt_cond_bits |= (1 << 8);
+  if (!cond9) return;
 
-  if (fabsf(math_utils_.NormalizeAngle(target.Angle)) >
-      static_cast<float>(config_.kaes_max_heading_angle_rad()))
-    return;
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 10";
+  bool cond10 = (fabsf(math_utils_.NormalizeAngle(target.Angle)) <=
+                 static_cast<float>(config_.kaes_max_heading_angle_rad()));
+  if (cond10) tgt_cond_bits |= (1 << 9);
+  if (!cond10) return;
 
+  bool cond11 = true;
   if (scene == AES_SceneType::kOncoming) {
-    if (target.Type != AES_TargetType::kCar) return;
-    if (left_lane.Valid && target.PosnY <= left_lane.A0) return;
+    cond11 = (target.Type == AES_TargetType::kCar &&
+              (!left_lane.Valid || target.PosnY > left_lane.A0));
   } else if (scene == AES_SceneType::kCross) {
     AES_TargetType t = target.Type;
-    if (!(t == AES_TargetType::kMotorcycle || t == AES_TargetType::kTricycle ||
-          t == AES_TargetType::kBicycle || t == AES_TargetType::kPedestrian))
-      return;
+    cond11 = (t == AES_TargetType::kMotorcycle || t == AES_TargetType::kTricycle ||
+              t == AES_TargetType::kBicycle || t == AES_TargetType::kPedestrian);
   }
-  // ADEBUG << "eAES EnableEval:TOIEvaluator: 11";
+  if (cond11) tgt_cond_bits |= (1 << 10);
+  if (!cond11) return;
 
   is_conf = true;
+
   // Stationary or same-direction scenes are marked as high confidence
-  if (scene == AES_SceneType::kStationary ||
-      scene == AES_SceneType::kSameDirection)
+  bool cond12 = scene == AES_SceneType::kStationary || scene == AES_SceneType::kSameDirection;
+  if (cond12){
     is_high_conf = true;
+    tgt_cond_bits |= (1 << 10);
+  }
+  AINFO << "eAES TOIEvaluator: cond_bits=" << tgt_cond_bits;
 }
 
 // Determine whether the target is a valid longitudinal movement type
@@ -694,6 +711,63 @@ float EaesAlgorithm::HostCurvatureCalculator(const HostContext& host,
   math_utils_.LowPassFilter(raw_curv, filtered_curv_, alpha, task_period_s);
 
   return filtered_curv_;
+}
+
+// Calculate required ego deceleration from main_target kinematic info
+bool EaesAlgorithm::IsAEBDecelSufficient(
+    const AES_ObjElement_T& main_target, float host_speed_mps,
+    float host_front_overhang_m, float system_response_time,
+    float min_decel_magnitude) {
+  const float kSafetyDist = 1.0f;
+  float closest_tgt_x = std::min(main_target.Box_LeftBottom_LongDist,
+                                 main_target.Box_RightTop_LongDist);
+  float distance = closest_tgt_x - host_front_overhang_m;
+  float rel_vel = main_target.VelX_Rel_mps;  // negative = approaching
+  float target_accel = main_target.AccelX_Abs_mps2;
+
+  // Invalid scenario: no target ahead or not approaching
+  if (distance <= 0.0f || rel_vel >= 0.0f) {
+    return false;
+  }
+
+  // During system reaction time, the ego continues approaching the target.
+  // The gap shrinks by rel_vel * t_response (rel_vel < 0 reduces the gap).
+  float remaining_gap = distance + rel_vel * system_response_time;
+  if (remaining_gap <= 0.0f) {
+    return false;
+  }
+
+  // Effective distance accounting for 1m safety buffer
+  float effective_dist = std::max(remaining_gap - kSafetyDist, 0.01f);
+
+  // Method 1: Distance-based approach with safety buffer
+  float req_ego_decel = target_accel - (rel_vel * rel_vel) / (2.0f * effective_dist);
+
+  // Method 2: TTC-based approach for cross-validation
+  float ttc_ego_decel = 0.0f;
+  if (main_target.TTC > 0.0f) {
+    ttc_ego_decel = target_accel + rel_vel / (2.0f * main_target.TTC);
+  }
+
+  // Method 3: If target is stationary (or nearly so), also consider
+  float stop_decel = -8.0f;
+  if (fabsf(main_target.VelX_Abs_mps) < 0.1f) {
+    float stop_decel_tmp = -(host_speed_mps * host_speed_mps) / (2.0f * effective_dist);
+    if(stop_decel_tmp < 0.0f)stop_decel = stop_decel_tmp;
+  }
+
+  // All applicable methods must independently meet the threshold.
+  bool req_ok = req_ego_decel <= min_decel_magnitude;
+  bool ttc_ok = ttc_ego_decel <= min_decel_magnitude;
+  bool stop_ok = stop_decel <= min_decel_magnitude;
+  bool sufficient = req_ok && ttc_ok && stop_ok;
+
+  AINFO << "eAES IsAEBDecelSufficient: req_ego_decel=" << req_ego_decel
+        << ", ttc_ego_decel=" << ttc_ego_decel
+        << ", stop_decel=" << stop_decel
+        << ", sufficient=" << sufficient;
+
+  return sufficient;
 }
 
 // Confirm exit condition over 1 consecutive frames
@@ -942,7 +1016,7 @@ void EaesAlgorithm::EnableEvaluation(
 
   bool left_obj = false, right_obj = false;
   objects_extractor_.CheckNeighbor_obj(obj_ctx.main_target.ID, host, obj_ctx,
-                                       left_obj, right_obj);
+                                       left_obj, right_obj, safety);
   ADEBUG << "eAES EnableEval: left_obj=" << left_obj
          << ", right_obj=" << right_obj;
 
@@ -1523,7 +1597,8 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
       result_lat_err = std::min(result_lat_err, 0.0f);
     }
     float result_heading_err = desired_hdg - ego_heading_diff_;
-    ADEBUG << "eAES MotionControl: result_lat_err=" << result_lat_err
+    if (result_lat_err == 0.0f) result_heading_err = 1.8f * result_heading_err;
+    AINFO << "eAES MotionControl: result_lat_err=" << result_lat_err
            << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
     output.steering_angle_deg = pid_controller_.ComputeWithConstraints(
                 host, result_lat_err, result_heading_err, desired_lat_rate,
@@ -1555,14 +1630,16 @@ void EaesAlgorithm::BrakeSteerArbitration(
       (lon_safety_output.risk_type() == pnc::SafetyOutput::LON_SOCIAL_VEHICLE_RISK) ||
       (lon_safety_output.risk_type() == pnc::SafetyOutput::LON_NOT_VEHICLE_RISK));
   bool AEB_Trigger =
-      (objects.main_target.TTC <= 5.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f);
+      EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, host.front_overhang_m, config_.system_response_time(), -5.0f);
+
   bool AEB_CanAvoid = EaesAlgorithm::AEBCanAvoidConfirmer(
       static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance()),
       static_cast<float>(lon_safety_output.safety_control_debug().d_min()),
       1.5f);
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
     AEB_Active = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
-    AEB_Trigger = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
+    AEB_Trigger =
+      EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, host.front_overhang_m, config_.system_response_time(), -3.0f);
     AEB_CanAvoid = false;
   }else{
     AINFO << "eAES Arbitration: aeb_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
@@ -1661,13 +1738,13 @@ void EaesAlgorithm::BrakeSteerArbitration(
 
   if ((!state.bsa_steering_active_n_1) && state.bsa_steering_active_n_2) {
     state.steering_returning_ = true;
-    steering_return_value_orign = output.steering_angle_deg;
+    steering_return_value_orign = host.steer_angle_deg;
     steering_return_value = steering_return_value_orign;
   }
   if (state.steering_returning_) {
-    output.steering_angle_deg = steering_return_value - steering_return_value_orign * 0.3f;
+    output.steering_angle_deg = steering_return_value - steering_return_value_orign * 0.2f;
     steering_return_value = output.steering_angle_deg;
-    if (fabsf(output.steering_angle_deg) <= fabsf(steering_return_value_orign) * 0.15f) {
+    if (fabsf(output.steering_angle_deg) <= fabsf(steering_return_value_orign) * 0.1f) {
       output.steering_angle_deg = 0.0f;
       state.steering_returning_ = false;
       steering_return_value = 0.0f;

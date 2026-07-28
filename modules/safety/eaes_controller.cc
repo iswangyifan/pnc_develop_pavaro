@@ -615,6 +615,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     AINFO << "related obstacles is empty.";
     return;
   }
+  const int num_obs = std::min(static_cast<int>(obs_list_related.size()), 6);
   // Find the most collision-risk target: minimum TTC with predicted lateral
   // distance within the lane width range.
   int related_cnt = 0;
@@ -622,7 +623,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     constexpr float kDefaultTtc = 25.5f;
     constexpr float kMaxPredLatDist = 2.0f;   // Maximum predicted lateral distance (m)
     constexpr float kMaxPredTime = 5.0f;      // Max prediction horizon cap (s)
-    constexpr float kTtcEpsilon = 0.1f;       // TTC tie threshold (s)
+    constexpr float kTtcEpsilon = 0.01f;       // TTC tie threshold (s)
     constexpr float kMinRelVel = 0.1f;        // Minimum relative velocity for valid TTC (m/s)
 
     // Pre-compute TTC, distance, and lateral validity for all 6 candidates
@@ -632,7 +633,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     bool lat_ok[6] = {false, false, false, false, false, false};
     bool has_valid_ttc = false;
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < num_obs; ++i) {
       const auto& obs = obs_list_related[i];
       if (obs.type() == deepway::pnc::PerceptionObstacle::UNKNOWN) {
         continue;
@@ -665,7 +666,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     float min_rel_dist = 100.0f;
     int best_idx = 0;
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < num_obs; ++i) {
       if (!lat_ok[i]) continue;
 
       bool better = false;
@@ -806,9 +807,11 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       AINFO << "prediction obstacles is empty.";
       return;
     }
+    const int num_pred_obs = std::min(static_cast<int>(obs_list.size()),
+                                      MAX_OBJ_NUM - 1);
     int cnt = 1;
     for (const auto& pred_obs : obs_list) {
-      if (cnt >= MAX_OBJ_NUM) break;
+      if (cnt > num_pred_obs) break;
       AES_ObjElement_T& obj = objects_.fusion[cnt];
       const auto& obs = pred_obs.perception_obstacle();
       // ---------- 1. Basic information ----------
@@ -911,6 +914,11 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       obj.TTC = 25.5f;
       obj.TaFailCheck = 0;
       ++cnt;
+    }
+    // Reset unused fusion entries to avoid stale data from previous frames
+    for (int i = cnt; i < MAX_OBJ_NUM; ++i) {
+      std::memset(&objects_.fusion[i], 0, sizeof(AES_ObjElement_T));
+      objects_.fusion[i].Type = AES_TargetType::kUnknown;
     }
   }
 }
@@ -1470,6 +1478,270 @@ void EaesController::Display() {
          << ", vel_rel_x=" << objects_.fusion[3].VelX_Rel_mps
          << ", vel_rel_y=" << objects_.fusion[3].VelY_Rel_mps
          << ", acc_rel_x=" << objects_.fusion[3].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[4]: " 
+         << "valid=" << (objects_.fusion[4].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[4].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[4].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[4].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[4].MotionState)
+         << ", width=" << objects_.fusion[4].Width
+         << ", length=" << objects_.fusion[4].Length
+         << ", angle=" << objects_.fusion[4].Angle
+         << ", pos_x=" << objects_.fusion[4].PosnX
+         << ", pos_y=" << objects_.fusion[4].PosnY
+         << ", box_LB_x=" << objects_.fusion[4].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[4].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[4].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[4].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[4].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[4].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[4].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[4].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[4].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[4].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[4].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[5]: " 
+         << "valid=" << (objects_.fusion[5].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[5].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[5].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[5].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[5].MotionState)
+         << ", width=" << objects_.fusion[5].Width
+         << ", length=" << objects_.fusion[5].Length
+         << ", angle=" << objects_.fusion[5].Angle
+         << ", pos_x=" << objects_.fusion[5].PosnX
+         << ", pos_y=" << objects_.fusion[5].PosnY
+         << ", box_LB_x=" << objects_.fusion[5].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[5].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[5].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[5].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[5].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[5].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[5].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[5].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[5].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[5].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[5].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[6]: " 
+         << "valid=" << (objects_.fusion[6].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[6].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[6].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[6].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[6].MotionState)
+         << ", width=" << objects_.fusion[6].Width
+         << ", length=" << objects_.fusion[6].Length
+         << ", angle=" << objects_.fusion[6].Angle
+         << ", pos_x=" << objects_.fusion[6].PosnX
+         << ", pos_y=" << objects_.fusion[6].PosnY
+         << ", box_LB_x=" << objects_.fusion[6].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[6].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[6].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[6].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[6].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[6].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[6].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[6].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[6].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[6].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[6].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[7]: " 
+         << "valid=" << (objects_.fusion[7].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[7].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[7].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[7].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[7].MotionState)
+         << ", width=" << objects_.fusion[7].Width
+         << ", length=" << objects_.fusion[7].Length
+         << ", angle=" << objects_.fusion[7].Angle
+         << ", pos_x=" << objects_.fusion[7].PosnX
+         << ", pos_y=" << objects_.fusion[7].PosnY
+         << ", box_LB_x=" << objects_.fusion[7].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[7].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[7].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[7].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[7].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[7].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[7].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[7].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[7].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[7].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[7].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[8]: " 
+         << "valid=" << (objects_.fusion[8].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[8].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[8].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[8].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[8].MotionState)
+         << ", width=" << objects_.fusion[8].Width
+         << ", length=" << objects_.fusion[8].Length
+         << ", angle=" << objects_.fusion[8].Angle
+         << ", pos_x=" << objects_.fusion[8].PosnX
+         << ", pos_y=" << objects_.fusion[8].PosnY
+         << ", box_LB_x=" << objects_.fusion[8].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[8].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[8].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[8].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[8].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[8].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[8].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[8].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[8].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[8].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[8].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[9]: " 
+         << "valid=" << (objects_.fusion[9].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[9].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[9].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[9].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[9].MotionState)
+         << ", width=" << objects_.fusion[9].Width
+         << ", length=" << objects_.fusion[9].Length
+         << ", angle=" << objects_.fusion[9].Angle
+         << ", pos_x=" << objects_.fusion[9].PosnX
+         << ", pos_y=" << objects_.fusion[9].PosnY
+         << ", box_LB_x=" << objects_.fusion[9].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[9].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[9].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[9].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[9].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[9].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[9].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[9].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[9].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[9].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[9].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[10]: " 
+         << "valid=" << (objects_.fusion[10].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[10].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[10].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[10].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[10].MotionState)
+         << ", width=" << objects_.fusion[10].Width
+         << ", length=" << objects_.fusion[10].Length
+         << ", angle=" << objects_.fusion[10].Angle
+         << ", pos_x=" << objects_.fusion[10].PosnX
+         << ", pos_y=" << objects_.fusion[10].PosnY
+         << ", box_LB_x=" << objects_.fusion[10].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[10].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[10].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[10].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[10].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[10].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[10].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[10].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[10].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[10].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[10].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[11]: " 
+         << "valid=" << (objects_.fusion[11].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[11].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[11].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[11].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[11].MotionState)
+         << ", width=" << objects_.fusion[11].Width
+         << ", length=" << objects_.fusion[11].Length
+         << ", angle=" << objects_.fusion[11].Angle
+         << ", pos_x=" << objects_.fusion[11].PosnX
+         << ", pos_y=" << objects_.fusion[11].PosnY
+         << ", box_LB_x=" << objects_.fusion[11].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[11].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[11].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[11].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[11].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[11].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[11].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[11].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[11].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[11].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[11].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[12]: " 
+         << "valid=" << (objects_.fusion[12].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[12].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[12].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[12].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[12].MotionState)
+         << ", width=" << objects_.fusion[12].Width
+         << ", length=" << objects_.fusion[12].Length
+         << ", angle=" << objects_.fusion[12].Angle
+         << ", pos_x=" << objects_.fusion[12].PosnX
+         << ", pos_y=" << objects_.fusion[12].PosnY
+         << ", box_LB_x=" << objects_.fusion[12].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[12].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[12].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[12].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[12].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[12].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[12].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[12].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[12].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[12].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[12].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[13]: " 
+         << "valid=" << (objects_.fusion[13].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[13].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[13].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[13].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[13].MotionState)
+         << ", width=" << objects_.fusion[13].Width
+         << ", length=" << objects_.fusion[13].Length
+         << ", angle=" << objects_.fusion[13].Angle
+         << ", pos_x=" << objects_.fusion[13].PosnX
+         << ", pos_y=" << objects_.fusion[13].PosnY
+         << ", box_LB_x=" << objects_.fusion[13].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[13].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[13].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[13].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[13].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[13].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[13].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[13].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[13].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[13].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[13].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[14]: " 
+         << "valid=" << (objects_.fusion[14].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[14].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[14].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[14].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[14].MotionState)
+         << ", width=" << objects_.fusion[14].Width
+         << ", length=" << objects_.fusion[14].Length
+         << ", angle=" << objects_.fusion[14].Angle
+         << ", pos_x=" << objects_.fusion[14].PosnX
+         << ", pos_y=" << objects_.fusion[14].PosnY
+         << ", box_LB_x=" << objects_.fusion[14].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[14].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[14].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[14].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[14].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[14].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[14].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[14].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[14].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[14].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[14].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[15]: " 
+         << "valid=" << (objects_.fusion[15].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[15].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[15].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[15].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[15].MotionState)
+         << ", width=" << objects_.fusion[15].Width
+         << ", length=" << objects_.fusion[15].Length
+         << ", angle=" << objects_.fusion[15].Angle
+         << ", pos_x=" << objects_.fusion[15].PosnX
+         << ", pos_y=" << objects_.fusion[15].PosnY
+         << ", box_LB_x=" << objects_.fusion[15].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[15].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[15].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[15].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[15].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[15].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[15].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[15].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[15].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[15].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[15].AccelX_Rel_mps2;
 }
 
 }  // namespace safety
