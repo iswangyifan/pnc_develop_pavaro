@@ -113,7 +113,7 @@ kaes_ttc_ratio: 1.1
 kaes_num_lat_bias: 40
 kaes_min_lat_bias: 0.3
 kaes_pp_col_check_safety_dis_x: 0.8
-kaes_pp_col_check_safety_dis_y: 0.3
+kaes_pp_col_check_safety_dis_y: 0.4
 
 kaes_stable_lat_error_threshold: 0.2
 kaes_stable_head_error_k: 0.5
@@ -123,6 +123,7 @@ kaes_forced_complete_atv_tim: 6.0
 kaes_function_reset_tim: 10.0
 
 kaes_p_y: 0.12
+kaes_p_h: 1.5
 kaes_max_desired_heading_rad: 0.4
 kaes_min_vehicle_speed_mps: 0.5
 kaes_p_psi: 0.48
