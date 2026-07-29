@@ -3,10 +3,10 @@ ego_max_acc_limit: 2.0
 ego_soft_brake_decel: -4.0
 ego_max_brake_decel: -4.0
 lead_max_brake_decel: -6.0
-system_response_time: 0.2
+system_response_time: 0.4
 vehicle_length: 6.5
 safe_distance_buffer: 1.0
-warning_time_threshold: 1.2
+warning_time_threshold: 0.6
 warning_ttc: 1.0
 occ_point_x_threshold: 8.0
 occ_point_y_threshold: 1.8
