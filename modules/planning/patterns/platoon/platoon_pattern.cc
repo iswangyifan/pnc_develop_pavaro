@@ -80,7 +80,7 @@ Pattern::Status PlatoonPattern::Process(
   const double toll_gate_distance = CalculateTollGateDistance(frame);
   ADEBUG << "Toll gate distance: " << toll_gate_distance;
   constexpr double max_toll_gate_distance_thres = 45.0;
-  constexpr double min_toll_gate_distance_thres = -5.0;
+  constexpr double min_toll_gate_distance_thres = -15.0;
   const bool manual_brake =
       PlatoonInstruction::Instance()->command().manual_emergency_brake() ||
       frame->GetManualEmergencyBrakeStatus();
