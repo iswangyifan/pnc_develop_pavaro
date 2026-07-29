@@ -139,21 +139,22 @@ message SafetyConfig {
 
   // PID 相关
   optional double kaes_p_y = 120 [default = 0.12];
-  optional double kaes_max_desired_heading_rad = 121 [default = 0.4];
-  optional double kaes_min_vehicle_speed_mps = 122 [default = 0.5];
-  optional double kaes_p_psi = 123 [default = 0.48];
-  optional double kaes_d_psi = 124 [default = 0.8];
-  optional double kaes_dot_tf = 125 [default = 0.05];
-  optional bool kaes_enable_ff = 126 [default = false];
-  optional double kaes_max_steer_angle_deg = 127 [default = 150.0];
-  optional double kaes_steering_ratio = 128 [default = 24.85];
-  optional double kaes_max_desired_yaw_rate_rps = 129 [default = 0.6];
-  optional double kaes_max_steer_rate_dps = 130 [default = 400.0];
-  optional double kaes_max_lateral_accel_mps2 = 131 [default = 3.0];
-  repeated double kaes_speed_steer_limit_x = 132;
-  repeated double kaes_speed_steer_limit_y = 133;
-  optional uint32 kaes_speed_steer_limit_size = 134 [default = 6];
-  optional double kaes_output_filter_tau_s = 135 [default = 0.05];
+  optional double kaes_p_h = 121 [default = 1.5];
+  optional double kaes_max_desired_heading_rad = 122 [default = 0.4];
+  optional double kaes_min_vehicle_speed_mps = 123 [default = 0.5];
+  optional double kaes_p_psi = 124 [default = 0.48];
+  optional double kaes_d_psi = 125 [default = 0.8];
+  optional double kaes_dot_tf = 126 [default = 0.05];
+  optional bool kaes_enable_ff = 127 [default = false];
+  optional double kaes_max_steer_angle_deg = 128 [default = 150.0];
+  optional double kaes_steering_ratio = 129 [default = 24.85];
+  optional double kaes_max_desired_yaw_rate_rps = 130 [default = 0.6];
+  optional double kaes_max_steer_rate_dps = 131 [default = 400.0];
+  optional double kaes_max_lateral_accel_mps2 = 132 [default = 3.0];
+  repeated double kaes_speed_steer_limit_x = 133;
+  repeated double kaes_speed_steer_limit_y = 134;
+  optional uint32 kaes_speed_steer_limit_size = 135 [default = 6];
+  optional double kaes_output_filter_tau_s = 141 [default = 0.05];
 
   optional double locp_cascade_kp_y = 136 [default = 0.0];
   optional double locp_cascade_kp_psi = 137 [default = 0.0];

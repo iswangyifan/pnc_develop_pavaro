@@ -317,6 +317,8 @@ class AESStateMemory {
   // Filtered values
   float filtered_curvature = 0.0f;  // Filtered lane curvature (1/m)
 
+  float steering_offset_deg = 0.0f;  // 控制模块的steering_offset（前馈补偿）
+
   bool steering_returning_ = false;
   bool emergency_brake_latched_ = false;
 

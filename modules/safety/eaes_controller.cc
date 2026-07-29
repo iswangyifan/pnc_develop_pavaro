@@ -89,6 +89,15 @@ bool EaesController::Process(const LocalView& local_view,
       return false;
     }
   }
+  if (local_view_.control_command &&
+      local_view_.control_command->has_debug() &&
+      local_view_.control_command->debug().has_lateral_debug()) {
+    state_.steering_offset_deg = static_cast<float>(
+        local_view_.control_command->debug().lateral_debug().steering_offset());
+  } else {
+    state_.steering_offset_deg = 0.0f;  // 或保持上次值
+    AWARN << "control_command debug not available, steering_offset set to 0";
+  }
 
   EaesController::Display();
 
@@ -1169,7 +1178,7 @@ bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
     AINFO << "eAES speed_mps: " << host.speed_mps;
     return true;
   }
-  if (state.steering_returning_ && fabs(host.hand_torque_nm) > 2.6f) {
+  if ((state.steering_returning_ || state.bsa_steering_active_n_1) && fabs(host.hand_torque_nm) > 6.0f) {
     hand_torque_cnt ++;
     if (hand_torque_cnt > 3)hand_torque_cnt = 50;
   } else {
@@ -1324,6 +1333,7 @@ void EaesController::Display() {
          << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
          << ", wheelbase_m=" << host_.wheelbase_m
          << ", front_overhang_m=" << host_.front_overhang_m;
+  AINFO << "control: steering_offset_deg= " << state_.steering_offset_deg;
   AINFO << "eAES left lane: " << "valid=" << lanes_.left.Valid
          << ", ID=" << static_cast<int>(lanes_.left.ID)
          << ", source=" << static_cast<int>(lanes_.left.Source)
