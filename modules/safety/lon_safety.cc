@@ -21,22 +21,7 @@ bool LonSafety::Init(const std::string& proto_config_file_path) {
     AERROR << "lon safety init error. ";
     return false;
   }
-  
-  safe_dist_buffer_table_.Init({
-      {0.0, 1.0}, {10.0, 1.0}, {20.0, 1.0},
-      {40.0, 2.0}, {60.0, 2.5}, {80.0, 3.0}
-  }, LookupTable1D::ExtrapolationMode::kClamp);
-
-  max_ego_brake_decel_table_.Init({
-    {0.0, -5.0}, {10.0/3.6, -5.0}, {20.0/3.6, -5.0}, {30.0/3.6, -5.0},
-    {40.0/3.6, -5.0}, {50.0/3.6, -5.0}, {60.0/3.6, -5.5},
-    {70.0/3.6, -5.6}, {80.0/3.6, -5.8}, {90.0/3.6, -5.9}
-  }, LookupTable1D::ExtrapolationMode::kClamp);
   return true;
-}
-
-double LonSafety::GetSafeDistanceBuffer(double relative_speed_kph) const {
-  return safe_dist_buffer_table_.Lookup(relative_speed_kph);
 }
 
 bool LonSafety::Process(const LocalView& local_view,
@@ -133,7 +118,6 @@ bool LonSafety::Process(const LocalView& local_view,
   int aeb_target_obstacle_id = Missing_obstacle_id;
   double fcw_min_distance =max_distance;
   double aeb_min_distance =max_distance;
-  double ego_max_brake_deceleration = -6.0;
 
   int fcw_cip = 0;
   int aeb_cip = 0;
@@ -146,10 +130,10 @@ bool LonSafety::Process(const LocalView& local_view,
     // if(local_view_.safety_related_obstacles->perception_obstacle().size() < 6)
     // {
     //   AERROR << "safety_related_obstacles size insufficient: " 
-//         << local_view_.safety_related_obstacles->perception_obstacle().size()
-//         << ", need at least 6";
-//   return true;
-// }
+    //         << local_view_.safety_related_obstacles->perception_obstacle().size()
+    //         << ", need at least 6";
+    //   return true;
+    // }
     AINFO << "safety_related_obstacles count: " 
           << local_view_.safety_related_obstacles->perception_obstacle().size();
 
@@ -297,8 +281,6 @@ bool LonSafety::Process(const LocalView& local_view,
   double aeb_current_distance = aeb_lon_distance - config_.vehicle_length();
   double fcw_current_distance = fcw_lon_distance - config_.vehicle_length();
 
-  // 根据 ego_speed 一维查表获取最大制动减速度
-  ego_max_brake_deceleration = max_ego_brake_decel_table_.Lookup(ego_speed);
 
   double term1 = ego_speed * config_.system_response_time();
   double term2 = 0.5 * config_.ego_max_acc_limit() *
@@ -308,17 +290,12 @@ bool LonSafety::Process(const LocalView& local_view,
       ego_speed + config_.system_response_time() * config_.ego_max_acc_limit();
 
   double term3 = (speed_after_reaction * speed_after_reaction) /
-                 (ego_max_brake_deceleration * 2 );
+                 (-5.0 * 2 );
   double term4 = (aeb_front_vehicle_speed * aeb_front_vehicle_speed) /
                  (2 * config_.lead_max_brake_decel());
 
-  // 相对速度(m/s) -> km/h，取绝对值用于查表
-  double relative_speed = ego_speed - aeb_front_vehicle_speed;
-  double aeb_rel_speed_kph = std::fabs(relative_speed) * 3.6;
-  double aeb_safe_dist_buf = GetSafeDistanceBuffer(aeb_rel_speed_kph);
-
   double d_min = term1 + term2 - term3 + term4 +
-                 aeb_safe_dist_buf +
+                 config_.safe_distance_buffer() +
                  FLAGS_longitudinal_distance_buffer_for_test;
 
   d_min = std::fmax(d_min, 0.0);
@@ -326,7 +303,7 @@ bool LonSafety::Process(const LocalView& local_view,
   double term3_soft = (speed_after_reaction * speed_after_reaction) /
                       (2 * config_.ego_soft_brake_decel());
   double d_soft_min = term1 + term2 - term3_soft + term4 +
-                      aeb_safe_dist_buf +
+                      config_.safe_distance_buffer() +
                       FLAGS_longitudinal_distance_buffer_for_test;
   d_soft_min = std::max(d_soft_min, 0.0);
 
@@ -339,8 +316,9 @@ bool LonSafety::Process(const LocalView& local_view,
   AINFO << "term1: " << term1 << " ,term2: " << term2 << " ,term3: " << term3
           << " ,term4: " << term4;
 
-  AINFO << "aeb_rel_speed_kph: " << aeb_rel_speed_kph
-        << " ,aeb_safe_dist_buf: " << aeb_safe_dist_buf;
+  AINFO << "config_.safe_distance_buffer(): " << config_.safe_distance_buffer();
+
+  double relative_speed = ego_speed - fcw_front_vehicle_speed;
 
   // Calculate front vehicle deceleration: (current_speed - speed_0.4s_ago) / 0.4
   // with 10-point moving average filter and target ID tracking
@@ -482,7 +460,7 @@ bool LonSafety::Process(const LocalView& local_view,
     relative_speed = std::clamp(relative_speed, 0.0, 100.0);
     double brake_distance_ = aeb_current_distance -
                             FLAGS_longitudinal_distance_buffer_for_test - 
-                            aeb_safe_dist_buf - config_.system_response_time() * relative_speed;
+                            config_.safe_distance_buffer();
 
     brake_distance_ = std::clamp(brake_distance_, 0.1, 100.0);
     aeb_brake_decelerate_ = - (relative_speed * relative_speed) / (2 * brake_distance_)
@@ -621,8 +599,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
       }
     }
   }
-    AINFO << "aeb_obs_select_occ_lon_distance_: " 
-          << aeb_select_occ_lon_distance_ - config_.vehicle_length();
+    AINFO << "aeb_obs_select_occ_lon_distance_: " << aeb_select_occ_lon_distance_ - config_.vehicle_length();
     AINFO << "aeb_obs_select_occ_lat_distance_: " << aeb_select_occ_lat_distance_ ;
     AINFO << "aeb_obs_select_occ_lon_speed_: " << aeb_select_occ_lon_speed_ ;
     AINFO << "aeb_obs_select_occ_lat_speed: "  << aeb_select_occ_lat_speed_;
@@ -680,11 +657,6 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   double term4 = (occ_lon_speed_ * occ_lon_speed_) /
                  (2 * config_.lead_max_brake_decel());
 
-  // OCC 相对速度(m/s) -> km/h，取绝对值用于查表
-  double occ_relative_speed = ego_speed - occ_lon_speed_;
-  double occ_rel_speed_kph = std::fabs(occ_relative_speed) * 3.6;
-  //double occ_safe_dist_buf = GetSafeDistanceBuffer(occ_rel_speed_kph);
-
   double d_min = term1 + term2 - term3 + term4 + config_.safe_distance_buffer() +
                  FLAGS_longitudinal_distance_buffer_for_test;
 
@@ -695,8 +667,8 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   AINFO << "occ_lon_speed_: " << occ_lon_speed_ ;
   AINFO << "occ_lat_speed_: "<< occ_lat_speed_;
   AINFO << "occ_d_min: " << d_min;
-  // AINFO << "occ_rel_speed_kph: " << occ_rel_speed_kph
-  //       << " ,occ_safe_dist_buf: " << occ_safe_dist_buf;
+
+  double occ_relative_speed = ego_speed - occ_lon_speed_;
   
   if (occ_relative_speed < 0.01) {
     occ_relative_speed = ego_speed - occ_lon_speed_;
@@ -719,7 +691,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   AINFO << "occ_warning_distance: " << occ_warning_distance;
 
   auto debug = safety->mutable_safety_control_debug();
-  debug->set_occ_x(occ_current_distance);
+  debug->set_occ_x(occ_lon_distance_);
   debug->set_occ_y(occ_lat_distance_);
   debug->set_occ_d_min(d_min);
   debug->set_occ_warning_distance(occ_warning_distance);
@@ -744,7 +716,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
     AERROR << "warning_time_: " << warning_time_;
     bool min_warning_time = (warning_time_ > 50);
     bool warning_stop = (occ_current_distance > occ_warning_distance );
-    bool warning_exit = min_warning_time && warning_stop && (ego_speed > 0.1);
+    bool warning_exit = min_warning_time && warning_stop ;
     AERROR << ",warning_stop: " << warning_stop
            << ",warning_exit: " << warning_exit;
 
