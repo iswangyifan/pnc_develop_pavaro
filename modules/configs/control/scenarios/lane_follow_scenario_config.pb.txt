@@ -1833,11 +1833,11 @@ stage_config: {
         }
         scheduler {
           speed: 20.0
-          ratio: 613.0
+          ratio: 900.0
         }
         scheduler {
           speed: 30.0
-          ratio: 303.0
+          ratio: 400.0
         }
         scheduler {
           speed: 40.0

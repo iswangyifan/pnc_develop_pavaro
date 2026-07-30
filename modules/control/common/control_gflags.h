@@ -48,6 +48,9 @@ DECLARE_double(ctrl_dec_scale_tenth_for_full);     //      ~ -3.5
 
 DECLARE_double(emergency_stop_brake);
 
+// zjc@20260728: Add pointy_tractor parameters switch
+DECLARE_bool(use_pointy_tractor_parameters);
+
 }  // namespace control
 }  // namespace deepway
 

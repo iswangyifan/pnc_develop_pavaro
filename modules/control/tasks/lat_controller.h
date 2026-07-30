@@ -274,6 +274,11 @@ class LatController : public Task {
 
   // zjc@20260720: Add debug info 
   google::protobuf::Map<std::string, double>* nv_ptr_ = nullptr;
+  // zjc@20260727: Magnify laterr bound at large curvature
+  bool prev_magnify_laterr_bound_flag_ = false;
+  // zjc@20260729: use feedforward at large curvature when larger laterr
+  bool prev_use_feedforward_flag_ = false;
+  double feedforward_factor_ = 0.0;
 };
 
 }  // namespace control
