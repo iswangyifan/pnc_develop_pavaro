@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common/local_view.h"
+#include "safety/common/lookup_table_1d.h"
 #include "safety_config.pb.h"
 #include "safety_output.pb.h"
 
@@ -62,6 +63,15 @@ class LonSafety {
   uint32_t FCW_CalInhibitMask(const InhibitCondInfo_t &inhibit);  
   //uint32_t AEB_CalcInhibitMask(const InhibitCondInfo_t *pstCond);
 
+  // 根据相对速度(km/h)查表获取安全距离buffer(线性插值)
+  // 相对速度表: [0, 10, 20, 40, 60, 80] km/h
+  // 安全距离表: [1,  1,  1,  2,  2.5, 3] m
+  double GetSafeDistanceBuffer(double relative_speed_kph) const;
+
+  // 相对速度-安全距离buffer 一维查表
+  LookupTable1D safe_dist_buffer_table_;
+  LookupTable1D max_ego_brake_decel_table_;
+
  private:
   SafetyConfig config_;
   LocalView local_view_;
@@ -79,6 +89,14 @@ class LonSafety {
   uint32_t brake_time_ = 0;
   bool occ_warning_latch_ = false;
   uint32_t warning_time_ = 0;
+
+  // AEB obs minimum braking duration
+  bool od_aeb_brake_latch_ = false;
+  double od_aeb_brake_start_time_ = 0.0;
+
+  // FCW minimum warning duration
+  bool od_fcw_warning_latch_ = false;
+  double od_fcw_warning_start_time_ = 0.0;
 };
 
 }  // namespace safety

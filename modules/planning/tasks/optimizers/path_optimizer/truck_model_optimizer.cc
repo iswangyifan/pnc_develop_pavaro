@@ -1196,17 +1196,33 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
     ratio_com = 1.0;
   }
 
+  constexpr double kEmergencyPullOverPreTargetLWeightScale = 0.2;
+  const bool is_emergency_pull_over_with_pass_through_target =
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::EMERGENCY_PULL_OVER &&
+      internal_->planning_status().emergency_pull_over_status()
+          .plan_pull_over_path() &&
+      has_pass_through_target_;
+  const auto pre_target_l_weight_scale =
+      [&](const int index) {
+        return is_emergency_pull_over_with_pass_through_target &&
+                       index < pass_through_target_index_
+                   ? kEmergencyPullOverPreTargetLWeightScale
+                   : 1.0;
+      };
+
   for (int i = 0; i < num_of_knots_ - 1; ++i) {
     tractor_Q_com_(0, 0) = i * ratio_com;
     if (is_lane_change_right_turn && i >= right_trun_index) {
       tractor_Q_com_(0, 0) = i * 3000.0;
     }
-    tractor_ocp_qps_[i].Q = 
+    tractor_ocp_qps_[i].Q =
         (tractor_Q_ + tractor_Q_com_) * 
         replan_delacy_scale_ * 
         lane_change_l_weight_scale_ * 
         lane_follow_l_weight_scale_ * 
         target_gap_scale_;
+    tractor_ocp_qps_[i].Q(0, 0) *= pre_target_l_weight_scale(i);
     tractor_ocp_qps_[i].R = tractor_R_;
     tractor_ocp_qps_[i].S = tractor_S_;
     // tractor_ocp_qps_[i].q = tractor_q_;
@@ -1219,12 +1235,15 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
         lane_change_l_weight_scale_ * 
         lane_follow_l_weight_scale_ * 
         target_gap_scale_;
+    tractor_q_[0] *= pre_target_l_weight_scale(i);
     // tractor_q_[2] = -weights_.kappa() * reference_points_[i].kappa();
     tractor_ocp_qps_[i].q = tractor_q_;
   }
   // Note: do not set this cost, which will make part of path deviate from the reference 
   // tractor_q_[2] = -weights_.kappa() * reference_points_[num_of_knots_ - 1].kappa();
   tractor_ocp_qps_[num_of_knots_ - 1].Q = tractor_Q_;
+  tractor_ocp_qps_[num_of_knots_ - 1].Q(0, 0) *=
+      pre_target_l_weight_scale(num_of_knots_ - 1);
   tractor_ocp_qps_[num_of_knots_ - 1].q = tractor_q_;
 
   if (has_pass_through_target_) {

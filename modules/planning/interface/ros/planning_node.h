@@ -168,6 +168,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
   std::string pattern_level_two_plus_config_file_;
   std::string pattern_fsm_config_file_;
   uint64_t planning_timer_id{0};
+  uint64_t last_run_sim_time_ns_{0};
 };
 
 #endif  // PLANNING_INTERFACE_ROS_PLANNING_NODE_H_

@@ -9,7 +9,7 @@
 - **日常增量编译**：`./build.sh -q -a -t Debug`（**切勿用 `-qm` 单模块**，会清 `output/`，见「编译」节）。
 - **跑仿真**：`./logsim.sh -b <ebag> -p`（`-p`=planning `-c`=control `-safe`=safety+monitor `-d`=rviz debug）。
 - **看日志**：`output/acu-linux-x86_64/debug/pnc/log/`，前缀 `pnc`（planning → `pnc.planning.log`）。
-- **当前版本**：`version.json` = `0.1.12` → 产物后缀 `lib*.so.0.1.12`。
+- **当前版本**：见 `version.json` 的 `version` 字段 → 产物后缀 `lib*.so.<version>`。
 
 ## 项目架构总览
 `pavaro` 是基于 **Apollo-style DAG** 框架的规控二进制。运行时 `dag/test_planning.dag` 装载各 `module/*.module`，每个 module 指向一个组件 `.so`，组件在框架线程池（executor group `pnc`）中调度。四个算法组件 + 一个调试工具 + 公共库：
@@ -88,10 +88,7 @@ Planning::Process (每帧 ~10Hz = FLAGS_planning_loop_rate)
 只读监控，检查规划轨迹与车身状态并报风险：`CheckPlanningTrajectory`、`CheckOccPlanningTrajectory`、`CheckPlanningPlannerSway`(画龙)、`CheckPlanningPlannerCrosslane`(压线)、`CheckInsufficientBrakingCapacity`、`CheckSlipperyRoadCondition`、`CheckVehicleRolloverCondition`(侧翻)、`CheckVehicleDriftingCondition`(漂移)。多为「连续 N 帧计数 → 触发」的时序判据。
 
 ## Common（`modules/common/`）
-- `proto/`：全部 protobuf，按命名空间分组 `common`(header/pnc_point/truck_state/各 config) / `interface`(chassis/em_lane/localization/routing/prediction/platoon…) / `planning` / `control` / `safety` / `safety_monitor` / `simulator`。产 `libpnc_proto.so`。
-- `math/`：`box2d`/`polygon2d`/`vec2d`、`cartesian_frenet_conversion`、`curve_math`、`spline`、`qp_solver`、`smoothness`、`linear_quadratic_regulator`(LQR)、`interpolation_*`、`path_matcher`。
 - `truck_state/`(`truck_model` 牵引车+挂车运动学、`truck_state_provider` 单例) + `truck_config/`(`truck_config_provider` 单例，车型参数) —— 本平台是**半挂卡车**。
-- 其它：`idm`(智能驾驶员模型)、`occ`(占据/多边形分解 `polygon_decomposer`)、`filter`(biquad/butterworth/kalman/lowpass/mean/steering_adaptive)、`data_manager`、`thread_pool`、`design_pattern`、`time`、`file`、`logger`、`gflags`、`util`、`cybernetics`。产 `libpnc_common.so`。
 
 ## 代码风格与约定
 - **血统**：整体 **Apollo 血统**（DAG/Component、Scenario-Stage-Task、AINFO 日志、gflags、proto 配置），在其上做卡车 + 编队定制。
@@ -104,10 +101,6 @@ Planning::Process (每帧 ~10Hz = FLAGS_planning_loop_rate)
 - **参数**：gflags `FLAGS_xxx`，定义在各模块 `*_gflags.cc`（`planning_gflags`/`control_gflags`/`safety_gflags`/`global_gflags`），启动值在 `conf/.../*.conf`。
 - **共享状态**：输入聚合走 `LocalView`(字段级 `shared_mutex`)；跨帧/跨 task 状态走 `PlanningInternal`(planning) / `DependencyInjector`(control)。
 - **错误处理**：`Alarm`/`ErrorType` 累积错误码；planning 任一环节失败即 `GenerateFallbackTrajectory`（沿用上帧或 estop），不抛异常。
-
-## 进入 docker
-- X86：`bash dev_into_x86.sh`（在 pnc/ 目录）
-- arm：`./dev_into_cross.sh`
 
 ## 编译
 - X86 全量：`./build.sh -pa`
@@ -164,7 +157,7 @@ output/acu-linux-x86_64/debug/pnc/   # acu-linux-x86_64=平台, debug=构建类�
 
 - `libplay_ebag.so`/`libsim_time.so`/`librecord_ebag.so`/`libslice_ebag.so`（pnc_play_ebag.module 用）是预编译框架依赖，从 `thirdparty/dependency` 拷入 `lib/`，非源码所编。
 - 关系链：`test_planning.dag` → `module/*.module` → `library:"libXXX_component.so"` → `lib/` 加载 → `bin/pavaro` 挂载运行。
-- `output/lib/*.so` 是真实文件拷贝（非软链），版本后缀取 `version.json` 的 version（当前 `0.1.12`，即 `libXXX.so.0.1.12`，`.so`/`.so.0.1` 软链指向它）。pavaro `LD_LIBRARY_PATH` 由 `setup.bash` 设为 `output/.../pnc/lib:.../pnc/lib/demo`。交叉编译产出在 `output/j6m-linux-aarch64/...`。
+- `output/lib/*.so` 是真实文件拷贝（非软链），版本后缀取 `version.json` 的 version（即 `libXXX.so.<version>`，`.so`/`.so.0.1` 软链指向它）。pavaro `LD_LIBRARY_PATH` 由 `setup.bash` 设为 `output/.../pnc/lib:.../pnc/lib/demo`。交叉编译产出在 `output/j6m-linux-aarch64/...`。
 
 ## 排查经验
 - **重复 topic/ rviz 闪烁**：两类根因分开查。

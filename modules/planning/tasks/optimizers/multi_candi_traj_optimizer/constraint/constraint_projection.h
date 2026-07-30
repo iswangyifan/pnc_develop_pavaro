@@ -31,6 +31,13 @@ class ConstraintProjection {
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
+  // Pre-computes per-step Minkowski collision polygons for every obstacle in
+  // obstacle_ellipses_, using X_ref headings to orient the ego footprint.
+  // Must be called after GenerateObstacleEllipse[Platoon] and before the ADMM
+  // loop; a no-op when use_polygon_projection is disabled. Called once per
+  // candidate trajectory (each has its own X_ref).
+  void BuildCollisionPolygons(const std::vector<State>& X_ref);
+
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
@@ -60,6 +67,16 @@ class ConstraintProjection {
       const ObstacleEllipse& obs, const std::vector<State>& X_ref,
       const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
       double truck_width_half);
+
+  // Speed-dependent lateral safety margin: base below 30 km/h, base + 0.4 above
+  // 60 km/h, linearly interpolated in between (continuous at both breakpoints).
+  double SpeedDependentLatMargin(double ego_speed) const;
+
+  // Polygon-based obstacle projection (used when use_polygon_projection is on).
+  bool ProjectObstaclesPolygon(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
+      AdmmData* const admm_data);
 
  private:
   std::shared_ptr<PlanningInternal> internal_;

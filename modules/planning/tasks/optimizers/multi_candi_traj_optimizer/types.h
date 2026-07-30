@@ -11,6 +11,7 @@
 #include <vector>
 #include "common/obstacle/obstacle.h"
 #include "common/filter/mean_filter.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/collision_polygon.h"
 
 namespace deepway {
 namespace planning {
@@ -67,10 +68,14 @@ struct StepAdmmData {
 
 // Obstacle Structure
 struct ObstacleEllipse {
-  const Obstacle* obstacle_ptr;         
-  double a;                       // Semi-major axis
-  double b;                       // Semi-minor axis
+  const Obstacle* obstacle_ptr;
+  double a;                       // Semi-major axis (legacy ellipse path)
+  double b;                       // Semi-minor axis (legacy ellipse path)
   std::vector<State> prediction;  // Predicted trajectory over horizon
+  // Per-step Minkowski collision polygons (obstacle (+) reflected ego footprint),
+  // populated by BuildCollisionPolygons; size == horizon + 1. Empty when the
+  // polygon projection path is disabled. See constraint_projection.cc.
+  std::vector<ConvexCollisionPoly> collision_polys;
 };
 
 struct ObstacleInfo {

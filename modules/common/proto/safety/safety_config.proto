@@ -80,14 +80,7 @@ message SafetyConfig {
   optional double locp_steering_soft_ramp_out_rate_factor = 73
       [default = 1.0];
 
-  // Bitmask for hard boundary types used in platoon following mode.
-  // Bit 0 (1): CURB, Bit 1 (2): GUARD_RAIL, Bit 2 (4): SOLID, Bit 3 (8): DOUBLE_SOLID.
-  // Default 15 = all four types enabled. Set to 11 to exclude SOLID.
   optional uint32 locp_platoon_hard_boundary_mask = 74 [default = 15];
-
-  // Longitudinal sampling window for hard boundary checking in platoon mode.
-  // Samples at [start, end] with step size to find the most restrictive
-  // boundary along the forward path (vehicle-frame x, meters).
   optional double locp_boundary_sample_start_m = 75 [default = 0.0];
   optional double locp_boundary_sample_end_m = 76 [default = 20.0];
   optional double locp_boundary_sample_step_m = 77 [default = 5.0];
@@ -146,36 +139,40 @@ message SafetyConfig {
 
   // PID 相关
   optional double kaes_p_y = 120 [default = 0.12];
-  optional double kaes_max_desired_heading_rad = 121 [default = 0.4];
-  optional double kaes_min_vehicle_speed_mps = 122 [default = 0.5];
-  optional double kaes_p_psi = 123 [default = 0.48];
-  optional double kaes_d_psi = 124 [default = 0.8];
-  optional double kaes_dot_tf = 125 [default = 0.05];
-  optional bool kaes_enable_ff = 126 [default = false];
-  optional double kaes_max_steer_angle_deg = 127 [default = 150.0];
-  optional double kaes_steering_ratio = 128 [default = 24.85];
-  optional double kaes_max_desired_yaw_rate_rps = 129 [default = 0.6];
-  optional double kaes_max_steer_rate_dps = 130 [default = 400.0];
-  optional double kaes_max_lateral_accel_mps2 = 131 [default = 3.0];
-  repeated double kaes_speed_steer_limit_x = 132;
-  repeated double kaes_speed_steer_limit_y = 133;
-  optional uint32 kaes_speed_steer_limit_size = 134 [default = 6];
-  optional double kaes_output_filter_tau_s = 135 [default = 0.05];
+  optional double kaes_p_h = 121 [default = 1.5];
+  optional double kaes_max_desired_heading_rad = 122 [default = 0.4];
+  optional double kaes_min_vehicle_speed_mps = 123 [default = 0.5];
+  optional double kaes_p_psi = 124 [default = 0.48];
+  optional double kaes_d_psi = 125 [default = 0.8];
+  optional double kaes_dot_tf = 126 [default = 0.05];
+  optional bool kaes_enable_ff = 127 [default = false];
+  optional double kaes_max_steer_angle_deg = 128 [default = 150.0];
+  optional double kaes_steering_ratio = 129 [default = 24.85];
+  optional double kaes_max_desired_yaw_rate_rps = 130 [default = 0.6];
+  optional double kaes_max_steer_rate_dps = 131 [default = 400.0];
+  optional double kaes_max_lateral_accel_mps2 = 132 [default = 3.0];
+  repeated double kaes_speed_steer_limit_x = 133;
+  repeated double kaes_speed_steer_limit_y = 134;
+  optional uint32 kaes_speed_steer_limit_size = 135 [default = 6];
+  optional double kaes_output_filter_tau_s = 141 [default = 0.05];
 
-  // === LOCP cascade PID parameters ===
-  // Outer-loop P gain: lateral error (m) → desired heading (rad)
   optional double locp_cascade_kp_y = 136 [default = 0.0];
-  // Inner-loop P gain: heading error (rad) → yaw rate command
   optional double locp_cascade_kp_psi = 137 [default = 0.0];
-  // Inner-loop D gain: heading error derivative damping
   optional double locp_cascade_kd_psi = 138 [default = 0.0];
-  // Fraction of trajectory duration after which PID engages.
-  // 0.0 = PID always on; 1.0 = pure feedforward throughout.
   optional double locp_pid_engage_time_ratio = 139 [default = 0.2];
-  // Duration of soft ramp-out when steering is dropped to zero (seconds).
   optional double locp_steering_soft_ramp_out_duration_sec = 140
       [default = 1.0];
-  // When trajectory expires, hold the last steering command and blend
-  // to main control instead of immediately dropping to zero.
-  optional bool locp_hold_steering_on_traj_expiry = 141 [default = false];
+
+
+  repeated double locp_trajectory_duration_speed_bp = 142;
+  repeated double locp_trajectory_duration_value = 143;
+  repeated double locp_desired_d_speed_bp = 144;
+  repeated double locp_desired_d_value = 145;
+  optional double locp_main_steering_overlay_ramp_in_sec = 146 [default = 1.0];
+  optional double locp_hard_boundary_critical_clearance_m = 147 [default = 0.15];
+  optional double locp_hard_boundary_steering_clamp_clearance_m = 148 [default = 0.10];
+  optional double locp_hard_boundary_accelerated_ramp_sec = 149 [default = 1.0];
+  optional double locp_steering_return_quadratic_floor = 150 [default = 0.25];
+  optional double locp_overshoot_start_ratio = 151 [default = 0.75];
+  optional double locp_overshoot_min_duration_ratio = 152 [default = 0.10];
 }

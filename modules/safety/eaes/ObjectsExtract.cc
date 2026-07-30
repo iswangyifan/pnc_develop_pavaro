@@ -269,48 +269,17 @@ void ObjectsExtractor::Extract(
   uint8_t map_for_fus[MAX_OBJ_NUM][2] = {0};
   memset(map_for_aes, 0, sizeof(map_for_aes));
   for (uint8_t k = 0; k < num_objs; ++k) map_for_fus[k][1] = 0xFF;
-
-  uint8_t fus_index = 0, aeb_target_idx = 0;
+  uint8_t fus_index = 0;
 
   // First pass: match and update existing targets
   for (uint8_t i = 0; i < num_objs; i++) {
     if (fusion_objects[i].ID == 0) continue;
-
     bool found = false;
     for (uint8_t j = 0; j < num_objs; j++) {
       if (fusion_objects[i].ID == obj_ctx.tracked[j].ID) {
         found = true;
-
         ExtractFromFusion(obj_ctx.tracked[j], fusion_objects[i], host, delta_t);
         map_for_aes[j][1] = 1;
-//===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-        // If this target is the current main target and its age exceeds the scene threshold, perform scene migration (state transition)
-//===============<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-        uint8_t main_id = obj_ctx.main_target.ID;
-        AES_SceneType main_scene = obj_ctx.main_target.SceneType;
-
-        // if (main_id == obj_ctx.tracked[j].ID && main_id != 0 &&
-        //     obj_ctx.tracked[j].Age >= age_thr) {
-        if (main_id == obj_ctx.tracked[j].ID && main_id != 0 ) {
-        if (obj_ctx.tracked[j].PosnX <= 0.0f) continue;
-        float lat_abs = fabsf(obj_ctx.tracked[j].PosnY);
-        if (lat_abs > 2.0f) continue;                                                                                               // 需要标定此参数
-
-          aeb_target_idx = j;
-          // Update current target's scene based on original main target scene (prevent jumping)
-          if (main_scene == AES_SceneType::kStationary) {
-            obj_ctx.tracked[j].SceneType =
-                (obj_ctx.tracked[j].MotionState == AES_MotionState::kStationary)
-                    ? AES_SceneType::kStationary
-                    : AES_SceneType::kSameDirection;
-          // } else if (main_scene == AES_SceneType::kSameDirection) {
-          //   obj_ctx.tracked[j].SceneType = AES_SceneType::kCutInOut;
-          // } else if (main_scene == AES_SceneType::kCutInOut) {
-          //   obj_ctx.tracked[j].SceneType = AES_SceneType::kCross;
-          // } else if (main_scene == AES_SceneType::kCross) {
-          //   obj_ctx.tracked[j].SceneType = AES_SceneType::kOncoming;
-          }
-        }
         break;
       }
     }
@@ -333,11 +302,23 @@ void ObjectsExtractor::Extract(
     }
   }
 
-  // Output main target
-  if (aeb_target_idx < num_objs && obj_ctx.tracked[aeb_target_idx].ID != 0) {
-    main_target = obj_ctx.tracked[aeb_target_idx];
-    obj_ctx.main_target = main_target;
-    obj_ctx.main_target_idx = aeb_target_idx;
+  // Output main target: directly use fusion_objects[0] as the main target
+  float target_id = fusion_objects[0].ID;
+  bool found_main = false;
+  if (target_id != 0) {
+    for (uint8_t i = 0; i < num_objs; i++) {
+      if (obj_ctx.tracked[i].ID == target_id &&
+          obj_ctx.tracked[i].PosnX > 0.0f &&
+          obj_ctx.tracked[i].PosnX < 100.0f) {
+        main_target = obj_ctx.tracked[i];
+        obj_ctx.main_target = main_target;
+        obj_ctx.main_target_idx = i;
+        found_main = true;
+        break;
+      }
+    }
+  }
+  if (found_main) {
     AINFO << "eAES input summary: MainTarget: ID=" << main_target.ID
           << ", type=" << static_cast<int>(main_target.Type)
           << ", scene=" << static_cast<int>(main_target.SceneType)
@@ -355,7 +336,8 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
                                          const HostContext& host,
                                          const ObjectContext& obj_ctx,
                                          bool& left_lane_obj,
-                                         bool& right_lane_obj) {
+                                         bool& right_lane_obj,
+                                        pnc::SafetyOutput* const safety) {
 // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
   left_lane_obj = false;
   right_lane_obj = false;
@@ -389,17 +371,28 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
     if (!in_front && !in_rear) continue;
 
     // ----- 2. Lateral overlap check (with buffer) -----
-    float obj_center_y =
+    // Static method: current frame box center
+    float obj_center_y_static =
         (obj.Box_LeftBottom_LatDist + obj.Box_RightTop_LatDist) * 0.5f;
+    // Dynamic method: predict lateral position at main target TTC moment
+    float TTC_tmp = (obj_ctx.main_target.TTC < 10.0f) ? obj_ctx.main_target.TTC : 0.0f;
+    float obj_center_y_dynamic = 
+        obj.PosnY + obj.VelY_Rel_mps * TTC_tmp;
     float obj_half_width =
         fabsf(obj.Box_LeftBottom_LatDist - obj.Box_RightTop_LatDist) * 0.5f;
-    bool lat_overlap =
-        (fabsf(obj_center_y) <
-         half_host_width + obj_half_width + static_cast<float>(config_.kaes_neighbor_lane_obj_lat_thr()));
-    ADEBUG << "eAES CheckNeighbor_obj 2: obj_center_y=" << obj_center_y 
-                                << ", half_host_width=" << half_host_width
-                                << ", obj_half_width=" << obj_half_width
-                                << ", lat_overlap=" << lat_overlap;
+    float lat_thr = static_cast<float>(config_.kaes_neighbor_lane_obj_lat_thr());
+    bool lat_overlap_static =
+        (fabsf(obj_center_y_static) < half_host_width + obj_half_width + lat_thr);
+    bool lat_overlap_dynamic =
+        (fabsf(obj_center_y_dynamic) < half_host_width + obj_half_width + lat_thr);
+    // OR: if either method predicts overlap, treat as potential obstacle
+    bool lat_overlap = lat_overlap_static || lat_overlap_dynamic;
+    ADEBUG << "eAES CheckNeighbor_obj 2: obj_center_y_static=" << obj_center_y_static
+           << ", obj_center_y_dynamic=" << obj_center_y_dynamic
+           << ", half_host_width=" << half_host_width
+           << ", obj_half_width=" << obj_half_width
+           << ", lat_overlap_static=" << lat_overlap_static
+           << ", lat_overlap_dynamic=" << lat_overlap_dynamic;
     if (!lat_overlap) continue;
 
     // ----- 3. Approaching trend judgment -----
@@ -409,9 +402,9 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
     ADEBUG << "eAES CheckNeighbor_obj 3: rel_vel_long=" << rel_vel_long
                                       << " , front_TTC=" << obj.TTC
                                       << " , rear_TTC=" << rear_TTC;
-    if (obj_min_x > 30) {
+    if (obj_min_x > 20) {
       approaching = (obj.TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr())); 
-    } else if (obj_max_x < -40) { 
+    } else if (obj_max_x < -30) { 
       approaching = ((rel_vel_long >= static_cast<float>(config_.kaes_neighbor_lane_obj_approach_vel_thr())) && 
                     (rear_TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr()))); 
     } else {
@@ -420,19 +413,36 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
     ADEBUG << "eAES CheckNeighbor_obj 4: approaching=" << approaching;
     if (!approaching) continue;
 
-    // ----- 4. Determine occupancy left/right -----
-    if (obj_center_y > 0.0f){
+    // ----- 4. Determine occupancy left/right (OR of both methods) -----
+    bool left_pred = (obj_center_y_static > 0.0f) || (obj_center_y_dynamic > 0.0f);
+    bool right_pred = (obj_center_y_static <= 0.0f) || (obj_center_y_dynamic <= 0.0f);
+    if (left_pred) {
       left_lane_obj = true;
       left_lane_obj_cnt++;
     }
-    else {
+    if (right_pred) {
       right_lane_obj = true;
       right_lane_obj_cnt++;
     }
     if (left_lane_obj_cnt > 0 && right_lane_obj_cnt > 0) break;
   }
-  if (left_lane_obj_cnt > 0) left_lane_obj = true;
-  if (right_lane_obj_cnt > 0) right_lane_obj = true;
+  if (left_lane_obj_cnt > 0) {
+    left_lane_obj = true;
+    if (config_.kaes_neighbor_lane_occ_enable()){
+      safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
+    }
+  }
+  if (right_lane_obj_cnt > 0) {
+    right_lane_obj = true;
+    if (config_.kaes_neighbor_lane_occ_enable()){
+      safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OCC_SAFETY_FAILED);
+    }
+  }
+  if (right_lane_obj_cnt > 0 && left_lane_obj_cnt > 0) {
+    if (config_.kaes_neighbor_lane_occ_enable()){
+      safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
+    }
+  }
   if (left_lane_obj || right_lane_obj) {
     AINFO << "eAES LaneObj: left=" << left_lane_obj
           << ", right=" << right_lane_obj
@@ -500,29 +510,31 @@ float ObjectsExtractor::CalculateXOLC(float obj_long_dis, float obj_lat_dis,
 
 // Calculate Time To Collision (TTC), considering relative velocity and relative acceleration
 float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object) {
-  if (object.Box_LeftBottom_LongDist >= 0.0f) {
+  if (object.Box_LeftBottom_LongDist >= 0.0f && object.PosnX < 100.0f) {
     float delta_dist = object.Box_LeftBottom_LongDist;
-    float delta = object.VelX_Rel_mps * object.VelX_Rel_mps - 2.0f * object.AccelX_Rel_mps2 * delta_dist;
+    float v_rel = object.VelX_Rel_mps;
+    float a_rel = object.AccelX_Rel_mps2;
+    float delta = v_rel * v_rel - 2.0f * a_rel * delta_dist;
 
-    if (delta >= 0) {
-      if (fabsf(object.AccelX_Rel_mps2) >= 0.025f) {
-        float root1 =
-            (-object.VelX_Rel_mps + sqrtf(delta)) / object.AccelX_Rel_mps2;
-        float root2 =
-            (-object.VelX_Rel_mps - sqrtf(delta)) / object.AccelX_Rel_mps2;
-        if (root1 > 0 && root2 > 0) {
-          return std::min(std::min(root1, root2), calibration_.kf_MaxTTC);
-        } else if (root1 < 0.001f && root2 > 0) {
-          return std::min(root2, calibration_.kf_MaxTTC);
-        } else if (root1 > 0.001f && root2 < 0) {
-          return std::min(root1, calibration_.kf_MaxTTC);
-        }
-      } else if (object.VelX_Rel_mps < -0.001f) {
-        return std::min( math_utils_.SafeDivision(fabsf(delta_dist), fabsf(object.VelX_Rel_mps), calibration_.kf_MaxTTC), calibration_.kf_MaxTTC);
+    if (delta >= 0.0f) {
+      float ttc = calibration_.kf_MaxTTC;
+
+      if (fabsf(a_rel) >= 0.025f) {
+        float sqrt_delta = sqrtf(delta);
+        float root1 = (-v_rel + sqrt_delta) / a_rel;
+        float root2 = (-v_rel - sqrt_delta) / a_rel;
+        // Take the smallest positive root as TTC
+        if (root1 > 0.0f) ttc = std::min(ttc, root1);
+        if (root2 > 0.0f) ttc = std::min(ttc, root2);
+      } else if (v_rel < 0.0f) {
+        // Constant-velocity approximation
+        ttc = std::min(ttc, math_utils_.SafeDivision(delta_dist, -v_rel, calibration_.kf_MaxTTC));
       }
+
+      return ttc;
     }
   }
-  return calibration_.kf_MaxTTC;  // 
+  return calibration_.kf_MaxTTC;
 }
 
 }  // namespace safety

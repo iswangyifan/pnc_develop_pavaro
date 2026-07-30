@@ -60,6 +60,12 @@ SIG_RE = {
     "occ_ttc":            re.compile(r"occ_ttc:\s*([\d.]+)"),
     "occ_warning_dist":   re.compile(r"occ_warning_distance:\s*([\d.]+)"),
     "risk_level":         re.compile(r"risk_level:\s*(\d+)"),
+    "locp_level":         re.compile(r"locp_and_aeb_level,locp_level:(\d+)"),
+    "locp_type":          re.compile(r"locp_and_aeb_type,locp_type:(\d+)"),
+    "aeb_level":          re.compile(r"locp_and_aeb_level,aebl_evel:(\d+)"),
+    "aeb_type":           re.compile(r"locp_and_aeb_type,aeb_type:(\d+)"),
+    "arb_level":          re.compile(r"locp_aeb_arbitrator_level:(\d+)"),
+    "arb_type":           re.compile(r"locp_aeb_arbitrator_type:(\d+)"),
 }
 
 SIG_CFG = [
@@ -81,6 +87,12 @@ SIG_CFG = [
     ("occ_ttc",          float, "OCC TTC",            "#03A9F4", False),
     ("occ_warning_dist", float, "OCC Warn Dist (m)",  "#FFEB3B", False),
     ("risk_level",       int,   "Risk Level",         "#9E9E9E", True),
+    ("locp_level",       int,   "LOCP Level",         "#2196F3", True),
+    ("locp_type",        int,   "LOCP Type",          "#1976D2", True),
+    ("aeb_level",        int,   "AEB Level",          "#F44336", True),
+    ("aeb_type",         int,   "AEB Type",           "#D32F2F", True),
+    ("arb_level",        int,   "Arbitrator Level",   "#4CAF50", True),
+    ("arb_type",         int,   "Arbitrator Type",    "#388E3C", True),
 ]
 
 SIG_GROUPS_DEF = [
@@ -90,6 +102,8 @@ SIG_GROUPS_DEF = [
               "d_soft_min", "d_min", "warning_distance"]),
     ("OCC",  ["occ_distance", "occ_ttc", "occ_warning_dist"]),
     ("Risk", ["risk_level"]),
+    ("LOCP/AEB Arb", ["locp_level", "locp_type", "aeb_level", "aeb_type",
+                       "arb_level", "arb_type"]),
 ]
 
 GROUP_OPTIONS = ["Sep", "1", "2", "3", "4", "5"]
@@ -105,6 +119,7 @@ def parse_ebag(s):
 
 def parse_log(fn):
     d = {k: ([], []) for k in SIG_RE}
+    raw_log_times = []  # store all raw log absolute timestamps
     with open(fn) as f:
         for line in f:
             m = TS_RE.match(line)
@@ -112,11 +127,13 @@ def parse_log(fn):
                 continue
             ts = parse_ts(m.group(1))
             sec = ts.hour * 3600 + ts.minute * 60 + ts.second + ts.microsecond / 1e6
+            raw_log_times.append(ts)
             for k, rx in SIG_RE.items():
                 mm = rx.search(line)
                 if mm:
                     d[k][0].append(sec)
                     d[k][1].append(float(mm.group(1)))
+    d['_raw_log_times'] = raw_log_times
     return d
 
 
@@ -153,23 +170,32 @@ def convert(data, mf, ebgs, lmn, lmx, use_eb):
     if use_eb and mf:
         edt = datetime.strptime(ebgs, "%Y%m%d%H%M%S").replace(tzinfo=CST)
         eus = edt.timestamp() * 1e6
-        for k, (ls, vs) in data.items():
-            x, v, dp = [], [], 0
+        for k, v in data.items():
+            if k == '_raw_log_times':
+                res[k] = v
+                continue
+            ls, vs = v
+            x, v_list, dp = [], [], 0
             for s, val in zip(ls, vs):
-                if lmn - 0.5 <= s <= lmx + 0.5:
-                    r = mf(s)
-                    x.append(datetime.fromtimestamp((eus + r * 1e6) / 1e6, tz=CST))
-                    v.append(val)
-                else:
-                    dp += 1
-            res[k] = (x, v)
+                # 保留全量数据，不做时间范围过滤
+                r = mf(s)
+                x.append(datetime.fromtimestamp((eus + r * 1e6) / 1e6, tz=CST))
+                v_list.append(val)
+            res[k] = (x, v_list)
             drp[k] = dp
     else:
         alls = []
-        for _, (ls, _) in data.items():
+        for k, v in data.items():
+            if k == '_raw_log_times':
+                res[k] = v
+                continue
+            ls, _ = v
             alls.extend(ls)
         b = min(alls) if alls else 0
-        for k, (ls, vs) in data.items():
+        for k, v in data.items():
+            if k == '_raw_log_times':
+                continue
+            ls, vs = v
             res[k] = ([s - b for s in ls], vs)
             drp[k] = 0
     return res, drp
@@ -204,6 +230,67 @@ def find_y_at_x(x_arr, y_arr, x_target):
     return y_arr[idx]
 
 
+class MeasureLineInfo:
+    """A draggable measurement line with X/Y annotations on all axes."""
+    def __init__(self, zoom, x_val):
+        self.zoom = zoom
+        self.x_val = x_val
+        self.artists = []  # all matplotlib artists
+
+    def draw(self):
+        """Draw vertical line + X label + Y values on all axes."""
+        fig = self.zoom.fig
+        axes = self.zoom.axes
+        x_val = self.x_val
+
+        # Vertical line on all axes
+        for a in axes:
+            vl = a.axvline(x=x_val, color='red', linestyle='--',
+                           linewidth=1.2, alpha=0.6, zorder=999)
+            self.artists.append(vl)
+
+        # X time label on top axis
+        time_str = fmt_time(x_val, self.zoom.use_eb)
+        lbl = axes[0].annotate(
+            f"X: {time_str}  (drag to move)",
+            xy=(x_val, 1.0), xycoords=('data', 'axes fraction'),
+            xytext=(5, 10), textcoords='offset points',
+            fontsize=8, fontweight='bold', color='red',
+            bbox=dict(boxstyle='round,pad=0.2', facecolor='#FFF3E0',
+                      edgecolor='red', alpha=0.9),
+            zorder=1000)
+        self.artists.append(lbl)
+
+        # Y values on each axis
+        for a in axes:
+            sigs = self.zoom.signal_map.get(a, [])
+            y_offset = 5
+            for sig_key, sig_ylabel, sig_color in sigs:
+                x_arr, y_arr = self.zoom._get_sig_data(sig_key)
+                yv = find_y_at_x(x_arr, y_arr, x_val)
+                if yv is not None:
+                    yv_str = f"{yv:.4g}" if isinstance(yv, float) else str(int(yv))
+                    ann = a.annotate(
+                        f"{sig_ylabel}={yv_str}",
+                        xy=(x_val, yv),
+                        xytext=(5, y_offset), textcoords='offset points',
+                        fontsize=7, color=sig_color, fontweight='bold',
+                        bbox=dict(boxstyle='round,pad=0.15', facecolor='white',
+                                  edgecolor=sig_color, alpha=0.85),
+                        zorder=1000)
+                    self.artists.append(ann)
+                    y_offset += 14
+
+    def remove(self):
+        """Remove all artists from the figure."""
+        for art in self.artists:
+            try:
+                art.remove()
+            except Exception:
+                pass
+        self.artists = []
+
+
 class Zoom:
     """Left-drag: 2D zoom | Middle-drag: X-only zoom | Right-click: measure line with X+Y values."""
     def __init__(self, fig, axes, use_eb, signal_map):
@@ -216,7 +303,8 @@ class Zoom:
         self.active_ax = None
         self.press = False
         self.x_only = False  # True for middle-click X-only zoom
-        self.measure_lines = []  # [(ax, vline, annotations_list)]
+        self.measure_lines = []  # [MeasureLineInfo, ...]
+        self.dragging_measure = None  # MeasureLineInfo being dragged
         fig.canvas.mpl_connect("button_press_event", self.on_p)
         fig.canvas.mpl_connect("motion_notify_event", self.on_m)
         fig.canvas.mpl_connect("button_release_event", self.on_r)
@@ -252,55 +340,39 @@ class Zoom:
             self.fig.canvas.draw_idle()
 
         elif e.button == 3 and e.inaxes in self.axes:
-            # Right click: measurement line with X+Y annotations
-            self._add_measure_line(e.inaxes, e.xdata)
+            # Right click: check if near existing measure line -> start drag, else add new
+            hit = self._hit_measure_line(e.xdata)
+            if hit is not None:
+                self.dragging_measure = hit
+            else:
+                self._add_measure_line(e.inaxes, e.xdata)
 
     def _add_measure_line(self, ax, x_val):
-        """Add vertical measurement line with X time label and Y values for all signals."""
-        annotations = []
-        # Draw vertical line on ALL axes (since sharex)
-        for a in self.axes:
-            vline = a.axvline(x=x_val, color='red', linestyle='--', linewidth=1.2, alpha=0.6)
-            annotations.append(vline)
+        """Add vertical measurement line with X time label and Y values for all signals.
+        Lines are draggable with left-button on the line."""
+        ml = MeasureLineInfo(self, x_val)
+        self.measure_lines.append(ml)
+        ml.draw()
+        self.fig.canvas.draw_idle()
 
-        # Add X time label on the top axis
-        time_str = fmt_time(x_val, self.use_eb)
-        top_ax = self.axes[0]
-        lbl = top_ax.annotate(
-            f"X: {time_str}",
-            xy=(x_val, 1.0), xycoords=('data', 'axes fraction'),
-            xytext=(5, 10), textcoords='offset points',
-            fontsize=8, fontweight='bold', color='red',
-            bbox=dict(boxstyle='round,pad=0.2', facecolor='#FFF3E0', edgecolor='red', alpha=0.9),
-            zorder=1000
-        )
-        annotations.append(lbl)
+    def _hit_measure_line(self, x_val):
+        """Check if x_val is near any measure line. Returns the MeasureLineInfo or None."""
+        if not self.measure_lines or not self.axes:
+            return None
+        xl = self.axes[0].get_xlim()
+        threshold = (xl[1] - xl[0]) * 0.015  # 1.5% of visible range
+        best, best_d = None, threshold
+        for ml in self.measure_lines:
+            d = abs(ml.x_val - x_val)
+            if d < best_d:
+                best, best_d = ml, d
+        return best
 
-        # For each axis, show Y values of signals at this X
-        for a in self.axes:
-            sigs = self.signal_map.get(a, [])
-            y_offset = 5
-            for sig_key, sig_ylabel, sig_color in sigs:
-                x_arr, y_arr = self._get_sig_data(sig_key)
-                yv = find_y_at_x(x_arr, y_arr, x_val)
-                if yv is not None:
-                    if isinstance(yv, float):
-                        yv_str = f"{yv:.4g}"
-                    else:
-                        yv_str = str(int(yv))
-                    ann = a.annotate(
-                        f"{sig_ylabel}={yv_str}",
-                        xy=(x_val, yv),
-                        xytext=(5, y_offset), textcoords='offset points',
-                        fontsize=7, color=sig_color, fontweight='bold',
-                        bbox=dict(boxstyle='round,pad=0.15', facecolor='white',
-                                  edgecolor=sig_color, alpha=0.85),
-                        zorder=1000
-                    )
-                    annotations.append(ann)
-                    y_offset += 14
-
-        self.measure_lines.append(annotations)
+    def _update_measure_line(self, ml, new_x):
+        """Move a measure line to new_x."""
+        ml.remove()
+        ml.x_val = new_x
+        ml.draw()
         self.fig.canvas.draw_idle()
 
     def _get_sig_data(self, key):
@@ -310,6 +382,14 @@ class Zoom:
         return [], []
 
     def on_m(self, e):
+        # Dragging a measure line
+        if self.dragging_measure is not None and e.xdata is not None:
+            self._update_measure_line(self.dragging_measure, e.xdata)
+            # Update cursor status if app reference exists
+            if hasattr(self, '_app') and hasattr(self._app, 'cursor_var'):
+                ts = fmt_time(e.xdata, self.use_eb)
+                self._app.cursor_var.set(f"Dragging measure → {ts}")
+            return
         if not (self.press and self.rect and e.inaxes == self.active_ax):
             return
         if self.x_only:
@@ -321,6 +401,10 @@ class Zoom:
         self.fig.canvas.draw_idle()
 
     def on_r(self, e):
+        # Finish dragging measure line
+        if self.dragging_measure is not None:
+            self.dragging_measure = None
+            return
         if not self.press:
             return
         self.press = False
@@ -387,12 +471,8 @@ class Zoom:
                 self._app._restore_bookmark()
 
     def _clear_measures(self):
-        for ann_list in self.measure_lines:
-            for item in ann_list:
-                try:
-                    item.remove()
-                except Exception:
-                    pass
+        for ml in self.measure_lines:
+            ml.remove()
         self.measure_lines = []
 
     def clear_all(self):
@@ -568,7 +648,64 @@ class SafetyPlotApp:
         
         self.bookmarks = []
 
+        # ── Time info panel in sidebar ──
+        time_frame = tk.LabelFrame(sidebar_frame, text="Time Info",
+                                    bg="#F5F5F5", font=("Arial", 9, "bold"),
+                                    fg="#555", padx=4, pady=4)
+        time_frame.pack(fill=tk.X, padx=6, pady=(2, 4), side=tk.BOTTOM)
+
+        self.time_info_var = tk.StringVar(value="")
+        self._update_time_info()
+        tk.Label(time_frame, textvariable=self.time_info_var,
+                 bg="#F5F5F5", fg="#333", font=("Courier", 8),
+                 anchor="w", justify="left").pack(fill=tk.X)
+
         self._draw_plot()
+
+        # ── Auto export CSV on startup ──
+        self.root.after(500, self._auto_export_csv)
+
+    def _on_close(self):
+        """Handle window close event."""
+        self.root.destroy()
+
+    def _update_time_info(self):
+        """Update sidebar time info panel with ebag/log/relative times."""
+        info = []
+        if self.use_eb:
+            ed = datetime.strptime(self.ebgs, "%Y%m%d%H%M%S")
+            info.append(f"ebag: {ed.strftime('%Y-%m-%d %H:%M:%S')} CST")
+        # Get log absolute time range from raw data
+        raw_times = self.md.get('_raw_log_times', [])
+        if raw_times:
+            info.append(f"log:  {raw_times[0].strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]}")
+            info.append(f"  ~   {raw_times[-1].strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]}")
+            dur = (raw_times[-1] - raw_times[0]).total_seconds()
+            info.append(f"dur:  {dur:.1f}s")
+        # Get plot relative time range
+        all_x = []
+        for k, _, _, _, _ in SIG_CFG:
+            x, _ = self.md.get(k, ([], []))
+            if x:
+                all_x.extend(x)
+        if all_x:
+            if hasattr(all_x[0], 'timestamp'):
+                info.append(f"plot: {all_x[0].strftime('%H:%M:%S.%f')[:-3]}")
+                info.append(f"  ~   {all_x[-1].strftime('%H:%M:%S.%f')[:-3]}")
+            else:
+                info.append(f"plot: {min(all_x):.2f}s ~ {max(all_x):.2f}s")
+        self.time_info_var.set("\n".join(info))
+
+    def _auto_export_csv(self):
+        """Auto export CSV on startup."""
+        try:
+            filename = self._export_csv()
+            if filename:
+                n_rows = sum(1 for _ in open(filename)) - 1
+                print(f"\n✅ Auto CSV exported: {filename} ({n_rows} rows)")
+                self.status_var.set(f"CSV: {os.path.basename(filename)} ({n_rows} rows)")
+        except Exception as e:
+            print(f"\n⚠️  Auto CSV export failed: {e}")
 
     def _select_all(self):
         for var in self.cb_vars.values():
@@ -829,16 +966,22 @@ class SafetyPlotApp:
         messagebox.showinfo("Statistics", stats_text)
 
     def _export_csv(self):
-        """Export visible signals to CSV file."""
-        from tkinter import filedialog
-        filename = filedialog.asksaveasfilename(
-            defaultextension=".csv",
-            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
-            initialfile=f"safety_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        )
+        """Export visible signals to CSV file with simulation date/time naming."""
+        import csv
+        from tkinter import messagebox
         
-        if not filename:
-            return
+        # 确定保存目录
+        csv_dir = "/home/deepway/L4version/Pavaro/pnc/bag/csv"
+        os.makedirs(csv_dir, exist_ok=True)
+        
+        # 生成文件名：按仿真日期和时间命名
+        if self.use_eb:
+            # 使用ebag时间
+            sim_time = datetime.strptime(self.ebgs, "%Y%m%d%H%M%S")
+            filename = os.path.join(csv_dir, f"safety_{sim_time.strftime('%Y%m%d_%H%M%S')}.csv")
+        else:
+            # 使用当前时间
+            filename = os.path.join(csv_dir, f"safety_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
         
         active_keys = [k for k, var in self.cb_vars.items() if var.get()]
         
@@ -850,17 +993,15 @@ class SafetyPlotApp:
         all_times = sorted(list(all_times))
         
         if not all_times:
-            from tkinter import messagebox
             messagebox.showwarning("Export Failed", "No data to export")
             return
         
-        # Build CSV
-        import csv
+        # Build CSV with multiple time columns
         with open(filename, 'w', newline='') as f:
             writer = csv.writer(f)
             
-            # Header
-            headers = ["timestamp"]
+            # Header: 多种时间格式 + 信号
+            headers = ["ebag_absolute_time", "log_absolute_time", "relative_time_seconds"]
             for key in active_keys:
                 cfg = next((c for c in SIG_CFG if c[0] == key), None)
                 if cfg:
@@ -869,16 +1010,27 @@ class SafetyPlotApp:
             
             # Data rows
             for t in all_times:
-                row = [fmt_time(t, self.use_eb) if hasattr(t, 'strftime') else f"{t:.6f}"]
+                # 生成多种时间格式
+                if hasattr(t, 'strftime'):
+                    ebag_abs = t.strftime("%Y-%m-%d %H:%M:%S.") + f"{t.microsecond // 1000:03d}"
+                    log_abs = ebag_abs  # ebag模式下相同
+                    rel_sec = (t.timestamp() - all_times[0].timestamp()) if all_times else 0
+                else:
+                    ebag_abs = ""
+                    log_abs = ""
+                    rel_sec = t
+                
+                row = [ebag_abs, log_abs, f"{rel_sec:.6f}"]
                 for key in active_keys:
                     x, vals = self.md.get(key, ([], []))
                     yv = find_y_at_x(x, vals, t)
                     row.append(yv if yv is not None else "")
                 writer.writerow(row)
         
-        from tkinter import messagebox
-        messagebox.showinfo("Export Complete", f"Data exported to:\n{filename}")
+        messagebox.showinfo("Export Complete", 
+                          f"Data exported to:\n{filename}\n\nRows: {len(all_times)}")
         print(f"Exported {len(all_times)} rows to {filename}")
+        self.status_var.set(f"CSV exported: {os.path.basename(filename)}")
 
     def _save_bookmark(self):
         """Save current view state as bookmark."""
@@ -996,7 +1148,7 @@ def main():
         sys.exit(1)
     print(f"Parse: {a.safety_log}")
     data = parse_log(a.safety_log)
-    tot = sum(len(v[1]) for v in data.values())
+    tot = sum(len(v[1]) for k, v in data.items() if k != '_raw_log_times')
     if tot == 0:
         print("Err: no data")
         sys.exit(1)

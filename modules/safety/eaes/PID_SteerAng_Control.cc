@@ -28,35 +28,48 @@ void PIDSteerControl::Reset() {
   has_last_filtered_angle_ = false;
 }
 
-float PIDSteerControl::ComputeWithConstraints(
+float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
     const HostContext& host, float lat_error_m,
     float heading_err_rad, float desired_lat_rate_mps,
-    float desired_curvature, float task_period_s) {
+    float desired_curvature, float task_period_s, float steering_offset_deg) {
   (void)desired_lat_rate_mps;
   float v = std::max(host.speed_mps, static_cast<float>(config_.kaes_min_vehicle_speed_mps()));
 
   // 横向位置误差 → 期望航向修正量（左正，右负）
   float PID_kaes_p_y = static_cast<float>(config_.kaes_p_y());
+  float PID_kaes_p_h = static_cast<float>(config_.kaes_p_h());
+  float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
   if (FLAGS_aes_enable_mass_config) {
-    float vehicle_mass = static_cast<float>(pnc::TruckStateProvider::mass());
     if (vehicle_mass > 40000.0f) {        // 40t~49t 重载
       PID_kaes_p_y = PID_kaes_p_y * 1.83f;
+      PID_kaes_p_h = PID_kaes_p_h * 1.0f;
     } else if (vehicle_mass > 25000.0f) { // 25t~40t 中载
       PID_kaes_p_y = PID_kaes_p_y * 1.745f;
+      PID_kaes_p_h = PID_kaes_p_h * 1.0f;
     } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
       PID_kaes_p_y = PID_kaes_p_y * 1.66f;
-    } 
-    AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
-           << " , vehicle_mass=" << vehicle_mass;
+      PID_kaes_p_h = PID_kaes_p_h * 1.0f;
+    }
+    if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
+      PID_kaes_p_y = PID_kaes_p_y * 0.8f;
+      if (lat_error_m == 0.0f) PID_kaes_p_h = 2.0f;
+    }
   }
+  AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
+        << " , PID_kaes_p_h=" << PID_kaes_p_h
+        << " , vehicle_mass=" << vehicle_mass;
   float heading_correction = PID_kaes_p_y * lat_error_m;
   heading_correction = std::max(-static_cast<float>(config_.kaes_max_desired_heading_rad()),
                std::min(heading_correction, static_cast<float>(config_.kaes_max_desired_heading_rad())));
-  AINFO << "eAES MotionControl: PID Constrained: heading_correction=" << heading_correction * RAD_TO_DEG_F;
+
   // 最终的期望航向 = 路径航向误差 + 横向修正
-  float total_heading_error = static_cast<float>(config_.kaes_p_psi()) * (heading_err_rad + heading_correction);
+  float heading_error_orign = PID_kaes_p_h * heading_err_rad;
+  
+  float total_heading_error = static_cast<float>(config_.kaes_p_psi()) * (heading_error_orign + heading_correction);
   total_heading_error = math_utils_.NormalizeAngle(total_heading_error);
-  AINFO << "eAES MotionControl: PID Constrained: total_heading_error=" << total_heading_error * RAD_TO_DEG_F;
+  AINFO << "eAES MotionControl: PID Constrained: heading_correction=" << heading_correction * RAD_TO_DEG_F
+        << " , heading_error_orign=" << heading_error_orign * RAD_TO_DEG_F
+        << " , total_heading_error=" << total_heading_error * RAD_TO_DEG_F;
 
   float heading_error_dot_raw = 0.0f;
   if (has_last_heading_error_ && task_period_s > 1e-6f) {
@@ -123,6 +136,7 @@ float PIDSteerControl::ComputeWithConstraints(
         << ", SteerRate_limited=" << angle_SteerRate_limited
         << ", LateralAccel_limited=" << angle_LateralAccel_limited
         << ", filtered_angle=" << last_filtered_angle_deg_;
+  AINFO << "control: steering_offset_deg= " << steering_offset_deg;
 
   return limited_angle;
 }

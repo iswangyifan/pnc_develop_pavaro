@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "tasks/optimizers/multi_candi_traj_optimizer/constraint_projection.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/constraint_projection.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
@@ -250,6 +250,10 @@ bool ConstraintProjection::ProjectObstacles(
     AERROR << "Invalid admm_data in ProjectObstacles.";
     return false;
   }
+  if (config_.constraint_config().use_polygon_projection()) {
+    return ProjectObstaclesPolygon(reference_line_info, X_ref, X_targets,
+                                   admm_data);
+  }
   Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1),
       nx_ref(1, horizon_ + 1), ny_ref(1, horizon_ + 1);
   for (int i = 0; i <= horizon_; ++i) {
@@ -269,21 +273,10 @@ bool ConstraintProjection::ProjectObstacles(
   //                  truck_config_.trailer_config().front_overhang_length();
   // }
   double truck_width = truck_config_.tractor_config().width();
-  double truck_l_half =
-      0.5 * truck_length + config_.constraint_config().lon_safety_margin();
-  const double base_lat_margin = config_.constraint_config().lat_safety_margin();
-  const double v_low = 30.0 / 3.6;
-  const double v_high = 60.0 / 3.6;
-  double ego_speed = X_ref[0](3);
-  double lat_safety_margin;
-  if (ego_speed <= v_low) {
-    lat_safety_margin = base_lat_margin;
-  } else if (ego_speed >= v_high) {
-    lat_safety_margin = base_lat_margin + 0.4;
-  } else {
-    lat_safety_margin = base_lat_margin + (ego_speed - v_low) / (v_high - v_low) * 0.3;
-  }
-  double truck_w_half = 0.5 * truck_width + lat_safety_margin;
+  const double lon_safety_margin = config_.constraint_config().lon_safety_margin();
+  const double lat_safety_margin = SpeedDependentLatMargin(X_ref[0](3));
+  const double truck_l_half_default = 0.5 * truck_length + lon_safety_margin;
+  const double truck_w_half_default = 0.5 * truck_width + lat_safety_margin;
 
   constexpr double kLonSafetyMarginOcc = 1.0;
   constexpr double kLatSafetyMarginOcc = 0.2;
@@ -296,11 +289,14 @@ bool ConstraintProjection::ProjectObstacles(
   std::vector<double> t_neg_min(horizon_ + 1, 0.0);  // min t for right-evade (direction < 0)
   std::vector<Position> n_curr_arr(horizon_ + 1, Position::Zero());
   for (const auto& obs_ellipse : obstacle_ellipses_) {
-    if (obs_ellipse.obstacle_ptr != nullptr &&
-        obs_ellipse.obstacle_ptr->is_occ()) {
-      truck_l_half = 0.5 * truck_length + kLonSafetyMarginOcc;
-      truck_w_half = 0.5 * truck_width + kLatSafetyMarginOcc;
-    }
+    // Per-obstacle margins: OCC obstacles use dedicated (smaller) margins.
+    // Computed as locals so they never leak into subsequent obstacles.
+    const bool is_occ = obs_ellipse.obstacle_ptr != nullptr &&
+                        obs_ellipse.obstacle_ptr->is_occ();
+    const double truck_l_half =
+        is_occ ? 0.5 * truck_length + kLonSafetyMarginOcc : truck_l_half_default;
+    const double truck_w_half =
+        is_occ ? 0.5 * truck_width + kLatSafetyMarginOcc : truck_w_half_default;
     double obs_a = obs_ellipse.a;
     double obs_b = obs_ellipse.b;
     if (obs_a < 1e-6 || obs_b < 1e-6) {
@@ -842,6 +838,169 @@ void ConstraintProjection::ProjectThetaAndVelocity(
 
     admm_data->z_x[i](2) = pnc::NormalizeAngle(theta_target);
   }
+}
+
+double ConstraintProjection::SpeedDependentLatMargin(double ego_speed) const {
+  const double base = config_.constraint_config().lat_safety_margin();
+  constexpr double v_low = 30.0 / 3.6;
+  constexpr double v_high = 60.0 / 3.6;
+  constexpr double kExtra = 0.4;  // extra margin at/above v_high
+  if (ego_speed <= v_low) {
+    return base;
+  }
+  if (ego_speed >= v_high) {
+    return base + kExtra;
+  }
+  return base + (ego_speed - v_low) / (v_high - v_low) * kExtra;
+}
+
+void ConstraintProjection::BuildCollisionPolygons(
+    const std::vector<State>& X_ref) {
+  if (!config_.constraint_config().use_polygon_projection()) {
+    return;
+  }
+  if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
+    AERROR << "BuildCollisionPolygons: X_ref size mismatch, expected "
+           << horizon_ + 1 << " got " << X_ref.size();
+    return;
+  }
+
+  const double half_len_base = 0.5 * truck_config_.tractor_config().length();
+  const double half_wid_base = 0.5 * truck_config_.tractor_config().width();
+  const double lon_margin = config_.constraint_config().lon_safety_margin();
+  const double lat_margin = SpeedDependentLatMargin(X_ref[0](3));
+  const double center_offset = truck_config_.tractor_config().rear_axle_to_center();
+  constexpr double kLonSafetyMarginOcc = 1.0;
+  constexpr double kLatSafetyMarginOcc = 0.2;
+
+  for (auto& obs : obstacle_ellipses_) {
+    obs.collision_polys.assign(horizon_ + 1, ConvexCollisionPoly());
+    if (obs.obstacle_ptr == nullptr) {
+      continue;
+    }
+    const bool is_occ = obs.obstacle_ptr->is_occ();
+    const double ego_l_half =
+        half_len_base + (is_occ ? kLonSafetyMarginOcc : lon_margin);
+    const double ego_w_half =
+        half_wid_base + (is_occ ? kLatSafetyMarginOcc : lat_margin);
+
+    // OCC obstacles are static: take the world-fixed perception polygon once.
+    // It is already convex and CCW-ordered, so hull only as a non-convex
+    // fallback (keeps the convex-only Minkowski from getting a bad input).
+    std::vector<PolyPoint> occ_hull;
+    if (is_occ) {
+      pnc::Polygon2d poly = obs.obstacle_ptr->polygon();
+      if (poly.num_of_corners() >= 3 &&
+          (poly.is_convex() || poly.ComputeConvexHull())) {
+        for (const auto& c : poly.corners()) {
+          occ_hull.emplace_back(c.x(), c.y());
+        }
+      }
+    }
+    const bool use_hull = occ_hull.size() >= 3;
+    // obs.a / obs.b are half-length / half-width of the (already enlarged)
+    // obstacle bounding box computed in GenerateObstacleEllipse[Platoon].
+    const double obs_l_half = obs.a;
+    const double obs_w_half = obs.b;
+    if (!use_hull && (obs_l_half < 1e-6 || obs_w_half < 1e-6)) {
+      continue;
+    }
+
+    for (int i = 0; i <= horizon_; ++i) {
+      const std::vector<PolyPoint> ego = BuildReflectedEgoFootprint(
+          X_ref[i](2), ego_l_half, ego_w_half, center_offset);
+      if (use_hull) {
+        obs.collision_polys[i] = MinkowskiSumConvex(occ_hull, ego);
+      } else {
+        const std::vector<PolyPoint> obs_corners = BuildBoxCorners(
+            obs.prediction[i](0), obs.prediction[i](1), obs.prediction[i](2),
+            obs_l_half, obs_w_half);
+        obs.collision_polys[i] = MinkowskiSumConvex(obs_corners, ego);
+      }
+    }
+  }
+}
+
+bool ConstraintProjection::ProjectObstaclesPolygon(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
+    AdmmData* const admm_data) {
+  // Road-frame tangent/normal per step (same convention as the legacy path).
+  Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1);
+  for (int i = 0; i <= horizon_; ++i) {
+    const double theta = X_ref[i](2);
+    tx_ref(0, i) = std::cos(theta);
+    ty_ref(0, i) = std::sin(theta);
+  }
+
+  const double truck_w_half =
+      0.5 * truck_config_.tractor_config().width() + SpeedDependentLatMargin(X_ref[0](3));
+
+  // Per-step per-direction extreme shift scalars along n_curr (extrema, not
+  // accumulation, so N co-located same-side obstacles == one obstacle).
+  std::vector<double> t_pos_max(horizon_ + 1, 0.0);
+  std::vector<double> t_neg_min(horizon_ + 1, 0.0);
+  std::vector<Position> n_curr_arr(horizon_ + 1, Position::Zero());
+
+  for (const auto& obs : obstacle_ellipses_) {
+    if (obs.obstacle_ptr == nullptr ||
+        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1) {
+      continue;
+    }
+    // Decide (and cache) which side to evade this obstacle. truck_w_half is used
+    // only for the road-boundary feasibility check inside, matching legacy.
+    DetermineObstaclePassDirection(reference_line_info, obs, X_ref, tx_ref,
+                                   ty_ref, truck_w_half);
+    auto dir_it = target_directions_.find(obs.obstacle_ptr->id());
+    if (dir_it == target_directions_.end()) {
+      continue;
+    }
+    const double direction_sign = (dir_it->second > 0) ? 1.0 : -1.0;
+
+    for (int i = 0; i <= horizon_; ++i) {
+      const ConvexCollisionPoly& poly = obs.collision_polys[i];
+      if (!poly.valid) {
+        continue;
+      }
+      const Position& p = X_targets[i];
+      if (!poly.Contains(p)) {
+        continue;  // ego centroid not inside collision polygon => no conflict
+      }
+
+      // Road normal at step i (fallback to obstacle-heading normal if degenerate).
+      Position n_curr(-ty_ref(0, i), tx_ref(0, i));
+      if (n_curr.norm() < 1e-3) {
+        const double ot = obs.prediction[i](2);
+        n_curr << -std::sin(ot), std::cos(ot);
+      }
+      n_curr.normalize();
+
+      // Ray from centroid along the chosen evade direction to the boundary.
+      const Position ray = direction_sign * n_curr;
+      const double t_exit = poly.RayExitDistance(p, ray);
+      if (t_exit <= 0.0) {
+        continue;
+      }
+      const double t_selected = direction_sign * t_exit;
+
+      if (n_curr_arr[i].norm() < 1e-6) {
+        n_curr_arr[i] = n_curr;
+      }
+      if (direction_sign > 0) {
+        t_pos_max[i] = std::max(t_pos_max[i], t_selected);
+      } else {
+        t_neg_min[i] = std::min(t_neg_min[i], t_selected);
+      }
+    }
+  }
+
+  for (int i = 0; i <= horizon_; ++i) {
+    const double t_total = t_pos_max[i] + t_neg_min[i];
+    const Position new_pos = X_targets[i] + t_total * n_curr_arr[i];
+    admm_data->z_x[i](0) = new_pos(0);
+    admm_data->z_x[i](1) = new_pos(1);
+  }
+  return true;
 }
 
 }  // namespace planning

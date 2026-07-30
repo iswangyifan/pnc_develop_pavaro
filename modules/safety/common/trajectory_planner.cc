@@ -1,6 +1,5 @@
 #include "common/trajectory_planner.h"
 
-#include "common/lookup_table_1d.h"
 #include "common/logger.h"
 #include "common/math/math_utils.h"
 
@@ -10,11 +9,15 @@ namespace safety {
 TrajectoryPlanner::TrajectoryPlanner(double max_offset_with_boundary,
                                      double max_offset_no_boundary,
                                      double duration_base,
-                                     double duration_speed_factor)
+                                     double duration_speed_factor,
+                                     std::vector<double> duration_speed_bp,
+                                     std::vector<double> duration_values)
     : max_offset_with_boundary_(max_offset_with_boundary),
       max_offset_no_boundary_(max_offset_no_boundary),
       duration_base_(duration_base),
       duration_speed_factor_(duration_speed_factor),
+      duration_speed_bp_(std::move(duration_speed_bp)),
+      duration_values_(std::move(duration_values)),
       duration_(1.0),
       target_offset_(0.0),
       trajectory_valid_(false) {
@@ -49,13 +52,28 @@ TrajectoryPlanner::Coefficients TrajectoryPlanner::ComputeCoefficients(
 }
 
 double TrajectoryPlanner::ComputeDuration(double v_kph) const {
-  const LookupTable1D::Points duration_control_points = {
-      {20.0, 1.5}, {40.0, 1.25}, {60.0, 1.19},
-      {80.0, 1.2}, {100.0, 1.2}, {120.0, 1.1}};
-  const LookupTable1D duration_lut(duration_control_points,
-                                   LookupTable1D::ExtrapolationMode::kClamp);
-
-  double T = duration_lut.Lookup(v_kph);
+  double T = 1.2;
+  if (!duration_speed_bp_.empty() && duration_speed_bp_.size() == duration_values_.size()) {
+    // Use config-supplied LUT via linear interpolation.
+    if (v_kph <= duration_speed_bp_.front()) {
+      T = duration_values_.front();
+    } else if (v_kph >= duration_speed_bp_.back()) {
+      T = duration_values_.back();
+    } else {
+      for (size_t i = 0; i + 1 < duration_speed_bp_.size(); ++i) {
+        if (v_kph >= duration_speed_bp_[i] && v_kph <= duration_speed_bp_[i + 1]) {
+          const double ratio = (v_kph - duration_speed_bp_[i]) /
+              (duration_speed_bp_[i + 1] - duration_speed_bp_[i]);
+          T = duration_values_[i] +
+              ratio * (duration_values_[i + 1] - duration_values_[i]);
+          break;
+        }
+      }
+    }
+  } else {
+    // Fallback: use linear formula when no LUT configured.
+    T = duration_base_ - duration_speed_factor_ * v_kph;
+  }
   T = pnc::Clamp(T, 0.6, 1.5);
   return T;
 }
@@ -63,12 +81,10 @@ double TrajectoryPlanner::ComputeDuration(double v_kph) const {
 double TrajectoryPlanner::LimitOffset(double desired, bool boundary_valid,
                                       double max_left_allowed,
                                       double max_right_allowed) const {
-  double max_offset =
-      boundary_valid ? max_offset_with_boundary_ : max_offset_no_boundary_;
-
-  double left_limit = (max_left_allowed > 0.0) ? max_left_allowed : max_offset;
+  double left_limit =
+      boundary_valid ? max_left_allowed : max_offset_no_boundary_;
   double right_limit =
-      (max_right_allowed > 0.0) ? max_right_allowed : max_offset;
+      boundary_valid ? max_right_allowed : max_offset_no_boundary_;
 
   if (desired > 0.0) {
     return pnc::Clamp(desired, 0.0, left_limit);
@@ -86,19 +102,32 @@ bool TrajectoryPlanner::GenerateTrajectory(double y0, double vy0, double ay0,
   target_offset_ = LimitOffset(desired_d, boundary_valid, max_left_allowed,
                                max_right_allowed);
   if (std::abs(target_offset_) < 1e-4) {
-    AINFO << "target_offset_: " << target_offset_;
-
-    // trajectory_valid_ = false;
-    // return false;
+    // The desired avoidance side is blocked by a boundary (e.g. double-yellow
+    // line).  We do NOT try the opposite side because the obstacle is on that
+    // side and the trajectory planner has no knowledge of obstacle risk.
+    // Instead, generate a short-duration zero-offset hold trajectory so the
+    // controller can maintain position while the state machine transitions
+    // out of ACTIVE.
+    AWARN << "trajectory target_offset clamped to zero by boundary: "
+          << "desired=" << desired_d
+          << " boundary_valid=" << boundary_valid
+          << " max_left=" << max_left_allowed
+          << " max_right=" << max_right_allowed
+          << " — generating zero-offset hold trajectory as fallback";
+    target_offset_ = 0.0;
+    duration_ = std::max(0.3, ComputeDuration(v_kph) * 0.3);
+    coeffs_.fill(0.0);
+    trajectory_valid_ = true;
+    return true;
   }
 
   duration_ = ComputeDuration(v_kph);
   AINFO << "v_kph: "  << v_kph;
   
   if (duration_ <= 0.0) {
-    AINFO << "111111111111";
-    // trajectory_valid_ = false;
-    // return false;
+    AERROR << "trajectory duration invalid: " << duration_;
+    trajectory_valid_ = false;
+    return false;
   }
 
   double yT = target_offset_;

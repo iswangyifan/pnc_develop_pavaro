@@ -62,7 +62,7 @@ bool EaesController::Process(const LocalView& local_view,
     return false;
   }
 
-  ConvertLocalViewToAESContext();
+  ConvertLocalViewToAESContext(lon_safety_output);
 
   int eaes_switch = GetEAESSwitch();
   bool fault_flg = GetFaultFlag();
@@ -89,8 +89,17 @@ bool EaesController::Process(const LocalView& local_view,
       return false;
     }
   }
+  if (local_view_.control_command &&
+      local_view_.control_command->has_debug() &&
+      local_view_.control_command->debug().has_lateral_debug()) {
+    state_.steering_offset_deg = static_cast<float>(
+        local_view_.control_command->debug().lateral_debug().steering_offset());
+  } else {
+    state_.steering_offset_deg = 0.0f;  // 或保持上次值
+    AWARN << "control_command debug not available, steering_offset set to 0";
+  }
 
-  EaesController::Display(lon_safety_output);
+  EaesController::Display();
 
   algorithm_.Run(inhibit_flg, fault_flg, host_, lanes_, objects_, state_,
                  plan_, aes_output, lon_safety_output, safety, task_period_s_);
@@ -128,7 +137,7 @@ bool EaesController::Process(const LocalView& local_view,
 
 // Convert the perception/localization/chassis data in LocalView to the AES
 // internal data structure.
-void EaesController::ConvertLocalViewToAESContext() {
+void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_safety_output) {
   // ========== 1. Host vehicle status ==========
   auto loc = local_view_.localization;
   auto chassis = local_view_.chassis_info;
@@ -456,13 +465,13 @@ void EaesController::ConvertLocalViewToAESContext() {
 
             // Reasonableness checks
             bool valid_edge = true;
-            if (lanes_.next_left.Valid) {
-              if (a0 <= lanes_.next_left.A0) {  // Road edge is not left enough
-                valid_edge = false;
-                AWARN << "Left edge is not far enough left: edge_A0=" << a0
-                      << ", next_left_A0=" << lanes_.next_left.A0;
-              }
-            }
+            // if (lanes_.next_left.Valid) {
+            //   if (a0 <= lanes_.next_left.A0) {  // Road edge is not left enough
+            //     valid_edge = false;
+            //     AWARN << "Left edge is not far enough left: edge_A0=" << a0
+            //           << ", next_left_A0=" << lanes_.next_left.A0;
+            //   }
+            // }
             if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f && a3 == 0.0f) ||
                 (fabsf(a0) > 15.0f)) {
               valid_edge = false;
@@ -555,13 +564,13 @@ void EaesController::ConvertLocalViewToAESContext() {
 
             // Reasonableness checks
             bool valid_edge = true;
-            if (lanes_.next_right.Valid) {
-              if (a0 >= lanes_.next_right.A0) {  // Right edge should be more negative
-                valid_edge = false;
-                AWARN << "Right edge is not far enough right: edge_A0=" << a0
-                      << ", next_right_A0=" << lanes_.next_right.A0;
-              }
-            }
+            // if (lanes_.next_right.Valid) {
+            //   if (a0 >= lanes_.next_right.A0) {  // Right edge should be more negative
+            //     valid_edge = false;
+            //     AWARN << "Right edge is not far enough right: edge_A0=" << a0
+            //           << ", next_right_A0=" << lanes_.next_right.A0;
+            //   }
+            // }
             if ((a0 == 0.0f && a1 == 0.0f && a2 == 0.0f && a3 == 0.0f) ||
                 (fabsf(a0) > 15.0f)) {
               valid_edge = false;
@@ -615,264 +624,311 @@ void EaesController::ConvertLocalViewToAESContext() {
     AINFO << "related obstacles is empty.";
     return;
   }
-  int cnt_related = 0;
-  for (const auto& obs_related : obs_list_related) {
-    if (cnt_related >= 1) break;
-      AES_ObjElement_T& obj = objects_.fusion[0];
-      obj.ID = static_cast<uint8_t>(cnt_related + 1);
-      obj.ID_Orgn = obs_related.id();
-      obj.Conf = 100;
-      obj.Type = EaesController::MapTargetType(obs_related.type(), obs_related.sub_type());
-      obj.Age = 3.0f;
-      obj.Length = static_cast<float>(obs_related.length());
-      obj.Width  = static_cast<float>(obs_related.width());
-      obj.Angle  = static_cast<float>(obs_related.heading());
-      float cx = static_cast<float>(obs_related.position().x() - FLAGS_aes_lon_distance_buffer_for_test);
-      float cy = static_cast<float>(obs_related.position().y() + FLAGS_aes_lat_distance_buffer_for_test);
-      obj.PosnX = cx + obj.Length * 0.5f * cosf(obj.Angle);
-      obj.PosnY = cy + obj.Length * 0.5f * sinf(obj.Angle);
-      float vx_abs = static_cast<float>(obs_related.velocity().x());
-      float vy_abs = static_cast<float>(obs_related.velocity().y());
-      obj.VelX_Abs_mps = vx_abs;
-      obj.VelY_Abs_mps = vy_abs;
-      obj.AccelX_Abs_mps2 = static_cast<float>(obs_related.acceleration().x());
-      obj.AccelY_Abs_mps2 = static_cast<float>(obs_related.acceleration().y());
+  const int num_obs = std::min(static_cast<int>(obs_list_related.size()), 6);
+  // Find the most collision-risk target: minimum TTC with predicted lateral
+  // distance within the lane width range.
+  int related_cnt = 0;
+  {
+    constexpr float kDefaultTtc = 25.5f;
+    constexpr float kMaxPredLatDist = 2.0f;   // Maximum predicted lateral distance (m)
+    constexpr float kMaxPredTime = 5.0f;      // Max prediction horizon cap (s)
+    constexpr float kTtcEpsilon = 0.01f;       // TTC tie threshold (s)
+    constexpr float kMinRelVel = 0.1f;        // Minimum relative velocity for valid TTC (m/s)
+
+    // Pre-compute TTC, distance, and lateral validity for all 6 candidates
+    float ttc_vals[6] = {kDefaultTtc, kDefaultTtc, kDefaultTtc,
+                         kDefaultTtc, kDefaultTtc, kDefaultTtc};
+    float dist_vals[6] = {100.0f, 100.0f, 100.0f, 100.0f, 100.0f, 100.0f};
+    bool lat_ok[6] = {false, false, false, false, false, false};
+    bool has_valid_ttc = false;
+
+    for (int i = 0; i < num_obs; ++i) {
+      const auto& obs = obs_list_related[i];
+      if (obs.type() == deepway::pnc::PerceptionObstacle::UNKNOWN) {
+        continue;
+      }
+      dist_vals[i] = static_cast<float>(obs.position().x());
+      if (dist_vals[i] <= 0.5f) dist_vals[i] = 100.0f;
+
+      float vx_abs = static_cast<float>(obs.velocity().x());
+      float vy_abs = static_cast<float>(obs.velocity().y());
       float dvx = vx_abs - static_cast<float>(ego_vx);
       float dvy = vy_abs - static_cast<float>(ego_vy);
-      obj.VelX_Rel_mps = dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
-      obj.VelY_Rel_mps = -dvx * static_cast<float>(sin_h) + dvy * static_cast<float>(cos_h);
-      float dax = obj.AccelX_Abs_mps2 - static_cast<float>(ego_ax);
-      float day = obj.AccelY_Abs_mps2 - static_cast<float>(ego_ay);
-      obj.AccelX_Rel_mps2 = dax * static_cast<float>(cos_h) + day * static_cast<float>(sin_h);
-      obj.Jerk_mps3 = 0.0f;
-      float abs_speed = sqrtf(vx_abs * vx_abs + vy_abs * vy_abs);
-      obj.MotionState = (abs_speed < kStationarySpeedThresh) 
-                      ? AES_MotionState::kStationary : AES_MotionState::kMoving;
-      float target_proj_on_ego = vx_abs * static_cast<float>(cos_h) + vy_abs * static_cast<float>(sin_h);
-      bool same_direction = (target_proj_on_ego > kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
-      bool oncoming = (target_proj_on_ego < -kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
-      bool stationary = (abs_speed < kStationarySpeedThresh);
-      float half_ego_width = static_cast<float>(host_.width_m * 0.5);
-      float half_obj_width = obj.Width * 0.5f;
-      bool in_ego_lane = fabsf(obj.PosnY) < (half_ego_width + half_obj_width);
-      bool in_adjacent_lane = !in_ego_lane && (fabsf(obj.PosnY) < (kHalfLaneWidth + half_obj_width * 2.0f));
-      bool cutting_in = false;
-      if (!stationary && in_adjacent_lane) {
-          if ((obj.PosnY > 0 && obj.VelY_Rel_mps < -0.2f) ||
-              (obj.PosnY < 0 && obj.VelY_Rel_mps > 0.2f)) { 
-              cutting_in = true;
-          }
+      float rel_vel_x = dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
+
+      if (rel_vel_x < -kMinRelVel && dist_vals[i] > 0.0f) {
+        ttc_vals[i] = dist_vals[i] / (-rel_vel_x);
+        ttc_vals[i] = std::min(ttc_vals[i], kDefaultTtc);
+        if (ttc_vals[i] < kDefaultTtc) has_valid_ttc = true;
       }
-      if (stationary) {
-          obj.SceneType = AES_SceneType::kStationary;
-      } else if (cutting_in) {
-          obj.SceneType = AES_SceneType::kCutInOut;
-      } else if (oncoming) {
-          obj.SceneType = AES_SceneType::kOncoming;
-      } else if (same_direction) {
-          obj.SceneType = AES_SceneType::kSameDirection;
-      } else if (!stationary && fabsf(obj.VelY_Rel_mps) > 1.0f && !in_ego_lane) {
-          obj.SceneType = AES_SceneType::kCross;
+        float lat_pos = static_cast<float>(obs.position().y());
+        float rel_vel_y = -dvx * static_cast<float>(sin_h) + dvy * static_cast<float>(cos_h);
+        float pred_time = std::min(ttc_vals[i], kMaxPredTime);
+        float pred_lat_dist = fabsf(lat_pos + rel_vel_y * pred_time);
+        lat_ok[i] = (pred_lat_dist < kMaxPredLatDist);
+    }
+
+    // Phase 1 — TTC valid: pick minimum TTC (most urgent)
+    // Phase 2 — All TTC default: pick minimum distance (closest)
+    // Tie-breaking: lower index = higher priority (Vehicle > VRU > FTCB)
+    float min_ttc = kDefaultTtc;
+    float min_rel_dist = 100.0f;
+    int best_idx = 0;
+
+    for (int i = 0; i < num_obs; ++i) {
+      if (!lat_ok[i]) continue;
+
+      bool better = false;
+      if (has_valid_ttc) {
+        // Phase 1: TTC priority
+        better = (ttc_vals[i] < min_ttc - kTtcEpsilon) ||
+                 (fabsf(ttc_vals[i] - min_ttc) <= kTtcEpsilon && dist_vals[i] < min_rel_dist);
       } else {
-          obj.SceneType = AES_SceneType::kUnknown;
+        // Phase 2: Distance priority
+        better = (dist_vals[i] < min_rel_dist);
       }
-      float rear  = obj.Length * 0.5f;
-      float front = obj.Length * 0.5f;
-      float half_w = obj.Width * 0.5f;
-      float corners[4][2] = {
-          { -rear,  half_w },  // rl
-          {  front, half_w },  // fl
-          {  front, -half_w }, // fr
-          { -rear,  -half_w }  // rr
-      };
-      float cos_obj = cosf(obj.Angle);
-      float sin_obj = sinf(obj.Angle);
-      float min_x = 1e9f, max_x = -1e9f;
-      float min_y = 1e9f, max_y = -1e9f;
-      for (auto& c : corners) {
-          float rx = c[0] * cos_obj - c[1] * sin_obj;
-          float ry = c[0] * sin_obj + c[1] * cos_obj;
-          float gx = rx + obj.PosnX;
-          float gy = ry + obj.PosnY;
-          if (gx < min_x) min_x = gx;
-          if (gx > max_x) max_x = gx;
-          if (gy < min_y) min_y = gy;
-          if (gy > max_y) max_y = gy;
-      }
-      obj.Box_LeftBottom_LongDist = min_x;
-      obj.Box_LeftBottom_LatDist  = max_y;
-      obj.Box_RightTop_LongDist   = max_x;
-      obj.Box_RightTop_LatDist    = min_y;
-      obj.Xolc = 30.0f;
-      obj.TTC  = 25.5f;
-      obj.TaFailCheck = 0;
-    ++cnt_related;
-  }
 
-  const auto& obs_list =
-      local_view_.prediction_obstacles->prediction_obstacle();
-  int cnt = 1;
-  if (obs_list.empty()) {
-    AINFO << "prediction obstacles is empty.";
-    return;
+      if (better) {
+        min_ttc = ttc_vals[i];
+        min_rel_dist = dist_vals[i];
+        best_idx = i;
+      }
+    }
+
+    related_cnt = best_idx;
+    int best_id = obs_list_related[best_idx].id();
+    AINFO << "AES select target: idx=" << best_idx << ", id=" << best_id
+          << ", ttc_vals=["
+          << ttc_vals[0] << "," << ttc_vals[1] << "," << ttc_vals[2] << ","
+          << ttc_vals[3] << "," << ttc_vals[4] << "," << ttc_vals[5] << "]"
+          << ", dist_vals=["
+          << dist_vals[0] << "," << dist_vals[1] << "," << dist_vals[2] << ","
+          << dist_vals[3] << "," << dist_vals[4] << "," << dist_vals[5] << "]";
   }
-  // Pre-compute the velocity and acceleration vectors of the ego vehicle in the world coordinate system
-  for (const auto& pred_obs : obs_list) {
-    if (cnt >= MAX_OBJ_NUM) break;
-    AES_ObjElement_T& obj = objects_.fusion[cnt];
-    const auto& obs = pred_obs.perception_obstacle();
-    // ---------- 1. Basic information ----------
-    obj.ID = static_cast<uint8_t>(cnt + 1);
-    obj.ID_Orgn = obs.id();
+  {
+    if (FLAGS_aes_active_trigger_from_aeb && FLAGS_enable_lon_safety){
+      float aeb_target_id = static_cast<float>(lon_safety_output.safety_control_debug().aeb_target_obstacle_id());
+      for (int i = 0; i < static_cast<int>(obs_list_related.size()); ++i) {
+        if (static_cast<float>(obs_list_related[i].id()) == aeb_target_id) {
+          related_cnt = i;
+          break;
+        }
+      }
+      AINFO << "AEB select target: idx=" << related_cnt 
+            << ", obstacle_id=" << static_cast<float>(lon_safety_output.safety_control_debug().aeb_target_obstacle_id());
+    }
+  }
+  {
+    const auto& obs_related = obs_list_related[related_cnt];
+    AES_ObjElement_T& obj = objects_.fusion[0];
+    obj.Num = 1;
+    obj.ID = obs_related.id();
     obj.Conf = 100;
-    obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
-    // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
     obj.Age = 3.0f;
-    // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-
-    // ---------- 2. Position (directly use the relative coordinates of the ego
-    // vehicle's rear axle given by perception) ---------- Explanation:
-    // position.x is the longitudinal distance from the ego vehicle's rear axle
-    // center to the target's rear axle center (positive forward), position.y is
-    // the lateral distance (positive to the left)
-
-    obj.PosnX = static_cast<float>(obs.position().x());
-    obj.PosnY = static_cast<float>(obs.position().y());
-
-    // ---------- 3. Dimensions and heading ----------
-    obj.Length = static_cast<float>(obs.length());
-    obj.Width = static_cast<float>(obs.width());
-    obj.Angle = static_cast<float>(obs.heading());  // Target heading 
-                                                    // in the ego vehicle's coordinate system;
-
-    // ---------- 4. Absolute motion information (world coordinate system)
-    float vx_abs = static_cast<float>(obs.velocity().x());
-    float vy_abs = static_cast<float>(obs.velocity().y());
+    obj.Type = EaesController::MapTargetType(obs_related.type(), obs_related.sub_type());
+    obj.Length = static_cast<float>(obs_related.length());
+    obj.Width  = static_cast<float>(obs_related.width());
+    obj.Angle  = static_cast<float>(obs_related.heading());
+    float cx = static_cast<float>(obs_related.position().x() - FLAGS_aes_lon_distance_buffer_for_test);
+    float cy = static_cast<float>(obs_related.position().y() + FLAGS_aes_lat_distance_buffer_for_test);
+    obj.PosnX = cx + obj.Length * 0.5f * cosf(obj.Angle);
+    obj.PosnY = cy + obj.Length * 0.5f * sinf(obj.Angle);
+    float vx_abs = static_cast<float>(obs_related.velocity().x());
+    float vy_abs = static_cast<float>(obs_related.velocity().y());
     obj.VelX_Abs_mps = vx_abs;
     obj.VelY_Abs_mps = vy_abs;
-    obj.AccelX_Abs_mps2 = static_cast<float>(obs.acceleration().x());
-    obj.AccelY_Abs_mps2 = static_cast<float>(obs.acceleration().y());
-
-    // ---------- 5. Relative motion information (rotated to the ego vehicle's coordinate system)
-    //  ---------- World velocity difference
+    obj.AccelX_Abs_mps2 = static_cast<float>(obs_related.acceleration().x());
+    obj.AccelY_Abs_mps2 = static_cast<float>(obs_related.acceleration().y());
     float dvx = vx_abs - static_cast<float>(ego_vx);
     float dvy = vy_abs - static_cast<float>(ego_vy);
-    // Rotate to ego vehicle coordinate system (heading angle H, world->ego
-    // rotation matrix: [cosH sinH; -sinH cosH])
-    obj.VelX_Rel_mps =
-        dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
-    obj.VelY_Rel_mps =
-        -dvx * static_cast<float>(sin_h) + dvy * static_cast<float>(cos_h);
-
-    // Relative acceleration is treated similarly.
+    obj.VelX_Rel_mps = dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
+    obj.VelY_Rel_mps = -dvx * static_cast<float>(sin_h) + dvy * static_cast<float>(cos_h);
     float dax = obj.AccelX_Abs_mps2 - static_cast<float>(ego_ax);
     float day = obj.AccelY_Abs_mps2 - static_cast<float>(ego_ay);
-    obj.AccelX_Rel_mps2 =
-        dax * static_cast<float>(cos_h) + day * static_cast<float>(sin_h);
-    // Lateral relative acceleration is not stored for now; the structure can be
-    // extended if needed.
-    obj.Jerk_mps3 = 0.0f;  // Not computed in this example, can be calculated
-                           // using finite difference of acceleration if needed.
-
-    // ---------- 6. Motion state ----------
+    obj.AccelX_Rel_mps2 = dax * static_cast<float>(cos_h) + day * static_cast<float>(sin_h);
+    obj.Jerk_mps3 = 0.0f;
     float abs_speed = sqrtf(vx_abs * vx_abs + vy_abs * vy_abs);
-    obj.MotionState = (abs_speed < kStationarySpeedThresh)
-                          ? AES_MotionState::kStationary
-                          : AES_MotionState::kMoving;
-
-    // ---------- 7. Scene type judgment ----------
-    // Calculate the projection of the target's absolute speed on the ego
-    // vehicle's heading
-    float target_proj_on_ego =
-        vx_abs * static_cast<float>(cos_h) + vy_abs * static_cast<float>(sin_h);
-    bool same_direction = (target_proj_on_ego > kSameDirSpeedThresh) &&
-                          (host_.speed_mps > kStationarySpeedThresh);
-    bool oncoming = (target_proj_on_ego < -kSameDirSpeedThresh) &&
-                    (host_.speed_mps > kStationarySpeedThresh);
+    obj.MotionState = (abs_speed < kStationarySpeedThresh) 
+                    ? AES_MotionState::kStationary : AES_MotionState::kMoving;
+    float target_proj_on_ego = vx_abs * static_cast<float>(cos_h) + vy_abs * static_cast<float>(sin_h);
+    bool same_direction = (target_proj_on_ego > kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
+    bool oncoming = (target_proj_on_ego < -kSameDirSpeedThresh) && (host_.speed_mps > kStationarySpeedThresh);
     bool stationary = (abs_speed < kStationarySpeedThresh);
-
-    // Check if the target is within the current lane (considering the ego
-    // vehicle's width and the target's half width)
     float half_ego_width = static_cast<float>(host_.width_m * 0.5);
     float half_obj_width = obj.Width * 0.5f;
     bool in_ego_lane = fabsf(obj.PosnY) < (half_ego_width + half_obj_width);
-    bool in_adjacent_lane =
-        !in_ego_lane &&
-        (fabsf(obj.PosnY) < (kHalfLaneWidth + half_obj_width * 2.0f));
+    bool in_adjacent_lane = !in_ego_lane && (fabsf(obj.PosnY) < (kHalfLaneWidth + half_obj_width * 2.0f));
     bool cutting_in = false;
     if (!stationary && in_adjacent_lane) {
-      // Simple judgment: the target's lateral velocity points toward the ego
-      // vehicle's lane center
-      if ((obj.PosnY > 0 &&
-           obj.VelY_Rel_mps < -0.2f) ||  // Target on the left, moving right
-          (obj.PosnY < 0 &&
-           obj.VelY_Rel_mps > 0.2f)) {  // Target on the right, moving left
-        cutting_in = true;
-      }
+        if ((obj.PosnY > 0 && obj.VelY_Rel_mps < -0.2f) ||
+            (obj.PosnY < 0 && obj.VelY_Rel_mps > 0.2f)) { 
+            cutting_in = true;
+        }
     }
-
     if (stationary) {
-      obj.SceneType = AES_SceneType::kStationary;
+        obj.SceneType = AES_SceneType::kStationary;
     } else if (cutting_in) {
-      obj.SceneType = AES_SceneType::kCutInOut;
+        obj.SceneType = AES_SceneType::kCutInOut;
     } else if (oncoming) {
-      obj.SceneType = AES_SceneType::kOncoming;
+        obj.SceneType = AES_SceneType::kOncoming;
     } else if (same_direction) {
-      obj.SceneType = AES_SceneType::kSameDirection;
+        obj.SceneType = AES_SceneType::kSameDirection;
     } else if (!stationary && fabsf(obj.VelY_Rel_mps) > 1.0f && !in_ego_lane) {
-      // Large lateral speed and not in the current lane, possibly a lateral
-      // crossing
-      obj.SceneType = AES_SceneType::kCross;
+        obj.SceneType = AES_SceneType::kCross;
     } else {
-      obj.SceneType = AES_SceneType::kUnknown;
+        obj.SceneType = AES_SceneType::kUnknown;
     }
-
-    // ---------- 8. Bounding box (axis-aligned rectangle, considering the
-    // target's heading) ---------- Assume the target position is at the rear
-    // axle center, with rear = Length/2 and front = Length/2 (If perception
-    // provides a more accurate rear axle position, this can be adjusted)
-    float rear = obj.Length * 0.5f;
+    float rear  = obj.Length * 0.5f;
     float front = obj.Length * 0.5f;
     float half_w = obj.Width * 0.5f;
-
-    // Target local coordinate system four corner points (origin at rear axle
-    // center, x forward, y left)
     float corners[4][2] = {
-        {-rear, half_w},   // Left rear
-        {front, half_w},   // Left front
-        {front, -half_w},  // Right front
-        {-rear, -half_w}   // Right rear
+        { -rear,  half_w },  // rl
+        {  front, half_w },  // fl
+        {  front, -half_w }, // fr
+        { -rear,  -half_w }  // rr
     };
-
     float cos_obj = cosf(obj.Angle);
     float sin_obj = sinf(obj.Angle);
     float min_x = 1e9f, max_x = -1e9f;
     float min_y = 1e9f, max_y = -1e9f;
     for (auto& c : corners) {
-      // Rotation
-      float rx = c[0] * cos_obj - c[1] * sin_obj;
-      float ry = c[0] * sin_obj + c[1] * cos_obj;
-      // Translation to the ego vehicle's coordinate system
-      float gx = rx + obj.PosnX;
-      float gy = ry + obj.PosnY;
-      if (gx < min_x) min_x = gx;
-      if (gx > max_x) max_x = gx;
-      if (gy < min_y) min_y = gy;
-      if (gy > max_y) max_y = gy;
+        float rx = c[0] * cos_obj - c[1] * sin_obj;
+        float ry = c[0] * sin_obj + c[1] * cos_obj;
+        float gx = rx + obj.PosnX;
+        float gy = ry + obj.PosnY;
+        if (gx < min_x) min_x = gx;
+        if (gx > max_x) max_x = gx;
+        if (gy < min_y) min_y = gy;
+        if (gy > max_y) max_y = gy;
     }
-    // Left bottom corner: minimum longitudinal, maximum lateral
     obj.Box_LeftBottom_LongDist = min_x;
-    obj.Box_LeftBottom_LatDist = max_y;
-    // Right top corner: maximum longitudinal, minimum lateral
-    obj.Box_RightTop_LongDist = max_x;
-    obj.Box_RightTop_LatDist = min_y;
-
-    // ---------- 9. Risk assessment fields ----------
+    obj.Box_LeftBottom_LatDist  = max_y;
+    obj.Box_RightTop_LongDist   = max_x;
+    obj.Box_RightTop_LatDist    = min_y;
     obj.Xolc = 30.0f;
-    obj.TTC = 25.5f;
+    obj.TTC  = 25.5f;
     obj.TaFailCheck = 0;
+  }
+  {
+    const auto& obs_list =
+        local_view_.prediction_obstacles->prediction_obstacle();
+    if (obs_list.empty()) {
+      AINFO << "prediction obstacles is empty.";
+      return;
+    }
+    const int num_pred_obs = std::min(static_cast<int>(obs_list.size()),
+                                      MAX_OBJ_NUM - 1);
+    int cnt = 1;
+    for (const auto& pred_obs : obs_list) {
+      if (cnt > num_pred_obs) break;
+      AES_ObjElement_T& obj = objects_.fusion[cnt];
+      const auto& obs = pred_obs.perception_obstacle();
+      // ---------- 1. Basic information ----------
+      obj.Num = static_cast<uint8_t>(cnt + 1);
+      obj.ID = obs.id();
+      // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+      obj.Conf = 100;
+      obj.Age = 3.0f;
+      // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
+      obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
+      obj.PosnX = static_cast<float>(obs.position().x());
+      obj.PosnY = static_cast<float>(obs.position().y());
+      obj.Length = static_cast<float>(obs.length());
+      obj.Width = static_cast<float>(obs.width());
+      obj.Angle = static_cast<float>(obs.heading());
+      float vx_abs = static_cast<float>(obs.velocity().x());
+      float vy_abs = static_cast<float>(obs.velocity().y());
+      obj.VelX_Abs_mps = vx_abs;
+      obj.VelY_Abs_mps = vy_abs;
+      obj.AccelX_Abs_mps2 = static_cast<float>(obs.acceleration().x());
+      obj.AccelY_Abs_mps2 = static_cast<float>(obs.acceleration().y());
+      float dvx = vx_abs - static_cast<float>(ego_vx);
+      float dvy = vy_abs - static_cast<float>(ego_vy);
+      obj.VelX_Rel_mps =
+          dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
+      obj.VelY_Rel_mps =
+          -dvx * static_cast<float>(sin_h) + dvy * static_cast<float>(cos_h);
+      float dax = obj.AccelX_Abs_mps2 - static_cast<float>(ego_ax);
+      float day = obj.AccelY_Abs_mps2 - static_cast<float>(ego_ay);
+      obj.AccelX_Rel_mps2 =
+          dax * static_cast<float>(cos_h) + day * static_cast<float>(sin_h);
+      obj.Jerk_mps3 = 0.0f;
+      float abs_speed = sqrtf(vx_abs * vx_abs + vy_abs * vy_abs);
+      obj.MotionState = (abs_speed < kStationarySpeedThresh)
+                            ? AES_MotionState::kStationary
+                            : AES_MotionState::kMoving;
+      float target_proj_on_ego =
+          vx_abs * static_cast<float>(cos_h) + vy_abs * static_cast<float>(sin_h);
+      bool same_direction = (target_proj_on_ego > kSameDirSpeedThresh) &&
+                            (host_.speed_mps > kStationarySpeedThresh);
+      bool oncoming = (target_proj_on_ego < -kSameDirSpeedThresh) &&
+                      (host_.speed_mps > kStationarySpeedThresh);
+      bool stationary = (abs_speed < kStationarySpeedThresh);
+      float half_ego_width = static_cast<float>(host_.width_m * 0.5);
+      float half_obj_width = obj.Width * 0.5f;
+      bool in_ego_lane = fabsf(obj.PosnY) < (half_ego_width + half_obj_width);
+      bool in_adjacent_lane =
+          !in_ego_lane &&
+          (fabsf(obj.PosnY) < (kHalfLaneWidth + half_obj_width * 2.0f));
+      bool cutting_in = false;
+      if (!stationary && in_adjacent_lane) {
+        if ((obj.PosnY > 0 && obj.VelY_Rel_mps < -0.2f) ||
+            (obj.PosnY < 0 && obj.VelY_Rel_mps > 0.2f)) {
+          cutting_in = true;
+        }
+      }
+      if (stationary) {
+        obj.SceneType = AES_SceneType::kStationary;
+      } else if (cutting_in) {
+        obj.SceneType = AES_SceneType::kCutInOut;
+      } else if (oncoming) {
+        obj.SceneType = AES_SceneType::kOncoming;
+      } else if (same_direction) {
+        obj.SceneType = AES_SceneType::kSameDirection;
+      } else if (!stationary && fabsf(obj.VelY_Rel_mps) > 1.0f && !in_ego_lane) {
+        obj.SceneType = AES_SceneType::kCross;
+      } else {
+        obj.SceneType = AES_SceneType::kUnknown;
+      }
+      float rear = obj.Length * 0.5f;
+      float front = obj.Length * 0.5f;
+      float half_w = obj.Width * 0.5f;
+      float corners[4][2] = {
+          {-rear, half_w},   // Left rear
+          {front, half_w},   // Left front
+          {front, -half_w},  // Right front
+          {-rear, -half_w}   // Right rear
+      };
 
-    ++cnt;
+      float cos_obj = cosf(obj.Angle);
+      float sin_obj = sinf(obj.Angle);
+      float min_x = 1e9f, max_x = -1e9f;
+      float min_y = 1e9f, max_y = -1e9f;
+      for (auto& c : corners) {
+        // Rotation
+        float rx = c[0] * cos_obj - c[1] * sin_obj;
+        float ry = c[0] * sin_obj + c[1] * cos_obj;
+        float gx = rx + obj.PosnX;
+        float gy = ry + obj.PosnY;
+        if (gx < min_x) min_x = gx;
+        if (gx > max_x) max_x = gx;
+        if (gy < min_y) min_y = gy;
+        if (gy > max_y) max_y = gy;
+      }
+      obj.Box_LeftBottom_LongDist = min_x;
+      obj.Box_LeftBottom_LatDist = max_y;
+      obj.Box_RightTop_LongDist = max_x;
+      obj.Box_RightTop_LatDist = min_y;
+      obj.Xolc = 30.0f;
+      obj.TTC = 25.5f;
+      obj.TaFailCheck = 0;
+      ++cnt;
+    }
+    // Reset unused fusion entries to avoid stale data from previous frames
+    for (int i = cnt; i < MAX_OBJ_NUM; ++i) {
+      std::memset(&objects_.fusion[i], 0, sizeof(AES_ObjElement_T));
+      objects_.fusion[i].Type = AES_TargetType::kUnknown;
+    }
   }
 }
 
@@ -1122,7 +1178,7 @@ bool EaesController::GetInhibitFlag(HostContext& host, const AES_Line_T& lanes,
     AINFO << "eAES speed_mps: " << host.speed_mps;
     return true;
   }
-  if (state.steering_returning_ && fabs(host.hand_torque_nm) > 2.1f) {
+  if ((state.steering_returning_ || state.bsa_steering_active_n_1) && fabs(host.hand_torque_nm) > 6.0f) {
     hand_torque_cnt ++;
     if (hand_torque_cnt > 3)hand_torque_cnt = 50;
   } else {
@@ -1261,7 +1317,7 @@ bool EaesController::GetFaultFlag() const { return false; }
 // Get eAES switch status:
 int EaesController::GetEAESSwitch() const { return 1; }
 
-void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
+void EaesController::Display() {
 
   AINFO << "eAES input summary: " 
          << "speed_mps=" << host_.speed_mps 
@@ -1277,6 +1333,7 @@ void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
          << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
          << ", wheelbase_m=" << host_.wheelbase_m
          << ", front_overhang_m=" << host_.front_overhang_m;
+  AINFO << "control: steering_offset_deg= " << state_.steering_offset_deg;
   AINFO << "eAES left lane: " << "valid=" << lanes_.left.Valid
          << ", ID=" << static_cast<int>(lanes_.left.ID)
          << ", source=" << static_cast<int>(lanes_.left.Source)
@@ -1346,7 +1403,6 @@ void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
   ADEBUG << "eAES fusion[0]: " 
          << "valid=" << (objects_.fusion[0].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[0].ID)
-         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[0].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[0].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[0].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[0].MotionState)
@@ -1369,7 +1425,6 @@ void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
   ADEBUG << "eAES fusion[1]: " 
          << "valid=" << (objects_.fusion[1].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[1].ID)
-         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[1].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[1].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[1].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[1].MotionState)
@@ -1392,7 +1447,6 @@ void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
   ADEBUG << "eAES fusion[2]: " 
          << "valid=" << (objects_.fusion[2].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[2].ID)
-         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[2].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[2].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[2].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[2].MotionState)
@@ -1415,7 +1469,6 @@ void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
   ADEBUG << "eAES fusion[3]: " 
          << "valid=" << (objects_.fusion[3].Type != AES_TargetType::kUnknown)
          << ", ID=" << static_cast<int>(objects_.fusion[3].ID)
-         << ", ID_Orgn=" << static_cast<int>(objects_.fusion[3].ID_Orgn)
          << ", type=" << static_cast<int>(objects_.fusion[3].Type)
          << ", scene=" << static_cast<int>(objects_.fusion[3].SceneType)
          << ", motion=" << static_cast<int>(objects_.fusion[3].MotionState)
@@ -1435,8 +1488,270 @@ void EaesController::Display(const pnc::SafetyOutput& lon_safety_output) {
          << ", vel_rel_x=" << objects_.fusion[3].VelX_Rel_mps
          << ", vel_rel_y=" << objects_.fusion[3].VelY_Rel_mps
          << ", acc_rel_x=" << objects_.fusion[3].AccelX_Rel_mps2;
-  ADEBUG << "eAES fusion aeb_target_obstacle_id= " 
-         << static_cast<float>(lon_safety_output.safety_control_debug().aeb_target_obstacle_id());
+  ADEBUG << "eAES fusion[4]: " 
+         << "valid=" << (objects_.fusion[4].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[4].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[4].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[4].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[4].MotionState)
+         << ", width=" << objects_.fusion[4].Width
+         << ", length=" << objects_.fusion[4].Length
+         << ", angle=" << objects_.fusion[4].Angle
+         << ", pos_x=" << objects_.fusion[4].PosnX
+         << ", pos_y=" << objects_.fusion[4].PosnY
+         << ", box_LB_x=" << objects_.fusion[4].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[4].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[4].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[4].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[4].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[4].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[4].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[4].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[4].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[4].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[4].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[5]: " 
+         << "valid=" << (objects_.fusion[5].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[5].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[5].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[5].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[5].MotionState)
+         << ", width=" << objects_.fusion[5].Width
+         << ", length=" << objects_.fusion[5].Length
+         << ", angle=" << objects_.fusion[5].Angle
+         << ", pos_x=" << objects_.fusion[5].PosnX
+         << ", pos_y=" << objects_.fusion[5].PosnY
+         << ", box_LB_x=" << objects_.fusion[5].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[5].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[5].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[5].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[5].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[5].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[5].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[5].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[5].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[5].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[5].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[6]: " 
+         << "valid=" << (objects_.fusion[6].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[6].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[6].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[6].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[6].MotionState)
+         << ", width=" << objects_.fusion[6].Width
+         << ", length=" << objects_.fusion[6].Length
+         << ", angle=" << objects_.fusion[6].Angle
+         << ", pos_x=" << objects_.fusion[6].PosnX
+         << ", pos_y=" << objects_.fusion[6].PosnY
+         << ", box_LB_x=" << objects_.fusion[6].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[6].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[6].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[6].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[6].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[6].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[6].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[6].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[6].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[6].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[6].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[7]: " 
+         << "valid=" << (objects_.fusion[7].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[7].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[7].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[7].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[7].MotionState)
+         << ", width=" << objects_.fusion[7].Width
+         << ", length=" << objects_.fusion[7].Length
+         << ", angle=" << objects_.fusion[7].Angle
+         << ", pos_x=" << objects_.fusion[7].PosnX
+         << ", pos_y=" << objects_.fusion[7].PosnY
+         << ", box_LB_x=" << objects_.fusion[7].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[7].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[7].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[7].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[7].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[7].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[7].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[7].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[7].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[7].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[7].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[8]: " 
+         << "valid=" << (objects_.fusion[8].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[8].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[8].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[8].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[8].MotionState)
+         << ", width=" << objects_.fusion[8].Width
+         << ", length=" << objects_.fusion[8].Length
+         << ", angle=" << objects_.fusion[8].Angle
+         << ", pos_x=" << objects_.fusion[8].PosnX
+         << ", pos_y=" << objects_.fusion[8].PosnY
+         << ", box_LB_x=" << objects_.fusion[8].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[8].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[8].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[8].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[8].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[8].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[8].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[8].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[8].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[8].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[8].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[9]: " 
+         << "valid=" << (objects_.fusion[9].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[9].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[9].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[9].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[9].MotionState)
+         << ", width=" << objects_.fusion[9].Width
+         << ", length=" << objects_.fusion[9].Length
+         << ", angle=" << objects_.fusion[9].Angle
+         << ", pos_x=" << objects_.fusion[9].PosnX
+         << ", pos_y=" << objects_.fusion[9].PosnY
+         << ", box_LB_x=" << objects_.fusion[9].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[9].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[9].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[9].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[9].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[9].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[9].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[9].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[9].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[9].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[9].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[10]: " 
+         << "valid=" << (objects_.fusion[10].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[10].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[10].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[10].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[10].MotionState)
+         << ", width=" << objects_.fusion[10].Width
+         << ", length=" << objects_.fusion[10].Length
+         << ", angle=" << objects_.fusion[10].Angle
+         << ", pos_x=" << objects_.fusion[10].PosnX
+         << ", pos_y=" << objects_.fusion[10].PosnY
+         << ", box_LB_x=" << objects_.fusion[10].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[10].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[10].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[10].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[10].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[10].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[10].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[10].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[10].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[10].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[10].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[11]: " 
+         << "valid=" << (objects_.fusion[11].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[11].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[11].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[11].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[11].MotionState)
+         << ", width=" << objects_.fusion[11].Width
+         << ", length=" << objects_.fusion[11].Length
+         << ", angle=" << objects_.fusion[11].Angle
+         << ", pos_x=" << objects_.fusion[11].PosnX
+         << ", pos_y=" << objects_.fusion[11].PosnY
+         << ", box_LB_x=" << objects_.fusion[11].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[11].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[11].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[11].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[11].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[11].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[11].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[11].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[11].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[11].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[11].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[12]: " 
+         << "valid=" << (objects_.fusion[12].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[12].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[12].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[12].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[12].MotionState)
+         << ", width=" << objects_.fusion[12].Width
+         << ", length=" << objects_.fusion[12].Length
+         << ", angle=" << objects_.fusion[12].Angle
+         << ", pos_x=" << objects_.fusion[12].PosnX
+         << ", pos_y=" << objects_.fusion[12].PosnY
+         << ", box_LB_x=" << objects_.fusion[12].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[12].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[12].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[12].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[12].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[12].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[12].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[12].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[12].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[12].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[12].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[13]: " 
+         << "valid=" << (objects_.fusion[13].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[13].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[13].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[13].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[13].MotionState)
+         << ", width=" << objects_.fusion[13].Width
+         << ", length=" << objects_.fusion[13].Length
+         << ", angle=" << objects_.fusion[13].Angle
+         << ", pos_x=" << objects_.fusion[13].PosnX
+         << ", pos_y=" << objects_.fusion[13].PosnY
+         << ", box_LB_x=" << objects_.fusion[13].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[13].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[13].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[13].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[13].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[13].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[13].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[13].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[13].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[13].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[13].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[14]: " 
+         << "valid=" << (objects_.fusion[14].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[14].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[14].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[14].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[14].MotionState)
+         << ", width=" << objects_.fusion[14].Width
+         << ", length=" << objects_.fusion[14].Length
+         << ", angle=" << objects_.fusion[14].Angle
+         << ", pos_x=" << objects_.fusion[14].PosnX
+         << ", pos_y=" << objects_.fusion[14].PosnY
+         << ", box_LB_x=" << objects_.fusion[14].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[14].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[14].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[14].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[14].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[14].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[14].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[14].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[14].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[14].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[14].AccelX_Rel_mps2;
+  ADEBUG << "eAES fusion[15]: " 
+         << "valid=" << (objects_.fusion[15].Type != AES_TargetType::kUnknown)
+         << ", ID=" << static_cast<int>(objects_.fusion[15].ID)
+         << ", type=" << static_cast<int>(objects_.fusion[15].Type)
+         << ", scene=" << static_cast<int>(objects_.fusion[15].SceneType)
+         << ", motion=" << static_cast<int>(objects_.fusion[15].MotionState)
+         << ", width=" << objects_.fusion[15].Width
+         << ", length=" << objects_.fusion[15].Length
+         << ", angle=" << objects_.fusion[15].Angle
+         << ", pos_x=" << objects_.fusion[15].PosnX
+         << ", pos_y=" << objects_.fusion[15].PosnY
+         << ", box_LB_x=" << objects_.fusion[15].Box_LeftBottom_LongDist
+         << ", box_LB_y=" << objects_.fusion[15].Box_LeftBottom_LatDist
+         << ", box_RT_x=" << objects_.fusion[15].Box_RightTop_LongDist
+         << ", box_RT_y=" << objects_.fusion[15].Box_RightTop_LatDist
+         << ", vel_abs_x=" << objects_.fusion[15].VelX_Abs_mps
+         << ", vel_abs_y=" << objects_.fusion[15].VelY_Abs_mps
+         << ", acc_abs_x=" << objects_.fusion[15].AccelX_Abs_mps2
+         << ", acc_abs_y=" << objects_.fusion[15].AccelY_Abs_mps2
+         << ", vel_rel_x=" << objects_.fusion[15].VelX_Rel_mps
+         << ", vel_rel_y=" << objects_.fusion[15].VelY_Rel_mps
+         << ", acc_rel_x=" << objects_.fusion[15].AccelX_Rel_mps2;
 }
 
 }  // namespace safety

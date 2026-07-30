@@ -16,9 +16,9 @@ namespace deepway {
 namespace planning {
 
 namespace {
-constexpr double kHornBufferVehicle    = 0.8;         // 车辆侧向缓冲距离，单位 m
-constexpr double kHornBufferPedestrian = 1.0;         // 行人侧向缓冲距离，单位 m
-constexpr double kHornBufferBicycle    = 2.0;         // 非机动车侧向缓冲距离，单位 m
+constexpr double kHornBufferVehicle    = 0.6;         // 车辆侧向缓冲距离，单位 m
+constexpr double kHornBufferPedestrian = 0.8;         // 行人侧向缓冲距离，单位 m
+constexpr double kHornBufferBicycle    = 1.5;         // 非机动车侧向缓冲距离，单位 m
 constexpr double kHornCutinFirstSec    = 1.0;         // 切入持续超过该时长触发首次鸣笛，单位 s
 constexpr double kHornCutinSecondSec   = 6.0;         // 切入持续超过该时长触发二次鸣笛，单位 s
 constexpr double kHornParallelSec      = 20.0;        // 并行持续超过该时长触发鸣笛，单位 s
@@ -264,7 +264,7 @@ void PlatoonInstruction::UpdateHornRequest(
     leader_start_s = leader_sl.s() + LeadVehicle::Instance()->length() / 2;
     leader_end_s = leader_sl.s() - LeadVehicle::Instance()->length() / 2;
   }
-  ADEBUG << "leader_start_s: " << leader_start_s
+  ADEBUG << "UpdateHornRequest, leader_start_s: " << leader_start_s
          << ", leader_end_s: " << leader_end_s;
 
   const double ego_half_width =
@@ -279,6 +279,19 @@ void PlatoonInstruction::UpdateHornRequest(
     const auto& tgt_sl = obstacle->sl_boundary();
     const auto tgt_type = obstacle->perception_obstacle().type();
     const int32_t obs_pid = obstacle->perception_id();
+
+    if (tgt_type != pnc::PerceptionObstacle::VEHICLE &&
+        tgt_type != pnc::PerceptionObstacle::BICYCLE &&
+        tgt_type != pnc::PerceptionObstacle::PEDESTRIAN) {
+      continue;
+    }
+
+    if (tgt_type == pnc::PerceptionObstacle::VEHICLE ||
+        tgt_type == pnc::PerceptionObstacle::BICYCLE) {
+      if (obstacle->speed() < 0.5 || obstacle->speed() > v_ego + 5.0) {
+        continue;
+      }
+    }
 
     const bool s_in_gap =
         tgt_sl.start_s() < leader_start_s && tgt_sl.end_s() > ego_front_s;
@@ -321,24 +334,18 @@ void PlatoonInstruction::UpdateHornRequest(
         } else {
           ht = pnc::HORN_ELECTRIC;
         }
-        if (tgt_type == pnc::PerceptionObstacle::VEHICLE || 
-          tgt_type == pnc::PerceptionObstacle::BICYCLE || 
-          tgt_type == pnc::PerceptionObstacle::PEDESTRIAN) {
-          active_horns_.push_back({ht, now + kHornDurationSec});
-          ADEBUG << "CutIn 1s horn: obs_pid=" << obs_pid << " type=" << tgt_type
-                << " horn=" << ht << " cutin_dur=" << dur;}
+        active_horns_.push_back({ht, now + kHornDurationSec});
+        ADEBUG << "CutIn 1s horn: obs_pid=" << obs_pid << " type=" << tgt_type
+               << " horn=" << ht << " cutin_dur=" << dur;
       }
       if (dur > kHornCutinSecondSec && !state.honked_6s) {
         state.honked_6s = true;
         const pnc::HornType ht = (tgt_type == pnc::PerceptionObstacle::VEHICLE)
                                      ? pnc::HORN_AIR
                                      : pnc::HORN_ELECTRIC;
-        if (tgt_type == pnc::PerceptionObstacle::VEHICLE || 
-          tgt_type == pnc::PerceptionObstacle::BICYCLE || 
-          tgt_type == pnc::PerceptionObstacle::PEDESTRIAN) {
-          active_horns_.push_back({ht, now + kHornDurationSec});
-          ADEBUG << "CutIn 6s horn: obs_pid=" << obs_pid << " type=" << tgt_type
-                << " horn=" << ht;}
+        active_horns_.push_back({ht, now + kHornDurationSec});
+        ADEBUG << "CutIn 6s horn: obs_pid=" << obs_pid << " type=" << tgt_type
+               << " horn=" << ht;
       }
     } else if (is_parallel) {
       if (state.first_parallel_ts < 0.0) state.first_parallel_ts = now;
@@ -346,11 +353,8 @@ void PlatoonInstruction::UpdateHornRequest(
       if (now - state.first_parallel_ts > kHornParallelSec &&
           !state.honked_parallel && v_ego > kHornParallelSpeed) {
         state.honked_parallel = true;
-        if (tgt_type == pnc::PerceptionObstacle::VEHICLE || 
-          tgt_type == pnc::PerceptionObstacle::BICYCLE || 
-          tgt_type == pnc::PerceptionObstacle::PEDESTRIAN) {
         active_horns_.push_back({pnc::HORN_AIR, now + kHornDurationSec});
-        ADEBUG << "Parallel 10s horn: obs_pid=" << obs_pid;}
+        ADEBUG << "Parallel 10s horn: obs_pid=" << obs_pid;
       }
     }
   }

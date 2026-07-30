@@ -31,9 +31,9 @@ class EaesController {
                pnc::SafetyOutput* const safety);
 
  private:
-  void ConvertLocalViewToAESContext();
+  void ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_safety_output);
 
-  void Display(const pnc::SafetyOutput& lon_safety_output);
+  void Display();
 
   AES_TargetType MapTargetType(deepway::pnc::PerceptionObstacle_Type type,
                                deepway::pnc::PerceptionObstacle_SubType sub_type);

@@ -4,6 +4,8 @@
 #ifndef SAFETY_COMMON_TRAJECTORY_PLANNER_H_
 #define SAFETY_COMMON_TRAJECTORY_PLANNER_H_
 
+#include <vector>
+
 #include "safety_config.pb.h"
 
 namespace deepway {
@@ -16,7 +18,9 @@ class TrajectoryPlanner {
   TrajectoryPlanner(double max_offset_with_boundary = 0.5,
                     double max_offset_no_boundary = 0.3,
                     double duration_base = 1.2,
-                    double duration_speed_factor = 0.005);
+                    double duration_speed_factor = 0.005,
+                    std::vector<double> duration_speed_bp = {},
+                    std::vector<double> duration_values = {});
 
   bool GenerateTrajectory(double y0, double vy0, double ay0, double desired_d,
                           double v_kph, bool boundary_valid,
@@ -46,6 +50,8 @@ class TrajectoryPlanner {
   double max_offset_no_boundary_;
   double duration_base_;
   double duration_speed_factor_;
+  std::vector<double> duration_speed_bp_;
+  std::vector<double> duration_values_;
 
   Coefficients coeffs_;
   double duration_;

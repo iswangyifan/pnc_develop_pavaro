@@ -6,9 +6,9 @@
 #define PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_ADMM_ILQR_SOLVER_H_
 
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/bicycle_model.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/cost_function.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/constraint_projection.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/solver/bicycle_model.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/solver/cost_function.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/constraint_projection.h"
 #include "common/frame/frame.h"
 
 namespace deepway {

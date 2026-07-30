@@ -12,6 +12,7 @@
 #include "common/locp_lane_manager.h"
 #include "common/locp_components.h"
 #include "common/locp_state_machine.h"
+#include "common/lookup_table_1d.h"
 #include "common/ltcp_manager.h"
 #include "common/trajectory_planner.h"
 #include "safety_config.pb.h"
@@ -83,13 +84,16 @@ class LocpController {
       double steer_cmd_deg, bool active_steering_control,
       double delta_timer, double trajectory_duration,
       double intervention_direction, RiskLevel left_risk, RiskLevel right_risk,
-      bool* saturated) const;
+      bool* saturated, double y_local, double desired_d) const;
   void ResetSteeringReturnState();
   void ResetSteeringSoftRampOutState();
   bool ApplySteeringSoftRampOut(pnc::SafetyOutput* safety);
   void ResetSteeringOverlayState();
   bool ApplySteeringOverlayBlend(pnc::SafetyOutput* safety,
-                                 bool force_overlay_ramp_out);
+                                 bool force_overlay_ramp_out,
+                                 double intervention_direction,
+                                 RiskLevel left_risk,
+                                 RiskLevel right_risk);
 
   SafetyConfig config_;
   LocalView local_view_;
@@ -156,6 +160,7 @@ class LocpController {
   bool has_last_steering_cmd_ = false;
   mutable double steering_return_filter_output_deg_ = 0.0;
   mutable bool steering_return_filter_initialized_ = false;
+  mutable double steering_return_initial_abs_deg_ = 0.0;
   bool steering_soft_ramp_out_active_ = false;
   double steering_soft_ramp_out_start_time_ms_ = 0.0;
   double steering_soft_ramp_out_initial_cmd_deg_ = 0.0;
@@ -170,11 +175,28 @@ class LocpController {
   double main_steering_overlay_ratio_ = 1.0;
   double main_steering_overlay_start_time_ms_ = 0.0;
   bool main_steering_overlay_active_ = false;
+  bool hard_boundary_squeezed_ = false;
+
+  // Last valid LOCP steering delta — used as a hold-over when the
+  // trajectory expires and a new one cannot be generated immediately.
+  double last_valid_locp_steer_cmd_deg_ = 0.0;
+
+  // Track last intervention direction for trajectory re-generation.
+  double last_intervention_direction_for_traj_ = 0.0;
+
+  // Side-switch cooldown: track the last ACTIVE→exit timestamp and
+  // direction to prevent the main controller from immediately
+  // triggering a reverse intervention after a LOCP evasion.
+  double last_active_exit_time_ms_ = 0.0;
+  double last_active_intervention_direction_ = 0.0;
 
   // Cached cascade PID gains for FF→FB blend logic.
   double locp_cascade_kp_y_ = 0.0;
   double locp_cascade_kp_psi_ = 0.0;
   double locp_cascade_kd_psi_ = 0.0;
+
+  // Lookup table for desired lateral offset vs speed.
+  LookupTable1D desired_d_lut_;
 };
 
 }  // namespace safety
