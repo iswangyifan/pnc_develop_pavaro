@@ -1034,10 +1034,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     }
   } else if (hnp_status == pnc::HNPStatus::HNP_MRM_1 ||
              hnp_status == pnc::HNPStatus::HNP_MRM_2) {
-    pnc::EStop estop;
-    estop.set_is_estop(false);
-    estop.set_reason("EGO_MRM1 OR_MRM2");
-    ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
+    // pnc::EStop estop;
+    // estop.set_is_estop(false);
+    // estop.set_reason("EGO_MRM1 OR_MRM2");
+    // ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(
         true);
     if (local_view_.chassis_info->vehicle_speed_info().speed() <
