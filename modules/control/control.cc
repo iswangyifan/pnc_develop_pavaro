@@ -97,6 +97,10 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
     scenario_manager_.Update(local_view);
     scenario_ = scenario_manager_.scenario();
     // auto result = scenario_->Reset();
+    cmd->mutable_vehicle_body_control()->set_epb_request(
+      local_view.trajectory->vehicle_body_control().epb_request());
+    cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
+      local_view.trajectory->vehicle_body_control().temporary_stop_request());
   }
 
   post_processor_.Proc(local_view, cmd);
