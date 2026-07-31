@@ -4203,7 +4203,7 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                    [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                      return ref->reference_line().id() == leader_lane_id;
                    });
-  if (leader_iter == reference_line_infos.end()) {
+  if (leader_iter == reference_line_infos.end() && leader_lane_id != "") {
     return true;
   }
   if (cur_refrence_line_info) {
@@ -4241,7 +4241,7 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                     return ref->reference_line().id() == leader_lane_id;
                   });
-          if (leader_iter != reference_line_infos.end()) {
+          if (leader_iter != reference_line_infos.end() && *leader_iter != nullptr) {
             pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
                                 frame->planning_start_point().path_point().y()};
             pnc::SLPoint truck_sl;
