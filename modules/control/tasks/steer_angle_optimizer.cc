@@ -163,8 +163,10 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       local_view.chassis_info->steer_info().steer_angle_actual();
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["real_steering_angle"] = real_steering_angle * 180 / M_PI;
+    (*nv_ptr_)["real_steering_error"] = (real_steering_angle - steer_angle * steer_ratio_) * 180 / M_PI;
   }
   ADEBUG << "real_steering_angle: " << real_steering_angle * 180 / M_PI << " deg";
+  ADEBUG << "real_steering_error" << (real_steering_angle - steer_angle * steer_ratio_) * 180 / M_PI;
 
   if (enable_steering_offset_) {
     // real_steering_angle =
@@ -292,6 +294,7 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   // 4.5 steering offset compensation
   if (enable_steering_offset_ && pnc::TruckStateProvider::speed() >= 0.5) {
     // wheel speed info
+    // 几何阿克曼模型计算的偏差
     steering_offset_estimator_->UpdateSteeringOffset(
         local_view.localization,
         local_view.chassis_info->steer_info().steer_angle_actual() /
@@ -302,14 +305,17 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                   steer_ratio_
            << " deg.";
     if(nv_ptr_ != nullptr) {
-      (*nv_ptr_)["steering_offset_1"] = 
+      (*nv_ptr_)["steering_offset_used"] = 
         steering_offset_estimator_->SteeringOffset() * steer_ratio_ * 180 / M_PI;
     }
     // method two
     double steer_zero_deg =
         steering_offset_estimator_->UpdateSteeringOffsetTwo(local_view, cmd);
     debug->set_steering_offset_two(steer_zero_deg * 180 / M_PI * steer_ratio_);
-
+    if(nv_ptr_ != nullptr) {
+      (*nv_ptr_)["steering_offset_another"] = steer_zero_deg * steer_ratio_ * 180 / M_PI;
+    }
+    // TODO： steer_zero_deg 是轮胎零偏弧度吧？？此处判断错误
     if (std::fabs(steer_zero_deg) > (10.0 * 180 / M_PI * steer_ratio_)) {
       if (!is_eps_alarm_start_) {
         is_eps_alarm_start_ = true;
@@ -362,10 +368,6 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
                                180 / M_PI * steer_ratio_);  // steering offset
     debug->set_steer_angle_after_offset(
         steer_angle + steering_offset_estimator_->SteeringOffset());  //
-    if(nv_ptr_ != nullptr) {
-      (*nv_ptr_)["steering_offset_2"] = 
-        steering_offset_estimator_->SteeringOffset() * steer_ratio_ * 180 / M_PI;
-    }
     if(!stop_flg){
       steer_angle += steering_offset_estimator_->SteeringOffset();
     }
@@ -377,9 +379,9 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   }
   // 5.  steering wheel rate limit
   double steer_rate_limited_by_speed =
-      steer_rate_limit_table_->Interpolate(pnc::TruckStateProvider::speed());
+      steer_rate_limit_table_->Interpolate(pnc::TruckStateProvider::speed());   // steer_rate_gain_scheduler
 
-  if ((std::fabs(real_steer_angel_limit - injector_->steering()) > 0.017 * 4) &&
+  if ((std::fabs(real_steer_angel_limit - injector_->steering()) > 0.017) &&    // 转向偏差 25°
       std::fabs(cmd->debug()
                     .mpc_sl_debug()
                     .matched_position_point()
