@@ -100,14 +100,14 @@ bool Frame::InitFrameData() {
     
     std::vector<pnc::occ::OBB> boxes;
     polygon_decomposer_.Process(*local_view_.occ_obstacles, &boxes);
-    // for (auto& ptr : Obstacle::CreateObstacles(boxes)) {
-    //   AddObstacle(*ptr);
-    //   // ADEBUG << "occ id: " << ptr->id()
-    //   //        << " , x: " << ptr->perception_obstacle().position().x()
-    //   //        << " , y: " << ptr->perception_obstacle().position().y()
-    //   //        << " , v: " << ptr->speed() << " , a: " << ptr->acceleration()
-    //   //        << " , is_lead: " << ptr->is_lead_vehicle();
-    // }
+    for (auto& ptr : Obstacle::CreateObstacles(boxes)) {
+      AddObstacle(*ptr);
+      // ADEBUG << "occ id: " << ptr->id()
+      //        << " , x: " << ptr->perception_obstacle().position().x()
+      //        << " , y: " << ptr->perception_obstacle().position().y()
+      //        << " , v: " << ptr->speed() << " , a: " << ptr->acceleration()
+      //        << " , is_lead: " << ptr->is_lead_vehicle();
+    }
     DataPool::Instance()->set_occ_boxes(boxes);
   }
 
