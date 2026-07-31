@@ -431,7 +431,7 @@ bool LonSafety::Process(const LocalView& local_view,
   debug->set_aeb_target_obstacle_id(aeb_target_obstacle_id);
 
   double od_fcw_current_time = pnc::Time::NowInSeconds();
-  const double kMinFcwWarningDuration = 1.0;
+  const double kMinFcwWarningDuration = 2.0;
 
   if (fcw_current_distance <= fcw_warning_distance) {
     if (!od_fcw_warning_latch_) {
@@ -494,13 +494,21 @@ bool LonSafety::Process(const LocalView& local_view,
 
     if (elapsed_brake_time > kMinAebBrakeDuration && aeb_current_distance > d_min) {
       // Condition recovered and minimum braking duration met, exit
-      safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
-      safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
       AINFO << "AEB braking exit: duration " 
             << elapsed_brake_time << "s >= " 
             << kMinAebBrakeDuration << "s";
-      od_aeb_brake_latch_ = false;
-      od_aeb_brake_start_time_ = 0.0;
+           od_aeb_brake_latch_ = false;
+           od_aeb_brake_start_time_ = 0.0;
+      if(!od_fcw_warning_latch_ )
+        { 
+             safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
+             safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
+        }
+      else{
+              safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
+              safety->set_risk_level(pnc::SafetyOutput::WARNING);
+        }
+
     } else {
       // Continue braking (condition still met or minimum duration not reached)
         safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
@@ -555,7 +563,7 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
   if (std::fabs(
           now -
           local_view_.occ_obstacles_targets->header().timestamp_sec()) >
-      FLAGS_obstacle_msg_delay_threshold) {
+      0.5) {
     AERROR
         << "Input occ obstacles is delay! delay time: "
         << now - local_view_.occ_obstacles_targets->header().timestamp_sec();
@@ -738,17 +746,18 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
       AERROR << "occ_warning_latch_: " << occ_warning_latch_;
     }
   }
+  bool od_warning_exit = false;
   if(occ_warning_latch_)
   {
     warning_time_ ++;
     AERROR << "warning_time_: " << warning_time_;
-    bool min_warning_time = (warning_time_ > 50);
+    bool min_warning_time = (warning_time_ > 20);
     bool warning_stop = (occ_current_distance > occ_warning_distance );
-    bool warning_exit = min_warning_time && warning_stop && (ego_speed > 0.1);
+    od_warning_exit = min_warning_time && warning_stop && (ego_speed > 0.1);
     AERROR << ",warning_stop: " << warning_stop
-           << ",warning_exit: " << warning_exit;
+           << ",warning_exit: " << od_warning_exit;
 
-    if(!warning_exit)
+    if(!od_warning_exit)
     {     
     safety->set_risk_type(pnc::SafetyOutput::LON_OCC_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
@@ -788,19 +797,26 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
                                                                                                                                                                                                                                                                                                                                                                                                                                       
     if(!brake_exit)
     {     
-    safety->set_risk_type(pnc::SafetyOutput::LON_OCC_RISK);
-    safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    safety->set_emergency_brake_required(config_.emergency_brake_required());
-    safety->set_decelerate(config_.imminent_brake_cmd());
-    safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+      safety->set_risk_type(pnc::SafetyOutput::LON_OCC_RISK);
+      safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
+      safety->set_emergency_brake_required(config_.emergency_brake_required());
+      safety->set_decelerate(config_.imminent_brake_cmd());
+      safety->set_decelerate_isvalid(config_.decelerate_isvalid());
      AERROR << "current occ distance less than AEB safe distance" ;
-    }
-    else{   
-     occ_brake_latch_ =false;
-     brake_time_ = 0;
-     safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
-     safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
-     AERROR << "  occ_aeb_exit" ;
+    }else{   
+      occ_brake_latch_ =false;
+      brake_time_ = 0;
+      if(!od_warning_exit)
+        {   
+          safety->set_risk_type(pnc::SafetyOutput::LON_OCC_RISK);
+          safety->set_risk_level(pnc::SafetyOutput::WARNING);
+          AERROR << "current occ distance less than FCW safe distance" ;
+        } else
+        {
+          safety->set_risk_type(pnc::SafetyOutput::NO_RISK_TYPE);
+          safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
+          AERROR << "  occ_aeb_exit" ;
+        }
     }
   }
   AINFO << "occ risk_level: " << safety->risk_level()
