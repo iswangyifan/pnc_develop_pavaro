@@ -1056,8 +1056,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260730165000;
+    (*nv_ptr_)["lat_controller_version"] = 20260731172525;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
+    (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
 
   // trajectory analyzer
@@ -1702,7 +1703,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // 通过车速查表得到不同车速下允许的最大横摆率修正转角，限制横摆率修正转角
   const double yaw_rate_steer_limit =
-      yaw_rate_steer_limit_table_->Interpolate(
+      yaw_rate_steer_limit_table_->Interpolate(                     // yaw_rate_steer_limit_scheduler
           std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6);
   steer_angle_yaw_rate = pnc::Clamp(
       steer_angle_yaw_rate, -yaw_rate_steer_limit, yaw_rate_steer_limit);
@@ -1771,7 +1772,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     // 根据车速查表得到不同车速下允许的最大航向角误差补偿增益
     if (velocity < 0.0) velocity = 0.0;
     const double heading_comp_gain =
-        steer_heading_comp_gain_table_->Interpolate(velocity);
+        steer_heading_comp_gain_table_->Interpolate(velocity);      // steer_heading_comp_gain_scheduler
     double base_comp = -1.0 * heading_comp_gain * heading_error;
 
     ADEBUG << "heading_comp_gain: " << heading_comp_gain;
@@ -1789,7 +1790,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double speed_kph =
         std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6;
     const double heading_comp_limit_base_deg =
-        steer_heading_comp_limit_base_table_->Interpolate(speed_kph);
+        steer_heading_comp_limit_base_table_->Interpolate(speed_kph);   // steer_heading_comp_limit_base_scheduler
     // 航向角误差补偿限制
     const double heading_comp_limit_deg =
         ref_max_kappa_steer_deg * 0.3 + heading_comp_limit_base_deg;
@@ -1922,7 +1923,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_raw_filter = 0.0;
   if (config_.enable_steer_adaptive_filter()) {
     const double steer_filter_tau =
-        steer_filter_tau_table_->Interpolate(std::fabs(v_temp) * 3.6);
+        steer_filter_tau_table_->Interpolate(std::fabs(v_temp) * 3.6);      // steer_filter_tau_gain_scheduler
     steer_adaptive_filter_.SetTau(steer_filter_tau);
     steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw);
   } else {
