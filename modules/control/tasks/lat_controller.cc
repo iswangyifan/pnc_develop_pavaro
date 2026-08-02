@@ -467,6 +467,10 @@ bool LatController::Init(const pnc::TaskConfig& config) {
     if (xy_config.has_wheel_base_m()) {
       if (xy_config.wheel_base_m() > 1e-6) {
         wheel_base_xy_ = xy_config.wheel_base_m();
+        // zjc@20260728: Add pointy_tractor parameters switch
+        if(FLAGS_use_pointy_tractor_parameters) {
+          wheel_base_xy_ += 2.0;
+        }
         use_configured_wheel_base_xy_ = true;
       } else {
         AERROR << "Invalid cartesian wheel_base_m: "
@@ -706,6 +710,10 @@ void LatController::Reset() {
 void LatController::loadTruckParameter() {
   truck_param_ = pnc::TruckConfigProvider::GetConfig();
   wheel_base_ = truck_param_.tractor_config().wheel_base();
+  // zjc@20260728: Add pointy_tractor parameters switch
+  if(FLAGS_use_pointy_tractor_parameters) {
+    wheel_base_ += 2.0;
+  }
   wheel_base_xy_ = wheel_base_;
   // ADEBUG << "wheel_base: " << wheel_base_;
 
@@ -1046,8 +1054,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   nv_ptr_ = vis_debug->mutable_name_value1();
   if(nv_ptr_ == nullptr) {
     AERROR << "nv_ptr_ is nullptr!";
+  } else {
+    // update build time (for test) or commit time (for push) as controller version
+    (*nv_ptr_)["lat_controller_version"] = 20260731172525;
+    (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
+    (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
-  (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -1058,15 +1070,26 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // wheel base
   wheel_base_ = truck_param_.tractor_config().wheel_base();
+  // zjc@20260728: Add pointy_tractor parameters switch
+  if(FLAGS_use_pointy_tractor_parameters) {
+    wheel_base_ += 2.0;
+  }
   double v_temp = pnc::TruckStateProvider::speed();
   v_temp = pnc::Clamp(v_temp, 1.0, 20.0);
+  // k_delta_gain_scheduler
   wheel_base_ *= (1 + k_delta_table_->Interpolate(injector_->vehicle_mass()) *
       v_temp * v_temp);
   if (!use_configured_wheel_base_xy_) {
     wheel_base_xy_ = wheel_base_;
   }
-  ADEBUG << "wheel_base_: " << wheel_base_
-         << ", wheel_base_xy_: " << wheel_base_xy_;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["wheel_base_used"] = wheel_base_;
+    (*nv_ptr_)["wheel_base_xy_used"] = wheel_base_xy_;
+    (*nv_ptr_)["use_pointy_tractor_parameters"] = FLAGS_use_pointy_tractor_parameters;
+  }
+  ADEBUG << "FLAGS_use_pointy_tractor_parameters: " << FLAGS_use_pointy_tractor_parameters;
+  ADEBUG << "wheel_base: " << wheel_base_;
+  ADEBUG << "wheel_base_xy: " << wheel_base_xy_;
 
   // yaw_rate control
   double vehicle_mass_curr = injector_->vehicle_mass();
@@ -1081,6 +1104,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // real steer angle
   real_steering_angle_ =
       local_view.chassis_info->steer_info().steer_angle_actual() / steer_ratio_;
+  ADEBUG << "real_steering_angle: " << real_steering_angle_ * kRadToSteerDeg;
   
   // update control bound
   UpdateControlBound();
@@ -1114,6 +1138,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   //   mpc_xy_solver_->ResetFirstControlBound();
   // }
 
+  // x = [px, py, v, phi, delta]^T
   if (FLAGS_use_utm_coordinate) {
     matrix_state_xy_(0, 0) = pnc::TruckStateProvider::tractor_x();
     matrix_state_xy_(1, 0) = pnc::TruckStateProvider::tractor_y();
@@ -1138,6 +1163,40 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if (!resample_trajectory_xy_.empty()) {
     matrix_state_xy_(2, 0) = resample_trajectory_xy_.front().v();
   }
+
+  // Add: find max kappa in the first bend
+  double max_kappa_first = 0.0;
+  int max_kappa_first_index = -1;
+  const double kCurveKappaThresh = 1.0 / 60.0;
+  bool find_first_curve = false;
+  int first_curve_sign = 0;
+  for (int i = 0; i < resample_trajectory_.size(); i++) {
+    double kappa_val = resample_trajectory_[i].path_point().kappa();
+    double abs_kappa = std::fabs(kappa_val);
+
+    if (!find_first_curve) {
+      // 尚未找到第一个弯道
+      if (abs_kappa >= kCurveKappaThresh) {
+        find_first_curve = true;
+        max_kappa_first = kappa_val;
+        max_kappa_first_index = i;
+        first_curve_sign = (kappa_val > 0) ? 1 : -1;
+      }
+    } else {
+      // 已经进入第一个同向弯道区间
+      int curr_sign = (kappa_val > 0) ? 1 : -1;
+      if (abs_kappa < kCurveKappaThresh || curr_sign != first_curve_sign) {
+        break;
+      }
+
+      if (std::fabs(kappa_val) >= std::fabs(max_kappa_first)) {
+        max_kappa_first = kappa_val;
+        max_kappa_first_index = i;
+      }
+    }
+  }
+
+  double mpc_xy_laterr = 0.0;
   if (cartesian_lateral_error_input_limit_m_ > 1e-6 &&
       !resample_trajectory_xy_.empty()) {
     const auto& xy_ref0 = resample_trajectory_xy_.front().path_point();
@@ -1148,6 +1207,45 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double dy_xy = matrix_state_xy_(1, 0) - xy_ref0.y();
     const double lateral_error_xy =
         lateral_nx * dx_xy + lateral_ny * dy_xy;
+
+    mpc_xy_laterr = lateral_error_xy;
+    // zjc@20260727: Magnify laterr bound at large curvature
+    bool magnify_laterr_bound_flag = false;
+    const double kMinKappa = 1.0 / 30.0;
+    if (((lateral_error_xy > 0.4 && max_kappa_first < -kMinKappa) || 
+         (lateral_error_xy < -0.4 && max_kappa_first > kMinKappa)) &&
+        (!pre_control_cmd_xy_.empty() && 
+          std::fabs(pre_control_cmd_xy_[0]) > 250.0 / kRadToSteerDeg) &&
+        (pnc::TruckStateProvider::speed() < 25.0 / 3.6)) {
+      magnify_laterr_bound_flag = true;
+    } else {
+      magnify_laterr_bound_flag = false;
+    }
+    if (magnify_laterr_bound_flag) {
+      if (cartesian_lateral_error_input_limit_m_ <= 1.2) {
+        cartesian_lateral_error_input_limit_m_ += 0.01;
+      }
+    } else if (prev_magnify_laterr_bound_flag_ && std::fabs(lateral_error_xy) > 0.7) {
+      magnify_laterr_bound_flag = true;
+      const double kLaterrBound = 0.8;
+      if (cartesian_lateral_error_input_limit_m_ > kLaterrBound) {
+        cartesian_lateral_error_input_limit_m_ -= 0.001;
+        cartesian_lateral_error_input_limit_m_ = std::max(
+          cartesian_lateral_error_input_limit_m_, kLaterrBound);
+      } else if (cartesian_lateral_error_input_limit_m_ < kLaterrBound) {
+        cartesian_lateral_error_input_limit_m_ += 0.01;
+        cartesian_lateral_error_input_limit_m_ = std::min(
+          cartesian_lateral_error_input_limit_m_, kLaterrBound);
+      }
+    } else {
+      if (cartesian_lateral_error_input_limit_m_ > 0.5) {
+        cartesian_lateral_error_input_limit_m_ -= 0.001;
+      }
+    }
+    cartesian_lateral_error_input_limit_m_ = pnc::Clamp(
+      cartesian_lateral_error_input_limit_m_, 0.5, 1.2);
+    prev_magnify_laterr_bound_flag_ = magnify_laterr_bound_flag;
+
     const double clamped_lateral_error_xy =
         pnc::Clamp(lateral_error_xy,
                    -cartesian_lateral_error_input_limit_m_,
@@ -1160,6 +1258,16 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       ADEBUG << "Clamp cartesian lateral error input from "
              << lateral_error_xy << " to "
              << clamped_lateral_error_xy << " m";
+    }
+
+    ADEBUG << "xy_mpc_laterr_raw: " << lateral_error_xy;
+    ADEBUG << "xy_mpc_laterr_used: " << clamped_lateral_error_xy;
+    ADEBUG << "magnify_laterr_bound_flag: " << magnify_laterr_bound_flag;
+    ADEBUG << "laterr_bound: " << cartesian_lateral_error_input_limit_m_;
+    if(nv_ptr_ != nullptr) {
+      (*nv_ptr_)["magnify_laterr_bound_flag"] = magnify_laterr_bound_flag;
+      (*nv_ptr_)["xy_mpc_laterr_raw"] = lateral_error_xy;
+      (*nv_ptr_)["xy_mpc_laterr_used"] = clamped_lateral_error_xy;
     }
   }
   // ADEBUG << "before resample time = "
@@ -1199,6 +1307,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       max_kappa_index = i;
     }
   }
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["remaining_path_len"] = current_xy_ref_arc_len_m;
+    (*nv_ptr_)["max_kappa"] = max_kappa;
+    (*nv_ptr_)["max_kappa_index"] = max_kappa_index;
+    (*nv_ptr_)["max_kappa_first"] = max_kappa_first;
+    (*nv_ptr_)["max_kappa_first_index"] = max_kappa_first_index;
+  }
+  ADEBUG << "max_kappa: " << max_kappa;
+  ADEBUG << "max_kappa_index: " << max_kappa_index;
+  ADEBUG << "max_kappa_first: " << max_kappa_first;
+  ADEBUG << "max_kappa_first_index: " << max_kappa_first_index;
 
   // update QR matrix
   UpdateQRMatrix();
@@ -1372,6 +1491,35 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "No valid steer command from active MPC solver.";
     return false;
   }
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["run_both_mpc_flag"] = run_both_mpc;
+    (*nv_ptr_)["run_error_only"] = run_error_only;
+    (*nv_ptr_)["run_cartesian_only"] = run_cartesian_only;
+    (*nv_ptr_)["cartesian_solver_ready"] = cartesian_solver_ready;
+    (*nv_ptr_)["cartesian_solve_status"] = cartesian_solve_status;
+    (*nv_ptr_)["error_solver_ready"] = error_solver_ready;
+    (*nv_ptr_)["error_solve_status"] = error_solve_status;
+
+    (*nv_ptr_)["use_cartesian_mpc_switch"] = use_cartesian_mpc_;
+    (*nv_ptr_)["use_cartesian_mpc_output_flag"] = use_cartesian_output;
+    (*nv_ptr_)["steer_cmd_cartesian_output"] = steer_cmd_cartesian * kRadToSteerDeg;
+    (*nv_ptr_)["steer_cmd_error_output"] = steer_cmd_error * kRadToSteerDeg;
+    (*nv_ptr_)["steer_cmd_mpc_output"] = steer_cmd_blended * kRadToSteerDeg;
+    (*nv_ptr_)["real_steering_angle"] = real_steering_angle_ * kRadToSteerDeg;
+  }
+  ADEBUG << "run_both_mpc_flag: " << run_both_mpc;
+  ADEBUG << "run_error_only: " << run_error_only;
+  ADEBUG << "run_cartesian_only: " << run_cartesian_only;
+  ADEBUG << "cartesian_solver_ready: " << cartesian_solver_ready;
+  ADEBUG << "cartesian_solve_status: " << cartesian_solve_status;
+  ADEBUG << "error_solver_ready: " << error_solver_ready;
+  ADEBUG << "error_solve_status: " << error_solve_status;
+  ADEBUG << "use_cartesian_mpc_switch: " << use_cartesian_mpc_;
+  ADEBUG << "use_cartesian_mpc_output_flag: " << use_cartesian_output;
+  ADEBUG << "steer_cmd_cartesian_output: " << steer_cmd_cartesian * kRadToSteerDeg;
+  ADEBUG << "steer_cmd_error_output: " << steer_cmd_error * kRadToSteerDeg;
+  ADEBUG << "steer_cmd_mpc_output: " << steer_cmd_blended * kRadToSteerDeg;
+
 
   // 限制方向盘转角
   const double current_steer_bound =
@@ -1555,7 +1703,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // 通过车速查表得到不同车速下允许的最大横摆率修正转角，限制横摆率修正转角
   const double yaw_rate_steer_limit =
-      yaw_rate_steer_limit_table_->Interpolate(
+      yaw_rate_steer_limit_table_->Interpolate(                     // yaw_rate_steer_limit_scheduler
           std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6);
   steer_angle_yaw_rate = pnc::Clamp(
       steer_angle_yaw_rate, -yaw_rate_steer_limit, yaw_rate_steer_limit);
@@ -1624,7 +1772,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     // 根据车速查表得到不同车速下允许的最大航向角误差补偿增益
     if (velocity < 0.0) velocity = 0.0;
     const double heading_comp_gain =
-        steer_heading_comp_gain_table_->Interpolate(velocity);
+        steer_heading_comp_gain_table_->Interpolate(velocity);      // steer_heading_comp_gain_scheduler
     double base_comp = -1.0 * heading_comp_gain * heading_error;
 
     ADEBUG << "heading_comp_gain: " << heading_comp_gain;
@@ -1642,7 +1790,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double speed_kph =
         std::max(0.0, pnc::TruckStateProvider::speed()) * 3.6;
     const double heading_comp_limit_base_deg =
-        steer_heading_comp_limit_base_table_->Interpolate(speed_kph);
+        steer_heading_comp_limit_base_table_->Interpolate(speed_kph);   // steer_heading_comp_limit_base_scheduler
     // 航向角误差补偿限制
     const double heading_comp_limit_deg =
         ref_max_kappa_steer_deg * 0.3 + heading_comp_limit_base_deg;
@@ -1684,10 +1832,45 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       heading_comp_blend_weight_ * steer_heading_error_compensation;
 
 
-  // ==================================    曲率补偿项（未使用）    ==================================
+  // ==================================    曲率补偿项（部分使用）    ==================================
   // feedforward, not used
   double matched_kappa = matched_position_point_.path_point().kappa();
   double steer_feedforward = wheel_base_ * matched_kappa;
+  ADEBUG << "matched_kappa: " << matched_kappa;
+  // zjc@20260729: use feedforward at large curvature when larger laterr
+  bool use_feedforward_flag = false;
+  if (((mpc_xy_laterr > 0.05 && max_kappa_first < -1.0 / 30.0) || 
+       (mpc_xy_laterr < -0.05 && max_kappa_first > 1.0 / 30.0)) &&
+      (!pre_control_cmd_xy_.empty() && 
+       (pre_control_cmd_xy_[0] < -50.0 / kRadToSteerDeg && max_kappa_first < -1.0 / 50.0) ||
+       (pre_control_cmd_xy_[0] > 50.0 / kRadToSteerDeg && max_kappa_first > 1.0 / 50.0)) &&
+      (pnc::TruckStateProvider::speed() < 25.0 / 3.6)) {
+    use_feedforward_flag = true;
+  } else {
+    use_feedforward_flag = false;
+  }
+  if (use_feedforward_flag) {
+    if (feedforward_factor_ < 0.4) {
+      feedforward_factor_ += 0.02;
+    }
+  } else if (prev_use_feedforward_flag_ && 
+    ((mpc_xy_laterr > 0.02 && max_kappa_first < -1.0 / 30.0) || 
+     (mpc_xy_laterr < -0.02 && max_kappa_first > 1.0 / 30.0))) {
+    use_feedforward_flag = true;
+    if (feedforward_factor_ > 0.2) {
+      feedforward_factor_ -= 0.02;
+      feedforward_factor_ = std::max(feedforward_factor_, 0.2);
+    } else if (feedforward_factor_ < 0.2) {
+      feedforward_factor_ += 0.02;
+      feedforward_factor_ = std::min(feedforward_factor_, 0.2);
+    }
+  } else {
+    if (feedforward_factor_ > 0.0) {
+      feedforward_factor_ -= 0.02;
+    }
+  }
+  feedforward_factor_ = pnc::Clamp(feedforward_factor_, 0.0, 0.4);
+  prev_use_feedforward_flag_ = use_feedforward_flag;
 
     // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
@@ -1706,21 +1889,41 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_raw =
       control_cmd[0] + 0 * steer_angle_e2_ss +
       steer_yawrate_cmd + steer_heading_error;
+  // zjc@20260729: use feedforward at large curvature when larger laterr
+  if (FLAGS_use_pointy_tractor_parameters) {
+    steer_angle_raw += steer_feedforward * feedforward_factor_;
+  }
   AINFO << "raw steering before bound limit: " << steer_angle_raw * kRadToSteerDeg;
-  (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
+  AINFO << "steer_angle_e2_ss: " << steer_angle_e2_ss * kRadToSteerDeg;
+  AINFO << "steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
+  AINFO << "steer_feedforward_raw: " << steer_feedforward * kRadToSteerDeg;
+  AINFO << "steer_feedforward_used: " << steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
+  ADEBUG << "use_feedforward_flag: " << use_feedforward_flag;
+  ADEBUG << "feedforward_factor: " << feedforward_factor_;
+  ADEBUG << "current_steer_bound: " << current_steer_bound * kRadToSteerDeg;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["current_steer_bound"] = current_steer_bound * kRadToSteerDeg;
+  }
   steer_angle_raw =
       pnc::Clamp(steer_angle_raw, -current_steer_bound, current_steer_bound);
-
-  (*nv_ptr_)["steer_angle_raw"] = steer_angle_raw * kRadToSteerDeg;
-  (*nv_ptr_)["mpc_steering"] = control_cmd[0] * kRadToSteerDeg;
-  (*nv_ptr_)["steer_angle_e2_ss"] = steer_angle_e2_ss * kRadToSteerDeg;
-  (*nv_ptr_)["steer_yawrate_cmd"] = steer_yawrate_cmd * kRadToSteerDeg;
-  (*nv_ptr_)["steer_heading_error"] = steer_heading_error * kRadToSteerDeg;
-
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["steer_angle_raw"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["mpc_steering"] = control_cmd[0] * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_e2_ss"] = steer_angle_e2_ss * kRadToSteerDeg;
+    (*nv_ptr_)["steer_yawrate_cmd"] = steer_yawrate_cmd * kRadToSteerDeg;
+    (*nv_ptr_)["steer_heading_error"] = steer_heading_error * kRadToSteerDeg;
+    (*nv_ptr_)["matched_kappa"] = matched_kappa;
+    (*nv_ptr_)["use_feedforward_flag"] = use_feedforward_flag;
+    (*nv_ptr_)["feedforward_factor"] = feedforward_factor_;
+    (*nv_ptr_)["steer_feedforward"] = steer_feedforward * kRadToSteerDeg;
+    (*nv_ptr_)["steer_feedforward_used"] = steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
+  }
   double steer_angle_raw_filter = 0.0;
   if (config_.enable_steer_adaptive_filter()) {
     const double steer_filter_tau =
-        steer_filter_tau_table_->Interpolate(std::fabs(v_temp) * 3.6);
+        steer_filter_tau_table_->Interpolate(std::fabs(v_temp) * 3.6);      // steer_filter_tau_gain_scheduler
     steer_adaptive_filter_.SetTau(steer_filter_tau);
     steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw);
   } else {
@@ -1733,8 +1936,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   injector_->set_steering(steer_angle_raw_filter);
   debug->set_steering(steer_angle_raw_filter);
   AINFO << "raw steering: " << steer_angle_raw_filter * kRadToSteerDeg;
-  (*nv_ptr_)["steer_angle_raw_filter"] = steer_angle_raw_filter * kRadToSteerDeg;
-
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["steer_angle_raw_filter"] = steer_angle_raw_filter * kRadToSteerDeg;
+  }
   // performance analysis
   // PerformanceAnalysis(predicted_state, control_cmd, debug);
   // CsvAnalysis(&predicted_state, &control_cmd, debug);
@@ -1881,17 +2085,18 @@ void LatController::UpdateControlBound() {
   ADEBUG << "------Update Control Bound------";
   // control lower and upper bound, need change by model
   const double current_steer_bound =
-      steer_bound_interpolation_table_->Interpolate(
+      steer_bound_interpolation_table_->Interpolate(                      // steer_bound_gain_scheduler
           pnc::TruckStateProvider::speed() * 3.6);
   const double cartesian_steer_bound = std::max(
       current_steer_bound,
       kCartesianMpcSteerWheelBoundDeg / kRadToDeg / steer_ratio_);
+
   lower_control_bound_ << -1.0 * current_steer_bound;
   upper_control_bound_ << current_steer_bound;
 
   // control rate bound
   const double current_steer_rate_bound =
-      steer_rate_bound_table_->Interpolate(
+      steer_rate_bound_table_->Interpolate(                               //steer_rate_bound_gain_scheduler
           pnc::TruckStateProvider::speed() * 3.6);
   lower_control_rate_bound_ << -1.0 * current_steer_rate_bound;
   upper_control_rate_bound_ << current_steer_rate_bound;
@@ -1917,7 +2122,12 @@ void LatController::UpdateControlBound() {
                                     lower_control_rate_bound_xy_,
                                     upper_control_rate_bound_xy_);
   }
-
+  if (nv_ptr_ != nullptr) {
+    (*nv_ptr_)["mpc_control_bound_error"] = current_steer_bound * kRadToSteerDeg;
+    (*nv_ptr_)["mpc_control_bound_xy"] = cartesian_steer_bound * kRadToSteerDeg;
+    (*nv_ptr_)["mpc_control_rate_bound"] = current_steer_rate_bound * kRadToSteerDeg;
+  }
+  ADEBUG << "cartesian_steer_bound: " << cartesian_steer_bound * kRadToSteerDeg;
   ADEBUG << "lower_control_bound_: " << lower_control_bound_.transpose();
   ADEBUG << "upper_control_bound_: " << upper_control_bound_.transpose();
   ADEBUG << "lower_control_rate_bound_: " << lower_control_rate_bound_.transpose();
@@ -1932,8 +2142,9 @@ void LatController::UpdateState(MpcSlDebug* const debug, const LocalView& local_
   matrix_state_(1, 0) = debug->heading_error();
   matrix_state_(2, 0) = real_steering_angle_;
 
-  ADEBUG << "l, theta, delta_real: " 
-         << debug->mpc_l_error() << ", " << debug->heading_error() * kRadToDeg << ", " << real_steering_angle_;
+  ADEBUG << "error_mpc_laterr: " << matrix_state_(0, 0);
+  ADEBUG << "error_mpc_phierr: " << matrix_state_(1, 0);
+  ADEBUG << "error_mpc_input_delta: " << matrix_state_(2, 0);
 }
 
 /**
@@ -2093,7 +2304,11 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     const double kAlpha = 0.05;
     lateral_error = kAlpha * lateral_error + (1 - kAlpha) * prev_lateral_error_;
   }
-
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lateral_error_raw"] = lateral_error_raw_;
+    (*nv_ptr_)["diff_lateral_error"] = diff_lateral_error;
+    (*nv_ptr_)["lateral_error_used"] = lateral_error;
+  }
   debug->set_mpc_l_error(lateral_error);
 
   // 航向角误差
@@ -2145,7 +2360,9 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   }
 
   // zjc@20260720: Abnormal heading error changes
-  (*nv_ptr_)["heading_error_raw"] = heading_error;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["heading_error_raw"] = heading_error;
+  }
   double diff_heading_error = 
     (heading_error - heading_error_before_) / FLAGS_control_period;
   const double KDiffHeadingERROR = 15.0 / kRadToDeg;
@@ -2154,10 +2371,11 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     const double kAlpha = 0.05;
     heading_error = kAlpha * heading_error + (1 - kAlpha) * heading_error_before_;
   }
-  (*nv_ptr_)["diff_heading_error"] = diff_heading_error;
-  (*nv_ptr_)["heading_error_filtered"] = heading_error;
-  (*nv_ptr_)["theta_bias"] = theta_bias;
-
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["diff_heading_error"] = diff_heading_error;
+    (*nv_ptr_)["heading_error_filtered"] = heading_error;
+    (*nv_ptr_)["theta_bias"] = theta_bias;
+  }
   heading_error_before_ = heading_error;
   ADEBUG << "is_observer_initialized_, theta_bias_: " << is_observer_initialized_ << ", " << theta_bias_;
 
@@ -2186,9 +2404,10 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   debug->set_heading_error(heading_error);
   // debug->set_lateral_error_rate(theta_bias);
 
-  (*nv_ptr_)["theta_blend_weight"] = theta_blend_weight_;
-  (*nv_ptr_)["heading_error_used"] = heading_error;
-
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["theta_blend_weight"] = theta_blend_weight_;
+    (*nv_ptr_)["heading_error_used"] = heading_error;
+  }
   // 计算纵向误差
   double lon_acceleration = linear_a * std::cos(heading_error);
   double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
@@ -2270,17 +2489,20 @@ void LatController::UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_
   // increase ts in low speed
   double mpc_ts_rate = 0.05;
   // double lat_rate = std::abs(debug->heading_error() * v_ego);
-  double mpc_ts_target = config_.solver_config().mpc_ts();
+  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     mpc_ts_target = config_.solver_config().mpc_ts() * 2.0;
   }else{
     mpc_ts_target = config_.solver_config().mpc_ts() *
-              mpc_ts_interpolation_table_->Interpolate(
+              mpc_ts_interpolation_table_->Interpolate(                     // mpc_ts_gain_scheduler
                   pnc::TruckStateProvider::speed());
   }
-  double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;
+  double mps_ts_change_lim = mpc_ts_rate * FLAGS_control_period;            // 0.05 * 0.02 = 0.001
   mpc_ts_ += pnc::Clamp(mpc_ts_target - mpc_ts_,-mps_ts_change_lim,mps_ts_change_lim); 
   ADEBUG << "mpc_ts_:" << mpc_ts_;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["mpc_ts_used"] = mpc_ts_;
+  }
 }
 
 
@@ -2579,7 +2801,7 @@ void LatController::UpdateStateBoundXy(
   Eigen::VectorXd control_value_xy = Eigen::VectorXd::Zero(control_size_xy_);
   reference_control_vec_xy_.resize(prediction_horizon_xy_ + 1, control_value_xy);
   const bool enable_xy_control_reference =
-      config_.enable_control_reference() || enable_xy_steer_reference_cost_;
+      config_.enable_control_reference() || enable_xy_steer_reference_cost_;        // = (false || true) = true
 
   for (int i = 0; i < prediction_horizon_xy_ + 1; ++i) {
     const double velocity = std::max(2.0, resample_trajectory[i].v());
@@ -2648,19 +2870,20 @@ void LatController::UpdateQRMatrixXy() {
 
 
 void LatController::UpdateQRMatrix() {
+  // [laterr, phierr, steer_real]
   const double lat_err_gain =
-      lat_err_mass_interpolation_table_->Interpolate(std::make_pair(
+      lat_err_mass_interpolation_table_->Interpolate(std::make_pair(              // lat_err_mass_gain_scheduler
           pnc::TruckStateProvider::speed(), injector_->vehicle_mass()));
   matrix_q_updated_(0, 0) = matrix_q_(0, 0) * lat_err_gain;
   matrix_qf_updated_(0, 0) = matrix_qf_(0, 0) * lat_err_gain;
   matrix_q_updated_(1, 1) =
-      matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(
+      matrix_q_(1, 1) * heading_interpolation_table_->Interpolate(                // heading_gain_scheduler
                             pnc::TruckStateProvider::speed());
   matrix_qf_updated_(1, 1) =
       matrix_qf_(1, 1) * heading_interpolation_table_->Interpolate(
                              pnc::TruckStateProvider::speed());
   matrix_q_updated_(2, 2) =
-      matrix_q_(2, 2) * steer_real_interpolation_table_->Interpolate(
+      matrix_q_(2, 2) * steer_real_interpolation_table_->Interpolate(             // steer_real_gain_scheduler
                             pnc::TruckStateProvider::speed());
   matrix_qf_updated_(2, 2) =
       matrix_qf_(2, 2) * steer_real_interpolation_table_->Interpolate(
@@ -2668,9 +2891,9 @@ void LatController::UpdateQRMatrix() {
 
   matrix_r_updated_(0, 0) =
       matrix_r_(0, 0) *
-      steer_interpolation_table_->Interpolate(pnc::TruckStateProvider::speed());
+      steer_interpolation_table_->Interpolate(pnc::TruckStateProvider::speed());  // steer_weight_gain_scheduler
   matrix_rd_updated_(0, 0) =
-      matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(
+      matrix_rd_(0, 0) * steer_rate_interpolation_table_->Interpolate(            // steer_rate_weight_gain_scheduler
                              pnc::TruckStateProvider::speed());
 
   const double reference_acceleration_average =
@@ -2689,6 +2912,7 @@ void LatController::UpdateQRMatrix() {
   // matrix_rd_updated_(0, 0) *= kappa_steer_table_->Interpolate(
   //     std::fabs(matched_position_point_.path_point().kappa()));
 
+  // 过程状态权重、终端权重、控制权重、控制变化率权重
   mpc_solver_->SetQRUpdated(matrix_q_updated_, matrix_qf_updated_,
                             matrix_r_updated_, matrix_rd_updated_);
 }

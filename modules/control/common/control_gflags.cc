@@ -56,5 +56,8 @@ DEFINE_double(ctrl_dec_scale_tenth_for_full, 1.0, "for dec      ~ -3.5");
 
 DEFINE_double(emergency_stop_brake, -3.5, "emergency stop brake");
 
+// zjc@20260728: Add pointy_tractor parameters switch
+DEFINE_bool(use_pointy_tractor_parameters, false, "enable use_pointy_tractor_parameters");
+
 }  // namespace control
 }  // namespace deepway

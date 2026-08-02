@@ -2186,18 +2186,19 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
   constexpr double width_extend = 2.0;
 
   std::vector<std::string> valid_obst_ids;
+  const auto& cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
   for (const auto obstacle : obstacles) {
-    SLBoundary obstacle_sl_boundary;
-    Obstacle* obstacle_in_ref =
-        leader_reference_line_info->path_decision()->Find(obstacle->id());
-    if (obstacle_in_ref) {
-      obstacle_sl_boundary = obstacle_in_ref->sl_boundary();
-    } else {
-      continue;
-    }
-    if (leader_reference_line_info->reference_line().IsOnLane(
-            obstacle_sl_boundary, 1.5)) {
-      continue;
+    if (cur_reference_line_info != nullptr) {
+      SLBoundary obstacle_sl_boundary;
+      Obstacle* obstacle_in_ref =
+          cur_reference_line_info->path_decision()->Find(obstacle->id());
+      if (obstacle_in_ref) {
+        obstacle_sl_boundary = obstacle_in_ref->sl_boundary();
+        if (cur_reference_line_info->reference_line().IsOnLane(
+                obstacle_sl_boundary, 1.5)) {
+          continue;
+        }
+      }
     }
     valid_obst_ids.push_back(obstacle->id());
   }
@@ -4202,7 +4203,7 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                    [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                      return ref->reference_line().id() == leader_lane_id;
                    });
-  if (leader_iter == reference_line_infos.end()) {
+  if (leader_iter == reference_line_infos.end() && leader_lane_id != "") {
     return true;
   }
   if (cur_refrence_line_info) {
@@ -4240,7 +4241,7 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
                   [&](std::shared_ptr<planning::ReferenceLineInfo>& ref) {
                     return ref->reference_line().id() == leader_lane_id;
                   });
-          if (leader_iter != reference_line_infos.end()) {
+          if (leader_iter != reference_line_infos.end() && *leader_iter != nullptr) {
             pnc::Vec2d truck_xy{frame->planning_start_point().path_point().x(),
                                 frame->planning_start_point().path_point().y()};
             pnc::SLPoint truck_sl;
