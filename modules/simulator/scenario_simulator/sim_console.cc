@@ -86,10 +86,11 @@ std::string ToJson(const google::protobuf::Message& message) {
   return json;
 }
 
-void FillPolyline(int id, const char* kind,
+void FillPolyline(int id, int lane_order, const char* kind,
                   const std::vector<pnc::Vec2d>& points, SimMap* map) {
   auto* line = map->add_line();
   line->set_id(id);
+  line->set_lane_order(lane_order);
   line->set_kind(kind);
   for (size_t i = 0; i < points.size(); i += kMapPointStride) {
     auto* pt = line->add_point();
@@ -173,11 +174,11 @@ void ScenarioSimulator::BuildMap(SimMap* map) const {
     map->set_lane_width(lanes.front().width);
   }
   for (const auto& lane : lanes) {
-    FillPolyline(lane.id, "center", lane.center_line, map);
-    FillPolyline(lane.id, "right", lane.right_boundary, map);
+    FillPolyline(lane.id, lane.lane_order, "center", lane.center_line, map);
+    FillPolyline(lane.id, lane.lane_order, "right", lane.right_boundary, map);
     // 只有最左车道额外画左边界，其余与右邻车道的右边界重合
     if (lane.left_id <= 0) {
-      FillPolyline(lane.id, "left", lane.left_boundary, map);
+      FillPolyline(lane.id, lane.lane_order, "left", lane.left_boundary, map);
     }
   }
 }

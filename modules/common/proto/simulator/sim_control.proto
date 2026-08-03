@@ -79,6 +79,8 @@ message SimPolyline {
   // boundary / center
   optional string kind = 2;
   repeated SimPoint point = 3;
+  // 所属车道的 lane_order，1 = 最右向左递增；控制台在中心线上标注
+  optional int32 lane_order = 4;
 }
 
 // 地图静态部分，只在页面加载时取一次
