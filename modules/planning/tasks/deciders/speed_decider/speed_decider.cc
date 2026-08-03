@@ -932,6 +932,23 @@ bool SpeedDecider::FindTargetObstacle() {
   if (stop_obstacle_) {
     ADEBUG << "find stop obstacle, id: " << stop_obstacle_->id();
   }
+
+  if (stop_obstacle_ && LeadVehicle::Instance()->is_valided()) {
+    SLBoundary stop_sl_boundary;
+    if (reference_line_info_->reference_line().GetSLBoundary(
+            stop_obstacle_->bounding_box(), &stop_sl_boundary)) {
+      double leader_end_s = platoon_leader_sl_boundary.end_s();
+      if (stop_sl_boundary.start_s() <= leader_end_s) {
+        ADEBUG << "stop obstacle is behind/within leader box, "
+               << "stop_start_s=" << stop_sl_boundary.start_s()
+               << ", leader_end_s=" << leader_end_s
+               << ", override target_obstacle to stop obstacle";
+        target_obstacle_ = stop_obstacle_;
+        has_stop_obstacle_ = true;
+      }
+    }
+  }
+
   if (target_obstacle_) {
     ADEBUG << "find target obstacle, id: " << target_obstacle_->id();
     return true;
