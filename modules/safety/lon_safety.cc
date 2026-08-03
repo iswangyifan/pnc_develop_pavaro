@@ -514,10 +514,10 @@ bool LonSafety::Process(const LocalView& local_view,
         safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
         safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
       if(config_.enable_check_occ_safety() == false){
-        safety->set_emergency_brake_required(config_.emergency_brake_required());
-        safety->set_decelerate_isvalid(config_.decelerate_isvalid());
-        safety->set_decelerate(aeb_brake_decelerate_);
-        AINFO << "AEB_braking_decelerate_required: " << aeb_brake_decelerate_;
+        // safety->set_emergency_brake_required(config_.emergency_brake_required());
+        // safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+        // safety->set_decelerate(aeb_brake_decelerate_);
+        // AINFO << "AEB_braking_decelerate_required: " << aeb_brake_decelerate_;
 
       }
     }
@@ -799,9 +799,9 @@ bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {
     {     
       safety->set_risk_type(pnc::SafetyOutput::LON_OCC_RISK);
       safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-      safety->set_emergency_brake_required(config_.emergency_brake_required());
-      safety->set_decelerate(config_.imminent_brake_cmd());
-      safety->set_decelerate_isvalid(config_.decelerate_isvalid());
+      // safety->set_emergency_brake_required(config_.emergency_brake_required());
+      // safety->set_decelerate(config_.imminent_brake_cmd());
+      // safety->set_decelerate_isvalid(config_.decelerate_isvalid());
      AERROR << "current occ distance less than AEB safe distance" ;
     }else{   
       occ_brake_latch_ =false;
