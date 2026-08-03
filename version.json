@@ -74,6 +74,12 @@
                         "base": "guard-new",
                         "version": "0.1.7.7",
                         "dest": "guard"
+                    },
+	                  {
+                        "base": "lichtblick-bridge-new",
+                        "version": "0.1.1.10",
+                        "dest": "lichtblick-bridge",
+                        "lib_only": true
                     }
                 ],
                 "host_artifacts": [
