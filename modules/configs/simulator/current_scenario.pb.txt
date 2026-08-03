@@ -1,0 +1,68 @@
+# 三车道环道。空路起步，障碍物 / OCC / 随机车流都在网页控制台上加。
+# 加 -platoon 就是编队场景（自车为第一跟随车），不加就是单车自动驾驶。
+name : "oval_3lane"
+
+lane_source {
+  type : PROCEDURAL
+  lane_num : 3
+  lane_width : 3.75
+  max_speed_limit : 22.2
+  min_speed_limit : 0.0
+  # 2m 采样：R=500 的圆弧上弦高误差 1mm，可忽略；点数减半直接省 CPU，
+  # 因为 LineSegments 的投影/取点都是线性扫描
+  point_interval : 2.0
+  # 不写 segment 就是默认环道：两段 1000m 直道 + 两段 R=500m 半圆，
+  # 周长 5141.6m，首尾闭合，可以一直绕圈跑
+}
+
+# 起步在中间车道，领航车左右变道都能演。
+# init_speed 留 0：加 -platoon 时会自动抬到领航车的 cruise_speed，
+# 否则车距在编队建立前就被拉开，超过 max(220, v_ego*12) 领航车会被判无效。
+ego {
+  init_lane_order : 2
+  init_s : 50.0
+  init_speed : 0.0
+  control_mode : "k"
+}
+
+# enable 由 sim.sh 的 -platoon 决定，这里不写；下面是有领航车时的参数
+lead_vehicle {
+  # init_gap 是"自车后轴中心 → 领航车几何中心"沿车道的距离，不是车间净距：
+  # 净距 = init_gap - 14.77（扣领航车半长 8.25 + 自车后轴到车头 6.52）。
+  # 30 → 净距 15.2m，正好在稳态附近，起步没有追车瞬态。
+  # 还要落在 IsLeadVehicleLegal 的窗口内：7 < d < max(220, v_ego*12)
+  init_gap : 30.0
+  cruise_speed : 5.0
+  length : 16.5
+  width : 2.5
+  height : 3.9
+  with_trailer : true
+  weight_ton : 40.0
+  vehicle_id : "leader"
+}
+
+platoon {
+  # 1 = 第一跟随车；为 0 时 planning 会直接丢弃领航车
+  vehicle_pos : 1
+  # 13 = FOLLOW_PLATOONING，PatternFsm 据此进 platoon pattern
+  init_state : 13
+  vehicle_id : "ego"
+  target_speed_kph : 79.2
+  target_time_headway : 1.0
+}
+
+# 随机车流默认关闭，在网页控制台「随机车流」分区里开
+# traffic_flow { enable : true  density_per_km : 12.0  speed_mean : 10.0 }
+
+# 感知作用距离：超出的障碍物不发布，车流也在这个窗口内回收/补充
+perception_range {
+  forward : 150.0
+  backward : 100.0
+}
+
+em_lanes_range {
+  backward : -50.0
+  forward : 200.0
+}
+
+http_port : 8090

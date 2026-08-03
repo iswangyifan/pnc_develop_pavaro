@@ -1,0 +1,58 @@
+# OSM 路网（CARLA Town01），用 simulator/common/hdmap_interface 解析。
+# 与程序化车道不同，OSM 的车道是一段段短片段靠前后继衔接，路口分叉时
+# GetContinuousLine 取第一个后继（不做路径规划），所以自车会沿某一条路一直开。
+name : "osm_town01"
+
+lane_source {
+  type : OSM
+  osm_file : "simulator/hdmap/Town01.osm"
+  max_speed_limit : 5.0    # m/s，Town01 路口转弯半径只有 ~9m，卡车快了转不过去
+  min_speed_limit : 0.0
+}
+
+# OSM 场景没有"第几条车道 + 里程"这种全局坐标，直接给 local 位姿；
+# 起点要落在某条车道上，否则 GetNearestLaneId 找不到车道。
+ego {
+  use_init_pose : true
+  init_x : 2.01
+  init_y : -317.60
+  init_heading : 1.5709
+  init_speed : 0.0
+  control_mode : "k"
+}
+
+# enable 由 sim.sh 的 -platoon 决定，这里不写。
+# cruise_speed 要压到路网限速，Town01 路口转弯半径 ~9m，快了整队都出弯。
+lead_vehicle {
+  init_gap : 30.0
+  cruise_speed : 5.0
+  length : 16.5
+  width : 2.5
+  height : 3.9
+  with_trailer : true
+  weight_ton : 40.0
+  vehicle_id : "leader"
+}
+
+platoon {
+  vehicle_pos : 1
+  init_state : 13
+  vehicle_id : "ego"
+  target_speed_kph : 18.0
+  target_time_headway : 1.0
+}
+
+# 随机车流默认关闭，在网页控制台「随机车流」分区里开。
+# 城区路网车速低，开的时候记得把面板上的速度调到 5 m/s 左右。
+
+perception_range {
+  forward : 150.0
+  backward : 100.0
+}
+
+em_lanes_range {
+  backward : -50.0
+  forward : 150.0
+}
+
+http_port : 8090

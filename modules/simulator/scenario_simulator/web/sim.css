@@ -1,0 +1,371 @@
+:root {
+  --bg: #10141a;
+  --panel-bg: #171d26;
+  --bar-bg: #131922;
+  --line: #2a3441;
+  --text: #d6dde7;
+  --muted: #7d8b9c;
+  --accent: #4da3ff;
+  --danger: #d9534f;
+  --warn: #e6a23c;
+  --ok: #39d98a;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+/* 下面有 .metric{display:flex} 这类作者样式，优先级高于 UA 的 [hidden]，
+   不加 !important 的话 hidden 属性会失效 */
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* 三段式：顶栏（标量指标）/ 中段（图 + 操作）/ 底栏（遥测文本）
+   都是常驻，没有一处需要滚动才能看到关键信息 */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ---------------- 顶栏 ---------------- */
+
+#topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 46px;
+  padding: 0 16px;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.brand .sep { color: var(--line); margin: 0 4px; }
+.brand .mode { color: var(--muted); font-weight: 400; }
+
+/* 暂停时世界冻结但页面照常刷新，不给个显眼标记会以为是卡死了 */
+#paused-badge {
+  margin-left: 10px;
+  padding: 1px 8px;
+  border-radius: 3px;
+  background: var(--warn);
+  color: #0d1117;
+  font-size: 12px;
+}
+
+/* 顶栏主操作：暂停 / 重置是最高频的两个，放这里免得去面板里找 */
+.tb-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.tb-actions button {
+  padding: 3px 12px;
+  white-space: nowrap;
+}
+
+.metrics {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.m-label { color: var(--muted); font-size: 12px; }
+.m-value {
+  font-family: var(--mono);
+  font-size: 15px;
+  min-width: 4ch;
+  text-align: right;
+}
+.m-unit { color: var(--muted); font-size: 11px; }
+
+/* 加速度按方向着色：一眼看出车在加速还是刹车 */
+.m-value.pos { color: var(--ok); }
+.m-value.neg { color: var(--danger); }
+.m-value.off { color: var(--warn); }
+.m-value.dim { color: var(--muted); }
+
+/* ---------------- 中段 ---------------- */
+
+#middle {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+#stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+#hint {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* 左右分栏：左 = 往世界里加什么 / 怎么看，右 = 控制已有的车。
+   竖着堆一栏的话第三、四个分区要滚动才够得着。 */
+.panel {
+  width: 224px;
+  flex: none;
+  overflow-y: auto;
+  padding: 10px 12px 16px;
+  background: var(--panel-bg);
+}
+#panel-left { border-right: 1px solid var(--line); }
+#panel-right { border-left: 1px solid var(--line); }
+
+.panel section {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.panel section:last-child { border-bottom: none; margin-bottom: 0; }
+
+/* 分区标题可点折叠，用不到的分区收起来给别的让位置 */
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+h2::before {
+  content: "▾";
+  font-size: 9px;
+  color: var(--muted);
+  transition: transform .15s ease;
+}
+section.collapsed h2::before { transform: rotate(-90deg); }
+section.collapsed .sec-body { display: none; }
+h2 .badge { margin-left: auto; }
+
+table.kv { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.kv td { padding: 2px 0; }
+table.kv td:first-child { color: var(--muted); width: 46%; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.row label {
+  color: var(--muted);
+  flex: none;
+  width: 64px;
+  font-size: 12px;
+}
+
+input, select, button {
+  font: inherit;
+  color: var(--text);
+  background: #0d1117;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 6px;
+  min-width: 0;
+}
+
+input[type="number"] { flex: 1; font-family: var(--mono); }
+select { flex: 1; }
+input[type="checkbox"] { flex: none; width: auto; accent-color: var(--accent); }
+
+button { cursor: pointer; background: #202a36; }
+button:hover { background: #2a3644; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.danger { border-color: #5a2b2b; }
+button.danger:hover { background: var(--danger); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.btns { display: flex; gap: 5px; margin-bottom: 5px; }
+.btns button { flex: 1; }
+
+.badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #202a36;
+  color: var(--muted);
+  font-weight: 400;
+  font-family: var(--mono);
+}
+
+/* 状态提示：默认空，只有真正有话说（放置反馈、被拒原因）时才占位置。
+   原来那几段常驻说明文字吃掉了近三分之一的竖直空间，已改为控件的 title。 */
+.hint {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.hint:empty { display: none; }
+.hint.error { color: var(--danger); }
+
+/* 主操作按钮：每个分区里最该先点的那个 */
+button.primary {
+  border-color: #2f5d8a;
+  background: #1d3350;
+}
+
+/* 规划轨迹的速度色带图例，渐变由 sim.js 用同一套取色函数填 */
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.legend i {
+  flex: 1;
+  height: 8px;
+  min-width: 40px;
+  border-radius: 2px;
+}
+
+/* 放置模式已武装：按钮保持点亮，提示当前这一次点击的含义变了 */
+button.armed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0d1117;
+  font-weight: 600;
+}
+button.armed:hover { background: var(--accent); }
+
+/* ---------------- 底栏遥测 ----------------
+   三块等宽文本横向并排：竖着堆会把最常看的 planning 决策挤到滚动区外，
+   而且窄栏会截断等宽行。20Hz 刷新下必须 tabular-nums，否则整块随数字抖动。 */
+
+#telemetry {
+  position: relative;
+  flex: none;
+  display: flex;
+  gap: 0;
+  height: 258px;
+  background: var(--bar-bg);
+  border-top: 1px solid var(--line);
+  transition: height .18s ease;
+}
+
+#telemetry.collapsed { height: 26px; overflow: hidden; }
+
+.tm-col {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 14px 10px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.tm-col:last-child { border-right: none; }
+/* safety 两栏内容短，少分点宽度给 planning/platoon */
+.tm-col.tm-narrow { flex: 0.62 1 0; }
+
+.tm-col h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+#tm-toggle {
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  z-index: 2;
+  padding: 0 8px;
+  line-height: 18px;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+}
+#tm-toggle:hover { color: var(--text); background: transparent; }
+#telemetry.collapsed #tm-toggle { transform: rotate(180deg); }
+
+.lines {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+.lines .k { color: var(--muted); }
+.lines .warn { color: var(--warn); }
+
+/* 决策行可点：把文字里的 id 和图上的障碍物连起来 */
+.lines .decision {
+  cursor: pointer;
+  padding: 0 6px;
+  margin: 0 -6px;
+  border-radius: 3px;
+}
+.lines .decision:hover { background: #202a36; }
+.lines .decision.active {
+  background: #24313f;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.d-follow, .d-yield   { color: var(--warn); }
+.d-stop               { color: var(--danger); }
+.d-nudge, .d-overtake { color: var(--accent); }
+.d-ignore, .d-unknown { color: var(--muted); }
+
+@media (max-width: 1400px) {
+  .panel { width: 200px; }
+  .metrics { gap: 14px; }
+  .tb-actions button { padding: 3px 8px; }
+}
+
+/* 窄屏先牺牲左栏（新建/视图不如"控制已有的车"急用），右栏保留 */
+@media (max-width: 1050px) {
+  #telemetry { height: 200px; }
+  #panel-left { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #telemetry { transition: none; }
+}
