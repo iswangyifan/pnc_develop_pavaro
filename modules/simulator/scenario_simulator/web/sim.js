@@ -41,13 +41,16 @@ const TRAJ_ALPHA = 0.5;
 const PATH_DOT_M = 0.35;
 const SPEED_MAX = 28.0;   // 色带饱和速度，同 debug_tool 的 max_v_threshold
 
+// 车道编号标注沿中心线重复的间隔（屏幕像素）
+const LANE_LABEL_SPACING_PX = 1300;
+
 const canvas = document.getElementById('view');
 const ctx = canvas.getContext('2d');
 
 // rot：画面绕视图中心的旋转角（屏幕系，鼠标中键 / Shift+左键拖拽改变）
 // offX/offY：跟随自车时用户拖出来的取景偏移（local 坐标），镜头仍跟着自车走
 const view = { cx: 0, cy: 0, offX: 0, offY: 0, rot: 0, scale: 4,
-               follow: true, prediction: true };
+               follow: true, prediction: true, laneLabel: true };
 // 路网是固定几何（默认三车道环道），只在页面加载时拉一次
 const world = { map: null, state: null };
 // placingLead：领航车要过合法性校验，仍走「放置领航车…」按钮武装。
@@ -286,6 +289,41 @@ function drawBox(box, fill, stroke, label) {
   }
 }
 
+// 车道编号：沿中心线按固定屏幕间隔重复标注，任何取景位置都能读到
+// 脚下车道的 id 与 lane_order（1 = 最右，向左递增）。
+// 间隔按屏幕距离而不是世界距离算，缩放时标注密度才不变。
+function drawLaneLabels(lines) {
+  ctx.save();
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const line of lines) {
+    if (line.kind !== 'center') continue;
+    const pts = line.point || [];
+    if (pts.length < 2) continue;
+    const text = 'id' + (line.id || 0) + ' · ord' + (line.lane_order || 0);
+    const half = ctx.measureText(text).width / 2;
+    let acc = LANE_LABEL_SPACING_PX;   // 首个可见点先标一个
+    let prev = null;
+    for (const p of pts) {
+      const s = toScreen(p.x || 0, p.y || 0);
+      if (prev) acc += Math.hypot(s.x - prev.x, s.y - prev.y);
+      prev = s;
+      if (acc < LANE_LABEL_SPACING_PX) continue;
+      // 整个标签框要在画布内才画，只判锚点的话边缘那个会被切掉半行字。
+      // 不清零累计，等线走进视野后立刻补一个标注。
+      if (s.x - half - 3 < 0 || s.x + half + 3 > canvas.width ||
+          s.y - 8 < 0 || s.y + 8 > canvas.height) continue;
+      acc = 0;
+      ctx.fillStyle = '#10141ad0';
+      ctx.fillRect(s.x - half - 3, s.y - 8, half * 2 + 6, 16);
+      ctx.fillStyle = '#7f93ab';
+      ctx.fillText(text, s.x, s.y);
+    }
+  }
+  ctx.restore();
+}
+
 // 领航车可放置区：自车前方、车距 7 ~ max(220, v*12) 的圆环扇形。
 // 与服务端 SpawnLeadLocked 的校验同源，画出来用户就不用试错。
 function drawLeadPlacementZone(ego) {
@@ -470,6 +508,7 @@ function render() {
         drawPolyline(line.point, '#5a6a7d', 2, false);
       }
     }
+    if (view.laneLabel) drawLaneLabels(world.map.line);
   }
 
   const state = world.state;
@@ -1250,6 +1289,10 @@ document.getElementById('opt-follow').addEventListener('change', (event) => {
 
 document.getElementById('opt-prediction').addEventListener('change', (event) => {
   view.prediction = event.target.checked;
+});
+
+document.getElementById('opt-lane-label').addEventListener('change', (event) => {
+  view.laneLabel = event.target.checked;
 });
 
 // ---------------- 启动 ----------------
