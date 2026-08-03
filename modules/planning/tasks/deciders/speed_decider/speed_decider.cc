@@ -1372,6 +1372,11 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
 
   double a_feedforward = CalcDistFactor(s_gap) * kA * a_obs;
 
+  if (params.leading_vehicle &&
+      params.leading_vehicle->is_lead_vehicle() == false && v_obs > v_ego) {
+    a_feedforward = 0.0;
+  }
+
   double a_desired = a_position + a_velocity + a_feedforward;
 
   int i = params.time_index;

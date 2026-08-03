@@ -467,7 +467,8 @@ bool SpeedOptimizer::Process(
             PatternType::PLATOON &&
         target_obstacle_ != nullptr &&
         (target_obstacle_->is_lead_vehicle() ||
-         target_obstacle_acceleration_ <= -1.0)) {
+         (init_s[1] >= target_obstacle_->speed() &&
+          target_obstacle_acceleration_ <= -1.0))) {
       const double t = i * kDeltaT;
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
@@ -513,9 +514,10 @@ bool SpeedOptimizer::Process(
     a_obs = target_obstacle_->acceleration();
   }
   double a_delta = a_obs - pre_a_obs_;
-  pre_a_obs_ = a_obs;
   ADEBUG << "a_obs=" << a_obs << ", pre_a_obs=" << pre_a_obs_
          << ", a_delta=" << a_delta;
+  pre_a_obs_ = a_obs;
+  
   double is_dangerous = false;
   if (target_obstacle_) {
     if (target_obstacle_->is_lead_vehicle()) { // leading vehicle
