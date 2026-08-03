@@ -1,0 +1,178 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+#ifndef PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_
+#define PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_
+
+#include <memory>
+#include <Eigen/Dense>
+
+#include "common/frame/frame.h"
+#include "common/planning_internal/planning_internal.h"
+#include "eudm.pb.h"
+#include "planning_task_config.pb.h"
+#include "tasks/deciders/eudm/safety_checker/safety_checker.h"
+
+namespace deepway {
+namespace planning {
+
+class ForwardSimulation {
+ public:
+  // Longitudinal state vector: [rear_bumper_s, v, a]
+  using LonState = Eigen::Vector3d;
+  // Vehicle model state vector: [x, y, theta, v]
+  using State = Eigen::Vector4d;
+  // Vehicle model control vector: [a, delta]
+  using Control = Eigen::Vector2d;
+
+  struct ObstacleInfo {
+    std::string obst_id;
+    SLBoundary sl_boundary;
+    pnc::Box2d bounding_box;
+    bool is_ego;
+    bool is_lead_vehicle = false;
+    double length;
+    double width;
+    double wheel_base;
+    CandidateTrajectoryPoint pt;
+    std::vector<CandidateTrajectoryPoint> prediction_traj;
+    ObstacleInfo() = default;
+    ObstacleInfo(const std::string& _obst_id, const SLBoundary& _sl_boundary,
+                 pnc::Box2d& _bounding_box, bool _is_ego, double _length,
+                 double _width, double _wheel_base, CandidateTrajectoryPoint _pt,
+                 bool _is_lead_vehicle = false,
+                 const std::vector<CandidateTrajectoryPoint>& _prediction_traj = {})
+        : obst_id(_obst_id),
+          sl_boundary(_sl_boundary),
+          bounding_box(_bounding_box),
+          is_ego(_is_ego),
+          is_lead_vehicle(_is_lead_vehicle),
+          length(_length),
+          width(_width),
+          wheel_base(_wheel_base),
+          pt(_pt),
+          prediction_traj(_prediction_traj) {}
+  };
+
+  ForwardSimulation(
+      const ForwardSimulationConfig& config,
+      const std::shared_ptr<PlanningInternal>& internal);
+  ~ForwardSimulation() = default;
+
+  bool ClosedLoopSimulate(Frame* const frame);
+
+ public:
+  bool ConstructFutures(Frame* const frame);
+
+  bool SimulateOneFuture(Frame* const frame, Future* const future);
+
+ private:
+  bool SimulationInit(Frame* const frame);
+
+  bool PrepareSimScenario(Frame* const frame, EudmScenario* const scenario);
+
+  void GetSimTimeSteps(const DcpAction& action,
+                       std::vector<double>* const dt_steps);
+
+  void SetEgoSimulationParams(EudmScenario* const scenario,
+                              const DcpAction& action,
+                              IdmConfigs* const idm_params,
+                              PurePursuitConfigs* const pp_params);
+
+  void InsertEgoToObstGroups(
+      Frame* const frame, EudmScenario* const scenario,
+      const std::shared_ptr<ReferenceLineInfo>& target_ref_line);
+
+  void SortObstaclesOnEachLane();
+
+  void FindGapVehicles(
+      Frame* const frame, EudmScenario* const scenario,
+      const google::protobuf::RepeatedPtrField<DcpAction>& actions,
+      std::string* gap_front_id, std::string* gap_rear_id);
+
+  void ApplyGapBasedPlanning(
+      const std::string& gap_front_id, const std::string& gap_rear_id,
+      const std::vector<pnc::PathPoint>& target_path,
+      const State& init_state,
+      const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+      const DcpAction& action, EudmScenario* const scenario,
+      IdmConfigs* local_idm_params,
+      const std::vector<pnc::PathPoint>** path_ptr);
+
+  bool PropagateOneAction(
+      std::vector<double>& dt_steps, Frame* const frame, 
+      const DcpAction& action, EudmScenario* const scenario,
+      const std::string& gap_front_id, const std::string& gap_rear_id);
+
+  bool EgoAgentForwardSimOneStep(
+      double dt, Frame* const frame, const IdmConfigs& idm_params,
+      const PurePursuitConfigs& pp_params,
+      const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+      const DcpAction& action, EudmScenario* const scenario,
+      const std::string& gap_front_id, const std::string& gap_rear_id);
+
+  bool OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame,
+                                    EudmScenario* const scenario);
+
+  bool PropagateOneStep(double sim_dt, const IdmConfigs& idm_params,
+                        const PurePursuitConfigs& pp_params,
+                        double wheel_base,
+                        const State& init_state,
+                        const std::vector<pnc::PathPoint>& target_path,
+                        const LonState& leading_state,
+                        Control* const last_control, State* const next_state,
+                        bool use_cacc = false,
+                        const LonState* gap_front_state = nullptr);
+
+  void LimitLongitudinalControl(double dt, double last_acc,
+                                double* const desired_acc);
+
+  void LimitLateralControl(double dt, double velocity, double last_steer_angle,
+                           double* const steer_angle);
+
+  bool GetTargetPath(const DcpAction& action, Frame* const frame,
+                     std::vector<pnc::PathPoint>* const target_path);
+
+  const std::shared_ptr<ReferenceLineInfo> GetTargetRefLine(
+      const DcpAction& action, Frame* const frame);
+
+  bool FindEgosLeadingVehicle(
+      Frame* const frame, const CandidateTrajectoryPoint& initial_point,
+      const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+      std::pair<std::string, LonState>* const leading_vehicle,
+      bool* const is_collision);
+
+  void FindObstsLeadingVehicle(size_t index,
+                               const std::vector<ObstacleInfo>& obst_vec,
+                               LonState* const leading_lon_state);
+
+  bool IsObstacleOnLane(
+    const std::string& lane_id,
+    const std::vector<ProjectInfo>& project_infos);
+
+  ProjectInfo FindObstacleProjectionInfo(
+      const std::string& lane_id,
+      const std::vector<ProjectInfo>& project_infos);
+
+  double WheelBaseEstimation(double length);
+
+
+ private:
+  ForwardSimulationConfig config_;
+  std::shared_ptr<PlanningInternal> internal_;
+  std::vector<Future> futures_;
+  std::unique_ptr<SafetyChecker> safety_checker_ptr_;
+
+  CandidateTrajectoryPoint plannig_start_point_;
+  double wheel_base_ = 0.0;
+
+  // Thread-local: each worker thread gets its own copy to avoid data races
+  static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
+      obstacle_groups_;
+  static thread_local std::vector<pnc::PathPoint> shifted_path_;
+};
+
+} // namespace planning
+} // namespace deepway
+
+#endif // PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_

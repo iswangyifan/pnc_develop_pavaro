@@ -11,6 +11,8 @@ import "parking_space.proto";
 import "pattern.proto";
 import "platoon.proto";
 import "level_two_plus.proto";
+import "eudm.proto";
+
 
 message PlanningStatus {
   optional ScenarioStatus scenario_status = 1;
@@ -26,6 +28,7 @@ message PlanningStatus {
   optional VehicleFollowStatus vehicle_follow_status = 11;
   optional LevelTwoPlusStatus level_two_plus_status = 12;
   optional PlatoonTollGateStatus platoon_toll_gate_status = 13;
+  optional EudmStatus eudm_status = 14;
 }
 
 message PathPointToPassThrough {
@@ -138,4 +141,22 @@ message LaneBorrowStatus {
   optional LaneBorrowDirection side_pass_direction = 3;
   optional double lane_borrow_start_time = 4;
   optional string path_id = 5;
+}
+
+message EudmLaneChangeStatus {
+  enum Status {
+    LANE_CHANGE_LEFT = 1;
+    LANE_KEEP = 2;
+    LANE_CHANGE_RIGHT = 3;        // during change lane state
+  }
+  optional Status status = 1;
+  optional string pre_lane_id = 2;
+  optional int32 pre_lane_order = 3;
+  optional string target_lane_id = 4;
+  optional int32 target_lane_order = 5;
+}
+
+message EudmStatus {
+  optional ActionSequence eudm_action_sequence = 1;
+  optional EudmLaneChangeStatus eudm_lane_change_statue = 2;
 }
