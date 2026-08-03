@@ -1,0 +1,49 @@
+modules {
+    module : "module/base/health_master.module"
+    module : "module/scenario_simulator.module"
+    # module : "module/planning.module"
+    # module : "module/control.module"
+    # module : "module/safety.module"
+    # module : "module/safety_monitor.module"
+    module : "module/debug_tool.module"
+    module : "module/lichtblick_bridge.module"
+}
+
+messages {
+    message : "message/message_buffer.config"
+}
+
+executor {
+    thread_pool_size : 30
+}
+
+executor {
+    group_name : "pnc"
+    thread_pool_size : 12
+    nice : -1
+}
+
+executor {
+    group_name : "sim"
+    thread_pool_size : 6
+    nice : -1
+}
+
+time_type : TIMESTAMP_US
+topology {
+    enable_remote : true
+}
+
+broker {
+  inter_type : COMM_RTPS
+  remote_type : COMM_RTPS
+}
+
+log {
+    dir : "./log"
+    prefix : "pnc"
+    level : INFO
+    console : false
+    size : 10
+    number : 300
+}
