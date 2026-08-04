@@ -662,6 +662,13 @@ bool SpeedOptimizer::Process(
     AERROR << "optimizer less than decider. use speed decider data...";
     return true;
   }
+  
+  const Obstacle* crossing_obs = FindCrossingObstacleInTurn(frame);
+  if (crossing_obs != nullptr) {
+    AINFO << "[SpeedOptimizer] Crossing obstacle detected: id=" << crossing_obs->id()
+          << ". Use speed decider data.";
+    return true;
+  }
 
   speed_data->clear();
   speed_data->AppendSpeedPoint(0.0, opt_s[0], opt_ds[0], opt_dds[0], 0.0);
@@ -1227,6 +1234,56 @@ void SpeedOptimizer::DrawDebugInfo(const bool res) {
       point2d->set_y(speed_point.da());
     }
   }
+}
+
+const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) const {
+  // Condition 1: must be in PLATOON mode
+  if (internal_->planning_status().platooning_status().pattern_type()
+      != PatternType::PLATOON) {
+    return nullptr;
+  }
+  // Condition 2: lead vehicle must be valid
+  if (!LeadVehicle::Instance()->is_valided()) {
+    return nullptr;
+  }
+  // Condition 3: heading difference between leader and ego > 20 deg (turning)
+  double heading_diff = std::fabs(pnc::NormalizeAngle(
+      LeadVehicle::Instance()->current_path_point().theta()
+      - frame->planning_start_point().path_point().theta()));
+  if (heading_diff < 20.0 / 180.0 * M_PI) {
+    return nullptr;
+  }
+
+  // Condition 4: find a dynamic crossing obstacle
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
+  for (const auto* obs : path_decision->obstacles().Items()) {
+    if (obs->is_occ()) continue;
+    if (obs->speed() < 3.0) continue;  // must be dynamic
+
+    // Check if obstacle is crossing: heading 30~160 deg relative to ego
+    double obs_heading = obs->perception_obstacle().heading();
+    double ego_heading = frame->planning_start_point().path_point().theta();
+    double angle_diff = std::fabs(pnc::NormalizeAngle(obs_heading - ego_heading));
+    bool is_crossing = (angle_diff > 30.0 / 180.0 * M_PI &&
+                        angle_diff < 160.0 / 180.0 * M_PI);
+    if (!is_crossing) continue;
+
+    // Check if obstacle is in front of ego within 60m
+    SLBoundary obs_sl;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            obs->bounding_box(), &obs_sl)) {
+      continue;
+    }
+    double forward_dist = obs_sl.start_s() - ego_end_s;
+    if (forward_dist < 0 || forward_dist > 60.0) continue;
+
+    AINFO << "[SpeedOptimizer] Found crossing obstacle in turn: id=" << obs->id()
+          << ", v=" << obs->speed() << ", s=" << forward_dist
+          << ", angle_diff=" << angle_diff * 180.0 / M_PI;
+    return obs;
+  }
+  return nullptr;
 }
 
 void SpeedOptimizer::CreateLogFile(std::fstream& log_file,

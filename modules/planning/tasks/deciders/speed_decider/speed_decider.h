@@ -112,6 +112,8 @@ class SpeedDecider : public Task {
       const SLBoundary& ego_tractor_sl_boundary,
       double ego_end_s) const;
 
+  const Obstacle* FindCrossingObstacleInTurn() const;
+
   void GetTargetObstacleAcc();
 
   double CalThwRatio(std::string obs_id);
