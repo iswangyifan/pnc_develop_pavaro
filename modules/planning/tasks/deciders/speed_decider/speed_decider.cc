@@ -78,6 +78,11 @@ bool SpeedDecider::Process(
   }
   Task::Process(reference_line_info, frame);
 
+  if (!config_.speed_decider_config().enabled()) {
+    AERROR << "Skip SpeedDecider according config.";
+    return true;
+  }
+
   // auto final_poly_ptr = std::make_shared<pnc::PolynomialXOrder>();
   // const double time_1 = pnc::Time::NowInSeconds();
   // if (!GenerateLonPolynomial(final_poly_ptr)) {

@@ -491,7 +491,8 @@ default_task_config: {
   multi_candi_traj_optimizer_config {
     enabled: true
     time_step: 0.1
-    horizon: 80
+    horizon: 60
+    initial_traj_source: INIT_SRC_EUDM
     trajectory_weights {
       x: 0.1
       y: 0.1

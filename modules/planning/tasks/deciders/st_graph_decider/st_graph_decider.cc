@@ -52,6 +52,11 @@ bool StGraphDecider::Process(
   }
   Task::Process(reference_line_info, frame);
 
+  if (!config_.st_graph_decider_config().enabled()) {
+    AERROR << "Skip StGraphDecider according config.";
+    return true;
+  }
+
   const auto& planning_start_point =
       reference_line_info_->planning_start_point();
   // 1. Map obstacles into st graph

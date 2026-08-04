@@ -147,17 +147,23 @@ bool MultiCandiTrajOptimizer::RunPerLaneTasks(
       const auto& task_info = lane_tasks[t];
       auto& result = lane_results[t];
 
-      if (task_config_.calculate_initial_traj_by_path_speed_data()) {
-        bool ret =
-            GenerateCandidatesByPathSpeedData(task_info, &result.candidates);
-        if (!ret) {
-          AERROR << "Failed to generate initial candidate by path-speed data "
-                    "for lane: "
-                 << task_info.lane_id
-                 << ", fallback to feedforward simulation.";
-          GenerateLaneCandidates(task_info, &result.candidates);
-        }
-      } else {
+      bool generated = false;
+      switch (ResolveInitialTrajSource()) {
+        case MultiCandiTrajOptimizerConfig::INIT_SRC_EUDM:
+          generated =
+              GenerateCandidatesByEudm(task_info, frame, &result.candidates);
+          break;
+        case MultiCandiTrajOptimizerConfig::INIT_SRC_PATH_SPEED_DATA:
+          generated =
+              GenerateCandidatesByPathSpeedData(task_info, &result.candidates);
+          break;
+        default:
+          break;
+      }
+      if (!generated) {
+        // 兜底用前馈仿真：自包含，不依赖 EUDM 或上游 path/speed task。
+        ADEBUG << "[MultiCandiOpt] fallback to feedforward simulation, lane: "
+               << task_info.lane_id;
         GenerateLaneCandidates(task_info, &result.candidates);
       }
 
@@ -727,6 +733,9 @@ bool MultiCandiTrajOptimizer::GetOptimizedTrajectory(
       double kappa = planning_start_point_.path_point().kappa();
       path_point.set_kappa(kappa);
       path_point.set_s(0.0);
+      // 起点 dkappa 取自规划起点。不设的话 UpdatePlannedPath 会回头去查
+      // PATH_OPTIMIZER 填的 reference_points_，MCTO 不该依赖那个 task。
+      path_point.set_dkappa(planning_start_point_.path_point().dkappa());
     } else if (i == optimized_state.size() - 1) {
       double s = planned_path.back().s() +
                  std::hypot(optimized_state[i](0) - optimized_state[i - 1](0),
@@ -1295,6 +1304,223 @@ bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
          << " candidate for target lane: " << task_info.lane_id
          << " using path-speed data";
   return true;
+}
+
+bool MultiCandiTrajOptimizer::InterpolateEudmState(
+    const google::protobuf::RepeatedPtrField<CandidateTrajectoryPoint>& traj,
+    const double t, State* const out) const {
+  const int n = traj.size();
+  if (n == 0 || out == nullptr) {
+    return false;
+  }
+  if (t > traj.Get(n - 1).relative_time() + pnc::kMathEpsilon) {
+    return false;
+  }
+  if (t <= traj.Get(0).relative_time()) {
+    const auto& p = traj.Get(0);
+    *out << p.path_point().x(), p.path_point().y(), p.path_point().theta(),
+        p.v();
+    return true;
+  }
+
+  int hi = 1;
+  while (hi < n - 1 && traj.Get(hi).relative_time() < t) {
+    ++hi;
+  }
+  const auto& p0 = traj.Get(hi - 1);
+  const auto& p1 = traj.Get(hi);
+  const double span = p1.relative_time() - p0.relative_time();
+  const double alpha =
+      span > pnc::kMathEpsilon
+          ? pnc::Clamp((t - p0.relative_time()) / span, 0.0, 1.0)
+          : 0.0;
+  // 航向按最短弧插值，避免 ±pi 处跳变。
+  *out << p0.path_point().x() +
+             alpha * (p1.path_point().x() - p0.path_point().x()),
+      p0.path_point().y() + alpha * (p1.path_point().y() - p0.path_point().y()),
+      pnc::NormalizeAngle(p0.path_point().theta() +
+                          alpha * pnc::NormalizeAngle(
+                                      p1.path_point().theta() -
+                                      p0.path_point().theta())),
+      p0.v() + alpha * (p1.v() - p0.v());
+  return true;
+}
+
+void MultiCandiTrajOptimizer::SampleEudmControl(
+    const google::protobuf::RepeatedPtrField<CandidateTrajectoryPoint>& traj,
+    const double t_mid, Control* const out) const {
+  const int n = traj.size();
+  int idx = 1;
+  while (idx < n - 1 &&
+         traj.Get(idx).relative_time() < t_mid - pnc::kMathEpsilon) {
+    ++idx;
+  }
+  *out << traj.Get(idx).a(), traj.Get(idx).delta();
+}
+
+std::string MultiCandiTrajOptimizer::ActionSequenceSignature(
+    const ActionSequence& seq) {
+  std::string sig;
+  sig.reserve(seq.dcp_actions_size() * 6);
+  for (const auto& act : seq.dcp_actions()) {
+    sig += std::to_string(static_cast<int>(act.lat_action()));
+    sig += ':';
+    sig += std::to_string(static_cast<int>(act.lon_action()));
+    sig += '|';
+  }
+  return sig;
+}
+
+MultiCandiTrajOptimizerConfig::InitialTrajSource
+MultiCandiTrajOptimizer::ResolveInitialTrajSource() const {
+  if (task_config_.has_initial_traj_source()) {
+    return task_config_.initial_traj_source();
+  }
+  return task_config_.calculate_initial_traj_by_path_speed_data()
+             ? MultiCandiTrajOptimizerConfig::INIT_SRC_PATH_SPEED_DATA
+             : MultiCandiTrajOptimizerConfig::INIT_SRC_IDM_SIMULATION;
+}
+
+bool MultiCandiTrajOptimizer::ResampleEudmTrajectory(
+    const google::protobuf::RepeatedPtrField<CandidateTrajectoryPoint>&
+        ego_trajectory,
+    std::vector<State>* const ref_traj,
+    std::vector<Control>* const ref_controls) const {
+  const int horizon = task_config_.horizon();
+  const double dt = task_config_.time_step();
+  if (horizon <= 0 || dt < pnc::kMathEpsilon || ego_trajectory.size() < 2) {
+    return false;
+  }
+
+  const double t0 = ego_trajectory.Get(0).relative_time();
+  const double covered =
+      ego_trajectory.Get(ego_trajectory.size() - 1).relative_time() - t0;
+  const double required = horizon * dt;
+  // EUDM 与 MCTO 的时域应当配平；覆盖不足过多时放弃，避免用大段直线外推喂 iLQR。
+  constexpr double kMinCoverageRatio = 0.8;
+  if (covered < required * kMinCoverageRatio) {
+    AWARN << "[MultiCandiOpt] EUDM trajectory too short: covered=" << covered
+          << "s, required=" << required << "s";
+    return false;
+  }
+
+  ref_traj->clear();
+  ref_controls->clear();
+  ref_traj->reserve(horizon + 1);
+  ref_controls->reserve(horizon);
+
+  for (int k = 0; k <= horizon; ++k) {
+    State state;
+    if (!InterpolateEudmState(ego_trajectory, t0 + k * dt, &state)) {
+      break;
+    }
+    ref_traj->push_back(state);
+    if (k > 0) {
+      // ref_controls[k-1] 作用于 [t_{k-1}, t_k]，取该区间中点处的控制。
+      Control control;
+      SampleEudmControl(ego_trajectory, t0 + (k - 0.5) * dt, &control);
+      ref_controls->push_back(control);
+    }
+  }
+
+  if (ref_traj->empty()) {
+    return false;
+  }
+
+  // 末端补齐：按匀速直线外推，保证尺寸契约 states == controls + 1 == horizon + 1。
+  BicycleModel dynamics;
+  dynamics.Init(dt, truck_config_.tractor_config().wheel_base());
+  while (static_cast<int>(ref_controls->size()) < horizon) {
+    ref_controls->push_back(Control::Zero());
+  }
+  while (static_cast<int>(ref_traj->size()) < horizon + 1) {
+    const size_t k = ref_traj->size() - 1;
+    ref_traj->push_back(dynamics.Step(ref_traj->back(), (*ref_controls)[k]));
+  }
+
+  return static_cast<int>(ref_traj->size()) == horizon + 1 &&
+         static_cast<int>(ref_controls->size()) == horizon;
+}
+
+bool MultiCandiTrajOptimizer::GenerateCandidatesByEudm(
+    const LaneTaskInfo& task_info, Frame* const frame,
+    std::vector<CandidateTrajectory>* const candidates) {
+  if (frame == nullptr || candidates == nullptr) {
+    return false;
+  }
+  const EudmData* const eudm_data = frame->eudm_data();
+  if (eudm_data == nullptr || eudm_data->opt_future_size() == 0) {
+    ADEBUG << "[MultiCandiOpt] no EUDM opt_future available.";
+    return false;
+  }
+
+  // EUDM 与 MCTO 共用 frame->planning_start_point()，起点应当一致；偏差过大说明
+  // 拿到的不是本帧的 EUDM 输出。
+  constexpr double kMaxStartDeviation = 2.0;
+  constexpr int kMaxCandidatesPerLane = 3;
+
+  const size_t size_before = candidates->size();
+  std::unordered_set<std::string> accepted_signatures;
+
+  for (int i = 0; i < eudm_data->opt_future_size(); ++i) {
+    if (static_cast<int>(candidates->size() - size_before) >=
+        kMaxCandidatesPerLane) {
+      break;
+    }
+    const Future& future = eudm_data->opt_future(i);
+    if (!std::isfinite(future.cost()) || future.realized_scenarios_size() == 0) {
+      continue;
+    }
+
+    // EUDM 的 target_lane_id 与 reference_line_map_ 的 key 同源(reference_line
+    // 的 id)。PLATOON_FOLLOWING 找不到队长参考线时会留空，兜底到自车道。
+    std::string lane_id = future.action_sequence().target_lane_id();
+    if (lane_id.empty()) {
+      lane_id = frame->ego_lane_id();
+    }
+    if (lane_id != task_info.lane_id) {
+      continue;
+    }
+
+    // 动作序列相同的 future 会解出同一条轨迹，只留一条，省掉重复的 iLQR。
+    if (!accepted_signatures
+             .insert(ActionSequenceSignature(future.action_sequence()))
+             .second) {
+      continue;
+    }
+
+    const auto& ego_trajectory = future.realized_scenarios(0).ego_trajectory();
+    if (ego_trajectory.size() < 2) {
+      continue;
+    }
+    const double start_deviation =
+        std::hypot(ego_trajectory.Get(0).path_point().x() - init_state_(0),
+                   ego_trajectory.Get(0).path_point().y() - init_state_(1));
+    if (start_deviation > kMaxStartDeviation) {
+      AWARN << "[MultiCandiOpt] EUDM future " << i
+            << " start deviates from planning start point by "
+            << start_deviation << "m, skipped.";
+      continue;
+    }
+
+    std::vector<State> ref_traj;
+    std::vector<Control> ref_controls;
+    if (!ResampleEudmTrajectory(ego_trajectory, &ref_traj, &ref_controls)) {
+      continue;
+    }
+
+    const auto& seq = future.action_sequence();
+    const std::string label =
+        "eudm#" + std::to_string(i) + "_" +
+        EudmLatAction_Name(seq.main_lat_action()) + "/" +
+        EudmLonAction_Name(seq.main_lon_action());
+    candidates->emplace_back(task_info.lane_id, std::move(ref_controls),
+                             std::move(ref_traj), label);
+    ADEBUG << "[MultiCandiOpt] EUDM candidate: lane=" << task_info.lane_id
+           << ", label=" << label << ", eudm_cost=" << future.cost();
+  }
+
+  return candidates->size() > size_before;
 }
 
 void MultiCandiTrajOptimizer::UpdateObstacleTracking() {
