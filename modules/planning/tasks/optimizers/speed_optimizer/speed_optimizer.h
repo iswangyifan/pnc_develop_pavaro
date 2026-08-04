@@ -38,6 +38,7 @@ class SpeedOptimizer : public Task {
 
   void CreateLogFile(std::fstream& log_file, const std::string& name);
   bool AddEndConstraints(double* const end_s, double* const end_v);
+  const Obstacle* FindCrossingObstacleInTurn(Frame* const frame) const;
 
  private:
 
