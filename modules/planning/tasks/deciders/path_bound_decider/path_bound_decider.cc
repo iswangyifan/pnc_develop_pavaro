@@ -987,7 +987,7 @@ void PathBoundDecider::InitPathBoundDecider(
       SLBoundary sl_box;
       if (reference_line.GetSLBoundary(box, &sl_box)) {
         double s = (sl_box.start_s() + sl_box.end_s()) / 2.0;
-        lead_vehicle_sl_.emplace_back(s, sl_box.end_l(), sl_box.start_l());
+        lead_vehicle_sl_.emplace_back(s, sl_box.start_l(), sl_box.end_l());
       } else {
         lead_vehicle_sl_.clear();
         break;
@@ -1938,8 +1938,9 @@ bool PathBoundDecider::BlockCheckInPlatoon(
   ADEBUG << "Platoon blocking check at s=" << s << ", free corridor=["
          << free_right_l << ", " << free_left_l << "], lead envelope=["
          << lead_right_l << ", " << lead_left_l << "], overlap="
-         << overlaps_lead_path;
-  return overlaps_lead_path;
+         << overlaps_lead_path << ", is blocked=" << !overlaps_lead_path;
+  const bool is_blocked = !overlaps_lead_path; // blocked if no overlap
+  return is_blocked;
 }
 
 void PathBoundDecider::BothSideObstacleLaneBlockInfo(
