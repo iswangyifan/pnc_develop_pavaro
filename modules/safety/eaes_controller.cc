@@ -102,7 +102,8 @@ bool EaesController::Process(const LocalView& local_view,
   EaesController::Display();
 
   algorithm_.Run(inhibit_flg, fault_flg, host_, lanes_, objects_, state_,
-                 plan_, aes_output, lon_safety_output, safety, task_period_s_);
+                 plan_, aes_output, lon_safety_output,
+                 local_view_.occ_obstacles, safety, task_period_s_);
 
   safety->set_emergency_steering_required(aes_output.emergency_steering_required);
   safety->set_steering(aes_output.steering_angle_deg);

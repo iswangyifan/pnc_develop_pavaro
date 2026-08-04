@@ -6,11 +6,14 @@
 #ifndef SAFETY_EAES_ALGORITHM_H
 #define SAFETY_EAES_ALGORITHM_H
 
+#include <memory>
+
 #include "eaes/AES_Context.h"
 #include "eaes/MotionPlanner.h"
 #include "eaes/ObjectsExtract.h"
 #include "eaes/PID_SteerAng_Control.h"
 #include "eaes/Tools.h"
+#include "em_occ_obstacle.pb.h"
 #include "safety_output.pb.h"
 #include "safety_config.pb.h"
 
@@ -28,6 +31,7 @@ class EaesAlgorithm {
            HostContext& host, AES_Line_T& lanes, ObjectContext& objects,
            AESStateMemory& state, PlanningOutput& plan_out, AESOutput& output,
            const pnc::SafetyOutput& lon_safety_output,
+           const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
            pnc::SafetyOutput* const safety, float task_period_s);
 
  private:
@@ -183,6 +187,7 @@ class EaesAlgorithm {
   void EnableEvaluation(const HostContext& host, const AES_Line_T& lanes,
                         ObjectContext& obj_ctx, AESStateMemory& state,
                         PlanningOutput& plan_out,
+                        const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                         pnc::SafetyOutput* const safety, float task_period_s);
 
   // Path planning: generate evasion paths for left and right directions, select

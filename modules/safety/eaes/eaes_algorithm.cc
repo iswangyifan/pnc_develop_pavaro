@@ -300,19 +300,29 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
                                        float host_length, float host_d,
                                        const AES_ObjElement_T& target,
                                        float task_period_s) {
-  if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    return true;
-  }
+  // if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
+  //   return true;
+  // }
   const uint8_t num_points =
       static_cast<uint8_t>(std::max(1.0f, ceilf(static_cast<float>(config_.kaes_time_to_collision_eval()) / task_period_s)));
 
-  // ================= 1. 目标当前角点在初始主车体坐标系下的坐标 =================
+  // ================= 1. 目标实际朝向矩形四个角点在初始主车体坐标系下的坐标 =================
   // 初始时刻，主车参考点位于世界原点(0,0)，航向角为0°
   // 主车体坐标系：X向前，Y向左（与Box的LongDist/LatDist定义一致）
-  float obj_lb0_x = target.Box_LeftBottom_LongDist;
-  float obj_lb0_y = target.Box_LeftBottom_LatDist;
-  float obj_rt0_x = target.Box_RightTop_LongDist;
-  float obj_rt0_y = target.Box_RightTop_LatDist;
+  // 使用目标实际朝向矩形（考虑Angle），而非AABB，以获得更精确的碰撞检测
+  float sin_angle = sinf(target.Angle);
+  float cos_angle = cosf(target.Angle);
+  float half_w = 0.5f * target.Width;
+  // 参考点在后轴中心，4个角点：
+  //   RL(后左)=LB, RR(后右)=RB, FL(前左)=LT, FR(前右)=RT
+  float obj_rl0_x = target.PosnX - half_w * sin_angle;
+  float obj_rl0_y = target.PosnY + half_w * cos_angle;
+  float obj_rr0_x = target.PosnX + half_w * sin_angle;
+  float obj_rr0_y = target.PosnY - half_w * cos_angle;
+  float obj_fl0_x = target.PosnX - half_w * sin_angle + target.Length * cos_angle;
+  float obj_fl0_y = target.PosnY + half_w * cos_angle + target.Length * sin_angle;
+  float obj_fr0_x = target.PosnX + half_w * sin_angle + target.Length * cos_angle;
+  float obj_fr0_y = target.PosnY - half_w * cos_angle + target.Length * sin_angle;
 
   for (uint8_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
@@ -329,53 +339,74 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
     }
 
     float cos_yaw = cosf(host_yaw), sin_yaw = sinf(host_yaw);
-    // 主车矩形角点（世界坐标）
-    float host_fl_x = host_x + host_d * cos_yaw - 0.5f * host_width * sin_yaw;
-    float host_fl_y = host_y + host_d * sin_yaw + 0.5f * host_width * cos_yaw;
-    float host_fr_x = host_x + host_d * cos_yaw + 0.5f * host_width * sin_yaw;
-    float host_fr_y = host_y + host_d * sin_yaw - 0.5f * host_width * cos_yaw;
-    float host_rl_x = host_fl_x - host_length * cos_yaw;
-    float host_rl_y = host_fl_y - host_length * sin_yaw;
-    float host_rr_x = host_fr_x - host_length * cos_yaw;
-    float host_rr_y = host_fr_y - host_length * sin_yaw;
-
-    float host_rect[8] = {host_fl_x, host_fl_y, host_fr_x, host_fr_y,
-                          host_rl_x, host_rl_y, host_rr_x, host_rr_y};
 
     // ================= 3. 目标未来世界位移 =================
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target.MotionState == AES_MotionState::kMoving) {
-      target_dx = target.VelX_Abs_mps * dt +
-                  0.5f * target.AccelX_Abs_mps2 * dt * dt;
-      // target_dy = target.VelY_Abs_mps * dt +
-      //             0.5f * target.AccelY_Abs_mps2 * dt * dt;
-      target_dy = target.VelY_Abs_mps * dt;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
+        target_dx = target.VelX_Abs_mps * dt +
+                    0.5f * std::min(target.AccelX_Abs_mps2, -2.5f) * dt * dt;
+      }else{
+        target_dx = target.VelX_Abs_mps * dt +
+                    0.5f * target.AccelX_Abs_mps2 * dt * dt;
+      }
+      target_dy = target.VelY_Abs_mps * dt * 0.5f; // 目标横向速度按 0.5 倍衰减，避免过度预测
     }
 
-    // ================= 4. 目标未来角点世界坐标 =================
-    float obj_lb_x = obj_lb0_x + target_dx;
-    float obj_lb_y = obj_lb0_y + target_dy;
-    float obj_rt_x = obj_rt0_x + target_dx;
-    float obj_rt_y = obj_rt0_y + target_dy;
+    // ================= 4. 目标未来四个角点世界坐标 =================
+    float obj_rl_x = obj_rl0_x + target_dx;
+    float obj_rl_y = obj_rl0_y + target_dy;
+    float obj_rr_x = obj_rr0_x + target_dx;
+    float obj_rr_y = obj_rr0_y + target_dy;
+    float obj_fl_x = obj_fl0_x + target_dx;
+    float obj_fl_y = obj_fl0_y + target_dy;
+    float obj_fr_x = obj_fr0_x + target_dx;
+    float obj_fr_y = obj_fr0_y + target_dy;
 
-    // 构建目标的轴对齐包围盒（AABB，保守近似，与原始逻辑一致）
-    float xmin = std::min(obj_lb_x, obj_rt_x);
-    float xmax = std::max(obj_lb_x, obj_rt_x);
-    float ymin = std::min(obj_lb_y, obj_rt_y);
-    float ymax = std::max(obj_lb_y, obj_rt_y);
-    float target_rect[8] = {xmin, ymax, xmax, ymax, xmin, ymin, xmax, ymin};
+    // ================= 5. 将目标角点从世界坐标转换到未来主车车体坐标系 =================
+    // 变换公式（世界 → 车体）：
+    //   x_body =  dx * cos(yaw) + dy * sin(yaw)
+    //   y_body = -dx * sin(yaw) + dy * cos(yaw)
+    // 在主车车体坐标系下，主车为轴对齐矩形，可直接用SAT检测
+    float dx, dy;
 
-    // ADEBUG << "eAES CollisionEvaluator: dt=" << dt
-    //        << " , host_fl=(" << host_fl_x << "," << host_fl_y << ")"
-    //        << " , fr=(" << host_fr_x << "," << host_fr_y << ")"
-    //        << " , rl=(" << host_rl_x << "," << host_rl_y << ")"
-    //        << " , rr=(" << host_rr_x << "," << host_rr_y << ")";
-    // ADEBUG << "eAES CollisionEvaluator: target_dx=" << target_dx
-    //        << " , target_dy=" << target_dy
-    //        << " , target_rect= xmin=" << xmin << " ymax=" << ymax
-    //        << " xmax=" << xmax << " ymin=" << ymin;
+    dx = obj_rl_x - host_x;
+    dy = obj_rl_y - host_y;
+    float rl_x =  dx * cos_yaw + dy * sin_yaw;
+    float rl_y = -dx * sin_yaw + dy * cos_yaw;
 
-    // ================= 5. 碰撞检测 =================
+    dx = obj_rr_x - host_x;
+    dy = obj_rr_y - host_y;
+    float rr_x =  dx * cos_yaw + dy * sin_yaw;
+    float rr_y = -dx * sin_yaw + dy * cos_yaw;
+
+    dx = obj_fl_x - host_x;
+    dy = obj_fl_y - host_y;
+    float fl_x =  dx * cos_yaw + dy * sin_yaw;
+    float fl_y = -dx * sin_yaw + dy * cos_yaw;
+
+    dx = obj_fr_x - host_x;
+    dy = obj_fr_y - host_y;
+    float fr_x =  dx * cos_yaw + dy * sin_yaw;
+    float fr_y = -dx * sin_yaw + dy * cos_yaw;
+
+    // ================= 6. 在车体坐标系下构建矩形并检测碰撞（SAT） =================
+    // 主车在车体坐标系下为轴对齐矩形（后轴中心为原点）
+    float host_fl_x = host_d;
+    float host_fl_y =  0.5f * host_width;
+    float host_fr_x = host_d;
+    float host_fr_y = -0.5f * host_width;
+    float host_rl_x = host_d - host_length;
+    float host_rl_y =  0.5f * host_width;
+    float host_rr_x = host_d - host_length;
+    float host_rr_y = -0.5f * host_width;
+    float host_rect[8] = {host_fl_x, host_fl_y, host_fr_x, host_fr_y,
+                          host_rl_x, host_rl_y, host_rr_x, host_rr_y};
+
+    // 目标矩形：4个角点的车体坐标
+    float target_rect[8] = {fl_x, fl_y, fr_x, fr_y,
+                            rl_x, rl_y, rr_x, rr_y};
+
     if (collision_detector_.IsRectOverlap(host_rect, target_rect)) {
       return true;
     }
@@ -523,12 +554,8 @@ bool EaesAlgorithm::IsLongMoveValid(const AES_ObjElement_T& target,
                                     float overlap, float rel_vel_threshold,
                                     float ttc_min, float ttc_max) {
   (void)overlap;
-  if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    return true;
-  }
   if (target.ID == 0 || target.Type == AES_TargetType::kUnknown) return false;
-  if (fabsf(target.VelX_Rel_mps) < rel_vel_threshold)
-    return false;  // 相对速度太小
+  if (target.VelX_Rel_mps > rel_vel_threshold) return false;
   if (target.TTC < ttc_min || target.TTC > ttc_max) return false;
   return true;
 }
@@ -947,6 +974,7 @@ void EaesAlgorithm::AdaptorInput(HostContext& host, AES_Line_T& lanes,
 void EaesAlgorithm::EnableEvaluation(
     const HostContext& host, const AES_Line_T& lanes, ObjectContext& obj_ctx,
     AESStateMemory& state, PlanningOutput& plan_out,
+    const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
     pnc::SafetyOutput* const safety, float task_period_s) {
 
   bool left_lane_denied = false, right_lane_denied = false;
@@ -1021,8 +1049,7 @@ void EaesAlgorithm::EnableEvaluation(
          << ", right_obj=" << right_obj;
 
   bool left_occ = false, right_occ = false;
-  objects_extractor_.CheckNeighbor_occ(obj_ctx.main_target.ID, host, obj_ctx,
-                                       left_occ, right_occ);
+  objects_extractor_.CheckNeighbor_occ(host, occ_obstacles, left_occ, right_occ, safety);
   ADEBUG << "eAES EnableEval: left_occ=" << left_occ
          << ", right_occ=" << right_occ;
 
@@ -1774,11 +1801,12 @@ void EaesAlgorithm::Run(bool inhibit_flg, bool fault_flg, HostContext& host,
                         AESStateMemory& state, PlanningOutput& plan_out,
                         AESOutput& output,
                         const pnc::SafetyOutput& lon_safety_output,
+                        const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                         pnc::SafetyOutput* const safety, float task_period_s) {
 
   AdaptorInput(host, lanes, objects, state, safety, task_period_s);
 
-  EnableEvaluation(host, lanes, objects, state, plan_out, safety, task_period_s);
+  EnableEvaluation(host, lanes, objects, state, plan_out, occ_obstacles, safety, task_period_s);
 
   PathPlanning(host, lanes, objects, state, plan_out, plan_out, state, safety, task_period_s);
 

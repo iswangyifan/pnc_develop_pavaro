@@ -6,7 +6,10 @@
 #ifndef SAFETY_EAES_OBJECTS_EXTRACT_H
 #define SAFETY_EAES_OBJECTS_EXTRACT_H
 
+#include <memory>
+
 #include "eaes/AES_Context.h"
+#include "em_occ_obstacle.pb.h"
 #include "safety_output.pb.h"
 #include "safety_config.pb.h"
 
@@ -28,9 +31,10 @@ class ObjectsExtractor {
                          const ObjectContext& obj_ctx,
                          bool& left_lane_obj, bool& right_lane_obj, pnc::SafetyOutput* const safety);
 
-  void CheckNeighbor_occ(uint8_t main_tar_id, const HostContext& host,
-                         const ObjectContext& obj_ctx,
-                         bool& left_lane_occupy, bool& right_lane_occupy);
+  void CheckNeighbor_occ(const HostContext& host,
+                         const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
+                         bool& left_lane_occupy, bool& right_lane_occupy,
+                         pnc::SafetyOutput* const safety);
 
  private:
 
