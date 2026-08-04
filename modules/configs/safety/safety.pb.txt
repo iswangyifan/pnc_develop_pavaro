@@ -84,7 +84,7 @@ kaes_str_ang_hi_thres: 6.0
 kaes_str_ang_lo_thres: 2.0
 kaes_drv_tq_satisfy_maintain: 0.1
 kaes_drv_tq_not_satisfy_maintain: 0.5
-kaes_log_vel_threshold: 2.0
+kaes_log_vel_threshold: -0.7
 kaes_time_to_collision_eval: 5.2
 
 kaes_neighbor_lane_obj_enable: true
@@ -93,7 +93,12 @@ kaes_neighbor_lane_obj_approach_vel_thr: 4.16
 kaes_neighbor_lane_obj_long_front: 60.0
 kaes_neighbor_lane_obj_long_rear: 60.0
 kaes_neighbor_lane_obj_lat_thr: 4.8
-kaes_neighbor_lane_occ_enable: false
+kaes_neighbor_lane_occ_enable: true
+kaes_neighbor_lane_occ_long_front: 20.0
+kaes_neighbor_lane_occ_long_rear: 30.0
+kaes_neighbor_lane_occ_lat_range: 4.0
+kaes_neighbor_lane_occ_preview_time: 4.0
+kaes_neighbor_lane_occ_point_min_dist: 0.5
 
 kaes_min_long_dist: 0.5
 kaes_max_long_dist: 60.0

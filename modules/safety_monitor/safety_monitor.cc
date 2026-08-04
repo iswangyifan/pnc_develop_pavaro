@@ -195,7 +195,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
 
   double ego_speed = pnc::TruckStateProvider::speed();
   // AINFO << "CheckPlanningTrajectory ego_speed= " << ego_speed << " m/s";
-  if (ego_speed < 0.55) {
+  if (ego_speed < 1.38) {
     // AINFO << "CheckPlanningTrajectory vehicle is stop." << ego_speed << " m/s";
     return true;
   }
@@ -205,7 +205,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
       local_view_.prediction_obstacles->prediction_obstacle();
 
   if (prediction_obstacles.empty()) {
-    AINFO << "CheckPlanningTrajectory no obstacles in road.";
+    // AINFO << "CheckPlanningTrajectory no obstacles in road.";
     // safety->set_error_code(pnc::SafetyOutput::CHECK_INPUT_ERROR);
     return true;
   }
@@ -287,8 +287,14 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
           AINFO << "CheckPlanningTrajectory relative_time=" << relative_time_
                  << ", vehicle_center_x=" << vehicle_center_x
                  << ", vehicle_center_y=" << vehicle_center_y
+                 << ", vehicle_length=" << vehicle_length
+                 << ", vehicle_width=" << vehicle_width;
+          AINFO << "CheckPlanningTrajectory obstacle_id=" << prediction_obstacle.perception_obstacle().id()
                  << ", stab_point_x=" << prediction_obstacle.perception_obstacle().position().x()
-                 << ", stab_point_y=" << prediction_obstacle.perception_obstacle().position().y();
+                 << ", stab_point_y=" << prediction_obstacle.perception_obstacle().position().y()
+                 << ", obstacle_length=" << obstacle_length
+                 << ", obstacle_width=" << obstacle_width
+                 << ", obstacle_theta="<< obstacle_theta;
           is_overlap_ = true;
           debug->set_target_obstacle_id(
               prediction_obstacle.perception_obstacle().id());
@@ -316,7 +322,7 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
             }
             
             // AINFO << "CheckPlanningTrajectory_point_relative_time: " << point.relative_time();
-            if (point.relative_time() < relative_time_) {
+            if (point.relative_time() < std::max((relative_time_ - 0.5),0.0)) {
               continue;
             }
 
@@ -334,8 +340,14 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
               AINFO << "CheckPlanningTrajectory: relative_time=" << relative_time_
                  << ", vehicle_center_x=" << vehicle_center_x
                  << ", vehicle_center_y=" << vehicle_center_y
+                 << ", vehicle_length=" << vehicle_length
+                 << ", vehicle_width=" << vehicle_width;
+              AINFO << "CheckPlanningTrajectory: obstacle_id=" << prediction_obstacle.perception_obstacle().id()
                  << ", pre_point_x=" << point_x
-                 << ", pre_point_y=" << point.path_point().y();
+                 << ", pre_point_y=" << point.path_point().y()
+                 << ", obstacle_length=" << obstacle_length
+                 << ", obstacle_width=" << obstacle_width
+                 << ", obstacle_theta=" << point.path_point().theta();
               is_overlap_ = true;
               debug->set_target_obstacle_id(
                   prediction_obstacle.perception_obstacle().id());
@@ -457,7 +469,11 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   double ego_speed = pnc::TruckStateProvider::speed();
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
-    AINFO << "CheckOccPlanningTrajectory vehicle speed too high. " << ego_speed << " m/s";
+    // AINFO << "CheckOccPlanningTrajectory vehicle speed too high. " << ego_speed << " m/s";
+    return true;
+  }
+  if (ego_speed < 1.38) {
+    // AINFO << "CheckPlanningTrajectory vehicle is stop." << ego_speed << " m/s";
     return true;
   }
 
@@ -518,16 +534,17 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     //       << " ,vehicle_width: " << vehicle_width;
     
     for (const auto& occ_obstacle : occ_obstacles) {
-      const auto& velocity = occ_obstacle.velocity();
+      const auto& velocity_x = occ_obstacle.velocity().x();
+      const auto& velocity_y = (std::abs(occ_obstacle.velocity().y()) >= 2.0) ? occ_obstacle.velocity().y() : 0.0;
       const auto& acceleration = occ_obstacle.acceleration();
 
       for (auto occ_point : occ_obstacle.points()) {
         // 使用速度和加速度计算预测位置，用于碰撞检测
         double predicted_x = occ_point.x() +
-                             velocity.x() * relative_time_ +
+                             velocity_x * relative_time_ +
                              0.5 * acceleration.x() * relative_time_ * relative_time_;
         double predicted_y = occ_point.y() +
-                             velocity.y() * relative_time_ +
+                             velocity_y * relative_time_ +
                              0.5 * acceleration.y() * relative_time_ * relative_time_;
 
         if (occ_point.x() < config_.occ_point_x_threshold() ||
@@ -562,12 +579,17 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
         if (vehicle_box.IsOverlap(obstacle_box)) {
           AINFO << "CheckOccPlanningTrajectory vehicle_box overlap obstacle_box. ";
           AINFO << "CheckOccPlanningTrajectory: relative_time=" << relative_time_
+                 << ", occ_id=" << occ_obstacle.id()
                  << ", vehicle_center, x=" << vehicle_center_x
                  << ", y=" << vehicle_center_y
                  << ", predicted, x=" << predicted_x_test
                  << ", y=" << predicted_y
                  << " , occ points, x: " << occ_point.x()
-                 << " , y: " << occ_point.y();
+                 << " , y: " << occ_point.y()
+                 << " , velocity, x: " << velocity_x
+                 << " , y: " << occ_obstacle.velocity().y()
+                 << " , acceleration, x: " << acceleration.x()
+                 << " , y: " << acceleration.y();
           is_overlap_occ_ = true;
           debug->set_occ_x(predicted_x_test);
           debug->set_occ_y(predicted_y);
@@ -783,7 +805,8 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
     return true;
   }
   // 跟车模式不判断
-  if (local_view_.chassis_info && 
+  if (FLAGS_enable_occ_planning_trajectory_follow_mode &&
+    local_view_.chassis_info && 
     local_view_.chassis_info->has_vehicle_body_info() &&
     local_view_.chassis_info->vehicle_body_info().ipts_function_mode_req() == 2) {
     AINFO << "CheckPlanningPlannerCrosslane leader_vehicle_mode is TRAJECTORY_FOLLOW";
@@ -829,61 +852,67 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
     return true;
   }
 
-  // 获取左车道线 c0
-  float left_c0 = 0.0f;
-  float left_c2 = 0.0f;
-  bool left_valid = false;
-  for (const auto& mark : em_lanes.lane_mark()) {
-    if (mark.id() == ego_lane.leftline_id() && mark.has_curve_vehicle_coord()) {
-      left_c0 = mark.curve_vehicle_coord().c0();
-      left_c2 = mark.curve_vehicle_coord().c2();
-      if (std::fabs(left_c0) < 5.0f && std::fabs(left_c2) *2 < 0.004f)
-      {
-        left_valid = true;
+  // 提取车道线多项式系数
+  struct LaneLineData {
+    float c0 = 0.0f;
+    float c1 = 0.0f;
+    float c2 = 0.0f;
+    float c3 = 0.0f;
+    bool valid = false;
+  };
+
+  auto get_lane_line_data = [&](int32_t target_id) -> LaneLineData {
+    LaneLineData data;
+    for (const auto& mark : em_lanes.lane_mark()) {
+      if (mark.id() == target_id && mark.has_curve_vehicle_coord()) {
+        const auto& curve = mark.curve_vehicle_coord();
+        data.c0 = curve.c0();
+        data.c1 = curve.c1();
+        data.c2 = curve.c2();
+        data.c3 = curve.c3();
+        // 有效性检查：多项式系数不全为零，且 c0 在合理范围内
+        bool all_zero = (data.c0 == 0.0f && data.c1 == 0.0f &&
+                         data.c2 == 0.0f && data.c3 == 0.0f);
+        data.valid = !all_zero && std::fabs(data.c0) < 5.0f;
+        break;
       }
-      else{
-        AINFO << "CheckPlanningPlannerCrosslane: left line invalid" << " , left_c0: " << left_c0 << " , left_c2: " << left_c2;
-      }
-      break;
     }
+    return data;
+  };
+
+  LaneLineData left_line = get_lane_line_data(ego_lane.leftline_id());
+  if (!left_line.valid) {
+    AINFO << "CheckPlanningPlannerCrosslane: left line invalid"
+          << " , c0: " << left_line.c0 << " , c1: " << left_line.c1
+          << " , c2: " << left_line.c2 << " , c3: " << left_line.c3;
   }
 
-  // 获取右车道线 c0
-  float right_c0 = 0.0f;
-  float right_c2 = 0.0f;
-  bool right_valid = false;
-  for (const auto& mark : em_lanes.lane_mark()) {
-    if (mark.id() == ego_lane.rightline_id() && mark.has_curve_vehicle_coord()) {
-      right_c0 = mark.curve_vehicle_coord().c0();
-      right_c2 = mark.curve_vehicle_coord().c2();
-      if (std::fabs(right_c0) < 5.0f && std::fabs(right_c2) *2 < 0.004f) {
-        right_valid = true;
-      }
-      else{
-        AINFO << "CheckPlanningPlannerCrosslane: right line invalid" << " , right_c0: " << right_c0 << " , right_c2: " << right_c2;
-      }
-      break;
-    }
+  LaneLineData right_line = get_lane_line_data(ego_lane.rightline_id());
+  if (!right_line.valid) {
+    AINFO << "CheckPlanningPlannerCrosslane: right line invalid"
+          << " , c0: " << right_line.c0 << " , c1: " << right_line.c1
+          << " , c2: " << right_line.c2 << " , c3: " << right_line.c3;
   }
 
-  if (!left_valid && !right_valid) {
+  if (!left_line.valid && !right_line.valid) {
     AINFO << "CheckPlanningPlannerCrosslane all line curve invalid";
     return true;
   }
 
   // 车辆坐标系：x向前，y向左为正。自车后轴中心在(0,0)，左边缘 y = +half_width，右边缘 y = -half_width
   // 压线条件：左边缘 >= 左车道线 c0 或 右边缘 <= 右车道线 c0
-  bool is_crossing = (left_valid && half_width >= left_c0) || (right_valid && -half_width <= right_c0);
+  bool is_crossing = (left_line.valid && half_width >= left_line.c0) ||
+                     (right_line.valid && -half_width <= right_line.c0);
   if (is_crossing) {
-    if (left_valid) {
+    if (left_line.valid) {
       AINFO << "CheckPlanningPlannerCrosslane: is_crossing: " << is_crossing
-                                             << " , half_width: " << half_width
-                                             << " , left_c0: " << left_c0;
+             << " , half_width: " << half_width
+             << " , left_c0: " << left_line.c0;
     }
-    if (right_valid) {
+    if (right_line.valid) {
       AINFO << "CheckPlanningPlannerCrosslane: is_crossing: " << is_crossing
-                                             << " , half_width: " << half_width
-                                             << " , right_c0: " << right_c0;
+             << " , half_width: " << half_width
+             << " , right_c0: " << right_line.c0;
     }
   }
   double now = pnc::Time::NowInSeconds();

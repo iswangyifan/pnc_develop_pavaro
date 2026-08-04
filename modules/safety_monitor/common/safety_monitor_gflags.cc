@@ -32,5 +32,8 @@ DEFINE_bool(vehicle_drifting_test, false,
 DEFINE_bool(vehicle_in_toll_station, false,
             "vehicle_in_toll_station for debug test.");
 
+DEFINE_bool(enable_occ_planning_trajectory_follow_mode, true,
+            "enable occ planning trajectory follow mode for debug test.");
+
 }  // namespace safety
 }  // namespace deepway

@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "common/logger.h"
+#include "common/safety_gflags.h"
 #include "eaes/Tools.h"
 
 namespace deepway {
@@ -428,58 +429,158 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
   }
   if (left_lane_obj_cnt > 0) {
     left_lane_obj = true;
-    if (config_.kaes_neighbor_lane_occ_enable()){
+    if (FLAGS_aes_neighbor_obj_debug_mode){
       safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
     }
   }
   if (right_lane_obj_cnt > 0) {
     right_lane_obj = true;
-    if (config_.kaes_neighbor_lane_occ_enable()){
+    if (FLAGS_aes_neighbor_obj_debug_mode){
       safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OCC_SAFETY_FAILED);
     }
   }
   if (right_lane_obj_cnt > 0 && left_lane_obj_cnt > 0) {
-    if (config_.kaes_neighbor_lane_occ_enable()){
+    if (FLAGS_aes_neighbor_obj_debug_mode){
       safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
     }
   }
   if (left_lane_obj || right_lane_obj) {
-    AINFO << "eAES LaneObj: left=" << left_lane_obj
-          << ", right=" << right_lane_obj
-          << ", left_lane_obj_cnt=" << left_lane_obj_cnt
-          << ", right_lane_obj_cnt=" << right_lane_obj_cnt;
+    AINFO << "eAES CheckNeighbor_obj: left=" << left_lane_obj
+          << ", right=" << right_lane_obj;
   }
 }
 
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-// Check whether adjacent lanes are occupied by other targets (to determine feasibility of evasive direction)
-void ObjectsExtractor::CheckNeighbor_occ(uint8_t main_tar_id,
-                                         const HostContext& host,
-                                         const ObjectContext& obj_ctx,
+// Check whether adjacent lanes are occupied by OCC obstacles (to determine feasibility of evasive direction)
+void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
+                                         const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                                          bool& left_lane_occupy,
-                                         bool& right_lane_occupy) {
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-  (void)main_tar_id;
-  (void)host;
-  (void)obj_ctx;
+                                         bool& right_lane_occupy,
+                                         pnc::SafetyOutput* const safety) {
   left_lane_occupy = false;
   right_lane_occupy = false;
   if (!config_.kaes_neighbor_lane_occ_enable()) return;
-  // auto occ_polygons = local_view_.occ_obstacles->polygons();
-  // if (occ_polygons.empty()) {
-  //   AINFO << "eAES CheckNeighbor_occ: No OCC detection in road.";
-  // } else {
-  //   for (const auto& occ_polygon : occ_polygons) {
-  //     for (const auto& occ_point : occ_polygon.points()) {
-  //       const double point_x = occ_point.x();
-  //       const double point_y = occ_point.y();
-  //       if (point_x > 10.0 || point_x < 0.0 ||
-  //           std::fabs(point_y) > 4) {
-  //         continue;
-  //       }
-  //     }
-  //   }
-  // }
+  if (!occ_obstacles || !occ_obstacles->has_header()) {
+    AINFO << "eAES CheckNeighbor_occ: no OCC obstacles data.";
+    return;
+  }
+  auto occ_obstacle_list = occ_obstacles->occ_obstacles();
+  if (occ_obstacle_list.empty()) {
+    AINFO << "eAES CheckNeighbor_occ: No OCC detection in road.";
+    return;
+  }
+
+  // 车辆坐标系：x向前为正，y向左为正
+  // 自车宽度的一半，用于判断左右车道区域
+  const double half_host_width = host.width_m * 0.5;
+  // 旁车道横向检测范围：自车边缘到旁车道外侧的距离
+  const double lat_range = config_.kaes_neighbor_lane_occ_lat_range();
+  // 纵向检测范围
+  const double long_front = config_.kaes_neighbor_lane_occ_long_front();
+  const double long_rear = config_.kaes_neighbor_lane_occ_long_rear();
+  const double preview_time = config_.kaes_neighbor_lane_occ_preview_time();
+  // OCC点最小间距，避免重复检测
+  const double point_min_dist = config_.kaes_neighbor_lane_occ_point_min_dist();
+
+  // 左车道区域：y 为正（左侧），范围 [half_host_width, half_host_width + lat_range]
+  // 右车道区域：y 为负（右侧），范围 [-(half_host_width + lat_range), -half_host_width]
+  const double left_lane_y_min = half_host_width;
+  const double left_lane_y_max = half_host_width + lat_range;
+  const double right_lane_y_min = -(half_host_width + lat_range);
+  const double right_lane_y_max = -half_host_width;
+
+  double last_left_x = -1.0;
+  double last_left_y = -1.0;
+  double last_right_x = -1.0;
+  double last_right_y = -1.0;
+  int left_lane_occ_cnt = 0;
+  int right_lane_occ_cnt = 0;
+
+  for (const auto& occ_obstacle : occ_obstacle_list) {
+    const auto& velocity = occ_obstacle.velocity();
+    const auto& acceleration = occ_obstacle.acceleration();
+
+    for (const auto& occ_point : occ_obstacle.points()) {
+      bool point_occupied_left = false;
+      bool point_occupied_right = false;
+
+      for (double t = 0.0; t <= preview_time; t += 0.5) {
+        double predicted_x = occ_point.x() + velocity.x() * t +
+                             0.5 * acceleration.x() * t * t;
+        double predicted_y = occ_point.y() + velocity.y() * t +
+                             0.5 * acceleration.y() * t * t;
+
+        // 过滤掉纵向范围外的点
+        if (predicted_x > long_front || predicted_x < -long_rear) {
+          continue;
+        }
+
+        // 判断是否在左车道区域
+        if (!point_occupied_left &&
+            predicted_y >= left_lane_y_min && predicted_y <= left_lane_y_max) {
+          const double dist = std::sqrt(
+              (last_left_x - predicted_x) * (last_left_x - predicted_x) +
+              (last_left_y - predicted_y) * (last_left_y - predicted_y));
+          if (dist >= point_min_dist) {
+            last_left_x = predicted_x;
+            last_left_y = predicted_y;
+            point_occupied_left = true;
+            left_lane_occ_cnt++;
+            AINFO << "eAES CheckNeighbor_occ: left lane occupied, predicted_x="
+                  << predicted_x << ", predicted_y=" << predicted_y
+                  << ", t=" << t;
+          }
+        }
+
+        // 判断是否在右车道区域
+        if (!point_occupied_right &&
+            predicted_y >= right_lane_y_min && predicted_y <= right_lane_y_max) {
+          const double dist = std::sqrt(
+              (last_right_x - predicted_x) * (last_right_x - predicted_x) +
+              (last_right_y - predicted_y) * (last_right_y - predicted_y));
+          if (dist >= point_min_dist) {
+            last_right_x = predicted_x;
+            last_right_y = predicted_y;
+            point_occupied_right = true;
+            right_lane_occ_cnt++;
+            AINFO << "eAES CheckNeighbor_occ: right lane occupied, predicted_x="
+                  << predicted_x << ", predicted_y=" << predicted_y
+                  << ", t=" << t;
+          }
+        }
+
+        // 如果该点在左右车道都已确认，提前退出时间循环
+        if (point_occupied_left && point_occupied_right) break;
+      }
+
+      // 如果左右车道都已经检测到占用，提前退出点循环
+      if (left_lane_occ_cnt > 0 && right_lane_occ_cnt > 0) break;
+    }
+    if (left_lane_occ_cnt > 0 && right_lane_occ_cnt > 0) {
+      break;
+    }
+  }
+
+  if (left_lane_occ_cnt > 0) {
+    left_lane_occupy = true;
+    if (FLAGS_aes_neighbor_occ_debug_mode){
+      safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
+    }
+  }
+  if (right_lane_occ_cnt > 0) {
+    right_lane_occupy = true;
+    if (FLAGS_aes_neighbor_occ_debug_mode){
+      safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OCC_SAFETY_FAILED);
+    }
+  }
+  if (right_lane_occ_cnt > 0 && left_lane_occ_cnt > 0) {
+    if (FLAGS_aes_neighbor_occ_debug_mode){
+      safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
+    }
+  }
+  if (left_lane_occ_cnt > 0 || right_lane_occ_cnt > 0) {
+    AINFO << "eAES CheckNeighbor_occ: left=" << left_lane_occupy
+          << ", right=" << right_lane_occupy;
+  }
 }
 
 // Calculate eXtended Offset to Line of Collision (XOLC)
