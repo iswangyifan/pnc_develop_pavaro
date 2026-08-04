@@ -33,6 +33,10 @@ VehicleModel::State VehicleModel::UpdateState(const State& current_state,
 
   State next_state = current_state + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
 
+  // Velocity floor: vehicle cannot move backward.
+  // Matches BicycleModel in multi_candi_traj_optimizer.
+  next_state(3) = std::max(0.0, next_state(3));
+
   return next_state;
 }
 
@@ -41,8 +45,11 @@ VehicleModel::State VehicleModel::Dynamics(const State& state,
   const double theta = state(2);
   const double v = state(3);
 
-  const double delta = control(0);
-  const double a = control(1);
+  // Control vector: [a, delta] (acceleration, steering angle).
+  // Matches BicycleModel in multi_candi_traj_optimizer and
+  // Control convention in forward_simulation.h.
+  const double a = control(0);
+  const double delta = control(1);
 
   State d_state;
   d_state(0) = v * std::cos(theta);                  // dx/dt

@@ -132,22 +132,43 @@ bool EUDM::Process(
     AINFO << "EUDM_LEAD_ID " << LeadVehicle::Instance()->obstacle_ptr()->id();
   }
 
-  // Output forward simulation trajectories for visualization
-  if (eudm_data->opt_future_size() > 0) {
-    const auto& opt_future = eudm_data->opt_future(0);
+  // Output forward simulation trajectories for all optimal futures
+  for (int fi = 0; fi < eudm_data->opt_future_size(); ++fi) {
+    const auto& opt_future = eudm_data->opt_future(fi);
+    const auto& seq = opt_future.action_sequence();
+    // Output action info for this future
+    AINFO << "EUDM_ACTION " << fi
+          << " " << EudmLatAction_Name(seq.main_lat_action())
+          << " " << EudmLonAction_Name(seq.main_lon_action())
+          << " " << seq.dcp_actions_size();
+    for (int j = 0; j < seq.dcp_actions_size(); ++j) {
+      const auto& act = seq.dcp_actions(j);
+      AINFO << "EUDM_ACTION " << fi << " step " << j
+            << " " << EudmLatAction_Name(act.lat_action())
+            << " " << EudmLonAction_Name(act.lon_action())
+            << " " << act.during_time();
+    }
     if (opt_future.realized_scenarios_size() > 0) {
       const auto& scenario = opt_future.realized_scenarios(0);
+      // Print all key obstacle IDs for the optimal future
+      if (fi == 0) {
+        AINFO << "EUDM_OBST_IDS " << fi << " count="
+              << scenario.key_obstacles_size();
+        for (const auto& obst : scenario.key_obstacles()) {
+          AINFO << "  " << obst.id();
+        }
+      }
       for (const auto& pt : scenario.ego_trajectory()) {
-        AINFO << "EUDM_TRAJ ego " << pt.path_point().x() << " "
+        AINFO << "EUDM_TRAJ " << fi << " ego " << pt.path_point().x() << " "
               << pt.path_point().y() << " " << pt.path_point().theta() << " "
               << pt.v() << " " << pt.a() << " " << pt.relative_time();
       }
       for (const auto& obst : scenario.key_obstacles()) {
         for (const auto& pt : obst.trajectory()) {
-          AINFO << "EUDM_TRAJ " << obst.id() << " " << pt.path_point().x()
-                << " " << pt.path_point().y() << " " << pt.path_point().theta()
-                << " " << pt.v() << " " << pt.a() << " "
-                << pt.relative_time();
+          AINFO << "EUDM_TRAJ " << fi << " " << obst.id() << " "
+                << pt.path_point().x() << " " << pt.path_point().y() << " "
+                << pt.path_point().theta() << " " << pt.v() << " " << pt.a()
+                << " " << pt.relative_time();
         }
       }
     }

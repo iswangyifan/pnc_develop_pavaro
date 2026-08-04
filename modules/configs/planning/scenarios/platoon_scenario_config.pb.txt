@@ -14,6 +14,7 @@ stage_config: {
   task_type: ST_GRAPH_DECIDER
   task_type: SPEED_DECIDER
   task_type: SPEED_OPTIMIZER
+  task_type: EUDM
   task_type: MULTI_CANDI_TRAJ_OPTIMIZER
 
   task_config: {
@@ -239,9 +240,16 @@ stage_config: {
   }  
 
   task_config: {
+    task_type: EUDM
+    eudm_config {
+      enabled: true
+    }
+  }
+  
+  task_config: {
     task_type: MULTI_CANDI_TRAJ_OPTIMIZER
     multi_candi_traj_optimizer_config {
-      enabled: false
+      enabled: true
     }
   }
 
@@ -430,6 +438,7 @@ stage_config: {
   task_type: ST_GRAPH_DECIDER
   task_type: SPEED_DECIDER
   task_type: SPEED_OPTIMIZER
+  task_type: EUDM
   task_type: MULTI_CANDI_TRAJ_OPTIMIZER
 
   task_config: {
@@ -479,9 +488,16 @@ stage_config: {
   }  
 
   task_config: {
+    task_type: EUDM
+    eudm_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
     task_type: MULTI_CANDI_TRAJ_OPTIMIZER
     multi_candi_traj_optimizer_config {
-      enabled: false
+      enabled: true
     }
   }
 

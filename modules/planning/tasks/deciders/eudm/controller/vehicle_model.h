@@ -15,7 +15,7 @@ class VehicleModel {
  public:
   // State vector: [x, y, theta, v]
   using State = Eigen::Vector4d;
-  // Control vector: [delta, a]
+  // Control vector: [a, delta] (acceleration, steering angle)
   using Control = Eigen::Vector2d;
 
   VehicleModel() = default;
@@ -31,7 +31,7 @@ class VehicleModel {
   /**
    * @brief Updates the vehicle state for one time step using RK4 integration.
    * @param current_state The current state [x, y, theta, v].
-   * @param control The control input [delta, a] applied over the time step.
+   * @param control The control input [a, delta] applied over the time step.
    * @param dt The time step duration in seconds.
    * @return The next state after the time step.
    */
