@@ -10,6 +10,7 @@
 
 #include "tasks/task.h"
 #include "truck_config.pb.h"
+#include "eudm.pb.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/idm.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
@@ -137,7 +138,37 @@ class MultiCandiTrajOptimizer : public Task {
 
   bool GenerateCandidatesByPathSpeedData(
       const LaneTaskInfo& task_info,
-      std::vector<CandidateTrajectory>* candidates);  
+      std::vector<CandidateTrajectory>* candidates);
+
+  // 把 EUDM 的 opt_future 转成本车道的候选初始解。只接收 target_lane_id 落在本
+  // 车道的 future；本车道没有对应 future 时返回 false，由调用方回退。
+  bool GenerateCandidatesByEudm(
+      const LaneTaskInfo& task_info, Frame* const frame,
+      std::vector<CandidateTrajectory>* candidates);
+
+  // EUDM ego_trajectory(步长 sim_time_step) → MCTO 的 horizon+1 个 state 与
+  // horizon 个 control(步长 time_step)。
+  bool ResampleEudmTrajectory(
+      const google::protobuf::RepeatedPtrField<CandidateTrajectoryPoint>&
+          ego_trajectory,
+      std::vector<State>* ref_traj, std::vector<Control>* ref_controls) const;
+
+  // 在 t 处线性插值 EUDM 轨迹；t 超出轨迹末端返回 false，由调用方外推。
+  bool InterpolateEudmState(
+      const google::protobuf::RepeatedPtrField<CandidateTrajectoryPoint>& traj,
+      double t, State* out) const;
+
+  // EUDM 每个仿真步内控制量为常值，且第 k 个点携带的是把 k-1 推到 k 所用的控制，
+  // 因此按零阶保持取样：找到入边覆盖 t_mid 的那个采样点。
+  void SampleEudmControl(
+      const google::protobuf::RepeatedPtrField<CandidateTrajectoryPoint>& traj,
+      double t_mid, Control* out) const;
+
+  // 动作序列签名，用于剔除会解出同一条轨迹的重复 future。
+  static std::string ActionSequenceSignature(const ActionSequence& seq);
+
+  MultiCandiTrajOptimizerConfig::InitialTrajSource ResolveInitialTrajSource()
+      const;
 
  private:
   pnc::TruckConfig truck_config_;

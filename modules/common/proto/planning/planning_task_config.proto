@@ -250,6 +250,15 @@ message MultiCandiTrajOptimizerConfig {
   optional IdmConfigs idm_configs = 8;
   optional PurePursuitConfigs pure_pursuit_configs = 9;
   optional bool calculate_initial_traj_by_path_speed_data = 10;
+
+  // 初始解来源。未设置时由 calculate_initial_traj_by_path_speed_data 推导，
+  // 保持旧配置行为不变。任一来源生成失败都回退到 INIT_SRC_IDM_SIMULATION。
+  enum InitialTrajSource {
+    INIT_SRC_IDM_SIMULATION = 0;   // IDM + PurePursuit 前馈仿真，自包含
+    INIT_SRC_PATH_SPEED_DATA = 1;  // 上游 PATH_OPTIMIZER + SPEED_OPTIMIZER 结果
+    INIT_SRC_EUDM = 2;             // EUDM 决策输出的 opt_future
+  }
+  optional InitialTrajSource initial_traj_source = 11;
 }
 
 message TrajectoryWeights {
