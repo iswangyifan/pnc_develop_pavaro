@@ -332,10 +332,10 @@ bool MotionPlanner::CheckCollision(
   // 左上角（LeftTop）：前左
   float obj_lt0_x = obj_rt0_x;  // 纵向与 RT 相同（前沿）
   float obj_lt0_y = -lane_marker.A0 + target_info.Box_LeftBottom_LatDist;  // 横向与 LB 相同（左侧）
-  // ADEBUG << "eAES CheckCollision: obj_lb0=(" << obj_lb0_x << "," << obj_lb0_y
-  //        << ") , obj_rb0=(" << obj_rb0_x << "," << obj_rb0_y
-  //        << ") , obj_lt0=(" << obj_lt0_x << "," << obj_lt0_y
-  //        << ") , obj_rt0=(" << obj_rt0_x << "," << obj_rt0_y;
+  ADEBUG << "eAES CheckCollision: obj_lb0=(" << obj_lb0_x << "," << obj_lb0_y
+         << ") , obj_rb0=(" << obj_rb0_x << "," << obj_rb0_y
+         << ") , obj_lt0=(" << obj_lt0_x << "," << obj_lt0_y
+         << ") , obj_rt0=(" << obj_rt0_x << "," << obj_rt0_y;
 
   // ================= 2. 逐时间步检测 =================
   for (uint16_t j = 1; j <= num_points; ++j) {
@@ -369,13 +369,6 @@ bool MotionPlanner::CheckCollision(
 
     float cos_h = cosf(host_heading), sin_h = sinf(host_heading);
 
-    // ADEBUG << "eAES CheckCollision: host_x=" << host_x
-    //     << " , host_y=" << host_y 
-    //     << " , host_dy=" << host_dy
-    //     << " , host_heading=" << host_heading * RAD_TO_DEG_F << " deg" 
-    //     << " , cos_h=" << cos_h
-    //     << " , sin_h=" << sin_h;
-
     // --- 2.2 计算目标未来的世界位移（世界坐标系下） ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
@@ -402,17 +395,6 @@ bool MotionPlanner::CheckCollision(
     float obj_rt_future_x = obj_rt0_x + target_dx;
     float obj_rt_future_y = obj_rt0_y + target_dy;
 
-    // ADEBUG << "eAES CheckCollision: target_dx=" << target_dx
-    //        << " , target_dy=" << target_dy
-    //        << " , obj_lb_future_x=" << obj_lb_future_x 
-    //        << " , obj_lb_future_y=" << obj_lb_future_y
-    //        << " , obj_rb_future_x=" << obj_rb_future_x
-    //        << " , obj_rb_future_y=" << obj_rb_future_y
-    //        << " , obj_lt_future_x=" << obj_lt_future_x
-    //        << " , obj_lt_future_y=" << obj_lt_future_y
-    //        << " , obj_rt_future_x=" << obj_rt_future_x 
-    //        << " , obj_rt_future_y=" << obj_rt_future_y;
-
     // --- 2.4 将目标未来世界坐标转换到未来主车车体坐标系 ---
     // 未来主车原点在世界系下为 (host_x, host_y)，航向 host_heading
     // 变换公式（世界 → 车体）：
@@ -438,23 +420,6 @@ bool MotionPlanner::CheckCollision(
     float target_rt_x_body =  dx_rt * cos_h + dy_rt * sin_h;
     float target_rt_y_body = -dx_rt * sin_h + dy_rt * cos_h;
 
-    // ADEBUG << "eAES CheckCollision: dx_lb=" << dx_lb
-    //        << " , dy_lb=" << dy_lb
-    //        << " , dx_rb=" << dx_rb
-    //        << " , dy_rb=" << dy_rb
-    //        << " , dx_lt=" << dx_lt
-    //        << " , dy_lt=" << dy_lt
-    //        << " , dx_rt=" << dx_rt 
-    //        << " , dy_rt=" << dy_rt
-    //        << " , target_lb_x_body=" << target_lb_x_body 
-    //        << " , target_lb_y_body=" << target_lb_y_body
-    //        << " , target_rb_x_body=" << target_rb_x_body
-    //        << " , target_rb_y_body=" << target_rb_y_body
-    //        << " , target_lt_x_body=" << target_lt_x_body
-    //        << " , target_lt_y_body=" << target_lt_y_body
-    //        << " , target_rt_x_body=" << target_rt_x_body 
-    //        << " , target_rt_y_body=" << target_rt_y_body;
-
     // 2.5 应用安全裕度（修正版）
     // 计算全部四个角点的横向范围，取最小最小值、最大最大值
     float y_min_raw = std::min({target_lb_y_body, target_rb_y_body, target_lt_y_body, target_rt_y_body});
@@ -468,9 +433,6 @@ bool MotionPlanner::CheckCollision(
     float x_min = x_min_raw - safety_x;
     float x_max = x_max_raw + safety_x;
 
-    // ADEBUG << "eAES CheckCollision: obj_x=[" << x_min << ", " << x_max
-    //             << "], obj_y=[" << y_min << ", " << y_max << "]";
-
     // --- 2.6 构建未来主车边界并检测重叠 ---
     // 主车在车体坐标系下的边界（后轴中心为原点）
     float host_x_min = host_distance_to_fb - host_length;
@@ -478,14 +440,53 @@ bool MotionPlanner::CheckCollision(
     float host_y_min = -0.5f * host_width;
     float host_y_max =  0.5f * host_width;
 
-    // ADEBUG << "eAES CheckCollision: host_x=[" << host_x_min << ", " << host_x_max
-    //       << "], host_y=[" << host_y_min << ", " << host_y_max << "]";
-
     // 目标边界已由 xmin, xmax, ymin, ymax 给出，直接比较
     bool overlap = !(host_x_max < x_min || host_x_min > x_max ||
                     host_y_max < y_min || host_y_min > y_max);
-    if (overlap)return false;
+    if (j == num_points) {
+      ADEBUG << "eAES CheckCollision: LAST dt=" << dt << ", j=" << j
+             << ", host_speed=" << host_speed_mps
+             << ", T=" << transition_time
+             << ", world_lat=" << end_state_lat_offset + lane_marker.A0
+             << ", host_x=" << host_x << ", host_y=" << host_y
+             << ", host_heading=" << host_heading * RAD_TO_DEG_F << " deg";
+      ADEBUG << "eAES CheckCollision: LAST ranges"
+             << ", safety_x=" << safety_x << ", safety_y=" << safety_y
+             << ", obj_x=[" << x_min << ", " << x_max
+             << "], obj_y=[" << y_min << ", " << y_max << "]"
+             << ", host_x_range=[" << host_x_min << ", " << host_x_max
+             << "], host_y_range=[" << host_y_min << ", " << host_y_max << "]";
+      ADEBUG << "eAES CheckCollision: LAST target_body"
+             << ", lb=(" << target_lb_x_body << "," << target_lb_y_body
+             << "), rb=(" << target_rb_x_body << "," << target_rb_y_body
+             << "), lt=(" << target_lt_x_body << "," << target_lt_y_body
+             << "), rt=(" << target_rt_x_body << "," << target_rt_y_body << ")"
+             << ", target_dx=" << target_dx << ", target_dy=" << target_dy;
+    }
+    if (overlap) {
+      ADEBUG << "eAES CheckCollision: COLLISION at dt=" << dt
+             << ", j=" << j << "/" << num_points
+             << ", host_speed=" << host_speed_mps
+             << ", T=" << transition_time
+             << ", world_lat=" << end_state_lat_offset + lane_marker.A0
+             << ", host_x=" << host_x << ", host_y=" << host_y
+             << ", host_heading=" << host_heading * RAD_TO_DEG_F << " deg";
+      ADEBUG << "eAES CheckCollision: COLLISION ranges"
+             << ", safety_x=" << safety_x << ", safety_y=" << safety_y
+             << ", obj_x=[" << x_min << ", " << x_max
+             << "], obj_y=[" << y_min << ", " << y_max << "]"
+             << ", host_x_range=[" << host_x_min << ", " << host_x_max
+             << "], host_y_range=[" << host_y_min << ", " << host_y_max << "]";
+      ADEBUG << "eAES CheckCollision: COLLISION target_body"
+             << ", lb=(" << target_lb_x_body << "," << target_lb_y_body
+             << "), rb=(" << target_rb_x_body << "," << target_rb_y_body
+             << "), lt=(" << target_lt_x_body << "," << target_lt_y_body
+             << "), rt=(" << target_rt_x_body << "," << target_rt_y_body << ")"
+             << ", target_dx=" << target_dx << ", target_dy=" << target_dy;
+      return false;
+    }
   }
+  ADEBUG << "eAES CheckCollision: NO COLLISION, num_points=" << num_points;
   return true;
 }
 
@@ -514,13 +515,25 @@ void MotionPlanner::Plan(
 
     // Calculate final lateral offset relative to lane center based on steering direction
     if (direction_idx == 1) { 
-        end_state_lat_offset = -lane_marker.A0 + lat_bias;
+        end_state_lat_offset = -lane_marker.A0 + lat_bias + 0.0f;
       if (end_state_lat_offset  + lane_marker.A0 > latdistlimit) {
       ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
         break;
-      }  // Exceeds limit, exit iteration
-    } else { 
-        end_state_lat_offset = -lane_marker.A0 - lat_bias;
+      }
+    } else if (direction_idx == 2) { 
+        end_state_lat_offset = -lane_marker.A0 - lat_bias - 0.0f;
+      if (end_state_lat_offset  + lane_marker.A0 < latdistlimit) {
+      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
+        break;
+      }
+    } else if (direction_idx == 3) { 
+        end_state_lat_offset = -lane_marker.A0 + lat_bias + 2.5f;
+      if (end_state_lat_offset  + lane_marker.A0 > latdistlimit) {
+      ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
+        break;
+      }
+    } else if (direction_idx == 4) { 
+        end_state_lat_offset = -lane_marker.A0 - lat_bias - 2.5f;
       if (end_state_lat_offset  + lane_marker.A0 < latdistlimit) {
       ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
         break;
@@ -552,8 +565,9 @@ void MotionPlanner::Plan(
     transition_time =
         sqrtf(5.773f * fabsf(end_state_lat_offset + lane_marker.A0) /
               max_lat_accel);
-    if (transition_time <= 0.0f) continue;
     ADEBUG << "eAES Planner: transition_time=" << transition_time;
+    if (transition_time <= 0.0f) continue;
+    if (transition_time >= target_info.TTC + 0.2f) break;
     // ---------- Threat assessment stage ----------
     bool threat_fail = true;  // Whether any target is judged dangerous and cannot extend
     bool threat_extend = true;  // Whether all dangerous targets allow extending lateral bias
@@ -656,8 +670,7 @@ void MotionPlanner::Plan(
     }
     // ========== New: Print when collision-free path is found ==========
     if (no_collision) {
-      ADEBUG << "eAES Planner: dir=" << (direction_idx == 1 ? "LEFT" :
-      "RIGHT")
+      ADEBUG << "eAES Planner: dir=" << (direction_idx == 1 ? "innerLEFT" : direction_idx == 2 ? "innerRIGHT" : direction_idx == 3 ? "LEFT" : "RIGHT")
           << ", T=" << transition_time
           << ", end_offset=" << end_state_lat_offset + lane_marker.A0
           << ", base_TTC=" << base_ttc;
@@ -666,7 +679,7 @@ void MotionPlanner::Plan(
   }
   if (!no_collision) {
     ADEBUG << "eAES Planner: no collision-free path for dir="
-          << (direction_idx == 1 ? "LEFT" : "RIGHT");
+           << (direction_idx == 1 ? "innerLEFT" : direction_idx == 2 ? "innerRIGHT" : direction_idx == 3 ? "LEFT" : "RIGHT");
   }
 }
 }  // namespace safety

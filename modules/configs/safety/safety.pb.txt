@@ -84,7 +84,7 @@ kaes_str_ang_hi_thres: 6.0
 kaes_str_ang_lo_thres: 2.0
 kaes_drv_tq_satisfy_maintain: 0.1
 kaes_drv_tq_not_satisfy_maintain: 0.5
-kaes_log_vel_threshold: -0.7
+kaes_log_vel_threshold: -0.01
 kaes_time_to_collision_eval: 5.2
 
 kaes_neighbor_lane_obj_enable: true

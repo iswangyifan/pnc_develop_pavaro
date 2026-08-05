@@ -27,6 +27,8 @@ class EaesAlgorithm {
 
   void Init(const SafetyConfig& config);
 
+  void Reset();
+
   void Run(bool inhibit_flg, bool fault_flg, 
            HostContext& host, AES_Line_T& lanes, ObjectContext& objects,
            AESStateMemory& state, PlanningOutput& plan_out, AESOutput& output,
@@ -35,17 +37,6 @@ class EaesAlgorithm {
            pnc::SafetyOutput* const safety, float task_period_s);
 
  private:
-  // ========== Target Persistence Manager ==========
-  // When the main target briefly disappears and the driver has steering intent,
-  // continue the target from the previous cycle to avoid control jitter.
-  void TargetSustainManager(bool tgt_high_conf_prev, bool drv_left_prev,
-                            bool drv_right_prev, uint8_t tgt_id,
-                            AES_SceneType tgt_scene, bool steer_complete,
-                            float task_period_s, float max_sustain_time,
-                            uint8_t& processed_id,
-                            AES_SceneType& processed_scene, bool& sustain_flag,
-                            bool& disappear);
-
   // ========== Lane Type Evaluator ==========
   // Determine whether AES evasion is allowed based on lane line type and color
   // (e.g., double solid lines/road shoulder are forbidden).
@@ -227,9 +218,6 @@ class EaesAlgorithm {
   RectCollisionDetector collision_detector_;  // collision detector
 
   bool pid_initialized_ = false;   // whether PID is initialized
-  uint8_t prev_processed_id_ = 0;  // target ID processed in previous cycle
-  AES_SceneType prev_processed_scene_ = AES_SceneType::kUnknown;  // scene type processed in previous cycle
-  float sustain_time_ = 0.0f;  // duration the current target has been sustained
   bool left_big_ = false;  // flag that left-side target lateral deviation is too large (with hysteresis)
   bool right_big_ = false;  // flag that right-side target lateral deviation is too large
   float filtered_curv_ = 0.0f;  // filtered curvature
@@ -265,6 +253,7 @@ class EaesAlgorithm {
   float left_line_A0_n1 = 0.0f;    // 上一周期的左车道线A0
   float right_line_A0_n1 = 0.0f;   // 上一周期的右车道线A0
   bool active_line_change = false;  // 已换道标志位
+  float center_lane_lat_dist_preview_init_ = 0.0f;  // AES转向激活时记录的初始center_lane_lat_dist_preview_偏移量
 };
 
 }  // namespace safety

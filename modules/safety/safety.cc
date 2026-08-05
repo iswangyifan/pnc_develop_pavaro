@@ -71,6 +71,7 @@ bool Safety::Process(const LocalView& local_view,
   // pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
   if (!IsHNPStatusReady() && !eAES_active_flg) {
     AINFO << "HNP status not ready !";
+    eaes_.Reset();
     safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
     return true;
   }
