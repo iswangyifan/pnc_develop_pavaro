@@ -1278,6 +1278,36 @@ const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) c
     double forward_dist = obs_sl.start_s() - ego_end_s;
     if (forward_dist < 0 || forward_dist > 60.0) continue;
 
+    // Condition 5: crossing point must be between ego and lead vehicle
+    // The obstacle's projection on reference line must be ahead of ego
+    // but not beyond the lead vehicle's rear end
+    SLBoundary leader_sl;
+    bool has_leader_sl = false;
+    if (LeadVehicle::Instance()->is_trailer_valided()) {
+      has_leader_sl = reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
+          &leader_sl);
+    }
+    if (!has_leader_sl && LeadVehicle::Instance()->is_valided()) {
+      has_leader_sl = reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+          &leader_sl);
+    }
+    if (has_leader_sl) {
+      double leader_rear_s = leader_sl.end_s();
+      if (obs_sl.start_s() > leader_rear_s) {
+        AINFO << "[SpeedOptimizer] obs " << obs->id()
+              << " skipped: obs_s=" << obs_sl.start_s()
+              << " beyond leader_rear_s=" << leader_rear_s
+              << ", not between ego and leader";
+        continue;
+      }
+    } else {
+      AINFO << "[SpeedOptimizer] obs " << obs->id()
+            << " skipped: cannot get leader SL boundary for collision check";
+      continue;
+    }
+
     AINFO << "[SpeedOptimizer] Found crossing obstacle in turn: id=" << obs->id()
           << ", v=" << obs->speed() << ", s=" << forward_dist
           << ", angle_diff=" << angle_diff * 180.0 / M_PI;
