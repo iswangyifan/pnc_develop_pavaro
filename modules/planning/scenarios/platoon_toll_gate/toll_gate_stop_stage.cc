@@ -46,14 +46,17 @@ Stage::Status TollGateStopStage::Process(
     return Stage::Status::ERROR;
   }
 
-  // Set target cruise speed
-  const double targte_creep_speed =
-      scenario_config_->platoon_toll_gate_scenario_config()
-          .target_creep_speed();
-  reference_line_info->set_cruise_speed(targte_creep_speed);
+  const auto toll_gate_context = toll_gate::BuildTollGateContext(
+      reference_line_info, frame, *scenario_config_);
 
-  if (PlatoonInstruction::Instance()->command().toll_gate_control_req() !=
-      planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE) {
+  // Set target cruise speed
+  reference_line_info->set_cruise_speed(toll_gate::UpdateEtcPassCreepSpeed(
+      toll_gate_context, *scenario_config_,
+      internal_->mutable_planning_status()->mutable_platoon_toll_gate_status()));
+
+  // 只有头车下发停车指令才匀减速停车，缓行指令代表强制放行
+  if (PlatoonInstruction::Instance()->command().toll_gate_control_req() ==
+      planning::PlatoonCommand::TOLL_GATE_CONTROL_STOP) {
     ADEBUG << "Platoon toll gate control command: "
            << PlatoonInstruction::Instance()->command().toll_gate_control_req();
     int ret = BuildStopDecisionConstantDecel(reference_line_info, frame);
@@ -62,7 +65,13 @@ Stage::Status TollGateStopStage::Process(
     }
   }
 
-  int ret = BuildStopDecisionTollGateStop(reference_line_info, frame);
+  need_stop_at_stop_line_ = toll_gate::UpdateTollGateStopDecision(
+      toll_gate_context, *scenario_config_,
+      internal_->mutable_planning_status()->mutable_platoon_toll_gate_status());
+  ADEBUG << "need_stop_at_stop_line_: " << need_stop_at_stop_line_;
+
+  int ret = BuildStopDecisionTollGateStop(toll_gate_context,
+                                          reference_line_info, frame);
   if (ret == -1) {
     return Stage::Status::ERROR;
   }
@@ -81,7 +90,7 @@ Stage::Status TollGateStopStage::Process(
       return Stage::Status::ERROR;
     }
 
-    if (IsCurrentStageFinished(frame)) {
+    if (IsCurrentStageFinished(toll_gate_context)) {
       return FinishStage();
     }
 
@@ -105,15 +114,15 @@ void TollGateStopStage::UpdateStatus(
   lane_change_status->set_turn_signal(pnc::TurnSignal::TURN_NONE);
 }
 
-bool TollGateStopStage::IsCurrentStageFinished(Frame* const frame) {
-  pnc::TollGate toll_gate_status = frame->GetTollGateStatus();
-  bool is_barrier_arm_lowered = toll_gate_status.barrier_arm_visible() == 1 &&
-                             toll_gate_status.barrier_arm_raised() == 0;
-
-  auto command = PlatoonInstruction::Instance()->command();
-  if (command.toll_gate_control_req() ==
+bool TollGateStopStage::IsCurrentStageFinished(
+    const toll_gate::TollGateContext& context) {
+  // 头车下发缓行指令时强制放行，无需等到检测出抬杆
+  if (context.force_creep) {
+    return true;
+  }
+  if (PlatoonInstruction::Instance()->command().toll_gate_control_req() ==
           planning::PlatoonCommand::TOLL_GATE_CONTROL_STOP ||
-      is_barrier_arm_lowered) {
+      need_stop_at_stop_line_) {
     return false;
   }
 
@@ -225,77 +234,17 @@ int TollGateStopStage::BuildStopDecisionConstantDecel(
 }
 
 int TollGateStopStage::BuildStopDecisionTollGateStop(
+    const toll_gate::TollGateContext& context,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
-  auto planning_start_point = frame->planning_start_point();
-  pnc::SLPoint ego_sl;
-  reference_line_info->reference_line().XYToSL(
-      pnc::Vec2d(planning_start_point.path_point().x(),
-                 planning_start_point.path_point().y()),
-      &ego_sl);
-  auto tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
-  const double ego_front_edge_s = ego_sl.s() + tractor_config.wheel_base() +
-                                  tractor_config.front_overhang_length();
-
-  double min_lateral_distance = std::numeric_limits<double>::infinity();
-  constexpr double longi_distance_buffer = 1.0;
-  constexpr double lateral_distance_thres = 5.0;
-  pnc::SLPoint stop_line_sl;
-  bool find_valid_stop_line = false;
-  for (const auto& stop_line : frame->toll_gate_stop_lines()) {
-    pnc::Vec2d center(stop_line.mark_center().x(), stop_line.mark_center().y());
-    pnc::SLPoint center_sl;
-    reference_line_info->reference_line().XYToSL(center, &center_sl);
-    if (center_sl.s() < ego_front_edge_s - longi_distance_buffer) {
-      continue;
-    }
-    if (std::fabs(center_sl.l()) > lateral_distance_thres) {
-      continue;
-    }
-    if (std::fabs(center_sl.l()) < min_lateral_distance) {
-      min_lateral_distance = std::fabs(center_sl.l());
-      stop_line_sl = center_sl;
-      find_valid_stop_line = true;
-    }
-  }
-  ADEBUG << "Closest toll gate stop line s: " << stop_line_sl.s()
-         << ", l: " << stop_line_sl.l();
-  double stop_line_s = pnc::kMathBigEpsilon;
-  if (find_valid_stop_line) {
-    stop_line_s = stop_line_sl.s();
-  }
-  int ret = 0;
-  if (stop_line_s >
-      reference_line_info->reference_line().reference_points().back().s()) {
-    return ret;
-  }
-
-  pnc::TollGate toll_gate_status = frame->GetTollGateStatus();
-  bool is_barrier_arm_lowered = toll_gate_status.barrier_arm_visible() == 1 &&
-                                toll_gate_status.barrier_arm_raised() == 0;
-  if (!is_barrier_arm_lowered) {
-    return ret;
+  if (!need_stop_at_stop_line_) {
+    return 0;
   }
 
   const std::string stop_wall_id =
       "8700000" + reference_line_info->reference_line().id();
-  const double stop_wall_length = 0.5;
-  const double stop_wall_width = 12.0;
-  double stop_distance =
-      stop_wall_length / 2 +
-      scenario_config_->platoon_toll_gate_scenario_config().stop_distance();
-  ADEBUG << "Create stop wall for toll gate, stop_line_s: " << stop_line_s
-         << ", stop_distance: " << stop_distance;
-  const auto* obstacle =
-      frame->CreateStopObstacle(reference_line_info, stop_wall_id, stop_line_s,
-                         stop_wall_length, stop_wall_width);
-  if (!obstacle) {
-    AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
-    return -1;
-  }
-  planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
-                                    reference_line_info);
-  return ret;
+  return toll_gate::BuildStopDecisionAtStopLine(context, stop_wall_id, frame,
+                                                reference_line_info);
 }
 
 Stage::Status TollGateStopStage::FinishStage() {
