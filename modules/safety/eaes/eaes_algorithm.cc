@@ -16,46 +16,6 @@
 namespace deepway {
 namespace safety {
 
-// Target persistence management: when the main target briefly disappears and
-// the driver has steering intent, continue the target from the previous cycle
-// to avoid control jitter.
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-void EaesAlgorithm::TargetSustainManager(bool tgt_high_conf_prev, bool drv_left_prev, bool drv_right_prev,
-                                      uint8_t tgt_id, AES_SceneType tgt_scene, bool steer_complete,
-                                      float task_period_s, float max_sustain_time, uint8_t& processed_id,
-                                      AES_SceneType& processed_scene, bool& sustain_flag, bool& disappear) {
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-  bool tgt_is_high_conf = tgt_high_conf_prev;
-
-  bool drv_str = drv_left_prev || drv_right_prev;
-
-  // When conditions are met, directly use current target and clear sustain state
-  if ((tgt_id != 0) || steer_complete || (!tgt_is_high_conf) ||
-      (sustain_time_ > max_sustain_time)) {
-    processed_id = tgt_id;
-    processed_scene = tgt_scene;
-    sustain_flag = false;
-    sustain_time_ = 0.0f;
-    disappear = false;
-  } else if (tgt_is_high_conf && drv_str && disappear) {
-    // High-confidence target disappeared and driver has steering intent,
-    // continue previous cycle target
-    processed_id = prev_processed_id_;
-    processed_scene = prev_processed_scene_;
-    sustain_flag = true;
-    sustain_time_ += task_period_s;
-  } else {
-    // Default use previous cycle value
-    processed_id = prev_processed_id_;
-    processed_scene = prev_processed_scene_;
-    sustain_flag = false;
-  }
-
-  prev_processed_id_ = processed_id;
-
-  prev_processed_scene_ = processed_scene;
-}
-
 // Determine whether AES evasion is prohibited based on lane line type and color
 // (dashed + white allowed, otherwise prohibited)
 void EaesAlgorithm::LaneTypeEvaluator(
@@ -482,49 +442,39 @@ void EaesAlgorithm::TOIEvaluator(const AES_ObjElement_T& target, float overlap,
 
   bool cond1 = (target.ID != 0 && target.Type != AES_TargetType::kUnknown);
   if (cond1) tgt_cond_bits |= (1 << 0);
-  if (!cond1) return;
 
   float long_dist = target.PosnX;
   bool cond2 = (long_dist >= static_cast<float>(config_.kaes_min_long_dist()) &&
                 long_dist <= static_cast<float>(config_.kaes_max_long_dist()));
   if (cond2) tgt_cond_bits |= (1 << 1);
-  if (!cond2) return;
 
   bool cond3 = (target.TTC >= static_cast<float>(config_.kaes_min_ttc()) &&
                 target.TTC <= static_cast<float>(config_.kaes_max_ttc()));
   if (cond3) tgt_cond_bits |= (1 << 2);
-  if (!cond3) return;
 
   AES_SceneType scene = target.SceneType;
   bool cond4 = (scene != AES_SceneType::kCutInOut && scene != AES_SceneType::kUnknown);
   if (cond4) tgt_cond_bits |= (1 << 3);
-  if (!cond4) return;
 
   bool cond5 = (fabsf(target.VelX_Rel_mps) <= static_cast<float>(config_.kaes_max_rel_vel_mps()));
   if (cond5) tgt_cond_bits |= (1 << 4);
-  if (!cond5) return;
 
   bool cond6 = (fabsf(target.VelX_Abs_mps) <= static_cast<float>(config_.kaes_max_abs_vel_mps()));
   if (cond6) tgt_cond_bits |= (1 << 5);
-  if (!cond6) return;
 
   bool cond7 = (fabsf(target.AccelX_Abs_mps2) <= static_cast<float>(config_.kaes_max_abs_accel_mps2()));
   if (cond7) tgt_cond_bits |= (1 << 6);
-  if (!cond7) return;
 
   bool cond8 = (fabsf(target.VelY_Abs_mps) <= static_cast<float>(config_.kaes_max_abs_lat_vel_mps()));
   if (cond8) tgt_cond_bits |= (1 << 7);
-  if (!cond8) return;
 
   bool cond9 = (overlap >= static_cast<float>(config_.kaes_min_overlap()) &&
                 overlap <= static_cast<float>(config_.kaes_max_overlap()));
   if (cond9) tgt_cond_bits |= (1 << 8);
-  if (!cond9) return;
 
   bool cond10 = (fabsf(math_utils_.NormalizeAngle(target.Angle)) <=
                  static_cast<float>(config_.kaes_max_heading_angle_rad()));
   if (cond10) tgt_cond_bits |= (1 << 9);
-  if (!cond10) return;
 
   bool cond11 = true;
   if (scene == AES_SceneType::kOncoming) {
@@ -536,17 +486,16 @@ void EaesAlgorithm::TOIEvaluator(const AES_ObjElement_T& target, float overlap,
               t == AES_TargetType::kBicycle || t == AES_TargetType::kPedestrian);
   }
   if (cond11) tgt_cond_bits |= (1 << 10);
-  if (!cond11) return;
 
-  is_conf = true;
-
-  // Stationary or same-direction scenes are marked as high confidence
   bool cond12 = scene == AES_SceneType::kStationary || scene == AES_SceneType::kSameDirection;
-  if (cond12){
-    is_high_conf = true;
-    tgt_cond_bits |= (1 << 10);
-  }
-  AINFO << "eAES TOIEvaluator: cond_bits=" << tgt_cond_bits;
+  if (cond12) tgt_cond_bits |= (1 << 11);
+
+  bool basic_conf_met = ((tgt_cond_bits & 2047) == 2047);
+  bool high_conf_met = ((tgt_cond_bits & 4095) == 4095);
+
+  if (basic_conf_met) is_conf = true;
+  if (high_conf_met) is_high_conf = true;
+  AINFO << "eAES TOIEvaluator: HIGH_CONF, cond_bits=" << tgt_cond_bits;
 }
 
 // Determine whether the target is a valid longitudinal movement type
@@ -851,6 +800,35 @@ void EaesAlgorithm::Init(const SafetyConfig& config) {
     motion_planner_.Init(config);
     pid_initialized_ = true;
   }
+}
+
+void EaesAlgorithm::Reset() {
+  left_big_ = false;
+  right_big_ = false;
+  filtered_curv_ = 0.0f;
+  last_raw_curv_ = 0.0f;
+  left_state_ = 0;
+  left_timer_ = 0.0f;
+  right_state_ = 0;
+  right_timer_ = 0.0f;
+  left_counter_ = 0;
+  right_counter_ = 0;
+  none_counter_ = 0;
+  last_valid_ = CutOutDirection::kNone;
+  stable_timer_memory = 0.0f;
+  active_timer_memory = 0.0f;
+  aes_inner_mode = AES_Mode::kPassive;
+  arbi_state = ArbiState::kInit;
+  steering_return_value = 0.0f;
+  steering_return_value_orign = 0.0f;
+  suppress_timer = 0.0f;
+  feature_active = false;
+  init_ego_heading_ = 0.0f;
+  ego_heading_diff_ = 0.0f;
+  left_line_A0_n1 = 0.0f;
+  right_line_A0_n1 = 0.0f;
+  active_line_change = false;
+  center_lane_lat_dist_preview_init_ = 0.0f;
 }
 
 void EaesAlgorithm::AdaptorInput(HostContext& host, AES_Line_T& lanes,
@@ -1195,7 +1173,7 @@ void EaesAlgorithm::PathPlanning(
     if (plan_in.left_enable) {
     motion_planner_.Plan(lanes.left, latdistlimit_left,
                          host.speed_mps, host_curv, host.length_m, host.width_m,
-                         host.front_overhang_m, main_target, 1, obj_ctx.tracked,
+                         host.front_overhang_m, main_target, 3, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, left_poly,
                          left_nc, left_T, left_end, left_ttc);
     ADEBUG << "eAES PathPlanning: leftplanning=" << left_nc;
@@ -1210,7 +1188,7 @@ void EaesAlgorithm::PathPlanning(
     if (plan_in.right_enable) {
     motion_planner_.Plan(lanes.right, latdistlimit_right,
                          host.speed_mps, host_curv, host.length_m, host.width_m,
-                         host.front_overhang_m, main_target, 2, obj_ctx.tracked,
+                         host.front_overhang_m, main_target, 4, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, right_poly,
                          right_nc, right_T, right_end, right_ttc);
     ADEBUG << "eAES PathPlanning: rightplanning=" << right_nc;
@@ -1536,6 +1514,15 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     active_line_change = false;
   }
   float active_timer = active_timer_memory;
+  // 记录center_lane_lat_dist_preview_初始偏移，使AES转向激活时横向偏差从0开始累积
+  if (state.bsa_steering_active_n_1 && !state.bsa_steering_active_n_2) {
+      center_lane_lat_dist_preview_init_ = center_lane_lat_dist_preview_;
+  } else if (!state.bsa_steering_active_n_1) {
+      center_lane_lat_dist_preview_init_ = 0.0f;
+  }
+  if (state.bsa_steering_active_n_1) {
+      center_lane_lat_dist_preview_ = center_lane_lat_dist_preview_ - center_lane_lat_dist_preview_init_;
+  }
   float lateral_error = plan.end_state_lat_offset_m - center_lane_lat_dist_preview_;
   if (state.bsa_steering_active_n_1 && !state.bsa_steering_active_n_2) {
       init_ego_heading_ = host.abs_heading;
@@ -1663,9 +1650,9 @@ void EaesAlgorithm::BrakeSteerArbitration(
       static_cast<float>(lon_safety_output.safety_control_debug().d_min()),
       1.5f);
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    AEB_Active = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
+    AEB_Active = objects.main_target.TTC <= 5.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
     AEB_Trigger =
-      EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, host.front_overhang_m, config_.system_response_time(), -3.0f);
+      EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, host.front_overhang_m, config_.system_response_time(), -2.5f);
     AEB_CanAvoid = false;
   }else{
     AINFO << "eAES Arbitration: aeb_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())

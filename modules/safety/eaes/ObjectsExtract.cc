@@ -331,7 +331,6 @@ void ObjectsExtractor::Extract(
     AWARN << "eAES input summary: MainTarget: none valid";
   }
 }
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
 // Check whether adjacent lanes are occupied by other targets (to determine feasibility of evasive direction)
 void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
                                          const HostContext& host,
@@ -339,7 +338,6 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
                                          bool& left_lane_obj,
                                          bool& right_lane_obj,
                                         pnc::SafetyOutput* const safety) {
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
   left_lane_obj = false;
   right_lane_obj = false;
   if (!config_.kaes_neighbor_lane_obj_enable()) return;
@@ -460,12 +458,12 @@ void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
   right_lane_occupy = false;
   if (!config_.kaes_neighbor_lane_occ_enable()) return;
   if (!occ_obstacles || !occ_obstacles->has_header()) {
-    AINFO << "eAES CheckNeighbor_occ: no OCC obstacles data.";
+    ADEBUG << "eAES CheckNeighbor_occ: no OCC obstacles data.";
     return;
   }
   auto occ_obstacle_list = occ_obstacles->occ_obstacles();
   if (occ_obstacle_list.empty()) {
-    AINFO << "eAES CheckNeighbor_occ: No OCC detection in road.";
+    ADEBUG << "eAES CheckNeighbor_occ: No OCC detection in road.";
     return;
   }
 
@@ -525,9 +523,9 @@ void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
             last_left_y = predicted_y;
             point_occupied_left = true;
             left_lane_occ_cnt++;
-            AINFO << "eAES CheckNeighbor_occ: left lane occupied, predicted_x="
-                  << predicted_x << ", predicted_y=" << predicted_y
-                  << ", t=" << t;
+            // ADEBUG << "eAES CheckNeighbor_occ: left lane occupied, predicted_x="
+            //       << predicted_x << ", predicted_y=" << predicted_y
+            //       << ", t=" << t;
           }
         }
 
@@ -542,9 +540,9 @@ void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
             last_right_y = predicted_y;
             point_occupied_right = true;
             right_lane_occ_cnt++;
-            AINFO << "eAES CheckNeighbor_occ: right lane occupied, predicted_x="
-                  << predicted_x << ", predicted_y=" << predicted_y
-                  << ", t=" << t;
+            // ADEBUG << "eAES CheckNeighbor_occ: right lane occupied, predicted_x="
+            //       << predicted_x << ", predicted_y=" << predicted_y
+            //       << ", t=" << t;
           }
         }
 
@@ -578,7 +576,7 @@ void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
     }
   }
   if (left_lane_occ_cnt > 0 || right_lane_occ_cnt > 0) {
-    AINFO << "eAES CheckNeighbor_occ: left=" << left_lane_occupy
+    ADEBUG << "eAES CheckNeighbor_occ: left=" << left_lane_occupy
           << ", right=" << right_lane_occupy;
   }
 }

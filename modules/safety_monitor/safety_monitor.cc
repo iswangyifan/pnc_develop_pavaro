@@ -187,6 +187,20 @@ void SafetyMonitor::InformationStatistics(pnc::SafetyOutput* const safety) {
         << check_unknown_type_count_;
 }
 
+bool SafetyMonitor::KeepActiveWithHold(bool is_active, double* start_time_ms) {
+  if (is_active) {
+    *start_time_ms = pnc::Time::NowInMilliSeconds();
+  } else if (*start_time_ms > 0.0) {
+    const double now = pnc::Time::NowInMilliSeconds();
+    if ((now - *start_time_ms) < 2000.0) {
+      is_active = true;
+    } else {
+      *start_time_ms = 0.0;
+    }
+  }
+  return is_active;
+}
+
 bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
   if (!config_.enable_check_planning_trajectory()) {
     AINFO << "skip CheckPlanningTrajectory by config. ";
@@ -389,17 +403,8 @@ bool SafetyMonitor::CheckPlanningTrajectory(pnc::SafetyOutput* const safety) {
   debug->set_is_overlap(is_overlap_);
   debug->set_is_overlap_timer(is_overlap_timer_);
 
-  bool active = is_overlap_timer_ >= config_.is_overlap_timer();
-  if (active) {
-    active_start_time_ms_ = pnc::Time::NowInMilliSeconds();
-  } else if (active_start_time_ms_ > 0.0) {
-    const double now = pnc::Time::NowInMilliSeconds();
-    if ((now - active_start_time_ms_) < 2000.0) {
-      active = true;
-    } else {
-      active_start_time_ms_ = 0.0;
-    }
-  }
+  bool active = KeepActiveWithHold(
+      is_overlap_timer_ >= config_.is_overlap_timer(), &active_start_time_ms_);
   if (active) {
     AWARN << "CheckPlanningTrajectory planned trajectory overlap with obstacles.";
     safety->set_risk_type(pnc::SafetyOutput::TRAJECTORY_OVERLAP_RISK);
@@ -614,17 +619,8 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
 
   debug->set_is_overlap_occ(is_overlap_occ_);
   debug->set_is_overlap_occ_timer(is_overlap_occ_timer_);
-  bool active_occ = is_overlap_occ_timer_ > config_.is_overlap_occ_timer();
-  if (active_occ) {
-    active_occ_start_time_ms_ = pnc::Time::NowInMilliSeconds();
-  } else if (active_occ_start_time_ms_ > 0.0) {
-    const double now = pnc::Time::NowInMilliSeconds();
-    if ((now - active_occ_start_time_ms_) < 2000.0) {
-      active_occ = true;
-    } else {
-      active_occ_start_time_ms_ = 0.0;
-    }
-  }
+  bool active_occ = KeepActiveWithHold(
+      is_overlap_occ_timer_ > config_.is_overlap_occ_timer(), &active_occ_start_time_ms_);
   if (active_occ) {
     AWARN << "CheckOccPlanningTrajectory planned trajectory overlap with occ.";
     safety->set_risk_type(pnc::SafetyOutput::OCC_TRAJECTORY_OVERLAP_RISK);
@@ -692,9 +688,16 @@ bool SafetyMonitor::CheckInsufficientBrakingCapacity( pnc::SafetyOutput* const s
 
   debug->set_insufficient_braking_timer(insufficient_braking_timer_);
 
+  bool is_braking_flg = false;
   if (insufficient_braking_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
       config_.insufficient_braking_skip_timer()) {
     AWARN << "CheckInsufficientBrakingCapacity insufficient braking capacity.";
+    is_braking_flg = true;
+  }
+
+  bool active_braking = KeepActiveWithHold(is_braking_flg, &active_braking_start_time_ms_);
+
+  if (active_braking) {
     safety->set_risk_type(pnc::SafetyOutput::INSUFFICIENT_BRAKING_CAPACITY);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
@@ -791,11 +794,17 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
           << sway_events_.size() ;
     AWARN << "CheckPlanningPlannerSway PlanningPlannerSwayError.";
     is_sway_flg = true;
-    safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);         //临时使用Drifting来替代PLANNING_PLANNER_SWAY_ERROR
-    safety->set_risk_level(pnc::SafetyOutput::CRITICAL);                      //临时使用Drifting来替代WARNING
-  } 
+  }
+
+  bool active_sway = KeepActiveWithHold(is_sway_flg, &active_sway_start_time_ms_);
+
+  if (active_sway) {
+    safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
+    safety->set_risk_level(pnc::SafetyOutput::CRITICAL);
+  }
+
   auto debug = safety->mutable_safety_monitor_debug();
-  debug->set_is_sway(is_sway_flg);
+  debug->set_is_sway(active_sway);
   return true;
 }
 
@@ -952,7 +961,9 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
     should_alert = true;
   }
 
-  if (should_alert) {
+  bool active_crosslane = KeepActiveWithHold(should_alert, &active_crosslane_start_time_ms_);
+
+  if (active_crosslane) {
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_ROLLOVER_RISK);                       //临时使用ROLLOVER来替代PLANNING_PLANNER_CROSSLANE_ERROR
     safety->set_risk_level(pnc::SafetyOutput::CRITICAL);                                    //临时使用ROLLOVER来替代WARNING
   }
@@ -961,7 +972,7 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
   auto debug = safety->mutable_safety_monitor_debug();
   debug->set_cross_lane_continuous_counter(cross_lane_continuous_counter_);
   debug->set_total_crossing_duration_in_window(total_crossing_duration);
-  debug->set_is_crosslane(should_alert);
+  debug->set_is_crosslane(active_crosslane);
 
   return true;
 }
@@ -997,11 +1008,11 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
 
   debug->set_high_speed_wiper_timer(high_speed_wiper_timer_);
 
+  bool is_slippery_flg = false;
   if (high_speed_wiper_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
       config_.high_speed_wiper_timer()) {
     AWARN << "CheckSlipperyRoadCondition slip road by wiper.";
-    safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
-    safety->set_risk_level(pnc::SafetyOutput::WARNING);
+    is_slippery_flg = true;
   }
 
   // 2. vehicle slip rate
@@ -1059,9 +1070,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
   if (front_left_slip_rate_timer_ >
       config_.front_left_slip_rate_timer_threshold()) {
     AWARN << "CheckSlipperyRoadCondition slip road by slip rate.";
-    safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
-    safety->set_risk_level(pnc::SafetyOutput::WARNING);
-    return true;
+    is_slippery_flg = true;
   }
 
   // front right
@@ -1076,9 +1085,7 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
   if (front_right_slip_rate_timer_ >
       config_.front_right_slip_rate_timer_threshold()) {
     AWARN << "CheckSlipperyRoadCondition slip road by slip rate.";
-    safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
-    safety->set_risk_level(pnc::SafetyOutput::WARNING);
-    return true;
+    is_slippery_flg = true;
   }
 
   // rear left
@@ -1113,6 +1120,13 @@ bool SafetyMonitor::CheckSlipperyRoadCondition( pnc::SafetyOutput* const safety)
     // safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
     // safety->set_risk_level(pnc::SafetyOutput::WARNING);
     // return true;
+  }
+
+  bool active_slippery = KeepActiveWithHold(is_slippery_flg, &active_slippery_start_time_ms_);
+
+  if (active_slippery) {
+    safety->set_risk_type(pnc::SafetyOutput::SLIPPERY_ROAD_RISK);
+    safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 
   return true;
@@ -1159,10 +1173,17 @@ bool SafetyMonitor::CheckVehicleRolloverCondition( pnc::SafetyOutput* const safe
         << ", vehicle_rollover_timer: " << vehicle_rollover_timer_;
   debug->set_vehicle_rollover_timer(vehicle_rollover_timer_);
 
+  bool is_rollover_flg = false;
   if (vehicle_rollover_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
           config_.vehicle_rollover_timer() ||
       FLAGS_vehicle_rollover_test) {
     AWARN << "CheckVehicleRolloverCondition vehicle rollover risk";
+    is_rollover_flg = true;
+  }
+
+  bool active_rollover = KeepActiveWithHold(is_rollover_flg, &active_rollover_start_time_ms_);
+
+  if (active_rollover) {
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_ROLLOVER_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
@@ -1233,10 +1254,17 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
         << " , vehicle_drifting_timer: " << vehicle_drifting_timer_;
   debug->set_vehicle_drifting_timer(vehicle_drifting_timer_);
 
+  bool is_drifting_flg = false;
   if (vehicle_drifting_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
           config_.vehicle_drifting_timer() ||
       FLAGS_vehicle_drifting_test) {
     AWARN << "CheckVehicleDriftingCondition vehicle drifting risk";
+    is_drifting_flg = true;
+  }
+
+  bool active_drifting = KeepActiveWithHold(is_drifting_flg, &active_drifting_start_time_ms_);
+
+  if (active_drifting) {
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
