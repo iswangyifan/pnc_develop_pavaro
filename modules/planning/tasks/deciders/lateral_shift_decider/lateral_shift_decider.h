@@ -133,7 +133,8 @@ class LateralShiftDecider : public Task {
 
   void ConstraintShiftWithLanes(
       const LateralShiftStatus::Type& type,
-      double* const shift_distance);
+      double* const shift_distance,
+      bool has_obstacle);
 
   bool NeedShiftReturnInFuture(
       const Obstacle& obstacle,

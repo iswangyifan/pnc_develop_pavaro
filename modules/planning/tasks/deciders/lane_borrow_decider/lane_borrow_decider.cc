@@ -4,7 +4,7 @@
 
 #include "tasks/deciders/lane_borrow_decider/lane_borrow_decider.h"
 
-#include "common/logger/logger.h"
+#include "common/logger.h"
 #include "common/time/time.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "platoon/target_vehicle.h"
@@ -255,29 +255,69 @@ void LaneBorrowDecider::ReComputeLaneShift(
   // const auto& obj_sl_boundary = obstacle->sl_boundary();
   std::string obs_id = obstacle.id();
   double shift_dis = lane_width - adc_width - 0.05;
+
+  constexpr double kLookForward = 10.0;
+  double look_forward_s = ego_end_s_ + kLookForward;
+  auto look_forward_pt = reference_line_info_->reference_line().GetReferencePoint(look_forward_s);
+  pnc::Vec2d look_forward_vec(look_forward_pt.x(), look_forward_pt.y());
+  pnc::SLPoint look_forward_sl_pt;
+  auto cur_lane_info_ptr = frame_->GetCurrentReferenceLineInfo();
+  cur_lane_info_ptr->reference_line().XYToSL(look_forward_vec, &look_forward_sl_pt);
+
+  double left_road_width = 0.0;
+  double right_road_width = 0.0;
+  cur_lane_info_ptr->reference_line().GetRoadWidth(look_forward_sl_pt.s(), &left_road_width, &right_road_width);
+
   if (direction == LaneBorrowStatus::LEFT_BORROW) {
+    if (IsADCInLeftMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
+      shift_dis = std::fmin(shift_dis, lane_width - look_forward_sl_pt.l() - adc_width - 0.2);
+      shift_dis = std::fmin(shift_dis, left_road_width - look_forward_sl_pt.l() - adc_width - 0.5);
+      shift_dis = std::fmax(shift_dis, 0.0);
+    }    
     internal_->mutable_planning_status()
           ->mutable_lateral_shift_status()
               ->set_obstacle_id(obs_id);
-      internal_->mutable_planning_status()
-          ->mutable_lateral_shift_status()
-              ->set_type(LateralShiftStatus::LEFT);
-      internal_->mutable_planning_status()
-          ->mutable_lateral_shift_status()
-              ->set_distance_m(shift_dis);
+    internal_->mutable_planning_status()
+        ->mutable_lateral_shift_status()
+            ->set_type(LateralShiftStatus::LEFT);
+    internal_->mutable_planning_status()
+        ->mutable_lateral_shift_status()
+            ->set_distance_m(shift_dis);
   }
 
   if (direction == LaneBorrowStatus::RIGHT_BORROW) {
+    if (IsADCInRightMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
+      shift_dis = std::fmin(shift_dis, lane_width + look_forward_sl_pt.l() - adc_width - 0.2);
+      shift_dis = std::fmin(shift_dis, right_road_width + look_forward_sl_pt.l() - adc_width - 0.5);
+      shift_dis = std::fmax(shift_dis, 0.0);
+    }    
     internal_->mutable_planning_status()
           ->mutable_lateral_shift_status()
               ->set_obstacle_id(obs_id);
-      internal_->mutable_planning_status()
-          ->mutable_lateral_shift_status()
-              ->set_type(LateralShiftStatus::RIGHT);
-      internal_->mutable_planning_status()
-          ->mutable_lateral_shift_status()
-              ->set_distance_m(shift_dis);
+    internal_->mutable_planning_status()
+        ->mutable_lateral_shift_status()
+            ->set_type(LateralShiftStatus::RIGHT);
+    internal_->mutable_planning_status()
+        ->mutable_lateral_shift_status()
+            ->set_distance_m(shift_dis);
   }
+  ADEBUG << "Shift Distance: " << shift_dis << "m, LaneBorrowDirection: " << LaneBorrowDirection(direction);
+}
+
+bool LaneBorrowDecider::IsADCInLeftMostLane() const {
+  if (frame_->GetCurrentReferenceLineInfo() != nullptr &&
+      frame_->GetLeftReferenceLineInfo() == nullptr) {
+    return true;
+  }
+  return false;
+}
+
+bool LaneBorrowDecider::IsADCInRightMostLane() const {
+  if (frame_->GetCurrentReferenceLineInfo() != nullptr &&
+      frame_->GetRightReferenceLineInfo() == nullptr) {
+    return true;
+  }
+  return false;
 }
 
 bool LaneBorrowDecider::IsSingleReferenceLine() {
@@ -296,25 +336,10 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
   }
 
   std::string last_nudge_id = "";
-  bool is_already_in_lane_borrow = false;
   if (internal_->planning_status().has_lane_borrow_status() &&
       internal_->planning_status().lane_borrow_status().is_in_lane_borrow_scenario() &&
       internal_->planning_status().lane_borrow_status().has_front_static_obstacle_id()) {
     last_nudge_id = internal_->planning_status().lane_borrow_status().front_static_obstacle_id();
-    is_already_in_lane_borrow = true;
-  }
-
-  // Dual-threshold design: use loose thresholds when already in lane borrow
-  // to avoid count reset due to perception noise at threshold boundary
-  double safe_distance = task_config_.safe_distance_of_pass_obstacle();
-  double max_invade = task_config_.pass_obstacle_max_invade_to_nudge();
-  if (is_already_in_lane_borrow) {
-    constexpr double kSafeDistanceHysteresisMargin = 0.1;
-    constexpr double kPassObstacleMaxInvadeHysteresisMargin = 0.2;
-    safe_distance += kSafeDistanceHysteresisMargin;
-    max_invade += kPassObstacleMaxInvadeHysteresisMargin;
-    ADEBUG << "Using loose thresholds: safe_distance=" << safe_distance
-           << ", max_invade=" << max_invade;
   }
 
   double front_check_distance = 
@@ -368,11 +393,11 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
     }
 
     if (obj_sl_boundary.end_l() < 
-         -lane_width_right - safe_distance) {
+         -lane_width_right - task_config_.safe_distance_of_pass_obstacle()) {
       ADEBUG << "Obstacle " << obstacle->id() << " is far away right lane marking.";
       continue;
     } else if (obj_sl_boundary.start_l() > 
-        lane_width_left + safe_distance) {
+        lane_width_left + task_config_.safe_distance_of_pass_obstacle()) {
       ADEBUG << "Obstacle " << obstacle->id() << " is far away left lane marking.";
       continue;
     } else if (obj_sl_boundary.start_l() * obj_sl_boundary.end_l() < pnc::kMathEpsilon) {
@@ -380,12 +405,12 @@ bool LaneBorrowDecider::IsStaticObstacleFront(
       continue;
     } else if (obj_sl_boundary.start_l() < 0.0 &&
                obj_sl_boundary.end_l() > 
-                 -lane_width_right + max_invade) {
+                 -lane_width_right + task_config_.pass_obstacle_max_invade_to_nudge()) {
       ADEBUG << "Obstacle " << obstacle->id() << " is in the right, but invade too much.";
       continue;
     } else if (obj_sl_boundary.end_l() > 0 &&
                obj_sl_boundary.start_l() < 
-                 lane_width_left - max_invade) {
+                 lane_width_left - task_config_.pass_obstacle_max_invade_to_nudge()) {
       ADEBUG << "Obstacle " << obstacle->id() << " is in the left, but invade too much.";
       continue;
     }
