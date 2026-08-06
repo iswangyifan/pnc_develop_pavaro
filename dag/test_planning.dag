@@ -7,7 +7,7 @@ modules {
     module : "module/debug_tool.module"
     module : "module/base/sim_time.module"
     module : "module/pnc_play_ebag.module"
-    # module : "module/lichtblick_bridge.module"
+    module : "module/lichtblick_bridge.module"
 }
 
 messages {
