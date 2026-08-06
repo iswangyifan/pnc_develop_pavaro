@@ -1381,8 +1381,9 @@ double LateralShiftDecider::CalculateLateralSafeBuffer(const Frame& frame) {
     }
 
     auto cur_lane_info_ptr = frame_->GetCurrentReferenceLineInfo();
-    if (cur_lane_info_ptr->reference_line().is_right_turn_lane() || 
-        IsRightTurnBeforeADC() || IsADCInRightTurn()) {
+    if (cur_lane_info_ptr != nullptr &&
+        (cur_lane_info_ptr->reference_line().is_right_turn_lane() ||
+         IsRightTurnBeforeADC() || IsADCInRightTurn())) {
       ratio = ratio * kRightTurnRatio;
       ADEBUG << "Right turn scenario, ratio: " << ratio;
     }
