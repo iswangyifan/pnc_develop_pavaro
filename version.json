@@ -57,7 +57,7 @@
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.10",
+                        "version": "0.1.15.36",
                         "dest": "interface"
                     },
                     {
