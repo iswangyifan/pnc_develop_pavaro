@@ -326,7 +326,8 @@ bool SpeedOptimizer::Process(
             PatternType::PLATOON &&
         target_obstacle_ != nullptr &&
         (target_obstacle_->is_lead_vehicle() ||
-         target_obstacle_acceleration_ <= -1.0)) {
+         init_s[1] >= target_obstacle_->speed() ||
+         target_obstacle_acceleration_ <= -2.0)) {
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
         AERROR << "EvaluateByTime error, t = " << t;
@@ -467,8 +468,8 @@ bool SpeedOptimizer::Process(
             PatternType::PLATOON &&
         target_obstacle_ != nullptr &&
         (target_obstacle_->is_lead_vehicle() ||
-         (init_s[1] >= target_obstacle_->speed() &&
-          target_obstacle_acceleration_ <= -1.0))) {
+         init_s[1] >= target_obstacle_->speed() || 
+         target_obstacle_acceleration_ <= -2.0)) {
       const double t = i * kDeltaT;
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
