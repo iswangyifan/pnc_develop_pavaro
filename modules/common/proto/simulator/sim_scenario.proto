@@ -1,0 +1,208 @@
+syntax = "proto2";
+
+package deepway.simulator;
+
+// 一段道路几何：长度 + 曲率（0 为直道，>0 左弯）
+message RoadSegment {
+  optional double length = 1 [default = 500.0];
+  optional double curvature = 2 [default = 0.0];
+}
+
+message LaneSourceConfig {
+  enum SourceType {
+    PROCEDURAL = 0;
+    OSM = 1;
+  }
+  optional SourceType type = 1 [default = PROCEDURAL];
+
+  // ---- PROCEDURAL ----
+  optional int32 lane_num = 2 [default = 3];
+  optional double lane_width = 3 [default = 3.75];
+  // 车道限速，m/s
+  optional double max_speed_limit = 4 [default = 22.2];
+  optional double min_speed_limit = 5 [default = 0.0];
+  // 中心线采样间隔，m
+  optional double point_interval = 6 [default = 1.0];
+  // 道路起点与初始朝向（local 坐标）
+  optional double origin_x = 7 [default = 0.0];
+  optional double origin_y = 8 [default = 0.0];
+  optional double origin_heading = 9 [default = 0.0];
+  repeated RoadSegment segment = 10;
+
+  // ---- OSM ----
+  optional string osm_file = 20;
+}
+
+// EmLanes 发布范围（相对自车，m）
+message EmLanesRange {
+  optional double backward = 1 [default = -50.0];
+  optional double forward = 2 [default = 200.0];
+}
+
+message EgoConfig {
+  // 初始位姿，local 坐标；未配置时落在最右车道起点
+  optional bool use_init_pose = 1 [default = false];
+  optional double init_x = 2 [default = 0.0];
+  optional double init_y = 3 [default = 0.0];
+  optional double init_heading = 4 [default = 0.0];
+  // 初始所在车道序号（1 = 最右车道），use_init_pose=false 时生效
+  optional int32 init_lane_order = 5 [default = 1];
+  // 沿车道起点的纵向偏移，m
+  optional double init_s = 6 [default = 20.0];
+  optional double init_speed = 7 [default = 0.0];
+  optional bool with_trailer = 8 [default = false];
+  // 控制模式：p=perfect k=kinematics t=torque
+  optional string control_mode = 9 [default = "k"];
+  // VehicleBodyInfo.hnp_work_status，默认 3=HNP_CONTROL（自动驾驶已激活）。
+  // 非 HNP_CONTROL 时 TrajectoryStitcher 每帧强制 replan，控制器会一直被复位。
+  optional uint32 hnp_work_status = 10 [default = 3];
+  // 底盘可用轮扭矩上下限，N·m。WHEEL_TORQUE_OPTIMIZER 会把指令 Clamp 到这个区间，
+  // 填 0 会导致 torque 模式下扭矩恒为 0、车辆不动。
+  optional double veh_max_drv_tq = 11 [default = 25000.0];
+  optional double veh_max_rgn_tq = 12 [default = -25000.0];
+}
+
+message ObstacleConfig {
+  // 0 = 自动分配
+  optional int32 id = 1 [default = 0];
+  // car / truck / pedestrian / bicycle / static
+  optional string type = 2 [default = "car"];
+  // lane = 沿车道行驶（可变道、可跟车）；line = 沿初始朝向直线行驶
+  optional string path_type = 3 [default = "lane"];
+
+  // 尺寸，<=0 时按 type 取默认值
+  optional double length = 4 [default = 0.0];
+  optional double width = 5 [default = 0.0];
+  optional double height = 6 [default = 0.0];
+
+  // 期望速度 m/s，也是 IDM 的巡航速度
+  optional double target_speed = 7 [default = 10.0];
+  // 存活时间 s，<=0 表示不消失
+  optional double life_time = 8 [default = -1.0];
+  // 开启后会跟随同车道前车（含自车）减速
+  optional bool use_idm = 9 [default = true];
+
+  // 放置方式一：按车道摆放（lane_order 1 = 最右车道）
+  optional int32 lane_order = 10 [default = 1];
+  // 沿车道起点的纵向位置 m
+  optional double s = 11 [default = 100.0];
+  // 相对车道中心线的横向偏移 m，正值向左
+  optional double lateral_offset = 12 [default = 0.0];
+
+  // 放置方式二：直接给 local 坐标（网页点击放置时用）
+  optional bool use_pose = 20 [default = false];
+  optional double x = 21 [default = 0.0];
+  optional double y = 22 [default = 0.0];
+  optional double theta = 23 [default = 0.0];
+}
+
+// 感知作用距离。超出该范围的障碍物不发布（实车传感器也测不了那么远），
+// 随机交通流同时把它当作回收/补车的窗口。
+// 领航车走 V2V，IsLeadVehicleLegal 允许到 max(220, v*12) m，不受此限制。
+message PerceptionRange {
+  optional double forward = 1 [default = 150.0];
+  optional double backward = 2 [default = 100.0];
+}
+
+// 随机交通流：在感知窗口内维持一定车流密度，出窗的车回收、
+// 缺口在窗口边缘补新车，因此车数只与密度有关，与仿真时长无关。
+message TrafficFlowConfig {
+  optional bool enable = 1 [default = false];
+  // 随机种子，0 = 按时间取种子（每次运行的车流不同）
+  optional uint32 seed = 2 [default = 0];
+
+  // 目标密度：每车道每公里几辆。窗口内目标车数 = 密度 * 窗口长 * 车道数
+  optional double density_per_km = 3 [default = 20.0];
+  // 车数上限，密度配大了也不会拖垮实时性
+  optional int32 max_count = 4 [default = 60];
+
+  // 车速取正态分布 N(mean, stddev)，再钳到 [min, max]
+  optional double speed_mean = 5 [default = 15.0];
+  optional double speed_stddev = 6 [default = 3.0];
+  optional double speed_min = 7 [default = 5.0];
+  optional double speed_max = 8 [default = 22.0];
+  // 卡车占比，其余为小车
+  optional double truck_ratio = 9 [default = 0.25];
+
+  // 新车与已有车辆的最小净距 m
+  optional double min_gap = 10 [default = 15.0];
+  // 不居中行驶的比例：这部分车贴左侧或右侧车道线跑（左右各一半），
+  // 其余走中心线。每次随机变道的同时会重新掷一次。
+  optional double lane_offset_ratio = 12 [default = 0.4];
+  // 每辆车平均多少秒随机变一次道，<=0 关闭随机变道。
+  // 上限受车在窗口内的停留时间约束（窗口长 / 与自车的相对速度），
+  // 配得比它长的话大多数车没轮到变道就出窗了。
+  optional double lane_change_interval_sec = 11 [default = 12.0];
+}
+
+// 领航车。它同时也是一个 id = 99990 + vehicle_pos - 1 的感知障碍物，
+// planning 靠这个 id 从 LeadVehicles 里挑出它（lead_vehicle.cc ChooseLeadVehicle）。
+message LeadVehicleConfig {
+  optional bool enable = 1 [default = false];
+
+  // 相对自车的初始纵向间距 m。IsLeadVehicleLegal 要求
+  // 7 < 距离 < max(220, v_ego * 12)，超出该窗口领航车会被判无效。
+  optional double init_gap = 2 [default = 40.0];
+  // 相对车道中心线的横向偏移 m，正值向左
+  optional double init_lateral_offset = 3 [default = 0.0];
+  // 起步车道序号（1 = 最右车道），<=0 表示与自车同车道
+  optional int32 init_lane_order = 4 [default = 0];
+
+  optional double cruise_speed = 5 [default = 20.0];
+  optional double length = 6 [default = 16.5];
+  optional double width = 7 [default = 2.5];
+  optional double height = 8 [default = 3.9];
+  // HmiVehicleConfig.towing，1=挂车 2=无挂车
+  optional bool with_trailer = 9 [default = true];
+  // 整车质量 t
+  optional double weight_ton = 10 [default = 40.0];
+  optional string vehicle_id = 11 [default = "leader"];
+
+  // EmObstacle.message_source。0=自车感知，2=感知+V2V。
+  // 填 2 时 planning 会把 position 从整车中心前移到牵引车后轴
+  // （lead_vehicle.cc set_current_localize），仿真里直接给后轴位姿，
+  // 所以默认 0，不触发那段补偿。
+  optional uint32 message_source = 12 [default = 0];
+
+  // 网页点击放置时用 local 坐标直接指定位置，覆盖 init_gap / init_lane_order
+  optional bool use_pose = 20 [default = false];
+  optional double x = 21 [default = 0.0];
+  optional double y = 22 [default = 0.0];
+}
+
+message PlatoonConfig {
+  // 自车在队列中的位置：0=领航车 -1=自由车 1=第一跟随车。
+  // planning.cc 里 vehicle_pos == 0 会直接丢弃领航车信息，编队仿真必须非 0。
+  // 默认 0：非编队场景不必配这一段，planning 会整段跳过领航车逻辑。
+  optional int32 vehicle_pos = 1 [default = 0];
+  // PsmState.PsmStateType。PatternFsm 只在 12(FOLLOW_JOIN_MANOEUVRE)
+  // 和 13(FOLLOW_PLATOONING) 两个状态下才会进 platoon pattern。
+  // 默认 0=OFF：非编队场景不必配这一段，也不会对外谎报自己在编队里。
+  optional uint32 init_state = 2 [default = 0];
+  optional string vehicle_id = 3 [default = "ego"];
+  // 队列目标车速 kph（PlatoonInstruction 会除以 3.6）
+  optional double target_speed_kph = 4 [default = 79.2];
+  // 目标时距 s
+  optional double target_time_headway = 5 [default = 1.0];
+  optional double vehicle_weight_ton = 6 [default = 40.0];
+  optional double vehicle_length = 7 [default = 16.5];
+  // VehicleBodyInfo.leader_vehicle_mode_req：1=LANE_CRUISE 2=TRAJ_FOLLOW。
+  // 转换层把 1/2 之外的值一律当 MODE_NULL(0)，planning 侧靠
+  // Frame::GetIptsFuncModeReq 读它决定 platoon stage 要不要退出跟随。
+  optional uint32 leader_vehicle_mode_req = 8 [default = 2];
+}
+
+message ScenarioConfig {
+  optional string name = 1 [default = "default"];
+  optional LaneSourceConfig lane_source = 2;
+  optional EgoConfig ego = 3;
+  optional EmLanesRange em_lanes_range = 4;
+  // 网页控制台端口
+  optional int32 http_port = 5 [default = 8090];
+  optional string web_root = 6;
+  repeated ObstacleConfig obstacle = 7;
+  optional LeadVehicleConfig lead_vehicle = 8;
+  optional PlatoonConfig platoon = 9;
+  optional TrafficFlowConfig traffic_flow = 10;
+  optional PerceptionRange perception_range = 11;
+}

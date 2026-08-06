@@ -26,6 +26,8 @@ class EaesController {
   ~EaesController() = default;
 
   bool Init(const std::string& proto_config_file_path);
+  
+  void Reset();
 
   bool Process(const LocalView& local_view, const pnc::SafetyOutput& lon_safety_output,
                pnc::SafetyOutput* const safety);

@@ -1,0 +1,159 @@
+syntax = "proto2";
+
+package deepway.simulator;
+
+import "sim_scenario.proto";
+
+// ---------------- 控制台 → 仿真器 ----------------
+
+message SimCommand {
+  enum Type {
+    SPAWN_OBSTACLE       = 0;
+    REMOVE_OBSTACLE      = 1;
+    SET_OBSTACLE_SPEED   = 2;
+    ACCELERATE_OBSTACLE  = 3;   // value 为速度增量，可为负
+    CHANGE_OBSTACLE_LANE = 4;   // direction: 1=左 -1=右
+    MOVE_OBSTACLE        = 5;   // 拖拽到 (x, y)
+    CLEAR_OBSTACLES      = 6;
+    RESET_SCENARIO       = 7;   // 自车与障碍物都回到场景初值
+    // 领航车本身是一个普通 agent，调速/加减速/变道复用上面的命令 + 它的 id，
+    // 这里只加队列层面的命令
+    SPAWN_LEAD           = 8;   // 按场景配置在自车前方生成领航车
+    REMOVE_LEAD          = 9;
+    SET_PLATOON_STATE    = 10;  // value 为 PsmState.PsmStateType
+    SET_PLATOON_SPEED    = 11;  // value 为队列目标车速 kph
+    SET_PAUSED           = 12;  // value != 0 暂停世界步进
+    // value 为 leader_vehicle_mode_req：1=LANE_CRUISE 2=TRAJ_FOLLOW
+    SET_LEAD_MODE        = 13;
+    // 贴线行驶，不打转向灯。direction: 1=贴左侧车道线 -1=贴右侧；
+    // 再下一次同方向即回中心线
+    SET_OBSTACLE_OFFSET  = 14;
+    // ---- OCC 多边形（/perception/em/occ_polygons）----
+    // point 给多边形顶点（local 坐标，至少 3 个）
+    ADD_OCC_POLYGON      = 15;
+    // 在自车所在车道前方 value 米处横一道占满车道宽的矩形
+    ADD_OCC_AHEAD        = 16;
+    REMOVE_OCC_POLYGON   = 17;  // id 为多边形 id
+    CLEAR_OCC_POLYGONS   = 18;
+    // 随机交通流密度（每车道每公里辆数）。value <= 0 表示关闭并清空车流，
+    // 手动放置的障碍物与领航车不受影响。
+    SET_TRAFFIC_DENSITY  = 19;
+    // 车流平均车速 m/s，各车按 N(value, stddev) 取速；已有的车也会重新取一次
+    SET_TRAFFIC_SPEED    = 20;
+  }
+  optional Type type = 1 [default = SPAWN_OBSTACLE];
+  optional int32 id = 2 [default = 0];
+  optional ObstacleConfig obstacle = 3;
+  optional double value = 4 [default = 0.0];
+  optional int32 direction = 5 [default = 0];
+  optional double x = 6 [default = 0.0];
+  optional double y = 7 [default = 0.0];
+  // ADD_OCC_POLYGON 的顶点，local 坐标
+  repeated SimPoint point = 8;
+}
+
+message SimCommandResponse {
+  optional bool ok = 1 [default = false];
+  optional string message = 2;
+  // SPAWN_OBSTACLE 时返回分配的 id
+  optional int32 id = 3 [default = 0];
+}
+
+// ---------------- 仿真器 → 控制台 ----------------
+
+message SimPoint {
+  optional double x = 1;
+  optional double y = 2;
+  // 该点的速度 m/s，只有规划轨迹填；控制台按 debug_tool 的色带着色
+  optional double v = 3;
+}
+
+// OCC 多边形，local 坐标；发布时转成车身坐标
+message SimOccPolygon {
+  optional int32 id = 1;
+  repeated SimPoint point = 2;
+}
+
+message SimPolyline {
+  optional int32 id = 1;
+  // boundary / center
+  optional string kind = 2;
+  repeated SimPoint point = 3;
+  // 所属车道的 lane_order，1 = 最右向左递增；控制台在中心线上标注
+  optional int32 lane_order = 4;
+}
+
+// 地图静态部分，只在页面加载时取一次
+message SimMap {
+  repeated SimPolyline line = 1;
+  optional double lane_width = 2;
+  optional int32 lane_num = 3;
+}
+
+// 一个有朝向的矩形体（自车 / 挂车 / 障碍物）
+message SimBox {
+  optional int32 id = 1;
+  optional string type = 2;
+  optional double x = 3;
+  optional double y = 4;
+  optional double theta = 5;
+  optional double length = 6;
+  optional double width = 7;
+  optional double v = 8;
+  optional double a = 9;
+  optional int32 lane_id = 10;
+  optional int32 target_lane_id = 11;
+  optional double target_speed = 12;
+  optional string path_type = 13;
+  // 障碍物预测轨迹，local 坐标（自车不填）
+  repeated SimPoint prediction_point = 14;
+  // 领航车：单独着色，且控制面板要能定位到它
+  optional bool is_lead = 15 [default = false];
+  // 贴线行驶方向：1=贴左侧车道线 -1=贴右侧 0=走中心线
+  optional int32 lane_offset = 16 [default = 0];
+}
+
+message SimWorldState {
+  optional double timestamp_sec = 1;
+  optional double elapsed_sec = 2;
+  optional SimBox ego = 3;
+  optional SimBox trailer = 4;
+  repeated SimBox obstacle = 5;
+  // 规划轨迹，local 坐标
+  repeated SimPoint planning_point = 6;
+  // 控制模式 / 模块启用情况等，直接显示在面板上
+  optional string status = 7;
+  optional bool control_valid = 8;
+
+  // 面板上的文字信息，内容对齐 debug_tool 的 rviz overlay
+  optional string planning_info = 9;
+  optional string chassis_info = 10;
+  optional string control_info = 11;
+  // 与 debug_tool 的 safety / safety_monitor overlay 同内容
+  optional string safety_info = 21;
+  optional string safety_monitor_info = 22;
+
+  // ---- 编队 ----
+  // 领航车 id，0 表示当前没有领航车
+  optional int32 lead_id = 12 [default = 0];
+  optional uint32 platoon_state = 13 [default = 0];
+  optional double platoon_target_speed_kph = 14 [default = 0.0];
+  optional string platoon_info = 15;
+  // 有领航车；控制台据此给顶栏编队状态着色
+  optional bool platoon_active = 16 [default = false];
+  // leader_vehicle_mode_req：1=LANE_CRUISE 2=TRAJ_FOLLOW
+  optional uint32 leader_vehicle_mode_req = 19 [default = 0];
+  reserved 17;  // 曾经的 map_generation，道路已改为固定几何（环道），不再重建
+  // 世界步进已冻结（各 topic 仍在按墙钟发布）
+  optional bool paused = 18 [default = false];
+  // OCC 多边形，local 坐标
+  repeated SimOccPolygon occ_polygon = 20;
+
+  // ---- 随机交通流 ----
+  // 当前密度（每车道每公里辆数），0 表示未开启
+  optional double traffic_density = 23 [default = 0.0];
+  // 感知窗口内的车流车数
+  optional int32 traffic_count = 24 [default = 0];
+  // 车流平均车速 m/s
+  optional double traffic_speed = 25 [default = 0.0];
+}

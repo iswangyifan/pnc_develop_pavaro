@@ -27,6 +27,8 @@ namespace {
   constexpr double kLeaderNearStationarySpeed = 0.1;
   constexpr double kMinFoldBackSegmentLength = 0.1;
   constexpr double kFoldBackCosThreshold = -0.3;
+  // V2V 灯态会闪断，不超过该时长的灭灯不算变道结束。
+  constexpr double kMaxTurnSignalGap = 1.0;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
 }
@@ -1245,7 +1247,8 @@ void LeadVehicle::FindLaneOfLeadVehicle(
   if (!history_datas_.empty()) {
     history_datas_.back().lane_id = lane_id_;
   }
-  ADEBUG << "lane_id_: " << lane_id_;
+  ADEBUG << "lane_id_: " << lane_id_
+         << ", lv_dis2_nearest_lane_: " << lv_dis2_nearest_lane_;
 }
 
 void LeadVehicle::PolynomialPathFromCartesian() {
@@ -2290,49 +2293,69 @@ void LeadVehicle::CalculateLaneChangeProperty(
     lane_change_start_point_ = PathPoint();
     lane_change_direction_ = TurnSignal::TURN_NONE;
     return;
-  } 
+  }
 
   if (is_lane_change_ == false) {
-    int num = static_cast<int>(history_datas_.size());
+    const int num = static_cast<int>(history_datas_.size());
+    SLPoint ego_sl;
+    const bool has_ego_sl =
+        FLAGS_use_utm_coordinate
+            ? reference_line_.XYToSL(origin_, &ego_sl)
+            : reference_line_.XYToSL(Vec2d(0.0, 0.0), &ego_sl);
     for (int i = 0; i < num; ) {
-      HistoryDate data = history_datas_[i];
+      if (history_datas_[i].turn_signal == TurnSignal::TURN_NONE) {
+        ++i;
+        continue;
+      }
+
+      // 以整段连续打灯的第一帧为基准点。原来按"该帧在自车前方"逐点找基准点，
+      // 会把基准点每帧重锚到自车正前方，判据退化成"自车-领航车时距内横移 0.5m"，
+      // 慢速横移全被滑动窗丢掉（实测窗口只有 1.8s）。
+      const TurnSignal seg_signal = history_datas_[i].turn_signal;
+      const int seg_end = TurnSignalSegmentEnd(i);
+
+      // 整段都已被自车驶过说明该次变道已经结束，跳过。
+      HistoryDate end_data = history_datas_[seg_end];
       if (!FLAGS_use_utm_coordinate) {
         pnc::TransformLocalToVehicleCoord(
-          origin_.x(), origin_.y(), ego_heading_,
-          &data.x, &data.y, &data.theta);
+            origin_.x(), origin_.y(), ego_heading_,
+            &end_data.x, &end_data.y, &end_data.theta);
       }
-      if (data.turn_signal != TurnSignal::TURN_NONE) {
-        SLPoint lv_sl, ego_sl;
-        if (reference_line_.XYToSL(Vec2d(data.x, data.y), &lv_sl) &&
-            (FLAGS_use_utm_coordinate && reference_line_.XYToSL(origin_, &ego_sl) || 
-             !FLAGS_use_utm_coordinate && reference_line_.XYToSL(Vec2d(0.0, 0.0), &ego_sl)) &&
-            lv_sl.s() - ego_sl.s() > pnc::kMathEpsilon) {
-          bool is_real_trun = CalculateLaneChangeProperty(reference_lines, data.turn_signal, &i);
-          if (is_real_trun) {
-            if (IsTurnAlongLane(data, reference_lines)) {
-              is_lane_change_ = false;
-              lane_change_start_point_ = PathPoint();
-              lane_change_direction_ = TurnSignal::TURN_NONE;
-              ++i;
-              continue;
-            }
-            if (IsContinueLastLaneChange(i)) {
-              is_lane_change_ = false;
-              lane_change_start_point_ = PathPoint();
-              lane_change_direction_ = TurnSignal::TURN_NONE;
-            } else {
-              last_lane_change_direction_ = TurnSignal::TURN_NONE;
-            }
-            return;
-          } else {
-            ++i;
-          }
-        } else {
-          ++i;
-        }
+      SLPoint seg_end_sl;
+      if (!has_ego_sl ||
+          !reference_line_.XYToSL(Vec2d(end_data.x, end_data.y), &seg_end_sl) ||
+          seg_end_sl.s() - ego_sl.s() <= pnc::kMathEpsilon) {
+        i = seg_end + 1;
+        continue;
+      }
+
+      if (!CalculateLaneChangeProperty(reference_lines, seg_signal, seg_end,
+                                       &i)) {
+        continue;
+      }
+
+      // 用段末（领航车当前位置）判断是否路口转弯：原来传的基准点其实落在自车
+      // 附近，等于用自车位置判路口，会比领航车实际到达路口晚一个车间距。
+      if (IsTurnAlongLane(end_data, reference_lines)) {
+        ADEBUG << "lane change vetoed by IsTurnAlongLane";
+        is_lane_change_ = false;
+        lane_change_start_point_ = PathPoint();
+        lane_change_direction_ = TurnSignal::TURN_NONE;
+        i = seg_end + 1;
+        continue;
+      }
+      if (IsContinueLastLaneChange(i)) {
+        ADEBUG << "lane change vetoed by IsContinueLastLaneChange";
+        is_lane_change_ = false;
+        lane_change_start_point_ = PathPoint();
+        lane_change_direction_ = TurnSignal::TURN_NONE;
       } else {
-        ++i;
+        ADEBUG << "lead vehicle lane change detected, dir="
+               << TurnDirection(lane_change_direction_)
+               << ", signal_on_idx=" << i << ", seg_end=" << seg_end;
+        last_lane_change_direction_ = TurnSignal::TURN_NONE;
       }
+      return;
     }
   } else {
     last_lane_change_direction_ = lane_change_direction_;
@@ -2350,7 +2373,10 @@ void LeadVehicle::CalculateLaneChangeProperty(
 bool LeadVehicle::CompleteLaneChange(
     const std::list<ReferenceLine>& reference_lines) {
 
-  if (current_turn_signal_ != last_lane_change_direction_) {
+  // 灯灭要持续超过 kMaxTurnSignalGap 才算变道结束，否则一次闪断就会把刚判出来的
+  // 变道状态清掉。
+  if (current_turn_signal_ != last_lane_change_direction_ &&
+      !IsTurnSignalRecentlyOn(last_lane_change_direction_)) {
     return true;
   }
 
@@ -2415,6 +2441,7 @@ bool LeadVehicle::CompleteLaneChange(
 bool LeadVehicle::CalculateLaneChangeProperty(
     const std::list<ReferenceLine>& reference_lines,
     const TurnSignal& turn_direction,
+    const int seg_end,
     int* const start_turn_index) {
   std::list<ReferenceLine>::const_iterator ego_iter = reference_lines.end();
   for (auto it = reference_lines.begin(); it != reference_lines.end(); ++it) {
@@ -2423,12 +2450,10 @@ bool LeadVehicle::CalculateLaneChangeProperty(
       break;
     }
   }
-  if (ego_iter == reference_lines.end()) {
-    return false;
-  }
-  
+
   int num = static_cast<int>(history_datas_.size());
-  if (*start_turn_index >= num) {
+  if (ego_iter == reference_lines.end() || *start_turn_index >= num) {
+    *start_turn_index = num;
     return false;
   }
 
@@ -2439,16 +2464,19 @@ bool LeadVehicle::CalculateLaneChangeProperty(
         &data.x, &data.y, &data.theta);
   }
   SLPoint start_sl;
-  if (!ego_iter->XYToSL(Vec2d(data.x, data.y), 
+  if (!ego_iter->XYToSL(Vec2d(data.x, data.y),
                         &start_sl)) {
+    ++(*start_turn_index);
     return false;
   }
-  
+
   SLPoint pt_sl;
-  for (int i = *start_turn_index + 1; i < num; ++i) {
+  const int scan_begin = *start_turn_index;
+  double max_dl = 0.0;   // 朝打灯方向的最大横移，仅用于日志
+  for (int i = *start_turn_index + 1; i <= seg_end; ++i) {
+    // 段内的短暂灯灭（V2V 灯态会闪断）跳过即可，不清掉已累积的横移。
     if (history_datas_[i].turn_signal != turn_direction) {
-      *start_turn_index = i;
-      return false;
+      continue;
     }
 
     HistoryDate data = history_datas_[i];
@@ -2461,6 +2489,10 @@ bool LeadVehicle::CalculateLaneChangeProperty(
     if (!ego_iter->XYToSL(Vec2d(data.x, data.y), &pt_sl)) {
       continue;
     }
+
+    max_dl = std::fmax(max_dl, turn_direction == TurnSignal::TURN_LEFT
+                                   ? pt_sl.l() - start_sl.l()
+                                   : start_sl.l() - pt_sl.l());
 
     if (turn_direction == TurnSignal::TURN_LEFT &&
         pt_sl.l() - start_sl.l() > 0.5) {
@@ -2529,7 +2561,48 @@ bool LeadVehicle::CalculateLaneChangeProperty(
       }
     }
   }
-  *start_turn_index = num;
+  ADEBUG << "lead vehicle turn signal on but lateral offset < 0.5m, begin="
+         << scan_begin << " seg_end=" << seg_end << " dt="
+         << history_datas_[seg_end].timestamp -
+                history_datas_[scan_begin].timestamp
+         << "s start_l=" << start_sl.l() << " max_dl=" << max_dl
+         << " lane=" << lane_id_;
+  *start_turn_index = seg_end + 1;
+  return false;
+}
+
+// 返回从 begin 起这段连续打灯的最后一帧下标。不超过 kMaxTurnSignalGap 的
+// 空档仍算同一段，避免累积的横移被闪断的灯态清零。
+int LeadVehicle::TurnSignalSegmentEnd(const int begin) const {
+  const int num = static_cast<int>(history_datas_.size());
+  const TurnSignal dir = history_datas_[begin].turn_signal;
+  int end = begin;
+  for (int i = begin + 1; i < num; ++i) {
+    if (history_datas_[i].turn_signal == dir) {
+      end = i;
+    } else if (history_datas_[i].turn_signal != TurnSignal::TURN_NONE ||
+               history_datas_[i].timestamp - history_datas_[end].timestamp >
+                   kMaxTurnSignalGap) {
+      break;
+    }
+  }
+  return end;
+}
+
+// 最近 kMaxTurnSignalGap 内领航车是否还打过 dir 方向的灯。
+bool LeadVehicle::IsTurnSignalRecentlyOn(const TurnSignal& dir) const {
+  if (history_datas_.empty()) {
+    return false;
+  }
+  const double now = history_datas_.back().timestamp;
+  for (auto it = history_datas_.rbegin(); it != history_datas_.rend(); ++it) {
+    if (now - it->timestamp > kMaxTurnSignalGap) {
+      break;
+    }
+    if (it->turn_signal == dir) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -2603,8 +2676,18 @@ bool LeadVehicle::IsContinueLastLaneChange(const int index) {
 
   int num = std::min(index, static_cast<int>(history_datas_.size()));
   num = std::max(0, num);
+  // 只有灭灯持续超过 kMaxTurnSignalGap 才算新的一段；否则一次闪断会让同一次变道
+  // 在完成后被当成新变道重新判出来。
+  double gap_start = -1.0;
   for (int i = 0; i < num; ++i) {
-    if (last_lane_change_direction_ != history_datas_[i].turn_signal) {
+    const TurnSignal& signal = history_datas_[i].turn_signal;
+    if (signal == last_lane_change_direction_) {
+      gap_start = -1.0;
+    } else if (signal != TurnSignal::TURN_NONE) {
+      return false;
+    } else if (gap_start < 0.0) {
+      gap_start = history_datas_[i].timestamp;
+    } else if (history_datas_[i].timestamp - gap_start > kMaxTurnSignalGap) {
       return false;
     }
   }

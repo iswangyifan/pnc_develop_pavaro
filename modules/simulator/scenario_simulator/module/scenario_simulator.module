@@ -1,0 +1,14 @@
+library : "libscenario_simulator_component.so"
+component {
+    name : "scenario_simulator"
+    class_name : "deepway::simulator::ScenarioSimulator"
+    config : "conf/pnc/"
+    log {
+        name : "SIM"
+        level : INFO
+        filesink : true
+    }
+    sched {
+        group : "sim"
+    }
+}

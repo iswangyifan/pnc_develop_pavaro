@@ -11,3 +11,4 @@
 
 add_subdirectory(proto)
 add_subdirectory(debug_tool)
+add_subdirectory(scenario_simulator)

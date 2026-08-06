@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PNC 场景仿真控制台</title>
+<link rel="stylesheet" href="sim.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="topbar">
+    <div class="brand">
+      <span id="tb-scenario">连接中…</span>
+      <span class="sep">/</span>
+      <span id="tb-mode" class="mode">-</span>
+      <span id="paused-badge" hidden>已暂停</span>
+    </div>
+    <!-- 最高频的两个操作放顶栏：不用滚面板、任何时候都点得到 -->
+    <div class="tb-actions">
+      <button data-act="pause" id="btn-pause" title="空格">⏸ 暂停</button>
+      <button data-act="reset" title="自车与障碍物回到场景初值">↺ 重置</button>
+    </div>
+    <div class="metrics">
+      <div class="metric"><span class="m-label">运行</span><span class="m-value" id="tb-elapsed">-</span></div>
+      <div class="metric"><span class="m-label">车速</span><span class="m-value" id="tb-speed">-</span><span class="m-unit" id="tb-speed-kmh"></span></div>
+      <div class="metric"><span class="m-label">加速度</span><span class="m-value" id="tb-acc">-</span></div>
+      <div class="metric"><span class="m-label">障碍物</span><span class="m-value" id="tb-count">-</span></div>
+      <div class="metric"><span class="m-label">控制</span><span class="m-value" id="tb-control">-</span></div>
+      <div class="metric"><span class="m-label">编队</span><span class="m-value" id="tb-platoon">-</span></div>
+    </div>
+  </header>
+
+  <div id="middle">
+
+    <!-- 左栏：障碍物——新建与编辑放一起，点完图上的车就在同侧操作 -->
+    <aside class="panel" id="panel-left">
+      <section id="new-section">
+        <h2 class="sec-head">新建障碍物</h2>
+        <div class="sec-body">
+          <p class="hint" id="obs-hint">在图上<b>右键按下</b>定位置、拖动定朝向</p>
+          <div class="row">
+            <label>类型</label>
+            <select id="new-type">
+              <option value="car">小车</option>
+              <option value="truck">卡车</option>
+              <option value="pedestrian">行人</option>
+              <option value="bicycle">自行车</option>
+              <option value="static">静止物</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>行驶方式</label>
+            <select id="new-path" title="沿车道：纯跟踪回到中心线；沿直线：一直沿放置朝向开">
+              <option value="lane">沿车道</option>
+              <option value="line">沿直线</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>速度 m/s</label><input id="new-speed" type="number" value="10" step="1">
+          </div>
+          <div class="row">
+            <label>长 / 宽 m</label>
+            <input id="new-length" type="number" value="0" step="0.1" placeholder="默认">
+            <input id="new-width" type="number" value="0" step="0.1" placeholder="默认">
+          </div>
+          <div class="row">
+            <label>跟车 IDM</label><input id="new-idm" type="checkbox" checked>
+          </div>
+          <div class="btns">
+            <button data-act="clear" class="danger">清空障碍物</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="traffic-section">
+        <h2 class="sec-head">随机车流 <span id="traffic-count" class="badge">0</span></h2>
+        <div class="sec-body">
+          <div class="row">
+            <label title="每车道每公里辆数">密度</label>
+            <input id="traffic-density" type="number" step="2" min="0" value="12">
+          </div>
+          <div class="row">
+            <label title="各车按以此为均值的正态分布取速">速度 m/s</label>
+            <input id="traffic-speed" type="number" step="1" min="1" value="10">
+          </div>
+          <div class="btns">
+            <button data-act="traffic-set" class="primary">应用</button>
+          </div>
+          <p class="hint" id="traffic-hint"></p>
+          <div class="btns">
+            <button data-act="traffic-off" class="danger"
+                    title="只清车流，手动放置的障碍物和领航车保留">关闭车流</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="occ-section">
+        <h2 class="sec-head">OCC 多边形 <span id="occ-count" class="badge">0</span></h2>
+        <div class="sec-body">
+          <div class="btns">
+            <button data-act="occ-draw" id="btn-occ-draw" class="primary">画 OCC 多边形…</button>
+          </div>
+          <p class="hint" id="occ-hint"></p>
+          <div class="row">
+            <label>前方 m</label>
+            <input id="occ-ahead" type="number" step="10" value="60">
+            <button data-act="occ-ahead" title="在自车所在车道前方横一道占满车道宽的矩形">封路</button>
+          </div>
+          <div class="btns">
+            <button data-act="occ-clear" class="danger">清空 OCC</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="sel-section">
+        <h2 class="sec-head">选中障碍物 <span id="sel-id" class="badge">无</span></h2>
+        <div class="sec-body">
+          <p class="hint" id="sel-empty">点图上的障碍物以选中</p>
+          <div id="sel-controls">
+            <table class="kv">
+              <tr><td>类型</td><td id="sel-type">-</td></tr>
+              <tr><td>当前速度</td><td id="sel-speed">-</td></tr>
+              <tr><td>目标速度</td><td id="sel-target">-</td></tr>
+              <tr><td>车道</td><td id="sel-lane">-</td></tr>
+              <tr><td>贴线</td><td id="sel-offset">-</td></tr>
+            </table>
+            <div class="row">
+              <label>设定速度</label>
+              <input id="sel-set-speed" type="number" step="1" value="10">
+              <button data-act="set-speed">设定</button>
+            </div>
+            <div class="btns">
+              <button data-act="acc">加速 +2</button>
+              <button data-act="dec">减速 -2</button>
+            </div>
+            <div class="btns">
+              <button data-act="left">← 左变道</button>
+              <button data-act="right">右变道 →</button>
+            </div>
+            <div class="btns">
+              <button data-act="off-left" title="贴所在车道左侧车道线行驶，不打转向灯；再按一次回中心线">← 左偏移</button>
+              <button data-act="off-right" title="贴所在车道右侧车道线行驶，不打转向灯；再按一次回中心线">右偏移 →</button>
+            </div>
+            <div class="btns">
+              <button data-act="remove" class="danger">删除</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="hint">右键空白处按下+拖动 = 放障碍物（按下定位置 · 拖动定朝向）　｜
+        右键点车 = 删除 · 左键拖车 = 移动 · 选中后 ↑↓ 调速 / ←→ 变道　｜
+        滚轮缩放 · 左键拖空白挪取景 · 中键拖拽旋转 · 空格暂停</div>
+    </div>
+
+    <!-- 右栏：编队 + 视图 -->
+    <aside class="panel" id="panel-right">
+      <section id="platoon-section">
+        <h2 class="sec-head">编队领航车 <span id="lead-id" class="badge">无</span></h2>
+        <div class="sec-body">
+          <div class="btns">
+            <button data-act="lead-place" id="btn-lead-place" class="primary">放置领航车…</button>
+            <button data-act="lead-remove" class="danger">移除</button>
+          </div>
+          <div class="row">
+            <label>巡航 m/s</label>
+            <input id="lead-cruise" type="number" step="1" placeholder="跟随自车">
+            <button data-act="lead-ahead" title="按场景 init_gap 摆在自车正前方">前方生成</button>
+          </div>
+          <p class="hint" id="lead-hint"></p>
+
+          <!-- 有领航车才有意义的操作，没有时整块收起 -->
+          <div id="lead-controls">
+            <table class="kv">
+              <tr><td>当前速度</td><td id="lead-speed">-</td></tr>
+              <tr><td>车距</td><td id="lead-gap">-</td></tr>
+            </table>
+            <div class="row">
+              <label>设定速度</label>
+              <input id="lead-set-speed" type="number" step="1" value="20">
+              <button data-act="lead-speed">设定</button>
+            </div>
+            <div class="btns">
+              <button data-act="lead-acc">加速 +2</button>
+              <button data-act="lead-dec">减速 -2</button>
+            </div>
+            <div class="btns">
+              <button data-act="lead-left">← 左变道</button>
+              <button data-act="lead-right">右变道 →</button>
+            </div>
+            <div class="btns">
+              <button data-act="lead-off-left" title="贴左侧车道线，不打转向灯；再按一次回中心线">← 左偏移</button>
+              <button data-act="lead-off-right" title="贴右侧车道线，不打转向灯；再按一次回中心线">右偏移 →</button>
+            </div>
+            <div class="btns">
+              <button data-act="lead-stop" class="danger">急停</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <label>队列状态</label>
+            <select id="platoon-state" title="PatternFsm 只在 12/13 两个状态下进 platoon pattern">
+              <option value="0">OFF</option>
+              <option value="2">READY</option>
+              <option value="11">FOLLOW_JOIN_OPERATION</option>
+              <option value="12">FOLLOW_JOIN_MANOEUVRE</option>
+              <option value="13">FOLLOW_PLATOONING</option>
+              <option value="15">FOLLOW_LEAVE_MANOEUVRE</option>
+              <option value="16">FOLLOW_LEAVE_OPERATION</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>队列 kph</label>
+            <input id="platoon-speed" type="number" step="1" value="79">
+            <button data-act="platoon-speed">设定</button>
+          </div>
+          <div class="row">
+            <label>领航车模式</label>
+            <select id="lead-mode" title="leader_vehicle_mode_req，发到自车 vehicle_body；traj_follow 时 platoon stage 不因转向灯/换道判据退出">
+              <option value="1">1 lane_cruise</option>
+              <option value="2">2 traj_follow</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-section">
+        <h2 class="sec-head">视图</h2>
+        <div class="sec-body">
+          <div class="row">
+            <label>跟随自车</label><input id="opt-follow" type="checkbox" checked>
+            <button data-act="view-center" id="btn-view-center" title="清掉取景偏移并重新跟随">回到自车 C</button>
+          </div>
+          <div class="row">
+            <label>画面朝向</label>
+            <span id="opt-rot" class="badge">0°</span>
+            <button data-act="rot-zero" title="中键或 Shift+左键拖拽可旋转">复位 R</button>
+          </div>
+          <div class="row">
+            <label>预测轨迹</label><input id="opt-prediction" type="checkbox" checked>
+          </div>
+          <div class="row">
+            <label title="中心线上标 id 与 lane_order（1=最右，向左递增）">车道编号</label>
+            <input id="opt-lane-label" type="checkbox" checked>
+          </div>
+          <div class="legend">
+            <span>轨迹速度</span>
+            <i id="speed-legend"></i>
+            <span>0~<span id="legend-max">-</span></span>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <footer id="telemetry">
+    <button id="tm-toggle" title="收起 / 展开遥测">▾</button>
+    <div class="tm-col">
+      <h3>chassis</h3>
+      <div class="lines" id="tm-chassis"></div>
+    </div>
+    <div class="tm-col">
+      <h3>planning</h3>
+      <div class="lines" id="tm-planning"></div>
+    </div>
+    <div class="tm-col">
+      <h3>control</h3>
+      <div class="lines" id="tm-control"></div>
+    </div>
+    <div class="tm-col" id="tm-platoon-col">
+      <h3>platoon</h3>
+      <div class="lines" id="tm-platoon"></div>
+    </div>
+    <div class="tm-col tm-narrow">
+      <h3>safety</h3>
+      <div class="lines" id="tm-safety"></div>
+    </div>
+    <div class="tm-col tm-narrow">
+      <h3>safety monitor</h3>
+      <div class="lines" id="tm-safety-monitor"></div>
+    </div>
+  </footer>
+
+</div>
+<script src="sim.js"></script>
+</body>
+</html>

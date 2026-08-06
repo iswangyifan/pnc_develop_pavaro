@@ -96,6 +96,10 @@ class LaneBorrowDecider : public Task {
 
   bool IsSkipInFollowModel(const Obstacle& obstacle);
 
+  bool IsADCInLeftMostLane() const;
+
+  bool IsADCInRightMostLane() const;
+
  private:
   LaneBorrowDeciderConfig task_config_;
   double adc_frenet_s_ = 0.0;

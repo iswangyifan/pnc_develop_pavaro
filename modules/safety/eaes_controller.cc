@@ -43,6 +43,13 @@ bool EaesController::Init(const std::string& proto_config_file_path) {
   return true;
 }
 
+void EaesController::Reset() {
+  algorithm_.Reset();
+  hand_torque_cnt = 0;
+  memset(lane_line_invalid_cnt_, 0, sizeof(lane_line_invalid_cnt_));
+  memset(lane_line_backup_, 0, sizeof(lane_line_backup_));
+}
+
 // Main processing function: called every cycle, completes data conversion,
 // algorithm execution, and result output.
 bool EaesController::Process(const LocalView& local_view,
@@ -81,6 +88,7 @@ bool EaesController::Process(const LocalView& local_view,
 
   if (inhibit_flg || fault_flg) {
     aes_output.Reset();
+    algorithm_.Reset();
     if (inhibit_flg){
       AWARN << "eAES inhibit state=" << inhibit_flg;
       return true;
@@ -102,7 +110,8 @@ bool EaesController::Process(const LocalView& local_view,
   EaesController::Display();
 
   algorithm_.Run(inhibit_flg, fault_flg, host_, lanes_, objects_, state_,
-                 plan_, aes_output, lon_safety_output, safety, task_period_s_);
+                 plan_, aes_output, lon_safety_output,
+                 local_view_.occ_obstacles, safety, task_period_s_);
 
   safety->set_emergency_steering_required(aes_output.emergency_steering_required);
   safety->set_steering(aes_output.steering_angle_deg);
@@ -826,10 +835,8 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       // ---------- 1. Basic information ----------
       obj.Num = static_cast<uint8_t>(cnt + 1);
       obj.ID = obs.id();
-      // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
       obj.Conf = 100;
       obj.Age = 3.0f;
-      // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
       obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
       obj.PosnX = static_cast<float>(obs.position().x());
       obj.PosnY = static_cast<float>(obs.position().y());
@@ -1320,15 +1327,15 @@ int EaesController::GetEAESSwitch() const { return 1; }
 void EaesController::Display() {
 
   AINFO << "eAES input summary: " 
-         << "speed_mps=" << host_.speed_mps 
-         << ", heading=" << host_.heading * RAD_TO_DEG_F
-         << ", abs_heading=" << host_.abs_heading * RAD_TO_DEG_F
+         << "spd_mps=" << host_.speed_mps 
+         << ", head=" << host_.heading * RAD_TO_DEG_F
+         << ", abs_head=" << host_.abs_heading * RAD_TO_DEG_F
          << ", yaw_rate_rps=" << host_.yaw_rate_rps
-         << ", long_accel_mps2=" << host_.long_accel_mps2
-         << ", lat_accel_mps2=" << host_.lat_accel_mps2
-         << ", hand_torque_nm=" << host_.hand_torque_nm
+         << ", Ax_mps2=" << host_.long_accel_mps2
+         << ", Ay_mps2=" << host_.lat_accel_mps2
+         << ", hand_torq_nm=" << host_.hand_torque_nm
          << ", steer_angle_deg=" << host_.steer_angle_deg
-         << ", steer_angle_speed_dps=" << host_.steer_angle_speed_dps;
+         << ", steer_angle_spd_dps=" << host_.steer_angle_speed_dps;
   AINFO << "eAES input summary: " 
          << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
          << ", wheelbase_m=" << host_.wheelbase_m
