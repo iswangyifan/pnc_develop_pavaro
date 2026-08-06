@@ -1056,7 +1056,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260731172525;
+    (*nv_ptr_)["lat_controller_version"] = 20260806.095555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1782,6 +1782,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   double steer_heading_error_compensation = compute_steer_heading_comp(
       max_kappa, debug->heading_error(), pnc::TruckStateProvider::speed());
+  double heading_comp_limit_rad = 100.0 / kRadToSteerDeg;
+
   if (enable_steer_heading_compensation_limit_) {
     // 最大曲率计算的方向盘转角
     const double ref_max_kappa_steer_deg =
@@ -1795,7 +1797,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double heading_comp_limit_deg =
         ref_max_kappa_steer_deg * 0.3 + heading_comp_limit_base_deg;
     // 航向角误差补偿限制
-    const double heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
+    heading_comp_limit_rad = heading_comp_limit_deg / kRadToSteerDeg;
 
     // 航向角误差补偿量
     steer_heading_error_compensation = pnc::Clamp(
@@ -1827,6 +1829,68 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       alpha * (target_weight_2 - heading_comp_blend_weight_);
   heading_comp_blend_weight_ = pnc::Clamp(heading_comp_blend_weight_, 0.0, 1.0);
   ADEBUG << "heading_comp_blend_weight_: " << heading_comp_blend_weight_;
+
+  // zjc@20260803 Add lookahead for heading error compensation
+  if (std::abs(max_kappa_first) > 1.0 / 30.0 && 
+      pnc::TruckStateProvider::speed() < 20.0 / 3.6) {
+    lookahead_time_ += 0.05;
+    lookahead_time_ = std::min(lookahead_time_, 0.6);
+  } else {
+    lookahead_time_ -= 0.05;
+    lookahead_time_ = std::max(lookahead_time_, 0.3);
+  }
+  lookahead_time_ = pnc::Clamp(lookahead_time_, 0.3, 0.6);
+  double lookahead_dis = pnc::TruckStateProvider::speed() * lookahead_time_;
+  lookahead_dis = pnc::Clamp(lookahead_dis, 2.0, 10.0);
+  pnc::TrajectoryPoint lookahead_point =
+      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(lookahead_dis, 0.0));
+  double lookahead_heading_error_raw = pnc::NormalizeAngle(0.0 - lookahead_point.path_point().theta());
+  double lookahead_heading_error_diff = matched_position_point_.path_point().theta() - 
+                                                lookahead_point.path_point().theta();
+  double lookahead_heading_error = pnc::NormalizeAngle(debug->heading_error() + lookahead_heading_error_diff);
+  
+  double diff_heading_error_lookahead = 
+    (lookahead_heading_error - lookahead_heading_error_before_) / FLAGS_control_period;
+  const double KDiffHeadingERROR = 15.0 / kRadToDeg;
+  double lookahead_heading_error_used = lookahead_heading_error;
+  if (std::fabs(diff_heading_error_lookahead) >= KDiffHeadingERROR) {
+    AERROR << "Abnormal lookahead heading error changes !!!";
+    const double kAlpha = 0.05;
+    lookahead_heading_error_used = kAlpha * lookahead_heading_error + (1 - kAlpha) * lookahead_heading_error_before_;
+  }
+  lookahead_heading_error_before_ = lookahead_heading_error_used;
+  
+  double steer_heading_error_comp_lookahead = compute_steer_heading_comp(
+    max_kappa, lookahead_heading_error, pnc::TruckStateProvider::speed());
+  steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
+    -heading_comp_limit_rad, heading_comp_limit_rad);
+  const double steer_heading_error_lookahead =
+      heading_comp_blend_weight_ * steer_heading_error_comp_lookahead;
+
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lookahead_time"] = lookahead_time_;
+    (*nv_ptr_)["lookahead_dis"] = lookahead_dis;
+    (*nv_ptr_)["lookahead_heading_error_raw"] = lookahead_heading_error_raw;
+    (*nv_ptr_)["lookahead_heading_error_diff"] = lookahead_heading_error_diff;
+    (*nv_ptr_)["lookahead_heading_error"] = lookahead_heading_error;
+    (*nv_ptr_)["diff_heading_error_lookahead"] = diff_heading_error_lookahead;
+
+    (*nv_ptr_)["heading_comp_blend_weight"] = heading_comp_blend_weight_;
+    (*nv_ptr_)["steer_heading_error_compensation"] = steer_heading_error_compensation * kRadToSteerDeg;
+    (*nv_ptr_)["steer_heading_error_comp_lookahead"] = steer_heading_error_comp_lookahead * kRadToSteerDeg;
+    (*nv_ptr_)["steer_heading_error_comp_bound"] = heading_comp_limit_rad * kRadToSteerDeg;
+    (*nv_ptr_)["steer_heading_error_lookahead"] = steer_heading_error_lookahead * kRadToSteerDeg;
+  }
+  ADEBUG << "lookahead_time: " << lookahead_time_;
+  ADEBUG << "lookahead_dis: " << lookahead_dis;
+  ADEBUG << "lookahead_heading_error_raw: " << lookahead_heading_error_raw;
+  ADEBUG << "lookahead_heading_error_diff: " << lookahead_heading_error_diff;
+  ADEBUG << "lookahead_heading_error: " << lookahead_heading_error;
+  ADEBUG << "diff_heading_error_lookahead: " << diff_heading_error_lookahead;
+
+  ADEBUG << "steer_heading_error_comp_lookahead: " << steer_heading_error_comp_lookahead * kRadToSteerDeg;
+  ADEBUG << "steer_heading_error_comp_bound: " << heading_comp_limit_rad * kRadToSteerDeg;
+  ADEBUG << "steer_heading_error_lookahead: " << steer_heading_error_lookahead * kRadToSteerDeg;
 
   const double steer_heading_error =
       heading_comp_blend_weight_ * steer_heading_error_compensation;
@@ -1889,13 +1953,22 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double steer_angle_raw =
       control_cmd[0] + 0 * steer_angle_e2_ss +
       steer_yawrate_cmd + steer_heading_error;
+
+  // zjc@20260803 Add lookahead for heading error compensation
+  double steer_angle_raw_lookahead =
+      control_cmd[0] + 0 * steer_angle_e2_ss +
+      steer_yawrate_cmd + steer_heading_error_lookahead;
   // zjc@20260729: use feedforward at large curvature when larger laterr
   if (FLAGS_use_pointy_tractor_parameters) {
     steer_angle_raw += steer_feedforward * feedforward_factor_;
+    steer_angle_raw_lookahead += steer_feedforward * feedforward_factor_;
   }
-  AINFO << "raw steering before bound limit: " << steer_angle_raw * kRadToSteerDeg;
+  AINFO << "steer_angle_sum_old: " << steer_angle_raw * kRadToSteerDeg;
+  AINFO << "steer_angle_sum_lookahead: " << steer_angle_raw_lookahead * kRadToSteerDeg;
+  AINFO << "steer_angle_sum_lookahead-old_diff: " << 
+    (steer_angle_raw_lookahead - steer_angle_raw)* kRadToSteerDeg;
   AINFO << "steer_angle_e2_ss: " << steer_angle_e2_ss * kRadToSteerDeg;
-  AINFO << "steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
+  AINFO << "old_steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
   AINFO << "steer_feedforward_raw: " << steer_feedforward * kRadToSteerDeg;
   AINFO << "steer_feedforward_used: " << steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
   ADEBUG << "use_feedforward_flag: " << use_feedforward_flag;
@@ -1908,8 +1981,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
   steer_angle_raw =
       pnc::Clamp(steer_angle_raw, -current_steer_bound, current_steer_bound);
+  steer_angle_raw_lookahead =
+      pnc::Clamp(steer_angle_raw_lookahead, -current_steer_bound, current_steer_bound);
   if(nv_ptr_ != nullptr) {
-    (*nv_ptr_)["steer_angle_raw"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_raw_old"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_raw_lookahead"] = steer_angle_raw_lookahead * kRadToSteerDeg;
     (*nv_ptr_)["mpc_steering"] = control_cmd[0] * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_e2_ss"] = steer_angle_e2_ss * kRadToSteerDeg;
     (*nv_ptr_)["steer_yawrate_cmd"] = steer_yawrate_cmd * kRadToSteerDeg;
@@ -1925,9 +2001,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     const double steer_filter_tau =
         steer_filter_tau_table_->Interpolate(std::fabs(v_temp) * 3.6);      // steer_filter_tau_gain_scheduler
     steer_adaptive_filter_.SetTau(steer_filter_tau);
-    steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw);
+    steer_angle_raw_filter = steer_adaptive_filter_.Filter(steer_angle_raw_lookahead);
   } else {
-    steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw);
+    steer_angle_raw_filter = steer_digital_filter_.Filter(steer_angle_raw_lookahead);
   }
   steer_angle_raw_filter = pnc::Clamp(
       steer_angle_raw_filter, -current_steer_bound, current_steer_bound);
@@ -2216,7 +2292,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
         std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
             kappa_lateral_gain_ - lon_diff, 0.0));
   } else {
-    kappa_lateral_gain_ = config_.kappa_lateral_gain();
+    kappa_lateral_gain_ = config_.kappa_lateral_gain(); // = 0.0
     if (matched_position_point_.path_point().kappa() >= 1.0 / 500.0) {
       // 大曲率不用预瞄
       kappa_lateral_gain_ = 0.0;
@@ -2308,8 +2384,11 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     (*nv_ptr_)["lateral_error_raw"] = lateral_error_raw_;
     (*nv_ptr_)["diff_lateral_error"] = diff_lateral_error;
     (*nv_ptr_)["lateral_error_used"] = lateral_error;
+    (*nv_ptr_)["lane_change_status"] = local_view.trajectory->lane_change_status().status();
   }
   debug->set_mpc_l_error(lateral_error);
+  ADEBUG << "lateral_error_raw: " << lateral_error_raw_;
+  ADEBUG << "lateral_error_used: " << lateral_error;
 
   // 航向角误差
   double heading_error = pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
@@ -2318,6 +2397,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
       pnc::NormalizeAngle(pnc::TruckStateProvider::tractor_heading() - 
                           matched_position_point_.path_point().theta());
   }
+  ADEBUG << "old_heading_error_raw: " << heading_error;
 
   double theta_bias = 0.0;
   // 卡尔曼滤波
@@ -2377,6 +2457,8 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     (*nv_ptr_)["theta_bias"] = theta_bias;
   }
   heading_error_before_ = heading_error;
+  ADEBUG << "old_heading_error_filtered: " << heading_error;
+  ADEBUG << "theta_bias: " << theta_bias;
   ADEBUG << "is_observer_initialized_, theta_bias_: " << is_observer_initialized_ << ", " << theta_bias_;
 
   // 是否使用航向角修正
@@ -2408,6 +2490,7 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     (*nv_ptr_)["theta_blend_weight"] = theta_blend_weight_;
     (*nv_ptr_)["heading_error_used"] = heading_error;
   }
+  ADEBUG << "old_heading_error_used: " << heading_error;
   // 计算纵向误差
   double lon_acceleration = linear_a * std::cos(heading_error);
   double one_minus_kappa_lat_error = 1 - matched_point_.path_point().kappa() *
