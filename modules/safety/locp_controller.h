@@ -15,6 +15,7 @@
 #include "common/lookup_table_1d.h"
 #include "common/ltcp_manager.h"
 #include "common/trajectory_planner.h"
+#include "occpnc_detection.pb.h"
 #include "safety_config.pb.h"
 #include "safety_output.pb.h"
 
@@ -94,6 +95,62 @@ class LocpController {
                                  double intervention_direction,
                                  RiskLevel left_risk,
                                  RiskLevel right_risk);
+
+  // ---- Phase 1: Occupancy Grid ----
+  // Update the occupancy grid from lane manager and OCC polygons.
+  void UpdateOccupancyGrid(double ego_speed_mps, double ego_accel_mpss, double lead_vehicle_distance_m);
+
+  // Mark which grid cells are occupied by OCC polygons.
+  void MarkOccupiedCells(
+      const google::protobuf::RepeatedPtrField<pnc::EmOccObstacle>& occ_obstacles);
+
+  // Check if the left evasion strip is clear (REAR_LEFT cell not occupied).
+  bool CanEvadeLeft() const;
+
+  // Check if the right evasion strip is clear (REAR_RIGHT cell not occupied).
+  bool CanEvadeRight() const;
+
+  // Check if a single AABB box overlaps with an OCC polygon.
+  static bool PolygonOverlapsCell(
+      const pnc::EmOccObstacle& obstacle,
+      double cell_x_min, double cell_x_max,
+      double cell_y_min, double cell_y_max);
+
+  // ---- Phase 2: Lead Funnel ----
+  // Update lead vehicle trail history and build funnel if no lane lines.
+  void UpdateLeadFunnel();
+
+  // ---- Phase 3: Obstacle Prediction ----
+  // Predict obstacles and mark predicted_occupied on grid cells.
+  void EvaluateGridPrediction();
+
+  // Check if obstacle predicted state overlaps with a grid cell.
+  static bool ObstacleOverlapsCell(
+      const ObstaclePredictedState& state,
+      double cell_x_min, double cell_x_max,
+      double cell_y_min, double cell_y_max);
+
+  // ---- Unified pre-state-machine enable check ----
+  // Checks evasion space, grid blocks, and other suppression conditions.
+  // If any condition fails, sets input.risk = NONE and logs the reason.
+  void CheckLocpEnable(LocpInput* input, bool dominant_left_side);
+
+  // ---- Process OCC obstacles into envelope polygons and near-field distances ----
+  // Fills envelope_candidate_polygons and updates left/right occ lat/lon distances.
+  void ProcessOccObstacles(
+      double ego_speed_mps,
+      double lead_vehicle_distance_m,
+      const google::protobuf::RepeatedPtrField<pnc::EmOccObstacle>& occ_obstacles,
+      std::vector<EgoEnvelopeOccPolygon>* envelope_candidate_polygons);
+
+  // ---- Compute longitudinal TTC with acceleration ----
+  // Solves: Δx + Δv·t + 0.5·Δa·t² = 0 for the smallest positive t.
+  // ego_front_offset_m = vehicle_length - rear_axle_to_center (rear axle to front bumper).
+  // Returns infinity if no real positive root.
+  static double ComputeLongitudinalTtc(
+      double ego_speed_mps, double ego_accel_mpss,
+      double target_x_m, double target_vx_mps, double target_ax_mpss,
+      double ego_front_offset_m);
 
   SafetyConfig config_;
   LocalView local_view_;
@@ -176,6 +233,38 @@ class LocpController {
   double main_steering_overlay_start_time_ms_ = 0.0;
   bool main_steering_overlay_active_ = false;
   bool hard_boundary_squeezed_ = false;
+
+  // OCC road filter: filter out OCC targets outside road boundaries
+  // (curb edges or lead funnel + margin) to reduce false triggers from
+  // roadside static objects (e.g. trees, poles, guardrails).
+  bool occ_road_filter_enabled_ = true;
+  double occ_filter_left_y_ = 10.0;
+  double occ_filter_right_y_ = -10.0;
+
+  // ---- Phase 1: Occupancy Grid ----
+  // Occupancy grid (3 strips × 2 segments = 6 cells) for evasion safety check.
+  OccupancyGrid grid_;
+
+  // Configurable grid parameters
+  bool occupancy_grid_enabled_ = true;
+  double grid_rear_range_m_ = -20.0;
+  double grid_forward_speed_factor_ = 1.5;
+  double grid_forward_min_m_ = 10.0;
+  double grid_mid_point_speed_factor_ = 0.5;
+
+  // ---- Phase 2: Lead Funnel ----
+  LeadTrailManager lead_trail_manager_;
+  bool lead_funnel_enabled_ = true;
+
+  // ---- Phase 3: Obstacle Prediction ----
+  ObstaclePredictor obstacle_predictor_;
+  bool obstacle_prediction_enabled_ = true;
+  double obstacle_prediction_horizon_sec_ = 2.0;
+  double obstacle_prediction_time_step_sec_ = 0.1;
+  double pred_obs_ttc_max_sec_ = 3.0;
+  bool front_ltcp_trigger_enabled_ = false;
+  double front_ltcp_ttc_max_sec_ = 3.0;
+  bool occ_detection_enabled_ = true;
 
   // Last valid LOCP steering delta — used as a hold-over when the
   // trajectory expires and a new one cannot be generated immediately.

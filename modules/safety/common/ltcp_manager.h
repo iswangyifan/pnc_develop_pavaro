@@ -12,6 +12,10 @@ namespace safety {
 
 // Lateral Tail Collision Prevention (LTCP) obstacle indices in
 // safety_related_obstacles (perception_em_msgs::msg::EmObstacles):
+//   [8]  front-left  warning target
+//   [9]  front-left  braking  target
+//   [10] front-right warning target
+//   [11] front-right braking  target
 //   [12] rear-left  warning target
 //   [13] rear-left  braking  target
 //   [14] rear-right warning target
@@ -31,6 +35,9 @@ struct LtcpObstacleInfo {
   double x_m   = 0.0;  // longitudinal distance in vehicle frame (positive forward)
   double y_m   = 0.0;  // lateral distance in vehicle frame (positive left)
   double vx_mps = 0.0;  // relative longitudinal speed in vehicle frame
+  double ax_mps = 0.0;  // longitudinal acceleration in vehicle frame
+  double half_width  = 0.5;  // half width for bounding box
+  double half_length = 0.5;  // half length for bounding box
 };
 
 struct LtcpOutput {
@@ -42,6 +49,11 @@ struct LtcpOutput {
   double           min_rear_ttc_sec     = 100.0;
   int              hmi_alert_type       = 0;      // 0=none, 1=warning, 2=active, 3=bilateral_active
   LtcpObstacleInfo dominant_obstacle;
+  // Front LTCP fields (indices 8-11 for active triggering)
+  bool             front_triggered            = false;
+  double           front_intervention_direction = 0.0;
+  double           front_min_ttc_sec          = 100.0;
+  LtcpObstacleInfo front_dominant;
 };
 
 // LtcpManager parses safety_related_obstacles from LocalView and computes
@@ -54,7 +66,12 @@ class LtcpManager {
   ~LtcpManager() = default;
 
   // Update with the latest safety_related_obstacles proto.
-  void Update(const pnc::EmpncObstacles& safety_related_obstacles);
+  // ego_speed_mps, ego_accel_mpss, ego_front_offset_m are used for
+  // front-target TTC calculation.
+  void Update(const pnc::EmpncObstacles& safety_related_obstacles,
+              double ego_speed_mps, double ego_accel_mpss,
+              double ego_front_offset_m,
+              double front_ttc_max_sec);
 
   // Access the result of the most recent Update() call.
   const LtcpOutput& output() const { return output_; }

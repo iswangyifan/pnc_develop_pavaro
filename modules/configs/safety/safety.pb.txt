@@ -73,6 +73,25 @@ locp_hard_boundary_accelerated_ramp_sec: 1.0
 locp_steering_return_quadratic_floor: 0.35
 locp_overshoot_start_ratio: 0.75
 locp_overshoot_min_duration_ratio: 0.10
+enable_locp_occupancy_grid: true
+locp_grid_rear_range_m: -20.0
+locp_grid_forward_speed_factor: 1.5
+locp_grid_forward_min_m: 10.0
+locp_grid_mid_point_speed_factor: 0.5
+enable_locp_lead_funnel: true
+locp_funnel_max_history_sec: 5.0
+locp_funnel_vehicle_width_margin_m: 0.3
+locp_funnel_lookahead_x_m: 50.0
+locp_funnel_default_lane_width_m: 3.5
+locp_funnel_min_trail_count: 3
+enable_locp_obstacle_prediction: true
+locp_obstacle_prediction_horizon_sec: 2.0
+locp_obstacle_prediction_time_step_sec: 0.1
+locp_use_prediction_module_trajectory: true
+locp_pred_obs_ttc_max_sec: 3.0
+enable_locp_front_ltcp_trigger: false
+locp_front_ltcp_ttc_max_sec: 3.0
+enable_locp_occ_detection: true
 
 # ---------- EaesConfig ----------
 kaes_main_tgt_big_width: 2.65

@@ -160,6 +160,226 @@ void LocpLaneManager::UpdateRoadBoundaryOnly(const LocalView& local_view) {
         << " sample_step=" << kSampleStepM;
 }
 
+void LocpLaneManager::UpdateLaneLines(const LocalView& local_view) {
+  lane_lines_ = LocpLaneLines();
+
+  if (!local_view.em_lanes) {
+    AWARN << "LocpLaneManager::UpdateLaneLines: no em_lanes available";
+    return;
+  }
+  const auto& em = *local_view.em_lanes;
+
+  if (em.lane_info_size() == 0) {
+    AWARN << "LocpLaneManager::UpdateLaneLines: no lane_info";
+    return;
+  }
+
+  // ---------- 1. Find current lane ----------
+  // Match ego vehicle against lane centerlines: ego is in the lane whose
+  // centerline c0 falls within ±(half_lane + half_ego_width).
+  const double ego_half_width = vehicle_width_ * 0.5;
+  int current_lane_idx = -1;
+  for (int i = 0; i < em.lane_info_size(); ++i) {
+    const auto& li = em.lane_info(i);
+    if (li.has_curve_center()) {
+      double c0 = li.curve_center().c0();
+      double half_lane = li.width() * 0.5;
+      if (std::fabs(c0) <= (half_lane + ego_half_width)) {
+        current_lane_idx = i;
+        break;
+      }
+    }
+  }
+  if (current_lane_idx < 0) {
+    AWARN << "LocpLaneManager::UpdateLaneLines: cannot find current lane";
+    return;
+  }
+  const auto& lane = em.lane_info(current_lane_idx);
+
+  // Fill lane metadata
+  if (lane.has_curve_center()) {
+    lane_lines_.center_offset_m = lane.curve_center().c0();
+  }
+  lane_lines_.lane_width_m =
+      (lane.has_width() && lane.width() > 1.0) ? lane.width() : kDefaultLaneWidth;
+
+  auto fill_line_from_mark = [&](int32_t target_id, LaneMarkingInfo* out, bool set_valid) {
+    for (const auto& mark : em.lane_mark()) {
+      if (mark.id() == target_id) {
+        out->id = mark.id();
+        out->type = MapEmMarkingType(mark.type());
+        out->valid = set_valid && mark.has_curve_vehicle_coord();
+        out->from_curve = mark.has_curve_vehicle_coord();
+        if (mark.has_curve_vehicle_coord()) {
+          const auto& curve = mark.curve_vehicle_coord();
+          out->c0 = curve.c0();
+          out->c1 = curve.c1();
+          out->c2 = curve.c2();
+          out->c3 = curve.c3();
+          out->range_start = curve.start();
+          out->range_end = curve.end();
+          out->points = SampleCubicCurve(
+              curve.c0(), curve.c1(), curve.c2(), curve.c3(),
+              curve.start(), curve.end(), kCurveSampleStep);
+          out->points = FilterToRoi(out->points);
+        }
+        // Sanity: reject all-zero or absurdly large A0
+        if (mark.has_curve_vehicle_coord()) {
+          const auto& c = mark.curve_vehicle_coord();
+          if (c.c0() == 0.0f && c.c1() == 0.0f && c.c2() == 0.0f && c.c3() == 0.0f) {
+            out->valid = false;
+          }
+          if (std::fabs(c.c0()) > 5.0f) {
+            out->valid = false;
+          }
+        }
+        return;
+      }
+    }
+    out->valid = false;
+  };
+
+  // ---------- 2. Fill left and right ----------
+  if (lane.has_leftline_id()) {
+    fill_line_from_mark(lane.leftline_id(), &lane_lines_.left, true);
+  }
+  if (lane.has_rightline_id()) {
+    fill_line_from_mark(lane.rightline_id(), &lane_lines_.right, true);
+  }
+
+  // ---------- 3. Find adjacent lanes and fill left_left / right_right ----------
+  double current_c0 = lane_lines_.center_offset_m;
+  bool have_current_c0 = lane.has_curve_center();
+
+  int left_adj_idx = -1;
+  int right_adj_idx = -1;
+
+  if (have_current_c0) {
+    // Left adjacent lane: smallest c0 greater than current_c0
+    double min_left_diff = std::numeric_limits<double>::max();
+    for (int i = 0; i < em.lane_info_size(); ++i) {
+      if (i == current_lane_idx) continue;
+      const auto& li = em.lane_info(i);
+      if (li.has_curve_center()) {
+        double c0 = li.curve_center().c0();
+        double diff = c0 - current_c0;
+        if (diff > 0.0 && diff < min_left_diff) {
+          min_left_diff = diff;
+          left_adj_idx = i;
+        }
+      }
+    }
+
+    // Right adjacent lane: largest c0 less than current_c0
+    double min_right_diff = std::numeric_limits<double>::max();
+    for (int i = 0; i < em.lane_info_size(); ++i) {
+      if (i == current_lane_idx) continue;
+      const auto& li = em.lane_info(i);
+      if (li.has_curve_center()) {
+        double c0 = li.curve_center().c0();
+        double diff = current_c0 - c0;
+        if (diff > 0.0 && diff < min_right_diff) {
+          min_right_diff = diff;
+          right_adj_idx = i;
+        }
+      }
+    }
+  }
+
+  // Fallback: use lane_order
+  if (left_adj_idx < 0) {
+    for (int i = 0; i < em.lane_info_size(); ++i) {
+      if (em.lane_info(i).lane_order() == lane.lane_order() + 1) {
+        left_adj_idx = i;
+        break;
+      }
+    }
+  }
+  if (right_adj_idx < 0) {
+    for (int i = 0; i < em.lane_info_size(); ++i) {
+      if (em.lane_info(i).lane_order() == lane.lane_order() - 1) {
+        right_adj_idx = i;
+        break;
+      }
+    }
+  }
+
+  // Fill left_left (left adjacent lane's left boundary)
+  if (left_adj_idx >= 0) {
+    const auto& left_adj = em.lane_info(left_adj_idx);
+    if (left_adj.has_leftline_id()) {
+      fill_line_from_mark(left_adj.leftline_id(), &lane_lines_.left_left, true);
+      // Sanity for left_left
+      if (std::fabs(lane_lines_.left_left.points.empty() ? 0.0
+          : lane_lines_.left_left.points[0].y()) > 10.0) {
+        lane_lines_.left_left.valid = false;
+      }
+    }
+  }
+
+  // Fill right_right (right adjacent lane's right boundary)
+  if (right_adj_idx >= 0) {
+    const auto& right_adj = em.lane_info(right_adj_idx);
+    if (right_adj.has_rightline_id()) {
+      fill_line_from_mark(right_adj.rightline_id(), &lane_lines_.right_right, true);
+      // Sanity for right_right
+      if (lane_lines_.right_right.points.empty()) {
+        lane_lines_.right_right.valid = false;
+      }
+    }
+  }
+
+  // ---------- 4. Fill left_edge / right_edge from road boundary points ----------
+  auto fill_edge_from_points = [&](const auto& boundary_points,
+                                    LaneMarkingInfo* edge) {
+    if (boundary_points.size() < 4) return;
+    std::vector<pnc::Vec2d> pts;
+    for (const auto& p : boundary_points) {
+      pts.emplace_back(p.x(), p.y());
+    }
+    // Filter to ROI
+    pts.erase(std::remove_if(pts.begin(), pts.end(),
+        [](const pnc::Vec2d& p) {
+          return p.x() < kRoiLonBwd || p.x() > kRoiLonFwd ||
+                 std::fabs(p.y()) > kRoiLatHalf;
+        }), pts.end());
+    if (pts.size() < 4) return;
+
+    // Sort by longitudinal coordinate for interpolation
+    std::sort(pts.begin(), pts.end(),
+              [](const pnc::Vec2d& a, const pnc::Vec2d& b) {
+                return a.x() < b.x();
+              });
+
+    edge->type = LaneBoundaryType::CURB;
+    edge->source = LaneSource::EM_PERCEPTION;
+    edge->valid = true;
+    edge->points = pts;
+    edge->from_curve = false;
+
+    // Compute c0 = lateral position at ego (x=0) from discrete points.
+    // This is required by occ road filter and EvaluateLeftCandidate/EvaluateRightCandidate.
+    double c0 = 0.0;
+    GetMarkingLateralAtX(*edge, 0.0, &c0);
+    edge->c0 = c0;
+  };
+
+  fill_edge_from_points(em.left_road_boudary(), &lane_lines_.left_edge);
+  fill_edge_from_points(em.right_road_boudary(), &lane_lines_.right_edge);
+
+  lane_lines_.valid = true;
+
+  AINFO << "LocpLaneManager::UpdateLaneLines: "
+        << "left=" << lane_lines_.left.valid
+        << " right=" << lane_lines_.right.valid
+        << " left_left=" << lane_lines_.left_left.valid
+        << " right_right=" << lane_lines_.right_right.valid
+        << " left_edge=" << lane_lines_.left_edge.valid
+        << " right_edge=" << lane_lines_.right_edge.valid
+        << " lane_width=" << lane_lines_.lane_width_m
+        << " center_offset=" << lane_lines_.center_offset_m;
+}
+
 bool LocpLaneManager::Update(const LocalView& local_view) {
   // Reset state
   Reset();
@@ -822,6 +1042,222 @@ void LocpLaneManager::ComputeTrajectoryBoundsFromEgoLane(
   trajectory_bounds_.max_right_allowed_m = std::min(trajectory_bounds_.max_right_allowed_m,
                                                max_offset);
   trajectory_bounds_.valid = true;
+}
+
+// =============================================================================
+// Phase 1: Occupancy Grid — 可行驶边界 + 6 窗格构建
+// =============================================================================
+
+void LocpLaneManager::EvaluateLeftCandidate(const LaneMarkingInfo& marking,
+                                              bool is_edge,
+                                              double* best_left,
+                                              bool* from_edge) const {
+  if (!marking.valid) return;
+  // Use c0 at x=0 to evaluate lateral position.
+  // Also check the polynomial range_start to ensure the marking is near ego.
+  double y = marking.c0;
+  if (y > 0.0 && y < *best_left) {
+    *best_left = y;
+    *from_edge = is_edge;
+  }
+}
+
+void LocpLaneManager::EvaluateRightCandidate(const LaneMarkingInfo& marking,
+                                               bool is_edge,
+                                               double* best_right,
+                                               bool* from_edge) const {
+  if (!marking.valid) return;
+  double y = marking.c0;
+  if (y < 0.0 && y > *best_right) {
+    *best_right = y;
+    *from_edge = is_edge;
+  }
+}
+
+void LocpLaneManager::ComputeDrivableCorridor() {
+  const auto& ll = lane_lines_;
+
+  double best_left = kRoiLatHalf;
+  double best_right = -kRoiLatHalf;
+  bool left_from_edge = false;
+  bool right_from_edge = false;
+
+  // ---- Left boundary: pick the outermost (largest y) ----
+  // Priority: left_left > left_edge > left (fallback to current lane line)
+  if (ll.left_left.valid && ll.left_left.c0 > 0.0) {
+    best_left = ll.left_left.c0;            // 1st: adjacent left lane's left line
+  } else if (ll.left_edge.valid && ll.left_edge.c0 > 0.0) {
+    best_left = ll.left_edge.c0;            // 2nd: road edge / curb
+    left_from_edge = true;
+  } else if (ll.left.valid && ll.left.c0 > 0.0) {
+    best_left = ll.left.c0;                 // 3rd: current lane left line (fallback)
+  }
+
+  // ---- Right boundary: pick the outermost (smallest y) ----
+  // Priority: right_right > right_edge > right (fallback to current lane line)
+  if (ll.right_right.valid && ll.right_right.c0 < 0.0) {
+    best_right = ll.right_right.c0;         // 1st: adjacent right lane's right line
+  } else if (ll.right_edge.valid && ll.right_edge.c0 < 0.0) {
+    best_right = ll.right_edge.c0;          // 2nd: road edge / curb
+    right_from_edge = true;
+  } else if (ll.right.valid && ll.right.c0 < 0.0) {
+    best_right = ll.right.c0;               // 3rd: current lane right line (fallback)
+  }
+
+  // Current lane boundaries (fall back to outer boundaries if invalid)
+  double ego_left = ll.left.valid ? ll.left.c0 : best_left;
+  double ego_right = ll.right.valid ? ll.right.c0 : best_right;
+
+  // Sanity: ensure left > right
+  if (ego_left <= ego_right) {
+    AWARN << "LocpLaneManager::ComputeDrivableCorridor: "
+          << "ego_left=" << ego_left << " <= ego_right=" << ego_right
+          << ", using ROI defaults";
+    ego_left = kRoiLatHalf;
+    ego_right = -kRoiLatHalf;
+  }
+
+  grid_.left_boundary_m = best_left;
+  grid_.right_boundary_m = best_right;
+  grid_.left_lane_boundary_m = ego_left;
+  grid_.right_lane_boundary_m = ego_right;
+  grid_.valid = (best_left < kRoiLatHalf) || (best_right > -kRoiLatHalf);
+
+  AINFO << "LocpLaneManager::ComputeDrivableCorridor: "
+        << "left_boundary=" << grid_.left_boundary_m
+        << " left_lane=" << grid_.left_lane_boundary_m
+        << " right_lane=" << grid_.right_lane_boundary_m
+        << " right_boundary=" << grid_.right_boundary_m
+        << " left_from_edge=" << left_from_edge
+        << " right_from_edge=" << right_from_edge
+        << " valid=" << grid_.valid;
+}
+
+void LocpLaneManager::ComputeFunnelCorridor(const FunnelBoundary& funnel) {
+  if (!funnel.valid) {
+    grid_.valid = false;
+    AINFO << "LocpLaneManager::ComputeFunnelCorridor: funnel invalid, "
+          << "marking corridor as invalid";
+    return;
+  }
+
+  grid_.left_boundary_m = funnel.left_boundary_m;
+  grid_.right_boundary_m = funnel.right_boundary_m;
+  grid_.left_lane_boundary_m = funnel.left_lane_boundary_m;
+  grid_.right_lane_boundary_m = funnel.right_lane_boundary_m;
+  grid_.valid = true;
+  grid_.from_lane_lines = false;
+  grid_.from_funnel = true;
+
+  AINFO << "LocpLaneManager::ComputeFunnelCorridor: "
+        << "left_boundary=" << grid_.left_boundary_m
+        << " left_lane=" << grid_.left_lane_boundary_m
+        << " right_lane=" << grid_.right_lane_boundary_m
+        << " right_boundary=" << grid_.right_boundary_m
+        << " confidence=" << funnel.confidence
+        << " trail_count=" << funnel.trail_count;
+}
+
+void LocpLaneManager::BuildOccupancyGrid(double ego_speed_mps,
+                                           double ego_accel_mpss,
+                                           double lead_vehicle_distance_m,
+                                           double rear_range_m,
+                                           double forward_speed_factor,
+                                           double forward_min_m,
+                                           double mid_point_factor) {
+  if (!grid_.valid) {
+    AINFO << "LocpLaneManager::BuildOccupancyGrid: corridor invalid, skipping";
+    return;
+  }
+
+  grid_.rear_range_m = rear_range_m;
+  // Forward range in TTC: x = v0*t + 0.5*a*t²
+  // mid_point_factor (default 0.5) = look-ahead time for mid point
+  // forward_speed_factor (default 1.5) = look-ahead time for forward range
+  const double t_mid = mid_point_factor;
+  const double t_fwd = forward_speed_factor;
+  grid_.mid_point_m = ego_speed_mps * t_mid + 0.5 * ego_accel_mpss * t_mid * t_mid;
+  grid_.forward_range_m = std::max(
+      std::max(ego_speed_mps * t_fwd + 0.5 * ego_accel_mpss * t_fwd * t_fwd,
+               forward_min_m),
+      lead_vehicle_distance_m);
+
+  grid_.cells.clear();
+
+  const double x_rear = grid_.rear_range_m;
+  const double x_mid = grid_.mid_point_m;
+  const double x_fwd = grid_.forward_range_m;
+
+  const double y_left = grid_.left_lane_boundary_m;
+  const double y_right = grid_.right_lane_boundary_m;
+  const double y_left_bd = grid_.left_boundary_m;
+  const double y_right_bd = grid_.right_boundary_m;
+
+  // Cell 1: EGO — rear zone, current lane strip
+  //   x: [rear, mid], y: [right_lane, left_lane]
+  grid_.cells.push_back({
+      OccupancyGridCell::Type::EGO,       // type
+      x_rear, x_mid,                       // x_min, x_max
+      y_right, y_left,                     // y_min, y_max
+      false,                               // occupied
+      false, 999.0                         // predicted_occupied, time
+  });
+
+  // Cell 2: REAR_LEFT — rear zone, left strip
+  //   x: [rear, mid], y: [left_lane, left_boundary]
+  grid_.cells.push_back({
+      OccupancyGridCell::Type::REAR_LEFT,
+      x_rear, x_mid,
+      y_left, y_left_bd,
+      false,
+      false, 999.0
+  });
+
+  // Cell 3: REAR_RIGHT — rear zone, right strip
+  //   x: [rear, mid], y: [right_boundary, right_lane]
+  grid_.cells.push_back({
+      OccupancyGridCell::Type::REAR_RIGHT,
+      x_rear, x_mid,
+      y_right_bd, y_right,
+      false,
+      false, 999.0
+  });
+
+  // Cell 4: FWD_LEFT — forward zone, left strip
+  //   x: [mid, fwd], y: [left_lane, left_boundary]
+  grid_.cells.push_back({
+      OccupancyGridCell::Type::FWD_LEFT,
+      x_mid, x_fwd,
+      y_left, y_left_bd,
+      false,
+      false, 999.0
+  });
+
+  // Cell 5: FWD_EGO — forward zone, current lane strip
+  //   x: [mid, fwd], y: [right_lane, left_lane]
+  grid_.cells.push_back({
+      OccupancyGridCell::Type::FWD_EGO,
+      x_mid, x_fwd,
+      y_right, y_left,
+      false,
+      false, 999.0
+  });
+
+  // Cell 6: FWD_RIGHT — forward zone, right strip
+  //   x: [mid, fwd], y: [right_boundary, right_lane]
+  grid_.cells.push_back({
+      OccupancyGridCell::Type::FWD_RIGHT,
+      x_mid, x_fwd,
+      y_right_bd, y_right,
+      false,
+      false, 999.0
+  });
+
+  AINFO << "LocpLaneManager::BuildOccupancyGrid: "
+        << "rear=" << x_rear << " mid=" << x_mid << " fwd=" << x_fwd
+        << " y_left=" << y_left << " y_right=" << y_right
+        << " y_left_bd=" << y_left_bd << " y_right_bd=" << y_right_bd
+        << " cells=" << grid_.cells.size();
 }
 
 }  // namespace safety

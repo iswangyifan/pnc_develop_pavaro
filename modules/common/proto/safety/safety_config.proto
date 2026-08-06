@@ -85,6 +85,51 @@ message SafetyConfig {
   optional double locp_boundary_sample_end_m = 76 [default = 20.0];
   optional double locp_boundary_sample_step_m = 77 [default = 5.0];
 
+  optional double locp_cascade_kp_y = 136 [default = 0.0];
+  optional double locp_cascade_kp_psi = 137 [default = 0.0];
+  optional double locp_cascade_kd_psi = 138 [default = 0.0];
+  optional double locp_pid_engage_time_ratio = 139 [default = 0.2];
+  optional double locp_steering_soft_ramp_out_duration_sec = 140
+      [default = 1.0];
+
+
+  repeated double locp_trajectory_duration_speed_bp = 142;
+  repeated double locp_trajectory_duration_value = 143;
+  repeated double locp_desired_d_speed_bp = 144;
+  repeated double locp_desired_d_value = 145;
+  optional double locp_main_steering_overlay_ramp_in_sec = 146 [default = 1.0];
+  optional double locp_hard_boundary_critical_clearance_m = 147 [default = 0.15];
+  optional double locp_hard_boundary_steering_clamp_clearance_m = 148 [default = 0.10];
+  optional double locp_hard_boundary_accelerated_ramp_sec = 149 [default = 1.0];
+  optional double locp_steering_return_quadratic_floor = 150 [default = 0.25];
+  optional double locp_overshoot_start_ratio = 151 [default = 0.75];
+  optional double locp_overshoot_min_duration_ratio = 152 [default = 0.10];
+
+  // ---- Phase 1: Occupancy Grid ----
+  optional bool enable_locp_occupancy_grid = 153 [default = true];
+  optional double locp_grid_rear_range_m = 154 [default = -20.0];
+  optional double locp_grid_forward_speed_factor = 155 [default = 1.5];
+  optional double locp_grid_forward_min_m = 156 [default = 10.0];
+  optional double locp_grid_mid_point_speed_factor = 157 [default = 0.5];
+
+  // ---- Phase 2: Lead Funnel ----
+  optional bool enable_locp_lead_funnel = 158 [default = true];
+  optional double locp_funnel_max_history_sec = 159 [default = 5.0];
+  optional double locp_funnel_vehicle_width_margin_m = 160 [default = 0.3];
+  optional double locp_funnel_lookahead_x_m = 161 [default = 50.0];
+  optional double locp_funnel_default_lane_width_m = 162 [default = 3.5];
+  optional double locp_funnel_min_trail_count = 163 [default = 3];
+
+  // ---- Phase 3: Obstacle Prediction ----
+  optional bool enable_locp_obstacle_prediction = 164 [default = true];
+  optional double locp_obstacle_prediction_horizon_sec = 165 [default = 2.0];
+  optional double locp_obstacle_prediction_time_step_sec = 166 [default = 0.1];
+  optional bool locp_use_prediction_module_trajectory = 167 [default = true];
+  optional double locp_pred_obs_ttc_max_sec = 168 [default = 3.0];
+  optional bool enable_locp_front_ltcp_trigger = 169 [default = false];
+  optional double locp_front_ltcp_ttc_max_sec = 170 [default = 3.0];
+  optional bool enable_locp_occ_detection = 171 [default = true];
+
   // EnableEvaluation 相关
   optional double kaes_main_tgt_big_width = 200 [default = 2.65];
   optional double kaes_lat_bias_offset = 201 [default = 0.2];
@@ -161,23 +206,4 @@ message SafetyConfig {
   optional uint32 kaes_speed_steer_limit_size = 262 [default = 6];
   optional double kaes_output_filter_tau_s = 263 [default = 0.05];
 
-  optional double locp_cascade_kp_y = 136 [default = 0.0];
-  optional double locp_cascade_kp_psi = 137 [default = 0.0];
-  optional double locp_cascade_kd_psi = 138 [default = 0.0];
-  optional double locp_pid_engage_time_ratio = 139 [default = 0.2];
-  optional double locp_steering_soft_ramp_out_duration_sec = 140
-      [default = 1.0];
-
-
-  repeated double locp_trajectory_duration_speed_bp = 142;
-  repeated double locp_trajectory_duration_value = 143;
-  repeated double locp_desired_d_speed_bp = 144;
-  repeated double locp_desired_d_value = 145;
-  optional double locp_main_steering_overlay_ramp_in_sec = 146 [default = 1.0];
-  optional double locp_hard_boundary_critical_clearance_m = 147 [default = 0.15];
-  optional double locp_hard_boundary_steering_clamp_clearance_m = 148 [default = 0.10];
-  optional double locp_hard_boundary_accelerated_ramp_sec = 149 [default = 1.0];
-  optional double locp_steering_return_quadratic_floor = 150 [default = 0.25];
-  optional double locp_overshoot_start_ratio = 151 [default = 0.75];
-  optional double locp_overshoot_min_duration_ratio = 152 [default = 0.10];
 }
