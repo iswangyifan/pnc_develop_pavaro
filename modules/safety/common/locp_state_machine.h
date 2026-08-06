@@ -24,6 +24,12 @@ enum class LocpState {
   FAILSAFE = 7
 };
 
+// Returns human-readable name for a LocpState, used for logging.
+const char* LocpStateName(LocpState state);
+
+// Returns human-readable name for a RiskLevel, used for logging.
+const char* RiskLevelName(RiskLevel risk);
+
 struct LocpInput {
   bool turn_signal;
   bool lane_boundary_valid;
@@ -39,6 +45,7 @@ struct LocpInput {
   double right_lat_ttc;
   double right_lat_dist;
   bool triggered_by_trajectory_collision{false};
+  bool locp_active_suppressed{false};  // set by CheckLocpEnable when evasion space/grid blocks ACTIVE
 };
 
 struct LocpOutput {

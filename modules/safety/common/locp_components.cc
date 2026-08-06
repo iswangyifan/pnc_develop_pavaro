@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/local_view.h"
 #include "common/math/box2d.h"
 #include "common/math/math_utils.h"
 #include "common/math/polygon2d.h"
+#include "prediction_obstacle.pb.h"
 
 namespace deepway {
 namespace safety {
@@ -350,6 +352,7 @@ EgoEnvelopeCollisionResult EgoEnvelopeCollisionChecker::Check(
     const std::vector<EgoPredictedState>& states,
     const std::vector<EgoEnvelopeOccPolygon>& polygons) const {
   EgoEnvelopeCollisionResult result;
+  constexpr double kTimeMatchToleranceSec = 0.15;
   for (const auto& state : states) {
     const double cosine = std::cos(state.heading_rad);
     const double sine = std::sin(state.heading_rad);
@@ -368,6 +371,21 @@ EgoEnvelopeCollisionResult EgoEnvelopeCollisionChecker::Check(
     for (const auto& polygon_input : polygons) {
       if (polygon_input.points.size() < 3U) {
         continue;
+      }
+      // Time matching logic:
+      //   relative_time=0  (OCC polygon): only check against ego at t≈0.
+      //   relative_time>0  (predicted):  check against ego at matching time.
+      if (polygon_input.relative_time_sec <= 0.0) {
+        // Static OCC polygon: only valid for current frame, not future.
+        if (state.relative_time_sec > kTimeMatchToleranceSec) {
+          continue;
+        }
+      } else {
+        // Predicted obstacle polygon: must match the ego time step.
+        if (std::fabs(polygon_input.relative_time_sec -
+                      state.relative_time_sec) > kTimeMatchToleranceSec) {
+          continue;
+        }
       }
       pnc::Polygon2d polygon(polygon_input.points);
       pnc::Polygon2d ego_polygon(ego_box);
@@ -416,6 +434,239 @@ EgoEnvelopeCollisionResult EgoEnvelopeCollisionChecker::Check(
       result.collision_lateral_distance_to_trajectory_m = local_y;
       return result;
     }
+  }
+  return result;
+}
+
+// =============================================================================
+// Phase 2: LeadTrailManager — 前车轨迹漏斗
+// =============================================================================
+
+bool LeadTrailManager::SetConfig(const LeadTrailConfig& config) {
+  config_ = config;
+  return true;
+}
+
+const LeadTrailManager::LeadTrailConfig& LeadTrailManager::Config() const noexcept {
+  return config_;
+}
+
+void LeadTrailManager::Reset() {
+  trails_.clear();
+  current_time_ms_ = 0.0;
+}
+
+pnc::Vec2d LeadTrailManager::TransformToEgoFrame(
+    const pnc::LocalizationPose& pose,
+    double ego_x, double ego_y, double ego_heading) const {
+  double dx = pose.x() - ego_x;
+  double dy = pose.y() - ego_y;
+  double cos_h = std::cos(-ego_heading);
+  double sin_h = std::sin(-ego_heading);
+  return pnc::Vec2d(dx * cos_h - dy * sin_h,
+                     dx * sin_h + dy * cos_h);
+}
+
+void LeadTrailManager::Update(const LocalView& local_view,
+                               double ego_x, double ego_y,
+                               double ego_heading,
+                               double current_time_ms) {
+  current_time_ms_ = current_time_ms;
+
+  if (!local_view.lead_vehicles) return;
+
+  // Prune expired trails
+  const double expiry_time_ms =
+      current_time_ms_ - config_.max_history_sec * 1000.0;
+  trails_.erase(
+      std::remove_if(trails_.begin(), trails_.end(),
+                     [expiry_time_ms](const LeadVehicleTrail& t) {
+                       return t.last_update_time_ms < expiry_time_ms;
+                     }),
+      trails_.end());
+
+  // Update or add trails
+  for (const auto& lead : local_view.lead_vehicles->lead_vehicles()) {
+    if (!lead.has_position()) continue;
+    if (!std::isfinite(lead.position().x()) ||
+        !std::isfinite(lead.position().y())) continue;
+
+    pnc::Vec2d pt = TransformToEgoFrame(
+        lead.position(), ego_x, ego_y, ego_heading);
+
+    // Only keep points ahead of ego
+    if (pt.x() < -5.0) continue;
+
+    // Find existing trail or create new one
+    auto it = std::find_if(trails_.begin(), trails_.end(),
+                           [&](const LeadVehicleTrail& t) {
+                             return t.vehicle_id == lead.id();
+                           });
+    if (it == trails_.end()) {
+      LeadVehicleTrail trail;
+      trail.vehicle_id = lead.id();
+      trail.history.push_back(pt);
+      trail.last_update_time_ms = current_time_ms_;
+      trails_.push_back(trail);
+    } else {
+      it->history.push_back(pt);
+      it->last_update_time_ms = current_time_ms_;
+      // Limit history size
+      while (it->history.size() > 200) {
+        it->history.pop_front();
+      }
+    }
+  }
+}
+
+FunnelBoundary LeadTrailManager::GetFunnel(double ego_half_width) const {
+  FunnelBoundary funnel;
+
+  // Collect all trail points in [0, lookahead_x]
+  std::vector<double> left_ys, right_ys;
+  double lead_half_width = ego_half_width + config_.vehicle_width_margin_m;
+
+  for (const auto& trail : trails_) {
+    for (const auto& pt : trail.history) {
+      if (pt.x() >= 0.0 && pt.x() <= config_.lookahead_x_m) {
+        left_ys.push_back(pt.y() + lead_half_width);
+        right_ys.push_back(pt.y() - lead_half_width);
+      }
+    }
+  }
+
+  if (left_ys.size() < config_.min_trail_count_for_funnel) {
+    return funnel;
+  }
+
+  // Funnel: max left y, min right y
+  double max_left = *std::max_element(left_ys.begin(), left_ys.end());
+  double min_right = *std::min_element(right_ys.begin(), right_ys.end());
+
+  // Ensure ego is inside funnel
+  max_left = std::max(max_left, ego_half_width + 0.3);
+  min_right = std::min(min_right, -ego_half_width - 0.3);
+
+  // Estimate lane boundaries: assume ego is roughly centered in its lane
+  // lane_width ≈ funnel_width if single lead, or default_lane_width
+  double funnel_width = max_left - min_right;
+  double est_lane_width = std::min(funnel_width, config_.default_lane_width_m);
+  double est_lane_half = est_lane_width * 0.5;
+
+  funnel.left_boundary_m = max_left;
+  funnel.right_boundary_m = min_right;
+  funnel.left_lane_boundary_m = ego_half_width + est_lane_half;
+  funnel.right_lane_boundary_m = -ego_half_width - est_lane_half;
+  funnel.valid = true;
+  funnel.confidence = std::min(1.0,
+      static_cast<double>(left_ys.size()) / 20.0);
+  funnel.trail_count = static_cast<int>(trails_.size());
+
+  return funnel;
+}
+
+// =============================================================================
+// Phase 3: ObstaclePredictor — 障碍物预测
+// =============================================================================
+
+bool ObstaclePredictor::SetConfig(const ObstaclePredictorConfig& config) {
+  config_ = config;
+  return true;
+}
+
+const ObstaclePredictorConfig& ObstaclePredictor::Config() const noexcept {
+  return config_;
+}
+
+void ObstaclePredictor::Reset() {}
+
+std::vector<ObstaclePredictedState> ObstaclePredictor::Predict(
+    const pnc::PredictionObstacle& obs,
+    double ego_x, double ego_y, double ego_heading) const {
+  // Use prediction module trajectories if available
+  if (config_.use_prediction_module &&
+      obs.prediction_trajectory_size() > 0) {
+    // Find the highest-probability trajectory
+    const pnc::PredictionTrajectory* best = nullptr;
+    double best_prob = -1.0;
+    for (const auto& traj : obs.prediction_trajectory()) {
+      double prob = traj.has_probability() ? traj.probability() : 0.5;
+      if (prob > best_prob) {
+        best_prob = prob;
+        best = &traj;
+      }
+    }
+    if (best && best->has_trajectory() &&
+        best->trajectory().trajectory_point_size() > 0) {
+      std::vector<ObstaclePredictedState> result;
+      double half_w = 1.0;
+      double half_l = 1.0;
+      if (obs.has_perception_obstacle()) {
+        const auto& perc = obs.perception_obstacle();
+        half_w = std::max(0.5, perc.width() * 0.5);
+        half_l = std::max(0.5, perc.length() * 0.5);
+      }
+      double cos_h = std::cos(-ego_heading);
+      double sin_h = std::sin(-ego_heading);
+      for (const auto& tp : best->trajectory().trajectory_point()) {
+        double rel_t = tp.has_relative_time() ? tp.relative_time() : 0.0;
+        if (rel_t > config_.prediction_horizon_sec) break;
+        double dx = tp.path_point().x() - ego_x;
+        double dy = tp.path_point().y() - ego_y;
+        ObstaclePredictedState state;
+        state.relative_time_sec = rel_t;
+        state.x = dx * cos_h - dy * sin_h;
+        state.y = dx * sin_h + dy * cos_h;
+        state.heading_rad = 0.0;
+        state.half_width = half_w;
+        state.half_length = half_l;
+        result.push_back(state);
+      }
+      return result;
+    }
+  }
+
+  // Fallback: constant velocity model
+  if (!obs.has_perception_obstacle()) return {};
+
+  const auto& perc = obs.perception_obstacle();
+  double half_w = std::max(0.5, perc.width() * 0.5);
+  double half_l = std::max(0.5, perc.length() * 0.5);
+
+  // Transform position to ego frame
+  double cos_h = std::cos(-ego_heading);
+  double sin_h = std::sin(-ego_heading);
+  double dx = perc.position().x() - ego_x;
+  double dy = perc.position().y() - ego_y;
+  double x0 = dx * cos_h - dy * sin_h;
+  double y0 = dx * sin_h + dy * cos_h;
+
+  // Velocity and acceleration in ego frame (simplified: assume same orientation)
+  double vx = perc.velocity().x();
+  double vy = perc.velocity().y();
+  double ax = perc.has_acceleration() ? perc.acceleration().x() : 0.0;
+  double ay = perc.has_acceleration() ? perc.acceleration().y() : 0.0;
+
+  return PredictConstantVelocity(x0, y0, vx, vy, ax, ay, half_w, half_l);
+}
+
+std::vector<ObstaclePredictedState> ObstaclePredictor::PredictConstantVelocity(
+    double x0, double y0, double vx, double vy,
+    double ax, double ay,
+    double half_width, double half_length) const {
+  std::vector<ObstaclePredictedState> result;
+  int steps = static_cast<int>(
+      config_.prediction_horizon_sec / config_.time_step_sec);
+  for (int i = 0; i <= steps; ++i) {
+    double t = i * config_.time_step_sec;
+    ObstaclePredictedState state;
+    state.relative_time_sec = t;
+    state.x = x0 + vx * t + 0.5 * ax * t * t;
+    state.y = y0 + vy * t + 0.5 * ay * t * t;
+    state.heading_rad = 0.0;
+    state.half_width = half_width;
+    state.half_length = half_length;
+    result.push_back(state);
   }
   return result;
 }
