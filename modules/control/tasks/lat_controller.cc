@@ -1056,7 +1056,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260807.164555;
+    (*nv_ptr_)["lat_controller_version"] = 20260807.184555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1905,9 +1905,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   bool use_feedforward_flag = false;
   if (((mpc_xy_laterr > 0.05 && max_kappa_first < -1.0 / 30.0) || 
        (mpc_xy_laterr < -0.05 && max_kappa_first > 1.0 / 30.0)) &&
-      (!pre_control_cmd_xy_.empty() && 
-       (pre_control_cmd_xy_[0] < -50.0 / kRadToSteerDeg && max_kappa_first < -1.0 / 50.0) ||
-       (pre_control_cmd_xy_[0] > 50.0 / kRadToSteerDeg && max_kappa_first > 1.0 / 50.0)) &&
+      ((!pre_control_cmd_xy_.empty()) && 
+       ((pre_control_cmd_xy_[0] < -50.0 / kRadToSteerDeg && max_kappa_first < -1.0 / 50.0) ||
+        (pre_control_cmd_xy_[0] > 50.0 / kRadToSteerDeg && max_kappa_first > 1.0 / 50.0))) &&
       (pnc::TruckStateProvider::speed() < 25.0 / 3.6)) {
     use_feedforward_flag = true;
   } else {
