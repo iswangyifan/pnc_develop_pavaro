@@ -4231,7 +4231,9 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
             leader_lane_id, ego_lane_id);
         if (overlap_type == OverlapInfo::Type::KMerge ||
             overlap_type == OverlapInfo::Type::KCross) {
-          return true;
+          if (std::fabs(truck_sl_.l() - leader_sl.l()) < 0.5) {
+            return true;
+          }
         }
         if (overlap_type == OverlapInfo::Type::kSplit) {
           auto reference_line_infos = frame->GetReferenceLineInfos();
