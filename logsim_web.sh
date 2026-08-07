@@ -25,6 +25,7 @@
 #   -c              启用 control 模块
 #   -safe           启用 safety + safety_monitor 模块
 #   -d              打开 planning debug 数据发布（simulator.conf）
+#   --gdb           使用 gdb 启动 pavaro（排查崩溃，进入 gdb 后输入 run 开始运行）
 # 网页可视化附加选项：
 #   --reinstall             强制重新解压 middleware.tar.gz / html.zip 到 /middleware
 #   --no-nginx              不管理 nginx（假设已自行启动）
@@ -89,6 +90,7 @@ MANAGE_NGINX=1
 STOP_NGINX_ON_EXIT=0
 NGINX_STARTED_BY_US=0
 MW_REDEPLOYED=0            # 本次是否重新解压了 middleware.tar.gz（nginx.conf 可能变→需 reload）
+USE_GDB=0                  # 是否使用 gdb 启动 pavaro
 
 # ========== 通用清理函数（复用 logsim.sh 的思路） ==========
 # 反复起停后残留的 FastDDS 共享内存段会导致下一轮话题重复 / 数据错乱，进程退出后清理。
@@ -181,6 +183,7 @@ while [ $# -gt 0 ]; do
         --ws-port)
             [ -z "$2" ] && { echo "错误：--ws-port 需要指定端口"; exit 1; }
             WS_PORT="$2"; shift 2 ;;
+        --gdb) USE_GDB=1; shift 1 ;;
         -h|--help) usage ;;
         *)
             echo "未知选项: $1"
@@ -500,6 +503,12 @@ echo "-------------------------------------------------------------------"
 echo "  交互菜单可正常使用 (i/f/b/r/l/o/q)。"
 echo "  若按 q 后卡住无响应，按 Ctrl+C 即可强制停止并自动清理/还原配置。"
 echo "==================================================================="
+if [ $USE_GDB -eq 1 ]; then
+    EXEC_CMD="gdb -ex 'handle SIGPIPE nostop noprint pass' -ex run --args ./output/acu-linux-x86_64/debug/pnc/bin/pavaro -c dag/test_planning.dag"
+    echo "=== GDB 调试模式 ==="
+    echo "提示：gdb 启动后会自动忽略 SIGPIPE 并 run，崩溃后输入 bt full 查看堆栈。"
+fi
+
 echo "启动 pavaro: $EXEC_CMD"
 
 # 用「后台任务 + wait」启动，确保 SIGINT 能被 trap 立即响应（pavaro 死锁时也能 Ctrl+C 退出）。
