@@ -1972,6 +1972,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_angle_sum_lookahead"] = steer_angle_raw_lookahead * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_sum_lookahead_old_diff"] = 
       (steer_angle_raw_lookahead - steer_angle_raw) * kRadToSteerDeg;
+  }
   AINFO << "steer_angle_e2_ss: " << steer_angle_e2_ss * kRadToSteerDeg;
   AINFO << "old_steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
   AINFO << "steer_feedforward_raw: " << steer_feedforward * kRadToSteerDeg;
