@@ -23,7 +23,13 @@ class LaneFollowEvaluation : public Evaluation {
  private:
   bool CalculateOneScenarioCost(const EudmScenario& scenario,
                                 const ActionSequence& action_sequence,
-                                double* const cost);
+                                double* const cost,
+                                Frame* const frame,
+                                double* efficiency_cost = nullptr,
+                                double* safety_cost = nullptr,
+                                double* navigation_cost = nullptr,
+                                double* platoon_cost = nullptr,
+                                double* behavior_cost = nullptr);
 
   bool CalculateEfficiencyCost(const EudmScenario& scenario,
                                std::vector<double> layer_time,
@@ -43,7 +49,8 @@ class LaneFollowEvaluation : public Evaluation {
   bool CalculatePlatoonCost(const EudmScenario& scenario,
                             const ActionSequence& action_sequence,
                             std::vector<double> layer_time,
-                            double* const platoon_cost);
+                            double* const platoon_cost,
+                            Frame* const frame);
 
   bool CalculateBehaviorCost(const EudmScenario& scenario,
                              const ActionSequence& action_sequence,

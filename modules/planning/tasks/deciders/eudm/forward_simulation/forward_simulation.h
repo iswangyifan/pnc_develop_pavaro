@@ -80,15 +80,29 @@ class ForwardSimulation {
                               PurePursuitConfigs* const pp_params);
 
   void InsertEgoToObstGroups(
-      Frame* const frame, EudmScenario* const scenario,
-      const std::shared_ptr<ReferenceLineInfo>& target_ref_line);
+      Frame* const frame, EudmScenario* const scenario);
 
   void SortObstaclesOnEachLane();
 
   void FindGapVehicles(
       Frame* const frame, EudmScenario* const scenario,
-      const google::protobuf::RepeatedPtrField<DcpAction>& actions,
+      const DcpAction& action,
       std::string* gap_front_id, std::string* gap_rear_id);
+
+  // Determine the reference line on which the gap should be looked up for a
+  // given action. For lane change actions, uses the target lane (current
+  // behavior). For follow mode (PLATOON_FOLLOWING), if the ego is changing
+  // lanes (per LeadVehicle's lane_change_direction) uses the lane in that
+  // direction; otherwise if lead and ego are not on the same lane uses the
+  // lead vehicle's lane.
+  std::shared_ptr<ReferenceLineInfo> GetGapReferenceLine(
+      Frame* const frame, const DcpAction& action, const pnc::Vec2d& ego_xy);
+
+  // Lane id of the lead vehicle from obstacle_groups_ (empty if not found).
+  std::string FindLeadVehicleLaneId();
+
+  // Lane id of the ego's nearest reference line excluding the platoon lane.
+  std::string FindEgoLaneId(Frame* const frame, const pnc::Vec2d& ego_xy);
 
   void ApplyGapBasedPlanning(
       const std::string& gap_front_id, const std::string& gap_rear_id,
@@ -96,13 +110,14 @@ class ForwardSimulation {
       const State& init_state,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action, EudmScenario* const scenario,
+      Frame* const frame,
       IdmConfigs* local_idm_params,
-      const std::vector<pnc::PathPoint>** path_ptr);
+      const std::vector<pnc::PathPoint>** path_ptr,
+      double* lat_track_offset = nullptr);
 
   bool PropagateOneAction(
       std::vector<double>& dt_steps, Frame* const frame, 
-      const DcpAction& action, EudmScenario* const scenario,
-      const std::string& gap_front_id, const std::string& gap_rear_id);
+      const DcpAction& action, EudmScenario* const scenario);
 
   bool EgoAgentForwardSimOneStep(
       double dt, Frame* const frame, const IdmConfigs& idm_params,
@@ -122,16 +137,13 @@ class ForwardSimulation {
                         const LonState& leading_state,
                         Control* const last_control, State* const next_state,
                         bool use_cacc = false,
-                        const LonState* gap_front_state = nullptr);
+                        const LonState* gap_front_state = nullptr,
+                        double lat_track_offset = 0.0);
 
   void LimitLongitudinalControl(double dt, double last_acc,
                                 double* const desired_acc);
-
   void LimitLateralControl(double dt, double velocity, double last_steer_angle,
                            double* const steer_angle);
-
-  bool GetTargetPath(const DcpAction& action, Frame* const frame,
-                     std::vector<pnc::PathPoint>* const target_path);
 
   const std::shared_ptr<ReferenceLineInfo> GetTargetRefLine(
       const DcpAction& action, Frame* const frame);
@@ -139,8 +151,7 @@ class ForwardSimulation {
   bool FindEgosLeadingVehicle(
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
-      std::pair<std::string, LonState>* const leading_vehicle,
-      bool* const is_collision);
+      std::pair<std::string, LonState>* const leading_vehicle);
 
   void FindObstsLeadingVehicle(size_t index,
                                const std::vector<ObstacleInfo>& obst_vec,

@@ -19,11 +19,10 @@ LaneFollowDcpTree::LaneFollowDcpTree(
       lon_actions_.assign({EudmLonAction::MODERATE,
                           EudmLonAction::AGGRESSIVE,
                           EudmLonAction::CONSERVATIVE});
-    lat_actions_.assign({EudmLatAction::LANE_CHANGE_LEFT,
-                          EudmLatAction::LANE_CHANGE_RIGHT});
-    //  lat_actions_.assign({EudmLatAction::LANE_KEEPING,
+    // lat_actions_.assign({EudmLatAction::LANE_KEEPING,
     //                       EudmLatAction::LANE_CHANGE_LEFT,
-    //                       EudmLatAction::LANE_CHANGE_RIGHT});                         
+    //                       EudmLatAction::LANE_CHANGE_RIGHT});
+        lat_actions_.assign({EudmLatAction::LANE_KEEPING});
   //if (internal_->planning_status().scenario_status().scenario_type() == pnc::ScenarioType::LANE_FOLLOW)
   //{ For test
     if (LeadVehicle::Instance()->is_valided()) {
@@ -70,8 +69,9 @@ bool LaneFollowDcpTree::Generate(Frame *const frame)
   auto build_sequence = [&](int t_lat, int t_lon,
                              EudmLonAction new_lon, EudmLatAction new_lat) {
     std::vector<DcpAction> seq;
-    // Layer 0: current node, zero simulation time
-    seq.emplace_back(ConstructDcpAction(ongoing_lon, ongoing_lat, 0.0));
+    // Layer 0: ongoing action with remaining time
+    seq.emplace_back(ConstructDcpAction(ongoing_lon, ongoing_lat,
+                                        ongoing_action_.during_time()));
     for (int t = 1; t < tree_height; ++t) {
       EudmLonAction lon = (t < t_lon) ? ongoing_lon : new_lon;
       EudmLatAction lat = (t < t_lat) ? ongoing_lat : new_lat;
@@ -116,7 +116,13 @@ bool LaneFollowDcpTree::Generate(Frame *const frame)
     }
   }
 
-  // Layer 0 has zero simulation time, all layers have full layer_time, no adjustment needed
+  // Adjust the last layer's time to account for ongoing_action_ remaining time
+  for (auto& action_seq : action_sequences_) {
+    double last_layer_time = layer_time - ongoing_action_.during_time();
+    last_layer_time = std::max(0.0, last_layer_time);
+    action_seq.mutable_dcp_actions(action_seq.dcp_actions_size() - 1)
+        ->set_during_time(last_layer_time);
+  }
 
   ADEBUG << "action_sequence size: " << action_sequences_.size();
 
@@ -162,10 +168,10 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
     ADEBUG << "last publishable trajectory is empty";
     ongoing_action_.set_lon_action(EudmLonAction::MODERATE);
     ongoing_action_.set_lat_action(EudmLatAction::PLATOON_FOLLOWING);
-    ongoing_action_.set_during_time(config_.action_duration());
+    ongoing_action_.set_during_time(0.0);
     return true;
   }
-
+  ongoing_action_.set_during_time(0.0);
   if (!internal_->planning_status().eudm_status().has_eudm_action_sequence() ||
       internal_->planning_status()
               .eudm_status()
@@ -177,8 +183,8 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
 
   ActionSequence last_action_sequence =
       internal_->planning_status().eudm_status().eudm_action_sequence();
-  last_action_ = last_action_sequence.dcp_actions(0);
-
+  last_action_ = last_action_sequence.dcp_actions(1);  //first layer time = 0
+  ongoing_action_ = last_action_;
   double relative_time = pnc::Time::NowInSeconds() -
                              internal_->publishable_trajectory().header_time();
   if (relative_time < pnc::kMathEpsilon) {
@@ -186,20 +192,19 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
   }
 
   double total_time = 0.0;
-  for (int i = 0; i < last_action_sequence.dcp_actions_size(); ++i) {
-    total_time += last_action_sequence.dcp_actions(i).during_time();
-    if (relative_time + pnc::kMathEpsilon < total_time) {
-      ongoing_action_ = last_action_sequence.dcp_actions(i);
-      ongoing_action_.set_during_time(total_time - relative_time);
-      break;
-    }
-  }
+  // for (int i = 0; i < last_action_sequence.dcp_actions_size(); ++i) {
+  //   total_time += last_action_sequence.dcp_actions(i).during_time();
+  //   if (relative_time + pnc::kMathEpsilon < total_time) {
+  //     ongoing_action_ = last_action_sequence.dcp_actions(i);
+  //     ongoing_action_.set_during_time(0.0);
+  //   }
+  // }
 
   if (total_time < pnc::kMathEpsilon) {
     ADEBUG << "last publishable action sequence is empty";
     return false;
   }
-
+  ongoing_action_.set_during_time(0.0);
   UpdateOngoingAction(frame);
 
   return true;
@@ -209,20 +214,20 @@ void LaneFollowDcpTree::UpdateOngoingAction(
     Frame* const frame) {
   // if ego is in lane change, Check if lane change is complete
   if (ongoing_action_.lat_action() == EudmLatAction::LANE_KEEPING ||
-      ongoing_action_.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+      ongoing_action_.lat_action() == EudmLatAction::NUDGE) {
     return;
   }
 
   if (ongoing_action_.lat_action() == EudmLatAction::LANE_CHANGE_LEFT &&
       frame->GetLeftReferenceLineInfo() == nullptr) {
-    ongoing_action_.set_lat_action(EudmLatAction::PLATOON_FOLLOWING);
+    ongoing_action_.set_lat_action(EudmLatAction::LANE_KEEPING);
     ongoing_action_.set_during_time(config_.action_duration());
     return;
   }
 
   if (ongoing_action_.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT &&
       frame->GetRightReferenceLineInfo() == nullptr) {
-    ongoing_action_.set_lat_action(EudmLatAction::PLATOON_FOLLOWING);
+    ongoing_action_.set_lat_action(EudmLatAction::LANE_KEEPING);
     ongoing_action_.set_during_time(config_.action_duration()); 
     return;
   }
@@ -360,7 +365,8 @@ void LaneFollowDcpTree::CheckAllowLaneChange(
   if ((scenario_type == pnc::ScenarioType::PLATOON ||
        scenario_type == pnc::ScenarioType::PLATOON_TOLL_GATE))
   {
-    auto platoon_leader_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    auto platoon_leader_ref_line =
+        frame->FindReferenceLineInfoById(LeadVehicle::Instance()->lane_id());
     if (platoon_leader_ref_line != nullptr)
     {
       const std::string &leader_lane_id =
@@ -516,7 +522,7 @@ bool LaneFollowDcpTree::CheckLaneChangingCompletion(Frame* const frame) {
     return true;
   }
   if (ongoing_action_.lat_action() == EudmLatAction::LANE_KEEPING ||
-      ongoing_action_.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+      ongoing_action_.lat_action() == EudmLatAction::NUDGE) {
     return true;
   }
 

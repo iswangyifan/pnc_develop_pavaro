@@ -67,7 +67,7 @@ void LaneFollowKeyScenarios::CalculateAreaScope(Frame* const frame) {
              tractor_config().max_acceleration();
   s_front_ = config_.lon_min() + ego_speed * config_.horizon() 
       + 0.5 * a_max * config_.horizon() * config_.horizon();
-  s_back_ = -config_.lon_min() - 0.5 * ego_speed * config_.horizon();
+  s_back_ = -config_.lon_min() - 1.2 * ego_speed * config_.horizon();
 
   AINFO << "[EUDM/KeyScenarios] CalculateAreaScope config: lon_min=" << config_.lon_min()
         << " horizon=" << config_.horizon()
@@ -118,11 +118,7 @@ void LaneFollowKeyScenarios::CalculateAreaScope(Frame* const frame) {
     filtered_lane_ids_.insert(id);
     // AINFO << "[EUDM/KeyScenarios]   platoon_leader_lane_id: " << id;
   }
-  // AINFO << "[EUDM/KeyScenarios] filtered_lane_ids count: "
-  //       << filtered_lane_ids_.size();
-  // for (const auto& id : filtered_lane_ids_) {
-  //   AINFO << "[EUDM/KeyScenarios]   filtered_lane_id: " << id;
-  // }
+
 }
 
 void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
@@ -180,7 +176,7 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   for (auto* obstacle : frame->obstacles()) {
     // Skip OCC obstacles
     if (obstacle->is_occ()) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: is_occ";
+      // AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: is_occ";
       continue;
     }
 
@@ -214,58 +210,6 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
 
     filtered_obstcles_[obstacle->id()] = obstacle;
   }
-
-  // Create a virtual obstacle on ego lane at the same longitudinal
-  // distance as the platoon leader, with the same trajectory behavior.
-  // Skip if the leader is already on the ego lane.
-  if (LeadVehicle::Instance()->is_valided() && !frame->ego_lane_id().empty() &&
-      LeadVehicle::Instance()->lane_id() != frame->ego_lane_id()) {
-    auto ego_ref_line_info = frame->GetCurrentReferenceLineInfo();
-    if (ego_ref_line_info != nullptr && leader_obstacle != nullptr) {
-      const auto& ego_ref_line = ego_ref_line_info->reference_line();
-
-      // Project leader's current position onto ego lane
-      double leader_x = leader_obstacle->perception_obstacle().position().x();
-      double leader_y = leader_obstacle->perception_obstacle().position().y();
-
-      pnc::SLPoint leader_sl;
-      if (ego_ref_line.XYToSL(pnc::Vec2d(leader_x, leader_y), &leader_sl)) {
-        pnc::PathPoint ref_pt = ego_ref_line.GetReferencePoint(leader_sl.s());
-
-        pnc::PerceptionObstacle virtual_perception =
-            leader_obstacle->perception_obstacle();
-        virtual_perception.mutable_position()->set_x(ref_pt.x());
-        virtual_perception.mutable_position()->set_y(ref_pt.y());
-        virtual_perception.set_heading(ref_pt.theta());
-
-        // Project leader's trajectory onto ego lane to preserve behavior
-        pnc::Trajectory virtual_traj;
-        const auto& leader_traj = leader_obstacle->trajectory();
-        for (const auto& leader_tp : leader_traj.trajectory_point()) {
-          pnc::SLPoint tp_sl;
-          if (ego_ref_line.XYToSL(
-                  pnc::Vec2d(leader_tp.path_point().x(),
-                             leader_tp.path_point().y()),
-                  &tp_sl)) {
-            pnc::PathPoint ego_pt = ego_ref_line.GetReferencePoint(tp_sl.s());
-            pnc::TrajectoryPoint virtual_tp;
-            virtual_tp.mutable_path_point()->CopyFrom(ego_pt);
-            virtual_tp.set_v(leader_tp.v());
-            virtual_tp.set_a(leader_tp.a());
-            virtual_tp.set_relative_time(leader_tp.relative_time());
-            virtual_traj.add_trajectory_point()->CopyFrom(virtual_tp);
-          }
-        }
-
-        virtual_leader_obstacle_ = std::make_unique<Obstacle>(
-            "virtual_leader", virtual_perception, virtual_traj,
-            false, static_cast<uint32_t>(ManeuverType::STRAIGHT), false);
-
-        filtered_obstcles_["virtual_leader"] = virtual_leader_obstacle_.get();
-      }
-    }
-  }
-  
 
   AINFO << "[EUDM/KeyScenarios] FilterObstacles: " << filtered_obstcles_.size() << " obstacles";
   for (const auto& obs : filtered_obstcles_) {
@@ -823,6 +767,9 @@ LaneFollowKeyScenarios::ConstructKeyObstacle(
   }
 
   key_obstacle.set_target_lane_id(ObstacleTargetLaneID(frame, obstacle));
+  AINFO << "[EUDM/KeyScenarios] key_obstacle id=" << obstacle->id()
+        << " target_lane_id=" << key_obstacle.target_lane_id();
+
   return key_obstacle;
 }
 
@@ -830,87 +777,61 @@ std::string
 LaneFollowKeyScenarios::ObstacleTargetLaneID(
     Frame* const frame,
     const Obstacle* const obstacle) {
+  // Lead vehicle from singleton has no project_infos, use its lane_id
   if (obstacle->project_infos().empty()) {
-      // Lead vehicle from singleton has no project_infos, use its lane_id
-      if (LeadVehicle::Instance()->is_valided() &&
-          obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
-        return LeadVehicle::Instance()->lane_id();
+    if (LeadVehicle::Instance()->is_valided() &&
+        obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+      return LeadVehicle::Instance()->lane_id();
+    }
+    // Virtual leader obstacle created on ego lane: find nearest reference
+    // line excluding platoon leader ref line, same as regular obstacles
+    if (obstacle->id() == "virtual_leader") {
+      std::string platoon_lane_id;
+      auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+      if (platoon_ref_line != nullptr) {
+        platoon_lane_id = platoon_ref_line->reference_line().id();
       }
-      // Virtual leader obstacle created on ego lane
-      if (obstacle->id() == "virtual_leader") {
-        return frame->ego_lane_id();
+      const auto& obs_pos = obstacle->perception_obstacle().position();
+      const pnc::Vec2d obs_xy(obs_pos.x(), obs_pos.y());
+      std::string nearest_lane_id;
+      double min_l = std::numeric_limits<double>::infinity();
+      for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
+        if (ref_line_info->reference_line().id() == platoon_lane_id) continue;
+        pnc::SLPoint sl;
+        if (!ref_line_info->reference_line().XYToSL(obs_xy, &sl)) continue;
+        if (std::fabs(sl.l()) < min_l) {
+          min_l = std::fabs(sl.l());
+          nearest_lane_id = ref_line_info->reference_line().id();
+        }
       }
-      return "";
-  }
-
-  if (obstacle->maneuver_type() == ManeuverType::UNKNOWN || 
-      obstacle->maneuver_type() == ManeuverType::STATIONARY ||
-      obstacle->maneuver_type() == ManeuverType::MOVING ||
-      obstacle->maneuver_type() == ManeuverType::STRAIGHT) {
-    return obstacle->nearest_project_info().lane_id;
-  }
-  
-  if (obstacle->maneuver_type() == ManeuverType::LEFT_CHANGE) {
-    if (frame->GetRightRightReferenceLineInfo() && 
-        frame->GetRightReferenceLineInfo() &&
-        obstacle->nearest_project_info().lane_id == 
-            frame->GetRightRightReferenceLineInfo()->reference_line().id()) {
-      return frame->GetRightReferenceLineInfo()->reference_line().id();
+      return nearest_lane_id;
     }
-
-    if (frame->GetRightReferenceLineInfo() && 
-        !frame->ego_lane_id().empty() &&
-        obstacle->nearest_project_info().lane_id == 
-            frame->GetRightReferenceLineInfo()->reference_line().id()) {
-      return frame->ego_lane_id();
-    }
-
-    if (!frame->ego_lane_id().empty() && 
-        frame->GetLeftReferenceLineInfo() &&
-        obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
-      return frame->GetLeftReferenceLineInfo()->reference_line().id();
-    }
-
-    if (frame->GetLeftReferenceLineInfo() && 
-        frame->GetLeftLeftReferenceLineInfo() &&
-        obstacle->nearest_project_info().lane_id == 
-            frame->GetLeftReferenceLineInfo()->reference_line().id()) {
-      return frame->GetLeftLeftReferenceLineInfo()->reference_line().id();
-    }
-
     return "";
   }
 
-  if (obstacle->maneuver_type() == ManeuverType::RIGHT_CHANGE) {
-    if (frame->GetLeftLeftReferenceLineInfo() && 
-        frame->GetLeftReferenceLineInfo() &&
-        obstacle->nearest_project_info().lane_id == 
-            frame->GetLeftLeftReferenceLineInfo()->reference_line().id()) {
-      return frame->GetLeftReferenceLineInfo()->reference_line().id();
-    }
-
-    if (frame->GetLeftReferenceLineInfo() && 
-        !frame->ego_lane_id().empty() &&
-        obstacle->nearest_project_info().lane_id == 
-            frame->GetLeftReferenceLineInfo()->reference_line().id()) {
-      return frame->ego_lane_id();
-    }
-
-    if (!frame->ego_lane_id().empty() && 
-        frame->GetRightReferenceLineInfo() &&
-        obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
-      return frame->GetRightReferenceLineInfo()->reference_line().id();
-    }
-
-    if (frame->GetRightReferenceLineInfo() && 
-        frame->GetRightRightReferenceLineInfo() &&
-        obstacle->nearest_project_info().lane_id == 
-            frame->GetRightReferenceLineInfo()->reference_line().id()) {
-      return frame->GetRightRightReferenceLineInfo()->reference_line().id();
-    }
-    return "";
+  // Find the nearest reference line (excluding the platoon leader reference
+  // line, e.g. 9999) by minimum lateral distance.
+  std::string platoon_lane_id;
+  auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+  if (platoon_ref_line != nullptr) {
+    platoon_lane_id = platoon_ref_line->reference_line().id();
   }
-  return "";
+
+  const auto& obs_pos = obstacle->perception_obstacle().position();
+  const pnc::Vec2d obs_xy(obs_pos.x(), obs_pos.y());
+
+  std::string nearest_lane_id;
+  double min_l = std::numeric_limits<double>::infinity();
+  for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
+    if (ref_line_info->reference_line().id() == platoon_lane_id) continue;
+    pnc::SLPoint sl;
+    if (!ref_line_info->reference_line().XYToSL(obs_xy, &sl)) continue;
+    if (std::fabs(sl.l()) < min_l) {
+      min_l = std::fabs(sl.l());
+      nearest_lane_id = ref_line_info->reference_line().id();
+    }
+  }
+  return nearest_lane_id;
 }
 
 void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {

@@ -84,6 +84,7 @@ bool EUDM::Process(
         << frame_->eudm_data()->key_scenarios_size()
         << ", cost=" << (t2 - t1) * 1000.0 << "ms";
 
+
   // 3. Multi-agent Forward Simulation: closed-loop forward simulation to
   // realize each critical scenario
   if (!forward_simulation_->ClosedLoopSimulate(frame_)) {
@@ -94,6 +95,64 @@ bool EUDM::Process(
   AINFO << "EUDM::forward_simulation_ done, futures="
         << frame_->eudm_data()->simulated_futures_size()
         << ", cost=" << (t3 - t2) * 1000.0 << "ms";
+
+  // Print forward-simulation trajectories (ego + key vehicles) and prediction
+  // trajectories of other key vehicles.
+  // const auto& eudm_data_ref = *frame_->eudm_data();
+  // for (int si = 0; si < eudm_data_ref.key_scenarios_size(); ++si) {
+  //   const auto& scen = eudm_data_ref.key_scenarios(si);
+  //   AINFO << "[EUDM/PredTraj] scenario[" << si << "] policy="
+  //         << EudmLatAction_Name(scen.ego_policy_label())
+  //         << " key_obstacles=" << scen.key_obstacles_size();
+  //   for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
+  //     const auto& obst = scen.key_obstacles(oi);
+  //     AINFO << "[EUDM/PredTraj]   obst[" << oi << "] id=" << obst.id()
+  //           << " target_lane=" << obst.target_lane_id()
+  //           << " pred_points=" << obst.trajectory_size();
+  //     for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
+  //       const auto& tp = obst.trajectory(pi);
+  //       AINFO << "[EUDM/PredTraj]     [" << pi << "] t=" << tp.relative_time()
+  //             << " x=" << tp.path_point().x()
+  //             << " y=" << tp.path_point().y()
+  //             << " v=" << tp.v() << " a=" << tp.a();
+  //     }
+  //   }
+  // }
+  // for (int fi = 0; fi < eudm_data_ref.simulated_futures_size(); ++fi) {
+  //   const auto& future = eudm_data_ref.simulated_futures(fi);
+  //   const auto& seq = future.action_sequence();
+  //   AINFO << "[EUDM/SimTraj] future[" << fi << "] cost=" << future.cost()
+  //         << " main=" << EudmLatAction_Name(seq.main_lat_action())
+  //         << "/" << EudmLonAction_Name(seq.main_lon_action())
+  //         << " scenarios=" << future.realized_scenarios_size();
+  //   for (int sr = 0; sr < future.realized_scenarios_size(); ++sr) {
+  //     const auto& scen = future.realized_scenarios(sr);
+  //     AINFO << "[EUDM/SimTraj]   scenario[" << sr << "] ego_points="
+  //           << scen.ego_trajectory_size()
+  //           << " key_obstacles=" << scen.key_obstacles_size();
+  //     for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
+  //       const auto& tp = scen.ego_trajectory(pi);
+  //       if (pi % 5 == 0) {
+  //         AINFO << "[EUDM/SimTraj]     ego[" << pi << "] t=" << tp.relative_time()
+  //               << " x=" << tp.path_point().x()
+  //               << " y=" << tp.path_point().y()
+  //               << " v=" << tp.v() << " a=" << tp.a();
+  //       }
+  //     }
+  //     for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
+  //       const auto& obst = scen.key_obstacles(oi);
+  //       AINFO << "[EUDM/SimTraj]   obst[" << oi << "] id=" << obst.id()
+  //             << " sim_points=" << obst.trajectory_size();
+  //       for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
+  //         const auto& tp = obst.trajectory(pi);
+  //         AINFO << "[EUDM/SimTraj]     [" << pi << "] t=" << tp.relative_time()
+  //               << " x=" << tp.path_point().x()
+  //               << " y=" << tp.path_point().y()
+  //               << " v=" << tp.v() << " a=" << tp.a();
+  //       }
+  //     }
+  //   }
+  // }
 
   // 4. Polocy Evaluation: Evaluate the cost of each policiy weighted by
   // critical scenarios, and select the best action sequence
@@ -126,73 +185,36 @@ bool EUDM::Process(
     AINFO << "  backup: main=" << EudmLatAction_Name(backup.main_lat_action())
           << " lon=" << EudmLonAction_Name(backup.main_lon_action());
   }
+  
 
-  // Output lead vehicle ID for visualization
-  if (LeadVehicle::Instance()->is_valided()) {
-    AINFO << "EUDM_LEAD_ID " << LeadVehicle::Instance()->obstacle_ptr()->id();
-  }
-
-  // Output forward simulation trajectories for all optimal futures
-  for (int fi = 0; fi < eudm_data->opt_future_size(); ++fi) {
-    const auto& opt_future = eudm_data->opt_future(fi);
-    const auto& seq = opt_future.action_sequence();
-    // Output action info for this future
-    AINFO << "EUDM_ACTION " << fi
-          << " " << EudmLatAction_Name(seq.main_lat_action())
-          << " " << EudmLonAction_Name(seq.main_lon_action())
-          << " " << seq.dcp_actions_size();
-    for (int j = 0; j < seq.dcp_actions_size(); ++j) {
-      const auto& act = seq.dcp_actions(j);
-      AINFO << "EUDM_ACTION " << fi << " step " << j
-            << " " << EudmLatAction_Name(act.lat_action())
-            << " " << EudmLonAction_Name(act.lon_action())
-            << " " << act.during_time();
-    }
-    if (opt_future.realized_scenarios_size() > 0) {
-      const auto& scenario = opt_future.realized_scenarios(0);
-      // Print all key obstacle IDs for the optimal future
-      if (fi == 0) {
-        AINFO << "EUDM_OBST_IDS " << fi << " count="
-              << scenario.key_obstacles_size();
-        for (const auto& obst : scenario.key_obstacles()) {
-          AINFO << "  " << obst.id();
+  AINFO << "EUDM_CYCLE_END";
+  // Print optimal future's forward simulation trajectories (ego + key obstacles)
+  if (eudm_data->opt_future_size() > 0) {
+    const auto& opt_future = eudm_data->opt_future(0);
+    AINFO << "EUDM_TRAJ_OPTIMAL cost=" << opt_future.cost();
+    for (int sr = 0; sr < opt_future.realized_scenarios_size(); ++sr) {
+      const auto& scen = opt_future.realized_scenarios(sr);
+      // Ego trajectory
+      for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
+        const auto& tp = scen.ego_trajectory(pi);
+        AINFO << "EUDM_TRAJ ego " << tp.path_point().x()
+              << " " << tp.path_point().y()
+              << " " << tp.path_point().theta()
+              << " " << tp.v() << " " << tp.a()
+              << " " << tp.relative_time();
+      }
+      // Key obstacle trajectories
+      for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
+        const auto& obst = scen.key_obstacles(oi);
+        for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
+          const auto& tp = obst.trajectory(pi);
+          AINFO << "EUDM_TRAJ " << obst.id()
+                << " " << tp.path_point().x()
+                << " " << tp.path_point().y()
+                << " " << tp.path_point().theta()
+                << " " << tp.v() << " " << tp.a()
+                << " " << tp.relative_time();
         }
-      }
-      for (const auto& pt : scenario.ego_trajectory()) {
-        AINFO << "EUDM_TRAJ " << fi << " ego " << pt.path_point().x() << " "
-              << pt.path_point().y() << " " << pt.path_point().theta() << " "
-              << pt.v() << " " << pt.a() << " " << pt.relative_time();
-      }
-      for (const auto& obst : scenario.key_obstacles()) {
-        for (const auto& pt : obst.trajectory()) {
-          AINFO << "EUDM_TRAJ " << fi << " " << obst.id() << " "
-                << pt.path_point().x() << " " << pt.path_point().y() << " "
-                << pt.path_point().theta() << " " << pt.v() << " " << pt.a()
-                << " " << pt.relative_time();
-        }
-      }
-    }
-  }
-
-  // Output prediction trajectories for visualization
-  for (const auto& key_scenario : frame_->eudm_data()->key_scenarios()) {
-    for (const auto& obst : key_scenario.key_obstacles()) {
-      int n = obst.trajectory_size();
-      double dt = 0.0;
-      double total_time = 0.0;
-      if (n >= 2) {
-        dt = obst.trajectory(1).relative_time() -
-             obst.trajectory(0).relative_time();
-        total_time = obst.trajectory(n - 1).relative_time() -
-                     obst.trajectory(0).relative_time();
-      }
-      AINFO << "EUDM_PRED_INFO " << obst.id() << " points=" << n
-            << " dt=" << dt << " total_time=" << total_time;
-      for (const auto& pt : obst.trajectory()) {
-        AINFO << "EUDM_PRED " << obst.id() << " " << pt.path_point().x()
-              << " " << pt.path_point().y() << " " << pt.path_point().theta()
-              << " " << pt.v() << " " << pt.a() << " "
-              << pt.relative_time();
       }
     }
   }

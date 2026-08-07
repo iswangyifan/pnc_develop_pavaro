@@ -15,22 +15,18 @@ Evaluation::Evaluation(
     const std::shared_ptr<PlanningInternal>& internal)
     : config_(config), internal_(internal) {}
 
-void Evaluation::SortSimulatedFutures() {
-  // Sort simulated_futures in-place by cost (ascending).
-  // This is called by derived classes after CalculateCosts populates the costs.
-  // The sorting is done in the derived class's Evaluate method after
-  // CalculateCosts, but the actual sort implementation is provided here.
-}
-
-void Evaluation::SelectOptimalFuture(Frame* const frame) {
+void Evaluation::SortSimulatedFutures(Frame* const frame) {
   auto* eudm_data = frame->mutable_eudm_data();
-
   // Sort simulated futures by cost (ascending = lowest cost first)
   std::sort(eudm_data->mutable_simulated_futures()->begin(),
             eudm_data->mutable_simulated_futures()->end(),
             [](const Future& a, const Future& b) {
               return a.cost() < b.cost();
             });
+}
+
+void Evaluation::SelectOptimalFuture(Frame* const frame) {
+  auto* eudm_data = frame->mutable_eudm_data();
 
   // 1. Populate opt_future: top-3 optimal futures
   eudm_data->clear_opt_future();

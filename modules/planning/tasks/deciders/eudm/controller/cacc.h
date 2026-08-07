@@ -41,9 +41,10 @@ class CACCController {
    * @param lead_acceleration The acceleration of the lead vehicle [m/s^2].
    * @return The calculated longitudinal acceleration in m/s^2.
    */
-  double ComputeAcceleration(double ego_velocity, double lead_velocity,
-                             double ego_s, double lead_s,
-                             double lead_acceleration = 0.0);
+  double ComputeAcceleration(double v_ego, double v_obs,
+                                             double s_ego, double s_obs,
+                                             double s_desired, double a_obs = 0.0,
+                                             double v_ref = 0.0);
 
  private:
   CACCParameters params_;

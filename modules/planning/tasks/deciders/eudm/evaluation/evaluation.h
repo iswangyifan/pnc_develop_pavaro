@@ -22,7 +22,7 @@ class Evaluation {
 
   virtual bool CalculateCosts(Frame* const frame) = 0;
 
-  void SortSimulatedFutures();
+  void SortSimulatedFutures(Frame* const frame);
 
   void SelectOptimalFuture(Frame* const frame);
 

@@ -22,11 +22,43 @@ bool LaneFollowEvaluation::Evaluate(Frame* const frame) {
     return false;
   }
 
-  SortSimulatedFutures();
+  SortSimulatedFutures(frame);
 
   SelectOptimalFuture(frame);
 
-  AINFO << "LaneFollowEvaluation::Evaluate success";
+  // Print sorted futures with cost breakdown
+  const auto& eudm_data = *frame->eudm_data();
+  AINFO << "[EUDM] ===== Sorted futures (by cost, ascending) =====";
+  for (int i = 0; i < eudm_data.simulated_futures_size(); ++i) {
+    const auto& future = eudm_data.simulated_futures(i);
+    const auto& seq = future.action_sequence();
+
+    // Build action sequence string
+    std::string seq_str;
+    for (int k = 0; k < seq.dcp_actions_size(); ++k) {
+      if (k > 0) seq_str += " -> ";
+      const auto& act = seq.dcp_actions(k);
+      seq_str += EudmLatAction_Name(act.lat_action());
+      seq_str += "/";
+      seq_str += EudmLonAction_Name(act.lon_action());
+    }
+
+    // Get cost breakdown from first scenario
+    double eff = 0, saf = 0, nav = 0, pla = 0, beh = 0;
+    if (future.realized_scenarios_size() > 0) {
+      double dummy_cost;
+      CalculateOneScenarioCost(future.realized_scenarios(0), seq,
+                               &dummy_cost, frame, &eff, &saf, &nav, &pla, &beh);
+    }
+
+    AINFO << "[EUDM]   [" << i << "] "
+          << " target_lane=" << seq.target_lane_id()
+          << " cost=" << future.cost()
+          << " eff=" << eff << " saf=" << saf << " nav=" << nav
+          << " pla=" << pla << " beh=" << beh
+          << " seq=[" << seq_str << "]";
+  }
+
   return true;
 }
 
@@ -44,7 +76,8 @@ bool LaneFollowEvaluation::CalculateCosts(Frame* const frame) {
       double scenario_cost = 0.0;
       const EudmScenario& scenario = future->realized_scenarios(j);
       if (!CalculateOneScenarioCost(scenario, action_sequence,
-                                    &scenario_cost)) {
+                                    &scenario_cost, frame)) {
+
         scenario_cost = std::numeric_limits<double>::infinity();
       }
       total_cost += scenario_cost * scenario.probability();
@@ -59,6 +92,15 @@ bool LaneFollowEvaluation::CalculateCosts(Frame* const frame) {
     }
 
     future->set_cost(total_cost);
+
+    std::string seq_str;
+    for (int k = 0; k < action_sequence.dcp_actions_size(); ++k) {
+      if (k > 0) seq_str += " -> ";
+      const auto& act = action_sequence.dcp_actions(k);
+      seq_str += EudmLatAction_Name(act.lat_action());
+      seq_str += "/";
+      seq_str += EudmLonAction_Name(act.lon_action());
+    }
   }
 
   return true;
@@ -80,7 +122,13 @@ void LaneFollowEvaluation::GetActionLayerTime(
 
 bool LaneFollowEvaluation::CalculateOneScenarioCost(
     const EudmScenario& scenario, const ActionSequence& action_sequence,
-    double* const cost) {
+    double* const cost,
+    Frame* const frame,
+    double* efficiency_cost_out,
+    double* safety_cost_out,
+    double* navigation_cost_out,
+    double* platoon_cost_out,
+    double* behavior_cost_out) {
   std::vector<double> action_layer_time;
   GetActionLayerTime(action_sequence, &action_layer_time);
 
@@ -88,7 +136,8 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double efficiency_cost = 0.0;
   if (!CalculateEfficiencyCost(scenario, action_layer_time,
                                &efficiency_cost)) {
-    ADEBUG << "calculate efficiency cost failed";
+    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: efficiency, lat="
+          << EudmLatAction_Name(action_sequence.main_lat_action());
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -97,7 +146,8 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double safety_cost = 0.0;
   if (!CalculateSafetyCost(scenario, action_layer_time,
                            &safety_cost)) {
-    ADEBUG << "calculate safety cost failed";
+    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: safety, lat="
+          << EudmLatAction_Name(action_sequence.main_lat_action());
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -106,7 +156,8 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double navigation_cost = 0.0;
   if (!CalculateNavigationCost(action_sequence, action_layer_time,
                                &navigation_cost)) {
-    ADEBUG << "calculate navigation cost failed";
+    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: navigation, lat="
+          << EudmLatAction_Name(action_sequence.main_lat_action());
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -114,8 +165,9 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   // platoon cost
   double platoon_cost = 0.0;
   if (!CalculatePlatoonCost(scenario, action_sequence, action_layer_time,
-                            &platoon_cost)) {
-    ADEBUG << "calculate platoon cost failed";
+                            &platoon_cost, frame)) {
+    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: platoon, lat="
+          << EudmLatAction_Name(action_sequence.main_lat_action());
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -124,7 +176,8 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double behavior_cost = 0.0;
   if (!CalculateBehaviorCost(scenario, action_sequence, action_layer_time,
                               &behavior_cost)) {
-    ADEBUG << "calculate behavior cost failed";
+    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: behavior, lat="
+          << EudmLatAction_Name(action_sequence.main_lat_action());
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -138,6 +191,12 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   *cost = (efficiency_cost + safety_cost + navigation_cost + platoon_cost +
            behavior_cost) *
           total_duration;
+
+  if (efficiency_cost_out) *efficiency_cost_out = efficiency_cost;
+  if (safety_cost_out) *safety_cost_out = safety_cost;
+  if (navigation_cost_out) *navigation_cost_out = navigation_cost;
+  if (platoon_cost_out) *platoon_cost_out = platoon_cost;
+  if (behavior_cost_out) *behavior_cost_out = behavior_cost;
 
   return true;
 }
@@ -264,7 +323,7 @@ bool LaneFollowEvaluation::CalculateSafetyCost(
 
       // Collision check: inflated box overlap → infinite cost
       if (ego_box.IsOverlap(obst_box)) {
-        *safety_cost = std::numeric_limits<double>::infinity();
+        *safety_cost = 100;
         return true;
       }
 
@@ -300,41 +359,48 @@ bool LaneFollowEvaluation::CalculateSafetyCost(
 bool LaneFollowEvaluation::CalculateNavigationCost(
     const ActionSequence& action_sequence,
     std::vector<double> layer_time, double* const navigation_cost) {
-  // Consistent with EudmPlanner::CostFunction navigation cost:
-  // Lane change actions incur a preference cost; lane keeping is free.
-  constexpr double kLaneChangeLeftUnitCost = 0.5;
-  constexpr double kLaneChangeRightUnitCost = 0.5;
-
-  EudmLatAction main_lat = action_sequence.main_lat_action();
+  constexpr double kLaneChangeLeftUnitCost = 1.0;
+  constexpr double kLaneChangeRightUnitCost = 1.0;
 
   *navigation_cost = 0.0;
 
-  if (main_lat == EudmLatAction::LANE_CHANGE_LEFT) {
-    *navigation_cost = kLaneChangeLeftUnitCost;
-  } else if (main_lat == EudmLatAction::LANE_CHANGE_RIGHT) {
-    *navigation_cost = kLaneChangeRightUnitCost;
-  } else if (main_lat == EudmLatAction::PLATOON_FOLLOWING) {
-    // Platoon following is preferred over lane change but has a small cost
-    *navigation_cost = 0.1;
+  // Use the 2nd and 3rd actions (index 1 and 2) instead of main_lat_action
+  const int actions_size = action_sequence.dcp_actions_size();
+  for (int idx = 1; idx < actions_size && idx <= 3; ++idx) {
+    EudmLatAction lat = action_sequence.dcp_actions(idx).lat_action();
+    if (lat == EudmLatAction::LANE_CHANGE_LEFT) {
+      *navigation_cost += kLaneChangeLeftUnitCost;
+    } else if (lat == EudmLatAction::LANE_CHANGE_RIGHT) {
+      *navigation_cost += kLaneChangeRightUnitCost;
+    } else if (lat == EudmLatAction::PLATOON_FOLLOWING) {
+      *navigation_cost += 0;
+    } else if (lat == EudmLatAction::LANE_KEEPING) {
+      *navigation_cost += 0.6;
+    }
   }
-  // LANE_KEEPING: zero navigation cost
 
   return true;
 }
 
 bool LaneFollowEvaluation::CalculatePlatoonCost(
     const EudmScenario& scenario, const ActionSequence& action_sequence,
-    std::vector<double> layer_time, double* const platoon_cost) {
+    std::vector<double> layer_time, double* const platoon_cost,
+    Frame* const frame) {
   *platoon_cost = 0.0;
 
-  // Find the platoon leader from key obstacles (id = "virtual_leader")
+  // Find the platoon leader from key obstacles using LeadVehicle singleton
   const KeyObstacle* leader = nullptr;
-  for (const auto& obst : scenario.key_obstacles()) {
-    if (obst.id() == "virtual_leader") {
-      leader = &obst;
-      break;
+  if (LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
+    const std::string lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+    for (const auto& obst : scenario.key_obstacles()) {
+      if (obst.id() == lead_id) {
+        leader = &obst;
+        break;
+      }
     }
   }
+
   if (leader == nullptr) {
     return true;  // No leader, no platoon cost
   }
@@ -344,14 +410,53 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
     return false;
   }
 
-  constexpr double kLaneMatchReward = -5.0;       // Negative = reward for matching
+  constexpr double kLaneMatchReward = -2.0;       // Negative = reward for matching
   constexpr double kLongitudinalWeight = 0.1;      // Penalty per meter deviation
   constexpr double kLateralWeight = 0.2;           // Penalty per meter lateral deviation
   constexpr double kDesiredLongitudinalGap = 15.0; // Desired following distance
-
+  constexpr double kLaneKeepOnWrongLanePenalty = 2.0;
   // 1. Lane match: reward if target lane matches leader's lane
-  if (action_sequence.target_lane_id() == leader->target_lane_id()) {
+  //    or the platoon following reference line (跟车参考线)
+  std::string platoon_ref_line_id;
+  auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+  if (platoon_ref_line != nullptr) {
+    platoon_ref_line_id = platoon_ref_line->reference_line().id();
+  }
+  if (action_sequence.target_lane_id() == leader->target_lane_id() ||
+      (platoon_ref_line != nullptr &&
+       action_sequence.target_lane_id() == platoon_ref_line_id)) {
     *platoon_cost += kLaneMatchReward;
+  }
+
+  // 1b. Lane keep penalty: if ego is on a different lane from the leader,
+  //     lane keeping is a bad choice (should change lane to follow leader).
+  {
+    if (platoon_ref_line != nullptr) {
+      // Find ego's nearest lane (excluding platoon leader ref line)
+      pnc::Vec2d ego_xy(ego_trajectory[0].path_point().x(),
+                        ego_trajectory[0].path_point().y());
+      std::string ego_nearest_lane_id;
+      double min_dis = std::numeric_limits<double>::max();
+      pnc::SLPoint ego_sl;
+      for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
+        if (ref_line_info->reference_line().id() == platoon_ref_line_id) continue;
+        if (!ref_line_info->reference_line().XYToSL(ego_xy, &ego_sl)) continue;
+        if (std::fabs(ego_sl.l()) < min_dis) {
+          min_dis = std::fabs(ego_sl.l());
+          ego_nearest_lane_id = ref_line_info->reference_line().id();
+        }
+      }
+      if (!ego_nearest_lane_id.empty() &&
+          ego_nearest_lane_id != leader->target_lane_id()) {
+        // Ego is on a different lane from the leader → penalize each
+        // lane-keeping layer, since staying on the wrong lane is bad.
+        for (const auto& action : action_sequence.dcp_actions()) {
+          if (action.lat_action() == EudmLatAction::LANE_KEEPING) {
+            *platoon_cost += kLaneKeepOnWrongLanePenalty;
+          }
+        }
+      }
+    }
   }
 
   // 2. Distance deviation: penalize longitudinal and lateral gap from leader
@@ -359,35 +464,35 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
   double initial_time = ego_trajectory[0].relative_time();
   const auto& leader_traj = leader->trajectory();
 
-  for (int i = 0; i < static_cast<int>(ego_trajectory.size()); ++i) {
-    const auto& ego_pt = ego_trajectory[i];
-    if (layer_index >= static_cast<int>(layer_time.size())) {
-      break;
-    }
-    if (ego_pt.relative_time() - initial_time < layer_time[layer_index]) {
-      continue;
-    }
-    layer_index++;
+  // for (int i = 0; i < static_cast<int>(ego_trajectory.size()); ++i) {
+  //   const auto& ego_pt = ego_trajectory[i];
+  //   if (layer_index >= static_cast<int>(layer_time.size())) {
+  //     break;
+  //   }
+  //   if (ego_pt.relative_time() - initial_time < layer_time[layer_index]) {
+  //     continue;
+  //   }
+  //   layer_index++;
 
-    if (i >= leader_traj.size()) continue;
-    const auto& leader_pt = leader_traj[i];
+  //   if (i >= leader_traj.size()) continue;
+  //   const auto& leader_pt = leader_traj[i];
 
-    double dx = leader_pt.path_point().x() - ego_pt.path_point().x();
-    double dy = leader_pt.path_point().y() - ego_pt.path_point().y();
+  //   double dx = leader_pt.path_point().x() - ego_pt.path_point().x();
+  //   double dy = leader_pt.path_point().y() - ego_pt.path_point().y();
 
-    // Project distance into leader's heading frame
-    double leader_heading = leader_pt.path_point().theta();
-    double longi_dist =
-        dx * std::cos(leader_heading) + dy * std::sin(leader_heading);
-    double lati_dist =
-        -dx * std::sin(leader_heading) + dy * std::cos(leader_heading);
+  //   // Project distance into leader's heading frame
+  //   double leader_heading = leader_pt.path_point().theta();
+  //   double longi_dist =
+  //       dx * std::cos(leader_heading) + dy * std::sin(leader_heading);
+  //   double lati_dist =
+  //       -dx * std::sin(leader_heading) + dy * std::cos(leader_heading);
 
-    // Penalize deviation from desired longitudinal gap
-    *platoon_cost +=
-        kLongitudinalWeight * std::fabs(longi_dist - kDesiredLongitudinalGap);
-    // Penalize lateral deviation (should stay in same lane as leader)
-    *platoon_cost += kLateralWeight * std::fabs(lati_dist);
-  }
+  //   // Penalize deviation from desired longitudinal gap
+  //   *platoon_cost +=
+  //       kLongitudinalWeight * std::fabs(longi_dist - kDesiredLongitudinalGap);
+  //   // Penalize lateral deviation (should stay in same lane as leader)
+  //   *platoon_cost += kLateralWeight * std::fabs(lati_dist);
+  // }
 
   return true;
 }
