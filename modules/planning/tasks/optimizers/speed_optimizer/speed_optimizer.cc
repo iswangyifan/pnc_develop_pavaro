@@ -1237,7 +1237,7 @@ void SpeedOptimizer::DrawDebugInfo(const bool res) {
   }
 }
 
-const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) const {
+const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) {
   // Condition 1: must be in PLATOON mode
   if (internal_->planning_status().platooning_status().pattern_type()
       != PatternType::PLATOON) {
@@ -1262,15 +1262,42 @@ const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) c
     if (obs->is_occ()) continue;
     if (obs->speed() < 3.0) continue;  // must be dynamic
 
-    // Check if obstacle is crossing: heading 30~160 deg relative to ego
+    // Compute heading angle for both primary and fallback checks
     double obs_heading = obs->perception_obstacle().heading();
     double ego_heading = frame->planning_start_point().path_point().theta();
     double angle_diff = std::fabs(pnc::NormalizeAngle(obs_heading - ego_heading));
-    bool is_crossing = (angle_diff > 30.0 / 180.0 * M_PI &&
-                        angle_diff < 160.0 / 180.0 * M_PI);
-    if (!is_crossing) continue;
 
-    // Check if obstacle is in front of ego within 60m
+    // Condition 4: check if this obstacle qualifies as crossing
+    const auto* mutable_obs = path_decision->Find(obs->id());
+    if (mutable_obs == nullptr) continue;
+    const auto& st_boundary = mutable_obs->st_boundary();
+    bool st_valid = !st_boundary.IsEmpty();
+    bool decision_valid = false;
+    if (st_valid) {
+      const auto& lon_decision = mutable_obs->longitudinal_decision();
+      decision_valid = lon_decision.has_follow() || lon_decision.has_stop();
+    }
+
+    bool is_crossing_candidate = false;
+    if (st_valid && decision_valid) {
+      // Primary: ST boundary available and decision confirms interaction
+      is_crossing_candidate = true;
+    } else if (!st_valid && obs->id() == prev_crossing_obs_id_) {
+      // Fallback: ST boundary empty but was crossing in previous frame
+      double elapsed = pnc::Time::NowInSeconds() - crossing_obs_first_detect_time_;
+      bool angle_valid = (angle_diff > 20.0 / 180.0 * M_PI &&
+                          angle_diff < 170.0 / 180.0 * M_PI);
+      if (elapsed <= 1.0 && angle_valid) {
+        crossing_obs_first_detect_time_ = pnc::Time::NowInSeconds();
+        is_crossing_candidate = true;
+      } else {
+        continue;
+      }
+    } else {
+      continue;
+    }
+
+    // Condition 5: obstacle must be in front of ego within 60m
     SLBoundary obs_sl;
     if (!reference_line_info_->reference_line().GetSLBoundary(
             obs->bounding_box(), &obs_sl)) {
@@ -1279,9 +1306,12 @@ const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) c
     double forward_dist = obs_sl.start_s() - ego_end_s;
     if (forward_dist < 0 || forward_dist > 60.0) continue;
 
-    // Condition 5: crossing point must be between ego and lead vehicle
-    // The obstacle's projection on reference line must be ahead of ego
-    // but not beyond the lead vehicle's rear end
+    // Condition 5b: lateral distance must be within reasonable range
+    double lateral_dist = std::min(std::fabs(obs_sl.start_l()),
+                                   std::fabs(obs_sl.end_l()));
+    if (lateral_dist > 10.0) continue;
+
+    // Condition 6: crossing point must be between ego and lead vehicle
     SLBoundary leader_sl;
     bool has_leader_sl = false;
     if (LeadVehicle::Instance()->is_trailer_valided()) {
@@ -1296,22 +1326,21 @@ const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) c
     }
     if (has_leader_sl) {
       double leader_rear_s = leader_sl.end_s();
-      if (obs_sl.start_s() > leader_rear_s) {
-        AINFO << "[SpeedOptimizer] obs " << obs->id()
-              << " skipped: obs_s=" << obs_sl.start_s()
-              << " beyond leader_rear_s=" << leader_rear_s
-              << ", not between ego and leader";
-        continue;
-      }
+      if (obs_sl.start_s() > leader_rear_s) continue;
     } else {
-      AINFO << "[SpeedOptimizer] obs " << obs->id()
-            << " skipped: cannot get leader SL boundary for collision check";
       continue;
+    }
+
+    // Update crossing obstacle memory
+    if (obs->id() != prev_crossing_obs_id_) {
+      prev_crossing_obs_id_ = obs->id();
+      crossing_obs_first_detect_time_ = pnc::Time::NowInSeconds();
     }
 
     AINFO << "[SpeedOptimizer] Found crossing obstacle in turn: id=" << obs->id()
           << ", v=" << obs->speed() << ", s=" << forward_dist
-          << ", angle_diff=" << angle_diff * 180.0 / M_PI;
+          << ", angle_diff=" << angle_diff * 180.0 / M_PI
+          << ", st_empty=" << !st_valid;
     return obs;
   }
   return nullptr;

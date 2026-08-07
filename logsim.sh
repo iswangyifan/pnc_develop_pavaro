@@ -43,6 +43,9 @@ JUMP_FROM_START=""
 # 新增：-d 参数标志
 MODIFY_RVIZ_DEBUG=0
 
+# 是否使用 gdb 启动 pavaro
+USE_GDB=0
+
 # ========== 清理残留的 DDS / 共享内存段 ==========
 # 现象：反复起停仿真后，rviz 画面闪烁、像是有“重复的 topic”在发。
 # 原因：ROS2 用的 FastDDS 走共享内存(/dev/shm/fastrtps_*)，进程被强杀(SIGKILL)后这些段
@@ -167,13 +170,17 @@ while [ $# -gt 0 ]; do
             MODIFY_RVIZ_DEBUG=1
             shift 1
             ;;
+        --gdb)
+            USE_GDB=1
+            shift 1
+            ;;
         --clean-extra)
             CLEAN_EXTRA=1
             shift 1
             ;;
         *)
             echo "未知选项: $1"
-            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-d] [--clean-extra]"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-d] [--gdb] [--clean-extra]"
             exit 1
             ;;
     esac
@@ -459,6 +466,12 @@ EOF
 fi
 
 # ========== 7. 启动 pavaro ==========
+if [ $USE_GDB -eq 1 ]; then
+    EXEC_CMD="gdb -ex 'handle SIGPIPE nostop noprint pass' -ex run --args ./output/acu-linux-x86_64/debug/pnc/bin/pavaro -c dag/test_planning.dag"
+    echo "=== GDB 调试模式 ==="
+    echo "提示：gdb 启动后会自动忽略 SIGPIPE 并 run，崩溃后输入 bt full 查看堆栈。"
+fi
+
 echo "启动 pavaro: $EXEC_CMD"
 echo "==================================================================="
 echo "  交互菜单可正常使用 (i/f/b/r/l/o/q)。"
