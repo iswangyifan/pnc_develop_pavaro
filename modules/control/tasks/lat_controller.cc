@@ -1056,7 +1056,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260806.095555;
+    (*nv_ptr_)["lat_controller_version"] = 20260807.164555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1834,14 +1834,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if (std::abs(max_kappa_first) > 1.0 / 30.0 && 
       pnc::TruckStateProvider::speed() < 20.0 / 3.6) {
     lookahead_time_ += 0.05;
-    lookahead_time_ = std::min(lookahead_time_, 0.6);
+    lookahead_time_ = std::min(lookahead_time_, 0.4);
   } else {
     lookahead_time_ -= 0.05;
-    lookahead_time_ = std::max(lookahead_time_, 0.3);
+    lookahead_time_ = std::max(lookahead_time_, 0.1);
   }
-  lookahead_time_ = pnc::Clamp(lookahead_time_, 0.3, 0.6);
+  lookahead_time_ = pnc::Clamp(lookahead_time_, 0.1, 0.4);
   double lookahead_dis = pnc::TruckStateProvider::speed() * lookahead_time_;
-  lookahead_dis = pnc::Clamp(lookahead_dis, 2.0, 10.0);
+  lookahead_dis = pnc::Clamp(lookahead_dis, 0.2, 3.0);
   pnc::TrajectoryPoint lookahead_point =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(lookahead_dis, 0.0));
   double lookahead_heading_error_raw = pnc::NormalizeAngle(0.0 - lookahead_point.path_point().theta());
@@ -1966,7 +1966,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   AINFO << "steer_angle_sum_old: " << steer_angle_raw * kRadToSteerDeg;
   AINFO << "steer_angle_sum_lookahead: " << steer_angle_raw_lookahead * kRadToSteerDeg;
   AINFO << "steer_angle_sum_lookahead-old_diff: " << 
-    (steer_angle_raw_lookahead - steer_angle_raw)* kRadToSteerDeg;
+    (steer_angle_raw_lookahead - steer_angle_raw) * kRadToSteerDeg;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["steer_angle_sum_old"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_lookahead"] = steer_angle_raw_lookahead * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_lookahead_old_diff"] = 
+      (steer_angle_raw_lookahead - steer_angle_raw) * kRadToSteerDeg;
   AINFO << "steer_angle_e2_ss: " << steer_angle_e2_ss * kRadToSteerDeg;
   AINFO << "old_steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
   AINFO << "steer_feedforward_raw: " << steer_feedforward * kRadToSteerDeg;
@@ -1977,6 +1982,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_raw_lookahead_before_bound"] = 
+      steer_angle_raw_lookahead * kRadToSteerDeg;
     (*nv_ptr_)["current_steer_bound"] = current_steer_bound * kRadToSteerDeg;
   }
   steer_angle_raw =

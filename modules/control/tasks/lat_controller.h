@@ -280,7 +280,7 @@ class LatController : public Task {
   bool prev_use_feedforward_flag_ = false;
   double feedforward_factor_ = 0.0;
   // zjc@20260803 Add lookahead for heading error compensation
-  double lookahead_time_ = 0.4;
+  double lookahead_time_ = 0.2;
   double lookahead_heading_error_before_ = 0.0;
 };
 
