@@ -206,7 +206,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
   if (pnc::TruckStateProvider::speed() > 0.3 && acceleration_cmd < 0.0 &&
-      acc_kalman < -0.5) {
+      acc_kalman < -0.5 && !FLAGS_ctrl_enable_bosch_simple_ebs_switch) {
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(true);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acc_kalman);
 
@@ -520,130 +520,161 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   double brake_acceleration_cmd = 0.0;
   if (config_.enable_negative_torque_dec()) {
-    double veh_max_rng_tq = std::max(
-        local_view.chassis_info->throttle_info().veh_max_rgn_tq(), -25000.0);
-    ADEBUG << "config_.enable_negative_torque_dec(): "
-           << config_.enable_negative_torque_dec()
-           << ", veh_max_rng_tq: " << veh_max_rng_tq;
+    if (FLAGS_ctrl_enable_bosch_simple_ebs_switch) {
+      // 简化版：使用简单阈值切换EBS制动和扭矩驱动
+      // acceleration_cmd < -0.1: 使用EBS制动，扭矩归零
+      // acceleration_cmd > 0:    使用扭矩驱动，制动归零
+      ADEBUG << "[SimpleEBS] acceleration_cmd: " << acceleration_cmd
+             << ", wheel_torque_cmd: " << wheel_torque_cmd;
 
-    ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
-           << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
-    ADEBUG << "acceleration_cmd: " << acceleration_cmd;
-
-    // 判断负扭矩是否可用
-    double acc_change_value = -1.0;
-    if (std::fabs(veh_max_rng_tq) <= 1e-3) {
-      acc_change_value = 0.0;
-      ADEBUG << "negative torque is unavailable";
-    } else {
-      acc_change_value = -1.0;
-    }
-
-    // 加减速切换逻辑
-    const double kAccChangeBuffer = 0.2;
-    if (acceleration_cmd <= acc_change_value - kAccChangeBuffer) {
-      ++count_acc2dec_;
-      count_dec2acc_ = 0;
-    } else if (acceleration_cmd >= acc_change_value) {
-      count_acc2dec_ = 0;
-      ++count_dec2acc_;
-    }
-    ADEBUG << "FLAGS_ctrl_counter_threshold_before_using_ebs: "
-           << FLAGS_ctrl_counter_threshold_before_using_ebs;
-    const int theshold_switching_acc_dec =
-        FLAGS_ctrl_counter_threshold_before_using_ebs;
-    count_acc2dec_ =
-        pnc::Clamp(count_acc2dec_, 0, 2 * theshold_switching_acc_dec);
-    count_dec2acc_ =
-        pnc::Clamp(count_dec2acc_, 0, 2 * theshold_switching_acc_dec);
-
-    bool use_ebs_brake = false;
-    if (count_dec2acc_ >= theshold_switching_acc_dec) {
-      use_ebs_brake = false;
-    } else if (count_acc2dec_ >= theshold_switching_acc_dec) {
-      use_ebs_brake = true;
-      ADEBUG << "count_acc2dec, use ebs brake";
-    }
-
-    if (preview_point_.a() <= -1.2) {
-      use_ebs_brake = true;
-    }
-
-    // // 低速减速度缓冲区
-    // if (pnc::TruckStateProvider::speed() <= 2.0) {
-    //   if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
-    //     use_ebs_brake = false;
-    //   }
-    // }
-
-    // // 跟停处理，需要ebs
-    // const double kStationError = -2.0;
-    // double station_error = injector_->station_error();
-    // if (pnc::TruckStateProvider::speed() <= 2.0 &&
-    //     (station_error < kStationError || path_remain_ < kStationError)) {
-    //   use_ebs_brake = true;
-    //   ADEBUG << "station error, use ebs brake";
-    // }
-    // ADEBUG << "station_error, path_remain_: " << station_error << ", "
-    //        << path_remain_;
-
-    // 是否使用负扭矩
-    if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
-      flag_use_negative_torque_ = false;
-    } else if (pnc::TruckStateProvider::speed() >= 5.0 / 3.6) {
-      flag_use_negative_torque_ = true;
-    }
-    ADEBUG << "flag_use_negative_torque: " << flag_use_negative_torque_;
-
-    // 使用EBS制动
-    static bool ebs_brake_was_active = false;
-    static double ebs_active_time = 0.0;
-    double current_time = pnc::Time::NowInSeconds();
-    double ebs_time_diff = current_time - ebs_active_time;
-    ADEBUG << "use_ebs_brake: " << use_ebs_brake;
-    ADEBUG << "ebs_time_diff: " << ebs_time_diff;
-    if (use_ebs_brake) {
-      ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
-      brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
-
-      // 切换ebs气制动延迟扭矩300ms
-      const double kTorqueKeepTime = 0.3;
-      if (!ebs_brake_was_active) {
-        ebs_brake_was_active = true;
-        ebs_active_time = current_time;
-      }
-      if (ebs_time_diff >= kTorqueKeepTime && !is_in_lane_break_hold_mode_) {
-        wheel_torque_cmd = 0.0;
-      }
-    } else {
-      brake_acceleration_cmd = 0.0;
-      ebs_brake_was_active = false;
-    }
-
-    // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
-    if (!flag_use_negative_torque_) {
-      brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
-      if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
-        brake_acceleration_cmd += -0.5;
-      }
-      wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
-      if (brake_acceleration_cmd == 0.0) {
-        use_ebs_brake = false;
+      bool use_ebs_brake = false;
+      if (acceleration_cmd < -0.1) {
+        // EBS制动模式：输出制动减速度，扭矩归零
+        use_ebs_brake = true;
+        brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+        if (!is_in_lane_break_hold_mode_) {
+          wheel_torque_cmd = 0.0;
+        }
+        ADEBUG << "[SimpleEBS] EBS brake mode, brake_acceleration_cmd: " << brake_acceleration_cmd;
       } else {
+        // 扭矩驱动模式：输出扭矩，制动归零
+        use_ebs_brake = false;
+        brake_acceleration_cmd = 0.0;
+        ADEBUG << "[SimpleEBS] Torque drive mode, wheel_torque_cmd: " << wheel_torque_cmd;
+      }
+
+      flag_use_negative_torque_ = false;
+      flag_use_ebs_brake_ = use_ebs_brake;
+
+      ADEBUG << "[SimpleEBS] brake_acceleration_cmd: " << brake_acceleration_cmd
+             << ", wheel_torque_cmd: " << wheel_torque_cmd
+             << ", use_ebs_brake: " << use_ebs_brake;
+    } else {
+      // 负扭矩 + 计数器切换 + EBS延迟
+      double veh_max_rng_tq = std::max(
+          local_view.chassis_info->throttle_info().veh_max_rgn_tq(), -25000.0);
+      ADEBUG << "config_.enable_negative_torque_dec(): "
+            << config_.enable_negative_torque_dec()
+            << ", veh_max_rng_tq: " << veh_max_rng_tq;
+
+      ADEBUG << "wheel_torque_cmd: " << wheel_torque_cmd
+            << " 0.98 * veh_max_rng_tq: " << 0.98 * veh_max_rng_tq;
+      ADEBUG << "acceleration_cmd: " << acceleration_cmd;
+
+      // 判断负扭矩是否可用
+      double acc_change_value = -1.0;
+      if (std::fabs(veh_max_rng_tq) <= 1e-3) {
+        acc_change_value = 0.0;
+        ADEBUG << "negative torque is unavailable";
+      } else {
+        acc_change_value = -1.0;
+      }
+
+      // 加减速切换逻辑
+      const double kAccChangeBuffer = 0.2;
+      if (acceleration_cmd <= acc_change_value - kAccChangeBuffer) {
+        ++count_acc2dec_;
+        count_dec2acc_ = 0;
+      } else if (acceleration_cmd >= acc_change_value) {
+        count_acc2dec_ = 0;
+        ++count_dec2acc_;
+      }
+      ADEBUG << "FLAGS_ctrl_counter_threshold_before_using_ebs: "
+            << FLAGS_ctrl_counter_threshold_before_using_ebs;
+      const int theshold_switching_acc_dec =
+          FLAGS_ctrl_counter_threshold_before_using_ebs;
+      count_acc2dec_ =
+          pnc::Clamp(count_acc2dec_, 0, 2 * theshold_switching_acc_dec);
+      count_dec2acc_ =
+          pnc::Clamp(count_dec2acc_, 0, 2 * theshold_switching_acc_dec);
+
+      bool use_ebs_brake = false;
+      if (count_dec2acc_ >= theshold_switching_acc_dec) {
+        use_ebs_brake = false;
+      } else if (count_acc2dec_ >= theshold_switching_acc_dec) {
+        use_ebs_brake = true;
+        ADEBUG << "count_acc2dec, use ebs brake";
+      }
+
+      if (preview_point_.a() <= -1.2) {
         use_ebs_brake = true;
       }
+
+      // // 低速减速度缓冲区
+      // if (pnc::TruckStateProvider::speed() <= 2.0) {
+      //   if (acceleration_cmd < 0 && acceleration_cmd >= -0.4) {
+      //     use_ebs_brake = false;
+      //   }
+      // }
+
+      // // 跟停处理，需要ebs
+      // const double kStationError = -2.0;
+      // double station_error = injector_->station_error();
+      // if (pnc::TruckStateProvider::speed() <= 2.0 &&
+      //     (station_error < kStationError || path_remain_ < kStationError)) {
+      //   use_ebs_brake = true;
+      //   ADEBUG << "station error, use ebs brake";
+      // }
+      // ADEBUG << "station_error, path_remain_: " << station_error << ", "
+      //        << path_remain_;
+
+      // 是否使用负扭矩
+      if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6) {
+        flag_use_negative_torque_ = false;
+      } else if (pnc::TruckStateProvider::speed() >= 5.0 / 3.6) {
+        flag_use_negative_torque_ = true;
+      }
+      ADEBUG << "flag_use_negative_torque: " << flag_use_negative_torque_;
+
+      // 使用EBS制动
+      static bool ebs_brake_was_active = false;
+      static double ebs_active_time = 0.0;
+      double current_time = pnc::Time::NowInSeconds();
+      double ebs_time_diff = current_time - ebs_active_time;
+      ADEBUG << "use_ebs_brake: " << use_ebs_brake;
+      ADEBUG << "ebs_time_diff: " << ebs_time_diff;
+      if (use_ebs_brake) {
+        ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
+        brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+
+        // 切换ebs气制动延迟扭矩300ms
+        const double kTorqueKeepTime = 0.3;
+        if (!ebs_brake_was_active) {
+          ebs_brake_was_active = true;
+          ebs_active_time = current_time;
+        }
+        if (ebs_time_diff >= kTorqueKeepTime && !is_in_lane_break_hold_mode_) {
+          wheel_torque_cmd = 0.0;
+        }
+      } else {
+        brake_acceleration_cmd = 0.0;
+        ebs_brake_was_active = false;
+      }
+
+      // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
+      if (!flag_use_negative_torque_) {
+        brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
+        if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
+          brake_acceleration_cmd += -0.5;
+        }
+        wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
+        if (brake_acceleration_cmd == 0.0) {
+          use_ebs_brake = false;
+        } else {
+          use_ebs_brake = true;
+        }
+      }
+      // if (trajectory_message_->scenario_status().stage_type() ==
+      //     pnc::StageType::EMERGENCY_PULL_OVER_APPROACH) {
+      //   wheel_torque_cmd = std::min(wheel_torque_cmd, 0.0);
+      //   ADEBUG << "stage type: EMERGENCY_PULL_OVER_APPROACH";
+      // }
+
+      flag_use_ebs_brake_ = use_ebs_brake;
+
+      ADEBUG << "brake_acceleration_cmd: " << brake_acceleration_cmd
+            << ", wheel_torque_cmd: " << wheel_torque_cmd;
     }
-    // if (trajectory_message_->scenario_status().stage_type() ==
-    //     pnc::StageType::EMERGENCY_PULL_OVER_APPROACH) {
-    //   wheel_torque_cmd = std::min(wheel_torque_cmd, 0.0);
-    //   ADEBUG << "stage type: EMERGENCY_PULL_OVER_APPROACH";
-    // }
-
-    flag_use_ebs_brake_ = use_ebs_brake;
-
-    ADEBUG << "brake_acceleration_cmd: " << brake_acceleration_cmd
-           << ", wheel_torque_cmd: " << wheel_torque_cmd;
-
   } else {
     double dec_change_threshold =
         pnc::TruckStateProvider::speed() <= 62 / 3.6 ? -0.1 : -0.2;

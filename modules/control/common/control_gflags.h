@@ -20,6 +20,7 @@ DECLARE_double(ctrl_critical_acc_using_negative_torque_for_empty);
 DECLARE_double(ctrl_critical_acc_using_negative_torque_for_full);
 DECLARE_uint32(ctrl_counter_threshold_before_using_ebs);
 DECLARE_uint32(ctrl_counter_threshold_for_keeping_negative_torque);
+DECLARE_bool(ctrl_enable_bosch_simple_ebs_switch);   // USE BOSCH EBS SWITCH
 
 DECLARE_double(ctrl_dec_scale_zeroth_for_empty);   // -0.18 ~ 0
 DECLARE_double(ctrl_dec_scale_first_for_empty);    // -0.3 ~ 0.18
