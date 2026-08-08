@@ -1861,7 +1861,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   lookahead_heading_error_before_ = lookahead_heading_error_used;
   
   double steer_heading_error_comp_lookahead = compute_steer_heading_comp(
-    max_kappa, lookahead_heading_error, pnc::TruckStateProvider::speed());
+    max_kappa, lookahead_heading_error_used, pnc::TruckStateProvider::speed());
   steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
     -heading_comp_limit_rad, heading_comp_limit_rad);
   const double steer_heading_error_lookahead =
@@ -1873,6 +1873,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lookahead_heading_error_raw"] = lookahead_heading_error_raw;
     (*nv_ptr_)["lookahead_heading_error_diff"] = lookahead_heading_error_diff;
     (*nv_ptr_)["lookahead_heading_error"] = lookahead_heading_error;
+    (*nv_ptr_)["lookahead_heading_error_used"] = lookahead_heading_error_used;
     (*nv_ptr_)["diff_heading_error_lookahead"] = diff_heading_error_lookahead;
 
     (*nv_ptr_)["heading_comp_blend_weight"] = heading_comp_blend_weight_;
@@ -1886,6 +1887,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "lookahead_heading_error_raw: " << lookahead_heading_error_raw;
   ADEBUG << "lookahead_heading_error_diff: " << lookahead_heading_error_diff;
   ADEBUG << "lookahead_heading_error: " << lookahead_heading_error;
+  ADEBUG << "lookahead_heading_error_used: " << lookahead_heading_error_used;
   ADEBUG << "diff_heading_error_lookahead: " << diff_heading_error_lookahead;
 
   ADEBUG << "steer_heading_error_comp_lookahead: " << steer_heading_error_comp_lookahead * kRadToSteerDeg;
