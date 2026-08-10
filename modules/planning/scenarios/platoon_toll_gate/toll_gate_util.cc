@@ -107,10 +107,10 @@ TollGateContext BuildTollGateContext(
                         planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP;
 
   const pnc::TollGate& toll_gate_status = frame->GetTollGateStatus();
-  context.barrier_raised = toll_gate_status.barrier_arm_visible() == 1 &&
-                           toll_gate_status.barrier_arm_raised() == 1;
-  // 只有明确检测到抬杆才算抬起，杆不可见时按落杆处理
-  context.barrier_lowered = !context.barrier_raised;
+  // 只有杆可见且检测为落下才算落杆，杆不可见时按抬起处理
+  context.barrier_lowered = toll_gate_status.barrier_arm_visible() == 1 &&
+                            toll_gate_status.barrier_arm_raised() == 0;
+  context.barrier_raised = !context.barrier_lowered;
 
   context.stop_line_offset = context.is_etc ? config.etc_stop_line_offset()
                                             : config.non_etc_stop_line_offset();
