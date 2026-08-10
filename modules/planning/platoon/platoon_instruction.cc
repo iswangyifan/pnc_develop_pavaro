@@ -179,6 +179,22 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
     command_.set_toll_gate_control_req(planning::PlatoonCommand::TOLL_GATE_CONTROL_NONE);
   }
 
+  if (platoon_state.platoon_toll_station_mode_set() == pnc::PlatoonState::MODE_NULL) {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_NULL);
+  } else if (platoon_state.platoon_toll_station_mode_set() == pnc::PlatoonState::MODE_MANUAL) {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_MANUAL);
+  } else if (platoon_state.platoon_toll_station_mode_set() == pnc::PlatoonState::MODE_CARD) {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_CARD);
+  } else if (platoon_state.platoon_toll_station_mode_set() == pnc::PlatoonState::MODE_ETC) {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_ETC);
+  } else if (platoon_state.platoon_toll_station_mode_set() == pnc::PlatoonState::MODE_NO) {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_NO);
+  } else if (platoon_state.platoon_toll_station_mode_set() == pnc::PlatoonState::MODE_UNKNOWN) {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_UNKNOWN);
+  } else {
+    command_.set_platoon_toll_station_mode_set(planning::PlatoonCommand::MODE_NULL);
+  }
+
   if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_NULL) {
     command_.set_platoon_epb_mode_req(planning::PlatoonCommand::EPB_NULL);
   } else if (platoon_state.platoon_epb_mode_req() == pnc::PlatoonState::EPB_PARKING) {

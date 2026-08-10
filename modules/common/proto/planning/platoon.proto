@@ -53,6 +53,15 @@ message PlatoonCommand {
     EPB_RESERVED = 3;
   };
 
+  enum PlatoonTollStationModeSet {
+    MODE_NULL = 0;
+    MODE_MANUAL = 1;
+    MODE_CARD = 2;
+    MODE_ETC = 3;
+    MODE_NO = 4;
+    MODE_UNKNOWN = 5;
+  };
+
   optional string ego_vehicle_id = 1;
 
   // ego vechicle's position in platoon, 0: leader; -1: free vechicle; 1: 1st follower...
@@ -75,10 +84,11 @@ message PlatoonCommand {
   optional bool wiper_valid = 13;
   optional pnc.HornType horn = 14;
   optional TollGateControlReq toll_gate_control_req = 15;
+  optional PlatoonTollStationModeSet platoon_toll_station_mode_set = 16;
 
-  optional bool manual_emergency_brake = 16;
+  optional bool manual_emergency_brake = 17;
 
-  optional PlatoonEpbMode platoon_epb_mode_req = 17; 
+  optional PlatoonEpbMode platoon_epb_mode_req = 18; 
 
   // optional double overtaking_allowed = 7;
   
