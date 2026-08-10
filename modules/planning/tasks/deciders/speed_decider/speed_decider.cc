@@ -112,7 +112,7 @@ bool SpeedDecider::Process(
 
   // platoon information
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
-    auto command = PlatoonInstruction::Instance()->command();
+    const auto& command = PlatoonInstruction::Instance()->command();
     ADEBUG << "target_speed, s0, thw: " << command.target_speed()
           << ", " << command.min_safe_following_distance()
           << ", " << command.time_headway();

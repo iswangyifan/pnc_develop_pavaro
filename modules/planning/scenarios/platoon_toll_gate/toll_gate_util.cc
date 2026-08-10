@@ -106,7 +106,7 @@ TollGateContext BuildTollGateContext(
   context.force_creep = command.toll_gate_control_req() ==
                         planning::PlatoonCommand::TOLL_GATE_CONTROL_CREEP;
 
-  const pnc::TollGate toll_gate_status = frame->GetTollGateStatus();
+  const pnc::TollGate& toll_gate_status = frame->GetTollGateStatus();
   context.barrier_raised = toll_gate_status.barrier_arm_visible() == 1 &&
                            toll_gate_status.barrier_arm_raised() == 1;
   // 只有明确检测到抬杆才算抬起，杆不可见时按落杆处理

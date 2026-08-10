@@ -410,7 +410,7 @@ void PlatoonInstruction::CleanupExpired(double now) {
   // }
 }
 
-const PlatoonCommand PlatoonInstruction::command() const {
+const PlatoonCommand& PlatoonInstruction::command() const {
   return command_;
 }
 

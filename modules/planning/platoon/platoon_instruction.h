@@ -21,7 +21,7 @@ class PlatoonInstruction {
 
   void UpdateHornRequest(Frame* const frame, const PlanningStatus& planning_status);
 
-  const PlatoonCommand command() const;
+  const PlatoonCommand& command() const;
 
   const bool is_valid() const;
 
