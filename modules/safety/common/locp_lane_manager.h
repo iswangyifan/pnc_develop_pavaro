@@ -236,12 +236,6 @@ class LocpLaneManager {
                                           double lane_width_m,
                                           bool all_centerlines_far);
 
-  // ---- Occupancy Grid helpers ----
-  // Evaluate a lane marking's lateral y at x=0; update best boundary if closer to ego.
-  void EvaluateLeftCandidate(const LaneMarkingInfo& marking, bool is_edge,
-                              double* best_left, bool* from_edge) const;
-  void EvaluateRightCandidate(const LaneMarkingInfo& marking, bool is_edge,
-                               double* best_right, bool* from_edge) const;
 
   // Configuration and runtime state
   SafetyConfig config_;

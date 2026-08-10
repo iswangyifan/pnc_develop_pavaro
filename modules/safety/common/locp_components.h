@@ -241,6 +241,7 @@ struct OccupancyGrid {
   // Source of boundaries
   bool from_lane_lines = false;      // true = from lane lines, false = from funnel
   bool from_funnel = false;          // true = fallback from lead vehicle trail
+  bool has_virtual_lane = false;     // true = one or more lane boundaries are virtualized
 
   // 6 个窗格
   std::vector<OccupancyGridCell> cells;

@@ -6,6 +6,7 @@
 #define SAFETY_LOCP_CONTROLLER_H_
 
 #include <cstdint>
+#include <set>
 
 #include "common/cascade_pid.h"
 #include "common/local_view.h"
@@ -241,6 +242,15 @@ class LocpController {
   double occ_filter_left_y_ = 10.0;
   double occ_filter_right_y_ = -10.0;
 
+  // Intrusion filter: filter out obstacles whose lateral overlap with ego
+  // exceeds the threshold (large overlap → AEB/AES domain, not LOCP).
+  // When TTC filter is enabled, predicted positions at TTC time are also
+  // checked against the same threshold.
+  bool intrusion_filter_enabled_ = true;
+  double intrusion_threshold_m_ = 0.5;
+  bool intrusion_filter_ttc_enabled_ = true;
+  double intrusion_ttc_max_sec_ = 3.0;
+
   // ---- Phase 1: Occupancy Grid ----
   // Occupancy grid (3 strips × 2 segments = 6 cells) for evasion safety check.
   OccupancyGrid grid_;
@@ -286,6 +296,10 @@ class LocpController {
 
   // Lookup table for desired lateral offset vs speed.
   LookupTable1D desired_d_lut_;
+
+  // IDs of obstacles merged from LTCP front targets (indices 8-11).
+  // These bypass the OCC road filter since LTCP already selected them.
+  std::set<int> ltcp_merged_ids_;
 };
 
 }  // namespace safety
