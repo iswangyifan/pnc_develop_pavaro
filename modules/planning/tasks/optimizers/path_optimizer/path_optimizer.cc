@@ -64,6 +64,7 @@ void PathOptimizer::Reset() {
 bool PathOptimizer::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info, Frame* const frame) {
   Task::Process(reference_line_info, frame);
+  stitching_frenet_l_hit_ = false;
 
   if (!config_.path_optimizer_config().enabled()) {
     AERROR << "Skip PathOptimizer according config.";
@@ -90,12 +91,29 @@ bool PathOptimizer::OptimizeMultiThread() {
       reference_line_info_->planning_start_point().path_point();
 
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
-  
+
   const double current_speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
   double init_speed = reference_line_info_->planning_start_point().v();
   double cruise_speed = reference_line_info_->cruise_speed();
-  
+
   const auto& reference_line = reference_line_info_->reference_line();
+  double stitching_frenet_l = 0.0;
+  const bool has_stitching_frenet_l =
+      QueryStitchingFrenetL(reference_line, &stitching_frenet_l);
+  stitching_frenet_l_hit_ = has_stitching_frenet_l;
+  const pnc::FrenetFramePoint current_init_frenet_point =
+      CalculateInitFrenetPoint(planning_start_point, reference_line);
+  TargetLaneConvergenceDecider::Input target_lane_input;
+  target_lane_input.current_reference_line_id = reference_line.id();
+  target_lane_input.has_stitching_frenet_l = has_stitching_frenet_l;
+  target_lane_input.stitching_frenet_l = stitching_frenet_l;
+  target_lane_input.projected_l = current_init_frenet_point.l();
+  target_lane_input.theta_error =
+      current_init_frenet_point.tractor_heading_error();
+  target_lane_input.kappa = current_init_frenet_point.kappa();
+  target_lane_input.speed = current_speed;
+  target_lane_convergence_result_ =
+      target_lane_convergence_decider_.Update(target_lane_input);
   UpdateReferenceLineSwitchProtection(
       planning_start_point, reference_line, current_speed);
 
@@ -122,7 +140,11 @@ bool PathOptimizer::OptimizeMultiThread() {
     optimizer.set_lane_cruise_to_lead_follow_switch_protection_active(
         lane_cruise_to_lead_follow_switch_protection_active_);
     optimizer.set_internal(internal_);
+    optimizer.set_target_lane_convergence_result(
+        target_lane_convergence_result_);
     optimizer.set_is_replan(frame_->is_replan(), reference_line.id());
+    optimizer.set_stitching_frenet_l(
+        has_stitching_frenet_l, stitching_frenet_l);
 
     if (internal_->planning_status().has_path_point_to_pass_through()) {
       auto& target = internal_->planning_status().path_point_to_pass_through();
@@ -195,6 +217,23 @@ bool PathOptimizer::OptimizeSequence() {
   const auto& lane_change_status = internal_->planning_status().lane_change_status();
   const double current_speed = std::fmax(1.0, pnc::TruckStateProvider::speed());
   const auto& reference_line = reference_line_info_->reference_line();
+  double stitching_frenet_l = 0.0;
+  const bool has_stitching_frenet_l =
+      QueryStitchingFrenetL(reference_line, &stitching_frenet_l);
+  stitching_frenet_l_hit_ = has_stitching_frenet_l;
+  const pnc::FrenetFramePoint current_init_frenet_point =
+      CalculateInitFrenetPoint(planning_start_point, reference_line);
+  TargetLaneConvergenceDecider::Input target_lane_input;
+  target_lane_input.current_reference_line_id = reference_line.id();
+  target_lane_input.has_stitching_frenet_l = has_stitching_frenet_l;
+  target_lane_input.stitching_frenet_l = stitching_frenet_l;
+  target_lane_input.projected_l = current_init_frenet_point.l();
+  target_lane_input.theta_error =
+      current_init_frenet_point.tractor_heading_error();
+  target_lane_input.kappa = current_init_frenet_point.kappa();
+  target_lane_input.speed = current_speed;
+  target_lane_convergence_result_ =
+      target_lane_convergence_decider_.Update(target_lane_input);
   UpdateReferenceLineSwitchProtection(
       planning_start_point, reference_line, current_speed);
 
@@ -214,8 +253,12 @@ bool PathOptimizer::OptimizeSequence() {
   truck_model_optimizer_.set_lane_cruise_to_lead_follow_switch_protection_active(
       lane_cruise_to_lead_follow_switch_protection_active_);
   truck_model_optimizer_.set_internal(internal_);
+  truck_model_optimizer_.set_target_lane_convergence_result(
+      target_lane_convergence_result_);
   truck_model_optimizer_.set_is_replan(
       frame_->is_replan(), reference_line_info_->reference_line().id());
+  truck_model_optimizer_.set_stitching_frenet_l(
+      has_stitching_frenet_l, stitching_frenet_l);
   
   const std::vector<PathBoundary>& path_boundarys = reference_line_info_->path_boundary();
   bool status = false;
@@ -281,6 +324,28 @@ pnc::FrenetFramePoint PathOptimizer::CalculateInitFrenetPoint(
           planning_start_point.theta() - reference_point.theta()));
   init_frenet_point.set_kappa(planning_start_point.kappa());
   return init_frenet_point;
+}
+
+bool PathOptimizer::QueryStitchingFrenetL(
+    const ReferenceLine& reference_line, double* const l) const {
+  if (l == nullptr || frame_->is_replan()) {
+    return false;
+  }
+
+  const auto& planning_start_point = reference_line_info_->planning_start_point();
+  const double absolute_time = frame_->planning_start_time() +
+      planning_start_point.relative_time();
+  const bool hit = internal_->stitching_frenet_l_history().Query(
+      reference_line.id(), absolute_time, l);
+  if (hit) {
+    ADEBUG << "Use stitching Frenet l. reference_line_id="
+           << reference_line.id() << ", absolute_time=" << absolute_time
+           << ", l=" << *l;
+  } else {
+    ADEBUG << "Stitching Frenet l miss. reference_line_id="
+           << reference_line.id() << ", absolute_time=" << absolute_time;
+  }
+  return hit;
 }
 
 bool PathOptimizer::IsReferenceLineSwitchProtectionActive() {
@@ -545,6 +610,11 @@ void PathOptimizer::WriteOcpDebugSnapshot(pnc::Debug* debug_info) const {
   (*numeric_values)["ocp.cm"] = snapshot.constraint_mode;
   (*numeric_values)["ocp.rtc"] = snapshot.lane_change_right_turn ? 1.0 : 0.0;
   (*numeric_values)["ocp.rti"] = snapshot.right_turn_index;
+  (*numeric_values)["ocp.tlcm"] = snapshot.target_lane_convergence_mode;
+  (*numeric_values)["ocp.tlcl"] = snapshot.target_lane_convergence_l;
+  (*numeric_values)["ocp.tlct"] = snapshot.target_lane_convergence_theta;
+  (*numeric_values)["ocp.tlck"] = snapshot.target_lane_convergence_kappa;
+  (*numeric_values)["ocp.tlctlc"] = snapshot.target_lane_convergence_tlc;
 }
 
 void PathOptimizer::DrawSLDebugInfo() {
@@ -593,6 +663,15 @@ void PathOptimizer::DrawSLDebugInfo() {
   if (switch_protection_active_ ||
       lane_cruise_to_lead_follow_switch_protection_active_) {
     ocp_label += "_switch";
+  }
+  if (ocp_debug_snapshot_.valid &&
+      ocp_debug_snapshot_.target_lane_convergence_mode ==
+          static_cast<int>(
+              TargetLaneConvergenceMode::RAPID_CONVERGENCE_MODE)) {
+    ocp_label += "_rapid";
+  }
+  if (stitching_frenet_l_hit_) {
+    ocp_label += "_stitched";
   }
   line_l->set_label(ocp_label);
   (*line_l->mutable_properties())["color"] = "k";
