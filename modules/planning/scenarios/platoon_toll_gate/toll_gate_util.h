@@ -23,8 +23,8 @@ constexpr double kPassStopLineBuffer = 1.0;
 // 当前帧的收费站通行上下文
 struct TollGateContext {
   bool is_etc = false;            // 收费模式为 ETC
-  bool barrier_lowered = false;   // 收费杆落下，杆不可见时按落杆处理
-  bool barrier_raised = false;    // 明确检测到收费杆抬起
+  bool barrier_lowered = false;   // 明确检测到收费杆可见且落下
+  bool barrier_raised = false;    // 收费杆抬起，杆不可见时按抬起处理
   bool force_creep = false;       // 头车下发缓行指令，强制放行
   double ego_speed = 0.0;         // 自车车速
   double ego_front_edge_s = 0.0;  // 车头前端在参考线上的 s
