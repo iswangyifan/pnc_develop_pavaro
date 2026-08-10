@@ -589,6 +589,18 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
 
+
+  // zjc@20260804 Add lateral error PID compensation
+  lat_err_pid_conf_.set_integrator_enable(true);
+  lat_err_pid_conf_.set_integrator_saturation_level(0.1);
+  lat_err_pid_conf_.set_output_saturation_level(0.1);
+  lat_err_pid_conf_.set_integral_decay(0.99);
+  lat_err_pid_conf_.set_kp(0.1);
+  lat_err_pid_conf_.set_ki(0.005);
+  lat_err_pid_conf_.set_kd(0.0);
+  lat_err_pid_controller_.Init(lat_err_pid_conf_);
+  lat_err_pid_comp_limit_deg_ = 10.0;
+
   std::vector<double> den(3, 0.0);
   std::vector<double> num(3, 0.0);
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
@@ -705,6 +717,9 @@ void LatController::Reset() {
 
   // Keep mode memory across controller reset.
   // Runtime mode switch is handled exclusively by UpdateMpcModeBlendWeight().
+  // zjc@20260804 Add lateral error PID compensation
+  lat_err_pid_controller_.Reset();
+  lat_err_pid_comp_limit_deg_ = 10.0;
 }
 
 void LatController::loadTruckParameter() {
@@ -1056,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260807.184555;
+    (*nv_ptr_)["lat_controller_version"] = 20260810.093955;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1938,6 +1953,79 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   feedforward_factor_ = pnc::Clamp(feedforward_factor_, 0.0, 0.4);
   prev_use_feedforward_flag_ = use_feedforward_flag;
 
+
+  // ==================================    横向误差补偿项    ==================================
+  // zjc@20260804 Add lateral error PID compensation
+  double lat_err_matched = pnc::Clamp(debug->mpc_l_error(), -0.3, 0.3);
+  double vehicle_speed = pnc::TruckStateProvider::speed();
+
+  // 根据车速动态调整P参数
+  double lat_err_pid_kp = 0.1;
+  if (vehicle_speed > 10.0 / 3.6 && vehicle_speed <= 15.0 / 3.6) {
+    lat_err_pid_kp = 0.1 + 0.08 * (vehicle_speed * 3.6 - 10.0);
+  } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 34.0 / 3.6) {
+    lat_err_pid_kp = 8.0 * exp(-0.5 * (vehicle_speed + 5.0 / 3.6));
+  } else if (vehicle_speed > 34.0 / 3.6) {
+    lat_err_pid_kp = 0.035;
+  }
+  lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.03, 0.5);
+  lat_err_pid_controller_.SetP(lat_err_pid_kp);
+
+  // 积分冻结条件：低速 / 大横向误差 / 大曲率弯道
+  const bool hold_integral = (vehicle_speed < 0.9) ||
+                             (std::abs(debug->mpc_l_error()) > 0.2) ||
+                             (std::abs(matched_kappa) > 1.0 / 30.0);
+  lat_err_pid_controller_.SetIntegratorHold(hold_integral);
+  double lat_err_pid_out = 0.0 - lat_err_pid_controller_.Control(
+    lat_err_matched, FLAGS_control_period);
+  
+  auto get_target_steer_limit = [&](double kappa, double max_kappa_first, 
+                                    double lat_err, double velocity) -> double {
+    if (velocity < 0.0) velocity = 0.0;
+    if (velocity > 60.0 / 3.6) {
+      return 5.0;
+    } else if (velocity > 40.0 / 3.6) {
+      return 10.0;
+    } else if (velocity > 25.0 / 3.6) {
+      return 25.0;
+    } else {
+      if (velocity < 8.0 / 3.6 && std::abs(lat_err) < 0.1 &&
+          std::abs(kappa) < 1.0 / 500.0) {
+        return 5.0;
+      } else if ((lat_err > 0.1 && max_kappa_first < -1.0 / 30.0) || 
+                (lat_err < -0.1 && max_kappa_first > 1.0 / 30.0)) {
+        return 120.0;
+      } else {
+        return 50.0;
+      }
+    }
+  };
+  double target_steer_limit = get_target_steer_limit(matched_kappa, max_kappa_first, 
+                                                     debug->mpc_l_error(), vehicle_speed);
+  // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
+  const double smooth_alpha = 0.08;
+  lat_err_pid_comp_limit_deg_ += smooth_alpha * (target_steer_limit - lat_err_pid_comp_limit_deg_);
+  lat_err_pid_comp_limit_deg_ = pnc::Clamp(lat_err_pid_comp_limit_deg_, 3.0, 150.0);
+
+  double lat_err_pid_comp = pnc::Clamp(lat_err_pid_out, 
+                                        -lat_err_pid_comp_limit_deg_ / kRadToSteerDeg, 
+                                        lat_err_pid_comp_limit_deg_ / kRadToSteerDeg);
+
+  AINFO << "lat_err_pid_kp: " << lat_err_pid_kp;
+  AINFO << "lat_err_pid_hold_integral: " << hold_integral;
+  AINFO << "lat_err_pid_comp_target_limit: " << target_steer_limit;
+  AINFO << "lat_err_pid_comp_bound: " << lat_err_pid_comp_limit_deg_;
+  AINFO << "lat_err_pid_out_raw: " << lat_err_pid_out * kRadToSteerDeg;
+  AINFO << "lat_err_pid_comp_used: " << lat_err_pid_comp * kRadToSteerDeg;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lat_err_pid_kp"] = lat_err_pid_kp;
+    (*nv_ptr_)["lat_err_pid_hold_integral"] = hold_integral;
+    (*nv_ptr_)["lat_err_pid_comp_target_limit"] = target_steer_limit;
+    (*nv_ptr_)["lat_err_pid_comp_bound"] = lat_err_pid_comp_limit_deg_;
+    (*nv_ptr_)["lat_err_pid_out_raw"] = lat_err_pid_out * kRadToSteerDeg;
+    (*nv_ptr_)["lat_err_pid_comp_used"] = lat_err_pid_comp * kRadToSteerDeg;
+  }
+
     // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
   if (fabs(control_cmd[0]) <= dead_threshold) {
@@ -1974,7 +2062,19 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_angle_sum_lookahead"] = steer_angle_raw_lookahead * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_sum_lookahead_old_diff"] = 
       (steer_angle_raw_lookahead - steer_angle_raw) * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_old_plus_lat_pid"] = 
+      (steer_angle_raw + lat_err_pid_comp) * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_lookahead_plus_lat_pid"] = 
+      (steer_angle_raw_lookahead + lat_err_pid_comp) * kRadToSteerDeg;
   }
+
+  steer_angle_raw += lat_err_pid_comp;
+  steer_angle_raw_lookahead += lat_err_pid_comp;
+  AINFO << "steer_angle_sum_old_plus_lat_pid: " << 
+    steer_angle_raw * kRadToSteerDeg;
+  AINFO << "steer_angle_sum_lookahead_plus_lat_pid: " << 
+    steer_angle_raw_lookahead * kRadToSteerDeg;
+
   AINFO << "steer_angle_e2_ss: " << steer_angle_e2_ss * kRadToSteerDeg;
   AINFO << "old_steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
   AINFO << "steer_feedforward_raw: " << steer_feedforward * kRadToSteerDeg;
@@ -2006,6 +2106,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_feedforward"] = steer_feedforward * kRadToSteerDeg;
     (*nv_ptr_)["steer_feedforward_used"] = steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
   }
+
+  // Switch to heading error compensation with lookahead
   double steer_angle_raw_filter = 0.0;
   if (config_.enable_steer_adaptive_filter()) {
     const double steer_filter_tau =
