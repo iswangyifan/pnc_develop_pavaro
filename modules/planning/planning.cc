@@ -4,6 +4,7 @@
 
 #include "planning.h"
 
+#include <cmath>
 #include <iostream>
 #include <queue>
 
@@ -488,6 +489,16 @@ bool Planning::Plan(
   if (status == Pattern::Status::UNKNOWN) {
     AERROR << "Pattern Process ERROR!";
     return false;
+  }
+  auto* const history = internal_->mutable_stitching_frenet_l_history();
+  const auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
+  if (best_reference_line_info == nullptr) {
+    history->Clear();
+  } else {
+    history->UpdateFromTrajectory(
+        best_reference_line_info->reference_line().id(), timestamp,
+        best_reference_line_info->trajectory(),
+        best_reference_line_info->path_data());
   }
   // auto best_reference_line_info = frame_->FindDriveReferenceLineInfo();
   // if (!best_reference_line_info) {
