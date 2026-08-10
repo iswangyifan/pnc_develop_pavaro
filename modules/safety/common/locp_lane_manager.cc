@@ -358,7 +358,7 @@ void LocpLaneManager::UpdateLaneLines(const LocalView& local_view) {
     edge->from_curve = false;
 
     // Compute c0 = lateral position at ego (x=0) from discrete points.
-    // This is required by occ road filter and EvaluateLeftCandidate/EvaluateRightCandidate.
+    // This is required by occ road filter.
     double c0 = 0.0;
     GetMarkingLateralAtX(*edge, 0.0, &c0);
     edge->c0 = c0;
@@ -1048,65 +1048,71 @@ void LocpLaneManager::ComputeTrajectoryBoundsFromEgoLane(
 // Phase 1: Occupancy Grid — 可行驶边界 + 6 窗格构建
 // =============================================================================
 
-void LocpLaneManager::EvaluateLeftCandidate(const LaneMarkingInfo& marking,
-                                              bool is_edge,
-                                              double* best_left,
-                                              bool* from_edge) const {
-  if (!marking.valid) return;
-  // Use c0 at x=0 to evaluate lateral position.
-  // Also check the polynomial range_start to ensure the marking is near ego.
-  double y = marking.c0;
-  if (y > 0.0 && y < *best_left) {
-    *best_left = y;
-    *from_edge = is_edge;
-  }
-}
-
-void LocpLaneManager::EvaluateRightCandidate(const LaneMarkingInfo& marking,
-                                               bool is_edge,
-                                               double* best_right,
-                                               bool* from_edge) const {
-  if (!marking.valid) return;
-  double y = marking.c0;
-  if (y < 0.0 && y > *best_right) {
-    *best_right = y;
-    *from_edge = is_edge;
-  }
-}
 
 void LocpLaneManager::ComputeDrivableCorridor() {
   const auto& ll = lane_lines_;
+  constexpr double kDefaultLaneWidth = 3.5;
 
   double best_left = kRoiLatHalf;
   double best_right = -kRoiLatHalf;
-  bool left_from_edge = false;
-  bool right_from_edge = false;
+  bool has_virtual_left = false;
+  bool has_virtual_right = false;
 
-  // ---- Left boundary: pick the outermost (largest y) ----
-  // Priority: left_left > left_edge > left (fallback to current lane line)
-  if (ll.left_left.valid && ll.left_left.c0 > 0.0) {
-    best_left = ll.left_left.c0;            // 1st: adjacent left lane's left line
-  } else if (ll.left_edge.valid && ll.left_edge.c0 > 0.0) {
-    best_left = ll.left_edge.c0;            // 2nd: road edge / curb
-    left_from_edge = true;
-  } else if (ll.left.valid && ll.left.c0 > 0.0) {
-    best_left = ll.left.c0;                 // 3rd: current lane left line (fallback)
+  // ---- Step 1: Determine effective ego lane boundaries ----
+  // Virtualize missing lane lines from the available side so the grid
+  // always has a full lane's width to work with.
+  double ego_left = kRoiLatHalf;
+  double ego_right = -kRoiLatHalf;
+
+  if (ll.left.valid && ll.left.c0 > 0.0) {
+    ego_left = ll.left.c0;
+  }
+  if (ll.right.valid && ll.right.c0 < 0.0) {
+    ego_right = ll.right.c0;
   }
 
-  // ---- Right boundary: pick the outermost (smallest y) ----
-  // Priority: right_right > right_edge > right (fallback to current lane line)
-  if (ll.right_right.valid && ll.right_right.c0 < 0.0) {
-    best_right = ll.right_right.c0;         // 1st: adjacent right lane's right line
-  } else if (ll.right_edge.valid && ll.right_edge.c0 < 0.0) {
-    best_right = ll.right_edge.c0;          // 2nd: road edge / curb
-    right_from_edge = true;
-  } else if (ll.right.valid && ll.right.c0 < 0.0) {
-    best_right = ll.right.c0;               // 3rd: current lane right line (fallback)
+  const bool left_lane_exists = (ego_left < kRoiLatHalf);
+  const bool right_lane_exists = (ego_right > -kRoiLatHalf);
+
+  if (left_lane_exists && !right_lane_exists) {
+    // Only left lane exists → virtualize right lane
+    ego_right = ego_left - kDefaultLaneWidth;
+    has_virtual_right = true;
+  } else if (!left_lane_exists && right_lane_exists) {
+    // Only right lane exists → virtualize left lane
+    ego_left = ego_right + kDefaultLaneWidth;
+    has_virtual_left = true;
+  }
+  // If neither exists, both stay at ROI defaults → grid will be invalid,
+  // and ComputeFunnelCorridor will be used as fallback.
+
+  // ---- Step 2: Determine grid boundaries (outermost lane lines) ----
+  // Grid boundaries now use adjacent lane lines (or virtualized ones)
+  // instead of physical CURB/edge, so external targets like oncoming
+  // vehicles can be seen in the occupancy grid.
+  //
+  // Left grid boundary: prefer left_left, else virtualize from ego_left.
+  if (ll.left_left.valid && ll.left_left.c0 > 0.0 && ll.left_left.c0 > ego_left) {
+    best_left = ll.left_left.c0;
+  } else if (ego_left < kRoiLatHalf) {
+    best_left = ego_left + kDefaultLaneWidth;
+    has_virtual_left = true;
   }
 
-  // Current lane boundaries (fall back to outer boundaries if invalid)
-  double ego_left = ll.left.valid ? ll.left.c0 : best_left;
-  double ego_right = ll.right.valid ? ll.right.c0 : best_right;
+  // Right grid boundary: prefer right_right, else virtualize from ego_right.
+  if (ll.right_right.valid && ll.right_right.c0 < 0.0 && ll.right_right.c0 < ego_right) {
+    best_right = ll.right_right.c0;
+  } else if (ego_right > -kRoiLatHalf) {
+    best_right = ego_right - kDefaultLaneWidth;
+    has_virtual_right = true;
+  }
+
+  // ---- Step 3: Validate grid ----
+  // CURB/edge is intentionally NOT used as grid boundary here.
+  // When no lane info exists at all, grid stays invalid and the
+  // caller (locp_controller) falls back to ComputeFunnelCorridor.
+  // CURB suppression is handled independently by CheckLocpEnable
+  // via trajectory_bounds() (calculated in UpdateRoadBoundaryOnly).
 
   // Sanity: ensure left > right
   if (ego_left <= ego_right) {
@@ -1116,20 +1122,28 @@ void LocpLaneManager::ComputeDrivableCorridor() {
     ego_left = kRoiLatHalf;
     ego_right = -kRoiLatHalf;
   }
+  if (best_left <= best_right) {
+    AWARN << "LocpLaneManager::ComputeDrivableCorridor: "
+          << "best_left=" << best_left << " <= best_right=" << best_right
+          << ", using ROI defaults";
+    best_left = kRoiLatHalf;
+    best_right = -kRoiLatHalf;
+  }
 
   grid_.left_boundary_m = best_left;
   grid_.right_boundary_m = best_right;
   grid_.left_lane_boundary_m = ego_left;
   grid_.right_lane_boundary_m = ego_right;
   grid_.valid = (best_left < kRoiLatHalf) || (best_right > -kRoiLatHalf);
+  grid_.has_virtual_lane = has_virtual_left || has_virtual_right;
 
   AINFO << "LocpLaneManager::ComputeDrivableCorridor: "
         << "left_boundary=" << grid_.left_boundary_m
         << " left_lane=" << grid_.left_lane_boundary_m
         << " right_lane=" << grid_.right_lane_boundary_m
         << " right_boundary=" << grid_.right_boundary_m
-        << " left_from_edge=" << left_from_edge
-        << " right_from_edge=" << right_from_edge
+        << " virtual_left=" << has_virtual_left
+        << " virtual_right=" << has_virtual_right
         << " valid=" << grid_.valid;
 }
 
