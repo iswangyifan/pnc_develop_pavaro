@@ -93,9 +93,9 @@ locp_obstacle_prediction_horizon_sec: 2.0
 locp_obstacle_prediction_time_step_sec: 0.1
 locp_use_prediction_module_trajectory: true
 locp_pred_obs_ttc_max_sec: 3.0
-enable_locp_front_ltcp_trigger: false
+enable_locp_front_ltcp_trigger: true
 locp_front_ltcp_ttc_max_sec: 3.0
-enable_locp_occ_detection: true
+enable_locp_occ_detection: false
 
 # ---------- EaesConfig ----------
 kaes_main_tgt_big_width: 2.65
