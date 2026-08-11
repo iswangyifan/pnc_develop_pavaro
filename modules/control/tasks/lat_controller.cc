@@ -1071,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260810.093955;
+    (*nv_ptr_)["lat_controller_version"] = 20260811.160955;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1831,9 +1831,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // 是否使用航向角补偿
   // 换道、非智驾时，target_weight_2 = 0.0，不启用航向偏差修正，target_weight_2 趋于0
   double target_weight_2 = 1.0;
-  if (local_view.trajectory->lane_change_status().status() ==
-      deepway::planning::LaneChangeStatus::LANE_CHANGE || 
-    local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+  // zjc@20260810 改为换道时继续使用航向偏差修正，避免其突变影响
+  // if (local_view.trajectory->lane_change_status().status() ==
+  //     deepway::planning::LaneChangeStatus::LANE_CHANGE || 
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     target_weight_2 = 0.0;
   // } else {
   //   double target_weight_2 = 1.0;
@@ -1848,10 +1849,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // zjc@20260803 Add lookahead for heading error compensation
   if (std::abs(max_kappa_first) > 1.0 / 30.0 && 
       pnc::TruckStateProvider::speed() < 20.0 / 3.6) {
-    lookahead_time_ += 0.05;
+    lookahead_time_ += 0.001;
     lookahead_time_ = std::min(lookahead_time_, 0.4);
   } else {
-    lookahead_time_ -= 0.05;
+    lookahead_time_ -= 0.001;
     lookahead_time_ = std::max(lookahead_time_, 0.1);
   }
   lookahead_time_ = pnc::Clamp(lookahead_time_, 0.1, 0.4);
@@ -1866,12 +1867,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   
   double diff_heading_error_lookahead = 
     (lookahead_heading_error - lookahead_heading_error_before_) / FLAGS_control_period;
-  const double KDiffHeadingERROR = 15.0 / kRadToDeg;
+  const double KDiffHeadingERROR = 8.0 / kRadToDeg;
   double lookahead_heading_error_used = lookahead_heading_error;
   if (std::fabs(diff_heading_error_lookahead) >= KDiffHeadingERROR) {
     AERROR << "Abnormal lookahead heading error changes !!!";
     const double kAlpha = 0.05;
     lookahead_heading_error_used = kAlpha * lookahead_heading_error + (1 - kAlpha) * lookahead_heading_error_before_;
+  } else {
+    lookahead_heading_error_used = 0.5 * lookahead_heading_error + 0.5 * lookahead_heading_error_before_;
   }
   lookahead_heading_error_before_ = lookahead_heading_error_used;
   
@@ -1931,26 +1934,26 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     use_feedforward_flag = false;
   }
   if (use_feedforward_flag) {
-    if (feedforward_factor_ < 0.4) {
-      feedforward_factor_ += 0.02;
+    if (feedforward_factor_ < 0.2) {
+      feedforward_factor_ += 0.004;
     }
   } else if (prev_use_feedforward_flag_ && 
     ((mpc_xy_laterr > 0.02 && max_kappa_first < -1.0 / 30.0) || 
      (mpc_xy_laterr < -0.02 && max_kappa_first > 1.0 / 30.0))) {
     use_feedforward_flag = true;
-    if (feedforward_factor_ > 0.2) {
-      feedforward_factor_ -= 0.02;
-      feedforward_factor_ = std::max(feedforward_factor_, 0.2);
-    } else if (feedforward_factor_ < 0.2) {
-      feedforward_factor_ += 0.02;
-      feedforward_factor_ = std::min(feedforward_factor_, 0.2);
+    if (feedforward_factor_ > 0.1) {
+      feedforward_factor_ -= 0.002;
+      feedforward_factor_ = std::max(feedforward_factor_, 0.1);
+    } else if (feedforward_factor_ < 0.1) {
+      feedforward_factor_ += 0.002;
+      feedforward_factor_ = std::min(feedforward_factor_, 0.1);
     }
   } else {
     if (feedforward_factor_ > 0.0) {
-      feedforward_factor_ -= 0.02;
+      feedforward_factor_ -= 0.004;
     }
   }
-  feedforward_factor_ = pnc::Clamp(feedforward_factor_, 0.0, 0.4);
+  feedforward_factor_ = pnc::Clamp(feedforward_factor_, 0.0, 0.2);
   prev_use_feedforward_flag_ = use_feedforward_flag;
 
 
@@ -1962,13 +1965,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // 根据车速动态调整P参数
   double lat_err_pid_kp = 0.1;
   if (vehicle_speed > 10.0 / 3.6 && vehicle_speed <= 15.0 / 3.6) {
-    lat_err_pid_kp = 0.1 + 0.08 * (vehicle_speed * 3.6 - 10.0);
-  } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 34.0 / 3.6) {
-    lat_err_pid_kp = 8.0 * exp(-0.5 * (vehicle_speed + 5.0 / 3.6));
-  } else if (vehicle_speed > 34.0 / 3.6) {
-    lat_err_pid_kp = 0.035;
+    lat_err_pid_kp = 0.1 + 0.06 * (vehicle_speed * 3.6 - 10.0);
+  } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 25.0 / 3.6) {
+    lat_err_pid_kp = 0.4 - 0.035 * (vehicle_speed * 3.6 - 15.0);
+  } else if (vehicle_speed > 25.0 / 3.6) {
+    lat_err_pid_kp = 0.05;
   }
-  lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.03, 0.5);
+  lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.05, 0.4);
   lat_err_pid_controller_.SetP(lat_err_pid_kp);
 
   // 积分冻结条件：低速 / 大横向误差 / 大曲率弯道
@@ -1994,7 +1997,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
         return 5.0;
       } else if ((lat_err > 0.1 && max_kappa_first < -1.0 / 30.0) || 
                 (lat_err < -0.1 && max_kappa_first > 1.0 / 30.0)) {
-        return 120.0;
+        return 100.0;
       } else {
         return 50.0;
       }
@@ -2557,11 +2560,13 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   }
   double diff_heading_error = 
     (heading_error - heading_error_before_) / FLAGS_control_period;
-  const double KDiffHeadingERROR = 15.0 / kRadToDeg;
+  const double KDiffHeadingERROR = 8.0 / kRadToDeg;
   if (std::fabs(diff_heading_error) >= KDiffHeadingERROR) {
     AERROR << "Abnormal heading error changes !!!";
     const double kAlpha = 0.05;
     heading_error = kAlpha * heading_error + (1 - kAlpha) * heading_error_before_;
+  } else {
+    heading_error = 0.5 * heading_error + 0.5 * heading_error_before_;
   }
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["diff_heading_error"] = diff_heading_error;
