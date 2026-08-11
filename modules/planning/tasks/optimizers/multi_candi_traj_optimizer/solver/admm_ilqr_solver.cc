@@ -115,7 +115,6 @@ bool AdmmIlqrSolver::Solve(
   // 碰撞多边形 + 每步安全半平面，按 X_ref 建一次，ADMM 内不再变动
   // （迭代中重新线性化会产生极限环）。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
-  constraints_.DebugPenetration(X_ref_, "X_ref ");
 
   int max_admm_iter = config_.admm_ilqr_solver_config().max_admm_iter();
   int max_ilqr_iter = config_.admm_ilqr_solver_config().max_ilqr_iter();
@@ -288,9 +287,6 @@ bool AdmmIlqrSolver::Solve(
             << " ms";
     }
   }
-
-  constraints_.DebugPenetration(X_, "X_out ");
-  constraints_.DebugPenetration(admm_data_.z_x, "z_x   ");
 
   // X_ 仍有穿透 = 约束没被 iLQR 吃下去。多边形已含安全余量，浅穿透仍有实际
   // 间隙，只在吃掉整条横向余量时才判该候选失败。

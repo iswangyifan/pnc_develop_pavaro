@@ -62,9 +62,6 @@ class ConstraintProjection {
   int infeasible_steps() const { return infeasible_steps_; }
   double worst_infeasibility() const { return worst_infeasibility_; }
 
-  // 逐障碍物打印 X 的穿透步数 / 首个穿透步 / 最深穿透，用于对比 X_ref 与 X_out。
-  void DebugPenetration(const std::vector<State>& X, const char* tag) const;
-
  private:
   // Per-step Minkowski collision polygons for every obstacle in
   // obstacle_ellipses_, using X_ref headings to orient the ego footprint.
@@ -163,13 +160,6 @@ class ConstraintProjection {
   std::vector<std::vector<HalfPlane>> step_half_planes_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
-
-  int CountPenetration(const std::vector<State>& X, double* max_depth) const;
-
-  // GetLateralBounds 取到的路宽来源，供绕行方向决策的日志定位口径问题。
-  mutable bool dbg_bound_from_lane_ = false;
-  mutable double dbg_bound_left_w_ = 0.0;
-  mutable double dbg_bound_right_w_ = 0.0;
 };
 
 }  // namespace planning

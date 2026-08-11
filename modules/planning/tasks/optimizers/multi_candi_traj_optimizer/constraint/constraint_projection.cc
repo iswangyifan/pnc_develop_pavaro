@@ -273,10 +273,6 @@ bool ConstraintProjection::GetLateralBounds(
     return false;
   }
 
-  dbg_bound_from_lane_ = from_lane_line;
-  dbg_bound_left_w_ = left_width;
-  dbg_bound_right_w_ = right_width;
-
   const double half_width = 0.5 * truck_config_.tractor_config().width();
   constexpr double kRoadBoundsLimitBuffer = 0.2;
   *max_l = left_width - half_width - kRoadBoundsLimitBuffer;
@@ -783,23 +779,11 @@ void ConstraintProjection::DetermineObstaclePassDirection(
   const bool left_feasible = need_l_left <= max_l;
   const bool right_feasible = need_l_right >= min_l;
 
-  const double dir_raw = direction;
   if (direction > 0.0 && !left_feasible) {
     direction = right_feasible ? -1.0 : 0.0;
   } else if (direction < 0.0 && !right_feasible) {
     direction = left_feasible ? 1.0 : 0.0;
   }
-
-  ADEBUG << "[ProjDbg/Dir] obst " << obs.obstacle_ptr->id()
-         << " raw=" << dir_raw << " final=" << direction
-         << (dir_raw != direction ? " CHANGED" : "")
-         << "  obs_l=[" << sl_boundary.start_l() << "," << sl_boundary.end_l()
-         << "] truck_w_half=" << truck_width_half
-         << "  bounds=[" << min_l << "," << max_l << "]"
-         << "  need_l=" << need_l_left << "/" << need_l_right
-         << "  feasible=" << left_feasible << "/" << right_feasible
-         << "  road_w=" << dbg_bound_left_w_ << "/" << dbg_bound_right_w_
-         << " from_lane=" << dbg_bound_from_lane_;
 
   // 两侧都绕不过去时写入 0：横向无解，交给纵向"跟在后面"的半平面处理。硬选一侧
   // 会把 z 推到路沿外，再被路沿约束拉回障碍物里，只会制造更深的穿透。
@@ -1067,12 +1051,11 @@ void ConstraintProjection::BuildCollisionPolygons(
   }
 }
 
-int ConstraintProjection::CountPenetration(const std::vector<State>& X,
-                                           double* const max_depth) const {
-  int n_in = 0;
-  *max_depth = 0.0;
+double ConstraintProjection::MaxPenetration(
+    const std::vector<State>& X) const {
+  double max_depth = 0.0;
   if (static_cast<int>(X.size()) != horizon_ + 1) {
-    return 0;
+    return max_depth;
   }
   for (const auto& obs : obstacle_ellipses_) {
     if (static_cast<int>(obs.collision_polys.size()) != horizon_ + 1) {
@@ -1081,67 +1064,16 @@ int ConstraintProjection::CountPenetration(const std::vector<State>& X,
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
     for (int i = 1; i <= horizon_; ++i) {
       const ConvexCollisionPoly& poly = obs.collision_polys[i];
-      const Position p = X[i].head<2>();
-      if (!poly.valid || !poly.Contains(p)) {
-        continue;
-      }
-      ++n_in;
-      *max_depth = std::max(*max_depth, -SignedDistance(poly, p));
-    }
-  }
-  return n_in;
-}
-
-double ConstraintProjection::MaxPenetration(
-    const std::vector<State>& X) const {
-  double max_depth = 0.0;
-  CountPenetration(X, &max_depth);
-  return max_depth;
-}
-
-void ConstraintProjection::DebugPenetration(const std::vector<State>& X,
-                                            const char* tag) const {
-  if (static_cast<int>(X.size()) != horizon_ + 1) {
-    return;
-  }
-  for (const auto& obs : obstacle_ellipses_) {
-    if (obs.obstacle_ptr == nullptr ||
-        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1) {
-      continue;
-    }
-    int n_in = 0;
-    int first_in = -1;
-    double max_depth = 0.0;
-    int constrained_steps = 0;
-    for (int i = 1; i <= horizon_; ++i) {
-      const ConvexCollisionPoly& poly = obs.collision_polys[i];
       if (!poly.valid) {
         continue;
       }
-      if (i < static_cast<int>(step_half_planes_.size()) &&
-          !step_half_planes_[i].empty()) {
-        ++constrained_steps;
-      }
       const double d = SignedDistance(poly, X[i].head<2>());
-      if (d >= 0.0) {
-        continue;
+      if (d < 0.0) {
+        max_depth = std::max(max_depth, -d);
       }
-      ++n_in;
-      if (first_in < 0) {
-        first_in = i;
-      }
-      max_depth = std::max(max_depth, -d);
     }
-    const auto dir_it = target_directions_.find(obs.obstacle_ptr->id());
-    ADEBUG << "[ProjDbg] " << tag << " obst " << obs.obstacle_ptr->id()
-           << " penetrate_steps=" << n_in << "/" << (horizon_ + 1)
-           << " first_step=" << first_in << " max_depth=" << max_depth
-           << "m  dir="
-           << (dir_it == target_directions_.end() ? 0.0 : dir_it->second)
-           << " hp_steps=" << constrained_steps
-           << " infeasible_steps=" << infeasible_steps_ << "/"
-           << worst_infeasibility_ << "m";
   }
+  return max_depth;
 }
 
 }  // namespace planning

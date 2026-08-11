@@ -249,15 +249,7 @@ message MultiCandiTrajOptimizerConfig {
   optional ConstraintConfig constraint_config = 7;
   optional IdmConfigs idm_configs = 8;
   optional PurePursuitConfigs pure_pursuit_configs = 9;
-
-  // 10/11 曾用于 calculate_initial_traj_by_path_speed_data 与 initial_traj_source，
-  // 不复用：两者都是 bool/enum，复用会让旧数据被静默解成新字段。
-  reserved 10, 11;
-
-  // 评价器是否也用 EUDM 前向仿真的障碍物轨迹。置 false 时约束层用 EUDM、评价层
-  // 用原始预测，防止"后车会让"这类乐观假设自我证明。约束层没有开关：候选是否带
-  // EUDM 推演由 EUDM 是否运行决定。
-  optional bool evaluator_use_eudm_prediction = 12 [default = true];
+  optional bool evaluator_use_eudm_prediction = 10 [default = true];
 }
 
 message TrajectoryWeights {
