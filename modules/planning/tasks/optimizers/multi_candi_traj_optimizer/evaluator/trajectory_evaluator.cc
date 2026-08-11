@@ -46,10 +46,6 @@ int TrajectoryEvaluator::Evaluate(
 
   double evaluate_start_time = pnc::Time::WallNowInSeconds();
 
-  // Filter obstacles: skip obstacles behind ego vehicle
-  std::vector<const Obstacle*> filtered_obstacles =
-      FilterObstacles(frame, obstacles);
-
   for (size_t i = 0; i < candidates->size(); ++i) {
     if (!CheckTrajectoryValid(candidates->at(i).states)) {
       ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
@@ -57,15 +53,26 @@ int TrajectoryEvaluator::Evaluate(
       continue;
     }
 
-    // if (CheckCollision(candidates->at(i).states, filtered_obstacles)) {
+    // 障碍物集合与预测来源都是 per-candidate 的：每个候选来自不同的 EUDM future，
+    // 各自带一套推演。关掉开关时退回原始预测，作为乐观推演的兜底基准。
+    const EudmScenario* scenario =
+        task_config_.evaluator_use_eudm_prediction()
+            ? candidates->at(i).eudm_scenario
+            : nullptr;
+    std::vector<const Obstacle*> filtered_obstacles =
+        FilterObstacles(frame, obstacles, scenario);
+
+    // if (CheckCollision(candidates->at(i).states, filtered_obstacles,
+    //                    scenario)) {
     //   ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
     //          << ") collision detected.";
     //   continue;
     // }
 
     double cost = EvaluateSingleTrajectory(frame, reference_line_info,
-                                           filtered_obstacles, last_best_lane_id,
-                                           target_speed, &candidates->at(i));
+                                           filtered_obstacles, scenario,
+                                           last_best_lane_id, target_speed,
+                                           &candidates->at(i));
 
     if (cost < min_cost) {
       min_cost = cost;
@@ -89,11 +96,12 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<const Obstacle*>& obstacles,
-    const std::string& last_best_lane_id, double target_speed,
-    EvaluatorCandidate* const candidate) {
+    const EudmScenario* const scenario, const std::string& last_best_lane_id,
+    double target_speed, EvaluatorCandidate* const candidate) {
 
   double safety_cost =
-      ComputeSafetyCost(candidate->states, obstacles) * weights_.safety();
+      ComputeSafetyCost(candidate->states, obstacles, scenario) *
+      weights_.safety();
 
   double progress_cost =
       ComputeProgressCost(candidate->states, target_speed) * weights_.progress();
@@ -137,12 +145,61 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   return total_cost;
 }
 
+const EudmTrajectory* TrajectoryEvaluator::FindPrediction(
+    const EudmScenario* const scenario, const Obstacle* const obs) const {
+  double t0 = 0.0;
+  if (obs == nullptr || obs->is_occ() || !EudmTimeOrigin(scenario, &t0)) {
+    return nullptr;
+  }
+  // 只要求覆盖到远端截断点：之后的采样全部复用截断处的位姿。
+  const double t_end = t0 + static_cast<int>(task_config_.horizon() * 0.7) *
+                                task_config_.time_step();
+  return FindEudmTrajectory(scenario, obs->id(), t_end);
+}
+
+std::vector<const EudmTrajectory*> TrajectoryEvaluator::ResolvePredictions(
+    const std::vector<const Obstacle*>& obstacles,
+    const EudmScenario* const scenario) const {
+  std::vector<const EudmTrajectory*> trajs(obstacles.size(), nullptr);
+  for (size_t j = 0; j < obstacles.size(); ++j) {
+    trajs[j] = FindPrediction(scenario, obstacles[j]);
+  }
+  return trajs;
+}
+
+pnc::Box2d TrajectoryEvaluator::ObstacleBoxAt(const Obstacle* const obs,
+                                              const EudmTrajectory* const traj,
+                                              const double eudm_t0,
+                                              const int step,
+                                              const double time) const {
+  if (traj != nullptr) {
+    const int k = std::min(
+        step, static_cast<int>(task_config_.horizon() * 0.7));
+    State s;
+    if (InterpolateEudmState(*traj, eudm_t0 + k * task_config_.time_step(),
+                             &s)) {
+      // 复用 Obstacle::GetBoundingBox，中心/朝向/长宽口径与原始预测路径一致。
+      pnc::PathPoint pt;
+      pt.set_x(s(0));
+      pt.set_y(s(1));
+      pt.set_theta(s(2));
+      return obs->GetBoundingBox(pt);
+    }
+  }
+  return obs->GetBoundingBoxAtTime(time);
+}
+
 bool TrajectoryEvaluator::CheckCollision(
     const std::vector<State>& states,
-    const std::vector<const Obstacle*>& obstacles) {
+    const std::vector<const Obstacle*>& obstacles,
+    const EudmScenario* const scenario) {
   if (obstacles.empty()) {
     return false;
   }
+  double eudm_t0 = 0.0;
+  EudmTimeOrigin(scenario, &eudm_t0);
+  const std::vector<const EudmTrajectory*> eudm_trajs =
+      ResolvePredictions(obstacles, scenario);
   constexpr double kLengthBuffer = 0.0;
   constexpr double kWidthBuffer = 0.0;
   for (int i = 0; i < states.size(); ++i) {
@@ -158,11 +215,13 @@ bool TrajectoryEvaluator::CheckCollision(
     pnc::Box2d ego_box({x, y}, theta, truck_length_ + kLengthBuffer,
                        truck_width_ + kWidthBuffer);
 
-    for (const auto* obstacle : obstacles) {
+    for (size_t j = 0; j < obstacles.size(); ++j) {
+      const auto* obstacle = obstacles[j];
       if (obstacle->is_virtual()) {
         continue;
       }
-      pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(time);
+      pnc::Box2d obst_box =
+          ObstacleBoxAt(obstacle, eudm_trajs[j], eudm_t0, i, time);
       if (obst_box.IsOverlap(ego_box)) {
         ADEBUG << "Collision detected at time " << time
                << ", obst id: " << obstacle->id();
@@ -236,7 +295,8 @@ bool TrajectoryEvaluator::CheckTrajectoryValid(
 }
 
 std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
-    Frame* const frame, const std::vector<const Obstacle*>& obstacles) {
+    Frame* const frame, const std::vector<const Obstacle*>& obstacles,
+    const EudmScenario* const scenario) {
   std::vector<const Obstacle*> filtered_obstacles;
   const auto& cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
   if (cur_ref_line_info != nullptr) {
@@ -263,8 +323,12 @@ std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
       bool is_in_current_lane =
           cur_ref_line_info->reference_line().IsCompletelyInsideLane(sl_boundary,
                                                                      0.8);
+      // 后方障碍物只有拿得到 EUDM 交互推演时才参与评价：原始预测里后车匀速直行、
+      // 不知道自车存在，会评出并不存在的碰撞。
+      const bool has_eudm_pred = FindPrediction(scenario, obs) != nullptr;
       if (is_in_current_lane) {
-        if (sl_boundary.end_s() <
+        if (!has_eudm_pred &&
+            sl_boundary.end_s() <
             cur_ref_line_info->tractor_sl_boundary().start_s()) {
           // ADEBUG << "Obstacle[" << obs->id()
           //        << "] is behind ego, skip in evaluation";
@@ -277,7 +341,8 @@ std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
         //   //        << "] is behind ego, skip in evaluation";
         //   continue;
         // }
-        if (sl_boundary.start_s() <
+        if (!has_eudm_pred &&
+            sl_boundary.start_s() <
             cur_ref_line_info->tractor_sl_boundary().start_s()) {
           // ADEBUG << "Obstacle[" << obs->id()
           //        << "] is behind ego, skip in evaluation";
@@ -344,12 +409,18 @@ std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
 
 double TrajectoryEvaluator::ComputeSafetyCost(
     const std::vector<State>& states,
-    const std::vector<const Obstacle*>& obstacles) {
+    const std::vector<const Obstacle*>& obstacles,
+    const EudmScenario* const scenario) {
   double cost = 0.0;
   double lon_thres = weights_.lon_safe_distance_thres();
   double lat_thres = weights_.lat_safe_distance_thres();
   lon_thres = std::max(lon_thres, 1e-6);
   lat_thres = std::max(lat_thres, 1e-6);
+
+  double eudm_t0 = 0.0;
+  EudmTimeOrigin(scenario, &eudm_t0);
+  const std::vector<const EudmTrajectory*> eudm_trajs =
+      ResolvePredictions(obstacles, scenario);
 
   for (int i = 0; i < states.size(); ++i) {
     double time = i * task_config_.time_step();
@@ -366,11 +437,13 @@ double TrajectoryEvaluator::ComputeSafetyCost(
     int power = i / 10;
     double discount = std::pow(weights_.discount_factor(), power);
 
-    for (const auto* obstacle : obstacles) {
+    for (size_t j = 0; j < obstacles.size(); ++j) {
+      const auto* obstacle = obstacles[j];
       if (obstacle->is_occ()) {
         continue;
       }
-      pnc::Box2d obst_box = obstacle->GetBoundingBoxAtTime(time);
+      pnc::Box2d obst_box =
+          ObstacleBoxAt(obstacle, eudm_trajs[j], eudm_t0, i, time);
       double lon_distance, lat_distance;
       pnc::Box2d::ComputeLonLatGap(ego_box, obst_box, &lon_distance,
                                    &lat_distance); 

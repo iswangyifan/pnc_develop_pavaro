@@ -46,6 +46,31 @@ struct ConvexCollisionPoly {
   double RayExitDistance(const PolyPoint& p, const PolyPoint& n) const;
 };
 
+// 安全半平面，约束为 n.dot(x) >= b（n 为单位向量，指向安全侧）。
+//
+// 碰撞约束 x ∉ int(C) 本身非凸，但 C = ∩_j {n_j·x <= b_j}，其补集是各边半平面
+// 的并集：非凸性完全体现在这个"并"上。由决策层选定一个分支（从哪侧绕 / 跟在
+// 后面），约束就退化成一条线性不等式，剩下的是纯凸问题。
+struct HalfPlane {
+  PolyPoint n;
+  double b = 0.0;
+};
+
+// C 沿 n 的支撑值 max_{y in C} n.dot(y)。n.dot(x) >= SupportValue 即保证 x 在 C
+// 之外，是把多边形转成半平面约束的唯一入口。
+double SupportValue(const ConvexCollisionPoly& poly, const PolyPoint& n);
+
+// p 到 C 的有符号距离：内部为负（等于穿透深度的相反数），外部为正且是真实距离
+// 的下界（最近特征是顶点时偏小）。用于判定冲突窗口。
+double SignedDistance(const ConvexCollisionPoly& poly, const PolyPoint& p);
+
+// 把 p 投到若干半平面的交集上（循环投影 POCS），返回残余违反量：> 0 表示交集为
+// 空（例如左右被夹死）。单条半平面投影是 firmly nonexpansive，其复合仍是
+// nonexpansive 且不动点集恰为交集，ADMM 的收敛性因此得以保留；代价是收敛到交集
+// 内某点而非最近点，这对 ADMM 不影响正确性。
+double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
+                             int max_sweeps, PolyPoint* const p);
+
 // Four corners (relative to the state reference point) of the reflected ego
 // footprint -E used in the Minkowski sum. `half_len`/`half_wid` already include
 // safety margins. `center_offset` is the longitudinal distance from the state

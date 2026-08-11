@@ -9,12 +9,17 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <memory>
 #include "common/obstacle/obstacle.h"
-#include "common/filter/mean_filter.h"
+#include "common/reference_line_info/reference_line_info.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/constraint/collision_polygon.h"
 
 namespace deepway {
 namespace planning {
+
+// EUDM 前向仿真的一个 realized scenario。候选轨迹只持有指针，需要读内容的
+// 编译单元包含 eudm_adapter.h。
+class EudmScenario;
 
 // Define dimensions for compile-time optimization
 constexpr int DIM_X = 4; // x, y, theta, v
@@ -78,45 +83,18 @@ struct ObstacleEllipse {
   std::vector<ConvexCollisionPoly> collision_polys;
 };
 
-struct ObstacleInfo {
-  const Obstacle* obstacle_ptr = nullptr;
-  double s = 0.0;      // 纵向位置（缓存中为障碍物起始s；查询结果中为与自车的距离）
-  double v = 0.0;      // 速度（跟踪估算的初始速度 v0）
-  double a = 0.0;      // 加速度（跟踪估算的加速度 a_est）
-};
-
-// Pre-computed obstacle SL boundary cache for a single obstacle across time steps
-struct ObstacleSLEntry {
-  ObstacleInfo obs_info;  // 障碍物指针及估算的 s、a_est（IDM 前馈用）
-  bool is_static = false;
-  // For static obstacles: single SL boundary (time-invariant)
-  // For dynamic obstacles: SL boundaries indexed by time step
-  std::vector<SLBoundary> sl_boundaries;
-  // Pre-computed velocity at each time step, parallel to sl_boundaries
-  // Static: velocities[0] = 0; Dynamic: velocities[i] = v(t_i) = v0 + a_est * t_i (clamped >= 0)
-  std::vector<double> velocities;
-  // Whether this obstacle is always behind ego or always off-lane (pre-filtered)
-  bool filtered = false;
-};
-
-// Cache type: obstacle_id -> ObstacleSLEntry
-using ObstacleSLCache = std::unordered_map<std::string, ObstacleSLEntry>;
-
+// 一个候选 = EUDM 的一条 future 重采样后的初始解 + 求解它所需的全部上下文。
+// 车道只是 future 的一个属性（用来定位参考线），不是任务的划分维度。
 struct CandidateTrajectory {
   std::string lane_id;
-  std::string label;  // "follow", "cruise", or empty for default
+  std::string label;
   std::vector<Control> controls;
   std::vector<State> reference;
-
-  CandidateTrajectory() = default;
-
-  CandidateTrajectory(std::string _lane_id, std::vector<Control>&& _controls,
-                      std::vector<State>&& _reference,
-                      std::string _label = "")
-      : lane_id(_lane_id),
-        label(std::move(_label)),
-        controls(std::move(_controls)),
-        reference(std::move(_reference)) {}
+  // ADMM 的约束全部建在参考线的 Frenet 系上（路沿、障碍物横向投影、权重调度），
+  // EUDM 只给状态和控制，所以参考线仍是必需的。
+  std::shared_ptr<ReferenceLineInfo> ref_line_info;
+  // 该候选对应的 EUDM 推演，指向 frame->eudm_data()，仅本帧有效。
+  const EudmScenario* eudm_scenario = nullptr;
 };
 
 struct EvaluatorCandidate {
@@ -125,22 +103,8 @@ struct EvaluatorCandidate {
   std::vector<State> states;   // [x, y, theta, v]
   std::vector<Control> controls; // [acc, steer]
   std::vector<State> reference;
+  const EudmScenario* eudm_scenario = nullptr;  // 同 CandidateTrajectory
   double cost;
-};
-
-struct TrackedObstacleState {
-  double prev_speed = 0.0;
-  double estimated_acc = 0.0;
-  double current_speed = 0.0;
-  pnc::MeanFilter acc_filter;
-
-  TrackedObstacleState() = default;
-  explicit TrackedObstacleState(double speed, double acc,
-                                std::uint_fast8_t filter_window_size)
-      : prev_speed(speed),
-        estimated_acc(acc),
-        current_speed(speed),
-        acc_filter(filter_window_size) {}
 };
 
 } // namespace planning

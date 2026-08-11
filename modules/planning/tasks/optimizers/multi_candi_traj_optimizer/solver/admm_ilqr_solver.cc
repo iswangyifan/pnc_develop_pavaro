@@ -85,8 +85,6 @@ bool AdmmIlqrSolver::Solve(
   ScheduleWeights(x0(3), reference_line_info);
 
   // 2. Initialization (Cold/Warm Start)
-  // If U_ is already populated (from previous run) and warm start enabled, keep
-  // it. Otherwise, zero it out.
   if (config_.admm_ilqr_solver_config().enable_warm_start() &&
       U_init.size() == horizon_) {
     U_ = U_init;
@@ -100,7 +98,8 @@ bool AdmmIlqrSolver::Solve(
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
 
-  // Initialize ADMM variables
+  // Initialize ADMM variables. σ 每次求解都复位，自适应放大不跨候选累积。
+  admm_data_.sigma = config_.admm_ilqr_solver_config().sigma();
   admm_data_.z_u = U_;
   for (int i = 0; i <= horizon_; ++i) {
     admm_data_.z_x[i] = X_[i];  // Initialize with full state
@@ -113,16 +112,15 @@ bool AdmmIlqrSolver::Solve(
                               horizon_, &current_cost_);
 
   constraints_.GenerateObstacleEllipsePlatoon(frame, reference_line_info);
-  // Pre-compute Minkowski collision polygons for this candidate's X_ref
-  // (no-op unless use_polygon_projection is enabled). Reused across all ADMM
-  // iterations below; each candidate trajectory has its own reference heading.
-  constraints_.BuildCollisionPolygons(X_ref_);
+  // 碰撞多边形 + 每步安全半平面，按 X_ref 建一次，ADMM 内不再变动
+  // （迭代中重新线性化会产生极限环）。详见设计文档 §4.3。
+  constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
+  constraints_.DebugPenetration(X_ref_, "X_ref ");
 
   int max_admm_iter = config_.admm_ilqr_solver_config().max_admm_iter();
   int max_ilqr_iter = config_.admm_ilqr_solver_config().max_ilqr_iter();
   int total_admm_iter = 0;
-  // Over-relaxation factor. Theoretical convergence range is (0, 2).
-  // alpha == 1 -> standard ADMM. Typical accelerating values: 1.5 ~ 1.8.
+  // 过松弛因子，收敛区间 (0, 2)：1.0 为标准 ADMM，1.5~1.8 加速。
   double alpha_or = config_.admm_ilqr_solver_config().alpha_or();
   if (alpha_or <= 0.0 || alpha_or >= 2.0) {
     AWARN << "alpha_or out of valid range (0, 2), got " << alpha_or
@@ -131,14 +129,15 @@ bool AdmmIlqrSolver::Solve(
   }
   std::vector<State> X_hat(horizon_ + 1);
   std::vector<Control> U_hat(horizon_);
+  double prev_pen = std::numeric_limits<double>::infinity();
+  int pen_stall = 0;
   for (int iter_admm = 0; iter_admm < max_admm_iter; ++iter_admm) {
     // --- Step 1: iLQR Optimization (Primal Update x, u) ---
     for (int iter_ilqr = 0; iter_ilqr < max_ilqr_iter; ++iter_ilqr) {
       double prev_cost = current_cost_;
       std::vector<Control> prev_U = U_;
 
-      // Linearize dynamics & Compute quadratic cost approx
-      // (Pass 1: Linearization around current X, U)
+      // 在当前 X, U 处线性化动力学并做代价二次近似
       for (int k = 0; k < horizon_; ++k) {
         dynamics_.GetLinearization(X_[k], U_[k], &A_vec_[k], &B_vec_[k]);
         Control u_prev = (k == 0) ? u_prev_init_ : U_[k - 1];
@@ -178,24 +177,12 @@ bool AdmmIlqrSolver::Solve(
 
       if (cost_change < config_.admm_ilqr_solver_config().ilqr_tol() &&
           u_change < config_.admm_ilqr_solver_config().ilqr_tol()) {
-        // ADEBUG << "iLQR converged in " << iter_ilqr + 1
-        //        << " iterations, Cost Change: " << cost_change
-        //        << ", Control Change: " << u_change
-        //        << ", Current Cost: " << current_cost_;
         break;
       }
-      // if (iter_ilqr == max_ilqr_iter - 1) {
-      //   AWARN << "iLQR reached maximum iterations: " << max_ilqr_iter
-      //         << ", Cost Change: " << cost_change
-      //         << ", Control Change: " << u_change
-      //         << ", Current Cost: " << current_cost_;
-      // }
     }
 
     // --- Step 2: Over-relaxation + Projection (Primal Update z) ---
-    // Snapshot z BEFORE the projection overwrites it; x_hat needs z^k.
-    // Build x_hat = alpha * x + (1 - alpha) * z_old. With alpha = 1 this is a
-    // copy; the (1 - alpha) term and the snapshot can both be elided.
+    // x_hat = alpha * x + (1 - alpha) * z^k，须在投影覆盖 z 之前取。
     if (std::abs(alpha_or - 1.0) < 1e-9) {
       X_hat = X_;
       U_hat = U_;
@@ -205,10 +192,7 @@ bool AdmmIlqrSolver::Solve(
       for (int k = 0; k <= horizon_; ++k) {
         X_hat[k] = alpha_or * X_[k] + (1.0 - alpha_or) * z_x_old[k];
       }
-      // Initial state is a hard boundary condition; never relax it. (Numerically
-      // also equal because z_x_old[0] is forced to X_[0] in ProjectState, but
-      // make it explicit to avoid any FP drift across iterations.)
-      X_hat[0] = X_[0];
+      X_hat[0] = X_[0];  // 初始状态是硬边界条件，不参与松弛
       for (int k = 0; k < horizon_; ++k) {
         U_hat[k] = alpha_or * U_[k] + (1.0 - alpha_or) * z_u_old[k];
       }
@@ -219,34 +203,32 @@ bool AdmmIlqrSolver::Solve(
     }
 
     // --- Step 3: Multiplier Update (Dual Ascent) ---
-    // Uses x_hat (not x_) so the dual update is consistent with the relaxed
-    // z-update; otherwise lambda would drift.
+    // 用 x_hat 而非 x_，与松弛后的 z-update 保持一致，否则 λ 会漂移。
     UpdateMultipliers(X_hat, U_hat);
 
     // --- Step 4: Convergence Check ---
-    // Primal residual ||x - z|| (standard ADMM definition; alpha_or only
-    // affects internal iterates, not the residual semantics).
-    //
-    // Normalized to PER-STEP AVERAGE so tol_admm is horizon-independent and
-    // interpretable as "average per-step state/control mismatch". Old behavior
-    // summed across all 81 + 80 steps, making tol_admm = 0.1 effectively ~1mm
-    // per step.
+    // 原始残差 ||x - z||，按步取均值，使 tol_admm 与 horizon 无关。
     double primal_res_u = 0.0;
     double primal_res_x = 0.0;
-    for (int k = 0; k < horizon_; ++k) {
-      primal_res_u += (U_[k] - admm_data_.z_u[k]).norm();
+    // 位置分量另取各步最大值，仅作诊断输出（均值会稀释掉局部违反）。
+    double max_xy_res = 0.0;
+    int max_xy_k = -1;
+    for (int k = 0; k <= horizon_; ++k) {
+      if (k < horizon_) {
+        primal_res_u += (U_[k] - admm_data_.z_u[k]).norm();
+      }
       primal_res_x += (X_[k] - admm_data_.z_x[k]).norm();
+      const double d = (X_[k] - admm_data_.z_x[k]).head<2>().norm();
+      if (d > max_xy_res) {
+        max_xy_res = d;
+        max_xy_k = k;
+      }
     }
-    primal_res_x += (X_[horizon_] - admm_data_.z_x[horizon_]).norm();
     primal_res_u /= static_cast<double>(horizon_);
     primal_res_x /= static_cast<double>(horizon_ + 1);
 
     double primal_res = primal_res_u + primal_res_x;
 
-    // ADEBUG << "ADMM iter: " << iter_admm << ", current_cost_: " << current_cost_
-    //        << ", primal_res_u: " << primal_res_u
-    //        << ", primal_res_x: " << primal_res_x
-    //        << ", primal_res: " << primal_res;
     if (!std::isfinite(primal_res)) {
       AWARN << "ADMM primal residual is invalid (nan/inf). "
             << "iter: " << total_admm_iter
@@ -259,10 +241,37 @@ bool AdmmIlqrSolver::Solve(
     }
 
     total_admm_iter = iter_admm + 1;
-    if (primal_res < config_.admm_ilqr_solver_config().tol_admm()) {
+    // 均值残差只说明迭代停住了，可行性要直接查穿透。穿透连续多轮无进展也停：
+    // 要么已经贴在余量里、要么横向无解，再迭代是空转。详见设计文档 §4.5。
+    constexpr double kPenTol = 1e-3;
+    constexpr double kPenProgressTol = 0.002;
+    constexpr int kPenStallIters = 3;
+    const double pen = constraints_.MaxPenetration(X_);
+    pen_stall = (prev_pen - pen) < kPenProgressTol ? pen_stall + 1 : 0;
+    prev_pen = pen;
+
+    // 穿透卡住就加大罚参数（增广拉格朗日标准做法）。λ 是缩放形式，须同比例放大。
+    // 上限受限于约束在 X_ref 处的线性化有效范围，抬高它需要外层 SCP；
+    // 默认 enable_adjust_sigma=false，详见设计文档 §5.3。
+    constexpr double kSigmaGrowth = 2.0;
+    constexpr double kSigmaMax = 200.0;
+    if (config_.admm_ilqr_solver_config().enable_adjust_sigma() &&
+        pen > kPenTol && pen_stall >= 1 && admm_data_.sigma < kSigmaMax) {
+      const double grow =
+          std::min(kSigmaGrowth, kSigmaMax / admm_data_.sigma);
+      admm_data_.sigma *= grow;
+      for (auto& l : admm_data_.lambda_x) l *= grow;
+      for (auto& l : admm_data_.lambda_u) l *= grow;
+      pen_stall = 0;  // 给新的 σ 重新计停滞
+    }
+
+    const bool pen_ok = pen <= kPenTol || pen_stall >= kPenStallIters;
+    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && pen_ok) {
       ADEBUG << "Lane " << reference_line_info->path_id()
              << ", ADMM converged in " << total_admm_iter
              << " iterations, Primal Residual: " << primal_res
+             << ", max xy: " << max_xy_res << "@" << max_xy_k
+             << ", pen: " << pen << ", sigma: " << admm_data_.sigma
              << ", Final Cost: " << current_cost_ << ", Solve Time: "
              << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
              << " ms";
@@ -272,9 +281,32 @@ bool AdmmIlqrSolver::Solve(
       AWARN << "Lane " << reference_line_info->path_id()
             << ", ADMM reached maximum iterations: " << max_admm_iter
             << ", Primal Residual: " << primal_res
+            << ", max xy: " << max_xy_res << "@" << max_xy_k
+            << ", pen: " << pen << ", sigma: " << admm_data_.sigma
             << ", Final Cost: " << current_cost_ << ", Solve Time: "
             << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
             << " ms";
+    }
+  }
+
+  constraints_.DebugPenetration(X_, "X_out ");
+  constraints_.DebugPenetration(admm_data_.z_x, "z_x   ");
+
+  // X_ 仍有穿透 = 约束没被 iLQR 吃下去。多边形已含安全余量，浅穿透仍有实际
+  // 间隙，只在吃掉整条横向余量时才判该候选失败。
+  const double penetration = constraints_.MaxPenetration(X_);
+  if (penetration > 1e-3) {
+    const double gross =
+        config_.constraint_config().lat_safety_margin();
+    AWARN << "Lane " << reference_line_info->path_id()
+          << ", ADMM finished with penetration " << penetration << "m in "
+          << total_admm_iter << " iters, sigma=" << admm_data_.sigma
+          << ", infeasible_steps="
+          << constraints_.infeasible_steps() << "/"
+          << constraints_.worst_infeasibility() << "m"
+          << (penetration > gross ? " -- REJECTED" : "");
+    if (penetration > gross) {
+      return false;
     }
   }
 
@@ -308,9 +340,7 @@ bool AdmmIlqrSolver::BackwardPass() {
     // Qux = lux + B' * Vxx * A
     HessianUX Qux = lux_[k] + B_vec_[k].transpose() * Vxx * A_vec_[k];
 
-    // Regularization for Quu inversion
-    // Using LLT (Cholesky) is faster and robust for checking positive
-    // definiteness
+    // LLT 兼作正定性检查；非正定时特征值钳到 reg_mu 再分解。
     Eigen::LLT<HessianUU> lltOfQuu(Quu);
     if (lltOfQuu.info() == Eigen::NumericalIssue) {
       Eigen::SelfAdjointEigenSolver<HessianUU> es(Quu);
@@ -341,10 +371,6 @@ bool AdmmIlqrSolver::ForwardPass() {
   double min_alpha = 1e-1;
   std::vector<State> X_new(horizon_ + 1);
   std::vector<Control> U_new(horizon_);
-
-  // Simple line search (Backtracking could be added)
-  // For this implementation, we just try full step alpha=1.0
-  // Real implementation should compute cost and reduce alpha if cost increases.
 
   double cost_old = 0.0;
   if (!cost_func_.ComputeTotalCost(X_, X_ref_, U_, u_prev_init_, admm_data_,
@@ -421,30 +447,14 @@ bool AdmmIlqrSolver::UpdateProjection(
 void AdmmIlqrSolver::UpdateMultipliers(const std::vector<State>& X_hat,
                                        const std::vector<Control>& U_hat) {
   double sigma = admm_data_.sigma;
-  // k=0 is skipped for lambda_x: X[0] is the fixed initial state and z_x[0] is
-  // forced to X[0] in ProjectState, so the residual is always zero.
-  // Updating lambda_x[0] would cause unbounded accumulation if constraints
-  // ever push z_x[0] away from X[0].
+  // λ += σ(x_hat - z)。k=0 跳过：z_x[0] 恒等于 X_[0]，残差恒为零，更新它只会
+  // 在约束意外推动 z_x[0] 时无界累积。
   for (int k = 1; k < horizon_; ++k) {
-    // lambda = lambda + sigma * (x_hat - z)
     admm_data_.lambda_u[k] += sigma * (U_hat[k] - admm_data_.z_u[k]);
     admm_data_.lambda_x[k] += sigma * (X_hat[k] - admm_data_.z_x[k]);
-
-    // Velocity lower-bound guard: when z_x velocity is at the floor (0),
-    // lambda_v should be non-negative.  A negative lambda would act as a
-    // "push-down" signal for iLQR, creating the same divergence spiral seen
-    // with theta.  Clip it to prevent unbounded negative accumulation.
-    // constexpr double kVelocityMin = 0.0;
-    // if (admm_data_.z_x[k](3) <= kVelocityMin + 1e-6) {
-    //   admm_data_.lambda_x[k](3) = std::max(0.0, admm_data_.lambda_x[k](3));
-    // }
   }
   admm_data_.lambda_x[horizon_] +=
       sigma * (X_hat[horizon_] - admm_data_.z_x[horizon_]);
-  // if (admm_data_.z_x[horizon_](3) <= 1e-6) {
-  //   admm_data_.lambda_x[horizon_](3) =
-  //       std::max(0.0, admm_data_.lambda_x[horizon_](3));
-  // }
 }
 
 void AdmmIlqrSolver::ScheduleWeights(
@@ -472,11 +482,6 @@ void AdmmIlqrSolver::ScheduleWeights(
       std::max(std::abs(lookahead_kappa), std::abs(base_kappa));
 
   const double curvature_scale = 1.0 + 1000.0 * std::abs(kappa);
-  // ADEBUG << "Scheduling weights with speed_scale: " << speed_scale
-  //        << ", curvature_scale: " << curvature_scale
-  //        << ", base_kappa: " << base_kappa
-  //        << ", lookahead_kappa: " << lookahead_kappa
-  //        << ", kappa: " << kappa;
 
   weights.set_x(weights.x() * 20.0 * curvature_scale);
   weights.set_y(weights.y() * 20.0 * curvature_scale);

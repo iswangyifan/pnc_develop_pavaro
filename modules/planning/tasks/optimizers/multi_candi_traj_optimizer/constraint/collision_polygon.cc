@@ -148,6 +148,49 @@ double ConvexCollisionPoly::RayExitDistance(const PolyPoint& p,
   return t_min;
 }
 
+double SupportValue(const ConvexCollisionPoly& poly, const PolyPoint& n) {
+  double s = -std::numeric_limits<double>::infinity();
+  for (const auto& v : poly.vertices) {
+    s = std::max(s, n.dot(v));
+  }
+  return s;
+}
+
+double SignedDistance(const ConvexCollisionPoly& poly, const PolyPoint& p) {
+  if (!poly.valid) {
+    return std::numeric_limits<double>::infinity();
+  }
+  double d = -std::numeric_limits<double>::infinity();
+  for (size_t j = 0; j < poly.normals.size(); ++j) {
+    d = std::max(d, poly.normals[j].dot(p) - poly.offsets[j]);
+  }
+  return d;
+}
+
+double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
+                             int max_sweeps, PolyPoint* const p) {
+  constexpr double kSweepTol = 1e-4;
+  for (int s = 0; s < max_sweeps; ++s) {
+    double worst = 0.0;
+    for (const auto& h : half_planes) {
+      const double v = h.b - h.n.dot(*p);
+      if (v > 0.0) {
+        *p += v * h.n;  // exact Euclidean projection onto this half-plane
+        worst = std::max(worst, v);
+      }
+    }
+    if (worst <= kSweepTol) {
+      break;
+    }
+  }
+  // 最后一次位移之后重新核对，才是真正的残余违反量。
+  double residual = 0.0;
+  for (const auto& h : half_planes) {
+    residual = std::max(residual, h.b - h.n.dot(*p));
+  }
+  return residual;
+}
+
 std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta, double half_len,
                                                   double half_wid,
                                                   double center_offset) {

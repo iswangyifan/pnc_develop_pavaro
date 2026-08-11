@@ -492,7 +492,6 @@ default_task_config: {
     enabled: true
     time_step: 0.1
     horizon: 60
-    initial_traj_source: INIT_SRC_EUDM
     trajectory_weights {
       x: 0.1
       y: 0.1
@@ -534,7 +533,7 @@ default_task_config: {
       enable_warm_start: true
     }
     constraint_config {
-      lon_safety_margin: 3.0
+      lon_safety_margin: 5.0
       lat_safety_margin: 1.0
       use_polygon_projection: true
     }
@@ -546,7 +545,6 @@ default_task_config: {
       lookahead_dist_ratio: 1.0
       min_lookahead_dist: 5.0
     }
-    calculate_initial_traj_by_path_speed_data: true
   }
 }
 

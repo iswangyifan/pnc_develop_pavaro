@@ -22,6 +22,12 @@ public:
     void Init(const std::shared_ptr<PlanningInternal>& internal,
               const MultiCandiTrajOptimizerConfig& config);
 
+    // 本候选对应的 EUDM 推演，转交给约束层覆盖障碍物预测。Solve 前调用，
+    // nullptr 表示无 EUDM 输出。求解器本身不解释这份数据。
+    void SetEudmScenario(const EudmScenario* scenario) {
+      constraints_.SetEudmScenario(scenario);
+    }
+
     bool Solve(const State& x0, const Control& u_prev_init,
                const std::vector<Control>& U_init,
                const std::vector<State>& reference, Frame* const frame,
@@ -43,7 +49,7 @@ private:
     //   U_hat = alpha_or * U + (1 - alpha_or) * z_u_old
     // Both projection (z-update) and multiplier (lambda-update) use X_hat/U_hat
     // instead of X_/U_. With alpha_or = 1.0 this reduces to standard ADMM.
-    void UpdateMultipliers(const std::vector<State>& X_hat,
+  void UpdateMultipliers(const std::vector<State>& X_hat,
                            const std::vector<Control>& U_hat);
 
     bool UpdateProjection(
