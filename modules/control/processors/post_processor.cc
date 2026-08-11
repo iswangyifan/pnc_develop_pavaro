@@ -118,19 +118,44 @@ bool PostProcessor::Proc(const LocalView &local_view,
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);
-    if (control_command->decelerate() < -4.000000 &&
-        control_command->decelerate() > -8.000000) {
-      control_command->set_emergency_brake_flag(true);
-      ADEBUG << "emergency brake flag: "
-             << control_command->emergency_brake_flag();
+    if (local_view.chassis_info->vehicle_body_info().black_trst_vld()) {
+      const double enter_threshold = -3.000000;
+      const double exit_threshold = -1.000000;
+      
+      if (is_emergency_brake_active_) {
+        if (control_command->decelerate() > exit_threshold) {
+          is_emergency_brake_active_ = false;
+          control_command->set_emergency_brake_flag(false);
+          ADEBUG << "emergency brake flag: false (exit hysteresis)";
+        } else {
+          control_command->set_emergency_brake_flag(true);
+        }
+      } else {
+        if (control_command->decelerate() < enter_threshold &&
+            control_command->decelerate() > -8.000000) {
+          is_emergency_brake_active_ = true;
+          control_command->set_emergency_brake_flag(true);
+          ADEBUG << "emergency brake flag: true (enter hysteresis)";
+        } else {
+          control_command->set_emergency_brake_flag(false);
+        }
+      }
     } else {
-      control_command->set_emergency_brake_flag(false);
+      if (control_command->decelerate() < -4.000000 &&
+          control_command->decelerate() > -8.000000) {
+        control_command->set_emergency_brake_flag(true);
+        ADEBUG << "emergency brake flag: "
+              << control_command->emergency_brake_flag();
+      } else {
+        control_command->set_emergency_brake_flag(false);
+      }
     }
   } else {
     control_command->set_decelerate_isvalid(false);
     control_command->set_wheel_torque_isvalid(false);
     control_command->set_steering_isvalid(false);
     control_command->set_emergency_brake_flag(false);
+    is_emergency_brake_active_ = false;
   }
 
   // directly transmission signal from planning module
