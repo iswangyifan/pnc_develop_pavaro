@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -1461,9 +1462,15 @@ bool LocpController::Process(const LocalView& local_view,
 
   // ---- Build merged obstacle list (OCC + LTCP front targets) ----
   pnc::EmOccObstacles merged_occ;
-  auto occ_obstacles_raw = local_view_.occ_obstacles->occ_obstacles();
-  for (const auto& obs : occ_obstacles_raw) {
-    *merged_occ.add_occ_obstacles() = obs;
+
+  // Only merge OCC obstacle polygons when OCC detection is enabled.
+  // When OCC is off, the LTCP fusion targets (indices 8-11) are the
+  // sole source of obstacle data for 5-circle, envelope, and grid checks.
+  if (occ_detection_enabled_) {
+    auto occ_obstacles_raw = local_view_.occ_obstacles->occ_obstacles();
+    for (const auto& obs : occ_obstacles_raw) {
+      *merged_occ.add_occ_obstacles() = obs;
+    }
   }
 
   // Merge LTCP front targets (indices 8-11) into the obstacle list so they
@@ -1484,8 +1491,9 @@ bool LocpController::Process(const LocalView& local_view,
       auto* occ = merged_occ.add_occ_obstacles();
       occ->set_id(perc.id());
       for (const auto& pt : perc.polygon_point()) {
-        occ->add_points()->set_x(pt.x());
-        occ->add_points()->set_y(pt.y());
+        auto* point = occ->add_points();
+        point->set_x(pt.x());
+        point->set_y(pt.y());
       }
       if (perc.has_velocity()) *occ->mutable_velocity() = perc.velocity();
       if (perc.has_acceleration()) *occ->mutable_acceleration() = perc.acceleration();
@@ -1521,7 +1529,7 @@ bool LocpController::Process(const LocalView& local_view,
         const double occ_vx = perc.velocity().x();
         const double occ_ax = perc.has_acceleration()
             ? perc.acceleration().x() : 0.0;
-        const double occ_y = std::fabs(perc.position().y());
+        const double occ_y = perc.position().y();
         const double lon_ttc = ComputeLongitudinalTtc(
             kEgoSpeed, ego_accel_mpss, occ_x, occ_vx, occ_ax,
             ego_front_offset);
@@ -3191,10 +3199,24 @@ void LocpController::ProcessOccObstacles(
           std::min(ego_half_w, poly_max_y) -
           std::max(-ego_half_w, poly_min_y);
       if (overlap > intrusion_threshold_m_) {
+        // Build a detailed dump of all polygon points to diagnose
+        // where poly_max_y=0 comes from (e.g. perception clipping).
+        std::ostringstream pts_dump;
+        pts_dump << "[";
+        for (size_t i = 0; i < polygon_points.size(); ++i) {
+          if (i > 0) pts_dump << ",";
+          pts_dump << "(" << polygon_points[i].x()
+                   << "," << polygon_points[i].y() << ")";
+        }
+        pts_dump << "]";
         AINFO << "locp intrusion filter: skipped polygon, overlap="
               << overlap << "m > threshold=" << intrusion_threshold_m_
               << "m (ego_half_w=" << ego_half_w
-              << " poly_y=[" << poly_min_y << "," << poly_max_y << "])";
+              << " poly_y=[" << poly_min_y << "," << poly_max_y << "]"
+              << " obs_id=" << occ_obstacle.id()
+              << " is_ltcp=" << (ltcp_merged_ids_.count(occ_obstacle.id()) > 0)
+              << " n_pts=" << polygon_points.size()
+              << " pts=" << pts_dump.str() << ")";
         continue;
       }
     }
