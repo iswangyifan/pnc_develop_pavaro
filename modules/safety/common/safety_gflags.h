@@ -33,6 +33,7 @@ DECLARE_bool(enable_locp_curvature_calibration_debug);
 DECLARE_bool(locp_debug_mode);
 DECLARE_bool(aes_neighbor_obj_debug_mode);
 DECLARE_bool(aes_neighbor_occ_debug_mode);
+DECLARE_bool(aes_trigger_debug_mode);
 }  // namespace safety
 }  // namespace deepway
 

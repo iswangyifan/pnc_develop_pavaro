@@ -139,7 +139,6 @@ void SafetyMonitor::InformationStatistics(pnc::SafetyOutput* const safety) {
 
   if (risk_level == pnc::SafetyOutput::WARNING &&
       last_risk_level_ != pnc::SafetyOutput::WARNING) {
-    // different type.
     if (risk_type == pnc::SafetyOutput::TRAJECTORY_OVERLAP_RISK) {
       check_planning_trajectory_warning_count_++;
     } else if (risk_type == pnc::SafetyOutput::OCC_TRAJECTORY_OVERLAP_RISK) {
@@ -156,33 +155,32 @@ void SafetyMonitor::InformationStatistics(pnc::SafetyOutput* const safety) {
       check_planning_planner_sway_error_count_++;
     } else if (risk_type == pnc::SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR) {
       check_planning_planner_crosslane_error_count_++;
+    } else if (risk_type == pnc::SafetyOutput::TRAJECTORY_DEVIATE_RISK) {
+      check_planning_trajectory_deviate_count_++;
     } else {
       check_unknown_type_count_++;
       AERROR << "detecte unknown risk_type. ";
     }
   }
-
   last_risk_level_ = risk_level;
-
   AINFO << "check_planning_trajectory_warning_count: "
         << check_planning_trajectory_warning_count_
         << " , check_occ_planning_trajectory_warning_count: "
         << check_occ_planning_trajectory_warning_count_;
-
   AINFO << "check_planning_planner_sway_error_count: "
         << check_planning_planner_sway_error_count_
         << " , check_planning_planner_crosslane_error_count: "
         << check_planning_planner_crosslane_error_count_;
-
   AINFO << "check_vehicle_rollover_warning_count: "
         << check_vehicle_rollover_warning_count_
         << " , check_vehicle_drifting_warning_count: "
         << check_vehicle_drifting_warning_count_;
-
   AINFO << "check_insufficient_braking_warning_count: "
         << check_insufficient_braking_warning_count_
         << " , check_slippery_warning_count: " 
-        << check_slippery_warning_count_
+        << check_slippery_warning_count_;
+  AINFO << "check_planning_trajectory_deviate_count: "
+        << check_planning_trajectory_deviate_count_
         << " , check_unknown_type_count: " 
         << check_unknown_type_count_;
 }
@@ -799,8 +797,8 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
   bool active_sway = KeepActiveWithHold(is_sway_flg, &active_sway_start_time_ms_);
 
   if (active_sway) {
-    safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
-    safety->set_risk_level(pnc::SafetyOutput::CRITICAL);
+    safety->set_risk_type(pnc::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
+    safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 
   auto debug = safety->mutable_safety_monitor_debug();
@@ -814,7 +812,7 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
     return true;
   }
   // 跟车模式不判断
-  if (FLAGS_enable_occ_planning_trajectory_follow_mode &&
+  if (FLAGS_enable_planner_crosslane_follow_mode &&
     local_view_.chassis_info && 
     local_view_.chassis_info->has_vehicle_body_info() &&
     local_view_.chassis_info->vehicle_body_info().ipts_function_mode_req() == 2) {
@@ -848,10 +846,11 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
         break;
       }
     }
-    if (current_lane_idx == -1) {
-      AINFO << "CheckPlanningPlannerCrosslane no matching lane found";
-      return true;
-    }
+  }
+
+  if (current_lane_idx == -1) {
+    AINFO << "CheckPlanningPlannerCrosslane no matching lane found";
+    return true;
   }
 
   const auto& ego_lane = em_lanes.lane_info(current_lane_idx);
@@ -964,8 +963,8 @@ bool SafetyMonitor::CheckPlanningPlannerCrosslane(pnc::SafetyOutput* const safet
   bool active_crosslane = KeepActiveWithHold(should_alert, &active_crosslane_start_time_ms_);
 
   if (active_crosslane) {
-    safety->set_risk_type(pnc::SafetyOutput::VEHICLE_ROLLOVER_RISK);                       //临时使用ROLLOVER来替代PLANNING_PLANNER_CROSSLANE_ERROR
-    safety->set_risk_level(pnc::SafetyOutput::CRITICAL);                                    //临时使用ROLLOVER来替代WARNING
+    safety->set_risk_type(pnc::SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR);
+    safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 
   // 可选调试信息
