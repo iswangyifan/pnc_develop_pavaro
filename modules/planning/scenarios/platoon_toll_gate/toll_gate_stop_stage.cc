@@ -85,9 +85,20 @@ Stage::Status TollGateStopStage::Process(
 
 
   if (status) {
-    bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
-    if (!lane_break_decider_status) {
-      return Stage::Status::ERROR;
+    constexpr double kLaneBreakSuppressSpeedThres = 0.3;
+    if (pnc::TruckStateProvider::speed() >= kLaneBreakSuppressSpeedThres) {
+      bool lane_break_decider_status = lane_break_decider_ptr_->Process(frame);
+      if (!lane_break_decider_status) {
+        return Stage::Status::ERROR;
+      }
+    } else {
+      auto* lb_status = internal_->mutable_planning_status()
+                            ->mutable_lane_break_decider_status();
+      if (lb_status->status() != LaneBreakDeciderStatus::FOLLOW) {
+        ADEBUG << "TollGateStopStage: suppress lane_break, speed: "
+               << pnc::TruckStateProvider::speed();
+        lb_status->set_status(LaneBreakDeciderStatus::FOLLOW);
+      }
     }
 
     if (IsCurrentStageFinished(toll_gate_context)) {
