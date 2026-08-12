@@ -7,6 +7,7 @@
 // #include "common/alarm.h"
 #include "common/file/file.h"
 #include "common/logger.h"
+#include "common/obstacle_frenet_converter.h"
 #include "common/safety_gflags.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -40,6 +41,7 @@ bool Safety::Process(const LocalView& local_view,
 
   // Alarm::Instance()->clear();
   local_view_ = local_view;
+  PopulateObstacleFrenetState(&local_view_);
   FillHeader(safety);
 
   // const double start_timestamp = pnc::Time::NowInSeconds();
@@ -85,7 +87,7 @@ bool Safety::Process(const LocalView& local_view,
 
   // 1. check longitudinal safe
   if (FLAGS_enable_lon_safety) {
-    status = lon_safety_.Process(local_view, &lon_safety_output);
+    status = lon_safety_.Process(local_view_, &lon_safety_output);
     if (status) {
       AINFO << "lon success ";
     } else {
@@ -111,7 +113,7 @@ bool Safety::Process(const LocalView& local_view,
 
   // 3. Lateral Obstacle Collision Prevention
   if (FLAGS_enable_locp_safety) {
-    status = locp_.Process(local_view, &locp_output);
+    status = locp_.Process(local_view_, &locp_output);
     if (status) {
       AINFO << "locp success ";
     } else {
@@ -127,7 +129,7 @@ bool Safety::Process(const LocalView& local_view,
 
   // 4. Enhanced Automatic Emergency Steering
   if (FLAGS_enable_eaes_safety) {
-    status = eaes_.Process(local_view, lon_safety_output, &eaes_output);
+    status = eaes_.Process(local_view_, lon_safety_output, &eaes_output);
     eAES_active_flg = (eaes_output.has_emergency_steering_required()) || (eaes_output.has_emergency_brake_required());
     if (status) {
       AINFO << "eAES success ";
