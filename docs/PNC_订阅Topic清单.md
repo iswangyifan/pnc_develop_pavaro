@@ -966,6 +966,7 @@ float64 mcuf_rr_mot_dc_bus_curr  # 后电机电流
 float64 mcuf_rr_mot_dc_bus_volt  # 后电机电压
 bool bms_dc_chrg_gun_cncst 0     # 直流充电枪连接状态
 float64 vdcu_avg_pwr_cns 0.0     # 平均电耗
+bool black_trst_vld              # false 科密   true 博世
 ```
 
 **`chassis_msgs/LightInfo`**
