@@ -36,6 +36,9 @@ void PerceptionObstacleConversion(
   }
 
   proto_ptr->set_message_source(msg.message_source());
+
+  proto_ptr->set_is_debug_obstacle(msg.is_debug_obstacle());
+  proto_ptr->set_obs_probs(msg.obs_probs());
 }
 
 }  // namespace pnc

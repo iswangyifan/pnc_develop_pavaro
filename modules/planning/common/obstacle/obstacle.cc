@@ -425,6 +425,10 @@ bool Obstacle::IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point) {
 }
 
 bool Obstacle::IsValidPerceptionObstacle(const pnc::PerceptionObstacle& obstacle) {
+  if (obstacle.is_debug_obstacle() != 1) {
+    AERROR << "invalid obstacle is_debug_obstacle:" << obstacle.is_debug_obstacle();
+    return false;
+  }
   if (obstacle.length() <= 0.0) {
     AERROR << "invalid obstacle length:" << obstacle.length();
     return false;
