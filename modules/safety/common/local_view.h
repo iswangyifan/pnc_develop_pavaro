@@ -78,8 +78,10 @@ struct LocalView {
   // These vectors are index-aligned with their corresponding repeated
   // obstacle fields above.
   std::vector<ObstacleFrenetState> safety_related_obstacle_frenet_states;
-  std::vector<ObstacleFrenetState> occ_obstacle_frenet_states;
-  std::vector<ObstacleFrenetState> occ_target_frenet_states;
+  // Per-point Frenet states for OCC obstacles.
+  // Outer vector index = obstacle index, inner vector = one state per point.
+  std::vector<std::vector<ObstacleFrenetState>> occ_obstacle_frenet_states;
+  std::vector<std::vector<ObstacleFrenetState>> occ_target_frenet_states;
   std::vector<ObstacleFrenetState> lead_vehicle_frenet_states;
 
   // LeadVehicle keeps only scalar speed, so Safety retains vx/vy separately.

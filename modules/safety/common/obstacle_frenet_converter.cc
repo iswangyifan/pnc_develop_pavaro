@@ -85,29 +85,22 @@ bool CalculateFrenetState(const std::vector<pnc::PathPoint>& path_points,
   return true;
 }
 
-bool CalculateOccFrenetState(
+void CalculateOccPointFrenetStates(
     const std::vector<pnc::PathPoint>& path_points,
-    const pnc::EmOccObstacle& obstacle, ObstacleFrenetState* state) {
-  *state = ObstacleFrenetState();
-  if (obstacle.points().empty()) {
-    return false;
-  }
-
-  double center_x = 0.0;
-  double center_y = 0.0;
-  for (const auto& point : obstacle.points()) {
-    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
-      return false;
+    const pnc::EmOccObstacle& obstacle,
+    std::vector<ObstacleFrenetState>* states,
+    int* failure_count) {
+  states->clear();
+  const double vx = obstacle.velocity().x();
+  const double vy = obstacle.velocity().y();
+  states->resize(obstacle.points_size());
+  for (int j = 0; j < obstacle.points_size(); ++j) {
+    const auto& pt = obstacle.points(j);
+    if (!CalculateFrenetState(path_points, pt.x(), pt.y(), vx, vy,
+                              &states->at(j))) {
+      ++(*failure_count);
     }
-    center_x += point.x();
-    center_y += point.y();
   }
-  const double point_count = static_cast<double>(obstacle.points_size());
-  center_x /= point_count;
-  center_y /= point_count;
-  return CalculateFrenetState(path_points, center_x, center_y,
-                              obstacle.velocity().x(),
-                              obstacle.velocity().y(), state);
 }
 
 void LogConversionFailures(const int failure_count) {
@@ -172,18 +165,18 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
   }
 
   const auto populate_occ_obstacles =
-      [&path_points, &failure_count](const pnc::EmOccObstacles* obstacles,
-                                     std::vector<ObstacleFrenetState>* states) {
+      [&path_points, &failure_count](
+          const pnc::EmOccObstacles* obstacles,
+          std::vector<std::vector<ObstacleFrenetState>>* states) {
         if (obstacles == nullptr) {
           return;
         }
         states->resize(obstacles->occ_obstacles_size());
         for (int i = 0; i < obstacles->occ_obstacles_size(); ++i) {
-          if (!CalculateOccFrenetState(path_points,
-                                       obstacles->occ_obstacles(i),
-                                       &states->at(i))) {
-            ++failure_count;
-          }
+          CalculateOccPointFrenetStates(path_points,
+                                        obstacles->occ_obstacles(i),
+                                        &states->at(i),
+                                        &failure_count);
         }
       };
   populate_occ_obstacles(local_view->occ_obstacles.get(),

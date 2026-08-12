@@ -89,6 +89,8 @@ class LonSafety {
   uint32_t brake_time_ = 0;
   bool occ_warning_latch_ = false;
   uint32_t warning_time_ = 0;
+  uint32_t aeb_brake_stop_allow_ = 0;
+
 
   // AEB obs minimum braking duration
   bool od_aeb_brake_latch_ = false;
