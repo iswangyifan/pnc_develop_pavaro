@@ -2198,6 +2198,14 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
                 obstacle_sl_boundary, 1.5)) {
           continue;
         }
+        if (obstacle_sl_boundary.start_l() > 5.0 ||
+            obstacle_sl_boundary.end_l() < -5.0) {
+          continue;
+        }
+        if (obstacle_sl_boundary.start_s() > init_s + 30.0 ||
+            obstacle_sl_boundary.end_s() < init_s - 50.0) {
+          continue;
+        }
       }
     }
     valid_obst_ids.push_back(obstacle->id());
