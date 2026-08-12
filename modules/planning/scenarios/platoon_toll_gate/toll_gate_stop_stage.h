@@ -10,6 +10,7 @@
 #include "scenarios/stage.h"
 #include "scenarios/common/lane_decider.h"
 #include "scenarios/common/lane_break_decider.h"
+#include "scenarios/platoon_toll_gate/toll_gate_util.h"
 #include "planning.pb.h"
 #include "planning_status.pb.h"
 
@@ -28,13 +29,14 @@ class TollGateStopStage : public Stage {
                     const double timestamp,
                     const std::string& path_id);
 
-  bool IsCurrentStageFinished(Frame* const frame);
+  bool IsCurrentStageFinished(const toll_gate::TollGateContext& context);
 
   int BuildStopDecisionConstantDecel(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       Frame* const frame);
 
   int BuildStopDecisionTollGateStop(
+      const toll_gate::TollGateContext& context,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       Frame* const frame);
 
@@ -43,6 +45,9 @@ class TollGateStopStage : public Stage {
  private:
   std::unique_ptr<LaneDecider> lane_decider_ptr_;
   std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
+
+  // 本帧需要在收费站停止线处停车
+  bool need_stop_at_stop_line_ = false;
 };
 
 } // namespace planning

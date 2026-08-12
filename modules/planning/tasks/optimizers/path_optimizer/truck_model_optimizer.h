@@ -23,6 +23,7 @@
 #include "common/planning_internal/planning_internal.h"
 #include "patterns/pattern_fsm.h"
 #include "common/time/time.h"
+#include "tasks/optimizers/path_optimizer/target_lane_convergence_decider.h"
 
 namespace deepway {
 namespace planning {
@@ -47,6 +48,11 @@ class TruckModelOptimizer {
     int pass_through_target_index = -1;
     int constraint_mode = 0;
     int right_turn_index = -1;
+    int target_lane_convergence_mode = 0;
+    double target_lane_convergence_l = 0.0;
+    double target_lane_convergence_theta = 0.0;
+    double target_lane_convergence_kappa = 0.0;
+    double target_lane_convergence_tlc = 0.0;
     bool valid = false;
     bool trailer = false;
     bool has_pass_through_target = false;
@@ -120,6 +126,7 @@ class TruckModelOptimizer {
             miscellaneous_.replan_delay_scale());
     is_replan_delacy_ = result.is_delay_active;
     replan_delacy_scale_ = result.scale;
+    ApplyTargetLaneConvergenceReplanScaleFloor();
   }
 
   void set_lane_change_status(const LaneChangeStatus& lane_change_status) {
@@ -137,6 +144,17 @@ class TruckModelOptimizer {
 
   void set_internal(const std::shared_ptr<PlanningInternal>& internal) {
     internal_ = internal;
+  }
+
+  void set_stitching_frenet_l(const bool valid, const double l) {
+    has_stitching_frenet_l_ = valid;
+    stitching_frenet_l_ = l;
+  }
+
+  void set_target_lane_convergence_result(
+      const TargetLaneConvergenceDecider::Result& result) {
+    target_lane_convergence_result_ = result;
+    ApplyTargetLaneConvergenceReplanScaleFloor();
   }
 
   std::vector<std::pair<double, double>> smooth_kappas() const {
@@ -250,6 +268,15 @@ class TruckModelOptimizer {
   void CalculateLaneFollowLWeightScale();
 
   void CalculateTargetGapLWeightScale();
+
+  void ApplyTargetLaneConvergenceReplanScaleFloor();
+
+  bool IsRapidTargetLaneConvergenceMode() const;
+
+  double CalculateTurnAroundLConvergenceRate(
+      const double original_l_convergence_rate) const;
+
+  double CalculateTurnAroundDirectionalKappa() const;
 
   void CaptureOcpDebugSnapshot(
       const bool trailer, const double l_rate, const double ratio_com,
@@ -375,6 +402,7 @@ class TruckModelOptimizer {
   PathOptimizerWeights weights_;
   Miscellaneous miscellaneous_;
   ReplanScaleStateMachine replan_scale_state_machine_{};
+  TargetLaneConvergenceDecider::Result target_lane_convergence_result_;
   double replan_delacy_scale_ = 1.0;
   bool is_replan_delacy_ = false;
   
@@ -393,6 +421,8 @@ class TruckModelOptimizer {
 
   ReferenceLine reference_line_;
   double last_init_l_ = 0.0;
+  bool has_stitching_frenet_l_ = false;
+  double stitching_frenet_l_ = 0.0;
 
   int num_of_knots_;
   double kappa_limit_;

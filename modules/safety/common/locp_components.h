@@ -6,14 +6,25 @@
 #define SAFETY_COMMON_LOCP_COMPONENTS_H_
 
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <string>
 #include <vector>
 
 #include "common/math/vec2d.h"
 
+// Forward declarations to avoid circular includes and Config shadowing
+namespace deepway {
+namespace pnc {
+class PredictionObstacle;
+class PredictionObstacles;
+class LocalizationPose;
+}  // namespace pnc
+}  // namespace deepway
+
 namespace deepway {
 namespace safety {
+struct LocalView;
 
 struct EgoCurvatureEstimatorInput {
   double steering_angle_deg{0.0};
@@ -154,6 +165,7 @@ struct EgoEnvelopeConfig {
 struct EgoEnvelopeOccPolygon {
   int original_index{-1};
   std::vector<pnc::Vec2d> points;
+  double relative_time_sec{0.0};  // 0.0 = current OCC polygon; >0 = predicted obstacle at this time
 };
 
 struct EgoEnvelopeCollisionResult {
@@ -179,6 +191,158 @@ class EgoEnvelopeCollisionChecker final {
 
  private:
   EgoEnvelopeConfig config_;
+};
+
+// =============================================================================
+// Occupancy Grid — 占用栅格评估
+// 3 条带 × 2 段 = 6 个窗格，用于判断避让方向是否安全
+// =============================================================================
+
+// 单个占用栅格窗格
+struct OccupancyGridCell {
+  enum class Type {
+    EGO = 0,        // 条带 中 · rear:  自车所在区域
+    REAR_LEFT = 1,  // 条带 左 · rear:  左后方区域
+    REAR_RIGHT = 2, // 条带 右 · rear:  右后方区域
+    FWD_LEFT = 3,   // 条带 左 · fwd:   左前方区域
+    FWD_EGO = 4,    // 条带 中 · fwd:   当前车道前方
+    FWD_RIGHT = 5,  // 条带 右 · fwd:   右前方区域
+  };
+
+  Type type = Type::EGO;
+  double x_min = 0.0;  // 纵向起始 (车辆坐标系, m)
+  double x_max = 0.0;  // 纵向终止 (车辆坐标系, m)
+  double y_min = 0.0;  // 横向下界 (车辆坐标系, m)
+  double y_max = 0.0;  // 横向上界 (车辆坐标系, m)
+
+  // Phase 1: 当前占用
+  bool occupied = false;
+
+  // Phase 3: 预测占用 (预留)
+  bool predicted_occupied = false;
+  double predicted_occupy_time_sec = 999.0;
+};
+
+// 完整的占用栅格 (6 个窗格 + 可行驶边界)
+struct OccupancyGrid {
+  bool valid = false;
+
+  // 纵向分段点 (车辆坐标系, m)
+  double rear_range_m = -20.0;       // 后方边界
+  double mid_point_m = 0.0;          // 0.5 * ego_speed_mps
+  double forward_range_m = 0.0;      // max(lead_dist, 1.5 * ego_speed_mps)
+
+  // 横向可行驶边界 (来自车道线/路沿, 车辆坐标系, m)
+  double left_boundary_m = 0.0;      // 最外侧左边界 (left/left_left/left_edge 中最靠近 ego 的)
+  double right_boundary_m = 0.0;     // 最外侧右边界 (right/right_right/right_edge 中最靠近 ego 的)
+  double left_lane_boundary_m = 0.0; // 当前车道左线 (left.c0)
+  double right_lane_boundary_m = 0.0;// 当前车道右线 (right.c0)
+
+  // Source of boundaries
+  bool from_lane_lines = false;      // true = from lane lines, false = from funnel
+  bool from_funnel = false;          // true = fallback from lead vehicle trail
+  bool has_virtual_lane = false;     // true = one or more lane boundaries are virtualized
+
+  // 6 个窗格
+  std::vector<OccupancyGridCell> cells;
+};
+
+// =============================================================================
+// Phase 2: Lead Funnel — 前车轨迹漏斗
+// 无车道线时，利用前车/领航车历史轨迹构建可行驶边界
+// =============================================================================
+
+// 前车轨迹历史点
+struct LeadVehicleTrail {
+  int vehicle_id = 0;
+  std::deque<pnc::Vec2d> history;  // ego 坐标系下的历史位置
+  double last_update_time_ms = 0.0;
+};
+
+// Funnel 边界输出
+struct FunnelBoundary {
+  bool valid = false;
+  double left_boundary_m = 0.0;   // 最左侧轨迹 y + half_width + margin
+  double right_boundary_m = 0.0;  // 最右侧轨迹 y - half_width - margin
+  double left_lane_boundary_m = 0.0;  // 估算的当前车道左线
+  double right_lane_boundary_m = 0.0; // 估算的当前车道右线
+  double confidence = 0.0;        // [0, 1]
+  int trail_count = 0;            // 参与构建的前车数量
+};
+
+class LeadTrailManager final {
+ public:
+  struct LeadTrailConfig {
+    double max_history_sec = 5.0;       // 历史轨迹保留时长
+    double vehicle_width_margin_m = 0.3; // 前车宽度额外余量
+    double lookahead_x_m = 50.0;        // 前向考虑范围
+    double default_lane_width_m = 3.5;  // 默认车道宽度 (用于估算车道线)
+    double min_trail_count_for_funnel = 3; // 至少需要多少轨迹点才有效
+  };
+
+  bool SetConfig(const LeadTrailConfig& config);
+  const LeadTrailConfig& Config() const noexcept;
+
+  // 更新：将前车位置转换到 ego 坐标系并记录
+  void Update(const LocalView& local_view,
+              double ego_x, double ego_y, double ego_heading,
+              double current_time_ms);
+
+  // 构建 funnel：从历史轨迹中提取可行驶边界
+  FunnelBoundary GetFunnel(double ego_half_width) const;
+
+  void Reset();
+
+ private:
+  pnc::Vec2d TransformToEgoFrame(const pnc::LocalizationPose& pose,
+                                  double ego_x, double ego_y,
+                                  double ego_heading) const;
+
+  LeadTrailConfig config_;
+  std::vector<LeadVehicleTrail> trails_;
+  double current_time_ms_ = 0.0;
+};
+
+// =============================================================================
+// Phase 3: Obstacle Predictor — 障碍物预测
+// 预测障碍物 3s 内的未来位置，判断是否会占用窗格
+// =============================================================================
+
+struct ObstaclePredictedState {
+  double relative_time_sec = 0.0;
+  double x = 0.0;          // ego 坐标系
+  double y = 0.0;
+  double heading_rad = 0.0;
+  double half_width = 0.0;
+  double half_length = 0.0;
+};
+
+struct ObstaclePredictorConfig {
+  double prediction_horizon_sec = 2.0;
+  double time_step_sec = 0.1;
+  bool use_prediction_module = true;  // 优先使用预测模块轨迹
+};
+
+class ObstaclePredictor final {
+ public:
+  bool SetConfig(const ObstaclePredictorConfig& config);
+  const ObstaclePredictorConfig& Config() const noexcept;
+
+  // 预测障碍物未来轨迹 (ego 坐标系)
+  std::vector<ObstaclePredictedState> Predict(
+      const pnc::PredictionObstacle& obs,
+      double ego_x, double ego_y, double ego_heading) const;
+
+  // 恒加速模型预测 (fallback)
+  std::vector<ObstaclePredictedState> PredictConstantVelocity(
+      double x0, double y0, double vx, double vy,
+      double ax, double ay,
+      double half_width, double half_length) const;
+
+  void Reset();
+
+ private:
+  ObstaclePredictorConfig config_;
 };
 
 }  // namespace safety

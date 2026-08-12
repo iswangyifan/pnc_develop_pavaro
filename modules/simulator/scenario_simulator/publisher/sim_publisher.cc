@@ -542,8 +542,8 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
       }
     }
 
-    auto* po = msg->add_prediction_obstacle();
-    auto* obs = po->mutable_perception_obstacle();
+    // obs 先建进 EmObstacles（debug_tool 可视化 / safety 都取这份，领航车也保留在这）。
+    auto* obs = em_msg->add_em_obstacle();
     obs->set_timestamp(now_sec);
     obs->set_id(agent.id);
     obs->set_tracking_time(now_sec - agent.spawn_time_sec);
@@ -573,8 +573,6 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
       pt->set_z(0.0);
     }
 
-    em_msg->add_em_obstacle()->CopyFrom(*obs);
-
     const int slot = SafetySlotOf(agent.type);
     if (slot >= 0 && px > 0.0 && std::fabs(py) <= kSafetyLateralRange &&
         (!has_nearest[slot] || px < nearest_x[slot])) {
@@ -583,28 +581,36 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
       nearest[slot].CopyFrom(*obs);
     }
 
-    auto* pred_traj = po->add_prediction_trajectory();
-    pred_traj->set_probability(1.0);
-    for (const auto& tp : agent.trajectory) {
-      double tx = tp.x;
-      double ty = tp.y;
-      double ttheta = tp.theta;
-      pnc::TransformLocalToVehicleCoord(ego.x, ego.y, ego.theta, &tx, &ty,
-                                        &ttheta);
-      auto* point = pred_traj->add_trajectory();
-      point->mutable_path_point()->set_x(tx);
-      point->mutable_path_point()->set_y(ty);
-      point->mutable_path_point()->set_z(0.0);
-      point->mutable_path_point()->set_theta(ttheta);
-      point->mutable_path_point()->set_kappa(tp.kappa);
-      point->mutable_path_point()->set_s(tp.s);
-      point->set_v(tp.v);
-      point->set_a(0.0);
-      point->set_relative_time(tp.t);
-    }
+    // 领航车只经 PredictionLeadVehicles 下发，绝不进通用 PredictionObstacles：
+    // 否则 planning 的 CreateObstacles(predictions) 会在 obstacles_ 里多出一份
+    // is_lead_vehicle=false 的重复领航车（真正的领航车走 LeadVehicle::Instance()）。
+    if (!agent.is_lead) {
+      auto* po = msg->add_prediction_obstacle();
+      po->mutable_perception_obstacle()->CopyFrom(*obs);
 
-    po->set_is_static(agent.v < 1e-3);
-    po->set_is_caution(false);
+      auto* pred_traj = po->add_prediction_trajectory();
+      pred_traj->set_probability(1.0);
+      for (const auto& tp : agent.trajectory) {
+        double tx = tp.x;
+        double ty = tp.y;
+        double ttheta = tp.theta;
+        pnc::TransformLocalToVehicleCoord(ego.x, ego.y, ego.theta, &tx, &ty,
+                                          &ttheta);
+        auto* point = pred_traj->add_trajectory();
+        point->mutable_path_point()->set_x(tx);
+        point->mutable_path_point()->set_y(ty);
+        point->mutable_path_point()->set_z(0.0);
+        point->mutable_path_point()->set_theta(ttheta);
+        point->mutable_path_point()->set_kappa(tp.kappa);
+        point->mutable_path_point()->set_s(tp.s);
+        point->set_v(tp.v);
+        point->set_a(0.0);
+        point->set_relative_time(tp.t);
+      }
+
+      po->set_is_static(agent.v < 1e-3);
+      po->set_is_caution(false);
+    }
   }
 
   prediction_pub_->Publish(msg);

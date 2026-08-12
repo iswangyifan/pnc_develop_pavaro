@@ -112,6 +112,8 @@ class SpeedDecider : public Task {
       const SLBoundary& ego_tractor_sl_boundary,
       double ego_end_s) const;
 
+  const Obstacle* FindCrossingObstacleInTurn();
+
   void GetTargetObstacleAcc();
 
   double CalThwRatio(std::string obs_id);
@@ -175,6 +177,10 @@ class SpeedDecider : public Task {
   double pre_a_obs_ = 0.0;
 
   bool allow_cruising_without_deceleration_ = true;
+
+  // Crossing obstacle memory: keep crossing identity for 1 second
+  std::string prev_crossing_obs_id_ = "";
+  double crossing_obs_first_detect_time_ = 0.0;
 
   BufferTracker max_accel_tracker_;
 

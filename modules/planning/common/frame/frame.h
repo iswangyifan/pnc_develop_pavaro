@@ -136,7 +136,7 @@ class Frame {
 
   const std::vector<pnc::RoadMark> toll_gate_stop_lines() const;
 
-  const pnc::TollGate GetTollGateStatus() const;
+  const pnc::TollGate& GetTollGateStatus() const;
 
   const pnc::TruckState& truck_state() const;
   const pnc::TrajectoryPoint& planning_start_point() const;

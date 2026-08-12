@@ -43,6 +43,8 @@ class SafetyMonitor {
 
   void InformationStatistics(pnc::SafetyOutput* const safety);
 
+  bool KeepActiveWithHold(bool is_active, double* start_time_ms);
+
  private:
   uint32_t sequence_num_ = 0;
   SafetyMonitorConfig config_;
@@ -58,6 +60,12 @@ class SafetyMonitor {
   uint32_t is_overlap_occ_timer_ = 0;
   double active_start_time_ms_ = 0.0;
   double active_occ_start_time_ms_ = 0.0;
+  double active_sway_start_time_ms_ = 0.0;
+  double active_crosslane_start_time_ms_ = 0.0;
+  double active_slippery_start_time_ms_ = 0.0;
+  double active_braking_start_time_ms_ = 0.0;
+  double active_rollover_start_time_ms_ = 0.0;
+  double active_drifting_start_time_ms_ = 0.0;
 
   bool is_first_hit_ = true;
   bool vehicle_mass_estimated_flg_ = false;

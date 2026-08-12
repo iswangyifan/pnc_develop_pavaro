@@ -53,7 +53,7 @@ Pattern::Status PlatoonPattern::Process(
            ->set_platoon_mode(PatternFsm::Instance()->platoon_mode());
 
   pnc::ScenarioType scenario_type = current_scenario_->scenario_type();
-  auto command = PlatoonInstruction::Instance()->command();
+  const auto& command = PlatoonInstruction::Instance()->command();
 
   // pnc::ScenarioType scenario_type = pnc::ScenarioType::INTERACTIVE;
 

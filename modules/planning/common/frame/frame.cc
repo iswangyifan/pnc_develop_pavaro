@@ -758,13 +758,11 @@ const std::vector<pnc::RoadMark> Frame::toll_gate_stop_lines() const {
   return toll_gate_stop_lines;
 }
 
-const pnc::TollGate Frame::GetTollGateStatus() const {
-  if (local_view_.toll_access->has_toll_gate_status()) {
-    return local_view_.toll_access->toll_gate_status();
-  } else {
-    pnc::TollGate toll_gate;
-    return toll_gate;
+const pnc::TollGate& Frame::GetTollGateStatus() const {
+  if (local_view_.toll_access == nullptr) {
+    return pnc::TollGate::default_instance();
   }
+  return local_view_.toll_access->toll_gate_status();
 }
 
 const pnc::TruckState& Frame::truck_state() const { return truck_state_; }

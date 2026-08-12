@@ -118,7 +118,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
     control_command->set_decelerate_isvalid(true);
     control_command->set_wheel_torque_isvalid(true);
     control_command->set_steering_isvalid(true);
-    if (local_view.chassis_info->vehicle_body_info().black_trst_vld()) {
+    if (FLAGS_ctrl_enable_bosch_simple_ebs_switch) {  // USE BOSCH EBS SWITCH
       const double enter_threshold = -3.000000;
       const double exit_threshold = -1.000000;
       
@@ -142,7 +142,7 @@ bool PostProcessor::Proc(const LocalView &local_view,
       }
     } else {
       if (control_command->decelerate() < -4.000000 &&
-          control_command->decelerate() > -8.000000) {
+        control_command->decelerate() > -8.000000) {
         control_command->set_emergency_brake_flag(true);
         ADEBUG << "emergency brake flag: "
               << control_command->emergency_brake_flag();

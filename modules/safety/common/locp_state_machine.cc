@@ -8,28 +8,6 @@
 
 namespace {
 
-const char* LocpStateName(deepway::safety::LocpState state) {
-  switch (state) {
-    case deepway::safety::LocpState::OFF:
-      return "OFF";
-    case deepway::safety::LocpState::MONITORING:
-      return "MONITORING";
-    case deepway::safety::LocpState::WARNING:
-      return "WARNING";
-    case deepway::safety::LocpState::ASSIST_READY:
-      return "ASSIST_READY";
-    case deepway::safety::LocpState::ACTIVE:
-      return "ACTIVE";
-    case deepway::safety::LocpState::HOLD:
-      return "HOLD";
-    case deepway::safety::LocpState::RECOVER:
-      return "RECOVER";
-    case deepway::safety::LocpState::FAILSAFE:
-      return "FAILSAFE";
-  }
-  return "UNKNOWN";
-}
-
 double ComputeLateralClearance(const deepway::safety::LocpInput& input) {
   return std::max(0.0, std::fabs(input.lat_dist) - input.ego_half_width_m);
 }
@@ -38,6 +16,44 @@ double ComputeLateralClearance(const deepway::safety::LocpInput& input) {
 
 namespace deepway {
 namespace safety {
+
+const char* LocpStateName(LocpState state) {
+  switch (state) {
+    case LocpState::OFF:
+      return "OFF";
+    case LocpState::MONITORING:
+      return "MONITORING";
+    case LocpState::WARNING:
+      return "WARNING";
+    case LocpState::ASSIST_READY:
+      return "ASSIST_READY";
+    case LocpState::ACTIVE:
+      return "ACTIVE";
+    case LocpState::HOLD:
+      return "HOLD";
+    case LocpState::RECOVER:
+      return "RECOVER";
+    case LocpState::FAILSAFE:
+      return "FAILSAFE";
+  }
+  return "UNKNOWN";
+}
+
+const char* RiskLevelName(RiskLevel risk) {
+  switch (risk) {
+    case RiskLevel::NONE:
+      return "NONE";
+    case RiskLevel::CAUTION:
+      return "CAUTION";
+    case RiskLevel::ATTENTION:
+      return "ATTENTION";
+    case RiskLevel::IMMINENT:
+      return "IMMINENT";
+    case RiskLevel::CRITICAL:
+      return "CRITICAL";
+  }
+  return "UNKNOWN";
+}
 
 LocpStateMachine::LocpStateMachine()
     : current_state_(LocpState::OFF),
@@ -335,7 +351,8 @@ bool LocpStateMachine::ShouldEnterAssistReady(const LocpInput& input) const {
 }
 
 bool LocpStateMachine::ShouldEnterActive(const LocpInput& input) const {
-  return (input.risk >= RiskLevel::IMMINENT) && !input.turn_signal;
+  return (input.risk >= RiskLevel::IMMINENT) && !input.turn_signal
+      && !input.locp_active_suppressed;
 }
 
 bool LocpStateMachine::ShouldExitToHold(const LocpInput& input) {

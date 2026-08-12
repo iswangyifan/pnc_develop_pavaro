@@ -883,7 +883,7 @@ void ReferenceLineProvider::Distance(
     const std::vector<LineSegment2d>& line,
     double* const min_distance) {
   *min_distance = std::numeric_limits<double>::infinity();
-  for (std::size_t i = 0; i <= line.size(); ++i) {
+  for (std::size_t i = 0; i < line.size(); ++i) {
     double distance_temp = line[i].DistanceTo(Vec2d(x, y));
     if (distance_temp < *min_distance) {
       *min_distance = distance_temp;

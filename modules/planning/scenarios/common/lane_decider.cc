@@ -2198,6 +2198,14 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
                 obstacle_sl_boundary, 1.5)) {
           continue;
         }
+        if (obstacle_sl_boundary.start_l() > 5.0 ||
+            obstacle_sl_boundary.end_l() < -5.0) {
+          continue;
+        }
+        if (obstacle_sl_boundary.start_s() > init_s + 30.0 ||
+            obstacle_sl_boundary.end_s() < init_s - 50.0) {
+          continue;
+        }
       }
     }
     valid_obst_ids.push_back(obstacle->id());
@@ -4231,7 +4239,9 @@ bool LaneDecider::CheckPlatoonInSameLane(Frame* const frame) {
             leader_lane_id, ego_lane_id);
         if (overlap_type == OverlapInfo::Type::KMerge ||
             overlap_type == OverlapInfo::Type::KCross) {
-          return true;
+          if (std::fabs(truck_sl_.l() - leader_sl.l()) < 0.5) {
+            return true;
+          }
         }
         if (overlap_type == OverlapInfo::Type::kSplit) {
           auto reference_line_infos = frame->GetReferenceLineInfos();

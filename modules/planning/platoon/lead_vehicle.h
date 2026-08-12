@@ -455,7 +455,12 @@ class LeadVehicle {
   bool CalculateLaneChangeProperty(
       const std::list<ReferenceLine>& reference_lines,
       const TurnSignal& turn_direction,
+      const int seg_end,
       int* const start_turn_index);
+
+  int TurnSignalSegmentEnd(const int begin) const;
+
+  bool IsTurnSignalRecentlyOn(const TurnSignal& dir) const;
 
   bool IsLaneChangePointDeadth(
     const std::list<ReferenceLine>& reference_lines);

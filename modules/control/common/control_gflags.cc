@@ -28,6 +28,8 @@ DEFINE_uint32(ctrl_counter_threshold_before_using_ebs, 5,
               "ctrl_counter_threshold_before_using_ebs");
 DEFINE_uint32(ctrl_counter_threshold_for_keeping_negative_torque, 15,
               "ctrl_counter_threshold_for_keeping_negative_torque");
+DEFINE_bool(ctrl_enable_bosch_simple_ebs_switch, false,
+            "enable simple threshold-based EBS switch instead of original counter-based logic");
 
 DEFINE_double(ctrl_dec_scale_zeroth_for_empty, 0.0, "for dec -0.18 ~ 0");
 DEFINE_double(ctrl_dec_scale_first_for_empty, 0.85, "for dec -0.3 ~ -0.18");
