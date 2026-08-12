@@ -328,7 +328,22 @@ class PathBoundDecider : public Task {
 
   bool ExpandLaneBoundWithLaneBorrow(
       const PathBound& path_bound,
-      std::vector<std::pair<double, double>>* expand_lane_width);
+      std::vector<std::pair<double, double>>* expand_lane_width,
+      double* const borrow_start_s, double* const borrow_end_s);
+
+  bool ApplyBorrowSideDynamicObstacleLimitation(
+      const ReferenceLineInfo& reference_line_info,
+      const double borrow_start_s, const double borrow_end_s,
+      const PathBound& origin_lane_bound, PathBound* const path_bound) const;
+
+  void RecordLaneBorrowPathBoundDebug(
+      const bool valid, const double borrow_start_s,
+      const double borrow_end_s, const double expand_left_width,
+      const double expand_right_width,
+      const std::string& nudge_obstacle_id) const;
+
+  void RecordBorrowSideDynamicLimitationDebug(
+      const std::vector<std::string>& dynamic_obstacle_ids) const;
 
   std::string NudgeObstacleID();
 
@@ -424,6 +439,7 @@ class PathBoundDecider : public Task {
   double lance_change_cancle_time_ = 0.0;
 
   double nudge_obstacle_l_buffer_additional_ = 0.0;
+  bool limit_nudge_additional_buffer_by_borrow_side_dynamic_obstacle_ = false;
 };
 
 }  // namespace planning
