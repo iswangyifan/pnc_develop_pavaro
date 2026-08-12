@@ -127,10 +127,25 @@ void SafetyOutputConversion(
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::VEHICLE_DRIFTING_RISK);
       break;
     case SafetyOutput::PLANNING_PLANNER_SWAY_ERROR:
-      // msg->set_risk_type(satety_msgs::msg::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
       break;
     case SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR:
-      // msg->set_risk_type(satety_msgs::msg::SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR);
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR);
+      break;
+    case SafetyOutput::TRAJECTORY_DEVIATE_RISK:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::TRAJECTORY_DEVIATE_RISK);
+      break;
+    case SafetyOutput::AES_LON_RISK:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::AES_LON_RISK);
+      break;
+    case SafetyOutput::RESERVE_1:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_1);
+      break;
+    case SafetyOutput::RESERVE_2:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_2);
+      break;
+    case SafetyOutput::RESERVE_3:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_3);
       break;
     default:
       break;

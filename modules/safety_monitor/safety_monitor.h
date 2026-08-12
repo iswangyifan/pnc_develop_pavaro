@@ -100,6 +100,7 @@ class SafetyMonitor {
   uint32_t check_slippery_warning_count_ = 0;
   uint32_t check_planning_planner_sway_error_count_ = 0;
   uint32_t check_planning_planner_crosslane_error_count_ = 0;
+  uint32_t check_planning_trajectory_deviate_count_ = 0;
   uint32_t check_unknown_type_count_ = 0;
 
   bool vehicle_in_toll_station_ = false;

@@ -123,7 +123,7 @@ bool EaesController::Process(const LocalView& local_view,
 
   if (aes_output.emergency_steering_required || aes_output.emergency_brake_required) {
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    safety->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
+    safety->set_risk_type(pnc::SafetyOutput::AES_LON_RISK);
   }
 
   if (!FLAGS_aes_allow_steering) {
@@ -746,8 +746,43 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     float vy_abs = static_cast<float>(obs_related.velocity().y());
     obj.VelX_Abs_mps = vx_abs;
     obj.VelY_Abs_mps = vy_abs;
-    obj.AccelX_Abs_mps2 = static_cast<float>(obs_related.acceleration().x());
-    obj.AccelY_Abs_mps2 = static_cast<float>(obs_related.acceleration().y());
+
+    // Calculate acceleration: prioritize frontend data, fallback to differentiation
+    {
+      auto& hist = state_.pred_obj_accel_hist[0];
+      uint32_t current_id = obs_related.id();
+      if (hist.last_id != current_id) {
+        hist.valid = false;  // Reset history if ID changed
+      }
+      hist.last_id = current_id;
+
+      float frontend_ax = static_cast<float>(obs_related.acceleration().x());
+      float frontend_ay = static_cast<float>(obs_related.acceleration().y());
+      bool use_frontend = (frontend_ax != 0.0f || frontend_ay != 0.0f);
+
+      if (use_frontend) {
+        obj.AccelX_Abs_mps2 = frontend_ax;
+        obj.AccelY_Abs_mps2 = frontend_ay;
+      } else {
+        constexpr float kAccelTau = 0.2f;
+        float raw_ax = 0.0f;
+        float raw_ay = 0.0f;
+        if (hist.valid) {
+          raw_ax = (vx_abs - hist.prev_vx) / task_period_s_;
+          raw_ay = (vy_abs - hist.prev_vy) / task_period_s_;
+        }
+        MathUtils::LowPassFilter(raw_ax, hist.filtered_ax, kAccelTau, task_period_s_);
+        MathUtils::LowPassFilter(raw_ay, hist.filtered_ay, kAccelTau, task_period_s_);
+        obj.AccelX_Abs_mps2 = hist.filtered_ax;
+        obj.AccelY_Abs_mps2 = hist.filtered_ay;
+      }
+
+      // Update history for next cycle
+      state_.pred_obj_accel_hist[0].prev_vx = vx_abs;
+      state_.pred_obj_accel_hist[0].prev_vy = vy_abs;
+      state_.pred_obj_accel_hist[0].valid = true;
+    }
+
     float dvx = vx_abs - static_cast<float>(ego_vx);
     float dvy = vy_abs - static_cast<float>(ego_vy);
     obj.VelX_Rel_mps = dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
@@ -847,8 +882,43 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       float vy_abs = static_cast<float>(obs.velocity().y());
       obj.VelX_Abs_mps = vx_abs;
       obj.VelY_Abs_mps = vy_abs;
-      obj.AccelX_Abs_mps2 = static_cast<float>(obs.acceleration().x());
-      obj.AccelY_Abs_mps2 = static_cast<float>(obs.acceleration().y());
+
+      // Calculate acceleration: prioritize frontend data, fallback to differentiation
+      {
+        auto& hist = state_.pred_obj_accel_hist[cnt];
+        uint32_t current_id = obs.id();
+        if (hist.last_id != current_id) {
+          hist.valid = false;  // Reset history if ID changed
+        }
+        hist.last_id = current_id;
+
+        float frontend_ax = static_cast<float>(obs.acceleration().x());
+        float frontend_ay = static_cast<float>(obs.acceleration().y());
+        bool use_frontend = (frontend_ax != 0.0f || frontend_ay != 0.0f);
+
+        if (use_frontend) {
+          obj.AccelX_Abs_mps2 = frontend_ax;
+          obj.AccelY_Abs_mps2 = frontend_ay;
+        } else {
+          constexpr float kAccelTau = 0.2f;
+          float raw_ax = 0.0f;
+          float raw_ay = 0.0f;
+          if (hist.valid) {
+            raw_ax = (vx_abs - hist.prev_vx) / task_period_s_;
+            raw_ay = (vy_abs - hist.prev_vy) / task_period_s_;
+          }
+          MathUtils::LowPassFilter(raw_ax, hist.filtered_ax, kAccelTau, task_period_s_);
+          MathUtils::LowPassFilter(raw_ay, hist.filtered_ay, kAccelTau, task_period_s_);
+          obj.AccelX_Abs_mps2 = hist.filtered_ax;
+          obj.AccelY_Abs_mps2 = hist.filtered_ay;
+        }
+
+        // Update history for next cycle
+        hist.prev_vx = vx_abs;
+        hist.prev_vy = vy_abs;
+        hist.valid = true;
+      }
+
       float dvx = vx_abs - static_cast<float>(ego_vx);
       float dvy = vy_abs - static_cast<float>(ego_vy);
       obj.VelX_Rel_mps =

@@ -23,7 +23,7 @@ DECLARE_bool(vehicle_rollover_test);
 DECLARE_bool(vehicle_drifting_test);
 
 DECLARE_bool(vehicle_in_toll_station);
-DECLARE_bool(enable_occ_planning_trajectory_follow_mode);
+DECLARE_bool(enable_planner_crosslane_follow_mode);
 
 }  // namespace safety
 }  // namespace deepway

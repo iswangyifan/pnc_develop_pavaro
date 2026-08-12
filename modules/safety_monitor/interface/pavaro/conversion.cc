@@ -106,6 +106,27 @@ void SafetyOutputConversion(
     case SafetyOutput::VEHICLE_DRIFTING_RISK:
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::VEHICLE_DRIFTING_RISK);
       break;
+    case SafetyOutput::PLANNING_PLANNER_SWAY_ERROR:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
+      break;
+    case SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::PLANNING_PLANNER_CROSSLANE_ERROR);
+      break;
+    case SafetyOutput::TRAJECTORY_DEVIATE_RISK:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::TRAJECTORY_DEVIATE_RISK);
+      break;
+    case SafetyOutput::AES_LON_RISK:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::AES_LON_RISK);
+      break;
+    case SafetyOutput::RESERVE_1:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_1);
+      break;
+    case SafetyOutput::RESERVE_2:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_2);
+      break;
+    case SafetyOutput::RESERVE_3:
+      msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_3);
+      break;
     default:
       break;
   }
@@ -154,6 +175,18 @@ void SafetyOutputConversion(
 
     case SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR:
       msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
+      break;
+
+    case SafetyOutput::CHECK_PLANNING_PLANNER_SWAY_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_PLANNING_PLANNER_SWAY_ERROR);
+      break;
+      
+    case SafetyOutput::CHECK_PLANNING_PLANNER_CROSSLANE_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_PLANNING_PLANNER_CROSSLANE_ERROR);
+      break;
+      
+    case SafetyOutput::CHECK_PLANNING_DEVIATE_ERROR:
+      msg->set_error_code(safety_msgs::msg::SafetyOutput::CHECK_PLANNING_DEVIATE_ERROR);
       break;
 
       //     case SafetyOutput::PLANNED_TRAJECTORY_EMPTY_ERROR:

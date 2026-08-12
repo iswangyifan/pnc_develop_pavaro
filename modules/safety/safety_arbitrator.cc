@@ -144,7 +144,8 @@ bool SafetyArbitrator::IsLateralRisk(
   }
   return safety_output.risk_type() == pnc::SafetyOutput::LAT_VEHICLE_RISK ||
          safety_output.risk_type() == pnc::SafetyOutput::LAT_NOT_VEHICLE_RISK ||
-         safety_output.risk_type() == pnc::SafetyOutput::LON_LAT_RISK;
+         safety_output.risk_type() == pnc::SafetyOutput::LON_LAT_RISK ||
+         safety_output.risk_type() == pnc::SafetyOutput::AES_LON_RISK;
 }
 
 pnc::SafetyOutput::RiskLevel SafetyArbitrator::MaxRiskLevel(

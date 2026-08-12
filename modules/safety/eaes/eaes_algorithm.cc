@@ -495,7 +495,7 @@ void EaesAlgorithm::TOIEvaluator(const AES_ObjElement_T& target, float overlap,
 
   if (basic_conf_met) is_conf = true;
   if (high_conf_met) is_high_conf = true;
-  AINFO << "eAES TOIEvaluator: HIGH_CONF, cond_bits=" << tgt_cond_bits;
+  AINFO << "eAES TOIEvaluator: cond_bits=" << tgt_cond_bits;
 }
 
 // Determine whether the target is a valid longitudinal movement type
@@ -1665,6 +1665,25 @@ void EaesAlgorithm::BrakeSteerArbitration(
   bool AES_CanAvoid = (plan.left_can_avoid || plan.right_can_avoid);
   bool SteerComplete = state.steer_complete_n_1;
 
+  if (FLAGS_aes_trigger_debug_mode){
+      // 编码 testnum: 个位表示 AEB 能否避撞，十位表示躲避路径方向
+      // 个位: 0=AEB不能避撞, 1=AEB能避撞
+      int ones_digit = AEB_CanAvoid ? 1 : 0;
+      
+      // 十位: 0=无躲避路径, 1=左躲避路径, 2=右躲避路径
+      int tens_digit = 0;
+      if (plan.left_can_avoid) {
+        tens_digit = 1;
+      } else if (plan.right_can_avoid) {
+        tens_digit = 2;
+      }
+      
+      double testnum = static_cast<double>(tens_digit * 10 + ones_digit);
+      
+      auto debug = safety->mutable_safety_control_debug();
+      debug->set_target_obstacle_id(testnum);
+      AINFO << "eAES Arbitration: trigger_debug= " << testnum;
+  }
   ArbiState current = arbi_state;
   ArbiState next = current;
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
@@ -1776,7 +1795,15 @@ void EaesAlgorithm::BrakeSteerArbitration(
   }
   output.emergency_brake_required = state.emergency_brake_latched_;
   output.decelerate_isvalid = output.emergency_brake_required;
-  output.brake_deceleration_mps2 = output.emergency_brake_required ? -2.0f : 0.0f;
+  if (output.emergency_brake_required) {
+      if (state.steering_returning_ || state.bsa_steering_active_n_1) {
+          output.brake_deceleration_mps2 = -2.0f;
+      } else {
+          output.brake_deceleration_mps2 = -4.0f;
+      }
+  } else {
+      output.brake_deceleration_mps2 = 0.0f;
+  }
 
   output.emergency_steering_required = state.emergency_brake_latched_;
   output.steering_rate_dps =  output.emergency_steering_required ? static_cast<float>(config_.kaes_max_steer_rate_dps()) : 0.0f;
