@@ -4,6 +4,8 @@
 
 #include "tasks/deciders/path_bound_decider/path_bound_decider.h"
 
+#include <algorithm>
+#include <cmath>
 #include <math.h>
 #include <deque>
 
@@ -36,6 +38,80 @@ using PathBoundPoint = PathBoundDecider::PathBoundPoint;
 using PathBound = PathBoundDecider::PathBound;
 using ObstacleEdge = PathBoundDecider::ObstacleEdge;
 using ObstacleBoundSection = PathBoundDecider::ObstacleBoundSection;
+
+constexpr int kUnknownLanesToRoadEdge = -1;
+
+struct EpoRoadWidthSanityResult {
+  double left_width = 0.0;
+  double right_width = 0.0;
+  double left_threshold = 0.0;
+  double right_threshold = 0.0;
+  int left_lanes_to_edge = kUnknownLanesToRoadEdge;
+  int right_lanes_to_edge = kUnknownLanesToRoadEdge;
+  bool left_abnormal = false;
+  bool right_abnormal = false;
+};
+
+int GetEpoRightLanesToRoadEdge(const ReferenceLine& reference_line) {
+  if (reference_line.right_lane_id().empty()) {
+    return 0;
+  }
+  const int lane_order = static_cast<int>(reference_line.lane_order());
+  const int first_lane = static_cast<int>(pnc::LaneOrder::FIRST_LANE);
+  if (lane_order <= first_lane) {
+    return 0;
+  }
+  return lane_order - first_lane;
+}
+
+int GetEpoLeftLanesToRoadEdge(const ReferenceLine& reference_line) {
+  if (reference_line.left_lane_id().empty()) {
+    return 0;
+  }
+  return kUnknownLanesToRoadEdge;
+}
+
+double GetEpoRoadWidthThreshold(
+    const double lane_side_width, const int lanes_to_edge) {
+  const double safe_lane_side_width = std::fmax(lane_side_width, 0.0);
+  if (lanes_to_edge <= 0 && lanes_to_edge != kUnknownLanesToRoadEdge) {
+    return std::fmax(3.0 * safe_lane_side_width, 8.8);
+  }
+  if (lanes_to_edge == 1) {
+    return std::fmax(5.0 * safe_lane_side_width, 12.6);
+  }
+  if (lanes_to_edge == 2) {
+    return std::fmax(7.0 * safe_lane_side_width, 16.4);
+  }
+  return std::fmax(9.0 * safe_lane_side_width, 20.2);
+}
+
+bool IsEpoRoadWidthSideAbnormal(
+    const double road_side_width, const double threshold) {
+  return !std::isfinite(road_side_width) ||
+         road_side_width <= pnc::kMathEpsilon ||
+         road_side_width > threshold;
+}
+
+EpoRoadWidthSanityResult SanitizeEpoRoadWidth(
+    const ReferenceLine& reference_line,
+    const double road_left_width, const double road_right_width,
+    const double lane_left_width, const double lane_right_width) {
+  EpoRoadWidthSanityResult result;
+  result.left_lanes_to_edge = GetEpoLeftLanesToRoadEdge(reference_line);
+  result.right_lanes_to_edge = GetEpoRightLanesToRoadEdge(reference_line);
+  result.left_threshold = GetEpoRoadWidthThreshold(
+      lane_left_width, result.left_lanes_to_edge);
+  result.right_threshold = GetEpoRoadWidthThreshold(
+      lane_right_width, result.right_lanes_to_edge);
+  result.left_abnormal = IsEpoRoadWidthSideAbnormal(
+      road_left_width, result.left_threshold);
+  result.right_abnormal = IsEpoRoadWidthSideAbnormal(
+      road_right_width, result.right_threshold);
+  result.left_width = result.left_abnormal ? lane_left_width : road_left_width;
+  result.right_width = result.right_abnormal ? lane_right_width : road_right_width;
+  return result;
+}
 }  // namespace
 
 bool is_overlap(const ObstacleBoundSection& section_1,
@@ -2669,6 +2745,8 @@ bool PathBoundDecider::GetBoundaryFromRoad(
   int path_blocked_idx = -1;
   double curr_road_left_width = 0.0;
   double curr_road_right_width = 0.0;
+  double curr_lane_left_width = 0.0;
+  double curr_lane_right_width = 0.0;
 
   double past_road_left_width =
       config_.path_bound_decider_config().default_lane_width() / 2.0;
@@ -2686,7 +2764,50 @@ bool PathBoundDecider::GetBoundaryFromRoad(
       curr_road_left_width = past_road_left_width;
       curr_road_right_width = past_road_right_width;
     }
+    if (!reference_line.GetLaneWidth(
+            curr_s, &curr_lane_left_width, &curr_lane_right_width)) {
+      AWARN << "Failed to get lane width at s = " << curr_s
+            << ". Use default lane width for EPO road width sanity check.";
+      curr_lane_left_width =
+          config_.path_bound_decider_config().default_lane_width() / 2.0;
+      curr_lane_right_width =
+          config_.path_bound_decider_config().default_lane_width() / 2.0;
+    }
+    if (!std::isfinite(curr_lane_left_width) ||
+        curr_lane_left_width <= pnc::kMathEpsilon ||
+        !std::isfinite(curr_lane_right_width) ||
+        curr_lane_right_width <= pnc::kMathEpsilon) {
+      AWARN << "Invalid lane width at s = " << curr_s
+            << ", lane_width = [" << curr_lane_right_width << ", "
+            << curr_lane_left_width
+            << "]. Use default lane width for EPO road width sanity check.";
+      curr_lane_left_width =
+          config_.path_bound_decider_config().default_lane_width() / 2.0;
+      curr_lane_right_width =
+          config_.path_bound_decider_config().default_lane_width() / 2.0;
+    }
 
+    const EpoRoadWidthSanityResult sanity_result = SanitizeEpoRoadWidth(
+        reference_line, curr_road_left_width, curr_road_right_width,
+        curr_lane_left_width, curr_lane_right_width);
+    if (sanity_result.left_abnormal || sanity_result.right_abnormal) {
+      AWARN << "Abnormal EPO road width at s = " << curr_s
+            << ", lane_id = " << reference_line.id()
+            << ", lane_order = " << reference_line.lane_order()
+            << ", road_width = [" << curr_road_right_width << ", "
+            << curr_road_left_width << "]"
+            << ", lane_width = [" << curr_lane_right_width << ", "
+            << curr_lane_left_width << "]"
+            << ", lanes_to_edge = [" << sanity_result.right_lanes_to_edge
+            << ", " << sanity_result.left_lanes_to_edge << "]"
+            << ", threshold = [" << sanity_result.right_threshold << ", "
+            << sanity_result.left_threshold << "]"
+            << ", safe_width = [" << sanity_result.right_width << ", "
+            << sanity_result.left_width << "]";
+    }
+
+    curr_road_left_width = sanity_result.left_width;
+    curr_road_right_width = sanity_result.right_width;
     past_road_left_width = curr_road_left_width;
     past_road_right_width = curr_road_right_width;
 
