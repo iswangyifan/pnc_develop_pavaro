@@ -33,7 +33,7 @@ namespace planning {
 
 namespace {
 using TrajectoryPoint = pnc::TrajectoryPoint;
-constexpr double kEmergencySteeringFallingEdgeReplanSpeed = 7.0 / 3.6;
+constexpr double kEmergencySteeringFallingEdgeReplanSpeed = 0.0;
 constexpr char kEmergencySteeringFallingEdgeReplanReason[] =
     "safety_emergency_steering_released_low_speed";
 
