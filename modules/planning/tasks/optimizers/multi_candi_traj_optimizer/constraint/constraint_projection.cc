@@ -32,6 +32,10 @@ bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
 
+// 车身到边界的最小硬间距，"过不过得去"的物理判据，不随速度变化（区别于舒适
+// margin）。
+constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
+
 }  // namespace
 
 void ConstraintProjection::Init(
@@ -273,10 +277,41 @@ bool ConstraintProjection::GetLateralBounds(
     return false;
   }
 
-  const double half_width = 0.5 * truck_config_.tractor_config().width();
-  constexpr double kRoadBoundsLimitBuffer = 0.2;
-  *max_l = left_width - half_width - kRoadBoundsLimitBuffer;
-  *min_l = -right_width + half_width + kRoadBoundsLimitBuffer;
+  const double inset =
+      0.5 * truck_config_.tractor_config().width() + kRoadBoundsLimitBuffer;
+  *max_l = left_width - inset;
+  *min_l = -right_width + inset;
+  return true;
+}
+
+bool ConstraintProjection::GetMotionBounds(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const pnc::Vec2d& xy_point, double* const min_l, double* const max_l) const {
+  // 车身必须留在路内。
+  if (!GetLateralBounds(frame, reference_line_info, xy_point, min_l, max_l)) {
+    return false;
+  }
+  if (!has_eudm_decision_ || eudm_allow_cross_lane_) {
+    return true;
+  }
+  // 取不到车道中心线就不加限制：编队虚拟线自己的"车道宽"是拟合出来的，不是真
+  // 车道线。
+  auto lane_info = FindLaneCenterReferenceLine(frame, xy_point);
+  if (lane_info == nullptr) {
+    return true;
+  }
+  const ReferenceLine& lane_line = lane_info->reference_line();
+  pnc::SLPoint sl;
+  double lane_left = 0.0;
+  double lane_right = 0.0;
+  if (lane_line.XYToSL(xy_point, &sl) &&
+      lane_line.GetLaneWidth(sl.s(), &lane_left, &lane_right)) {
+    // 收窄后仍要包含 ego_l_：把自车已经在的位置判成不可行会在压线避让与纵向跟停
+    // 之间抖，表现为幽灵刹车。
+    *max_l = std::max(std::min(*max_l, lane_left), ego_l_);
+    *min_l = std::min(std::max(*min_l, -lane_right), ego_l_);
+  }
   return true;
 }
 
@@ -390,7 +425,7 @@ bool ConstraintProjection::ProjectObstacles(
     // Determine which side of reference trajectory the obstacle is on, and
     // set target passing side
     DetermineObstaclePassDirection(frame, reference_line_info, obs_ellipse,
-                                   X_ref, tx_ref, ty_ref, truck_w_half);
+                                   X_ref, tx_ref, ty_ref);
 
     for (int i = 0; i <= horizon_; ++i) {
       // 1. Get ellipse parameters at step i
@@ -702,8 +737,7 @@ void ConstraintProjection::DetermineObstaclePassDirection(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const ObstacleEllipse& obs, const std::vector<State>& X_ref,
-    const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
-    double truck_width_half) {
+    const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) {
   if (target_directions_.find(obs.obstacle_ptr->id()) !=
       target_directions_.end()) {
     // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
@@ -759,23 +793,21 @@ void ConstraintProjection::DetermineObstaclePassDirection(
   }
   SLBoundary sl_boundary = obs_on_ref_line->sl_boundary();
 
-  // 可行性判据必须和 ProjectRoadBound 用同一套横向边界，否则"绕行方向"与
-  // "路沿钳制"互相矛盾：前者按单车道判绕不过去、后者按整幅路宽放行。
+  // 必须与路沿半平面共用 GetMotionBounds，否则会定出一个自己都实现不了的方向。
   double max_l = 0.0;
   double min_l = 0.0;
-  if (!GetLateralBounds(frame, reference_line_info, obs_point, &min_l,
-                        &max_l)) {
+  if (!GetMotionBounds(frame, reference_line_info, obs_point, &min_l, &max_l)) {
     return;
   }
-  // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
-  //        << " SL Boundary: [" << sl_boundary.start_l() << ", " <<
-  //        sl_boundary.end_l()
-  //        << "], Road Widths: Left=" << left_road_width
-  //        << ", Right=" << right_road_width;
+
+  // 只问"车身过不过得去"：物理半宽 + 硬间距。速度相关的舒适 margin 只用来定半
+  // 平面位置——让它参与判定，舒适上差几厘米就会翻到另一侧去横穿车道。
+  const double pass_half_width =
+      0.5 * truck_config_.tractor_config().width() + kRoadBoundsLimitBuffer;
 
   // 从障碍物某一侧过去，自车参考点需要到达的横向位置。
-  const double need_l_left = sl_boundary.end_l() + truck_width_half;
-  const double need_l_right = sl_boundary.start_l() - truck_width_half;
+  const double need_l_left = sl_boundary.end_l() + pass_half_width;
+  const double need_l_right = sl_boundary.start_l() - pass_half_width;
   const bool left_feasible = need_l_left <= max_l;
   const bool right_feasible = need_l_right >= min_l;
 
@@ -791,7 +823,8 @@ void ConstraintProjection::DetermineObstaclePassDirection(
     AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
           << " boxed in: no feasible evade side, need_l=" << need_l_left << "/"
           << need_l_right << " bounds=[" << min_l << "," << max_l
-          << "] -- falling back to longitudinal (keep behind)";
+          << "] keep_lane=" << (has_eudm_decision_ && !eudm_allow_cross_lane_)
+          << " -- falling back to longitudinal (keep behind)";
   }
 
   target_directions_[obs.obstacle_ptr->id()] = direction;
@@ -891,13 +924,20 @@ void ConstraintProjection::BuildStepConstraints(
 
   BuildCollisionPolygons(X_ref);
 
+  ego_l_ = 0.0;
+  if (reference_line_info != nullptr) {
+    pnc::SLPoint sl;
+    if (reference_line_info->reference_line().XYToSL(
+            pnc::Vec2d(X_ref[0](0), X_ref[0](1)), &sl)) {
+      ego_l_ = sl.l();
+    }
+  }
+
   Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1);
   for (int i = 0; i <= horizon_; ++i) {
     tx_ref(0, i) = std::cos(X_ref[i](2));
     ty_ref(0, i) = std::sin(X_ref[i](2));
   }
-  const double truck_w_half = 0.5 * truck_config_.tractor_config().width() +
-                              SpeedDependentLatMargin(X_ref[0](3));
 
   for (const auto& obs : obstacle_ellipses_) {
     if (obs.obstacle_ptr == nullptr ||
@@ -905,7 +945,7 @@ void ConstraintProjection::BuildStepConstraints(
       continue;
     }
     DetermineObstaclePassDirection(frame, reference_line_info, obs, X_ref,
-                                   tx_ref, ty_ref, truck_w_half);
+                                   tx_ref, ty_ref);
     const auto dir_it = target_directions_.find(obs.obstacle_ptr->id());
     if (dir_it == target_directions_.end()) {
       continue;  // 太远 / 参考线上找不到，本候选不约束它
@@ -971,7 +1011,7 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     const pnc::Vec2d xy(X_ref[i](0), X_ref[i](1));
     double min_l = 0.0;
     double max_l = 0.0;
-    if (!GetLateralBounds(frame, reference_line_info, xy, &min_l, &max_l)) {
+    if (!GetMotionBounds(frame, reference_line_info, xy, &min_l, &max_l)) {
       continue;
     }
     if (max_l < min_l) {

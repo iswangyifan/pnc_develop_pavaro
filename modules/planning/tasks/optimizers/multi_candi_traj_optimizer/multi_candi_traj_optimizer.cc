@@ -158,6 +158,11 @@ std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
     }
     candidate.lane_id = candidate.ref_line_info->path_id();
     candidate.eudm_scenario = &scenario;
+    const EudmLatAction lat_action = seq.main_lat_action();
+    candidate.eudm_allow_cross_lane =
+        lat_action == EudmLatAction::LANE_CHANGE_LEFT ||
+        lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
+        lat_action == EudmLatAction::NUDGE;
     candidate.label = "eudm#" + std::to_string(i) + "_" +
                       EudmLatAction_Name(seq.main_lat_action()) + "/" +
                       EudmLonAction_Name(seq.main_lon_action());
@@ -196,7 +201,8 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
       const auto& candidate = (*candidates)[i];
       AdmmIlqrSolver solver;
       solver.Init(internal_, task_config_);
-      solver.SetEudmScenario(candidate.eudm_scenario);
+      solver.SetEudmDecision(candidate.eudm_scenario,
+                             candidate.eudm_allow_cross_lane);
       success[i] = static_cast<uint8_t>(
           solver.Solve(init_state_, u_prev_init, candidate.controls,
                        candidate.reference, frame, candidate.ref_line_info,

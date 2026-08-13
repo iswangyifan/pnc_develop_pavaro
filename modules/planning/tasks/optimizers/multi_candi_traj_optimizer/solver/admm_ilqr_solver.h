@@ -22,10 +22,10 @@ public:
     void Init(const std::shared_ptr<PlanningInternal>& internal,
               const MultiCandiTrajOptimizerConfig& config);
 
-    // 本候选对应的 EUDM 推演，转交给约束层覆盖障碍物预测。Solve 前调用，
-    // nullptr 表示无 EUDM 输出。求解器本身不解释这份数据。
-    void SetEudmScenario(const EudmScenario* scenario) {
-      constraints_.SetEudmScenario(scenario);
+    // 本候选对应的 EUDM 决策，Solve 前调用，直接转给约束层；scenario 为 nullptr
+    // 表示无 EUDM 输出。求解器本身不解释这份数据。
+    void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
+      constraints_.SetEudmDecision(scenario, allow_cross_lane);
     }
 
     bool Solve(const State& x0, const Control& u_prev_init,

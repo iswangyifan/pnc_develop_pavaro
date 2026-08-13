@@ -24,11 +24,13 @@ class ConstraintProjection {
   void Init(const std::shared_ptr<PlanningInternal>& internal,
             const MultiCandiTrajOptimizerConfig& config);
 
-  // 本候选对应的 EUDM 推演。非空时，命中的障碍物用 EUDM 的交互感知轨迹替代
-  // Obstacle 自带的原始预测，同时放行后方障碍物。GenerateObstacleEllipsePlatoon
-  // 之前调用。
-  void SetEudmScenario(const EudmScenario* scenario) {
+  // 本候选对应的 EUDM 决策，GenerateObstacleEllipsePlatoon 之前调用。scenario
+  // 非空时命中的障碍物改用 EUDM 的交互感知轨迹、并放行后方障碍物；
+  // allow_cross_lane 为 false 时自车参考点不得越出车道线。
+  void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
     eudm_scenario_ = scenario;
+    has_eudm_decision_ = scenario != nullptr;
+    eudm_allow_cross_lane_ = allow_cross_lane;
   }
 
   bool GenerateObstacleEllipsePlatoon(
@@ -114,16 +116,22 @@ class ConstraintProjection {
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const ObstacleEllipse& obs, const std::vector<State>& X_ref,
-      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
-      double truck_width_half);
+      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref);
 
   // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
       Frame* const frame, const pnc::Vec2d& xy_point) const;
 
-  // 参考线 xy_point 处自车参考点可用的横向区间 [min_l, max_l]。绕行方向可行性
-  // 判据与 ProjectRoadBound 的钳制必须共用它，否则两者口径不一致。
+  // 自车参考点在路内可用的横向区间 [min_l, max_l]，已扣掉车身半宽和硬间距。
   bool GetLateralBounds(
+      Frame* const frame,
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const pnc::Vec2d& xy_point, double* const min_l,
+      double* const max_l) const;
+
+  // 在 GetLateralBounds 之上，决策层没让变道时再把参考点收进车道线以内——车身
+  // 仍可压线避让，整车挪过去才算变道。绕行方向判据与路沿半平面共用它。
+  bool GetMotionBounds(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const pnc::Vec2d& xy_point, double* const min_l,
@@ -149,6 +157,11 @@ class ConstraintProjection {
   const EudmScenario* eudm_scenario_ = nullptr;
   // eudm_scenario_ 的时间原点，GenerateObstacleEllipsePlatoon 入口处解析。
   double eudm_t0_ = 0.0;
+  // 单独记一份：eudm_scenario_ 会在时间原点解析失败时被置空，但决策仍然有效。
+  bool has_eudm_decision_ = false;
+  bool eudm_allow_cross_lane_ = true;
+  // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
+  double ego_l_ = 0.0;
 
   std::vector<ObstacleEllipse> obstacle_ellipses_;
   // Persistent state for topological decisions (1: Left, -1： Right, 0: 两侧

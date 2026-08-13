@@ -95,6 +95,9 @@ struct CandidateTrajectory {
   std::shared_ptr<ReferenceLineInfo> ref_line_info;
   // 该候选对应的 EUDM 推演，指向 frame->eudm_data()，仅本帧有效。
   const EudmScenario* eudm_scenario = nullptr;
+  // 决策层是否允许本候选整车跨出车道（LANE_KEEPING / PLATOON_FOLLOWING 为
+  // false）。不跑 EUDM 的场景保持 true：没有决策信息就不额外限制。
+  bool eudm_allow_cross_lane = true;
 };
 
 struct EvaluatorCandidate {
