@@ -261,12 +261,17 @@ void LaneBorrowDecider::ReComputeLaneShift(
   auto look_forward_pt = reference_line_info_->reference_line().GetReferencePoint(look_forward_s);
   pnc::Vec2d look_forward_vec(look_forward_pt.x(), look_forward_pt.y());
   pnc::SLPoint look_forward_sl_pt;
+  double left_road_width = 5.0;
+  double right_road_width = 5.0;
+  
   auto cur_lane_info_ptr = frame_->GetCurrentReferenceLineInfo();
-  cur_lane_info_ptr->reference_line().XYToSL(look_forward_vec, &look_forward_sl_pt);
-
-  double left_road_width = 0.0;
-  double right_road_width = 0.0;
-  cur_lane_info_ptr->reference_line().GetRoadWidth(look_forward_sl_pt.s(), &left_road_width, &right_road_width);
+  if (cur_lane_info_ptr != nullptr) {
+    cur_lane_info_ptr->reference_line().XYToSL(look_forward_vec, &look_forward_sl_pt);
+    cur_lane_info_ptr->reference_line().GetRoadWidth(look_forward_sl_pt.s(), &left_road_width, &right_road_width);
+  } else {
+    AWARN << "cur_lane_info_ptr is nullptr in ReComputeLaneShift, use default values.";
+    look_forward_sl_pt.set_l(0.0);
+  }
 
   if (direction == LaneBorrowStatus::LEFT_BORROW) {
     if (IsADCInLeftMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
@@ -535,7 +540,7 @@ bool LaneBorrowDecider::HasReferenceLineInTargetDirection(
   }
 
   if (direction == LaneBorrowStatus::RIGHT_BORROW) {
-    auto right_reference_line_info = frame_->GetLeftReferenceLineInfo();
+    auto right_reference_line_info = frame_->GetRightReferenceLineInfo();
     if (right_reference_line_info == nullptr) {
       ADEBUG << "Not has right lane.";
       return false;
