@@ -10,7 +10,7 @@
                 "do_artifacts": [
                     {
                         "base": "pavaro-dpw",
-                        "version": "0.7.430.18",
+                        "version": "0.7.430.53",
                         "dest": "apollo"
                     },
                     {
@@ -52,7 +52,7 @@
                 "do_artifacts": [
                     {
                         "base": "pavaro-dpw",
-                        "version": "0.7.430.18",
+                        "version": "0.7.430.53",
                         "dest": "apollo"
                     },
                     {
