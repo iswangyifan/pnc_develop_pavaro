@@ -16,13 +16,16 @@ LaneFollowDcpTree::LaneFollowDcpTree(
       const std::shared_ptr<PlanningInternal> &internal)
       : DcpTree(config, internal)
 {
-      lon_actions_.assign({EudmLonAction::MODERATE,
-                          EudmLonAction::AGGRESSIVE,
-                          EudmLonAction::CONSERVATIVE});
+      // lon_actions_.assign({EudmLonAction::MODERATE,
+      //                     EudmLonAction::AGGRESSIVE,
+      //                     EudmLonAction::CONSERVATIVE});
+      lon_actions_.assign({EudmLonAction::MODERATE});
+                          //  EudmLonAction::AGGRESSIVE});
+                          //EudmLonAction::CONSERVATIVE});
     // lat_actions_.assign({EudmLatAction::LANE_KEEPING,
     //                       EudmLatAction::LANE_CHANGE_LEFT,
     //                       EudmLatAction::LANE_CHANGE_RIGHT});
-        lat_actions_.assign({EudmLatAction::LANE_KEEPING});
+       lat_actions_.assign({EudmLatAction::LANE_KEEPING});
   //if (internal_->planning_status().scenario_status().scenario_type() == pnc::ScenarioType::LANE_FOLLOW)
   //{ For test
     if (LeadVehicle::Instance()->is_valided()) {
@@ -171,7 +174,7 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
     ongoing_action_.set_during_time(0.0);
     return true;
   }
-  ongoing_action_.set_during_time(0.0);
+  
   if (!internal_->planning_status().eudm_status().has_eudm_action_sequence() ||
       internal_->planning_status()
               .eudm_status()
@@ -185,26 +188,8 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
       internal_->planning_status().eudm_status().eudm_action_sequence();
   last_action_ = last_action_sequence.dcp_actions(1);  //first layer time = 0
   ongoing_action_ = last_action_;
-  double relative_time = pnc::Time::NowInSeconds() -
-                             internal_->publishable_trajectory().header_time();
-  if (relative_time < pnc::kMathEpsilon) {
-    return false;
-  }
-
-  double total_time = 0.0;
-  // for (int i = 0; i < last_action_sequence.dcp_actions_size(); ++i) {
-  //   total_time += last_action_sequence.dcp_actions(i).during_time();
-  //   if (relative_time + pnc::kMathEpsilon < total_time) {
-  //     ongoing_action_ = last_action_sequence.dcp_actions(i);
-  //     ongoing_action_.set_during_time(0.0);
-  //   }
-  // }
-
-  if (total_time < pnc::kMathEpsilon) {
-    ADEBUG << "last publishable action sequence is empty";
-    return false;
-  }
   ongoing_action_.set_during_time(0.0);
+
   UpdateOngoingAction(frame);
 
   return true;

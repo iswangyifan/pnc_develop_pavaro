@@ -7,8 +7,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "common/logger/logger.h"
-
 namespace deepway {
 namespace planning {
 
@@ -111,10 +109,6 @@ double CACCController::ComputeAcceleration(double v_ego, double v_obs,
   double a_feedforward = CalcDistFactor(s_gap) * kA * a_obs;
 
   double a_desired = a_position + a_velocity + a_feedforward;
-
-  AINFO << "[CACC] s_error=" << s_error << " v_error=" << v_error
-        << " a_position=" << a_position << " a_velocity=" << a_velocity
-        << " a_feedforward=" << a_feedforward << " a_desired=" << a_desired;
 
   return a_desired;
 }

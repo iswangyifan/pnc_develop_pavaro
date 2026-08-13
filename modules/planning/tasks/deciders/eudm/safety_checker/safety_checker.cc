@@ -22,17 +22,27 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                       const int end_index,
                                       EudmScenario* const scenario) {
   const auto& ego_traj = scenario->ego_trajectory();
+  if (ego_traj.empty()) {
+    return false;
+  }
+  int i = 0;
   for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
     const auto& obst_traj = scenario->key_obstacles(i).trajectory();
-    if (ego_traj.size() != obst_traj.size()) {
-      ADEBUG << "unsafe due to unequal trajectory size";
-      return false;
+    ADEBUG << "StrictSafetyCheck: obstacle[" << i << "] id="
+           << scenario->key_obstacles(i).id()
+           << " traj_size=" << obst_traj.size();
+    if (obst_traj.empty()) {
+      continue;
     }
-    if (start_index < 0 || end_index > obst_traj.size() - 1) {
-      ADEBUG << "index out of bounds";
-      return false;
+    // Use the intersection of valid index ranges for ego and obstacle
+    int check_start = std::max(0, start_index);
+    int check_end = std::min({end_index,
+                              static_cast<int>(ego_traj.size()) - 1,
+                              static_cast<int>(obst_traj.size()) - 1});
+    if (check_start > check_end) {
+      continue;  // No overlapping trajectory range
     }
-    for (int j = start_index; j <= end_index; ++j) {
+    for (int j = check_start; j <= check_end; ++j) {
       const CandidateTrajectoryPoint& ego_pt = ego_traj[j];
       const CandidateTrajectoryPoint& obst_pt = obst_traj[j];
       pnc::Box2d ego_box =
@@ -46,7 +56,7 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
       if (ego_box.IsOverlap(obst_box)) {
         ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j << "]";
         return false;
-      }      
+      }
     }
   }
   return true;
