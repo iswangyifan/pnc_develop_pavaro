@@ -463,8 +463,8 @@ default_task_config: {
         acceleration_exponent: 4.0
       }
       pp_params {
-        lookahead_dist_ratio: 3.0
-        min_lookahead_dist: 20.0
+        lookahead_dist_ratio: 1.5
+        min_lookahead_dist: 5.0
       }
       obst_idm_params {
         desired_velocity: 25.0
