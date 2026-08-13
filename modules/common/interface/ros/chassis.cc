@@ -94,7 +94,7 @@ void VehicleBodyInfoConversion(
 
   proto_ptr->set_manual_emergency_brake(msg_ptr->manual_emergency_brake());
 
-  proto_ptr->set_black_trst_vld(msg_ptr->black_trst_vld());
+  //proto_ptr->set_black_trst_vld(msg_ptr->black_trst_vld());
 
   if (msg_ptr->leader_vehicle_mode_req() < 1 ||
       msg_ptr->leader_vehicle_mode_req() > 2) {
@@ -207,7 +207,7 @@ void VehicleBodyInfoConversion(
 
   proto_ptr->set_manual_emergency_brake(msg.manual_emergency_brake());
 
-  proto_ptr->set_black_trst_vld(msg.black_trst_vld());
+  // proto_ptr->set_black_trst_vld(msg.black_trst_vld());
 
   if (msg.leader_vehicle_mode_req() < 1 || msg.leader_vehicle_mode_req() > 2) {
     proto_ptr->set_ipts_function_mode_req(
