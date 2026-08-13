@@ -1009,21 +1009,38 @@ void ConstraintProjection::AppendRoadHalfPlanes(
   const auto& reference_line = reference_line_info->reference_line();
   for (int i = 1; i <= horizon_; ++i) {
     const pnc::Vec2d xy(X_ref[i](0), X_ref[i](1));
-    double min_l = 0.0;
-    double max_l = 0.0;
-    if (!GetMotionBounds(frame, reference_line_info, xy, &min_l, &max_l)) {
+    double road_min = 0.0;
+    double road_max = 0.0;
+    if (!GetLateralBounds(frame, reference_line_info, xy, &road_min,
+                          &road_max)) {
       continue;
     }
-    if (max_l < min_l) {
-      const double mid = 0.5 * (max_l + min_l);
-      min_l = max_l = mid;
-    }
+    double min_l = road_min;
+    double max_l = road_max;
+    GetMotionBounds(frame, reference_line_info, xy, &min_l, &max_l);
+
     // 在 X_ref[i] 的参考线投影点处把路沿线性化。位移量级 ~1m、曲率半径远大于
     // 此，误差可忽略；换来的是路沿与障碍物在同一个交集里求解，而不是串行覆盖。
     const pnc::PathPoint proj = reference_line.GetReferencePoint(xy.x(), xy.y());
     const Position o(proj.x(), proj.y());
     const Position n(-std::sin(proj.theta()), std::cos(proj.theta()));
     const Position p_ref = X_ref[i].head<2>();
+
+    // 车道线上限是同伦偏好，障碍物间距是安全约束：本步两者冲突时让前者退回路沿。
+    // 否则交集为空，ADMM 收不住、候选被整条拒掉，退化成急停——旁车道斜停目标把
+    // 自车往内侧推时实测如此。障碍物半平面已在本步先行追加。
+    for (const auto& h : step_half_planes_[i]) {
+      const double along = h.n.dot(n);
+      if (along > 0.9 && h.b > n.dot(o) + max_l) {
+        max_l = road_max;
+      } else if (along < -0.9 && -h.b < n.dot(o) + min_l) {
+        min_l = road_min;
+      }
+    }
+    if (max_l < min_l) {
+      const double mid = 0.5 * (max_l + min_l);
+      min_l = max_l = mid;
+    }
     // 路沿同样要过可达性。自车当前已经压线时，第 1 步照搬边界等于要求 0.1s 内
     // 横移 0.7m，x 永远追不上，整个求解被这一步卡到跑满迭代。
     step_half_planes_[i].push_back(ReachableHalfPlane(
