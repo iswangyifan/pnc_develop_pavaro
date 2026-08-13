@@ -11,6 +11,14 @@
 namespace deepway {
 namespace planning {
 
+PlatoonTollGateScenario::PlatoonTollGateScenario(
+    const pnc::ScenarioConfig& config,
+    std::shared_ptr<PlanningInternal>& internal)
+    : Scenario(config, internal) {
+  // 进入收费站场景时清空上一个收费站遗留的停车墙位置与通行状态
+  internal_->mutable_planning_status()->clear_platoon_toll_gate_status();
+}
+
 std::unique_ptr<Stage> PlatoonTollGateScenario::CreateStage(
     const pnc::StageConfig& stage_config, 
     std::shared_ptr<PlanningInternal>& internal) {

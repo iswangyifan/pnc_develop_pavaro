@@ -69,4 +69,7 @@ message PerceptionObstacle {
 
   repeated uint32 lane_ids = 13;
   optional uint32 message_source = 14; // 0: ego perception， 1: V2V， 2: both
+
+  optional uint32 is_debug_obstacle = 15;//0:reserve  1:原有的主功能目标 2:被过滤掉的目标
+  optional double obs_probs = 16;//预留置信度
 }

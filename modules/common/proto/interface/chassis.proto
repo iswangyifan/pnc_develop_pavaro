@@ -148,6 +148,9 @@ message VehicleBodyInfo {
   optional IptsFuncModeReq ipts_function_mode_req = 17;
 
   optional double vehicle_mass_kg = 18;
+
+  // false: 科密, true: 博世
+  optional bool black_trst_vld = 19;
 }
 
 message WheelSpeedInfo {

@@ -9,6 +9,7 @@
 #include "tasks/optimizers/path_optimizer/truck_model_optimizer.h"
 #include "tasks/optimizers/path_optimizer/mass_point_model_optimizer.h"
 #include "tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.h"
+#include "tasks/optimizers/path_optimizer/target_lane_convergence_decider.h"
 
 namespace deepway {
 namespace planning {
@@ -52,6 +53,9 @@ class PathOptimizer : public Task {
       const pnc::PathPoint& planning_start_point,
       const ReferenceLine& reference_line) const;
 
+  bool QueryStitchingFrenetL(const ReferenceLine& reference_line,
+                             double* l) const;
+
  private:
   TruckModelOptimizer truck_model_optimizer_;
   // MassPointModelOptimizer truck_model_optimizer_;
@@ -68,6 +72,9 @@ class PathOptimizer : public Task {
   double debug_switch_line_cross_time_{0.0};
   bool lane_cruise_to_lead_follow_switch_protection_active_{false};
   double lane_cruise_to_lead_follow_switch_protection_end_time_{0.0};
+  bool stitching_frenet_l_hit_{false};
+  TargetLaneConvergenceDecider target_lane_convergence_decider_;
+  TargetLaneConvergenceDecider::Result target_lane_convergence_result_;
   std::string last_reference_line_id_;
   pnc::FrenetFramePoint last_init_frenet_point_;
   bool has_last_init_frenet_point_{false};

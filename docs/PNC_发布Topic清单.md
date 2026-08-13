@@ -624,20 +624,27 @@ std_msgs/Header header                   # ROS 标准消息头
 common_msgs/Header common_header         # 自研通用消息头
 
 # ===== 风险类型 risk_type =====
-uint8 NO_RISK_TYPE=0                      # 无风险
-uint8 LON_LEAD_VEHICLE_RISK=1             # 纵向-前车风险
-uint8 LON_SOCIAL_VEHICLE_RISK=2           # 纵向-社会车辆风险
-uint8 LON_NOT_VEHICLE_RISK=3              # 纵向-非车辆障碍风险
-uint8 LAT_VEHICLE_RISK=4                  # 横向-车辆风险
-uint8 LAT_NOT_VEHICLE_RISK=5              # 横向-非车辆障碍风险
-uint8 TRAJECTORY_OVERLAP_RISK=6           # 轨迹重叠风险
-uint8 LON_OCC_RISK=7                      # 纵向-OCC(占据栅格)风险
-uint8 INSUFFICIENT_BRAKING_CAPACITY=8     # 制动能力不足
-uint8 SLIPPERY_ROAD_RISK=9                # 湿滑路面风险
-uint8 VEHICLE_ROLLOVER_RISK=10            # 车辆侧倾风险
-uint8 LON_LAT_RISK=11                     # 纵横向耦合风险
-uint8 OCC_TRAJECTORY_OVERLAP_RISK=12      # OCC 轨迹重叠风险
-uint8 VEHICLE_DRIFTING_RISK=13            # 车辆侧滑(漂移)风险
+uint8 NO_RISK_TYPE=0                       # 无风险
+uint8 LON_LEAD_VEHICLE_RISK=1              # 纵向-前车风险
+uint8 LON_SOCIAL_VEHICLE_RISK=2            # 纵向-社会车辆风险
+uint8 LON_NOT_VEHICLE_RISK=3               # 纵向-非车辆障碍风险
+uint8 LAT_VEHICLE_RISK=4                   # 横向-车辆风险
+uint8 LAT_NOT_VEHICLE_RISK=5               # 横向-非车辆障碍风险
+uint8 TRAJECTORY_OVERLAP_RISK=6            # 轨迹重叠风险
+uint8 LON_OCC_RISK=7                       # 纵向-OCC(占据栅格)风险
+uint8 INSUFFICIENT_BRAKING_CAPACITY=8      # 制动能力不足
+uint8 SLIPPERY_ROAD_RISK=9                 # 湿滑路面风险
+uint8 VEHICLE_ROLLOVER_RISK=10             # 车辆侧倾风险
+uint8 LON_LAT_RISK=11                      # 纵横向耦合风险
+uint8 OCC_TRAJECTORY_OVERLAP_RISK=12       # OCC 轨迹重叠风险
+uint8 VEHICLE_DRIFTING_RISK=13             # 车辆侧滑(漂移)风险
+uint8 PLANNING_PLANNER_SWAY_ERROR = 14;    # 车辆轨迹画龙风险
+uint8 PLANNING_PLANNER_CROSSLANE_ERROR=15; # 车辆轨迹压线风险
+uint8 TRAJECTORY_DEVIATE_RISK = 16;        # 轨迹偏离风险
+uint8 AES_LON_RISK = 17;                   # AES-纵向风险
+uint8 RESERVE_1 = 18;
+uint8 RESERVE_2 = 19;
+uint8 RESERVE_3 = 20;
 
 uint8 risk_type                          # 当前风险类型(上方枚举)
 
@@ -687,6 +694,9 @@ uint8 CHECK_INSUFFICIENT_BRAKING_ERROR = 13       # 制动能力检查失败
 uint8 CHECK_SLIPPERY_ROAD_ERROR = 14              # 湿滑路面检查失败
 uint8 CHECK_LON_OBS_SAFETY_FAILED = 15            # 纵向障碍物安全检查失败
 uint8 CHECK_LON_OCC_SAFETY_FAILED = 16            # 纵向 OCC 安全检查失败
+uint8 CHECK_PLANNING_PLANNER_SWAY_ERROR = 18;     # 车辆轨迹画龙报警
+uint8 CHECK_PLANNING_PLANNER_CROSSLANE_ERROR=19;  # 车辆轨迹压线报警
+uint8 CHECK_PLANNING_DEVIATE_ERROR = 20;          # 轨迹偏离报警
 
 uint8 error_code                          # 当前错误码(上方枚举)
 

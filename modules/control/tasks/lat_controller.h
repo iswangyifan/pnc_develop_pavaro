@@ -280,8 +280,12 @@ class LatController : public Task {
   bool prev_use_feedforward_flag_ = false;
   double feedforward_factor_ = 0.0;
   // zjc@20260803 Add lookahead for heading error compensation
-  double lookahead_time_ = 0.4;
+  double lookahead_time_ = 0.2;
   double lookahead_heading_error_before_ = 0.0;
+  // zjc@20260804 Add lateral error PID compensation
+  PIDController lat_err_pid_controller_;
+  PidConf lat_err_pid_conf_;
+  double lat_err_pid_comp_limit_deg_ = 10.0;
 };
 
 }  // namespace control

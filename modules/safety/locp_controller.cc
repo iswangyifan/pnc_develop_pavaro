@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -378,6 +379,25 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
         << " front_ltcp_trigger=" << front_ltcp_trigger_enabled_
         << " front_ltcp_ttc_max_sec=" << front_ltcp_ttc_max_sec_
         << " occ_detection=" << occ_detection_enabled_;
+
+  // ---- Intrusion Filter config ----
+  intrusion_filter_enabled_ = config_.has_enable_locp_intrusion_filter()
+      ? config_.enable_locp_intrusion_filter() : true;
+  intrusion_threshold_m_ = config_.has_locp_intrusion_threshold_m()
+      ? config_.locp_intrusion_threshold_m() : 0.5;
+  intrusion_filter_ttc_enabled_ = config_.has_locp_intrusion_filter_ttc()
+      ? config_.locp_intrusion_filter_ttc() : true;
+  intrusion_ttc_max_sec_ = config_.has_locp_intrusion_ttc_max_sec()
+      ? config_.locp_intrusion_ttc_max_sec() : 3.0;
+  if (intrusion_threshold_m_ < 0.0) {
+    AWARN << "locp intrusion filter threshold " << intrusion_threshold_m_
+          << "m < 0, clamping to 0.0";
+    intrusion_threshold_m_ = 0.0;
+  }
+  AINFO << "locp intrusion filter: enabled=" << intrusion_filter_enabled_
+        << " threshold=" << intrusion_threshold_m_ << "m"
+        << " ttc_filter=" << intrusion_filter_ttc_enabled_
+        << " ttc_max_sec=" << intrusion_ttc_max_sec_;
 
   AINFO << "locp init success. ";
   return true;
@@ -1236,6 +1256,8 @@ bool LocpController::Process(const LocalView& local_view,
   local_view_ = local_view;
   AINFO << "locp_sequence number: " << safety->header().sequence_num();
   
+  ltcp_merged_ids_.clear();
+
   LocpDebugData debug_data;
   debug_data.predicted_ttc_sec = no_collision_ttc_sec_;
   
@@ -1440,9 +1462,15 @@ bool LocpController::Process(const LocalView& local_view,
 
   // ---- Build merged obstacle list (OCC + LTCP front targets) ----
   pnc::EmOccObstacles merged_occ;
-  auto occ_obstacles_raw = local_view_.occ_obstacles->occ_obstacles();
-  for (const auto& obs : occ_obstacles_raw) {
-    *merged_occ.add_occ_obstacles() = obs;
+
+  // Only merge OCC obstacle polygons when OCC detection is enabled.
+  // When OCC is off, the LTCP fusion targets (indices 8-11) are the
+  // sole source of obstacle data for 5-circle, envelope, and grid checks.
+  if (occ_detection_enabled_) {
+    auto occ_obstacles_raw = local_view_.occ_obstacles->occ_obstacles();
+    for (const auto& obs : occ_obstacles_raw) {
+      *merged_occ.add_occ_obstacles() = obs;
+    }
   }
 
   // Merge LTCP front targets (indices 8-11) into the obstacle list so they
@@ -1463,14 +1491,16 @@ bool LocpController::Process(const LocalView& local_view,
       auto* occ = merged_occ.add_occ_obstacles();
       occ->set_id(perc.id());
       for (const auto& pt : perc.polygon_point()) {
-        occ->add_points()->set_x(pt.x());
-        occ->add_points()->set_y(pt.y());
+        auto* point = occ->add_points();
+        point->set_x(pt.x());
+        point->set_y(pt.y());
       }
       if (perc.has_velocity()) *occ->mutable_velocity() = perc.velocity();
       if (perc.has_acceleration()) *occ->mutable_acceleration() = perc.acceleration();
       occ->set_type(perc.type());
       occ->set_sub_type(perc.sub_type());
       occ->set_tracking_time(0.0);
+      ltcp_merged_ids_.insert(perc.id());
     }
   }
 
@@ -1499,16 +1529,125 @@ bool LocpController::Process(const LocalView& local_view,
         const double occ_vx = perc.velocity().x();
         const double occ_ax = perc.has_acceleration()
             ? perc.acceleration().x() : 0.0;
-        const double occ_y = std::fabs(perc.position().y());
+        const double occ_y = perc.position().y();
         const double lon_ttc = ComputeLongitudinalTtc(
             kEgoSpeed, ego_accel_mpss, occ_x, occ_vx, occ_ax,
             ego_front_offset);
         if (lon_ttc > kPredObsTtcMaxSec) {
           AINFO << "locp pred obs ttc filter: skipped obs id=" << perc.id()
                 << " ttc=" << lon_ttc << "s > " << kPredObsTtcMaxSec << "s"
-                << " x=" << occ_x << " y=" << occ_y;
+                << " x=" << occ_x << " y=" << occ_y
+                << " vx=" << occ_vx << " vy=" << perc.velocity().y()
+                << " ax=" << occ_ax << " ego_vx=" << kEgoSpeed
+                << " ego_ax=" << ego_accel_mpss
+                << " front_ofs=" << ego_front_offset;
           ++pred_obs_skipped_by_ttc;
           continue;
+        }
+
+        // TTC-time intrusion filter: lon_ttc × lat_ttc decision matrix.
+        //
+        //  │               │ lat_ttc ≤ 3s          │ lat_ttc > 3s           │
+        //  ├───────────────┼───────────────────────┼────────────────────────┤
+        //  │ lon_ttc ≤ 3s  │ pred at min(lon,lat)  │ pred at lon_ttc        │
+        //  │ lon_ttc > 3s  │ pred at lat_ttc       │ FILTER (skip obstacle) │
+        //  │               │ (requires |vy|>0.2)   │                        │
+        //
+        // lat_ttc = time until obstacle edge reaches ego edge laterally.
+        if (intrusion_filter_enabled_ && intrusion_filter_ttc_enabled_) {
+          const double occ_y_signed = perc.position().y();
+          const double occ_vy = perc.velocity().y();
+          const double occ_ay = perc.has_acceleration()
+              ? perc.acceleration().y() : 0.0;
+          const double hw = std::max(0.5, perc.width() * 0.5);
+          const double ego_half_w = vehicle_width_ * 0.5;
+
+          // Compute lateral TTC: gap from obstacle edge to ego edge / |vy|
+          constexpr double kMinLatSpeed = 0.2;  // m/s
+          double lat_ttc = std::numeric_limits<double>::infinity();
+          {
+            double lat_gap = 0.0;
+            bool moving_toward = false;
+            if (occ_y_signed > 0.0) {
+              lat_gap = occ_y_signed - hw - ego_half_w;
+              moving_toward = (occ_vy < -kMinLatSpeed);
+            } else if (occ_y_signed < 0.0) {
+              lat_gap = -(occ_y_signed + hw) - ego_half_w;
+              moving_toward = (occ_vy > kMinLatSpeed);
+            } else {
+              lat_gap = -std::max(hw, ego_half_w);  // centered, overlapping
+            }
+            if (lat_gap > 0.0 && moving_toward) {
+              lat_ttc = lat_gap / std::fabs(occ_vy);
+            } else if (lat_gap <= 0.0) {
+              lat_ttc = 0.0;  // already overlapping
+            }
+          }
+
+          const bool lon_close = std::isfinite(lon_ttc) &&
+              lon_ttc <= intrusion_ttc_max_sec_;
+          const bool lat_close = std::isfinite(lat_ttc) &&
+              lat_ttc <= intrusion_ttc_max_sec_;
+
+          if (lon_close && lat_close) {
+            // Case 1: both close → predict at sooner time
+            const double pred_ttc = std::min(lon_ttc, lat_ttc);
+            const double pred_y = occ_y_signed + occ_vy * pred_ttc +
+                                  0.5 * occ_ay * pred_ttc * pred_ttc;
+            const double overlap =
+                std::min(ego_half_w, pred_y + hw) -
+                std::max(-ego_half_w, pred_y - hw);
+            if (overlap > intrusion_threshold_m_) {
+              AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                    << perc.id() << " overlap=" << overlap << "m"
+                    << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                    << "s pred_at=" << pred_ttc << "s (both_close)"
+                    << " > threshold=" << intrusion_threshold_m_ << "m";
+              ++pred_obs_skipped_by_ttc;
+              continue;
+            }
+          } else if (lon_close && !lat_close) {
+            // Case 2: longitudinal close, lateral far → predict at lon_ttc
+            const double pred_y = occ_y_signed + occ_vy * lon_ttc +
+                                  0.5 * occ_ay * lon_ttc * lon_ttc;
+            const double overlap =
+                std::min(ego_half_w, pred_y + hw) -
+                std::max(-ego_half_w, pred_y - hw);
+            if (overlap > intrusion_threshold_m_) {
+              AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                    << perc.id() << " overlap=" << overlap << "m"
+                    << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                    << "s (lon_close)"
+                    << " > threshold=" << intrusion_threshold_m_ << "m";
+              ++pred_obs_skipped_by_ttc;
+              continue;
+            }
+          } else if (!lon_close && lat_close &&
+                     std::fabs(occ_vy) > kMinLatSpeed) {
+            // Case 3: longitudinal far, lateral close → predict at lat_ttc
+            const double pred_y = occ_y_signed + occ_vy * lat_ttc +
+                                  0.5 * occ_ay * lat_ttc * lat_ttc;
+            const double overlap =
+                std::min(ego_half_w, pred_y + hw) -
+                std::max(-ego_half_w, pred_y - hw);
+            if (overlap > intrusion_threshold_m_) {
+              AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                    << perc.id() << " overlap=" << overlap << "m"
+                    << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                    << "s (lat_close)"
+                    << " > threshold=" << intrusion_threshold_m_ << "m";
+              ++pred_obs_skipped_by_ttc;
+              continue;
+            }
+          } else {
+            // Case 4: both far → filter (no near-term threat, skip)
+            AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                  << perc.id()
+                  << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                  << "s (both_far) > max=" << intrusion_ttc_max_sec_ << "s";
+            ++pred_obs_skipped_by_ttc;
+            continue;
+          }
         }
       }
 
@@ -1536,6 +1675,7 @@ bool LocpController::Process(const LocalView& local_view,
             pnc::Vec2d(state.x - hl * cos_h - hw * sin_h,
                        state.y - hl * sin_h + hw * cos_h),
         };
+
         envelope_candidate_polygons.push_back(std::move(pred_polygon));
       }
     }
@@ -1574,6 +1714,102 @@ bool LocpController::Process(const LocalView& local_view,
           kEgoSpeed, ego_accel_mpss, occ_x, occ_vx, occ_ax, ego_front_offset);
       if (lon_ttc > pred_obs_ttc_max_sec_) continue;
 
+      // TTC-time intrusion filter: lon_ttc × lat_ttc decision matrix.
+      //
+      //  │               │ lat_ttc ≤ 3s          │ lat_ttc > 3s           │
+      //  ├───────────────┼───────────────────────┼────────────────────────┤
+      //  │ lon_ttc ≤ 3s  │ pred at min(lon,lat)  │ pred at lon_ttc        │
+      //  │ lon_ttc > 3s  │ pred at lat_ttc       │ FILTER (skip obstacle) │
+      //  │               │ (requires |vy|>0.2)   │                        │
+      //
+      // lat_ttc = time until obstacle edge reaches ego edge laterally.
+      if (intrusion_filter_enabled_ && intrusion_filter_ttc_enabled_) {
+        const double ego_half_w = vehicle_width_ * 0.5;
+
+        // Compute lateral TTC: gap from obstacle edge to ego edge / |vy|
+        constexpr double kMinLatSpeed = 0.2;  // m/s
+        double lat_ttc = std::numeric_limits<double>::infinity();
+        {
+          double lat_gap = 0.0;
+          bool moving_toward = false;
+          if (occ_y > 0.0) {
+            lat_gap = occ_y - hw - ego_half_w;
+            moving_toward = (occ_vy < -kMinLatSpeed);
+          } else if (occ_y < 0.0) {
+            lat_gap = -(occ_y + hw) - ego_half_w;
+            moving_toward = (occ_vy > kMinLatSpeed);
+          } else {
+            lat_gap = -std::max(hw, ego_half_w);
+          }
+          if (lat_gap > 0.0 && moving_toward) {
+            lat_ttc = lat_gap / std::fabs(occ_vy);
+          } else if (lat_gap <= 0.0) {
+            lat_ttc = 0.0;
+          }
+        }
+
+        const bool lon_close = std::isfinite(lon_ttc) &&
+            lon_ttc <= intrusion_ttc_max_sec_;
+        const bool lat_close = std::isfinite(lat_ttc) &&
+            lat_ttc <= intrusion_ttc_max_sec_;
+
+        if (lon_close && lat_close) {
+          // Case 1: both close → predict at sooner time
+          const double pred_ttc = std::min(lon_ttc, lat_ttc);
+          const double pred_y = occ_y + occ_vy * pred_ttc +
+                                0.5 * occ_ay * pred_ttc * pred_ttc;
+          const double overlap =
+              std::min(ego_half_w, pred_y + hw) -
+              std::max(-ego_half_w, pred_y - hw);
+          if (overlap > intrusion_threshold_m_) {
+            AINFO << "locp intrusion ttc filter: skipped LTCP front idx="
+                  << idx << " overlap=" << overlap << "m"
+                  << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                  << "s pred_at=" << pred_ttc << "s (both_close)"
+                  << " > threshold=" << intrusion_threshold_m_ << "m";
+            continue;
+          }
+        } else if (lon_close && !lat_close) {
+          // Case 2: longitudinal close, lateral far → predict at lon_ttc
+          const double pred_y = occ_y + occ_vy * lon_ttc +
+                                0.5 * occ_ay * lon_ttc * lon_ttc;
+          const double overlap =
+              std::min(ego_half_w, pred_y + hw) -
+              std::max(-ego_half_w, pred_y - hw);
+          if (overlap > intrusion_threshold_m_) {
+            AINFO << "locp intrusion ttc filter: skipped LTCP front idx="
+                  << idx << " overlap=" << overlap << "m"
+                  << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                  << "s (lon_close)"
+                  << " > threshold=" << intrusion_threshold_m_ << "m";
+            continue;
+          }
+        } else if (!lon_close && lat_close &&
+                   std::fabs(occ_vy) > kMinLatSpeed) {
+          // Case 3: longitudinal far, lateral close → predict at lat_ttc
+          const double pred_y = occ_y + occ_vy * lat_ttc +
+                                0.5 * occ_ay * lat_ttc * lat_ttc;
+          const double overlap =
+              std::min(ego_half_w, pred_y + hw) -
+              std::max(-ego_half_w, pred_y - hw);
+          if (overlap > intrusion_threshold_m_) {
+            AINFO << "locp intrusion ttc filter: skipped LTCP front idx="
+                  << idx << " overlap=" << overlap << "m"
+                  << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                  << "s (lat_close)"
+                  << " > threshold=" << intrusion_threshold_m_ << "m";
+            continue;
+          }
+        } else {
+          // Case 4: both far → filter (no near-term threat, skip)
+          AINFO << "locp intrusion ttc filter: skipped LTCP front idx="
+                << idx
+                << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                << "s (both_far) > max=" << intrusion_ttc_max_sec_ << "s";
+          continue;
+        }
+      }
+
       // Generate predicted polygons using constant acceleration model
       for (int i = 0; i <= steps; ++i) {
         const double t = i * obstacle_prediction_time_step_sec_;
@@ -1590,6 +1826,7 @@ bool LocpController::Process(const LocalView& local_view,
             pnc::Vec2d(pred_x - hl, pred_y - hw),
             pnc::Vec2d(pred_x - hl, pred_y + hw),
         };
+
         envelope_candidate_polygons.push_back(std::move(pred_polygon));
       }
       ++ltcp_pred_count;
@@ -2560,8 +2797,11 @@ void LocpController::MarkOccupiedCells(
 
   // For each OCC obstacle, check which grid cells it overlaps
   for (const auto& obstacle : occ_obstacles) {
-    // Filter out OCC targets outside road boundary
-    if (occ_road_filter_enabled_) {
+    // Filter out OCC targets outside road boundary.
+    // LTCP-merged obstacles bypass this filter because LTCP has
+    // already selected them as relevant targets.
+    if (occ_road_filter_enabled_ &&
+        ltcp_merged_ids_.count(obstacle.id()) == 0) {
       double poly_center_y = 0.0;
       for (const auto& pt : obstacle.points()) {
         poly_center_y += pt.y();
@@ -2574,6 +2814,16 @@ void LocpController::MarkOccupiedCells(
         continue;
       }
     }
+
+    // NOTE: Intrusion filter is intentionally NOT applied here.
+    // In ProcessOccObstacles, the intrusion filter skips obstacles with
+    // large lateral overlap (>0.5m) because those are head-on threats
+    // that should be handled by AEB, not LOCP.  However, in the occupancy
+    // grid, we must still mark cells that the obstacle's edges extend into
+    // (e.g. a wide truck's left corner may occupy FWD_LEFT even though its
+    // center is within the ego lane).  Skipping the entire obstacle here
+    // would leave side cells falsely clear, and CanEvadeLeft/Right() would
+    // incorrectly allow evasion toward the obstacle's edges.
 
     for (auto& cell : grid.cells) {
       if (cell.occupied) continue;  // already marked
@@ -2698,12 +2948,44 @@ void LocpController::EvaluateGridPrediction() {
   int pred_obstacle_count = 0;
   for (const auto& obs :
        local_view_.prediction_obstacles->prediction_obstacle()) {
+    const int obs_id = obs.has_perception_obstacle()
+        ? obs.perception_obstacle().id() : -1;
+
+    // ---- t=0 current position check ----
+    // Use perception_obstacle position directly (ego frame) to check
+    // whether the obstacle is already overlapping any grid cell NOW.
+    // This catches oncoming targets that were filtered out of the
+    // prediction trajectory but are still physically present.
+    if (obs.has_perception_obstacle()) {
+      const auto& perc = obs.perception_obstacle();
+      const double hw = std::max(0.5, perc.width() * 0.5);
+      const double hl = std::max(0.5, perc.length() * 0.5);
+      ObstaclePredictedState t0_state;
+      t0_state.relative_time_sec = 0.0;
+      t0_state.x = perc.position().x();
+      t0_state.y = perc.position().y();
+      t0_state.half_width = hw;
+      t0_state.half_length = hl;
+      for (auto& cell : grid.cells) {
+        if (cell.predicted_occupied) continue;
+        if (ObstacleOverlapsCell(t0_state,
+                                  cell.x_min, cell.x_max,
+                                  cell.y_min, cell.y_max)) {
+          cell.predicted_occupied = true;
+          cell.predicted_occupy_time_sec = 0.0;
+          AINFO << "locp grid prediction: cell " << static_cast<int>(cell.type)
+                << " PREDICTED_OCCUPIED at t=0 by obs_id=" << obs_id
+                << " (current position)"
+                << " x=[" << cell.x_min << "," << cell.x_max << "]"
+                << " y=[" << cell.y_min << "," << cell.y_max << "]";
+          break;
+        }
+      }
+    }
+
     auto states = obstacle_predictor_.Predict(obs, ego_x, ego_y, ego_heading);
     if (states.empty()) continue;
     ++pred_obstacle_count;
-
-    const int obs_id = obs.has_perception_obstacle()
-        ? obs.perception_obstacle().id() : -1;
 
     for (auto& cell : grid.cells) {
       if (cell.predicted_occupied) continue;
@@ -2797,6 +3079,8 @@ void LocpController::CheckLocpEnable(LocpInput* input,
           << " grid_ok=" << grid_ok
           << " risk=" << RiskLevelName(input->risk);
     input->locp_active_suppressed = true;
+  } else {
+    input->locp_active_suppressed = false;
   }
 }
 
@@ -2889,14 +3173,52 @@ void LocpController::ProcessOccObstacles(
       continue;
     }
 
-    // Road boundary filter
+    // Road boundary filter (LTCP-merged obstacles bypass this filter
+    // because LTCP has already selected them as relevant targets).
     if (occ_road_filter_enabled_ &&
+        ltcp_merged_ids_.count(occ_obstacle.id()) == 0 &&
         (polygon_center_y > occ_filter_left_y_ ||
          polygon_center_y < occ_filter_right_y_)) {
       AINFO << "locp occ road filter: skipped polygon center_y="
             << polygon_center_y << " (bounds: left=" << occ_filter_left_y_
             << " right=" << occ_filter_right_y_ << ")";
       continue;
+    }
+
+    // Intrusion filter: skip obstacles whose lateral overlap with ego
+    // exceeds the threshold (large overlap → AEB/AES domain).
+    if (intrusion_filter_enabled_) {
+      double poly_min_y = polygon_points[0].y();
+      double poly_max_y = polygon_points[0].y();
+      for (const auto& pt : polygon_points) {
+        poly_min_y = std::min(poly_min_y, pt.y());
+        poly_max_y = std::max(poly_max_y, pt.y());
+      }
+      const double ego_half_w = vehicle_width_ * 0.5;
+      const double overlap =
+          std::min(ego_half_w, poly_max_y) -
+          std::max(-ego_half_w, poly_min_y);
+      if (overlap > intrusion_threshold_m_) {
+        // Build a detailed dump of all polygon points to diagnose
+        // where poly_max_y=0 comes from (e.g. perception clipping).
+        std::ostringstream pts_dump;
+        pts_dump << "[";
+        for (size_t i = 0; i < polygon_points.size(); ++i) {
+          if (i > 0) pts_dump << ",";
+          pts_dump << "(" << polygon_points[i].x()
+                   << "," << polygon_points[i].y() << ")";
+        }
+        pts_dump << "]";
+        AINFO << "locp intrusion filter: skipped polygon, overlap="
+              << overlap << "m > threshold=" << intrusion_threshold_m_
+              << "m (ego_half_w=" << ego_half_w
+              << " poly_y=[" << poly_min_y << "," << poly_max_y << "]"
+              << " obs_id=" << occ_obstacle.id()
+              << " is_ltcp=" << (ltcp_merged_ids_.count(occ_obstacle.id()) > 0)
+              << " n_pts=" << polygon_points.size()
+              << " pts=" << pts_dump.str() << ")";
+        continue;
+      }
     }
 
     EgoEnvelopeOccPolygon envelope_polygon{};
@@ -2907,12 +3229,20 @@ void LocpController::ProcessOccObstacles(
       envelope_polygon.points.emplace_back(point_x, point_y);
       if (!is_colliding(point_x, point_y)) continue;
 
-      if (point_y > vehicle_width_ / 2.0) {
+      // Use a reduced threshold so that obstacle vertices with slight
+      // overlap into ego width (≤ intrusion_threshold_m) are still
+      // assigned to the correct side.  The intrusion filter already
+      // guarantees overlap ≤ threshold at this point.
+      const double half_w = vehicle_width_ * 0.5;
+      const double lat_threshold =
+          std::max(0.0, half_w - intrusion_threshold_m_);
+
+      if (point_y > lat_threshold) {
         if (point_y < left_occ_lat_distance_) {
           left_occ_lat_distance_ = point_y;
           left_occ_lon_distance_ = point_x;
         }
-      } else if (point_y < -1 * vehicle_width_ / 2.0) {
+      } else if (point_y < -lat_threshold) {
         if (point_y > right_occ_lat_distance_) {
           right_occ_lat_distance_ = point_y;
           right_occ_lon_distance_ = point_x;

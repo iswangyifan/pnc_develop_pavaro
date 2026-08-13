@@ -589,6 +589,18 @@ bool LatController::Init(const pnc::TaskConfig& config) {
 
   yaw_rate_pid_controller_.Init(yaw_rate_pid_conf);
 
+
+  // zjc@20260804 Add lateral error PID compensation
+  lat_err_pid_conf_.set_integrator_enable(true);
+  lat_err_pid_conf_.set_integrator_saturation_level(0.1);
+  lat_err_pid_conf_.set_output_saturation_level(0.1);
+  lat_err_pid_conf_.set_integral_decay(0.99);
+  lat_err_pid_conf_.set_kp(0.1);
+  lat_err_pid_conf_.set_ki(0.005);
+  lat_err_pid_conf_.set_kd(0.0);
+  lat_err_pid_controller_.Init(lat_err_pid_conf_);
+  lat_err_pid_comp_limit_deg_ = 10.0;
+
   std::vector<double> den(3, 0.0);
   std::vector<double> num(3, 0.0);
   pnc::LpfCoefficients(FLAGS_control_period, 10.0, &den, &num);
@@ -705,6 +717,9 @@ void LatController::Reset() {
 
   // Keep mode memory across controller reset.
   // Runtime mode switch is handled exclusively by UpdateMpcModeBlendWeight().
+  // zjc@20260804 Add lateral error PID compensation
+  lat_err_pid_controller_.Reset();
+  lat_err_pid_comp_limit_deg_ = 10.0;
 }
 
 void LatController::loadTruckParameter() {
@@ -1056,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260806.095555;
+    (*nv_ptr_)["lat_controller_version"] = 20260811.160955;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1816,9 +1831,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // 是否使用航向角补偿
   // 换道、非智驾时，target_weight_2 = 0.0，不启用航向偏差修正，target_weight_2 趋于0
   double target_weight_2 = 1.0;
-  if (local_view.trajectory->lane_change_status().status() ==
-      deepway::planning::LaneChangeStatus::LANE_CHANGE || 
-    local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+  // zjc@20260810 改为换道时继续使用航向偏差修正，避免其突变影响
+  // if (local_view.trajectory->lane_change_status().status() ==
+  //     deepway::planning::LaneChangeStatus::LANE_CHANGE || 
+  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     target_weight_2 = 0.0;
   // } else {
   //   double target_weight_2 = 1.0;
@@ -1833,15 +1849,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // zjc@20260803 Add lookahead for heading error compensation
   if (std::abs(max_kappa_first) > 1.0 / 30.0 && 
       pnc::TruckStateProvider::speed() < 20.0 / 3.6) {
-    lookahead_time_ += 0.05;
-    lookahead_time_ = std::min(lookahead_time_, 0.6);
+    lookahead_time_ += 0.001;
+    lookahead_time_ = std::min(lookahead_time_, 0.4);
   } else {
-    lookahead_time_ -= 0.05;
-    lookahead_time_ = std::max(lookahead_time_, 0.3);
+    lookahead_time_ -= 0.001;
+    lookahead_time_ = std::max(lookahead_time_, 0.1);
   }
-  lookahead_time_ = pnc::Clamp(lookahead_time_, 0.3, 0.6);
+  lookahead_time_ = pnc::Clamp(lookahead_time_, 0.1, 0.4);
   double lookahead_dis = pnc::TruckStateProvider::speed() * lookahead_time_;
-  lookahead_dis = pnc::Clamp(lookahead_dis, 2.0, 10.0);
+  lookahead_dis = pnc::Clamp(lookahead_dis, 0.2, 3.0);
   pnc::TrajectoryPoint lookahead_point =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(lookahead_dis, 0.0));
   double lookahead_heading_error_raw = pnc::NormalizeAngle(0.0 - lookahead_point.path_point().theta());
@@ -1851,17 +1867,19 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   
   double diff_heading_error_lookahead = 
     (lookahead_heading_error - lookahead_heading_error_before_) / FLAGS_control_period;
-  const double KDiffHeadingERROR = 15.0 / kRadToDeg;
+  const double KDiffHeadingERROR = 8.0 / kRadToDeg;
   double lookahead_heading_error_used = lookahead_heading_error;
   if (std::fabs(diff_heading_error_lookahead) >= KDiffHeadingERROR) {
     AERROR << "Abnormal lookahead heading error changes !!!";
     const double kAlpha = 0.05;
     lookahead_heading_error_used = kAlpha * lookahead_heading_error + (1 - kAlpha) * lookahead_heading_error_before_;
+  } else {
+    lookahead_heading_error_used = 0.5 * lookahead_heading_error + 0.5 * lookahead_heading_error_before_;
   }
   lookahead_heading_error_before_ = lookahead_heading_error_used;
   
   double steer_heading_error_comp_lookahead = compute_steer_heading_comp(
-    max_kappa, lookahead_heading_error, pnc::TruckStateProvider::speed());
+    max_kappa, lookahead_heading_error_used, pnc::TruckStateProvider::speed());
   steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
     -heading_comp_limit_rad, heading_comp_limit_rad);
   const double steer_heading_error_lookahead =
@@ -1873,6 +1891,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lookahead_heading_error_raw"] = lookahead_heading_error_raw;
     (*nv_ptr_)["lookahead_heading_error_diff"] = lookahead_heading_error_diff;
     (*nv_ptr_)["lookahead_heading_error"] = lookahead_heading_error;
+    (*nv_ptr_)["lookahead_heading_error_used"] = lookahead_heading_error_used;
     (*nv_ptr_)["diff_heading_error_lookahead"] = diff_heading_error_lookahead;
 
     (*nv_ptr_)["heading_comp_blend_weight"] = heading_comp_blend_weight_;
@@ -1886,6 +1905,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "lookahead_heading_error_raw: " << lookahead_heading_error_raw;
   ADEBUG << "lookahead_heading_error_diff: " << lookahead_heading_error_diff;
   ADEBUG << "lookahead_heading_error: " << lookahead_heading_error;
+  ADEBUG << "lookahead_heading_error_used: " << lookahead_heading_error_used;
   ADEBUG << "diff_heading_error_lookahead: " << diff_heading_error_lookahead;
 
   ADEBUG << "steer_heading_error_comp_lookahead: " << steer_heading_error_comp_lookahead * kRadToSteerDeg;
@@ -1905,36 +1925,109 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   bool use_feedforward_flag = false;
   if (((mpc_xy_laterr > 0.05 && max_kappa_first < -1.0 / 30.0) || 
        (mpc_xy_laterr < -0.05 && max_kappa_first > 1.0 / 30.0)) &&
-      (!pre_control_cmd_xy_.empty() && 
-       (pre_control_cmd_xy_[0] < -50.0 / kRadToSteerDeg && max_kappa_first < -1.0 / 50.0) ||
-       (pre_control_cmd_xy_[0] > 50.0 / kRadToSteerDeg && max_kappa_first > 1.0 / 50.0)) &&
+      ((!pre_control_cmd_xy_.empty()) && 
+       ((pre_control_cmd_xy_[0] < -50.0 / kRadToSteerDeg && max_kappa_first < -1.0 / 50.0) ||
+        (pre_control_cmd_xy_[0] > 50.0 / kRadToSteerDeg && max_kappa_first > 1.0 / 50.0))) &&
       (pnc::TruckStateProvider::speed() < 25.0 / 3.6)) {
     use_feedforward_flag = true;
   } else {
     use_feedforward_flag = false;
   }
   if (use_feedforward_flag) {
-    if (feedforward_factor_ < 0.4) {
-      feedforward_factor_ += 0.02;
+    if (feedforward_factor_ < 0.2) {
+      feedforward_factor_ += 0.004;
     }
   } else if (prev_use_feedforward_flag_ && 
     ((mpc_xy_laterr > 0.02 && max_kappa_first < -1.0 / 30.0) || 
      (mpc_xy_laterr < -0.02 && max_kappa_first > 1.0 / 30.0))) {
     use_feedforward_flag = true;
-    if (feedforward_factor_ > 0.2) {
-      feedforward_factor_ -= 0.02;
-      feedforward_factor_ = std::max(feedforward_factor_, 0.2);
-    } else if (feedforward_factor_ < 0.2) {
-      feedforward_factor_ += 0.02;
-      feedforward_factor_ = std::min(feedforward_factor_, 0.2);
+    if (feedforward_factor_ > 0.1) {
+      feedforward_factor_ -= 0.002;
+      feedforward_factor_ = std::max(feedforward_factor_, 0.1);
+    } else if (feedforward_factor_ < 0.1) {
+      feedforward_factor_ += 0.002;
+      feedforward_factor_ = std::min(feedforward_factor_, 0.1);
     }
   } else {
     if (feedforward_factor_ > 0.0) {
-      feedforward_factor_ -= 0.02;
+      feedforward_factor_ -= 0.004;
     }
   }
-  feedforward_factor_ = pnc::Clamp(feedforward_factor_, 0.0, 0.4);
+  feedforward_factor_ = pnc::Clamp(feedforward_factor_, 0.0, 0.2);
   prev_use_feedforward_flag_ = use_feedforward_flag;
+
+
+  // ==================================    横向误差补偿项    ==================================
+  // zjc@20260804 Add lateral error PID compensation
+  double lat_err_matched = pnc::Clamp(debug->mpc_l_error(), -0.3, 0.3);
+  double vehicle_speed = pnc::TruckStateProvider::speed();
+
+  // 根据车速动态调整P参数
+  double lat_err_pid_kp = 0.1;
+  if (vehicle_speed > 10.0 / 3.6 && vehicle_speed <= 15.0 / 3.6) {
+    lat_err_pid_kp = 0.1 + 0.06 * (vehicle_speed * 3.6 - 10.0);
+  } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 25.0 / 3.6) {
+    lat_err_pid_kp = 0.4 - 0.035 * (vehicle_speed * 3.6 - 15.0);
+  } else if (vehicle_speed > 25.0 / 3.6) {
+    lat_err_pid_kp = 0.05;
+  }
+  lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.05, 0.4);
+  lat_err_pid_controller_.SetP(lat_err_pid_kp);
+
+  // 积分冻结条件：低速 / 大横向误差 / 大曲率弯道
+  const bool hold_integral = (vehicle_speed < 0.9) ||
+                             (std::abs(debug->mpc_l_error()) > 0.2) ||
+                             (std::abs(matched_kappa) > 1.0 / 30.0);
+  lat_err_pid_controller_.SetIntegratorHold(hold_integral);
+  double lat_err_pid_out = 0.0 - lat_err_pid_controller_.Control(
+    lat_err_matched, FLAGS_control_period);
+  
+  auto get_target_steer_limit = [&](double kappa, double max_kappa_first, 
+                                    double lat_err, double velocity) -> double {
+    if (velocity < 0.0) velocity = 0.0;
+    if (velocity > 60.0 / 3.6) {
+      return 5.0;
+    } else if (velocity > 40.0 / 3.6) {
+      return 10.0;
+    } else if (velocity > 25.0 / 3.6) {
+      return 25.0;
+    } else {
+      if (velocity < 8.0 / 3.6 && std::abs(lat_err) < 0.1 &&
+          std::abs(kappa) < 1.0 / 500.0) {
+        return 5.0;
+      } else if ((lat_err > 0.1 && max_kappa_first < -1.0 / 30.0) || 
+                (lat_err < -0.1 && max_kappa_first > 1.0 / 30.0)) {
+        return 100.0;
+      } else {
+        return 50.0;
+      }
+    }
+  };
+  double target_steer_limit = get_target_steer_limit(matched_kappa, max_kappa_first, 
+                                                     debug->mpc_l_error(), vehicle_speed);
+  // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
+  const double smooth_alpha = 0.08;
+  lat_err_pid_comp_limit_deg_ += smooth_alpha * (target_steer_limit - lat_err_pid_comp_limit_deg_);
+  lat_err_pid_comp_limit_deg_ = pnc::Clamp(lat_err_pid_comp_limit_deg_, 3.0, 150.0);
+
+  double lat_err_pid_comp = pnc::Clamp(lat_err_pid_out, 
+                                        -lat_err_pid_comp_limit_deg_ / kRadToSteerDeg, 
+                                        lat_err_pid_comp_limit_deg_ / kRadToSteerDeg);
+
+  AINFO << "lat_err_pid_kp: " << lat_err_pid_kp;
+  AINFO << "lat_err_pid_hold_integral: " << hold_integral;
+  AINFO << "lat_err_pid_comp_target_limit: " << target_steer_limit;
+  AINFO << "lat_err_pid_comp_bound: " << lat_err_pid_comp_limit_deg_;
+  AINFO << "lat_err_pid_out_raw: " << lat_err_pid_out * kRadToSteerDeg;
+  AINFO << "lat_err_pid_comp_used: " << lat_err_pid_comp * kRadToSteerDeg;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lat_err_pid_kp"] = lat_err_pid_kp;
+    (*nv_ptr_)["lat_err_pid_hold_integral"] = hold_integral;
+    (*nv_ptr_)["lat_err_pid_comp_target_limit"] = target_steer_limit;
+    (*nv_ptr_)["lat_err_pid_comp_bound"] = lat_err_pid_comp_limit_deg_;
+    (*nv_ptr_)["lat_err_pid_out_raw"] = lat_err_pid_out * kRadToSteerDeg;
+    (*nv_ptr_)["lat_err_pid_comp_used"] = lat_err_pid_comp * kRadToSteerDeg;
+  }
 
     // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
@@ -1966,7 +2059,25 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   AINFO << "steer_angle_sum_old: " << steer_angle_raw * kRadToSteerDeg;
   AINFO << "steer_angle_sum_lookahead: " << steer_angle_raw_lookahead * kRadToSteerDeg;
   AINFO << "steer_angle_sum_lookahead-old_diff: " << 
-    (steer_angle_raw_lookahead - steer_angle_raw)* kRadToSteerDeg;
+    (steer_angle_raw_lookahead - steer_angle_raw) * kRadToSteerDeg;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["steer_angle_sum_old"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_lookahead"] = steer_angle_raw_lookahead * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_lookahead_old_diff"] = 
+      (steer_angle_raw_lookahead - steer_angle_raw) * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_old_plus_lat_pid"] = 
+      (steer_angle_raw + lat_err_pid_comp) * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_sum_lookahead_plus_lat_pid"] = 
+      (steer_angle_raw_lookahead + lat_err_pid_comp) * kRadToSteerDeg;
+  }
+
+  steer_angle_raw += lat_err_pid_comp;
+  steer_angle_raw_lookahead += lat_err_pid_comp;
+  AINFO << "steer_angle_sum_old_plus_lat_pid: " << 
+    steer_angle_raw * kRadToSteerDeg;
+  AINFO << "steer_angle_sum_lookahead_plus_lat_pid: " << 
+    steer_angle_raw_lookahead * kRadToSteerDeg;
+
   AINFO << "steer_angle_e2_ss: " << steer_angle_e2_ss * kRadToSteerDeg;
   AINFO << "old_steer_heading_error: " << steer_heading_error * kRadToSteerDeg;
   AINFO << "steer_feedforward_raw: " << steer_feedforward * kRadToSteerDeg;
@@ -1977,6 +2088,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
+    (*nv_ptr_)["steer_angle_raw_lookahead_before_bound"] = 
+      steer_angle_raw_lookahead * kRadToSteerDeg;
     (*nv_ptr_)["current_steer_bound"] = current_steer_bound * kRadToSteerDeg;
   }
   steer_angle_raw =
@@ -1996,6 +2109,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_feedforward"] = steer_feedforward * kRadToSteerDeg;
     (*nv_ptr_)["steer_feedforward_used"] = steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
   }
+
+  // Switch to heading error compensation with lookahead
   double steer_angle_raw_filter = 0.0;
   if (config_.enable_steer_adaptive_filter()) {
     const double steer_filter_tau =
@@ -2445,11 +2560,13 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   }
   double diff_heading_error = 
     (heading_error - heading_error_before_) / FLAGS_control_period;
-  const double KDiffHeadingERROR = 15.0 / kRadToDeg;
+  const double KDiffHeadingERROR = 8.0 / kRadToDeg;
   if (std::fabs(diff_heading_error) >= KDiffHeadingERROR) {
     AERROR << "Abnormal heading error changes !!!";
     const double kAlpha = 0.05;
     heading_error = kAlpha * heading_error + (1 - kAlpha) * heading_error_before_;
+  } else {
+    heading_error = 0.5 * heading_error + 0.5 * heading_error_before_;
   }
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["diff_heading_error"] = diff_heading_error;

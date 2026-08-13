@@ -240,6 +240,16 @@ void SafetyNode::lead_vehilces_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::safety::LocalView::lead_vehicles_mutex);
   deepway::pnc::LeadVehiclesConversion(msg, local_view_.lead_vehicles.get());
+  local_view_.lead_vehicle_velocities.clear();
+  local_view_.lead_vehicle_velocities.reserve(
+      msg->prediction_lead_vehicle_size());
+  for (const auto& lead_vehicle : msg->prediction_lead_vehicle()) {
+    deepway::pnc::Point3D velocity;
+    deepway::pnc::Point3DConversion(
+        lead_vehicle.prediction_obstacle().perception_obstacle().velocity(),
+        &velocity);
+    local_view_.lead_vehicle_velocities.push_back(velocity);
+  }
 }
 
 void SafetyNode::platoon_state_callback(
@@ -328,6 +338,11 @@ void SafetyNode::planning_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::safety::LocalView::planning_mutex);
   deepway::pnc::PlanningConversion(msg, local_view_.adc_trajectory.get());
+  local_view_.adc_trajectory->clear_path_point();
+  for (const auto& path_point : msg->path_point()) {
+    deepway::pnc::PathPointConversion(
+        path_point, local_view_.adc_trajectory->add_path_point());
+  }
 }
 
 void SafetyNode::reference_lines_callback(
