@@ -298,17 +298,23 @@ bool LaneFollowDcpTree::Prune(Frame* const frame) {
 
   bool allow_left = true;
   bool allow_right = true;
+  bool allow_lanekeep = true;
   CheckAllowLaneChange(frame, &allow_left, &allow_right);
+  CheckAllowLaneKeep(frame, &allow_lanekeep);
+  AINFO << "[EUDM/DcpTree] Prune: allow_lanekeep=" << allow_lanekeep;
+
   for (auto iter = action_sequences_.begin(); iter != action_sequences_.end();) {
     bool need_erase = false;
     for (int i = 1; i < iter->dcp_actions_size(); ++i) {
       if ((iter->dcp_actions(i).lat_action() == EudmLatAction::LANE_CHANGE_LEFT &&
            !allow_left) ||
           (iter->dcp_actions(i).lat_action() == EudmLatAction::LANE_CHANGE_RIGHT &&
-           !allow_right)) {
+           !allow_right) ||
+          (iter->dcp_actions(i).lat_action() == EudmLatAction::LANE_KEEPING &&
+           !allow_lanekeep)) {
         need_erase = true;
         break;
-      } 
+      }
     }
     if (need_erase) {
       iter = action_sequences_.erase(iter);
@@ -384,6 +390,19 @@ void LaneFollowDcpTree::CheckAllowLaneChange(
     {
       *allow_left = false;
     }
+  }
+}
+
+void LaneFollowDcpTree::CheckAllowLaneKeep(
+    Frame* const frame,
+    bool* const allow_lanekeep) {
+  if (frame->ego_lane_id().empty()) {
+    *allow_lanekeep = false;
+    AINFO << "[EUDM/DcpTree] CheckAllowLaneKeep: ego_lane_id empty";
+  } else {
+    *allow_lanekeep = true;
+    AINFO << "[EUDM/DcpTree] CheckAllowLaneKeep: use ego_lane_id="
+          << frame->ego_lane_id();
   }
 }
 

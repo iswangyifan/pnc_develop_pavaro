@@ -449,11 +449,18 @@ bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
 
 bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
     Frame* const frame) {
-  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: ";
+  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: "
+        << "ego_lane_id=" << frame->ego_lane_id();
+  std::string ref_ids;
+  for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
+    ref_ids += ref_line_info->reference_line().id() + " ";
+  }
+  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: ref_line_ids=" << ref_ids;
   auto lane_change_dir = LeadVehicle::Instance()->lane_change_direction();
   auto platoon_leader_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
 
   if (platoon_leader_ref_line == nullptr) {
+    AINFO << "[EUDM/KeyScenarios] platoon_leader_ref_line: ";
     return GetLaneKeepScenarios(frame);
   }
 
@@ -475,34 +482,117 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
   bool leader_in_ego =
       (!frame->ego_lane_id().empty() && frame->ego_lane_id() == leader_lane_id);
 
-  // Leader changing left or leader already in left lane → left lane change
   if (lane_change_dir == pnc::TurnSignal::TURN_LEFT || leader_in_left) {
-    GetLaneChangeLeftScenarios(frame);
+    bool success = GetLaneChangeLeftScenarios(frame);
+    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);  
+
+  } else if (lane_change_dir == pnc::TurnSignal::TURN_RIGHT || leader_in_right) {
+    bool success = GetLaneChangeRightScenarios(frame);
     key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
-    AINFO << "[EUDM/KeyScenarios] PlatoonFollow(leader_left): " << key_scenarios_.back().key_obstacles_size() << " obstacles";
-    return true;
+
+  } else if (lane_change_dir == pnc::TurnSignal::TURN_NONE && leader_in_ego) {
+    bool success = GetLaneKeepScenarios(frame);
+    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+  }
+    // 补充：基于领航车参考线筛选障碍物
+  
+  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: ";
+  return GetPlatoonFollowScenariosByLeaderRefLine(frame);
+}
+
+bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
+    Frame* const frame) {
+  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: "
+        << "ego_lane_id=" << frame->ego_lane_id();
+
+  auto platoon_leader_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+  if (platoon_leader_ref_line == nullptr) {
+    return false;
   }
 
-  // Leader changing right or leader already in right lane → right lane change
-  if (lane_change_dir == pnc::TurnSignal::TURN_RIGHT || leader_in_right) {
-    GetLaneChangeRightScenarios(frame);
-    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
-    AINFO << "[EUDM/KeyScenarios] PlatoonFollow(leader_right): " << key_scenarios_.back().key_obstacles_size() << " obstacles";
-    return true;
+  const auto& leader_ref_line = platoon_leader_ref_line->reference_line();
+  const std::string& leader_lane_id = leader_ref_line.id();
+
+  // 获取自车在领航车参考线上的 s 坐标
+  auto ego_s_iter = ego_s_on_lanes_.find(leader_lane_id);
+
+  double ego_s = ego_s_iter->second;
+
+  // 获取领航车在领航车参考线上的 s 坐标
+  double leader_s = ego_s + 200.0;  // 默认前方 200m
+  if (LeadVehicle::Instance()->is_valided()) {
+    pnc::SLPoint leader_sl;
+    pnc::Vec2d leader_xy(LeadVehicle::Instance()->current_path_point().x(),
+                         LeadVehicle::Instance()->current_path_point().y());
+    if (leader_ref_line.XYToSL(leader_xy, &leader_sl)) {
+      leader_s = leader_sl.s();
+    }
   }
 
-  // Leader not changing and in ego lane → lane keep
-  if (lane_change_dir == pnc::TurnSignal::TURN_NONE && leader_in_ego) {
-    GetLaneKeepScenarios(frame);
-    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
-    AINFO << "[EUDM/KeyScenarios] PlatoonFollow(leader_ego): " << key_scenarios_.back().key_obstacles_size() << " obstacles";
-    return true;
+  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: leader_lane_id="
+        << leader_lane_id << " ego_s=" << ego_s << " leader_s=" << leader_s;
+
+  // 筛选范围：s 方向 [ego_s - 30, leader_s]，l 方向 [-4, 4]
+  const double s_min = ego_s - 30.0;
+  const double s_max = leader_s;
+  const double l_min = -4.0;
+  const double l_max = 4.0;
+
+  EudmScenario scenario;
+  int id = static_cast<int>(key_scenarios_.size());
+  scenario.set_id(id);
+  scenario.set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+  scenario.set_probability(1.0);
+
+  auto already_exists = [&scenario](const std::string& id) -> bool {
+    for (int i = 0; i < scenario.key_obstacles_size(); ++i) {
+      if (scenario.key_obstacles(i).id() == id) return true;
+    }
+    return false;
+  };
+
+  for (const auto& obs_pair : filtered_obstcles_) {
+    const Obstacle* obstacle = obs_pair.second;
+
+    const auto& obs_pos = obstacle->perception_obstacle().position();
+    pnc::Vec2d obs_xy(obs_pos.x(), obs_pos.y());
+    pnc::SLPoint obs_sl;
+    if (!leader_ref_line.XYToSL(obs_xy, &obs_sl)) {
+      continue;
+    }
+
+    // 领航车必须加入 scenario，不走 s/l 范围筛选
+    if (LeadVehicle::Instance()->is_valided() &&
+        obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+      if (!already_exists(obstacle->id())) {
+        scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obstacle));
+        AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add leader: "
+              << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+      }
+      continue;
+    }
+
+    if (obs_sl.s() >= s_min && obs_sl.s() <= s_max &&
+        obs_sl.l() >= l_min && obs_sl.l() <= l_max) {
+      if (!already_exists(obstacle->id())) {
+        scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obstacle));
+        AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle: "
+              << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+      }
+    }
   }
 
-  // Default fallback
-  GetLaneKeepScenarios(frame);
+  double desired_speed = FLAGS_default_cruise_speed;
+  auto iter = desired_speed_.find(leader_lane_id);
+  if (iter != desired_speed_.end()) {
+    desired_speed = iter->second;
+  }
+  scenario.set_desired_speed(desired_speed);
+
+  AINFO << "[EUDM/KeyScenarios] PlatoonFollow: " << scenario.key_obstacles_size()
+        << " obstacles";
+  key_scenarios_.push_back(scenario);
   key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
-  AINFO << "[EUDM/KeyScenarios] PlatoonFollow(default): " << key_scenarios_.back().key_obstacles_size() << " obstacles";
   return true;
 }
 
@@ -537,12 +627,6 @@ bool LaneFollowKeyScenarios::GetLaneChangeLeftScenarios(
         IsAttentionONRightLane(frame, obs_pair.second)) {
       scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obs_pair.second));
     }
-  }
-
-  // Add virtual leader obstacle if exists
-  if (virtual_leader_obstacle_) {
-    scenario.add_key_obstacles()->CopyFrom(
-        ConstructKeyObstacle(frame, virtual_leader_obstacle_.get()));
   }
 
   double desired_speed = FLAGS_default_cruise_speed;
@@ -591,12 +675,6 @@ bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
         IsAttentionONLeftLane(frame, obs_pair.second)) {
       scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obs_pair.second));
     }
-  }
-
-  // Add virtual leader obstacle if exists
-  if (virtual_leader_obstacle_) {
-    scenario.add_key_obstacles()->CopyFrom(
-        ConstructKeyObstacle(frame, virtual_leader_obstacle_.get()));
   }
 
   double desired_speed = FLAGS_default_cruise_speed;
@@ -777,45 +855,27 @@ std::string
 LaneFollowKeyScenarios::ObstacleTargetLaneID(
     Frame* const frame,
     const Obstacle* const obstacle) {
-  // Lead vehicle from singleton has no project_infos, use its lane_id
-  if (obstacle->project_infos().empty()) {
-    if (LeadVehicle::Instance()->is_valided() &&
-        obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
-      return LeadVehicle::Instance()->lane_id();
-    }
-    // Virtual leader obstacle created on ego lane: find nearest reference
-    // line excluding platoon leader ref line, same as regular obstacles
-    if (obstacle->id() == "virtual_leader") {
-      std::string platoon_lane_id;
-      auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
-      if (platoon_ref_line != nullptr) {
-        platoon_lane_id = platoon_ref_line->reference_line().id();
-      }
-      const auto& obs_pos = obstacle->perception_obstacle().position();
-      const pnc::Vec2d obs_xy(obs_pos.x(), obs_pos.y());
-      std::string nearest_lane_id;
-      double min_l = std::numeric_limits<double>::infinity();
-      for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
-        if (ref_line_info->reference_line().id() == platoon_lane_id) continue;
-        pnc::SLPoint sl;
-        if (!ref_line_info->reference_line().XYToSL(obs_xy, &sl)) continue;
-        if (std::fabs(sl.l()) < min_l) {
-          min_l = std::fabs(sl.l());
-          nearest_lane_id = ref_line_info->reference_line().id();
-        }
-      }
-      return nearest_lane_id;
-    }
-    return "";
-  }
+  AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: obstacle=" << obstacle->id()
+        << " LeadVehicle_lane_id=" << LeadVehicle::Instance()->lane_id();
 
-  // Find the nearest reference line (excluding the platoon leader reference
-  // line, e.g. 9999) by minimum lateral distance.
   std::string platoon_lane_id;
   auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   if (platoon_ref_line != nullptr) {
     platoon_lane_id = platoon_ref_line->reference_line().id();
   }
+
+  // Lead vehicle from singleton has no project_infos, use its lane_id
+  if (obstacle->project_infos().empty()) {
+    if (LeadVehicle::Instance()->is_valided() &&
+        obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+      std::string lv_lane_id = LeadVehicle::Instance()->lane_id();
+      return lv_lane_id.empty() ? platoon_lane_id : lv_lane_id;
+    }
+    return platoon_lane_id;
+  }
+
+  // Find the nearest reference line (excluding the platoon leader reference
+  // line, e.g. 9999) by minimum lateral distance.
 
   const auto& obs_pos = obstacle->perception_obstacle().position();
   const pnc::Vec2d obs_xy(obs_pos.x(), obs_pos.y());
@@ -826,12 +886,12 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
     if (ref_line_info->reference_line().id() == platoon_lane_id) continue;
     pnc::SLPoint sl;
     if (!ref_line_info->reference_line().XYToSL(obs_xy, &sl)) continue;
-    if (std::fabs(sl.l()) < min_l) {
+    if (std::fabs(sl.l()) < min_l && std::fabs(sl.l()) < 3.0) {
       min_l = std::fabs(sl.l());
       nearest_lane_id = ref_line_info->reference_line().id();
     }
   }
-  return nearest_lane_id;
+  return nearest_lane_id.empty() ? platoon_lane_id : nearest_lane_id;
 }
 
 void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {

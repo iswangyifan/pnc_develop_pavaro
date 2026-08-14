@@ -43,6 +43,10 @@ class LaneFollowDcpTree : public DcpTree {
       bool* const allow_left,
       bool* const allow_right);
 
+  void CheckAllowLaneKeep(
+      Frame* const frame,
+      bool* const allow_lanekeep);
+
   void SetLaneChangeStatus(
       EudmLaneChangeStatus::Status status,
       std::shared_ptr<ReferenceLineInfo> const pre_ref_line_info,

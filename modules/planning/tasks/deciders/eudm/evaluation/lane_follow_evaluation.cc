@@ -554,6 +554,33 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
   //   *platoon_cost += kLateralWeight * std::fabs(lati_dist);
   // }
 
+  // 3. Heading difference penalty: if ego heading differs from leader
+  //    heading by more than 40°, penalize proportionally to the difference.
+  constexpr double kHeadingDiffThreshold = 30.0 * M_PI / 180.0;
+  constexpr double kHeadingDiffWeight = 1.0;  // Per radian penalty
+  int heading_layer_index = 0;
+  double heading_initial_time = ego_trajectory[0].relative_time();
+  for (int i = 0; i < static_cast<int>(ego_trajectory.size()); ++i) {
+    const auto& ego_pt = ego_trajectory[i];
+    if (heading_layer_index >= static_cast<int>(layer_time.size())) {
+      break;
+    }
+    if (ego_pt.relative_time() - heading_initial_time <
+        layer_time[heading_layer_index]) {
+      continue;
+    }
+    heading_layer_index++;
+
+    if (i >= static_cast<int>(leader_traj.size())) continue;
+    const auto& leader_pt = leader_traj[i];
+
+    double heading_diff = std::fabs(pnc::NormalizeAngle(
+        ego_pt.path_point().theta() - leader_pt.path_point().theta()));
+    if (heading_diff > kHeadingDiffThreshold) {
+      *platoon_cost += kHeadingDiffWeight * (heading_diff - kHeadingDiffThreshold);
+    }
+  }
+
   return true;
 }
 

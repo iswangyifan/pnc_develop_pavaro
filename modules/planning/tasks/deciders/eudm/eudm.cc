@@ -59,7 +59,48 @@ bool EUDM::Process(
   Task::Process(reference_line_info,frame);
   ADEBUG << "EUDM::Process: " << task_config_.enabled();
 
-  
+  // Print all reference line IDs and path IDs
+  AINFO << "EUDM ref_lines: current=" << reference_line_info->path_id()
+        << ", total=" << frame_->GetReferenceLineInfos().size();
+  for (const auto& ref_info : frame_->GetReferenceLineInfos()) {
+    AINFO << " ref_line: id=" << ref_info->reference_line().id()
+          << " path_id=" << ref_info->path_id()
+          << " length=" << ref_info->reference_line().length()
+          << " lane_order=" << ref_info->reference_line().lane_order()
+          << " is_from_platooning_member=" << ref_info->reference_line().is_from_platooning_member()
+          << " left_lane_id=" << ref_info->reference_line().left_lane_id()
+          << " right_lane_id=" << ref_info->reference_line().right_lane_id()
+          << " lane_type=" << ref_info->reference_line().lane_type()
+          << " lane_width=" << ref_info->reference_line().lane_width();
+  }
+  AINFO << "EUDM lead_vehicle: id="
+        << (LeadVehicle::Instance()->is_valided()
+                ? LeadVehicle::Instance()->obstacle_ptr()->id()
+                : "none")
+        << " lane_id=\"" << LeadVehicle::Instance()->lane_id()
+        << " speed=" << LeadVehicle::Instance()->speed()
+        << " acc=" << LeadVehicle::Instance()->acceleration()
+        << " is_lane_change=" << LeadVehicle::Instance()->is_lane_change()
+        << " lane_change_start_point_x="
+        << LeadVehicle::Instance()->lane_change_start_point().x()
+        << " lane_change_start_point_y="
+        << LeadVehicle::Instance()->lane_change_start_point().y()
+        << " lane_change_start_point_theta="
+        << LeadVehicle::Instance()->lane_change_start_point().theta()
+        << " lane_change_direction=" << LeadVehicle::Instance()->lane_change_direction();
+  if (LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
+    const auto& traj = LeadVehicle::Instance()->obstacle_ptr()->trajectory();
+    AINFO << "EUDM lead_vehicle pred_traj: size="
+          << traj.trajectory_point_size();
+    for (int i = 0; i < traj.trajectory_point_size(); ++i) {
+      const auto& tp = traj.trajectory_point(i);
+      AINFO << "  pred_traj[" << i << "]: t=" << tp.relative_time()
+            << " x=" << tp.path_point().x()
+            << " y=" << tp.path_point().y()
+            << " v=" << tp.v() << " a=" << tp.a();
+    }
+  }
 
   // 1. Guided Action Branching: generate dcp tree according to current planning
   // scenario
@@ -190,8 +231,8 @@ bool EUDM::Process(
   if (eudm_data->opt_future_size() == 0) {
     AERROR << "EUDM: opt_future_size is 0, no valid futures available.";
     return false;
-  }
 
+  }
   AINFO << "EUDM_CYCLE_END";
   // Print optimal future's forward simulation trajectories (ego + key obstacles)
   // if (eudm_data->opt_future_size() > 0) {
@@ -222,6 +263,7 @@ bool EUDM::Process(
   //       }
   //     }
   //   }
+
   // }
   // // Print reference lines for lane visualization
   // for (const auto& ref_line_info : frame_->GetReferenceLineInfos()) {

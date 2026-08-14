@@ -153,6 +153,10 @@ class ForwardSimulation {
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       std::pair<std::string, LonState>* const leading_vehicle);
 
+  bool FindLeadVehicleOnLeaderRefLine(
+      Frame* const frame, const CandidateTrajectoryPoint& initial_point,
+      std::pair<std::string, LonState>* const leading_vehicle);
+
   void FindObstsLeadingVehicle(size_t index,
                                const std::vector<ObstacleInfo>& obst_vec,
                                LonState* const leading_lon_state);
