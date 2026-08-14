@@ -306,10 +306,10 @@ bool LonSafety::Process(const LocalView& local_view,
     //AINFO << "aeb_min_distance:" << aeb_min_distance;
 
     if(aeb_cip == 0)
-    {
-      aeb_obstacle.mutable_position()->set_x(max_distance);
+      {
+        aeb_obstacle.mutable_position()->set_x(max_distance);
       aeb_obstacle.set_id(Missing_obstacle_id); 
-    }
+      }
     aeb_lon_distance = aeb_obstacle.position().x();
     aeb_front_vehicle_speed = aeb_obstacle.velocity().x();
     aeb_target_obstacle_id = aeb_obstacle.id();
@@ -340,6 +340,7 @@ bool LonSafety::Process(const LocalView& local_view,
 
   // 相对速度(m/s) -> km/h，取绝对值用于查表
   double relative_speed = ego_speed - aeb_front_vehicle_speed;
+  double fcw_relative_speed = std::clamp(ego_speed - fcw_front_vehicle_speed, 0.1, 100.0);
   double aeb_rel_speed_kph = std::fabs(relative_speed) * 3.6;
   double aeb_safe_dist_buf = GetSafeDistanceBuffer(aeb_rel_speed_kph);
 
@@ -429,8 +430,11 @@ bool LonSafety::Process(const LocalView& local_view,
   AINFO << "front_vehicle_accspd_raw: " << front_vehicle_accspd_raw
         << ", front_vehicle_accspd_filtered: " << front_vehicle_accspd;
 
-  double fcw_warning_distance =
-      d_min + std::max(relative_speed * config_.warning_time_threshold(), 2.0);
+  double fcw_warning_distance_aeb =
+      d_min + std::max(fcw_relative_speed * config_.warning_time_threshold(), 1.0);
+  double fcw_warning_distance_ttc = fcw_relative_speed * 2.7 ;
+  
+  double fcw_warning_distance = std::max(fcw_warning_distance_aeb, fcw_warning_distance_ttc);
 
   AINFO << "warning_distance: " << fcw_warning_distance;
 
@@ -442,8 +446,8 @@ bool LonSafety::Process(const LocalView& local_view,
 
   double ttc = 100;
 
-  if (relative_speed >= 0.01) {
-    ttc = std::fmin(fcw_current_distance / relative_speed,100);
+  if (fcw_relative_speed >= 0.01) {
+    ttc = std::fmin(fcw_current_distance / fcw_relative_speed, 100);
   }
 
   auto debug = safety->mutable_safety_control_debug();
