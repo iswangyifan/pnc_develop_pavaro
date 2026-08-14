@@ -985,16 +985,20 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const ConvexCollisionPoly& geo =
         obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
 
-    // 半平面与其退让下界必须成对写入，否则 RelaxInfeasibleSteps 的下标对不上。
-    // geo 是纯车身，沿单位法向外扩 r 等价于支撑值加 r，不必再建一个多边形。
+    // 半平面与退让下界成对写入，否则 RelaxInfeasibleSteps 下标对不上。geo 是纯
+    // 车身，沿单位法向外扩 r 等价于支撑值加 r；硬间距横向 0.2、纵向 0.5。
     const auto append = [&](const Position& nrm, double accel) {
-      step_half_planes_[i].push_back(
-          ReachableHalfPlane(nrm, SupportValue(full, nrm), p_ref, i, accel));
-      step_relaxed_b_[i].push_back(
-          ReachableHalfPlane(nrm,
-                             SupportValue(geo, nrm) + kRoadBoundsLimitBuffer,
-                             p_ref, i, accel)
-              .b);
+      const double hard = std::abs(nrm.dot(n_road)) * kRoadBoundsLimitBuffer +
+                          std::abs(nrm.dot(t_road)) * kRearClearBuffer;
+      const HalfPlane h =
+          ReachableHalfPlane(nrm, SupportValue(full, nrm), p_ref, i, accel);
+      step_half_planes_[i].push_back(h);
+      // 下界不得超过原值：某些方向 geo + 硬间距会大于完整多边形，不加限制的话
+      // 退让反而会收紧约束。
+      step_relaxed_b_[i].push_back(std::min(
+          h.b, ReachableHalfPlane(nrm, SupportValue(geo, nrm) + hard, p_ref, i,
+                                  accel)
+                   .b));
     };
 
     // 两侧都绕不过去：退化成"跟在后面"，由 iLQR 用减速实现。障碍物必须在自车
@@ -1135,19 +1139,21 @@ void ConstraintProjection::BuildCollisionPolygons(
     const double lon = is_occ ? kLonSafetyMarginOcc : lon_margin;
     const double ego_l_half_front = half_len_base + lon;
     // 后向只需车尾不刮蹭，不含跟车距离，否则侧向约束在超车后会多持续一个车距。
-    // 挂车未接入本多边形，挂上时用前向余量替补缺失的挂车长度。
+    // 挂车没接进来，挂上时用前向余量替补它的长度。盒子是刚体、跟着牵引车航向转，
+    // 按真实长度加长会在绕行时扫出过大面积，要修得先做铰接建模。
+    const double body_l_half_rear =
+        pnc::TruckStateProvider::is_trailer_jointed()
+            ? half_len_base + lon
+            : half_len_base;
     const double ego_l_half_rear =
         pnc::TruckStateProvider::is_trailer_jointed()
-            ? ego_l_half_front
-            : half_len_base + kRearClearBuffer;
+            ? body_l_half_rear
+            : body_l_half_rear + kRearClearBuffer;
     const double ego_w_half =
         half_wid_base + (is_occ ? kLatSafetyMarginOcc : lat_margin);
     // 几何版：纯车身，不含任何余量——读绕行法向和量实际重叠都只应看物理量。
-    // 挂车缺失的补偿沿用上面的处理。
     const double geo_l_half_front = half_len_base;
-    const double geo_l_half_rear = pnc::TruckStateProvider::is_trailer_jointed()
-                                       ? ego_l_half_front
-                                       : half_len_base;
+    const double geo_l_half_rear = body_l_half_rear;
     const double geo_w_half = half_wid_base;
 
     // OCC 是静止的，直接用世界系感知多边形；它本就凸且 CCW，求包只是非凸兜底，

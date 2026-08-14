@@ -329,7 +329,7 @@ bool AdmmIlqrSolver::BackwardPass() {
     // Qux = lux + B' * Vxx * A
     HessianUX Qux = lux_[k] + B_vec_[k].transpose() * Vxx * A_vec_[k];
 
-    // LLT 兼作正定性检查；非正定时特征值钳到 reg_mu 再分解。
+    // LLT 兼作正定性检查；非正定时把特征值提升到 reg_mu 再分解。
     Eigen::LLT<HessianUU> lltOfQuu(Quu);
     if (lltOfQuu.info() == Eigen::NumericalIssue) {
       Eigen::SelfAdjointEigenSolver<HessianUU> es(Quu);

@@ -70,7 +70,7 @@ PolyPoint NearestPointOnConvex(const ConvexCollisionPoly& poly,
                                const PolyPoint& p);
 
 // 把 p 投到若干半平面的交集上（循环投影 POCS），返回残余违反量：> 0 表示交集为
-// 空（例如左右被夹死）。单条半平面投影是 firmly nonexpansive，其复合仍是
+// 空（例如左右两侧同时无解）。单条半平面投影是 firmly nonexpansive，其复合仍是
 // nonexpansive 且不动点集恰为交集，ADMM 的收敛性因此得以保留；代价是收敛到交集
 // 内某点而非最近点，这对 ADMM 不影响正确性。
 double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
