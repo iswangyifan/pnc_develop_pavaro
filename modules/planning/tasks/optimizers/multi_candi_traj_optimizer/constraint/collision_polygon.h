@@ -64,6 +64,11 @@ double SupportValue(const ConvexCollisionPoly& poly, const PolyPoint& n);
 // 的下界（最近特征是顶点时偏小）。用于判定冲突窗口。
 double SignedDistance(const ConvexCollisionPoly& poly, const PolyPoint& p);
 
+// C 上离 p 最近的点，O(m)。p 在外部时是真最近点（含最近特征为顶点的情形），
+// 内部时是最近边上的垂足。(p - 返回值) 归一化即分离方向。
+PolyPoint NearestPointOnConvex(const ConvexCollisionPoly& poly,
+                               const PolyPoint& p);
+
 // 把 p 投到若干半平面的交集上（循环投影 POCS），返回残余违反量：> 0 表示交集为
 // 空（例如左右被夹死）。单条半平面投影是 firmly nonexpansive，其复合仍是
 // nonexpansive 且不动点集恰为交集，ADMM 的收敛性因此得以保留；代价是收敛到交集

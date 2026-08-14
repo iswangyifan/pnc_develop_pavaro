@@ -92,7 +92,6 @@ bool AdmmIlqrSolver::Solve(
     U_.assign(horizon_, Control::Zero());
   }
 
-  // Rollout initial trajectory X from x0 and U
   X_[0] = x0;
   for (int k = 0; k < horizon_; ++k) {
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
@@ -102,18 +101,17 @@ bool AdmmIlqrSolver::Solve(
   admm_data_.sigma = config_.admm_ilqr_solver_config().sigma();
   admm_data_.z_u = U_;
   for (int i = 0; i <= horizon_; ++i) {
-    admm_data_.z_x[i] = X_[i];  // Initialize with full state
+    admm_data_.z_x[i] = X_[i];
   }
   for (auto& l : admm_data_.lambda_x) l.setZero();
   for (auto& l : admm_data_.lambda_u) l.setZero();
 
-  // Calculate initial cost for convergence check
   cost_func_.ComputeTotalCost(X_, X_ref_, U_, u_prev_init_, admm_data_,
                               horizon_, &current_cost_);
 
   constraints_.GenerateObstacleEllipsePlatoon(frame, reference_line_info);
-  // 碰撞多边形 + 每步安全半平面，按 X_ref 建一次，ADMM 内不再变动
-  // （迭代中重新线性化会产生极限环）。详见设计文档 §4.3。
+  // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
+  // 会产生极限环。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
 
   int max_admm_iter = config_.admm_ilqr_solver_config().max_admm_iter();
@@ -147,7 +145,6 @@ bool AdmmIlqrSolver::Solve(
                                       step_admm_data, &lx_[k], &lu_[k],
                                       &lxx_[k], &luu_[k], &lux_[k]);
       }
-      // Terminal derivatives
       StepAdmmData step_admm_data(
           admm_data_.sigma, admm_data_.z_x[horizon_], Control::Zero(),
           admm_data_.lambda_x[horizon_], Control::Zero());
@@ -155,19 +152,16 @@ bool AdmmIlqrSolver::Solve(
                                             step_admm_data, &lx_[horizon_],
                                             &lxx_[horizon_]);
 
-      // Backward Pass
       if (!BackwardPass()) {
         AERROR << "Backward pass failed.";
         return false;
       }
 
-      // Forward Pass
       if (!ForwardPass()) {
         AWARN << "Forward pass failed to decrease cost.";
         break;
       }
 
-      // Check convergence of iLQR
       double cost_change = std::abs(current_cost_ - prev_cost);
       double u_change = 0.0;
       for (int k = 0; k < horizon_; ++k) {
@@ -240,8 +234,8 @@ bool AdmmIlqrSolver::Solve(
     }
 
     total_admm_iter = iter_admm + 1;
-    // 均值残差只说明迭代停住了，可行性要直接查穿透。穿透连续多轮无进展也停：
-    // 要么已经贴在余量里、要么横向无解，再迭代是空转。详见设计文档 §4.5。
+    // 均值残差只说明迭代停住了，可行性要直接查穿透；穿透连续多轮无进展同样停，
+    // 再迭代是空转。详见设计文档 §4.5。
     constexpr double kPenTol = 1e-3;
     constexpr double kPenProgressTol = 0.002;
     constexpr int kPenStallIters = 3;
@@ -249,9 +243,8 @@ bool AdmmIlqrSolver::Solve(
     pen_stall = (prev_pen - pen) < kPenProgressTol ? pen_stall + 1 : 0;
     prev_pen = pen;
 
-    // 穿透卡住就加大罚参数（增广拉格朗日标准做法）。λ 是缩放形式，须同比例放大。
-    // 上限受限于约束在 X_ref 处的线性化有效范围，抬高它需要外层 SCP；
-    // 默认 enable_adjust_sigma=false，详见设计文档 §5.3。
+    // 穿透卡住就加大罚参数，λ 是缩放形式须同比例放大。上限受约束线性化的有效
+    // 范围限制，默认关闭，详见设计文档 §5.3。
     constexpr double kSigmaGrowth = 2.0;
     constexpr double kSigmaMax = 200.0;
     if (config_.admm_ilqr_solver_config().enable_adjust_sigma() &&
@@ -288,20 +281,20 @@ bool AdmmIlqrSolver::Solve(
     }
   }
 
-  // X_ 仍有穿透 = 约束没被 iLQR 吃下去。多边形已含安全余量，浅穿透仍有实际
-  // 间隙，只在吃掉整条横向余量时才判该候选失败。
+  // 判候选失败只看真实车身间隙：完整多边形的穿透里混着跟车距离和随速度变化的
+  // 舒适余量，拿它当判据会让安全阈值跟着舒适参数漂。
   const double penetration = constraints_.MaxPenetration(X_);
+  const double hard_pen = constraints_.MaxPenetration(X_, true);
+  const double hard_limit = ConstraintProjection::kMaxBodyOverlap;
   if (penetration > 1e-3) {
-    const double gross =
-        config_.constraint_config().lat_safety_margin();
     AWARN << "Lane " << reference_line_info->path_id()
-          << ", ADMM finished with penetration " << penetration << "m in "
-          << total_admm_iter << " iters, sigma=" << admm_data_.sigma
-          << ", infeasible_steps="
+          << ", ADMM finished with penetration " << penetration << "m (hard "
+          << hard_pen << "m) in " << total_admm_iter
+          << " iters, sigma=" << admm_data_.sigma << ", infeasible_steps="
           << constraints_.infeasible_steps() << "/"
           << constraints_.worst_infeasibility() << "m"
-          << (penetration > gross ? " -- REJECTED" : "");
-    if (penetration > gross) {
+          << (hard_pen > hard_limit ? " -- REJECTED" : "");
+    if (hard_pen > hard_limit) {
       return false;
     }
   }

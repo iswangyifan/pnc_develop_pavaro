@@ -167,6 +167,31 @@ double SignedDistance(const ConvexCollisionPoly& poly, const PolyPoint& p) {
   return d;
 }
 
+PolyPoint NearestPointOnConvex(const ConvexCollisionPoly& poly,
+                               const PolyPoint& p) {
+  if (!poly.valid || poly.vertices.size() < 3) {
+    return p;
+  }
+  const size_t n = poly.vertices.size();
+  double best = std::numeric_limits<double>::infinity();
+  PolyPoint best_pt = poly.vertices[0];
+  for (size_t j = 0; j < n; ++j) {
+    const PolyPoint& a = poly.vertices[j];
+    const PolyPoint& b = poly.vertices[(j + 1) % n];
+    const PolyPoint e = b - a;
+    const double len2 = e.squaredNorm();
+    double t = len2 > 1e-12 ? (p - a).dot(e) / len2 : 0.0;
+    t = std::max(0.0, std::min(1.0, t));
+    const PolyPoint c = a + t * e;
+    const double d2 = (p - c).squaredNorm();
+    if (d2 < best) {
+      best = d2;
+      best_pt = c;
+    }
+  }
+  return best_pt;
+}
+
 double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
                              int max_sweeps, PolyPoint* const p) {
   constexpr double kSweepTol = 1e-4;

@@ -58,7 +58,15 @@ class ConstraintProjection {
 
   // X 相对碰撞多边形的最大穿透深度（米），0 表示全程无碰撞。多边形已含安全
   // 余量，所以穿透 > 0 不等于真撞上。
-  double MaxPenetration(const std::vector<State>& X) const;
+  //
+  // geo=true 时量纯车身多边形，穿透量即两车身的实际重叠深度，与方向无关。完整
+  // 多边形含跟车距离和随速度变化的舒适余量，只适合观测。
+  double MaxPenetration(const std::vector<State>& X, bool geo = false) const;
+
+  // 判候选失败的唯一阈值：车身实际重叠深度（米）。拒绝候选不会让结果更安全——
+  // 全部被拒时输出的是未经校验的上一帧轨迹，浅重叠交给评价器排序更划算。2cm
+  // 是数值容差，ADMM 收敛判据本身就在 1e-3 量级。
+  static constexpr double kMaxBodyOverlap = 0.02;
 
   // 上一次 z-update 中半平面交集为空的步数（左右夹死等真正的无解）。
   int infeasible_steps() const { return infeasible_steps_; }
@@ -71,9 +79,18 @@ class ConstraintProjection {
 
   // 障碍物 obs 按 direction（1 左绕 / -1 右绕 / 0 两侧夹死改为跟在后面）在冲突
   // 窗口内产生的安全半平面，追加进 step_half_planes_。
+  //
+  // 侧别仍由决策层给，法向在该侧别内由几何读出：取碰撞多边形上离 X_ref[i] 最近
+  // 的点，法向即"从该点指向种子"。斜停目标因此拿到贴合斜面的对角墙，越过之后
+  // 连续过渡到"保持在前"。
   void AppendObstacleHalfPlanes(const ObstacleEllipse& obs,
                                 const std::vector<State>& X_ref,
                                 double direction);
+
+  // 某步半平面交集为空时，把障碍物那几条从"含舒适余量"退向"车身 + 硬间距"，
+  // 退到刚好可行为止；路沿不退，驶出道路比贴近车身更糟。不做的话两侧被挤时
+  // ADMM 只能收敛到扎进车身的解，候选整条被拒，输出退化成复用上一帧。
+  void RelaxInfeasibleSteps(const std::vector<State>& X_ref);
 
   // 路沿左右两条半平面，在 X_ref[i] 的参考线投影点处线性化。
   void AppendRoadHalfPlanes(
@@ -171,6 +188,9 @@ class ConstraintProjection {
   // 每步的安全半平面 n·x >= b（障碍物 + 路沿）。BuildStepConstraints 建一次，
   // ADMM 迭代内只读。
   std::vector<std::vector<HalfPlane>> step_half_planes_;
+  // 与 step_half_planes_ 一一对应的可退让下界：障碍物条目是"车身 + 硬间距"的
+  // 支撑值，路沿条目等于原值（不退让）。只在 RelaxInfeasibleSteps 里用。
+  std::vector<std::vector<double>> step_relaxed_b_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
 };

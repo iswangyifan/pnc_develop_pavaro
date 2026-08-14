@@ -914,6 +914,7 @@ void ConstraintProjection::BuildStepConstraints(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<State>& X_ref) {
   step_half_planes_.assign(horizon_ + 1, {});
+  step_relaxed_b_.assign(horizon_ + 1, {});
   infeasible_steps_ = 0;
   worst_infeasibility_ = 0.0;
   if (!config_.constraint_config().use_polygon_projection()) {
@@ -944,7 +945,8 @@ void ConstraintProjection::BuildStepConstraints(
 
   for (const auto& obs : obstacle_ellipses_) {
     if (obs.obstacle_ptr == nullptr ||
-        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1) {
+        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1 ||
+        static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
       continue;
     }
     DetermineObstaclePassDirection(frame, reference_line_info, obs, X_ref,
@@ -957,52 +959,103 @@ void ConstraintProjection::BuildStepConstraints(
   }
 
   AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
+  RelaxInfeasibleSteps(X_ref);
 }
 
 void ConstraintProjection::AppendObstacleHalfPlanes(
     const ObstacleEllipse& obs, const std::vector<State>& X_ref,
     double direction) {
-  // 冲突窗口外不挂约束：横向半平面不含纵向信息，无条件施加会让相邻车道 50m 外
-  // 的车也把自车挤出车道。窗口按 X_ref 划，要留出 x 相对 X_ref 的活动余量，否则
-  // X_ref 擦身而过的障碍物一条约束都没有，x 被别的约束推过来就直接扎进去。
+  // 半平面无界，不加窗会让相邻车道 50m 外的车也把自车挤出车道。窗口按 X_ref
+  // 划，要留出 x 相对 X_ref 的活动余量。
   constexpr double kConflictRange = 3.0;
+  // 几何法向与决策侧别的最大偏离，超出即认为读数翻出了同伦类。
+  constexpr double kSideEps = 0.2;
+
   for (int i = 1; i <= horizon_; ++i) {
-    const ConvexCollisionPoly& poly = obs.collision_polys[i];
-    if (!poly.valid) {
+    const ConvexCollisionPoly& full = obs.collision_polys[i];
+    if (!full.valid) {
       continue;
     }
     const Position p_ref = X_ref[i].head<2>();
-    if (SignedDistance(poly, p_ref) > kConflictRange) {
+    if (SignedDistance(full, p_ref) > kConflictRange) {
       continue;
     }
     const Position t_road(std::cos(X_ref[i](2)), std::sin(X_ref[i](2)));
     const Position n_road(-t_road(1), t_road(0));
-    Position n;
-    double accel_limit = kLatAccelLimit;
-    // 车尾已越过对方车头：改挂"保持在前"这一支。"从哪侧过"只在两车纵向纠缠期间
-    // 有意义，过去之后还用侧向支会把自车往边上推。这是换支不是撤约束，自车退回去
-    // 立刻激活。判据用支撑函数，斜停目标的投影也自动算对。
-    if (t_road.dot(p_ref) >= SupportValue(poly, t_road)) {
-      step_half_planes_[i].push_back(ReachableHalfPlane(
-          t_road, SupportValue(poly, t_road), p_ref, i, kLonDecelLimit));
+    const ConvexCollisionPoly& geo =
+        obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
+
+    // 半平面与其退让下界必须成对写入，否则 RelaxInfeasibleSteps 的下标对不上。
+    // geo 是纯车身，沿单位法向外扩 r 等价于支撑值加 r，不必再建一个多边形。
+    const auto append = [&](const Position& nrm, double accel) {
+      step_half_planes_[i].push_back(
+          ReachableHalfPlane(nrm, SupportValue(full, nrm), p_ref, i, accel));
+      step_relaxed_b_[i].push_back(
+          ReachableHalfPlane(nrm,
+                             SupportValue(geo, nrm) + kRoadBoundsLimitBuffer,
+                             p_ref, i, accel)
+              .b);
+    };
+
+    // 两侧都绕不过去：退化成"跟在后面"，由 iLQR 用减速实现。障碍物必须在自车
+    // 前方，否则这条约束会要求自车倒退。
+    if (direction == 0.0) {
+      if (t_road.dot(obs.prediction[i].head<2>() - p_ref) > 0.0) {
+        append(-t_road, kLonDecelLimit);
+      }
       continue;
     }
-    if (direction > 0.0) {
-      n = n_road;
-    } else if (direction < 0.0) {
-      n = -n_road;
-    } else {
-      // 两侧夹死：退化成"跟在后面"，由 iLQR 用减速实现。障碍物必须在自车前方，
-      // 否则这条约束会要求自车倒退。
-      const Position to_obs = obs.prediction[i].head<2>() - p_ref;
-      if (t_road.dot(to_obs) <= 0.0) {
-        continue;
+
+    // 法向取"从碰撞多边形最近点指向种子"：斜停目标得到贴合斜面的对角墙，越过
+    // 之后连续过渡到"保持在前"。翻到对侧、或从后方接近的读数要挡掉——前者翻出
+    // 决策层的同伦类，后者会挂成"跟车距离内不许靠近"，静止目标就永远绕不过去。
+    const Position n_side = direction > 0.0 ? n_road : -n_road;
+    Position n = n_side;
+    const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
+    if (sep.norm() > 1e-6) {
+      const Position n_geo = sep.normalized();
+      if (n_geo.dot(n_side) >= -kSideEps && n_geo.dot(t_road) >= -kSideEps) {
+        n = n_geo;
       }
-      n = -t_road;
-      accel_limit = kLonDecelLimit;
     }
-    step_half_planes_[i].push_back(ReachableHalfPlane(
-        n, SupportValue(poly, n), p_ref, i, accel_limit));
+
+    // 法向不再只有四个轴向，加速度预算按分量摊：对角墙同时要求横移和调速。
+    append(n, std::abs(n.dot(n_road)) * kLatAccelLimit +
+                  std::abs(n.dot(t_road)) * kLonDecelLimit);
+  }
+}
+
+void ConstraintProjection::RelaxInfeasibleSteps(
+    const std::vector<State>& X_ref) {
+  constexpr int kSweeps = 6;
+  constexpr double kFeasTol = 1e-3;
+  constexpr int kLevels = 4;
+  std::vector<double> b_full;
+  for (int i = 1; i <= horizon_; ++i) {
+    std::vector<HalfPlane>& hs = step_half_planes_[i];
+    const std::vector<double>& floor_b = step_relaxed_b_[i];
+    if (hs.size() < 2 || floor_b.size() != hs.size()) {
+      continue;
+    }
+    Position p = X_ref[i].head<2>();
+    if (ProjectOntoHalfPlanes(hs, kSweeps, &p) <= kFeasTol) {
+      continue;
+    }
+    b_full.clear();
+    for (const auto& h : hs) {
+      b_full.push_back(h.b);
+    }
+    // 逐级退让，够用即止：一步到底会让任何一步不可行都变成全程贴车身走。
+    for (int k = 1; k <= kLevels; ++k) {
+      const double t = static_cast<double>(k) / kLevels;
+      for (size_t j = 0; j < hs.size(); ++j) {
+        hs[j].b = (1.0 - t) * b_full[j] + t * floor_b[j];
+      }
+      p = X_ref[i].head<2>();
+      if (ProjectOntoHalfPlanes(hs, kSweeps, &p) <= kFeasTol) {
+        break;
+      }
+    }
   }
 }
 
@@ -1050,10 +1103,15 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     }
     // 路沿同样要过可达性。自车当前已经压线时，第 1 步照搬边界等于要求 0.1s 内
     // 横移 0.7m，x 永远追不上，整个求解被这一步卡到跑满迭代。
-    step_half_planes_[i].push_back(ReachableHalfPlane(
-        n, n.dot(o) + min_l, p_ref, i, kLatAccelLimit));
-    step_half_planes_[i].push_back(ReachableHalfPlane(
-        -n, -n.dot(o) - max_l, p_ref, i, kLatAccelLimit));
+    // 路沿不参与退让：驶出道路比贴近车身更糟，下界等于原值。
+    const HalfPlane lower =
+        ReachableHalfPlane(n, n.dot(o) + min_l, p_ref, i, kLatAccelLimit);
+    const HalfPlane upper =
+        ReachableHalfPlane(-n, -n.dot(o) - max_l, p_ref, i, kLatAccelLimit);
+    step_half_planes_[i].push_back(lower);
+    step_half_planes_[i].push_back(upper);
+    step_relaxed_b_[i].push_back(lower.b);
+    step_relaxed_b_[i].push_back(upper.b);
   }
 }
 
@@ -1069,26 +1127,31 @@ void ConstraintProjection::BuildCollisionPolygons(
 
   for (auto& obs : obstacle_ellipses_) {
     obs.collision_polys.assign(horizon_ + 1, ConvexCollisionPoly());
+    obs.geo_polys.assign(horizon_ + 1, ConvexCollisionPoly());
     if (obs.obstacle_ptr == nullptr) {
       continue;
     }
     const bool is_occ = obs.obstacle_ptr->is_occ();
     const double lon = is_occ ? kLonSafetyMarginOcc : lon_margin;
     const double ego_l_half_front = half_len_base + lon;
-    // 后向只需保证车尾不刮蹭，不需要跟车距离。这个值决定"多超前算彻底过去"
-    // （见 AppendObstacleHalfPlanes 的 front 分支），照搬前向余量会让侧向约束
-    // 在超车后多持续一个跟车距离。挂车未接入本多边形，挂上时退回对称余量，
-    // 用前向余量替补缺失的挂车长度，宁可释放晚一点。
+    // 后向只需车尾不刮蹭，不含跟车距离，否则侧向约束在超车后会多持续一个车距。
+    // 挂车未接入本多边形，挂上时用前向余量替补缺失的挂车长度。
     const double ego_l_half_rear =
         pnc::TruckStateProvider::is_trailer_jointed()
             ? ego_l_half_front
             : half_len_base + kRearClearBuffer;
     const double ego_w_half =
         half_wid_base + (is_occ ? kLatSafetyMarginOcc : lat_margin);
+    // 几何版：纯车身，不含任何余量——读绕行法向和量实际重叠都只应看物理量。
+    // 挂车缺失的补偿沿用上面的处理。
+    const double geo_l_half_front = half_len_base;
+    const double geo_l_half_rear = pnc::TruckStateProvider::is_trailer_jointed()
+                                       ? ego_l_half_front
+                                       : half_len_base;
+    const double geo_w_half = half_wid_base;
 
-    // OCC obstacles are static: take the world-fixed perception polygon once.
-    // It is already convex and CCW-ordered, so hull only as a non-convex
-    // fallback (keeps the convex-only Minkowski from getting a bad input).
+    // OCC 是静止的，直接用世界系感知多边形；它本就凸且 CCW，求包只是非凸兜底，
+    // 避免把非凸输入喂给只支持凸的 Minkowski。
     std::vector<PolyPoint> occ_hull;
     if (is_occ) {
       pnc::Polygon2d poly = obs.obstacle_ptr->polygon();
@@ -1100,8 +1163,7 @@ void ConstraintProjection::BuildCollisionPolygons(
       }
     }
     const bool use_hull = occ_hull.size() >= 3;
-    // obs.a / obs.b are half-length / half-width of the (already enlarged)
-    // obstacle bounding box computed in GenerateObstacleEllipse[Platoon].
+    // obs.a / obs.b 是 GenerateObstacleEllipsePlatoon 里算好的障碍物半长 / 半宽。
     const double obs_l_half = obs.a;
     const double obs_w_half = obs.b;
     if (!use_hull && (obs_l_half < 1e-6 || obs_w_half < 1e-6)) {
@@ -1112,31 +1174,38 @@ void ConstraintProjection::BuildCollisionPolygons(
       const std::vector<PolyPoint> ego =
           BuildReflectedEgoFootprint(X_ref[i](2), ego_l_half_front,
                                      ego_l_half_rear, ego_w_half, center_offset);
+      const std::vector<PolyPoint> ego_geo =
+          BuildReflectedEgoFootprint(X_ref[i](2), geo_l_half_front,
+                                     geo_l_half_rear, geo_w_half, center_offset);
       if (use_hull) {
         obs.collision_polys[i] = MinkowskiSumConvex(occ_hull, ego);
+        obs.geo_polys[i] = MinkowskiSumConvex(occ_hull, ego_geo);
       } else {
         const std::vector<PolyPoint> obs_corners = BuildBoxCorners(
             obs.prediction[i](0), obs.prediction[i](1), obs.prediction[i](2),
             obs_l_half, obs_w_half);
         obs.collision_polys[i] = MinkowskiSumConvex(obs_corners, ego);
+        obs.geo_polys[i] = MinkowskiSumConvex(obs_corners, ego_geo);
       }
     }
   }
 }
 
-double ConstraintProjection::MaxPenetration(
-    const std::vector<State>& X) const {
+double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
+                                            const bool geo) const {
   double max_depth = 0.0;
   if (static_cast<int>(X.size()) != horizon_ + 1) {
     return max_depth;
   }
   for (const auto& obs : obstacle_ellipses_) {
-    if (static_cast<int>(obs.collision_polys.size()) != horizon_ + 1) {
+    const std::vector<ConvexCollisionPoly>& polys =
+        geo ? obs.geo_polys : obs.collision_polys;
+    if (static_cast<int>(polys.size()) != horizon_ + 1) {
       continue;
     }
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
     for (int i = 1; i <= horizon_; ++i) {
-      const ConvexCollisionPoly& poly = obs.collision_polys[i];
+      const ConvexCollisionPoly& poly = polys[i];
       if (!poly.valid) {
         continue;
       }

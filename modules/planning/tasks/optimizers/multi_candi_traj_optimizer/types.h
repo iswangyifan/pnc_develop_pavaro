@@ -81,6 +81,9 @@ struct ObstacleEllipse {
   // populated by BuildCollisionPolygons; size == horizon + 1. Empty when the
   // polygon projection path is disabled. See constraint_projection.cc.
   std::vector<ConvexCollisionPoly> collision_polys;
+  // 同上，但只含车身尺寸，不含任何安全余量。用于读绕行法向和量车身实际重叠：
+  // 这两件事都只应由物理量决定，舒适上差几厘米不构成必须绕开的理由。
+  std::vector<ConvexCollisionPoly> geo_polys;
 };
 
 // 一个候选 = EUDM 的一条 future 重采样后的初始解 + 求解它所需的全部上下文。
