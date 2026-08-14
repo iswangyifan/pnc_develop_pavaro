@@ -72,11 +72,17 @@ double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
                              int max_sweeps, PolyPoint* const p);
 
 // Four corners (relative to the state reference point) of the reflected ego
-// footprint -E used in the Minkowski sum. `half_len`/`half_wid` already include
-// safety margins. `center_offset` is the longitudinal distance from the state
-// reference point (rear axle) to the ego box geometric centre, along `theta`; 0
-// keeps the reference point at the box centre (legacy behaviour).
-std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta, double half_len,
+// footprint -E used in the Minkowski sum. The half-extents already include
+// safety margins, and the longitudinal ones are separate on purpose: the
+// forward margin is a following distance, the rearward one only has to keep the
+// tail from clipping. They end up on opposite sides of the collision polygon —
+// forward sets "how far back must I stay", rearward sets "when am I clear past"
+// — so a single symmetric value cannot serve both. `center_offset` is the
+// distance from the reference point (rear axle) to the box centre along
+// `theta`; 0 keeps the reference point at the box centre.
+std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta,
+                                                  double half_len_front,
+                                                  double half_len_rear,
                                                   double half_wid,
                                                   double center_offset);
 

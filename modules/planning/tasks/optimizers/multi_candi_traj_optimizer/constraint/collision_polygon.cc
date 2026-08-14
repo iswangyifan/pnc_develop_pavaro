@@ -191,7 +191,9 @@ double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
   return residual;
 }
 
-std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta, double half_len,
+std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta,
+                                                  double half_len_front,
+                                                  double half_len_rear,
                                                   double half_wid,
                                                   double center_offset) {
   const double c = std::cos(theta);
@@ -202,7 +204,8 @@ std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta, double half_len,
   for (const auto& sg : signs) {
     // Body-frame corner relative to the state reference point (rear axle):
     // the box centre sits center_offset ahead of the reference along +x_body.
-    const double bx = center_offset + sg[0] * half_len;
+    const double bx =
+        center_offset + (sg[0] > 0 ? half_len_front : -half_len_rear);
     const double by = sg[1] * half_wid;
     const double wx = c * bx - s * by;
     const double wy = s * bx + c * by;

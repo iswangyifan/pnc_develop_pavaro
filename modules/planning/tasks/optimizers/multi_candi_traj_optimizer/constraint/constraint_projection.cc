@@ -36,6 +36,9 @@ constexpr double kLonDecelLimit = 2.0;  // m/s^2
 // margin）。
 constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
 
+// 自车尾部的纵向硬间距。只用于"车尾是否已越过对方车头"，不含跟车距离。
+constexpr double kRearClearBuffer = 0.5;  // m
+
 }  // namespace
 
 void ConstraintProjection::Init(
@@ -959,13 +962,9 @@ void ConstraintProjection::BuildStepConstraints(
 void ConstraintProjection::AppendObstacleHalfPlanes(
     const ObstacleEllipse& obs, const std::vector<State>& X_ref,
     double direction) {
-  // 冲突窗口外不挂约束。横向半平面本身不含纵向信息，若无条件施加，同一时刻在
-  // 相邻车道 50m 外的车也会把自车挤出车道；纵向关系全靠这个窗口表达。
-  //
-  // 窗口按 X_ref 划，所以必须留出 x 相对 X_ref 的活动余量：只按"X_ref 是否穿透"
-  // 挂约束时，X_ref 擦身而过的障碍物一条约束都没有，x 一旦被别的约束推过来就
-  // 直接扎进去（实测 σ 放大后穿透到 3.6m）。SignedDistance 是二维的，放大窗口
-  // 不会误伤纵向远处的车。窗口内未违反的约束是 max(0,·)，不产生任何推力。
+  // 冲突窗口外不挂约束：横向半平面不含纵向信息，无条件施加会让相邻车道 50m 外
+  // 的车也把自车挤出车道。窗口按 X_ref 划，要留出 x 相对 X_ref 的活动余量，否则
+  // X_ref 擦身而过的障碍物一条约束都没有，x 被别的约束推过来就直接扎进去。
   constexpr double kConflictRange = 3.0;
   for (int i = 1; i <= horizon_; ++i) {
     const ConvexCollisionPoly& poly = obs.collision_polys[i];
@@ -980,13 +979,21 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const Position n_road(-t_road(1), t_road(0));
     Position n;
     double accel_limit = kLatAccelLimit;
+    // 车尾已越过对方车头：改挂"保持在前"这一支。"从哪侧过"只在两车纵向纠缠期间
+    // 有意义，过去之后还用侧向支会把自车往边上推。这是换支不是撤约束，自车退回去
+    // 立刻激活。判据用支撑函数，斜停目标的投影也自动算对。
+    if (t_road.dot(p_ref) >= SupportValue(poly, t_road)) {
+      step_half_planes_[i].push_back(ReachableHalfPlane(
+          t_road, SupportValue(poly, t_road), p_ref, i, kLonDecelLimit));
+      continue;
+    }
     if (direction > 0.0) {
       n = n_road;
     } else if (direction < 0.0) {
       n = -n_road;
     } else {
-      // 两侧夹死：退化成"跟在后面"，由 iLQR 用减速实现——这是投影唯一的纵向
-      // 手段。障碍物必须在自车前方，否则这条约束会要求自车倒退。
+      // 两侧夹死：退化成"跟在后面"，由 iLQR 用减速实现。障碍物必须在自车前方，
+      // 否则这条约束会要求自车倒退。
       const Position to_obs = obs.prediction[i].head<2>() - p_ref;
       if (t_road.dot(to_obs) <= 0.0) {
         continue;
@@ -1066,8 +1073,16 @@ void ConstraintProjection::BuildCollisionPolygons(
       continue;
     }
     const bool is_occ = obs.obstacle_ptr->is_occ();
-    const double ego_l_half =
-        half_len_base + (is_occ ? kLonSafetyMarginOcc : lon_margin);
+    const double lon = is_occ ? kLonSafetyMarginOcc : lon_margin;
+    const double ego_l_half_front = half_len_base + lon;
+    // 后向只需保证车尾不刮蹭，不需要跟车距离。这个值决定"多超前算彻底过去"
+    // （见 AppendObstacleHalfPlanes 的 front 分支），照搬前向余量会让侧向约束
+    // 在超车后多持续一个跟车距离。挂车未接入本多边形，挂上时退回对称余量，
+    // 用前向余量替补缺失的挂车长度，宁可释放晚一点。
+    const double ego_l_half_rear =
+        pnc::TruckStateProvider::is_trailer_jointed()
+            ? ego_l_half_front
+            : half_len_base + kRearClearBuffer;
     const double ego_w_half =
         half_wid_base + (is_occ ? kLatSafetyMarginOcc : lat_margin);
 
@@ -1094,8 +1109,9 @@ void ConstraintProjection::BuildCollisionPolygons(
     }
 
     for (int i = 0; i <= horizon_; ++i) {
-      const std::vector<PolyPoint> ego = BuildReflectedEgoFootprint(
-          X_ref[i](2), ego_l_half, ego_w_half, center_offset);
+      const std::vector<PolyPoint> ego =
+          BuildReflectedEgoFootprint(X_ref[i](2), ego_l_half_front,
+                                     ego_l_half_rear, ego_w_half, center_offset);
       if (use_hull) {
         obs.collision_polys[i] = MinkowskiSumConvex(occ_hull, ego);
       } else {

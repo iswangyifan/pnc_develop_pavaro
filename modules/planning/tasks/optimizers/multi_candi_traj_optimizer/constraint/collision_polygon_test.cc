@@ -63,7 +63,8 @@ TEST(CollisionPolygonTest, MinkowskiMatchesBoxOverlapOracle) {
     pnc::Box2d obs_box(o_x, o_y, o_theta, o_len, o_wid);
     ConvexCollisionPoly poly = MinkowskiSumConvex(
         ObsCornersFromBox(obs_box),
-        BuildReflectedEgoFootprint(e_theta, 0.5 * e_len, 0.5 * e_wid, 0.0));
+        BuildReflectedEgoFootprint(e_theta, 0.5 * e_len, 0.5 * e_len,
+                                   0.5 * e_wid, 0.0));
     ASSERT_TRUE(poly.valid);
 
     for (double px = o_x - 8.0; px <= o_x + 8.0; px += 0.5) {
@@ -107,6 +108,7 @@ TEST(CollisionPolygonTest, MarginMatchesExtendedBoxOracle) {
     ConvexCollisionPoly poly = MinkowskiSumConvex(
         ObsCornersFromBox(obs_box),
         BuildReflectedEgoFootprint(e_theta, 0.5 * e_len + lon_m,
+                                   0.5 * e_len + lon_m,
                                    0.5 * e_wid + lat_m, 0.0));
     ASSERT_TRUE(poly.valid);
 
@@ -139,7 +141,8 @@ TEST(CollisionPolygonTest, CenterOffsetMatchesShiftedBoxOracle) {
   pnc::Box2d obs_box(3.0, 1.0, -0.4, 4.5, 1.8);
   ConvexCollisionPoly poly = MinkowskiSumConvex(
       ObsCornersFromBox(obs_box),
-      BuildReflectedEgoFootprint(e_theta, 0.5 * e_len, 0.5 * e_wid, offset));
+      BuildReflectedEgoFootprint(e_theta, 0.5 * e_len, 0.5 * e_len,
+                                 0.5 * e_wid, offset));
   ASSERT_TRUE(poly.valid);
 
   constexpr double kTol = 1e-6;
@@ -167,7 +170,7 @@ TEST(CollisionPolygonTest, RayExitLandsOnBoundary) {
   pnc::Box2d obs_box(2.0, 0.0, 0.3, 4.5, 1.8);
   ConvexCollisionPoly poly = MinkowskiSumConvex(
       ObsCornersFromBox(obs_box),
-      BuildReflectedEgoFootprint(0.1, 2.5, 1.0, 0.0));
+      BuildReflectedEgoFootprint(0.1, 2.5, 2.5, 1.0, 0.0));
   ASSERT_TRUE(poly.valid);
 
   // Interior point: centroid of vertices.
@@ -193,7 +196,7 @@ TEST(CollisionPolygonTest, DegenerateAlignedHeadings) {
   pnc::Box2d obs_box(3.0, 0.0, 0.0, 4.0, 2.0);
   ConvexCollisionPoly poly = MinkowskiSumConvex(
       ObsCornersFromBox(obs_box),
-      BuildReflectedEgoFootprint(0.0, 2.0, 1.0, 0.0));
+      BuildReflectedEgoFootprint(0.0, 2.0, 2.0, 1.0, 0.0));
   ASSERT_TRUE(poly.valid);
   // Ego (len 4, wid 2) at centre p overlaps obs (len 4, wid 2 at x=3) iff
   // |p.x - 3| < 4 and |p.y| < 2. Collision poly is an 8x4 axis-aligned box
