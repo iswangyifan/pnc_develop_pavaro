@@ -805,6 +805,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     previous_brake_acceleration_cmd_ +
         config_.brake_acceleration_rate_limit() * FLAGS_control_period);
 
+  // AEB test mode: set brake_acceleration_cmd to 0 and wheel_torque_cmd to non-negative
+  if (FLAGS_ctrl_enable_aeb_test) {
+    brake_acceleration_cmd = 0;
+    wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
+    ADEBUG << "AEB test enabled, brake_acceleration_cmd: " << brake_acceleration_cmd
+           << ", wheel_torque_cmd: " << wheel_torque_cmd;
+  }
+
   cmd->set_decelerate(brake_acceleration_cmd);
   cmd->set_wheel_torque(wheel_torque_cmd);
 
