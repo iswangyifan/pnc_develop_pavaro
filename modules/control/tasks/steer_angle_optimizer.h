@@ -67,6 +67,12 @@ class SteerAngleOptimizer : public Task {
   
   // zjc@20260721: Optimize steering limit by speed
   double wheel_base_ = 0.0;
+
+  // zjc@20260817: Add steering angle step limit when safety control exit
+  bool prev_emergency_steering_required_ = false;
+  double prev_emergency_steering_angle_ = 0.0;
+  int safety_exit_limit_frame_cnt_ = 0;
+
 };
 
 }  // namespace control
