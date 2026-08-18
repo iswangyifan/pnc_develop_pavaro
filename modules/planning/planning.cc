@@ -64,6 +64,11 @@ bool UpdateEmergencySteeringFallingEdge(
           << ego_speed_mps * 3.6 << " km/h, force replan.";
     return true;
   }
+   // continously replan when emergency steering is true
+  if (emergency_steering_required) {
+    AINFO << "Safety emergency steering is required, force replan.";
+    return true;
+  }
   return false;
 }
 }  // namespace
