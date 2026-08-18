@@ -174,6 +174,19 @@ void ControlNode::GetVehicleBodyInfo(
 //   //        << std::this_thread::get_id();
 // }
 
+// zjc@20260814: Add safety control topic
+void ControlNode::GetSafetyControl(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg){
+  std::lock_guard<std::mutex> lock(mutex_);
+  // ADEBUG << "GetSafetyControl steering: " << msg->steering();
+  // ADEBUG << "GetSafetyControl risk_type: " << msg->risk_type();
+  // ADEBUG << "GetSafetyControl risk_level: " << msg->risk_level();
+  // ADEBUG << "GetSafetyControl steering_rate: " << msg->steering_rate();
+  // ADEBUG << "GetSafetyControl emergency_brake_required: " << msg->emergency_brake_required();
+  // ADEBUG << "GetSafetyControl emergency_steering_required: " << msg->emergency_steering_required();
+
+  SafetyOutputConversion(msg, safety_control_.get());
+}
+
 void ControlNode::CreateReaders() {
   // 创建 Reentrant 类型的回调组
   //rclcpp::CallbackGroup::SharedPtr cb_group =
@@ -217,6 +230,13 @@ void ControlNode::CreateReaders() {
   //         trailer_angle_topic, trailer_angle_qos,
   //         std::bind(&ControlNode::GetTrailerDetectionInfo, this,
   //                   std::placeholders::_1));
+
+  // zjc@20260814: Add safety control topic
+  const std::string safety_control_topic = "/pnc/safety_control";
+  safety_control_reader_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+      safety_control_topic, [this](const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
+          this->GetSafetyControl(msg);
+      });
 }
 
 bool ControlNode::Init(const std::string& mode) {
@@ -252,6 +272,11 @@ bool ControlNode::Init(const std::string& mode) {
   local_view_.chassis_info = chassis_info_;
 
   local_view_.hnp_status = std::make_shared<deepway::pnc::HNPStatus>();
+
+  // zjc@20260814: Add safety control topic
+  safety_control_ = std::make_shared<deepway::pnc::SafetyOutput>();
+  local_view_.safety_control = safety_control_;
+
 
   // Create Subscriptions
   CreateReaders();
