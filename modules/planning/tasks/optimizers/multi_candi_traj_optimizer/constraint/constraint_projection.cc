@@ -317,13 +317,21 @@ bool ConstraintProjection::GetMotionBounds(
   pnc::SLPoint sl;
   double lane_left = 0.0;
   double lane_right = 0.0;
-  if (lane_line.XYToSL(xy_point, &sl) &&
-      lane_line.GetLaneWidth(sl.s(), &lane_left, &lane_right)) {
-    // 收窄后仍要包含 ego_l_：把自车已经在的位置判成不可行会在压线避让与纵向跟停
-    // 之间抖，表现为幽灵刹车。
-    *max_l = std::max(std::min(*max_l, lane_left), ego_l_);
-    *min_l = std::min(std::max(*min_l, -lane_right), ego_l_);
+  if (!lane_line.XYToSL(xy_point, &sl) ||
+      !lane_line.GetLaneWidth(sl.s(), &lane_left, &lane_right)) {
+    return true;
   }
+
+  const pnc::PathPoint proj =
+      reference_line_info->reference_line().GetReferencePoint(xy_point.x(),
+                                                              xy_point.y());
+  pnc::SLPoint proj_sl;
+  if (!lane_line.XYToSL(pnc::Vec2d(proj.x(), proj.y()), &proj_sl)) {
+    return true;
+  }
+
+  *max_l = std::max(std::min(*max_l, lane_left - proj_sl.l()), ego_l_);
+  *min_l = std::min(std::max(*min_l, -lane_right - proj_sl.l()), ego_l_);
   return true;
 }
 

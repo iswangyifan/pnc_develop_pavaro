@@ -31,13 +31,23 @@ class TrajectoryEvaluator {
                const std::string& last_best_lane_id, double target_speed,
                std::vector<EvaluatorCandidate>* const candidates);
 
+  void SetLastLateralProfile(const std::string& lane_id,
+                             std::vector<double> lateral) {
+    last_lateral_lane_id_ = lane_id;
+    last_lateral_ = std::move(lateral);
+  }
+
+  static std::vector<double> LateralProfile(const ReferenceLine& ref_line,
+                                            const std::vector<State>& states);
+
  private:
   double EvaluateSingleTrajectory(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::vector<const Obstacle*>& obstacles,
       const EudmScenario* scenario, const std::string& last_best_lane_id,
-      double target_speed, EvaluatorCandidate* const candidate);
+      double best_eudm_cost, double target_speed,
+      EvaluatorCandidate* const candidate);
 
   double ComputeSafetyCost(const std::vector<State>& states,
                            const std::vector<const Obstacle*>& obstacles,
@@ -52,13 +62,20 @@ class TrajectoryEvaluator {
                                 const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
 
+  double ComputeLateralConsistencyCost(Frame* frame,
+                                       const std::string& candi_lane_id,
+                                       const std::vector<State>& states,
+                                       const std::vector<double>& lateral);
+
+  double ComputeEudmPreferenceCost(double eudm_cost, double best_eudm_cost);
+
   double ComputeReferenceCost(
       Frame* const frame, const std::string& candi_lane_id,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  double ComputeTrajectoryDeviationCost(
-      Frame* const frame, const std::string& candi_lane_id,
-      const std::vector<State>& states);
+  double ComputeTrajectoryDeviationCost(Frame* const frame,
+                                        const std::string& candi_lane_id,
+                                        const std::vector<double>& lateral);
 
     double ComputeIllegalLaneChangeCost(
       Frame* const frame, const std::string& candi_lane_id,
@@ -95,6 +112,9 @@ class TrajectoryEvaluator {
 
   double truck_length_ = 0.0;
   double truck_width_ = 0.0;
+
+  std::string last_lateral_lane_id_;
+  std::vector<double> last_lateral_;
 };
 
 }  // namespace planning

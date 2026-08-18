@@ -101,6 +101,7 @@ struct CandidateTrajectory {
   // 决策层是否允许本候选整车跨出车道（LANE_KEEPING / PLATOON_FOLLOWING 为
   // false）。不跑 EUDM 的场景保持 true：没有决策信息就不额外限制。
   bool eudm_allow_cross_lane = true;
+  double eudm_cost = 0.0;
 };
 
 struct EvaluatorCandidate {
@@ -110,6 +111,7 @@ struct EvaluatorCandidate {
   std::vector<Control> controls; // [acc, steer]
   std::vector<State> reference;
   const EudmScenario* eudm_scenario = nullptr;  // 同 CandidateTrajectory
+  double eudm_cost = 0.0;                       // 同 CandidateTrajectory
   double cost;
 };
 

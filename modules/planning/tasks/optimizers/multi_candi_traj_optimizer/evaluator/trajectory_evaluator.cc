@@ -46,6 +46,12 @@ int TrajectoryEvaluator::Evaluate(
 
   double evaluate_start_time = pnc::Time::WallNowInSeconds();
 
+  // EUDM 偏好项比的是同一帧内的相对优劣，先取本帧最优 future 的代价作基准。
+  double best_eudm_cost = std::numeric_limits<double>::max();
+  for (const auto& candi : *candidates) {
+    best_eudm_cost = std::min(best_eudm_cost, candi.eudm_cost);
+  }
+
   for (size_t i = 0; i < candidates->size(); ++i) {
     if (!CheckTrajectoryValid(candidates->at(i).states)) {
       ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
@@ -69,10 +75,9 @@ int TrajectoryEvaluator::Evaluate(
     //   continue;
     // }
 
-    double cost = EvaluateSingleTrajectory(frame, reference_line_info,
-                                           filtered_obstacles, scenario,
-                                           last_best_lane_id, target_speed,
-                                           &candidates->at(i));
+    double cost = EvaluateSingleTrajectory(
+        frame, reference_line_info, filtered_obstacles, scenario,
+        last_best_lane_id, best_eudm_cost, target_speed, &candidates->at(i));
 
     if (cost < min_cost) {
       min_cost = cost;
@@ -97,7 +102,16 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<const Obstacle*>& obstacles,
     const EudmScenario* const scenario, const std::string& last_best_lane_id,
-    double target_speed, EvaluatorCandidate* const candidate) {
+    double best_eudm_cost, double target_speed,
+    EvaluatorCandidate* const candidate) {
+  // 横向序列算一次，贴线代价和横向一致性代价共用。
+  std::vector<double> lateral;
+  const auto& candi_ref_line_info =
+      frame->FindReferenceLineInfoById(candidate->lane_id);
+  if (candi_ref_line_info != nullptr) {
+    lateral = LateralProfile(candi_ref_line_info->reference_line(),
+                             candidate->states);
+  }
 
   double safety_cost =
       ComputeSafetyCost(candidate->states, obstacles, scenario) *
@@ -108,38 +122,51 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
 
   double comfort_cost = ComputeComfortCost(candidate->controls);
 
+  double lat_consistency_cost =
+      ComputeLateralConsistencyCost(frame, candidate->lane_id,
+                                    candidate->states, lateral) *
+      weights_.lateral_consistency();
+
   double consistency_cost =
       ComputeConsistencyCost(frame, candidate->lane_id, last_best_lane_id) *
-      weights_.consistency();
+          weights_.consistency() +
+      lat_consistency_cost;
+
+  double eudm_cost =
+      ComputeEudmPreferenceCost(candidate->eudm_cost, best_eudm_cost) *
+      weights_.eudm_preference();
 
   double reference_cost =
       ComputeReferenceCost(frame, candidate->lane_id, reference_line_info) *
       weights_.reference_deviation();
 
   double traj_deviation_cost =
-      ComputeTrajectoryDeviationCost(frame, candidate->lane_id, candidate->states) *
+      ComputeTrajectoryDeviationCost(frame, candidate->lane_id, lateral) *
       weights_.traj_deviation();
 
-  double illegal_lane_change_cost =
-      ComputeIllegalLaneChangeCost(frame, candidate->lane_id,
-                                   frame->GetCurrentReferenceLineInfo()) *
-      weights_.illegal_lane_change();
+  // double illegal_lane_change_cost =
+  //     ComputeIllegalLaneChangeCost(frame, candidate->lane_id,
+  //                                  frame->GetCurrentReferenceLineInfo()) *
+  //     weights_.illegal_lane_change();
+  double illegal_lane_change_cost = 0.0;
 
-  double total_cost =
-      safety_cost + progress_cost + comfort_cost + consistency_cost +
-      reference_cost + traj_deviation_cost + illegal_lane_change_cost;
+  double total_cost = safety_cost + progress_cost + comfort_cost +
+                      consistency_cost + reference_cost + traj_deviation_cost +
+                      illegal_lane_change_cost + eudm_cost;
 
   candidate->cost = total_cost;
-  
+
   std::stringstream cost_debug;
   cost_debug << std::fixed << std::setprecision(1)
              << "lane_id: " << candidate->lane_id
              << ", Total cost: " << total_cost << ", Safety: " << safety_cost
              << ", Progress: " << progress_cost << ", Comfort: " << comfort_cost
              << ", Consistency: " << consistency_cost
+             << " (lat " << lat_consistency_cost << ")"
              << ", Reference: " << reference_cost
              << ", TrajDeviation: " << traj_deviation_cost
-             << ", Illegal LC: " << illegal_lane_change_cost;
+             << ", Illegal LC: " << illegal_lane_change_cost
+             << ", Eudm: " << eudm_cost;
   ADEBUG << cost_debug.str();
 
   return total_cost;
@@ -504,7 +531,7 @@ double TrajectoryEvaluator::ComputeComfortCost(
 
     if (i > 0) {
       double jerk_lon = (acc - controls[i-1](0)) / task_config_.time_step(); 
-      double jerk_lat = steer - controls[i-1](1) / task_config_.time_step();
+      double jerk_lat = (steer - controls[i-1](1)) / task_config_.time_step();
       cost += std::pow(jerk_lon, 2) * weights_.jerk_lon() * discount;
       cost += std::pow(jerk_lat, 2) * weights_.jerk_lat() * discount;
     }
@@ -618,10 +645,75 @@ double TrajectoryEvaluator::ComputeReferenceCost(
   return reference_cost;
 }
 
+std::vector<double> TrajectoryEvaluator::LateralProfile(
+    const ReferenceLine& ref_line, const std::vector<State>& states) {
+  std::vector<double> lateral(states.size(),
+                              std::numeric_limits<double>::quiet_NaN());
+  for (size_t i = 0; i < states.size(); ++i) {
+    pnc::SLPoint sl_point;
+    if (ref_line.XYToSL(pnc::Vec2d(states[i](0), states[i](1)), &sl_point)) {
+      lateral[i] = sl_point.l();
+    }
+  }
+  return lateral;
+}
+
+double TrajectoryEvaluator::ComputeLateralConsistencyCost(
+    Frame* const frame, const std::string& candi_lane_id,
+    const std::vector<State>& states, const std::vector<double>& lateral) {
+  if (last_lateral_lane_id_.empty() || last_lateral_.empty()) {
+    return 0.0;
+  }
+
+  // 基准是上一帧最优的那条参考线
+  std::vector<double> reprojected;
+  const std::vector<double>* cur = &lateral;
+  if (candi_lane_id != last_lateral_lane_id_) {
+    const auto& last_ref_line_info =
+        frame->FindReferenceLineInfoById(last_lateral_lane_id_);
+    if (last_ref_line_info == nullptr) {
+      return 0.0;
+    }
+    reprojected = LateralProfile(last_ref_line_info->reference_line(), states);
+    cur = &reprojected;
+  }
+  if (cur->empty()) {
+    return 0.0;
+  }
+
+  constexpr int kShift = 1;
+  constexpr double kDeadZone = 0.2;
+  constexpr double kMaxDiff = 2.0;
+
+  double cost = 0.0;
+  int valid_count = 0;
+  for (size_t i = 0; i + kShift < last_lateral_.size() && i < cur->size();
+       ++i) {
+    if (std::isnan((*cur)[i]) || std::isnan(last_lateral_[i + kShift])) {
+      continue;
+    }
+    const double d = pnc::Clamp(
+        std::abs((*cur)[i] - last_lateral_[i + kShift]) - kDeadZone, 0.0,
+        kMaxDiff);
+    cost += d * d;
+    ++valid_count;
+  }
+  return valid_count > 0 ? cost / static_cast<double>(valid_count) : 0.0;
+}
+
+double TrajectoryEvaluator::ComputeEudmPreferenceCost(double eudm_cost,
+                                                      double best_eudm_cost) {
+  if (best_eudm_cost >= std::numeric_limits<double>::max()) {
+    return 0.0;
+  }
+  constexpr double kMaxDelta = 30.0;
+  return pnc::Clamp(eudm_cost - best_eudm_cost, 0.0, kMaxDelta);
+}
+
 double TrajectoryEvaluator::ComputeTrajectoryDeviationCost(
     Frame* const frame, const std::string& candi_lane_id,
-    const std::vector<State>& states) {
-  if (states.empty()) {
+    const std::vector<double>& lateral) {
+  if (lateral.empty()) {
     return 0.0;
   }
   const auto& candi_ref_line_info =
@@ -631,22 +723,33 @@ double TrajectoryEvaluator::ComputeTrajectoryDeviationCost(
   }
 
   const auto& ref_line = candi_ref_line_info->reference_line();
+  const auto line_type = ref_line.platoon_property().type;
+  const bool follow_leader =
+      line_type ==
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+      line_type ==
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
+  constexpr double kDeadZone = 0.3;
+  constexpr double kMaxErr = 2.0;
+
   double cost = 0.0;
   int valid_count = 0;
-  
-  int states_size = static_cast<int>(states.size());
+
+  int states_size = static_cast<int>(lateral.size());
   for (int i = 0; i < states_size; ++i) {
-    double x = states[i](0);
-    double y = states[i](1);
-    pnc::SLPoint sl_point;
-    if (!ref_line.XYToSL(pnc::Vec2d(x, y), &sl_point)) {
+    if (std::isnan(lateral[i])) {
       continue;
     }
-    // 折扣近期点：i越小（越靠前），power越大，权重越低
-    // 强调远期点：变道场景只需轨迹末端贴近目标车道中心
-    int power = (states_size - i) / 10;
-    double discount = std::pow(weights_.discount_factor(), power);
-    cost += std::pow(sl_point.l(), 2) * discount;
+    if (follow_leader) {
+      const double e = pnc::Clamp(std::abs(lateral[i]) - kDeadZone, 0.0, kMaxErr);
+      cost += e * e;
+    } else {
+      // 折扣近期点：i越小（越靠前），power越大，权重越低
+      // 强调远期点：变道场景只需轨迹末端贴近目标车道中心
+      int power = (states_size - i) / 10;
+      double discount = std::pow(weights_.discount_factor(), power);
+      cost += std::pow(lateral[i], 2) * discount;
+    }
     ++valid_count;
   }
 

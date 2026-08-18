@@ -12,6 +12,7 @@
 #include "common/frame/frame.h"
 #include "common/thread_pool/thread_pool.h"
 #include "common/time/time.h"
+#include "platoon/lead_vehicle.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 
 namespace deepway {
@@ -159,10 +160,19 @@ std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
     candidate.lane_id = candidate.ref_line_info->path_id();
     candidate.eudm_scenario = &scenario;
     const EudmLatAction lat_action = seq.main_lat_action();
+    const auto ref_type =
+        candidate.ref_line_info->reference_line().platoon_property().type;
+    const bool track_leader_path =
+        ref_type ==
+            PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+        ref_type ==
+            PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
     candidate.eudm_allow_cross_lane =
+        track_leader_path ||
         lat_action == EudmLatAction::LANE_CHANGE_LEFT ||
         lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
         lat_action == EudmLatAction::NUDGE;
+    candidate.eudm_cost = future.cost();
     candidate.label = "eudm#" + std::to_string(i) + "_" +
                       EudmLatAction_Name(seq.main_lat_action()) + "/" +
                       EudmLonAction_Name(seq.main_lon_action());
@@ -247,12 +257,21 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     eval_cand.states = all_optimized_states[i];
     eval_cand.controls = all_optimized_controls[i];
     eval_cand.eudm_scenario = candidates_[i].eudm_scenario;
+    eval_cand.eudm_cost = candidates_[i].eudm_cost;
     eval_candidates.push_back(eval_cand);
     ADEBUG << "Eval candidate " << i << ", lane_id: " << eval_cand.lane_id
            << ", label: " << eval_cand.label;
   }
 
   double target_speed = reference_line_info->cruise_speed();
+  const auto* lead = LeadVehicle::Instance();
+  if (frame->GetPlatoonLeaderReferenceLineInfo() != nullptr && lead != nullptr &&
+      lead->is_valided() && std::isfinite(lead->speed()) &&
+      lead->speed() >= 0.0) {
+    target_speed = std::min(target_speed, lead->speed());
+  }
+  ADEBUG << "[MultiCandiOpt] target_speed=" << target_speed
+         << " cruise=" << reference_line_info->cruise_speed();
   int best_idx =
       evaluator_.Evaluate(frame, reference_line_info, obstacles,
                           last_best_lane_id_, target_speed, &eval_candidates);
@@ -265,6 +284,7 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = reference_line_info->path_id();
+    evaluator_.SetLastLateralProfile("", {});
     ADEBUG << "Generated emergency stop trajectory, set last_best_lane_id_: "
            << last_best_lane_id_;
   } else {
@@ -276,6 +296,13 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = candidates_[target_index].lane_id;
+    if (candidates_[target_index].ref_line_info != nullptr) {
+      evaluator_.SetLastLateralProfile(
+          last_best_lane_id_,
+          TrajectoryEvaluator::LateralProfile(
+              candidates_[target_index].ref_line_info->reference_line(),
+              all_optimized_states[target_index]));
+    }
     // 留作 EUDM 断供时的兜底素材。
     last_states_ = all_optimized_states[target_index];
     last_controls_ = all_optimized_controls[target_index];
@@ -322,6 +349,7 @@ bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
 
   AWARN << "[MultiCandiOpt] reuse last trajectory, consecutive="
         << consecutive_fallback_count_;
+  evaluator_.SetLastLateralProfile("", {});
   if (!GetOptimizedTrajectory(states, controls, reference_line_info)) {
     return GenerateEmergencyStopTrajectory(reference_line_info);
   }
