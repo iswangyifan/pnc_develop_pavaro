@@ -20,6 +20,9 @@ namespace {
 // path_decision 里的领航车来自预测流那份拷贝，is_lead_vehicle_ 为 false，只能
 // 按 id 比对。口径与 forward_simulation.cc 一致。
 bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
+  ADEBUG << "IsPlatoonLeader: obs_ptr->id()=" << obs_ptr->id()
+         << ", is_lead_vehicle=" << obs_ptr->is_lead_vehicle();
+         
   if (obs_ptr->is_lead_vehicle() || obs_ptr->id() == "virtual_leader") {
     return true;
   }
@@ -38,6 +41,11 @@ constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
 
 // 自车尾部的纵向硬间距。只用于"车尾是否已越过对方车头"，不含跟车距离。
 constexpr double kRearClearBuffer = 0.5;  // m
+
+// 选路沿基准车道线的两个门槛：查询点允许超出车道边线的量，以及该线往前必须还
+// 剩的长度。
+constexpr double kLaneRefLateralMargin = 0.5;    // m
+constexpr double kLaneRefMinRemainLength = 30.0; // m
 
 }  // namespace
 
@@ -218,12 +226,6 @@ std::shared_ptr<ReferenceLineInfo>
 ConstraintProjection::FindLaneCenterReferenceLine(
     Frame* const frame, const pnc::Vec2d& xy_point) const {
   auto cur_info = frame->GetCurrentReferenceLineInfo();
-  if (cur_info != nullptr &&
-      cur_info->reference_line().platoon_property().type ==
-          PlatooningRefLineProperty::Type::LANE_CENTER_LINE) {
-    return cur_info;
-  }
-  // 自车车道拿不到（ego_lane_id 为空等）时，取列表里离该点横向最近的车道中心线。
   std::shared_ptr<ReferenceLineInfo> nearest = nullptr;
   double min_abs_l = std::numeric_limits<double>::infinity();
   for (const auto& info : frame->GetReferenceLineInfos()) {
@@ -232,9 +234,23 @@ ConstraintProjection::FindLaneCenterReferenceLine(
             PlatooningRefLineProperty::Type::LANE_CENTER_LINE) {
       continue;
     }
+    const auto& line = info->reference_line();
     pnc::SLPoint sl;
-    if (!info->reference_line().XYToSL(xy_point, &sl)) {
+    double lane_left = 0.0;
+    double lane_right = 0.0;
+    if (!line.XYToSL(xy_point, &sl) ||
+        !line.GetLaneWidth(sl.s(), &lane_left, &lane_right)) {
       continue;
+    }
+    if (sl.l() > lane_left + kLaneRefLateralMargin ||
+        sl.l() < -lane_right - kLaneRefLateralMargin) {
+      continue;
+    }
+    if (line.length() - sl.s() < kLaneRefMinRemainLength) {
+      continue;
+    }
+    if (info == cur_info) {
+      return info;
     }
     if (std::fabs(sl.l()) < min_abs_l) {
       min_abs_l = std::fabs(sl.l());
@@ -588,6 +604,14 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
   //                        reference_line_info->trailer_sl_boundary().start_s() :
   //                        reference_line_info->tractor_sl_boundary().start_s();
   double ego_start_s = reference_line_info->tractor_sl_boundary().start_s();
+  SLBoundary leader_sl;
+  bool has_leader_sl = false;
+  const auto* lead_vehicle = LeadVehicle::Instance();
+  if (lead_vehicle != nullptr && lead_vehicle->is_valided() &&
+      lead_vehicle->obstacle_ptr() != nullptr) {
+    has_leader_sl = reference_line_info->reference_line().GetSLBoundary(
+        lead_vehicle->obstacle_ptr()->bounding_box(), &leader_sl);
+  }
   for (const auto& obs_ptr : obstacles) {
     if (obs_ptr == nullptr || obs_ptr->is_virtual()) {
       continue;
@@ -641,6 +665,14 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
         (sl_boundary.start_l() < 1.5 && sl_boundary.end_l() > -1.5)) {
       ADEBUG << "obstacle[" << obs_ptr->id()
              << "] is followed and in front of ego, skip";
+      continue;
+    }
+
+    if (has_leader_sl && sl_boundary.start_s() > leader_sl.start_s() &&
+        sl_boundary.start_l() < leader_sl.end_l() &&
+        sl_boundary.end_l() > leader_sl.start_l()) {
+      ADEBUG << "obstacle[" << obs_ptr->id()
+             << "] is ahead of the platoon leader in its lane, skip";
       continue;
     }
 
