@@ -464,7 +464,7 @@ default_task_config: {
       }
       pp_params {
         lookahead_dist_ratio: 1.5
-        min_lookahead_dist: 5.0
+        min_lookahead_dist: 10.0
       }
       obst_idm_params {
         desired_velocity: 25.0

@@ -306,6 +306,9 @@ bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
   std::vector<State> states(last_states_.begin() + shift, last_states_.end());
   std::vector<Control> controls(last_controls_.begin() + shift,
                                 last_controls_.end());
+  ADEBUG << "[MultiCandiOpt] fallback to last trajectory, consecutive="
+         << consecutive_fallback_count_ << ", states.size=" << states.size()
+         << ", controls.size=" << controls.size();
   BicycleModel dynamics;
   dynamics.Init(task_config_.time_step(),
                 truck_config_.tractor_config().wheel_base());
@@ -825,11 +828,22 @@ bool MultiCandiTrajOptimizer::ResampleEudmTrajectory(
       break;
     }
     ref_traj->push_back(state);
+    if (k == 0) {
+      ADEBUG << "[MultiCandiOpt] EUDM trajectory start: t=" << t0
+             << ", x=" << state(0) << ", y=" << state(1)
+             << ", theta=" << state(2) << ", v=" << state(3); 
+    }
     if (k > 0) {
       // ref_controls[k-1] 作用于 [t_{k-1}, t_k]，取该区间中点处的控制。
       Control control;
       SampleEudmControl(ego_trajectory, t0 + (k - 0.5) * dt, &control);
       ref_controls->push_back(control);
+      if (k % 5 == 0 || k == horizon) {
+        ADEBUG << "[MultiCandiOpt] EUDM traj: t=" << t0 + (k - 0.5) * dt
+               << ", a=" << control(0) << ", delta=" << control(1)
+               << ", x=" << state(0) << ", y=" << state(1)
+               << ", theta=" << state(2) << ", v=" << state(3);
+      }
     }
   }
 

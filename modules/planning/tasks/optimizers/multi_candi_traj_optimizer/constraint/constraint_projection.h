@@ -47,6 +47,8 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
+  void ClampControls(std::vector<Control>* const U) const;
+
   bool ProjectState(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -141,6 +143,11 @@ class ConstraintProjection {
 
   // 横向安全余量：30km/h 以下取 base，60km/h 以上 base + 0.4，中间线性插值。
   double SpeedDependentLatMargin(double ego_speed) const;
+
+  // 前向安全余量：本质是跟车距离，理应随速度走。固定值在低速密集车流里比真实
+  // 车距还大，多个碰撞多边形会同时罩住自车参考点，把半平面交集压空。30km/h 以
+  // 上取配置值，静止时退到停车间距，中间线性插值。
+  double SpeedDependentLonMargin(double ego_speed) const;
 
   // 该障碍物在 eudm_scenario_ 里的推演轨迹，没有则 nullptr。OCC 不读 prediction，
   // EUDM 也不推演它们，直接挡掉。

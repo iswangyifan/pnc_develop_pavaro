@@ -28,7 +28,7 @@ bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
          obs_ptr->id() == lead->obstacle_ptr()->id();
 }
 
-// 可达性上限用的加速度，与 ProjectThetaAndVelocity 的 kAyLimit 同口径。
+// 可达性上限用的加速度。
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
 
@@ -65,6 +65,15 @@ void ConstraintProjection::Init(
 
   u_min_ << acc_min, -steer_limit;
   u_max_ << acc_max, steer_limit;
+}
+
+void ConstraintProjection::ClampControls(std::vector<Control>* const U) const {
+  if (U == nullptr) {
+    return;
+  }
+  for (auto& u : *U) {
+    u = u.cwiseMax(u_min_).cwiseMin(u_max_);
+  }
 }
 
 bool ConstraintProjection::ProjectControl(const std::vector<Control>& U_traj,
@@ -396,7 +405,7 @@ bool ConstraintProjection::ProjectObstacles(
   //                  truck_config_.trailer_config().front_overhang_length();
   // }
   double truck_width = truck_config_.tractor_config().width();
-  const double lon_safety_margin = config_.constraint_config().lon_safety_margin();
+  const double lon_safety_margin = SpeedDependentLonMargin(X_ref[0](3));
   const double lat_safety_margin = SpeedDependentLatMargin(X_ref[0](3));
   const double truck_l_half_default = 0.5 * truck_length + lon_safety_margin;
   const double truck_w_half_default = 0.5 * truck_width + lat_safety_margin;
@@ -849,13 +858,11 @@ void ConstraintProjection::ProjectThetaAndVelocity(
 
   // Heading constraints
   constexpr double kMaxThetaDeviation = M_PI / 10.0;
-  // Base rate limit per step. The actual limit is dynamically raised to at
-  // least 1.2x the reference's own heading change rate, so that z_x[theta] can
-  // always track curves without falling behind and causing lambda divergence.
-  constexpr double kAyLimit = 2.0; // m/s2
-  double theta_delta_base =
-      kAyLimit / (X_ref[0](3) > 3.0 ? X_ref[0](3) : 1.0) * config_.time_step();
-  // ADEBUG << "Theta delta base limit: " << theta_delta_base;
+  // 逐步航向变化的上限取自行车模型自身的极限 dθ = v·dt·tan(δ_max)/L，与
+  // ProjectControl 的转向限幅同源。否则 z 会落在车开不出来的折线上，σ 一大
+  // iLQR 就被拽过去，直接表现为轨迹折角。
+  const double kappa_max =
+      std::tan(u_max_(1)) / truck_config_.tractor_config().wheel_base();
 
   for (int i = 0; i <= horizon_; ++i) {
     // 1. Velocity projection: clamp to [v_min, v_max]
@@ -873,16 +880,15 @@ void ConstraintProjection::ProjectThetaAndVelocity(
       theta_target = pnc::NormalizeAngle(theta_ref + sign * kMaxThetaDeviation);
     }
 
-    // Limit rate of change between consecutive points.
-    // The effective limit is the larger of the base limit and 1.2x the reference
-    // heading change rate at this step, ensuring z_x[theta] can always follow
-    // the curvature of the reference without lagging (which would otherwise
-    // cause lambda_x[theta] to diverge in sharp turns).ise
-    // cause lambda_x[theta] to diverge in sharp turns).
+    // 相邻两点的航向变化限幅。取运动学极限与"参考自身变化率的 1.2 倍"中的大
+    // 者：参考来自 EUDM，若它自己转得更急，z 必须跟得上，否则 lambda 会发散。
     if (i > 0) {
+      // 该区间的航向变化由段起点速度驱动，与自行车模型一步推进口径一致。
+      const double kin_delta =
+          std::max(0.0, X_ref[i - 1](3)) * config_.time_step() * kappa_max;
       double ref_delta =
           std::abs(pnc::AngleDiff(X_ref[i - 1](2), X_ref[i](2)));
-      double theta_delta_limit = std::max(theta_delta_base, ref_delta * 1.2);
+      double theta_delta_limit = std::max(kin_delta, ref_delta * 1.2);
       double theta_prev = admm_data->z_x[i - 1](2);
       double delta_theta = pnc::AngleDiff(theta_prev, theta_target);
       if (std::abs(delta_theta) > theta_delta_limit) {
@@ -907,6 +913,18 @@ double ConstraintProjection::SpeedDependentLatMargin(double ego_speed) const {
     return base + kExtra;
   }
   return base + (ego_speed - v_low) / (v_high - v_low) * kExtra;
+}
+
+double ConstraintProjection::SpeedDependentLonMargin(double ego_speed) const {
+  const double base = config_.constraint_config().lon_safety_margin();
+  // 停车间距。多边形已经含了两车车身，这是车头到车尾的净距。
+  constexpr double kStandstillGap = 2.0;
+  constexpr double kFullMarginSpeed = 30.0 / 3.6;
+  if (base <= kStandstillGap) {
+    return base;
+  }
+  const double r = pnc::Clamp(ego_speed / kFullMarginSpeed, 0.0, 1.0);
+  return kStandstillGap + (base - kStandstillGap) * r;
 }
 
 void ConstraintProjection::BuildStepConstraints(
@@ -968,7 +986,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
   // 半平面无界，不加窗会让相邻车道 50m 外的车也把自车挤出车道。窗口按 X_ref
   // 划，要留出 x 相对 X_ref 的活动余量。
   constexpr double kConflictRange = 3.0;
-  // 几何法向与决策侧别的最大偏离，超出即认为读数翻出了同伦类。
+  // 几何法向可偏离决策侧别的最大量，同时也是允许的纵向分量上限。
   constexpr double kSideEps = 0.2;
 
   for (int i = 1; i <= horizon_; ++i) {
@@ -1010,15 +1028,17 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       continue;
     }
 
-    // 法向取"从碰撞多边形最近点指向种子"：斜停目标得到贴合斜面的对角墙，越过
-    // 之后连续过渡到"保持在前"。翻到对侧、或从后方接近的读数要挡掉——前者翻出
-    // 决策层的同伦类，后者会挂成"跟车距离内不许靠近"，静止目标就永远绕不过去。
+    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。三种读数要
+    // 挡掉：参考点在多边形内部时这个向量指向内部，方向反了；翻到决策侧别对面
+    // 的跳出了同伦类；带前向分量的会变成"必须超到它前面去"，只能靠加速满足，
+    // 而参考点从后方扎进多边形是常态，实测要求过 22m 的前进量。
     const Position n_side = direction > 0.0 ? n_road : -n_road;
     Position n = n_side;
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
-    if (sep.norm() > 1e-6) {
+    if (sep.norm() > 1e-6 && SignedDistance(geo, p_ref) > 0.0) {
       const Position n_geo = sep.normalized();
-      if (n_geo.dot(n_side) >= -kSideEps && n_geo.dot(t_road) >= -kSideEps) {
+      if (n_geo.dot(n_side) >= -kSideEps &&
+          std::abs(n_geo.dot(t_road)) <= kSideEps) {
         n = n_geo;
       }
     }
@@ -1123,7 +1143,7 @@ void ConstraintProjection::BuildCollisionPolygons(
     const std::vector<State>& X_ref) {
   const double half_len_base = 0.5 * truck_config_.tractor_config().length();
   const double half_wid_base = 0.5 * truck_config_.tractor_config().width();
-  const double lon_margin = config_.constraint_config().lon_safety_margin();
+  const double lon_margin = SpeedDependentLonMargin(X_ref[0](3));
   const double lat_margin = SpeedDependentLatMargin(X_ref[0](3));
   const double center_offset = truck_config_.tractor_config().rear_axle_to_center();
   constexpr double kLonSafetyMarginOcc = 1.0;

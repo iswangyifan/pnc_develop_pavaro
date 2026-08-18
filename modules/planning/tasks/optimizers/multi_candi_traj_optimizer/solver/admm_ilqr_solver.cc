@@ -281,6 +281,13 @@ bool AdmmIlqrSolver::Solve(
     }
   }
 
+  // ADMM 的约束只作用在 z 上，X_/U_ 是 iLQR 的原始变量，未收敛时可以越界。发布
+  // 前限幅并重新前推，保证输出既在控制约束内、又与动力学自洽；穿透判定也据此。
+  constraints_.ClampControls(&U_);
+  for (int k = 0; k < horizon_; ++k) {
+    X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
+  }
+
   // 判候选失败只看真实车身间隙：完整多边形的穿透里混着跟车距离和随速度变化的
   // 舒适余量，拿它当判据会让安全阈值跟着舒适参数漂。
   const double penetration = constraints_.MaxPenetration(X_);
