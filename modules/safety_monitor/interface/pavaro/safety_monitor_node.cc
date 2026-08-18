@@ -15,6 +15,7 @@
 #include "interface/pavaro/conversion.h"
 #include "pavaro/lib/module_loader.h"
 #include "safety_monitor_param_config.pb.h"
+#include <unordered_set>
 
 #ifndef VERSION
 #define VERSION "UNKNOWN"
@@ -27,6 +28,21 @@ SafetyMonitorNode::~SafetyMonitorNode() {
     apollo::os::computing::Timer::Instance()->RemoveTask(safety_timer_id_);
     safety_timer_id_ = 0;
   }
+}
+
+std::string SafetyMonitorNode::SubTopic(const std::string& master_topic) const {
+  static const std::unordered_set<std::string> kSlaveRenamed = {
+      "/localization/output",
+      "/perception/em/prediction",
+      "/perception/em/predictionleadervehicle",
+  };
+  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
+    return master_topic;
+  }
+  const std::string slave_topic = "/slave" + master_topic;
+  AINFO << "slave board, subscribe " << slave_topic << " instead of "
+        << master_topic;
+  return slave_topic;
 }
 
 bool SafetyMonitorNode::Init(const std::string& mode) {
@@ -42,7 +58,7 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
 
   // Create Subscriptions
   // 1. Subscripte prediction
-  std::string prediction_topic = "/perception/em/prediction";
+  std::string prediction_topic = SubTopic("/perception/em/prediction");
   sub_prediction_ =
       _node->CreateSubscriber<perception_em_msgs::msg::PredictionObstacles>(
           prediction_topic, [this](const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
@@ -51,7 +67,7 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
 
   // 2. Subscripte trailer detection
   std::string trailer_detection_topic =
-      "/perception/em/inner/lidar_trailer_detection";
+      SubTopic("/perception/em/inner/lidar_trailer_detection");
   sub_trailer_detection_ =
       _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
           trailer_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
@@ -59,14 +75,14 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 3. Subscripte em lanes
-  std::string emlanes_topic = "/perception/em/lanes";
+  std::string emlanes_topic = SubTopic("/perception/em/lanes");
   sub_emlanes_ = _node->CreateSubscriber<perception_em_msgs::msg::EmLanes>(
       emlanes_topic, [this](const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg) {
           this->emlanes_callback(msg);   
       });
 
   // 4. Subscripte localization
-  std::string localization_topic = "/localization/output";
+  std::string localization_topic = SubTopic("/localization/output");
   sub_localization_ =
       _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
           localization_topic, [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
@@ -74,14 +90,14 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 5. Subscripte chassis
-  std::string chassis_info_topic = "/data_interface/chassis/chassis_info";
+  std::string chassis_info_topic = SubTopic("/data_interface/chassis/chassis_info");
   sub_chassis_info_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
       chassis_info_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
           this->chassis_info_callback(msg);    
       });
 
   // 6. Subscripte hnp status
-  std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
+  std::string vehicle_body_topic = SubTopic("/data_interface/chassis/vehicle_body");
   sub_vehicle_body_ =
       _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, [this](const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
@@ -89,14 +105,14 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 7. Subscripte lead vehicle
-  std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
+  std::string lead_vehicle_topic = SubTopic("/perception/em/predictionleadervehicle");
   sub_lead_vehicles_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
       lead_vehicle_topic, [this](const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg) {
           this->lead_vehilces_callback(msg);  
       });
 
   // 8. Subscribe platoon state
-  std::string platoon_state_topic = "/psc/state_output";
+  std::string platoon_state_topic = SubTopic("/psc/state_output");
   sub_platoon_state_ =
       _node->CreateSubscriber<platoon_control_msgs::msg::PlatoonState>(
           platoon_state_topic, [this](const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg) {
@@ -104,21 +120,21 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 9. Subscribe control
-  std::string control_topic = "/pnc/control";
+  std::string control_topic = SubTopic("/pnc/control");
   sub_control_ = _node->CreateSubscriber<control_msgs::msg::Control>(
       control_topic, [this](const std::shared_ptr<control_msgs::msg::Control>& msg) {
           this->control_callback(msg);  
       });
 
   // 10. Subscribe planning
-  std::string planning_topic = "/pnc/planning";
+  std::string planning_topic = SubTopic("/pnc/planning");
   sub_planning_ = _node->CreateSubscriber<planning_msgs::msg::Planning>(
       planning_topic, [this](const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
           this->planning_callback(msg);   
       });;
 
   // 11. Subscribe reference lines
-  std::string ref_lines_topic = "/pnc/ref_lines";
+  std::string ref_lines_topic = SubTopic("/pnc/ref_lines");
   sub_reference_lines_ =
       _node->CreateSubscriber<planning_msgs::msg::ReferenceLines>(
           ref_lines_topic, [this](const std::shared_ptr<planning_msgs::msg::ReferenceLines>& msg) {
@@ -126,14 +142,14 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
           });
 
   // 12 Subscripte occ obstacles
-  std::string occ_obstacles_topic = "/perception/em/occ_polygons";
+  std::string occ_obstacles_topic = SubTopic("/perception/em/occ_polygons");
   sub_occ_obstacles_ =
       _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
           occ_obstacles_topic, [this](const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
               this->occ_obstacles_callback(msg);
           });
 
-  std::string map_mark_info_topic = "/map_mark_info";
+  std::string map_mark_info_topic = SubTopic("/map_mark_info");
   sub_map_mark_info_ = 
       _node->CreateSubscriber<map_info_msgs::msg::MapMarkInfo>(
           map_mark_info_topic, [this](const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg) {
@@ -160,6 +176,10 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
   }
 
   AERROR << "safe monitor node init finished !";
+  AINFO << "safety monitor running on "
+        << (IsMaster() ? "MASTER" : (IsSlave() ? "SLAVE" : "UNKNOWN"))
+        << " board";
+
   return true;
 }
 

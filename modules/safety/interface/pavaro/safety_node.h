@@ -45,6 +45,7 @@ class SafetyNode : public apollo::os::computing::Component<> {
   void InitLocalView();
 
   int Run();
+  std::string SubTopic(const std::string& master_topic) const;
 
  private:
   void prediction_callback(
