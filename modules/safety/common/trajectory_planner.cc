@@ -74,7 +74,7 @@ double TrajectoryPlanner::ComputeDuration(double v_kph) const {
     // Fallback: use linear formula when no LUT configured.
     T = duration_base_ - duration_speed_factor_ * v_kph;
   }
-  T = pnc::Clamp(T, 0.6, 1.5);
+  T = pnc::Clamp(T, 0.6, 3.0);
   return T;
 }
 
