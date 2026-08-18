@@ -16,16 +16,16 @@ LaneFollowDcpTree::LaneFollowDcpTree(
       const std::shared_ptr<PlanningInternal> &internal)
       : DcpTree(config, internal)
 {
-      // lon_actions_.assign({EudmLonAction::MODERATE,
-      //                     EudmLonAction::AGGRESSIVE,
-      //                     EudmLonAction::CONSERVATIVE});
-      lon_actions_.assign({EudmLonAction::MODERATE});
+      lon_actions_.assign({EudmLonAction::MODERATE,
+                          EudmLonAction::AGGRESSIVE,
+                          EudmLonAction::CONSERVATIVE});
+      // lon_actions_.assign({EudmLonAction::MODERATE});
                           //  EudmLonAction::AGGRESSIVE});
                           //EudmLonAction::CONSERVATIVE});
     // lat_actions_.assign({EudmLatAction::LANE_KEEPING,
     //                       EudmLatAction::LANE_CHANGE_LEFT,
     //                       EudmLatAction::LANE_CHANGE_RIGHT});
-       lat_actions_.assign({EudmLatAction::LANE_KEEPING});
+      lat_actions_.assign({EudmLatAction::LANE_KEEPING});
   //if (internal_->planning_status().scenario_status().scenario_type() == pnc::ScenarioType::LANE_FOLLOW)
   //{ For test
     if (LeadVehicle::Instance()->is_valided()) {
@@ -314,6 +314,29 @@ bool LaneFollowDcpTree::Prune(Frame* const frame) {
            !allow_lanekeep)) {
         need_erase = true;
         break;
+      }
+    }
+    if (need_erase) {
+      iter = action_sequences_.erase(iter);
+    } else {
+      ++iter;
+    }
+  }
+
+  // Prune: keep only sequences where the last three layers have the same
+  // lateral and longitudinal actions.  With 3 lon × 2 lat = 6 sequences.
+  for (auto iter = action_sequences_.begin(); iter != action_sequences_.end();) {
+    bool need_erase = false;
+    const int n = iter->dcp_actions_size();
+    if (n >= 3) {
+      const EudmLatAction lat = iter->dcp_actions(n - 1).lat_action();
+      const EudmLonAction lon = iter->dcp_actions(n - 1).lon_action();
+      for (int i = n - 3; i < n - 1; ++i) {
+        if (iter->dcp_actions(i).lat_action() != lat ||
+            iter->dcp_actions(i).lon_action() != lon) {
+          need_erase = true;
+          break;
+        }
       }
     }
     if (need_erase) {

@@ -97,7 +97,7 @@ class LaneFollowKeyScenarios : public KeyScenarios {
 
   bool GetPlatoonFollowScenarios(Frame* const frame);
 
-  bool GetPlatoonFollowScenariosByLeaderRefLine(Frame* const frame);
+  bool GetPlatoonFollowScenariosByLeaderRefLine(Frame* const frame, int mode);
 
 
  private:

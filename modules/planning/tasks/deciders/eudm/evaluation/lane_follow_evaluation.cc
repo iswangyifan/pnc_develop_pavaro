@@ -656,7 +656,7 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
   if (action_sequence.dcp_actions_size() >= 2) {
     const auto& layer0 = action_sequence.dcp_actions(0);
     const auto& layer1 = action_sequence.dcp_actions(1);
-    if (layer0.lat_action() == layer1.lat_action()) {
+    if (layer0.lat_action() == layer1.lat_action() || layer1.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
       *behavior_cost += kLatConsistencyReward;
     }
     if (layer0.lon_action() == layer1.lon_action()) {

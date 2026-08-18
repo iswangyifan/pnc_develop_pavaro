@@ -235,46 +235,47 @@ bool EUDM::Process(
   }
   AINFO << "EUDM_CYCLE_END";
   // Print optimal future's forward simulation trajectories (ego + key obstacles)
-  // if (eudm_data->opt_future_size() > 0) {
-  //   const auto& opt_future = eudm_data->opt_future(0);
-  //   AINFO << "EUDM_TRAJ_OPTIMAL cost=" << opt_future.cost();
-  //   for (int sr = 0; sr < opt_future.realized_scenarios_size(); ++sr) {
-  //     const auto& scen = opt_future.realized_scenarios(sr);
-  //     // Ego trajectory
-  //     for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
-  //       const auto& tp = scen.ego_trajectory(pi);
-  //       AINFO << "EUDM_TRAJ ego " << tp.path_point().x()
-  //             << " " << tp.path_point().y()
-  //             << " " << tp.path_point().theta()
-  //             << " " << tp.v() << " " << tp.a()
-  //             << " " << tp.relative_time();
-  //     }
-  //     // Key obstacle trajectories
-  //     for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
-  //       const auto& obst = scen.key_obstacles(oi);
-  //       for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
-  //         const auto& tp = obst.trajectory(pi);
-  //         AINFO << "EUDM_TRAJ " << obst.id()
-  //               << " " << tp.path_point().x()
-  //               << " " << tp.path_point().y()
-  //               << " " << tp.path_point().theta()
-  //               << " " << tp.v() << " " << tp.a()
-  //               << " " << tp.relative_time();
-  //       }
-  //     }
-  //   }
-
-  // }
-  // // Print reference lines for lane visualization
-  // for (const auto& ref_line_info : frame_->GetReferenceLineInfos()) {
-  //   const auto& ref_line = ref_line_info->reference_line();
-  //   const double lane_width = ref_line.lane_width();
-  //   for (const auto& pt : ref_line.reference_points()) {
-  //     AINFO << "EUDM_REF_LINE " << ref_line.id()
-  //           << " " << pt.x() << " " << pt.y()
-  //           << " " << pt.theta() << " " << lane_width;
-  //   }
-  // }
+  if (eudm_data->opt_future_size() > 0) {
+    const auto& opt_future = eudm_data->opt_future(0);
+    AINFO << "EUDM_TRAJ_OPTIMAL cost=" << opt_future.cost();
+    for (int sr = 0; sr < opt_future.realized_scenarios_size(); ++sr) {
+      const auto& scen = opt_future.realized_scenarios(sr);
+      // Ego trajectory
+      for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
+        const auto& tp = scen.ego_trajectory(pi);
+        AINFO << "EUDM_TRAJ ego " << tp.path_point().x()
+              << " " << tp.path_point().y()
+              << " " << tp.path_point().theta()
+              << " " << tp.v() << " " << tp.a()
+              << " " << tp.relative_time()
+              << " " << tp.delta();
+      }
+      // Key obstacle trajectories
+      for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
+        const auto& obst = scen.key_obstacles(oi);
+        for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
+          const auto& tp = obst.trajectory(pi);
+          AINFO << "EUDM_TRAJ " << obst.id()
+                << " " << tp.path_point().x()
+                << " " << tp.path_point().y()
+                << " " << tp.path_point().theta()
+                << " " << tp.v() << " " << tp.a()
+                << " " << tp.relative_time()
+                << " " << tp.delta();
+        }
+      }
+    }
+  }
+  // Print reference lines for lane visualization
+  for (const auto& ref_line_info : frame_->GetReferenceLineInfos()) {
+    const auto& ref_line = ref_line_info->reference_line();
+    const double lane_width = ref_line.lane_width();
+    for (const auto& pt : ref_line.reference_points()) {
+      AINFO << "EUDM_REF_LINE " << ref_line.id()
+            << " " << pt.x() << " " << pt.y()
+            << " " << pt.theta() << " " << lane_width;
+    }
+  }
 
   if (eudm_data->opt_future_size() > 0) {
     internal_->mutable_planning_status()

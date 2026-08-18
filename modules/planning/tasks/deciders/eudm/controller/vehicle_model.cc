@@ -43,7 +43,7 @@ VehicleModel::State VehicleModel::UpdateState(const State& current_state,
 VehicleModel::State VehicleModel::Dynamics(const State& state,
                                            const Control& control) const {
   const double theta = state(2);
-  const double v = state(3);
+  const double v = std::max(0.0, state(3));
 
   // Control vector: [a, delta] (acceleration, steering angle).
   // Matches BicycleModel in multi_candi_traj_optimizer and

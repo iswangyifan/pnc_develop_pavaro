@@ -11,6 +11,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -484,24 +485,28 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
 
   if (lane_change_dir == pnc::TurnSignal::TURN_LEFT || leader_in_left) {
     bool success = GetLaneChangeLeftScenarios(frame);
-    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);  
+    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+    return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
 
   } else if (lane_change_dir == pnc::TurnSignal::TURN_RIGHT || leader_in_right) {
     bool success = GetLaneChangeRightScenarios(frame);
     key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+    return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
 
   } else if (lane_change_dir == pnc::TurnSignal::TURN_NONE && leader_in_ego) {
     bool success = GetLaneKeepScenarios(frame);
     key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+    return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
+
   }
     // 补充：基于领航车参考线筛选障碍物
   
   AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: ";
-  return GetPlatoonFollowScenariosByLeaderRefLine(frame);
+  return GetPlatoonFollowScenariosByLeaderRefLine(frame, 1);
 }
 
 bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
-    Frame* const frame) {
+    Frame* const frame, int mode) {
   AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: "
         << "ego_lane_id=" << frame->ego_lane_id();
 
@@ -538,11 +543,23 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
   const double l_min = -4.0;
   const double l_max = 4.0;
 
-  EudmScenario scenario;
-  int id = static_cast<int>(key_scenarios_.size());
-  scenario.set_id(id);
-  scenario.set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
-  scenario.set_probability(1.0);
+  EudmScenario* scenario_ptr = nullptr;
+  EudmScenario local_scenario;
+  if (mode == 2) {
+    if (key_scenarios_.empty()) {
+      AERROR << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: "
+             << "mode=2 but key_scenarios_ is empty.";
+      return false;
+    }
+    scenario_ptr = &key_scenarios_.back();
+  } else {
+    int id = static_cast<int>(key_scenarios_.size());
+    local_scenario.set_id(id);
+    local_scenario.set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+    local_scenario.set_probability(1.0);
+    scenario_ptr = &local_scenario;
+  }
+  EudmScenario& scenario = *scenario_ptr;
 
   auto already_exists = [&scenario](const std::string& id) -> bool {
     for (int i = 0; i < scenario.key_obstacles_size(); ++i) {
@@ -572,12 +589,37 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
       continue;
     }
 
-    if (obs_sl.s() >= s_min && obs_sl.s() <= s_max &&
-        obs_sl.l() >= l_min && obs_sl.l() <= l_max) {
+    // Check if current position is within s/l range
+    bool in_range = (obs_sl.s() >= s_min && obs_sl.s() <= s_max &&
+                     obs_sl.l() >= l_min && obs_sl.l() <= l_max);
+
+    // Check if prediction trajectory intersects with leader's ref line ahead of ego
+    bool pred_intersects = false;
+    if (!in_range && !already_exists(obstacle->id())) {
+      const auto& traj = obstacle->trajectory();
+      for (const auto& tp : traj.trajectory_point()) {
+        if (tp.relative_time() <= 0.0) continue;
+        pnc::Vec2d tp_xy(tp.path_point().x(), tp.path_point().y());
+        pnc::SLPoint tp_sl;
+        if (!leader_ref_line.XYToSL(tp_xy, &tp_sl)) continue;
+        if (tp_sl.s() >= ego_s && tp_sl.s() <= leader_s &&
+            tp_sl.l() >= l_min && tp_sl.l() <= l_max) {
+          pred_intersects = true;
+          break;
+        }
+      }
+    }
+
+    if (in_range || pred_intersects) {
       if (!already_exists(obstacle->id())) {
         scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obstacle));
-        AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle: "
-              << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+        if (pred_intersects) {
+          AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle by pred: "
+                << obstacle->id() << " cur_s=" << obs_sl.s() << " cur_l=" << obs_sl.l();
+        } else {
+          AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle: "
+                << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+        }
       }
     }
   }
@@ -589,10 +631,12 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
   }
   scenario.set_desired_speed(desired_speed);
 
-  AINFO << "[EUDM/KeyScenarios] PlatoonFollow: " << scenario.key_obstacles_size()
-        << " obstacles";
-  key_scenarios_.push_back(scenario);
-  key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+  AINFO << "[EUDM/KeyScenarios] PlatoonFollow mode=" << mode
+        << ": " << scenario.key_obstacles_size() << " obstacles";
+  if (mode != 2) {
+    key_scenarios_.push_back(local_scenario);
+    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+  }
   return true;
 }
 
@@ -948,7 +992,8 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
       }
     }
     desired_speed_[reference_line_info->reference_line().id()] = std::min(
-        std::min(target_speed, speed_limit_by_kappa), speed_limit_by_map);
+        std::min(std::min(target_speed, speed_limit_by_kappa), speed_limit_by_map),
+        PlatoonInstruction::Instance()->command().target_speed());
   }
 }
 

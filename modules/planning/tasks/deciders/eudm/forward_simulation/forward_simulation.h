@@ -140,8 +140,9 @@ class ForwardSimulation {
                         const LonState* gap_front_state = nullptr,
                         double lat_track_offset = 0.0);
 
-  void LimitLongitudinalControl(double dt, double last_acc,
-                                double* const desired_acc);
+  void LimitLongitudinalControl(double dt, double velocity,
+                                double steer_angle, double wheel_base,
+                                double last_acc, double* const desired_acc);
   void LimitLateralControl(double dt, double velocity, double last_steer_angle,
                            double* const steer_angle);
 
