@@ -23,7 +23,7 @@ emergency_steering_required: false
 steering: 25
 steering_isvalid: false
 steering_rate: 180
-active_max_base_sec: 2.0
+active_max_base_sec: 3.0
 locp_steering_return_duration_factor: 1.0
 locp_steering_overlay_enabled: true
 locp_steering_overlay_ramp_in_sec: 0.5
@@ -37,7 +37,7 @@ hold_duration_sec: 1.1
 recover_max_sec: 1.2
 max_offset_with_boundary: 0.5
 max_offset_no_boundary: 0.5
-duration_base: 1.5
+duration_base: 2.5
 duration_speed_factor: 0.005
 lat_ttc_enter_assit_ready: 1.2
 lat_distance_enter_assit_ready: 0.6
@@ -67,10 +67,10 @@ locp_cascade_kd_psi: 0.08
 locp_pid_engage_time_ratio: 0.2
 locp_steering_soft_ramp_out_duration_sec: 2.0
 locp_trajectory_duration_speed_bp: [20.0, 40.0, 60.0, 80.0, 100.0, 120.0]
-locp_trajectory_duration_value: [1.5, 1.35, 1.19, 1.2, 1.2, 1.1]
+locp_trajectory_duration_value: [2.5, 2.5, 2.2, 2.2, 2.2, 2.1]
 locp_desired_d_speed_bp: [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
 locp_desired_d_value: [0.45, 0.38, 0.28, 0.27, 0.25, 0.23, 0.21, 0.20]
-locp_main_steering_overlay_ramp_in_sec: 1.5
+locp_main_steering_overlay_ramp_in_sec: 3.0
 locp_hard_boundary_critical_clearance_m: 0.15
 locp_hard_boundary_steering_clamp_clearance_m: 0.10
 locp_hard_boundary_accelerated_ramp_sec: 1.0
@@ -95,7 +95,11 @@ locp_use_prediction_module_trajectory: true
 locp_pred_obs_ttc_max_sec: 3.0
 enable_locp_front_ltcp_trigger: true
 locp_front_ltcp_ttc_max_sec: 3.0
+enable_locp_pred_obs_envelope_collision: false
 enable_locp_occ_detection: false
+locp_max_frame_delta_deg: 100.0
+locp_evasion_threshold_ratio: 0.5
+locp_exit_active_confirm_cycles: 3
 
 # ---------- EaesConfig ----------
 kaes_main_tgt_big_width: 2.65

@@ -343,6 +343,28 @@ void SafetyNode::planning_callback(
     deepway::pnc::PathPointConversion(
         path_point, local_view_.adc_trajectory->add_path_point());
   }
+  // 
+  if (msg->has_lateral_shift_obstacle()) {
+    const auto& src = msg->lateral_shift_obstacle();
+    auto* dst = local_view_.adc_trajectory->mutable_lateral_shift_status();
+    
+    if (src.has_id()) {
+      dst->set_obstacle_id(src.id());
+    }
+    if (src.has_direction()) {
+      dst->set_type(static_cast<deepway::planning::LateralShiftStatus::Type>(src.direction()));
+    }
+    if (src.has_distance()) {
+      dst->set_distance_m(src.distance());
+    }
+    
+    // AINFO << "Copied lateral_shift_obstacle from planning msg: id=" << src.id()
+    //       << ", direction=" << src.direction()
+    //       << ", distance=" << src.distance();
+  } else {
+    local_view_.adc_trajectory->clear_lateral_shift_status();
+    AINFO << "lateral_shift_obstacle not present in planning msg";
+  }
 }
 
 void SafetyNode::reference_lines_callback(

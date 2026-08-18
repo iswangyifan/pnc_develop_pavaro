@@ -262,10 +262,12 @@ struct LeadVehicleTrail {
 // Funnel 边界输出
 struct FunnelBoundary {
   bool valid = false;
-  double left_boundary_m = 0.0;   // 最左侧轨迹 y + half_width + margin
-  double right_boundary_m = 0.0;  // 最右侧轨迹 y - half_width - margin
-  double left_lane_boundary_m = 0.0;  // 估算的当前车道左线
-  double right_lane_boundary_m = 0.0; // 估算的当前车道右线
+  double left_boundary_m = 0.0;   // OCC 滤波边界 (left_lane + 0.2)
+  double right_boundary_m = 0.0;  // OCC 滤波边界 (right_lane - 0.2)
+  double left_lane_boundary_m = 0.0;  // ego 车道左线
+  double right_lane_boundary_m = 0.0; // ego 车道右线
+  double left_left_m = 0.0;       // 虚拟左左线 (left_lane + 3.5)
+  double right_right_m = 0.0;     // 虚拟右右线 (right_lane - 3.5)
   double confidence = 0.0;        // [0, 1]
   int trail_count = 0;            // 参与构建的前车数量
 };
