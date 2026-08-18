@@ -642,15 +642,15 @@ stage_config: {
         }
         scheduler {
           speed: 3.6
-          ratio: 150
+          ratio: 350
         }
         scheduler {
           speed: 9.0
-          ratio: 500
+          ratio: 550
         }
         scheduler {
           speed: 16.0
-          ratio: 500
+          ratio: 550
         }
         scheduler {
           speed: 20.0
@@ -696,15 +696,15 @@ stage_config: {
         }
         scheduler {
           speed: 30.0
-          ratio: 200
+          ratio: 270
         }
         scheduler {
           speed: 40.0
-          ratio: 140
+          ratio: 160
         }
         scheduler {
           speed: 50.0
-          ratio: 100
+          ratio: 110
         }
         scheduler {
           speed: 60.0
