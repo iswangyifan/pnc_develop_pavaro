@@ -32,7 +32,7 @@ enable_check_insufficient_braking: true
 enable_check_slippery_road: true
 enable_check_planning_planner_sway: true
 enable_check_planning_planner_crosslane: true
-control_cmd_dec_threshold: -0.5
+enable_check_trajectory_deviation: true
 kswayangleth: 20.0
 kswaytimewindow: 3.0
 kswaytotalwindow: 6.0

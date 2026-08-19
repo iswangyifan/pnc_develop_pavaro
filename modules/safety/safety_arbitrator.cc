@@ -39,10 +39,10 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
   }
 
   const pnc::SafetyOutput* selected_lat_output = nullptr;
-  if (HasLateralControl(locp_output)) {
-    selected_lat_output = &locp_output;
-  } else if (HasLateralControl(eaes_output)) {
+  if (HasLateralControl(eaes_output)) {
     selected_lat_output = &eaes_output;
+  } else if (HasLateralControl(locp_output)) {
+    selected_lat_output = &locp_output;
   }
 
   if (selected_lat_output != nullptr) {
@@ -94,16 +94,13 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
   const bool has_lon_risk = HasRisk(lon_safety_output);
   const bool has_locp_risk = HasRisk(locp_output);
   const bool has_eaes_risk = HasRisk(eaes_output);
-  const bool has_lateral_risk =
-      (has_locp_risk && IsLateralRisk(locp_output)) ||
-      (has_eaes_risk && IsLateralRisk(eaes_output));
 
-  if (has_lon_risk && has_lateral_risk) {
+  if (has_eaes_risk && IsLateralRisk(eaes_output)) {
+    safety_output->set_risk_type(eaes_output.risk_type());
+  } else if (has_lon_risk && has_locp_risk) {
     safety_output->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
   } else if (has_locp_risk && IsLateralRisk(locp_output)) {
     safety_output->set_risk_type(locp_output.risk_type());
-  } else if (has_eaes_risk && IsLateralRisk(eaes_output)) {
-    safety_output->set_risk_type(eaes_output.risk_type());
   } else if (has_lon_risk) {
     safety_output->set_risk_type(lon_safety_output.risk_type());
   } else {
@@ -114,6 +111,13 @@ void SafetyArbitrator::Process(const pnc::SafetyOutput& lon_safety_output,
     safety_output->set_emergency_steering_required(false);
     safety_output->set_emergency_brake_required(false);
   }
+  AINFO << "SafetyArbitrator: risk_type="
+        << safety_output->risk_type()
+        << ", risk_level=" << safety_output->risk_level()
+        << ", emergency_steering_required="
+        << safety_output->emergency_steering_required()
+        << ", emergency_brake_required="
+        << safety_output->emergency_brake_required();
 }
 
 bool SafetyArbitrator::HasLongitudinalControl(

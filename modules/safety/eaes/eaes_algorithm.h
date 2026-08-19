@@ -40,14 +40,10 @@ class EaesAlgorithm {
   // ========== Lane Type Evaluator ==========
   // Determine whether AES evasion is allowed based on lane line type and color
   // (e.g., double solid lines/road shoulder are forbidden).
-  void LaneTypeEvaluator(AES_LineType left_type, AES_LineType right_type,
-                         AES_LineColor left_color, AES_LineColor right_color,
-                         AES_LineType next_left_type, AES_LineType next_right_type,
-                         AES_LineColor next_left_color, AES_LineColor next_right_color, 
-                         float left_A0, float right_A0,
-                         float next_left_A0, float next_right_A0, 
+  void LaneTypeEvaluator(const AES_Line_T& lanes,
                          float box_left_lat, float box_right_lat, float host_width,
-                         bool& left_denied, bool& right_denied, 
+                         float host_speed_mps,
+                         bool& left_denied, bool& right_denied,
                          bool& left_inner_denied, bool& right_inner_denied);
 
   // ========== Target Overlap Evaluator ==========
@@ -159,7 +155,8 @@ class EaesAlgorithm {
   // ========== AEB Deceleration Sufficiency Check ==========
   bool IsAEBDecelSufficient(const AES_ObjElement_T& main_target,
                             float host_speed_mps, float host_front_overhang_m,
-                            float system_response_time, float min_decel_magnitude);
+                            float system_response_time, float min_decel_magnitude,
+                            float& req_ego_decel_out);
 
   // ========== AEB Avoidance Confirmer ==========
   // Confirm whether AEB can avoid collision over 3 consecutive frames
@@ -236,9 +233,9 @@ class EaesAlgorithm {
 
   // Mode and timing
   AES_Mode aes_inner_mode = AES_Mode::kPassive;  // Current AES mode
-
-  ArbiState arbi_state = ArbiState::kInit;  // Current state of arbitration state machine
-
+  ArbiState arbi_state_n_1 = ArbiState::kInit;  // Current state of arbitration state machine
+  bool AEB_Active_n_1 = false;  // AEB active flag from previous cycle
+  bool AEB_CanAvoid_fromAEB_n_1 = false;  // AEB avoidance capability flag from previous cycle
   float steering_return_value = 0.0f;  // Timer for steering return value
   float steering_return_value_orign = 0.0f;  // Original steering return value
 
@@ -250,10 +247,12 @@ class EaesAlgorithm {
   float init_ego_heading_ = 0.0f;     // 触发时记录的初始绝对航向角
   float ego_heading_diff_ = 0.0f;     // 当前与初始的差值
 
-  float left_line_A0_n1 = 0.0f;    // 上一周期的左车道线A0
-  float right_line_A0_n1 = 0.0f;   // 上一周期的右车道线A0
+  float left_line_A0_n_1 = 0.0f;    // 上一周期的左车道线A0
+  float right_line_A0_n_1 = 0.0f;   // 上一周期的右车道线A0
   bool active_line_change = false;  // 已换道标志位
   float center_lane_lat_dist_preview_init_ = 0.0f;  // AES转向激活时记录的初始center_lane_lat_dist_preview_偏移量
+  float result_lat_err_n_1 = 0.0f;  // Previous-frame lateral error used to guard monotonicity
+  bool has_result_lat_err_n_1 = false;
 };
 
 }  // namespace safety

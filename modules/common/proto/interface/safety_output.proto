@@ -121,54 +121,60 @@ message SafetyOutput {
     optional double occ_warning_distance = 8;
     optional double occ_d_min = 9;
 
-    optional uint64 fcw_inhibit_mask = 10;
-    optional uint64 aeb_inhibit_mask = 11;
+    optional double reserved_1 = 10;
+    optional double reserved_2 = 11;
+    optional double reserved_3 = 12;
+    optional double reserved_4 = 13;
+    optional double reserved_5 = 14;
+    optional double reserved_6 = 15;
+    optional double reserved_7 = 16;
+    optional double reserved_8 = 17;
+    optional double reserved_9 = 18;
+    optional double reserved_10 = 19;
 
-    optional uint64 lat_risk_side = 12; // 风险侧（1:左侧,0:无,2:右侧）
-    optional double reserved_1 = 13;
-    optional double reserved_2 = 14;
-    optional double reserved_3 = 15;
-    optional double reserved_4 = 18;
-    optional double reserved_5 = 19;
-    optional double reserved_6 = 52;
-    optional double reserved_7 = 53;
-    optional double reserved_8 = 54;
-    optional double reserved_9 = 55;
-    optional double reserved_10 = 56;
+    optional double aes_lon_distance_buffer = 20;
+    optional double aes_lat_distance_buffer = 21;
+    optional double aeb_lon_distance_buffer = 22;
 
-    optional uint64 aeb_target_obstacle_id = 21;
-    optional double aeb_current_distance = 22;
-    optional double aeb_warning_distance = 23;
-    optional uint64 fcw_cip = 24; 
-    optional uint64 aeb_cip = 25;
+  // AEB
+    optional uint64 fcw_inhibit_mask = 23;
+    optional uint64 aeb_inhibit_mask = 24;
+    optional uint64 aeb_target_obstacle_id = 25;
+    optional double aeb_current_distance = 26;
+    optional double aeb_warning_distance = 27;
+    optional uint64 fcw_cip = 28; 
+    optional uint64 aeb_cip = 29;
+
+  // ltcp
+    optional uint64 lat_risk_side = 30; // 风险侧（1:左侧,0:无,2:右侧）
 
   // eAES
-    optional uint64 aes_main_tar_id = 26;
-    optional uint64 aes_main_tar_type = 27;
-    optional uint64 aes_main_tar_scenetype = 28;
-    optional double aes_main_tar_ttc = 29;
-    optional double aes_main_tar_posnx = 30;
-    optional double aes_main_tar_posny = 31;
-    optional uint64 aes_left_cond_bits = 32;
-    optional uint64 aes_right_cond_bits = 33;
-    optional double aes_main_tar_overlap = 34;
-    optional double aes_latdistlimit_left = 35;
-    optional double aes_latdistlimit_right = 36;
-    optional double aes_plan_transtime = 37;
-    optional double aes_plan_latoffset = 38;
-    optional double aes_plan_ttc = 39;
-    optional bool aes_plan_leftavoid = 40;
-    optional bool aes_plan_rightavoid = 41;
-    optional uint64 aes_plan_direction = 42;
-    optional double aes_plan_hostcurvrad = 43;
-    optional bool aes_mm_featureactive = 44;
-    optional uint64 aes_innerstate = 45;
-    optional double aes_lat_dist_preview = 46;
-    optional double aes_hdg_preview = 47;
-    optional bool aes_steer_complete = 48;
-    optional bool aes_control_active = 49;
-    optional double aes_control_angle = 50;
-    optional uint64 aes_arbi_state = 51;
+    optional uint64 aes_main_tar_id = 31;
+    optional uint64 aes_main_tar_type = 32;
+    optional uint64 aes_main_tar_scenetype = 33;
+    optional double aes_main_tar_ttc = 34;
+    optional double aes_main_tar_posnx = 35;
+    optional double aes_main_tar_posny = 36;
+    optional uint64 aes_left_cond_bits = 37;
+    optional uint64 aes_right_cond_bits = 38;
+    optional double aes_main_tar_overlap = 39;
+    optional double aes_latdistlimit_left = 40;
+    optional double aes_latdistlimit_right = 41;
+    optional double aes_plan_transtime = 42;
+    optional double aes_plan_latoffset = 43;
+    optional double aes_plan_ttc = 44;
+    optional bool aes_plan_leftavoid = 45;
+    optional bool aes_plan_rightavoid = 46;
+    optional uint64 aes_plan_direction = 47;
+    optional double aes_plan_hostcurvrad = 48;
+    optional bool aes_mm_featureactive = 49;
+    optional uint64 aes_innerstate = 50;
+    optional double aes_lat_dist_preview = 51;
+    optional double aes_hdg_preview = 52;
+    optional bool aes_steer_complete = 53;
+    optional bool aes_control_active = 54;
+    optional double aes_control_angle = 55;
+    optional uint64 aes_arbi_state = 56;
   }
 
   message SafetyMonitorDebug {
@@ -209,5 +215,18 @@ message SafetyOutput {
     optional bool is_overlap_occ = 32;
     optional bool is_sway = 33;
     optional bool is_crosslane = 34;
+
+    // 轨迹偏差监控调试信息
+    optional double trajectory_current_lat_error = 35;  // 当前点横向误差(m)
+    optional double trajectory_current_heading_error = 36;  // 当前点航向误差(deg)
+    optional bool trajectory_current_deviation = 37;  // 当前点是否超限
+    optional double trajectory_future_lon_error = 38;  // 未来点纵向误差(m)
+    optional double trajectory_future_lat_error = 39;  // 未来点横向误差(m)
+    optional double trajectory_future_heading_error = 40;  // 未来点航向误差(deg)
+    optional bool trajectory_future_deviation = 41;  // 未来点是否超限
+    optional double trajectory_history_lon_error = 42;  // 历史点纵向误差(m)
+    optional double trajectory_history_lat_error = 43;  // 历史点横向误差(m)
+    optional double trajectory_history_heading_error = 44;  // 历史点航向误差(deg)
+    optional bool trajectory_history_deviation = 45;  // 历史点是否超限
   }
 }
