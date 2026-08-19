@@ -39,8 +39,10 @@ constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
 // 自车尾部的纵向硬间距。只用于"车尾是否已越过对方车头"，不含跟车距离。
 constexpr double kRearClearBuffer = 0.5;  // m
 
-// 选路沿基准车道线的两个门槛：查询点允许超出车道边线的量，以及该线往前必须还
-// 剩的长度。
+// 判"参考轨迹和这个障碍物到底冲不冲突"的死区
+constexpr double kConflictDeadBand = 0.05;  // m
+
+// 选路沿基准车道线的两个门槛：查询点允许超出车道边线的量，以及该线往前必须还剩的长度。
 constexpr double kLaneRefLateralMargin = 0.5;    // m
 constexpr double kLaneRefMinRemainLength = 30.0; // m
 
@@ -50,7 +52,7 @@ void ConstraintProjection::Init(
     const std::shared_ptr<PlanningInternal>& internal,
     const MultiCandiTrajOptimizerConfig& config) {
   internal_ = internal;
-  target_directions_.clear();
+  pass_decisions_.clear();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   config_ = config;
   horizon_ = config_.horizon();
@@ -517,11 +519,14 @@ bool ConstraintProjection::ProjectObstacles(
         continue; // Longitudinal gap is sufficient; no collision in this direction
       }
 
-      // direction 为 0 表示两侧都绕不过去，椭圆路径没有纵向手段，只能跳过。
-      const auto dir_it = target_directions_.find(obs_ellipse.obstacle_ptr->id());
-      if (dir_it == target_directions_.end() || dir_it->second == 0.0) {
+      // 不冲突就不该加约束；两侧都绕不过去时椭圆路径没有纵向手段，同样跳过。
+      const auto dec_it = pass_decisions_.find(obs_ellipse.obstacle_ptr->id());
+      if (dec_it == pass_decisions_.end() ||
+          (dec_it->second != PassDecision::kEvadeLeft &&
+           dec_it->second != PassDecision::kEvadeRight)) {
         continue;
       }
+      const bool evade_left = dec_it->second == PassDecision::kEvadeLeft;
 
       // 4. Compute the required lateral shift to move the vehicle just outside
       // the obstacle + safety margin.
@@ -533,13 +538,12 @@ bool ConstraintProjection::ProjectObstacles(
       //   lat_support                -- half-width of obstacle ellipse along n_curr
       //                                 (already computed above, reused here)
       //   truck_w_half               -- vehicle half-width + lateral safety margin
-      //   d = +1 / -1                -- evade left / right per target_directions_
+      //   d = +1 / -1                -- evade left / right per pass_decisions_
       //
       // n_curr, n_local, lat_support and to_center are reused from the collision
       // check above; no redundant computation.
       double center_proj = n_curr.dot(to_center);
-      double direction_sign =
-          (target_directions_[obs_ellipse.obstacle_ptr->id()] > 0) ? 1.0 : -1.0;
+      double direction_sign = evade_left ? 1.0 : -1.0;
       double t_selected = center_proj + direction_sign * (lat_support + truck_w_half);
 
       // Store n_curr for this step (shared across all obstacles at step i)
@@ -548,7 +552,7 @@ bool ConstraintProjection::ProjectObstacles(
       }
       // Track per-direction extrema so that N co-located same-side obstacles
       // produce the same shift as a single obstacle (not N× accumulation).
-      if (target_directions_[obs_ellipse.obstacle_ptr->id()] > 0) {
+      if (evade_left) {
         t_pos_max[i] = std::max(t_pos_max[i], t_selected);
       } else {
         t_neg_min[i] = std::min(t_neg_min[i], t_selected);
@@ -577,7 +581,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
   if (frame == nullptr) {
     return false;
   }
-  target_directions_.clear();
+  pass_decisions_.clear();
   obstacle_ellipses_.clear();
 
   constexpr double kMinVehicleLengtn = 4.5;
@@ -626,9 +630,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
         reference_line_info->reference_line().IsCompletelyInsideLane(
             sl_boundary, 1.2);
 
-    // 后方障碍物只有拿得到 EUDM 交互推演时才进约束：原始预测里后车匀速直行、
-    // 不知道自车存在，拿它做约束会得出"后车必撞我"的结论，逼着自车加速逃逸。
-    // 这也正是这条 skip 当初存在的理由。
+    // 后方障碍物只有拿得到 EUDM 交互推演时才进约束
     const EudmTrajectory* eudm_traj = FindEudmPrediction(obs_ptr);
     const bool is_behind_ego = sl_boundary.end_s() < ego_start_s;
     if (is_behind_ego && eudm_traj == nullptr) {
@@ -636,8 +638,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
              << "] is behind ego without eudm prediction, skip";
       continue;
     }
-    // 领航车的纵向间距由编队 CACC 维持，不进碰撞投影：近距跟车时 Minkowski
-    // 多边形会包住自车参考点，而投影只推位置不减速，只会把自车横向挤出车道。
+    // 领航车的纵向间距由编队 CACC 维持，不进碰撞投影
     if (IsPlatoonLeader(obs_ptr)) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is platoon leader, skip";
       continue;
@@ -732,7 +733,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
     //        << ", theta: " << obs_ptr->perception_obstacle().heading();
 
     // trick for prediction uncertainty: 截断远端预测。
-    const int cap_idx = static_cast<int>(horizon_ * 0.7);
+    const int cap_idx = PredictionCapIndex();
     for (int i = 0; i <= horizon_; ++i) {
       const int k = std::min(i, cap_idx);
       State pred_state;
@@ -747,8 +748,7 @@ bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
       obs_ellipse.prediction.emplace_back(pred_state);
     }
 
-    // EUDM 推演与原始预测的偏差：判断前向仿真是否真的产出了交互信息。全为 0
-    // 说明该障碍物在 EUDM 里走的是预测回放分支。
+    // EUDM 推演与原始预测的偏差
     if (eudm_traj != nullptr) {
       double max_dev = 0.0;
       for (int i = 0; i <= cap_idx; ++i) {
@@ -773,7 +773,7 @@ const EudmTrajectory* ConstraintProjection::FindEudmPrediction(
     return nullptr;
   }
   // 只要求推演覆盖到截断点：之后的 index 全部复用 cap_idx，不需要更长。
-  const double t_end = eudm_t0_ + static_cast<int>(horizon_ * 0.7) * dt_;
+  const double t_end = eudm_t0_ + PredictionCapIndex() * dt_;
   return FindEudmTrajectory(eudm_scenario_, obs_ptr->id(), t_end);
 }
 
@@ -782,52 +782,36 @@ void ConstraintProjection::DetermineObstaclePassDirection(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const ObstacleEllipse& obs, const std::vector<State>& X_ref,
     const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) {
-  if (target_directions_.find(obs.obstacle_ptr->id()) !=
-      target_directions_.end()) {
-    // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
-    //        << " already has target direction: "
-    //        << target_directions_[obs.obstacle_ptr->id()];
+  if (pass_decisions_.find(obs.obstacle_ptr->id()) != pass_decisions_.end()) {
     return;
   }
-  Position obs_center;
-  obs_center << obs.prediction[0](0), obs.prediction[0](1);
 
-  constexpr double min_dist_threshold = 20.0;
-  int closest_idx = 0;
-  double min_dist = std::numeric_limits<double>::infinity();
-  for (int j = 0; j <= horizon_; ++j) {
-    Position ref_pt_j = X_ref[j].head<2>();
-    double dist = (ref_pt_j - obs_center).norm();
-    if (dist < min_dist) {
-      min_dist = dist;
-      closest_idx = j;
+  // 远端 prediction 被冻结在 0.7*horizon 处不动
+  const int cap_idx = PredictionCapIndex();
+
+  // 只量车身多边形的实际重叠
+  int worst_idx = -1;
+  double worst_penetration = kConflictDeadBand;
+  for (int i = 0; i <= cap_idx; ++i) {
+    const double penetration =
+        -SignedDistance(obs.geo_polys[i], X_ref[i].head<2>());
+    if (penetration > worst_penetration) {
+      worst_penetration = penetration;
+      worst_idx = i;
     }
   }
-  if (closest_idx == X_ref.size() - 1 && min_dist > min_dist_threshold) {
-    return;
-  }
-  // 后方障碍物的最近点恒为 index 0，上面那条守卫拦不住它。远在几十米后的车
-  // （EUDM 的 s_back_ 在 20m/s 下约 -54m）不该被定绕行方向。
-  if (closest_idx == 0 && min_dist > min_dist_threshold) {
+  if (worst_idx < 0) {
+    pass_decisions_[obs.obstacle_ptr->id()] = PassDecision::kNoConflict;
     return;
   }
 
-  // Get tangent direction and vector to obstacle at closest point
-  Position ref_pt = X_ref[closest_idx].head<2>();
-  Position ref_to_obs = obs_center - ref_pt;
-
-  double tx_tangent = tx_ref(0, closest_idx);
-  double ty_tangent = ty_ref(0, closest_idx);
-
-  // Cross product to determine side: >0 left (evade right), <0 right (evade left)
-  double cross_val = tx_tangent * ref_to_obs(1) - ty_tangent * ref_to_obs(0);
-
-  double direction = 0.0;
-  if (cross_val > 0) {
-    direction = -1.0;  // Obstacle on left, evade right
-  } else {
-    direction = 1.0;  // Obstacle on right, evade left
-  }
+  const Position ref_pt = X_ref[worst_idx].head<2>();
+  Position obs_center;
+  obs_center << obs.prediction[worst_idx](0), obs.prediction[worst_idx](1);
+  const Position ref_to_obs = obs_center - ref_pt;
+  const double cross_val = tx_ref(0, worst_idx) * ref_to_obs(1) -
+                           ty_ref(0, worst_idx) * ref_to_obs(0);
+  double direction = cross_val > 0 ? -1.0 : 1.0;
 
   pnc::Vec2d obs_point(obs_center(0), obs_center(1));
   auto obs_on_ref_line =
@@ -844,8 +828,7 @@ void ConstraintProjection::DetermineObstaclePassDirection(
     return;
   }
 
-  // 只问"车身过不过得去"：物理半宽 + 硬间距。速度相关的舒适 margin 只用来定半
-  // 平面位置——让它参与判定，舒适上差几厘米就会翻到另一侧去横穿车道。
+  // 只问"车身过不过得去"：物理半宽 + 硬间距
   const double pass_half_width =
       0.5 * truck_config_.tractor_config().width() + kRoadBoundsLimitBuffer;
 
@@ -861,8 +844,7 @@ void ConstraintProjection::DetermineObstaclePassDirection(
     direction = left_feasible ? 1.0 : 0.0;
   }
 
-  // 两侧都绕不过去时写入 0：横向无解，交给纵向"跟在后面"的半平面处理。硬选一侧
-  // 会把 z 推到路沿外，再被路沿约束拉回障碍物里，只会制造更深的穿透。
+  // 两侧都绕不过去时记 kBlocked：横向无解，交给纵向"跟在后面"的半平面处理
   if (direction == 0.0) {
     AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
           << " boxed in: no feasible evade side, need_l=" << need_l_left << "/"
@@ -871,10 +853,14 @@ void ConstraintProjection::DetermineObstaclePassDirection(
           << " -- falling back to longitudinal (keep behind)";
   }
 
-  target_directions_[obs.obstacle_ptr->id()] = direction;
-
-  // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
-  //        << " target direction: " << target_directions_[obs.obstacle_ptr->id()];
+  pass_decisions_[obs.obstacle_ptr->id()] =
+      direction > 0.0   ? PassDecision::kEvadeLeft
+      : direction < 0.0 ? PassDecision::kEvadeRight
+                        : PassDecision::kBlocked;
+  ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+         << " conflicts with reference at step " << worst_idx
+         << " (penetration=" << worst_penetration
+         << "m), direction=" << direction;
 }
 
 void ConstraintProjection::ProjectThetaAndVelocity(
@@ -1001,11 +987,16 @@ void ConstraintProjection::BuildStepConstraints(
     }
     DetermineObstaclePassDirection(frame, reference_line_info, obs, X_ref,
                                    tx_ref, ty_ref);
-    const auto dir_it = target_directions_.find(obs.obstacle_ptr->id());
-    if (dir_it == target_directions_.end()) {
-      continue;  // 太远 / 参考线上找不到，本候选不约束它
+    const auto dec_it = pass_decisions_.find(obs.obstacle_ptr->id());
+    if (dec_it == pass_decisions_.end() ||
+        dec_it->second == PassDecision::kNoConflict) {
+      continue;  // 参考线上找不到，或参考轨迹与它时空上不冲突
     }
-    AppendObstacleHalfPlanes(obs, X_ref, dir_it->second);
+    const double direction =
+        dec_it->second == PassDecision::kEvadeLeft    ?  1.0
+        : dec_it->second == PassDecision::kEvadeRight ? -1.0
+                                                      :  0.0;
+    AppendObstacleHalfPlanes(obs, X_ref, direction);
   }
 
   AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
@@ -1021,7 +1012,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
   // 几何法向可偏离决策侧别的最大量，同时也是允许的纵向分量上限。
   constexpr double kSideEps = 0.2;
 
-  for (int i = 1; i <= horizon_; ++i) {
+  for (int i = 1; i <= PredictionCapIndex(); ++i) {
     const ConvexCollisionPoly& full = obs.collision_polys[i];
     if (!full.valid) {
       continue;
@@ -1060,10 +1051,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       continue;
     }
 
-    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。三种读数要
-    // 挡掉：参考点在多边形内部时这个向量指向内部，方向反了；翻到决策侧别对面
-    // 的跳出了同伦类；带前向分量的会变成"必须超到它前面去"，只能靠加速满足，
-    // 而参考点从后方扎进多边形是常态，实测要求过 22m 的前进量。
+    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。
     const Position n_side = direction > 0.0 ? n_road : -n_road;
     Position n = n_side;
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
@@ -1261,8 +1249,9 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
     if (static_cast<int>(polys.size()) != horizon_ + 1) {
       continue;
     }
-    // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
-    for (int i = 1; i <= horizon_; ++i) {
+    // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。末端止于预测有效点，
+    // 否则被冻结的影子会让自车"撞"上一辆早就开走的车，整条候选被误判为失败。
+    for (int i = 1; i <= PredictionCapIndex(); ++i) {
       const ConvexCollisionPoly& poly = polys[i];
       if (!poly.valid) {
         continue;

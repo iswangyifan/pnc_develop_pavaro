@@ -55,12 +55,9 @@ class ConstraintProjection {
       const std::vector<State>& X_traj, const std::vector<State>& X_ref,
       AdmmData* const admm_data);
 
-  // X 相对碰撞多边形的最大穿透深度（米）。默认量完整多边形，含跟车距离和舒适
-  // 余量，穿透 > 0 不等于真撞上，只适合观测；geo=true 量纯车身，即实际重叠。
+  // X 相对碰撞多边形的最大穿透深度（米）
   double MaxPenetration(const std::vector<State>& X, bool geo = false) const;
 
-  // 判候选失败的唯一阈值：车身实际重叠深度（米）。全部候选被拒时输出的是未经
-  // 校验的上一帧轨迹，所以浅重叠交给评价器排序，只挡真撞上的。2cm 是数值容差。
   static constexpr double kMaxBodyOverlap = 0.02;
 
   // 上一次 z-update 中半平面交集为空的步数（左右两侧同时受限等真正的无解）。
@@ -68,12 +65,23 @@ class ConstraintProjection {
   double worst_infeasibility() const { return worst_infeasibility_; }
 
  private:
+  // 障碍物预测的有效末点
+  int PredictionCapIndex() const {
+    return std::min(static_cast<int>(horizon_ * 0.7), horizon_);
+  }
+
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
 
+  // 障碍物的处理方式
+  enum class PassDecision {
+    kNoConflict,  // 参考轨迹与它时空上不冲突，本候选不约束它
+    kEvadeLeft,
+    kEvadeRight,
+    kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
+  };
+
   // 按 direction（1 左绕 / -1 右绕 / 0 两侧均不可行，改为纵向跟车）在冲突窗口内产生安全半平面。
-  // 侧别由决策层给，法向在该侧别内由几何读出：取多边形上离 X_ref[i] 最近的点，
-  // 法向即从该点指向种子——斜停目标因此拿到对角墙，越过后连续转为"保持在前"。
   void AppendObstacleHalfPlanes(const ObstacleEllipse& obs,
                                 const std::vector<State>& X_ref,
                                 double direction);
@@ -88,12 +96,9 @@ class ConstraintProjection {
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::vector<State>& X_ref);
 
-  // 把 z_x 的 xy 分量投到每步半平面的交集上。障碍物与路沿在同一个交集里解，
-  // 不再是"先推出障碍物、再被路沿拉回"两次串行覆盖。
+  // 把 z_x 的 xy 分量投到每步半平面的交集上
   void ProjectXyHalfPlanes(AdmmData* const admm_data);
 
-  // 半平面 n·x >= b_full，但 b 不超过 X_ref[i] 该步能达到的偏移 0.5*a*t^2。
-  // 照搬 b_full 会让 z 提出 x 追不上的目标，λ 线性增长、ADMM 必然跑满迭代。
   HalfPlane ReachableHalfPlane(const Position& n, double b_full,
                                const Position& p_ref, int i,
                                double accel_limit) const {
@@ -172,8 +177,7 @@ class ConstraintProjection {
   double ego_l_ = 0.0;
 
   std::vector<ObstacleEllipse> obstacle_ellipses_;
-  // 每个障碍物的绕行侧别：1 左 / -1 右 / 0 两侧都过不去，改纵向跟在后面。
-  std::unordered_map<std::string, double> target_directions_;
+  std::unordered_map<std::string, PassDecision> pass_decisions_;
 
   // 每步的安全半平面 n·x >= b（障碍物 + 路沿）。BuildStepConstraints 建一次，
   // ADMM 迭代内只读。
