@@ -19,6 +19,11 @@
 #include <unordered_set>
 
 
+// zjc@20260819: Add version info 
+#ifndef VERSION
+#define VERSION "UNKNOWN"
+#endif
+
 void ControlNode::DeclareParameter() {
   /*
   this->declare_parameter<std::string>("proto_config_file_path", "");
@@ -380,6 +385,10 @@ void ControlNode::Run() {
          << ", now_time absolute : "
          << deepway::pnc::Time::NowInDateWithSec(start_time) << " s.";
   deepway::control::ControlCommand control_command;
+
+  // zjc@20260819: Add version info 
+  control_command.mutable_header()->set_version(VERSION);
+
   control_command.mutable_debug()->set_relative_record_time(
       data_recorder_time_);
   const double control_cycle_time = start_time - pre_data_recorder_time_;
