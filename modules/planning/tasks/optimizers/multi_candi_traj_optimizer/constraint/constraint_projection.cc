@@ -800,9 +800,22 @@ void ConstraintProjection::DetermineObstaclePassDirection(
       worst_idx = i;
     }
   }
-  if (worst_idx < 0) {
-    pass_decisions_[obs.obstacle_ptr->id()] = PassDecision::kNoConflict;
-    return;
+  // 车身撞不上，再看横向余量够不够：够就完全不管，不够只做贴让。
+  const bool body_conflict = worst_idx >= 0;
+  if (!body_conflict) {
+    double crowding = kConflictDeadBand;
+    for (int i = 0; i <= cap_idx; ++i) {
+      const double d =
+          -SignedDistance(obs.collision_polys[i], X_ref[i].head<2>());
+      if (d > crowding) {
+        crowding = d;
+        worst_idx = i;
+      }
+    }
+    if (worst_idx < 0) {
+      pass_decisions_[obs.obstacle_ptr->id()] = PassDecision::kNoConflict;
+      return;
+    }
   }
 
   const Position ref_pt = X_ref[worst_idx].head<2>();
@@ -812,6 +825,14 @@ void ConstraintProjection::DetermineObstaclePassDirection(
   const double cross_val = tx_ref(0, worst_idx) * ref_to_obs(1) -
                            ty_ref(0, worst_idx) * ref_to_obs(0);
   double direction = cross_val > 0 ? -1.0 : 1.0;
+
+  // 只是余量不够：车身没重叠，参考轨迹在哪一侧是明确的，照它让一点就行，不做
+  // 可行性否决，也不退纵向跟停。
+  if (!body_conflict) {
+    pass_decisions_[obs.obstacle_ptr->id()] =
+        direction > 0.0 ? PassDecision::kEvadeLeft : PassDecision::kEvadeRight;
+    return;
+  }
 
   pnc::Vec2d obs_point(obs_center(0), obs_center(1));
   auto obs_on_ref_line =
@@ -936,7 +957,7 @@ double ConstraintProjection::SpeedDependentLatMargin(double ego_speed) const {
 double ConstraintProjection::SpeedDependentLonMargin(double ego_speed) const {
   const double base = config_.constraint_config().lon_safety_margin();
   // 停车间距。多边形已经含了两车车身，这是车头到车尾的净距。
-  constexpr double kStandstillGap = 2.0;
+  constexpr double kStandstillGap = 1.0;
   constexpr double kFullMarginSpeed = 30.0 / 3.6;
   if (base <= kStandstillGap) {
     return base;

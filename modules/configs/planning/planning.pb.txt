@@ -535,7 +535,7 @@ default_task_config: {
       enable_warm_start: true
     }
     constraint_config {
-      lon_safety_margin: 5.0
+      lon_safety_margin: 2.0
       lat_safety_margin: 1.0
       use_polygon_projection: true
     }
