@@ -71,18 +71,15 @@ struct StepAdmmData {
         lambda_u(_lambda_u) {}
 };
 
-// Obstacle Structure
-struct ObstacleEllipse {
+// 障碍物在约束层的表示：盒子尺寸 + 逐步预测 + 逐步碰撞多边形。
+struct ConstraintObstacle {
   const Obstacle* obstacle_ptr;
-  double a;                       // Semi-major axis (legacy ellipse path)
-  double b;                       // Semi-minor axis (legacy ellipse path)
-  std::vector<State> prediction;  // Predicted trajectory over horizon
-  // Per-step Minkowski collision polygons (obstacle (+) reflected ego footprint),
-  // populated by BuildCollisionPolygons; size == horizon + 1. Empty when the
-  // polygon projection path is disabled. See constraint_projection.cc.
+  double half_length;
+  double half_width;
+  std::vector<State> prediction;  // 逐步预测位姿，size == horizon + 1
+  // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
   std::vector<ConvexCollisionPoly> collision_polys;
-  // 同上，但只含车身尺寸，不含任何安全余量。用于读绕行法向和量车身实际重叠：
-  // 这两件事都只应由物理量决定，舒适上差几厘米不构成必须绕开的理由。
+  // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。
   std::vector<ConvexCollisionPoly> geo_polys;
 };
 

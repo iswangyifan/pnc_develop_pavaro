@@ -52,11 +52,8 @@ private:
   void UpdateMultipliers(const std::vector<State>& X_hat,
                            const std::vector<Control>& U_hat);
 
-    bool UpdateProjection(
-        const std::vector<State>& X_hat,
-        const std::vector<Control>& U_hat,
-        Frame* const frame,
-        std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+    bool UpdateProjection(const std::vector<State>& X_hat,
+                          const std::vector<Control>& U_hat);
 
     void ScheduleWeights(
         double v, std::shared_ptr<ReferenceLineInfo> const reference_line_info);

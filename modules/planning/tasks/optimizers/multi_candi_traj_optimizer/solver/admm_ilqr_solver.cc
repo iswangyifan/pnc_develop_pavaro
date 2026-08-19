@@ -109,7 +109,7 @@ bool AdmmIlqrSolver::Solve(
   cost_func_.ComputeTotalCost(X_, X_ref_, U_, u_prev_init_, admm_data_,
                               horizon_, &current_cost_);
 
-  constraints_.GenerateObstacleEllipsePlatoon(frame, reference_line_info);
+  constraints_.CollectObstacles(frame, reference_line_info, X_ref_);
   // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
   // 会产生极限环。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
@@ -190,7 +190,7 @@ bool AdmmIlqrSolver::Solve(
         U_hat[k] = alpha_or * U_[k] + (1.0 - alpha_or) * z_u_old[k];
       }
     }
-    if (!UpdateProjection(X_hat, U_hat, frame, reference_line_info)) {
+    if (!UpdateProjection(X_hat, U_hat)) {
       AERROR << "Constraints projection failed.";
       return false;
     }
@@ -415,11 +415,8 @@ bool AdmmIlqrSolver::ForwardPass() {
   return true;
 }
 
-bool AdmmIlqrSolver::UpdateProjection(
-    const std::vector<State>& X_hat,
-    const std::vector<Control>& U_hat,
-    Frame* const frame,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+bool AdmmIlqrSolver::UpdateProjection(const std::vector<State>& X_hat,
+                                      const std::vector<Control>& U_hat) {
   // z-update with the over-relaxed primal iterate x_hat in place of x.
 
   // Control Projection
@@ -430,8 +427,7 @@ bool AdmmIlqrSolver::UpdateProjection(
   }
 
   // State Projection
-  ret = constraints_.ProjectState(frame, reference_line_info, X_hat, X_ref_,
-                                  &admm_data_);
+  ret = constraints_.ProjectState(X_hat, X_ref_, &admm_data_);
   if (!ret) {
     AERROR << "State projection failed.";
     return false;

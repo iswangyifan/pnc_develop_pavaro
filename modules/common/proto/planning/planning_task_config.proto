@@ -289,10 +289,7 @@ message EvaluateWeights {
 message ConstraintConfig {
   optional double lon_safety_margin = 1;
   optional double lat_safety_margin = 2;
-  // When true, ProjectObstacles uses the Minkowski collision-polygon path
-  // (ego box (+) obstacle polygon) instead of the legacy inscribed-ellipse
-  // support-function path. Default false keeps legacy behaviour.
-  optional bool use_polygon_projection = 3 [default = false];
+  reserved 3;  
 }
 
 message AdmmIlqrSovlerConfig {

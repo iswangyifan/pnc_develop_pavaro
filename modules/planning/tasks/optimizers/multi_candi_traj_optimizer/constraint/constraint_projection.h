@@ -7,11 +7,11 @@
 
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/eudm_adapter.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/ego_geometry.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/obstacle_selector.h"
 #include "planning_task_config.pb.h"
 #include "truck_config.pb.h"
 #include "common/frame/frame.h"
-
-#include <unordered_map>
 
 namespace deepway {
 namespace planning {
@@ -24,21 +24,22 @@ class ConstraintProjection {
   void Init(const std::shared_ptr<PlanningInternal>& internal,
             const MultiCandiTrajOptimizerConfig& config);
 
-  // 本候选的 EUDM 决策，GenerateObstacleEllipsePlatoon 之前调用。scenario 非空时
-  // 命中的障碍物改用 EUDM 推演的轨迹并放行后方目标；allow_cross_lane 为 false
-  // 时自车参考点不得越出车道线。
+  // 本候选的 EUDM 决策，CollectObstacles 之前调用。命中的障碍物改用 EUDM 推演的
+  // 轨迹并放行后方目标；allow_cross_lane 为 false 时参考点不得越出车道线。
   void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
-    eudm_scenario_ = scenario;
+    selector_.SetEudmScenario(scenario);
     has_eudm_decision_ = scenario != nullptr;
     eudm_allow_cross_lane_ = allow_cross_lane;
   }
 
-  bool GenerateObstacleEllipsePlatoon(
+  // 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。
+  bool CollectObstacles(
       Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const std::vector<State>& X_ref);
 
   // 建本候选的空间约束：每步的碰撞多边形，以及由它们和路沿导出的安全半平面。
-  // 半平面在 ADMM 内不变，迭代中改绕行方向或线性化点会产生极限环。
+  // 半平面 ADMM 内不变——迭代中改绕行侧别或线性化点会产生极限环。
   void BuildStepConstraints(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -49,11 +50,9 @@ class ConstraintProjection {
 
   void ClampControls(std::vector<Control>* const U) const;
 
-  bool ProjectState(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const std::vector<State>& X_traj, const std::vector<State>& X_ref,
-      AdmmData* const admm_data);
+  bool ProjectState(const std::vector<State>& X_traj,
+                    const std::vector<State>& X_ref,
+                    AdmmData* const admm_data);
 
   // X 相对碰撞多边形的最大穿透深度（米）
   double MaxPenetration(const std::vector<State>& X, bool geo = false) const;
@@ -65,11 +64,6 @@ class ConstraintProjection {
   double worst_infeasibility() const { return worst_infeasibility_; }
 
  private:
-  // 障碍物预测的有效末点
-  int PredictionCapIndex() const {
-    return std::min(static_cast<int>(horizon_ * 0.7), horizon_);
-  }
-
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
 
@@ -81,13 +75,12 @@ class ConstraintProjection {
     kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
   };
 
-  // 按 direction（1 左绕 / -1 右绕 / 0 两侧均不可行，改为纵向跟车）在冲突窗口内产生安全半平面。
-  void AppendObstacleHalfPlanes(const ObstacleEllipse& obs,
+  // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
+  void AppendObstacleHalfPlanes(const ConstraintObstacle& obs,
                                 const std::vector<State>& X_ref,
                                 double direction);
 
-  // 某步半平面交集为空时，把障碍物那几条从"含舒适余量"退向"车身 + 硬间距"，
-  // 退到可行为止。路沿不退：驶出道路比贴近车身更糟。
+  // 某步交集为空时，把障碍物半平面从"含舒适余量"逐级退向"车身 + 硬间距"。
   void RelaxInfeasibleSteps(const std::vector<State>& X_ref);
 
   // 路沿左右两条半平面，在 X_ref[i] 的参考线投影点处线性化。
@@ -106,60 +99,36 @@ class ConstraintProjection {
     return {n, std::min(b_full, n.dot(p_ref) + 0.5 * accel_limit * t * t)};
   }
 
-  void ProjectRoadBound(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      AdmmData* const admm_data);
-
-  bool ProjectObstacles(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
-      AdmmData* const admm_data);
-
   void ProjectThetaAndVelocity(
       const std::vector<State>& X_ref,
       AdmmData* const admm_data);
 
-  void DetermineObstaclePassDirection(
+  // 本候选怎么处理这个障碍物。读不到几何信息时返回 kBlocked，不能一条都不加。
+  PassDecision DetermineObstaclePassDirection(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const ObstacleEllipse& obs, const std::vector<State>& X_ref,
-      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref);
+      const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
   // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
       Frame* const frame, const pnc::Vec2d& xy_point) const;
 
-  // 自车参考点在路内可用的横向区间 [min_l, max_l]，已扣掉车身半宽和硬间距。
-  bool GetLateralBounds(
+  // 横向可行区间：road 车身不出路，motion 再收进车道线，可让位给障碍物。
+  struct LateralBounds {
+    double road_min = 0.0;
+    double road_max = 0.0;
+    double motion_min = 0.0;
+    double motion_max = 0.0;
+  };
+
+  // 一次解析出两组边界。step 用来把自车当前的压线量按时间收回。
+  bool ComputeLateralBounds(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const pnc::Vec2d& xy_point, double* const min_l,
-      double* const max_l) const;
-
-  // 在 GetLateralBounds 之上，决策层没让变道时把参考点收进车道线以内：车身仍可
-  // 压线避让，整车挪过去才算变道。绕行方向判据与路沿半平面共用它。
-  bool GetMotionBounds(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const pnc::Vec2d& xy_point, double* const min_l,
-      double* const max_l) const;
-
-  // 横向安全余量：30km/h 以下取 base，60km/h 以上 base + 0.4，中间线性插值。
-  double SpeedDependentLatMargin(double ego_speed) const;
-
-  // 前向安全余量：本质是跟车距离，理应随速度走。固定值在低速密集车流里比真实
-  // 车距还大，多个碰撞多边形会同时罩住自车参考点，把半平面交集压空。30km/h 以
-  // 上取配置值，静止时退到停车间距，中间线性插值。
-  double SpeedDependentLonMargin(double ego_speed) const;
-
-  // 该障碍物在 eudm_scenario_ 里的推演轨迹，没有则 nullptr。OCC 不读 prediction，
-  // EUDM 也不推演它们，直接挡掉。
-  const EudmTrajectory* FindEudmPrediction(const Obstacle* obs_ptr) const;
+      const pnc::Vec2d& xy_point, int step, LateralBounds* const bounds) const;
 
  private:
-  std::shared_ptr<PlanningInternal> internal_;
   MultiCandiTrajOptimizerConfig config_;
   pnc::TruckConfig truck_config_;
   Control u_min_;
@@ -167,23 +136,17 @@ class ConstraintProjection {
   int horizon_;
   double dt_;
 
-  const EudmScenario* eudm_scenario_ = nullptr;
-  // eudm_scenario_ 的时间原点，GenerateObstacleEllipsePlatoon 入口处解析。
-  double eudm_t0_ = 0.0;
-  // 单独记一份：eudm_scenario_ 会在时间原点解析失败时被置空，但决策仍然有效。
+  ObstacleSelector selector_;
   bool has_eudm_decision_ = false;
   bool eudm_allow_cross_lane_ = true;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
 
-  std::vector<ObstacleEllipse> obstacle_ellipses_;
-  std::unordered_map<std::string, PassDecision> pass_decisions_;
+  std::vector<ConstraintObstacle> obstacles_;
 
-  // 每步的安全半平面 n·x >= b（障碍物 + 路沿）。BuildStepConstraints 建一次，
-  // ADMM 迭代内只读。
+  // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
   std::vector<std::vector<HalfPlane>> step_half_planes_;
-  // 与 step_half_planes_ 一一对应的退让下界：障碍物条目是"车身 + 硬间距"的支撑
-  // 值，路沿条目等于原值。只在 RelaxInfeasibleSteps 里用。
+  // 与 step_half_planes_ 对应的退让下界：障碍物取车身 + 硬间距，路沿等于原值。
   std::vector<std::vector<double>> step_relaxed_b_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
