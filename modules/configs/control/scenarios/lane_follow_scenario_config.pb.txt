@@ -611,20 +611,20 @@ stage_config: {
     task_type: STEER_ANGLE_OPTIMIZER
     steer_angle_optimizer_config: {
       angle_filter_cutoff_freq: 0.0
-      steer_angle_not_move_threshold: 0.3
+      steer_angle_not_move_threshold: 0.15
       real_steer_limit: 0.017
       enable_steering_offset: true
       steering_offset_speed_threshold:2.7
       steering_offset_steer_threshold:0.02
       steering_offset_buffer_length:1000
       steering_offset_max_limit:0.01
-      short_trajectory_stop_threshold: 1.0
+      short_trajectory_stop_threshold: 0.3
       enable_stop_variable_filter: true
-      stop_filter_transition_time_s: 2.0
+      stop_filter_transition_time_s: 0.5
       stop_filter_min_alpha: 0.02
       stop_filter_max_alpha: 0.5
       stop_filter_stop_min_alpha: 0.2
-      stop_filter_max_speed_kph: 6.0
+      stop_filter_max_speed_kph: 1.0
       leadlag_config: {
         intermediate_state_saturation_level: 3000
         alpha: 1.0
