@@ -175,7 +175,7 @@ bool SafetyMonitorNode::Init(const std::string& mode) {
     return false;
   }
 
-  AERROR << "safe monitor node init finished !";
+  AINFO << "safe monitor node init finished !";
   AINFO << "safety monitor running on "
         << (IsMaster() ? "MASTER" : (IsSlave() ? "SLAVE" : "UNKNOWN"))
         << " board";

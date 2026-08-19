@@ -35,5 +35,8 @@ DEFINE_bool(vehicle_in_toll_station, false,
 DEFINE_bool(enable_planner_crosslane_follow_mode, true,
             "enable occ planning trajectory follow mode for debug test.");
 
+DEFINE_bool(trajectory_deviat_dis_exempt_debug_mode, false,
+            "enable trajectory deviation distance exemption debug mode test.");
+
 }  // namespace safety
 }  // namespace deepway

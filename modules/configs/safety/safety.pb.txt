@@ -111,7 +111,7 @@ kaes_str_ang_hi_thres: 6.0
 kaes_str_ang_lo_thres: 2.0
 kaes_drv_tq_satisfy_maintain: 0.1
 kaes_drv_tq_not_satisfy_maintain: 0.5
-kaes_log_vel_threshold: -0.01
+kaes_log_vel_threshold: 5.0
 kaes_time_to_collision_eval: 5.2
 
 kaes_neighbor_lane_obj_enable: true
@@ -144,7 +144,7 @@ kaes_max_lat_accel: 3.0
 kaes_ttc_ratio: 1.1
 kaes_num_lat_bias: 40
 kaes_min_lat_bias: 0.3
-kaes_pp_col_check_safety_dis_x: 0.8
+kaes_pp_col_check_safety_dis_x: 1.5
 kaes_pp_col_check_safety_dis_y: 0.4
 
 kaes_stable_lat_error_threshold: 0.2
@@ -153,6 +153,8 @@ kaes_stable_steer_error_threshold: 100.0
 kaes_steer_cmplt_delay_buffer: 0.2
 kaes_forced_complete_atv_tim: 6.0
 kaes_function_reset_tim: 10.0
+kaes_aeb_canavoid_offset_dis: 1.0
+kaes_aeb_canavoid_req_decel: -6.0
 
 kaes_p_y: 0.12
 kaes_p_h: 1.5
