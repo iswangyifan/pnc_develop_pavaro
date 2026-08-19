@@ -270,24 +270,67 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
           config_.stop_filter_max_speed_kph();
   const double initial_steer_angle =
       !first_frame_ ? pre_steering_angle_ : real_steer_angel_limit;
-  if (config_.enable_stop_variable_filter()) { // true
-    const double stop_filter_target_angle =
-        stop_flg ? initial_steer_angle : steer_angle;
-    steer_angle = ApplyStopVariableFilter(
-        stop_filter_target_angle, initial_steer_angle, stop_flg,
-        use_stop_min_alpha);
-  } else if (stop_flg) {
-    steer_angle = initial_steer_angle;
+
+  // zjc@20260818: After re-planning, the steering is no longer locked even stopping
+  const int RELEASE_STEERING_FRAMES = 50;
+  const double KSteeringAngleError = 8.0;
+  const bool is_replan = local_view.trajectory->is_replan();
+  const bool lane_break_replan = 
+    (local_view.trajectory->replan_reason() == "lane_break");                   
+  if (is_replan && hnp_control_active) {
+    is_need_to_release_steering_ = true;
+    release_steering_cnt_ = RELEASE_STEERING_FRAMES;
   }
-  if (stop_flg) {
-    ADEBUG << "stop_flg triggered, vehicle_speed: "
-           << pnc::TruckStateProvider::speed()
-           << ", trajectory_length: " << trajectory_length;
-    ADEBUG << "steer_angle in standstill: " << steer_angle;
+
+  if (is_need_to_release_steering_) {
+    if (std::fabs(pnc::TruckStateProvider::speed()) * 3.6 >
+          config_.stop_filter_max_speed_kph()) {
+      is_need_to_release_steering_ = false;
+      release_steering_cnt_ = 0;
+    }
+    // 最少持续1s释放，1s后判断转向实际跟随情况
+    if (release_steering_cnt_ > 0) {
+      release_steering_cnt_--;
+    } else if (std::abs(real_steering_angle_error_) < KSteeringAngleError) {
+      is_need_to_release_steering_ = false;
+    }
+  } else {
+    if (config_.enable_stop_variable_filter()) { // true
+      const double stop_filter_target_angle =
+          stop_flg ? initial_steer_angle : steer_angle;
+      steer_angle = ApplyStopVariableFilter(
+          stop_filter_target_angle, initial_steer_angle, stop_flg,
+          use_stop_min_alpha);
+    } else if (stop_flg) {
+      steer_angle = initial_steer_angle;
+    }
+    if (stop_flg) {
+      ADEBUG << "stop_flg triggered, vehicle_speed: "
+            << pnc::TruckStateProvider::speed()
+            << ", trajectory_length: " << trajectory_length;
+      ADEBUG << "steer_angle in standstill: " << steer_angle;
+    }
   }
+  
+  ADEBUG << "trajectory_length: " << trajectory_length;
+  ADEBUG << "is_replan: " << is_replan;
+  ADEBUG << "hnp_status: " << hnp_status;
+  ADEBUG << "stop_flg: " << stop_flg;
+  ADEBUG << "use_stop_min_alpha: " << use_stop_min_alpha;
+  ADEBUG << "is_need_to_release_steering: " << is_need_to_release_steering_;
+  ADEBUG << "real_steering_angle_error: " << real_steering_angle_error_;
+  ADEBUG << "release_steering_cnt: " << release_steering_cnt_;
   ADEBUG << "steer_angle_limited_by_stop: " << steer_angle * steer_ratio_ * 180 / M_PI;
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["steer_angle_limited_by_stop"] = steer_angle * steer_ratio_ * 180 / M_PI;
+    (*nv_ptr_)["trajectory_length"] = trajectory_length;
+    (*nv_ptr_)["is_replan"] = is_replan;
+    (*nv_ptr_)["hnp_status"] = hnp_status;
+    (*nv_ptr_)["stop_flg"] = stop_flg;
+    (*nv_ptr_)["use_stop_min_alpha"] = use_stop_min_alpha;
+    (*nv_ptr_)["is_need_to_release_steering"] = is_need_to_release_steering_;
+    (*nv_ptr_)["real_steering_angle_error"] = real_steering_angle_error_;
+    (*nv_ptr_)["release_steering_cnt"] = release_steering_cnt_;
   }
   // 4.5 steering offset compensation
   if (enable_steering_offset_ && pnc::TruckStateProvider::speed() >= 0.5) {
@@ -484,6 +527,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   steering_angle_command +=
       config_.angle_filter_cutoff_freq();  // used temporarily for vehicle steer
   // wheel offset, remove later
+
+  real_steering_angle_error_ = steering_angle_command - (real_steering_angle  * 180 / M_PI);
 
   cmd->set_steering(steering_angle_command);
   if(nv_ptr_ != nullptr) {
