@@ -14,9 +14,9 @@ occ_speed_threshold: 30.0
 occ_warning_seq: 0
 occ_control_seq: 0
 enable_check_obs_safety: true
-enable_check_occ_safety: true
+enable_check_occ_safety: false
 emergency_brake_required: true
-imminent_brake_cmd: -3.5
+imminent_brake_cmd: -2.5
 decelerate_isvalid: true
 enable_locp_function: true
 emergency_steering_required: false
