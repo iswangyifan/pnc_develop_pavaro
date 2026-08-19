@@ -490,10 +490,50 @@ void TruckModelOptimizer::CalculateTargetGapLWeightScale() {
     double scale = (1.0 - kMidLWeightScale) / (kMinGap - kMidGap) * (gap - kMinGap) + 1.0;
     target_gap_scale_ = std::fmin(1.0, std::fmax(kMidLWeightScale, scale));
   } else {
-    double scale = (1.0 - kMinLWeightScale) / (kMidGap - kMaxGap) * (gap - kMidGap) + 1.0;
+    double scale = (kMidLWeightScale - kMinLWeightScale) /
+        (kMidGap - kMaxGap) * (gap - kMidGap) + kMidLWeightScale;
     target_gap_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, scale));
-    AERROR << "gap, scale, final scale: " << gap << ", " << scale << ", " << target_gap_scale_;
+    ADEBUG << "target gap l weight scale, gap: " << gap
+           << ", scale: " << scale
+           << ", final scale: " << target_gap_scale_;
   }
+}
+
+double TruckModelOptimizer::SmoothLConvergenceRateWithTargetGapScale(
+    const double base_l_convergence_rate) const {
+  constexpr TargetGapLRateMode kTargetGapLRateMode =
+      TargetGapLRateMode::SMOOTHSTEP;
+  constexpr double kMinTargetGapLRate = 100.0;
+  constexpr double kMinGap = 0.08;
+  constexpr double kMidGap = 0.2;
+  constexpr double kMaxGap = 0.5;
+  if (base_l_convergence_rate <= kMinTargetGapLRate) {
+    return base_l_convergence_rate;
+  }
+
+  const double gap = std::fabs(target_lateral_shift_ - init_state_(0));
+  if (kTargetGapLRateMode == TargetGapLRateMode::LUT) {
+    static const pnc::LookupTable1D l_rate_scale_lut({
+        {kMinGap, 1.0},
+        {kMidGap, kMinTargetGapLRate / 1000.0},
+        {kMaxGap, kMinTargetGapLRate / 1000.0},
+    });
+    const double scale =
+        std::fmin(1.0, std::fmax(0.0, l_rate_scale_lut.Lookup(gap)));
+    return std::fmax(kMinTargetGapLRate,
+                     base_l_convergence_rate * scale);
+  }
+
+  if (gap <= kMinGap) {
+    return base_l_convergence_rate;
+  }
+  if (gap >= kMidGap) {
+    return kMinTargetGapLRate;
+  }
+  const double ratio = (gap - kMinGap) / (kMidGap - kMinGap);
+  const double smooth_ratio = ratio * ratio * (3.0 - 2.0 * ratio);
+  return base_l_convergence_rate +
+      (kMinTargetGapLRate - base_l_convergence_rate) * smooth_ratio;
 }
 
 void TruckModelOptimizer::ApplyTargetLaneConvergenceReplanScaleFloor() {
@@ -619,8 +659,9 @@ void TruckModelOptimizer::CalculateLaneFollowLWeightScale() {
 }
 
 double TruckModelOptimizer::CalculateLateralConvergenceRate() {
-  double init_l = init_state_(0);
-  double init_theta_error = init_state_(1);
+  const double init_l = init_state_(0);
+  const double init_theta_error = init_state_(1);
+  const double target_l = target_lateral_shift_;
 
   double l_convergence_rate = 1.0;
   if (has_pass_through_target_) {
@@ -629,13 +670,10 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         path_boundary_->is_path_boundary_clear() &&
         !is_replan_ &&
         !is_replan_delacy_) {
-      l_convergence_rate = 1000.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
   } else {
-    double target_l = target_lateral_shift_;
     if (std::fabs(init_l - target_l) < 0.1 &&
         std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
         // init_speed_ < 50.0 / 3.6 &&
@@ -643,10 +681,8 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) &&
         !is_replan_ &&
         !is_replan_delacy_) {
-      l_convergence_rate = 1000.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
   }
   if (internal_->planning_status().has_lateral_shift_status() &&
@@ -678,20 +714,15 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       (std::fabs(init_l - target_lateral_shift_) < 0.2 || std::fabs(init_l - last_init_l_) < 0.2) && 
       std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
     if (l_convergence_rate < 100.0) {
-      l_convergence_rate = 500.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(500.0);
     }
 
-    double target_l = target_lateral_shift_;
     if ((std::fabs(init_l - target_l) < 0.15 || std::fabs(init_l - last_init_l_) < 0.2) &&
         std::fabs(init_theta_error) < 8.0 / 180.0 * M_PI &&
         (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_)) {
-      l_convergence_rate = 1000.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
 
     ADEBUG << "In right turn, l_convergence_rate: " << l_convergence_rate;
