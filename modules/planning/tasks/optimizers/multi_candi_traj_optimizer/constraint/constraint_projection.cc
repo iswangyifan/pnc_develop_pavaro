@@ -20,9 +20,6 @@ namespace {
 // path_decision 里的领航车来自预测流那份拷贝，is_lead_vehicle_ 为 false，只能
 // 按 id 比对。口径与 forward_simulation.cc 一致。
 bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
-  ADEBUG << "IsPlatoonLeader: obs_ptr->id()=" << obs_ptr->id()
-         << ", is_lead_vehicle=" << obs_ptr->is_lead_vehicle();
-         
   if (obs_ptr->is_lead_vehicle() || obs_ptr->id() == "virtual_leader") {
     return true;
   }
@@ -276,17 +273,13 @@ bool ConstraintProjection::GetLateralBounds(
   double right_width = 0.0;
   bool from_lane_line = false;
 
-  // 编队 / 社会车参考线是按目标车轨迹拟合的虚拟线，它自己的 GetRoadWidth 给的是
-  // 一条虚拟车道的半宽，不是真实路沿。以车道中心线参考线的路沿为准，按两线的
-  // 横向偏移换算过来；只有一条车道线参考线都拿不到时，才退回虚拟车道宽。
   if (reference_line.platoon_property().type !=
       PlatooningRefLineProperty::Type::LANE_CENTER_LINE) {
-    auto lane_info = FindLaneCenterReferenceLine(frame, xy_point);
+    pnc::PathPoint proj =
+        reference_line.GetReferencePoint(xy_point.x(), xy_point.y());
+    auto lane_info =
+        FindLaneCenterReferenceLine(frame, pnc::Vec2d(proj.x(), proj.y()));
     if (lane_info != nullptr) {
-      // 本参考线在该处的投影点落在车道线上的 (s, l)：l 即两线横向偏移，s 是查
-      // 路宽该用的纵向位置（虚拟线与车道线的 s 不同源，不能混用）。
-      pnc::PathPoint proj = reference_line.GetReferencePoint(xy_point.x(),
-                                                             xy_point.y());
       pnc::SLPoint proj_sl;
       double lane_left = 0.0;
       double lane_right = 0.0;
@@ -323,9 +316,11 @@ bool ConstraintProjection::GetMotionBounds(
   if (!has_eudm_decision_ || eudm_allow_cross_lane_) {
     return true;
   }
-  // 取不到车道中心线就不加限制：编队虚拟线自己的"车道宽"是拟合出来的，不是真
-  // 车道线。
-  auto lane_info = FindLaneCenterReferenceLine(frame, xy_point);
+  const pnc::PathPoint proj =
+      reference_line_info->reference_line().GetReferencePoint(xy_point.x(),
+                                                           xy_point.y());
+  auto lane_info =
+      FindLaneCenterReferenceLine(frame, pnc::Vec2d(proj.x(), proj.y()));
   if (lane_info == nullptr) {
     return true;
   }
@@ -338,9 +333,6 @@ bool ConstraintProjection::GetMotionBounds(
     return true;
   }
 
-  const pnc::PathPoint proj =
-      reference_line_info->reference_line().GetReferencePoint(xy_point.x(),
-                                                              xy_point.y());
   pnc::SLPoint proj_sl;
   if (!lane_line.XYToSL(pnc::Vec2d(proj.x(), proj.y()), &proj_sl)) {
     return true;
