@@ -170,6 +170,11 @@ class TruckModelOptimizer {
   }
 
  private:
+  enum class TargetGapLRateMode {
+    SMOOTHSTEP,
+    LUT,
+  };
+
   void DrawSLDebugInfo(const std::vector<pnc::PathPoint>& path_points);
   bool InitLocalVirables(
       const pnc::PathPoint& start_point,
@@ -275,6 +280,9 @@ class TruckModelOptimizer {
   void CalculateLaneFollowLWeightScale();
 
   void CalculateTargetGapLWeightScale();
+
+  double SmoothLConvergenceRateWithTargetGapScale(
+      const double base_l_convergence_rate) const;
 
   void ApplyTargetLaneConvergenceReplanScaleFloor();
 

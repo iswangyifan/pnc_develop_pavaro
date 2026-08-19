@@ -394,8 +394,78 @@ bool PathBoundDecider::IsWithinPathDeciderScopeObstacle(
       return false;
     }
   }
-  
+
   return true;
+}
+
+bool PathBoundDecider::IsInLeadVehicleFrontOverlapRange(
+    const Obstacle& obstacle) const {
+  if (internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    return false;
+  }
+  if (reference_line_info_ == nullptr ||
+      !LeadVehicle::Instance()->is_valided()) {
+    return false;
+  }
+
+  SLBoundary lead_sl_boundary;
+  if (!reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->tractor_box(), &lead_sl_boundary)) {
+    return false;
+  }
+
+  constexpr double kLeadVehicleFrontOverlapRange = 3.0;
+  const double lead_front_s = lead_sl_boundary.end_s();
+  const double overlap_start_s = lead_front_s - kLeadVehicleFrontOverlapRange;
+  const double overlap_end_s = lead_front_s;
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  return obstacle_sl.start_s() <= overlap_end_s + pnc::kMathEpsilon &&
+         obstacle_sl.end_s() >= overlap_start_s - pnc::kMathEpsilon;
+}
+
+double PathBoundDecider::LookupLeadOverlapStaticObstacleBuffer(
+    const Obstacle& obstacle, const double default_buffer) const {
+  // Reserved for future LUT by obstacle risk and geometry.
+  (void)obstacle;
+  constexpr double kLeadOverlapStaticObstacleBuffer = 0.2;
+  return std::min(default_buffer, kLeadOverlapStaticObstacleBuffer);
+}
+
+double PathBoundDecider::NarrowCorridorStaticObstacleBuffer(
+    const Obstacle& obstacle, const double default_buffer) const {
+  if (std::fabs(default_buffer - FLAGS_obstacle_lat_buffer) >
+      pnc::kMathEpsilon) {
+    return default_buffer;
+  }
+  if (!IsInLeadVehicleFrontOverlapRange(obstacle)) {
+    return default_buffer;
+  }
+
+  constexpr double kNarrowCorridorBoundThreshold = 1.2;
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  const bool left_bound_too_narrow =
+      obstacle_sl.start_l() > 0.0 &&
+      obstacle_sl.start_l() - default_buffer <
+          kNarrowCorridorBoundThreshold - pnc::kMathEpsilon;
+  const bool right_bound_too_narrow =
+      obstacle_sl.end_l() < 0.0 &&
+      obstacle_sl.end_l() + default_buffer >
+          -kNarrowCorridorBoundThreshold + pnc::kMathEpsilon;
+  if (!left_bound_too_narrow && !right_bound_too_narrow) {
+    return default_buffer;
+  }
+
+  const double narrowed_buffer =
+      LookupLeadOverlapStaticObstacleBuffer(obstacle, default_buffer);
+  ADEBUG << "Narrow corridor static obstacle buffer, obstacle_id="
+         << obstacle.id() << ", sl_s=[" << obstacle_sl.start_s() << ", "
+         << obstacle_sl.end_s() << "], sl_l=[" << obstacle_sl.start_l()
+         << ", " << obstacle_sl.end_l() << "], default_buffer="
+         << default_buffer << ", narrowed_buffer=" << narrowed_buffer
+         << ", left_bound_too_narrow=" << left_bound_too_narrow
+         << ", right_bound_too_narrow=" << right_bound_too_narrow;
+  return narrowed_buffer;
 }
 
 void maxSlidingWindow(const std::vector<double>& origin_nums,
@@ -3268,9 +3338,17 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       obstacle_lat_buffer = 0.2;
     }
 
+    if (!obstacle->is_occ() &&
+        obstacle->perception_obstacle().sub_type() !=
+            pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN &&
+        obstacle->id() != lane_change_target_obstacle_id_) {
+      obstacle_lat_buffer =
+          NarrowCorridorStaticObstacleBuffer(*obstacle, obstacle_lat_buffer);
+    }
+
     if (obstacle->id() == lane_change_target_obstacle_id_) {
       lane_change_tagert_add_buffer = 5.0;
-      if (internal_->planning_status().scenario_status().scenario_type() 
+      if (internal_->planning_status().scenario_status().scenario_type()
               == pnc::ScenarioType::PLATOON &&
           ((obstacle_sl.start_l() > 0.0 &&  obstacle_sl.start_l() < 2.4) ||
            (obstacle_sl.end_l() < 0.0 && obstacle_sl.end_l() > -2.4))
