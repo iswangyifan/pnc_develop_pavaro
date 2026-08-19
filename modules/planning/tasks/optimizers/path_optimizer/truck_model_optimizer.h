@@ -263,6 +263,13 @@ class TruckModelOptimizer {
 
   bool IsTurnAround(const double s);
 
+  bool UpdateTurnAroundState(const bool raw_is_turn_around);
+
+  double CalculateCurrentKappaRate();
+
+  double EstimateTurnAroundRecoveryTimeByKappaRate(
+      const double current_abs_kappa, const double abs_kappa_rate) const;
+
   void CalculateLaneChangeLWeightScale();
 
   void CalculateLaneFollowLWeightScale();
@@ -431,6 +438,11 @@ class TruckModelOptimizer {
   double boundary_delta_s_;
   double boundary_end_s_;
   double planning_end_s_;
+  bool turn_around_state_active_ = false;
+  bool was_raw_turn_around_ = false;
+  double turn_around_keep_until_time_ = 0.0;
+  double last_turn_around_kappa_ = 0.0;
+  double last_turn_around_kappa_time_ = 0.0;
 
   // target info
   bool has_pass_through_target_ = false;

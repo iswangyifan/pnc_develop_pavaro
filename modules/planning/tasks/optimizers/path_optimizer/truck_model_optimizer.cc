@@ -1245,7 +1245,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   double l_convergence_rate = CalculateLateralConvergenceRate();
   double kappa_limit = kappa_limit_;
-  const bool is_turn_around = IsTurnAround();
+  const bool raw_is_turn_around = IsTurnAround();
+  const bool is_turn_around = UpdateTurnAroundState(raw_is_turn_around);
   if (is_turn_around) {
     l_convergence_rate =
         CalculateTurnAroundLConvergenceRate(l_convergence_rate);
@@ -1392,9 +1393,15 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   
   if (internal_->planning_status().scenario_status().stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE &&
       IsLeadVehicleInTurn()) {
-    AINFO<< "IsLeadVehicleInTurn,  do not constraints";
+    AINFO << "IsLeadVehicleInTurn, skip path constraints but keep kappa bound";
     constraint_mode = 3;
-    // do not constraints
+    for (int i = 1; i < num_of_knots_; ++i) {
+      tractor_ocp_qps_[i].idxbx = {2};
+      tractor_ocp_qps_[i].lbx =
+          (Eigen::VectorXd(1) << -kappa_limit).finished();
+      tractor_ocp_qps_[i].ubx =
+          (Eigen::VectorXd(1) << kappa_limit).finished();
+    }
   } else {
 
     if ((internal_->planning_status().scenario_status().scenario_type() !=
@@ -2116,6 +2123,132 @@ bool TruckModelOptimizer::IsTurnAround() {
   }
   
   return false;
+}
+
+bool TruckModelOptimizer::UpdateTurnAroundState(
+    const bool raw_is_turn_around) {
+  constexpr double kTurnAroundSpeedThreshold = 30.0 / 3.6;
+  constexpr double kMaxTurnAroundRecoveryHoldTime = 3.0;
+  constexpr double kTurnAroundRecoveredKappaThreshold = 0.005;
+  const double now = pnc::Time::NowInSeconds();
+  const double init_kappa = init_state_.size() > 2 ? init_state_(2) : 0.0;
+  const double current_abs_kappa = std::fabs(init_kappa);
+  const bool previous_active = turn_around_state_active_;
+  const bool previous_raw = was_raw_turn_around_;
+  double abs_kappa_rate = 0.0;
+  double recovery_hold_time = 0.0;
+  const auto log_state = [&](const char* reason) {
+    ADEBUG << "Turn-around state update. raw=" << raw_is_turn_around
+           << ", active=" << turn_around_state_active_
+           << ", init_kappa=" << init_kappa
+           << ", abs_kappa_rate=" << abs_kappa_rate
+           << ", recovery_hold_time=" << recovery_hold_time
+           << ", keep_until=" << turn_around_keep_until_time_
+           << ", now=" << now
+           << ", reason=" << reason;
+  };
+
+  if (init_speed_ > kTurnAroundSpeedThreshold) {
+    turn_around_state_active_ = false;
+    was_raw_turn_around_ = raw_is_turn_around;
+    turn_around_keep_until_time_ = 0.0;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    if (previous_active) {
+      log_state("speed_exit");
+    }
+    return false;
+  }
+
+  if (raw_is_turn_around) {
+    turn_around_state_active_ = true;
+    was_raw_turn_around_ = true;
+    turn_around_keep_until_time_ = now + kMaxTurnAroundRecoveryHoldTime;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    if (!previous_active || !previous_raw) {
+      recovery_hold_time = kMaxTurnAroundRecoveryHoldTime;
+      log_state("raw_active");
+    }
+    return true;
+  }
+
+  if (current_abs_kappa < kTurnAroundRecoveredKappaThreshold) {
+    turn_around_state_active_ = false;
+    was_raw_turn_around_ = false;
+    turn_around_keep_until_time_ = 0.0;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    if (previous_active) {
+      log_state("kappa_recovered");
+    }
+    return false;
+  }
+
+  if (previous_raw && turn_around_state_active_) {
+    abs_kappa_rate = CalculateCurrentKappaRate();
+    recovery_hold_time = EstimateTurnAroundRecoveryTimeByKappaRate(
+        current_abs_kappa, abs_kappa_rate);
+    turn_around_keep_until_time_ = now + recovery_hold_time;
+    was_raw_turn_around_ = false;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    log_state("falling_edge_hold");
+    return true;
+  }
+
+  if (turn_around_state_active_ && now < turn_around_keep_until_time_) {
+    was_raw_turn_around_ = false;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    log_state("hold_active");
+    return true;
+  }
+
+  turn_around_state_active_ = false;
+  was_raw_turn_around_ = false;
+  turn_around_keep_until_time_ = 0.0;
+  last_turn_around_kappa_ = current_abs_kappa;
+  last_turn_around_kappa_time_ = now;
+  if (previous_active) {
+    log_state("hold_timeout");
+  }
+  return false;
+}
+
+double TruckModelOptimizer::CalculateCurrentKappaRate() {
+  constexpr double kMinDeltaTime = 1e-3;
+  const double now = pnc::Time::NowInSeconds();
+  const double current_abs_kappa =
+      init_state_.size() > 2 ? std::fabs(init_state_(2)) : 0.0;
+  const double dt = now - last_turn_around_kappa_time_;
+  if (dt <= kMinDeltaTime) {
+    return 0.0;
+  }
+  return std::fabs(current_abs_kappa - last_turn_around_kappa_) / dt;
+}
+
+double TruckModelOptimizer::EstimateTurnAroundRecoveryTimeByKappaRate(
+    const double current_abs_kappa, const double abs_kappa_rate) const {
+  constexpr double kMinTurnAroundRecoveryHoldTime = 1.5;
+  constexpr double kMaxTurnAroundRecoveryHoldTime = 4.0;
+  constexpr double kTurnAroundRecoveredKappaThreshold = 0.005;
+  static const pnc::LookupTable1D recovery_time_lut({
+      {0.000, 4.0},
+      {0.005, 4.0},
+      {0.010, 3.8},
+      {0.020, 3.4},
+      {0.040, 3.0},
+      {0.080, 3.0},
+      {0.120, 3.0},
+  });
+
+  if (current_abs_kappa < kTurnAroundRecoveredKappaThreshold) {
+    return 0.0;
+  }
+  const double recovery_time = recovery_time_lut.Lookup(abs_kappa_rate);
+  return std::max(kMinTurnAroundRecoveryHoldTime,
+                  std::min(kMaxTurnAroundRecoveryHoldTime, recovery_time));
 }
 
 bool TruckModelOptimizer::IsTurnAround(
