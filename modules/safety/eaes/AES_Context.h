@@ -243,6 +243,8 @@ class HostContext {
   float steer_angle_deg = 0.0f;  // Steering wheel angle (deg, left turn positive)
   float steer_angle_speed_dps = 0.0f;  // Steering wheel angle speed (deg/s)
   bool emergency_light_signal = false;  // Emergency light status (0=no flash, 1=hazard lights)
+  bool turn_left_light_signal = false;   // Turn left light status (0=no flash, 1=flash)
+  bool turn_right_light_signal = false;  // Turn right light status (0=no flash, 1=flash)
 
   // Vehicle dimensions
   float length_m = 0.0f;          // Host vehicle length (m)
