@@ -48,10 +48,19 @@ MEASURE = "measure"
 
 
 def settle(s, kph=72.0, leader_mps=16.0, settle_s=6.0):
-    """把编队带到稳态巡航，然后打测量起点。"""
+    """把编队带到稳态巡航，然后打测量起点。
+
+    等编队真正建立用状态谓词，别拿固定 sleep 去盖。车距收敛没法一起等：
+    稳态巡航下车距本身就有 ±2m 的振荡，判不出"收敛"。
+    """
     s.set_platoon_speed(kph)
     s.leader_speed(leader_mps)
-    s.wait_until(lambda st: st["ego"].get("v", 0.0) > leader_mps * 0.85,
-                 timeout=90.0, what="加速到巡航速度")
+
+    def ready(st):
+        if s.platoon and not st.get("platoon_active"):
+            return False
+        return st["ego"].get("v", 0.0) > leader_mps * 0.85
+
+    s.wait_until(ready, timeout=90.0, what="编队建立并到巡航速度")
     s.wait(settle_s)
     s.mark(MEASURE)

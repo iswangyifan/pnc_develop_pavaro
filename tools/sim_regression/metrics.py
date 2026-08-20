@@ -207,6 +207,10 @@ def merge_log(m, log):
     m["admm_maxiter_hits"] = log["admm_maxiter_hits"]
     total = max(1, len(log["admm_iters"]))
     m["admm_maxiter_ratio"] = round(log["admm_maxiter_hits"] / total, 4)
+    # MCTO 没跑的规划帧占比。它会跳帧，跳多了说明这一段轨迹不是 MCTO 出的
+    frames = log.get("frames", 0)
+    m["mcto_skip_ratio"] = (round(1.0 - len(log["mcto_ms"]) / frames, 4)
+                            if frames else 0.0)
     m["solver_rejected"] = log["rejected"]
     m["solver_boxed_in"] = log["boxed_in"]
     m["penetration_max"] = max(log["penetration"]) if log["penetration"] else 0.0

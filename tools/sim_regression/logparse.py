@@ -4,8 +4,12 @@ import os
 import re
 
 RE_MCTO = re.compile(
-    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+).*Cost Time of Task "
-    r"MULTI_CANDI_TRAJ_OPTIMIZER is: ([\d.]+)ms")
+    r"Cost Time of Task MULTI_CANDI_TRAJ_OPTIMIZER is: ([\d.]+)ms")
+# 规划周期用它算，不要用 MCTO：MCTO 会跳帧（跳 15/20 帧也见过），
+# 拿它的时间差当周期会把跳帧读成秒级卡顿。参考线每帧必跑一次。
+RE_FRAME = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+).*"
+    r"Cost Time of Reference Line Provider is:")
 RE_CONVERGED = re.compile(r"ADMM converged in (\d+) iterations.*?pen: ([\d.eE+-]+)")
 RE_MAXITER = re.compile(r"ADMM reached maximum iterations: (\d+).*?pen: ([\d.eE+-]+)")
 RE_PEN = re.compile(
@@ -36,14 +40,18 @@ def _run_chunks(log_path):
 
 
 def _scan(line, out, prev_t):
-    """吃一行，返回新的 prev_t（只有 MCTO 行会更新它）。"""
-    m = RE_MCTO.search(line)
+    """吃一行，返回新的 prev_t（只有规划帧标记会更新它）。"""
+    m = RE_FRAME.search(line)
     if m:
-        out["mcto_ms"].append(float(m.group(2)))
+        out["frames"] += 1
         t = _secs(m.group(1))
         if prev_t is not None and 0.0 < t - prev_t < 5.0:
             out["cycle_ms"].append((t - prev_t) * 1000.0)
         return t
+    m = RE_MCTO.search(line)
+    if m:
+        out["mcto_ms"].append(float(m.group(1)))
+        return prev_t
     m = RE_CONVERGED.search(line)
     if m:
         out["admm_iters"].append(int(m.group(1)))
@@ -71,7 +79,7 @@ def parse(log_path):
         "mcto_ms": [], "cycle_ms": [], "admm_iters": [],
         "admm_maxiter_hits": 0, "penetration": [], "hard_penetration": [],
         "rejected": 0, "boxed_in": 0, "infeasible_steps": [],
-        "log_found": False,
+        "frames": 0, "log_found": False,
     }
     chunks = _run_chunks(log_path)
     if not chunks:
