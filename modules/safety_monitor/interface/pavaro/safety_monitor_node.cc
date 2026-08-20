@@ -292,12 +292,13 @@ void SafetyMonitorNode::chassis_info_callback(
 
 void SafetyMonitorNode::vehicle_body_callback(
     const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
+  std::unique_lock<std::shared_mutex> lock_veh_body(
+      deepway::safety::LocalView::chassis_info_vehiclebody_mutex);
+  deepway::pnc::VehicleBodyInfoConversion(
+      msg, local_view_.chassis_info->mutable_vehicle_body_info());
   std::unique_lock<std::shared_mutex> lock(
       deepway::safety::LocalView::hnp_status_mutex);
   deepway::pnc::HNPStatusConversion(msg, local_view_.HNP_status.get());
-
-  deepway::pnc::VehicleBodyInfoConversion(
-      msg, local_view_.chassis_info->mutable_vehicle_body_info());
 }
 
 void SafetyMonitorNode::planning_callback(
