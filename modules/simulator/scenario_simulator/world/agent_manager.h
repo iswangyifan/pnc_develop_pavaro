@@ -105,8 +105,11 @@ class AgentManager {
   // lateral_bias：参考线相对中心线的横向偏移（正值向左），贴线行驶用。
   // lateral 回填的是相对该参考线的跟踪误差，不是相对中心线的距离。
   static bool PurePursuitStep(const LaneGeometry& geometry, double dt, double v,
-                              double lateral_bias, double* x, double* y,
-                              double* theta, double* lateral);
+                              double lateral_bias, double extra_lookahead,
+                              double* x, double* y, double* theta,
+                              double* lateral);
+  // 变道期间额外拉长的前视距离，不在变道时为 0
+  double LaneChangeLookahead(const Agent& agent);
   // 贴线偏移量：车侧边正好压在车道线上
   double HugOffsetOf(const Agent& agent);
 

@@ -30,10 +30,16 @@ constexpr double kFarAwayDistance = 500.0;
 constexpr double kLookaheadMin = 5.0;
 constexpr double kLookaheadGain = 1.2;
 constexpr double kLookaheadMax = 30.0;
+// 变道期间按剩余横向偏差额外拉长的前视距离，曲率自然降下来，不用靠横向加速度
+// 限幅去削。只在变道时加：弯道里纯跟踪本来就有稳态内切，偏差一旦反过来加长前视
+// 就成了正反馈，内切会越滚越大。
+constexpr double kLaneChangeLookaheadGain = 6.0;
+constexpr double kLaneChangeLookaheadMax = 25.0;
 // 曲率上限：低速时 v^2 很小，横向加速度限不住，用它兜底（约 R=5m）
 constexpr double kMaxCurvature = 0.2;
-// 横向加速度上限 m/s^2，决定并线的舒适度：kappa <= a_lat / v^2
-constexpr double kMaxLateralAcc = 4.0;
+// 横向加速度上限 m/s^2：kappa <= a_lat / v^2。只当兜底，正常变道够不着它。
+// 别再往下压，R=30 路口 6m/s 转弯本身就要 1.2。
+constexpr double kMaxLateralAcc = 2.0;
 // 横向偏差小于该值即认为已贴到目标车道，变道完成
 constexpr double kLaneChangeDoneLateral = 0.25;
 // 编队领航车占用的保留 id 段（99990 + vehicle_pos - 1）。
@@ -107,6 +113,14 @@ const AgentManager::LaneGeometry* AgentManager::GetLaneGeometry(int lane_id) {
   return &inserted.first->second;
 }
 
+double AgentManager::LaneChangeLookahead(const Agent& agent) {
+  if (agent.target_lane_id == agent.lane_id) {
+    return 0.0;
+  }
+  return std::min(kLaneChangeLookaheadMax,
+                  kLaneChangeLookaheadGain * std::fabs(agent.lateral_error));
+}
+
 double AgentManager::HugOffsetOf(const Agent& agent) {
   const LaneGeometry* geometry = GetLaneGeometry(agent.lane_id);
   if (geometry == nullptr) {
@@ -117,8 +131,9 @@ double AgentManager::HugOffsetOf(const Agent& agent) {
 }
 
 bool AgentManager::PurePursuitStep(const LaneGeometry& geometry, double dt,
-                                   double v, double lateral_bias, double* x,
-                                   double* y, double* theta, double* lateral) {
+                                   double v, double lateral_bias,
+                                   double extra_lookahead, double* x, double* y,
+                                   double* theta, double* lateral) {
   double s = 0.0;
   double l = 0.0;
   if (!geometry.segments->GetProjection({*x, *y}, &s, &l)) {
@@ -132,7 +147,8 @@ bool AgentManager::PurePursuitStep(const LaneGeometry& geometry, double dt,
 
   // 前视点取参考线上 s + Ld 处
   const double lookahead =
-      std::max(kLookaheadMin, std::min(kLookaheadMax, kLookaheadGain * v));
+      std::max(kLookaheadMin, std::min(kLookaheadMax, kLookaheadGain * v)) +
+      extra_lookahead;
   double target_s = s + lookahead;
   if (geometry.is_loop) {
     target_s = WrapS(target_s, geometry.length);
@@ -555,8 +571,8 @@ void AgentManager::UpdateAlongLane(Agent* agent, double dt,
   }
 
   // 横向：纯跟踪，位姿直接由单轮模型积分
-  if (!PurePursuitStep(*geometry, dt, agent->v, agent->lane_offset, &agent->x,
-                       &agent->y,
+  if (!PurePursuitStep(*geometry, dt, agent->v, agent->lane_offset,
+                       LaneChangeLookahead(*agent), &agent->x, &agent->y,
                        &agent->theta, &agent->lateral_error)) {
     agent->path_type = AgentPathType::LINE;
     return;
@@ -585,6 +601,8 @@ void AgentManager::PredictTrajectory(Agent* agent,
   double theta = agent->theta;
   double v = agent->v;
   double travelled = 0.0;
+  // 整条预测用同一个前视增量：滚动中偏差会变，但重算它就等于假设变道进度已知
+  const double extra_lookahead = LaneChangeLookahead(*agent);
   for (double t = 0.0; t <= traj_time_; t += traj_resolution_) {
     agent->trajectory.emplace_back(x, y, theta, v, t, travelled);
 
@@ -593,8 +611,8 @@ void AgentManager::PredictTrajectory(Agent* agent,
     const double px = x;
     const double py = y;
     double lateral = 0.0;
-    if (!PurePursuitStep(geometry, traj_resolution_, v, agent->lane_offset, &x,
-                         &y, &theta, &lateral)) {
+    if (!PurePursuitStep(geometry, traj_resolution_, v, agent->lane_offset,
+                         extra_lookahead, &x, &y, &theta, &lateral)) {
       break;
     }
     travelled += std::hypot(x - px, y - py);
