@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iostream>
 #include <iomanip>
+#include <unordered_set>
 
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
@@ -37,6 +38,21 @@ PlanningNode::~PlanningNode() {
   }
 }
 
+std::string PlanningNode::SubTopic(const std::string& master_topic) const {
+  static const std::unordered_set<std::string> kSlaveRenamed = {
+      "/localization/output",
+      "/perception/em/prediction",
+      "/perception/em/predictionleadervehicle",
+  };
+  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
+    return master_topic;
+  }
+  const std::string slave_topic = "/slave" + master_topic;
+  AINFO << "slave board, subscribe " << slave_topic << " instead of "
+        << master_topic;
+  return slave_topic;
+}
+
 bool PlanningNode::Init(const std::string& mode) {
   (void) mode;
   DeclareParameter();
@@ -50,10 +66,13 @@ bool PlanningNode::Init(const std::string& mode) {
   // static std::shared_ptr<deepway::pnc::GlogHelper> gh_ptr{
   //     new deepway::pnc::GlogHelper{"planning"}};
   AINFO << "planning Node Created!";
+  AINFO << "planning running on "
+        << (IsMaster() ? "MASTER" : (IsSlave() ? "SLAVE" : "UNKNOWN"))
+        << " board";
   planning_.Init(proto_config_file_path_);
   // Create Subscriptions
   // 1. Subscripte prediction
-  std::string prediction_topic = "/perception/em/prediction";
+  std::string prediction_topic = SubTopic("/perception/em/prediction");
   sub_prediction_ =
       _node->CreateSubscriber<perception_em_msgs::msg::PredictionObstacles>(
           prediction_topic, [this](const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
@@ -62,7 +81,7 @@ bool PlanningNode::Init(const std::string& mode) {
 
   // 2. Subscripte trailer detection
   std::string trailer_detection_topic =
-      "/perception/em/inner/lidar_trailer_detection";
+      SubTopic("/perception/em/inner/lidar_trailer_detection");
   sub_trailer_detection_ =
       _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
           trailer_detection_topic, [this](const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
@@ -70,21 +89,21 @@ bool PlanningNode::Init(const std::string& mode) {
           });
 
   // 3. Subscripte em lanes
-  std::string emlanes_topic = "/perception/em/lanes";
+  std::string emlanes_topic = SubTopic("/perception/em/lanes");
   sub_emlanes_ = _node->CreateSubscriber<perception_em_msgs::msg::EmLanes>(
       emlanes_topic, [this](const std::shared_ptr<perception_em_msgs::msg::EmLanes>& msg) {
            this->emlanes_callback(msg);
       });
 
   // 4. Subscripte localization
-  std::string localization_topic = "/localization/output";
+  std::string localization_topic = SubTopic("/localization/output");
   sub_localization_ =
       _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
           localization_topic, [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
               this->localization_callback(msg);
           });
 
-  std::string v2v_localization_topic = "/v2v/localization/output";
+  std::string v2v_localization_topic = SubTopic("/v2v/localization/output");
   sub_v2v_localization_ =
       _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
           v2v_localization_topic,
@@ -118,14 +137,14 @@ bool PlanningNode::Init(const std::string& mode) {
       });
   
   // 8. Subscripte traffic lights
-  std::string traffic_lights_topic = "/perception/nn/tlr";
+  std::string traffic_lights_topic = SubTopic("/perception/nn/tlr");
   sub_traffic_lights_ = _node->CreateSubscriber<perception_nn_msgs::msg::Objects>(
     traffic_lights_topic, [this](const std::shared_ptr<perception_nn_msgs::msg::Objects>& msg) {
          this->traffic_lights_callback(msg);
     });
 
   // 9. Subscripte lead vehicle
-  std::string lead_vehicle_topic = "/perception/em/predictionleadervehicle";
+  std::string lead_vehicle_topic = SubTopic("/perception/em/predictionleadervehicle");
   sub_lead_vehicles_ = _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
     lead_vehicle_topic, 
     std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1));
@@ -151,14 +170,14 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::safety_control_callback, this,
                     std::placeholders::_1));
 
-  std::string occ_topic = "/perception/em/occ_polygons";
+  std::string occ_topic = SubTopic("/perception/em/occ_polygons");
   sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
           occ_topic,
           std::bind(&PlanningNode::occ_callback, this,
                     std::placeholders::_1));           
 
   // 12. Susbcribe toll gate barrier arm status
-  std::string toll_access_topic = "/perception/nn/tan";
+  std::string toll_access_topic = SubTopic("/perception/nn/tan");
   sub_toll_access_ =
       _node->CreateSubscriber<perception_nn_msgs::msg::TollAccess>(
           toll_access_topic,

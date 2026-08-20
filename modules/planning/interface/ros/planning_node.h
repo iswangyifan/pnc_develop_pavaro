@@ -46,6 +46,7 @@ class PlanningNode : public apollo::os::computing::Component<> {
   void ResetFilePath();
   int Run();
   void InitLocalView();
+  std::string SubTopic(const std::string& master_topic) const;
 
  private:
   void prediction_callback(

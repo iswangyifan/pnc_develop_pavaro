@@ -298,6 +298,9 @@ void Safety::FillHeader(pnc::SafetyOutput* const safety) {
   // header->set_frame_id("vehicle");
 
   auto debug = safety->mutable_safety_control_debug();
+  debug->set_aes_lon_distance_buffer(static_cast<double>(FLAGS_aes_lon_distance_buffer_for_test));
+  debug->set_aes_lat_distance_buffer(static_cast<double>(FLAGS_aes_lat_distance_buffer_for_test));
+  debug->set_aeb_lon_distance_buffer(static_cast<double>(FLAGS_longitudinal_distance_buffer_for_test));
   debug->set_target_obstacle_id(9999);
   // debug->set_aeb_target_obstacle_id(9999);
 }

@@ -1053,6 +1053,17 @@ void LocpLaneManager::ComputeDrivableCorridor() {
   const auto& ll = lane_lines_;
   constexpr double kDefaultLaneWidth = 3.5;
 
+  // ---- Step 0: Shift lane c0 values to center on ego ----
+  // Lane line c0 values are in ego frame.  When ego has drifted from
+  // lane center (e.g. platoon following), shift c0 by -center_offset so
+  // the lane center aligns with ego center.  This must happen BEFORE
+  // the sign checks (c0 > 0.0 / c0 < 0.0) so they work correctly.
+  const double shift = std::isfinite(ll.center_offset_m) ? -ll.center_offset_m : 0.0;
+  const double left_c0 = ll.left.valid ? ll.left.c0 + shift : 0.0;
+  const double right_c0 = ll.right.valid ? ll.right.c0 + shift : 0.0;
+  const double left_left_c0 = ll.left_left.valid ? ll.left_left.c0 + shift : 0.0;
+  const double right_right_c0 = ll.right_right.valid ? ll.right_right.c0 + shift : 0.0;
+
   double best_left = kRoiLatHalf;
   double best_right = -kRoiLatHalf;
   bool has_virtual_left = false;
@@ -1064,11 +1075,11 @@ void LocpLaneManager::ComputeDrivableCorridor() {
   double ego_left = kRoiLatHalf;
   double ego_right = -kRoiLatHalf;
 
-  if (ll.left.valid && ll.left.c0 > 0.0) {
-    ego_left = ll.left.c0;
+  if (ll.left.valid && left_c0 > 0.0) {
+    ego_left = left_c0;
   }
-  if (ll.right.valid && ll.right.c0 < 0.0) {
-    ego_right = ll.right.c0;
+  if (ll.right.valid && right_c0 < 0.0) {
+    ego_right = right_c0;
   }
 
   const bool left_lane_exists = (ego_left < kRoiLatHalf);
@@ -1092,16 +1103,16 @@ void LocpLaneManager::ComputeDrivableCorridor() {
   // vehicles can be seen in the occupancy grid.
   //
   // Left grid boundary: prefer left_left, else virtualize from ego_left.
-  if (ll.left_left.valid && ll.left_left.c0 > 0.0 && ll.left_left.c0 > ego_left) {
-    best_left = ll.left_left.c0;
+  if (ll.left_left.valid && left_left_c0 > 0.0 && left_left_c0 > ego_left) {
+    best_left = left_left_c0;
   } else if (ego_left < kRoiLatHalf) {
     best_left = ego_left + kDefaultLaneWidth;
     has_virtual_left = true;
   }
 
   // Right grid boundary: prefer right_right, else virtualize from ego_right.
-  if (ll.right_right.valid && ll.right_right.c0 < 0.0 && ll.right_right.c0 < ego_right) {
-    best_right = ll.right_right.c0;
+  if (ll.right_right.valid && right_right_c0 < 0.0 && right_right_c0 < ego_right) {
+    best_right = right_right_c0;
   } else if (ego_right > -kRoiLatHalf) {
     best_right = ego_right - kDefaultLaneWidth;
     has_virtual_right = true;
@@ -1155,8 +1166,9 @@ void LocpLaneManager::ComputeFunnelCorridor(const FunnelBoundary& funnel) {
     return;
   }
 
-  grid_.left_boundary_m = funnel.left_boundary_m;
-  grid_.right_boundary_m = funnel.right_boundary_m;
+  // Use left_left / right_right for grid outer boundaries (same as ComputeDrivableCorridor)
+  grid_.left_boundary_m = funnel.left_left_m;
+  grid_.right_boundary_m = funnel.right_right_m;
   grid_.left_lane_boundary_m = funnel.left_lane_boundary_m;
   grid_.right_lane_boundary_m = funnel.right_lane_boundary_m;
   grid_.valid = true;

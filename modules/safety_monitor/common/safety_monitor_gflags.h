@@ -24,6 +24,7 @@ DECLARE_bool(vehicle_drifting_test);
 
 DECLARE_bool(vehicle_in_toll_station);
 DECLARE_bool(enable_planner_crosslane_follow_mode);
+DECLARE_bool(trajectory_deviat_dis_exempt_debug_mode);
 
 }  // namespace safety
 }  // namespace deepway

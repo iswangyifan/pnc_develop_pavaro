@@ -12,6 +12,8 @@
 #include "planning.pb.h"
 #include "trailer_detection.pb.h"
 #include "hnp_status.pb.h"
+// zjc@20260814: Add safety control topic
+#include "safety_output.pb.h"
 
 namespace deepway {
 namespace control {
@@ -22,6 +24,8 @@ struct LocalView {
   std::shared_ptr<planning::ADCTrajectory> trajectory;
   std::shared_ptr<pnc::TrailerDetection> trailer_detection;
   std::shared_ptr<pnc::HNPStatus> hnp_status;
+  // zjc@20260814: Add safety control topic
+  std::shared_ptr<pnc::SafetyOutput> safety_control;
 };
 
 }  // namespace control

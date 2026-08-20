@@ -490,10 +490,50 @@ void TruckModelOptimizer::CalculateTargetGapLWeightScale() {
     double scale = (1.0 - kMidLWeightScale) / (kMinGap - kMidGap) * (gap - kMinGap) + 1.0;
     target_gap_scale_ = std::fmin(1.0, std::fmax(kMidLWeightScale, scale));
   } else {
-    double scale = (1.0 - kMinLWeightScale) / (kMidGap - kMaxGap) * (gap - kMidGap) + 1.0;
+    double scale = (kMidLWeightScale - kMinLWeightScale) /
+        (kMidGap - kMaxGap) * (gap - kMidGap) + kMidLWeightScale;
     target_gap_scale_ = std::fmin(1.0, std::fmax(kMinLWeightScale, scale));
-    AERROR << "gap, scale, final scale: " << gap << ", " << scale << ", " << target_gap_scale_;
+    ADEBUG << "target gap l weight scale, gap: " << gap
+           << ", scale: " << scale
+           << ", final scale: " << target_gap_scale_;
   }
+}
+
+double TruckModelOptimizer::SmoothLConvergenceRateWithTargetGapScale(
+    const double base_l_convergence_rate) const {
+  constexpr TargetGapLRateMode kTargetGapLRateMode =
+      TargetGapLRateMode::SMOOTHSTEP;
+  constexpr double kMinTargetGapLRate = 100.0;
+  constexpr double kMinGap = 0.08;
+  constexpr double kMidGap = 0.2;
+  constexpr double kMaxGap = 0.5;
+  if (base_l_convergence_rate <= kMinTargetGapLRate) {
+    return base_l_convergence_rate;
+  }
+
+  const double gap = std::fabs(target_lateral_shift_ - init_state_(0));
+  if (kTargetGapLRateMode == TargetGapLRateMode::LUT) {
+    static const pnc::LookupTable1D l_rate_scale_lut({
+        {kMinGap, 1.0},
+        {kMidGap, kMinTargetGapLRate / 1000.0},
+        {kMaxGap, kMinTargetGapLRate / 1000.0},
+    });
+    const double scale =
+        std::fmin(1.0, std::fmax(0.0, l_rate_scale_lut.Lookup(gap)));
+    return std::fmax(kMinTargetGapLRate,
+                     base_l_convergence_rate * scale);
+  }
+
+  if (gap <= kMinGap) {
+    return base_l_convergence_rate;
+  }
+  if (gap >= kMidGap) {
+    return kMinTargetGapLRate;
+  }
+  const double ratio = (gap - kMinGap) / (kMidGap - kMinGap);
+  const double smooth_ratio = ratio * ratio * (3.0 - 2.0 * ratio);
+  return base_l_convergence_rate +
+      (kMinTargetGapLRate - base_l_convergence_rate) * smooth_ratio;
 }
 
 void TruckModelOptimizer::ApplyTargetLaneConvergenceReplanScaleFloor() {
@@ -619,8 +659,9 @@ void TruckModelOptimizer::CalculateLaneFollowLWeightScale() {
 }
 
 double TruckModelOptimizer::CalculateLateralConvergenceRate() {
-  double init_l = init_state_(0);
-  double init_theta_error = init_state_(1);
+  const double init_l = init_state_(0);
+  const double init_theta_error = init_state_(1);
+  const double target_l = target_lateral_shift_;
 
   double l_convergence_rate = 1.0;
   if (has_pass_through_target_) {
@@ -629,13 +670,10 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         path_boundary_->is_path_boundary_clear() &&
         !is_replan_ &&
         !is_replan_delacy_) {
-      l_convergence_rate = 1000.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
   } else {
-    double target_l = target_lateral_shift_;
     if (std::fabs(init_l - target_l) < 0.1 &&
         std::fabs(init_theta_error) < 5.0 / 180.0 * M_PI &&
         // init_speed_ < 50.0 / 3.6 &&
@@ -643,10 +681,8 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
         (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) &&
         !is_replan_ &&
         !is_replan_delacy_) {
-      l_convergence_rate = 1000.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
   }
   if (internal_->planning_status().has_lateral_shift_status() &&
@@ -678,20 +714,15 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       (std::fabs(init_l - target_lateral_shift_) < 0.2 || std::fabs(init_l - last_init_l_) < 0.2) && 
       std::fabs(init_theta_error) < 10.0 / 180.0 * M_PI) {
     if (l_convergence_rate < 100.0) {
-      l_convergence_rate = 500.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(500.0);
     }
 
-    double target_l = target_lateral_shift_;
     if ((std::fabs(init_l - target_l) < 0.15 || std::fabs(init_l - last_init_l_) < 0.2) &&
         std::fabs(init_theta_error) < 8.0 / 180.0 * M_PI &&
         (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_)) {
-      l_convergence_rate = 1000.0;
-      if (target_gap_scale_ < 1.0 - 1e-5) {
-        l_convergence_rate = 100.0;
-      }
+      l_convergence_rate =
+          SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
 
     ADEBUG << "In right turn, l_convergence_rate: " << l_convergence_rate;
@@ -1245,7 +1276,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
 
   double l_convergence_rate = CalculateLateralConvergenceRate();
   double kappa_limit = kappa_limit_;
-  const bool is_turn_around = IsTurnAround();
+  const bool raw_is_turn_around = IsTurnAround();
+  const bool is_turn_around = UpdateTurnAroundState(raw_is_turn_around);
   if (is_turn_around) {
     l_convergence_rate =
         CalculateTurnAroundLConvergenceRate(l_convergence_rate);
@@ -1392,9 +1424,15 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   
   if (internal_->planning_status().scenario_status().stage_type() == pnc::StageType::PLATOON_FOLLOW_STAGE &&
       IsLeadVehicleInTurn()) {
-    AINFO<< "IsLeadVehicleInTurn,  do not constraints";
+    AINFO << "IsLeadVehicleInTurn, skip path constraints but keep kappa bound";
     constraint_mode = 3;
-    // do not constraints
+    for (int i = 1; i < num_of_knots_; ++i) {
+      tractor_ocp_qps_[i].idxbx = {2};
+      tractor_ocp_qps_[i].lbx =
+          (Eigen::VectorXd(1) << -kappa_limit).finished();
+      tractor_ocp_qps_[i].ubx =
+          (Eigen::VectorXd(1) << kappa_limit).finished();
+    }
   } else {
 
     if ((internal_->planning_status().scenario_status().scenario_type() !=
@@ -2116,6 +2154,132 @@ bool TruckModelOptimizer::IsTurnAround() {
   }
   
   return false;
+}
+
+bool TruckModelOptimizer::UpdateTurnAroundState(
+    const bool raw_is_turn_around) {
+  constexpr double kTurnAroundSpeedThreshold = 30.0 / 3.6;
+  constexpr double kMaxTurnAroundRecoveryHoldTime = 3.0;
+  constexpr double kTurnAroundRecoveredKappaThreshold = 0.005;
+  const double now = pnc::Time::NowInSeconds();
+  const double init_kappa = init_state_.size() > 2 ? init_state_(2) : 0.0;
+  const double current_abs_kappa = std::fabs(init_kappa);
+  const bool previous_active = turn_around_state_active_;
+  const bool previous_raw = was_raw_turn_around_;
+  double abs_kappa_rate = 0.0;
+  double recovery_hold_time = 0.0;
+  const auto log_state = [&](const char* reason) {
+    ADEBUG << "Turn-around state update. raw=" << raw_is_turn_around
+           << ", active=" << turn_around_state_active_
+           << ", init_kappa=" << init_kappa
+           << ", abs_kappa_rate=" << abs_kappa_rate
+           << ", recovery_hold_time=" << recovery_hold_time
+           << ", keep_until=" << turn_around_keep_until_time_
+           << ", now=" << now
+           << ", reason=" << reason;
+  };
+
+  if (init_speed_ > kTurnAroundSpeedThreshold) {
+    turn_around_state_active_ = false;
+    was_raw_turn_around_ = raw_is_turn_around;
+    turn_around_keep_until_time_ = 0.0;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    if (previous_active) {
+      log_state("speed_exit");
+    }
+    return false;
+  }
+
+  if (raw_is_turn_around) {
+    turn_around_state_active_ = true;
+    was_raw_turn_around_ = true;
+    turn_around_keep_until_time_ = now + kMaxTurnAroundRecoveryHoldTime;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    if (!previous_active || !previous_raw) {
+      recovery_hold_time = kMaxTurnAroundRecoveryHoldTime;
+      log_state("raw_active");
+    }
+    return true;
+  }
+
+  if (current_abs_kappa < kTurnAroundRecoveredKappaThreshold) {
+    turn_around_state_active_ = false;
+    was_raw_turn_around_ = false;
+    turn_around_keep_until_time_ = 0.0;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    if (previous_active) {
+      log_state("kappa_recovered");
+    }
+    return false;
+  }
+
+  if (previous_raw && turn_around_state_active_) {
+    abs_kappa_rate = CalculateCurrentKappaRate();
+    recovery_hold_time = EstimateTurnAroundRecoveryTimeByKappaRate(
+        current_abs_kappa, abs_kappa_rate);
+    turn_around_keep_until_time_ = now + recovery_hold_time;
+    was_raw_turn_around_ = false;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    log_state("falling_edge_hold");
+    return true;
+  }
+
+  if (turn_around_state_active_ && now < turn_around_keep_until_time_) {
+    was_raw_turn_around_ = false;
+    last_turn_around_kappa_ = current_abs_kappa;
+    last_turn_around_kappa_time_ = now;
+    log_state("hold_active");
+    return true;
+  }
+
+  turn_around_state_active_ = false;
+  was_raw_turn_around_ = false;
+  turn_around_keep_until_time_ = 0.0;
+  last_turn_around_kappa_ = current_abs_kappa;
+  last_turn_around_kappa_time_ = now;
+  if (previous_active) {
+    log_state("hold_timeout");
+  }
+  return false;
+}
+
+double TruckModelOptimizer::CalculateCurrentKappaRate() {
+  constexpr double kMinDeltaTime = 1e-3;
+  const double now = pnc::Time::NowInSeconds();
+  const double current_abs_kappa =
+      init_state_.size() > 2 ? std::fabs(init_state_(2)) : 0.0;
+  const double dt = now - last_turn_around_kappa_time_;
+  if (dt <= kMinDeltaTime) {
+    return 0.0;
+  }
+  return std::fabs(current_abs_kappa - last_turn_around_kappa_) / dt;
+}
+
+double TruckModelOptimizer::EstimateTurnAroundRecoveryTimeByKappaRate(
+    const double current_abs_kappa, const double abs_kappa_rate) const {
+  constexpr double kMinTurnAroundRecoveryHoldTime = 1.5;
+  constexpr double kMaxTurnAroundRecoveryHoldTime = 4.0;
+  constexpr double kTurnAroundRecoveredKappaThreshold = 0.005;
+  static const pnc::LookupTable1D recovery_time_lut({
+      {0.000, 4.0},
+      {0.005, 4.0},
+      {0.010, 3.8},
+      {0.020, 3.4},
+      {0.040, 3.0},
+      {0.080, 3.0},
+      {0.120, 3.0},
+  });
+
+  if (current_abs_kappa < kTurnAroundRecoveredKappaThreshold) {
+    return 0.0;
+  }
+  const double recovery_time = recovery_time_lut.Lookup(abs_kappa_rate);
+  return std::max(kMinTurnAroundRecoveryHoldTime,
+                  std::min(kMaxTurnAroundRecoveryHoldTime, recovery_time));
 }
 
 bool TruckModelOptimizer::IsTurnAround(

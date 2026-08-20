@@ -323,8 +323,24 @@ void ObjectsExtractor::Extract(
     AINFO << "eAES input summary: MainTarget: ID=" << main_target.ID
           << ", type=" << static_cast<int>(main_target.Type)
           << ", scene=" << static_cast<int>(main_target.SceneType)
-          << ", TTC=" << main_target.TTC << ", PosX=" << main_target.PosnX
-          << ", PosY=" << main_target.PosnY;
+          << ", motion=" << static_cast<int>(main_target.MotionState)
+          << ", TTC=" << main_target.TTC 
+          << ", angle=" << main_target.Angle
+          << ", PosX=" << main_target.PosnX
+          << ", PosY=" << main_target.PosnY
+          << ", VelX=" << main_target.VelX_Abs_mps
+          << ", VelY=" << main_target.VelY_Abs_mps
+          << ", AccelX=" << main_target.AccelX_Abs_mps2
+          << ", AccelY=" << main_target.AccelY_Abs_mps2;
+    AINFO << "eAES input summary: MainTarget: vel_rel_x=" << main_target.VelX_Rel_mps
+          << ", vel_rel_y=" << main_target.VelY_Rel_mps
+          << ", acc_rel_x=" << main_target.AccelX_Rel_mps2
+          << ", width=" << main_target.Width
+          << ", length=" << main_target.Length
+          << ", box_LB_x=" << main_target.Box_LeftBottom_LongDist
+          << ", box_LB_y=" << main_target.Box_LeftBottom_LatDist
+          << ", box_RT_x=" << main_target.Box_RightTop_LongDist
+          << ", box_RT_y=" << main_target.Box_RightTop_LatDist;
   } else {
     ClearObjInfo(main_target);
     obj_ctx.main_target = main_target;

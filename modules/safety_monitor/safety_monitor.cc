@@ -71,20 +71,27 @@ bool SafetyMonitor::Process(const LocalView& local_view, pnc::SafetyOutput* cons
   // pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   // pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
 
-  // 1. check longitudinal safety based on planning trajectory 轨迹检查安全监控
+  // 1. check trajectory deviation 轨迹偏差监控（编队跟随模式）
+  if (!CheckTrajectoryDeviation(safety)) {
+    AERROR << "CheckTrajectoryDeviation Failed.";
+    safety->set_error_code(
+        pnc::SafetyOutput::CHECK_PLANNING_DEVIATE_ERROR);
+  }
+
+  // 2. check longitudinal safety based on planning trajectory 轨迹检查安全监控
   if (!CheckPlanningTrajectory(safety)) {
     AERROR << "CheckPlanningTrajectory Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_PLANNING_TRAJECTORY_ERROR);
   }
 
-  // 1.1 check occ based planning trajectory 安全监控基于障碍物占用的轨迹检查
+  // 3 check occ based planning trajectory 安全监控基于障碍物占用的轨迹检查
   if (!CheckOccPlanningTrajectory(safety)) {
     AERROR << "CheckOccPlanningTrajectory Failed.";
     safety->set_error_code(
         pnc::SafetyOutput::CHECK_OCC_PLANNING_TRAJECTORY_ERROR);
   }
 
-  // 5. check planner sway 规划器摇摆
+  // 4. check planner sway 规划器摇摆
   if (!CheckPlanningPlannerSway(safety)) {
     AERROR << "CheckPlanningPlannerSway Failed.";
     safety->set_error_code(
@@ -98,25 +105,25 @@ bool SafetyMonitor::Process(const LocalView& local_view, pnc::SafetyOutput* cons
         pnc::SafetyOutput::CHECK_PLANNING_PLANNER_CROSSLANE_ERROR);
   }
 
-  // 4. check slippery road condition 路面打滑
+  // 6. check slippery road condition 路面打滑
   if (!CheckSlipperyRoadCondition(safety)) {
     AERROR << "CheckSlipperyRoadCondition Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
   }
 
-  // 3. check insufficient braking capacity 制动不足
+  // 7. check insufficient braking capacity 制动不足
   if (!CheckInsufficientBrakingCapacity(safety)) {
     AERROR << "CheckInsufficientBrakingCapacity Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_INSUFFICIENT_BRAKING_ERROR);
   }
 
-  // 2.1 check vehicle drifting risk  甩尾
+  // 8. check vehicle drifting risk  甩尾
   if (!CheckVehicleDriftingCondition(safety)) {
     AERROR << "CheckVehicleDriftingCondition Failed.";
-    safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
+    safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR); //没有CHECK_VEHICLE_DRIFTING_ERROR定义
   }
 
-  // 2. check vehicle rollover risk  侧翻
+  // 9. check vehicle rollover risk  侧翻
   if (!CheckVehicleRolloverCondition(safety)) {
     AERROR << "CheckVehicleRolloverCondition Failed.";
     safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
@@ -463,12 +470,6 @@ bool SafetyMonitor::CheckOccPlanningTrajectory( pnc::SafetyOutput* const safety)
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_CONTROL_CMD_ERROR);
     return true;
   }
-  
-  // if (control_command->linear_acceleration().x() > config_.control_cmd_dec_threshold() &&
-  //     !vehicle_in_toll_station_) {
-  //   AINFO << "CheckOccPlanningTrajectory control cmd and & toll gate. ";
-  //   return true;
-  // }
 
   double ego_speed = pnc::TruckStateProvider::speed();
   if ((ego_speed * 3.6) > config_.occ_speed_threshold()) {
@@ -1337,6 +1338,683 @@ void SafetyMonitor::FillHeader(pnc::SafetyOutput* const safety) {
   }
   header->set_sequence_num(sequence_num_);
   // header->set_frame_id("vehicle");
+}
+
+// ============================================================================
+// 轨迹偏差监控（编队跟随模式）
+// ============================================================================
+
+bool SafetyMonitor::CheckTrajectoryDeviation(pnc::SafetyOutput* const safety) {
+  // 前提条件1: 编队行驶模式下，跟随模式激活
+  if (!local_view_.platoon_state) {
+    AINFO << "CheckTrajectoryDeviation: platoon_state is null, skip.";
+    return true;
+  }
+  
+  const auto& platoon_state = *local_view_.platoon_state;
+  // 跟随模式状态：FOLLOW_PLATOONING = 13
+  if (platoon_state.state() != pnc::PlatoonState::FOLLOW_PLATOONING) {
+    AINFO << "CheckTrajectoryDeviation: not in follow platooning mode (state=" 
+          << platoon_state.state() << "), skip.";
+    return true;
+  }
+
+  // 前提条件2: 车速在5kph～90kph范围（1.39m/s ~ 25m/s）
+  double ego_speed = pnc::TruckStateProvider::speed();  // m/s
+  const double kMinSpeed = 5.0 / 3.6;   // 5 kph -> m/s
+  const double kMaxSpeed = 90.0 / 3.6;  // 90 kph -> m/s
+  
+  if (ego_speed < kMinSpeed || ego_speed > kMaxSpeed) {
+    AINFO << "CheckTrajectoryDeviation: speed out of range (" << ego_speed 
+          << " m/s), skip.";
+    return true;
+  }
+
+  if (!FLAGS_trajectory_deviat_dis_exempt_debug_mode) {
+    // 前提条件3: 打转向灯时不检查（避免变道误报）
+    if (local_view_.chassis_info) {
+      bool left_turn = local_view_.chassis_info->vehicle_body_info().left_turn_signal();
+      bool right_turn = local_view_.chassis_info->vehicle_body_info().right_turn_signal();
+      if (left_turn || right_turn) {
+        AINFO << "CheckTrajectoryDeviation: turn signal active (Left=" << left_turn 
+              << ", Right=" << right_turn << "), skip.";
+        return true;
+      }
+    }
+
+    // 前提条件3.1: 急加速/急减速工况豁免
+    double ego_accel = 0.0;
+    if (local_view_.localization) {
+      ego_accel = local_view_.localization->linear_acceleration().x();
+    }
+    double accel_threshold = config_.trajectory_deviation_accel_exemption_threshold();
+    if (std::abs(ego_accel) > accel_threshold) {
+      AINFO << "CheckTrajectoryDeviation: high acceleration/deceleration detected "
+            << "(accel=" << ego_accel << " m/s², threshold=" << accel_threshold << "), skip.";
+      // 豁免时重置计数器，避免豁免结束后立即报警
+      current_point_exceed_counter_ = 0;
+      future_point_exceed_counter_ = 0;
+      history_point_exceed_counter_ = 0;
+      return true;
+    }
+
+    // 前提条件3.2: 方向盘转角过大或转角速度过大豁免
+    if (local_view_.chassis_info && local_view_.chassis_info->has_steer_info()) {
+      const auto& steer_info = local_view_.chassis_info->steer_info();
+      
+      // 方向盘转角速度豁免
+      if (steer_info.steer_angle_speed_isvalid()) {
+        double steer_angle_speed = steer_info.steer_angle_speed();
+        double steer_speed_threshold = config_.trajectory_deviation_steering_angle_speed_exemption_threshold();
+        if (std::abs(steer_angle_speed) > steer_speed_threshold) {
+          AINFO << "CheckTrajectoryDeviation: high steering angle speed detected "
+                << "(speed=" << steer_angle_speed << " deg/s, threshold=" << steer_speed_threshold << "), skip.";
+          current_point_exceed_counter_ = 0;
+          future_point_exceed_counter_ = 0;
+          history_point_exceed_counter_ = 0;
+          return true;
+        }
+      }
+
+      // 方向盘转角过大豁免
+      if (steer_info.steer_angle_isvalid()) {
+        double steer_angle = steer_info.steer_angle_actual() * (180.0 / M_PI);  // 弧度转度
+        double steer_angle_threshold = config_.trajectory_deviation_steering_angle_exemption_threshold();
+        if (std::abs(steer_angle) > steer_angle_threshold) {
+          AINFO << "CheckTrajectoryDeviation: large steering angle detected "
+                << "(angle=" << steer_angle << " deg, threshold=" << steer_angle_threshold << "), skip.";
+          current_point_exceed_counter_ = 0;
+          future_point_exceed_counter_ = 0;
+          history_point_exceed_counter_ = 0;
+          return true;
+        }
+      }
+    }
+  }
+
+  // 前提条件4: 规划轨迹有效
+  if (!local_view_.adc_trajectory || 
+      local_view_.adc_trajectory->trajectory_point().empty()) {
+    AINFO << "CheckTrajectoryDeviation: adc_trajectory is null or empty, skip.";
+    return true;
+  }
+
+  // 前提条件5: 定位有效
+  if (!local_view_.localization) {
+    AINFO << "CheckTrajectoryDeviation: localization is null, skip.";
+    return true;
+  }
+
+  // 更新历史轨迹缓存
+  double current_time = pnc::Time::NowInSeconds();
+  TrajectorySnapshot current_snapshot;
+  current_snapshot.timestamp = current_time;
+  const auto& traj_points = local_view_.adc_trajectory->trajectory_point();
+  current_snapshot.trajectory.assign(traj_points.begin(), traj_points.end());
+  
+  // 存储轨迹规划时的局部坐标系原点（用于历史偏差检查的坐标转换）
+  if (local_view_.adc_trajectory->has_localize_pose()) {
+    const auto& traj_origin = local_view_.adc_trajectory->localize_pose();
+    current_snapshot.ego_pose.set_x(traj_origin.x());
+    current_snapshot.ego_pose.set_y(traj_origin.y());
+    current_snapshot.ego_pose.set_theta(traj_origin.theta());
+  }
+  
+  trajectory_history_.push_back(current_snapshot);
+  
+  // 清理过期快照（保留最近5秒）
+  while (!trajectory_history_.empty() && 
+         current_time - trajectory_history_.front().timestamp > 5.0) {
+    trajectory_history_.pop_front();
+  }
+
+  AINFO << "CheckTrajectoryDeviation: speed=" << ego_speed << " m/s, "
+        << "platoon_state=" << platoon_state.state() << ", "
+        << "history_size=" << trajectory_history_.size();
+
+  // 执行三个检查点
+  bool current_deviation = CheckCurrentPointDeviation(safety);
+  bool future_deviation = CheckFuturePointDeviation(safety);
+  bool history_deviation = CheckHistoryPointDeviation(safety);
+
+  // 综合判断是否存在偏差
+  bool is_deviation = current_deviation || future_deviation || history_deviation;
+  
+  // 使用防抖保持机制：报警后最少持续 2s
+  bool active_deviation = KeepActiveWithHold(is_deviation, &active_deviation_start_time_ms_);
+
+  if (active_deviation) {
+    safety->set_risk_type(pnc::SafetyOutput::TRAJECTORY_DEVIATE_RISK);
+    safety->set_risk_level(pnc::SafetyOutput::WARNING);
+    AWARN << "CheckTrajectoryDeviation: trajectory deviation detected! "
+          << "current=" << current_deviation 
+          << ", future=" << future_deviation 
+          << ", history=" << history_deviation
+          << ", active=" << active_deviation;
+  }
+  return true;
+}
+
+// 辅助函数：将全局坐标点转换到轨迹局部坐标系
+// traj_origin: 轨迹规划时的车辆位姿（全局坐标系下的局部坐标系原点）
+void GlobalToLocalTrajectory(double global_x, double global_y, double global_theta,
+                             const pnc::LocalizePose& traj_origin,
+                             double* local_x, double* local_y, double* local_theta) {
+  double dx = global_x - traj_origin.x;
+  double dy = global_y - traj_origin.y;
+  double cos_h = std::cos(traj_origin.heading);
+  double sin_h = std::sin(traj_origin.heading);
+  
+  // 旋转变换：全局坐标系 -> 轨迹局部坐标系
+  *local_x = dx * cos_h + dy * sin_h;
+  *local_y = -dx * sin_h + dy * cos_h;
+  *local_theta = pnc::NormalizeAngle(global_theta - traj_origin.heading);
+}
+
+// 辅助函数：计算两点间欧氏距离
+inline double ComputeDistance(double x1, double y1, double x2, double y2) {
+  double dx = x2 - x1;
+  double dy = y2 - y1;
+  return std::sqrt(dx * dx + dy * dy);
+}
+
+// 辅助函数：角度差归一化到[-PI, PI]
+inline double NormalizeAngle(double angle) {
+  while (angle > M_PI) angle -= 2.0 * M_PI;
+  while (angle < -M_PI) angle += 2.0 * M_PI;
+  return angle;
+}
+
+// 1. 当前点偏差检查：基于"空间投影"的最近邻匹配
+// 使用最近的历史规划轨迹（~0.5s前）与当前实际位置对比
+bool SafetyMonitor::CheckCurrentPointDeviation(pnc::SafetyOutput* const safety) {
+  if (!config_.enable_check_trajectory_deviation()) {
+    AINFO << "CheckCurrentPointDeviation: disabled by config.";
+    return false;
+  }
+
+  // 获取当前车辆实际位置（全局坐标）
+  const auto& loc = *local_view_.localization;
+  double ego_global_x = loc.position().x();
+  double ego_global_y = loc.position().y();
+  double ego_global_heading = loc.heading();
+
+  double current_time = pnc::Time::NowInSeconds();
+  
+  // 使用0.4~0.6s前的历史快照
+  const TrajectorySnapshot* target_snapshot = nullptr;
+  double min_time_diff = std::numeric_limits<double>::max();
+  
+  for (const auto& snapshot : trajectory_history_) {
+    double time_diff = current_time - snapshot.timestamp;
+    // 选择0.4~0.6s前的历史快照（约0.5s）
+    if (time_diff >= 0.4 && time_diff <= 0.6 && time_diff < min_time_diff) {
+      min_time_diff = time_diff;
+      target_snapshot = &snapshot;
+    }
+  }
+  
+  if (!target_snapshot) {
+    AINFO << "CheckCurrentPointDeviation: no recent historical snapshot, using current frame.";
+    // 降级：如果找不到历史快照，使用当前规划
+    if (local_view_.adc_trajectory->trajectory_point().empty()) return false;
+    
+    pnc::LocalizePose traj_origin;
+    if (local_view_.adc_trajectory->has_localize_pose()) {
+      const auto& proto_origin = local_view_.adc_trajectory->localize_pose();
+      traj_origin.x = proto_origin.x();
+      traj_origin.y = proto_origin.y();
+      traj_origin.heading = proto_origin.theta();
+    } else {
+      return false;
+    }
+    
+    double ego_local_x, ego_local_y, ego_local_heading;
+    GlobalToLocalTrajectory(ego_global_x, ego_global_y, ego_global_heading,
+                            traj_origin, &ego_local_x, &ego_local_y, &ego_local_heading);
+    
+    const auto& trajectory = local_view_.adc_trajectory->trajectory_point();
+    // 遍历整条规划轨迹，找到距离P_ego欧氏距离最近的轨迹点P_ref
+    double min_distance = std::numeric_limits<double>::max();
+    int nearest_idx = -1;
+    for (int i = 0; i < trajectory.size(); ++i) {
+      const auto& point = trajectory[i];
+      double dist = ComputeDistance(ego_local_x, ego_local_y, 
+                                    point.path_point().x(), 
+                                    point.path_point().y());
+      if (dist < min_distance) {
+        min_distance = dist;
+        nearest_idx = i;
+      }
+    }
+    if (nearest_idx < 0) return false;
+    
+    const auto& ref_point = trajectory[nearest_idx];
+    double ref_x = ref_point.path_point().x();
+    double ref_y = ref_point.path_point().y();
+    double ref_theta = ref_point.path_point().theta();
+    
+    double dx = ego_local_x - ref_x;
+    double dy = ego_local_y - ref_y;
+    double lon_error = dx * std::cos(ref_theta) + dy * std::sin(ref_theta);
+    double lat_error = -dx * std::sin(ref_theta) + dy * std::cos(ref_theta);
+    double heading_error = NormalizeAngle(ego_local_heading - ref_theta);
+    double heading_error_deg = heading_error * 180.0 / M_PI;
+    
+    AINFO << "CheckCurrentPointDeviation(fallback): nearest_idx=" << nearest_idx
+          << ", lon_error=" << lon_error << " m"
+          << ", lat_error=" << lat_error << " m"
+          << ", heading_error=" << heading_error_deg << " deg";
+          
+    double lat_threshold = config_.trajectory_deviation_lat_threshold();
+    double heading_threshold = config_.trajectory_deviation_heading_threshold();
+    
+    bool lat_exceeded = std::abs(lat_error) > lat_threshold;
+    bool heading_exceeded = std::abs(heading_error_deg) > heading_threshold;
+    
+    if (lat_exceeded || heading_exceeded) {
+      current_point_exceed_counter_++;
+    } else {
+      current_point_exceed_counter_ = 0;
+    }
+    
+    bool is_deviation = current_point_exceed_counter_ >= config_.trajectory_deviation_current_frame_window();
+    auto debug = safety->mutable_safety_monitor_debug();
+    debug->set_trajectory_current_lat_error(lat_error);
+    debug->set_trajectory_current_heading_error(heading_error_deg);
+    debug->set_trajectory_current_deviation(is_deviation);
+    return is_deviation;
+  }
+
+  // 使用历史快照中的规划轨迹
+  const auto& trajectory = target_snapshot->trajectory;
+  if (trajectory.empty()) return false;
+
+  // 获取历史规划的原点
+  pnc::LocalizePose traj_origin;
+  traj_origin.x = target_snapshot->ego_pose.x();
+  traj_origin.y = target_snapshot->ego_pose.y();
+  traj_origin.heading = target_snapshot->ego_pose.theta();
+
+  // 将车辆当前位置转换到历史轨迹的局部坐标系
+  double ego_local_x, ego_local_y, ego_local_heading;
+  GlobalToLocalTrajectory(ego_global_x, ego_global_y, ego_global_heading,
+                          traj_origin, &ego_local_x, &ego_local_y, &ego_local_heading);
+
+  // 遍历整条历史规划轨迹，找到距离P_ego欧氏距离最近的轨迹点P_ref
+  double min_distance = std::numeric_limits<double>::max();
+  int nearest_idx = -1;
+  
+  for (int i = 0; i < trajectory.size(); ++i) {
+    const auto& point = trajectory[i];
+    double dist = ComputeDistance(ego_local_x, ego_local_y, 
+                                  point.path_point().x(), 
+                                  point.path_point().y());
+    if (dist < min_distance) {
+      min_distance = dist;
+      nearest_idx = i;
+    }
+  }
+
+  if (nearest_idx < 0) return false;
+
+  const auto& ref_point = trajectory[nearest_idx];
+  double ref_x = ref_point.path_point().x();
+  double ref_y = ref_point.path_point().y();
+  double ref_theta = ref_point.path_point().theta();
+
+  // 在P_ref处建立局部坐标系（Frenet坐标系）
+  // 计算实际位置相对于参考点的横向偏差和纵向偏差
+  double dx = ego_local_x - ref_x;
+  double dy = ego_local_y - ref_y;
+  
+  // 纵向偏差（沿轨迹方向）
+  double lon_error = dx * std::cos(ref_theta) + dy * std::sin(ref_theta);
+  // 横向偏差（垂直轨迹方向）
+  double lat_error = -dx * std::sin(ref_theta) + dy * std::cos(ref_theta);
+  // 航向偏差
+  double heading_error = NormalizeAngle(ego_local_heading - ref_theta);
+  double heading_error_deg = heading_error * 180.0 / M_PI;
+
+  AINFO << "CheckCurrentPointDeviation: hist_age=" << min_time_diff << "s, nearest_idx=" << nearest_idx
+        << ", lon_error=" << lon_error << " m"
+        << ", lat_error=" << lat_error << " m"
+        << ", heading_error=" << heading_error_deg << " deg"
+        << ", min_dist=" << min_distance << " m";
+
+  // 参数阈值（TBD）
+  double lat_threshold = config_.trajectory_deviation_lat_threshold();  // 默认0.5m
+  double heading_threshold = config_.trajectory_deviation_heading_threshold();  // 默认5deg
+
+  // 当前点主要检查横向偏差和航向偏差
+  bool lat_exceeded = std::abs(lat_error) > lat_threshold;
+  bool heading_exceeded = std::abs(heading_error_deg) > heading_threshold;
+
+  if (lat_exceeded || heading_exceeded) {
+    current_point_exceed_counter_++;
+    AINFO << "CheckCurrentPointDeviation: EXCEEDED lat=" << lat_exceeded 
+          << ", heading=" << heading_exceeded 
+          << ", counter=" << current_point_exceed_counter_;
+  } else {
+    current_point_exceed_counter_ = 0;
+  }
+
+  // 连续超限帧数判定（防抖）
+  bool is_deviation = current_point_exceed_counter_ >= config_.trajectory_deviation_current_frame_window();
+  
+  auto debug = safety->mutable_safety_monitor_debug();
+  debug->set_trajectory_current_lat_error(lat_error);
+  debug->set_trajectory_current_heading_error(heading_error_deg);
+  debug->set_trajectory_current_deviation(is_deviation);
+
+  return is_deviation;
+}
+
+// 2. 未来点偏差检查：基于"前向预测"的Lookahead匹配
+bool SafetyMonitor::CheckFuturePointDeviation(pnc::SafetyOutput* const safety) {
+  if (!config_.enable_check_trajectory_deviation()) {
+    AINFO << "CheckFuturePointDeviation: disabled by config.";
+    return false;
+  }
+
+  const auto& trajectory = local_view_.adc_trajectory->trajectory_point();
+  if (trajectory.empty()) return false;
+
+  // 预瞄时间（例如2.0秒）
+  double T_lookahead = config_.trajectory_deviation_lookahead_time();  // 默认2.0s
+
+  // 获取当前车辆状态（全局坐标）
+  const auto& loc = *local_view_.localization;
+  double ego_global_x = loc.position().x();
+  double ego_global_y = loc.position().y();
+  double ego_global_heading = loc.heading();
+  double ego_speed = pnc::TruckStateProvider::speed();
+
+  // 获取轨迹规划时的局部坐标系原点
+  pnc::LocalizePose traj_origin;
+  if (local_view_.adc_trajectory->has_localize_pose()) {
+    const auto& proto_origin = local_view_.adc_trajectory->localize_pose();
+    traj_origin.x = proto_origin.x();
+    traj_origin.y = proto_origin.y();
+    traj_origin.heading = proto_origin.theta();
+  } else {
+    AINFO << "CheckFuturePointDeviation: adc_trajectory has no localize_pose, skip.";
+    return false;
+  }
+
+  // 将车辆位置转换到轨迹局部坐标系
+  double ego_local_x, ego_local_y, ego_local_heading;
+  GlobalToLocalTrajectory(ego_global_x, ego_global_y, ego_global_heading,
+                          traj_origin, &ego_local_x, &ego_local_y, &ego_local_heading);
+
+  // 规划端：在轨迹中找到 t_now + T_lookahead 时刻的目标点
+  // 轨迹点的relative_time是相对于规划时刻的时间偏移
+  // 需要找到relative_time ≈ T_lookahead的点
+  double target_time = T_lookahead;
+  int target_idx = -1;
+  double min_time_diff = std::numeric_limits<double>::max();
+  
+  for (int i = 0; i < trajectory.size(); ++i) {
+    double time_diff = std::abs(trajectory[i].relative_time() - target_time);
+    if (time_diff < min_time_diff) {
+      min_time_diff = time_diff;
+      target_idx = i;
+    }
+  }
+
+  if (target_idx < 0) {
+    AINFO << "CheckFuturePointDeviation: cannot find target point at t=" << target_time;
+    return false;
+  }
+
+  const auto& target_point = trajectory[target_idx];
+  double target_x = target_point.path_point().x();
+  double target_y = target_point.path_point().y();
+  double target_theta = target_point.path_point().theta();
+
+    // 增加详细日志，便于排查时间/索引/坐标差异
+    AINFO << "CheckFuturePointDeviation: trajectory_size=" << trajectory.size()
+      << ", target_idx=" << target_idx
+      << ", target_relative_time=" << target_point.relative_time()
+      << ", min_time_diff=" << min_time_diff;
+    if (local_view_.adc_trajectory->has_header()) {
+      AINFO << "CheckFuturePointDeviation: adc_trajectory.header.timestamp_sec="
+        << local_view_.adc_trajectory->header().timestamp_sec()
+        << ", lidar_ts=" << local_view_.adc_trajectory->header().lidar_timestamp()
+        << ", camera_ts=" << local_view_.adc_trajectory->header().camera_timestamp()
+        << ", radar_ts=" << local_view_.adc_trajectory->header().radar_timestamp();
+    }
+    if (local_view_.localization && local_view_.localization->has_header()) {
+      AINFO << "CheckFuturePointDeviation: localization.header.timestamp_sec="
+        << local_view_.localization->header().timestamp_sec();
+    }
+    AINFO << "CheckFuturePointDeviation: target_point_index=" << target_idx
+      << ", target_path_x=" << target_x << ", target_path_y=" << target_y
+      << ", target_theta=" << target_theta;
+
+    // 额外打印轨迹原点与定位全局位姿，以及与当前时间的差值，便于定位时序/原点问题
+    double now_sec = pnc::Time::NowInSeconds();
+    if (local_view_.adc_trajectory->has_localize_pose()) {
+      const auto& proto_origin = local_view_.adc_trajectory->localize_pose();
+      AINFO << "CheckFuturePointDeviation: traj_origin.x=" << proto_origin.x()
+            << ", traj_origin.y=" << proto_origin.y()
+            << ", traj_origin.theta=" << proto_origin.theta();
+    }
+    if (local_view_.localization) {
+      const auto& loc_glob = *local_view_.localization;
+      AINFO << "CheckFuturePointDeviation: localization.global_x=" << loc_glob.position().x()
+            << ", global_y=" << loc_glob.position().y()
+            << ", heading=" << loc_glob.heading();
+    }
+    if (local_view_.adc_trajectory->has_header()) {
+      AINFO << "CheckFuturePointDeviation: now - adc_header = "
+            << now_sec - local_view_.adc_trajectory->header().timestamp_sec();
+    }
+    if (local_view_.localization && local_view_.localization->has_header()) {
+      AINFO << "CheckFuturePointDeviation: now - localization_header = "
+            << now_sec - local_view_.localization->header().timestamp_sec();
+    }
+
+  // 实际端：假设车辆保持当前速度、加速度和航向不变，推算T_lookahead秒后车辆会开到哪里
+  // 获取当前加速度（从定位获取）
+  double ego_acceleration = loc.linear_acceleration().x();  // 纵向加速度(m/s²)
+  
+  // 匀加速直线运动模型：P_predict = P_ego + v·t + 0.5·a·t²
+  double predict_x = ego_local_x + 
+                     ego_speed * std::cos(ego_local_heading) * T_lookahead +
+                     0.5 * ego_acceleration * std::cos(ego_local_heading) * T_lookahead * T_lookahead;
+  double predict_y = ego_local_y + 
+                     ego_speed * std::sin(ego_local_heading) * T_lookahead +
+                     0.5 * ego_acceleration * std::sin(ego_local_heading) * T_lookahead * T_lookahead;
+
+  // 在目标点处建立局部坐标系，计算预测位置相对于目标点的偏差
+  double dx = predict_x - target_x;
+  double dy = predict_y - target_y;
+  
+  // 纵向偏差
+  double lon_error = dx * std::cos(target_theta) + dy * std::sin(target_theta);
+  // 横向偏差
+  double lat_error = -dx * std::sin(target_theta) + dy * std::cos(target_theta);
+  // 航向偏差（假设保持当前航向）
+  double heading_error = NormalizeAngle(ego_local_heading - target_theta);
+  double heading_error_deg = heading_error * 180.0 / M_PI;
+
+  AINFO << "CheckFuturePointDeviation: T_lookahead=" << T_lookahead << " s"
+        << ", ego_speed=" << ego_speed << " m/s, ego_accel=" << ego_acceleration << " m/s²"
+        << ", predict_x=" << predict_x << ", predict_y=" << predict_y
+        << ", target_x=" << target_x << ", target_y=" << target_y
+        << ", lon_error=" << lon_error << " m"
+        << ", lat_error=" << lat_error << " m"
+        << ", heading_error=" << heading_error_deg << " deg";
+
+  // 参数阈值（TBD）
+  // 未来点：纵向阈值较大（考虑加减速影响），横向和航向正常
+  double lon_threshold = config_.trajectory_deviation_future_lon_threshold();  // 默认2.0m
+  double lat_threshold = config_.trajectory_deviation_lat_threshold();  // 默认0.5m
+  double heading_threshold = config_.trajectory_deviation_heading_threshold();  // 默认5deg
+
+  // 检查纵向、横向和航向偏差
+  bool lon_exceeded = std::abs(lon_error) > lon_threshold;
+  bool lat_exceeded = std::abs(lat_error) > lat_threshold;
+  bool heading_exceeded = std::abs(heading_error_deg) > heading_threshold;
+
+  if (lon_exceeded || lat_exceeded || heading_exceeded) {
+    future_point_exceed_counter_++;
+    AINFO << "CheckFuturePointDeviation: EXCEEDED lon=" << lon_exceeded 
+          << ", lat=" << lat_exceeded 
+          << ", heading=" << heading_exceeded 
+          << ", counter=" << future_point_exceed_counter_;
+  } else {
+    future_point_exceed_counter_ = 0;
+  }
+
+  // 连续超限帧数判定（防抖）
+  bool is_deviation = future_point_exceed_counter_ >= config_.trajectory_deviation_future_frame_window();
+
+  auto debug = safety->mutable_safety_monitor_debug();
+  debug->set_trajectory_future_lon_error(lon_error);
+  debug->set_trajectory_future_lat_error(lat_error);
+  debug->set_trajectory_future_heading_error(heading_error_deg);
+  debug->set_trajectory_future_deviation(is_deviation);
+
+  return is_deviation;
+}
+
+  // 3. 历史点偏差检查：基于"固定时间滞后"的追溯匹配
+bool SafetyMonitor::CheckHistoryPointDeviation(pnc::SafetyOutput* const safety) {
+  if (!config_.enable_check_trajectory_deviation()) {
+    AINFO << "CheckHistoryPointDeviation: disabled by config.";
+    return false;
+  }
+
+  // 滞后时间（例如2.0秒）
+  double T_lag = config_.trajectory_deviation_lag_time();  // 默认2.0s
+  double current_time = pnc::Time::NowInSeconds();
+  double target_time = current_time - T_lag;
+
+  // 在缓存队列里找 t_now - T_lag 时刻下发的规划点
+  const TrajectorySnapshot* target_snapshot = nullptr;
+  double min_time_diff = std::numeric_limits<double>::max();
+
+  for (const auto& snapshot : trajectory_history_) {
+    double time_diff = std::abs(snapshot.timestamp - target_time);
+    if (time_diff < min_time_diff) {
+      min_time_diff = time_diff;
+      target_snapshot = &snapshot;
+    }
+  }
+
+  if (!target_snapshot || min_time_diff > 0.5) {  // 允许0.5s的时间误差
+    AINFO << "CheckHistoryPointDeviation: cannot find historical snapshot at t=" 
+          << target_time << ", min_diff=" << min_time_diff;
+    return false;
+  }
+
+  // 获取历史规划轨迹的第一个点（即当时规划轨迹的起点，对应当时的车辆位置）
+  if (target_snapshot->trajectory.empty()) {
+    AINFO << "CheckHistoryPointDeviation: historical trajectory is empty.";
+    return false;
+  }
+
+  // 使用历史快照中存储的ego_pose（当时车辆在局部坐标系下的位置）
+  // 以及当前车辆的全局位置，转换到同一坐标系进行比较
+  const auto& hist_ego_pose = target_snapshot->ego_pose;
+  
+  // 获取当前车辆位置（全局坐标）
+  const auto& loc = *local_view_.localization;
+  double ego_global_x = loc.position().x();
+  double ego_global_y = loc.position().y();
+  double ego_global_heading = loc.heading();
+
+  // 将当前车辆位置转换到历史轨迹的局部坐标系
+  pnc::LocalizePose hist_traj_origin;
+  hist_traj_origin.x = hist_ego_pose.x();
+  hist_traj_origin.y = hist_ego_pose.y();
+  hist_traj_origin.heading = hist_ego_pose.theta();
+
+  double ego_local_x, ego_local_y, ego_local_heading;
+  GlobalToLocalTrajectory(ego_global_x, ego_global_y, ego_global_heading,
+                          hist_traj_origin, &ego_local_x, &ego_local_y, &ego_local_heading);
+
+  // 核心逻辑修正：
+  // 对比的是“当前时刻的实际位置”与“2秒前规划中针对当前时刻的目标点”
+  // 目标点在历史轨迹中的 relative_time 应等于 (current_time - snapshot_timestamp)
+  double delta_t = current_time - target_snapshot->timestamp;
+  
+  int target_idx = -1;
+  double min_traj_time_diff = std::numeric_limits<double>::max();
+  const auto& trajectory = target_snapshot->trajectory;
+  
+  for (size_t i = 0; i < trajectory.size(); ++i) {
+    double time_diff = std::abs(trajectory[i].relative_time() - delta_t);
+    if (time_diff < min_traj_time_diff) {
+      min_traj_time_diff = time_diff;
+      target_idx = i;
+    }
+  }
+
+  if (target_idx < 0 || min_traj_time_diff > 0.5) {
+    AINFO << "CheckHistoryPointDeviation: cannot find target point in history trajectory at relative_time=" 
+          << delta_t << " (min_diff=" << min_traj_time_diff << ")";
+    return false;
+  }
+
+  const auto& hist_target_point = trajectory[target_idx];
+  double target_x = hist_target_point.path_point().x();
+  double target_y = hist_target_point.path_point().y();
+  double target_theta = hist_target_point.path_point().theta();
+
+  // 计算当前实际位置相对于历史规划目标点的偏差
+  double dx = ego_local_x - target_x;
+  double dy = ego_local_y - target_y;
+  
+  // 纵向偏差
+  double lon_error = dx * std::cos(target_theta) + dy * std::sin(target_theta);
+  // 横向偏差
+  double lat_error = -dx * std::sin(target_theta) + dy * std::cos(target_theta);
+  // 航向偏差
+  double heading_error = NormalizeAngle(ego_local_heading - target_theta);
+  double heading_error_deg = heading_error * 180.0 / M_PI;
+
+  AINFO << "CheckHistoryPointDeviation: T_lag=" << T_lag << " s"
+        << ", delta_t=" << delta_t << " s"
+        << ", target_idx=" << target_idx
+        << ", target_x=" << target_x << ", target_y=" << target_y
+        << ", ego_local_x=" << ego_local_x << ", ego_local_y=" << ego_local_y
+        << ", lon_error=" << lon_error << " m"
+        << ", lat_error=" << lat_error << " m"
+        << ", heading_error=" << heading_error_deg << " deg";
+
+  // 参数阈值（TBD）
+  // 历史点：纵向误差虽然反映位移，但也作为检查项（阈值较大）
+  double lon_threshold = config_.trajectory_deviation_history_lon_threshold();  // 默认2.0m
+  double lat_threshold = config_.trajectory_deviation_lat_threshold();  // 默认0.5m
+  double heading_threshold = config_.trajectory_deviation_heading_threshold();  // 默认5deg
+
+  bool lon_exceeded = std::abs(lon_error) > lon_threshold;
+  bool lat_exceeded = std::abs(lat_error) > lat_threshold;
+  bool heading_exceeded = std::abs(heading_error_deg) > heading_threshold;
+
+  if (lon_exceeded || lat_exceeded || heading_exceeded) {
+    history_point_exceed_counter_++;
+    AINFO << "CheckHistoryPointDeviation: EXCEEDED lon=" << lon_exceeded 
+          << ", lat=" << lat_exceeded 
+          << ", heading=" << heading_exceeded 
+          << ", counter=" << history_point_exceed_counter_;
+  } else {
+    history_point_exceed_counter_ = 0;
+  }
+
+  // 连续超限帧数判定（防抖）
+  bool is_deviation = history_point_exceed_counter_ >= config_.trajectory_deviation_history_frame_window();
+
+  auto debug = safety->mutable_safety_monitor_debug();
+  debug->set_trajectory_history_lon_error(lon_error);
+  debug->set_trajectory_history_lat_error(lat_error);
+  debug->set_trajectory_history_heading_error(heading_error_deg);
+  debug->set_trajectory_history_deviation(is_deviation);
+
+  return is_deviation;
 }
 
 }  // namespace safety

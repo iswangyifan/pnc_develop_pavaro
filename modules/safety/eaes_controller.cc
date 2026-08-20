@@ -44,7 +44,10 @@ bool EaesController::Init(const std::string& proto_config_file_path) {
 }
 
 void EaesController::Reset() {
+  aes_output.Reset();
   algorithm_.Reset();
+  state_ = AESStateMemory();
+  state_.InitKalman();
   hand_torque_cnt = 0;
   memset(lane_line_invalid_cnt_, 0, sizeof(lane_line_invalid_cnt_));
   memset(lane_line_backup_, 0, sizeof(lane_line_backup_));
@@ -56,7 +59,7 @@ bool EaesController::Process(const LocalView& local_view,
                              const pnc::SafetyOutput& lon_safety_output,
                              pnc::SafetyOutput* const safety) {
   local_view_ = local_view;
-  ADEBUG << "eaes_sequence number: " << safety->header().sequence_num();
+  AINFO << "eaes_sequence number: " << safety->header().sequence_num();
   AINFO << "eAES process. ";
 
   if (!local_view_.em_lanes->has_header()) {
@@ -89,6 +92,7 @@ bool EaesController::Process(const LocalView& local_view,
   if (inhibit_flg || fault_flg) {
     aes_output.Reset();
     algorithm_.Reset();
+    state_ = AESStateMemory();
     if (inhibit_flg){
       AWARN << "eAES inhibit state=" << inhibit_flg;
       return true;
