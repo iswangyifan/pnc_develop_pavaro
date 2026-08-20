@@ -481,15 +481,18 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     if (SignedDistance(full, p_ref) > kConflictRange) {
       continue;
     }
-    const Position t_road(std::cos(X_ref[i](2)), std::sin(X_ref[i](2)));
-    const Position n_road(-t_road(1), t_road(0));
+    // 这组基取自车参考航向，不是参考线切向。绕行侧别本来就该按自车运动方向
+    // 定，但它和路沿用的参考线系在变道、弯道上会差一个航向角，
+    // AppendRoadHalfPlanes 里跨两系比较时要留容差。
+    const Position t_ego(std::cos(X_ref[i](2)), std::sin(X_ref[i](2)));
+    const Position n_ego(-t_ego(1), t_ego(0));
     const ConvexCollisionPoly& geo =
         obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
 
     // 半平面与退让下界成对写入，下标要对得上。沿法向外扩 r 等价于支撑值加 r。
     const auto append = [&](const Position& nrm, double accel) {
-      const double hard = std::abs(nrm.dot(n_road)) * kRoadBoundsLimitBuffer +
-                          std::abs(nrm.dot(t_road)) * kRearClearBuffer;
+      const double hard = std::abs(nrm.dot(n_ego)) * kRoadBoundsLimitBuffer +
+                          std::abs(nrm.dot(t_ego)) * kRearClearBuffer;
       const HalfPlane h =
           ReachableHalfPlane(nrm, SupportValue(full, nrm), p_ref, i, accel);
       step_half_planes_[i].push_back(h);
@@ -502,27 +505,27 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
 
     // 两侧都绕不过去：退化成"跟在后面"。障碍物必须在前方，否则会要求倒退。
     if (direction == 0.0) {
-      if (t_road.dot(obs.prediction[i].head<2>() - p_ref) > 0.0) {
-        append(-t_road, kLonDecelLimit);
+      if (t_ego.dot(obs.prediction[i].head<2>() - p_ref) > 0.0) {
+        append(-t_ego, kLonDecelLimit);
       }
       continue;
     }
 
     // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。
-    const Position n_side = direction > 0.0 ? n_road : -n_road;
+    const Position n_side = direction > 0.0 ? n_ego : -n_ego;
     Position n = n_side;
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
     if (sep.norm() > 1e-6 && SignedDistance(geo, p_ref) > 0.0) {
       const Position n_geo = sep.normalized();
       if (n_geo.dot(n_side) >= -kSideEps &&
-          std::abs(n_geo.dot(t_road)) <= kSideEps) {
+          std::abs(n_geo.dot(t_ego)) <= kSideEps) {
         n = n_geo;
       }
     }
 
     // 法向不再只有四个轴向，加速度预算按分量摊：对角墙同时要求横移和调速。
-    append(n, std::abs(n.dot(n_road)) * kLatAccelLimit +
-                  std::abs(n.dot(t_road)) * kLonDecelLimit);
+    append(n, std::abs(n.dot(n_ego)) * kLatAccelLimit +
+                  std::abs(n.dot(t_ego)) * kLonDecelLimit);
   }
 }
 
