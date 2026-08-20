@@ -611,6 +611,10 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
   } else if (msg_ptr->scenario_type() == planning_msgs::msg::Planning::VEHICLE_FOLLOW) {
     proto->mutable_scenario_status()->set_scenario_type(
         ScenarioType::VEHICLE_FOLLOW);
+  } else if (msg_ptr->scenario_type() ==
+             planning_msgs::msg::Planning::PLATOON_TOLL_GATE) {
+    proto->mutable_scenario_status()->set_scenario_type(
+        ScenarioType::PLATOON_TOLL_GATE);
   }
 
   if (msg_ptr->stage_type() == planning_msgs::msg::Planning::NO_STAGE) {
