@@ -50,6 +50,8 @@ class AgentManager {
   bool ChangeLane(int id, int direction);
   // 贴线行驶：+1 贴左侧车道线，-1 贴右侧，再按一次同方向回中心线
   bool SetLaneOffset(int id, int direction);
+  // 直接给横向偏移量 m，正=左。可以超出车道线，用来做缓慢挤入。
+  bool SetLateralOffset(int id, double offset);
   bool MoveTo(int id, double x, double y);
 
   void Update(double now_sec, double dt, const EgoState& ego);
@@ -105,8 +107,8 @@ class AgentManager {
   static bool PurePursuitStep(const LaneGeometry& geometry, double dt, double v,
                               double lateral_bias, double* x, double* y,
                               double* theta, double* lateral);
-  // 贴线行驶的横向偏移量：车侧边正好压在车道线上
-  static double LaneOffsetOf(const Agent& agent, double lane_width);
+  // 贴线偏移量：车侧边正好压在车道线上
+  double HugOffsetOf(const Agent& agent);
 
   // IDM 期望加速度：前车取同车道最近者，自车也算前车
   double DesiredAcceleration(const Agent& agent, const LaneGeometry& geometry,
@@ -128,8 +130,8 @@ class AgentManager {
                       const EgoState& ego, double min_gap) const;
   // 自车前后感知窗口的判定：返回 true 表示已出窗
   bool OutOfSensorRange(const Agent& agent, const EgoState& ego) const;
-  // 横向行为：按 lane_offset_ratio 掷 0=居中 / 1=贴左线 / -1=贴右线
-  int RollLaneOffsetDir();
+  // 横向行为：按 lane_offset_ratio 掷 居中 / 贴左线 / 贴右线，返回偏移量 m
+  double RollLaneOffset(const Agent& agent);
   // 按 N(mean, stddev) 取速并钳到 [min, max]
   double RollTrafficSpeed();
 
