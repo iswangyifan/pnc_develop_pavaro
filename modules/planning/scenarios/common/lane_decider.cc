@@ -2186,26 +2186,23 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
   constexpr double width_extend = 2.0;
 
   std::vector<std::string> valid_obst_ids;
-  const auto& cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
   for (const auto obstacle : obstacles) {
-    if (cur_reference_line_info != nullptr) {
-      SLBoundary obstacle_sl_boundary;
-      Obstacle* obstacle_in_ref =
-          cur_reference_line_info->path_decision()->Find(obstacle->id());
-      if (obstacle_in_ref) {
-        obstacle_sl_boundary = obstacle_in_ref->sl_boundary();
-        if (cur_reference_line_info->reference_line().IsOnLane(
-                obstacle_sl_boundary, 1.5)) {
-          continue;
-        }
-        if (obstacle_sl_boundary.start_l() > 5.0 ||
-            obstacle_sl_boundary.end_l() < -5.0) {
-          continue;
-        }
-        if (obstacle_sl_boundary.start_s() > init_s + 30.0 ||
-            obstacle_sl_boundary.end_s() < init_s - 50.0) {
-          continue;
-        }
+    SLBoundary obstacle_sl_boundary;
+    Obstacle* obstacle_in_leader_ref =
+        leader_reference_line_info->path_decision()->Find(obstacle->id());
+    if (obstacle_in_leader_ref) {
+      obstacle_sl_boundary = obstacle_in_leader_ref->sl_boundary();
+      if (leader_reference_line_info->reference_line().IsOnLane(
+              obstacle_sl_boundary, 1.5)) {
+        continue;
+      }
+      if (obstacle_sl_boundary.start_l() > 5.0 ||
+          obstacle_sl_boundary.end_l() < -5.0) {
+        continue;
+      }
+      if (obstacle_sl_boundary.start_s() > init_s + 30.0 ||
+          obstacle_sl_boundary.end_s() < init_s - 50.0) {
+        continue;
       }
     }
     valid_obst_ids.push_back(obstacle->id());
