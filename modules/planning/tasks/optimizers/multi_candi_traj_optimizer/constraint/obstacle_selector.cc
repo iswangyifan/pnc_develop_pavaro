@@ -158,14 +158,29 @@ bool ObstacleSelector::Select(
     }
     obs.half_length = 0.5 * obst_length;
     obs.half_width = 0.5 * obst_width;
+    // 预测末点时刻：GetPointAtTime 超出末点会返回末点本身，读它的
+    // relative_time 就拿到有效长度，预测长过 horizon 时正好等于 horizon
+    const double pred_end =
+        obs_ptr->GetPointAtTime(horizon_ * dt_).relative_time();
     for (int i = 0; i <= horizon_; ++i) {
+      const double t = i * dt_;
       State pred_state;
       if (eudm_traj != nullptr &&
-          InterpolateEudmState(*eudm_traj, eudm_t0_ + i * dt_, &pred_state)) {
+          InterpolateEudmState(*eudm_traj, eudm_t0_ + t, &pred_state)) {
         obs.prediction.emplace_back(pred_state);
         continue;
       }
-      const pnc::TrajectoryPoint point = obs_ptr->GetPointAtTime(i * dt_);
+      if (t > pred_end && !obs.prediction.empty()) {
+        // 预测比 horizon 短：末点之后按末点速度匀速外推。直接用 GetPointAtTime
+        // 会把车钉在末点，自车得去追一辆早就开走的车，尾段凭空多一堵墙。
+        // 静态障碍物 v=0，外推即原地不动，行为不变。
+        pred_state = obs.prediction.back();
+        pred_state(0) += pred_state(3) * std::cos(pred_state(2)) * dt_;
+        pred_state(1) += pred_state(3) * std::sin(pred_state(2)) * dt_;
+        obs.prediction.emplace_back(pred_state);
+        continue;
+      }
+      const pnc::TrajectoryPoint point = obs_ptr->GetPointAtTime(t);
       pred_state << point.path_point().x(), point.path_point().y(),
           point.path_point().theta(), point.v();
       obs.prediction.emplace_back(pred_state);

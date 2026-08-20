@@ -249,7 +249,8 @@ void ScenarioSimulator::BuildState(SimWorldState* state) const {
     box->set_path_type(agent.path_type == AgentPathType::LINE ? "line"
                                                               : "lane");
     box->set_is_lead(agent.is_lead);
-    box->set_lane_offset(agent.lane_offset_dir);
+    box->set_lane_offset(agent.lane_offset > 0.0 ? 1
+                       : (agent.lane_offset < 0.0 ? -1 : 0));
     for (size_t i = 0; i < agent.trajectory.size(); i += kPredictionStride) {
       auto* pt = box->add_prediction_point();
       pt->set_x(agent.trajectory[i].x);
@@ -468,8 +469,8 @@ std::string ScenarioSimulator::BuildPlatoonInfo(
      << (legal ? "" : "  << 超出有效窗口") << "\n";
   ss << "lead_x     " << lead_x << " m  (需 >= " << front_edge << ")\n";
   ss << "lane       " << lead->lane_id;
-  if (lead->lane_offset_dir != 0) {
-    ss << (lead->lane_offset_dir > 0 ? "  贴左线" : "  贴右线");
+  if (lead->lane_offset != 0.0) {
+    ss << (lead->lane_offset > 0.0 ? "  贴左线" : "  贴右线");
   }
   if (lead->lane_change_direction != 0) {
     // 纯跟踪没有"进度"，剩余横向偏差更能说明还差多少
@@ -549,6 +550,9 @@ void ScenarioSimulator::ApplyCommand(const SimCommand& command,
       break;
     case SimCommand::SET_OBSTACLE_OFFSET:
       ok = agents_.SetLaneOffset(command.id(), command.direction());
+      break;
+    case SimCommand::SET_OBSTACLE_LATERAL:
+      ok = agents_.SetLateralOffset(command.id(), command.value());
       break;
     case SimCommand::MOVE_OBSTACLE:
       ok = agents_.MoveTo(command.id(), command.x(), command.y());
