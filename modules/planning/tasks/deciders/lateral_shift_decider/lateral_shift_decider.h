@@ -134,7 +134,8 @@ class LateralShiftDecider : public Task {
   void ConstraintShiftWithLanes(
       const LateralShiftStatus::Type& type,
       double* const shift_distance,
-      bool has_obstacle);
+      const double origin_shift_distance,
+      const double distance_to_bound);
 
   bool NeedShiftReturnInFuture(
       const Obstacle& obstacle,
@@ -144,6 +145,8 @@ class LateralShiftDecider : public Task {
   bool IsBackVehicleInvade(
       const Obstacle& obstacle,
       const SLBoundary& pre_ls_boundary);
+
+  bool IsSameDirection(const Obstacle& obstacle) const;
 
  private:
   LateralShiftDeciderConfig task_config_;
