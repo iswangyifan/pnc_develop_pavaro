@@ -424,8 +424,10 @@ void DebugTool::EmInnerObstaclesCallback(
   visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
   clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
   //marker_array.markers.push_back(clear_marker);
-  std::vector<double> color_xyz;
-  float size_scale, color_a;
+  // 兜底值，否则遇到 front_radar / front_long_lidar 之外的 sensor_id
+  // （如 rear_radar、front_wide_camera）会空 vector 越界访问直接崩
+  std::vector<double> color_xyz = {0.5, 0.5, 0.5};
+  float size_scale = 1.0, color_a = 0.5;
   std::string sensor_souce = "unknwon";
   if ("front_radar" == msg->sensor_id()){
     color_xyz = {1.0, 0.0, 0.0};
