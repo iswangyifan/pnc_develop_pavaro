@@ -104,24 +104,76 @@ std::shared_ptr<ReferenceLineInfo> MultiCandiTrajOptimizer::ResolveReferenceLine
   return ref_line_info != nullptr ? ref_line_info : fallback;
 }
 
-std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
-    Frame* const frame,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  std::vector<CandidateTrajectory> candidates;
-  const EudmData* const eudm_data = frame->eudm_data();
-  if (eudm_data == nullptr || eudm_data->opt_future_size() == 0) {
-    AWARN << "[MultiCandiOpt] no EUDM opt_future available.";
-    return candidates;
+bool MultiCandiTrajOptimizer::BuildCandidateFromFuture(
+    Frame* const frame, const Future& future, const std::string& tag,
+    std::shared_ptr<ReferenceLineInfo> const fallback,
+    CandidateTrajectory* const candidate) const {
+  if (future.realized_scenarios_size() == 0) {
+    return false;
+  }
+  const auto& scenario = future.realized_scenarios(0);
+  const auto& ego_trajectory = scenario.ego_trajectory();
+  if (ego_trajectory.size() < 2) {
+    return false;
   }
 
   // EUDM 与 MCTO 共用 frame->planning_start_point()，起点应当一致；偏差过大说明
   // 拿到的不是本帧的 EUDM 输出。
   constexpr double kMaxStartDeviation = 2.0;
-  std::unordered_set<std::string> accepted_signatures;
+  const double start_deviation =
+      std::hypot(ego_trajectory.Get(0).path_point().x() - init_state_(0),
+                 ego_trajectory.Get(0).path_point().y() - init_state_(1));
+  if (start_deviation > kMaxStartDeviation) {
+    AWARN << "[MultiCandiOpt] EUDM future " << tag
+          << " start deviates from planning start point by " << start_deviation
+          << "m, skipped.";
+    return false;
+  }
 
+  if (!ResampleEudmTrajectory(ego_trajectory, &candidate->reference,
+                              &candidate->controls)) {
+    return false;
+  }
+  const auto& seq = future.action_sequence();
+  candidate->ref_line_info =
+      ResolveReferenceLine(frame, seq.target_lane_id(), fallback);
+  if (candidate->ref_line_info == nullptr) {
+    return false;
+  }
+  candidate->lane_id = candidate->ref_line_info->path_id();
+  candidate->eudm_scenario = &scenario;
+  const EudmLatAction lat_action = seq.main_lat_action();
+  const auto ref_type =
+      candidate->ref_line_info->reference_line().platoon_property().type;
+  const bool track_leader_path =
+      ref_type == PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+      ref_type ==
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
+  candidate->eudm_allow_cross_lane =
+      track_leader_path ||
+      lat_action == EudmLatAction::LANE_CHANGE_LEFT ||
+      lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
+      lat_action == EudmLatAction::NUDGE;
+  candidate->eudm_cost = future.cost();
+  candidate->label = tag + "_" + EudmLatAction_Name(lat_action) + "/" +
+                     EudmLonAction_Name(seq.main_lon_action());
+  return true;
+}
+
+std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  std::vector<CandidateTrajectory> candidates;
+  const EudmData* const eudm_data = frame->eudm_data();
+  if (eudm_data == nullptr) {
+    AWARN << "[MultiCandiOpt] no EUDM data available.";
+    return candidates;
+  }
+
+  std::unordered_set<std::string> accepted_signatures;
   for (int i = 0; i < eudm_data->opt_future_size(); ++i) {
     const Future& future = eudm_data->opt_future(i);
-    if (!std::isfinite(future.cost()) || future.realized_scenarios_size() == 0) {
+    if (!std::isfinite(future.cost())) {
       continue;
     }
     // 动作序列等价的 future 会解出同一条轨迹，只留一条，省掉重复的 iLQR。
@@ -130,55 +182,26 @@ std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
              .second) {
       continue;
     }
-
-    const auto& scenario = future.realized_scenarios(0);
-    const auto& ego_trajectory = scenario.ego_trajectory();
-    if (ego_trajectory.size() < 2) {
-      continue;
-    }
-    const double start_deviation =
-        std::hypot(ego_trajectory.Get(0).path_point().x() - init_state_(0),
-                   ego_trajectory.Get(0).path_point().y() - init_state_(1));
-    if (start_deviation > kMaxStartDeviation) {
-      AWARN << "[MultiCandiOpt] EUDM future " << i
-            << " start deviates from planning start point by "
-            << start_deviation << "m, skipped.";
-      continue;
-    }
-
     CandidateTrajectory candidate;
-    if (!ResampleEudmTrajectory(ego_trajectory, &candidate.reference,
-                                &candidate.controls)) {
+    if (!BuildCandidateFromFuture(frame, future, "eudm#" + std::to_string(i),
+                                  reference_line_info, &candidate)) {
       continue;
     }
-    const auto& seq = future.action_sequence();
-    candidate.ref_line_info =
-        ResolveReferenceLine(frame, seq.target_lane_id(), reference_line_info);
-    if (candidate.ref_line_info == nullptr) {
-      continue;
-    }
-    candidate.lane_id = candidate.ref_line_info->path_id();
-    candidate.eudm_scenario = &scenario;
-    const EudmLatAction lat_action = seq.main_lat_action();
-    const auto ref_type =
-        candidate.ref_line_info->reference_line().platoon_property().type;
-    const bool track_leader_path =
-        ref_type ==
-            PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
-        ref_type ==
-            PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
-    candidate.eudm_allow_cross_lane =
-        track_leader_path ||
-        lat_action == EudmLatAction::LANE_CHANGE_LEFT ||
-        lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
-        lat_action == EudmLatAction::NUDGE;
-    candidate.eudm_cost = future.cost();
-    candidate.label = "eudm#" + std::to_string(i) + "_" +
-                      EudmLatAction_Name(seq.main_lat_action()) + "/" +
-                      EudmLonAction_Name(seq.main_lon_action());
     ADEBUG << "[MultiCandiOpt] candidate: lane=" << candidate.lane_id
            << ", label=" << candidate.label
            << ", eudm_cost=" << future.cost();
+    candidates.push_back(std::move(candidate));
+  }
+  if (!candidates.empty() || !eudm_data->has_backup_future()) {
+    return candidates;
+  }
+
+  CandidateTrajectory candidate;
+  if (BuildCandidateFromFuture(frame, eudm_data->backup_future(), "backup",
+                               reference_line_info, &candidate)) {
+    AWARN << "[MultiCandiOpt] no feasible EUDM future, using the backup "
+             "deceleration trajectory: lane=" << candidate.lane_id
+          << ", label=" << candidate.label;
     candidates.push_back(std::move(candidate));
   }
   return candidates;

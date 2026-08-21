@@ -35,10 +35,14 @@ class MultiCandiTrajOptimizer : public Task {
                Frame* const frame);
 
   // 遍历 opt_future 生成候选：定位目标车道的参考线、重采样初始解、剔除重复。
-  // 候选之间彼此独立，车道只是 future 的属性，不构成任务划分。
   std::vector<CandidateTrajectory> BuildCandidates(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  bool BuildCandidateFromFuture(
+      Frame* const frame, const Future& future, const std::string& tag,
+      std::shared_ptr<ReferenceLineInfo> const fallback,
+      CandidateTrajectory* const candidate) const;
 
   // target_lane_id → 参考线。id 为空时回退自车道，仍找不到则用 fallback。
   std::shared_ptr<ReferenceLineInfo> ResolveReferenceLine(
