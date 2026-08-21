@@ -67,7 +67,7 @@ void LaneFollowKeyScenarios::CalculateAreaScope(Frame* const frame) {
   double a_max = pnc::TruckConfigProvider::GetConfig().
              tractor_config().max_acceleration();
   s_front_ = config_.lon_min() + ego_speed * config_.horizon() 
-      + 0.5 * a_max * config_.horizon() * config_.horizon();
+      + 0.5 * a_max * config_.horizon() * config_.horizon() + 2.0;
   s_back_ = -config_.lon_min() - 1.2 * ego_speed * config_.horizon();
 
   AINFO << "[EUDM/KeyScenarios] CalculateAreaScope config: lon_min=" << config_.lon_min()
@@ -147,19 +147,26 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
 
   const Obstacle* leader_obstacle = nullptr;
   double leader_s = 200.0;
+  auto ego_ref_line = frame->GetCurrentReferenceLineInfo();
 
   // Get lead vehicle info from LeadVehicle singleton (V2V), not from frame->obstacles()
   if (LeadVehicle::Instance()->is_valided()) {
     leader_obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
     // current_path_point().s() is invalid, convert x,y to s on ego lane
-    auto ego_ref_line = frame->GetCurrentReferenceLineInfo();
-    if (ego_ref_line != nullptr) {
-      pnc::SLPoint leader_sl;
-      if (ego_ref_line->reference_line().XYToSL(
-              pnc::Vec2d(LeadVehicle::Instance()->current_path_point().x(),
-                         LeadVehicle::Instance()->current_path_point().y()),
-              &leader_sl)) {
-        leader_s = leader_sl.s() - ego_s_on_lanes_[frame->ego_lane_id()];
+    AINFO << "[EUDM/KeyScenarios] FilterObstacles GetCurrentReferenceLineInfo: "
+          << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
+    if (ego_ref_line != nullptr && leader_obstacle != nullptr) {
+      const auto& leader_obst = leader_obstacle->perception_obstacle();
+      pnc::Box2d leader_box(leader_obst.position().x(),
+                            leader_obst.position().y(),
+                            leader_obst.heading(),
+                            leader_obst.length(),
+                            leader_obst.width());
+      SLBoundary leader_sl_boundary;
+      if (ego_ref_line->reference_line().GetSLBoundary(leader_box,
+                                                       &leader_sl_boundary)) {
+        double ego_end_s = ego_ref_line->tractor_sl_boundary().end_s();
+        leader_s = leader_sl_boundary.start_s() - ego_end_s;
       }
     }
     AINFO << "[EUDM/KeyScenarios] FilterObstacles lead_vehicle from singleton: vehicle_id="
@@ -177,20 +184,49 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   for (auto* obstacle : frame->obstacles()) {
     // Skip OCC obstacles
     if (obstacle->is_occ()) {
-      // AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: is_occ";
       continue;
     }
 
     ProjectInfo project_info = obstacle->nearest_project_info();
-    if (project_info.s - ego_s_on_lanes_[project_info.lane_id] > s_front_ ||
-        project_info.s - ego_s_on_lanes_[project_info.lane_id] < s_back_) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: out_of_range"
-            << " s=" << project_info.s << " ego_s=" << ego_s_on_lanes_[project_info.lane_id]
+    // Project obstacle onto ego_ref_line for consistent coordinate system
+    double obs_rel_s = 0.0;
+    double obs_rel_s_back = 0.0;
+    if (ego_ref_line != nullptr) {
+      // Project obstacle's bounding box onto ego's reference line
+      pnc::Box2d obs_box(obstacle->perception_obstacle().position().x(),
+                         obstacle->perception_obstacle().position().y(),
+                         obstacle->perception_obstacle().heading(),
+                         obstacle->perception_obstacle().length(),
+                         obstacle->perception_obstacle().width());
+      SLBoundary obs_sl_on_ego;
+      if (ego_ref_line->reference_line().GetSLBoundary(obs_box, &obs_sl_on_ego)) {
+        const auto& ego_sl = ego_ref_line->tractor_sl_boundary();
+        double ego_end_s = ego_sl.end_s();
+        double ego_start_s = ego_sl.start_s();
+        if (pnc::TruckStateProvider::is_trailer_jointed()) {
+          ego_start_s -= pnc::TruckConfigProvider::GetConfig()
+                             .trailer_config()
+                             .length();
+        }
+        obs_rel_s = obs_sl_on_ego.start_s() - ego_end_s;       // front check
+        obs_rel_s_back = obs_sl_on_ego.start_s() - ego_start_s; // back check
+      } else {
+        // Fallback: use obstacle's own sl_boundary and ego center
+        obs_rel_s = obstacle->sl_boundary().start_s() -
+                    ego_s_on_lanes_[project_info.lane_id];
+        obs_rel_s_back = obs_rel_s;
+      }
+    } 
+             AINFO   << " obs_rel_s=" << obs_rel_s << " obs_rel_s_back=" << obs_rel_s_back
             << " s_front=" << s_front_ << " s_back=" << s_back_;
+            
+     // Ensure s_front_ covers at least the lead vehicle distance
+    if (obs_rel_s > std::max(s_front_, leader_s) || obs_rel_s_back < s_back_) {
+      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: out_of_range";
       continue;
     }
 
-    if (obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
+    if (obstacle->nearest_project_info().lane_id == frame->ego_lane_id() || obstacle->nearest_project_info().lane_id == LeadVehicle::Instance()->lane_id()) {
       filtered_obstcles_[obstacle->id()] = obstacle;
       continue;
     }
@@ -202,10 +238,9 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     }
 
     // For non-ego-lane obstacles, skip if farther than platoon leader
-    if (LeadVehicle::Instance()->is_valided() && 
-        project_info.s - ego_s_on_lanes_[project_info.lane_id] > leader_s) {
+    if (LeadVehicle::Instance()->is_valided() && obs_rel_s > leader_s + 4.0) {
       AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
-            << " obs_rel_s=" << (project_info.s - ego_s_on_lanes_[project_info.lane_id]) << " leader_s=" << leader_s;
+            << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s;
       continue;
     }
 
@@ -214,7 +249,8 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
 
   AINFO << "[EUDM/KeyScenarios] FilterObstacles: " << filtered_obstcles_.size() << " obstacles";
   for (const auto& obs : filtered_obstcles_) {
-    AINFO << "[EUDM/KeyScenarios]   obstacle: " << obs.first;
+    AINFO << "[EUDM/KeyScenarios]   obstacle: " << obs.first
+          << " is_static=" << obs.second->is_static();
   } 
   FilterObstaclesBackofEgo(frame);
 }
@@ -954,6 +990,7 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
         continue;
       }
       max_kappa = std::max(max_kappa, std::fabs(pt.kappa()));
+      double radius = 1.0 / (std::fabs(pt.kappa()) + pnc::kMathEpsilon);
     }
     double min_radius = 1 / max_kappa;
     min_radius = std::max(min_radius, 10.0);
@@ -991,10 +1028,16 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
         speed_limit_by_map = std::min(speed_limit_by_map, speed_limit_ref_line);
       }
     }
+    // AINFO << "[EUDM/KeyScenarios] CalculateDesiredSpeed lane="
+    //       << reference_line_info->reference_line().id()
+    //       << " target_speed=" << target_speed
+    //       << " speed_limit_by_kappa=" << speed_limit_by_kappa
+    //       << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
     desired_speed_[reference_line_info->reference_line().id()] = std::min(
         std::min(std::min(target_speed, speed_limit_by_kappa), speed_limit_by_map),
         PlatoonInstruction::Instance()->command().target_speed());
   }
+
 }
 
 double LaneFollowKeyScenarios::CalMaxCentricAccelerationLimit(const double min_radius) {

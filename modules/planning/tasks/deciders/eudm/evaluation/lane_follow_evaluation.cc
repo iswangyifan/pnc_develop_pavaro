@@ -281,8 +281,8 @@ bool LaneFollowEvaluation::CalculateEfficiencyCost(
 bool LaneFollowEvaluation::CalculateSafetyCost(
     const EudmScenario& scenario, std::vector<double> layer_time,
     double* const safety_cost) {
-  constexpr double kObstInflatedLength = 2.0;
-  constexpr double kObstInflatedWidth = 1.0;
+  constexpr double kObstInflatedLength = 0.4;
+  constexpr double kObstInflatedWidth = 0.4;
   // RSS-like safety cost: proportional to inverse distance * relative velocity
   // Consistent with EudmPlanner::CostFunction::EvaluateSafetyStatus
   constexpr double kSafetyDistanceWeight = 10.0;
@@ -330,62 +330,62 @@ bool LaneFollowEvaluation::CalculateSafetyCost(
 
       // RSS-based safety check for every state (consistent with
       // EudmPlanner::CostFunction::EvaluateSafetyStatus)
-      {
-        RssChecker::RssFrenetState ego_fs, other_fs;
-        double dx = ego_pt.path_point().x() - obst_pt.path_point().x();
-        double dy = ego_pt.path_point().y() - obst_pt.path_point().y();
-        double ego_heading = ego_pt.path_point().theta();
-        double longi_dist =
-            dx * std::cos(ego_heading) + dy * std::sin(ego_heading);
-        double lat_dist =
-            -dx * std::sin(ego_heading) + dy * std::cos(ego_heading);
-        ego_fs.s = 0.0;
-        ego_fs.v_s = ego_pt.v();
-        ego_fs.d = 0.0;
-        ego_fs.v_d = 0.0;
-        other_fs.s = longi_dist;
-        other_fs.v_s = obst_pt.v();
-        other_fs.d = lat_dist;
-        other_fs.v_d = 0.0;
+      // {
+      //   RssChecker::RssFrenetState ego_fs, other_fs;
+      //   double dx = ego_pt.path_point().x() - obst_pt.path_point().x();
+      //   double dy = ego_pt.path_point().y() - obst_pt.path_point().y();
+      //   double ego_heading = ego_pt.path_point().theta();
+      //   double longi_dist =
+      //       dx * std::cos(ego_heading) + dy * std::sin(ego_heading);
+      //   double lat_dist =
+      //       -dx * std::sin(ego_heading) + dy * std::cos(ego_heading);
+      //   ego_fs.s = 0.0;
+      //   ego_fs.v_s = ego_pt.v();
+      //   ego_fs.d = 0.0;
+      //   ego_fs.v_d = 0.0;
+      //   other_fs.s = longi_dist;
+      //   other_fs.v_s = obst_pt.v();
+      //   other_fs.d = lat_dist;
+      //   other_fs.v_d = 0.0;
 
-        RssChecker::RssVehicleParams ego_vp, other_vp;
-        const auto& truck_config =
-            pnc::TruckConfigProvider::GetConfig().tractor_config();
-        ego_vp.length = truck_config.length();
-        ego_vp.width = truck_config.width();
-        ego_vp.d_cr = truck_config.wheel_base() * 0.5;
-        other_vp.length = obst.obstacle().length();
-        other_vp.width = obst.obstacle().width();
-        other_vp.d_cr = other_vp.length * 0.5;
+      //   RssChecker::RssVehicleParams ego_vp, other_vp;
+      //   const auto& truck_config =
+      //       pnc::TruckConfigProvider::GetConfig().tractor_config();
+      //   ego_vp.length = truck_config.length();
+      //   ego_vp.width = truck_config.width();
+      //   ego_vp.d_cr = truck_config.wheel_base() * 0.5;
+      //   other_vp.length = obst.obstacle().length();
+      //   other_vp.width = obst.obstacle().width();
+      //   other_vp.d_cr = other_vp.length * 0.5;
 
-        RssChecker::RssConfig rss_config;
-        bool is_rss_safe = true;
-        RssChecker::LongitudinalViolateType lon_type;
-        double rss_vel_low = 0.0, rss_vel_up = 0.0;
-        RssChecker::RssCheck(ego_fs, other_fs, ego_vp, other_vp, rss_config,
-                             &is_rss_safe, &lon_type, &rss_vel_low,
-                             &rss_vel_up);
-        if (!is_rss_safe) {
-          constexpr double kRssOverSpeedLinearCoeff = 0.1;
-          constexpr double kRssOverSpeedPowerCoeff = 0.01;
-          constexpr double kRssLackSpeedLinearCoeff = 0.1;
-          constexpr double kRssLackSpeedPowerCoeff = 0.01;
-          if (lon_type == RssChecker::LongitudinalViolateType::TooFast) {
-            *safety_cost +=
-                kRssOverSpeedLinearCoeff * ego_pt.v() *
-                std::pow(10.0,
-                         kRssOverSpeedPowerCoeff *
-                             std::fabs(ego_pt.v() - rss_vel_up));
-          } else if (lon_type ==
-                     RssChecker::LongitudinalViolateType::TooSlow) {
-            *safety_cost +=
-                kRssLackSpeedLinearCoeff * ego_pt.v() *
-                std::pow(10.0,
-                         kRssLackSpeedPowerCoeff *
-                             std::fabs(ego_pt.v() - rss_vel_low));
-          }
-        }
-      }
+      //   RssChecker::RssConfig rss_config;
+      //   bool is_rss_safe = true;
+      //   RssChecker::LongitudinalViolateType lon_type;
+      //   double rss_vel_low = 0.0, rss_vel_up = 0.0;
+      //   RssChecker::RssCheck(ego_fs, other_fs, ego_vp, other_vp, rss_config,
+      //                        &is_rss_safe, &lon_type, &rss_vel_low,
+      //                        &rss_vel_up);
+      //   if (!is_rss_safe) {
+      //     constexpr double kRssOverSpeedLinearCoeff = 0.1;
+      //     constexpr double kRssOverSpeedPowerCoeff = 0.01;
+      //     constexpr double kRssLackSpeedLinearCoeff = 0.1;
+      //     constexpr double kRssLackSpeedPowerCoeff = 0.01;
+      //     if (lon_type == RssChecker::LongitudinalViolateType::TooFast) {
+      //       *safety_cost +=
+      //           kRssOverSpeedLinearCoeff * ego_pt.v() *
+      //           std::pow(10.0,
+      //                    kRssOverSpeedPowerCoeff *
+      //                        std::fabs(ego_pt.v() - rss_vel_up));
+      //     } else if (lon_type ==
+      //                RssChecker::LongitudinalViolateType::TooSlow) {
+      //       *safety_cost +=
+      //           kRssLackSpeedLinearCoeff * ego_pt.v() *
+      //           std::pow(10.0,
+      //                    kRssLackSpeedPowerCoeff *
+      //                        std::fabs(ego_pt.v() - rss_vel_low));
+      //     }
+      //   }
+      // }
 
       if (!check_distance) {
         continue;

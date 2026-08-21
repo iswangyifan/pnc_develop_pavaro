@@ -202,8 +202,28 @@ bool EUDM::Process(
   AINFO << "EUDM::evaluation_ done, cost=" << (t4 - t3) * 1000.0 << "ms"
         << ", total=" << (t4 - t0) * 1000.0 << "ms";
 
-  // Print ranked action sequences
   auto* eudm_data = frame_->eudm_data();
+
+  // Print backup trajectory for debugging
+  if (eudm_data->has_backup_future()) {
+    const auto& backup = eudm_data->backup_future();
+    for (int sr = 0; sr < backup.realized_scenarios_size(); ++sr) {
+      const auto& scen = backup.realized_scenarios(sr);
+      AINFO << "EUDM_BACKUP_TRAJ_START traj_size=" << scen.ego_trajectory_size();
+      for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
+        const auto& tp = scen.ego_trajectory(pi);
+        AINFO << "EUDM_BACKUP_TRAJ " << tp.path_point().x()
+              << " " << tp.path_point().y()
+              << " " << tp.path_point().theta()
+              << " " << tp.v() << " " << tp.a()
+              << " " << tp.relative_time()
+              << " " << tp.path_point().s();
+      }
+      AINFO << "EUDM_BACKUP_TRAJ_END";
+    }
+  }
+
+  // Print ranked action sequences
   AINFO << "EUDM ranked actions:";
   for (int i = 0; i < eudm_data->opt_future_size(); ++i) {
     const auto& future = eudm_data->opt_future(i);
@@ -221,19 +241,13 @@ bool EUDM::Process(
             << " t=" << act.during_time();
     }
   }
+
   if (eudm_data->has_backup_future()) {
     const auto& backup = eudm_data->backup_future().action_sequence();
     AINFO << "  backup: main=" << EudmLatAction_Name(backup.main_lat_action())
           << " lon=" << EudmLonAction_Name(backup.main_lon_action());
   }
   
-
-  if (eudm_data->opt_future_size() == 0) {
-    AERROR << "EUDM: opt_future_size is 0, no valid futures available.";
-    return false;
-
-  }
-  AINFO << "EUDM_CYCLE_END";
   // Print optimal future's forward simulation trajectories (ego + key obstacles)
   if (eudm_data->opt_future_size() > 0) {
     const auto& opt_future = eudm_data->opt_future(0);
@@ -250,7 +264,7 @@ bool EUDM::Process(
               << " " << tp.relative_time()
               << " " << tp.delta();
       }
-      // Key obstacle trajectories
+      // Key obstacle trajectories (forward simulation)
       for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
         const auto& obst = scen.key_obstacles(oi);
         for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
@@ -263,6 +277,20 @@ bool EUDM::Process(
                 << " " << tp.relative_time()
                 << " " << tp.delta();
         }
+        // // Prediction trajectory for this obstacle (from frame)
+        // for (auto* obs : frame_->obstacles()) {
+        //   if (obs->id() == obst.id()) {
+        //     for (const auto& tp : obs->trajectory().trajectory_point()) {
+        //       AINFO << "EUDM_PRED " << obst.id()
+        //             << " " << tp.path_point().x()
+        //             << " " << tp.path_point().y()
+        //             << " " << tp.path_point().theta()
+        //             << " " << tp.v() << " " << tp.a()
+        //             << " " << tp.relative_time();
+        //     }
+        //     break;
+        //   }
+        // }
       }
     }
   }
@@ -284,6 +312,7 @@ bool EUDM::Process(
         ->CopyFrom(frame_->eudm_data()->opt_future(0).action_sequence());
   }
 
+  AINFO << "EUDM_CYCLE_END";
 
   return true;
 }

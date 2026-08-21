@@ -129,7 +129,7 @@ class ForwardSimulation {
   bool OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame,
                                     EudmScenario* const scenario);
 
-  bool PropagateOneStep(double sim_dt, const IdmConfigs& idm_params,
+  bool PropagateOneStep(double sim_dt, IdmConfigs& idm_params,
                         const PurePursuitConfigs& pp_params,
                         double wheel_base,
                         const State& init_state,
@@ -142,7 +142,8 @@ class ForwardSimulation {
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,
-                                double last_acc, double* const desired_acc);
+                                double last_acc, double* const desired_acc,
+                                double min_jerk, double min_acc);
   void LimitLateralControl(double dt, double velocity, double last_steer_angle,
                            double* const steer_angle);
 
@@ -152,6 +153,7 @@ class ForwardSimulation {
   bool FindEgosLeadingVehicle(
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+      const DcpAction& action,
       std::pair<std::string, LonState>* const leading_vehicle);
 
   bool FindLeadVehicleOnLeaderRefLine(
@@ -160,7 +162,20 @@ class ForwardSimulation {
 
   void FindObstsLeadingVehicle(size_t index,
                                const std::vector<ObstacleInfo>& obst_vec,
+                               const std::shared_ptr<ReferenceLineInfo>& current_ref_line,
                                LonState* const leading_lon_state);
+
+  // Detect cut-in (sudden leading-vehicle distance drop > 5 m) and adapt
+  // time-headway / safe-distance to prevent aggressive deceleration, with
+  // gradual linear recovery over 3 s.  Also computes relaxed min_jerk and
+  // min_acc with the same recovery mechanism for LimitLongitudinalControl.
+  void ApplyCutInAdaptation(double sim_dt, const LonState& leading_state,
+                            const State& init_state, IdmConfigs* idm_params,
+                            double* min_jerk, double* min_acc);
+
+  // Generate a default backup future: deceleration-to-stop trajectory
+  // along the platoon leader's reference line with max jerk and deceleration.
+  void GenerateBackupFuture(Frame* const frame);
 
   bool IsObstacleOnLane(
     const std::string& lane_id,
@@ -181,6 +196,16 @@ class ForwardSimulation {
 
   CandidateTrajectoryPoint plannig_start_point_;
   double wheel_base_ = 0.0;
+
+  // Cut-in detection: track previous leading vehicle distance for sudden
+  // drop detection (>5m → new vehicle cut in).  Thread-local to avoid
+  // data races when multiple futures are simulated in parallel.
+  static thread_local double last_leading_s_;
+  static thread_local bool cut_in_active_;
+  static thread_local double cut_in_duration_;
+  // Whether the leading vehicle (min of immediate leader and platoon leader)
+  // is faster than ego.  Set and consumed by ApplyCutInAdaptation.
+  static thread_local bool leading_vehicle_faster_;
 
   // Thread-local: each worker thread gets its own copy to avoid data races
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
