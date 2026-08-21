@@ -363,9 +363,13 @@ ConstraintProjection::DetermineObstaclePassDirection(
 
   // 横向范围要取冲突时刻的：切入目标此刻还在隔壁车道。
   const pnc::Vec2d obs_point(obs_center(0), obs_center(1));
-  const pnc::Box2d obs_box(obs_point, obs_state(2), 2.0 * obs.half_length, 2.0 * obs.half_width);
+  std::vector<pnc::Vec2d> corners;
+  for (const auto& p : PlaceOutline(obs.body_local, obs_center(0),
+                                    obs_center(1), obs_state(2))) {
+    corners.emplace_back(p.x(), p.y());
+  }
   SLBoundary sl_boundary;
-  if (!reference_line_info->reference_line().GetSLBoundary(obs_box,
+  if (!reference_line_info->reference_line().GetSLBoundary(corners,
                                                            &sl_boundary)) {
     return PassDecision::kBlocked;
   }
@@ -503,9 +507,10 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
                    .b));
     };
 
-    // 两侧都绕不过去：退化成"跟在后面"。障碍物必须在前方，否则会要求倒退。
+    // 两侧都绕不过去：退化成"跟在后面"。碰撞多边形最靠后的点要在参考点前方，
+    // 否则这条半平面等于要求倒退。
     if (direction == 0.0) {
-      if (t_ego.dot(obs.prediction[i].head<2>() - p_ref) > 0.0) {
+      if (-SupportValue(full, -t_ego) > t_ego.dot(p_ref)) {
         append(-t_ego, kLonDecelLimit);
       }
       continue;
@@ -635,34 +640,16 @@ void ConstraintProjection::BuildCollisionPolygons(
       occ_ego_built = true;
     }
     const EgoFootprints& fp = is_occ ? occ_ego : ego;
-
-    // OCC 静止，直接用世界系感知多边形；求包只是非凸兜底，Minkowski 只支持凸。
-    std::vector<PolyPoint> occ_hull;
-    if (is_occ) {
-      pnc::Polygon2d poly = obs.obstacle_ptr->polygon();
-      if (poly.num_of_corners() >= 3 &&
-          (poly.is_convex() || poly.ComputeConvexHull())) {
-        for (const auto& c : poly.corners()) {
-          occ_hull.emplace_back(c.x(), c.y());
-        }
-      }
-    }
-    const bool use_hull = occ_hull.size() >= 3;
-    if (!use_hull && (obs.half_length < 1e-6 || obs.half_width < 1e-6)) {
+    if (obs.body_local.size() < 3) {
       continue;
     }
 
     for (int i = 0; i <= horizon_; ++i) {
-      if (use_hull) {
-        obs.collision_polys[i] = MinkowskiSumConvex(occ_hull, fp.full[i]);
-        obs.geo_polys[i] = MinkowskiSumConvex(occ_hull, fp.geo[i]);
-        continue;
-      }
-      const std::vector<PolyPoint> box = BuildBoxCorners(
-          obs.prediction[i](0), obs.prediction[i](1), obs.prediction[i](2),
-          obs.half_length, obs.half_width);
-      obs.collision_polys[i] = MinkowskiSumConvex(box, fp.full[i]);
-      obs.geo_polys[i] = MinkowskiSumConvex(box, fp.geo[i]);
+      const std::vector<PolyPoint> body =
+          PlaceOutline(obs.body_local, obs.prediction[i](0),
+                       obs.prediction[i](1), obs.prediction[i](2));
+      obs.collision_polys[i] = MinkowskiSumConvex(body, fp.full[i]);
+      obs.geo_polys[i] = MinkowskiSumConvex(body, fp.geo[i]);
     }
   }
 }

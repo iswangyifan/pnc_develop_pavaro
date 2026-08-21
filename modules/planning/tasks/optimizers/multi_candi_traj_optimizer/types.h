@@ -71,11 +71,15 @@ struct StepAdmmData {
         lambda_u(_lambda_u) {}
 };
 
-// 障碍物在约束层的表示：盒子尺寸 + 逐步预测 + 逐步碰撞多边形。
+// 障碍物在约束层的表示：本体轮廓 + 逐步预测 + 逐步碰撞多边形。
+// 约束层只认凸多边形：感知给多边形的直接用，给盒子的在 ObstacleSelector
+// 里转成四个角，往下不再区分。
 struct ConstraintObstacle {
   const Obstacle* obstacle_ptr;
-  double half_length;
-  double half_width;
+  // 本体轮廓，障碍物自身坐标系，逆时针。按 prediction[i] 摆出去就是该步的世界系轮廓。
+  std::vector<PolyPoint> body_local;
+  // body_local 的外接半径，预筛用
+  double circumradius = 0.0;
   std::vector<State> prediction;  // 逐步预测位姿，size == horizon + 1
   // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
   std::vector<ConvexCollisionPoly> collision_polys;

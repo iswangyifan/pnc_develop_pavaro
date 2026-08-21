@@ -82,7 +82,7 @@ class Obstacle {
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
 
-  const pnc::occ::OBB& occ_obb() {
+  const pnc::occ::OBB& occ_obb() const {
     return occ_obb_;
   }
 

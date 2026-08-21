@@ -239,6 +239,19 @@ std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta,
   return corners;
 }
 
+std::vector<PolyPoint> PlaceOutline(const std::vector<PolyPoint>& local,
+                                    const double cx, const double cy,
+                                    const double theta) {
+  const double c = std::cos(theta);
+  const double s = std::sin(theta);
+  std::vector<PolyPoint> out;
+  out.reserve(local.size());
+  for (const auto& p : local) {
+    out.emplace_back(cx + c * p.x() - s * p.y(), cy + s * p.x() + c * p.y());
+  }
+  return out;
+}
+
 std::vector<PolyPoint> BuildBoxCorners(double cx, double cy, double theta,
                                        double half_len, double half_wid) {
   const double c = std::cos(theta);
