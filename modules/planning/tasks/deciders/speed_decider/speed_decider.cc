@@ -28,6 +28,7 @@ namespace deepway {
 namespace planning {
 
 const int kDebugStep = 1;
+const int kDebugAllStep = 10;
 
 SpeedDecider::SpeedDecider(const pnc::TaskConfig& config,
                            const std::shared_ptr<PlanningInternal>& internal)
@@ -116,7 +117,7 @@ bool SpeedDecider::Process(
 
   // platoon information
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
-    auto command = PlatoonInstruction::Instance()->command();
+    const auto& command = PlatoonInstruction::Instance()->command();
     ADEBUG << "target_speed, s0, thw: " << command.target_speed()
           << ", " << command.min_safe_following_distance()
           << ", " << command.time_headway();
@@ -937,6 +938,23 @@ bool SpeedDecider::FindTargetObstacle() {
   if (stop_obstacle_) {
     ADEBUG << "find stop obstacle, id: " << stop_obstacle_->id();
   }
+
+  if (stop_obstacle_ && LeadVehicle::Instance()->is_valided()) {
+    SLBoundary stop_sl_boundary;
+    if (reference_line_info_->reference_line().GetSLBoundary(
+            stop_obstacle_->bounding_box(), &stop_sl_boundary)) {
+      double leader_end_s = platoon_leader_sl_boundary.end_s();
+      if (stop_sl_boundary.start_s() <= leader_end_s) {
+        ADEBUG << "stop obstacle is behind/within leader box, "
+               << "stop_start_s=" << stop_sl_boundary.start_s()
+               << ", leader_end_s=" << leader_end_s
+               << ", override target_obstacle to stop obstacle";
+        target_obstacle_ = stop_obstacle_;
+        has_stop_obstacle_ = true;
+      }
+    }
+  }
+
   if (target_obstacle_) {
     ADEBUG << "find target obstacle, id: " << target_obstacle_->id();
     return true;
@@ -1197,7 +1215,7 @@ double SpeedDecider::CalAccelerationWithIDM(double v,
     s_ratio = std::fmin(s_ratio, kSRatioHighSpeed);
   }
 
-  if (i % kDebugStep == 0 && i <= 10) {
+  if (i % kDebugStep == 0 && i <= kDebugAllStep) {
     ADEBUG << "t: " << i * params.unit_t
           << ", s, s_desired: " << s << ", " << s_desired
           << ", v, v_ref, v_obs: " << v << ", " << v_ref << "," << v_obs
@@ -1242,7 +1260,7 @@ double SpeedDecider::CalAccelerationWithIDM(double v,
                                   std::tanh((a_iidm - a_cah) / params.soft_deceleration));
   }
   
-  if (i % kDebugStep == 0 && i <= 10) {
+  if (i % kDebugStep == 0 && i <= kDebugAllStep) {
     ADEBUG << "t: " << i * params.unit_t
           << ", a_desired: " << a_desired
           << ", s, s_desired: " << s << ", " << s_desired
@@ -1304,7 +1322,7 @@ double SpeedDecider::CalAccelerationWithPID(double v,
   }
 
   int i = params.time_index;
-  if (i % kDebugStep == 0 && i <= 10) {
+  if (i % kDebugStep == 0 && i <= kDebugAllStep) {
     ADEBUG << "t: " << i * params.unit_t
           // << ", speed_offset, speed_error_upper, speed_error_limit: "
           // << speed_offset << ", " << speed_error_upper << ", " << speed_error_limit << ", "
@@ -1385,7 +1403,7 @@ double SpeedDecider::CalAccelerationWithCACC(double v_ego, double v_obs,
   double a_desired = a_position + a_velocity + a_feedforward;
 
   int i = params.time_index;
-  if (i % kDebugStep == 0 && i <= 10) {
+  if (i % kDebugStep == 0 && i <= kDebugAllStep) {
     ADEBUG << "---t=" << i * 0.1 << ", v_ego=" << v_ego << ", v_obs=" << v_obs
            << ", s_ego=" << s_ego << ",s_obs=" << s_obs
            << ", s_desired=" << s_desired << ", a_obs=" << a_obs
@@ -1621,6 +1639,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     // debug
     ADEBUG << "leading vehicle(id, s, v, a): " << params.leading_vehicle->id()
            << ", " << s_obs << ", " << v_obs << ", " << a_obs;
+    
 
   } else {
     // virtual obstacle
@@ -1803,6 +1822,29 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   }
   ADEBUG << "is_oncoming_vehicle: " << is_oncoming_vehicle;
 
+  // Detect crossing obstacle when platoon is in a turn (turn-yield-straight)
+  const Obstacle* crossing_obs = FindCrossingObstacleInTurn();
+  double crossing_s = 300.0;
+  double crossing_v = 0.0;
+  if (crossing_obs != nullptr) {
+    PathDecision* path_decision = reference_line_info_->path_decision();
+    auto* mutable_crossing_obs = path_decision->Find(crossing_obs->id());
+    if (mutable_crossing_obs != nullptr &&
+        !mutable_crossing_obs->st_boundary().IsEmpty()) {
+      crossing_s = mutable_crossing_obs->st_boundary().min_s();
+    } else {
+      // Fallback: use SL boundary when ST boundary is empty (memory case)
+      SLBoundary crossing_sl;
+      if (reference_line_info_->reference_line().GetSLBoundary(
+              crossing_obs->bounding_box(), &crossing_sl)) {
+        crossing_s = crossing_sl.start_s() - ego_end_s;
+      }
+    }
+    crossing_v = crossing_obs->speed();
+    AINFO << "Turn-yield: crossing_obs=" << crossing_obs->id()
+          << ", crossing_s=" << crossing_s << ", crossing_v=" << crossing_v;
+  }
+
   // find front-front vehicle (disabled when leading vehicle is platoon leader)
   double ff_s_obs = 300.0;
   double ff_v_obs = 0.0;
@@ -1859,7 +1901,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       a_cruise = gain_velocity * (v_ref - v);
       a_cruise = std::max(a_cruise, -0.5);  
 
-      // if (i % kDebugStep == 0 && i <= 10) ADEBUG << "v_ref: " << v_ref;
+      // if (i % kDebugStep == 0 && i <= kDebugAllStep) ADEBUG << "v_ref: " << v_ref;
 
       // reference distance, <s, v>
       // if (t <= s_limit_end_t && i < s_v_limit.size() && 
@@ -1889,7 +1931,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       double s_desired_min = safe_distance + std::fmax(0.0,
           v * (thw - thw_tolerance) + v_factor * v * (v - v_obs) / 
           (2 * std::sqrt(params.max_acceleration * params.soft_deceleration) + kEpsilon));
-      if (i % kDebugStep == 0 && i <= 10) {
+      if (i % kDebugStep == 0 && i <= kDebugAllStep) {
         // ADEBUG << "safe_distance, v * thw, v_factor, s_other: " 
         //        << safe_distance << ", "
         //        << v * thw << ", "
@@ -1925,6 +1967,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         // }
       }
       v_ref = std::fmin(v_ref_temp, v_ref);
+      v_ref = std::fmin(target_speed, v_ref);
 
       /* select algorithm */
       // a_desired_normal = CalAccelerationWithIDM(v, v_obs, s, s_desired, a_obs, v_ref, params);
@@ -1944,7 +1987,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //   double s_safe =
       //       (v_obs * v_obs) / (2 * AObsMax) - (v * v) / (2 * AEgoSoft);
 
-      //   if (i % kDebugStep == 0 && i <= 10) {
+      //   if (i % kDebugStep == 0 && i <= kDebugAllStep) {
       //     ADEBUG << "s_desired=" << s_desired << ", s_safe=" << s_safe;
       //   }
 
@@ -1973,7 +2016,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           params.leading_vehicle->maneuver_type() == ManeuverType::RIGHT_CHANGE)) {
         dec_safe = 0.0;
       }
-      // if (i % kDebugStep == 0 && i <= 10) {
+      // if (i % kDebugStep == 0 && i <= kDebugAllStep) {
       //   ADEBUG << "v, v_obs, s, safe_distance + v * thw: " 
       //             << v << ", " << v_obs << ", " << s << ", " << safe_distance + v * thw;
       //   ADEBUG << "dec_safe: " << dec_safe;
@@ -2047,6 +2090,35 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         a_desired = std::fmin(a_desired, dec_safe);
       }
 
+      // Turn-yield-straight: crossing obstacle safety constraint
+      // Follows dec_safe pattern: use safe_distance buffer and -0.5 threshold
+      if (crossing_obs != nullptr && crossing_s < 60.0) {
+        pnc::PathPoint proj_pt =
+            reference_line_info_->reference_line().GetReferencePoint(
+                crossing_obs->perception_obstacle().position().x(),
+                crossing_obs->perception_obstacle().position().y());
+        double crossing_v_s =
+            crossing_obs->perception_obstacle().velocity().x() *
+                std::cos(proj_pt.theta()) +
+            crossing_obs->perception_obstacle().velocity().y() *
+                std::sin(proj_pt.theta());
+
+        double crossing_s_gap = std::fmax(crossing_s - s_current, 0.5);
+        double crossing_v_approach = std::fmax(v - crossing_v_s, 0.0);
+        double crossing_s_available =
+            std::fmax(crossing_s_gap - safe_distance, 0.5);
+        double dec_crossing = -(crossing_v_approach * crossing_v_approach) /
+                              (2.0 * crossing_s_available);
+        if (dec_crossing <= 0) {
+          a_desired = std::fmin(a_desired, dec_crossing);
+        }
+        if (i % kDebugStep == 0 && i <= kDebugAllStep) {
+          ADEBUG << "turn_yield: crossing_s_gap=" << crossing_s_gap
+                 << ", crossing_s_available=" << crossing_s_available
+                 << ", dec_crossing=" << dec_crossing;
+        }
+      }
+
       // front-front vehicle safety constraint
       if (has_front_front_vehicle) {
         double ff_s_gap = std::fmax(ff_s_obs - s_current, 0.5);
@@ -2061,7 +2133,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           if (dec_ff <= -0.1) {
             a_desired = std::fmin(a_desired, dec_ff);
           }
-          if (i % kDebugStep == 0 && i <= 10) {
+          if (i % kDebugStep == 0 && i <= kDebugAllStep) {
             ADEBUG << "ff: s_gap=" << ff_s_gap << ", v_app=" << ff_v_approach
                    << ", dec_ff=" << dec_ff;
           }
@@ -2082,7 +2154,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       //   a_desired = std::min(a_desired, -0.1);
       // }
 
-      if (i % kDebugStep == 0 && i <= 10) {
+      if (i % kDebugStep == 0 && i <= kDebugAllStep) {
         ADEBUG << "a_desired_normal= " << a_desired_normal
                << ", a_desired_economical=" << a_desired_economical
                << ", a_cruise=" << a_cruise << ", dec_safe=" << dec_safe
@@ -2152,7 +2224,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
                        a_pre + 0.5 * kEmergencyJerk * params.unit_t);
       }
     }
-    if (i % kDebugStep == 0 && i <= 10) {
+    if (i % kDebugStep == 0 && i <= kDebugAllStep) {
       ADEBUG << "dec_emergency= " << dec_emergency << ", a_pre=" << a_pre;
       ADEBUG << "a_desired: " << a_desired;
     }
@@ -2228,7 +2300,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         }
       }
 
-      if (is_obstacle_dissappears) {
+      if (is_obstacle_dissappears && crossing_obs == nullptr) {
         s_obs = 300.0;
         v_obs = reference_line_info_->cruise_speed();
         a_obs = 0.0;
@@ -2246,8 +2318,8 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       a_obs = stop_a_obs;
     }
 
-    if (i % kDebugStep == 0 && i <= 10) {
-      ADEBUG << "t, s, v, a: " << (i + 1) * 0.1 << ", " << s_state << ", " << v_state
+    if (i % kDebugStep == 0 && i <= kDebugAllStep) {
+      ADEBUG << "t, s, v, a: " << (i + 1) * 0.1 << ", " << s_current << ", " << v
              << ", " << a_desired;
       ADEBUG << "t, s_obs, v_obs, a_obs: " << (i + 1) * 0.1 << ", " << s_obs << ", "
              << v_obs << ", " << a_obs;
@@ -2301,6 +2373,170 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   is_simulation_completed_ = true;
   ADEBUG << "On lane forward simulation successful";
   return true;
+}
+
+const Obstacle* SpeedDecider::FindCrossingObstacleInTurn() {
+  // Condition 1: must be in PLATOON mode
+  if (internal_->planning_status().platooning_status().pattern_type()
+      != PatternType::PLATOON) {
+    AINFO << "[TurnYield] SKIP: not PLATOON mode";
+    return nullptr;
+  }
+  // Condition 2: lead vehicle must be valid
+  if (!LeadVehicle::Instance()->is_valided()) {
+    AINFO << "[TurnYield] SKIP: lead vehicle not valid";
+    return nullptr;
+  }
+  // Condition 3: heading difference between leader and ego > 20 deg (turning)
+  double heading_diff = std::fabs(pnc::NormalizeAngle(
+      LeadVehicle::Instance()->current_path_point().theta()
+      - frame_->planning_start_point().path_point().theta()));
+  AINFO << "[TurnYield] heading_diff=" << heading_diff * 180.0 / M_PI << " deg";
+  if (heading_diff < 20.0 / 180.0 * M_PI) {
+    AINFO << "[TurnYield] SKIP: heading_diff < 20 deg, not turning";
+    return nullptr;
+  }
+
+  // Condition 4: find a dynamic crossing obstacle
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
+  int obs_count = 0;
+  for (const auto* obs : path_decision->obstacles().Items()) {
+    obs_count++;
+    if (obs->is_occ()) {
+      AINFO << "[TurnYield] obs " << obs->id() << " skipped: is_occ";
+      continue;
+    }
+    if (obs->speed() < 3.0) {
+      AINFO << "[TurnYield] obs " << obs->id() << " skipped: v=" << obs->speed() << " < 3.0";
+      continue;
+    }
+
+    // Condition 4: check if this obstacle qualifies as crossing
+    // Compute heading angle for both primary and fallback checks
+    double obs_heading = obs->perception_obstacle().heading();
+    double ego_heading = frame_->planning_start_point().path_point().theta();
+    double angle_diff = std::fabs(pnc::NormalizeAngle(obs_heading - ego_heading));
+
+    const auto* mutable_obs = path_decision->Find(obs->id());
+    if (mutable_obs == nullptr) {
+      AINFO << "[TurnYield] obs " << obs->id()
+            << " skipped: not found in path_decision";
+      continue;
+    }
+    const auto& st_boundary = mutable_obs->st_boundary();
+    bool st_valid = !st_boundary.IsEmpty();
+    bool decision_valid = false;
+    if (st_valid) {
+      const auto& lon_decision = mutable_obs->longitudinal_decision();
+      decision_valid = lon_decision.has_follow() || lon_decision.has_stop();
+    }
+
+    bool is_crossing_candidate = false;
+    if (st_valid && decision_valid) {
+      // Primary: ST boundary available and decision confirms interaction
+      is_crossing_candidate = true;
+    } else if (!st_valid && obs->id() == prev_crossing_obs_id_) {
+      // Fallback: ST boundary empty but was crossing in previous frame
+      // Use original angle filter to re-validate before keeping memory
+      double elapsed = pnc::Time::NowInSeconds() - crossing_obs_first_detect_time_;
+      bool angle_valid = (angle_diff > 20.0 / 180.0 * M_PI &&
+                          angle_diff < 170.0 / 180.0 * M_PI);
+      if (elapsed <= 1.0 && angle_valid) {
+        // Reset timer: each successful memory keep refreshes the 1s window
+        crossing_obs_first_detect_time_ = pnc::Time::NowInSeconds();
+        AINFO << "[TurnYield] obs " << obs->id()
+              << " ST boundary empty but kept as crossing (memory reset, angle_diff="
+              << angle_diff * 180.0 / M_PI << " deg)";
+        is_crossing_candidate = true;
+      } else if (elapsed > 1.0) {
+        AINFO << "[TurnYield] obs " << obs->id()
+              << " crossing memory expired (elapsed=" << elapsed << "s)";
+        continue;
+      } else {
+        AINFO << "[TurnYield] obs " << obs->id()
+              << " memory fallback rejected: angle_diff="
+              << angle_diff * 180.0 / M_PI << " deg out of (20, 170)";
+        continue;
+      }
+    } else if (!st_valid) {
+      AINFO << "[TurnYield] obs " << obs->id()
+            << " skipped: ST boundary is empty";
+      continue;
+    } else {
+      AINFO << "[TurnYield] obs " << obs->id()
+            << " skipped: longitudinal decision is neither FOLLOW nor STOP";
+      continue;
+    }
+
+    // Condition 5: obstacle must be in front of ego within 60m
+    SLBoundary obs_sl;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            obs->bounding_box(), &obs_sl)) {
+      AINFO << "[TurnYield] obs " << obs->id() << " skipped: GetSLBoundary failed";
+      continue;
+    }
+    double forward_dist = obs_sl.start_s() - ego_end_s;
+    if (forward_dist < 0 || forward_dist > 60.0) {
+      AINFO << "[TurnYield] obs " << obs->id() << " skipped: forward_dist="
+            << forward_dist << " out of [0, 60]";
+      continue;
+    }
+
+    // Condition 5b: lateral distance must be within reasonable range
+    double lateral_dist = std::min(std::fabs(obs_sl.start_l()),
+                                   std::fabs(obs_sl.end_l()));
+    if (lateral_dist > 10.0) {
+      AINFO << "[TurnYield] obs " << obs->id() << " skipped: lateral_dist="
+            << lateral_dist << " > 10.0";
+      continue;
+    }
+
+    // Condition 6: crossing point must be between ego and lead vehicle
+    SLBoundary leader_sl;
+    bool has_leader_sl = false;
+    if (LeadVehicle::Instance()->is_trailer_valided()) {
+      has_leader_sl = reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
+          &leader_sl);
+    }
+    if (!has_leader_sl && LeadVehicle::Instance()->is_valided()) {
+      has_leader_sl = reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+          &leader_sl);
+    }
+    if (has_leader_sl) {
+      double leader_rear_s = leader_sl.end_s();
+      if (obs_sl.start_s() > leader_rear_s) {
+        AINFO << "[TurnYield] obs " << obs->id()
+              << " skipped: obs_s=" << obs_sl.start_s()
+              << " beyond leader_rear_s=" << leader_rear_s
+              << ", not between ego and leader";
+        continue;
+      }
+    } else {
+      AINFO << "[TurnYield] obs " << obs->id()
+            << " skipped: cannot get leader SL boundary for collision check";
+      continue;
+    }
+
+    // Update crossing obstacle memory
+    if (obs->id() != prev_crossing_obs_id_) {
+      prev_crossing_obs_id_ = obs->id();
+      crossing_obs_first_detect_time_ = pnc::Time::NowInSeconds();
+    }
+
+    AINFO << "[TurnYield] FOUND crossing obstacle: id=" << obs->id()
+          << ", v=" << obs->speed() << ", s=" << forward_dist
+          << ", angle_diff=" << angle_diff * 180.0 / M_PI
+          << ", st_empty=" << !st_valid
+          << ", x=" << obs->perception_obstacle().position().x()
+          << ", y=" << obs->perception_obstacle().position().y()
+          << ", heading=" << obs->perception_obstacle().heading();
+    return obs;
+  }
+  AINFO << "[TurnYield] No crossing obstacle found among " << obs_count << " obstacles";
+  return nullptr;
 }
 
 void SpeedDecider::DrawDebugInfo() {

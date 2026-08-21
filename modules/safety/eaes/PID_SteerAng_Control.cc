@@ -50,10 +50,10 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
       PID_kaes_p_y = PID_kaes_p_y * 1.66f;
       PID_kaes_p_h = PID_kaes_p_h * 1.0f;
     }
-    if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
-      PID_kaes_p_y = PID_kaes_p_y * 0.8f;
+    // if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
+    //   PID_kaes_p_y = PID_kaes_p_y * 0.8f;
       if (lat_error_m == 0.0f) PID_kaes_p_h = 2.0f;
-    }
+    // }
   }
   AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
         << " , PID_kaes_p_h=" << PID_kaes_p_h

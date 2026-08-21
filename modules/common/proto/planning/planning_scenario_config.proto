@@ -44,6 +44,16 @@ message InteractiveScenarioConfig {
 
 message PlatoonTollGateScenarioConfig {
   optional double max_stop_deceleration = 1 [default = 2.0];
+  // 已废弃，收费站停车位置改用 etc/non_etc_stop_line_offset
   optional double stop_distance = 2 [default = 0.0];
   optional double target_creep_speed = 3 [default = 1.0];
+  // 停车时车头前端相对停止线的偏移(m)，正值表示越过停止线
+  optional double etc_stop_line_offset = 4 [default = 3.2];
+  optional double non_etc_stop_line_offset = 5 [default = -0.64];
+  // ETC 通道车头越过停止线后的通行速度(m/s)
+  optional double etc_pass_creep_speed = 6 [default = 1.0];
+  // 非 ETC 通道停在停止线前，观测到落杆时等待人工缴费的最短时间(s)
+  optional double non_etc_min_stop_duration = 7 [default = 20.0];
+  // 非 ETC 通道停在停止线前，未观测到落杆时确认无阻挡的驻停时间(s)
+  optional double non_etc_confirm_stop_duration = 8 [default = 5.0];
 }

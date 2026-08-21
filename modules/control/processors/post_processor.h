@@ -36,6 +36,9 @@ class PostProcessor {
   bool first_frame_ = true;
 
   int32_t control_count_ = 0;
+
+  // 滞回：防止 emergency_brake_flag 在阈值附近频繁切换
+  bool is_emergency_brake_active_ = false;
 };
 
 }  // namespace control

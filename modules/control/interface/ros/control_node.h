@@ -26,6 +26,9 @@
 #include "control_msgs/proto/ControlDebug.pb.h"
 #include "pavaro/component/component.h"
 
+// zjc@20260814: Add safety control topic
+#include "safety_msgs/proto/SafetyOutput.pb.h"
+
 class ControlNode : public apollo::os::computing::Component<> {
  public:
   ControlNode();
@@ -48,11 +51,15 @@ class ControlNode : public apollo::os::computing::Component<> {
   void GetVehicleBodyInfo(
       const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg);
 
+  // zjc@20260814: Add safety control topic
+  void GetSafetyControl(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
+
   void PublishControlDebug(
       const deepway::control::LocalView& local_view,
       const deepway::control::ControlCommand& control_command);
 
   void CreateReaders();
+  std::string SubTopic(const std::string& master_topic) const;
 
  private:
   //rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
@@ -69,6 +76,10 @@ class ControlNode : public apollo::os::computing::Component<> {
   std::shared_ptr<::apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>> vehicle_body_reader_;
 //   rclcpp::Subscription<perception_em_msgs::msg::TrailerDetection>::SharedPtr
 //       trailer_angle_reader_;
+
+  // zjc@20260814: Add safety control topic
+  // safety_control_reader_
+  std::shared_ptr<::apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>> safety_control_reader_;
 
   //rclcpp::Publisher<control_msgs::msg::ControlDebug>::SharedPtr control_debug_pub_;
   std::shared_ptr<::apollo::os::computing::Publisher<control_msgs::msg::ControlDebug>> control_debug_pub_;
@@ -94,6 +105,8 @@ class ControlNode : public apollo::os::computing::Component<> {
   std::shared_ptr<deepway::planning::ADCTrajectory> trajectory_ptr_;
   std::shared_ptr<deepway::pnc::Localization> localization_;
   std::shared_ptr<deepway::pnc::ChassisInfo> chassis_info_;
+  // zjc@20260814: Add safety control topic
+  std::shared_ptr<deepway::pnc::SafetyOutput> safety_control_;
 
   bool fist_time_cal_ = true;
   double data_recorder_time_ = 0.0;

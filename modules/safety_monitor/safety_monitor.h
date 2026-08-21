@@ -5,6 +5,7 @@
 #ifndef SAFETY_MONITOR_SAFETY_MONITOR_H_
 #define SAFETY_MONITOR_SAFETY_MONITOR_H_
 
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,11 +38,19 @@ class SafetyMonitor {
   bool CheckSlipperyRoadCondition(pnc::SafetyOutput* const safety);
   bool CheckVehicleRolloverCondition(pnc::SafetyOutput* const safety);
   bool CheckVehicleDriftingCondition(pnc::SafetyOutput* const safety);
+  
+  // 轨迹偏差监控
+  bool CheckTrajectoryDeviation(pnc::SafetyOutput* const safety);
+  bool CheckCurrentPointDeviation(pnc::SafetyOutput* const safety);  // 当前点检查
+  bool CheckFuturePointDeviation(pnc::SafetyOutput* const safety);   // 未来点检查
+  bool CheckHistoryPointDeviation(pnc::SafetyOutput* const safety);  // 历史点检查
 
   void FillHeader(pnc::SafetyOutput* const safety);
   bool IsHNPStatusReady();
 
   void InformationStatistics(pnc::SafetyOutput* const safety);
+
+  bool KeepActiveWithHold(bool is_active, double* start_time_ms);
 
  private:
   uint32_t sequence_num_ = 0;
@@ -58,6 +67,13 @@ class SafetyMonitor {
   uint32_t is_overlap_occ_timer_ = 0;
   double active_start_time_ms_ = 0.0;
   double active_occ_start_time_ms_ = 0.0;
+  double active_sway_start_time_ms_ = 0.0;
+  double active_crosslane_start_time_ms_ = 0.0;
+  double active_slippery_start_time_ms_ = 0.0;
+  double active_braking_start_time_ms_ = 0.0;
+  double active_rollover_start_time_ms_ = 0.0;
+  double active_drifting_start_time_ms_ = 0.0;
+  double active_deviation_start_time_ms_ = 0.0;
 
   bool is_first_hit_ = true;
   bool vehicle_mass_estimated_flg_ = false;
@@ -92,6 +108,7 @@ class SafetyMonitor {
   uint32_t check_slippery_warning_count_ = 0;
   uint32_t check_planning_planner_sway_error_count_ = 0;
   uint32_t check_planning_planner_crosslane_error_count_ = 0;
+  uint32_t check_planning_trajectory_deviate_count_ = 0;
   uint32_t check_unknown_type_count_ = 0;
 
   bool vehicle_in_toll_station_ = false;
@@ -108,6 +125,23 @@ class SafetyMonitor {
   // PlannerCrosslane
   uint32_t cross_lane_continuous_counter_ = 0;   // 连续压线计数（每帧+1，不压线清零）
   std::vector<double> cross_lane_history_;       // 记录最近压线的时间戳（秒）
+
+  // 轨迹偏差监控相关
+  struct TrajectorySnapshot {double timestamp;                            // 快照时间戳
+    std::vector<pnc::TrajectoryPoint> trajectory; // 轨迹点
+    pnc::PathPoint ego_pose;                     // 当时车辆位姿
+  };
+  std::deque<TrajectorySnapshot> trajectory_history_;  // 历史轨迹缓存队列
+  
+  // 偏差检查结果
+  bool current_point_deviation_exceeded_ = false;
+  bool future_point_deviation_exceeded_ = false;
+  bool history_point_deviation_exceeded_ = false;
+  
+  // 连续超限计数（用于防抖）
+  uint32_t current_point_exceed_counter_ = 0;
+  uint32_t future_point_exceed_counter_ = 0;
+  uint32_t history_point_exceed_counter_ = 0;
 
 };
 

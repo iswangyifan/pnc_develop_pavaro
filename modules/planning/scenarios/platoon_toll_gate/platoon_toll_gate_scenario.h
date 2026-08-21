@@ -13,9 +13,8 @@ namespace planning {
 class PlatoonTollGateScenario : public Scenario {
  public:
   PlatoonTollGateScenario(const pnc::ScenarioConfig& config,
-                     std::shared_ptr<PlanningInternal>& internal)
-      : Scenario(config, internal) {}
-  
+                     std::shared_ptr<PlanningInternal>& internal);
+
   std::unique_ptr<Stage> CreateStage(
       const pnc::StageConfig& stage_config, 
       std::shared_ptr<PlanningInternal>& internal) override;

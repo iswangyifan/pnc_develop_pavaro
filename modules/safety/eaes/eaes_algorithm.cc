@@ -16,68 +16,50 @@
 namespace deepway {
 namespace safety {
 
-// Target persistence management: when the main target briefly disappears and
-// the driver has steering intent, continue the target from the previous cycle
-// to avoid control jitter.
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-void EaesAlgorithm::TargetSustainManager(bool tgt_high_conf_prev, bool drv_left_prev, bool drv_right_prev,
-                                      uint8_t tgt_id, AES_SceneType tgt_scene, bool steer_complete,
-                                      float task_period_s, float max_sustain_time, uint8_t& processed_id,
-                                      AES_SceneType& processed_scene, bool& sustain_flag, bool& disappear) {
-// =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
-  bool tgt_is_high_conf = tgt_high_conf_prev;
-
-  bool drv_str = drv_left_prev || drv_right_prev;
-
-  // When conditions are met, directly use current target and clear sustain state
-  if ((tgt_id != 0) || steer_complete || (!tgt_is_high_conf) ||
-      (sustain_time_ > max_sustain_time)) {
-    processed_id = tgt_id;
-    processed_scene = tgt_scene;
-    sustain_flag = false;
-    sustain_time_ = 0.0f;
-    disappear = false;
-  } else if (tgt_is_high_conf && drv_str && disappear) {
-    // High-confidence target disappeared and driver has steering intent,
-    // continue previous cycle target
-    processed_id = prev_processed_id_;
-    processed_scene = prev_processed_scene_;
-    sustain_flag = true;
-    sustain_time_ += task_period_s;
-  } else {
-    // Default use previous cycle value
-    processed_id = prev_processed_id_;
-    processed_scene = prev_processed_scene_;
-    sustain_flag = false;
-  }
-
-  prev_processed_id_ = processed_id;
-
-  prev_processed_scene_ = processed_scene;
-}
-
 // Determine whether AES evasion is prohibited based on lane line type and color
 // (dashed + white allowed, otherwise prohibited)
-void EaesAlgorithm::LaneTypeEvaluator(
-    AES_LineType left_type, AES_LineType right_type, 
-    AES_LineColor left_color, AES_LineColor right_color, 
-    AES_LineType next_left_type, AES_LineType next_right_type, 
-    AES_LineColor next_left_color, AES_LineColor next_right_color, 
-    float left_A0, float right_A0,
-    float next_left_A0, float next_right_A0,
-    float box_left_lat, float box_right_lat, float host_width,
-    bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied) {
+void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
+  float box_left_lat, float box_right_lat, float host_width,
+  float host_speed_mps,
+  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied) {
+  AES_LineType left_type = lanes.left.Type;
+  AES_LineType right_type = lanes.right.Type;
+  AES_LineColor left_color = lanes.left.Color;
+  AES_LineColor right_color = lanes.right.Color;
+  AES_LineType next_left_type = lanes.next_left.Type;
+  AES_LineType next_right_type = lanes.next_right.Type;
+  AES_LineColor next_left_color = lanes.next_left.Color;
+  AES_LineColor next_right_color = lanes.next_right.Color;
+  float left_A0 = lanes.left.A0;
+  float right_A0 = lanes.right.A0;
+  float next_left_A0 = lanes.next_left.A0;
+  float next_right_A0 = lanes.next_right.A0;
+
+  const float V_MIN = 10.0f / 3.6f;
+  const float V_MAX = 90.0f / 3.6f;
+  const float DECEL = 2.0f;
+  float end_thr = 10.0f;
+  if (host_speed_mps >= V_MIN) {
+    float v = std::min(host_speed_mps, V_MAX);
+    end_thr = (v * v) / (2.0f * DECEL);
+    end_thr = std::max(end_thr, 10.0f);
+  }
+  bool left_covered = (lanes.left.LongDistToStart < 0.0f && lanes.left.LongDistToEnd > end_thr);
+  bool next_left_covered = (lanes.next_left.LongDistToStart < 0.0f && lanes.next_left.LongDistToEnd > end_thr);
+  bool right_covered = (lanes.right.LongDistToStart < 0.0f && lanes.right.LongDistToEnd > end_thr);
+  bool next_right_covered = (lanes.next_right.LongDistToStart < 0.0f && lanes.next_right.LongDistToEnd > end_thr);
+
   bool left_type_condition = !(left_type == AES_LineType::kUnknown ||
                                left_type == AES_LineType::kRoadEdge ||
                                left_type == AES_LineType::kDoubleSolid ||
                                left_type == AES_LineType::kDoubleDashed ||
                                left_type == AES_LineType::kDashedSolid ||
-                               left_type == AES_LineType::kSolidDashed);
-  bool left_type_condition2 = !(left_type == AES_LineType::kUnknown);
+                               left_type == AES_LineType::kSolidDashed) && left_covered;
+  bool left_type_condition2 = !(left_type == AES_LineType::kUnknown) && left_covered;
   bool left_color_condition = (left_color == AES_LineColor::kWhite);
   bool left_color_condition2 = (left_color == AES_LineColor::kUnknown);
 
-  bool next_left_type_condition = !(next_left_type == AES_LineType::kUnknown);
+  bool next_left_type_condition = !(next_left_type == AES_LineType::kUnknown) && next_left_covered;
   bool next_left_color_condition = !(next_left_color == AES_LineColor::kUnknown);
   bool next_left_dis_condition = (next_left_A0 >= 3.0f);
   float left_space = fabsf(left_A0 - box_left_lat);
@@ -93,12 +75,12 @@ void EaesAlgorithm::LaneTypeEvaluator(
                                 right_type == AES_LineType::kDoubleSolid ||
                                 right_type == AES_LineType::kDoubleDashed ||
                                 right_type == AES_LineType::kDashedSolid ||
-                                right_type == AES_LineType::kSolidDashed);
-  bool right_type_condition2 = !(right_type == AES_LineType::kUnknown);
+                                right_type == AES_LineType::kSolidDashed) && right_covered;
+  bool right_type_condition2 = !(right_type == AES_LineType::kUnknown) && right_covered;
   bool right_color_condition = (right_color == AES_LineColor::kWhite);
-  bool right_color_condition2 = (left_color == AES_LineColor::kUnknown);
+  bool right_color_condition2 = (right_color == AES_LineColor::kUnknown);
 
-  bool next_right_type_condition = !(next_right_type == AES_LineType::kUnknown);
+  bool next_right_type_condition = !(next_right_type == AES_LineType::kUnknown) && next_right_covered;
   bool next_right_color_condition = !(next_right_color == AES_LineColor::kUnknown);
   bool next_right_dis_condition = (next_right_A0 <= -3.0f);
   float right_space = fabsf(right_A0 - box_right_lat);
@@ -300,19 +282,29 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
                                        float host_length, float host_d,
                                        const AES_ObjElement_T& target,
                                        float task_period_s) {
-  if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    return true;
-  }
+  // if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
+  //   return true;
+  // }
   const uint8_t num_points =
       static_cast<uint8_t>(std::max(1.0f, ceilf(static_cast<float>(config_.kaes_time_to_collision_eval()) / task_period_s)));
 
-  // ================= 1. 目标当前角点在初始主车体坐标系下的坐标 =================
+  // ================= 1. 目标实际朝向矩形四个角点在初始主车体坐标系下的坐标 =================
   // 初始时刻，主车参考点位于世界原点(0,0)，航向角为0°
   // 主车体坐标系：X向前，Y向左（与Box的LongDist/LatDist定义一致）
-  float obj_lb0_x = target.Box_LeftBottom_LongDist;
-  float obj_lb0_y = target.Box_LeftBottom_LatDist;
-  float obj_rt0_x = target.Box_RightTop_LongDist;
-  float obj_rt0_y = target.Box_RightTop_LatDist;
+  // 使用目标实际朝向矩形（考虑Angle），而非AABB，以获得更精确的碰撞检测
+  float sin_angle = sinf(target.Angle);
+  float cos_angle = cosf(target.Angle);
+  float half_w = 0.5f * target.Width;
+  // 参考点在后轴中心，4个角点：
+  //   RL(后左)=LB, RR(后右)=RB, FL(前左)=LT, FR(前右)=RT
+  float obj_rl0_x = target.PosnX - half_w * sin_angle;
+  float obj_rl0_y = target.PosnY + half_w * cos_angle;
+  float obj_rr0_x = target.PosnX + half_w * sin_angle;
+  float obj_rr0_y = target.PosnY - half_w * cos_angle;
+  float obj_fl0_x = target.PosnX - half_w * sin_angle + target.Length * cos_angle;
+  float obj_fl0_y = target.PosnY + half_w * cos_angle + target.Length * sin_angle;
+  float obj_fr0_x = target.PosnX + half_w * sin_angle + target.Length * cos_angle;
+  float obj_fr0_y = target.PosnY - half_w * cos_angle + target.Length * sin_angle;
 
   for (uint8_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
@@ -329,53 +321,74 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
     }
 
     float cos_yaw = cosf(host_yaw), sin_yaw = sinf(host_yaw);
-    // 主车矩形角点（世界坐标）
-    float host_fl_x = host_x + host_d * cos_yaw - 0.5f * host_width * sin_yaw;
-    float host_fl_y = host_y + host_d * sin_yaw + 0.5f * host_width * cos_yaw;
-    float host_fr_x = host_x + host_d * cos_yaw + 0.5f * host_width * sin_yaw;
-    float host_fr_y = host_y + host_d * sin_yaw - 0.5f * host_width * cos_yaw;
-    float host_rl_x = host_fl_x - host_length * cos_yaw;
-    float host_rl_y = host_fl_y - host_length * sin_yaw;
-    float host_rr_x = host_fr_x - host_length * cos_yaw;
-    float host_rr_y = host_fr_y - host_length * sin_yaw;
-
-    float host_rect[8] = {host_fl_x, host_fl_y, host_fr_x, host_fr_y,
-                          host_rl_x, host_rl_y, host_rr_x, host_rr_y};
 
     // ================= 3. 目标未来世界位移 =================
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target.MotionState == AES_MotionState::kMoving) {
-      target_dx = target.VelX_Abs_mps * dt +
-                  0.5f * target.AccelX_Abs_mps2 * dt * dt;
-      // target_dy = target.VelY_Abs_mps * dt +
-      //             0.5f * target.AccelY_Abs_mps2 * dt * dt;
-      target_dy = target.VelY_Abs_mps * dt;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
+        target_dx = target.VelX_Abs_mps * dt +
+                    0.5f * std::min(target.AccelX_Abs_mps2, -2.5f) * dt * dt;
+      }else{
+        target_dx = target.VelX_Abs_mps * dt +
+                    0.5f * target.AccelX_Abs_mps2 * dt * dt;
+      }
+      target_dy = target.VelY_Abs_mps * dt * 0.5f; // 目标横向速度按 0.5 倍衰减，避免过度预测
     }
 
-    // ================= 4. 目标未来角点世界坐标 =================
-    float obj_lb_x = obj_lb0_x + target_dx;
-    float obj_lb_y = obj_lb0_y + target_dy;
-    float obj_rt_x = obj_rt0_x + target_dx;
-    float obj_rt_y = obj_rt0_y + target_dy;
+    // ================= 4. 目标未来四个角点世界坐标 =================
+    float obj_rl_x = obj_rl0_x + target_dx;
+    float obj_rl_y = obj_rl0_y + target_dy;
+    float obj_rr_x = obj_rr0_x + target_dx;
+    float obj_rr_y = obj_rr0_y + target_dy;
+    float obj_fl_x = obj_fl0_x + target_dx;
+    float obj_fl_y = obj_fl0_y + target_dy;
+    float obj_fr_x = obj_fr0_x + target_dx;
+    float obj_fr_y = obj_fr0_y + target_dy;
 
-    // 构建目标的轴对齐包围盒（AABB，保守近似，与原始逻辑一致）
-    float xmin = std::min(obj_lb_x, obj_rt_x);
-    float xmax = std::max(obj_lb_x, obj_rt_x);
-    float ymin = std::min(obj_lb_y, obj_rt_y);
-    float ymax = std::max(obj_lb_y, obj_rt_y);
-    float target_rect[8] = {xmin, ymax, xmax, ymax, xmin, ymin, xmax, ymin};
+    // ================= 5. 将目标角点从世界坐标转换到未来主车车体坐标系 =================
+    // 变换公式（世界 → 车体）：
+    //   x_body =  dx * cos(yaw) + dy * sin(yaw)
+    //   y_body = -dx * sin(yaw) + dy * cos(yaw)
+    // 在主车车体坐标系下，主车为轴对齐矩形，可直接用SAT检测
+    float dx, dy;
 
-    // ADEBUG << "eAES CollisionEvaluator: dt=" << dt
-    //        << " , host_fl=(" << host_fl_x << "," << host_fl_y << ")"
-    //        << " , fr=(" << host_fr_x << "," << host_fr_y << ")"
-    //        << " , rl=(" << host_rl_x << "," << host_rl_y << ")"
-    //        << " , rr=(" << host_rr_x << "," << host_rr_y << ")";
-    // ADEBUG << "eAES CollisionEvaluator: target_dx=" << target_dx
-    //        << " , target_dy=" << target_dy
-    //        << " , target_rect= xmin=" << xmin << " ymax=" << ymax
-    //        << " xmax=" << xmax << " ymin=" << ymin;
+    dx = obj_rl_x - host_x;
+    dy = obj_rl_y - host_y;
+    float rl_x =  dx * cos_yaw + dy * sin_yaw;
+    float rl_y = -dx * sin_yaw + dy * cos_yaw;
 
-    // ================= 5. 碰撞检测 =================
+    dx = obj_rr_x - host_x;
+    dy = obj_rr_y - host_y;
+    float rr_x =  dx * cos_yaw + dy * sin_yaw;
+    float rr_y = -dx * sin_yaw + dy * cos_yaw;
+
+    dx = obj_fl_x - host_x;
+    dy = obj_fl_y - host_y;
+    float fl_x =  dx * cos_yaw + dy * sin_yaw;
+    float fl_y = -dx * sin_yaw + dy * cos_yaw;
+
+    dx = obj_fr_x - host_x;
+    dy = obj_fr_y - host_y;
+    float fr_x =  dx * cos_yaw + dy * sin_yaw;
+    float fr_y = -dx * sin_yaw + dy * cos_yaw;
+
+    // ================= 6. 在车体坐标系下构建矩形并检测碰撞（SAT） =================
+    // 主车在车体坐标系下为轴对齐矩形（后轴中心为原点）
+    float host_fl_x = host_d;
+    float host_fl_y =  0.5f * host_width;
+    float host_fr_x = host_d;
+    float host_fr_y = -0.5f * host_width;
+    float host_rl_x = host_d - host_length;
+    float host_rl_y =  0.5f * host_width;
+    float host_rr_x = host_d - host_length;
+    float host_rr_y = -0.5f * host_width;
+    float host_rect[8] = {host_fl_x, host_fl_y, host_fr_x, host_fr_y,
+                          host_rl_x, host_rl_y, host_rr_x, host_rr_y};
+
+    // 目标矩形：4个角点的车体坐标
+    float target_rect[8] = {fl_x, fl_y, fr_x, fr_y,
+                            rl_x, rl_y, rr_x, rr_y};
+
     if (collision_detector_.IsRectOverlap(host_rect, target_rect)) {
       return true;
     }
@@ -451,49 +464,39 @@ void EaesAlgorithm::TOIEvaluator(const AES_ObjElement_T& target, float overlap,
 
   bool cond1 = (target.ID != 0 && target.Type != AES_TargetType::kUnknown);
   if (cond1) tgt_cond_bits |= (1 << 0);
-  if (!cond1) return;
 
   float long_dist = target.PosnX;
   bool cond2 = (long_dist >= static_cast<float>(config_.kaes_min_long_dist()) &&
                 long_dist <= static_cast<float>(config_.kaes_max_long_dist()));
   if (cond2) tgt_cond_bits |= (1 << 1);
-  if (!cond2) return;
 
   bool cond3 = (target.TTC >= static_cast<float>(config_.kaes_min_ttc()) &&
                 target.TTC <= static_cast<float>(config_.kaes_max_ttc()));
   if (cond3) tgt_cond_bits |= (1 << 2);
-  if (!cond3) return;
 
   AES_SceneType scene = target.SceneType;
   bool cond4 = (scene != AES_SceneType::kCutInOut && scene != AES_SceneType::kUnknown);
   if (cond4) tgt_cond_bits |= (1 << 3);
-  if (!cond4) return;
 
   bool cond5 = (fabsf(target.VelX_Rel_mps) <= static_cast<float>(config_.kaes_max_rel_vel_mps()));
   if (cond5) tgt_cond_bits |= (1 << 4);
-  if (!cond5) return;
 
   bool cond6 = (fabsf(target.VelX_Abs_mps) <= static_cast<float>(config_.kaes_max_abs_vel_mps()));
   if (cond6) tgt_cond_bits |= (1 << 5);
-  if (!cond6) return;
 
   bool cond7 = (fabsf(target.AccelX_Abs_mps2) <= static_cast<float>(config_.kaes_max_abs_accel_mps2()));
   if (cond7) tgt_cond_bits |= (1 << 6);
-  if (!cond7) return;
 
   bool cond8 = (fabsf(target.VelY_Abs_mps) <= static_cast<float>(config_.kaes_max_abs_lat_vel_mps()));
   if (cond8) tgt_cond_bits |= (1 << 7);
-  if (!cond8) return;
 
   bool cond9 = (overlap >= static_cast<float>(config_.kaes_min_overlap()) &&
                 overlap <= static_cast<float>(config_.kaes_max_overlap()));
   if (cond9) tgt_cond_bits |= (1 << 8);
-  if (!cond9) return;
 
   bool cond10 = (fabsf(math_utils_.NormalizeAngle(target.Angle)) <=
                  static_cast<float>(config_.kaes_max_heading_angle_rad()));
   if (cond10) tgt_cond_bits |= (1 << 9);
-  if (!cond10) return;
 
   bool cond11 = true;
   if (scene == AES_SceneType::kOncoming) {
@@ -505,16 +508,15 @@ void EaesAlgorithm::TOIEvaluator(const AES_ObjElement_T& target, float overlap,
               t == AES_TargetType::kBicycle || t == AES_TargetType::kPedestrian);
   }
   if (cond11) tgt_cond_bits |= (1 << 10);
-  if (!cond11) return;
 
-  is_conf = true;
-
-  // Stationary or same-direction scenes are marked as high confidence
   bool cond12 = scene == AES_SceneType::kStationary || scene == AES_SceneType::kSameDirection;
-  if (cond12){
-    is_high_conf = true;
-    tgt_cond_bits |= (1 << 10);
-  }
+  if (cond12) tgt_cond_bits |= (1 << 11);
+
+  bool basic_conf_met = ((tgt_cond_bits & 2047) == 2047);
+  bool high_conf_met = ((tgt_cond_bits & 4095) == 4095);
+
+  if (basic_conf_met) is_conf = true;
+  if (high_conf_met) is_high_conf = true;
   AINFO << "eAES TOIEvaluator: cond_bits=" << tgt_cond_bits;
 }
 
@@ -523,12 +525,8 @@ bool EaesAlgorithm::IsLongMoveValid(const AES_ObjElement_T& target,
                                     float overlap, float rel_vel_threshold,
                                     float ttc_min, float ttc_max) {
   (void)overlap;
-  if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    return true;
-  }
   if (target.ID == 0 || target.Type == AES_TargetType::kUnknown) return false;
-  if (fabsf(target.VelX_Rel_mps) < rel_vel_threshold)
-    return false;  // 相对速度太小
+  if (target.VelX_Rel_mps > rel_vel_threshold) return false;
   if (target.TTC < ttc_min || target.TTC > ttc_max) return false;
   return true;
 }
@@ -717,7 +715,7 @@ float EaesAlgorithm::HostCurvatureCalculator(const HostContext& host,
 bool EaesAlgorithm::IsAEBDecelSufficient(
     const AES_ObjElement_T& main_target, float host_speed_mps,
     float host_front_overhang_m, float system_response_time,
-    float min_decel_magnitude) {
+    float min_decel_magnitude, float& req_ego_decel_out) {
   const float kSafetyDist = 1.0f;
   float closest_tgt_x = std::min(main_target.Box_LeftBottom_LongDist,
                                  main_target.Box_RightTop_LongDist);
@@ -761,6 +759,8 @@ bool EaesAlgorithm::IsAEBDecelSufficient(
   bool ttc_ok = ttc_ego_decel <= min_decel_magnitude;
   bool stop_ok = stop_decel <= min_decel_magnitude;
   bool sufficient = req_ok && ttc_ok && stop_ok;
+
+  req_ego_decel_out = req_ego_decel;
 
   AINFO << "eAES IsAEBDecelSufficient: req_ego_decel=" << req_ego_decel
         << ", ttc_ego_decel=" << ttc_ego_decel
@@ -824,6 +824,39 @@ void EaesAlgorithm::Init(const SafetyConfig& config) {
     motion_planner_.Init(config);
     pid_initialized_ = true;
   }
+}
+
+void EaesAlgorithm::Reset() {
+  left_big_ = false;
+  right_big_ = false;
+  filtered_curv_ = 0.0f;
+  last_raw_curv_ = 0.0f;
+  left_state_ = 0;
+  left_timer_ = 0.0f;
+  right_state_ = 0;
+  right_timer_ = 0.0f;
+  left_counter_ = 0;
+  right_counter_ = 0;
+  none_counter_ = 0;
+  last_valid_ = CutOutDirection::kNone;
+  stable_timer_memory = 0.0f;
+  active_timer_memory = 0.0f;
+  aes_inner_mode = AES_Mode::kPassive;
+  arbi_state_n_1 = ArbiState::kInit;
+  AEB_Active_n_1 = false;
+  AEB_CanAvoid_fromAEB_n_1 = false;
+  steering_return_value = 0.0f;
+  steering_return_value_orign = 0.0f;
+  suppress_timer = 0.0f;
+  feature_active = false;
+  init_ego_heading_ = 0.0f;
+  ego_heading_diff_ = 0.0f;
+  left_line_A0_n_1 = 0.0f;
+  right_line_A0_n_1 = 0.0f;
+  active_line_change = false;
+  center_lane_lat_dist_preview_init_ = 0.0f;
+  result_lat_err_n_1 = 0.0f;
+  has_result_lat_err_n_1 = false;
 }
 
 void EaesAlgorithm::AdaptorInput(HostContext& host, AES_Line_T& lanes,
@@ -947,16 +980,15 @@ void EaesAlgorithm::AdaptorInput(HostContext& host, AES_Line_T& lanes,
 void EaesAlgorithm::EnableEvaluation(
     const HostContext& host, const AES_Line_T& lanes, ObjectContext& obj_ctx,
     AESStateMemory& state, PlanningOutput& plan_out,
+    const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
     pnc::SafetyOutput* const safety, float task_period_s) {
 
   bool left_lane_denied = false, right_lane_denied = false;
   bool left_inner_lane_denied = false, right_inner_lane_denied = false;
-  EaesAlgorithm::LaneTypeEvaluator(
-      lanes.left.Type, lanes.right.Type, lanes.left.Color, lanes.right.Color,
-      lanes.next_left.Type, lanes.next_right.Type, lanes.next_left.Color,
-      lanes.next_right.Color, lanes.left.A0, lanes.right.A0, lanes.next_left.A0, lanes.next_right.A0,
-      obj_ctx.main_target.Box_LeftBottom_LatDist, obj_ctx.main_target.Box_RightTop_LatDist, host.width_m,
-      left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied);
+      EaesAlgorithm::LaneTypeEvaluator(lanes,
+        obj_ctx.main_target.Box_LeftBottom_LatDist, obj_ctx.main_target.Box_RightTop_LatDist, host.width_m,
+        host.speed_mps,
+        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied);
   ADEBUG << "eAES EnableEval: left_lane_denied=" << left_lane_denied
          << ", right_lane_denied=" << right_lane_denied
          << ", left_inner_lane_denied=" << left_inner_lane_denied
@@ -1021,8 +1053,7 @@ void EaesAlgorithm::EnableEvaluation(
          << ", right_obj=" << right_obj;
 
   bool left_occ = false, right_occ = false;
-  objects_extractor_.CheckNeighbor_occ(obj_ctx.main_target.ID, host, obj_ctx,
-                                       left_occ, right_occ);
+  objects_extractor_.CheckNeighbor_occ(host, occ_obstacles, left_occ, right_occ, safety);
   ADEBUG << "eAES EnableEval: left_occ=" << left_occ
          << ", right_occ=" << right_occ;
 
@@ -1168,7 +1199,7 @@ void EaesAlgorithm::PathPlanning(
     if (plan_in.left_enable) {
     motion_planner_.Plan(lanes.left, latdistlimit_left,
                          host.speed_mps, host_curv, host.length_m, host.width_m,
-                         host.front_overhang_m, main_target, 1, obj_ctx.tracked,
+                         host.front_overhang_m, main_target, 3, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, left_poly,
                          left_nc, left_T, left_end, left_ttc);
     ADEBUG << "eAES PathPlanning: leftplanning=" << left_nc;
@@ -1183,7 +1214,7 @@ void EaesAlgorithm::PathPlanning(
     if (plan_in.right_enable) {
     motion_planner_.Plan(lanes.right, latdistlimit_right,
                          host.speed_mps, host_curv, host.length_m, host.width_m,
-                         host.front_overhang_m, main_target, 2, obj_ctx.tracked,
+                         host.front_overhang_m, main_target, 4, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, right_poly,
                          right_nc, right_T, right_end, right_ttc);
     ADEBUG << "eAES PathPlanning: rightplanning=" << right_nc;
@@ -1442,13 +1473,13 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
                                         : (lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
 
-    bool left_line_change = fabsf( lanes.left.A0 - left_line_A0_n1 ) > 3.0f;
+    bool left_line_change = fabsf( lanes.left.A0 - left_line_A0_n_1 ) > 3.0f;
 
     if ((state.bsa_steering_active_n_1 && left_line_change ) || active_line_change) {
       // 检测是否返回原车道（压过右侧车道线回到原车道）
       bool returned_to_original = false;
       if (active_line_change) {
-        bool right_line_return = fabsf( lanes.right.A0 - right_line_A0_n1 ) > 3.0f;
+        bool right_line_return = fabsf( lanes.right.A0 - right_line_A0_n_1 ) > 3.0f;
         if (right_line_return) {
           active_line_change = false;
           returned_to_original = true;
@@ -1470,13 +1501,13 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
                                           : (lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
 
-    bool right_line_change = fabsf( lanes.right.A0 - right_line_A0_n1 ) > 3.0f;
+    bool right_line_change = fabsf( lanes.right.A0 - right_line_A0_n_1 ) > 3.0f;
     
     if ((state.bsa_steering_active_n_1 && right_line_change ) || active_line_change) {
       // 检测是否返回原车道（压过左侧车道线回到原车道）
       bool returned_to_original = false;
       if (active_line_change) {
-        bool left_line_return = fabsf( lanes.left.A0 - left_line_A0_n1 ) > 3.0f;
+        bool left_line_return = fabsf( lanes.left.A0 - left_line_A0_n_1 ) > 3.0f;
         if (left_line_return) {
           active_line_change = false;
           returned_to_original = true;
@@ -1494,8 +1525,8 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
       }
     }
   }
-  left_line_A0_n1 = lanes.left.A0;
-  right_line_A0_n1 = lanes.right.A0;
+  left_line_A0_n_1 = lanes.left.A0;
+  right_line_A0_n_1 = lanes.right.A0;
 //   math_utils_.LowPassFilter(center_lane_lat_dist_preview_, center_lane_lat_dist_preview_, 0.7f,
 //                             task_period_s);
 //   math_utils_.LowPassFilter(center_lane_hdg_preview_, center_lane_hdg_preview_, 0.7f, task_period_s);
@@ -1509,6 +1540,15 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     active_line_change = false;
   }
   float active_timer = active_timer_memory;
+  // 记录center_lane_lat_dist_preview_初始偏移，使AES转向激活时横向偏差从0开始累积
+  if (state.bsa_steering_active_n_1 && !state.bsa_steering_active_n_2) {
+      center_lane_lat_dist_preview_init_ = center_lane_lat_dist_preview_;
+  } else if (!state.bsa_steering_active_n_1) {
+      center_lane_lat_dist_preview_init_ = 0.0f;
+  }
+  if (state.bsa_steering_active_n_1) {
+      center_lane_lat_dist_preview_ = center_lane_lat_dist_preview_ - center_lane_lat_dist_preview_init_;
+  }
   float lateral_error = plan.end_state_lat_offset_m - center_lane_lat_dist_preview_;
   if (state.bsa_steering_active_n_1 && !state.bsa_steering_active_n_2) {
       init_ego_heading_ = host.abs_heading;
@@ -1592,11 +1632,19 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
 
     float result_lat_err = desired_lat - center_lane_lat_dist_preview_;
     if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
+      if (has_result_lat_err_n_1 && result_lat_err > result_lat_err_n_1) {
+        result_lat_err = result_lat_err_n_1;
+      }
       result_lat_err = std::max(result_lat_err, 0.0f);
     } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
+      if (has_result_lat_err_n_1 && result_lat_err < result_lat_err_n_1) {
+        result_lat_err = result_lat_err_n_1;
+      }
       result_lat_err = std::min(result_lat_err, 0.0f);
     }
-    float result_heading_err = desired_hdg - ego_heading_diff_;
+    result_lat_err_n_1 = result_lat_err;
+    has_result_lat_err_n_1 = true;
+    float result_heading_err = desired_hdg - ego_heading_diff_; //这个也可以这么处理
     AINFO << "eAES MotionControl: result_lat_err=" << result_lat_err
            << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
     output.steering_angle_deg = pid_controller_.ComputeWithConstraints(plan,
@@ -1628,117 +1676,146 @@ void EaesAlgorithm::BrakeSteerArbitration(
       ((lon_safety_output.risk_type() == pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK) ||
       (lon_safety_output.risk_type() == pnc::SafetyOutput::LON_SOCIAL_VEHICLE_RISK) ||
       (lon_safety_output.risk_type() == pnc::SafetyOutput::LON_NOT_VEHICLE_RISK));
-  bool AEB_Trigger =
-      EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, host.front_overhang_m, config_.system_response_time(), -5.0f);
-
-  bool AEB_CanAvoid = EaesAlgorithm::AEBCanAvoidConfirmer(
+  float aes_inner_aeb_req_decel = 0.0f;
+  bool AEB_Trigger = EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, 
+    host.front_overhang_m, config_.system_response_time(), -4.0f, aes_inner_aeb_req_decel);
+  bool AEB_CanAvoid_fromAEB = EaesAlgorithm::AEBCanAvoidConfirmer(
       static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance()),
       static_cast<float>(lon_safety_output.safety_control_debug().d_min()),
-      1.5f);
+      static_cast<float>(config_.kaes_aeb_canavoid_offset_dis()));
+  bool AEB_CanAvoid_fromAES = aes_inner_aeb_req_decel >= static_cast<float>(config_.kaes_aeb_canavoid_req_decel());
+  bool AEB_CanAvoid = AEB_CanAvoid_fromAEB_n_1 && AEB_CanAvoid_fromAES;
+
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    AEB_Active = objects.main_target.TTC <= 4.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
-    AEB_Trigger =
-      EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, host.front_overhang_m, config_.system_response_time(), -3.0f);
+    AEB_Active = objects.main_target.TTC <= 5.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
+    float dummy_decel = 0.0f;
+    AEB_Trigger = EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, 
+      host.front_overhang_m, config_.system_response_time(), -2.5f, dummy_decel);
     AEB_CanAvoid = false;
   }else{
     AINFO << "eAES Arbitration: aeb_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
           << " , aeb_current_distance= " << static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance())
-          << " , aeb_ttc= " << static_cast<float>(lon_safety_output.safety_control_debug().ttc())
+          << " , aes_inner_aeb_req_decel= " << aes_inner_aeb_req_decel
+          << " , AEB_CanAvoid_fromAEB= " << AEB_CanAvoid_fromAEB_n_1
+          << " , AEB_CanAvoid_fromAES= " << AEB_CanAvoid_fromAES
           << " , AEB_CanAvoid= " << AEB_CanAvoid;
   }
-  bool AES_Active =
-      (state.left_steer_active_n_1 || state.right_steer_active_n_1);
-  bool AES_CanAvoid = (plan.left_can_avoid || plan.right_can_avoid);
+  bool AES_Active = (state.left_steer_active_n_1 || state.right_steer_active_n_1);
+  bool AES_CanAvoid = (plan.left_can_avoid || plan.right_can_avoid); //后续可以再优化一下
   bool SteerComplete = state.steer_complete_n_1;
 
-  ArbiState current = arbi_state;
-  ArbiState next = current;
+  // Debugging information for AES arbitration
+  if (FLAGS_aes_trigger_debug_mode){
+      // 编码 testnum: 个位表示 AEB 能否避撞，十位表示躲避路径方向
+      // 个位: 0=AEB不能避撞, 1=AEB能避撞
+      int ones_digit = AEB_CanAvoid ? 1 : 0;
+      
+      // 十位: 0=无躲避路径, 1=左躲避路径, 2=右躲避路径
+      int tens_digit = 0;
+      if (plan.left_can_avoid) {
+        tens_digit = 1;
+      } else if (plan.right_can_avoid) {
+        tens_digit = 2;
+      }
+      
+      double testnum = static_cast<double>(tens_digit * 10 + ones_digit);
+      
+      auto debug = safety->mutable_safety_control_debug();
+      debug->set_target_obstacle_id(testnum);
+      AINFO << "eAES Arbitration: trigger_debug= " << testnum;
+  }
+
+  // Arbitration logic based on the current state and conditions
+  ArbiState arbi_state = arbi_state_n_1;
   if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
-    switch (current) {
+    switch (arbi_state_n_1) {
       case ArbiState::kInit:
-        if (AEB_Active) {
+        if (AEB_Active_n_1) {
           if (AEB_Trigger && !AEB_CanAvoid && AES_Active && AES_CanAvoid) {
-            next = ArbiState::kSteer;
+            arbi_state = ArbiState::kSteer;
           } else {
-            next = ArbiState::kInit;
+            arbi_state = ArbiState::kInit;
           }
         } else {
-          next = ArbiState::kInit;
+          arbi_state = ArbiState::kInit;
         }
         break;
       case ArbiState::kBrake:
-        if (!AEB_Active) {
-          next = ArbiState::kInit;
+        if (!AEB_Active_n_1) {
+          arbi_state = ArbiState::kInit;
         } else {
-          next = ArbiState::kBrake;
+          arbi_state = ArbiState::kBrake;
         }
         break;
       case ArbiState::kSteer:
         if (SteerComplete || host.speed_mps < 0.1f || !AES_Active) {
-          next = ArbiState::kInit;
+          arbi_state = ArbiState::kInit;
         } else {
-          next = ArbiState::kSteer;
+          arbi_state = ArbiState::kSteer;
         }
         break;
       default:
-        next = ArbiState::kInit;
+        arbi_state = ArbiState::kInit;
         break;
     }
   }else{
-    switch (current) {
+    switch (arbi_state_n_1) {
       case ArbiState::kInit:
-        if (AEB_Active) {
+        if (AEB_Active_n_1) {
           if (AEB_Trigger && !AEB_CanAvoid && AES_Active && AES_CanAvoid) {
-            next = ArbiState::kSteer;
+            arbi_state = ArbiState::kSteer;
           } else {
-            next = ArbiState::kBrake;
+            arbi_state = ArbiState::kBrake;
           }
         } else {
-          next = ArbiState::kInit;
+          arbi_state = ArbiState::kInit;
         }
         break;
       case ArbiState::kBrake:
-        if (!AEB_Active) {
-          next = ArbiState::kInit;
+        if (!AEB_Active_n_1) {
+          arbi_state = ArbiState::kInit;
         } else {
-          next = ArbiState::kBrake;
+          arbi_state = ArbiState::kBrake;
         }
         break;
       case ArbiState::kSteer:
         if (SteerComplete || host.speed_mps < 0.1f || !AES_Active) {
-          next = ArbiState::kInit;
+          arbi_state = ArbiState::kInit;
         } else {
-          next = ArbiState::kSteer;
+          arbi_state = ArbiState::kSteer;
         }
         break;
       default:
-        next = ArbiState::kInit;
+        arbi_state = ArbiState::kInit;
         break;
     }
   }
 
-  arbi_state = next;
 
-  bool aes_intv = (next == ArbiState::kSteer);
 
-  bool aeb_intv = (next == ArbiState::kBrake) || (next == ArbiState::kInit);
+  bool aes_intv = (arbi_state == ArbiState::kSteer);
 
-  AINFO << "eAES Arbitration: AEB_Active=" << AEB_Active << ", AEB_Trigger=" << AEB_Trigger 
+  bool aeb_intv = (arbi_state == ArbiState::kBrake) || (arbi_state == ArbiState::kInit);
+
+  AINFO << "eAES Arbitration: AEB_Active=" << AEB_Active_n_1 << ", AEB_Trigger=" << AEB_Trigger 
         << ", AEB_CanAvoid=" << AEB_CanAvoid << ", AES_Active=" << AES_Active
-        << ", result: " << (next == ArbiState::kSteer ? "STEER" : (next == ArbiState::kBrake ? "BRAKE" : "NONE"));
+        << ", result: " << (arbi_state == ArbiState::kSteer ? "STEER" : (arbi_state == ArbiState::kBrake ? "BRAKE" : "NONE"));
   auto debug = safety->mutable_safety_control_debug();
   debug->set_aes_arbi_state(static_cast<int>(arbi_state));
 
+  arbi_state_n_1 = arbi_state;
+  AEB_Active_n_1 = AEB_Active;
+  AEB_CanAvoid_fromAEB_n_1 = AEB_CanAvoid_fromAEB;
   output.aes_intervention = aes_intv;
   output.aeb_intervention = aeb_intv;
-  output.emergency_steering_required = aes_intv && (output.steering_angle_deg != 0.0f);
+  output.emergency_steering_required = aes_intv;
   state.bsa_steering_active_n_2 = state.bsa_steering_active_n_1;
   state.bsa_steering_active_n_1 = aes_intv;
 
   if ((!state.bsa_steering_active_n_1) && state.bsa_steering_active_n_2) {
     state.steering_returning_ = true;
     steering_return_value_orign = host.steer_angle_deg;
-    steering_return_value = steering_return_value_orign;
+    steering_return_value = host.steer_angle_deg;
   }
   if (state.steering_returning_) {
     output.steering_angle_deg = steering_return_value - steering_return_value_orign * 0.2f;
@@ -1755,14 +1832,22 @@ void EaesAlgorithm::BrakeSteerArbitration(
       state.emergency_brake_latched_ = true;
   } else {
       if (state.emergency_brake_latched_) {
-          if (host.speed_mps < 0.1f) {
+          if (host.speed_mps < 0.05f) {
               state.emergency_brake_latched_ = false;
           }
       }
   }
   output.emergency_brake_required = state.emergency_brake_latched_;
   output.decelerate_isvalid = output.emergency_brake_required;
-  output.brake_deceleration_mps2 = output.emergency_brake_required ? -2.0f : 0.0f;
+  if (output.emergency_brake_required) {
+      if (state.steering_returning_ || state.bsa_steering_active_n_1) {
+          output.brake_deceleration_mps2 = -2.0f;
+      } else {
+          output.brake_deceleration_mps2 = -4.0f;
+      }
+  } else {
+      output.brake_deceleration_mps2 = 0.0f;
+  }
 
   output.emergency_steering_required = state.emergency_brake_latched_;
   output.steering_rate_dps =  output.emergency_steering_required ? static_cast<float>(config_.kaes_max_steer_rate_dps()) : 0.0f;
@@ -1774,11 +1859,12 @@ void EaesAlgorithm::Run(bool inhibit_flg, bool fault_flg, HostContext& host,
                         AESStateMemory& state, PlanningOutput& plan_out,
                         AESOutput& output,
                         const pnc::SafetyOutput& lon_safety_output,
+                        const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                         pnc::SafetyOutput* const safety, float task_period_s) {
 
   AdaptorInput(host, lanes, objects, state, safety, task_period_s);
 
-  EnableEvaluation(host, lanes, objects, state, plan_out, safety, task_period_s);
+  EnableEvaluation(host, lanes, objects, state, plan_out, occ_obstacles, safety, task_period_s);
 
   PathPlanning(host, lanes, objects, state, plan_out, plan_out, state, safety, task_period_s);
 

@@ -33,5 +33,11 @@ DEFINE_bool(enable_locp_curvature_calibration_debug, false,
             "use LOCP reserved debug fields for curvature calibration");
 DEFINE_bool(locp_debug_mode, false,
             "enable LOCP debug topic and visualization data");
+DEFINE_bool(aes_neighbor_obj_debug_mode, false,
+            "enable aes neighbor obj debug mode");
+DEFINE_bool(aes_neighbor_occ_debug_mode, false,
+            "enable aes neighbor occ debug mode");
+DEFINE_bool(aes_trigger_debug_mode, false,
+            "enable aes trigger debug mode");
 }  // namespace safety
 }  // namespace deepway

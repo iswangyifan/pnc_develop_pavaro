@@ -19,10 +19,14 @@ enum class LocpState {
   WARNING = 2,
   ASSIST_READY = 3,
   ACTIVE = 4,
-  HOLD = 5,
-  RECOVER = 6,
   FAILSAFE = 7
 };
+
+// Returns human-readable name for a LocpState, used for logging.
+const char* LocpStateName(LocpState state);
+
+// Returns human-readable name for a RiskLevel, used for logging.
+const char* RiskLevelName(RiskLevel risk);
 
 struct LocpInput {
   bool turn_signal;
@@ -39,6 +43,7 @@ struct LocpInput {
   double right_lat_ttc;
   double right_lat_dist;
   bool triggered_by_trajectory_collision{false};
+  bool locp_active_suppressed{false};  // set by CheckLocpEnable when evasion space/grid blocks ACTIVE
 };
 
 struct LocpOutput {
@@ -70,9 +75,7 @@ class LocpStateMachine {
   bool ShouldEnterWarning(const LocpInput& input) const;
   bool ShouldEnterAssistReady(const LocpInput& input) const;
   bool ShouldEnterActive(const LocpInput& input) const;
-  bool ShouldExitToHold(const LocpInput& input);
-  bool ShouldExitToRecover() const;
-  bool ShouldExitToMonitoring(const LocpInput& input) const;
+  bool ShouldExitActive(const LocpInput& input);
 
   void OnStateEnter(LocpState state);
   void OnStateExit(LocpState state);
@@ -80,8 +83,6 @@ class LocpStateMachine {
   LocpState current_state_;
   double state_timer_;
   double active_time_limit_;
-  double t_stamp_object_lost_{0.0};
-  double lat_dist_latest_{10.0};
   double speed_hysteresis_kph_{1.0};
   uint32_t enable_confirm_cycles_{3};
   uint32_t disable_confirm_cycles_{3};
@@ -93,8 +94,8 @@ class LocpStateMachine {
   bool function_enabled_{false};
   bool warning_active_{false};
   bool active_triggered_by_trajectory_collision_{false};
-  bool hold_recover_with_boundary_;  // HOLD 后是否允许 RECOVER（有边界时为
-                                     // true）
+  uint32_t exit_active_confirm_cycles_{3};     // consecutive frames below threshold to exit ACTIVE
+  uint32_t exit_active_confirm_count_{0};       // current consecutive count
   SafetyConfig config_;
 };
 

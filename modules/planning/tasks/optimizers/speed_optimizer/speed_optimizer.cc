@@ -326,7 +326,8 @@ bool SpeedOptimizer::Process(
             PatternType::PLATOON &&
         target_obstacle_ != nullptr &&
         (target_obstacle_->is_lead_vehicle() ||
-         target_obstacle_acceleration_ <= -1.0)) {
+         init_s[1] >= target_obstacle_->speed() ||
+         target_obstacle_acceleration_ <= -2.0)) {
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
         AERROR << "EvaluateByTime error, t = " << t;
@@ -467,8 +468,8 @@ bool SpeedOptimizer::Process(
             PatternType::PLATOON &&
         target_obstacle_ != nullptr &&
         (target_obstacle_->is_lead_vehicle() ||
-         (init_s[1] >= target_obstacle_->speed() &&
-          target_obstacle_acceleration_ <= -1.0))) {
+         init_s[1] >= target_obstacle_->speed() || 
+         target_obstacle_acceleration_ <= -2.0)) {
       const double t = i * kDeltaT;
       pnc::SpeedPoint speed_point;
       if (!reference_speed_data.EvaluateByTime(t, &speed_point)) {
@@ -660,6 +661,13 @@ bool SpeedOptimizer::Process(
           pnc::ScenarioType::EMERGENCY_PULL_OVER &&
       max_deceleration_optimizer - max_deceleration_decider < -0.1) {
     AERROR << "optimizer less than decider. use speed decider data...";
+    return true;
+  }
+  
+  const Obstacle* crossing_obs = FindCrossingObstacleInTurn(frame);
+  if (crossing_obs != nullptr) {
+    AINFO << "[SpeedOptimizer] Crossing obstacle detected: id=" << crossing_obs->id()
+          << ". Use speed decider data.";
     return true;
   }
 
@@ -1227,6 +1235,115 @@ void SpeedOptimizer::DrawDebugInfo(const bool res) {
       point2d->set_y(speed_point.da());
     }
   }
+}
+
+const Obstacle* SpeedOptimizer::FindCrossingObstacleInTurn(Frame* const frame) {
+  // Condition 1: must be in PLATOON mode
+  if (internal_->planning_status().platooning_status().pattern_type()
+      != PatternType::PLATOON) {
+    return nullptr;
+  }
+  // Condition 2: lead vehicle must be valid
+  if (!LeadVehicle::Instance()->is_valided()) {
+    return nullptr;
+  }
+  // Condition 3: heading difference between leader and ego > 20 deg (turning)
+  double heading_diff = std::fabs(pnc::NormalizeAngle(
+      LeadVehicle::Instance()->current_path_point().theta()
+      - frame->planning_start_point().path_point().theta()));
+  if (heading_diff < 20.0 / 180.0 * M_PI) {
+    return nullptr;
+  }
+
+  // Condition 4: find a dynamic crossing obstacle
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  double ego_end_s = reference_line_info_->tractor_sl_boundary().end_s();
+  for (const auto* obs : path_decision->obstacles().Items()) {
+    if (obs->is_occ()) continue;
+    if (obs->speed() < 3.0) continue;  // must be dynamic
+
+    // Compute heading angle for both primary and fallback checks
+    double obs_heading = obs->perception_obstacle().heading();
+    double ego_heading = frame->planning_start_point().path_point().theta();
+    double angle_diff = std::fabs(pnc::NormalizeAngle(obs_heading - ego_heading));
+
+    // Condition 4: check if this obstacle qualifies as crossing
+    const auto* mutable_obs = path_decision->Find(obs->id());
+    if (mutable_obs == nullptr) continue;
+    const auto& st_boundary = mutable_obs->st_boundary();
+    bool st_valid = !st_boundary.IsEmpty();
+    bool decision_valid = false;
+    if (st_valid) {
+      const auto& lon_decision = mutable_obs->longitudinal_decision();
+      decision_valid = lon_decision.has_follow() || lon_decision.has_stop();
+    }
+
+    bool is_crossing_candidate = false;
+    if (st_valid && decision_valid) {
+      // Primary: ST boundary available and decision confirms interaction
+      is_crossing_candidate = true;
+    } else if (!st_valid && obs->id() == prev_crossing_obs_id_) {
+      // Fallback: ST boundary empty but was crossing in previous frame
+      double elapsed = pnc::Time::NowInSeconds() - crossing_obs_first_detect_time_;
+      bool angle_valid = (angle_diff > 20.0 / 180.0 * M_PI &&
+                          angle_diff < 170.0 / 180.0 * M_PI);
+      if (elapsed <= 1.0 && angle_valid) {
+        crossing_obs_first_detect_time_ = pnc::Time::NowInSeconds();
+        is_crossing_candidate = true;
+      } else {
+        continue;
+      }
+    } else {
+      continue;
+    }
+
+    // Condition 5: obstacle must be in front of ego within 60m
+    SLBoundary obs_sl;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            obs->bounding_box(), &obs_sl)) {
+      continue;
+    }
+    double forward_dist = obs_sl.start_s() - ego_end_s;
+    if (forward_dist < 0 || forward_dist > 60.0) continue;
+
+    // Condition 5b: lateral distance must be within reasonable range
+    double lateral_dist = std::min(std::fabs(obs_sl.start_l()),
+                                   std::fabs(obs_sl.end_l()));
+    if (lateral_dist > 10.0) continue;
+
+    // Condition 6: crossing point must be between ego and lead vehicle
+    SLBoundary leader_sl;
+    bool has_leader_sl = false;
+    if (LeadVehicle::Instance()->is_trailer_valided()) {
+      has_leader_sl = reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
+          &leader_sl);
+    }
+    if (!has_leader_sl && LeadVehicle::Instance()->is_valided()) {
+      has_leader_sl = reference_line_info_->reference_line().GetSLBoundary(
+          LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+          &leader_sl);
+    }
+    if (has_leader_sl) {
+      double leader_rear_s = leader_sl.end_s();
+      if (obs_sl.start_s() > leader_rear_s) continue;
+    } else {
+      continue;
+    }
+
+    // Update crossing obstacle memory
+    if (obs->id() != prev_crossing_obs_id_) {
+      prev_crossing_obs_id_ = obs->id();
+      crossing_obs_first_detect_time_ = pnc::Time::NowInSeconds();
+    }
+
+    AINFO << "[SpeedOptimizer] Found crossing obstacle in turn: id=" << obs->id()
+          << ", v=" << obs->speed() << ", s=" << forward_dist
+          << ", angle_diff=" << angle_diff * 180.0 / M_PI
+          << ", st_empty=" << !st_valid;
+    return obs;
+  }
+  return nullptr;
 }
 
 void SpeedOptimizer::CreateLogFile(std::fstream& log_file,

@@ -213,8 +213,8 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     pnc::PredictionObstacle temp_prediction_obstacle;
     temp_prediction_obstacle.CopyFrom(prediction_obstacle);
     if (!IsValidPerceptionObstacle(temp_prediction_obstacle.perception_obstacle())) {
-      AERROR << "Invalid perception obstacle: "
-             << temp_prediction_obstacle.perception_obstacle().DebugString();
+      // AERROR << "Invalid perception obstacle: "
+      //        << temp_prediction_obstacle.perception_obstacle().DebugString();
       continue;
     }
     const auto perception_id =
@@ -424,30 +424,40 @@ bool Obstacle::IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point) {
            std::isnan(point.da()) || std::isnan(point.relative_time()));
 }
 
-bool Obstacle::IsValidPerceptionObstacle(const pnc::PerceptionObstacle& obstacle) {
+bool Obstacle::IsValidPerceptionObstacle(
+    const pnc::PerceptionObstacle& obstacle) {
+  if (obstacle.is_debug_obstacle() != 1) {
+    AERROR << "invalid obstacle is_debug_obstacle:"
+           << obstacle.is_debug_obstacle() << ", id: " << obstacle.id();
+    return false;
+  }
   if (obstacle.length() <= 0.0) {
-    AERROR << "invalid obstacle length:" << obstacle.length();
+    AERROR << "invalid obstacle length:" << obstacle.length()
+           << ", id: " << obstacle.id();
     return false;
   }
   if (obstacle.width() <= 0.0) {
-    AERROR << "invalid obstacle width:" << obstacle.width();
+    AERROR << "invalid obstacle width:" << obstacle.width()
+           << ", id: " << obstacle.id();
     return false;
   }
   if (obstacle.height() <= 0.0) {
-    AERROR << "invalid obstacle height:" << obstacle.height();
+    AERROR << "invalid obstacle height:" << obstacle.height()
+           << ", id: " << obstacle.id();
     return false;
   }
   if (obstacle.has_velocity()) {
     if (std::isnan(obstacle.velocity().x()) ||
         std::isnan(obstacle.velocity().y())) {
       AERROR << "invalid obstacle velocity:"
-             << obstacle.velocity().DebugString();
+             << obstacle.velocity().DebugString() << ", id: " << obstacle.id();
       return false;
     }
   }
   for (auto pt : obstacle.polygon_point()) {
     if (std::isnan(pt.x()) || std::isnan(pt.y())) {
-      AERROR << "invalid obstacle polygon point:" << pt.DebugString();
+      AERROR << "invalid obstacle polygon point:" << pt.DebugString()
+             << ", id: " << obstacle.id();
       return false;
     }
   }

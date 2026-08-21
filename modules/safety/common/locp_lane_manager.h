@@ -13,6 +13,7 @@
 #include "em_lane.pb.h"
 #include "safety_config.pb.h"
 #include "common/nn_lanes.h"
+#include "common/locp_components.h"
 #include "common/local_view.h"
 #include "common/logger.h"
 
@@ -55,6 +56,39 @@ struct LaneMarkingInfo {
   std::vector<pnc::Vec2d> points;  // vehicle frame, within ROI
   bool valid = false;
   bool from_curve = false;  // true if extracted from c0..c3 polynomial; false if from pts
+
+  // Cubic polynomial coefficients: y = c0 + c1*x + c2*x^2 + c3*x^3
+  double c0 = 0.0;
+  double c1 = 0.0;
+  double c2 = 0.0;
+  double c3 = 0.0;
+
+  // Longitudinal range of the polynomial (in vehicle frame)
+  double range_start = 0.0;
+  double range_end = 0.0;
+};
+
+// Structured lane lines for the current lane and adjacent lanes.
+// Each field is a LaneMarkingInfo containing the polynomial coefficients
+// (A0, A1, A2, A3) and raw points of the corresponding lane marking.
+struct LocpLaneLines {
+  bool valid = false;
+
+  // Current ego lane
+  LaneMarkingInfo left;   // 当前车道左线
+  LaneMarkingInfo right;  // 当前车道右线
+
+  // Adjacent lanes
+  LaneMarkingInfo left_left;   // 左左线（左相邻车道的左边界）
+  LaneMarkingInfo right_right; // 右右线（右相邻车道的右边界）
+
+  // Road edges (fit from discrete points, not from lane_mark)
+  LaneMarkingInfo left_edge;   // 道路左边缘 (路沿)
+  LaneMarkingInfo right_edge;  // 道路右边缘 (路沿)
+
+  // Current lane metadata
+  double lane_width_m = 0.0;
+  double center_offset_m = 0.0;  // ego lateral offset from lane centerline
 };
 
 // Planner lateral bounds derived from ego-lane geometry.
@@ -121,6 +155,39 @@ class LocpLaneManager {
   // as trajectory bounds, skipping lane-centerline identification.
   void UpdateRoadBoundaryOnly(const LocalView& local_view);
 
+  // Parse lane lines from em_lanes: fills left, right, left_left, right_right,
+  // left_edge, right_edge, and lane metadata into the provided output struct.
+  // Call this every frame before consuming lane_lines_.
+  void UpdateLaneLines(const LocalView& local_view);
+
+  // Get the parsed lane lines (call after UpdateLaneLines)
+  const LocpLaneLines& lane_lines() const { return lane_lines_; }
+
+  // ---- Phase 1: Occupancy Grid ----
+
+  // Compute drivable corridor boundaries from lane lines, edges, curbs.
+  // Must be called after UpdateLaneLines().
+  void ComputeDrivableCorridor();
+
+  // Build 6-cell occupancy grid (3 strips × 2 segments).
+  // Must be called after ComputeDrivableCorridor().
+  void BuildOccupancyGrid(double ego_speed_mps, double ego_accel_mpss,
+                          double lead_vehicle_distance_m,
+                          double rear_range_m, double forward_speed_factor,
+                          double forward_min_m, double mid_point_factor);
+
+  // Get the current occupancy grid (read-only).
+  const OccupancyGrid& occupancy_grid() const { return grid_; }
+
+  // Get the current occupancy grid (mutable, for marking occupied cells).
+  OccupancyGrid& mutable_occupancy_grid() { return grid_; }
+
+  // ---- Phase 2: Lead Funnel ----
+  // Compute drivable corridor from lead vehicle historical trails
+  // when lane lines are unavailable. Should be called instead of
+  // ComputeDrivableCorridor() when no lane data is available.
+  void ComputeFunnelCorridor(const FunnelBoundary& funnel);
+
  private:
   // Extraction pipeline steps
   void ExtractEmLaneMarkings(const pnc::EmLanes& em_lanes);
@@ -169,12 +236,14 @@ class LocpLaneManager {
                                           double lane_width_m,
                                           bool all_centerlines_far);
 
+
   // Configuration and runtime state
   SafetyConfig config_;
   double vehicle_width_ = 2.55;
   LaneInputMode mode_ = LaneInputMode::kEmOnly;
   LocpLaneContext lane_context_;
   LaneTrajectoryBounds trajectory_bounds_;
+  LocpLaneLines lane_lines_;
 
   // Extracted markings per update
   std::vector<LaneMarkingInfo> all_em_markings_;
@@ -182,6 +251,9 @@ class LocpLaneManager {
 
   // Ego lane tracking (from EM LaneInfo)
   int em_ego_lane_id_ = -1;
+
+  // Occupancy grid (Phase 1)
+  OccupancyGrid grid_;
 
   // ROI boundary constants (vehicle frame)
   static constexpr double kRoiLonFwd = 25.0;    // m ahead

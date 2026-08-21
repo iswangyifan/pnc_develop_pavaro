@@ -2316,8 +2316,8 @@ void DebugTool::PredictionLeadVehicleCallback(
   tractor_marker.mutable_color()->set_a(0.5);
 
   double shift_dis = (tractor_length_) / 2.0 - tractor_rear_to_back_;
-  double tractor_box_center_x = x;
-  double tractor_box_center_y = y;
+  double tractor_box_center_x = x + shift_dis * std::cos(theta);
+  double tractor_box_center_y = y + shift_dis * std::sin(theta);
   if (FLAGS_use_utm_coordinate) {
     tractor_box_center_x = x + shift_dis * std::cos(theta);
     tractor_box_center_y = y + shift_dis * std::sin(theta);
@@ -2359,8 +2359,8 @@ void DebugTool::PredictionLeadVehicleCallback(
     }
     trailer_marker.set_type(1);
     trailer_marker.set_action(0);
-    trailer_marker.mutable_scale()->set_x(trailer_length_);
-    trailer_marker.mutable_scale()->set_y(trailer_width_);
+    trailer_marker.mutable_scale()->set_x(trailer_length);
+    trailer_marker.mutable_scale()->set_y(trailer_width);
     trailer_marker.mutable_scale()->set_z(trailer_height_);
     trailer_marker.mutable_color()->set_b(1.0);
     trailer_marker.mutable_color()->set_g(1.0);
@@ -2391,8 +2391,8 @@ void DebugTool::PredictionLeadVehicleCallback(
     double trailer_box_center_x = hinge_x - trailer_length / 2 * std::cos(trailer_angle);
     double trailer_box_center_y = hinge_y - trailer_length / 2 * std::sin(trailer_angle);
 
-    // MLOG(DEBUG_TOOL, DEBUG) << "trailer(x, y): " << trailer_box_center_x << ", "
-    //      << trailer_box_center_y;
+    MLOG(DEBUG_TOOL, DEBUG) << "trailer(x, y): " << trailer_box_center_x << ", "
+         << trailer_box_center_y;
 
     trailer_marker.mutable_pose()->mutable_position()->set_x(trailer_box_center_x - x_1_);
     trailer_marker.mutable_pose()->mutable_position()->set_y(trailer_box_center_y - y_1_);

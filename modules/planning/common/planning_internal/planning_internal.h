@@ -7,6 +7,7 @@
 
 #include "planning_status.pb.h"
 #include "debug.pb.h"
+#include "common/planning_internal/stitching_frenet_l_history.h"
 #include "common/trajectory/publishable_trajectory.h"
 #include "common/logger.h"
 
@@ -25,6 +26,7 @@ class PlanningInternal {
   void Clear() {
     clear_planning_status();
     clear_publishable_trajectory();
+    stitching_frenet_l_history_.Clear();
     is_report_mrm_ = false;
     fallback_counter_ = 0;
   }
@@ -59,6 +61,14 @@ class PlanningInternal {
 
   pnc::Debug* mutable_debug_info() {
     return &debug_info_;
+  }
+
+  const StitchingFrenetLHistory& stitching_frenet_l_history() const {
+    return stitching_frenet_l_history_;
+  }
+
+  StitchingFrenetLHistory* mutable_stitching_frenet_l_history() {
+    return &stitching_frenet_l_history_;
   }
 
   void clear_planning_status() {
@@ -100,6 +110,7 @@ class PlanningInternal {
   PlanningStatus last_planning_status_;
   PublishableTrajectory publishable_trajectory_;
   pnc::Debug debug_info_;
+  StitchingFrenetLHistory stitching_frenet_l_history_;
 
   bool is_report_mrm_ = false;
   int fallback_counter_ = 0;

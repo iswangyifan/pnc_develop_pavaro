@@ -43,13 +43,23 @@ bool EaesController::Init(const std::string& proto_config_file_path) {
   return true;
 }
 
+void EaesController::Reset() {
+  aes_output.Reset();
+  algorithm_.Reset();
+  state_ = AESStateMemory();
+  state_.InitKalman();
+  hand_torque_cnt = 0;
+  memset(lane_line_invalid_cnt_, 0, sizeof(lane_line_invalid_cnt_));
+  memset(lane_line_backup_, 0, sizeof(lane_line_backup_));
+}
+
 // Main processing function: called every cycle, completes data conversion,
 // algorithm execution, and result output.
 bool EaesController::Process(const LocalView& local_view,
                              const pnc::SafetyOutput& lon_safety_output,
                              pnc::SafetyOutput* const safety) {
   local_view_ = local_view;
-  ADEBUG << "eaes_sequence number: " << safety->header().sequence_num();
+  AINFO << "eaes_sequence number: " << safety->header().sequence_num();
   AINFO << "eAES process. ";
 
   if (!local_view_.em_lanes->has_header()) {
@@ -81,6 +91,8 @@ bool EaesController::Process(const LocalView& local_view,
 
   if (inhibit_flg || fault_flg) {
     aes_output.Reset();
+    algorithm_.Reset();
+    state_ = AESStateMemory();
     if (inhibit_flg){
       AWARN << "eAES inhibit state=" << inhibit_flg;
       return true;
@@ -102,7 +114,8 @@ bool EaesController::Process(const LocalView& local_view,
   EaesController::Display();
 
   algorithm_.Run(inhibit_flg, fault_flg, host_, lanes_, objects_, state_,
-                 plan_, aes_output, lon_safety_output, safety, task_period_s_);
+                 plan_, aes_output, lon_safety_output,
+                 local_view_.occ_obstacles, safety, task_period_s_);
 
   safety->set_emergency_steering_required(aes_output.emergency_steering_required);
   safety->set_steering(aes_output.steering_angle_deg);
@@ -114,7 +127,7 @@ bool EaesController::Process(const LocalView& local_view,
 
   if (aes_output.emergency_steering_required || aes_output.emergency_brake_required) {
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-    safety->set_risk_type(pnc::SafetyOutput::LON_LAT_RISK);
+    safety->set_risk_type(pnc::SafetyOutput::AES_LON_RISK);
   }
 
   if (!FLAGS_aes_allow_steering) {
@@ -737,8 +750,43 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     float vy_abs = static_cast<float>(obs_related.velocity().y());
     obj.VelX_Abs_mps = vx_abs;
     obj.VelY_Abs_mps = vy_abs;
-    obj.AccelX_Abs_mps2 = static_cast<float>(obs_related.acceleration().x());
-    obj.AccelY_Abs_mps2 = static_cast<float>(obs_related.acceleration().y());
+
+    // Calculate acceleration: prioritize frontend data, fallback to differentiation
+    {
+      auto& hist = state_.pred_obj_accel_hist[0];
+      uint32_t current_id = obs_related.id();
+      if (hist.last_id != current_id) {
+        hist.valid = false;  // Reset history if ID changed
+      }
+      hist.last_id = current_id;
+
+      float frontend_ax = static_cast<float>(obs_related.acceleration().x());
+      float frontend_ay = static_cast<float>(obs_related.acceleration().y());
+      bool use_frontend = (frontend_ax != 0.0f || frontend_ay != 0.0f);
+
+      if (use_frontend) {
+        obj.AccelX_Abs_mps2 = frontend_ax;
+        obj.AccelY_Abs_mps2 = frontend_ay;
+      } else {
+        constexpr float kAccelTau = 0.2f;
+        float raw_ax = 0.0f;
+        float raw_ay = 0.0f;
+        if (hist.valid) {
+          raw_ax = (vx_abs - hist.prev_vx) / task_period_s_;
+          raw_ay = (vy_abs - hist.prev_vy) / task_period_s_;
+        }
+        MathUtils::LowPassFilter(raw_ax, hist.filtered_ax, kAccelTau, task_period_s_);
+        MathUtils::LowPassFilter(raw_ay, hist.filtered_ay, kAccelTau, task_period_s_);
+        obj.AccelX_Abs_mps2 = hist.filtered_ax;
+        obj.AccelY_Abs_mps2 = hist.filtered_ay;
+      }
+
+      // Update history for next cycle
+      state_.pred_obj_accel_hist[0].prev_vx = vx_abs;
+      state_.pred_obj_accel_hist[0].prev_vy = vy_abs;
+      state_.pred_obj_accel_hist[0].valid = true;
+    }
+
     float dvx = vx_abs - static_cast<float>(ego_vx);
     float dvy = vy_abs - static_cast<float>(ego_vy);
     obj.VelX_Rel_mps = dvx * static_cast<float>(cos_h) + dvy * static_cast<float>(sin_h);
@@ -826,10 +874,8 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       // ---------- 1. Basic information ----------
       obj.Num = static_cast<uint8_t>(cnt + 1);
       obj.ID = obs.id();
-      // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
       obj.Conf = 100;
       obj.Age = 3.0f;
-      // =================<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>=======================
       obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
       obj.PosnX = static_cast<float>(obs.position().x());
       obj.PosnY = static_cast<float>(obs.position().y());
@@ -840,8 +886,43 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       float vy_abs = static_cast<float>(obs.velocity().y());
       obj.VelX_Abs_mps = vx_abs;
       obj.VelY_Abs_mps = vy_abs;
-      obj.AccelX_Abs_mps2 = static_cast<float>(obs.acceleration().x());
-      obj.AccelY_Abs_mps2 = static_cast<float>(obs.acceleration().y());
+
+      // Calculate acceleration: prioritize frontend data, fallback to differentiation
+      {
+        auto& hist = state_.pred_obj_accel_hist[cnt];
+        uint32_t current_id = obs.id();
+        if (hist.last_id != current_id) {
+          hist.valid = false;  // Reset history if ID changed
+        }
+        hist.last_id = current_id;
+
+        float frontend_ax = static_cast<float>(obs.acceleration().x());
+        float frontend_ay = static_cast<float>(obs.acceleration().y());
+        bool use_frontend = (frontend_ax != 0.0f || frontend_ay != 0.0f);
+
+        if (use_frontend) {
+          obj.AccelX_Abs_mps2 = frontend_ax;
+          obj.AccelY_Abs_mps2 = frontend_ay;
+        } else {
+          constexpr float kAccelTau = 0.2f;
+          float raw_ax = 0.0f;
+          float raw_ay = 0.0f;
+          if (hist.valid) {
+            raw_ax = (vx_abs - hist.prev_vx) / task_period_s_;
+            raw_ay = (vy_abs - hist.prev_vy) / task_period_s_;
+          }
+          MathUtils::LowPassFilter(raw_ax, hist.filtered_ax, kAccelTau, task_period_s_);
+          MathUtils::LowPassFilter(raw_ay, hist.filtered_ay, kAccelTau, task_period_s_);
+          obj.AccelX_Abs_mps2 = hist.filtered_ax;
+          obj.AccelY_Abs_mps2 = hist.filtered_ay;
+        }
+
+        // Update history for next cycle
+        hist.prev_vx = vx_abs;
+        hist.prev_vy = vy_abs;
+        hist.valid = true;
+      }
+
       float dvx = vx_abs - static_cast<float>(ego_vx);
       float dvy = vy_abs - static_cast<float>(ego_vy);
       obj.VelX_Rel_mps =
@@ -1320,15 +1401,15 @@ int EaesController::GetEAESSwitch() const { return 1; }
 void EaesController::Display() {
 
   AINFO << "eAES input summary: " 
-         << "speed_mps=" << host_.speed_mps 
-         << ", heading=" << host_.heading * RAD_TO_DEG_F
-         << ", abs_heading=" << host_.abs_heading * RAD_TO_DEG_F
+         << "spd_mps=" << host_.speed_mps 
+         << ", head=" << host_.heading * RAD_TO_DEG_F
+         << ", abs_head=" << host_.abs_heading * RAD_TO_DEG_F
          << ", yaw_rate_rps=" << host_.yaw_rate_rps
-         << ", long_accel_mps2=" << host_.long_accel_mps2
-         << ", lat_accel_mps2=" << host_.lat_accel_mps2
-         << ", hand_torque_nm=" << host_.hand_torque_nm
+         << ", Ax_mps2=" << host_.long_accel_mps2
+         << ", Ay_mps2=" << host_.lat_accel_mps2
+         << ", hand_torq_nm=" << host_.hand_torque_nm
          << ", steer_angle_deg=" << host_.steer_angle_deg
-         << ", steer_angle_speed_dps=" << host_.steer_angle_speed_dps;
+         << ", steer_angle_spd_dps=" << host_.steer_angle_speed_dps;
   AINFO << "eAES input summary: " 
          << "length_m=" << host_.length_m << ", width_m=" << host_.width_m
          << ", wheelbase_m=" << host_.wheelbase_m

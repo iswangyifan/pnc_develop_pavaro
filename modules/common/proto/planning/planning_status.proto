@@ -118,6 +118,16 @@ message EmergencyPullOverStatus {
 
 message PlatoonTollGateStatus {
   optional pnc.Point2D local_stop_fence_point = 1;
+  // ETC 通道车头已越过停止线，限速通行直到收费杆抬起
+  optional bool etc_passed_stop_line = 2;
+  // 非 ETC 通道停在停止线前的起始时刻(s)
+  optional double non_etc_stop_start_time = 3;
+  // 非 ETC 通道停车期间观测到收费杆落下，按人工缴费等满较长时间
+  optional bool non_etc_barrier_lowered_seen = 4;
+  // 非 ETC 通道本次收费站的停车等待已完成，可以放行
+  optional bool non_etc_stop_finished = 5;
+  // 非 ETC 通道驻停期间收费杆持续抬起的起始时刻(s)，落杆时清空
+  optional double non_etc_barrier_raised_start_time = 6;
 }
 
 message LaneBreakDeciderStatus {
