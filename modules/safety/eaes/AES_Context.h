@@ -325,6 +325,16 @@ class AESStateMemory {
   Kalman1D yaw_kf;      // Kalman filter for yaw rate
   Kalman1D lon_acc_kf;  // Kalman filter for longitudinal acceleration
   Kalman1D lat_acc_kf;  // Kalman filter for lateral acceleration
+
+  struct PredObjAccelHist {
+    uint32_t last_id = 0;
+    float prev_vx = 0.0f;
+    float prev_vy = 0.0f;
+    float filtered_ax = 0.0f;
+    float filtered_ay = 0.0f;
+    bool valid = false;
+  };
+  PredObjAccelHist pred_obj_accel_hist[32];
 };
 
 // ========== Planning and control output (per cycle) ==========

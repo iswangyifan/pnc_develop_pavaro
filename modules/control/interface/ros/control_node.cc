@@ -16,6 +16,13 @@
 //#include "tf2/utils.h"
 #include "pavaro/executor/timer.h"
 #include "pavaro/lib/module_loader.h"
+#include <unordered_set>
+
+
+// zjc@20260819: Add version info 
+#ifndef VERSION
+#define VERSION "UNKNOWN"
+#endif
 
 void ControlNode::DeclareParameter() {
   /*
@@ -71,6 +78,21 @@ ControlNode::~ControlNode() {
     apollo::os::computing::Timer::Instance()->RemoveTask(run_timer_id_);
     run_timer_id_ = 0;
   }
+}
+
+std::string ControlNode::SubTopic(const std::string& master_topic) const {
+  static const std::unordered_set<std::string> kSlaveRenamed = {
+      "/localization/output",
+      "/perception/em/prediction",
+      "/perception/em/predictionleadervehicle",
+  };
+  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
+    return master_topic;
+  }
+  const std::string slave_topic = "/slave" + master_topic;
+  AINFO << "slave board, subscribe " << slave_topic << " instead of "
+        << master_topic;
+  return slave_topic;
 }
 
 void ControlNode::GetTrajectory(
@@ -174,6 +196,19 @@ void ControlNode::GetVehicleBodyInfo(
 //   //        << std::this_thread::get_id();
 // }
 
+// zjc@20260814: Add safety control topic
+void ControlNode::GetSafetyControl(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg){
+  std::lock_guard<std::mutex> lock(mutex_);
+  // ADEBUG << "GetSafetyControl steering: " << msg->steering();
+  // ADEBUG << "GetSafetyControl risk_type: " << msg->risk_type();
+  // ADEBUG << "GetSafetyControl risk_level: " << msg->risk_level();
+  // ADEBUG << "GetSafetyControl steering_rate: " << msg->steering_rate();
+  // ADEBUG << "GetSafetyControl emergency_brake_required: " << msg->emergency_brake_required();
+  // ADEBUG << "GetSafetyControl emergency_steering_required: " << msg->emergency_steering_required();
+
+  SafetyOutputConversion(msg, safety_control_.get());
+}
+
 void ControlNode::CreateReaders() {
   // 创建 Reentrant 类型的回调组
   //rclcpp::CallbackGroup::SharedPtr cb_group =
@@ -184,26 +219,26 @@ void ControlNode::CreateReaders() {
   //sub_options.callback_group = cb_group;
 
   // 使用上述选项创建订阅，订阅消息
-  const std::string trajectory_topic = "/pnc/planning";
+  const std::string trajectory_topic = SubTopic("/pnc/planning");
   trajectory_reader_ = _node->CreateSubscriber<planning_msgs::msg::Planning>(
       trajectory_topic, [this](const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
           this->GetTrajectory(msg);
       });
 
-  const std::string localization_topic = "/localization/output";
+  const std::string localization_topic = SubTopic("/localization/output");
   localization_reader_ =
       _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
           localization_topic, [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg){
               this->GetLocalization(msg);
           });
 
-  const std::string chassis_topic = "/data_interface/chassis/chassis_info";
+  const std::string chassis_topic = SubTopic("/data_interface/chassis/chassis_info");
   chassis_reader_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
       chassis_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg){
           this->GetChassisInfo(msg);
       });
 
-  const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
+  const std::string vehicle_body_topic = SubTopic("/data_interface/chassis/vehicle_body");
   vehicle_body_reader_ =
   _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, [this](const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg){
@@ -217,6 +252,13 @@ void ControlNode::CreateReaders() {
   //         trailer_angle_topic, trailer_angle_qos,
   //         std::bind(&ControlNode::GetTrailerDetectionInfo, this,
   //                   std::placeholders::_1));
+
+  // zjc@20260814: Add safety control topic
+  const std::string safety_control_topic = SubTopic("/pnc/safety_control");
+  safety_control_reader_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+      safety_control_topic, [this](const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
+          this->GetSafetyControl(msg);
+      });
 }
 
 bool ControlNode::Init(const std::string& mode) {
@@ -232,6 +274,10 @@ bool ControlNode::Init(const std::string& mode) {
   //     new deepway::pnc::GlogHelper{"Control"}};
 
   ADEBUG << "control Node Created!";
+  AINFO << "control running on "
+        << (IsMaster() ? "MASTER" : (IsSlave() ? "SLAVE" : "UNKNOWN"))
+        << " board";
+
 
   // add time for logger
   // ADEBUG << std::fixed << "logger start time: "
@@ -252,6 +298,11 @@ bool ControlNode::Init(const std::string& mode) {
   local_view_.chassis_info = chassis_info_;
 
   local_view_.hnp_status = std::make_shared<deepway::pnc::HNPStatus>();
+
+  // zjc@20260814: Add safety control topic
+  safety_control_ = std::make_shared<deepway::pnc::SafetyOutput>();
+  local_view_.safety_control = safety_control_;
+
 
   // Create Subscriptions
   CreateReaders();
@@ -334,6 +385,10 @@ void ControlNode::Run() {
          << ", now_time absolute : "
          << deepway::pnc::Time::NowInDateWithSec(start_time) << " s.";
   deepway::control::ControlCommand control_command;
+
+  // zjc@20260819: Add version info 
+  control_command.mutable_header()->set_version(VERSION);
+
   control_command.mutable_debug()->set_relative_record_time(
       data_recorder_time_);
   const double control_cycle_time = start_time - pre_data_recorder_time_;

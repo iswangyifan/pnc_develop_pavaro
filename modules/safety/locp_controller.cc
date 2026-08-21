@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -16,48 +18,6 @@
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
-
-namespace {
-
-const char* LocpStateName(deepway::safety::LocpState state) {
-  switch (state) {
-    case deepway::safety::LocpState::OFF:
-      return "OFF";
-    case deepway::safety::LocpState::MONITORING:
-      return "MONITORING";
-    case deepway::safety::LocpState::WARNING:
-      return "WARNING";
-    case deepway::safety::LocpState::ASSIST_READY:
-      return "ASSIST_READY";
-    case deepway::safety::LocpState::ACTIVE:
-      return "ACTIVE";
-    case deepway::safety::LocpState::HOLD:
-      return "HOLD";
-    case deepway::safety::LocpState::RECOVER:
-      return "RECOVER";
-    case deepway::safety::LocpState::FAILSAFE:
-      return "FAILSAFE";
-  }
-  return "UNKNOWN";
-}
-
-const char* RiskLevelName(deepway::safety::RiskLevel risk) {
-  switch (risk) {
-    case deepway::safety::RiskLevel::NONE:
-      return "NONE";
-    case deepway::safety::RiskLevel::CAUTION:
-      return "CAUTION";
-    case deepway::safety::RiskLevel::ATTENTION:
-      return "ATTENTION";
-    case deepway::safety::RiskLevel::IMMINENT:
-      return "IMMINENT";
-    case deepway::safety::RiskLevel::CRITICAL:
-      return "CRITICAL";
-  }
-  return "UNKNOWN";
-}
-
-}  // namespace
 
 namespace deepway {
 namespace safety {
@@ -93,8 +53,28 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
   }
   steering_speed_available_ = false;
   steering_intervention_allowed_ = false;
+
+  // LTCP warn speed gate: use locp_min/max_vehicle_speed (10-80 kph).
+  {
+    const double warn_min_kph = config_.locp_min_vehicle_speed();
+    const double warn_max_kph = config_.locp_max_vehicle_speed();
+    const bool warn_config_valid =
+        std::isfinite(warn_min_kph) && std::isfinite(warn_max_kph) &&
+        warn_min_kph >= 0.0 && warn_max_kph > warn_min_kph;
+    if (warn_config_valid) {
+      const double warn_speed_range = warn_max_kph - warn_min_kph;
+      ltcp_warn_speed_hysteresis_kph_ = std::max(
+          0.0, std::min(config_.locp_speed_hysteresis_kph(),
+                        warn_speed_range * 0.5));
+    } else {
+      ltcp_warn_speed_hysteresis_kph_ = 0.0;
+    }
+    ltcp_warn_speed_available_ = false;
+  }
+
   ResetSideRiskFilters();
   state_machine_.Init(config_);
+
   AINFO << "locp state machine init success. ";
   AINFO << "locp config: ego_max_acc_limit =" << config_.ego_max_acc_limit();
   AINFO << "ego_soft_brake_decel = " << config_.ego_soft_brake_decel();
@@ -216,6 +196,7 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
     rear_axle_to_center_ = 2.5335;
   }
   AINFO << "locp wheel_base_tractor_ = " << wheel_base_tractor_;
+  
   EgoCurvatureEstimatorConfig curvature_estimator_config =
       ego_curvature_estimator_.Config();
   curvature_estimator_config.wheelbase_m = wheel_base_tractor_;
@@ -241,6 +222,7 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
       config_.locp_maximum_curvature_rate_1pmps();
   curvature_estimator_config.curvature_disagreement_full_scale_1pm =
       config_.locp_curvature_disagreement_full_scale_1pm();
+
   EgoMotionPredictionConfig motion_prediction_config;
   motion_prediction_config.horizon_sec = std::max(
       config_.locp_prediction_horizon_sec(),
@@ -251,6 +233,7 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
       config_.locp_yaw_rate_time_constant_sec();
   motion_prediction_config.curvature_rate_decay_time_sec =
       config_.locp_curvature_rate_decay_time_sec();
+      
   EgoEnvelopeConfig envelope_config;
   envelope_config.vehicle_length_m = vehicle_length_;
   envelope_config.vehicle_width_m = vehicle_width_;
@@ -337,6 +320,87 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
     }
   }
 
+  // ---- Phase 1: Occupancy Grid config ----
+  occupancy_grid_enabled_ = config_.enable_locp_occupancy_grid();
+  grid_rear_range_m_ = config_.has_locp_grid_rear_range_m()
+      ? config_.locp_grid_rear_range_m() : -20.0;
+  grid_forward_speed_factor_ = config_.has_locp_grid_forward_speed_factor()
+      ? config_.locp_grid_forward_speed_factor() : 1.5;
+  grid_forward_min_m_ = config_.has_locp_grid_forward_min_m()
+      ? config_.locp_grid_forward_min_m() : 10.0;
+  grid_mid_point_speed_factor_ = config_.has_locp_grid_mid_point_speed_factor()
+      ? config_.locp_grid_mid_point_speed_factor() : 0.5;
+  AINFO << "locp occupancy grid: enabled=" << occupancy_grid_enabled_
+        << " rear_range=" << grid_rear_range_m_
+        << " forward_speed_factor=" << grid_forward_speed_factor_
+        << " forward_min=" << grid_forward_min_m_
+        << " mid_point_factor=" << grid_mid_point_speed_factor_;
+
+  // ---- Phase 2: Lead Funnel (from /pnc/ref_lines) ----
+  lead_funnel_enabled_ = config_.has_enable_locp_lead_funnel()
+      ? config_.enable_locp_lead_funnel() : true;
+  AINFO << "locp lead funnel: enabled=" << lead_funnel_enabled_
+        << " (source: /pnc/ref_lines, type=LEAD_VEHICLE)";
+
+  // ---- Phase 3: Obstacle Prediction config ----
+  {
+    ObstaclePredictorConfig pred_config;
+    pred_config.prediction_horizon_sec =
+        config_.has_locp_obstacle_prediction_horizon_sec()
+            ? config_.locp_obstacle_prediction_horizon_sec() : 2.0;
+    pred_config.time_step_sec =
+        config_.has_locp_obstacle_prediction_time_step_sec()
+            ? config_.locp_obstacle_prediction_time_step_sec() : 0.1;
+    pred_config.use_prediction_module =
+        config_.has_locp_use_prediction_module_trajectory()
+            ? config_.locp_use_prediction_module_trajectory() : true;
+    obstacle_predictor_.SetConfig(pred_config);
+    obstacle_prediction_enabled_ =
+        config_.has_enable_locp_obstacle_prediction()
+            ? config_.enable_locp_obstacle_prediction() : true;
+    obstacle_prediction_horizon_sec_ = pred_config.prediction_horizon_sec;
+    obstacle_prediction_time_step_sec_ = pred_config.time_step_sec;
+    pred_obs_ttc_max_sec_ = config_.has_locp_pred_obs_ttc_max_sec()
+        ? config_.locp_pred_obs_ttc_max_sec() : 3.0;
+    front_ltcp_trigger_enabled_ = config_.has_enable_locp_front_ltcp_trigger()
+        ? config_.enable_locp_front_ltcp_trigger() : false;
+    front_ltcp_ttc_max_sec_ = config_.has_locp_front_ltcp_ttc_max_sec()
+        ? config_.locp_front_ltcp_ttc_max_sec() : 3.0;
+    pred_obs_envelope_collision_enabled_ =
+        config_.has_enable_locp_pred_obs_envelope_collision()
+            ? config_.enable_locp_pred_obs_envelope_collision() : false;
+    occ_detection_enabled_ = config_.has_enable_locp_occ_detection()
+        ? config_.enable_locp_occ_detection() : true;
+  }
+  AINFO << "locp obstacle prediction: enabled="
+        << obstacle_prediction_enabled_
+        << " horizon=" << obstacle_prediction_horizon_sec_
+        << " time_step=" << obstacle_prediction_time_step_sec_
+        << " pred_obs_ttc_max_sec=" << pred_obs_ttc_max_sec_
+        << " pred_obs_envelope_collision=" << pred_obs_envelope_collision_enabled_
+        << " front_ltcp_trigger=" << front_ltcp_trigger_enabled_
+        << " front_ltcp_ttc_max_sec=" << front_ltcp_ttc_max_sec_
+        << " occ_detection=" << occ_detection_enabled_;
+
+  // ---- Intrusion Filter config ----
+  intrusion_filter_enabled_ = config_.has_enable_locp_intrusion_filter()
+      ? config_.enable_locp_intrusion_filter() : true;
+  intrusion_threshold_m_ = config_.has_locp_intrusion_threshold_m()
+      ? config_.locp_intrusion_threshold_m() : 0.5;
+  intrusion_filter_ttc_enabled_ = config_.has_locp_intrusion_filter_ttc()
+      ? config_.locp_intrusion_filter_ttc() : true;
+  intrusion_ttc_max_sec_ = config_.has_locp_intrusion_ttc_max_sec()
+      ? config_.locp_intrusion_ttc_max_sec() : 3.0;
+  if (intrusion_threshold_m_ < 0.0) {
+    AWARN << "locp intrusion filter threshold " << intrusion_threshold_m_
+          << "m < 0, clamping to 0.0";
+    intrusion_threshold_m_ = 0.0;
+  }
+  AINFO << "locp intrusion filter: enabled=" << intrusion_filter_enabled_
+        << " threshold=" << intrusion_threshold_m_ << "m"
+        << " ttc_filter=" << intrusion_filter_ttc_enabled_
+        << " ttc_max_sec=" << intrusion_ttc_max_sec_;
+
   AINFO << "locp init success. ";
   return true;
 }
@@ -407,6 +471,25 @@ double LocpController::ApplySteeringReturnSaturation(
   const bool left_risk_blocks_return = true;
   // const bool left_risk_blocks_return =
   //     left_risk >= RiskLevel::ATTENTION;
+  
+  const double abs_y_local = std::fabs(y_local);
+  const double abs_desired_d = std::max(1e-3, std::fabs(desired_d));
+  
+  const double evasion_threshold_ratio = config_.has_locp_evasion_threshold_ratio()
+    ? config_.locp_evasion_threshold_ratio() : 0.5;
+  const bool has_evaded_enough = abs_y_local > abs_desired_d * evasion_threshold_ratio;
+  
+  // 
+  if (!has_evaded_enough) {
+    if (saturated != nullptr) *saturated = false;
+    steering_return_filter_output_deg_ = 0.0;
+    steering_return_filter_initialized_ = false;
+    AINFO << "locp steering return: evasion insufficient (y_local=" << y_local
+          << ", desired_d=" << desired_d
+          << ", threshold=" << abs_desired_d * evasion_threshold_ratio
+          << "), skipping return saturation";
+    return steer_cmd_deg;
+  }
 
   const bool same_steering_sign =
       has_last_steering_cmd_ &&
@@ -415,14 +498,14 @@ double LocpController::ApplySteeringReturnSaturation(
   const bool moving_toward_zero =
       same_steering_sign &&
       std::fabs(steer_cmd_deg) + kSteeringReturnSaturationEpsilon <
-          std::fabs(last_steering_cmd_deg_);
+          std::fabs(last_steering_cmd_deg_);  
   const bool moving_toward_zero_from_avoid_direction =
       moving_toward_zero &&
-      ((avoid_left && steer_left) || (avoid_right && steer_right));
+      ((avoid_left && steer_left) || (avoid_right && steer_right))&&
+      has_evaded_enough;
   const bool reversing_toward_blocked_side =
       (avoid_left && steer_right && right_risk_blocks_return) ||
       (avoid_right && steer_left && left_risk_blocks_return);
-
   if (!(active_steering_control && trajectory_return_gate &&
         (moving_toward_zero_from_avoid_direction ||
          reversing_toward_blocked_side))) {
@@ -434,11 +517,8 @@ double LocpController::ApplySteeringReturnSaturation(
   if (saturated != nullptr) {
     *saturated = true;
   }
+  // overshoot protect 
   const bool blocked_on_left = avoid_right;
-  // blocked_on_left means the return direction is toward left.
-  // When returning left, the vehicle front moves toward the left side,
-  // which is where the obstacle is (avoid_right = obstacle on left).
-  // So we check the risk on the side the vehicle is moving toward.
   const RiskLevel blocked_side_risk =
       blocked_on_left ? left_risk : right_risk;
   const char* return_trigger_reason =
@@ -453,8 +533,8 @@ double LocpController::ApplySteeringReturnSaturation(
   const double return_duration_sec =
       std::max(trajectory_duration * risk_slowdown,
                1.0 / static_cast<double>(FLAGS_safety_loop_rate));
-  const double abs_y_local = std::fabs(y_local);
-  const double abs_desired_d = std::max(1e-3, std::fabs(desired_d));
+  //const double abs_y_local = std::fabs(y_local);
+  //const double abs_desired_d = std::max(1e-3, std::fabs(desired_d));
   const double kOvershootStartRatio =
       std::max(0.0, std::min(1.0, config_.locp_overshoot_start_ratio()));
   const double kOvershootMinDurationRatio =
@@ -485,9 +565,11 @@ double LocpController::ApplySteeringReturnSaturation(
     const double remaining_ratio2 = std::fabs(previous_steer_cmd_deg) /
         std::max(1.0, steering_return_initial_abs_deg_);
     const double smooth_factor2 = std::min(1.0, remaining_ratio2 * remaining_ratio2);
+    
     const double rate_limit_deg_per_s =
         base_rate_deg_per_s * std::max(
            config_.locp_steering_return_quadratic_floor(), smooth_factor2);
+
     const double max_delta_deg =
         rate_limit_deg_per_s / static_cast<double>(FLAGS_safety_loop_rate);
     double saturated_steer_cmd_deg = 0.0;
@@ -626,118 +708,6 @@ void LocpController::ResetSteeringReturnState() {
   steering_return_initial_abs_deg_ = 0.0;
 }
 
-void LocpController::ResetSteeringSoftRampOutState() {
-  steering_soft_ramp_out_active_ = false;
-  steering_soft_ramp_out_start_time_ms_ = 0.0;
-  steering_soft_ramp_out_initial_cmd_deg_ = 0.0;
-  steering_soft_ramp_out_last_cmd_deg_ = 0.0;
-  last_steering_output_valid_ = false;
-  last_steering_output_cmd_deg_ = 0.0;
-  has_last_steering_output_state_ = false;
-}
-
-bool LocpController::ApplySteeringSoftRampOut(pnc::SafetyOutput* safety) {
-  if (safety == nullptr) {
-    return false;
-  }
-
-  const double kSteeringSoftRampOutDurationSec =
-      std::max(0.1, config_.locp_steering_soft_ramp_out_duration_sec());
-  constexpr double kSteeringSoftRampOutEpsilon = 1e-6;
-  const bool steering_output_valid =
-      safety->emergency_steering_required() && safety->steering_isvalid();
-  const bool current_steering_finite = std::isfinite(safety->steering());
-  const double current_steering_cmd_deg =
-      current_steering_finite ? safety->steering() : 0.0;
-  const bool current_steering_zero =
-      std::fabs(current_steering_cmd_deg) <= kSteeringSoftRampOutEpsilon;
-
-  if (!steering_soft_ramp_out_active_) {
-    const bool has_ramp_out_initial_cmd =
-        has_last_steering_output_state_ && last_steering_output_valid_ &&
-        std::isfinite(last_steering_output_cmd_deg_) &&
-        std::fabs(last_steering_output_cmd_deg_) > kSteeringSoftRampOutEpsilon;
-    const bool steering_cmd_dropped_to_zero = current_steering_zero;
-    const bool should_start_soft_ramp_out =
-        has_ramp_out_initial_cmd && steering_cmd_dropped_to_zero;
-
-    if (!should_start_soft_ramp_out) {
-      steering_soft_ramp_out_start_time_ms_ = 0.0;
-      steering_soft_ramp_out_initial_cmd_deg_ = 0.0;
-      steering_soft_ramp_out_last_cmd_deg_ = 0.0;
-      if (current_steering_finite) {
-        last_steering_output_valid_ = steering_output_valid;
-        last_steering_output_cmd_deg_ = current_steering_cmd_deg;
-        has_last_steering_output_state_ = true;
-      }
-      return false;
-    }
-    steering_soft_ramp_out_active_ = true;
-    steering_soft_ramp_out_start_time_ms_ = pnc::Time::NowInMilliSeconds();
-    steering_soft_ramp_out_initial_cmd_deg_ =
-        last_steering_output_cmd_deg_;
-    steering_soft_ramp_out_last_cmd_deg_ = last_steering_output_cmd_deg_;
-  }
-
-  const double elapsed_sec =
-      (pnc::Time::NowInMilliSeconds() -
-       steering_soft_ramp_out_start_time_ms_) /
-      1000.0;
-  if (elapsed_sec >= kSteeringSoftRampOutDurationSec) {
-    const double initial_cmd_deg = steering_soft_ramp_out_initial_cmd_deg_;
-    ResetSteeringSoftRampOutState();
-    safety->set_emergency_steering_required(false);
-    safety->set_steering(0.0);
-    safety->set_steering_rate(0.0);
-    safety->set_steering_isvalid(false);
-    AINFO << "locp steering soft ramp out: elapsed_sec=" << elapsed_sec
-          << " initial_cmd_deg=" << initial_cmd_deg
-          << " ramp_out_cmd_deg=" << 0.0
-          << " emergency_steering_required="
-          << safety->emergency_steering_required()
-          << " steering_isvalid=" << safety->steering_isvalid();
-    return false;
-  }
-
-  const double progress =
-      std::clamp(elapsed_sec / kSteeringSoftRampOutDurationSec, 0.0, 1.0);
-  const double target_cmd_deg =
-      steering_soft_ramp_out_initial_cmd_deg_ * (1.0 - progress);
-  const double base_steering_rate_deg_per_s =
-      std::fabs(steering_soft_ramp_out_initial_cmd_deg_) /
-      kSteeringSoftRampOutDurationSec;
-  const double soft_ramp_out_rate_factor =
-      std::max(0.0, config_.locp_steering_soft_ramp_out_rate_factor());
-  const double steering_rate_deg_per_s =
-      base_steering_rate_deg_per_s * soft_ramp_out_rate_factor;
-  const double max_delta_deg =
-      steering_rate_deg_per_s / static_cast<double>(FLAGS_safety_loop_rate);
-  const double last_cmd_deg = steering_soft_ramp_out_last_cmd_deg_;
-  const double ramp_out_cmd_deg = pnc::Clamp(
-      target_cmd_deg, last_cmd_deg - max_delta_deg,
-      last_cmd_deg + max_delta_deg);
-  safety->set_emergency_steering_required(true);
-  safety->set_steering(ramp_out_cmd_deg);
-  safety->set_steering_rate(steering_rate_deg_per_s);
-  safety->set_steering_isvalid(true);
-  steering_soft_ramp_out_last_cmd_deg_ = ramp_out_cmd_deg;
-  AINFO << "locp steering soft ramp out: elapsed_sec=" << elapsed_sec
-        << " initial_cmd_deg=" << steering_soft_ramp_out_initial_cmd_deg_
-        << " target_cmd_deg=" << target_cmd_deg
-        << " last_cmd_deg=" << last_cmd_deg
-        << " ramp_out_cmd_deg=" << ramp_out_cmd_deg
-        << " base_steering_rate_deg_per_s="
-        << base_steering_rate_deg_per_s
-        << " soft_ramp_out_rate_factor=" << soft_ramp_out_rate_factor
-        << " steering_rate_deg_per_s=" << steering_rate_deg_per_s
-        << " max_delta_deg=" << max_delta_deg
-        << " force_hold=" << 1
-        << " emergency_steering_required="
-        << safety->emergency_steering_required()
-        << " steering_isvalid=" << safety->steering_isvalid();
-  return true;
-}
-
 void LocpController::ResetSteeringOverlayState() {
   steering_overlay_ratio_ = 0.0;
   steering_overlay_last_time_ms_ = 0.0;
@@ -747,18 +717,23 @@ void LocpController::ResetSteeringOverlayState() {
   main_steering_overlay_start_time_ms_ = 0.0;
   main_steering_overlay_active_ = false;
   hard_boundary_squeezed_ = false;
+  steering_overlay_initialized_ = false;
+  steering_overlay_initial_value_deg_ = 0.0;
 }
 
 bool LocpController::ApplySteeringOverlayBlend(
-    pnc::SafetyOutput* safety, bool force_overlay_ramp_out,
-    double intervention_direction, RiskLevel left_risk,
-    RiskLevel right_risk) {
+    pnc::SafetyOutput* safety, double intervention_direction,
+    RiskLevel left_risk, RiskLevel right_risk) {
   if (safety == nullptr) {
     return false;
   }
 
   if (!config_.locp_steering_overlay_enabled()) {
     ResetSteeringOverlayState();
+    safety->set_emergency_steering_required(false);
+    safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
+    safety->set_steering_isvalid(false);
     return false;
   }
 
@@ -794,23 +769,31 @@ bool LocpController::ApplySteeringOverlayBlend(
   }
   steering_overlay_last_time_ms_ = now_ms;
 
-  const char* ramp_phase = "idle";
+  if (has_current_delta && !steering_overlay_active_) {
+     double main_steering_cmd_deg =
+        (local_view_.control_command &&
+         local_view_.control_command->steering_isvalid() &&
+         std::isfinite(local_view_.control_command->steering()))
+            ? local_view_.control_command->steering()
+            : 0.0;
+    
+    steering_overlay_last_delta_cmd_deg_ = main_steering_cmd_deg;
+    steering_overlay_active_ = true;
+    steering_overlay_initialized_ = true;
+    steering_overlay_initial_value_deg_ = main_steering_cmd_deg;
+    
+    AINFO << "locp overlay: first frame, initializing from main steering, "
+          << "main_steering_cmd_deg=" << main_steering_cmd_deg;
+  }
   if (has_current_delta) {
-    // Smooth the delta update to avoid a brief dip in steering when
-    // the trajectory is regenerated (e.g. trajectory 1 expires and
-    // trajectory 2 kicks in with a fresh PID starting from zero).
-    // A first-order low-pass filter lets the delta slide from the
-    // previous value toward the new one within ~0.3s.
     constexpr double kDeltaSmoothingAlpha = 0.3;
     if (steering_overlay_active_ && steering_overlay_ratio_ > 0.5) {
-        steering_overlay_last_delta_cmd_deg_ +=
+      steering_overlay_last_delta_cmd_deg_ +=
           kDeltaSmoothingAlpha *
           (locp_delta_cmd_deg - steering_overlay_last_delta_cmd_deg_);
     } else {
       steering_overlay_last_delta_cmd_deg_ = locp_delta_cmd_deg;
     }
-  }
-  if (has_current_delta && !force_overlay_ramp_out) {
     steering_overlay_active_ = true;
     const double ramp_in_sec =
         std::max(0.0, config_.locp_steering_overlay_ramp_in_sec());
@@ -820,30 +803,15 @@ bool LocpController::ApplySteeringOverlayBlend(
       steering_overlay_ratio_ =
           std::min(1.0, steering_overlay_ratio_ + dt_sec / ramp_in_sec);
     }
-    ramp_phase = "ramp_in";
-  } else if (force_overlay_ramp_out || steering_overlay_active_ ||
-             steering_overlay_ratio_ > kSteeringOverlayEpsilon) {
-    const double ramp_out_sec =
-        std::max(0.0, config_.locp_steering_overlay_ramp_out_sec());
-    if (ramp_out_sec <= kSteeringOverlayEpsilon) {
-      steering_overlay_ratio_ = 0.0;
-    } else {
-      steering_overlay_ratio_ =
-          std::max(0.0, steering_overlay_ratio_ - dt_sec / ramp_out_sec);
-    }
-    ramp_phase =
-        force_overlay_ramp_out ? "ramp_out_with_soft_ramp_out" : "ramp_out";
   } else {
-    // Only reset the LOCP delta overlay portion; do NOT reset the
-    // main_steering_overlay state (ratio / start_time / active flag).
-    // The main_steering_overlay_ratio_ must continue its ramp-in
-    // independently of whether LOCP currently has a valid delta,
-    // otherwise the main controller gains full authority immediately
-    // on the first frame where LOCP delta is zero.
     steering_overlay_ratio_ = 0.0;
     steering_overlay_last_time_ms_ = 0.0;
     steering_overlay_last_delta_cmd_deg_ = 0.0;
     steering_overlay_active_ = false;
+    safety->set_emergency_steering_required(false);
+    safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
+    safety->set_steering_isvalid(false);
     return false;
   }
 
@@ -863,8 +831,8 @@ bool LocpController::ApplySteeringOverlayBlend(
       config_.locp_main_steering_overlay_ramp_in_sec() > 0.0
           ? std::max(config_.locp_main_steering_overlay_ramp_in_sec(),
                      1.0 / static_cast<double>(FLAGS_safety_loop_rate))
-          : std::max(config_.active_max_base_sec() + config_.hold_duration_sec(),
-      1.0 / static_cast<double>(FLAGS_safety_loop_rate));
+          : std::max(config_.active_max_base_sec(),
+                     1.0 / static_cast<double>(FLAGS_safety_loop_rate));
   if (main_steering_overlay_active_ &&
       main_steering_overlay_start_time_ms_ > 0.0) {
     main_blend_elapsed_sec =
@@ -873,8 +841,7 @@ bool LocpController::ApplySteeringOverlayBlend(
     main_steering_overlay_ratio_ = std::clamp(
         main_blend_elapsed_sec / main_blend_duration_sec, 0.0, 1.0);
 
-    // ===== 新增：硬边界挤压时加速 main_steering ramp-in =====
-    const double kHardBoundaryAcceleratedRampSec = 
+    const double kHardBoundaryAcceleratedRampSec =
         std::max(0.1, config_.locp_hard_boundary_accelerated_ramp_sec());
     const auto& lane_bounds = locp_lane_manager_.trajectory_bounds();
     const bool near_left_boundary =
@@ -911,25 +878,36 @@ bool LocpController::ApplySteeringOverlayBlend(
 
   const double blended_main_steering_cmd_deg =
       main_steering_overlay_ratio_ * main_steering_cmd_deg;
+  const double locp_weight = 1.0 - main_steering_overlay_ratio_;
   const double blended_delta_cmd_deg =
-      steering_overlay_ratio_ * steering_overlay_last_delta_cmd_deg_;
-
-  const double final_steering_cmd_deg =
+      locp_weight * steering_overlay_last_delta_cmd_deg_;
+  double final_steering_cmd_deg =
       blended_main_steering_cmd_deg + blended_delta_cmd_deg;
 
-  if (steering_overlay_ratio_ <= kSteeringOverlayEpsilon &&
-      !has_current_delta) {
-    ResetSteeringOverlayState();
-    safety->set_emergency_steering_required(false);
-    safety->set_steering(0.0);
-    safety->set_steering_rate(0.0);
-    safety->set_steering_isvalid(false);
-  } else {
-    safety->set_emergency_steering_required(true);
-    safety->set_steering(final_steering_cmd_deg);
-    safety->set_steering_rate(upstream_steering_rate_deg_per_s);
-    safety->set_steering_isvalid(true);
+  const double max_frame_delta_deg = config_.has_locp_max_frame_delta_deg()
+      ? config_.locp_max_frame_delta_deg()
+      : 100.0;
+  
+  if (steering_overlay_initialized_ && 
+      std::fabs(final_steering_cmd_deg - last_output_steer_cmd_deg_) > max_frame_delta_deg) {
+    const double clamped_steer = pnc::Clamp(
+        final_steering_cmd_deg,
+        last_output_steer_cmd_deg_ - max_frame_delta_deg,
+        last_output_steer_cmd_deg_ + max_frame_delta_deg);
+    
+    AWARN << "locp overlay: frame delta exceeded " << max_frame_delta_deg << " deg, "
+          << "steer=" << final_steering_cmd_deg
+          << " last=" << last_output_steer_cmd_deg_
+          << " clamped=" << clamped_steer;
+    
+    final_steering_cmd_deg = clamped_steer;
   }
+
+
+  safety->set_emergency_steering_required(true);
+  safety->set_steering(final_steering_cmd_deg);
+  safety->set_steering_rate(upstream_steering_rate_deg_per_s);
+  safety->set_steering_isvalid(true);
 
   AINFO << "locp steering overlay blend: main_steering_cmd_deg="
         << main_steering_cmd_deg
@@ -944,14 +922,11 @@ bool LocpController::ApplySteeringOverlayBlend(
         << " locp_delta_cmd_deg=" << locp_delta_cmd_deg
         << " overlay_last_delta_cmd_deg="
         << steering_overlay_last_delta_cmd_deg_
-        << " steering_overlay_ratio=" << steering_overlay_ratio_
+        << " locp_weight=" << locp_weight
         << " blended_delta_cmd_deg=" << blended_delta_cmd_deg
         << " final_steering_cmd_deg=" << safety->steering()
         << " upstream_steering_rate_deg_per_s="
         << upstream_steering_rate_deg_per_s
-        << " ramp_phase=" << ramp_phase
-        << " force_overlay_ramp_out=" << force_overlay_ramp_out
-        << " soft_ramp_out_active=" << steering_soft_ramp_out_active_
         << " locp_output_valid=" << locp_output_valid
         << " dt_sec=" << dt_sec;
   return true;
@@ -1202,7 +1177,7 @@ bool LocpController::Process(const LocalView& local_view,
                              pnc::SafetyOutput* const safety) {
   local_view_ = local_view;
   AINFO << "locp_sequence number: " << safety->header().sequence_num();
-  
+
   LocpDebugData debug_data;
   debug_data.predicted_ttc_sec = no_collision_ttc_sec_;
   
@@ -1218,9 +1193,42 @@ bool LocpController::Process(const LocalView& local_view,
     AINFO << "locp lane manager: platoon following mode, "
              "using road boundaries only";
   } else {
-  locp_lane_manager_.Update(local_view_);
+    locp_lane_manager_.Update(local_view_);
   }
-  
+
+  // ---- Phase 1: Occupancy Grid ----
+  locp_lane_manager_.UpdateLaneLines(local_view_);
+  locp_lane_manager_.ComputeDrivableCorridor();
+
+  // ---- Phase 2: Lead Funnel (from /pnc/ref_lines) ----
+  // When lane lines are unavailable, use lead vehicle reference lines for corridor.
+  const auto& corridor_grid = locp_lane_manager_.occupancy_grid();
+  if (!corridor_grid.valid && lead_funnel_enabled_) {
+    UpdateLeadFunnel();
+    if (!lead_funnel_.valid) {
+      AINFO << "locp lead funnel: no LEAD_VEHICLE ref_lines, "
+            << "keeping default corridor";
+    }
+  }
+
+  // Compute OCC road filter boundaries.
+  // Priority: road edges (curb) > lead funnel + 0.3m margin > default (no filter).
+  {
+    const auto& lane_lines = locp_lane_manager_.lane_lines();
+    if (lane_lines.left_edge.valid && lane_lines.right_edge.valid) {
+      occ_filter_left_y_ = lane_lines.left_edge.c0;
+      occ_filter_right_y_ = lane_lines.right_edge.c0;
+    } else if (lead_funnel_.valid) {
+      occ_filter_left_y_ = lead_funnel_.left_boundary_m + 0.3;
+      occ_filter_right_y_ = lead_funnel_.right_boundary_m - 0.3;
+    } else {
+      occ_filter_left_y_ = 10.0;
+      occ_filter_right_y_ = -10.0;
+    }
+    AINFO << "locp occ road filter: left_y=" << occ_filter_left_y_
+          << " right_y=" << occ_filter_right_y_;
+  }
+
   const auto current_localize_pose = pnc::TruckStateProvider::localize_pose();
 
   if (!local_view_.chassis_info || !local_view_.localization) {
@@ -1283,14 +1291,14 @@ bool LocpController::Process(const LocalView& local_view,
   AINFO << "ego lateral acceleration : " << ego_lateral_acceleration;
   AINFO << "ego lateral speed : " << ego_lateral_speed;
 
-  if (!local_view_.occ_detect_no_spd) {
-    AERROR << "occ detection is nullptr!";
+  if (!local_view_.occ_obstacles) {
+    AERROR << "occ obstacles is nullptr!";
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     WriteLocpDebug(safety, debug_data);
     return true;
   }
-  if (!local_view_.occ_detect_no_spd->has_header()) {
-    AERROR << "occ polygen is not ready!";
+  if (!local_view_.occ_obstacles->has_header()) {
+    AERROR << "occ obstacles is not ready!";
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_OCC_POINTS_ERROR);
     if (!FLAGS_locp_test) {
       WriteLocpDebug(safety, debug_data);
@@ -1298,120 +1306,11 @@ bool LocpController::Process(const LocalView& local_view,
     }
   }
 
-  left_occ_lon_distance_ = 25.0;
-  left_occ_lat_distance_ = 10.0;
-  right_occ_lon_distance_ = 25.0;
-  right_occ_lat_distance_ = -10.0;
-
-  const double kLoopDelay = 1.0 / FLAGS_safety_loop_rate;
   const double kEgoSpeed = std::fabs(pnc::TruckStateProvider::speed());
-  const double kSteeringActuationDelay = 0.1;
-  const double kErrorToleranceTime = 0.1;
-  const double kEgoDistanceInLoop = std::min(kEgoSpeed * 0.06, 1.0);
-  const double kLongitudinalForwardPush =
-      std::min(kEgoSpeed *
-                   (kLoopDelay + kSteeringActuationDelay + kErrorToleranceTime),
-               5.0);
-  const double kCompensationStep = (kLongitudinalForwardPush - 0.0) / 4.0;
+  const double ego_accel_mpss = local_view_.localization
+      ? local_view_.localization->linear_acceleration().x()
+      : 0.0;
 
-  const double kCycle1CenterX = 0.0;
-  const double kCycle1CenterY = 0.0;
-  const double kCycle1Radius = 2.5;
-  const double kCycle2CenterX = 1.5 + kCompensationStep;
-  const double kCycle2CenterY = 0.0;
-  const double kCycle2Radius = 2.6;
-  const double kCycle3CenterX = 3.0 + 2 * kCompensationStep;
-  const double kCycle3CenterY = 0.0;
-  const double kCycle3Radius = 2.7;
-  const double kCycle4CenterX = 4.5 + 3 * kCompensationStep;
-  const double kCycle4CenterY = 0.0;
-  const double kCycle4Radius = 2.8;
-  const double kCycle5CenterY = 0.0;
-  const double kCycle5Radius = 3.0;
-  const double kCycle5CenterX = 6.0 + kLongitudinalForwardPush;
-
-  const double kCycle1RadiusSquared = (kCycle1Radius + kEgoDistanceInLoop) *
-                                      (kCycle1Radius + kEgoDistanceInLoop);
-  const double kCycle2RadiusSquared = (kCycle2Radius + kEgoDistanceInLoop) *
-                                      (kCycle2Radius + kEgoDistanceInLoop);
-  const double kCycle3RadiusSquared = (kCycle3Radius + kEgoDistanceInLoop) *
-                                      (kCycle3Radius + kEgoDistanceInLoop);
-  const double kCycle4RadiusSquared = (kCycle4Radius + kEgoDistanceInLoop) *
-                                      (kCycle4Radius + kEgoDistanceInLoop);
-  const double kCycle5RadiusSquared = (kCycle5Radius + kEgoDistanceInLoop) *
-                                      (kCycle5Radius + kEgoDistanceInLoop);
-
-  if (FLAGS_locp_debug_mode) {
-    constexpr int kCollisionCirclePointCount = 20;
-    constexpr double kTwoPi = 6.28318530717958647692;
-    const double kCycle5EffectiveRadius =
-        kCycle5Radius + kEgoDistanceInLoop;
-    for (int index = 0; index < kCollisionCirclePointCount; ++index) {
-      const double theta =
-          kTwoPi * static_cast<double>(index) /
-          static_cast<double>(kCollisionCirclePointCount);
-      auto* circle_point =
-          safety->mutable_locp_debug()->add_collision_circle5_points();
-      circle_point->set_x(kCycle5CenterX +
-                          kCycle5EffectiveRadius * std::cos(theta));
-      circle_point->set_y(kCycle5CenterY +
-                          kCycle5EffectiveRadius * std::sin(theta));
-    }
-  }
-
-  const auto is_colliding_with_cycle1 =
-      [kCycle1CenterX, kCycle1CenterY, kCycle1RadiusSquared](double point_x,
-                                                             double point_y) {
-        const double dx = point_x - kCycle1CenterX;
-        const double dy = point_y - kCycle1CenterY;
-        return dx * dx + dy * dy <= kCycle1RadiusSquared;
-      };
-  const auto is_colliding_with_cycle2 =
-      [kCycle2CenterX, kCycle2CenterY, kCycle2RadiusSquared](double point_x,
-                                                             double point_y) {
-        const double dx = point_x - kCycle2CenterX;
-        const double dy = point_y - kCycle2CenterY;
-        return dx * dx + dy * dy <= kCycle2RadiusSquared;
-      };
-  const auto is_colliding_with_cycle3 =
-      [kCycle3CenterX, kCycle3CenterY, kCycle3RadiusSquared](double point_x,
-                                                             double point_y) {
-        const double dx = point_x - kCycle3CenterX;
-        const double dy = point_y - kCycle3CenterY;
-        return dx * dx + dy * dy <= kCycle3RadiusSquared;
-      };
-  const auto is_colliding_with_cycle4 =
-      [kCycle4CenterX, kCycle4CenterY, kCycle4RadiusSquared](double point_x,
-                                                             double point_y) {
-        const double dx = point_x - kCycle4CenterX;
-        const double dy = point_y - kCycle4CenterY;
-        return dx * dx + dy * dy <= kCycle4RadiusSquared;
-      };
-  const auto is_colliding_with_cycle5 =
-      [kCycle5CenterX, kCycle5CenterY, kCycle5RadiusSquared](double point_x,
-                                                             double point_y) {
-        const double dx = point_x - kCycle5CenterX;
-        const double dy = point_y - kCycle5CenterY;
-        return dx * dx + dy * dy <= kCycle5RadiusSquared;
-      };
-  const auto is_colliding_with_front =
-      [is_colliding_with_cycle4, is_colliding_with_cycle5](double point_x,
-                                                           double point_y) {
-        return is_colliding_with_cycle4(point_x, point_y) ||
-               is_colliding_with_cycle5(point_x, point_y);
-      };
-  const auto is_colliding_with_all =
-      [is_colliding_with_cycle1, is_colliding_with_cycle2,
-       is_colliding_with_cycle3, is_colliding_with_cycle4,
-       is_colliding_with_cycle5](double point_x, double point_y) {
-        return is_colliding_with_cycle1(point_x, point_y) ||
-               is_colliding_with_cycle2(point_x, point_y) ||
-               is_colliding_with_cycle3(point_x, point_y) ||
-               is_colliding_with_cycle4(point_x, point_y) ||
-               is_colliding_with_cycle5(point_x, point_y);
-      };
-
-  const double kLateralBoundary = 6.0;
   double lead_vehicle_distance_m = 10.0;
   if (local_view_.lead_vehicles) {
     for (const auto& lead_vehicle :
@@ -1439,71 +1338,292 @@ bool LocpController::Process(const LocalView& local_view,
         << polygon_center_rear_boundary_m
         << " forward=" << polygon_center_forward_boundary_m
         << " lead_vehicle_distance_m=" << lead_vehicle_distance_m;
+
+  // ---- Phase 1: Build occupancy grid with actual speed and lead dist ----
+  if (occupancy_grid_enabled_) {
+    locp_lane_manager_.BuildOccupancyGrid(
+        kEgoSpeed, ego_accel_mpss, lead_vehicle_distance_m,
+        grid_rear_range_m_, grid_forward_speed_factor_,
+        grid_forward_min_m_, grid_mid_point_speed_factor_);
+  }
+
   if (FLAGS_locp_debug_mode) {
     auto* forward_boundary_point =
         safety->mutable_locp_debug()->mutable_polygon_forward_boundary_point();
     forward_boundary_point->set_x(polygon_center_forward_boundary_m);
     forward_boundary_point->set_y(0.0);
   }
-  auto occ_polygons = local_view_.occ_detect_no_spd->polygons();
   std::vector<EgoEnvelopeOccPolygon> envelope_candidate_polygons;
-  if (occ_polygons.empty()) {
-    AINFO << "No OCC detection in road.";
-  } else {
-    for (const auto& occ_polygon : occ_polygons) {
-      const auto& polygon_points = occ_polygon.points();
-      double polygon_center_x = 0.0;
-      double polygon_center_y = 0.0;
-      for (const auto& occ_point : polygon_points) {
-        polygon_center_x += occ_point.x();
-        polygon_center_y += occ_point.y();
-      }
-      if (!polygon_points.empty()) {
-        const double inv_polygon_point_size =
-            1.0 / static_cast<double>(polygon_points.size());
-        polygon_center_x *= inv_polygon_point_size;
-        polygon_center_y *= inv_polygon_point_size;
-      }
-      if (polygon_points.empty() ||
-          polygon_center_x > polygon_center_forward_boundary_m ||
-          polygon_center_x < polygon_center_rear_boundary_m ||
-          std::fabs(polygon_center_y) > kLateralBoundary) {
-        continue;
-      }
 
-      EgoEnvelopeOccPolygon envelope_polygon{};
-      for (const auto& occ_point : occ_polygon.points()) {
-        const double point_x = occ_point.x();
-        const double point_y = occ_point.y();
+  // ---- Build separate OCC and LTCP obstacle lists ----
+  // OCC targets come from occupancy grid perception.
+  // LTCP targets come from safety_related_obstacles indices 8-15.
+  // All go through the same 5-circle + envelope pipeline, but:
+  //   - warn targets [8,10,12,14] → alarm only (5-1)
+  //   - brake targets [9,11,13,15] → steering avoidance (5-2)
+  pnc::EmOccObstacles occ_obstacles;
+  pnc::EmOccObstacles ltcp_warn_obstacles;
+  pnc::EmOccObstacles ltcp_brake_obstacles;
 
-        // Point-level: add all points to the envelope polygon for
-        // trajectory collision prediction, but only update the
-        // nearest obstacle distance from points within the 5-circle
-        // model (near-field risk assessment).
-        envelope_polygon.points.emplace_back(point_x, point_y);
-        if (!is_colliding_with_all(point_x, point_y)) {
+  if (occ_detection_enabled_) {
+    auto occ_obstacles_raw = local_view_.occ_obstacles->occ_obstacles();
+    for (const auto& obs : occ_obstacles_raw) {
+      *occ_obstacles.add_occ_obstacles() = obs;
+    }
+  }
+
+  // Helper to populate an EmOccObstacles list from a set of LTCP indices.
+  auto populate_ltcp = [&](pnc::EmOccObstacles* dst,
+                           const std::vector<int>& indices) {
+    if (!front_ltcp_trigger_enabled_ || !local_view_.safety_related_obstacles) {
+      return;
+    }
+    const auto& sro = *local_view_.safety_related_obstacles;
+    for (int idx : indices) {
+      if (idx < 0 || idx >= sro.perception_obstacle_size()) continue;
+      const auto& perc = sro.perception_obstacle(idx);
+      if (perc.id() == 0) continue;
+      auto* occ = dst->add_occ_obstacles();
+      occ->set_id(perc.id());
+      for (const auto& pt : perc.polygon_point()) {
+        auto* point = occ->add_points();
+        point->set_x(pt.x());
+        point->set_y(pt.y());
+      }
+      if (perc.has_velocity()) *occ->mutable_velocity() = perc.velocity();
+      if (perc.has_acceleration()) *occ->mutable_acceleration() = perc.acceleration();
+      occ->set_type(perc.type());
+      occ->set_sub_type(perc.sub_type());
+      occ->set_tracking_time(0.0);
+    }
+  };
+
+  populate_ltcp(&ltcp_warn_obstacles, {9, 11, 13, 15}); // used control targets
+  populate_ltcp(&ltcp_brake_obstacles, {9, 11, 13, 15});
+
+  // ---- 5-circle near-field: OCC targets ----
+  ProcessOccObstacles(kEgoSpeed, lead_vehicle_distance_m,
+                      occ_obstacles.occ_obstacles(),
+                      &envelope_candidate_polygons,
+                      /*add_envelope_polygons=*/true,
+                      &left_occ_lat_distance_, &left_occ_lon_distance_,
+                      &right_occ_lat_distance_, &right_occ_lon_distance_,
+                      /*skip_road_filter=*/false);
+
+  // ---- 5-circle near-field: LTCP warn targets (alarm only, 5-1) ----
+  // These do NOT trigger steering; results are logged for HMI alarm.
+  // Static polygons are NOT added to envelope_candidate_polygons to
+  // prevent warn targets from bypassing the ATTENTION cap via the
+  // envelope collision check (which sets input_.risk = IMMINENT).
+  ProcessOccObstacles(kEgoSpeed, lead_vehicle_distance_m,
+                      ltcp_warn_obstacles.occ_obstacles(),
+                      &envelope_candidate_polygons,
+                      /*add_envelope_polygons=*/false,
+                      &ltcp_warn_left_lat_distance_, &ltcp_warn_left_lon_distance_,
+                      &ltcp_warn_right_lat_distance_, &ltcp_warn_right_lon_distance_,
+                      /*skip_road_filter=*/true);
+
+  // ---- 5-circle near-field: LTCP brake targets (steering avoidance, 5-2) ----
+  // These CAN override input_ and trigger the state machine into ACTIVE.
+  ProcessOccObstacles(kEgoSpeed, lead_vehicle_distance_m,
+                      ltcp_brake_obstacles.occ_obstacles(),
+                      &envelope_candidate_polygons,
+                      /*add_envelope_polygons=*/true,
+                      &ltcp_brake_left_lat_distance_, &ltcp_brake_left_lon_distance_,
+                      &ltcp_brake_right_lat_distance_, &ltcp_brake_right_lon_distance_,
+                      /*skip_road_filter=*/true);
+
+  // ---- Add predicted obstacle polygons for envelope collision check ----
+  // Predict future positions of tracked obstacles so the envelope check
+  // can detect collisions with moving targets (not just static OCC).
+  // Controlled by enable_locp_pred_obs_envelope_collision; independent
+  // of obstacle_prediction_enabled_ which also gates grid prediction.
+  if (obstacle_prediction_enabled_ && pred_obs_envelope_collision_enabled_
+      && local_view_.prediction_obstacles) {
+    const auto& pose = pnc::TruckStateProvider::localize_pose();
+    int pred_obs_count = 0;
+    int pred_obs_skipped_by_ttc = 0;
+    const double kPredObsTtcMaxSec = pred_obs_ttc_max_sec_;
+    const double ego_front_offset = vehicle_length_ - rear_axle_to_center_;
+    for (const auto& obs :
+         local_view_.prediction_obstacles->prediction_obstacle()) {
+      // Longitudinal TTC filter: compute TTC from current velocity/accel
+      // and skip the obstacle entirely if it is too far away longitudinally.
+      if (obs.has_perception_obstacle()) {
+        const auto& perc = obs.perception_obstacle();
+        const double occ_x = perc.position().x();
+        const double occ_vx = perc.velocity().x();
+        const double occ_ax = perc.has_acceleration()
+            ? perc.acceleration().x() : 0.0;
+        const double occ_y = perc.position().y();
+        const double lon_ttc = ComputeLongitudinalTtc(
+            kEgoSpeed, ego_accel_mpss, occ_x, occ_vx, occ_ax,
+            ego_front_offset);
+        if (lon_ttc > kPredObsTtcMaxSec) {
+          AINFO << "locp pred obs ttc filter: skipped obs id=" << perc.id()
+                << " ttc=" << lon_ttc << "s > " << kPredObsTtcMaxSec << "s"
+                << " x=" << occ_x << " y=" << occ_y
+                << " vx=" << occ_vx << " vy=" << perc.velocity().y()
+                << " ax=" << occ_ax << " ego_vx=" << kEgoSpeed
+                << " ego_ax=" << ego_accel_mpss
+                << " front_ofs=" << ego_front_offset;
+          ++pred_obs_skipped_by_ttc;
           continue;
         }
 
-        if (point_y > vehicle_width_ / 2.0) {
-          if (point_y < left_occ_lat_distance_) {
-            left_occ_lat_distance_ = point_y;
-            left_occ_lon_distance_ = point_x;
+        // TTC-time intrusion filter: lon_ttc × lat_ttc decision matrix.
+        //
+        //  │               │ lat_ttc ≤ 3s          │ lat_ttc > 3s           │
+        //  ├───────────────┼───────────────────────┼────────────────────────┤
+        //  │ lon_ttc ≤ 3s  │ pred at min(lon,lat)  │ pred at lon_ttc        │
+        //  │ lon_ttc > 3s  │ pred at lat_ttc       │ FILTER (skip obstacle) │
+        //  │               │ (requires |vy|>0.2)   │                        │
+        //
+        // lat_ttc = time until obstacle edge reaches ego edge laterally.
+        if (intrusion_filter_enabled_ && intrusion_filter_ttc_enabled_) {
+          const double occ_y_signed = perc.position().y();
+          const double occ_vy = perc.velocity().y();
+          const double occ_ay = perc.has_acceleration()
+              ? perc.acceleration().y() : 0.0;
+          const double hw = std::max(0.5, perc.width() * 0.5);
+          const double ego_half_w = vehicle_width_ * 0.5;
+
+          // Compute lateral TTC: gap from obstacle edge to ego edge / |vy|
+          constexpr double kMinLatSpeed = 0.2;  // m/s
+          double lat_ttc = std::numeric_limits<double>::infinity();
+          {
+            double lat_gap = 0.0;
+            bool moving_toward = false;
+            if (occ_y_signed > 0.0) {
+              lat_gap = occ_y_signed - hw - ego_half_w;
+              moving_toward = (occ_vy < -kMinLatSpeed);
+            } else if (occ_y_signed < 0.0) {
+              lat_gap = -(occ_y_signed + hw) - ego_half_w;
+              moving_toward = (occ_vy > kMinLatSpeed);
+            } else {
+              lat_gap = -std::max(hw, ego_half_w);  // centered, overlapping
+            }
+            if (lat_gap > 0.0 && moving_toward) {
+              lat_ttc = lat_gap / std::fabs(occ_vy);
+            } else if (lat_gap <= 0.0) {
+              lat_ttc = 0.0;  // already overlapping
+            }
           }
-        } else if (point_y < -1 * vehicle_width_ / 2.0) {
-          if (point_y > right_occ_lat_distance_) {
-            right_occ_lat_distance_ = point_y;
-            right_occ_lon_distance_ = point_x;
+
+          const bool lon_close = std::isfinite(lon_ttc) &&
+              lon_ttc <= intrusion_ttc_max_sec_;
+          const bool lat_close = std::isfinite(lat_ttc) &&
+              lat_ttc <= intrusion_ttc_max_sec_;
+
+          if (lon_close && lat_close) {
+            // Case 1: both close → predict at sooner time
+            const double pred_ttc = std::min(lon_ttc, lat_ttc);
+            const double pred_y = occ_y_signed + occ_vy * pred_ttc +
+                                  0.5 * occ_ay * pred_ttc * pred_ttc;
+            const double overlap =
+                std::min(ego_half_w, pred_y + hw) -
+                std::max(-ego_half_w, pred_y - hw);
+            if (overlap > intrusion_threshold_m_) {
+              AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                    << perc.id() << " overlap=" << overlap << "m"
+                    << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                    << "s pred_at=" << pred_ttc << "s (both_close)"
+                    << " > threshold=" << intrusion_threshold_m_ << "m";
+              ++pred_obs_skipped_by_ttc;
+              continue;
+            }
+          } else if (lon_close && !lat_close) {
+            // Case 2: longitudinal close, lateral far → predict at lon_ttc
+            const double pred_y = occ_y_signed + occ_vy * lon_ttc +
+                                  0.5 * occ_ay * lon_ttc * lon_ttc;
+            const double overlap =
+                std::min(ego_half_w, pred_y + hw) -
+                std::max(-ego_half_w, pred_y - hw);
+            if (overlap > intrusion_threshold_m_) {
+              AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                    << perc.id() << " overlap=" << overlap << "m"
+                    << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                    << "s (lon_close)"
+                    << " > threshold=" << intrusion_threshold_m_ << "m";
+              ++pred_obs_skipped_by_ttc;
+              continue;
+            }
+          } else if (!lon_close && lat_close &&
+                     std::fabs(occ_vy) > kMinLatSpeed) {
+            // Case 3: longitudinal far, lateral close → predict at lat_ttc
+            const double pred_y = occ_y_signed + occ_vy * lat_ttc +
+                                  0.5 * occ_ay * lat_ttc * lat_ttc;
+            const double overlap =
+                std::min(ego_half_w, pred_y + hw) -
+                std::max(-ego_half_w, pred_y - hw);
+            if (overlap > intrusion_threshold_m_) {
+              AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                    << perc.id() << " overlap=" << overlap << "m"
+                    << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                    << "s (lat_close)"
+                    << " > threshold=" << intrusion_threshold_m_ << "m";
+              ++pred_obs_skipped_by_ttc;
+              continue;
+            }
+          } else {
+            // Case 4: both far → filter (no near-term threat, skip)
+            AINFO << "locp intrusion ttc filter: skipped pred obs id="
+                  << perc.id()
+                  << " lon_ttc=" << lon_ttc << "s lat_ttc=" << lat_ttc
+                  << "s (both_far) > max=" << intrusion_ttc_max_sec_ << "s";
+            ++pred_obs_skipped_by_ttc;
+            continue;
           }
         }
-
-        AINFO << "cycle4 collision point x: " << point_x << " y: " << point_y;
       }
-      if (envelope_polygon.points.size() > 2U) {
-        envelope_candidate_polygons.push_back(std::move(envelope_polygon));
+
+      auto obs_states = obstacle_predictor_.Predict(
+          obs, pose.x, pose.y, pose.heading);
+      if (obs_states.empty()) continue;
+      ++pred_obs_count;
+      for (const auto& state : obs_states) {
+        if (state.relative_time_sec > collision_ttc_threshold_sec_) break;
+        EgoEnvelopeOccPolygon pred_polygon;
+        pred_polygon.relative_time_sec = state.relative_time_sec;
+        pred_polygon.original_index = -1;
+        // Build 4-corner polygon from predicted bounding box.
+        const double cos_h = std::cos(state.heading_rad);
+        const double sin_h = std::sin(state.heading_rad);
+        const double hl = state.half_length;
+        const double hw = state.half_width;
+        pred_polygon.points = {
+            pnc::Vec2d(state.x + hl * cos_h - hw * sin_h,
+                       state.y + hl * sin_h + hw * cos_h),
+            pnc::Vec2d(state.x + hl * cos_h + hw * sin_h,
+                       state.y + hl * sin_h - hw * cos_h),
+            pnc::Vec2d(state.x - hl * cos_h + hw * sin_h,
+                       state.y - hl * sin_h - hw * cos_h),
+            pnc::Vec2d(state.x - hl * cos_h - hw * sin_h,
+                       state.y - hl * sin_h + hw * cos_h),
+        };
+
+        envelope_candidate_polygons.push_back(std::move(pred_polygon));
+      }
+    }
+    AINFO << "locp envelope: added predicted polygons from "
+          << pred_obs_count << " obstacles"
+          << " (skipped " << pred_obs_skipped_by_ttc << " by TTC filter)";
+  }
+
+  // ---- Phase 1: Mark occupancy grid cells ----
+  // Only OCC obstacles participate in grid occupancy; LTCP targets are
+  // handled separately through 5-circle and envelope collision.
+  {
+    if (occupancy_grid_enabled_ && occ_detection_enabled_) {
+      MarkOccupiedCells(occ_obstacles.occ_obstacles());
     }
   }
+
+  // ---- Phase 3: Obstacle prediction for grid cells ----
+  if (occupancy_grid_enabled_ && obstacle_prediction_enabled_) {
+    EvaluateGridPrediction();
   }
+
   if (FLAGS_locp_debug_mode) {
     int swath_candidate_polygon_debug_points = 0;
     for (const auto& envelope_polygon : envelope_candidate_polygons) {
@@ -1524,6 +1644,14 @@ bool LocpController::Process(const LocalView& local_view,
   AINFO << "occ summary: left(lat=" << left_occ_lat_distance_
          << ", lon=" << left_occ_lon_distance_ << ") right(lat="
          << right_occ_lat_distance_ << ", lon=" << right_occ_lon_distance_
+         << ")";
+  AINFO << "ltcp warn summary: left(lat=" << ltcp_warn_left_lat_distance_
+         << ", lon=" << ltcp_warn_left_lon_distance_ << ") right(lat="
+         << ltcp_warn_right_lat_distance_ << ", lon=" << ltcp_warn_right_lon_distance_
+         << ")";
+  AINFO << "ltcp brake summary: left(lat=" << ltcp_brake_left_lat_distance_
+         << ", lon=" << ltcp_brake_left_lon_distance_ << ") right(lat="
+         << ltcp_brake_right_lat_distance_ << ", lon=" << ltcp_brake_right_lon_distance_
          << ")";
 
   double ego_speed = pnc::TruckStateProvider::speed();
@@ -1631,8 +1759,8 @@ bool LocpController::Process(const LocalView& local_view,
       }
     }
 
-    // Inject envelope collision info into occupancy lat distances
-    // so that the clearance-based risk assessment can see them.
+    // Inject envelope collision info into OCC, LTCP warn, and LTCP brake
+    // lat distances so that the clearance-based risk assessment can see them.
     // Must happen before input_.right_lat_dist uses right_occ_lat_distance_.
     const double collision_y = envelope_collision.collision_y;
     const double collision_x = envelope_collision.collision_x;
@@ -1641,10 +1769,26 @@ bool LocpController::Process(const LocalView& local_view,
         left_occ_lat_distance_ = collision_y;
         left_occ_lon_distance_ = collision_x;
       }
+      if (std::isfinite(collision_y) && collision_y < ltcp_warn_left_lat_distance_) {
+        ltcp_warn_left_lat_distance_ = collision_y;
+        ltcp_warn_left_lon_distance_ = collision_x;
+      }
+      if (std::isfinite(collision_y) && collision_y < ltcp_brake_left_lat_distance_) {
+        ltcp_brake_left_lat_distance_ = collision_y;
+        ltcp_brake_left_lon_distance_ = collision_x;
+      }
     } else {
       if (std::isfinite(collision_y) && collision_y > right_occ_lat_distance_) {
         right_occ_lat_distance_ = collision_y;
         right_occ_lon_distance_ = collision_x;
+      }
+      if (std::isfinite(collision_y) && collision_y > ltcp_warn_right_lat_distance_) {
+        ltcp_warn_right_lat_distance_ = collision_y;
+        ltcp_warn_right_lon_distance_ = collision_x;
+      }
+      if (std::isfinite(collision_y) && collision_y > ltcp_brake_right_lat_distance_) {
+        ltcp_brake_right_lat_distance_ = collision_y;
+        ltcp_brake_right_lon_distance_ = collision_x;
       }
     }
 
@@ -1682,8 +1826,8 @@ bool LocpController::Process(const LocalView& local_view,
 
   const auto left_raw_risk = evaluate_lat_risk(left_lateral_clearance);
   const auto right_raw_risk = evaluate_lat_risk(right_lateral_clearance);
-  const auto left_risk = UpdateSideRisk(left_raw_risk, &left_risk_filter_);
-  const auto right_risk = UpdateSideRisk(right_raw_risk, &right_risk_filter_);
+  auto left_risk = UpdateSideRisk(left_raw_risk, &left_risk_filter_);
+  auto right_risk = UpdateSideRisk(right_raw_risk, &right_risk_filter_);
 
   bool dominant_left_side = false;
   if (left_risk != right_risk) {
@@ -1712,15 +1856,6 @@ bool LocpController::Process(const LocalView& local_view,
   }
   input_.ego_half_width_m = vehicle_width_ * 0.5;
 
-  const double target_obstacle_x =
-      dominant_left_side ? left_occ_lon_distance_ : right_occ_lon_distance_;
-  const double target_obstacle_y =
-      dominant_left_side ? left_occ_lat_distance_ : right_occ_lat_distance_;
-  debug_data.target_obstacle_x = target_obstacle_x;
-  debug_data.target_obstacle_y = target_obstacle_y;
-  debug_data.vehicle_speed_kph = input_.v_kph;
-  debug_data.lat_dist = input_.lat_dist;
-
   AINFO << "locp lateral summary: ego_speed_kph=" << input_.v_kph
         << " left_clearance=" << left_lateral_clearance
         << " right_clearance=" << right_lateral_clearance
@@ -1737,11 +1872,154 @@ bool LocpController::Process(const LocalView& local_view,
         << " right_pending=" << RiskLevelName(right_risk_filter_.pending)
         << " right_count=" << right_risk_filter_.count;
 
+  // ---- LTCP warn risk assessment (alarm only, 5-1) ----
+  // Uses LTCP warn targets [8,10,12,14] via 5-circle + envelope.
+  // These can override input_ into the state machine, but are capped at
+  // ATTENTION so they can trigger WARNING but never ACTIVE (steering).
+  const double ltcp_warn_left_clearance =
+      ltcp_warn_left_lat_distance_ - vehicle_width_ / 2.0;
+  const double ltcp_warn_right_clearance =
+      -ltcp_warn_right_lat_distance_ - vehicle_width_ / 2.0;
+  const auto ltcp_warn_left_raw_risk = evaluate_lat_risk(ltcp_warn_left_clearance);
+  const auto ltcp_warn_right_raw_risk = evaluate_lat_risk(ltcp_warn_right_clearance);
+  const auto ltcp_warn_risk = (ltcp_warn_left_raw_risk > ltcp_warn_right_raw_risk)
+                                  ? ltcp_warn_left_raw_risk
+                                  : ltcp_warn_right_raw_risk;
+  const bool ltcp_warn_dominant_left =
+      (ltcp_warn_left_raw_risk > ltcp_warn_right_raw_risk)
+          ? true
+          : (ltcp_warn_left_raw_risk < ltcp_warn_right_raw_risk)
+                ? false
+                : (ltcp_warn_left_clearance <= ltcp_warn_right_clearance);
+
+  AINFO << "ltcp warn summary: left_clearance=" << ltcp_warn_left_clearance
+        << " right_clearance=" << ltcp_warn_right_clearance
+        << " left_risk=" << RiskLevelName(ltcp_warn_left_raw_risk)
+        << " right_risk=" << RiskLevelName(ltcp_warn_right_raw_risk)
+        << " overall_risk=" << RiskLevelName(ltcp_warn_risk)
+        << " (capped at ATTENTION, no steering)";
+
+  // ---- LTCP brake risk assessment (steering avoidance, 5-2) ----
+  // Uses LTCP brake targets [9,11,13,15] via 5-circle + envelope.
+  // These CAN override input_ and trigger the state machine into ACTIVE.
+  const double ltcp_brake_left_clearance =
+      ltcp_brake_left_lat_distance_ - vehicle_width_ / 2.0;
+  const double ltcp_brake_right_clearance =
+      -ltcp_brake_right_lat_distance_ - vehicle_width_ / 2.0;
+  const auto ltcp_brake_left_raw_risk = evaluate_lat_risk(ltcp_brake_left_clearance);
+  const auto ltcp_brake_right_raw_risk = evaluate_lat_risk(ltcp_brake_right_clearance);
+  const auto ltcp_brake_risk = (ltcp_brake_left_raw_risk > ltcp_brake_right_raw_risk)
+                                   ? ltcp_brake_left_raw_risk
+                                   : ltcp_brake_right_raw_risk;
+
+  // LTCP brake dominant side: based on LTCP brake distances, not OCC.
+  const bool ltcp_brake_dominant_left =
+      (ltcp_brake_left_raw_risk > ltcp_brake_right_raw_risk)
+          ? true
+          : (ltcp_brake_left_raw_risk < ltcp_brake_right_raw_risk)
+                ? false
+                : (ltcp_brake_left_clearance <= ltcp_brake_right_clearance);
+
+  AINFO << "ltcp brake summary: left_clearance=" << ltcp_brake_left_clearance
+        << " right_clearance=" << ltcp_brake_right_clearance
+        << " left_risk=" << RiskLevelName(ltcp_brake_left_raw_risk)
+        << " right_risk=" << RiskLevelName(ltcp_brake_right_raw_risk)
+        << " overall_risk=" << RiskLevelName(ltcp_brake_risk)
+        << " (can trigger steering)";
+
+  // ---- LTCP override: feed into state machine ----
+  // Brake targets [9,11,13,15]: full override, can trigger ACTIVE (steering).
+  // Warn targets [8,10,12,14]: override capped at ATTENTION → WARNING only.
+  // Priority: brake > warn > OCC.
+  bool ltcp_brake_triggered = false;
+  bool ltcp_warn_triggered = false;
+  if (front_ltcp_trigger_enabled_) {
+    if (ltcp_brake_risk > input_.risk) {
+      ltcp_brake_triggered = true;
+      input_.risk = ltcp_brake_risk;
+      input_.lat_dist = ltcp_brake_dominant_left ? ltcp_brake_left_lat_distance_
+                                                 : ltcp_brake_right_lat_distance_;
+      dominant_left_side = ltcp_brake_dominant_left;
+      AINFO << "locp ltcp brake override: risk=" << RiskLevelName(ltcp_brake_risk)
+            << " lat_dist=" << input_.lat_dist
+            << " dominant_side=" << (ltcp_brake_dominant_left ? "left" : "right");
+    } else if (ltcp_warn_risk > input_.risk) {
+      // Warn targets can participate in the state machine but are capped at
+      // ATTENTION, so the state machine will transition to WARNING at most
+      // (never ACTIVE, which requires IMMINENT).
+      // Also require vehicle speed to be within the LTCP operating window
+      // (same range as steering: locp_steering_min/max_vehicle_speed).
+      const auto capped_warn_risk =
+          (ltcp_warn_risk >= safety::RiskLevel::IMMINENT)
+              ? safety::RiskLevel::ATTENTION
+              : ltcp_warn_risk;
+      if (capped_warn_risk > input_.risk &&
+          CheckLtcpWarnEnabled(input_.v_kph)) {
+        ltcp_warn_triggered = true;
+        input_.risk = capped_warn_risk;
+        input_.lat_dist = ltcp_warn_dominant_left ? ltcp_warn_left_lat_distance_
+                                                  : ltcp_warn_right_lat_distance_;
+        dominant_left_side = ltcp_warn_dominant_left;
+        AINFO << "locp ltcp warn override: raw_risk=" << RiskLevelName(ltcp_warn_risk)
+              << " capped_risk=" << RiskLevelName(capped_warn_risk)
+              << " lat_dist=" << input_.lat_dist
+              << " dominant_side=" << (ltcp_warn_dominant_left ? "left" : "right");
+      }
+    }
+  }
+
+  // Populate debug obstacle position from the actual trigger source.
+  // envelope_already_set_risk: debug_data already set by envelope collision.
+  if (!envelope_already_set_risk) {
+    if (ltcp_brake_triggered && local_view_.safety_related_obstacles) {
+      // LTCP brake: use perception_obstacle.position() directly (same as ltcp_manager dominant_x/y).
+      const int idx = dominant_left_side ? 9 : 11;  // front-left-brake : front-right-brake
+      const auto& sro = *local_view_.safety_related_obstacles;
+      if (idx >= 0 && idx < sro.perception_obstacle_size()) {
+        const auto& perc = sro.perception_obstacle(idx);
+        debug_data.target_obstacle_x = perc.position().x();
+        debug_data.target_obstacle_y = perc.position().y();
+      }
+    } else if (ltcp_warn_triggered && local_view_.safety_related_obstacles) {
+      // LTCP warn: use perception_obstacle.position() directly.
+      const int idx = dominant_left_side ? 8 : 10;  // front-left-warn : front-right-warn
+      const auto& sro = *local_view_.safety_related_obstacles;
+      if (idx >= 0 && idx < sro.perception_obstacle_size()) {
+        const auto& perc = sro.perception_obstacle(idx);
+        debug_data.target_obstacle_x = perc.position().x();
+        debug_data.target_obstacle_y = perc.position().y();
+      }
+    } else {
+      // OCC default: use 5-circle collision vertex (lat/lon).
+      debug_data.target_obstacle_x =
+          dominant_left_side ? left_occ_lon_distance_ : right_occ_lon_distance_;
+      debug_data.target_obstacle_y =
+          dominant_left_side ? left_occ_lat_distance_ : right_occ_lat_distance_;
+    }
+  }
+  debug_data.vehicle_speed_kph = input_.v_kph;
+  debug_data.lat_dist = input_.lat_dist;
+
+  CheckLocpEnable(&input_, dominant_left_side);
+
+  if (local_view_.adc_trajectory && 
+     local_view_.adc_trajectory->has_lateral_shift_status()) {
+     const auto& status = local_view_.adc_trajectory->lateral_shift_status();
+     if (status.type() != deepway::planning::LateralShiftStatus::NONE) {
+        input_.locp_active_suppressed = true;
+        AINFO << "LOCP activation suppressed by main planning, type=" 
+              << static_cast<int>(status.type());
+    }
+  }    
+
   state_machine_.Update(input_, output_);
 
   // Run LTCP (rear lateral obstacle) manager and log its output for future use.
   if (local_view_.safety_related_obstacles) {
-  ltcp_manager_.Update(*local_view_.safety_related_obstacles);
+  ltcp_manager_.Update(*local_view_.safety_related_obstacles,
+                       ego_speed, ego_accel_mpss,
+                       vehicle_length_ - rear_axle_to_center_,
+                       front_ltcp_ttc_max_sec_);
   ltcp_output_ = ltcp_manager_.output();
   } else {
     ltcp_output_ = LtcpOutput{};
@@ -1782,6 +2060,11 @@ bool LocpController::Process(const LocalView& local_view,
         << " dominant_obs_x=" << ltcp_output_.dominant_obstacle.x_m
         << " dominant_obs_y=" << ltcp_output_.dominant_obstacle.y_m;
 
+  // Evaluate steering speed availability once, before the entering_active
+  // gate, so it shares the same hysteresis state.
+  const bool steering_speed_available =
+      UpdateSteeringSpeedAvailability(input_.v_kph);
+
   // Negative lat_dist means obstacle on right side; positive means left side.
   const bool obstacle_on_right = (input_.lat_dist < 0.0);
   const double expected_intervention_direction = obstacle_on_right ? 1.0 : -1.0;
@@ -1807,8 +2090,6 @@ bool LocpController::Process(const LocalView& local_view,
           << " direction=" << output_.intervention_direction;
   }
 
-  const bool steering_speed_available =
-      UpdateSteeringSpeedAvailability(input_.v_kph);
   const bool entering_active =
       last_state_ != LocpState::ACTIVE && output_.state == LocpState::ACTIVE;
   if (entering_active) {
@@ -1977,9 +2258,7 @@ bool LocpController::Process(const LocalView& local_view,
               y0, vy0, ay0, desired_d, v_kph, boundary_valid, max_left_allowed,
               max_right_allowed)) {
         AWARN << "quintic_polynomial_planner failed, will retry next cycle";
-        ResetSteeringSoftRampOutState();
       } else {
-      ResetSteeringSoftRampOutState();
 
       AINFO << "locp trajectory generated: duration="
             << quintic_polynomial_planner_.GetDuration() << " target_offset="
@@ -2175,8 +2454,30 @@ bool LocpController::Process(const LocalView& local_view,
     safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
     locp_safety_level = pnc::SafetyOutput::IMMINENT_BRAKE;
 
+    // ---- Phase 1+3: Occupancy grid evasion check (double condition) ----
+    // Before allowing steering, verify the target evasion direction's
+    // rear + forward cells are not occupied now AND not predicted to be occupied.
+    bool grid_blocks_evasion = false;
+    if (occupancy_grid_enabled_ && active_steering_control &&
+        output_.intervention_direction > 0.0) {
+      // Evading left: check REAR_LEFT + FWD_LEFT cells (Phase 3 double condition)
+      if (!CanEvadeLeft()) {
+        AWARN << "locp occupancy grid: REAR_LEFT or FWD_LEFT occupied, "
+              << "blocking left evasion";
+        grid_blocks_evasion = true;
+      }
+    } else if (occupancy_grid_enabled_ && active_steering_control &&
+               output_.intervention_direction < 0.0) {
+      // Evading right: check REAR_RIGHT + FWD_RIGHT cells (Phase 3 double condition)
+      if (!CanEvadeRight()) {
+        AWARN << "locp occupancy grid: REAR_RIGHT or FWD_RIGHT occupied, "
+              << "blocking right evasion";
+        grid_blocks_evasion = true;
+      }
+    }
+
     if (FLAGS_locp_test == false) {
-      if (active_steering_control) {
+      if (active_steering_control && !grid_blocks_evasion) {
         safety->set_emergency_steering_required(true);
         safety->set_steering(steer_cmd_deg);
         safety->set_steering_rate(config_.steering_rate());
@@ -2217,25 +2518,50 @@ bool LocpController::Process(const LocalView& local_view,
     ResetTrajectoryState();
     zero_reason_code = 1;
   }
-  // reset to WARNING if currently in RECOVER and risk is IMMINENT_BRAKE and speed is above threshold.
-  // NOTE: Do NOT zero steering immediately; let ApplySteeringSoftRampOut
-  // manage the smooth transition back to main control.
-  constexpr double kRecoverImminentBrakeSpeedThresholdKph = 5.0;
-  if ((output_.state == LocpState::RECOVER) &&
-      (input_.v_kph > kRecoverImminentBrakeSpeedThresholdKph)) {
-    AINFO << "locp RECOVER override: publishing warning, "
-             "steering smoothed by soft ramp out";
-    if (safety->risk_level() > pnc::SafetyOutput::WARNING) {
-      AINFO << "locp RECOVER override: overriding risk level "
-            << safety->risk_level() << " -> WARNING";
-      safety->set_risk_level(pnc::SafetyOutput::WARNING);
-    }
-    // Let soft ramp out manage the steering transition smoothly.
-    // Do NOT force steering to zero here.
+
+  // Non-ACTIVE branches: reset overlay state and clear steering output.
+  if (!active_locp_control) {
+    ResetSteeringOverlayState();
+    safety->set_emergency_steering_required(false);
+    safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
+    safety->set_steering_isvalid(false);
   }
 
-  ApplySteeringSoftRampOut(safety);
-  debug_post_clamp_deg = safety->steering();
+  // ---- Steering overlay blend: LOCP + main controller (ACTIVE only) ----
+  if (active_locp_control) {
+    ApplySteeringOverlayBlend(safety, output_.intervention_direction,
+                              left_risk, right_risk);
+  }
+
+  // ---- Frame-to-frame steering rate limit ----
+  // Enforce steering_rate (180°/s) as a per-frame delta cap (18°/frame @ 10Hz).
+  // Skip the limit when emergency_steering_required transitions from true
+  // to false (ACTIVE exit) — allow direct drop to zero.
+  {
+    const bool current_emergency_valid =
+        safety->emergency_steering_required() && safety->steering_isvalid();
+    const bool emergency_just_dropped =
+        last_emergency_steering_valid_ && !current_emergency_valid;
+
+    if (!emergency_just_dropped && current_emergency_valid) {
+      const double kMaxSteerDeltaDeg =
+          std::max(0.1, config_.steering_rate() /
+                             static_cast<double>(FLAGS_safety_loop_rate));
+      const double clamped = pnc::Clamp(
+          safety->steering(),
+          last_output_steer_cmd_deg_ - kMaxSteerDeltaDeg,
+          last_output_steer_cmd_deg_ + kMaxSteerDeltaDeg);
+      if (std::fabs(clamped - safety->steering()) > 1e-6) {
+        AINFO << "locp steering rate limit: clamped " << safety->steering()
+              << " -> " << clamped << " (max_delta=" << kMaxSteerDeltaDeg
+              << "deg, last_output=" << last_output_steer_cmd_deg_ << "deg)";
+        safety->set_steering(clamped);
+      }
+    }
+    last_emergency_steering_valid_ = current_emergency_valid;
+    last_output_steer_cmd_deg_ = safety->steering();
+  }
 
   debug_data.vehicle_speed_kph = input_.v_kph;
   debug_data.lat_dist = input_.lat_dist;
@@ -2245,78 +2571,44 @@ bool LocpController::Process(const LocalView& local_view,
   AINFO << "locp risk_level: " << locp_safety_level
         << " ,emergency_steering_required: "
         << safety->emergency_steering_required();
-  // ltcp_steering_suppress == true 
-  const bool suppress_steering_by_ltcp =
-      ltcp_steering_suppress && !steering_soft_ramp_out_active_;
-  if (suppress_steering_by_ltcp) {
+  // ltcp_steering_suppress: forcibly zero steering if LTCP rear threat
+  // conflicts with LOCP intervention direction.
+  if (ltcp_steering_suppress) {
     ResetSteeringReturnState();
-    ResetSteeringSoftRampOutState();
-    ResetSteeringOverlayState();
     ResetTrajectoryState();
-  }
-  safety->set_emergency_steering_required(
-      safety->emergency_steering_required() && !suppress_steering_by_ltcp);
-   AINFO << "locp final emergency_steering_required after ltcp check: "
-         << safety->emergency_steering_required();
-  safety->set_steering(
-      suppress_steering_by_ltcp ? 0.0 : safety->steering());
-  if (suppress_steering_by_ltcp) {
-    safety->set_steering_rate(0.0);
-  }
-  safety->set_steering_isvalid(safety->steering_isvalid() && !suppress_steering_by_ltcp);
-   AINFO << "locp final steering after ltcp check: steer_cmd_deg="
-         << safety->steering() << " steering_isvalid="
-         << safety->steering_isvalid();       
-  if (FLAGS_allow_steering == false) {
-    ResetSteeringReturnState();
-    ResetSteeringSoftRampOutState();
-    ResetSteeringOverlayState();
     safety->set_emergency_steering_required(false);
     safety->set_steering(0.0);
     safety->set_steering_rate(0.0);
     safety->set_steering_isvalid(false);
-  } else {
-    ApplySteeringOverlayBlend(safety, steering_soft_ramp_out_active_,
-                               output_.intervention_direction,
-                               left_risk, right_risk);
+  }
+  AINFO << "locp final steering after ltcp check: steer_cmd_deg="
+        << safety->steering() << " steering_isvalid="
+        << safety->steering_isvalid();
+  if (FLAGS_allow_steering == false) {
+    ResetSteeringReturnState();
+    safety->set_emergency_steering_required(false);
+    safety->set_steering(0.0);
+    safety->set_steering_rate(0.0);
+    safety->set_steering_isvalid(false);
   }
 
-  // Persistent obstacle-side safety clamp: even when the overlay has fully
-  // exited (HOLD / RECOVER states) and the main controller is in charge,
-  // prevent the final steering from turning toward the obstacle side while
-  // the risk is still IMMINENT.  This avoids the ping-pong oscillation where
-  // the main controller pulls the vehicle back toward the obstacle after
-  // every ACTIVE→HOLD transition.
-  //
-  // Uses the debounced side risk directly (not intervention_direction which
-  // is zero in HOLD/RECOVER) so the clamp persists across state transitions.
+  // Persistent obstacle-side safety clamp: prevent the final steering
+  // from turning toward the obstacle side while the risk is still IMMINENT.
   {
     constexpr double kPersistentClampEpsilon = 1e-6;
     const double current_steer = safety->steering();
-    bool clamp_fired = false;
     if (right_risk >= RiskLevel::IMMINENT &&
         current_steer < -kPersistentClampEpsilon) {
       AWARN << "locp persistent clamp: blocking steer=" << current_steer
             << " toward right obstacle (right_risk=IMMINENT, state="
             << LocpStateName(output_.state) << ")";
       safety->set_steering(0.0);
-      clamp_fired = true;
     } else if (left_risk >= RiskLevel::IMMINENT &&
                current_steer > kPersistentClampEpsilon) {
       AWARN << "locp persistent clamp: blocking steer=" << current_steer
             << " toward left obstacle (left_risk=IMMINENT, state="
             << LocpStateName(output_.state) << ")";
       safety->set_steering(0.0);
-      clamp_fired = true;
-    }
-    
-    if (clamp_fired) {
-      // Trigger soft ramp-out so the LOCP delta portion decays smoothly
-      // instead of competing with the main controller in a clamp loop.
-      // Do NOT reset main_steering_overlay_ratio_ — the main controller
-      // must continue its ramp-in so it doesn't get a fresh "push" window
-      // every time the clamp fires.
-      steering_soft_ramp_out_active_ = true;
     }
     const auto& lane_bounds = locp_lane_manager_.trajectory_bounds();
     if (lane_bounds.valid && !lane_bounds.disable_limit) {
@@ -2356,12 +2648,651 @@ void LocpController::Reset() {
   ResetSideRiskFilters();
   steering_speed_available_ = false;
   steering_intervention_allowed_ = false;
+  ltcp_warn_speed_available_ = false;
   last_state_ = LocpState::OFF;
   last_active_exit_time_ms_ = 0.0;
   last_active_intervention_direction_ = 0.0;
-  ResetSteeringSoftRampOutState();
+  last_emergency_steering_valid_ = false;
+  last_output_steer_cmd_deg_ = 0.0;
   ResetSteeringOverlayState();
   ResetTrajectoryState();
+}
+
+// Phase 1: Occupancy Grid
+
+void LocpController::UpdateOccupancyGrid(double ego_speed_mps,
+                                           double ego_accel_mpss,
+                                           double lead_vehicle_distance_m) {
+  if (!occupancy_grid_enabled_) return;
+  locp_lane_manager_.BuildOccupancyGrid(
+      ego_speed_mps, ego_accel_mpss, lead_vehicle_distance_m,
+      grid_rear_range_m_, grid_forward_speed_factor_,
+      grid_forward_min_m_, grid_mid_point_speed_factor_);
+}
+
+void LocpController::MarkOccupiedCells(
+    const google::protobuf::RepeatedPtrField<pnc::EmOccObstacle>& occ_obstacles) {
+  if (!occupancy_grid_enabled_) return;
+
+  OccupancyGrid& grid = locp_lane_manager_.mutable_occupancy_grid();
+  if (!grid.valid || grid.cells.empty()) return;
+
+  // Reset all cells to unoccupied
+  for (auto& cell : grid.cells) {
+    cell.occupied = false;
+  }
+
+  // For each OCC obstacle, check which grid cells it overlaps
+  for (const auto& obstacle : occ_obstacles) {
+    // Filter out OCC targets outside road boundary.
+    if (occ_road_filter_enabled_) {
+      double poly_center_y = 0.0;
+      for (const auto& pt : obstacle.points()) {
+        poly_center_y += pt.y();
+      }
+      if (!obstacle.points().empty()) {
+        poly_center_y /= static_cast<double>(obstacle.points().size());
+      }
+      if (poly_center_y > occ_filter_left_y_ ||
+          poly_center_y < occ_filter_right_y_) {
+        continue;
+      }
+    }
+
+    // NOTE: Intrusion filter is intentionally NOT applied here.
+    // In ProcessOccObstacles, the intrusion filter skips obstacles with
+    // large lateral overlap (>0.5m) because those are head-on threats
+    // that should be handled by AEB, not LOCP.  However, in the occupancy
+    // grid, we must still mark cells that the obstacle's edges extend into
+    // (e.g. a wide truck's left corner may occupy FWD_LEFT even though its
+    // center is within the ego lane).  Skipping the entire obstacle here
+    // would leave side cells falsely clear, and CanEvadeLeft/Right() would
+    // incorrectly allow evasion toward the obstacle's edges.
+
+    for (auto& cell : grid.cells) {
+      if (cell.occupied) continue;  // already marked
+      if (PolygonOverlapsCell(obstacle,
+                               cell.x_min, cell.x_max,
+                               cell.y_min, cell.y_max)) {
+        cell.occupied = true;
+        AINFO << "locp occupancy grid: cell " << static_cast<int>(cell.type)
+              << " OCCUPIED by obs_id=" << obstacle.id()
+              << " x=[" << cell.x_min << "," << cell.x_max << "]"
+              << " y=[" << cell.y_min << "," << cell.y_max << "]";
+      }
+    }
+  }
+}
+
+bool LocpController::CanEvadeLeft() const {
+  const auto& grid = locp_lane_manager_.occupancy_grid();
+  if (!grid.valid) return true;  // no grid → allow evasion (fallback safe)
+  for (const auto& cell : grid.cells) {
+    if (cell.type == OccupancyGridCell::Type::REAR_LEFT ||
+        cell.type == OccupancyGridCell::Type::FWD_LEFT) {
+      // Phase 3 double condition: current not occupied AND predicted not occupied
+      if (cell.occupied || cell.predicted_occupied) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool LocpController::CanEvadeRight() const {
+  const auto& grid = locp_lane_manager_.occupancy_grid();
+  if (!grid.valid) return true;  // no grid → allow evasion
+  for (const auto& cell : grid.cells) {
+    if (cell.type == OccupancyGridCell::Type::REAR_RIGHT ||
+        cell.type == OccupancyGridCell::Type::FWD_RIGHT) {
+      // Phase 3 double condition: current not occupied AND predicted not occupied
+      if (cell.occupied || cell.predicted_occupied) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool LocpController::PolygonOverlapsCell(
+    const pnc::EmOccObstacle& obstacle,
+    double cell_x_min, double cell_x_max,
+    double cell_y_min, double cell_y_max) {
+  if (obstacle.points().empty()) return false;
+
+  // Compute polygon AABB
+  double poly_x_min = std::numeric_limits<double>::max();
+  double poly_x_max = -std::numeric_limits<double>::max();
+  double poly_y_min = std::numeric_limits<double>::max();
+  double poly_y_max = -std::numeric_limits<double>::max();
+
+  for (const auto& pt : obstacle.points()) {
+    poly_x_min = std::min(poly_x_min, pt.x());
+    poly_x_max = std::max(poly_x_max, pt.x());
+    poly_y_min = std::min(poly_y_min, pt.y());
+    poly_y_max = std::max(poly_y_max, pt.y());
+  }
+
+  // AABB overlap test
+  const bool x_overlap = poly_x_min < cell_x_max && poly_x_max > cell_x_min;
+  const bool y_overlap = poly_y_min < cell_y_max && poly_y_max > cell_y_min;
+  return x_overlap && y_overlap;
+}
+
+// Phase 2: Lead Funnel (from /pnc/ref_lines)
+// Extract LEAD_VEHICLE type reference lines from planning to build
+// drivable corridor when lane lines are unavailable.
+
+void LocpController::UpdateLeadFunnel() {
+  lead_funnel_.valid = false;
+
+  if (!local_view_.reference_lines) {
+    AINFO << "locp lead funnel: no reference_lines available";
+    return;
+  }
+
+  const auto current_pose = pnc::TruckStateProvider::localize_pose();
+  double ego_half_w = vehicle_width_ * 0.5;
+  double lead_half_width = ego_half_w + 0.3;
+
+  // Collect lead vehicle trajectory points from reference_lines
+  std::vector<double> left_ys, right_ys;
+
+  for (const auto& ref_line : local_view_.reference_lines->reference_lines) {
+    // Only use LEAD_VEHICLE type reference lines (planning is following lead vehicle)
+    if (ref_line.type != ReferenceLine::kLEADVEHICLE) continue;
+
+    for (const auto& pt : ref_line.reference_points) {
+      // Transform to ego vehicle frame
+      double dx = pt.x() - current_pose.x;
+      double dy = pt.y() - current_pose.y;
+      double cos_h = std::cos(-current_pose.heading);
+      double sin_h = std::sin(-current_pose.heading);
+      double ex = dx * cos_h - dy * sin_h;
+      double ey = dx * sin_h + dy * cos_h;
+
+      // Only keep points ahead of ego
+      if (ex < 0.0) continue;
+
+      left_ys.push_back(ey + lead_half_width);
+      right_ys.push_back(ey - lead_half_width);
+    }
+  }
+
+  if (left_ys.empty()) {
+    AINFO << "locp lead funnel: no LEAD_VEHICLE ref_lines found";
+    return;
+  }
+
+  // Build funnel: max left y, min right y
+  double max_left = *std::max_element(left_ys.begin(), left_ys.end());
+  double min_right = *std::min_element(right_ys.begin(), right_ys.end());
+
+  // Ensure ego is inside the funnel
+  max_left = std::max(max_left, ego_half_w + 0.3);
+  min_right = std::min(min_right, -ego_half_w - 0.3);
+
+  // Ego lane boundaries = funnel from lead vehicle trail.
+  // max_left and min_right already include 0.3m margin for ego.
+  lead_funnel_.left_lane_boundary_m = max_left;
+  lead_funnel_.right_lane_boundary_m = min_right;
+
+  // OCC filter boundary: lane + 0.2 narrow margin
+  constexpr double kOccFilterMargin = 0.2;
+  lead_funnel_.left_boundary_m = max_left + kOccFilterMargin;
+  lead_funnel_.right_boundary_m = min_right - kOccFilterMargin;
+
+  // Virtualize left_left and right_right for grid (same pattern as ComputeDrivableCorridor):
+  // left_left  = left_lane + 3.5
+  // right_right = right_lane - 3.5
+  constexpr double kVirtualLaneWidth = 3.5;
+  lead_funnel_.left_left_m = max_left + kVirtualLaneWidth;
+  lead_funnel_.right_right_m = min_right - kVirtualLaneWidth;
+
+  lead_funnel_.valid = true;
+  lead_funnel_.confidence = std::min(1.0,
+      static_cast<double>(left_ys.size()) / 20.0);
+  lead_funnel_.trail_count = 1;  // ref_lines from planning are already aggregated/denoised
+
+  locp_lane_manager_.ComputeFunnelCorridor(lead_funnel_);
+
+  AINFO << "locp lead funnel (ref_lines): applied to corridor, "
+        << "left_bd=" << lead_funnel_.left_boundary_m
+        << " left_lane=" << lead_funnel_.left_lane_boundary_m
+        << " right_lane=" << lead_funnel_.right_lane_boundary_m
+        << " right_bd=" << lead_funnel_.right_boundary_m
+        << " left_left=" << lead_funnel_.left_left_m
+        << " right_right=" << lead_funnel_.right_right_m
+        << " confidence=" << lead_funnel_.confidence;
+}
+
+// Phase 3: Obstacle Prediction
+
+void LocpController::EvaluateGridPrediction() {
+  OccupancyGrid& grid = locp_lane_manager_.mutable_occupancy_grid();
+  if (!grid.valid || grid.cells.empty()) return;
+
+  // Reset predicted states
+  for (auto& cell : grid.cells) {
+    cell.predicted_occupied = false;
+    cell.predicted_occupy_time_sec = 999.0;
+  }
+
+  if (!local_view_.prediction_obstacles) return;
+
+  const auto current_pose = pnc::TruckStateProvider::localize_pose();
+  double ego_x = current_pose.x;
+  double ego_y = current_pose.y;
+  double ego_heading = current_pose.heading;
+  const double ego_speed_mps = std::fabs(pnc::TruckStateProvider::speed());
+  const double ego_accel_mpss = local_view_.localization
+      ? local_view_.localization->linear_acceleration().x()
+      : 0.0;
+
+  int pred_obstacle_count = 0;
+  for (const auto& obs :
+       local_view_.prediction_obstacles->prediction_obstacle()) {
+    const int obs_id = obs.has_perception_obstacle()
+        ? obs.perception_obstacle().id() : -1;
+
+    // ---- t=0 current position check ----
+    // Use perception_obstacle position directly (ego frame) to check
+    // whether the obstacle is already overlapping any grid cell NOW.
+    // This catches oncoming targets that were filtered out of the
+    // prediction trajectory but are still physically present.
+    if (obs.has_perception_obstacle()) {
+      const auto& perc = obs.perception_obstacle();
+      const double hw = std::max(0.5, perc.width() * 0.5);
+      const double hl = std::max(0.5, perc.length() * 0.5);
+      ObstaclePredictedState t0_state;
+      t0_state.relative_time_sec = 0.0;
+      t0_state.x = perc.position().x();
+      t0_state.y = perc.position().y();
+      t0_state.half_width = hw;
+      t0_state.half_length = hl;
+      for (auto& cell : grid.cells) {
+        if (cell.predicted_occupied) continue;
+        if (ObstacleOverlapsCell(t0_state,
+                                  cell.x_min, cell.x_max,
+                                  cell.y_min, cell.y_max)) {
+          cell.predicted_occupied = true;
+          cell.predicted_occupy_time_sec = 0.0;
+          AINFO << "locp grid prediction: cell " << static_cast<int>(cell.type)
+                << " PREDICTED_OCCUPIED at t=0 by obs_id=" << obs_id
+                << " (current position)"
+                << " x=[" << cell.x_min << "," << cell.x_max << "]"
+                << " y=[" << cell.y_min << "," << cell.y_max << "]";
+          break;
+        }
+      }
+    }
+
+    auto states = obstacle_predictor_.Predict(obs, ego_x, ego_y, ego_heading);
+    if (states.empty()) continue;
+    ++pred_obstacle_count;
+
+    for (auto& cell : grid.cells) {
+      if (cell.predicted_occupied) continue;
+      for (const auto& state : states) {
+        if (state.relative_time_sec > obstacle_prediction_horizon_sec_)
+          break;
+        // Compensate for ego displacement: at time t, ego has moved
+        // forward by v0*t + 0.5*a*t^2, so the obstacle's relative x
+        // should be reduced by that amount to reflect the future
+        // relative position.
+        const double t = state.relative_time_sec;
+        ObstaclePredictedState corrected_state = state;
+        corrected_state.x -= ego_speed_mps * t + 0.5 * ego_accel_mpss * t * t;
+        if (ObstacleOverlapsCell(corrected_state,
+                                  cell.x_min, cell.x_max,
+                                  cell.y_min, cell.y_max)) {
+          cell.predicted_occupied = true;
+          cell.predicted_occupy_time_sec = std::min(
+              cell.predicted_occupy_time_sec, state.relative_time_sec);
+          AINFO << "locp grid prediction: cell " << static_cast<int>(cell.type)
+                << " PREDICTED_OCCUPIED by obs_id=" << obs_id
+                << " at t=" << cell.predicted_occupy_time_sec << "s"
+                << " x=[" << cell.x_min << "," << cell.x_max << "]"
+                << " y=[" << cell.y_min << "," << cell.y_max << "]";
+          break;
+        }
+      }
+    }
+  }
+
+  AINFO << "locp grid prediction: evaluated " << pred_obstacle_count
+        << " obstacles";
+}
+
+bool LocpController::ObstacleOverlapsCell(
+    const ObstaclePredictedState& state,
+    double cell_x_min, double cell_x_max,
+    double cell_y_min, double cell_y_max) {
+  // Simple AABB overlap test with obstacle bounding box
+  double obs_x_min = state.x - state.half_length;
+  double obs_x_max = state.x + state.half_length;
+  double obs_y_min = state.y - state.half_width;
+  double obs_y_max = state.y + state.half_width;
+
+  const bool x_overlap = obs_x_min < cell_x_max && obs_x_max > cell_x_min;
+  const bool y_overlap = obs_y_min < cell_y_max && obs_y_max > cell_y_min;
+  return x_overlap && y_overlap;
+}
+// Unified pre-state-machine enable check
+
+bool LocpController::CheckLtcpWarnEnabled(double vehicle_speed_kph) {
+  // LTCP warn uses the wider speed range: locp_min/max_vehicle_speed (10-80).
+  // Independent hysteresis from the steering window (10-40).
+  const double min_kph = config_.locp_min_vehicle_speed();
+  const double max_kph = config_.locp_max_vehicle_speed();
+  const bool config_valid =
+      std::isfinite(min_kph) && std::isfinite(max_kph) &&
+      min_kph >= 0.0 && max_kph > min_kph;
+
+  const bool previous = ltcp_warn_speed_available_;
+  if (!config_valid || !std::isfinite(vehicle_speed_kph)) {
+    ltcp_warn_speed_available_ = false;
+  } else {
+    if (ltcp_warn_speed_available_) {
+      const double disable_min = min_kph - ltcp_warn_speed_hysteresis_kph_;
+      const double disable_max = max_kph + ltcp_warn_speed_hysteresis_kph_;
+      if (vehicle_speed_kph < disable_min || vehicle_speed_kph > disable_max) {
+        ltcp_warn_speed_available_ = false;
+      }
+    } else {
+      const double enable_min = min_kph + ltcp_warn_speed_hysteresis_kph_;
+      const double enable_max = max_kph - ltcp_warn_speed_hysteresis_kph_;
+      if (vehicle_speed_kph >= enable_min && vehicle_speed_kph <= enable_max) {
+        ltcp_warn_speed_available_ = true;
+      }
+    }
+  }
+
+  if (ltcp_warn_speed_available_ != previous) {
+    AINFO << "locp ltcp warn speed availability changed: available="
+          << ltcp_warn_speed_available_ << " vehicle_speed_kph="
+          << vehicle_speed_kph
+          << " min_kph=" << min_kph << " max_kph=" << max_kph
+          << " hysteresis_kph=" << ltcp_warn_speed_hysteresis_kph_;
+  }
+  return ltcp_warn_speed_available_;
+}
+
+void LocpController::CheckLocpEnable(LocpInput* input,
+                                      bool dominant_left_side) {
+  if (input == nullptr) return;
+
+  // ---- Condition 1: speed outside steering window ----
+  const bool speed_ok = UpdateSteeringSpeedAvailability(input->v_kph);
+
+  // ---- Condition 2: evasion space available ----
+  const auto& lane_bounds = locp_lane_manager_.trajectory_bounds();
+  const bool bounds_valid = lane_bounds.valid && !lane_bounds.disable_limit;
+  const double fallback = std::isfinite(config_.max_offset_no_boundary()) &&
+      config_.max_offset_no_boundary() > 0.0
+      ? config_.max_offset_no_boundary() : 0.35;
+  const double hard_margin =
+      config_.locp_hard_boundary_critical_clearance_m();
+  constexpr double kMinEvasionClearanceM = 0.15;
+
+  const double available_space = dominant_left_side
+      ? (bounds_valid
+             ? std::max(0.0, lane_bounds.max_right_allowed_m - hard_margin)
+             : fallback)
+      : (bounds_valid
+             ? std::max(0.0, lane_bounds.max_left_allowed_m - hard_margin)
+             : fallback);
+  const bool space_ok = (available_space >= kMinEvasionClearanceM);
+
+  // ---- Condition 3: grid not blocking evasion ----
+  // Obstacle on left → evade right; obstacle on right → evade left.
+  bool grid_ok = true;
+  if (occupancy_grid_enabled_ && dominant_left_side) {
+    grid_ok = CanEvadeRight();
+  } else if (occupancy_grid_enabled_ && !dominant_left_side) {
+    grid_ok = CanEvadeLeft();
+  }
+
+  if (!speed_ok || !space_ok || !grid_ok) {
+    AWARN << "locp enable check FAILED: "
+          << "target_side=" << (dominant_left_side ? "left" : "right")
+          << " speed_ok=" << speed_ok << "(" << input->v_kph << "kph)"
+          << " space_ok=" << space_ok << "(" << available_space << "m)"
+          << " grid_ok=" << grid_ok
+          << " risk=" << RiskLevelName(input->risk);
+    input->locp_active_suppressed = true;
+  } else {
+    input->locp_active_suppressed = false;
+  }
+}
+
+// Process OCC obstacles: 5-circle near-field + envelope construction
+
+void LocpController::ProcessOccObstacles(
+    double ego_speed_mps,
+    double lead_vehicle_distance_m,
+    const google::protobuf::RepeatedPtrField<pnc::EmOccObstacle>& occ_obstacles,
+    std::vector<EgoEnvelopeOccPolygon>* envelope_candidate_polygons,
+    bool add_envelope_polygons,
+    double* left_lat, double* left_lon,
+    double* right_lat, double* right_lon,
+    bool skip_road_filter) {
+  if (envelope_candidate_polygons == nullptr) return;
+  if (left_lat == nullptr || left_lon == nullptr ||
+      right_lat == nullptr || right_lon == nullptr) return;
+
+  *left_lat  = 10.0;
+  *left_lon  = 25.0;
+  *right_lat = -10.0;
+  *right_lon = 25.0;
+
+  // ---- 5-circle near-field model ----
+  const double kLoopDelay = 1.0 / FLAGS_safety_loop_rate;
+  const double kEgoSpeed = ego_speed_mps;
+  const double kSteeringActuationDelay = 0.1;
+  const double kErrorToleranceTime = 0.1;
+  const double kEgoDistanceInLoop = std::min(kEgoSpeed * 0.06, 1.0);
+  const double kLongitudinalForwardPush =
+      std::min(kEgoSpeed *
+                   (kLoopDelay + kSteeringActuationDelay + kErrorToleranceTime),
+               5.0);
+  const double kCompensationStep = (kLongitudinalForwardPush - 0.0) / 4.0;
+
+  const double kCycle1CenterX = 0.0, kCycle1CenterY = 0.0;
+  const double kCycle1Radius = 2.5;
+  const double kCycle2CenterX = 1.5 + kCompensationStep, kCycle2CenterY = 0.0;
+  const double kCycle2Radius = 2.6;
+  const double kCycle3CenterX = 3.0 + 2 * kCompensationStep, kCycle3CenterY = 0.0;
+  const double kCycle3Radius = 2.7;
+  const double kCycle4CenterX = 4.5 + 3 * kCompensationStep, kCycle4CenterY = 0.0;
+  const double kCycle4Radius = 2.8;
+  const double kCycle5CenterX = 6.0 + kLongitudinalForwardPush, kCycle5CenterY = 0.0;
+  const double kCycle5Radius = 3.0;
+
+  const double r1 = (kCycle1Radius + kEgoDistanceInLoop);
+  const double r2 = (kCycle2Radius + kEgoDistanceInLoop);
+  const double r3 = (kCycle3Radius + kEgoDistanceInLoop);
+  const double r4 = (kCycle4Radius + kEgoDistanceInLoop);
+  const double r5 = (kCycle5Radius + kEgoDistanceInLoop);
+
+  auto in_circle = [](double px, double py, double cx, double cy, double r2) {
+    double dx = px - cx, dy = py - cy;
+    return dx * dx + dy * dy <= r2;
+  };
+
+  auto is_colliding = [&](double px, double py) {
+    return in_circle(px, py, kCycle1CenterX, kCycle1CenterY, r1 * r1) ||
+           in_circle(px, py, kCycle2CenterX, kCycle2CenterY, r2 * r2) ||
+           in_circle(px, py, kCycle3CenterX, kCycle3CenterY, r3 * r3) ||
+           in_circle(px, py, kCycle4CenterX, kCycle4CenterY, r4 * r4) ||
+           in_circle(px, py, kCycle5CenterX, kCycle5CenterY, r5 * r5);
+  };
+
+  // ---- Polygon boundary ----
+  const double kLateralBoundary = 6.0;
+  const double polygon_center_forward_boundary_m =
+      std::max(std::max(kEgoSpeed * 1.2 + vehicle_length_, 10.0),
+               lead_vehicle_distance_m - 1.0);
+  const double polygon_center_rear_boundary_m =
+      rear_axle_to_center_ - 0.5 * vehicle_length_;
+
+  if (occ_obstacles.empty()) {
+    AINFO << "No OCC obstacles in road.";
+    return;
+  }
+
+  for (const auto& occ_obstacle : occ_obstacles) {
+    const auto& polygon_points = occ_obstacle.points();
+    double polygon_center_x = 0.0;
+    double polygon_center_y = 0.0;
+    for (const auto& occ_point : polygon_points) {
+      polygon_center_x += occ_point.x();
+      polygon_center_y += occ_point.y();
+    }
+    if (!polygon_points.empty()) {
+      const double inv = 1.0 / static_cast<double>(polygon_points.size());
+      polygon_center_x *= inv;
+      polygon_center_y *= inv;
+    }
+    if (polygon_points.empty() ||
+        polygon_center_x > polygon_center_forward_boundary_m ||
+        polygon_center_x < polygon_center_rear_boundary_m ||
+        std::fabs(polygon_center_y) > kLateralBoundary) {
+      continue;
+    }
+
+    // Road boundary filter.
+    // LTCP targets skip this filter because they have already been
+    // pre-selected as relevant by the perception fusion module.
+    if (occ_road_filter_enabled_ && !skip_road_filter &&
+        (polygon_center_y > occ_filter_left_y_ ||
+         polygon_center_y < occ_filter_right_y_)) {
+      AINFO << "locp occ road filter: skipped polygon center_y="
+            << polygon_center_y << " (bounds: left=" << occ_filter_left_y_
+            << " right=" << occ_filter_right_y_ << ")";
+      continue;
+    }
+
+    // Intrusion filter: skip obstacles whose lateral overlap with ego
+    // exceeds the threshold (large overlap → AEB/AES domain).
+    if (intrusion_filter_enabled_) {
+      double poly_min_y = polygon_points[0].y();
+      double poly_max_y = polygon_points[0].y();
+      for (const auto& pt : polygon_points) {
+        poly_min_y = std::min(poly_min_y, pt.y());
+        poly_max_y = std::max(poly_max_y, pt.y());
+      }
+      const double ego_half_w = vehicle_width_ * 0.5;
+      const double overlap =
+          std::min(ego_half_w, poly_max_y) -
+          std::max(-ego_half_w, poly_min_y);
+      if (overlap > intrusion_threshold_m_) {
+        // Build a detailed dump of all polygon points to diagnose
+        // where poly_max_y=0 comes from (e.g. perception clipping).
+        std::ostringstream pts_dump;
+        pts_dump << "[";
+        for (size_t i = 0; i < polygon_points.size(); ++i) {
+          if (i > 0) pts_dump << ",";
+          pts_dump << "(" << polygon_points[i].x()
+                   << "," << polygon_points[i].y() << ")";
+        }
+        pts_dump << "]";
+        AINFO << "locp intrusion filter: skipped polygon, overlap="
+              << overlap << "m > threshold=" << intrusion_threshold_m_
+              << "m (ego_half_w=" << ego_half_w
+              << " poly_y=[" << poly_min_y << "," << poly_max_y << "]"
+              << " obs_id=" << occ_obstacle.id()
+              << " n_pts=" << polygon_points.size()
+              << " pts=" << pts_dump.str() << ")";
+        continue;
+      }
+    }
+
+    EgoEnvelopeOccPolygon envelope_polygon{};
+    for (const auto& occ_point : polygon_points) {
+      const double point_x = occ_point.x();
+      const double point_y = occ_point.y();
+
+      envelope_polygon.points.emplace_back(point_x, point_y);
+      if (!is_colliding(point_x, point_y)) continue;
+
+      // Use a reduced threshold so that obstacle vertices with slight
+      // overlap into ego width (≤ intrusion_threshold_m) are still
+      // assigned to the correct side.  The intrusion filter already
+      // guarantees overlap ≤ threshold at this point.
+      const double half_w = vehicle_width_ * 0.5;
+      const double lat_threshold =
+          std::max(0.0, half_w - intrusion_threshold_m_);
+
+      if (point_y > lat_threshold) {
+        if (point_y < *left_lat) {
+          *left_lat = point_y;
+          *left_lon = point_x;
+        }
+      } else if (point_y < -lat_threshold) {
+        if (point_y > *right_lat) {
+          *right_lat = point_y;
+          *right_lon = point_x;
+        }
+      }
+    }
+    if (envelope_polygon.points.size() > 2U && add_envelope_polygons) {
+      envelope_candidate_polygons->push_back(std::move(envelope_polygon));
+    }
+  }
+}
+
+// =============================================================================
+// Compute longitudinal TTC with acceleration (quadratic solver)
+// =============================================================================
+
+double LocpController::ComputeLongitudinalTtc(
+    double ego_speed_mps, double ego_accel_mpss,
+    double target_x_m, double target_vx_mps, double target_ax_mpss,
+    double ego_front_offset_m) {
+  // In ego frame: ego at (0,0), target at (x, y).
+  // Ego origin is rear axle; collision occurs at front bumper.
+  // Effective distance = target_x - ego_front_offset.
+  // Collision when:
+  //   ego_front_offset + ego_speed·t + 0.5·ego_accel·t²
+  //     = target_x + target_vx·t + 0.5·target_ax·t²
+  //   → 0.5·Δa·t² + Δv·t + Δx = 0
+  //   where Δx = target_x - ego_front_offset
+  const double dx = target_x_m - ego_front_offset_m;
+  const double dv = target_vx_mps - ego_speed_mps;
+  const double da = target_ax_mpss - ego_accel_mpss;
+
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+
+  // Target ahead (dx > 0) and pulling away (dv >= 0) → no threat
+  if (dx > 0.0 && dv >= 0.0 && da >= 0.0) return kInf;
+
+  // Target behind (dx < 0) and falling behind (dv <= 0) → no threat
+  if (dx < 0.0 && dv <= 0.0 && da <= 0.0) return kInf;
+
+  // Linear case: da ≈ 0
+  if (std::fabs(da) < 1e-9) {
+    // dv == 0 means constant distance, no collision
+    if (std::fabs(dv) < 1e-9) return kInf;
+    const double t = -dx / dv;
+    // t must be positive (future collision)
+    return (t > 0.0) ? t : kInf;
+  }
+
+  // Quadratic: 0.5·da·t² + dv·t + dx = 0
+  const double disc = dv * dv - 2.0 * da * dx;
+  if (disc < 0.0) return kInf;  // no real roots
+
+  const double sqrt_disc = std::sqrt(disc);
+  // Two roots: t = (-dv ± sqrt_disc) / da
+  const double t1 = (-dv - sqrt_disc) / da;
+  const double t2 = (-dv + sqrt_disc) / da;
+
+  // Return the smallest positive root
+  if (t1 > 0.0 && t2 > 0.0) return std::min(t1, t2);
+  if (t1 > 0.0) return t1;
+  if (t2 > 0.0) return t2;
+  return kInf;  // no positive root → no future collision
 }
 
 }  // namespace safety

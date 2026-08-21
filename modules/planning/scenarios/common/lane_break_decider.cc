@@ -115,7 +115,7 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
       ADEBUG << "LeadVehicle epb_status: "
              << LeadVehicle::Instance()->brake_info().epb_status();
       if (LeadVehicle::Instance()->brake_info().epb_status() ==
-              pnc::BrakeInfo::APPLIED ||
+              pnc::BrakeInfo::APPLY ||
           PatternFsm::Instance()->platoon_mode() ==
               PlatoonMode::TAIL_DEPARTURE ||
           PatternFsm::Instance()->platoon_mode() == PlatoonMode::TAIL_JOINING) {
@@ -128,7 +128,7 @@ bool LaneBreakDecider::UpdateLaneBreakStatus(Frame* const frame) {
              LeadVehicle::Instance()->obstacle_ptr()->st_boundary().IsEmpty() &&
              has_stop_obs) {
         if (LeadVehicle::Instance()->brake_info().epb_status() ==
-            pnc::BrakeInfo::APPLIED ||
+            pnc::BrakeInfo::APPLY ||
         PatternFsm::Instance()->platoon_mode() == PlatoonMode::TAIL_DEPARTURE ||
         PatternFsm::Instance()->platoon_mode() == PlatoonMode::TAIL_JOINING) {
       ADEBUG << "Lead vehicle is stopped, and has a stopped obstacle";

@@ -11,6 +11,7 @@
 #include "scenarios/stage.h"
 #include "scenarios/common/lane_decider.h"
 #include "scenarios/common/lane_break_decider.h"
+#include "scenarios/platoon_toll_gate/toll_gate_util.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/util.h"
 #include "planning.pb.h"
@@ -23,7 +24,7 @@ class TollGateCreepStage : public Stage {
  public:
   TollGateCreepStage(const pnc::StageConfig& config,
                   std::shared_ptr<PlanningInternal>& internal);
-  
+
   Status Process(Frame* frame, DiscretizedTrajectory* const adc_trajectory) override;
 
  private:
@@ -31,20 +32,16 @@ class TollGateCreepStage : public Stage {
                     const double timestamp,
                     const std::string& path_id);
 
-  bool IsCurrentStageFinished(Frame* const frame);
+  bool IsCurrentStageFinished(const toll_gate::TollGateContext& context);
 
   Stage::Status FinishStage();
-
-  int BuildMandatoryStopAtBarrier(
-      std::shared_ptr<ReferenceLineInfo> reference_line_info,
-      Frame* frame);
 
  private:
   std::unique_ptr<LaneDecider> lane_decider_ptr_;
   std::unique_ptr<LaneBreakDecider> lane_break_decider_ptr_;
 
-  bool has_made_mandatory_stop_ = false;
-  int mandatory_stop_timeout_counter_ = 0;
+  // 本帧需要在收费站停止线处停车
+  bool need_stop_at_stop_line_ = false;
 };
 
 } // namespace planning

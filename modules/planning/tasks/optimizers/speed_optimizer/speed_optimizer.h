@@ -38,8 +38,12 @@ class SpeedOptimizer : public Task {
 
   void CreateLogFile(std::fstream& log_file, const std::string& name);
   bool AddEndConstraints(double* const end_s, double* const end_v);
+  const Obstacle* FindCrossingObstacleInTurn(Frame* const frame);
 
  private:
+  // Crossing obstacle memory: keep crossing identity for 1 second
+  std::string prev_crossing_obs_id_ = "";
+  double crossing_obs_first_detect_time_ = 0.0;
 
   std::vector<std::pair<double, double>> ds_bounds_;
   std::vector<std::pair<double, double>> s_bounds_;

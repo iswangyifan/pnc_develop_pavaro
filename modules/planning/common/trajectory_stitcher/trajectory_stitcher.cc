@@ -15,8 +15,9 @@ namespace deepway {
 namespace planning {
 
 std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory (
-    const pnc::TruckState& truck_state, 
+    const pnc::TruckState& truck_state,
     const pnc::HNPStatus* const hnp_status,
+    const pnc::SafetyOutput* const safety_output,
     const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
     const double current_timestamp,
@@ -24,6 +25,15 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const PublishableTrajectory* prev_trajectory,
     bool* const replan,
     std::string* const replan_reason) {
+  if (safety_output != nullptr &&
+      safety_output->has_emergency_steering_required() &&
+      safety_output->emergency_steering_required()) {
+    AINFO << "Safety emergency steering is required, force replan.";
+    *replan = true;
+    *replan_reason = "safety_emergency_steering_required";
+    return ComputeReinitStitchingTrajectory(truck_state);
+  }
+
   if (!FLAGS_enable_trajectory_stitcher) {
     AINFO << "stitch is disabled by gflags.";
     *replan = true;

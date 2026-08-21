@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <shared_mutex>
+#include <vector>
 
 #include "common/reference_line.h"
 #include "common/nn_lanes.h"
@@ -29,6 +30,15 @@
 
 namespace deepway {
 namespace safety {
+
+struct ObstacleFrenetState {
+  double s = 0.0;
+  double l = 0.0;
+  double s_dot = 0.0;
+  double l_dot = 0.0;
+  bool sl_valid = false;
+  bool velocity_valid = false;
+};
 
 struct LocalView {
   static inline std::shared_mutex prediction_obstacles_mutex = {};
@@ -65,6 +75,18 @@ struct LocalView {
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles_targets;
 
+  // These vectors are index-aligned with their corresponding repeated
+  // obstacle fields above.
+  std::vector<ObstacleFrenetState> safety_related_obstacle_frenet_states;
+  // Per-point Frenet states for OCC obstacles.
+  // Outer vector index = obstacle index, inner vector = one state per point.
+  std::vector<std::vector<ObstacleFrenetState>> occ_obstacle_frenet_states;
+  std::vector<std::vector<ObstacleFrenetState>> occ_target_frenet_states;
+  std::vector<ObstacleFrenetState> lead_vehicle_frenet_states;
+
+  // LeadVehicle keeps only scalar speed, so Safety retains vx/vy separately.
+  std::vector<pnc::Point3D> lead_vehicle_velocities;
+
   LocalView& operator=(const LocalView& local_view) {
     if (local_view.prediction_obstacles) {
       std::shared_lock<std::shared_mutex> lock(prediction_obstacles_mutex);
@@ -84,6 +106,8 @@ struct LocalView {
         this->safety_related_obstacles = std::make_shared<pnc::EmpncObstacles>(
             *(local_view.safety_related_obstacles));
       }
+      this->safety_related_obstacle_frenet_states =
+          local_view.safety_related_obstacle_frenet_states;
     }
 
 
@@ -163,6 +187,9 @@ struct LocalView {
         this->lead_vehicles =
             std::make_shared<pnc::LeadVehicles>(*(local_view.lead_vehicles));
       }
+      this->lead_vehicle_velocities = local_view.lead_vehicle_velocities;
+      this->lead_vehicle_frenet_states =
+          local_view.lead_vehicle_frenet_states;
     }
 
     if (local_view.platoon_state) {
@@ -213,6 +240,8 @@ struct LocalView {
         this->occ_obstacles =
             std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles));
       }
+      this->occ_obstacle_frenet_states =
+          local_view.occ_obstacle_frenet_states;
     }
 
     if (local_view.occ_obstacles_targets) {
@@ -223,6 +252,8 @@ struct LocalView {
         this->occ_obstacles_targets =
             std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles_targets));
       }
+      this->occ_target_frenet_states =
+          local_view.occ_target_frenet_states;
     }
 
     return *this;

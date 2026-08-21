@@ -6,11 +6,14 @@
 #ifndef SAFETY_EAES_ALGORITHM_H
 #define SAFETY_EAES_ALGORITHM_H
 
+#include <memory>
+
 #include "eaes/AES_Context.h"
 #include "eaes/MotionPlanner.h"
 #include "eaes/ObjectsExtract.h"
 #include "eaes/PID_SteerAng_Control.h"
 #include "eaes/Tools.h"
+#include "em_occ_obstacle.pb.h"
 #include "safety_output.pb.h"
 #include "safety_config.pb.h"
 
@@ -24,35 +27,23 @@ class EaesAlgorithm {
 
   void Init(const SafetyConfig& config);
 
+  void Reset();
+
   void Run(bool inhibit_flg, bool fault_flg, 
            HostContext& host, AES_Line_T& lanes, ObjectContext& objects,
            AESStateMemory& state, PlanningOutput& plan_out, AESOutput& output,
            const pnc::SafetyOutput& lon_safety_output,
+           const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
            pnc::SafetyOutput* const safety, float task_period_s);
 
  private:
-  // ========== Target Persistence Manager ==========
-  // When the main target briefly disappears and the driver has steering intent,
-  // continue the target from the previous cycle to avoid control jitter.
-  void TargetSustainManager(bool tgt_high_conf_prev, bool drv_left_prev,
-                            bool drv_right_prev, uint8_t tgt_id,
-                            AES_SceneType tgt_scene, bool steer_complete,
-                            float task_period_s, float max_sustain_time,
-                            uint8_t& processed_id,
-                            AES_SceneType& processed_scene, bool& sustain_flag,
-                            bool& disappear);
-
   // ========== Lane Type Evaluator ==========
   // Determine whether AES evasion is allowed based on lane line type and color
   // (e.g., double solid lines/road shoulder are forbidden).
-  void LaneTypeEvaluator(AES_LineType left_type, AES_LineType right_type,
-                         AES_LineColor left_color, AES_LineColor right_color,
-                         AES_LineType next_left_type, AES_LineType next_right_type,
-                         AES_LineColor next_left_color, AES_LineColor next_right_color, 
-                         float left_A0, float right_A0,
-                         float next_left_A0, float next_right_A0, 
+  void LaneTypeEvaluator(const AES_Line_T& lanes,
                          float box_left_lat, float box_right_lat, float host_width,
-                         bool& left_denied, bool& right_denied, 
+                         float host_speed_mps,
+                         bool& left_denied, bool& right_denied,
                          bool& left_inner_denied, bool& right_inner_denied);
 
   // ========== Target Overlap Evaluator ==========
@@ -164,7 +155,8 @@ class EaesAlgorithm {
   // ========== AEB Deceleration Sufficiency Check ==========
   bool IsAEBDecelSufficient(const AES_ObjElement_T& main_target,
                             float host_speed_mps, float host_front_overhang_m,
-                            float system_response_time, float min_decel_magnitude);
+                            float system_response_time, float min_decel_magnitude,
+                            float& req_ego_decel_out);
 
   // ========== AEB Avoidance Confirmer ==========
   // Confirm whether AEB can avoid collision over 3 consecutive frames
@@ -183,6 +175,7 @@ class EaesAlgorithm {
   void EnableEvaluation(const HostContext& host, const AES_Line_T& lanes,
                         ObjectContext& obj_ctx, AESStateMemory& state,
                         PlanningOutput& plan_out,
+                        const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                         pnc::SafetyOutput* const safety, float task_period_s);
 
   // Path planning: generate evasion paths for left and right directions, select
@@ -222,9 +215,6 @@ class EaesAlgorithm {
   RectCollisionDetector collision_detector_;  // collision detector
 
   bool pid_initialized_ = false;   // whether PID is initialized
-  uint8_t prev_processed_id_ = 0;  // target ID processed in previous cycle
-  AES_SceneType prev_processed_scene_ = AES_SceneType::kUnknown;  // scene type processed in previous cycle
-  float sustain_time_ = 0.0f;  // duration the current target has been sustained
   bool left_big_ = false;  // flag that left-side target lateral deviation is too large (with hysteresis)
   bool right_big_ = false;  // flag that right-side target lateral deviation is too large
   float filtered_curv_ = 0.0f;  // filtered curvature
@@ -243,9 +233,9 @@ class EaesAlgorithm {
 
   // Mode and timing
   AES_Mode aes_inner_mode = AES_Mode::kPassive;  // Current AES mode
-
-  ArbiState arbi_state = ArbiState::kInit;  // Current state of arbitration state machine
-
+  ArbiState arbi_state_n_1 = ArbiState::kInit;  // Current state of arbitration state machine
+  bool AEB_Active_n_1 = false;  // AEB active flag from previous cycle
+  bool AEB_CanAvoid_fromAEB_n_1 = false;  // AEB avoidance capability flag from previous cycle
   float steering_return_value = 0.0f;  // Timer for steering return value
   float steering_return_value_orign = 0.0f;  // Original steering return value
 
@@ -257,9 +247,12 @@ class EaesAlgorithm {
   float init_ego_heading_ = 0.0f;     // 触发时记录的初始绝对航向角
   float ego_heading_diff_ = 0.0f;     // 当前与初始的差值
 
-  float left_line_A0_n1 = 0.0f;    // 上一周期的左车道线A0
-  float right_line_A0_n1 = 0.0f;   // 上一周期的右车道线A0
+  float left_line_A0_n_1 = 0.0f;    // 上一周期的左车道线A0
+  float right_line_A0_n_1 = 0.0f;   // 上一周期的右车道线A0
   bool active_line_change = false;  // 已换道标志位
+  float center_lane_lat_dist_preview_init_ = 0.0f;  // AES转向激活时记录的初始center_lane_lat_dist_preview_偏移量
+  float result_lat_err_n_1 = 0.0f;  // Previous-frame lateral error used to guard monotonicity
+  bool has_result_lat_err_n_1 = false;
 };
 
 }  // namespace safety

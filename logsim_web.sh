@@ -25,6 +25,7 @@
 #   -c              启用 control 模块
 #   -safe           启用 safety + safety_monitor 模块
 #   -d              打开 planning debug 数据发布（simulator.conf）
+#   --gdb           使用 gdb 启动 pavaro（排查崩溃，进入 gdb 后输入 run 开始运行）
 # 网页可视化附加选项：
 #   --reinstall             强制重新解压 middleware.tar.gz / html.zip 到 /middleware
 #   --no-nginx              不管理 nginx（假设已自行启动）
@@ -63,6 +64,7 @@ HTML_ZIP="html.zip"                             # 位于 pnc 根 = /workspace
 MIDDLEWARE_ROOT="/middleware"
 NGINX_CONF="${MIDDLEWARE_ROOT}/nginx/nginx.conf"
 FOXGLOVE_DIR="${MIDDLEWARE_ROOT}/nginx/foxglove"
+DEPLOY_STAMP="${MIDDLEWARE_ROOT}/.deploy_stamp"  # 记录已部署的 html.zip/tar 指纹，用于识别更新
 WEB_PORT=8081                                   # 与 nginx.conf 中 listen 一致
 WS_PORT=8765                                    # lichtblick_bridge 的 WebSocket 端口
 
@@ -87,6 +89,8 @@ REINSTALL_ASSETS=0
 MANAGE_NGINX=1
 STOP_NGINX_ON_EXIT=0
 NGINX_STARTED_BY_US=0
+MW_REDEPLOYED=0            # 本次是否重新解压了 middleware.tar.gz（nginx.conf 可能变→需 reload）
+USE_GDB=0                  # 是否使用 gdb 启动 pavaro
 
 # ========== 通用清理函数（复用 logsim.sh 的思路） ==========
 # 反复起停后残留的 FastDDS 共享内存段会导致下一轮话题重复 / 数据错乱，进程退出后清理。
@@ -179,6 +183,7 @@ while [ $# -gt 0 ]; do
         --ws-port)
             [ -z "$2" ] && { echo "错误：--ws-port 需要指定端口"; exit 1; }
             WS_PORT="$2"; shift 2 ;;
+        --gdb) USE_GDB=1; shift 1 ;;
         -h|--help) usage ;;
         *)
             echo "未知选项: $1"
@@ -202,43 +207,63 @@ rm -rf output/acu-linux-x86_64/debug/pnc/log/* 2>/dev/null
 source output/acu-linux-x86_64/debug/pnc/setup.bash
 
 # ============================================================================
-# A. 准备网页资源（/middleware）—— 首次或 --reinstall 时解压
+# A. 准备网页资源（/middleware）
+#    自动识别 pnc 目录下 html.zip / middleware.tar.gz 是否更新：
+#    每次把压缩包的 md5 与上次部署记录($DEPLOY_STAMP)比对，变了就自动重解压替换。
+#    触发重部署的条件：--reinstall、目标缺失、或压缩包 md5 与记录不一致。
 # ============================================================================
 ensure_web_assets() {
-    local need_install=0
-    if [ $REINSTALL_ASSETS -eq 1 ]; then
-        need_install=1
-    elif [ ! -f "$NGINX_CONF" ] || [ ! -f "$FOXGLOVE_DIR/index.html" ]; then
-        need_install=1
+    # 当前压缩包指纹（用于识别更新）
+    local html_md5="" mw_md5=""
+    [ -f "$HTML_ZIP" ]           && html_md5=$(md5sum "$HTML_ZIP" | awk '{print $1}')
+    [ -f "$MIDDLEWARE_TARBALL" ] && mw_md5=$(md5sum "$MIDDLEWARE_TARBALL" | awk '{print $1}')
+
+    # 上次部署时记录的指纹
+    local prev_html="" prev_mw=""
+    if [ -f "$DEPLOY_STAMP" ]; then
+        prev_html=$(sed -n 's/^html=//p' "$DEPLOY_STAMP")
+        prev_mw=$(sed -n 's/^middleware=//p' "$DEPLOY_STAMP")
     fi
 
-    if [ $need_install -eq 0 ]; then
-        echo "网页资源已就位（$MIDDLEWARE_ROOT），跳过解压。"
+    # 分别判断中间件(nginx) 与 前端(foxglove) 是否需要重新部署
+    local need_mw=0 need_html=0
+    if [ $REINSTALL_ASSETS -eq 1 ]; then need_mw=1; need_html=1; fi
+    [ ! -f "$NGINX_CONF" ]              && need_mw=1
+    [ ! -f "$FOXGLOVE_DIR/index.html" ] && need_html=1
+    [ "$mw_md5"   != "$prev_mw"   ]     && need_mw=1     # middleware.tar.gz 有更新
+    [ "$html_md5" != "$prev_html" ]     && need_html=1   # html.zip 有更新
+
+    if [ $need_mw -eq 0 ] && [ $need_html -eq 0 ]; then
+        echo "网页资源已是最新（与 html.zip / middleware.tar.gz 一致），跳过解压。"
         return 0
-    fi
-
-    echo "准备网页资源到 $MIDDLEWARE_ROOT ..."
-    if [ ! -f "$MIDDLEWARE_TARBALL" ]; then
-        echo "错误：未找到 $SCRIPT_DIR/$MIDDLEWARE_TARBALL，无法部署网页中间件。"
-        exit 1
-    fi
-    if [ ! -f "$HTML_ZIP" ]; then
-        echo "错误：未找到 $SCRIPT_DIR/$HTML_ZIP，无法部署网页前端。"
-        exit 1
     fi
 
     # /middleware 属于容器根、由 root 拥有 → 需要 sudo（developer 已配置 NOPASSWD）
     if ! sudo -n true 2>/dev/null; then
-        echo "错误：需要免密 sudo 才能解压到 $MIDDLEWARE_ROOT，请检查容器 sudo 配置。"
+        echo "错误：需要免密 sudo 才能部署到 $MIDDLEWARE_ROOT，请检查容器 sudo 配置。"
         exit 1
     fi
 
-    echo "  解压 $MIDDLEWARE_TARBALL -> /（生成 $MIDDLEWARE_ROOT）..."
-    sudo tar xzf "$MIDDLEWARE_TARBALL" -C / || { echo "解压 $MIDDLEWARE_TARBALL 失败"; exit 1; }
+    # 中间件（nginx 配置 + 目录结构）
+    if [ $need_mw -eq 1 ]; then
+        [ -f "$MIDDLEWARE_TARBALL" ] || { echo "错误：未找到 $SCRIPT_DIR/$MIDDLEWARE_TARBALL，无法部署网页中间件。"; exit 1; }
+        echo "  解压 $MIDDLEWARE_TARBALL -> /（生成 $MIDDLEWARE_ROOT）..."
+        sudo tar xzf "$MIDDLEWARE_TARBALL" -C / || { echo "解压 $MIDDLEWARE_TARBALL 失败"; exit 1; }
+        MW_REDEPLOYED=1
+    fi
 
-    echo "  解压 $HTML_ZIP -> $FOXGLOVE_DIR ..."
-    sudo mkdir -p "$FOXGLOVE_DIR"
-    sudo unzip -o -q "$HTML_ZIP" -d "$FOXGLOVE_DIR" || { echo "解压 $HTML_ZIP 失败"; exit 1; }
+    # 前端（foxglove）：先清空再解压，保证与 html.zip 完全一致、不残留旧 chunk
+    if [ $need_html -eq 1 ]; then
+        [ -f "$HTML_ZIP" ] || { echo "错误：未找到 $SCRIPT_DIR/$HTML_ZIP，无法部署网页前端。"; exit 1; }
+        if [ -n "$prev_html" ] && [ "$html_md5" != "$prev_html" ]; then
+            echo "  检测到 html.zip 已更新 → 清空并重新解压 -> $FOXGLOVE_DIR ..."
+        else
+            echo "  解压 $HTML_ZIP -> $FOXGLOVE_DIR ..."
+        fi
+        sudo rm -rf "$FOXGLOVE_DIR"
+        sudo mkdir -p "$FOXGLOVE_DIR"
+        sudo unzip -o -q "$HTML_ZIP" -d "$FOXGLOVE_DIR" || { echo "解压 $HTML_ZIP 失败"; exit 1; }
+    fi
 
     # nginx 需要读写 temp/log 目录
     sudo mkdir -p "$MIDDLEWARE_ROOT/nginx/log" \
@@ -249,10 +274,13 @@ ensure_web_assets() {
                   "$MIDDLEWARE_ROOT/nginx/temp/scgi" 2>/dev/null
 
     if [ ! -f "$FOXGLOVE_DIR/index.html" ] || [ ! -f "$NGINX_CONF" ]; then
-        echo "错误：解压后仍缺少 $NGINX_CONF 或 $FOXGLOVE_DIR/index.html"
+        echo "错误：部署后仍缺少 $NGINX_CONF 或 $FOXGLOVE_DIR/index.html"
         exit 1
     fi
-    echo "网页资源部署完成。"
+
+    # 记录本次部署指纹，供下次比对（写在容器根，需 sudo）
+    printf 'html=%s\nmiddleware=%s\n' "$html_md5" "$mw_md5" | sudo tee "$DEPLOY_STAMP" >/dev/null
+    echo "网页资源部署完成。（若网页已打开，刷新一下即可看到新前端）"
 }
 
 # ============================================================================
@@ -267,8 +295,10 @@ ensure_nginx() {
     # 已在用相同配置运行？
     if pgrep -f "nginx.*$NGINX_CONF" >/dev/null 2>&1; then
         echo "nginx 已在运行（配置 $NGINX_CONF）。"
-        if [ $REINSTALL_ASSETS -eq 1 ]; then
-            echo "  资源已重新部署，reload nginx ..."
+        # 前端(foxglove)内容更新无需 reload（nginx 每请求从磁盘读且禁缓存，刷新页面即可）；
+        # 仅当 nginx.conf 可能变化（重新解压了 middleware.tar.gz）时才 reload。
+        if [ $MW_REDEPLOYED -eq 1 ]; then
+            echo "  nginx 配置可能已更新，reload nginx ..."
             sudo nginx -c "$NGINX_CONF" -s reload 2>/dev/null
         fi
         return 0
@@ -473,6 +503,12 @@ echo "-------------------------------------------------------------------"
 echo "  交互菜单可正常使用 (i/f/b/r/l/o/q)。"
 echo "  若按 q 后卡住无响应，按 Ctrl+C 即可强制停止并自动清理/还原配置。"
 echo "==================================================================="
+if [ $USE_GDB -eq 1 ]; then
+    EXEC_CMD="gdb -ex 'handle SIGPIPE nostop noprint pass' -ex run --args ./output/acu-linux-x86_64/debug/pnc/bin/pavaro -c dag/test_planning.dag"
+    echo "=== GDB 调试模式 ==="
+    echo "提示：gdb 启动后会自动忽略 SIGPIPE 并 run，崩溃后输入 bt full 查看堆栈。"
+fi
+
 echo "启动 pavaro: $EXEC_CMD"
 
 # 用「后台任务 + wait」启动，确保 SIGINT 能被 trap 立即响应（pavaro 死锁时也能 Ctrl+C 退出）。
