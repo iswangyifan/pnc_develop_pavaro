@@ -95,6 +95,10 @@ std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta,
 std::vector<PolyPoint> BuildBoxCorners(double cx, double cy, double theta,
                                        double half_len, double half_wid);
 
+// Place a body-frame outline at pose (cx, cy, theta). Winding is preserved.
+std::vector<PolyPoint> PlaceOutline(const std::vector<PolyPoint>& local,
+                                    double cx, double cy, double theta);
+
 // Minkowski sum of two convex polygons via edge-angle merge, O(|A| + |B|).
 // Inputs may be either winding (re-ordered to CCW internally). Collinear edges
 // are merged. Returns a Finalize()'d ConvexCollisionPoly.
