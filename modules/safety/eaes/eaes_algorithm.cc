@@ -1632,12 +1632,12 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
 
     float result_lat_err = desired_lat - center_lane_lat_dist_preview_;
     if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
-      if (has_result_lat_err_n_1 && result_lat_err > result_lat_err_n_1) {
+      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 0.5f) {
         result_lat_err = result_lat_err_n_1;
       }
       result_lat_err = std::max(result_lat_err, 0.0f);
     } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
-      if (has_result_lat_err_n_1 && result_lat_err < result_lat_err_n_1) {
+      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 0.5f) {
         result_lat_err = result_lat_err_n_1;
       }
       result_lat_err = std::min(result_lat_err, 0.0f);
@@ -1653,6 +1653,7 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
   } else {
     output.steering_angle_deg = 0.0f;
     pid_controller_.Reset();
+    has_result_lat_err_n_1 = false;
   }
 
   output.steering_valid = state.bsa_steering_active_n_1;
@@ -1696,7 +1697,8 @@ void EaesAlgorithm::BrakeSteerArbitration(
     AINFO << "eAES Arbitration: aeb_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
           << " , aeb_current_distance= " << static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance())
           << " , aes_inner_aeb_req_decel= " << aes_inner_aeb_req_decel
-          << " , AEB_CanAvoid_fromAEB= " << AEB_CanAvoid_fromAEB_n_1
+          << " , AEB_CanAvoid_fromAEB_n_1= " << AEB_CanAvoid_fromAEB_n_1
+          << " , AEB_CanAvoid_fromAEB= " << AEB_CanAvoid_fromAEB
           << " , AEB_CanAvoid_fromAES= " << AEB_CanAvoid_fromAES
           << " , AEB_CanAvoid= " << AEB_CanAvoid;
   }
