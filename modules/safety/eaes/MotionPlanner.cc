@@ -527,13 +527,13 @@ void MotionPlanner::Plan(
         break;
       }
     } else if (direction_idx == 3) { 
-        end_state_lat_offset = -lane_marker.A0 + lat_bias + 2.5f;
+        end_state_lat_offset = -lane_marker.A0 + lat_bias + 0.5f;
       if (end_state_lat_offset  + lane_marker.A0 > latdistlimit) {
       ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
         break;
       }
     } else if (direction_idx == 4) { 
-        end_state_lat_offset = -lane_marker.A0 - lat_bias - 2.5f;
+        end_state_lat_offset = -lane_marker.A0 - lat_bias - 0.5f;
       if (end_state_lat_offset  + lane_marker.A0 < latdistlimit) {
       ADEBUG << "eAES Planner: end_state_lat_offset=" << end_state_lat_offset + lane_marker.A0;
         break;
@@ -567,45 +567,46 @@ void MotionPlanner::Plan(
               max_lat_accel);
     ADEBUG << "eAES Planner: transition_time=" << transition_time;
     if (transition_time <= 0.0f) continue;
-    if (transition_time >= target_info.TTC + 0.2f) break;
+    base_ttc = static_cast<float>(config_.kaes_ttc_ratio()) * transition_time;
+    if (base_ttc >= target_info.TTC) break;
     // ---------- Threat assessment stage ----------
-    bool threat_fail = true;  // Whether any target is judged dangerous and cannot extend
-    bool threat_extend = true;  // Whether all dangerous targets allow extending lateral bias
-    for (uint8_t idx = 0; idx < objects_num; ++idx) {
-      if (objects_info[idx].ID != 0 && objects_info[idx].ID != target_info.ID) {
-        ThreatAssessment(objects_info[idx], host_speed_mps, host_length,
-                         host_width, end_state_lat_offset + lane_marker.A0,
-                         transition_time);
-        uint8_t fail = objects_info[idx].TaFailCheck;
-        // 0：无威胁（安全）
-        // 1：前方静止目标（大型/宽体）
-        // 2：前方静止目标（小型/窄体）
-        // 3：对向来车（Oncoming）
-        // 4：后方快速接近 或 快速减速（紧急追尾风险）
-        // 5：纵向与自车重叠（侧方盲区 / 并排）
-        // 6：前方目标相对速度过快
-        // 7：前方目标在转向距离内，目标减速不足（大型/宽体）
-        // 8：前方目标在转向距离内，需本车全力制动（大型/宽体）
-        // 9：前方目标在转向距离内，需本车全力制动（小型/窄体）
-        // 10：前方目标超出转向距离，制动后仍可能碰撞
-        // 11：Cut-In 尾部入侵 或 前方窄目标避让失败
-        // 12：后方静止目标入侵尾部缓冲区
+    // bool threat_fail = true;  // Whether any target is judged dangerous and cannot extend
+    // bool threat_extend = true;  // Whether all dangerous targets allow extending lateral bias
+    // for (uint8_t idx = 0; idx < objects_num; ++idx) {
+    //   if (objects_info[idx].ID != 0 && objects_info[idx].ID != target_info.ID) {
+    //     ThreatAssessment(objects_info[idx], host_speed_mps, host_length,
+    //                      host_width, end_state_lat_offset + lane_marker.A0,
+    //                      transition_time);
+    //     uint8_t fail = objects_info[idx].TaFailCheck;
+    //     // 0：无威胁（安全）
+    //     // 1：前方静止目标（大型/宽体）
+    //     // 2：前方静止目标（小型/窄体）
+    //     // 3：对向来车（Oncoming）
+    //     // 4：后方快速接近 或 快速减速（紧急追尾风险）
+    //     // 5：纵向与自车重叠（侧方盲区 / 并排）
+    //     // 6：前方目标相对速度过快
+    //     // 7：前方目标在转向距离内，目标减速不足（大型/宽体）
+    //     // 8：前方目标在转向距离内，需本车全力制动（大型/宽体）
+    //     // 9：前方目标在转向距离内，需本车全力制动（小型/窄体）
+    //     // 10：前方目标超出转向距离，制动后仍可能碰撞
+    //     // 11：Cut-In 尾部入侵 或 前方窄目标避让失败
+    //     // 12：后方静止目标入侵尾部缓冲区
 
-        ADEBUG << "eAES Planner: Obj_idx=" << idx
-               << " , TaFailCheck=" << fail;
-        if (fail == 0) continue;
-        if (!(fail == 2 || fail == 4 || fail == 9 || fail == 10 || fail == 11 || fail == 12)) {
-          threat_extend = false;  // Dangerous and cannot extend
-          threat_fail = false;
-        } else {
-          threat_fail = false;  // Dangerous but can extend
-        }
-      }
-    }
-    ADEBUG << "eAES Planner: threat_fail=" << threat_fail
-           << " , threat_extend=" << threat_extend;
-    if (!threat_fail && !threat_extend) break;  // Cannot continue increasing bias
-    if (!threat_fail && threat_extend) continue;  // Current bias not usable, try larger bias
+    //     ADEBUG << "eAES Planner: Obj_idx=" << idx
+    //            << " , TaFailCheck=" << fail;
+    //     if (fail == 0) continue;
+    //     if (!(fail == 2 || fail == 4 || fail == 9 || fail == 10 || fail == 11 || fail == 12)) {
+    //       threat_extend = false;  // Dangerous and cannot extend
+    //       threat_fail = false;
+    //     } else {
+    //       threat_fail = false;  // Dangerous but can extend
+    //     }
+    //   }
+    // }
+    // ADEBUG << "eAES Planner: threat_fail=" << threat_fail
+    //        << " , threat_extend=" << threat_extend;
+    // if (!threat_fail && !threat_extend) break;  // Cannot continue increasing bias
+    // if (!threat_fail && threat_extend) continue;  // Current bias not usable, try larger bias
 
     //---------- Calculate quintic polynomial coefficients ----------
     float l0 = -lane_marker.A0;
@@ -632,7 +633,6 @@ void MotionPlanner::Plan(
                    math_utils_.SafeDivision(3.0f * dl0, T4, 0.0f) -
                    math_utils_.SafeDivision(ddl0, 2.0f * T3, 0.0f);
 
-    base_ttc = static_cast<float>(config_.kaes_ttc_ratio()) * transition_time;
     float cv_time =
         (target_info.TTC >= base_ttc) ? (target_info.TTC - base_ttc) : 0.0f;
     // ADEBUG << "eAES Planner: cv_time=" << cv_time;
