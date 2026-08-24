@@ -128,9 +128,12 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
     math_utils_.LowPassFilter(angle_LateralAccel_limited, last_filtered_angle_deg_,
                               static_cast<float>(config_.kaes_output_filter_tau_s()), task_period_s);
   }
-  float limited_angle = 
+  float limited_angle = last_filtered_angle_deg_;
+  if (config_.kaes_enable_max_steer_angle()){
+  limited_angle = 
       std::max(-static_cast<float>(config_.kaes_max_steer_angle_deg()),
       std::min(last_filtered_angle_deg_, static_cast<float>(config_.kaes_max_steer_angle_deg())));
+  }
   AINFO << "eAES MotionControl: PID Constrained: raw=" << raw_steer_angle
         << ", SpeedBased_limited=" << angle_SpeedBased_limited
         << ", SteerRate_limited=" << angle_SteerRate_limited
@@ -181,7 +184,7 @@ float PIDSteerControl::ApplySpeedBasedLimit(float desired_angle,
   std::vector<float> y_float(y_vals.begin(), y_vals.end());
   int table_size = static_cast<int>(x_float.size());
   float max_angle = math_utils_.LinearInterpolation(speed_kph, x_float.data(), y_float.data(), table_size);
-  if (max_angle <= 0.0f) max_angle = static_cast<float>(config_.kaes_max_steer_angle_deg());  // fallback
+  if (max_angle <= 0.0f) max_angle = 250.0f;  // fallback
   return std::max(-max_angle, std::min(desired_angle, max_angle));
 }
 
