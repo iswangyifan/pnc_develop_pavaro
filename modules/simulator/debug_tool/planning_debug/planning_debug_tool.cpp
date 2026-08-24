@@ -5,6 +5,9 @@
 
 #include "planning_debug_tool.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <Eigen/Core> 
 #include "planning/common/alarm.h"
 #include "simulator/common/color_bar.h"
@@ -27,6 +30,19 @@ namespace planning {
 namespace plt = matplotlibcpp;
 
 namespace {
+constexpr char kPathBoundCartesianChartTitle[] = "x-y";
+constexpr char kPathBoundCenterLineLabel[] = "center line";
+constexpr char kPathBoundLaneLowerLabel[] = "lane bound";
+constexpr char kPathBoundObstacleLowerLabel[] = "obstacle bound";
+constexpr int kMaxPathBoundVisualizationPointCount = 50;
+constexpr double kPathBoundLaneLineWidth = 0.2;
+constexpr double kPathBoundObstacleLineWidth = 0.35;
+constexpr double kPathBoundReferenceAnchorDiameter = 0.18;
+constexpr double kPathBoundLaneHeight = 0.15;
+constexpr double kPathBoundObstacleHeight = 0.10;
+constexpr double kPathBoundReferenceAnchorHeight = 0.25;
+constexpr double kPathBoundTimestampRollbackTolerance = 1e-3;
+
   inline builtin_interfaces::msg::Time get_stamp() {
     uint64_t stamp = apollo::os::computing::time::NowUs();
     int64_t nanoseconds = (static_cast<int64_t>(stamp * 1000ull));  // Convert from us to ns
@@ -83,6 +99,10 @@ bool DebugTool::Init(const std::string& mode) {
     planning_debug_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
             "/debug_tool/viz/planning_debug");
+
+    path_bound_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/path_bound");
 
     origin_planning_debug_marker_pub_ =
         _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
@@ -914,6 +934,8 @@ void DebugTool::ClearTimeOutTopicShow() {
      << ", diff time: " << now - last_planning_timestamp_.load(std::memory_order_relaxed);
     MLOG(DEBUG_TOOL, WARNING) << oss.str();
     planning_debug_marker_pub_->Publish(marker_array);
+    path_bound_marker_pub_->Publish(marker_array);
+    last_path_bound_timestamp_.store(0.0, std::memory_order_relaxed);
   }
 
   if (now - last_reference_lines_timestamp_.load(std::memory_order_relaxed) > 0.5) {
@@ -2558,6 +2580,7 @@ void DebugTool::PlanningTrajCallback(
   }
   // publish planning traj debug info
   PublishPlanningDebugInfo();
+  PublishPathBoundDebugInfo();
   // publish planning
   PublishPlanningOverlayText();
 
@@ -3017,6 +3040,291 @@ void DebugTool::MarkerTimerCallback() {
     ClearTimeOutTopicShow();
   }
   
+}
+
+void DebugTool::PublishPathBoundDebugInfo() {
+  const auto publish_clear_markers = [this]() {
+    auto marker_array =
+        std::make_shared<visualization_msgs::msg::MarkerArray>();
+    visualization_msgs::msg::Marker* clear_marker =
+        marker_array->add_markers();
+    clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+    path_bound_marker_pub_->Publish(marker_array);
+    last_path_bound_timestamp_.store(0.0, std::memory_order_relaxed);
+  };
+
+  if (!planning_traj_ || planning_traj_->debug().charts_size() == 0) {
+    publish_clear_markers();
+    return;
+  }
+
+  const auto* x_y_chart = &planning_traj_->debug().charts(0);
+  bool has_x_y_chart = false;
+  for (const auto& chart : planning_traj_->debug().charts()) {
+    if (chart.title() != kPathBoundCartesianChartTitle) {
+      continue;
+    }
+    if (has_x_y_chart) {
+      publish_clear_markers();
+      return;
+    }
+    x_y_chart = &chart;
+    has_x_y_chart = true;
+  }
+  if (!has_x_y_chart || x_y_chart->lines_size() == 0) {
+    publish_clear_markers();
+    return;
+  }
+
+  int center_line_index = -1;
+  int lane_lower_line_index = -1;
+  int obstacle_lower_line_index = -1;
+  bool center_line_ambiguous = false;
+  for (int i = 0; i < x_y_chart->lines_size(); ++i) {
+    const auto& line = x_y_chart->lines(i);
+    if (line.label() == kPathBoundCenterLineLabel) {
+      if (center_line_index >= 0 || center_line_ambiguous) {
+        center_line_index = -1;
+        center_line_ambiguous = true;
+      } else {
+        center_line_index = i;
+      }
+    } else if (line.label() == kPathBoundLaneLowerLabel) {
+      if (lane_lower_line_index >= 0) {
+        publish_clear_markers();
+        return;
+      }
+      lane_lower_line_index = i;
+    } else if (line.label() == kPathBoundObstacleLowerLabel) {
+      if (obstacle_lower_line_index >= 0) {
+        publish_clear_markers();
+        return;
+      }
+      obstacle_lower_line_index = i;
+    }
+  }
+  if (center_line_ambiguous) {
+    AWARN << "Ambiguous x-y reference center lines; skip reference anchors.";
+  }
+  if (lane_lower_line_index < 0 || obstacle_lower_line_index < 0 ||
+      lane_lower_line_index + 1 >= x_y_chart->lines_size() ||
+      obstacle_lower_line_index + 1 >= x_y_chart->lines_size()) {
+    publish_clear_markers();
+    return;
+  }
+
+  const int lane_upper_line_index = lane_lower_line_index + 1;
+  const int obstacle_upper_line_index = obstacle_lower_line_index + 1;
+  const auto& lane_lower_line = x_y_chart->lines(lane_lower_line_index);
+  const auto& lane_upper_line = x_y_chart->lines(lane_upper_line_index);
+  const auto& obstacle_lower_line =
+      x_y_chart->lines(obstacle_lower_line_index);
+  const auto& obstacle_upper_line =
+      x_y_chart->lines(obstacle_upper_line_index);
+  const int point_count = lane_lower_line.point_size();
+  if (point_count < 2 ||
+      lane_upper_line.point_size() != point_count ||
+      obstacle_lower_line.point_size() != point_count ||
+      obstacle_upper_line.point_size() != point_count) {
+    AWARN << "Invalid x-y path bound point counts.";
+    publish_clear_markers();
+    return;
+  }
+
+  const int visualized_point_count = std::min(
+      point_count, kMaxPathBoundVisualizationPointCount);
+  int reference_anchor_point_count = 0;
+  if (center_line_index >= 0) {
+    reference_anchor_point_count =
+        std::min(x_y_chart->lines(center_line_index).point_size(),
+                 visualized_point_count);
+    if (reference_anchor_point_count == 0) {
+      AWARN << "Empty x-y reference center line; skip reference anchors.";
+      center_line_index = -1;
+    }
+  } else if (!center_line_ambiguous) {
+    AWARN << "Missing x-y reference center line; skip reference anchors.";
+  }
+
+  if (planning_traj_->path_point_size() == 0) {
+    AWARN << "Missing planning path point for path bound visualization.";
+    publish_clear_markers();
+    return;
+  }
+  const auto& ego_path_point = planning_traj_->path_point(0);
+  if (!std::isfinite(ego_path_point.x()) ||
+      !std::isfinite(ego_path_point.y()) ||
+      !std::isfinite(ego_path_point.theta())) {
+    AWARN << "Invalid planning path point for path bound visualization.";
+    publish_clear_markers();
+    return;
+  }
+  const double ego_x = ego_path_point.x();
+  const double ego_y = ego_path_point.y();
+  const double cos_ego_theta = std::cos(ego_path_point.theta());
+  const double sin_ego_theta = std::sin(ego_path_point.theta());
+
+  const double planning_timestamp =
+      planning_traj_->common_header().timestamp_sec();
+  if (!std::isfinite(planning_timestamp) || planning_timestamp <= 0.0) {
+    AWARN << "Invalid planning timestamp for path bound visualization.";
+    publish_clear_markers();
+    return;
+  }
+
+  const double last_path_bound_timestamp =
+      last_path_bound_timestamp_.load(std::memory_order_relaxed);
+  const bool is_new_playback_cycle =
+      last_path_bound_timestamp <= 0.0 ||
+      planning_timestamp + kPathBoundTimestampRollbackTolerance <
+          last_path_bound_timestamp;
+  if (is_new_playback_cycle) {
+    publish_clear_markers();
+  }
+  last_path_bound_timestamp_.store(
+      planning_timestamp, std::memory_order_relaxed);
+
+  const double stamp_sec = std::floor(planning_timestamp);
+  const int32_t marker_stamp_sec = static_cast<int32_t>(stamp_sec);
+  const uint32_t marker_stamp_nanosec = static_cast<uint32_t>(std::min(
+      999999999.0,
+      std::max(0.0, (planning_timestamp - stamp_sec) * 1e9)));
+
+  const auto initialize_marker =
+      [this, marker_stamp_sec, marker_stamp_nanosec](
+          visualization_msgs::msg::Marker* const marker,
+          const std::string& marker_namespace, const int marker_id,
+          const int marker_type, const double r, const double g,
+          const double b, const double marker_size, const int reserve_count) {
+    marker->mutable_header()->set_frame_id(
+        FLAGS_use_utm_coordinate ? "local" : "vehicle");
+    if (!FLAGS_use_utm_coordinate) {
+      marker->mutable_header()->mutable_stamp()->set_sec(marker_stamp_sec);
+      marker->mutable_header()->mutable_stamp()->set_nanosec(
+          marker_stamp_nanosec);
+    }
+    marker->set_ns(marker_namespace);
+    marker->set_id(marker_id);
+    marker->set_type(marker_type);
+    marker->set_action(visualization_msgs::msg::Marker::ADD);
+    marker->mutable_pose()->mutable_orientation()->set_w(1.0);
+    marker->mutable_scale()->set_x(marker_size);
+    if (marker_type == visualization_msgs::msg::Marker::SPHERE_LIST) {
+      marker->mutable_scale()->set_y(marker_size);
+      marker->mutable_scale()->set_z(marker_size);
+    }
+    marker->mutable_color()->set_r(r);
+    marker->mutable_color()->set_g(g);
+    marker->mutable_color()->set_b(b);
+    marker->mutable_color()->set_a(1.0);
+    marker->mutable_points()->Reserve(reserve_count);
+  };
+
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+  auto* markers = marker_array->mutable_markers();
+  markers->Reserve(5);
+  constexpr int kLaneLeftMarkerIndex = 0;
+  constexpr int kLaneRightMarkerIndex = 1;
+  constexpr int kObstacleLeftMarkerIndex = 2;
+  constexpr int kObstacleRightMarkerIndex = 3;
+  constexpr int kReferenceAnchorMarkerIndex = 4;
+  marker_array->add_markers();
+  marker_array->add_markers();
+  marker_array->add_markers();
+  marker_array->add_markers();
+  marker_array->add_markers();
+
+  // The current x-y chart writes lower/right first, then upper/left.
+  auto* lane_left_marker =
+      marker_array->mutable_markers(kLaneLeftMarkerIndex);
+  initialize_marker(
+      lane_left_marker, "path_bound_lane_left", 1,
+      visualization_msgs::msg::Marker::LINE_STRIP, 0.0, 0.60, 1.0,
+      kPathBoundLaneLineWidth, visualized_point_count);
+  auto* lane_right_marker =
+      marker_array->mutable_markers(kLaneRightMarkerIndex);
+  initialize_marker(
+      lane_right_marker, "path_bound_lane_right", 2,
+      visualization_msgs::msg::Marker::LINE_STRIP, 0.0, 0.60, 1.0,
+      kPathBoundLaneLineWidth, visualized_point_count);
+  auto* obstacle_left_marker =
+      marker_array->mutable_markers(kObstacleLeftMarkerIndex);
+  initialize_marker(
+      obstacle_left_marker, "path_bound_obstacle_left", 3,
+      visualization_msgs::msg::Marker::LINE_STRIP, 1.0, 0.0, 0.0,
+      kPathBoundObstacleLineWidth, visualized_point_count);
+  auto* obstacle_right_marker =
+      marker_array->mutable_markers(kObstacleRightMarkerIndex);
+  initialize_marker(
+      obstacle_right_marker, "path_bound_obstacle_right", 4,
+      visualization_msgs::msg::Marker::LINE_STRIP, 1.0, 0.0, 0.0,
+      kPathBoundObstacleLineWidth, visualized_point_count);
+
+  auto* reference_anchor_marker =
+      marker_array->mutable_markers(kReferenceAnchorMarkerIndex);
+  initialize_marker(
+      reference_anchor_marker, "path_bound_reference_anchor", 5,
+      visualization_msgs::msg::Marker::SPHERE_LIST, 1.0, 0.0, 1.0,
+      kPathBoundReferenceAnchorDiameter, reference_anchor_point_count);
+  bool reference_anchor_active = center_line_index >= 0;
+  if (!reference_anchor_active) {
+    reference_anchor_marker->set_action(
+        visualization_msgs::msg::Marker::DELETE);
+  }
+
+  const auto append_transformed_point =
+      [this, ego_x, ego_y, cos_ego_theta, sin_ego_theta](
+          const auto& point, const double marker_height,
+          visualization_msgs::msg::Marker* const marker) {
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+      return false;
+    }
+    geometry_msgs::msg::Point* marker_point = marker->add_points();
+    if (FLAGS_use_utm_coordinate) {
+      marker_point->set_x(point.x() - x_1_);
+      marker_point->set_y(point.y() - y_1_);
+    } else {
+      const double dx = point.x() - ego_x;
+      const double dy = point.y() - ego_y;
+      marker_point->set_x(cos_ego_theta * dx + sin_ego_theta * dy);
+      marker_point->set_y(-sin_ego_theta * dx + cos_ego_theta * dy);
+    }
+    marker_point->set_z(marker_height);
+    return true;
+  };
+
+  for (int i = 0; i < visualized_point_count; ++i) {
+    const bool valid_bounds =
+        append_transformed_point(lane_upper_line.point(i),
+                                 kPathBoundLaneHeight, lane_left_marker) &&
+        append_transformed_point(lane_lower_line.point(i),
+                                 kPathBoundLaneHeight, lane_right_marker) &&
+        append_transformed_point(obstacle_upper_line.point(i),
+                                 kPathBoundObstacleHeight,
+                                 obstacle_left_marker) &&
+        append_transformed_point(obstacle_lower_line.point(i),
+                                 kPathBoundObstacleHeight,
+                                 obstacle_right_marker);
+    if (!valid_bounds) {
+      AWARN << "Invalid x-y path bound point.";
+      publish_clear_markers();
+      return;
+    }
+    if (reference_anchor_active &&
+        i < reference_anchor_point_count &&
+        !append_transformed_point(
+            x_y_chart->lines(center_line_index).point(i),
+                                  kPathBoundReferenceAnchorHeight,
+                                  reference_anchor_marker)) {
+      AWARN << "Invalid x-y reference center line point; skip path bound "
+               "reference anchors.";
+      reference_anchor_marker->clear_points();
+      reference_anchor_marker->set_action(
+          visualization_msgs::msg::Marker::DELETE);
+      reference_anchor_active = false;
+    }
+  }
+  path_bound_marker_pub_->Publish(marker_array);
 }
 
 void DebugTool::PublishPlanningDebugInfo() {
