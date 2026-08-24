@@ -74,6 +74,7 @@ bool Safety::Process(const LocalView& local_view,
   if (!IsHNPStatusReady() && !eAES_active_flg) {
     AINFO << "HNP status not ready !";
     eaes_.Reset();
+    lon_safety_.Reset();
     safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
     return true;
   }
@@ -130,7 +131,9 @@ bool Safety::Process(const LocalView& local_view,
   // 4. Enhanced Automatic Emergency Steering
   if (FLAGS_enable_eaes_safety) {
     status = eaes_.Process(local_view_, lon_safety_output, &eaes_output);
-    eAES_active_flg = (eaes_output.has_emergency_steering_required()) || (eaes_output.has_emergency_brake_required());
+    eAES_active_flg = (eaes_output.emergency_steering_required()) || (eaes_output.emergency_brake_required());
+    AINFO << "eAES_active_flg: " << eaes_output.emergency_steering_required()
+          << ", " << eaes_output.emergency_brake_required();
     if (status) {
       AINFO << "eAES success ";
     } else {
