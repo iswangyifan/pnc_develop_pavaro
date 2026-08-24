@@ -18,9 +18,21 @@
 #include "occpnc_detection.pb.h"
 #include "safety_config.pb.h"
 #include "safety_output.pb.h"
+#include "planning.pb.h"
 
 namespace deepway {
 namespace safety {
+
+// Evalute ADC collision
+struct PlannerTrajectoryRisk {
+  bool collision_detected = false;          
+  double min_ttc_sec = 999.0;               
+  double collision_x = 0.0;                 
+  double collision_y = 0.0;                 
+  CollisionSide collision_side = CollisionSide::kNone; 
+  int collision_polygon_index = -1;         
+};
+
 
 class LocpController {
  public:
@@ -163,6 +175,11 @@ class LocpController {
       double ego_speed_mps, double ego_accel_mpss,
       double target_x_m, double target_vx_mps, double target_ax_mpss,
       double ego_front_offset_m);
+  
+  PlannerTrajectoryRisk EvaluatePlannerTrajectoryAgainstTarget(
+      const planning::ADCTrajectory* adc_trajectory,
+      int target_obs_id,
+      double max_horizon_sec = 3.0);
 
   SafetyConfig config_;
   LocalView local_view_;
@@ -324,6 +341,9 @@ class LocpController {
   bool steering_overlay_initialized_ = false;
   double steering_overlay_initial_value_deg_ = 0.0;
   double max_frame_delta_deg_ = 100.0;
+
+  double planner_collision_ttc_threshold_sec_ = 1.8;
+  double planner_collision_horizon_sec_ = 3.0;
 
   // Lookup table for desired lateral offset vs speed.
   LookupTable1D desired_d_lut_;
