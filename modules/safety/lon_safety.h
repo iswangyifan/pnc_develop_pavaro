@@ -99,6 +99,21 @@ class LonSafety {
   // FCW minimum warning duration
   bool od_fcw_warning_latch_ = false;
   double od_fcw_warning_start_time_ = 0.0;
+
+ public:
+  void Reset() {
+    od_aeb_brake_latch_ = false;
+    od_aeb_brake_start_time_ = 0.0;
+    od_fcw_warning_latch_ = false;
+    od_fcw_warning_start_time_ = 0.0;
+    aeb_brake_stop_allow_ = 0;
+    occ_brake_latch_ = false;
+    occ_warning_latch_ = false;
+    brake_time_ = 0;
+    warning_time_ = 0;
+    occ_warning_seq_ = 0;
+    occ_control_seq_ = 0;
+  }
 };
 
 }  // namespace safety
