@@ -32,12 +32,13 @@ message Chassis {
 }
 
 message BrakeInfo {
+  // ChassisInfo.proto中的EBPType和BrakeInfo.proto中的BrakeInfoTYpe和底盘给出的实际EPB状态是反的
+  // 这里给出的信号值是对的，和底盘给出的实际EPB状态一致
   enum EpbStatus {
-    EPB_UNKNOWN = 0;
-    RELEASE = 1;
-    APPLY = 2;
-    APPLYING = 3;
-    RELEASING = 4;
+    PROPORTIONAL_BRAKING = 0;
+    APPLIED = 1;
+    RELEASED = 2;
+    ERROR = 3;
   };
 
   optional Header header = 1;
