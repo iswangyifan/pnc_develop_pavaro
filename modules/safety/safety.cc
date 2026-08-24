@@ -74,6 +74,7 @@ bool Safety::Process(const LocalView& local_view,
   if (!IsHNPStatusReady() && !eAES_active_flg) {
     AINFO << "HNP status not ready !";
     eaes_.Reset();
+    lon_safety_.Reset();
     safety->set_risk_level(pnc::SafetyOutput::NO_RISK);
     return true;
   }
