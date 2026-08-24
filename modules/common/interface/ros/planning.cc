@@ -16,6 +16,7 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   msg_ptr->mutable_estop()->set_reason(proto.estop().reason());
   msg_ptr->set_is_replan(proto.is_replan());
   msg_ptr->set_replan_reason(proto.replan_reason());
+  msg_ptr->set_min_stop_distance(proto.min_stop_distance());
   msg_ptr->set_pull_over_hold_req(proto.pull_over_hold_req());
   msg_ptr->set_hnp_exit_req(proto.hnp_exit_req());
   msg_ptr->set_reach_destination_stop(proto.reach_destination_stop());
@@ -562,6 +563,7 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
   proto->mutable_estop()->set_reason(msg_ptr->estop().reason());
   proto->set_is_replan(msg_ptr->is_replan());
   proto->set_replan_reason(msg_ptr->replan_reason());
+  proto->set_min_stop_distance(msg_ptr->min_stop_distance());
   proto->set_pull_over_hold_req(msg_ptr->pull_over_hold_req());
   proto->set_hnp_exit_req(msg_ptr->hnp_exit_req());
   proto->set_reach_destination_stop(msg_ptr->reach_destination_stop());

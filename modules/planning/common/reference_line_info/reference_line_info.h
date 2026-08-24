@@ -133,6 +133,11 @@ class ReferenceLineInfo {
   pnc::LatencyStats* mutable_latency_stats() { return &latency_stats_; }
   const pnc::LatencyStats& latency_stats() const { return latency_stats_; }
 
+  double min_stop_distance() const { return min_stop_distance_; }
+  void set_min_stop_distance(const double distance) {
+    min_stop_distance_ = distance;
+  }
+
  private:
   pnc::LineSegments SampleLineSegments();
   bool IsTrajectoryOverlap(
@@ -169,6 +174,7 @@ class ReferenceLineInfo {
   ADCTrajectory::TrajectoryType trajectory_type_;
 
   pnc::LatencyStats latency_stats_;
+  double min_stop_distance_ = -1.0;
 
   std::shared_ptr<PlanningInternal> internal_;
 };

@@ -84,4 +84,6 @@ message ADCTrajectory {
   optional StitcherInfo stitcher_info = 30;
 
   optional string follow_vehicle_id = 31;
+
+  optional double min_stop_distance = 32;
 }
