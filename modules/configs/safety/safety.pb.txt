@@ -70,7 +70,7 @@ locp_trajectory_duration_speed_bp: [20.0, 40.0, 60.0, 80.0, 100.0, 120.0]
 locp_trajectory_duration_value: [2.5, 2.5, 2.2, 2.2, 2.2, 2.1]
 locp_desired_d_speed_bp: [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
 locp_desired_d_value: [0.45, 0.38, 0.28, 0.27, 0.25, 0.23, 0.21, 0.20]
-locp_main_steering_overlay_ramp_in_sec: 4
+locp_main_steering_overlay_ramp_in_sec: 4.0
 locp_hard_boundary_critical_clearance_m: 0.15
 locp_hard_boundary_steering_clamp_clearance_m: 0.10
 locp_hard_boundary_accelerated_ramp_sec: 1.0
