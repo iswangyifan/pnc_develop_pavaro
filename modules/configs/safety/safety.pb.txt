@@ -133,7 +133,7 @@ kaes_min_ttc: 0.01
 kaes_max_ttc: 8.0
 kaes_max_rel_vel_mps: 30.0
 kaes_max_abs_vel_mps: 50.0
-kaes_max_abs_accel_mps2: 8.0
+kaes_max_abs_accel_mps2: 10.0
 kaes_max_abs_lat_vel_mps: 5.0
 kaes_min_overlap: 0.05
 kaes_max_overlap: 1.0
@@ -153,7 +153,7 @@ kaes_stable_steer_error_threshold: 100.0
 kaes_steer_cmplt_delay_buffer: 0.2
 kaes_forced_complete_atv_tim: 6.0
 kaes_function_reset_tim: 10.0
-kaes_aeb_canavoid_offset_dis: 1.0
+kaes_aeb_canavoid_offset_dis: 0.66
 kaes_aeb_canavoid_req_decel: -6.0
 
 kaes_p_y: 0.12
@@ -164,6 +164,7 @@ kaes_p_psi: 0.48
 kaes_d_psi: 0.8
 kaes_dot_tf: 0.05
 kaes_enable_ff: false
+kaes_enable_max_steer_angle: true
 kaes_max_steer_angle_deg: 150.0
 kaes_steering_ratio: 24.85
 kaes_max_desired_yaw_rate_rps: 0.6
