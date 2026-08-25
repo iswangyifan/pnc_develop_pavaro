@@ -135,12 +135,18 @@ bool ObstacleSelector::Select(
       //     pnc::ScenarioType::PLATOON_TOLL_GATE) {
       //   continue;
       // }
+
+      if (frame->planning_start_point().v() > 30.0 / 3.6) {
+        continue;
+      }
       
       // 取哪个叶子都一样：属性全部继承自同一个父 occ
       if (!seen_occ.insert(obs_ptr->occ_obb().occ_obstacle_id).second) {
         continue;
       }
       use_occ_polygon = OccBodyOutline(*obs_ptr, &occ_local, &occ_pose);
+      // ADEBUG << "obstacle[" << obs_ptr->id() << "] is occ, use_occ_polygon: "
+      //        << use_occ_polygon << ", pose: " << occ_pose.transpose();
     }
 
     SLBoundary sl_boundary = obs_ptr->sl_boundary();
@@ -165,10 +171,10 @@ bool ObstacleSelector::Select(
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is platoon leader, skip";
       continue;
     }
-    ADEBUG << "obstacle[" << obs_ptr->id()
-           << "], has_follow: " << obs_ptr->longitudinal_decision().has_follow()
-           << ", has_stop: " << obs_ptr->longitudinal_decision().has_stop()
-           << ", has_ignore: " << obs_ptr->longitudinal_decision().has_ignore();
+    // ADEBUG << "obstacle[" << obs_ptr->id()
+    //        << "], has_follow: " << obs_ptr->longitudinal_decision().has_follow()
+    //        << ", has_stop: " << obs_ptr->longitudinal_decision().has_stop()
+    //        << ", has_ignore: " << obs_ptr->longitudinal_decision().has_ignore();
     if (obs_ptr->longitudinal_decision().has_stop() ||
         obs_ptr->longitudinal_decision().has_ignore()) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is stopped/ignored, skip";
@@ -228,6 +234,9 @@ bool ObstacleSelector::Select(
       obs.body_local =
           BuildBoxCorners(0.0, 0.0, 0.0, 0.5 * obst_length, 0.5 * obst_width);
     }
+    // 规范化一次，之后每步摆放只需补一次 RotateToBottomStart，Minkowski 热路径
+    // 不再重复去重和定绕向。
+    NormalizeConvex(&obs.body_local);
     if (obs.body_local.size() < 3) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] has no usable outline, skip";
       continue;

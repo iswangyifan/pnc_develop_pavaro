@@ -15,55 +15,70 @@ namespace {
 
 constexpr double kDupEps = 1e-9;
 
-// Drop consecutive duplicate vertices (and a closing duplicate), then re-order
-// to CCW winding starting at the bottom-most vertex (min y, ties broken by min
-// x). The bottom-start ordering makes the edge sequence monotonic in polar
-// angle, which the Minkowski merge relies on.
-void PrepareConvex(std::vector<PolyPoint>* const pts) {
-  std::vector<PolyPoint> out;
-  out.reserve(pts->size());
-  for (const auto& v : *pts) {
-    if (out.empty() || (v - out.back()).norm() > kDupEps) {
-      out.push_back(v);
+}  // namespace
+
+void RotateToBottomStart(std::vector<PolyPoint>* const pts) {
+  if (pts->size() < 3) {
+    return;
+  }
+  size_t start = 0;
+  for (size_t i = 1; i < pts->size(); ++i) {
+    if ((*pts)[i].y() < (*pts)[start].y() ||
+        ((*pts)[i].y() == (*pts)[start].y() &&
+         (*pts)[i].x() < (*pts)[start].x())) {
+      start = i;
     }
   }
-  if (out.size() >= 2 && (out.front() - out.back()).norm() < kDupEps) {
-    out.pop_back();
+  std::rotate(pts->begin(), pts->begin() + start, pts->end());
+}
+
+void NormalizeConvex(std::vector<PolyPoint>* const pts) {
+  // 去重原地做：写指针永远不超过读指针。
+  size_t w = 0;
+  for (size_t r = 0; r < pts->size(); ++r) {
+    if (w == 0 || ((*pts)[r] - (*pts)[w - 1]).norm() > kDupEps) {
+      (*pts)[w++] = (*pts)[r];
+    }
   }
-  if (out.size() < 3) {
-    *pts = out;
+  if (w >= 2 && ((*pts)[0] - (*pts)[w - 1]).norm() < kDupEps) {
+    --w;
+  }
+  pts->resize(w);
+  if (w < 3) {
     return;
   }
 
   double area2 = 0.0;
-  for (size_t i = 0; i < out.size(); ++i) {
-    const auto& a = out[i];
-    const auto& b = out[(i + 1) % out.size()];
+  for (size_t i = 0; i < w; ++i) {
+    const auto& a = (*pts)[i];
+    const auto& b = (*pts)[(i + 1) % w];
     area2 += a.x() * b.y() - b.x() * a.y();
   }
   if (area2 < 0.0) {
-    std::reverse(out.begin(), out.end());
+    std::reverse(pts->begin(), pts->end());
   }
 
-  size_t start = 0;
-  for (size_t i = 1; i < out.size(); ++i) {
-    if (out[i].y() < out[start].y() ||
-        (out[i].y() == out[start].y() && out[i].x() < out[start].x())) {
-      start = i;
-    }
-  }
-  std::rotate(out.begin(), out.begin() + start, out.end());
-  *pts = out;
+  RotateToBottomStart(pts);
 }
 
-}  // namespace
+void ConvexCollisionPoly::Reset() {
+  vertices.clear();
+  normals.clear();
+  offsets.clear();
+  min_x = max_x = min_y = max_y = 0.0;
+  valid = false;
+}
 
 void ConvexCollisionPoly::Finalize() {
+  NormalizeConvex(&vertices);
+  FinalizeNormalized();
+}
+
+void ConvexCollisionPoly::FinalizeNormalized() {
   valid = false;
   normals.clear();
   offsets.clear();
 
-  PrepareConvex(&vertices);
   if (vertices.size() < 3) {
     return;
   }
@@ -80,6 +95,13 @@ void ConvexCollisionPoly::Finalize() {
   }
   if (std::abs(area2) < 1e-9) {
     return;  // valid stays false
+  }
+  // 归并的输出应当已是 CCW，这里顺手兜一次底：area2 已经算出来了，用它的符号不
+  // 额外花钱。万一绕向反了，下面的 (dy, -dx) 会算成内法向，SignedDistance 整体
+  // 反号——远处的点被判成深穿透，压上去的点被判成安全。
+  if (area2 < 0.0) {
+    std::reverse(vertices.begin(), vertices.end());
+    RotateToBottomStart(&vertices);
   }
 
   const size_t n = vertices.size();
@@ -239,16 +261,23 @@ std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta,
   return corners;
 }
 
+void PlaceOutlineInto(const std::vector<PolyPoint>& local, const double cx,
+                     const double cy, const double theta,
+                     std::vector<PolyPoint>* const out) {
+  const double c = std::cos(theta);
+  const double s = std::sin(theta);
+  out->resize(local.size());
+  for (size_t i = 0; i < local.size(); ++i) {
+    const PolyPoint& p = local[i];
+    (*out)[i] << cx + c * p.x() - s * p.y(), cy + s * p.x() + c * p.y();
+  }
+}
+
 std::vector<PolyPoint> PlaceOutline(const std::vector<PolyPoint>& local,
                                     const double cx, const double cy,
                                     const double theta) {
-  const double c = std::cos(theta);
-  const double s = std::sin(theta);
   std::vector<PolyPoint> out;
-  out.reserve(local.size());
-  for (const auto& p : local) {
-    out.emplace_back(cx + c * p.x() - s * p.y(), cy + s * p.x() + c * p.y());
-  }
+  PlaceOutlineInto(local, cx, cy, theta, &out);
   return out;
 }
 
@@ -267,28 +296,23 @@ std::vector<PolyPoint> BuildBoxCorners(double cx, double cy, double theta,
   return corners;
 }
 
-ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
-                                       const std::vector<PolyPoint>& b) {
-  ConvexCollisionPoly result;
-
-  std::vector<PolyPoint> pa = a;
-  std::vector<PolyPoint> pb = b;
-  PrepareConvex(&pa);
-  PrepareConvex(&pb);
-  if (pa.size() < 3 || pb.size() < 3) {
-    return result;  // invalid (valid == false)
+void MinkowskiSumConvexInto(const std::vector<PolyPoint>& a,
+                            const std::vector<PolyPoint>& b,
+                            ConvexCollisionPoly* const out) {
+  out->Reset();
+  const size_t na = a.size();
+  const size_t nb = b.size();
+  if (na < 3 || nb < 3) {
+    return;  // invalid (valid == false)
   }
 
-  const size_t na = pa.size();
-  const size_t nb = pb.size();
-  result.vertices.reserve(na + nb);
-
+  out->vertices.reserve(na + nb);
   size_t i = 0;
   size_t j = 0;
   while (i < na || j < nb) {
-    result.vertices.push_back(pa[i % na] + pb[j % nb]);
-    const PolyPoint ea = pa[(i + 1) % na] - pa[i % na];
-    const PolyPoint eb = pb[(j + 1) % nb] - pb[j % nb];
+    out->vertices.push_back(a[i % na] + b[j % nb]);
+    const PolyPoint ea = a[(i + 1) % na] - a[i % na];
+    const PolyPoint eb = b[(j + 1) % nb] - b[j % nb];
     const double cross = ea.x() * eb.y() - ea.y() * eb.x();
     if (i >= na) {
       ++j;
@@ -304,7 +328,19 @@ ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
     }
   }
 
-  result.Finalize();
+  // 两个规范化凸多边形按极角归并，输出必然也是 CCW、无重复点、从最低点起始
+  // （最低点 = 两者最低点之和），不必再规范化一遍。
+  out->FinalizeNormalized();
+}
+
+ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
+                                       const std::vector<PolyPoint>& b) {
+  std::vector<PolyPoint> pa = a;
+  std::vector<PolyPoint> pb = b;
+  NormalizeConvex(&pa);
+  NormalizeConvex(&pb);
+  ConvexCollisionPoly result;
+  MinkowskiSumConvexInto(pa, pb, &result);
   return result;
 }
 

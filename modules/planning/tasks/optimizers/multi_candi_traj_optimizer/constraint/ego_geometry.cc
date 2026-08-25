@@ -78,6 +78,9 @@ EgoFootprints MakeEgoFootprints(const pnc::TruckConfig& truck,
     // 几何版：纯车身。读绕行法向和量实际重叠只应看物理量。
     out.geo.push_back(BuildReflectedEgoFootprint(
         x(2), half_len, body_l_half_rear, half_wid, center_offset));
+    // 这里规范化一次，Minkowski 热路径就不用对每个障碍物重复做。
+    NormalizeConvex(&out.full.back());
+    NormalizeConvex(&out.geo.back());
   }
   return out;
 }

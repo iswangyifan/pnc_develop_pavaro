@@ -35,6 +35,13 @@ struct ConvexCollisionPoly {
   // internally, so callers may pass either winding.
   void Finalize();
 
+  // 同 Finalize，但要求 vertices 已经是 NormalizeConvex 的形式（CCW、无重复点、
+  // 从最低点起）。Minkowski 归并的输出天然满足，省掉一遍规范化。
+  void FinalizeNormalized();
+
+  // 清空但保留各 vector 的容量，供逐帧复用。新增成员时记得同步这里。
+  void Reset();
+
   // AABB quick-reject followed by all-half-plane test. eps admits boundary
   // points as "inside" so a point exactly on C is still projected.
   bool Contains(const PolyPoint& p, double eps = 1e-9) const;
@@ -104,6 +111,24 @@ std::vector<PolyPoint> PlaceOutline(const std::vector<PolyPoint>& local,
 // are merged. Returns a Finalize()'d ConvexCollisionPoly.
 ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
                                        const std::vector<PolyPoint>& b);
+
+// 去掉重复点、统一成 CCW、并旋转到最低点（y 最小，同 y 取 x 最小）起始。归并
+// Minkowski 要求边序列按极角单调，这个起点保证了这一点。
+void NormalizeConvex(std::vector<PolyPoint>* const pts);
+
+// 只做 NormalizeConvex 的最后一步。刚体变换保持去重和绕向，只有最低点会变，
+// 所以摆放后的轮廓补这一步就够了。原地旋转，不分配。
+void RotateToBottomStart(std::vector<PolyPoint>* const pts);
+
+// PlaceOutline 的复用版：写进调用方的 out，复用其容量。out 不能与 local 同一对象。
+void PlaceOutlineInto(const std::vector<PolyPoint>& local, double cx, double cy,
+                      double theta, std::vector<PolyPoint>* const out);
+
+// MinkowskiSumConvex 的热路径版：要求 a、b 已 NormalizeConvex，结果写进 out
+// 并复用其容量。省掉两次入参拷贝和三遍规范化。
+void MinkowskiSumConvexInto(const std::vector<PolyPoint>& a,
+                            const std::vector<PolyPoint>& b,
+                            ConvexCollisionPoly* const out);
 
 }  // namespace planning
 }  // namespace deepway

@@ -55,7 +55,9 @@ class ConstraintProjection {
                     AdmmData* const admm_data);
 
   // X 相对碰撞多边形的最大穿透深度（米）
-  double MaxPenetration(const std::vector<State>& X, bool geo = false) const;
+  // 逐步剪枝是按 X_ref 判的，这里查的却是优化解 X_：对被剪掉的步补一次 O(1) 圆
+  // 判据，够得着就把那一步的多边形补建出来，保证碰撞闸门不会因为剪枝而漏。
+  double MaxPenetration(const std::vector<State>& X, bool geo = false);
 
   static constexpr double kMaxBodyOverlap = 0.02;
 
@@ -142,7 +144,17 @@ class ConstraintProjection {
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
 
+  // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的惰性补建共用。
+  void BuildPolyAt(ConstraintObstacle* const obs, int i,
+                   const EgoFootprints& fp, std::vector<PolyPoint>* const body);
+
   std::vector<ConstraintObstacle> obstacles_;
+
+  // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供惰性补建复用。
+  EgoFootprints ego_footprints_;
+  EgoFootprints occ_footprints_;
+  double ego_reach_ = 0.0;
+  double occ_reach_ = 0.0;
 
   // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
   std::vector<std::vector<HalfPlane>> step_half_planes_;

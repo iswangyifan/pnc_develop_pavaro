@@ -33,6 +33,19 @@ constexpr double kConflictRange = 3.0;  // m
 constexpr double kLonSafetyMarginOcc = 1.0;  // m
 constexpr double kLatSafetyMarginOcc = 0.2;  // m
 
+// 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。建墙窗口本来就是按 X_ref
+// 开的，这个余量只多覆盖一段"优化解相对参考的漂移"，供 MaxPenetration 兜底。
+constexpr double kStepPruneDriftMargin = 5.0;  // m
+
+// 复用上一步碰撞多边形所允许的航向差。复用等于把多边形整体转了 δ，支撑值在部分
+// 方向上会缩小 R·δ，是双向误差、不保守。geo 多边形 R≈6.6m，δ=5e-4 对应 3.3mm，
+// 约为 kMaxBodyOverlap(2cm) 的 1/6；full 多边形 R≈8.8m，对应 4.4mm。
+constexpr double kPolyReuseHeadingTol = 5e-4;  // rad
+
+// 复用还要求障碍物位姿几乎不动。比的是平方范数，实际容差 3.2e-5 m，只有真正静止
+// 的目标（OCC、v=0 的跟踪目标）才会命中。
+constexpr double kPolyReusePoseEps = 1e-9;  // m^2
+
 // 车道线给障碍物让位所需的法向贴合度。再斜的墙语义是"跟在后面"，该减速。
 constexpr double kLaneYieldNormalDot = 0.9;
 
@@ -620,55 +633,127 @@ void ConstraintProjection::BuildCollisionPolygons(
     const std::vector<State>& X_ref) {
   const auto& cc = config_.constraint_config();
   const double v = X_ref[0](3);
+  const double lon_margin = SpeedDependentLonMargin(cc, v);
+  const double lat_margin = SpeedDependentLatMargin(cc, v);
   const EgoFootprints ego =
-      MakeEgoFootprints(truck_config_, X_ref, SpeedDependentLonMargin(cc, v),
-                        SpeedDependentLatMargin(cc, v));
+      MakeEgoFootprints(truck_config_, X_ref, lon_margin, lat_margin);
+  const double ego_reach =
+      EgoCollisionReach(truck_config_, lon_margin, lat_margin);
   // OCC 用另一套余量，有 OCC 障碍物时才建。
   EgoFootprints occ_ego;
+  double occ_reach = 0.0;
   bool occ_ego_built = false;
 
+  ego_footprints_ = ego;
+  ego_reach_ = ego_reach;
+  occ_footprints_ = EgoFootprints();
+  occ_reach_ = 0.0;
+
+  std::vector<PolyPoint> body;  // 逐步复用，避免每步一次堆分配
   for (auto& obs : obstacles_) {
-    obs.collision_polys.assign(horizon_ + 1, ConvexCollisionPoly());
-    obs.geo_polys.assign(horizon_ + 1, ConvexCollisionPoly());
-    if (obs.obstacle_ptr == nullptr) {
+    obs.collision_polys.resize(horizon_ + 1);
+    obs.geo_polys.resize(horizon_ + 1);
+    for (int i = 0; i <= horizon_; ++i) {
+      obs.collision_polys[i].Reset();
+      obs.geo_polys[i].Reset();
+    }
+    if (obs.obstacle_ptr == nullptr || obs.body_local.size() < 3) {
       continue;
     }
     const bool is_occ = obs.obstacle_ptr->is_occ();
     if (is_occ && !occ_ego_built) {
       occ_ego = MakeEgoFootprints(truck_config_, X_ref, kLonSafetyMarginOcc,
                                   kLatSafetyMarginOcc);
+      occ_reach = EgoCollisionReach(truck_config_, kLonSafetyMarginOcc,
+                                    kLatSafetyMarginOcc);
       occ_ego_built = true;
+      occ_footprints_ = occ_ego;
+      occ_reach_ = occ_reach;
     }
     const EgoFootprints& fp = is_occ ? occ_ego : ego;
-    if (obs.body_local.size() < 3) {
-      continue;
-    }
 
+    // 逐步剪枝半径，与 ObstacleSelector::IsRelevant 同源：碰撞多边形含在以障碍物
+    // 位姿为心、两者外接半径之和为半径的圆内，√2 是 SignedDistance 作为真实距离
+    // 下界的最坏比值。超出这个半径的步，下游建墙（> kConflictRange 即跳过）和
+    // 穿透判定都不会用到，建了也是白建。
+    const double prune_r = (is_occ ? occ_reach : ego_reach) + obs.circumradius +
+                           M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
+    const double prune_r_sq = prune_r * prune_r;
+
+    // 上一个真正建过的步，用于静止障碍物的复用。
+    int cached = -1;
     for (int i = 0; i <= horizon_; ++i) {
-      const std::vector<PolyPoint> body =
-          PlaceOutline(obs.body_local, obs.prediction[i](0),
-                       obs.prediction[i](1), obs.prediction[i](2));
-      obs.collision_polys[i] = MinkowskiSumConvex(body, fp.full[i]);
-      obs.geo_polys[i] = MinkowskiSumConvex(body, fp.geo[i]);
+      if ((obs.prediction[i].head<2>() - X_ref[i].head<2>()).squaredNorm() >
+          prune_r_sq) {
+        continue;
+      }
+      // 障碍物没动、自车航向也没变，多边形就是同一个，直接拷贝省掉一次归并。
+      if (cached >= 0 &&
+          (obs.prediction[i].head<2>() - obs.prediction[cached].head<2>())
+                  .squaredNorm() < kPolyReusePoseEps &&
+          std::abs(pnc::NormalizeAngle(obs.prediction[i](2) -
+                                       obs.prediction[cached](2))) <
+              kPolyReuseHeadingTol &&
+          std::abs(pnc::NormalizeAngle(X_ref[i](2) - X_ref[cached](2))) <
+              kPolyReuseHeadingTol) {
+        obs.collision_polys[i] = obs.collision_polys[cached];
+        obs.geo_polys[i] = obs.geo_polys[cached];
+        continue;
+      }
+      BuildPolyAt(&obs, i, fp, &body);
+      cached = i;
     }
   }
 }
 
+void ConstraintProjection::BuildPolyAt(ConstraintObstacle* const obs,
+                                       const int i, const EgoFootprints& fp,
+                                       std::vector<PolyPoint>* const body) {
+  PlaceOutlineInto(obs->body_local, obs->prediction[i](0),
+                   obs->prediction[i](1), obs->prediction[i](2), body);
+  // body_local 已规范化，刚体变换只会挪动最低点。
+  RotateToBottomStart(body);
+  MinkowskiSumConvexInto(*body, fp.full[i], &obs->collision_polys[i]);
+  MinkowskiSumConvexInto(*body, fp.geo[i], &obs->geo_polys[i]);
+}
+
 double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
-                                            const bool geo) const {
+                                           const bool geo) {
   double max_depth = 0.0;
   if (static_cast<int>(X.size()) != horizon_ + 1) {
     return max_depth;
   }
-  for (const auto& obs : obstacles_) {
-    const std::vector<ConvexCollisionPoly>& polys =
-        geo ? obs.geo_polys : obs.collision_polys;
-    if (static_cast<int>(polys.size()) != horizon_ + 1) {
+  std::vector<PolyPoint> body;
+  for (auto& obs : obstacles_) {
+    if (static_cast<int>(obs.collision_polys.size()) != horizon_ + 1 ||
+        static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
       continue;
     }
+    const bool is_occ =
+        obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ();
+    const EgoFootprints& fp = is_occ ? occ_footprints_ : ego_footprints_;
+    // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
+    // 无穿透。这是补建的判据，比剪枝那个半径紧（不含 √2 和漂移余量）。
+    const double reach = (is_occ ? occ_reach_ : ego_reach_) + obs.circumradius;
+    const double reach_sq = reach * reach;
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
     for (int i = 1; i <= horizon_; ++i) {
-      const ConvexCollisionPoly& poly = polys[i];
+      if (!obs.collision_polys[i].valid) {
+        // 这一步被剪枝跳过了。剪枝按 X_ref 判，这里查的是优化解 X_，两者偏差够
+        // 大时仍可能撞上，所以要补一次判定，够得着就把多边形补建出来。
+        if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
+            obs.body_local.size() < 3 ||
+            (obs.prediction[i].head<2>() - X[i].head<2>()).squaredNorm() >
+                reach_sq) {
+          continue;
+        }
+        BuildPolyAt(&obs, i, fp, &body);
+        if (!obs.collision_polys[i].valid) {
+          continue;
+        }
+      }
+      const ConvexCollisionPoly& poly =
+          geo ? obs.geo_polys[i] : obs.collision_polys[i];
       if (!poly.valid) {
         continue;
       }
