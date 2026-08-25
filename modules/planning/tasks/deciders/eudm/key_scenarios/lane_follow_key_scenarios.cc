@@ -186,6 +186,25 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     if (obstacle->is_occ()) {
       continue;
     }
+    
+    if (obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_CAR &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_VAN &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRUCK &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_BUS &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_CYCLIST &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_MOTORCYCLIST &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRICYCLIST &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_PEDESTRIAN &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRAFFICCONE &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_UNKNOWN &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_UNKNOWN_MOVABLE &&
+        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_UNKNOWN_UNMOVABLE) {
+      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id()
+            << " reason: unhandled_sub_type"
+            << " sub_type=" << obstacle->perception_obstacle().sub_type();
+      continue;
+    }
 
     ProjectInfo project_info = obstacle->nearest_project_info();
     // Project obstacle onto ego_ref_line for consistent coordinate system
