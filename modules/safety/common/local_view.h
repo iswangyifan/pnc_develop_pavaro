@@ -44,6 +44,7 @@ struct LocalView {
   static inline std::shared_mutex prediction_obstacles_mutex = {};
   static inline std::shared_mutex safety_related_obstacles_mutex = {};
   static inline std::shared_mutex chassis_info_mutex = {};
+  static inline std::shared_mutex chassis_info_vehiclebody_mutex = {};
   static inline std::shared_mutex localization_mutex = {};
   static inline std::shared_mutex trailer_detection_mutex = {};
   static inline std::shared_mutex occ_detect_no_spd_mutex = {};
@@ -113,6 +114,7 @@ struct LocalView {
 
     if (local_view.chassis_info) {
       std::shared_lock<std::shared_mutex> lock(chassis_info_mutex);
+      std::shared_lock<std::shared_mutex> lock2(chassis_info_vehiclebody_mutex);
       if (this->chassis_info) {
         *(this->chassis_info) = *(local_view.chassis_info);
       } else {

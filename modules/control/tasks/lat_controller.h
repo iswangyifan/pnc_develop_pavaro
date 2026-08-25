@@ -286,6 +286,12 @@ class LatController : public Task {
   PIDController lat_err_pid_controller_;
   PidConf lat_err_pid_conf_;
   double lat_err_pid_comp_limit_deg_ = 10.0;
+  // zjc@20260820 Optimize the overshoot after step excitation
+  int prev_target_lane_id_ = 9999;
+  int lane_change_window_cnt_ = 0;
+  int lane_change_excitation_filt_cnt_ = 0;
+  double prev_max_kappa_ = 0.0;
+  double prev_max_kappa_2_ = 0.0;
 };
 
 }  // namespace control

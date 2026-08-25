@@ -1172,10 +1172,10 @@ void EaesAlgorithm::PathPlanning(
                          host.front_overhang_m, main_target, 1, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, left_inner_poly,
                          left_inner_nc, left_inner_T, left_inner_end, left_inner_ttc);
-    ADEBUG << "eAES PathPlanning: left_inner_planning=" << left_inner_nc;
-    ADEBUG << "eAES PathPlanning: left_inner_T=" << left_inner_T;
-    ADEBUG << "eAES PathPlanning: left_inner_end=" << left_inner_end;
-    ADEBUG << "eAES PathPlanning: left_inner_ttc=" << left_inner_ttc;
+    AINFO << "eAES PathPlanning: left_inner_planning=" << left_inner_nc;
+    AINFO << "eAES PathPlanning: left_inner_T=" << left_inner_T;
+    AINFO << "eAES PathPlanning: left_inner_end=" << left_inner_end;
+    AINFO << "eAES PathPlanning: left_inner_ttc=" << left_inner_ttc;
     }
 
     float right_inner_poly[6] = {0};
@@ -1187,10 +1187,10 @@ void EaesAlgorithm::PathPlanning(
                          host.front_overhang_m, main_target, 2, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, right_inner_poly,
                          right_inner_nc, right_inner_T, right_inner_end, right_inner_ttc);
-    ADEBUG << "eAES PathPlanning: right_inner_planning=" << right_inner_nc;
-    ADEBUG << "eAES PathPlanning: right_inner_T=" << right_inner_T;
-    ADEBUG << "eAES PathPlanning: right_inner_end=" << right_inner_end;
-    ADEBUG << "eAES PathPlanning: right_inner_ttc=" << right_inner_ttc;
+    AINFO << "eAES PathPlanning: right_inner_planning=" << right_inner_nc;
+    AINFO << "eAES PathPlanning: right_inner_T=" << right_inner_T;
+    AINFO << "eAES PathPlanning: right_inner_end=" << right_inner_end;
+    AINFO << "eAES PathPlanning: right_inner_ttc=" << right_inner_ttc;
     }
 
     float left_poly[6] = {0};
@@ -1202,10 +1202,10 @@ void EaesAlgorithm::PathPlanning(
                          host.front_overhang_m, main_target, 3, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, left_poly,
                          left_nc, left_T, left_end, left_ttc);
-    ADEBUG << "eAES PathPlanning: leftplanning=" << left_nc;
-    ADEBUG << "eAES PathPlanning: left_T=" << left_T;
-    ADEBUG << "eAES PathPlanning: left_end=" << left_end;
-    ADEBUG << "eAES PathPlanning: left_ttc=" << left_ttc;
+    AINFO << "eAES PathPlanning: leftplanning=" << left_nc;
+    AINFO << "eAES PathPlanning: left_T=" << left_T;
+    AINFO << "eAES PathPlanning: left_end=" << left_end;
+    AINFO << "eAES PathPlanning: left_ttc=" << left_ttc;
     }
 
     float right_poly[6] = {0};
@@ -1217,10 +1217,10 @@ void EaesAlgorithm::PathPlanning(
                          host.front_overhang_m, main_target, 4, obj_ctx.tracked,
                          MAX_OBJ_NUM, nullptr, 0, task_period_s, right_poly,
                          right_nc, right_T, right_end, right_ttc);
-    ADEBUG << "eAES PathPlanning: rightplanning=" << right_nc;
-    ADEBUG << "eAES PathPlanning: right_T=" << right_T;
-    ADEBUG << "eAES PathPlanning: right_end=" << right_end;
-    ADEBUG << "eAES PathPlanning: right_ttc=" << right_ttc;
+    AINFO << "eAES PathPlanning: rightplanning=" << right_nc;
+    AINFO << "eAES PathPlanning: right_T=" << right_T;
+    AINFO << "eAES PathPlanning: right_end=" << right_end;
+    AINFO << "eAES PathPlanning: right_ttc=" << right_ttc;
     }
 
     if (left_inner_nc && plan_in.left_inner_enable) {
@@ -1632,12 +1632,12 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
 
     float result_lat_err = desired_lat - center_lane_lat_dist_preview_;
     if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
-      if (has_result_lat_err_n_1 && result_lat_err > result_lat_err_n_1) {
+      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 0.5f) {
         result_lat_err = result_lat_err_n_1;
       }
       result_lat_err = std::max(result_lat_err, 0.0f);
     } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
-      if (has_result_lat_err_n_1 && result_lat_err < result_lat_err_n_1) {
+      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 0.5f) {
         result_lat_err = result_lat_err_n_1;
       }
       result_lat_err = std::min(result_lat_err, 0.0f);
@@ -1653,6 +1653,7 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
   } else {
     output.steering_angle_deg = 0.0f;
     pid_controller_.Reset();
+    has_result_lat_err_n_1 = false;
   }
 
   output.steering_valid = state.bsa_steering_active_n_1;
@@ -1686,7 +1687,7 @@ void EaesAlgorithm::BrakeSteerArbitration(
   bool AEB_CanAvoid_fromAES = aes_inner_aeb_req_decel >= static_cast<float>(config_.kaes_aeb_canavoid_req_decel());
   bool AEB_CanAvoid = AEB_CanAvoid_fromAEB_n_1 && AEB_CanAvoid_fromAES;
 
-  if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
+  if (!FLAGS_aes_active_trigger_from_aeb){
     AEB_Active = objects.main_target.TTC <= 5.2f && host.speed_mps >= 5.55f && objects.main_target.VelX_Rel_mps < 0.0f;
     float dummy_decel = 0.0f;
     AEB_Trigger = EaesAlgorithm::IsAEBDecelSufficient(objects.main_target, host.speed_mps, 
@@ -1696,7 +1697,8 @@ void EaesAlgorithm::BrakeSteerArbitration(
     AINFO << "eAES Arbitration: aeb_d_min= " << static_cast<float>(lon_safety_output.safety_control_debug().d_min())
           << " , aeb_current_distance= " << static_cast<float>(lon_safety_output.safety_control_debug().aeb_current_distance())
           << " , aes_inner_aeb_req_decel= " << aes_inner_aeb_req_decel
-          << " , AEB_CanAvoid_fromAEB= " << AEB_CanAvoid_fromAEB_n_1
+          << " , AEB_CanAvoid_fromAEB_n_1= " << AEB_CanAvoid_fromAEB_n_1
+          << " , AEB_CanAvoid_fromAEB= " << AEB_CanAvoid_fromAEB
           << " , AEB_CanAvoid_fromAES= " << AEB_CanAvoid_fromAES
           << " , AEB_CanAvoid= " << AEB_CanAvoid;
   }
@@ -1727,7 +1729,7 @@ void EaesAlgorithm::BrakeSteerArbitration(
 
   // Arbitration logic based on the current state and conditions
   ArbiState arbi_state = arbi_state_n_1;
-  if (!FLAGS_aes_active_trigger_from_aeb && FLAGS_aes_lon_distance_buffer_for_test >= 5){
+  if (!FLAGS_aes_active_trigger_from_aeb){
     switch (arbi_state_n_1) {
       case ArbiState::kInit:
         if (AEB_Active_n_1) {
@@ -1830,12 +1832,20 @@ void EaesAlgorithm::BrakeSteerArbitration(
   // ------ 锁存逻辑 ------
   if (output.emergency_steering_required) {
       state.emergency_brake_latched_ = true;
+      state.emergency_brake_latched_time_s_ += task_period_s;
   } else {
       if (state.emergency_brake_latched_) {
+          state.emergency_brake_latched_time_s_ += task_period_s;
           if (host.speed_mps < 0.05f) {
               state.emergency_brake_latched_ = false;
           }
+          if (state.emergency_brake_latched_time_s_ >= 15.0f) {
+              state.emergency_brake_latched_ = false;
+          }
       }
+  }
+  if (!state.emergency_brake_latched_) {
+      state.emergency_brake_latched_time_s_ = 0.0f;
   }
   output.emergency_brake_required = state.emergency_brake_latched_;
   output.decelerate_isvalid = output.emergency_brake_required;

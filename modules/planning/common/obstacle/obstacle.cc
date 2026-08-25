@@ -297,7 +297,8 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
 
     bool is_lead_vehicle = occ_box.platoon_veh_order == 0;
     obstacles.emplace_back(
-        new Obstacle(id, perception_obstacle, true, false, true, occ_box));
+        new Obstacle(id, perception_obstacle, true, is_lead_vehicle, true,
+                     occ_box));
   }
   return obstacles;
 }
