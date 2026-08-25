@@ -263,11 +263,13 @@ void LaneBorrowDecider::ReComputeLaneShift(
   pnc::SLPoint look_forward_sl_pt;
   double left_road_width = 5.0;
   double right_road_width = 5.0;
+  double current_lane_width = lane_width;
   
   auto cur_lane_info_ptr = frame_->GetCurrentReferenceLineInfo();
   if (cur_lane_info_ptr != nullptr) {
     cur_lane_info_ptr->reference_line().XYToSL(look_forward_vec, &look_forward_sl_pt);
     cur_lane_info_ptr->reference_line().GetRoadWidth(look_forward_sl_pt.s(), &left_road_width, &right_road_width);
+    current_lane_width = cur_lane_info_ptr->reference_line().lane_width() / 2.0;
   } else {
     AWARN << "cur_lane_info_ptr is nullptr in ReComputeLaneShift, use default values.";
     look_forward_sl_pt.set_l(0.0);
@@ -275,7 +277,7 @@ void LaneBorrowDecider::ReComputeLaneShift(
 
   if (direction == LaneBorrowStatus::LEFT_BORROW) {
     if (IsADCInLeftMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
-      shift_dis = std::fmin(shift_dis, lane_width - look_forward_sl_pt.l() - adc_width - 0.2);
+      shift_dis = std::fmin(shift_dis, current_lane_width - look_forward_sl_pt.l() - adc_width - 0.2);
       shift_dis = std::fmin(shift_dis, left_road_width - look_forward_sl_pt.l() - adc_width - 0.5);
       shift_dis = std::fmax(shift_dis, 0.0);
     }    
@@ -292,7 +294,7 @@ void LaneBorrowDecider::ReComputeLaneShift(
 
   if (direction == LaneBorrowStatus::RIGHT_BORROW) {
     if (IsADCInRightMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
-      shift_dis = std::fmin(shift_dis, lane_width + look_forward_sl_pt.l() - adc_width - 0.2);
+      shift_dis = std::fmin(shift_dis, current_lane_width + look_forward_sl_pt.l() - adc_width - 0.2);
       shift_dis = std::fmin(shift_dis, right_road_width + look_forward_sl_pt.l() - adc_width - 0.5);
       shift_dis = std::fmax(shift_dis, 0.0);
     }    

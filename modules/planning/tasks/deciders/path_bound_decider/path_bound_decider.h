@@ -349,6 +349,14 @@ class PathBoundDecider : public Task {
 
   std::pair<double, double> NudgeObstacleAddtionalBuffer();
 
+  bool IsInLeadVehicleFrontOverlapRange(const Obstacle& obstacle) const;
+
+  double LookupLeadOverlapStaticObstacleBuffer(
+      const Obstacle& obstacle, const double default_buffer) const;
+
+  double NarrowCorridorStaticObstacleBuffer(
+      const Obstacle& obstacle, const double default_buffer) const;
+
   bool PlanningStartPointState(
       const Frame& frame, const ReferenceLineInfo& reference_line_info,
       const PathBound& path_bound,

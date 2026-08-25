@@ -34,7 +34,8 @@ bool IsFiniteReferencePath(const std::vector<pnc::PathPoint>& path_points) {
 
 bool CalculateFrenetState(const std::vector<pnc::PathPoint>& path_points,
                           const double x, const double y, const double vx,
-                          const double vy, ObstacleFrenetState* state) {
+                          const double vy, const double s_ego,
+                          ObstacleFrenetState* state) {
   *state = ObstacleFrenetState();
   if (!std::isfinite(x) || !std::isfinite(y)) {
     return false;
@@ -55,7 +56,7 @@ bool CalculateFrenetState(const std::vector<pnc::PathPoint>& path_points,
   const double cos_theta = std::cos(matched_point.theta());
   const double sin_theta = std::sin(matched_point.theta());
   const double cross = cos_theta * delta_y - sin_theta * delta_x;
-  state->s = matched_point.s();
+  state->s = matched_point.s() - s_ego;  // Relative to ego position
   state->l = std::copysign(std::hypot(delta_x, delta_y), cross);
   state->sl_valid = true;
 
@@ -88,6 +89,7 @@ bool CalculateFrenetState(const std::vector<pnc::PathPoint>& path_points,
 void CalculateOccPointFrenetStates(
     const std::vector<pnc::PathPoint>& path_points,
     const pnc::EmOccObstacle& obstacle,
+    const double s_ego,
     std::vector<ObstacleFrenetState>* states,
     int* failure_count) {
   states->clear();
@@ -96,7 +98,7 @@ void CalculateOccPointFrenetStates(
   states->resize(obstacle.points_size());
   for (int j = 0; j < obstacle.points_size(); ++j) {
     const auto& pt = obstacle.points(j);
-    if (!CalculateFrenetState(path_points, pt.x(), pt.y(), vx, vy,
+    if (!CalculateFrenetState(path_points, pt.x(), pt.y(), vx, vy, s_ego,
                               &states->at(j))) {
       ++(*failure_count);
     }
@@ -147,6 +149,12 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
     return;
   }
 
+  // Calculate ego's projection on the reference path to get s_ego
+  // This ensures Frenet s is relative to ego's current position
+  const pnc::PathPoint ego_matched =
+      pnc::PathMatcher::MatchToPath(path_points, 0.0, 0.0);
+  const double s_ego = ego_matched.s();
+
   int failure_count = 0;
   if (local_view->safety_related_obstacles != nullptr) {
     const auto& obstacles =
@@ -157,7 +165,7 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
       const auto& obstacle = obstacles.Get(i);
       if (!CalculateFrenetState(
               path_points, obstacle.position().x(), obstacle.position().y(),
-              obstacle.velocity().x(), obstacle.velocity().y(),
+              obstacle.velocity().x(), obstacle.velocity().y(), s_ego,
               &local_view->safety_related_obstacle_frenet_states[i])) {
         ++failure_count;
       }
@@ -165,7 +173,7 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
   }
 
   const auto populate_occ_obstacles =
-      [&path_points, &failure_count](
+      [&path_points, s_ego, &failure_count](
           const pnc::EmOccObstacles* obstacles,
           std::vector<std::vector<ObstacleFrenetState>>* states) {
         if (obstacles == nullptr) {
@@ -175,6 +183,7 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
         for (int i = 0; i < obstacles->occ_obstacles_size(); ++i) {
           CalculateOccPointFrenetStates(path_points,
                                         obstacles->occ_obstacles(i),
+                                        s_ego,
                                         &states->at(i),
                                         &failure_count);
         }
@@ -196,7 +205,7 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
       const auto& velocity = local_view->lead_vehicle_velocities[i];
       if (!CalculateFrenetState(
               path_points, lead_vehicle.position().x(),
-              lead_vehicle.position().y(), velocity.x(), velocity.y(),
+              lead_vehicle.position().y(), velocity.x(), velocity.y(), s_ego,
               &local_view->lead_vehicle_frenet_states[i])) {
         ++failure_count;
       }

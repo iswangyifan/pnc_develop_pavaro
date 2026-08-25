@@ -137,6 +137,13 @@ message SafetyConfig {
   optional bool locp_intrusion_filter_ttc = 174 [default = true];
   optional double locp_intrusion_ttc_max_sec = 175 [default = 3.0];
 
+  optional bool enable_locp_pred_obs_envelope_collision = 176 [default = false];
+  optional double locp_max_frame_delta_deg = 177 [default = 100.0];
+  optional double locp_evasion_threshold_ratio = 178 [default = 0.5];
+  optional uint32 locp_exit_active_confirm_cycles = 179 [default = 0];
+  optional double locp_planner_collision_ttc_threshold_sec = 180 [default = 1.8];
+  optional double locp_planner_collision_horizon_sec = 181 [default = 3.0];
+
   // EnableEvaluation 相关
   optional double kaes_main_tgt_big_width = 200 [default = 2.65];
   optional double kaes_lat_bias_offset = 201 [default = 0.2];
@@ -193,24 +200,27 @@ message SafetyConfig {
   optional double kaes_steer_cmplt_delay_buffer = 244 [default = 0.2];
   optional double kaes_forced_complete_atv_tim = 245 [default = 5.0];
   optional double kaes_function_reset_tim = 246 [default = 10.0];
+  optional double kaes_aeb_canavoid_offset_dis = 247 [default = 1.5];
+  optional double kaes_aeb_canavoid_req_decel = 248 [default = -6.0];
 
   // PID 相关
-  optional double kaes_p_y = 247 [default = 0.12];
-  optional double kaes_p_h = 248 [default = 1.5];
-  optional double kaes_max_desired_heading_rad = 249 [default = 0.4];
-  optional double kaes_min_vehicle_speed_mps = 250 [default = 0.5];
-  optional double kaes_p_psi = 251 [default = 0.48];
-  optional double kaes_d_psi = 252 [default = 0.8];
-  optional double kaes_dot_tf = 253 [default = 0.05];
-  optional bool kaes_enable_ff = 254 [default = false];
-  optional double kaes_max_steer_angle_deg = 255 [default = 150.0];
-  optional double kaes_steering_ratio = 256 [default = 24.85];
-  optional double kaes_max_desired_yaw_rate_rps = 257 [default = 0.6];
-  optional double kaes_max_steer_rate_dps = 258 [default = 400.0];
-  optional double kaes_max_lateral_accel_mps2 = 259 [default = 3.0];
-  repeated double kaes_speed_steer_limit_x = 260;
-  repeated double kaes_speed_steer_limit_y = 261;
-  optional uint32 kaes_speed_steer_limit_size = 262 [default = 6];
-  optional double kaes_output_filter_tau_s = 263 [default = 0.05];
+  optional double kaes_p_y = 249 [default = 0.12];
+  optional double kaes_p_h = 250 [default = 1.5];
+  optional double kaes_max_desired_heading_rad = 251 [default = 0.4];
+  optional double kaes_min_vehicle_speed_mps = 252 [default = 0.5];
+  optional double kaes_p_psi = 253 [default = 0.48];
+  optional double kaes_d_psi = 254 [default = 0.8];
+  optional double kaes_dot_tf = 255 [default = 0.05];
+  optional bool kaes_enable_ff = 256 [default = false];
+  optional bool kaes_enable_max_steer_angle = 257 [default = true];
+  optional double kaes_max_steer_angle_deg = 258 [default = 150.0];
+  optional double kaes_steering_ratio = 259 [default = 24.85];
+  optional double kaes_max_desired_yaw_rate_rps = 260 [default = 0.6];
+  optional double kaes_max_steer_rate_dps = 261 [default = 400.0];
+  optional double kaes_max_lateral_accel_mps2 = 262 [default = 3.0];
+  repeated double kaes_speed_steer_limit_x = 263;
+  repeated double kaes_speed_steer_limit_y = 264;
+  optional uint32 kaes_speed_steer_limit_size = 265 [default = 6];
+  optional double kaes_output_filter_tau_s = 266 [default = 0.05];
 
 }

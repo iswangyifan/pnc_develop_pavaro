@@ -16,6 +16,8 @@
 //#include "tf2/utils.h"
 #include "pavaro/executor/timer.h"
 #include "pavaro/lib/module_loader.h"
+#include <unordered_set>
+
 
 // zjc@20260819: Add version info 
 #ifndef VERSION
@@ -76,6 +78,21 @@ ControlNode::~ControlNode() {
     apollo::os::computing::Timer::Instance()->RemoveTask(run_timer_id_);
     run_timer_id_ = 0;
   }
+}
+
+std::string ControlNode::SubTopic(const std::string& master_topic) const {
+  static const std::unordered_set<std::string> kSlaveRenamed = {
+      "/localization/output",
+      "/perception/em/prediction",
+      "/perception/em/predictionleadervehicle",
+  };
+  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
+    return master_topic;
+  }
+  const std::string slave_topic = "/slave" + master_topic;
+  AINFO << "slave board, subscribe " << slave_topic << " instead of "
+        << master_topic;
+  return slave_topic;
 }
 
 void ControlNode::GetTrajectory(
@@ -202,26 +219,26 @@ void ControlNode::CreateReaders() {
   //sub_options.callback_group = cb_group;
 
   // 使用上述选项创建订阅，订阅消息
-  const std::string trajectory_topic = "/pnc/planning";
+  const std::string trajectory_topic = SubTopic("/pnc/planning");
   trajectory_reader_ = _node->CreateSubscriber<planning_msgs::msg::Planning>(
       trajectory_topic, [this](const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
           this->GetTrajectory(msg);
       });
 
-  const std::string localization_topic = "/localization/output";
+  const std::string localization_topic = SubTopic("/localization/output");
   localization_reader_ =
       _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
           localization_topic, [this](const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg){
               this->GetLocalization(msg);
           });
 
-  const std::string chassis_topic = "/data_interface/chassis/chassis_info";
+  const std::string chassis_topic = SubTopic("/data_interface/chassis/chassis_info");
   chassis_reader_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
       chassis_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg){
           this->GetChassisInfo(msg);
       });
 
-  const std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
+  const std::string vehicle_body_topic = SubTopic("/data_interface/chassis/vehicle_body");
   vehicle_body_reader_ =
   _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, [this](const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg){
@@ -237,7 +254,7 @@ void ControlNode::CreateReaders() {
   //                   std::placeholders::_1));
 
   // zjc@20260814: Add safety control topic
-  const std::string safety_control_topic = "/pnc/safety_control";
+  const std::string safety_control_topic = SubTopic("/pnc/safety_control");
   safety_control_reader_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
       safety_control_topic, [this](const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
           this->GetSafetyControl(msg);
@@ -257,6 +274,10 @@ bool ControlNode::Init(const std::string& mode) {
   //     new deepway::pnc::GlogHelper{"Control"}};
 
   ADEBUG << "control Node Created!";
+  AINFO << "control running on "
+        << (IsMaster() ? "MASTER" : (IsSlave() ? "SLAVE" : "UNKNOWN"))
+        << " board";
+
 
   // add time for logger
   // ADEBUG << std::fixed << "logger start time: "

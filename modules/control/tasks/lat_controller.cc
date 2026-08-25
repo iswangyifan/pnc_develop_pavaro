@@ -1083,6 +1083,26 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     return false;
   }
 
+  // zjc@20260820 Optimize the overshoot after step excitation
+  // 判断变道，滤波1s，后续再判断阶跃
+  bool is_lane_change = false;
+  if (local_view.trajectory->target_lane_id() != prev_target_lane_id_) {
+    lane_change_window_cnt_ = 4;
+    if (lane_change_excitation_filt_cnt_ < 50) {
+      lane_change_excitation_filt_cnt_ = 50;
+    }
+    is_lane_change = true;
+  }
+  prev_target_lane_id_ = local_view.trajectory->target_lane_id();
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["is_lane_change"] = is_lane_change;
+    (*nv_ptr_)["lane_change_status"] = local_view.trajectory->lane_change_status().status();
+    (*nv_ptr_)["target_lane_id"] = local_view.trajectory->target_lane_id();
+  }
+  ADEBUG << "is_lane_change: " << is_lane_change;
+  ADEBUG << "lane_change_status: " << local_view.trajectory->lane_change_status().status();
+  ADEBUG << "target_lane_id: " << local_view.trajectory->target_lane_id();
+
   // wheel base
   wheel_base_ = truck_param_.tractor_config().wheel_base();
   // zjc@20260728: Add pointy_tractor parameters switch
@@ -1317,22 +1337,64 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double max_kappa = 0.0;
   int max_kappa_index = -1;
   for (int i = 0; i < resample_trajectory_.size(); i++) {
-    if (std::fabs(resample_trajectory_[i].path_point().kappa()) >= max_kappa) {
-      max_kappa = std::fabs(resample_trajectory_[i].path_point().kappa());
+    if (std::fabs(resample_trajectory_[i].path_point().kappa()) >= std::fabs(max_kappa)) {
+      max_kappa = resample_trajectory_[i].path_point().kappa();
       max_kappa_index = i;
     }
   }
+
+  // zjc@20260820 Optimize the overshoot after step excitation
+  // 判断曲率有阶跃，则延长滤波
+  double KMaxKappaChange = 0.002;
+  if (std::fabs(max_kappa) > 0.004) {
+    if (std::fabs(max_kappa) < 0.01) {
+      KMaxKappaChange = 0.003;
+    } else if (std::fabs(max_kappa) < 0.06) {
+      KMaxKappaChange = 0.005;
+    } else if (std::fabs(max_kappa) < 0.2) {
+      KMaxKappaChange = max_kappa * 0.1;
+    } else {
+      KMaxKappaChange = 0.02;
+    }
+  }
+  double kappa_diff = max_kappa - prev_max_kappa_;
+  double prev_kappa_diff = prev_max_kappa_ - prev_max_kappa_2_;
+  prev_max_kappa_2_ = prev_max_kappa_;
+  prev_max_kappa_ = max_kappa;
+
+  if (lane_change_window_cnt_ > 0) {
+    lane_change_window_cnt_--;
+    if (std::fabs(kappa_diff) > KMaxKappaChange || 
+        std::fabs(prev_kappa_diff) > KMaxKappaChange) {
+      lane_change_excitation_filt_cnt_ += 50;
+    }
+    lane_change_excitation_filt_cnt_ = 
+        std::min(lane_change_excitation_filt_cnt_, 120);
+  }
+
+  if (lane_change_excitation_filt_cnt_ > 0) {
+    lane_change_excitation_filt_cnt_ --;
+  }
+
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["remaining_path_len"] = current_xy_ref_arc_len_m;
     (*nv_ptr_)["max_kappa"] = max_kappa;
     (*nv_ptr_)["max_kappa_index"] = max_kappa_index;
     (*nv_ptr_)["max_kappa_first"] = max_kappa_first;
     (*nv_ptr_)["max_kappa_first_index"] = max_kappa_first_index;
+    (*nv_ptr_)["kappa_diff"] = kappa_diff;
+    (*nv_ptr_)["lane_change_excitation_filt_cnt"] = lane_change_excitation_filt_cnt_;
+    (*nv_ptr_)["lane_change_window_cnt_"] = lane_change_window_cnt_;
+    (*nv_ptr_)["KMaxKappaChange"] = KMaxKappaChange;
   }
   ADEBUG << "max_kappa: " << max_kappa;
   ADEBUG << "max_kappa_index: " << max_kappa_index;
   ADEBUG << "max_kappa_first: " << max_kappa_first;
   ADEBUG << "max_kappa_first_index: " << max_kappa_first_index;
+  ADEBUG << "kappa_diff: " << kappa_diff;
+  ADEBUG << "lane_change_excitation_filt_cnt: " << lane_change_excitation_filt_cnt_;
+  ADEBUG << "KMaxKappaChange: " << KMaxKappaChange;
+
 
   // update QR matrix
   UpdateQRMatrix();
@@ -1858,6 +1920,23 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   lookahead_time_ = pnc::Clamp(lookahead_time_, 0.1, 0.4);
   double lookahead_dis = pnc::TruckStateProvider::speed() * lookahead_time_;
   lookahead_dis = pnc::Clamp(lookahead_dis, 0.2, 3.0);
+
+  // zjc@20260820 Optimize the overshoot after step excitation
+  // 减小预瞄距离，减小补偿量
+  double lane_change_lookahead_pct = 0.0;
+  if (lane_change_excitation_filt_cnt_ > 0) {
+    if (lane_change_excitation_filt_cnt_ <= 20) {
+      lane_change_lookahead_pct = 1.0 - lane_change_excitation_filt_cnt_ * 0.05;
+    }
+    lookahead_dis *= lane_change_lookahead_pct;
+  } else {
+    lane_change_lookahead_pct = 1.0;
+  }
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lane_change_lookahead_pct"] = lane_change_lookahead_pct;
+  }
+  ADEBUG << "lane_change_lookahead_pct: " << lane_change_lookahead_pct;
+
   pnc::TrajectoryPoint lookahead_point =
       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(lookahead_dis, 0.0));
   double lookahead_heading_error_raw = pnc::NormalizeAngle(0.0 - lookahead_point.path_point().theta());
@@ -2499,12 +2578,11 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     (*nv_ptr_)["lateral_error_raw"] = lateral_error_raw_;
     (*nv_ptr_)["diff_lateral_error"] = diff_lateral_error;
     (*nv_ptr_)["lateral_error_used"] = lateral_error;
-    (*nv_ptr_)["lane_change_status"] = local_view.trajectory->lane_change_status().status();
   }
   debug->set_mpc_l_error(lateral_error);
   ADEBUG << "lateral_error_raw: " << lateral_error_raw_;
   ADEBUG << "lateral_error_used: " << lateral_error;
-
+ 
   // 航向角误差
   double heading_error = pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta());
   if (FLAGS_use_utm_coordinate) {
@@ -2988,6 +3066,44 @@ void LatController::UpdateStateBound(
     }
   }
 
+  // zjc@20260820 Optimize the overshoot after step excitation
+  // 对曲率跳变的影响做滤波处理
+  double lane_change_alpha_ref = 0.2;
+  if (lane_change_excitation_filt_cnt_ > 0) {
+    if (lane_change_excitation_filt_cnt_ <= 15) { // 0.5~0.8
+      lane_change_alpha_ref = 0.7 - lane_change_excitation_filt_cnt_ * 0.03;
+    }
+    for (int i = 1; i < prediction_horizon_ + 1; ++i){
+        // 1、读取前后时刻参考转角
+        const double delta_r_prev = reference_state_vec_[i-1](2);
+        const double delta_r_curr = reference_state_vec_[i](2);
+
+        // 2、前向一阶IIR低通滤波
+        double delta_r_smooth = lane_change_alpha_ref * delta_r_curr + 
+                                (1.0 - lane_change_alpha_ref) * delta_r_prev;
+
+        // 3、回写参考状态、参考控制量
+        reference_state_vec_[i](2) = delta_r_smooth;
+        reference_control_vec_[i](0) = delta_r_smooth;
+
+        // 4、关键：使用平滑后delta_r重新计算扰动项 matrix_wd_vec_[i]
+        const auto& traj_pt = resample_trajectory[i];
+        const double velocity = std::max(2.0, traj_pt.v());
+        const double cos_delta = std::cos(delta_r_smooth);
+        const double cos_delta_sq_inv = 1.0 / (cos_delta * cos_delta);
+
+        matrix_wd_vec_[i](1) = -1.0 * velocity / wheel_base_
+                               * delta_r_smooth
+                               * cos_delta_sq_inv
+                               * mpc_ts_;
+    }
+  } else {
+    lane_change_alpha_ref = 1.0;
+  }
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lane_change_alpha_ref"] = lane_change_alpha_ref;
+  }
+  ADEBUG << "lane_change_alpha_ref: " << lane_change_alpha_ref;
   // ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
   // ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
@@ -3101,7 +3217,24 @@ void LatController::UpdateQRMatrix() {
   ADEBUG << "reference_acceleration_average: "
          << reference_acceleration_average;
 
-
+  // zjc@20260820 Optimize the overshoot after step excitation
+  // 减小误差的权重
+  double lane_change_matrix_q_gain = 0.25;
+  if (lane_change_excitation_filt_cnt_ > 0) {
+    if (lane_change_excitation_filt_cnt_ < 20) {
+      lane_change_matrix_q_gain = 0.9 - 0.03 * lane_change_excitation_filt_cnt_;
+    }
+    matrix_q_updated_(0, 0) *= lane_change_matrix_q_gain;
+    matrix_qf_updated_(0, 0) *= lane_change_matrix_q_gain;
+    matrix_q_updated_(1, 1) *= lane_change_matrix_q_gain;
+    matrix_qf_updated_(1, 1) *= lane_change_matrix_q_gain;    
+  } else {
+    lane_change_matrix_q_gain = 1.0;
+  }
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["lane_change_matrix_q_gain"] = lane_change_matrix_q_gain;
+  }
+  ADEBUG << "lane_change_matrix_q_gain: " << lane_change_matrix_q_gain;
   // matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
   //     std::fabs(matched_position_point_.path_point().kappa()));
   // matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(

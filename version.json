@@ -10,17 +10,17 @@
                 "do_artifacts": [
                     {
                         "base": "pavaro-dpw",
-                        "version": "0.7.430.53",
+                        "version": "0.7.430.56",
                         "dest": "apollo"
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.62",
+                        "version": "0.1.15.85",
                         "dest": "interface"
                     },
                     {
                         "base": "ros2-dep-new",
-                        "version": "0.1.7.8",
+                        "version": "0.1.7.12",
                         "dest": "ros2_dep"
                     },
                     {
@@ -30,7 +30,7 @@
                     },
                     {
                         "base": "guard-new",
-                        "version": "0.1.7.7",
+                        "version": "0.1.7.38",
                         "dest": "guard"
                     }
                 ],
@@ -52,17 +52,17 @@
                 "do_artifacts": [
                     {
                         "base": "pavaro-dpw",
-                        "version": "0.7.430.53",
+                        "version": "0.7.430.56",
                         "dest": "apollo"
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.62",
+                        "version": "0.1.15.85",
                         "dest": "interface"
                     },
                     {
                         "base": "ros2-dep-new",
-                        "version": "0.1.7.8",
+                        "version": "0.1.7.12",
                         "dest": "ros2_dep"
                     },
                     {
@@ -72,12 +72,12 @@
                     },
                     {
                         "base": "guard-new",
-                        "version": "0.1.7.7",
+                        "version": "0.1.7.38",
                         "dest": "guard"
                     },
 	                  {
                         "base": "lichtblick-bridge-new",
-                        "version": "0.1.1.10",
+                        "version": "0.1.1.13",
                         "dest": "lichtblick-bridge",
                         "lib_only": true
                     }

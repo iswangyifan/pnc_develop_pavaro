@@ -245,6 +245,8 @@ class DebugTool : public apollo::os::computing::Component<> {
 
   void PublishPlanningDebugInfo();
 
+  void PublishPathBoundDebugInfo();
+
   void PublishPlanningOverlayText();
 
   void PublishChassisOverlayText();
@@ -369,6 +371,8 @@ class DebugTool : public apollo::os::computing::Component<> {
       planning_debug_marker_pub_, origin_planning_debug_marker_pub_,
       em_lanes_marker_pub_, em_object_marker_pub_, pred_traj_marker_pub_,
       traffic_lights_;
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+      path_bound_marker_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::Marker>>
       routing_marker_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
@@ -506,6 +510,7 @@ class DebugTool : public apollo::os::computing::Component<> {
   double trajectory_time_used_by_control_ = 0.0;
 
   std::atomic<double> last_planning_timestamp_{0.0};
+  std::atomic<double> last_path_bound_timestamp_{0.0};
   std::atomic<double> last_reference_lines_timestamp_{0.0};
   std::atomic<double> last_em_obstalces_timestamp_{0.0};
   std::atomic<double> last_em_lanes_timestamp_{0.0};

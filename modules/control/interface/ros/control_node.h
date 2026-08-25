@@ -59,6 +59,7 @@ class ControlNode : public apollo::os::computing::Component<> {
       const deepway::control::ControlCommand& control_command);
 
   void CreateReaders();
+  std::string SubTopic(const std::string& master_topic) const;
 
  private:
   //rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
