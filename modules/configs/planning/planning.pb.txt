@@ -523,6 +523,7 @@ default_task_config: {
       discount_factor: 0.9
       eudm_preference: 3.0
       lateral_consistency: 30.0
+      platoon_follow: 40.0
     }
     admm_ilqr_solver_config {
       max_admm_iter: 20

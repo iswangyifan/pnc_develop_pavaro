@@ -122,37 +122,39 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
 
   double comfort_cost = ComputeComfortCost(candidate->controls);
 
-  double lat_consistency_cost =
-      ComputeLateralConsistencyCost(frame, candidate->lane_id,
-                                    candidate->states, lateral) *
-      weights_.lateral_consistency();
+  // double lat_consistency_cost =
+  //     ComputeLateralConsistencyCost(frame, candidate->lane_id,
+  //                                   candidate->states, lateral) *
+  //     weights_.lateral_consistency();
 
-  double consistency_cost =
-      ComputeConsistencyCost(frame, candidate->lane_id, last_best_lane_id) *
-          weights_.consistency() +
-      lat_consistency_cost;
+  // double consistency_cost =
+  //     ComputeConsistencyCost(frame, candidate->lane_id, last_best_lane_id) *
+  //         weights_.consistency() +
+  //     lat_consistency_cost;
 
   double eudm_cost =
       ComputeEudmPreferenceCost(candidate->eudm_cost, best_eudm_cost) *
       weights_.eudm_preference();
 
-  double reference_cost =
-      ComputeReferenceCost(frame, candidate->lane_id, reference_line_info) *
-      weights_.reference_deviation();
+  // double reference_cost =
+  //     ComputeReferenceCost(frame, candidate->lane_id, reference_line_info) *
+  //     weights_.reference_deviation();
 
-  double traj_deviation_cost =
-      ComputeTrajectoryDeviationCost(frame, candidate->lane_id, lateral) *
-      weights_.traj_deviation();
+  // double traj_deviation_cost =
+  //     ComputeTrajectoryDeviationCost(frame, candidate->lane_id, lateral) *
+  //     weights_.traj_deviation();
+
+  double platoon_follow_cost =
+      ComputePlatoonFollowCost(frame, candidate->states) *
+      weights_.platoon_follow();
 
   // double illegal_lane_change_cost =
   //     ComputeIllegalLaneChangeCost(frame, candidate->lane_id,
   //                                  frame->GetCurrentReferenceLineInfo()) *
   //     weights_.illegal_lane_change();
-  double illegal_lane_change_cost = 0.0;
 
-  double total_cost = safety_cost + progress_cost + comfort_cost +
-                      consistency_cost + reference_cost + traj_deviation_cost +
-                      illegal_lane_change_cost + eudm_cost;
+  double total_cost = safety_cost + progress_cost + comfort_cost + eudm_cost +
+                      platoon_follow_cost;
 
   candidate->cost = total_cost;
 
@@ -161,11 +163,12 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
              << "lane_id: " << candidate->lane_id
              << ", Total cost: " << total_cost << ", Safety: " << safety_cost
              << ", Progress: " << progress_cost << ", Comfort: " << comfort_cost
-             << ", Consistency: " << consistency_cost
-             << " (lat " << lat_consistency_cost << ")"
-             << ", Reference: " << reference_cost
-             << ", TrajDeviation: " << traj_deviation_cost
-             << ", Illegal LC: " << illegal_lane_change_cost
+            //  << ", Consistency: " << consistency_cost
+            //  << " (lat " << lat_consistency_cost << ")"
+            //  << ", Reference: " << reference_cost
+            //  << ", TrajDeviation: " << traj_deviation_cost
+             << ", PlatoonFollow: " << platoon_follow_cost
+            //  << ", Illegal LC: " << illegal_lane_change_cost
              << ", Eudm: " << eudm_cost;
   ADEBUG << cost_debug.str();
 
@@ -539,6 +542,11 @@ double TrajectoryEvaluator::ComputeComfortCost(
   return cost;
 }
 
+bool TrajectoryEvaluator::HasValidLaneOrder(const ReferenceLine& ref_line) {
+  return ref_line.platoon_property().type ==
+         PlatooningRefLineProperty::Type::LANE_CENTER_LINE;
+}
+
 double TrajectoryEvaluator::ComputeConsistencyCost(
     Frame* const frame, const std::string& candi_lane_id,
     const std::string& last_best_lane_id) {
@@ -558,18 +566,26 @@ double TrajectoryEvaluator::ComputeConsistencyCost(
   // ADEBUG << "candi_lane_id: " << candi_lane_id
   //        << ", last_best_lane_id: " << last_best_lane_id;
 
+  if (!HasValidLaneOrder(candi_ref_line_info->reference_line())) {
+    return 0.0;
+  }
+
   pnc::LaneOrder candi_lane_order =
       candi_ref_line_info->reference_line().lane_order();
-  pnc::LaneOrder last_lane_order =
-      last_ref_line_info->reference_line().lane_order();
 
-  int order_diff_to_last = std::abs(static_cast<int>(candi_lane_order) -
-                            static_cast<int>(last_lane_order));
+  int order_diff_to_last = 0;
+  if (HasValidLaneOrder(last_ref_line_info->reference_line())) {
+    order_diff_to_last =
+        std::abs(static_cast<int>(candi_lane_order) -
+                 static_cast<int>(last_ref_line_info->reference_line()
+                                      .lane_order()));
+  }
 
   double cost = static_cast<double>(order_diff_to_last) * 0.5;
 
   const auto& cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
-  if (cur_ref_line_info == nullptr) {
+  if (cur_ref_line_info == nullptr ||
+      !HasValidLaneOrder(cur_ref_line_info->reference_line())) {
     return cost;
   }
 
@@ -761,6 +777,39 @@ double TrajectoryEvaluator::ComputeTrajectoryDeviationCost(
   //        << ", candi_lane_id: " << candi_lane_id
   //        << ", valid_count: " << valid_count;
   return cost;
+}
+
+double TrajectoryEvaluator::ComputePlatoonFollowCost(
+    Frame* const frame, const std::vector<State>& states) {
+  const auto& leader_ref_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+  if (leader_ref_line_info == nullptr || states.empty()) {
+    return 0.0;
+  }
+
+  const std::vector<double> lateral =
+      LateralProfile(leader_ref_line_info->reference_line(), states);
+
+  // 死区放过车道保持的正常抖动；上限留够一个车道宽，领航车变道时才有梯度。
+  constexpr double kDeadZone = 0.3;
+  constexpr double kMaxErr = 3.0;
+
+  double cost = 0.0;
+  double weight_sum = 0.0;
+  const int states_size = static_cast<int>(lateral.size());
+  for (int i = 0; i < states_size; ++i) {
+    if (std::isnan(lateral[i])) {
+      continue;
+    }
+    // 近端权重小、远端权重大，折扣写法与变道贴线代价一致。
+    const double weight =
+        std::pow(weights_.discount_factor(), (states_size - i) / 10);
+    const double e =
+        pnc::Clamp(std::abs(lateral[i]) - kDeadZone, 0.0, kMaxErr);
+    cost += e * e * weight;
+    weight_sum += weight;
+  }
+  // 除权重和而不是点数，代价值不随 horizon 和 discount_factor 漂移。
+  return weight_sum > 0.0 ? cost / weight_sum : 0.0;
 }
 
 double TrajectoryEvaluator::ComputeIllegalLaneChangeCost(
