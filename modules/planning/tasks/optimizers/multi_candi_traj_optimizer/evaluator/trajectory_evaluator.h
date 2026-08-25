@@ -58,6 +58,8 @@ class TrajectoryEvaluator {
 
   double ComputeComfortCost(const std::vector<Control>& controls);
 
+  static bool HasValidLaneOrder(const ReferenceLine& ref_line);
+
   double ComputeConsistencyCost(Frame* const frame,
                                 const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
@@ -66,6 +68,9 @@ class TrajectoryEvaluator {
                                        const std::string& candi_lane_id,
                                        const std::vector<State>& states,
                                        const std::vector<double>& lateral);
+
+  double ComputePlatoonFollowCost(Frame* const frame,
+                                  const std::vector<State>& states);
 
   double ComputeEudmPreferenceCost(double eudm_cost, double best_eudm_cost);
 

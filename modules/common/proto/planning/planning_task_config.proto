@@ -284,6 +284,7 @@ message EvaluateWeights {
   optional double discount_factor = 14 [default = 1.0];
   optional double eudm_preference = 15 [default = 3.0];
   optional double lateral_consistency = 16 [default = 60.0];
+  optional double platoon_follow = 17 [default = 20.0];
 }
 
 message ConstraintConfig {
