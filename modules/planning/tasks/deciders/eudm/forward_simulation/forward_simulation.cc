@@ -214,11 +214,18 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
           : pnc::TruckHelper::TractorBox(ego_pt.path_point());
   std::string ego_lane_id =
       FindEgoLaneId(frame, pnc::Vec2d(ego_pt.path_point().x(), ego_pt.path_point().y()));
+  if (ego_lane_id.empty() && LeadVehicle::Instance()->is_valided()) {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) {
+      ego_lane_id = platoon_ref_line->reference_line().id();
+    }
+  }
   auto ego_nearest_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
   if (ego_nearest_ref_line != nullptr) {
     SLBoundary ego_sl_boundary;
     if (ego_nearest_ref_line->reference_line().GetSLBoundary(ego_box,
                                                              &ego_sl_boundary)) {
+                                                              
       obstacle_groups_[ego_nearest_ref_line->reference_line().id()].emplace_back(
           ObstacleInfo(
               "ego", ego_sl_boundary, ego_box, true,
@@ -961,6 +968,90 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       double obst_s = (obst_info.sl_boundary.start_s() +
                        obst_info.sl_boundary.end_s()) / 2.0;
 
+      // The lead vehicle follows its predicted path, while its speed is
+      // propagated with the current lead-vehicle acceleration.
+      if (obst_info.is_lead_vehicle &&
+          LeadVehicle::Instance()->is_valided()) {
+        const auto& lead_prediction =
+            LeadVehicle::Instance()->prediction_trajectroy();
+        if (!lead_prediction.empty()) {
+          const double lead_acceleration =
+              LeadVehicle::Instance()->acceleration();
+          const double target_speed =
+              PlatoonInstruction::Instance()->command().target_speed();
+          const double lead_acc = std::min(
+              lead_acceleration,
+              std::max(0.0, (target_speed - obst_info.pt.v()) / sim_dt));
+          std::vector<pnc::PathPoint> lead_target_path;
+          lead_target_path.reserve(lead_prediction.size());
+          for (const auto& prediction_point : lead_prediction) {
+          lead_target_path.push_back(prediction_point.path_point());
+          }
+
+          State init_state(obst_info.pt.path_point().x(),
+                   obst_info.pt.path_point().y(),
+                   obst_info.pt.path_point().theta(), obst_info.pt.v());
+          PurePursuitController pure_pursuit;
+          pure_pursuit.Init(obst_info.wheel_base,
+                  pp_params.lookahead_dist_ratio(),
+                  pp_params.min_lookahead_dist());
+          double steer_angle = obst_info.pt.delta();
+          pure_pursuit.ComputeControlCommandWithShift(
+            lead_target_path, init_state, 0.0, &steer_angle);
+
+          Control control(lead_acc, steer_angle);
+          VehicleModel vehicle_model;
+          vehicle_model.Init(obst_info.wheel_base);
+          State next_state =
+            vehicle_model.UpdateState(init_state, control, sim_dt);
+
+          CandidateTrajectoryPoint next_point;
+          next_point.mutable_path_point()->set_x(next_state(0));
+          next_point.mutable_path_point()->set_y(next_state(1));
+          next_point.mutable_path_point()->set_theta(next_state(2));
+          next_point.mutable_path_point()->set_kappa(
+            std::tan(steer_angle) / obst_info.wheel_base);
+            next_point.set_v(next_state(3));
+          next_point.set_a(lead_acc);
+          next_point.set_delta(steer_angle);
+          next_point.set_relative_time(obst_info.pt.relative_time() + sim_dt);
+          next_point.mutable_path_point()->set_s(
+            obst_info.pt.path_point().s() +
+            std::hypot(next_state(0) - init_state(0),
+                 next_state(1) - init_state(1)));
+          obst_info.pt = next_point;
+
+          for (int j = 0; j < scenario->key_obstacles_size(); ++j) {
+            KeyObstacle* obst = scenario->mutable_key_obstacles(j);
+            if (obst->id() == obst_info.obst_id) {
+              obst->add_trajectory()->CopyFrom(next_point);
+              break;
+            }
+          }
+
+          pnc::Box2d bounding_box(
+              next_point.path_point().x(), next_point.path_point().y(),
+              next_point.path_point().theta(), obst_info.length,
+              obst_info.width);
+          SLBoundary sl_boundary;
+          if (!target_ref_line->reference_line().GetSLBoundary(
+                  bounding_box, &sl_boundary)) {
+            ADEBUG << "get lead vehicle[" << obst_info.obst_id
+                   << "]'s sl boundary failed";
+            return false;
+          }
+          obst_info.sl_boundary = sl_boundary;
+          obst_info.bounding_box = bounding_box;
+          AINFO << "[EUDM/ForwardSim] OtherAgents: lead vehicle="
+                << obst_info.obst_id << " follows prediction trajectory"
+                << " v=" << next_point.v()
+                << " a=" << lead_acc
+                << " steer=" << steer_angle
+                << " t=" << next_point.relative_time();
+          continue;
+        }
+      }
+
       // Find leading vehicle first, then decide: prediction trajectory or IDM+PP
       LonState leading_lon_state;
       FindObstsLeadingVehicle(i, obst_vec, target_ref_line, &leading_lon_state);
@@ -1310,15 +1401,17 @@ void ForwardSimulation::ApplyCutInAdaptation(
   }
   const double min_lead_speed = std::min(lead_speed, platoon_speed);
   const double ego_speed = init_state(3);
-  constexpr double kSpeedTolerance = 0.1;  // m/s, treat as "faster" if within tolerance
+  constexpr double kSpeedTolerance = 0.15;  // m/s, treat as "faster" if within tolerance
   leading_vehicle_faster_ =
       (min_lead_speed < 1e5 && min_lead_speed > ego_speed - kSpeedTolerance);
 
-  if (leading_vehicle_faster_) {
+  // Apply cut-in parameter adaptation
+  if (cut_in_active_) {
+    cut_in_duration_ += sim_dt;
     // Relax min_jerk / min_acc to allow smoother deceleration behind a
     // faster vehicle.  During cut-in, linearly recover from the relaxed
     // values back to nominal over kCutInRecoveryTime.
-    if (cut_in_active_) {
+    if (leading_vehicle_faster_) {
       const double recovery =
           std::min(cut_in_duration_ / kCutInRecoveryTime, 1.0);
       const double jerk_factor =
@@ -1328,14 +1421,9 @@ void ForwardSimulation::ApplyCutInAdaptation(
       *min_jerk *= jerk_factor;
       *min_acc *= acc_factor;
     } else {
-      *min_jerk *= kJerkRelaxFactor;
-      *min_acc *= kAccRelaxFactor;
+      *min_jerk = FLAGS_longitudinal_jerk_lower_bound;
+      *min_acc = FLAGS_longitudinal_acceleration_lower_bound;
     }
-  }
-
-  // Apply cut-in parameter adaptation
-  if (cut_in_active_) {
-    cut_in_duration_ += sim_dt;
 
     if (leading_vehicle_faster_) {
       // Linear recovery: factor goes from kCutInXxxFactor to 1.0
@@ -1363,8 +1451,8 @@ void ForwardSimulation::ApplyCutInAdaptation(
       if (leading_state(0) < safe_dist) {
         idm_params->set_desired_time_headway(orig_thw);
         idm_params->set_min_safe_distance(orig_safe_dist);
-        cut_in_active_ = false;
-        cut_in_duration_ = 0.0;
+        // cut_in_active_ = false;
+        //cut_in_duration_ = 0.0;
         AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: emergency restore, "
               << "leading_s=" << leading_state(0)
               << " safe_dist=" << safe_dist;
@@ -1449,7 +1537,7 @@ void ForwardSimulation::SetEgoSimulationParams(
     idm_params->set_desired_velocity(scenario->desired_speed() * 1.1);
   } else if (action.lon_action() == EudmLonAction::CONSERVATIVE) {
     *idm_params = config_.conservative_idm_params();
-    idm_params->set_desired_velocity(LeadVehicle::Instance()->speed() * 0.5);
+    idm_params->set_desired_velocity(LeadVehicle::Instance()->speed() * 0.7);
   }
   *pp_params = config_.pp_params();
 }
@@ -1466,8 +1554,13 @@ void ForwardSimulation::InsertEgoToObstGroups(
           : pnc::TruckHelper::TractorBox(ego_pt.path_point());
   std::string ego_lane_id =
       FindEgoLaneId(frame, pnc::Vec2d(ego_pt.path_point().x(), ego_pt.path_point().y()));
+  if (ego_lane_id.empty() && LeadVehicle::Instance()->is_valided()) {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) {
+      ego_lane_id = platoon_ref_line->reference_line().id();
+    }
+  }
   auto ego_nearest_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
-
   if (ego_nearest_ref_line == nullptr) {
     return;
   }
@@ -1939,7 +2032,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(
     if (kv.first == current_lane_id) continue;
 
     for (const auto& obs : kv.second) {
-      if (obs.is_ego) continue;
+      if (obs.obst_id == current_obst.obst_id) continue;
 
       // Project the obstacle's bounding box onto the current lane's reference
       // line so that longitudinal and lateral distances are comparable.

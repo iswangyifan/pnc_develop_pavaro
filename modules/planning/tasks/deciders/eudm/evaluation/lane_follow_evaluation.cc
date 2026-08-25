@@ -203,16 +203,13 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
 }
 
 bool LaneFollowEvaluation::CalculateEfficiencyCost(
-    const EudmScenario& scenario, std::vector<double> layer_time,
+  const EudmScenario& scenario,std::vector<double> layer_time,
     double* const efficiency_cost) {
-  constexpr double kEgoLackSpeedToDesiredSpeedWeight = 0.3;
+  constexpr double kEgoLackSpeedToDesiredSpeedWeight = 0.1;
   constexpr double kEgoOverSpeedToDesiredSpeedWeight = 0.03;
   constexpr double kEgoDesiredSpeedTolerateGap = 1.0;
-  // Leading vehicle blocking cost weights, consistent with
-  // EudmPlanner::CostFunction's efficiency cost design
-  constexpr double kEgoBlockedByLeadingUnitCost = 0.5;
-  constexpr double kLeadingBlockedDesiredVelUnitCost = 0.2;
-  constexpr double kLeadingDistanceThreshold = 50.0;
+  constexpr double kEgoBehindLeadSpeedThreshold = 0.5;
+  constexpr double kEgoBehindLeadSpeedUnitCost = 0.1;
 
   const auto& ego_trajectory = scenario.ego_trajectory();
   if (ego_trajectory.empty()) {
@@ -233,53 +230,46 @@ bool LaneFollowEvaluation::CalculateEfficiencyCost(
     layer_index++;
     double ego_v = pt.v();
 
-    // Speed deviation from desired (consistent with EudmPlanner::CostFunction)
+      // Speed deviation from desired (consistent with EudmPlanner::CostFunction)
     if (ego_v < desired_v) {
-      *efficiency_cost +=
-          kEgoLackSpeedToDesiredSpeedWeight * std::fabs(ego_v - desired_v);
+      double added_cost =
+        kEgoLackSpeedToDesiredSpeedWeight * std::fabs(ego_v - desired_v);
+      *efficiency_cost += added_cost;
     } else if (ego_v > desired_v + kEgoDesiredSpeedTolerateGap) {
-      *efficiency_cost +=
-          kEgoOverSpeedToDesiredSpeedWeight *
-          std::fabs(ego_v - desired_v - kEgoDesiredSpeedTolerateGap);
+      double added_cost =
+        kEgoOverSpeedToDesiredSpeedWeight *
+        std::fabs(ego_v - desired_v - kEgoDesiredSpeedTolerateGap);
+      *efficiency_cost += added_cost;
     }
 
-    // Leading vehicle blocking: when ego is below desired speed and
-    // blocked by a leading vehicle, add extra penalty
-    if (ego_v < desired_v) {
-      for (const auto& obst : scenario.key_obstacles()) {
-        if (i >= obst.trajectory_size()) {
-          continue;
-        }
-        const auto& obst_pt = obst.trajectory(i);
-        double dx = pt.path_point().x() - obst_pt.path_point().x();
-        double dy = pt.path_point().y() - obst_pt.path_point().y();
-        double dist = std::hypot(dx, dy);
-        // Check if obstacle is ahead of ego (rough longitudinal check)
-        double ego_heading = pt.path_point().theta();
-        double proj_longitudinal =
-            dx * std::cos(ego_heading) + dy * std::sin(ego_heading);
-        if (proj_longitudinal > 0.0 && dist < kLeadingDistanceThreshold) {
-          double leading_v = obst_pt.v();
-          double distance_ratio =
-              std::max(0.2, 1.0 - dist / kLeadingDistanceThreshold);
-          double ego_blocked =
-              ego_v > leading_v ? ego_v - leading_v : 0.0;
-          double leading_to_desired =
-              leading_v < desired_v ? desired_v - leading_v : 0.0;
-          *efficiency_cost +=
-              distance_ratio *
-              (kEgoBlockedByLeadingUnitCost * ego_blocked +
-               kLeadingBlockedDesiredVelUnitCost * leading_to_desired);
-          break;  // only consider the first leading vehicle
+    double leading_v = 100.0;
+    std::string leading_id;
+    if (LeadVehicle::Instance()->is_valided() &&
+        LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
+      leading_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+      for (const auto& obstacle : scenario.key_obstacles()) {
+        if (obstacle.id() == leading_id &&
+            i < obstacle.trajectory_size()) {
+          leading_v = obstacle.trajectory(i).v();
+          break;
         }
       }
+    }
+
+    if((leading_v < 100.0) &&
+        leading_v - ego_v > kEgoBehindLeadSpeedThreshold) {
+      const double speed_gap = leading_v - ego_v;
+      const double added_cost =
+          kEgoBehindLeadSpeedUnitCost *
+          (speed_gap - kEgoBehindLeadSpeedThreshold);
+      *efficiency_cost += added_cost;
     }
   }
   return true;
 }
 
 bool LaneFollowEvaluation::CalculateSafetyCost(
-    const EudmScenario& scenario, std::vector<double> layer_time,
+  const EudmScenario& scenario, std::vector<double> layer_time,
     double* const safety_cost) {
   constexpr double kObstInflatedLength = 0.4;
   constexpr double kObstInflatedWidth = 0.4;
@@ -391,25 +381,15 @@ bool LaneFollowEvaluation::CalculateSafetyCost(
         continue;
       }
 
-      // Compute distance and relative velocity cost (RSS-like)
-      double dx = ego_pt.path_point().x() - obst_pt.path_point().x();
-      double dy = ego_pt.path_point().y() - obst_pt.path_point().y();
-      double dist = std::hypot(dx, dy);
+      // // Compute distance and relative velocity cost (RSS-like)
+      // double dx = ego_pt.path_point().x() - obst_pt.path_point().x();
+      // double dy = ego_pt.path_point().y() - obst_pt.path_point().y();
+      // double dist = std::hypot(dx, dy);
 
-      // Project into longitudinal direction (ego heading)
-      double ego_heading = ego_pt.path_point().theta();
-      double longi_dist =
-          dx * std::cos(ego_heading) + dy * std::sin(ego_heading);
-
-      // Only penalize obstacles that are ahead (positive longitudinal)
-      if (longi_dist > 0.0) {
-        double rel_vel = ego_pt.v() - obst_pt.v();
-        // Safety cost grows as distance decreases and relative velocity increases
-        double safe_dist = std::max(kMinSafetyDistance, longi_dist);
-        *safety_cost += kSafetyDistanceWeight / safe_dist +
-                        kSafetyVelocityWeight * std::max(0.0, rel_vel) /
-                            safe_dist;
-      }
+      // // Project into longitudinal direction (ego heading)
+      // double ego_heading = ego_pt.path_point().theta();
+      // double longi_dist =
+      //     dx * std::cos(ego_heading) + dy * std::sin(ego_heading);
     }
   }
 
@@ -659,7 +639,7 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
     if (layer0.lat_action() == layer1.lat_action() || layer1.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
       *behavior_cost += kLatConsistencyReward;
     }
-    if (layer0.lon_action() == layer1.lon_action()) {
+    if (layer0.lon_action() == layer1.lon_action() || layer1.lon_action() == EudmLonAction::MODERATE) {
       *behavior_cost += kLonConsistencyReward;
     }
   }
