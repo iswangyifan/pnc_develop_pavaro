@@ -196,7 +196,6 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
     rear_axle_to_center_ = 2.5335;
   }
   AINFO << "locp wheel_base_tractor_ = " << wheel_base_tractor_;
-  
   EgoCurvatureEstimatorConfig curvature_estimator_config =
       ego_curvature_estimator_.Config();
   curvature_estimator_config.wheelbase_m = wheel_base_tractor_;
@@ -3084,14 +3083,14 @@ void LocpController::EvaluateGridPrediction() {
        local_view_.prediction_obstacles->prediction_obstacle()) {
     const int obs_id = obs.has_perception_obstacle()
         ? obs.perception_obstacle().id() : -1;
-
-    // ---- t=0 current position check ----
-    // Use perception_obstacle position directly (ego frame) to check
-    // whether the obstacle is already overlapping any grid cell NOW.
-    // This catches oncoming targets that were filtered out of the
-    // prediction trajectory but are still physically present.
+    
     if (obs.has_perception_obstacle()) {
       const auto& perc = obs.perception_obstacle();
+      // if (obs_id == 5050) {
+      //    AINFO << "[DEBUG_5050_T0] obs_id=" << obs_id
+      //        << " pos=(" << perc.position().x() << ", " << perc.position().y() << ")"
+      //        << " width=" << perc.width() << " length=" << perc.length();
+      //  }
       const double hw = std::max(0.5, perc.width() * 0.5);
       const double hl = std::max(0.5, perc.length() * 0.5);
       ObstaclePredictedState t0_state;
@@ -3166,6 +3165,16 @@ bool LocpController::ObstacleOverlapsCell(
 
   const bool x_overlap = obs_x_min < cell_x_max && obs_x_max > cell_x_min;
   const bool y_overlap = obs_y_min < cell_y_max && obs_y_max > cell_y_min;
+  // if (state.relative_time_sec == 0.0) {
+  //   bool touches_right_cell = (obs_y_max > cell_y_min && obs_y_min < cell_y_max && cell_y_min < -1.0);
+  //   if (touches_right_cell) {
+  //     AINFO << "[DEBUG_Overlap] obs_box: y[" << obs_y_min << "," << obs_y_max << "]"
+  //           << " | cell_y[" << cell_y_min << "," << cell_y_max << "]"
+  //           << " | y_overlap=" << y_overlap
+  //           << " | half_width=" << state.half_width
+  //           << " | center_y=" << state.y;
+  //   }
+  // }
   return x_overlap && y_overlap;
 }
 // Unified pre-state-machine enable check
@@ -3242,13 +3251,46 @@ void LocpController::CheckLocpEnable(LocpInput* input,
   } else if (occupancy_grid_enabled_ && !dominant_left_side) {
     grid_ok = CanEvadeLeft();
   }
+   // ---- Condition 4: sharp curve suppression ----
+  bool curve_ok = true;
+  if (local_view_.adc_trajectory) {
+      const auto& adc_traj = *local_view_.adc_trajectory;
+      double avg_kappa = 0.0;
+      int count = 0;
+      for (const auto& tp : adc_traj.trajectory_point()) {
+          if (tp.relative_time() < 0.0) continue;
+          if (tp.relative_time() > 1.0) break;
+          if (tp.path_point().has_kappa()) {
+              avg_kappa += std::fabs(tp.path_point().kappa());
+              ++count;
+          }
+      }
+      if (count > 0) {
+          avg_kappa /= count;
+          const double eps = 1e-9;
+          if (avg_kappa > eps) {
+              double radius = 1.0 / avg_kappa;
+              // 
+              const double kSharpCurveRadiusThreshold =
+                  config_.has_locp_sharp_curve_radius_threshold()
+                      ? config_.locp_sharp_curve_radius_threshold()
+                      : 150.0;
+              if (radius < kSharpCurveRadiusThreshold) {
+                  curve_ok = false;
+                  AWARN << "LOCP suppressed due to sharp curve: radius=" << radius
+                        << "m < threshold=" << kSharpCurveRadiusThreshold << "m";
+                }
+            }
+        }
+    }
 
-  if (!speed_ok || !space_ok || !grid_ok) {
+  if (!speed_ok || !space_ok || !grid_ok || !curve_ok) {
     AWARN << "locp enable check FAILED: "
           << "target_side=" << (dominant_left_side ? "left" : "right")
           << " speed_ok=" << speed_ok << "(" << input->v_kph << "kph)"
           << " space_ok=" << space_ok << "(" << available_space << "m)"
           << " grid_ok=" << grid_ok
+          << " curve_ok=" << curve_ok
           << " risk=" << RiskLevelName(input->risk);
     input->locp_active_suppressed = true;
   } else {
@@ -3593,9 +3635,17 @@ PlannerTrajectoryRisk LocpController::EvaluatePlannerTrajectoryAgainstTarget(
     EgoEnvelopeCollisionResult collision_result =
         ego_envelope_collision_checker_.Check(planner_states, target_polygons);
 
+    // result.collision_detected = collision_result.collision &&
+    //     collision_result.ttc_sec <= collision_ttc_threshold_sec_;
+    // result.min_ttc_sec = collision_result.collision ? collision_result.ttc_sec : 999.0;
+    double effective_ttc = collision_result.ttc_sec;
+    if (!std::isfinite(effective_ttc) || std::signbit(effective_ttc)) {
+        effective_ttc = 1e5;
+    }
     result.collision_detected = collision_result.collision &&
-        collision_result.ttc_sec <= collision_ttc_threshold_sec_;
-    result.min_ttc_sec = collision_result.collision ? collision_result.ttc_sec : 999.0;
+                            effective_ttc <= collision_ttc_threshold_sec_;
+    result.min_ttc_sec = effective_ttc;
+
     result.collision_x = collision_result.collision_x;
     result.collision_y = collision_result.collision_y;
     result.collision_side = collision_result.side;

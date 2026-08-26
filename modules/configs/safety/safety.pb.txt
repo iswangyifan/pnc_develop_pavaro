@@ -80,7 +80,7 @@ locp_overshoot_min_duration_ratio: 0.10
 enable_locp_occupancy_grid: true
 locp_grid_rear_range_m: -20.0
 locp_grid_forward_speed_factor: 2.5
-locp_grid_forward_min_m: 10.0
+locp_grid_forward_min_m: 20.0
 locp_grid_mid_point_speed_factor: 0.5
 enable_locp_lead_funnel: true
 locp_funnel_max_history_sec: 5.0
@@ -102,7 +102,7 @@ locp_evasion_threshold_ratio: 0.5
 locp_exit_active_confirm_cycles: 3
 locp_planner_collision_ttc_threshold_sec: 1.8
 locp_planner_collision_horizon_sec: 3.0
-
+locp_sharp_curve_radius_threshold: 150.0
 
 
 # ---------- EaesConfig ----------
