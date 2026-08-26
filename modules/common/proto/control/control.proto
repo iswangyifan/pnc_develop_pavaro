@@ -9,6 +9,12 @@ import "error_code.proto";
 import "debug.proto";
 
 message ControlCommand {
+  enum WeightLearnStatus {
+    WEIGHT_LEARN_NULL = 0;
+    LEARNING = 1;
+    COMPLETE_LEARN = 2;
+    FAILED = 3;
+  }
   optional pnc.Header header = 1;
   // final control command
   optional double wheel_torque = 2;  // target torque in Nm
@@ -41,6 +47,8 @@ message ControlCommand {
   optional bool decelerate_isvalid = 17;
   optional bool steering_isvalid = 18;
   optional bool emergency_brake_flag = 19;
+
+  optional WeightLearnStatus weight_learn_status = 20;
 }
 
 message Debug {

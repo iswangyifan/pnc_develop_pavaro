@@ -153,6 +153,10 @@ message VehicleBodyInfo {
 
   // false: 科密, true: 博世
   optional bool black_trst_vld = 19;
+  //领航车车重学习设置
+  optional bool ipts_leadveh_weight_learn_set = 20;
+  // 领航车设置的跟随车挡位R/N/D
+  optional GearPosition ipts_flw_vehrnd_set = 21;
 }
 
 message WheelSpeedInfo {

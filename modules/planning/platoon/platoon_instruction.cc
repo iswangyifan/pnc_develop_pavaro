@@ -125,12 +125,17 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
   command_.set_ego_vehicle_id(platoon_state.vehicle_id());
   command_.set_ego_position_in_platoon(platoon_state.vehicle_pos());
 
-  pnc::LeadVehicle lead_vehicle = ChooseLeadVehicle(lead_vehicles, platoon_state);
+  const pnc::LeadVehicle* lead_vehicle_ptr =
+      ChooseLeadVehicle(lead_vehicles, platoon_state);
+
+  const pnc::LeadVehicle& lead_vehicle =
+      lead_vehicle_ptr != nullptr ? *lead_vehicle_ptr
+                                  : pnc::LeadVehicle::default_instance();
   if (!lead_vehicle.has_vehicle_body_info()) {
     command_.set_lane_change_direction(planning::PlatoonCommand::FORWARD);
   }
 
-  auto vehicle_body_info = lead_vehicle.vehicle_body_info();
+  const auto& vehicle_body_info = lead_vehicle.vehicle_body_info();
 
   if (!vehicle_body_info.left_turn_signal() &&
       !vehicle_body_info.right_turn_signal()) {
@@ -151,6 +156,8 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
   command_.set_wiper_valid(vehicle_body_info.wiper_valid());
   command_.set_horn(static_cast<pnc::HornType>(vehicle_body_info.horn()));
   command_.set_manual_emergency_brake(vehicle_body_info.manual_emergency_brake());
+  command_.set_ipts_leadveh_weight_learn_set(vehicle_body_info.ipts_leadveh_weight_learn_set());
+  command_.set_gear_request(vehicle_body_info.ipts_flw_vehrnd_set());
   ADEBUG << "vehicle_body_info.horn: " << vehicle_body_info.horn()
          << ", vehicle_body_info.wiper: " << vehicle_body_info.wiper()
          << ", vehicle_body_info.wiper_valid: "
@@ -422,7 +429,7 @@ void PlatoonInstruction::modify_safe_following_distance(double safe_distance) {
   command_.set_min_safe_following_distance(safe_distance);
 }
 
-pnc::LeadVehicle PlatoonInstruction::ChooseLeadVehicle(
+const pnc::LeadVehicle* PlatoonInstruction::ChooseLeadVehicle(
     const pnc::LeadVehicles& lead_vehicles,
     const pnc::PlatoonState& platoon_state) {
   int lead_vehicle_id = 99990;
@@ -432,18 +439,17 @@ pnc::LeadVehicle PlatoonInstruction::ChooseLeadVehicle(
 
   for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
     if (lead_vehicle_id == lead_vehicle.id()) {
-      return lead_vehicle;
+      return &lead_vehicle;
     }
   }
 
   for (const auto& lead_vehicle : lead_vehicles.lead_vehicles()) {
     if (int(99990) == lead_vehicle.id()) {
-      return lead_vehicle;
+      return &lead_vehicle;
     }
   }
 
-  pnc::LeadVehicle res;
-  return res;
+  return nullptr;
 }
 
 } // namespace planning

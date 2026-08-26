@@ -42,7 +42,7 @@ class PlatoonInstruction {
     double expire_ts;
   };
 
-  pnc::LeadVehicle ChooseLeadVehicle(
+  const pnc::LeadVehicle* ChooseLeadVehicle(
       const pnc::LeadVehicles& lead_vehicles,
       const pnc::PlatoonState& platoon_state);
 
