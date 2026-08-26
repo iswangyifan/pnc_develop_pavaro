@@ -546,8 +546,16 @@ bool LonSafety::Process(const LocalView& local_view,
         safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
         safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
         AINFO << "aeb_obstacle.type: " << aeb_obstacle.type();
-      if(config_.enable_check_occ_safety() == false && aeb_obstacle.type() !=3 && aeb_obstacle.type() != 4
-            && aeb_obstacle.is_debug_obstacle() != 2){
+        const bool is_vru = aeb_obstacle.type() == 3 || aeb_obstacle.type() == 4;
+        const double ego_speed_kph = std::fabs(pnc::TruckStateProvider::speed()) * 3.6;
+        const bool allow_vru_deceleration = config_.occ_control_seq() > 0.5 &&
+                     ego_speed_kph < 30.0;             
+        // Temporary VRU AEB enable signal; remove after dedicated config is available.
+        const bool allow_deceleration =!config_.enable_check_occ_safety() &&
+                    aeb_obstacle.is_debug_obstacle() != 2 &&
+                   (!is_vru || allow_vru_deceleration);
+
+      if(allow_deceleration){
         safety->set_emergency_brake_required(config_.emergency_brake_required());
         safety->set_decelerate_isvalid(config_.decelerate_isvalid());
         safety->set_decelerate(aeb_brake_decelerate_);
