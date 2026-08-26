@@ -1484,6 +1484,30 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.heading, &stream);
   stream << ",\"speed_mps\":";
   WriteNumber(frame.ego.speed_mps, &stream);
+  stream << ",\"global_state\":";
+  if (frame.ego.has_global_state) {
+    stream << frame.ego.global_state;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"global_state_name\":\"" << JsonEscape(frame.ego.global_state_name)
+         << "\"";
+  stream << ",\"hnp_work_status\":";
+  if (frame.ego.has_hnp_work_status) {
+    stream << frame.ego.hnp_work_status;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"hnp_status_name\":\"" << JsonEscape(frame.ego.hnp_status_name)
+         << "\"";
+  stream << ",\"ipts_function_mode_req\":";
+  if (frame.ego.has_ipts_function_mode_req) {
+    stream << frame.ego.ipts_function_mode_req;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"ipts_function_mode_req_name\":\""
+         << JsonEscape(frame.ego.ipts_function_mode_req_name) << "\"";
   stream << ",\"polygon\":";
   WritePointList(frame.ego.polygon, &stream);
   stream << ",\"hitch_point\":";
