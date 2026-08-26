@@ -323,6 +323,7 @@ class AESStateMemory {
 
   bool steering_returning_ = false;
   bool emergency_brake_latched_ = false;
+  float emergency_brake_latched_time_s_ = 0.0f;
 
   Kalman1D yaw_kf;      // Kalman filter for yaw rate
   Kalman1D lon_acc_kf;  // Kalman filter for longitudinal acceleration

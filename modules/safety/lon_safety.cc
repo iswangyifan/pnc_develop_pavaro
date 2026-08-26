@@ -289,12 +289,16 @@ bool LonSafety::Process(const LocalView& local_view,
     //AINFO << "aeb_min_distance:" << aeb_min_distance;
 
     if(aeb_cip == 0)
-      {
-        aeb_obstacle.mutable_position()->set_x(max_distance);
-      aeb_obstacle.set_id(Missing_obstacle_id); 
+      { aeb_obstacle.mutable_position()->set_x(max_distance);
+        aeb_obstacle.set_id(Missing_obstacle_id); 
       }
     aeb_lon_distance = aeb_obstacle.position().x();
-    aeb_front_vehicle_speed = aeb_obstacle.velocity().x();
+    if (aeb_cip == 3)
+      { aeb_front_vehicle_speed = 0.0;
+      }else{
+        aeb_front_vehicle_speed = std::max(aeb_obstacle.velocity().x(), 0.0);
+    }
+    
     aeb_target_obstacle_id = aeb_obstacle.id();
 
   } else {
@@ -379,9 +383,9 @@ bool LonSafety::Process(const LocalView& local_view,
   double front_vehicle_accspd_raw = 0.0;
   double front_vehicle_accspd = 0.0;
 
-  // Only record and calculate when valid target exists
-  if (fcw_cip != 0) {
-    fcw_speed_history.push_back({current_time, fcw_front_vehicle_speed, fcw_target_obstacle_id});
+  // Only record and calculate when valid target exists and speed >= 4 m/s
+  if (aeb_cip != 0 && std::fabs(aeb_front_vehicle_speed) >= 4.0) {
+    fcw_speed_history.push_back({current_time, aeb_front_vehicle_speed, aeb_target_obstacle_id});
 
     // Remove entries older than 0.5s (keep some margin)
     while (!fcw_speed_history.empty() &&
@@ -393,7 +397,7 @@ bool LonSafety::Process(const LocalView& local_view,
     for (auto it = fcw_speed_history.begin(); it != fcw_speed_history.end(); ++it) {
       double dt = current_time - it->timestamp;
       if (dt >= kDeltaTime - 0.05 && dt <= kDeltaTime + 0.05) {
-        front_vehicle_accspd_raw = (fcw_front_vehicle_speed - it->speed) / kDeltaTime;
+        front_vehicle_accspd_raw = (aeb_front_vehicle_speed - it->speed) / kDeltaTime;
         break;
       }
     }
@@ -501,7 +505,12 @@ bool LonSafety::Process(const LocalView& local_view,
     brake_distance_ = std::clamp(brake_distance_, 0.1, 100.0);
     aeb_brake_decelerate_ = - (relative_speed * relative_speed) / (2 * brake_distance_)
                                    + front_vehicle_accspd;
-    AINFO << "aeb_brake_decelerate_:" << aeb_brake_decelerate_;
+    AINFO << "aeb_brake_decelerate_:" << aeb_brake_decelerate_
+          << " ,brake_distance_:" << brake_distance_
+          << " ,relative_speed:" << relative_speed
+          << " ,front_vehicle_accspd:" << front_vehicle_accspd
+          << " , in_ego_speed:" << ego_speed
+          << " ,aeb_front_vehicle_speed:" << aeb_front_vehicle_speed;
 
     aeb_brake_decelerate_ = std::clamp(aeb_brake_decelerate_, config_.imminent_brake_cmd(), -2.5); 
     AINFO << "aeb_brake_decelerate_limit_:" << aeb_brake_decelerate_;
@@ -536,7 +545,9 @@ bool LonSafety::Process(const LocalView& local_view,
       // Continue braking (condition still met or minimum duration not reached)
         safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
         safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-      if(config_.enable_check_occ_safety() == false){
+        AINFO << "aeb_obstacle.type: " << aeb_obstacle.type();
+      if(config_.enable_check_occ_safety() == false && aeb_obstacle.type() !=3 && aeb_obstacle.type() != 4
+            && aeb_obstacle.is_debug_obstacle() != 2){
         safety->set_emergency_brake_required(config_.emergency_brake_required());
         safety->set_decelerate_isvalid(config_.decelerate_isvalid());
         safety->set_decelerate(aeb_brake_decelerate_);

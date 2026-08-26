@@ -1,0 +1,162 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "common/config/safety_guardian_config.h"
+#include "common/foundation/dependency_injector.h"
+#include "common/frame/frame.h"
+#include "tasks/risk/collision/side_merging_alarm_task.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+int g_failures = 0;
+
+void ExpectTrue(bool condition, const std::string& message) {
+  if (!condition) {
+    ++g_failures;
+    std::cerr << "[FAILED] " << message << std::endl;
+  }
+}
+
+std::shared_ptr<DependencyInjector> MakeInjector(
+    const SafetyGuardianConfig& config) {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  return injector;
+}
+
+SafetyGuardianConfig MakeConfig() {
+  SafetyGuardianConfig config;
+  auto* alarm = &config.classified_risk.side_merging;
+  alarm->enabled = true;
+  alarm->min_lat_closing_mps = 0.3;
+  alarm->min_speed_mps = 1.0;
+  alarm->same_direction_heading_deg = 60.0;
+  alarm->consecutive_frames = 3;
+  return config;
+}
+
+Frame MakeFrame() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.heading = 0.0;
+  return frame;
+}
+
+WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.heading = 0.0;
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;
+  obstacle.vel_y_rel = left ? -0.5 : 0.5;
+  if (left) {
+    obstacle.region.ego_left_area = true;
+  } else {
+    obstacle.region.ego_right_area = true;
+  }
+  return obstacle;
+}
+
+void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+  world_model->has_processed_prediction_obstacles = true;
+}
+
+bool AlarmActive(const Frame& frame) {
+  return frame.safety_codriver_model()
+      .alarms.side_merging_object_warning.active;
+}
+
+bool RunTimes(SideMergingAlarmTask* task, Frame* frame, int times) {
+  GuardianOutput output;
+  for (int i = 0; i < times; ++i) {
+    if (!task->Execute(frame, &output)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void TestLeftMergingLatchesAfterThreeFrames() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeMergingVehicle(51, true));
+
+  ExpectTrue(RunTimes(&task, &frame, 2), "left merge execute 2");
+  ExpectTrue(!AlarmActive(frame), "left merge should wait for 3 frames");
+  ExpectTrue(RunTimes(&task, &frame, 1), "left merge execute 3");
+  ExpectTrue(AlarmActive(frame), "left merge should latch on frame 3");
+}
+
+void TestRightMergingLatches() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeMergingVehicle(52, false));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "right merge execute");
+  ExpectTrue(AlarmActive(frame), "right merge should latch");
+}
+
+void TestNoClosingIgnored() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(53, true);
+  obstacle.vel_y_rel = 0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "no closing execute");
+  ExpectTrue(!AlarmActive(frame), "laterally departing vehicle should not alarm");
+}
+
+void TestNonVehicleIgnored() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(54, true);
+  obstacle.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "pedestrian execute");
+  ExpectTrue(!AlarmActive(frame), "vru should not trigger side merging");
+}
+
+void TestParkedIgnored() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(55, true);
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "parked execute");
+  ExpectTrue(!AlarmActive(frame), "parked adjacent vehicle should not alarm");
+}
+
+}  // namespace
+}  // namespace safety_guardian
+}  // namespace deepway
+
+int main() {
+  deepway::safety_guardian::TestLeftMergingLatchesAfterThreeFrames();
+  deepway::safety_guardian::TestRightMergingLatches();
+  deepway::safety_guardian::TestNoClosingIgnored();
+  deepway::safety_guardian::TestNonVehicleIgnored();
+  deepway::safety_guardian::TestParkedIgnored();
+  if (deepway::safety_guardian::g_failures != 0) {
+    return 1;
+  }
+  std::cout << "side merging alarm tests passed." << std::endl;
+  return 0;
+}

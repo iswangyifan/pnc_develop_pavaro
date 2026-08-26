@@ -1,0 +1,53 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_COMMON_TYPES_EGO_STATE_H_
+#define SAFETY_GUARDIAN_COMMON_TYPES_EGO_STATE_H_
+
+#include <cstdint>
+
+namespace deepway {
+namespace safety_guardian {
+
+struct EgoState {
+  bool valid = false;
+  double x = 0.0;
+  double y = 0.0;
+  double z = 0.0;
+  double heading = 0.0;
+  double speed_mps = 0.0;
+  double lateral_speed_mps = 0.0;
+  double acceleration_mps2 = 0.0;
+  double lateral_acceleration_mps2 = 0.0;
+  double yaw_rate = 0.0;
+};
+
+struct ChassisState {
+  bool valid = false;
+  double speed_mps = 0.0;
+  double acceleration_mps2 = 0.0;
+  double steer_angle_rad = 0.0;
+  double steer_angle_speed_radps = 0.0;
+  bool steer_angle_valid = false;
+  bool steer_angle_speed_valid = false;
+  bool steer_fault = false;
+  bool ebs_fault = false;
+  bool epb_fault = false;
+  bool front_left_wheel_speed_valid = false;
+  bool front_right_wheel_speed_valid = false;
+  bool rear_left_wheel_speed_valid = false;
+  bool rear_right_wheel_speed_valid = false;
+  double front_left_wheel_speed_kph = 0.0;
+  double front_right_wheel_speed_kph = 0.0;
+  double rear_left_wheel_speed_kph = 0.0;
+  double rear_right_wheel_speed_kph = 0.0;
+  uint32_t gear = 0;
+  uint32_t direction = 0;
+  bool trailer_jointed = false;
+};
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_COMMON_TYPES_EGO_STATE_H_

@@ -641,7 +641,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     AINFO << "related obstacles is empty.";
     return;
   }
-  const int num_obs = std::min(static_cast<int>(obs_list_related.size()), 6);
+  const int num_obs = std::min(static_cast<int>(obs_list_related.size()), 2);
   // Find the most collision-risk target: minimum TTC with predicted lateral
   // distance within the lane width range.
   int related_cnt = 0;
@@ -739,7 +739,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     const auto& obs_related = obs_list_related[related_cnt];
     AES_ObjElement_T& obj = objects_.fusion[0];
     obj.Num = 1;
-    obj.ID = obs_related.id();
+    obj.ID = obs_related.id() + 10000;  // Offset by 10000 to avoid ID collision with perception IDs
     obj.Conf = 100;
     obj.Age = 3.0f;
     obj.Type = EaesController::MapTargetType(obs_related.type(), obs_related.sub_type());

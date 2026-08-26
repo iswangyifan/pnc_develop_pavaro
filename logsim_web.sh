@@ -2,7 +2,7 @@
 #
 # logsim_web.sh —— 仿真回放（网页可视化版）
 #
-# 与 logsim.sh 功能一致（回放 ebag、按需启用 planning/control/safety 模块），
+# 与 logsim.sh 功能一致（回放 ebag、按需启用 planning/control/safety/guardian 模块），
 # 但可视化从「rviz2 + pavaro_bridge 桌面窗口」改为「浏览器网页」：
 #
 #   nginx(:8081) 静态托管 DViz/Foxglove 网页  ←HTTP←  浏览器
@@ -24,6 +24,7 @@
 #   -p              启用 planning 模块（DAG + config filter_topics）
 #   -c              启用 control 模块
 #   -safe           启用 safety + safety_monitor 模块
+#   -guardian       启用 safety_guardian 模块
 #   -d              打开 planning debug 数据发布（simulator.conf）
 #   --gdb           使用 gdb 启动 pavaro（排查崩溃，进入 gdb 后输入 run 开始运行）
 # 网页可视化附加选项：
@@ -83,6 +84,7 @@ JUMP_FROM_START=""
 MODIFY_PLANNING=0
 MODIFY_CONTROL=0
 MODIFY_SAFETY=0
+MODIFY_GUARDIAN=0
 MODIFY_RVIZ_DEBUG=0
 
 REINSTALL_ASSETS=0
@@ -173,6 +175,7 @@ while [ $# -gt 0 ]; do
         -p) MODIFY_PLANNING=1; shift 1 ;;
         -c) MODIFY_CONTROL=1; shift 1 ;;
         -safe) MODIFY_SAFETY=1; shift 1 ;;
+        -guardian) MODIFY_GUARDIAN=1; shift 1 ;;
         -d) MODIFY_RVIZ_DEBUG=1; shift 1 ;;
         --reinstall) REINSTALL_ASSETS=1; shift 1 ;;
         --no-nginx) MANAGE_NGINX=0; shift 1 ;;
@@ -187,7 +190,7 @@ while [ $# -gt 0 ]; do
         -h|--help) usage ;;
         *)
             echo "未知选项: $1"
-            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-d] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--gdb] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
             exit 1 ;;
     esac
 done
@@ -396,11 +399,12 @@ if [ -n "$JUMP_FROM_START" ]; then
     fi
 fi
 
-# ---------- 4. -p / -c / -safe：改 DAG 模块 + config filter_topics（与 logsim.sh 一致） ----------
+# ---------- 4. -p / -c / -safe / -guardian：改 DAG 模块 + config filter_topics（与 logsim.sh 一致） ----------
 NEED_MODIFY=0
 [ $MODIFY_PLANNING -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_CONTROL -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_SAFETY -eq 1 ] && NEED_MODIFY=1
+[ $MODIFY_GUARDIAN -eq 1 ] && NEED_MODIFY=1
 
 if [ $NEED_MODIFY -eq 1 ]; then
     [ -f "$BACKUP_DAG" ] || { [ -f "$DAG_FILE" ] && cp "$DAG_FILE" "$BACKUP_DAG" && echo "已备份 DAG 文件至 $BACKUP_DAG"; }
@@ -426,6 +430,13 @@ if [ $NEED_MODIFY -eq 1 ]; then
         if [ $SAFETY_OK -gt 0 ] && [ $SAFETY_MONITOR_OK -gt 0 ]; then
             echo "已取消 DAG 中 safety 和 safety_monitor 模块注释"; DAG_MODIFIED=1
         else echo "警告: 取消 DAG safety 相关模块注释失败"; fi
+    fi
+    if [ $MODIFY_GUARDIAN -eq 1 ]; then
+        sed -i 's/^\([[:space:]]*\)# \(module : "module\/safety_guardian\.module"\)/\1\2/' "$DAG_FILE"
+        GUARDIAN_OK=$(grep -v '^[[:space:]]*#' "$DAG_FILE" | grep -c 'module : "module/safety_guardian\.module"')
+        if [ $GUARDIAN_OK -gt 0 ]; then
+            echo "已取消 DAG 中 safety_guardian 模块注释"; DAG_MODIFIED=1
+        else echo "警告: 取消 DAG safety_guardian 模块注释失败"; fi
     fi
 
     if [ $MODIFY_PLANNING -eq 1 ]; then
@@ -454,6 +465,13 @@ if [ $NEED_MODIFY -eq 1 ]; then
         if [ $SAFETY_CTRL_OK -gt 0 ] && [ $SAFETY_MON_OK -gt 0 ]; then
             echo "已取消 config 中的 /pnc/safety_control 和 /pnc/safety_monitor 注释"; CONFIG_MODIFIED=1
         else echo "警告: 取消 config safety 相关话题注释失败"; fi
+    fi
+    if [ $MODIFY_GUARDIAN -eq 1 ]; then
+        sed -i 's/^\([[:space:]]*\)# \([[:space:]]*"\/pnc\/safety_guardian",\)/\1\2/' "$CONFIG_FILE"
+        GUARDIAN_TOPIC_OK=$(grep -v '^[[:space:]]*#' "$CONFIG_FILE" | grep -c '"/pnc/safety_guardian",')
+        if [ $GUARDIAN_TOPIC_OK -gt 0 ]; then
+            echo "已取消 config 中的 /pnc/safety_guardian 注释"; CONFIG_MODIFIED=1
+        else echo "警告: 取消 config safety_guardian 话题注释失败"; fi
     fi
 
     [ $DAG_MODIFIED -eq 0 ] && [ -f "$BACKUP_DAG" ] && { rm -f "$BACKUP_DAG"; echo "DAG 文件未实际修改，删除无效备份"; }

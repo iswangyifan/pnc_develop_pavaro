@@ -22,7 +22,7 @@ enable_locp_function: true
 emergency_steering_required: false
 steering: 25
 steering_isvalid: false
-steering_rate: 180
+steering_rate: 250
 active_max_base_sec: 3.0
 locp_steering_return_duration_factor: 1.0
 locp_steering_overlay_enabled: true
@@ -58,11 +58,11 @@ locp_intrusion_threshold_m: 0.5
 locp_intrusion_filter_ttc: true
 locp_intrusion_ttc_max_sec: 3.0
 locp_envelope_longitudinal_margin_m: 0.3
-locp_envelope_lateral_margin_m: 0.6
+locp_envelope_lateral_margin_m: 0.5
 locp_collision_ttc_threshold_sec: 1.8
 locp_no_collision_ttc_sec: 5.0
-locp_cascade_kp_y: 0.2
-locp_cascade_kp_psi: 0.5
+locp_cascade_kp_y: 1.0
+locp_cascade_kp_psi: 0.8
 locp_cascade_kd_psi: 0.08
 locp_pid_engage_time_ratio: 0.2
 locp_steering_soft_ramp_out_duration_sec: 2.0
@@ -70,7 +70,7 @@ locp_trajectory_duration_speed_bp: [20.0, 40.0, 60.0, 80.0, 100.0, 120.0]
 locp_trajectory_duration_value: [2.5, 2.5, 2.2, 2.2, 2.2, 2.1]
 locp_desired_d_speed_bp: [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]
 locp_desired_d_value: [0.45, 0.38, 0.28, 0.27, 0.25, 0.23, 0.21, 0.20]
-locp_main_steering_overlay_ramp_in_sec: 3.0
+locp_main_steering_overlay_ramp_in_sec: 4.0
 locp_hard_boundary_critical_clearance_m: 0.15
 locp_hard_boundary_steering_clamp_clearance_m: 0.10
 locp_hard_boundary_accelerated_ramp_sec: 1.0
@@ -79,7 +79,7 @@ locp_overshoot_start_ratio: 0.75
 locp_overshoot_min_duration_ratio: 0.10
 enable_locp_occupancy_grid: true
 locp_grid_rear_range_m: -20.0
-locp_grid_forward_speed_factor: 1.5
+locp_grid_forward_speed_factor: 2.5
 locp_grid_forward_min_m: 10.0
 locp_grid_mid_point_speed_factor: 0.5
 enable_locp_lead_funnel: true
@@ -100,6 +100,10 @@ enable_locp_occ_detection: false
 locp_max_frame_delta_deg: 100.0
 locp_evasion_threshold_ratio: 0.5
 locp_exit_active_confirm_cycles: 3
+locp_planner_collision_ttc_threshold_sec: 1.8
+locp_planner_collision_horizon_sec: 3.0
+
+
 
 # ---------- EaesConfig ----------
 kaes_main_tgt_big_width: 2.65
@@ -133,7 +137,7 @@ kaes_min_ttc: 0.01
 kaes_max_ttc: 8.0
 kaes_max_rel_vel_mps: 30.0
 kaes_max_abs_vel_mps: 50.0
-kaes_max_abs_accel_mps2: 8.0
+kaes_max_abs_accel_mps2: 10.0
 kaes_max_abs_lat_vel_mps: 5.0
 kaes_min_overlap: 0.05
 kaes_max_overlap: 1.0
@@ -153,7 +157,7 @@ kaes_stable_steer_error_threshold: 100.0
 kaes_steer_cmplt_delay_buffer: 0.2
 kaes_forced_complete_atv_tim: 6.0
 kaes_function_reset_tim: 10.0
-kaes_aeb_canavoid_offset_dis: 1.0
+kaes_aeb_canavoid_offset_dis: 0.66
 kaes_aeb_canavoid_req_decel: -6.0
 
 kaes_p_y: 0.12
@@ -164,6 +168,7 @@ kaes_p_psi: 0.48
 kaes_d_psi: 0.8
 kaes_dot_tf: 0.05
 kaes_enable_ff: false
+kaes_enable_max_steer_angle: true
 kaes_max_steer_angle_deg: 150.0
 kaes_steering_ratio: 24.85
 kaes_max_desired_yaw_rate_rps: 0.6

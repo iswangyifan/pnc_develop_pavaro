@@ -185,6 +185,12 @@ class SpeedDecider : public Task {
   BufferTracker max_accel_tracker_;
 
   bool is_use_ego_position_ = false;
+
+  // Speed profile right after DP search, for debug plotting.
+  SpeedData dp_init_speed_data_;
+
+  // ST boundaries of obstacles crossed by the speed profile; yield constraint applied on re-run.
+  std::vector<const STBoundary*> cross_st_boundaries_;
 };
 
 }  // namespace planning
