@@ -12,6 +12,7 @@
 #include "common/math/math_utils.h"
 #include "common/math/polygon2d.h"
 #include "prediction_obstacle.pb.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace safety {
@@ -583,7 +584,10 @@ void ObstaclePredictor::Reset() {}
 std::vector<ObstaclePredictedState> ObstaclePredictor::Predict(
     const pnc::PredictionObstacle& obs,
     double ego_x, double ego_y, double ego_heading) const {
-  // Use prediction module trajectories if available
+  int obs_id = -1;
+  if (obs.has_perception_obstacle()) obs_id = obs.perception_obstacle().id();
+  
+      // Use prediction module trajectories if available
   if (config_.use_prediction_module &&
       obs.prediction_trajectory_size() > 0) {
     // Find the highest-probability trajectory
@@ -606,21 +610,24 @@ std::vector<ObstaclePredictedState> ObstaclePredictor::Predict(
         half_w = std::max(0.5, perc.width() * 0.5);
         half_l = std::max(0.5, perc.length() * 0.5);
       }
-      double cos_h = std::cos(-ego_heading);
-      double sin_h = std::sin(-ego_heading);
       for (const auto& tp : best->trajectory().trajectory_point()) {
         double rel_t = tp.has_relative_time() ? tp.relative_time() : 0.0;
         if (rel_t > config_.prediction_horizon_sec) break;
-        double dx = tp.path_point().x() - ego_x;
-        double dy = tp.path_point().y() - ego_y;
         ObstaclePredictedState state;
         state.relative_time_sec = rel_t;
-        state.x = dx * cos_h - dy * sin_h;
-        state.y = dx * sin_h + dy * cos_h;
+        state.x = tp.path_point().x();   
+        state.y = tp.path_point().y();   
         state.heading_rad = 0.0;
         state.half_width = half_w;
         state.half_length = half_l;
         result.push_back(state);
+        // if (obs_id == 5050) {
+        //    AINFO << "[DEBUG_PRED_MODE] obs_id=" << obs_id
+        //       << " using PREDICTION_MODULE, size=" << result.size();
+        //   for (const auto& s : result)
+        //    AINFO << "[DEBUG_PRED_5050] mode=module, t=" << s.relative_time_sec
+        //         << " x=" << s.x << " y=" << s.y;
+        // }
       }
       return result;
     }
@@ -634,12 +641,8 @@ std::vector<ObstaclePredictedState> ObstaclePredictor::Predict(
   double half_l = std::max(0.5, perc.length() * 0.5);
 
   // Transform position to ego frame
-  double cos_h = std::cos(-ego_heading);
-  double sin_h = std::sin(-ego_heading);
-  double dx = perc.position().x() - ego_x;
-  double dy = perc.position().y() - ego_y;
-  double x0 = dx * cos_h - dy * sin_h;
-  double y0 = dx * sin_h + dy * cos_h;
+  double x0 = perc.position().x();
+  double y0 = perc.position().y();
 
   // Velocity and acceleration in ego frame (simplified: assume same orientation)
   double vx = perc.velocity().x();
