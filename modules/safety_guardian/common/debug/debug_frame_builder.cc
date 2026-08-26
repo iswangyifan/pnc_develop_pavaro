@@ -182,6 +182,84 @@ std::string IptsFunctionModeToString(uint32_t value) {
   }
 }
 
+std::string GlobalLocalizeStateToString(int value) {
+  switch (value) {
+    case 0:
+      return "AHRS_NOT_READY_FOR_INIT";
+    case 1:
+      return "AHRS_INITIALIZING";
+    case 2:
+      return "AHRS_WAIT_IMU";
+    case 3:
+      return "AHRS_WAIT_VEHICLE_SPEED";
+    case 4:
+      return "AHRS_WAIT_GPS";
+    case 5:
+      return "AHRS_WAIT_GPS_FIX";
+    case 6:
+      return "AHRS_SENSOR_READY";
+    case 7:
+      return "AHRS_FUSE_GPS_POS_CONVERGED";
+    case 8:
+      return "AHRS_FUSE_MATCH_POS_CONVERGED";
+    case 9:
+      return "AHRS_FUSE_MATCH_HEADING_CONVERGED";
+    case 10:
+      return "AHRS_FUSE_ALL_GOOD";
+    default:
+      return "GLOBAL_STATE_" + IntToString(value);
+  }
+}
+
+std::string HnpWorkStatusToString(int value) {
+  switch (value) {
+    case 0:
+      return "HNP_OFF";
+    case 1:
+      return "HNP_REJECT";
+    case 2:
+      return "HNP_READY";
+    case 3:
+      return "HNP_CONTROL";
+    case 4:
+      return "HNP_MRM_1";
+    case 5:
+      return "HNP_MRM_2";
+    case 6:
+      return "HNP_MRM_3";
+    case 7:
+      return "HNP_FAILURE";
+    default:
+      return "HNP_STATUS_" + IntToString(value);
+  }
+}
+
+// Chassis VehicleBodyInfo.IptsFuncModeReq names (overlay: TRAJECTORY_FOLLOW).
+std::string ChassisIptsFuncModeReqToString(int value) {
+  switch (value) {
+    case 0:
+      return "MODE_NULL";
+    case 1:
+      return "LANE_CRUISE";
+    case 2:
+      return "TRAJECTORY_FOLLOW";
+    case 3:
+      return "RESERVED_0";
+    case 4:
+      return "RESERVED_1";
+    case 5:
+      return "RESERVED_2";
+    case 6:
+      return "RESERVED_3";
+    case 7:
+      return "RESERVED_4";
+    case 8:
+      return "RESERVED_5";
+    default:
+      return "IPTS_FUNC_MODE_REQ_" + IntToString(value);
+  }
+}
+
 std::string PlatooningModeToString(uint32_t value) {
   switch (value) {
     case 0:
@@ -1684,6 +1762,30 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.ego.y = ego_state.y;
   frame.ego.heading = ego_state.heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
+  const auto& input = processing_frame.input_snapshot();
+  const auto& localization = input.localization_snapshot;
+  if (localization.has_global_state()) {
+    frame.ego.has_global_state = true;
+    frame.ego.global_state = static_cast<int32_t>(localization.global_state());
+    frame.ego.global_state_name =
+        GlobalLocalizeStateToString(frame.ego.global_state);
+  }
+  if (input.chassis_snapshot.has_vehicle_body_info()) {
+    const auto& body = input.chassis_snapshot.vehicle_body_info();
+    if (body.has_hnp_work_status()) {
+      frame.ego.has_hnp_work_status = true;
+      frame.ego.hnp_work_status = body.hnp_work_status();
+      frame.ego.hnp_status_name =
+          HnpWorkStatusToString(frame.ego.hnp_work_status);
+    }
+    if (body.has_ipts_function_mode_req()) {
+      frame.ego.has_ipts_function_mode_req = true;
+      frame.ego.ipts_function_mode_req =
+          static_cast<int32_t>(body.ipts_function_mode_req());
+      frame.ego.ipts_function_mode_req_name =
+          ChassisIptsFuncModeReqToString(frame.ego.ipts_function_mode_req);
+    }
+  }
   geometry::Point2D ego_center;
   ego_center.x = frame.ego.x;
   ego_center.y = frame.ego.y;
@@ -1694,7 +1796,6 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
           config.prediction_obstacle_collision.ego_rear_offset_m,
           config.prediction_obstacle_collision.ego_half_width_m));
 
-  const auto& input = processing_frame.input_snapshot();
   const auto& trailer_detection = input.trailer_detection_snapshot;
   const auto& trailer_topic = input.trailer_detection;
   const auto& trailer_config = config.trailer_collision;

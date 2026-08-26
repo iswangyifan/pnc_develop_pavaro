@@ -24,6 +24,15 @@ export interface EgoDebug {
   y: number | null;
   heading: number | null;
   speed_mps: number | null;
+  /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
+  global_state?: number | null;
+  global_state_name?: string | null;
+  /** Chassis VehicleBodyInfo.hnp_work_status, e.g. 3 = HNP_CONTROL. */
+  hnp_work_status?: number | null;
+  hnp_status_name?: string | null;
+  /** Chassis VehicleBodyInfo.ipts_function_mode_req, e.g. 2 = TRAJECTORY_FOLLOW. */
+  ipts_function_mode_req?: number | null;
+  ipts_function_mode_req_name?: string | null;
   polygon: Point2D[];
   hitch_point?: Point2D | null;
   trailer_valid?: boolean | null;
