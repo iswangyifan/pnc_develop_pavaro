@@ -1,0 +1,45 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_SCENE_H_
+#define SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_SCENE_H_
+
+#include <vector>
+
+#include "common/ego/ego_predicted_trajectory.h"
+#include "common/geometry/geometry2d.h"
+#include "common/config/safety_guardian_config.h"
+#include "common/world/world_model.h"
+
+namespace deepway {
+namespace safety_guardian {
+
+struct LateralEscapeObstaclePolygon {
+  geometry::Polygon2D polygon;
+  bool has_velocity = false;
+  double vx = 0.0;
+  double vy = 0.0;
+};
+
+std::vector<WorldModelTrajectoryPoint> CollectLateralEscapeTrajectoryPoints(
+    const EgoPredictedTrajectory& ego_predicted_trajectory);
+
+std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const LateralEscapeConfig& escape_config);
+
+std::vector<LateralEscapeObstaclePolygon>
+CollectLateralEscapeObstaclePolygons(const WorldModel& world_model);
+
+std::vector<LateralEscapeObstaclePolygon>
+FilterLateralEscapeObstaclePolygonsForSearch(
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config);
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_SCENE_H_

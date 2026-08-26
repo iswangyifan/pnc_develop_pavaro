@@ -1,0 +1,6 @@
+node_modules/
+dist/
+public/current_debug_frame.jsonl
+*.tsbuildinfo
+vite.config.d.ts
+vite.config.js

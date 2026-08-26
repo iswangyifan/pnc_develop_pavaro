@@ -1,0 +1,299 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "common/config/safety_guardian_config.h"
+#include "common/foundation/dependency_injector.h"
+#include "common/frame/frame.h"
+#include "tasks/risk/planning/planning_monitor_task.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+constexpr double kDegToRad = M_PI / 180.0;
+
+int g_failures = 0;
+
+void ExpectTrue(bool condition, const std::string& message) {
+  if (!condition) {
+    ++g_failures;
+    std::cerr << "[FAILED] " << message << std::endl;
+  }
+}
+
+std::shared_ptr<DependencyInjector> MakeInjector(
+    const SafetyGuardianConfig& config) {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  return injector;
+}
+
+SafetyGuardianConfig MakePlanningMonitorConfig() {
+  SafetyGuardianConfig config;
+  config.planning_monitor.enabled = true;
+  config.planning_monitor.planner_sway_enabled = true;
+  config.planning_monitor.planner_crosslane_enabled = true;
+  config.planning_monitor.sway_angle_threshold_deg = 30.0;
+  config.planning_monitor.sway_pair_window_sec = 3.0;
+  config.planning_monitor.sway_total_window_sec = 6.0;
+  config.planning_monitor.sway_min_count = 2;
+  config.planning_monitor.crosslane_ego_half_width_m = 1.3;
+  config.planning_monitor.crosslane_continuous_sec = 0.1;
+  config.planning_monitor.crosslane_duration_threshold_sec = 10.0;
+  config.planning_monitor.crosslane_nominal_period_sec = 0.1;
+  config.planning_monitor.crosslane_max_delta_time_sec = 1.0;
+  config.planning_monitor.road_departure_enabled = true;
+  config.planning_monitor.road_departure_ego_half_width_m = 1.3;
+  config.planning_monitor.road_departure_consecutive_frames = 3;
+  return config;
+}
+
+void FillChassis(double steer_angle_deg, Frame* frame) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_chassis = true;
+  ego_model->chassis.valid = true;
+  ego_model->chassis.steer_angle_valid = true;
+  ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
+}
+
+void AddLaneMark(double y_m, Frame* frame) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->has_lane_lines = true;
+  WorldModelLaneLine line;
+  line.id = y_m > 0.0 ? "left_lane_mark" : "right_lane_mark";
+  line.type = "LANE_MARK_SOLID";
+  line.source = "unit_test";
+  line.points.push_back(WorldModelLanePoint{-1.0, y_m});
+  line.points.push_back(WorldModelLanePoint{1.0, y_m});
+  world_model->lane_lines.emplace_back(line);
+}
+
+void AddRoadBoundary(double y_m, Frame* frame) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->has_lane_lines = true;
+  WorldModelLaneLine line;
+  line.id = y_m > 0.0 ? "left_road_boundary" : "right_road_boundary";
+  line.type = y_m > 0.0 ? "LEFT_ROAD_BOUNDARY" : "RIGHT_ROAD_BOUNDARY";
+  line.source = "unit_test";
+  line.points.push_back(WorldModelLanePoint{-5.0, y_m});
+  line.points.push_back(WorldModelLanePoint{5.0, y_m});
+  world_model->lane_lines.emplace_back(line);
+}
+
+void AddFreespaceRoad(double left_l, double right_l, Frame* frame) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->freespace.valid = true;
+  world_model->freespace.used_default_road_boundary = false;
+  FreeSpaceSample sample;
+  sample.valid = true;
+  sample.has_road_boundary = true;
+  sample.s = 0.0;
+  sample.road_left_l = left_l;
+  sample.road_right_l = right_l;
+  world_model->freespace.samples.push_back(sample);
+}
+
+bool RoadDepartureActive(const Frame& frame) {
+  return frame.safety_codriver_model().alarms.road_departure_warning.active;
+}
+
+Frame MakeFrame(uint64_t sequence_num, double timestamp_sec) {
+  Frame frame;
+  frame.Init(sequence_num, timestamp_sec, InputSnapshot{});
+  return frame;
+}
+
+void ExpectPlanningMonitorIssue(const Frame& frame,
+                                const std::string& code) {
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             code + " must not create risk evidence");
+  const auto& issues = frame.primary_driver_model().issues;
+  ExpectTrue(issues.size() == 1, code + " issue count");
+  if (issues.empty()) {
+    return;
+  }
+  ExpectTrue(issues.front().code == code, code + " code");
+  ExpectTrue(!frame.safety_codriver_model().action_workspace.selected_trajectory().valid,
+             code + " should not select a trajectory");
+}
+
+void TestPlannerSwayRecordsModelIssue() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillChassis(35.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "sway frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first threshold exceed should not alert");
+
+  auto frame1 = MakeFrame(2, 0.5);
+  FillChassis(-35.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "sway frame 1");
+  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first direction change should not alert");
+
+  auto frame2 = MakeFrame(3, 1.0);
+  FillChassis(35.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "sway frame 2");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+}
+
+void TestPlannerCrosslaneRecordsModelIssue() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  AddLaneMark(1.2, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "crosslane frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first crosslane frame should not alert");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  AddLaneMark(1.2, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "crosslane frame 1");
+  ExpectPlanningMonitorIssue(frame1, "PLANNER_CROSSLANE");
+}
+
+void TestPlanningMonitorCanBeDisabled() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.enabled = false;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto frame = MakeFrame(1, 0.0);
+  FillChassis(35.0, &frame);
+  AddLaneMark(1.2, &frame);
+  AddRoadBoundary(1.0, &frame);
+  ExpectTrue(task.Execute(&frame, &output), "disabled monitor execute");
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "disabled planning monitor should not add evidence");
+  ExpectTrue(!RoadDepartureActive(frame),
+             "disabled planning monitor should not set road departure alarm");
+}
+
+void TestRoadDepartureLaneBoundaryLatches() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  AddRoadBoundary(1.2, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "road departure lane frame 0");
+  ExpectTrue(!RoadDepartureActive(frame0),
+             "road departure should wait for 3 frames");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  AddRoadBoundary(1.2, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "road departure lane frame 1");
+  ExpectTrue(!RoadDepartureActive(frame1),
+             "road departure should still wait on frame 2");
+
+  auto frame2 = MakeFrame(3, 0.2);
+  AddRoadBoundary(1.2, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "road departure lane frame 2");
+  ExpectTrue(RoadDepartureActive(frame2),
+             "road departure should latch on frame 3");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureInsideLaneIgnored() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame = MakeFrame(1, 0.0);
+  AddRoadBoundary(4.0, &frame);
+  AddRoadBoundary(-4.0, &frame);
+  ExpectTrue(task.Execute(&frame, &output), "inside road execute 1");
+  frame = MakeFrame(2, 0.1);
+  AddRoadBoundary(4.0, &frame);
+  AddRoadBoundary(-4.0, &frame);
+  ExpectTrue(task.Execute(&frame, &output), "inside road execute 2");
+  frame = MakeFrame(3, 0.2);
+  AddRoadBoundary(4.0, &frame);
+  AddRoadBoundary(-4.0, &frame);
+  ExpectTrue(task.Execute(&frame, &output), "inside road execute 3");
+  ExpectTrue(!RoadDepartureActive(frame),
+             "ego inside road boundary should not alarm");
+  ExpectTrue(frame.primary_driver_model().issues.empty(),
+             "inside road should not record issue");
+}
+
+void TestRoadDepartureFreespaceLatches() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  AddFreespaceRoad(1.0, -4.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "road departure fs frame 0");
+  ExpectTrue(!RoadDepartureActive(frame0),
+             "freespace road departure should wait");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  AddFreespaceRoad(1.0, -4.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "road departure fs frame 1");
+
+  auto frame2 = MakeFrame(3, 0.2);
+  AddFreespaceRoad(1.0, -4.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "road departure fs frame 2");
+  ExpectTrue(RoadDepartureActive(frame2),
+             "freespace road departure should latch");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureDefaultFreespaceIgnored() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto MakeDefaultFrame = [](uint64_t seq, double t) {
+    auto frame = MakeFrame(seq, t);
+    auto* world_model = frame.mutable_world_model();
+    world_model->freespace.valid = true;
+    world_model->freespace.used_default_road_boundary = true;
+    FreeSpaceSample sample;
+    sample.valid = true;
+    sample.has_road_boundary = true;
+    sample.s = 0.0;
+    sample.road_left_l = 1.0;
+    sample.road_right_l = -1.0;
+    world_model->freespace.samples.push_back(sample);
+    return frame;
+  };
+
+  auto frame = MakeDefaultFrame(1, 0.0);
+  ExpectTrue(task.Execute(&frame, &output), "default fs 1");
+  frame = MakeDefaultFrame(2, 0.1);
+  ExpectTrue(task.Execute(&frame, &output), "default fs 2");
+  frame = MakeDefaultFrame(3, 0.2);
+  ExpectTrue(task.Execute(&frame, &output), "default fs 3");
+  ExpectTrue(!RoadDepartureActive(frame),
+             "default freespace boundary should not alarm");
+}
+
+}  // namespace
+}  // namespace safety_guardian
+}  // namespace deepway
+
+int main() {
+  deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
+  deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
+  deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
+  deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();
+  deepway::safety_guardian::TestRoadDepartureFreespaceLatches();
+  deepway::safety_guardian::TestRoadDepartureDefaultFreespaceIgnored();
+
+  if (deepway::safety_guardian::g_failures != 0) {
+    std::cerr << deepway::safety_guardian::g_failures
+              << " planning monitor tests failed." << std::endl;
+    return 1;
+  }
+  std::cout << "planning monitor tests passed." << std::endl;
+  return 0;
+}
