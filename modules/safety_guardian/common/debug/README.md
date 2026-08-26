@@ -1,0 +1,52 @@
+# common/debug
+
+D 负责人区域：可视化、回放与场景闭环。
+
+## 当前代码
+
+- `debug_frame.h`：可视化和回放使用的 debug frame 契约。
+- `debug_frame_builder.h/.cc`：从 Frame 和 GuardianOutput 构建 debug frame。
+- `debug_frame_jsonl_writer.h/.cc`：将 debug frame 序列化为 JSONL。
+- `*_debug.h`：各任务/模块的 debug 数据结构。
+
+## 可以自由修改
+
+- debug frame builder
+- debug jsonl writer
+- web visualizer
+- scenario report
+- scenario eval
+- performance analysis tools
+
+## 对外产物
+
+- DebugFrame
+- debug jsonl
+- scenario report
+- visualizer UI
+- regression summary
+
+## 当前关键 debug 字段
+
+DebugFrame 应尽量记录算法真实使用的中间量，而不是让前端重新推断业务语义。
+
+WorldModel / obstacle 相关字段：
+
+- `prediction_obstacles[].classification`：processing 后的分类，常见值为 `static`、`dynamic`；尺寸无效且仅保留在 raw 输入中的目标为 `invalid_geometry`。
+- `prediction_obstacles[].classification_reason`：为什么被判成该分类，例如 prediction `is_static` 标志、有预测轨迹、或速度阈值判断。
+- `prediction_obstacles[].used_by_freespace`：是否被 `FreeSpaceTask` 当作静态占用扣除。
+- `prediction_obstacles[].used_by_lateral_escape`：是否进入横向避让障碍物集合。
+- `world_model.*_count`：WorldModel 派生结果统计，包括 prediction 静态/动态数量、OCC 静态/动态数量、freespace 消费的静态障碍物数量、lateral escape 消费的障碍物数量。
+
+可视化约定：
+
+- prediction obstacle 默认按分类上色：静态为青色、动态为橙色、未分类为紫色。
+- 如果 obstacle 触发风险，风险颜色优先覆盖分类颜色。
+- 暂停时显示 `static/dynamic + id` 标签。
+- 鼠标悬停显示分类、原因、轨迹数量、是否进入 freespace 和 lateral escape。
+
+## 不负责
+
+- 不改变风险判定规则。
+- 不改变动作仲裁规则。
+- 不发明和算法不一致的展示语义。

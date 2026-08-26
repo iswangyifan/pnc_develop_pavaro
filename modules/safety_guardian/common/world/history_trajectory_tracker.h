@@ -1,0 +1,58 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_COMMON_WORLD_HISTORY_TRAJECTORY_TRACKER_H_
+#define SAFETY_GUARDIAN_COMMON_WORLD_HISTORY_TRAJECTORY_TRACKER_H_
+
+#include <cstdint>
+#include <vector>
+
+#include "common/world/world_model.h"
+
+namespace deepway {
+namespace safety_guardian {
+
+// Cross-frame history buffer modeled after planning LeadVehicle history:
+// accumulate local-frame poses with arc-length s, reject move-back / jumps,
+// and trim by retain length relative to a reference (usually ego) pose.
+class HistoryTrajectoryTracker {
+ public:
+  void Clear();
+
+  void Update(double timestamp_sec, double x, double y, double theta,
+              double speed_mps, double accel_mps2, double ref_x, double ref_y,
+              double ref_theta, double retain_length_m,
+              double expected_speed_mps = 0.0,
+              bool judge_first_segment_in_ref_frame = true,
+              double min_point_spacing_m = 0.2);
+
+  void set_id(int32_t id) { id_ = id; }
+  int32_t id() const { return id_; }
+
+  const std::vector<WorldModelHistoryPoint>& points() const { return points_; }
+
+  void FillTrajectory(WorldModelHistoryTrajectory* trajectory) const;
+
+ private:
+  bool IsMoveBack(double x, double y, double ref_x, double ref_y,
+                  double ref_theta,
+                  bool judge_first_segment_in_ref_frame) const;
+  // Returns true if the sample should not be appended as usual.
+  bool HandlePositionJump(double timestamp_sec, double x, double y,
+                          double theta, double speed_mps, double accel_mps2,
+                          double expected_speed_mps);
+  void TrimByRetainLength(double ref_x, double ref_y, double retain_length_m);
+  void DedupNearZeroDs();
+  void RenormalizeS();
+
+  int32_t id_ = 0;
+  int jump_count_ = 0;
+  double last_history_s_ = 0.0;
+  std::vector<WorldModelHistoryPoint> points_;
+};
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_COMMON_WORLD_HISTORY_TRAJECTORY_TRACKER_H_

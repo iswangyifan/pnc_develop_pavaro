@@ -131,6 +131,7 @@ EBAG_PATH=""
 MODIFY_PLANNING=0
 MODIFY_CONTROL=0
 MODIFY_SAFETY=0
+MODIFY_GUARDIAN=0
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -166,6 +167,10 @@ while [ $# -gt 0 ]; do
             MODIFY_SAFETY=1
             shift 1
             ;;
+        -guardian)
+            MODIFY_GUARDIAN=1
+            shift 1
+            ;;
         -d)
             MODIFY_RVIZ_DEBUG=1
             shift 1
@@ -180,7 +185,7 @@ while [ $# -gt 0 ]; do
             ;;
         *)
             echo "未知选项: $1"
-            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-d] [--gdb] [--clean-extra]"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--gdb] [--clean-extra]"
             exit 1
             ;;
     esac
@@ -270,11 +275,12 @@ if [ -n "$JUMP_FROM_START" ]; then
     fi
 fi
 
-# ========== 4. 处理 -p / -c / -safe 对 DAG 和 config 的修改 ==========
+# ========== 4. 处理 -p / -c / -safe / -guardian 对 DAG 和 config 的修改 ==========
 NEED_MODIFY=0
 [ $MODIFY_PLANNING -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_CONTROL -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_SAFETY -eq 1 ] && NEED_MODIFY=1
+[ $MODIFY_GUARDIAN -eq 1 ] && NEED_MODIFY=1
 
 if [ $NEED_MODIFY -eq 1 ]; then
     # 备份文件
@@ -318,6 +324,16 @@ if [ $NEED_MODIFY -eq 1 ]; then
             echo "警告: 取消 DAG safety 相关模块注释失败"
         fi
     fi
+    if [ $MODIFY_GUARDIAN -eq 1 ]; then
+        sed -i 's/^\([[:space:]]*\)# \(module : "module\/safety_guardian\.module"\)/\1\2/' "$DAG_FILE"
+        GUARDIAN_OK=$(grep -v '^[[:space:]]*#' "$DAG_FILE" | grep -c 'module : "module/safety_guardian\.module"')
+        if [ $GUARDIAN_OK -gt 0 ]; then
+            echo "已取消 DAG 中 safety_guardian 模块注释"
+            DAG_MODIFIED=1
+        else
+            echo "警告: 取消 DAG safety_guardian 模块注释失败"
+        fi
+    fi
 
     # 修改 config filter_topics
     if [ $MODIFY_PLANNING -eq 1 ]; then
@@ -354,6 +370,16 @@ if [ $NEED_MODIFY -eq 1 ]; then
             CONFIG_MODIFIED=1
         else
             echo "警告: 取消 config safety 相关话题注释失败"
+        fi
+    fi
+    if [ $MODIFY_GUARDIAN -eq 1 ]; then
+        sed -i 's/^\([[:space:]]*\)# \([[:space:]]*"\/pnc\/safety_guardian",\)/\1\2/' "$CONFIG_FILE"
+        GUARDIAN_TOPIC_OK=$(grep -v '^[[:space:]]*#' "$CONFIG_FILE" | grep -c '"/pnc/safety_guardian",')
+        if [ $GUARDIAN_TOPIC_OK -gt 0 ]; then
+            echo "已取消 config 中的 /pnc/safety_guardian 注释"
+            CONFIG_MODIFIED=1
+        else
+            echo "警告: 取消 config safety_guardian 话题注释失败"
         fi
     fi
 

@@ -1,0 +1,371 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "common/config/safety_guardian_config.h"
+#include "common/foundation/dependency_injector.h"
+#include "common/frame/frame.h"
+#include "tasks/risk/collision/multiple_vru_alarm_task.h"
+#include "tasks/risk/collision/potential_cut_in_alarm_task.h"
+#include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
+#include "tasks/risk/collision/side_vru_alarm_task.h"
+#include "tasks/risk/collision/vru_abnormal_behavior_alarm_task.h"
+#include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+int g_failures = 0;
+
+void ExpectTrue(bool condition, const std::string& message) {
+  if (!condition) {
+    ++g_failures;
+    std::cerr << "[FAILED] " << message << std::endl;
+  }
+}
+
+std::shared_ptr<DependencyInjector> MakeInjector(
+    const SafetyGuardianConfig& config) {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  return injector;
+}
+
+SafetyGuardianConfig MakeConfig() {
+  SafetyGuardianConfig config;
+  config.classified_risk.side_vru.enabled = true;
+  config.classified_risk.side_vru.consecutive_frames = 3;
+  config.classified_risk.rear_fast_approaching.enabled = true;
+  config.classified_risk.rear_fast_approaching.min_closing_speed_mps = 5.0;
+  config.classified_risk.rear_fast_approaching.ttc_sec = 3.0;
+  config.classified_risk.rear_fast_approaching.same_direction_heading_deg =
+      60.0;
+  config.classified_risk.rear_fast_approaching.consecutive_frames = 3;
+  config.classified_risk.multiple_vru.enabled = true;
+  config.classified_risk.multiple_vru.min_count = 3;
+  config.classified_risk.multiple_vru.consecutive_frames = 3;
+  config.classified_risk.vru_abnormal_behavior.enabled = true;
+  config.classified_risk.vru_abnormal_behavior.min_lat_speed_mps = 1.5;
+  config.classified_risk.vru_abnormal_behavior.opposite_heading_deg = 120.0;
+  config.classified_risk.vru_abnormal_behavior.consecutive_frames = 3;
+  config.classified_risk.potential_cut_in.enabled = true;
+  config.classified_risk.potential_cut_in.consecutive_frames = 3;
+  config.classified_risk.wrong_way_vehicle.enabled = true;
+  config.classified_risk.wrong_way_vehicle.min_heading_diff_deg = 150.0;
+  config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;
+  config.classified_risk.wrong_way_vehicle.consecutive_frames = 3;
+  return config;
+}
+
+Frame MakeFrame() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.heading = 0.0;
+  return frame;
+}
+
+void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+  world_model->has_processed_prediction_obstacles = true;
+}
+
+template <typename TaskT>
+bool RunTimes(TaskT* task, Frame* frame, int times) {
+  GuardianOutput output;
+  for (int i = 0; i < times; ++i) {
+    if (!task->Execute(frame, &output)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+WorldModelObstacle MakeVru(uint32_t id) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+  obstacle.heading = 0.0;
+  return obstacle;
+}
+
+WorldModelObstacle MakeVehicle(uint32_t id) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.heading = 0.0;
+  obstacle.vx = 10.0;
+  return obstacle;
+}
+
+void TestSideVruLatches() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(61);
+  obstacle.region.ego_left_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 2), "side vru execute 2");
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+             "side vru should wait for 3 frames");
+  ExpectTrue(RunTimes(&task, &frame, 1), "side vru execute 3");
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+             "side vru should latch on frame 3");
+}
+
+void TestSideVruIgnoresVehicle() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(62);
+  obstacle.region.ego_right_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru vehicle execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+             "vehicle should not trigger side vru");
+}
+
+void TestRearFastApproachingByClosingSpeed() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(71);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.sl_coordinate.SL_s = -30.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear closing execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approaching_vehicle_warning.active,
+             "fast rear closer should latch");
+}
+
+void TestRearFastApproachingByTtc() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(72);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 2.0;
+  obstacle.sl_coordinate.SL_s = -4.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear ttc execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approaching_vehicle_warning.active,
+             "rear ttc under 3s should latch");
+}
+
+void TestRearSlowFarIgnored() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(73);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 2.0;
+  obstacle.sl_coordinate.SL_s = -20.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear far execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approaching_vehicle_warning.active,
+             "slow far rear vehicle should not alarm");
+}
+
+void TestRearOppositeIgnored() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(74);
+  obstacle.region.ego_rear_area = true;
+  obstacle.heading = M_PI;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.sl_coordinate.SL_s = -10.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear opposite execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approaching_vehicle_warning.active,
+             "opposite-direction rear vehicle should not alarm");
+}
+
+void TestMultipleVruLatches() {
+  MultipleVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  for (uint32_t id = 81; id <= 83; ++id) {
+    auto obstacle = MakeVru(id);
+    obstacle.region.ego_left_area = true;
+    AddProcessed(&frame, obstacle);
+  }
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "multiple vru execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.multiple_vru_warning.active,
+             "three nearby vrus should latch");
+}
+
+void TestMultipleVruBelowCountIgnored() {
+  MultipleVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  for (uint32_t id = 84; id <= 85; ++id) {
+    auto obstacle = MakeVru(id);
+    obstacle.region.ego_left_area = true;
+    AddProcessed(&frame, obstacle);
+  }
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "two vru execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warning.active,
+             "two nearby vrus should not alarm");
+}
+
+void TestVruAbnormalDarting() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(91);
+  obstacle.region.ego_left_area = true;
+  obstacle.vel_y_rel = -2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru darting execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.vru_abnormal_behavior_warning.active,
+             "laterally darting vru should latch");
+}
+
+void TestVruAbnormalAgainstTraffic() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(92);
+  obstacle.region.front_driving_area = true;
+  obstacle.heading = M_PI;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru against traffic execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.vru_abnormal_behavior_warning.active,
+             "front opposite-heading vru should latch");
+}
+
+void TestVruStandingIgnored() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(93);
+  obstacle.region.ego_left_area = true;
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "standing vru execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.vru_abnormal_behavior_warning.active,
+             "standing side vru should not count as abnormal");
+}
+
+void TestPotentialCutInLatches() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(101);
+  obstacle.region.left_front_cut_in_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 2), "cut-in execute 2");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      "cut-in should wait for 3 frames");
+  ExpectTrue(RunTimes(&task, &frame, 1), "cut-in execute 3");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      "cut-in should latch on frame 3");
+}
+
+void TestPotentialCutInIgnoresVru() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(102);
+  obstacle.region.right_front_cut_in_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in vru execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      "vru should not trigger potential cut-in");
+}
+
+void TestWrongWayVehicleLatches() {
+  WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(111);
+  obstacle.region.front_driving_area = true;
+  obstacle.heading = M_PI;
+  obstacle.vx = 8.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way execute");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      "oncoming front vehicle should latch");
+}
+
+void TestWrongWaySameDirectionIgnored() {
+  WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(112);
+  obstacle.region.front_driving_area = true;
+  obstacle.heading = 0.0;
+  obstacle.vx = 8.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "same-dir execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      "same-direction front vehicle should not alarm");
+}
+
+void TestWrongWaySlowIgnored() {
+  WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(113);
+  obstacle.region.front_driving_area = true;
+  obstacle.heading = M_PI;
+  obstacle.vx = 0.2;
+  obstacle.vy = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "slow wrong-way execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      "slow oncoming vehicle should not alarm");
+}
+
+}  // namespace
+}  // namespace safety_guardian
+}  // namespace deepway
+
+int main() {
+  deepway::safety_guardian::TestSideVruLatches();
+  deepway::safety_guardian::TestSideVruIgnoresVehicle();
+  deepway::safety_guardian::TestRearFastApproachingByClosingSpeed();
+  deepway::safety_guardian::TestRearFastApproachingByTtc();
+  deepway::safety_guardian::TestRearSlowFarIgnored();
+  deepway::safety_guardian::TestRearOppositeIgnored();
+  deepway::safety_guardian::TestMultipleVruLatches();
+  deepway::safety_guardian::TestMultipleVruBelowCountIgnored();
+  deepway::safety_guardian::TestVruAbnormalDarting();
+  deepway::safety_guardian::TestVruAbnormalAgainstTraffic();
+  deepway::safety_guardian::TestVruStandingIgnored();
+  deepway::safety_guardian::TestPotentialCutInLatches();
+  deepway::safety_guardian::TestPotentialCutInIgnoresVru();
+  deepway::safety_guardian::TestWrongWayVehicleLatches();
+  deepway::safety_guardian::TestWrongWaySameDirectionIgnored();
+  deepway::safety_guardian::TestWrongWaySlowIgnored();
+  if (deepway::safety_guardian::g_failures != 0) {
+    return 1;
+  }
+  std::cout << "remaining classified alarm tests passed." << std::endl;
+  return 0;
+}
