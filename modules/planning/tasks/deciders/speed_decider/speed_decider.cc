@@ -1795,11 +1795,17 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double stop_v_obs = 0.0;
   double stop_a_obs = 0.0;
   if (has_stop_obstacle_ && stop_obstacle_) {
-    SLBoundary stop_obstacle_sl_boundary;
     stop_s_obs = 300.0;
-    if (reference_line_info_->reference_line().GetSLBoundary(
-            stop_obstacle_->bounding_box(), &stop_obstacle_sl_boundary)) {
-      stop_s_obs = stop_obstacle_sl_boundary.start_s() - ego_end_s;
+    const STBoundary* stop_st_boundary = nullptr;
+    for (const auto* boundary : st_graph_data.st_boundaries()) {
+      if (boundary != nullptr &&
+          boundary->id() == stop_obstacle_->id()) {
+        stop_st_boundary = boundary;
+        break;
+      }
+    }
+    if (stop_st_boundary != nullptr && !stop_st_boundary->IsEmpty()) {
+      stop_s_obs = stop_st_boundary->bottom_left_point().s();
     }
     stop_v_obs = stop_obstacle_->speed();
     stop_a_obs = stop_obstacle_->acceleration();
@@ -1824,14 +1830,14 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
     if (has_stop_obstacle_ && stop_obstacle_) {
       SLBoundary stop_obstacle_sl_boundary;
-      stop_s_obs = 300.0;
+      double stop_s_obs_actural = 300.0;
       if (reference_line_info_->reference_line().GetSLBoundary(
               stop_obstacle_->bounding_box(), &stop_obstacle_sl_boundary)) {
-        stop_s_obs = stop_obstacle_sl_boundary.start_s() - ego_end_s_actual;
+        stop_s_obs_actural = stop_obstacle_sl_boundary.start_s() - ego_end_s_actual;
       }
-      stop_s_obs = std::max(stop_s_obs, 0.0);
-      reference_line_info_->set_min_stop_distance(stop_s_obs);
-      ADEBUG << "[min stop distance]stop-s_obs: " << stop_s_obs;
+      stop_s_obs_actural = std::max(stop_s_obs_actural, 0.0);
+      reference_line_info_->set_min_stop_distance(stop_s_obs_actural);
+      ADEBUG << "[min stop distance]stop-s_obs: " << stop_s_obs_actural;
     }
   }
 
