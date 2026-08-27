@@ -13,9 +13,11 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Cross-frame history buffer modeled after planning LeadVehicle history:
-// accumulate local-frame poses with arc-length s, reject move-back / jumps,
-// and trim by retain length relative to a reference (usually ego) pose.
+// Cross-frame history buffer modeled after planning LeadVehicle::
+// set_history_trajectory: accumulate local-frame poses with arc-length s,
+// reject move-back / jumps, and trim by retain length relative to ego.
+// Lead pose / legality are resolved in WorldModelTask to match planning
+// set_current_localize + IsLeadVehicleLegal.
 class HistoryTrajectoryTracker {
  public:
   void Clear();

@@ -396,6 +396,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
 
   const auto &guardian_config = injector_->internal()->config();
   const auto &config = guardian_config.occ_collision;
+  const auto &collision_config = guardian_config.prediction_obstacle_collision;
   const auto &trailer_config = guardian_config.trailer_collision;
   const auto& world_model = frame->world_model();
   const auto& ego_model = frame->ego_model();
@@ -403,9 +404,13 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
   const bool has_processed_occ_polygons =
       world_model.HasStaticOccPolygons() || world_model.HasDynamicOccPolygons();
-  const auto ego_trajectory =
-      ego_model.PredictedTrajectory().PathPointsAsTrajectory();
-  if (!world_model.valid || ego_trajectory.empty() ||
+  const auto& predicted_path = ego_model.PredictedTrajectory();
+  const double horizon_sec =
+      std::max(0.0, collision_config.future_trajectory_horizon_sec);
+  const auto raw_trajectory = predicted_path.HasTimeTrajectory()
+                                  ? predicted_path.SamplesAsTrajectory()
+                                  : predicted_path.PathPointsAsTrajectory();
+  if (!world_model.valid || raw_trajectory.empty() ||
       !has_processed_occ_polygons) {
     return true;
   }
@@ -425,11 +430,16 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
 
   const auto collect_trajectory_start = SteadyClock::now();
   std::vector<WorldModelTrajectoryPoint> trajectory_points;
-  trajectory_points.reserve(ego_trajectory.size());
-  for (const auto &trajectory_point : ego_trajectory) {
-    if (IsUsableTrajectoryPoint(trajectory_point)) {
-      trajectory_points.emplace_back(trajectory_point);
+  trajectory_points.reserve(raw_trajectory.size());
+  for (const auto &trajectory_point : raw_trajectory) {
+    if (!IsUsableTrajectoryPoint(trajectory_point)) {
+      continue;
     }
+    if (predicted_path.HasTimeTrajectory() &&
+        trajectory_point.relative_time > horizon_sec + geom::kEpsilon) {
+      break;
+    }
+    trajectory_points.emplace_back(trajectory_point);
   }
   debug->collect_trajectory_ms = ElapsedMs(collect_trajectory_start);
   debug->trajectory_point_count = trajectory_points.size();
@@ -514,6 +524,11 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
 
   CollisionQueryPathOptions path_options;
   path_options.max_consider_path_s_m = config.max_consider_path_s_m;
+  if (predicted_path.HasTimeTrajectory() && !trajectory_points.empty()) {
+    path_options.max_consider_path_s_m =
+        std::min(path_options.max_consider_path_s_m,
+                 trajectory_points.back().s);
+  }
   path_options.broad_phase_expansion_m = config.warning_distance_m;
 
   const auto shape_result = [](const CollisionQueryPairResult &pair,
@@ -571,7 +586,6 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
 
   const std::vector<CollisionQueryVehicleShape> tractor_shapes = {
       body_shape, buffered_shape};
-  const auto &predicted_path = ego_model.PredictedTrajectory();
 
   {
   const auto tractor_result = QueryPathCollision(
@@ -619,7 +633,6 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     }
   }
 
-  const double horizon_sec = std::max(0.0, predicted_path.horizon_sec);
   for (const auto &polygon : dynamic_polygons) {
     if (!predicted_path.HasTimeTrajectory()) {
       continue;
@@ -757,6 +770,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
                   (selected_candidate.time_begin + selected_candidate.time_end);
     if (selected_candidate.overlap) {
       evidence.time_to_overlap_sec = evidence.time_to_min_distance_sec;
+      evidence.ttc_sec = evidence.time_to_overlap_sec;
     }
     evidence.confidence = 1.0;
     evidence.reason = BuildReason(selected_candidate);
