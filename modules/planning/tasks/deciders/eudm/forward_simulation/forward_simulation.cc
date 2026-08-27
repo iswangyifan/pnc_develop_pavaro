@@ -817,11 +817,16 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
 //       << " lon=" << EudmLonAction_Name(action.lon_action());
   const auto& initial_point =
       scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
+  // LonState 是 Eigen::Vector3d，默认构造不会被初始化。两个查找都失败时这份
+  // 状态会原样进 IDM，所以先置成“无前车”的状态。
   std::pair<std::string, LonState> leading_vehicle;
+  leading_vehicle.second = LonState(1e6, 0.0, 0.0);
   if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line,
-                              action, &leading_vehicle)) {
-    AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: false";                           
-    FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle);
+                              action, &leading_vehicle) &&
+      !FindLeadVehicleOnLeaderRefLine(frame, initial_point,
+                                      &leading_vehicle)) {
+    leading_vehicle.first.clear();
+    leading_vehicle.second = LonState(1e6, 0.0, 0.0);
   }
   AINFO << "[EUDM/ForwardSim] EgoAgentForwardSimOneStep: leading_vehicle id="
         << leading_vehicle.first
@@ -1979,15 +1984,17 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
       double longi_dist =
           obs_sl_on_leader.start_s() - ego_sl_boundary.end_s();
       if (longi_dist <= -5.0) continue;
-      // Check lateral overlap
-      double obs_l_min = obs_sl_on_leader.start_l() - kLatRange;
-      double obs_l_max = obs_sl_on_leader.end_l() + kLatRange;
-      double overlap = std::min(obs_l_max, ego_sl_boundary.end_l()) -
-                       std::max(obs_l_min, ego_sl_boundary.start_l());
-      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: obs="
-            << obs.obst_id << " longi_dist=" << longi_dist
-            << " overlap=" << overlap;
-      if (overlap < -2.0) continue;
+      // 领航车不做横向筛选
+      if (!obs.is_lead_vehicle) {
+        double obs_l_min = obs_sl_on_leader.start_l() - kLatRange;
+        double obs_l_max = obs_sl_on_leader.end_l() + kLatRange;
+        double overlap = std::min(obs_l_max, ego_sl_boundary.end_l()) -
+                         std::max(obs_l_min, ego_sl_boundary.start_l());
+        AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: obs="
+              << obs.obst_id << " longi_dist=" << longi_dist
+              << " overlap=" << overlap;
+        if (overlap < -2.0) continue;
+      }
 
       if (longi_dist < min_longi_dist) {
         min_longi_dist = longi_dist;
