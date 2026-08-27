@@ -22,6 +22,7 @@
 namespace {
 constexpr double kDoubleEpsilon = 1e-6;
 constexpr double kEpsilon = 1.0e-6;
+constexpr double kCrossYieldMaxEgoSpeed = 30.0 / 3.6;
 }  // namespace
 
 namespace deepway {
@@ -154,15 +155,20 @@ bool SpeedDecider::Process(
       return false;
   }
 
-  // If the final profile crosses any ST boundary (CROSS), re-run with the yield constraint.
-  for (const auto* obs_ptr : path_decision->obstacles().Items()) {
-    const auto& obs_st_boundary = obs_ptr->st_boundary();
-    if (obs_st_boundary.IsEmpty() || obs_st_boundary.is_leading_vehicle()) {
-      continue;
-    }
-    if (GetSTLocation(obs_st_boundary, speed_data) ==
-        SpeedDecider::STLocation::CROSS) {
-      cross_st_boundaries_.push_back(&obs_st_boundary);
+  // Only apply crossing-obstacle braking below 30 km/h
+  const bool enable_cross_yield =
+      frame->planning_start_point().v() < kCrossYieldMaxEgoSpeed;
+  if (enable_cross_yield) {
+    // If the final profile crosses any ST boundary (CROSS), re-run with the yield constraint.
+    for (const auto* obs_ptr : path_decision->obstacles().Items()) {
+      const auto& obs_st_boundary = obs_ptr->st_boundary();
+      if (obs_st_boundary.IsEmpty() || obs_st_boundary.is_leading_vehicle()) {
+        continue;
+      }
+      if (GetSTLocation(obs_st_boundary, speed_data) ==
+          SpeedDecider::STLocation::CROSS) {
+        cross_st_boundaries_.push_back(&obs_st_boundary);
+      }
     }
   }
   if (!cross_st_boundaries_.empty()) {
@@ -1452,6 +1458,9 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
     return true;
   }
 
+  const bool enable_cross_yield =
+      frame_->planning_start_point().v() < kCrossYieldMaxEgoSpeed;
+
   ProblemParams params;
 
   PathDecision* path_decision = reference_line_info_->path_decision();
@@ -2132,7 +2141,7 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
 
       // Turn-yield-straight: crossing obstacle safety constraint
       // Follows dec_safe pattern: use safe_distance buffer and -0.5 threshold
-      if (crossing_obs != nullptr && crossing_s < 60.0) {
+      if (enable_cross_yield && crossing_obs != nullptr && crossing_s < 60.0) {
         pnc::PathPoint proj_pt =
             reference_line_info_->reference_line().GetReferencePoint(
                 crossing_obs->perception_obstacle().position().x(),
