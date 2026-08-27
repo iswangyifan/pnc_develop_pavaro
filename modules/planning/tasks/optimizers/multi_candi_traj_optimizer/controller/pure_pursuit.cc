@@ -80,6 +80,66 @@ bool PurePursuitController::ComputeControlCommand(
   return true;
 }
 
+bool PurePursuitController::ComputeControlCommandWithShift(
+      const std::vector<pnc::PathPoint>& path,
+      const Eigen::Vector4d& vehicle_state, double lat_track_offset, double* const steer) {
+  if (!is_initialized_) {
+    AERROR << "PurePursuitController has not been initialized.";
+    return false;
+  }
+  if (path.empty()) {
+    AERROR << "Path is empty.";
+    return false;
+  }
+  if (steer == nullptr) {
+    AERROR << "Steer pointer is null.";
+    return false;
+  }
+
+  // 1. Calculate Lookahead Distance
+  const double vehicle_speed = vehicle_state(3);  // v from [x, y, theta, v]
+  const double lookahead_dist =
+      vehicle_speed * lookahead_dist_ratio_ + min_lookahead_dist_;
+
+  // 2. Search for the Target Point
+  pnc::PathPoint target_point;
+  if (!SearchTargetPoint(path, vehicle_state, lookahead_dist,
+                         &target_point)) {
+    AWARN << "Failed to find target point.";
+    return false;
+  }
+
+  // Shift target_point laterally by lat_track_offset toward ego vehicle
+  // along the reference line's lateral coordinate system.
+  double sin_theta = std::sin(target_point.theta());
+  double cos_theta = std::cos(target_point.theta());
+  target_point.set_x(target_point.x() + lat_track_offset * (-sin_theta));
+  target_point.set_y(target_point.y() + lat_track_offset * cos_theta);
+
+  // 3. Calculate the steering angle
+  // Transform the target point to the vehicle's coordinate system
+  const double rear_axle_x = vehicle_state(0);    // x from [x, y, theta, v]
+  const double rear_axle_y = vehicle_state(1);    // y from [x, y, theta, v]
+  const double rear_axle_yaw = vehicle_state(2);  // theta from [x, y, theta, v]
+
+  const double target_local_x =
+      (target_point.x() - rear_axle_x) * std::cos(rear_axle_yaw) +
+      (target_point.y() - rear_axle_y) * std::sin(rear_axle_yaw);
+  const double target_local_y =
+      -(target_point.x() - rear_axle_x) * std::sin(rear_axle_yaw) +
+      (target_point.y() - rear_axle_y) * std::cos(rear_axle_yaw);
+
+  // Calculate the angle alpha between the vehicle's longitudinal axis and the
+  // target point
+  const double alpha = std::atan2(target_local_y, target_local_x);
+
+  // Calculate the front wheel steering angle delta based on pure pursuit
+  // geometry
+  *steer = std::atan2(2.0 * wheelbase_ * std::sin(alpha), lookahead_dist);
+
+  return true;
+}
+
 bool PurePursuitController::SearchTargetPoint(
     const std::vector<pnc::PathPoint>& path,
     const Eigen::Vector4d& vehicle_state, const double lookahead_dist,

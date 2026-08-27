@@ -9,6 +9,7 @@
 
 #include "tasks/task.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/eudm_adapter.h"
 #include "common/obstacle/obstacle.h"
 #include "common/truck_config/truck_config_provider.h"
 
@@ -30,46 +31,84 @@ class TrajectoryEvaluator {
                const std::string& last_best_lane_id, double target_speed,
                std::vector<EvaluatorCandidate>* const candidates);
 
+  void SetLastLateralProfile(const std::string& lane_id,
+                             std::vector<double> lateral) {
+    last_lateral_lane_id_ = lane_id;
+    last_lateral_ = std::move(lateral);
+  }
+
+  static std::vector<double> LateralProfile(const ReferenceLine& ref_line,
+                                            const std::vector<State>& states);
+
  private:
   double EvaluateSingleTrajectory(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::vector<const Obstacle*>& obstacles,
-      const std::string& last_best_lane_id, double target_speed,
+      const EudmScenario* scenario, const std::string& last_best_lane_id,
+      double best_eudm_cost, double target_speed,
       EvaluatorCandidate* const candidate);
 
   double ComputeSafetyCost(const std::vector<State>& states,
-                           const std::vector<const Obstacle*>& obstacles);
+                           const std::vector<const Obstacle*>& obstacles,
+                           const EudmScenario* scenario);
 
   double ComputeProgressCost(const std::vector<State>& states,
                              double target_speed);
 
   double ComputeComfortCost(const std::vector<Control>& controls);
 
+  static bool HasValidLaneOrder(const ReferenceLine& ref_line);
+
   double ComputeConsistencyCost(Frame* const frame,
                                 const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
+
+  double ComputeLateralConsistencyCost(Frame* frame,
+                                       const std::string& candi_lane_id,
+                                       const std::vector<State>& states,
+                                       const std::vector<double>& lateral);
+
+  double ComputePlatoonFollowCost(Frame* const frame,
+                                  const std::vector<State>& states);
+
+  double ComputeEudmPreferenceCost(double eudm_cost, double best_eudm_cost);
 
   double ComputeReferenceCost(
       Frame* const frame, const std::string& candi_lane_id,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  double ComputeTrajectoryDeviationCost(
-      Frame* const frame, const std::string& candi_lane_id,
-      const std::vector<State>& states);
+  double ComputeTrajectoryDeviationCost(Frame* const frame,
+                                        const std::string& candi_lane_id,
+                                        const std::vector<double>& lateral);
 
     double ComputeIllegalLaneChangeCost(
       Frame* const frame, const std::string& candi_lane_id,
       std::shared_ptr<ReferenceLineInfo> const cur_reference_line_info);
 
   bool CheckCollision(const std::vector<State>& states,
-                      const std::vector<const Obstacle*>& obstacles);
+                      const std::vector<const Obstacle*>& obstacles,
+                      const EudmScenario* scenario);
 
   bool CheckTrajectoryValid(const std::vector<State>& states);
 
+  // 按候选筛选：后方障碍物只有该候选拿得到 EUDM 推演时才保留。
   std::vector<const Obstacle*> FilterObstacles(
-      Frame* const frame,
-      const std::vector<const Obstacle*>& obstacles);
+      Frame* const frame, const std::vector<const Obstacle*>& obstacles,
+      const EudmScenario* scenario);
+
+  // 该障碍物在 scenario 中的推演轨迹，覆盖不到远端截断点或为 OCC 时返回 nullptr。
+  const EudmTrajectory* FindPrediction(const EudmScenario* scenario,
+                                       const Obstacle* obs) const;
+
+  // 与 obstacles 平行的推演数组，避免在时间循环里反复线性查找。
+  std::vector<const EudmTrajectory*> ResolvePredictions(
+      const std::vector<const Obstacle*>& obstacles,
+      const EudmScenario* scenario) const;
+
+  // 第 step 步的障碍物包围盒：有 EUDM 推演就用推演位姿，否则回退原始预测。
+  pnc::Box2d ObstacleBoxAt(const Obstacle* obs, const EudmTrajectory* traj,
+                           double eudm_t0, int step, double time) const;
 
  private:
   MultiCandiTrajOptimizerConfig task_config_;
@@ -78,6 +117,9 @@ class TrajectoryEvaluator {
 
   double truck_length_ = 0.0;
   double truck_width_ = 0.0;
+
+  std::string last_lateral_lane_id_;
+  std::vector<double> last_lateral_;
 };
 
 }  // namespace planning

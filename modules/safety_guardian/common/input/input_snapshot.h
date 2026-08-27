@@ -1,0 +1,172 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_INTERFACES_INPUT_SNAPSHOT_H_
+#define SAFETY_GUARDIAN_INTERFACES_INPUT_SNAPSHOT_H_
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "chassis.pb.h"
+#include "em_lane.pb.h"
+#include "em_occ_obstacle.pb.h"
+#include "lead_vehicle.pb.h"
+#include "localization.pb.h"
+#include "prediction_obstacle.pb.h"
+#include "trailer_detection.pb.h"
+
+namespace deepway {
+namespace safety_guardian {
+
+struct TopicState {
+  bool received = false;
+  double last_receive_time_sec = 0.0;
+};
+
+struct PlanningTrajectoryPointSnapshot {
+  double x = 0.0;
+  double y = 0.0;
+  double theta = 0.0;
+  double theta_sub = 0.0;
+  bool theta_sub_valid = false;
+  double kappa = 0.0;
+  double s = 0.0;
+  double v = 0.0;
+  double a = 0.0;
+  double relative_time = 0.0;
+};
+
+struct PlanningSnapshot {
+  bool has_message = false;
+  double timestamp_sec = 0.0;
+  double total_path_length = 0.0;
+  double total_path_time = 0.0;
+  uint32_t trajectory_type = 0;
+  uint32_t platooning_mode = 0;
+  uint32_t scenario_type = 0;
+  uint32_t stage_type = 0;
+  uint32_t ipts_function_mode = 0;
+  int32_t lane_id = 0;
+  int32_t target_lane_id = 0;
+  uint64_t error_code = 0;
+  double target_speed_mps = 0.0;
+  bool is_replan = false;
+  std::string replan_reason;
+  std::string follow_vehicle_id;
+  double time_headway_sec = 0.0;
+  double speed_difference_kph = 0.0;
+  double heading_difference_deg = 0.0;
+  double front_bumper_distance_m = 0.0;
+  bool is_in_same_lane = false;
+  bool has_blocking_obstacles = false;
+  double distance_to_leader_m = 0.0;
+  double leading_vehicle_x = 0.0;
+  double leading_vehicle_y = 0.0;
+  bool find_valid_leading_vehicle = false;
+  bool estop = false;
+  bool collision_risk = false;
+  std::vector<PlanningTrajectoryPointSnapshot> reference_path_points;
+  std::vector<PlanningTrajectoryPointSnapshot> trajectory_points;
+};
+
+struct LanePointSnapshot {
+  double x = 0.0;
+  double y = 0.0;
+};
+
+struct LaneLineSnapshot {
+  std::string id;
+  std::string type;
+  std::string source;
+  std::vector<LanePointSnapshot> points;
+};
+
+struct LaneSnapshot {
+  bool has_message = false;
+  double timestamp_sec = 0.0;
+  std::vector<LaneLineSnapshot> lines;
+};
+
+// Snapshot of /map_mark_info used for scene recognition.
+// Each scene carries the raw enum value from the proto (0=INVALID/APPROACH/
+// ON/EXIT) and a signed distance in metres.  The task converts these into
+// SceneState / SceneMarkInfo.
+struct MapMarkSceneField {
+  bool has_field = false;
+  uint32_t warning_state = 0;  // raw enum from MapMarkInfo::WarnType
+  int32_t distance = 0;        // raw signed distance from the proto
+};
+
+struct MapMarkSnapshot {
+  bool has_message = false;
+  double timestamp_sec = 0.0;
+  MapMarkSceneField toll;
+  MapMarkSceneField intersection;
+  MapMarkSceneField ramp;
+  MapMarkSceneField tunnel;
+};
+
+struct ControlSnapshot {
+  bool has_message = false;
+  double timestamp_sec = 0.0;
+  double wheel_torque = 0.0;
+  double decelerate = 0.0;
+  double steering = 0.0;
+  double steering_rate = 0.0;
+  double acceleration = 0.0;
+  double speed_mps = 0.0;
+  bool wheel_torque_isvalid = false;
+  bool decelerate_isvalid = false;
+  bool steering_isvalid = false;
+  bool standstill_brake = false;
+  bool emergency_brake = false;
+  bool parking_brake = false;
+  double vehicle_mass_kg = 0.0;
+  uint32_t error_code = 0;
+  double control_cycle_time_ms = 0.0;
+  double control_node_cost_time_ms = 0.0;
+  double mpc_acceleration = 0.0;
+  double mpc_steering = 0.0;
+  bool has_mpc_lateral_error = false;
+  double mpc_lateral_error_m = 0.0;
+  double mpc_longitudinal_error_m = 0.0;
+  double mpc_solve_status = 0.0;
+  double mpc_iteration_number = 0.0;
+  double lateral_real_steer_wheel_angle = 0.0;
+  double lateral_steering_offset = 0.0;
+};
+
+struct InputSnapshot {
+  TopicState prediction;
+  TopicState lead_vehicles;
+  TopicState trailer_detection;
+  TopicState v2v_trailer_detection;
+  TopicState localization;
+  TopicState chassis;
+  TopicState planning;
+  TopicState control;
+  TopicState occ_obstacles;
+  TopicState em_lanes;
+  TopicState reference_lines;
+  TopicState map_mark_info;
+
+  pnc::Localization localization_snapshot;
+  pnc::ChassisInfo chassis_snapshot;
+  PlanningSnapshot planning_snapshot;
+  pnc::EmLanes em_lane_snapshot;
+  LaneSnapshot reference_line_snapshot;
+  pnc::PredictionObstacles prediction_snapshot;
+  pnc::LeadVehicles lead_vehicles_snapshot;
+  pnc::TrailerDetection trailer_detection_snapshot;
+  pnc::TrailerDetection v2v_trailer_detection_snapshot;
+  ControlSnapshot control_snapshot;
+  pnc::EmOccObstacles occ_obstacle_snapshot;
+  MapMarkSnapshot map_mark_snapshot;
+};
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_INTERFACES_INPUT_SNAPSHOT_H_

@@ -1,0 +1,1265 @@
+import {
+  BarChart3,
+  Copy,
+  Home,
+  LineChart,
+  PanelRight,
+  Pause,
+  Play,
+  RefreshCw,
+  SkipBack,
+  SkipForward,
+  Upload,
+} from "lucide-react";
+import {
+  ChangeEvent,
+  PointerEvent,
+  ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import { InspectorPanel } from "./analysis/InspectorPanel";
+import { RiskAnalysisPanel } from "./analysis/RiskAnalysisPanel";
+import { analyzeDebugFrames } from "./analysis/debugAnalysis";
+import { DebugCopyRange, RiskChart } from "./charts/RiskChart";
+import { CustomPlotPanel } from "./charts/CustomPlotPanel";
+import {
+  LateralEscapeSideDebug,
+  LayerVisibility,
+  SafetyGuardianDebugFrame,
+} from "./data/debugFrame";
+import {
+  createDefaultEgoRegionMapLayers,
+  EGO_REGION_LABELS,
+  EGO_REGION_NAMES,
+  type EgoRegionName,
+} from "./data/egoRegionMapLayers";
+import {
+  DebugLogMetadata,
+  loadDefaultDebugLog,
+  readDebugFile,
+} from "./data/debugLogLoader";
+import { adaptDisplayFrame } from "./data/displayFrame";
+import {
+  DebugSelectionTarget,
+  PixiWorldView,
+  PixiWorldViewHandle,
+} from "./scene/PixiWorldView";
+
+const defaultLayers: LayerVisibility = {
+  lane: true,
+  lateralEscape: true,
+  platoon: true,
+  planning: true,
+  egoPredictedTrajectory: true,
+  egoPredictedTrajectorySamples: false,
+  egoHistoryPath: true,
+  leadHistoryPath: true,
+  prediction: true,
+  occInner: false,
+  occObstacle: false,
+  occTarget: false,
+  occStatic: true,
+  occDynamic: true,
+  swept: false,
+  freespace: false,
+  riskThresholds: false,
+  evidence: true,
+  ego: true,
+  grid: true,
+  egoRegionMap: createDefaultEgoRegionMapLayers(),
+};
+
+type FlatLayerKey = Exclude<keyof LayerVisibility, "egoRegionMap">;
+
+const rawTopicLayers: Array<FlatLayerKey> = [
+  "lane",
+  "platoon",
+  "planning",
+  "prediction",
+  "occObstacle",
+  "ego",
+];
+
+const derivedLayers: Array<FlatLayerKey> = [
+  "evidence",
+  "occStatic",
+  "occDynamic",
+  "egoPredictedTrajectory",
+  "egoPredictedTrajectorySamples",
+  "egoHistoryPath",
+  "leadHistoryPath",
+  "lateralEscape",
+  "freespace",
+  "swept",
+  "riskThresholds",
+];
+
+const viewLayers: Array<FlatLayerKey> = ["grid"];
+
+const layerLabels: Record<FlatLayerKey, string> = {
+  lane: "/perception/em/lanes",
+  lateralEscape: "trajectory search + tracking",
+  platoon: "/perception/em/predictionleadervehicle",
+  planning: "/pnc/planning",
+  egoPredictedTrajectory: "ego predicted trajectory",
+  egoPredictedTrajectorySamples: "ego predicted trajectory samples",
+  egoHistoryPath: "ego history path",
+  leadHistoryPath: "lead history path",
+  prediction: "/perception/em/prediction",
+  occInner: "/perception/em/inner/occ_polygons",
+  occObstacle: "/perception/em/occ_polygons",
+  occTarget: "/perception/em/occ_polygons_target",
+  occStatic: "static OCC polygons",
+  occDynamic: "dynamic OCC polygons",
+  swept: "swept collision areas",
+  freespace: "freespace",
+  riskThresholds: "risk threshold boundaries",
+  evidence: "risk evidence markers",
+  ego: "/localization/output + chassis_info",
+  grid: "grid",
+};
+
+const playbackSpeeds = [1, 2, 4] as const;
+
+interface TimelinePoint {
+  index: number;
+  timeSec: number;
+}
+
+interface DebugCopyBounds {
+  startIndex: number;
+  endIndex: number;
+  actualBefore: number;
+  actualAfter: number;
+}
+
+function formatNumber(value: number | null | undefined, digits = 2): string {
+  if (value == null || !Number.isFinite(value) || value > 1.0e8) {
+    return "-";
+  }
+  return value.toFixed(digits);
+}
+
+function formatText(value: string | null | undefined): string {
+  if (value == null || value.trim() === "") {
+    return "-";
+  }
+  return value;
+}
+
+function lateralEscapeCandidates(
+  frame: SafetyGuardianDebugFrame | null,
+): LateralEscapeSideDebug[] {
+  const candidates = frame?.lateral_escape?.candidates ?? [];
+  if (candidates.length > 0) {
+    return candidates;
+  }
+  // Older logs without candidates[]: only surface sides that were actually evaluated.
+  return [
+    frame?.lateral_escape?.left,
+    frame?.lateral_escape?.right,
+  ].filter(
+    (candidate): candidate is LateralEscapeSideDebug =>
+      candidate != null && candidate.evaluated === true,
+  );
+}
+
+function candidateId(candidate: LateralEscapeSideDebug, index: number): string {
+  return (
+    candidate.candidate_id ??
+    `${candidate.direction ?? "CAND"}:${formatNumber(candidate.lateral_shift_m)}:${index}`
+  );
+}
+
+function padNumber(value: number, width: number): string {
+  return String(value).padStart(width, "0");
+}
+
+function formatLogTime(timestampSec: number | null | undefined): string {
+  if (timestampSec == null || !Number.isFinite(timestampSec)) {
+    return "-";
+  }
+  const date = new Date(timestampSec * 1000);
+  return `${date.getFullYear()}-${padNumber(date.getMonth() + 1, 2)}-${padNumber(
+    date.getDate(),
+    2,
+  )} ${padNumber(date.getHours(), 2)}:${padNumber(
+    date.getMinutes(),
+    2,
+  )}:${padNumber(date.getSeconds(), 2)}.${padNumber(
+    date.getMilliseconds(),
+    3,
+  )}`;
+}
+
+function formatFileTimestamp(timestamp: string | null): string {
+  if (timestamp == null || timestamp.trim() === "") {
+    return "-";
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return timestamp;
+  }
+  return `${date.getFullYear()}-${padNumber(date.getMonth() + 1, 2)}-${padNumber(
+    date.getDate(),
+    2,
+  )} ${padNumber(date.getHours(), 2)}:${padNumber(
+    date.getMinutes(),
+    2,
+  )}:${padNumber(date.getSeconds(), 2)}`;
+}
+
+function formatDurationSec(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) {
+    return "-";
+  }
+  const sign = value < 0 ? "-" : "";
+  const absValue = Math.abs(value);
+  const minutes = Math.floor(absValue / 60);
+  const seconds = absValue - minutes * 60;
+  return `${sign}${minutes}:${seconds.toFixed(3).padStart(6, "0")}`;
+}
+
+function frameTimestampSec(
+  frame: SafetyGuardianDebugFrame | null | undefined,
+): number | null {
+  const timestamp = frame?.timestamp_sec;
+  return Number.isFinite(timestamp) ? Number(timestamp) : null;
+}
+
+function buildTimeline(frames: SafetyGuardianDebugFrame[]): TimelinePoint[] {
+  const timeline: TimelinePoint[] = [];
+  let lastTimeSec = -Infinity;
+  frames.forEach((frame, index) => {
+    const timeSec = frameTimestampSec(frame);
+    if (timeSec == null || timeSec < lastTimeSec) {
+      return;
+    }
+    timeline.push({ index, timeSec });
+    lastTimeSec = timeSec;
+  });
+  return timeline;
+}
+
+function estimateFrameStepSec(frames: SafetyGuardianDebugFrame[]): number {
+  const deltas: number[] = [];
+  let previousTimeSec: number | null = null;
+  frames.forEach((frame) => {
+    const timeSec = frameTimestampSec(frame);
+    if (timeSec == null) {
+      return;
+    }
+    if (previousTimeSec != null) {
+      const delta = timeSec - previousTimeSec;
+      if (delta > 1.0e-4 && delta < 5.0) {
+        deltas.push(delta);
+      }
+    }
+    previousTimeSec = timeSec;
+  });
+  if (deltas.length === 0) {
+    return 0.1;
+  }
+  const sorted = [...deltas].sort((left, right) => left - right);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function buildPlaybackTimeline(
+  frames: SafetyGuardianDebugFrame[],
+): TimelinePoint[] {
+  if (frames.length === 0) {
+    return [];
+  }
+
+  const estimatedStepSec = estimateFrameStepSec(frames);
+  const timeline: TimelinePoint[] = new Array(frames.length);
+  let groupBegin = 0;
+  let previousOutputTimeSec = -Infinity;
+
+  while (groupBegin < frames.length) {
+    const groupTimeSec = frameTimestampSec(frames[groupBegin]);
+    let groupEnd = groupBegin + 1;
+    while (
+      groupTimeSec != null &&
+      groupEnd < frames.length &&
+      frameTimestampSec(frames[groupEnd]) === groupTimeSec
+    ) {
+      ++groupEnd;
+    }
+
+    const nextGroupTimeSec =
+      groupEnd < frames.length ? frameTimestampSec(frames[groupEnd]) : null;
+    const groupSize = groupEnd - groupBegin;
+    const groupStartTimeSec =
+      groupTimeSec != null && groupTimeSec >= previousOutputTimeSec
+        ? groupTimeSec
+        : Number.isFinite(previousOutputTimeSec)
+          ? previousOutputTimeSec + estimatedStepSec
+          : groupBegin * estimatedStepSec;
+    const groupSpanSec =
+      nextGroupTimeSec != null && nextGroupTimeSec > groupStartTimeSec
+        ? nextGroupTimeSec - groupStartTimeSec
+        : estimatedStepSec * groupSize;
+    const stepSec = groupSpanSec / groupSize;
+
+    for (let index = groupBegin; index < groupEnd; ++index) {
+      const timeSec = groupStartTimeSec + (index - groupBegin) * stepSec;
+      timeline[index] = { index, timeSec };
+      previousOutputTimeSec = timeSec;
+    }
+    groupBegin = groupEnd;
+  }
+  return timeline;
+}
+
+function isPlaybackReadyFrame(frame: SafetyGuardianDebugFrame): boolean {
+  if (frame.ego?.valid !== true) {
+    return false;
+  }
+  const planningCount = Math.max(
+    frame.planning_trajectory?.length ?? 0,
+    frame.control_adjusted_planning_trajectory?.length ?? 0,
+    frame.ego_predicted_trajectory?.samples?.length ?? 0,
+    frame.ego_predicted_trajectory?.path_points?.length ?? 0,
+  );
+  const hasWorldModelGeometry =
+    (frame.prediction_obstacles?.length ?? 0) > 0 ||
+    (frame.occ_polygons?.length ?? 0) > 0 ||
+    (frame.static_occ_polygons?.length ?? 0) > 0 ||
+    (frame.dynamic_occ_polygons?.length ?? 0) > 0 ||
+    (frame.lane_lines?.length ?? 0) > 0;
+  return (
+    planningCount >= 2 &&
+    hasWorldModelGeometry
+  );
+}
+
+function trimLeadingWarmupFrames(
+  frames: SafetyGuardianDebugFrame[],
+): { frames: SafetyGuardianDebugFrame[]; skipped: number } {
+  const firstReadyIndex = frames.findIndex(isPlaybackReadyFrame);
+  if (firstReadyIndex <= 0) {
+    return { frames, skipped: 0 };
+  }
+  return { frames: frames.slice(firstReadyIndex), skipped: firstReadyIndex };
+}
+
+function findTimelineTime(
+  timeline: TimelinePoint[],
+  frameIndex: number,
+): number | null {
+  if (timeline.length === 0) {
+    return null;
+  }
+  let fallback = timeline[0];
+  for (const point of timeline) {
+    if (point.index === frameIndex) {
+      return point.timeSec;
+    }
+    if (point.index <= frameIndex) {
+      fallback = point;
+    }
+  }
+  return fallback.timeSec;
+}
+
+function findFrameIndexAtTime(
+  timeline: TimelinePoint[],
+  targetTimeSec: number,
+): number {
+  if (timeline.length === 0) {
+    return 0;
+  }
+  let low = 0;
+  let high = timeline.length - 1;
+  let result = timeline[0];
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const point = timeline[middle];
+    if (point.timeSec <= targetTimeSec) {
+      result = point;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return result.index;
+}
+
+function planningHorizonM(frame: SafetyGuardianDebugFrame | null): number | null {
+  if (frame == null || frame.planning_trajectory.length === 0) {
+    return null;
+  }
+  const sValues = frame.planning_trajectory
+    .map((point) => point.s)
+    .filter((value): value is number => Number.isFinite(value));
+  if (sValues.length === 0) {
+    return null;
+  }
+  return Math.max(...sValues) - Math.min(...sValues);
+}
+
+function renderLayerLabel(label: string): ReactNode {
+  if (!label.includes("/")) {
+    return label;
+  }
+  const parts = label.split("/");
+  return parts.map((part, index) => (
+    <span key={`${part}-${index}`}>
+      {index === 0 ? "" : "/"}
+      {part}
+      {index === parts.length - 1 ? null : <wbr />}
+    </span>
+  ));
+}
+
+function clampIndex(index: number, frames: SafetyGuardianDebugFrame[]): number {
+  if (frames.length === 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(index, frames.length - 1));
+}
+
+function debugCopyBounds(
+  currentIndex: number,
+  frames: SafetyGuardianDebugFrame[],
+  range: DebugCopyRange,
+): DebugCopyBounds {
+  if (frames.length === 0) {
+    return {
+      startIndex: 0,
+      endIndex: 0,
+      actualBefore: 0,
+      actualAfter: 0,
+    };
+  }
+  const safeCurrentIndex = clampIndex(currentIndex, frames);
+  const startIndex = Math.max(0, safeCurrentIndex - range.before);
+  const endIndex = Math.min(frames.length - 1, safeCurrentIndex + range.after);
+  return {
+    startIndex,
+    endIndex,
+    actualBefore: safeCurrentIndex - startIndex,
+    actualAfter: endIndex - safeCurrentIndex,
+  };
+}
+
+function framesToJsonl(frames: SafetyGuardianDebugFrame[]): string {
+  return frames.map((frame) => JSON.stringify(frame)).join("\n");
+}
+
+function jsonByteSize(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 B";
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function writeTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText != null) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textArea = document.createElement("textarea");
+  textArea.value = text;
+  textArea.setAttribute("readonly", "true");
+  textArea.style.position = "fixed";
+  textArea.style.left = "-9999px";
+  document.body.appendChild(textArea);
+  textArea.select();
+  const copied = document.execCommand("copy");
+  document.body.removeChild(textArea);
+  if (!copied) {
+    throw new Error("clipboard copy failed");
+  }
+}
+
+export function App(): JSX.Element {
+  const [frames, setFrames] = useState<SafetyGuardianDebugFrame[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] =
+    useState<(typeof playbackSpeeds)[number]>(1);
+  const [layers, setLayers] = useState<LayerVisibility>(defaultLayers);
+  const [status, setStatus] = useState("loading log");
+  const [isReloadingDebugLog, setIsReloadingDebugLog] = useState(false);
+  const [debugLogMetadata, setDebugLogMetadata] = useState<DebugLogMetadata>({
+    sourcePath: "loading...",
+    timestamp: null,
+    timestampKind: "unknown",
+  });
+  const [showAnalysis, setShowAnalysis] = useState(false);
+  const [showDebugInfo, setShowDebugInfo] = useState(true);
+  const [showCustomPlots, setShowCustomPlots] = useState(false);
+  const [selectedLateralEscapeCandidateId, setSelectedLateralEscapeCandidateId] =
+    useState<string | null>(null);
+  const [selectedDebugTarget, setSelectedDebugTarget] =
+    useState<DebugSelectionTarget | null>(null);
+  const [predictionTimeResetToken, setPredictionTimeResetToken] = useState(0);
+  const [debugCopyRange, setDebugCopyRange] = useState<DebugCopyRange>({
+    before: 5,
+    after: 5,
+  });
+  const [copyRangeMode, setCopyRangeMode] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+  const [selectedDebugCopySizeText, setSelectedDebugCopySizeText] =
+    useState("0 lines · 0 B");
+  const currentIndexRef = useRef(0);
+  const chartPreviewBaseIndexRef = useRef<number | null>(null);
+  const copyStatusTimerRef = useRef<number | null>(null);
+  const copySizeTimerRef = useRef<number | null>(null);
+  const worldViewRef = useRef<PixiWorldViewHandle | null>(null);
+  const frameStepHoldRef = useRef<{
+    holdTimeoutId: number | null;
+    repeatIntervalId: number | null;
+    suppressNextClick: boolean;
+  }>({
+    holdTimeoutId: null,
+    repeatIntervalId: null,
+    suppressNextClick: false,
+  });
+
+  const timeline = useMemo(() => buildTimeline(frames), [frames]);
+  const monotonicPlaybackTimeline = useMemo(
+    () => buildPlaybackTimeline(frames),
+    [frames],
+  );
+  const playbackTimeline = useMemo(() => {
+    const ready = monotonicPlaybackTimeline.filter((point) =>
+      isPlaybackReadyFrame(frames[point.index]),
+    );
+    return ready.length > 1 ? ready : monotonicPlaybackTimeline;
+  }, [frames, monotonicPlaybackTimeline]);
+  const riskAnalysis = useMemo(() => analyzeDebugFrames(frames), [frames]);
+
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
+
+  useEffect(() => {
+    void loadDefaultDebugLog()
+      .then((loadedLog) => {
+        const prepared = trimLeadingWarmupFrames(loadedLog.frames);
+        setFrames(prepared.frames);
+        setDebugLogMetadata(loadedLog.metadata);
+        currentIndexRef.current = 0;
+        setCurrentIndex(0);
+        setIsPlaying(false);
+        setStatus(
+          `debug frames loaded: ${prepared.frames.length} frames` +
+            (prepared.skipped > 0
+              ? ` / skipped ${prepared.skipped} warmup`
+              : ""),
+        );
+      })
+      .catch((error: unknown) => {
+        setStatus(error instanceof Error ? error.message : String(error));
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying || frames.length <= 1 || playbackTimeline.length <= 1) {
+      return;
+    }
+
+    let animationFrameId = 0;
+    const playbackStartWallMs = performance.now();
+    const firstLogTimeSec = playbackTimeline[0].timeSec;
+    const lastLogTimeSec = playbackTimeline[playbackTimeline.length - 1].timeSec;
+    const logDurationSec = Math.max(0.001, lastLogTimeSec - firstLogTimeSec);
+    const playbackStartLogTimeSec =
+      findTimelineTime(playbackTimeline, currentIndexRef.current) ??
+      frameTimestampSec(frames[currentIndexRef.current]) ??
+      firstLogTimeSec;
+
+    const tick = (timeMs: number) => {
+      const elapsedSec =
+        ((timeMs - playbackStartWallMs) / 1000) * playbackSpeed;
+      let targetLogTimeSec = playbackStartLogTimeSec + elapsedSec;
+      if (targetLogTimeSec > lastLogTimeSec) {
+        targetLogTimeSec =
+          firstLogTimeSec +
+          ((targetLogTimeSec - firstLogTimeSec) % logDurationSec);
+      }
+
+      const nextIndex = findFrameIndexAtTime(playbackTimeline, targetLogTimeSec);
+      if (nextIndex !== currentIndexRef.current) {
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+      }
+
+      animationFrameId = window.requestAnimationFrame(tick);
+    };
+
+    animationFrameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(animationFrameId);
+  }, [frames, isPlaying, playbackSpeed, playbackTimeline]);
+
+  const currentFrame = frames[currentIndex] ?? null;
+  const displayFrame = useMemo(
+    () => (currentFrame == null ? null : adaptDisplayFrame(currentFrame)),
+    [currentFrame],
+  );
+  const currentDebugCopyBounds = useMemo(
+    () => debugCopyBounds(currentIndex, frames, debugCopyRange),
+    [currentIndex, frames, debugCopyRange],
+  );
+  const selectedDebugCopyFrames = useMemo(
+    () =>
+      frames.slice(
+        currentDebugCopyBounds.startIndex,
+        currentDebugCopyBounds.endIndex + 1,
+      ),
+    [frames, currentDebugCopyBounds.endIndex, currentDebugCopyBounds.startIndex],
+  );
+  useEffect(() => {
+    if (copySizeTimerRef.current != null) {
+      window.clearTimeout(copySizeTimerRef.current);
+    }
+    const framesToMeasure = selectedDebugCopyFrames;
+    copySizeTimerRef.current = window.setTimeout(() => {
+      const jsonl = framesToJsonl(framesToMeasure);
+      setSelectedDebugCopySizeText(
+        `${framesToMeasure.length} lines · ${formatByteSize(
+          jsonByteSize(jsonl),
+        )}`,
+      );
+      copySizeTimerRef.current = null;
+    }, copyRangeMode ? 120 : 250);
+    return () => {
+      if (copySizeTimerRef.current != null) {
+        window.clearTimeout(copySizeTimerRef.current);
+        copySizeTimerRef.current = null;
+      }
+    };
+  }, [copyRangeMode, selectedDebugCopyFrames]);
+  const currentLateralEscapeCandidates = useMemo(
+    () => lateralEscapeCandidates(currentFrame),
+    [currentFrame],
+  );
+  const activeLateralEscapeCandidateId =
+    selectedLateralEscapeCandidateId ??
+    currentFrame?.lateral_escape?.selected_candidate_id ??
+    currentLateralEscapeCandidates.find((candidate) => candidate.selected === true)
+      ?.candidate_id ??
+    currentLateralEscapeCandidates.find((candidate) => candidate.valid === true)
+      ?.candidate_id ??
+    null;
+  const maxIndex = Math.max(0, frames.length - 1);
+  const currentLogTimeSec = frameTimestampSec(currentFrame);
+  const firstLogTimeSec = timeline[0]?.timeSec ?? null;
+  const lastLogTimeSec = timeline[timeline.length - 1]?.timeSec ?? null;
+  const relativeLogTimeSec =
+    currentLogTimeSec != null && firstLogTimeSec != null
+      ? currentLogTimeSec - firstLogTimeSec
+      : null;
+  const logDurationSec =
+    firstLogTimeSec != null && lastLogTimeSec != null
+      ? lastLogTimeSec - firstLogTimeSec
+      : null;
+
+  const handleDebugTargetSelect = (target: DebugSelectionTarget | null) => {
+    setSelectedDebugTarget(target);
+    if (target?.kind === "lateral_escape_candidate") {
+      setSelectedLateralEscapeCandidateId(target.candidateId ?? target.id);
+    }
+  };
+
+  useEffect(() => {
+    const candidateIds = new Set(
+      currentLateralEscapeCandidates
+        .map((candidate, index) => candidateId(candidate, index))
+        .filter((id) => id.trim() !== ""),
+    );
+    if (
+      selectedLateralEscapeCandidateId != null &&
+      !candidateIds.has(selectedLateralEscapeCandidateId)
+    ) {
+      setSelectedLateralEscapeCandidateId(null);
+    }
+  }, [currentLateralEscapeCandidates, selectedLateralEscapeCandidateId]);
+  const sourceSummary = useMemo(() => {
+    const totalRisk = frames.filter(
+      (frame) => frame.risk.severity !== "NONE",
+    ).length;
+    return `${frames.length} frames / ${totalRisk} risk`;
+  }, [frames]);
+
+  const applyLoadedDebugLog = (
+    framesToApply: SafetyGuardianDebugFrame[],
+    metadata: DebugLogMetadata,
+    statusPrefix?: string,
+  ) => {
+    const prepared = trimLeadingWarmupFrames(framesToApply);
+    setFrames(prepared.frames);
+    setDebugLogMetadata(metadata);
+    currentIndexRef.current = 0;
+    setCurrentIndex(0);
+    setIsPlaying(false);
+    setPredictionTimeResetToken((token) => token + 1);
+    const prefix = statusPrefix ?? "debug frames loaded";
+    setStatus(
+      `${prefix}: ${prepared.frames.length} frames` +
+        (prepared.skipped > 0
+          ? ` / skipped ${prepared.skipped} warmup`
+          : ""),
+    );
+  };
+
+  const reloadDebugLog = async () => {
+    if (isReloadingDebugLog) {
+      return;
+    }
+    setIsReloadingDebugLog(true);
+    setStatus("reloading log...");
+    try {
+      const loadedLog = await loadDefaultDebugLog();
+      applyLoadedDebugLog(loadedLog.frames, loadedLog.metadata, "reloaded");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsReloadingDebugLog(false);
+    }
+  };
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file == null) {
+      return;
+    }
+    try {
+      const loadedFrames = await readDebugFile(file);
+      applyLoadedDebugLog(
+        loadedFrames,
+        {
+          sourcePath: file.name,
+          timestamp:
+            Number.isFinite(file.lastModified) && file.lastModified > 0
+              ? new Date(file.lastModified).toISOString()
+              : null,
+          timestampKind: "modified",
+        },
+        file.name,
+      );
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const updateLayer = (key: FlatLayerKey, value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      [key]: value,
+    }));
+  };
+
+  const updateEgoRegionMapEnabled = (value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      egoRegionMap: {
+        ...previous.egoRegionMap,
+        enabled: value,
+      },
+    }));
+  };
+
+  const updateEgoRegionLayer = (region: EgoRegionName, value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      egoRegionMap: {
+        ...previous.egoRegionMap,
+        regions: {
+          ...previous.egoRegionMap.regions,
+          [region]: value,
+        },
+      },
+    }));
+  };
+
+  const selectFrame = (index: number) => {
+    setIsPlaying(false);
+    setPredictionTimeResetToken((token) => token + 1);
+    const nextIndex = clampIndex(index, frames);
+    currentIndexRef.current = nextIndex;
+    setCurrentIndex(nextIndex);
+  };
+
+  const stepFrame = (direction: number) => {
+    selectFrame(currentIndexRef.current + direction);
+  };
+
+  const togglePlayback = () => {
+    setPredictionTimeResetToken((token) => token + 1);
+    setIsPlaying((playing) => !playing);
+  };
+
+  const stopFrameStepHold = () => {
+    const hold = frameStepHoldRef.current;
+    if (hold.holdTimeoutId != null) {
+      window.clearTimeout(hold.holdTimeoutId);
+      hold.holdTimeoutId = null;
+    }
+    if (hold.repeatIntervalId != null) {
+      window.clearInterval(hold.repeatIntervalId);
+      hold.repeatIntervalId = null;
+    }
+  };
+
+  const startFrameStepHold = (
+    direction: number,
+    event: PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (event.button !== 0 || frames.length === 0) {
+      return;
+    }
+    stopFrameStepHold();
+    frameStepHoldRef.current.suppressNextClick = false;
+    frameStepHoldRef.current.holdTimeoutId = window.setTimeout(() => {
+      frameStepHoldRef.current.suppressNextClick = true;
+      stepFrame(direction);
+      frameStepHoldRef.current.repeatIntervalId = window.setInterval(() => {
+        stepFrame(direction);
+      }, 100);
+    }, 1000);
+  };
+
+  const handleFrameStepClick = (direction: number) => {
+    if (frameStepHoldRef.current.suppressNextClick) {
+      frameStepHoldRef.current.suppressNextClick = false;
+      return;
+    }
+    stepFrame(direction);
+  };
+
+  useEffect(() => () => stopFrameStepHold(), []);
+
+  const beginChartPreview = () => {
+    if (chartPreviewBaseIndexRef.current == null) {
+      chartPreviewBaseIndexRef.current = currentIndexRef.current;
+    }
+  };
+
+  const previewChartFrame = (index: number) => {
+    const nextIndex = clampIndex(index, frames);
+    currentIndexRef.current = nextIndex;
+    setCurrentIndex(nextIndex);
+  };
+
+  const selectChartFrame = (index: number) => {
+    chartPreviewBaseIndexRef.current = null;
+    selectFrame(index);
+  };
+
+  const endChartPreview = () => {
+    const baseIndex = chartPreviewBaseIndexRef.current;
+    chartPreviewBaseIndexRef.current = null;
+    if (baseIndex == null) {
+      return;
+    }
+    const nextIndex = clampIndex(baseIndex, frames);
+    currentIndexRef.current = nextIndex;
+    setCurrentIndex(nextIndex);
+  };
+
+  const showCopyStatus = (message: string) => {
+    if (copyStatusTimerRef.current != null) {
+      window.clearTimeout(copyStatusTimerRef.current);
+    }
+    setCopyStatus(message);
+    copyStatusTimerRef.current = window.setTimeout(() => {
+      setCopyStatus("");
+      copyStatusTimerRef.current = null;
+    }, 2500);
+  };
+
+  const updateDebugCopyRange = (range: DebugCopyRange) => {
+    setDebugCopyRange({
+      before: Math.max(0, Math.round(range.before)),
+      after: Math.max(0, Math.round(range.after)),
+    });
+  };
+
+  const toggleCopyRangeMode = () => {
+    setCopyRangeMode((enabled) => !enabled);
+  };
+
+  const copyJsonlFrames = async (
+    framesToCopy: SafetyGuardianDebugFrame[],
+    copiedLabel: string,
+  ) => {
+    if (framesToCopy.length === 0) {
+      showCopyStatus("nothing to copy");
+      return;
+    }
+    try {
+      await writeTextToClipboard(framesToJsonl(framesToCopy));
+      showCopyStatus(copiedLabel);
+    } catch (error) {
+      showCopyStatus(
+        error instanceof Error ? error.message : "clipboard copy failed",
+      );
+    }
+  };
+
+  const copyCurrentFrame = () => {
+    if (currentFrame == null) {
+      showCopyStatus("nothing to copy");
+      return;
+    }
+    void copyJsonlFrames(
+      [currentFrame],
+      `copied frame ${currentFrame.frame_index}`,
+    );
+  };
+
+  const copySelectedRange = () => {
+    const startFrame =
+      frames[currentDebugCopyBounds.startIndex]?.frame_index ?? 0;
+    const endFrame = frames[currentDebugCopyBounds.endIndex]?.frame_index ?? 0;
+    if (selectedDebugCopyFrames.length === 0) {
+      showCopyStatus("nothing to copy");
+      return;
+    }
+    void writeTextToClipboard(framesToJsonl(selectedDebugCopyFrames))
+      .then(() => {
+        showCopyStatus(`copied frames ${startFrame}-${endFrame}`);
+      })
+      .catch((error: unknown) => {
+        showCopyStatus(
+          error instanceof Error ? error.message : "clipboard copy failed",
+        );
+      });
+  };
+
+  useEffect(
+    () => () => {
+      if (copyStatusTimerRef.current != null) {
+        window.clearTimeout(copyStatusTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  return (
+    <main className="app-shell">
+      <section className="topbar">
+        <div>
+          <h1>SafetyGuardian</h1>
+          <div className="subtle">{sourceSummary}</div>
+          {displayFrame == null ? null : (
+            <div
+              className={
+                displayFrame.status === "ego_unavailable"
+                  ? "display-frame-status warning"
+                  : "display-frame-status"
+              }
+              title={displayFrame.message}
+            >
+              {displayFrame.status === "ego_unavailable"
+                ? "DISPLAY: EGO LOCALIZATION UNAVAILABLE"
+                : displayFrame.status === "world"
+                  ? "DISPLAY: WORLD"
+                  : "DISPLAY: VEHICLE INPUTS → WORLD"}
+            </div>
+          )}
+        </div>
+        <div className="debug-log-info" title={debugLogMetadata.sourcePath}>
+          <span className="debug-log-label">JSONL</span>
+          <span className="debug-log-path">{debugLogMetadata.sourcePath}</span>
+          <span className="debug-log-time">
+            {debugLogMetadata.timestampKind === "created"
+              ? "创建时间"
+              : debugLogMetadata.timestampKind === "modified"
+                ? "修改时间"
+                : "文件时间"}
+            ：{formatFileTimestamp(debugLogMetadata.timestamp)}
+          </span>
+          <button
+            className="debug-log-reload"
+            disabled={isReloadingDebugLog}
+            onClick={() => {
+              void reloadDebugLog();
+            }}
+            title="重新加载 JSONL 日志"
+            type="button"
+          >
+            <RefreshCw
+              className={isReloadingDebugLog ? "spinning" : undefined}
+              size={14}
+            />
+            <span>重新加载</span>
+          </button>
+        </div>
+        <div className="toolbar">
+          <label className="file-button">
+            <Upload size={17} />
+            <span>Load</span>
+            <input
+              accept=".jsonl,application/jsonl,text/plain"
+              onChange={handleFile}
+              type="file"
+            />
+          </label>
+          <button
+            disabled={frames.length === 0}
+            onClick={() => setShowAnalysis(true)}
+            title="analyze loaded frames"
+            type="button"
+          >
+            <BarChart3 size={18} />
+            <span>Analyze</span>
+          </button>
+          <button
+            aria-pressed={showDebugInfo}
+            className={showDebugInfo ? "active" : ""}
+            onClick={() => setShowDebugInfo((visible) => !visible)}
+            title={showDebugInfo ? "收起调试信息" : "打开调试信息"}
+            type="button"
+          >
+            <PanelRight size={18} />
+            <span>调试信息</span>
+          </button>
+          <button
+            aria-pressed={showCustomPlots}
+            className={showCustomPlots ? "active" : ""}
+            onClick={() => setShowCustomPlots((visible) => !visible)}
+            title="自定义曲线绘图"
+            type="button"
+          >
+            <LineChart size={18} />
+            <span>自定义曲线绘图</span>
+          </button>
+          <button
+            disabled={displayFrame?.frame?.ego?.valid !== true}
+            onClick={() => worldViewRef.current?.recenterOnEgo()}
+            title="回到自车位置"
+            type="button"
+          >
+            <Home size={18} />
+          </button>
+          <button
+            onClick={() => handleFrameStepClick(-1)}
+            onPointerCancel={stopFrameStepHold}
+            onPointerDown={(event) => startFrameStepHold(-1, event)}
+            onPointerLeave={stopFrameStepHold}
+            onPointerUp={stopFrameStepHold}
+            title="prev frame"
+            type="button"
+          >
+            <SkipBack size={18} />
+          </button>
+          <button
+            onClick={togglePlayback}
+            title={isPlaying ? "pause" : "play"}
+          >
+            {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+          </button>
+          <button
+            onClick={() => handleFrameStepClick(1)}
+            onPointerCancel={stopFrameStepHold}
+            onPointerDown={(event) => startFrameStepHold(1, event)}
+            onPointerLeave={stopFrameStepHold}
+            onPointerUp={stopFrameStepHold}
+            title="next frame"
+            type="button"
+          >
+            <SkipForward size={18} />
+          </button>
+          <div className="speed-control" aria-label="playback speed">
+            {playbackSpeeds.map((speed) => (
+              <button
+                className={speed === playbackSpeed ? "active" : ""}
+                key={speed}
+                onClick={() => setPlaybackSpeed(speed)}
+                title={`${speed}x`}
+                type="button"
+              >
+                {speed}x
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section
+        className={`workbench${showDebugInfo ? " inspector-open" : ""}${showCustomPlots ? " custom-plots-open" : ""}`}
+      >
+        <aside className="side-panel">
+          <div className="panel-block">
+            <div className="panel-title">Frame</div>
+            <div className="frame-index">
+              {currentFrame?.frame_index ?? 0}
+              <span>/ {frames.length}</span>
+            </div>
+            <input
+              disabled={frames.length === 0}
+              max={maxIndex}
+              min={0}
+              onChange={(event) =>
+                selectFrame(Number.parseInt(event.target.value, 10))
+              }
+              type="range"
+              value={currentIndex}
+            />
+            <div className="subtle">{status}</div>
+          </div>
+
+          <div className="panel-block">
+            <div className="panel-title">Playback</div>
+            <dl className="kv">
+              <div>
+                <dt>log time</dt>
+                <dd>{formatLogTime(currentLogTimeSec)}</dd>
+              </div>
+              <div>
+                <dt>relative</dt>
+                <dd>{formatDurationSec(relativeLogTimeSec)}</dd>
+              </div>
+              <div>
+                <dt>duration</dt>
+                <dd>{formatDurationSec(logDurationSec)}</dd>
+              </div>
+              <div>
+                <dt>speed</dt>
+                <dd>{playbackSpeed}x real time</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="panel-block">
+            <div className="panel-title">Layers</div>
+            <div className="layer-section-title">Raw Topic Layers</div>
+            {rawTopicLayers.map((key) => (
+              <label className="layer-toggle" key={key} title={`${layerLabels[key]} (${key})`}>
+                <input
+                  checked={layers[key]}
+                  onChange={(event) => updateLayer(key, event.target.checked)}
+                  type="checkbox"
+                />
+                <span>{renderLayerLabel(layerLabels[key])}</span>
+              </label>
+            ))}
+            <div className="layer-section-title">Derived Analysis</div>
+            {derivedLayers.map((key) => (
+              <label className="layer-toggle" key={key} title={`${layerLabels[key]} (${key})`}>
+                <input
+                  checked={layers[key]}
+                  onChange={(event) => updateLayer(key, event.target.checked)}
+                  type="checkbox"
+                />
+                <span>{renderLayerLabel(layerLabels[key])}</span>
+              </label>
+            ))}
+            <label
+              className="layer-toggle"
+              title="world_model.ego_region_map (egoRegionMap)"
+            >
+              <input
+                checked={layers.egoRegionMap.enabled}
+                onChange={(event) => updateEgoRegionMapEnabled(event.target.checked)}
+                type="checkbox"
+              />
+              <span>{renderLayerLabel("world_model · ego region map")}</span>
+            </label>
+            {layers.egoRegionMap.enabled
+              ? EGO_REGION_NAMES.map((region) => (
+                  <label
+                    className="layer-toggle layer-toggle-nested"
+                    key={region}
+                    title={`ego_region_map.${region}`}
+                  >
+                    <input
+                      checked={layers.egoRegionMap.regions[region] === true}
+                      onChange={(event) =>
+                        updateEgoRegionLayer(region, event.target.checked)
+                      }
+                      type="checkbox"
+                    />
+                    <span>{renderLayerLabel(EGO_REGION_LABELS[region])}</span>
+                  </label>
+                ))
+              : null}
+            <div className="layer-section-title">View</div>
+            {viewLayers.map((key) => (
+              <label className="layer-toggle" key={key} title={`${layerLabels[key]} (${key})`}>
+                <input
+                  checked={layers[key]}
+                  onChange={(event) => updateLayer(key, event.target.checked)}
+                  type="checkbox"
+                />
+                <span>{renderLayerLabel(layerLabels[key])}</span>
+              </label>
+            ))}
+          </div>
+        </aside>
+
+        <section className="main-panel">
+          <PixiWorldView
+            frame={displayFrame?.frame ?? null}
+            isPlaying={isPlaying}
+            layers={layers}
+            onSelectDebugTarget={handleDebugTargetSelect}
+            predictionTimeResetToken={predictionTimeResetToken}
+            ref={worldViewRef}
+            selectedLateralEscapeCandidateId={activeLateralEscapeCandidateId}
+          />
+          <RiskChart
+            copyRangeMode={copyRangeMode}
+            copyStatus={copyStatus}
+            currentIndex={currentIndex}
+            debugCopyRange={debugCopyRange}
+            frames={frames}
+            onCopyCurrentFrame={copyCurrentFrame}
+            onCopySelectedRange={copySelectedRange}
+            onDebugCopyRangeChange={updateDebugCopyRange}
+            onPreviewEnd={endChartPreview}
+            onPreviewFrame={previewChartFrame}
+            onPreviewStart={beginChartPreview}
+            onSelectFrame={selectChartFrame}
+            onToggleCopyRangeMode={toggleCopyRangeMode}
+            selectedCopySizeText={selectedDebugCopySizeText}
+          />
+        </section>
+
+        {showDebugInfo ? (
+          <InspectorPanel
+            activeLateralEscapeCandidateId={activeLateralEscapeCandidateId}
+            currentFrame={currentFrame}
+            onSelectLateralEscapeCandidate={(id) => {
+              setIsPlaying(false);
+              setSelectedLateralEscapeCandidateId(id);
+            }}
+          />
+        ) : null}
+        {showCustomPlots ? (
+          <CustomPlotPanel
+            currentIndex={currentIndex}
+            frames={frames}
+            onClose={() => setShowCustomPlots(false)}
+            onSelectFrame={selectFrame}
+          />
+        ) : null}
+      </section>
+      {showAnalysis ? (
+        <RiskAnalysisPanel
+          analysis={riskAnalysis}
+          onClose={() => setShowAnalysis(false)}
+        />
+      ) : null}
+    </main>
+  );
+}

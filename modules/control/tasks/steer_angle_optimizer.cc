@@ -272,27 +272,35 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
       !first_frame_ ? pre_steering_angle_ : real_steer_angel_limit;
 
   // zjc@20260818: After re-planning, the steering is no longer locked even stopping
-  const int RELEASE_STEERING_FRAMES = 50;
+  // zjc@20260821: After re-planning, release the low_speed steering lock when a large angle step is required
+  const int RELEASE_STEERING_FRAMES = 100;
   const double KSteeringAngleError = 8.0;
   const bool is_replan = local_view.trajectory->is_replan();
   const bool lane_break_replan = 
-    (local_view.trajectory->replan_reason() == "lane_break");                   
-  if (is_replan && hnp_control_active) {
-    is_need_to_release_steering_ = true;
+    (local_view.trajectory->replan_reason() == "lane_break");
+  const double steering_desired_diff = 
+    (steer_angle * steer_ratio_ - real_steering_angle)  * 180 / M_PI;
+
+  if (is_replan && hnp_control_active && 
+      std::fabs(pnc::TruckStateProvider::speed()) < 1.0) {
     release_steering_cnt_ = RELEASE_STEERING_FRAMES;
   }
 
+  if (release_steering_cnt_ > 0) {
+    release_steering_cnt_--;
+    if (std::abs(steering_desired_diff) > KSteeringAngleError * 3.0) {
+      is_need_to_release_steering_ = true;
+    }
+  }
+
   if (is_need_to_release_steering_) {
-    if (std::fabs(pnc::TruckStateProvider::speed()) * 3.6 >
-          config_.stop_filter_max_speed_kph()) {
+    if ( (std::abs(pnc::TruckStateProvider::speed()) * 3.6 >
+          config_.stop_filter_max_speed_kph() &&
+          pnc::TruckStateProvider::acceleration() > 0.05) ||
+        std::abs(pnc::TruckStateProvider::speed()) > 1.0 ||
+        std::abs(real_steering_angle_error_) < KSteeringAngleError) {
       is_need_to_release_steering_ = false;
       release_steering_cnt_ = 0;
-    }
-    // 最少持续1s释放，1s后判断转向实际跟随情况
-    if (release_steering_cnt_ > 0) {
-      release_steering_cnt_--;
-    } else if (std::abs(real_steering_angle_error_) < KSteeringAngleError) {
-      is_need_to_release_steering_ = false;
     }
   } else {
     if (config_.enable_stop_variable_filter()) { // true
@@ -320,6 +328,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   ADEBUG << "is_need_to_release_steering: " << is_need_to_release_steering_;
   ADEBUG << "real_steering_angle_error: " << real_steering_angle_error_;
   ADEBUG << "release_steering_cnt: " << release_steering_cnt_;
+  ADEBUG << "steering_desired_diff: " << steering_desired_diff;
+  ADEBUG << "vehicle_acceleration: " << pnc::TruckStateProvider::acceleration();
   ADEBUG << "steer_angle_limited_by_stop: " << steer_angle * steer_ratio_ * 180 / M_PI;
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["steer_angle_limited_by_stop"] = steer_angle * steer_ratio_ * 180 / M_PI;
@@ -331,6 +341,8 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     (*nv_ptr_)["is_need_to_release_steering"] = is_need_to_release_steering_;
     (*nv_ptr_)["real_steering_angle_error"] = real_steering_angle_error_;
     (*nv_ptr_)["release_steering_cnt"] = release_steering_cnt_;
+    (*nv_ptr_)["steering_desired_diff"] = steering_desired_diff;
+    (*nv_ptr_)["vehicle_acceleration"] = pnc::TruckStateProvider::acceleration();
   }
   // 4.5 steering offset compensation
   if (enable_steering_offset_ && pnc::TruckStateProvider::speed() >= 0.5) {

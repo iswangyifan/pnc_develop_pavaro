@@ -79,6 +79,11 @@ bool SpeedDecider::Process(
   }
   Task::Process(reference_line_info, frame);
 
+  if (!config_.speed_decider_config().enabled()) {
+    AERROR << "Skip SpeedDecider according config.";
+    return true;
+  }
+
   // auto final_poly_ptr = std::make_shared<pnc::PolynomialXOrder>();
   // const double time_1 = pnc::Time::NowInSeconds();
   // if (!GenerateLonPolynomial(final_poly_ptr)) {
@@ -109,6 +114,7 @@ bool SpeedDecider::Process(
   has_stop_obstacle_ = false;
   stop_obstacle_ = nullptr;
   is_simulation_completed_ = false;
+  cross_st_boundaries_.clear();
 
   // platoon information
   if (internal_->planning_status().platooning_status().pattern_type() == PatternType::PLATOON) {
@@ -131,6 +137,8 @@ bool SpeedDecider::Process(
       return false;
     }
   }
+  // Keep a copy of the speed profile right after DP for debug plotting.
+  dp_init_speed_data_ = *speed_data;
 
   // speed decision
   if (!MakeObjectsDecision(speed_data)) {
@@ -144,6 +152,27 @@ bool SpeedDecider::Process(
   if (!OnLaneForwardSimulation(speed_data)) {
       AERROR << "failed to solve with on lane forward simulation.";
       return false;
+  }
+
+  // If the final profile crosses any ST boundary (CROSS), re-run with the yield constraint.
+  for (const auto* obs_ptr : path_decision->obstacles().Items()) {
+    const auto& obs_st_boundary = obs_ptr->st_boundary();
+    if (obs_st_boundary.IsEmpty() || obs_st_boundary.is_leading_vehicle()) {
+      continue;
+    }
+    if (GetSTLocation(obs_st_boundary, speed_data) ==
+        SpeedDecider::STLocation::CROSS) {
+      cross_st_boundaries_.push_back(&obs_st_boundary);
+    }
+  }
+  if (!cross_st_boundaries_.empty()) {
+    AINFO << "CrossYield: " << cross_st_boundaries_.size()
+          << " obstacles crossed by final profile, re-run simulation";
+    is_simulation_completed_ = false;
+    if (!OnLaneForwardSimulation(speed_data)) {
+      AERROR << "failed to re-run on lane forward simulation.";
+      return false;
+    }
   }
 
   // resample
@@ -394,6 +423,8 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
     const SpeedDecider::STLocation& location = 
         GetSTLocation(st_boundary, speed_data);
     switch (location) {
+      // Apollo semantics: a CROSS profile cannot overtake; treat as BELOW.
+      case SpeedDecider::STLocation::CROSS:
       case SpeedDecider::STLocation::BELOW: {
         if (IsFollowTooClose(*mutable_obstacle)) {
           ObjectDecisionType stop_decision;
@@ -648,43 +679,48 @@ SpeedDecider::STLocation SpeedDecider::GetSTLocation(
   if (st_boundary.IsEmpty()) {
     return BELOW;
   }
-  double t_0 = st_boundary.bottom_left_point().t();
 
-  double s_upper = st_boundary.upper_left_point().s();
-  double traj_s = 0.0;
-  if (t_0 >= speed_data->TotalTime()) {
-    traj_s = speed_data->TotalLength();
-  } else {
-    pnc::SpeedPoint speed_point;
-    speed_data->EvaluateByTime(t_0, &speed_point);
-    traj_s = speed_point.s();
-  }
-  PathDecision* path_decision = reference_line_info_->path_decision();
-  double ego_front_edge_to_center = pnc::TruckConfigProvider::GetConfig()
-                                    .tractor_config()
-                                    .front_edge_to_center() - 1.0;
-  pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(), 
-                      pnc::TruckStateProvider::tractor_y());
-  pnc::SLPoint truck_sl;
-  reference_line_info_->reference_line().XYToSL(truck_xy, &truck_sl);
-  ego_front_edge_to_center = ego_front_edge_to_center + truck_sl.s();
+  // Apollo-style: CROSS if the profile intersects the ST boundary; ABOVE if above the upper edge; else BELOW.
+  STLocation st_location = BELOW;
+  bool st_position_set = false;
+  const double start_t = st_boundary.min_t();
+  const double end_t = st_boundary.max_t();
+  for (size_t i = 0; i + 1 < speed_data->size(); ++i) {
+    const STPoint curr_st((*speed_data)[i].s(), (*speed_data)[i].t());
+    const STPoint next_st((*speed_data)[i + 1].s(), (*speed_data)[i + 1].t());
+    if (curr_st.t() < start_t && next_st.t() < start_t) {
+      continue;
+    }
+    if (curr_st.t() > end_t) {
+      break;
+    }
 
-  Obstacle* obstacle = nullptr;
-  if (!st_boundary.is_leading_vehicle()) {
-    obstacle = path_decision->Find(st_boundary.id()); 
-  } else {
-    obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
+    const pnc::LineSegment2d speed_line(curr_st, next_st);
+    if (st_boundary.HasOverlap(speed_line)) {
+      ADEBUG << "speed profile cross st_boundaries, id "
+             << st_boundary.id();
+      st_location = CROSS;
+      break;
+    }
+
+    // note: st_position can be calculated by checking two st points once
+    //       but we need iterate all st points to make sure there is no CROSS
+    if (!st_position_set) {
+      if (start_t < next_st.t() && curr_st.t() < end_t) {
+        // STPoint is stored as Vec2d(t, s): x is time, y is s.
+        // side > 0 means the profile is above the boundary upper edge.
+        const STPoint bd_point_front = st_boundary.upper_points().front();
+        const double side =
+            (next_st.t() - bd_point_front.t()) *
+                (curr_st.s() - bd_point_front.s()) -
+            (curr_st.t() - bd_point_front.t()) *
+                (next_st.s() - bd_point_front.s());
+        st_location = side > 0.0 ? ABOVE : BELOW;
+        st_position_set = true;
+      }
+    }
   }
-  
-  if (traj_s > s_upper) {
-    return ABOVE;
-  } else if (traj_s < s_upper && 
-    obstacle !=nullptr &&
-    obstacle->sl_boundary().end_s() >= ego_front_edge_to_center) {
-    return BELOW;
-  } else {
-    return ABOVE;
-  }
+  return st_location;
 }
 
 bool SpeedDecider::ResampleSpeedData(SpeedData* const speed_data) {
@@ -1840,6 +1876,15 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           << ", crossing_s=" << crossing_s << ", crossing_v=" << crossing_v;
   }
 
+  // Log CROSS obstacles (populated by Process()) for the yield constraint below.
+  if (!cross_st_boundaries_.empty()) {
+    for (const auto* boundary : cross_st_boundaries_) {
+      AINFO << "CrossYield: CROSS obstacle id=" << boundary->id()
+            << ", t range=[" << boundary->min_t() << ", "
+            << boundary->max_t() << "]";
+    }
+  }
+
   // find front-front vehicle (disabled when leading vehicle is platoon leader)
   double ff_s_obs = 300.0;
   double ff_v_obs = 0.0;
@@ -2111,6 +2156,50 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
           ADEBUG << "turn_yield: crossing_s_gap=" << crossing_s_gap
                  << ", crossing_s_available=" << crossing_s_available
                  << ", dec_crossing=" << dec_crossing;
+        }
+      }
+
+      // Yield to CROSS obstacles: stop before their ST occupation window (turn yields straight).
+      for (const STBoundary* cross_boundary : cross_st_boundaries_) {
+        if (t > cross_boundary->max_t()) {
+          continue;  // occupation window already cleared
+        }
+        // Occupation window at the occupation moment (window start if not yet open).
+        const double t_query = std::fmin(
+            std::fmax(t, cross_boundary->min_t()), cross_boundary->max_t());
+        double lower_s = 0.0;
+        double upper_s = 0.0;
+        if (!cross_boundary->GetBoundarySRange(t_query, lower_s, upper_s)) {
+          continue;
+        }
+        if (s_current > upper_s) {
+          continue;  // ego already passed the crossing region
+        }
+        const double stop_buffer = 0.5;   // stop margin before the window
+        const double s_stop = lower_s - stop_buffer;
+        bool need_yield = false;
+        if (t >= cross_boundary->min_t()) {
+          need_yield = true;  // window occupied now
+        } else {
+          // Lookahead: brake now if ego would enter the stop point when the window opens.
+          const double s_at_window_open =
+              s_current + v * (cross_boundary->min_t() - t);
+          need_yield = (s_at_window_open > s_stop);
+        }
+        if (need_yield) {
+          const double dist_to_stop = s_stop - s_current;
+          double dec_cross = -2.0;
+          if (dist_to_stop > kDoubleEpsilon && v > kDoubleEpsilon) {
+            dec_cross = -(v * v) / (2.0 * dist_to_stop);
+          }
+          a_desired = std::fmin(a_desired, dec_cross);
+          if (i % kDebugStep == 0 && i <= kDebugAllStep) {
+            ADEBUG << "cross_yield: id=" << cross_boundary->id()
+                   << ", t=" << t << ", window_t=[" << cross_boundary->min_t()
+                   << ", " << cross_boundary->max_t()
+                   << "], lower_s=" << lower_s << ", upper_s=" << upper_s
+                   << ", s_current=" << s_current << ", dec_cross=" << dec_cross;
+          }
         }
       }
 
@@ -2402,8 +2491,8 @@ const Obstacle* SpeedDecider::FindCrossingObstacleInTurn() {
       AINFO << "[TurnYield] obs " << obs->id() << " skipped: is_occ";
       continue;
     }
-    if (obs->speed() < 3.0) {
-      AINFO << "[TurnYield] obs " << obs->id() << " skipped: v=" << obs->speed() << " < 3.0";
+    if (obs->speed() < 1.0) {
+      AINFO << "[TurnYield] obs " << obs->id() << " skipped: v=" << obs->speed() << " < 1.0";
       continue;
     }
 
@@ -2421,19 +2510,13 @@ const Obstacle* SpeedDecider::FindCrossingObstacleInTurn() {
     }
     const auto& st_boundary = mutable_obs->st_boundary();
     bool st_valid = !st_boundary.IsEmpty();
-    bool decision_valid = false;
-    if (st_valid) {
-      const auto& lon_decision = mutable_obs->longitudinal_decision();
-      decision_valid = lon_decision.has_follow() || lon_decision.has_stop();
-    }
 
     bool is_crossing_candidate = false;
-    if (st_valid && decision_valid) {
-      // Primary: ST boundary available and decision confirms interaction
+    if (st_valid) {
+      // ST boundary non-empty = predicted trajectory overlaps ego path; no FOLLOW/STOP decision required here.
       is_crossing_candidate = true;
     } else if (!st_valid && obs->id() == prev_crossing_obs_id_) {
-      // Fallback: ST boundary empty but was crossing in previous frame
-      // Use original angle filter to re-validate before keeping memory
+      // Fallback: ST boundary empty but was crossing last frame; keep if angle still valid within 1s.
       double elapsed = pnc::Time::NowInSeconds() - crossing_obs_first_detect_time_;
       bool angle_valid = (angle_diff > 20.0 / 180.0 * M_PI &&
                           angle_diff < 170.0 / 180.0 * M_PI);
@@ -2454,25 +2537,22 @@ const Obstacle* SpeedDecider::FindCrossingObstacleInTurn() {
               << angle_diff * 180.0 / M_PI << " deg out of (20, 170)";
         continue;
       }
-    } else if (!st_valid) {
+    } else {
       AINFO << "[TurnYield] obs " << obs->id()
             << " skipped: ST boundary is empty";
       continue;
-    } else {
-      AINFO << "[TurnYield] obs " << obs->id()
-            << " skipped: longitudinal decision is neither FOLLOW nor STOP";
-      continue;
     }
 
-    // Condition 5: obstacle must be in front of ego within 60m
+    // Condition 5: obstacle within 60m ahead; when ST valid use boundary min_s (future crossing distance).
     SLBoundary obs_sl;
     if (!reference_line_info_->reference_line().GetSLBoundary(
             obs->bounding_box(), &obs_sl)) {
       AINFO << "[TurnYield] obs " << obs->id() << " skipped: GetSLBoundary failed";
       continue;
     }
-    double forward_dist = obs_sl.start_s() - ego_end_s;
-    if (forward_dist < 0 || forward_dist > 60.0) {
+    double forward_dist = st_valid ? st_boundary.min_s()
+                                   : obs_sl.start_s() - ego_end_s;
+    if (forward_dist < -1.0 || forward_dist > 60.0) {
       AINFO << "[TurnYield] obs " << obs->id() << " skipped: forward_dist="
             << forward_dist << " out of [0, 60]";
       continue;
@@ -2628,6 +2708,19 @@ void SpeedDecider::DrawDebugInfo() {
     pnc::Point2D* point2d = s_line->add_point();
     point2d->set_x(speed_point.t());
     point2d->set_y(speed_point.s());
+  }
+
+  // DP-init: speed profile right after DP search, for comparing with the final profile.
+  if (!dp_init_speed_data_.empty()) {
+    pnc::Line* dp_init_line = chart_1->add_line();
+    dp_init_line->set_label("DP-init");
+    (*dp_init_line->mutable_properties())["color"] = "r";
+    (*dp_init_line->mutable_properties())["linestyle"] = "dashed";
+    for (const auto& speed_point : dp_init_speed_data_) {
+      pnc::Point2D* point2d = dp_init_line->add_point();
+      point2d->set_x(speed_point.t());
+      point2d->set_y(speed_point.s());
+    }
   }
 
   pnc::Line* planed_path_length = chart_1->add_line();

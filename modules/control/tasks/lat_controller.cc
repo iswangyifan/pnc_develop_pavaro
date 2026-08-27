@@ -1071,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260824.101555;
+    (*nv_ptr_)["lat_controller_version"] = 20260825.195555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -3104,6 +3104,45 @@ void LatController::UpdateStateBound(
     (*nv_ptr_)["lane_change_alpha_ref"] = lane_change_alpha_ref;
   }
   ADEBUG << "lane_change_alpha_ref: " << lane_change_alpha_ref;
+
+  // zjc@20260825 Inter-frame smoothing for delta_r sequence
+  const double kInterFrameAlpha = 0.6;  // 0.6 * new + 0.4 * previous
+  if (!prev_reference_state_vec_.empty() &&
+      prev_reference_state_vec_.size() == reference_state_vec_.size()) {
+    for (int i = 0; i < prediction_horizon_ + 1; ++i) {
+      const double delta_r_new = reference_state_vec_[i](2);
+      const double delta_r_old = prev_reference_state_vec_[i](2);
+      const double delta_r_blend =
+          kInterFrameAlpha * delta_r_new +
+          (1.0 - kInterFrameAlpha) * delta_r_old;
+
+      // 1. Update reference state and control
+      reference_state_vec_[i](2) = delta_r_blend;
+      reference_control_vec_[i](0) = delta_r_blend;
+
+      // 2. Recompute disturbance w_d with blended delta_r
+      const double velocity =
+          std::max(2.0, resample_trajectory[i].v());
+      const double cos_delta = std::cos(delta_r_blend);
+      const double cos_delta_sq_inv = 1.0 / (cos_delta * cos_delta);
+      matrix_wd_vec_[i](1) = -1.0 * velocity / wheel_base_
+                             * delta_r_blend
+                             * cos_delta_sq_inv
+                             * mpc_ts_;
+    }
+  }
+  // Cache current (post-smoothing) reference for next frame
+  prev_reference_state_vec_ = reference_state_vec_;
+
+  if (nv_ptr_ != nullptr) {
+    (*nv_ptr_)["delta_ref_0"] = reference_state_vec_[0](2);
+    (*nv_ptr_)["delta_ref_1"] = reference_state_vec_[1](2);
+    (*nv_ptr_)["delta_ref_N"] = reference_state_vec_.back()(2);
+  }
+  ADEBUG << "delta_ref_0: " << reference_state_vec_[0](2);
+  ADEBUG << "delta_ref_1: " << reference_state_vec_[1](2);
+  ADEBUG << "delta_ref_N: " << reference_state_vec_.back()(2);
+
   // ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
   // ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
@@ -3233,8 +3272,24 @@ void LatController::UpdateQRMatrix() {
   }
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["lane_change_matrix_q_gain"] = lane_change_matrix_q_gain;
+    (*nv_ptr_)["matrix_q_updated_00"] = matrix_q_updated_(0, 0);
+    (*nv_ptr_)["matrix_q_updated_11"] = matrix_q_updated_(1, 1);
+    (*nv_ptr_)["matrix_q_updated_22"] = matrix_q_updated_(2, 2);
+    (*nv_ptr_)["matrix_qf_updated_00"] = matrix_qf_updated_(0, 0);
+    (*nv_ptr_)["matrix_qf_updated_11"] = matrix_qf_updated_(1, 1);
+    (*nv_ptr_)["matrix_qf_updated_22"] = matrix_qf_updated_(2, 2);
+    (*nv_ptr_)["matrix_r_updated"] = matrix_r_updated_(0, 0);
+    (*nv_ptr_)["matrix_rd_updated"] = matrix_rd_updated_(0, 0);
   }
   ADEBUG << "lane_change_matrix_q_gain: " << lane_change_matrix_q_gain;
+  ADEBUG << "matrix_q_updated_00: " << matrix_q_updated_(0, 0);
+  ADEBUG << "matrix_q_updated_11: " << matrix_q_updated_(1, 1);
+  ADEBUG << "matrix_q_updated_22: " << matrix_q_updated_(2, 2);
+  ADEBUG << "matrix_qf_updated_00: " << matrix_qf_updated_(0, 0);
+  ADEBUG << "matrix_qf_updated_11: " << matrix_qf_updated_(1, 1);
+  ADEBUG << "matrix_qf_updated_22: " << matrix_qf_updated_(2, 2);
+  ADEBUG << "matrix_r_updated: " << matrix_r_updated_(0, 0);
+  ADEBUG << "matrix_rd_updated: " << matrix_rd_updated_(0, 0);
   // matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
   //     std::fabs(matched_position_point_.path_point().kappa()));
   // matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(

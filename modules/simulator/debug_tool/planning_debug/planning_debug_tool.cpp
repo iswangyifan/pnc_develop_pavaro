@@ -164,6 +164,9 @@ bool DebugTool::Init(const std::string& mode) {
     safety_monitor_overlay_pub_ =
         _node->CreatePublisher<rviz_overlay_msgs::msg::OverlayText>(
             "/debug_tool/safety_monitor_overlay");
+    safety_fusion0_box_marker_pub_ =
+        _node->CreatePublisher<visualization_msgs::msg::MarkerArray>(
+            "/debug_tool/viz/aes_fusion0_box");
     control_info_sub_ = _node->CreateSubscriber<control_msgs::msg::Control>(
         "/pnc/control",
         std::bind(&DebugTool::ControlInfoCallback, this, std::placeholders::_1));
@@ -4970,6 +4973,7 @@ void DebugTool::SafetyControlInfoCallback(const std::shared_ptr<safety_msgs::msg
  
   MLOG(DEBUG_TOOL, INFO) << "SafetyControlInfoCallback. ";
   PublishSafetyControlOverlayText();
+  PublishSafetyFusion0BoxMarker();
 }
 
 void DebugTool::SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg)
@@ -5033,6 +5037,148 @@ void DebugTool::PublishSafetyControlOverlayText() {
 
   safety_control_overlay_pub_->Publish(safety_overlay_msg);
 
+}
+
+void DebugTool::PublishSafetyFusion0BoxMarker() {
+  auto marker_array = std::make_shared<visualization_msgs::msg::MarkerArray>();
+
+  bool valid = false;
+  double x = 0.0, y = 0.0, length = 0.0, width = 0.0, heading = 0.0;
+  double reserved_6 = 0.0;
+  if (safety_command_ && safety_command_->has_safety_control_debug()) {
+    const auto& d = safety_command_->safety_control_debug();
+    x = d.reserved_1();
+    y = d.reserved_2();
+    length = d.reserved_3();
+    width = d.reserved_4();
+    heading = d.reserved_5();
+    reserved_6 = d.reserved_6();
+    // reserved_6 == 5.0: AES fusion0 debug wrote this frame (not LOCP).
+    const bool aes_flag = (std::fabs(reserved_6 - 5.0) < 1.0);
+    const bool size_ok =
+        (length > 0.5 && length < 30.0 && width > 0.3 && width < 6.0);
+    const bool pose_ok =
+        (x > -10.0 && x < 50.0 && y > -10.0 && y < 10.0);
+    valid = size_ok && aes_flag && pose_ok;
+  }
+
+  // Same convention as PredictionObstaclesCallback object_model.
+  std::string frame_id = "vehicle";
+  if (FLAGS_use_utm_coordinate) {
+    frame_id = "local";
+  }
+
+  auto stamp_header = [&](visualization_msgs::msg::Marker* marker) {
+    marker->mutable_header()->set_frame_id(frame_id);
+    if (localization_) {
+      const double ts = localization_->common_header().timestamp_sec();
+      marker->mutable_header()->mutable_stamp()->set_sec(ts);
+      marker->mutable_header()->mutable_stamp()->set_nanosec(
+          (ts - marker->header().stamp().sec()) * 1e9);
+    }
+  };
+
+  if (!valid) {
+    visualization_msgs::msg::Marker* clear_marker = marker_array->add_markers();
+    stamp_header(clear_marker);
+    clear_marker->set_ns("aes_fusion0_box");
+    clear_marker->set_id(0);
+    clear_marker->set_action(visualization_msgs::msg::Marker::DELETEALL);
+    MLOG(DEBUG_TOOL, INFO) << "Skip aes_fusion0_box: x=" << x << ", y=" << y
+                           << ", length=" << length << ", width=" << width
+                           << ", heading=" << heading
+                           << ", reserved_6=" << reserved_6;
+  } else {
+    // reserved_1/2 carry fusion0.PosnX/Y (= perc_center + half_length along
+    // heading when fusion0 is active). Green FUSION/HOST boxes use
+    // perception_obstacle.position() as the CUBE center — undo the half-length
+    // shift so the pink box overlaps the tracked front vehicle in the same lane.
+    const double c = std::cos(heading);
+    const double s = std::sin(heading);
+    const double hx = length * 0.5;
+    const double center_x = x - hx * c;
+    const double center_y = y - hx * s;
+
+    const double disp_x = center_x - x_1_;
+    const double disp_y = center_y - y_1_;
+
+    constexpr double kHeight = 1.8;
+    Quaternion q;
+    q.setRPY(0.0, 0.0, heading);
+
+    visualization_msgs::msg::Marker* fill = marker_array->add_markers();
+    stamp_header(fill);
+    fill->set_ns("aes_fusion0_box");
+    fill->set_id(1);
+    fill->set_type(visualization_msgs::msg::Marker::CUBE);
+    fill->set_action(visualization_msgs::msg::Marker::ADD);
+    fill->mutable_pose()->mutable_position()->set_x(disp_x);
+    fill->mutable_pose()->mutable_position()->set_y(disp_y);
+    fill->mutable_pose()->mutable_position()->set_z(kHeight * 0.5);
+    fill->mutable_pose()->mutable_orientation()->set_x(q.x());
+    fill->mutable_pose()->mutable_orientation()->set_y(q.y());
+    fill->mutable_pose()->mutable_orientation()->set_z(q.z());
+    fill->mutable_pose()->mutable_orientation()->set_w(q.w());
+    fill->mutable_scale()->set_x(length);
+    fill->mutable_scale()->set_y(width);
+    fill->mutable_scale()->set_z(kHeight);
+    fill->mutable_color()->set_r(1.0);
+    fill->mutable_color()->set_g(0.08);
+    fill->mutable_color()->set_b(0.58);
+    fill->mutable_color()->set_a(0.45);
+
+    visualization_msgs::msg::Marker* wire = marker_array->add_markers();
+    stamp_header(wire);
+    wire->set_ns("aes_fusion0_box");
+    wire->set_id(2);
+    wire->set_type(visualization_msgs::msg::Marker::LINE_LIST);
+    wire->set_action(visualization_msgs::msg::Marker::ADD);
+    wire->mutable_pose()->mutable_position()->set_x(disp_x);
+    wire->mutable_pose()->mutable_position()->set_y(disp_y);
+    wire->mutable_pose()->mutable_position()->set_z(0.0);
+    wire->mutable_pose()->mutable_orientation()->set_x(q.x());
+    wire->mutable_pose()->mutable_orientation()->set_y(q.y());
+    wire->mutable_pose()->mutable_orientation()->set_z(q.z());
+    wire->mutable_pose()->mutable_orientation()->set_w(q.w());
+    wire->mutable_scale()->set_x(0.35);
+    wire->mutable_color()->set_r(1.0);
+    wire->mutable_color()->set_g(0.08);
+    wire->mutable_color()->set_b(0.58);
+    wire->mutable_color()->set_a(1.0);
+
+    const double dx = length * 0.5;
+    const double dy = width * 0.5;
+    const double z0 = 0.0;
+    const double z1 = kHeight;
+    geometry_msgs::msg::Point corners[8];
+    const double local_xy[4][2] = {{dx, dy}, {dx, -dy}, {-dx, -dy}, {-dx, dy}};
+    for (int i = 0; i < 4; ++i) {
+      corners[i].set_x(local_xy[i][0]);
+      corners[i].set_y(local_xy[i][1]);
+      corners[i].set_z(z0);
+      corners[i + 4].set_x(local_xy[i][0]);
+      corners[i + 4].set_y(local_xy[i][1]);
+      corners[i + 4].set_z(z1);
+    }
+    const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0},
+                              {4, 5}, {5, 6}, {6, 7}, {7, 4},
+                              {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    for (const auto& e : edges) {
+      wire->add_points()->CopyFrom(corners[e[0]]);
+      wire->add_points()->CopyFrom(corners[e[1]]);
+    }
+
+    MLOG(DEBUG_TOOL, INFO) << "Publish aes_fusion0_box: reserved_xy=(" << x
+                           << ", " << y << "), center_xy=(" << center_x
+                           << ", " << center_y << "), disp_xy=(" << disp_x
+                           << ", " << disp_y << "), length=" << length
+                           << ", width=" << width << ", heading=" << heading
+                           << ", reserved_6=" << reserved_6;
+  }
+
+  if (safety_fusion0_box_marker_pub_) {
+    safety_fusion0_box_marker_pub_->Publish(marker_array);
+  }
 }
 
 void DebugTool::PublishSafetyMonitorOverlayText() {

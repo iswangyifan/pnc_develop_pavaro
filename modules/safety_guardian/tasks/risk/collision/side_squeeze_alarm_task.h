@@ -1,0 +1,38 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_TASKS_RISK_COLLISION_SIDE_SQUEEZE_ALARM_TASK_H_
+#define SAFETY_GUARDIAN_TASKS_RISK_COLLISION_SIDE_SQUEEZE_ALARM_TASK_H_
+
+#include <cstddef>
+#include <memory>
+
+#include "common/config/safety_guardian_config.h"
+#include "common/world/world_model.h"
+#include "tasks/task.h"
+
+namespace deepway {
+namespace safety_guardian {
+
+class SideSqueezeAlarmTask : public Task {
+ public:
+  explicit SideSqueezeAlarmTask(
+      const std::shared_ptr<DependencyInjector>& injector);
+  ~SideSqueezeAlarmTask() override = default;
+
+  bool Init() override;
+  void Reset() override;
+  bool Execute(Frame* frame, GuardianOutput* output) override;
+
+ private:
+  bool EvaluateLeft(const WorldModelObstacle& obstacle) const;
+  bool EvaluateRight(const WorldModelObstacle& obstacle) const;
+
+  std::size_t consecutive_hit_frames_ = 0;
+};
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_TASKS_RISK_COLLISION_SIDE_SQUEEZE_ALARM_TASK_H_

@@ -738,7 +738,8 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
 
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_turn_signal(turn_signal);
 
-  if (scenario_type == pnc::ScenarioType::PLATOON) {
+  if (scenario_type == pnc::ScenarioType::PLATOON ||
+      scenario_type == pnc::ScenarioType::PLATOON_TOLL_GATE) {
     // beam_lamp
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_low_beam(
         PlatoonInstruction::Instance()->command().low_beam());
@@ -756,6 +757,12 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     // horn
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
         PlatoonInstruction::Instance()->command().horn());
+    // weight learn request
+    ptr_trajectory_pb->set_vehicle_weight_learn_request(
+        PlatoonInstruction::Instance()->command().ipts_leadveh_weight_learn_set());
+    // lead vehicle set following vehicle's gear position
+    ptr_trajectory_pb->set_gear_request(
+        PlatoonInstruction::Instance()->command().gear_request());
   }
 
   // emergency signal

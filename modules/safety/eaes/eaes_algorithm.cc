@@ -690,14 +690,15 @@ float EaesAlgorithm::HostCurvatureCalculator(const HostContext& host,
                                              bool left_enable, bool right_enable, 
                                              bool left_inner_enable, bool right_inner_enable, 
                                              float wheelbase, float steer_ratio,
-                                             float task_period_s) {
+                                             float task_period_s,
+                                             float steering_offset_deg) {
   if (wheelbase <= 0.1f) wheelbase = 3.8f;
   if (steer_ratio <= 0.1f) steer_ratio = 18.0f;
 
   float motion_curv =
       CalculateMotionCurvature(host.speed_mps, host.yaw_rate_rps);
   float steer_curv = EaesAlgorithm::CalculateSteerCurvature(
-      host.steer_angle_deg, wheelbase, steer_ratio);
+      host.steer_angle_deg - steering_offset_deg, wheelbase, steer_ratio);
   float raw_curv =
       EaesAlgorithm::FuseCurvatures(motion_curv, steer_curv, host.speed_mps);
 
@@ -788,7 +789,7 @@ void EaesAlgorithm::DesiredPathCalculator(
   if (T < 0.0f) T = 0.0f;
 
   float a0 = poly[0], a1 = poly[1], a2 = poly[2], a3 = poly[3], a4 = poly[4], a5 = poly[5];
-  AINFO << "eAES DesiredPathCalculator: a0=" << a0
+  AINFO << "eAES MotionControl: DesiredPathCalculator: a0=" << a0
                                   << ", a1=" << a1
                                   << ", a2=" << a2
                                   << ", a3=" << a3
@@ -864,14 +865,14 @@ void EaesAlgorithm::AdaptorInput(HostContext& host, AES_Line_T& lanes,
                                  pnc::SafetyOutput* const safety,
                                  float task_period_s) {
   (void)lanes;
-  (void)state;
   (void)safety;
 
   // Target extraction (filter, track from fused targets, determine main target)
   objects_extractor_.Extract(objects.fusion, host, objects,
                              objects.main_target, task_period_s);
   float driver_front_wheel_angle =
-      host.steer_angle_deg / static_cast<float>(config_.kaes_steering_ratio()) * DEG_TO_RAD_F;
+      (host.steer_angle_deg - state.steering_offset_deg) /
+      static_cast<float>(config_.kaes_steering_ratio()) * DEG_TO_RAD_F;
   float driver_ay_estimate =
       host.speed_mps * host.speed_mps * tanf(driver_front_wheel_angle) / host.wheelbase_m;
   AINFO << "eAES AdaptorInput: driver_front_wheel_angle= " << driver_front_wheel_angle * RAD_TO_DEG_F
@@ -1053,7 +1054,7 @@ void EaesAlgorithm::EnableEvaluation(
          << ", right_obj=" << right_obj;
 
   bool left_occ = false, right_occ = false;
-  objects_extractor_.CheckNeighbor_occ(host, occ_obstacles, left_occ, right_occ, safety);
+  objects_extractor_.CheckNeighbor_occ(host, occ_obstacles, left_occ, right_occ, safety, left_obj, right_obj);
   ADEBUG << "eAES EnableEval: left_occ=" << left_occ
          << ", right_occ=" << right_occ;
 
@@ -1099,7 +1100,8 @@ void EaesAlgorithm::PathPlanning(
   float host_curv = EaesAlgorithm::HostCurvatureCalculator(
       host, plan_in.left_enable, plan_in.right_enable, 
       plan_in.left_inner_enable, plan_in.right_inner_enable, 
-      host.wheelbase_m, static_cast<float>(config_.kaes_steering_ratio()), task_period_s);
+      host.wheelbase_m, static_cast<float>(config_.kaes_steering_ratio()), task_period_s,
+      state.steering_offset_deg);
   ADEBUG << "eAES PathPlanning: host_curv_rad=" << host_curv;
 
   plan_out.host_curv_rad = host_curv;
@@ -1485,15 +1487,15 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
           returned_to_original = true;
         }
       }
-
       if (active_line_change) {
         center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat - host.lane_width_m * 0.5f) 
                                                 : (lanes.left.Valid ? (left_lat - host.lane_width_m * 1.5f): 0.0f));
         center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
-      } else {
-        if (!returned_to_original && state.bsa_steering_active_n_1 && left_line_change) {
-          active_line_change = true;
-        }
+      } else if (!returned_to_original && state.bsa_steering_active_n_1 && left_line_change) {
+        active_line_change = true;
+        center_lane_lat_dist_preview_ = -(lanes.right.Valid ? (right_lat - host.lane_width_m * 0.5f)
+                                                : (lanes.left.Valid ? (left_lat - host.lane_width_m * 1.5f): 0.0f));
+        center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
       }
     }
   } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
@@ -1513,15 +1515,15 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
           returned_to_original = true;
         }
       }
-
       if (active_line_change) {
         center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat + host.lane_width_m * 0.5f)
                                                 : (lanes.right.Valid ? (right_lat + host.lane_width_m * 1.5f): 0.0f));
         center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
-      } else {
-        if (!returned_to_original && state.bsa_steering_active_n_1 && right_line_change) {
-          active_line_change = true;
-        }
+      } else if (!returned_to_original && state.bsa_steering_active_n_1 && right_line_change) {
+        active_line_change = true;
+        center_lane_lat_dist_preview_ = -(lanes.left.Valid ? (left_lat + host.lane_width_m * 0.5f)
+                                                : (lanes.right.Valid ? (right_lat + host.lane_width_m * 1.5f): 0.0f));
+        center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
       }
     }
   }
@@ -1588,7 +1590,9 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
     } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
       heading_diff_valid = ego_heading_diff_ >= -static_cast<float>(config_.kaes_stable_head_error_k()) * heading_thresh;
     }
-  bool steer_angle_valid = fabsf(host.steer_angle_deg) <= static_cast<float>(config_.kaes_stable_steer_error_threshold());
+  bool steer_angle_valid =
+      fabsf(host.steer_angle_deg - state.steering_offset_deg) <=
+      static_cast<float>(config_.kaes_stable_steer_error_threshold());
   
   bool stable_cond = (lateral_error_valid && heading_diff_valid && steer_angle_valid && active_timer >= 1.0f);
 
@@ -1630,26 +1634,34 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
            << ", desired_lat_rate=" << desired_lat_rate
            << ", desired_curv=" << desired_curv;
 
-    float result_lat_err = desired_lat - center_lane_lat_dist_preview_;
+    float result_lat_err_raw = desired_lat - center_lane_lat_dist_preview_;
+    float result_lat_err = result_lat_err_raw;
+    bool jump_held = false;
+    bool lat_clamped = false;
     if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
-      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 0.5f) {
+      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 2.8f) {
         result_lat_err = result_lat_err_n_1;
+        jump_held = true;
       }
+      if (result_lat_err_raw < 0.0f) lat_clamped = true;
       result_lat_err = std::max(result_lat_err, 0.0f);
     } else if (plan.right_can_avoid && (plan.chosen_direction == 2 || plan.chosen_direction == 4)) {
-      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 0.5f) {
+      if (has_result_lat_err_n_1 && fabsf(result_lat_err - result_lat_err_n_1) > 2.8f) {
         result_lat_err = result_lat_err_n_1;
+        jump_held = true;
       }
+      if (result_lat_err_raw > 0.0f) lat_clamped = true;
       result_lat_err = std::min(result_lat_err, 0.0f);
     }
     result_lat_err_n_1 = result_lat_err;
     has_result_lat_err_n_1 = true;
     float result_heading_err = desired_hdg - ego_heading_diff_; //这个也可以这么处理
     AINFO << "eAES MotionControl: result_lat_err=" << result_lat_err
-           << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
+          << ", jump_held=" << jump_held
+          << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
     output.steering_angle_deg = pid_controller_.ComputeWithConstraints(plan,
-                host, result_lat_err, result_heading_err, desired_lat_rate,
-                desired_curv, task_period_s, state.steering_offset_deg);
+                host, result_lat_err, result_heading_err, ego_heading_diff_, lat_clamped,
+                desired_lat_rate, desired_curv, task_period_s, state.steering_offset_deg);
   } else {
     output.steering_angle_deg = 0.0f;
     pid_controller_.Reset();
@@ -1814,19 +1826,33 @@ void EaesAlgorithm::BrakeSteerArbitration(
   state.bsa_steering_active_n_2 = state.bsa_steering_active_n_1;
   state.bsa_steering_active_n_1 = aes_intv;
 
+  // AES 结束后软回正：从当前 AES 指令逐步收到几何直行，避免控制权切换时方向盘跳变
   if ((!state.bsa_steering_active_n_1) && state.bsa_steering_active_n_2) {
     state.steering_returning_ = true;
-    steering_return_value_orign = host.steer_angle_deg;
-    steering_return_value = host.steer_angle_deg;
+    // 几何直行对应执行器角 ≈ offset；本帧 MotionControl 仍算过最后一拍 PID，用其作起点
+    const float return_target_deg = state.steering_offset_deg;
+    const float start_deg = output.steering_angle_deg;
+    steering_return_value_orign = start_deg - return_target_deg;
+    steering_return_value = start_deg;
   }
   if (state.steering_returning_) {
-    output.steering_angle_deg = steering_return_value - steering_return_value_orign * 0.2f;
-    steering_return_value = output.steering_angle_deg;
-    if (fabsf(output.steering_angle_deg) <= fabsf(steering_return_value_orign) * 0.1f) {
-      output.steering_angle_deg = 0.0f;
+    const float return_target_deg = state.steering_offset_deg;
+    if (fabsf(steering_return_value_orign) < 1e-3f) {
+      output.steering_angle_deg = return_target_deg;
       state.steering_returning_ = false;
       steering_return_value = 0.0f;
       steering_return_value_orign = 0.0f;
+    } else {
+      output.steering_angle_deg =
+          steering_return_value - steering_return_value_orign * 0.2f;
+      steering_return_value = output.steering_angle_deg;
+      if (fabsf(output.steering_angle_deg - return_target_deg) <=
+          fabsf(steering_return_value_orign) * 0.1f) {
+        output.steering_angle_deg = return_target_deg;
+        state.steering_returning_ = false;
+        steering_return_value = 0.0f;
+        steering_return_value_orign = 0.0f;
+      }
     }
   }
   // ------ 锁存逻辑 ------

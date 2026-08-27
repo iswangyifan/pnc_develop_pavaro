@@ -1,0 +1,33 @@
+library : "libsafety_guardian_close_loop_component.so"
+
+component {
+  name : "safety_coordinate_normalizer"
+  class_name : "CoordinateNormalizerComponent"
+  config : "conf/pnc/"
+  log { name : "safety_guardian_close_loop" level : INFO filesink : true }
+  sched { group : "pnc" }
+}
+
+component {
+  name : "safety_closed_loop_switch"
+  class_name : "SafetyClosedLoopSwitchComponent"
+  config : "conf/pnc/"
+  log { name : "safety_guardian_close_loop" level : INFO filesink : true }
+  sched { group : "pnc" }
+}
+
+component {
+  name : "safety_control_arbitrator"
+  class_name : "SafetyControlArbitratorComponent"
+  config : "conf/pnc/"
+  log { name : "safety_guardian_close_loop" level : INFO filesink : true }
+  sched { group : "pnc" }
+}
+
+component {
+  name : "safety_dynamic_model"
+  class_name : "SafetyDynamicModelComponent"
+  config : "conf/pnc/"
+  log { name : "safety_guardian_close_loop" level : INFO filesink : true }
+  sched { group : "pnc" }
+}

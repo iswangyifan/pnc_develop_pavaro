@@ -1,0 +1,1337 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "common/config/safety_guardian_config_loader.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+std::string Trim(const std::string &value) {
+  auto begin = value.begin();
+  while (begin != value.end() &&
+         std::isspace(static_cast<unsigned char>(*begin))) {
+    ++begin;
+  }
+  auto end = value.end();
+  while (end != begin && std::isspace(static_cast<unsigned char>(*(end - 1)))) {
+    --end;
+  }
+  return std::string(begin, end);
+}
+
+bool ParseDouble(const std::string &text, double *value) {
+  if (value == nullptr) {
+    return false;
+  }
+  char *end = nullptr;
+  errno = 0;
+  const double parsed = std::strtod(text.c_str(), &end);
+  if (errno != 0 || end == text.c_str() || *end != '\0') {
+    return false;
+  }
+  *value = parsed;
+  return true;
+}
+
+bool ParseSize(const std::string &text, std::size_t *value) {
+  if (value == nullptr) {
+    return false;
+  }
+  if (!text.empty() && text[0] == '-') {
+    return false;
+  }
+  char *end = nullptr;
+  errno = 0;
+  const unsigned long parsed = std::strtoul(text.c_str(), &end, 10);
+  if (errno != 0 || end == text.c_str() || *end != '\0') {
+    return false;
+  }
+  *value = static_cast<std::size_t>(parsed);
+  return true;
+}
+
+bool ParseBool(const std::string &text, bool *value) {
+  if (value == nullptr) {
+    return false;
+  }
+  std::string lower;
+  lower.reserve(text.size());
+  for (char ch : text) {
+    lower.push_back(
+        static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+  }
+  if (lower == "true" || lower == "1" || lower == "yes" || lower == "on") {
+    *value = true;
+    return true;
+  }
+  if (lower == "false" || lower == "0" || lower == "no" || lower == "off") {
+    *value = false;
+    return true;
+  }
+  return false;
+}
+
+bool ParseControlPermissionLevel(const std::string &text,
+                                 ControlPermissionLevel *level) {
+  if (level == nullptr) {
+    return false;
+  }
+  std::string upper;
+  upper.reserve(text.size());
+  for (char ch : text) {
+    upper.push_back(
+        static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+  }
+  if (upper == "ALERT_ONLY") {
+    *level = ControlPermissionLevel::ALERT_ONLY;
+    return true;
+  }
+  if (upper == "LONGITUDINAL_BRAKE") {
+    *level = ControlPermissionLevel::LONGITUDINAL_BRAKE;
+    return true;
+  }
+  if (upper == "LONGITUDINAL_LATERAL") {
+    *level = ControlPermissionLevel::LONGITUDINAL_LATERAL;
+    return true;
+  }
+  return false;
+}
+
+void SetError(std::size_t line_num, const std::string &message,
+              std::string *error_message) {
+  if (error_message == nullptr) {
+    return;
+  }
+  std::ostringstream oss;
+  oss << "line " << line_num << ": " << message;
+  *error_message = oss.str();
+}
+
+bool ApplyDouble(const std::string &key, const std::string &value,
+                 double *target, std::size_t line_num,
+                 std::string *error_message) {
+  if (!ParseDouble(value, target)) {
+    SetError(line_num, "invalid double for " + key, error_message);
+    return false;
+  }
+  return true;
+}
+
+bool ApplySize(const std::string &key, const std::string &value,
+               std::size_t *target, std::size_t line_num,
+               std::string *error_message) {
+  if (!ParseSize(value, target)) {
+    SetError(line_num, "invalid unsigned integer for " + key, error_message);
+    return false;
+  }
+  return true;
+}
+
+bool ApplyBool(const std::string &key, const std::string &value, bool *target,
+               std::size_t line_num, std::string *error_message) {
+  if (!ParseBool(value, target)) {
+    SetError(line_num, "invalid bool for " + key, error_message);
+    return false;
+  }
+  return true;
+}
+
+bool ApplyConfigValue(const std::string &key, const std::string &value,
+                      SafetyGuardianConfig *config, std::size_t line_num,
+                      std::string *error_message) {
+  if (config == nullptr) {
+    SetError(line_num, "config is null", error_message);
+    return false;
+  }
+
+  if (key == "input.topic_timeout_sec") {
+    return ApplyDouble(key, value, &config->input.topic_timeout_sec, line_num,
+                       error_message);
+  }
+  if (key == "control_permission.configured_level" ||
+      key == "control_authority.configured_level") {
+    if (!ParseControlPermissionLevel(
+            value, &config->control_permission.configured_level)) {
+      SetError(line_num, "invalid control permission level for " + key,
+               error_message);
+      return false;
+    }
+    return true;
+  }
+  if (key == "control_permission.recovery_stable_sec" ||
+      key == "control_authority.recovery_stable_sec") {
+    return ApplyDouble(key, value,
+                       &config->control_permission.recovery_stable_sec,
+                       line_num, error_message);
+  }
+  if (key == "stage.context_build.enabled") {
+    return ApplyBool(key, value, &config->stage.context_build_enabled,
+                     line_num, error_message);
+  }
+  if (key == "stage.risk_assessment.enabled") {
+    return ApplyBool(key, value, &config->stage.risk_assessment_enabled,
+                     line_num, error_message);
+  }
+  if (key == "stage.response_action.enabled") {
+    return ApplyBool(key, value, &config->stage.response_action_enabled,
+                     line_num, error_message);
+  }
+  if (key == "world_model.topic_timeout_sec") {
+    return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
+                       line_num, error_message);
+  }
+  if (key == "world_model.history_retain_length_m") {
+    return ApplyDouble(key, value,
+                       &config->world_model.history_retain_length_m, line_num,
+                       error_message);
+  }
+  if (key == "world_model.history_min_point_spacing_m") {
+    return ApplyDouble(key, value,
+                       &config->world_model.history_min_point_spacing_m,
+                       line_num, error_message);
+  }
+  if (key == "scene_recognition.enabled") {
+    return ApplyBool(key, value, &config->scene_recognition.enabled, line_num,
+                     error_message);
+  }
+  if (key == "scene_recognition.topic_timeout_sec") {
+    return ApplyDouble(key, value,
+                       &config->scene_recognition.topic_timeout_sec,
+                       line_num, error_message);
+  }
+
+  auto &ego_region_map = config->ego_region_map;
+  if (key == "ego_region_map.enabled") {
+    return ApplyBool(key, value, &ego_region_map.enabled, line_num,
+                     error_message);
+  }
+  if (key == "ego_region_map.ego_half_width_m") {
+    return ApplyDouble(key, value, &ego_region_map.ego_half_width_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.ego_front_offset_m") {
+    return ApplyDouble(key, value, &ego_region_map.ego_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.ego_rear_offset_m") {
+    return ApplyDouble(key, value, &ego_region_map.ego_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.trailer_freshness_sec") {
+    return ApplyDouble(key, value, &ego_region_map.trailer_freshness_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.large_articulation_angle_deg") {
+    return ApplyDouble(key, value, &ego_region_map.large_articulation_angle_deg,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_blind_radius_m") {
+    return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_blind_arc_samples") {
+    std::size_t samples = 0;
+    if (!ApplySize(key, value, &samples, line_num, error_message)) {
+      return false;
+    }
+    ego_region_map.front_blind_arc_samples = static_cast<int>(samples);
+    return true;
+  }
+  if (key == "ego_region_map.front_driving_lateral_offset_m") {
+    return ApplyDouble(key, value,
+                       &ego_region_map.front_driving_lateral_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.front_driving_max_s_m") {
+    return ApplyDouble(key, value, &ego_region_map.front_driving_max_s_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_driving_stop_speed_mps") {
+    return ApplyDouble(key, value, &ego_region_map.front_driving_stop_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.default_lane_width_m") {
+    return ApplyDouble(key, value, &ego_region_map.default_lane_width_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.max_lane_width_m") {
+    return ApplyDouble(key, value, &ego_region_map.max_lane_width_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.rear_lane_count") {
+    return ApplyDouble(key, value, &ego_region_map.rear_lane_count, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.side_longitudinal_extend_m") {
+    return ApplyDouble(key, value, &ego_region_map.side_longitudinal_extend_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.side_adjacent_lane_count") {
+    return ApplyDouble(key, value, &ego_region_map.side_adjacent_lane_count,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.high_risk_lateral_m") {
+    return ApplyDouble(key, value, &ego_region_map.high_risk_lateral_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.crossing_ttc_sec") {
+    return ApplyDouble(key, value, &ego_region_map.crossing_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.crossing_max_speed_kph") {
+    return ApplyDouble(key, value, &ego_region_map.crossing_max_speed_kph,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.crossing_length_cap_m") {
+    return ApplyDouble(key, value, &ego_region_map.crossing_length_cap_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.crossing_length_min_m") {
+    return ApplyDouble(key, value, &ego_region_map.crossing_length_min_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.cut_in_min_length_m") {
+    return ApplyDouble(key, value, &ego_region_map.cut_in_min_length_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.cut_in_time_sec") {
+    return ApplyDouble(key, value, &ego_region_map.cut_in_time_sec, line_num,
+                       error_message);
+  }
+  if (key == "ego_region_map.cut_in_adjacent_lane_count") {
+    return ApplyDouble(key, value, &ego_region_map.cut_in_adjacent_lane_count,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.cut_in_max_length_m") {
+    return ApplyDouble(key, value, &ego_region_map.cut_in_max_length_m, line_num,
+                       error_message);
+  }
+
+  auto &ego_capability_limits = config->ego_capability_limits;
+  if (key == "ego_capability_limits.max_brake_deceleration_mps2" ||
+      key == "safety_envelope.max_brake_deceleration_mps2") {
+    return ApplyDouble(key, value,
+                       &ego_capability_limits.max_brake_deceleration_mps2,
+                       line_num, error_message);
+  }
+  if (key == "ego_capability_limits.max_lateral_acceleration_mps2" ||
+      key == "safety_envelope.max_lateral_acceleration_mps2") {
+    return ApplyDouble(key, value,
+                       &ego_capability_limits.max_lateral_acceleration_mps2,
+                       line_num, error_message);
+  }
+  if (key == "ego_capability_limits.max_abs_steering_deg" ||
+      key == "safety_envelope.max_abs_steering_deg") {
+    return ApplyDouble(key, value, &ego_capability_limits.max_abs_steering_deg,
+                       line_num, error_message);
+  }
+  if (key == "ego_capability_limits.max_abs_steering_rate_degps" ||
+      key == "safety_envelope.max_abs_steering_rate_degps") {
+    return ApplyDouble(key, value,
+                       &ego_capability_limits.max_abs_steering_rate_degps,
+                       line_num, error_message);
+  }
+  if (key == "ego_capability_limits.brake_reaction_time_sec" ||
+      key == "safety_envelope.brake_reaction_time_sec") {
+    return ApplyDouble(key, value,
+                       &ego_capability_limits.brake_reaction_time_sec, line_num,
+                       error_message);
+  }
+  if (key == "ego_capability_limits.minimum_stop_distance_m" ||
+      key == "safety_envelope.minimum_stop_distance_m") {
+    return ApplyDouble(key, value,
+                       &ego_capability_limits.minimum_stop_distance_m, line_num,
+                       error_message);
+  }
+
+  auto& ego_predicted_trajectory = config->ego_predicted_trajectory;
+  if (key == "ego_predicted_trajectory.enabled") {
+    return ApplyBool(key, value, &ego_predicted_trajectory.enabled, line_num,
+                     error_message);
+  }
+  if (key == "ego_predicted_trajectory.sample_dt_sec") {
+    return ApplyDouble(key, value, &ego_predicted_trajectory.sample_dt_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.max_horizon_sec") {
+    return ApplyDouble(key, value, &ego_predicted_trajectory.max_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.speed_filter_time_constant_sec") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.speed_filter_time_constant_sec,
+                       line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.acceleration_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.acceleration_filter_time_constant_sec,
+        line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.acceleration_deadband_mps2") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.acceleration_deadband_mps2,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.max_filter_gap_sec") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.max_filter_gap_sec, line_num,
+                       error_message);
+  }
+
+  auto &free_space = config->free_space;
+  if (key == "freespace.enabled") {
+    return ApplyBool(key, value, &free_space.enabled, line_num, error_message);
+  }
+  if (key == "freespace.max_consider_path_s_m") {
+    return ApplyDouble(key, value, &free_space.max_consider_path_s_m, line_num,
+                       error_message);
+  }
+  if (key == "freespace.sample_step_m") {
+    return ApplyDouble(key, value, &free_space.sample_step_m, line_num,
+                       error_message);
+  }
+  if (key == "freespace.road_boundary_search_s_window_m") {
+    return ApplyDouble(key, value, &free_space.road_boundary_search_s_window_m,
+                       line_num, error_message);
+  }
+  if (key == "freespace.use_default_boundary_when_missing") {
+    return ApplyBool(key, value, &free_space.use_default_boundary_when_missing,
+                     line_num, error_message);
+  }
+  if (key == "freespace.default_left_boundary_l_m") {
+    return ApplyDouble(key, value, &free_space.default_left_boundary_l_m,
+                       line_num, error_message);
+  }
+  if (key == "freespace.default_right_boundary_l_m") {
+    return ApplyDouble(key, value, &free_space.default_right_boundary_l_m,
+                       line_num, error_message);
+  }
+  if (key == "freespace.static_obstacle_speed_threshold_mps") {
+    return ApplyDouble(key, value,
+                       &free_space.static_obstacle_speed_threshold_mps,
+                       line_num, error_message);
+  }
+  if (key == "freespace.obstacle_longitudinal_margin_m") {
+    return ApplyDouble(key, value, &free_space.obstacle_longitudinal_margin_m,
+                       line_num, error_message);
+  }
+  if (key == "freespace.obstacle_lateral_margin_m") {
+    return ApplyDouble(key, value, &free_space.obstacle_lateral_margin_m,
+                       line_num, error_message);
+  }
+  if (key == "freespace.min_free_interval_width_m") {
+    return ApplyDouble(key, value, &free_space.min_free_interval_width_m,
+                       line_num, error_message);
+  }
+
+  auto &prediction_processing = config->prediction_obstacle_processing;
+  if (key == "prediction_obstacle_processing.static_speed_threshold_mps") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.static_speed_threshold_mps,
+                       line_num, error_message);
+  }
+  if (key ==
+      "prediction_obstacle_processing."
+      "static_prediction_displacement_threshold_m") {
+    return ApplyDouble(
+        key, value,
+        &prediction_processing.static_prediction_displacement_threshold_m,
+        line_num, error_message);
+  }
+
+  auto &planning_monitor = config->planning_monitor;
+  if (key == "planning_monitor.enabled") {
+    return ApplyBool(key, value, &planning_monitor.enabled, line_num,
+                     error_message);
+  }
+  if (key == "planning_monitor.planner_sway_enabled") {
+    return ApplyBool(key, value, &planning_monitor.planner_sway_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.planner_crosslane_enabled") {
+    return ApplyBool(key, value, &planning_monitor.planner_crosslane_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_angle_threshold_deg") {
+    return ApplyDouble(key, value, &planning_monitor.sway_angle_threshold_deg,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_pair_window_sec") {
+    return ApplyDouble(key, value, &planning_monitor.sway_pair_window_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_total_window_sec") {
+    return ApplyDouble(key, value, &planning_monitor.sway_total_window_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_min_count") {
+    return ApplySize(key, value, &planning_monitor.sway_min_count, line_num,
+                     error_message);
+  }
+  if (key == "planning_monitor.crosslane_ego_half_width_m") {
+    return ApplyDouble(key, value, &planning_monitor.crosslane_ego_half_width_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.crosslane_boundary_margin_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.crosslane_boundary_margin_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.crosslane_continuous_sec") {
+    return ApplyDouble(key, value, &planning_monitor.crosslane_continuous_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.crosslane_window_sec") {
+    return ApplyDouble(key, value, &planning_monitor.crosslane_window_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.crosslane_duration_threshold_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.crosslane_duration_threshold_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.crosslane_nominal_period_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.crosslane_nominal_period_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.crosslane_max_delta_time_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.crosslane_max_delta_time_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.crosslane_max_abs_sample_x_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.crosslane_max_abs_sample_x_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.crosslane_max_abs_lane_l_m") {
+    return ApplyDouble(key, value, &planning_monitor.crosslane_max_abs_lane_l_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_enabled") {
+    return ApplyBool(key, value, &planning_monitor.road_departure_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_ego_half_width_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_ego_half_width_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_margin_m") {
+    return ApplyDouble(key, value, &planning_monitor.road_departure_margin_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_consecutive_frames") {
+    return ApplySize(key, value,
+                     &planning_monitor.road_departure_consecutive_frames,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_max_abs_sample_x_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_max_abs_sample_x_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_max_abs_boundary_l_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_max_abs_boundary_l_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_max_freespace_s_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_max_freespace_s_m,
+                       line_num, error_message);
+  }
+
+  auto &planning = config->planning_trajectory_sanity;
+  if (key == "planning.topic_timeout_sec") {
+    return ApplyDouble(key, value, &planning.topic_timeout_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning.min_trajectory_point_count") {
+    return ApplySize(key, value, &planning.min_trajectory_point_count, line_num,
+                     error_message);
+  }
+  if (key == "planning.min_trajectory_horizon_sec") {
+    return ApplyDouble(key, value, &planning.min_trajectory_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning.max_time_gap_sec") {
+    return ApplyDouble(key, value, &planning.max_time_gap_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning.max_distance_gap_m") {
+    return ApplyDouble(key, value, &planning.max_distance_gap_m, line_num,
+                       error_message);
+  }
+  if (key == "planning.max_speed_mps") {
+    return ApplyDouble(key, value, &planning.max_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "planning.min_speed_mps") {
+    return ApplyDouble(key, value, &planning.min_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "planning.max_abs_accel_mps2") {
+    return ApplyDouble(key, value, &planning.max_abs_accel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "planning.max_abs_kappa") {
+    return ApplyDouble(key, value, &planning.max_abs_kappa, line_num,
+                       error_message);
+  }
+  if (key == "planning.min_delta_s") {
+    return ApplyDouble(key, value, &planning.min_delta_s, line_num,
+                       error_message);
+  }
+  if (key == "planning.min_delta_time_sec") {
+    return ApplyDouble(key, value, &planning.min_delta_time_sec, line_num,
+                       error_message);
+  }
+
+  auto &trailer = config->trailer_collision;
+  if (key == "trailer.enabled") {
+    return ApplyBool(key, value, &trailer.enabled, line_num, error_message);
+  }
+  if (key == "trailer.tractor_rear_axle_to_hitch_m") {
+    return ApplyDouble(key, value, &trailer.tractor_rear_axle_to_hitch_m,
+                       line_num, error_message);
+  }
+  if (key == "trailer.hitch_to_trailer_axle_m") {
+    return ApplyDouble(key, value, &trailer.hitch_to_trailer_axle_m, line_num,
+                       error_message);
+  }
+  if (key == "trailer.trailer_front_offset_m") {
+    return ApplyDouble(key, value, &trailer.trailer_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "trailer.trailer_rear_offset_m") {
+    return ApplyDouble(key, value, &trailer.trailer_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "trailer.trailer_half_width_m") {
+    return ApplyDouble(key, value, &trailer.trailer_half_width_m, line_num,
+                       error_message);
+  }
+
+  auto &collision = config->prediction_obstacle_collision;
+  if (key == "collision.ego_half_width_m") {
+    return ApplyDouble(key, value, &collision.ego_half_width_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.ego_front_offset_m") {
+    return ApplyDouble(key, value, &collision.ego_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.ego_rear_offset_m") {
+    return ApplyDouble(key, value, &collision.ego_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.lateral_buffer_m") {
+    return ApplyDouble(key, value, &collision.lateral_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.max_consider_distance_m") {
+    return ApplyDouble(key, value, &collision.max_consider_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.min_approaching_speed_mps") {
+    return ApplyDouble(key, value, &collision.min_approaching_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "collision.warning_distance_m") {
+    return ApplyDouble(key, value, &collision.warning_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.imminent_distance_m") {
+    return ApplyDouble(key, value, &collision.imminent_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.critical_distance_m") {
+    return ApplyDouble(key, value, &collision.critical_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.warning_ttc_sec") {
+    return ApplyDouble(key, value, &collision.warning_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "collision.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &collision.imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "collision.critical_ttc_sec") {
+    return ApplyDouble(key, value, &collision.critical_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "collision.future_trajectory_horizon_sec") {
+    return ApplyDouble(key, value, &collision.future_trajectory_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "collision.time_step_sec") {
+    return ApplyDouble(key, value, &collision.time_step_sec, line_num,
+                       error_message);
+  }
+  if (key == "collision.min_future_trajectory_probability") {
+    return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
+                       line_num, error_message);
+  }
+  if (key == "collision.imminent_decelerate_mps2") {
+    return ApplyDouble(key, value, &collision.imminent_decelerate_mps2,
+                       line_num, error_message);
+  }
+  if (key == "collision.critical_decelerate_mps2") {
+    return ApplyDouble(key, value, &collision.critical_decelerate_mps2,
+                       line_num, error_message);
+  }
+
+  auto &dynamics_monitor = config->dynamics_monitor;
+  if (key == "dynamics_monitor.enabled") {
+    return ApplyBool(key, value, &dynamics_monitor.enabled, line_num,
+                     error_message);
+  }
+  if (key == "dynamics_monitor.slippery_road_enabled") {
+    return ApplyBool(key, value, &dynamics_monitor.slippery_road_enabled,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_rollover_enabled") {
+    return ApplyBool(key, value, &dynamics_monitor.vehicle_rollover_enabled,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_drifting_enabled") {
+    return ApplyBool(key, value, &dynamics_monitor.vehicle_drifting_enabled,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.dynamics_nominal_period_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.dynamics_nominal_period_sec, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.dynamics_max_delta_time_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.dynamics_max_delta_time_sec, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.slip_rate_speed_threshold_kph") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.slip_rate_speed_threshold_kph,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.front_left_slip_rate_threshold") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.front_left_slip_rate_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.front_right_slip_rate_threshold") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.front_right_slip_rate_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rear_left_slip_rate_threshold") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rear_left_slip_rate_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rear_right_slip_rate_threshold") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rear_right_slip_rate_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.front_left_slip_count_threshold") {
+    return ApplySize(key, value,
+                     &dynamics_monitor.front_left_slip_count_threshold,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.front_right_slip_count_threshold") {
+    return ApplySize(key, value,
+                     &dynamics_monitor.front_right_slip_count_threshold,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rear_left_slip_count_threshold") {
+    return ApplySize(key, value,
+                     &dynamics_monitor.rear_left_slip_count_threshold, line_num,
+                     error_message);
+  }
+  if (key == "dynamics_monitor.rear_right_slip_count_threshold") {
+    return ApplySize(key, value,
+                     &dynamics_monitor.rear_right_slip_count_threshold,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_ltr_threshold") {
+    return ApplyDouble(key, value, &dynamics_monitor.vehicle_ltr_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_rollover_timer_sec") {
+    return ApplyDouble(key, value, &dynamics_monitor.vehicle_rollover_timer_sec,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_center_of_mass_height_m") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rollover_center_of_mass_height_m,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_track_width_m") {
+    return ApplyDouble(key, value, &dynamics_monitor.rollover_track_width_m,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.gravity_mps2") {
+    return ApplyDouble(key, value, &dynamics_monitor.gravity_mps2, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.rollover_warning_enabled") {
+    return ApplyBool(key, value, &dynamics_monitor.rollover_warning_enabled,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_warning_lat_accel_mps2") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rollover_warning_lat_accel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_warning_min_yaw_rate_radps") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rollover_warning_min_yaw_rate_radps,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_warning_min_speed_mps") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rollover_warning_min_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_warning_consecutive_frames") {
+    return ApplySize(key, value,
+                     &dynamics_monitor.rollover_warning_consecutive_frames,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.drifting_speed_threshold_kph") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.drifting_speed_threshold_kph, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.drifting_lat_accel_gate_mps2") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.drifting_lat_accel_gate_mps2, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.drifting_max_steer_rate_degps") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.drifting_max_steer_rate_degps,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.drifting_wheel_base_m") {
+    return ApplyDouble(key, value, &dynamics_monitor.drifting_wheel_base_m,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.drifting_steer_ratio") {
+    return ApplyDouble(key, value, &dynamics_monitor.drifting_steer_ratio,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.drifting_understeer_coefficient") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.drifting_understeer_coefficient,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_yaw_rate_threshold") {
+    return ApplyDouble(key, value, &dynamics_monitor.vehicle_yaw_rate_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_drifting_timer_sec") {
+    return ApplyDouble(key, value, &dynamics_monitor.vehicle_drifting_timer_sec,
+                       line_num, error_message);
+  }
+
+  auto &occ_collision = config->occ_collision;
+  if (key == "occ.topic_timeout_sec") {
+    return ApplyDouble(key, value, &occ_collision.topic_timeout_sec, line_num,
+                       error_message);
+  }
+  if (key == "occ.max_consider_path_s_m") {
+    return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
+                       line_num, error_message);
+  }
+  if (key == "occ.time_step_sec") {
+    return ApplyDouble(key, value, &occ_collision.time_step_sec, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_half_width_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_half_width_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_front_offset_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_rear_offset_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.lateral_buffer_m") {
+    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.warning_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.warning_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.imminent_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.imminent_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.critical_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.critical_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.imminent_decelerate_mps2") {
+    return ApplyDouble(key, value, &occ_collision.imminent_decelerate_mps2,
+                       line_num, error_message);
+  }
+  if (key == "occ.critical_decelerate_mps2") {
+    return ApplyDouble(key, value, &occ_collision.critical_decelerate_mps2,
+                       line_num, error_message);
+  }
+
+  auto &platoon_safety = config->platoon_safety;
+  if (key == "platoon.warning_thw_sec") {
+    return ApplyDouble(key, value, &platoon_safety.warning_thw_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.imminent_thw_sec") {
+    return ApplyDouble(key, value, &platoon_safety.imminent_thw_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.critical_thw_sec") {
+    return ApplyDouble(key, value, &platoon_safety.critical_thw_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.warning_ttc_sec") {
+    return ApplyDouble(key, value, &platoon_safety.warning_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &platoon_safety.imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.critical_ttc_sec") {
+    return ApplyDouble(key, value, &platoon_safety.critical_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.warning_distance_m") {
+    return ApplyDouble(key, value, &platoon_safety.warning_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "platoon.imminent_distance_m") {
+    return ApplyDouble(key, value, &platoon_safety.imminent_distance_m,
+                       line_num, error_message);
+  }
+  if (key == "platoon.critical_distance_m") {
+    return ApplyDouble(key, value, &platoon_safety.critical_distance_m,
+                       line_num, error_message);
+  }
+  if (key == "platoon.min_closing_speed_mps") {
+    return ApplyDouble(key, value, &platoon_safety.min_closing_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "platoon.imminent_decelerate_mps2") {
+    return ApplyDouble(key, value, &platoon_safety.imminent_decelerate_mps2,
+                       line_num, error_message);
+  }
+  if (key == "platoon.critical_decelerate_mps2") {
+    return ApplyDouble(key, value, &platoon_safety.critical_decelerate_mps2,
+                       line_num, error_message);
+  }
+
+  auto &front_vehicle =
+      config->classified_risk.front_vehicle_collision;
+  if (key == "classified_risk.front_vehicle_collision.enabled") {
+    return ApplyBool(key, value, &front_vehicle.enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.front_vehicle_collision.ttc_sec") {
+    return ApplyDouble(key, value, &front_vehicle.ttc_sec, line_num,
+                       error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.hard_brake_accel_mps2") {
+    return ApplyDouble(key, value, &front_vehicle.hard_brake_accel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vehicle_collision.hard_brake_thw_sec") {
+    return ApplyDouble(key, value, &front_vehicle.hard_brake_thw_sec, line_num,
+                       error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.hard_brake_distance_m") {
+    return ApplyDouble(key, value, &front_vehicle.hard_brake_distance_m,
+                       line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &front_vehicle.same_direction_heading_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vehicle_collision.consecutive_frames") {
+    return ApplySize(key, value, &front_vehicle.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &front_vru = config->classified_risk.front_vru_collision;
+  if (key == "classified_risk.front_vru_collision.enabled") {
+    return ApplyBool(key, value, &front_vru.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.ttc_sec") {
+    return ApplyDouble(key, value, &front_vru.ttc_sec, line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.hard_brake_accel_mps2") {
+    return ApplyDouble(key, value, &front_vru.hard_brake_accel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.hard_brake_thw_sec") {
+    return ApplyDouble(key, value, &front_vru.hard_brake_thw_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
+    return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
+                       error_message);
+  }
+  if (key ==
+      "classified_risk.front_vru_collision.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &front_vru.same_direction_heading_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.consecutive_frames") {
+    return ApplySize(key, value, &front_vru.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &front_blind = config->classified_risk.front_blind_zone;
+  if (key == "classified_risk.front_blind_zone.enabled") {
+    return ApplyBool(key, value, &front_blind.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.front_blind_zone.consecutive_frames") {
+    return ApplySize(key, value, &front_blind.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &side_squeeze = config->classified_risk.side_squeeze;
+  if (key == "classified_risk.side_squeeze.enabled") {
+    return ApplyBool(key, value, &side_squeeze.enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.side_squeeze.consecutive_frames") {
+    return ApplySize(key, value, &side_squeeze.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &side_merging = config->classified_risk.side_merging;
+  if (key == "classified_risk.side_merging.enabled") {
+    return ApplyBool(key, value, &side_merging.enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.side_merging.min_lat_closing_mps") {
+    return ApplyDouble(key, value, &side_merging.min_lat_closing_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_merging.min_speed_mps") {
+    return ApplyDouble(key, value, &side_merging.min_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_merging.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &side_merging.same_direction_heading_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_merging.consecutive_frames") {
+    return ApplySize(key, value, &side_merging.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &side_vru = config->classified_risk.side_vru;
+  if (key == "classified_risk.side_vru.enabled") {
+    return ApplyBool(key, value, &side_vru.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.side_vru.consecutive_frames") {
+    return ApplySize(key, value, &side_vru.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &rear_fast = config->classified_risk.rear_fast_approaching;
+  if (key == "classified_risk.rear_fast_approaching.enabled") {
+    return ApplyBool(key, value, &rear_fast.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.min_closing_speed_mps") {
+    return ApplyDouble(key, value, &rear_fast.min_closing_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.ttc_sec") {
+    return ApplyDouble(key, value, &rear_fast.ttc_sec, line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.rear_fast_approaching.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &rear_fast.same_direction_heading_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.consecutive_frames") {
+    return ApplySize(key, value, &rear_fast.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &multiple_vru = config->classified_risk.multiple_vru;
+  if (key == "classified_risk.multiple_vru.enabled") {
+    return ApplyBool(key, value, &multiple_vru.enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.multiple_vru.min_count") {
+    return ApplySize(key, value, &multiple_vru.min_count, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.multiple_vru.consecutive_frames") {
+    return ApplySize(key, value, &multiple_vru.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &vru_abnormal = config->classified_risk.vru_abnormal_behavior;
+  if (key == "classified_risk.vru_abnormal_behavior.enabled") {
+    return ApplyBool(key, value, &vru_abnormal.enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.vru_abnormal_behavior.min_lat_speed_mps") {
+    return ApplyDouble(key, value, &vru_abnormal.min_lat_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.vru_abnormal_behavior.opposite_heading_deg") {
+    return ApplyDouble(key, value, &vru_abnormal.opposite_heading_deg, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.vru_abnormal_behavior.consecutive_frames") {
+    return ApplySize(key, value, &vru_abnormal.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &cut_in = config->classified_risk.potential_cut_in;
+  if (key == "classified_risk.potential_cut_in.enabled") {
+    return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.potential_cut_in.consecutive_frames") {
+    return ApplySize(key, value, &cut_in.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &wrong_way = config->classified_risk.wrong_way_vehicle;
+  if (key == "classified_risk.wrong_way_vehicle.enabled") {
+    return ApplyBool(key, value, &wrong_way.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.min_heading_diff_deg") {
+    return ApplyDouble(key, value, &wrong_way.min_heading_diff_deg, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.min_speed_mps") {
+    return ApplyDouble(key, value, &wrong_way.min_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.consecutive_frames") {
+    return ApplySize(key, value, &wrong_way.consecutive_frames, line_num,
+                     error_message);
+  }
+
+  auto &lateral_escape = config->lateral_escape;
+  if (key == "lateral_escape.enabled") {
+    return ApplyBool(key, value, &lateral_escape.enabled, line_num,
+                     error_message);
+  }
+  if (key == "lateral_escape.max_consider_path_s_m") {
+    return ApplyDouble(key, value, &lateral_escape.max_consider_path_s_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.lateral_shift_m") {
+    return ApplyDouble(key, value, &lateral_escape.lateral_shift_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.required_clearance_m") {
+    return ApplyDouble(key, value, &lateral_escape.required_clearance_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.minimum_side_clearance_delta_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.minimum_side_clearance_delta_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.require_lane_boundary") {
+    return ApplyBool(key, value, &lateral_escape.require_lane_boundary,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.min_restricted_line_clearance_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.min_restricted_line_clearance_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.lateral_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.lateral_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.steering_cmd_deg") {
+    return ApplyDouble(key, value, &lateral_escape.steering_cmd_deg, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.steering_rate_degps") {
+    return ApplyDouble(key, value, &lateral_escape.steering_rate_degps,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.decelerate_mps2") {
+    return ApplyDouble(key, value, &lateral_escape.decelerate_mps2, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.dynamics_validation_enabled") {
+    return ApplyBool(key, value, &lateral_escape.dynamics_validation_enabled,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.tractor_wheel_base_m") {
+    return ApplyDouble(key, value, &lateral_escape.tractor_wheel_base_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.steering_ratio") {
+    return ApplyDouble(key, value, &lateral_escape.steering_ratio, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.max_abs_articulation_angle_deg") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.max_abs_articulation_angle_deg, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.max_abs_articulation_rate_degps") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.max_abs_articulation_rate_degps,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.trailer_required_clearance_m") {
+    return ApplyDouble(key, value, &lateral_escape.trailer_required_clearance_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.controller_lookahead_time_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.controller_lookahead_time_sec, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.controller_min_lookahead_m") {
+    return ApplyDouble(key, value, &lateral_escape.controller_min_lookahead_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.controller_max_lookahead_m") {
+    return ApplyDouble(key, value, &lateral_escape.controller_max_lookahead_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.controller_tracking_feedback_gain") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.controller_tracking_feedback_gain,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.controller_max_cross_track_error_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.controller_max_cross_track_error_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.controller_max_heading_error_deg") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.controller_max_heading_error_deg,
+                       line_num, error_message);
+  }
+  SetError(line_num, "unknown config key " + key, error_message);
+  return false;
+}
+
+}  // namespace
+
+bool LoadSafetyGuardianConfig(const std::string &file_path,
+                              SafetyGuardianConfig *config,
+                              std::string *error_message) {
+  if (config == nullptr) {
+    if (error_message != nullptr) {
+      *error_message = "config is null";
+    }
+    return false;
+  }
+  if (file_path.empty()) {
+    return true;
+  }
+
+  std::ifstream input(file_path);
+  if (!input.is_open()) {
+    if (error_message != nullptr) {
+      *error_message = "failed to open config file: " + file_path;
+    }
+    return false;
+  }
+
+  struct ConfigEntry {
+    std::string key;
+    std::string value;
+    std::size_t line_num = 0;
+  };
+  std::vector<ConfigEntry> entries;
+  std::string line;
+  std::size_t line_num = 0;
+  while (std::getline(input, line)) {
+    ++line_num;
+    const std::size_t comment_pos = line.find('#');
+    if (comment_pos != std::string::npos) {
+      line = line.substr(0, comment_pos);
+    }
+    line = Trim(line);
+    if (line.empty()) {
+      continue;
+    }
+
+    std::size_t delimiter_pos = line.find('=');
+    if (delimiter_pos == std::string::npos) {
+      delimiter_pos = line.find(':');
+    }
+    if (delimiter_pos == std::string::npos) {
+      SetError(line_num, "missing key/value delimiter", error_message);
+      return false;
+    }
+
+    const std::string key = Trim(line.substr(0, delimiter_pos));
+    const std::string value = Trim(line.substr(delimiter_pos + 1));
+    if (key.empty() || value.empty()) {
+      SetError(line_num, "empty key or value", error_message);
+      return false;
+    }
+    entries.push_back(ConfigEntry{key, value, line_num});
+  }
+
+  const auto has_key = [&entries](const std::string &target) {
+    return std::any_of(
+        entries.begin(), entries.end(),
+        [&target](const ConfigEntry &entry) { return entry.key == target; });
+  };
+  const bool has_new_configured_level =
+      has_key("control_permission.configured_level");
+  const bool has_new_recovery_stable_sec =
+      has_key("control_permission.recovery_stable_sec");
+  for (const auto &entry : entries) {
+    if (entry.key == "control_authority.configured_level" &&
+        has_new_configured_level) {
+      continue;
+    }
+    if (entry.key == "control_authority.recovery_stable_sec" &&
+        has_new_recovery_stable_sec) {
+      continue;
+    }
+    if (!ApplyConfigValue(entry.key, entry.value, config, entry.line_num,
+                          error_message)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway

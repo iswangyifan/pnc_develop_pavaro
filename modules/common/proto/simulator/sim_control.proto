@@ -40,6 +40,9 @@ message SimCommand {
     SET_TRAFFIC_DENSITY  = 19;
     // 车流平均车速 m/s，各车按 N(value, stddev) 取速；已有的车也会重新取一次
     SET_TRAFFIC_SPEED    = 20;
+    // value 为相对车道中心线的横向偏移 m，正=左。允许超出车道线，
+    // 逐步下发即可让目标缓慢挤入邻车道
+    SET_OBSTACLE_LATERAL = 21;
   }
   optional Type type = 1 [default = SPAWN_OBSTACLE];
   optional int32 id = 2 [default = 0];

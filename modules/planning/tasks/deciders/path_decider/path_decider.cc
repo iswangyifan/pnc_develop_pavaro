@@ -25,6 +25,12 @@ bool PathDecider::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
   Task::Process(reference_line_info, frame);
+
+  if (!config_.path_decider_config().enabled()) {
+    AERROR << "Skip PathDecider according config.";
+    return true;
+  }
+
   std::string blocking_obstacle_id;
   if (reference_line_info->GetBlockingObstacle() != nullptr) {
     blocking_obstacle_id = reference_line_info->GetBlockingObstacle()->id();

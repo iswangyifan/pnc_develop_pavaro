@@ -90,6 +90,12 @@ message PlatoonCommand {
 
   optional PlatoonEpbMode platoon_epb_mode_req = 18; 
 
+  //领航车车重学习设置
+  optional bool ipts_leadveh_weight_learn_set = 19;
+
+  // 领航车设置的跟随车挡位R/N/D
+  optional pnc.GearPosition gear_request = 20;
+
   // optional double overtaking_allowed = 7;
   
   // optional pnc.Point2D destination = 8;

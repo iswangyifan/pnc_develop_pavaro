@@ -51,6 +51,11 @@ void EaesController::Reset() {
   hand_torque_cnt = 0;
   memset(lane_line_invalid_cnt_, 0, sizeof(lane_line_invalid_cnt_));
   memset(lane_line_backup_, 0, sizeof(lane_line_backup_));
+  fusion0_tracked_perc_id_ = -1;
+  fusion0_x_offset_valid_ = false;
+  fusion0_y_offset_valid_ = false;
+  fusion0_x_offset_ = 0.0f;
+  fusion0_y_offset_ = 0.0f;
 }
 
 // Main processing function: called every cycle, completes data conversion,
@@ -107,8 +112,9 @@ bool EaesController::Process(const LocalView& local_view,
     state_.steering_offset_deg = static_cast<float>(
         local_view_.control_command->debug().lateral_debug().steering_offset());
   } else {
-    state_.steering_offset_deg = 0.0f;  // 或保持上次值
-    AWARN << "control_command debug not available, steering_offset set to 0";
+    // 保持上一帧 offset，避免 control debug 短暂丢失时加/减偏跳变
+    AWARN << "control_command debug not available, keep last steering_offset_deg="
+          << state_.steering_offset_deg;
   }
 
   EaesController::Display();
@@ -138,6 +144,90 @@ bool EaesController::Process(const LocalView& local_view,
       // safety->set_emergency_brake_required(false);
       // safety->set_decelerate(0.0f);
       // safety->set_decelerate_isvalid(false);
+  }
+
+  if (FLAGS_aes_fusion0_perception_debug_mode) {
+    const auto& fusion0 = objects_.fusion[0];
+    const bool fusion0_valid = (fusion0.Type != AES_TargetType::kUnknown);
+    // New fusion0 lock: update tracked perception id.
+    if (fusion0_valid) {
+      const int new_id = static_cast<int>(fusion0.ID) - 10000;
+      if (new_id != fusion0_tracked_perc_id_) {
+        fusion0_tracked_perc_id_ = new_id;
+        fusion0_x_offset_valid_ = false;
+        fusion0_y_offset_valid_ = false;
+        fusion0_x_offset_ = 0.0f;
+        fusion0_y_offset_ = 0.0f;
+      }
+    }
+    // Prefer safety_related (same source as fusion0); prediction is fallback.
+    if (fusion0_tracked_perc_id_ >= 0) {
+      const deepway::pnc::PerceptionObstacle* perc_ptr = nullptr;
+      if (local_view_.safety_related_obstacles != nullptr) {
+        for (const auto& obs :
+             local_view_.safety_related_obstacles->perception_obstacle()) {
+          if (obs.id() == fusion0_tracked_perc_id_) {
+            perc_ptr = &obs;
+            break;
+          }
+        }
+      }
+      if (perc_ptr == nullptr && local_view_.prediction_obstacles != nullptr) {
+        for (const auto& pred_obs :
+             local_view_.prediction_obstacles->prediction_obstacle()) {
+          if (!pred_obs.has_perception_obstacle()) {
+            continue;
+          }
+          const auto& perc = pred_obs.perception_obstacle();
+          if (perc.id() == fusion0_tracked_perc_id_) {
+            perc_ptr = &perc;
+            break;
+          }
+        }
+      }
+      if (perc_ptr != nullptr) {
+        const auto& perc = *perc_ptr;
+        // Align perc pose to fusion0.PosnX/Y; latch offsets when fusion0 drops.
+        // x_disp = perc.x + (fusion0.PosnX - perc.x)
+        // y_disp = perc.y + (fusion0.PosnY - perc.y)
+        if (fusion0_valid) {
+          fusion0_x_offset_ = fusion0.PosnX - perc.position().x();
+          fusion0_y_offset_ = fusion0.PosnY - perc.position().y();
+          fusion0_x_offset_valid_ = true;
+          fusion0_y_offset_valid_ = true;
+        }
+        const float x_disp =
+            perc.position().x() +
+            (fusion0_x_offset_valid_ ? fusion0_x_offset_ : 0.0f);
+        const float y_disp =
+            perc.position().y() +
+            (fusion0_y_offset_valid_ ? fusion0_y_offset_ : 0.0f);
+        auto* debug = safety->mutable_safety_control_debug();
+        debug->set_reserved_1(x_disp);
+        debug->set_reserved_2(y_disp);
+        debug->set_reserved_3(perc.length());
+        debug->set_reserved_4(perc.width());
+        debug->set_reserved_5(perc.heading());
+        debug->set_reserved_6(5.0);
+        AINFO << "eAES fusion0 perception: track_id="
+              << fusion0_tracked_perc_id_
+              << ", x=" << x_disp
+              << ", y=" << y_disp
+              << ", x_offset=" << fusion0_x_offset_
+              << ", y_offset=" << fusion0_y_offset_
+              << ", fusion0_xy=(" << fusion0.PosnX << "," << fusion0.PosnY
+              << "), length=" << perc.length()
+              << ", width=" << perc.width()
+              << ", heading=" << perc.heading();
+      } else {
+        fusion0_tracked_perc_id_ = -1;
+        fusion0_x_offset_valid_ = false;
+        fusion0_y_offset_valid_ = false;
+        fusion0_x_offset_ = 0.0f;
+        fusion0_y_offset_ = 0.0f;
+        AINFO << "eAES fusion0 perception: tracked target lost";
+      }
+    }
   }
 
   AINFO << "eAES process finished. steering_angle=" << aes_output.steering_angle_deg
