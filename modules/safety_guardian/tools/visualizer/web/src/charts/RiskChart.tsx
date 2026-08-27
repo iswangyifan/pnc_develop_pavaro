@@ -4,6 +4,7 @@ import "uplot/dist/uPlot.min.css";
 
 import {
   SafetyGuardianDebugFrame,
+  activeAlarmChannels,
   severityLevel,
 } from "../data/debugFrame";
 
@@ -340,10 +341,19 @@ export function RiskChart({
       return;
     }
 
+    const alarmCounts = frames.map(
+      (frame) => activeAlarmChannels(frame.safety_codriver?.alarms).length,
+    );
+    const maxAlarmCount = alarmCounts.reduce(
+      (max, count) => Math.max(max, count),
+      0,
+    );
+    const alarmAxisMax = Math.max(3, maxAlarmCount);
+
     const data = [
       frames.map((frame) => frame.frame_index),
       frames.map((frame) => severityLevel(frame.risk.severity)),
-      frames.map((frame) => frame.ego.speed_mps),
+      alarmCounts,
       frames.map((frame) =>
         frame.action.decelerate_isvalid ? frame.action.decelerate : null,
       ),
@@ -376,7 +386,8 @@ export function RiskChart({
       scales: {
         x: { time: false },
         risk: { range: [0, 3.2] },
-        speed: { auto: true },
+        alarm: { range: [0, alarmAxisMax + 0.2] },
+        decel: { auto: true },
       },
       axes: [
         { label: "frame" },
@@ -386,7 +397,13 @@ export function RiskChart({
           values: (_chart, ticks) =>
             ticks.map((tick) => ["NONE", "WARN", "IMMIN", "CRIT"][tick] ?? ""),
         },
-        { label: "speed", scale: "speed", side: 1 },
+        {
+          label: "alarms",
+          scale: "alarm",
+          side: 1,
+          values: (_chart, ticks) =>
+            ticks.map((tick) => String(Math.round(tick))),
+        },
       ],
       series: [
         {},
@@ -398,15 +415,15 @@ export function RiskChart({
           points: { show: true, size: 5 },
         },
         {
-          label: "speed",
-          scale: "speed",
-          stroke: "#1f6feb",
+          label: "alarm_count",
+          scale: "alarm",
+          stroke: "#d99a00",
           width: 2,
           points: { show: false },
         },
         {
           label: "decel",
-          scale: "speed",
+          scale: "decel",
           stroke: "#5d6b82",
           width: 2,
           dash: [6, 4],

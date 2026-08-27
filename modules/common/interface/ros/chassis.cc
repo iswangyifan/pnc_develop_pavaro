@@ -94,7 +94,7 @@ void VehicleBodyInfoConversion(
 
   proto_ptr->set_manual_emergency_brake(msg_ptr->manual_emergency_brake());
 
-  //proto_ptr->set_black_trst_vld(msg_ptr->black_trst_vld());
+  proto_ptr->set_black_trst_vld(msg_ptr->black_trst_vld());
 
   if (msg_ptr->leader_vehicle_mode_req() < 1 ||
       msg_ptr->leader_vehicle_mode_req() > 2) {
@@ -104,6 +104,16 @@ void VehicleBodyInfoConversion(
     proto_ptr->set_ipts_function_mode_req(
         static_cast<VehicleBodyInfo_IptsFuncModeReq>(
             msg_ptr->leader_vehicle_mode_req()));
+  }
+
+  proto_ptr->set_ipts_leadveh_weight_learn_set(
+      msg_ptr->ipts_leadveh_weight_learn_set());
+  if (msg_ptr->ipts_flw_vehrnd_set() >= 0 &&
+      msg_ptr->ipts_flw_vehrnd_set() <= 4) {
+    proto_ptr->set_ipts_flw_vehrnd_set(
+        static_cast<GearPosition>(msg_ptr->ipts_flw_vehrnd_set()));
+  } else {
+    proto_ptr->set_ipts_flw_vehrnd_set(GearPosition::GEAR_UNKNOWN);
   }
 }
 
@@ -207,7 +217,7 @@ void VehicleBodyInfoConversion(
 
   proto_ptr->set_manual_emergency_brake(msg.manual_emergency_brake());
 
-  // proto_ptr->set_black_trst_vld(msg.black_trst_vld());
+  proto_ptr->set_black_trst_vld(msg.black_trst_vld());
 
   if (msg.leader_vehicle_mode_req() < 1 || msg.leader_vehicle_mode_req() > 2) {
     proto_ptr->set_ipts_function_mode_req(
@@ -216,6 +226,13 @@ void VehicleBodyInfoConversion(
     proto_ptr->set_ipts_function_mode_req(
         static_cast<VehicleBodyInfo_IptsFuncModeReq>(
             msg.leader_vehicle_mode_req()));
+  }
+
+  proto_ptr->set_ipts_leadveh_weight_learn_set(
+      msg.ipts_leadveh_weight_learn_set());
+  if (msg.ipts_flw_vehrnd_set() >= 0 && msg.ipts_flw_vehrnd_set() <= 4) {
+    proto_ptr->set_ipts_flw_vehrnd_set(
+        static_cast<GearPosition>(msg.ipts_flw_vehrnd_set()));
   }
 }
 

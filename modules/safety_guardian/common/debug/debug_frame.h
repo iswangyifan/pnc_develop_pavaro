@@ -54,6 +54,16 @@ struct DebugEgo {
   double y = 0.0;
   double heading = 0.0;
   double speed_mps = 0.0;
+  // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
+  bool has_global_state = false;
+  int32_t global_state = -1;
+  std::string global_state_name;
+  bool has_hnp_work_status = false;
+  int32_t hnp_work_status = -1;
+  std::string hnp_status_name;
+  bool has_ipts_function_mode_req = false;
+  int32_t ipts_function_mode_req = -1;
+  std::string ipts_function_mode_req_name;
   std::vector<DebugPoint2D> polygon;
   DebugPoint2D hitch_point;
   bool hitch_point_valid = false;

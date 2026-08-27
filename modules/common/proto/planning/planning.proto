@@ -86,4 +86,10 @@ message ADCTrajectory {
   optional string follow_vehicle_id = 31;
 
   optional double min_stop_distance = 32;
+
+  optional bool vehicle_weight_learn_request = 33;
+
+  optional pnc.GearPosition gear_request = 34;
+
+  optional double min_stop_distance = 32;
 }

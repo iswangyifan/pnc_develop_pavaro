@@ -550,6 +550,20 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   } else {
     msg_ptr->set_follow_vehicle_id(std::to_string(-1));
   }
+
+  msg_ptr->set_min_stop_distance(proto.min_stop_distance());
+  msg_ptr->set_vehicle_weight_learn_request(proto.vehicle_weight_learn_request());
+  if (proto.gear_request() == pnc::GearPosition::GEAR_UNKNOWN) {
+    msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_UNKNOWN);
+  } else if (proto.gear_request() == pnc::GearPosition::GEAR_P) {
+    msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_P);
+  } else if (proto.gear_request() == pnc::GearPosition::GEAR_R) {
+    msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_R);
+  } else if (proto.gear_request() == pnc::GearPosition::GEAR_N) {
+    msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_N);
+  } else if (proto.gear_request() == pnc::GearPosition::GEAR_D) {
+    msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_D);
+  }
 }
 
 // msg to proto
@@ -874,6 +888,21 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
       break;
   }
 
+  proto->set_follow_vehicle_id(msg_ptr->follow_vehicle_id());
+  proto->set_min_stop_distance(msg_ptr->min_stop_distance());
+  proto->set_vehicle_weight_learn_request(msg_ptr->vehicle_weight_learn_request());
+
+  if (msg_ptr->gear_request() == planning_msgs::msg::Planning::GEAR_UNKNOWN) {
+    proto->set_gear_request(pnc::GearPosition::GEAR_UNKNOWN);
+  } else if (msg_ptr->gear_request() == planning_msgs::msg::Planning::GEAR_P) {
+    proto->set_gear_request(pnc::GearPosition::GEAR_P);
+  } else if (msg_ptr->gear_request() == planning_msgs::msg::Planning::GEAR_R) {
+    proto->set_gear_request(pnc::GearPosition::GEAR_R);
+  } else if (msg_ptr->gear_request() == planning_msgs::msg::Planning::GEAR_N) {
+    proto->set_gear_request(pnc::GearPosition::GEAR_N);
+  } else if (msg_ptr->gear_request() == planning_msgs::msg::Planning::GEAR_D) {
+    proto->set_gear_request(pnc::GearPosition::GEAR_D);
+  }
 }
 
 }  // namespace pnc

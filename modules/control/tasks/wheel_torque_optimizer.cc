@@ -138,6 +138,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
                                    ControlCommand *const cmd) {
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
+  // 根据EBS品牌区分：博世 vs 科密
+  bool is_bosch_ebs = local_view.chassis_info->vehicle_body_info().black_trst_vld() || FLAGS_ctrl_enable_bosch_simple_ebs_switch; // 配置或底盘反馈为博世EBS开关
+
   trajectory_message_ = local_view.trajectory.get();
   trajectory_analyzer_.Update(trajectory_message_);
   auto debug = cmd->mutable_debug()->mutable_longitudinal_debug();
@@ -206,7 +209,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
   if (pnc::TruckStateProvider::speed() > 0.3 && acceleration_cmd < 0.0 &&
-      acc_kalman < -0.5 && !FLAGS_ctrl_enable_bosch_simple_ebs_switch) {
+      acc_kalman < -0.5 && !is_bosch_ebs) {
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(true);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acc_kalman);
 
@@ -520,7 +523,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   double brake_acceleration_cmd = 0.0;
   if (config_.enable_negative_torque_dec()) {
-    if (FLAGS_ctrl_enable_bosch_simple_ebs_switch) {
+    if (is_bosch_ebs) {
       // 简化版：使用简单阈值切换EBS制动和扭矩驱动
       // acceleration_cmd < -0.1: 使用EBS制动，扭矩归零
       // acceleration_cmd > 0:    使用扭矩驱动，制动归零

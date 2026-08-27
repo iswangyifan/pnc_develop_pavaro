@@ -469,7 +469,9 @@ void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
                                          const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                                          bool& left_lane_occupy,
                                          bool& right_lane_occupy,
-                                         pnc::SafetyOutput* const safety) {
+                                         pnc::SafetyOutput* const safety,
+                                         bool& left_lane_obj,
+                                         bool& right_lane_obj) {
   left_lane_occupy = false;
   right_lane_occupy = false;
   if (!config_.kaes_neighbor_lane_occ_enable()) return;
@@ -574,19 +576,19 @@ void ObjectsExtractor::CheckNeighbor_occ(const HostContext& host,
     }
   }
 
-  if (left_lane_occ_cnt > 0) {
+  if (left_lane_occ_cnt > 0 || left_lane_obj) {
     left_lane_occupy = true;
     if (FLAGS_aes_neighbor_occ_debug_mode){
       safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OBS_SAFETY_FAILED);
     }
   }
-  if (right_lane_occ_cnt > 0) {
+  if (right_lane_occ_cnt > 0 || right_lane_obj) {
     right_lane_occupy = true;
     if (FLAGS_aes_neighbor_occ_debug_mode){
       safety->set_error_code(pnc::SafetyOutput::CHECK_LON_OCC_SAFETY_FAILED);
     }
   }
-  if (right_lane_occ_cnt > 0 && left_lane_occ_cnt > 0) {
+  if ((right_lane_occ_cnt > 0 || right_lane_obj) && (left_lane_occ_cnt > 0 || left_lane_obj)) {
     if (FLAGS_aes_neighbor_occ_debug_mode){
       safety->set_error_code(pnc::SafetyOutput::CHECK_SLIPPERY_ROAD_ERROR);
     }

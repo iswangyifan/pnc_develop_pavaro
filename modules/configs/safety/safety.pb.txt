@@ -80,7 +80,7 @@ locp_overshoot_min_duration_ratio: 0.10
 enable_locp_occupancy_grid: true
 locp_grid_rear_range_m: -20.0
 locp_grid_forward_speed_factor: 2.5
-locp_grid_forward_min_m: 10.0
+locp_grid_forward_min_m: 20.0
 locp_grid_mid_point_speed_factor: 0.5
 enable_locp_lead_funnel: true
 locp_funnel_max_history_sec: 5.0
@@ -102,7 +102,7 @@ locp_evasion_threshold_ratio: 0.5
 locp_exit_active_confirm_cycles: 3
 locp_planner_collision_ttc_threshold_sec: 1.8
 locp_planner_collision_horizon_sec: 3.0
-
+locp_sharp_curve_radius_threshold: 150.0
 
 
 # ---------- EaesConfig ----------
@@ -168,13 +168,11 @@ kaes_p_psi: 0.48
 kaes_d_psi: 0.8
 kaes_dot_tf: 0.05
 kaes_enable_ff: false
-kaes_enable_max_steer_angle: true
-kaes_max_steer_angle_deg: 150.0
 kaes_steering_ratio: 24.85
 kaes_max_desired_yaw_rate_rps: 0.6
 kaes_max_steer_rate_dps: 400.0
 kaes_max_lateral_accel_mps2: 3.0
-kaes_speed_steer_limit_x: [0.0, 30.0, 60.0, 90.0, 120.0, 150.0]
-kaes_speed_steer_limit_y: [250.0, 180.0, 120.0, 80.0, 60.0, 50.0]
-kaes_speed_steer_limit_size: 6
+kaes_speed_steer_limit_x: [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0, 105.0, 120.0, 135.0, 150.0]
+kaes_speed_steer_limit_y: [350.0, 350.0, 350.0, 185.0, 105.0, 70.0, 45.0, 35.0, 25.0, 20.0, 15.0]
+kaes_speed_steer_limit_size: 11
 kaes_output_filter_tau_s: 0.05

@@ -98,6 +98,14 @@ class EaesController {
   // before being reset, to avoid flickering due to transient perception loss.
   uint8_t lane_line_invalid_cnt_[6] = {0};
   AES_LineElement_T lane_line_backup_[6];
+
+  // fusion0 perception debug: once matched, keep tracking by perception id.
+  // y_disp = perc.y + (fusion0.PosnY - perc.y); offset latched if fusion0 drops.
+  int fusion0_tracked_perc_id_ = -1;
+  bool fusion0_x_offset_valid_ = false;
+  bool fusion0_y_offset_valid_ = false;
+  float fusion0_x_offset_ = 0.0f;
+  float fusion0_y_offset_ = 0.0f;
 };
 
 }  // namespace safety

@@ -74,6 +74,22 @@ void ControlConversion(const control_msgs::msg::Control& msg,
       proto->set_error_code(ErrorCode::OK);
       break;
   }
+
+  // 重量学习状态
+  switch (msg.weight_learn_status()) {
+    case control_msgs::msg::Control::LEARNING:
+      proto->set_weight_learn_status(control::ControlCommand::LEARNING);
+      break;
+    case control_msgs::msg::Control::COMPLETE_LEARN:
+      proto->set_weight_learn_status(control::ControlCommand::COMPLETE_LEARN);
+      break;
+    case control_msgs::msg::Control::FAILED:
+      proto->set_weight_learn_status(control::ControlCommand::FAILED);
+      break;
+    default:
+      proto->set_weight_learn_status(control::ControlCommand::WEIGHT_LEARN_NULL);
+      break;
+  }
 }
 
 // proto 2 msg
@@ -392,6 +408,22 @@ void ControlConversion(const control::ControlCommand& proto,
       msg->set_error_code(0);
       break;
   }
+
+  // 重量学习状态
+  switch (proto.weight_learn_status()) {
+    case control::ControlCommand::LEARNING:
+      msg->set_weight_learn_status(control_msgs::msg::Control::LEARNING);
+      break;
+    case control::ControlCommand::COMPLETE_LEARN:
+      msg->set_weight_learn_status(control_msgs::msg::Control::COMPLETE_LEARN);
+      break;
+    case control::ControlCommand::FAILED:
+      msg->set_weight_learn_status(control_msgs::msg::Control::FAILED);
+      break;
+    default:
+      msg->set_weight_learn_status(control_msgs::msg::Control::WEIGHT_LEARN_NULL);
+      break;
+  }
 }
 
 void ControlConversion(const std::shared_ptr<control_msgs::msg::Control>& msg_ptr,
@@ -459,6 +491,26 @@ void ControlConversion(const std::shared_ptr<control_msgs::msg::Control>& msg_pt
       proto->set_error_code(ErrorCode::OK);
       break;
   }
+
+  // 重量学习状态
+  switch (msg_ptr->weight_learn_status()) {
+    case control_msgs::msg::Control::LEARNING:
+      proto->set_weight_learn_status(control::ControlCommand::LEARNING);
+      break;
+    case control_msgs::msg::Control::COMPLETE_LEARN:
+      proto->set_weight_learn_status(control::ControlCommand::COMPLETE_LEARN);
+      break;
+    case control_msgs::msg::Control::FAILED:
+      proto->set_weight_learn_status(control::ControlCommand::FAILED);
+      break;
+    default:
+      proto->set_weight_learn_status(control::ControlCommand::WEIGHT_LEARN_NULL);
+      break;
+  }
+
+  // AES: 从 control debug 取方向盘零偏
+  proto->mutable_debug()->mutable_lateral_debug()->set_steering_offset(
+      msg_ptr->debug().lateral_debug().steering_offset());
 }
 
 }  // namespace pnc
