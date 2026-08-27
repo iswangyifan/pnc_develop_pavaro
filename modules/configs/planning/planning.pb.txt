@@ -426,7 +426,7 @@ default_task_config: {
 default_task_config: {
   task_type: EUDM
   eudm_config {
-    enabled: true
+    enabled: false
     dcp_tree_config {
       action_duration: 2.0
       tree_height: 4
@@ -481,7 +481,7 @@ default_task_config: {
 default_task_config: {
   task_type: TRAJECTORY_OPTIMIZER
   trajectory_optimizer_config {
-    enabled: true
+    enabled: false
     test: 1.0
   }
 }
@@ -489,7 +489,7 @@ default_task_config: {
 default_task_config: {
   task_type: MULTI_CANDI_TRAJ_OPTIMIZER
   multi_candi_traj_optimizer_config {
-    enabled: true
+    enabled: false
     time_step: 0.1
     horizon: 60
     trajectory_weights {
