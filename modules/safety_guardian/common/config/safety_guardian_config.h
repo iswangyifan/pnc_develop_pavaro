@@ -184,7 +184,7 @@ struct PredictionObstacleCollisionConfig {
   double warning_ttc_sec = 4.0;
   double imminent_ttc_sec = 2.0;
   double critical_ttc_sec = 1.0;
-  double future_trajectory_horizon_sec = 5.0;
+  double future_trajectory_horizon_sec = 4.0;
   double time_step_sec = 0.1;
   double min_future_trajectory_probability = 0.05;
   double imminent_decelerate_mps2 = -3.0;

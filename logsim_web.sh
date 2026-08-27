@@ -26,6 +26,7 @@
 #   -safe           启用 safety + safety_monitor 模块
 #   -guardian       启用 safety_guardian 模块
 #   -d              打开 planning debug 数据发布（simulator.conf）
+#   --loop <true|false>  是否循环播放（临时改 looping，退出后还原）
 #   --slave         按「从板」角色运行（DAG board_role=BOARD_ROLE_SLAVE，IsSlave() 返回 true）
 #                   回放从板 bag 时必须加，否则 /slave 前缀的话题订阅不上；不加即为主板
 #   --gdb           使用 gdb 启动 pavaro（排查崩溃，进入 gdb 后输入 run 开始运行）
@@ -96,6 +97,8 @@ STOP_NGINX_ON_EXIT=0
 NGINX_STARTED_BY_US=0
 MW_REDEPLOYED=0            # 本次是否重新解压了 middleware.tar.gz（nginx.conf 可能变→需 reload）
 USE_GDB=0                  # 是否使用 gdb 启动 pavaro
+MODIFY_LOOPING=0           # --loop：临时改 looping
+LOOPING_VALUE=""
 
 # ========== 通用清理函数（复用 logsim.sh 的思路） ==========
 # 反复起停后残留的 FastDDS 共享内存段会导致下一轮话题重复 / 数据错乱，进程退出后清理。
@@ -191,10 +194,16 @@ while [ $# -gt 0 ]; do
             [ -z "$2" ] && { echo "错误：--ws-port 需要指定端口"; exit 1; }
             WS_PORT="$2"; shift 2 ;;
         --gdb) USE_GDB=1; shift 1 ;;
+        --loop)
+            [ -z "$2" ] && { echo "错误：--loop 需要指定 true 或 false"; exit 1; }
+            case "$2" in
+                true|false) MODIFY_LOOPING=1; LOOPING_VALUE="$2"; shift 2 ;;
+                *) echo "错误：--loop 只能是 true 或 false"; exit 1 ;;
+            esac ;;
         -h|--help) usage ;;
         *)
             echo "未知选项: $1"
-            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--slave] [--gdb] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--loop true|false] [--slave] [--gdb] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
             exit 1 ;;
     esac
 done
@@ -437,6 +446,18 @@ if [ -n "$JUMP_FROM_START" ]; then
         echo "已设置 jump_from_start 为: $JUMP_FROM_START"; CONFIG_MODIFIED=1
     else
         echo "警告: 可能未成功替换 jump_from_start，请检查配置文件格式"
+    fi
+fi
+
+# ---------- 3b. --loop：修改 looping ----------
+if [ $MODIFY_LOOPING -eq 1 ]; then
+    [ -f "$CONFIG_FILE" ] || { echo "错误: 配置文件 $CONFIG_FILE 不存在"; exit 1; }
+    [ -f "$BACKUP_CONFIG" ] || { cp "$CONFIG_FILE" "$BACKUP_CONFIG"; echo "已备份配置文件至 $BACKUP_CONFIG"; }
+    sed -i -E "s/^([[:space:]]*looping[[:space:]]*:).*/\1 $LOOPING_VALUE/" "$CONFIG_FILE"
+    if grep -qE "looping[[:space:]]*:[[:space:]]*$LOOPING_VALUE" "$CONFIG_FILE"; then
+        echo "已设置 looping 为: $LOOPING_VALUE"; CONFIG_MODIFIED=1
+    else
+        echo "警告: 可能未成功替换 looping，请检查配置文件格式"
     fi
 fi
 
