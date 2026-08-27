@@ -34,7 +34,8 @@ class ObjectsExtractor {
   void CheckNeighbor_occ(const HostContext& host,
                          const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                          bool& left_lane_occupy, bool& right_lane_occupy,
-                         pnc::SafetyOutput* const safety);
+                         pnc::SafetyOutput* const safety,
+                         bool& left_lane_obj, bool& right_lane_obj);
 
  private:
 

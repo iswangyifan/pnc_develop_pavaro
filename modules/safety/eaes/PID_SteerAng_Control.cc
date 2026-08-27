@@ -29,9 +29,11 @@ void PIDSteerControl::Reset() {
 }
 
 float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
-    const HostContext& host, float lat_error_m,
-    float heading_err_rad, float desired_lat_rate_mps,
+    const HostContext& host, float lat_error_m, float heading_err_rad,
+    float ego_heading_rad, bool lat_clamped, float desired_lat_rate_mps,
     float desired_curvature, float task_period_s, float steering_offset_deg) {
+  (void)plan;
+  (void)ego_heading_rad;
   (void)desired_lat_rate_mps;
   float v = std::max(host.speed_mps, static_cast<float>(config_.kaes_min_vehicle_speed_mps()));
 
@@ -50,12 +52,9 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
       PID_kaes_p_y = PID_kaes_p_y * 1.66f;
       PID_kaes_p_h = PID_kaes_p_h * 1.0f;
     }
-    // if (plan.left_can_avoid && (plan.chosen_direction == 1 || plan.chosen_direction == 3)) {
-    //   PID_kaes_p_y = PID_kaes_p_y * 0.8f;
-      if (lat_error_m == 0.0f) PID_kaes_p_h = 2.0f;
-    // }
+      if (lat_clamped) PID_kaes_p_h = 2.0f;
   }
-  AINFO << "eAES PID: PID_kaes_p_y=" << PID_kaes_p_y
+  AINFO << "eAES MotionControl: KPID: PID_kaes_p_y=" << PID_kaes_p_y
         << " , PID_kaes_p_h=" << PID_kaes_p_h
         << " , vehicle_mass=" << vehicle_mass;
   float heading_correction = PID_kaes_p_y * lat_error_m;
@@ -116,7 +115,8 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
   float angle_SpeedBased_limited =
       ApplySpeedBasedLimit(raw_steer_angle, host.speed_mps);
   float angle_SteerRate_limited =
-      ApplySteerRateLimit(angle_SpeedBased_limited, host, task_period_s);
+      ApplySteerRateLimit(angle_SpeedBased_limited, host, task_period_s,
+                          steering_offset_deg);
   float angle_LateralAccel_limited = 
       ApplyLateralAccelLimit(angle_SteerRate_limited, host.speed_mps, host.wheelbase_m);
   last_steer_angle_deg_ = angle_LateralAccel_limited;
@@ -128,27 +128,30 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
     math_utils_.LowPassFilter(angle_LateralAccel_limited, last_filtered_angle_deg_,
                               static_cast<float>(config_.kaes_output_filter_tau_s()), task_period_s);
   }
-  float limited_angle = last_filtered_angle_deg_;
-  if (config_.kaes_enable_max_steer_angle()){
-  limited_angle = 
-      std::max(-static_cast<float>(config_.kaes_max_steer_angle_deg()),
-      std::min(last_filtered_angle_deg_, static_cast<float>(config_.kaes_max_steer_angle_deg())));
-  }
+  float limited_angle =
+      ApplySpeedBasedLimit(last_filtered_angle_deg_, host.speed_mps);
+  // 先加零偏，再按速度限一次，避免实发角超出速度转角表
+  const float limited_angle_with_offset =
+      ApplySpeedBasedLimit(limited_angle + steering_offset_deg, host.speed_mps);
   AINFO << "eAES MotionControl: PID Constrained: raw=" << raw_steer_angle
         << ", SpeedBased_limited=" << angle_SpeedBased_limited
         << ", SteerRate_limited=" << angle_SteerRate_limited
         << ", LateralAccel_limited=" << angle_LateralAccel_limited
-        << ", filtered_angle=" << last_filtered_angle_deg_;
-  AINFO << "control: steering_offset_deg= " << steering_offset_deg;
+        << ", filtered_angle=" << last_filtered_angle_deg_
+        << ", limited_angle=" << limited_angle
+        << ", steering_offset_deg=" << steering_offset_deg
+        << ", limited_angle_with_offset=" << limited_angle_with_offset;
 
-  return limited_angle;
+  return limited_angle_with_offset;
 }
 
 float PIDSteerControl::ApplySteerRateLimit(float desired_angle,
                                            const HostContext& host,
-                                           float dt_s) {
+                                           float dt_s,
+                                           float steering_offset_deg) {
   if (!has_last_steer_angle_) {
-    last_steer_angle_deg_ = host.steer_angle_deg;
+    // host 为 raw，内部限速用几何角（与 desired / 出口加 offset 前一致）
+    last_steer_angle_deg_ = host.steer_angle_deg - steering_offset_deg;
     has_last_steer_angle_ = true;
   }
   if (dt_s <= 1e-6f) return desired_angle;
@@ -163,7 +166,7 @@ float PIDSteerControl::ApplySteerRateLimit(float desired_angle,
   //   } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
   //     max_steer_rate = std::min(max_steer_rate, 380.0f);
   //   } 
-  //   AINFO << "eAES PID: max_steer_rate=" << max_steer_rate;
+  //   AINFO << "eAES MotionControl: KPID: max_steer_rate=" << max_steer_rate;
   // }
   float max_delta = max_steer_rate * dt_s;
   float delta = desired_angle - last_steer_angle_deg_;
@@ -211,7 +214,7 @@ float PIDSteerControl::ApplyLateralAccelLimit(float desired_angle,
   //   } else if (vehicle_mass > 15000.0f) { // 15t~25t 轻载
   //     max_lat_accel = std::min(max_lat_accel, 3.0f);
   //   } 
-  //   AINFO << "eAES PID: vehicle_mass=" << vehicle_mass
+  //   AINFO << "eAES MotionControl: KPID: vehicle_mass=" << vehicle_mass
   //          << " , max_lat_accel=" << max_lat_accel;
   // }
 

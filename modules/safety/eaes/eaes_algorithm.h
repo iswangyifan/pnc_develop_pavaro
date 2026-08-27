@@ -142,7 +142,8 @@ class EaesAlgorithm {
   float HostCurvatureCalculator(const HostContext& host, 
                                 bool left_enable, bool right_enable, 
                                 bool left_inner_enable, bool right_inner_enable, 
-                                float wheelbase, float steer_ratio, float task_period_s);
+                                float wheelbase, float steer_ratio, float task_period_s,
+                                float steering_offset_deg);
 
   float CalculateMotionCurvature(float speed, float yaw_rate);
 

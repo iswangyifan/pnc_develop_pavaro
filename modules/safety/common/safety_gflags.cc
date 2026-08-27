@@ -39,5 +39,8 @@ DEFINE_bool(aes_neighbor_occ_debug_mode, false,
             "enable aes neighbor occ debug mode");
 DEFINE_bool(aes_trigger_debug_mode, false,
             "enable aes trigger debug mode");
+DEFINE_bool(aes_fusion0_perception_debug_mode, false,
+            "fill SafetyControlDebug reserved_1~5 with fusion[0] matched "
+            "prediction perception_obstacle x/y/length/width/heading");
 }  // namespace safety
 }  // namespace deepway

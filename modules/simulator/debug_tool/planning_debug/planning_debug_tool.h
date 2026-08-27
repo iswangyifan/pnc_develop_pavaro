@@ -305,6 +305,9 @@ class DebugTool : public apollo::os::computing::Component<> {
   void SafetyMonitorInfoCallback(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
   void PublishSafetyControlOverlayText();
   void PublishSafetyMonitorOverlayText();
+  // Draw AES fusion[0] box from safety_control_debug.reserved_1~5
+  // (x, y, length, width, heading).
+  void PublishSafetyFusion0BoxMarker();
   //void OccInfoCallback(
   //    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
   //void PublishOccPointClouds();
@@ -401,8 +404,9 @@ class DebugTool : public apollo::os::computing::Component<> {
       safety_control_overlay_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<rviz_overlay_msgs::msg::OverlayText>>
       safety_monitor_overlay_pub_;
+  std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>>
+      safety_fusion0_box_marker_pub_;
   std::shared_ptr<apollo::os::computing::Publisher<visualization_msgs::msg::MarkerArray>> occ_marker_pub_;
-
 
   std::unique_ptr<control_msgs::msg::Control> control_command_ = nullptr;
   std::unique_ptr<safety_msgs::msg::SafetyOutput> safety_command_ = nullptr;

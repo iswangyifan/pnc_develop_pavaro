@@ -507,6 +507,10 @@ void ControlConversion(const std::shared_ptr<control_msgs::msg::Control>& msg_pt
       proto->set_weight_learn_status(control::ControlCommand::WEIGHT_LEARN_NULL);
       break;
   }
+
+  // AES: 从 control debug 取方向盘零偏
+  proto->mutable_debug()->mutable_lateral_debug()->set_steering_offset(
+      msg_ptr->debug().lateral_debug().steering_offset());
 }
 
 }  // namespace pnc
