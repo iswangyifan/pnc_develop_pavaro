@@ -151,6 +151,8 @@ class LatController : public Task {
 
   std::vector<Eigen::VectorXd> reference_state_vec_;
   std::vector<Eigen::VectorXd> reference_control_vec_;
+  // zjc@20260825 Inter-frame smoothing cache for delta_r sequence
+  std::vector<Eigen::VectorXd> prev_reference_state_vec_;
 
   std::vector<Eigen::VectorXd> reference_state_vec_xy_;
   std::vector<Eigen::VectorXd> reference_control_vec_xy_;
