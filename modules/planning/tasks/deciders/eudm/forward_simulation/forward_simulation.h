@@ -147,6 +147,8 @@ class ForwardSimulation {
   void LimitLateralControl(double dt, double velocity, double last_steer_angle,
                            double* const steer_angle);
 
+  double SteerAngleRateLimit(double velocity, double steer_ratio) const;
+
   const std::shared_ptr<ReferenceLineInfo> GetTargetRefLine(
       const DcpAction& action, Frame* const frame);
 

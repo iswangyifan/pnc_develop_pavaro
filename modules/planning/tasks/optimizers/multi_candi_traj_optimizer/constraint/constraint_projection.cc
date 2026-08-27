@@ -229,8 +229,8 @@ bool ConstraintProjection::ComputeLateralBounds(
     from_lane_line = lane_info->reference_line().GetRoadWidth(
         proj_sl.s(), &left_width, &right_width);
     if (from_lane_line) {
-      left_width -= proj_sl.l();
-      right_width += proj_sl.l();
+      left_width = std::max(0.0, left_width - proj_sl.l());
+      right_width = std::max(0.0, right_width + proj_sl.l());
     }
   }
   if (!from_lane_line) {
@@ -617,6 +617,10 @@ void ConstraintProjection::AppendRoadHalfPlanes(
       const double mid = 0.5 * (max_l + min_l);
       min_l = max_l = mid;
     }
+    const double ref_l = n.dot(p_ref - o);
+    min_l = std::min(min_l, ref_l - kRoadBoundsLimitBuffer);
+    max_l = std::max(max_l, ref_l + kRoadBoundsLimitBuffer);
+
     // 路沿同样要过可达性：自车已压线时照搬边界，x 追不上。路沿不参与退让。
     const HalfPlane lower =
         ReachableHalfPlane(n, n.dot(o) + min_l, p_ref, i, kLatAccelLimit);

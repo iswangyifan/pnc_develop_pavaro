@@ -28,6 +28,12 @@
 namespace deepway {
 namespace planning{
 
+// 方向盘转速上限随车速变化：低速放开，高速维持 truck_config 里的 200 deg/s。
+// 表内线性插值，表外取端点值。
+constexpr double kSteerRateSpeed[] = {2.0, 5.0, 10.0, 15.0};          // m/s
+constexpr double kSteerRateAtWheel[] = {900.0, 600.0, 300.0, 200.0};  // deg/s
+constexpr int kSteerRateSize = 4;
+
 thread_local std::unordered_map<std::string, std::vector<ForwardSimulation::ObstacleInfo>>
     ForwardSimulation::obstacle_groups_;
 thread_local std::vector<pnc::PathPoint> ForwardSimulation::shifted_path_;
@@ -1493,6 +1499,26 @@ void ForwardSimulation::LimitLongitudinalControl(double dt, double velocity,
   *desired_acc = pnc::Clamp(*desired_acc, min_acc, max_acc);
 }
 
+double ForwardSimulation::SteerAngleRateLimit(double velocity,
+                                              double steer_ratio) const {
+  const double v = std::fabs(velocity);
+  double at_wheel = kSteerRateAtWheel[kSteerRateSize - 1];
+  if (v <= kSteerRateSpeed[0]) {
+    at_wheel = kSteerRateAtWheel[0];
+  } else {
+    for (int i = 1; i < kSteerRateSize; ++i) {
+      if (v <= kSteerRateSpeed[i]) {
+        const double ratio = (v - kSteerRateSpeed[i - 1]) /
+                             (kSteerRateSpeed[i] - kSteerRateSpeed[i - 1]);
+        at_wheel = kSteerRateAtWheel[i - 1] +
+                   ratio * (kSteerRateAtWheel[i] - kSteerRateAtWheel[i - 1]);
+        break;
+      }
+    }
+  }
+  return at_wheel / steer_ratio / 180.0 * M_PI;
+}
+
 void ForwardSimulation::LimitLateralControl(double dt, double velocity,
                                             double last_steer_angle,
                                             double* const steer_angle) {
@@ -1505,9 +1531,8 @@ void ForwardSimulation::LimitLateralControl(double dt, double velocity,
       pnc::TruckConfigProvider::GetConfig().tractor_config();
   const double steer_angle_limit =
       truck_param.max_steer_angle() / truck_param.steer_ratio() / 180.0 * M_PI;
-  const double steer_angle_rate_limit = truck_param.max_steer_angle_rate() /
-                                        truck_param.steer_ratio() / 180.0 *
-                                        M_PI;
+  const double steer_angle_rate_limit =
+      SteerAngleRateLimit(velocity, truck_param.steer_ratio());
 
   double desired_lat_acc =
       std::pow(velocity, 2) * std::tan(*steer_angle) / wheel_base_;
