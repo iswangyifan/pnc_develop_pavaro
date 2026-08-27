@@ -34,6 +34,7 @@ DECLARE_bool(locp_debug_mode);
 DECLARE_bool(aes_neighbor_obj_debug_mode);
 DECLARE_bool(aes_neighbor_occ_debug_mode);
 DECLARE_bool(aes_trigger_debug_mode);
+DECLARE_bool(aes_fusion0_perception_debug_mode);
 }  // namespace safety
 }  // namespace deepway
 

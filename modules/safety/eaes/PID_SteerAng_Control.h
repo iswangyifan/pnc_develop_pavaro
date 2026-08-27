@@ -23,14 +23,13 @@ class PIDSteerControl {
   void Reset();
 
   float ComputeWithConstraints(const PlanningOutput& plan,const HostContext& host, float lat_error_m,
-                               float heading_err_rad,
-                               float desired_lat_rate_mps,
-                               float desired_curvature, float task_period_s,
+                               float heading_err_rad, float ego_heading_rad, bool lat_clamped,
+                               float desired_lat_rate_mps, float desired_curvature, float task_period_s,
                                float steering_offset_deg);
 
  private:
   float ApplySteerRateLimit(float desired_angle, const HostContext& host,
-                            float dt_s);
+                            float dt_s, float steering_offset_deg);
   float ApplySpeedBasedLimit(float desired_angle, float speed_mps);
   float ApplyLateralAccelLimit(float desired_angle, float speed_mps,
                                float wheelbase);
