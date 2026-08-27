@@ -427,7 +427,54 @@ default_task_config: {
   task_type: EUDM
   eudm_config {
     enabled: true
-    test: 1.0
+    dcp_tree_config {
+      action_duration: 2.0
+      tree_height: 4
+    }
+    key_scenarios_config {
+      lon_min : 6
+      horizon : 2
+    }
+    forward_simulation_config {
+      sim_time_step: 0.2
+      lateral_range: 4.35
+      moderate_idm_params {
+        desired_velocity: 20.0
+        desired_time_headway: 1.5
+        max_acceleration: 0.8
+        comfortable_deceleration: 3.0
+        min_safe_distance: 8.0
+        acceleration_exponent: 4.0
+      }
+      aggressive_idm_params {
+        desired_velocity: 20.0
+        desired_time_headway: 1.0
+        max_acceleration: 1.0
+        comfortable_deceleration: 3.0
+        min_safe_distance: 5.0
+        acceleration_exponent: 4.0
+      }
+      conservative_idm_params {
+        desired_velocity: 20.0
+        desired_time_headway: 2.0
+        max_acceleration: 0.6
+        comfortable_deceleration: 3.0
+        min_safe_distance: 12.0
+        acceleration_exponent: 4.0
+      }
+      pp_params {
+        lookahead_dist_ratio: 1.5
+        min_lookahead_dist: 10.0
+      }
+      obst_idm_params {
+        desired_velocity: 25.0
+        desired_time_headway: 1.5
+        max_acceleration: 2.0
+        comfortable_deceleration: 3.0
+        min_safe_distance: 5.0
+        acceleration_exponent: 4.0
+      }
+    }
   }
 }
 
@@ -442,9 +489,9 @@ default_task_config: {
 default_task_config: {
   task_type: MULTI_CANDI_TRAJ_OPTIMIZER
   multi_candi_traj_optimizer_config {
-    enabled: false
+    enabled: true
     time_step: 0.1
-    horizon: 80
+    horizon: 60
     trajectory_weights {
       x: 0.1
       y: 0.1
@@ -461,7 +508,7 @@ default_task_config: {
     }
     evaluate_weights {
       safety: 2.0
-      progress: 20.0
+      progress: 10.0
       ref_vel: 0.6
       acc: 0.1
       steer: 10.0
@@ -469,11 +516,14 @@ default_task_config: {
       jerk_lat: 1.0
       consistency: 300.0
       reference_deviation: 300.0
-      traj_deviation: 20.0
+      traj_deviation: 80.0
       illegal_lane_change: 100.0
       lon_safe_distance_thres: 10.0
       lat_safe_distance_thres: 1.0
       discount_factor: 0.9
+      eudm_preference: 3.0
+      lateral_consistency: 30.0
+      platoon_follow: 40.0
     }
     admm_ilqr_solver_config {
       max_admm_iter: 20
@@ -486,9 +536,8 @@ default_task_config: {
       enable_warm_start: true
     }
     constraint_config {
-      lon_safety_margin: 3.0
+      lon_safety_margin: 2.0
       lat_safety_margin: 1.0
-      use_polygon_projection: true
     }
     idm_configs {
       acceleration_exponent: 4.0
@@ -498,7 +547,6 @@ default_task_config: {
       lookahead_dist_ratio: 1.0
       min_lookahead_dist: 5.0
     }
-    calculate_initial_traj_by_path_speed_data: true
   }
 }
 

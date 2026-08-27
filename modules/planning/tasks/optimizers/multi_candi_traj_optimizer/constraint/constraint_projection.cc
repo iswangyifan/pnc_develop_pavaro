@@ -10,22 +10,65 @@
 
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 namespace deepway {
 namespace planning {
+namespace {
+
+// 可达性上限用的加速度。
+constexpr double kLatAccelLimit = 2.0;  // m/s^2
+constexpr double kLonDecelLimit = 2.0;  // m/s^2
+
+// 车身到边界的最小硬间距，"过不过得去"的物理判据，不随速度变化。
+constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
+
+// 判"参考轨迹和这个障碍物到底冲不冲突"的死区
+constexpr double kConflictDeadBand = 0.05;  // m
+
+// 参考点离碰撞多边形多远之内才建墙。预筛半径由它反推，两者必须同源。
+constexpr double kConflictRange = 3.0;  // m
+
+// OCC 的安全余量。它静止且轮廓来自感知多边形，不需要跟车距离。
+constexpr double kLonSafetyMarginOcc = 1.0;  // m
+constexpr double kLatSafetyMarginOcc = 0.2;  // m
+
+// 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。建墙窗口本来就是按 X_ref
+// 开的，这个余量只多覆盖一段"优化解相对参考的漂移"，供 MaxPenetration 兜底。
+constexpr double kStepPruneDriftMargin = 5.0;  // m
+
+// 复用上一步碰撞多边形所允许的航向差。复用等于把多边形整体转了 δ，支撑值在部分
+// 方向上会缩小 R·δ，是双向误差、不保守。geo 多边形 R≈6.6m，δ=5e-4 对应 3.3mm，
+// 约为 kMaxBodyOverlap(2cm) 的 1/6；full 多边形 R≈8.8m，对应 4.4mm。
+constexpr double kPolyReuseHeadingTol = 5e-4;  // rad
+
+// 复用还要求障碍物位姿几乎不动。比的是平方范数，实际容差 3.2e-5 m，只有真正静止
+// 的目标（OCC、v=0 的跟踪目标）才会命中。
+constexpr double kPolyReusePoseEps = 1e-9;  // m^2
+
+// 车道线给障碍物让位所需的法向贴合度。再斜的墙语义是"跟在后面"，该减速。
+constexpr double kLaneYieldNormalDot = 0.9;
+
+// 自车压线起步时，把参考点收回车道内所需的时间。
+constexpr double kLaneReturnTime = 3.0;  // s
+
+// 选路沿基准车道线的门槛：允许超出车道边线的量，以及往前必须还剩的长度。
+constexpr double kLaneRefLateralMargin = 0.5;    // m
+constexpr double kLaneRefMinRemainLength = 30.0; // m
+
+}  // namespace
 
 void ConstraintProjection::Init(
     const std::shared_ptr<PlanningInternal>& internal,
     const MultiCandiTrajOptimizerConfig& config) {
-  internal_ = internal;
-  target_directions_.clear();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   config_ = config;
+  selector_.Init(internal, config);
   horizon_ = config_.horizon();
   dt_ = config_.time_step();
   
   double acc_min = FLAGS_longitudinal_acceleration_lower_bound - 0.5;
-  double acc_max = pnc::TruckStateProvider::GetMaxAcceleration() + 0.5;;
+  double acc_max = pnc::TruckStateProvider::GetMaxAcceleration() + 0.5;
   ADEBUG << "ConstraintProjection Init: acc_min=" << acc_min
          << ", acc_max=" << acc_max;
   double steer_ratio = truck_config_.tractor_config().steer_ratio();
@@ -40,6 +83,15 @@ void ConstraintProjection::Init(
   u_max_ << acc_max, steer_limit;
 }
 
+void ConstraintProjection::ClampControls(std::vector<Control>* const U) const {
+  if (U == nullptr) {
+    return;
+  }
+  for (auto& u : *U) {
+    u = u.cwiseMax(u_min_).cwiseMin(u_max_);
+  }
+}
+
 bool ConstraintProjection::ProjectControl(const std::vector<Control>& U_traj,
                                           AdmmData* const admm_data) {
   if (admm_data == nullptr || admm_data->sigma <= 0) {
@@ -51,70 +103,18 @@ bool ConstraintProjection::ProjectControl(const std::vector<Control>& U_traj,
   admm_data->z_u.resize(horizon_);
   double sigma = admm_data->sigma;
 
-  // Per-dimension clipping counters & residuals for diagnostics.
-  // int acc_hit_max = 0, acc_hit_min = 0;
-  // int steer_hit_max = 0, steer_hit_min = 0;
-  // double res_acc = 0.0, res_steer = 0.0;
-  // int worst_acc_idx = -1, worst_steer_idx = -1;
-  // double worst_acc_violation = 0.0, worst_steer_violation = 0.0;
-
   for (int i = 0; i < horizon_; ++i) {
     Control u_target = U_traj[i] + admm_data->lambda_u[i] / sigma;
     Control z_u = u_target.cwiseMax(u_min_).cwiseMin(u_max_);
     admm_data->z_u[i] = z_u;
-
-    // Diagnostics: detect which dimension is bound-active at this step.
-    // const double acc_diff = U_traj[i](0) - z_u(0);     // acc residual at i
-    // const double steer_diff = U_traj[i](1) - z_u(1);   // steer residual at i
-    // res_acc += std::abs(acc_diff);
-    // res_steer += std::abs(steer_diff);
-
-    // if (u_target(0) > u_max_(0)) ++acc_hit_max;
-    // else if (u_target(0) < u_min_(0)) ++acc_hit_min;
-    // if (u_target(1) > u_max_(1)) ++steer_hit_max;
-    // else if (u_target(1) < u_min_(1)) ++steer_hit_min;
-
-    // if (std::abs(acc_diff) > std::abs(worst_acc_violation)) {
-    //   worst_acc_violation = acc_diff;
-    //   worst_acc_idx = i;
-    // }
-    // if (std::abs(steer_diff) > std::abs(worst_steer_violation)) {
-    //   worst_steer_violation = steer_diff;
-    //   worst_steer_idx = i;
-    // }
-
-    // // Per-step detail only when this step is actively clipped on any dim.
-    // const bool clipped_acc = (u_target(0) > u_max_(0)) || (u_target(0) < u_min_(0));
-    // const bool clipped_steer = (u_target(1) > u_max_(1)) || (u_target(1) < u_min_(1));
-    // if (clipped_acc || clipped_steer) {
-    //   ADEBUG << "ProjectControl step " << i
-    //          << ": U=(" << U_traj[i](0) << "," << U_traj[i](1) << ")"
-    //          << ", lambda_u=(" << admm_data->lambda_u[i](0) << ","
-    //          << admm_data->lambda_u[i](1) << ")"
-    //          << ", u_target=(" << u_target(0) << "," << u_target(1) << ")"
-    //          << ", z_u=(" << z_u(0) << "," << z_u(1) << ")"
-    //          << ", clipped_acc=" << clipped_acc
-    //          << ", clipped_steer=" << clipped_steer;
-    // }
   }
-
-  // ADEBUG << "ProjectControl summary: horizon=" << horizon_
-  //        << ", bounds acc=[" << u_min_(0) << "," << u_max_(0) << "]"
-  //        << ", steer=[" << u_min_(1) << "," << u_max_(1) << "]"
-  //        << ", acc_clip(min/max)=" << acc_hit_min << "/" << acc_hit_max
-  //        << ", steer_clip(min/max)=" << steer_hit_min << "/" << steer_hit_max
-  //        << ", res_acc=" << res_acc << ", res_steer=" << res_steer
-  //        << ", worst_acc@" << worst_acc_idx << "=" << worst_acc_violation
-  //        << ", worst_steer@" << worst_steer_idx << "=" << worst_steer_violation;
 
   return true;
 }
 
-bool ConstraintProjection::ProjectState(
-    Frame* const frame,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    const std::vector<State>& X_traj, const std::vector<State>& X_ref,
-    AdmmData* const admm_data) {
+bool ConstraintProjection::ProjectState(const std::vector<State>& X_traj,
+                                        const std::vector<State>& X_ref,
+                                        AdmmData* const admm_data) {
   if (X_traj.size() != horizon_ + 1 || X_ref.size() != horizon_ + 1) {
     return false;
   }
@@ -123,662 +123,150 @@ bool ConstraintProjection::ProjectState(
     return false;
   }
 
-  // Start with augmented target state
   admm_data->z_x.resize(horizon_ + 1);
-  std::vector<Position> XY_targets(horizon_ + 1);
-  // k=0: X[0] is the fixed initial state (boundary condition), it never changes.
-  // z_x[0] must equal X[0] to prevent lambda_x[0] from accumulating divergently.
+  // X[0] 是固定初始状态，z_x[0] 必须等于它，否则 lambda_x[0] 会累积发散。
   admm_data->z_x[0] = X_traj[0];
-  XY_targets[0] = X_traj[0].head<2>();
   for (int i = 1; i <= horizon_; ++i) {
-    State x_target = X_traj[i] + admm_data->lambda_x[i] / admm_data->sigma;
-    XY_targets[i] = x_target.head<2>();
-    admm_data->z_x[i] = x_target;
+    admm_data->z_x[i] = X_traj[i] + admm_data->lambda_x[i] / admm_data->sigma;
   }
 
-  // 1. Project out of obstacles (Collision Avoidance) - only affects x,y
-  if (!obstacle_ellipses_.empty()) {
-    ProjectObstacles(reference_line_info, X_ref, XY_targets, admm_data);
-  }
-
-  // 2. Project onto road boundaries (Hard constraint) - only affects x,y
-  ProjectRoadBound(frame, reference_line_info, admm_data);
-
-  // 3. Project theta and velocity constraints
+  // xy：障碍物与路沿的半平面一起解交集。
+  ProjectXyHalfPlanes(admm_data);
   ProjectThetaAndVelocity(X_ref, admm_data);
 
   return true;
 }
 
-void ConstraintProjection::ProjectRoadBound(
+void ConstraintProjection::ProjectXyHalfPlanes(AdmmData* const admm_data) {
+  infeasible_steps_ = 0;
+  worst_infeasibility_ = 0.0;
+  if (static_cast<int>(step_half_planes_.size()) != horizon_ + 1) {
+    return;
+  }
+  // 半平面数量典型 2~4 条（路沿两条 + 障碍物），角度分散，几轮循环投影就够。
+  constexpr int kMaxSweeps = 8;
+  constexpr double kFeasTol = 1e-3;
+  for (int i = 1; i <= horizon_; ++i) {
+    if (step_half_planes_[i].empty()) {
+      continue;
+    }
+    Position p = admm_data->z_x[i].head<2>();
+    const double residual =
+        ProjectOntoHalfPlanes(step_half_planes_[i], kMaxSweeps, &p);
+    admm_data->z_x[i](0) = p(0);
+    admm_data->z_x[i](1) = p(1);
+    if (residual > kFeasTol) {
+      ++infeasible_steps_;
+      worst_infeasibility_ = std::max(worst_infeasibility_, residual);
+    }
+  }
+}
+
+std::shared_ptr<ReferenceLineInfo>
+ConstraintProjection::FindLaneCenterReferenceLine(
+    Frame* const frame, const pnc::Vec2d& xy_point) const {
+  auto cur_info = frame->GetCurrentReferenceLineInfo();
+  std::shared_ptr<ReferenceLineInfo> nearest = nullptr;
+  double min_abs_l = std::numeric_limits<double>::infinity();
+  for (const auto& info : frame->GetReferenceLineInfos()) {
+    if (info == nullptr ||
+        info->reference_line().platoon_property().type !=
+            PlatooningRefLineProperty::Type::LANE_CENTER_LINE) {
+      continue;
+    }
+    const auto& line = info->reference_line();
+    pnc::SLPoint sl;
+    double lane_left = 0.0;
+    double lane_right = 0.0;
+    if (!line.XYToSL(xy_point, &sl) ||
+        !line.GetLaneWidth(sl.s(), &lane_left, &lane_right)) {
+      continue;
+    }
+    if (sl.l() > lane_left + kLaneRefLateralMargin ||
+        sl.l() < -lane_right - kLaneRefLateralMargin) {
+      continue;
+    }
+    if (line.length() - sl.s() < kLaneRefMinRemainLength) {
+      continue;
+    }
+    if (info == cur_info) {
+      return info;
+    }
+    if (std::fabs(sl.l()) < min_abs_l) {
+      min_abs_l = std::fabs(sl.l());
+      nearest = info;
+    }
+  }
+  return nearest;
+}
+
+bool ConstraintProjection::ComputeLateralBounds(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    AdmmData* const admm_data) {
-  if (reference_line_info == nullptr || admm_data == nullptr) {
-    return;
+    const pnc::Vec2d& xy_point, const int step,
+    LateralBounds* const bounds) const {
+  if (frame == nullptr || reference_line_info == nullptr || bounds == nullptr) {
+    return false;
   }
   const auto& reference_line = reference_line_info->reference_line();
-  double half_width = truck_config_.tractor_config().width() * 0.5;
+  // 所有横向量都以查询点在本参考线上的投影点为原点。
+  const pnc::PathPoint proj =
+      reference_line.GetReferencePoint(xy_point.x(), xy_point.y());
+  const pnc::Vec2d proj_xy(proj.x(), proj.y());
+  const auto lane_info = FindLaneCenterReferenceLine(frame, proj_xy);
 
-  auto lead_ref_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-  std::shared_ptr<ReferenceLineInfo> cur_reference_line_info = nullptr;
-  bool using_lead_ref_line = false;
-  if (lead_ref_line_info != nullptr &&
-      reference_line_info->path_id() == lead_ref_line_info->path_id()) {
-    using_lead_ref_line = true;
-    cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
-  }
+  pnc::SLPoint proj_sl;
+  const bool has_lane =
+      lane_info != nullptr &&
+      lane_info->reference_line().XYToSL(proj_xy, &proj_sl);
 
-
-  for (int i = 0; i <= horizon_; ++i) {
-    pnc::Vec2d xy_point(admm_data->z_x[i](0), admm_data->z_x[i](1));
-    pnc::SLPoint sl_point;
-    if (!reference_line.XYToSL(xy_point, &sl_point)) {
-      continue;
-    }
-
-    double left_width = 0.0;
-    double right_width = 0.0;
-    if (!reference_line.GetRoadWidth(sl_point.s(), &left_width, &right_width)) {
-      continue;
-    }
-
-    if (using_lead_ref_line && cur_reference_line_info != nullptr) {
-      double cur_left_width = 0.0;
-      double cur_right_width = 0.0;
-      if (cur_reference_line_info->reference_line().GetRoadWidth(
-              sl_point.s(), &cur_left_width, &cur_right_width)) {
-        pnc::PathPoint projection_point =
-            reference_line_info->reference_line().GetReferencePoint(
-                xy_point.x(), xy_point.y());
-        pnc::Vec2d proj_xy(projection_point.x(), projection_point.y());
-        pnc::SLPoint proj_on_cur_sl;
-        if (cur_reference_line_info->reference_line().XYToSL(proj_xy,
-                                                             &proj_on_cur_sl)) {
-          double ref_line_offset_l = proj_on_cur_sl.l();
-          // ADEBUG << "ConstraintProjection: Step " << i
-          //        << ": ref_line_offset_l = " << ref_line_offset_l
-          //        << ", cur_left_width = " << cur_left_width
-          //        << ", cur_right_width = " << cur_right_width 
-          //        << ", lead_left_width = " << left_width
-          //        << ", lead_right_width = " << right_width;
-          left_width = std::max(cur_left_width - ref_line_offset_l, left_width);
-          right_width =
-              std::max(cur_right_width + ref_line_offset_l, right_width);
-        }
-      }
-    }
-    // ADEBUG << "Final left_width = " << left_width
-    //        << ", right_width = " << right_width;
-    left_width = std::max(left_width, 4.0);
-    right_width = std::max(right_width, 4.0);
-
-    constexpr double kRoadBoundsLimitBuffer = 0.2;
-    double max_l = left_width - half_width - kRoadBoundsLimitBuffer;
-    double min_l = -right_width + half_width + kRoadBoundsLimitBuffer;
-
-    if (max_l < min_l) {
-      double mid = (max_l + min_l) * 0.5;
-      max_l = mid;
-      min_l = mid;
-    }
-
-    double constrained_l = pnc::Clamp(sl_point.l(), min_l, max_l);
-
-    if (std::fabs(constrained_l - sl_point.l()) > 1e-4) {
-      // ADEBUG << "ConstraintProjection: i = :" << i << ", Projected L from "
-      //        << sl_point.l() << " to " << constrained_l << " at s "
-      //        << sl_point.s() << ", min_l " << min_l << ", max_l " << max_l
-      //        << ", xy_point:  " << xy_point.x() << ", " << xy_point.y();
-      pnc::SLPoint new_sl;
-      new_sl.set_s(sl_point.s());
-      new_sl.set_l(constrained_l);
-      pnc::Vec2d new_xy;
-      if (reference_line.SLToXY(new_sl, &new_xy)) {
-        admm_data->z_x[i](0) = new_xy.x();
-        admm_data->z_x[i](1) = new_xy.y();
-      }
+  // 本参考线就是车道中心线时直接读它的路宽，否则换算到最近的车道中心线上读。
+  double left_width = 0.0;
+  double right_width = 0.0;
+  bool from_lane_line = false;
+  if (has_lane && reference_line.platoon_property().type !=
+                      PlatooningRefLineProperty::Type::LANE_CENTER_LINE) {
+    from_lane_line = lane_info->reference_line().GetRoadWidth(
+        proj_sl.s(), &left_width, &right_width);
+    if (from_lane_line) {
+      left_width -= proj_sl.l();
+      right_width += proj_sl.l();
     }
   }
-}
-
-bool ConstraintProjection::ProjectObstacles(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
-    AdmmData* const admm_data) {
-  if (admm_data == nullptr || admm_data->z_x.size() != horizon_ + 1) {
-    AERROR << "Invalid admm_data in ProjectObstacles.";
-    return false;
-  }
-  if (config_.constraint_config().use_polygon_projection()) {
-    return ProjectObstaclesPolygon(reference_line_info, X_ref, X_targets,
-                                   admm_data);
-  }
-  Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1),
-      nx_ref(1, horizon_ + 1), ny_ref(1, horizon_ + 1);
-  for (int i = 0; i <= horizon_; ++i) {
-    double theta = X_ref[i](2);
-    tx_ref(0, i) = std::cos(theta);
-    ty_ref(0, i) = std::sin(theta);
-    nx_ref(0, i) = -ty_ref(0, i);
-    ny_ref(0, i) = tx_ref(0, i);
-  }
-
-  // Calculate truck dimensions for dynamic projection
-  double truck_length = truck_config_.tractor_config().length();
-  // if (pnc::TruckStateProvider::is_trailer_jointed()) {
-  //   truck_length = truck_config_.tractor_config().length() -
-  //                  truck_config_.tractor_config().back_overhang_length() +
-  //                  truck_config_.trailer_config().length() -
-  //                  truck_config_.trailer_config().front_overhang_length();
-  // }
-  double truck_width = truck_config_.tractor_config().width();
-  const double lon_safety_margin = config_.constraint_config().lon_safety_margin();
-  const double lat_safety_margin = SpeedDependentLatMargin(X_ref[0](3));
-  const double truck_l_half_default = 0.5 * truck_length + lon_safety_margin;
-  const double truck_w_half_default = 0.5 * truck_width + lat_safety_margin;
-
-  constexpr double kLonSafetyMarginOcc = 1.0;
-  constexpr double kLatSafetyMarginOcc = 0.2;
-
-  // Per-step per-direction extreme shift scalars along n_curr.
-  // Using extrema (max/min) instead of accumulation avoids over-shifting when
-  // multiple co-located obstacles are on the same side of the reference line:
-  // N identical overlapping obstacles should produce the same shift as one.
-  std::vector<double> t_pos_max(horizon_ + 1, 0.0);  // max t for left-evade (direction > 0)
-  std::vector<double> t_neg_min(horizon_ + 1, 0.0);  // min t for right-evade (direction < 0)
-  std::vector<Position> n_curr_arr(horizon_ + 1, Position::Zero());
-  for (const auto& obs_ellipse : obstacle_ellipses_) {
-    // Per-obstacle margins: OCC obstacles use dedicated (smaller) margins.
-    // Computed as locals so they never leak into subsequent obstacles.
-    const bool is_occ = obs_ellipse.obstacle_ptr != nullptr &&
-                        obs_ellipse.obstacle_ptr->is_occ();
-    const double truck_l_half =
-        is_occ ? 0.5 * truck_length + kLonSafetyMarginOcc : truck_l_half_default;
-    const double truck_w_half =
-        is_occ ? 0.5 * truck_width + kLatSafetyMarginOcc : truck_w_half_default;
-    double obs_a = obs_ellipse.a;
-    double obs_b = obs_ellipse.b;
-    if (obs_a < 1e-6 || obs_b < 1e-6) {
-      continue;
-    }
-    // Determine which side of reference trajectory the obstacle is on, and
-    // set target passing side
-    DetermineObstaclePassDirection(reference_line_info, obs_ellipse, X_ref,
-                                   tx_ref, ty_ref, truck_w_half);
-
-    for (int i = 0; i <= horizon_; ++i) {
-      // 1. Get ellipse parameters at step i
-      Position center;
-      center << obs_ellipse.prediction[i](0), obs_ellipse.prediction[i](1);
-      double cos_theta = std::cos(obs_ellipse.prediction[i](2));
-      double sin_theta = std::sin(obs_ellipse.prediction[i](2));
-
-      Eigen::Matrix2d rotation;
-      rotation << cos_theta, -sin_theta,
-                  sin_theta,  cos_theta;
-
-      // 2. Collision check using dual support-function tests (lateral + longitudinal).
-      //
-      // Background: the support function of an ellipse along a unit direction d is
-      //   support(d) = max_{x in ellipse} d^T x = sqrt((d_local[0]*a)^2 + (d_local[1]*b)^2)
-      // where d_local = R^T * d is d expressed in the ellipse's own frame.
-      // This gives the exact half-width of the ellipse when projected onto d.
-      //
-      // We decompose the vehicle-obstacle gap into road-frame lateral (n_curr) and
-      // longitudinal (t_curr) components and check each independently:
-      //   - Lateral gap   > lat_support   + truck_w_half  => no lateral overlap
-      //   - Longitudinal gap > longi_support + truck_l_half => no longitudinal overlap
-      //
-      // This replaces the previous Mahalanobis check on an angle-expanded ellipse
-      // (a = obs_a + truck_l_half*|cos| + truck_w_half*|sin|), which mixed the two
-      // dimensions and caused severe over-triggering for angled/perpendicular
-      // obstacles (e.g. at delta_theta=90 deg, the expanded b-axis reached
-      // truck_l_half + obs_b ~7 m, falsely flagging many longitudinally distant
-      // time steps as collisions).
-      Position n_curr;
-      n_curr << nx_ref(0,i), ny_ref(0,i);
-      if (n_curr.norm() < 1e-3) {
-        n_curr << -sin_theta, cos_theta;
-      }
-      n_curr.normalize();
-
-      Position t_curr;
-      t_curr << tx_ref(0,i), ty_ref(0,i);
-      t_curr.normalize();
-
-      Position to_center = center - X_targets[i];
-
-      // lat_support: half-width of the obstacle ellipse projected onto the road
-      // normal (n_curr). Equals obs_a when the obstacle faces perpendicular to the
-      // road, obs_b when parallel, and interpolates smoothly in between.
-      Position n_local = rotation.transpose() * n_curr;
-      double lat_support = std::sqrt(n_local(0) * n_local(0) * obs_a * obs_a +
-                                     n_local(1) * n_local(1) * obs_b * obs_b);
-      if (std::abs(n_curr.dot(to_center)) > lat_support + truck_w_half) {
-        continue; // Lateral gap is sufficient; no collision in this direction
-      }
-
-      // longi_support: half-length of the obstacle ellipse projected onto the road
-      // tangent (t_curr). Equals obs_a when the obstacle faces along the road,
-      // obs_b when perpendicular, and interpolates smoothly in between.
-      Position t_local = rotation.transpose() * t_curr;
-      double longi_support = std::sqrt(t_local(0) * t_local(0) * obs_a * obs_a +
-                                       t_local(1) * t_local(1) * obs_b * obs_b);
-      if (std::abs(t_curr.dot(to_center)) > longi_support + truck_l_half) {
-        continue; // Longitudinal gap is sufficient; no collision in this direction
-      }
-
-      if (target_directions_.find(obs_ellipse.obstacle_ptr->id()) == 
-          target_directions_.end()) {
-        continue;
-      }
-
-      // 4. Compute the required lateral shift to move the vehicle just outside
-      // the obstacle + safety margin.
-      //
-      // Formula:  t = dot(center - p_i, n_curr) + d * (lat_support + truck_w_half)
-      //
-      //   dot(center - p_i, n_curr)  -- signed lateral distance from vehicle to
-      //                                 obstacle center along n_curr (positive = left)
-      //   lat_support                -- half-width of obstacle ellipse along n_curr
-      //                                 (already computed above, reused here)
-      //   truck_w_half               -- vehicle half-width + lateral safety margin
-      //   d = +1 / -1                -- evade left / right per target_directions_
-      //
-      // n_curr, n_local, lat_support and to_center are reused from the collision
-      // check above; no redundant computation.
-      double center_proj = n_curr.dot(to_center);
-      double direction_sign =
-          (target_directions_[obs_ellipse.obstacle_ptr->id()] > 0) ? 1.0 : -1.0;
-      double t_selected = center_proj + direction_sign * (lat_support + truck_w_half);
-
-      // Store n_curr for this step (shared across all obstacles at step i)
-      if (n_curr_arr[i].norm() < 1e-6) {
-        n_curr_arr[i] = n_curr;
-      }
-      // Track per-direction extrema so that N co-located same-side obstacles
-      // produce the same shift as a single obstacle (not N× accumulation).
-      if (target_directions_[obs_ellipse.obstacle_ptr->id()] > 0) {
-        t_pos_max[i] = std::max(t_pos_max[i], t_selected);
-      } else {
-        t_neg_min[i] = std::min(t_neg_min[i], t_selected);
-      }
-      // ADEBUG << "Step " << i << ": t_selected=" << t_selected
-      //        << " (center_proj=" << center_proj
-      //        << ", lat_support=" << lat_support
-      //        << ") for obstacle " << obs_ellipse.obstacle_ptr->id()
-      //        << " (direction=" << direction_sign << ")";
+  if (!from_lane_line) {
+    pnc::SLPoint sl;
+    if (!reference_line.XYToSL(xy_point, &sl) ||
+        !reference_line.GetRoadWidth(sl.s(), &left_width, &right_width)) {
+      return false;
     }
   }
-  for (int i = 0; i <= horizon_; ++i) {
-    // Combine left and right extrema: each is 0 when no obstacle triggered that side
-    double t_total = t_pos_max[i] + t_neg_min[i];
-    Position new_pos = X_targets[i] + t_total * n_curr_arr[i];
-    admm_data->z_x[i](0) = new_pos(0);
-    admm_data->z_x[i](1) = new_pos(1);
-  }
 
+  const double inset =
+      0.5 * truck_config_.tractor_config().width() + kRoadBoundsLimitBuffer;
+  bounds->road_max = left_width - inset;
+  bounds->road_min = -right_width + inset;
+  bounds->motion_max = bounds->road_max;
+  bounds->motion_min = bounds->road_min;
+
+  // 决策层没让变道：参考点收进车道线，车身仍可压线避让，整车挪过去才算变道。
+  if (!has_eudm_decision_ || eudm_allow_cross_lane_ || !has_lane) {
+    return true;
+  }
+  double lane_left = 0.0;
+  double lane_right = 0.0;
+  if (!lane_info->reference_line().GetLaneWidth(proj_sl.s(), &lane_left,
+                                                &lane_right)) {
+    return true;
+  }
+  // 自车已压出车道线时起点要容得下它，再按 kLaneReturnTime 线性收回车道内。
+  const double lane_max = lane_left - proj_sl.l();
+  const double lane_min = -lane_right - proj_sl.l();
+  const double keep = 1.0 - pnc::Clamp(step * dt_ / kLaneReturnTime, 0.0, 1.0);
+  bounds->motion_max = std::min(
+      bounds->road_max, lane_max + keep * std::max(0.0, ego_l_ - lane_max));
+  bounds->motion_min = std::max(
+      bounds->road_min, lane_min - keep * std::max(0.0, lane_min - ego_l_));
   return true;
-}
-
-bool ConstraintProjection::GenerateObstacleEllipse(
-    Frame* const frame,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  if (frame == nullptr) {
-    return false;
-  }
-  target_directions_.clear();
-  obstacle_ellipses_.clear();
-
-  constexpr double kMinVehicleLengtn = 4.5;
-  constexpr double kMinVehicleWidth = 1.8;
-
-  const auto& cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
-  if (cur_ref_line_info == nullptr) {
-    return false;
-  }
-  const auto& obstacles =
-      cur_ref_line_info->path_decision()->obstacles().Items();
-  for (const auto& obs_ptr : obstacles) {
-    if (obs_ptr == nullptr || obs_ptr->is_virtual()) {
-      continue;
-    }
-
-    // need to refine the obstacle filtering logic
-    // trick for prediction uncertainty
-    SLBoundary sl_boundary = obs_ptr->sl_boundary();
-    bool is_in_current_lane =
-        cur_ref_line_info->reference_line().IsCompletelyInsideLane(sl_boundary,
-                                                                   0.8);
-    if (cur_ref_line_info->reference_line().id() ==
-        reference_line_info->reference_line().id()) {
-      if (sl_boundary.end_s() <
-          cur_ref_line_info->tractor_sl_boundary().start_s()) {
-        ADEBUG << "obstacle[" << obs_ptr->id() << "] is behind ego, skip";
-        continue;
-      }
-    } else {
-      if (is_in_current_lane &&
-          sl_boundary.end_s() <
-              cur_ref_line_info->tractor_sl_boundary().start_s()) {
-        ADEBUG << "obstacle[" << obs_ptr->id() << "] is behind ego, skip";
-        continue;
-      }
-    }
-    if ((cur_ref_line_info->tractor_sl_boundary().start_l() - sl_boundary.end_l() > 4.0 ||
-         sl_boundary.start_l() - cur_ref_line_info->tractor_sl_boundary().end_l() > 4.0) &&
-        !is_in_current_lane) {
-      ADEBUG << "obstacle[" << obs_ptr->id()
-             << "] is far from ego laterally, skip";
-      continue;
-    }
-
-    if (!obs_ptr->is_static() &&
-        sl_boundary.end_s() <
-            cur_ref_line_info->tractor_sl_boundary().end_s() &&
-        (cur_ref_line_info->tractor_sl_boundary().start_l() -
-                 sl_boundary.end_l() > 2.0 ||
-         sl_boundary.start_l() -
-                 cur_ref_line_info->tractor_sl_boundary().end_l() >  2.0)) {
-      continue;
-    }
-
-    // oncoming obst
-    if (obs_ptr->speed() *
-            cos(obs_ptr->perception_obstacle().heading()) <
-        -1.0) {
-      if (obs_ptr->perception_obstacle().type() ==
-              pnc::PerceptionObstacle::VEHICLE &&
-          obs_ptr->perception_obstacle().position().x() >=
-              FLAGS_longitudinal_range_oncoming_vehicle) {
-        ADEBUG << "obstacle is oncoming vehicle, x: "
-               << obs_ptr->perception_obstacle().position().x();
-        continue;
-      } else if (obs_ptr->perception_obstacle().type() ==
-                     pnc::PerceptionObstacle::BICYCLE &&
-                 obs_ptr->perception_obstacle().position().x() >=
-                     (FLAGS_longitudinal_range_oncoming_vehicle / 2)) {
-        ADEBUG << "obstacle is oncoming bicycle, x: "
-               << obs_ptr->perception_obstacle().position().x();
-        continue;
-      }
-    }
-
-    ObstacleEllipse obs_ellipse;
-    obs_ellipse.obstacle_ptr = obs_ptr;
-    
-    double obst_length = obs_ptr->perception_obstacle().length();
-    double obst_width = obs_ptr->perception_obstacle().width();
-
-    if (obs_ptr->perception_obstacle().type() ==
-        pnc::PerceptionObstacle::VEHICLE) {
-      // trick for prediction uncertainty
-      obst_length = std::max(obst_length, kMinVehicleLengtn);
-      obst_width = std::max(obst_width, kMinVehicleWidth);
-    }
-    obs_ellipse.a = 0.5 * obst_length;
-    obs_ellipse.b = 0.5 * obst_width;
-    // ADEBUG << "Obstacle ID: " << obs_ellipse.obstacle_ptr->id()
-    //        << ", length: " << obst_length << ", width: " << obst_width
-    //        << ", a: " << obs_ellipse.a << ", b: " << obs_ellipse.b
-    //        << ", theta: " << obs_ptr->perception_obstacle().heading();
-
-    for (int i = 0; i <= horizon_; ++i) {
-      State pred_state;
-      double time = i * dt_;
-      if (time > horizon_ * dt_ * 0.7) {
-        // trick for prediction uncertainty
-        time = horizon_ * dt_ * 0.7;  // Cap prediction time to reduce uncertainty in far future
-      }
-      const pnc::TrajectoryPoint point = obs_ptr->GetPointAtTime(time);
-      pred_state << point.path_point().x(),
-                    point.path_point().y(),
-                    point.path_point().theta(),
-                    point.v();
-      obs_ellipse.prediction.emplace_back(pred_state);
-    }
-    // ADEBUG << "Generated ellipse for obstacle " << obs_ellipse.obstacle_ptr->id()
-    //        << " with a: " << obs_ellipse.a << ", b: " << obs_ellipse.b;
-    obstacle_ellipses_.push_back(obs_ellipse);
-  }
-
-  return true;
-}
-
-bool ConstraintProjection::GenerateObstacleEllipsePlatoon(
-    Frame* const frame,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  if (frame == nullptr) {
-    return false;
-  }
-  target_directions_.clear();
-  obstacle_ellipses_.clear();
-
-  constexpr double kMinVehicleLengtn = 4.5;
-  constexpr double kMinVehicleWidth = 1.8;
-
-  if (reference_line_info == nullptr) {
-    return false;
-  }
-  const auto& obstacles =
-      reference_line_info->path_decision()->obstacles().Items();
-  // double ego_start_s = reference_line_info->trailer_sl_boundary_vailed() ?
-  //                        reference_line_info->trailer_sl_boundary().start_s() :
-  //                        reference_line_info->tractor_sl_boundary().start_s();
-  double ego_start_s = reference_line_info->tractor_sl_boundary().start_s();
-  for (const auto& obs_ptr : obstacles) {
-    if (obs_ptr == nullptr || obs_ptr->is_virtual()) {
-      continue;
-    }
-
-    if (obs_ptr->is_occ()) {
-      if (obs_ptr->is_lead_vehicle() || !obs_ptr->is_static()) {
-        continue;
-      }
-      if (internal_->planning_status().scenario_status().scenario_type() !=
-          pnc::ScenarioType::PLATOON_TOLL_GATE) {
-        continue;
-      }
-    }
-
-    // need to refine the obstacle filtering logic
-    // trick for prediction uncertainty
-    SLBoundary sl_boundary = obs_ptr->sl_boundary();
-    bool is_in_current_lane =
-        reference_line_info->reference_line().IsCompletelyInsideLane(
-            sl_boundary, 1.2);
-
-    if (sl_boundary.end_s() < ego_start_s) {
-      ADEBUG << "obstacle[" << obs_ptr->id() << "] is behind ego, skip";
-      continue;
-    }
-    if (is_in_current_lane) {
-      ADEBUG << "obstacle[" << obs_ptr->id() << "] is in current lane, skip";
-      continue;
-    }
-    ADEBUG << "obstacle[" << obs_ptr->id()
-           << "], has_follow: " << obs_ptr->longitudinal_decision().has_follow()
-           << ", has_stop: " << obs_ptr->longitudinal_decision().has_stop()
-           << ", has_ignore: " << obs_ptr->longitudinal_decision().has_ignore();
-    if (obs_ptr->longitudinal_decision().has_stop() ||
-        obs_ptr->longitudinal_decision().has_ignore()) {
-      ADEBUG << "obstacle[" << obs_ptr->id() << "] is stopped/ignored, skip";
-      continue;
-    }
-    if (obs_ptr->longitudinal_decision().has_follow() &&
-        sl_boundary.start_s() >
-            reference_line_info->tractor_sl_boundary().end_s() &&
-        (sl_boundary.start_l() < 1.5 && sl_boundary.end_l() > -1.5)) {
-      ADEBUG << "obstacle[" << obs_ptr->id()
-             << "] is followed and in front of ego, skip";
-      continue;
-    }
-
-    if ((reference_line_info->tractor_sl_boundary().start_l() -
-                 sl_boundary.end_l() >
-             4.0 ||
-         sl_boundary.start_l() -
-                 reference_line_info->tractor_sl_boundary().end_l() >
-             4.0) &&
-        !is_in_current_lane) {
-      ADEBUG << "obstacle[" << obs_ptr->id()
-             << "] is far from ego laterally, skip";
-      continue;
-    }
-
-    if (!obs_ptr->is_static() &&
-        sl_boundary.end_s() <
-            reference_line_info->tractor_sl_boundary().end_s() &&
-        (reference_line_info->tractor_sl_boundary().start_l() -
-                 sl_boundary.end_l() >
-             2.0 ||
-         sl_boundary.start_l() -
-                 reference_line_info->tractor_sl_boundary().end_l() >
-             2.0)) {
-      continue;
-    }
-
-    // oncoming obst
-    if (obs_ptr->speed() * cos(obs_ptr->perception_obstacle().heading()) <
-        -1.0) {
-      if (obs_ptr->perception_obstacle().type() ==
-              pnc::PerceptionObstacle::VEHICLE &&
-          obs_ptr->perception_obstacle().position().x() >=
-              FLAGS_longitudinal_range_oncoming_vehicle) {
-        ADEBUG << "obstacle is oncoming vehicle, x: "
-               << obs_ptr->perception_obstacle().position().x();
-        continue;
-      } else if (obs_ptr->perception_obstacle().type() ==
-                     pnc::PerceptionObstacle::BICYCLE &&
-                 obs_ptr->perception_obstacle().position().x() >=
-                     (FLAGS_longitudinal_range_oncoming_vehicle / 2)) {
-        ADEBUG << "obstacle is oncoming bicycle, x: "
-               << obs_ptr->perception_obstacle().position().x();
-        continue;
-      }
-    }
-
-    ObstacleEllipse obs_ellipse;
-    obs_ellipse.obstacle_ptr = obs_ptr;
-
-    double obst_length = obs_ptr->perception_obstacle().length();
-    double obst_width = obs_ptr->perception_obstacle().width();
-
-    if (obs_ptr->perception_obstacle().type() ==
-        pnc::PerceptionObstacle::VEHICLE) {
-      // trick for prediction uncertainty
-      obst_length = std::max(obst_length, kMinVehicleLengtn);
-      obst_width = std::max(obst_width, kMinVehicleWidth);
-    }
-    obs_ellipse.a = 0.5 * obst_length;
-    obs_ellipse.b = 0.5 * obst_width;
-    // ADEBUG << "Obstacle ID: " << obs_ellipse.obstacle_ptr->id()
-    //        << ", length: " << obst_length << ", width: " << obst_width
-    //        << ", a: " << obs_ellipse.a << ", b: " << obs_ellipse.b
-    //        << ", theta: " << obs_ptr->perception_obstacle().heading();
-
-    for (int i = 0; i <= horizon_; ++i) {
-      State pred_state;
-      double time = i * dt_;
-      if (time > horizon_ * dt_ * 0.7) {
-        // trick for prediction uncertainty
-        time = horizon_ * dt_ *
-               0.7;  // Cap prediction time to reduce uncertainty in far future
-      }
-      const pnc::TrajectoryPoint point = obs_ptr->GetPointAtTime(time);
-      pred_state << point.path_point().x(), point.path_point().y(),
-          point.path_point().theta(), point.v();
-      obs_ellipse.prediction.emplace_back(pred_state);
-    }
-    // ADEBUG << "Generated ellipse for obstacle " <<
-    // obs_ellipse.obstacle_ptr->id()
-    //        << " with a: " << obs_ellipse.a << ", b: " << obs_ellipse.b;
-    obstacle_ellipses_.push_back(obs_ellipse);
-  }
-
-  return true;
-}
-
-void ConstraintProjection::DetermineObstaclePassDirection(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    const ObstacleEllipse& obs, const std::vector<State>& X_ref,
-    const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
-    double truck_width_half) {
-  if (target_directions_.find(obs.obstacle_ptr->id()) !=
-      target_directions_.end()) {
-    // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
-    //        << " already has target direction: "
-    //        << target_directions_[obs.obstacle_ptr->id()];
-    return;
-  }
-  Position obs_center;
-  obs_center << obs.prediction[0](0), obs.prediction[0](1);
-
-  constexpr double min_dist_threshold = 20.0;
-  int closest_idx = 0;
-  double min_dist = std::numeric_limits<double>::infinity();
-  for (int j = 0; j <= horizon_; ++j) {
-    Position ref_pt_j = X_ref[j].head<2>();
-    double dist = (ref_pt_j - obs_center).norm();
-    if (dist < min_dist) {
-      min_dist = dist;
-      closest_idx = j;
-    }
-  }
-  if (closest_idx == X_ref.size() - 1 && min_dist > min_dist_threshold) {
-    return;
-  }
-
-  // Get tangent direction and vector to obstacle at closest point
-  Position ref_pt = X_ref[closest_idx].head<2>();
-  Position ref_to_obs = obs_center - ref_pt;
-
-  double tx_tangent = tx_ref(0, closest_idx);
-  double ty_tangent = ty_ref(0, closest_idx);
-
-  // Cross product to determine side: >0 left (evade right), <0 right (evade left)
-  double cross_val = tx_tangent * ref_to_obs(1) - ty_tangent * ref_to_obs(0);
-
-  double direction = 0.0;
-  if (cross_val > 0) {
-    direction = -1.0;  // Obstacle on left, evade right
-  } else {
-    direction = 1.0;  // Obstacle on right, evade left
-  }
-
-  double left_road_width = 0.0;
-  double right_road_width = 0.0;
-  pnc::Vec2d obs_point(obs_center(0), obs_center(1));
-  pnc::SLPoint obs_sl;
-  reference_line_info->reference_line().XYToSL(obs_point, &obs_sl);
-  reference_line_info->reference_line().GetRoadWidth(
-      obs_sl.s(), &left_road_width, &right_road_width);
-  auto obs_on_ref_line =
-      reference_line_info->path_decision()->Find(obs.obstacle_ptr->id());
-  if (obs_on_ref_line == nullptr) {
-    return;
-  }
-  SLBoundary sl_boundary = obs_on_ref_line->sl_boundary();
-  // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
-  //        << " SL Boundary: [" << sl_boundary.start_l() << ", " <<
-  //        sl_boundary.end_l()
-  //        << "], Road Widths: Left=" << left_road_width
-  //        << ", Right=" << right_road_width;
-
-  // Check road boundaries and adjust direction if needed
-  if (direction > 0.0 &&
-      sl_boundary.end_l() + truck_width_half > left_road_width) {
-    direction = -1.0;
-  } else if (direction < 0.0 &&
-             sl_boundary.start_l() - truck_width_half < -right_road_width) {
-    direction = 1.0;
-  }
-
-  target_directions_[obs.obstacle_ptr->id()] = direction;
-
-  // ADEBUG << "Obstacle " << obs.obstacle_ptr->id()
-  //        << " target direction: " << target_directions_[obs.obstacle_ptr->id()];
 }
 
 void ConstraintProjection::ProjectThetaAndVelocity(
@@ -788,46 +276,36 @@ void ConstraintProjection::ProjectThetaAndVelocity(
     return;
   }
 
-  // Velocity constraints
   double v_min = 0.0;
   double v_max = 30.0;
 
-  // Heading constraints
   constexpr double kMaxThetaDeviation = M_PI / 10.0;
-  // Base rate limit per step. The actual limit is dynamically raised to at
-  // least 1.2x the reference's own heading change rate, so that z_x[theta] can
-  // always track curves without falling behind and causing lambda divergence.
-  constexpr double kAyLimit = 2.0; // m/s2
-  double theta_delta_base =
-      kAyLimit / (X_ref[0](3) > 3.0 ? X_ref[0](3) : 1.0) * config_.time_step();
-  // ADEBUG << "Theta delta base limit: " << theta_delta_base;
+  // 逐步航向变化上限取自行车模型极限 dθ = v·dt·tan(δ_max)/L，与转向限幅同源。
+  const double kappa_max =
+      std::tan(u_max_(1)) / truck_config_.tractor_config().wheel_base();
 
   for (int i = 0; i <= horizon_; ++i) {
-    // 1. Velocity projection: clamp to [v_min, v_max]
     double v_target = admm_data->z_x[i](3);
     admm_data->z_x[i](3) = pnc::Clamp(v_target, v_min, v_max);
 
-    // 2. Heading projection
     double theta_target = admm_data->z_x[i](2);
     double theta_ref = X_ref[i](2);
     
-    // Limit deviation from reference trajectory
+    // 相对参考航向的偏离限幅
     double theta_diff = pnc::AngleDiff(theta_ref, theta_target);
     if (std::abs(theta_diff) > kMaxThetaDeviation) {
       double sign = (theta_diff > 0) ? 1.0 : -1.0;
       theta_target = pnc::NormalizeAngle(theta_ref + sign * kMaxThetaDeviation);
     }
 
-    // Limit rate of change between consecutive points.
-    // The effective limit is the larger of the base limit and 1.2x the reference
-    // heading change rate at this step, ensuring z_x[theta] can always follow
-    // the curvature of the reference without lagging (which would otherwise
-    // cause lambda_x[theta] to diverge in sharp turns).ise
-    // cause lambda_x[theta] to diverge in sharp turns).
+    // 相邻两点的航向变化限幅：取运动学极限与参考自身变化率 1.2 倍中的大者。
     if (i > 0) {
+      // 该区间的航向变化由段起点速度驱动，与自行车模型一步推进口径一致。
+      const double kin_delta =
+          std::max(0.0, X_ref[i - 1](3)) * config_.time_step() * kappa_max;
       double ref_delta =
           std::abs(pnc::AngleDiff(X_ref[i - 1](2), X_ref[i](2)));
-      double theta_delta_limit = std::max(theta_delta_base, ref_delta * 1.2);
+      double theta_delta_limit = std::max(kin_delta, ref_delta * 1.2);
       double theta_prev = admm_data->z_x[i - 1](2);
       double delta_theta = pnc::AngleDiff(theta_prev, theta_target);
       if (std::abs(delta_theta) > theta_delta_limit) {
@@ -840,167 +318,452 @@ void ConstraintProjection::ProjectThetaAndVelocity(
   }
 }
 
-double ConstraintProjection::SpeedDependentLatMargin(double ego_speed) const {
-  const double base = config_.constraint_config().lat_safety_margin();
-  constexpr double v_low = 30.0 / 3.6;
-  constexpr double v_high = 60.0 / 3.6;
-  constexpr double kExtra = 0.4;  // extra margin at/above v_high
-  if (ego_speed <= v_low) {
-    return base;
-  }
-  if (ego_speed >= v_high) {
-    return base + kExtra;
-  }
-  return base + (ego_speed - v_low) / (v_high - v_low) * kExtra;
+bool ConstraintProjection::CollectObstacles(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::vector<State>& X_ref) {
+  return selector_.Select(frame, reference_line_info, X_ref, kConflictRange,
+                          &obstacles_);
 }
 
-void ConstraintProjection::BuildCollisionPolygons(
-    const std::vector<State>& X_ref) {
-  if (!config_.constraint_config().use_polygon_projection()) {
-    return;
+ConstraintProjection::PassDecision
+ConstraintProjection::DetermineObstaclePassDirection(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+    const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const {
+  // 只量车身多边形的实际重叠
+  int worst_idx = -1;
+  double worst_penetration = kConflictDeadBand;
+  for (int i = 0; i <= horizon_; ++i) {
+    const double penetration =
+        -SignedDistance(obs.geo_polys[i], X_ref[i].head<2>());
+    if (penetration > worst_penetration) {
+      worst_penetration = penetration;
+      worst_idx = i;
+    }
   }
+  // 车身撞不上，再看横向余量够不够：够就完全不管，不够只做贴让。
+  const bool body_conflict = worst_idx >= 0;
+  if (!body_conflict) {
+    double crowding = kConflictDeadBand;
+    for (int i = 0; i <= horizon_; ++i) {
+      const double d =
+          -SignedDistance(obs.collision_polys[i], X_ref[i].head<2>());
+      if (d > crowding) {
+        crowding = d;
+        worst_idx = i;
+      }
+    }
+    if (worst_idx < 0) {
+      return PassDecision::kNoConflict;
+    }
+  }
+
+  const Position ref_pt = X_ref[worst_idx].head<2>();
+  const State& obs_state = obs.prediction[worst_idx];
+  const Position obs_center = obs_state.head<2>();
+  const Position ref_to_obs = obs_center - ref_pt;
+  const double cross_val = tx_ref(0, worst_idx) * ref_to_obs(1) -
+                           ty_ref(0, worst_idx) * ref_to_obs(0);
+  double direction = cross_val > 0 ? -1.0 : 1.0;
+
+  // 只是余量不够：照参考所在那侧让一点，不做可行性否决，也不退纵向跟停。
+  if (!body_conflict) {
+    return direction > 0.0 ? PassDecision::kEvadeLeft
+                           : PassDecision::kEvadeRight;
+  }
+
+  // 横向范围要取冲突时刻的：切入目标此刻还在隔壁车道。
+  const pnc::Vec2d obs_point(obs_center(0), obs_center(1));
+  std::vector<pnc::Vec2d> corners;
+  for (const auto& p : PlaceOutline(obs.body_local, obs_center(0),
+                                    obs_center(1), obs_state(2))) {
+    corners.emplace_back(p.x(), p.y());
+  }
+  SLBoundary sl_boundary;
+  if (!reference_line_info->reference_line().GetSLBoundary(corners,
+                                                           &sl_boundary)) {
+    return PassDecision::kBlocked;
+  }
+
+  // 必须与路沿半平面共用同一套边界，否则会定出一个自己都实现不了的方向。
+  LateralBounds bounds;
+  if (!ComputeLateralBounds(frame, reference_line_info, obs_point, worst_idx,
+                            &bounds)) {
+    return PassDecision::kBlocked;
+  }
+
+  // 只问"车身过不过得去"：物理半宽 + 硬间距
+  const double pass_half_width =
+      0.5 * truck_config_.tractor_config().width() + kRoadBoundsLimitBuffer;
+
+  // 从障碍物某一侧过去，自车参考点需要到达的横向位置。
+  const double need_l_left = sl_boundary.end_l() + pass_half_width;
+  const double need_l_right = sl_boundary.start_l() - pass_half_width;
+  const bool left_feasible = need_l_left <= bounds.motion_max;
+  const bool right_feasible = need_l_right >= bounds.motion_min;
+
+  if (direction > 0.0 && !left_feasible) {
+    direction = right_feasible ? -1.0 : 0.0;
+  } else if (direction < 0.0 && !right_feasible) {
+    direction = left_feasible ? 1.0 : 0.0;
+  }
+
+  // 两侧都绕不过去时记 kBlocked：横向无解，交给纵向"跟在后面"的半平面处理
+  if (direction == 0.0) {
+    AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+          << " boxed in: no feasible evade side, need_l=" << need_l_left << "/"
+          << need_l_right << " bounds=[" << bounds.motion_min << ","
+          << bounds.motion_max
+          << "] keep_lane=" << (has_eudm_decision_ && !eudm_allow_cross_lane_)
+          << " -- falling back to longitudinal (keep behind)";
+  }
+
+  ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+         << " conflicts with reference at step " << worst_idx
+         << " (penetration=" << worst_penetration
+         << "m), direction=" << direction;
+  return direction > 0.0   ? PassDecision::kEvadeLeft
+         : direction < 0.0 ? PassDecision::kEvadeRight
+                           : PassDecision::kBlocked;
+}
+
+// 约束硬度排序，冲突时软的先让：路沿 > 车身硬间距 > 障碍物舒适余量 > 保持车道。
+// 后两级分别由 AppendRoadHalfPlanes 和 RelaxInfeasibleSteps 让位，路沿永不退。
+void ConstraintProjection::BuildStepConstraints(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::vector<State>& X_ref) {
+  step_half_planes_.assign(horizon_ + 1, {});
+  step_relaxed_b_.assign(horizon_ + 1, {});
+  infeasible_steps_ = 0;
+  worst_infeasibility_ = 0.0;
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
-    AERROR << "BuildCollisionPolygons: X_ref size mismatch, expected "
+    AERROR << "BuildStepConstraints: X_ref size mismatch, expected "
            << horizon_ + 1 << " got " << X_ref.size();
     return;
   }
 
-  const double half_len_base = 0.5 * truck_config_.tractor_config().length();
-  const double half_wid_base = 0.5 * truck_config_.tractor_config().width();
-  const double lon_margin = config_.constraint_config().lon_safety_margin();
-  const double lat_margin = SpeedDependentLatMargin(X_ref[0](3));
-  const double center_offset = truck_config_.tractor_config().rear_axle_to_center();
-  constexpr double kLonSafetyMarginOcc = 1.0;
-  constexpr double kLatSafetyMarginOcc = 0.2;
+  BuildCollisionPolygons(X_ref);
 
-  for (auto& obs : obstacle_ellipses_) {
-    obs.collision_polys.assign(horizon_ + 1, ConvexCollisionPoly());
-    if (obs.obstacle_ptr == nullptr) {
+  ego_l_ = 0.0;
+  if (reference_line_info != nullptr) {
+    pnc::SLPoint sl;
+    if (reference_line_info->reference_line().XYToSL(
+            pnc::Vec2d(X_ref[0](0), X_ref[0](1)), &sl)) {
+      ego_l_ = sl.l();
+    }
+  }
+
+  Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1);
+  for (int i = 0; i <= horizon_; ++i) {
+    tx_ref(0, i) = std::cos(X_ref[i](2));
+    ty_ref(0, i) = std::sin(X_ref[i](2));
+  }
+
+  for (const auto& obs : obstacles_) {
+    if (obs.obstacle_ptr == nullptr ||
+        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1 ||
+        static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
       continue;
     }
-    const bool is_occ = obs.obstacle_ptr->is_occ();
-    const double ego_l_half =
-        half_len_base + (is_occ ? kLonSafetyMarginOcc : lon_margin);
-    const double ego_w_half =
-        half_wid_base + (is_occ ? kLatSafetyMarginOcc : lat_margin);
+    const PassDecision decision = DetermineObstaclePassDirection(
+        frame, reference_line_info, obs, X_ref, tx_ref, ty_ref);
+    if (decision == PassDecision::kNoConflict) {
+      continue;
+    }
+    const double direction = decision == PassDecision::kEvadeLeft    ?  1.0
+                             : decision == PassDecision::kEvadeRight ? -1.0
+                                                                     :  0.0;
+    AppendObstacleHalfPlanes(obs, X_ref, direction);
+  }
 
-    // OCC obstacles are static: take the world-fixed perception polygon once.
-    // It is already convex and CCW-ordered, so hull only as a non-convex
-    // fallback (keeps the convex-only Minkowski from getting a bad input).
-    std::vector<PolyPoint> occ_hull;
-    if (is_occ) {
-      pnc::Polygon2d poly = obs.obstacle_ptr->polygon();
-      if (poly.num_of_corners() >= 3 &&
-          (poly.is_convex() || poly.ComputeConvexHull())) {
-        for (const auto& c : poly.corners()) {
-          occ_hull.emplace_back(c.x(), c.y());
-        }
+  AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
+  RelaxInfeasibleSteps(X_ref);
+}
+
+void ConstraintProjection::AppendObstacleHalfPlanes(
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+    double direction) {
+  // 几何法向可偏离决策侧别的最大量，同时也是允许的纵向分量上限。
+  constexpr double kSideEps = 0.2;
+
+  for (int i = 1; i <= horizon_; ++i) {
+    const ConvexCollisionPoly& full = obs.collision_polys[i];
+    if (!full.valid) {
+      continue;
+    }
+    const Position p_ref = X_ref[i].head<2>();
+    if (SignedDistance(full, p_ref) > kConflictRange) {
+      continue;
+    }
+    // 这组基取自车参考航向，不是参考线切向。绕行侧别本来就该按自车运动方向
+    // 定，但它和路沿用的参考线系在变道、弯道上会差一个航向角，
+    // AppendRoadHalfPlanes 里跨两系比较时要留容差。
+    const Position t_ego(std::cos(X_ref[i](2)), std::sin(X_ref[i](2)));
+    const Position n_ego(-t_ego(1), t_ego(0));
+    const ConvexCollisionPoly& geo =
+        obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
+
+    // 半平面与退让下界成对写入，下标要对得上。沿法向外扩 r 等价于支撑值加 r。
+    const auto append = [&](const Position& nrm, double accel) {
+      const double hard = std::abs(nrm.dot(n_ego)) * kRoadBoundsLimitBuffer +
+                          std::abs(nrm.dot(t_ego)) * kRearClearBuffer;
+      const HalfPlane h =
+          ReachableHalfPlane(nrm, SupportValue(full, nrm), p_ref, i, accel);
+      step_half_planes_[i].push_back(h);
+      // 下界不得超过原值：某些方向 geo + 硬间距会大于完整多边形。
+      step_relaxed_b_[i].push_back(std::min(
+          h.b, ReachableHalfPlane(nrm, SupportValue(geo, nrm) + hard, p_ref, i,
+                                  accel)
+                   .b));
+    };
+
+    // 两侧都绕不过去：退化成"跟在后面"。碰撞多边形最靠后的点要在参考点前方，
+    // 否则这条半平面等于要求倒退。
+    if (direction == 0.0) {
+      if (-SupportValue(full, -t_ego) > t_ego.dot(p_ref)) {
+        append(-t_ego, kLonDecelLimit);
+      }
+      continue;
+    }
+
+    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。
+    const Position n_side = direction > 0.0 ? n_ego : -n_ego;
+    Position n = n_side;
+    const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
+    if (sep.norm() > 1e-6 && SignedDistance(geo, p_ref) > 0.0) {
+      const Position n_geo = sep.normalized();
+      if (n_geo.dot(n_side) >= -kSideEps &&
+          std::abs(n_geo.dot(t_ego)) <= kSideEps) {
+        n = n_geo;
       }
     }
-    const bool use_hull = occ_hull.size() >= 3;
-    // obs.a / obs.b are half-length / half-width of the (already enlarged)
-    // obstacle bounding box computed in GenerateObstacleEllipse[Platoon].
-    const double obs_l_half = obs.a;
-    const double obs_w_half = obs.b;
-    if (!use_hull && (obs_l_half < 1e-6 || obs_w_half < 1e-6)) {
+
+    // 法向不再只有四个轴向，加速度预算按分量摊：对角墙同时要求横移和调速。
+    append(n, std::abs(n.dot(n_ego)) * kLatAccelLimit +
+                  std::abs(n.dot(t_ego)) * kLonDecelLimit);
+  }
+}
+
+void ConstraintProjection::RelaxInfeasibleSteps(
+    const std::vector<State>& X_ref) {
+  constexpr int kSweeps = 6;
+  constexpr double kFeasTol = 1e-3;
+  constexpr int kLevels = 4;
+  std::vector<double> b_full;
+  for (int i = 1; i <= horizon_; ++i) {
+    std::vector<HalfPlane>& hs = step_half_planes_[i];
+    const std::vector<double>& floor_b = step_relaxed_b_[i];
+    if (hs.size() < 2 || floor_b.size() != hs.size()) {
       continue;
     }
-
-    for (int i = 0; i <= horizon_; ++i) {
-      const std::vector<PolyPoint> ego = BuildReflectedEgoFootprint(
-          X_ref[i](2), ego_l_half, ego_w_half, center_offset);
-      if (use_hull) {
-        obs.collision_polys[i] = MinkowskiSumConvex(occ_hull, ego);
-      } else {
-        const std::vector<PolyPoint> obs_corners = BuildBoxCorners(
-            obs.prediction[i](0), obs.prediction[i](1), obs.prediction[i](2),
-            obs_l_half, obs_w_half);
-        obs.collision_polys[i] = MinkowskiSumConvex(obs_corners, ego);
+    Position p = X_ref[i].head<2>();
+    if (ProjectOntoHalfPlanes(hs, kSweeps, &p) <= kFeasTol) {
+      continue;
+    }
+    b_full.clear();
+    for (const auto& h : hs) {
+      b_full.push_back(h.b);
+    }
+    // 逐级退让，够用即止：一步到底会让任何一步不可行都变成全程贴车身走。
+    for (int k = 1; k <= kLevels; ++k) {
+      const double t = static_cast<double>(k) / kLevels;
+      for (size_t j = 0; j < hs.size(); ++j) {
+        hs[j].b = (1.0 - t) * b_full[j] + t * floor_b[j];
+      }
+      p = X_ref[i].head<2>();
+      if (ProjectOntoHalfPlanes(hs, kSweeps, &p) <= kFeasTol) {
+        break;
       }
     }
   }
 }
 
-bool ConstraintProjection::ProjectObstaclesPolygon(
+void ConstraintProjection::AppendRoadHalfPlanes(
+    Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
-    AdmmData* const admm_data) {
-  // Road-frame tangent/normal per step (same convention as the legacy path).
-  Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1);
-  for (int i = 0; i <= horizon_; ++i) {
-    const double theta = X_ref[i](2);
-    tx_ref(0, i) = std::cos(theta);
-    ty_ref(0, i) = std::sin(theta);
+    const std::vector<State>& X_ref) {
+  if (reference_line_info == nullptr) {
+    return;
   }
-
-  const double truck_w_half =
-      0.5 * truck_config_.tractor_config().width() + SpeedDependentLatMargin(X_ref[0](3));
-
-  // Per-step per-direction extreme shift scalars along n_curr (extrema, not
-  // accumulation, so N co-located same-side obstacles == one obstacle).
-  std::vector<double> t_pos_max(horizon_ + 1, 0.0);
-  std::vector<double> t_neg_min(horizon_ + 1, 0.0);
-  std::vector<Position> n_curr_arr(horizon_ + 1, Position::Zero());
-
-  for (const auto& obs : obstacle_ellipses_) {
-    if (obs.obstacle_ptr == nullptr ||
-        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1) {
+  const auto& reference_line = reference_line_info->reference_line();
+  for (int i = 1; i <= horizon_; ++i) {
+    const pnc::Vec2d xy(X_ref[i](0), X_ref[i](1));
+    LateralBounds bounds;
+    if (!ComputeLateralBounds(frame, reference_line_info, xy, i, &bounds)) {
       continue;
     }
-    // Decide (and cache) which side to evade this obstacle. truck_w_half is used
-    // only for the road-boundary feasibility check inside, matching legacy.
-    DetermineObstaclePassDirection(reference_line_info, obs, X_ref, tx_ref,
-                                   ty_ref, truck_w_half);
-    auto dir_it = target_directions_.find(obs.obstacle_ptr->id());
-    if (dir_it == target_directions_.end()) {
-      continue;
-    }
-    const double direction_sign = (dir_it->second > 0) ? 1.0 : -1.0;
+    double min_l = bounds.motion_min;
+    double max_l = bounds.motion_max;
 
+    // 在 X_ref[i] 的投影点处把路沿线性化，让它和障碍物在同一个交集里求解。
+    const pnc::PathPoint proj = reference_line.GetReferencePoint(xy.x(), xy.y());
+    const Position o(proj.x(), proj.y());
+    const Position n(-std::sin(proj.theta()), std::cos(proj.theta()));
+    const Position p_ref = X_ref[i].head<2>();
+
+    // 车道线是偏好，障碍物间距是安全约束：冲突时车道线退到障碍物要求的位置。
+    for (const auto& h : step_half_planes_[i]) {
+      const double along = h.n.dot(n);
+      if (along > kLaneYieldNormalDot) {
+        max_l = std::min(bounds.road_max, std::max(max_l, h.b - n.dot(o)));
+      } else if (along < -kLaneYieldNormalDot) {
+        min_l = std::max(bounds.road_min, std::min(min_l, -h.b - n.dot(o)));
+      }
+    }
+    if (max_l < min_l) {
+      const double mid = 0.5 * (max_l + min_l);
+      min_l = max_l = mid;
+    }
+    // 路沿同样要过可达性：自车已压线时照搬边界，x 追不上。路沿不参与退让。
+    const HalfPlane lower =
+        ReachableHalfPlane(n, n.dot(o) + min_l, p_ref, i, kLatAccelLimit);
+    const HalfPlane upper =
+        ReachableHalfPlane(-n, -n.dot(o) - max_l, p_ref, i, kLatAccelLimit);
+    step_half_planes_[i].push_back(lower);
+    step_half_planes_[i].push_back(upper);
+    step_relaxed_b_[i].push_back(lower.b);
+    step_relaxed_b_[i].push_back(upper.b);
+  }
+}
+
+void ConstraintProjection::BuildCollisionPolygons(
+    const std::vector<State>& X_ref) {
+  const auto& cc = config_.constraint_config();
+  const double v = X_ref[0](3);
+  const double lon_margin = SpeedDependentLonMargin(cc, v);
+  const double lat_margin = SpeedDependentLatMargin(cc, v);
+  const EgoFootprints ego =
+      MakeEgoFootprints(truck_config_, X_ref, lon_margin, lat_margin);
+  const double ego_reach =
+      EgoCollisionReach(truck_config_, lon_margin, lat_margin);
+  // OCC 用另一套余量，有 OCC 障碍物时才建。
+  EgoFootprints occ_ego;
+  double occ_reach = 0.0;
+  bool occ_ego_built = false;
+
+  ego_footprints_ = ego;
+  ego_reach_ = ego_reach;
+  occ_footprints_ = EgoFootprints();
+  occ_reach_ = 0.0;
+
+  std::vector<PolyPoint> body;  // 逐步复用，避免每步一次堆分配
+  for (auto& obs : obstacles_) {
+    obs.collision_polys.resize(horizon_ + 1);
+    obs.geo_polys.resize(horizon_ + 1);
     for (int i = 0; i <= horizon_; ++i) {
-      const ConvexCollisionPoly& poly = obs.collision_polys[i];
+      obs.collision_polys[i].Reset();
+      obs.geo_polys[i].Reset();
+    }
+    if (obs.obstacle_ptr == nullptr || obs.body_local.size() < 3) {
+      continue;
+    }
+    const bool is_occ = obs.obstacle_ptr->is_occ();
+    if (is_occ && !occ_ego_built) {
+      occ_ego = MakeEgoFootprints(truck_config_, X_ref, kLonSafetyMarginOcc,
+                                  kLatSafetyMarginOcc);
+      occ_reach = EgoCollisionReach(truck_config_, kLonSafetyMarginOcc,
+                                    kLatSafetyMarginOcc);
+      occ_ego_built = true;
+      occ_footprints_ = occ_ego;
+      occ_reach_ = occ_reach;
+    }
+    const EgoFootprints& fp = is_occ ? occ_ego : ego;
+
+    // 逐步剪枝半径，与 ObstacleSelector::IsRelevant 同源：碰撞多边形含在以障碍物
+    // 位姿为心、两者外接半径之和为半径的圆内，√2 是 SignedDistance 作为真实距离
+    // 下界的最坏比值。超出这个半径的步，下游建墙（> kConflictRange 即跳过）和
+    // 穿透判定都不会用到，建了也是白建。
+    const double prune_r = (is_occ ? occ_reach : ego_reach) + obs.circumradius +
+                           M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
+    const double prune_r_sq = prune_r * prune_r;
+
+    // 上一个真正建过的步，用于静止障碍物的复用。
+    int cached = -1;
+    for (int i = 0; i <= horizon_; ++i) {
+      if ((obs.prediction[i].head<2>() - X_ref[i].head<2>()).squaredNorm() >
+          prune_r_sq) {
+        continue;
+      }
+      // 障碍物没动、自车航向也没变，多边形就是同一个，直接拷贝省掉一次归并。
+      if (cached >= 0 &&
+          (obs.prediction[i].head<2>() - obs.prediction[cached].head<2>())
+                  .squaredNorm() < kPolyReusePoseEps &&
+          std::abs(pnc::NormalizeAngle(obs.prediction[i](2) -
+                                       obs.prediction[cached](2))) <
+              kPolyReuseHeadingTol &&
+          std::abs(pnc::NormalizeAngle(X_ref[i](2) - X_ref[cached](2))) <
+              kPolyReuseHeadingTol) {
+        obs.collision_polys[i] = obs.collision_polys[cached];
+        obs.geo_polys[i] = obs.geo_polys[cached];
+        continue;
+      }
+      BuildPolyAt(&obs, i, fp, &body);
+      cached = i;
+    }
+  }
+}
+
+void ConstraintProjection::BuildPolyAt(ConstraintObstacle* const obs,
+                                       const int i, const EgoFootprints& fp,
+                                       std::vector<PolyPoint>* const body) {
+  PlaceOutlineInto(obs->body_local, obs->prediction[i](0),
+                   obs->prediction[i](1), obs->prediction[i](2), body);
+  // body_local 已规范化，刚体变换只会挪动最低点。
+  RotateToBottomStart(body);
+  MinkowskiSumConvexInto(*body, fp.full[i], &obs->collision_polys[i]);
+  MinkowskiSumConvexInto(*body, fp.geo[i], &obs->geo_polys[i]);
+}
+
+double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
+                                           const bool geo) {
+  double max_depth = 0.0;
+  if (static_cast<int>(X.size()) != horizon_ + 1) {
+    return max_depth;
+  }
+  std::vector<PolyPoint> body;
+  for (auto& obs : obstacles_) {
+    if (static_cast<int>(obs.collision_polys.size()) != horizon_ + 1 ||
+        static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
+      continue;
+    }
+    const bool is_occ =
+        obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ();
+    const EgoFootprints& fp = is_occ ? occ_footprints_ : ego_footprints_;
+    // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
+    // 无穿透。这是补建的判据，比剪枝那个半径紧（不含 √2 和漂移余量）。
+    const double reach = (is_occ ? occ_reach_ : ego_reach_) + obs.circumradius;
+    const double reach_sq = reach * reach;
+    // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
+    for (int i = 1; i <= horizon_; ++i) {
+      if (!obs.collision_polys[i].valid) {
+        // 这一步被剪枝跳过了。剪枝按 X_ref 判，这里查的是优化解 X_，两者偏差够
+        // 大时仍可能撞上，所以要补一次判定，够得着就把多边形补建出来。
+        if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
+            obs.body_local.size() < 3 ||
+            (obs.prediction[i].head<2>() - X[i].head<2>()).squaredNorm() >
+                reach_sq) {
+          continue;
+        }
+        BuildPolyAt(&obs, i, fp, &body);
+        if (!obs.collision_polys[i].valid) {
+          continue;
+        }
+      }
+      const ConvexCollisionPoly& poly =
+          geo ? obs.geo_polys[i] : obs.collision_polys[i];
       if (!poly.valid) {
         continue;
       }
-      const Position& p = X_targets[i];
-      if (!poly.Contains(p)) {
-        continue;  // ego centroid not inside collision polygon => no conflict
-      }
-
-      // Road normal at step i (fallback to obstacle-heading normal if degenerate).
-      Position n_curr(-ty_ref(0, i), tx_ref(0, i));
-      if (n_curr.norm() < 1e-3) {
-        const double ot = obs.prediction[i](2);
-        n_curr << -std::sin(ot), std::cos(ot);
-      }
-      n_curr.normalize();
-
-      // Ray from centroid along the chosen evade direction to the boundary.
-      const Position ray = direction_sign * n_curr;
-      const double t_exit = poly.RayExitDistance(p, ray);
-      if (t_exit <= 0.0) {
-        continue;
-      }
-      const double t_selected = direction_sign * t_exit;
-
-      if (n_curr_arr[i].norm() < 1e-6) {
-        n_curr_arr[i] = n_curr;
-      }
-      if (direction_sign > 0) {
-        t_pos_max[i] = std::max(t_pos_max[i], t_selected);
-      } else {
-        t_neg_min[i] = std::min(t_neg_min[i], t_selected);
+      const double d = SignedDistance(poly, X[i].head<2>());
+      if (d < 0.0) {
+        max_depth = std::max(max_depth, -d);
       }
     }
   }
-
-  for (int i = 0; i <= horizon_; ++i) {
-    const double t_total = t_pos_max[i] + t_neg_min[i];
-    const Position new_pos = X_targets[i] + t_total * n_curr_arr[i];
-    admm_data->z_x[i](0) = new_pos(0);
-    admm_data->z_x[i](1) = new_pos(1);
-  }
-  return true;
+  return max_depth;
 }
 
 }  // namespace planning

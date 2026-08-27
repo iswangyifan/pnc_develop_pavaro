@@ -11,7 +11,7 @@ stage_config: {
   task_type: ST_GRAPH_DECIDER
   task_type: SPEED_DECIDER
   task_type: SPEED_OPTIMIZER
-
+  
   task_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {

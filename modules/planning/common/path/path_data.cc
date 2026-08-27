@@ -105,9 +105,14 @@ pnc::PathPoint PathData::FrenetPointToCartesianPoint(
 }
 
 void PathData::UpdatePlannedPath() {
+  if (planned_path_.empty()) {
+    AERROR << "Planned path is empty.";
+    return;
+  }
   pnc::PathPoint& pt = planned_path_[0];
   if (!pt.has_dkappa()) {
-    if (reference_points_[0].has_dkappa()) {
+    // reference_points_ 只由 PATH_OPTIMIZER 填充，该 task 未启用时为空。
+    if (!reference_points_.empty() && reference_points_[0].has_dkappa()) {
       pt.set_dkappa(reference_points_[0].dkappa());
     } else {
       pt.set_dkappa(0.0);

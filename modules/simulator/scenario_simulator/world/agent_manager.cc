@@ -30,10 +30,16 @@ constexpr double kFarAwayDistance = 500.0;
 constexpr double kLookaheadMin = 5.0;
 constexpr double kLookaheadGain = 1.2;
 constexpr double kLookaheadMax = 30.0;
+// 变道期间按剩余横向偏差额外拉长的前视距离，曲率自然降下来，不用靠横向加速度
+// 限幅去削。只在变道时加：弯道里纯跟踪本来就有稳态内切，偏差一旦反过来加长前视
+// 就成了正反馈，内切会越滚越大。
+constexpr double kLaneChangeLookaheadGain = 6.0;
+constexpr double kLaneChangeLookaheadMax = 25.0;
 // 曲率上限：低速时 v^2 很小，横向加速度限不住，用它兜底（约 R=5m）
 constexpr double kMaxCurvature = 0.2;
-// 横向加速度上限 m/s^2，决定并线的舒适度：kappa <= a_lat / v^2
-constexpr double kMaxLateralAcc = 4.0;
+// 横向加速度上限 m/s^2：kappa <= a_lat / v^2。只当兜底，正常变道够不着它。
+// 别再往下压，R=30 路口 6m/s 转弯本身就要 1.2。
+constexpr double kMaxLateralAcc = 2.0;
 // 横向偏差小于该值即认为已贴到目标车道，变道完成
 constexpr double kLaneChangeDoneLateral = 0.25;
 // 编队领航车占用的保留 id 段（99990 + vehicle_pos - 1）。
@@ -107,18 +113,27 @@ const AgentManager::LaneGeometry* AgentManager::GetLaneGeometry(int lane_id) {
   return &inserted.first->second;
 }
 
-double AgentManager::LaneOffsetOf(const Agent& agent, double lane_width) {
-  if (agent.lane_offset_dir == 0) {
+double AgentManager::LaneChangeLookahead(const Agent& agent) {
+  if (agent.target_lane_id == agent.lane_id) {
+    return 0.0;
+  }
+  return std::min(kLaneChangeLookaheadMax,
+                  kLaneChangeLookaheadGain * std::fabs(agent.lateral_error));
+}
+
+double AgentManager::HugOffsetOf(const Agent& agent) {
+  const LaneGeometry* geometry = GetLaneGeometry(agent.lane_id);
+  if (geometry == nullptr) {
     return 0.0;
   }
   // 车侧边正好压线：半车道宽 - 半车宽
-  const double bias = std::max(0.0, 0.5 * lane_width - 0.5 * agent.width);
-  return agent.lane_offset_dir > 0 ? bias : -bias;
+  return std::max(0.0, 0.5 * geometry->width - 0.5 * agent.width);
 }
 
 bool AgentManager::PurePursuitStep(const LaneGeometry& geometry, double dt,
-                                   double v, double lateral_bias, double* x,
-                                   double* y, double* theta, double* lateral) {
+                                   double v, double lateral_bias,
+                                   double extra_lookahead, double* x, double* y,
+                                   double* theta, double* lateral) {
   double s = 0.0;
   double l = 0.0;
   if (!geometry.segments->GetProjection({*x, *y}, &s, &l)) {
@@ -132,7 +147,8 @@ bool AgentManager::PurePursuitStep(const LaneGeometry& geometry, double dt,
 
   // 前视点取参考线上 s + Ld 处
   const double lookahead =
-      std::max(kLookaheadMin, std::min(kLookaheadMax, kLookaheadGain * v));
+      std::max(kLookaheadMin, std::min(kLookaheadMax, kLookaheadGain * v)) +
+      extra_lookahead;
   double target_s = s + lookahead;
   if (geometry.is_loop) {
     target_s = WrapS(target_s, geometry.length);
@@ -436,8 +452,23 @@ bool AgentManager::SetLaneOffset(int id, int direction) {
     return false;
   }
   const int dir = direction > 0 ? 1 : (direction < 0 ? -1 : 0);
+  const int now = agent.lane_offset > 0.0 ? 1 : (agent.lane_offset < 0.0 ? -1 : 0);
   // 再按一次同方向就回中心线，两个按钮就能覆盖左/中/右三种状态
-  agent.lane_offset_dir = (agent.lane_offset_dir == dir) ? 0 : dir;
+  agent.lane_offset = (now == dir) ? 0.0 : dir * HugOffsetOf(agent);
+  return true;
+}
+
+bool AgentManager::SetLateralOffset(int id, double offset) {
+  auto it = agents_.find(id);
+  if (it == agents_.end()) {
+    return false;
+  }
+  Agent& agent = it->second;
+  if (agent.path_type != AgentPathType::LANE) {
+    AWARN << "agent " << id << " is not lane-following, ignore lateral offset";
+    return false;
+  }
+  agent.lane_offset = offset;
   return true;
 }
 
@@ -540,8 +571,8 @@ void AgentManager::UpdateAlongLane(Agent* agent, double dt,
   }
 
   // 横向：纯跟踪，位姿直接由单轮模型积分
-  const double bias = LaneOffsetOf(*agent, geometry->width);
-  if (!PurePursuitStep(*geometry, dt, agent->v, bias, &agent->x, &agent->y,
+  if (!PurePursuitStep(*geometry, dt, agent->v, agent->lane_offset,
+                       LaneChangeLookahead(*agent), &agent->x, &agent->y,
                        &agent->theta, &agent->lateral_error)) {
     agent->path_type = AgentPathType::LINE;
     return;
@@ -570,7 +601,8 @@ void AgentManager::PredictTrajectory(Agent* agent,
   double theta = agent->theta;
   double v = agent->v;
   double travelled = 0.0;
-  const double bias = LaneOffsetOf(*agent, geometry.width);
+  // 整条预测用同一个前视增量：滚动中偏差会变，但重算它就等于假设变道进度已知
+  const double extra_lookahead = LaneChangeLookahead(*agent);
   for (double t = 0.0; t <= traj_time_; t += traj_resolution_) {
     agent->trajectory.emplace_back(x, y, theta, v, t, travelled);
 
@@ -579,8 +611,8 @@ void AgentManager::PredictTrajectory(Agent* agent,
     const double px = x;
     const double py = y;
     double lateral = 0.0;
-    if (!PurePursuitStep(geometry, traj_resolution_, v, bias, &x, &y, &theta,
-                         &lateral)) {
+    if (!PurePursuitStep(geometry, traj_resolution_, v, agent->lane_offset,
+                         extra_lookahead, &x, &y, &theta, &lateral)) {
       break;
     }
     travelled += std::hypot(x - px, y - py);
@@ -607,12 +639,13 @@ void AgentManager::InitTraffic(const TrafficFlowConfig& config,
   }
 }
 
-int AgentManager::RollLaneOffsetDir() {
+double AgentManager::RollLaneOffset(const Agent& agent) {
   std::uniform_real_distribution<double> unit(0.0, 1.0);
   if (unit(traffic_rng_) >= traffic_.lane_offset_ratio()) {
-    return 0;  // 走中心线
+    return 0.0;  // 走中心线
   }
-  return unit(traffic_rng_) < 0.5 ? 1 : -1;
+  const double dir = unit(traffic_rng_) < 0.5 ? 1.0 : -1.0;
+  return dir * HugOffsetOf(agent);
 }
 
 double AgentManager::RollTrafficSpeed() {
@@ -842,7 +875,7 @@ bool AgentManager::SpawnTrafficOne(const EgoState& ego, double now_sec,
   Agent& agent = agents_[id];
   agent.is_traffic = true;
   agent.v = speed;
-  agent.lane_offset_dir = RollLaneOffsetDir();
+  agent.lane_offset = RollLaneOffset(agent);
   // 首次变道时刻在 [0, interval) 内均匀取：车在窗口里只待
   // 窗口长/相对速度 那么久，按完整周期排会让大多数车没轮到变道就出窗了。
   agent.next_lane_change_sec =
@@ -886,7 +919,7 @@ int AgentManager::UpdateTraffic(const EgoState& ego, double now_sec) {
       agent.next_lane_change_sec =
           now_sec + traffic_.lane_change_interval_sec() *
                         (0.5 + 1.5 * unit(traffic_rng_));
-      agent.lane_offset_dir = RollLaneOffsetDir();
+      agent.lane_offset = RollLaneOffset(agent);
       if (agent.target_lane_id != agent.lane_id) {
         continue;  // 上一次变道还没走完
       }

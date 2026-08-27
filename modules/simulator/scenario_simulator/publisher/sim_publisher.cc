@@ -547,6 +547,10 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
     obs->set_timestamp(now_sec);
     obs->set_id(agent.id);
     obs->set_tracking_time(now_sec - agent.spawn_time_sec);
+    // 1 = 主功能目标。planning 的 IsValidPerceptionObstacle 只认这个值，
+    // 不填（默认 0）整条障碍物会被判无效丢掉。
+    obs->set_is_debug_obstacle(1);
+
     obs->mutable_position()->set_x(px);
     obs->mutable_position()->set_y(py);
     obs->mutable_position()->set_z(0.0);
@@ -714,6 +718,10 @@ void SimPublisher::PublishLeadVehicles(double now_sec, const EgoState& ego,
   obs->set_timestamp(now_sec);
   obs->set_id(platoon.lead_vehicle_id());
   obs->set_tracking_time(now_sec - lead->spawn_time_sec);
+  // 1 = 主功能目标。planning 的 IsValidPerceptionObstacle 只认这个值，
+  // 不填（默认 0）整条障碍物会被判无效丢掉。
+  obs->set_is_debug_obstacle(1);
+
   obs->mutable_position()->set_x(px);
   obs->mutable_position()->set_y(py);
   obs->mutable_position()->set_z(0.0);

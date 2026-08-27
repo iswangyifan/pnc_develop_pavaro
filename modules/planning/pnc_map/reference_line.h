@@ -118,6 +118,11 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   std::pair<std::array<double, 3>, std::array<double, 3>> 
   ToFrenetFrame(const pnc::TrajectoryPoint& trajectory_point) const;
 
+  // 凸多边形顶点（逆时针）的 SL 包络。感知发多边形的目标直接用它，不必先
+  // 退化成盒子。
+  bool GetSLBoundary(const std::vector<pnc::Vec2d>& corners,
+                     planning::SLBoundary* const sl_boundary) const;
+
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const;
 
   bool GetSpeedLimitFromS(const double s, double* const speed) const;
