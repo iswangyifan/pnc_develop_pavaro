@@ -5,6 +5,8 @@
 #include "tasks/builders/world_model_task.h"
 
 #include "common/geometry/geometry2d.h"
+#include "common/math/math_utils.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/types/ego_state.h"
 #include "common/util/coordinate.h"
 
@@ -249,17 +251,19 @@ const pnc::LeadVehicle* SelectLeadVehicle(
   return best;
 }
 
-bool ResolveLeadLocalPose(const pnc::LeadVehicle& lead, double ego_x,
-                          double ego_y, double ego_theta, double* local_x,
-                          double* local_y, double* local_theta) {
-  if (local_x == nullptr || local_y == nullptr || local_theta == nullptr) {
+// Match planning LeadVehicle::set_current_localize (non-UTM path):
+// vehicle-frame EM pose -> optional rear-axle shift -> transform with
+// LeadVehicles.localization_pose (fallback: ego localize).
+bool ResolveLeadLocalPoseLikePlanning(const pnc::LeadVehicles& lead_vehicles,
+                                      const pnc::LeadVehicle& lead,
+                                      double ego_x, double ego_y,
+                                      double ego_theta, double* local_x,
+                                      double* local_y, double* local_theta,
+                                      double* vehicle_x, double* vehicle_y) {
+  if (local_x == nullptr || local_y == nullptr || local_theta == nullptr ||
+      vehicle_x == nullptr || vehicle_y == nullptr) {
     return false;
   }
-
-  // Match debug platoon drawing + displayFrame: EM lead position is vehicle
-  // frame, promote with the current ego localization pose. Do not prefer
-  // global_localize_state here — on this platform it is often unset/stale and
-  // would place history far from ego, then the distance gate clears it.
   if (!lead.has_position() || !IsFinite(lead.position().x()) ||
       !IsFinite(lead.position().y()) || !IsFinite(lead.position().theta())) {
     return false;
@@ -268,11 +272,79 @@ bool ResolveLeadLocalPose(const pnc::LeadVehicle& lead, double ego_x,
   double x = lead.position().x();
   double y = lead.position().y();
   double theta = lead.position().theta();
-  pnc::TransformVehicleToLocalCoord(ego_x, ego_y, ego_theta, &x, &y, &theta);
+  *vehicle_x = x;
+  *vehicle_y = y;
+
+  const uint32_t message_source =
+      lead.has_message_source() ? lead.message_source() : 0U;
+  const uint32_t perception_id =
+      lead.has_perception_id() ? lead.perception_id() : 0U;
+  const bool is_trailer_towing =
+      !lead.has_vehicle_config() || lead.vehicle_config().towing() != 2U;
+  if ((message_source == 2U ||
+       (message_source == 1U && perception_id == 0U)) &&
+      is_trailer_towing && lead.has_length() && lead.length() > 1.0e-3) {
+    const auto& tractor =
+        pnc::TruckConfigProvider::GetConfig().tractor_config();
+    const double shift_dis =
+        lead.length() / 2.0 -
+        (tractor.front_edge_to_center() + tractor.rear_axle_to_center());
+    x += shift_dis * std::cos(theta);
+    y += shift_dis * std::sin(theta);
+  }
+
+  double origin_x = ego_x;
+  double origin_y = ego_y;
+  double origin_theta = ego_theta;
+  if (lead_vehicles.has_localization_pose() &&
+      lead_vehicles.localization_pose().x() != 0.0 &&
+      IsFinite(lead_vehicles.localization_pose().x()) &&
+      IsFinite(lead_vehicles.localization_pose().y()) &&
+      IsFinite(lead_vehicles.localization_pose().theta())) {
+    origin_x = lead_vehicles.localization_pose().x();
+    origin_y = lead_vehicles.localization_pose().y();
+    origin_theta = lead_vehicles.localization_pose().theta();
+  }
+
+  pnc::TransformVehicleToLocalCoord(origin_x, origin_y, origin_theta, &x, &y,
+                                    &theta);
   *local_x = x;
   *local_y = y;
   *local_theta = theta;
   return IsFinite(x) && IsFinite(y) && IsFinite(theta);
+}
+
+// Match planning LeadVehicle::IsLeadVehicleLegal (+ IsValied zero gate).
+bool IsLeadVehicleLegalLikePlanning(double local_x, double local_y,
+                                    double local_theta, double vehicle_x,
+                                    double vehicle_y, double ego_x,
+                                    double ego_y, double ego_theta,
+                                    double ego_speed_mps) {
+  if (std::fabs(vehicle_x) < pnc::kMathEpsilon &&
+      std::fabs(vehicle_y) < pnc::kMathEpsilon) {
+    return false;
+  }
+
+  const double distance = std::hypot(local_x - ego_x, local_y - ego_y);
+  constexpr double kTimeFactor = 12.0;
+  const double valid_distance_threshold =
+      std::max(220.0, ego_speed_mps * kTimeFactor);
+  if (distance > valid_distance_threshold || distance < 7.0) {
+    return false;
+  }
+
+  double lead_x = local_x;
+  double lead_y = local_y;
+  double lead_theta = local_theta;
+  pnc::TransformLocalToVehicleCoord(ego_x, ego_y, ego_theta, &lead_x, &lead_y,
+                                    &lead_theta);
+  const auto& tractor =
+      pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (std::fabs(lead_theta) < M_PI / 4.0 &&
+      lead_x < tractor.wheel_base() + tractor.front_overhang_length()) {
+    return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -358,29 +430,23 @@ void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
   lead_history_tracker_.set_id(lead->id());
 
   const auto& ego = ego_model.State();
+  const double ego_speed = ego_model.SpeedMpsOr(ego.speed_mps);
   double local_x = 0.0;
   double local_y = 0.0;
   double local_theta = 0.0;
-  if (!ResolveLeadLocalPose(*lead, ego.x, ego.y, ego.heading, &local_x,
-                            &local_y, &local_theta)) {
-    // Keep existing history when the current pose is briefly unusable.
-    lead_history_tracker_.FillTrajectory(&world_model->lead_history_path);
-    world_model->has_lead_history_path =
-        world_model->lead_history_path.HasPath();
-    return;
-  }
-
-  // Soft legality gate: skip this sample, but do not wipe the buffer. Clearing
-  // on every out-of-range frame was wiping lead history completely when pose
-  // resolution was wrong.
-  const double distance = std::hypot(local_x - ego.x, local_y - ego.y);
-  const double ego_speed = ego_model.SpeedMpsOr(ego.speed_mps);
-  const double valid_distance_threshold =
-      std::max(220.0, ego_speed * 12.0);
-  if (distance > valid_distance_threshold || distance < 1.0) {
-    lead_history_tracker_.FillTrajectory(&world_model->lead_history_path);
-    world_model->has_lead_history_path =
-        world_model->lead_history_path.HasPath();
+  double vehicle_x = 0.0;
+  double vehicle_y = 0.0;
+  if (!ResolveLeadLocalPoseLikePlanning(input.lead_vehicles_snapshot, *lead,
+                                        ego.x, ego.y, ego.heading, &local_x,
+                                        &local_y, &local_theta, &vehicle_x,
+                                        &vehicle_y) ||
+      !IsLeadVehicleLegalLikePlanning(local_x, local_y, local_theta, vehicle_x,
+                                      vehicle_y, ego.x, ego.y, ego.heading,
+                                      ego_speed)) {
+    // Match planning set_history_trajectory: illegal lead clears history.
+    lead_history_tracker_.Clear();
+    world_model->has_lead_history_path = false;
+    world_model->lead_history_path = WorldModelHistoryTrajectory{};
     return;
   }
 
@@ -390,11 +456,12 @@ void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
     lead_acc = 0.0;
   }
 
+  // Planning LeadVehicle::set_history_trajectory has no min-spacing filter.
   lead_history_tracker_.Update(
       frame->timestamp_sec(), local_x, local_y, local_theta, lead_speed,
       lead_acc, ego.x, ego.y, ego.heading, config.history_retain_length_m,
       ego_speed, /*judge_first_segment_in_ref_frame=*/true,
-      config.history_min_point_spacing_m);
+      /*min_point_spacing_m=*/0.0);
   lead_history_tracker_.FillTrajectory(&world_model->lead_history_path);
   world_model->has_lead_history_path = world_model->lead_history_path.HasPath();
 }
