@@ -1,0 +1,66 @@
+# 路口转弯工况：直道 → 90° 右转 → 直道 → 90° 左转 → 直道（开放道路，不闭环）。
+# 转弯半径 R=30m、编队车速 6m/s → 侧向加速度 1.2m/s²。
+#
+# 调参：转弯半径 R 改 curvature=±1/R，同时把 length 改成 (π/2)*R；
+#       车速改 lead_vehicle.cruise_speed（a = v²/R，别超 2m/s²）。
+name : "intersection_turns"
+
+lane_source {
+  type : PROCEDURAL
+  lane_num : 3
+  lane_width : 3.75
+  max_speed_limit : 22.2
+  min_speed_limit : 0.0
+  # 弯段 1m 采样：R=30 上弦高误差 1mm，且给曲率估计留足点数
+  point_interval : 1.0
+
+  # 起步直道。自车 init_s=50，离第一个弯口 70m，6m/s 下约 12s 进弯
+  segment { length : 120.0  curvature :  0.0 }
+  # 90° 右转，R=30
+  segment { length : 47.124 curvature : -0.0333333 }
+  # 两弯之间的直线段，看自车能否回正并稳住
+  segment { length : 80.0   curvature :  0.0 }
+  # 90° 左转，R=30
+  segment { length : 47.124 curvature :  0.0333333 }
+  # 出弯直道，留出回正与观察距离
+  segment { length : 200.0  curvature :  0.0 }
+}
+
+# 中间车道：车道中心线与道路中心线重合，两个弯的半径都是 30m
+ego {
+  init_lane_order : 2
+  init_s : 50.0
+  init_speed : 0.0
+  control_mode : "k"
+}
+
+lead_vehicle {
+  init_gap : 30.0
+  cruise_speed : 6.0
+  length : 16.5
+  width : 2.5
+  height : 3.9
+  with_trailer : true
+  weight_ton : 40.0
+  vehicle_id : "leader"
+}
+
+platoon {
+  vehicle_pos : 1
+  init_state : 13
+  vehicle_id : "ego"
+  target_speed_kph : 21.6
+  target_time_headway : 1.5
+}
+
+perception_range {
+  forward : 150.0
+  backward : 100.0
+}
+
+em_lanes_range {
+  backward : -50.0
+  forward : 200.0
+}
+
+http_port : 8090

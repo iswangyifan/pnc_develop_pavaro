@@ -79,9 +79,9 @@ struct Agent {
   // 变道方向 1=左 -1=右 0=无。领航车据此发转向灯与 maneuver_type，
   // planning 的 LeadVehicle 靠转向灯判断领航车变道。
   int lane_change_direction = 0;
-  // 贴线行驶：1=贴左侧车道线 -1=贴右侧车道线 0=走中心线。
+  // 相对车道中心线的横向偏移 m，正=左。可以超出车道线，用来做缓慢挤入。
   // 与变道不同，它不打转向灯——正好用来验 planning 会不会把贴线误判成变道。
-  int lane_offset_dir = 0;
+  double lane_offset = 0.0;
   // 当前相对跟踪参考线（中心线 + 贴线偏移）的横向偏差 m
   double lateral_error = 0.0;
 

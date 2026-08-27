@@ -43,6 +43,10 @@ class PurePursuitController {
       const std::vector<pnc::PathPoint>& path,
       const Eigen::Vector4d& vehicle_state, double* const steer);
 
+  bool ComputeControlCommandWithShift(
+      const std::vector<pnc::PathPoint>& path,
+      const Eigen::Vector4d& vehicle_state, double lat_track_offset, double* const steer);
+
  private:
   /**
    * @brief Search for the lookahead point on the path.

@@ -583,6 +583,11 @@ bool PathBoundDecider::Process(
 
   Task::Process(reference_line_info, frame);
 
+  if (!config_.path_bound_decider_config().enabled()) {
+    AERROR << "Skip PathBoundDecider according config.";
+    return true;
+  }
+
   auto* path_boundary = reference_line_info->mutable_path_boundary();
   std::string blocking_obstacle_id;
   bool is_bound_clear = true;  // There is no obstacles
