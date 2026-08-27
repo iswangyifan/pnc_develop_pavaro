@@ -27,6 +27,8 @@
 #   -guardian       启用 safety_guardian 模块
 #   -d              打开 planning debug 数据发布（simulator.conf）
 #   --loop <true|false>  是否循环播放（临时改 looping，退出后还原）
+#   --slave         按「从板」角色运行（DAG board_role=BOARD_ROLE_SLAVE，IsSlave() 返回 true）
+#                   回放从板 bag 时必须加，否则 /slave 前缀的话题订阅不上；不加即为主板
 #   --gdb           使用 gdb 启动 pavaro（排查崩溃，进入 gdb 后输入 run 开始运行）
 # 网页可视化附加选项：
 #   --reinstall             强制重新解压 middleware.tar.gz / html.zip 到 /middleware
@@ -87,6 +89,7 @@ MODIFY_CONTROL=0
 MODIFY_SAFETY=0
 MODIFY_GUARDIAN=0
 MODIFY_RVIZ_DEBUG=0
+BOARD_ROLE=BOARD_ROLE_MASTER   # --slave 时改为 BOARD_ROLE_SLAVE
 
 REINSTALL_ASSETS=0
 MANAGE_NGINX=1
@@ -180,6 +183,7 @@ while [ $# -gt 0 ]; do
         -safe) MODIFY_SAFETY=1; shift 1 ;;
         -guardian) MODIFY_GUARDIAN=1; shift 1 ;;
         -d) MODIFY_RVIZ_DEBUG=1; shift 1 ;;
+        --slave) BOARD_ROLE=BOARD_ROLE_SLAVE; shift 1 ;;
         --reinstall) REINSTALL_ASSETS=1; shift 1 ;;
         --no-nginx) MANAGE_NGINX=0; shift 1 ;;
         --stop-nginx-on-exit) STOP_NGINX_ON_EXIT=1; shift 1 ;;
@@ -199,7 +203,7 @@ while [ $# -gt 0 ]; do
         -h|--help) usage ;;
         *)
             echo "未知选项: $1"
-            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--loop true|false] [--gdb] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--loop true|false] [--slave] [--gdb] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
             exit 1 ;;
     esac
 done
@@ -355,6 +359,43 @@ ensure_bridge_in_dag() {
     else
         echo "警告：DAG 中未找到 lichtblick_bridge.module，网页可能收不到数据。"
         echo "      请在 $DAG_FILE 的 modules{} 中加入：module : \"module/lichtblick_bridge.module\""
+    fi
+}
+
+# ============================================================================
+# D. 设置 DAG 的 board_role（决定 IsMaster() / IsSlave()）
+#    board_role 是 DagConfig 的顶层字段，只来自 DAG，bag 里没有这个信息。
+#    回放从板 bag 必须设成 BOARD_ROLE_SLAVE，否则 planning/control/safety 的
+#    SubTopic() 不加 /slave 前缀，/slave/perception/em/prediction 等话题订阅不上。
+# ============================================================================
+set_board_role_in_dag() {
+    local role="$1"
+    [ -f "$DAG_FILE" ] || { echo "错误：DAG 文件不存在: $DAG_FILE"; exit 1; }
+
+    local target_re="^[[:space:]]*board_role[[:space:]]*:[[:space:]]*${role}[[:space:]]*$"
+    if grep -qE "$target_re" "$DAG_FILE"; then
+        echo "DAG board_role 已是 $role，无需修改"
+        return 0
+    fi
+
+    [ -f "$BACKUP_DAG" ] || { cp "$DAG_FILE" "$BACKUP_DAG"; echo "已备份 DAG 文件至 $BACKUP_DAG"; }
+    DAG_MODIFIED=1
+
+    if grep -qE '^[[:space:]]*board_role[[:space:]]*:' "$DAG_FILE"; then
+        sed -i -E "s|^([[:space:]]*board_role[[:space:]]*:[[:space:]]*).*|\1${role}|" "$DAG_FILE"
+    else
+        # 追加到文件末尾（顶层字段，不能落在任何 {} 内）
+        printf '\nboard_role : %s\n' "$role" >> "$DAG_FILE"
+    fi
+
+    if grep -qE "$target_re" "$DAG_FILE"; then
+        if [ "$role" = "BOARD_ROLE_SLAVE" ]; then
+            echo "已设置 DAG board_role = $role（从板：预测等话题订阅 /slave 前缀名）"
+        else
+            echo "已设置 DAG board_role = $role（主板：话题不加前缀）"
+        fi
+    else
+        echo "警告：设置 board_role 失败，请检查 $DAG_FILE"
     fi
 }
 
@@ -516,10 +557,13 @@ if [ $MODIFY_RVIZ_DEBUG -eq 1 ]; then
     fi
 fi
 
-# ---------- 6. 确保网页数据源模块启用 ----------
+# ---------- 6. --slave：设置板卡角色（IsMaster() / IsSlave()） ----------
+set_board_role_in_dag "$BOARD_ROLE"
+
+# ---------- 7. 确保网页数据源模块启用 ----------
 ensure_bridge_in_dag
 
-# ---------- 7. 启动前清理残留进程 / 共享内存 ----------
+# ---------- 8. 启动前清理残留进程 / 共享内存 ----------
 echo "检查并清理残留进程..."
 pkill -x pavaro 2>/dev/null
 pkill -9 -f "data_recorder_master" 2>/dev/null
@@ -531,7 +575,7 @@ if pgrep -x pavaro >/dev/null 2>&1; then
 fi
 clean_stale_shm
 
-# ---------- 8. 启动 pavaro（回放） ----------
+# ---------- 9. 启动 pavaro（回放） ----------
 echo ""
 echo "==================================================================="
 echo "  网页可视化已就绪，请在浏览器打开："
@@ -548,6 +592,11 @@ if [ $USE_GDB -eq 1 ]; then
     echo "提示：gdb 启动后会自动忽略 SIGPIPE 并 run，崩溃后输入 bt full 查看堆栈。"
 fi
 
+if [ "$BOARD_ROLE" = "BOARD_ROLE_SLAVE" ]; then
+    echo "板卡角色: 从板 (IsSlave()=true)"
+else
+    echo "板卡角色: 主板 (IsMaster()=true)，如需回放从板 bag 请加 --slave"
+fi
 echo "启动 pavaro: $EXEC_CMD"
 
 # 用「后台任务 + wait」启动，确保 SIGINT 能被 trap 立即响应（pavaro 死锁时也能 Ctrl+C 退出）。
@@ -556,7 +605,7 @@ PAVARO_PID=$!
 wait "$PAVARO_PID"
 EXIT_CODE=$?
 
-# ---------- 9. 退出清理 ----------
+# ---------- 10. 退出清理 ----------
 # 还原所有被修改的配置（正常/异常退出都还原，与 logsim.sh -b/-p 语义保持一致的稳妥做法）
 if [ $EXIT_CODE -ne 0 ]; then
     echo "检测到 pavaro 异常退出 (exit code: $EXIT_CODE)，正在还原配置..."
