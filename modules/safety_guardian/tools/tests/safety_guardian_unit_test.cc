@@ -170,6 +170,8 @@ void SetEgoStateSpeed(Frame *frame, double speed_mps) {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.speed_mps = speed_mps;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
 }
 
 void ProcessObstacleInputs(Frame *frame, const SafetyGuardianConfig &config) {

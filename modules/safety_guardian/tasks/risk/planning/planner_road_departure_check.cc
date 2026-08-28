@@ -75,7 +75,7 @@ std::vector<VehiclePoint> CollectEgoEdges(const Frame& frame,
   const bool has_ego = frame.ego_model().HasState();
   const auto& world_model = frame.world_model();
   if (has_ego && world_model.HasEgoRegionMap()) {
-    const auto& ego = frame.ego_model().State();
+    const auto& ego = frame.ego_model().PlanningFrameState();
     const auto& regions = world_model.QueryEgoRegionMap();
     AppendPolygonVertices(regions.tractor_polygon, ego, true, &vertices);
     AppendPolygonVertices(regions.trailer_polygon, ego, true, &vertices);

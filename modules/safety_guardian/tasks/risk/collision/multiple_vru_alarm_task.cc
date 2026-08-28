@@ -45,19 +45,22 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
     if (classified_alarm::IsVru(obstacle) &&
-        classified_alarm::InVruNeighborhood(obstacle)) {
+        (classified_alarm::InVruNeighborhood(obstacle) ||
+         obstacle.collision_info.has_collision)) {
       ++vru_count;
     }
   }
-  const bool raw_hit = vru_count >= std::max<std::size_t>(1, config.min_count);
+  const std::size_t min_count = std::max<std::size_t>(1, config.min_count);
+  const bool raw_hit = vru_count >= min_count;
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
-      raw_hit, classified_alarm::RequiredFrames(config.consecutive_frames),
-      &consecutive_hit_frames_);
-  if (alarm->active && consecutive_hit_frames_ ==
-                           classified_alarm::RequiredFrames(
-                               config.consecutive_frames)) {
-    AINFO << "multiple vru warning active count=" << vru_count
-          << " consecutive_frames=" << consecutive_hit_frames_;
+      raw_hit, required_frames, &consecutive_hit_frames_);
+  if (raw_hit) {
+    AINFO << "multiple vru count=" << vru_count << "/" << min_count
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

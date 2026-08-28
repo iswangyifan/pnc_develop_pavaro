@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
 #include "common/types/ego_state.h"
 #include "common/world/world_model.h"
@@ -56,6 +57,12 @@ inline bool IsOppositeDirection(const WorldModelObstacle& obstacle,
 
 inline double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
+}
+
+inline const char* Yn(bool value) { return value ? "Y" : "N"; }
+
+inline const char* ContactRegionName(CollisionContactRegion region) {
+  return CollisionContactRegionToString(region);
 }
 
 inline bool InSideArea(const WorldModelObstacle& obstacle, bool left) {

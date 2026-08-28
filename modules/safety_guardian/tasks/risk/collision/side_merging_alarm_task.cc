@@ -9,6 +9,7 @@
 
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -41,6 +42,28 @@ double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }
 
+bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::LEFT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::REAR_LEFT;
+}
+
+bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::RIGHT ||
+         region == CollisionContactRegion::FRONT_RIGHT ||
+         region == CollisionContactRegion::REAR_RIGHT;
+}
+
 bool PassesMergingKinematics(bool left_side, const WorldModelObstacle& obstacle,
                              const EgoState& ego,
                              const SideMergingAlarmConfig& config) {
@@ -71,14 +94,14 @@ void SideMergingAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 bool SideMergingAlarmTask::EvaluateLeft(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const SideMergingAlarmConfig& config) const {
-  return obstacle.region.ego_left_area &&
+  return (obstacle.region.ego_left_area || HasLeftBodyCollision(obstacle)) &&
          PassesMergingKinematics(true, obstacle, ego, config);
 }
 
 bool SideMergingAlarmTask::EvaluateRight(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const SideMergingAlarmConfig& config) const {
-  return obstacle.region.ego_right_area &&
+  return (obstacle.region.ego_right_area || HasRightBodyCollision(obstacle)) &&
          PassesMergingKinematics(false, obstacle, ego, config);
 }
 
@@ -102,17 +125,22 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().State();
+  const EgoState& ego = frame->ego_model().PlanningFrameState();
   bool raw_hit = false;
   uint32_t hit_id = 0;
+  const WorldModelObstacle* hit = nullptr;
+  bool left_hit = false;
+  bool right_hit = false;
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
-    if (!EvaluateLeft(obstacle, ego, config) &&
-        !EvaluateRight(obstacle, ego, config)) {
+    left_hit = EvaluateLeft(obstacle, ego, config);
+    right_hit = EvaluateRight(obstacle, ego, config);
+    if (!left_hit && !right_hit) {
       continue;
     }
     raw_hit = true;
     hit_id = obstacle.id;
+    hit = &obstacle;
     break;
   }
 
@@ -125,9 +153,19 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
-  if (alarm->active && consecutive_hit_frames_ == required_frames) {
-    AINFO << "side merging object warning active target_id=" << hit_id
-          << " consecutive_frames=" << consecutive_hit_frames_;
+  if (hit != nullptr) {
+    AINFO << "side merging id=" << hit_id
+          << " L=" << classified_alarm::Yn(left_hit)
+          << " R=" << classified_alarm::Yn(right_hit)
+          << " vy_rel=" << hit->vel_y_rel << " v=" << ObstacleSpeedMps(*hit)
+          << " coll="
+          << classified_alarm::Yn(hit->collision_info.has_collision)
+          << " contact="
+          << classified_alarm::ContactRegionName(
+                 hit->collision_info.contact_region)
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

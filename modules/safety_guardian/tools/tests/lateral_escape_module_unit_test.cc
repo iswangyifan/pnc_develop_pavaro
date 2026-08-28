@@ -560,6 +560,8 @@ Frame BuildTrackerTestFrame(double ego_y) {
   ego_model->state.y = ego_y;
   ego_model->state.heading = 0.0;
   ego_model->state.speed_mps = 2.0;
+  ego_model->planning_frame_state = ego_model->state;
+  ego_model->has_planning_frame_state = true;
   ego_model->has_chassis = true;
   ego_model->chassis.valid = true;
   ego_model->chassis.speed_mps = 2.0;

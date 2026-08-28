@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "common/config/safety_guardian_config_loader.h"
+#include "common/logger.h"
 #include "tasks/task_factory.h"
 
 namespace deepway {
@@ -481,6 +482,10 @@ const SafetyGuardianConfig* SafetyGuardian::config() const {
 
 bool SafetyGuardian::Process(const InputSnapshot& input_snapshot,
                              GuardianOutput* output) {
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    AINFO << " ================ safety sequence_num: "
+          << injector_->internal()->sequence_num();
+  }
   return RunOnce(input_snapshot, output);
 }
 

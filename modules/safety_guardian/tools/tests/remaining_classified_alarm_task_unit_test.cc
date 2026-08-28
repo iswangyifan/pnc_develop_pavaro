@@ -71,6 +71,8 @@ Frame MakeFrame() {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.heading = 0.0;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -78,6 +80,15 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void SetBodyCollision(WorldModelObstacle* obstacle,
+                      CollisionContactRegion region, double ttc_sec) {
+  obstacle->collision_info.evaluated = true;
+  obstacle->collision_info.has_collision = true;
+  obstacle->collision_info.contact_region = region;
+  obstacle->collision_info.ttc_sec = ttc_sec;
+  obstacle->collision_info.contact_body = "TRACTOR";
 }
 
 template <typename TaskT>
@@ -342,6 +353,61 @@ void TestWrongWaySlowIgnored() {
       "slow oncoming vehicle should not alarm");
 }
 
+void TestRearCollisionTtcWithoutRearArea() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(114);
+  obstacle.vel_x_rel = 0.2;
+  obstacle.sl_coordinate.SL_s = -40.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, 1.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear collision ttc execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approaching_vehicle_warning.active,
+             "REAR body-overlap ttc should latch");
+}
+
+void TestSideVruUsesLeftCollision() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(115);
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 0.8);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru collision execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+             "LEFT body collision should trigger side vru");
+}
+
+void TestCutInUsesFrontLeftCollision() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(116);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in collision execute");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      "FRONT_LEFT body collision should trigger cut-in");
+}
+
+void TestWrongWayUsesFrontCollision() {
+  WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(117);
+  obstacle.heading = M_PI;
+  obstacle.vx = 8.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way collision execute");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      "FRONT body collision should count as front corridor for wrong-way");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -363,6 +429,10 @@ int main() {
   deepway::safety_guardian::TestWrongWayVehicleLatches();
   deepway::safety_guardian::TestWrongWaySameDirectionIgnored();
   deepway::safety_guardian::TestWrongWaySlowIgnored();
+  deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();
+  deepway::safety_guardian::TestSideVruUsesLeftCollision();
+  deepway::safety_guardian::TestCutInUsesFrontLeftCollision();
+  deepway::safety_guardian::TestWrongWayUsesFrontCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

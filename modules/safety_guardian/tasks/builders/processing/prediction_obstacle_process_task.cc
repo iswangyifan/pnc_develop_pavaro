@@ -4,10 +4,14 @@
 
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/geometry/geometry2d.h"
+#include "common/logger.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
 
@@ -18,6 +22,93 @@ namespace {
 constexpr double kMinimumObstacleDimensionM = 1.0e-3;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
+constexpr double kTtcGateEps = 1.0e-6;
+constexpr double kDegToRad = M_PI / 180.0;
+
+const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
+  switch (type) {
+    case WorldModelObstacle::ObstacleType::PEDESTRIAN:
+      return "PEDESTRIAN";
+    case WorldModelObstacle::ObstacleType::BICYCLE:
+      return "BICYCLE";
+    case WorldModelObstacle::ObstacleType::VEHICLE:
+      return "VEHICLE";
+    default:
+      return "OTHER";
+  }
+}
+
+const char* Yn(bool value) { return value ? "Y" : "N"; }
+
+double ObstacleLongitudinalHalfExtent(double heading_rel_rad, double length,
+                                      double width) {
+  const double half_l = std::max(0.0, length) * 0.5;
+  const double half_w = std::max(0.0, width) * 0.5;
+  return std::abs(half_l * std::cos(heading_rel_rad)) +
+         std::abs(half_w * std::sin(heading_rel_rad));
+}
+
+const char* TtcSkipReason(bool in_front_corridor, double gap_m,
+                          double obs_ego_y, double lat_gate_m,
+                          double closing_speed) {
+  if (!in_front_corridor) {
+    if (!(gap_m > kTtcGateEps)) {
+      return "gap<=0";
+    }
+    if (std::abs(obs_ego_y) > lat_gate_m) {
+      return "lat_gate";
+    }
+    return "not_front";
+  }
+  if (closing_speed <= kTtcGateEps) {
+    return "not_closing";
+  }
+  return "computed";
+}
+
+void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
+                          const PredictionObstacleEnrichmentOptions& options,
+                          const WorldModelObstacle& obstacle) {
+  const double dx = obstacle.x - ego.x;
+  const double dy = obstacle.y - ego.y;
+  const double cos_h = std::cos(ego.heading);
+  const double sin_h = std::sin(ego.heading);
+  const double obs_ego_x = dx * cos_h + dy * sin_h;
+  const double obs_ego_y = -dx * sin_h + dy * cos_h;
+  const double heading_rel =
+      geometry::NormalizeAngle(obstacle.heading - ego.heading);
+  const double heading_diff_deg = std::fabs(heading_rel) / kDegToRad;
+  const double half_extent = ObstacleLongitudinalHalfExtent(
+      heading_rel, obstacle.length, obstacle.width);
+  const double gap_m =
+      obs_ego_x - std::max(0.0, options.ego_front_offset_m) - half_extent;
+  const double lat_gate_m = std::max(options.ego_half_width_m,
+                                     options.longitudinal_risk_lat_gate_m);
+  const bool in_front_corridor =
+      gap_m > kTtcGateEps && std::abs(obs_ego_y) <= lat_gate_m;
+  const double closing_speed = -obstacle.vel_x_rel;
+
+  AINFO << "processed obs seq=" << sequence_num << " id=" << obstacle.id
+        << " type=" << ObstacleTypeName(obstacle.type)
+        << " corridor=" << Yn(obstacle.region.front_driving_area)
+        << " cross_L=" << Yn(obstacle.region.left_crossing_area)
+        << " cross_R=" << Yn(obstacle.region.right_crossing_area)
+        << " ego_xy=(" << obs_ego_x << "," << obs_ego_y << ")"
+        << " gap=" << gap_m << " lat_gate=" << lat_gate_m
+        << " in_ttc_gate=" << Yn(in_front_corridor)
+        << " ttc_reason=" << TtcSkipReason(in_front_corridor, gap_m, obs_ego_y,
+                                           lat_gate_m, closing_speed)
+        << " ttc=" << obstacle.ttc_sec << " thw=" << obstacle.thw_sec
+        << " s=" << obstacle.sl_coordinate.SL_s
+        << " l=" << obstacle.sl_coordinate.SL_l
+        << " vel_x_rel=" << obstacle.vel_x_rel
+        << " closing=" << closing_speed
+        << " vx=" << obstacle.vx << " vy=" << obstacle.vy
+        << " heading=" << obstacle.heading << " hdiff=" << heading_diff_deg
+        << " ax=" << obstacle.ax << " ay=" << obstacle.ay
+        << " lw=(" << obstacle.length << "," << obstacle.width << ")"
+        << " has_acc=" << Yn(obstacle.has_acceleration);
+}
 
 bool IsValidDimension(double value) {
   return std::isfinite(value) && value > kMinimumObstacleDimensionM;
@@ -131,8 +222,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().State();
-  if (frame->ego_model().HasState() && ego.valid) {
+  if (frame->ego_model().HasState() && frame->ego_model().State().valid) {
+    const EgoState& ego = frame->ego_model().PlanningFrameState();
     const auto planning_path =
         frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
     const EgoRegionMap* region_map =
@@ -144,6 +235,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, planning_path,
                                  region_map, enrichment_options,
                                  &accel_filters_[obstacle.id], &obstacle);
+      LogProcessedObstacle(frame->sequence_num(), ego, enrichment_options,
+                           obstacle);
     }
     PruneObstacleAccelFilters(world_model->processed_prediction_obstacles,
                               &accel_filters_);

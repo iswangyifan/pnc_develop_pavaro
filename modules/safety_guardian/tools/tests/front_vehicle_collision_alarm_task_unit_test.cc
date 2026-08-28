@@ -53,6 +53,8 @@ Frame MakeFrame() {
   ego->state.valid = true;
   ego->state.heading = 0.0;
   ego->state.speed_mps = 20.0;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -70,6 +72,19 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void SetBodyCollision(WorldModelObstacle* obstacle,
+                      CollisionContactRegion region, double ttc_sec,
+                      double path_s = 8.0) {
+  obstacle->collision_info.evaluated = true;
+  obstacle->collision_info.has_collision = true;
+  obstacle->collision_info.contact_region = region;
+  obstacle->collision_info.ttc_sec = ttc_sec;
+  obstacle->collision_info.path_s = path_s;
+  obstacle->collision_info.collision_x = 4.0;
+  obstacle->collision_info.collision_y = 0.0;
+  obstacle->collision_info.contact_body = "TRACTOR";
 }
 
 bool AlarmActive(const Frame& frame) {
@@ -189,6 +204,67 @@ void TestMissedFrameResetsCount() {
   ExpectTrue(!AlarmActive(frame), "count should reset after a miss");
 }
 
+void TestCollisionTtcPreferredOverGapTtc() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(18);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 10.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "collision ttc execute");
+  ExpectTrue(AlarmActive(frame), "body-overlap ttc should override gap ttc");
+}
+
+void TestFrontCollisionWithoutRegion() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(19);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "front collision no region execute");
+  ExpectTrue(AlarmActive(frame), "FRONT contact should classify as corridor");
+}
+
+void TestRearCollisionDoesNotTriggerFront() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(20);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 1.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, 0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear collision execute");
+  ExpectTrue(!AlarmActive(frame), "REAR contact should not fire front warning");
+}
+
+void TestLateralCollisionUsesCrossingTtc() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(21);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "lateral collision execute");
+  ExpectTrue(AlarmActive(frame), "LEFT contact should use crossing ttc");
+}
+
+void TestAlreadyOverlappingFrontCollision() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(22);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 0.0, 0.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "zero ttc execute");
+  ExpectTrue(AlarmActive(frame), "ttc=0 body overlap should latch");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -201,6 +277,11 @@ int main() {
   deepway::safety_guardian::TestCrossingIgnoresHardBrake();
   deepway::safety_guardian::TestNonVehicleIgnored();
   deepway::safety_guardian::TestMissedFrameResetsCount();
+  deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
+  deepway::safety_guardian::TestFrontCollisionWithoutRegion();
+  deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
+  deepway::safety_guardian::TestLateralCollisionUsesCrossingTtc();
+  deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
