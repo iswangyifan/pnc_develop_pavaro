@@ -622,6 +622,8 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       if (obstacle.has_tracking_time()) {
         world_obstacle.tracking_time = obstacle.tracking_time();
       }
+      world_obstacle.fusion_state = obstacle.fusion_state();
+      world_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle();
       world_obstacle.prediction_trajectories.reserve(
           prediction_obstacle.prediction_trajectory_size());
       for (const auto& trajectory :

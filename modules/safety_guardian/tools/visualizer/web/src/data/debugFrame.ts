@@ -88,6 +88,8 @@ export interface ObstacleDebug {
   used_by_freespace?: boolean | null;
   used_by_lateral_escape?: boolean | null;
   tracking_time?: number | null;
+  fusion_state?: number | null;
+  is_debug_obstacle?: number | null;
   polygon: Point2D[];
   collision_info?: CollisionInfoDebug | null;
 }
