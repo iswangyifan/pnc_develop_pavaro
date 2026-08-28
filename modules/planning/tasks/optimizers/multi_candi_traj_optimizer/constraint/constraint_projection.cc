@@ -33,18 +33,13 @@ constexpr double kConflictRange = 3.0;  // m
 constexpr double kLonSafetyMarginOcc = 1.0;  // m
 constexpr double kLatSafetyMarginOcc = 0.2;  // m
 
-// 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。建墙窗口本来就是按 X_ref
-// 开的，这个余量只多覆盖一段"优化解相对参考的漂移"，供 MaxPenetration 兜底。
+// 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。
 constexpr double kStepPruneDriftMargin = 5.0;  // m
 
-// 复用上一步碰撞多边形所允许的航向差。复用等于把多边形整体转了 δ，支撑值在部分
-// 方向上会缩小 R·δ，是双向误差、不保守。geo 多边形 R≈6.6m，δ=5e-4 对应 3.3mm，
-// 约为 kMaxBodyOverlap(2cm) 的 1/6；full 多边形 R≈8.8m，对应 4.4mm。
+// 复用上一步碰撞多边形所允许的容差
 constexpr double kPolyReuseHeadingTol = 5e-4;  // rad
-
-// 复用还要求障碍物位姿几乎不动。比的是平方范数，实际容差 3.2e-5 m，只有真正静止
-// 的目标（OCC、v=0 的跟踪目标）才会命中。
 constexpr double kPolyReusePoseEps = 1e-9;  // m^2
+constexpr double kPolyReuseRearTol = 0.02;  // m
 
 // 车道线给障碍物让位所需的法向贴合度。再斜的墙语义是"跟在后面"，该减速。
 constexpr double kLaneYieldNormalDot = 0.9;
@@ -653,6 +648,12 @@ void ConstraintProjection::BuildCollisionPolygons(
   occ_footprints_ = EgoFootprints();
   occ_reach_ = 0.0;
 
+  // 复用判据要比后向伸出，预先算好，别在每 (障碍物, 步) 上重算。
+  std::vector<double> rear_reach(X_ref.size());
+  for (size_t i = 0; i < X_ref.size(); ++i) {
+    rear_reach[i] = RearReach(truck_config_, X_ref[i](3));
+  }
+
   std::vector<PolyPoint> body;  // 逐步复用，避免每步一次堆分配
   for (auto& obs : obstacles_) {
     obs.collision_polys.resize(horizon_ + 1);
@@ -699,7 +700,9 @@ void ConstraintProjection::BuildCollisionPolygons(
                                        obs.prediction[cached](2))) <
               kPolyReuseHeadingTol &&
           std::abs(pnc::NormalizeAngle(X_ref[i](2) - X_ref[cached](2))) <
-              kPolyReuseHeadingTol) {
+              kPolyReuseHeadingTol &&
+          std::abs(rear_reach[i] - rear_reach[cached]) <
+              kPolyReuseRearTol) {
         obs.collision_polys[i] = obs.collision_polys[cached];
         obs.geo_polys[i] = obs.geo_polys[cached];
         continue;
