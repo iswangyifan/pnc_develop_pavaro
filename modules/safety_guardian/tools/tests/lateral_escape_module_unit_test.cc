@@ -134,10 +134,10 @@ void TestScenePrefersControlAdjustedTrajectoryAndSamplesWindow() {
     sample.theta = point.theta;
     sample.path_s = point.s;
     sample.relative_time = point.relative_time;
-    ego_predicted_trajectory.samples.emplace_back(sample);
+    ego_predicted_trajectory.trajectory_samples.emplace_back(sample);
   }
   ego_predicted_trajectory.trajectory_valid =
-      !ego_predicted_trajectory.samples.empty();
+      !ego_predicted_trajectory.trajectory_samples.empty();
 
   const auto trajectory_points =
       CollectLateralEscapeTrajectoryPoints(ego_predicted_trajectory);
@@ -172,21 +172,23 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
   world_model.prediction_obstacles.emplace_back(
       MakeObstacle(2, 100.0, 100.0, 2.0, 2.0));
   world_model.has_processed_prediction_obstacles = true;
-  world_model.processed_prediction_obstacles = world_model.prediction_obstacles;
-  world_model.has_static_prediction_obstacles = true;
-  world_model.static_prediction_obstacles = world_model.prediction_obstacles;
+  for (auto& obstacle : world_model.prediction_obstacles) {
+    obstacle.is_static = true;
+    world_model.processed_prediction_obstacles.emplace_back(obstacle);
+  }
   world_model.has_occ_polygons = true;
   WorldModelOccPolygon moving_occ = MakeOccBox(101.0, 0.0, 1.0, 0.5);
   moving_occ.has_velocity = true;
+  moving_occ.is_static = false;
   moving_occ.vx = -100.0;
   moving_occ.vy = 0.0;
   world_model.occ_polygons.emplace_back(moving_occ);
-  world_model.occ_polygons.emplace_back(MakeOccBox(100.0, 100.0, 1.0, 1.0));
-  world_model.has_dynamic_occ_polygons = true;
-  world_model.dynamic_occ_polygons.emplace_back(moving_occ);
-  world_model.has_static_occ_polygons = true;
-  world_model.static_occ_polygons.emplace_back(
-      MakeOccBox(100.0, 100.0, 1.0, 1.0));
+  WorldModelOccPolygon far_occ = MakeOccBox(100.0, 100.0, 1.0, 1.0);
+  far_occ.is_static = true;
+  world_model.occ_polygons.emplace_back(far_occ);
+  world_model.has_processed_occ_polygons = true;
+  world_model.processed_occ_polygons.emplace_back(moving_occ);
+  world_model.processed_occ_polygons.emplace_back(far_occ);
 
   PredictionObstacleCollisionConfig collision_config;
   collision_config.ego_half_width_m = 1.0;
@@ -222,15 +224,17 @@ void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
   world_model.has_occ_polygons = true;
   world_model.occ_polygons.emplace_back(MakeOccBox(100.0, 100.0, 1.0, 1.0));
 
-  world_model.has_static_occ_polygons = true;
-  world_model.static_occ_polygons.emplace_back(MakeOccBox(4.0, 0.0, 1.0, 1.0));
+  world_model.has_processed_occ_polygons = true;
+  WorldModelOccPolygon static_occ = MakeOccBox(4.0, 0.0, 1.0, 1.0);
+  static_occ.is_static = true;
+  world_model.processed_occ_polygons.emplace_back(static_occ);
 
-  world_model.has_dynamic_occ_polygons = true;
   WorldModelOccPolygon dynamic_occ = MakeOccBox(8.0, 0.0, 1.0, 1.0);
   dynamic_occ.has_velocity = true;
+  dynamic_occ.is_static = false;
   dynamic_occ.vx = 1.0;
   dynamic_occ.vy = 0.0;
-  world_model.dynamic_occ_polygons.emplace_back(dynamic_occ);
+  world_model.processed_occ_polygons.emplace_back(dynamic_occ);
 
   PredictionObstacleCollisionConfig collision_config;
   const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
@@ -253,15 +257,16 @@ void TestSceneUsesClassifiedPredictionObstaclesWhenAvailable() {
   world_model.prediction_obstacles.emplace_back(
       MakeObstacle(99, 100.0, 100.0, 2.0, 2.0));
 
-  world_model.has_static_prediction_obstacles = true;
-  world_model.static_prediction_obstacles.emplace_back(
-      MakeObstacle(1, 4.0, 0.0, 2.0, 2.0));
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle static_obstacle = MakeObstacle(1, 4.0, 0.0, 2.0, 2.0);
+  static_obstacle.is_static = true;
+  world_model.processed_prediction_obstacles.emplace_back(static_obstacle);
 
-  world_model.has_dynamic_prediction_obstacles = true;
   WorldModelObstacle dynamic_obstacle = MakeObstacle(2, 8.0, 0.0, 2.0, 2.0);
+  dynamic_obstacle.is_static = false;
   dynamic_obstacle.vx = 3.0;
   dynamic_obstacle.vy = -0.5;
-  world_model.dynamic_prediction_obstacles.emplace_back(dynamic_obstacle);
+  world_model.processed_prediction_obstacles.emplace_back(dynamic_obstacle);
 
   PredictionObstacleCollisionConfig collision_config;
   const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
@@ -676,10 +681,10 @@ void TestSearchSpaceFollowsReleasedPermission() {
       sample.theta = point.theta;
       sample.path_s = point.s;
       sample.relative_time = point.relative_time;
-      ego_path->ego_predicted_trajectory.samples.emplace_back(sample);
+      ego_path->ego_predicted_trajectory.trajectory_samples.emplace_back(sample);
     }
     ego_path->ego_predicted_trajectory.trajectory_valid =
-        !ego_path->ego_predicted_trajectory.samples.empty();
+        !ego_path->ego_predicted_trajectory.trajectory_samples.empty();
     frame.mutable_world_model()->valid = true;
     auto* world_model = frame.mutable_world_model();
     world_model->has_lane_lines = true;

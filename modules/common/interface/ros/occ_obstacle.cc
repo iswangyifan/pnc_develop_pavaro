@@ -35,6 +35,7 @@ void EmOccObstaclesConversion(
     occ_obstacle_ptr->set_type(static_cast<PerceptionObstacle::Type>(occ_obstacle.type()));
     occ_obstacle_ptr->set_sub_type(
       static_cast<PerceptionObstacle::SubType>(occ_obstacle.sub_type()));
+    occ_obstacle_ptr->set_tracking_time(occ_obstacle.tracking_time());
 
     occ_obstacle_ptr->clear_lane_ids();
     for (const auto& id : occ_obstacle.lane_ids()) {

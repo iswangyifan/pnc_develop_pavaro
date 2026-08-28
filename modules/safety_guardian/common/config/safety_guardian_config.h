@@ -93,6 +93,8 @@ struct EgoPredictedTrajectoryConfig {
   bool enabled = true;
   double sample_dt_sec = 0.2;
   double max_horizon_sec = 8.0;
+  // Coarse swept envelope window for static collision (e.g. 0-1s, 1-2s, ...).
+  double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
   // Ignore small filtered accelerations when integrating sample path_s.

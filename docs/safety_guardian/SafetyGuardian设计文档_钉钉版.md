@@ -794,7 +794,7 @@ safety_guardian_msgs::msg::SafetyGuardian
 
 Planning `trajectory_point` 中的速度、加速度和相对时间不参与自车预测，也不作为 `path_point` 缺失时的回退。路径范围内按弧长插值，超过末端后按末端曲率作恒曲率外推；减速到零后保持当前位置。静态空间、障碍物 SL 等模块使用 `path_points`，动态 Prediction/OCC 碰撞与 ResponseAction 使用 `samples`。
 
-`safety_trajectory` 仍保存 ResponseAction 最终选中的可执行安全轨迹，不能与自车状态预测 `ego_predicted_trajectory.samples` 混用。
+`safety_trajectory` 仍保存 ResponseAction 最终选中的可执行安全轨迹，不能与自车状态预测 `ego_predicted_trajectory.trajectory_samples` 混用。
 
 #### 11.3.3 ControlOutput
 

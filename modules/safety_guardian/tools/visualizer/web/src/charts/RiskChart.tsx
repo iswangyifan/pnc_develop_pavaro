@@ -5,6 +5,7 @@ import "uplot/dist/uPlot.min.css";
 import {
   SafetyGuardianDebugFrame,
   activeAlarmChannels,
+  effectiveRiskSeverity,
   severityLevel,
 } from "../data/debugFrame";
 
@@ -352,7 +353,7 @@ export function RiskChart({
 
     const data = [
       frames.map((frame) => frame.frame_index),
-      frames.map((frame) => severityLevel(frame.risk.severity)),
+      frames.map((frame) => severityLevel(effectiveRiskSeverity(frame))),
       alarmCounts,
       frames.map((frame) =>
         frame.action.decelerate_isvalid ? frame.action.decelerate : null,

@@ -45,26 +45,6 @@ bool BuildObstaclePolygon(const WorldModelObstacle& obstacle,
   return true;
 }
 
-void AppendPredictionObstaclesForLateralEscape(
-    const std::vector<WorldModelObstacle>& obstacles,
-    bool preserve_velocity,
-    std::vector<LateralEscapeObstaclePolygon>* polygons) {
-  if (polygons == nullptr) {
-    return;
-  }
-  for (const auto& obstacle : obstacles) {
-    LateralEscapeObstaclePolygon debug_obstacle;
-    if (BuildObstaclePolygon(obstacle, &debug_obstacle.polygon)) {
-      debug_obstacle.has_velocity = preserve_velocity;
-      if (preserve_velocity) {
-        debug_obstacle.vx = obstacle.vx;
-        debug_obstacle.vy = obstacle.vy;
-      }
-      polygons->emplace_back(std::move(debug_obstacle));
-    }
-  }
-}
-
 bool BuildOccPolygon(const WorldModelOccPolygon& occ_polygon,
                      Polygon2D* polygon) {
   if (polygon == nullptr) {
@@ -246,13 +226,20 @@ std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
 std::vector<LateralEscapeObstaclePolygon>
 CollectLateralEscapeObstaclePolygons(const WorldModel& world_model) {
   std::vector<LateralEscapeObstaclePolygon> polygons;
-  AppendPredictionObstaclesForLateralEscape(
-      world_model.QueryStaticPredictionObstacles(), false, &polygons);
-  AppendPredictionObstaclesForLateralEscape(
-      world_model.QueryDynamicPredictionObstacles(), true, &polygons);
-  AppendOccPolygonsForLateralEscape(world_model.QueryStaticOccPolygons(),
-                                    &polygons);
-  AppendOccPolygonsForLateralEscape(world_model.QueryDynamicOccPolygons(),
+  for (const auto& obstacle :
+       world_model.QueryProcessedPredictionObstacles()) {
+    LateralEscapeObstaclePolygon debug_obstacle;
+    if (!BuildObstaclePolygon(obstacle, &debug_obstacle.polygon)) {
+      continue;
+    }
+    debug_obstacle.has_velocity = !obstacle.is_static;
+    if (debug_obstacle.has_velocity) {
+      debug_obstacle.vx = obstacle.vx;
+      debug_obstacle.vy = obstacle.vy;
+    }
+    polygons.emplace_back(std::move(debug_obstacle));
+  }
+  AppendOccPolygonsForLateralEscape(world_model.QueryProcessedOccPolygons(),
                                     &polygons);
   return polygons;
 }

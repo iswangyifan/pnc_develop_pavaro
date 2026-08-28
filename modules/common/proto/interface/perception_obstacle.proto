@@ -72,4 +72,5 @@ message PerceptionObstacle {
 
   optional uint32 is_debug_obstacle = 15;//0:reserve  1:原有的主功能目标 2:被过滤掉的目标
   optional double obs_probs = 16;//预留置信度
+  optional double tracking_time = 17;
 }

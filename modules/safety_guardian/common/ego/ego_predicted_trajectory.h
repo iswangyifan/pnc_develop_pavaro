@@ -61,6 +61,23 @@ struct EgoPredictedTrajectorySample {
   double trailer_axle_y = 0.0;
   double trailer_heading = 0.0;
   std::vector<geometry::Point2D> trailer_polygon;
+
+  // Coarse swept envelopes for the time window that contains this sample.
+  // Built as ConvexHull of tractor/trailer polygons of all samples in
+  // [coarse_window_t_begin, coarse_window_t_end] (see coarse_window_sec).
+  bool coarse_envelope_valid = false;
+  double coarse_window_t_begin = 0.0;
+  double coarse_window_t_end = 0.0;
+  std::vector<geometry::Point2D> tractor_coarse_envelope;
+  std::vector<geometry::Point2D> trailer_coarse_envelope;
+};
+
+struct EgoPredictedHorizonBounds {
+  bool valid = false;
+  double min_x = 0.0;
+  double max_x = 0.0;
+  double min_y = 0.0;
+  double max_y = 0.0;
 };
 
 struct EgoPredictedTrajectory {
@@ -71,11 +88,16 @@ struct EgoPredictedTrajectory {
   bool trajectory_valid = false;
   double sample_dt_sec = 0.2;
   double horizon_sec = 0.0;
-  std::vector<EgoPredictedTrajectorySample> samples;
+  // Time-window length used to build per-sample coarse envelopes.
+  double coarse_window_sec = 1.0;
+  std::vector<EgoPredictedTrajectorySample> trajectory_samples;
+  // Union AABB of all horizon sample polygons; used for broad-phase reject.
+  EgoPredictedHorizonBounds horizon_tractor_bounds;
+  EgoPredictedHorizonBounds horizon_trailer_bounds;
 
   bool HasPathGeometry() const { return path_valid && !path_points.empty(); }
   bool HasTimeTrajectory() const {
-    return trajectory_valid && !samples.empty();
+    return trajectory_valid && !trajectory_samples.empty();
   }
 
   std::vector<WorldModelTrajectoryPoint> PathPointsAsTrajectory() const {
@@ -97,8 +119,8 @@ struct EgoPredictedTrajectory {
 
   std::vector<WorldModelTrajectoryPoint> SamplesAsTrajectory() const {
     std::vector<WorldModelTrajectoryPoint> output;
-    output.reserve(samples.size());
-    for (const auto& sample : samples) {
+    output.reserve(trajectory_samples.size());
+    for (const auto& sample : trajectory_samples) {
       WorldModelTrajectoryPoint converted;
       converted.x = sample.x;
       converted.y = sample.y;

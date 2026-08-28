@@ -49,6 +49,17 @@ export interface TrajectoryPointDebug {
   relative_time: number | null;
 }
 
+export interface CollisionInfoDebug {
+  evaluated?: boolean | null;
+  has_collision?: boolean | null;
+  contact_region?: string | null;
+  ttc_sec?: number | null;
+  collision_x?: number | null;
+  collision_y?: number | null;
+  path_s?: number | null;
+  contact_body?: string | null;
+}
+
 export interface ObstacleDebug {
   prediction_trajectories?: {
     maneuver_type: number;
@@ -76,7 +87,9 @@ export interface ObstacleDebug {
   classification_reason?: string | null;
   used_by_freespace?: boolean | null;
   used_by_lateral_escape?: boolean | null;
+  tracking_time?: number | null;
   polygon: Point2D[];
+  collision_info?: CollisionInfoDebug | null;
 }
 
 export interface PredictionTrajectoryDebug {
@@ -97,12 +110,14 @@ export interface OccPolygonDebug {
   vx?: number | null;
   vy?: number | null;
   has_velocity?: boolean | null;
+  is_static?: boolean | null;
   type?: number | null;
   sub_type?: number | null;
   tracking_time?: number | null;
   platoon_veh_order?: number | null;
   source?: string | null;
   points: Point2D[];
+  collision_info?: CollisionInfoDebug | null;
 }
 
 export interface SweptPolygonDebug {
@@ -629,6 +644,11 @@ export interface EgoPredictedTrajectorySampleDebug {
   tractor_polygon?: Point2D[];
   trailer_valid?: boolean | null;
   trailer_polygon?: Point2D[];
+  coarse_envelope_valid?: boolean | null;
+  coarse_window_t_begin?: number | null;
+  coarse_window_t_end?: number | null;
+  tractor_coarse_envelope?: Point2D[];
+  trailer_coarse_envelope?: Point2D[];
 }
 
 export interface EgoPredictedPathPointDebug extends Point2D {
@@ -645,7 +665,8 @@ export interface EgoPredictedTrajectoryDebug {
   trajectory_valid?: boolean | null;
   sample_dt_sec?: number | null;
   horizon_sec?: number | null;
-  samples?: EgoPredictedTrajectorySampleDebug[];
+  coarse_window_sec?: number | null;
+  trajectory_samples?: EgoPredictedTrajectorySampleDebug[];
 }
 
 export interface HistoryTrajectoryDebug {
@@ -697,6 +718,21 @@ export interface EgoRegionMapLayerVisibility {
   regions: Record<string, boolean>;
 }
 
+/** Master off by default; tractor/trailer can be toggled after enabling. */
+export interface CoarseEnvelopeLayerVisibility {
+  enabled: boolean;
+  tractor: boolean;
+  trailer: boolean;
+}
+
+export function createDefaultCoarseEnvelopeLayers(): CoarseEnvelopeLayerVisibility {
+  return {
+    enabled: false,
+    tractor: false,
+    trailer: false,
+  };
+}
+
 export interface SafetyGuardianDebugFrame {
   schema: typeof DEBUG_FRAME_SCHEMA;
   frame_index: number;
@@ -711,7 +747,10 @@ export interface SafetyGuardianDebugFrame {
   platoon_objects?: PlatoonObjectDebug[];
   prediction_obstacles: ObstacleDebug[];
   occ_polygons: OccPolygonDebug[];
+  processed_occ_polygons?: OccPolygonDebug[];
+  /** @deprecated Prefer processed_occ_polygons filtered by is_static. */
   static_occ_polygons?: OccPolygonDebug[];
+  /** @deprecated Prefer processed_occ_polygons filtered by is_static. */
   dynamic_occ_polygons?: OccPolygonDebug[];
   swept_polygons?: SweptPolygonDebug[];
   ego_region_map?: EgoRegionMapDebug;
@@ -762,6 +801,7 @@ export interface LayerVisibility {
   ego: boolean;
   grid: boolean;
   egoRegionMap: EgoRegionMapLayerVisibility;
+  coarseEnvelope: CoarseEnvelopeLayerVisibility;
 }
 
 export function severityLevel(severity: RiskSeverity): number {
@@ -790,4 +830,93 @@ export function severityColor(severity: RiskSeverity): string {
     default:
       return "#1b8a5a";
   }
+}
+
+export function normalizeRiskSeverity(
+  severity: RiskSeverity | string | null | undefined,
+): RiskSeverity {
+  const normalized = String(severity ?? "NONE").toUpperCase();
+  if (
+    normalized === "WARNING" ||
+    normalized === "IMMINENT" ||
+    normalized === "CRITICAL"
+  ) {
+    return normalized;
+  }
+  return "NONE";
+}
+
+function considerRiskCandidate(
+  severity: RiskSeverity | string | null | undefined,
+  source: RiskSource | string | null | undefined,
+  best: { severity: RiskSeverity; source: RiskSource | string },
+): void {
+  const normalized = normalizeRiskSeverity(severity);
+  const level = severityLevel(normalized);
+  if (level <= severityLevel(best.severity)) {
+    return;
+  }
+  best.severity = normalized;
+  if (source != null && String(source).length > 0) {
+    best.source = source;
+  }
+}
+
+/** Ledger / collision detection severity (may exceed Guardian output risk). */
+export function detectedRiskSeverity(
+  frame: SafetyGuardianDebugFrame,
+): RiskSeverity {
+  return detectedRiskSummary(frame).severity;
+}
+
+export function detectedRiskSource(
+  frame: SafetyGuardianDebugFrame,
+): RiskSource | string {
+  return detectedRiskSummary(frame).source;
+}
+
+export function detectedRiskSummary(frame: SafetyGuardianDebugFrame): {
+  severity: RiskSeverity;
+  source: RiskSource | string;
+} {
+  const best = {
+    severity: "NONE" as RiskSeverity,
+    source: "NONE" as RiskSource | string,
+  };
+  considerRiskCandidate(
+    frame.safety_codriver?.highest_risk?.severity,
+    frame.safety_codriver?.highest_risk?.source,
+    best,
+  );
+  for (const evidence of frame.risk_evidences ?? []) {
+    considerRiskCandidate(evidence.severity, evidence.source, best);
+  }
+  for (const event of frame.collision_events ?? []) {
+    if (event.valid === false) {
+      continue;
+    }
+    considerRiskCandidate(event.severity, event.source, best);
+  }
+  return best;
+}
+
+/** Chart / HUD severity: prefer detected risk, fall back to Guardian output. */
+export function effectiveRiskSeverity(
+  frame: SafetyGuardianDebugFrame,
+): RiskSeverity {
+  const detected = detectedRiskSeverity(frame);
+  if (detected !== "NONE") {
+    return detected;
+  }
+  return normalizeRiskSeverity(frame.risk?.severity);
+}
+
+export function effectiveRiskSource(
+  frame: SafetyGuardianDebugFrame,
+): RiskSource | string {
+  const detected = detectedRiskSummary(frame);
+  if (detected.severity !== "NONE") {
+    return detected.source;
+  }
+  return frame.risk?.source ?? "NONE";
 }

@@ -19,6 +19,8 @@ import {
 
 import {
   EgoPredictedTrajectorySampleDebug,
+  effectiveRiskSeverity,
+  effectiveRiskSource,
   LateralEscapeSideDebug,
   LayerVisibility,
   Point2D,
@@ -28,6 +30,12 @@ import {
   SafetyGuardianDebugFrame,
   severityColor,
 } from "../data/debugFrame";
+import {
+  occPolygonInfoFields,
+  obstacleInfoFields,
+  rawOccPolygonAtIndex,
+  rawObstacleById,
+} from "../analysis/rawObjectFields";
 import {
   EGO_REGION_FILL_ALPHA,
   EGO_REGION_FILL_COLOR,
@@ -45,9 +53,12 @@ import {
   resetEgoViewZoom,
   zoomEgoView,
 } from "./egoViewState";
+import { classifiedOccPolygons, classifiedOccEntries } from "../data/displayFrame";
 
 interface Props {
   frame: SafetyGuardianDebugFrame | null;
+  /** Raw debug frame for OCC / obstacle inspector fields (see ../PRINCIPLES.md). */
+  infoFrame?: SafetyGuardianDebugFrame | null;
   isPlaying: boolean;
   layers: LayerVisibility;
   onSelectDebugTarget?: (target: DebugSelectionTarget | null) => void;
@@ -68,11 +79,12 @@ interface PixiLayers {
   freespace: Graphics;
   riskThresholds: Graphics;
   planning: Graphics;
-  egoPredictedTrajectory: Graphics;
-  egoPredictedTrajectorySamples: Graphics;
-  egoRegionMap: Graphics;
   egoHistoryPath: Graphics;
   leadHistoryPath: Graphics;
+  egoPredictedTrajectory: Graphics;
+  egoPredictedTrajectorySamples: Graphics;
+  coarseEnvelope: Graphics;
+  egoRegionMap: Graphics;
   occInner: Graphics;
   occObstacle: Graphics;
   occTarget: Graphics;
@@ -415,6 +427,92 @@ function drawPolygon(
   graphics.stroke({ color: strokeColor, width: strokeWidth, alpha: 0.95 });
 }
 
+function drawPolygonCorners(
+  graphics: Graphics,
+  polygon: Point2D[],
+  transform: ViewTransform,
+  color: number,
+  radius = 3.6,
+): void {
+  for (const point of validPoints(polygon)) {
+    const screen = toScreen(point, transform);
+    graphics.circle(finiteOr(screen.x, 0), finiteOr(screen.y, 0), radius);
+    graphics.fill({ color, alpha: 0.95 });
+    graphics.stroke({ color: 0xffffff, width: 1.0, alpha: 0.7 });
+  }
+}
+
+const COARSE_TRACTOR_COLOR = 0x1d4ed8;
+const COARSE_TRAILER_COLOR = 0x7c3aed;
+const COARSE_STROKE_WIDTH = 3.4;
+
+function drawCoarseEnvelopes(
+  graphics: Graphics,
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+  visibility: LayerVisibility["coarseEnvelope"],
+): void {
+  if (!visibility.enabled || (!visibility.tractor && !visibility.trailer)) {
+    return;
+  }
+  const samples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
+  const drawnWindows = new Set<string>();
+  for (const sample of samples) {
+    if (sample.coarse_envelope_valid !== true) {
+      continue;
+    }
+    const windowKey = `${finiteOr(sample.coarse_window_t_begin, 0).toFixed(3)}:${finiteOr(
+      sample.coarse_window_t_end,
+      0,
+    ).toFixed(3)}`;
+    if (drawnWindows.has(windowKey)) {
+      continue;
+    }
+    drawnWindows.add(windowKey);
+
+    if (
+      visibility.tractor &&
+      (sample.tractor_coarse_envelope?.length ?? 0) >= 3
+    ) {
+      drawPolygon(
+        graphics,
+        sample.tractor_coarse_envelope ?? [],
+        transform,
+        COARSE_TRACTOR_COLOR,
+        COARSE_TRACTOR_COLOR,
+        0.08,
+        COARSE_STROKE_WIDTH,
+      );
+      drawPolygonCorners(
+        graphics,
+        sample.tractor_coarse_envelope ?? [],
+        transform,
+        COARSE_TRACTOR_COLOR,
+      );
+    }
+    if (
+      visibility.trailer &&
+      (sample.trailer_coarse_envelope?.length ?? 0) >= 3
+    ) {
+      drawPolygon(
+        graphics,
+        sample.trailer_coarse_envelope ?? [],
+        transform,
+        COARSE_TRAILER_COLOR,
+        COARSE_TRAILER_COLOR,
+        0.08,
+        COARSE_STROKE_WIDTH,
+      );
+      drawPolygonCorners(
+        graphics,
+        sample.trailer_coarse_envelope ?? [],
+        transform,
+        COARSE_TRAILER_COLOR,
+      );
+    }
+  }
+}
+
 function freeSpacePoint(
   sample: FreeSpaceSampleView,
   lateral: number,
@@ -526,6 +624,15 @@ function riskSeverityForTarget(
       continue;
     }
     return String(evidence.severity);
+  }
+  for (const event of frame.collision_events ?? []) {
+    if (event.valid === false || String(event.source) !== source) {
+      continue;
+    }
+    if (targetId !== "" && String(event.target_id ?? "") !== targetId) {
+      continue;
+    }
+    return String(event.severity);
   }
   return null;
 }
@@ -1193,7 +1300,7 @@ function egoTrajectorySampleAtTime(
   frame: SafetyGuardianDebugFrame,
   predictionTimeSec: number,
 ): EgoPredictedTrajectorySampleDebug | null {
-  const samples = frame.ego_predicted_trajectory?.samples ?? [];
+  const samples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
   if (samples.length === 0) {
     return null;
   }
@@ -1413,7 +1520,7 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
   if (Number.isFinite(trajectoryHorizon)) {
     maxTime = Math.max(maxTime, trajectoryHorizon);
   }
-  (frame.ego_predicted_trajectory?.samples ?? []).forEach((sample) => {
+  (frame.ego_predicted_trajectory?.trajectory_samples ?? []).forEach((sample) => {
     maxTime = Math.max(maxTime, finiteOr(sample.relative_time, 0));
   });
   return maxTime;
@@ -1422,7 +1529,7 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
 function egoPredictionTrajectory(
   frame: SafetyGuardianDebugFrame,
 ): SafetyGuardianDebugFrame["planning_trajectory"] {
-  const samples = frame.ego_predicted_trajectory?.samples ?? [];
+  const samples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
   if (samples.length > 0) {
     return samples.map((sample) => ({
       x: sample.x,
@@ -3082,6 +3189,7 @@ function drawFrame(
   clearLayer(layers.leadHistoryPath);
   clearLayer(layers.egoPredictedTrajectory);
   clearLayer(layers.egoPredictedTrajectorySamples);
+  clearLayer(layers.coarseEnvelope);
   clearLayer(layers.egoRegionMap);
   clearLayer(layers.occInner);
   clearLayer(layers.occObstacle);
@@ -3248,7 +3356,7 @@ function drawFrame(
   }
 
   if (visibility.egoPredictedTrajectorySamples) {
-    const trajectorySamples = frame.ego_predicted_trajectory?.samples ?? [];
+    const trajectorySamples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
     const horizonSec = finiteOr(
       frame.ego_predicted_trajectory?.horizon_sec,
       trajectorySamples[trajectorySamples.length - 1]?.relative_time ?? 0,
@@ -3288,6 +3396,15 @@ function drawFrame(
         );
       }
     });
+  }
+
+  if (visibility.coarseEnvelope.enabled) {
+    drawCoarseEnvelopes(
+      layers.coarseEnvelope,
+      frame,
+      transform,
+      visibility.coarseEnvelope,
+    );
   }
 
   frame.occ_polygons.forEach((polygon) => {
@@ -3360,14 +3477,14 @@ function drawFrame(
 
   if (visibility.occStatic) {
     drawClassifiedOccPolygons(
-      frame.static_occ_polygons ?? [],
+      classifiedOccPolygons(frame, "static"),
       "static",
       layers.occStatic,
     );
   }
   if (visibility.occDynamic) {
     drawClassifiedOccPolygons(
-      frame.dynamic_occ_polygons ?? [],
+      classifiedOccPolygons(frame, "dynamic"),
       "dynamic",
       layers.occDynamic,
     );
@@ -3614,6 +3731,7 @@ function drawFrame(
 function inspectFrameAt(
   app: Application,
   frame: SafetyGuardianDebugFrame | null,
+  infoFrame: SafetyGuardianDebugFrame | null,
   visibility: LayerVisibility,
   viewState: EgoViewState,
   isPlaying: boolean,
@@ -3792,13 +3910,16 @@ function inspectFrameAt(
     consider(inside ? 0 : distance2D(pointer, egoCenter), 5, 26, {
       kind: "Ego",
       title: "ego vehicle",
-      color: severityColor(frame.risk.severity),
+      color: severityColor(effectiveRiskSeverity(frame)),
       screenX: egoCenter.x,
       screenY: egoCenter.y,
       fields: [
         { label: "speed", value: formatMetric(frame.ego.speed_mps, 2, "m/s") },
-        { label: "risk", value: formatValue(frame.risk.severity) },
-        { label: "source", value: formatValue(frame.risk.source) },
+        {
+          label: "risk",
+          value: formatValue(effectiveRiskSeverity(frame)),
+        },
+        { label: "source", value: formatValue(effectiveRiskSource(frame)) },
         {
           label: "trailer",
           value: trailerValid ? "valid" : "hidden",
@@ -3847,6 +3968,16 @@ function inspectFrameAt(
         transform,
       );
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
+      const rawObstacle = rawObstacleById(infoFrame, obstacle.id) ?? obstacle;
+      const obstacleFields = obstacleInfoFields(rawObstacle).map((field) => {
+        if (field.label === "type") {
+          return { ...field, value: obsTypeLabel(rawObstacle.type) };
+        }
+        if (field.label === "sub_type") {
+          return { ...field, value: obsSubTypeLabel(rawObstacle.sub_type) };
+        }
+        return field;
+      });
       const inside =
         displayPolygon.length >= 3 &&
         isScreenPointInPolygon(pointer, displayPolygon, transform);
@@ -3856,66 +3987,14 @@ function inspectFrameAt(
         color: colorNumberToCss(obstacleStyle.stroke),
         screenX: center.x,
         screenY: center.y,
-        fields: [
-          { label: "id", value: formatValue(obstacle.id) },
-          { label: "class", value: formatValue(obstacle.classification) },
-          { label: "type", value: obsTypeLabel(obstacle.type) },
-          { label: "sub_type", value: obsSubTypeLabel(obstacle.sub_type) },
-          {
-            label: "reason",
-            value: formatValue(obstacle.classification_reason),
-          },
-          {
-            label: "trajectories",
-            value: String((obstacle.prediction_trajectories ?? []).length),
-          },
-          {
-            label: "freespace",
-            value: obstacle.used_by_freespace === true ? "used" : "ignored",
-          },
-          {
-            label: "lateral escape",
-            value:
-              obstacle.used_by_lateral_escape === true ? "used" : "ignored",
-          },
-          {
-            label: "speed",
-            value: formatMetric(
-              Math.hypot(finiteOr(obstacle.vx, 0), finiteOr(obstacle.vy, 0)),
-              2,
-              "m/s",
-            ),
-          },
-          { label: "vx", value: formatMetric(obstacle.vx, 2, "m/s") },
-          { label: "vy", value: formatMetric(obstacle.vy, 2, "m/s") },
-          { label: "length", value: formatMetric(obstacle.length, 2, "m") },
-          { label: "width", value: formatMetric(obstacle.width, 2, "m") },
-        ],
+        fields: obstacleFields,
         selection: {
           kind: "prediction_obstacle",
           id: String(obstacle.id),
           title: `prediction obstacle ${obstacle.id}`,
           targetId: String(obstacle.id),
           index: obstacle.id,
-          fields: [
-            { label: "id", value: formatValue(obstacle.id) },
-            { label: "class", value: formatValue(obstacle.classification) },
-            { label: "type", value: obsTypeLabel(obstacle.type) },
-            { label: "sub_type", value: obsSubTypeLabel(obstacle.sub_type) },
-            {
-              label: "freespace",
-              value: obstacle.used_by_freespace === true ? "used" : "ignored",
-            },
-            {
-              label: "lateral escape",
-              value:
-                obstacle.used_by_lateral_escape === true ? "used" : "ignored",
-            },
-            {
-              label: "trajectories",
-              value: String((obstacle.prediction_trajectories ?? []).length),
-            },
-          ],
+          fields: obstacleFields,
         },
       });
     });
@@ -4056,7 +4135,7 @@ function inspectFrameAt(
     }));
     const closest = closestPolylinePoint(predictedPoints, transform, pointer);
     if (closest != null) {
-      const pathSValues = (frame.ego_predicted_trajectory?.samples ?? [])
+      const pathSValues = (frame.ego_predicted_trajectory?.trajectory_samples ?? [])
         .map((sample) => sample.path_s)
         .filter((value): value is number => Number.isFinite(value));
       const pathDistance =
@@ -4071,8 +4150,8 @@ function inspectFrameAt(
         screenY: closest.closest.y,
         fields: [
           {
-            label: "samples",
-            value: String(frame.ego_predicted_trajectory?.samples?.length ?? 0),
+            label: "trajectory_samples",
+            value: String(frame.ego_predicted_trajectory?.trajectory_samples?.length ?? 0),
           },
           { label: "source", value: formatValue(frame.ego_predicted_trajectory?.source) },
           {
@@ -4207,40 +4286,11 @@ function inspectFrameAt(
           ? "OCC Obstacle"
           : "OCC Inner";
     const occStyle = rawOccSourceStyle(polygon.source);
-    const occFields: InspectionField[] = [
+    const rawPolygon =
+      rawOccPolygonAtIndex(infoFrame, "occ_polygons", index) ?? polygon;
+    const occFields = occPolygonInfoFields(rawPolygon, [
       { label: "index", value: String(index) },
-      { label: "source", value: formatValue(polygon.source) },
-      { label: "id", value: polygon.has_id ? formatValue(polygon.id) : "-" },
-      {
-        label: "speed",
-        value: polygon.has_velocity
-          ? formatMetric(
-              Math.hypot(finiteOr(polygon.vx, 0), finiteOr(polygon.vy, 0)),
-              2,
-              "m/s",
-            )
-          : "-",
-      },
-      {
-        label: "vx",
-        value: polygon.has_velocity
-          ? formatMetric(polygon.vx, 2, "m/s")
-          : "-",
-      },
-      {
-        label: "vy",
-        value: polygon.has_velocity
-          ? formatMetric(polygon.vy, 2, "m/s")
-          : "-",
-      },
-      { label: "type", value: formatValue(polygon.type) },
-      { label: "sub_type", value: formatValue(polygon.sub_type) },
-      {
-        label: "tracking",
-        value: formatMetric(polygon.tracking_time, 2, "s"),
-      },
-      { label: "points", value: String(polygon.points.length) },
-    ];
+    ]);
     if (currentHit) {
       consider(inside ? 0 : finiteOr(edgeDistance, 8), inspectionPriority, 8, {
         kind: inspectionKind,
@@ -4269,7 +4319,6 @@ function inspectFrameAt(
   });
 
   const inspectClassifiedOccGroup = (
-    polygons: SafetyGuardianDebugFrame["occ_polygons"],
     kind: "static" | "dynamic",
     visible: boolean,
     priority: number,
@@ -4278,7 +4327,7 @@ function inspectFrameAt(
       return;
     }
     const occStyle = classifiedOccStyle(kind);
-    polygons.forEach((polygon, index) => {
+    classifiedOccEntries(frame, kind).forEach(({ polygon, index, list }) => {
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -4291,33 +4340,12 @@ function inspectFrameAt(
         transform,
       );
       const currentHit = inside || (edgeDistance != null && edgeDistance <= 8);
-      const fields: InspectionField[] = [
+      const rawPolygon =
+        rawOccPolygonAtIndex(infoFrame, list, index) ?? polygon;
+      const fields = occPolygonInfoFields(rawPolygon, [
         { label: "class", value: kind },
         { label: "index", value: String(index) },
-        { label: "source", value: formatValue(polygon.source) },
-        { label: "id", value: polygon.has_id ? formatValue(polygon.id) : "-" },
-        {
-          label: "speed",
-          value: polygon.has_velocity
-            ? formatMetric(
-                Math.hypot(finiteOr(polygon.vx, 0), finiteOr(polygon.vy, 0)),
-                2,
-                "m/s",
-              )
-            : "-",
-        },
-        {
-          label: "vx",
-          value: polygon.has_velocity ? formatMetric(polygon.vx, 2, "m/s") : "-",
-        },
-        {
-          label: "vy",
-          value: polygon.has_velocity ? formatMetric(polygon.vy, 2, "m/s") : "-",
-        },
-        { label: "type", value: formatValue(polygon.type) },
-        { label: "sub_type", value: formatValue(polygon.sub_type) },
-        { label: "points", value: String(polygon.points.length) },
-      ];
+      ]);
       if (currentHit) {
         consider(inside ? 0 : finiteOr(edgeDistance, 8), priority, 8, {
           kind: kind === "dynamic" ? "Dynamic OCC" : "Static OCC",
@@ -4346,18 +4374,8 @@ function inspectFrameAt(
     });
   };
 
-  inspectClassifiedOccGroup(
-    frame.static_occ_polygons ?? [],
-    "static",
-    visibility.occStatic,
-    4.4,
-  );
-  inspectClassifiedOccGroup(
-    frame.dynamic_occ_polygons ?? [],
-    "dynamic",
-    visibility.occDynamic,
-    4.0,
-  );
+  inspectClassifiedOccGroup("static", visibility.occStatic, 4.4);
+  inspectClassifiedOccGroup("dynamic", visibility.occDynamic, 4.0);
 
   if (visibility.swept) {
     (frame.swept_polygons ?? []).forEach((polygon) => {
@@ -4388,6 +4406,7 @@ export const PixiWorldView = forwardRef<PixiWorldViewHandle, Props>(
 function PixiWorldView(
   {
     frame,
+    infoFrame = null,
     isPlaying,
     layers,
     onSelectDebugTarget,
@@ -4400,6 +4419,9 @@ function PixiWorldView(
   const appRef = useRef<Application | null>(null);
   const layersRef = useRef<PixiLayers | null>(null);
   const latestFrameRef = useRef<SafetyGuardianDebugFrame | null>(frame);
+  const latestInfoFrameRef = useRef<SafetyGuardianDebugFrame | null>(
+    infoFrame ?? frame,
+  );
   const latestIsPlayingRef = useRef(isPlaying);
   const latestLayersRef = useRef<LayerVisibility>(layers);
   const selectedLateralEscapeCandidateIdRef = useRef<
@@ -4440,6 +4462,7 @@ function PixiWorldView(
   );
 
   latestFrameRef.current = frame;
+  latestInfoFrameRef.current = infoFrame ?? frame;
   latestIsPlayingRef.current = isPlaying;
   latestLayersRef.current = layers;
   selectedLateralEscapeCandidateIdRef.current =
@@ -4539,6 +4562,7 @@ function PixiWorldView(
     const target = inspectFrameAt(
       app,
       latestFrameRef.current,
+      latestInfoFrameRef.current,
       latestLayersRef.current,
       viewStateRef.current,
       latestIsPlayingRef.current,
@@ -4591,6 +4615,7 @@ function PixiWorldView(
           leadHistoryPath: new Graphics(),
           egoPredictedTrajectory: new Graphics(),
           egoPredictedTrajectorySamples: new Graphics(),
+          coarseEnvelope: new Graphics(),
           egoRegionMap: new Graphics(),
           occInner: new Graphics(),
           occObstacle: new Graphics(),
@@ -4615,6 +4640,7 @@ function PixiWorldView(
           nextLayers.leadHistoryPath,
           nextLayers.egoPredictedTrajectory,
           nextLayers.egoPredictedTrajectorySamples,
+          nextLayers.coarseEnvelope,
           nextLayers.egoRegionMap,
           nextLayers.occInner,
           nextLayers.occObstacle,

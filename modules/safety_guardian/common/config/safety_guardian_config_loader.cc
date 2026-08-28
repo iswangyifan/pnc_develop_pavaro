@@ -363,6 +363,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_predicted_trajectory.sample_dt_sec,
                        line_num, error_message);
   }
+  if (key == "ego_predicted_trajectory.coarse_window_sec") {
+    return ApplyDouble(key, value, &ego_predicted_trajectory.coarse_window_sec,
+                       line_num, error_message);
+  }
   if (key == "ego_predicted_trajectory.max_horizon_sec") {
     return ApplyDouble(key, value, &ego_predicted_trajectory.max_horizon_sec,
                        line_num, error_message);
