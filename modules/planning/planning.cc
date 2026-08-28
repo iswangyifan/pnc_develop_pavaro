@@ -85,6 +85,8 @@ bool Planning::Process(const LocalView& local_view,
   if (!CheckInput()) {
     AERROR << "LocalView Input Check Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    AlarmReporter::Instance()->ReportResolved(
+        Alarm::Instance()->error_codes());
     return false;
   }
 
