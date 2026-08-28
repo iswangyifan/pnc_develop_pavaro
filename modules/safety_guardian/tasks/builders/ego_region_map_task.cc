@@ -270,11 +270,11 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().State();
-  if (!frame->ego_model().HasState() || !ego.valid) {
+  if (!frame->ego_model().HasState() || !frame->ego_model().State().valid) {
     world_model->ego_region_map.invalid_reason = "ego_state_invalid";
     return true;
   }
+  const EgoState& ego = frame->ego_model().PlanningFrameState();
 
   const auto& trailer_config = injector_->internal()->config().trailer_collision;
   EgoRegionMap* regions = &world_model->ego_region_map;

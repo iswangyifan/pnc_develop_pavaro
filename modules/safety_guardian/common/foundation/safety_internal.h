@@ -18,6 +18,7 @@ class SafetyInternal {
   void Init();
   void ClearCycleDebug();
   uint64_t NextSequence();
+  uint64_t sequence_num() const { return sequence_num_; }
 
   GuardianState guardian_state() const { return guardian_state_; }
   void set_guardian_state(GuardianState state) { guardian_state_ = state; }

@@ -22,14 +22,24 @@ void PotentialCutInAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool PotentialCutInAlarmTask::EvaluateLeft(
     const WorldModelObstacle& obstacle) const {
-  return classified_alarm::IsVehicle(obstacle) &&
-         classified_alarm::InCutInArea(obstacle, true);
+  if (!classified_alarm::IsVehicle(obstacle)) {
+    return false;
+  }
+  return classified_alarm::InCutInArea(obstacle, true) ||
+         (obstacle.collision_info.has_collision &&
+          obstacle.collision_info.contact_region ==
+              CollisionContactRegion::FRONT_LEFT);
 }
 
 bool PotentialCutInAlarmTask::EvaluateRight(
     const WorldModelObstacle& obstacle) const {
-  return classified_alarm::IsVehicle(obstacle) &&
-         classified_alarm::InCutInArea(obstacle, false);
+  if (!classified_alarm::IsVehicle(obstacle)) {
+    return false;
+  }
+  return classified_alarm::InCutInArea(obstacle, false) ||
+         (obstacle.collision_info.has_collision &&
+          obstacle.collision_info.contact_region ==
+              CollisionContactRegion::FRONT_RIGHT);
 }
 
 bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -53,24 +63,38 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   bool raw_hit = false;
   uint32_t hit_id = 0;
+  const WorldModelObstacle* hit = nullptr;
+  bool left_hit = false;
+  bool right_hit = false;
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
-    if (!EvaluateLeft(obstacle) && !EvaluateRight(obstacle)) {
+    left_hit = EvaluateLeft(obstacle);
+    right_hit = EvaluateRight(obstacle);
+    if (!left_hit && !right_hit) {
       continue;
     }
     raw_hit = true;
     hit_id = obstacle.id;
+    hit = &obstacle;
     break;
   }
 
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
-      raw_hit, classified_alarm::RequiredFrames(config.consecutive_frames),
-      &consecutive_hit_frames_);
-  if (alarm->active && consecutive_hit_frames_ ==
-                           classified_alarm::RequiredFrames(
-                               config.consecutive_frames)) {
-    AINFO << "potential cut-in warning active target_id=" << hit_id
-          << " consecutive_frames=" << consecutive_hit_frames_;
+      raw_hit, required_frames, &consecutive_hit_frames_);
+  if (hit != nullptr) {
+    AINFO << "cut-in id=" << hit_id
+          << " L=" << classified_alarm::Yn(left_hit)
+          << " R=" << classified_alarm::Yn(right_hit)
+          << " coll="
+          << classified_alarm::Yn(hit->collision_info.has_collision)
+          << " contact="
+          << classified_alarm::ContactRegionName(
+                 hit->collision_info.contact_region)
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/ego/ego_frame.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/trailer_kinematics.h"
 
@@ -149,35 +150,29 @@ bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
          geom::IsFinite(point.theta) && geom::IsFinite(point.kappa);
 }
 
-bool TrajectoryLooksVehicleFrame(const EgoModel& ego_model,
-                                 const WorldModelTrajectoryPoint& reference) {
-  if (!ego_model.HasState()) {
-    return true;
-  }
-  const auto& ego = ego_model.State();
-  if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y)) {
-    return true;
-  }
-  const double dist_to_ref =
-      std::hypot(ego.x - reference.x, ego.y - reference.y);
-  const double ref_mag = std::hypot(reference.x, reference.y);
-  const double ego_mag = std::hypot(ego.x, ego.y);
-  return ref_mag < 500.0 && dist_to_ref > std::max(5.0, ego_mag * 0.5) &&
-         dist_to_ref > ref_mag + 5.0;
-}
-
 bool ResolveEgoPositionForPath(const EgoModel& ego_model,
                                const WorldModelTrajectoryPoint& reference,
                                double* ego_x, double* ego_y) {
   if (ego_x == nullptr || ego_y == nullptr) {
     return false;
   }
-  if (TrajectoryLooksVehicleFrame(ego_model, reference)) {
+  if (ego_model.HasPlanningFrameState()) {
+    const auto& ego = ego_model.PlanningFrameState();
+    if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y)) {
+      return false;
+    }
+    *ego_x = ego.x;
+    *ego_y = ego.y;
+    return true;
+  }
+  if (!ego_model.HasState() ||
+      ShouldUseVehicleFrameOrigin(ego_model.State(), true, reference.x,
+                                  reference.y)) {
     *ego_x = 0.0;
     *ego_y = 0.0;
     return true;
   }
-  if (!ego_model.HasState() || !geom::IsFinite(ego_model.State().x) ||
+  if (!geom::IsFinite(ego_model.State().x) ||
       !geom::IsFinite(ego_model.State().y)) {
     return false;
   }

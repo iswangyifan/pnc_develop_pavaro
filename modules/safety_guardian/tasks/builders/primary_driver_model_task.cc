@@ -8,6 +8,7 @@
 #include <limits>
 #include <vector>
 
+#include "common/ego/ego_frame.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/geometry/geometry2d.h"
 
@@ -40,23 +41,6 @@ bool IsReasonableControlError(double value, double max_abs_value) {
   return geom::IsFinite(value) && std::fabs(value) <= max_abs_value;
 }
 
-bool TrajectoryLooksVehicleFrame(
-    const EgoModel& ego_model,
-    const WorldModelTrajectoryPoint& reference) {
-  if (!ego_model.HasState()) {
-    return true;
-  }
-  const auto& ego = ego_model.State();
-  if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y)) {
-    return true;
-  }
-  const double dist_to_ref = std::hypot(ego.x - reference.x, ego.y - reference.y);
-  const double ref_mag = std::hypot(reference.x, reference.y);
-  const double ego_mag = std::hypot(ego.x, ego.y);
-  return ref_mag < 500.0 && dist_to_ref > std::max(5.0, ego_mag * 0.5) &&
-         dist_to_ref > ref_mag + 5.0;
-}
-
 bool ResolveEgoPoseForTrajectory(
     const EgoModel& ego_model,
     const WorldModelTrajectoryPoint& reference, double* ego_x, double* ego_y,
@@ -64,11 +48,22 @@ bool ResolveEgoPoseForTrajectory(
   if (ego_x == nullptr || ego_y == nullptr || ego_heading == nullptr) {
     return false;
   }
-  // Planning is typically vehicle-frame: treat ego as the origin.
+  if (ego_model.HasPlanningFrameState()) {
+    const auto& ego = ego_model.PlanningFrameState();
+    if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y) ||
+        !geom::IsFinite(ego.heading)) {
+      return false;
+    }
+    *ego_x = ego.x;
+    *ego_y = ego.y;
+    *ego_heading = ego.heading;
+    return true;
+  }
   *ego_x = 0.0;
   *ego_y = 0.0;
   *ego_heading = 0.0;
-  if (!TrajectoryLooksVehicleFrame(ego_model, reference) &&
+  if (!ShouldUseVehicleFrameOrigin(ego_model.State(), true, reference.x,
+                                   reference.y) &&
       ego_model.HasState()) {
     const auto& ego = ego_model.State();
     if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y) ||
@@ -442,6 +437,27 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* ego_model = frame->mutable_ego_model();
+  if (ego_model->HasState()) {
+    bool has_ref = false;
+    double ref_x = 0.0;
+    double ref_y = 0.0;
+    const auto& tracking_geometry =
+        primary_driver->planning.reference_path.empty()
+            ? primary_driver->planning.trajectory
+            : primary_driver->planning.reference_path;
+    for (const auto& point : tracking_geometry) {
+      if (!IsUsablePathPoint(point)) {
+        continue;
+      }
+      has_ref = true;
+      ref_x = point.x;
+      ref_y = point.y;
+      break;
+    }
+    ego_model->planning_frame_state =
+        MakePlanningFrameEgoState(ego_model->state, has_ref, ref_x, ref_y);
+    ego_model->has_planning_frame_state = true;
+  }
   FillControlAdjustedPlanningTrajectory(*ego_model, primary_driver);
 
   const auto& guardian_config = injector_->internal()->config();

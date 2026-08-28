@@ -107,6 +107,21 @@ void TestWideSideAreaIgnored() {
   ExpectTrue(!AlarmActive(frame), "wide side area should not squeeze");
 }
 
+void TestLeftCollisionWithoutHighRisk() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 44;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.4;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
+  ExpectTrue(AlarmActive(frame), "LEFT body collision should squeeze");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -115,6 +130,7 @@ int main() {
   deepway::safety_guardian::TestLeftHighRiskLatchesAfterThreeFrames();
   deepway::safety_guardian::TestRightHighRiskLatches();
   deepway::safety_guardian::TestWideSideAreaIgnored();
+  deepway::safety_guardian::TestLeftCollisionWithoutHighRisk();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

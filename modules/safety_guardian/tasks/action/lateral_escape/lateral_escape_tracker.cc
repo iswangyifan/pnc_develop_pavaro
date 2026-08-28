@@ -96,7 +96,7 @@ TrajectoryTrackingControl LateralEscapeTracker::Evaluate(
 
   const auto& limits = frame.ego_model().CapabilityLimitsOr(
       frame.ego_model().capability_limits);
-  const EgoState& ego = frame.ego_model().State();
+  const EgoState& ego = frame.ego_model().PlanningFrameState();
   const double speed_mps =
       std::max(0.0, frame.ego_model().SpeedMpsOr(ego.speed_mps));
   const double min_lookahead_m =

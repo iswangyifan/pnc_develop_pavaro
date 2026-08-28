@@ -368,12 +368,19 @@ ensure_bridge_in_dag() {
 #    回放从板 bag 必须设成 BOARD_ROLE_SLAVE，否则 planning/control/safety 的
 #    SubTopic() 不加 /slave 前缀，/slave/perception/em/prediction 等话题订阅不上。
 # ============================================================================
+# Enc3 DAG：容器里部分工具（cat/sed/grep）读时透明解密、sed -i 写回时重加密。
+# 禁止对 Enc3 用 printf>> / 裸 open 追加明文，否则密文后粘明文，pavaro 解析失败。
+# 校验请用 cat|grep（走解密），不要用 grep -a（会扫密文）。
+dag_grep() {
+    cat "$DAG_FILE" | grep "$@"
+}
+
 set_board_role_in_dag() {
     local role="$1"
     [ -f "$DAG_FILE" ] || { echo "错误：DAG 文件不存在: $DAG_FILE"; exit 1; }
 
     local target_re="^[[:space:]]*board_role[[:space:]]*:[[:space:]]*${role}[[:space:]]*$"
-    if grep -qE "$target_re" "$DAG_FILE"; then
+    if dag_grep -qE "$target_re"; then
         echo "DAG board_role 已是 $role，无需修改"
         return 0
     fi
@@ -381,14 +388,14 @@ set_board_role_in_dag() {
     [ -f "$BACKUP_DAG" ] || { cp "$DAG_FILE" "$BACKUP_DAG"; echo "已备份 DAG 文件至 $BACKUP_DAG"; }
     DAG_MODIFIED=1
 
-    if grep -qE '^[[:space:]]*board_role[[:space:]]*:' "$DAG_FILE"; then
+    if dag_grep -qE '^[[:space:]]*board_role[[:space:]]*:'; then
         sed -i -E "s|^([[:space:]]*board_role[[:space:]]*:[[:space:]]*).*|\1${role}|" "$DAG_FILE"
     else
-        # 追加到文件末尾（顶层字段，不能落在任何 {} 内）
-        printf '\nboard_role : %s\n' "$role" >> "$DAG_FILE"
+        # 必须用 sed 追加（Enc3 会重加密）；不要 printf>>
+        sed -i -e '$a\' -e "board_role : ${role}" "$DAG_FILE"
     fi
 
-    if grep -qE "$target_re" "$DAG_FILE"; then
+    if dag_grep -qE "$target_re"; then
         if [ "$role" = "BOARD_ROLE_SLAVE" ]; then
             echo "已设置 DAG board_role = $role（从板：预测等话题订阅 /slave 前缀名）"
         else
