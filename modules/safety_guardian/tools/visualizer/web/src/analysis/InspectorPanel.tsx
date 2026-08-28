@@ -8,6 +8,8 @@ import {
   RiskSeverity,
   SafetyGuardianDebugFrame,
   TaskTraceDebug,
+  detectedRiskSeverity,
+  detectedRiskSource,
   severityColor,
 } from "../data/debugFrame";
 import { VehicleStatePanel } from "./VehicleStatePanel";
@@ -377,9 +379,38 @@ function RiskTab({
 }): JSX.Element {
   const evidences = frame?.risk_evidences ?? [];
   const alarms = frame?.safety_codriver?.alarms;
+  const detectedSeverity = frame != null ? detectedRiskSeverity(frame) : "NONE";
+  const detectedSource = frame != null ? detectedRiskSource(frame) : "NONE";
+  const outputSeverity = frame?.risk?.severity ?? "NONE";
+  const outputDiffers =
+    frame != null &&
+    detectedSeverity !== "NONE" &&
+    detectedSeverity !== outputSeverity;
 
   return (
     <>
+      <div className="panel-block">
+        <div className="panel-title">Risk summary</div>
+        <dl className="kv compact">
+          <div>
+            <dt>detected</dt>
+            <dd style={{ color: severityColor(detectedSeverity as RiskSeverity) }}>
+              {detectedSeverity} · {String(detectedSource)}
+            </dd>
+          </div>
+          <div>
+            <dt>output</dt>
+            <dd>{outputSeverity} · {String(frame?.risk?.source ?? "NONE")}</dd>
+          </div>
+        </dl>
+        {outputDiffers ? (
+          <div className="risk-readable-summary">
+            Detected {detectedSeverity} but Guardian output is {outputSeverity}
+            — usually no response trajectory was selected this frame.
+          </div>
+        ) : null}
+      </div>
+
       <div className="panel-block">
         <div className="panel-title">Alarms</div>
         {alarms == null ? (

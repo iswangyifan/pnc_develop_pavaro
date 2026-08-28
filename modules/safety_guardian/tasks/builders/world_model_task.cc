@@ -619,6 +619,9 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       world_obstacle.length = obstacle.length();
       world_obstacle.width = obstacle.width();
       world_obstacle.height = obstacle.height();
+      if (obstacle.has_tracking_time()) {
+        world_obstacle.tracking_time = obstacle.tracking_time();
+      }
       world_obstacle.prediction_trajectories.reserve(
           prediction_obstacle.prediction_trajectory_size());
       for (const auto& trajectory :

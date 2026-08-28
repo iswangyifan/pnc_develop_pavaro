@@ -4,7 +4,6 @@
 
 #include "tasks/stages/context_build_task.h"
 
-#include "tasks/builders/improved_prediction_obstacle_task.h"
 #include "tasks/builders/ego_region_map_task.h"
 #include "tasks/builders/ego_safety_envelope_task.h"
 #include "tasks/builders/freespace/free_space_task.h"
@@ -23,11 +22,10 @@ ContextBuildTask::ContextBuildTask(
   name_ = "ContextBuildTask";
   pipeline_.AddStep(std::make_shared<WorldModelTask>(injector));
   pipeline_.AddStep(std::make_shared<SceneRecognitionTask>(injector));
-  pipeline_.AddStep(std::make_shared<PredictionObstacleProcessTask>(injector));
-  pipeline_.AddStep(std::make_shared<OccProcessTask>(injector));
   pipeline_.AddStep(std::make_shared<PrimaryDriverModelTask>(injector));
   pipeline_.AddStep(std::make_shared<EgoRegionMapTask>(injector));
-  pipeline_.AddStep(std::make_shared<ImprovedPredictionObstacleTask>(injector));
+  pipeline_.AddStep(std::make_shared<PredictionObstacleProcessTask>(injector));
+  pipeline_.AddStep(std::make_shared<OccProcessTask>(injector));
   pipeline_.AddStep(std::make_shared<FreeSpaceTask>(injector));
   pipeline_.AddStep(std::make_shared<EgoSafetyEnvelopeTask>(injector));
 }

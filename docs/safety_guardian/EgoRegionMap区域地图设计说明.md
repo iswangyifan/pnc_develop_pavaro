@@ -4,7 +4,7 @@
 |---|---|
 | 模块 | `safety_guardian` |
 | 相关代码 | `common/world/ego_region_map.h`、`tasks/builders/ego_region_map_task.*` |
-| 管线位置 | `PrimaryDriverModelTask` 之后、`ImprovedPredictionObstacleTask` 之前 |
+| 管线位置 | `PrimaryDriverModelTask` / `EgoRegionMapTask` 之后、`OccProcessTask` 之前（`PredictionObstacleProcessTask` 内富化） |
 | 状态 | 区域多边形已落地；目标分类（填 `WorldModelObstacle::Region`）待接 |
 
 ---
@@ -14,7 +14,7 @@
 在自车周围建立一套**可可视化、可配置**的空间区域多边形（Region Map），用于：
 
 1. **调试可视化**：在 Foxglove / debug JSONL 中画出各风险关注区；
-2. **目标分类**：后续在 `ImprovedPredictionObstacleTask` 中，用目标轮廓与各 polygon 相交，给 `obstacle.region.*` 打标；
+2. **目标分类**：后续在 `PredictionObstacleProcessTask` 中，用目标轮廓与各 polygon 相交，给 `obstacle.region.*` 打标；
 3. **风险监控前置**：为前向、侧向、横穿、切入、后方等场景提供统一几何底座。
 
 区域之间**允许重叠**；是否互斥留给分类阶段的优先级与运动学门控，不在画图时裁切。
@@ -71,9 +71,9 @@ flowchart LR
   PD[PrimaryDriverModelTask<br/>PredictedPath]
   RM[EgoRegionMapTask<br/>画区域 polygon]
   FS[FreeSpaceTask]
-  IP[ImprovedPredictionObstacleTask<br/>目标 × polygon → region 标志]
+  POP[PredictionObstacleProcessTask<br/>目标 × polygon → region 标志]
 
-  WM --> SR --> PD --> RM --> IP --> FS
+  WM --> SR --> PD --> RM --> POP --> FS
 ```
 
 ---

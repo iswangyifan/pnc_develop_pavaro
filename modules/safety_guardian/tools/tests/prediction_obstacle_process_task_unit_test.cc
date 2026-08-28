@@ -81,12 +81,10 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
   ExpectTrue(world_model->processed_prediction_obstacles[0].length == 0.002 &&
                  world_model->processed_prediction_obstacles[0].width == 0.002,
              "small valid dimensions should not be enlarged");
-  ExpectTrue(world_model->static_prediction_obstacles.size() == 1 &&
-                 world_model->static_prediction_obstacles.front().id == 1,
-             "valid static obstacle should be classified");
-  ExpectTrue(world_model->dynamic_prediction_obstacles.size() == 1 &&
-                 world_model->dynamic_prediction_obstacles.front().id == 2,
-             "valid dynamic obstacle should be classified");
+  ExpectTrue(world_model->processed_prediction_obstacles[0].is_static,
+             "valid static obstacle should keep is_static");
+  ExpectTrue(!world_model->processed_prediction_obstacles[1].is_static,
+             "valid dynamic obstacle should keep is_static false");
   ExpectTrue(world_model->issues.size() == 4,
              "each invalid dimension should create a model issue");
 }
@@ -105,9 +103,6 @@ void TestClearsProcessedOutputWhenRawInputIsEmpty() {
              "PredictionObstacleProcessTask execute without raw input");
   ExpectTrue(!world_model->HasProcessedPredictionObstacles(),
              "processed prediction output should be cleared");
-  ExpectTrue(!world_model->HasStaticPredictionObstacles() &&
-                 !world_model->HasDynamicPredictionObstacles(),
-             "prediction classifications should be cleared");
 }
 
 void TestClassifiesPredictionMotionInsteadOfTrajectoryPresence() {
@@ -135,11 +130,13 @@ void TestClassifiesPredictionMotionInsteadOfTrajectoryPresence() {
   PredictionObstacleProcessTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleProcessTask motion classification");
-  ExpectTrue(world_model->static_prediction_obstacles.size() == 1 &&
-                 world_model->static_prediction_obstacles.front().id == 10,
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 2,
+             "both motion-classified obstacles should be processed");
+  ExpectTrue(world_model->processed_prediction_obstacles[0].id == 10 &&
+                 world_model->processed_prediction_obstacles[0].is_static,
              "small prediction displacement should remain static");
-  ExpectTrue(world_model->dynamic_prediction_obstacles.size() == 1 &&
-                 world_model->dynamic_prediction_obstacles.front().id == 11,
+  ExpectTrue(world_model->processed_prediction_obstacles[1].id == 11 &&
+                 !world_model->processed_prediction_obstacles[1].is_static,
              "large prediction displacement should be dynamic");
 }
 

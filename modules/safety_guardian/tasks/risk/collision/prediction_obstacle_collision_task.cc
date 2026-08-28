@@ -15,6 +15,7 @@
 
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/geometry/occupancy_collision_query.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -23,6 +24,24 @@ namespace {
 namespace geom = ::deepway::safety_guardian::geometry;
 using geom::Point2D;
 using geom::Polygon2D;
+
+void FillBodyCollisionInfo(WorldModelObstacle::CollisionInfo* collision,
+                           const CollisionContactDetail& contact,
+                           double ttc_sec) {
+  if (collision == nullptr || !contact.valid) {
+    return;
+  }
+  collision->evaluated = true;
+  collision->has_collision = true;
+  collision->contact_region = contact.region;
+  collision->ttc_sec = ttc_sec;
+  collision->collision_x = contact.point.x;
+  collision->collision_y = contact.point.y;
+  collision->path_s = contact.path_s;
+  if (!contact.body.empty()) {
+    collision->contact_body = contact.body;
+  }
+}
 
 double NonNegative(double value) { return std::max(0.0, value); }
 
@@ -36,7 +55,7 @@ double EstimateLongitudinalClearance(
 bool IsInEgoDrivingCorridor(
     const WorldModelObstacle& obstacle,
     const PredictionObstacleCollisionConfig& config) {
-  if (obstacle.x <= 0.0 || obstacle.x > config.max_consider_distance_m) {
+  if (obstacle.x > config.max_consider_distance_m) {
     return false;
   }
   const double obstacle_half_width = obstacle.width * 0.5;
@@ -98,19 +117,6 @@ CollisionQueryVehicleShape BuildPredictionTrailerShape(
   return shape;
 }
 
-CollisionQueryTrailerGeometry BuildTrailerCollisionGeometry(
-    const TrailerCollisionConfig& config) {
-  CollisionQueryTrailerGeometry geometry;
-  geometry.enabled = config.enabled;
-  geometry.tractor_rear_axle_to_hitch_m =
-      config.tractor_rear_axle_to_hitch_m;
-  geometry.hitch_to_trailer_axle_m = config.hitch_to_trailer_axle_m;
-  geometry.trailer_front_offset_m = config.trailer_front_offset_m;
-  geometry.trailer_rear_offset_m = config.trailer_rear_offset_m;
-  geometry.trailer_half_width_m = config.trailer_half_width_m;
-  return geometry;
-}
-
 CollisionQueryObject BuildCollisionObject(const WorldModelObstacle& obstacle,
                                           const Polygon2D& polygon) {
   CollisionQueryObject object;
@@ -141,69 +147,6 @@ RiskDirection ContactRegionToRiskDirection(CollisionContactRegion region) {
   }
 }
 
-WorldModelTrajectoryPoint CollisionPointFromContact(
-    const CollisionQueryContact& contact) {
-  WorldModelTrajectoryPoint point;
-  if (contact.contact_detail.valid) {
-    point.x = contact.contact_detail.ego_reference.x;
-    point.y = contact.contact_detail.ego_reference.y;
-    point.theta = contact.contact_detail.ego_heading;
-    point.s = contact.contact_detail.path_s;
-    point.relative_time = contact.contact_detail.time_sec;
-    return point;
-  }
-  point.x = 0.5 * (contact.ego_begin.x + contact.ego_end.x);
-  point.y = 0.5 * (contact.ego_begin.y + contact.ego_end.y);
-  const double dx = contact.ego_end.x - contact.ego_begin.x;
-  const double dy = contact.ego_end.y - contact.ego_begin.y;
-  point.theta = std::hypot(dx, dy) > geom::kEpsilon ? std::atan2(dy, dx) : 0.0;
-  point.s = 0.5 * (contact.path_s_begin + contact.path_s_end);
-  point.relative_time = 0.5 * (contact.time_begin + contact.time_end);
-  return point;
-}
-
-void AccumulatePathCollisionResult(
-    const CollisionQueryResult& result,
-    const std::string& body_label,
-    const std::string& buffered_label,
-    PathCollisionClearance* clearance) {
-  if (clearance == nullptr) {
-    return;
-  }
-  const auto* body = result.FindShape(body_label);
-  const auto* buffered = result.FindShape(buffered_label);
-  const double prior_buffered_clearance = clearance->buffered_clearance_m;
-  if (body != nullptr && body->evaluated) {
-    clearance->valid = true;
-    clearance->body_clearance_m =
-        std::min(clearance->body_clearance_m, body->min_clearance_m);
-  }
-  if (buffered != nullptr && buffered->evaluated) {
-    clearance->valid = true;
-    clearance->buffered_clearance_m =
-        std::min(clearance->buffered_clearance_m,
-                 buffered->min_clearance_m);
-  }
-
-  if (body != nullptr && body->has_overlap && body->closest.valid) {
-    const auto& detail = body->closest.contact_detail;
-    if (detail.valid &&
-        (!clearance->contact_detail.valid ||
-         detail.time_sec < clearance->contact_detail.time_sec)) {
-      clearance->contact_detail = detail;
-      clearance->closest_point = CollisionPointFromContact(body->closest);
-    } else if (!clearance->contact_detail.valid) {
-      clearance->closest_point = CollisionPointFromContact(body->closest);
-    }
-    return;
-  }
-  if (!clearance->contact_detail.valid && buffered != nullptr &&
-      buffered->closest.valid &&
-      buffered->min_clearance_m <= prior_buffered_clearance) {
-    clearance->closest_point = CollisionPointFromContact(buffered->closest);
-  }
-}
-
 PathCollisionClearance QueryPredictionPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const WorldModelObstacle& obstacle,
@@ -215,43 +158,21 @@ PathCollisionClearance QueryPredictionPathCollision(
   if (!BuildObstaclePolygon(obstacle, &obstacle_polygon)) {
     return clearance;
   }
+  if (!predicted_path.HasTimeTrajectory()) {
+    return clearance;
+  }
 
   std::vector<CollisionQueryObject> objects;
   objects.emplace_back(BuildCollisionObject(obstacle, obstacle_polygon));
 
-  const auto planning_trajectory = predicted_path.PathPointsAsTrajectory();
-  if (planning_trajectory.empty()) {
-    return clearance;
-  }
-
-  CollisionQueryPathOptions options;
-  options.max_consider_path_s_m = config.max_consider_distance_m;
-  options.broad_phase_expansion_m = config.warning_distance_m;
-
-  const std::vector<CollisionQueryVehicleShape> tractor_shapes = {
-      BuildPredictionEgoShape(config, "body", 0.0),
-      BuildPredictionEgoShape(config, "buffered",
-                              config.lateral_buffer_m)};
-  AccumulatePathCollisionResult(
-      QueryPathCollision(planning_trajectory, objects, tractor_shapes, options),
-      "body", "buffered", &clearance);
-
-  if (trailer_jointed && trailer_config.enabled) {
-    const auto trailer_trajectory = BuildTrailerCollisionTrajectory(
-        planning_trajectory, BuildTrailerCollisionGeometry(trailer_config));
-    if (!trailer_trajectory.empty()) {
-      const std::vector<CollisionQueryVehicleShape> trailer_shapes = {
-          BuildPredictionTrailerShape(
-              trailer_config, "trailer_body", 0.0),
-          BuildPredictionTrailerShape(
-              trailer_config, "trailer_buffered",
-              config.lateral_buffer_m)};
-      AccumulatePathCollisionResult(
-          QueryPathCollision(trailer_trajectory, objects, trailer_shapes,
-                             options),
-          "trailer_body", "trailer_buffered", &clearance);
-    }
-  }
+  const auto sample_clearance = QueryStaticPredictionPathCollision(
+      predicted_path, objects, config, trailer_config, trailer_jointed,
+      config.future_trajectory_horizon_sec, config.warning_distance_m);
+  clearance.valid = sample_clearance.valid;
+  clearance.body_clearance_m = sample_clearance.body_clearance_m;
+  clearance.buffered_clearance_m = sample_clearance.buffered_clearance_m;
+  clearance.closest_point = sample_clearance.closest_point;
+  clearance.contact_detail = sample_clearance.contact_detail;
   return clearance;
 }
 
@@ -384,19 +305,6 @@ struct FutureCollisionResult {
   CollisionContactDetail contact_detail;
 };
 
-struct CandidateRank {
-  bool valid = false;
-  int severity_level = 0;
-  int overlap_priority = 0;
-  int source_priority = 0;
-  double urgency_sec = std::numeric_limits<double>::infinity();
-  double clearance_m = std::numeric_limits<double>::infinity();
-  double probability = 0.0;
-  int target_lead_priority = 0;
-  double lateral_abs_m = std::numeric_limits<double>::infinity();
-  uint32_t obstacle_id = 0;
-};
-
 FutureCollisionResult EvaluateFutureTrajectoryCollision(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& predicted_path,
@@ -447,7 +355,7 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
     if (trajectory.probability < config.min_future_trajectory_probability) {
       continue;
     }
-    for (const auto& occ : predicted_path.samples) {
+    for (const auto& occ : predicted_path.trajectory_samples) {
       const double time_sec = occ.relative_time;
       if (time_sec > config.future_trajectory_horizon_sec + geom::kEpsilon) {
         break;
@@ -705,72 +613,77 @@ std::string BuildFutureReason(uint32_t obstacle_id,
   return oss.str();
 }
 
-double FiniteOrInfinity(double value) {
-  return std::isfinite(value) ? value : std::numeric_limits<double>::infinity();
+void AppendStaticCollisionEvidence(
+    Frame* frame, const WorldModelObstacle& obstacle, double body_clearance,
+    double buffered_clearance, double longitudinal_clearance,
+    double collision_time_sec, double relative_speed,
+    const WorldModelTrajectoryPoint& geometry_collision_point,
+    const CollisionContactDetail& geometry_contact_detail,
+    bool has_geometry_collision_point,
+    std::vector<CollisionEventDebug>* collision_events) {
+  RiskEvidence evidence;
+  evidence.source = RiskSource::COLLISION;
+  evidence.severity = RiskSeverity::CRITICAL;
+  evidence.direction =
+      geometry_contact_detail.valid
+          ? ContactRegionToRiskDirection(geometry_contact_detail.region)
+          : RiskDirection::FRONT;
+  evidence.target_id = std::to_string(obstacle.id);
+  evidence.ttc_sec = collision_time_sec;
+  evidence.center_distance_m = std::hypot(obstacle.x, obstacle.y);
+  evidence.contour_distance_m = body_clearance;
+  evidence.buffered_contour_distance_m = buffered_clearance;
+  evidence.longitudinal_distance_m = longitudinal_clearance;
+  evidence.lateral_distance_m = std::fabs(obstacle.y);
+  evidence.time_to_min_distance_sec = collision_time_sec;
+  evidence.time_to_overlap_sec =
+      geometry_contact_detail.valid ? geometry_contact_detail.time_sec
+                                    : collision_time_sec;
+  evidence.confidence = 1.0;
+  evidence.reason =
+      BuildReason(obstacle.id, longitudinal_clearance, body_clearance,
+                  std::fabs(obstacle.y), relative_speed, collision_time_sec);
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+  if (geometry_contact_detail.valid && collision_events != nullptr) {
+    CollisionEventDebug event = BuildCurrentCollisionEvent(
+        obstacle, RiskSeverity::CRITICAL, body_clearance, true,
+        has_geometry_collision_point ? &geometry_collision_point : nullptr,
+        &geometry_contact_detail, evidence.reason);
+    event.contour_distance_m = body_clearance;
+    event.buffered_contour_distance_m = buffered_clearance;
+    collision_events->push_back(std::move(event));
+  }
 }
 
-CandidateRank BuildCandidateRank(RiskSeverity severity, bool overlap,
-                                 int source_priority,
-                                 double urgency_sec, double clearance_m,
-                                 double probability, bool is_target_lead,
-                                 double lateral_m, uint32_t obstacle_id) {
-  CandidateRank rank;
-  rank.valid = severity != RiskSeverity::NONE;
-  rank.severity_level = static_cast<int>(severity);
-  rank.overlap_priority = overlap ? 1 : 0;
-  rank.source_priority = source_priority;
-  rank.urgency_sec = FiniteOrInfinity(urgency_sec);
-  rank.clearance_m = FiniteOrInfinity(clearance_m);
-  rank.probability = probability;
-  rank.target_lead_priority = is_target_lead ? 1 : 0;
-  rank.lateral_abs_m = FiniteOrInfinity(std::fabs(lateral_m));
-  rank.obstacle_id = obstacle_id;
-  return rank;
-}
-
-bool IsBetterRank(const CandidateRank& candidate,
-                  const CandidateRank& selected) {
-  if (!candidate.valid) {
-    return false;
+void AppendFutureCollisionEvidence(
+    Frame* frame, const WorldModelObstacle& obstacle,
+    const FutureCollisionResult& future_result,
+    std::vector<CollisionEventDebug>* collision_events) {
+  RiskEvidence evidence;
+  evidence.source = RiskSource::COLLISION;
+  evidence.severity = RiskSeverity::CRITICAL;
+  evidence.direction =
+      future_result.contact_detail.valid
+          ? ContactRegionToRiskDirection(future_result.contact_detail.region)
+          : RiskDirection::FRONT;
+  evidence.target_id = std::to_string(obstacle.id);
+  evidence.ttc_sec = future_result.time_sec;
+  evidence.center_distance_m = std::hypot(
+      future_result.obstacle_x - future_result.ego_x,
+      future_result.obstacle_y - future_result.ego_y);
+  evidence.contour_distance_m = future_result.body_clearance_m;
+  evidence.buffered_contour_distance_m = future_result.envelope_clearance_m;
+  evidence.lateral_distance_m =
+      std::fabs(future_result.obstacle_y - future_result.ego_y);
+  evidence.time_to_min_distance_sec = future_result.time_sec;
+  evidence.time_to_overlap_sec = future_result.time_sec;
+  evidence.confidence = future_result.probability;
+  evidence.reason = BuildFutureReason(obstacle.id, future_result);
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+  if (future_result.contact_detail.valid && collision_events != nullptr) {
+    collision_events->push_back(BuildFutureCollisionEvent(
+        obstacle, RiskSeverity::CRITICAL, future_result, evidence.reason));
   }
-  if (!selected.valid) {
-    return true;
-  }
-  if (candidate.severity_level != selected.severity_level) {
-    return candidate.severity_level > selected.severity_level;
-  }
-  if (candidate.overlap_priority != selected.overlap_priority) {
-    return candidate.overlap_priority > selected.overlap_priority;
-  }
-  if (candidate.source_priority != selected.source_priority) {
-    return candidate.source_priority > selected.source_priority;
-  }
-  if (std::fabs(candidate.urgency_sec - selected.urgency_sec) >
-      geom::kEpsilon) {
-    return candidate.urgency_sec < selected.urgency_sec;
-  }
-  if (std::fabs(candidate.clearance_m - selected.clearance_m) >
-      geom::kEpsilon) {
-    return candidate.clearance_m < selected.clearance_m;
-  }
-  if (std::fabs(candidate.probability - selected.probability) >
-      geom::kEpsilon) {
-    return candidate.probability > selected.probability;
-  }
-  if (candidate.target_lead_priority != selected.target_lead_priority) {
-    return candidate.target_lead_priority > selected.target_lead_priority;
-  }
-  if (std::fabs(candidate.lateral_abs_m - selected.lateral_abs_m) >
-      geom::kEpsilon) {
-    return candidate.lateral_abs_m < selected.lateral_abs_m;
-  }
-  return candidate.obstacle_id < selected.obstacle_id;
-}
-
-bool IsTargetLead(uint32_t obstacle_id, const InputSnapshot& input_snapshot) {
-  return !input_snapshot.planning_snapshot.follow_vehicle_id.empty() &&
-         input_snapshot.planning_snapshot.follow_vehicle_id ==
-             std::to_string(obstacle_id);
 }
 
 }  // namespace
@@ -795,47 +708,37 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
   const auto& trailer_config = guardian_config.trailer_collision;
-  const auto& world_model = frame->world_model();
+  auto* world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();
   const bool trailer_jointed =
       ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
-  if (!world_model.valid ||
-      !world_model.HasProcessedPredictionObstacles()) {
+  if (world_model == nullptr || !world_model->valid ||
+      !world_model->HasProcessedPredictionObstacles()) {
     return true;
   }
   const auto& ego_trajectory = ego_model.PredictedTrajectory();
-  std::vector<std::pair<const WorldModelObstacle*, bool>> obstacles;
-  for (const auto& obstacle : world_model.QueryStaticPredictionObstacles()) {
-    obstacles.emplace_back(&obstacle, true);
-  }
-  for (const auto& obstacle : world_model.QueryDynamicPredictionObstacles()) {
-    obstacles.emplace_back(&obstacle, false);
-  }
 
-  RiskEvidence selected_evidence;
-  selected_evidence.severity = RiskSeverity::NONE;
-  CandidateRank selected_rank;
-  CollisionEventDebug selected_collision_event;
-  const bool use_planning_geometry = ego_trajectory.HasPathGeometry();
+  std::vector<CollisionEventDebug> collision_events;
+  const bool use_sample_collision = ego_trajectory.HasTimeTrajectory();
 
-  for (const auto& entry : obstacles) {
-    const auto& obstacle = *entry.first;
-    const bool is_static = entry.second;
-    if (obstacle.x > config.max_consider_distance_m ||
-        (is_static && !trailer_jointed && obstacle.x <= 0.0)) {
+  for (auto& obstacle : world_model->processed_prediction_obstacles) {
+    obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
+    const bool is_static = obstacle.is_static;
+    if (obstacle.x > config.max_consider_distance_m) {
       continue;
     }
 
     // Temporarily only emit evidence for body-polygon collisions within the
     // prediction horizon. Buffer / near-miss / distance-TTC risks are ignored.
     const double evidence_horizon_sec = config.future_trajectory_horizon_sec;
+    obstacle.collision_info.evaluated = true;
 
     if (is_static) {
       const bool in_ego_driving_corridor =
           IsInEgoDrivingCorridor(obstacle, config);
       const double longitudinal_clearance =
           EstimateLongitudinalClearance(obstacle, config);
-      if (!use_planning_geometry && !in_ego_driving_corridor) {
+      if (!use_sample_collision && !in_ego_driving_corridor) {
         continue;
       }
 
@@ -844,7 +747,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       WorldModelTrajectoryPoint geometry_collision_point;
       CollisionContactDetail geometry_contact_detail;
       bool has_geometry_collision_point = false;
-      if (use_planning_geometry) {
+      if (use_sample_collision) {
         const auto path_clearance =
             QueryPredictionPathCollision(ego_trajectory, obstacle, config,
                                          trailer_config, trailer_jointed);
@@ -871,51 +774,15 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
         continue;
       }
 
+      FillBodyCollisionInfo(&obstacle.collision_info, geometry_contact_detail,
+                            collision_time_sec);
       const double relative_speed =
           frame->ego_model().SpeedMpsOr(0.0) - obstacle.vx;
-      const double ttc_sec = collision_time_sec;
-      const RiskSeverity severity = RiskSeverity::CRITICAL;
-      const CandidateRank current_rank = BuildCandidateRank(
-          severity, true, 2, collision_time_sec, body_clearance, 1.0,
-          IsTargetLead(obstacle.id, frame->input_snapshot()), obstacle.y,
-          obstacle.id);
-      if (IsBetterRank(current_rank, selected_rank)) {
-        selected_rank = current_rank;
-        selected_collision_event = CollisionEventDebug{};
-        selected_evidence = RiskEvidence{};
-        selected_evidence.source = RiskSource::COLLISION;
-        selected_evidence.severity = severity;
-        selected_evidence.direction =
-            geometry_contact_detail.valid
-                ? ContactRegionToRiskDirection(geometry_contact_detail.region)
-                : RiskDirection::FRONT;
-        selected_evidence.target_id = std::to_string(obstacle.id);
-        selected_evidence.ttc_sec = ttc_sec;
-        selected_evidence.center_distance_m =
-            std::hypot(obstacle.x, obstacle.y);
-        selected_evidence.contour_distance_m = body_clearance;
-        selected_evidence.buffered_contour_distance_m = buffered_clearance;
-        selected_evidence.longitudinal_distance_m = longitudinal_clearance;
-        selected_evidence.lateral_distance_m = std::fabs(obstacle.y);
-        selected_evidence.time_to_min_distance_sec = collision_time_sec;
-        selected_evidence.time_to_overlap_sec =
-            geometry_contact_detail.valid ? geometry_contact_detail.time_sec
-                                          : collision_time_sec;
-        selected_evidence.confidence = 1.0;
-        selected_evidence.reason =
-            BuildReason(obstacle.id, longitudinal_clearance, body_clearance,
-                        std::fabs(obstacle.y), relative_speed, ttc_sec);
-        if (geometry_contact_detail.valid) {
-          selected_collision_event = BuildCurrentCollisionEvent(
-              obstacle, severity, body_clearance, true,
-              has_geometry_collision_point ? &geometry_collision_point
-                                           : nullptr,
-              &geometry_contact_detail, selected_evidence.reason);
-          selected_collision_event.contour_distance_m = body_clearance;
-          selected_collision_event.buffered_contour_distance_m =
-              buffered_clearance;
-        }
-      }
+      AppendStaticCollisionEvidence(
+          frame, obstacle, body_clearance, buffered_clearance,
+          longitudinal_clearance, collision_time_sec, relative_speed,
+          geometry_collision_point, geometry_contact_detail,
+          has_geometry_collision_point, &collision_events);
     }
 
     if (!is_static) {
@@ -926,58 +793,19 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
           future_result.body_clearance_m <= geom::kEpsilon &&
           future_result.time_sec <= evidence_horizon_sec;
       if (future_body_overlap) {
-        const RiskSeverity future_severity = RiskSeverity::CRITICAL;
-        const CandidateRank future_rank = BuildCandidateRank(
-            future_severity, true, 0, future_result.time_sec,
-            future_result.body_clearance_m, future_result.probability,
-            IsTargetLead(obstacle.id, frame->input_snapshot()),
-            future_result.obstacle_y, obstacle.id);
-        if (IsBetterRank(future_rank, selected_rank)) {
-          selected_rank = future_rank;
-          selected_collision_event = CollisionEventDebug{};
-          selected_evidence = RiskEvidence{};
-          selected_evidence.source = RiskSource::COLLISION;
-          selected_evidence.severity = future_severity;
-          selected_evidence.direction =
-              future_result.contact_detail.valid
-                  ? ContactRegionToRiskDirection(
-                        future_result.contact_detail.region)
-                  : RiskDirection::FRONT;
-          selected_evidence.target_id = std::to_string(obstacle.id);
-          selected_evidence.ttc_sec = future_result.time_sec;
-          selected_evidence.center_distance_m = std::hypot(
-              future_result.obstacle_x - future_result.ego_x,
-              future_result.obstacle_y - future_result.ego_y);
-          selected_evidence.contour_distance_m =
-              future_result.body_clearance_m;
-          selected_evidence.buffered_contour_distance_m =
-              future_result.envelope_clearance_m;
-          selected_evidence.lateral_distance_m =
-              std::fabs(future_result.obstacle_y - future_result.ego_y);
-          selected_evidence.time_to_min_distance_sec = future_result.time_sec;
-          selected_evidence.time_to_overlap_sec = future_result.time_sec;
-          selected_evidence.confidence = future_result.probability;
-          selected_evidence.reason =
-              BuildFutureReason(obstacle.id, future_result);
-          if (future_result.contact_detail.valid) {
-            selected_collision_event = BuildFutureCollisionEvent(
-                obstacle, future_severity, future_result,
-                selected_evidence.reason);
-          }
-        }
+        FillBodyCollisionInfo(&obstacle.collision_info,
+                              future_result.contact_detail,
+                              future_result.time_sec);
+        AppendFutureCollisionEvidence(frame, obstacle, future_result,
+                                      &collision_events);
       }
     }
   }
 
-  if (selected_evidence.severity != RiskSeverity::NONE) {
-    frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(
-        selected_evidence);
-    if (selected_collision_event.valid) {
-      selected_collision_event.absolute_time_sec =
-          frame->timestamp_sec() + selected_collision_event.time_sec;
-      frame->mutable_collision_event_debug()->events.emplace_back(
-          selected_collision_event);
-    }
+  for (auto& event : collision_events) {
+    event.absolute_time_sec = frame->timestamp_sec() + event.time_sec;
+    frame->mutable_collision_event_debug()->events.emplace_back(
+        std::move(event));
   }
   return true;
 }

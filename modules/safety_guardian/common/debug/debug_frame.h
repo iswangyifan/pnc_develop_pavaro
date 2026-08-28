@@ -81,6 +81,17 @@ struct DebugTrajectoryPoint {
   double relative_time = 0.0;
 };
 
+struct DebugCollisionInfo {
+  bool evaluated = false;
+  bool has_collision = false;
+  std::string contact_region = "UNKNOWN";
+  double ttc_sec = 1.0e9;
+  double collision_x = 1.0e9;
+  double collision_y = 1.0e9;
+  double path_s = 1.0e9;
+  std::string contact_body = "TRACTOR";
+};
+
 struct DebugObstacle {
   struct PredictionTrajectoryPoint {
     double x = 0.0;
@@ -111,8 +122,10 @@ struct DebugObstacle {
   std::string classification_reason;
   bool used_by_freespace = false;
   bool used_by_lateral_escape = false;
+  double tracking_time = 0.0;
   std::vector<DebugPoint2D> polygon;
   std::vector<PredictionTrajectory> prediction_trajectories;
+  DebugCollisionInfo collision_info;
 };
 
 struct DebugOccPolygon {
@@ -121,12 +134,14 @@ struct DebugOccPolygon {
   double vx = 0.0;
   double vy = 0.0;
   bool has_velocity = false;
+  bool is_static = true;
   uint32_t type = 0;
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
   std::string source;
   std::vector<DebugPoint2D> points;
+  DebugCollisionInfo collision_info;
 };
 
 struct DebugSweptPolygon {
@@ -318,6 +333,11 @@ struct DebugEgoPredictedTrajectorySample {
   std::vector<DebugPoint2D> tractor_polygon;
   bool trailer_valid = false;
   std::vector<DebugPoint2D> trailer_polygon;
+  bool coarse_envelope_valid = false;
+  double coarse_window_t_begin = 0.0;
+  double coarse_window_t_end = 0.0;
+  std::vector<DebugPoint2D> tractor_coarse_envelope;
+  std::vector<DebugPoint2D> trailer_coarse_envelope;
 };
 
 struct DebugEgoPredictedTrajectory {
@@ -327,7 +347,8 @@ struct DebugEgoPredictedTrajectory {
   bool trajectory_valid = false;
   double sample_dt_sec = 0.2;
   double horizon_sec = 0.0;
-  std::vector<DebugEgoPredictedTrajectorySample> samples;
+  double coarse_window_sec = 1.0;
+  std::vector<DebugEgoPredictedTrajectorySample> trajectory_samples;
 };
 
 struct DebugHistoryTrajectory {
@@ -620,8 +641,7 @@ struct SafetyGuardianDebugFrame {
   std::vector<DebugPlatoonObject> platoon_objects;
   std::vector<DebugObstacle> prediction_obstacles;
   std::vector<DebugOccPolygon> occ_polygons;
-  std::vector<DebugOccPolygon> static_occ_polygons;
-  std::vector<DebugOccPolygon> dynamic_occ_polygons;
+  std::vector<DebugOccPolygon> processed_occ_polygons;
   std::vector<DebugSweptPolygon> swept_polygons;
   DebugEgoRegionMap ego_region_map;
   OccCollisionDebug occ_collision;

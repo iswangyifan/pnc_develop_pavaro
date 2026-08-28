@@ -27,6 +27,8 @@ import { analyzeDebugFrames } from "./analysis/debugAnalysis";
 import { DebugCopyRange, RiskChart } from "./charts/RiskChart";
 import { CustomPlotPanel } from "./charts/CustomPlotPanel";
 import {
+  createDefaultCoarseEnvelopeLayers,
+  effectiveRiskSeverity,
   LateralEscapeSideDebug,
   LayerVisibility,
   SafetyGuardianDebugFrame,
@@ -71,9 +73,10 @@ const defaultLayers: LayerVisibility = {
   ego: true,
   grid: true,
   egoRegionMap: createDefaultEgoRegionMapLayers(),
+  coarseEnvelope: createDefaultCoarseEnvelopeLayers(),
 };
 
-type FlatLayerKey = Exclude<keyof LayerVisibility, "egoRegionMap">;
+type FlatLayerKey = Exclude<keyof LayerVisibility, "egoRegionMap" | "coarseEnvelope">;
 
 const rawTopicLayers: Array<FlatLayerKey> = [
   "lane",
@@ -323,12 +326,13 @@ function isPlaybackReadyFrame(frame: SafetyGuardianDebugFrame): boolean {
   const planningCount = Math.max(
     frame.planning_trajectory?.length ?? 0,
     frame.control_adjusted_planning_trajectory?.length ?? 0,
-    frame.ego_predicted_trajectory?.samples?.length ?? 0,
+    frame.ego_predicted_trajectory?.trajectory_samples?.length ?? 0,
     frame.ego_predicted_trajectory?.path_points?.length ?? 0,
   );
   const hasWorldModelGeometry =
     (frame.prediction_obstacles?.length ?? 0) > 0 ||
     (frame.occ_polygons?.length ?? 0) > 0 ||
+    (frame.processed_occ_polygons?.length ?? 0) > 0 ||
     (frame.static_occ_polygons?.length ?? 0) > 0 ||
     (frame.dynamic_occ_polygons?.length ?? 0) > 0 ||
     (frame.lane_lines?.length ?? 0) > 0;
@@ -694,7 +698,7 @@ export function App(): JSX.Element {
   }, [currentLateralEscapeCandidates, selectedLateralEscapeCandidateId]);
   const sourceSummary = useMemo(() => {
     const totalRisk = frames.filter(
-      (frame) => frame.risk.severity !== "NONE",
+      (frame) => effectiveRiskSeverity(frame) !== "NONE",
     ).length;
     return `${frames.length} frames / ${totalRisk} risk`;
   }, [frames]);
@@ -786,6 +790,29 @@ export function App(): JSX.Element {
           ...previous.egoRegionMap.regions,
           [region]: value,
         },
+      },
+    }));
+  };
+
+  const updateCoarseEnvelopeEnabled = (value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      coarseEnvelope: {
+        ...previous.coarseEnvelope,
+        enabled: value,
+      },
+    }));
+  };
+
+  const updateCoarseEnvelopeBody = (
+    body: "tractor" | "trailer",
+    value: boolean,
+  ) => {
+    setLayers((previous) => ({
+      ...previous,
+      coarseEnvelope: {
+        ...previous.coarseEnvelope,
+        [body]: value,
       },
     }));
   };
@@ -1193,6 +1220,49 @@ export function App(): JSX.Element {
                   </label>
                 ))
               : null}
+            <label
+              className="layer-toggle"
+              title="ego_predicted_trajectory sample coarse envelopes (coarseEnvelope)"
+            >
+              <input
+                checked={layers.coarseEnvelope.enabled}
+                onChange={(event) =>
+                  updateCoarseEnvelopeEnabled(event.target.checked)
+                }
+                type="checkbox"
+              />
+              <span>{renderLayerLabel("coarse envelope (time window)")}</span>
+            </label>
+            {layers.coarseEnvelope.enabled ? (
+              <>
+                <label
+                  className="layer-toggle layer-toggle-nested"
+                  title="tractor_coarse_envelope"
+                >
+                  <input
+                    checked={layers.coarseEnvelope.tractor}
+                    onChange={(event) =>
+                      updateCoarseEnvelopeBody("tractor", event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>{renderLayerLabel("tractor coarse envelope")}</span>
+                </label>
+                <label
+                  className="layer-toggle layer-toggle-nested"
+                  title="trailer_coarse_envelope"
+                >
+                  <input
+                    checked={layers.coarseEnvelope.trailer}
+                    onChange={(event) =>
+                      updateCoarseEnvelopeBody("trailer", event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>{renderLayerLabel("trailer coarse envelope")}</span>
+                </label>
+              </>
+            ) : null}
             <div className="layer-section-title">View</div>
             {viewLayers.map((key) => (
               <label className="layer-toggle" key={key} title={`${layerLabels[key]} (${key})`}>
@@ -1210,6 +1280,7 @@ export function App(): JSX.Element {
         <section className="main-panel">
           <PixiWorldView
             frame={displayFrame?.frame ?? null}
+            infoFrame={currentFrame}
             isPlaying={isPlaying}
             layers={layers}
             onSelectDebugTarget={handleDebugTargetSelect}
