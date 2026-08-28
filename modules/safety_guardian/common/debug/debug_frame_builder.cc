@@ -1547,6 +1547,8 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.type = static_cast<uint32_t>(obstacle.type);
   debug_obstacle.sub_type = static_cast<uint32_t>(obstacle.sub_type);
   debug_obstacle.tracking_time = obstacle.tracking_time;
+  debug_obstacle.fusion_state = obstacle.fusion_state;
+  debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;

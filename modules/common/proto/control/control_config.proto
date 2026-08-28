@@ -42,4 +42,11 @@ message AlarmReportConfig {
   optional double vdcu_torque_response_error_hold_ms = 10 [default = 200.0];
   optional double heading_error_report_threshold_deg = 11 [default = 5.0];
   optional double speed_error_report_threshold_mps = 12 [default = 2.0];
+  optional double heading_error_report_min_speed_kph = 13 [default = 15.0];
+  // Align EHPS request with actuator lag before comparing to actual steering.
+  optional double ehps_steering_response_delay_ms = 14 [default = 150.0];
+  // Effective threshold =
+  // max(ehps_steering_response_error_threshold_deg,
+  //     ratio * abs(delayed_request_steering_deg)).
+  optional double ehps_steering_response_error_ratio = 15 [default = 0.3];
 }

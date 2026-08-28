@@ -33,6 +33,60 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
+/** EmObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera. */
+export function fusionStateLabel(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) {
+    return "-";
+  }
+  const n = Math.trunc(Number(value));
+  if (n === 0) {
+    return "0 (reserve)";
+  }
+  if (n === 63) {
+    return "63 (全部传感器)";
+  }
+  const parts: string[] = [];
+  if (n & 1) {
+    parts.push("fuod");
+  }
+  if (n & 2) {
+    parts.push("radar");
+  }
+  if (n & 4) {
+    parts.push("lod");
+  }
+  if (n & 8) {
+    parts.push("occ");
+  }
+  if (n & 16) {
+    parts.push("v2v");
+  }
+  if (n & 32) {
+    parts.push("camera");
+  }
+  if (parts.length === 0) {
+    return String(n);
+  }
+  if (parts.length === 1) {
+    return `${n} (仅${parts[0]})`;
+  }
+  return `${n} (${parts.join("+")})`;
+}
+
+/** EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标. */
+export function isDebugObstacleLabel(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) {
+    return "-";
+  }
+  const n = Math.trunc(Number(value));
+  const names: Record<number, string> = {
+    0: "reserve",
+    1: "原有的主功能目标",
+    2: "被过滤掉的目标",
+  };
+  return names[n] != null ? `${n} (${names[n]})` : String(n);
+}
+
 function collisionInfoFields(
   collision: CollisionInfoDebug | null | undefined,
 ): InspectionField[] {
@@ -122,6 +176,14 @@ export function obstacleInfoFields(
     ...extras,
     { label: "id", value: formatValue(obstacle.id) },
     { label: "class", value: formatValue(obstacle.classification) },
+    {
+      label: "fusion_state",
+      value: fusionStateLabel(obstacle.fusion_state),
+    },
+    {
+      label: "is_debug_obstacle",
+      value: isDebugObstacleLabel(obstacle.is_debug_obstacle),
+    },
     { label: "type", value: formatValue(obstacle.type) },
     { label: "sub_type", value: formatValue(obstacle.sub_type) },
     { label: "x", value: formatMetric(obstacle.x, 2, "m") },

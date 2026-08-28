@@ -123,6 +123,8 @@ struct DebugObstacle {
   bool used_by_freespace = false;
   bool used_by_lateral_escape = false;
   double tracking_time = 0.0;
+  int32_t fusion_state = 0;
+  uint32_t is_debug_obstacle = 0;
   std::vector<DebugPoint2D> polygon;
   std::vector<PredictionTrajectory> prediction_trajectories;
   DebugCollisionInfo collision_info;

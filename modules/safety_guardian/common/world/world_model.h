@@ -192,6 +192,10 @@ struct WorldModelObstacle {
   double confidence = 0.0;
   double age_sec = 0.0;
   double tracking_time = 0.0;
+  // EmObstacle / PerceptionObstacle fusion_state bitmask (sensor association).
+  int32_t fusion_state = 0;
+  // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
+  uint32_t is_debug_obstacle = 0;
 
   // Predicted trajectories.
   std::vector<PredictionTrajectory> prediction_trajectories;

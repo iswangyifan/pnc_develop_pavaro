@@ -164,6 +164,8 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << (obstacle.used_by_lateral_escape ? "true" : "false")
             << ",\"tracking_time\":";
     WriteNumber(obstacle.tracking_time, output);
+    *output << ",\"fusion_state\":" << obstacle.fusion_state;
+    *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
     *output << ",\"prediction_trajectories\":[";

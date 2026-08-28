@@ -647,6 +647,8 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
   debug_obstacle.tracking_time = obstacle.tracking_time;
+  debug_obstacle.fusion_state = obstacle.fusion_state;
+  debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;
