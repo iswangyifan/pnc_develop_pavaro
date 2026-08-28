@@ -548,10 +548,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         }
         // ADEBUG << "id: " << obstacle.id() << ", ego_time: " << ego_time
         //                       << ", traj_point_time: " << traj_point_time;
-        const double time_buffer = 6.0;
-        if (ego_time > traj_point_time + time_buffer) {
-          continue;
-        }
+        // const double time_buffer = 6.0;
+        // if (ego_time > traj_point_time + time_buffer) {
+        //   continue;
+        // }
       }
 
       pnc::SLPoint obs_traj_sl_point;
