@@ -2175,24 +2175,30 @@ bool LaneDecider::CheckFollowLeaderTrajSafety(Frame* const frame) {
   leader_reference_line_info->reference_line().XYToSL(plannig_start_point_,
                                                       &truck_sl);
 
-  // if (std::fabs(truck_sl.l()) < 1.0) {
-  //   return true;
-  // }
-
   double init_s = truck_sl.s();
   constexpr double dt = 0.2;
   constexpr double horizon = 4.0;
   constexpr double length_extend = 4.0;
   constexpr double width_extend = 2.0;
+  constexpr double on_leader_traj_l_thres = 1.5;
+
+  const bool ego_on_leader_traj =
+      std::fabs(truck_sl.l()) < on_leader_traj_l_thres;
+  ADEBUG << "ego l on leader traj: " << truck_sl.l()
+         << ", ego_on_leader_traj: " << ego_on_leader_traj;
 
   std::vector<std::string> valid_obst_ids;
   for (const auto obstacle : obstacles) {
+    if (obstacle->is_lead_vehicle()) {
+      continue;
+    }
     SLBoundary obstacle_sl_boundary;
     Obstacle* obstacle_in_leader_ref =
         leader_reference_line_info->path_decision()->Find(obstacle->id());
     if (obstacle_in_leader_ref) {
       obstacle_sl_boundary = obstacle_in_leader_ref->sl_boundary();
-      if (leader_reference_line_info->reference_line().IsOnLane(
+      if (ego_on_leader_traj &&
+          leader_reference_line_info->reference_line().IsOnLane(
               obstacle_sl_boundary, 1.5)) {
         continue;
       }
@@ -2349,6 +2355,37 @@ bool LaneDecider::PreLaneChangeDesision(
   return false;
 }
 
+pnc::LaneOrder LaneDecider::EstimateLeaderLaneOrder(
+    const pnc::LaneOrder& ego_lane_order) {
+  if (!LeadVehicle::Instance()->is_valided() ||
+      LeadVehicle::Instance()->obstacle_ptr() == nullptr ||
+      cur_reference_line_info_ == nullptr) {
+    return ego_lane_order;
+  }
+  const auto& leader_position =
+      LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle().position();
+  pnc::SLPoint leader_sl;
+  if (!cur_reference_line_info_->reference_line().XYToSL(
+          pnc::Vec2d(leader_position.x(), leader_position.y()), &leader_sl)) {
+    return ego_lane_order;
+  }
+  const double lane_width = left_lane_width_ + right_lane_width_;
+  if (lane_width < 1.0) {
+    return ego_lane_order;
+  }
+  // 横向偏差换算成隔了几条车道，偏左为正，对应 lane_order 更大
+  const double lateral_diff = leader_sl.l() - truck_sl_.l();
+  const int lane_order = std::min(
+      std::max(static_cast<int>(ego_lane_order) +
+                   static_cast<int>(std::round(lateral_diff / lane_width)),
+               static_cast<int>(pnc::LaneOrder::FIRST_LANE)),
+      static_cast<int>(pnc::LaneOrder::FIFTEENTH_LANE));
+  ADEBUG << "leader lane not matched, estimate order by lateral diff: "
+         << lateral_diff << ", lane_width: " << lane_width
+         << ", leader_lane_order: " << lane_order;
+  return static_cast<pnc::LaneOrder>(lane_order);
+}
+
 bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
@@ -2425,6 +2462,8 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
                        });
   if (leader_iter != reference_line_infos.end()) {
     leader_lane_order = (*leader_iter)->reference_line().lane_order();
+  } else {
+    leader_lane_order = EstimateLeaderLaneOrder(ego_lane_order);
   }
   if (leader_iter_before_lane_change != reference_line_infos.end()) {
     leader_lane_order_before_lane_change =
