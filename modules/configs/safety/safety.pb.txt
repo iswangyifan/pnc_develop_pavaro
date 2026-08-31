@@ -142,6 +142,7 @@ kaes_max_abs_lat_vel_mps: 5.0
 kaes_min_overlap: 0.05
 kaes_max_overlap: 1.0
 kaes_max_heading_angle_rad: 1.047197551
+kaes_ttc_use_frenet: false
 
 kaes_lat_bias_step: 0.1
 kaes_max_lat_accel: 3.5
