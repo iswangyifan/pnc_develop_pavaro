@@ -145,7 +145,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
 
-  AINFO << "front blind zone summary active="
+  AINFO << "front blind zone: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " nearby=" << nearby_n
         << " blind=" << blind_n << " hit_id=" << hit_id

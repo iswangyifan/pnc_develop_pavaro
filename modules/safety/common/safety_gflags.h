@@ -31,6 +31,7 @@ DECLARE_bool(enable_eaes_safety);
 DECLARE_bool(enable_cascade_pid_debug_log);
 DECLARE_bool(enable_locp_curvature_calibration_debug);
 DECLARE_bool(locp_debug_mode);
+DECLARE_bool(aes_neighbor_line_debug_mode);
 DECLARE_bool(aes_neighbor_obj_debug_mode);
 DECLARE_bool(aes_neighbor_occ_debug_mode);
 DECLARE_bool(aes_trigger_debug_mode);

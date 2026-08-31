@@ -289,7 +289,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
-  AINFO << "front vehicle collision summary active=" << Yn(alarm->active)
+  AINFO << "front vehicle collision: active=" << Yn(alarm->active)
         << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vehicle=" << vehicle_n
         << " region=" << region_n << " hit_id=" << hit_id
