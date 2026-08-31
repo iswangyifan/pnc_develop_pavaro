@@ -22,12 +22,38 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
       return "PEDESTRIAN";
     case WorldModelObstacle::ObstacleType::BICYCLE:
       return "BICYCLE";
+    case WorldModelObstacle::ObstacleType::VEHICLE:
+      return "VEHICLE";
     default:
       return "OTHER";
   }
 }
 
 const char* Yn(bool value) { return value ? "Y" : "N"; }
+
+const char* MissReason(bool enabled, std::size_t processed_n,
+                       std::size_t vru_n, std::size_t region_n, bool raw_hit,
+                       bool active) {
+  if (!enabled) {
+    return "disabled";
+  }
+  if (processed_n == 0) {
+    return "no_processed_obs";
+  }
+  if (vru_n == 0) {
+    return "no_vru";
+  }
+  if (region_n == 0) {
+    return "not_front";
+  }
+  if (!raw_hit) {
+    return "fail_gates";
+  }
+  if (!active) {
+    return "consecutive_hold";
+  }
+  return "ok";
+}
 
 bool CollisionValueSet(double value) {
   return std::isfinite(value) && value < kCollisionUnsetSentinel;
@@ -161,29 +187,35 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = false;
 
   if (!config.enabled) {
-    if (consecutive_hit_frames_ > 0) {
-      AINFO << "front vru collision warning disabled, reset consecutive_frames="
-            << consecutive_hit_frames_;
-    }
     consecutive_hit_frames_ = 0;
+    AINFO << "front vru collision enabled=N miss=disabled";
     return true;
   }
 
   const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const auto& processed =
+      frame->world_model().QueryProcessedPredictionObstacles();
+  const std::size_t processed_n = processed.size();
+  const std::size_t raw_pred_n =
+      frame->world_model().QueryPredictionObstacles().size();
+
   bool raw_hit = false;
   uint32_t hit_id = 0;
-  bool saw_region_vru = false;
-  for (const auto& obstacle :
-       frame->world_model().QueryProcessedPredictionObstacles()) {
+  std::size_t vru_n = 0;
+  std::size_t region_n = 0;
+  for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVru(obstacle)) {
       continue;
     }
+    ++vru_n;
     const bool in_corridor = InDrivingCorridor(obstacle);
     const bool in_crossing = InCrossingArea(obstacle);
+    if (in_corridor || in_crossing) {
+      ++region_n;
+    }
     if (!in_corridor && !in_crossing) {
       continue;
     }
-    saw_region_vru = true;
 
     const bool ttc_ok = PassesTtc(obstacle, config.ttc_sec);
     const bool same_dir = classified_alarm::IsSameDirection(
@@ -197,13 +229,34 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         in_corridor && EvaluateDrivingCorridor(obstacle, ego, config);
     const bool crossing_hit =
         in_crossing && EvaluateCrossing(obstacle, config);
+    const bool hit = driving_hit || crossing_hit;
 
-    AINFO << "front vru candidate id=" << obstacle.id
+    const char* gate = "none";
+    if (driving_hit) {
+      gate = ttc_ok ? "corridor_ttc" : "corridor_brake";
+    } else if (crossing_hit) {
+      gate = "crossing_ttc";
+    } else if (in_crossing && !ttc_ok) {
+      gate = "cross_ttc";
+    } else if (!same_dir) {
+      gate = "not_same_dir";
+    } else if (!accel_ok) {
+      gate = "accel";
+    } else if (!proximity_ok) {
+      gate = "far";
+    } else {
+      gate = "fail_gates";
+    }
+
+    ADEBUG << "front vru cand id=" << obstacle.id
           << " type=" << ObstacleTypeName(obstacle.type)
+          << " s=" << obstacle.sl_coordinate.SL_s
+          << " l=" << obstacle.sl_coordinate.SL_l
           << " corridor=" << Yn(in_corridor)
           << " cross_L=" << Yn(obstacle.region.left_crossing_area)
           << " cross_R=" << Yn(obstacle.region.right_crossing_area)
           << " coll=" << Yn(obstacle.collision_info.has_collision)
+          << " ev=" << Yn(obstacle.collision_info.evaluated)
           << " contact="
           << classified_alarm::ContactRegionName(
                  obstacle.collision_info.contact_region)
@@ -211,8 +264,6 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " ttc=" << EffectiveTtcSec(obstacle) << "/" << config.ttc_sec
           << " ttc_ok=" << Yn(ttc_ok)
           << " thw=" << obstacle.thw_sec << "/" << config.hard_brake_thw_sec
-          << " s=" << obstacle.sl_coordinate.SL_s << "/"
-          << config.hard_brake_distance_m
           << " path_s=" << obstacle.collision_info.path_s
           << " a_lon=" << a_lon << "/" << config.hard_brake_accel_mps2
           << " same_dir=" << Yn(same_dir)
@@ -220,14 +271,12 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " near=" << Yn(proximity_ok)
           << " hard_brake=" << Yn(hard_brake_ok)
           << " driving_hit=" << Yn(driving_hit)
-          << " crossing_hit=" << Yn(crossing_hit);
-
-    if (!driving_hit && !crossing_hit) {
-      continue;
+          << " crossing_hit=" << Yn(crossing_hit)
+          << " gate=" << gate << " hit=" << Yn(hit);
+    if (hit && !raw_hit) {
+      raw_hit = true;
+      hit_id = obstacle.id;
     }
-    raw_hit = true;
-    hit_id = obstacle.id;
-    break;
   }
 
   if (raw_hit) {
@@ -239,12 +288,14 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
-  if (saw_region_vru || alarm->active) {
-    AINFO << "front vru collision raw_hit=" << Yn(raw_hit)
-          << " target_id=" << hit_id
-          << " consecutive=" << consecutive_hit_frames_ << "/"
-          << required_frames << " active=" << Yn(alarm->active);
-  }
+  AINFO << "front vru collision summary active=" << Yn(alarm->active)
+        << " raw_pred=" << raw_pred_n
+        << " processed=" << processed_n << " vru=" << vru_n
+        << " region=" << region_n << " hit_id=" << hit_id
+        << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
+        << " raw_hit=" << Yn(raw_hit) << " miss="
+        << MissReason(true, processed_n, vru_n, region_n, raw_hit,
+                      alarm->active);
   return true;
 }
 

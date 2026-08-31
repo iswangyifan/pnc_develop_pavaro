@@ -88,7 +88,7 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
       gap_m > kTtcGateEps && std::abs(obs_ego_y) <= lat_gate_m;
   const double closing_speed = -obstacle.vel_x_rel;
 
-  AINFO << "processed obs seq=" << sequence_num << " id=" << obstacle.id
+  ADEBUG << "processed obs seq=" << sequence_num << " id=" << obstacle.id
         << " type=" << ObstacleTypeName(obstacle.type)
         << " corridor=" << Yn(obstacle.region.front_driving_area)
         << " cross_L=" << Yn(obstacle.region.left_crossing_area)
