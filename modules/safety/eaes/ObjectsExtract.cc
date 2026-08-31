@@ -430,7 +430,7 @@ void ObjectsExtractor::CheckNeighbor_obj(float main_tar_id,
     ADEBUG << "eAES CheckNeighbor_obj 3: rel_vel_long=" << rel_vel_long
                                       << " , front_TTC=" << obj.TTC
                                       << " , rear_TTC=" << rear_TTC;
-    if (obj_min_x > 20) {
+    if (obj_min_x > 30) {
       approaching = (obj.TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr())); 
     } else if (obj_max_x < -30) { 
       approaching = ((rel_vel_long >= static_cast<float>(config_.kaes_neighbor_lane_obj_approach_vel_thr())) && 

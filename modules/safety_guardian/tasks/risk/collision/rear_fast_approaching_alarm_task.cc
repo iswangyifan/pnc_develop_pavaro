@@ -234,7 +234,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
 
-  AINFO << "rear approaching summary active="
+  AINFO << "rear approaching: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " nearby=" << nearby_n
         << " rear=" << rear_n << " hit_id=" << hit_id

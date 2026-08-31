@@ -196,7 +196,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
 
-  AINFO << "wrong-way summary active=" << classified_alarm::Yn(alarm->active)
+  AINFO << "wrong-way: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vehicle=" << vehicle_n
         << " nearby=" << nearby_n << " front=" << front_n

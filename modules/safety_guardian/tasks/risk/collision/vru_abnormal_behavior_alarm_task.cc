@@ -183,7 +183,7 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
 
-  AINFO << "vru abnormal summary active="
+  AINFO << "vru abnormal: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vru=" << vru_n
         << " hood=" << hood_n << " hit_id=" << hit_id

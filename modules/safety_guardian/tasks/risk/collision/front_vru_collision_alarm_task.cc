@@ -288,7 +288,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
-  AINFO << "front vru collision summary active=" << Yn(alarm->active)
+  AINFO << "front vru collision: active=" << Yn(alarm->active)
         << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vru=" << vru_n
         << " region=" << region_n << " hit_id=" << hit_id

@@ -44,7 +44,8 @@ class EaesAlgorithm {
                          float box_left_lat, float box_right_lat, float host_width,
                          float host_speed_mps,
                          bool& left_denied, bool& right_denied,
-                         bool& left_inner_denied, bool& right_inner_denied);
+                         bool& left_inner_denied, bool& right_inner_denied,
+                         pnc::SafetyOutput* const safety);
 
   // ========== Target Overlap Evaluator ==========
   // Predict the lateral overlap ratio (0~1) between ego and target at TTC

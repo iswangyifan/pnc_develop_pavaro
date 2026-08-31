@@ -222,7 +222,7 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
 
-  AINFO << "side vru summary active=" << classified_alarm::Yn(alarm->active)
+  AINFO << "side vru: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vru=" << vru_n
         << " nearby=" << nearby_n << " side=" << side_n << " hit_id=" << hit_id

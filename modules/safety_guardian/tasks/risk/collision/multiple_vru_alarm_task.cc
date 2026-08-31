@@ -132,7 +132,7 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
 
-  AINFO << "multiple vru summary active=" << classified_alarm::Yn(alarm->active)
+  AINFO << "multiple vru: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vru=" << vru_n
         << " counted=" << counted << "/" << min_count

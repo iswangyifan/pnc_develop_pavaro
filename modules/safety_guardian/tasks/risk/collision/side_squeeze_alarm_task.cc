@@ -199,7 +199,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
 
-  AINFO << "side squeeze summary active="
+  AINFO << "side squeeze: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " nearby=" << nearby_n
         << " hr=" << hr_n << " hit_id=" << hit_id

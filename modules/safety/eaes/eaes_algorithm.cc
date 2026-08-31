@@ -21,7 +21,8 @@ namespace safety {
 void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
   float box_left_lat, float box_right_lat, float host_width,
   float host_speed_mps,
-  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied) {
+  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied,
+  pnc::SafetyOutput* const safety) {
   AES_LineType left_type = lanes.left.Type;
   AES_LineType right_type = lanes.right.Type;
   AES_LineColor left_color = lanes.left.Color;
@@ -90,6 +91,23 @@ void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
   right_denied = !(right_type_condition && right_color_condition &&
                    next_right_type_condition && next_right_color_condition &&
                    next_right_dis_condition);
+
+  if (FLAGS_aes_neighbor_line_debug_mode && safety != nullptr) {
+    double code = 0.0;
+    if (!left_denied) {
+      code += 10.0;
+    }
+    if (!left_inner_denied) {
+      code += 1.0;
+    }
+    if (!right_inner_denied) {
+      code += 0.1;
+    }
+    if (!right_denied) {
+      code += 0.01;
+    }
+    safety->mutable_safety_control_debug()->set_current_distance(code);
+  }
 }
 
 // Evaluate target lateral bias, determine whether left/right turn is prohibited
@@ -992,7 +1010,8 @@ void EaesAlgorithm::EnableEvaluation(
       EaesAlgorithm::LaneTypeEvaluator(lanes,
         obj_ctx.main_target.Box_LeftBottom_LatDist, obj_ctx.main_target.Box_RightTop_LatDist, host.width_m,
         host.speed_mps,
-        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied);
+        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied,
+        safety);
   ADEBUG << "eAES EnableEval: left_lane_denied=" << left_lane_denied
          << ", right_lane_denied=" << right_lane_denied
          << ", left_inner_lane_denied=" << left_inner_lane_denied

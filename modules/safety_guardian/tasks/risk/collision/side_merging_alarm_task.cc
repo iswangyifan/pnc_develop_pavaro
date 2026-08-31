@@ -268,7 +268,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
 
-  AINFO << "side merging summary active="
+  AINFO << "side merging: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " nearby=" << nearby_n
         << " side=" << side_n << " hit_id=" << hit_id
