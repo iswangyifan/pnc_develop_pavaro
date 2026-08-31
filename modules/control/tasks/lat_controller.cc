@@ -1071,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260827.181555;
+    (*nv_ptr_)["lat_controller_version"] = 20260828.174555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -3312,7 +3312,46 @@ void LatController::UpdateQRMatrix() {
   } else {
     lane_change_matrix_q_gain = 1.0;
   }
-  if(nv_ptr_ != nullptr) {
+
+  // zjc@20260828 Adaptive Q/Rd adjustment based on lateral error magnitude
+  // When lateral error grows large, the default R_d (80000) overwhelms
+  // Q(0,0) (25), preventing the MPC from correcting e_y.  This block
+  // boosts Q(0,0) and reduces R_d in two stages so that the correction
+  // gradient Q(0,0)·e_y² can compete with the rate penalty R_d·Δu².
+
+  // Only activate when heading is roughly aligned (e_θ < 3°) but lateral
+  // error is large.  When e_θ is already significant, Q(1,1)·e_θ provides
+  // sufficient correction gradient through the e_θ→e_y coupling, and
+  // additional Q(0,0) boost would cause double-correction and oscillation.
+  const double abs_lat_error = std::fabs(matrix_state_(0, 0));
+  const double abs_phi_error = std::fabs(matrix_state_(1, 0));
+  const double kHeadingSmallThreshRad = 1.0 / kRadToDeg;
+  double lat_err_adaptive_q_scale = 1.0;
+  double lat_err_adaptive_rd_scale = 1.0;
+  double lat_err_adaptive_r_scale = 1.0;
+  double lat_err_adaptive_q22_scale = 1.0;
+  if (abs_phi_error < kHeadingSmallThreshRad) {
+    if (abs_lat_error > 0.2) {
+      // Level 2: large lateral error with small heading error
+      lat_err_adaptive_q_scale  = 8.0;    // Q(0,0): 25 → 200
+      lat_err_adaptive_rd_scale = 0.1;    // R_d:    80000 → 8000
+      lat_err_adaptive_r_scale  = 0.5;    // R:      800 → 400
+      lat_err_adaptive_q22_scale = 0.5;  // Q(2,2): 7 → 3.5 (reduce δ_ref tracking)
+    } else if (abs_lat_error > 0.1) {
+      // Level 1: moderate lateral error with small heading error
+      lat_err_adaptive_q_scale  = 4.0;    // Q(0,0): 25 → 100
+      lat_err_adaptive_rd_scale = 0.25;   // R_d:    80000 → 20000
+      lat_err_adaptive_r_scale  = 0.7;    // R:      800 → 560
+      lat_err_adaptive_q22_scale = 0.8;  // Q(2,2): 7 → 5.6
+    }
+  }
+  matrix_q_updated_(0, 0)  *= lat_err_adaptive_q_scale;
+  matrix_qf_updated_(0, 0) *= lat_err_adaptive_q_scale;
+  matrix_q_updated_(2, 2)  *= lat_err_adaptive_q22_scale;
+  matrix_r_updated_(0, 0)  *= lat_err_adaptive_r_scale;
+  matrix_rd_updated_(0, 0) *= lat_err_adaptive_rd_scale;
+
+  if (nv_ptr_ != nullptr) {
     (*nv_ptr_)["lane_change_matrix_q_gain"] = lane_change_matrix_q_gain;
     (*nv_ptr_)["matrix_q_updated_00"] = matrix_q_updated_(0, 0);
     (*nv_ptr_)["matrix_q_updated_11"] = matrix_q_updated_(1, 1);
@@ -3322,6 +3361,8 @@ void LatController::UpdateQRMatrix() {
     (*nv_ptr_)["matrix_qf_updated_22"] = matrix_qf_updated_(2, 2);
     (*nv_ptr_)["matrix_r_updated"] = matrix_r_updated_(0, 0);
     (*nv_ptr_)["matrix_rd_updated"] = matrix_rd_updated_(0, 0);
+    (*nv_ptr_)["lat_err_adaptive_q_scale"] = lat_err_adaptive_q_scale;
+    (*nv_ptr_)["lat_err_adaptive_rd_scale"] = lat_err_adaptive_rd_scale;
   }
   ADEBUG << "lane_change_matrix_q_gain: " << lane_change_matrix_q_gain;
   ADEBUG << "matrix_q_updated_00: " << matrix_q_updated_(0, 0);
@@ -3332,6 +3373,8 @@ void LatController::UpdateQRMatrix() {
   ADEBUG << "matrix_qf_updated_22: " << matrix_qf_updated_(2, 2);
   ADEBUG << "matrix_r_updated: " << matrix_r_updated_(0, 0);
   ADEBUG << "matrix_rd_updated: " << matrix_rd_updated_(0, 0);
+  ADEBUG << "lat_err_adaptive_q_scale: " << lat_err_adaptive_q_scale;
+  ADEBUG << "lat_err_adaptive_rd_scale: " << lat_err_adaptive_rd_scale;
   // matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
   //     std::fabs(matched_position_point_.path_point().kappa()));
   // matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
