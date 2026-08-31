@@ -352,7 +352,7 @@ function drawPolyline(
     const screen = toScreen(point, transform);
     graphics.lineTo(finiteOr(screen.x, 0), finiteOr(screen.y, 0));
   });
-  graphics.stroke({ color, width, alpha });
+  graphics.stroke({ color, width, alpha, cap: "round", join: "round" });
 }
 
 function drawDashedPolyline(
@@ -1120,6 +1120,101 @@ type RawTimedPoint = {
   relative_time: number | null;
 };
 
+/** UNKNOWN(0) / STATIONARY(1) use CV from (vx, vy); else keep prediction. */
+function usePredictionTrajectoryByManeuver(
+  maneuverType: number | null | undefined,
+): boolean {
+  const maneuver = Number(maneuverType ?? 0);
+  return maneuver !== 0 && maneuver !== 1;
+}
+
+function buildConstantVelocityTrajectoryPoints(
+  x: number,
+  y: number,
+  heading: number,
+  vx: number,
+  vy: number,
+  horizonSec: number,
+  sampleDtSec = 0.5,
+): RawTimedPoint[] {
+  const speed = Math.hypot(vx, vy);
+  const theta = speed > 1.0e-6 ? Math.atan2(vy, vx) : heading;
+  const horizon = Math.max(0, horizonSec);
+  const dt = sampleDtSec > 1.0e-6 ? sampleDtSec : Math.max(horizon, 1.0e-6);
+  const sampleCount = horizon <= 1.0e-6 ? 1 : Math.floor(horizon / dt + 1.0e-6) + 1;
+  const points: RawTimedPoint[] = [];
+  for (let index = 0; index < sampleCount; ++index) {
+    const t = index + 1 >= sampleCount ? horizon : index * dt;
+    points.push({
+      x: x + vx * t,
+      y: y + vy * t,
+      theta,
+      v: speed,
+      relative_time: t,
+    });
+    if (t >= horizon - 1.0e-6) {
+      break;
+    }
+  }
+  return points;
+}
+
+function obstacleTrajectoryPointsForViz(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  trajectory: {
+    maneuver_type: number;
+    points: RawTimedPoint[];
+  },
+  horizonSec: number,
+): RawTimedPoint[] {
+  if (usePredictionTrajectoryByManeuver(trajectory.maneuver_type)) {
+    const timed = normalizeTimedPoses(trajectory.points ?? []);
+    if (timed.length === 0) {
+      return [];
+    }
+    const clipped = timed.filter(
+      (point) => point.relative_time <= horizonSec + 1.0e-6,
+    );
+    if (clipped.length === 0) {
+      return [];
+    }
+    const last = clipped[clipped.length - 1];
+    if (
+      last.relative_time < horizonSec - 1.0e-6 &&
+      timed.some((point) => point.relative_time > horizonSec + 1.0e-6)
+    ) {
+      const next = timed.find((point) => point.relative_time > horizonSec);
+      if (next != null) {
+        const dt = next.relative_time - last.relative_time;
+        const ratio =
+          dt > 1.0e-6 ? (horizonSec - last.relative_time) / dt : 0.0;
+        clipped.push({
+          x: last.x + (next.x - last.x) * ratio,
+          y: last.y + (next.y - last.y) * ratio,
+          theta: last.theta,
+          v: last.v,
+          relative_time: horizonSec,
+        });
+      }
+    }
+    return clipped.map((point) => ({
+      x: point.x,
+      y: point.y,
+      theta: point.theta,
+      v: point.v,
+      relative_time: point.relative_time,
+    }));
+  }
+  return buildConstantVelocityTrajectoryPoints(
+    finiteOr(obstacle.x, 0),
+    finiteOr(obstacle.y, 0),
+    finiteOr(obstacle.heading, 0),
+    finiteOr(obstacle.vx, 0),
+    finiteOr(obstacle.vy, 0),
+    horizonSec,
+  );
+}
+
 function normalizeTimedPoses(
   points: {
     x: number | null;
@@ -1499,8 +1594,12 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
       finiteOr(obstacle.vx, 0),
       finiteOr(obstacle.vy, 0),
     );
+    const horizonSec = predictionHorizonSec(frame);
     (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-      normalizeTimedPoses(trajectory.points, obstacleSpeed).forEach((point) => {
+      normalizeTimedPoses(
+        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+        obstacleSpeed,
+      ).forEach((point) => {
         maxTime = Math.max(maxTime, point.relative_time);
       });
     });
@@ -1567,11 +1666,14 @@ function hasControlAdjustedTrajectory(frame: SafetyGuardianDebugFrame): boolean 
 
 function bestObstaclePredictionTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  horizonSec: number,
 ): Point2D[] {
   let bestProbability = -Infinity;
   let bestPoints: Point2D[] = [];
   (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-    const points = validPoints(trajectory.points);
+    const points = validPoints(
+      obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+    );
     if (points.length < 2) {
       return;
     }
@@ -1587,6 +1689,7 @@ function bestObstaclePredictionTrajectory(
 function bestObstaclePredictionPose(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   predictionTimeSec: number,
+  horizonSec: number,
 ): ObstaclePredictionPose | null {
   let best: ObstaclePredictionPose | null = null;
   let bestProbability = 0;
@@ -1595,11 +1698,12 @@ function bestObstaclePredictionPose(
   const vy = finiteOr(obstacle.vy, 0);
   const speed = Math.hypot(vx, vy);
   (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-    const pose = interpolateTimedPose(
-      trajectory.points,
-      predictionTimeSec,
-      speed,
+    const points = obstacleTrajectoryPointsForViz(
+      obstacle,
+      trajectory,
+      horizonSec,
     );
+    const pose = interpolateTimedPose(points, predictionTimeSec, speed);
     const probability = finiteOr(trajectory.probability, 0);
     if (pose != null && (best == null || probability > best.probability)) {
       bestProbability = probability;
@@ -1608,15 +1712,18 @@ function bestObstaclePredictionPose(
         pose,
         probability: bestProbability,
         maneuver: bestManeuver,
-        extrapolated: false,
+        extrapolated: !usePredictionTrajectoryByManeuver(
+          trajectory.maneuver_type,
+        ),
       };
     }
   });
   const trajectoryCoversTime = (obstacle.prediction_trajectories ?? []).some(
     (trajectory) =>
-      normalizeTimedPoses(trajectory.points, speed).some(
-        (point) => point.relative_time >= predictionTimeSec,
-      ),
+      normalizeTimedPoses(
+        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+        speed,
+      ).some((point) => point.relative_time >= predictionTimeSec),
   );
   if (best != null && trajectoryCoversTime) {
     return best;
@@ -1869,6 +1976,215 @@ function drawArrow(
     ey - headLength * Math.sin(angle + headAngle),
   );
   graphics.stroke({ color, width, alpha: 0.92, cap: "round" });
+}
+
+/** Yellow solid shaft + arrowhead for (vx, vy); segment length = speed × tHorizonSec. */
+function drawVelocityArrow(
+  graphics: Graphics,
+  origin: Point2D,
+  vx: number,
+  vy: number,
+  transform: ViewTransform,
+  tHorizonSec: number,
+  color = 0xeab308,
+  width = 2.0,
+): void {
+  const speed = Math.hypot(vx, vy);
+  if (
+    !Number.isFinite(origin.x) ||
+    !Number.isFinite(origin.y) ||
+    !Number.isFinite(speed) ||
+    !Number.isFinite(tHorizonSec) ||
+    speed < 1.0e-3 ||
+    tHorizonSec <= 0.0
+  ) {
+    return;
+  }
+  drawArrow(
+    graphics,
+    origin,
+    {
+      x: Number(origin.x) + vx * tHorizonSec,
+      y: Number(origin.y) + vy * tHorizonSec,
+    },
+    transform,
+    color,
+    width,
+  );
+}
+
+/** Straight CV segment from origin; spatial length = speed × tHorizonSec (= v×t). */
+function constantVelocitySegment(
+  origin: Point2D,
+  vx: number,
+  vy: number,
+  tHorizonSec: number,
+): Point2D[] {
+  const speed = Math.hypot(vx, vy);
+  if (
+    !Number.isFinite(origin.x) ||
+    !Number.isFinite(origin.y) ||
+    !Number.isFinite(speed) ||
+    !Number.isFinite(tHorizonSec) ||
+    speed < 1.0e-3 ||
+    tHorizonSec <= 0.0
+  ) {
+    return [];
+  }
+  return [
+    origin,
+    {
+      x: Number(origin.x) + vx * tHorizonSec,
+      y: Number(origin.y) + vy * tHorizonSec,
+    },
+  ];
+}
+
+/** Clip or extend polyline so spatial length equals targetLength (= v×t). */
+function reshapePolylineToLength(
+  points: Point2D[],
+  targetLength: number,
+  extendDirX: number,
+  extendDirY: number,
+): Point2D[] {
+  const valid = validPoints(points);
+  if (targetLength <= 0.0) {
+    return [];
+  }
+  if (valid.length < 2) {
+    return [];
+  }
+
+  const clipped: Point2D[] = [valid[0]];
+  let accumulated = 0.0;
+  for (let index = 1; index < valid.length; ++index) {
+    const previous = valid[index - 1];
+    const current = valid[index];
+    const px = Number(previous.x);
+    const py = Number(previous.y);
+    const cx = Number(current.x);
+    const cy = Number(current.y);
+    const segmentLength = Math.hypot(cx - px, cy - py);
+    if (accumulated + segmentLength >= targetLength - 1.0e-6) {
+      const remaining = targetLength - accumulated;
+      const ratio =
+        segmentLength > 1.0e-6 ? remaining / segmentLength : 0.0;
+      clipped.push({
+        x: px + (cx - px) * ratio,
+        y: py + (cy - py) * ratio,
+      });
+      return clipped;
+    }
+    accumulated += segmentLength;
+    clipped.push(current);
+  }
+
+  const remaining = targetLength - accumulated;
+  if (remaining <= 1.0e-6) {
+    return clipped;
+  }
+  const last = clipped[clipped.length - 1];
+  const prev =
+    clipped.length >= 2 ? clipped[clipped.length - 2] : null;
+  let dirX = extendDirX;
+  let dirY = extendDirY;
+  if (prev != null) {
+    const dx = Number(last.x) - Number(prev.x);
+    const dy = Number(last.y) - Number(prev.y);
+    const dirLen = Math.hypot(dx, dy);
+    if (dirLen > 1.0e-6) {
+      dirX = dx / dirLen;
+      dirY = dy / dirLen;
+    }
+  }
+  const extendLen = Math.hypot(dirX, dirY);
+  if (extendLen < 1.0e-6) {
+    return clipped;
+  }
+  clipped.push({
+    x: Number(last.x) + (dirX / extendLen) * remaining,
+    y: Number(last.y) + (dirY / extendLen) * remaining,
+  });
+  return clipped;
+}
+
+const PREDICTION_SHAPE_HORIZON_SEC = 8.0;
+
+function drawConstantVelocityMotion(
+  graphics: Graphics,
+  origin: Point2D,
+  vx: number,
+  vy: number,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  const segment = constantVelocitySegment(origin, vx, vy, tHorizonSec);
+  if (segment.length >= 2) {
+    drawPolyline(graphics, segment, transform, 0x22c55e, 2.0, 0.9);
+  }
+  drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
+}
+
+function obstacleMotionGreenTrajectory(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  tHorizonSec: number,
+): Point2D[] {
+  const vx = finiteOr(obstacle.vx, 0);
+  const vy = finiteOr(obstacle.vy, 0);
+  const speed = Math.hypot(vx, vy);
+  const targetLength = speed * Math.max(0, tHorizonSec);
+  if (targetLength <= 1.0e-3) {
+    return [];
+  }
+
+  const predicted = validPoints(
+    bestObstaclePredictionTrajectory(obstacle, PREDICTION_SHAPE_HORIZON_SEC),
+  );
+  const path: Point2D[] = [origin];
+  predicted.forEach((point) => {
+    const last = path[path.length - 1];
+    if (
+      Math.hypot(
+        finiteOr(point.x, 0) - finiteOr(last.x, 0),
+        finiteOr(point.y, 0) - finiteOr(last.y, 0),
+      ) > 0.02
+    ) {
+      path.push(point);
+    }
+  });
+  if (path.length >= 2) {
+    return reshapePolylineToLength(path, targetLength, vx, vy);
+  }
+  return constantVelocitySegment(origin, vx, vy, tHorizonSec);
+}
+
+function drawObstacleMotionOverlay(
+  graphics: Graphics,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  const vx = finiteOr(obstacle.vx, 0);
+  const vy = finiteOr(obstacle.vy, 0);
+  const greenTrajectory = obstacleMotionGreenTrajectory(
+    obstacle,
+    origin,
+    tHorizonSec,
+  );
+  if (greenTrajectory.length >= 2) {
+    drawPolyline(graphics, greenTrajectory, transform, 0x22c55e, 2.0, 0.9);
+  }
+  drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
+}
+
+const DEFAULT_TIME_DOMAIN_SEC = 4.0;
+const TIME_DOMAIN_OPTIONS_SEC = [1, 2, 4, 6, 8] as const;
+
+function predictionHorizonSec(frame: SafetyGuardianDebugFrame): number {
+  const horizon = finiteOr(frame.ego_predicted_trajectory?.horizon_sec, Number.NaN);
+  return Number.isFinite(horizon) && horizon > 0 ? horizon : DEFAULT_TIME_DOMAIN_SEC;
 }
 
 function severityShort(severity: string | null | undefined): string {
@@ -2531,7 +2847,11 @@ function drawPlatoonObjects(
       ownPrediction ??
       (fallbackPrediction == null
         ? null
-        : bestObstaclePredictionPose(fallbackPrediction, predictionTimeSec));
+        : bestObstaclePredictionPose(
+            fallbackPrediction,
+            predictionTimeSec,
+            predictionHorizonSec(frame),
+          ));
     const displayPose = futurePrediction?.pose ?? null;
     const objectCenter = displayPose ?? currentCenter;
     const objectStyle = platoonObjectColor(frame, object.id);
@@ -3176,6 +3496,7 @@ function drawFrame(
   viewState: EgoViewState,
   predictionTimeSec: number,
   selectedLateralEscapeCandidateId: string | null | undefined,
+  timeDomainHorizonSec = DEFAULT_TIME_DOMAIN_SEC,
 ): void {
   clearLayer(layers.grid);
   clearLayer(layers.lane);
@@ -3426,15 +3747,29 @@ function drawFrame(
     const futurePolygon = futureSnapshotMode
       ? predictedOccPolygon(polygon, predictionTimeSec)
       : null;
+    const displayPoints = futurePolygon ?? polygon.points;
     drawPolygon(
       targetLayer,
-      futurePolygon ?? polygon.points,
+      displayPoints,
       transform,
       occStyle.fill,
       occStyle.stroke,
       occStyle.alpha,
       occStyle.width,
     );
+    if (polygon.has_velocity === true) {
+      const center = centerOfPoints(displayPoints);
+      if (center != null) {
+        drawConstantVelocityMotion(
+          targetLayer,
+          center,
+          finiteOr(polygon.vx, 0),
+          finiteOr(polygon.vy, 0),
+          transform,
+          timeDomainHorizonSec,
+        );
+      }
+    }
   });
 
   const drawClassifiedOccPolygons = (
@@ -3459,6 +3794,20 @@ function drawFrame(
         occStyle.width,
       );
       const center = centerOfPoints(displayPolygon);
+      if (
+        center != null &&
+        kind === "dynamic" &&
+        polygon.has_velocity === true
+      ) {
+        drawConstantVelocityMotion(
+          layer,
+          center,
+          finiteOr(polygon.vx, 0),
+          finiteOr(polygon.vy, 0),
+          transform,
+          timeDomainHorizonSec,
+        );
+      }
       if (center != null && kind === "dynamic") {
         addLabel(
           layers.labels,
@@ -3491,10 +3840,11 @@ function drawFrame(
   }
 
   if (visibility.prediction) {
+    const snapshotHorizonSec = predictionHorizonSec(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const futurePrediction = futureSnapshotMode
-        ? bestObstaclePredictionPose(obstacle, predictionTimeSec)
+        ? bestObstaclePredictionPose(obstacle, predictionTimeSec, snapshotHorizonSec)
         : null;
       const displayPose = futurePrediction?.pose ?? null;
       const hasValidDimensions = hasValidObstacleDimensions(obstacle);
@@ -3508,19 +3858,6 @@ function drawFrame(
         x: finiteOr(obstacle.x, 0),
         y: finiteOr(obstacle.y, 0),
       };
-      const bestTrajectory = bestObstaclePredictionTrajectory(obstacle);
-      if (bestTrajectory.length >= 2) {
-        drawDashedPolyline(
-          layers.prediction,
-          bestTrajectory,
-          transform,
-          0xf59e0b,
-          2.0,
-          0.72,
-          10,
-          7,
-        );
-      }
       drawPolygon(
         layers.prediction,
         displayPolygon,
@@ -3529,6 +3866,13 @@ function drawFrame(
         obstacleStyle.stroke,
         obstacleStyle.alpha,
         obstacleStyle.width,
+      );
+      drawObstacleMotionOverlay(
+        layers.prediction,
+        obstacle,
+        displayCenter,
+        transform,
+        timeDomainHorizonSec,
       );
       const predictionClass = String(obstacle.classification ?? "");
       if (!isPlaying && predictionClass.length > 0) {
@@ -3540,19 +3884,6 @@ function drawFrame(
           obstacleStyle.stroke,
           8,
           -20,
-        );
-      }
-      if (displayPose == null) {
-        drawArrow(
-          layers.prediction,
-          { x: finiteOr(obstacle.x, 0), y: finiteOr(obstacle.y, 0) },
-          {
-            x: finiteOr(obstacle.x, 0) + finiteOr(obstacle.vx, 0) * 0.45,
-            y: finiteOr(obstacle.y, 0) + finiteOr(obstacle.vy, 0) * 0.45,
-          },
-          transform,
-          0x64748b,
-          1.4,
         );
       }
     });
@@ -3654,7 +3985,11 @@ function drawFrame(
                 ? collisionObstacleFootprint(obstacle)
                 : obstacle.polygon;
             const futurePrediction = futureSnapshotMode
-              ? bestObstaclePredictionPose(obstacle, predictionTimeSec)
+              ? bestObstaclePredictionPose(
+                  obstacle,
+                  predictionTimeSec,
+                  predictionHorizonSec(frame),
+                )
               : null;
             const evidencePolygon =
               futurePrediction != null
@@ -3810,7 +4145,11 @@ function inspectFrameAt(
         ownPrediction ??
         (fallbackObstacle == null
           ? null
-          : bestObstaclePredictionPose(fallbackObstacle, predictionTimeSec));
+          : bestObstaclePredictionPose(
+              fallbackObstacle,
+              predictionTimeSec,
+              predictionHorizonSec(frame),
+            ));
       const displayPose = futurePrediction?.pose ?? null;
       const displayCenter = displayPose ?? currentCenter;
       const center = objectScreenCenter(displayCenter, transform);
@@ -3951,9 +4290,10 @@ function inspectFrameAt(
   }
 
   if (visibility.prediction) {
+    const horizonSec = predictionHorizonSec(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const futurePrediction = futureSnapshotMode
-        ? bestObstaclePredictionPose(obstacle, predictionTimeSec)
+        ? bestObstaclePredictionPose(obstacle, predictionTimeSec, horizonSec)
         : null;
       const displayPose = futurePrediction?.pose ?? null;
       const hasValidDimensions = hasValidObstacleDimensions(obstacle);
@@ -4457,9 +4797,13 @@ function PixiWorldView(
   const [inspection, setInspection] = useState<InspectionTarget | null>(null);
   const [predictionTimeSec, setPredictionTimeSec] = useState(0);
   const [predictionStepSec, setPredictionStepSec] = useState(0.2);
+  const [timeDomainHorizonSec, setTimeDomainHorizonSec] = useState(
+    DEFAULT_TIME_DOMAIN_SEC,
+  );
   const [measurement, setMeasurement] = useState<MeasurementState>(
     measurementRef.current,
   );
+  const timeDomainHorizonRef = useRef(timeDomainHorizonSec);
 
   latestFrameRef.current = frame;
   latestInfoFrameRef.current = infoFrame ?? frame;
@@ -4469,6 +4813,7 @@ function PixiWorldView(
     selectedLateralEscapeCandidateId;
   onSelectDebugTargetRef.current = onSelectDebugTarget;
   predictionTimeRef.current = predictionTimeSec;
+  timeDomainHorizonRef.current = timeDomainHorizonSec;
 
   const redraw = () => {
     if (appRef.current && layersRef.current) {
@@ -4481,6 +4826,7 @@ function PixiWorldView(
         viewStateRef.current,
         predictionTimeRef.current,
         selectedLateralEscapeCandidateIdRef.current,
+        timeDomainHorizonRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4547,6 +4893,13 @@ function PixiWorldView(
     const clamped = clamp(nextTimeSec, 0, Math.max(0, maxTime));
     predictionTimeRef.current = clamped;
     setPredictionTimeSec(clamped);
+    redraw();
+  };
+
+  const applyTimeDomainHorizon = (horizonSec: number) => {
+    const nextHorizon = Math.max(0, horizonSec);
+    timeDomainHorizonRef.current = nextHorizon;
+    setTimeDomainHorizonSec(nextHorizon);
     redraw();
   };
 
@@ -4667,6 +5020,7 @@ function PixiWorldView(
           viewStateRef.current,
           predictionTimeRef.current,
           selectedLateralEscapeCandidateIdRef.current,
+          timeDomainHorizonRef.current,
         );
         drawMeasurement(
           nextLayers.measure,
@@ -4794,6 +5148,7 @@ function PixiWorldView(
           viewStateRef.current,
           predictionTimeRef.current,
           selectedLateralEscapeCandidateIdRef.current,
+          timeDomainHorizonRef.current,
         );
         drawMeasurement(
           layersRef.current.measure,
@@ -4843,6 +5198,7 @@ function PixiWorldView(
         viewStateRef.current,
         0,
         selectedLateralEscapeCandidateIdRef.current,
+        timeDomainHorizonRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4880,6 +5236,7 @@ function PixiWorldView(
         viewStateRef.current,
         predictionTimeRef.current,
         selectedLateralEscapeCandidateIdRef.current,
+        timeDomainHorizonRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4987,10 +5344,23 @@ function PixiWorldView(
             title="prediction step size"
             value={predictionStepSec}
           >
-            <option value={0.1}>0.1s</option>
-            <option value={0.2}>0.2s</option>
-            <option value={0.5}>0.5s</option>
-            <option value={1.0}>1.0s</option>
+            <option value={0.1}>step 0.1s</option>
+            <option value={0.2}>step 0.2s</option>
+            <option value={0.5}>step 0.5s</option>
+            <option value={1.0}>step 1.0s</option>
+          </select>
+          <select
+            onChange={(event) =>
+              applyTimeDomainHorizon(Number(event.target.value))
+            }
+            title="trajectory / velocity line length = v × t (default 4s)"
+            value={timeDomainHorizonSec}
+          >
+            {TIME_DOMAIN_OPTIONS_SEC.map((sec) => (
+              <option key={sec} value={sec}>
+                轨迹 {sec}s (v×t)
+              </option>
+            ))}
           </select>
         </div>
       ) : null}
