@@ -205,7 +205,7 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
 bool LaneFollowEvaluation::CalculateEfficiencyCost(
   const EudmScenario& scenario,std::vector<double> layer_time,
     double* const efficiency_cost) {
-  constexpr double kEgoLackSpeedToDesiredSpeedWeight = 0.1;
+  constexpr double kEgoLackSpeedToDesiredSpeedWeight = 0.05;
   constexpr double kEgoOverSpeedToDesiredSpeedWeight = 0.03;
   constexpr double kEgoDesiredSpeedTolerateGap = 1.0;
   constexpr double kEgoBehindLeadSpeedThreshold = 0.5;
@@ -574,32 +574,32 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
     return false;
   }
 
-  constexpr double kAccelPenaltyWeight = 0.5;     // Per m/s² acceleration
-  constexpr double kDecelPenaltyWeight = 0.3;     // Per m/s² deceleration
+  constexpr double kAccelPenaltyWeight = 0.8;     // Per m/s² acceleration
+  constexpr double kDecelPenaltyWeight = 1.0;     // Per m/s² deceleration
   constexpr double kLaneChangeUnitPenalty = 2.0;  // Per lane change action
   constexpr double kLaneChangeCancelPenalty = 3.0; // Cancel penalty
 
-  // 1. Acceleration/deceleration penalty: penalize |acc| at each layer boundary
-  //    Consistent with the idea that jerky driving is undesirable
-  int layer_index = 0;
-  double initial_time = ego_trajectory[0].relative_time();
-  for (int i = 0; i < static_cast<int>(ego_trajectory.size()); ++i) {
-    const auto& pt = ego_trajectory[i];
-    if (layer_index >= static_cast<int>(layer_time.size())) {
-      break;
-    }
-    if (pt.relative_time() - initial_time < layer_time[layer_index]) {
-      continue;
-    }
-    layer_index++;
+  // // 1. Acceleration/deceleration penalty: penalize |acc| at each layer boundary
+  // //    Consistent with the idea that jerky driving is undesirable
+  // int layer_index = 0;
+  // double initial_time = ego_trajectory[0].relative_time();
+  // for (int i = 0; i < static_cast<int>(ego_trajectory.size()); ++i) {
+  //   const auto& pt = ego_trajectory[i];
+  //   if (layer_index >= static_cast<int>(layer_time.size())) {
+  //     break;
+  //   }
+  //   if (pt.relative_time() - initial_time < layer_time[layer_index]) {
+  //     continue;
+  //   }
+  //   layer_index++;
 
-    double acc = pt.a();
-    if (acc > 0.0) {
-      *behavior_cost += kAccelPenaltyWeight * std::fabs(acc);
-    } else {
-      *behavior_cost += kDecelPenaltyWeight * std::fabs(acc);
-    }
-  }
+  //   double acc = pt.a();
+  //   if (acc > 0.0) {
+  //     *behavior_cost += kAccelPenaltyWeight * std::fabs(acc);
+  //   } else {
+  //     *behavior_cost += kDecelPenaltyWeight * std::fabs(acc);
+  //   }
+  // }
 
   // 2. Lane change penalty: count each lane change action in the sequence
   int lane_change_count = 0;
@@ -641,6 +641,12 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
     }
     if (layer0.lon_action() == layer1.lon_action() || layer1.lon_action() == EudmLonAction::MODERATE) {
       *behavior_cost += kLonConsistencyReward;
+    }
+    if (layer1.lon_action() == EudmLonAction::AGGRESSIVE) {
+      *behavior_cost += kAccelPenaltyWeight;
+    }
+    if (layer1.lon_action() == EudmLonAction::CONSERVATIVE) {
+      *behavior_cost += kDecelPenaltyWeight;
     }
   }
 

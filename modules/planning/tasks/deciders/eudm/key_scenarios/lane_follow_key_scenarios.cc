@@ -4,6 +4,7 @@
 
 #include "tasks/deciders/eudm/key_scenarios/lane_follow_key_scenarios.h"
 
+#include <cmath>
 #include <map>
 
 #include "common/logger/logger.h"
@@ -266,12 +267,36 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     filtered_obstcles_[obstacle->id()] = obstacle;
   }
 
+  FilterObstaclesBackofEgo(frame);
+
+  // Remove the estimator state for obstacles that are no longer included in
+  // the current filtered_obstcles_, so obstacle_acc_estimators_ stays in sync
+  // with the filtered obstacles and does not grow unboundedly.
+  for (auto it = obstacle_acc_estimators_.begin();
+       it != obstacle_acc_estimators_.end();) {
+    if (filtered_obstcles_.find(it->first) == filtered_obstcles_.end()) {
+      it = obstacle_acc_estimators_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  // Estimate each filtered obstacle's acceleration ONCE per frame here.
+  // ConstructKeyObstacle is called multiple times for the same obstacle (once
+  // per scenario), so the per-obstacle estimator state must not be updated
+  // inside ConstructKeyObstacle; downstream only reads the pre-computed value.
+  estimated_obstacle_acc_.clear();
+  for (const auto& obs : filtered_obstcles_) {
+    estimated_obstacle_acc_[obs.first] = EstimateKeyObstacleAcc(obs.second);
+  }
+
   AINFO << "[EUDM/KeyScenarios] FilterObstacles: " << filtered_obstcles_.size() << " obstacles";
   for (const auto& obs : filtered_obstcles_) {
     AINFO << "[EUDM/KeyScenarios]   obstacle: " << obs.first
-          << " is_static=" << obs.second->is_static();
+          << " is_static=" << obs.second->is_static()
+          << " v=" << obs.second->speed()
+          << " estimated_a=" << estimated_obstacle_acc_[obs.first];
   } 
-  FilterObstaclesBackofEgo(frame);
 }
 
 void LaneFollowKeyScenarios::FilterObstaclesBackofEgo(
@@ -912,6 +937,50 @@ bool LaneFollowKeyScenarios::IsAttentionONNoLane(
   return true;
 }
 
+double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
+    const Obstacle* obstacle) {
+  // Ported from SpeedDecider::GetTargetObstacleAcc(): estimate the current
+  // per-frame velocity difference (a = dv / dt) and smooth it with a mean
+  // filter.  Falls back to the raw perceived acceleration when the obstacle is
+  // new or the difference is abnormal.  Only called for obstacles that are in
+  // filtered_obstcles_.
+  const std::string& obs_id = obstacle->id();
+  const double obs_v = obstacle->speed();
+  const double obs_a = obstacle->acceleration();
+
+  auto& est = obstacle_acc_estimators_[obs_id];
+  double estimated_a = obs_a;
+
+  if (est.pre_obs_id_ == obs_id) {
+    const double acc =
+        (obs_v - est.pre_obs_v_) / (1.0 / FLAGS_planning_loop_rate);
+    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
+      const double a_temp = est.acc_mean_filter_.Update(acc);
+      if (est.acc_mean_filter_.values_size() >=
+          est.acc_mean_filter_.window_size()) {
+        estimated_a = a_temp;
+      } else {
+        estimated_a = obs_a;
+      }
+    } else {
+      AERROR << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: abnormal, obs="
+             << obs_id << " acc=" << acc;
+      estimated_a = obs_a;
+    }
+  } else {
+    est = ObstacleAccEstimator();
+    estimated_a = obs_a;
+  }
+
+  est.pre_obs_id_ = obs_id;
+  est.pre_obs_v_ = obs_v;
+
+  estimated_a = pnc::Clamp(
+      estimated_a, FLAGS_longitudinal_acceleration_lower_bound,
+      FLAGS_longitudinal_acceleration_upper_bound);
+  return estimated_a;
+}
+
 KeyObstacle 
 LaneFollowKeyScenarios::ConstructKeyObstacle(
     Frame* const frame,
@@ -928,6 +997,23 @@ LaneFollowKeyScenarios::ConstructKeyObstacle(
     ct->set_a(tp.a());
     ct->set_relative_time(tp.relative_time());
     ct->set_delta(0.0);
+  }
+
+  // Apply the pre-computed estimated acceleration for filtered obstacles (the
+  // estimation itself is done once per frame at the end of FilterObstacles);
+  // other obstacles (e.g. the virtual leader) keep the raw perceived value.
+  auto est_iter = estimated_obstacle_acc_.find(obstacle->id());
+  if (est_iter != estimated_obstacle_acc_.end()) {
+    const double est_a = est_iter->second;
+    {
+      const double heading = obstacle->perception_obstacle().heading();
+      key_obstacle.mutable_obstacle()->mutable_acceleration()->set_x(
+          est_a * std::cos(heading));
+      key_obstacle.mutable_obstacle()->mutable_acceleration()->set_y(
+          est_a * std::sin(heading));
+    }
+    AINFO << "[EUDM/KeyScenarios] key_obstacle id=" << obstacle->id()
+          << " estimated_a=" << est_a;
   }
   if (obstacle->maneuver_type() == ManeuverType::UNKNOWN) {
     key_obstacle.set_intention(KeyObstacle::UNKNOWN);

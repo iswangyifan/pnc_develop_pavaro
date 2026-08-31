@@ -294,16 +294,17 @@ bool EUDM::Process(
       }
     }
   }
-  // Print reference lines for lane visualization
-  for (const auto& ref_line_info : frame_->GetReferenceLineInfos()) {
-    const auto& ref_line = ref_line_info->reference_line();
-    const double lane_width = ref_line.lane_width();
-    for (const auto& pt : ref_line.reference_points()) {
-      AINFO << "EUDM_REF_LINE " << ref_line.id()
-            << " " << pt.x() << " " << pt.y()
-            << " " << pt.theta() << " " << lane_width;
-    }
-  }
+  // // Print reference lines for lane visualization (used by
+  // // plot_eudm_mcto_compare.py to draw the platoon leader ref line '9999').
+  // for (const auto& ref_line_info : frame_->GetReferenceLineInfos()) {
+  //   const auto& ref_line = ref_line_info->reference_line();
+  //   const double lane_width = ref_line.lane_width();
+  //   for (const auto& pt : ref_line.reference_points()) {
+  //     AINFO << "EUDM_REF_LINE " << ref_line.id()
+  //           << " " << pt.x() << " " << pt.y()
+  //           << " " << pt.theta() << " " << lane_width;
+  //   }
+  // }
 
   if (eudm_data->opt_future_size() > 0) {
     internal_->mutable_planning_status()

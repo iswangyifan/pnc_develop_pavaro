@@ -5,6 +5,8 @@
 #define PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_
 
 #include <memory>
+#include <string>
+#include <unordered_map>
 #include <Eigen/Dense>
 
 #include "common/frame/frame.h"
@@ -119,15 +121,21 @@ class ForwardSimulation {
       std::vector<double>& dt_steps, Frame* const frame, 
       const DcpAction& action, EudmScenario* const scenario);
 
+  // EgoAgentForwardSimOneStep outputs the ego's current leading vehicle id
+  // via ego_leading_id (may be empty when no leading vehicle is found).
   bool EgoAgentForwardSimOneStep(
       double dt, Frame* const frame, const IdmConfigs& idm_params,
       const PurePursuitConfigs& pp_params,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action, EudmScenario* const scenario,
-      const std::string& gap_front_id, const std::string& gap_rear_id);
+      const std::string& gap_front_id, const std::string& gap_rear_id,
+      std::string* ego_leading_id);
 
+  // OtherAgentsForwardSimOneStep takes the ego's leading vehicle id computed
+  // by EgoAgentForwardSimOneStep as an input (ego_leading_id).
   bool OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame,
-                                    EudmScenario* const scenario);
+                                    EudmScenario* const scenario,
+                                    const std::string& ego_leading_id);
 
   bool PropagateOneStep(double sim_dt, IdmConfigs& idm_params,
                         const PurePursuitConfigs& pp_params,
@@ -138,7 +146,10 @@ class ForwardSimulation {
                         Control* const last_control, State* const next_state,
                         bool use_cacc = false,
                         const LonState* gap_front_state = nullptr,
-                        double lat_track_offset = 0.0);
+                        double lat_track_offset = 0.0,
+                        const std::string& leading_id = "",
+                        bool social_vehicle_ahead_ego = false,
+                        double perception_acc = 0.0);
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,
@@ -167,13 +178,15 @@ class ForwardSimulation {
                                const std::shared_ptr<ReferenceLineInfo>& current_ref_line,
                                LonState* const leading_lon_state);
 
-  // Detect cut-in (sudden leading-vehicle distance drop > 5 m) and adapt
-  // time-headway / safe-distance to prevent aggressive deceleration, with
-  // gradual linear recovery over 3 s.  Also computes relaxed min_jerk and
-  // min_acc with the same recovery mechanism for LimitLongitudinalControl.
+  // Detect cut-in (sudden leading-vehicle distance drop > 5 m, or the leading
+  // vehicle id changes) and adapt time-headway / safe-distance to prevent
+  // aggressive deceleration, with gradual linear recovery over 3 s.  Also
+  // computes relaxed min_jerk and min_acc with the same recovery mechanism for
+  // LimitLongitudinalControl.
   void ApplyCutInAdaptation(double sim_dt, const LonState& leading_state,
-                            const State& init_state, IdmConfigs* idm_params,
-                            double* min_jerk, double* min_acc);
+                            const State& init_state, double *thw_factor, double *safe_dist_factor,
+                            double* min_jerk, double* min_acc,
+                            const std::string& leading_id = "");
 
   // Generate a default backup future: deceleration-to-stop trajectory
   // along the platoon leader's reference line with max jerk and deceleration.
@@ -205,9 +218,30 @@ class ForwardSimulation {
   static thread_local double last_leading_s_;
   static thread_local bool cut_in_active_;
   static thread_local double cut_in_duration_;
+  static thread_local bool braking_comfort_;
+  
+  // Dedicated state / timer for a cut-in detected at the very first state
+  // (lay1 first step) of the previous forward simulation, keyed by the
+  // lateral behavior (EudmLatAction ordinal), mirroring
+  // last_lay1_first_step_leading_id_/s_.  Only handled inside the lay1
+  // first-step condition; the actual recovery is carried by the shared
+  // cut_in_active_/cut_in_duration_ mechanism.
+  static std::unordered_map<int, bool> first_step_cut_in_active_;
+  static std::unordered_map<int, double> first_step_cut_in_duration_;
   // Whether the leading vehicle (min of immediate leader and platoon leader)
   // is faster than ego.  Set and consumed by ApplyCutInAdaptation.
   static thread_local bool leading_vehicle_faster_;
+  // Id of the previously tracked leading vehicle.  Used by ApplyCutInAdaptation
+  // to detect cut-in when the leading vehicle id changes (a different vehicle
+  // became the leader, e.g. a car merged into the lane ahead of ego).
+  static thread_local std::string last_leading_id_;
+
+  static std::unordered_map<int, std::string>
+      last_lay1_first_step_leading_id_;
+  static std::unordered_map<int, double>
+      last_lay1_first_step_leading_s_;
+
+  static std::unordered_map<int, bool> first_step_processed_;
 
   // Thread-local: each worker thread gets its own copy to avoid data races
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
