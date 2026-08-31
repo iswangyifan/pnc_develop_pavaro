@@ -1071,10 +1071,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260825.195555;
+    (*nv_ptr_)["lat_controller_version"] = 20260827.181555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
+  ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -1568,6 +1569,41 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "No valid steer command from active MPC solver.";
     return false;
   }
+
+  // zjc@20260827 Add: Smooth transition for switching between dual MPC
+  const double kMpcSmoothTransitionThreshDeg = 3.0;
+  const double kMpcSmoothTransitionThreshTime = 2.0;
+  const double kMpcSmoothTransitionStep = 1.0;
+  const double delta_mpc_desired = std::abs(steer_cmd_blended - prev_mpc_steer_out);
+
+  if ((use_cartesian_output != prev_use_cartesian_output_) && 
+      delta_mpc_desired > kMpcSmoothTransitionThreshDeg / kRadToSteerDeg) {
+    is_need_to_smooth_transition_ = true;
+    mpc_smooth_transition_cnt_ = 0;
+  }
+
+  if ((delta_mpc_desired < kMpcSmoothTransitionThreshDeg / kRadToSteerDeg) ||
+      (mpc_smooth_transition_cnt_ > kMpcSmoothTransitionThreshTime / FLAGS_control_period)) {
+    is_need_to_smooth_transition_ = false;
+    mpc_smooth_transition_cnt_ = 0;
+  }
+
+  if (is_need_to_smooth_transition_) {
+    if (steer_cmd_blended > prev_mpc_steer_out) {
+      steer_cmd_blended = std::min(steer_cmd_blended, 
+        prev_mpc_steer_out + kMpcSmoothTransitionStep / kRadToSteerDeg);
+    } else {
+      steer_cmd_blended = std::max(steer_cmd_blended, 
+        prev_mpc_steer_out - kMpcSmoothTransitionStep / kRadToSteerDeg);
+    }
+    mpc_smooth_transition_cnt_ ++;
+    mpc_smooth_transition_cnt_ = std::min(mpc_smooth_transition_cnt_, 
+      static_cast<int>(kMpcSmoothTransitionThreshTime / FLAGS_control_period) + 10);
+  }
+
+  prev_use_cartesian_output_ = use_cartesian_output;
+  prev_mpc_steer_out = steer_cmd_blended;
+
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["run_both_mpc_flag"] = run_both_mpc;
     (*nv_ptr_)["run_error_only"] = run_error_only;
@@ -1583,6 +1619,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_cmd_error_output"] = steer_cmd_error * kRadToSteerDeg;
     (*nv_ptr_)["steer_cmd_mpc_output"] = steer_cmd_blended * kRadToSteerDeg;
     (*nv_ptr_)["real_steering_angle"] = real_steering_angle_ * kRadToSteerDeg;
+    (*nv_ptr_)["delta_mpc_desired"] = delta_mpc_desired * kRadToSteerDeg;
+    (*nv_ptr_)["is_need_to_smooth_transition"] = is_need_to_smooth_transition_;
+    (*nv_ptr_)["mpc_smooth_transition_cnt"] = mpc_smooth_transition_cnt_;
+
   }
   ADEBUG << "run_both_mpc_flag: " << run_both_mpc;
   ADEBUG << "run_error_only: " << run_error_only;
@@ -1596,7 +1636,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "steer_cmd_cartesian_output: " << steer_cmd_cartesian * kRadToSteerDeg;
   ADEBUG << "steer_cmd_error_output: " << steer_cmd_error * kRadToSteerDeg;
   ADEBUG << "steer_cmd_mpc_output: " << steer_cmd_blended * kRadToSteerDeg;
-
+  ADEBUG << "delta_mpc_desired: " << delta_mpc_desired * kRadToSteerDeg;
+  ADEBUG << "is_need_to_smooth_transition: " << is_need_to_smooth_transition_;
+  ADEBUG << "mpc_smooth_transition_cnt: " << mpc_smooth_transition_cnt_;
 
   // 限制方向盘转角
   const double current_steer_bound =
