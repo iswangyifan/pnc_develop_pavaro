@@ -50,6 +50,8 @@ Frame MakeFrame() {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.heading = 0.0;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -144,6 +146,21 @@ void TestParkedIgnored() {
   ExpectTrue(!AlarmActive(frame), "parked adjacent vehicle should not alarm");
 }
 
+void TestLeftCollisionWithoutSideArea() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(56, true);
+  obstacle.region.ego_left_area = false;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.7;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "left collision merge execute");
+  ExpectTrue(AlarmActive(frame), "LEFT body collision should count as side area");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -154,6 +171,7 @@ int main() {
   deepway::safety_guardian::TestNoClosingIgnored();
   deepway::safety_guardian::TestNonVehicleIgnored();
   deepway::safety_guardian::TestParkedIgnored();
+  deepway::safety_guardian::TestLeftCollisionWithoutSideArea();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

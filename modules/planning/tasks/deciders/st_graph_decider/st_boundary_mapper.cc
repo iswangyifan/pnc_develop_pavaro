@@ -548,10 +548,10 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
         }
         // ADEBUG << "id: " << obstacle.id() << ", ego_time: " << ego_time
         //                       << ", traj_point_time: " << traj_point_time;
-        const double time_buffer = 6.0;
-        if (ego_time > traj_point_time + time_buffer) {
-          continue;
-        }
+        // const double time_buffer = 6.0;
+        // if (ego_time > traj_point_time + time_buffer) {
+        //   continue;
+        // }
       }
 
       pnc::SLPoint obs_traj_sl_point;
@@ -1250,7 +1250,17 @@ bool StBoundaryMapper::GetLVOverlapBoundaryPoints(
       const pnc::Box2d& obs_box = obstacle.GetBoundingBox(lead_vehicle_traj_point);
       // ADEBUG << "obs_box: " << obs_box.DebugString();
       if (!CheckOverlap(match_point, obs_box)) {
-        ADEBUG << "obstacle trajectory point is out of range";
+        if (obstacle.is_lead_vehicle()) {
+          // Force project leader vehicle's match_point.s onto ST boundary
+          if (match_point.s() >= init_s && match_point.s() <= end_s) {
+            double force_lower_s = std::fmax(0.0, match_point.s() - obs_box.length() * 0.5);
+            double force_upper_s = std::fmin(path_data_.TotalLength(),
+                                             match_point.s() + obs_box.length() * 0.5);
+            force_upper_s = std::fmax(force_upper_s, force_lower_s);
+            lower_st_points->emplace_back(STPoint(force_lower_s, traj_point_time));
+            upper_st_points->emplace_back(STPoint(force_upper_s, traj_point_time));
+          }
+        }
         continue;
       }
       double lower_s = 0.0;

@@ -58,6 +58,13 @@ class ReferenceLineInfo {
   const SpeedData& speed_data() const;
   SpeedData* mutable_speed_data();
 
+  bool dp_search_failed() const { return dp_search_failed_; }
+  void set_dp_search_failed(const bool failed) { dp_search_failed_ = failed; }
+  bool has_cross_yield() const { return has_cross_yield_; }
+  void set_has_cross_yield(const bool has_cross_yield) {
+    has_cross_yield_ = has_cross_yield;
+  }
+
   const std::vector<PathBoundary>& path_boundary() const;
   std::vector<PathBoundary>* mutable_path_boundary();
 
@@ -164,6 +171,8 @@ class ReferenceLineInfo {
   PathData path_data_;
   SpeedData speed_data_;
   PathData raw_path_data_;
+  bool dp_search_failed_ = false;
+  bool has_cross_yield_ = false;
 
   DiscretizedTrajectory trajectory_;
   ADCTrajectory::TrajectoryType trajectory_type_;

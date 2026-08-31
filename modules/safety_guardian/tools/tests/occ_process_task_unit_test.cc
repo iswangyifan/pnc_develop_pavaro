@@ -74,50 +74,45 @@ void TestClassifiesStaticAndDynamicOccPolygons() {
 
   ExpectEqualSize(world_model->QueryOccPolygons().size(), 3,
                   "raw occ polygons should remain unchanged");
-  ExpectTrue(world_model->HasStaticOccPolygons(),
-             "static occ polygons should be valid");
-  ExpectTrue(world_model->HasDynamicOccPolygons(),
-             "dynamic occ polygons should be valid");
-  ExpectEqualSize(world_model->QueryStaticOccPolygons().size(), 2,
-                  "slow and threshold-speed OCC should be static");
-  ExpectEqualSize(world_model->QueryDynamicOccPolygons().size(), 1,
-                  "only OCC above threshold should be dynamic");
-  ExpectTrue(world_model->QueryStaticOccPolygons()[0].id == 1,
+  ExpectTrue(world_model->HasProcessedOccPolygons(),
+             "processed occ polygons should be valid");
+  ExpectEqualSize(world_model->QueryProcessedOccPolygons().size(), 3,
+                  "all valid OCC polygons should be processed");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[0].id == 1 &&
+                 world_model->QueryProcessedOccPolygons()[0].is_static,
              "slow occ polygon should be static");
-  ExpectTrue(world_model->QueryStaticOccPolygons()[1].id == 2,
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[1].id == 2 &&
+                 world_model->QueryProcessedOccPolygons()[1].is_static,
              "threshold-speed occ polygon should be static");
-  ExpectTrue(world_model->QueryDynamicOccPolygons().front().id == 3,
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[2].id == 3 &&
+                 !world_model->QueryProcessedOccPolygons()[2].is_static,
              "fast occ polygon should be dynamic");
-  ExpectTrue(world_model->QueryStaticOccPolygons()[0].has_occ_source_index,
-             "static occ should preserve source index flag");
-  ExpectTrue(world_model->QueryStaticOccPolygons()[0].occ_source_index == 0,
-             "static occ should preserve raw source index");
-  ExpectTrue(world_model->QueryDynamicOccPolygons().front().occ_source_index ==
-                 2,
-             "dynamic occ should preserve raw source index");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[0].has_occ_source_index,
+             "processed occ should preserve source index flag");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[0].occ_source_index == 0,
+             "slow occ should preserve raw source index");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[1].occ_source_index == 1,
+             "threshold-speed occ should preserve raw source index");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[2].occ_source_index == 2,
+             "fast occ should preserve raw source index");
 }
 
 void TestClearsClassificationWhenNoOccInput() {
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
   auto* world_model = frame.mutable_world_model();
-  world_model->has_static_occ_polygons = true;
-  world_model->has_dynamic_occ_polygons = true;
-  world_model->static_occ_polygons.emplace_back(MakeOccPolygon(1, 0.0, 0.0));
-  world_model->dynamic_occ_polygons.emplace_back(MakeOccPolygon(2, 5.0, 1.0));
+  world_model->has_processed_occ_polygons = true;
+  world_model->processed_occ_polygons.emplace_back(MakeOccPolygon(1, 0.0, 0.0));
+  world_model->processed_occ_polygons.emplace_back(MakeOccPolygon(2, 5.0, 1.0));
 
   GuardianOutput output;
   OccProcessTask task(MakeInjector(0.2));
   ExpectTrue(task.Execute(&frame, &output),
              "OccProcessTask execute without occ input");
-  ExpectTrue(!world_model->HasStaticOccPolygons(),
-             "static occ classification should be cleared");
-  ExpectTrue(!world_model->HasDynamicOccPolygons(),
-             "dynamic occ classification should be cleared");
-  ExpectEqualSize(world_model->QueryStaticOccPolygons().size(), 0,
-                  "static occ vector should be empty");
-  ExpectEqualSize(world_model->QueryDynamicOccPolygons().size(), 0,
-                  "dynamic occ vector should be empty");
+  ExpectTrue(!world_model->HasProcessedOccPolygons(),
+             "processed occ should be cleared");
+  ExpectEqualSize(world_model->processed_occ_polygons.size(), 0,
+                  "processed occ vector should be empty");
 }
 
 void TestFiltersInvalidOccGeometry() {
@@ -152,8 +147,11 @@ void TestFiltersInvalidOccGeometry() {
              "OccProcessTask execute with invalid geometry");
   ExpectEqualSize(world_model->QueryOccPolygons().size(), 4,
                   "raw OCC polygons should remain unchanged");
-  ExpectEqualSize(world_model->QueryStaticOccPolygons().size(), 1,
+  ExpectEqualSize(world_model->QueryProcessedOccPolygons().size(), 1,
                   "only valid OCC polygon should be processed");
+  ExpectTrue(world_model->QueryProcessedOccPolygons().front().id == 1 &&
+                 world_model->QueryProcessedOccPolygons().front().is_static,
+             "valid processed OCC should keep id and is_static");
   ExpectEqualSize(world_model->issues.size(), 3,
                   "invalid OCC polygons should create model issues");
 }

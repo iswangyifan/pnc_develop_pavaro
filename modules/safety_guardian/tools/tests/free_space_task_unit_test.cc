@@ -121,8 +121,6 @@ void AddStaticPredictionObstacle(WorldModel* world_model, uint32_t id,
   world_model->prediction_obstacles.emplace_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
   world_model->processed_prediction_obstacles.emplace_back(obstacle);
-  world_model->has_static_prediction_obstacles = true;
-  world_model->static_prediction_obstacles.emplace_back(obstacle);
 }
 
 const FreeSpaceSample* FindSampleAtS(const FreeSpace& model, double s) {
@@ -238,6 +236,7 @@ void TestFreeSpaceIgnoresClassifiedDynamicPredictionObstacle() {
 
   WorldModelObstacle obstacle;
   obstacle.id = 11;
+  obstacle.is_static = false;
   obstacle.x = 10.0;
   obstacle.y = 0.0;
   obstacle.heading = 0.0;
@@ -246,8 +245,8 @@ void TestFreeSpaceIgnoresClassifiedDynamicPredictionObstacle() {
   obstacle.vx = 5.0;
   world_model->has_prediction_obstacles = true;
   world_model->prediction_obstacles.emplace_back(obstacle);
-  world_model->has_dynamic_prediction_obstacles = true;
-  world_model->dynamic_prediction_obstacles.emplace_back(obstacle);
+  world_model->has_processed_prediction_obstacles = true;
+  world_model->processed_prediction_obstacles.emplace_back(obstacle);
 
   GuardianOutput output;
   FreeSpaceTask task(MakeInjector(MakeFreeSpaceConfig()));

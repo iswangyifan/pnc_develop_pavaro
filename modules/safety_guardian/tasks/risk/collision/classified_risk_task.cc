@@ -23,8 +23,7 @@ ClassifiedRiskTask::ClassifiedRiskTask(
     const std::shared_ptr<DependencyInjector>& injector)
     : Task(injector) {
   name_ = "ClassifiedRiskTask";
-  pipeline_.AddStep(
-      std::make_shared<FrontVehicleCollisionAlarmTask>(injector));
+  pipeline_.AddStep(std::make_shared<FrontVehicleCollisionAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<FrontVruCollisionAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<FrontBlindZoneAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<SideSqueezeAlarmTask>(injector));

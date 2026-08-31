@@ -75,7 +75,8 @@ frame->world_model().QueryProcessedPredictionObstacles()
 - 风险时间：`ttc_sec`、`thw_sec`；
 - 目标姿态与运动：`heading`、`vx/vy`、`ax/ay`。
 
-这些字段不是预警 Task 现场重建的，而是由 `ImprovedPredictionObstacleTask` 和 `prediction_obstacle_enrichment` 预先计算。
+这些字段不是预警 Task 现场重建的，而是由 `PredictionObstacleProcessTask` 内的
+`prediction_obstacle_enrichment` 预先计算。
 
 ### 3.2 自车区域标记
 

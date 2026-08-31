@@ -42,7 +42,7 @@ std::vector<ResponseTrajectoryPoint> BuildBrakeTrajectory(
     const EgoPredictedTrajectory& ego_predicted_trajectory,
     double deceleration_mps2) {
   std::vector<ResponseTrajectoryPoint> result;
-  for (const auto& point : ego_predicted_trajectory.samples) {
+  for (const auto& point : ego_predicted_trajectory.trajectory_samples) {
     ResponseTrajectoryPoint response;
     response.x = point.x;
     response.y = point.y;

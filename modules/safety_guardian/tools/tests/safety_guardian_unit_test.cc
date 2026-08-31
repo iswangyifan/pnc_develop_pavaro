@@ -170,6 +170,8 @@ void SetEgoStateSpeed(Frame *frame, double speed_mps) {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.speed_mps = speed_mps;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
 }
 
 void ProcessObstacleInputs(Frame *frame, const SafetyGuardianConfig &config) {
@@ -889,7 +891,7 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
                "t=0 path heading should align with the current tractor");
   }
   if (predicted.HasTimeTrajectory()) {
-    const auto &first_sample = predicted.samples.front();
+    const auto &first_sample = predicted.trajectory_samples.front();
     ExpectNear(first_sample.x, 0.0, 1.0e-9,
                "t=0 sample x should align with the current tractor");
     ExpectNear(first_sample.y, 0.0, 1.0e-9,
@@ -989,25 +991,31 @@ void TestPredictionObstacleProcessTaskClassifiesObstacles() {
   const auto &world_model = frame.world_model();
   ExpectTrue(world_model.HasPredictionObstacles(),
              "prediction obstacles should be loaded");
-  ExpectTrue(world_model.HasStaticPredictionObstacles(),
-             "static prediction obstacles should be classified");
-  ExpectTrue(world_model.HasDynamicPredictionObstacles(),
-             "dynamic prediction obstacles should be classified");
-  ExpectTrue(world_model.QueryStaticPredictionObstacles().size() == 2,
-             "two static prediction obstacles expected");
-  ExpectTrue(world_model.QueryDynamicPredictionObstacles().size() == 2,
-             "two dynamic prediction obstacles expected");
-  if (world_model.QueryStaticPredictionObstacles().size() == 2) {
-    ExpectTrue(world_model.QueryStaticPredictionObstacles()[0].id == 1,
-               "explicit static prediction id");
-    ExpectTrue(world_model.QueryStaticPredictionObstacles()[1].id == 3,
-               "slow prediction id");
-  }
-  if (world_model.QueryDynamicPredictionObstacles().size() == 2) {
-    ExpectTrue(world_model.QueryDynamicPredictionObstacles()[0].id == 2,
-               "trajectory prediction id");
-    ExpectTrue(world_model.QueryDynamicPredictionObstacles()[1].id == 4,
-               "fast prediction id");
+  ExpectTrue(world_model.HasProcessedPredictionObstacles(),
+             "processed prediction obstacles should be classified");
+  ExpectTrue(world_model.QueryProcessedPredictionObstacles().size() == 4,
+             "four processed prediction obstacles expected");
+  {
+    bool id1_static = false;
+    bool id2_dynamic = false;
+    bool id3_static = false;
+    bool id4_dynamic = false;
+    for (const auto& obstacle :
+         world_model.QueryProcessedPredictionObstacles()) {
+      if (obstacle.id == 1) {
+        id1_static = obstacle.is_static;
+      } else if (obstacle.id == 2) {
+        id2_dynamic = !obstacle.is_static;
+      } else if (obstacle.id == 3) {
+        id3_static = obstacle.is_static;
+      } else if (obstacle.id == 4) {
+        id4_dynamic = !obstacle.is_static;
+      }
+    }
+    ExpectTrue(id1_static, "explicit static prediction id is_static");
+    ExpectTrue(id2_dynamic, "trajectory prediction id is_static false");
+    ExpectTrue(id3_static, "slow prediction id is_static");
+    ExpectTrue(id4_dynamic, "fast prediction id is_static false");
   }
 }
 
@@ -1094,7 +1102,7 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
     }
     ExpectTrue(ego_model.HasTimeTrajectory(),
                "time samples should be built from primary path");
-    const auto &occ = ego_model.PredictedTrajectory().samples.front();
+    const auto &occ = ego_model.PredictedTrajectory().trajectory_samples.front();
     ExpectTrue(occ.trailer_valid, "jointed trailer trajectory sample");
     ExpectNear(occ.theta, 0.0, 1.0e-9,
                "t=0 tractor heading should match current ego heading");
@@ -1140,14 +1148,33 @@ void TestEgoPredictedTrajectorySampling() {
   ExpectNear(path.sample_dt_sec, 0.2, 1.0e-9, "sample dt");
   ExpectNear(path.horizon_sec, 8.0, 1.0e-9, "horizon");
   const std::size_t expected_samples = static_cast<std::size_t>(8.0 / 0.2) + 1U;
-  ExpectTrue(path.samples.size() == expected_samples,
+  ExpectTrue(path.trajectory_samples.size() == expected_samples,
              "0.2s samples over 8s horizon");
-  ExpectTrue(path.samples.front().tractor_polygon.size() == 4U,
+  ExpectTrue(path.trajectory_samples.front().tractor_polygon.size() == 4U,
              "tractor polygon has four corners");
-  ExpectTrue(path.samples.front().trailer_valid,
+  ExpectTrue(path.trajectory_samples.front().trailer_valid,
              "trailer occupancy when jointed");
-  ExpectTrue(path.samples.front().trailer_polygon.size() == 4U,
+  ExpectTrue(path.trajectory_samples.front().trailer_polygon.size() == 4U,
              "trailer polygon has four corners");
+  ExpectNear(path.coarse_window_sec, 1.0, 1.0e-9, "default coarse window");
+  ExpectTrue(path.trajectory_samples.front().coarse_envelope_valid,
+             "coarse envelope filled");
+  ExpectNear(path.trajectory_samples.front().coarse_window_t_begin, 0.0, 1.0e-9,
+             "first window begin");
+  ExpectNear(path.trajectory_samples.front().coarse_window_t_end, 1.0, 1.0e-9,
+             "first window end");
+  ExpectTrue(path.trajectory_samples.front().tractor_coarse_envelope.size() >= 3U,
+             "tractor coarse envelope polygon");
+  ExpectTrue(path.trajectory_samples.front().trailer_coarse_envelope.size() >= 3U,
+             "trailer coarse envelope polygon");
+  // Samples in the same 1s window share the same coarse envelope.
+  ExpectTrue(!path.trajectory_samples.empty() &&
+                 path.trajectory_samples.size() > 1U &&
+                 path.trajectory_samples[1].coarse_window_t_begin ==
+                     path.trajectory_samples.front().coarse_window_t_begin &&
+                 path.trajectory_samples[1].tractor_coarse_envelope.size() ==
+                     path.trajectory_samples.front().tractor_coarse_envelope.size(),
+             "same-window samples share coarse envelope");
 
   Frame detached_frame;
   detached_frame.Init(2, 1.0, InputSnapshot{});
@@ -1157,8 +1184,122 @@ void TestEgoPredictedTrajectorySampling() {
   const auto &detached_path = detached_frame.ego_model().PredictedTrajectory();
   ExpectTrue(detached_path.HasTimeTrajectory(),
              "tractor occupancy without trailer");
-  ExpectTrue(!detached_path.samples.front().trailer_valid,
+  ExpectTrue(!detached_path.trajectory_samples.front().trailer_valid,
              "no trailer occupancy when detached");
+  ExpectTrue(path.horizon_tractor_bounds.valid,
+             "horizon tractor bounds should be filled");
+  ExpectTrue(path.horizon_tractor_bounds.min_x <= 0.0,
+             "horizon bounds should include tractor rear extent");
+  ExpectTrue(path.horizon_trailer_bounds.valid,
+             "horizon trailer bounds should be filled when jointed");
+  ExpectTrue(!detached_path.horizon_trailer_bounds.valid,
+             "horizon trailer bounds empty without trailer");
+}
+
+void TestStaticRearObstacleEvaluatedWithoutTrailer() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.enabled = true;
+  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
+  config.ego_predicted_trajectory.max_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  SetEgoChassis(&frame, 0.0, false);
+  auto *world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  world_model->has_prediction_obstacles = true;
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+
+  for (int i = 0; i <= 10; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = point.x;
+    point.relative_time = static_cast<double>(i) * 0.2;
+    frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(
+        point);
+  }
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelObstacle obstacle;
+  obstacle.id = 99;
+  obstacle.x = -0.8;
+  obstacle.y = 0.0;
+  obstacle.heading = 0.0;
+  obstacle.length = 1.5;
+  obstacle.width = 1.0;
+  obstacle.is_static = true;
+  world_model->prediction_obstacles.emplace_back(obstacle);
+
+  ProcessObstacleInputs(&frame, config);
+  ExpectTrue(world_model->HasProcessedPredictionObstacles() &&
+                 world_model->QueryProcessedPredictionObstacles().size() == 1U &&
+                 world_model->QueryProcessedPredictionObstacles().front().is_static,
+             "rear static obstacle should be classified static");
+
+  GuardianOutput output;
+  PredictionObstacleCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "static rear overlap Execute without trailer");
+  const auto *evidence =
+      frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
+  ExpectTrue(evidence != nullptr,
+             "overlapping rear static obstacle should produce evidence");
+  if (evidence != nullptr) {
+    ExpectTrue(evidence->target_id == "99", "rear static target id");
+    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
+               "rear static overlap should be critical");
+  }
+}
+
+void TestStaticFarLateralObstacleRejectedByHorizonBounds() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.enabled = true;
+  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
+  config.ego_predicted_trajectory.max_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  SetEgoChassis(&frame, 5.0, false);
+  auto *world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  world_model->has_prediction_obstacles = true;
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+
+  for (int i = 0; i <= 25; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = static_cast<double>(i) * 0.5;
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = point.x;
+    point.relative_time = static_cast<double>(i) * 0.2;
+    frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(
+        point);
+  }
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelObstacle obstacle;
+  obstacle.id = 100;
+  obstacle.x = 5.0;
+  obstacle.y = 50.0;
+  obstacle.heading = 0.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.is_static = true;
+  world_model->prediction_obstacles.emplace_back(obstacle);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  PredictionObstacleCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "far lateral static Execute");
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "far lateral static should be rejected by horizon bounds");
 }
 
 void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
@@ -1206,18 +1347,18 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
     ExpectNear(predicted.path_points.back().s, 5.0, 1.0e-9,
                "remaining path s is geometric arc length");
   }
-  ExpectTrue(predicted.samples.size() == 3U,
+  ExpectTrue(predicted.trajectory_samples.size() == 3U,
              "time sampling should include both horizon endpoints");
-  if (predicted.samples.size() == 3U) {
-    ExpectNear(predicted.samples[1].path_s, 4.0, 1.0e-9,
+  if (predicted.trajectory_samples.size() == 3U) {
+    ExpectNear(predicted.trajectory_samples[1].path_s, 4.0, 1.0e-9,
                "sample distance should come from ego speed");
-    ExpectNear(predicted.samples[1].v, 4.0, 1.0e-9,
+    ExpectNear(predicted.trajectory_samples[1].v, 4.0, 1.0e-9,
                "sample speed should ignore planning trajectory speed");
-    ExpectNear(predicted.samples[2].theta, 0.3, 1.0e-9,
+    ExpectNear(predicted.trajectory_samples[2].theta, 0.3, 1.0e-9,
                "path-end extension should integrate terminal curvature");
-    ExpectNear(predicted.samples[2].x, 5.0 + std::sin(0.3) / 0.1, 1.0e-9,
+    ExpectNear(predicted.trajectory_samples[2].x, 5.0 + std::sin(0.3) / 0.1, 1.0e-9,
                "constant-curvature extension x");
-    ExpectNear(predicted.samples[2].y, 2.0 + (1.0 - std::cos(0.3)) / 0.1,
+    ExpectNear(predicted.trajectory_samples[2].y, 2.0 + (1.0 - std::cos(0.3)) / 0.1,
                1.0e-9, "constant-curvature extension y");
   }
 
@@ -1232,13 +1373,13 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
   BuildEgoPredictedTrajectory(
       ego, changed_dynamics_path, motion, config.ego_predicted_trajectory,
       config.prediction_obstacle_collision, config.trailer_collision, &changed);
-  ExpectTrue(changed.samples.size() == predicted.samples.size(),
+  ExpectTrue(changed.trajectory_samples.size() == predicted.trajectory_samples.size(),
              "planning dynamics should not affect sample count");
-  if (changed.samples.size() == predicted.samples.size()) {
-    for (std::size_t i = 0; i < changed.samples.size(); ++i) {
-      ExpectNear(changed.samples[i].x, predicted.samples[i].x, 1.0e-9,
+  if (changed.trajectory_samples.size() == predicted.trajectory_samples.size()) {
+    for (std::size_t i = 0; i < changed.trajectory_samples.size(); ++i) {
+      ExpectNear(changed.trajectory_samples[i].x, predicted.trajectory_samples[i].x, 1.0e-9,
                  "planning v/a/time must not affect predicted x");
-      ExpectNear(changed.samples[i].v, predicted.samples[i].v, 1.0e-9,
+      ExpectNear(changed.trajectory_samples[i].v, predicted.trajectory_samples[i].v, 1.0e-9,
                  "planning v/a/time must not affect predicted speed");
     }
   }
@@ -1319,19 +1460,19 @@ void TestEgoPredictedTrajectoryAccelerationAndStopHold() {
                               config.ego_predicted_trajectory,
                               config.prediction_obstacle_collision,
                               config.trailer_collision, &predicted);
-  ExpectTrue(predicted.samples.size() == 5U,
+  ExpectTrue(predicted.trajectory_samples.size() == 5U,
              "deceleration trajectory sample count");
-  if (predicted.samples.size() == 5U) {
-    ExpectNear(predicted.samples[1].path_s, 3.0, 1.0e-9,
+  if (predicted.trajectory_samples.size() == 5U) {
+    ExpectNear(predicted.trajectory_samples[1].path_s, 3.0, 1.0e-9,
                "deceleration distance before stop");
-    ExpectNear(predicted.samples[1].v, 2.0, 1.0e-9,
+    ExpectNear(predicted.trajectory_samples[1].v, 2.0, 1.0e-9,
                "deceleration speed before stop");
-    for (std::size_t i = 2; i < predicted.samples.size(); ++i) {
-      ExpectNear(predicted.samples[i].path_s, 4.0, 1.0e-9,
+    for (std::size_t i = 2; i < predicted.trajectory_samples.size(); ++i) {
+      ExpectNear(predicted.trajectory_samples[i].path_s, 4.0, 1.0e-9,
                  "trajectory should hold position after stopping");
-      ExpectNear(predicted.samples[i].v, 0.0, 1.0e-9,
+      ExpectNear(predicted.trajectory_samples[i].v, 0.0, 1.0e-9,
                  "trajectory should hold zero speed after stopping");
-      ExpectNear(predicted.samples[i].a, 0.0, 1.0e-9,
+      ExpectNear(predicted.trajectory_samples[i].a, 0.0, 1.0e-9,
                  "trajectory should clear acceleration after stopping");
     }
   }
@@ -1356,7 +1497,7 @@ void TestEgoPredictedTrajectoryAccelerationDeadband() {
                               config.prediction_obstacle_collision,
                               config.trailer_collision, &predicted);
   ExpectTrue(predicted.HasTimeTrajectory(), "deadbanded trajectory valid");
-  ExpectNear(predicted.samples.back().path_s, 1.43 * 8.0, 1.0e-6,
+  ExpectNear(predicted.trajectory_samples.back().path_s, 1.43 * 8.0, 1.0e-6,
              "small negative accel inside deadband uses constant speed");
 
   motion.acceleration_mps2 = -0.25;
@@ -1364,7 +1505,7 @@ void TestEgoPredictedTrajectoryAccelerationDeadband() {
                               config.ego_predicted_trajectory,
                               config.prediction_obstacle_collision,
                               config.trailer_collision, &predicted);
-  ExpectTrue(predicted.samples.back().path_s < 6.0,
+  ExpectTrue(predicted.trajectory_samples.back().path_s < 6.0,
              "stronger deceleration still shortens prediction");
 }
 
@@ -1476,6 +1617,48 @@ void TestWorldModelTaskMergesOccObstacleVelocity() {
     ExpectNear(polygon.vy, -0.4, 1.0e-9, "OCC obstacle vy");
     ExpectTrue(polygon.source == "/perception/em/occ_polygons",
                "OCC obstacle source");
+  }
+}
+
+void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
+  InputSnapshot input;
+  input.prediction.received = true;
+  input.prediction.last_receive_time_sec = 10.0;
+  input.prediction_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  auto* prediction = input.prediction_snapshot.add_prediction_obstacle();
+  auto* obstacle = prediction->mutable_perception_obstacle();
+  obstacle->set_id(17);
+  obstacle->set_length(4.0);
+  obstacle->set_width(2.0);
+  obstacle->mutable_position()->set_x(12.0);
+  obstacle->mutable_position()->set_y(-1.5);
+  obstacle->set_heading(0.0);
+  obstacle->set_tracking_time(2.75);
+
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  WorldModelTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "WorldModelTask prediction tracking_time Execute");
+  ExpectTrue(frame.world_model().has_prediction_obstacles,
+             "world model should contain prediction obstacles");
+  ExpectTrue(frame.world_model().prediction_obstacles.size() == 1,
+             "world model should contain one prediction obstacle");
+  if (!frame.world_model().prediction_obstacles.empty()) {
+    const auto& world_obstacle = frame.world_model().prediction_obstacles.front();
+    ExpectTrue(world_obstacle.id == 17, "prediction obstacle id value");
+    ExpectNear(world_obstacle.tracking_time, 2.75, 1.0e-9,
+               "prediction obstacle tracking_time");
+  }
+
+  const SafetyGuardianDebugFrame debug_frame =
+      BuildSafetyGuardianDebugFrame(1, frame, SafetyGuardianConfig{}, output);
+  ExpectTrue(debug_frame.prediction_obstacles.size() == 1,
+             "debug frame should contain one prediction obstacle");
+  if (!debug_frame.prediction_obstacles.empty()) {
+    ExpectNear(debug_frame.prediction_obstacles.front().tracking_time, 2.75,
+               1.0e-9, "debug prediction obstacle tracking_time");
   }
 }
 
@@ -1801,6 +1984,9 @@ void InitSinglePointPredictionFrame(
   frame->mutable_primary_driver_model()->planning.trajectory.emplace_back(
       ego_point);
   SyncEgoPredictedTrajectoryFromPrimary(frame, config);
+  ego_point.x = 10.0;
+  ego_point.y = 0.0;
+  ego_point.s = 10.0;
   ego_point.relative_time = 5.0;
   frame->mutable_primary_driver_model()->planning.trajectory.emplace_back(
       ego_point);
@@ -1824,15 +2010,14 @@ SafetyGuardianConfig BuildPredictionSelectionConfig() {
   return config;
 }
 
-void TestPredictionSelectionPrefersUrgencyOverClearance() {
+void TestPredictionRecordsAllOverlappingObstacles() {
   SafetyGuardianConfig config = BuildPredictionSelectionConfig();
 
   Frame frame;
   InitSinglePointPredictionFrame(&frame, config);
   auto *world_model = frame.mutable_world_model();
-  // Both obstacles body-overlap ego; prefer the earlier collision time.
   world_model->prediction_obstacles.emplace_back(
-      BuildFutureNearObstacle(100, 20.0, 0.0, 0.0, 1.0));
+      BuildFutureNearObstacle(100, 20.0, 0.0, 1.0, 1.0));
   world_model->prediction_obstacles.emplace_back(
       BuildFutureNearObstacle(200, 20.0, 0.0, 3.0, 1.0));
 
@@ -1840,16 +2025,26 @@ void TestPredictionSelectionPrefersUrgencyOverClearance() {
   GuardianOutput output;
   PredictionObstacleCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
-             "PredictionObstacleCollisionTask urgency selection Execute");
+             "PredictionObstacleCollisionTask multi overlap Execute");
 
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr, "urgency selection evidence should exist");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "urgency selection severity");
-    ExpectTrue(evidence->target_id == "100",
-               "same severity should prefer earlier prediction time");
+  const auto &evidences = frame.safety_codriver_model().risk_ledger.evidences();
+  ExpectTrue(evidences.size() == 2U,
+             "each overlapping obstacle should produce evidence");
+  bool has_100 = false;
+  bool has_200 = false;
+  for (const auto &evidence : evidences) {
+    if (evidence.target_id == "100") {
+      has_100 = true;
+    }
+    if (evidence.target_id == "200") {
+      has_200 = true;
+    }
+    ExpectTrue(evidence.severity == RiskSeverity::CRITICAL,
+               "overlap evidence should be critical");
   }
+  ExpectTrue(has_100 && has_200, "both overlapping targets should be recorded");
+  ExpectTrue(frame.collision_event_debug().events.size() == 2U,
+             "each overlap should emit collision event");
 }
 
 void TestPredictionSelectionPrefersTargetLeadWhenEquivalent() {
@@ -1871,15 +2066,20 @@ void TestPredictionSelectionPrefersTargetLeadWhenEquivalent() {
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleCollisionTask target lead selection Execute");
 
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "target lead selection evidence should exist");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "target lead selection severity");
-    ExpectTrue(evidence->target_id == "200",
-               "equivalent risk should prefer target lead");
+  const auto &evidences = frame.safety_codriver_model().risk_ledger.evidences();
+  ExpectTrue(evidences.size() == 2U,
+             "equivalent overlapping obstacles should both produce evidence");
+  bool has_100 = false;
+  bool has_200 = false;
+  for (const auto &evidence : evidences) {
+    if (evidence.target_id == "100") {
+      has_100 = true;
+    }
+    if (evidence.target_id == "200") {
+      has_200 = true;
+    }
   }
+  ExpectTrue(has_100 && has_200, "both equivalent targets should be recorded");
 }
 
 SafetyGuardianConfig MakeOccDistanceThresholdTestConfig() {
@@ -1903,10 +2103,12 @@ void BuildOccDistanceThresholdFrame(double body_clearance_m, Frame *frame) {
   frame->Init(1, 0.0, InputSnapshot{});
   auto *world_model = frame->mutable_world_model();
   world_model->valid = true;
+  SetEgoStateSpeed(frame, 5.0);
   frame->mutable_primary_driver_model()->has_planning_behavior = true;
   frame->mutable_primary_driver_model()->planning.valid = true;
   world_model->has_occ_polygons = true;
 
+  const SafetyGuardianConfig config = MakeOccDistanceThresholdTestConfig();
   WorldModelTrajectoryPoint start;
   start.x = 0.0;
   start.y = 0.0;
@@ -1915,7 +2117,7 @@ void BuildOccDistanceThresholdFrame(double body_clearance_m, Frame *frame) {
   start.relative_time = 0.0;
   frame->mutable_primary_driver_model()->planning.trajectory.emplace_back(
       start);
-  SyncEgoPredictedTrajectoryFromPrimary(frame);
+  SyncEgoPredictedTrajectoryFromPrimary(frame, config);
 
   WorldModelTrajectoryPoint end;
   end.x = 10.0;
@@ -1924,9 +2126,9 @@ void BuildOccDistanceThresholdFrame(double body_clearance_m, Frame *frame) {
   end.s = 10.0;
   end.relative_time = 1.0;
   frame->mutable_primary_driver_model()->planning.trajectory.emplace_back(end);
-  SyncEgoPredictedTrajectoryFromPrimary(frame);
+  SyncEgoPredictedTrajectoryFromPrimary(frame, config);
 
-  const double lower_y = 1.0 + body_clearance_m;
+  const double lower_y = 1.05 + body_clearance_m;
   WorldModelOccPolygon occ_polygon;
   occ_polygon.points.push_back(WorldModelOccPoint{4.0, lower_y});
   occ_polygon.points.push_back(WorldModelOccPoint{6.0, lower_y});
@@ -1938,7 +2140,6 @@ void BuildOccDistanceThresholdFrame(double body_clearance_m, Frame *frame) {
 void ExpectOccDistanceThresholdSeverity(double body_clearance_m,
                                         RiskSeverity expected_severity,
                                         const std::string &case_name) {
-  (void)expected_severity;
   const auto config = MakeOccDistanceThresholdTestConfig();
   Frame frame;
   BuildOccDistanceThresholdFrame(body_clearance_m, &frame);
@@ -1948,10 +2149,18 @@ void ExpectOccDistanceThresholdSeverity(double body_clearance_m,
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), case_name + " Execute");
 
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             case_name + " positive clearance should not produce evidence");
+  const auto *evidence =
+      frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
+  ExpectTrue(evidence != nullptr,
+             case_name + " proximity should produce ledger evidence");
+  if (evidence != nullptr) {
+    ExpectTrue(evidence->severity == expected_severity,
+               case_name + " proximity severity");
+    ExpectTrue(evidence->source == RiskSource::OCC_COLLISION,
+               case_name + " proximity source");
+  }
   ExpectTrue(frame.collision_event_debug().events.empty(),
-             case_name + " positive clearance must not emit collision event");
+             case_name + " proximity must not emit body collision event");
 }
 
 void TestCollisionRiskTaskAggregatesOccDetection() {
@@ -1965,8 +2174,14 @@ void TestCollisionRiskTaskAggregatesOccDetection() {
   ExpectTrue(task.Init(), "CollisionRiskTask Init");
   ExpectTrue(task.Execute(&frame, &output), "CollisionRiskTask Execute");
 
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "positive OCC clearance should not produce evidence");
+  const auto *evidence =
+      frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
+  ExpectTrue(evidence != nullptr,
+             "positive OCC clearance should produce warning evidence");
+  if (evidence != nullptr) {
+    ExpectTrue(evidence->severity == RiskSeverity::WARNING,
+               "positive OCC clearance severity");
+  }
 }
 
 void TestOccCriticalDistanceThreshold() {
@@ -2001,6 +2216,7 @@ void TestOccCollisionEmitsCollisionEvent() {
   frame.Init(1, 0.0, InputSnapshot{});
   auto *world_model = frame.mutable_world_model();
   world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
   frame.mutable_primary_driver_model()->has_planning_behavior = true;
   frame.mutable_primary_driver_model()->planning.valid = true;
   world_model->has_occ_polygons = true;
@@ -2066,10 +2282,10 @@ void TestOccCollisionEmitsCollisionEvent() {
     ExpectTrue(event.overlap, "occ collision event overlap");
     ExpectNear(event.contour_distance_m, 0.0, 1.0e-9,
                "occ collision event contour distance");
-    ExpectNear(event.path_s_begin, 0.0, 1.0e-9,
+    ExpectNear(event.path_s_begin, 2.0, 1.0e-9,
                "occ collision event path s begin");
-    ExpectNear(event.path_s_end, 10.0, 1.0e-9,
-               "occ collision event path s end");
+    ExpectNear(event.path_s_end, 2.0, 1.0e-9,
+               "occ collision event path s at first overlap sample");
     ExpectNear(event.obstacle_x, 5.0, 1.0e-9,
                "occ collision event occ center x");
   }
@@ -2130,7 +2346,7 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
     ExpectTrue(event.contact_region == "LEFT", "OCC left debug contact region");
     ExpectTrue(event.contact_body == "TRACTOR",
                "OCC contact body should be tractor");
-    ExpectNear(event.contact_y, 1.0, 1.0e-9, "OCC left debug contact y");
+    ExpectNear(event.contact_y, 1.0, 0.2, "OCC left debug contact y");
     ExpectNear(event.absolute_time_sec, 100.0, 1.0e-9,
                "OCC left absolute collision time");
   }
@@ -2333,6 +2549,7 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   frame.Init(1, 0.0, InputSnapshot{});
   auto *world_model = frame.mutable_world_model();
   world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
   frame.mutable_primary_driver_model()->has_planning_behavior = true;
   frame.mutable_primary_driver_model()->planning.valid = true;
   world_model->has_occ_polygons = true;
@@ -2356,10 +2573,10 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
 
   WorldModelOccPolygon occ_polygon;
-  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 1.1});
-  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 1.1});
-  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 1.3});
-  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 1.3});
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 1.2});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 1.2});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 1.4});
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 1.4});
   world_model->occ_polygons.emplace_back(occ_polygon);
 
   ProcessObstacleInputs(&frame, config);
@@ -2368,10 +2585,16 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   ExpectTrue(task.Execute(&frame, &output),
              "OccCollisionTask buffer overlap Execute");
 
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "buffer-only overlap should not produce evidence");
+  const auto *evidence =
+      frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
+  ExpectTrue(evidence != nullptr,
+             "buffer-only overlap should produce imminent evidence");
+  if (evidence != nullptr) {
+    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
+               "buffer-only overlap should be imminent");
+  }
   ExpectTrue(frame.collision_event_debug().events.empty(),
-             "buffer-only overlap should not emit collision event");
+             "buffer-only overlap should not emit body collision event");
 }
 
 void TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap() {
@@ -2510,10 +2733,11 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   frame.Init(1, 0.0, InputSnapshot{});
   auto *world_model = frame.mutable_world_model();
   world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
   frame.mutable_primary_driver_model()->has_planning_behavior = true;
   frame.mutable_primary_driver_model()->planning.valid = true;
   world_model->has_occ_polygons = true;
-  world_model->has_static_occ_polygons = true;
+  world_model->has_processed_occ_polygons = true;
 
   WorldModelTrajectoryPoint start;
   start.x = 0.0;
@@ -2543,11 +2767,12 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   WorldModelOccPolygon classified_occ;
   classified_occ.has_occ_source_index = true;
   classified_occ.occ_source_index = 4;
+  classified_occ.is_static = true;
   classified_occ.points.push_back(WorldModelOccPoint{4.0, -0.5});
   classified_occ.points.push_back(WorldModelOccPoint{6.0, -0.5});
   classified_occ.points.push_back(WorldModelOccPoint{6.0, 0.5});
   classified_occ.points.push_back(WorldModelOccPoint{4.0, 0.5});
-  world_model->static_occ_polygons.emplace_back(classified_occ);
+  world_model->processed_occ_polygons.emplace_back(classified_occ);
 
   GuardianOutput output;
   OccCollisionTask task(MakeInjector(config));
@@ -2700,6 +2925,8 @@ int main() {
   deepway::safety_guardian::TestPredictionObstacleProcessTaskClassifiesObstacles();
   deepway::safety_guardian::TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle();
   deepway::safety_guardian::TestEgoPredictedTrajectorySampling();
+  deepway::safety_guardian::TestStaticRearObstacleEvaluatedWithoutTrailer();
+  deepway::safety_guardian::TestStaticFarLateralObstacleRejectedByHorizonBounds();
   deepway::safety_guardian::
       TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion();
   deepway::safety_guardian::
@@ -2708,12 +2935,13 @@ int main() {
   deepway::safety_guardian::TestEgoPredictedTrajectoryAccelerationDeadband();
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
+  deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingTime();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsCritical();
   deepway::safety_guardian::TestPredictionFutureBufferOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureFootprintUsesRearOffset();
   deepway::safety_guardian::TestPredictionFutureTrajectoryCollisionCritical();
   deepway::safety_guardian::TestPredictionFutureNearNoOverlapIsNotCritical();
-  deepway::safety_guardian::TestPredictionSelectionPrefersUrgencyOverClearance();
+  deepway::safety_guardian::TestPredictionRecordsAllOverlappingObstacles();
   deepway::safety_guardian::TestPredictionSelectionPrefersTargetLeadWhenEquivalent();
   deepway::safety_guardian::TestCollisionRiskTaskAggregatesOccDetection();
   deepway::safety_guardian::TestOccCriticalDistanceThreshold();

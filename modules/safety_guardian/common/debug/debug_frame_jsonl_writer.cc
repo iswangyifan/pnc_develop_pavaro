@@ -109,6 +109,24 @@ void WritePlanningTrajectory(
   *output << "]";
 }
 
+void WriteCollisionInfo(const DebugCollisionInfo& collision,
+                        std::ostream* output) {
+  *output << "{\"evaluated\":" << (collision.evaluated ? "true" : "false")
+          << ",\"has_collision\":"
+          << (collision.has_collision ? "true" : "false")
+          << ",\"contact_region\":\"" << JsonEscape(collision.contact_region)
+          << "\",\"ttc_sec\":";
+  WriteNumber(collision.ttc_sec, output);
+  *output << ",\"collision_x\":";
+  WriteNumber(collision.collision_x, output);
+  *output << ",\"collision_y\":";
+  WriteNumber(collision.collision_y, output);
+  *output << ",\"path_s\":";
+  WriteNumber(collision.path_s, output);
+  *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
+          << "\"}";
+}
+
 void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
                     std::ostream* output) {
   *output << "[";
@@ -143,7 +161,11 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << "\",\"used_by_freespace\":"
             << (obstacle.used_by_freespace ? "true" : "false")
             << ",\"used_by_lateral_escape\":"
-            << (obstacle.used_by_lateral_escape ? "true" : "false");
+            << (obstacle.used_by_lateral_escape ? "true" : "false")
+            << ",\"tracking_time\":";
+    WriteNumber(obstacle.tracking_time, output);
+    *output << ",\"fusion_state\":" << obstacle.fusion_state;
+    *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
     *output << ",\"prediction_trajectories\":[";
@@ -180,6 +202,8 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
       *output << "]}";
     }
     *output << "]";
+    *output << ",\"collision_info\":";
+    WriteCollisionInfo(obstacle.collision_info, output);
     *output << "}";
   }
   *output << "]";
@@ -200,6 +224,8 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
     WriteNumber(polygons[i].vy, output);
     *output << ",\"has_velocity\":"
             << (polygons[i].has_velocity ? "true" : "false")
+            << ",\"is_static\":"
+            << (polygons[i].is_static ? "true" : "false")
             << ",\"type\":" << polygons[i].type
             << ",\"sub_type\":" << polygons[i].sub_type
             << ",\"tracking_time\":";
@@ -209,6 +235,8 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
             << ",\"source\":\"" << JsonEscape(polygons[i].source)
             << "\",\"points\":";
     WritePointList(polygons[i].points, output);
+    *output << ",\"collision_info\":";
+    WriteCollisionInfo(polygons[i].collision_info, output);
     *output << "}";
   }
   *output << "]";
@@ -814,6 +842,16 @@ void WriteEgoPredictedTrajectorySamples(
             << (sample.trailer_valid ? "true" : "false")
             << ",\"trailer_polygon\":";
     WritePointList(sample.trailer_polygon, output);
+    *output << ",\"coarse_envelope_valid\":"
+            << (sample.coarse_envelope_valid ? "true" : "false")
+            << ",\"coarse_window_t_begin\":";
+    WriteNumber(sample.coarse_window_t_begin, output);
+    *output << ",\"coarse_window_t_end\":";
+    WriteNumber(sample.coarse_window_t_end, output);
+    *output << ",\"tractor_coarse_envelope\":";
+    WritePointList(sample.tractor_coarse_envelope, output);
+    *output << ",\"trailer_coarse_envelope\":";
+    WritePointList(sample.trailer_coarse_envelope, output);
     *output << "}";
   }
   *output << "]";
@@ -861,8 +899,10 @@ void WriteEgoPredictedTrajectory(const DebugEgoPredictedTrajectory& path,
   WriteNumber(path.sample_dt_sec, output);
   *output << ",\"horizon_sec\":";
   WriteNumber(path.horizon_sec, output);
-  *output << ",\"samples\":";
-  WriteEgoPredictedTrajectorySamples(path.samples, output);
+  *output << ",\"coarse_window_sec\":";
+  WriteNumber(path.coarse_window_sec, output);
+  *output << ",\"trajectory_samples\":";
+  WriteEgoPredictedTrajectorySamples(path.trajectory_samples, output);
   *output << "}";
 }
 
@@ -1570,11 +1610,8 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"occ_polygons\":";
   WriteOccPolygons(frame.occ_polygons, &stream);
 
-  stream << ",\"static_occ_polygons\":";
-  WriteOccPolygons(frame.static_occ_polygons, &stream);
-
-  stream << ",\"dynamic_occ_polygons\":";
-  WriteOccPolygons(frame.dynamic_occ_polygons, &stream);
+  stream << ",\"processed_occ_polygons\":";
+  WriteOccPolygons(frame.processed_occ_polygons, &stream);
 
   stream << ",\"swept_polygons\":";
   WriteSweptPolygons(frame.swept_polygons, &stream);

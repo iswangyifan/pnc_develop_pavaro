@@ -26,7 +26,8 @@ bool VruAbnormalBehaviorAlarmTask::EvaluateAbnormal(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const VruAbnormalBehaviorAlarmConfig& config) const {
   if (!classified_alarm::IsVru(obstacle) ||
-      !classified_alarm::InVruNeighborhood(obstacle)) {
+      !(classified_alarm::InVruNeighborhood(obstacle) ||
+        obstacle.collision_info.has_collision)) {
     return false;
   }
   const bool darting = std::isfinite(obstacle.vel_y_rel) &&
@@ -59,9 +60,10 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().State();
+  const EgoState& ego = frame->ego_model().PlanningFrameState();
   bool raw_hit = false;
   uint32_t hit_id = 0;
+  const WorldModelObstacle* hit = nullptr;
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
     if (!EvaluateAbnormal(obstacle, ego, config)) {
@@ -69,17 +71,30 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
     }
     raw_hit = true;
     hit_id = obstacle.id;
+    hit = &obstacle;
     break;
   }
 
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
-      raw_hit, classified_alarm::RequiredFrames(config.consecutive_frames),
-      &consecutive_hit_frames_);
-  if (alarm->active && consecutive_hit_frames_ ==
-                           classified_alarm::RequiredFrames(
-                               config.consecutive_frames)) {
-    AINFO << "vru abnormal behavior warning active target_id=" << hit_id
-          << " consecutive_frames=" << consecutive_hit_frames_;
+      raw_hit, required_frames, &consecutive_hit_frames_);
+  if (hit != nullptr) {
+    const bool darting =
+        std::isfinite(hit->vel_y_rel) &&
+        std::fabs(hit->vel_y_rel) >= config.min_lat_speed_mps;
+    const bool against_traffic =
+        hit->region.front_driving_area &&
+        classified_alarm::IsOppositeDirection(*hit, ego,
+                                              config.opposite_heading_deg);
+    AINFO << "vru abnormal id=" << hit_id << " vy_rel=" << hit->vel_y_rel
+          << " dart=" << classified_alarm::Yn(darting)
+          << " against=" << classified_alarm::Yn(against_traffic)
+          << " coll="
+          << classified_alarm::Yn(hit->collision_info.has_collision)
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

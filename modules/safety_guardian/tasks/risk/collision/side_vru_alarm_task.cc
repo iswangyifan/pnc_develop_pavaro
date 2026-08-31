@@ -21,14 +21,38 @@ bool SideVruAlarmTask::Init() { return true; }
 void SideVruAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool SideVruAlarmTask::EvaluateLeft(const WorldModelObstacle& obstacle) const {
-  return classified_alarm::IsVru(obstacle) &&
-         classified_alarm::InSideArea(obstacle, true);
+  if (!classified_alarm::IsVru(obstacle)) {
+    return false;
+  }
+  if (classified_alarm::InSideArea(obstacle, true)) {
+    return true;
+  }
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::LEFT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::REAR_LEFT;
 }
 
 bool SideVruAlarmTask::EvaluateRight(
     const WorldModelObstacle& obstacle) const {
-  return classified_alarm::IsVru(obstacle) &&
-         classified_alarm::InSideArea(obstacle, false);
+  if (!classified_alarm::IsVru(obstacle)) {
+    return false;
+  }
+  if (classified_alarm::InSideArea(obstacle, false)) {
+    return true;
+  }
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::RIGHT ||
+         region == CollisionContactRegion::FRONT_RIGHT ||
+         region == CollisionContactRegion::REAR_RIGHT;
 }
 
 bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -52,24 +76,38 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   bool raw_hit = false;
   uint32_t hit_id = 0;
+  const WorldModelObstacle* hit = nullptr;
+  bool left_hit = false;
+  bool right_hit = false;
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
-    if (!EvaluateLeft(obstacle) && !EvaluateRight(obstacle)) {
+    left_hit = EvaluateLeft(obstacle);
+    right_hit = EvaluateRight(obstacle);
+    if (!left_hit && !right_hit) {
       continue;
     }
     raw_hit = true;
     hit_id = obstacle.id;
+    hit = &obstacle;
     break;
   }
 
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
-      raw_hit, classified_alarm::RequiredFrames(config.consecutive_frames),
-      &consecutive_hit_frames_);
-  if (alarm->active && consecutive_hit_frames_ ==
-                           classified_alarm::RequiredFrames(
-                               config.consecutive_frames)) {
-    AINFO << "side vru warning active target_id=" << hit_id
-          << " consecutive_frames=" << consecutive_hit_frames_;
+      raw_hit, required_frames, &consecutive_hit_frames_);
+  if (hit != nullptr) {
+    AINFO << "side vru id=" << hit_id
+          << " L=" << classified_alarm::Yn(left_hit)
+          << " R=" << classified_alarm::Yn(right_hit)
+          << " coll="
+          << classified_alarm::Yn(hit->collision_info.has_collision)
+          << " contact="
+          << classified_alarm::ContactRegionName(
+                 hit->collision_info.contact_region)
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

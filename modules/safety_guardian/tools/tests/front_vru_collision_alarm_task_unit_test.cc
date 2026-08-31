@@ -53,6 +53,8 @@ Frame MakeFrame() {
   ego->state.valid = true;
   ego->state.heading = 0.0;
   ego->state.speed_mps = 20.0;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -71,6 +73,16 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void SetBodyCollision(WorldModelObstacle* obstacle,
+                      CollisionContactRegion region, double ttc_sec) {
+  obstacle->collision_info.evaluated = true;
+  obstacle->collision_info.has_collision = true;
+  obstacle->collision_info.contact_region = region;
+  obstacle->collision_info.ttc_sec = ttc_sec;
+  obstacle->collision_info.path_s = 6.0;
+  obstacle->collision_info.contact_body = "TRACTOR";
 }
 
 bool AlarmActive(const Frame& frame) {
@@ -158,6 +170,32 @@ void TestHardBrakeWithThwGate() {
   ExpectTrue(AlarmActive(frame), "near vru hard brake should latch");
 }
 
+void TestVruCollisionTtcPreferredOverGapTtc() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle =
+      MakeVru(26, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 20.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru collision ttc execute");
+  ExpectTrue(AlarmActive(frame), "vru body-overlap ttc should override gap ttc");
+}
+
+void TestVruFrontCollisionWithoutRegion() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(27, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru front collision execute");
+  ExpectTrue(AlarmActive(frame), "FRONT_LEFT contact should classify as corridor");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -168,6 +206,8 @@ int main() {
   deepway::safety_guardian::TestVehicleIgnored();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithThwGate();
+  deepway::safety_guardian::TestVruCollisionTtcPreferredOverGapTtc();
+  deepway::safety_guardian::TestVruFrontCollisionWithoutRegion();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

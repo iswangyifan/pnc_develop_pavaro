@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "common/guardian/guardian_output.h"
+#include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/input_snapshot.h"
 #include "common/risk/risk_common.h"
@@ -585,14 +586,14 @@ void AppendThresholdComparisons(const RiskEvidence& evidence,
   }
 }
 
-bool ContainsPredictionObstacleId(
-    const std::vector<WorldModelObstacle>& obstacles, uint32_t id) {
-  for (const auto& obstacle : obstacles) {
+const WorldModelObstacle* FindProcessedPredictionObstacle(
+    const WorldModel& world_model, uint32_t id) {
+  for (const auto& obstacle : world_model.QueryProcessedPredictionObstacles()) {
     if (obstacle.id == id) {
-      return true;
+      return &obstacle;
     }
   }
-  return false;
+  return nullptr;
 }
 
 double PredictionObstacleSpeed(const WorldModelObstacle& obstacle) {
@@ -601,24 +602,36 @@ double PredictionObstacleSpeed(const WorldModelObstacle& obstacle) {
 
 std::string PredictionClassificationReason(
     const WorldModelObstacle& obstacle, double static_speed_threshold_mps) {
+  const double speed = PredictionObstacleSpeed(obstacle);
+  const double speed_threshold = std::max(0.0, static_speed_threshold_mps);
+  if (speed <= speed_threshold) {
+    std::ostringstream stream;
+    stream << std::fixed << std::setprecision(2) << "speed " << speed
+           << " <= static threshold " << speed_threshold;
+    return stream.str();
+  }
   if (obstacle.is_static) {
     return "is_static flag from prediction";
   }
-  if (!obstacle.prediction_trajectories.empty()) {
-    return "has prediction trajectory";
-  }
   std::ostringstream stream;
-  stream << std::fixed << std::setprecision(2)
-         << "speed " << PredictionObstacleSpeed(obstacle);
-  if (PredictionObstacleSpeed(obstacle) <=
-      std::max(0.0, static_speed_threshold_mps)) {
-    stream << " <= static threshold "
-           << std::max(0.0, static_speed_threshold_mps);
-  } else {
-    stream << " > static threshold "
-           << std::max(0.0, static_speed_threshold_mps);
-  }
+  stream << std::fixed << std::setprecision(2) << "speed " << speed
+         << " > static threshold " << speed_threshold;
   return stream.str();
+}
+
+DebugCollisionInfo BuildDebugCollisionInfo(
+    const WorldModelObstacle::CollisionInfo& collision) {
+  DebugCollisionInfo debug_collision;
+  debug_collision.evaluated = collision.evaluated;
+  debug_collision.has_collision = collision.has_collision;
+  debug_collision.contact_region =
+      CollisionContactRegionToString(collision.contact_region);
+  debug_collision.ttc_sec = collision.ttc_sec;
+  debug_collision.collision_x = collision.collision_x;
+  debug_collision.collision_y = collision.collision_y;
+  debug_collision.path_s = collision.path_s;
+  debug_collision.contact_body = collision.contact_body;
+  return debug_collision;
 }
 
 DebugObstacle BuildDebugPredictionObstacle(
@@ -633,35 +646,38 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.vy = obstacle.vy;
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
-  debug_obstacle.is_static = obstacle.is_static;
+  debug_obstacle.tracking_time = obstacle.tracking_time;
+  debug_obstacle.fusion_state = obstacle.fusion_state;
+  debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
 
   const double static_speed_threshold_mps =
-      config.free_space.static_obstacle_speed_threshold_mps;
-  const bool is_static_class = ContainsPredictionObstacleId(
-      world_model.QueryStaticPredictionObstacles(), obstacle.id);
-  const bool is_dynamic_class = ContainsPredictionObstacleId(
-      world_model.QueryDynamicPredictionObstacles(), obstacle.id);
-  if (is_static_class) {
-    debug_obstacle.classification = "static";
-    debug_obstacle.used_by_freespace = true;
+      config.prediction_obstacle_processing.static_speed_threshold_mps;
+  const WorldModelObstacle* processed =
+      FindProcessedPredictionObstacle(world_model, obstacle.id);
+  if (processed != nullptr) {
+    debug_obstacle.is_static = processed->is_static;
+    debug_obstacle.classification =
+        processed->is_static ? "static" : "dynamic";
+    debug_obstacle.used_by_freespace = processed->is_static;
     debug_obstacle.used_by_lateral_escape = true;
-  } else if (is_dynamic_class) {
-    debug_obstacle.classification = "dynamic";
-    debug_obstacle.used_by_freespace = false;
-    debug_obstacle.used_by_lateral_escape = true;
+    debug_obstacle.classification_reason = PredictionClassificationReason(
+        *processed, static_speed_threshold_mps);
+    debug_obstacle.collision_info =
+        BuildDebugCollisionInfo(processed->collision_info);
   } else {
+    debug_obstacle.is_static = obstacle.is_static;
     debug_obstacle.classification = "invalid_geometry";
     debug_obstacle.classification_reason =
         "filtered by PredictionObstacleProcessTask: invalid dimensions";
-  }
-  if (is_static_class || is_dynamic_class) {
-    debug_obstacle.classification_reason =
-        PredictionClassificationReason(obstacle, static_speed_threshold_mps);
+    debug_obstacle.collision_info =
+        BuildDebugCollisionInfo(obstacle.collision_info);
   }
 
-  debug_obstacle.prediction_trajectories.reserve(
-      obstacle.prediction_trajectories.size());
-  for (const auto& trajectory : obstacle.prediction_trajectories) {
+  const auto& trajectories_source =
+      processed != nullptr ? processed->prediction_trajectories
+                           : obstacle.prediction_trajectories;
+  debug_obstacle.prediction_trajectories.reserve(trajectories_source.size());
+  for (const auto& trajectory : trajectories_source) {
     DebugObstacle::PredictionTrajectory debug_trajectory;
     debug_trajectory.maneuver_type = trajectory.maneuver_type;
     debug_trajectory.probability = trajectory.probability;
@@ -706,16 +722,27 @@ DebugWorldModelStats BuildDebugWorldModelStats(const Frame& frame) {
   stats.prediction_obstacle_count = world_model.prediction_obstacles.size();
   stats.processed_prediction_obstacle_count =
       world_model.processed_prediction_obstacles.size();
-  stats.static_prediction_obstacle_count =
-      world_model.static_prediction_obstacles.size();
-  stats.dynamic_prediction_obstacle_count =
-      world_model.dynamic_prediction_obstacles.size();
+  stats.static_prediction_obstacle_count = 0;
+  stats.dynamic_prediction_obstacle_count = 0;
+  for (const auto& obstacle : world_model.processed_prediction_obstacles) {
+    if (obstacle.is_static) {
+      ++stats.static_prediction_obstacle_count;
+    } else {
+      ++stats.dynamic_prediction_obstacle_count;
+    }
+  }
   stats.occ_polygon_count = world_model.occ_polygons.size();
   stats.processed_occ_polygon_count =
-      world_model.static_occ_polygons.size() +
-      world_model.dynamic_occ_polygons.size();
-  stats.static_occ_polygon_count = world_model.static_occ_polygons.size();
-  stats.dynamic_occ_polygon_count = world_model.dynamic_occ_polygons.size();
+      world_model.processed_occ_polygons.size();
+  stats.static_occ_polygon_count = 0;
+  stats.dynamic_occ_polygon_count = 0;
+  for (const auto& polygon : world_model.processed_occ_polygons) {
+    if (polygon.is_static) {
+      ++stats.static_occ_polygon_count;
+    } else {
+      ++stats.dynamic_occ_polygon_count;
+    }
+  }
   const auto& freespace = world_model.freespace;
   stats.freespace_valid = freespace.valid;
   stats.freespace_invalid_reason = freespace.invalid_reason;
@@ -806,8 +833,10 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
       predicted_path.trajectory_valid;
   frame.ego_predicted_trajectory.sample_dt_sec = predicted_path.sample_dt_sec;
   frame.ego_predicted_trajectory.horizon_sec = predicted_path.horizon_sec;
-  frame.ego_predicted_trajectory.samples.reserve(predicted_path.samples.size());
-  for (const auto& sample : predicted_path.samples) {
+  frame.ego_predicted_trajectory.coarse_window_sec =
+      predicted_path.coarse_window_sec;
+  frame.ego_predicted_trajectory.trajectory_samples.reserve(predicted_path.trajectory_samples.size());
+  for (const auto& sample : predicted_path.trajectory_samples) {
     DebugEgoPredictedTrajectorySample debug_sample;
     debug_sample.relative_time = sample.relative_time;
     debug_sample.path_s = sample.path_s;
@@ -830,7 +859,22 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
       debug_point.y = point.y;
       debug_sample.trailer_polygon.emplace_back(debug_point);
     }
-    frame.ego_predicted_trajectory.samples.emplace_back(
+    debug_sample.coarse_envelope_valid = sample.coarse_envelope_valid;
+    debug_sample.coarse_window_t_begin = sample.coarse_window_t_begin;
+    debug_sample.coarse_window_t_end = sample.coarse_window_t_end;
+    for (const auto& point : sample.tractor_coarse_envelope) {
+      DebugPoint2D debug_point;
+      debug_point.x = point.x;
+      debug_point.y = point.y;
+      debug_sample.tractor_coarse_envelope.emplace_back(debug_point);
+    }
+    for (const auto& point : sample.trailer_coarse_envelope) {
+      DebugPoint2D debug_point;
+      debug_point.x = point.x;
+      debug_point.y = point.y;
+      debug_sample.trailer_coarse_envelope.emplace_back(debug_point);
+    }
+    frame.ego_predicted_trajectory.trajectory_samples.emplace_back(
         std::move(debug_sample));
   }
   frame.prediction_obstacles.reserve(world_model.prediction_obstacles.size());
@@ -861,11 +905,14 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
     debug_polygon.vx = polygon.vx;
     debug_polygon.vy = polygon.vy;
     debug_polygon.has_velocity = polygon.has_velocity;
+    debug_polygon.is_static = polygon.is_static;
     debug_polygon.type = polygon.type;
     debug_polygon.sub_type = polygon.sub_type;
     debug_polygon.tracking_time = polygon.tracking_time;
     debug_polygon.platoon_veh_order = polygon.platoon_veh_order;
     debug_polygon.source = polygon.source;
+    debug_polygon.collision_info =
+        BuildDebugCollisionInfo(polygon.collision_info);
     debug_polygon.points.reserve(polygon.points.size());
     for (const auto& point : polygon.points) {
       DebugPoint2D debug_point;
@@ -877,18 +924,26 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   };
 
   frame.occ_polygons.reserve(world_model.occ_polygons.size());
-  for (const auto& polygon : world_model.occ_polygons) {
-    frame.occ_polygons.emplace_back(build_debug_occ_polygon(polygon));
+  for (std::size_t index = 0; index < world_model.occ_polygons.size();
+       ++index) {
+    DebugOccPolygon debug_polygon =
+        build_debug_occ_polygon(world_model.occ_polygons[index]);
+    for (const auto& processed : world_model.processed_occ_polygons) {
+      if (processed.has_occ_source_index &&
+          static_cast<std::size_t>(processed.occ_source_index) == index) {
+        debug_polygon.collision_info =
+            BuildDebugCollisionInfo(processed.collision_info);
+        break;
+      }
+    }
+    frame.occ_polygons.emplace_back(std::move(debug_polygon));
   }
 
-  frame.static_occ_polygons.reserve(world_model.static_occ_polygons.size());
-  for (const auto& polygon : world_model.static_occ_polygons) {
-    frame.static_occ_polygons.emplace_back(build_debug_occ_polygon(polygon));
-  }
-
-  frame.dynamic_occ_polygons.reserve(world_model.dynamic_occ_polygons.size());
-  for (const auto& polygon : world_model.dynamic_occ_polygons) {
-    frame.dynamic_occ_polygons.emplace_back(build_debug_occ_polygon(polygon));
+  frame.processed_occ_polygons.reserve(
+      world_model.processed_occ_polygons.size());
+  for (const auto& polygon : world_model.processed_occ_polygons) {
+    frame.processed_occ_polygons.emplace_back(
+        build_debug_occ_polygon(polygon));
   }
 
   const auto predicted_geometry =

@@ -4,6 +4,7 @@
 
 #include "diagnosis/control_diagnosis.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
@@ -120,11 +121,14 @@ std::string BuildBrakeResponseRiskRestoreMessage(
 std::string BuildEhpsSteeringResponseRiskMessage(
     const std::string& risk_label, const double request_deg,
     const double actual_deg, const double error_deg,
-    const double threshold_deg) {
+    const double threshold_deg, const double filtered_request_deg,
+    const double request_rate_degps) {
   std::ostringstream oss;
   oss << std::fixed << std::setprecision(3) << "EHPS steering " << risk_label
       << ": request steering=" << request_deg
-      << " deg, actual steering=" << actual_deg
+      << " deg, filtered request=" << filtered_request_deg
+      << " deg, request rate=" << request_rate_degps
+      << " deg/s, actual steering=" << actual_deg
       << " deg, abs(request)-abs(actual)=" << error_deg
       << " deg, threshold=" << threshold_deg << " deg";
   return oss.str();
@@ -133,11 +137,14 @@ std::string BuildEhpsSteeringResponseRiskMessage(
 std::string BuildEhpsSteeringResponseRiskRestoreMessage(
     const std::string& risk_label, const double request_deg,
     const double actual_deg, const double error_deg,
-    const double threshold_deg) {
+    const double threshold_deg, const double filtered_request_deg,
+    const double request_rate_degps) {
   std::ostringstream oss;
   oss << std::fixed << std::setprecision(3) << "EHPS steering " << risk_label
       << " restored: request steering=" << request_deg
-      << " deg, actual steering=" << actual_deg
+      << " deg, filtered request=" << filtered_request_deg
+      << " deg, request rate=" << request_rate_degps
+      << " deg/s, actual steering=" << actual_deg
       << " deg, abs(request)-abs(actual)=" << error_deg
       << " deg, threshold=" << threshold_deg << " deg";
   return oss.str();
@@ -199,6 +206,8 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
       control_conf_.longitudinal_error_report_threshold_m();
   heading_error_report_threshold_deg_ =
       control_conf_.heading_error_report_threshold_deg();
+  heading_error_report_min_speed_mps_ =
+      control_conf_.heading_error_report_min_speed_kph() / 3.6;
   speed_error_report_threshold_mps_ =
       control_conf_.speed_error_report_threshold_mps();
   longitudinal_acc_response_error_report_threshold_mps2_ =
@@ -213,6 +222,10 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
       control_conf_.ehps_steering_response_error_threshold_deg();
   ehps_steering_response_error_hold_ms_ =
       control_conf_.ehps_steering_response_error_hold_ms();
+  ehps_steering_response_delay_ms_ =
+      control_conf_.ehps_steering_response_delay_ms();
+  ehps_steering_response_error_ratio_ =
+      control_conf_.ehps_steering_response_error_ratio();
   vdcu_torque_response_error_threshold_nm_ =
       control_conf_.vdcu_torque_response_error_threshold_nm();
   vdcu_torque_response_error_hold_ms_ =
@@ -224,6 +237,8 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
         << longitudinal_error_report_threshold_m_
         << ", heading_error_report_threshold_deg: "
         << heading_error_report_threshold_deg_
+        << ", heading_error_report_min_speed_kph: "
+        << heading_error_report_min_speed_mps_ * 3.6
         << ", speed_error_report_threshold_mps: "
         << speed_error_report_threshold_mps_
         << ", longitudinal_acc_response_error_report_threshold_mps2: "
@@ -238,6 +253,10 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
         << ehps_steering_response_error_threshold_deg_
         << ", ehps_steering_response_error_hold_ms: "
         << ehps_steering_response_error_hold_ms_
+        << ", ehps_steering_response_delay_ms: "
+        << ehps_steering_response_delay_ms_
+        << ", ehps_steering_response_error_ratio: "
+        << ehps_steering_response_error_ratio_
         << ", vdcu_torque_response_error_threshold_nm: "
         << vdcu_torque_response_error_threshold_nm_
         << ", vdcu_torque_response_error_hold_ms: "
@@ -255,8 +274,13 @@ bool ControlDiagnosis::Init(
 
 bool ControlDiagnosis::Proc(const LocalView& local_view,
                             const ControlCommand& control_command) {
+  const bool safety_control_active =
+      local_view.safety_control != nullptr &&
+      (local_view.safety_control->emergency_brake_required() ||
+       local_view.safety_control->emergency_steering_required());
   if (local_view.hnp_status == nullptr ||
-      local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+      local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL ||
+      safety_control_active) {
     lateral_error_alarm_active_ = false;
     longitudinal_error_alarm_active_ = false;
     heading_error_alarm_active_ = false;
@@ -273,6 +297,7 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     ehps_steering_output_insufficient_risk_start_ms_ = 0.0;
     vdcu_drive_output_excessive_risk_start_ms_ = 0.0;
     vdcu_drive_output_insufficient_risk_start_ms_ = 0.0;
+    ClearSteeringRequestHistory();
     return true;
   }
 
@@ -310,7 +335,11 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
         debug.has_heading_error()) {
       const double heading_error_deg =
           std::fabs(debug.heading_error()) * 180.0 / M_PI;
+      const bool enable_heading_error_check =
+          pnc::TruckStateProvider::speed() >
+          heading_error_report_min_speed_mps_;
       const bool has_heading_error =
+          enable_heading_error_check &&
           heading_error_deg > heading_error_report_threshold_deg_;
       ReportAlarmOnStateChange(
           has_heading_error, kHeadingErrorAlarmName,
@@ -337,8 +366,8 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
 
   const double now_ms = pnc::Time::NowInMilliSeconds();
 
-  if (local_view.chassis_info == nullptr ||
-      !local_view.chassis_info->has_brake_info() ||
+  if (local_view.localization == nullptr ||
+      !local_view.localization->has_linear_acceleration() ||
       !control_command.has_decelerate()) {
     brake_output_excessive_risk_start_ms_ = 0.0;
     brake_output_insufficient_risk_start_ms_ = 0.0;
@@ -346,8 +375,10 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     brake_output_insufficient_risk_alarm_active_ = false;
   } else {
     const double request_deceleration = control_command.decelerate();
+    // Same source as Foxglove Chassis overlay "a":
+    // localization.local_localize_result.linear_acceleration_in_vehicle.x
     const double actual_deceleration =
-        local_view.chassis_info->brake_info().deceleration_actual();
+        local_view.localization->linear_acceleration().x();
     const double brake_response_error =
         std::fabs(actual_deceleration) - std::fabs(request_deceleration);
     const double vehicle_speed = pnc::TruckStateProvider::speed();
@@ -421,68 +452,96 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     ehps_steering_output_insufficient_risk_start_ms_ = 0.0;
     ehps_steering_output_excessive_risk_alarm_active_ = false;
     ehps_steering_output_insufficient_risk_alarm_active_ = false;
+    ClearSteeringRequestHistory();
   } else {
     const double request_steering_deg = control_command.steering();
-    const double actual_steering_deg =
-        local_view.chassis_info->steer_info().steer_angle_actual();
-    const double ehps_steering_response_error_deg =
-        std::fabs(request_steering_deg) - std::fabs(actual_steering_deg);
-    const bool has_ehps_steering_output_excessive_risk =
-        ehps_steering_response_error_deg >
-        ehps_steering_response_error_threshold_deg_;
-    const bool has_ehps_steering_output_insufficient_risk =
-        ehps_steering_response_error_deg <
-        -ehps_steering_response_error_threshold_deg_;
+    const double filtered_request_steering_deg =
+        UpdateFilteredSteeringRequest(now_ms, request_steering_deg);
+    PushSteeringRequestSample(now_ms, filtered_request_steering_deg);
 
-    if (has_ehps_steering_output_excessive_risk) {
-      if (ehps_steering_output_excessive_risk_start_ms_ <= 0.0) {
-        ehps_steering_output_excessive_risk_start_ms_ = now_ms;
-      }
-    } else {
+    double delayed_request_steering_deg = 0.0;
+    const bool has_delayed_request =
+        LookupDelayedSteeringRequest(now_ms, &delayed_request_steering_deg);
+    if (!has_delayed_request) {
       ehps_steering_output_excessive_risk_start_ms_ = 0.0;
-    }
-
-    if (has_ehps_steering_output_insufficient_risk) {
-      if (ehps_steering_output_insufficient_risk_start_ms_ <= 0.0) {
-        ehps_steering_output_insufficient_risk_start_ms_ = now_ms;
-      }
-    } else {
       ehps_steering_output_insufficient_risk_start_ms_ = 0.0;
+    } else {
+      const double actual_steering_deg =
+          local_view.chassis_info->steer_info().steer_angle_actual() * 57.3;
+      // Compare delayed filtered request with current actual to tolerate EHPS lag.
+      const double ehps_steering_response_error_deg =
+          std::fabs(delayed_request_steering_deg) -
+          std::fabs(actual_steering_deg);
+      const double ehps_steering_response_error_threshold_eff_deg = std::max(
+          {ehps_steering_response_error_threshold_deg_,
+           ehps_steering_response_error_ratio_ *
+               std::fabs(delayed_request_steering_deg),
+           std::fabs(ehps_steering_request_rate_degps_)});
+      const bool has_ehps_steering_output_excessive_risk =
+          ehps_steering_response_error_deg >
+          ehps_steering_response_error_threshold_eff_deg;
+      const bool has_ehps_steering_output_insufficient_risk =
+          ehps_steering_response_error_deg <
+          -ehps_steering_response_error_threshold_eff_deg;
+
+      if (has_ehps_steering_output_excessive_risk) {
+        if (ehps_steering_output_excessive_risk_start_ms_ <= 0.0) {
+          ehps_steering_output_excessive_risk_start_ms_ = now_ms;
+        }
+      } else {
+        ehps_steering_output_excessive_risk_start_ms_ = 0.0;
+      }
+
+      if (has_ehps_steering_output_insufficient_risk) {
+        if (ehps_steering_output_insufficient_risk_start_ms_ <= 0.0) {
+          ehps_steering_output_insufficient_risk_start_ms_ = now_ms;
+        }
+      } else {
+        ehps_steering_output_insufficient_risk_start_ms_ = 0.0;
+      }
+
+      const bool report_ehps_steering_output_excessive_risk =
+          has_ehps_steering_output_excessive_risk &&
+          (now_ms - ehps_steering_output_excessive_risk_start_ms_) >=
+              ehps_steering_response_error_hold_ms_;
+      const bool report_ehps_steering_output_insufficient_risk =
+          has_ehps_steering_output_insufficient_risk &&
+          (now_ms - ehps_steering_output_insufficient_risk_start_ms_) >=
+              ehps_steering_response_error_hold_ms_;
+
+      ReportAlarmOnStateChange(
+          report_ehps_steering_output_excessive_risk,
+          kEhpsSteeringOutputExcessiveRiskAlarmName,
+          BuildEhpsSteeringResponseRiskMessage(
+              "output excessive risk", delayed_request_steering_deg,
+              actual_steering_deg, ehps_steering_response_error_deg,
+              ehps_steering_response_error_threshold_eff_deg,
+              filtered_request_steering_deg,
+              ehps_steering_request_rate_degps_),
+          BuildEhpsSteeringResponseRiskRestoreMessage(
+              "output excessive risk", delayed_request_steering_deg,
+              actual_steering_deg, ehps_steering_response_error_deg,
+              ehps_steering_response_error_threshold_eff_deg,
+              filtered_request_steering_deg,
+              ehps_steering_request_rate_degps_),
+          &ehps_steering_output_excessive_risk_alarm_active_);
+      ReportAlarmOnStateChange(
+          report_ehps_steering_output_insufficient_risk,
+          kEhpsSteeringOutputInsufficientRiskAlarmName,
+          BuildEhpsSteeringResponseRiskMessage(
+              "output insufficient risk", delayed_request_steering_deg,
+              actual_steering_deg, ehps_steering_response_error_deg,
+              ehps_steering_response_error_threshold_eff_deg,
+              filtered_request_steering_deg,
+              ehps_steering_request_rate_degps_),
+          BuildEhpsSteeringResponseRiskRestoreMessage(
+              "output insufficient risk", delayed_request_steering_deg,
+              actual_steering_deg, ehps_steering_response_error_deg,
+              ehps_steering_response_error_threshold_eff_deg,
+              filtered_request_steering_deg,
+              ehps_steering_request_rate_degps_),
+          &ehps_steering_output_insufficient_risk_alarm_active_);
     }
-
-    const bool report_ehps_steering_output_excessive_risk =
-        has_ehps_steering_output_excessive_risk &&
-        (now_ms - ehps_steering_output_excessive_risk_start_ms_) >=
-            ehps_steering_response_error_hold_ms_;
-    const bool report_ehps_steering_output_insufficient_risk =
-        has_ehps_steering_output_insufficient_risk &&
-        (now_ms - ehps_steering_output_insufficient_risk_start_ms_) >=
-            ehps_steering_response_error_hold_ms_;
-
-    ReportAlarmOnStateChange(
-        report_ehps_steering_output_excessive_risk,
-        kEhpsSteeringOutputExcessiveRiskAlarmName,
-        BuildEhpsSteeringResponseRiskMessage(
-            "output excessive risk", request_steering_deg,
-            actual_steering_deg, ehps_steering_response_error_deg,
-            ehps_steering_response_error_threshold_deg_),
-        BuildEhpsSteeringResponseRiskRestoreMessage(
-            "output excessive risk", request_steering_deg,
-            actual_steering_deg, ehps_steering_response_error_deg,
-            ehps_steering_response_error_threshold_deg_),
-        &ehps_steering_output_excessive_risk_alarm_active_);
-    ReportAlarmOnStateChange(
-        report_ehps_steering_output_insufficient_risk,
-        kEhpsSteeringOutputInsufficientRiskAlarmName,
-        BuildEhpsSteeringResponseRiskMessage(
-            "output insufficient risk", request_steering_deg,
-            actual_steering_deg, ehps_steering_response_error_deg,
-            ehps_steering_response_error_threshold_deg_),
-        BuildEhpsSteeringResponseRiskRestoreMessage(
-            "output insufficient risk", request_steering_deg,
-            actual_steering_deg, ehps_steering_response_error_deg,
-            ehps_steering_response_error_threshold_deg_),
-        &ehps_steering_output_insufficient_risk_alarm_active_);
   }
 
   if (local_view.chassis_info == nullptr ||
@@ -498,12 +557,19 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
         local_view.chassis_info->throttle_info().motor_torque_actual();
     const double vdcu_torque_response_error_nm =
         std::fabs(actual_torque_nm) - std::fabs(request_torque_nm);
+    // EBS 制动时扭矩会主动置 0，不参与 VDCU 扭矩响应诊断（与刹车诊断使能阈值共用）
+    const bool enable_vdcu_torque_response_check =
+        !(control_command.has_decelerate() &&
+          control_command.decelerate() <
+              deceleration_request_enable_threshold_mps2_);
     const bool has_vdcu_drive_output_excessive_risk =
+        enable_vdcu_torque_response_check &&
         vdcu_torque_response_error_nm >
-        vdcu_torque_response_error_threshold_nm_;
+            vdcu_torque_response_error_threshold_nm_;
     const bool has_vdcu_drive_output_insufficient_risk =
+        enable_vdcu_torque_response_check &&
         vdcu_torque_response_error_nm <
-        -vdcu_torque_response_error_threshold_nm_;
+            -vdcu_torque_response_error_threshold_nm_;
 
     if (has_vdcu_drive_output_excessive_risk) {
       if (vdcu_drive_output_excessive_risk_start_ms_ <= 0.0) {
@@ -557,6 +623,71 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
   }
 
   return true;
+}
+
+void ControlDiagnosis::PushSteeringRequestSample(double time_ms,
+                                                 double steering_deg) {
+  ehps_steering_request_history_.push_back(
+      SteeringRequestSample{time_ms, steering_deg});
+  const double keep_horizon_ms =
+      std::max(0.0, ehps_steering_response_delay_ms_) + 200.0;
+  while (!ehps_steering_request_history_.empty() &&
+         (time_ms - ehps_steering_request_history_.front().time_ms) >
+             keep_horizon_ms) {
+    ehps_steering_request_history_.pop_front();
+  }
+}
+
+bool ControlDiagnosis::LookupDelayedSteeringRequest(
+    double now_ms, double* delayed_steering_deg) const {
+  if (delayed_steering_deg == nullptr ||
+      ehps_steering_request_history_.empty()) {
+    return false;
+  }
+  const double target_ms = now_ms - ehps_steering_response_delay_ms_;
+  if (ehps_steering_request_history_.front().time_ms > target_ms) {
+    return false;
+  }
+  // Latest sample at or before the delayed timestamp.
+  for (auto it = ehps_steering_request_history_.rbegin();
+       it != ehps_steering_request_history_.rend(); ++it) {
+    if (it->time_ms <= target_ms) {
+      *delayed_steering_deg = it->steering_deg;
+      return true;
+    }
+  }
+  return false;
+}
+
+void ControlDiagnosis::ClearSteeringRequestHistory() {
+  ehps_steering_request_history_.clear();
+  ehps_steering_request_filter_initialized_ = false;
+  ehps_steering_request_filter_time_ms_ = 0.0;
+  ehps_steering_request_filtered_deg_ = 0.0;
+  ehps_steering_request_rate_degps_ = 0.0;
+}
+
+double ControlDiagnosis::UpdateFilteredSteeringRequest(double time_ms,
+                                                       double steering_deg) {
+  if (!ehps_steering_request_filter_initialized_) {
+    ehps_steering_request_filter_initialized_ = true;
+    ehps_steering_request_filter_time_ms_ = time_ms;
+    ehps_steering_request_filtered_deg_ = steering_deg;
+    ehps_steering_request_rate_degps_ = 0.0;
+    return ehps_steering_request_filtered_deg_;
+  }
+
+  const double dt_sec =
+      std::max(1.0e-3, (time_ms - ehps_steering_request_filter_time_ms_) * 1.0e-3);
+  const double previous_filtered_deg = ehps_steering_request_filtered_deg_;
+  const double alpha =
+      std::min(1.0, std::max(0.0, ehps_steering_request_filter_alpha_));
+  ehps_steering_request_filtered_deg_ =
+      alpha * steering_deg + (1.0 - alpha) * previous_filtered_deg;
+  ehps_steering_request_rate_degps_ =
+      (ehps_steering_request_filtered_deg_ - previous_filtered_deg) / dt_sec;
+  ehps_steering_request_filter_time_ms_ = time_ms;
+  return ehps_steering_request_filtered_deg_;
 }
 
 }  // namespace control

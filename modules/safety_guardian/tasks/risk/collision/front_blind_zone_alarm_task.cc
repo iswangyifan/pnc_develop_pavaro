@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "common/logger.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -48,6 +49,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   bool raw_hit = false;
   uint32_t hit_id = 0;
+  const WorldModelObstacle* hit = nullptr;
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
     if (!EvaluateBlindZone(obstacle)) {
@@ -55,6 +57,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     raw_hit = true;
     hit_id = obstacle.id;
+    hit = &obstacle;
     break;
   }
 
@@ -67,9 +70,16 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
-  if (alarm->active && consecutive_hit_frames_ == required_frames) {
-    AINFO << "front blind zone object warning active target_id=" << hit_id
-          << " consecutive_frames=" << consecutive_hit_frames_;
+  if (hit != nullptr) {
+    AINFO << "front blind zone id=" << hit_id
+          << " coll="
+          << classified_alarm::Yn(hit->collision_info.has_collision)
+          << " contact="
+          << classified_alarm::ContactRegionName(
+                 hit->collision_info.contact_region)
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

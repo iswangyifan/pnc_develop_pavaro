@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/ego/ego_frame.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/trailer_kinematics.h"
 
@@ -18,6 +19,126 @@ namespace safety_guardian {
 namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
+
+// Assign each sample the ConvexHull coarse envelope of its time window
+// (tractor and trailer separately). Window length = coarse_window_sec.
+// Sample at time t belongs to window
+//   [floor(t/w)*w, min(horizon, (floor(t/w)+1)*w)].
+void FillSampleCoarseEnvelopes(double coarse_window_sec, double horizon_sec,
+                               std::vector<EgoPredictedTrajectorySample>* samples) {
+  if (samples == nullptr || samples->empty()) {
+    return;
+  }
+  const double window =
+      coarse_window_sec > geom::kEpsilon ? coarse_window_sec : 1.0;
+  const double horizon = std::max(
+      {0.0, horizon_sec, samples->back().relative_time});
+
+  auto window_bounds = [&](double time_sec) {
+    int window_idx = 0;
+    if (window > geom::kEpsilon) {
+      window_idx =
+          static_cast<int>(std::floor((time_sec + 1.0e-12) / window));
+      if (window_idx < 0) {
+        window_idx = 0;
+      }
+    }
+    const double t_begin = static_cast<double>(window_idx) * window;
+    const double t_end = std::min(horizon, t_begin + window);
+    return std::make_pair(t_begin, t_end);
+  };
+
+  std::size_t index = 0;
+  while (index < samples->size()) {
+    const auto bounds = window_bounds((*samples)[index].relative_time);
+    const double t_begin = bounds.first;
+    const double t_end = bounds.second;
+
+    std::size_t end_index = index;
+    while (end_index < samples->size()) {
+      const auto sample_bounds =
+          window_bounds((*samples)[end_index].relative_time);
+      if (std::fabs(sample_bounds.first - t_begin) > geom::kEpsilon ||
+          std::fabs(sample_bounds.second - t_end) > geom::kEpsilon) {
+        break;
+      }
+      ++end_index;
+    }
+    if (end_index <= index) {
+      end_index = index + 1;
+    }
+
+    std::vector<geom::Point2D> tractor_corners;
+    std::vector<geom::Point2D> trailer_corners;
+    tractor_corners.reserve((end_index - index) * 4U);
+    trailer_corners.reserve((end_index - index) * 4U);
+    for (std::size_t i = index; i < end_index; ++i) {
+      const auto& sample = (*samples)[i];
+      tractor_corners.insert(tractor_corners.end(),
+                             sample.tractor_polygon.begin(),
+                             sample.tractor_polygon.end());
+      if (sample.trailer_valid) {
+        trailer_corners.insert(trailer_corners.end(),
+                               sample.trailer_polygon.begin(),
+                               sample.trailer_polygon.end());
+      }
+    }
+    geom::Polygon2D tractor_hull = geom::ConvexHull(std::move(tractor_corners));
+    geom::Polygon2D trailer_hull = geom::ConvexHull(std::move(trailer_corners));
+    const bool valid = tractor_hull.size() >= 3U || trailer_hull.size() >= 3U;
+
+    for (std::size_t i = index; i < end_index; ++i) {
+      auto& sample = (*samples)[i];
+      sample.coarse_envelope_valid = valid;
+      sample.coarse_window_t_begin = t_begin;
+      sample.coarse_window_t_end = t_end;
+      sample.tractor_coarse_envelope = tractor_hull;
+      sample.trailer_coarse_envelope = trailer_hull;
+    }
+    index = end_index;
+  }
+}
+
+void ExpandHorizonBoundsPoint(const geom::Point2D& point,
+                              EgoPredictedHorizonBounds* bounds) {
+  if (bounds == nullptr) {
+    return;
+  }
+  if (!bounds->valid) {
+    bounds->min_x = bounds->max_x = point.x;
+    bounds->min_y = bounds->max_y = point.y;
+    bounds->valid = true;
+    return;
+  }
+  bounds->min_x = std::min(bounds->min_x, point.x);
+  bounds->max_x = std::max(bounds->max_x, point.x);
+  bounds->min_y = std::min(bounds->min_y, point.y);
+  bounds->max_y = std::max(bounds->max_y, point.y);
+}
+
+void ExpandHorizonBoundsPolygon(const geom::Polygon2D& polygon,
+                                EgoPredictedHorizonBounds* bounds) {
+  for (const auto& point : polygon) {
+    ExpandHorizonBoundsPoint(point, bounds);
+  }
+}
+
+void FillHorizonBounds(const std::vector<EgoPredictedTrajectorySample>& samples,
+                       EgoPredictedHorizonBounds* tractor_bounds,
+                       EgoPredictedHorizonBounds* trailer_bounds) {
+  if (tractor_bounds != nullptr) {
+    *tractor_bounds = EgoPredictedHorizonBounds{};
+  }
+  if (trailer_bounds != nullptr) {
+    *trailer_bounds = EgoPredictedHorizonBounds{};
+  }
+  for (const auto& sample : samples) {
+    ExpandHorizonBoundsPolygon(sample.tractor_polygon, tractor_bounds);
+    if (sample.trailer_valid) {
+      ExpandHorizonBoundsPolygon(sample.trailer_polygon, trailer_bounds);
+    }
+  }
+}
 
 double InterpolateAngle(double start, double end, double ratio) {
   return geom::NormalizeAngle(start +
@@ -29,35 +150,29 @@ bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
          geom::IsFinite(point.theta) && geom::IsFinite(point.kappa);
 }
 
-bool TrajectoryLooksVehicleFrame(const EgoModel& ego_model,
-                                 const WorldModelTrajectoryPoint& reference) {
-  if (!ego_model.HasState()) {
-    return true;
-  }
-  const auto& ego = ego_model.State();
-  if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y)) {
-    return true;
-  }
-  const double dist_to_ref =
-      std::hypot(ego.x - reference.x, ego.y - reference.y);
-  const double ref_mag = std::hypot(reference.x, reference.y);
-  const double ego_mag = std::hypot(ego.x, ego.y);
-  return ref_mag < 500.0 && dist_to_ref > std::max(5.0, ego_mag * 0.5) &&
-         dist_to_ref > ref_mag + 5.0;
-}
-
 bool ResolveEgoPositionForPath(const EgoModel& ego_model,
                                const WorldModelTrajectoryPoint& reference,
                                double* ego_x, double* ego_y) {
   if (ego_x == nullptr || ego_y == nullptr) {
     return false;
   }
-  if (TrajectoryLooksVehicleFrame(ego_model, reference)) {
+  if (ego_model.HasPlanningFrameState()) {
+    const auto& ego = ego_model.PlanningFrameState();
+    if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y)) {
+      return false;
+    }
+    *ego_x = ego.x;
+    *ego_y = ego.y;
+    return true;
+  }
+  if (!ego_model.HasState() ||
+      ShouldUseVehicleFrameOrigin(ego_model.State(), true, reference.x,
+                                  reference.y)) {
     *ego_x = 0.0;
     *ego_y = 0.0;
     return true;
   }
-  if (!ego_model.HasState() || !geom::IsFinite(ego_model.State().x) ||
+  if (!geom::IsFinite(ego_model.State().x) ||
       !geom::IsFinite(ego_model.State().y)) {
     return false;
   }
@@ -383,6 +498,10 @@ void BuildEgoPredictedTrajectory(
   const double horizon = std::max(0.0, trajectory_config.max_horizon_sec);
   predicted_trajectory->sample_dt_sec = sample_dt;
   predicted_trajectory->horizon_sec = horizon;
+  predicted_trajectory->coarse_window_sec =
+      trajectory_config.coarse_window_sec > geom::kEpsilon
+          ? trajectory_config.coarse_window_sec
+          : 1.0;
 
   const double tractor_front =
       std::max(0.0, tractor_shape_config.ego_front_offset_m);
@@ -463,7 +582,7 @@ void BuildEgoPredictedTrajectory(
       previous_hitch = hitch;
       has_previous_hitch = true;
     }
-    predicted_trajectory->samples.emplace_back(std::move(sample));
+    predicted_trajectory->trajectory_samples.emplace_back(std::move(sample));
   };
 
   for (double time_sec = 0.0; time_sec < horizon - geom::kEpsilon;
@@ -471,8 +590,14 @@ void BuildEgoPredictedTrajectory(
     append_sample(time_sec);
   }
   append_sample(horizon);
+  FillSampleCoarseEnvelopes(predicted_trajectory->coarse_window_sec,
+                            predicted_trajectory->horizon_sec,
+                            &predicted_trajectory->trajectory_samples);
+  FillHorizonBounds(predicted_trajectory->trajectory_samples,
+                    &predicted_trajectory->horizon_tractor_bounds,
+                    &predicted_trajectory->horizon_trailer_bounds);
   predicted_trajectory->trajectory_valid =
-      !predicted_trajectory->samples.empty();
+      !predicted_trajectory->trajectory_samples.empty();
 }
 
 }  // namespace safety_guardian

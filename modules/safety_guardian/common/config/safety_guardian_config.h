@@ -93,6 +93,8 @@ struct EgoPredictedTrajectoryConfig {
   bool enabled = true;
   double sample_dt_sec = 0.2;
   double max_horizon_sec = 8.0;
+  // Coarse swept envelope window for static collision (e.g. 0-1s, 1-2s, ...).
+  double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
   // Ignore small filtered accelerations when integrating sample path_s.
@@ -184,7 +186,7 @@ struct PredictionObstacleCollisionConfig {
   double warning_ttc_sec = 4.0;
   double imminent_ttc_sec = 2.0;
   double critical_ttc_sec = 1.0;
-  double future_trajectory_horizon_sec = 5.0;
+  double future_trajectory_horizon_sec = 4.0;
   double time_step_sec = 0.1;
   double min_future_trajectory_probability = 0.05;
   double imminent_decelerate_mps2 = -3.0;

@@ -17,6 +17,9 @@ namespace safety_guardian {
 
 struct EgoModel {
   bool HasState() const { return has_state && state.valid; }
+  bool HasPlanningFrameState() const {
+    return has_planning_frame_state && planning_frame_state.valid;
+  }
   bool HasChassis() const { return has_chassis && chassis.valid; }
   bool HasCapabilityLimits() const {
     return has_capability_limits && capability_limits.valid;
@@ -31,6 +34,7 @@ struct EgoModel {
   bool HasTrailerArticulation() const { return has_trailer_articulation; }
 
   const EgoState& State() const { return state; }
+  const EgoState& PlanningFrameState() const { return planning_frame_state; }
   const ChassisState& Chassis() const { return chassis; }
   const EgoCapabilityLimits& CapabilityLimits() const {
     return capability_limits;
@@ -55,6 +59,7 @@ struct EgoModel {
   }
 
   bool has_state = false;
+  bool has_planning_frame_state = false;
   bool has_chassis = false;
   bool has_capability_limits = false;
   // TrailerDetection.angle is body-frame articulation; trailer_heading is world
@@ -64,6 +69,7 @@ struct EgoModel {
   std::vector<ModelIssue> issues;
 
   EgoState state;
+  EgoState planning_frame_state;
   ChassisState chassis;
   EgoCapabilityLimits capability_limits;
   double trailer_heading = 0.0;

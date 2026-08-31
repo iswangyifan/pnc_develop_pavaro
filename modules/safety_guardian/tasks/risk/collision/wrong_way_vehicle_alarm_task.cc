@@ -9,6 +9,23 @@
 
 namespace deepway {
 namespace safety_guardian {
+namespace {
+
+bool InFrontCorridorOrFrontCollision(const WorldModelObstacle& obstacle) {
+  if (obstacle.region.front_driving_area) {
+    return true;
+  }
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::FRONT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::FRONT_RIGHT;
+}
+
+}  // namespace
 
 WrongWayVehicleAlarmTask::WrongWayVehicleAlarmTask(
     const std::shared_ptr<DependencyInjector>& injector)
@@ -24,7 +41,7 @@ bool WrongWayVehicleAlarmTask::EvaluateWrongWay(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const WrongWayVehicleAlarmConfig& config) const {
   if (!classified_alarm::IsVehicle(obstacle) ||
-      !obstacle.region.front_driving_area) {
+      !InFrontCorridorOrFrontCollision(obstacle)) {
     return false;
   }
   if (classified_alarm::ObstacleSpeedMps(obstacle) < config.min_speed_mps) {
@@ -53,9 +70,10 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().State();
+  const EgoState& ego = frame->ego_model().PlanningFrameState();
   bool raw_hit = false;
   uint32_t hit_id = 0;
+  const WorldModelObstacle* hit = nullptr;
   for (const auto& obstacle :
        frame->world_model().QueryProcessedPredictionObstacles()) {
     if (!EvaluateWrongWay(obstacle, ego, config)) {
@@ -63,17 +81,27 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     raw_hit = true;
     hit_id = obstacle.id;
+    hit = &obstacle;
     break;
   }
 
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
-      raw_hit, classified_alarm::RequiredFrames(config.consecutive_frames),
-      &consecutive_hit_frames_);
-  if (alarm->active && consecutive_hit_frames_ ==
-                           classified_alarm::RequiredFrames(
-                               config.consecutive_frames)) {
-    AINFO << "wrong-way vehicle warning active target_id=" << hit_id
-          << " consecutive_frames=" << consecutive_hit_frames_;
+      raw_hit, required_frames, &consecutive_hit_frames_);
+  if (hit != nullptr) {
+    AINFO << "wrong-way id=" << hit_id
+          << " v=" << classified_alarm::ObstacleSpeedMps(*hit)
+          << " hdg_diff="
+          << classified_alarm::HeadingAbsDiffDeg(*hit, ego)
+          << " coll="
+          << classified_alarm::Yn(hit->collision_info.has_collision)
+          << " contact="
+          << classified_alarm::ContactRegionName(
+                 hit->collision_info.contact_region)
+          << " consecutive=" << consecutive_hit_frames_ << "/"
+          << required_frames
+          << " active=" << classified_alarm::Yn(alarm->active);
   }
   return true;
 }

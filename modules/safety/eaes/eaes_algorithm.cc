@@ -288,51 +288,54 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
   const uint8_t num_points =
       static_cast<uint8_t>(std::max(1.0f, ceilf(static_cast<float>(config_.kaes_time_to_collision_eval()) / task_period_s)));
 
-  // ================= 1. 目标实际朝向矩形四个角点在初始主车体坐标系下的坐标 =================
+  // ================= 1. 目标定向矩形角点（几何中心 + 航向，非 AABB） =================
   // 初始时刻，主车参考点位于世界原点(0,0)，航向角为0°
-  // 主车体坐标系：X向前，Y向左（与Box的LongDist/LatDist定义一致）
-  // 使用目标实际朝向矩形（考虑Angle），而非AABB，以获得更精确的碰撞检测
-  float sin_angle = sinf(target.Angle);
-  float cos_angle = cosf(target.Angle);
-  float half_w = 0.5f * target.Width;
-  // 参考点在后轴中心，4个角点：
-  //   RL(后左)=LB, RR(后右)=RB, FL(前左)=LT, FR(前右)=RT
-  float obj_rl0_x = target.PosnX - half_w * sin_angle;
-  float obj_rl0_y = target.PosnY + half_w * cos_angle;
-  float obj_rr0_x = target.PosnX + half_w * sin_angle;
-  float obj_rr0_y = target.PosnY - half_w * cos_angle;
-  float obj_fl0_x = target.PosnX - half_w * sin_angle + target.Length * cos_angle;
-  float obj_fl0_y = target.PosnY + half_w * cos_angle + target.Length * sin_angle;
-  float obj_fr0_x = target.PosnX + half_w * sin_angle + target.Length * cos_angle;
-  float obj_fr0_y = target.PosnY - half_w * cos_angle + target.Length * sin_angle;
+  // 主车体坐标系：X向前，Y向左
+  const float half_l = 0.5f * target.Length;
+  const float half_w = 0.5f * target.Width;
+  const float c = cosf(target.Angle);
+  const float s = sinf(target.Angle);
+  float obj_fl0_x = target.PosnX + half_l * c - half_w * s;
+  float obj_fl0_y = target.PosnY + half_l * s + half_w * c;
+  float obj_fr0_x = target.PosnX + half_l * c + half_w * s;
+  float obj_fr0_y = target.PosnY + half_l * s - half_w * c;
+  float obj_rl0_x = target.PosnX - half_l * c - half_w * s;
+  float obj_rl0_y = target.PosnY - half_l * s + half_w * c;
+  float obj_rr0_x = target.PosnX - half_l * c + half_w * s;
+  float obj_rr0_y = target.PosnY - half_l * s - half_w * c;
 
   for (uint8_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
-    float host_yaw = (fabsf(host_speed_mps) > 0.5f) ? host_yaw_rate * dt : 0.0f;
-
-    // ================= 2. 主车未来世界位姿 =================
-    float host_x, host_y;
-    if (fabsf(host_yaw_rate) > 0.0001f) {
+    const bool use_yaw =
+        (fabsf(host_speed_mps) > 0.5f) && (fabsf(host_yaw_rate) > 0.0001f);
+    float host_yaw = 0.0f;
+    float host_x = host_speed_mps * dt;
+    float host_y = 0.0f;
+    if (use_yaw) {
+      host_yaw = host_yaw_rate * dt;
       host_x = host_speed_mps / host_yaw_rate * sinf(host_yaw);
       host_y = host_speed_mps / host_yaw_rate * (1.0f - cosf(host_yaw));
-    } else {
-      host_x = host_speed_mps * dt;
-      host_y = 0.5f * host_yaw_rate * host_speed_mps * dt * dt;
     }
 
     float cos_yaw = cosf(host_yaw), sin_yaw = sinf(host_yaw);
 
-    // ================= 3. 目标未来世界位移 =================
+    // ================= 3. 目标在 t=0 车体系（当惯性系）沿自身航向外推 =================
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target.MotionState == AES_MotionState::kMoving) {
-      if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-        target_dx = target.VelX_Abs_mps * dt +
-                    0.5f * std::min(target.AccelX_Abs_mps2, -2.5f) * dt * dt;
-      }else{
-        target_dx = target.VelX_Abs_mps * dt +
-                    0.5f * target.AccelX_Abs_mps2 * dt * dt;
+      const float ch = cosf(target.Angle);
+      const float sh = sinf(target.Angle);
+      // const float v_lon =
+      //     target.VelX_Abs_mps * ch + target.VelY_Abs_mps * sh;
+      const float v_lon =
+          target.VelX_Abs_mps * ch + target.VelY_Abs_mps * 0.5f * sh; //目标横向速度按 0.5 倍衰减，避免过度预测
+      float a_lon =
+          target.AccelX_Abs_mps2 * ch + target.AccelY_Abs_mps2 * sh;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5) {
+        a_lon = std::min(a_lon, -2.5f);
       }
-      target_dy = target.VelY_Abs_mps * dt * 0.5f; // 目标横向速度按 0.5 倍衰减，避免过度预测
+      const float ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+      target_dx = ds * ch;
+      target_dy = ds * sh;
     }
 
     // ================= 4. 目标未来四个角点世界坐标 =================

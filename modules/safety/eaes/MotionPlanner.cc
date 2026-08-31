@@ -316,22 +316,20 @@ bool MotionPlanner::CheckCollision(
     bool Target_check, float safety_x, float safety_y) {
   (void)cv_time;
 
-  // ================= 1. 计算目标当前四个角点在世界坐标系下的坐标 =================
-  // 左下角（LeftBottom）：后左
-  float obj_lb0_x = target_info.Box_LeftBottom_LongDist;
-  float obj_lb0_y = -lane_marker.A0 + target_info.Box_LeftBottom_LatDist;
-
-  // 右上角（RightTop）：前右
-  float obj_rt0_x = target_info.Box_RightTop_LongDist;
-  float obj_rt0_y = -lane_marker.A0 + target_info.Box_RightTop_LatDist;
-
-  // 右下角（RightBottom）：后右
-  float obj_rb0_x = obj_lb0_x;  // 纵向与 LB 相同（后沿）
-  float obj_rb0_y = -lane_marker.A0 + target_info.Box_RightTop_LatDist;  // 横向与 RT 相同（右侧）
-
-  // 左上角（LeftTop）：前左
-  float obj_lt0_x = obj_rt0_x;  // 纵向与 RT 相同（前沿）
-  float obj_lt0_y = -lane_marker.A0 + target_info.Box_LeftBottom_LatDist;  // 横向与 LB 相同（左侧）
+  // ================= 1. 目标定向矩形角点（几何中心 + 航向）再转到车道系 =================
+  const float half_l = 0.5f * target_info.Length;
+  const float half_w = 0.5f * target_info.Width;
+  const float c = cosf(target_info.Angle);
+  const float s = sinf(target_info.Angle);
+  const float lane_y0 = -lane_marker.A0;
+  float obj_lt0_x = target_info.PosnX + half_l * c - half_w * s;
+  float obj_lt0_y = lane_y0 + target_info.PosnY + half_l * s + half_w * c;
+  float obj_rt0_x = target_info.PosnX + half_l * c + half_w * s;
+  float obj_rt0_y = lane_y0 + target_info.PosnY + half_l * s - half_w * c;
+  float obj_lb0_x = target_info.PosnX - half_l * c - half_w * s;
+  float obj_lb0_y = lane_y0 + target_info.PosnY - half_l * s + half_w * c;
+  float obj_rb0_x = target_info.PosnX - half_l * c + half_w * s;
+  float obj_rb0_y = lane_y0 + target_info.PosnY - half_l * s - half_w * c;
   ADEBUG << "eAES CheckCollision: obj_lb0=(" << obj_lb0_x << "," << obj_lb0_y
          << ") , obj_rb0=(" << obj_rb0_x << "," << obj_rb0_y
          << ") , obj_lt0=(" << obj_lt0_x << "," << obj_lt0_y
@@ -369,20 +367,23 @@ bool MotionPlanner::CheckCollision(
 
     float cos_h = cosf(host_heading), sin_h = sinf(host_heading);
 
-    // --- 2.2 计算目标未来的世界位移（世界坐标系下） ---
+    // --- 2.2 目标在 t=0 车体系（当惯性系）沿自身航向外推 ---
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target_info.MotionState == AES_MotionState::kMoving) {
-      if (FLAGS_aes_lon_distance_buffer_for_test >= 5 && Target_check){
-        target_dx = target_info.VelX_Abs_mps * dt +
-                    0.5f * std::min(target_info.AccelX_Abs_mps2, -2.5f) * dt * dt;
-      }else{
-        target_dx = target_info.VelX_Abs_mps * dt +
-                    0.5f * target_info.AccelX_Abs_mps2 * dt * dt;
+      const float ch = cosf(target_info.Angle);
+      const float sh = sinf(target_info.Angle);
+      // const float v_lon =
+      //     target_info.VelX_Abs_mps * ch + target_info.VelY_Abs_mps * sh;
+      const float v_lon =
+          target_info.VelX_Abs_mps * ch + target_info.VelY_Abs_mps * 0.5f * sh; //目标横向速度按 0.5 倍衰减，避免过度预测
+      float a_lon =
+          target_info.AccelX_Abs_mps2 * ch + target_info.AccelY_Abs_mps2 * sh;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5 && Target_check) {
+        a_lon = std::min(a_lon, -2.5f);
       }
-      // target_dy = target_info.VelY_Abs_mps * dt +
-      //             0.5f * target_info.AccelY_Abs_mps2 * dt * dt;
-      // target_dy = target_info.VelY_Abs_mps * dt;
-      target_dy = target_info.VelY_Abs_mps * dt * 0.5f; // 目标横向速度按 0.5 倍衰减，避免过度预测
+      const float ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+      target_dx = ds * ch;
+      target_dy = ds * sh;
     }
 
     // --- 2.3 目标角点未来世界坐标 = 初始世界坐标 + 未来位移 ---
@@ -427,9 +428,11 @@ bool MotionPlanner::CheckCollision(
     float y_min = y_min_raw - safety_y;
     float y_max = y_max_raw + safety_y;
 
-    // x方向统一向外扩展（目标在前方或后方都适用）
-    float x_min_raw = std::min(target_lb_x_body, target_rt_x_body);
-    float x_max_raw = std::max(target_lb_x_body, target_rt_x_body);
+    // x方向用四个角点取包络再外扩
+    float x_min_raw = std::min({target_lb_x_body, target_rb_x_body,
+                                target_lt_x_body, target_rt_x_body});
+    float x_max_raw = std::max({target_lb_x_body, target_rb_x_body,
+                                target_lt_x_body, target_rt_x_body});
     float x_min = x_min_raw - safety_x;
     float x_max = x_max_raw + safety_x;
 
