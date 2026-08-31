@@ -2107,9 +2107,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                                     double lat_err, double velocity) -> double {
     if (velocity < 0.0) velocity = 0.0;
     if (velocity > 60.0 / 3.6) {
-      return 5.0;
-    } else if (velocity > 40.0 / 3.6) {
       return 10.0;
+    } else if (velocity > 40.0 / 3.6) {
+      return 20.0;
     } else if (velocity > 25.0 / 3.6) {
       return 25.0;
     } else {
@@ -2174,7 +2174,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
   ADEBUG << "is_extreme_situations: " << is_extreme_situations;
 
-    // dead control
+  // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
   if (fabs(control_cmd[0]) <= dead_threshold) {
     control_cmd[0] = 0.0;
