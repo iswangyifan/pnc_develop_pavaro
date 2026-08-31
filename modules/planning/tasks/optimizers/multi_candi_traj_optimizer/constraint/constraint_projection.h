@@ -112,6 +112,12 @@ class ConstraintProjection {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
+  // 参考轨迹陷进 polys 最深的那一步，没有则 -1。累计侵入步数不足 min_steps 时
+  // 同样返回 -1：短暂的擦碰横向躲不掉。i=0 是固定初始状态，不参与判定。
+  int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
+                        const std::vector<State>& X_ref, const int min_steps,
+                        double* const worst_penetration) const;
+
   // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
       Frame* const frame, const pnc::Vec2d& xy_point) const;

@@ -321,35 +321,54 @@ bool ConstraintProjection::CollectObstacles(
                           &obstacles_);
 }
 
+int ConstraintProjection::WorstConflictStep(
+    const std::vector<ConvexCollisionPoly>& polys,
+    const std::vector<State>& X_ref, const int min_steps,
+    double* const worst_penetration) const {
+  int worst_idx = -1;
+  int count = 0;
+  double worst = kConflictDeadBand;
+  // 从 i=1 起：i=0 是固定初始状态，绕哪边都改不了它。MaxPenetration 和
+  // AppendObstacleHalfPlanes 已经是这个口径。
+  for (int i = 1; i <= horizon_; ++i) {
+    const double penetration = -SignedDistance(polys[i], X_ref[i].head<2>());
+    if (penetration <= kConflictDeadBand) {
+      continue;
+    }
+    ++count;
+    if (penetration > worst) {
+      worst = penetration;
+      worst_idx = i;
+    }
+  }
+  if (worst_idx < 0 || count < min_steps) {
+    return -1;
+  }
+  *worst_penetration = worst;
+  return worst_idx;
+}
+
 ConstraintProjection::PassDecision
 ConstraintProjection::DetermineObstaclePassDirection(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const ConstraintObstacle& obs, const std::vector<State>& X_ref,
     const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const {
-  // 只量车身多边形的实际重叠
-  int worst_idx = -1;
+  // 只量车身多边形的实际重叠。车身撞上一步都不能忍，不设时长门槛。
   double worst_penetration = kConflictDeadBand;
-  for (int i = 0; i <= horizon_; ++i) {
-    const double penetration =
-        -SignedDistance(obs.geo_polys[i], X_ref[i].head<2>());
-    if (penetration > worst_penetration) {
-      worst_penetration = penetration;
-      worst_idx = i;
-    }
-  }
+  int worst_idx = WorstConflictStep(obs.geo_polys, X_ref, /*min_steps=*/0,
+                                    &worst_penetration);
+
   // 车身撞不上，再看横向余量够不够：够就完全不管，不够只做贴让。
   const bool body_conflict = worst_idx >= 0;
   if (!body_conflict) {
+    const double lat_margin =
+        SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
+    const int min_steps = static_cast<int>(
+        std::ceil(2.0 * std::sqrt(lat_margin / kLatAccelLimit) / dt_));
     double crowding = kConflictDeadBand;
-    for (int i = 0; i <= horizon_; ++i) {
-      const double d =
-          -SignedDistance(obs.collision_polys[i], X_ref[i].head<2>());
-      if (d > crowding) {
-        crowding = d;
-        worst_idx = i;
-      }
-    }
+    worst_idx =
+        WorstConflictStep(obs.collision_polys, X_ref, min_steps, &crowding);
     if (worst_idx < 0) {
       return PassDecision::kNoConflict;
     }
