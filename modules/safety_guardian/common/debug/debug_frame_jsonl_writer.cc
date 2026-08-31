@@ -1,0 +1,1741 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "common/debug/debug_frame_jsonl_writer.h"
+
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+std::string JsonEscape(const std::string& text) {
+  std::ostringstream stream;
+  for (const char ch : text) {
+    switch (ch) {
+      case '"':
+        stream << "\\\"";
+        break;
+      case '\\':
+        stream << "\\\\";
+        break;
+      case '\b':
+        stream << "\\b";
+        break;
+      case '\f':
+        stream << "\\f";
+        break;
+      case '\n':
+        stream << "\\n";
+        break;
+      case '\r':
+        stream << "\\r";
+        break;
+      case '\t':
+        stream << "\\t";
+        break;
+      default:
+        stream << ch;
+        break;
+    }
+  }
+  return stream.str();
+}
+
+void WriteNumber(double value, std::ostream* output) {
+  if (output == nullptr) {
+    return;
+  }
+  if (std::isfinite(value)) {
+    *output << value;
+  } else {
+    *output << "null";
+  }
+}
+
+void WriteStringList(const std::vector<std::string>& values,
+                     std::ostream* output);
+
+
+void WriteStringList(const std::vector<std::string>& values,
+                     std::ostream* output);
+
+void WritePoint(const DebugPoint2D& point, std::ostream* output) {
+  *output << "{\"x\":";
+  WriteNumber(point.x, output);
+  *output << ",\"y\":";
+  WriteNumber(point.y, output);
+  *output << "}";
+}
+
+void WritePointList(const std::vector<DebugPoint2D>& points,
+                    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    WritePoint(points[i], output);
+  }
+  *output << "]";
+}
+
+void WritePlanningTrajectory(
+    const std::vector<DebugTrajectoryPoint>& trajectory,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < trajectory.size(); ++i) {
+    const auto& point = trajectory[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"x\":";
+    WriteNumber(point.x, output);
+    *output << ",\"y\":";
+    WriteNumber(point.y, output);
+    *output << ",\"theta\":";
+    WriteNumber(point.theta, output);
+    *output << ",\"s\":";
+    WriteNumber(point.s, output);
+    *output << ",\"v\":";
+    WriteNumber(point.v, output);
+    *output << ",\"relative_time\":";
+    WriteNumber(point.relative_time, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteCollisionInfo(const DebugCollisionInfo& collision,
+                        std::ostream* output) {
+  *output << "{\"evaluated\":" << (collision.evaluated ? "true" : "false")
+          << ",\"has_collision\":"
+          << (collision.has_collision ? "true" : "false")
+          << ",\"contact_region\":\"" << JsonEscape(collision.contact_region)
+          << "\",\"ttc_sec\":";
+  WriteNumber(collision.ttc_sec, output);
+  *output << ",\"collision_x\":";
+  WriteNumber(collision.collision_x, output);
+  *output << ",\"collision_y\":";
+  WriteNumber(collision.collision_y, output);
+  *output << ",\"path_s\":";
+  WriteNumber(collision.path_s, output);
+  *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
+          << "\"}";
+}
+
+void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
+                    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < obstacles.size(); ++i) {
+    const auto& obstacle = obstacles[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"id\":" << obstacle.id << ",\"x\":";
+    WriteNumber(obstacle.x, output);
+    *output << ",\"y\":";
+    WriteNumber(obstacle.y, output);
+    *output << ",\"heading\":";
+    WriteNumber(obstacle.heading, output);
+    *output << ",\"vx\":";
+    WriteNumber(obstacle.vx, output);
+    *output << ",\"vy\":";
+    WriteNumber(obstacle.vy, output);
+    *output << ",\"length\":";
+    WriteNumber(obstacle.length, output);
+    *output << ",\"width\":";
+    WriteNumber(obstacle.width, output);
+    *output << ",\"type\":" << static_cast<uint32_t>(obstacle.type)
+          << ",\"sub_type\":"
+          << static_cast<uint32_t>(obstacle.sub_type)
+            << ",\"is_static\":"
+            << (obstacle.is_static ? "true" : "false")
+            << ",\"classification\":\""
+            << JsonEscape(obstacle.classification)
+            << "\",\"classification_reason\":\""
+            << JsonEscape(obstacle.classification_reason)
+            << "\",\"used_by_freespace\":"
+            << (obstacle.used_by_freespace ? "true" : "false")
+            << ",\"used_by_lateral_escape\":"
+            << (obstacle.used_by_lateral_escape ? "true" : "false")
+            << ",\"tracking_time\":";
+    WriteNumber(obstacle.tracking_time, output);
+    *output << ",\"fusion_state\":" << obstacle.fusion_state;
+    *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
+    *output << ",\"polygon\":";
+    WritePointList(obstacle.polygon, output);
+    *output << ",\"prediction_trajectories\":[";
+    for (std::size_t trajectory_index = 0;
+         trajectory_index < obstacle.prediction_trajectories.size();
+         ++trajectory_index) {
+      const auto& trajectory =
+          obstacle.prediction_trajectories[trajectory_index];
+      if (trajectory_index > 0) {
+        *output << ",";
+      }
+      *output << "{\"maneuver_type\":" << trajectory.maneuver_type
+              << ",\"probability\":";
+      WriteNumber(trajectory.probability, output);
+      *output << ",\"points\":[";
+      for (std::size_t point_index = 0; point_index < trajectory.points.size();
+           ++point_index) {
+        const auto& point = trajectory.points[point_index];
+        if (point_index > 0) {
+          *output << ",";
+        }
+        *output << "{\"x\":";
+        WriteNumber(point.x, output);
+        *output << ",\"y\":";
+        WriteNumber(point.y, output);
+        *output << ",\"theta\":";
+        WriteNumber(point.theta, output);
+        *output << ",\"v\":";
+        WriteNumber(point.v, output);
+        *output << ",\"relative_time\":";
+        WriteNumber(point.relative_time, output);
+        *output << "}";
+      }
+      *output << "]}";
+    }
+    *output << "]";
+    *output << ",\"collision_info\":";
+    WriteCollisionInfo(obstacle.collision_info, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
+                      std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < polygons.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"id\":" << polygons[i].id
+            << ",\"has_id\":" << (polygons[i].has_id ? "true" : "false")
+            << ",\"vx\":";
+    WriteNumber(polygons[i].vx, output);
+    *output << ",\"vy\":";
+    WriteNumber(polygons[i].vy, output);
+    *output << ",\"has_velocity\":"
+            << (polygons[i].has_velocity ? "true" : "false")
+            << ",\"is_static\":"
+            << (polygons[i].is_static ? "true" : "false")
+            << ",\"type\":" << polygons[i].type
+            << ",\"sub_type\":" << polygons[i].sub_type
+            << ",\"tracking_time\":";
+    WriteNumber(polygons[i].tracking_time, output);
+    *output << ",\"platoon_veh_order\":"
+            << polygons[i].platoon_veh_order
+            << ",\"source\":\"" << JsonEscape(polygons[i].source)
+            << "\",\"points\":";
+    WritePointList(polygons[i].points, output);
+    *output << ",\"collision_info\":";
+    WriteCollisionInfo(polygons[i].collision_info, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteSweptPolygons(const std::vector<DebugSweptPolygon>& polygons,
+                        std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < polygons.size(); ++i) {
+    const auto& polygon = polygons[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"source\":\"" << JsonEscape(polygon.source)
+            << "\",\"label\":\"" << JsonEscape(polygon.label)
+            << "\",\"path_s_begin\":";
+    WriteNumber(polygon.path_s_begin, output);
+    *output << ",\"path_s_end\":";
+    WriteNumber(polygon.path_s_end, output);
+    *output << ",\"points\":";
+    WritePointList(polygon.points, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteEgoRegionMap(const DebugEgoRegionMap& region_map,
+                       std::ostream* output) {
+  *output << "{\"valid\":" << (region_map.valid ? "true" : "false")
+          << ",\"invalid_reason\":\"" << JsonEscape(region_map.invalid_reason)
+          << "\",\"has_trailer\":"
+          << (region_map.has_trailer ? "true" : "false")
+          << ",\"articulation_angle_rad\":";
+  WriteNumber(region_map.articulation_angle_rad, output);
+  *output << ",\"articulation_angle_valid\":"
+          << (region_map.articulation_angle_valid ? "true" : "false")
+          << ",\"polygons\":[";
+  for (std::size_t i = 0; i < region_map.polygons.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"name\":\"" << JsonEscape(region_map.polygons[i].name)
+            << "\",\"points\":";
+    WritePointList(region_map.polygons[i].points, output);
+    *output << "}";
+  }
+  *output << "]}";
+}
+
+void WriteLaneLines(const std::vector<DebugLaneLine>& lane_lines,
+                    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < lane_lines.size(); ++i) {
+    const auto& lane_line = lane_lines[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"id\":\"" << JsonEscape(lane_line.id)
+            << "\",\"type\":\"" << JsonEscape(lane_line.type)
+            << "\",\"source\":\"" << JsonEscape(lane_line.source)
+            << "\",\"points\":";
+    WritePointList(lane_line.points, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteLateralEscapeSide(const DebugLateralEscapeSide& side,
+                            std::ostream* output) {
+  *output << "{\"candidate_id\":\"" << JsonEscape(side.candidate_id)
+          << "\",\"direction\":\"" << JsonEscape(side.direction)
+          << "\",\"selected\":" << (side.selected ? "true" : "false")
+          << ",\"evaluated\":" << (side.evaluated ? "true" : "false")
+          << ",\"drivable\":" << (side.drivable ? "true" : "false")
+          << ",\"valid\":" << (side.valid ? "true" : "false")
+          << ",\"dynamics_valid\":"
+          << (side.dynamics_valid ? "true" : "false")
+          << ",\"trailer_trajectory_valid\":"
+          << (side.trailer_trajectory_valid ? "true" : "false")
+          << ",\"lateral_shift_m\":";
+  WriteNumber(side.lateral_shift_m, output);
+  *output
+          << ",\"obstacle_clearance_m\":";
+  WriteNumber(side.obstacle_clearance_m, output);
+  *output << ",\"restricted_line_clearance_m\":";
+  WriteNumber(side.restricted_line_clearance_m, output);
+  *output << ",\"max_abs_curvature\":";
+  WriteNumber(side.max_abs_curvature, output);
+  *output << ",\"max_lateral_acceleration_mps2\":";
+  WriteNumber(side.max_lateral_acceleration_mps2, output);
+  *output << ",\"max_abs_steering_feedforward_deg\":";
+  WriteNumber(side.max_abs_steering_feedforward_deg, output);
+  *output << ",\"max_abs_steering_rate_degps\":";
+  WriteNumber(side.max_abs_steering_rate_degps, output);
+  *output << ",\"max_abs_articulation_angle_deg\":";
+  WriteNumber(side.max_abs_articulation_angle_deg, output);
+  *output << ",\"max_abs_articulation_rate_degps\":";
+  WriteNumber(side.max_abs_articulation_rate_degps, output);
+  *output << ",\"trailer_obstacle_clearance_m\":";
+  WriteNumber(side.trailer_obstacle_clearance_m, output);
+  *output << ",\"trailer_restricted_line_clearance_m\":";
+  WriteNumber(side.trailer_restricted_line_clearance_m, output);
+  *output << ",\"evaluation_count\":" << side.evaluation_count
+          << ",\"swept_polygon_count\":" << side.swept_polygon_count
+          << ",\"lane_segment_count\":" << side.lane_segment_count
+          << ",\"lane_precise_distance_count\":"
+          << side.lane_precise_distance_count
+          << ",\"obstacle_precise_distance_count\":"
+          << side.obstacle_precise_distance_count
+          << ",\"swept_polygon_build_ms\":";
+  WriteNumber(side.swept_polygon_build_ms, output);
+  *output << ",\"lane_check_ms\":";
+  WriteNumber(side.lane_check_ms, output);
+  *output << ",\"obstacle_clearance_ms\":";
+  WriteNumber(side.obstacle_clearance_ms, output);
+  *output << ",\"avoidance_path_build_ms\":";
+  WriteNumber(side.avoidance_path_build_ms, output);
+  *output << ",\"blocked_reason\":\""
+          << JsonEscape(side.blocked_reason) << "\",\"avoidance_path\":";
+  WritePlanningTrajectory(side.avoidance_path, output);
+  *output << "}";
+}
+
+void WriteLateralEscapeCandidates(
+    const std::vector<DebugLateralEscapeSide>& candidates,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    WriteLateralEscapeSide(candidates[i], output);
+  }
+  *output << "]";
+}
+
+void WriteOccCollisionDebug(const OccCollisionDebug& debug,
+                            std::ostream* output) {
+  *output << "{\"evaluated\":" << (debug.evaluated ? "true" : "false")
+          << ",\"raw_occ_polygon_count\":"
+          << debug.raw_occ_polygon_count
+          << ",\"valid_occ_polygon_count\":"
+          << debug.valid_occ_polygon_count
+          << ",\"dynamic_occ_polygon_count\":"
+          << debug.dynamic_occ_polygon_count
+          << ",\"trajectory_point_count\":"
+          << debug.trajectory_point_count
+          << ",\"checked_segment_count\":"
+          << debug.checked_segment_count
+          << ",\"checked_pair_count\":" << debug.checked_pair_count
+          << ",\"buffered_precise_distance_count\":"
+          << debug.buffered_precise_distance_count
+          << ",\"body_precise_distance_count\":"
+          << debug.body_precise_distance_count
+          << ",\"stop_corridor_segment_check_count\":"
+          << debug.stop_corridor_segment_check_count
+          << ",\"stop_corridor_precise_distance_count\":"
+          << debug.stop_corridor_precise_distance_count
+          << ",\"candidate_update_count\":"
+          << debug.candidate_update_count
+          << ",\"build_occ_polygons_ms\":";
+  WriteNumber(debug.build_occ_polygons_ms, output);
+  *output << ",\"collect_trajectory_ms\":";
+  WriteNumber(debug.collect_trajectory_ms, output);
+  *output << ",\"swept_polygon_build_ms\":";
+  WriteNumber(debug.swept_polygon_build_ms, output);
+  *output << ",\"occ_projection_ms\":";
+  WriteNumber(debug.occ_projection_ms, output);
+  *output << ",\"buffered_distance_ms\":";
+  WriteNumber(debug.buffered_distance_ms, output);
+  *output << ",\"body_distance_ms\":";
+  WriteNumber(debug.body_distance_ms, output);
+  *output << ",\"stop_corridor_distance_ms\":";
+  WriteNumber(debug.stop_corridor_distance_ms, output);
+  *output << "}";
+}
+
+void WriteLateralEscape(const DebugLateralEscape& lateral_escape,
+                        std::ostream* output) {
+  *output << "{\"enabled\":" << (lateral_escape.enabled ? "true" : "false")
+          << ",\"evaluated\":"
+          << (lateral_escape.evaluated ? "true" : "false")
+          << ",\"selected_direction\":\""
+          << JsonEscape(lateral_escape.selected_direction)
+          << "\",\"selected_candidate_id\":\""
+          << JsonEscape(lateral_escape.selected_candidate_id)
+          << "\",\"trajectory_point_count\":"
+          << lateral_escape.trajectory_point_count
+          << ",\"search_trajectory_point_count\":"
+          << lateral_escape.search_trajectory_point_count
+          << ",\"obstacle_polygon_count\":"
+          << lateral_escape.obstacle_polygon_count
+          << ",\"filtered_obstacle_polygon_count\":"
+          << lateral_escape.filtered_obstacle_polygon_count
+          << ",\"lane_line_count\":" << lateral_escape.lane_line_count
+          << ",\"collect_trajectory_ms\":";
+  WriteNumber(lateral_escape.collect_trajectory_ms, output);
+  *output << ",\"build_search_trajectory_ms\":";
+  WriteNumber(lateral_escape.build_search_trajectory_ms, output);
+  *output << ",\"collect_obstacles_ms\":";
+  WriteNumber(lateral_escape.collect_obstacles_ms, output);
+  *output << ",\"filter_obstacles_ms\":";
+  WriteNumber(lateral_escape.filter_obstacles_ms, output);
+  *output << ",\"left_search_ms\":";
+  WriteNumber(lateral_escape.left_search_ms, output);
+  *output << ",\"right_search_ms\":";
+  WriteNumber(lateral_escape.right_search_ms, output);
+  *output << ",\"left\":";
+  WriteLateralEscapeSide(lateral_escape.left, output);
+  *output << ",\"right\":";
+  WriteLateralEscapeSide(lateral_escape.right, output);
+  *output << ",\"candidates\":";
+  WriteLateralEscapeCandidates(lateral_escape.candidates, output);
+  *output << "}";
+}
+
+void WritePlatoonObjects(const std::vector<DebugPlatoonObject>& objects,
+                         std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < objects.size(); ++i) {
+    const auto& object = objects[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"id\":\"" << JsonEscape(object.id)
+            << "\",\"role\":\"" << JsonEscape(object.role)
+            << "\",\"source\":\"" << JsonEscape(object.source)
+            << "\",\"valid\":" << (object.valid ? "true" : "false")
+            << ",\"x\":";
+    WriteNumber(object.x, output);
+    *output << ",\"y\":";
+    WriteNumber(object.y, output);
+    *output << ",\"heading\":";
+    WriteNumber(object.heading, output);
+    *output << ",\"speed_mps\":";
+    WriteNumber(object.speed_mps, output);
+    *output << ",\"polygon\":";
+    WritePointList(object.polygon, output);
+    *output << ",\"tractor_polygon\":";
+    WritePointList(object.tractor_polygon, output);
+    *output << ",\"hitch_point\":";
+    if (object.hitch_point_valid) {
+      WritePoint(object.hitch_point, output);
+    } else {
+      *output << "null";
+    }
+    *output << ",\"trailer_valid\":"
+            << (object.trailer_valid ? "true" : "false");
+    *output << ",\"trailer_heading\":";
+    if (object.trailer_valid) {
+      WriteNumber(object.trailer_heading, output);
+    } else {
+      *output << "null";
+    }
+    *output << ",\"trailer_polygon\":";
+    WritePointList(object.trailer_polygon, output);
+    *output << ",\"prediction_trajectories\":[";
+    for (std::size_t trajectory_index = 0;
+         trajectory_index < object.prediction_trajectories.size();
+         ++trajectory_index) {
+      const auto& trajectory =
+          object.prediction_trajectories[trajectory_index];
+      if (trajectory_index > 0) {
+        *output << ",";
+      }
+      *output << "{\"maneuver_type\":" << trajectory.maneuver_type
+              << ",\"probability\":";
+      WriteNumber(trajectory.probability, output);
+      *output << ",\"points\":[";
+      for (std::size_t point_index = 0; point_index < trajectory.points.size();
+           ++point_index) {
+        const auto& point = trajectory.points[point_index];
+        if (point_index > 0) {
+          *output << ",";
+        }
+        *output << "{\"x\":";
+        WriteNumber(point.x, output);
+        *output << ",\"y\":";
+        WriteNumber(point.y, output);
+        *output << ",\"theta\":";
+        WriteNumber(point.theta, output);
+        *output << ",\"v\":";
+        WriteNumber(point.v, output);
+        *output << ",\"relative_time\":";
+        WriteNumber(point.relative_time, output);
+        *output << "}";
+      }
+      *output << "]}";
+    }
+    *output << "]";
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteRiskTriggers(const std::vector<DebugRiskTrigger>& triggers,
+                       std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < triggers.size(); ++i) {
+    const auto& trigger = triggers[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"source\":\"" << JsonEscape(trigger.source)
+            << "\",\"severity\":\"" << JsonEscape(trigger.severity)
+            << "\",\"target_id\":\"" << JsonEscape(trigger.target_id)
+            << "\",\"label\":\"" << JsonEscape(trigger.label)
+            << "\",\"x\":";
+    WriteNumber(trigger.x, output);
+    *output << ",\"y\":";
+    WriteNumber(trigger.y, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteCollisionEvents(const std::vector<CollisionEventDebug>& events,
+                          std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < events.size(); ++i) {
+    const auto& event = events[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"valid\":" << (event.valid ? "true" : "false")
+            << ",\"source\":\"" << RiskSourceToString(event.source)
+            << "\",\"severity\":\"" << RiskSeverityToString(event.severity)
+            << "\",\"target_id\":\"" << JsonEscape(event.target_id)
+            << "\",\"time_sec\":";
+    WriteNumber(event.time_sec, output);
+    *output << ",\"absolute_time_sec\":";
+    WriteNumber(event.absolute_time_sec, output);
+    *output << ",\"contact_valid\":"
+            << (event.contact_valid ? "true" : "false");
+    *output << ",\"contact_x\":";
+    WriteNumber(event.contact_x, output);
+    *output << ",\"contact_y\":";
+    WriteNumber(event.contact_y, output);
+    *output << ",\"contact_region\":\""
+            << JsonEscape(event.contact_region) << "\"";
+    *output << ",\"contact_body\":\""
+            << JsonEscape(event.contact_body) << "\"";
+    *output << ",\"articulation_angle_rad\":";
+    WriteNumber(event.articulation_angle_rad, output);
+    *output << ",\"ego_x\":";
+    WriteNumber(event.ego_x, output);
+    *output << ",\"ego_y\":";
+    WriteNumber(event.ego_y, output);
+    *output << ",\"ego_heading\":";
+    WriteNumber(event.ego_heading, output);
+    *output << ",\"ego_s\":";
+    WriteNumber(event.ego_s, output);
+    *output << ",\"path_s_begin\":";
+    WriteNumber(event.path_s_begin, output);
+    *output << ",\"path_s_end\":";
+    WriteNumber(event.path_s_end, output);
+    *output << ",\"obstacle_x\":";
+    WriteNumber(event.obstacle_x, output);
+    *output << ",\"obstacle_y\":";
+    WriteNumber(event.obstacle_y, output);
+    *output << ",\"obstacle_heading\":";
+    WriteNumber(event.obstacle_heading, output);
+    *output << ",\"risk_distance_m\":";
+    WriteNumber(event.risk_distance_m, output);
+    *output << ",\"overlap\":" << (event.overlap ? "true" : "false");
+    *output << ",\"trigger_type\":\"" << JsonEscape(event.trigger_type)
+            << "\"";
+    *output << ",\"contour_distance_m\":";
+    WriteNumber(event.contour_distance_m, output);
+    *output << ",\"buffered_contour_distance_m\":";
+    WriteNumber(event.buffered_contour_distance_m, output);
+    *output << ",\"stop_corridor_distance_m\":";
+    WriteNumber(event.stop_corridor_distance_m, output);
+    *output << ",\"probability\":";
+    WriteNumber(event.probability, output);
+    *output << ",\"maneuver_type\":" << event.maneuver_type
+            << ",\"reason\":\"" << JsonEscape(event.reason) << "\"}";
+  }
+  *output << "]";
+}
+
+void WriteStringList(const std::vector<std::string>& values,
+                     std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "\"" << JsonEscape(values[i]) << "\"";
+  }
+  *output << "]";
+}
+
+void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
+                        std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < evidences.size(); ++i) {
+    const auto& evidence = evidences[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"evidence_id\":\""
+            << JsonEscape(evidence.evidence_id)
+            << "\",\"evidence_key\":\""
+            << JsonEscape(evidence.evidence_key)
+            << "\",\"source\":\"" << RiskSourceToString(evidence.source)
+            << "\",\"severity\":\""
+            << RiskSeverityToString(evidence.severity)
+            << "\",\"direction\":\""
+            << RiskDirectionToString(evidence.direction)
+            << "\",\"target_id\":\"" << JsonEscape(evidence.target_id)
+            << "\",\"ttc_sec\":";
+    WriteNumber(evidence.ttc_sec, output);
+    *output << ",\"center_distance_m\":";
+    WriteNumber(evidence.center_distance_m, output);
+    *output << ",\"contour_distance_m\":";
+    WriteNumber(evidence.contour_distance_m, output);
+    *output << ",\"buffered_contour_distance_m\":";
+    WriteNumber(evidence.buffered_contour_distance_m, output);
+    *output << ",\"stop_corridor_distance_m\":";
+    WriteNumber(evidence.stop_corridor_distance_m, output);
+    *output << ",\"longitudinal_distance_m\":";
+    WriteNumber(evidence.longitudinal_distance_m, output);
+    *output << ",\"lateral_distance_m\":";
+    WriteNumber(evidence.lateral_distance_m, output);
+    *output << ",\"time_to_overlap_sec\":";
+    WriteNumber(evidence.time_to_overlap_sec, output);
+    *output << ",\"time_to_min_distance_sec\":";
+    WriteNumber(evidence.time_to_min_distance_sec, output);
+    *output << ",\"stop_margin_m\":";
+    WriteNumber(evidence.stop_margin_m, output);
+    *output << ",\"confidence\":";
+    WriteNumber(evidence.confidence, output);
+    *output << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
+  }
+  *output << "]";
+}
+
+void WritePlatoonStatus(const DebugPlatoonStatus& platoon,
+                        std::ostream* output) {
+  *output << "{\"function_mode\":\"" << JsonEscape(platoon.function_mode)
+          << "\",\"scenario\":\"" << JsonEscape(platoon.scenario)
+          << "\",\"stage\":\"" << JsonEscape(platoon.stage)
+          << "\",\"role\":\"" << JsonEscape(platoon.role)
+          << "\",\"platoon_state\":\""
+          << JsonEscape(platoon.platoon_state)
+          << "\",\"target_vehicle_id\":\""
+          << JsonEscape(platoon.target_vehicle_id)
+          << "\",\"lead_vehicle_id\":\""
+          << JsonEscape(platoon.lead_vehicle_id)
+          << "\",\"target_speed_mps\":";
+  WriteNumber(platoon.target_speed_mps, output);
+  *output << ",\"lead_speed_mps\":";
+  WriteNumber(platoon.lead_speed_mps, output);
+  *output << ",\"relative_speed_mps\":";
+  WriteNumber(platoon.relative_speed_mps, output);
+  *output << ",\"thw_sec\":";
+  WriteNumber(platoon.thw_sec, output);
+  *output << ",\"target_thw_sec\":";
+  WriteNumber(platoon.target_thw_sec, output);
+  *output << ",\"inter_distance_m\":";
+  WriteNumber(platoon.inter_distance_m, output);
+  *output << ",\"target_inter_distance_m\":";
+  WriteNumber(platoon.target_inter_distance_m, output);
+  *output << ",\"ttc_sec\":";
+  WriteNumber(platoon.ttc_sec, output);
+  *output << "}";
+}
+
+void WritePlanningStatus(const DebugPlanningStatus& planning,
+                         std::ostream* output) {
+  *output << "{\"mode\":\"" << JsonEscape(planning.mode)
+          << "\",\"scenario\":\"" << JsonEscape(planning.scenario)
+          << "\",\"stage\":\"" << JsonEscape(planning.stage)
+          << "\",\"trajectory_type\":\""
+          << JsonEscape(planning.trajectory_type)
+          << "\",\"target_lane_id\":\""
+          << JsonEscape(planning.target_lane_id)
+          << "\",\"path_id\":\"" << JsonEscape(planning.path_id)
+          << "\",\"is_replan\":"
+          << (planning.is_replan ? "true" : "false")
+          << ",\"error_code\":\"" << JsonEscape(planning.error_code)
+          << "\",\"timestamp_sec\":";
+  WriteNumber(planning.timestamp_sec, output);
+  *output << ",\"delay_ms\":";
+  WriteNumber(planning.delay_ms, output);
+  *output << "}";
+}
+
+void WriteControlStatus(const DebugControlStatus& control,
+                        std::ostream* output) {
+  *output << "{\"timestamp_sec\":";
+  WriteNumber(control.timestamp_sec, output);
+  *output << ",\"delay_ms\":";
+  WriteNumber(control.delay_ms, output);
+  *output << ",\"steering_cmd_deg\":";
+  WriteNumber(control.steering_cmd_deg, output);
+  *output << ",\"steering_actual_deg\":";
+  WriteNumber(control.steering_actual_deg, output);
+  *output << ",\"acceleration_cmd_mps2\":";
+  WriteNumber(control.acceleration_cmd_mps2, output);
+  *output << ",\"acceleration_actual_mps2\":";
+  WriteNumber(control.acceleration_actual_mps2, output);
+  *output << ",\"brake_cmd\":"
+          << (control.brake_cmd ? "true" : "false")
+          << ",\"emergency_brake\":"
+          << (control.emergency_brake ? "true" : "false")
+          << ",\"lateral_error_m\":";
+  WriteNumber(control.lateral_error_m, output);
+  *output << ",\"heading_error_deg\":";
+  WriteNumber(control.heading_error_deg, output);
+  *output << ",\"speed_error_mps\":";
+  WriteNumber(control.speed_error_mps, output);
+  *output << ",\"solver_status\":\""
+          << JsonEscape(control.solver_status) << "\"}";
+}
+
+void WriteModelIssues(const std::vector<DebugModelIssue>& issues,
+                      std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < issues.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& issue = issues[i];
+    *output << "{\"code\":\"" << JsonEscape(issue.code)
+            << "\",\"reason\":\"" << JsonEscape(issue.reason)
+            << "\",\"target_id\":\"" << JsonEscape(issue.target_id)
+            << "\",\"metric_name\":\""
+            << JsonEscape(issue.metric_name) << "\",\"metric_value\":";
+    WriteNumber(issue.metric_value, output);
+    *output << ",\"metric_unit\":\"" << JsonEscape(issue.metric_unit)
+            << "\",\"duration_sec\":";
+    WriteNumber(issue.duration_sec, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WritePrimaryDriverModel(const DebugPrimaryDriverModel& model,
+                             std::ostream* output) {
+  const auto& summary = model.planning_trajectory;
+  *output << "{\"planning_trajectory\":{\"checked\":"
+          << (summary.checked ? "true" : "false")
+          << ",\"valid\":" << (summary.valid ? "true" : "false")
+          << ",\"point_count\":" << summary.point_count
+          << ",\"horizon_time_sec\":";
+  WriteNumber(summary.horizon_time_sec, output);
+  *output << ",\"horizon_distance_m\":";
+  WriteNumber(summary.horizon_distance_m, output);
+  *output << ",\"max_time_gap_sec\":";
+  WriteNumber(summary.max_time_gap_sec, output);
+  *output << ",\"max_distance_gap_m\":";
+  WriteNumber(summary.max_distance_gap_m, output);
+  *output << ",\"max_speed_mps\":";
+  WriteNumber(summary.max_speed_mps, output);
+  *output << ",\"min_speed_mps\":";
+  WriteNumber(summary.min_speed_mps, output);
+  *output << ",\"max_abs_accel_mps2\":";
+  WriteNumber(summary.max_abs_accel_mps2, output);
+  *output << ",\"max_abs_kappa\":";
+  WriteNumber(summary.max_abs_kappa, output);
+  *output << ",\"reason\":\"" << JsonEscape(summary.reason)
+          << "\"},\"issues\":";
+  WriteModelIssues(model.issues, output);
+  *output << "}";
+}
+
+void WriteEgoModel(const DebugEgoModel& model, std::ostream* output) {
+  *output << "{\"issues\":";
+  WriteModelIssues(model.issues, output);
+  *output << "}";
+}
+
+void WriteEgoPredictedTrajectorySamples(
+    const std::vector<DebugEgoPredictedTrajectorySample>& samples,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& sample = samples[i];
+    *output << "{\"relative_time\":";
+    WriteNumber(sample.relative_time, output);
+    *output << ",\"path_s\":";
+    WriteNumber(sample.path_s, output);
+    *output << ",\"x\":";
+    WriteNumber(sample.x, output);
+    *output << ",\"y\":";
+    WriteNumber(sample.y, output);
+    *output << ",\"theta\":";
+    WriteNumber(sample.theta, output);
+    *output << ",\"kappa\":";
+    WriteNumber(sample.kappa, output);
+    *output << ",\"v\":";
+    WriteNumber(sample.v, output);
+    *output << ",\"a\":";
+    WriteNumber(sample.a, output);
+    *output << ",\"tractor_polygon\":";
+    WritePointList(sample.tractor_polygon, output);
+    *output << ",\"trailer_valid\":"
+            << (sample.trailer_valid ? "true" : "false")
+            << ",\"trailer_polygon\":";
+    WritePointList(sample.trailer_polygon, output);
+    *output << ",\"coarse_envelope_valid\":"
+            << (sample.coarse_envelope_valid ? "true" : "false")
+            << ",\"coarse_window_t_begin\":";
+    WriteNumber(sample.coarse_window_t_begin, output);
+    *output << ",\"coarse_window_t_end\":";
+    WriteNumber(sample.coarse_window_t_end, output);
+    *output << ",\"tractor_coarse_envelope\":";
+    WritePointList(sample.tractor_coarse_envelope, output);
+    *output << ",\"trailer_coarse_envelope\":";
+    WritePointList(sample.trailer_coarse_envelope, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteEgoPredictedPathPoints(
+    const std::vector<DebugEgoPredictedPathPoint>& path_points,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < path_points.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& point = path_points[i];
+    *output << "{\"x\":";
+    WriteNumber(point.x, output);
+    *output << ",\"y\":";
+    WriteNumber(point.y, output);
+    *output << ",\"theta\":";
+    WriteNumber(point.theta, output);
+    *output << ",\"kappa\":";
+    WriteNumber(point.kappa, output);
+    *output << ",\"s\":";
+    WriteNumber(point.s, output);
+    *output << ",\"theta_sub\":";
+    if (point.theta_sub_valid) {
+      WriteNumber(point.theta_sub, output);
+    } else {
+      *output << "null";
+    }
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteEgoPredictedTrajectory(const DebugEgoPredictedTrajectory& path,
+                                 std::ostream* output) {
+  *output << "{\"source\":\"" << JsonEscape(path.source)
+          << "\",\"path_valid\":" << (path.path_valid ? "true" : "false")
+          << ",\"path_points\":";
+  WriteEgoPredictedPathPoints(path.path_points, output);
+  *output << ",\"trajectory_valid\":"
+          << (path.trajectory_valid ? "true" : "false")
+          << ",\"sample_dt_sec\":";
+  WriteNumber(path.sample_dt_sec, output);
+  *output << ",\"horizon_sec\":";
+  WriteNumber(path.horizon_sec, output);
+  *output << ",\"coarse_window_sec\":";
+  WriteNumber(path.coarse_window_sec, output);
+  *output << ",\"trajectory_samples\":";
+  WriteEgoPredictedTrajectorySamples(path.trajectory_samples, output);
+  *output << "}";
+}
+
+void WriteHistoryTrajectory(const DebugHistoryTrajectory& path,
+                            std::ostream* output) {
+  *output << "{\"valid\":" << (path.valid ? "true" : "false")
+          << ",\"id\":" << path.id << ",\"points\":";
+  WritePlanningTrajectory(path.points, output);
+  *output << "}";
+}
+
+void WriteControlPermissionBlockers(
+    const std::vector<DebugControlPermissionBlocker>& blockers,
+    std::ostream* output);
+
+void WriteInputHealth(const DebugInputHealth& input_health,
+                      std::ostream* output) {
+  *output << "{\"required_inputs_ready\":"
+          << (input_health.required_inputs_ready ? "true" : "false")
+          << ",\"allow_control_release\":"
+          << (input_health.allow_control_release ? "true" : "false")
+          << ",\"observation_ready\":"
+          << (input_health.observation_ready ? "true" : "false")
+          << ",\"longitudinal_ready\":"
+          << (input_health.longitudinal_ready ? "true" : "false")
+          << ",\"lateral_ready\":"
+          << (input_health.lateral_ready ? "true" : "false")
+          << ",\"reason\":\"" << JsonEscape(input_health.reason)
+          << "\",\"observation_blockers\":";
+  WriteControlPermissionBlockers(input_health.observation_blockers, output);
+  *output << ",\"longitudinal_blockers\":";
+  WriteControlPermissionBlockers(input_health.longitudinal_blockers, output);
+  *output << ",\"lateral_blockers\":";
+  WriteControlPermissionBlockers(input_health.lateral_blockers, output);
+  *output << ",\"localization_delay_ms\":";
+  WriteNumber(input_health.localization_delay_ms, output);
+  *output << ",\"chassis_delay_ms\":";
+  WriteNumber(input_health.chassis_delay_ms, output);
+  *output << ",\"planning_delay_ms\":";
+  WriteNumber(input_health.planning_delay_ms, output);
+  *output << ",\"prediction_delay_ms\":";
+  WriteNumber(input_health.prediction_delay_ms, output);
+  *output << ",\"occ_delay_ms\":";
+  WriteNumber(input_health.occ_delay_ms, output);
+  *output << ",\"control_delay_ms\":";
+  WriteNumber(input_health.control_delay_ms, output);
+  *output << ",\"stale_topics\":";
+  WriteStringList(input_health.stale_topics, output);
+  *output << ",\"sensor_lost\":"
+          << (input_health.sensor_lost ? "true" : "false")
+          << ",\"map_quality\":\"" << JsonEscape(input_health.map_quality)
+          << "\",\"issues\":";
+  WriteModelIssues(input_health.issues, output);
+  *output << "}";
+}
+
+void WriteControlPermissionBlockers(
+    const std::vector<DebugControlPermissionBlocker>& blockers,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < blockers.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"code\":\"" << JsonEscape(blockers[i].code)
+            << "\",\"reason\":\"" << JsonEscape(blockers[i].reason)
+            << "\"}";
+  }
+  *output << "]";
+}
+
+void WriteControlPermission(const DebugControlPermissionDecision& permission,
+                            std::ostream* output) {
+  *output << "{\"configured_level\":\""
+          << JsonEscape(permission.configured_level)
+          << "\",\"health_ceiling\":\""
+          << JsonEscape(permission.health_ceiling)
+          << "\",\"effective_level\":\""
+          << JsonEscape(permission.effective_level)
+          << "\",\"released_level\":\""
+          << JsonEscape(permission.released_level)
+          << "\",\"configured_level_value\":"
+          << permission.configured_level_value
+          << ",\"health_ceiling_value\":" << permission.health_ceiling_value
+          << ",\"effective_level_value\":" << permission.effective_level_value
+          << ",\"released_level_value\":" << permission.released_level_value
+          << ",\"state_duration_sec\":";
+  WriteNumber(permission.state_duration_sec, output);
+  *output << ",\"recovery_progress_sec\":";
+  WriteNumber(permission.recovery_progress_sec, output);
+  *output << ",\"transition_reason\":\""
+          << JsonEscape(permission.transition_reason)
+          << "\",\"longitudinal_blockers\":";
+  WriteControlPermissionBlockers(permission.longitudinal_blockers, output);
+  *output << ",\"lateral_blockers\":";
+  WriteControlPermissionBlockers(permission.lateral_blockers, output);
+  *output << "}";
+}
+
+void WriteTopicStates(const std::vector<DebugTopicState>& topics,
+                      std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < topics.size(); ++i) {
+    const auto& topic = topics[i];
+    if (i > 0) {
+      *output << ",";
+    }
+    *output << "{\"name\":\"" << JsonEscape(topic.name)
+            << "\",\"category\":\"" << JsonEscape(topic.category)
+            << "\",\"received\":" << (topic.received ? "true" : "false")
+            << ",\"stale\":" << (topic.stale ? "true" : "false")
+            << ",\"last_receive_time_sec\":";
+    WriteNumber(topic.last_receive_time_sec, output);
+    *output << ",\"message_timestamp_sec\":";
+    WriteNumber(topic.message_timestamp_sec, output);
+    *output << ",\"delay_ms\":";
+    WriteNumber(topic.delay_ms, output);
+    *output << ",\"element_count\":" << topic.element_count << "}";
+  }
+  *output << "]";
+}
+
+}  // namespace
+
+std::string RiskSeverityToString(RiskSeverity severity) {
+  switch (severity) {
+    case RiskSeverity::WARNING:
+      return "WARNING";
+    case RiskSeverity::IMMINENT:
+      return "IMMINENT";
+    case RiskSeverity::CRITICAL:
+      return "CRITICAL";
+    case RiskSeverity::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskSourceToString(RiskSource source) {
+  switch (source) {
+    case RiskSource::COLLISION:
+      return "COLLISION";
+    case RiskSource::OCC_COLLISION:
+      return "OCC_COLLISION";
+    case RiskSource::INPUT_HEALTH:
+      return "INPUT_HEALTH";
+    case RiskSource::PLANNING_TRAJECTORY:
+      return "PLANNING_TRAJECTORY";
+    case RiskSource::WORLD_MODEL:
+      return "WORLD_MODEL";
+    case RiskSource::MAIN_FUNCTION:
+      return "MAIN_FUNCTION";
+    case RiskSource::DYNAMICS:
+      return "DYNAMICS";
+    case RiskSource::PLATOON:
+      return "PLATOON";
+    case RiskSource::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskDirectionToString(RiskDirection direction) {
+  switch (direction) {
+    case RiskDirection::FRONT:
+      return "FRONT";
+    case RiskDirection::REAR:
+      return "REAR";
+    case RiskDirection::LEFT:
+      return "LEFT";
+    case RiskDirection::RIGHT:
+      return "RIGHT";
+    case RiskDirection::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string ResponseTrajectoryTypeToString(ResponseTrajectoryType type) {
+  switch (type) {
+    case ResponseTrajectoryType::WARNING:
+      return "WARNING";
+    case ResponseTrajectoryType::BRAKE:
+      return "BRAKE";
+    case ResponseTrajectoryType::LATERAL_LEFT:
+      return "LATERAL_LEFT";
+    case ResponseTrajectoryType::LATERAL_RIGHT:
+      return "LATERAL_RIGHT";
+    case ResponseTrajectoryType::EMERGENCY_BRAKE:
+      return "EMERGENCY_BRAKE";
+    case ResponseTrajectoryType::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+void WriteSelectedTrajectory(const SelectedTrajectory& trajectory,
+                             std::ostream* output) {
+  *output << "{\"valid\":" << (trajectory.valid ? "true" : "false")
+          << ",\"collision_avoidable\":"
+          << (trajectory.collision_avoidable ? "true" : "false")
+          << ",\"type\":\""
+          << ResponseTrajectoryTypeToString(trajectory.type)
+          << "\",\"trajectory_id\":" << trajectory.trajectory_id
+          << ",\"create_time_sec\":";
+  WriteNumber(trajectory.create_time_sec, output);
+  *output << ",\"valid_until_sec\":";
+  WriteNumber(trajectory.valid_until_sec, output);
+  *output << ",\"horizon_sec\":";
+  WriteNumber(trajectory.horizon_sec, output);
+  *output << ",\"severity\":\""
+          << RiskSeverityToString(trajectory.severity)
+          << "\",\"source\":\"" << RiskSourceToString(trajectory.source)
+          << "\",\"target_id\":\"" << JsonEscape(trajectory.target_id)
+          << "\",\"direction\":" << trajectory.direction
+          << ",\"lateral_shift_m\":";
+  WriteNumber(trajectory.lateral_shift_m, output);
+  *output << ",\"deceleration_mps2\":";
+  WriteNumber(trajectory.deceleration_mps2, output);
+  *output << ",\"reason\":\"" << JsonEscape(trajectory.reason)
+          << "\",\"points\":[";
+  for (std::size_t i = 0; i < trajectory.points.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& point = trajectory.points[i];
+    *output << "{\"x\":";
+    WriteNumber(point.x, output);
+    *output << ",\"y\":";
+    WriteNumber(point.y, output);
+    *output << ",\"theta\":";
+    WriteNumber(point.theta, output);
+    *output << ",\"s\":";
+    WriteNumber(point.s, output);
+    *output << ",\"v\":";
+    WriteNumber(point.v, output);
+    *output << ",\"relative_time\":";
+    WriteNumber(point.relative_time, output);
+    *output << ",\"acceleration\":";
+    WriteNumber(point.acceleration, output);
+    *output << ",\"curvature\":";
+    WriteNumber(point.curvature, output);
+    *output << ",\"steering_feedforward\":";
+    WriteNumber(point.steering_feedforward, output);
+    *output << "}";
+  }
+  *output << "]}";
+}
+
+void WriteTrajectoryTrackingControl(
+    const TrajectoryTrackingControl& control,
+    std::ostream* output) {
+  *output << "{\"evaluated\":"
+          << (control.evaluated ? "true" : "false")
+          << ",\"tracking_valid\":"
+          << (control.tracking_valid ? "true" : "false")
+          << ",\"trajectory_id\":" << control.trajectory_id
+          << ",\"timestamp_sec\":";
+  WriteNumber(control.timestamp_sec, output);
+  *output << ",\"nearest_point_index\":"
+          << control.nearest_point_index
+          << ",\"target_point_index\":"
+          << control.target_point_index
+          << ",\"lookahead_m\":";
+  WriteNumber(control.lookahead_m, output);
+  *output << ",\"cross_track_error_m\":";
+  WriteNumber(control.cross_track_error_m, output);
+  *output << ",\"heading_error_rad\":";
+  WriteNumber(control.heading_error_rad, output);
+  *output << ",\"target_x\":";
+  WriteNumber(control.target_x, output);
+  *output << ",\"target_y\":";
+  WriteNumber(control.target_y, output);
+  *output << ",\"target_heading\":";
+  WriteNumber(control.target_heading, output);
+  *output << ",\"target_curvature\":";
+  WriteNumber(control.target_curvature, output);
+  *output << ",\"feedforward_steering_deg\":";
+  WriteNumber(control.feedforward_steering_deg, output);
+  *output << ",\"feedback_steering_deg\":";
+  WriteNumber(control.feedback_steering_deg, output);
+  *output << ",\"requested_steering_deg\":";
+  WriteNumber(control.requested_steering_deg, output);
+  *output << ",\"limited_steering_deg\":";
+  WriteNumber(control.limited_steering_deg, output);
+  *output << ",\"steering_rate_degps\":";
+  WriteNumber(control.steering_rate_degps, output);
+  *output << ",\"steering_clamped\":"
+          << (control.steering_clamped ? "true" : "false")
+          << ",\"steering_rate_clamped\":"
+          << (control.steering_rate_clamped ? "true" : "false")
+          << ",\"rejection_reason\":\""
+          << JsonEscape(control.rejection_reason) << "\"}";
+}
+
+void WriteTaskTrace(const TaskTraceDebugList& traces,
+                    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < traces.size(); ++i) {
+    if (i > 0) *output << ",";
+    const auto& trace = traces[i];
+    *output << "{\"name\":\"" << JsonEscape(trace.name)
+            << "\",\"success\":" << (trace.success ? "true" : "false")
+            << ",\"duration_ms\":";
+    WriteNumber(trace.duration_ms, output);
+    *output << ",\"evidence_before\":" << trace.evidence_count_before
+            << ",\"evidence_after\":" << trace.evidence_count_after
+            << ",\"trajectories_before\":"
+            << trace.selected_trajectory_count_before
+            << ",\"trajectories_after\":"
+            << trace.selected_trajectory_count_after
+            << ",\"risk_before\":\"" << JsonEscape(trace.risk_before)
+            << "\",\"risk_after\":\"" << JsonEscape(trace.risk_after)
+            << "\",\"brake_before\":" << (trace.brake_before ? "true" : "false")
+            << ",\"brake_after\":" << (trace.brake_after ? "true" : "false")
+            << ",\"steer_before\":" << (trace.steer_before ? "true" : "false")
+            << ",\"steer_after\":" << (trace.steer_after ? "true" : "false")
+            << ",\"summary\":\"" << JsonEscape(trace.summary) << "\"}";
+  }
+  *output << "]";
+}
+
+void WriteThresholdComparisons(
+    const std::vector<DebugThresholdComparison>& comparisons,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < comparisons.size(); ++i) {
+    if (i > 0) *output << ",";
+    const auto& item = comparisons[i];
+    *output << "{\"source\":\"" << JsonEscape(item.source)
+            << "\",\"target_id\":\"" << JsonEscape(item.target_id)
+            << "\",\"metric\":\"" << JsonEscape(item.metric)
+            << "\",\"value\":";
+    WriteNumber(item.value, output);
+    *output << ",\"warning\":"; WriteNumber(item.warning, output);
+    *output << ",\"imminent\":"; WriteNumber(item.imminent, output);
+    *output << ",\"critical\":"; WriteNumber(item.critical, output);
+    *output << ",\"unit\":\"" << JsonEscape(item.unit)
+            << "\",\"result\":\"" << JsonEscape(item.result) << "\"}";
+  }
+  *output << "]";
+}
+
+void WriteCapabilityLimitsDecision(const DebugCapabilityLimitsDecision& item,
+                                 std::ostream* output) {
+  *output << "{\"valid\":" << (item.valid ? "true" : "false")
+          << ",\"decelerate_requested\":" << (item.decelerate_requested ? "true" : "false")
+          << ",\"steering_requested\":" << (item.steering_requested ? "true" : "false")
+          << ",\"requested_decelerate\":"; WriteNumber(item.requested_decelerate, output);
+  *output << ",\"final_decelerate\":"; WriteNumber(item.final_decelerate, output);
+  *output << ",\"min_allowed_decelerate\":"; WriteNumber(item.min_allowed_decelerate, output);
+  *output << ",\"max_allowed_decelerate\":"; WriteNumber(item.max_allowed_decelerate, output);
+  *output << ",\"decelerate_clamped\":" << (item.decelerate_clamped ? "true" : "false")
+          << ",\"requested_steering\":"; WriteNumber(item.requested_steering, output);
+  *output << ",\"final_steering\":"; WriteNumber(item.final_steering, output);
+  *output << ",\"max_abs_steering\":"; WriteNumber(item.max_abs_steering, output);
+  *output << ",\"steering_clamped\":" << (item.steering_clamped ? "true" : "false")
+          << ",\"requested_steering_rate\":"; WriteNumber(item.requested_steering_rate, output);
+  *output << ",\"final_steering_rate\":"; WriteNumber(item.final_steering_rate, output);
+  *output << ",\"max_abs_steering_rate\":"; WriteNumber(item.max_abs_steering_rate, output);
+  *output << ",\"steering_rate_clamped\":" << (item.steering_rate_clamped ? "true" : "false") << "}";
+}
+
+void WriteDebugActionObject(const DebugAction& action, std::ostream* output) {
+  *output << "{\"emergency_brake\":"
+          << (action.emergency_brake ? "true" : "false")
+          << ",\"emergency_steering\":"
+          << (action.emergency_steering ? "true" : "false")
+          << ",\"decelerate_isvalid\":"
+          << (action.decelerate_isvalid ? "true" : "false")
+          << ",\"steering_isvalid\":"
+          << (action.steering_isvalid ? "true" : "false")
+          << ",\"decelerate\":";
+  WriteNumber(action.decelerate, output);
+  *output << ",\"steering\":";
+  WriteNumber(action.steering, output);
+  *output << ",\"steering_rate\":";
+  WriteNumber(action.steering_rate, output);
+  *output << "}";
+}
+
+void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
+                         std::ostream* output) {
+  *output << "{\"timestamp_sec\":";
+  WriteNumber(codriver.timestamp_sec, output);
+  *output << ",\"guardian_state\":\""
+          << JsonEscape(codriver.guardian_state)
+          << "\",\"control_permission\":";
+  WriteControlPermission(codriver.control_permission, output);
+  *output << ",\"risk_evidence_count\":"
+          << codriver.risk_evidence_count
+          << ",\"has_highest_risk\":"
+          << (codriver.has_highest_risk ? "true" : "false")
+          << ",\"highest_risk\":{\"source\":\""
+          << RiskSourceToString(codriver.highest_risk.source)
+          << "\",\"severity\":\""
+          << RiskSeverityToString(codriver.highest_risk.severity)
+          << "\",\"target_id\":\""
+          << JsonEscape(codriver.highest_risk.target_id)
+          << "\",\"center_distance_m\":";
+  WriteNumber(codriver.highest_risk.center_distance_m, output);
+  *output << ",\"contour_distance_m\":";
+  WriteNumber(codriver.highest_risk.contour_distance_m, output);
+  *output << ",\"longitudinal_distance_m\":";
+  WriteNumber(codriver.highest_risk.longitudinal_distance_m, output);
+  *output << ",\"ttc_sec\":";
+  WriteNumber(codriver.highest_risk.ttc_sec, output);
+  *output << ",\"reason\":\""
+          << JsonEscape(codriver.highest_risk.reason)
+          << "\"},\"selected_trajectory_id\":"
+          << codriver.selected_trajectory_id
+          << ",\"action_snapshot\":";
+  WriteDebugActionObject(codriver.action_snapshot, output);
+  *output << ",\"final_output_snapshot\":";
+  WriteDebugActionObject(codriver.final_output_snapshot, output);
+  *output << ",\"final_output_released\":"
+          << (codriver.final_output_released ? "true" : "false")
+          << ",\"output_guard_applied\":"
+          << (codriver.output_guard_applied ? "true" : "false")
+          << ",\"alarms\":{";
+  const auto& alarms = codriver.alarms;
+  *output << "\"front_vehicle_collision_warning\":"
+          << (alarms.front_vehicle_collision_warning ? "true" : "false")
+          << ",\"front_vru_collision_warning\":"
+          << (alarms.front_vru_collision_warning ? "true" : "false")
+          << ",\"front_blind_zone_object_warning\":"
+          << (alarms.front_blind_zone_object_warning ? "true" : "false")
+          << ",\"side_squeeze_object_warning\":"
+          << (alarms.side_squeeze_object_warning ? "true" : "false")
+          << ",\"side_merging_object_warning\":"
+          << (alarms.side_merging_object_warning ? "true" : "false")
+          << ",\"side_vru_warning\":"
+          << (alarms.side_vru_warning ? "true" : "false")
+          << ",\"rear_fast_approaching_vehicle_warning\":"
+          << (alarms.rear_fast_approaching_vehicle_warning ? "true" : "false")
+          << ",\"multiple_vru_warning\":"
+          << (alarms.multiple_vru_warning ? "true" : "false")
+          << ",\"vru_abnormal_behavior_warning\":"
+          << (alarms.vru_abnormal_behavior_warning ? "true" : "false")
+          << ",\"potential_cut_in_warning\":"
+          << (alarms.potential_cut_in_warning ? "true" : "false")
+          << ",\"wrong_way_vehicle_warning\":"
+          << (alarms.wrong_way_vehicle_warning ? "true" : "false")
+          << ",\"road_departure_warning\":"
+          << (alarms.road_departure_warning ? "true" : "false")
+          << ",\"rollover_warning\":"
+          << (alarms.rollover_warning ? "true" : "false")
+          << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
+          << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
+          << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")
+          << ",\"reserved_4\":" << (alarms.reserved_4 ? "true" : "false")
+          << ",\"reserved_5\":" << (alarms.reserved_5 ? "true" : "false")
+          << "},\"reason\":\"" << JsonEscape(codriver.reason) << "\"}";
+}
+
+void WriteWorldModelStats(const DebugWorldModelStats& stats,
+                          std::ostream* output) {
+  *output << "{\"valid\":" << (stats.valid ? "true" : "false")
+          << ",\"invalid_reason\":\""
+          << JsonEscape(stats.invalid_reason)
+          << "\",\"planning_trajectory_point_count\":"
+          << stats.planning_trajectory_point_count
+          << ",\"control_adjusted_planning_trajectory_point_count\":"
+          << stats.control_adjusted_planning_trajectory_point_count
+          << ",\"prediction_obstacle_count\":"
+          << stats.prediction_obstacle_count
+          << ",\"processed_prediction_obstacle_count\":"
+          << stats.processed_prediction_obstacle_count
+          << ",\"static_prediction_obstacle_count\":"
+          << stats.static_prediction_obstacle_count
+          << ",\"dynamic_prediction_obstacle_count\":"
+          << stats.dynamic_prediction_obstacle_count
+          << ",\"occ_polygon_count\":" << stats.occ_polygon_count
+          << ",\"processed_occ_polygon_count\":"
+          << stats.processed_occ_polygon_count
+          << ",\"static_occ_polygon_count\":"
+          << stats.static_occ_polygon_count
+          << ",\"dynamic_occ_polygon_count\":"
+          << stats.dynamic_occ_polygon_count
+          << ",\"freespace_valid\":"
+          << (stats.freespace_valid ? "true" : "false")
+          << ",\"freespace_invalid_reason\":\""
+          << JsonEscape(stats.freespace_invalid_reason)
+          << "\",\"freespace_sample_count\":"
+          << stats.freespace_sample_count
+          << ",\"freespace_static_obstacle_count\":"
+          << stats.freespace_static_obstacle_count
+          << ",\"freespace_center_corridor_blocked\":"
+          << (stats.freespace_center_corridor_blocked ? "true" : "false")
+          << ",\"freespace_nearest_center_blocked_s\":";
+  WriteNumber(stats.freespace_nearest_center_blocked_s, output);
+  *output << ",\"lateral_escape_obstacle_polygon_count\":"
+          << stats.lateral_escape_obstacle_polygon_count
+          << ",\"lateral_escape_filtered_obstacle_polygon_count\":"
+          << stats.lateral_escape_filtered_obstacle_polygon_count
+          << ",\"issues\":";
+  WriteModelIssues(stats.issues, output);
+  *output << "}";
+}
+
+void WriteFreeSpaceLateralInterval(
+    const DebugFreeSpaceLateralInterval& interval, std::ostream* output) {
+  *output << "{\"l_min\":";
+  WriteNumber(interval.l_min, output);
+  *output << ",\"l_max\":";
+  WriteNumber(interval.l_max, output);
+  *output << "}";
+}
+
+void WriteFreeSpaceLateralIntervals(
+    const std::vector<DebugFreeSpaceLateralInterval>& intervals,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < intervals.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    WriteFreeSpaceLateralInterval(intervals[i], output);
+  }
+  *output << "]";
+}
+
+void WriteFreeSpaceBlockedIntervals(
+    const std::vector<DebugFreeSpaceBlockedInterval>& intervals,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < intervals.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& interval = intervals[i];
+    *output << "{\"l_min\":";
+    WriteNumber(interval.l_min, output);
+    *output << ",\"l_max\":";
+    WriteNumber(interval.l_max, output);
+    *output << ",\"source_type\":\"" << JsonEscape(interval.source_type)
+            << "\",\"source_id\":\"" << JsonEscape(interval.source_id)
+            << "\"}";
+  }
+  *output << "]";
+}
+
+void WriteFreeSpaceSamples(const std::vector<DebugFreeSpaceSample>& samples,
+                           std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& sample = samples[i];
+    *output << "{\"valid\":" << (sample.valid ? "true" : "false")
+            << ",\"invalid_reason\":\""
+            << JsonEscape(sample.invalid_reason) << "\",\"s\":";
+    WriteNumber(sample.s, output);
+    *output << ",\"x\":";
+    WriteNumber(sample.x, output);
+    *output << ",\"y\":";
+    WriteNumber(sample.y, output);
+    *output << ",\"theta\":";
+    WriteNumber(sample.theta, output);
+    *output << ",\"has_road_boundary\":"
+            << (sample.has_road_boundary ? "true" : "false")
+            << ",\"road_right_l\":";
+    WriteNumber(sample.road_right_l, output);
+    *output << ",\"road_left_l\":";
+    WriteNumber(sample.road_left_l, output);
+    *output << ",\"blocked_intervals\":";
+    WriteFreeSpaceBlockedIntervals(sample.blocked_intervals, output);
+    *output << ",\"free_intervals\":";
+    WriteFreeSpaceLateralIntervals(sample.free_intervals, output);
+    *output << ",\"center_blocked\":"
+            << (sample.center_blocked ? "true" : "false")
+            << ",\"center_clearance_m\":";
+    WriteNumber(sample.center_clearance_m, output);
+    *output << ",\"widest_interval_width_m\":";
+    WriteNumber(sample.widest_interval_width_m, output);
+    *output << ",\"widest_interval\":";
+    WriteFreeSpaceLateralInterval(sample.widest_interval, output);
+    *output << "}";
+  }
+  *output << "]";
+}
+
+void WriteFreeSpace(const DebugFreeSpace& freespace, std::ostream* output) {
+  *output << "{\"valid\":" << (freespace.valid ? "true" : "false")
+          << ",\"invalid_reason\":\""
+          << JsonEscape(freespace.invalid_reason)
+          << "\",\"used_default_road_boundary\":"
+          << (freespace.used_default_road_boundary ? "true" : "false")
+          << ",\"sample_step_m\":";
+  WriteNumber(freespace.sample_step_m, output);
+  *output << ",\"max_s_m\":";
+  WriteNumber(freespace.max_s_m, output);
+  *output << ",\"static_obstacle_count\":"
+          << freespace.static_obstacle_count
+          << ",\"center_corridor_blocked\":"
+          << (freespace.center_corridor_blocked ? "true" : "false")
+          << ",\"nearest_center_blocked_s\":";
+  WriteNumber(freespace.nearest_center_blocked_s, output);
+  *output << ",\"samples\":";
+  WriteFreeSpaceSamples(freespace.samples, output);
+  *output << "}";
+}
+
+std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
+  std::ostringstream stream;
+  stream << std::fixed << std::setprecision(6);
+  stream << "{\"schema\":\"" << SafetyGuardianDebugFrame::Schema() << "\"";
+  stream << ",\"frame_index\":" << frame.frame_index;
+  stream << ",\"timestamp_sec\":";
+  WriteNumber(frame.timestamp_sec, &stream);
+
+  stream << ",\"ego\":{\"valid\":"
+         << (frame.ego.valid ? "true" : "false") << ",\"x\":";
+  WriteNumber(frame.ego.x, &stream);
+  stream << ",\"y\":";
+  WriteNumber(frame.ego.y, &stream);
+  stream << ",\"heading\":";
+  WriteNumber(frame.ego.heading, &stream);
+  stream << ",\"speed_mps\":";
+  WriteNumber(frame.ego.speed_mps, &stream);
+  stream << ",\"global_state\":";
+  if (frame.ego.has_global_state) {
+    stream << frame.ego.global_state;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"global_state_name\":\"" << JsonEscape(frame.ego.global_state_name)
+         << "\"";
+  stream << ",\"hnp_work_status\":";
+  if (frame.ego.has_hnp_work_status) {
+    stream << frame.ego.hnp_work_status;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"hnp_status_name\":\"" << JsonEscape(frame.ego.hnp_status_name)
+         << "\"";
+  stream << ",\"ipts_function_mode_req\":";
+  if (frame.ego.has_ipts_function_mode_req) {
+    stream << frame.ego.ipts_function_mode_req;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"ipts_function_mode_req_name\":\""
+         << JsonEscape(frame.ego.ipts_function_mode_req_name) << "\"";
+  stream << ",\"polygon\":";
+  WritePointList(frame.ego.polygon, &stream);
+  stream << ",\"hitch_point\":";
+  if (frame.ego.hitch_point_valid) {
+    WritePoint(frame.ego.hitch_point, &stream);
+  } else {
+    stream << "null";
+  }
+  stream << ",\"trailer_valid\":"
+         << (frame.ego.trailer_valid ? "true" : "false");
+  stream << ",\"trailer_heading\":";
+  if (frame.ego.trailer_valid) {
+    WriteNumber(frame.ego.trailer_heading, &stream);
+  } else {
+    stream << "null";
+  }
+  stream << ",\"trailer_polygon\":";
+  WritePointList(frame.ego.trailer_polygon, &stream);
+  stream << "}";
+
+  stream << ",\"planning_trajectory\":";
+  WritePlanningTrajectory(frame.planning_trajectory, &stream);
+
+  stream << ",\"control_adjusted_planning_trajectory\":";
+  WritePlanningTrajectory(frame.control_adjusted_planning_trajectory, &stream);
+
+  stream << ",\"ego_predicted_trajectory\":";
+  WriteEgoPredictedTrajectory(frame.ego_predicted_trajectory, &stream);
+
+  stream << ",\"ego_history_path\":";
+  WriteHistoryTrajectory(frame.ego_history_path, &stream);
+
+  stream << ",\"lead_history_path\":";
+  WriteHistoryTrajectory(frame.lead_history_path, &stream);
+
+  stream << ",\"lane_lines\":";
+  WriteLaneLines(frame.lane_lines, &stream);
+
+  stream << ",\"world_model\":";
+  WriteWorldModelStats(frame.world_model, &stream);
+
+  stream << ",\"freespace\":";
+  WriteFreeSpace(frame.freespace, &stream);
+
+  stream << ",\"primary_driver_model\":";
+  WritePrimaryDriverModel(frame.primary_driver_model, &stream);
+
+  stream << ",\"ego_model\":";
+  WriteEgoModel(frame.ego_model, &stream);
+
+  stream << ",\"lateral_escape\":";
+  WriteLateralEscape(frame.lateral_escape, &stream);
+
+  stream << ",\"platoon_objects\":";
+  WritePlatoonObjects(frame.platoon_objects, &stream);
+
+  stream << ",\"prediction_obstacles\":";
+  WriteObstacles(frame.prediction_obstacles, &stream);
+
+  stream << ",\"occ_polygons\":";
+  WriteOccPolygons(frame.occ_polygons, &stream);
+
+  stream << ",\"processed_occ_polygons\":";
+  WriteOccPolygons(frame.processed_occ_polygons, &stream);
+
+  stream << ",\"swept_polygons\":";
+  WriteSweptPolygons(frame.swept_polygons, &stream);
+
+  stream << ",\"ego_region_map\":";
+  WriteEgoRegionMap(frame.ego_region_map, &stream);
+
+  stream << ",\"occ_collision\":";
+  WriteOccCollisionDebug(frame.occ_collision, &stream);
+
+  stream << ",\"risk_evidences\":";
+  WriteRiskEvidences(frame.risk_evidences, &stream);
+
+  stream << ",\"risk_triggers\":";
+  WriteRiskTriggers(frame.risk_triggers, &stream);
+
+  stream << ",\"collision_events\":";
+  WriteCollisionEvents(frame.collision_events, &stream);
+
+  stream << ",\"risk\":{\"severity\":\""
+         << RiskSeverityToString(frame.risk_severity)
+         << "\",\"source\":\"" << RiskSourceToString(frame.risk_source)
+         << "\",\"reason\":\"" << JsonEscape(frame.reason) << "\"}";
+
+  stream << ",\"action_trace\":{\"primary_risk_evidence_id\":\""
+         << JsonEscape(frame.primary_risk_evidence_id)
+         << "\",\"controlling_evidence_id\":\""
+         << JsonEscape(frame.controlling_evidence_id)
+         << "\",\"selected_trajectory_id\":"
+         << frame.selected_trajectory_id << "}";
+
+  stream << ",\"selected_trajectory\":";
+  WriteSelectedTrajectory(frame.selected_trajectory, &stream);
+  stream << ",\"trajectory_tracking_control\":";
+  WriteTrajectoryTrackingControl(frame.trajectory_tracking_control, &stream);
+
+  stream << ",\"action\":{\"emergency_brake\":"
+         << (frame.action.emergency_brake ? "true" : "false")
+         << ",\"emergency_steering\":"
+         << (frame.action.emergency_steering ? "true" : "false")
+         << ",\"decelerate_isvalid\":"
+         << (frame.action.decelerate_isvalid ? "true" : "false")
+         << ",\"steering_isvalid\":"
+         << (frame.action.steering_isvalid ? "true" : "false")
+         << ",\"decelerate\":";
+  WriteNumber(frame.action.decelerate, &stream);
+  stream << ",\"steering\":";
+  WriteNumber(frame.action.steering, &stream);
+  stream << ",\"steering_rate\":";
+  WriteNumber(frame.action.steering_rate, &stream);
+  stream << "}";
+
+  stream << ",\"safety_codriver\":";
+  WriteSafetyCoDriver(frame.safety_codriver, &stream);
+
+
+  stream << ",\"task_trace\":";
+  WriteTaskTrace(frame.task_trace, &stream);
+  stream << ",\"threshold_comparisons\":";
+  WriteThresholdComparisons(frame.threshold_comparisons, &stream);
+  stream << ",\"capability_limits_decision\":";
+  WriteCapabilityLimitsDecision(frame.capability_limits_decision, &stream);
+  stream << ",\"platoon\":";
+  WritePlatoonStatus(frame.platoon, &stream);
+
+  stream << ",\"planning_status\":";
+  WritePlanningStatus(frame.planning_status, &stream);
+
+  stream << ",\"control_status\":";
+  WriteControlStatus(frame.control_status, &stream);
+
+  stream << ",\"input_health\":";
+  WriteInputHealth(frame.input_health, &stream);
+
+  stream << ",\"topic_states\":";
+  WriteTopicStates(frame.topic_states, &stream);
+
+  stream << ",\"scene_context\":{\"valid\":"
+         << (frame.scene_context.valid ? "true" : "false");
+
+  auto write_scene_mark = [&](const char* key, const DebugSceneMark& m) {
+    stream << ",\"" << key << "\":{\"state\":\"" << JsonEscape(m.state)
+           << "\",\"distance_m\":";
+    WriteNumber(m.distance_m, &stream);
+    stream << ",\"distance_valid\":"
+           << (m.distance_valid ? "true" : "false")
+           << ",\"data_time_sec\":";
+    WriteNumber(m.data_time_sec, &stream);
+    stream << ",\"age_sec\":";
+    WriteNumber(m.age_sec, &stream);
+    stream << ",\"source\":\"" << JsonEscape(m.source) << "\"}";
+  };
+  write_scene_mark("toll_station", frame.scene_context.toll_station);
+  write_scene_mark("intersection", frame.scene_context.intersection);
+  write_scene_mark("ramp", frame.scene_context.ramp);
+  write_scene_mark("tunnel", frame.scene_context.tunnel);
+
+  stream << ",\"primary_scene\":\""
+         << JsonEscape(frame.scene_context.primary_scene)
+         << "\",\"primary_state\":\""
+         << JsonEscape(frame.scene_context.primary_state)
+         << "\",\"primary_distance_m\":";
+  WriteNumber(frame.scene_context.primary_distance_m, &stream);
+  stream << ",\"primary_distance_valid\":"
+         << (frame.scene_context.primary_distance_valid ? "true" : "false")
+         << ",\"primary_source\":\""
+         << JsonEscape(frame.scene_context.primary_source)
+         << "\",\"data_time_sec\":";
+  WriteNumber(frame.scene_context.data_time_sec, &stream);
+  stream << ",\"age_sec\":";
+  WriteNumber(frame.scene_context.age_sec, &stream);
+  stream << "}";
+
+  stream << "}";
+  return stream.str();
+}
+
+void WriteDebugFrameJsonl(const SafetyGuardianDebugFrame& frame,
+                          std::ostream* output) {
+  if (output == nullptr) {
+    return;
+  }
+  *output << DebugFrameToJson(frame) << "\n";
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway

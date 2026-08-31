@@ -151,6 +151,8 @@ class LatController : public Task {
 
   std::vector<Eigen::VectorXd> reference_state_vec_;
   std::vector<Eigen::VectorXd> reference_control_vec_;
+  // zjc@20260825 Inter-frame smoothing cache for delta_r sequence
+  std::vector<Eigen::VectorXd> prev_reference_state_vec_;
 
   std::vector<Eigen::VectorXd> reference_state_vec_xy_;
   std::vector<Eigen::VectorXd> reference_control_vec_xy_;
@@ -292,6 +294,15 @@ class LatController : public Task {
   int lane_change_excitation_filt_cnt_ = 0;
   double prev_max_kappa_ = 0.0;
   double prev_max_kappa_2_ = 0.0;
+  // zjc@20260827 Add: Smooth transition for switching between dual MPC
+  bool prev_use_cartesian_output_ = false;
+  double prev_mpc_steer_out = 0.0;
+  bool is_need_to_smooth_transition_ = false;
+  int mpc_smooth_transition_cnt_ = 0;
+  // zjc@20260828 Add correction in extreme situations
+  int correction_extreme_situation_cnt_ = 0;
+
+
 };
 
 }  // namespace control

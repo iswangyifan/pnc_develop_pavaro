@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.5)
+project(safety_guardian_close_loop_package)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake")
+include(FindPavaroDeps)
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
+find_package(Protobuf REQUIRED)
+find_package(glog REQUIRED)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include_directories(
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../
+  ${ROS2_PROTO_MSG}
+)
+
+link_directories(
+  ${ROS2_PROTO_MSG}/chassis_msgs
+  ${ROS2_PROTO_MSG}/control_msgs
+  ${ROS2_PROTO_MSG}/geometry_msgs
+  ${ROS2_PROTO_MSG}/localization_msgs
+  ${ROS2_PROTO_MSG}/perception_em_msgs
+  ${ROS2_PROTO_MSG}/perception_nn_msgs
+  ${ROS2_PROTO_MSG}/planning_msgs
+  ${ROS2_PROTO_MSG}/platoon_control_msgs
+  ${ROS2_PROTO_MSG}/routing_msgs
+  ${ROS2_PROTO_MSG}/safety_msgs
+  ${ROS2_PROTO_MSG}/common_msgs
+  ${CURRENT_ROOT_INSTALL_DIR}/lib
+)
+
+add_library(safety_guardian_close_loop_component SHARED
+  safety_guardian_close_loop_component.cc
+  coordinate_normalizer_component.cc
+)
+
+add_executable(ebag_topic_remapper
+  ebag_topic_remapper.cc
+)
+
+target_link_libraries(safety_guardian_close_loop_component
+  glog::glog
+  chassis_msgs
+  control_msgs
+  geometry_msgs
+  localization_msgs
+  perception_em_msgs
+  perception_nn_msgs
+  planning_msgs
+  platoon_control_msgs
+  routing_msgs
+  safety_msgs
+  common_msgs
+  pnc_common
+  pavaro_service
+  ${PROTOBUF_LIBRARIES}
+  ${APOLLO_CORE_LIBRARIES}
+  ${APOLLO_MSG_LIBRARIES}
+)
+
+target_link_libraries(ebag_topic_remapper
+  glog::glog
+  pavaro_service
+  ${APOLLO_CORE_LIBRARIES}
+)
+
+install(TARGETS safety_guardian_close_loop_component DESTINATION lib/)
+install(TARGETS ebag_topic_remapper DESTINATION bin/)
+install(FILES module/safety_guardian_close_loop.module DESTINATION module/)

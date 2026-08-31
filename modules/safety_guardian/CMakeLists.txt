@@ -1,0 +1,163 @@
+cmake_minimum_required(VERSION 3.5)
+
+project(safety_guardian_package)
+
+# For sub-packages in modules/<module>/, path must be ../../cmake
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake")
+include(FindPavaroDeps)
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the build type" FORCE)
+endif()
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2")
+
+# Default to C99
+if(NOT CMAKE_C_STANDARD)
+  set(CMAKE_C_STANDARD 99)
+endif()
+
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-std=c++17)
+endif()
+
+include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
+
+find_package(Protobuf REQUIRED)
+find_package(glog REQUIRED)
+find_package(gflags REQUIRED)
+
+unset(GIT_COMMIT_HASH CACHE)
+unset(GIT_COMMIT_BRANCH CACHE)
+execute_process(
+        COMMAND git rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_HASH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+
+execute_process(
+        COMMAND git symbolic-ref --short -q HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_BRANCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+set(GIT_COMMIT_HASH "${GIT_COMMIT_HASH}" CACHE STRING "Git commit hash" FORCE)
+set(GIT_COMMIT_BRANCH "${GIT_COMMIT_BRANCH}" CACHE STRING "Git commit branch hash" FORCE)
+
+add_definitions("-DVERSION=\"${PROJECT_NAME}.${GIT_COMMIT_BRANCH}.${GIT_COMMIT_HASH}\"")
+
+file(GLOB_RECURSE SAFETY_GUARDIAN_FILES
+     ${CMAKE_CURRENT_LIST_DIR}/*.c
+     ${CMAKE_CURRENT_LIST_DIR}/*.cc)
+
+LIST(FILTER SAFETY_GUARDIAN_FILES EXCLUDE REGEX ".+_test[.]+h")
+LIST(FILTER SAFETY_GUARDIAN_FILES EXCLUDE REGEX ".+_test[.]+cc")
+LIST(FILTER SAFETY_GUARDIAN_FILES EXCLUDE REGEX ".+_benchmark[.]+cc")
+LIST(FILTER SAFETY_GUARDIAN_FILES EXCLUDE REGEX "main[.]+cc")
+LIST(FILTER SAFETY_GUARDIAN_FILES EXCLUDE REGEX "/tools/offline_replay[.]cc$")
+
+# Include directories
+include_directories(
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/../
+    ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto
+    ${ROS2_PROTO_MSG}
+)
+
+# Link directories for message libraries
+link_directories(
+  ${ROS2_PROTO_MSG}/chassis_msgs
+  ${ROS2_PROTO_MSG}/control_msgs
+  ${ROS2_PROTO_MSG}/localization_msgs
+  ${ROS2_PROTO_MSG}/map_info_msgs
+  ${ROS2_PROTO_MSG}/perception_em_msgs
+  ${ROS2_PROTO_MSG}/planning_msgs
+  ${ROS2_PROTO_MSG}/safety_guardian_msgs
+  ${ROS2_PROTO_MSG}/common_msgs
+  ${CURRENT_ROOT_INSTALL_DIR}/lib
+)
+
+# Create shared library
+set(PROJECT_NAME_LIB safety_guardian_component)
+add_library(${PROJECT_NAME_LIB} SHARED ${SAFETY_GUARDIAN_FILES})
+
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  target_compile_definitions(${PROJECT_NAME_LIB}
+      PRIVATE SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL=1)
+  message(STATUS "SafetyGuardian debug JSONL: enabled (x86_64)")
+else()
+  message(STATUS
+      "SafetyGuardian debug JSONL: disabled (${CMAKE_SYSTEM_PROCESSOR})")
+endif()
+
+if(NOT module_version)
+    set(module_version $ENV{MODULE_VERSION})
+    if(NOT module_version)
+        set(module_version "0.1.0")
+    endif()
+endif()
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)" _ ${module_version})
+set(MODULE_SOVERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+set_target_properties(${PROJECT_NAME_LIB} PROPERTIES
+    VERSION ${module_version}
+    SOVERSION ${MODULE_SOVERSION}
+)
+
+target_include_directories(${PROJECT_NAME_LIB} BEFORE PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/../
+)
+
+# Message dependencies
+set(dependencies
+    common_msgs
+    chassis_msgs
+    control_msgs
+    localization_msgs
+    map_info_msgs
+    perception_em_msgs
+    planning_msgs
+    safety_guardian_msgs
+    pnc_common
+)
+
+target_link_libraries(${PROJECT_NAME_LIB}
+                      gflags
+                      glog::glog
+                      ${PROTOBUF_LIBRARIES}
+                      ${dependencies}
+                      ${APOLLO_CORE_LIBRARIES}
+                      ${APOLLO_MSG_LIBRARIES}
+                      )
+
+enable_testing()
+file(GLOB SAFETY_GUARDIAN_UNIT_TEST_FILES
+    ${CMAKE_CURRENT_LIST_DIR}/tools/tests/*_unit_test.cc)
+set(SAFETY_GUARDIAN_UNIT_TEST_TARGETS)
+foreach(TEST_SOURCE ${SAFETY_GUARDIAN_UNIT_TEST_FILES})
+  get_filename_component(TEST_TARGET ${TEST_SOURCE} NAME_WE)
+  add_executable(${TEST_TARGET} EXCLUDE_FROM_ALL ${TEST_SOURCE})
+  target_link_libraries(${TEST_TARGET} ${PROJECT_NAME_LIB})
+  add_test(NAME ${TEST_TARGET} COMMAND ${TEST_TARGET})
+  list(APPEND SAFETY_GUARDIAN_UNIT_TEST_TARGETS ${TEST_TARGET})
+endforeach()
+add_custom_target(safety_guardian_tests
+    DEPENDS ${SAFETY_GUARDIAN_UNIT_TEST_TARGETS})
+
+add_executable(safety_guardian_offline_replay EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_LIST_DIR}/tools/offline_replay.cc)
+target_link_libraries(safety_guardian_offline_replay ${PROJECT_NAME_LIB})
+
+# Install library
+install(TARGETS ${PROJECT_NAME_LIB}
+        DESTINATION lib/)
+
+# Install module descriptor
+file(GLOB MODULE_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/module/*.module
+    )
+install(FILES ${MODULE_FILES} DESTINATION module/)

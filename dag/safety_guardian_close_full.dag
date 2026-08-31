@@ -1,0 +1,26 @@
+modules {
+    module : "module/base/health_master.module"
+    module : "module/safety_guardian_close_loop.module"
+    module : "module/planning.module"
+    module : "module/control.module"
+    module : "module/safety_guardian.module"
+    module : "module/base/sim_time.module"
+    module : "module/pnc_play_ebag.module"
+    module : "module/lichtblick_bridge.module"
+}
+
+messages { message : "message/message_buffer.config" }
+
+executor { thread_pool_size : 30 }
+executor { group_name : "pnc" thread_pool_size : 12 nice : -1 }
+time_type : TIMESTAMP_US
+topology { enable_remote : false }
+broker { inter_type : COMM_RTPS remote_type : COMM_RTPS }
+log {
+    dir : "./log"
+    prefix : "pnc"
+    level : INFO
+    console : false
+    size : 10
+    number : 300
+}

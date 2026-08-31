@@ -1071,10 +1071,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260824.101555;
+    (*nv_ptr_)["lat_controller_version"] = 20260828.174555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
+  ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -1568,6 +1569,41 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "No valid steer command from active MPC solver.";
     return false;
   }
+
+  // zjc@20260827 Add: Smooth transition for switching between dual MPC
+  const double kMpcSmoothTransitionThreshDeg = 3.0;
+  const double kMpcSmoothTransitionThreshTime = 2.0;
+  const double kMpcSmoothTransitionStep = 1.0;
+  const double delta_mpc_desired = std::abs(steer_cmd_blended - prev_mpc_steer_out);
+
+  if ((use_cartesian_output != prev_use_cartesian_output_) && 
+      delta_mpc_desired > kMpcSmoothTransitionThreshDeg / kRadToSteerDeg) {
+    is_need_to_smooth_transition_ = true;
+    mpc_smooth_transition_cnt_ = 0;
+  }
+
+  if ((delta_mpc_desired < kMpcSmoothTransitionThreshDeg / kRadToSteerDeg) ||
+      (mpc_smooth_transition_cnt_ > kMpcSmoothTransitionThreshTime / FLAGS_control_period)) {
+    is_need_to_smooth_transition_ = false;
+    mpc_smooth_transition_cnt_ = 0;
+  }
+
+  if (is_need_to_smooth_transition_) {
+    if (steer_cmd_blended > prev_mpc_steer_out) {
+      steer_cmd_blended = std::min(steer_cmd_blended, 
+        prev_mpc_steer_out + kMpcSmoothTransitionStep / kRadToSteerDeg);
+    } else {
+      steer_cmd_blended = std::max(steer_cmd_blended, 
+        prev_mpc_steer_out - kMpcSmoothTransitionStep / kRadToSteerDeg);
+    }
+    mpc_smooth_transition_cnt_ ++;
+    mpc_smooth_transition_cnt_ = std::min(mpc_smooth_transition_cnt_, 
+      static_cast<int>(kMpcSmoothTransitionThreshTime / FLAGS_control_period) + 10);
+  }
+
+  prev_use_cartesian_output_ = use_cartesian_output;
+  prev_mpc_steer_out = steer_cmd_blended;
+
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["run_both_mpc_flag"] = run_both_mpc;
     (*nv_ptr_)["run_error_only"] = run_error_only;
@@ -1583,6 +1619,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_cmd_error_output"] = steer_cmd_error * kRadToSteerDeg;
     (*nv_ptr_)["steer_cmd_mpc_output"] = steer_cmd_blended * kRadToSteerDeg;
     (*nv_ptr_)["real_steering_angle"] = real_steering_angle_ * kRadToSteerDeg;
+    (*nv_ptr_)["delta_mpc_desired"] = delta_mpc_desired * kRadToSteerDeg;
+    (*nv_ptr_)["is_need_to_smooth_transition"] = is_need_to_smooth_transition_;
+    (*nv_ptr_)["mpc_smooth_transition_cnt"] = mpc_smooth_transition_cnt_;
+
   }
   ADEBUG << "run_both_mpc_flag: " << run_both_mpc;
   ADEBUG << "run_error_only: " << run_error_only;
@@ -1596,7 +1636,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "steer_cmd_cartesian_output: " << steer_cmd_cartesian * kRadToSteerDeg;
   ADEBUG << "steer_cmd_error_output: " << steer_cmd_error * kRadToSteerDeg;
   ADEBUG << "steer_cmd_mpc_output: " << steer_cmd_blended * kRadToSteerDeg;
-
+  ADEBUG << "delta_mpc_desired: " << delta_mpc_desired * kRadToSteerDeg;
+  ADEBUG << "is_need_to_smooth_transition: " << is_need_to_smooth_transition_;
+  ADEBUG << "mpc_smooth_transition_cnt: " << mpc_smooth_transition_cnt_;
 
   // 限制方向盘转角
   const double current_steer_bound =
@@ -1815,7 +1857,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "steer_blend_weight: " << steer_blend_weight_;
   ADEBUG << "steer_angle_yaw_rate: "
          << steer_blend_weight_ * steer_angle_yaw_rate * kRadToSteerDeg;
-  const double steer_yawrate_cmd =
+  double steer_yawrate_cmd =
       steer_blend_weight_ * steer_angle_yaw_rate;
 
 
@@ -2065,9 +2107,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                                     double lat_err, double velocity) -> double {
     if (velocity < 0.0) velocity = 0.0;
     if (velocity > 60.0 / 3.6) {
-      return 5.0;
-    } else if (velocity > 40.0 / 3.6) {
       return 10.0;
+    } else if (velocity > 40.0 / 3.6) {
+      return 20.0;
     } else if (velocity > 25.0 / 3.6) {
       return 25.0;
     } else {
@@ -2108,7 +2150,31 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lat_err_pid_comp_used"] = lat_err_pid_comp * kRadToSteerDeg;
   }
 
-    // dead control
+  // zjc@20260828 Add correction in extreme situations
+  bool is_extreme_situations = false;
+  if ((!use_cartesian_output) && 
+      std::fabs(max_kappa) < 0.03 && 
+      std::fabs(debug->mpc_l_error()) > 0.1 && 
+      std::fabs(debug->heading_error()) < (1.0 / kRadToDeg)) {
+    is_extreme_situations = true;
+    if (debug->mpc_l_error() * lat_err_pid_out < -1e-6) { // pid没错
+      if (lat_err_pid_out * control_cmd[0] < -1e-8) { // 转向不一致
+        correction_extreme_situation_cnt_ --;
+        correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
+      } else {
+        correction_extreme_situation_cnt_ ++;
+        correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
+      }
+      control_cmd[0] = correction_extreme_situation_cnt_ / 5.0 * control_cmd[0];
+
+      if (lat_err_pid_out * steer_yawrate_cmd < -1e-8) { // 转向不一致
+        steer_yawrate_cmd = 0.0;
+      }
+    }
+  }
+  ADEBUG << "is_extreme_situations: " << is_extreme_situations;
+
+  // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
   if (fabs(control_cmd[0]) <= dead_threshold) {
     control_cmd[0] = 0.0;
@@ -2165,6 +2231,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "feedforward_factor: " << feedforward_factor_;
   ADEBUG << "current_steer_bound: " << current_steer_bound * kRadToSteerDeg;
   if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["is_extreme_situations"] = is_extreme_situations;
     (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_lookahead_before_bound"] = 
@@ -3104,6 +3171,45 @@ void LatController::UpdateStateBound(
     (*nv_ptr_)["lane_change_alpha_ref"] = lane_change_alpha_ref;
   }
   ADEBUG << "lane_change_alpha_ref: " << lane_change_alpha_ref;
+
+  // zjc@20260825 Inter-frame smoothing for delta_r sequence
+  const double kInterFrameAlpha = 0.6;  // 0.6 * new + 0.4 * previous
+  if (!prev_reference_state_vec_.empty() &&
+      prev_reference_state_vec_.size() == reference_state_vec_.size()) {
+    for (int i = 0; i < prediction_horizon_ + 1; ++i) {
+      const double delta_r_new = reference_state_vec_[i](2);
+      const double delta_r_old = prev_reference_state_vec_[i](2);
+      const double delta_r_blend =
+          kInterFrameAlpha * delta_r_new +
+          (1.0 - kInterFrameAlpha) * delta_r_old;
+
+      // 1. Update reference state and control
+      reference_state_vec_[i](2) = delta_r_blend;
+      reference_control_vec_[i](0) = delta_r_blend;
+
+      // 2. Recompute disturbance w_d with blended delta_r
+      const double velocity =
+          std::max(2.0, resample_trajectory[i].v());
+      const double cos_delta = std::cos(delta_r_blend);
+      const double cos_delta_sq_inv = 1.0 / (cos_delta * cos_delta);
+      matrix_wd_vec_[i](1) = -1.0 * velocity / wheel_base_
+                             * delta_r_blend
+                             * cos_delta_sq_inv
+                             * mpc_ts_;
+    }
+  }
+  // Cache current (post-smoothing) reference for next frame
+  prev_reference_state_vec_ = reference_state_vec_;
+
+  if (nv_ptr_ != nullptr) {
+    (*nv_ptr_)["delta_ref_0"] = reference_state_vec_[0](2);
+    (*nv_ptr_)["delta_ref_1"] = reference_state_vec_[1](2);
+    (*nv_ptr_)["delta_ref_N"] = reference_state_vec_.back()(2);
+  }
+  ADEBUG << "delta_ref_0: " << reference_state_vec_[0](2);
+  ADEBUG << "delta_ref_1: " << reference_state_vec_[1](2);
+  ADEBUG << "delta_ref_N: " << reference_state_vec_.back()(2);
+
   // ADEBUG << "matrix_a_vec_: " << matrix_a_vec_.size();
   // ADEBUG << "matrix_b_vec_: " << matrix_b_vec_.size();
   // ADEBUG << "matrix_wd_vec_: " << matrix_wd_vec_.size();
@@ -3231,10 +3337,69 @@ void LatController::UpdateQRMatrix() {
   } else {
     lane_change_matrix_q_gain = 1.0;
   }
-  if(nv_ptr_ != nullptr) {
+
+  // zjc@20260828 Adaptive Q/Rd adjustment based on lateral error magnitude
+  // When lateral error grows large, the default R_d (80000) overwhelms
+  // Q(0,0) (25), preventing the MPC from correcting e_y.  This block
+  // boosts Q(0,0) and reduces R_d in two stages so that the correction
+  // gradient Q(0,0)·e_y² can compete with the rate penalty R_d·Δu².
+
+  // Only activate when heading is roughly aligned (e_θ < 3°) but lateral
+  // error is large.  When e_θ is already significant, Q(1,1)·e_θ provides
+  // sufficient correction gradient through the e_θ→e_y coupling, and
+  // additional Q(0,0) boost would cause double-correction and oscillation.
+  const double abs_lat_error = std::fabs(matrix_state_(0, 0));
+  const double abs_phi_error = std::fabs(matrix_state_(1, 0));
+  const double kHeadingSmallThreshRad = 1.0 / kRadToDeg;
+  double lat_err_adaptive_q_scale = 1.0;
+  double lat_err_adaptive_rd_scale = 1.0;
+  double lat_err_adaptive_r_scale = 1.0;
+  double lat_err_adaptive_q22_scale = 1.0;
+  if (abs_phi_error < kHeadingSmallThreshRad) {
+    if (abs_lat_error > 0.2) {
+      // Level 2: large lateral error with small heading error
+      lat_err_adaptive_q_scale  = 8.0;    // Q(0,0): 25 → 200
+      lat_err_adaptive_rd_scale = 0.1;    // R_d:    80000 → 8000
+      lat_err_adaptive_r_scale  = 0.5;    // R:      800 → 400
+      lat_err_adaptive_q22_scale = 0.5;  // Q(2,2): 7 → 3.5 (reduce δ_ref tracking)
+    } else if (abs_lat_error > 0.1) {
+      // Level 1: moderate lateral error with small heading error
+      lat_err_adaptive_q_scale  = 4.0;    // Q(0,0): 25 → 100
+      lat_err_adaptive_rd_scale = 0.25;   // R_d:    80000 → 20000
+      lat_err_adaptive_r_scale  = 0.7;    // R:      800 → 560
+      lat_err_adaptive_q22_scale = 0.8;  // Q(2,2): 7 → 5.6
+    }
+  }
+  matrix_q_updated_(0, 0)  *= lat_err_adaptive_q_scale;
+  matrix_qf_updated_(0, 0) *= lat_err_adaptive_q_scale;
+  matrix_q_updated_(2, 2)  *= lat_err_adaptive_q22_scale;
+  matrix_r_updated_(0, 0)  *= lat_err_adaptive_r_scale;
+  matrix_rd_updated_(0, 0) *= lat_err_adaptive_rd_scale;
+
+  if (nv_ptr_ != nullptr) {
     (*nv_ptr_)["lane_change_matrix_q_gain"] = lane_change_matrix_q_gain;
+    (*nv_ptr_)["matrix_q_updated_00"] = matrix_q_updated_(0, 0);
+    (*nv_ptr_)["matrix_q_updated_11"] = matrix_q_updated_(1, 1);
+    (*nv_ptr_)["matrix_q_updated_22"] = matrix_q_updated_(2, 2);
+    (*nv_ptr_)["matrix_qf_updated_00"] = matrix_qf_updated_(0, 0);
+    (*nv_ptr_)["matrix_qf_updated_11"] = matrix_qf_updated_(1, 1);
+    (*nv_ptr_)["matrix_qf_updated_22"] = matrix_qf_updated_(2, 2);
+    (*nv_ptr_)["matrix_r_updated"] = matrix_r_updated_(0, 0);
+    (*nv_ptr_)["matrix_rd_updated"] = matrix_rd_updated_(0, 0);
+    (*nv_ptr_)["lat_err_adaptive_q_scale"] = lat_err_adaptive_q_scale;
+    (*nv_ptr_)["lat_err_adaptive_rd_scale"] = lat_err_adaptive_rd_scale;
   }
   ADEBUG << "lane_change_matrix_q_gain: " << lane_change_matrix_q_gain;
+  ADEBUG << "matrix_q_updated_00: " << matrix_q_updated_(0, 0);
+  ADEBUG << "matrix_q_updated_11: " << matrix_q_updated_(1, 1);
+  ADEBUG << "matrix_q_updated_22: " << matrix_q_updated_(2, 2);
+  ADEBUG << "matrix_qf_updated_00: " << matrix_qf_updated_(0, 0);
+  ADEBUG << "matrix_qf_updated_11: " << matrix_qf_updated_(1, 1);
+  ADEBUG << "matrix_qf_updated_22: " << matrix_qf_updated_(2, 2);
+  ADEBUG << "matrix_r_updated: " << matrix_r_updated_(0, 0);
+  ADEBUG << "matrix_rd_updated: " << matrix_rd_updated_(0, 0);
+  ADEBUG << "lat_err_adaptive_q_scale: " << lat_err_adaptive_q_scale;
+  ADEBUG << "lat_err_adaptive_rd_scale: " << lat_err_adaptive_rd_scale;
   // matrix_q_updated_(0, 0) *= kappa_lateral_table_->Interpolate(
   //     std::fabs(matched_position_point_.path_point().kappa()));
   // matrix_qf_updated_(0, 0) *= kappa_lateral_table_->Interpolate(

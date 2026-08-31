@@ -1,0 +1,924 @@
+export const DEBUG_FRAME_SCHEMA = "safety_guardian.debug_frame.v2";
+
+export type RiskSeverity = "NONE" | "WARNING" | "IMMINENT" | "CRITICAL";
+
+export type RiskSource =
+  | "NONE"
+  | "INPUT_HEALTH"
+  | "PLANNING_TRAJECTORY"
+  | "WORLD_MODEL"
+  | "COLLISION"
+  | "OCC_COLLISION"
+  | "MAIN_FUNCTION"
+  | "DYNAMICS"
+  | "PLATOON";
+
+export interface Point2D {
+  x: number | null;
+  y: number | null;
+}
+
+export interface EgoDebug {
+  valid: boolean;
+  x: number | null;
+  y: number | null;
+  heading: number | null;
+  speed_mps: number | null;
+  /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
+  global_state?: number | null;
+  global_state_name?: string | null;
+  /** Chassis VehicleBodyInfo.hnp_work_status, e.g. 3 = HNP_CONTROL. */
+  hnp_work_status?: number | null;
+  hnp_status_name?: string | null;
+  /** Chassis VehicleBodyInfo.ipts_function_mode_req, e.g. 2 = TRAJECTORY_FOLLOW. */
+  ipts_function_mode_req?: number | null;
+  ipts_function_mode_req_name?: string | null;
+  polygon: Point2D[];
+  hitch_point?: Point2D | null;
+  trailer_valid?: boolean | null;
+  trailer_heading?: number | null;
+  trailer_polygon?: Point2D[];
+}
+
+export interface TrajectoryPointDebug {
+  x: number | null;
+  y: number | null;
+  theta: number | null;
+  s: number | null;
+  v: number | null;
+  relative_time: number | null;
+}
+
+export interface CollisionInfoDebug {
+  evaluated?: boolean | null;
+  has_collision?: boolean | null;
+  contact_region?: string | null;
+  ttc_sec?: number | null;
+  collision_x?: number | null;
+  collision_y?: number | null;
+  path_s?: number | null;
+  contact_body?: string | null;
+}
+
+export interface ObstacleDebug {
+  prediction_trajectories?: {
+    maneuver_type: number;
+    probability: number | null;
+    points: {
+      x: number | null;
+      y: number | null;
+      theta: number | null;
+      v: number | null;
+      relative_time: number | null;
+    }[];
+  }[];
+  id: number;
+  x: number | null;
+  y: number | null;
+  heading: number | null;
+  vx: number | null;
+  vy: number | null;
+  length: number | null;
+  width: number | null;
+  type?: number | null;
+  sub_type?: number | null;
+  is_static?: boolean | null;
+  classification?: string | null;
+  classification_reason?: string | null;
+  used_by_freespace?: boolean | null;
+  used_by_lateral_escape?: boolean | null;
+  tracking_time?: number | null;
+  fusion_state?: number | null;
+  is_debug_obstacle?: number | null;
+  polygon: Point2D[];
+  collision_info?: CollisionInfoDebug | null;
+}
+
+export interface PredictionTrajectoryDebug {
+  maneuver_type: number;
+  probability: number | null;
+  points: {
+    x: number | null;
+    y: number | null;
+    theta: number | null;
+    v: number | null;
+    relative_time: number | null;
+  }[];
+}
+
+export interface OccPolygonDebug {
+  id?: number | null;
+  has_id?: boolean | null;
+  vx?: number | null;
+  vy?: number | null;
+  has_velocity?: boolean | null;
+  is_static?: boolean | null;
+  type?: number | null;
+  sub_type?: number | null;
+  tracking_time?: number | null;
+  platoon_veh_order?: number | null;
+  source?: string | null;
+  points: Point2D[];
+  collision_info?: CollisionInfoDebug | null;
+}
+
+export interface SweptPolygonDebug {
+  source: RiskSource | string;
+  label: string;
+  path_s_begin: number | null;
+  path_s_end: number | null;
+  points: Point2D[];
+}
+
+export interface FreeSpaceLateralIntervalDebug {
+  l_min: number | null;
+  l_max: number | null;
+}
+
+export interface FreeSpaceBlockedIntervalDebug
+  extends FreeSpaceLateralIntervalDebug {
+  source_type?: string | null;
+  source_id?: string | null;
+}
+
+export interface FreeSpaceSampleDebug {
+  valid?: boolean | null;
+  invalid_reason?: string | null;
+  s?: number | null;
+  x?: number | null;
+  y?: number | null;
+  theta?: number | null;
+  has_road_boundary?: boolean | null;
+  road_right_l?: number | null;
+  road_left_l?: number | null;
+  blocked_intervals?: FreeSpaceBlockedIntervalDebug[];
+  free_intervals?: FreeSpaceLateralIntervalDebug[];
+  center_blocked?: boolean | null;
+  center_clearance_m?: number | null;
+  widest_interval_width_m?: number | null;
+  widest_interval?: FreeSpaceLateralIntervalDebug | null;
+}
+
+export interface FreeSpaceDebug {
+  valid?: boolean | null;
+  invalid_reason?: string | null;
+  used_default_road_boundary?: boolean | null;
+  sample_step_m?: number | null;
+  max_s_m?: number | null;
+  static_obstacle_count?: number | null;
+  center_corridor_blocked?: boolean | null;
+  nearest_center_blocked_s?: number | null;
+  samples?: FreeSpaceSampleDebug[];
+}
+
+export interface LaneLineDebug {
+  id: string;
+  type: string;
+  source: string;
+  points: Point2D[];
+}
+
+export interface PlatoonObjectDebug {
+  id: string;
+  role: string;
+  source: string;
+  valid: boolean;
+  x: number | null;
+  y: number | null;
+  heading: number | null;
+  speed_mps: number | null;
+  polygon: Point2D[];
+  tractor_polygon?: Point2D[];
+  hitch_point?: Point2D | null;
+  trailer_valid?: boolean | null;
+  trailer_heading?: number | null;
+  trailer_polygon?: Point2D[];
+  prediction_trajectories?: PredictionTrajectoryDebug[];
+}
+
+export interface RiskTriggerDebug {
+  source: RiskSource | string;
+  severity: RiskSeverity | string;
+  target_id: string;
+  label: string;
+  x: number | null;
+  y: number | null;
+}
+
+export interface CollisionEventDebug {
+  valid?: boolean | null;
+  source?: RiskSource | string | null;
+  severity?: RiskSeverity | string | null;
+  target_id?: string | null;
+  time_sec?: number | null;
+  absolute_time_sec?: number | null;
+  contact_valid?: boolean | null;
+  contact_x?: number | null;
+  contact_y?: number | null;
+  contact_region?: string | null;
+  contact_body?: string | null;
+  articulation_angle_rad?: number | null;
+  ego_x?: number | null;
+  ego_y?: number | null;
+  ego_heading?: number | null;
+  ego_s?: number | null;
+  path_s_begin?: number | null;
+  path_s_end?: number | null;
+  obstacle_x?: number | null;
+  obstacle_y?: number | null;
+  obstacle_heading?: number | null;
+  risk_distance_m?: number | null;
+  overlap?: boolean | null;
+  trigger_type?: string | null;
+  contour_distance_m?: number | null;
+  buffered_contour_distance_m?: number | null;
+  stop_corridor_distance_m?: number | null;
+  probability?: number | null;
+  maneuver_type?: number | null;
+  reason?: string | null;
+}
+
+export interface RiskDebug {
+  severity: RiskSeverity;
+  source: RiskSource;
+  reason: string;
+}
+
+export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
+
+export interface RiskEvidenceDebug {
+  evidence_id?: string | null;
+  evidence_key?: string | null;
+  source: RiskSource;
+  severity: RiskSeverity;
+  direction: RiskDirection;
+  target_id: string;
+  ttc_sec: number | null;
+  center_distance_m?: number | null;
+  contour_distance_m?: number | null;
+  buffered_contour_distance_m?: number | null;
+  stop_corridor_distance_m?: number | null;
+  longitudinal_distance_m?: number | null;
+  lateral_distance_m?: number | null;
+  time_to_overlap_sec?: number | null;
+  time_to_min_distance_sec?: number | null;
+  stop_margin_m?: number | null;
+  confidence: number | null;
+  brake_feasibility_evaluated?: boolean | null;
+  brake_feasible?: boolean | null;
+  required_deceleration_mps2?: number | null;
+  available_deceleration_mps2?: number | null;
+  brake_margin_mps2?: number | null;
+  effective_brake_distance_m?: number | null;
+  closing_speed_mps?: number | null;
+  reason: string;
+}
+
+export interface ActionDebug {
+  emergency_brake: boolean;
+  emergency_steering: boolean;
+  decelerate_isvalid: boolean;
+  steering_isvalid: boolean;
+  decelerate: number | null;
+  steering: number | null;
+  steering_rate: number | null;
+}
+
+export interface TrajectoryTrackingControlDebug {
+  evaluated?: boolean | null;
+  tracking_valid?: boolean | null;
+  trajectory_id?: number | null;
+  timestamp_sec?: number | null;
+  nearest_point_index?: number | null;
+  target_point_index?: number | null;
+  lookahead_m?: number | null;
+  cross_track_error_m?: number | null;
+  heading_error_rad?: number | null;
+  target_x?: number | null;
+  target_y?: number | null;
+  target_heading?: number | null;
+  target_curvature?: number | null;
+  feedforward_steering_deg?: number | null;
+  feedback_steering_deg?: number | null;
+  requested_steering_deg?: number | null;
+  limited_steering_deg?: number | null;
+  steering_rate_degps?: number | null;
+  steering_clamped?: boolean | null;
+  steering_rate_clamped?: boolean | null;
+  rejection_reason?: string | null;
+}
+
+export interface AlarmsDebug {
+  front_vehicle_collision_warning?: boolean | null;
+  front_vru_collision_warning?: boolean | null;
+  front_blind_zone_object_warning?: boolean | null;
+  side_squeeze_object_warning?: boolean | null;
+  side_merging_object_warning?: boolean | null;
+  side_vru_warning?: boolean | null;
+  rear_fast_approaching_vehicle_warning?: boolean | null;
+  multiple_vru_warning?: boolean | null;
+  vru_abnormal_behavior_warning?: boolean | null;
+  potential_cut_in_warning?: boolean | null;
+  wrong_way_vehicle_warning?: boolean | null;
+  road_departure_warning?: boolean | null;
+  rollover_warning?: boolean | null;
+  reserved_1?: boolean | null;
+  reserved_2?: boolean | null;
+  reserved_3?: boolean | null;
+  reserved_4?: boolean | null;
+  reserved_5?: boolean | null;
+}
+
+export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
+  key: keyof AlarmsDebug;
+  label: string;
+}> = [
+  { key: "front_vehicle_collision_warning", label: "前车碰撞" },
+  { key: "front_vru_collision_warning", label: "前向VRU碰撞" },
+  { key: "front_blind_zone_object_warning", label: "前盲区目标" },
+  { key: "side_squeeze_object_warning", label: "侧向挤压" },
+  { key: "side_merging_object_warning", label: "侧向汇入" },
+  { key: "side_vru_warning", label: "侧向VRU" },
+  {
+    key: "rear_fast_approaching_vehicle_warning",
+    label: "后方快速接近",
+  },
+  { key: "multiple_vru_warning", label: "多VRU" },
+  { key: "vru_abnormal_behavior_warning", label: "VRU异常行为" },
+  { key: "potential_cut_in_warning", label: "潜在加塞" },
+  { key: "wrong_way_vehicle_warning", label: "逆行车辆" },
+  { key: "road_departure_warning", label: "偏离道路" },
+  { key: "rollover_warning", label: "侧翻风险" },
+  { key: "reserved_1", label: "预留1" },
+  { key: "reserved_2", label: "预留2" },
+  { key: "reserved_3", label: "预留3" },
+  { key: "reserved_4", label: "预留4" },
+  { key: "reserved_5", label: "预留5" },
+];
+
+export function activeAlarmChannels(
+  alarms: AlarmsDebug | null | undefined,
+): Array<{ key: keyof AlarmsDebug; label: string }> {
+  if (alarms == null) {
+    return [];
+  }
+  return ALARM_CHANNEL_LABELS.filter((item) => alarms[item.key] === true);
+}
+
+export interface SafetyCoDriverDebug {
+  timestamp_sec?: number | null;
+  /** Legacy debug-frame field. New logs no longer emit it. */
+  safety_mode?: string | null;
+  guardian_state?: string | null;
+  control_permission?: ControlPermissionDecisionDebug | null;
+  /** Legacy debug-frame field, normalized by debugLogLoader. */
+  control_authority?: ControlPermissionDecisionDebug | null;
+  risk_evidence_count?: number | null;
+  has_highest_risk?: boolean | null;
+  highest_risk?: Partial<RiskEvidenceDebug> | null;
+  selected_trajectory_id?: number | null;
+  action_snapshot?: Partial<ActionDebug> | null;
+  final_output_snapshot?: Partial<ActionDebug> | null;
+  final_output_released?: boolean | null;
+  output_guard_applied?: boolean | null;
+  alarms?: AlarmsDebug | null;
+  reason?: string | null;
+}
+
+export interface ControlPermissionBlockerDebug {
+  code?: string | null;
+  reason?: string | null;
+}
+
+export interface ControlPermissionDecisionDebug {
+  configured_level?: string | null;
+  health_ceiling?: string | null;
+  effective_level?: string | null;
+  released_level?: string | null;
+  configured_level_value?: number | null;
+  health_ceiling_value?: number | null;
+  effective_level_value?: number | null;
+  released_level_value?: number | null;
+  state_duration_sec?: number | null;
+  recovery_progress_sec?: number | null;
+  transition_reason?: string | null;
+  longitudinal_blockers?: ControlPermissionBlockerDebug[];
+  lateral_blockers?: ControlPermissionBlockerDebug[];
+}
+
+export interface PlatoonStatusDebug {
+  function_mode?: string | null;
+  scenario?: string | null;
+  stage?: string | null;
+  role?: string | null;
+  platoon_state?: string | null;
+  target_vehicle_id?: string | null;
+  lead_vehicle_id?: string | null;
+  target_speed_mps?: number | null;
+  lead_speed_mps?: number | null;
+  relative_speed_mps?: number | null;
+  thw_sec?: number | null;
+  target_thw_sec?: number | null;
+  inter_distance_m?: number | null;
+  target_inter_distance_m?: number | null;
+  ttc_sec?: number | null;
+}
+
+export interface PlanningStatusDebug {
+  mode?: string | null;
+  scenario?: string | null;
+  stage?: string | null;
+  trajectory_type?: string | null;
+  target_lane_id?: string | null;
+  path_id?: string | null;
+  is_replan?: boolean | null;
+  error_code?: string | null;
+  timestamp_sec?: number | null;
+  delay_ms?: number | null;
+}
+
+export interface ControlStatusDebug {
+  timestamp_sec?: number | null;
+  delay_ms?: number | null;
+  steering_cmd_deg?: number | null;
+  steering_actual_deg?: number | null;
+  acceleration_cmd_mps2?: number | null;
+  acceleration_actual_mps2?: number | null;
+  brake_cmd?: boolean | null;
+  emergency_brake?: boolean | null;
+  lateral_error_m?: number | null;
+  heading_error_deg?: number | null;
+  speed_error_mps?: number | null;
+  solver_status?: string | null;
+}
+
+export interface InputHealthDebug {
+  required_inputs_ready?: boolean | null;
+  allow_control_release?: boolean | null;
+  observation_ready?: boolean | null;
+  longitudinal_ready?: boolean | null;
+  lateral_ready?: boolean | null;
+  reason?: string | null;
+  observation_blockers?: ControlPermissionBlockerDebug[];
+  longitudinal_blockers?: ControlPermissionBlockerDebug[];
+  lateral_blockers?: ControlPermissionBlockerDebug[];
+  localization_delay_ms?: number | null;
+  chassis_delay_ms?: number | null;
+  planning_delay_ms?: number | null;
+  prediction_delay_ms?: number | null;
+  occ_delay_ms?: number | null;
+  control_delay_ms?: number | null;
+  stale_topics?: string[];
+  sensor_lost?: boolean | null;
+  map_quality?: string | null;
+  issues?: ModelIssueDebug[];
+}
+
+export interface TopicStateDebug {
+  name: string;
+  category?: string | null;
+  received?: boolean | null;
+  stale?: boolean | null;
+  last_receive_time_sec?: number | null;
+  message_timestamp_sec?: number | null;
+  delay_ms?: number | null;
+  element_count?: number | null;
+}
+
+export interface LateralEscapeSideDebug {
+  candidate_id?: string | null;
+  direction?: string | null;
+  selected?: boolean | null;
+  evaluated?: boolean | null;
+  drivable?: boolean | null;
+  valid?: boolean | null;
+  dynamics_valid?: boolean | null;
+  trailer_trajectory_valid?: boolean | null;
+  lateral_shift_m?: number | null;
+  obstacle_clearance_m?: number | null;
+  restricted_line_clearance_m?: number | null;
+  max_abs_curvature?: number | null;
+  max_lateral_acceleration_mps2?: number | null;
+  max_abs_steering_feedforward_deg?: number | null;
+  max_abs_steering_rate_degps?: number | null;
+  max_abs_articulation_angle_deg?: number | null;
+  max_abs_articulation_rate_degps?: number | null;
+  trailer_obstacle_clearance_m?: number | null;
+  trailer_restricted_line_clearance_m?: number | null;
+  blocked_reason?: string | null;
+  avoidance_path?: TrajectoryPointDebug[];
+}
+
+export interface LateralEscapeDebug {
+  enabled?: boolean | null;
+  evaluated?: boolean | null;
+  selected_direction?: string | null;
+  selected_candidate_id?: string | null;
+  left?: LateralEscapeSideDebug;
+  right?: LateralEscapeSideDebug;
+  candidates?: LateralEscapeSideDebug[];
+}
+
+export interface ActionTraceDebug {
+  primary_risk_evidence_id?: string | null;
+  controlling_evidence_id?: string | null;
+  selected_trajectory_id?: number | null;
+}
+
+export interface TaskTraceDebug {
+  name: string;
+  success: boolean;
+  duration_ms: number | null;
+  evidence_before: number;
+  evidence_after: number;
+  trajectories_before: number;
+  trajectories_after: number;
+  risk_before: string;
+  risk_after: string;
+  brake_before: boolean;
+  brake_after: boolean;
+  steer_before: boolean;
+  steer_after: boolean;
+  summary: string;
+}
+
+export type SceneState = "UNKNOWN" | "APPROACH" | "ON" | "EXIT";
+export type SceneType = "TOLL_STATION" | "INTERSECTION" | "RAMP" | "TUNNEL";
+
+export interface DebugSceneMark {
+  state: SceneState | string;
+  distance_m: number | null;
+  distance_valid?: boolean | null;
+  data_time_sec?: number | null;
+  age_sec?: number | null;
+  source?: string | null;
+}
+
+export interface DebugSceneContext {
+  valid: boolean;
+  toll_station: DebugSceneMark;
+  intersection: DebugSceneMark;
+  ramp: DebugSceneMark;
+  tunnel: DebugSceneMark;
+  primary_scene: SceneType | string;
+  primary_state: SceneState | string;
+  primary_distance_m: number | null;
+  primary_distance_valid?: boolean | null;
+  primary_source?: string | null;
+  data_time_sec?: number | null;
+  age_sec?: number | null;
+}
+
+export interface ThresholdComparisonDebug {
+  source: string;
+  target_id: string;
+  metric: string;
+  value: number | null;
+  warning: number | null;
+  imminent: number | null;
+  critical: number | null;
+  unit: string;
+  result: string;
+}
+
+export interface CapabilityLimitsDecisionDebug {
+  valid: boolean;
+  decelerate_requested: boolean;
+  steering_requested: boolean;
+  requested_decelerate: number | null;
+  final_decelerate: number | null;
+  min_allowed_decelerate: number | null;
+  max_allowed_decelerate: number | null;
+  decelerate_clamped: boolean;
+  requested_steering: number | null;
+  final_steering: number | null;
+  max_abs_steering: number | null;
+  steering_clamped: boolean;
+  requested_steering_rate: number | null;
+  final_steering_rate: number | null;
+  max_abs_steering_rate: number | null;
+  steering_rate_clamped: boolean;
+}
+
+export interface ModelIssueDebug {
+  code: string;
+  reason?: string | null;
+  target_id?: string | null;
+  metric_name?: string | null;
+  metric_value?: number | null;
+  metric_unit?: string | null;
+  duration_sec?: number | null;
+}
+
+export interface PlanningTrajectorySummaryDebug {
+  checked?: boolean | null;
+  valid?: boolean | null;
+  point_count?: number | null;
+  horizon_time_sec?: number | null;
+  horizon_distance_m?: number | null;
+  max_time_gap_sec?: number | null;
+  max_distance_gap_m?: number | null;
+  max_speed_mps?: number | null;
+  min_speed_mps?: number | null;
+  max_abs_accel_mps2?: number | null;
+  max_abs_kappa?: number | null;
+  reason?: string | null;
+}
+
+export interface PrimaryDriverModelDebug {
+  planning_trajectory?: PlanningTrajectorySummaryDebug;
+  issues?: ModelIssueDebug[];
+}
+
+export interface EgoModelDebug {
+  issues?: ModelIssueDebug[];
+}
+
+export interface EgoPredictedTrajectorySampleDebug {
+  relative_time?: number | null;
+  path_s?: number | null;
+  x: number | null;
+  y: number | null;
+  theta?: number | null;
+  kappa?: number | null;
+  v?: number | null;
+  a?: number | null;
+  tractor_polygon?: Point2D[];
+  trailer_valid?: boolean | null;
+  trailer_polygon?: Point2D[];
+  coarse_envelope_valid?: boolean | null;
+  coarse_window_t_begin?: number | null;
+  coarse_window_t_end?: number | null;
+  tractor_coarse_envelope?: Point2D[];
+  trailer_coarse_envelope?: Point2D[];
+}
+
+export interface EgoPredictedPathPointDebug extends Point2D {
+  theta: number | null;
+  kappa: number | null;
+  s: number | null;
+  theta_sub?: number | null;
+}
+
+export interface EgoPredictedTrajectoryDebug {
+  source?: string | null;
+  path_valid?: boolean | null;
+  path_points?: EgoPredictedPathPointDebug[];
+  trajectory_valid?: boolean | null;
+  sample_dt_sec?: number | null;
+  horizon_sec?: number | null;
+  coarse_window_sec?: number | null;
+  trajectory_samples?: EgoPredictedTrajectorySampleDebug[];
+}
+
+export interface HistoryTrajectoryDebug {
+  valid?: boolean | null;
+  id?: number | null;
+  points?: TrajectoryPointDebug[];
+}
+
+export interface WorldModelStatsDebug {
+  valid?: boolean | null;
+  invalid_reason?: string | null;
+  planning_trajectory_point_count?: number | null;
+  control_adjusted_planning_trajectory_point_count?: number | null;
+  prediction_obstacle_count?: number | null;
+  processed_prediction_obstacle_count?: number | null;
+  static_prediction_obstacle_count?: number | null;
+  dynamic_prediction_obstacle_count?: number | null;
+  occ_polygon_count?: number | null;
+  processed_occ_polygon_count?: number | null;
+  static_occ_polygon_count?: number | null;
+  dynamic_occ_polygon_count?: number | null;
+  freespace_valid?: boolean | null;
+  freespace_invalid_reason?: string | null;
+  freespace_sample_count?: number | null;
+  freespace_static_obstacle_count?: number | null;
+  freespace_center_corridor_blocked?: boolean | null;
+  freespace_nearest_center_blocked_s?: number | null;
+  lateral_escape_obstacle_polygon_count?: number | null;
+  lateral_escape_filtered_obstacle_polygon_count?: number | null;
+  issues?: ModelIssueDebug[];
+}
+
+export interface EgoRegionNamedPolygonDebug {
+  name?: string | null;
+  points?: Point2D[];
+}
+
+export interface EgoRegionMapDebug {
+  valid?: boolean | null;
+  invalid_reason?: string | null;
+  has_trailer?: boolean | null;
+  articulation_angle_rad?: number | null;
+  articulation_angle_valid?: boolean | null;
+  polygons?: EgoRegionNamedPolygonDebug[];
+}
+
+export interface EgoRegionMapLayerVisibility {
+  enabled: boolean;
+  regions: Record<string, boolean>;
+}
+
+/** Master off by default; tractor/trailer can be toggled after enabling. */
+export interface CoarseEnvelopeLayerVisibility {
+  enabled: boolean;
+  tractor: boolean;
+  trailer: boolean;
+}
+
+export function createDefaultCoarseEnvelopeLayers(): CoarseEnvelopeLayerVisibility {
+  return {
+    enabled: false,
+    tractor: false,
+    trailer: false,
+  };
+}
+
+export interface SafetyGuardianDebugFrame {
+  schema: typeof DEBUG_FRAME_SCHEMA;
+  frame_index: number;
+  timestamp_sec: number | null;
+  ego: EgoDebug;
+  planning_trajectory: TrajectoryPointDebug[];
+  control_adjusted_planning_trajectory?: TrajectoryPointDebug[];
+  ego_predicted_trajectory?: EgoPredictedTrajectoryDebug;
+  ego_history_path?: HistoryTrajectoryDebug;
+  lead_history_path?: HistoryTrajectoryDebug;
+  lane_lines?: LaneLineDebug[];
+  platoon_objects?: PlatoonObjectDebug[];
+  prediction_obstacles: ObstacleDebug[];
+  occ_polygons: OccPolygonDebug[];
+  processed_occ_polygons?: OccPolygonDebug[];
+  /** @deprecated Prefer processed_occ_polygons filtered by is_static. */
+  static_occ_polygons?: OccPolygonDebug[];
+  /** @deprecated Prefer processed_occ_polygons filtered by is_static. */
+  dynamic_occ_polygons?: OccPolygonDebug[];
+  swept_polygons?: SweptPolygonDebug[];
+  ego_region_map?: EgoRegionMapDebug;
+  freespace?: FreeSpaceDebug;
+  risk_triggers?: RiskTriggerDebug[];
+  collision_events?: CollisionEventDebug[];
+  risk_evidences?: RiskEvidenceDebug[];
+  risk: RiskDebug;
+  action_trace?: ActionTraceDebug;
+  trajectory_tracking_control?: TrajectoryTrackingControlDebug;
+  safety_codriver?: SafetyCoDriverDebug;
+  action: ActionDebug;
+  platoon?: PlatoonStatusDebug;
+  primary_driver_model?: PrimaryDriverModelDebug;
+  ego_model?: EgoModelDebug;
+  planning_status?: PlanningStatusDebug;
+  control_status?: ControlStatusDebug;
+  input_health?: InputHealthDebug;
+  topic_states?: TopicStateDebug[];
+  world_model?: WorldModelStatsDebug;
+  lateral_escape?: LateralEscapeDebug;
+  task_trace?: TaskTraceDebug[];
+  threshold_comparisons?: ThresholdComparisonDebug[];
+  capability_limits_decision?: CapabilityLimitsDecisionDebug;
+  safety_envelope_decision?: CapabilityLimitsDecisionDebug;
+  scene_context?: DebugSceneContext;
+}
+
+export interface LayerVisibility {
+  lane: boolean;
+  lateralEscape: boolean;
+  platoon: boolean;
+  planning: boolean;
+  egoPredictedTrajectory: boolean;
+  egoPredictedTrajectorySamples: boolean;
+  egoHistoryPath: boolean;
+  leadHistoryPath: boolean;
+  prediction: boolean;
+  occInner: boolean;
+  occObstacle: boolean;
+  occTarget: boolean;
+  occStatic: boolean;
+  occDynamic: boolean;
+  swept: boolean;
+  freespace: boolean;
+  riskThresholds: boolean;
+  evidence: boolean;
+  ego: boolean;
+  grid: boolean;
+  egoRegionMap: EgoRegionMapLayerVisibility;
+  coarseEnvelope: CoarseEnvelopeLayerVisibility;
+}
+
+export function severityLevel(severity: RiskSeverity): number {
+  switch (severity) {
+    case "WARNING":
+      return 1;
+    case "IMMINENT":
+      return 2;
+    case "CRITICAL":
+      return 3;
+    case "NONE":
+    default:
+      return 0;
+  }
+}
+
+export function severityColor(severity: RiskSeverity): string {
+  switch (severity) {
+    case "WARNING":
+      return "#d99a00";
+    case "IMMINENT":
+      return "#d66436";
+    case "CRITICAL":
+      return "#d93025";
+    case "NONE":
+    default:
+      return "#1b8a5a";
+  }
+}
+
+export function normalizeRiskSeverity(
+  severity: RiskSeverity | string | null | undefined,
+): RiskSeverity {
+  const normalized = String(severity ?? "NONE").toUpperCase();
+  if (
+    normalized === "WARNING" ||
+    normalized === "IMMINENT" ||
+    normalized === "CRITICAL"
+  ) {
+    return normalized;
+  }
+  return "NONE";
+}
+
+function considerRiskCandidate(
+  severity: RiskSeverity | string | null | undefined,
+  source: RiskSource | string | null | undefined,
+  best: { severity: RiskSeverity; source: RiskSource | string },
+): void {
+  const normalized = normalizeRiskSeverity(severity);
+  const level = severityLevel(normalized);
+  if (level <= severityLevel(best.severity)) {
+    return;
+  }
+  best.severity = normalized;
+  if (source != null && String(source).length > 0) {
+    best.source = source;
+  }
+}
+
+/** Ledger / collision detection severity (may exceed Guardian output risk). */
+export function detectedRiskSeverity(
+  frame: SafetyGuardianDebugFrame,
+): RiskSeverity {
+  return detectedRiskSummary(frame).severity;
+}
+
+export function detectedRiskSource(
+  frame: SafetyGuardianDebugFrame,
+): RiskSource | string {
+  return detectedRiskSummary(frame).source;
+}
+
+export function detectedRiskSummary(frame: SafetyGuardianDebugFrame): {
+  severity: RiskSeverity;
+  source: RiskSource | string;
+} {
+  const best = {
+    severity: "NONE" as RiskSeverity,
+    source: "NONE" as RiskSource | string,
+  };
+  considerRiskCandidate(
+    frame.safety_codriver?.highest_risk?.severity,
+    frame.safety_codriver?.highest_risk?.source,
+    best,
+  );
+  for (const evidence of frame.risk_evidences ?? []) {
+    considerRiskCandidate(evidence.severity, evidence.source, best);
+  }
+  for (const event of frame.collision_events ?? []) {
+    if (event.valid === false) {
+      continue;
+    }
+    considerRiskCandidate(event.severity, event.source, best);
+  }
+  return best;
+}
+
+/** Chart / HUD severity: prefer detected risk, fall back to Guardian output. */
+export function effectiveRiskSeverity(
+  frame: SafetyGuardianDebugFrame,
+): RiskSeverity {
+  const detected = detectedRiskSeverity(frame);
+  if (detected !== "NONE") {
+    return detected;
+  }
+  return normalizeRiskSeverity(frame.risk?.severity);
+}
+
+export function effectiveRiskSource(
+  frame: SafetyGuardianDebugFrame,
+): RiskSource | string {
+  const detected = detectedRiskSummary(frame);
+  if (detected.severity !== "NONE") {
+    return detected.source;
+  }
+  return frame.risk?.source ?? "NONE";
+}

@@ -1,0 +1,336 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "tasks/action/lateral_escape/lateral_escape_search.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "tasks/action/lateral_escape/lateral_escape_dynamics.h"
+#include "tasks/action/lateral_escape/lateral_escape_lane.h"
+#include "tasks/action/lateral_escape/lateral_escape_path.h"
+#include "tasks/action/lateral_escape/lateral_escape_selector.h"
+#include "common/geometry/collision_query_engine.h"
+#include "common/geometry/geometry2d.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+namespace geom = ::deepway::safety_guardian::geometry;
+using SteadyClock = std::chrono::steady_clock;
+
+bool SearchTimedOut(const SteadyClock::time_point& deadline) {
+  return SteadyClock::now() >= deadline;
+}
+
+double ElapsedMs(const SteadyClock::time_point& start) {
+  return std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(
+             SteadyClock::now() - start)
+      .count();
+}
+
+double ComputeClearanceToPolygons(
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config,
+    int direction_sign,
+    double lateral_shift_m,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug) {
+  if (trajectory_points.empty() || obstacle_polygons.empty()) {
+    return std::numeric_limits<double>::infinity();
+  }
+  if (SearchTimedOut(deadline)) {
+    return 0.0;
+  }
+
+  std::vector<CollisionQueryObject> objects;
+  objects.reserve(obstacle_polygons.size());
+  for (const auto& obstacle : obstacle_polygons) {
+    CollisionQueryObject object;
+    object.id = "escape_obstacle:" + std::to_string(objects.size());
+    object.index = objects.size();
+    object.polygon = obstacle.polygon;
+    object.has_velocity = obstacle.has_velocity;
+    object.vx = obstacle.vx;
+    object.vy = obstacle.vy;
+    objects.emplace_back(std::move(object));
+  }
+
+  CollisionQueryVehicleShape shape;
+  shape.label = "escape_candidate";
+  shape.ego_half_width_m = collision_config.ego_half_width_m;
+  shape.ego_front_offset_m = collision_config.ego_front_offset_m;
+  shape.ego_rear_offset_m = collision_config.ego_rear_offset_m;
+  shape.lateral_buffer_m = escape_config.lateral_buffer_m;
+
+  CollisionQueryPathOptions options;
+  options.max_consider_path_s_m = escape_config.max_consider_path_s_m;
+  options.lateral_shift_direction = direction_sign;
+  options.lateral_shift_m = lateral_shift_m;
+  options.lateral_shift_ramp_s =
+      DefaultCollisionQueryShiftRampS(lateral_shift_m);
+  options.broad_phase_expansion_m = escape_config.required_clearance_m;
+  options.stop_on_first_overlap = true;
+  const double remaining_ms =
+      std::chrono::duration<double, std::milli>(deadline - SteadyClock::now())
+          .count();
+  options.max_duration_ms = std::max(0.0, remaining_ms);
+
+  const std::vector<CollisionQueryVehicleShape> shapes = {shape};
+  const auto query_result =
+      QueryPathCollision(trajectory_points, objects, shapes, options);
+  const auto* shape_result = query_result.FindShape("escape_candidate");
+  if (debug != nullptr && shape_result != nullptr) {
+    debug->obstacle_precise_distance_count +=
+        shape_result->precise_distance_count;
+  }
+  if (query_result.timed_out) {
+    return 0.0;
+  }
+  if (shape_result == nullptr || !shape_result->closest.valid) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return shape_result->min_clearance_m;
+}
+
+LateralEscapeOption EvaluateEscapeOption(
+    const WorldModel& world_model,
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config,
+    int direction_sign,
+    double lateral_shift_m,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug) {
+  LateralEscapeOption option;
+  if (debug != nullptr) {
+    ++debug->evaluation_count;
+  }
+  option.direction = direction_sign;
+  option.lateral_shift_m = std::max(0.0, lateral_shift_m);
+
+  const auto swept_start = SteadyClock::now();
+  const auto shifted_swept_polygons = BuildLateralEscapeShiftedSweptPolygons(
+      trajectory_points, escape_config, collision_config, direction_sign,
+      option.lateral_shift_m);
+  if (debug != nullptr) {
+    debug->swept_polygon_build_ms += ElapsedMs(swept_start);
+    debug->swept_polygon_count += shifted_swept_polygons.size();
+  }
+
+  const auto lane_start = SteadyClock::now();
+  const auto lane_check = CheckLateralEscapeLaneConstraints(
+      world_model, shifted_swept_polygons, escape_config, deadline, debug);
+  if (debug != nullptr) {
+    debug->lane_check_ms += ElapsedMs(lane_start);
+  }
+  option.drivable = lane_check.valid;
+  option.restricted_line_clearance_m = lane_check.min_clearance_m;
+  option.blocked_reason = lane_check.blocked_reason;
+  if (!option.drivable) {
+    option.valid = false;
+    return option;
+  }
+
+  const auto clearance_start = SteadyClock::now();
+  option.clearance_m = ComputeClearanceToPolygons(
+      trajectory_points, obstacle_polygons, escape_config, collision_config,
+      direction_sign, option.lateral_shift_m, deadline, debug);
+  if (debug != nullptr) {
+    debug->obstacle_clearance_ms += ElapsedMs(clearance_start);
+  }
+  if (SearchTimedOut(deadline)) {
+    option.valid = false;
+    option.blocked_reason = "lateral escape search timeout";
+    return option;
+  }
+  option.valid = !std::isnan(option.clearance_m) &&
+                 option.clearance_m >= escape_config.required_clearance_m;
+  return option;
+}
+
+LateralEscapeOption SearchMinimumValidEscapeOption(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& planning_trajectory,
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoCapabilityLimits& capability_limits,
+    const TrailerCollisionConfig& trailer_config,
+    int direction_sign,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug,
+    std::vector<LateralEscapeSideDebug>* candidates) {
+  constexpr double kCoarseStepM = 0.2;
+  const double max_shift_m = std::max(0.0, escape_config.lateral_shift_m);
+  LateralEscapeOption best_option;
+  best_option.direction = direction_sign;
+  if (max_shift_m <= geom::kEpsilon) {
+    return best_option;
+  }
+
+  for (double shift_m = kCoarseStepM;
+       shift_m <= max_shift_m + geom::kEpsilon;
+       shift_m += kCoarseStepM) {
+    if (SearchTimedOut(deadline)) {
+      if (best_option.blocked_reason.empty()) {
+        best_option.blocked_reason = "lateral escape search timeout";
+      }
+      return best_option;
+    }
+    const double bounded_shift_m = std::min(shift_m, max_shift_m);
+    LateralEscapeOption option =
+        EvaluateEscapeOption(world_model, trajectory_points, obstacle_polygons,
+                             escape_config, collision_config, direction_sign,
+                             bounded_shift_m, deadline, debug);
+
+    if (option.valid) {
+      const auto path_start = SteadyClock::now();
+      option.avoidance_path = BuildLateralEscapeAvoidancePath(
+          trajectory_points, direction_sign, option.lateral_shift_m,
+          escape_config);
+      if (debug != nullptr) {
+        debug->avoidance_path_build_ms += ElapsedMs(path_start);
+      }
+      const auto dynamics = ValidateLateralEscapeDynamics(
+          ego_model, planning_trajectory, world_model, capability_limits,
+          escape_config, trailer_config, obstacle_polygons, deadline, debug,
+          &option.avoidance_path);
+      option.dynamics_valid = dynamics.dynamics_valid;
+      option.trailer_trajectory_valid =
+          dynamics.trailer_trajectory_valid;
+      option.max_abs_curvature = dynamics.max_abs_curvature;
+      option.max_lateral_acceleration_mps2 =
+          dynamics.max_lateral_acceleration_mps2;
+      option.max_abs_steering_feedforward_deg =
+          dynamics.max_abs_steering_feedforward_deg;
+      option.max_abs_steering_rate_degps =
+          dynamics.max_abs_steering_rate_degps;
+      option.max_abs_articulation_angle_deg =
+          dynamics.max_abs_articulation_angle_deg;
+      option.max_abs_articulation_rate_degps =
+          dynamics.max_abs_articulation_rate_degps;
+      option.trailer_obstacle_clearance_m =
+          dynamics.trailer_obstacle_clearance_m;
+      option.trailer_restricted_line_clearance_m =
+          dynamics.trailer_restricted_line_clearance_m;
+      option.valid = dynamics.valid;
+      if (!dynamics.valid) {
+        option.blocked_reason = dynamics.blocked_reason;
+      }
+    }
+
+    if (candidates != nullptr) {
+      LateralEscapeSideDebug candidate_debug;
+      FillLateralEscapeSideDebug(option, &candidate_debug);
+      candidates->emplace_back(std::move(candidate_debug));
+    }
+
+    if (IsBetterLateralEscapeOption(option, best_option)) {
+      best_option = option;
+    }
+  }
+
+  return best_option;
+}
+
+}  // namespace
+
+LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& planning_trajectory,
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoCapabilityLimits& capability_limits,
+    const TrailerCollisionConfig& trailer_config,
+    int direction_sign,
+    double lateral_shift_m,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug) {
+  auto option = EvaluateEscapeOption(
+      world_model, trajectory_points, obstacle_polygons, escape_config,
+      collision_config, direction_sign, lateral_shift_m, deadline, debug);
+  if (!option.valid) {
+    return option;
+  }
+  option.avoidance_path = BuildLateralEscapeAvoidancePath(
+      trajectory_points, direction_sign, option.lateral_shift_m,
+      escape_config);
+  const auto dynamics = ValidateLateralEscapeDynamics(
+      ego_model, planning_trajectory, world_model, capability_limits,
+      escape_config, trailer_config, obstacle_polygons, deadline, debug,
+      &option.avoidance_path);
+  option.dynamics_valid = dynamics.dynamics_valid;
+  option.trailer_trajectory_valid = dynamics.trailer_trajectory_valid;
+  option.max_abs_curvature = dynamics.max_abs_curvature;
+  option.max_lateral_acceleration_mps2 =
+      dynamics.max_lateral_acceleration_mps2;
+  option.max_abs_steering_feedforward_deg =
+      dynamics.max_abs_steering_feedforward_deg;
+  option.max_abs_steering_rate_degps = dynamics.max_abs_steering_rate_degps;
+  option.max_abs_articulation_angle_deg =
+      dynamics.max_abs_articulation_angle_deg;
+  option.max_abs_articulation_rate_degps =
+      dynamics.max_abs_articulation_rate_degps;
+  option.trailer_obstacle_clearance_m =
+      dynamics.trailer_obstacle_clearance_m;
+  option.trailer_restricted_line_clearance_m =
+      dynamics.trailer_restricted_line_clearance_m;
+  option.valid = dynamics.valid;
+  option.blocked_reason = dynamics.valid ? "" : dynamics.blocked_reason;
+  return option;
+}
+
+LateralEscapeOption EvaluateBestLateralEscapeOptionWithDynamics(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& planning_trajectory,
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoCapabilityLimits& capability_limits,
+    const TrailerCollisionConfig& trailer_config,
+    int direction_sign,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug,
+    std::vector<LateralEscapeSideDebug>* candidates) {
+  return SearchMinimumValidEscapeOption(
+      world_model, ego_model, planning_trajectory, trajectory_points,
+      obstacle_polygons, escape_config, collision_config, capability_limits,
+      trailer_config, direction_sign, deadline, debug, candidates);
+}
+
+LateralEscapeOption EvaluateBestLateralEscapeOption(
+    const WorldModel& world_model,
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
+    const LateralEscapeConfig& escape_config,
+    const PredictionObstacleCollisionConfig& collision_config,
+    int direction_sign,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug,
+    std::vector<LateralEscapeSideDebug>* candidates) {
+  return EvaluateBestLateralEscapeOptionWithDynamics(
+      world_model, EgoModel{}, {}, trajectory_points, obstacle_polygons,
+      escape_config, collision_config, EgoCapabilityLimits{},
+      TrailerCollisionConfig{}, direction_sign, deadline, debug, candidates);
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway

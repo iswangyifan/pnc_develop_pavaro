@@ -1214,14 +1214,15 @@ void LeadVehicle::FindLaneOfLeadVehicle(
   }
   pnc::SLPoint lv_sl;
   constexpr double longi_offset_thres = 0.0;
+  constexpr double longi_tail_extend_thres = 30.0;
   for (const auto& reference_line : reference_lines) {
     if (!reference_line.XYToSL(lv, &lv_sl)) {
       continue;
     }
     if (lv_sl.s() < reference_line.reference_points().front().s() -
                         longi_offset_thres ||
-        lv_sl.s() >
-            reference_line.reference_points().back().s() + longi_offset_thres) {
+        lv_sl.s() > reference_line.reference_points().back().s() +
+                        longi_tail_extend_thres) {
       continue;
     }
 

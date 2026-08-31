@@ -27,21 +27,22 @@ class ObjectsExtractor {
                const HostContext& host, ObjectContext& obj_ctx, AES_ObjElement_T& main_target,
                float task_period_s);
 
-  void CheckNeighbor_obj(uint8_t main_tar_id, const HostContext& host,
+  void CheckNeighbor_obj(float main_tar_id, const HostContext& host,
                          const ObjectContext& obj_ctx,
                          bool& left_lane_obj, bool& right_lane_obj, pnc::SafetyOutput* const safety);
 
   void CheckNeighbor_occ(const HostContext& host,
                          const std::shared_ptr<pnc::EmOccObstacles>& occ_obstacles,
                          bool& left_lane_occupy, bool& right_lane_occupy,
-                         pnc::SafetyOutput* const safety);
+                         pnc::SafetyOutput* const safety,
+                         bool& left_lane_obj, bool& right_lane_obj);
 
  private:
 
   float CalculateXOLC(float obj_long_dis, float obj_lat_dis, float est_roc,
                       float host_yaw_rate, uint8_t sel);
 
-  float CalculateTTC(const AES_ObjElement_T& object);
+  float CalculateTTC(const AES_ObjElement_T& object, float host_speed_mps);
 
   void RearToVCS(float pos_x, float pos_y, float angle, float length,
                  float& long_dist, float& lat_dist);

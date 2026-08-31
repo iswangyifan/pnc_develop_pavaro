@@ -1,0 +1,6 @@
+# one row is one replay frame
+# empty obstacle/occ fields can be left blank
+ego_speed_mps,obstacle_id,obstacle_x,obstacle_y,obstacle_vx,obstacle_length,obstacle_width,obstacle_heading,occ_x,occ_y,occ_half_length,occ_half_width
+5.0,,,,,,,,,,,
+10.0,2,12.0,0.0,0.0,4.0,2.0,0.0,,,,
+6.0,,,,,,,,15.0,0.0,1.0,1.0

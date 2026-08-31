@@ -2,7 +2,7 @@
 #
 # logsim_web.sh —— 仿真回放（网页可视化版）
 #
-# 与 logsim.sh 功能一致（回放 ebag、按需启用 planning/control/safety 模块），
+# 与 logsim.sh 功能一致（回放 ebag、按需启用 planning/control/safety/guardian 模块），
 # 但可视化从「rviz2 + pavaro_bridge 桌面窗口」改为「浏览器网页」：
 #
 #   nginx(:8081) 静态托管 DViz/Foxglove 网页  ←HTTP←  浏览器
@@ -24,7 +24,11 @@
 #   -p              启用 planning 模块（DAG + config filter_topics）
 #   -c              启用 control 模块
 #   -safe           启用 safety + safety_monitor 模块
+#   -guardian       启用 safety_guardian 模块
 #   -d              打开 planning debug 数据发布（simulator.conf）
+#   --loop <true|false>  是否循环播放（临时改 looping，退出后还原）
+#   --slave         按「从板」角色运行（DAG board_role=BOARD_ROLE_SLAVE，IsSlave() 返回 true）
+#                   回放从板 bag 时必须加，否则 /slave 前缀的话题订阅不上；不加即为主板
 #   --gdb           使用 gdb 启动 pavaro（排查崩溃，进入 gdb 后输入 run 开始运行）
 # 网页可视化附加选项：
 #   --reinstall             强制重新解压 middleware.tar.gz / html.zip 到 /middleware
@@ -83,7 +87,9 @@ JUMP_FROM_START=""
 MODIFY_PLANNING=0
 MODIFY_CONTROL=0
 MODIFY_SAFETY=0
+MODIFY_GUARDIAN=0
 MODIFY_RVIZ_DEBUG=0
+BOARD_ROLE=BOARD_ROLE_MASTER   # --slave 时改为 BOARD_ROLE_SLAVE
 
 REINSTALL_ASSETS=0
 MANAGE_NGINX=1
@@ -91,6 +97,8 @@ STOP_NGINX_ON_EXIT=0
 NGINX_STARTED_BY_US=0
 MW_REDEPLOYED=0            # 本次是否重新解压了 middleware.tar.gz（nginx.conf 可能变→需 reload）
 USE_GDB=0                  # 是否使用 gdb 启动 pavaro
+MODIFY_LOOPING=0           # --loop：临时改 looping
+LOOPING_VALUE=""
 
 # ========== 通用清理函数（复用 logsim.sh 的思路） ==========
 # 反复起停后残留的 FastDDS 共享内存段会导致下一轮话题重复 / 数据错乱，进程退出后清理。
@@ -173,7 +181,9 @@ while [ $# -gt 0 ]; do
         -p) MODIFY_PLANNING=1; shift 1 ;;
         -c) MODIFY_CONTROL=1; shift 1 ;;
         -safe) MODIFY_SAFETY=1; shift 1 ;;
+        -guardian) MODIFY_GUARDIAN=1; shift 1 ;;
         -d) MODIFY_RVIZ_DEBUG=1; shift 1 ;;
+        --slave) BOARD_ROLE=BOARD_ROLE_SLAVE; shift 1 ;;
         --reinstall) REINSTALL_ASSETS=1; shift 1 ;;
         --no-nginx) MANAGE_NGINX=0; shift 1 ;;
         --stop-nginx-on-exit) STOP_NGINX_ON_EXIT=1; shift 1 ;;
@@ -184,10 +194,16 @@ while [ $# -gt 0 ]; do
             [ -z "$2" ] && { echo "错误：--ws-port 需要指定端口"; exit 1; }
             WS_PORT="$2"; shift 2 ;;
         --gdb) USE_GDB=1; shift 1 ;;
+        --loop)
+            [ -z "$2" ] && { echo "错误：--loop 需要指定 true 或 false"; exit 1; }
+            case "$2" in
+                true|false) MODIFY_LOOPING=1; LOOPING_VALUE="$2"; shift 2 ;;
+                *) echo "错误：--loop 只能是 true 或 false"; exit 1 ;;
+            esac ;;
         -h|--help) usage ;;
         *)
             echo "未知选项: $1"
-            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-d] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
+            echo "用法: $0 [-b <ebag路径>] [-s <秒数>] [-p] [-c] [-safe] [-guardian] [-d] [--loop true|false] [--slave] [--gdb] [--reinstall] [--no-nginx] [--stop-nginx-on-exit]"
             exit 1 ;;
     esac
 done
@@ -347,6 +363,50 @@ ensure_bridge_in_dag() {
 }
 
 # ============================================================================
+# D. 设置 DAG 的 board_role（决定 IsMaster() / IsSlave()）
+#    board_role 是 DagConfig 的顶层字段，只来自 DAG，bag 里没有这个信息。
+#    回放从板 bag 必须设成 BOARD_ROLE_SLAVE，否则 planning/control/safety 的
+#    SubTopic() 不加 /slave 前缀，/slave/perception/em/prediction 等话题订阅不上。
+# ============================================================================
+# Enc3 DAG：容器里部分工具（cat/sed/grep）读时透明解密、sed -i 写回时重加密。
+# 禁止对 Enc3 用 printf>> / 裸 open 追加明文，否则密文后粘明文，pavaro 解析失败。
+# 校验请用 cat|grep（走解密），不要用 grep -a（会扫密文）。
+dag_grep() {
+    cat "$DAG_FILE" | grep "$@"
+}
+
+set_board_role_in_dag() {
+    local role="$1"
+    [ -f "$DAG_FILE" ] || { echo "错误：DAG 文件不存在: $DAG_FILE"; exit 1; }
+
+    local target_re="^[[:space:]]*board_role[[:space:]]*:[[:space:]]*${role}[[:space:]]*$"
+    if dag_grep -qE "$target_re"; then
+        echo "DAG board_role 已是 $role，无需修改"
+        return 0
+    fi
+
+    [ -f "$BACKUP_DAG" ] || { cp "$DAG_FILE" "$BACKUP_DAG"; echo "已备份 DAG 文件至 $BACKUP_DAG"; }
+    DAG_MODIFIED=1
+
+    if dag_grep -qE '^[[:space:]]*board_role[[:space:]]*:'; then
+        sed -i -E "s|^([[:space:]]*board_role[[:space:]]*:[[:space:]]*).*|\1${role}|" "$DAG_FILE"
+    else
+        # 必须用 sed 追加（Enc3 会重加密）；不要 printf>>
+        sed -i -e '$a\' -e "board_role : ${role}" "$DAG_FILE"
+    fi
+
+    if dag_grep -qE "$target_re"; then
+        if [ "$role" = "BOARD_ROLE_SLAVE" ]; then
+            echo "已设置 DAG board_role = $role（从板：预测等话题订阅 /slave 前缀名）"
+        else
+            echo "已设置 DAG board_role = $role（主板：话题不加前缀）"
+        fi
+    else
+        echo "警告：设置 board_role 失败，请检查 $DAG_FILE"
+    fi
+}
+
+# ============================================================================
 # 主流程
 # ============================================================================
 ensure_web_assets
@@ -396,11 +456,24 @@ if [ -n "$JUMP_FROM_START" ]; then
     fi
 fi
 
-# ---------- 4. -p / -c / -safe：改 DAG 模块 + config filter_topics（与 logsim.sh 一致） ----------
+# ---------- 3b. --loop：修改 looping ----------
+if [ $MODIFY_LOOPING -eq 1 ]; then
+    [ -f "$CONFIG_FILE" ] || { echo "错误: 配置文件 $CONFIG_FILE 不存在"; exit 1; }
+    [ -f "$BACKUP_CONFIG" ] || { cp "$CONFIG_FILE" "$BACKUP_CONFIG"; echo "已备份配置文件至 $BACKUP_CONFIG"; }
+    sed -i -E "s/^([[:space:]]*looping[[:space:]]*:).*/\1 $LOOPING_VALUE/" "$CONFIG_FILE"
+    if grep -qE "looping[[:space:]]*:[[:space:]]*$LOOPING_VALUE" "$CONFIG_FILE"; then
+        echo "已设置 looping 为: $LOOPING_VALUE"; CONFIG_MODIFIED=1
+    else
+        echo "警告: 可能未成功替换 looping，请检查配置文件格式"
+    fi
+fi
+
+# ---------- 4. -p / -c / -safe / -guardian：改 DAG 模块 + config filter_topics（与 logsim.sh 一致） ----------
 NEED_MODIFY=0
 [ $MODIFY_PLANNING -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_CONTROL -eq 1 ] && NEED_MODIFY=1
 [ $MODIFY_SAFETY -eq 1 ] && NEED_MODIFY=1
+[ $MODIFY_GUARDIAN -eq 1 ] && NEED_MODIFY=1
 
 if [ $NEED_MODIFY -eq 1 ]; then
     [ -f "$BACKUP_DAG" ] || { [ -f "$DAG_FILE" ] && cp "$DAG_FILE" "$BACKUP_DAG" && echo "已备份 DAG 文件至 $BACKUP_DAG"; }
@@ -426,6 +499,13 @@ if [ $NEED_MODIFY -eq 1 ]; then
         if [ $SAFETY_OK -gt 0 ] && [ $SAFETY_MONITOR_OK -gt 0 ]; then
             echo "已取消 DAG 中 safety 和 safety_monitor 模块注释"; DAG_MODIFIED=1
         else echo "警告: 取消 DAG safety 相关模块注释失败"; fi
+    fi
+    if [ $MODIFY_GUARDIAN -eq 1 ]; then
+        sed -i 's/^\([[:space:]]*\)# \(module : "module\/safety_guardian\.module"\)/\1\2/' "$DAG_FILE"
+        GUARDIAN_OK=$(grep -v '^[[:space:]]*#' "$DAG_FILE" | grep -c 'module : "module/safety_guardian\.module"')
+        if [ $GUARDIAN_OK -gt 0 ]; then
+            echo "已取消 DAG 中 safety_guardian 模块注释"; DAG_MODIFIED=1
+        else echo "警告: 取消 DAG safety_guardian 模块注释失败"; fi
     fi
 
     if [ $MODIFY_PLANNING -eq 1 ]; then
@@ -455,6 +535,13 @@ if [ $NEED_MODIFY -eq 1 ]; then
             echo "已取消 config 中的 /pnc/safety_control 和 /pnc/safety_monitor 注释"; CONFIG_MODIFIED=1
         else echo "警告: 取消 config safety 相关话题注释失败"; fi
     fi
+    if [ $MODIFY_GUARDIAN -eq 1 ]; then
+        sed -i 's/^\([[:space:]]*\)# \([[:space:]]*"\/pnc\/safety_guardian",\)/\1\2/' "$CONFIG_FILE"
+        GUARDIAN_TOPIC_OK=$(grep -v '^[[:space:]]*#' "$CONFIG_FILE" | grep -c '"/pnc/safety_guardian",')
+        if [ $GUARDIAN_TOPIC_OK -gt 0 ]; then
+            echo "已取消 config 中的 /pnc/safety_guardian 注释"; CONFIG_MODIFIED=1
+        else echo "警告: 取消 config safety_guardian 话题注释失败"; fi
+    fi
 
     [ $DAG_MODIFIED -eq 0 ] && [ -f "$BACKUP_DAG" ] && { rm -f "$BACKUP_DAG"; echo "DAG 文件未实际修改，删除无效备份"; }
     [ $CONFIG_MODIFIED -eq 0 ] && [ -f "$BACKUP_CONFIG" ] && { rm -f "$BACKUP_CONFIG"; echo "配置文件未实际修改，删除无效备份"; }
@@ -477,10 +564,13 @@ if [ $MODIFY_RVIZ_DEBUG -eq 1 ]; then
     fi
 fi
 
-# ---------- 6. 确保网页数据源模块启用 ----------
+# ---------- 6. --slave：设置板卡角色（IsMaster() / IsSlave()） ----------
+set_board_role_in_dag "$BOARD_ROLE"
+
+# ---------- 7. 确保网页数据源模块启用 ----------
 ensure_bridge_in_dag
 
-# ---------- 7. 启动前清理残留进程 / 共享内存 ----------
+# ---------- 8. 启动前清理残留进程 / 共享内存 ----------
 echo "检查并清理残留进程..."
 pkill -x pavaro 2>/dev/null
 pkill -9 -f "data_recorder_master" 2>/dev/null
@@ -492,7 +582,7 @@ if pgrep -x pavaro >/dev/null 2>&1; then
 fi
 clean_stale_shm
 
-# ---------- 8. 启动 pavaro（回放） ----------
+# ---------- 9. 启动 pavaro（回放） ----------
 echo ""
 echo "==================================================================="
 echo "  网页可视化已就绪，请在浏览器打开："
@@ -509,6 +599,11 @@ if [ $USE_GDB -eq 1 ]; then
     echo "提示：gdb 启动后会自动忽略 SIGPIPE 并 run，崩溃后输入 bt full 查看堆栈。"
 fi
 
+if [ "$BOARD_ROLE" = "BOARD_ROLE_SLAVE" ]; then
+    echo "板卡角色: 从板 (IsSlave()=true)"
+else
+    echo "板卡角色: 主板 (IsMaster()=true)，如需回放从板 bag 请加 --slave"
+fi
 echo "启动 pavaro: $EXEC_CMD"
 
 # 用「后台任务 + wait」启动，确保 SIGINT 能被 trap 立即响应（pavaro 死锁时也能 Ctrl+C 退出）。
@@ -517,7 +612,7 @@ PAVARO_PID=$!
 wait "$PAVARO_PID"
 EXIT_CODE=$?
 
-# ---------- 9. 退出清理 ----------
+# ---------- 10. 退出清理 ----------
 # 还原所有被修改的配置（正常/异常退出都还原，与 logsim.sh -b/-p 语义保持一致的稳妥做法）
 if [ $EXIT_CODE -ne 0 ]; then
     echo "检测到 pavaro 异常退出 (exit code: $EXIT_CODE)，正在还原配置..."

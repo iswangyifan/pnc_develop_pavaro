@@ -1,0 +1,339 @@
+# Safety Guardian 自车区域地图（Ego Region Map）设计说明
+
+| 项 | 内容 |
+|---|---|
+| 模块 | `safety_guardian` |
+| 相关代码 | `common/world/ego_region_map.h`、`tasks/builders/ego_region_map_task.*` |
+| 管线位置 | `PrimaryDriverModelTask` / `EgoRegionMapTask` 之后、`OccProcessTask` 之前（`PredictionObstacleProcessTask` 内富化） |
+| 状态 | 区域多边形已落地；目标分类（填 `WorldModelObstacle::Region`）待接 |
+
+---
+
+## 1. 目的
+
+在自车周围建立一套**可可视化、可配置**的空间区域多边形（Region Map），用于：
+
+1. **调试可视化**：在 Foxglove / debug JSONL 中画出各风险关注区；
+2. **目标分类**：后续在 `PredictionObstacleProcessTask` 中，用目标轮廓与各 polygon 相交，给 `obstacle.region.*` 打标；
+3. **风险监控前置**：为前向、侧向、横穿、切入、后方等场景提供统一几何底座。
+
+区域之间**允许重叠**；是否互斥留给分类阶段的优先级与运动学门控，不在画图时裁切。
+
+---
+
+## 2. 坐标系与车身基准
+
+```
+        +y（左）
+         ↑
+         |
+         ········ 车头方向 → +x（前）
+         |
+    后轴原点（牵引车参考点）
+```
+
+| 符号 | 含义 | 默认值 |
+|---|---|---|
+| `x_front` | 保险杠相对后轴 | `6.521 m`（`ego_front_offset_m`） |
+| `x_rear_tractor` | 牵引车尾相对后轴 | `1.454 m` 后方（`ego_rear_offset_m`） |
+| `half_w` | 车半宽 | `1.3 m` |
+| 挂车 | hitch + `trailer_detection.theta` | 与 collision / debug 一致 |
+
+世界系与 `EgoState` / planning 轨迹相同；实现时在世界系生成 polygon。
+
+---
+
+## 3. 总览图
+
+俯视示意（+x 朝上 = 车头方向）：
+
+```text
+                         ▲ +x 前
+                         │
+         切入(左·1邻道)   │   前方行驶区(沿 planning，≤80m)   切入(右·1邻道)
+              \          │          │                          /
+               \    横穿左半(扩散) 盲区半圆 r=5m  横穿右半(扩散)
+                \        │          │                          /
+     左侧带(2邻道,+前后3m) │    ★牵引车 | 绞盘空隙 | 挂车★     右侧带
+              高危(2m,不前后伸)                              高危(2m)
+                         │
+                    后方区 = 历史轨迹 × (本车道+左右邻道)
+                         │
+                         ▼ 后
+```
+
+数据流：
+
+```mermaid
+flowchart LR
+  WM[WorldModelTask<br/>ego + history]
+  SR[SceneRecognitionTask]
+  PD[PrimaryDriverModelTask<br/>PredictedPath]
+  RM[EgoRegionMapTask<br/>画区域 polygon]
+  FS[FreeSpaceTask]
+  POP[PredictionObstacleProcessTask<br/>目标 × polygon → region 标志]
+
+  WM --> SR --> PD --> RM --> POP --> FS
+```
+
+---
+
+## 4. 各区域定义
+
+### 4.1 `ego_body` — 自车车身（精确两块）
+
+| 项 | 说明 |
+|---|---|
+| 存储 | `tractor_polygon` + `trailer_polygon`（可无挂） |
+| 牵引车 | `BuildVehicleBoxFromReference(后轴, heading, front, rear, half_w)` |
+| 挂车 | 有挂且 trailer 话题新鲜：按 hitch + 铰接角建第二块矩形 |
+| 绞盘空隙 | **不属于**车身；目标落在空隙中不得标 `ego_body_area` |
+
+```text
+  ┌──────────┐
+  │  牵引车   │  ← tractor_polygon
+  └────┬─────┘
+       ○ 绞盘（空隙，不画进 body）
+  ┌────┴─────┐
+  │   挂车    │  ← trailer_polygon
+  └──────────┘
+```
+
+---
+
+### 4.2 `front_blind_area` — 前方盲区
+
+| 项 | 说明 |
+|---|---|
+| 参考点 | 车头中点（保险杠） |
+| 形状 | **朝前半圆** |
+| 半径 | `5 m` |
+| 用途 | 车头近距不可见区（行人、低矮目标等） |
+
+```text
+          ╭─────╮
+        ╱         ╲     ← 半圆 r=5m
+       │     ●     │    ● = 车头中心
+        ╲_________╱
+           车头边
+```
+
+---
+
+### 4.3 `front_driving_area` — 前方行驶区
+
+| 项 | 说明 |
+|---|---|
+| 路径 | `ego_model.PredictedPath()`（planning） |
+| 半宽 | `half_w + 0.5 m` |
+| 最大长度 | 沿 path s 截断 **80 m** |
+| 刹停 | 规划轨迹已减速到接近 0 时**提前截断**，不硬拉到 80 m |
+| Fallback | 无 planning 时：车头起直行矩形 |
+
+```text
+  planning 轨迹
+       │
+  ╭────┼────╮  half_w+0.5
+  │    │    │
+  │    │    │  ... 最长 80m，或到刹停点
+  │    ●────│  ● 自车
+```
+
+---
+
+### 4.4 `ego_rear_area` — 自车后方
+
+| 项 | 说明 |
+|---|---|
+| 路径 | `ego_history_path` |
+| 宽度 | 本车道 + 左邻道 + 右邻道 |
+| 车道宽 | 默认 `3.75 m`，单道上限 `5.0 m` |
+| 半宽 | `0.5 × 3 × lane_width`（默认约 `5.625 m`） |
+
+```text
+  ★ 自车
+  │
+  │████████████████│  ← 历史轨迹扫掠（约三车道宽）
+  │████████████████│
+```
+
+---
+
+### 4.5 `ego_left_area` / `ego_right_area` — 自车左 / 右侧
+
+| 项 | 说明 |
+|---|---|
+| 纵向 | 车身包络 **前后各再伸出 3 m** |
+| 侧向 | **2 条邻道**（`2 × 3.75 m`），覆盖匝道并线观察 |
+| 大铰接角 | `\|articulation\| ≥ 15°` 时，对 **牵引车 + 挂车分别扩带再合并** |
+
+```text
+  ←3m→┌──────┐←3m→
+  ████│ 自车 │████   侧向 2 邻道
+  ████│      │████
+  ←3m→└──────┘←3m→
+```
+
+---
+
+### 4.6 `ego_left_high_risk_area` / `ego_right_high_risk_area` — 侧向高危
+
+| 项 | 说明 |
+|---|---|
+| 纵向 | **不**前后伸出，严格贴车身长度 |
+| 侧向 | 贴车约 **2 m** |
+| 大铰接角 | 同左右侧：双体分别计算再合并 |
+| 关系 | 嵌在 left/right 内，重叠保留 |
+
+```text
+  ┌──────┐
+ █│ 自车 │█  ← 仅 ~2m 贴身带
+ █└──────┘█
+```
+
+---
+
+### 4.7 `left_crossing_area` / `right_crossing_area` — 左 / 右横穿
+
+**形状约定（已定）：车头处底宽，向前扩散**（正三角 / 扇形开口朝前），不是收尖倒三角。
+
+| 项 | 说明 |
+|---|---|
+| 底（车头） | 覆盖本车道半宽（与 `front_driving` 半宽一致：`half_w+0.5`），左右对半分 |
+| 前向 | 侧向随纵深变宽：`w_far = w_base + v_cross × T` |
+| `v_cross` | 最大横穿速度 **25 kph** |
+| `T` | **2.5 s** |
+| 纵深 `L` | `clamp(ego_v×T, 8 m, 20 m)`，明显短于前方行驶区 |
+| 合起来 | 左右半区合成为覆盖正前方的扩散漏斗 |
+| 分类门控（后续） | 几何命中 **且** 有横穿动作（横向速度主导） |
+
+```text
+  远边（更宽）
+  ╲           ╱
+   ╲  左半  中线  右半  ╱
+    ╲               ╱
+     ■■■■■■■■■■■■■    ← 车头底宽 ≈ 本车道
+           车头
+```
+
+几何上可与 `front_driving` / 切入重叠；后续用相对速度区分：
+
+- `|v_lat|` 大 → 横穿；
+- 同向且向本车道的 `v_lat` → 切入。
+
+---
+
+### 4.8 `left_front_cut_in_area` / `right_front_cut_in_area` — 左 / 右前方潜在切入
+
+| 项 | 说明 |
+|---|---|
+| 起点 | **仅从车头往前**（不含车身平行段） |
+| 长度 | `min(80, max(20, v × 2.5))` m |
+| 侧向 | **1 条邻道** `3.75 m` |
+| 用途 | 同向邻道加塞；匝道并线观察主要靠 left/right 侧带 |
+
+```text
+  ████ 切入带(1邻道)
+  ████
+  ████←—— max(20, v·2.5)
+    ┌──────┐
+    │ 自车 │
+```
+
+---
+
+## 5. 参数汇总（`EgoRegionMapConfig`）
+
+| 配置键前缀 `ego_region_map.` | 默认 | 含义 |
+|---|---|---|
+| `enabled` | true | 总开关 |
+| `ego_half_width_m` | 1.3 | 车半宽 |
+| `ego_front_offset_m` | 6.521 | 前悬 |
+| `ego_rear_offset_m` | 1.454 | 后悬 |
+| `large_articulation_angle_deg` | 15 | 双体侧带切换角 |
+| `front_blind_radius_m` | 5 | 盲区半径 |
+| `front_driving_lateral_offset_m` | 0.5 | 行驶区相对半宽的外扩 |
+| `front_driving_max_s_m` | 80 | 行驶区最大弧长 |
+| `front_driving_stop_speed_mps` | 0.2 | 视为刹停的速度 |
+| `default_lane_width_m` | 3.75 | 默认车道宽 |
+| `max_lane_width_m` | 5.0 | 车道宽上限 |
+| `side_longitudinal_extend_m` | 3.0 | 侧带前后伸出 |
+| `side_adjacent_lane_count` | 2.0 | 侧带邻道数 |
+| `high_risk_lateral_m` | 2.0 | 高危侧向厚度 |
+| `crossing_ttc_sec` | 2.5 | 横穿时间窗 |
+| `crossing_max_speed_kph` | 25 | 横穿设计速度 |
+| `crossing_length_cap_m` | 20 | 横穿纵深上限 |
+| `crossing_length_min_m` | 8 | 横穿纵深下限 |
+| `cut_in_min_length_m` | 20 | 切入最短 |
+| `cut_in_time_sec` | 2.5 | 切入时间窗 |
+| `cut_in_adjacent_lane_count` | 1.0 | 切入邻道数 |
+
+---
+
+## 6. 与障碍物标志位的对应
+
+`WorldModelObstacle::Region`（目标侧布尔标志，由后续分类填写）：
+
+| 字段 | 对应 polygon |
+|---|---|
+| `front_driving_area` | `front_driving_area` |
+| `front_blind_area` | `front_blind_area` |
+| `ego_body_area` | `tractor_polygon` ∪ `trailer_polygon` |
+| `ego_rear_area` | `ego_rear_area` |
+| `ego_left_area` / `ego_right_area` | 同名 |
+| `ego_left_high_risk_area` / `ego_right_high_risk_area` | 同名 |
+| `left_crossing_area` / `right_crossing_area` | 同名 |
+| `left_front_cut_in_area` / `right_front_cut_in_area` | 同名 |
+
+建议主标签优先级（重叠时，后续实现可采纳）：
+
+```text
+ego_body > high_risk > front_blind > crossing/cut_in(看相对速度)
+  > front_driving > left/right > rear > none
+```
+
+---
+
+## 7. 调试输出
+
+Debug frame 字段：`ego_region_map`
+
+```json
+{
+  "valid": true,
+  "has_trailer": true,
+  "articulation_angle_rad": 0.12,
+  "polygons": [
+    {"name": "tractor_polygon", "points":[{"x":...,"y":...}, ...]},
+    {"name": "front_blind_area", "points":[...]},
+    ...
+  ]
+}
+```
+
+可用 `polygons[].name` 在可视化工具中分色绘制。
+
+---
+
+## 8. 覆盖范围自评与后续缺口
+
+**当前集合对近场风险粗分类足够**：正前跟车、车头盲区、侧碰/并行、贴身高危、横穿、切入、后方接近。
+
+可选后续增强（非本版必须）：
+
+| 缺口 | 说明 |
+|---|---|
+| 绞盘空隙专用区 | 现靠「非 body」间接覆盖；若要专监控可加 `hitch_gap_area` |
+| 侧后方 BSD 扇形 | 现用 rear ∩ left/right；经典后视镜盲区可另加扇形 |
+| 场景自适应 | 路口加宽横穿、匝道加长切入（可用 `SceneContext`） |
+
+---
+
+## 9. 相关文件
+
+- `modules/safety_guardian/common/world/ego_region_map.h`
+- `modules/safety_guardian/common/world/world_model.h`（`EgoRegionMap`、`WorldModelObstacle::Region`）
+- `modules/safety_guardian/common/config/safety_guardian_config.h`（`EgoRegionMapConfig`）
+- `modules/safety_guardian/tasks/builders/ego_region_map_task.cc`
+- `modules/safety_guardian/tasks/stages/context_build_task.cc`
+- `modules/safety_guardian/common/debug/debug_frame.h`（`DebugEgoRegionMap`）

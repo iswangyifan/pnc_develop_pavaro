@@ -8,8 +8,8 @@ vehicle_rollover_timer: 0.2
 occ_speed_threshold: 35.0
 is_overlap_timer: 3
 is_overlap_occ_timer: 5
-kobj_relative_time: 2.5
-kocc_relative_time: 2.5
+kobj_relative_time: 1.0
+kocc_relative_time: 1.0
 slip_rate_speed_threshold: 5.0
 front_left_slip_rate_threshold: 0.15
 front_right_slip_rate_threshold: 0.15
@@ -32,11 +32,11 @@ enable_check_insufficient_braking: true
 enable_check_slippery_road: true
 enable_check_planning_planner_sway: true
 enable_check_planning_planner_crosslane: true
-enable_check_trajectory_deviation: true
-kswayangleth: 20.0
-kswaytimewindow: 3.0
+enable_check_trajectory_deviation: false
+kswayangleth: 45.0
+kswaytimewindow: 2.0
 kswaytotalwindow: 6.0
-kswayminswaycount: 2
+kswayminswaycount: 3
 kcrosslane_continuous: 2.0
 kcrosslane_window_du: 5.0
 kcrosslane_du_thresh: 3.0

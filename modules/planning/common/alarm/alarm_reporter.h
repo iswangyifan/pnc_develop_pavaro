@@ -50,10 +50,12 @@ class AlarmReporter {
     for (auto it = reported_error_codes_.begin(); it != reported_error_codes_.end(); ) {
       auto itt = error_codes.find(*it);
       if (itt == error_codes.end()) {
-        //
         auto itr = ErrorTypeMap.find(*it);
         if (itr == ErrorTypeMap.end()) {
-          return;
+          AWARN << "Skip resolving unmapped planning alarm error type: "
+                << static_cast<uint64_t>(*it);
+          it = reported_error_codes_.erase(it);
+          continue;
         }
         uint32_t report_code = itr->second;
 
@@ -61,12 +63,14 @@ class AlarmReporter {
 
         auto itr2 = AlarmReportMessageMap.find(report_code);
         if (itr2 == AlarmReportMessageMap.end()) {
-          return;
+          AWARN << "Skip resolving planning alarm without message, report code: "
+                << report_code;
+          it = reported_error_codes_.erase(it);
+          continue;
         }
         auto& report_msg = itr2->second;
         reporter.report("PLANNING", report_msg.first, report_msg.second + " resolved", true);
-        // 返回下一个迭代器
-        it = reported_error_codes_.erase(it);  
+        it = reported_error_codes_.erase(it);
       } else {
         ++it;
       }

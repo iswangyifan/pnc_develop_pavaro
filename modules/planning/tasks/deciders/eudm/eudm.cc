@@ -53,11 +53,14 @@ void EUDM::Reset() {
 bool EUDM::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
-       if (reference_line_info == nullptr || frame == nullptr) {
+  if (!task_config_.enabled()) {
+    AERROR << "Skip EUDM according config.";
+    return true;
+  }
+  if (reference_line_info == nullptr || frame == nullptr) {
     return false;
   }
   Task::Process(reference_line_info,frame);
-  ADEBUG << "EUDM::Process: " << task_config_.enabled();
 
   // Print all reference line IDs and path IDs
   AINFO << "EUDM ref_lines: current=" << reference_line_info->path_id()

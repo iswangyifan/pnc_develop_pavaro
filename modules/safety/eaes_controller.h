@@ -98,6 +98,11 @@ class EaesController {
   // before being reset, to avoid flickering due to transient perception loss.
   uint8_t lane_line_invalid_cnt_[6] = {0};
   AES_LineElement_T lane_line_backup_[6];
+
+  int fusion0_tracked_perc_id_ = -1;
+  bool fusion0_center_offset_valid_ = false;
+  float fusion0_center_offset_x_ = 0.0f;
+  float fusion0_center_offset_y_ = 0.0f;
 };
 
 }  // namespace safety

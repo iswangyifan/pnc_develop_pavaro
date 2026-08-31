@@ -1,0 +1,684 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "tasks/builders/world_model_task.h"
+
+#include "common/geometry/geometry2d.h"
+#include "common/math/math_utils.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/types/ego_state.h"
+#include "common/util/coordinate.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <string>
+#include <utility>
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+bool IsFresh(const TopicState& topic_state, double now_sec,
+             double timeout_sec) {
+  return topic_state.received &&
+         now_sec - topic_state.last_receive_time_sec <= timeout_sec;
+}
+
+void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
+                                    WorldModel* world_model) {
+  if (world_model == nullptr) {
+    return;
+  }
+  for (const auto& polygon : obstacles.occ_obstacles()) {
+    WorldModelOccPolygon world_polygon;
+    world_polygon.id = polygon.id();
+    world_polygon.has_id = polygon.has_id();
+    world_polygon.vx = polygon.velocity().x();
+    world_polygon.vy = polygon.velocity().y();
+    world_polygon.has_velocity = polygon.has_velocity();
+    world_polygon.ax = polygon.acceleration().x();
+    world_polygon.ay = polygon.acceleration().y();
+    world_polygon.has_acceleration = polygon.has_acceleration();
+    world_polygon.type = polygon.type();
+    world_polygon.sub_type = polygon.sub_type();
+    world_polygon.tracking_time = polygon.tracking_time();
+    world_polygon.platoon_veh_order = polygon.platoon_veh_order();
+    world_polygon.source = "/perception/em/occ_polygons";
+    world_polygon.points.reserve(polygon.points_size());
+    for (const auto& point : polygon.points()) {
+      WorldModelOccPoint world_point;
+      world_point.x = point.x();
+      world_point.y = point.y();
+      world_polygon.points.emplace_back(world_point);
+    }
+    if (!world_polygon.points.empty()) {
+      world_model->occ_polygons.emplace_back(std::move(world_polygon));
+    }
+  }
+}
+
+std::string LaneMarkingTypeToString(uint32_t type) {
+  switch (type) {
+    case 0: return "LANE_MARK_NONE";
+    case 1: return "LANE_MARK_DASHED";
+    case 2: return "LANE_MARK_DOUBLE_SOLID";
+    case 3: return "LANE_MARK_SOLID";
+    case 4: return "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
+    case 5: return "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
+    case 6: return "LANE_MARK_DOUBLE_WHITE_YELLOW_SOLID";
+    case 7: return "LANE_MARK_DOUBLE_WHITE_YELLOW_DASHED";
+    case 9: return "LANE_MARK_DOUBLE_DASHED";
+    case 10: return "LANE_MARK_CURB";
+    case 11: return "LANE_MARK_GUARDRAIL";
+    case 12: return "LANE_MARK_VIRTUAL";
+    default: return "LANE_MARK_UNKNOWN";
+  }
+}
+
+template <typename PointRange>
+void AppendLanePoints(const std::string& id, const std::string& type,
+                      const std::string& source, const PointRange& points,
+                      WorldModel* world_model) {
+  WorldModelLaneLine world_line;
+  world_line.id = id;
+  world_line.type = type;
+  world_line.source = source;
+  world_line.points.reserve(points.size());
+  for (const auto& point : points) {
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+      continue;
+    }
+    world_line.points.push_back({point.x(), point.y()});
+  }
+  if (world_line.points.size() >= 2) {
+    world_model->lane_lines.emplace_back(std::move(world_line));
+  }
+}
+
+void AppendCubicLane(const std::string& id, const std::string& type,
+                     const std::string& source, const pnc::CubicCurve& curve,
+                     WorldModel* world_model) {
+  if (!std::isfinite(curve.start()) || !std::isfinite(curve.end()) ||
+      curve.end() <= curve.start()) {
+    return;
+  }
+  WorldModelLaneLine world_line;
+  world_line.id = id;
+  world_line.type = type;
+  world_line.source = source;
+  constexpr double kSampleStepM = 1.0;
+  const std::size_t sample_count = static_cast<std::size_t>(
+      std::ceil((curve.end() - curve.start()) / kSampleStepM)) + 1;
+  world_line.points.reserve(sample_count);
+  for (std::size_t i = 0; i < sample_count; ++i) {
+    const double x = std::min(
+        static_cast<double>(curve.end()),
+        static_cast<double>(curve.start()) + i * kSampleStepM);
+    const double y = curve.c0() + curve.c1() * x + curve.c2() * x * x +
+                     curve.c3() * x * x * x;
+    if (std::isfinite(x) && std::isfinite(y)) {
+      world_line.points.push_back({x, y});
+    }
+  }
+  if (world_line.points.size() >= 2) {
+    world_model->lane_lines.emplace_back(std::move(world_line));
+  }
+}
+
+void AppendEmLanesToWorldModel(const pnc::EmLanes& em_lanes,
+                               WorldModel* world_model) {
+  for (const auto& lane_mark : em_lanes.lane_mark()) {
+    const std::string id = "lane_mark_" + std::to_string(lane_mark.id());
+    const std::string type = LaneMarkingTypeToString(lane_mark.type());
+    if (lane_mark.pts_vehicle_coord_size() > 0) {
+      AppendLanePoints(id, type, "perception_em_lanes.lane_mark",
+                       lane_mark.pts_vehicle_coord(), world_model);
+    } else {
+      AppendCubicLane(id, type, "perception_em_lanes.lane_mark_curve",
+                      lane_mark.curve_vehicle_coord(), world_model);
+    }
+  }
+  for (const auto& lane_info : em_lanes.lane_info()) {
+    const std::string id =
+        "lane_center_" + std::to_string(lane_info.lane_id());
+    if (lane_info.pts_center_size() > 0) {
+      AppendLanePoints(id, "LANE_CENTER", "perception_em_lanes.lane_info",
+                       lane_info.pts_center(), world_model);
+    } else {
+      AppendCubicLane(id, "LANE_CENTER",
+                      "perception_em_lanes.lane_center_curve",
+                      lane_info.curve_center(), world_model);
+    }
+  }
+  AppendLanePoints("left_road_boundary", "LEFT_ROAD_BOUNDARY",
+                   "perception_em_lanes.road_boundary",
+                   em_lanes.left_road_boudary(), world_model);
+  AppendLanePoints("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
+                   "perception_em_lanes.road_boundary",
+                   em_lanes.right_road_boudary(), world_model);
+}
+
+bool IsFinite(double value) { return std::isfinite(value); }
+
+bool IsFiniteEgoState(const EgoState& ego_state) {
+  return IsFinite(ego_state.x) && IsFinite(ego_state.y) &&
+         IsFinite(ego_state.z) && IsFinite(ego_state.heading) &&
+         IsFinite(ego_state.speed_mps) &&
+         IsFinite(ego_state.lateral_speed_mps) &&
+         IsFinite(ego_state.acceleration_mps2) &&
+         IsFinite(ego_state.lateral_acceleration_mps2) &&
+         IsFinite(ego_state.yaw_rate);
+}
+
+bool IsFiniteChassisState(const ChassisState& chassis_state) {
+  return IsFinite(chassis_state.speed_mps) &&
+         IsFinite(chassis_state.acceleration_mps2) &&
+         IsFinite(chassis_state.steer_angle_rad) &&
+         IsFinite(chassis_state.steer_angle_speed_radps) &&
+         (!chassis_state.front_left_wheel_speed_valid ||
+          IsFinite(chassis_state.front_left_wheel_speed_kph)) &&
+         (!chassis_state.front_right_wheel_speed_valid ||
+          IsFinite(chassis_state.front_right_wheel_speed_kph)) &&
+         (!chassis_state.rear_left_wheel_speed_valid ||
+          IsFinite(chassis_state.rear_left_wheel_speed_kph)) &&
+         (!chassis_state.rear_right_wheel_speed_valid ||
+          IsFinite(chassis_state.rear_right_wheel_speed_kph));
+}
+
+bool ParseLeadId(const std::string& text, int32_t* id) {
+  if (id == nullptr || text.empty() || text == "-1") {
+    return false;
+  }
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || end == nullptr || *end != '\0') {
+    return false;
+  }
+  *id = static_cast<int32_t>(parsed);
+  return true;
+}
+
+const pnc::LeadVehicle* SelectLeadVehicle(
+    const InputSnapshot& input, const PlanningSnapshot& planning) {
+  if (!input.lead_vehicles.received ||
+      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+    return nullptr;
+  }
+
+  const auto& lead_vehicles = input.lead_vehicles_snapshot.lead_vehicles();
+  if (!planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1") {
+    for (const auto& vehicle : lead_vehicles) {
+      if (std::to_string(vehicle.id()) == planning.follow_vehicle_id) {
+        return &vehicle;
+      }
+    }
+    int32_t follow_id = 0;
+    if (ParseLeadId(planning.follow_vehicle_id, &follow_id)) {
+      for (const auto& vehicle : lead_vehicles) {
+        if (vehicle.id() == follow_id) {
+          return &vehicle;
+        }
+      }
+    }
+  }
+
+  if (lead_vehicles.size() == 1) {
+    return &lead_vehicles.Get(0);
+  }
+  // Prefer the nearest lead ahead of ego in vehicle frame when multiple exist.
+  const pnc::LeadVehicle* best = nullptr;
+  double best_score = std::numeric_limits<double>::infinity();
+  for (const auto& vehicle : lead_vehicles) {
+    if (!vehicle.has_position() || !IsFinite(vehicle.position().x()) ||
+        !IsFinite(vehicle.position().y())) {
+      continue;
+    }
+    const double x = vehicle.position().x();
+    const double y = vehicle.position().y();
+    if (x <= 0.0) {
+      continue;
+    }
+    const double score = x * x + y * y;
+    if (score < best_score) {
+      best_score = score;
+      best = &vehicle;
+    }
+  }
+  return best;
+}
+
+// Match planning LeadVehicle::set_current_localize (non-UTM path):
+// vehicle-frame EM pose -> optional rear-axle shift -> transform with
+// LeadVehicles.localization_pose (fallback: ego localize).
+bool ResolveLeadLocalPoseLikePlanning(const pnc::LeadVehicles& lead_vehicles,
+                                      const pnc::LeadVehicle& lead,
+                                      double ego_x, double ego_y,
+                                      double ego_theta, double* local_x,
+                                      double* local_y, double* local_theta,
+                                      double* vehicle_x, double* vehicle_y) {
+  if (local_x == nullptr || local_y == nullptr || local_theta == nullptr ||
+      vehicle_x == nullptr || vehicle_y == nullptr) {
+    return false;
+  }
+  if (!lead.has_position() || !IsFinite(lead.position().x()) ||
+      !IsFinite(lead.position().y()) || !IsFinite(lead.position().theta())) {
+    return false;
+  }
+
+  double x = lead.position().x();
+  double y = lead.position().y();
+  double theta = lead.position().theta();
+  *vehicle_x = x;
+  *vehicle_y = y;
+
+  const uint32_t message_source =
+      lead.has_message_source() ? lead.message_source() : 0U;
+  const uint32_t perception_id =
+      lead.has_perception_id() ? lead.perception_id() : 0U;
+  const bool is_trailer_towing =
+      !lead.has_vehicle_config() || lead.vehicle_config().towing() != 2U;
+  if ((message_source == 2U ||
+       (message_source == 1U && perception_id == 0U)) &&
+      is_trailer_towing && lead.has_length() && lead.length() > 1.0e-3) {
+    const auto& tractor =
+        pnc::TruckConfigProvider::GetConfig().tractor_config();
+    const double shift_dis =
+        lead.length() / 2.0 -
+        (tractor.front_edge_to_center() + tractor.rear_axle_to_center());
+    x += shift_dis * std::cos(theta);
+    y += shift_dis * std::sin(theta);
+  }
+
+  double origin_x = ego_x;
+  double origin_y = ego_y;
+  double origin_theta = ego_theta;
+  if (lead_vehicles.has_localization_pose() &&
+      lead_vehicles.localization_pose().x() != 0.0 &&
+      IsFinite(lead_vehicles.localization_pose().x()) &&
+      IsFinite(lead_vehicles.localization_pose().y()) &&
+      IsFinite(lead_vehicles.localization_pose().theta())) {
+    origin_x = lead_vehicles.localization_pose().x();
+    origin_y = lead_vehicles.localization_pose().y();
+    origin_theta = lead_vehicles.localization_pose().theta();
+  }
+
+  pnc::TransformVehicleToLocalCoord(origin_x, origin_y, origin_theta, &x, &y,
+                                    &theta);
+  *local_x = x;
+  *local_y = y;
+  *local_theta = theta;
+  return IsFinite(x) && IsFinite(y) && IsFinite(theta);
+}
+
+// Match planning LeadVehicle::IsLeadVehicleLegal (+ IsValied zero gate).
+bool IsLeadVehicleLegalLikePlanning(double local_x, double local_y,
+                                    double local_theta, double vehicle_x,
+                                    double vehicle_y, double ego_x,
+                                    double ego_y, double ego_theta,
+                                    double ego_speed_mps) {
+  if (std::fabs(vehicle_x) < pnc::kMathEpsilon &&
+      std::fabs(vehicle_y) < pnc::kMathEpsilon) {
+    return false;
+  }
+
+  const double distance = std::hypot(local_x - ego_x, local_y - ego_y);
+  constexpr double kTimeFactor = 12.0;
+  const double valid_distance_threshold =
+      std::max(220.0, ego_speed_mps * kTimeFactor);
+  if (distance > valid_distance_threshold || distance < 7.0) {
+    return false;
+  }
+
+  double lead_x = local_x;
+  double lead_y = local_y;
+  double lead_theta = local_theta;
+  pnc::TransformLocalToVehicleCoord(ego_x, ego_y, ego_theta, &lead_x, &lead_y,
+                                    &lead_theta);
+  const auto& tractor =
+      pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (std::fabs(lead_theta) < M_PI / 4.0 &&
+      lead_x < tractor.wheel_base() + tractor.front_overhang_length()) {
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+WorldModelTask::WorldModelTask(
+    const std::shared_ptr<DependencyInjector>& injector)
+    : Task(injector) {
+  name_ = "WorldModelTask";
+}
+
+bool WorldModelTask::Init() { return true; }
+
+void WorldModelTask::Reset() {
+  ego_history_tracker_.Clear();
+  lead_history_tracker_.Clear();
+}
+
+void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
+                                          WorldModel* world_model) {
+  if (frame == nullptr || world_model == nullptr || injector_ == nullptr) {
+    return;
+  }
+  const auto& ego_model = frame->ego_model();
+  if (!ego_model.HasState()) {
+    ego_history_tracker_.Clear();
+    world_model->has_ego_history_path = false;
+    world_model->ego_history_path = WorldModelHistoryTrajectory{};
+    return;
+  }
+
+  const auto& ego = ego_model.State();
+  const double speed_mps = ego_model.SpeedMpsOr(ego.speed_mps);
+  const double accel_mps2 =
+      ego_model.HasChassis() ? ego_model.Chassis().acceleration_mps2
+                             : ego.acceleration_mps2;
+  const double retain_length_m =
+      injector_->internal()->config().world_model.history_retain_length_m;
+  const double min_point_spacing_m =
+      injector_->internal()->config().world_model.history_min_point_spacing_m;
+
+  ego_history_tracker_.set_id(0);
+  ego_history_tracker_.Update(frame->timestamp_sec(), ego.x, ego.y,
+                              ego.heading, speed_mps, accel_mps2, ego.x,
+                              ego.y, ego.heading, retain_length_m, speed_mps,
+                              /*judge_first_segment_in_ref_frame=*/false,
+                              min_point_spacing_m);
+  ego_history_tracker_.FillTrajectory(&world_model->ego_history_path);
+  world_model->has_ego_history_path = world_model->ego_history_path.HasPath();
+}
+
+void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
+                                           WorldModel* world_model) {
+  if (frame == nullptr || world_model == nullptr || injector_ == nullptr) {
+    return;
+  }
+
+  const auto& input = frame->input_snapshot();
+  const auto& config = injector_->internal()->config().world_model;
+  const bool lead_fresh =
+      IsFresh(input.lead_vehicles, frame->timestamp_sec(),
+              config.topic_timeout_sec);
+  const auto& ego_model = frame->ego_model();
+  if (!lead_fresh || !ego_model.HasState()) {
+    lead_history_tracker_.Clear();
+    world_model->has_lead_history_path = false;
+    world_model->lead_history_path = WorldModelHistoryTrajectory{};
+    return;
+  }
+
+  const pnc::LeadVehicle* lead =
+      SelectLeadVehicle(input, input.planning_snapshot);
+  if (lead == nullptr) {
+    lead_history_tracker_.Clear();
+    world_model->has_lead_history_path = false;
+    world_model->lead_history_path = WorldModelHistoryTrajectory{};
+    return;
+  }
+
+  if (!lead_history_tracker_.points().empty() &&
+      lead_history_tracker_.id() != lead->id()) {
+    lead_history_tracker_.Clear();
+  }
+  lead_history_tracker_.set_id(lead->id());
+
+  const auto& ego = ego_model.State();
+  const double ego_speed = ego_model.SpeedMpsOr(ego.speed_mps);
+  double local_x = 0.0;
+  double local_y = 0.0;
+  double local_theta = 0.0;
+  double vehicle_x = 0.0;
+  double vehicle_y = 0.0;
+  if (!ResolveLeadLocalPoseLikePlanning(input.lead_vehicles_snapshot, *lead,
+                                        ego.x, ego.y, ego.heading, &local_x,
+                                        &local_y, &local_theta, &vehicle_x,
+                                        &vehicle_y) ||
+      !IsLeadVehicleLegalLikePlanning(local_x, local_y, local_theta, vehicle_x,
+                                      vehicle_y, ego.x, ego.y, ego.heading,
+                                      ego_speed)) {
+    // Match planning set_history_trajectory: illegal lead clears history.
+    lead_history_tracker_.Clear();
+    world_model->has_lead_history_path = false;
+    world_model->lead_history_path = WorldModelHistoryTrajectory{};
+    return;
+  }
+
+  const double lead_speed = lead->has_speed() ? lead->speed() : 0.0;
+  double lead_acc = lead->has_accelerate() ? lead->accelerate() : 0.0;
+  if (lead_acc < -10.0 || lead_acc > 5.0 || lead_acc == -99.0) {
+    lead_acc = 0.0;
+  }
+
+  // Planning LeadVehicle::set_history_trajectory has no min-spacing filter.
+  lead_history_tracker_.Update(
+      frame->timestamp_sec(), local_x, local_y, local_theta, lead_speed,
+      lead_acc, ego.x, ego.y, ego.heading, config.history_retain_length_m,
+      ego_speed, /*judge_first_segment_in_ref_frame=*/true,
+      /*min_point_spacing_m=*/0.0);
+  lead_history_tracker_.FillTrajectory(&world_model->lead_history_path);
+  world_model->has_lead_history_path = world_model->lead_history_path.HasPath();
+}
+
+bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
+  (void)output;
+  if (frame == nullptr || injector_ == nullptr) {
+    return false;
+  }
+
+  const auto& input_snapshot = frame->input_snapshot();
+  const auto& config = injector_->internal()->config().world_model;
+  auto* world_model = frame->mutable_world_model();
+  *world_model = WorldModel{};
+  auto* ego_model = frame->mutable_ego_model();
+  *ego_model = EgoModel{};
+
+  const bool localization_fresh =
+      IsFresh(input_snapshot.localization, frame->timestamp_sec(),
+              config.topic_timeout_sec);
+  if (localization_fresh) {
+    const auto& localization = input_snapshot.localization_snapshot;
+    auto* ego_state = &ego_model->state;
+    ego_state->x = localization.position().x();
+    ego_state->y = localization.position().y();
+    ego_state->z = localization.position().z();
+    ego_state->heading = localization.eular_angles().x();
+    ego_state->speed_mps = localization.linear_velocity().x();
+    ego_state->lateral_speed_mps = localization.linear_velocity().y();
+    ego_state->acceleration_mps2 = localization.linear_acceleration().x();
+    ego_state->lateral_acceleration_mps2 =
+        localization.linear_acceleration().y();
+    ego_state->yaw_rate = localization.angular_velocity().z();
+    ego_state->valid = IsFiniteEgoState(*ego_state);
+    ego_model->has_state = ego_state->valid;
+  }
+
+  const bool chassis_fresh = IsFresh(input_snapshot.chassis,
+                                     frame->timestamp_sec(),
+                                     config.topic_timeout_sec);
+  if (chassis_fresh) {
+    const auto& chassis = input_snapshot.chassis_snapshot;
+    const auto& vehicle_speed = chassis.vehicle_speed_info();
+    const auto& steer = chassis.steer_info();
+    const auto& brake = chassis.brake_info();
+    const auto& wheel_speed = chassis.wheel_speed_info();
+    auto* chassis_state = &ego_model->chassis;
+    chassis_state->speed_mps = vehicle_speed.speed();
+    chassis_state->acceleration_mps2 = vehicle_speed.acceleration();
+    chassis_state->steer_angle_rad = steer.steer_angle_actual();
+    chassis_state->steer_angle_speed_radps = steer.steer_angle_speed();
+    chassis_state->steer_angle_valid = steer.steer_angle_isvalid();
+    chassis_state->steer_angle_speed_valid =
+        steer.steer_angle_speed_isvalid();
+    chassis_state->steer_fault = steer.steer_fault();
+    chassis_state->ebs_fault = brake.ebs_fault();
+    chassis_state->epb_fault = brake.epb_fault();
+    chassis_state->front_left_wheel_speed_valid =
+        wheel_speed.front_left_valid();
+    chassis_state->front_right_wheel_speed_valid =
+        wheel_speed.front_right_valid();
+    chassis_state->rear_left_wheel_speed_valid =
+        wheel_speed.rear_left_valid();
+    chassis_state->rear_right_wheel_speed_valid =
+        wheel_speed.rear_right_valid();
+    chassis_state->front_left_wheel_speed_kph =
+        wheel_speed.front_left_speed();
+    chassis_state->front_right_wheel_speed_kph =
+        wheel_speed.front_right_speed();
+    chassis_state->rear_left_wheel_speed_kph =
+        wheel_speed.rear_left_speed();
+    chassis_state->rear_right_wheel_speed_kph =
+        wheel_speed.rear_right_speed();
+    chassis_state->gear = chassis.gear_info().gearbox_actual();
+    chassis_state->direction = vehicle_speed.direction();
+    chassis_state->trailer_jointed =
+        chassis.vehicle_body_info().is_trailer_jointed();
+    chassis_state->valid =
+        vehicle_speed.isvalid() && IsFiniteChassisState(*chassis_state);
+    ego_model->has_chassis = chassis_state->valid;
+  }
+
+  // TrailerDetection.angle is body-frame articulation (perception_em_msgs), not
+  // world UTM heading. World trailer heading = ego heading + articulation.
+  ego_model->has_trailer_heading = false;
+  ego_model->has_trailer_articulation = false;
+  ego_model->trailer_heading = 0.0;
+  ego_model->trailer_articulation_rad = 0.0;
+  if (ego_model->HasChassis() && ego_model->Chassis().trailer_jointed) {
+    const bool trailer_fresh =
+        IsFresh(input_snapshot.trailer_detection, frame->timestamp_sec(),
+                config.topic_timeout_sec);
+    const auto& trailer_detection = input_snapshot.trailer_detection_snapshot;
+    if (trailer_fresh && trailer_detection.valid() &&
+        geometry::IsFinite(trailer_detection.theta())) {
+      const double articulation =
+          geometry::NormalizeAngle(trailer_detection.theta());
+      ego_model->trailer_articulation_rad = articulation;
+      ego_model->has_trailer_articulation = true;
+      if (ego_model->HasState() &&
+               geometry::IsFinite(ego_model->State().heading)) {
+      ego_model->trailer_heading =
+            geometry::NormalizeAngle(ego_model->State().heading + articulation);
+      ego_model->has_trailer_heading = true;
+    } else {
+        ego_model->trailer_heading = articulation;
+      ego_model->has_trailer_heading = true;
+      }
+    } else if (ego_model->HasState() &&
+               geometry::IsFinite(ego_model->State().heading)) {
+      // Detection missing: TruckStateProvider go-straight fallback.
+      ego_model->trailer_heading =
+          geometry::NormalizeAngle(ego_model->State().heading);
+      ego_model->has_trailer_heading = true;
+    }
+  }
+
+  const bool prediction_fresh =
+      IsFresh(input_snapshot.prediction, frame->timestamp_sec(),
+              config.topic_timeout_sec);
+  if (prediction_fresh) {
+    world_model->prediction_obstacles.reserve(
+        input_snapshot.prediction_snapshot.prediction_obstacle_size());
+    for (const auto& prediction_obstacle :
+         input_snapshot.prediction_snapshot.prediction_obstacle()) {
+      const auto& obstacle = prediction_obstacle.perception_obstacle();
+      WorldModelObstacle world_obstacle;
+      world_obstacle.id = obstacle.id();
+      world_obstacle.type = static_cast<WorldModelObstacle::ObstacleType>(
+          obstacle.type());
+      world_obstacle.sub_type =
+          static_cast<WorldModelObstacle::ObstacleSubType>(obstacle.sub_type());
+      world_obstacle.is_static = prediction_obstacle.is_static();
+      world_obstacle.is_caution = prediction_obstacle.is_caution();
+      world_obstacle.x = obstacle.position().x();
+      world_obstacle.y = obstacle.position().y();
+      world_obstacle.z = obstacle.position().z();
+      world_obstacle.vx = obstacle.velocity().x();
+      world_obstacle.vy = obstacle.velocity().y();
+      world_obstacle.has_acceleration = obstacle.has_acceleration();
+      if (world_obstacle.has_acceleration) {
+        world_obstacle.ax = obstacle.acceleration().x();
+        world_obstacle.ay = obstacle.acceleration().y();
+        if (!std::isfinite(world_obstacle.ax) ||
+            !std::isfinite(world_obstacle.ay)) {
+          world_obstacle.has_acceleration = false;
+          world_obstacle.ax = 0.0;
+          world_obstacle.ay = 0.0;
+        }
+      } else {
+        world_obstacle.ax = 0.0;
+        world_obstacle.ay = 0.0;
+      }
+      world_obstacle.heading = obstacle.heading();
+      world_obstacle.length = obstacle.length();
+      world_obstacle.width = obstacle.width();
+      world_obstacle.height = obstacle.height();
+      if (obstacle.has_tracking_time()) {
+        world_obstacle.tracking_time = obstacle.tracking_time();
+      }
+      world_obstacle.fusion_state = obstacle.fusion_state();
+      world_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle();
+      world_obstacle.prediction_trajectories.reserve(
+          prediction_obstacle.prediction_trajectory_size());
+      for (const auto& trajectory :
+           prediction_obstacle.prediction_trajectory()) {
+        WorldModelObstacle::PredictionTrajectory world_trajectory;
+        world_trajectory.maneuver_type = trajectory.maneuver_type();
+        world_trajectory.probability = trajectory.probability();
+        world_trajectory.points.reserve(
+            trajectory.trajectory().trajectory_point_size());
+        for (const auto& point :
+             trajectory.trajectory().trajectory_point()) {
+          WorldModelObstacle::TrajectoryPoint world_point;
+          world_point.x = point.path_point().x();
+          world_point.y = point.path_point().y();
+          world_point.theta = point.path_point().theta();
+          world_point.v = point.v();
+          world_point.a = point.a();
+          world_point.relative_time = point.relative_time();
+          world_trajectory.points.emplace_back(world_point);
+        }
+        if (!world_trajectory.points.empty()) {
+          world_obstacle.prediction_trajectories.emplace_back(
+              std::move(world_trajectory));
+        }
+      }
+      world_model->prediction_obstacles.emplace_back(world_obstacle);
+    }
+    world_model->has_prediction_obstacles =
+        !world_model->prediction_obstacles.empty();
+  }
+
+  const auto& occ_config = injector_->internal()->config().occ_collision;
+  const bool occ_obstacles_fresh = IsFresh(input_snapshot.occ_obstacles,
+                                           frame->timestamp_sec(),
+                                           occ_config.topic_timeout_sec);
+  if (occ_obstacles_fresh) {
+    AppendOccObstaclesToWorldModel(input_snapshot.occ_obstacle_snapshot,
+                                   world_model);
+  }
+  world_model->has_occ_polygons = !world_model->occ_polygons.empty();
+
+  const bool em_lanes_fresh = IsFresh(input_snapshot.em_lanes,
+                                      frame->timestamp_sec(),
+                                      config.topic_timeout_sec);
+  if (em_lanes_fresh) {
+    AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, world_model);
+    world_model->has_lane_lines = !world_model->lane_lines.empty();
+  }
+
+  UpdateEgoHistoryPath(frame, world_model);
+  UpdateLeadHistoryPath(frame, world_model);
+
+  world_model->valid = true;
+  return true;
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway

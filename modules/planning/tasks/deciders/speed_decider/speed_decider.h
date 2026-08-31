@@ -112,8 +112,6 @@ class SpeedDecider : public Task {
       const SLBoundary& ego_tractor_sl_boundary,
       double ego_end_s) const;
 
-  const Obstacle* FindCrossingObstacleInTurn();
-
   void GetTargetObstacleAcc();
 
   double CalThwRatio(std::string obs_id);
@@ -178,13 +176,15 @@ class SpeedDecider : public Task {
 
   bool allow_cruising_without_deceleration_ = true;
 
-  // Crossing obstacle memory: keep crossing identity for 1 second
-  std::string prev_crossing_obs_id_ = "";
-  double crossing_obs_first_detect_time_ = 0.0;
-
   BufferTracker max_accel_tracker_;
 
   bool is_use_ego_position_ = false;
+
+  // Speed profile right after DP search, for debug plotting.
+  SpeedData dp_init_speed_data_;
+
+  // ST boundaries of obstacles crossed by the speed profile; yield constraint applied on re-run.
+  std::vector<const STBoundary*> cross_st_boundaries_;
 };
 
 }  // namespace planning

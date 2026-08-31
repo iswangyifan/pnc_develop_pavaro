@@ -1,0 +1,15 @@
+library : "libsafety_guardian_component.so"
+
+component {
+    name : "safety_guardian"
+    class_name : "SafetyGuardianNode"
+    config : "conf/pnc/"
+    log {
+        name : "safety_guardian"
+        level : INFO
+        filesink : true
+    }
+    sched {
+      group : "safety"
+    }
+}

@@ -1,0 +1,290 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "common/config/safety_guardian_config.h"
+#include "common/foundation/dependency_injector.h"
+#include "common/frame/frame.h"
+#include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+int g_failures = 0;
+
+void ExpectTrue(bool condition, const std::string& message) {
+  if (!condition) {
+    ++g_failures;
+    std::cerr << "[FAILED] " << message << std::endl;
+  }
+}
+
+std::shared_ptr<DependencyInjector> MakeInjector(
+    const SafetyGuardianConfig& config) {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  return injector;
+}
+
+SafetyGuardianConfig MakeConfig() {
+  SafetyGuardianConfig config;
+  auto* alarm = &config.classified_risk.front_vehicle_collision;
+  alarm->enabled = true;
+  alarm->ttc_sec = 3.0;
+  alarm->hard_brake_accel_mps2 = -3.0;
+  alarm->hard_brake_thw_sec = 3.0;
+  alarm->hard_brake_distance_m = 40.0;
+  alarm->same_direction_heading_deg = 60.0;
+  alarm->consecutive_frames = 3;
+  return config;
+}
+
+Frame MakeFrame() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.heading = 0.0;
+  ego->state.speed_mps = 20.0;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
+  return frame;
+}
+
+WorldModelObstacle MakeVehicle(uint32_t id) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.heading = 0.0;
+  obstacle.ttc_sec = 25.0;
+  obstacle.thw_sec = 25.0;
+  return obstacle;
+}
+
+void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+  world_model->has_processed_prediction_obstacles = true;
+}
+
+void SetBodyCollision(WorldModelObstacle* obstacle,
+                      CollisionContactRegion region, double ttc_sec,
+                      double path_s = 8.0) {
+  obstacle->collision_info.evaluated = true;
+  obstacle->collision_info.has_collision = true;
+  obstacle->collision_info.contact_region = region;
+  obstacle->collision_info.ttc_sec = ttc_sec;
+  obstacle->collision_info.path_s = path_s;
+  obstacle->collision_info.collision_x = 4.0;
+  obstacle->collision_info.collision_y = 0.0;
+  obstacle->collision_info.contact_body = "TRACTOR";
+}
+
+bool AlarmActive(const Frame& frame) {
+  return frame.safety_codriver_model()
+      .alarms.front_vehicle_collision_warning.active;
+}
+
+bool RunTimes(FrontVehicleCollisionAlarmTask* task, Frame* frame, int times) {
+  GuardianOutput output;
+  for (int i = 0; i < times; ++i) {
+    if (!task->Execute(frame, &output)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void TestDrivingTtcLatchesAfterThreeFrames() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(11);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 2.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
+  ExpectTrue(!AlarmActive(frame), "driving ttc should wait for 3 frames");
+  ExpectTrue(RunTimes(&task, &frame, 1), "driving ttc execute 3");
+  ExpectTrue(AlarmActive(frame), "driving ttc should latch on frame 3");
+}
+
+void TestCrossingTtcUsesExistingTtc() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(12);
+  obstacle.region.left_crossing_area = true;
+  obstacle.ttc_sec = 1.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing ttc execute");
+  ExpectTrue(AlarmActive(frame), "crossing ttc should latch");
+}
+
+void TestHardBrakeNeedsProximityGate() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(13);
+  obstacle.region.front_driving_area = true;
+  obstacle.ax = -4.0;
+  obstacle.ay = 0.0;
+  obstacle.thw_sec = 8.0;
+  obstacle.sl_coordinate.SL_s = 80.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "far hard brake execute");
+  ExpectTrue(!AlarmActive(frame), "far hard brake should not alarm");
+}
+
+void TestHardBrakeWithThwGate() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(14);
+  obstacle.region.front_driving_area = true;
+  obstacle.ax = -4.0;
+  obstacle.ay = 0.0;
+  obstacle.thw_sec = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "near hard brake execute");
+  ExpectTrue(AlarmActive(frame), "near hard brake should latch");
+}
+
+void TestCrossingIgnoresHardBrake() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(15);
+  obstacle.region.right_crossing_area = true;
+  obstacle.ax = -5.0;
+  obstacle.thw_sec = 1.0;
+  obstacle.ttc_sec = 10.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing hard brake execute");
+  ExpectTrue(!AlarmActive(frame), "crossing hard brake should not alarm");
+}
+
+void TestNonVehicleIgnored() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(16);
+  obstacle.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "pedestrian execute");
+  ExpectTrue(!AlarmActive(frame), "non-vehicle should not alarm");
+}
+
+void TestMissedFrameResetsCount() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(17);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 1.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 2), "pre-drop execute");
+  ExpectTrue(!AlarmActive(frame), "pre-drop should not latch");
+
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  frame.mutable_world_model()->has_processed_prediction_obstacles = false;
+  ExpectTrue(RunTimes(&task, &frame, 1), "drop execute");
+
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&task, &frame, 2), "post-drop execute");
+  ExpectTrue(!AlarmActive(frame), "count should reset after a miss");
+}
+
+void TestCollisionTtcPreferredOverGapTtc() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(18);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 10.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "collision ttc execute");
+  ExpectTrue(AlarmActive(frame), "body-overlap ttc should override gap ttc");
+}
+
+void TestFrontCollisionWithoutRegion() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(19);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "front collision no region execute");
+  ExpectTrue(AlarmActive(frame), "FRONT contact should classify as corridor");
+}
+
+void TestRearCollisionDoesNotTriggerFront() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(20);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 1.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, 0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear collision execute");
+  ExpectTrue(!AlarmActive(frame), "REAR contact should not fire front warning");
+}
+
+void TestLateralCollisionUsesCrossingTtc() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(21);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "lateral collision execute");
+  ExpectTrue(AlarmActive(frame), "LEFT contact should use crossing ttc");
+}
+
+void TestAlreadyOverlappingFrontCollision() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(22);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 0.0, 0.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "zero ttc execute");
+  ExpectTrue(AlarmActive(frame), "ttc=0 body overlap should latch");
+}
+
+}  // namespace
+}  // namespace safety_guardian
+}  // namespace deepway
+
+int main() {
+  deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
+  deepway::safety_guardian::TestCrossingTtcUsesExistingTtc();
+  deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
+  deepway::safety_guardian::TestHardBrakeWithThwGate();
+  deepway::safety_guardian::TestCrossingIgnoresHardBrake();
+  deepway::safety_guardian::TestNonVehicleIgnored();
+  deepway::safety_guardian::TestMissedFrameResetsCount();
+  deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
+  deepway::safety_guardian::TestFrontCollisionWithoutRegion();
+  deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
+  deepway::safety_guardian::TestLateralCollisionUsesCrossingTtc();
+  deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
+  if (deepway::safety_guardian::g_failures != 0) {
+    return 1;
+  }
+  std::cout << "front vehicle collision alarm tests passed." << std::endl;
+  return 0;
+}

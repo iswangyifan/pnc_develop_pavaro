@@ -1,0 +1,216 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "common/config/safety_guardian_config.h"
+#include "common/foundation/dependency_injector.h"
+#include "common/frame/frame.h"
+#include "tasks/risk/collision/front_vru_collision_alarm_task.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+int g_failures = 0;
+
+void ExpectTrue(bool condition, const std::string& message) {
+  if (!condition) {
+    ++g_failures;
+    std::cerr << "[FAILED] " << message << std::endl;
+  }
+}
+
+std::shared_ptr<DependencyInjector> MakeInjector(
+    const SafetyGuardianConfig& config) {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  return injector;
+}
+
+SafetyGuardianConfig MakeConfig() {
+  SafetyGuardianConfig config;
+  auto* alarm = &config.classified_risk.front_vru_collision;
+  alarm->enabled = true;
+  alarm->ttc_sec = 4.0;
+  alarm->hard_brake_accel_mps2 = -2.0;
+  alarm->hard_brake_thw_sec = 2.5;
+  alarm->hard_brake_distance_m = 25.0;
+  alarm->same_direction_heading_deg = 90.0;
+  alarm->consecutive_frames = 3;
+  return config;
+}
+
+Frame MakeFrame() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.heading = 0.0;
+  ego->state.speed_mps = 20.0;
+  ego->planning_frame_state = ego->state;
+  ego->has_planning_frame_state = true;
+  return frame;
+}
+
+WorldModelObstacle MakeVru(uint32_t id,
+                           WorldModelObstacle::ObstacleType type) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = type;
+  obstacle.heading = 0.0;
+  obstacle.ttc_sec = 25.0;
+  obstacle.thw_sec = 25.0;
+  return obstacle;
+}
+
+void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+  auto* world_model = frame->mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+  world_model->has_processed_prediction_obstacles = true;
+}
+
+void SetBodyCollision(WorldModelObstacle* obstacle,
+                      CollisionContactRegion region, double ttc_sec) {
+  obstacle->collision_info.evaluated = true;
+  obstacle->collision_info.has_collision = true;
+  obstacle->collision_info.contact_region = region;
+  obstacle->collision_info.ttc_sec = ttc_sec;
+  obstacle->collision_info.path_s = 6.0;
+  obstacle->collision_info.contact_body = "TRACTOR";
+}
+
+bool AlarmActive(const Frame& frame) {
+  return frame.safety_codriver_model()
+      .alarms.front_vru_collision_warning.active;
+}
+
+bool RunTimes(FrontVruCollisionAlarmTask* task, Frame* frame, int times) {
+  GuardianOutput output;
+  for (int i = 0; i < times; ++i) {
+    if (!task->Execute(frame, &output)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void TestPedestrianTtcLatchesAfterThreeFrames() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle =
+      MakeVru(21, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 3.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 2), "pedestrian ttc execute 2");
+  ExpectTrue(!AlarmActive(frame), "pedestrian ttc should wait for 3 frames");
+  ExpectTrue(RunTimes(&task, &frame, 1), "pedestrian ttc execute 3");
+  ExpectTrue(AlarmActive(frame), "pedestrian ttc should latch on frame 3");
+}
+
+void TestBicycleCrossingTtc() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(22, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.right_crossing_area = true;
+  obstacle.ttc_sec = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing execute");
+  ExpectTrue(AlarmActive(frame), "bicycle crossing ttc should latch");
+}
+
+void TestVehicleIgnored() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 23;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vehicle execute");
+  ExpectTrue(!AlarmActive(frame), "vehicle should not trigger vru alarm");
+}
+
+void TestHardBrakeNeedsProximityGate() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle =
+      MakeVru(24, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.front_driving_area = true;
+  obstacle.ax = -3.0;
+  obstacle.thw_sec = 8.0;
+  obstacle.sl_coordinate.SL_s = 80.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "far vru hard brake execute");
+  ExpectTrue(!AlarmActive(frame), "far vru hard brake should not alarm");
+}
+
+void TestHardBrakeWithThwGate() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle =
+      MakeVru(25, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.ax = -3.0;
+  obstacle.thw_sec = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "near vru hard brake execute");
+  ExpectTrue(AlarmActive(frame), "near vru hard brake should latch");
+}
+
+void TestVruCollisionTtcPreferredOverGapTtc() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle =
+      MakeVru(26, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 20.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru collision ttc execute");
+  ExpectTrue(AlarmActive(frame), "vru body-overlap ttc should override gap ttc");
+}
+
+void TestVruFrontCollisionWithoutRegion() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(27, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru front collision execute");
+  ExpectTrue(AlarmActive(frame), "FRONT_LEFT contact should classify as corridor");
+}
+
+}  // namespace
+}  // namespace safety_guardian
+}  // namespace deepway
+
+int main() {
+  deepway::safety_guardian::TestPedestrianTtcLatchesAfterThreeFrames();
+  deepway::safety_guardian::TestBicycleCrossingTtc();
+  deepway::safety_guardian::TestVehicleIgnored();
+  deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
+  deepway::safety_guardian::TestHardBrakeWithThwGate();
+  deepway::safety_guardian::TestVruCollisionTtcPreferredOverGapTtc();
+  deepway::safety_guardian::TestVruFrontCollisionWithoutRegion();
+  if (deepway::safety_guardian::g_failures != 0) {
+    return 1;
+  }
+  std::cout << "front vru collision alarm tests passed." << std::endl;
+  return 0;
+}
