@@ -820,7 +820,12 @@ void ForwardSimulation::ApplyGapBasedPlanning(
   if (is_lane_change) {
     double v_rel = s_dot_r - ego_v;
     v_rel = std::max(v_rel, -5.0);
-    double s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min / 2);
+    double s_tr = 0.0;
+    if (s_dot_r <= 0.1) {
+      s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min / 2);
+    } else {
+      s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min * 0.8);
+    }
     double s_tf = s_f - Tf_safe * ego_v;
 
     double ego_length =
@@ -1443,22 +1448,6 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
             << " b_comf=" << idm_params.comfortable_deceleration()
             << " s0=" << idm_params.min_safe_distance()
             << " delta=" << idm_params.acceleration_exponent();
-      // A "social vehicle ahead of ego": pass a flag so that PropagateOneStep
-      // makes the IDM position-insensitive (tiny safe distance) for this front
-      // vehicle, preventing it from over-braking behind its own leading
-      // vehicle. Vehicles behind the ego keep the original parameters.
-      bool is_social_vehicle_ahead_ego = false;
-      if (ego_obst != nullptr) {
-        SLBoundary ego_ahead_sl_boundary;
-        if (target_ref_line->reference_line().GetSLBoundary(
-                ego_obst->bounding_box, &ego_ahead_sl_boundary)) {
-          is_social_vehicle_ahead_ego =
-              obst_info.sl_boundary.start_s() > ego_ahead_sl_boundary.end_s();
-        }
-      }
-      AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id=" << obst_info.obst_id
-            << " is_social_vehicle_ahead_ego=" << is_social_vehicle_ahead_ego;
-
       State init_state(obst_info.pt.path_point().x(),
                        obst_info.pt.path_point().y(),
                        obst_info.pt.path_point().theta(), obst_info.pt.v());
@@ -1504,7 +1493,6 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                             /*gap_front_state=*/nullptr,
                             /*lat_track_offset=*/0.0,
                             /*leading_id=*/"",
-                            is_social_vehicle_ahead_ego,
                             perception_acc)) {
         ADEBUG << "obst[" << obst_info.obst_id << "] propagate one step failed";
         return false;
@@ -1558,7 +1546,7 @@ bool ForwardSimulation::PropagateOneStep(
     State* const next_state, bool use_cacc,
     const LonState* gap_front_state,
     double lat_track_offset, const std::string& leading_id,
-    bool social_vehicle_ahead_ego, double perception_acc) {
+    double perception_acc) {
 
   double desired_acc = 0.0;
 
@@ -1566,18 +1554,6 @@ bool ForwardSimulation::PropagateOneStep(
   double min_jerk = 0.0, min_acc = 0.0, thw_factor = 1.0, safe_dist_factor = 1.0;
   ApplyCutInAdaptation(sim_dt, leading_state, init_state, &thw_factor, &safe_dist_factor,
                        &min_jerk, &min_acc, leading_id);
-
-  // Social vehicle (non-lead, non-ego obstacle) ahead of the ego: make the
-  // IDM follow position-insensitive by shrinking the minimum safe distance,
-  // so the simulated front vehicle does not over-brake for its own lead.
-  // Vehicles behind the ego keep the original parameters.
-  // if (social_vehicle_ahead_ego) {
-  //   constexpr double kSocialVehicleMinSafeDist = 2.0;
-  //   idm_params.set_min_safe_distance(kSocialVehicleMinSafeDist);
-  //   idm_params.set_desired_time_headway(0.1);
-  //   AINFO << "[EUDM/ForwardSim] PropagateOneStep: social vehicle ahead of "
-  //            "ego, min_safe_distance=" << idm_params.min_safe_distance();
-  // }
 
   auto compute_idm_acc = [&](const LonState& ls) {
     IntelligentDriverModel idm;

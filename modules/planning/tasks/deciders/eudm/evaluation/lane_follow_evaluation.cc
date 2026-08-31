@@ -7,6 +7,7 @@
 #include "tasks/deciders/eudm/rss_checker/rss_checker.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/truck_helper.h"
+#include "platoon/platoon_instruction.h"
 
 namespace deepway {
 namespace planning {
@@ -217,7 +218,7 @@ bool LaneFollowEvaluation::CalculateEfficiencyCost(
   }
   int layer_index = 0;
   double initial_time = ego_trajectory[0].relative_time();
-  double desired_v = scenario.desired_speed();
+  double desired_v = PlatoonInstruction::Instance()->command().target_speed();
 
   for (int i = 0; i < static_cast<int>(ego_trajectory.size()); ++i) {
     const auto& pt = ego_trajectory[i];
@@ -415,7 +416,7 @@ bool LaneFollowEvaluation::CalculateNavigationCost(
     } else if (lat == EudmLatAction::PLATOON_FOLLOWING) {
       *navigation_cost += 0;
     } else if (lat == EudmLatAction::LANE_KEEPING) {
-      *navigation_cost += 1.0;
+      *navigation_cost += 0.1;
     }
   }
 
@@ -462,6 +463,12 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
   if (platoon_ref_line != nullptr) {
     platoon_ref_line_id = platoon_ref_line->reference_line().id();
   }
+
+  AINFO << "[EUDM/PlatoonCost] leader->target_lane_id="
+        << leader->target_lane_id()
+        << " action_seq.target_lane_id=" << action_sequence.target_lane_id()
+        << " platoon_ref_line_id=" << platoon_ref_line_id;
+
   if (action_sequence.target_lane_id() == leader->target_lane_id() ||
       (platoon_ref_line != nullptr &&
        action_sequence.target_lane_id() == platoon_ref_line_id)) {
@@ -495,6 +502,77 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
             *platoon_cost += kLaneKeepOnWrongLanePenalty;
           }
         }
+      }
+    }
+  }
+
+  // 1c. Leader changing into the ego's own lane: reward lane keeping so the
+  //     LK behavior has higher priority (stay in the ego lane and merge in
+  //     later).  Determined by the leader's lateral position on the ego's
+  //     reference line and its lane-change direction:
+  //       l > 0 (left of ego lane center) + TURN_RIGHT  → into ego lane
+  //       l < 0 (right of ego lane center) + TURN_LEFT  → into ego lane
+  //     This flag is latched: it locks when the leader is still beyond half
+  //     the lane width from the ego lane center (i.e. outside/at the edge of
+  //     the ego lane) and is moving toward the ego lane, and stays locked
+  //     while the leader approaches and cuts in; it is unlocked only when the
+  //     leader's whole box has fully entered the ego lane.
+  {
+    bool leader_changing_to_ego_lane_ = false;
+    const std::string ego_lane_id = frame->ego_lane_id();
+    auto ego_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
+    if (LeadVehicle::Instance()->is_valided() &&
+        LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
+        ego_ref_line != nullptr) {
+      const double lane_half_width =
+          ego_ref_line->reference_line().lane_width() * 0.5;
+      // Leader's bounding box on the ego's reference line.
+      const auto& pov =
+          LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle();
+      pnc::Box2d lead_box(pov.position().x(), pov.position().y(),
+                          pov.heading(), pov.length(), pov.width());
+      SLBoundary lead_sl_boundary;
+      if (ego_ref_line->reference_line().GetSLBoundary(
+              lead_box, &lead_sl_boundary)) {
+        const double lead_l =
+            (lead_sl_boundary.start_l() + lead_sl_boundary.end_l()) * 0.5;
+        const pnc::TurnSignal lc_dir =
+            LeadVehicle::Instance()->lane_change_direction();
+        const bool moving_toward_ego_lane =
+            (lc_dir == pnc::TurnSignal::TURN_RIGHT && lead_l > 0.25) ||
+            (lc_dir == pnc::TurnSignal::TURN_LEFT && lead_l < -0.25);
+        // Lock: leader still beyond half the lane width from the ego lane
+        // center while moving toward the ego lane.
+        const bool outside_ego_lane = std::fabs(lead_l) > lane_half_width - pov.width() / 2;
+        // Unlock: the leader's whole box is inside the ego lane.
+        const bool fully_in_ego_lane =
+            lead_sl_boundary.start_l() >= -lane_half_width &&
+            lead_sl_boundary.end_l() <= lane_half_width;
+
+        if (moving_toward_ego_lane && outside_ego_lane) {
+          leader_changing_to_ego_lane_ = true;
+        }
+        if (fully_in_ego_lane) {
+          leader_changing_to_ego_lane_ = false;
+        }
+        AINFO << "[EUDM/PlatoonCost] leader cut-in latch update: lead_l="
+              << lead_l << " l=[" << lead_sl_boundary.start_l() << ","
+              << lead_sl_boundary.end_l()
+              << "] half_width=" << lane_half_width
+              << " lc_dir=" << static_cast<int>(lc_dir)
+              << " outside=" << outside_ego_lane
+              << " fully_in=" << fully_in_ego_lane
+              << " latched=" << leader_changing_to_ego_lane_;
+      }
+      if (leader_changing_to_ego_lane_) {
+        constexpr double kLaneKeepOnLeaderCutInReward = -3.0;
+        for (const auto& action : action_sequence.dcp_actions()) {
+          if (action.lat_action() == EudmLatAction::LANE_KEEPING && action.lon_action() == EudmLonAction::MODERATE) {
+            *platoon_cost += kLaneKeepOnLeaderCutInReward;
+          }
+        }
+        AINFO << "[EUDM/PlatoonCost] leader lane-changing into ego lane "
+              << "(latched), reward LK, ego_lane_id=" << ego_lane_id;
       }
     }
   }

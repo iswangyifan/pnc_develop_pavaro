@@ -59,6 +59,7 @@ bool LaneFollowKeyScenarios::Generate(Frame* const frame) {
   if (std::get<3>(ego_policy)) {
     GetPlatoonFollowScenarios(frame);
   }
+
   SetEudmKeyScenarios(frame);
   return true;
 }
@@ -287,15 +288,24 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   // inside ConstructKeyObstacle; downstream only reads the pre-computed value.
   estimated_obstacle_acc_.clear();
   for (const auto& obs : filtered_obstcles_) {
+    // Skip the platoon leader: its acceleration comes from V2V directly and
+    // must keep the raw perceived value, not the velocity-diff estimate.
+    if (leader_obstacle != nullptr && obs.first == leader_obstacle->id()) {
+      continue;
+    }
     estimated_obstacle_acc_[obs.first] = EstimateKeyObstacleAcc(obs.second);
   }
 
   AINFO << "[EUDM/KeyScenarios] FilterObstacles: " << filtered_obstcles_.size() << " obstacles";
   for (const auto& obs : filtered_obstcles_) {
+    auto est_iter = estimated_obstacle_acc_.find(obs.first);
+    const double est_a = (est_iter == estimated_obstacle_acc_.end())
+                             ? obs.second->acceleration()
+                             : est_iter->second;
     AINFO << "[EUDM/KeyScenarios]   obstacle: " << obs.first
           << " is_static=" << obs.second->is_static()
           << " v=" << obs.second->speed()
-          << " estimated_a=" << estimated_obstacle_acc_[obs.first];
+          << " estimated_a=" << est_a;
   } 
 }
 

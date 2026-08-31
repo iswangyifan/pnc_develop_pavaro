@@ -148,7 +148,6 @@ class ForwardSimulation {
                         const LonState* gap_front_state = nullptr,
                         double lat_track_offset = 0.0,
                         const std::string& leading_id = "",
-                        bool social_vehicle_ahead_ego = false,
                         double perception_acc = 0.0);
 
   void LimitLongitudinalControl(double dt, double velocity,
