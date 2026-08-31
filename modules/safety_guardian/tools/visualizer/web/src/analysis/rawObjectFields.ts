@@ -206,6 +206,30 @@ export function obstacleInfoFields(
       value: String((obstacle.prediction_trajectories ?? []).length),
     },
     {
+      label: "traj_src",
+      value: (() => {
+        const trajs = obstacle.prediction_trajectories ?? [];
+        if (trajs.length === 0) {
+          return "-";
+        }
+        const usesPrediction = trajs.some((trajectory) => {
+          const man = Number(trajectory.maneuver_type ?? 0);
+          return man !== 0 && man !== 1;
+        });
+        const usesCv = trajs.some((trajectory) => {
+          const man = Number(trajectory.maneuver_type ?? 0);
+          return man === 0 || man === 1;
+        });
+        if (usesPrediction && usesCv) {
+          return "pred+cv";
+        }
+        if (usesCv) {
+          return "cv(vx,vy)";
+        }
+        return "prediction";
+      })(),
+    },
+    {
       label: "tracking",
       value: formatMetric(obstacle.tracking_time, 2, "s"),
     },

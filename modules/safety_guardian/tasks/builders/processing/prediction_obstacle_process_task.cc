@@ -242,6 +242,15 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                               &accel_filters_);
   }
 
+  double trajectory_horizon_sec = 8.0;
+  if (config != nullptr) {
+    trajectory_horizon_sec =
+        config->prediction_obstacle_collision.future_trajectory_horizon_sec;
+  }
+  for (auto& obstacle : world_model->processed_prediction_obstacles) {
+    ApplyPredictionTrajectorySourcePolicy(&obstacle, trajectory_horizon_sec);
+  }
+
   ClassifyProcessedObstacles(world_model, static_speed_threshold_mps,
                              static_displacement_threshold_m);
   return true;

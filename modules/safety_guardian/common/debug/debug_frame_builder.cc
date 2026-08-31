@@ -1577,9 +1577,11 @@ DebugObstacle BuildDebugPredictionObstacle(
         BuildDebugCollisionInfo(obstacle.collision_info);
   }
 
-  debug_obstacle.prediction_trajectories.reserve(
-      obstacle.prediction_trajectories.size());
-  for (const auto& trajectory : obstacle.prediction_trajectories) {
+  const auto& trajectories_source =
+      processed != nullptr ? processed->prediction_trajectories
+                           : obstacle.prediction_trajectories;
+  debug_obstacle.prediction_trajectories.reserve(trajectories_source.size());
+  for (const auto& trajectory : trajectories_source) {
     DebugObstacle::PredictionTrajectory debug_trajectory;
     debug_trajectory.maneuver_type = trajectory.maneuver_type;
     debug_trajectory.probability = trajectory.probability;
