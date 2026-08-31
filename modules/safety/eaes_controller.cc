@@ -52,10 +52,9 @@ void EaesController::Reset() {
   memset(lane_line_invalid_cnt_, 0, sizeof(lane_line_invalid_cnt_));
   memset(lane_line_backup_, 0, sizeof(lane_line_backup_));
   fusion0_tracked_perc_id_ = -1;
-  fusion0_x_offset_valid_ = false;
-  fusion0_y_offset_valid_ = false;
-  fusion0_x_offset_ = 0.0f;
-  fusion0_y_offset_ = 0.0f;
+  fusion0_center_offset_valid_ = false;
+  fusion0_center_offset_x_ = 0.0f;
+  fusion0_center_offset_y_ = 0.0f;
 }
 
 // Main processing function: called every cycle, completes data conversion,
@@ -154,20 +153,21 @@ bool EaesController::Process(const LocalView& local_view,
       const int new_id = static_cast<int>(fusion0.ID) - 10000;
       if (new_id != fusion0_tracked_perc_id_) {
         fusion0_tracked_perc_id_ = new_id;
-        fusion0_x_offset_valid_ = false;
-        fusion0_y_offset_valid_ = false;
-        fusion0_x_offset_ = 0.0f;
-        fusion0_y_offset_ = 0.0f;
+        fusion0_center_offset_valid_ = false;
+        fusion0_center_offset_x_ = 0.0f;
+        fusion0_center_offset_y_ = 0.0f;
       }
     }
     // Prefer safety_related (same source as fusion0); prediction is fallback.
     if (fusion0_tracked_perc_id_ >= 0) {
       const deepway::pnc::PerceptionObstacle* perc_ptr = nullptr;
+      bool perc_from_safety_related = false;
       if (local_view_.safety_related_obstacles != nullptr) {
         for (const auto& obs :
              local_view_.safety_related_obstacles->perception_obstacle()) {
           if (obs.id() == fusion0_tracked_perc_id_) {
             perc_ptr = &obs;
+            perc_from_safety_related = true;
             break;
           }
         }
@@ -187,44 +187,57 @@ bool EaesController::Process(const LocalView& local_view,
       }
       if (perc_ptr != nullptr) {
         const auto& perc = *perc_ptr;
-        // Align perc pose to fusion0.PosnX/Y; latch offsets when fusion0 drops.
-        // x_disp = perc.x + (fusion0.PosnX - perc.x)
-        // y_disp = perc.y + (fusion0.PosnY - perc.y)
-        if (fusion0_valid) {
-          fusion0_x_offset_ = fusion0.PosnX - perc.position().x();
-          fusion0_y_offset_ = fusion0.PosnY - perc.position().y();
-          fusion0_x_offset_valid_ = true;
-          fusion0_y_offset_valid_ = true;
+        const float perc_x = static_cast<float>(perc.position().x());
+        const float perc_y = static_cast<float>(perc.position().y());
+        // safety_related.position() is rear-bumper; prediction is already center.
+        float perc_center_x = perc_x;
+        float perc_center_y = perc_y;
+        if (perc_from_safety_related) {
+          const float half_len = static_cast<float>(perc.length()) * 0.5f;
+          const float heading = static_cast<float>(perc.heading());
+          perc_center_x += half_len * cosf(heading);
+          perc_center_y += half_len * sinf(heading);
         }
-        const float x_disp =
-            perc.position().x() +
-            (fusion0_x_offset_valid_ ? fusion0_x_offset_ : 0.0f);
-        const float y_disp =
-            perc.position().y() +
-            (fusion0_y_offset_valid_ ? fusion0_y_offset_ : 0.0f);
+        float center_x = perc_center_x;
+        float center_y = perc_center_y;
+        float box_length = static_cast<float>(perc.length());
+        float box_width = static_cast<float>(perc.width());
+        float box_heading = static_cast<float>(perc.heading());
+        if (fusion0_valid) {
+          center_x = fusion0.PosnX;
+          center_y = fusion0.PosnY;
+          fusion0_center_offset_x_ = center_x - perc_center_x;
+          fusion0_center_offset_y_ = center_y - perc_center_y;
+          fusion0_center_offset_valid_ = true;
+          box_length = fusion0.Length;
+          box_width = fusion0.Width;
+          box_heading = fusion0.Angle;
+        } else if (fusion0_center_offset_valid_) {
+          center_x = perc_center_x + fusion0_center_offset_x_;
+          center_y = perc_center_y + fusion0_center_offset_y_;
+        }
         auto* debug = safety->mutable_safety_control_debug();
-        debug->set_reserved_1(x_disp);
-        debug->set_reserved_2(y_disp);
-        debug->set_reserved_3(perc.length());
-        debug->set_reserved_4(perc.width());
-        debug->set_reserved_5(perc.heading());
+        debug->set_reserved_1(center_x);
+        debug->set_reserved_2(center_y);
+        debug->set_reserved_3(box_length);
+        debug->set_reserved_4(box_width);
+        debug->set_reserved_5(box_heading);
         debug->set_reserved_6(5.0);
-        AINFO << "eAES fusion0 perception: track_id="
-              << fusion0_tracked_perc_id_
-              << ", x=" << x_disp
-              << ", y=" << y_disp
-              << ", x_offset=" << fusion0_x_offset_
-              << ", y_offset=" << fusion0_y_offset_
-              << ", fusion0_xy=(" << fusion0.PosnX << "," << fusion0.PosnY
-              << "), length=" << perc.length()
-              << ", width=" << perc.width()
-              << ", heading=" << perc.heading();
+        AINFO << "eAES desplay: id=" << fusion0_tracked_perc_id_
+              << ", center_xy=(" << center_x << "," << center_y
+              << "), fusion0_xy=(" << fusion0.PosnX << "," << fusion0.PosnY
+              << "), perc_xy=(" << perc_x << "," << perc_y
+              << "), offset_xy=(" << fusion0_center_offset_x_ << ","
+              << fusion0_center_offset_y_
+              << "), length=" << box_length
+              << ", width=" << box_width
+              << ", heading=" << box_heading
+              << ", valid=" << fusion0_valid;
       } else {
         fusion0_tracked_perc_id_ = -1;
-        fusion0_x_offset_valid_ = false;
-        fusion0_y_offset_valid_ = false;
-        fusion0_x_offset_ = 0.0f;
-        fusion0_y_offset_ = 0.0f;
+        fusion0_center_offset_valid_ = false;
+        fusion0_center_offset_x_ = 0.0f;
+        fusion0_center_offset_y_ = 0.0f;
         AINFO << "eAES fusion0 perception: tracked target lost";
       }
     }
@@ -729,8 +742,9 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
   const auto& obs_list_related = local_view_.safety_related_obstacles->perception_obstacle();
   if (obs_list_related.empty()) {
     AINFO << "related obstacles is empty.";
-    return;
-  }
+    std::memset(&objects_.fusion[0], 0, sizeof(AES_ObjElement_T));
+    objects_.fusion[0].Type = AES_TargetType::kUnknown;
+  } else {
   const int num_obs = std::min(static_cast<int>(obs_list_related.size()), 2);
   // Find the most collision-risk target: minimum TTC with predicted lateral
   // distance within the lane width range.
@@ -755,7 +769,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
         continue;
       }
       dist_vals[i] = static_cast<float>(obs.position().x());
-      if (dist_vals[i] <= 0.5f) dist_vals[i] = 100.0f;
+      if (dist_vals[i] <= 0.0f) dist_vals[i] = 100.0f;
 
       float vx_abs = static_cast<float>(obs.velocity().x());
       float vy_abs = static_cast<float>(obs.velocity().y());
@@ -840,6 +854,22 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     float cy = static_cast<float>(obs_related.position().y() + FLAGS_aes_lat_distance_buffer_for_test);
     obj.PosnX = cx + obj.Length * 0.5f * cosf(obj.Angle);
     obj.PosnY = cy + obj.Length * 0.5f * sinf(obj.Angle);
+    obj.frenet = AES_FrenetState_T{};
+    const auto& frenet_states = local_view_.safety_related_obstacle_frenet_states;
+    if (related_cnt < static_cast<int>(frenet_states.size())) {
+      const auto& fs = frenet_states[related_cnt];
+      if (fs.sl_valid) {
+        obj.frenet.s = static_cast<float>(fs.s);
+        obj.frenet.l = static_cast<float>(fs.l);
+        obj.frenet.ds_min = static_cast<float>(fs.s);  // related.position is rear bumper
+        obj.frenet.sl_valid = true;
+      }
+      if (fs.velocity_valid) {
+        obj.frenet.s_dot = static_cast<float>(fs.s_dot);
+        obj.frenet.l_dot = static_cast<float>(fs.l_dot);
+        obj.frenet.sl_vel_valid = true;
+      }
+    }
     float vx_abs = static_cast<float>(obs_related.velocity().x());
     float vy_abs = static_cast<float>(obs_related.velocity().y());
     obj.VelX_Abs_mps = vx_abs;
@@ -920,14 +950,13 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     } else {
         obj.SceneType = AES_SceneType::kUnknown;
     }
-    float rear  = obj.Length * 0.5f;
-    float front = obj.Length * 0.5f;
+    float half_l = obj.Length * 0.5f;
     float half_w = obj.Width * 0.5f;
     float corners[4][2] = {
-        { -rear,  half_w },  // rl
-        {  front, half_w },  // fl
-        {  front, -half_w }, // fr
-        { -rear,  -half_w }  // rr
+        {-half_l, half_w},   // Left rear
+        {half_l, half_w},    // Left front
+        {half_l, -half_w},   // Right front
+        {-half_l, -half_w}   // Right rear
     };
     float cos_obj = cosf(obj.Angle);
     float sin_obj = sinf(obj.Angle);
@@ -951,20 +980,26 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
     obj.TTC  = 25.5f;
     obj.TaFailCheck = 0;
   }
+  }
   {
     const auto& obs_list =
         local_view_.prediction_obstacles->prediction_obstacle();
     if (obs_list.empty()) {
       AINFO << "prediction obstacles is empty.";
-      return;
     }
     const int num_pred_obs = std::min(static_cast<int>(obs_list.size()),
                                       MAX_OBJ_NUM - 1);
     int cnt = 1;
     for (const auto& pred_obs : obs_list) {
       if (cnt > num_pred_obs) break;
-      AES_ObjElement_T& obj = objects_.fusion[cnt];
+      if (!pred_obs.has_perception_obstacle()) {
+        continue;
+      }
       const auto& obs = pred_obs.perception_obstacle();
+      if (obs.type() == deepway::pnc::PerceptionObstacle::UNKNOWN) {
+        continue;
+      }
+      AES_ObjElement_T& obj = objects_.fusion[cnt];
       // ---------- 1. Basic information ----------
       obj.Num = static_cast<uint8_t>(cnt + 1);
       obj.ID = obs.id();
@@ -973,6 +1008,7 @@ void EaesController::ConvertLocalViewToAESContext(const pnc::SafetyOutput& lon_s
       obj.Type = EaesController::MapTargetType(obs.type(), obs.sub_type());
       obj.PosnX = static_cast<float>(obs.position().x());
       obj.PosnY = static_cast<float>(obs.position().y());
+      obj.frenet = AES_FrenetState_T{};
       obj.Length = static_cast<float>(obs.length());
       obj.Width = static_cast<float>(obs.width());
       obj.Angle = static_cast<float>(obs.heading());
@@ -1500,7 +1536,8 @@ void EaesController::Display() {
          << ", abs_head=" << host_.abs_heading * RAD_TO_DEG_F
          << ", yaw_rate_rps=" << host_.yaw_rate_rps
          << ", Ax_mps2=" << host_.long_accel_mps2
-         << ", Ay_mps2=" << host_.lat_accel_mps2
+         << ", Ay_mps2=" << host_.lat_accel_mps2;
+  AINFO  << "eAES input summary: " 
          << ", hand_torq_nm=" << host_.hand_torque_nm
          << ", steer_angle_deg=" << host_.steer_angle_deg
          << ", steer_angle_spd_dps=" << host_.steer_angle_speed_dps
