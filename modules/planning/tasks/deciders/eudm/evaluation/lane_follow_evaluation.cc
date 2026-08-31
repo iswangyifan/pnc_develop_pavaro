@@ -518,7 +518,8 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
   //     while the leader approaches and cuts in; it is unlocked only when the
   //     leader's whole box has fully entered the ego lane.
   {
-    bool leader_changing_to_ego_lane_ = false;
+    static bool leader_changing_to_ego_lane_ = false;
+    static int leader_changing_direction_ = 0;  // 1=right, -1=left, 0=none
     const std::string ego_lane_id = frame->ego_lane_id();
     auto ego_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
     if (LeadVehicle::Instance()->is_valided() &&
@@ -546,14 +547,20 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
         const bool outside_ego_lane = std::fabs(lead_l) > lane_half_width - pov.width() / 2;
         // Unlock: the leader's whole box is inside the ego lane.
         const bool fully_in_ego_lane =
-            lead_sl_boundary.start_l() >= -lane_half_width &&
-            lead_sl_boundary.end_l() <= lane_half_width;
+            (lead_sl_boundary.start_l() >= -lane_half_width &&
+            lead_sl_boundary.end_l() <= lane_half_width) || (leader_changing_direction_ == 1 && lead_l <= 0 || leader_changing_direction_ == -1 && lead_l >= 0);
 
-        if (moving_toward_ego_lane && outside_ego_lane) {
+        if (moving_toward_ego_lane && outside_ego_lane || leader_changing_to_ego_lane_) {
           leader_changing_to_ego_lane_ = true;
+          if (lc_dir == pnc::TurnSignal::TURN_RIGHT) {
+            leader_changing_direction_ = 1;
+          } else if (lc_dir == pnc::TurnSignal::TURN_LEFT) {
+            leader_changing_direction_ = -1;
+          }
         }
         if (fully_in_ego_lane) {
           leader_changing_to_ego_lane_ = false;
+          leader_changing_direction_ = 0;
         }
         AINFO << "[EUDM/PlatoonCost] leader cut-in latch update: lead_l="
               << lead_l << " l=[" << lead_sl_boundary.start_l() << ","
@@ -565,7 +572,7 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
               << " latched=" << leader_changing_to_ego_lane_;
       }
       if (leader_changing_to_ego_lane_) {
-        constexpr double kLaneKeepOnLeaderCutInReward = -3.0;
+        constexpr double kLaneKeepOnLeaderCutInReward = -4.5;
         for (const auto& action : action_sequence.dcp_actions()) {
           if (action.lat_action() == EudmLatAction::LANE_KEEPING && action.lon_action() == EudmLonAction::MODERATE) {
             *platoon_cost += kLaneKeepOnLeaderCutInReward;

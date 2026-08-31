@@ -2061,19 +2061,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         bool No_inlane = obs_l_min >= lane_half_width - kEpsL || obs_l_max <= -lane_half_width + kEpsL;
         // Only consider obstacles ahead of the ego.
         double longi_dist = obs_sl_on_lane.start_s() - ego_sl_boundary.end_s();
-        // AINFO << "[EUDM/ForwardSim] " << obs_sl_on_lane.start_s() << " starts"
-        //      <<"obs_id=" << obs.obst_id
-        //      << " lane_id=" << lane_id;
-        // AINFO << "[EUDM/ForwardSim] " << obs.bounding_box.center_x() << " obsx";
-        // AINFO << "[EUDM/ForwardSim] " << obs.bounding_box.center_y() << " obsy";
-        // AINFO << "[EUDM/ForwardSim] " << obs.bounding_box.length() << " length";
-        // AINFO << "[EUDM/ForwardSim] " << obs.bounding_box.width() << " width";
         
-        // AINFO << "[EUDM/ForwardSim] " << ego_sl_boundary.end_s() << " ends";
-        // AINFO << "[EUDM/ForwardSim] " << ego_box.center_x() << " obsx";
-        // AINFO << "[EUDM/ForwardSim] " << ego_box.center_y() << " obsy";
-        // AINFO << "[EUDM/ForwardSim] " << ego_box.width() << " width";
-        // AINFO << "[EUDM/ForwardSim] " << ego_box.length() << " length";
         if (longi_dist <= -3.0) {
           AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=longi_dist_too_small";
           continue;
@@ -2159,7 +2147,6 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
     }
     return false;
   };
-
   // 1. Find leading vehicle on ego lane (nearest ref line excluding platoon ref)
   std::pair<std::string, LonState> ego_lane_leading;
   bool found_ego_lane = find_leading_on_lane(ego_lane_id, &ego_lane_leading);
@@ -2176,7 +2163,6 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
           << ego_lane_leading.first
           << " (PLATOON_FOLLOWING+CONSERVATIVE+leader lane-changing)";
   }
-
   //If ego lane leading vehicle is the lead vehicle, return immediately
   if (found_ego_lane && LeadVehicle::Instance()->is_valided() &&
       LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
@@ -2245,7 +2231,6 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
     AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: return true (found_ego_lane)";
     return true;
   }
-
   // Default: use lead vehicle parameters if no vehicle found on ego lane
   if (LeadVehicle::Instance()->is_valided() &&
       LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
@@ -2281,15 +2266,16 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         target_ref_line->reference_line().GetSLBoundary(lead_bounding_box,
                                                       &lead_sl_boundary)) {
       longi_dist = lead_sl_boundary.start_s() - ego_sl_boundary.end_s();
+    } else {
+      AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: return false (GetSLBoundary failed)";
+      return false;
     }
     longi_dist = std::max(0.0, longi_dist);
-    leading_vehicle->second = LonState(
-        longi_dist, lead_v, lead_a);
+    leading_vehicle->second = LonState(longi_dist, lead_v, lead_a);
   } else {
     AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: return false (no lead vehicle)";
     return false;
   }
-
   return true;
 }
 
@@ -2328,7 +2314,6 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
       SLBoundary obs_sl_on_leader;
       if (!leader_ref_line->reference_line().GetSLBoundary(
               obs.bounding_box, &obs_sl_on_leader)) {
-                AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: obs=";
         continue;
       }
       double longi_dist =
@@ -2356,6 +2341,8 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
   if (found) {
     AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: found obst="
           << leading_vehicle->first << " dist=" << min_longi_dist;
+  } else {
+    AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: no found";
   }
   return found;
 }

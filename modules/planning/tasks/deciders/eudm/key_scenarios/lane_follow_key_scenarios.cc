@@ -1050,25 +1050,25 @@ std::string
 LaneFollowKeyScenarios::ObstacleTargetLaneID(
     Frame* const frame,
     const Obstacle* const obstacle) {
-  AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: obstacle=" << obstacle->id()
-        << " LeadVehicle_lane_id=" << LeadVehicle::Instance()->lane_id();
+  AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: obstacle=" << obstacle->id();
 
   std::string platoon_lane_id;
   auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   if (platoon_ref_line != nullptr) {
     platoon_lane_id = platoon_ref_line->reference_line().id();
   }
-
+  
   // Lead vehicle from singleton has no project_infos, use its lane_id
   if (obstacle->project_infos().empty()) {
-    if (LeadVehicle::Instance()->is_valided() &&
-        obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
-      std::string lv_lane_id = LeadVehicle::Instance()->lane_id();
-      return lv_lane_id.empty() ? platoon_lane_id : lv_lane_id;
-    }
+    // if (LeadVehicle::Instance()->is_valided() &&
+    //     obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+    //   AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: lead_vehicle found";
+    //   std::string lv_lane_id = LeadVehicle::Instance()->lane_id();
+    //   return lv_lane_id.empty() ? platoon_lane_id : lv_lane_id;
+    // }
     return platoon_lane_id;
   }
-
+  
   // Find the nearest reference line (excluding the platoon leader reference
   // line, e.g. 9999) by minimum lateral distance.
 
