@@ -1857,7 +1857,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "steer_blend_weight: " << steer_blend_weight_;
   ADEBUG << "steer_angle_yaw_rate: "
          << steer_blend_weight_ * steer_angle_yaw_rate * kRadToSteerDeg;
-  const double steer_yawrate_cmd =
+  double steer_yawrate_cmd =
       steer_blend_weight_ * steer_angle_yaw_rate;
 
 
@@ -2150,6 +2150,30 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lat_err_pid_comp_used"] = lat_err_pid_comp * kRadToSteerDeg;
   }
 
+  // zjc@20260828 Add correction in extreme situations
+  bool is_extreme_situations = false;
+  if ((!use_cartesian_output) && 
+      std::fabs(max_kappa) < 0.03 && 
+      std::fabs(debug->mpc_l_error()) > 0.1 && 
+      std::fabs(debug->heading_error()) < (1.0 / kRadToDeg)) {
+    is_extreme_situations = true;
+    if (debug->mpc_l_error() * lat_err_pid_out < -1e-6) { // pid没错
+      if (lat_err_pid_out * control_cmd[0] < -1e-8) { // 转向不一致
+        correction_extreme_situation_cnt_ --;
+        correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
+      } else {
+        correction_extreme_situation_cnt_ ++;
+        correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
+      }
+      control_cmd[0] = correction_extreme_situation_cnt_ / 5.0 * control_cmd[0];
+
+      if (lat_err_pid_out * steer_yawrate_cmd < -1e-8) { // 转向不一致
+        steer_yawrate_cmd = 0.0;
+      }
+    }
+  }
+  ADEBUG << "is_extreme_situations: " << is_extreme_situations;
+
     // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
   if (fabs(control_cmd[0]) <= dead_threshold) {
@@ -2207,6 +2231,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "feedforward_factor: " << feedforward_factor_;
   ADEBUG << "current_steer_bound: " << current_steer_bound * kRadToSteerDeg;
   if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["is_extreme_situations"] = is_extreme_situations;
     (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_lookahead_before_bound"] = 
