@@ -342,12 +342,23 @@ class AESStateMemory {
   Kalman1D lat_acc_kf;  // Kalman filter for lateral acceleration
 
   struct PredObjAccelHist {
+    static constexpr int kWindow = 5;
     uint32_t last_id = 0;
-    float prev_vx = 0.0f;
-    float prev_vy = 0.0f;
+    double last_timestamp_sec = 0.0;
+    float t[kWindow] = {};
+    float vx[kWindow] = {};
+    float vy[kWindow] = {};
+    int count = 0;
+    int head = 0;
     float filtered_ax = 0.0f;
     float filtered_ay = 0.0f;
     bool valid = false;
+
+    void Reset();
+    void UpdateFromVelocity(uint32_t id, float vx_abs, float vy_abs,
+                            double timestamp_sec, float fallback_dt,
+                            float* ax, float* ay);
+    int SampleIndex(int oldest_offset) const;
   };
   PredObjAccelHist pred_obj_accel_hist[32];
 };
