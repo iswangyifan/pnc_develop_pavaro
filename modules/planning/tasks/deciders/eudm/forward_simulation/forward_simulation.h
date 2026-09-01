@@ -235,6 +235,8 @@ class ForwardSimulation {
   // became the leader, e.g. a car merged into the lane ahead of ego).
   static thread_local std::string last_leading_id_;
 
+  static std::string lead_vehicle_target_lane_id_;
+
   static std::unordered_map<int, std::string>
       last_lay1_first_step_leading_id_;
   static std::unordered_map<int, double>

@@ -44,6 +44,7 @@ thread_local bool ForwardSimulation::braking_comfort_ = false;
 thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
 thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
 thread_local std::string ForwardSimulation::last_leading_id_;
+std::string ForwardSimulation::lead_vehicle_target_lane_id_;
 std::unordered_map<int, bool> ForwardSimulation::first_step_cut_in_active_;
 std::unordered_map<int, double> ForwardSimulation::first_step_cut_in_duration_;
 std::unordered_map<int, std::string>
@@ -240,9 +241,12 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
 
     obst->clear_trajectory();
     bool is_lead_obstacle =
-    obst->id() == "virtual_leader" ||
     (LeadVehicle::Instance()->is_valided() &&
      obst->id() == LeadVehicle::Instance()->obstacle_ptr()->id());
+    if (is_lead_obstacle) {
+      // Record the lead vehicle obstacle's target lane id.
+      lead_vehicle_target_lane_id_ = obst->target_lane_id();
+    }
     CandidateTrajectoryPoint ct;
 
     ct.mutable_path_point()->set_x(perception_obst.position().x());
@@ -281,7 +285,6 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
           ObstacleInfo(obst->id(), sl_boundary, bounding_box, false,
                        perception_obst.length(), perception_obst.width(),
                        WheelBaseEstimation(perception_obst.length()), ct,
-                       obst->id() == "virtual_leader" ||
                            (LeadVehicle::Instance()->is_valided() &&
                             obst->id() ==
                                 LeadVehicle::Instance()->obstacle_ptr()->id()),
@@ -389,7 +392,7 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
       return frame->GetRightReferenceLineInfo();
     }
     // Lead and ego not on the same lane → use the lead vehicle's lane.
-    std::string lead_lane_id = LeadVehicle::Instance()->lane_id();
+    std::string lead_lane_id = lead_vehicle_target_lane_id_;
     if (!lead_lane_id.empty()) {
       std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
       if (ego_lane_id.empty() || lead_lane_id != ego_lane_id) {
@@ -705,7 +708,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(
   }
 
   //std::string target_lane_id = target_ref_line->reference_line().id();
-  std::string target_lane_id = LeadVehicle::Instance()->lane_id();
+  std::string target_lane_id = lead_vehicle_target_lane_id_;
+
   pnc::SLPoint ego_sl_platoon;
   bool acquire_platoon_ref_line = true;
   if (LeadVehicle::Instance()->is_valided()) {
@@ -860,7 +864,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(
     const bool ego_entered_target_lane =
         lane_half_width - std::fabs(ego_sl.l()) > kEnteredLaneOffset;
 
-      if (!ego_entered_target_lane &&
+    if (!ego_entered_target_lane &&
         (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf) &&
         rear_obst != nullptr) {
       if (rear_obst->sl_boundary.start_l() - eps_l > ego_sl_boundary.end_l() &&
@@ -1021,21 +1025,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   }
 
   // Check if ego is following the lead vehicle → use CACC instead of IDM
-  // Also applies to virtual leader created on ego lane
   bool use_cacc = true;
-  // if (!leading_vehicle.first.empty()) {
-  //   for (auto& eg : obstacle_groups_) {
-  //     for (const auto& obs : eg.second) {
-  //       if (obs.is_lead_vehicle && !obs.is_ego &&
-  //           obs.obst_id == leading_vehicle.first) {
-  //         use_cacc = true;
-  //         break;
-  //       }
-  //     }
-  //     if (use_cacc) break;
-  //   }
-  // }
-  // use_cacc = true;
+
   const std::vector<pnc::PathPoint>& target_path =
       target_ref_line->reference_line().reference_points();
 
@@ -2176,7 +2167,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
   //    with the leader's longitudinal distance and pick the smaller one.
   if (found_ego_lane && LeadVehicle::Instance()->is_valided() &&
       LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
-      LeadVehicle::Instance()->lane_id() != ego_lane_id) {
+      lead_vehicle_target_lane_id_ != ego_lane_id) {
 
     // Find lead vehicle's latest simulated position and bounding box from obstacle_groups_
     pnc::Vec2d lead_pos;

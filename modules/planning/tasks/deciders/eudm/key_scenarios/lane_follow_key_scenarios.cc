@@ -247,7 +247,7 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
       continue;
     }
 
-    if (obstacle->nearest_project_info().lane_id == frame->ego_lane_id() || obstacle->nearest_project_info().lane_id == LeadVehicle::Instance()->lane_id()) {
+    if (obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
       filtered_obstcles_[obstacle->id()] = obstacle;
       continue;
     }
@@ -517,11 +517,6 @@ bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
         IsAttentionONNoLane(frame, obs_pair.second)) {
       scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obs_pair.second));
     }
-  }
-  // Add virtual leader obstacle if exists
-  if (virtual_leader_obstacle_) {
-    scenario.add_key_obstacles()->CopyFrom(
-        ConstructKeyObstacle(frame, virtual_leader_obstacle_.get()));
   }
 
   double desired_speed = FLAGS_default_cruise_speed;
@@ -1060,12 +1055,25 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
   
   // Lead vehicle from singleton has no project_infos, use its lane_id
   if (obstacle->project_infos().empty()) {
-    // if (LeadVehicle::Instance()->is_valided() &&
-    //     obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
-    //   AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: lead_vehicle found";
-    //   std::string lv_lane_id = LeadVehicle::Instance()->lane_id();
-    //   return lv_lane_id.empty() ? platoon_lane_id : lv_lane_id;
-    // }
+    if (LeadVehicle::Instance()->is_valided() &&
+        obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id() && !LeadVehicle::Instance()->lane_id().empty()) {
+      std::string lv_lane_id;
+      for (const auto& reference_line_info : frame->GetReferenceLineInfos()) {
+        if (reference_line_info->reference_line().id() == LeadVehicle::Instance()->lane_id()) {
+          lv_lane_id = reference_line_info->reference_line().id();
+          break;
+        }
+      }
+      if (lv_lane_id.empty()) {
+        for (const auto& reference_line_info : frame->GetReferenceLineInfos()) {
+          if (RoadTopologyHelper::Instance()->IsOverlap(reference_line_info->reference_line().id(), LeadVehicle::Instance()->lane_id())) {
+            lv_lane_id = reference_line_info->reference_line().id();
+          } 
+        }
+      }
+      AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: lead_vehicle found " << lv_lane_id << "lead_vehicle found " << LeadVehicle::Instance()->lane_id();
+      return lv_lane_id.empty() ? platoon_lane_id : lv_lane_id;
+    }
     return platoon_lane_id;
   }
   

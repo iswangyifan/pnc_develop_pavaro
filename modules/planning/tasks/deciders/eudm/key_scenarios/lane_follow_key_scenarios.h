@@ -115,7 +115,6 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   std::unordered_set<std::string> filtered_lane_ids_;
   std::unordered_map<std::string, const Obstacle*> filtered_obstcles_;
   std::unordered_map<std::string, double> desired_speed_;
-  std::unique_ptr<Obstacle> virtual_leader_obstacle_;
 
   // Per-obstacle acceleration estimator state (velocity-diff + mean filter),
   // keyed by obstacle id.  Only maintained for obstacles in filtered_obstcles_.
