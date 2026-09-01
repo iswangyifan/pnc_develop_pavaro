@@ -66,9 +66,7 @@ const defaultLayers: LayerVisibility = {
   occTarget: false,
   occStatic: true,
   occDynamic: true,
-  swept: false,
   freespace: false,
-  riskThresholds: false,
   evidence: true,
   ego: true,
   grid: true,
@@ -97,8 +95,6 @@ const derivedLayers: Array<FlatLayerKey> = [
   "leadHistoryPath",
   "lateralEscape",
   "freespace",
-  "swept",
-  "riskThresholds",
 ];
 
 const viewLayers: Array<FlatLayerKey> = ["grid"];
@@ -118,9 +114,7 @@ const layerLabels: Record<FlatLayerKey, string> = {
   occTarget: "/perception/em/occ_polygons_target",
   occStatic: "static OCC polygons",
   occDynamic: "dynamic OCC polygons",
-  swept: "swept collision areas",
   freespace: "freespace",
-  riskThresholds: "risk threshold boundaries",
   evidence: "risk evidence markers",
   ego: "/localization/output + chassis_info",
   grid: "grid",

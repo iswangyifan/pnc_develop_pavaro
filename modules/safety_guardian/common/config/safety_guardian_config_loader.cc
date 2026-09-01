@@ -92,6 +92,10 @@ bool ParseControlPermissionLevel(const std::string &text,
     upper.push_back(
         static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
   }
+  if (upper == "MONITOR_ONLY") {
+    *level = ControlPermissionLevel::MONITOR_ONLY;
+    return true;
+  }
   if (upper == "ALERT_ONLY") {
     *level = ControlPermissionLevel::ALERT_ONLY;
     return true;
@@ -154,6 +158,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return false;
   }
 
+  if (key == "require_hnp_ready_to_run") {
+    return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
+                     error_message);
+  }
   if (key == "input.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->input.topic_timeout_sec, line_num,
                        error_message);
@@ -651,6 +659,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.max_consider_distance_m, line_num,
                        error_message);
   }
+  if (key == "collision.ignore_behind_trailer_rear_m") {
+    return ApplyDouble(key, value, &collision.ignore_behind_trailer_rear_m,
+                       line_num, error_message);
+  }
   if (key == "collision.min_approaching_speed_mps") {
     return ApplyDouble(key, value, &collision.min_approaching_speed_mps,
                        line_num, error_message);
@@ -862,6 +874,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "occ.max_consider_path_s_m") {
     return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
                        line_num, error_message);
+  }
+  if (key == "occ.ignore_behind_trailer_rear_m") {
+    return ApplyDouble(key, value,
+                       &occ_collision.ignore_behind_trailer_rear_m, line_num,
+                       error_message);
   }
   if (key == "occ.time_step_sec") {
     return ApplyDouble(key, value, &occ_collision.time_step_sec, line_num,

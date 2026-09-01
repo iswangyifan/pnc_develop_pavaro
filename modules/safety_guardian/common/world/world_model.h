@@ -146,6 +146,9 @@ struct WorldModelObstacle {
     double collision_y = 1.0e9;
     double path_s = 1.0e9;
     std::string contact_body = "TRACTOR";  // TRACTOR / TRAILER
+    // Where the conclusion was reached: skip_* / coarse_aabb / coarse_window /
+    // precise (see collision_decision_stage.h).
+    std::string decision_stage;
   };
 
   // Basic identity and source.

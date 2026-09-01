@@ -22,6 +22,8 @@ struct OccupancyPathCollisionClearance {
   double buffered_clearance_m = std::numeric_limits<double>::infinity();
   WorldModelTrajectoryPoint closest_point;
   CollisionContactDetail contact_detail;
+  // Highest cull/query stage reached (coarse_aabb / coarse_window / precise).
+  std::string decision_stage;
 };
 
 // Query collision against time samples (tractor + optional trailer).

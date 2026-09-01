@@ -105,6 +105,10 @@ function collisionInfoFields(
           ? "-"
           : String(collision.has_collision),
     },
+    {
+      label: "coll_stage",
+      value: formatValue(collision.decision_stage),
+    },
   ];
   if (collision.has_collision) {
     fields.push(
