@@ -430,7 +430,7 @@ void ObjectsExtractor::CheckNeighbor_obj(float main_tar_id,
     ADEBUG << "eAES CheckNeighbor_obj 3: rel_vel_long=" << rel_vel_long
                                       << " , front_TTC=" << obj.TTC
                                       << " , rear_TTC=" << rear_TTC;
-    if (obj_min_x > 30) {
+    if (obj_min_x > 40) {
       approaching = (obj.TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr())); 
     } else if (obj_max_x < -30) { 
       approaching = ((rel_vel_long >= static_cast<float>(config_.kaes_neighbor_lane_obj_approach_vel_thr())) && 
@@ -639,7 +639,9 @@ float ObjectsExtractor::CalculateXOLC(float obj_long_dis, float obj_lat_dis,
 }
 
 // TTC: SL along planning path when valid, else nearest AABB face in ego frame.
-// Approaching relative speed is negative.
+// Approaching relative speed is negative. If the target is braking, integrate
+// constant accel only until its speed reaches 0, then switch to constant-speed
+// closing so stopped targets are not propagated backwards.
 float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object,
                                      float host_speed_mps) {
   const float max_ttc = calibration_.kf_MaxTTC;
@@ -676,27 +678,59 @@ float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object,
   const float delta_dist = obj_min_x;
   const float a_rel = object.AccelX_Rel_mps2;
   constexpr float kAccelEps = 0.025f;
+  constexpr float kSpeedEps = 0.1f;
 
-  if (fabsf(a_rel) < kAccelEps) {
-    if (v_rel >= 0.0f) {
+  auto const_vel_ttc = [&](float dist, float vel) -> float {
+    if (vel >= 0.0f) {
       return max_ttc;
     }
-    return std::min(
-        max_ttc, math_utils_.SafeDivision(delta_dist, -v_rel, max_ttc));
+    return std::min(max_ttc,
+                    math_utils_.SafeDivision(dist, -vel, max_ttc));
+  };
+
+  auto quadratic_ttc = [&](float dist, float vel, float acc) -> float {
+    const float disc = vel * vel - 2.0f * acc * dist;
+    if (disc < 0.0f) {
+      return max_ttc;
+    }
+    const float sqrt_disc = sqrtf(disc);
+    const float root1 = (-vel + sqrt_disc) / acc;
+    const float root2 = (-vel - sqrt_disc) / acc;
+    float ttc = max_ttc;
+    if (root1 > 0.0f) {
+      ttc = std::min(ttc, root1);
+    }
+    if (root2 > 0.0f) {
+      ttc = std::min(ttc, root2);
+    }
+    return ttc;
+  };
+
+  const float v_tgt = object.VelX_Abs_mps;
+  const float a_tgt = object.AccelX_Abs_mps2;
+
+  // Target already stopped: only ego motion remains, use constant-speed TTC.
+  if (v_tgt <= kSpeedEps) {
+    return const_vel_ttc(delta_dist, v_rel);
   }
 
-  const float disc = v_rel * v_rel - 2.0f * a_rel * delta_dist;
-  if (disc < 0.0f) {
-    return max_ttc;
+  // Target braking to a stop: keep accel model only until v_tgt=0, then
+  // switch to constant relative speed so we do not integrate reverse motion.
+  if (a_tgt < -kAccelEps) {
+    const float t_stop = v_tgt / -a_tgt;
+    const float s_at_stop =
+        delta_dist + v_rel * t_stop + 0.5f * a_rel * t_stop * t_stop;
+    if (s_at_stop <= 0.0f) {
+      return quadratic_ttc(delta_dist, v_rel, a_rel);
+    }
+    const float v_rel_after = v_rel + a_rel * t_stop;
+    return std::min(max_ttc, t_stop + const_vel_ttc(s_at_stop, v_rel_after));
   }
-  const float sqrt_disc = sqrtf(disc);
-  const float root1 = (-v_rel + sqrt_disc) / a_rel;
-  const float root2 = (-v_rel - sqrt_disc) / a_rel;
 
-  float ttc = max_ttc;
-  if (root1 > 0.0f) ttc = std::min(ttc, root1);
-  if (root2 > 0.0f) ttc = std::min(ttc, root2);
-  return ttc;
+  if (fabsf(a_rel) < kAccelEps) {
+    return const_vel_ttc(delta_dist, v_rel);
+  }
+  return quadratic_ttc(delta_dist, v_rel, a_rel);
 }
 
 }  // namespace safety
