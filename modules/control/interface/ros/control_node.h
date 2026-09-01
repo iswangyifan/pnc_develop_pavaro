@@ -60,6 +60,7 @@ class ControlNode : public apollo::os::computing::Component<> {
 
   void CreateReaders();
   std::string SubTopic(const std::string& master_topic) const;
+  std::string PubTopic(const std::string& master_topic) const;
 
  private:
   //rclcpp::Subscription<planning_msgs::msg::Planning>::SharedPtr
