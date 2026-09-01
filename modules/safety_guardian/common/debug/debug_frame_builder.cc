@@ -1292,13 +1292,6 @@ void FillDebugStatus(const Frame& processing_frame,
       input.trailer_detection.received ? 1 : 0,
       frame_time_sec, kEgoTrailerFreshnessSec,
       &debug_frame->topic_states);
-  AppendDebugTopicState(
-      "/v2v/perception/em/inner/lidar_trailer_detection", "raw_topic",
-      input.v2v_trailer_detection,
-      input.v2v_trailer_detection_snapshot.header().timestamp_sec(),
-      input.v2v_trailer_detection.received ? 1 : 0,
-      frame_time_sec, kEgoTrailerFreshnessSec,
-      &debug_frame->topic_states);
   AppendDebugTopicState("/perception/em/occ_polygons", "raw_topic",
                         input.occ_obstacles,
                         input.occ_obstacle_snapshot.header().timestamp_sec(),

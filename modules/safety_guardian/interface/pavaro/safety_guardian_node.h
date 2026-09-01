@@ -42,6 +42,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
  private:
   void LoadConfig();
   int Run();
+  std::string SubTopic(const std::string& master_topic) const;
+  std::string PubTopic(const std::string& master_topic) const;
 
   void MarkReceived(deepway::safety_guardian::TopicState* topic,
                     double message_time_sec = 0.0);
@@ -52,8 +54,6 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
   void lead_vehicles_callback(
       const std::shared_ptr<perception_em_msgs::msg::PredictionLeadVehicles>& msg);
   void trailer_detection_callback(
-      const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
-  void v2v_trailer_detection_callback(
       const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg);
   void localization_callback(
       const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg);
@@ -75,15 +75,13 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg);
 
  private:
-  // Subscribers (11 topics)
+  // Subscribers (12 topics)
   std::shared_ptr<::apollo::os::computing::Subscriber<
       perception_em_msgs::msg::PredictionObstacles>> sub_prediction_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       perception_em_msgs::msg::PredictionLeadVehicles>> sub_lead_vehicles_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       perception_em_msgs::msg::TrailerDetection>> sub_trailer_detection_;
-  std::shared_ptr<::apollo::os::computing::Subscriber<
-      perception_em_msgs::msg::TrailerDetection>> sub_v2v_trailer_detection_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       localization_msgs::msg::LocalizeOutput>> sub_localization_;
   std::shared_ptr<::apollo::os::computing::Subscriber<

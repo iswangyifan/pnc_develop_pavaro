@@ -302,13 +302,11 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
                          &health->lateral_blockers);
   }
   if (input.chassis_snapshot.vehicle_body_info().is_trailer_jointed()) {
+    // Ego trailer pose only; /v2v/.../lidar_trailer_detection is lead-vehicle
+    // data and must not gate ego lateral permission.
     const bool trailer_ready =
-        (IsPermissionInputFresh(input.trailer_detection, now_sec,
-                                timeout_sec) &&
-         input.trailer_detection_snapshot.valid()) ||
-        (IsPermissionInputFresh(input.v2v_trailer_detection, now_sec,
-                                timeout_sec) &&
-         input.v2v_trailer_detection_snapshot.valid());
+        IsPermissionInputFresh(input.trailer_detection, now_sec, timeout_sec) &&
+        input.trailer_detection_snapshot.valid();
     if (!trailer_ready) {
       AddPermissionBlocker(
           "TRAILER_POSE_UNAVAILABLE",
