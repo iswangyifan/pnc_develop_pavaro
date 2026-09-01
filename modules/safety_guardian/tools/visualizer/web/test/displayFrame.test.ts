@@ -162,20 +162,6 @@ const midRangeLocalPlanningFrame: SafetyGuardianDebugFrame = {
       obstacle_y: 2.307503,
     },
   ],
-  swept_polygons: [
-    {
-      source: "COLLISION",
-      label: "prediction collision swept area",
-      path_s_begin: 2.3,
-      path_s_end: 2.3,
-      points: [
-        { x: 8.57, y: 2.98 },
-        { x: 9.13, y: -0.58 },
-        { x: 1.13, y: -1.83 },
-        { x: 0.57, y: 1.72 },
-      ],
-    },
-  ],
 };
 const midRangeDisplay = adaptDisplayFrame(midRangeLocalPlanningFrame);
 assert.equal(midRangeDisplay.status, "vehicle_to_world");
@@ -196,13 +182,6 @@ const midRangeEgoExpected = egoLocalToWorld(
 );
 assert.ok(Math.abs(Number(midRangeCollision?.ego_x) - midRangeEgoExpected.x) < 1.0e-9);
 assert.ok(Math.abs(Number(midRangeCollision?.ego_y) - midRangeEgoExpected.y) < 1.0e-9);
-const midRangeSwept = midRangeDisplay.frame.swept_polygons?.[0]?.points[0];
-const midRangeSweptExpected = egoLocalToWorld(
-  { x: 8.57, y: 2.98 },
-  { x: -17.180458, y: 8.818061, heading: 2.503276 },
-);
-assert.ok(Math.abs(Number(midRangeSwept?.x) - midRangeSweptExpected.x) < 1.0e-9);
-assert.ok(Math.abs(Number(midRangeSwept?.y) - midRangeSweptExpected.y) < 1.0e-9);
 
 const pncReferenceLines = [{
   id: "ref",

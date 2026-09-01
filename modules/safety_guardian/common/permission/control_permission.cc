@@ -22,19 +22,23 @@ ControlPermissionLevel LowerLevel(ControlPermissionLevel lhs,
 
 ControlPermissionLevel NextLevel(ControlPermissionLevel level) {
   switch (level) {
+    case ControlPermissionLevel::MONITOR_ONLY:
+      return ControlPermissionLevel::ALERT_ONLY;
     case ControlPermissionLevel::ALERT_ONLY:
       return ControlPermissionLevel::LONGITUDINAL_BRAKE;
     case ControlPermissionLevel::LONGITUDINAL_BRAKE:
     case ControlPermissionLevel::LONGITUDINAL_LATERAL:
       return ControlPermissionLevel::LONGITUDINAL_LATERAL;
   }
-  return ControlPermissionLevel::ALERT_ONLY;
+  return ControlPermissionLevel::MONITOR_ONLY;
 }
 
 }  // namespace
 
 const char* ControlPermissionLevelName(ControlPermissionLevel level) {
   switch (level) {
+    case ControlPermissionLevel::MONITOR_ONLY:
+      return "MONITOR_ONLY";
     case ControlPermissionLevel::ALERT_ONLY:
       return "ALERT_ONLY";
     case ControlPermissionLevel::LONGITUDINAL_BRAKE:

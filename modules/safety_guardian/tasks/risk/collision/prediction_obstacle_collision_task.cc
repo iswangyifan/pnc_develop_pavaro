@@ -5,6 +5,7 @@
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -13,7 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "common/debug/prediction_obstacle_collision_debug.h"
+#include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/collision_query_engine.h"
+#include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
 
@@ -24,6 +28,13 @@ namespace {
 namespace geom = ::deepway::safety_guardian::geometry;
 using geom::Point2D;
 using geom::Polygon2D;
+using SteadyClock = std::chrono::steady_clock;
+
+double ElapsedMs(const SteadyClock::time_point& start) {
+  return std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(
+             SteadyClock::now() - start)
+      .count();
+}
 
 void FillBodyCollisionInfo(WorldModelObstacle::CollisionInfo* collision,
                            const CollisionContactDetail& contact,
@@ -38,6 +49,7 @@ void FillBodyCollisionInfo(WorldModelObstacle::CollisionInfo* collision,
   collision->collision_x = contact.point.x;
   collision->collision_y = contact.point.y;
   collision->path_s = contact.path_s;
+  collision->decision_stage = collision_decision_stage::kPrecise;
   if (!contact.body.empty()) {
     collision->contact_body = contact.body;
   }
@@ -87,6 +99,7 @@ struct PathCollisionClearance {
   double buffered_clearance_m = std::numeric_limits<double>::infinity();
   WorldModelTrajectoryPoint closest_point;
   CollisionContactDetail contact_detail;
+  std::string decision_stage;
 };
 
 CollisionQueryVehicleShape BuildPredictionEgoShape(
@@ -167,12 +180,13 @@ PathCollisionClearance QueryPredictionPathCollision(
 
   const auto sample_clearance = QueryStaticPredictionPathCollision(
       predicted_path, objects, config, trailer_config, trailer_jointed,
-      config.future_trajectory_horizon_sec, config.warning_distance_m);
+      config.future_trajectory_horizon_sec, /*broad_phase_expansion_m=*/0.0);
   clearance.valid = sample_clearance.valid;
   clearance.body_clearance_m = sample_clearance.body_clearance_m;
   clearance.buffered_clearance_m = sample_clearance.buffered_clearance_m;
   clearance.closest_point = sample_clearance.closest_point;
   clearance.contact_detail = sample_clearance.contact_detail;
+  clearance.decision_stage = sample_clearance.decision_stage;
   return clearance;
 }
 
@@ -195,33 +209,133 @@ bool BuildObstacleFuturePolygon(
   return true;
 }
 
-double QueryStaticPolygonClearance(
-    const Polygon2D& ego_polygon,
-    const Polygon2D& obstacle_polygon,
-    double time_sec,
-    double path_s,
-    double broad_phase_expansion_m,
-    const std::string& shape_label) {
-  CollisionQueryPolygonSample sample;
-  sample.polygon = ego_polygon;
-  sample.path_s_begin = path_s;
-  sample.path_s_end = path_s;
-  sample.time_begin = time_sec;
-  sample.time_end = time_sec;
+WorldModelObstacle::TrajectoryPoint InterpolatePredictionPoint(
+    const WorldModelObstacle::TrajectoryPoint& start,
+    const WorldModelObstacle::TrajectoryPoint& end, double time_sec);
+bool SamplePredictionTrajectory(
+    const WorldModelObstacle::PredictionTrajectory& trajectory, double time_sec,
+    WorldModelObstacle::TrajectoryPoint* sample);
 
-  CollisionQueryObject object;
-  object.polygon = obstacle_polygon;
-  object.has_velocity = false;
+// Inline AABB reject + precise polygon distance (avoids per-call vector /
+// QueryPolygonSamplesCollision wrapper overhead on the dynamic path).
+double QueryPolygonClearanceInline(const Polygon2D& ego_polygon,
+                                   const Polygon2D& obstacle_polygon,
+                                   double broad_phase_expansion_m) {
+  return geom::DistancePolygonToPolygonWithBroadPhase(
+      ego_polygon, obstacle_polygon, broad_phase_expansion_m);
+}
 
-  const auto result = QueryPolygonSamplesCollision(
-      std::vector<CollisionQueryPolygonSample>{sample},
-      std::vector<CollisionQueryObject>{object}, shape_label,
-      broad_phase_expansion_m, false);
-  const auto* shape = result.FindShape(shape_label);
-  if (shape == nullptr || !shape->evaluated) {
-    return std::numeric_limits<double>::infinity();
+geom::Aabb2D ToAabb(const EgoPredictedHorizonBounds& bounds) {
+  if (!bounds.valid) {
+    return geom::Aabb2D{};
   }
-  return shape->min_clearance_m;
+  return geom::MakeAabb(bounds.min_x, bounds.max_x, bounds.min_y, bounds.max_y);
+}
+
+bool EgoHorizonMayOverlap(const EgoPredictedTrajectory& predicted_path,
+                          bool trailer_jointed,
+                          const TrailerCollisionConfig& trailer_config,
+                          const geom::Aabb2D& obstacle_bounds,
+                          double expansion_m) {
+  if (!obstacle_bounds.valid) {
+    return true;
+  }
+  bool has_ego_bounds = false;
+  if (predicted_path.horizon_tractor_bounds.valid) {
+    has_ego_bounds = true;
+    if (geom::AabbOverlap(ToAabb(predicted_path.horizon_tractor_bounds),
+                          obstacle_bounds, expansion_m)) {
+      return true;
+    }
+  }
+  if (trailer_jointed && trailer_config.enabled &&
+      predicted_path.horizon_trailer_bounds.valid) {
+    has_ego_bounds = true;
+    if (geom::AabbOverlap(ToAabb(predicted_path.horizon_trailer_bounds),
+                          obstacle_bounds, expansion_m)) {
+      return true;
+    }
+  }
+  return !has_ego_bounds;
+}
+
+struct FutureCoarseWindow {
+  double t_begin = 0.0;
+  double t_end = 0.0;
+  std::vector<const EgoPredictedTrajectorySample*> samples;
+  const EgoPredictedTrajectorySample* representative = nullptr;
+};
+
+std::vector<FutureCoarseWindow> BuildFutureCoarseWindows(
+    const std::vector<const EgoPredictedTrajectorySample*>& samples) {
+  std::vector<FutureCoarseWindow> windows;
+  windows.reserve(samples.size());
+  for (const auto* sample : samples) {
+    if (sample == nullptr) {
+      continue;
+    }
+    if (!windows.empty() && windows.back().representative != nullptr &&
+        std::fabs(windows.back().representative->coarse_window_t_begin -
+                  sample->coarse_window_t_begin) <= geom::kEpsilon &&
+        std::fabs(windows.back().representative->coarse_window_t_end -
+                  sample->coarse_window_t_end) <= geom::kEpsilon) {
+      windows.back().samples.push_back(sample);
+      continue;
+    }
+    FutureCoarseWindow window;
+    window.t_begin = sample->coarse_window_t_begin;
+    window.t_end = sample->coarse_window_t_end;
+    window.samples.push_back(sample);
+    window.representative = sample;
+    windows.emplace_back(std::move(window));
+  }
+  return windows;
+}
+
+bool ExpandObstacleAabbAtTime(
+    const WorldModelObstacle& obstacle,
+    const WorldModelObstacle::PredictionTrajectory& trajectory,
+    double time_sec, geom::Aabb2D* bounds) {
+  WorldModelObstacle::TrajectoryPoint point;
+  if (!SamplePredictionTrajectory(trajectory, time_sec, &point)) {
+    return false;
+  }
+  Polygon2D obstacle_polygon;
+  if (!BuildObstacleFuturePolygon(obstacle, point, &obstacle_polygon)) {
+    return false;
+  }
+  geom::ExpandAabb(obstacle_polygon, bounds);
+  return true;
+}
+
+bool EgoCoarseEnvelopeMayOverlap(const EgoPredictedTrajectorySample& rep,
+                                 bool trailer_jointed,
+                                 const TrailerCollisionConfig& trailer_config,
+                                 const geom::Aabb2D& obstacle_bounds,
+                                 double expansion_m) {
+  if (!obstacle_bounds.valid) {
+    return true;
+  }
+  if (!rep.coarse_envelope_valid) {
+    return true;
+  }
+  bool has_ego = false;
+  if (rep.tractor_coarse_envelope.size() >= 3U) {
+    has_ego = true;
+    if (geom::AabbOverlap(geom::ComputeAabb(rep.tractor_coarse_envelope),
+                          obstacle_bounds, expansion_m)) {
+      return true;
+    }
+  }
+  if (trailer_jointed && trailer_config.enabled && rep.trailer_valid &&
+      rep.trailer_coarse_envelope.size() >= 3U) {
+    has_ego = true;
+    if (geom::AabbOverlap(geom::ComputeAabb(rep.trailer_coarse_envelope),
+                          obstacle_bounds, expansion_m)) {
+      return true;
+    }
+  }
+  return !has_ego;
 }
 
 WorldModelObstacle::TrajectoryPoint InterpolatePredictionPoint(
@@ -279,9 +393,8 @@ RiskSeverity ClassifyFutureRisk(
       prediction_time_sec <= config.warning_ttc_sec) {
     return RiskSeverity::IMMINENT;
   }
-  if (clearance_m <= config.warning_distance_m) {
-    return RiskSeverity::WARNING;
-  }
+  // WARNING / FUTURE_NEAR proximity grading temporarily disabled; only
+  // body/buffer overlap (and imminent) produce risk for now.
   return RiskSeverity::NONE;
 }
 
@@ -303,14 +416,39 @@ struct FutureCollisionResult {
   double obstacle_y = 0.0;
   double obstacle_heading = 0.0;
   CollisionContactDetail contact_detail;
+  std::string decision_stage;
 };
+
+int DecisionStageRank(const std::string& stage) {
+  using namespace collision_decision_stage;
+  if (stage == kPrecise) {
+    return 3;
+  }
+  if (stage == kCoarseWindow) {
+    return 2;
+  }
+  if (stage == kCoarseAabb) {
+    return 1;
+  }
+  return 0;
+}
+
+void UpgradeDecisionStage(std::string* stage, const char* candidate) {
+  if (stage == nullptr || candidate == nullptr) {
+    return;
+  }
+  if (DecisionStageRank(candidate) > DecisionStageRank(*stage)) {
+    *stage = candidate;
+  }
+}
 
 FutureCollisionResult EvaluateFutureTrajectoryCollision(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& predicted_path,
     const PredictionObstacleCollisionConfig& config,
     const TrailerCollisionConfig& trailer_config,
-    bool trailer_jointed) {
+    bool trailer_jointed,
+    PredictionObstacleCollisionDebug* debug) {
   FutureCollisionResult best;
   if (!predicted_path.HasTimeTrajectory()) {
     return best;
@@ -351,131 +489,208 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
     trajectories.emplace_back(std::move(fallback));
   }
 
+  std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
+  horizon_samples.reserve(predicted_path.trajectory_samples.size());
+  for (const auto& sample : predicted_path.trajectory_samples) {
+    if (sample.relative_time <=
+        config.future_trajectory_horizon_sec + geom::kEpsilon) {
+      horizon_samples.push_back(&sample);
+    }
+  }
+  if (horizon_samples.empty()) {
+    return best;
+  }
+  const auto coarse_windows = BuildFutureCoarseWindows(horizon_samples);
+  // Body-overlap only: AABB / coarse cull with zero expansion (no warning
+  // distance padding). Near-miss grading does not use this path currently.
+  constexpr double broad_expand = 0.0;
+
   for (const auto& trajectory : trajectories) {
     if (trajectory.probability < config.min_future_trajectory_probability) {
       continue;
     }
-    for (const auto& occ : predicted_path.trajectory_samples) {
-      const double time_sec = occ.relative_time;
-      if (time_sec > config.future_trajectory_horizon_sec + geom::kEpsilon) {
-        break;
-      }
-      WorldModelObstacle::TrajectoryPoint point;
-      if (!SamplePredictionTrajectory(trajectory, time_sec, &point)) {
-        continue;
-      }
-      Polygon2D obstacle_polygon;
-      if (!BuildObstacleFuturePolygon(obstacle, point, &obstacle_polygon)) {
-        continue;
-      }
-      const Polygon2D buffered_tractor = geom::BuildVehicleBoxFromReference(
-          {occ.x, occ.y}, occ.theta, config.ego_front_offset_m,
-          config.ego_rear_offset_m,
-          config.ego_half_width_m + config.lateral_buffer_m);
-      double body_clearance = QueryStaticPolygonClearance(
-          occ.tractor_polygon, obstacle_polygon, time_sec, occ.path_s,
-          config.warning_distance_m, "future_body");
-      double buffered_clearance = QueryStaticPolygonClearance(
-          buffered_tractor, obstacle_polygon, time_sec, occ.path_s,
-          config.warning_distance_m, "future_buffered");
-      WorldModelTrajectoryPoint collision_body_point;
-      collision_body_point.x = occ.x;
-      collision_body_point.y = occ.y;
-      collision_body_point.theta = occ.theta;
-      collision_body_point.s = occ.path_s;
-      collision_body_point.relative_time = time_sec;
-      Polygon2D collision_body_polygon = occ.tractor_polygon;
-      CollisionQueryVehicleShape collision_body_shape =
-          BuildPredictionEgoShape(config, "body", 0.0);
 
-      if (trailer_jointed && trailer_config.enabled && occ.trailer_valid) {
-        const Polygon2D buffered_trailer = geom::BuildVehicleBoxFromReference(
-            {occ.trailer_axle_x, occ.trailer_axle_y}, occ.trailer_heading,
-            trailer_config.trailer_front_offset_m,
-            trailer_config.trailer_rear_offset_m,
-            trailer_config.trailer_half_width_m + config.lateral_buffer_m);
-        const double trailer_body_clearance = QueryStaticPolygonClearance(
-            occ.trailer_polygon, obstacle_polygon, time_sec, occ.path_s,
-                  config.warning_distance_m, "future_trailer_body");
-        const double trailer_buffered_clearance = QueryStaticPolygonClearance(
-            buffered_trailer, obstacle_polygon, time_sec, occ.path_s,
-                  config.warning_distance_m, "future_trailer_buffered");
+    // Horizon AABB reject: obstacle occupancy over all refine sample times.
+    geom::Aabb2D obstacle_horizon_bounds;
+    for (const auto* sample : horizon_samples) {
+      ExpandObstacleAabbAtTime(obstacle, trajectory, sample->relative_time,
+                               &obstacle_horizon_bounds);
+    }
+    if (!EgoHorizonMayOverlap(predicted_path, trailer_jointed, trailer_config,
+                              obstacle_horizon_bounds, broad_expand)) {
+      if (debug != nullptr) {
+        ++debug->dynamic_horizon_reject_count;
+      }
+      UpgradeDecisionStage(&best.decision_stage,
+                           collision_decision_stage::kCoarseAabb);
+      continue;
+    }
+    if (debug != nullptr) {
+      ++debug->dynamic_horizon_pass_count;
+    }
+
+    bool trajectory_body_overlap = false;
+    for (const auto& window : coarse_windows) {
+      if (window.representative == nullptr || window.samples.empty()) {
+        continue;
+      }
+
+      geom::Aabb2D obstacle_window_bounds;
+      for (const auto* sample : window.samples) {
+        ExpandObstacleAabbAtTime(obstacle, trajectory, sample->relative_time,
+                                 &obstacle_window_bounds);
+      }
+      if (!EgoCoarseEnvelopeMayOverlap(*window.representative, trailer_jointed,
+                                       trailer_config, obstacle_window_bounds,
+                                       broad_expand)) {
+        if (debug != nullptr) {
+          ++debug->dynamic_window_reject_count;
+        }
+        UpgradeDecisionStage(&best.decision_stage,
+                             collision_decision_stage::kCoarseWindow);
+        continue;
+      }
+      if (debug != nullptr) {
+        ++debug->dynamic_window_pass_count;
+      }
+
+      for (const auto* occ_ptr : window.samples) {
+        if (occ_ptr == nullptr) {
+          continue;
+        }
+        if (debug != nullptr) {
+          ++debug->dynamic_sample_refine_count;
+        }
+        UpgradeDecisionStage(&best.decision_stage,
+                             collision_decision_stage::kPrecise);
+        const auto& occ = *occ_ptr;
+        const double time_sec = occ.relative_time;
+        WorldModelObstacle::TrajectoryPoint point;
+        if (!SamplePredictionTrajectory(trajectory, time_sec, &point)) {
+          continue;
+        }
+        Polygon2D obstacle_polygon;
+        if (!BuildObstacleFuturePolygon(obstacle, point, &obstacle_polygon)) {
+          continue;
+        }
+        const Polygon2D buffered_tractor = geom::BuildVehicleBoxFromReference(
+            {occ.x, occ.y}, occ.theta, config.ego_front_offset_m,
+            config.ego_rear_offset_m,
+            config.ego_half_width_m + config.lateral_buffer_m);
+        double body_clearance = QueryPolygonClearanceInline(
+            occ.tractor_polygon, obstacle_polygon, broad_expand);
+        double buffered_clearance = QueryPolygonClearanceInline(
+            buffered_tractor, obstacle_polygon, broad_expand);
+        if (debug != nullptr) {
+          debug->dynamic_precise_distance_count += 2;
+        }
+        WorldModelTrajectoryPoint collision_body_point;
+        collision_body_point.x = occ.x;
+        collision_body_point.y = occ.y;
+        collision_body_point.theta = occ.theta;
+        collision_body_point.s = occ.path_s;
+        collision_body_point.relative_time = time_sec;
+        Polygon2D collision_body_polygon = occ.tractor_polygon;
+        CollisionQueryVehicleShape collision_body_shape =
+            BuildPredictionEgoShape(config, "body", 0.0);
+
+        if (trailer_jointed && trailer_config.enabled && occ.trailer_valid) {
+          const Polygon2D buffered_trailer =
+              geom::BuildVehicleBoxFromReference(
+                  {occ.trailer_axle_x, occ.trailer_axle_y}, occ.trailer_heading,
+                  trailer_config.trailer_front_offset_m,
+                  trailer_config.trailer_rear_offset_m,
+                  trailer_config.trailer_half_width_m +
+                      config.lateral_buffer_m);
+          const double trailer_body_clearance = QueryPolygonClearanceInline(
+              occ.trailer_polygon, obstacle_polygon, broad_expand);
+          const double trailer_buffered_clearance = QueryPolygonClearanceInline(
+              buffered_trailer, obstacle_polygon, broad_expand);
+          if (debug != nullptr) {
+            debug->dynamic_precise_distance_count += 2;
+          }
           if (trailer_body_clearance < body_clearance) {
             body_clearance = trailer_body_clearance;
-          collision_body_point.x = occ.trailer_axle_x;
-          collision_body_point.y = occ.trailer_axle_y;
-          collision_body_point.theta = occ.trailer_heading;
-          collision_body_point.articulation_angle_valid = true;
-          collision_body_point.articulation_angle_rad =
-              geom::NormalizeAngle(occ.theta - occ.trailer_heading);
-          collision_body_polygon = occ.trailer_polygon;
-          collision_body_shape =
-              BuildPredictionTrailerShape(trailer_config, "trailer_body", 0.0);
-        }
+            collision_body_point.x = occ.trailer_axle_x;
+            collision_body_point.y = occ.trailer_axle_y;
+            collision_body_point.theta = occ.trailer_heading;
+            collision_body_point.articulation_angle_valid = true;
+            collision_body_point.articulation_angle_rad =
+                geom::NormalizeAngle(occ.theta - occ.trailer_heading);
+            collision_body_polygon = occ.trailer_polygon;
+            collision_body_shape =
+                BuildPredictionTrailerShape(trailer_config, "trailer_body", 0.0);
+          }
           buffered_clearance =
               std::min(buffered_clearance, trailer_buffered_clearance);
-      }
+        }
 
-      const bool body_overlap = body_clearance <= geom::kEpsilon;
-      const bool buffered_overlap = buffered_clearance <= geom::kEpsilon;
-      const RiskSeverity severity =
-          body_overlap
-              ? RiskSeverity::CRITICAL
-              : (buffered_overlap
-                     ? RiskSeverity::IMMINENT
-                     : ClassifyFutureRisk(buffered_clearance,
-                                          point.relative_time, false, config));
-      const double clearance =
-          body_overlap ? body_clearance : buffered_clearance;
-      const bool better =
-          !best.valid ||
-          static_cast<int>(severity) > static_cast<int>(best.severity) ||
-          (severity == best.severity &&
-           std::fabs(clearance - best.clearance_m) > geom::kEpsilon &&
-           clearance < best.clearance_m) ||
-          (severity == best.severity &&
-           std::fabs(clearance - best.clearance_m) <= geom::kEpsilon &&
-           point.relative_time < best.time_sec);
-      if (better) {
-        best.valid = true;
-        best.severity = severity;
-        best.clearance_m = clearance;
-        best.body_clearance_m = body_clearance;
-        best.envelope_clearance_m = buffered_clearance;
-        best.time_sec = point.relative_time;
-        best.probability = trajectory.probability;
-        best.maneuver_type = trajectory.maneuver_type;
-        if (body_overlap) {
-          best.trigger_type = "FUTURE_BODY_OVERLAP";
-        } else if (buffered_overlap) {
-          best.trigger_type = "FUTURE_BUFFER_OVERLAP";
-        } else {
-          best.trigger_type = "FUTURE_NEAR";
+        const bool body_overlap = body_clearance <= geom::kEpsilon;
+        const bool buffered_overlap = buffered_clearance <= geom::kEpsilon;
+        const RiskSeverity severity =
+            body_overlap
+                ? RiskSeverity::CRITICAL
+                : (buffered_overlap
+                       ? RiskSeverity::IMMINENT
+                       : ClassifyFutureRisk(buffered_clearance,
+                                            point.relative_time, false,
+                                            config));
+        const double clearance =
+            body_overlap ? body_clearance : buffered_clearance;
+        const bool better =
+            !best.valid ||
+            static_cast<int>(severity) > static_cast<int>(best.severity) ||
+            (severity == best.severity &&
+             std::fabs(clearance - best.clearance_m) > geom::kEpsilon &&
+             clearance < best.clearance_m) ||
+            (severity == best.severity &&
+             std::fabs(clearance - best.clearance_m) <= geom::kEpsilon &&
+             point.relative_time < best.time_sec);
+        if (better) {
+          best.valid = true;
+          best.severity = severity;
+          best.clearance_m = clearance;
+          best.body_clearance_m = body_clearance;
+          best.envelope_clearance_m = buffered_clearance;
+          best.time_sec = point.relative_time;
+          best.probability = trajectory.probability;
+          best.maneuver_type = trajectory.maneuver_type;
+          if (body_overlap) {
+            best.trigger_type = "FUTURE_BODY_OVERLAP";
+          } else if (buffered_overlap) {
+            best.trigger_type = "FUTURE_BUFFER_OVERLAP";
+          } else {
+            best.trigger_type = "FUTURE_NEAR";
+          }
+          best.ego_x = collision_body_point.x;
+          best.ego_y = collision_body_point.y;
+          best.ego_heading = collision_body_point.theta;
+          best.ego_s = collision_body_point.s;
+          best.obstacle_x = point.x;
+          best.obstacle_y = point.y;
+          best.obstacle_heading = point.theta;
+          best.contact_detail = CollisionContactDetail{};
+          if (body_overlap) {
+            best.contact_detail = DescribeCollisionContact(
+                collision_body_polygon, obstacle_polygon,
+                Point2D{collision_body_point.x, collision_body_point.y},
+                geom::IsFinite(collision_body_point.theta)
+                    ? collision_body_point.theta
+                    : 0.0,
+                collision_body_shape, point.relative_time,
+                collision_body_point.s);
+            best.contact_detail.articulation_angle_valid =
+                collision_body_point.articulation_angle_valid;
+            best.contact_detail.articulation_angle_rad =
+                collision_body_point.articulation_angle_rad;
+          }
         }
-        best.ego_x = collision_body_point.x;
-        best.ego_y = collision_body_point.y;
-        best.ego_heading = collision_body_point.theta;
-        best.ego_s = collision_body_point.s;
-        best.obstacle_x = point.x;
-        best.obstacle_y = point.y;
-        best.obstacle_heading = point.theta;
-        best.contact_detail = CollisionContactDetail{};
         if (body_overlap) {
-          best.contact_detail = DescribeCollisionContact(
-              collision_body_polygon, obstacle_polygon,
-              Point2D{collision_body_point.x, collision_body_point.y},
-              geom::IsFinite(collision_body_point.theta)
-                  ? collision_body_point.theta
-                  : 0.0,
-              collision_body_shape, point.relative_time,
-              collision_body_point.s);
-          best.contact_detail.articulation_angle_valid =
-              collision_body_point.articulation_angle_valid;
-          best.contact_detail.articulation_angle_rad =
-              collision_body_point.articulation_angle_rad;
+          trajectory_body_overlap = true;
+          break;
         }
       }
-      if (body_overlap) {
+      if (trajectory_body_overlap) {
         break;
       }
     }
@@ -705,6 +920,10 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     return false;
   }
 
+  auto* debug = frame->mutable_prediction_obstacle_collision_debug();
+  *debug = PredictionObstacleCollisionDebug{};
+  const auto total_start = SteadyClock::now();
+
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
   const auto& trailer_config = guardian_config.trailer_collision;
@@ -714,17 +933,43 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
   if (world_model == nullptr || !world_model->valid ||
       !world_model->HasProcessedPredictionObstacles()) {
+    debug->total_ms = ElapsedMs(total_start);
     return true;
   }
+  debug->evaluated = true;
   const auto& ego_trajectory = ego_model.PredictedTrajectory();
+  const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
+      trailer_jointed, trailer_config, config.ego_rear_offset_m);
+  const double ignore_behind_m = config.ignore_behind_trailer_rear_m;
 
   std::vector<CollisionEventDebug> collision_events;
   const bool use_sample_collision = ego_trajectory.HasTimeTrajectory();
 
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
+    ++debug->obstacle_count;
     const bool is_static = obstacle.is_static;
+    if (is_static) {
+      ++debug->static_obstacle_count;
+    } else {
+      ++debug->dynamic_obstacle_count;
+    }
     if (obstacle.x > config.max_consider_distance_m) {
+      ++debug->skipped_far_ahead_count;
+      obstacle.collision_info.evaluated = true;
+      obstacle.collision_info.decision_stage =
+          collision_decision_stage::kSkipFarAhead;
+      continue;
+    }
+    Polygon2D obstacle_polygon;
+    if (BuildObstaclePolygon(obstacle, &obstacle_polygon) &&
+        collision_rear_filter::IsEntirelyBehindIgnoreZone(
+            collision_rear_filter::MaxPolygonX(obstacle_polygon), rear_x,
+            ignore_behind_m)) {
+      ++debug->skipped_behind_count;
+      obstacle.collision_info.evaluated = true;
+      obstacle.collision_info.decision_stage =
+          collision_decision_stage::kSkipBehind;
       continue;
     }
 
@@ -739,6 +984,8 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       const double longitudinal_clearance =
           EstimateLongitudinalClearance(obstacle, config);
       if (!use_sample_collision && !in_ego_driving_corridor) {
+        obstacle.collision_info.decision_stage =
+            collision_decision_stage::kSkipNotInCorridor;
         continue;
       }
 
@@ -748,9 +995,13 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       CollisionContactDetail geometry_contact_detail;
       bool has_geometry_collision_point = false;
       if (use_sample_collision) {
+        const auto path_start = SteadyClock::now();
+        ++debug->static_path_query_count;
         const auto path_clearance =
             QueryPredictionPathCollision(ego_trajectory, obstacle, config,
                                          trailer_config, trailer_jointed);
+        debug->static_path_ms += ElapsedMs(path_start);
+        obstacle.collision_info.decision_stage = path_clearance.decision_stage;
         if (path_clearance.valid) {
           body_clearance = path_clearance.body_clearance_m;
           buffered_clearance = path_clearance.buffered_clearance_m;
@@ -786,8 +1037,13 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     }
 
     if (!is_static) {
+      const auto future_start = SteadyClock::now();
+      ++debug->dynamic_future_query_count;
       const auto future_result = EvaluateFutureTrajectoryCollision(
-          obstacle, ego_trajectory, config, trailer_config, trailer_jointed);
+          obstacle, ego_trajectory, config, trailer_config, trailer_jointed,
+          debug);
+      debug->dynamic_future_ms += ElapsedMs(future_start);
+      obstacle.collision_info.decision_stage = future_result.decision_stage;
       const bool future_body_overlap =
           future_result.valid &&
           future_result.body_clearance_m <= geom::kEpsilon &&
@@ -807,6 +1063,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(event));
   }
+  debug->total_ms = ElapsedMs(total_start);
   return true;
 }
 

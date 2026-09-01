@@ -27,7 +27,7 @@
 
 - 多边形顶点、轨迹点、车道线等**几何绘制**坐标（可变换到 localization world 以便与 ego 定位对齐）
 - prediction step 下的**几何外推**（用原始速度在对应坐标系下外推后，再变换到 display world 绘制）
-- planning trajectory、ego localization、collision swept area 等**本来就是 world frame** 的数据
+- planning trajectory、ego localization 等**本来就是 world frame** 的数据
 
 ### 实现要求
 

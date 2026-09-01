@@ -58,6 +58,7 @@ export interface CollisionInfoDebug {
   collision_y?: number | null;
   path_s?: number | null;
   contact_body?: string | null;
+  decision_stage?: string | null;
 }
 
 export interface ObstacleDebug {
@@ -120,14 +121,6 @@ export interface OccPolygonDebug {
   source?: string | null;
   points: Point2D[];
   collision_info?: CollisionInfoDebug | null;
-}
-
-export interface SweptPolygonDebug {
-  source: RiskSource | string;
-  label: string;
-  path_s_begin: number | null;
-  path_s_end: number | null;
-  points: Point2D[];
 }
 
 export interface FreeSpaceLateralIntervalDebug {
@@ -349,10 +342,10 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   { key: "wrong_way_vehicle_warning", label: "逆行车辆" },
   { key: "road_departure_warning", label: "偏离道路" },
   { key: "rollover_warning", label: "侧翻风险" },
-  { key: "reserved_1", label: "预留1" },
-  { key: "reserved_2", label: "预留2" },
-  { key: "reserved_3", label: "预留3" },
-  { key: "reserved_4", label: "预留4" },
+  { key: "reserved_1", label: "前碰撞风险提示" },
+  { key: "reserved_2", label: "左侧碰撞风险提示" },
+  { key: "reserved_3", label: "右侧碰撞风险提示" },
+  { key: "reserved_4", label: "后碰撞风险提示" },
   { key: "reserved_5", label: "预留5" },
 ];
 
@@ -569,18 +562,6 @@ export interface DebugSceneContext {
   age_sec?: number | null;
 }
 
-export interface ThresholdComparisonDebug {
-  source: string;
-  target_id: string;
-  metric: string;
-  value: number | null;
-  warning: number | null;
-  imminent: number | null;
-  critical: number | null;
-  unit: string;
-  result: string;
-}
-
 export interface CapabilityLimitsDecisionDebug {
   valid: boolean;
   decelerate_requested: boolean;
@@ -754,7 +735,6 @@ export interface SafetyGuardianDebugFrame {
   static_occ_polygons?: OccPolygonDebug[];
   /** @deprecated Prefer processed_occ_polygons filtered by is_static. */
   dynamic_occ_polygons?: OccPolygonDebug[];
-  swept_polygons?: SweptPolygonDebug[];
   ego_region_map?: EgoRegionMapDebug;
   freespace?: FreeSpaceDebug;
   risk_triggers?: RiskTriggerDebug[];
@@ -775,7 +755,6 @@ export interface SafetyGuardianDebugFrame {
   world_model?: WorldModelStatsDebug;
   lateral_escape?: LateralEscapeDebug;
   task_trace?: TaskTraceDebug[];
-  threshold_comparisons?: ThresholdComparisonDebug[];
   capability_limits_decision?: CapabilityLimitsDecisionDebug;
   safety_envelope_decision?: CapabilityLimitsDecisionDebug;
   scene_context?: DebugSceneContext;
@@ -796,9 +775,7 @@ export interface LayerVisibility {
   occTarget: boolean;
   occStatic: boolean;
   occDynamic: boolean;
-  swept: boolean;
   freespace: boolean;
-  riskThresholds: boolean;
   evidence: boolean;
   ego: boolean;
   grid: boolean;

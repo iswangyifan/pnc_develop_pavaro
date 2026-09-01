@@ -20,7 +20,6 @@
 #include "common/geometry/geometry2d.h"
 #include "common/input/input_snapshot.h"
 #include "common/risk/risk_common.h"
-#include "common/risk/risk_ordering.h"
 #include "common/config/safety_guardian_config_loader.h"
 #include "safety_guardian.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
@@ -283,122 +282,6 @@ std::vector<DebugPoint2D> ToDebugPoints(
   return debug_points;
 }
 
-geometry::Point2D ToPoint(const WorldModelTrajectoryPoint& point) {
-  geometry::Point2D result;
-  result.x = point.x;
-  result.y = point.y;
-  return result;
-}
-
-bool IsUsableTrajectoryPoint(const WorldModelTrajectoryPoint& point) {
-  return geometry::IsFinite(point.x) && geometry::IsFinite(point.y) &&
-         geometry::IsFinite(point.s);
-}
-
-bool BuildDirection(const WorldModelTrajectoryPoint& start,
-                    const WorldModelTrajectoryPoint& end,
-                    geometry::Point2D* direction) {
-  if (direction == nullptr) {
-    return false;
-  }
-  const geometry::Point2D start_point = ToPoint(start);
-  const geometry::Point2D end_point = ToPoint(end);
-  const double dx = end_point.x - start_point.x;
-  const double dy = end_point.y - start_point.y;
-  const double length = std::hypot(dx, dy);
-  if (length > geometry::kEpsilon) {
-    direction->x = dx / length;
-    direction->y = dy / length;
-    return true;
-  }
-  if (geometry::IsFinite(start.theta)) {
-    direction->x = std::cos(start.theta);
-    direction->y = std::sin(start.theta);
-    return true;
-  }
-  if (geometry::IsFinite(end.theta)) {
-    direction->x = std::cos(end.theta);
-    direction->y = std::sin(end.theta);
-    return true;
-  }
-  return false;
-}
-
-bool BuildSweptVehiclePolygon(const WorldModelTrajectoryPoint& start,
-                              const WorldModelTrajectoryPoint& end,
-                              double ego_front_offset_m,
-                              double ego_rear_offset_m,
-                              double ego_half_width_m,
-                              double lateral_buffer_m,
-                              geometry::Polygon2D* polygon) {
-  if (polygon == nullptr) {
-    return false;
-  }
-  geometry::Point2D direction;
-  if (!BuildDirection(start, end, &direction)) {
-    return false;
-  }
-  const double half_width =
-      std::max(0.0, ego_half_width_m + lateral_buffer_m);
-  *polygon = geometry::BuildSweptBox(
-      ToPoint(start), ToPoint(end), direction,
-      std::max(0.0, ego_front_offset_m), std::max(0.0, ego_rear_offset_m),
-      half_width);
-  return true;
-}
-
-void AppendSweptPolygonsForConfig(
-    const std::vector<WorldModelTrajectoryPoint>& planning_trajectory,
-    const std::string& source, const std::string& label,
-    double max_consider_s_m, double ego_front_offset_m,
-    double ego_rear_offset_m, double ego_half_width_m,
-    double lateral_buffer_m, SafetyGuardianDebugFrame* debug_frame) {
-  if (debug_frame == nullptr) {
-    return;
-  }
-
-  std::vector<WorldModelTrajectoryPoint> trajectory_points;
-  trajectory_points.reserve(planning_trajectory.size());
-  for (const auto& point : planning_trajectory) {
-    if (IsUsableTrajectoryPoint(point)) {
-      trajectory_points.emplace_back(point);
-    }
-  }
-  if (trajectory_points.empty()) {
-    return;
-  }
-
-  const auto append_polygon =
-      [&](const WorldModelTrajectoryPoint& start,
-          const WorldModelTrajectoryPoint& end) {
-        if (std::max(start.s, end.s) < 0.0 ||
-            std::min(start.s, end.s) > max_consider_s_m) {
-          return;
-        }
-        geometry::Polygon2D polygon;
-        if (!BuildSweptVehiclePolygon(start, end, ego_front_offset_m,
-                                      ego_rear_offset_m, ego_half_width_m,
-                                      lateral_buffer_m, &polygon)) {
-          return;
-        }
-        DebugSweptPolygon swept_polygon;
-        swept_polygon.source = source;
-        swept_polygon.label = label;
-        swept_polygon.path_s_begin = start.s;
-        swept_polygon.path_s_end = end.s;
-        swept_polygon.points = ToDebugPoints(polygon);
-        debug_frame->swept_polygons.emplace_back(swept_polygon);
-      };
-
-  if (trajectory_points.size() == 1) {
-    append_polygon(trajectory_points.front(), trajectory_points.front());
-    return;
-  }
-  for (std::size_t i = 1; i < trajectory_points.size(); ++i) {
-    append_polygon(trajectory_points[i - 1], trajectory_points[i]);
-  }
-}
-
 DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   DebugRiskEvidence debug_evidence;
   debug_evidence.evidence_id = evidence.evidence_id;
@@ -546,46 +429,6 @@ void FillDebugLateralEscape(const Frame& processing_frame,
   }
 }
 
-void AppendThresholdComparisons(const RiskEvidence& evidence,
-                                const SafetyGuardianConfig& config,
-                                SafetyGuardianDebugFrame* frame) {
-  auto append = [&](const std::string& source, const std::string& metric,
-                    double value, double warning, double imminent,
-                    double critical, const std::string& unit) {
-    DebugThresholdComparison item;
-    item.source = source;
-    item.target_id = evidence.target_id;
-    item.metric = metric;
-    item.value = value;
-    item.warning = warning;
-    item.imminent = imminent;
-    item.critical = critical;
-    item.unit = unit;
-    item.result = RiskSeverityName(evidence.severity);
-    frame->threshold_comparisons.emplace_back(std::move(item));
-  };
-  if (evidence.source == RiskSource::COLLISION) {
-    const auto& c = config.prediction_obstacle_collision;
-    append("COLLISION", "contour_distance",
-           RiskEvidenceOrderingMetric(evidence), c.warning_distance_m,
-           c.imminent_distance_m, c.critical_distance_m, "m");
-    append("COLLISION", "ttc", evidence.ttc_sec, c.warning_ttc_sec,
-           c.imminent_ttc_sec, c.critical_ttc_sec, "s");
-  } else if (evidence.source == RiskSource::OCC_COLLISION) {
-    const auto& c = config.occ_collision;
-    append("OCC_COLLISION", "contour_distance",
-           RiskEvidenceOrderingMetric(evidence), c.warning_distance_m,
-           c.imminent_distance_m, c.critical_distance_m, "m");
-  } else if (evidence.source == RiskSource::PLATOON) {
-    const auto& c = config.platoon_safety;
-    append("PLATOON", "longitudinal_distance",
-           evidence.longitudinal_distance_m, c.warning_distance_m,
-           c.imminent_distance_m, c.critical_distance_m, "m");
-    append("PLATOON", "ttc", evidence.ttc_sec, c.warning_ttc_sec,
-           c.imminent_ttc_sec, c.critical_ttc_sec, "s");
-  }
-}
-
 const WorldModelObstacle* FindProcessedPredictionObstacle(
     const WorldModel& world_model, uint32_t id) {
   for (const auto& obstacle : world_model.QueryProcessedPredictionObstacles()) {
@@ -631,6 +474,7 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.collision_y = collision.collision_y;
   debug_collision.path_s = collision.path_s;
   debug_collision.contact_body = collision.contact_body;
+  debug_collision.decision_stage = collision.decision_stage;
   return debug_collision;
 }
 
@@ -946,31 +790,10 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
         build_debug_occ_polygon(polygon));
   }
 
-  const auto predicted_geometry =
-      ego_model.PredictedTrajectory().PathPointsAsTrajectory();
-  const auto& debug_ego_trajectory =
-      ego_model.HasPathGeometry() ? predicted_geometry
-                                         : primary_driver.QueryPlanningTrajectory();
-  AppendSweptPolygonsForConfig(
-      debug_ego_trajectory, "COLLISION",
-      "prediction collision swept area",
-      config.prediction_obstacle_collision.max_consider_distance_m,
-      config.prediction_obstacle_collision.ego_front_offset_m,
-      config.prediction_obstacle_collision.ego_rear_offset_m,
-      config.prediction_obstacle_collision.ego_half_width_m,
-      config.prediction_obstacle_collision.lateral_buffer_m, &frame);
-  AppendSweptPolygonsForConfig(
-      debug_ego_trajectory, "OCC_COLLISION",
-      "occ collision swept area", config.occ_collision.max_consider_path_s_m,
-      config.occ_collision.ego_front_offset_m,
-      config.occ_collision.ego_rear_offset_m,
-      config.occ_collision.ego_half_width_m,
-      config.occ_collision.lateral_buffer_m, &frame);
   frame.risk_evidences.reserve(
       processing_frame.safety_codriver_model().risk_ledger.evidences().size());
   for (const auto& evidence : processing_frame.safety_codriver_model().risk_ledger.evidences()) {
     frame.risk_evidences.emplace_back(BuildDebugRiskEvidence(evidence));
-    AppendThresholdComparisons(evidence, config, &frame);
     if (evidence.source == RiskSource::OCC_COLLISION) {
       continue;
     }

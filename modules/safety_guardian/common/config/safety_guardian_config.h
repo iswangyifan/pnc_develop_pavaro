@@ -179,6 +179,9 @@ struct PredictionObstacleCollisionConfig {
   double ego_rear_offset_m = 1.454;
   double lateral_buffer_m = 0.5;
   double max_consider_distance_m = 80.0;
+  // Skip collision if object is entirely behind active rear (trailer if
+  // jointed, else tractor) by more than this distance. <=0 disables.
+  double ignore_behind_trailer_rear_m = 10.0;
   double min_approaching_speed_mps = 0.5;
   double warning_distance_m = 25.0;
   double imminent_distance_m = 12.0;
@@ -236,6 +239,8 @@ struct OccCollisionConfig {
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
+  // Same semantics as collision.ignore_behind_trailer_rear_m.
+  double ignore_behind_trailer_rear_m = 10.0;
   double lateral_buffer_m = 0.2;
   double warning_distance_m = 2.0;
   double imminent_distance_m = 1.0;
@@ -384,6 +389,10 @@ struct StagePipelineConfig {
 };
 
 struct SafetyGuardianConfig {
+  // When true, mirror safety.cc: skip the full guardian pipeline if HNP is not
+  // ready (chassis VehicleBodyInfo.hnp_work_status). Default false keeps
+  // current always-run behavior.
+  bool require_hnp_ready_to_run = false;
   InputConfig input;
   ControlPermissionConfig control_permission;
   StagePipelineConfig stage;
