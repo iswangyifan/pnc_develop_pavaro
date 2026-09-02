@@ -2191,7 +2191,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // zjc@20260828 Add correction in extreme situations
   bool is_extreme_situations = false;
   if ((!use_cartesian_output) && 
-      std::fabs(max_kappa) < 0.03 && 
+      std::fabs(max_kappa) < 0.002 && 
       std::fabs(debug->mpc_l_error()) > 0.1 && 
       std::fabs(debug->heading_error()) < (1.0 / kRadToDeg)) {
     is_extreme_situations = true;
