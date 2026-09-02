@@ -548,9 +548,25 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
         // Unlock: the leader's whole box is inside the ego lane.
         const bool fully_in_ego_lane =
             (lead_sl_boundary.start_l() >= -lane_half_width &&
-            lead_sl_boundary.end_l() <= lane_half_width) || (leader_changing_direction_ == 1 && lead_l <= 0 || leader_changing_direction_ == -1 && lead_l >= 0);
-
-        if (moving_toward_ego_lane && outside_ego_lane || leader_changing_to_ego_lane_) {
+            lead_sl_boundary.end_l() <= lane_half_width) || 
+            (leader_changing_direction_ == 1 && lead_sl_boundary.end_l() <= lane_half_width ) || 
+            (leader_changing_direction_ == -1 && lead_sl_boundary.start_l() >= -lane_half_width);
+        const bool leader_cancel_lc = (lc_dir == pnc::TurnSignal::TURN_NONE) && 
+            std::fabs(lead_l) > lane_half_width + pov.width() / 2;
+        pnc::Vec2d ego_xy(ego_trajectory[0].path_point().x(),
+                        ego_trajectory[0].path_point().y());
+        bool ego_near_platoon_ref_line = false;
+        pnc::SLPoint ego_sl;
+        if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_sl)) {
+          if (std::fabs(ego_sl.l()) < 0.5) {
+            ego_near_platoon_ref_line = true;
+          } else {
+            ego_near_platoon_ref_line = false;
+          }      
+        } else {
+          ego_near_platoon_ref_line = true;
+        }
+        if ((moving_toward_ego_lane && outside_ego_lane) || leader_changing_to_ego_lane_) {
           leader_changing_to_ego_lane_ = true;
           if (lc_dir == pnc::TurnSignal::TURN_RIGHT) {
             leader_changing_direction_ = 1;
@@ -558,7 +574,7 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
             leader_changing_direction_ = -1;
           }
         }
-        if (fully_in_ego_lane) {
+        if ((fully_in_ego_lane && ego_near_platoon_ref_line) || leader_cancel_lc) {
           leader_changing_to_ego_lane_ = false;
           leader_changing_direction_ = 0;
         }
@@ -568,11 +584,13 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
               << "] half_width=" << lane_half_width
               << " lc_dir=" << static_cast<int>(lc_dir)
               << " outside=" << outside_ego_lane
+              << "moving_toward_ego_lane=" << moving_toward_ego_lane
               << " fully_in=" << fully_in_ego_lane
-              << " latched=" << leader_changing_to_ego_lane_;
+              << " latched=" << leader_changing_to_ego_lane_
+              << " leader_cancel_lc=" << leader_cancel_lc;
       }
       if (leader_changing_to_ego_lane_) {
-        constexpr double kLaneKeepOnLeaderCutInReward = -4.5;
+        constexpr double kLaneKeepOnLeaderCutInReward = -4.7;
         for (const auto& action : action_sequence.dcp_actions()) {
           if (action.lat_action() == EudmLatAction::LANE_KEEPING && action.lon_action() == EudmLonAction::MODERATE) {
             *platoon_cost += kLaneKeepOnLeaderCutInReward;

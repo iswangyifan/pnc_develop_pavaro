@@ -819,8 +819,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(
   bool is_lane_change =
       (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT ||
        action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT || 
-       (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && acquire_platoon_ref_line && 
-       std::abs(ego_sl_platoon.l()) > target_lane_ref_line->reference_line().lane_width() - 0.2));
+       (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && acquire_platoon_ref_line ));
+      //  && std::abs(ego_sl_platoon.l()) > target_lane_ref_line->reference_line().lane_width() - 0.2));
   if (is_lane_change) {
     double v_rel = s_dot_r - ego_v;
     v_rel = std::max(v_rel, -5.0);
@@ -895,6 +895,12 @@ void ForwardSimulation::ApplyGapBasedPlanning(
       } else {
         *lat_track_offset = 0.0;
       }
+    }
+    // If lat_track_offset is assigned (non-zero), switch the follow path to
+    // the target lane's reference line so that the lateral controller tracks
+    // the target lane center instead of the action's original reference line.
+    if (lat_track_offset != nullptr && *lat_track_offset != 0.0) {
+      *path_ptr = &target_lane_ref_line->reference_line().reference_points();
     }
     AINFO << "[EUDM/ForwardSim] ApplyGap: lat_track_offset="
           << (lat_track_offset != nullptr ? *lat_track_offset : 0.0)
