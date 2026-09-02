@@ -236,8 +236,8 @@ struct DynamicsMonitorConfig {
   double drifting_wheel_base_m = 5.0;
   double drifting_steer_ratio = 1423.9;
   double drifting_understeer_coefficient = 0.04;
-  double vehicle_yaw_rate_threshold = 0.4;
-  double vehicle_drifting_timer_sec = 1.0;
+  double drifting_yaw_rate_threshold = 0.4;
+  double drifting_timer_sec = 0.8;
 };
 
 struct OccCollisionConfig {

@@ -89,19 +89,26 @@ void FillEgoForRollover(Frame* frame) {
   ego->lateral_acceleration_mps2 = 5.0;
 }
 
-void FillEgoAndChassisForDrifting(Frame* frame) {
+void FillEgoAndChassisForDrifting(Frame* frame, double speed_mps = 20.0,
+                                 double lat_accel_mps2 = 4.0,
+                                 double yaw_rate = 1.0,
+                                 double steer_angle_rad = 0.0,
+                                 bool steer_rate_valid = false,
+                                 double steer_rate_degps = 0.0) {
   auto* ego_model = frame->mutable_ego_model();
   ego_model->has_state = true;
   ego_model->has_chassis = true;
   auto* ego = &ego_model->state;
   ego->valid = true;
-  ego->speed_mps = 20.0;
-  ego->lateral_acceleration_mps2 = 4.0;
-  ego->yaw_rate = 1.0;
+  ego->speed_mps = speed_mps;
+  ego->lateral_acceleration_mps2 = lat_accel_mps2;
+  ego->yaw_rate = yaw_rate;
   auto* chassis = &ego_model->chassis;
   chassis->valid = true;
   chassis->steer_angle_valid = true;
-  chassis->steer_angle_rad = 0.0;
+  chassis->steer_angle_rad = steer_angle_rad;
+  chassis->steer_angle_speed_valid = steer_rate_valid;
+  chassis->steer_angle_speed_radps = steer_rate_degps;
 }
 
 }  // namespace
@@ -166,27 +173,93 @@ void TestRolloverRecordsModelIssue() {
   ExpectDynamicsIssue(frame1, "VEHICLE_ROLLOVER");
 }
 
-void TestDriftingRecordsModelIssue() {
+SafetyGuardianConfig MakeDriftingTestConfig() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.vehicle_drifting_enabled = true;
   config.dynamics_monitor.drifting_speed_threshold_kph = 15.0;
   config.dynamics_monitor.drifting_lat_accel_gate_mps2 = 3.0;
-  config.dynamics_monitor.vehicle_yaw_rate_threshold = 0.4;
-  config.dynamics_monitor.vehicle_drifting_timer_sec = 0.1;
+  config.dynamics_monitor.drifting_max_steer_rate_degps = 200.0;
+  config.dynamics_monitor.drifting_yaw_rate_threshold = 0.4;
+  config.dynamics_monitor.drifting_timer_sec = 0.1;
+  return config;
+}
 
-  DynamicsMonitorTask task(MakeInjector(config));
+void TestDriftingRecordsModelIssue() {
+  DynamicsMonitorTask task(MakeInjector(MakeDriftingTestConfig()));
   GuardianOutput output;
 
   auto frame0 = MakeFrame(1, 0.0);
   FillEgoAndChassisForDrifting(&frame0);
   ExpectTrue(task.Execute(&frame0, &output), "drifting frame 0");
-  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+  ExpectTrue(frame0.ego_model().issues.empty(),
              "first drifting frame should not alert");
 
   auto frame1 = MakeFrame(2, 0.1);
   FillEgoAndChassisForDrifting(&frame1);
   ExpectTrue(task.Execute(&frame1, &output), "drifting frame 1");
   ExpectDynamicsIssue(frame1, "VEHICLE_DRIFTING");
+}
+
+void ExpectDriftingNotTriggeredAfterTwoFrames(
+    DynamicsMonitorTask* task, GuardianOutput* output,
+    const std::string& label, double speed_mps, double lat_accel_mps2,
+    double yaw_rate, double steer_angle_rad, bool steer_rate_valid,
+    double steer_rate_degps) {
+  auto frame0 = MakeFrame(1, 0.0);
+  FillEgoAndChassisForDrifting(&frame0, speed_mps, lat_accel_mps2, yaw_rate,
+                               steer_angle_rad, steer_rate_valid,
+                               steer_rate_degps);
+  ExpectTrue(task->Execute(&frame0, output), label + " frame 0");
+  auto frame1 = MakeFrame(2, 0.1);
+  FillEgoAndChassisForDrifting(&frame1, speed_mps, lat_accel_mps2, yaw_rate,
+                               steer_angle_rad, steer_rate_valid,
+                               steer_rate_degps);
+  ExpectTrue(task->Execute(&frame1, output), label + " frame 1");
+  ExpectTrue(frame1.ego_model().issues.empty(),
+             label + " should not raise VEHICLE_DRIFTING");
+}
+
+void TestDriftingIgnoresLowLatAccel() {
+  DynamicsMonitorTask task(MakeInjector(MakeDriftingTestConfig()));
+  GuardianOutput output;
+  ExpectDriftingNotTriggeredAfterTwoFrames(
+      &task, &output, "low ay", 20.0, 1.0, 1.0, 0.0, false, 0.0);
+}
+
+void TestDriftingIgnoresFastSteerRate() {
+  DynamicsMonitorTask task(MakeInjector(MakeDriftingTestConfig()));
+  GuardianOutput output;
+  ExpectDriftingNotTriggeredAfterTwoFrames(
+      &task, &output, "fast steer", 20.0, 4.0, 1.0, 0.0, true, 250.0);
+}
+
+void TestDriftingIgnoresUndersteer() {
+  DynamicsMonitorTask task(MakeInjector(MakeDriftingTestConfig()));
+  GuardianOutput output;
+  // yaw_ref ≈ 1.0 rad/s with this steer; measured yaw is smaller → understeer.
+  ExpectDriftingNotTriggeredAfterTwoFrames(
+      &task, &output, "understeer", 20.0, 4.0, 0.2, 6051.575, false, 0.0);
+}
+
+void TestDriftingRequiresSpeedEveryFrame() {
+  DynamicsMonitorTask task(MakeInjector(MakeDriftingTestConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillEgoAndChassisForDrifting(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "speed drop frame 0");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  FillEgoAndChassisForDrifting(&frame1, 2.0);
+  ExpectTrue(task.Execute(&frame1, &output), "speed drop frame 1");
+  ExpectTrue(frame1.ego_model().issues.empty(),
+             "timer must reset when speed drops");
+
+  auto frame2 = MakeFrame(3, 0.2);
+  FillEgoAndChassisForDrifting(&frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "speed drop frame 2");
+  ExpectTrue(frame2.ego_model().issues.empty(),
+             "one recovered frame is not enough after reset");
 }
 
 void TestRolloverWarningLatchesAfterThreeFrames() {
@@ -387,6 +460,10 @@ int main() {
   deepway::safety_guardian::TestSlipperyRoadRecordsModelIssue();
   deepway::safety_guardian::TestRolloverRecordsModelIssue();
   deepway::safety_guardian::TestDriftingRecordsModelIssue();
+  deepway::safety_guardian::TestDriftingIgnoresLowLatAccel();
+  deepway::safety_guardian::TestDriftingIgnoresFastSteerRate();
+  deepway::safety_guardian::TestDriftingIgnoresUndersteer();
+  deepway::safety_guardian::TestDriftingRequiresSpeedEveryFrame();
   deepway::safety_guardian::TestInsufficientBrakingRecordsModelIssue();
   deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
   deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
