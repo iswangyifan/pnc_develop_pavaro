@@ -299,6 +299,11 @@ class LatController : public Task {
   double prev_mpc_steer_out = 0.0;
   bool is_need_to_smooth_transition_ = false;
   int mpc_smooth_transition_cnt_ = 0;
+  // zjc@20260902 Add: Smooth according to the trend of change
+  bool is_steer_cmd_error_increasing_ = false;
+  bool is_steer_cmd_cartesian_increasing_ = false;
+  double prev_steer_cmd_error_ = 0.0;
+  double prev_steer_cmd_cartesian_ = 0.0;
   // zjc@20260828 Add correction in extreme situations
   int correction_extreme_situation_cnt_ = 0;
 

@@ -1071,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260828.174555;
+    (*nv_ptr_)["lat_controller_version"] = 20260902.162555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -1570,6 +1570,32 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     return false;
   }
 
+  // zjc@20260902 Add: Smooth according to the trend of change
+  if (std::isfinite(steer_cmd_error)) {
+    if (prev_use_cartesian_output_ && !use_cartesian_output) {
+      is_steer_cmd_error_increasing_ = is_steer_cmd_cartesian_increasing_;
+    } else {
+      if (steer_cmd_error >= prev_steer_cmd_error_) {
+        is_steer_cmd_error_increasing_ = true;
+      } else {
+        is_steer_cmd_error_increasing_ = false;
+      }
+    }
+    prev_steer_cmd_error_ = steer_cmd_error;
+  }
+  if (std::isfinite(steer_cmd_cartesian)) {
+    if (!prev_use_cartesian_output_ && use_cartesian_output) {
+      is_steer_cmd_cartesian_increasing_ = is_steer_cmd_error_increasing_;
+    } else {
+      if (steer_cmd_cartesian >= prev_steer_cmd_cartesian_) {
+        is_steer_cmd_cartesian_increasing_ = true;
+      } else {
+        is_steer_cmd_cartesian_increasing_ = false;
+      }
+    }
+    prev_steer_cmd_cartesian_ = steer_cmd_cartesian;
+  }
+
   // zjc@20260827 Add: Smooth transition for switching between dual MPC
   const double kMpcSmoothTransitionThreshDeg = 3.0;
   const double kMpcSmoothTransitionThreshTime = 2.0;
@@ -1590,11 +1616,19 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   if (is_need_to_smooth_transition_) {
     if (steer_cmd_blended > prev_mpc_steer_out) {
-      steer_cmd_blended = std::min(steer_cmd_blended, 
-        prev_mpc_steer_out + kMpcSmoothTransitionStep / kRadToSteerDeg);
+      if (!is_steer_cmd_error_increasing_ && !is_steer_cmd_cartesian_increasing_) {
+        steer_cmd_blended = prev_mpc_steer_out;
+      } else {
+        steer_cmd_blended = std::min(steer_cmd_blended, 
+          prev_mpc_steer_out + kMpcSmoothTransitionStep / kRadToSteerDeg);
+      }
     } else {
-      steer_cmd_blended = std::max(steer_cmd_blended, 
-        prev_mpc_steer_out - kMpcSmoothTransitionStep / kRadToSteerDeg);
+      if (is_steer_cmd_error_increasing_ && is_steer_cmd_cartesian_increasing_) {
+        steer_cmd_blended = prev_mpc_steer_out;
+      } else {
+        steer_cmd_blended = std::max(steer_cmd_blended, 
+          prev_mpc_steer_out - kMpcSmoothTransitionStep / kRadToSteerDeg);
+      }
     }
     mpc_smooth_transition_cnt_ ++;
     mpc_smooth_transition_cnt_ = std::min(mpc_smooth_transition_cnt_, 
@@ -1639,6 +1673,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "delta_mpc_desired: " << delta_mpc_desired * kRadToSteerDeg;
   ADEBUG << "is_need_to_smooth_transition: " << is_need_to_smooth_transition_;
   ADEBUG << "mpc_smooth_transition_cnt: " << mpc_smooth_transition_cnt_;
+  ADEBUG << "is_steer_cmd_error_available: " << std::isfinite(steer_cmd_error);
+  ADEBUG << "is_steer_cmd_cartesian_available: " << std::isfinite(steer_cmd_cartesian);
+  ADEBUG << "is_steer_cmd_cartesian_increasing: " << is_steer_cmd_cartesian_increasing_;
+  ADEBUG << "is_steer_cmd_error_increasing: " << is_steer_cmd_error_increasing_;
 
   // 限制方向盘转角
   const double current_steer_bound =
@@ -2153,7 +2191,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // zjc@20260828 Add correction in extreme situations
   bool is_extreme_situations = false;
   if ((!use_cartesian_output) && 
-      std::fabs(max_kappa) < 0.03 && 
+      std::fabs(max_kappa) < 0.002 && 
       std::fabs(debug->mpc_l_error()) > 0.1 && 
       std::fabs(debug->heading_error()) < (1.0 / kRadToDeg)) {
     is_extreme_situations = true;
@@ -3361,20 +3399,21 @@ void LatController::UpdateQRMatrix() {
       lat_err_adaptive_q_scale  = 8.0;    // Q(0,0): 25 → 200
       lat_err_adaptive_rd_scale = 0.1;    // R_d:    80000 → 8000
       lat_err_adaptive_r_scale  = 0.5;    // R:      800 → 400
-      lat_err_adaptive_q22_scale = 0.5;  // Q(2,2): 7 → 3.5 (reduce δ_ref tracking)
+      lat_err_adaptive_q22_scale = 0.5;   // Q(2,2): 7 → 3.5 (reduce δ_ref tracking)
     } else if (abs_lat_error > 0.1) {
       // Level 1: moderate lateral error with small heading error
       lat_err_adaptive_q_scale  = 4.0;    // Q(0,0): 25 → 100
       lat_err_adaptive_rd_scale = 0.25;   // R_d:    80000 → 20000
       lat_err_adaptive_r_scale  = 0.7;    // R:      800 → 560
-      lat_err_adaptive_q22_scale = 0.8;  // Q(2,2): 7 → 5.6
+      lat_err_adaptive_q22_scale = 0.8;   // Q(2,2): 7 → 5.6
     }
   }
-  matrix_q_updated_(0, 0)  *= lat_err_adaptive_q_scale;
-  matrix_qf_updated_(0, 0) *= lat_err_adaptive_q_scale;
-  matrix_q_updated_(2, 2)  *= lat_err_adaptive_q22_scale;
-  matrix_r_updated_(0, 0)  *= lat_err_adaptive_r_scale;
-  matrix_rd_updated_(0, 0) *= lat_err_adaptive_rd_scale;
+  // TODO: 误差大时增大权重引发画龙不收敛问题，后续可以细调权重，暂时屏蔽调解决画龙问题
+  // matrix_q_updated_(0, 0)  *= lat_err_adaptive_q_scale;
+  // matrix_qf_updated_(0, 0) *= lat_err_adaptive_q_scale;
+  // matrix_q_updated_(2, 2)  *= lat_err_adaptive_q22_scale;
+  // matrix_r_updated_(0, 0)  *= lat_err_adaptive_r_scale;
+  // matrix_rd_updated_(0, 0) *= lat_err_adaptive_rd_scale;
 
   if (nv_ptr_ != nullptr) {
     (*nv_ptr_)["lane_change_matrix_q_gain"] = lane_change_matrix_q_gain;
