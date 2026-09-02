@@ -1071,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260902.162555;
+    (*nv_ptr_)["lat_controller_version"] = 20260902.175555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -2144,7 +2144,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   auto get_target_steer_limit = [&](double kappa, double max_kappa_first, 
                                     double lat_err, double velocity) -> double {
     if (velocity < 0.0) velocity = 0.0;
-    if (velocity > 60.0 / 3.6) {
+    if (velocity > 75.0 / 3.6) {
+      return 5.0;
+    } else if (velocity > 60.0 / 3.6) {
       return 10.0;
     } else if (velocity > 40.0 / 3.6) {
       return 20.0;
@@ -2189,9 +2191,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // zjc@20260828 Add correction in extreme situations
+  // TODO: 误差大时MPC突变引发画龙不收敛问题，暂时屏蔽调解决画龙问题
   bool is_extreme_situations = false;
   if ((!use_cartesian_output) && 
-      std::fabs(max_kappa) < 0.002 && 
+      std::fabs(max_kappa) < 0.001 && 
       std::fabs(debug->mpc_l_error()) > 0.1 && 
       std::fabs(debug->heading_error()) < (1.0 / kRadToDeg)) {
     is_extreme_situations = true;
@@ -2203,14 +2206,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
         correction_extreme_situation_cnt_ ++;
         correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
       }
-      control_cmd[0] = correction_extreme_situation_cnt_ / 5.0 * control_cmd[0];
+      // control_cmd[0] = correction_extreme_situation_cnt_ / 5.0 * control_cmd[0];
 
       if (lat_err_pid_out * steer_yawrate_cmd < -1e-8) { // 转向不一致
-        steer_yawrate_cmd = 0.0;
+        // steer_yawrate_cmd = 0.0;
       }
     }
   }
   ADEBUG << "is_extreme_situations: " << is_extreme_situations;
+  ADEBUG << "correction_extreme_situation_cnt: " << correction_extreme_situation_cnt_;
 
   // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
@@ -2270,6 +2274,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "current_steer_bound: " << current_steer_bound * kRadToSteerDeg;
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["is_extreme_situations"] = is_extreme_situations;
+    (*nv_ptr_)["correction_extreme_situation_cnt"] = correction_extreme_situation_cnt_;
     (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_lookahead_before_bound"] = 
