@@ -26,6 +26,9 @@ class PathOptimizer : public Task {
  private:
   bool OptimizeMultiThread();
   bool OptimizeSequence();
+  void ConfigurePassThroughTarget(
+      const PathBoundary& path_boundary,
+      TruckModelOptimizer* const optimizer) const;
   void WriteOcpDebugSnapshot(pnc::Debug* debug_info) const;
   void DrawSLDebugInfo();
   void DrawCartesianDebugInfo();

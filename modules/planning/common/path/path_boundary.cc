@@ -91,6 +91,20 @@ const bool PathBoundary::is_path_boundary_clear() const {
   return is_path_boundary_clear_;
 }
 
+void PathBoundary::set_toll_gate_occ_pass_through_point(
+    const pnc::PathPoint& point) {
+  toll_gate_occ_pass_through_point_ = point;
+  has_toll_gate_occ_pass_through_point_ = true;
+}
+
+bool PathBoundary::has_toll_gate_occ_pass_through_point() const {
+  return has_toll_gate_occ_pass_through_point_;
+}
+
+const pnc::PathPoint& PathBoundary::toll_gate_occ_pass_through_point() const {
+  return toll_gate_occ_pass_through_point_;
+}
+
 void PathBoundary::MergeBoundary() {
   path_boundary_.clear();
   if (lane_boundary_.empty() || obstacle_boundary_.empty()) {
