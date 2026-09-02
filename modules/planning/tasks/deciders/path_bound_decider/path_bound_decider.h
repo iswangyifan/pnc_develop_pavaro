@@ -5,6 +5,7 @@
 #ifndef PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
 
+#include <cstdint>
 #include <string>
 
 #include "common/path/path_boundary.h"
@@ -102,6 +103,21 @@ class PathBoundDecider : public Task {
                Frame* const frame) override;
 
  private:
+  enum class BlockingDebugPhase {
+    kNone = 0,
+    kRegularInitKappa,
+    kRegularCheck,
+  };
+
+  struct PathBoundBlockingResult {
+    bool valid = false;
+    BlockType type = BlockType::kNo;
+    double detected_s = 0.0;
+    double trim_s = 0.0;
+    bool obstacle_is_occ = false;
+    std::string obstacle_id;
+  };
+
   void InitPathBoundDecider(const Frame& frame,
                             const ReferenceLineInfo& reference_line_info);
   void TrimPathBounds(const int path_blocked_idx,
@@ -147,6 +163,36 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::vector<ObstacleBoundSection>* const left_obstacle_bound_sections,
       std::vector<ObstacleBoundSection>* const right_obstacle_bound_sections);
+
+  void ApplyTollGateOccBoundaryStabilization(
+      const ReferenceLineInfo& reference_line_info,
+      const PathBound& lane_bound,
+      const std::vector<ObstacleBoundSection>& left_obstacle_bound_sections,
+      const std::vector<ObstacleBoundSection>& right_obstacle_bound_sections,
+      PathBound* const obstacles_bound);
+
+  void ApplyTollGateOccOppositeSideExpansion(
+      const ReferenceLineInfo& reference_line_info,
+      const std::vector<ObstacleBoundSection>& left_obstacle_bound_sections,
+      const std::vector<ObstacleBoundSection>& right_obstacle_bound_sections,
+      PathBound* const lane_bound, PathBound* const obstacles_bound) const;
+
+  bool FindTollGateOccPassThroughPoint(
+      const ReferenceLineInfo& reference_line_info,
+      const PathBoundary& regular_boundary,
+      pnc::PathPoint* const pass_through_point) const;
+
+  void ResetTollGateOccBoundaryStabilization();
+
+  void ResetTollGateOccTargetLEma() const;
+
+  double FilterTollGateOccPassThroughTargetL(double raw_target_l) const;
+
+  void ResetRegularPathBoundBlockingDebug() const;
+
+  void RecordRegularPathBoundBlockingDebug(
+      const BlockingDebugPhase phase,
+      const PathBoundBlockingResult& result) const;
 
   bool UpdateLaneBoundByObstacleBound(
       const std::vector<std::tuple<double, double, double>>& obstacles_bound,
@@ -357,6 +403,9 @@ class PathBoundDecider : public Task {
   double NarrowCorridorStaticObstacleBuffer(
       const Obstacle& obstacle, const double default_buffer) const;
 
+  double CalculateStaticObstacleLatBufferByDynamicLUT(
+      const Obstacle& obstacle, const double default_buffer) const;
+
   bool PlanningStartPointState(
       const Frame& frame, const ReferenceLineInfo& reference_line_info,
       const PathBound& path_bound,
@@ -412,6 +461,23 @@ class PathBoundDecider : public Task {
   void CalNudegeBuffer();
 
  private:
+  struct TollGateOccBoundStatePoint {
+    double s = 0.0;
+    double right_l = 0.0;
+    double left_l = 0.0;
+    bool right_occ_latched = false;
+    bool left_occ_latched = false;
+    int right_disappearance_hold_frames = 0;
+    int left_disappearance_hold_frames = 0;
+    int right_observed_widen_hold_frames = 0;
+    int left_observed_widen_hold_frames = 0;
+  };
+
+  struct TollGateOccSourceMask {
+    std::uint8_t right = 0U;
+    std::uint8_t left = 0U;
+  };
+
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
   double adc_frenet_l_ = 0.0;
@@ -448,6 +514,20 @@ class PathBoundDecider : public Task {
 
   double nudge_obstacle_l_buffer_additional_ = 0.0;
   bool limit_nudge_additional_buffer_by_borrow_side_dynamic_obstacle_ = false;
+
+  // Reuse cross-frame state and source storage to avoid hot-path allocations.
+  std::vector<TollGateOccBoundStatePoint> toll_gate_occ_bound_state_;
+  std::vector<TollGateOccBoundStatePoint> toll_gate_occ_next_bound_state_;
+  std::vector<TollGateOccSourceMask> toll_gate_occ_source_masks_;
+  std::string toll_gate_occ_reference_line_id_;
+  double toll_gate_occ_previous_start_s_ = 0.0;
+  double toll_gate_occ_previous_adc_s_ = 0.0;
+  bool toll_gate_occ_state_valid_ = false;
+  mutable double toll_gate_occ_target_l_ema_ = 0.0;
+  mutable bool toll_gate_occ_target_l_ema_valid_ = false;
+
+  PathBoundBlockingResult last_init_obstacle_blocking_result_;
+  mutable PathBoundBlockingResult last_check_blocking_result_;
 };
 
 }  // namespace planning

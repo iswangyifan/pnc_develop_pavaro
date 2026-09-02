@@ -662,7 +662,7 @@ int PlanningNode::Run() {
   deepway::pnc::PlanningConversion(trajectory_pb, planning_msg.get());
   pub_planning_->Publish(planning_msg);
   PublishReferenceLins();
-//   PublishOccCluster();
+  // PublishOccCluster();
 
   // TODO(liuzhenhuan):Temp lane_change_trigger function
   if (lane_change_by_paddle_flag_) {
