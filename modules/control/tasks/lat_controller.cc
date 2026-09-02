@@ -2144,12 +2144,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   auto get_target_steer_limit = [&](double kappa, double max_kappa_first, 
                                     double lat_err, double velocity) -> double {
     if (velocity < 0.0) velocity = 0.0;
-    if (velocity > 75.0 / 3.6) {
+    if (velocity > 60.0 / 3.6) {
       return 5.0;
-    } else if (velocity > 60.0 / 3.6) {
-      return 10.0;
     } else if (velocity > 40.0 / 3.6) {
-      return 20.0;
+      return 10.0;
     } else if (velocity > 25.0 / 3.6) {
       return 25.0;
     } else {
