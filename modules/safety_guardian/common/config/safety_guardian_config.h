@@ -46,8 +46,10 @@ struct EgoRegionMapConfig {
   // Switch left/right / high-risk strips to tractor+trailer mode above this.
   double large_articulation_angle_deg = 15.0;
 
-  // Front blind: forward semicircle centered at bumper.
-  double front_blind_radius_m = 5.0;
+  // Front blind: forward sector centered at bumper.
+  double front_blind_radius_m = 3.0;
+  // Half-angle from ego heading. 40 deg => 80 deg sector; 90 deg => semicircle.
+  double front_blind_half_angle_deg = 50.0;
   int front_blind_arc_samples = 20;
 
   // Front driving corridor along planning path.
@@ -236,7 +238,6 @@ struct DynamicsMonitorConfig {
   double drifting_understeer_coefficient = 0.04;
   double vehicle_yaw_rate_threshold = 0.4;
   double vehicle_drifting_timer_sec = 1.0;
-  double issue_hold_sec = 2.0;
 };
 
 struct OccCollisionConfig {
@@ -361,6 +362,11 @@ struct ClassifiedRiskConfig {
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
 };
 
+// Shared hold for every risk alarm / model issue after the raw trigger drops.
+struct RiskConfig {
+  double min_alarm_hold_sec = 2.0;
+};
+
 struct LateralEscapeConfig {
   bool enabled = true;
   double max_consider_path_s_m = 40.0;
@@ -419,6 +425,7 @@ struct SafetyGuardianConfig {
   PlatoonSafetyConfig platoon_safety;
   ClassifiedRiskConfig classified_risk;
   LateralEscapeConfig lateral_escape;
+  RiskConfig risk;
 };
 
 }  // namespace safety_guardian

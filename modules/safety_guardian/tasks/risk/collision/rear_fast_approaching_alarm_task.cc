@@ -133,8 +133,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
         injector_->internal()->config().classified_risk.rear_fast_approaching;
   }
 
-  auto* alarm = &frame->mutable_safety_codriver_model()
-                     ->alarms.rear_fast_approaching_vehicle_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->rear_fast_approaching_vehicle_warning;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -233,6 +233,9 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
       classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
+  if (alarm->active) {
+    alarms->reserved_4.active = true;
+  }
 
   AINFO << "rear approaching: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n

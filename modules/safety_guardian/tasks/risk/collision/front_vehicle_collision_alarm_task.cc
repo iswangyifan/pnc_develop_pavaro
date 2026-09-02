@@ -183,8 +183,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     config = injector_->internal()->config().classified_risk.front_vehicle_collision;
   }
 
-  auto* alarm = &frame->mutable_safety_codriver_model()
-                     ->alarms.front_vehicle_collision_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->front_vehicle_collision_warning;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -289,6 +289,9 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
+  if (alarm->active) {
+    alarms->reserved_1.active = true;
+  }
   AINFO << "front vehicle collision: active=" << Yn(alarm->active)
         << " raw_pred=" << raw_pred_n
         << " processed=" << processed_n << " vehicle=" << vehicle_n

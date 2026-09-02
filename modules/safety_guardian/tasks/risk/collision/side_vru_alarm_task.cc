@@ -137,8 +137,8 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     config = injector_->internal()->config().classified_risk.side_vru;
   }
 
-  auto* alarm =
-      &frame->mutable_safety_codriver_model()->alarms.side_vru_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->side_vru_warning;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -153,6 +153,8 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->world_model().QueryPredictionObstacles().size();
 
   bool raw_hit = false;
+  bool hit_left = false;
+  bool hit_right = false;
   uint32_t hit_id = 0;
   std::size_t vru_n = 0;
   std::size_t nearby_n = 0;
@@ -215,12 +217,26 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit = true;
       hit_id = obstacle.id;
     }
+    if (left_hit) {
+      hit_left = true;
+    }
+    if (right_hit) {
+      hit_right = true;
+    }
   }
 
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
+  if (alarm->active) {
+    if (hit_left) {
+      alarms->reserved_2.active = true;
+    }
+    if (hit_right) {
+      alarms->reserved_3.active = true;
+    }
+  }
 
   AINFO << "side vru: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n

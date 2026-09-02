@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/planning/planner_crosslane_check.h"
 #include "tasks/risk/planning/planner_road_departure_check.h"
 #include "tasks/risk/planning/planner_sway_check.h"
@@ -28,10 +29,16 @@ class PlanningMonitorTask : public Task {
  private:
   void RecordIssue(const PlanningMonitorCheckResult& result,
                    Frame* frame) const;
+  PlanningMonitorCheckResult HoldIssue(
+      TriggeredIssueHold<PlanningMonitorCheckResult>* hold,
+      const PlanningMonitorCheckResult& raw, double timestamp_sec);
 
   PlannerSwayCheck sway_check_;
   PlannerCrosslaneCheck crosslane_check_;
   PlannerRoadDepartureCheck road_departure_check_;
+  TriggeredIssueHold<PlanningMonitorCheckResult> sway_hold_;
+  TriggeredIssueHold<PlanningMonitorCheckResult> crosslane_hold_;
+  TriggeredIssueHold<PlanningMonitorCheckResult> road_departure_hold_;
 };
 
 }  // namespace safety_guardian
