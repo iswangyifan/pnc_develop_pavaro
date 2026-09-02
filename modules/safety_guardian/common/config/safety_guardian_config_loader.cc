@@ -892,12 +892,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.drifting_understeer_coefficient,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_yaw_rate_threshold") {
-    return ApplyDouble(key, value, &dynamics_monitor.vehicle_yaw_rate_threshold,
+  if (key == "dynamics_monitor.drifting_yaw_rate_threshold") {
+    return ApplyDouble(key, value, &dynamics_monitor.drifting_yaw_rate_threshold,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_drifting_timer_sec") {
-    return ApplyDouble(key, value, &dynamics_monitor.vehicle_drifting_timer_sec,
+  if (key == "dynamics_monitor.drifting_timer_sec") {
+    return ApplyDouble(key, value, &dynamics_monitor.drifting_timer_sec,
                        line_num, error_message);
   }
 
