@@ -7,7 +7,7 @@
 
 #include <memory>
 
-#include "tasks/risk/dynamics/dynamics_issue_hold.h"
+#include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/dynamics/dynamics_monitor_check.h"
 #include "tasks/risk/dynamics/insufficient_braking_check.h"
 #include "tasks/risk/dynamics/slippery_road_check.h"
@@ -31,19 +31,18 @@ class DynamicsMonitorTask : public Task {
  private:
   void RecordIssue(const DynamicsMonitorCheckResult& result,
                    Frame* frame) const;
-  DynamicsMonitorCheckResult HoldIssue(DynamicsIssueHold* hold,
-                                       const DynamicsMonitorCheckResult& raw,
-                                       double timestamp_sec,
-                                       const DynamicsMonitorConfig& config);
+  DynamicsMonitorCheckResult HoldIssue(
+      TriggeredIssueHold<DynamicsMonitorCheckResult>* hold,
+      const DynamicsMonitorCheckResult& raw, double timestamp_sec);
 
   SlipperyRoadCheck slippery_road_check_;
   VehicleRolloverCheck rollover_check_;
   VehicleDriftingCheck drifting_check_;
   InsufficientBrakingCheck insufficient_braking_check_;
-  DynamicsIssueHold slippery_hold_;
-  DynamicsIssueHold rollover_hold_;
-  DynamicsIssueHold drifting_hold_;
-  DynamicsIssueHold insufficient_braking_hold_;
+  TriggeredIssueHold<DynamicsMonitorCheckResult> slippery_hold_;
+  TriggeredIssueHold<DynamicsMonitorCheckResult> rollover_hold_;
+  TriggeredIssueHold<DynamicsMonitorCheckResult> drifting_hold_;
+  TriggeredIssueHold<DynamicsMonitorCheckResult> insufficient_braking_hold_;
 };
 
 }  // namespace safety_guardian

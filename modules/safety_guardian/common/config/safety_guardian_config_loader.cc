@@ -194,6 +194,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &config->stage.response_action_enabled,
                      line_num, error_message);
   }
+  if (key == "risk.min_alarm_hold_sec") {
+    return ApplyDouble(key, value, &config->risk.min_alarm_hold_sec, line_num,
+                       error_message);
+  }
   if (key == "world_model.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
                        line_num, error_message);
@@ -245,6 +249,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "ego_region_map.front_blind_radius_m") {
     return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_blind_half_angle_deg") {
+    return ApplyDouble(key, value, &ego_region_map.front_blind_half_angle_deg,
                        line_num, error_message);
   }
   if (key == "ego_region_map.front_blind_arc_samples") {
@@ -764,10 +772,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "dynamics_monitor.dynamics_max_delta_time_sec") {
     return ApplyDouble(key, value,
                        &dynamics_monitor.dynamics_max_delta_time_sec, line_num,
-                       error_message);
-  }
-  if (key == "dynamics_monitor.issue_hold_sec") {
-    return ApplyDouble(key, value, &dynamics_monitor.issue_hold_sec, line_num,
                        error_message);
   }
   if (key == "dynamics_monitor.slip_rate_speed_threshold_kph") {

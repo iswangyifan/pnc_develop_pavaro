@@ -5,8 +5,11 @@
 #include "tasks/risk/collision/multiple_vru_alarm_task.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include "common/logger.h"
+#include "common/safety_codriver/alarm_output.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
@@ -46,6 +49,38 @@ const char* MissReason(bool enabled, std::size_t processed_n, std::size_t vru_n,
   return "ok";
 }
 
+// 三选一: 左侧 region → reserved_2, 右侧 → reserved_3, 否则前方 reserved_1.
+void SetOneReservedFromRegion(AlarmOutput* alarms,
+                              const WorldModelObstacle& obstacle) {
+  if (alarms == nullptr) {
+    return;
+  }
+  const auto& region = obstacle.region;
+  const bool left = region.ego_left_high_risk_area || region.ego_left_area ||
+                    region.left_crossing_area || region.left_front_cut_in_area;
+  const bool right = region.ego_right_high_risk_area || region.ego_right_area ||
+                     region.right_crossing_area ||
+                     region.right_front_cut_in_area;
+  if (left && !right) {
+    alarms->reserved_2.active = true;
+    return;
+  }
+  if (right && !left) {
+    alarms->reserved_3.active = true;
+    return;
+  }
+  if (left && right) {
+    if (std::isfinite(obstacle.sl_coordinate.SL_l) &&
+        obstacle.sl_coordinate.SL_l < 0.0) {
+      alarms->reserved_3.active = true;
+    } else {
+      alarms->reserved_2.active = true;
+    }
+    return;
+  }
+  alarms->reserved_1.active = true;
+}
+
 }  // namespace
 
 MultipleVruAlarmTask::MultipleVruAlarmTask(
@@ -69,8 +104,8 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     config = injector_->internal()->config().classified_risk.multiple_vru;
   }
 
-  auto* alarm =
-      &frame->mutable_safety_codriver_model()->alarms.multiple_vru_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->multiple_vru_warning;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -86,6 +121,8 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   std::size_t vru_n = 0;
   std::size_t counted = 0;
+  const WorldModelObstacle* nearest = nullptr;
+  double nearest_range = std::numeric_limits<double>::infinity();
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVru(obstacle)) {
       continue;
@@ -96,6 +133,17 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool counted_this = in_hood || has_coll;
     if (counted_this) {
       ++counted;
+      const double s = std::isfinite(obstacle.sl_coordinate.SL_s)
+                           ? obstacle.sl_coordinate.SL_s
+                           : 0.0;
+      const double l = std::isfinite(obstacle.sl_coordinate.SL_l)
+                           ? obstacle.sl_coordinate.SL_l
+                           : 0.0;
+      const double range = std::hypot(s, l);
+      if (range < nearest_range) {
+        nearest_range = range;
+        nearest = &obstacle;
+      }
     }
     ADEBUG << "multiple vru cand id=" << obstacle.id
           << " type=" << ObstacleTypeName(obstacle.type)
@@ -131,6 +179,9 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
+  if (alarm->active && nearest != nullptr) {
+    SetOneReservedFromRegion(alarms, *nearest);
+  }
 
   AINFO << "multiple vru: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n

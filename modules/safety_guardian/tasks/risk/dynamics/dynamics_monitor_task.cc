@@ -44,12 +44,13 @@ void DynamicsMonitorTask::Reset() {
 }
 
 DynamicsMonitorCheckResult DynamicsMonitorTask::HoldIssue(
-    DynamicsIssueHold* hold, const DynamicsMonitorCheckResult& raw,
-    double timestamp_sec, const DynamicsMonitorConfig& config) {
-  if (hold == nullptr) {
+    TriggeredIssueHold<DynamicsMonitorCheckResult>* hold,
+    const DynamicsMonitorCheckResult& raw, double timestamp_sec) {
+  if (hold == nullptr || injector_ == nullptr) {
     return raw;
   }
-  return hold->Apply(raw, timestamp_sec, config.issue_hold_sec);
+  return hold->Apply(raw, timestamp_sec,
+                     injector_->internal()->config().risk.min_alarm_hold_sec);
 }
 
 void DynamicsMonitorTask::RecordIssue(
@@ -94,7 +95,7 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     slippery.info = "skip=no_chassis";
   }
   const auto held_slippery =
-      HoldIssue(&slippery_hold_, slippery, timestamp_sec, config);
+      HoldIssue(&slippery_hold_, slippery, timestamp_sec);
   LogDynamics("slippery road", held_slippery);
   RecordIssue(held_slippery, frame);
 
@@ -105,8 +106,8 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     rollover.info = "skip=no_ego";
   }
   const auto held_rollover =
-      HoldIssue(&rollover_hold_, rollover, timestamp_sec, config);
-  alarm->active = held_rollover.warning_active;
+      HoldIssue(&rollover_hold_, rollover, timestamp_sec);
+  alarm->active = rollover.warning_active;
   LogDynamics("vehicle rollover", held_rollover, true);
   RecordIssue(held_rollover, frame);
 
@@ -118,7 +119,7 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     drifting.info = "skip=no_ego_or_chassis";
   }
   const auto held_drifting =
-      HoldIssue(&drifting_hold_, drifting, timestamp_sec, config);
+      HoldIssue(&drifting_hold_, drifting, timestamp_sec);
   LogDynamics("vehicle drifting", held_drifting);
   RecordIssue(held_drifting, frame);
 
@@ -129,7 +130,7 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
       &insufficient_braking_hold_,
       insufficient_braking_check_.Check(chassis_state, control.vehicle_mass_kg,
                                         control.has_message, config),
-      timestamp_sec, config);
+      timestamp_sec);
   LogDynamics("insufficient braking", held_braking);
   RecordIssue(held_braking, frame);
   return true;

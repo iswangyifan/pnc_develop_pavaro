@@ -83,6 +83,9 @@ void TestLeftHighRiskLatchesAfterThreeFrames() {
   ExpectTrue(!AlarmActive(frame), "left squeeze should wait for 3 frames");
   ExpectTrue(RunTimes(&task, &frame, 1), "left squeeze execute 3");
   ExpectTrue(AlarmActive(frame), "left squeeze should latch on frame 3");
+  ExpectTrue(frame.safety_codriver_model().alarms.reserved_2.active &&
+                 !frame.safety_codriver_model().alarms.reserved_3.active,
+             "left squeeze raises reserved_2 only");
 }
 
 void TestRightHighRiskLatches() {
@@ -92,6 +95,9 @@ void TestRightHighRiskLatches() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "right squeeze execute");
   ExpectTrue(AlarmActive(frame), "right squeeze should latch");
+  ExpectTrue(!frame.safety_codriver_model().alarms.reserved_2.active &&
+                 frame.safety_codriver_model().alarms.reserved_3.active,
+             "right squeeze raises reserved_3 only");
 }
 
 void TestWideSideAreaIgnored() {
@@ -120,6 +126,9 @@ void TestLeftCollisionWithoutHighRisk() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
   ExpectTrue(AlarmActive(frame), "LEFT body collision should squeeze");
+  ExpectTrue(frame.safety_codriver_model().alarms.reserved_2.active &&
+                 !frame.safety_codriver_model().alarms.reserved_3.active,
+             "LEFT body collision raises reserved_2 only");
 }
 
 }  // namespace

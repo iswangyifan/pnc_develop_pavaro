@@ -10,13 +10,15 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
 
 namespace deepway {
 namespace safety_guardian {
-namespace {
 
 int g_failures = 0;
+
+namespace {
 
 void ExpectTrue(bool condition, const std::string& message) {
   if (!condition) {
@@ -35,6 +37,7 @@ std::shared_ptr<DependencyInjector> MakeInjector(
 
 SafetyGuardianConfig MakeDynamicsConfig() {
   SafetyGuardianConfig config;
+  config.risk.min_alarm_hold_sec = 0.0;
   config.dynamics_monitor.enabled = true;
   config.dynamics_monitor.slippery_road_enabled = false;
   config.dynamics_monitor.vehicle_rollover_enabled = false;
@@ -100,6 +103,8 @@ void FillEgoAndChassisForDrifting(Frame* frame) {
   chassis->steer_angle_valid = true;
   chassis->steer_angle_rad = 0.0;
 }
+
+}  // namespace
 
 void TestSlipperyRoadRecordsModelIssue() {
   auto config = MakeDynamicsConfig();
@@ -217,17 +222,11 @@ void TestRolloverWarningLatchesAfterThreeFrames() {
   ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
              "rollover warning must not create risk evidence");
 
-  auto held = MakeFrame(4, 1.0);
-  FillEgoForRolloverWarning(&held, 0.0, 0.0, 10.0);
-  ExpectTrue(task.Execute(&held, &output), "rollover warning hold");
-  ExpectTrue(RolloverWarningActive(held),
-             "rollover warning should stay active for 2s after Ay drops");
-
-  auto expired = MakeFrame(5, 2.3);
-  FillEgoForRolloverWarning(&expired, 0.0, 0.0, 10.0);
-  ExpectTrue(task.Execute(&expired, &output), "rollover warning hold expired");
-  ExpectTrue(!RolloverWarningActive(expired),
-             "rollover warning should drop after 2s hold");
+  auto cleared = MakeFrame(4, 0.3);
+  FillEgoForRolloverWarning(&cleared, 0.0, 0.0, 10.0);
+  ExpectTrue(task.Execute(&cleared, &output), "rollover warning cleared");
+  ExpectTrue(!RolloverWarningActive(cleared),
+             "rollover warning hold is applied in RiskAssessment, not here");
 }
 
 void TestRolloverWarningRequiresTurning() {
@@ -306,7 +305,7 @@ void TestDynamicsIssueHoldKeepsIssueForTwoSeconds() {
   config.dynamics_monitor.front_right_slip_rate_threshold = 0.15;
   config.dynamics_monitor.front_left_slip_count_threshold = 1;
   config.dynamics_monitor.front_right_slip_count_threshold = 1;
-  config.dynamics_monitor.issue_hold_sec = 2.0;
+  config.risk.min_alarm_hold_sec = 1.0;
 
   DynamicsMonitorTask task(MakeInjector(config));
   GuardianOutput output;
@@ -330,7 +329,35 @@ void TestDynamicsIssueHoldKeepsIssueForTwoSeconds() {
   FillChassisClearSlip(&expired);
   ExpectTrue(task.Execute(&expired, &output), "hold expired");
   ExpectTrue(expired.ego_model().issues.empty(),
-             "dynamics issue should drop after 2s hold");
+             "dynamics issue should drop after min_alarm_hold_sec");
+}
+
+void TestMinAlarmHoldAndAlarmOutputHold() {
+  MinAlarmHold hold;
+  ExpectTrue(hold.Apply(true, 0.0, 2.0), "raw true stays true");
+  ExpectTrue(hold.Apply(false, 1.0, 2.0), "hold keeps alarm inside window");
+  ExpectTrue(!hold.Apply(false, 2.0, 2.0), "hold expires at hold_sec");
+
+  MinAlarmHold no_hold;
+  ExpectTrue(no_hold.Apply(true, 0.0, 0.0), "zero hold still reports raw true");
+  ExpectTrue(!no_hold.Apply(false, 0.1, 0.0), "zero hold drops immediately");
+
+  AlarmOutputHold alarms_hold;
+  AlarmOutput alarms;
+  alarms.rollover_warning.active = true;
+  alarms_hold.Apply(&alarms, 0.0, 2.0);
+  ExpectTrue(alarms.rollover_warning.active, "alarm hold records raw");
+
+  alarms.Clear();
+  alarms_hold.Apply(&alarms, 1.0, 2.0);
+  ExpectTrue(alarms.rollover_warning.active,
+             "rollover stays held after raw drop");
+  ExpectTrue(!alarms.front_vehicle_collision_warning.active,
+             "other channels stay off");
+
+  alarms.Clear();
+  alarms_hold.Apply(&alarms, 2.0, 2.0);
+  ExpectTrue(!alarms.rollover_warning.active, "rollover expires at hold_sec");
 }
 
 void TestRolloverWarningIgnoresLowLatAccel() {
@@ -353,7 +380,6 @@ void TestRolloverWarningIgnoresLowLatAccel() {
              "turning with ay<=3 should not warn");
 }
 
-}  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -363,6 +389,7 @@ int main() {
   deepway::safety_guardian::TestDriftingRecordsModelIssue();
   deepway::safety_guardian::TestInsufficientBrakingRecordsModelIssue();
   deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
+  deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
   deepway::safety_guardian::TestRolloverWarningLatchesAfterThreeFrames();
   deepway::safety_guardian::TestRolloverWarningRequiresTurning();
   deepway::safety_guardian::TestRolloverWarningIgnoresLowLatAccel();

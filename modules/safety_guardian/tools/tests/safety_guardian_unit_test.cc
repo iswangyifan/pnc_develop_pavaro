@@ -2984,6 +2984,23 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
   ExpectTrue(ungated.has_last_frame(), "gate off still builds a frame");
 }
 
+void TestConversionCopiesPerTaskReservedBits() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* model = frame.mutable_safety_codriver_model();
+  model->alarms.front_vehicle_collision_warning.active = true;
+  model->alarms.reserved_2.active = true;
+  model->control_permission.released_level =
+      ControlPermissionLevel::ALERT_ONLY;
+  safety_guardian_msgs::msg::SafetyGuardian msg;
+  ExpectTrue(SafetyGuardianConversion(frame, GuardianOutput{}, &msg),
+             "conversion succeeds for per-task reserved bits");
+  ExpectTrue(msg.alarms().front_vehicle_collision_warning() &&
+                 !msg.alarms().reserved_1() && msg.alarms().reserved_2() &&
+                 !msg.alarms().reserved_3() && !msg.alarms().reserved_4(),
+             "conversion copies reserved bits without synthesizing them");
+}
+
 void TestMonitorOnlySuppressesPublishedAlarmsAndControl() {
   Frame frame;
   frame.Init(1, 100.0, InputSnapshot{});
@@ -3005,7 +3022,8 @@ void TestMonitorOnlySuppressesPublishedAlarmsAndControl() {
   ExpectTrue(SafetyGuardianConversion(frame, output, &msg),
              "MONITOR_ONLY conversion succeeds");
   ExpectTrue(!msg.alarms().front_vehicle_collision_warning() &&
-                 !msg.alarms().rollover_warning(),
+                 !msg.alarms().rollover_warning() &&
+                 !msg.alarms().reserved_1(),
              "MONITOR_ONLY publishes alarms as false");
   ExpectTrue(!msg.control().emergency_brake_required() &&
                  !msg.control().decelerate_isvalid() &&
@@ -3068,6 +3086,7 @@ int main() {
   deepway::safety_guardian::TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable();
   deepway::safety_guardian::TestLeadVehicleArticulatedDebugGeometry();
   deepway::safety_guardian::TestRequireHnpReadyGateSkipsWhenNotReady();
+  deepway::safety_guardian::TestConversionCopiesPerTaskReservedBits();
   deepway::safety_guardian::TestMonitorOnlySuppressesPublishedAlarmsAndControl();
 
   if (deepway::safety_guardian::g_failures != 0) {
