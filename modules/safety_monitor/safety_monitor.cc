@@ -1199,71 +1199,65 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
 
   auto debug = safety->mutable_safety_monitor_debug();
 
-  double vehicle_speed = local_view_.localization->linear_velocity().x();
-  if (vehicle_speed * 3.6 <= config_.drifting_speed_threshold()) {
-    AINFO << "CheckVehicleDriftingCondition disable check vehicle drifting in low speed condition.";
-    return true;
-  }
-  if (!local_view_.localization->has_header()) {
+  if (!local_view_.localization || !local_view_.localization->has_header()) {
     safety->set_error_code(pnc::SafetyOutput::NOT_RECEIVE_LOCALIZATION_ERROR);
     AERROR << "CheckVehicleDriftingCondition not received localization.";
     return true;
   }
-  double vehicle_lat_acceleration =
-      local_view_.localization->linear_acceleration().y();
-  if (std::fabs(vehicle_lat_acceleration) < 3.0 &&
-      !FLAGS_vehicle_drifting_test) {
-    AINFO << "CheckVehicleDriftingCondition disable check vehicle drifting by Ay: "
-          << vehicle_lat_acceleration;
-    return true;
+
+  const double vehicle_speed = local_view_.localization->linear_velocity().x();
+  const double speed_kph = vehicle_speed * 3.6;
+  const double ay = local_view_.localization->linear_acceleration().y();
+  const double yaw_rate = local_view_.localization->angular_velocity().z();
+  const double ay_cal = vehicle_speed * yaw_rate;
+
+  double steer = 0.0;
+  double steer_rate_dps = 0.0;
+  bool steer_valid = false;
+  if (local_view_.chassis_info && local_view_.chassis_info->has_steer_info()) {
+    const auto& steer_info = local_view_.chassis_info->steer_info();
+    steer_valid = steer_info.steer_angle_isvalid();
+    steer = steer_info.steer_angle_actual();
+    steer_rate_dps = steer_info.steer_angle_speed();
   }
-
-  bool steer_angle_speed_isvalid =
-      local_view_.chassis_info->steer_info().steer_angle_speed_isvalid();
-  bool steer_angle_speed =
-      local_view_.chassis_info->steer_info().steer_angle_speed();
-
-  if (steer_angle_speed_isvalid && steer_angle_speed > 200.0) {
-    AINFO << "CheckVehicleDriftingCondition steer change too fast, steer_angle_speed: " << steer_angle_speed;
-    return true;
-  }
-
-  bool steer_valid =
-      local_view_.chassis_info->steer_info().steer_angle_isvalid();
-  double steer = local_view_.chassis_info->steer_info().steer_angle_actual();
-  double front_delta = steer / 1423.9 * (steer_valid ? 1 : 0);
-
-  double vehicle_yaw_rate = local_view_.localization->angular_velocity().z();
-
-  double kv = 0.04;
-  // cal reference yaw rate
-  double yaw_rate_reference =
+  const double front_delta = steer / 1423.9 * (steer_valid ? 1.0 : 0.0);
+  constexpr double kv = 0.04;
+  const double yaw_rate_reference =
       vehicle_speed * front_delta /
-      (wheel_base_tractor_ * (1 + kv * vehicle_speed * vehicle_speed));
+      (wheel_base_tractor_ * (1.0 + kv * vehicle_speed * vehicle_speed));
+  const double yaw_rate_error = yaw_rate - yaw_rate_reference;
+  const double abs_err = std::fabs(yaw_rate_error);
 
-  debug->set_yaw_rate_reference(yaw_rate_reference);
-
-  if (vehicle_yaw_rate - yaw_rate_reference >
-      config_.vehicle_yaw_rate_threshold()) {
+  const bool speed_ok = speed_kph > config_.drifting_speed_threshold();
+  const bool abs_err_ok = abs_err > config_.vehicle_yaw_rate_threshold();
+  // Start while still moving; keep counting through AEB speed drop.
+  if (abs_err_ok && (speed_ok || vehicle_drifting_timer_ > 0)) {
     vehicle_drifting_timer_++;
   } else {
     vehicle_drifting_timer_ = 0;
   }
-  AINFO << "CheckVehicleDriftingCondition: yaw_rate_reference: " << yaw_rate_reference
-        << " , vehicle_yaw_rate: " << vehicle_yaw_rate
-        << " , vehicle_drifting_timer: " << vehicle_drifting_timer_;
+
+  debug->set_yaw_rate_reference(yaw_rate_reference);
   debug->set_vehicle_drifting_timer(vehicle_drifting_timer_);
 
+  AINFO << "CheckVehicleDriftingCondition:"
+        << " speed_ok=" << speed_ok << " abs_err_ok=" << abs_err_ok
+        << " spd_kph=" << speed_kph << " Ay=" << ay << " Ay_cal=" << ay_cal
+        << " yaw=" << yaw_rate << " yaw_ref=" << yaw_rate_reference
+        << " yaw_err=" << yaw_rate_error << " abs_err=" << abs_err
+        << " steer=" << steer << " steer_spd=" << steer_rate_dps
+        << " timer=" << vehicle_drifting_timer_;
+
   bool is_drifting_flg = false;
-  if (vehicle_drifting_timer_ * 1 / FLAGS_safety_monitor_loop_rate >
+  if (vehicle_drifting_timer_ * 1.0 / FLAGS_safety_monitor_loop_rate >=
           config_.vehicle_drifting_timer() ||
       FLAGS_vehicle_drifting_test) {
     AWARN << "CheckVehicleDriftingCondition vehicle drifting risk";
     is_drifting_flg = true;
   }
 
-  bool active_drifting = KeepActiveWithHold(is_drifting_flg, &active_drifting_start_time_ms_);
-
+  bool active_drifting =
+      KeepActiveWithHold(is_drifting_flg, &active_drifting_start_time_ms_);
   if (active_drifting) {
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);

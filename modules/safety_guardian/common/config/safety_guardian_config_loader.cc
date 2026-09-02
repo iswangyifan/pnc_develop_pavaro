@@ -729,6 +729,33 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &dynamics_monitor.vehicle_drifting_enabled,
                      line_num, error_message);
   }
+  if (key == "dynamics_monitor.insufficient_braking_enabled") {
+    return ApplyBool(key, value, &dynamics_monitor.insufficient_braking_enabled,
+                     line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.vehicle_mass_diff_threshold_kg,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.vehicle_mass_estimated_skip_timer_sec") {
+    return ApplyDouble(
+        key, value, &dynamics_monitor.vehicle_mass_estimated_skip_timer_sec,
+        line_num, error_message);
+  }
+  if (key == "dynamics_monitor.insufficient_braking_skip_timer_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.insufficient_braking_skip_timer_sec,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.control_mass_min_kg") {
+    return ApplyDouble(key, value, &dynamics_monitor.control_mass_min_kg,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.control_mass_max_kg") {
+    return ApplyDouble(key, value, &dynamics_monitor.control_mass_max_kg,
+                       line_num, error_message);
+  }
   if (key == "dynamics_monitor.dynamics_nominal_period_sec") {
     return ApplyDouble(key, value,
                        &dynamics_monitor.dynamics_nominal_period_sec, line_num,
@@ -737,6 +764,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "dynamics_monitor.dynamics_max_delta_time_sec") {
     return ApplyDouble(key, value,
                        &dynamics_monitor.dynamics_max_delta_time_sec, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.issue_hold_sec") {
+    return ApplyDouble(key, value, &dynamics_monitor.issue_hold_sec, line_num,
                        error_message);
   }
   if (key == "dynamics_monitor.slip_rate_speed_threshold_kph") {
