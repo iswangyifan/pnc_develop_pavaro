@@ -201,6 +201,12 @@ struct DynamicsMonitorConfig {
   bool slippery_road_enabled = true;
   bool vehicle_rollover_enabled = true;
   bool vehicle_drifting_enabled = true;
+  bool insufficient_braking_enabled = true;
+  double vehicle_mass_diff_threshold_kg = 60000.0;
+  double vehicle_mass_estimated_skip_timer_sec = 600.0;
+  double insufficient_braking_skip_timer_sec = 300.0;
+  double control_mass_min_kg = 11000.0;
+  double control_mass_max_kg = 50000.0;
   double dynamics_nominal_period_sec = 0.1;
   double dynamics_max_delta_time_sec = 1.0;
   double slip_rate_speed_threshold_kph = 5.0;
@@ -230,6 +236,7 @@ struct DynamicsMonitorConfig {
   double drifting_understeer_coefficient = 0.04;
   double vehicle_yaw_rate_threshold = 0.4;
   double vehicle_drifting_timer_sec = 1.0;
+  double issue_hold_sec = 2.0;
 };
 
 struct OccCollisionConfig {

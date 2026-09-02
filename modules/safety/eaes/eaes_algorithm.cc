@@ -324,8 +324,12 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
 
   for (uint8_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
+    // Small yaw (lane-keep / noise) must not be integrated over the 5.2 s
+    // horizon; only trust a clear turn. Default 0.1 rad/s matches XOLC.
+    const float yaw_gate =
+        static_cast<float>(config_.kaes_collision_yaw_gate_rps());
     const bool use_yaw =
-        (fabsf(host_speed_mps) > 0.5f) && (fabsf(host_yaw_rate) > 0.0001f);
+        (fabsf(host_speed_mps) > 0.5f) && (fabsf(host_yaw_rate) > yaw_gate);
     float host_yaw = 0.0f;
     float host_x = host_speed_mps * dt;
     float host_y = 0.0f;
@@ -351,7 +355,18 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
       if (FLAGS_aes_lon_distance_buffer_for_test >= 5) {
         a_lon = std::min(a_lon, -2.5f);
       }
-      const float ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+      // Braking targets stop at v=0; do not integrate reverse motion.
+      constexpr float kAccelEps = 0.025f;
+      constexpr float kSpeedEps = 0.1f;
+      float ds = 0.0f;
+      if (v_lon > kSpeedEps) {
+        if (a_lon < -kAccelEps) {
+          const float t_int = std::min(dt, v_lon / -a_lon);
+          ds = v_lon * t_int + 0.5f * a_lon * t_int * t_int;
+        } else {
+          ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+        }
+      }
       target_dx = ds * ch;
       target_dy = ds * sh;
     }

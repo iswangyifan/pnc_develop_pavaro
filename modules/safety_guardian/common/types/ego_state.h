@@ -45,6 +45,7 @@ struct ChassisState {
   uint32_t gear = 0;
   uint32_t direction = 0;
   bool trailer_jointed = false;
+  double ebs_vehicle_mass_kg = 0.0;
 };
 
 }  // namespace safety_guardian

@@ -157,6 +157,8 @@ function build_replay() {
     "${guardian_root}/tasks/risk/dynamics/slippery_road_check.cc" \
     "${guardian_root}/tasks/risk/dynamics/vehicle_rollover_check.cc" \
     "${guardian_root}/tasks/risk/dynamics/vehicle_drifting_check.cc" \
+    "${guardian_root}/tasks/risk/dynamics/insufficient_braking_check.cc" \
+    "${guardian_root}/tasks/risk/dynamics/dynamics_issue_hold.cc" \
     "${guardian_root}/tasks/risk/dynamics/dynamics_monitor_task.cc" \
     "${guardian_root}/tasks/risk/collision/collision_risk_task.cc" \
     "${guardian_root}/tasks/risk/collision/prediction_obstacle_collision_task.cc" \
