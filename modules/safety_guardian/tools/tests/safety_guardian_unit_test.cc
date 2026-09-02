@@ -3,12 +3,14 @@
  *****************************************************************************/
 
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/config/safety_guardian_config_loader.h"
 #include "common/debug/debug_frame_builder.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
@@ -17,8 +19,12 @@
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/trailer_kinematics.h"
+#include "common/guardian/guardian_output.h"
+#include "common/input/input_snapshot.h"
 #include "common/permission/control_permission.h"
+#include "common/risk/risk_common.h"
 #include "interface/pavaro/conversion.h"
+#include "safety_guardian.h"
 #include "tasks/builders/ego_capability_limits_task.h"
 #include "tasks/builders/ego_safety_envelope_task.h"
 #include "tasks/builders/primary_driver_model_task.h"
@@ -2151,13 +2157,18 @@ void ExpectOccDistanceThresholdSeverity(double body_clearance_m,
 
   const auto *evidence =
       frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             case_name + " proximity should produce ledger evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == expected_severity,
-               case_name + " proximity severity");
-    ExpectTrue(evidence->source == RiskSource::OCC_COLLISION,
-               case_name + " proximity source");
+  if (expected_severity == RiskSeverity::NONE) {
+    ExpectTrue(evidence == nullptr,
+               case_name + " proximity must not produce ledger evidence");
+  } else {
+    ExpectTrue(evidence != nullptr,
+               case_name + " proximity should produce ledger evidence");
+    if (evidence != nullptr) {
+      ExpectTrue(evidence->severity == expected_severity,
+                 case_name + " proximity severity");
+      ExpectTrue(evidence->source == RiskSource::OCC_COLLISION,
+                 case_name + " proximity source");
+    }
   }
   ExpectTrue(frame.collision_event_debug().events.empty(),
              case_name + " proximity must not emit body collision event");
@@ -2176,28 +2187,25 @@ void TestCollisionRiskTaskAggregatesOccDetection() {
 
   const auto *evidence =
       frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "positive OCC clearance should produce warning evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::WARNING,
-               "positive OCC clearance severity");
-  }
+  // WARNING / NEAR_PATH proximity grading is temporarily disabled.
+  ExpectTrue(evidence == nullptr,
+             "positive OCC clearance must not produce warning evidence");
 }
 
 void TestOccCriticalDistanceThreshold() {
   ExpectOccDistanceThresholdSeverity(
-      0.25, RiskSeverity::WARNING,
+      0.25, RiskSeverity::NONE,
       "OCC positive critical-distance proximity threshold");
 }
 
 void TestOccImminentDistanceThreshold() {
   ExpectOccDistanceThresholdSeverity(
-      0.60, RiskSeverity::WARNING,
+      0.60, RiskSeverity::NONE,
       "OCC positive imminent-distance proximity threshold");
 }
 
 void TestOccWarningDistanceThreshold() {
-  ExpectOccDistanceThresholdSeverity(1.20, RiskSeverity::WARNING,
+  ExpectOccDistanceThresholdSeverity(1.20, RiskSeverity::NONE,
                                      "OCC warning-distance threshold");
 }
 
@@ -2906,6 +2914,109 @@ void TestLeadVehicleArticulatedDebugGeometry() {
              "JSONL should serialize articulated lead vehicle fields");
 }
 
+void TestRequireHnpReadyGateSkipsWhenNotReady() {
+  const std::string conf_path = "/tmp/safety_guardian_hnp_gate_test.conf";
+  {
+    std::ofstream conf(conf_path);
+    ExpectTrue(static_cast<bool>(conf), "write temp conf");
+    conf << "require_hnp_ready_to_run = true\n";
+  }
+
+  SafetyGuardianConfig parsed;
+  std::string error;
+  ExpectTrue(LoadSafetyGuardianConfig(conf_path, &parsed, &error),
+             "load require_hnp_ready_to_run conf");
+  ExpectTrue(parsed.require_hnp_ready_to_run, "conf enables HNP gate");
+
+  SafetyGuardian gated;
+  ExpectTrue(gated.Init(conf_path), "Init with HNP gate enabled");
+
+  InputSnapshot off_input;
+  off_input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      0);  // HNP_OFF
+  GuardianOutput off_output;
+  ExpectTrue(gated.Process(off_input, &off_output),
+             "HNP_OFF Process returns true");
+  ExpectTrue(off_output.risk_severity == RiskSeverity::NONE,
+             "HNP_OFF keeps NONE risk");
+  ExpectTrue(off_output.reason == "skipped:hnp_not_ready",
+             "HNP_OFF sets skip reason");
+  ExpectTrue(!gated.has_last_frame(), "HNP_OFF skip does not build frame");
+
+  InputSnapshot ready_input;
+  ready_input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      2);  // HNP_READY
+  GuardianOutput ready_output;
+  ExpectTrue(gated.Process(ready_input, &ready_output),
+             "HNP_READY Process returns true");
+  ExpectTrue(ready_output.reason == "skipped:hnp_not_ready",
+             "HNP_READY skips like safety.cc");
+
+  InputSnapshot missing_input;
+  GuardianOutput missing_output;
+  ExpectTrue(gated.Process(missing_input, &missing_output),
+             "missing HNP field Process returns true");
+  ExpectTrue(missing_output.reason == "skipped:hnp_not_ready",
+             "missing HNP field skips when gate enabled");
+
+  InputSnapshot active_input;
+  active_input.chassis.received = true;
+  active_input.chassis.last_receive_time_sec = 1000.0;
+  active_input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      3);  // HNP_CONTROL
+  GuardianOutput active_output;
+  ExpectTrue(gated.Process(active_input, &active_output),
+             "HNP_CONTROL Process returns true");
+  ExpectTrue(active_output.reason != "skipped:hnp_not_ready",
+             "HNP_CONTROL does not skip");
+  ExpectTrue(gated.has_last_frame(), "HNP_CONTROL builds a frame");
+
+  SafetyGuardian ungated;
+  ExpectTrue(ungated.Init(""), "Init with default gate off");
+  InputSnapshot ungated_off;
+  ungated_off.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      0);  // HNP_OFF
+  GuardianOutput ungated_output;
+  ExpectTrue(ungated.Process(ungated_off, &ungated_output),
+             "gate off Process returns true");
+  ExpectTrue(ungated_output.reason != "skipped:hnp_not_ready",
+             "gate off does not skip when HNP_OFF");
+  ExpectTrue(ungated.has_last_frame(), "gate off still builds a frame");
+}
+
+void TestMonitorOnlySuppressesPublishedAlarmsAndControl() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* model = frame.mutable_safety_codriver_model();
+  model->alarms.front_vehicle_collision_warning.active = true;
+  model->alarms.rollover_warning.active = true;
+  model->control_permission.configured_level =
+      ControlPermissionLevel::MONITOR_ONLY;
+  model->control_permission.released_level =
+      ControlPermissionLevel::MONITOR_ONLY;
+
+  GuardianOutput output;
+  output.emergency_brake_required = true;
+  output.decelerate_isvalid = true;
+  output.decelerate = -3.0;
+  output.risk_severity = RiskSeverity::CRITICAL;
+
+  safety_guardian_msgs::msg::SafetyGuardian msg;
+  ExpectTrue(SafetyGuardianConversion(frame, output, &msg),
+             "MONITOR_ONLY conversion succeeds");
+  ExpectTrue(!msg.alarms().front_vehicle_collision_warning() &&
+                 !msg.alarms().rollover_warning(),
+             "MONITOR_ONLY publishes alarms as false");
+  ExpectTrue(!msg.control().emergency_brake_required() &&
+                 !msg.control().decelerate_isvalid() &&
+                 msg.control().decelerate() == 0.0,
+             "MONITOR_ONLY publishes control as inactive");
+  ExpectTrue(
+      model->alarms.front_vehicle_collision_warning.active &&
+          model->alarms.rollover_warning.active,
+      "MONITOR_ONLY keeps computed alarms inside the frame for debug");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -2956,6 +3067,8 @@ int main() {
   deepway::safety_guardian::TestDynamicOccSynchronizedCollision();
   deepway::safety_guardian::TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable();
   deepway::safety_guardian::TestLeadVehicleArticulatedDebugGeometry();
+  deepway::safety_guardian::TestRequireHnpReadyGateSkipsWhenNotReady();
+  deepway::safety_guardian::TestMonitorOnlySuppressesPublishedAlarmsAndControl();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

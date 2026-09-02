@@ -39,12 +39,17 @@ DynamicsMonitorCheckResult SlipperyRoadCheck::Check(
   result.target_id = "slippery_road";
   if (!config.slippery_road_enabled || !chassis_state.valid ||
       !std::isfinite(chassis_state.speed_mps)) {
+    result.info = config.slippery_road_enabled ? "skip=invalid_chassis"
+                                               : "skip=disabled";
     Reset();
     return result;
   }
 
   const double vehicle_speed_kph = chassis_state.speed_mps * 3.6;
   if (vehicle_speed_kph < config.slip_rate_speed_threshold_kph) {
+    std::ostringstream stream;
+    stream << "skip=low_speed vehicle_speed_kph=" << vehicle_speed_kph;
+    result.info = stream.str();
     Reset();
     return result;
   }
@@ -79,6 +84,15 @@ DynamicsMonitorCheckResult SlipperyRoadCheck::Check(
       front_left_slip_count_ > config.front_left_slip_count_threshold;
   const bool front_right_trigger =
       front_right_slip_count_ > config.front_right_slip_count_threshold;
+  std::ostringstream info;
+  info << "vehicle_speed_kph=" << vehicle_speed_kph
+       << " fl_slip=" << front_left_slip << " fr_slip=" << front_right_slip
+       << " rl_slip=" << rear_left_slip << " rr_slip=" << rear_right_slip
+       << " fl_cnt=" << front_left_slip_count_
+       << " fr_cnt=" << front_right_slip_count_
+       << " rl_cnt=" << rear_left_slip_count_
+       << " rr_cnt=" << rear_right_slip_count_;
+  result.info = info.str();
   if (!front_left_trigger && !front_right_trigger) {
     return result;
   }
@@ -88,13 +102,7 @@ DynamicsMonitorCheckResult SlipperyRoadCheck::Check(
   result.metric_name = "max_front_wheel_slip_rate";
   result.metric = std::max(front_left_slip, front_right_slip);
   result.metric_unit = "ratio";
-  std::ostringstream stream;
-  stream << "dynamics monitor slippery road: vehicle_speed_kph="
-         << vehicle_speed_kph << " front_left_slip=" << front_left_slip
-         << " front_right_slip=" << front_right_slip
-         << " front_left_count=" << front_left_slip_count_
-         << " front_right_count=" << front_right_slip_count_;
-  result.reason = stream.str();
+  result.reason = result.info;
   return result;
 }
 

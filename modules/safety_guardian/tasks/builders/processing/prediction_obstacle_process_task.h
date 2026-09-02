@@ -22,6 +22,8 @@ class PredictionObstacleProcessTask : public Task {
  private:
   // Per-obstacle velocity→acceleration LPF state across frames.
   ObstacleAccelFilterMap accel_filters_;
+  // Per-obstacle previous Frenet s for local-window projection.
+  ObstacleSlWarmStartMap sl_warm_starts_;
 };
 
 }  // namespace safety_guardian

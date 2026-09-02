@@ -48,6 +48,11 @@ struct PredictionObstacleEnrichmentOptions {
   double accel_filter_alpha = 0.3;
   double accel_estimate_max_dt_sec = 0.5;
   double accel_estimate_min_dt_sec = 1.0e-3;
+
+  // Frenet projection: local window around previous SL_s, with |Δs| validation
+  // and full-path fallback when the warm start looks wrong (id jump / cut-across).
+  double frenet_local_window_m = 10.0;
+  double frenet_max_s_jump_m = 8.0;
 };
 
 // Cross-frame state for velocity-based acceleration estimation.
@@ -63,20 +68,30 @@ struct ObstacleAccelFilterState {
 using ObstacleAccelFilterMap =
     std::unordered_map<uint32_t, ObstacleAccelFilterState>;
 
+// Per-obstacle previous Frenet s for local-window projection warm start.
+using ObstacleSlWarmStartMap = std::unordered_map<uint32_t, double>;
+
 // Fills geometry, ego-frame kinematics, Frenet (s,l) on the planning path,
 // bumper-aware TTC/THW, and EgoRegionMap overlap flags on |obstacle|.
 // When acceleration is unavailable, estimates world ax/ay from filtered
 // velocity derivatives and writes relative acceleration from that estimate.
+// |prev_sl_s| may be null (no warm start); when non-null it is the last frame
+// SL_s for this obstacle id and is used only as a local-window hint.
+// When |frenet_projected| is non-null, it is set true iff Frenet projection
+// succeeded this call (callers should only refresh warm-start s then).
 void EnrichPredictionObstacle(
     const EgoState& ego, double ego_speed_mps, double timestamp_sec,
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
-    ObstacleAccelFilterState* accel_filter, WorldModelObstacle* obstacle);
+    ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
+    WorldModelObstacle* obstacle, bool* frenet_projected = nullptr);
 
-// Drop filter entries for ids that are no longer present this frame.
+// Drop filter / warm-start entries for ids that are no longer present.
 void PruneObstacleAccelFilters(const std::vector<WorldModelObstacle>& obstacles,
                                ObstacleAccelFilterMap* filters);
+void PruneObstacleSlWarmStarts(const std::vector<WorldModelObstacle>& obstacles,
+                               ObstacleSlWarmStartMap* warm_starts);
 
 }  // namespace safety_guardian
 }  // namespace deepway

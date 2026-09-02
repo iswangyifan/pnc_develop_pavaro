@@ -23,9 +23,9 @@ struct OccCollisionDebug {
   uint64_t stop_corridor_segment_check_count = 0;
   uint64_t stop_corridor_precise_distance_count = 0;
   uint64_t candidate_update_count = 0;
+  uint64_t skipped_behind_count = 0;
   double build_occ_polygons_ms = 0.0;
   double collect_trajectory_ms = 0.0;
-  double swept_polygon_build_ms = 0.0;
   double occ_projection_ms = 0.0;
   double buffered_distance_ms = 0.0;
   double body_distance_ms = 0.0;

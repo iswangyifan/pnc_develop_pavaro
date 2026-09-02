@@ -7,10 +7,10 @@
 #include <chrono>
 #include <iostream>
 #include <iomanip>
-#include <unordered_set>
 
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
+#include "common/interface/ros/slave_topic.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger.h"
 #include "common/time/time.h"
@@ -39,18 +39,20 @@ PlanningNode::~PlanningNode() {
 }
 
 std::string PlanningNode::SubTopic(const std::string& master_topic) const {
-  static const std::unordered_set<std::string> kSlaveRenamed = {
-      "/localization/output",
-      "/perception/em/prediction",
-      "/perception/em/predictionleadervehicle",
-  };
-  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
-    return master_topic;
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, subscribe " << topic << " instead of "
+          << master_topic;
   }
-  const std::string slave_topic = "/slave" + master_topic;
-  AINFO << "slave board, subscribe " << slave_topic << " instead of "
-        << master_topic;
-  return slave_topic;
+  return topic;
+}
+
+std::string PlanningNode::PubTopic(const std::string& master_topic) const {
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, publish " << topic << " instead of " << master_topic;
+  }
+  return topic;
 }
 
 bool PlanningNode::Init(const std::string& mode) {
@@ -111,13 +113,13 @@ bool PlanningNode::Init(const std::string& mode) {
                      msg) { this->v2v_localization_callback(msg); });
 
   // 5. Subscripte chassis
-  std::string chassis_info_topic = "/data_interface/chassis/chassis_info";
+  std::string chassis_info_topic = SubTopic("/data_interface/chassis/chassis_info");
   sub_chassis_info_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
       chassis_info_topic, [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
            this->chassis_info_callback(msg);
       });
 
-  std::string vehicle_body_topic = "/data_interface/chassis/vehicle_body";
+  std::string vehicle_body_topic = SubTopic("/data_interface/chassis/vehicle_body");
   sub_vehicle_body_ =
       _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
           vehicle_body_topic, [this](const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
@@ -150,20 +152,20 @@ bool PlanningNode::Init(const std::string& mode) {
     std::bind(&PlanningNode::lead_vehilces_callback, this, std::placeholders::_1));
 
   // 10. Subscribe platoon state
-  std::string platoon_state_topic = "/psc/state_output";
+  std::string platoon_state_topic = SubTopic("/psc/state_output");
   sub_platoon_state_ = _node->CreateSubscriber<platoon_control_msgs::msg::PlatoonState>(
           platoon_state_topic, [this](const std::shared_ptr<platoon_control_msgs::msg::PlatoonState>& msg) {
                this->platoon_state_callback(msg);
           });
 
   // 11. Subscribe vehicle mass
-  std::string control_topic = "/pnc/control";
+  std::string control_topic = SubTopic("/pnc/control");
   sub_control_ = _node->CreateSubscriber<control_msgs::msg::Control>(
           control_topic,
           std::bind(&PlanningNode::control_callback, this,
                     std::placeholders::_1));
 
-  std::string safety_control_topic = "/pnc/safety_control";
+  std::string safety_control_topic = SubTopic("/pnc/safety_control");
   sub_safety_control_ =
       _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
           safety_control_topic,
@@ -187,11 +189,11 @@ bool PlanningNode::Init(const std::string& mode) {
           });
 
   // Create Publisher
-  std::string planning_topic = "/pnc/planning";
+  std::string planning_topic = PubTopic("/pnc/planning");
   pub_planning_ =
       _node->CreatePublisher<planning_msgs::msg::Planning>(planning_topic);
   
-  std::string ref_lines_topic = "/pnc/ref_lines";
+  std::string ref_lines_topic = PubTopic("/pnc/ref_lines");
   pub_ref_lines_=
       _node->CreatePublisher<planning_msgs::msg::ReferenceLines>(ref_lines_topic);
 

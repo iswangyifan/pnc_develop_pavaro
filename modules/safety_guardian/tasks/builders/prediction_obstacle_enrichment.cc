@@ -106,6 +106,7 @@ struct PathProjection {
   bool valid = false;
   double s = 0.0;
   double l = 0.0;
+  double distance_m = std::numeric_limits<double>::infinity();
   double tangent_x = 1.0;
   double tangent_y = 0.0;
   double path_speed = 0.0;
@@ -114,13 +115,16 @@ struct PathProjection {
 bool ProjectPointToPath(
     double px, double py,
     const std::vector<WorldModelTrajectoryPoint>& path,
-    PathProjection* projection) {
+    PathProjection* projection, double s_min = -std::numeric_limits<double>::infinity(),
+    double s_max = std::numeric_limits<double>::infinity()) {
   if (projection == nullptr || path.size() < 2U) {
     return false;
   }
 
   PathProjection best;
   double best_distance_sq = std::numeric_limits<double>::infinity();
+  const bool use_s_window =
+      std::isfinite(s_min) && std::isfinite(s_max) && s_max >= s_min;
 
   for (std::size_t i = 1; i < path.size(); ++i) {
     const auto& start = path[i - 1];
@@ -128,6 +132,13 @@ bool ProjectPointToPath(
     if (!std::isfinite(start.x) || !std::isfinite(start.y) ||
         !std::isfinite(end.x) || !std::isfinite(end.y)) {
       continue;
+    }
+    if (use_s_window) {
+      const double seg_s_min = std::min(start.s, end.s);
+      const double seg_s_max = std::max(start.s, end.s);
+      if (seg_s_max < s_min - kEps || seg_s_min > s_max + kEps) {
+        continue;
+      }
     }
     const double dx = end.x - start.x;
     const double dy = end.y - start.y;
@@ -156,6 +167,7 @@ bool ProjectPointToPath(
     // Left-positive lateral: rotate tangent by +90 deg -> (-ty, tx).
     best.l = err_x * (-best.tangent_y) + err_y * best.tangent_x;
     best.path_speed = start.v + t * (end.v - start.v);
+    best.distance_m = std::sqrt(distance_sq);
     best_distance_sq = distance_sq;
   }
 
@@ -164,6 +176,42 @@ bool ProjectPointToPath(
   }
   *projection = best;
   return true;
+}
+
+bool AcceptLocalFrenetProjection(const PathProjection& projection,
+                                 double prev_sl_s,
+                                 const PredictionObstacleEnrichmentOptions&
+                                     options) {
+  if (!projection.valid) {
+    return false;
+  }
+  if (std::fabs(projection.s - prev_sl_s) >
+      std::max(0.0, options.frenet_max_s_jump_m)) {
+    return false;
+  }
+  return true;
+}
+
+bool ProjectPointToPathWithWarmStart(
+    double px, double py,
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const PredictionObstacleEnrichmentOptions& options, const double* prev_sl_s,
+    PathProjection* projection) {
+  if (projection == nullptr) {
+    return false;
+  }
+  if (prev_sl_s != nullptr && std::isfinite(*prev_sl_s) &&
+      options.frenet_local_window_m > kEps) {
+    const double half_window = options.frenet_local_window_m;
+    PathProjection local;
+    if (ProjectPointToPath(px, py, path, &local, *prev_sl_s - half_window,
+                           *prev_sl_s + half_window) &&
+        AcceptLocalFrenetProjection(local, *prev_sl_s, options)) {
+      *projection = local;
+      return true;
+    }
+  }
+  return ProjectPointToPath(px, py, path, projection);
 }
 
 double SolveClosingTime(double gap_m, double closing_speed_mps,
@@ -202,8 +250,14 @@ double SolveClosingTime(double gap_m, double closing_speed_mps,
   return std::min(no_risk_time_sec, ttc);
 }
 
-bool PolygonsOverlap(const geom::Polygon2D& lhs, const geom::Polygon2D& rhs) {
-  if (lhs.empty() || rhs.empty()) {
+// AABB reject first; precise polygon distance only when boxes may touch.
+bool PolygonsOverlap(const geom::Polygon2D& lhs, const geom::Aabb2D& lhs_aabb,
+                     const geom::Polygon2D& rhs) {
+  if (lhs.empty() || rhs.empty() || !lhs_aabb.valid) {
+    return false;
+  }
+  const geom::Aabb2D rhs_aabb = geom::ComputeAabb(rhs);
+  if (!geom::AabbOverlap(lhs_aabb, rhs_aabb, 0.0)) {
     return false;
   }
   return geom::DistancePolygonToPolygon(lhs, rhs) <= kEps;
@@ -252,33 +306,34 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
     return;
   }
 
+  // Obstacle AABB computed once; each region rejects via AABB before precise
+  // DistancePolygonToPolygon (up to ~12 region checks per obstacle).
+  const geom::Aabb2D obstacle_aabb = geom::ComputeAabb(obstacle_polygon);
+  if (!obstacle_aabb.valid) {
+    return;
+  }
+  const auto overlaps = [&](const geom::Polygon2D& region_polygon) {
+    return PolygonsOverlap(obstacle_polygon, obstacle_aabb, region_polygon);
+  };
+
   region->ego_body_area =
-      PolygonsOverlap(obstacle_polygon, region_map.tractor_polygon) ||
-      PolygonsOverlap(obstacle_polygon, region_map.trailer_polygon);
-  region->front_blind_area =
-      PolygonsOverlap(obstacle_polygon, region_map.front_blind_area);
-  region->front_driving_area =
-      PolygonsOverlap(obstacle_polygon, region_map.front_driving_area);
-  region->ego_rear_area =
-      PolygonsOverlap(obstacle_polygon, region_map.ego_rear_area);
-  region->ego_left_area =
-      PolygonsOverlap(obstacle_polygon, region_map.ego_left_area);
-  region->ego_right_area =
-      PolygonsOverlap(obstacle_polygon, region_map.ego_right_area);
+      overlaps(region_map.tractor_polygon) ||
+      overlaps(region_map.trailer_polygon);
+  region->front_blind_area = overlaps(region_map.front_blind_area);
+  region->front_driving_area = overlaps(region_map.front_driving_area);
+  region->ego_rear_area = overlaps(region_map.ego_rear_area);
+  region->ego_left_area = overlaps(region_map.ego_left_area);
+  region->ego_right_area = overlaps(region_map.ego_right_area);
   region->ego_left_high_risk_area =
-      PolygonsOverlap(obstacle_polygon, region_map.ego_left_high_risk_area);
+      overlaps(region_map.ego_left_high_risk_area);
   region->ego_right_high_risk_area =
-      PolygonsOverlap(obstacle_polygon, region_map.ego_right_high_risk_area);
+      overlaps(region_map.ego_right_high_risk_area);
 
   // Crossing / cut-in: geometry first, then relative-velocity second gate.
-  const bool left_crossing_geom =
-      PolygonsOverlap(obstacle_polygon, region_map.left_crossing_area);
-  const bool right_crossing_geom =
-      PolygonsOverlap(obstacle_polygon, region_map.right_crossing_area);
-  const bool left_cut_in_geom =
-      PolygonsOverlap(obstacle_polygon, region_map.left_front_cut_in_area);
-  const bool right_cut_in_geom =
-      PolygonsOverlap(obstacle_polygon, region_map.right_front_cut_in_area);
+  const bool left_crossing_geom = overlaps(region_map.left_crossing_area);
+  const bool right_crossing_geom = overlaps(region_map.right_crossing_area);
+  const bool left_cut_in_geom = overlaps(region_map.left_front_cut_in_area);
+  const bool right_cut_in_geom = overlaps(region_map.right_front_cut_in_area);
 
   region->left_crossing_area =
       left_crossing_geom &&
@@ -363,7 +418,11 @@ void EnrichPredictionObstacle(
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
-    ObstacleAccelFilterState* accel_filter, WorldModelObstacle* obstacle) {
+    ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
+    WorldModelObstacle* obstacle, bool* frenet_projected) {
+  if (frenet_projected != nullptr) {
+    *frenet_projected = false;
+  }
   if (obstacle == nullptr || !ego.valid) {
     return;
   }
@@ -412,9 +471,11 @@ void EnrichPredictionObstacle(
   obstacle->accel_y_rel = rel_a_ego.y;
 
   // ----- 3) Frenet (s, l) on planning path -----
+  // Local window around previous SL_s when available; validate residual and
+  // |Δs|, otherwise fall back to a full-path projection.
   PathProjection projection;
-  if (ProjectPointToPath(obstacle->x, obstacle->y, planning_path,
-                         &projection)) {
+  if (ProjectPointToPathWithWarmStart(obstacle->x, obstacle->y, planning_path,
+                                      options, prev_sl_s, &projection)) {
     obstacle->sl_coordinate.SL_s = projection.s;
     obstacle->sl_coordinate.SL_l = projection.l;
     // ds/dt relative to the path sample: obstacle velocity along tangent
@@ -425,6 +486,9 @@ void EnrichPredictionObstacle(
     obstacle->sl_coordinate.SL_l_dot =
         obstacle->vx * (-projection.tangent_y) +
         obstacle->vy * projection.tangent_x;
+    if (frenet_projected != nullptr) {
+      *frenet_projected = true;
+    }
   }
 
   // ----- 4) Bumper-aware longitudinal risk (TTC / THW) -----
@@ -488,6 +552,26 @@ void PruneObstacleAccelFilters(
   for (auto it = filters->begin(); it != filters->end();) {
     if (alive.find(it->first) == alive.end()) {
       it = filters->erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void PruneObstacleSlWarmStarts(
+    const std::vector<WorldModelObstacle>& obstacles,
+    ObstacleSlWarmStartMap* warm_starts) {
+  if (warm_starts == nullptr || warm_starts->empty()) {
+    return;
+  }
+  std::unordered_map<uint32_t, bool> alive;
+  alive.reserve(obstacles.size());
+  for (const auto& obstacle : obstacles) {
+    alive[obstacle.id] = true;
+  }
+  for (auto it = warm_starts->begin(); it != warm_starts->end();) {
+    if (alive.find(it->first) == alive.end()) {
+      it = warm_starts->erase(it);
     } else {
       ++it;
     }

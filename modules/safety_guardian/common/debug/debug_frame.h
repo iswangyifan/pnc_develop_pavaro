@@ -14,6 +14,7 @@
 #include "common/debug/collision_event_debug.h"
 #include "common/guardian/guardian_output.h"
 #include "common/debug/occ_collision_debug.h"
+#include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
 
 namespace deepway {
@@ -90,6 +91,7 @@ struct DebugCollisionInfo {
   double collision_y = 1.0e9;
   double path_s = 1.0e9;
   std::string contact_body = "TRACTOR";
+  std::string decision_stage;
 };
 
 struct DebugObstacle {
@@ -144,14 +146,6 @@ struct DebugOccPolygon {
   std::string source;
   std::vector<DebugPoint2D> points;
   DebugCollisionInfo collision_info;
-};
-
-struct DebugSweptPolygon {
-  std::string source;
-  std::string label;
-  double path_s_begin = 0.0;
-  double path_s_end = 0.0;
-  std::vector<DebugPoint2D> points;
 };
 
 struct DebugNamedPolygon {
@@ -482,18 +476,6 @@ struct DebugLateralEscape {
   std::vector<DebugLateralEscapeSide> candidates;
 };
 
-struct DebugThresholdComparison {
-  std::string source;
-  std::string target_id;
-  std::string metric;
-  double value = 0.0;
-  double warning = 0.0;
-  double imminent = 0.0;
-  double critical = 0.0;
-  std::string unit;
-  std::string result;
-};
-
 struct DebugCapabilityLimitsDecision {
   bool valid = false;
   bool decelerate_requested = false;
@@ -644,9 +626,9 @@ struct SafetyGuardianDebugFrame {
   std::vector<DebugObstacle> prediction_obstacles;
   std::vector<DebugOccPolygon> occ_polygons;
   std::vector<DebugOccPolygon> processed_occ_polygons;
-  std::vector<DebugSweptPolygon> swept_polygons;
   DebugEgoRegionMap ego_region_map;
   OccCollisionDebug occ_collision;
+  PredictionObstacleCollisionDebug prediction_obstacle_collision;
   std::vector<DebugRiskTrigger> risk_triggers;
   std::vector<CollisionEventDebug> collision_events;
   std::vector<DebugRiskEvidence> risk_evidences;
@@ -670,7 +652,6 @@ struct SafetyGuardianDebugFrame {
   DebugFreeSpace freespace;
   DebugLateralEscape lateral_escape;
   TaskTraceDebugList task_trace;
-  std::vector<DebugThresholdComparison> threshold_comparisons;
   DebugCapabilityLimitsDecision capability_limits_decision;
   DebugSafetyCoDriver safety_codriver;
   DebugSceneContext scene_context;

@@ -124,6 +124,7 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   *output << ",\"path_s\":";
   WriteNumber(collision.path_s, output);
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
+          << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
           << "\"}";
 }
 
@@ -237,27 +238,6 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
     WritePointList(polygons[i].points, output);
     *output << ",\"collision_info\":";
     WriteCollisionInfo(polygons[i].collision_info, output);
-    *output << "}";
-  }
-  *output << "]";
-}
-
-void WriteSweptPolygons(const std::vector<DebugSweptPolygon>& polygons,
-                        std::ostream* output) {
-  *output << "[";
-  for (std::size_t i = 0; i < polygons.size(); ++i) {
-    const auto& polygon = polygons[i];
-    if (i > 0) {
-      *output << ",";
-    }
-    *output << "{\"source\":\"" << JsonEscape(polygon.source)
-            << "\",\"label\":\"" << JsonEscape(polygon.label)
-            << "\",\"path_s_begin\":";
-    WriteNumber(polygon.path_s_begin, output);
-    *output << ",\"path_s_end\":";
-    WriteNumber(polygon.path_s_end, output);
-    *output << ",\"points\":";
-    WritePointList(polygon.points, output);
     *output << "}";
   }
   *output << "]";
@@ -397,12 +377,11 @@ void WriteOccCollisionDebug(const OccCollisionDebug& debug,
           << debug.stop_corridor_precise_distance_count
           << ",\"candidate_update_count\":"
           << debug.candidate_update_count
+          << ",\"skipped_behind_count\":" << debug.skipped_behind_count
           << ",\"build_occ_polygons_ms\":";
   WriteNumber(debug.build_occ_polygons_ms, output);
   *output << ",\"collect_trajectory_ms\":";
   WriteNumber(debug.collect_trajectory_ms, output);
-  *output << ",\"swept_polygon_build_ms\":";
-  WriteNumber(debug.swept_polygon_build_ms, output);
   *output << ",\"occ_projection_ms\":";
   WriteNumber(debug.occ_projection_ms, output);
   *output << ",\"buffered_distance_ms\":";
@@ -411,6 +390,38 @@ void WriteOccCollisionDebug(const OccCollisionDebug& debug,
   WriteNumber(debug.body_distance_ms, output);
   *output << ",\"stop_corridor_distance_ms\":";
   WriteNumber(debug.stop_corridor_distance_ms, output);
+  *output << "}";
+}
+
+void WritePredictionObstacleCollisionDebug(
+    const PredictionObstacleCollisionDebug& debug, std::ostream* output) {
+  *output << "{\"evaluated\":" << (debug.evaluated ? "true" : "false")
+          << ",\"obstacle_count\":" << debug.obstacle_count
+          << ",\"static_obstacle_count\":" << debug.static_obstacle_count
+          << ",\"dynamic_obstacle_count\":" << debug.dynamic_obstacle_count
+          << ",\"skipped_far_ahead_count\":" << debug.skipped_far_ahead_count
+          << ",\"skipped_behind_count\":" << debug.skipped_behind_count
+          << ",\"static_path_query_count\":" << debug.static_path_query_count
+          << ",\"static_path_ms\":";
+  WriteNumber(debug.static_path_ms, output);
+  *output << ",\"dynamic_future_query_count\":"
+          << debug.dynamic_future_query_count
+          << ",\"dynamic_horizon_reject_count\":"
+          << debug.dynamic_horizon_reject_count
+          << ",\"dynamic_horizon_pass_count\":"
+          << debug.dynamic_horizon_pass_count
+          << ",\"dynamic_window_reject_count\":"
+          << debug.dynamic_window_reject_count
+          << ",\"dynamic_window_pass_count\":"
+          << debug.dynamic_window_pass_count
+          << ",\"dynamic_sample_refine_count\":"
+          << debug.dynamic_sample_refine_count
+          << ",\"dynamic_precise_distance_count\":"
+          << debug.dynamic_precise_distance_count
+          << ",\"dynamic_future_ms\":";
+  WriteNumber(debug.dynamic_future_ms, output);
+  *output << ",\"total_ms\":";
+  WriteNumber(debug.total_ms, output);
   *output << "}";
 }
 
@@ -1225,27 +1236,6 @@ void WriteTaskTrace(const TaskTraceDebugList& traces,
   *output << "]";
 }
 
-void WriteThresholdComparisons(
-    const std::vector<DebugThresholdComparison>& comparisons,
-    std::ostream* output) {
-  *output << "[";
-  for (std::size_t i = 0; i < comparisons.size(); ++i) {
-    if (i > 0) *output << ",";
-    const auto& item = comparisons[i];
-    *output << "{\"source\":\"" << JsonEscape(item.source)
-            << "\",\"target_id\":\"" << JsonEscape(item.target_id)
-            << "\",\"metric\":\"" << JsonEscape(item.metric)
-            << "\",\"value\":";
-    WriteNumber(item.value, output);
-    *output << ",\"warning\":"; WriteNumber(item.warning, output);
-    *output << ",\"imminent\":"; WriteNumber(item.imminent, output);
-    *output << ",\"critical\":"; WriteNumber(item.critical, output);
-    *output << ",\"unit\":\"" << JsonEscape(item.unit)
-            << "\",\"result\":\"" << JsonEscape(item.result) << "\"}";
-  }
-  *output << "]";
-}
-
 void WriteCapabilityLimitsDecision(const DebugCapabilityLimitsDecision& item,
                                  std::ostream* output) {
   *output << "{\"valid\":" << (item.valid ? "true" : "false")
@@ -1613,14 +1603,15 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"processed_occ_polygons\":";
   WriteOccPolygons(frame.processed_occ_polygons, &stream);
 
-  stream << ",\"swept_polygons\":";
-  WriteSweptPolygons(frame.swept_polygons, &stream);
-
   stream << ",\"ego_region_map\":";
   WriteEgoRegionMap(frame.ego_region_map, &stream);
 
   stream << ",\"occ_collision\":";
   WriteOccCollisionDebug(frame.occ_collision, &stream);
+
+  stream << ",\"prediction_obstacle_collision\":";
+  WritePredictionObstacleCollisionDebug(frame.prediction_obstacle_collision,
+                                        &stream);
 
   stream << ",\"risk_evidences\":";
   WriteRiskEvidences(frame.risk_evidences, &stream);
@@ -1670,8 +1661,6 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"task_trace\":";
   WriteTaskTrace(frame.task_trace, &stream);
-  stream << ",\"threshold_comparisons\":";
-  WriteThresholdComparisons(frame.threshold_comparisons, &stream);
   stream << ",\"capability_limits_decision\":";
   WriteCapabilityLimitsDecision(frame.capability_limits_decision, &stream);
   stream << ",\"platoon\":";

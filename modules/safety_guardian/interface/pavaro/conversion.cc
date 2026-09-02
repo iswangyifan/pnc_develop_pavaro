@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "common/ego/ego_predicted_trajectory.h"
+#include "common/permission/control_permission.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -295,7 +296,12 @@ bool SafetyGuardianConversion(
 
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
-  if (selected.valid && !selected.points.empty()) {
+  const auto& permission = frame.safety_codriver_model().control_permission;
+  const bool monitor_only =
+      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY ||
+      permission.released_level == ControlPermissionLevel::MONITOR_ONLY ||
+      !AllowsAlarmEmission(permission.released_level);
+  if (!monitor_only && selected.valid && !selected.points.empty()) {
     auto* trajectory = msg->mutable_safety_trajectory();
     trajectory->set_name("safety_trajectory");
     for (const auto& point : selected.points) {
@@ -313,45 +319,61 @@ bool SafetyGuardianConversion(
   }
 
   auto* control = msg->mutable_control();
-  control->set_emergency_brake_required(
-      guardian_output.emergency_brake_required);
-  control->set_emergency_steering_required(
-      guardian_output.emergency_steering_required);
-  control->set_decelerate(guardian_output.decelerate);
-  control->set_decelerate_isvalid(guardian_output.decelerate_isvalid);
-  control->set_steering(guardian_output.steering);
-  control->set_steering_rate(guardian_output.steering_rate);
-  control->set_steering_isvalid(guardian_output.steering_isvalid);
+  if (monitor_only) {
+    control->set_emergency_brake_required(false);
+    control->set_emergency_steering_required(false);
+    control->set_decelerate(0.0);
+    control->set_decelerate_isvalid(false);
+    control->set_steering(0.0);
+    control->set_steering_rate(0.0);
+    control->set_steering_isvalid(false);
+  } else {
+    control->set_emergency_brake_required(
+        guardian_output.emergency_brake_required);
+    control->set_emergency_steering_required(
+        guardian_output.emergency_steering_required);
+    control->set_decelerate(guardian_output.decelerate);
+    control->set_decelerate_isvalid(guardian_output.decelerate_isvalid);
+    control->set_steering(guardian_output.steering);
+    control->set_steering_rate(guardian_output.steering_rate);
+    control->set_steering_isvalid(guardian_output.steering_isvalid);
+  }
 
   const auto& alarms = frame.safety_codriver_model().alarms;
   auto* alarm_msg = msg->mutable_alarms();
+  const bool emit_alarms = !monitor_only && AllowsAlarmEmission(
+      permission.released_level);
   alarm_msg->set_front_vehicle_collision_warning(
-      alarms.front_vehicle_collision_warning.active);
+      emit_alarms && alarms.front_vehicle_collision_warning.active);
   alarm_msg->set_front_vru_collision_warning(
-      alarms.front_vru_collision_warning.active);
+      emit_alarms && alarms.front_vru_collision_warning.active);
   alarm_msg->set_front_blind_zone_object_warning(
-      alarms.front_blind_zone_object_warning.active);
+      emit_alarms && alarms.front_blind_zone_object_warning.active);
   alarm_msg->set_side_squeeze_object_warning(
-      alarms.side_squeeze_object_warning.active);
+      emit_alarms && alarms.side_squeeze_object_warning.active);
   alarm_msg->set_side_merging_object_warning(
-      alarms.side_merging_object_warning.active);
-  alarm_msg->set_side_vru_warning(alarms.side_vru_warning.active);
+      emit_alarms && alarms.side_merging_object_warning.active);
+  alarm_msg->set_side_vru_warning(emit_alarms &&
+                                  alarms.side_vru_warning.active);
   alarm_msg->set_rear_fast_approaching_vehicle_warning(
-      alarms.rear_fast_approaching_vehicle_warning.active);
-  alarm_msg->set_multiple_vru_warning(alarms.multiple_vru_warning.active);
+      emit_alarms && alarms.rear_fast_approaching_vehicle_warning.active);
+  alarm_msg->set_multiple_vru_warning(
+      emit_alarms && alarms.multiple_vru_warning.active);
   alarm_msg->set_vru_abnormal_behavior_warning(
-      alarms.vru_abnormal_behavior_warning.active);
+      emit_alarms && alarms.vru_abnormal_behavior_warning.active);
   alarm_msg->set_potential_cut_in_warning(
-      alarms.potential_cut_in_warning.active);
+      emit_alarms && alarms.potential_cut_in_warning.active);
   alarm_msg->set_wrong_way_vehicle_warning(
-      alarms.wrong_way_vehicle_warning.active);
-  alarm_msg->set_road_departure_warning(alarms.road_departure_warning.active);
-  alarm_msg->set_rollover_warning(alarms.rollover_warning.active);
-  alarm_msg->set_reserved_1(alarms.reserved_1.active);
-  alarm_msg->set_reserved_2(alarms.reserved_2.active);
-  alarm_msg->set_reserved_3(alarms.reserved_3.active);
-  alarm_msg->set_reserved_4(alarms.reserved_4.active);
-  alarm_msg->set_reserved_5(alarms.reserved_5.active);
+      emit_alarms && alarms.wrong_way_vehicle_warning.active);
+  alarm_msg->set_road_departure_warning(
+      emit_alarms && alarms.road_departure_warning.active);
+  alarm_msg->set_rollover_warning(emit_alarms &&
+                                  alarms.rollover_warning.active);
+  alarm_msg->set_reserved_1(emit_alarms && alarms.reserved_1.active);
+  alarm_msg->set_reserved_2(emit_alarms && alarms.reserved_2.active);
+  alarm_msg->set_reserved_3(emit_alarms && alarms.reserved_3.active);
+  alarm_msg->set_reserved_4(emit_alarms && alarms.reserved_4.active);
+  alarm_msg->set_reserved_5(emit_alarms && alarms.reserved_5.active);
 
   auto* debug = msg->mutable_debug();
   auto* latency = debug->mutable_latency_stats();
@@ -410,7 +432,6 @@ bool SafetyGuardianConversion(
   validation->set_dynamics_valid(selected.check.dynamics_valid);
   validation->set_trailer_valid(selected.check.trailer_valid);
 
-  const auto& permission = frame.safety_codriver_model().control_permission;
   auto* output_guard = debug->mutable_output_guard();
   output_guard->set_released_permission(
       static_cast<uint32_t>(permission.released_level));

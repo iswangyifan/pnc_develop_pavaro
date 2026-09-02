@@ -40,14 +40,16 @@ SafetyGuardianConfig MakeDynamicsConfig() {
   config.dynamics_monitor.vehicle_rollover_enabled = false;
   config.dynamics_monitor.rollover_warning_enabled = false;
   config.dynamics_monitor.vehicle_drifting_enabled = false;
+  config.dynamics_monitor.insufficient_braking_enabled = false;
   config.dynamics_monitor.dynamics_nominal_period_sec = 0.1;
   config.dynamics_monitor.dynamics_max_delta_time_sec = 1.0;
   return config;
 }
 
-Frame MakeFrame(uint64_t sequence_num, double timestamp_sec) {
+Frame MakeFrame(uint64_t sequence_num, double timestamp_sec,
+                const InputSnapshot& input = InputSnapshot{}) {
   Frame frame;
-  frame.Init(sequence_num, timestamp_sec, InputSnapshot{});
+  frame.Init(sequence_num, timestamp_sec, input);
   return frame;
 }
 
@@ -214,6 +216,18 @@ void TestRolloverWarningLatchesAfterThreeFrames() {
              "ay=3.5 warning should not raise LTR diagnostic issue");
   ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
              "rollover warning must not create risk evidence");
+
+  auto held = MakeFrame(4, 1.0);
+  FillEgoForRolloverWarning(&held, 0.0, 0.0, 10.0);
+  ExpectTrue(task.Execute(&held, &output), "rollover warning hold");
+  ExpectTrue(RolloverWarningActive(held),
+             "rollover warning should stay active for 2s after Ay drops");
+
+  auto expired = MakeFrame(5, 2.3);
+  FillEgoForRolloverWarning(&expired, 0.0, 0.0, 10.0);
+  ExpectTrue(task.Execute(&expired, &output), "rollover warning hold expired");
+  ExpectTrue(!RolloverWarningActive(expired),
+             "rollover warning should drop after 2s hold");
 }
 
 void TestRolloverWarningRequiresTurning() {
@@ -234,6 +248,89 @@ void TestRolloverWarningRequiresTurning() {
   ExpectTrue(task.Execute(&frame, &output), "straight high ay 3");
   ExpectTrue(!RolloverWarningActive(frame),
              "high ay without yaw should not warn");
+}
+
+void FillChassisForInsufficientBraking(Frame* frame, double ebs_mass_kg) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_chassis = true;
+  auto* chassis = &ego_model->chassis;
+  chassis->valid = true;
+  chassis->ebs_vehicle_mass_kg = ebs_mass_kg;
+}
+
+InputSnapshot MakeControlInput(double control_mass_kg) {
+  InputSnapshot input;
+  input.control_snapshot.has_message = true;
+  input.control_snapshot.vehicle_mass_kg = control_mass_kg;
+  return input;
+}
+
+void TestInsufficientBrakingRecordsModelIssue() {
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.insufficient_braking_enabled = true;
+  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
+  config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.1;
+  config.dynamics_monitor.vehicle_mass_diff_threshold_kg = 100.0;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  const auto input = MakeControlInput(40000.0);
+
+  auto frame0 = MakeFrame(1, 0.0, input);
+  FillChassisForInsufficientBraking(&frame0, 10000.0);
+  ExpectTrue(task.Execute(&frame0, &output), "insufficient braking frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first insufficient braking frame should not alert");
+  ExpectTrue(frame0.ego_model().issues.empty(),
+             "first insufficient braking frame should not alert");
+
+  auto frame1 = MakeFrame(2, 0.1, input);
+  FillChassisForInsufficientBraking(&frame1, 10000.0);
+  ExpectTrue(task.Execute(&frame1, &output), "insufficient braking frame 1");
+  ExpectDynamicsIssue(frame1, "INSUFFICIENT_BRAKING_CAPACITY");
+}
+
+void FillChassisClearSlip(Frame* frame) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_chassis = true;
+  auto* chassis = &ego_model->chassis;
+  chassis->valid = true;
+  chassis->speed_mps = 0.0;
+}
+
+void TestDynamicsIssueHoldKeepsIssueForTwoSeconds() {
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.slippery_road_enabled = true;
+  config.dynamics_monitor.slip_rate_speed_threshold_kph = 5.0;
+  config.dynamics_monitor.front_left_slip_rate_threshold = 0.15;
+  config.dynamics_monitor.front_right_slip_rate_threshold = 0.15;
+  config.dynamics_monitor.front_left_slip_count_threshold = 1;
+  config.dynamics_monitor.front_right_slip_count_threshold = 1;
+  config.dynamics_monitor.issue_hold_sec = 2.0;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillChassisForSlip(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "hold warmup");
+  ExpectTrue(frame0.ego_model().issues.empty(), "hold warmup should not alert");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  FillChassisForSlip(&frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "hold trigger");
+  ExpectDynamicsIssue(frame1, "SLIPPERY_ROAD");
+
+  auto held = MakeFrame(3, 1.0);
+  FillChassisClearSlip(&held);
+  ExpectTrue(task.Execute(&held, &output), "hold active");
+  ExpectDynamicsIssue(held, "SLIPPERY_ROAD");
+
+  auto expired = MakeFrame(4, 2.1);
+  FillChassisClearSlip(&expired);
+  ExpectTrue(task.Execute(&expired, &output), "hold expired");
+  ExpectTrue(expired.ego_model().issues.empty(),
+             "dynamics issue should drop after 2s hold");
 }
 
 void TestRolloverWarningIgnoresLowLatAccel() {
@@ -264,6 +361,8 @@ int main() {
   deepway::safety_guardian::TestSlipperyRoadRecordsModelIssue();
   deepway::safety_guardian::TestRolloverRecordsModelIssue();
   deepway::safety_guardian::TestDriftingRecordsModelIssue();
+  deepway::safety_guardian::TestInsufficientBrakingRecordsModelIssue();
+  deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
   deepway::safety_guardian::TestRolloverWarningLatchesAfterThreeFrames();
   deepway::safety_guardian::TestRolloverWarningRequiresTurning();
   deepway::safety_guardian::TestRolloverWarningIgnoresLowLatAccel();

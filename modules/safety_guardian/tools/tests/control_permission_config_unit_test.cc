@@ -9,6 +9,8 @@
 
 #include "common/config/safety_guardian_config_loader.h"
 
+#include "common/permission/control_permission.h"
+
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -66,6 +68,17 @@ void TestLegacyCompatibilityAndNewKeyPrecedence() {
   Expect(legacy_first.control_permission.configured_level ==
              ControlPermissionLevel::LONGITUDINAL_BRAKE,
          "new configured level ignores an earlier legacy value");
+
+  const auto monitor_only = LoadConfigText(
+      "control_permission.configured_level = MONITOR_ONLY\n",
+      "monitor_only.conf");
+  Expect(monitor_only.control_permission.configured_level ==
+             ControlPermissionLevel::MONITOR_ONLY,
+         "MONITOR_ONLY configured level is accepted");
+  Expect(!AllowsAlarmEmission(ControlPermissionLevel::MONITOR_ONLY),
+         "MONITOR_ONLY does not allow alarm emission");
+  Expect(AllowsAlarmEmission(ControlPermissionLevel::ALERT_ONLY),
+         "ALERT_ONLY allows alarm emission");
 }
 
 }  // namespace

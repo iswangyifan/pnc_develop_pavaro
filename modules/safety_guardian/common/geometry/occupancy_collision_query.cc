@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/geometry2d.h"
 
 namespace deepway {
@@ -557,6 +558,7 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
   const PolyBounds obstacle_bounds = ComputePolyBounds(obstacle_polygon);
   if (!HorizonBoundsMayOverlap(predicted_path, trailer_jointed, trailer_config,
                                obstacle_bounds, broad_phase_expansion_m)) {
+    result.decision_stage = collision_decision_stage::kCoarseAabb;
     return result;
   }
 
@@ -568,6 +570,7 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     }
   }
   if (horizon_samples.empty()) {
+    result.decision_stage = collision_decision_stage::kCoarseAabb;
     return result;
   }
 
@@ -576,11 +579,14 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
   const CollisionQueryVehicleShape trailer_body_shape =
       BuildTrailerShape(trailer_config, "trailer_body", 0.0);
 
+  bool entered_precise = false;
+  bool any_window = false;
   const auto windows = BuildCoarseTimeWindows(horizon_samples);
   for (const auto& window : windows) {
     if (window.representative == nullptr || window.samples.empty()) {
       continue;
     }
+    any_window = true;
     const auto& rep = *window.representative;
     const bool coarse_ready = rep.coarse_envelope_valid;
     double coarse_body_clearance =
@@ -601,11 +607,13 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     }
 
     if (!coarse_ready) {
+      entered_precise = true;
       RefineWindowSamples(window, obstacle_polygon, tractor_config,
                           trailer_config, trailer_jointed,
                           broad_phase_expansion_m, tractor_body_shape,
                           trailer_body_shape, &result);
       if (result.contact_detail.valid) {
+        result.decision_stage = collision_decision_stage::kPrecise;
         return result;
       }
       continue;
@@ -616,13 +624,22 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
       continue;
     }
 
+    entered_precise = true;
     RefineWindowSamples(window, obstacle_polygon, tractor_config,
                         trailer_config, trailer_jointed,
                         broad_phase_expansion_m, tractor_body_shape,
                         trailer_body_shape, &result);
     if (result.contact_detail.valid) {
+      result.decision_stage = collision_decision_stage::kPrecise;
       return result;
     }
+  }
+  if (entered_precise) {
+    result.decision_stage = collision_decision_stage::kPrecise;
+  } else if (any_window) {
+    result.decision_stage = collision_decision_stage::kCoarseWindow;
+  } else {
+    result.decision_stage = collision_decision_stage::kCoarseAabb;
   }
   return result;
 }

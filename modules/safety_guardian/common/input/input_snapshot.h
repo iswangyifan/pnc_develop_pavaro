@@ -142,7 +142,6 @@ struct InputSnapshot {
   TopicState prediction;
   TopicState lead_vehicles;
   TopicState trailer_detection;
-  TopicState v2v_trailer_detection;
   TopicState localization;
   TopicState chassis;
   TopicState planning;
@@ -160,7 +159,6 @@ struct InputSnapshot {
   pnc::PredictionObstacles prediction_snapshot;
   pnc::LeadVehicles lead_vehicles_snapshot;
   pnc::TrailerDetection trailer_detection_snapshot;
-  pnc::TrailerDetection v2v_trailer_detection_snapshot;
   ControlSnapshot control_snapshot;
   pnc::EmOccObstacles occ_obstacle_snapshot;
   MapMarkSnapshot map_mark_snapshot;
