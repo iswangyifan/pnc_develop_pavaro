@@ -3399,20 +3399,21 @@ void LatController::UpdateQRMatrix() {
       lat_err_adaptive_q_scale  = 8.0;    // Q(0,0): 25 → 200
       lat_err_adaptive_rd_scale = 0.1;    // R_d:    80000 → 8000
       lat_err_adaptive_r_scale  = 0.5;    // R:      800 → 400
-      lat_err_adaptive_q22_scale = 0.5;  // Q(2,2): 7 → 3.5 (reduce δ_ref tracking)
+      lat_err_adaptive_q22_scale = 0.5;   // Q(2,2): 7 → 3.5 (reduce δ_ref tracking)
     } else if (abs_lat_error > 0.1) {
       // Level 1: moderate lateral error with small heading error
       lat_err_adaptive_q_scale  = 4.0;    // Q(0,0): 25 → 100
       lat_err_adaptive_rd_scale = 0.25;   // R_d:    80000 → 20000
       lat_err_adaptive_r_scale  = 0.7;    // R:      800 → 560
-      lat_err_adaptive_q22_scale = 0.8;  // Q(2,2): 7 → 5.6
+      lat_err_adaptive_q22_scale = 0.8;   // Q(2,2): 7 → 5.6
     }
   }
-  matrix_q_updated_(0, 0)  *= lat_err_adaptive_q_scale;
-  matrix_qf_updated_(0, 0) *= lat_err_adaptive_q_scale;
-  matrix_q_updated_(2, 2)  *= lat_err_adaptive_q22_scale;
-  matrix_r_updated_(0, 0)  *= lat_err_adaptive_r_scale;
-  matrix_rd_updated_(0, 0) *= lat_err_adaptive_rd_scale;
+  // TODO: 误差大时增大权重引发画龙不收敛问题，后续可以细调权重，暂时屏蔽调解决画龙问题
+  // matrix_q_updated_(0, 0)  *= lat_err_adaptive_q_scale;
+  // matrix_qf_updated_(0, 0) *= lat_err_adaptive_q_scale;
+  // matrix_q_updated_(2, 2)  *= lat_err_adaptive_q22_scale;
+  // matrix_r_updated_(0, 0)  *= lat_err_adaptive_r_scale;
+  // matrix_rd_updated_(0, 0) *= lat_err_adaptive_rd_scale;
 
   if (nv_ptr_ != nullptr) {
     (*nv_ptr_)["lane_change_matrix_q_gain"] = lane_change_matrix_q_gain;
