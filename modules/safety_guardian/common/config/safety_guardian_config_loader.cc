@@ -399,6 +399,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &ego_predicted_trajectory.acceleration_filter_time_constant_sec,
         line_num, error_message);
   }
+  if (key == "ego_predicted_trajectory.yaw_rate_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_filter_time_constant_sec,
+        line_num, error_message);
+  }
   if (key == "ego_predicted_trajectory.acceleration_deadband_mps2") {
     return ApplyDouble(key, value,
                        &ego_predicted_trajectory.acceleration_deadband_mps2,
