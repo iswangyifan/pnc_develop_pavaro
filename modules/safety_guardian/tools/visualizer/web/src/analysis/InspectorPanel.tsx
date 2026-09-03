@@ -391,24 +391,44 @@ function RiskTab({
     <>
       <div className="panel-block">
         <div className="panel-title">Risk summary</div>
-        <dl className="kv compact">
-          <div>
-            <dt>detected</dt>
-            <dd style={{ color: severityColor(detectedSeverity as RiskSeverity) }}>
+        <details className="evidence-item expandable risk-summary-item">
+          <summary className="evidence-head risk-summary-head">
+            <span
+              className="risk-summary-head-detected"
+              style={{ color: severityColor(detectedSeverity as RiskSeverity) }}
+            >
               {detectedSeverity} · {String(detectedSource)}
-            </dd>
-          </div>
-          <div>
-            <dt>output</dt>
-            <dd>{outputSeverity} · {String(frame?.risk?.source ?? "NONE")}</dd>
-          </div>
-        </dl>
-        {outputDiffers ? (
-          <div className="risk-readable-summary">
-            Detected {detectedSeverity} but Guardian output is {outputSeverity}
-            — usually no response trajectory was selected this frame.
-          </div>
-        ) : null}
+            </span>
+            <span className="risk-summary-head-meta">
+              {outputDiffers ? "mismatch · " : null}
+              out {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
+            </span>
+          </summary>
+          <dl className="kv compact risk-summary-detail">
+            <div>
+              <dt>detected</dt>
+              <dd style={{ color: severityColor(detectedSeverity as RiskSeverity) }}>
+                {detectedSeverity} · {String(detectedSource)}
+              </dd>
+            </div>
+            <div>
+              <dt>output</dt>
+              <dd>
+                {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
+              </dd>
+            </div>
+            <div>
+              <dt>evidences</dt>
+              <dd>{evidences.length}</dd>
+            </div>
+          </dl>
+          {outputDiffers ? (
+            <div className="risk-readable-summary risk-summary-note">
+              Detected {detectedSeverity} but Guardian output is {outputSeverity}
+              — usually no response trajectory was selected this frame.
+            </div>
+          ) : null}
+        </details>
       </div>
 
       <div className="panel-block">
