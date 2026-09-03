@@ -286,9 +286,9 @@ struct WorldModelLaneLine {
   std::vector<WorldModelLanePoint> points;
 };
 
-// Historical path points in the local localization frame. Used later to stitch
-// with forward prediction for Frenet conversion (same idea as planning
-// LeadVehicle history).
+// Historical path points in the world / localization frame (EgoState::world_*).
+// Debug overlay keeps this frame. Geometry that overlaps obstacles (rear
+// corridor) converts into loc first.
 struct WorldModelHistoryPoint {
   double timestamp = 0.0;
   double x = 0.0;

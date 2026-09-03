@@ -19,14 +19,77 @@ namespace safety_guardian {
 namespace classified_alarm {
 
 constexpr double kDegToRad = M_PI / 180.0;
+// Pedestrian / bicycle / cart / motorcycle typical extent. Car and truck
+// boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
+constexpr double kMaxVruLengthM = 3.0;
+constexpr double kMaxVruWidthM = 2.0;
+
+inline bool IsVehicleSubType(
+    WorldModelObstacle::ObstacleSubType sub_type) {
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  switch (sub_type) {
+    case SubType::ST_CAR:
+    case SubType::ST_LIGHT_TRUCK:
+    case SubType::ST_TOW_TRUCK:
+    case SubType::ST_TRAILER:
+    case SubType::ST_FREIGHT_HAULER:
+    case SubType::ST_ENGINEERING_TRUCK:
+    case SubType::ST_BUS:
+    case SubType::ST_FIRE_ENGINE:
+    case SubType::ST_NONSTANDARD_VEHICLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+inline bool IsVruSubType(WorldModelObstacle::ObstacleSubType sub_type) {
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  return sub_type == SubType::ST_PEDESTRIAN || sub_type == SubType::ST_CART ||
+         sub_type == SubType::ST_MOTORCYCLE ||
+         sub_type == SubType::ST_TRICYCLE;
+}
+
+inline bool IsVruType(WorldModelObstacle::ObstacleType type) {
+  return type == WorldModelObstacle::ObstacleType::PEDESTRIAN ||
+         type == WorldModelObstacle::ObstacleType::BICYCLE;
+}
+
+inline bool FitsVruSize(const WorldModelObstacle& obstacle) {
+  const bool has_length =
+      std::isfinite(obstacle.length) && obstacle.length > 0.0;
+  const bool has_width =
+      std::isfinite(obstacle.width) && obstacle.width > 0.0;
+  if (!has_length && !has_width) {
+    return true;
+  }
+  if (has_length && obstacle.length > kMaxVruLengthM) {
+    return false;
+  }
+  if (has_width && obstacle.width > kMaxVruWidthM) {
+    return false;
+  }
+  return true;
+}
 
 inline bool IsVehicle(const WorldModelObstacle& obstacle) {
+  if (IsVruSubType(obstacle.sub_type)) {
+    return false;
+  }
+  if (IsVehicleSubType(obstacle.sub_type)) {
+    return true;
+  }
   return obstacle.type == WorldModelObstacle::ObstacleType::VEHICLE;
 }
 
 inline bool IsVru(const WorldModelObstacle& obstacle) {
-  return obstacle.type == WorldModelObstacle::ObstacleType::PEDESTRIAN ||
-         obstacle.type == WorldModelObstacle::ObstacleType::BICYCLE;
+  if (IsVehicleSubType(obstacle.sub_type) || !FitsVruSize(obstacle)) {
+    return false;
+  }
+  if (IsVruSubType(obstacle.sub_type)) {
+    return true;
+  }
+  return IsVruType(obstacle.type);
 }
 
 inline double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
@@ -36,10 +99,11 @@ inline double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
 inline double HeadingAbsDiffDeg(const WorldModelObstacle& obstacle,
                                 const EgoState& ego) {
   if (!ego.valid || !std::isfinite(obstacle.heading) ||
-      !std::isfinite(ego.heading)) {
+      !std::isfinite(ego.loc_heading)) {
     return 180.0;
   }
-  return std::fabs(geometry::NormalizeAngle(obstacle.heading - ego.heading)) /
+  return std::fabs(geometry::NormalizeAngle(obstacle.heading -
+                                            ego.loc_heading)) /
          kDegToRad;
 }
 

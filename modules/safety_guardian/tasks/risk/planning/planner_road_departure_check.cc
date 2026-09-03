@@ -43,10 +43,10 @@ int ExplicitBoundarySide(const std::string& type) {
 }
 
 geom::Point2D WorldToVehicle(const geom::Point2D& world, const EgoState& ego) {
-  const double dx = world.x - ego.x;
-  const double dy = world.y - ego.y;
-  const double c = std::cos(ego.heading);
-  const double s = std::sin(ego.heading);
+  const double dx = world.x - ego.loc_x;
+  const double dy = world.y - ego.loc_y;
+  const double c = std::cos(ego.loc_heading);
+  const double s = std::sin(ego.loc_heading);
   return geom::Point2D{dx * c + dy * s, -dx * s + dy * c};
 }
 
@@ -75,7 +75,7 @@ std::vector<VehiclePoint> CollectEgoEdges(const Frame& frame,
   const bool has_ego = frame.ego_model().HasState();
   const auto& world_model = frame.world_model();
   if (has_ego && world_model.HasEgoRegionMap()) {
-    const auto& ego = frame.ego_model().PlanningFrameState();
+    const auto& ego = frame.ego_model().State();
     const auto& regions = world_model.QueryEgoRegionMap();
     AppendPolygonVertices(regions.tractor_polygon, ego, true, &vertices);
     AppendPolygonVertices(regions.trailer_polygon, ego, true, &vertices);

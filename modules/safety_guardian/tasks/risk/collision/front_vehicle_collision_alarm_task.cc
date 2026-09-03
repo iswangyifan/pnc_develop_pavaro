@@ -96,10 +96,8 @@ bool InCrossingArea(const WorldModelObstacle& obstacle) {
   if (obstacle.collision_info.has_collision) {
     const CollisionContactRegion region =
         obstacle.collision_info.contact_region;
-    if (region == CollisionContactRegion::LEFT ||
-        region == CollisionContactRegion::RIGHT) {
-      return true;
-    }
+    // LEFT/RIGHT body overlap is side squeeze / overtake, not a front crossing.
+    // Crossing uses the forward funnel polygons only.
     if (region == CollisionContactRegion::FRONT ||
         region == CollisionContactRegion::FRONT_LEFT ||
         region == CollisionContactRegion::FRONT_RIGHT ||
@@ -193,7 +191,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();

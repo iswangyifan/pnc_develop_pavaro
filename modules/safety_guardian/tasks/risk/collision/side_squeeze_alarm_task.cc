@@ -37,8 +37,10 @@ bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
   }
   const CollisionContactRegion region =
       obstacle.collision_info.contact_region;
+  // FRONT_LEFT is a frontal corner clip (front collision / cut-in), not a
+  // side squeeze. Crossing traffic that later touches the tractor nose must
+  // not be treated as squeezing from the left.
   return region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
          region == CollisionContactRegion::REAR_LEFT;
 }
 
@@ -49,7 +51,6 @@ bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
   const CollisionContactRegion region =
       obstacle.collision_info.contact_region;
   return region == CollisionContactRegion::RIGHT ||
-         region == CollisionContactRegion::FRONT_RIGHT ||
          region == CollisionContactRegion::REAR_RIGHT;
 }
 

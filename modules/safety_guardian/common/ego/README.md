@@ -4,7 +4,7 @@
 
 `EgoModel` 用来把一帧内与自车直接相关的数据组织到一起：
 
-- `state`：自车定位/运动状态，对应 `EgoState`。
+- `state`：自车定位/运动状态，对应 `EgoState`。`world_*` 来自 localization，给自车/前车历史轨迹；`loc_*` 是车体原点 `(0,0,heading 0)`，给几何、区域图、障碍物相对量。速度/加速度仍在 `state` / `chassis`。
 - `chassis`：底盘和执行器状态，对应 `ChassisState`。
 - `capability_limits`：当前帧自车能力边界，对应 `EgoCapabilityLimits`。
 - `dynamic_envelope`：自车未来占用、动态包络和 stop corridor。

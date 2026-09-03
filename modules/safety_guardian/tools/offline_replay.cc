@@ -638,9 +638,9 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   const auto& ego_model = processing_frame.ego_model();
   const auto& ego_state = ego_model.State();
   frame.ego.valid = ego_model.HasState();
-  frame.ego.x = ego_state.x;
-  frame.ego.y = ego_state.y;
-  frame.ego.heading = ego_state.heading;
+  frame.ego.x = ego_state.loc_x;
+  frame.ego.y = ego_state.loc_y;
+  frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
   geometry::Point2D ego_center;
   ego_center.x = frame.ego.x;

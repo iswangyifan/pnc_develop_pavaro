@@ -132,7 +132,7 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();

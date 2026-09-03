@@ -69,14 +69,14 @@ const char* TtcSkipReason(bool in_front_corridor, double gap_m,
 void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
                           const PredictionObstacleEnrichmentOptions& options,
                           const WorldModelObstacle& obstacle) {
-  const double dx = obstacle.x - ego.x;
-  const double dy = obstacle.y - ego.y;
-  const double cos_h = std::cos(ego.heading);
-  const double sin_h = std::sin(ego.heading);
+  const double dx = obstacle.x - ego.loc_x;
+  const double dy = obstacle.y - ego.loc_y;
+  const double cos_h = std::cos(ego.loc_heading);
+  const double sin_h = std::sin(ego.loc_heading);
   const double obs_ego_x = dx * cos_h + dy * sin_h;
   const double obs_ego_y = -dx * sin_h + dy * cos_h;
   const double heading_rel =
-      geometry::NormalizeAngle(obstacle.heading - ego.heading);
+      geometry::NormalizeAngle(obstacle.heading - ego.loc_heading);
   const double heading_diff_deg = std::fabs(heading_rel) / kDegToRad;
   const double half_extent = ObstacleLongitudinalHalfExtent(
       heading_rel, obstacle.length, obstacle.width);
@@ -228,7 +228,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   }
 
   if (frame->ego_model().HasState() && frame->ego_model().State().valid) {
-    const EgoState& ego = frame->ego_model().PlanningFrameState();
+    const EgoState& ego = frame->ego_model().State();
     const auto planning_path =
         frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
     const EgoRegionMap* region_map =
