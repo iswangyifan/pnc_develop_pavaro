@@ -1640,9 +1640,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   debug_summary->reason = summary.reason;
   const auto& ego_state = ego_model.State();
   frame.ego.valid = ego_model.HasState();
-  frame.ego.x = ego_state.x;
-  frame.ego.y = ego_state.y;
-  frame.ego.heading = ego_state.heading;
+  frame.ego.x = ego_state.loc_x;
+  frame.ego.y = ego_state.loc_y;
+  frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;

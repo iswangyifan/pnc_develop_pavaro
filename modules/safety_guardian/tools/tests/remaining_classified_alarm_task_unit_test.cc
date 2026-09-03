@@ -56,6 +56,8 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.vru_abnormal_behavior.opposite_heading_deg = 120.0;
   config.classified_risk.vru_abnormal_behavior.consecutive_frames = 3;
   config.classified_risk.potential_cut_in.enabled = true;
+  config.classified_risk.potential_cut_in.min_lat_closing_mps = 0.3;
+  config.classified_risk.potential_cut_in.same_direction_heading_deg = 60.0;
   config.classified_risk.potential_cut_in.consecutive_frames = 3;
   config.classified_risk.wrong_way_vehicle.enabled = true;
   config.classified_risk.wrong_way_vehicle.min_heading_diff_deg = 150.0;
@@ -70,9 +72,6 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
-  ego->state.heading = 0.0;
-  ego->planning_frame_state = ego->state;
-  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -144,6 +143,37 @@ void TestSideVruIgnoresVehicle() {
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru vehicle execute");
   ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
              "vehicle should not trigger side vru");
+}
+
+void TestSideVruIgnoresFreightLabeledAsPedestrian() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(63);
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_FREIGHT_HAULER;
+  obstacle.length = 6.73;
+  obstacle.width = 2.63;
+  obstacle.region.ego_right_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru freight execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+             "freight-hauler box labeled PEDESTRIAN should not be VRU");
+}
+
+void TestSideVruDoesNotFilterDebugObstacle() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(64);
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_PEDESTRIAN;
+  obstacle.length = 0.6;
+  obstacle.width = 0.6;
+  obstacle.is_debug_obstacle = 2;
+  obstacle.region.ego_right_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru debug2 execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+             "is_debug_obstacle=2 should still trigger classified warnings");
 }
 
 void TestRearFastApproachingByClosingSpeed() {
@@ -282,6 +312,7 @@ void TestPotentialCutInLatches() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(101);
   obstacle.region.left_front_cut_in_area = true;
+  obstacle.vel_y_rel = -0.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "cut-in execute 2");
@@ -384,13 +415,51 @@ void TestCutInUsesFrontLeftCollision() {
   PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(116);
+  obstacle.vel_y_rel = -0.5;
+  obstacle.sl_coordinate.SL_s = 12.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.5);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in collision execute");
   ExpectTrue(
       frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
-      "FRONT_LEFT body collision should trigger cut-in");
+      "nearby same-direction FRONT_LEFT closer should trigger cut-in");
+}
+
+void TestCutInIgnoresCrossingFrontLeft() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(118);
+  obstacle.heading = 2.32;
+  obstacle.vx = -4.84;
+  obstacle.vy = 5.05;
+  obstacle.vel_y_rel = 5.05;
+  obstacle.sl_coordinate.SL_s = 55.0;
+  obstacle.sl_coordinate.SL_l = -2.67;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 3.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing front-left execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      "crossing / anti-cut-in FRONT_LEFT overlap should not trigger cut-in");
+}
+
+void TestCutInIgnoresDepartingFrontLeft() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(119);
+  obstacle.vel_y_rel = 1.0;
+  obstacle.sl_coordinate.SL_s = 12.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "departing front-left execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      "same-direction vehicle moving away should not trigger cut-in");
 }
 
 void TestWrongWayUsesFrontCollision() {
@@ -415,6 +484,8 @@ void TestWrongWayUsesFrontCollision() {
 int main() {
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
+  deepway::safety_guardian::TestSideVruIgnoresFreightLabeledAsPedestrian();
+  deepway::safety_guardian::TestSideVruDoesNotFilterDebugObstacle();
   deepway::safety_guardian::TestRearFastApproachingByClosingSpeed();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearSlowFarIgnored();
@@ -432,6 +503,8 @@ int main() {
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();
   deepway::safety_guardian::TestSideVruUsesLeftCollision();
   deepway::safety_guardian::TestCutInUsesFrontLeftCollision();
+  deepway::safety_guardian::TestCutInIgnoresCrossingFrontLeft();
+  deepway::safety_guardian::TestCutInIgnoresDepartingFrontLeft();
   deepway::safety_guardian::TestWrongWayUsesFrontCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

@@ -176,8 +176,6 @@ void SetEgoStateSpeed(Frame *frame, double speed_mps) {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.speed_mps = speed_mps;
-  ego->planning_frame_state = ego->state;
-  ego->has_planning_frame_state = true;
 }
 
 void ProcessObstacleInputs(Frame *frame, const SafetyGuardianConfig &config) {
@@ -511,9 +509,6 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
   auto *ego_model = debug_source.mutable_ego_model();
   ego_model->has_state = true;
   ego_model->state.valid = true;
-  ego_model->state.x = 0.0;
-  ego_model->state.y = 0.0;
-  ego_model->state.heading = 0.0;
   GuardianOutput debug_output;
   const auto debug_frame =
       BuildSafetyGuardianDebugFrame(1, debug_source, config, debug_output);

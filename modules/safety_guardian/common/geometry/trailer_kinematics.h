@@ -71,7 +71,7 @@ inline bool ResolveInitialTrailerHeading(const EgoModel& ego_model,
   if (ego_model.HasTrailerHeading()) {
     if (ego_model.HasState() && IsFinite(tractor_heading)) {
     *trailer_heading = NormalizeAngle(
-          ego_model.TrailerHeading() - ego_model.State().heading + tractor_heading);
+          ego_model.TrailerHeading() - ego_model.State().loc_heading + tractor_heading);
     return true;
     }
     *trailer_heading = NormalizeAngle(ego_model.TrailerHeading());

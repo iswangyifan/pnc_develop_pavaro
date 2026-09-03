@@ -1176,6 +1176,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.potential_cut_in.enabled") {
     return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
   }
+  if (key == "classified_risk.potential_cut_in.min_lat_closing_mps") {
+    return ApplyDouble(key, value, &cut_in.min_lat_closing_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.potential_cut_in.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &cut_in.same_direction_heading_deg, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.potential_cut_in.consecutive_frames") {
     return ApplySize(key, value, &cut_in.consecutive_frames, line_num,
                      error_message);

@@ -164,8 +164,8 @@ void AppendEmLanesToWorldModel(const pnc::EmLanes& em_lanes,
 bool IsFinite(double value) { return std::isfinite(value); }
 
 bool IsFiniteEgoState(const EgoState& ego_state) {
-  return IsFinite(ego_state.x) && IsFinite(ego_state.y) &&
-         IsFinite(ego_state.z) && IsFinite(ego_state.heading) &&
+  return IsFinite(ego_state.world_x) && IsFinite(ego_state.world_y) &&
+         IsFinite(ego_state.world_z) && IsFinite(ego_state.world_heading) &&
          IsFinite(ego_state.speed_mps) &&
          IsFinite(ego_state.lateral_speed_mps) &&
          IsFinite(ego_state.acceleration_mps2) &&
@@ -386,11 +386,11 @@ void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
       injector_->internal()->config().world_model.history_min_point_spacing_m;
 
   ego_history_tracker_.set_id(0);
-  ego_history_tracker_.Update(frame->timestamp_sec(), ego.x, ego.y,
-                              ego.heading, speed_mps, accel_mps2, ego.x,
-                              ego.y, ego.heading, retain_length_m, speed_mps,
-                              /*judge_first_segment_in_ref_frame=*/false,
-                              min_point_spacing_m);
+  ego_history_tracker_.Update(
+      frame->timestamp_sec(), ego.world_x, ego.world_y, ego.world_heading,
+      speed_mps, accel_mps2, ego.world_x, ego.world_y, ego.world_heading,
+      retain_length_m, speed_mps,
+      /*judge_first_segment_in_ref_frame=*/false, min_point_spacing_m);
   ego_history_tracker_.FillTrajectory(&world_model->ego_history_path);
   world_model->has_ego_history_path = world_model->ego_history_path.HasPath();
 }
@@ -437,12 +437,13 @@ void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
   double vehicle_x = 0.0;
   double vehicle_y = 0.0;
   if (!ResolveLeadLocalPoseLikePlanning(input.lead_vehicles_snapshot, *lead,
-                                        ego.x, ego.y, ego.heading, &local_x,
-                                        &local_y, &local_theta, &vehicle_x,
+                                        ego.world_x, ego.world_y,
+                                        ego.world_heading, &local_x, &local_y,
+                                        &local_theta, &vehicle_x,
                                         &vehicle_y) ||
       !IsLeadVehicleLegalLikePlanning(local_x, local_y, local_theta, vehicle_x,
-                                      vehicle_y, ego.x, ego.y, ego.heading,
-                                      ego_speed)) {
+                                      vehicle_y, ego.world_x, ego.world_y,
+                                      ego.world_heading, ego_speed)) {
     // Match planning set_history_trajectory: illegal lead clears history.
     lead_history_tracker_.Clear();
     world_model->has_lead_history_path = false;
@@ -459,8 +460,9 @@ void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
   // Planning LeadVehicle::set_history_trajectory has no min-spacing filter.
   lead_history_tracker_.Update(
       frame->timestamp_sec(), local_x, local_y, local_theta, lead_speed,
-      lead_acc, ego.x, ego.y, ego.heading, config.history_retain_length_m,
-      ego_speed, /*judge_first_segment_in_ref_frame=*/true,
+      lead_acc, ego.world_x, ego.world_y, ego.world_heading,
+      config.history_retain_length_m, ego_speed,
+      /*judge_first_segment_in_ref_frame=*/true,
       /*min_point_spacing_m=*/0.0);
   lead_history_tracker_.FillTrajectory(&world_model->lead_history_path);
   world_model->has_lead_history_path = world_model->lead_history_path.HasPath();
@@ -485,10 +487,14 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   if (localization_fresh) {
     const auto& localization = input_snapshot.localization_snapshot;
     auto* ego_state = &ego_model->state;
-    ego_state->x = localization.position().x();
-    ego_state->y = localization.position().y();
-    ego_state->z = localization.position().z();
-    ego_state->heading = localization.eular_angles().x();
+    ego_state->world_x = localization.position().x();
+    ego_state->world_y = localization.position().y();
+    ego_state->world_z = localization.position().z();
+    ego_state->world_heading = localization.eular_angles().x();
+    ego_state->loc_x = 0.0;
+    ego_state->loc_y = 0.0;
+    ego_state->loc_z = 0.0;
+    ego_state->loc_heading = 0.0;
     ego_state->speed_mps = localization.linear_velocity().x();
     ego_state->lateral_speed_mps = localization.linear_velocity().y();
     ego_state->acceleration_mps2 = localization.linear_acceleration().x();
@@ -546,8 +552,8 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     ego_model->has_chassis = chassis_state->valid;
   }
 
-  // TrailerDetection.angle is body-frame articulation (perception_em_msgs), not
-  // world UTM heading. World trailer heading = ego heading + articulation.
+  // TrailerDetection.angle is body-frame articulation (perception_em_msgs).
+  // Trailer heading in loc frame = loc_heading + articulation.
   ego_model->has_trailer_heading = false;
   ego_model->has_trailer_articulation = false;
   ego_model->trailer_heading = 0.0;
@@ -564,19 +570,20 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       ego_model->trailer_articulation_rad = articulation;
       ego_model->has_trailer_articulation = true;
       if (ego_model->HasState() &&
-               geometry::IsFinite(ego_model->State().heading)) {
+               geometry::IsFinite(ego_model->State().loc_heading)) {
       ego_model->trailer_heading =
-            geometry::NormalizeAngle(ego_model->State().heading + articulation);
+            geometry::NormalizeAngle(ego_model->State().loc_heading +
+                                     articulation);
       ego_model->has_trailer_heading = true;
     } else {
         ego_model->trailer_heading = articulation;
       ego_model->has_trailer_heading = true;
       }
     } else if (ego_model->HasState() &&
-               geometry::IsFinite(ego_model->State().heading)) {
+               geometry::IsFinite(ego_model->State().loc_heading)) {
       // Detection missing: TruckStateProvider go-straight fallback.
       ego_model->trailer_heading =
-          geometry::NormalizeAngle(ego_model->State().heading);
+          geometry::NormalizeAngle(ego_model->State().loc_heading);
       ego_model->has_trailer_heading = true;
     }
   }

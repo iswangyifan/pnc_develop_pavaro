@@ -338,6 +338,8 @@ struct VruAbnormalBehaviorAlarmConfig {
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
+  double min_lat_closing_mps = 0.3;
+  double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
 };
 

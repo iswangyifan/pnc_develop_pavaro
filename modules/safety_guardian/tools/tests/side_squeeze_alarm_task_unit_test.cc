@@ -131,6 +131,22 @@ void TestLeftCollisionWithoutHighRisk() {
              "LEFT body collision raises reserved_2 only");
 }
 
+void TestFrontLeftCollisionIsNotSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 45;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
+  obstacle.collision_info.ttc_sec = 3.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "front-left squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "FRONT_LEFT is frontal contact, not side squeeze");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -140,6 +156,7 @@ int main() {
   deepway::safety_guardian::TestRightHighRiskLatches();
   deepway::safety_guardian::TestWideSideAreaIgnored();
   deepway::safety_guardian::TestLeftCollisionWithoutHighRisk();
+  deepway::safety_guardian::TestFrontLeftCollisionIsNotSqueeze();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
