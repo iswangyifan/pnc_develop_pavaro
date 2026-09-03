@@ -99,6 +99,9 @@ struct EgoPredictedTrajectoryConfig {
   double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
+  // Low-pass filter for the measured yaw rate used by vehicle-motion
+  // prediction.
+  double yaw_rate_filter_time_constant_sec = 0.5;
   // Ignore small filtered accelerations when integrating sample path_s.
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;

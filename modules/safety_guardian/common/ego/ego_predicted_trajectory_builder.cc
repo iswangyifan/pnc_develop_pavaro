@@ -447,6 +447,48 @@ EgoLongitudinalMotionEstimate EgoLongitudinalMotionEstimator::Update(
   return estimate;
 }
 
+void EgoYawRateEstimator::Reset() {
+  initialized_ = false;
+  last_timestamp_sec_ = 0.0;
+  filtered_yaw_rate_radps_ = 0.0;
+}
+
+double EgoYawRateEstimator::Update(
+    double timestamp_sec, double raw_yaw_rate_radps,
+    const EgoPredictedTrajectoryConfig& config) {
+  if (!geom::IsFinite(timestamp_sec) || timestamp_sec <= 0.0 ||
+      !geom::IsFinite(raw_yaw_rate_radps)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+
+  if (!initialized_) {
+    initialized_ = true;
+    last_timestamp_sec_ = timestamp_sec;
+    filtered_yaw_rate_radps_ = raw_yaw_rate_radps;
+    return filtered_yaw_rate_radps_;
+  }
+
+  const double delta_time_sec = timestamp_sec - last_timestamp_sec_;
+  const double max_gap_sec =
+      std::max(geom::kEpsilon, config.max_filter_gap_sec);
+  if (delta_time_sec < -geom::kEpsilon || delta_time_sec > max_gap_sec) {
+    Reset();
+    initialized_ = true;
+    last_timestamp_sec_ = timestamp_sec;
+    filtered_yaw_rate_radps_ = raw_yaw_rate_radps;
+    return filtered_yaw_rate_radps_;
+  }
+
+  if (delta_time_sec > geom::kEpsilon) {
+    const double alpha = EmaAlpha(
+        delta_time_sec, config.yaw_rate_filter_time_constant_sec);
+    filtered_yaw_rate_radps_ +=
+        alpha * (raw_yaw_rate_radps - filtered_yaw_rate_radps_);
+    last_timestamp_sec_ = timestamp_sec;
+  }
+  return filtered_yaw_rate_radps_;
+}
+
 void BuildEgoPredictedTrajectory(
     const EgoModel& ego_model,
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
@@ -577,6 +619,216 @@ void BuildEgoPredictedTrajectory(
     append_sample(time_sec);
   }
   append_sample(horizon);
+  FillSampleCoarseEnvelopes(predicted_trajectory->coarse_window_sec,
+                            predicted_trajectory->horizon_sec,
+                            &predicted_trajectory->trajectory_samples);
+  FillHorizonBounds(predicted_trajectory->trajectory_samples,
+                    &predicted_trajectory->horizon_tractor_bounds,
+                    &predicted_trajectory->horizon_trailer_bounds);
+  predicted_trajectory->trajectory_valid =
+      !predicted_trajectory->trajectory_samples.empty();
+}
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    EgoPredictedTrajectory* predicted_trajectory) {
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego_model, motion, trajectory_config, tractor_shape_config,
+      trailer_config, wheel_base_m, steering_ratio,
+      std::numeric_limits<double>::quiet_NaN(), predicted_trajectory);
+}
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    EgoPredictedTrajectory* predicted_trajectory) {
+  if (predicted_trajectory == nullptr) {
+    return;
+  }
+  predicted_trajectory->Clear();
+  predicted_trajectory->source = EgoPredictedTrajectorySource::SAFETY_GUARDIAN;
+
+  const EgoState& ego = ego_model.State();
+  if (!ego_model.HasState() || !geom::IsFinite(ego.loc_x) ||
+      !geom::IsFinite(ego.loc_y) || !geom::IsFinite(ego.loc_heading)) {
+    return;
+  }
+
+  const double sample_dt = trajectory_config.sample_dt_sec > geom::kEpsilon
+                               ? trajectory_config.sample_dt_sec
+                               : 0.2;
+  const double horizon = std::max(0.0, trajectory_config.max_horizon_sec);
+  const double speed_mps =
+      std::max(0.0, geom::IsFinite(motion.speed_mps)
+                        ? motion.speed_mps
+                        : ego.speed_mps);
+  const double acceleration_mps2 =
+      EffectivePredictionAcceleration(
+          geom::IsFinite(motion.acceleration_mps2)
+              ? motion.acceleration_mps2
+              : 0.0,
+          trajectory_config.acceleration_deadband_mps2);
+
+  double yaw_rate = std::numeric_limits<double>::quiet_NaN();
+  if (geom::IsFinite(filtered_yaw_rate_radps)) {
+    yaw_rate = filtered_yaw_rate_radps;
+  } else if (geom::IsFinite(ego.yaw_rate)) {
+    yaw_rate = ego.yaw_rate;
+  } else if (ego_model.HasChassis() &&
+             geom::IsFinite(ego_model.Chassis().steer_angle_rad) &&
+             wheel_base_m > geom::kEpsilon && steering_ratio > geom::kEpsilon) {
+    const double front_wheel_angle =
+        ego_model.Chassis().steer_angle_rad / steering_ratio;
+    yaw_rate = speed_mps * std::tan(front_wheel_angle) / wheel_base_m;
+  }
+  if (!geom::IsFinite(yaw_rate)) {
+    yaw_rate = 0.0;
+  }
+
+  predicted_trajectory->sample_dt_sec = sample_dt;
+  predicted_trajectory->horizon_sec = horizon;
+  predicted_trajectory->coarse_window_sec =
+      trajectory_config.coarse_window_sec > geom::kEpsilon
+          ? trajectory_config.coarse_window_sec
+          : 1.0;
+
+  const double tractor_front =
+      std::max(0.0, tractor_shape_config.ego_front_offset_m);
+  const double tractor_rear =
+      std::max(0.0, tractor_shape_config.ego_rear_offset_m);
+  const double tractor_half =
+      std::max(0.0, tractor_shape_config.ego_half_width_m);
+  const bool trailer_enabled = ego_model.HasChassis() &&
+                               ego_model.Chassis().trailer_jointed &&
+                               trailer_config.enabled;
+  double trailer_heading = ego.loc_heading;
+  if (trailer_enabled) {
+    double resolved_heading = 0.0;
+    if (geom::ResolveInitialTrailerHeading(ego_model, ego.loc_heading,
+                                           &resolved_heading)) {
+      trailer_heading = resolved_heading;
+    }
+  }
+
+  const double rear_axle_to_hitch =
+      std::max(0.0, trailer_config.tractor_rear_axle_to_hitch_m);
+  const double hitch_to_axle =
+      trailer_config.hitch_to_trailer_axle_m > geom::kEpsilon
+          ? trailer_config.hitch_to_trailer_axle_m
+          : 9.0;
+  const double trailer_front =
+      std::max(0.0, trailer_config.trailer_front_offset_m);
+  const double trailer_rear =
+      std::max(0.0, trailer_config.trailer_rear_offset_m);
+  const double trailer_half =
+      std::max(0.0, trailer_config.trailer_half_width_m);
+
+  geom::Point2D position{ego.loc_x, ego.loc_y};
+  double heading = ego.loc_heading;
+  double path_s = 0.0;
+  double last_time_sec = 0.0;
+  geom::Point2D previous_hitch;
+  bool has_previous_hitch = false;
+
+  auto append_sample = [&](double time_sec) {
+    const double bounded_time = std::max(0.0, time_sec);
+    const double speed_at_time = SpeedAtTime(
+        speed_mps, acceleration_mps2, bounded_time);
+    const double integration_dt = std::max(0.0, bounded_time - last_time_sec);
+    if (integration_dt > 0.0) {
+      const double speed_at_last_time = SpeedAtTime(
+          speed_mps, acceleration_mps2, last_time_sec);
+      const double distance = std::max(
+          0.0, 0.5 * (speed_at_last_time + speed_at_time) * integration_dt);
+      const double heading_delta =
+          distance > geom::kEpsilon ? yaw_rate * integration_dt : 0.0;
+      if (std::fabs(heading_delta) > geom::kEpsilon) {
+        const double next_heading = heading + heading_delta;
+        const double radius = distance / heading_delta;
+        position.x +=
+            radius * (std::sin(next_heading) - std::sin(heading));
+        position.y +=
+            radius * (std::cos(heading) - std::cos(next_heading));
+        heading = geom::NormalizeAngle(next_heading);
+      } else {
+        position.x += distance * std::cos(heading);
+        position.y += distance * std::sin(heading);
+      }
+      path_s += distance;
+    }
+    last_time_sec = bounded_time;
+
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = bounded_time;
+    sample.path_s = path_s;
+    sample.x = position.x;
+    sample.y = position.y;
+    sample.theta = heading;
+    sample.kappa = speed_at_time > geom::kEpsilon
+                       ? yaw_rate / speed_at_time
+                       : 0.0;
+    sample.v = speed_at_time;
+    sample.a = speed_at_time > geom::kEpsilon ? acceleration_mps2 : 0.0;
+    sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
+        {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
+        tractor_half);
+
+    if (trailer_enabled) {
+      const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
+          sample.x, sample.y, sample.theta, rear_axle_to_hitch);
+      if (has_previous_hitch) {
+        geom::IntegrateTrailerHeading(previous_hitch, hitch, hitch_to_axle,
+                                      &trailer_heading);
+      }
+      sample.trailer_valid = true;
+      sample.trailer_heading = trailer_heading;
+      sample.trailer_axle_x =
+          hitch.x - hitch_to_axle * std::cos(trailer_heading);
+      sample.trailer_axle_y =
+          hitch.y - hitch_to_axle * std::sin(trailer_heading);
+      sample.trailer_polygon = geom::BuildVehicleBoxFromReference(
+          {sample.trailer_axle_x, sample.trailer_axle_y}, trailer_heading,
+          trailer_front, trailer_rear, trailer_half);
+      previous_hitch = hitch;
+      has_previous_hitch = true;
+    }
+    predicted_trajectory->trajectory_samples.emplace_back(std::move(sample));
+  };
+
+  // The first sample is the current state. Subsequent samples use the
+  // measured yaw rate (or steering-derived fallback) for path integration.
+  append_sample(0.0);
+  for (double time_sec = sample_dt;
+       time_sec < horizon - geom::kEpsilon; time_sec += sample_dt) {
+    append_sample(time_sec);
+  }
+  if (horizon > geom::kEpsilon) {
+    append_sample(horizon);
+  }
+
+  for (const auto& sample : predicted_trajectory->trajectory_samples) {
+    EgoPredictedPathPoint path_point;
+    path_point.x = sample.x;
+    path_point.y = sample.y;
+    path_point.theta = sample.theta;
+    path_point.kappa = sample.kappa;
+    path_point.s = sample.path_s;
+    predicted_trajectory->path_points.emplace_back(path_point);
+  }
+  predicted_trajectory->path_valid =
+      !predicted_trajectory->path_points.empty();
   FillSampleCoarseEnvelopes(predicted_trajectory->coarse_window_sec,
                             predicted_trajectory->horizon_sec,
                             &predicted_trajectory->trajectory_samples);
