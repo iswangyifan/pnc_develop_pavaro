@@ -466,7 +466,7 @@ void FillObstacleType(AgentType type, perception_em_msgs::msg::EmObstacle* obs) 
       break;
     case AgentType::TRUCK:
       obs->set_type(EmObstacle::VEHICLE);
-      obs->set_sub_type(EmObstacle::ST_TRUCK);
+      obs->set_sub_type(EmObstacle::ST_FREIGHT_HAULER);
       break;
     case AgentType::PEDESTRIAN:
       obs->set_type(EmObstacle::PEDESTRIAN);
@@ -474,11 +474,11 @@ void FillObstacleType(AgentType type, perception_em_msgs::msg::EmObstacle* obs) 
       break;
     case AgentType::BICYCLE:
       obs->set_type(EmObstacle::BICYCLE);
-      obs->set_sub_type(EmObstacle::ST_CYCLIST);
+      obs->set_sub_type(EmObstacle::ST_MOTORCYCLE);
       break;
     case AgentType::STATIC:
       obs->set_type(EmObstacle::UNKNOWN_UNMOVABLE);
-      obs->set_sub_type(EmObstacle::ST_UNKNOWN_UNMOVABLE);
+      obs->set_sub_type(EmObstacle::ST_UNKNOWN);
       break;
     default:
       obs->set_type(EmObstacle::UNKNOWN);

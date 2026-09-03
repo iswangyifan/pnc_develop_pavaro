@@ -243,11 +243,14 @@ bool IsVehicleLikeBorrowSideObstacle(const Obstacle& obstacle) {
 
   switch (perception_obstacle.sub_type()) {
     case pnc::PerceptionObstacle::ST_CAR:
-    case pnc::PerceptionObstacle::ST_VAN:
-    case pnc::PerceptionObstacle::ST_TRUCK:
+    case pnc::PerceptionObstacle::ST_LIGHT_TRUCK:
+    case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+    case pnc::PerceptionObstacle::ST_TRAILER:
+    case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+    case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
     case pnc::PerceptionObstacle::ST_BUS:
-    case pnc::PerceptionObstacle::ST_VAN_MICRO:
-    case pnc::PerceptionObstacle::ST_VAN_MEDIUM:
+    case pnc::PerceptionObstacle::ST_FIRE_ENGINE:
+    case pnc::PerceptionObstacle::ST_NONSTANDARD_VEHICLE:
       return true;
     default:
       return false;
@@ -620,7 +623,7 @@ double PathBoundDecider::CalculateStaticObstacleLatBufferByDynamicLUT(
     const Obstacle& obstacle, const double default_buffer) const {
   if (obstacle.is_occ() ||
       obstacle.perception_obstacle().sub_type() ==
-          pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN ||
+          pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
       obstacle.id() == lane_change_target_obstacle_id_ ||
       internal_->planning_status().scenario_status().scenario_type() ==
           pnc::ScenarioType::PLATOON_TOLL_GATE ||
@@ -4479,7 +4482,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
     double obstacle_lat_buffer = FLAGS_obstacle_lat_buffer;
     obstacle_lat_buffer = CalculateStaticObstacleLatBufferByDynamicLUT(
         *obstacle, obstacle_lat_buffer);
-    if (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN) {
+    if (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE) {
       obstacle_lat_buffer = FLAGS_obstacle_lat_buffer / 2.0;
     }
 
@@ -4508,7 +4511,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
 
     if (!obstacle->is_occ() &&
         obstacle->perception_obstacle().sub_type() !=
-            pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN &&
+            pnc::PerceptionObstacle::ST_TRAFFIC_CONE &&
         obstacle->id() != lane_change_target_obstacle_id_) {
       obstacle_lat_buffer =
           NarrowCorridorStaticObstacleBuffer(*obstacle, obstacle_lat_buffer);
@@ -5386,7 +5389,7 @@ void PathBoundDecider::CalNudegeBuffer() {
   if (nudge_obstacle_ptr == nullptr) {
     return;
   }
-  if (nudge_obstacle_ptr->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN) {
+  if (nudge_obstacle_ptr->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE) {
     nudge_obstacle_l_buffer_additional_ = 
         task_config_.nudge_obstacle_l_buffer_additional() / 2.0; 
   }

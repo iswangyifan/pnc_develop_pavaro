@@ -1128,40 +1128,26 @@ AES_TargetType EaesController::MapTargetType( deepway::pnc::PerceptionObstacle_T
   using deepway::pnc::PerceptionObstacle;
   switch (sub_type) {
     case PerceptionObstacle::ST_CAR:
-    case PerceptionObstacle::ST_VAN:
-    case PerceptionObstacle::ST_TRUCK:
+    case PerceptionObstacle::ST_LIGHT_TRUCK:
+    case PerceptionObstacle::ST_TOW_TRUCK:
+    case PerceptionObstacle::ST_TRAILER:
+    case PerceptionObstacle::ST_FREIGHT_HAULER:
+    case PerceptionObstacle::ST_ENGINEERING_TRUCK:
     case PerceptionObstacle::ST_BUS:
-    case PerceptionObstacle::ST_VAN_MICRO:
-    case PerceptionObstacle::ST_VAN_MEDIUM:
+    case PerceptionObstacle::ST_FIRE_ENGINE:
+    case PerceptionObstacle::ST_NONSTANDARD_VEHICLE:
       return AES_TargetType::kCar;
-    case PerceptionObstacle::ST_MOTORCYCLIST:
+    case PerceptionObstacle::ST_MOTORCYCLE:
       return AES_TargetType::kMotorcycle;
-    case PerceptionObstacle::ST_TRICYCLIST:
+    case PerceptionObstacle::ST_TRICYCLE:
       return AES_TargetType::kTricycle;
-    case PerceptionObstacle::ST_CYCLIST:
-      return AES_TargetType::kBicycle;
     case PerceptionObstacle::ST_PEDESTRIAN:
+    case PerceptionObstacle::ST_CART:
       return AES_TargetType::kPedestrian;
-    case PerceptionObstacle::ST_CAT:
-    case PerceptionObstacle::ST_DOG:
+    case PerceptionObstacle::ST_LARGE_ANIMAL:
+    case PerceptionObstacle::ST_SMALL_ANIMAL:
       return AES_TargetType::kAnimal;
-    case PerceptionObstacle::ST_TRAFFICCONE:
-    case PerceptionObstacle::ST_TRAFFICCONE_DOWN:
-    case PerceptionObstacle::ST_SAFETY_TRIANGLE:
-    case PerceptionObstacle::ST_SECURITY_ARM_BARRIER:
-    case PerceptionObstacle::ST_BARRIER_CONE:
-    case PerceptionObstacle::ST_BARRIER_DELINEATOR:
-    case PerceptionObstacle::ST_BARRIER_WATER:
-    case PerceptionObstacle::ST_BARRIER_BUCKET:
-    case PerceptionObstacle::ST_BARRIER_CEMENT:
-    case PerceptionObstacle::ST_BARRIER_STONE:
-    case PerceptionObstacle::ST_BARRIER_NO_PARKING_SIGN:
-    case PerceptionObstacle::ST_BARRIER_TEMPORARY_SIGN:
-    case PerceptionObstacle::ST_BARRIER_TRIANGLE:
-    case PerceptionObstacle::ST_BARRIER_WHEEL_STOPPER:
-    case PerceptionObstacle::ST_BARRIER_PARKING_LOCK:
-    case PerceptionObstacle::ST_FENCE:
-    case PerceptionObstacle::ST_VEGETATION:
+    // 静态障碍/标牌/occ 子类型不单独分类，交给下面的大类判断
     default:
       break;
   }
@@ -1172,9 +1158,8 @@ AES_TargetType EaesController::MapTargetType( deepway::pnc::PerceptionObstacle_T
       return AES_TargetType::kPedestrian;
     case PerceptionObstacle::BICYCLE:
       return AES_TargetType::kBicycle;
-    case PerceptionObstacle::UNKNOWN_MOVABLE:
-    case PerceptionObstacle::UNKNOWN:
-    case PerceptionObstacle::UNKNOWN_UNMOVABLE:
+    case PerceptionObstacle::ANIMAL:
+      return AES_TargetType::kAnimal;
     default:
       return AES_TargetType::kUnknown;
   }

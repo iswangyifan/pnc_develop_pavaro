@@ -530,19 +530,55 @@ class DebugTool : public apollo::os::computing::Component<> {
 inline std::string ToObsTypeString(int val) {
   switch (val) {
     case 0:
-      return "UNKNOW";
+      return "UNKNOWN";
     case 1:
-      return "UNKNOWN_MOVABLE";
-    case 2:
-      return "UNKNOWN_UNMOVABLE";
-    case 3:
-      return "PEDESTRIAN";
-    case 4:
-      return "BICYCLE";
-    case 5:
       return "VEHICLE";
+    case 2:
+      return "BICYCLE";
+    case 3:
+      return "BARRIER";
+    case 4:
+      return "SIGN";
+    case 5:
+      return "PEDESTRIAN";
+    case 6:
+      return "ANIMAL";
+    case 7:
+      return "GROUND";
+    case 8:
+      return "CURB";
+    case 9:
+      return "VEGETATION";
+    case 10:
+      return "TERRAIN";
+    case 11:
+      return "GATE";
+    case 12:
+      return "GENERAL_STATIC_OBSTACLE";
+    case 13:
+      return "BUILDING";
+    case 14:
+      return "POTHOLE";
+    case 15:
+      return "SPEED_BUMP";
+    case 16:
+      return "POLE";
+    case 17:
+      return "UNKNOWN_MOVABLE";
+    case 18:
+      return "UNKNOWN_UNMOVABLE";
+    case 19:
+      return "RESERVE1";
+    case 20:
+      return "RESERVE2";
+    case 21:
+      return "RESERVE3";
+    case 22:
+      return "RESERVE4";
+    case 23:
+      return "MAX_OBJECT_TYPE";
     default:
-      return "UNKNOW";
+      return "UNKNOWN";
   }
 };
 
@@ -551,67 +587,95 @@ inline std::string ToObsSubTypeString(int val) {
     case 0:
       return "ST_UNKNOWN";
     case 1:
-      return "UNKNOWN_MOVABLE";
-    case 2:
-      return "UNKNOWN_UNMOVABLE";
-    case 3:
       return "ST_CAR";
+    case 2:
+      return "ST_LIGHT_TRUCK";
+    case 3:
+      return "ST_TOW_TRUCK";
     case 4:
-      return "ST_VAN";
+      return "ST_TRAILER";
     case 5:
-      return "ST_TRUCK";
+      return "ST_FREIGHT_HAULER";
     case 6:
-      return "ST_BUS";
+      return "ST_ENGINEERING_TRUCK";
     case 7:
-      return "ST_CYCLIST";
+      return "ST_BUS";
     case 8:
-      return "ST_MOTORCYCLIST";
+      return "ST_FIRE_ENGINE";
     case 9:
-      return "ST_TRICYCLIST";
+      return "ST_MOTORCYCLE";
     case 10:
-      return "ST_PEDESTRIAN";
+      return "ST_TRICYCLE";
     case 11:
-      return "ST_TRAFFICCONE";
+      return "ST_TRAFFIC_CONE";
     case 12:
-      return "ST_CAT";
+      return "ST_WATER_BARRIER";
     case 13:
-      return "ST_DOG";
+      return "ST_CRASH_BARREL";
     case 14:
-      return "ST_TRAFFICCONE_DOWN";
+      return "ST_STONE_BOLLARD";
     case 15:
-      return "ST_SAFETY_TRIANGLE";
+      return "ST_LANE_DIVIDER_POST";
     case 16:
-      return "ST_SECURITY_ARM_BARRIER";
+      return "ST_OTHER_CONE";
     case 17:
-      return "ST_VEGETATION";
+      return "ST_SIGN";
     case 18:
-      return "ST_FENCE";
+      return "ST_WARNING_TRIANGLE";
     case 19:
-      return "ST_BARRIER_CONE";
+      return "ST_PEDESTRIAN";
     case 20:
-      return "ST_BARRIER_DELINEATOR";
+      return "ST_CART";
     case 21:
-      return "ST_BARRIER_WATER";
+      return "ST_LARGE_ANIMAL";
     case 22:
-      return "ST_BARRIER_BUCKET";
+      return "ST_SMALL_ANIMAL";
     case 23:
-      return "ST_BARRIER_CEMENT";
+      return "ST_NONSTANDARD_VEHICLE";
     case 24:
-      return "ST_BARRIER_STONE";
+      return "ST_GROUND";
     case 25:
-      return "ST_BARRIER_NO_PARKING_SIGN";
+      return "ST_CURB";
     case 26:
-      return "ST_BARRIER_TEMPORARY_SIGN";
+      return "ST_VEGETATION";
     case 27:
-      return "ST_BARRIER_TRIANGLE";
+      return "ST_TERRAIN";
     case 28:
-      return "ST_BARRIER_WHEEL_STOPPER";
+      return "ST_BARRIER";
     case 29:
-      return "ST_BARRIER_PARKING_LOCK";
+      return "ST_GATE";
     case 30:
-      return "ST_VAN_MICRO";
+      return "ST_GENERAL_STATIC_OBSTACLE";
     case 31:
-      return "ST_VAN_MEDIUM";
+      return "ST_BUILDING";
+    case 32:
+      return "ST_POTHOLE";
+    case 33:
+      return "ST_SPEED_BUMP";
+    case 34:
+      return "ST_POLE";
+    case 35:
+      return "ST_RESERVE1";
+    case 36:
+      return "ST_RESERVE2";
+    case 37:
+      return "ST_RESERVE3";
+    case 38:
+      return "ST_RESERVE4";
+    case 39:
+      return "ST_RESERVE5";
+    case 40:
+      return "ST_RESERVE6";
+    case 41:
+      return "ST_RESERVE7";
+    case 42:
+      return "ST_RESERVE8";
+    case 43:
+      return "ST_RESERVE9";
+    case 44:
+      return "ST_RESERVE10";
+    case 45:
+      return "ST_MAX_OBJECT_TYPE";
     default:
       return "ST_UNKNOWN";
   }
