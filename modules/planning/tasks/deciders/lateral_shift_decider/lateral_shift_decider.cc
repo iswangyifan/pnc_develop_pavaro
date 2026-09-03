@@ -422,9 +422,9 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
       ADEBUG << "Fake vehicle obstacle at the back, skip it. obstacle id: "
              << obstacle->id();
       continue;
-    } else if (obj_sl_boundary.end_s() < adc_frenet_start_s_) {
-      ADEBUG << "Back obstacle id:" << obstacle->id();
-      continue;
+    // } else if (obj_sl_boundary.end_s() < adc_frenet_start_s_) {
+    //   ADEBUG << "Back obstacle id:" << obstacle->id();
+    //   continue;
     } else if (obj_sl_boundary.end_s() > adc_frenet_start_s_ &&
                obj_sl_boundary.start_s() < adc_frenet_end_s_ &&
                obstacle->speed() > adc_speed_ + 20.0 / 3.6) {
@@ -734,7 +734,6 @@ bool LateralShiftDecider::IsNeedPayAttention(
         return true;
       }
     }
-
     ADEBUG << "Obstalce is out of attention range: " << attention_distance 
            << " m, with same direction.";
   } else if (!is_same_direction && obj_sl_boundary.start_s() > adc_frenet_s_) {
@@ -1222,7 +1221,7 @@ bool LateralShiftDecider::IsParralVehiles(
         // double obstacle_left_edge = obstacle->sl_boundary().end_l();
         // if (ego_right_edge - obstacle_left_edge < 1.75) {
         if (target_sl_boundary.start_l() - obstacle->sl_boundary().end_l() < 3.75 + 1.0) {
-          ADEBUG << "parral vehile in shife direction, obstacle id : " << obstacle->id();
+          ADEBUG << "parral vehile in shift direction, obstacle id : " << obstacle->id();
           if (obstacle->is_occ() && obstacle->sl_boundary().end_l() < -3.75 / 2.0 - 0.1) {
             // do nothing
           } else {
@@ -1236,7 +1235,7 @@ bool LateralShiftDecider::IsParralVehiles(
         // double obstacle_right_edge = obstacle->sl_boundary().start_l();
         // if (obstacle_right_edge - ego_left_edge < 1.75) {
         if (obstacle->sl_boundary().start_l() - target_sl_boundary.end_l() < 3.75 + 1.0) {
-          ADEBUG << "parral vehile in shife direction, obstacle id : " << obstacle->id();
+          ADEBUG << "parral vehile in shift direction, obstacle id : " << obstacle->id();
           if (obstacle->is_occ() && obstacle->sl_boundary().start_l() > 3.75 / 2.0 + 0.1) {
             // do nothing
           } else {
@@ -1469,13 +1468,11 @@ void LateralShiftDecider::ShiftArbitration(
     
     // New check: If currently shifting right but a new target obstacle appears on the right, reduce the cancel wait time
     int cancel_threshold = task_config_.hold_on_direction_count();
-    if (last_lane_shift_direction_ == LateralShiftStatus::RIGHT && 
-        !right_target_id_.empty()) {
+    if (last_lane_shift_direction_ == LateralShiftStatus::RIGHT && !right_target_id_.empty()) {
       cancel_threshold = 5;
       ADEBUG << "Right target obstacle appeared during right shift, reduce cancel threshold to " << cancel_threshold;
     }
-    if (last_lane_shift_direction_ == LateralShiftStatus::LEFT && 
-        !left_target_id_.empty()) {
+    if (last_lane_shift_direction_ == LateralShiftStatus::LEFT && !left_target_id_.empty()) {
       cancel_threshold = 5;
       ADEBUG << "Left target obstacle appeared during left shift, reduce cancel threshold to " << cancel_threshold;
     }
@@ -1515,14 +1512,12 @@ void LateralShiftDecider::ShiftArbitration(
              << candidate_shift_distance << ", counting ... "
              << hold_on_distance_count_;
 
-      if (is_emergency_shift_ && 
-          candidate_shift_distance > last_lane_shift_distance_ - 1e-5) {
+      if (is_emergency_shift_ && candidate_shift_distance > last_lane_shift_distance_ - 1e-5) {
         hold_on_distance_count_thr = 1;
         ADEBUG << "Emergency Shift Immediately, Reset count thr to 1.";
       }
 
-      if (is_need_road_boundary_ && 
-          candidate_shift_distance > last_lane_shift_distance_ + 0.1) {
+      if (is_need_road_boundary_ && candidate_shift_distance > last_lane_shift_distance_ + 0.1) {
         hold_on_distance_count_thr = 1;
         ADEBUG << "Need Road Boundary, Emergency Shift Immediately, Reset count thr to 1.";
       }

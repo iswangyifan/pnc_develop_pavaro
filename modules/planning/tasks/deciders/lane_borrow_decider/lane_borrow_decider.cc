@@ -278,36 +278,27 @@ void LaneBorrowDecider::ReComputeLaneShift(
   if (direction == LaneBorrowStatus::LEFT_BORROW) {
     if (IsADCInLeftMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
       shift_dis = std::fmin(shift_dis, current_lane_width - look_forward_sl_pt.l() - adc_width - 0.2);
-      shift_dis = std::fmin(shift_dis, left_road_width - look_forward_sl_pt.l() - adc_width - 0.5);
-      shift_dis = std::fmax(shift_dis, 0.0);
+      shift_dis = std::fmin(shift_dis, left_road_width - look_forward_sl_pt.l() - adc_width - 0.5);      
     }    
-    internal_->mutable_planning_status()
-          ->mutable_lateral_shift_status()
-              ->set_obstacle_id(obs_id);
-    internal_->mutable_planning_status()
-        ->mutable_lateral_shift_status()
-            ->set_type(LateralShiftStatus::LEFT);
-    internal_->mutable_planning_status()
-        ->mutable_lateral_shift_status()
-            ->set_distance_m(shift_dis);
+    internal_->mutable_planning_status()->mutable_lateral_shift_status()->set_type(LateralShiftStatus::LEFT);
   }
 
   if (direction == LaneBorrowStatus::RIGHT_BORROW) {
     if (IsADCInRightMostLane() && std::fabs(look_forward_sl_pt.l()) < 2.0) {
       shift_dis = std::fmin(shift_dis, current_lane_width + look_forward_sl_pt.l() - adc_width - 0.2);
       shift_dis = std::fmin(shift_dis, right_road_width + look_forward_sl_pt.l() - adc_width - 0.5);
-      shift_dis = std::fmax(shift_dis, 0.0);
-    }    
-    internal_->mutable_planning_status()
-          ->mutable_lateral_shift_status()
-              ->set_obstacle_id(obs_id);
-    internal_->mutable_planning_status()
-        ->mutable_lateral_shift_status()
-            ->set_type(LateralShiftStatus::RIGHT);
-    internal_->mutable_planning_status()
-        ->mutable_lateral_shift_status()
-            ->set_distance_m(shift_dis);
+    }        
+    internal_->mutable_planning_status()->mutable_lateral_shift_status()->set_type(LateralShiftStatus::RIGHT);
   }
+
+  shift_dis = std::fmax(shift_dis, 0.0);
+  if (!frame_->IsCurrentLaneMarkingValid()) {
+    shift_dis = std::fmin(shift_dis, 0.3);
+  } else if (cur_lane_info_ptr != nullptr && cur_lane_info_ptr->reference_line().is_right_turn_lane()) {
+    shift_dis = std::fmin(shift_dis, 0.3);
+  }  
+  internal_->mutable_planning_status()->mutable_lateral_shift_status()->set_obstacle_id(obs_id);
+  internal_->mutable_planning_status()->mutable_lateral_shift_status()->set_distance_m(shift_dis);
   ADEBUG << "Shift Distance: " << shift_dis << "m, LaneBorrowDirection: " << LaneBorrowDirection(direction);
 }
 
