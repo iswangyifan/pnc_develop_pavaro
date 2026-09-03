@@ -539,6 +539,8 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     chassis_state->direction = vehicle_speed.direction();
     chassis_state->trailer_jointed =
         chassis.vehicle_body_info().is_trailer_jointed();
+    chassis_state->ebs_vehicle_mass_kg =
+        chassis.vehicle_body_info().vehicle_mass_kg();
     chassis_state->valid =
         vehicle_speed.isvalid() && IsFiniteChassisState(*chassis_state);
     ego_model->has_chassis = chassis_state->valid;

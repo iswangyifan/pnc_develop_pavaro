@@ -12,9 +12,11 @@ namespace deepway {
 namespace safety_guardian {
 
 enum class ControlPermissionLevel {
-  ALERT_ONLY = 0,
-  LONGITUDINAL_BRAKE = 1,
-  LONGITUDINAL_LATERAL = 2,
+  // Compute risks/alarms/debug, but publish neither alarms nor control.
+  MONITOR_ONLY = 0,
+  ALERT_ONLY = 1,
+  LONGITUDINAL_BRAKE = 2,
+  LONGITUDINAL_LATERAL = 3,
 };
 
 struct ControlPermissionBlocker {
@@ -36,6 +38,21 @@ struct ControlPermissionDecision {
 };
 
 const char* ControlPermissionLevelName(ControlPermissionLevel level);
+
+inline bool AllowsAlarmEmission(ControlPermissionLevel level) {
+  return static_cast<int>(level) >=
+         static_cast<int>(ControlPermissionLevel::ALERT_ONLY);
+}
+
+inline bool AllowsLongitudinalBrake(ControlPermissionLevel level) {
+  return static_cast<int>(level) >=
+         static_cast<int>(ControlPermissionLevel::LONGITUDINAL_BRAKE);
+}
+
+inline bool AllowsLateralControl(ControlPermissionLevel level) {
+  return static_cast<int>(level) >=
+         static_cast<int>(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+}
 
 class ControlPermissionStateMachine {
  public:

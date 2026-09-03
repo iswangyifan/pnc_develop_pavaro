@@ -1,4 +1,13 @@
-test: 10.0
+enable_check_planning_trajectory: true
+enable_check_occ_planning_trajectory: true
+enable_check_vehicle_rollover: true
+enable_check_vehicle_drifting: true
+enable_check_insufficient_braking: true
+enable_check_slippery_road: true
+enable_check_planning_planner_sway: true
+enable_check_planning_planner_crosslane: true
+enable_check_trajectory_deviation: false
+
 vehicle_mass_diff_threshold: 60000.0
 vehicle_mass_estimated_skip_timer: 600.0
 insufficient_braking_skip_timer: 300.0
@@ -22,17 +31,10 @@ rear_right_slip_rate_timer_threshold: 5
 occ_point_x_threshold: 8.0
 occ_point_y_threshold: 6.0
 drifting_speed_threshold: 15.0
-vehicle_yaw_rate_threshold: 0.4
-vehicle_drifting_timer: 1.0
-enable_check_planning_trajectory: true
-enable_check_occ_planning_trajectory: true
-enable_check_vehicle_rollover: true
-enable_check_vehicle_drifting: true
-enable_check_insufficient_braking: true
-enable_check_slippery_road: true
-enable_check_planning_planner_sway: true
-enable_check_planning_planner_crosslane: true
-enable_check_trajectory_deviation: false
+drifting_lat_accel_gate: 3.0
+drifting_max_steer_rate: 200.0
+drifting_yaw_rate_threshold: 0.4
+drifting_timer: 0.8
 kswayangleth: 45.0
 kswaytimewindow: 2.0
 kswaytotalwindow: 6.0

@@ -1056,6 +1056,25 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
     trigger_time = 0.0;
     cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
   }
+  
+  const auto* trajectory = local_view.trajectory.get();
+  const bool is_estop = trajectory != nullptr && trajectory->has_estop() &&
+                        trajectory->estop().is_estop();
+  const double speed = std::fabs(pnc::TruckStateProvider::speed());
+  const auto gear_request =
+      trajectory != nullptr ? trajectory->gear_request()
+                            : pnc::GearPosition::GEAR_UNKNOWN;
+  if (!is_estop && speed < 0.01 &&
+      (gear_request == pnc::GearPosition::GEAR_N ||
+       gear_request == pnc::GearPosition::GEAR_D)) {
+    cmd->set_gear(gear_request);
+    return;
+  }
+  if(!is_estop && speed < 0.01 && gear_request == pnc::GearPosition::GEAR_P) {
+    cmd->set_gear(pnc::GearPosition::GEAR_N);
+    cmd->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::APPLY);
+    return;
+  }
 }
 
 void WheelTorqueOptimizer::Reset() {

@@ -74,7 +74,6 @@ const FRAME_ROOTS: Array<[string, string]> = [
   ["processed_occ_polygons", "processed_occ_polygons · 处理后 OCC"],
   ["static_occ_polygons", "static_occ_polygons · 静态 OCC (legacy)"],
   ["dynamic_occ_polygons", "dynamic_occ_polygons · 动态 OCC (legacy)"],
-  ["swept_polygons", "swept_polygons · 扫掠区域"],
   ["risk_triggers", "risk_triggers · 风险触发"],
   ["collision_events", "collision_events · 碰撞事件"],
   ["risk_evidences", "risk_evidences · 风险证据"],
@@ -91,7 +90,6 @@ const FRAME_ROOTS: Array<[string, string]> = [
   ["world_model", "world_model · 世界模型统计"],
   ["lateral_escape", "lateral_escape · 横向避险"],
   ["task_trace", "task_trace · 任务追踪"],
-  ["threshold_comparisons", "threshold_comparisons · 阈值比较"],
   ["capability_limits_decision", "capability_limits_decision · 能力限制"],
   ["safety_envelope_decision", "safety_envelope_decision · 安全包络"],
 ];

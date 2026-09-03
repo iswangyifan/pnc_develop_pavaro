@@ -19,6 +19,9 @@ void PlanningMonitorTask::Reset() {
   sway_check_.Reset();
   crosslane_check_.Reset();
   road_departure_check_.Reset();
+  sway_hold_.Reset();
+  crosslane_hold_.Reset();
+  road_departure_hold_.Reset();
 }
 
 void PlanningMonitorTask::RecordIssue(
@@ -38,32 +41,58 @@ void PlanningMonitorTask::RecordIssue(
       std::move(issue));
 }
 
+PlanningMonitorCheckResult PlanningMonitorTask::HoldIssue(
+    TriggeredIssueHold<PlanningMonitorCheckResult>* hold,
+    const PlanningMonitorCheckResult& raw, double timestamp_sec) {
+  if (hold == nullptr || injector_ == nullptr) {
+    return raw;
+  }
+  return hold->Apply(raw, timestamp_sec,
+                     injector_->internal()->config().risk.min_alarm_hold_sec);
+}
+
 bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   (void)output;
   if (frame == nullptr || injector_ == nullptr) {
     return false;
   }
   const auto& config = injector_->internal()->config().planning_monitor;
-  auto* alarm = &frame->mutable_safety_codriver_model()
-                     ->alarms.road_departure_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->road_departure_warning;
   alarm->active = false;
   if (!config.enabled) {
+    sway_hold_.Reset();
+    crosslane_hold_.Reset();
+    road_departure_hold_.Reset();
     return true;
   }
 
   const auto& world_model = frame->world_model();
   const auto& ego_model = frame->ego_model();
+  const double timestamp_sec = frame->timestamp_sec();
   if (ego_model.HasChassis()) {
-    RecordIssue(sway_check_.Check(frame->timestamp_sec(),
-                                  ego_model.Chassis(), config),
+    RecordIssue(HoldIssue(&sway_hold_,
+                          sway_check_.Check(timestamp_sec, ego_model.Chassis(),
+                                            config),
+                          timestamp_sec),
                 frame);
   }
-  RecordIssue(crosslane_check_.Check(frame->timestamp_sec(), world_model,
-                                     config),
+  RecordIssue(HoldIssue(&crosslane_hold_,
+                        crosslane_check_.Check(timestamp_sec, world_model,
+                                               config),
+                        timestamp_sec),
               frame);
   const auto road_departure = road_departure_check_.Check(*frame, config);
   alarm->active = road_departure.triggered;
-  RecordIssue(road_departure, frame);
+  if (alarm->active) {
+    if (road_departure.side == "left") {
+      alarms->reserved_2.active = true;
+    } else if (road_departure.side == "right") {
+      alarms->reserved_3.active = true;
+    }
+  }
+  RecordIssue(HoldIssue(&road_departure_hold_, road_departure, timestamp_sec),
+              frame);
   return true;
 }
 

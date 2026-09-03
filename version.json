@@ -15,7 +15,7 @@
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.120",
+                        "version": "0.1.15.131",
                         "dest": "interface"
                     },
                     {
@@ -57,7 +57,7 @@
                     },
                     {
                         "base": "interface-new",
-                        "version": "0.1.15.120",
+                        "version": "0.1.15.131",
                         "dest": "interface"
                     },
                     {

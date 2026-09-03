@@ -21,7 +21,8 @@ namespace safety {
 void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
   float box_left_lat, float box_right_lat, float host_width,
   float host_speed_mps,
-  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied) {
+  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied,
+  pnc::SafetyOutput* const safety) {
   AES_LineType left_type = lanes.left.Type;
   AES_LineType right_type = lanes.right.Type;
   AES_LineColor left_color = lanes.left.Color;
@@ -90,6 +91,23 @@ void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
   right_denied = !(right_type_condition && right_color_condition &&
                    next_right_type_condition && next_right_color_condition &&
                    next_right_dis_condition);
+
+  if (FLAGS_aes_neighbor_line_debug_mode && safety != nullptr) {
+    double code = 0.0;
+    if (!left_denied) {
+      code += 10.0;
+    }
+    if (!left_inner_denied) {
+      code += 1.0;
+    }
+    if (!right_inner_denied) {
+      code += 0.1;
+    }
+    if (!right_denied) {
+      code += 0.01;
+    }
+    safety->mutable_safety_control_debug()->set_current_distance(code);
+  }
 }
 
 // Evaluate target lateral bias, determine whether left/right turn is prohibited
@@ -306,8 +324,12 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
 
   for (uint8_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
+    // Small yaw (lane-keep / noise) must not be integrated over the 5.2 s
+    // horizon; only trust a clear turn. Default 0.1 rad/s matches XOLC.
+    const float yaw_gate =
+        static_cast<float>(config_.kaes_collision_yaw_gate_rps());
     const bool use_yaw =
-        (fabsf(host_speed_mps) > 0.5f) && (fabsf(host_yaw_rate) > 0.0001f);
+        (fabsf(host_speed_mps) > 0.5f) && (fabsf(host_yaw_rate) > yaw_gate);
     float host_yaw = 0.0f;
     float host_x = host_speed_mps * dt;
     float host_y = 0.0f;
@@ -333,7 +355,18 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
       if (FLAGS_aes_lon_distance_buffer_for_test >= 5) {
         a_lon = std::min(a_lon, -2.5f);
       }
-      const float ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+      // Braking targets stop at v=0; do not integrate reverse motion.
+      constexpr float kAccelEps = 0.025f;
+      constexpr float kSpeedEps = 0.1f;
+      float ds = 0.0f;
+      if (v_lon > kSpeedEps) {
+        if (a_lon < -kAccelEps) {
+          const float t_int = std::min(dt, v_lon / -a_lon);
+          ds = v_lon * t_int + 0.5f * a_lon * t_int * t_int;
+        } else {
+          ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+        }
+      }
       target_dx = ds * ch;
       target_dy = ds * sh;
     }
@@ -992,7 +1025,8 @@ void EaesAlgorithm::EnableEvaluation(
       EaesAlgorithm::LaneTypeEvaluator(lanes,
         obj_ctx.main_target.Box_LeftBottom_LatDist, obj_ctx.main_target.Box_RightTop_LatDist, host.width_m,
         host.speed_mps,
-        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied);
+        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied,
+        safety);
   ADEBUG << "eAES EnableEval: left_lane_denied=" << left_lane_denied
          << ", right_lane_denied=" << right_lane_denied
          << ", left_inner_lane_denied=" << left_inner_lane_denied

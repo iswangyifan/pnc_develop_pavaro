@@ -203,47 +203,83 @@ float64 height   # obstacle height.
 
 # Obstacle Type
 uint8 UNKNOWN = 0
-uint8 UNKNOWN_MOVABLE = 1
-uint8 UNKNOWN_UNMOVABLE = 2
-uint8 PEDESTRIAN = 3         # Pedestrian, usually determined by moving behaviour.
-uint8 BICYCLE = 4            # bike, motor bike
-uint8 VEHICLE = 5            # Passenger car or truck.
+uint8 VEHICLE = 1
+uint8 BICYCLE = 2
+uint8 BARRIER = 3
+uint8 SIGN = 4
+uint8 PEDESTRIAN = 5
+uint8 ANIMAL = 6
+# occ
+uint8 GROUND = 7
+uint8 CURB = 8
+uint8 VEGETATION = 9
+uint8 TERRAIN = 10
+uint8 GATE = 11
+uint8 GENERAL_STATIC_OBSTACLE = 12
+uint8 BUILDING = 13
+uint8 POTHOLE = 14
+uint8 SPEED_BUMP = 15
+uint8 POLE = 16
+# reserve
+uint8 UNKNOWN_MOVABLE = 17
+uint8 UNKNOWN_UNMOVABLE = 18
+uint8 RESERVE1 = 19
+uint8 RESERVE2 = 20
+uint8 RESERVE3 = 21
+uint8 RESERVE4 = 22
+uint8 MAX_OBJECT_TYPE = 23
 
 uint8 type   # obstacle type
 
 # SubType
 uint8 ST_UNKNOWN = 0
-uint8 ST_UNKNOWN_MOVABLE = 1
-uint8 ST_UNKNOWN_UNMOVABLE = 2
-uint8 ST_CAR = 3
-uint8 ST_VAN = 4
-uint8 ST_TRUCK = 5
-uint8 ST_BUS = 6
-uint8 ST_CYCLIST = 7
-uint8 ST_MOTORCYCLIST = 8
-uint8 ST_TRICYCLIST = 9
-uint8 ST_PEDESTRIAN = 10
-uint8 ST_TRAFFICCONE = 11
-uint8 ST_CAT = 12
-uint8 ST_DOG = 13
-uint8 ST_TRAFFICCONE_DOWN = 14
-uint8 ST_SAFETY_TRIANGLE = 15
-uint8 ST_SECURITY_ARM_BARRIER = 16
-uint8 ST_VEGETATION = 17
-uint8 ST_FENCE = 18
-uint8 ST_BARRIER_CONE = 19              # 普通锥筒
-uint8 ST_BARRIER_DELINEATOR = 20        # 交通桩（金属柱、水泥柱）
-uint8 ST_BARRIER_WATER = 21             # 水马
-uint8 ST_BARRIER_BUCKET = 22            # 防撞桶
-uint8 ST_BARRIER_CEMENT = 23            # 水泥隔离墩
-uint8 ST_BARRIER_STONE = 24             # 石墩
-uint8 ST_BARRIER_NO_PARKING_SIGN = 25   # 停车指示牌
-uint8 ST_BARRIER_TEMPORARY_SIGN = 26    # 临时交通指示牌
-uint8 ST_BARRIER_TRIANGLE = 27          # 三角警示牌
-uint8 ST_BARRIER_WHEEL_STOPPER = 28     # 车位阻轮器
-uint8 ST_BARRIER_PARKING_LOCK = 29      # 车位锁
-uint8 ST_VAN_MICRO = 30
-uint8 ST_VAN_MEDIUM = 31
+uint8 ST_CAR = 1                    # 小汽车  VEHICLE
+uint8 ST_LIGHT_TRUCK = 2            # 轻卡 VEHICLE
+uint8 ST_TOW_TRUCK = 3              # 拖车 VEHICLE
+uint8 ST_TRAILER = 4                # 挂车头 VEHICLE
+uint8 ST_FREIGHT_HAULER = 5         # 货运挂车 VEHICLE
+uint8 ST_ENGINEERING_TRUCK = 6      # 工程车 VEHICLE
+uint8 ST_BUS = 7                    # 大巴车 VEHICLE
+uint8 ST_FIRE_ENGINE = 8            # 消防车 VEHICLE
+uint8 ST_MOTORCYCLE = 9             # 摩托车 BICYCLE
+uint8 ST_TRICYCLE = 10              # 三轮车 BICYCLE
+uint8 ST_TRAFFIC_CONE = 11          # 雪糕桶 BARRIER
+uint8 ST_WATER_BARRIER = 12         # 水马 BARRIER
+uint8 ST_CRASH_BARREL = 13          # 防撞桶 BARRIER
+uint8 ST_STONE_BOLLARD = 14         # 石墩 BARRIER
+uint8 ST_LANE_DIVIDER_POST = 15     # 变道杆 BARRIER
+uint8 ST_OTHER_CONE = 16            # 其他锥桶 BARRIER
+uint8 ST_SIGN = 17                  # 泛指-指示牌 SIGN
+uint8 ST_WARNING_TRIANGLE = 18      # 三角指示牌 SIGN
+uint8 ST_PEDESTRIAN = 19            # 行人 PEDESTRIAN
+uint8 ST_CART = 20                  # 手推车 PEDESTRIAN
+uint8 ST_LARGE_ANIMAL = 21          # 大型动物 ANIMAL
+uint8 ST_SMALL_ANIMAL = 22          # 小型动物 ANIMAL
+uint8 ST_NONSTANDARD_VEHICLE = 23   # 非标准车辆/异形车具 VEHICLE
+# occ
+uint8 ST_GROUND = 24                # 可行驶道路，统一为地面 GROUND
+uint8 ST_CURB = 25                  # 路沿区域，比地面高 10~30cm CURB
+uint8 ST_VEGETATION = 26            # 植被（树木、灌木、草地） VEGETATION
+uint8 ST_TERRAIN = 27               # 土地、草地 TERRAIN
+uint8 ST_BARRIER = 28               # 高速护栏、路中间栏杆 BARRIER
+uint8 ST_GATE = 29                  # 收费站抬杆 GATE
+uint8 ST_GENERAL_STATIC_OBSTACLE = 30  # 静态通用障碍物 GENERAL_STATIC_OBSTACLE
+uint8 ST_BUILDING = 31              # 墙及柱子 BUILDING
+uint8 ST_POTHOLE = 32               # 凹坑、水坑 POTHOLE
+uint8 ST_SPEED_BUMP = 33            # 减速带 SPEED_BUMP
+uint8 ST_POLE = 34                  # 杆子 POLE
+# reserve
+uint8 ST_RESERVE1 = 35
+uint8 ST_RESERVE2 = 36
+uint8 ST_RESERVE3 = 37
+uint8 ST_RESERVE4 = 38
+uint8 ST_RESERVE5 = 39
+uint8 ST_RESERVE6 = 40
+uint8 ST_RESERVE7 = 41
+uint8 ST_RESERVE8 = 42
+uint8 ST_RESERVE9 = 43
+uint8 ST_RESERVE10 = 44
+uint8 ST_MAX_OBJECT_TYPE = 45
 
 uint8 sub_type   # obstacle sub_measurementstype
 

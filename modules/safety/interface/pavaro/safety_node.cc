@@ -9,13 +9,13 @@
 
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
+#include "common/interface/ros/slave_topic.h"
 #include "common/logger.h"
 #include "common/safety_gflags.h"
 #include "common/time/time.h"
 #include "interface/pavaro/conversion.h"
 #include "pavaro/lib/module_loader.h"
 #include "safety_param_config.pb.h"
-#include <unordered_set>
 
 #ifndef VERSION
 #define VERSION "UNKNOWN"
@@ -31,18 +31,20 @@ SafetyNode::~SafetyNode() {
 }
 
 std::string SafetyNode::SubTopic(const std::string& master_topic) const {
-  static const std::unordered_set<std::string> kSlaveRenamed = {
-      "/localization/output",
-      "/perception/em/prediction",
-      "/perception/em/predictionleadervehicle",
-  };
-  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
-    return master_topic;
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, subscribe " << topic << " instead of "
+          << master_topic;
   }
-  const std::string slave_topic = "/slave" + master_topic;
-  AINFO << "slave board, subscribe " << slave_topic << " instead of "
-        << master_topic;
-  return slave_topic;
+  return topic;
+}
+
+std::string SafetyNode::PubTopic(const std::string& master_topic) const {
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, publish " << topic << " instead of " << master_topic;
+  }
+  return topic;
 }
 
 
@@ -172,7 +174,7 @@ bool SafetyNode::Init(const std::string& mode) {
           });
 
   // Create Publisher
-  std::string safety_topic = "/pnc/safety_control";
+  std::string safety_topic = PubTopic("/pnc/safety_control");
   pub_safety_ =
       _node->CreatePublisher<safety_msgs::msg::SafetyOutput>(safety_topic);
 

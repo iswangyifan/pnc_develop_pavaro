@@ -88,7 +88,7 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
       gap_m > kTtcGateEps && std::abs(obs_ego_y) <= lat_gate_m;
   const double closing_speed = -obstacle.vel_x_rel;
 
-  AINFO << "processed obs seq=" << sequence_num << " id=" << obstacle.id
+  ADEBUG << "processed obs seq=" << sequence_num << " id=" << obstacle.id
         << " type=" << ObstacleTypeName(obstacle.type)
         << " corridor=" << Yn(obstacle.region.front_driving_area)
         << " cross_L=" << Yn(obstacle.region.left_crossing_area)
@@ -165,7 +165,10 @@ PredictionObstacleProcessTask::PredictionObstacleProcessTask(
 
 bool PredictionObstacleProcessTask::Init() { return true; }
 
-void PredictionObstacleProcessTask::Reset() { accel_filters_.clear(); }
+void PredictionObstacleProcessTask::Reset() {
+  accel_filters_.clear();
+  sl_warm_starts_.clear();
+}
 
 bool PredictionObstacleProcessTask::Execute(Frame* frame,
                                             GuardianOutput* output) {
@@ -179,6 +182,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   world_model->has_processed_prediction_obstacles = false;
   if (!world_model->HasPredictionObstacles()) {
     accel_filters_.clear();
+    sl_warm_starts_.clear();
     return true;
   }
 
@@ -219,6 +223,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       !world_model->processed_prediction_obstacles.empty();
   if (!world_model->has_processed_prediction_obstacles) {
     accel_filters_.clear();
+    sl_warm_starts_.clear();
     return true;
   }
 
@@ -232,14 +237,26 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     const double ego_speed_mps = frame->ego_model().SpeedMpsOr(ego.speed_mps);
     const double timestamp_sec = frame->timestamp_sec();
     for (auto& obstacle : world_model->processed_prediction_obstacles) {
+      const auto warm_it = sl_warm_starts_.find(obstacle.id);
+      const double* prev_sl_s =
+          warm_it != sl_warm_starts_.end() ? &warm_it->second : nullptr;
+      bool frenet_projected = false;
       EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, planning_path,
-                                 region_map, enrichment_options,
-                                 &accel_filters_[obstacle.id], &obstacle);
+                               region_map, enrichment_options,
+                               &accel_filters_[obstacle.id], prev_sl_s,
+                               &obstacle, &frenet_projected);
+      if (frenet_projected) {
+        sl_warm_starts_[obstacle.id] = obstacle.sl_coordinate.SL_s;
+      } else {
+        sl_warm_starts_.erase(obstacle.id);
+      }
       LogProcessedObstacle(frame->sequence_num(), ego, enrichment_options,
                            obstacle);
     }
     PruneObstacleAccelFilters(world_model->processed_prediction_obstacles,
                               &accel_filters_);
+    PruneObstacleSlWarmStarts(world_model->processed_prediction_obstacles,
+                              &sl_warm_starts_);
   }
 
   double trajectory_horizon_sec = 8.0;

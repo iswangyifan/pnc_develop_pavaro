@@ -24,8 +24,6 @@ class PlannerSwayCheck {
                                    const PlanningMonitorConfig& config);
 
  private:
-  bool KeepActiveWithHold(bool is_active, double timestamp_sec);
-
   struct SwayEvent {
     double timestamp_sec = 0.0;
   };
@@ -34,7 +32,6 @@ class PlannerSwayCheck {
   double last_left_exceed_time_sec_ = 0.0;
   double last_right_exceed_time_sec_ = 0.0;
   int current_sway_state_ = 0;
-  double active_sway_start_time_ms_ = 0.0;
 };
 
 }  // namespace safety_guardian

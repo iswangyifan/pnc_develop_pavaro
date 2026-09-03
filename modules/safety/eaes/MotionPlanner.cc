@@ -381,7 +381,18 @@ bool MotionPlanner::CheckCollision(
       if (FLAGS_aes_lon_distance_buffer_for_test >= 5 && Target_check) {
         a_lon = std::min(a_lon, -2.5f);
       }
-      const float ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+      // Braking targets stop at v=0; do not integrate reverse motion.
+      constexpr float kAccelEps = 0.025f;
+      constexpr float kSpeedEps = 0.1f;
+      float ds = 0.0f;
+      if (v_lon > kSpeedEps) {
+        if (a_lon < -kAccelEps) {
+          const float t_int = std::min(dt, v_lon / -a_lon);
+          ds = v_lon * t_int + 0.5f * a_lon * t_int * t_int;
+        } else {
+          ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+        }
+      }
       target_dx = ds * ch;
       target_dy = ds * sh;
     }

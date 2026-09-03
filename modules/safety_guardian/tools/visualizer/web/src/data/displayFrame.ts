@@ -367,27 +367,14 @@ function riskTriggerToWorld(
   };
 }
 
-function sweptPolygonToWorld(
-  polygon: NonNullable<SafetyGuardianDebugFrame["swept_polygons"]>[number],
-  pose: EgoPose,
-): NonNullable<SafetyGuardianDebugFrame["swept_polygons"]>[number] {
-  return {
-    ...polygon,
-    points: pointsToWorld(polygon.points, pose),
-  };
-}
-
 function collisionGeometryToWorld(
   frame: SafetyGuardianDebugFrame,
   pose: EgoPose,
 ): Pick<
   SafetyGuardianDebugFrame,
-  "swept_polygons" | "risk_triggers" | "collision_events"
+  "risk_triggers" | "collision_events"
 > {
   return {
-    swept_polygons: frame.swept_polygons?.map((polygon) =>
-      sweptPolygonToWorld(polygon, pose),
-    ),
     risk_triggers: frame.risk_triggers?.map((trigger) =>
       riskTriggerToWorld(trigger, pose),
     ),
@@ -502,7 +489,7 @@ export function adaptDisplayFrame(
         planning_trajectory: planningTrajectory ?? rawFrame.planning_trajectory,
         control_adjusted_planning_trajectory: controlAdjustedPlanningTrajectory,
         ego_predicted_trajectory: egoPredictedTrajectory,
-        // Collision / swept markers are produced in the same frame as planning.
+        // Collision markers are produced in the same frame as planning.
         ...collisionGeometryToWorld(rawFrame, pose),
       },
       status: "vehicle_to_world",

@@ -269,6 +269,84 @@ inline double DistancePolygonToPolygon(const Polygon2D& lhs,
   return min_distance;
 }
 
+// Axis-aligned bounding box for broad-phase collision rejection.
+struct Aabb2D {
+  bool valid = false;
+  double min_x = 0.0;
+  double max_x = 0.0;
+  double min_y = 0.0;
+  double max_y = 0.0;
+};
+
+inline void ExpandAabb(const Point2D& point, Aabb2D* bounds) {
+  if (bounds == nullptr || !IsFinitePoint(point)) {
+    return;
+  }
+  if (!bounds->valid) {
+    bounds->min_x = bounds->max_x = point.x;
+    bounds->min_y = bounds->max_y = point.y;
+    bounds->valid = true;
+    return;
+  }
+  bounds->min_x = std::min(bounds->min_x, point.x);
+  bounds->max_x = std::max(bounds->max_x, point.x);
+  bounds->min_y = std::min(bounds->min_y, point.y);
+  bounds->max_y = std::max(bounds->max_y, point.y);
+}
+
+inline void ExpandAabb(const Polygon2D& polygon, Aabb2D* bounds) {
+  for (const auto& point : polygon) {
+    ExpandAabb(point, bounds);
+  }
+}
+
+inline Aabb2D ComputeAabb(const Polygon2D& polygon) {
+  Aabb2D bounds;
+  ExpandAabb(polygon, &bounds);
+  return bounds;
+}
+
+inline Aabb2D MakeAabb(double min_x, double max_x, double min_y, double max_y) {
+  Aabb2D bounds;
+  if (!IsFinite(min_x) || !IsFinite(max_x) || !IsFinite(min_y) ||
+      !IsFinite(max_y)) {
+    return bounds;
+  }
+  bounds.min_x = min_x;
+  bounds.max_x = max_x;
+  bounds.min_y = min_y;
+  bounds.max_y = max_y;
+  bounds.valid = true;
+  return bounds;
+}
+
+inline bool AabbOverlap(const Aabb2D& lhs, const Aabb2D& rhs,
+                        double expansion_m = 0.0) {
+  if (!lhs.valid || !rhs.valid) {
+    return false;
+  }
+  const double expand = std::max(0.0, expansion_m);
+  return !(lhs.max_x + expand < rhs.min_x - expand ||
+           rhs.max_x + expand < lhs.min_x - expand ||
+           lhs.max_y + expand < rhs.min_y - expand ||
+           rhs.max_y + expand < lhs.min_y - expand);
+}
+
+// Exact DistancePolygonToPolygon after AABB rejection. Returns +inf when the
+// expanded AABBs do not overlap (same semantic as a broad-phase miss).
+inline double DistancePolygonToPolygonWithBroadPhase(
+    const Polygon2D& lhs, const Polygon2D& rhs,
+    double broad_phase_expansion_m = 0.0) {
+  if (lhs.empty() || rhs.empty()) {
+    return std::numeric_limits<double>::infinity();
+  }
+  if (!AabbOverlap(ComputeAabb(lhs), ComputeAabb(rhs),
+                   broad_phase_expansion_m)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return DistancePolygonToPolygon(lhs, rhs);
+}
+
 inline Polygon2D BuildOrientedBox(const Point2D& center, double heading,
                                   double half_length, double half_width) {
   const double cos_heading = std::cos(heading);

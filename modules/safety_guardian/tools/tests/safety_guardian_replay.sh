@@ -149,14 +149,17 @@ function build_replay() {
     "${guardian_root}/tasks/builders/processing/occ_process_task.cc" \
     "${guardian_root}/tasks/builders/processing/prediction_obstacle_process_task.cc" \
     "${guardian_root}/tasks/risk/health/input_health_task.cc" \
+    "${guardian_root}/common/safety_codriver/min_alarm_hold.cc" \
     "${guardian_root}/tasks/risk/planning/planner_sway_check.cc" \
     "${guardian_root}/tasks/risk/planning/planner_crosslane_check.cc" \
+    "${guardian_root}/tasks/risk/planning/planner_road_departure_check.cc" \
     "${guardian_root}/tasks/risk/planning/planning_risk_task.cc" \
     "${guardian_root}/tasks/risk/planning/planning_monitor_task.cc" \
     "${guardian_root}/tasks/risk/planning/planning_trajectory_sanity_task.cc" \
     "${guardian_root}/tasks/risk/dynamics/slippery_road_check.cc" \
     "${guardian_root}/tasks/risk/dynamics/vehicle_rollover_check.cc" \
     "${guardian_root}/tasks/risk/dynamics/vehicle_drifting_check.cc" \
+    "${guardian_root}/tasks/risk/dynamics/insufficient_braking_check.cc" \
     "${guardian_root}/tasks/risk/dynamics/dynamics_monitor_task.cc" \
     "${guardian_root}/tasks/risk/collision/collision_risk_task.cc" \
     "${guardian_root}/tasks/risk/collision/prediction_obstacle_collision_task.cc" \

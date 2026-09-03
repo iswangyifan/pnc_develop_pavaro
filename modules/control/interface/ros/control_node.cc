@@ -9,6 +9,7 @@
 #include "common/control_gflags.h"
 #include "common/file/file.h"
 #include "common/interface/ros/conversion.h"
+#include "common/interface/ros/slave_topic.h"
 #include "common/logger/glog_helper.h"
 #include "common/logger.h"
 #include "common/time/time.h"
@@ -16,7 +17,6 @@
 //#include "tf2/utils.h"
 #include "pavaro/executor/timer.h"
 #include "pavaro/lib/module_loader.h"
-#include <unordered_set>
 
 
 // zjc@20260819: Add version info 
@@ -81,18 +81,20 @@ ControlNode::~ControlNode() {
 }
 
 std::string ControlNode::SubTopic(const std::string& master_topic) const {
-  static const std::unordered_set<std::string> kSlaveRenamed = {
-      "/localization/output",
-      "/perception/em/prediction",
-      "/perception/em/predictionleadervehicle",
-  };
-  if (!IsSlave() || kSlaveRenamed.count(master_topic) == 0) {
-    return master_topic;
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, subscribe " << topic << " instead of "
+          << master_topic;
   }
-  const std::string slave_topic = "/slave" + master_topic;
-  AINFO << "slave board, subscribe " << slave_topic << " instead of "
-        << master_topic;
-  return slave_topic;
+  return topic;
+}
+
+std::string ControlNode::PubTopic(const std::string& master_topic) const {
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, publish " << topic << " instead of " << master_topic;
+  }
+  return topic;
 }
 
 void ControlNode::GetTrajectory(
@@ -308,13 +310,13 @@ bool ControlNode::Init(const std::string& mode) {
   CreateReaders();
 
   // Create Publisher
-  const std::string control_topic = "/pnc/control";
+  const std::string control_topic = PubTopic("/pnc/control");
   //int control_topic_queue_length = 10;
   //control_writer_ = this->create_publisher<control_msgs::msg::Control>(
   //    control_topic, control_topic_queue_length);
   control_writer_ = _node->CreatePublisher<control_msgs::msg::Control>(control_topic);
   control_debug_pub_ = _node->CreatePublisher<control_msgs::msg::ControlDebug>(
-      "/pnc/control_debug");
+      PubTopic("/pnc/control_debug"));
 
   if (!control_.Init(proto_config_file_path_)) {
     AERROR << "Init() Failed!";

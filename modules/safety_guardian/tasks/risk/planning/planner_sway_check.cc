@@ -7,8 +7,6 @@
 #include <cmath>
 #include <sstream>
 
-#include "common/logger.h"
-
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -22,22 +20,6 @@ void PlannerSwayCheck::Reset() {
   last_left_exceed_time_sec_ = 0.0;
   last_right_exceed_time_sec_ = 0.0;
   current_sway_state_ = 0;
-  active_sway_start_time_ms_ = 0.0;
-}
-
-bool PlannerSwayCheck::KeepActiveWithHold(bool is_active,
-                                          double timestamp_sec) {
-  if (is_active) {
-    active_sway_start_time_ms_ = timestamp_sec * 1000.0;
-  } else if (active_sway_start_time_ms_ > 0.0) {
-    const double now_ms = timestamp_sec * 1000.0;
-    if ((now_ms - active_sway_start_time_ms_) < 2000.0) {
-      is_active = true;
-    } else {
-      active_sway_start_time_ms_ = 0.0;
-    }
-  }
-  return is_active;
 }
 
 PlanningMonitorCheckResult PlannerSwayCheck::Check(
@@ -95,10 +77,8 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
     }
   }
 
-  bool is_sway = sway_events_.size() >= config.sway_min_count;
-  bool active_sway = KeepActiveWithHold(is_sway, timestamp_sec);
-
-  if (active_sway) {
+  const bool is_sway = sway_events_.size() >= config.sway_min_count;
+  if (is_sway) {
     result.triggered = true;
     result.code = "PLANNER_SWAY";
     result.metric_name = "sway_count";

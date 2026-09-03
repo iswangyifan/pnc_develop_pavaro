@@ -20,6 +20,7 @@ struct DynamicsMonitorCheckResult {
   double metric = 1.0e9;
   std::string metric_unit;
   double duration_sec = 0.0;
+  std::string info;
 };
 
 }  // namespace safety_guardian

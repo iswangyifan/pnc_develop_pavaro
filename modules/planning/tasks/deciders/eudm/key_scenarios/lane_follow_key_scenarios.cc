@@ -16,6 +16,33 @@
 namespace deepway {
 namespace planning {
 
+namespace {
+// EUDM 只处理车/两轮车/行人/锥桶，其余（护栏、标牌、occ 类）直接跳过。
+bool IsHandledSubType(pnc::PerceptionObstacle::SubType sub_type) {
+  switch (sub_type) {
+    case pnc::PerceptionObstacle::ST_UNKNOWN:
+    case pnc::PerceptionObstacle::ST_CAR:
+    case pnc::PerceptionObstacle::ST_LIGHT_TRUCK:
+    case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+    case pnc::PerceptionObstacle::ST_TRAILER:
+    case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+    case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
+    case pnc::PerceptionObstacle::ST_BUS:
+    case pnc::PerceptionObstacle::ST_FIRE_ENGINE:
+    case pnc::PerceptionObstacle::ST_NONSTANDARD_VEHICLE:
+    case pnc::PerceptionObstacle::ST_MOTORCYCLE:
+    case pnc::PerceptionObstacle::ST_TRICYCLE:
+    case pnc::PerceptionObstacle::ST_PEDESTRIAN:
+    case pnc::PerceptionObstacle::ST_CART:
+    case pnc::PerceptionObstacle::ST_TRAFFIC_CONE:
+    case pnc::PerceptionObstacle::ST_OTHER_CONE:
+      return true;
+    default:
+      return false;
+  }
+}
+}  // namespace
+
 LaneFollowKeyScenarios::LaneFollowKeyScenarios(
     const KeyScenariosConfig& config, 
     const std::shared_ptr<PlanningInternal>& internal)
@@ -187,19 +214,7 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
       continue;
     }
     
-    if (obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_CAR &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_VAN &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRUCK &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_BUS &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_CYCLIST &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_MOTORCYCLIST &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRICYCLIST &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_PEDESTRIAN &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRAFFICCONE &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_UNKNOWN &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_UNKNOWN_MOVABLE &&
-        obstacle->perception_obstacle().sub_type() != pnc::PerceptionObstacle::ST_UNKNOWN_UNMOVABLE) {
+    if (!IsHandledSubType(obstacle->perception_obstacle().sub_type())) {
       AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id()
             << " reason: unhandled_sub_type"
             << " sub_type=" << obstacle->perception_obstacle().sub_type();

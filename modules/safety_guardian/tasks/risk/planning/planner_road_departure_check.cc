@@ -320,6 +320,7 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
 
   result.triggered = true;
   result.code = "PLANNER_ROAD_DEPARTURE";
+  result.side = side;
   result.metric_name = "road_boundary_exceed";
   result.metric = exceed_m;
   result.metric_unit = "m";
