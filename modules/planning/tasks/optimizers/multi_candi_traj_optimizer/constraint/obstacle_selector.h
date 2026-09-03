@@ -46,6 +46,10 @@ class ObstacleSelector {
   bool IsRelevant(const ConstraintObstacle& obs, const std::vector<State>& X_ref,
                   double conflict_range) const;
 
+  // 逐步填 is_lead，取所有候选推演的并集。
+  void FillLeadFlags(Frame* const frame, const std::string& id,
+                     std::vector<char>* const out) const;
+
  private:
   std::shared_ptr<PlanningInternal> internal_;
   MultiCandiTrajOptimizerConfig config_;

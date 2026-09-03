@@ -116,7 +116,8 @@ class ConstraintProjection {
   // 同样返回 -1：短暂的擦碰横向躲不掉。i=0 是固定初始状态，不参与判定。
   int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
                         const std::vector<State>& X_ref, const int min_steps,
-                        double* const worst_penetration) const;
+                        double* const worst_penetration,
+                        const std::vector<char>* const skip = nullptr) const;
 
   // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(

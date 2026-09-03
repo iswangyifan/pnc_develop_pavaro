@@ -324,13 +324,19 @@ bool ConstraintProjection::CollectObstacles(
 int ConstraintProjection::WorstConflictStep(
     const std::vector<ConvexCollisionPoly>& polys,
     const std::vector<State>& X_ref, const int min_steps,
-    double* const worst_penetration) const {
+    double* const worst_penetration,
+    const std::vector<char>* const skip) const {
   int worst_idx = -1;
   int count = 0;
   double worst = kConflictDeadBand;
+  const bool has_skip =
+      skip != nullptr && skip->size() == polys.size();
   // 从 i=1 起：i=0 是固定初始状态，绕哪边都改不了它。MaxPenetration 和
   // AppendObstacleHalfPlanes 已经是这个口径。
   for (int i = 1; i <= horizon_; ++i) {
+    if (has_skip && (*skip)[i] != 0) {
+      continue;
+    }
     const double penetration = -SignedDistance(polys[i], X_ref[i].head<2>());
     if (penetration <= kConflictDeadBand) {
       continue;
@@ -367,8 +373,20 @@ ConstraintProjection::DetermineObstaclePassDirection(
     const int min_steps = static_cast<int>(
         std::ceil(2.0 * std::sqrt(lat_margin / kLatAccelLimit) / dt_));
     double crowding = kConflictDeadBand;
-    worst_idx =
-        WorstConflictStep(obs.collision_polys, X_ref, min_steps, &crowding);
+    // 跟在前车后面时余量不足只是跟车距离不够，交给纵向，别叫横向去让
+    std::vector<char> skip(obs.is_lead.size(), 0);
+    for (int i = 1; i <= horizon_; ++i) {
+      if (obs.is_lead[i] == 0 || !obs.geo_polys[i].valid) {
+        continue;
+      }
+      const Position t_ego(std::cos(X_ref[i](2)), std::sin(X_ref[i](2)));
+      if (-SupportValue(obs.geo_polys[i], -t_ego) >
+          t_ego.dot(X_ref[i].head<2>())) {
+        skip[i] = 1;
+      }
+    }
+    worst_idx = WorstConflictStep(obs.collision_polys, X_ref, min_steps,
+                                  &crowding, &skip);
     if (worst_idx < 0) {
       return PassDecision::kNoConflict;
     }
