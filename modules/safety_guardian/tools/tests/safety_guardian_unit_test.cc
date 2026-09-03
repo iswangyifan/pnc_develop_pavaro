@@ -1591,7 +1591,7 @@ void TestWorldModelTaskMergesOccObstacleVelocity() {
   occ_polygon->mutable_velocity()->set_x(3.2);
   occ_polygon->mutable_velocity()->set_y(-0.4);
   occ_polygon->set_type(pnc::PerceptionObstacle::VEHICLE);
-  occ_polygon->set_sub_type(pnc::PerceptionObstacle::ST_UNKNOWN_UNMOVABLE);
+  occ_polygon->set_sub_type(pnc::PerceptionObstacle::ST_UNKNOWN);
   occ_polygon->set_tracking_time(1.5);
   const auto add_occ_point = [occ_polygon](double x, double y) {
     auto* point = occ_polygon->add_points();
