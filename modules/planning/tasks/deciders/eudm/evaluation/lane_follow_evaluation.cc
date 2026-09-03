@@ -272,8 +272,8 @@ bool LaneFollowEvaluation::CalculateEfficiencyCost(
 bool LaneFollowEvaluation::CalculateSafetyCost(
   const EudmScenario& scenario, std::vector<double> layer_time,
     double* const safety_cost) {
-  constexpr double kObstInflatedLength = 0.4;
-  constexpr double kObstInflatedWidth = 0.4;
+  constexpr double kObstInflatedLength = 0.2;
+  constexpr double kObstInflatedWidth = 0.2;
   // RSS-like safety cost: proportional to inverse distance * relative velocity
   // Consistent with EudmPlanner::CostFunction::EvaluateSafetyStatus
   constexpr double kSafetyDistanceWeight = 10.0;
@@ -314,8 +314,9 @@ bool LaneFollowEvaluation::CalculateSafetyCost(
                           obst.obstacle().width() + kObstInflatedWidth);
 
       // Collision check: inflated box overlap → infinite cost
-      if (ego_box.IsOverlap(obst_box)) {
+      if (i <= 20 && ego_box.IsOverlap(obst_box)) {
         *safety_cost = 20;
+        AINFO << "[EUDM/PlatoonCost] safety_cost=20";
         return true;
       }
 

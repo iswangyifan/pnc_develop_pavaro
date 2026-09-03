@@ -1139,25 +1139,25 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
         std::sqrt(max_centric_acceleration_limit / max_kappa);
 
     // 2. speed limit by map
-    double speed_limit_by_map = target_speed;
-    if (FLAGS_enable_map_speed_limit) {
-      for (double s = ego_s; s < ref_points.back().s(); s += 10.0) {
-        if (s > ego_s + 80.0) {
-          break;
-        }
-        double speed_limit_ref_line = target_speed;
-        reference_line_info->reference_line().GetSpeedLimitFromS(
-            s, &speed_limit_ref_line);
-        speed_limit_by_map = std::min(speed_limit_by_map, speed_limit_ref_line);
-      }
-    }
-    // AINFO << "[EUDM/KeyScenarios] CalculateDesiredSpeed lane="
-    //       << reference_line_info->reference_line().id()
-    //       << " target_speed=" << target_speed
-    //       << " speed_limit_by_kappa=" << speed_limit_by_kappa
-    //       << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
+    // double speed_limit_by_map = target_speed;
+    // if (FLAGS_enable_map_speed_limit) {
+    //   for (double s = ego_s; s < ref_points.back().s(); s += 10.0) {
+    //     if (s > ego_s + 80.0) {
+    //       break;
+    //     }
+    //     double speed_limit_ref_line = target_speed;
+    //     // reference_line_info->reference_line().GetSpeedLimitFromS(
+    //     //     s, &speed_limit_ref_line);
+    //     speed_limit_by_map = std::min(speed_limit_by_map, speed_limit_ref_line);
+    //   }
+    // }
+    AINFO << "[EUDM/KeyScenarios] CalculateDesiredSpeed lane="
+          << reference_line_info->reference_line().id()
+          << " target_speed=" << target_speed
+          << " speed_limit_by_kappa=" << speed_limit_by_kappa
+          << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
     desired_speed_[reference_line_info->reference_line().id()] = std::min(
-        std::min(std::min(target_speed, speed_limit_by_kappa), speed_limit_by_map),
+        std::min(target_speed, speed_limit_by_kappa),
         PlatoonInstruction::Instance()->command().target_speed());
   }
 

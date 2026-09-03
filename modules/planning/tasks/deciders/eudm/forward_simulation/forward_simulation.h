@@ -157,6 +157,12 @@ class ForwardSimulation {
   void LimitLateralControl(double dt, double velocity, double last_steer_angle,
                            double* const steer_angle);
 
+  // Same as LimitLateralControl but without the SteerAngleRateLimit rate
+  // clamping.  Used when use_cacc=false in PropagateOneStep.
+  void LimitLateralControlNoRate(double dt, double velocity,
+                                  double last_steer_angle,
+                                  double* const steer_angle);
+
   double SteerAngleRateLimit(double velocity, double steer_ratio) const;
 
   const std::shared_ptr<ReferenceLineInfo> GetTargetRefLine(

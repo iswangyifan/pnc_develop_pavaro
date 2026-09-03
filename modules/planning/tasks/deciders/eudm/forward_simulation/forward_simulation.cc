@@ -102,6 +102,7 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
   plannig_start_point_.mutable_path_point()->CopyFrom(pnc_start.path_point());
   plannig_start_point_.set_v(pnc_start.v());
+  plannig_start_point_.set_is_lead(false);
   plannig_start_point_.set_a(pnc_start.a());
   plannig_start_point_.set_relative_time(pnc_start.relative_time());
   plannig_start_point_.set_delta(
@@ -252,6 +253,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
     ct.mutable_path_point()->set_x(perception_obst.position().x());
     ct.mutable_path_point()->set_y(perception_obst.position().y());
     ct.mutable_path_point()->set_theta(perception_obst.heading());
+    ct.set_is_lead(false);
     ct.set_v(std::hypot(perception_obst.velocity().x(),
                         perception_obst.velocity().y()));
     ct.set_a(perception_obst.acceleration().x() *
@@ -954,7 +956,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
     // first step.  State persists per lateral behavior with a ~3s timer:
     // keep active, advance the timer by one dt, carry it into cut_in_duration_
     // (reset every frame) so recovery spans frames; clear after 3s.
-    constexpr double kFirstStepCutInRecoveryTime = 3.0;  // s
+    constexpr double kFirstStepCutInRecoveryTime = 3.6;  // s
     const bool first_step_cutin =
         !prev_id.empty() && !leading_vehicle.first.empty() &&
         prev_id != leading_vehicle.first && prev_s > leading_vehicle.second(0) + 3.0;
@@ -1101,6 +1103,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   next_point.mutable_path_point()->set_theta(next_state(2));
   next_point.mutable_path_point()->set_kappa(std::tan(last_control(1)) /
                                              wheel_base_);
+  next_point.set_is_lead(false);
   next_point.set_v(next_state(3));
   next_point.set_a(last_control(0));
   next_point.set_delta(last_control(1));
@@ -1224,6 +1227,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           next_point.mutable_path_point()->set_kappa(
             std::tan(steer_angle) / obst_info.wheel_base);
             next_point.set_v(next_state(3));
+          next_point.set_is_lead(true);
           next_point.set_a(follow_acc);
           next_point.set_delta(steer_angle);
           next_point.set_relative_time(obst_info.pt.relative_time() + sim_dt);
@@ -1312,6 +1316,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
         next_point.mutable_path_point()->set_theta(next_state(2));
         next_point.mutable_path_point()->set_kappa(
             std::tan(steer_angle) / obst_info.wheel_base);
+        next_point.set_is_lead(false);
         next_point.set_v(next_state(3));
         next_point.set_a(follow_acc);
         next_point.set_delta(steer_angle);
@@ -1321,7 +1326,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
             std::hypot(next_state(0) - init_state(0),
                        next_state(1) - init_state(1)));
         obst_info.pt = next_point;
-
+   
         for (int j = 0; j < scenario->key_obstacles_size(); ++j) {
           KeyObstacle* obst = scenario->mutable_key_obstacles(j);
           if (obst->id() == obst_info.obst_id) {
@@ -1501,6 +1506,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       next_point.mutable_path_point()->set_theta(next_state(2));
       next_point.mutable_path_point()->set_kappa(std::tan(last_control(1)) /
                                                  obst_info.wheel_base);
+      next_point.set_is_lead(false);
       next_point.set_v(next_state(3));
       next_point.set_a(last_control(0));
       next_point.set_delta(last_control(1));
@@ -1568,7 +1574,7 @@ bool ForwardSimulation::PropagateOneStep(
   if (use_cacc) {
     CACCController cacc;
     CACCParameters cacc_params;
-    cacc_params.desired_velocity = idm_params.desired_velocity();
+    cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), leading_state(1));
     cacc_params.desired_time_gap = 1.0;
     cacc_params.min_safe_distance = idm_params.min_safe_distance();
     cacc.Init(cacc_params);
@@ -1598,7 +1604,9 @@ bool ForwardSimulation::PropagateOneStep(
     {
       if (leading_state(0) > 4.0 || braking_comfort_) {
         braking_comfort_ = true;
-        desired_acc = std::min(desired_acc * 0.5, - init_state(3) * init_state(3) * 0.5);
+        if (- init_state(3) * init_state(3) * 0.5 > desired_acc) {
+          desired_acc = std::min((desired_acc - init_state(3) * init_state(3) * 0.5) * 0.5 , - init_state(3) * init_state(3) * 0.5);
+        }
         desired_acc = std::min(desired_acc, -0.15);
         AINFO << "follow-to-stop braking comfort=" << desired_acc << " "<<- init_state(3) * init_state(3) * 0.5;
       } 
@@ -1614,7 +1622,7 @@ bool ForwardSimulation::PropagateOneStep(
           << " leading_s=" << leading_state(0)
           << " leading_v=" << leading_state(1)
           << " leading_a=" << leading_state(2)
-          << " desired_vel=" << idm_params.desired_velocity()
+          << " desired_vel=" << cacc_params.desired_velocity
           << " desired_acc=" << desired_acc;
   } else {
     desired_acc = compute_idm_acc(leading_state);
@@ -1639,7 +1647,12 @@ bool ForwardSimulation::PropagateOneStep(
                     pp_params.min_lookahead_dist());
   double steer_angle = 0.0;
   pure_pursuit.ComputeControlCommandWithShift(target_path, init_state, lat_track_offset, &steer_angle);
-  LimitLateralControl(sim_dt, init_state(3), (*last_control)(1), &steer_angle);
+  if (use_cacc) {
+    LimitLateralControl(sim_dt, init_state(3), (*last_control)(1), &steer_angle);
+  } else {
+    LimitLateralControlNoRate(sim_dt, init_state(3), (*last_control)(1),
+                              &steer_angle);
+  }
   AINFO << "[EUDM/ForwardSim] PropagateOneStep: limited_steer_angle=" << steer_angle;
   LimitLongitudinalControl(sim_dt, init_state(3), steer_angle, wheel_base,
                            (*last_control)(0), &desired_acc,
@@ -1661,7 +1674,7 @@ void ForwardSimulation::ApplyCutInAdaptation(
     double* min_jerk, double* min_acc,
     const std::string& leading_id) {
   constexpr double kCutInThreshold = 3.0;       // m, sudden drop threshold
-  constexpr double kCutInRecoveryTime = 3.0;    // s, linear recovery
+  constexpr double kCutInRecoveryTime = 3.6;    // s, linear recovery
   constexpr double kCutInThwFactor = 0.5;       // time-headway multiplier (reduce)
   constexpr double kCutInSafeDistFactor = 0.5;   // safe-distance multiplier (reduce)
   constexpr double kJerkRelaxFactor = 0.5;       // min_jerk relax factor
@@ -1696,6 +1709,7 @@ void ForwardSimulation::ApplyCutInAdaptation(
                   leading_id != last_leading_id_ && 
                   last_leading_s_ - leading_state(0) < 0.0) {
         cut_in_active_ = false;
+        leading_vehicle_faster_ = false;
         cut_in_duration_ = 0.0;
   }
 
@@ -1710,6 +1724,7 @@ void ForwardSimulation::ApplyCutInAdaptation(
     last_leading_id_.clear();
     cut_in_active_ = false;
     cut_in_duration_ = 0.0;
+    leading_vehicle_faster_ = false;
   }
 
   // Always compute speed comparison for LimitLongitudinalControl usage
@@ -1718,25 +1733,46 @@ void ForwardSimulation::ApplyCutInAdaptation(
   if (LeadVehicle::Instance()->is_valided()) {
     platoon_speed = LeadVehicle::Instance()->speed();
   }
+  double safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance();
   const double min_lead_speed = std::min(lead_speed, platoon_speed);
   const double ego_speed = init_state(3);
   constexpr double kSpeedTolerance = 0.15;  // m/s, treat as "faster" if within tolerance
-  leading_vehicle_faster_ =
-      (min_lead_speed < 1e5 && min_lead_speed > ego_speed - kSpeedTolerance);
 
+  AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: active, " << cut_in_active_;
   // Apply cut-in parameter adaptation
   if (cut_in_active_) {
     cut_in_duration_ += sim_dt;
     // Relax min_jerk / min_acc to allow smoother deceleration behind a
     // faster vehicle.  During cut-in, linearly recover from the relaxed
-    // values back to nominal over kCutInRecoveryTime.
+    // values back to nominal over kCutInRecoveryTime.   
+    const double recovery =
+        std::min(cut_in_duration_ / kCutInRecoveryTime, 1.0);
+    const double jerk_factor =
+        1.0 + (kJerkRelaxFactor - 1.0) * (1.0 - recovery);
+    const double acc_factor =
+        1.0 + (kAccRelaxFactor - 1.0) * (1.0 - recovery);
+
+    double min_dec = acc_factor * FLAGS_longitudinal_acceleration_lower_bound;
+    /// finalGap = S0 - (v1²/(2|a1|) - v2²/(2|a2|)) > safe_distance means safe
+    double dec_finalGap = leading_state(0) - (ego_speed * ego_speed / 2 / std::fabs(min_dec) - lead_speed * lead_speed / 2 / std::fabs(leading_state(2)));
+    double teq = (ego_speed - lead_speed) / (leading_state(2) - min_dec);
+    double acc_finalGap = leading_state(0) - (ego_speed * teq + 0.5 * FLAGS_longitudinal_acceleration_lower_bound * teq * teq 
+              - lead_speed* teq + leading_state(2) * teq * teq / 2);
+
+    if ((leading_state(2) < 0.0 && dec_finalGap > safe_distance) || (leading_state(2) > 0.0 && acc_finalGap > safe_distance)) {
+      leading_vehicle_faster_ = true;
+    } else {
+      leading_vehicle_faster_ = false;
+    }
+    AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: leading_vehicle_faster_, " << leading_vehicle_faster_
+            << " dec_finalGap=" << dec_finalGap
+            << " teq=" << teq
+            << " acc_finalGap=" << acc_finalGap
+            << " min_dec=" << min_dec
+            << " ego_speed=" << ego_speed
+            << " lead_speed=" << lead_speed
+            << " lead_dec=" << leading_state(2);
     if (leading_vehicle_faster_) {
-      const double recovery =
-          std::min(cut_in_duration_ / kCutInRecoveryTime, 1.0);
-      const double jerk_factor =
-          1.0 + (kJerkRelaxFactor - 1.0) * (1.0 - recovery);
-      const double acc_factor =
-          1.0 + (kAccRelaxFactor - 1.0) * (1.0 - recovery);
       *min_jerk *= jerk_factor;
       *min_acc *= acc_factor;
     } else {
@@ -1750,33 +1786,29 @@ void ForwardSimulation::ApplyCutInAdaptation(
           std::min(cut_in_duration_ / kCutInRecoveryTime, 1.0);
       *thw_factor =
           1.0 + (kCutInThwFactor - 1.0) * (1.0 - recovery);
-      *safe_dist_factor =
-          1.0 + (kCutInSafeDistFactor - 1.0) * (1.0 - recovery);
-
+      double current_thw = (leading_state(0) - safe_distance) / ego_speed;
+      if (current_thw > *thw_factor) {
+        if (current_thw > 1.0) {
+          *thw_factor = 1.0;
+        } else {
+          *thw_factor = current_thw;
+        }
+      }
+      if (leading_state(0) < 1.0) {
+        *thw_factor = std::max(*thw_factor, 0.9);
+      }
+      *safe_dist_factor = 1.0;
       AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: active, "
             << "duration=" << cut_in_duration_
             << " thw_factor=" << *thw_factor
-            << " safe_dist_factor=" << *safe_dist_factor
+            << " current_thw=" << current_thw
             << " min_jerk=" << *min_jerk
             << " min_acc=" << *min_acc;
     } else {
-      // Leading vehicle is slower than ego and the gap is below the
-      // nominal safe distance: immediately restore full parameters to
-      // ensure safe following.
-      // const double safe_dist = orig_safe_dist + ego_speed * orig_thw;
-      // if (leading_state(0) < safe_dist) {
-      //   *thw_factor = 1.0;
-      //   *safe_dist_factor = 1.0;
-      //   // cut_in_active_ = false;
-      //   //cut_in_duration_ = 0.0;
-      //   AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: emergency restore, "
-      //         << "leading_s=" << leading_state(0)
-      //         << " safe_dist=" << safe_dist;
-      // }
       *thw_factor = 1.0;
       *safe_dist_factor = 1.0;
     }
-
+    
     // Reset cut-in flag after recovery
     if (cut_in_duration_ >= kCutInRecoveryTime) {
       cut_in_active_ = false;
@@ -1861,6 +1893,42 @@ void ForwardSimulation::LimitLateralControl(double dt, double velocity,
   steer_angle_rate = pnc::Clamp(steer_angle_rate, -steer_angle_rate_limit,
                                 steer_angle_rate_limit);
   *steer_angle = pnc::NormalizeAngle(last_steer_angle + steer_angle_rate * dt);
+  *steer_angle =
+      pnc::Clamp(*steer_angle, -steer_angle_limit, steer_angle_limit);
+}
+
+void ForwardSimulation::LimitLateralControlNoRate(
+    double dt, double velocity, double last_steer_angle,
+    double* const steer_angle) {
+  // Enlarge the max/min bounds by 2x compared to LimitLateralControl so that
+  // the IDM/social-vehicle simulation is not unnecessarily constrained by the
+  // same lateral limits used for CACC (leader-follow) mode.
+  constexpr double kScaleFactor = 1.5;
+  const double max_lateral_acc = FLAGS_lateral_acceleration_bound * kScaleFactor;
+  const double min_lateral_acc = -FLAGS_lateral_acceleration_bound * kScaleFactor;
+  const double max_lateral_jerk = FLAGS_lateral_jerk_bound * kScaleFactor;
+  const double min_lateral_jerk = -FLAGS_lateral_jerk_bound * kScaleFactor;
+
+  const auto truck_param =
+      pnc::TruckConfigProvider::GetConfig().tractor_config();
+  const double steer_angle_limit =
+      truck_param.max_steer_angle() / truck_param.steer_ratio() / 180.0 * M_PI;
+
+  double desired_lat_acc =
+      std::pow(velocity, 2) * std::tan(*steer_angle) / wheel_base_;
+  double last_lat_acc =
+      std::pow(velocity, 2) * std::tan(last_steer_angle) / wheel_base_;
+  double desired_lat_jerk = (desired_lat_acc - last_lat_acc) / dt;
+  desired_lat_jerk =
+      pnc::Clamp(desired_lat_jerk, min_lateral_jerk, max_lateral_jerk);
+  desired_lat_acc = last_lat_acc + desired_lat_jerk * dt;
+  desired_lat_acc =
+      pnc::Clamp(desired_lat_acc, min_lateral_acc, max_lateral_acc);
+  *steer_angle = std::atan(desired_lat_acc * wheel_base_ /
+                           (std::max(velocity * velocity, 1e-2)));
+
+  // No steer_angle_rate clamping: the rate limit (SteerAngleRateLimit) is
+  // intentionally omitted for this variant.
   *steer_angle =
       pnc::Clamp(*steer_angle, -steer_angle_limit, steer_angle_limit);
 }
@@ -2538,6 +2606,7 @@ void ForwardSimulation::GenerateBackupFuture(Frame* const frame) {
     pt->mutable_path_point()->set_theta(state(2));
     pt->mutable_path_point()->set_kappa(std::tan(delta_) / wheel_base);
     pt->mutable_path_point()->set_s(s);
+    pt->set_is_lead(false);
     pt->set_v(state(3));
     pt->set_a(a_);
     pt->set_delta(delta_);

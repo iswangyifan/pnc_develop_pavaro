@@ -40,7 +40,8 @@ message CandidateTrajectoryPoint {
   optional double v = 2;
   optional double a = 3;
   optional double delta = 4;  //Pre: da  Now: steer angle
-  optional double relative_time = 5;
+  optional bool is_lead = 5;
+  optional double relative_time = 6;
 }
 
 message KeyObstacle {
