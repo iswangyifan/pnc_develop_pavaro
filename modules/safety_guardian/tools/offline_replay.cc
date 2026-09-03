@@ -478,6 +478,24 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   return debug_collision;
 }
 
+DebugObstacleRegion BuildDebugObstacleRegion(
+    const WorldModelObstacle::Region& region) {
+  DebugObstacleRegion debug_region;
+  debug_region.front_driving_area = region.front_driving_area;
+  debug_region.front_blind_area = region.front_blind_area;
+  debug_region.ego_body_area = region.ego_body_area;
+  debug_region.ego_rear_area = region.ego_rear_area;
+  debug_region.ego_left_area = region.ego_left_area;
+  debug_region.ego_right_area = region.ego_right_area;
+  debug_region.ego_left_high_risk_area = region.ego_left_high_risk_area;
+  debug_region.ego_right_high_risk_area = region.ego_right_high_risk_area;
+  debug_region.left_crossing_area = region.left_crossing_area;
+  debug_region.right_crossing_area = region.right_crossing_area;
+  debug_region.left_front_cut_in_area = region.left_front_cut_in_area;
+  debug_region.right_front_cut_in_area = region.right_front_cut_in_area;
+  return debug_region;
+}
+
 DebugObstacle BuildDebugPredictionObstacle(
     const WorldModelObstacle& obstacle, const WorldModel& world_model,
     const SafetyGuardianConfig& config) {
@@ -508,6 +526,7 @@ DebugObstacle BuildDebugPredictionObstacle(
         *processed, static_speed_threshold_mps);
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(processed->collision_info);
+    debug_obstacle.region = BuildDebugObstacleRegion(processed->region);
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     debug_obstacle.classification = "invalid_geometry";
@@ -515,6 +534,7 @@ DebugObstacle BuildDebugPredictionObstacle(
         "filtered by PredictionObstacleProcessTask: invalid dimensions";
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(obstacle.collision_info);
+    debug_obstacle.region = BuildDebugObstacleRegion(obstacle.region);
   }
 
   const auto& trajectories_source =

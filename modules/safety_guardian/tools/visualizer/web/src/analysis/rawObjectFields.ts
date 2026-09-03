@@ -2,6 +2,7 @@ import type {
   CollisionInfoDebug,
   OccPolygonDebug,
   ObstacleDebug,
+  ObstacleRegionDebug,
 } from "../data/debugFrame";
 
 export interface InspectionField {
@@ -85,6 +86,31 @@ export function isDebugObstacleLabel(value: number | null | undefined): string {
     2: "被过滤掉的目标",
   };
   return names[n] != null ? `${n} (${names[n]})` : String(n);
+}
+
+/** Active ego-region flags for prediction obstacles (raw JSONL). */
+export function obstacleRegionLabel(
+  region: ObstacleRegionDebug | null | undefined,
+): string {
+  if (region == null) {
+    return "-";
+  }
+  const names: Array<keyof ObstacleRegionDebug> = [
+    "front_driving_area",
+    "front_blind_area",
+    "ego_body_area",
+    "ego_rear_area",
+    "ego_left_area",
+    "ego_right_area",
+    "ego_left_high_risk_area",
+    "ego_right_high_risk_area",
+    "left_crossing_area",
+    "right_crossing_area",
+    "left_front_cut_in_area",
+    "right_front_cut_in_area",
+  ];
+  const active = names.filter((name) => region[name] === true);
+  return active.length > 0 ? active.join("+") : "-";
 }
 
 function collisionInfoFields(
@@ -180,6 +206,7 @@ export function obstacleInfoFields(
     ...extras,
     { label: "id", value: formatValue(obstacle.id) },
     { label: "class", value: formatValue(obstacle.classification) },
+    { label: "region", value: obstacleRegionLabel(obstacle.region) },
     {
       label: "fusion_state",
       value: fusionStateLabel(obstacle.fusion_state),

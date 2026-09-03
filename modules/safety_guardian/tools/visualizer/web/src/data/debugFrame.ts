@@ -61,6 +61,21 @@ export interface CollisionInfoDebug {
   decision_stage?: string | null;
 }
 
+export interface ObstacleRegionDebug {
+  front_driving_area?: boolean | null;
+  front_blind_area?: boolean | null;
+  ego_body_area?: boolean | null;
+  ego_rear_area?: boolean | null;
+  ego_left_area?: boolean | null;
+  ego_right_area?: boolean | null;
+  ego_left_high_risk_area?: boolean | null;
+  ego_right_high_risk_area?: boolean | null;
+  left_crossing_area?: boolean | null;
+  right_crossing_area?: boolean | null;
+  left_front_cut_in_area?: boolean | null;
+  right_front_cut_in_area?: boolean | null;
+}
+
 export interface ObstacleDebug {
   prediction_trajectories?: {
     maneuver_type: number;
@@ -93,6 +108,7 @@ export interface ObstacleDebug {
   is_debug_obstacle?: number | null;
   polygon: Point2D[];
   collision_info?: CollisionInfoDebug | null;
+  region?: ObstacleRegionDebug | null;
 }
 
 export interface PredictionTrajectoryDebug {

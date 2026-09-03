@@ -94,6 +94,21 @@ struct DebugCollisionInfo {
   std::string decision_stage;
 };
 
+struct DebugObstacleRegion {
+  bool front_driving_area = false;
+  bool front_blind_area = false;
+  bool ego_body_area = false;
+  bool ego_rear_area = false;
+  bool ego_left_area = false;
+  bool ego_right_area = false;
+  bool ego_left_high_risk_area = false;
+  bool ego_right_high_risk_area = false;
+  bool left_crossing_area = false;
+  bool right_crossing_area = false;
+  bool left_front_cut_in_area = false;
+  bool right_front_cut_in_area = false;
+};
+
 struct DebugObstacle {
   struct PredictionTrajectoryPoint {
     double x = 0.0;
@@ -130,6 +145,7 @@ struct DebugObstacle {
   std::vector<DebugPoint2D> polygon;
   std::vector<PredictionTrajectory> prediction_trajectories;
   DebugCollisionInfo collision_info;
+  DebugObstacleRegion region;
 };
 
 struct DebugOccPolygon {
