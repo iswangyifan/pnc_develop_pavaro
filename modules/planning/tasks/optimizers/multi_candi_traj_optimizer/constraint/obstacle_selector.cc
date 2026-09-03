@@ -30,6 +30,7 @@ bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
 // 车辆尺寸下限，抵消感知偏小带来的预测不确定性。
 constexpr double kMinVehicleLength = 4.5;  // m
 constexpr double kMinVehicleWidth = 1.8;   // m
+constexpr double kOccStaticSpeed = 0.5;  // m/s
 
 std::vector<pnc::Vec2d> ToVec2d(const std::vector<PolyPoint>& pts) {
   std::vector<pnc::Vec2d> out;
@@ -127,7 +128,8 @@ bool ObstacleSelector::Select(
     State occ_pose;
     bool use_occ_polygon = false;
     if (obs_ptr->is_occ()) {
-      if (obs_ptr->is_lead_vehicle() || !obs_ptr->is_static()) {
+      if (obs_ptr->is_lead_vehicle() ||
+          std::fabs(obs_ptr->speed()) >= kOccStaticSpeed) {
         continue;
       }
 
