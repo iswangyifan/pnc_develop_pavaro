@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/stages/stage_pipeline.h"
 
 namespace deepway {
@@ -24,6 +25,7 @@ class RiskAssessmentTask : public Task {
 
  private:
   StagePipeline pipeline_;
+  AlarmOutputHold alarm_hold_;
 };
 
 }  // namespace safety_guardian

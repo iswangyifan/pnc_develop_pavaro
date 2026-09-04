@@ -13,6 +13,7 @@ namespace safety_guardian {
 struct PlanningMonitorCheckResult {
   bool triggered = false;
   std::string code;
+  std::string side;
   std::string target_id;
   std::string reason;
   std::string metric_name;

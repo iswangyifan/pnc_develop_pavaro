@@ -3,6 +3,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -4559,6 +4560,8 @@ function PixiWorldView(
   } | null>(null);
   const [viewZoom, setViewZoom] = useState(1);
   const [inspection, setInspection] = useState<InspectionTarget | null>(null);
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
+  const [inspectorPos, setInspectorPos] = useState({ left: 8, top: 8 });
   const [predictionTimeSec, setPredictionTimeSec] = useState(0);
   const [predictionStepSec, setPredictionStepSec] = useState(0.2);
   const [timeDomainHorizonSec, setTimeDomainHorizonSec] = useState(
@@ -4578,6 +4581,52 @@ function PixiWorldView(
   onSelectDebugTargetRef.current = onSelectDebugTarget;
   predictionTimeRef.current = predictionTimeSec;
   timeDomainHorizonRef.current = timeDomainHorizonSec;
+
+  useLayoutEffect(() => {
+    if (inspection == null) {
+      return;
+    }
+    const host = hostRef.current;
+    const el = inspectorRef.current;
+    if (host == null || el == null) {
+      return;
+    }
+
+    const place = () => {
+      const margin = 8;
+      const offset = 14;
+      const hostRect = host.getBoundingClientRect();
+      const width = Math.max(1, el.offsetWidth || 260);
+      const height = Math.max(1, el.offsetHeight || 190);
+      const anchorX = hostRect.left + inspection.screenX;
+      const anchorY = hostRect.top + inspection.screenY;
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+
+      let left = anchorX + offset;
+      let top = anchorY + offset;
+      if (left + width > viewportW - margin) {
+        left = anchorX - offset - width;
+      }
+      if (top + height > viewportH - margin) {
+        top = anchorY - offset - height;
+      }
+      left = clamp(left, margin, Math.max(margin, viewportW - width - margin));
+      top = clamp(top, margin, Math.max(margin, viewportH - height - margin));
+      setInspectorPos((prev) =>
+        prev.left === left && prev.top === top ? prev : { left, top },
+      );
+    };
+
+    place();
+    const observer = new ResizeObserver(() => place());
+    observer.observe(el);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [inspection]);
 
   const redraw = () => {
     if (appRef.current && layersRef.current) {
@@ -5127,9 +5176,10 @@ function PixiWorldView(
       {inspection != null ? (
         <div
           className="world-inspector"
+          ref={inspectorRef}
           style={{
-            left: `${clamp(inspection.screenX + 14, 8, Math.max(8, (hostRef.current?.clientWidth ?? 0) - 268))}px`,
-            top: `${clamp(inspection.screenY + 14, 8, Math.max(8, (hostRef.current?.clientHeight ?? 0) - 190))}px`,
+            left: `${inspectorPos.left}px`,
+            top: `${inspectorPos.top}px`,
           }}
         >
           <div className="world-inspector-head">

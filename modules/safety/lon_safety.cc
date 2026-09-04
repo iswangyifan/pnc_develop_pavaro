@@ -344,6 +344,51 @@ bool LonSafety::Process(const LocalView& local_view,
                       FLAGS_longitudinal_distance_buffer_for_test;
   d_soft_min = std::max(d_soft_min, 0.0);
 
+  // Predict the relative motion for the next second. The front vehicle is
+  // assumed to brake at -6 m/s^2, while the ego vehicle keeps its current
+  // speed during this prediction horizon.
+  constexpr double kPredictionTime = 0.6;
+  constexpr double kPredictedFrontVehicleDeceleration = -6.0;
+  // Use the low-pass speed estimate when available. This prevents low-speed
+  // target-velocity noise from directly causing AEB command oscillation. The
+  // first valid frame uses the raw speed to initialize the estimate below.
+  const double front_speed_for_prediction = std::max(
+      filtered_front_vehicle_speed_initialized_
+          ? filtered_front_vehicle_speed_
+          : aeb_front_vehicle_speed,
+      0.0);
+  const double predicted_front_speed = std::max(
+      0.0, front_speed_for_prediction +
+               kPredictedFrontVehicleDeceleration * kPredictionTime);
+
+  double front_displacement =
+      front_speed_for_prediction * kPredictionTime +
+      0.5 * kPredictedFrontVehicleDeceleration * kPredictionTime *
+          kPredictionTime;
+  if (predicted_front_speed <= 0.0) {
+    // The front vehicle stops before the end of the prediction horizon.
+    front_displacement =
+        front_speed_for_prediction * front_speed_for_prediction /
+        (2.0 * std::fabs(kPredictedFrontVehicleDeceleration));
+  }
+
+  const double ego_displacement =
+      std::max(ego_speed, 0.0) * kPredictionTime;
+  const double relative_displacement =
+      ego_displacement - front_displacement;
+  const double predicted_relative_distance =
+      aeb_current_distance - relative_displacement;
+  const double predicted_relative_speed = std::max(
+      0.0, ego_speed - predicted_front_speed);
+
+  AINFO << "AEB 1s prediction: front_speed=" << front_speed_for_prediction
+        << " predicted_front_speed=" << predicted_front_speed
+        << " ego_displacement=" << ego_displacement
+        << " front_displacement=" << front_displacement
+        << " relative_displacement=" << relative_displacement
+        << " predicted_relative_distance=" << predicted_relative_distance
+        << " predicted_relative_speed=" << predicted_relative_speed;
+
     AINFO << "aeb_obstacle_rel_x: " << aeb_current_distance;
     AINFO << "safe_distance:" << FLAGS_longitudinal_distance_buffer_for_test;
     AINFO << "aeb_obstacle_rel_y: " << aeb_obstacle.position().y();
@@ -361,31 +406,55 @@ bool LonSafety::Process(const LocalView& local_view,
   struct SpeedRecord {
     double timestamp;
     double speed;
+    double filtered_speed;
     int obstacle_id;
   };
   static std::deque<SpeedRecord> fcw_speed_history;
   static std::deque<double> accspd_buffer;
-  static int prev_fcw_target_id = Missing_obstacle_id;
   const double kDeltaTime = 0.4;  // 0.4s lookback
   const int kFilterSize = 10;     // 10-point moving average
+  constexpr double kLowSpeedFilterAlpha = 0.25;
+  constexpr double kAccelerationDeadband = 0.3;
+  constexpr int kStableDecelerationFrames = 3;
+  constexpr int kMaxInvalidAccelerationFrames = 3;
 
   double current_time = pnc::Time::NowInSeconds();
 
   // Clear history when target switches
-  if (fcw_target_obstacle_id != prev_fcw_target_id) {
-    AINFO << "fcw target switched: " << prev_fcw_target_id
-          << " -> " << fcw_target_obstacle_id << ", clearing history";
+  if (aeb_target_obstacle_id != previous_aeb_target_id_) {
+    AINFO << "aeb target switched: " << previous_aeb_target_id_
+          << " -> " << aeb_target_obstacle_id << ", clearing history";
     fcw_speed_history.clear();
     accspd_buffer.clear();
-    prev_fcw_target_id = fcw_target_obstacle_id;
+    previous_aeb_target_id_ = aeb_target_obstacle_id;
+    filtered_front_vehicle_speed_ = 0.0;
+    front_vehicle_accspd_ = 0.0;
+    stable_deceleration_count_ = 0;
+    invalid_acceleration_count_ = 0;
+    filtered_front_vehicle_speed_initialized_ = false;
   }
 
   double front_vehicle_accspd_raw = 0.0;
-  double front_vehicle_accspd = 0.0;
+  bool has_valid_acceleration_sample = false;
 
-  // Only record and calculate when valid target exists and speed >= 4 m/s
-  if (aeb_cip != 0 && std::fabs(aeb_front_vehicle_speed) >= 4.0) {
-    fcw_speed_history.push_back({current_time, aeb_front_vehicle_speed, aeb_target_obstacle_id});
+  // Keep estimating while the target is valid, including when its speed is
+  // below 4 m/s. Low-speed noise is handled by filtering and stability checks
+  // below instead of by dropping the sample entirely.
+  if (aeb_cip != 0) {
+    if (!filtered_front_vehicle_speed_initialized_) {
+      filtered_front_vehicle_speed_ =
+          std::max(aeb_front_vehicle_speed, 0.0);
+      filtered_front_vehicle_speed_initialized_ = true;
+    } else {
+      filtered_front_vehicle_speed_ =
+          kLowSpeedFilterAlpha * std::max(aeb_front_vehicle_speed, 0.0) +
+          (1.0 - kLowSpeedFilterAlpha) * filtered_front_vehicle_speed_;
+    }
+
+    fcw_speed_history.push_back({current_time,
+                                 aeb_front_vehicle_speed,
+                                 filtered_front_vehicle_speed_,
+                                 aeb_target_obstacle_id});
 
     // Remove entries older than 0.5s (keep some margin)
     while (!fcw_speed_history.empty() &&
@@ -396,23 +465,55 @@ bool LonSafety::Process(const LocalView& local_view,
     // Find speed closest to 0.4s ago
     for (auto it = fcw_speed_history.begin(); it != fcw_speed_history.end(); ++it) {
       double dt = current_time - it->timestamp;
-      if (dt >= kDeltaTime - 0.05 && dt <= kDeltaTime + 0.05) {
-        front_vehicle_accspd_raw = (aeb_front_vehicle_speed - it->speed) / kDeltaTime;
+      if (dt >= kDeltaTime - 0.05 && dt <= kDeltaTime + 0.05 &&
+          it->obstacle_id == aeb_target_obstacle_id) {
+        front_vehicle_accspd_raw =
+            (filtered_front_vehicle_speed_ - it->filtered_speed) /
+            kDeltaTime;
+        has_valid_acceleration_sample = true;
         break;
       }
     }
 
-    // 10-point moving average filter
-    accspd_buffer.push_back(front_vehicle_accspd_raw);
-    if (static_cast<int>(accspd_buffer.size()) > kFilterSize) {
-      accspd_buffer.pop_front();
+    if (has_valid_acceleration_sample) {
+      if (std::fabs(front_vehicle_accspd_raw) < kAccelerationDeadband) {
+        front_vehicle_accspd_raw = 0.0;
+      }
+
+      accspd_buffer.push_back(front_vehicle_accspd_raw);
+      if (static_cast<int>(accspd_buffer.size()) > kFilterSize) {
+        accspd_buffer.pop_front();
+      }
+
+      double filtered_acceleration = 0.0;
+      for (const auto& value : accspd_buffer) {
+        filtered_acceleration += value;
+      }
+      filtered_acceleration /=
+          static_cast<double>(accspd_buffer.size());
+      filtered_acceleration =
+          std::clamp(filtered_acceleration, -7.0, 0.0);
+
+      if (filtered_acceleration < -kAccelerationDeadband) {
+        ++stable_deceleration_count_;
+        invalid_acceleration_count_ = 0;
+        if (stable_deceleration_count_ >= kStableDecelerationFrames) {
+          front_vehicle_accspd_ = filtered_acceleration;
+        }
+      } else {
+        stable_deceleration_count_ = 0;
+        ++invalid_acceleration_count_;
+      }
+    } else {
+      ++invalid_acceleration_count_;
     }
-    for (const auto& v : accspd_buffer) {
-      front_vehicle_accspd += v;
+
+    if (invalid_acceleration_count_ > kMaxInvalidAccelerationFrames) {
+      front_vehicle_accspd_ = 0.0;
     }
-    front_vehicle_accspd = front_vehicle_accspd / static_cast<double>(accspd_buffer.size());
-    front_vehicle_accspd =std::clamp(front_vehicle_accspd, -7.0, 0.0);  // Clamp to [-6, 6] m/s^2
   }
+
+  const double front_vehicle_accspd = front_vehicle_accspd_;
 
   AINFO << "front_vehicle_accspd_raw: " << front_vehicle_accspd_raw
         << ", front_vehicle_accspd_filtered: " << front_vehicle_accspd;
@@ -497,22 +598,37 @@ bool LonSafety::Process(const LocalView& local_view,
     AINFO << "AEB braking active, elapsed: " << elapsed_brake_time << "s";
 
     // Calculate braking deceleration
-    relative_speed = std::clamp(relative_speed, 0.0, 100.0);
-    double brake_distance_ = std::max(aeb_current_distance -
+    const double braking_relative_speed =
+        std::clamp(predicted_relative_speed, 0.0, 100.0);
+    double brake_distance_ = std::max(predicted_relative_distance -
                             FLAGS_longitudinal_distance_buffer_for_test - 
-                            aeb_safe_dist_buf - config_.system_response_time() * relative_speed, 0.1);
+                            aeb_safe_dist_buf -
+                            config_.system_response_time() *
+                                braking_relative_speed,
+                        0.1);
 
     brake_distance_ = std::clamp(brake_distance_, 0.1, 100.0);
-    aeb_brake_decelerate_ = - (relative_speed * relative_speed) / (2 * brake_distance_)
-                                   + front_vehicle_accspd;
+    if (brake_distance_ <= 0.1 && ego_speed > 1.0) {
+      // The minimum braking distance has been reached. Use the configured
+      // maximum braking deceleration instead of dividing by the minimum
+      // distance and producing an excessively large value.
+      aeb_brake_decelerate_ = config_.imminent_brake_cmd();
+    } else {
+      aeb_brake_decelerate_ =
+          -(braking_relative_speed * braking_relative_speed) /
+          (2 * brake_distance_);
+    }
     AINFO << "aeb_brake_decelerate_:" << aeb_brake_decelerate_
           << " ,brake_distance_:" << brake_distance_
-          << " ,relative_speed:" << relative_speed
+          << " ,relative_speed:" << braking_relative_speed
           << " ,front_vehicle_accspd:" << front_vehicle_accspd
           << " , in_ego_speed:" << ego_speed
           << " ,aeb_front_vehicle_speed:" << aeb_front_vehicle_speed;
 
-    aeb_brake_decelerate_ = std::clamp(aeb_brake_decelerate_, config_.imminent_brake_cmd(), -2.5); 
+    // Negative values represent braking. Keep the command within the
+    // configured braking range and prevent a positive command.
+    aeb_brake_decelerate_ = std::clamp(
+        aeb_brake_decelerate_, config_.imminent_brake_cmd(), -2.5);
     AINFO << "aeb_brake_decelerate_limit_:" << aeb_brake_decelerate_;
     
     if(aeb_current_distance > d_min + 2.0) {
@@ -545,7 +661,8 @@ bool LonSafety::Process(const LocalView& local_view,
       // Continue braking (condition still met or minimum duration not reached)
         safety->set_risk_type(pnc::SafetyOutput::LON_LEAD_VEHICLE_RISK);
         safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
-        AINFO << "aeb_obstacle.type: " << aeb_obstacle.type();
+        AINFO << "aeb_obstacle.type: " << aeb_obstacle.type()
+              << " aeb_obstacle.is_debug_obstacle(): " << aeb_obstacle.is_debug_obstacle();
         const bool is_vru = aeb_obstacle.type() == 3 || aeb_obstacle.type() == 4;
         const double ego_speed_kph = std::fabs(pnc::TruckStateProvider::speed()) * 3.6;
         const bool allow_vru_deceleration = config_.occ_control_seq() > 0.5 &&

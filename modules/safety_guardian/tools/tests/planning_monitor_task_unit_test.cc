@@ -14,11 +14,12 @@
 
 namespace deepway {
 namespace safety_guardian {
+
+int g_failures = 0;
+
 namespace {
 
 constexpr double kDegToRad = M_PI / 180.0;
-
-int g_failures = 0;
 
 void ExpectTrue(bool condition, const std::string& message) {
   if (!condition) {
@@ -37,6 +38,7 @@ std::shared_ptr<DependencyInjector> MakeInjector(
 
 SafetyGuardianConfig MakePlanningMonitorConfig() {
   SafetyGuardianConfig config;
+  config.risk.min_alarm_hold_sec = 0.0;
   config.planning_monitor.enabled = true;
   config.planning_monitor.planner_sway_enabled = true;
   config.planning_monitor.planner_crosslane_enabled = true;
@@ -124,6 +126,8 @@ void ExpectPlanningMonitorIssue(const Frame& frame,
              code + " should not select a trajectory");
 }
 
+}  // namespace
+
 void TestPlannerSwayRecordsModelIssue() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
@@ -144,6 +148,39 @@ void TestPlannerSwayRecordsModelIssue() {
   FillChassis(35.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway frame 2");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+}
+
+void TestPlannerSwayHoldsIssueForMinDuration() {
+  auto config = MakePlanningMonitorConfig();
+  config.risk.min_alarm_hold_sec = 1.0;
+  config.planning_monitor.sway_pair_window_sec = 1.0;
+  config.planning_monitor.sway_total_window_sec = 0.8;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillChassis(35.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "sway hold frame 0");
+
+  auto frame1 = MakeFrame(2, 0.3);
+  FillChassis(-35.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "sway hold frame 1");
+
+  auto frame2 = MakeFrame(3, 0.6);
+  FillChassis(35.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "sway hold frame 2");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+
+  auto held = MakeFrame(4, 1.5);
+  FillChassis(0.0, &held);
+  ExpectTrue(task.Execute(&held, &output), "sway hold active");
+  ExpectPlanningMonitorIssue(held, "PLANNER_SWAY");
+
+  auto expired = MakeFrame(5, 1.7);
+  FillChassis(0.0, &expired);
+  ExpectTrue(task.Execute(&expired, &output), "sway hold expired");
+  ExpectTrue(expired.primary_driver_model().issues.empty(),
+             "sway issue should drop after min_alarm_hold_sec");
 }
 
 void TestPlannerCrosslaneRecordsModelIssue() {
@@ -276,12 +313,12 @@ void TestRoadDepartureDefaultFreespaceIgnored() {
              "default freespace boundary should not alarm");
 }
 
-}  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();

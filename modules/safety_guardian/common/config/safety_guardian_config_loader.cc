@@ -194,6 +194,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &config->stage.response_action_enabled,
                      line_num, error_message);
   }
+  if (key == "risk.min_alarm_hold_sec") {
+    return ApplyDouble(key, value, &config->risk.min_alarm_hold_sec, line_num,
+                       error_message);
+  }
   if (key == "world_model.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
                        line_num, error_message);
@@ -245,6 +249,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "ego_region_map.front_blind_radius_m") {
     return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_blind_half_angle_deg") {
+    return ApplyDouble(key, value, &ego_region_map.front_blind_half_angle_deg,
                        line_num, error_message);
   }
   if (key == "ego_region_map.front_blind_arc_samples") {
@@ -389,6 +397,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(
         key, value,
         &ego_predicted_trajectory.acceleration_filter_time_constant_sec,
+        line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_filter_time_constant_sec,
         line_num, error_message);
   }
   if (key == "ego_predicted_trajectory.acceleration_deadband_mps2") {
@@ -766,10 +780,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.dynamics_max_delta_time_sec, line_num,
                        error_message);
   }
-  if (key == "dynamics_monitor.issue_hold_sec") {
-    return ApplyDouble(key, value, &dynamics_monitor.issue_hold_sec, line_num,
-                       error_message);
-  }
   if (key == "dynamics_monitor.slip_rate_speed_threshold_kph") {
     return ApplyDouble(key, value,
                        &dynamics_monitor.slip_rate_speed_threshold_kph,
@@ -888,12 +898,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.drifting_understeer_coefficient,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_yaw_rate_threshold") {
-    return ApplyDouble(key, value, &dynamics_monitor.vehicle_yaw_rate_threshold,
+  if (key == "dynamics_monitor.drifting_yaw_rate_threshold") {
+    return ApplyDouble(key, value, &dynamics_monitor.drifting_yaw_rate_threshold,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_drifting_timer_sec") {
-    return ApplyDouble(key, value, &dynamics_monitor.vehicle_drifting_timer_sec,
+  if (key == "dynamics_monitor.drifting_timer_sec") {
+    return ApplyDouble(key, value, &dynamics_monitor.drifting_timer_sec,
                        line_num, error_message);
   }
 
@@ -1171,6 +1181,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   auto &cut_in = config->classified_risk.potential_cut_in;
   if (key == "classified_risk.potential_cut_in.enabled") {
     return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.potential_cut_in.min_lat_closing_mps") {
+    return ApplyDouble(key, value, &cut_in.min_lat_closing_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.potential_cut_in.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &cut_in.same_direction_heading_deg, line_num,
+                       error_message);
   }
   if (key == "classified_risk.potential_cut_in.consecutive_frames") {
     return ApplySize(key, value, &cut_in.consecutive_frames, line_num,

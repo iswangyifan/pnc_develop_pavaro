@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "common/logger.h"
+#include "common/safety_codriver/alarm_output.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
@@ -75,6 +76,37 @@ const char* MissReason(bool enabled, std::size_t processed_n,
   return "ok";
 }
 
+void SetOneReservedFromRegion(AlarmOutput* alarms,
+                              const WorldModelObstacle& obstacle) {
+  if (alarms == nullptr) {
+    return;
+  }
+  const auto& region = obstacle.region;
+  const bool left = region.ego_left_high_risk_area || region.ego_left_area ||
+                    region.left_crossing_area || region.left_front_cut_in_area;
+  const bool right = region.ego_right_high_risk_area || region.ego_right_area ||
+                     region.right_crossing_area ||
+                     region.right_front_cut_in_area;
+  if (left && !right) {
+    alarms->reserved_2.active = true;
+    return;
+  }
+  if (right && !left) {
+    alarms->reserved_3.active = true;
+    return;
+  }
+  if (left && right) {
+    if (std::isfinite(obstacle.sl_coordinate.SL_l) &&
+        obstacle.sl_coordinate.SL_l < 0.0) {
+      alarms->reserved_3.active = true;
+    } else {
+      alarms->reserved_2.active = true;
+    }
+    return;
+  }
+  alarms->reserved_1.active = true;
+}
+
 }  // namespace
 
 WrongWayVehicleAlarmTask::WrongWayVehicleAlarmTask(
@@ -112,8 +144,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     config = injector_->internal()->config().classified_risk.wrong_way_vehicle;
   }
 
-  auto* alarm = &frame->mutable_safety_codriver_model()
-                     ->alarms.wrong_way_vehicle_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->wrong_way_vehicle_warning;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -121,7 +153,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -129,6 +161,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->world_model().QueryPredictionObstacles().size();
 
   bool raw_hit = false;
+  const WorldModelObstacle* hit_obstacle = nullptr;
   uint32_t hit_id = 0;
   std::size_t vehicle_n = 0;
   std::size_t nearby_n = 0;
@@ -188,6 +221,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (hit && !raw_hit) {
       raw_hit = true;
       hit_id = obstacle.id;
+      hit_obstacle = &obstacle;
     }
   }
 
@@ -195,6 +229,9 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
+  if (alarm->active && hit_obstacle != nullptr) {
+    SetOneReservedFromRegion(alarms, *hit_obstacle);
+  }
 
   AINFO << "wrong-way: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n

@@ -3,6 +3,7 @@
 *.idea
 *.swap
 *.slxc
+compile_commands.json
 
 # matlab
 *.autosave

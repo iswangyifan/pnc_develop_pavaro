@@ -1214,10 +1214,12 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
   double steer = 0.0;
   double steer_rate_dps = 0.0;
   bool steer_valid = false;
+  bool steer_rate_valid = false;
   if (local_view_.chassis_info && local_view_.chassis_info->has_steer_info()) {
     const auto& steer_info = local_view_.chassis_info->steer_info();
     steer_valid = steer_info.steer_angle_isvalid();
     steer = steer_info.steer_angle_actual();
+    steer_rate_valid = steer_info.steer_angle_speed_isvalid();
     steer_rate_dps = steer_info.steer_angle_speed();
   }
   const double front_delta = steer / 1423.9 * (steer_valid ? 1.0 : 0.0);
@@ -1229,9 +1231,20 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
   const double abs_err = std::fabs(yaw_rate_error);
 
   const bool speed_ok = speed_kph > config_.drifting_speed_threshold();
-  const bool abs_err_ok = abs_err > config_.vehicle_yaw_rate_threshold();
-  // Start while still moving; keep counting through AEB speed drop.
-  if (abs_err_ok && (speed_ok || vehicle_drifting_timer_ > 0)) {
+  const double abs_ay = std::fabs(ay);
+  const double lat_accel_gate = config_.drifting_lat_accel_gate();
+  const bool ay_ok = abs_ay > lat_accel_gate;
+  const double max_steer_rate_dps = config_.drifting_max_steer_rate();
+  const bool steer_rate_ok =
+      !steer_rate_valid || std::fabs(steer_rate_dps) <= max_steer_rate_dps;
+  const bool abs_err_ok = abs_err > config_.drifting_yaw_rate_threshold();
+  const bool same_sign = yaw_rate * yaw_rate_reference >= 0.0;
+  const bool understeer =
+      same_sign && std::fabs(yaw_rate) + 1.0e-6 < std::fabs(yaw_rate_reference);
+  const bool yaw_err_ok = abs_err_ok && !understeer;
+  const bool raw_hit = speed_ok && ay_ok && steer_rate_ok && yaw_err_ok;
+  // Require the full gate every frame. Do not keep counting after speed drops.
+  if (raw_hit) {
     vehicle_drifting_timer_++;
   } else {
     vehicle_drifting_timer_ = 0;
@@ -1241,7 +1254,9 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
   debug->set_vehicle_drifting_timer(vehicle_drifting_timer_);
 
   AINFO << "CheckVehicleDriftingCondition:"
-        << " speed_ok=" << speed_ok << " abs_err_ok=" << abs_err_ok
+        << " speed_ok=" << speed_ok << " ay_ok=" << ay_ok
+        << " steer_rate_ok=" << steer_rate_ok << " abs_err_ok=" << abs_err_ok
+        << " understeer=" << understeer << " yaw_err_ok=" << yaw_err_ok
         << " spd_kph=" << speed_kph << " Ay=" << ay << " Ay_cal=" << ay_cal
         << " yaw=" << yaw_rate << " yaw_ref=" << yaw_rate_reference
         << " yaw_err=" << yaw_rate_error << " abs_err=" << abs_err
@@ -1250,7 +1265,7 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
 
   bool is_drifting_flg = false;
   if (vehicle_drifting_timer_ * 1.0 / FLAGS_safety_monitor_loop_rate >=
-          config_.vehicle_drifting_timer() ||
+          config_.drifting_timer() ||
       FLAGS_vehicle_drifting_test) {
     AWARN << "CheckVehicleDriftingCondition vehicle drifting risk";
     is_drifting_flg = true;

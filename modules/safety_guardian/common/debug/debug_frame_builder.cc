@@ -1240,6 +1240,24 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   return debug_collision;
 }
 
+DebugObstacleRegion BuildDebugObstacleRegion(
+    const WorldModelObstacle::Region& region) {
+  DebugObstacleRegion debug_region;
+  debug_region.front_driving_area = region.front_driving_area;
+  debug_region.front_blind_area = region.front_blind_area;
+  debug_region.ego_body_area = region.ego_body_area;
+  debug_region.ego_rear_area = region.ego_rear_area;
+  debug_region.ego_left_area = region.ego_left_area;
+  debug_region.ego_right_area = region.ego_right_area;
+  debug_region.ego_left_high_risk_area = region.ego_left_high_risk_area;
+  debug_region.ego_right_high_risk_area = region.ego_right_high_risk_area;
+  debug_region.left_crossing_area = region.left_crossing_area;
+  debug_region.right_crossing_area = region.right_crossing_area;
+  debug_region.left_front_cut_in_area = region.left_front_cut_in_area;
+  debug_region.right_front_cut_in_area = region.right_front_cut_in_area;
+  return debug_region;
+}
+
 DebugOccPolygon BuildDebugOccPolygon(const WorldModelOccPolygon& polygon) {
   DebugOccPolygon debug_polygon;
   debug_polygon.id = polygon.id;
@@ -1385,6 +1403,7 @@ DebugObstacle BuildDebugPredictionObstacle(
         static_displacement_threshold_m);
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(processed->collision_info);
+    debug_obstacle.region = BuildDebugObstacleRegion(processed->region);
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     debug_obstacle.classification = "invalid_geometry";
@@ -1392,6 +1411,7 @@ DebugObstacle BuildDebugPredictionObstacle(
         "filtered by PredictionObstacleProcessTask: invalid dimensions";
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(obstacle.collision_info);
+    debug_obstacle.region = BuildDebugObstacleRegion(obstacle.region);
   }
 
   const auto& trajectories_source =
@@ -1620,9 +1640,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   debug_summary->reason = summary.reason;
   const auto& ego_state = ego_model.State();
   frame.ego.valid = ego_model.HasState();
-  frame.ego.x = ego_state.x;
-  frame.ego.y = ego_state.y;
-  frame.ego.heading = ego_state.heading;
+  frame.ego.x = ego_state.loc_x;
+  frame.ego.y = ego_state.loc_y;
+  frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;

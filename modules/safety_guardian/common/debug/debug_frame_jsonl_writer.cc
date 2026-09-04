@@ -128,6 +128,31 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
           << "\"}";
 }
 
+void WriteObstacleRegion(const DebugObstacleRegion& region,
+                         std::ostream* output) {
+  *output << "{\"front_driving_area\":"
+          << (region.front_driving_area ? "true" : "false")
+          << ",\"front_blind_area\":"
+          << (region.front_blind_area ? "true" : "false")
+          << ",\"ego_body_area\":" << (region.ego_body_area ? "true" : "false")
+          << ",\"ego_rear_area\":" << (region.ego_rear_area ? "true" : "false")
+          << ",\"ego_left_area\":" << (region.ego_left_area ? "true" : "false")
+          << ",\"ego_right_area\":"
+          << (region.ego_right_area ? "true" : "false")
+          << ",\"ego_left_high_risk_area\":"
+          << (region.ego_left_high_risk_area ? "true" : "false")
+          << ",\"ego_right_high_risk_area\":"
+          << (region.ego_right_high_risk_area ? "true" : "false")
+          << ",\"left_crossing_area\":"
+          << (region.left_crossing_area ? "true" : "false")
+          << ",\"right_crossing_area\":"
+          << (region.right_crossing_area ? "true" : "false")
+          << ",\"left_front_cut_in_area\":"
+          << (region.left_front_cut_in_area ? "true" : "false")
+          << ",\"right_front_cut_in_area\":"
+          << (region.right_front_cut_in_area ? "true" : "false") << "}";
+}
+
 void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
                     std::ostream* output) {
   *output << "[";
@@ -205,6 +230,8 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     *output << "]";
     *output << ",\"collision_info\":";
     WriteCollisionInfo(obstacle.collision_info, output);
+    *output << ",\"region\":";
+    WriteObstacleRegion(obstacle.region, output);
     *output << "}";
   }
   *output << "]";

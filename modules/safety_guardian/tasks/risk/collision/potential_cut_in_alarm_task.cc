@@ -37,6 +37,33 @@ bool NearbyFrontSide(const WorldModelObstacle& obstacle) {
          s < kNearbySMaxM && std::fabs(l) < kNearbyAbsLM;
 }
 
+bool HasFrontLeftCollision(const WorldModelObstacle& obstacle) {
+  return obstacle.collision_info.has_collision &&
+         obstacle.collision_info.contact_region ==
+             CollisionContactRegion::FRONT_LEFT;
+}
+
+bool HasFrontRightCollision(const WorldModelObstacle& obstacle) {
+  return obstacle.collision_info.has_collision &&
+         obstacle.collision_info.contact_region ==
+             CollisionContactRegion::FRONT_RIGHT;
+}
+
+bool PassesCutInKinematics(bool left_side, const WorldModelObstacle& obstacle,
+                           const EgoState& ego,
+                           const PotentialCutInAlarmConfig& config) {
+  if (!classified_alarm::IsSameDirection(
+          obstacle, ego, config.same_direction_heading_deg)) {
+    return false;
+  }
+  if (!std::isfinite(obstacle.vel_y_rel)) {
+    return false;
+  }
+  return classified_alarm::LateralClosingTowardEgo(left_side,
+                                                   obstacle.vel_y_rel) >=
+         config.min_lat_closing_mps;
+}
+
 const char* MissReason(bool enabled, std::size_t processed_n,
                        std::size_t vehicle_n, bool raw_hit, bool active) {
   if (!enabled) {
@@ -70,25 +97,32 @@ bool PotentialCutInAlarmTask::Init() { return true; }
 void PotentialCutInAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool PotentialCutInAlarmTask::EvaluateLeft(
-    const WorldModelObstacle& obstacle) const {
-  if (!classified_alarm::IsVehicle(obstacle)) {
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const PotentialCutInAlarmConfig& config) const {
+  if (!classified_alarm::IsVehicle(obstacle) ||
+      !PassesCutInKinematics(true, obstacle, ego, config)) {
     return false;
   }
-  return classified_alarm::InCutInArea(obstacle, true) ||
-         (obstacle.collision_info.has_collision &&
-          obstacle.collision_info.contact_region ==
-              CollisionContactRegion::FRONT_LEFT);
+  if (classified_alarm::InCutInArea(obstacle, true)) {
+    return true;
+  }
+  // Future FRONT_LEFT overlap is only a cut-in when the object is already
+  // beside/ahead nearby. Far crossing traffic that later clips the tractor
+  // front-left corner is a front collision, not a merge.
+  return HasFrontLeftCollision(obstacle) && NearbyFrontSide(obstacle);
 }
 
 bool PotentialCutInAlarmTask::EvaluateRight(
-    const WorldModelObstacle& obstacle) const {
-  if (!classified_alarm::IsVehicle(obstacle)) {
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const PotentialCutInAlarmConfig& config) const {
+  if (!classified_alarm::IsVehicle(obstacle) ||
+      !PassesCutInKinematics(false, obstacle, ego, config)) {
     return false;
   }
-  return classified_alarm::InCutInArea(obstacle, false) ||
-         (obstacle.collision_info.has_collision &&
-          obstacle.collision_info.contact_region ==
-              CollisionContactRegion::FRONT_RIGHT);
+  if (classified_alarm::InCutInArea(obstacle, false)) {
+    return true;
+  }
+  return HasFrontRightCollision(obstacle) && NearbyFrontSide(obstacle);
 }
 
 bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -102,8 +136,8 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     config = injector_->internal()->config().classified_risk.potential_cut_in;
   }
 
-  auto* alarm = &frame->mutable_safety_codriver_model()
-                     ->alarms.potential_cut_in_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->potential_cut_in_warning;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -111,6 +145,7 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -129,17 +164,11 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     ++vehicle_n;
     const bool ci_L = classified_alarm::InCutInArea(obstacle, true);
     const bool ci_R = classified_alarm::InCutInArea(obstacle, false);
-    const bool fl_coll =
-        obstacle.collision_info.has_collision &&
-        obstacle.collision_info.contact_region ==
-            CollisionContactRegion::FRONT_LEFT;
-    const bool fr_coll =
-        obstacle.collision_info.has_collision &&
-        obstacle.collision_info.contact_region ==
-            CollisionContactRegion::FRONT_RIGHT;
+    const bool fl_coll = HasFrontLeftCollision(obstacle);
+    const bool fr_coll = HasFrontRightCollision(obstacle);
     const bool nearby = NearbyFrontSide(obstacle);
-    const bool left_hit = EvaluateLeft(obstacle);
-    const bool right_hit = EvaluateRight(obstacle);
+    const bool left_hit = EvaluateLeft(obstacle, ego, config);
+    const bool right_hit = EvaluateRight(obstacle, ego, config);
     if (nearby) {
       ++nearby_n;
     }
@@ -167,6 +196,16 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " l=" << obstacle.sl_coordinate.SL_l
           << " vx=" << obstacle.vx << " vy=" << obstacle.vy
           << " vy_rel=" << obstacle.vel_y_rel
+          << " hd_deg=" << classified_alarm::HeadingAbsDiffDeg(obstacle, ego)
+          << " same_dir="
+          << classified_alarm::Yn(classified_alarm::IsSameDirection(
+                 obstacle, ego, config.same_direction_heading_deg))
+          << " close_L="
+          << classified_alarm::LateralClosingTowardEgo(true,
+                                                       obstacle.vel_y_rel)
+          << " close_R="
+          << classified_alarm::LateralClosingTowardEgo(false,
+                                                       obstacle.vel_y_rel)
           << " ciL=" << classified_alarm::Yn(ci_L)
           << " ciR=" << classified_alarm::Yn(ci_R)
           << " L=" << classified_alarm::Yn(obstacle.region.ego_left_area)
@@ -190,6 +229,9 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
+  if (alarm->active) {
+    alarms->reserved_1.active = true;
+  }
 
   AINFO << "cut-in: active=" << classified_alarm::Yn(alarm->active)
         << " raw_pred=" << raw_pred_n

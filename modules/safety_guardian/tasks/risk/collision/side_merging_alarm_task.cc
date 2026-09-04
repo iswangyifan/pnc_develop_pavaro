@@ -34,7 +34,7 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
 }
 
 bool IsVehicle(const WorldModelObstacle& obstacle) {
-  return obstacle.type == WorldModelObstacle::ObstacleType::VEHICLE;
+  return classified_alarm::IsVehicle(obstacle);
 }
 
 double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
@@ -44,13 +44,13 @@ double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
 bool IsSameDirection(const WorldModelObstacle& obstacle, const EgoState& ego,
                      double max_heading_diff_deg) {
   if (!ego.valid || !std::isfinite(obstacle.heading) ||
-      !std::isfinite(ego.heading)) {
+      !std::isfinite(ego.loc_heading)) {
     return false;
   }
   const double max_diff_rad =
       std::max(0.0, max_heading_diff_deg) * kDegToRad;
   const double heading_diff = std::fabs(
-      geometry::NormalizeAngle(obstacle.heading - ego.heading));
+      geometry::NormalizeAngle(obstacle.heading - ego.loc_heading));
   return heading_diff <= max_diff_rad;
 }
 
@@ -159,8 +159,8 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     config = injector_->internal()->config().classified_risk.side_merging;
   }
 
-  auto* alarm = &frame->mutable_safety_codriver_model()
-                     ->alarms.side_merging_object_warning;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  auto* alarm = &alarms->side_merging_object_warning;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -169,7 +169,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -177,6 +177,8 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->world_model().QueryPredictionObstacles().size();
 
   bool raw_hit = false;
+  bool hit_left = false;
+  bool hit_right = false;
   uint32_t hit_id = 0;
   std::size_t nearby_n = 0;
   std::size_t side_n = 0;
@@ -256,6 +258,12 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit = true;
       hit_id = obstacle.id;
     }
+    if (left_hit) {
+      hit_left = true;
+    }
+    if (right_hit) {
+      hit_right = true;
+    }
   }
 
   if (raw_hit) {
@@ -267,6 +275,14 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t required_frames =
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
+  if (alarm->active) {
+    if (hit_left) {
+      alarms->reserved_2.active = true;
+    }
+    if (hit_right) {
+      alarms->reserved_3.active = true;
+    }
+  }
 
   AINFO << "side merging: active="
         << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n

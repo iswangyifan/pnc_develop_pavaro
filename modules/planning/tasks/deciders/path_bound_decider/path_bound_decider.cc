@@ -5,9 +5,17 @@
 #include "tasks/deciders/path_bound_decider/path_bound_decider.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <math.h>
 #include <deque>
+#include <utility>
+#include <functional>
+
+#ifndef ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
+#define ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG 1
+#endif
 
 #include "common/logger.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -15,6 +23,7 @@
 #include "common/reference_line_info/reference_line_info.h"
 
 #include "common/math/box2d.h"
+#include "common/math/lookup_table_1d.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -40,6 +49,119 @@ using ObstacleEdge = PathBoundDecider::ObstacleEdge;
 using ObstacleBoundSection = PathBoundDecider::ObstacleBoundSection;
 
 constexpr int kUnknownLanesToRoadEdge = -1;
+constexpr char kDefaultBlockingObstacleId[] = "NONE";
+
+#if ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
+class SweepObstacleDebugRecorder {
+ public:
+  explicit SweepObstacleDebugRecorder(const std::size_t candidate_count) {
+    constexpr std::size_t kEstimatedBytesPerObstacle = 96;
+    const std::size_t reserve_count =
+        std::min(candidate_count, kMaxRecordedObstacleCount);
+    json_.reserve(2 + reserve_count * kEstimatedBytesPerObstacle);
+    json_.push_back('[');
+  }
+
+  void Record(const Obstacle& obstacle, const double obstacle_lat_buffer) {
+    if (recorded_obstacle_count_ >= kMaxRecordedObstacleCount) {
+      return;
+    }
+    if (recorded_obstacle_count_ > 0) {
+      json_.push_back(',');
+    }
+    json_.append("{\"id\":");
+    AppendJsonEscapedString(obstacle.id());
+    json_.append(",\"x\":");
+    AppendFiniteJsonNumber(obstacle.perception_obstacle().position().x());
+    json_.append(",\"y\":");
+    AppendFiniteJsonNumber(obstacle.perception_obstacle().position().y());
+    json_.append(",\"buffer\":");
+    AppendFiniteJsonNumber(
+        std::isfinite(obstacle_lat_buffer) ? obstacle_lat_buffer
+                                           : FLAGS_obstacle_lat_buffer);
+    json_.push_back('}');
+    ++recorded_obstacle_count_;
+  }
+
+  void Flush(pnc::Debug* const debug_info) {
+    if (debug_info == nullptr) {
+      return;
+    }
+    json_.push_back(']');
+    (*debug_info->mutable_name_value2())
+        ["path_bound.dynamic_buffer.sweep_obstacles"] = std::move(json_);
+  }
+
+ private:
+  static constexpr std::size_t kMaxRecordedObstacleCount = 128;
+
+  void AppendJsonEscapedString(const std::string& value) {
+    static constexpr char kHexDigits[] = "0123456789abcdef";
+    json_.push_back('"');
+    for (const unsigned char character : value) {
+      switch (character) {
+        case '"':
+          json_.append("\\\"");
+          break;
+        case '\\':
+          json_.append("\\\\");
+          break;
+        case '\b':
+          json_.append("\\b");
+          break;
+        case '\f':
+          json_.append("\\f");
+          break;
+        case '\n':
+          json_.append("\\n");
+          break;
+        case '\r':
+          json_.append("\\r");
+          break;
+        case '\t':
+          json_.append("\\t");
+          break;
+        default:
+          if (character < 0x20) {
+            json_.append("\\u00");
+            json_.push_back(kHexDigits[(character >> 4) & 0x0f]);
+            json_.push_back(kHexDigits[character & 0x0f]);
+          } else {
+            json_.push_back(static_cast<char>(character));
+          }
+          break;
+      }
+    }
+    json_.push_back('"');
+  }
+
+  void AppendFiniteJsonNumber(const double value) {
+    if (!std::isfinite(value)) {
+      json_.append("null");
+      return;
+    }
+    char number_buffer[384];
+    const auto result = std::to_chars(
+        number_buffer, number_buffer + sizeof(number_buffer), value,
+        std::chars_format::fixed, 3);
+    if (result.ec == std::errc()) {
+      json_.append(number_buffer, result.ptr);
+    } else {
+      json_.append("null");
+    }
+  }
+
+  std::string json_;
+  std::size_t recorded_obstacle_count_ = 0;
+};
+#else
+class SweepObstacleDebugRecorder {
+ public:
+  explicit SweepObstacleDebugRecorder(const std::size_t) {}
+  void Record(const Obstacle&, const double) {}
+  void Flush(pnc::Debug*) {}
+};
+#endif
 
 struct EpoRoadWidthSanityResult {
   double left_width = 0.0;
@@ -68,6 +190,32 @@ constexpr double kBorrowSideMiddleClosingSpeedDiff = 1.0;
 constexpr double kBorrowSideFrontClosingSpeedDiff = 1.5;
 constexpr double kBorrowSideFrontIntrusionRatioThreshold = 0.5;
 
+constexpr double kTollGateOccMaxSpeed = 10.0 / 3.6;
+constexpr double kTollGateOccReleaseAlpha = 0.07;
+constexpr double kTollGateOccMaxReleaseStep = 0.05;
+constexpr double kTollGateOccReleaseFinishEpsilon = 0.02;
+constexpr double kTollGateOccPassabilityMargin = 0.1;
+constexpr double kTollGateOccStartSJumpThreshold = 1.0;
+constexpr double kTollGateMaxLaneBoundExpansion = 1.0;
+constexpr int kTollGateOccDisappearanceHoldFrames = 10;
+constexpr int kTollGateOccObservedWidenHoldFrames = 5;
+constexpr std::uint8_t kTollGateOccSource = 1U;
+constexpr std::uint8_t kTollGateNonOccSource = 2U;
+constexpr double kTollGateOccPassThroughMinForwardDistance = 5.0;
+constexpr double kTollGateOccPassThroughForwardTime = 3.0;
+constexpr bool kEnableTollGateOccTargetLEma = true;
+constexpr double kTollGateOccTargetLEmaAlpha = 0.2;  
+
+enum class TollGateOccPassThroughCenterLMode {
+  kSelectedCenterLPosition = 0,
+  kNearestBilateralOccWithDynamicForwardDistance,
+};
+
+constexpr TollGateOccPassThroughCenterLMode
+    kDefaultTollGateOccPassThroughCenterLMode =
+        TollGateOccPassThroughCenterLMode::
+            kNearestBilateralOccWithDynamicForwardDistance;
+
 const char* BorrowSideObstacleZoneName(const BorrowSideObstacleZone zone) {
   switch (zone) {
     case BorrowSideObstacleZone::kRear:
@@ -95,11 +243,14 @@ bool IsVehicleLikeBorrowSideObstacle(const Obstacle& obstacle) {
 
   switch (perception_obstacle.sub_type()) {
     case pnc::PerceptionObstacle::ST_CAR:
-    case pnc::PerceptionObstacle::ST_VAN:
-    case pnc::PerceptionObstacle::ST_TRUCK:
+    case pnc::PerceptionObstacle::ST_LIGHT_TRUCK:
+    case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+    case pnc::PerceptionObstacle::ST_TRAILER:
+    case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+    case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
     case pnc::PerceptionObstacle::ST_BUS:
-    case pnc::PerceptionObstacle::ST_VAN_MICRO:
-    case pnc::PerceptionObstacle::ST_VAN_MEDIUM:
+    case pnc::PerceptionObstacle::ST_FIRE_ENGINE:
+    case pnc::PerceptionObstacle::ST_NONSTANDARD_VEHICLE:
       return true;
     default:
       return false;
@@ -468,6 +619,63 @@ double PathBoundDecider::NarrowCorridorStaticObstacleBuffer(
   return narrowed_buffer;
 }
 
+double PathBoundDecider::CalculateStaticObstacleLatBufferByDynamicLUT(
+    const Obstacle& obstacle, const double default_buffer) const {
+  if (obstacle.is_occ() ||
+      obstacle.perception_obstacle().sub_type() ==
+          pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+      obstacle.id() == lane_change_target_obstacle_id_ ||
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE ||
+      IsInLeadVehicleFrontOverlapRange(obstacle)) {
+    return default_buffer;
+  }
+
+  const double ego_speed = pnc::TruckStateProvider::speed();
+  if (!std::isfinite(ego_speed) || ego_speed <= pnc::kMathEpsilon) {
+    return default_buffer;
+  }
+
+  constexpr double kKilometersPerHourPerMeterPerSecond = 3.6;
+  constexpr double kTtcFullLut = 3.0;
+  constexpr double kTtcKeepDefault = 5.0;
+  static const pnc::LookupTable1D kStaticObstacleLatBufferLut({
+      {0.0, 0.5},
+      {20.0, 0.5},
+      {30.0, 0.25},
+      {50.0, 0.2},
+  });
+
+  const double obstacle_gap_s =
+      obstacle.sl_boundary().start_s() - adc_s_occ_.first;
+  const double ttc = std::fmax(0.0, obstacle_gap_s) / ego_speed;
+  if (ttc >= kTtcKeepDefault) {
+    return default_buffer;
+  }
+
+  const double speed_kph =
+      ego_speed * kKilometersPerHourPerMeterPerSecond;
+  const double speed_lut_buffer =
+      std::fmin(default_buffer,
+                kStaticObstacleLatBufferLut.Lookup(speed_kph));
+  const double blend_ratio = std::fmin(
+      1.0, std::fmax(0.0, (kTtcKeepDefault - ttc) /
+                              (kTtcKeepDefault - kTtcFullLut)));
+  const double final_buffer =
+      default_buffer + blend_ratio * (speed_lut_buffer - default_buffer);
+
+  // if (final_buffer < default_buffer - pnc::kMathEpsilon) {
+  //   ADEBUG << "Static obstacle lateral buffer adjusted, obstacle_id="
+  //          << obstacle.id() << ", speed_kph=" << speed_kph
+  //          << ", gap_s=" << obstacle_gap_s << ", ttc=" << ttc
+  //          << ", speed_lut_buffer=" << speed_lut_buffer
+  //          << ", blend_ratio=" << blend_ratio
+  //          << ", default_buffer=" << default_buffer
+  //          << ", final_buffer=" << final_buffer;
+  // }
+  return final_buffer;
+}
+
 void maxSlidingWindow(const std::vector<double>& origin_nums,
                       const int window_size,
                       std::vector<double>* const result) {
@@ -527,6 +735,7 @@ void PathBoundDecider::Reset() {
   bound_filter_ = pnc::MeanFilter(
       static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
   bound_filter_.Clear();
+  ResetTollGateOccBoundaryStabilization();
 }
 
 void PathBoundDecider::PostProcessBound(
@@ -571,6 +780,7 @@ void PathBoundDecider::PostProcessBound(
 bool PathBoundDecider::Process(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
+  ResetRegularPathBoundBlockingDebug();
   // Sanity checks.
   if (frame == nullptr) {
     AERROR << "Frame ptr is nullptr.";
@@ -739,8 +949,12 @@ bool PathBoundDecider::Process(
       return false;
     }
 
-    if (!InitObstacleBoundByLaneBound(*reference_line_info, lane_bound,
-                                      &obstacles_bound)) {
+    const bool init_obstacle_bound_success = InitObstacleBoundByLaneBound(
+        *reference_line_info, lane_bound, &obstacles_bound);
+    RecordRegularPathBoundBlockingDebug(
+        BlockingDebugPhase::kRegularInitKappa,
+        last_init_obstacle_blocking_result_);
+    if (!init_obstacle_bound_success) {
       AERROR << "Failed to initialize obstacle bound.";
       return false;
     }
@@ -812,6 +1026,14 @@ bool PathBoundDecider::Process(
   regular_boundary.set_path_boundary(path_bound_pair);
   regular_boundary.set_label("regular");
   regular_boundary.set_is_path_boundary_clear(is_bound_clear); 
+
+  pnc::PathPoint toll_gate_occ_pass_through_point;
+  if (FindTollGateOccPassThroughPoint(
+          *reference_line_info, regular_boundary,
+          &toll_gate_occ_pass_through_point)) {
+    regular_boundary.set_toll_gate_occ_pass_through_point(
+        toll_gate_occ_pass_through_point);
+  }
 
   //-------------path boundary------------------------
   reference_line_info->SetBlockingObstacle(blocking_obstacle_id);
@@ -1559,6 +1781,7 @@ bool PathBoundDecider::InitLaneBoundByFallbackBound(
 bool PathBoundDecider::InitObstacleBoundByLaneBound(
     const ReferenceLineInfo& reference_line_info, const PathBound& lane_bound,
     PathBound* const obstacles_bound) {
+  last_init_obstacle_blocking_result_ = PathBoundBlockingResult();
   ADEBUG << "-------Init obstacle bound------";
   if (obstacles_bound == nullptr) {
     AERROR << "Obstacle Bound is nullptr.";
@@ -1636,6 +1859,7 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
         pnc::TruckConfigProvider::GetConfig().trailer_config().front_overhang_length();
   }
   
+  int detected_path_blocked_idx = -1;
   int path_blocked_idx = -1;
   if (obstacles_bound->size() > filted_kappas_.size()) {
     AWARN << "Insufficient filtered kappas. obstacles_bound="
@@ -1651,12 +1875,23 @@ bool PathBoundDecider::InitObstacleBoundByLaneBound(
                                   std::get<1>(obstacles_bound->at(i)),
                                   width_limited_by_kappa, obstacles_bound)) {
       AERROR << "UpdatePathBoundWithKappa failed. Blocked at " << i;
+      if (detected_path_blocked_idx == -1) {
+        detected_path_blocked_idx = static_cast<int>(i);
+      }
       path_blocked_idx = static_cast<int>(i);
     }
   }
   // PrintBound("fall back obstacle2 ", *obstacles_bound);
   
   // TrimPathBounds(path_blocked_idx, path_bound);
+  if (path_blocked_idx != -1) {
+    last_init_obstacle_blocking_result_.valid = true;
+    last_init_obstacle_blocking_result_.type = BlockType::kLaneBound;
+    last_init_obstacle_blocking_result_.detected_s =
+        std::get<0>(obstacles_bound->at(detected_path_blocked_idx));
+    last_init_obstacle_blocking_result_.trim_s =
+        std::get<0>(obstacles_bound->at(path_blocked_idx));
+  }
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   ADEBUG << "Trim path_bound size = " << obstacles_bound->size();
   if (obstacles_bound->empty()) {
@@ -1773,11 +2008,23 @@ bool PathBoundDecider::GenerateRegularBound(
   ADEBUG << "externded_right_obstacle_bound_sections size "
          << externded_right_obstacle_bound_sections.size();
 
-  CheckBlocking(reference_line_info, 
+  ApplyTollGateOccBoundaryStabilization(
+      reference_line_info, *lane_bound,
+      externded_left_obstacle_bound_sections,
+      externded_right_obstacle_bound_sections, obstacles_bound);
+
+  ApplyTollGateOccOppositeSideExpansion(
+      reference_line_info, externded_left_obstacle_bound_sections,
+      externded_right_obstacle_bound_sections, lane_bound, obstacles_bound);
+
+  CheckBlocking(reference_line_info,
                 externded_left_obstacle_bound_sections,
                 externded_right_obstacle_bound_sections, 
                 origin_bostacles_bound, lane_bound,
                 obstacles_bound, blocking_obstacle_id, is_bound_clear);
+  RecordRegularPathBoundBlockingDebug(
+      BlockingDebugPhase::kRegularCheck,
+      last_check_blocking_result_);
   ADEBUG << "blocking_obstacle_id " << *blocking_obstacle_id;
   ADEBUG << "is_bound_clear " << *is_bound_clear;
   UpdateLaneBoundByObstacleBound(*obstacles_bound, lane_bound);
@@ -1942,6 +2189,899 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
   return true;
 }
 
+void PathBoundDecider::ResetTollGateOccBoundaryStabilization() {
+  toll_gate_occ_bound_state_.clear();
+  toll_gate_occ_next_bound_state_.clear();
+  toll_gate_occ_reference_line_id_.clear();
+  toll_gate_occ_previous_start_s_ = 0.0;
+  toll_gate_occ_previous_adc_s_ = 0.0;
+  toll_gate_occ_state_valid_ = false;
+  ResetTollGateOccTargetLEma();
+}
+
+void PathBoundDecider::ResetTollGateOccTargetLEma() const {
+  toll_gate_occ_target_l_ema_ = 0.0;
+  toll_gate_occ_target_l_ema_valid_ = false;
+}
+
+double PathBoundDecider::FilterTollGateOccPassThroughTargetL(
+    const double raw_target_l) const {
+  if (!kEnableTollGateOccTargetLEma) {
+    ResetTollGateOccTargetLEma();
+    return raw_target_l;
+  }
+
+  if (!toll_gate_occ_target_l_ema_valid_) {
+    toll_gate_occ_target_l_ema_ = raw_target_l;
+    toll_gate_occ_target_l_ema_valid_ = true;
+    return raw_target_l;
+  }
+
+  const double alpha = std::clamp(kTollGateOccTargetLEmaAlpha, 0.0, 1.0);
+  toll_gate_occ_target_l_ema_ =
+      alpha * raw_target_l + (1.0 - alpha) * toll_gate_occ_target_l_ema_;
+  return toll_gate_occ_target_l_ema_;
+}
+
+bool PathBoundDecider::FindTollGateOccPassThroughPoint(
+    const ReferenceLineInfo& reference_line_info,
+    const PathBoundary& regular_boundary,
+    pnc::PathPoint* const pass_through_point) const {
+  auto* name_value1 =
+      internal_->mutable_debug_info()->mutable_name_value1();
+  (*name_value1)["path_bound.toll_occ_pass_through.active"] = 0.0;
+  (*name_value1)["path_bound.toll_occ_pass_through.candidate_count"] = 0.0;
+  (*name_value1)["path_bound.toll_occ_pass_through.s"] = 0.0;
+  (*name_value1)["path_bound.toll_occ_pass_through.l"] = 0.0;
+  (*name_value1)["path_bound.toll_occ_pass_through.raw_mean_l"] = 0.0;
+  (*name_value1)["path_bound.toll_occ_pass_through.ema_enabled"] =
+      kEnableTollGateOccTargetLEma ? 1.0 : 0.0;
+
+  if (pass_through_point == nullptr ||
+      internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE ||
+      !toll_gate_occ_state_valid_ || toll_gate_occ_bound_state_.empty() ||
+      toll_gate_occ_source_masks_.size() !=
+          toll_gate_occ_bound_state_.size()) {
+    ResetTollGateOccTargetLEma();
+    return false;
+  }
+
+  const auto& obstacle_boundary = regular_boundary.obstacle_boundary();
+  const auto& path_boundary = regular_boundary.path_boundary();
+  if (obstacle_boundary.empty() ||
+      obstacle_boundary.size() != path_boundary.size() ||
+      regular_boundary.delta_s() <= pnc::kMathEpsilon) {
+    ResetTollGateOccTargetLEma();
+    return false;
+  }
+
+  size_t state_idx = 0U;
+  size_t candidate_count = 0U;
+  bool found = false;
+  double nearest_candidate_s = 0.0;
+  double center_l_sum = 0.0;
+  double nearest_bilateral_occ_s = std::numeric_limits<double>::max();
+  const double fixed_min_pass_through_s =
+      adc_frenet_s_ + kTollGateOccPassThroughMinForwardDistance;
+  for (size_t i = 0; i < obstacle_boundary.size(); ++i) {
+    const double s = regular_boundary.start_s() +
+        static_cast<double>(i) * regular_boundary.delta_s();
+    if (s <= adc_frenet_s_ + pnc::kMathEpsilon ||
+        (kDefaultTollGateOccPassThroughCenterLMode ==
+             TollGateOccPassThroughCenterLMode::kSelectedCenterLPosition &&
+         s <= fixed_min_pass_through_s + pnc::kMathEpsilon)) {
+      continue;
+    }
+    while (state_idx < toll_gate_occ_bound_state_.size() &&
+           toll_gate_occ_bound_state_[state_idx].s <
+               s - pnc::kMathEpsilon) {
+      ++state_idx;
+    }
+    if (state_idx >= toll_gate_occ_bound_state_.size() ||
+        std::fabs(toll_gate_occ_bound_state_[state_idx].s - s) >
+            pnc::kMathEpsilon) {
+      continue;
+    }
+
+    const auto& state = toll_gate_occ_bound_state_[state_idx];
+    const auto& source = toll_gate_occ_source_masks_[state_idx];
+    if (!state.left_occ_latched || !state.right_occ_latched ||
+        (source.left & kTollGateNonOccSource) != 0U ||
+        (source.right & kTollGateNonOccSource) != 0U) {
+      continue;
+    }
+
+    const double right_l = obstacle_boundary[i].first;
+    const double left_l = obstacle_boundary[i].second;
+    if (left_l <= right_l + pnc::kMathEpsilon) {
+      continue;
+    }
+    const double center_l = 0.5 * (right_l + left_l);
+    if (center_l < path_boundary[i].first - pnc::kMathEpsilon ||
+        center_l > path_boundary[i].second + pnc::kMathEpsilon) {
+      continue;
+    }
+
+    ++candidate_count;
+    center_l_sum += center_l;
+    nearest_bilateral_occ_s = std::min(nearest_bilateral_occ_s, s);
+    if (!found) {
+      found = true;
+      nearest_candidate_s = s;
+    }
+  }
+
+  (*name_value1)["path_bound.toll_occ_pass_through.candidate_count"] =
+      static_cast<double>(candidate_count);
+  if (!found) {
+    ResetTollGateOccTargetLEma();
+    return false;
+  }
+
+  const double raw_mean_l =
+      center_l_sum / static_cast<double>(candidate_count);
+  const double selected_l =
+      FilterTollGateOccPassThroughTargetL(raw_mean_l);
+  (*name_value1)["path_bound.toll_occ_pass_through.raw_mean_l"] = raw_mean_l;
+
+  double target_s = nearest_candidate_s;
+  double minimal_forward_distance = kTollGateOccPassThroughMinForwardDistance;
+  bool target_s_clamped = false;
+  if (kDefaultTollGateOccPassThroughCenterLMode ==
+      TollGateOccPassThroughCenterLMode::
+          kNearestBilateralOccWithDynamicForwardDistance) {
+    minimal_forward_distance = std::max(
+        std::fabs(pnc::TruckStateProvider::speed()) *
+            kTollGateOccPassThroughForwardTime,
+        kTollGateOccPassThroughMinForwardDistance);
+    const double minimal_forward_s =
+        adc_frenet_s_ + minimal_forward_distance;
+    target_s = std::max(minimal_forward_s, nearest_bilateral_occ_s);
+    const double boundary_end_s =
+        regular_boundary.start_s() +
+        static_cast<double>(path_boundary.size() - 1U) *
+            regular_boundary.delta_s();
+    if (target_s > boundary_end_s) {
+      target_s = boundary_end_s;
+      target_s_clamped = true;
+    }
+  }
+
+  pnc::SLPoint selected_sl;
+  selected_sl.set_s(target_s);
+  selected_sl.set_l(selected_l);
+  pnc::Vec2d selected_xy;
+  if (!reference_line_info.reference_line().SLToXY(
+          selected_sl, &selected_xy)) {
+    ResetTollGateOccTargetLEma();
+    AWARN << "Failed to convert toll-gate OCC pass-through point to XY, s="
+          << target_s << ", l=" << selected_l;
+    return false;
+  }
+
+  pass_through_point->Clear();
+  pass_through_point->set_x(selected_xy.x());
+  pass_through_point->set_y(selected_xy.y());
+  pass_through_point->set_theta(
+      reference_line_info.reference_line().GetReferencePoint(
+          target_s).theta());
+  pass_through_point->set_s(target_s);
+  (*name_value1)["path_bound.toll_occ_pass_through.active"] = 1.0;
+  (*name_value1)["path_bound.toll_occ_pass_through.s"] = target_s;
+  (*name_value1)["path_bound.toll_occ_pass_through.l"] = selected_l;
+  ADEBUG << "Toll-gate OCC pass-through point: candidates="
+         << candidate_count << ", nearest_candidate_s="
+         << nearest_candidate_s << ", nearest_bilateral_occ_s="
+         << nearest_bilateral_occ_s << ", minimal_forward_distance="
+         << minimal_forward_distance << ", target_s=" << target_s
+         << ", target_s_clamped=" << target_s_clamped
+         << ", raw_mean_l=" << raw_mean_l << ", l=" << selected_l
+         << ", ema_enabled=" << kEnableTollGateOccTargetLEma;
+  return true;
+}
+
+void PathBoundDecider::ResetRegularPathBoundBlockingDebug() const {
+  auto* debug_info = internal_->mutable_debug_info();
+  auto* name_value1 = debug_info->mutable_name_value1();
+  auto* name_value2 = debug_info->mutable_name_value2();
+  (*name_value1)["path_bound.blocking.valid"] = 0.0;
+  (*name_value1)["path_bound.blocking.phase"] =
+      static_cast<double>(BlockingDebugPhase::kNone);
+  (*name_value1)["path_bound.blocking.type"] =
+      static_cast<double>(BlockType::kNo);
+  (*name_value1)["path_bound.blocking.detected_s"] = 0.0;
+  (*name_value1)["path_bound.blocking.trim_s"] = 0.0;
+  (*name_value1)["path_bound.blocking.obstacle_is_occ"] = 0.0;
+  (*name_value2)["path_bound.blocking.obstacle_id"] =
+      kDefaultBlockingObstacleId;
+}
+
+void PathBoundDecider::RecordRegularPathBoundBlockingDebug(
+    const BlockingDebugPhase phase,
+    const PathBoundBlockingResult& result) const {
+  if (phase == BlockingDebugPhase::kNone || !result.valid) {
+    return;
+  }
+
+  auto* debug_info = internal_->mutable_debug_info();
+  auto* name_value1 = debug_info->mutable_name_value1();
+  auto* name_value2 = debug_info->mutable_name_value2();
+  (*name_value1)["path_bound.blocking.valid"] = 1.0;
+  (*name_value1)["path_bound.blocking.phase"] =
+      static_cast<double>(phase);
+  (*name_value1)["path_bound.blocking.type"] =
+      static_cast<double>(result.type);
+  (*name_value1)["path_bound.blocking.detected_s"] =
+      result.detected_s;
+  (*name_value1)["path_bound.blocking.trim_s"] = result.trim_s;
+  (*name_value1)["path_bound.blocking.obstacle_is_occ"] =
+      result.obstacle_is_occ ? 1.0 : 0.0;
+  (*name_value2)["path_bound.blocking.obstacle_id"] =
+      result.obstacle_id.empty() ? kDefaultBlockingObstacleId
+                                 : result.obstacle_id;
+}
+
+void PathBoundDecider::ApplyTollGateOccBoundaryStabilization(
+    const ReferenceLineInfo& reference_line_info,
+    const PathBound& lane_bound,
+    const std::vector<ObstacleBoundSection>& left_obstacle_bound_sections,
+    const std::vector<ObstacleBoundSection>& right_obstacle_bound_sections,
+    PathBound* const obstacles_bound) {
+  auto record_debug = [this](const bool active, const size_t limited_count,
+                             const double max_left_hold,
+                             const double max_right_hold) {
+    auto* name_value1 =
+        internal_->mutable_debug_info()->mutable_name_value1();
+    (*name_value1)["path_bound.toll_occ_stabilization.active"] =
+        active ? 1.0 : 0.0;
+    (*name_value1)["path_bound.toll_occ_stabilization.limited_point_count"] =
+        static_cast<double>(limited_count);
+    (*name_value1)["path_bound.toll_occ_stabilization.max_left_hold"] =
+        max_left_hold;
+    (*name_value1)["path_bound.toll_occ_stabilization.max_right_hold"] =
+        max_right_hold;
+  };
+
+  const bool is_toll_gate =
+      internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON_TOLL_GATE;
+  const double ego_speed = std::fabs(pnc::TruckStateProvider::speed());
+  if (!is_toll_gate || ego_speed >= kTollGateOccMaxSpeed) {
+    if (toll_gate_occ_state_valid_) {
+      ADEBUG << "Reset toll-gate OCC bound stabilization: out of scope.";
+    }
+    ResetTollGateOccBoundaryStabilization();
+    record_debug(false, 0, 0.0, 0.0);
+    return;
+  }
+  if (obstacles_bound == nullptr || obstacles_bound->empty() ||
+      lane_bound.size() != obstacles_bound->size()) {
+    AWARN << "Reset toll-gate OCC bound stabilization: invalid path bound.";
+    ResetTollGateOccBoundaryStabilization();
+    record_debug(false, 0, 0.0, 0.0);
+    return;
+  }
+
+  // Each bit records whether the current bound section contains an OCC or a
+  // non-OCC obstacle. Mixed sources bypass temporal stabilization.
+  toll_gate_occ_source_masks_.assign(obstacles_bound->size(),
+                                     TollGateOccSourceMask());
+  auto mark_sources = [&reference_line_info](
+                          const std::vector<ObstacleBoundSection>& sections,
+                          const bool is_left,
+                          std::vector<TollGateOccSourceMask>* const sources) {
+    std::function<void(const ObstacleBoundSection&, bool*, bool*)>
+        collect_source;
+    collect_source = [&reference_line_info, &collect_source](
+                         const ObstacleBoundSection& section,
+                         bool* const has_occ, bool* const has_non_occ) {
+      if (!section.obstacle_id.empty()) {
+        const auto* obstacle =
+            reference_line_info.path_decision().Find(section.obstacle_id);
+        if (obstacle != nullptr && obstacle->is_occ()) {
+          *has_occ = true;
+        } else {
+          // A missing ID is conservatively treated as a non-OCC source so
+          // stale history cannot be applied to an unresolvable obstacle.
+          *has_non_occ = true;
+        }
+      }
+      for (const auto& child : section.obs_bounds) {
+        collect_source(child, has_occ, has_non_occ);
+      }
+    };
+
+    for (const auto& section : sections) {
+      bool has_occ = false;
+      bool has_non_occ = false;
+      collect_source(section, &has_occ, &has_non_occ);
+      std::uint8_t source = 0U;
+      if (has_occ) {
+        source |= kTollGateOccSource;
+      }
+      if (has_non_occ) {
+        source |= kTollGateNonOccSource;
+      }
+      if (source == 0U || section.start_idx >= sources->size()) {
+        continue;
+      }
+      const size_t end_idx =
+          std::min(section.end_idx, sources->size() - 1U);
+      for (size_t i = section.start_idx; i <= end_idx; ++i) {
+        if (is_left) {
+          sources->at(i).left |= source;
+        } else {
+          sources->at(i).right |= source;
+        }
+      }
+    }
+  };
+  mark_sources(left_obstacle_bound_sections, true,
+               &toll_gate_occ_source_masks_);
+  mark_sources(right_obstacle_bound_sections, false,
+               &toll_gate_occ_source_masks_);
+
+  auto save_current_state = [this, &reference_line_info](
+                                const PathBound& bound) {
+    toll_gate_occ_bound_state_.clear();
+    toll_gate_occ_bound_state_.reserve(bound.size());
+    for (size_t i = 0; i < bound.size(); ++i) {
+      TollGateOccBoundStatePoint point;
+      point.s = std::get<0>(bound[i]);
+      point.right_l = std::get<1>(bound[i]);
+      point.left_l = std::get<2>(bound[i]);
+      point.right_occ_latched =
+          toll_gate_occ_source_masks_[i].right == kTollGateOccSource;
+      point.left_occ_latched =
+          toll_gate_occ_source_masks_[i].left == kTollGateOccSource;
+      point.right_disappearance_hold_frames = point.right_occ_latched
+          ? kTollGateOccDisappearanceHoldFrames
+          : 0;
+      point.left_disappearance_hold_frames = point.left_occ_latched
+          ? kTollGateOccDisappearanceHoldFrames
+          : 0;
+      point.right_observed_widen_hold_frames = point.right_occ_latched
+          ? kTollGateOccObservedWidenHoldFrames
+          : 0;
+      point.left_observed_widen_hold_frames = point.left_occ_latched
+          ? kTollGateOccObservedWidenHoldFrames
+          : 0;
+      toll_gate_occ_bound_state_.push_back(point);
+    }
+    toll_gate_occ_reference_line_id_ =
+        reference_line_info.reference_line().id();
+    toll_gate_occ_previous_start_s_ = std::get<0>(bound.front());
+    toll_gate_occ_previous_adc_s_ = adc_frenet_s_;
+    toll_gate_occ_state_valid_ = true;
+  };
+
+  const std::string& reference_line_id =
+      reference_line_info.reference_line().id();
+  const double current_start_s = std::get<0>(obstacles_bound->front());
+  const double current_end_s = std::get<0>(obstacles_bound->back());
+  const double planning_loop_rate =
+      std::fmax(FLAGS_planning_loop_rate, pnc::kMathEpsilon);
+  const double max_adc_s_jump =
+      std::fmax(1.0, ego_speed / planning_loop_rate + 0.5);
+  const bool history_discontinuous =
+      toll_gate_occ_state_valid_ &&
+      (reference_line_id != toll_gate_occ_reference_line_id_ ||
+       toll_gate_occ_bound_state_.empty() ||
+       current_end_s < toll_gate_occ_bound_state_.front().s ||
+       current_start_s > toll_gate_occ_bound_state_.back().s ||
+       std::fabs(current_start_s - toll_gate_occ_previous_start_s_) >
+           kTollGateOccStartSJumpThreshold ||
+       std::fabs(adc_frenet_s_ - toll_gate_occ_previous_adc_s_) >
+           max_adc_s_jump);
+  if (history_discontinuous) {
+    ADEBUG << "Reset toll-gate OCC bound stabilization: discontinuous "
+           << "reference-s history, ref_line=" << reference_line_id
+           << ", start_s=" << current_start_s
+           << ", adc_s=" << adc_frenet_s_;
+    ResetTollGateOccBoundaryStabilization();
+  }
+  if (!toll_gate_occ_state_valid_) {
+    save_current_state(*obstacles_bound);
+    record_debug(true, 0, 0.0, 0.0);
+    return;
+  }
+
+  size_t history_upper_idx = 0U;
+  auto interpolate_history = [this, &history_upper_idx](
+                                 const double s,
+                                 TollGateOccBoundStatePoint* const point) {
+    if (s < toll_gate_occ_bound_state_.front().s ||
+        s > toll_gate_occ_bound_state_.back().s) {
+      return false;
+    }
+    while (history_upper_idx < toll_gate_occ_bound_state_.size() &&
+           toll_gate_occ_bound_state_[history_upper_idx].s < s) {
+      ++history_upper_idx;
+    }
+    if (history_upper_idx == 0U ||
+        history_upper_idx == toll_gate_occ_bound_state_.size() ||
+        std::fabs(toll_gate_occ_bound_state_[history_upper_idx].s - s) <=
+            pnc::kMathEpsilon) {
+      if (history_upper_idx == toll_gate_occ_bound_state_.size()) {
+        *point = toll_gate_occ_bound_state_.back();
+      } else {
+        *point = toll_gate_occ_bound_state_[history_upper_idx];
+      }
+      return true;
+    }
+    const auto& lower = toll_gate_occ_bound_state_[history_upper_idx - 1U];
+    const auto& upper = toll_gate_occ_bound_state_[history_upper_idx];
+    const double ratio = (s - lower.s) / (upper.s - lower.s);
+    point->s = s;
+    point->right_l =
+        lower.right_l + ratio * (upper.right_l - lower.right_l);
+    point->left_l =
+        lower.left_l + ratio * (upper.left_l - lower.left_l);
+    const auto& nearest = ratio < 0.5 ? lower : upper;
+    point->right_occ_latched = nearest.right_occ_latched;
+    point->left_occ_latched = nearest.left_occ_latched;
+    point->right_disappearance_hold_frames =
+        nearest.right_disappearance_hold_frames;
+    point->left_disappearance_hold_frames =
+        nearest.left_disappearance_hold_frames;
+    point->right_observed_widen_hold_frames =
+        nearest.right_observed_widen_hold_frames;
+    point->left_observed_widen_hold_frames =
+        nearest.left_observed_widen_hold_frames;
+    return true;
+  };
+
+  double adc_length =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base() +
+      pnc::TruckConfigProvider::GetConfig()
+          .tractor_config()
+          .front_overhang_length();
+  if (reference_line_info.truck_state().trailer_state_valid() &&
+      !FLAGS_path_plan_ignore_trailer) {
+    adc_length =
+        pnc::TruckConfigProvider::GetConfig().trailer_config().wheel_base() -
+        pnc::TruckConfigProvider::GetConfig()
+            .trailer_config()
+            .front_overhang_length();
+  }
+  auto is_passable = [&lane_bound](const size_t index, const double right_l,
+                                   const double left_l,
+                                   const double required_width) {
+    return std::get<2>(lane_bound[index]) - right_l >= required_width &&
+           left_l - std::get<1>(lane_bound[index]) >= required_width &&
+           left_l - right_l >= required_width;
+  };
+
+  toll_gate_occ_next_bound_state_.clear();
+  toll_gate_occ_next_bound_state_.resize(obstacles_bound->size());
+  size_t limited_point_count = 0U;
+  size_t passability_bypass_count = 0U;
+  size_t disappearance_hold_point_count = 0U;
+  size_t observed_widen_hold_point_count = 0U;
+  size_t observed_widen_decay_point_count = 0U;
+  size_t disappearance_decay_point_count = 0U;
+  double max_left_hold = 0.0;
+  double max_right_hold = 0.0;
+  for (size_t i = 0; i < obstacles_bound->size(); ++i) {
+    const double s = std::get<0>(obstacles_bound->at(i));
+    const double raw_right_l = std::get<1>(obstacles_bound->at(i));
+    const double raw_left_l = std::get<2>(obstacles_bound->at(i));
+    double stable_right_l = raw_right_l;
+    double stable_left_l = raw_left_l;
+    auto& next_state = toll_gate_occ_next_bound_state_[i];
+    next_state.s = s;
+    next_state.right_l = raw_right_l;
+    next_state.left_l = raw_left_l;
+    TollGateOccBoundStatePoint history;
+    if (!interpolate_history(s, &history)) {
+      next_state.right_occ_latched =
+          toll_gate_occ_source_masks_[i].right == kTollGateOccSource;
+      next_state.left_occ_latched =
+          toll_gate_occ_source_masks_[i].left == kTollGateOccSource;
+      next_state.right_disappearance_hold_frames =
+          next_state.right_occ_latched
+          ? kTollGateOccDisappearanceHoldFrames
+          : 0;
+      next_state.left_disappearance_hold_frames =
+          next_state.left_occ_latched
+          ? kTollGateOccDisappearanceHoldFrames
+          : 0;
+      next_state.right_observed_widen_hold_frames =
+          next_state.right_occ_latched
+          ? kTollGateOccObservedWidenHoldFrames
+          : 0;
+      next_state.left_observed_widen_hold_frames =
+          next_state.left_occ_latched
+          ? kTollGateOccObservedWidenHoldFrames
+          : 0;
+      continue;
+    }
+
+    const bool right_current_occ =
+        toll_gate_occ_source_masks_[i].right == kTollGateOccSource;
+    const bool left_current_occ =
+        toll_gate_occ_source_masks_[i].left == kTollGateOccSource;
+    const bool right_no_source =
+        toll_gate_occ_source_masks_[i].right == 0U;
+    const bool left_no_source = toll_gate_occ_source_masks_[i].left == 0U;
+
+    if (right_current_occ) {
+      next_state.right_occ_latched = true;
+      next_state.right_disappearance_hold_frames =
+          kTollGateOccDisappearanceHoldFrames;
+      if (history.right_occ_latched &&
+          raw_right_l < history.right_l - pnc::kMathEpsilon) {
+        int hold_frames = history.right_observed_widen_hold_frames;
+        if (history.right_disappearance_hold_frames <
+            kTollGateOccDisappearanceHoldFrames) {
+          hold_frames = kTollGateOccObservedWidenHoldFrames;
+        }
+        if (hold_frames > 0) {
+          stable_right_l = history.right_l;
+          next_state.right_observed_widen_hold_frames = hold_frames - 1;
+          ++observed_widen_hold_point_count;
+        } else {
+          const double release_step = std::min(
+              kTollGateOccMaxReleaseStep,
+              kTollGateOccReleaseAlpha * (history.right_l - raw_right_l));
+          stable_right_l =
+              std::max(raw_right_l, history.right_l - release_step);
+          ++observed_widen_decay_point_count;
+        }
+      } else {
+        next_state.right_observed_widen_hold_frames =
+            kTollGateOccObservedWidenHoldFrames;
+      }
+    } else if (right_no_source && history.right_occ_latched &&
+               raw_right_l < history.right_l - pnc::kMathEpsilon) {
+      next_state.right_occ_latched = true;
+      if (history.right_disappearance_hold_frames > 0) {
+        stable_right_l = history.right_l;
+        next_state.right_disappearance_hold_frames =
+            history.right_disappearance_hold_frames - 1;
+        ++disappearance_hold_point_count;
+      } else {
+        const double release_step = std::min(
+            kTollGateOccMaxReleaseStep,
+            kTollGateOccReleaseAlpha * (history.right_l - raw_right_l));
+        stable_right_l =
+            std::max(raw_right_l, history.right_l - release_step);
+        ++disappearance_decay_point_count;
+      }
+    }
+
+    if (left_current_occ) {
+      next_state.left_occ_latched = true;
+      next_state.left_disappearance_hold_frames =
+          kTollGateOccDisappearanceHoldFrames;
+      if (history.left_occ_latched &&
+          raw_left_l > history.left_l + pnc::kMathEpsilon) {
+        int hold_frames = history.left_observed_widen_hold_frames;
+        if (history.left_disappearance_hold_frames <
+            kTollGateOccDisappearanceHoldFrames) {
+          hold_frames = kTollGateOccObservedWidenHoldFrames;
+        }
+        if (hold_frames > 0) {
+          stable_left_l = history.left_l;
+          next_state.left_observed_widen_hold_frames = hold_frames - 1;
+          ++observed_widen_hold_point_count;
+        } else {
+          const double release_step = std::min(
+              kTollGateOccMaxReleaseStep,
+              kTollGateOccReleaseAlpha * (raw_left_l - history.left_l));
+          stable_left_l =
+              std::min(raw_left_l, history.left_l + release_step);
+          ++observed_widen_decay_point_count;
+        }
+      } else {
+        next_state.left_observed_widen_hold_frames =
+            kTollGateOccObservedWidenHoldFrames;
+      }
+    } else if (left_no_source && history.left_occ_latched &&
+               raw_left_l > history.left_l + pnc::kMathEpsilon) {
+      next_state.left_occ_latched = true;
+      if (history.left_disappearance_hold_frames > 0) {
+        stable_left_l = history.left_l;
+        next_state.left_disappearance_hold_frames =
+            history.left_disappearance_hold_frames - 1;
+        ++disappearance_hold_point_count;
+      } else {
+        const double release_step = std::min(
+            kTollGateOccMaxReleaseStep,
+            kTollGateOccReleaseAlpha * (raw_left_l - history.left_l));
+        stable_left_l =
+            std::min(raw_left_l, history.left_l + release_step);
+        ++disappearance_decay_point_count;
+      }
+    }
+
+    // A held historical boundary may smooth release, but it must not turn a
+    // currently passable raw corridor into a new blocking corridor.
+    const bool has_historical_hold =
+        stable_right_l > raw_right_l + pnc::kMathEpsilon ||
+        stable_left_l < raw_left_l - pnc::kMathEpsilon;
+    const double required_width = has_historical_hold
+        ? GetWidthAccordingKappa(
+              adc_length, adc_width_, GetFilteredKappa(i), 0.0)
+        : 0.0;
+    if (has_historical_hold &&
+        is_passable(i, raw_right_l, raw_left_l, required_width) &&
+        !is_passable(i, stable_right_l, stable_left_l,
+                     required_width + kTollGateOccPassabilityMargin)) {
+      if (stable_right_l > raw_right_l + pnc::kMathEpsilon) {
+        stable_right_l = raw_right_l;
+        next_state.right_occ_latched = false;
+        next_state.right_disappearance_hold_frames = 0;
+        next_state.right_observed_widen_hold_frames = 0;
+      }
+      if (stable_left_l < raw_left_l - pnc::kMathEpsilon) {
+        stable_left_l = raw_left_l;
+        next_state.left_occ_latched = false;
+        next_state.left_disappearance_hold_frames = 0;
+        next_state.left_observed_widen_hold_frames = 0;
+      }
+      ++passability_bypass_count;
+    }
+
+    double right_hold = stable_right_l - raw_right_l;
+    double left_hold = raw_left_l - stable_left_l;
+    if (right_hold <= kTollGateOccReleaseFinishEpsilon) {
+      stable_right_l = raw_right_l;
+      right_hold = 0.0;
+      if (!right_current_occ) {
+        next_state.right_occ_latched = false;
+        next_state.right_disappearance_hold_frames = 0;
+        next_state.right_observed_widen_hold_frames = 0;
+      }
+    }
+    if (left_hold <= kTollGateOccReleaseFinishEpsilon) {
+      stable_left_l = raw_left_l;
+      left_hold = 0.0;
+      if (!left_current_occ) {
+        next_state.left_occ_latched = false;
+        next_state.left_disappearance_hold_frames = 0;
+        next_state.left_observed_widen_hold_frames = 0;
+      }
+    }
+    if (right_hold > pnc::kMathEpsilon || left_hold > pnc::kMathEpsilon) {
+      ++limited_point_count;
+      max_right_hold = std::max(max_right_hold, right_hold);
+      max_left_hold = std::max(max_left_hold, left_hold);
+    }
+    std::get<1>(obstacles_bound->at(i)) = stable_right_l;
+    std::get<2>(obstacles_bound->at(i)) = stable_left_l;
+    next_state.right_l = stable_right_l;
+    next_state.left_l = stable_left_l;
+  }
+
+  toll_gate_occ_bound_state_.swap(toll_gate_occ_next_bound_state_);
+  toll_gate_occ_next_bound_state_.clear();
+  toll_gate_occ_reference_line_id_ = reference_line_id;
+  toll_gate_occ_previous_start_s_ = current_start_s;
+  toll_gate_occ_previous_adc_s_ = adc_frenet_s_;
+  toll_gate_occ_state_valid_ = true;
+  record_debug(true, limited_point_count, max_left_hold, max_right_hold);
+  ADEBUG << "Toll-gate OCC bound stabilization: limited_points="
+         << limited_point_count << ", max_left_hold=" << max_left_hold
+         << ", max_right_hold=" << max_right_hold
+         << ", disappearance_hold_points="
+         << disappearance_hold_point_count
+         << ", observed_widen_hold_points="
+         << observed_widen_hold_point_count
+         << ", observed_widen_decay_points="
+         << observed_widen_decay_point_count
+         << ", disappearance_decay_points="
+         << disappearance_decay_point_count
+         << ", passability_bypass=" << passability_bypass_count;
+}
+
+void PathBoundDecider::ApplyTollGateOccOppositeSideExpansion(
+    const ReferenceLineInfo& reference_line_info,
+    const std::vector<ObstacleBoundSection>& left_obstacle_bound_sections,
+    const std::vector<ObstacleBoundSection>& right_obstacle_bound_sections,
+    PathBound* const lane_bound, PathBound* const obstacles_bound) const {
+  const bool is_toll_gate =
+      internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON_TOLL_GATE;
+  if (!is_toll_gate ||
+      std::fabs(pnc::TruckStateProvider::speed()) >= kTollGateOccMaxSpeed) {
+    return;
+  }
+  if (lane_bound == nullptr || obstacles_bound == nullptr ||
+      lane_bound->empty() || lane_bound->size() != obstacles_bound->size() ||
+      toll_gate_occ_bound_state_.size() != obstacles_bound->size()) {
+    AWARN << "Skip toll-gate OCC opposite-side expansion: invalid bound or "
+          << "unaligned stabilization state.";
+    return;
+  }
+  for (size_t i = 0; i < obstacles_bound->size(); ++i) {
+    if (std::fabs(toll_gate_occ_bound_state_[i].s -
+                  std::get<0>(obstacles_bound->at(i))) >
+        pnc::kMathEpsilon) {
+      AWARN << "Skip toll-gate OCC opposite-side expansion: stabilization "
+            << "state is not aligned at index=" << i;
+      return;
+    }
+  }
+
+  struct PointNonOccConstraint {
+    bool has_left = false;
+    bool has_right = false;
+    double left_l = std::numeric_limits<double>::max();
+    double right_l = std::numeric_limits<double>::lowest();
+  };
+  std::vector<PointNonOccConstraint> non_occ_constraints(
+      obstacles_bound->size());
+
+  const auto collect_constraints =
+      [&reference_line_info, obstacles_bound](
+          const std::vector<ObstacleBoundSection>& sections,
+          const bool is_left,
+          std::vector<PointNonOccConstraint>* const constraints) {
+        std::function<void(const ObstacleBoundSection&)> collect_section;
+        collect_section = [&](const ObstacleBoundSection& section) {
+          if (!section.obstacle_id.empty() &&
+              section.start_idx < obstacles_bound->size() &&
+              section.start_idx <= section.end_idx) {
+            const auto* obstacle = reference_line_info.path_decision().Find(
+                section.obstacle_id);
+            const bool is_occ = obstacle != nullptr && obstacle->is_occ();
+            const size_t end_idx =
+                std::min(section.end_idx, obstacles_bound->size() - 1U);
+            for (size_t i = section.start_idx; i <= end_idx; ++i) {
+              auto& constraint = constraints->at(i);
+              if (!is_occ && is_left) {
+                constraint.has_left = true;
+                constraint.left_l =
+                    std::min(constraint.left_l, section.start_l);
+              } else if (!is_occ) {
+                constraint.has_right = true;
+                constraint.right_l =
+                    std::max(constraint.right_l, section.end_l);
+              }
+            }
+          }
+          for (const auto& child : section.obs_bounds) {
+            collect_section(child);
+          }
+        };
+        for (const auto& section : sections) {
+          collect_section(section);
+        }
+      };
+  collect_constraints(left_obstacle_bound_sections, true,
+                      &non_occ_constraints);
+  collect_constraints(right_obstacle_bound_sections, false,
+                      &non_occ_constraints);
+  bool left_occ_started = false;
+  bool right_occ_started = false;
+  double cumulative_left_occ_l = std::numeric_limits<double>::max();
+  double cumulative_right_occ_l = std::numeric_limits<double>::lowest();
+  double max_left_occ_shrink = 0.0;
+  double max_right_occ_shrink = 0.0;
+  for (size_t i = 0; i < obstacles_bound->size(); ++i) {
+    const auto& state = toll_gate_occ_bound_state_[i];
+    if (state.left_occ_latched) {
+      left_occ_started = true;
+      cumulative_left_occ_l = std::min(
+          cumulative_left_occ_l, std::get<2>(obstacles_bound->at(i)));
+    }
+    if (state.right_occ_latched) {
+      right_occ_started = true;
+      cumulative_right_occ_l = std::max(
+          cumulative_right_occ_l, std::get<1>(obstacles_bound->at(i)));
+    }
+    if (left_occ_started) {
+      max_left_occ_shrink = std::max(
+          max_left_occ_shrink,
+          std::get<2>(lane_bound->at(i)) - cumulative_left_occ_l);
+    }
+    if (right_occ_started) {
+      max_right_occ_shrink = std::max(
+          max_right_occ_shrink,
+          cumulative_right_occ_l - std::get<1>(lane_bound->at(i)));
+    }
+  }
+
+  const double requested_right_expansion = std::min(
+      std::max(0.0, max_left_occ_shrink),
+      kTollGateMaxLaneBoundExpansion);
+  const double requested_left_expansion = std::min(
+      std::max(0.0, max_right_occ_shrink),
+      kTollGateMaxLaneBoundExpansion);
+  if (requested_right_expansion <= pnc::kMathEpsilon &&
+      requested_left_expansion <= pnc::kMathEpsilon) {
+    return;
+  }
+
+  size_t expanded_point_count = 0U;
+  size_t limited_by_obstacle_count = 0U;
+  double max_right_effective_expansion = 0.0;
+  double max_left_effective_expansion = 0.0;
+  left_occ_started = false;
+  right_occ_started = false;
+  cumulative_left_occ_l = std::numeric_limits<double>::max();
+  cumulative_right_occ_l = std::numeric_limits<double>::lowest();
+  for (size_t i = 0; i < obstacles_bound->size(); ++i) {
+    const auto& state = toll_gate_occ_bound_state_[i];
+    if (state.left_occ_latched) {
+      left_occ_started = true;
+      cumulative_left_occ_l = std::min(
+          cumulative_left_occ_l, std::get<2>(obstacles_bound->at(i)));
+    }
+    if (state.right_occ_latched) {
+      right_occ_started = true;
+      cumulative_right_occ_l = std::max(
+          cumulative_right_occ_l, std::get<1>(obstacles_bound->at(i)));
+    }
+    const double original_lane_right_l = std::get<1>(lane_bound->at(i));
+    const double original_lane_left_l = std::get<2>(lane_bound->at(i));
+    const double original_obstacle_right_l =
+        std::get<1>(obstacles_bound->at(i));
+    const double original_obstacle_left_l =
+        std::get<2>(obstacles_bound->at(i));
+
+    const double expanded_lane_right_l =
+        original_lane_right_l - requested_right_expansion;
+    const double expanded_lane_left_l =
+        original_lane_left_l + requested_left_expansion;
+    double expanded_obstacle_right_l =
+        original_obstacle_right_l - requested_right_expansion;
+    double expanded_obstacle_left_l =
+        original_obstacle_left_l + requested_left_expansion;
+
+    const auto& non_occ_constraint = non_occ_constraints[i];
+    if (non_occ_constraint.has_right) {
+      expanded_obstacle_right_l =
+          std::max(expanded_obstacle_right_l, non_occ_constraint.right_l);
+    }
+    if (right_occ_started) {
+      expanded_obstacle_right_l =
+          std::max(expanded_obstacle_right_l, cumulative_right_occ_l);
+    }
+    if (non_occ_constraint.has_left) {
+      expanded_obstacle_left_l =
+          std::min(expanded_obstacle_left_l, non_occ_constraint.left_l);
+    }
+    if (left_occ_started) {
+      expanded_obstacle_left_l =
+          std::min(expanded_obstacle_left_l, cumulative_left_occ_l);
+    }
+
+    const double effective_right_expansion = std::max(
+        0.0, original_obstacle_right_l - expanded_obstacle_right_l);
+    const double effective_left_expansion = std::max(
+        0.0, expanded_obstacle_left_l - original_obstacle_left_l);
+    if (effective_right_expansion + pnc::kMathEpsilon <
+            requested_right_expansion ||
+        effective_left_expansion + pnc::kMathEpsilon <
+            requested_left_expansion) {
+      ++limited_by_obstacle_count;
+    }
+
+    std::get<1>(lane_bound->at(i)) = expanded_lane_right_l;
+    std::get<2>(lane_bound->at(i)) = expanded_lane_left_l;
+    std::get<1>(obstacles_bound->at(i)) = expanded_obstacle_right_l;
+    std::get<2>(obstacles_bound->at(i)) = expanded_obstacle_left_l;
+    ++expanded_point_count;
+    max_right_effective_expansion = std::max(
+        max_right_effective_expansion, effective_right_expansion);
+    max_left_effective_expansion = std::max(
+        max_left_effective_expansion, effective_left_expansion);
+  }
+
+  if (expanded_point_count > 0U) {
+    ADEBUG << "Toll-gate OCC opposite-side expansion: expanded_points="
+           << expanded_point_count
+           << ", limited_by_obstacle=" << limited_by_obstacle_count
+           << ", max_right_requested=" << requested_right_expansion
+           << ", max_right_effective=" << max_right_effective_expansion
+           << ", max_left_requested=" << requested_left_expansion
+           << ", max_left_effective=" << max_left_effective_expansion;
+  }
+}
+
 bool PathBoundDecider::CheckBlocking(
     const ReferenceLineInfo& reference_line_info,
     const std::vector<ObstacleBoundSection>&
@@ -1953,6 +3093,7 @@ bool PathBoundDecider::CheckBlocking(
     PathBound* const obstacles_bound,
     std::string* const blocking_obstacle_id, 
     bool* const is_bound_clear) const {
+  last_check_blocking_result_ = PathBoundBlockingResult();
 
   if (lane_bound == nullptr || obstacles_bound == nullptr) {
     AERROR << "Input bound is null.";
@@ -2164,6 +3305,8 @@ bool PathBoundDecider::CheckBlocking(
       *is_bound_clear = false;
     }
   }
+
+  const int detected_path_blocked_idx = path_blocked_idx;
   
   std::string left_blocking_obstacle_id = "";
   std::string right_blocking_obstacle_id = "";
@@ -2241,6 +3384,25 @@ bool PathBoundDecider::CheckBlocking(
   //     ADEBUG << " occ id : " << ooooo->occ_obb().occ_obstacle_id;
   //   }
   // }
+  if (path_blocked_idx != -1) {
+    const auto index_to_s = [this, lane_bound](const int index) {
+      if (index >= 0 && index < static_cast<int>(lane_bound->size())) {
+        return std::get<0>(lane_bound->at(static_cast<size_t>(index)));
+      }
+      return std::get<0>(lane_bound->front()) + index * s_resolution_;
+    };
+    const auto* blocking_obstacle = blocking_obstacle_id->empty()
+        ? nullptr
+        : reference_line_info.path_decision().Find(*blocking_obstacle_id);
+    last_check_blocking_result_.valid = true;
+    last_check_blocking_result_.type = block_type;
+    last_check_blocking_result_.detected_s =
+        index_to_s(detected_path_blocked_idx);
+    last_check_blocking_result_.trim_s = index_to_s(path_blocked_idx);
+    last_check_blocking_result_.obstacle_is_occ =
+        blocking_obstacle != nullptr && blocking_obstacle->is_occ();
+    last_check_blocking_result_.obstacle_id = *blocking_obstacle_id;
+  }
   TrimPathBounds(path_blocked_idx, lane_bound);
   TrimPathBounds(path_blocked_idx, obstacles_bound);
   return true;
@@ -3273,6 +4435,8 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
   std::pair<double, double> additional_buffer = {0.0, 0.0};
   std::string nudge_obstacle_id = NudgeObstacleID();
   std::vector<ObstacleEdge> sorted_obstacles;
+  SweepObstacleDebugRecorder sweep_obstacle_debug(
+      indexed_obstacles.Items().size());
   const auto& tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
   const auto& trailer_config = pnc::TruckConfigProvider::GetConfig().trailer_config();
   double tailer_buffer = trailer_config.wheel_base() + trailer_config.back_overhang_length()
@@ -3316,7 +4480,9 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
     }
 
     double obstacle_lat_buffer = FLAGS_obstacle_lat_buffer;
-    if (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN) {
+    obstacle_lat_buffer = CalculateStaticObstacleLatBufferByDynamicLUT(
+        *obstacle, obstacle_lat_buffer);
+    if (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE) {
       obstacle_lat_buffer = FLAGS_obstacle_lat_buffer / 2.0;
     }
 
@@ -3338,14 +4504,14 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
             == pnc::ScenarioType::PLATOON_TOLL_GATE || 
          internal_->planning_status().scenario_status().scenario_type() 
             == pnc::ScenarioType::PLATOON)) {
-      obstacle_lat_buffer = 0.1;
+      obstacle_lat_buffer = 0.17;
     } else if (obstacle->is_occ()) {
       obstacle_lat_buffer = 0.2;
     }
 
     if (!obstacle->is_occ() &&
         obstacle->perception_obstacle().sub_type() !=
-            pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN &&
+            pnc::PerceptionObstacle::ST_TRAFFIC_CONE &&
         obstacle->id() != lane_change_target_obstacle_id_) {
       obstacle_lat_buffer =
           NarrowCorridorStaticObstacleBuffer(*obstacle, obstacle_lat_buffer);
@@ -3365,6 +4531,8 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       lane_change_tagert_add_buffer = 0.0;
     }
 
+    sweep_obstacle_debug.Record(*obstacle, obstacle_lat_buffer);
+
     sorted_obstacles.emplace_back(
         1, obstacle_sl.start_s() - FLAGS_obstacle_lon_start_buffer - lane_change_tagert_add_buffer,
         obstacle_sl.start_l() - obstacle_lat_buffer - additional_buffer.first,
@@ -3375,6 +4543,8 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
         obstacle_sl.end_l() + obstacle_lat_buffer + additional_buffer.second, obstacle->id());
 
   }
+
+  sweep_obstacle_debug.Flush(internal_->mutable_debug_info());
 
   // Sort.
   std::sort(sorted_obstacles.begin(), sorted_obstacles.end(),
@@ -4219,7 +5389,7 @@ void PathBoundDecider::CalNudegeBuffer() {
   if (nudge_obstacle_ptr == nullptr) {
     return;
   }
-  if (nudge_obstacle_ptr->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFICCONE_DOWN) {
+  if (nudge_obstacle_ptr->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE) {
     nudge_obstacle_l_buffer_additional_ = 
         task_config_.nudge_obstacle_l_buffer_additional() / 2.0; 
   }

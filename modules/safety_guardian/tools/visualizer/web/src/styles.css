@@ -1489,6 +1489,50 @@ input[type="range"] {
   padding: 10px;
 }
 
+.risk-summary-item {
+  margin-top: 8px;
+}
+
+.evidence-item.expandable > summary.evidence-head.risk-summary-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+
+.risk-summary-head-detected,
+.risk-summary-head-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.risk-summary-head-meta {
+  color: #667085;
+  font-weight: 650;
+  font-size: 11px;
+  text-align: right;
+  max-width: 46%;
+}
+
+.evidence-item.expandable.risk-summary-item .risk-summary-detail,
+.evidence-item.expandable.risk-summary-item .risk-summary-note {
+  margin-left: 9px;
+  margin-right: 9px;
+}
+
+.evidence-item.expandable.risk-summary-item .risk-summary-detail {
+  margin-top: 0;
+}
+
+.evidence-item.expandable.risk-summary-item .risk-summary-note {
+  margin-top: 8px;
+  margin-bottom: 9px;
+}
+
 .alarm-panel {
   margin-top: 8px;
   margin-bottom: 4px;
@@ -2233,10 +2277,13 @@ input[type="range"] {
 }
 
 .world-inspector {
-  position: absolute;
-  z-index: 3;
+  position: fixed;
+  z-index: 100;
   width: 260px;
-  max-width: calc(100% - 16px);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid #c9d2df;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.96);
