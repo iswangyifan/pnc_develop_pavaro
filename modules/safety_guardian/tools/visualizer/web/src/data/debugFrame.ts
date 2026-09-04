@@ -456,9 +456,15 @@ export interface ControlStatusDebug {
   delay_ms?: number | null;
   steering_cmd_deg?: number | null;
   steering_actual_deg?: number | null;
+  /** Chassis steer_info.steer_torque, Nm when available. */
+  steering_torque_nm?: number | null;
   acceleration_cmd_mps2?: number | null;
   acceleration_actual_mps2?: number | null;
   brake_cmd?: boolean | null;
+  /** Chassis brake pedal opening, percent 0~100 when available. */
+  brake_pedal_percent?: number | null;
+  /** Raw chassis brake_info.pedal_actual when available. */
+  brake_pedal_actual?: number | null;
   emergency_brake?: boolean | null;
   lateral_error_m?: number | null;
   heading_error_deg?: number | null;

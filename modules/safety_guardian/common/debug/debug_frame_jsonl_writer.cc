@@ -774,13 +774,19 @@ void WriteControlStatus(const DebugControlStatus& control,
   WriteNumber(control.steering_cmd_deg, output);
   *output << ",\"steering_actual_deg\":";
   WriteNumber(control.steering_actual_deg, output);
+  *output << ",\"steering_torque_nm\":";
+  WriteNumber(control.steering_torque_nm, output);
   *output << ",\"acceleration_cmd_mps2\":";
   WriteNumber(control.acceleration_cmd_mps2, output);
   *output << ",\"acceleration_actual_mps2\":";
   WriteNumber(control.acceleration_actual_mps2, output);
   *output << ",\"brake_cmd\":"
           << (control.brake_cmd ? "true" : "false")
-          << ",\"emergency_brake\":"
+          << ",\"brake_pedal_percent\":";
+  WriteNumber(control.brake_pedal_percent, output);
+  *output << ",\"brake_pedal_actual\":";
+  WriteNumber(control.brake_pedal_actual, output);
+  *output << ",\"emergency_brake\":"
           << (control.emergency_brake ? "true" : "false")
           << ",\"lateral_error_m\":";
   WriteNumber(control.lateral_error_m, output);
