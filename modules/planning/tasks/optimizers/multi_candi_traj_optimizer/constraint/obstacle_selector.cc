@@ -168,6 +168,12 @@ bool ObstacleSelector::Select(
              << "] is behind ego without eudm prediction, skip";
       continue;
     }
+
+    if (sl_boundary.end_s() < ego_start_s - 20.0) {
+      ADEBUG << "obstacle[" << obs_ptr->id()
+             << "] is far behind ego, skip";
+      continue;
+    }
     // 领航车的纵向间距由编队 CACC 维持，不进碰撞投影
     if (IsPlatoonLeader(obs_ptr)) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is platoon leader, skip";
