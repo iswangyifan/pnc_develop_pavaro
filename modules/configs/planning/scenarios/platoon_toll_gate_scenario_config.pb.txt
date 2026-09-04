@@ -31,9 +31,44 @@ stage_config: {
   }
 
   task_config: {
-    task_type: MULTI_CANDI_TRAJ_OPTIMIZER
-    multi_candi_traj_optimizer_config {
-      enabled: false
+    task_type: PATH_BOUND_DECIDER
+    path_bound_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: PATH_OPTIMIZER
+    path_optimizer_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: PATH_DECIDER
+    path_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: ST_GRAPH_DECIDER
+    st_graph_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: SPEED_DECIDER
+    speed_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: SPEED_OPTIMIZER
+    speed_optimizer_config {
+      enabled: true
     }
   }
 }
@@ -57,9 +92,44 @@ stage_config: {
   }
 
   task_config: {
-    task_type: MULTI_CANDI_TRAJ_OPTIMIZER
-    multi_candi_traj_optimizer_config {
-      enabled: false
+    task_type: PATH_BOUND_DECIDER
+    path_bound_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: PATH_OPTIMIZER
+    path_optimizer_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: PATH_DECIDER
+    path_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: ST_GRAPH_DECIDER
+    st_graph_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: SPEED_DECIDER
+    speed_decider_config {
+      enabled: true
+    }
+  }
+
+  task_config: {
+    task_type: SPEED_OPTIMIZER
+    speed_optimizer_config {
+      enabled: true
     }
   }
 }
