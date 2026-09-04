@@ -3037,3 +3037,192 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+.takeover-window {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #172033;
+  padding: 16px 18px 24px;
+}
+
+.takeover-window-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.takeover-window-heading {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.takeover-window-header h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.takeover-window-meta {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  color: #4b5565;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.takeover-window-setting {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #d7deea;
+  border-radius: 7px;
+  background: #fffef5;
+  color: #24324a;
+}
+
+.takeover-window-setting input[type="number"] {
+  width: 64px;
+  border: 1px solid #c9d2df;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.takeover-window-setting input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.takeover-window-check {
+  background: #f5fbff;
+}
+
+.takeover-window-empty {
+  margin-top: 48px;
+  text-align: center;
+}
+
+.takeover-event-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  margin: 0;
+}
+
+.takeover-event-item {
+  display: grid;
+  gap: 2px;
+  min-width: 160px;
+  border: 1px solid #c9d2df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #24324a;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.takeover-event-item:hover {
+  background: #f5f8fc;
+}
+
+.takeover-event-item.active {
+  border-color: #dc2626;
+  background: #fff5f5;
+  box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.25);
+}
+
+.takeover-event-item strong {
+  font-size: 13px;
+}
+
+.takeover-event-item span {
+  color: #667085;
+  font-size: 11px;
+}
+
+.takeover-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
+  gap: 12px;
+}
+
+.takeover-chart-card {
+  border: 1px solid #dbe2ea;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 10px 12px 8px 14px;
+  overflow: visible;
+  min-width: 0;
+}
+
+.takeover-chart-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.takeover-chart-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.takeover-chart-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.takeover-chart-host {
+  position: relative;
+  min-height: 170px;
+  overflow: visible;
+}
+
+.takeover-chart-cursor {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  border-left: 1.5px solid #111827;
+  pointer-events: none;
+  display: none;
+}
+
+.takeover-chart-badge {
+  position: absolute;
+  z-index: 3;
+  display: none;
+  pointer-events: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #d0d7e2;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.takeover-hint {
+  margin: 12px 2px 0;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.toolbar button.takeover-active {
+  border-color: #dc2626;
+  background: #fff5f5;
+  color: #991b1b;
+}

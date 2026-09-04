@@ -65,6 +65,8 @@ interface Props {
   onSelectDebugTarget?: (target: DebugSelectionTarget | null) => void;
   selectedLateralEscapeCandidateId?: string | null;
   predictionTimeResetToken?: number;
+  /** World-frame ego path overlay for takeover analysis (post-takeover horizon). */
+  takeoverPathOverlay?: Array<{ x: number; y: number }> | null;
 }
 
 export interface PixiWorldViewHandle {
@@ -94,6 +96,7 @@ interface PixiLayers {
   evidence: Graphics;
   ego: Graphics;
   measure: Graphics;
+  takeoverPath: Graphics;
   labels: Container;
 }
 
@@ -3314,6 +3317,7 @@ function drawFrame(
   predictionTimeSec: number,
   selectedLateralEscapeCandidateId: string | null | undefined,
   timeDomainHorizonSec = DEFAULT_TIME_DOMAIN_SEC,
+  takeoverPathOverlay: Array<{ x: number; y: number }> | null = null,
 ): void {
   clearLayer(layers.grid);
   clearLayer(layers.lane);
@@ -3337,6 +3341,7 @@ function drawFrame(
   clearLayer(layers.evidence);
   clearLayer(layers.ego);
   clearLayer(layers.measure);
+  clearLayer(layers.takeoverPath);
   clearLabels(layers.labels);
   const width = app.renderer.width;
   const height = app.renderer.height;
@@ -3415,6 +3420,33 @@ function drawFrame(
         transform,
         0x9ca3af,
         3.5,
+      );
+    });
+  }
+
+  if (takeoverPathOverlay != null && takeoverPathOverlay.length >= 1) {
+    const pathPoints = takeoverPathOverlay.map((point) => ({
+      x: finiteOr(point.x, 0),
+      y: finiteOr(point.y, 0),
+    }));
+    if (pathPoints.length >= 2) {
+      drawPolyline(
+        layers.takeoverPath,
+        pathPoints,
+        transform,
+        0xdc2626,
+        7,
+        0.98,
+      );
+    }
+    pathPoints.forEach((point, index) => {
+      const isEndpoint = index === 0 || index === pathPoints.length - 1;
+      drawDot(
+        layers.takeoverPath,
+        point,
+        transform,
+        0xdc2626,
+        isEndpoint ? 8.5 : 6.5,
       );
     });
   }
@@ -4517,6 +4549,7 @@ function PixiWorldView(
     onSelectDebugTarget,
     selectedLateralEscapeCandidateId,
     predictionTimeResetToken = 0,
+    takeoverPathOverlay = null,
   },
   ref,
 ): JSX.Element {
@@ -4529,6 +4562,9 @@ function PixiWorldView(
   );
   const latestIsPlayingRef = useRef(isPlaying);
   const latestLayersRef = useRef<LayerVisibility>(layers);
+  const latestTakeoverPathOverlayRef = useRef<Array<{ x: number; y: number }> | null>(
+    takeoverPathOverlay,
+  );
   const selectedLateralEscapeCandidateIdRef = useRef<
     string | null | undefined
   >(selectedLateralEscapeCandidateId);
@@ -4576,6 +4612,7 @@ function PixiWorldView(
   latestInfoFrameRef.current = infoFrame ?? frame;
   latestIsPlayingRef.current = isPlaying;
   latestLayersRef.current = layers;
+  latestTakeoverPathOverlayRef.current = takeoverPathOverlay;
   selectedLateralEscapeCandidateIdRef.current =
     selectedLateralEscapeCandidateId;
   onSelectDebugTargetRef.current = onSelectDebugTarget;
@@ -4640,6 +4677,7 @@ function PixiWorldView(
         predictionTimeRef.current,
         selectedLateralEscapeCandidateIdRef.current,
         timeDomainHorizonRef.current,
+        latestTakeoverPathOverlayRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4791,6 +4829,7 @@ function PixiWorldView(
           evidence: new Graphics(),
           ego: new Graphics(),
           measure: new Graphics(),
+          takeoverPath: new Graphics(),
           labels: new Container(),
         };
         app.stage.addChild(
@@ -4815,6 +4854,7 @@ function PixiWorldView(
           nextLayers.lateralEscape,
           nextLayers.evidence,
           nextLayers.ego,
+          nextLayers.takeoverPath,
           nextLayers.measure,
           nextLayers.labels,
         );
@@ -4830,6 +4870,7 @@ function PixiWorldView(
           predictionTimeRef.current,
           selectedLateralEscapeCandidateIdRef.current,
           timeDomainHorizonRef.current,
+          latestTakeoverPathOverlayRef.current,
         );
         drawMeasurement(
           nextLayers.measure,
@@ -4958,6 +4999,7 @@ function PixiWorldView(
           predictionTimeRef.current,
           selectedLateralEscapeCandidateIdRef.current,
           timeDomainHorizonRef.current,
+          latestTakeoverPathOverlayRef.current,
         );
         drawMeasurement(
           layersRef.current.measure,
@@ -5008,6 +5050,7 @@ function PixiWorldView(
         0,
         selectedLateralEscapeCandidateIdRef.current,
         timeDomainHorizonRef.current,
+        latestTakeoverPathOverlayRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -5046,6 +5089,7 @@ function PixiWorldView(
         predictionTimeRef.current,
         selectedLateralEscapeCandidateIdRef.current,
         timeDomainHorizonRef.current,
+        takeoverPathOverlay ?? null,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -5054,7 +5098,13 @@ function PixiWorldView(
         buildTransform(appRef.current, frame, viewStateRef.current),
       );
     }
-  }, [frame, isPlaying, layers, selectedLateralEscapeCandidateId]);
+  }, [
+    frame,
+    isPlaying,
+    layers,
+    selectedLateralEscapeCandidateId,
+    takeoverPathOverlay,
+  ]);
 
   return (
     <div className="world-view" ref={hostRef}>

@@ -22,8 +22,21 @@ import {
 } from "react";
 
 import { InspectorPanel } from "./analysis/InspectorPanel";
-import { RiskAnalysisPanel } from "./analysis/RiskAnalysisPanel";
-import { analyzeDebugFrames } from "./analysis/debugAnalysis";
+import {
+  TakeoverEvent,
+  buildFutureEgoPath,
+  buildTakeoverSeries,
+  detectTakeoverEvents,
+} from "./analysis/takeoverAnalysis";
+import {
+  TakeoverChannelMessage,
+  createTakeoverChannel,
+  takeoverChartsUrl,
+} from "./analysis/takeoverChannel";
+import {
+  loadTakeoverWindowSettings,
+  takeoverPopupFeatures,
+} from "./analysis/takeoverSettings";
 import { DebugCopyRange, RiskChart } from "./charts/RiskChart";
 import { CustomPlotPanel } from "./charts/CustomPlotPanel";
 import {
@@ -500,7 +513,16 @@ export function App(): JSX.Element {
     timestamp: null,
     timestampKind: "unknown",
   });
-  const [showAnalysis, setShowAnalysis] = useState(false);
+  const [showTakeoverAnalysis, setShowTakeoverAnalysis] = useState(false);
+  const [selectedTakeoverEventId, setSelectedTakeoverEventId] = useState<
+    string | null
+  >(null);
+  const [showFutureEgoPath, setShowFutureEgoPath] = useState(
+    () => loadTakeoverWindowSettings().showFutureEgoPath,
+  );
+  const [futureEgoPathSec, setFutureEgoPathSec] = useState(
+    () => loadTakeoverWindowSettings().futureEgoPathSec,
+  );
   const [showDebugInfo, setShowDebugInfo] = useState(true);
   const [showCustomPlots, setShowCustomPlots] = useState(false);
   const [selectedLateralEscapeCandidateId, setSelectedLateralEscapeCandidateId] =
@@ -518,9 +540,12 @@ export function App(): JSX.Element {
     useState("0 lines · 0 B");
   const currentIndexRef = useRef(0);
   const chartPreviewBaseIndexRef = useRef<number | null>(null);
+  const takeoverPreviewBaseIndexRef = useRef<number | null>(null);
   const copyStatusTimerRef = useRef<number | null>(null);
   const copySizeTimerRef = useRef<number | null>(null);
   const worldViewRef = useRef<PixiWorldViewHandle | null>(null);
+  const takeoverWindowRef = useRef<Window | null>(null);
+  const takeoverChannelRef = useRef<BroadcastChannel | null>(null);
   const frameStepHoldRef = useRef<{
     holdTimeoutId: number | null;
     repeatIntervalId: number | null;
@@ -542,11 +567,185 @@ export function App(): JSX.Element {
     );
     return ready.length > 1 ? ready : monotonicPlaybackTimeline;
   }, [frames, monotonicPlaybackTimeline]);
-  const riskAnalysis = useMemo(() => analyzeDebugFrames(frames), [frames]);
+  const takeoverEvents = useMemo(() => detectTakeoverEvents(frames), [frames]);
+  const takeoverSeries = useMemo(() => buildTakeoverSeries(frames), [frames]);
+  const takeoverPathOverlay = useMemo(() => {
+    if (!showTakeoverAnalysis || !showFutureEgoPath) {
+      return null;
+    }
+    const path = buildFutureEgoPath(frames, currentIndex, futureEgoPathSec);
+    if (path.length === 0) {
+      return null;
+    }
+    return path.map((point) => ({
+      x: point.x,
+      y: point.y,
+    }));
+  }, [
+    currentIndex,
+    frames,
+    futureEgoPathSec,
+    showFutureEgoPath,
+    showTakeoverAnalysis,
+  ]);
 
   useEffect(() => {
     currentIndexRef.current = currentIndex;
   }, [currentIndex]);
+
+  const takeoverEventsRef = useRef<TakeoverEvent[]>([]);
+  const takeoverSeriesRef = useRef(takeoverSeries);
+  const selectedTakeoverEventIdRef = useRef(selectedTakeoverEventId);
+  const showTakeoverAnalysisRef = useRef(showTakeoverAnalysis);
+  const debugLogSourceRef = useRef(debugLogMetadata.sourcePath);
+  const framesLengthRef = useRef(frames.length);
+  takeoverEventsRef.current = takeoverEvents;
+  takeoverSeriesRef.current = takeoverSeries;
+  selectedTakeoverEventIdRef.current = selectedTakeoverEventId;
+  showTakeoverAnalysisRef.current = showTakeoverAnalysis;
+  debugLogSourceRef.current = debugLogMetadata.sourcePath;
+  framesLengthRef.current = frames.length;
+
+  useEffect(() => {
+    const channel = createTakeoverChannel();
+    takeoverChannelRef.current = channel;
+    if (channel == null) {
+      return;
+    }
+
+    const postBootstrap = () => {
+      if (
+        !showTakeoverAnalysisRef.current &&
+        (takeoverWindowRef.current == null || takeoverWindowRef.current.closed)
+      ) {
+        return;
+      }
+      channel.postMessage({
+        type: "bootstrap",
+        series: takeoverSeriesRef.current,
+        events: takeoverEventsRef.current,
+        currentIndex: currentIndexRef.current,
+        selectedEventId: selectedTakeoverEventIdRef.current,
+        sourceLabel: debugLogSourceRef.current || "loaded frames",
+      } satisfies TakeoverChannelMessage);
+    };
+
+    const onMessage = (event: MessageEvent<TakeoverChannelMessage>) => {
+      const message = event.data;
+      if (message == null || typeof message !== "object") {
+        return;
+      }
+      if (message.type === "request-bootstrap") {
+        postBootstrap();
+        return;
+      }
+      if (message.type === "seek") {
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, message.currentIndex),
+        );
+        takeoverPreviewBaseIndexRef.current = null;
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        setIsPlaying(false);
+        if (message.selectedEventId !== undefined) {
+          setSelectedTakeoverEventId(message.selectedEventId);
+          setShowTakeoverAnalysis(true);
+        }
+        return;
+      }
+      if (message.type === "preview-start") {
+        if (takeoverPreviewBaseIndexRef.current == null) {
+          takeoverPreviewBaseIndexRef.current = currentIndexRef.current;
+        }
+        setIsPlaying(false);
+        return;
+      }
+      if (message.type === "preview") {
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, message.currentIndex),
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        return;
+      }
+      if (message.type === "preview-end") {
+        const baseIndex = takeoverPreviewBaseIndexRef.current;
+        takeoverPreviewBaseIndexRef.current = null;
+        if (baseIndex == null) {
+          return;
+        }
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, baseIndex),
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        return;
+      }
+      if (message.type === "select-event") {
+        const matched =
+          takeoverEventsRef.current.find((item) => item.id === message.eventId) ??
+          null;
+        setSelectedTakeoverEventId(message.eventId);
+        setShowTakeoverAnalysis(true);
+        if (matched != null) {
+          currentIndexRef.current = matched.startIndex;
+          setCurrentIndex(matched.startIndex);
+          setIsPlaying(false);
+        }
+        return;
+      }
+      if (message.type === "trajectory-settings") {
+        setShowFutureEgoPath(message.showFutureEgoPath);
+        setFutureEgoPathSec(message.futureEgoPathSec);
+        setShowTakeoverAnalysis(true);
+        return;
+      }
+      if (message.type === "closed") {
+        takeoverWindowRef.current = null;
+      }
+    };
+
+    channel.addEventListener("message", onMessage);
+    return () => {
+      channel.removeEventListener("message", onMessage);
+      channel.close();
+      takeoverChannelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showTakeoverAnalysis) {
+      return;
+    }
+    takeoverChannelRef.current?.postMessage({
+      type: "state",
+      currentIndex,
+      selectedEventId: selectedTakeoverEventId,
+    } satisfies TakeoverChannelMessage);
+  }, [currentIndex, selectedTakeoverEventId, showTakeoverAnalysis]);
+
+  useEffect(() => {
+    if (!showTakeoverAnalysis) {
+      return;
+    }
+    takeoverChannelRef.current?.postMessage({
+      type: "bootstrap",
+      series: takeoverSeries,
+      events: takeoverEvents,
+      currentIndex: currentIndexRef.current,
+      selectedEventId: selectedTakeoverEventId,
+      sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+    } satisfies TakeoverChannelMessage);
+  }, [
+    debugLogMetadata.sourcePath,
+    selectedTakeoverEventId,
+    showTakeoverAnalysis,
+    takeoverEvents,
+    takeoverSeries,
+  ]);
 
   useEffect(() => {
     void loadDefaultDebugLog()
@@ -819,6 +1018,81 @@ export function App(): JSX.Element {
     setCurrentIndex(nextIndex);
   };
 
+  const openTakeoverAnalysis = () => {
+    if (frames.length === 0) {
+      return;
+    }
+    const events = takeoverEvents;
+    const initialEvent =
+      events.find((event) => event.id === selectedTakeoverEventId) ??
+      events[0] ??
+      null;
+    if (initialEvent != null) {
+      setSelectedTakeoverEventId(initialEvent.id);
+      selectedTakeoverEventIdRef.current = initialEvent.id;
+      currentIndexRef.current = initialEvent.startIndex;
+      setCurrentIndex(initialEvent.startIndex);
+      setIsPlaying(false);
+    }
+    showTakeoverAnalysisRef.current = true;
+    setShowTakeoverAnalysis(true);
+
+    const existing = takeoverWindowRef.current;
+    if (existing != null && !existing.closed) {
+      existing.focus();
+      takeoverChannelRef.current?.postMessage({
+        type: "bootstrap",
+        series: takeoverSeries,
+        events,
+        currentIndex: currentIndexRef.current,
+        selectedEventId: initialEvent?.id ?? selectedTakeoverEventIdRef.current,
+        sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+      } satisfies TakeoverChannelMessage);
+      return;
+    }
+
+    const popup = window.open(
+      takeoverChartsUrl(),
+      "sg-takeover-charts",
+      takeoverPopupFeatures(),
+    );
+    takeoverWindowRef.current = popup;
+    if (popup == null) {
+      setStatus("无法打开独立窗口，请允许浏览器弹窗后重试");
+    } else {
+      window.setTimeout(() => {
+        takeoverChannelRef.current?.postMessage({
+          type: "bootstrap",
+          series: takeoverSeries,
+          events,
+          currentIndex: currentIndexRef.current,
+          selectedEventId:
+            initialEvent?.id ?? selectedTakeoverEventIdRef.current,
+          sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+        } satisfies TakeoverChannelMessage);
+      }, 300);
+    }
+  };
+
+  const closeTakeoverAnalysis = () => {
+    showTakeoverAnalysisRef.current = false;
+    setShowTakeoverAnalysis(false);
+    setSelectedTakeoverEventId(null);
+    selectedTakeoverEventIdRef.current = null;
+    if (takeoverWindowRef.current != null && !takeoverWindowRef.current.closed) {
+      takeoverWindowRef.current.close();
+    }
+    takeoverWindowRef.current = null;
+  };
+
+  const toggleTakeoverAnalysis = () => {
+    if (showTakeoverAnalysis) {
+      closeTakeoverAnalysis();
+      return;
+    }
+    openTakeoverAnalysis();
+  };
+
   const stepFrame = (direction: number) => {
     selectFrame(currentIndexRef.current + direction);
   };
@@ -1036,13 +1310,14 @@ export function App(): JSX.Element {
             />
           </label>
           <button
+            className={showTakeoverAnalysis ? "takeover-active" : undefined}
             disabled={frames.length === 0}
-            onClick={() => setShowAnalysis(true)}
-            title="analyze loaded frames"
+            onClick={toggleTakeoverAnalysis}
+            title="打开独立窗口：接管时刻 / 转角 / 刹车 / 加速度；主场景叠加 4s 本车轨迹"
             type="button"
           >
             <BarChart3 size={18} />
-            <span>Analyze</span>
+            <span>接管行为分析</span>
           </button>
           <button
             aria-pressed={showDebugInfo}
@@ -1281,6 +1556,7 @@ export function App(): JSX.Element {
             predictionTimeResetToken={predictionTimeResetToken}
             ref={worldViewRef}
             selectedLateralEscapeCandidateId={activeLateralEscapeCandidateId}
+            takeoverPathOverlay={takeoverPathOverlay}
           />
           <RiskChart
             copyRangeMode={copyRangeMode}
@@ -1319,12 +1595,6 @@ export function App(): JSX.Element {
           />
         ) : null}
       </section>
-      {showAnalysis ? (
-        <RiskAnalysisPanel
-          analysis={riskAnalysis}
-          onClose={() => setShowAnalysis(false)}
-        />
-      ) : null}
     </main>
   );
 }

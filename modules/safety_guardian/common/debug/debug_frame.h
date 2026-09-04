@@ -374,9 +374,12 @@ struct DebugControlStatus {
   double delay_ms = 0.0;
   double steering_cmd_deg = 0.0;
   double steering_actual_deg = 0.0;
+  double steering_torque_nm = 0.0;
   double acceleration_cmd_mps2 = 0.0;
   double acceleration_actual_mps2 = 0.0;
   bool brake_cmd = false;
+  double brake_pedal_percent = 0.0;
+  double brake_pedal_actual = 0.0;
   bool emergency_brake = false;
   double lateral_error_m = 0.0;
   double heading_error_deg = 0.0;

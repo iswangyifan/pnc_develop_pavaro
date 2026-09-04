@@ -995,6 +995,12 @@ void FillDebugStatus(const Frame& processing_frame,
       input.chassis.received
           ? chassis.steer_info().steer_angle_actual() * 180.0 / M_PI
           : Nan();
+  if (input.chassis.received && chassis.has_steer_info() &&
+      chassis.steer_info().has_steer_torque()) {
+    control_status->steering_torque_nm = chassis.steer_info().steer_torque();
+  } else {
+    control_status->steering_torque_nm = Nan();
+  }
   control_status->acceleration_cmd_mps2 = control.acceleration;
   control_status->acceleration_actual_mps2 =
       input.chassis.received
@@ -1003,6 +1009,22 @@ void FillDebugStatus(const Frame& processing_frame,
   control_status->brake_cmd =
       control.decelerate_isvalid || control.parking_brake ||
       control.standstill_brake;
+  if (input.chassis.received && chassis.has_brake_info()) {
+    const auto& brake_info = chassis.brake_info();
+    control_status->brake_pedal_actual =
+        brake_info.has_pedal_actual() ? brake_info.pedal_actual() : Nan();
+    // Prefer percent-like pedal_actual; fall back to pedal_command.
+    if (brake_info.has_pedal_actual()) {
+      control_status->brake_pedal_percent = brake_info.pedal_actual();
+    } else if (brake_info.has_pedal_command()) {
+      control_status->brake_pedal_percent = brake_info.pedal_command();
+    } else {
+      control_status->brake_pedal_percent = Nan();
+    }
+  } else {
+    control_status->brake_pedal_actual = Nan();
+    control_status->brake_pedal_percent = Nan();
+  }
   control_status->emergency_brake = control.emergency_brake;
   control_status->lateral_error_m =
       primary_driver.HasTrackingError()
