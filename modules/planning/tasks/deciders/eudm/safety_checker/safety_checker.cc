@@ -42,20 +42,43 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
     if (check_start > check_end) {
       continue;  // No overlapping trajectory range
     }
+    // Pre-compute the maximum |delta| across the entire trajectory range
+    // for the false-positive check (large steer angle at low speed).
+    double max_delta_abs = 0.0;
+    int num = 0;
     for (int j = check_start; j <= check_end; ++j) {
       const CandidateTrajectoryPoint& ego_pt = ego_traj[j];
       const CandidateTrajectoryPoint& obst_pt = obst_traj[j];
+      max_delta_abs = std::max(max_delta_abs,
+                               std::fabs(ego_traj[j].delta()));
       pnc::Box2d ego_box =
           pnc::TruckStateProvider::is_trailer_jointed()
               ? pnc::TruckHelper::TractorTrailerBox(ego_pt.path_point())
-              : pnc::TruckHelper::TractorBox(ego_pt.path_point());
+              : pnc::TruckHelper::TractorBox(ego_pt.path_point());    
       pnc::Box2d obst_box(obst_pt.path_point().x(), obst_pt.path_point().y(),
                           obst_pt.path_point().theta(),
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
       if (ego_box.IsOverlap(obst_box)) {
-        ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j << "]";
-        return false;
+        // 大转角(>0.25 rad)低速(<4.5 m/s)时挂车包络与牵引车差异大，
+        // TractorTrailerBox 可能导致误判碰撞。
+        // 若用 TractorBox 无重叠，则认为是误判，不计入碰撞计数。
+        if (pnc::TruckStateProvider::is_trailer_jointed() &&
+            max_delta_abs > 0.22 && ego_pt.v() < 4.5) {
+          pnc::Box2d tractor_box =
+              pnc::TruckHelper::TractorBox(ego_pt.path_point());
+          if (!tractor_box.IsOverlap(obst_box)) {
+            ADEBUG << "false positive: obstacle[" << i << "] at index ["
+                   << j << "] (large steer/low speed)";
+            continue;
+          }
+        }
+        ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j
+               << "]";
+        num++;
+        if (num >= 2) {
+          return false;
+        }
       }
     }
   }

@@ -437,6 +437,19 @@ void ForwardSimulation::FindGapVehicles(
 
   std::string target_lane_id =
       ego_target_ref_line->reference_line().id();
+
+  // If the target lane is the platoon follow reference line, gap lookup is
+  // not needed.
+  {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr &&
+        target_lane_id == platoon_ref_line->reference_line().id()) {
+      AINFO << "[EUDM/ForwardSim] FindGap: target_lane=" << target_lane_id
+            << " is platoon follow ref line, return";
+      return;
+    }
+  }
+
   std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
   pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
   std::string lc_dir_str =
@@ -659,27 +672,41 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
     // Print ego trajectory
     AINFO << "[EUDM/ForwardSim] COLLISION_CHECK_FAILED ego_traj_size="
           << scenario->ego_trajectory_size();
-    AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_START ego";
-    for (int k = 0; k < scenario->ego_trajectory_size(); ++k) {
-      const auto& pt = scenario->ego_trajectory(k);
-      AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ ego ego "
-            << pt.path_point().x() << " " << pt.path_point().y() << " "
-            << pt.path_point().theta() << " " << pt.v() << " "
-            << pt.a() << " " << pt.relative_time();
+    // Ego box dimensions: if trailer is jointed, include trailer length.
+    {
+      const double ego_length =
+          pnc::TruckConfigProvider::GetConfig().tractor_config().length() +
+          (pnc::TruckStateProvider::is_trailer_jointed()
+               ? pnc::TruckConfigProvider::GetConfig().trailer_config().length()
+               : 0.0);
+      const double ego_width =
+          pnc::TruckConfigProvider::GetConfig().tractor_config().width();
+      AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_START ego";
+      for (int k = 0; k < scenario->ego_trajectory_size(); ++k) {
+        const auto& pt = scenario->ego_trajectory(k);
+        AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ ego ego "
+              << pt.path_point().x() << " " << pt.path_point().y() << " "
+              << pt.path_point().theta() << " " << pt.v() << " "
+              << pt.a() << " " << pt.relative_time() << " "
+              << ego_length << " " << ego_width;
+      }
+      AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_END ego";
     }
-    AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_END ego";
     // Print all obstacle trajectories
     for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
       const auto& obs = scenario->key_obstacles(i);
       const auto& obst_traj = obs.trajectory();
       AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_START obs " << obs.id()
             << " traj_size=" << obst_traj.size();
+      const double obs_length = obs.obstacle().length();
+      const double obs_width = obs.obstacle().width();
       for (int k = 0; k < obst_traj.size(); ++k) {
         const auto& pt = obst_traj[k];
         AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ obs " << obs.id() << " "
               << pt.path_point().x() << " " << pt.path_point().y() << " "
               << pt.path_point().theta() << " " << pt.v() << " "
-              << pt.a() << " " << pt.relative_time();
+              << pt.a() << " " << pt.relative_time() << " "
+              << obs_length << " " << obs_width;
       }
       AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_END obs " << obs.id();
     }
@@ -2452,7 +2479,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(
       // Check if the obstacle is ahead of the current obstacle.
       double longi_dist =
           obs_sl_on_current.start_s() - current_obst.sl_boundary.end_s();
-      if (longi_dist <= 0.0) continue;
+      if (longi_dist <= -1.0) continue;
       
       // Check lateral overlap: the obstacle's edge must intrude into the
       // current lane (i.e. its lateral extent overlaps with the lane
@@ -2479,7 +2506,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(
       // should not be treated as the current obstacle's leading vehicle.
       const double cur_l_min = current_obst.sl_boundary.start_l();
       const double cur_l_max = current_obst.sl_boundary.end_l();
-      if (obs_l_min >= cur_l_max || obs_l_max <= cur_l_min) {
+      if (obs_l_min >= cur_l_max + 0.2 || obs_l_max <= cur_l_min - 0.2) {
         continue;
       }
 
