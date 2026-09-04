@@ -20,6 +20,7 @@
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -926,6 +927,10 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
+  if (!config.collision_enabled) {
+    AINFO << "prediction obstacle collision enabled=N miss=disabled";
+    return true;
+  }
   const auto& trailer_config = guardian_config.trailer_collision;
   auto* world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();

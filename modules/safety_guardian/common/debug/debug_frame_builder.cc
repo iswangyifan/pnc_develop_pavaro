@@ -1394,16 +1394,23 @@ DebugObstacle BuildDebugPredictionObstacle(
       FindProcessedPredictionObstacle(world_model, obstacle.id);
   if (processed != nullptr) {
     debug_obstacle.is_static = processed->is_static;
-    debug_obstacle.classification =
-        processed->is_static ? "static" : "dynamic";
     debug_obstacle.used_by_freespace = processed->is_static;
     debug_obstacle.used_by_lateral_escape = true;
-    debug_obstacle.classification_reason = PredictionClassificationReason(
-        *processed, static_speed_threshold_mps,
-        static_displacement_threshold_m);
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(processed->collision_info);
     debug_obstacle.region = BuildDebugObstacleRegion(processed->region);
+    if (processed->region.ego_body_area) {
+      debug_obstacle.classification = "filtered_ego_body";
+      debug_obstacle.classification_reason =
+          "polygon overlaps tractor or trailer body; other region flags "
+          "suppressed";
+    } else {
+      debug_obstacle.classification =
+          processed->is_static ? "static" : "dynamic";
+      debug_obstacle.classification_reason = PredictionClassificationReason(
+          *processed, static_speed_threshold_mps,
+          static_displacement_threshold_m);
+    }
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     debug_obstacle.classification = "invalid_geometry";
