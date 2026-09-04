@@ -109,4 +109,5 @@ message PerceptionObstacle {
   // Associated sensors this frame (bitmask): 1=fuod, 2=radar, 4=lod, 8=occ,
   // 16=v2v, 32=camera. Same semantics as EmObstacle.fusion_state.
   optional sfixed32 fusion_state = 18;
+  optional uint32 whole_ass_status = 19;//整个生命周期的关联关系
 }

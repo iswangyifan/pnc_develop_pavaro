@@ -428,8 +428,13 @@ bool Obstacle::IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point) {
 bool Obstacle::IsValidPerceptionObstacle(
     const pnc::PerceptionObstacle& obstacle) {
   if (obstacle.is_debug_obstacle() != 1) {
-    AERROR << "invalid obstacle is_debug_obstacle:"
+    ADEBUG << "invalid obstacle is_debug_obstacle:"
            << obstacle.is_debug_obstacle() << ", id: " << obstacle.id();
+    return false;
+  }
+  if (obstacle.whole_ass_status() == 2) {
+    ADEBUG << "invalid obstacle whole_ass_status:"
+           << obstacle.whole_ass_status() << ", id: " << obstacle.id();
     return false;
   }
   if (obstacle.length() <= 0.0) {
@@ -450,6 +455,12 @@ bool Obstacle::IsValidPerceptionObstacle(
   if (obstacle.has_velocity()) {
     if (std::isnan(obstacle.velocity().x()) ||
         std::isnan(obstacle.velocity().y())) {
+      AERROR << "invalid obstacle velocity:"
+             << obstacle.velocity().DebugString() << ", id: " << obstacle.id();
+      return false;
+    }
+    if (obstacle.length() <= 1.0 && obstacle.width() <= 1.0 &&
+        std::hypot(obstacle.velocity().x(), obstacle.velocity().y()) > 10.0) {
       AERROR << "invalid obstacle velocity:"
              << obstacle.velocity().DebugString() << ", id: " << obstacle.id();
       return false;
