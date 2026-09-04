@@ -138,7 +138,7 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->side_vru_warning;
+  auto* alarm = &alarms->side_vru_warn;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -231,10 +231,10 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active) {
     if (hit_left) {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     }
     if (hit_right) {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     }
   }
 

@@ -343,32 +343,35 @@ bool SafetyGuardianConversion(
   auto* alarm_msg = msg->mutable_alarms();
   const bool emit_alarms = !monitor_only && AllowsAlarmEmission(
       permission.released_level);
-  alarm_msg->set_front_vehicle_collision_warning(
-      emit_alarms && alarms.front_vehicle_collision_warning.active);
-  alarm_msg->set_front_vru_collision_warning(
-      emit_alarms && alarms.front_vru_collision_warning.active);
-  alarm_msg->set_front_blind_zone_object_warning(
-      emit_alarms && alarms.front_blind_zone_object_warning.active);
-  alarm_msg->set_side_squeeze_object_warning(
-      emit_alarms && alarms.side_squeeze_object_warning.active);
-  alarm_msg->set_side_merging_object_warning(
-      emit_alarms && alarms.side_merging_object_warning.active);
-  alarm_msg->set_side_vru_warning(emit_alarms &&
-                                  alarms.side_vru_warning.active);
-  alarm_msg->set_rear_fast_approaching_vehicle_warning(
-      emit_alarms && alarms.rear_fast_approaching_vehicle_warning.active);
-  alarm_msg->set_multiple_vru_warning(
-      emit_alarms && alarms.multiple_vru_warning.active);
-  alarm_msg->set_vru_abnormal_behavior_warning(
-      emit_alarms && alarms.vru_abnormal_behavior_warning.active);
-  alarm_msg->set_potential_cut_in_warning(
-      emit_alarms && alarms.potential_cut_in_warning.active);
-  alarm_msg->set_wrong_way_vehicle_warning(
-      emit_alarms && alarms.wrong_way_vehicle_warning.active);
-  alarm_msg->set_road_departure_warning(
-      emit_alarms && alarms.road_departure_warning.active);
-  alarm_msg->set_rollover_warning(emit_alarms &&
-                                  alarms.rollover_warning.active);
+  alarm_msg->set_front_veh_collision_warn(
+      emit_alarms && alarms.front_veh_collision_warn.active);
+  alarm_msg->set_front_vru_collision_warn(
+      emit_alarms && alarms.front_vru_collision_warn.active);
+  alarm_msg->set_front_blind_zone_warn(
+      emit_alarms && alarms.front_blind_zone_warn.active);
+  alarm_msg->set_side_squeeze_warn(
+      emit_alarms && alarms.side_squeeze_warn.active);
+  alarm_msg->set_side_merging_warn(
+      emit_alarms && alarms.side_merging_warn.active);
+  alarm_msg->set_side_vru_warn(emit_alarms && alarms.side_vru_warn.active);
+  alarm_msg->set_rear_fast_approach_veh_warn(
+      emit_alarms && alarms.rear_fast_approach_veh_warn.active);
+  alarm_msg->set_multiple_vru_warn(emit_alarms &&
+                                  alarms.multiple_vru_warn.active);
+  alarm_msg->set_vru_abnormal_behavior_warn(
+      emit_alarms && alarms.vru_abnormal_behavior_warn.active);
+  alarm_msg->set_potential_cut_in_warn(
+      emit_alarms && alarms.potential_cut_in_warn.active);
+  alarm_msg->set_wrong_way_veh_warn(emit_alarms &&
+                                   alarms.wrong_way_veh_warn.active);
+  alarm_msg->set_road_departure_warn(emit_alarms &&
+                                    alarms.road_departure_warn.active);
+  alarm_msg->set_ego_rollover_warn(emit_alarms &&
+                                  alarms.ego_rollover_warn.active);
+  alarm_msg->set_front_warn(emit_alarms && alarms.front_warn.active);
+  alarm_msg->set_left_warn(emit_alarms && alarms.left_warn.active);
+  alarm_msg->set_right_warn(emit_alarms && alarms.right_warn.active);
+  alarm_msg->set_rear_warn(emit_alarms && alarms.rear_warn.active);
   alarm_msg->set_reserved_1(emit_alarms && alarms.reserved_1.active);
   alarm_msg->set_reserved_2(emit_alarms && alarms.reserved_2.active);
   alarm_msg->set_reserved_3(emit_alarms && alarms.reserved_3.active);

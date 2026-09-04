@@ -137,7 +137,7 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->potential_cut_in_warning;
+  auto* alarm = &alarms->potential_cut_in_warn;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -230,7 +230,7 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active) {
-    alarms->reserved_1.active = true;
+    alarms->front_warn.active = true;
   }
 
   AINFO << "cut-in: active=" << classified_alarm::Yn(alarm->active)

@@ -49,8 +49,8 @@ const char* MissReason(bool enabled, std::size_t processed_n, std::size_t vru_n,
   return "ok";
 }
 
-// 三选一: 左侧 region → reserved_2, 右侧 → reserved_3, 否则前方 reserved_1.
-void SetOneReservedFromRegion(AlarmOutput* alarms,
+// 三选一: 左侧 region → left_warn, 右侧 → right_warn, 否则前方 front_warn.
+void SetOneDirectionFromRegion(AlarmOutput* alarms,
                               const WorldModelObstacle& obstacle) {
   if (alarms == nullptr) {
     return;
@@ -62,23 +62,23 @@ void SetOneReservedFromRegion(AlarmOutput* alarms,
                      region.right_crossing_area ||
                      region.right_front_cut_in_area;
   if (left && !right) {
-    alarms->reserved_2.active = true;
+    alarms->left_warn.active = true;
     return;
   }
   if (right && !left) {
-    alarms->reserved_3.active = true;
+    alarms->right_warn.active = true;
     return;
   }
   if (left && right) {
     if (std::isfinite(obstacle.sl_coordinate.SL_l) &&
         obstacle.sl_coordinate.SL_l < 0.0) {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     } else {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     }
     return;
   }
-  alarms->reserved_1.active = true;
+  alarms->front_warn.active = true;
 }
 
 }  // namespace
@@ -105,7 +105,7 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->multiple_vru_warning;
+  auto* alarm = &alarms->multiple_vru_warn;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -180,7 +180,7 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active && nearest != nullptr) {
-    SetOneReservedFromRegion(alarms, *nearest);
+    SetOneDirectionFromRegion(alarms, *nearest);
   }
 
   AINFO << "multiple vru: active=" << classified_alarm::Yn(alarm->active)

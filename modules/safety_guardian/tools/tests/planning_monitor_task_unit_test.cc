@@ -103,7 +103,7 @@ void AddFreespaceRoad(double left_l, double right_l, Frame* frame) {
 }
 
 bool RoadDepartureActive(const Frame& frame) {
-  return frame.safety_codriver_model().alarms.road_departure_warning.active;
+  return frame.safety_codriver_model().alarms.road_departure_warn.active;
 }
 
 Frame MakeFrame(uint64_t sequence_num, double timestamp_sec) {

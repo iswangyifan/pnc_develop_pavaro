@@ -1341,32 +1341,36 @@ void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
           << (codriver.output_guard_applied ? "true" : "false")
           << ",\"alarms\":{";
   const auto& alarms = codriver.alarms;
-  *output << "\"front_vehicle_collision_warning\":"
-          << (alarms.front_vehicle_collision_warning ? "true" : "false")
-          << ",\"front_vru_collision_warning\":"
-          << (alarms.front_vru_collision_warning ? "true" : "false")
-          << ",\"front_blind_zone_object_warning\":"
-          << (alarms.front_blind_zone_object_warning ? "true" : "false")
-          << ",\"side_squeeze_object_warning\":"
-          << (alarms.side_squeeze_object_warning ? "true" : "false")
-          << ",\"side_merging_object_warning\":"
-          << (alarms.side_merging_object_warning ? "true" : "false")
-          << ",\"side_vru_warning\":"
-          << (alarms.side_vru_warning ? "true" : "false")
-          << ",\"rear_fast_approaching_vehicle_warning\":"
-          << (alarms.rear_fast_approaching_vehicle_warning ? "true" : "false")
-          << ",\"multiple_vru_warning\":"
-          << (alarms.multiple_vru_warning ? "true" : "false")
-          << ",\"vru_abnormal_behavior_warning\":"
-          << (alarms.vru_abnormal_behavior_warning ? "true" : "false")
-          << ",\"potential_cut_in_warning\":"
-          << (alarms.potential_cut_in_warning ? "true" : "false")
-          << ",\"wrong_way_vehicle_warning\":"
-          << (alarms.wrong_way_vehicle_warning ? "true" : "false")
-          << ",\"road_departure_warning\":"
-          << (alarms.road_departure_warning ? "true" : "false")
-          << ",\"rollover_warning\":"
-          << (alarms.rollover_warning ? "true" : "false")
+  *output << "\"front_veh_collision_warn\":"
+          << (alarms.front_veh_collision_warn ? "true" : "false")
+          << ",\"front_vru_collision_warn\":"
+          << (alarms.front_vru_collision_warn ? "true" : "false")
+          << ",\"front_blind_zone_warn\":"
+          << (alarms.front_blind_zone_warn ? "true" : "false")
+          << ",\"side_squeeze_warn\":"
+          << (alarms.side_squeeze_warn ? "true" : "false")
+          << ",\"side_merging_warn\":"
+          << (alarms.side_merging_warn ? "true" : "false")
+          << ",\"side_vru_warn\":"
+          << (alarms.side_vru_warn ? "true" : "false")
+          << ",\"rear_fast_approach_veh_warn\":"
+          << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
+          << ",\"multiple_vru_warn\":"
+          << (alarms.multiple_vru_warn ? "true" : "false")
+          << ",\"vru_abnormal_behavior_warn\":"
+          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
+          << ",\"potential_cut_in_warn\":"
+          << (alarms.potential_cut_in_warn ? "true" : "false")
+          << ",\"wrong_way_veh_warn\":"
+          << (alarms.wrong_way_veh_warn ? "true" : "false")
+          << ",\"road_departure_warn\":"
+          << (alarms.road_departure_warn ? "true" : "false")
+          << ",\"ego_rollover_warn\":"
+          << (alarms.ego_rollover_warn ? "true" : "false")
+          << ",\"front_warn\":" << (alarms.front_warn ? "true" : "false")
+          << ",\"left_warn\":" << (alarms.left_warn ? "true" : "false")
+          << ",\"right_warn\":" << (alarms.right_warn ? "true" : "false")
+          << ",\"rear_warn\":" << (alarms.rear_warn ? "true" : "false")
           << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
           << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
           << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")

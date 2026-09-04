@@ -231,17 +231,17 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 
 | Task / 告警通道 | 目标与区域 | 单帧原始命中条件 | 默认参数 |
 |---|---|---|---|
-| `FrontVehicleCollisionAlarmTask`<br/>`front_vehicle_collision_warning` | 车辆；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 3s`，或同向目标纵向加速度 `< -3m/s²` 且 `THW <= 3s` / `0 < SL_s <= 40m` 二者任一；横穿区：仅检查 TTC | 同向航向差 `<=60°`，3 帧 |
-| `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warning` | 行人或自行车；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 4s`，或同向 VRU 纵向加速度 `< -2m/s²` 且 `THW <= 2.5s` / `0 < SL_s <= 25m` 二者任一；横穿区：仅检查 TTC | 同向航向差 `<=90°`，3 帧 |
-| `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_object_warning` | 任意类型目标 | `front_blind_area=true` | 3 帧 |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_object_warning` | 任意类型目标 | 左或右侧贴身高危区命中 | 3 帧 |
-| `SideMergingAlarmTask`<br/>`side_merging_object_warning` | 左或右侧广域带内的车辆 | 同向且目标速度 `>=1m/s`，相对横向速度朝自车收敛 `>=0.3m/s` | 同向航向差 `<=60°`，3 帧 |
-| `SideVruAlarmTask`<br/>`side_vru_warning` | 左或右侧广域带内的行人/自行车 | 类型和侧区同时命中，无额外运动门控 | 3 帧 |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approaching_vehicle_warning` | 后方区域内的同向车辆 | `vel_x_rel > 0`，且收敛速度 `>=5m/s`；或收敛速度 `>=0.5m/s` 且 `(-SL_s / vel_x_rel) < 3s` | 同向航向差 `<=60°`，3 帧 |
-| `MultipleVruAlarmTask`<br/>`multiple_vru_warning` | VRU 邻域内的行人/自行车 | 前方行驶、盲区、侧向、侧向高危、横穿和切入区的 VRU 数量 `>=3` | 3 帧 |
-| `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warning` | VRU 邻域内的行人/自行车 | `abs(vel_y_rel) >= 1.5m/s`；或目标在前方行驶区且与自车航向差 `>=120°` | 3 帧 |
-| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warning` | 左/右前方切入区内的车辆 | `left_front_cut_in_area` 或 `right_front_cut_in_area` 命中；几何与收敛速度门控已由上游完成 | 3 帧 |
-| `WrongWayVehicleAlarmTask`<br/>`wrong_way_vehicle_warning` | 前方行驶区内的车辆 | 目标速度 `>=1m/s` 且与自车航向差 `>=150°` | 3 帧 |
+| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 3s`，或同向目标纵向加速度 `< -3m/s²` 且 `THW <= 3s` / `0 < SL_s <= 40m` 二者任一；横穿区：仅检查 TTC | 同向航向差 `<=60°`，3 帧；方向灯 `front_warn` |
+| `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | 行人或自行车；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 4s`，或同向 VRU 纵向加速度 `< -2m/s²` 且 `THW <= 2.5s` / `0 < SL_s <= 25m` 二者任一；横穿区：仅检查 TTC | 同向航向差 `<=90°`，3 帧；方向灯 `front_warn` |
+| `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | 任意类型目标 | `front_blind_area=true` | 3 帧；方向灯 `front_warn` |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 任意类型目标 | 左或右侧贴身高危区命中 | 3 帧；方向灯 `left_warn` / `right_warn` |
+| `SideMergingAlarmTask`<br/>`side_merging_warn` | 左或右侧广域带内的车辆 | 同向且目标速度 `>=1m/s`，相对横向速度朝自车收敛 `>=0.3m/s` | 同向航向差 `<=60°`，3 帧；方向灯 `left_warn` / `right_warn` |
+| `SideVruAlarmTask`<br/>`side_vru_warn` | 左或右侧广域带内的行人/自行车 | 类型和侧区同时命中，无额外运动门控 | 3 帧；方向灯 `left_warn` / `right_warn` |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方区域内的同向车辆 | `vel_x_rel > 0`，且收敛速度 `>=5m/s`；或收敛速度 `>=0.5m/s` 且 `(-SL_s / vel_x_rel) < 3s` | 同向航向差 `<=60°`，3 帧；方向灯 `rear_warn` |
+| `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域内的行人/自行车 | 前方行驶、盲区、侧向、侧向高危、横穿和切入区的 VRU 数量 `>=3` | 3 帧；方向灯按区域三选一 |
+| `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | VRU 邻域内的行人/自行车 | `abs(vel_y_rel) >= 1.5m/s`；或目标在前方行驶区且与自车航向差 `>=120°` | 3 帧；方向灯按区域三选一 |
+| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | 左/右前方切入区内的车辆 | `left_front_cut_in_area` 或 `right_front_cut_in_area` 命中；几何与收敛速度门控已由上游完成 | 3 帧；方向灯只点 `front_warn`，不点左右 |
+| `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区内的车辆 | 目标速度 `>=1m/s` 且与自车航向差 `>=150°` | 3 帧；方向灯按区域三选一 |
 
 ### 6.3 分类预警的当前输出边界
 

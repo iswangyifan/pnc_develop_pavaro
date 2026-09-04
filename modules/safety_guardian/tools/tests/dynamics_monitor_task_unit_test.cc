@@ -149,7 +149,7 @@ void FillEgoForRolloverWarning(Frame* frame, double lat_accel_mps2,
 }
 
 bool RolloverWarningActive(const Frame& frame) {
-  return frame.safety_codriver_model().alarms.rollover_warning.active;
+  return frame.safety_codriver_model().alarms.ego_rollover_warn.active;
 }
 
 void TestRolloverRecordsModelIssue() {
@@ -417,20 +417,20 @@ void TestMinAlarmHoldAndAlarmOutputHold() {
 
   AlarmOutputHold alarms_hold;
   AlarmOutput alarms;
-  alarms.rollover_warning.active = true;
+  alarms.ego_rollover_warn.active = true;
   alarms_hold.Apply(&alarms, 0.0, 2.0);
-  ExpectTrue(alarms.rollover_warning.active, "alarm hold records raw");
+  ExpectTrue(alarms.ego_rollover_warn.active, "alarm hold records raw");
 
   alarms.Clear();
   alarms_hold.Apply(&alarms, 1.0, 2.0);
-  ExpectTrue(alarms.rollover_warning.active,
+  ExpectTrue(alarms.ego_rollover_warn.active,
              "rollover stays held after raw drop");
-  ExpectTrue(!alarms.front_vehicle_collision_warning.active,
+  ExpectTrue(!alarms.front_veh_collision_warn.active,
              "other channels stay off");
 
   alarms.Clear();
   alarms_hold.Apply(&alarms, 2.0, 2.0);
-  ExpectTrue(!alarms.rollover_warning.active, "rollover expires at hold_sec");
+  ExpectTrue(!alarms.ego_rollover_warn.active, "rollover expires at hold_sec");
 }
 
 void TestRolloverWarningIgnoresLowLatAccel() {

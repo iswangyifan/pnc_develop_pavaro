@@ -76,7 +76,7 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
 
 bool AlarmActive(const Frame& frame) {
   return frame.safety_codriver_model()
-      .alarms.side_merging_object_warning.active;
+      .alarms.side_merging_warn.active;
 }
 
 bool RunTimes(SideMergingAlarmTask* task, Frame* frame, int times) {

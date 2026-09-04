@@ -896,29 +896,29 @@ DebugSafetyCoDriver BuildDebugSafetyCoDriver(
   debug_model.final_output_released = model.final_output_released;
   debug_model.output_guard_applied = model.output_guard_applied;
   const auto& alarms = model.alarms;
-  debug_model.alarms.front_vehicle_collision_warning =
-      alarms.front_vehicle_collision_warning.active;
-  debug_model.alarms.front_vru_collision_warning =
-      alarms.front_vru_collision_warning.active;
-  debug_model.alarms.front_blind_zone_object_warning =
-      alarms.front_blind_zone_object_warning.active;
-  debug_model.alarms.side_squeeze_object_warning =
-      alarms.side_squeeze_object_warning.active;
-  debug_model.alarms.side_merging_object_warning =
-      alarms.side_merging_object_warning.active;
-  debug_model.alarms.side_vru_warning = alarms.side_vru_warning.active;
-  debug_model.alarms.rear_fast_approaching_vehicle_warning =
-      alarms.rear_fast_approaching_vehicle_warning.active;
-  debug_model.alarms.multiple_vru_warning = alarms.multiple_vru_warning.active;
-  debug_model.alarms.vru_abnormal_behavior_warning =
-      alarms.vru_abnormal_behavior_warning.active;
-  debug_model.alarms.potential_cut_in_warning =
-      alarms.potential_cut_in_warning.active;
-  debug_model.alarms.wrong_way_vehicle_warning =
-      alarms.wrong_way_vehicle_warning.active;
-  debug_model.alarms.road_departure_warning =
-      alarms.road_departure_warning.active;
-  debug_model.alarms.rollover_warning = alarms.rollover_warning.active;
+  debug_model.alarms.front_veh_collision_warn =
+      alarms.front_veh_collision_warn.active;
+  debug_model.alarms.front_vru_collision_warn =
+      alarms.front_vru_collision_warn.active;
+  debug_model.alarms.front_blind_zone_warn =
+      alarms.front_blind_zone_warn.active;
+  debug_model.alarms.side_squeeze_warn = alarms.side_squeeze_warn.active;
+  debug_model.alarms.side_merging_warn = alarms.side_merging_warn.active;
+  debug_model.alarms.side_vru_warn = alarms.side_vru_warn.active;
+  debug_model.alarms.rear_fast_approach_veh_warn =
+      alarms.rear_fast_approach_veh_warn.active;
+  debug_model.alarms.multiple_vru_warn = alarms.multiple_vru_warn.active;
+  debug_model.alarms.vru_abnormal_behavior_warn =
+      alarms.vru_abnormal_behavior_warn.active;
+  debug_model.alarms.potential_cut_in_warn =
+      alarms.potential_cut_in_warn.active;
+  debug_model.alarms.wrong_way_veh_warn = alarms.wrong_way_veh_warn.active;
+  debug_model.alarms.road_departure_warn = alarms.road_departure_warn.active;
+  debug_model.alarms.ego_rollover_warn = alarms.ego_rollover_warn.active;
+  debug_model.alarms.front_warn = alarms.front_warn.active;
+  debug_model.alarms.left_warn = alarms.left_warn.active;
+  debug_model.alarms.right_warn = alarms.right_warn.active;
+  debug_model.alarms.rear_warn = alarms.rear_warn.active;
   debug_model.alarms.reserved_1 = alarms.reserved_1.active;
   debug_model.alarms.reserved_2 = alarms.reserved_2.active;
   debug_model.alarms.reserved_3 = alarms.reserved_3.active;

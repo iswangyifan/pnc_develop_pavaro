@@ -32,7 +32,7 @@ class AlarmOutputHold {
   void Apply(AlarmOutput* alarms, double timestamp_sec, double hold_sec);
 
  private:
-  static constexpr int kChannelCount = 18;
+  static constexpr int kChannelCount = 22;
   MinAlarmHold channels_[kChannelCount];
 };
 

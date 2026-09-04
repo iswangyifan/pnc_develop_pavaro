@@ -60,7 +60,7 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
 
 bool AlarmActive(const Frame& frame) {
   return frame.safety_codriver_model()
-      .alarms.front_blind_zone_object_warning.active;
+      .alarms.front_blind_zone_warn.active;
 }
 
 bool RunTimes(FrontBlindZoneAlarmTask* task, Frame* frame, int times) {

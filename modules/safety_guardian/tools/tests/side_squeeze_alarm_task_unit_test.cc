@@ -61,7 +61,7 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
 }
 
 bool AlarmActive(const Frame& frame) {
-  return frame.safety_codriver_model().alarms.side_squeeze_object_warning.active;
+  return frame.safety_codriver_model().alarms.side_squeeze_warn.active;
 }
 
 bool RunTimes(SideSqueezeAlarmTask* task, Frame* frame, int times) {
@@ -83,9 +83,9 @@ void TestLeftHighRiskLatchesAfterThreeFrames() {
   ExpectTrue(!AlarmActive(frame), "left squeeze should wait for 3 frames");
   ExpectTrue(RunTimes(&task, &frame, 1), "left squeeze execute 3");
   ExpectTrue(AlarmActive(frame), "left squeeze should latch on frame 3");
-  ExpectTrue(frame.safety_codriver_model().alarms.reserved_2.active &&
-                 !frame.safety_codriver_model().alarms.reserved_3.active,
-             "left squeeze raises reserved_2 only");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "left squeeze raises left_warn only");
 }
 
 void TestRightHighRiskLatches() {
@@ -95,9 +95,9 @@ void TestRightHighRiskLatches() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "right squeeze execute");
   ExpectTrue(AlarmActive(frame), "right squeeze should latch");
-  ExpectTrue(!frame.safety_codriver_model().alarms.reserved_2.active &&
-                 frame.safety_codriver_model().alarms.reserved_3.active,
-             "right squeeze raises reserved_3 only");
+  ExpectTrue(!frame.safety_codriver_model().alarms.left_warn.active &&
+                 frame.safety_codriver_model().alarms.right_warn.active,
+             "right squeeze raises right_warn only");
 }
 
 void TestWideSideAreaIgnored() {
@@ -126,9 +126,9 @@ void TestLeftCollisionWithoutHighRisk() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
   ExpectTrue(AlarmActive(frame), "LEFT body collision should squeeze");
-  ExpectTrue(frame.safety_codriver_model().alarms.reserved_2.active &&
-                 !frame.safety_codriver_model().alarms.reserved_3.active,
-             "LEFT body collision raises reserved_2 only");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "LEFT body collision raises left_warn only");
 }
 
 void TestFrontLeftCollisionIsNotSqueeze() {
