@@ -83,7 +83,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->front_blind_zone_object_warning;
+  auto* alarm = &alarms->front_blind_zone_warn;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -145,7 +145,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
-    alarms->reserved_1.active = true;
+    alarms->front_warn.active = true;
   }
 
   AINFO << "front blind zone: active="

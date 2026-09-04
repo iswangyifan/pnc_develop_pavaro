@@ -160,7 +160,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->side_merging_object_warning;
+  auto* alarm = &alarms->side_merging_warn;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -277,10 +277,10 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
     if (hit_left) {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     }
     if (hit_right) {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     }
   }
 

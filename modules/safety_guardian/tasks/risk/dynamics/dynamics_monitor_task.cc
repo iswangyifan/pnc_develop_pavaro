@@ -76,7 +76,7 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const auto& config = injector_->internal()->config().dynamics_monitor;
   auto* alarm =
-      &frame->mutable_safety_codriver_model()->alarms.rollover_warning;
+      &frame->mutable_safety_codriver_model()->alarms.ego_rollover_warn;
   alarm->active = false;
   if (!config.enabled) {
     slippery_hold_.Reset();

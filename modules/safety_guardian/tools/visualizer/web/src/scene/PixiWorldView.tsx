@@ -3223,7 +3223,7 @@ function directionalCollisionAlarmStripPolygon(
   }
 }
 
-/** Red 1m strips on ego front/left/right/rear when reserved_1~4 alarms are active. */
+/** Red 1m strips on ego front/left/right/rear when directional warn lamps are active. */
 function drawDirectionalCollisionAlarmIndicators(
   graphics: Graphics,
   frame: SafetyGuardianDebugFrame,
@@ -3237,16 +3237,16 @@ function drawDirectionalCollisionAlarmIndicators(
     return;
   }
   const activeSides: DirectionalCollisionAlarmSide[] = [];
-  if (alarms.reserved_1 === true) {
+  if (alarms.front_warn === true) {
     activeSides.push("front");
   }
-  if (alarms.reserved_2 === true) {
+  if (alarms.left_warn === true) {
     activeSides.push("left");
   }
-  if (alarms.reserved_3 === true) {
+  if (alarms.right_warn === true) {
     activeSides.push("right");
   }
-  if (alarms.reserved_4 === true) {
+  if (alarms.rear_warn === true) {
     activeSides.push("rear");
   }
   if (activeSides.length === 0) {

@@ -86,7 +86,7 @@ void SetBodyCollision(WorldModelObstacle* obstacle,
 
 bool AlarmActive(const Frame& frame) {
   return frame.safety_codriver_model()
-      .alarms.front_vehicle_collision_warning.active;
+      .alarms.front_veh_collision_warn.active;
 }
 
 bool RunTimes(FrontVehicleCollisionAlarmTask* task, Frame* frame, int times) {

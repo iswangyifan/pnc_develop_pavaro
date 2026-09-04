@@ -58,7 +58,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const auto& config = injector_->internal()->config().planning_monitor;
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->road_departure_warning;
+  auto* alarm = &alarms->road_departure_warn;
   alarm->active = false;
   if (!config.enabled) {
     sway_hold_.Reset();
@@ -86,9 +86,9 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = road_departure.triggered;
   if (alarm->active) {
     if (road_departure.side == "left") {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     } else if (road_departure.side == "right") {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     }
   }
   RecordIssue(HoldIssue(&road_departure_hold_, road_departure, timestamp_sec),

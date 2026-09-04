@@ -126,10 +126,10 @@ void TestSideVruLatches() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "side vru execute 2");
-  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
              "side vru should wait for 3 frames");
   ExpectTrue(RunTimes(&task, &frame, 1), "side vru execute 3");
-  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "side vru should latch on frame 3");
 }
 
@@ -141,7 +141,7 @@ void TestSideVruIgnoresVehicle() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru vehicle execute");
-  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
              "vehicle should not trigger side vru");
 }
 
@@ -156,7 +156,7 @@ void TestSideVruIgnoresFreightLabeledAsPedestrian() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru freight execute");
-  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
              "freight-hauler box labeled PEDESTRIAN should not be VRU");
 }
 
@@ -172,7 +172,7 @@ void TestSideVruDoesNotFilterDebugObstacle() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru debug2 execute");
-  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "is_debug_obstacle=2 should still trigger classified warnings");
 }
 
@@ -187,7 +187,7 @@ void TestRearFastApproachingByClosingSpeed() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear closing execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approaching_vehicle_warning.active,
+                 .alarms.rear_fast_approach_veh_warn.active,
              "fast rear closer should latch");
 }
 
@@ -202,7 +202,7 @@ void TestRearFastApproachingByTtc() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear ttc execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approaching_vehicle_warning.active,
+                 .alarms.rear_fast_approach_veh_warn.active,
              "rear ttc under 3s should latch");
 }
 
@@ -217,7 +217,7 @@ void TestRearSlowFarIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear far execute");
   ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.rear_fast_approaching_vehicle_warning.active,
+                  .alarms.rear_fast_approach_veh_warn.active,
              "slow far rear vehicle should not alarm");
 }
 
@@ -233,7 +233,7 @@ void TestRearOppositeIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear opposite execute");
   ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.rear_fast_approaching_vehicle_warning.active,
+                  .alarms.rear_fast_approach_veh_warn.active,
              "opposite-direction rear vehicle should not alarm");
 }
 
@@ -247,7 +247,7 @@ void TestMultipleVruLatches() {
   }
 
   ExpectTrue(RunTimes(&task, &frame, 3), "multiple vru execute");
-  ExpectTrue(frame.safety_codriver_model().alarms.multiple_vru_warning.active,
+  ExpectTrue(frame.safety_codriver_model().alarms.multiple_vru_warn.active,
              "three nearby vrus should latch");
 }
 
@@ -261,7 +261,7 @@ void TestMultipleVruBelowCountIgnored() {
   }
 
   ExpectTrue(RunTimes(&task, &frame, 3), "two vru execute");
-  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warn.active,
              "two nearby vrus should not alarm");
 }
 
@@ -275,7 +275,7 @@ void TestVruAbnormalDarting() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru darting execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.vru_abnormal_behavior_warning.active,
+                 .alarms.vru_abnormal_behavior_warn.active,
              "laterally darting vru should latch");
 }
 
@@ -289,7 +289,7 @@ void TestVruAbnormalAgainstTraffic() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru against traffic execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.vru_abnormal_behavior_warning.active,
+                 .alarms.vru_abnormal_behavior_warn.active,
              "front opposite-heading vru should latch");
 }
 
@@ -303,7 +303,7 @@ void TestVruStandingIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "standing vru execute");
   ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.vru_abnormal_behavior_warning.active,
+                  .alarms.vru_abnormal_behavior_warn.active,
              "standing side vru should not count as abnormal");
 }
 
@@ -317,12 +317,16 @@ void TestPotentialCutInLatches() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "cut-in execute 2");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in should wait for 3 frames");
   ExpectTrue(RunTimes(&task, &frame, 1), "cut-in execute 3");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in should latch on frame 3");
+  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "cut-in only lights front_warn");
 }
 
 void TestPotentialCutInIgnoresVru() {
@@ -334,7 +338,7 @@ void TestPotentialCutInIgnoresVru() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in vru execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "vru should not trigger potential cut-in");
 }
 
@@ -349,7 +353,7 @@ void TestWrongWayVehicleLatches() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way execute");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "oncoming front vehicle should latch");
 }
 
@@ -364,7 +368,7 @@ void TestWrongWaySameDirectionIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "same-dir execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      !frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "same-direction front vehicle should not alarm");
 }
 
@@ -380,7 +384,7 @@ void TestWrongWaySlowIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "slow wrong-way execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      !frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "slow oncoming vehicle should not alarm");
 }
 
@@ -395,7 +399,7 @@ void TestRearCollisionTtcWithoutRearArea() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear collision ttc execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approaching_vehicle_warning.active,
+                 .alarms.rear_fast_approach_veh_warn.active,
              "REAR body-overlap ttc should latch");
 }
 
@@ -407,7 +411,7 @@ void TestSideVruUsesLeftCollision() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru collision execute");
-  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "LEFT body collision should trigger side vru");
 }
 
@@ -423,8 +427,12 @@ void TestCutInUsesFrontLeftCollision() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in collision execute");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "nearby same-direction FRONT_LEFT closer should trigger cut-in");
+  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "FRONT_LEFT cut-in still only lights front_warn");
 }
 
 void TestCutInIgnoresCrossingFrontLeft() {
@@ -442,7 +450,7 @@ void TestCutInIgnoresCrossingFrontLeft() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing front-left execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "crossing / anti-cut-in FRONT_LEFT overlap should not trigger cut-in");
 }
 
@@ -458,7 +466,7 @@ void TestCutInIgnoresDepartingFrontLeft() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "departing front-left execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "same-direction vehicle moving away should not trigger cut-in");
 }
 
@@ -473,7 +481,7 @@ void TestWrongWayUsesFrontCollision() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way collision execute");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "FRONT body collision should count as front corridor for wrong-way");
 }
 
