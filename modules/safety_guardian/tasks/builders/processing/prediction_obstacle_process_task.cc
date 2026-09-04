@@ -22,6 +22,10 @@ namespace {
 constexpr double kMinimumObstacleDimensionM = 1.0e-3;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
+// PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
+// 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
+constexpr int32_t kRadarOnlyFusionState = 2;
+constexpr int32_t kReserveFusionState = 0;
 constexpr double kTtcGateEps = 1.0e-6;
 constexpr double kDegToRad = M_PI / 180.0;
 
@@ -114,6 +118,10 @@ bool IsValidDimension(double value) {
   return std::isfinite(value) && value > kMinimumObstacleDimensionM;
 }
 
+bool IsRadarOnlyFusion(int32_t fusion_state) {
+  return fusion_state == kRadarOnlyFusionState || fusion_state == kReserveFusionState;
+}
+
 void AppendInvalidDimensionIssue(const WorldModelObstacle& obstacle,
                                  const char* code_suffix,
                                  const char* dimension_name,
@@ -188,6 +196,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
 
   double static_speed_threshold_mps = kDefaultStaticSpeedThresholdMps;
   double static_displacement_threshold_m = kDefaultStaticDisplacementThresholdM;
+  bool drop_radar_only = true;
   PredictionObstacleEnrichmentOptions enrichment_options;
   const SafetyGuardianConfig* config = nullptr;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
@@ -196,6 +205,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     static_speed_threshold_mps = processing_config.static_speed_threshold_mps;
     static_displacement_threshold_m =
         processing_config.static_prediction_displacement_threshold_m;
+    drop_radar_only = processing_config.drop_radar_only;
     enrichment_options = MakeEnrichmentOptions(*config);
   }
 
@@ -213,6 +223,12 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                                   world_model);
     }
     if (!valid_length || !valid_width) {
+      continue;
+    }
+    if (drop_radar_only && IsRadarOnlyFusion(obstacle.fusion_state)) {
+      ADEBUG << "processed obs skip radar_only id=" << obstacle.id
+             << " fusion_state=" << obstacle.fusion_state
+             << " is_debug_obstacle=" << obstacle.is_debug_obstacle;
       continue;
     }
 

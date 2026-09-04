@@ -319,6 +319,12 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
   region->ego_body_area =
       overlaps(region_map.tractor_polygon) ||
       overlaps(region_map.trailer_polygon);
+  // Body overlap is a perception ghost on the tractor/trailer. Do not also
+  // tag it as blind / side / high-risk / driving / crossing / cut-in.
+  if (region->ego_body_area) {
+    return;
+  }
+
   region->front_blind_area = overlaps(region_map.front_blind_area);
   region->front_driving_area = overlaps(region_map.front_driving_area);
   region->ego_rear_area = overlaps(region_map.ego_rear_area);

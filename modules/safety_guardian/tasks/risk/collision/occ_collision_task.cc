@@ -20,6 +20,7 @@
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -609,7 +610,11 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
 
   const auto &guardian_config = injector_->internal()->config();
   const auto &config = guardian_config.occ_collision;
-  const auto &collision_config = guardian_config.prediction_obstacle_collision;
+  if (!config.collision_enabled) {
+    AINFO << "occ collision enabled=N miss=disabled";
+    return true;
+  }
+
   const auto &trailer_config = guardian_config.trailer_collision;
   auto *world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();
@@ -617,7 +622,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
   const auto& predicted_path = ego_model.PredictedTrajectory();
   const double horizon_sec =
-      std::max(0.0, collision_config.future_trajectory_horizon_sec);
+      std::max(0.0, config.future_trajectory_horizon_sec);
   if (world_model == nullptr || !world_model->valid ||
       !world_model->HasProcessedOccPolygons()) {
     return true;

@@ -476,6 +476,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &prediction_processing.static_prediction_displacement_threshold_m,
         line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.drop_radar_only") {
+    return ApplyBool(key, value, &prediction_processing.drop_radar_only,
+                     line_num, error_message);
+  }
 
   auto &planning_monitor = config->planning_monitor;
   if (key == "planning_monitor.enabled") {
@@ -653,6 +657,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
 
   auto &collision = config->prediction_obstacle_collision;
+  if (key == "collision.collision_enabled") {
+    return ApplyBool(key, value, &collision.collision_enabled, line_num,
+                     error_message);
+  }
   if (key == "collision.ego_half_width_m") {
     return ApplyDouble(key, value, &collision.ego_half_width_m, line_num,
                        error_message);
@@ -709,10 +717,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.future_trajectory_horizon_sec,
                        line_num, error_message);
   }
-  if (key == "collision.time_step_sec") {
-    return ApplyDouble(key, value, &collision.time_step_sec, line_num,
-                       error_message);
-  }
   if (key == "collision.min_future_trajectory_probability") {
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
                        line_num, error_message);
@@ -723,6 +727,65 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "collision.critical_decelerate_mps2") {
     return ApplyDouble(key, value, &collision.critical_decelerate_mps2,
+                       line_num, error_message);
+  }
+
+  auto &occ_collision = config->occ_collision;
+  if (key == "occ.collision_enabled") {
+    return ApplyBool(key, value, &occ_collision.collision_enabled, line_num,
+                     error_message);
+  }
+  if (key == "occ.topic_timeout_sec") {
+    return ApplyDouble(key, value, &occ_collision.topic_timeout_sec, line_num,
+                       error_message);
+  }
+  if (key == "occ.max_consider_path_s_m") {
+    return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
+                       line_num, error_message);
+  }
+  if (key == "occ.future_trajectory_horizon_sec") {
+    return ApplyDouble(key, value, &occ_collision.future_trajectory_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "occ.ignore_behind_trailer_rear_m") {
+    return ApplyDouble(key, value,
+                       &occ_collision.ignore_behind_trailer_rear_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_half_width_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_half_width_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_front_offset_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_rear_offset_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.lateral_buffer_m") {
+    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.warning_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.warning_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.imminent_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.imminent_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.critical_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.critical_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.imminent_decelerate_mps2") {
+    return ApplyDouble(key, value, &occ_collision.imminent_decelerate_mps2,
+                       line_num, error_message);
+  }
+  if (key == "occ.critical_decelerate_mps2") {
+    return ApplyDouble(key, value, &occ_collision.critical_decelerate_mps2,
                        line_num, error_message);
   }
 
@@ -904,61 +967,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "dynamics_monitor.drifting_timer_sec") {
     return ApplyDouble(key, value, &dynamics_monitor.drifting_timer_sec,
-                       line_num, error_message);
-  }
-
-  auto &occ_collision = config->occ_collision;
-  if (key == "occ.topic_timeout_sec") {
-    return ApplyDouble(key, value, &occ_collision.topic_timeout_sec, line_num,
-                       error_message);
-  }
-  if (key == "occ.max_consider_path_s_m") {
-    return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
-                       line_num, error_message);
-  }
-  if (key == "occ.ignore_behind_trailer_rear_m") {
-    return ApplyDouble(key, value,
-                       &occ_collision.ignore_behind_trailer_rear_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.time_step_sec") {
-    return ApplyDouble(key, value, &occ_collision.time_step_sec, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_half_width_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_half_width_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_front_offset_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_front_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_rear_offset_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_rear_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.lateral_buffer_m") {
-    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.warning_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.warning_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.imminent_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.imminent_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.critical_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.critical_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.imminent_decelerate_mps2") {
-    return ApplyDouble(key, value, &occ_collision.imminent_decelerate_mps2,
-                       line_num, error_message);
-  }
-  if (key == "occ.critical_decelerate_mps2") {
-    return ApplyDouble(key, value, &occ_collision.critical_decelerate_mps2,
                        line_num, error_message);
   }
 

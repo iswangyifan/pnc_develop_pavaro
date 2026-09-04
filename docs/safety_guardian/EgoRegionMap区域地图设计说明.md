@@ -285,13 +285,7 @@ flowchart LR
 | `left_crossing_area` / `right_crossing_area` | 同名 |
 | `left_front_cut_in_area` / `right_front_cut_in_area` | 同名 |
 
-建议主标签优先级（重叠时，后续实现可采纳）：
-
-```text
-ego_body > high_risk > front_blind > crossing/cut_in(看相对速度)
-  > front_driving > left/right > rear > none
-```
-
+`ego_body_area` 视为感知误识别（目标多边形落在牵引车或挂车盒子上）。分类互斥：一旦命中车身，只保留 `ego_body_area`，不再标高危 / 盲区 / 走廊 / 左右 / 横穿 / 切入。绞盘空隙不属于车身（两块盒子未覆盖的空带；当前车型俯视盒子在鞍座处交叠，该空带通常不存在）。
 ---
 
 ## 7. 调试输出

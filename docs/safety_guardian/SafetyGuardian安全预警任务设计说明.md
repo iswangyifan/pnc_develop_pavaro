@@ -76,7 +76,8 @@ frame->world_model().QueryProcessedPredictionObstacles()
 - 目标姿态与运动：`heading`、`vx/vy`、`ax/ay`。
 
 这些字段不是预警 Task 现场重建的，而是由 `PredictionObstacleProcessTask` 内的
-`prediction_obstacle_enrichment` 预先计算。
+`prediction_obstacle_enrichment` 预先计算。进入 processed 之前还会丢掉长宽非法
+以及（默认）`fusion_state==2` 仅雷达目标；`is_debug_obstacle==2` 仍会进入 processed。
 
 ### 3.2 自车区域标记
 
