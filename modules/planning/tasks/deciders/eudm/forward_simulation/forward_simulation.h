@@ -172,7 +172,8 @@ class ForwardSimulation {
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action,
-      std::pair<std::string, LonState>* const leading_vehicle);
+      std::pair<std::string, LonState>* const leading_vehicle,
+      EudmScenario* const scenario = nullptr);
 
   bool FindLeadVehicleOnLeaderRefLine(
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,

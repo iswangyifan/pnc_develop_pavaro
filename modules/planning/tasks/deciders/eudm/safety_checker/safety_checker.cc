@@ -4,6 +4,7 @@
 
 #include "tasks/deciders/eudm/safety_checker/safety_checker.h"
 #include "common/util/truck_helper.h"
+#include "platoon/lead_vehicle.h"
 
 namespace deepway {
 namespace planning{
@@ -42,6 +43,30 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
     if (check_start > check_end) {
       continue;  // No overlapping trajectory range
     }
+
+    // 若障碍物与自车起点 TractorTrailerBox 碰撞但 TractorBox 无碰撞，
+    // 说明障碍物在挂车包络范围内但实际不影响牵引车，跳过该障碍物。
+    if (!obst_traj.empty()) {
+      const auto& first_ego_pt = scenario->ego_trajectory(0);
+      pnc::Box2d first_ego_tt_box =
+          pnc::TruckHelper::TractorTrailerBox(first_ego_pt.path_point());
+      pnc::Box2d first_ego_t_box =
+          pnc::TruckHelper::TractorBox(first_ego_pt.path_point());
+      const auto& first_obst_pt = obst_traj[0];
+      pnc::Box2d first_obst_box(
+          first_obst_pt.path_point().x(),
+          first_obst_pt.path_point().y(),
+          first_obst_pt.path_point().theta(),
+          scenario->key_obstacles(i).obstacle().length(),
+          scenario->key_obstacles(i).obstacle().width());
+      if (first_ego_tt_box.IsOverlap(first_obst_box) &&
+          !first_ego_t_box.IsOverlap(first_obst_box)) {
+        ADEBUG << "skip obstacle[" << i
+               << "]: overlaps TractorTrailerBox but not TractorBox at start";
+        continue;
+      }
+    }
+
     // Pre-compute the maximum |delta| across the entire trajectory range
     // for the false-positive check (large steer angle at low speed).
     double max_delta_abs = 0.0;
@@ -60,16 +85,28 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
       if (ego_box.IsOverlap(obst_box)) {
-        // 大转角(>0.25 rad)低速(<4.5 m/s)时挂车包络与牵引车差异大，
-        // TractorTrailerBox 可能导致误判碰撞。
+        // 大转角(>0.22 rad)或领航车与自车航向角差>40°时，低速场景下
+        // TractorTrailerBox 包络可能与实际挂车位置差异大，导致误判碰撞。
         // 若用 TractorBox 无重叠，则认为是误判，不计入碰撞计数。
+        const double kHeadingDiffThresh = 40.0 * M_PI / 180.0;
+        double heading_diff = 0.0;
+        if (LeadVehicle::Instance()->is_valided()) {
+          heading_diff = std::fabs(pnc::NormalizeAngle(
+              LeadVehicle::Instance()->current_path_point().theta() -
+              scenario->ego_trajectory(0).path_point().theta()));
+        }
+        const bool false_positive_conditions =
+            (max_delta_abs > 0.22 || heading_diff > kHeadingDiffThresh) &&
+            ego_pt.v() < 4.5;
         if (pnc::TruckStateProvider::is_trailer_jointed() &&
-            max_delta_abs > 0.22 && ego_pt.v() < 4.5) {
+            false_positive_conditions) {
           pnc::Box2d tractor_box =
               pnc::TruckHelper::TractorBox(ego_pt.path_point());
           if (!tractor_box.IsOverlap(obst_box)) {
             ADEBUG << "false positive: obstacle[" << i << "] at index ["
-                   << j << "] (large steer/low speed)";
+                   << j << "] (max_delta=" << max_delta_abs
+                   << " heading_diff=" << heading_diff * 180.0 / M_PI
+                   << "deg)";
             continue;
           }
         }

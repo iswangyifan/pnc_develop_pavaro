@@ -957,7 +957,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   std::pair<std::string, LonState> leading_vehicle;
   leading_vehicle.second = LonState(1e6, 0.0, 0.0);
   if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line,
-                              action, &leading_vehicle)) {
+                              action, &leading_vehicle, scenario)) {
     AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: false";                           
     if(!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
       leading_vehicle.first.clear();
@@ -1253,8 +1253,12 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           next_point.mutable_path_point()->set_theta(next_state(2));
           next_point.mutable_path_point()->set_kappa(
             std::tan(steer_angle) / obst_info.wheel_base);
-            next_point.set_v(next_state(3));
-          next_point.set_is_lead(true);
+          next_point.set_v(next_state(3));
+          if (is_ego_leading) {
+            next_point.set_is_lead(true);            
+          } else {
+            next_point.set_is_lead(false);
+          }
           next_point.set_a(follow_acc);
           next_point.set_delta(steer_angle);
           next_point.set_relative_time(obst_info.pt.relative_time() + sim_dt);
@@ -2060,7 +2064,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
     Frame* const frame, const CandidateTrajectoryPoint& initial_point,
     const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
     const DcpAction& action,
-    std::pair<std::string, LonState>* const leading_vehicle) {
+    std::pair<std::string, LonState>* const leading_vehicle,
+    EudmScenario* const scenario) {
   // const double lateral_range = config_.lateral_range();
   const double lateral_range = 0.8;
   // Build ego bounding box
@@ -2147,6 +2152,45 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
                 obs.bounding_box, &obs_sl_on_lane)) {
           AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=GetSLBoundary_failed";
           continue;
+        }
+
+        // 用初始位置判断障碍物是否在自车后方：
+        // 自车初始位置 = plannig_start_point_，
+        // 障碍物初始位置 = scenario->key_obstacles() 中匹配 ID 的第一个轨迹点。
+        {
+          pnc::Box2d init_ego_box =
+              pnc::TruckStateProvider::is_trailer_jointed()
+                  ? pnc::TruckHelper::TractorTrailerBox(
+                        plannig_start_point_.path_point())
+                  : pnc::TruckHelper::TractorBox(
+                        plannig_start_point_.path_point());
+          // 在 scenario 中查找与 obs.obst_id 匹配的 KeyObstacle
+          pnc::Box2d init_obs_box(0, 0, 0, 1, 1);
+          bool found_obs = false;
+          for (int ki = 0; ki < scenario->key_obstacles_size(); ++ki) {
+            if (scenario->key_obstacles(ki).id() == obs.obst_id) {
+              const auto& first_traj_pt =
+                  scenario->key_obstacles(ki).trajectory(0);
+              init_obs_box = pnc::Box2d(
+                  first_traj_pt.path_point().x(),
+                  first_traj_pt.path_point().y(),
+                  first_traj_pt.path_point().theta(),
+                  obs.length, obs.width);
+              found_obs = true;
+              break;
+            }
+          }
+          SLBoundary init_ego_sl, init_obs_sl;
+          if (found_obs &&
+              lane_ref_line->reference_line().GetSLBoundary(init_ego_box,
+                                                            &init_ego_sl) &&
+              lane_ref_line->reference_line().GetSLBoundary(init_obs_box,
+                                                            &init_obs_sl) &&
+              init_obs_sl.end_s() < init_ego_sl.start_s()) {
+            AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id="
+                  << obs.obst_id << " reason=obs_end_behind_ego_start";
+            continue;
+          }
         }
         const double obs_l_min = obs_sl_on_lane.start_l();
         const double obs_l_max = obs_sl_on_lane.end_l();
