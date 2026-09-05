@@ -2635,8 +2635,8 @@ void ForwardSimulation::GenerateBackupFuture(Frame* const frame) {
   const auto& pnc_start = frame->planning_start_point();
   const double wheel_base =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
-  const double max_decel = FLAGS_longitudinal_acceleration_lower_bound;
-  const double max_neg_jerk = FLAGS_longitudinal_jerk_lower_bound;
+  const double max_decel = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
+  const double max_neg_jerk = FLAGS_comfortable_longitudinal_jerk_lower_bound;
   const double dt = 0.2;
   const double max_duration = 6.0;
 
