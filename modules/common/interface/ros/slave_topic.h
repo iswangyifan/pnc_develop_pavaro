@@ -59,7 +59,7 @@ inline const std::unordered_set<std::string>& SlaveRenamedTopics() {
       "/pnc/safety_control",
       "/pnc/safety_guardian",
       "/pnc/safety_monitor",
-      "/psc/state_output",
+      // "/psc/state_output",
       "/record_bag_st",
       "/sensorparam",
       "/soft/slave_heartbeat",
