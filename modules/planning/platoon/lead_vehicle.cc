@@ -95,11 +95,18 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   speed_ = info_.speed();
   is_trailer_valided_ = info_.tralier_valid();
 
+  const bool is_v2v_localization_valid =
+      v2v_localization.has_header() &&
+      std::fabs(planning_start_time -
+                v2v_localization.header().timestamp_sec()) <
+          FLAGS_v2v_localize_msg_delay_threshold;
   ADEBUG << "v2v a, em a: " << v2v_localization.linear_acceleration().x()
-         << ", " << info_.accelerate();
+         << ", " << info_.accelerate()
+         << ", v2v valid: " << is_v2v_localization_valid;
 
   double current_acc = 0.0;
-  if (FLAGS_enable_direct_use_v2v_acceleration && info_.accelerate() != -99.0) {
+  if (FLAGS_enable_direct_use_v2v_acceleration && is_v2v_localization_valid &&
+      info_.accelerate() != -99.0) {
     current_acc = v2v_localization.linear_acceleration().x();
   } else {
     current_acc = info_.accelerate();
