@@ -15,6 +15,7 @@ namespace safety_guardian {
 
 std::string RiskSeverityToString(RiskSeverity severity);
 std::string RiskSourceToString(RiskSource source);
+std::string RiskHazardClassToString(RiskHazardClass hazard);
 std::string RiskDirectionToString(RiskDirection direction);
 std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame);
 void WriteDebugFrameJsonl(const SafetyGuardianDebugFrame& frame,

@@ -282,6 +282,12 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (hit_right) {
       alarms->right_warn.active = true;
     }
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::SIDE_MERGING, "side_merging",
+        classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
+        hit_right, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "side merging: active="

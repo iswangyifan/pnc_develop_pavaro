@@ -92,12 +92,18 @@ void SideSqueezeAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool SideSqueezeAlarmTask::EvaluateLeft(
     const WorldModelObstacle& obstacle) const {
+  if (!classified_alarm::IsVehicle(obstacle)) {
+    return false;
+  }
   return obstacle.region.ego_left_high_risk_area ||
          HasLeftBodyCollision(obstacle);
 }
 
 bool SideSqueezeAlarmTask::EvaluateRight(
     const WorldModelObstacle& obstacle) const {
+  if (!classified_alarm::IsVehicle(obstacle)) {
+    return false;
+  }
   return obstacle.region.ego_right_high_risk_area ||
          HasRightBodyCollision(obstacle);
 }
@@ -214,6 +220,12 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (hit_right) {
       alarms->right_warn.active = true;
     }
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::SIDE_SQUEEZE, "side_squeeze",
+        classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
+        hit_right, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "side squeeze: active="

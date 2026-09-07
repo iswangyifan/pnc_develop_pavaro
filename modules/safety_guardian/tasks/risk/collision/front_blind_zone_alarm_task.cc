@@ -146,6 +146,11 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
     alarms->front_warn.active = true;
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::FRONT_BLIND_ZONE, "front_blind_zone",
+        RiskDirection::FRONT, false, false, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "front blind zone: active="

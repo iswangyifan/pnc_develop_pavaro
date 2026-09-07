@@ -302,7 +302,39 @@ std::string RiskSourceName(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskHazardClassName(RiskHazardClass hazard) {
+  switch (hazard) {
+    case RiskHazardClass::FRONT_VEHICLE:
+      return "FRONT_VEHICLE";
+    case RiskHazardClass::FRONT_VRU:
+      return "FRONT_VRU";
+    case RiskHazardClass::FRONT_BLIND_ZONE:
+      return "FRONT_BLIND_ZONE";
+    case RiskHazardClass::SIDE_SQUEEZE:
+      return "SIDE_SQUEEZE";
+    case RiskHazardClass::SIDE_MERGING:
+      return "SIDE_MERGING";
+    case RiskHazardClass::SIDE_VRU:
+      return "SIDE_VRU";
+    case RiskHazardClass::REAR_FAST_APPROACH:
+      return "REAR_FAST_APPROACH";
+    case RiskHazardClass::MULTIPLE_VRU:
+      return "MULTIPLE_VRU";
+    case RiskHazardClass::VRU_ABNORMAL:
+      return "VRU_ABNORMAL";
+    case RiskHazardClass::POTENTIAL_CUT_IN:
+      return "POTENTIAL_CUT_IN";
+    case RiskHazardClass::WRONG_WAY:
+      return "WRONG_WAY";
+    case RiskHazardClass::NONE:
     default:
       return "NONE";
   }
@@ -745,8 +777,11 @@ bool FindObstacleCenter(const std::vector<WorldModelObstacle>& obstacles,
 
 std::string BuildRiskTriggerLabel(const RiskEvidence& evidence) {
   std::ostringstream stream;
-  stream << RiskSourceName(evidence.source) << " "
-         << RiskSeverityName(evidence.severity);
+  stream << RiskSourceName(evidence.source);
+  if (evidence.hazard_class != RiskHazardClass::NONE) {
+    stream << " " << RiskHazardClassName(evidence.hazard_class);
+  }
+  stream << " " << RiskSeverityName(evidence.severity);
   const double distance_m = RiskEvidenceOrderingMetric(evidence);
   if (std::isfinite(distance_m) && distance_m < 1.0e8) {
     stream << " d=" << std::fixed << std::setprecision(1)
@@ -797,6 +832,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.source = evidence.source;
   debug_evidence.severity = evidence.severity;
   debug_evidence.direction = evidence.direction;
+  debug_evidence.hazard_class = evidence.hazard_class;
   debug_evidence.target_id = evidence.target_id;
   debug_evidence.ttc_sec = evidence.ttc_sec;
   debug_evidence.center_distance_m = evidence.center_distance_m;
@@ -813,6 +849,9 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
       evidence.time_to_min_distance_sec;
   debug_evidence.stop_margin_m = evidence.stop_margin_m;
   debug_evidence.confidence = evidence.confidence;
+  debug_evidence.allow_brake = evidence.allow_brake;
+  debug_evidence.forbid_left = evidence.forbid_left;
+  debug_evidence.forbid_right = evidence.forbid_right;
   debug_evidence.reason = evidence.reason;
   return debug_evidence;
 }

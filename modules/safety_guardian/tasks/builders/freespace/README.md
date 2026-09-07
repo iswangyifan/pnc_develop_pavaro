@@ -1,6 +1,7 @@
 # tasks/builders/freespace
 
-构建路径坐标系下的静态可通行空间。
+构建路径坐标系下的静态可通行空间。总览见
+[设计文档-SafetyGuardian-Context.md](../../../../docs/safety_guardian/设计文档-SafetyGuardian-Context.md)。
 
 ## 当前职责
 

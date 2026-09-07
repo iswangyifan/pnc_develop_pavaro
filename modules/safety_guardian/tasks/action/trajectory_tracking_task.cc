@@ -72,10 +72,14 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   output->selected_trajectory_id = 0;
   output->controlling_evidence_id.clear();
   output->primary_risk_evidence_id.clear();
+  output->state = GuardianState::OBSERVE;
   ClearCandidateAction(output);
+  frame->mutable_safety_codriver_model()->trajectory_tracking_control =
+      TrajectoryTrackingControl{};
   const auto& selected =
       frame->safety_codriver_model().action_workspace.selected_trajectory();
   if (!selected.valid) {
+    lateral_tracker_.Reset();
     return true;
   }
 
@@ -90,6 +94,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   output->reason = selected.reason;
 
   if (selected.type == ResponseTrajectoryType::WARNING) {
+    lateral_tracker_.Reset();
     output->state = GuardianState::WARN;
     return true;
   }
@@ -117,7 +122,14 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
                .deceleration_max_mps2;
       output->steering_isvalid = false;
       output->state = GuardianState::FAILSAFE;
+      if (!output->reason.empty()) {
+        output->reason += " | ";
+      }
+      output->reason += "lateral tracking failed: ";
+      output->reason += control.rejection_reason;
     }
+  } else {
+    lateral_tracker_.Reset();
   }
   LimitCandidateAction(*frame, output);
   return true;

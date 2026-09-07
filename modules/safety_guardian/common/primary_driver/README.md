@@ -1,6 +1,7 @@
 # common/primary_driver
 
-主驾模型聚合入口。
+主驾模型聚合入口。由 Context 的 `PrimaryDriverModelTask` 填写，见
+[设计文档-SafetyGuardian-Context.md](../../../docs/safety_guardian/设计文档-SafetyGuardian-Context.md)。
 
 `PrimaryDriverModel` 用来记录主功能驾驶行为，不负责判断风险，也不负责输出安全纠错动作。
 

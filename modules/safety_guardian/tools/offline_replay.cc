@@ -289,6 +289,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.source = evidence.source;
   debug_evidence.severity = evidence.severity;
   debug_evidence.direction = evidence.direction;
+  debug_evidence.hazard_class = evidence.hazard_class;
   debug_evidence.target_id = evidence.target_id;
   debug_evidence.ttc_sec = evidence.ttc_sec;
   debug_evidence.center_distance_m = evidence.center_distance_m;
@@ -305,6 +306,9 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
       evidence.time_to_min_distance_sec;
   debug_evidence.stop_margin_m = evidence.stop_margin_m;
   debug_evidence.confidence = evidence.confidence;
+  debug_evidence.allow_brake = evidence.allow_brake;
+  debug_evidence.forbid_left = evidence.forbid_left;
+  debug_evidence.forbid_right = evidence.forbid_right;
   debug_evidence.reason = evidence.reason;
   return debug_evidence;
 }
@@ -994,6 +998,8 @@ std::string RiskSourceName(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
     default:
       return "NONE";

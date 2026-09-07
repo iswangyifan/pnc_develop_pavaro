@@ -971,6 +971,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
 
   auto &platoon_safety = config->platoon_safety;
+  if (key == "platoon.enabled") {
+    return ApplyBool(key, value, &platoon_safety.enabled, line_num,
+                     error_message);
+  }
   if (key == "platoon.warning_thw_sec") {
     return ApplyDouble(key, value, &platoon_safety.warning_thw_sec, line_num,
                        error_message);

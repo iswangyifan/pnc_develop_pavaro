@@ -235,6 +235,11 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active) {
     alarms->rear_warn.active = true;
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::REAR_FAST_APPROACH, "rear_fast_approach",
+        RiskDirection::REAR, true, true, false,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "rear approaching: active="

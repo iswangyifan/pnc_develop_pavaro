@@ -1,6 +1,7 @@
 # tasks/builders/processing
 
-构建阶段的 Prediction obstacle 和 OCC 统一处理。
+构建阶段的 Prediction obstacle 和 OCC 统一处理。总览见
+[设计文档-SafetyGuardian-Context.md](../../../../docs/safety_guardian/设计文档-SafetyGuardian-Context.md)。
 
 ## 当前职责
 
