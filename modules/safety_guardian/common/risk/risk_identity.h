@@ -33,7 +33,39 @@ inline const char* RiskSourceIdToken(RiskSource source) {
       return "world_model";
     case RiskSource::OCC_COLLISION:
       return "occ_collision";
+    case RiskSource::CLASSIFIED:
+      return "classified";
     case RiskSource::NONE:
+    default:
+      return "none";
+  }
+}
+
+inline const char* RiskHazardClassIdToken(RiskHazardClass hazard) {
+  switch (hazard) {
+    case RiskHazardClass::FRONT_VEHICLE:
+      return "front_vehicle";
+    case RiskHazardClass::FRONT_VRU:
+      return "front_vru";
+    case RiskHazardClass::FRONT_BLIND_ZONE:
+      return "front_blind_zone";
+    case RiskHazardClass::SIDE_SQUEEZE:
+      return "side_squeeze";
+    case RiskHazardClass::SIDE_MERGING:
+      return "side_merging";
+    case RiskHazardClass::SIDE_VRU:
+      return "side_vru";
+    case RiskHazardClass::REAR_FAST_APPROACH:
+      return "rear_fast_approach";
+    case RiskHazardClass::MULTIPLE_VRU:
+      return "multiple_vru";
+    case RiskHazardClass::VRU_ABNORMAL:
+      return "vru_abnormal";
+    case RiskHazardClass::POTENTIAL_CUT_IN:
+      return "potential_cut_in";
+    case RiskHazardClass::WRONG_WAY:
+      return "wrong_way";
+    case RiskHazardClass::NONE:
     default:
       return "none";
   }
@@ -80,6 +112,7 @@ inline std::string StableRiskIdToken(const std::string& value,
 
 inline std::string BuildRiskEvidenceKey(const RiskEvidence& evidence) {
   return std::string("risk/") + RiskSourceIdToken(evidence.source) + "/" +
+         RiskHazardClassIdToken(evidence.hazard_class) + "/" +
          StableRiskIdToken(evidence.target_id, "global") + "/" +
          RiskDirectionIdToken(evidence.direction);
 }

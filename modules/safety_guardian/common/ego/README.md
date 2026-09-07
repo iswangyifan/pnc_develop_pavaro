@@ -1,6 +1,7 @@
 # common/ego
 
-自车模型聚合入口。
+自车模型聚合入口。由 Context 的 `WorldModelTask` / `PrimaryDriverModelTask` / `EgoSafetyEnvelopeTask` 填写，见
+[设计文档-SafetyGuardian-Context.md](../../../docs/safety_guardian/设计文档-SafetyGuardian-Context.md)。
 
 `EgoModel` 用来把一帧内与自车直接相关的数据组织到一起：
 

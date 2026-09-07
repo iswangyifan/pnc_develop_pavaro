@@ -18,6 +18,22 @@ enum class RiskSource {
   PLANNING_TRAJECTORY = 6,
   WORLD_MODEL = 7,
   OCC_COLLISION = 8,
+  CLASSIFIED = 9,
+};
+
+enum class RiskHazardClass {
+  NONE = 0,
+  FRONT_VEHICLE = 1,
+  FRONT_VRU = 2,
+  FRONT_BLIND_ZONE = 3,
+  SIDE_SQUEEZE = 4,
+  SIDE_MERGING = 5,
+  SIDE_VRU = 6,
+  REAR_FAST_APPROACH = 7,
+  MULTIPLE_VRU = 8,
+  VRU_ABNORMAL = 9,
+  POTENTIAL_CUT_IN = 10,
+  WRONG_WAY = 11,
 };
 
 enum class RiskSeverity {

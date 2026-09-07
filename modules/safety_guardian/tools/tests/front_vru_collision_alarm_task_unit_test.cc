@@ -24,6 +24,18 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
+const RiskEvidence* FindClassified(const Frame& frame,
+                                   RiskHazardClass hazard) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.source == RiskSource::CLASSIFIED &&
+        evidence.hazard_class == hazard) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
 std::shared_ptr<DependencyInjector> MakeInjector(
     const SafetyGuardianConfig& config) {
   auto injector = std::make_shared<DependencyInjector>();
@@ -108,8 +120,12 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pedestrian ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "pedestrian ttc should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VRU) == nullptr,
+             "pedestrian ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "pedestrian ttc execute 3");
   ExpectTrue(AlarmActive(frame), "pedestrian ttc should latch on frame 3");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VRU) != nullptr,
+             "pedestrian ttc should write classified evidence");
 }
 
 void TestBicycleCrossingTtc() {

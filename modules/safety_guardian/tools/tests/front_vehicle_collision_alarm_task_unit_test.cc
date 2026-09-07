@@ -24,6 +24,18 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
+const RiskEvidence* FindClassified(const Frame& frame,
+                                   RiskHazardClass hazard) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.source == RiskSource::CLASSIFIED &&
+        evidence.hazard_class == hazard) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
 std::shared_ptr<DependencyInjector> MakeInjector(
     const SafetyGuardianConfig& config) {
   auto injector = std::make_shared<DependencyInjector>();
@@ -109,8 +121,17 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "driving ttc should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VEHICLE) == nullptr,
+             "driving ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "driving ttc execute 3");
   ExpectTrue(AlarmActive(frame), "driving ttc should latch on frame 3");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VEHICLE) != nullptr,
+             "driving ttc should write classified evidence");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "3s-gate latch at ttc=2.5s is HMI warning, not action");
 }
 
 void TestCrossingTtcUsesExistingTtc() {
@@ -123,6 +144,11 @@ void TestCrossingTtcUsesExistingTtc() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing ttc execute");
   ExpectTrue(AlarmActive(frame), "crossing ttc should latch");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc=1.0s should raise classified evidence to IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {

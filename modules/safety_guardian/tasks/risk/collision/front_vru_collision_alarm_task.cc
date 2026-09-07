@@ -288,6 +288,11 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
     alarms->front_warn.active = true;
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::FRONT_VRU, "front_vru_collision",
+        RiskDirection::FRONT, false, false, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
   AINFO << "front vru collision: active=" << Yn(alarm->active)
         << " raw_pred=" << raw_pred_n

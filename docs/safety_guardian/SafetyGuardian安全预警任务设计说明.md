@@ -1,5 +1,8 @@
 # SafetyGuardian 安全预警任务设计说明
 
+> **账本与动作合同**以 [设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md) 为准。
+> 本文保留 11 路分类预警的 **HMI 几何门槛与连续帧闩锁**。文中「分类预警不写 RiskLedger」已过时：闩锁后会同时写 `CLASSIFIED` 证据。
+
 | 项 | 内容 |
 |---|---|
 | 模块 | `safety_guardian` |
@@ -234,7 +237,7 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 | `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 3s`，或同向目标纵向加速度 `< -3m/s²` 且 `THW <= 3s` / `0 < SL_s <= 40m` 二者任一；横穿区：仅检查 TTC | 同向航向差 `<=60°`，3 帧；方向灯 `front_warn` |
 | `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | 行人或自行车；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 4s`，或同向 VRU 纵向加速度 `< -2m/s²` 且 `THW <= 2.5s` / `0 < SL_s <= 25m` 二者任一；横穿区：仅检查 TTC | 同向航向差 `<=90°`，3 帧；方向灯 `front_warn` |
 | `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | 任意类型目标 | `front_blind_area=true` | 3 帧；方向灯 `front_warn` |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 任意类型目标 | 左或右侧贴身高危区命中 | 3 帧；方向灯 `left_warn` / `right_warn` |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；行人/骑行人不计 | 左或右侧贴身高危区命中，或 `LEFT`/`REAR_LEFT`（右同理）车体碰撞 | 3 帧；方向灯 `left_warn` / `right_warn` |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 左或右侧广域带内的车辆 | 同向且目标速度 `>=1m/s`，相对横向速度朝自车收敛 `>=0.3m/s` | 同向航向差 `<=60°`，3 帧；方向灯 `left_warn` / `right_warn` |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | 左或右侧广域带内的行人/自行车 | 类型和侧区同时命中，无额外运动门控 | 3 帧；方向灯 `left_warn` / `right_warn` |
 | `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方区域内的同向车辆 | `vel_x_rel > 0`，且收敛速度 `>=5m/s`；或收敛速度 `>=0.5m/s` 且 `(-SL_s / vel_x_rel) < 3s` | 同向航向差 `<=60°`，3 帧；方向灯 `rear_warn` |

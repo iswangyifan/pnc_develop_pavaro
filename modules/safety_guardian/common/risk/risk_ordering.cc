@@ -49,6 +49,8 @@ int RiskSourcePriority(RiskSource source) {
     case RiskSource::COLLISION:
     case RiskSource::OCC_COLLISION:
       return 90;
+    case RiskSource::CLASSIFIED:
+      return 85;
     case RiskSource::PLATOON:
       return 75;
     case RiskSource::DYNAMICS:
@@ -83,6 +85,11 @@ double RiskEvidenceOrderingMetric(const RiskEvidence& evidence) {
       return FirstMeaningfulRiskMetric(
           evidence.longitudinal_distance_m, evidence.ttc_sec,
           evidence.center_distance_m, evidence.contour_distance_m,
+          evidence.center_distance_m);
+    case RiskSource::CLASSIFIED:
+      return FirstMeaningfulRiskMetric(
+          evidence.ttc_sec, evidence.longitudinal_distance_m,
+          evidence.lateral_distance_m, evidence.center_distance_m,
           evidence.center_distance_m);
     default:
       return FirstMeaningfulRiskMetric(

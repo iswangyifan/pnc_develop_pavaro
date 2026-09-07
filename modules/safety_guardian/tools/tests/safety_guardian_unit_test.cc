@@ -65,6 +65,7 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
   return lhs.evidence_id == rhs.evidence_id &&
          lhs.evidence_key == rhs.evidence_key && lhs.source == rhs.source &&
          lhs.severity == rhs.severity && lhs.direction == rhs.direction &&
+         lhs.hazard_class == rhs.hazard_class &&
          lhs.target_id == rhs.target_id && lhs.ttc_sec == rhs.ttc_sec &&
          lhs.center_distance_m == rhs.center_distance_m &&
          lhs.contour_distance_m == rhs.contour_distance_m &&
@@ -76,7 +77,10 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
          lhs.time_to_overlap_sec == rhs.time_to_overlap_sec &&
          lhs.time_to_min_distance_sec == rhs.time_to_min_distance_sec &&
          lhs.stop_margin_m == rhs.stop_margin_m &&
-         lhs.confidence == rhs.confidence && lhs.reason == rhs.reason;
+         lhs.confidence == rhs.confidence &&
+         lhs.allow_brake == rhs.allow_brake &&
+         lhs.forbid_left == rhs.forbid_left &&
+         lhs.forbid_right == rhs.forbid_right && lhs.reason == rhs.reason;
 }
 
 std::shared_ptr<DependencyInjector> MakeInjector(
@@ -1781,7 +1785,7 @@ void BuildPredictionFutureFootprintFrame(double obstacle_future_x,
   world_model->prediction_obstacles.emplace_back(obstacle);
 }
 
-void TestPredictionFutureBodyOverlapIsCritical() {
+void TestPredictionFutureBodyOverlapIsImminent() {
   const auto config = MakePredictionFutureFootprintTestConfig();
   Frame frame;
   BuildPredictionFutureFootprintFrame(1.9, 0.0, config, &frame);
@@ -1796,8 +1800,8 @@ void TestPredictionFutureBodyOverlapIsCritical() {
   ExpectTrue(evidence != nullptr,
              "future body overlap should produce collision evidence");
   if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "future body overlap should be critical");
+    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
+               "future body overlap at 2.0s is imminent (imminent_ttc=2.0)");
     ExpectNear(evidence->contour_distance_m, 0.0, 1.0e-9,
                "future body overlap contour distance");
   }
@@ -1855,9 +1859,9 @@ void TestPredictionFutureTrajectoryCollisionCritical() {
   config.prediction_obstacle_collision.warning_distance_m = 2.0;
   config.prediction_obstacle_collision.imminent_distance_m = 1.0;
   config.prediction_obstacle_collision.critical_distance_m = 0.5;
-  config.prediction_obstacle_collision.warning_ttc_sec = 0.1;
-  config.prediction_obstacle_collision.imminent_ttc_sec = 0.05;
-  config.prediction_obstacle_collision.critical_ttc_sec = 0.01;
+  config.prediction_obstacle_collision.warning_ttc_sec = 4.0;
+  config.prediction_obstacle_collision.imminent_ttc_sec = 2.0;
+  config.prediction_obstacle_collision.critical_ttc_sec = 1.0;
   config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
   config.prediction_obstacle_collision.min_future_trajectory_probability = 0.1;
 
@@ -1912,8 +1916,8 @@ void TestPredictionFutureTrajectoryCollisionCritical() {
   if (evidence != nullptr) {
     ExpectTrue(evidence->source == RiskSource::COLLISION,
                "future collision risk source");
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "future collision should be critical");
+    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
+               "future collision at 1.6s is imminent");
     ExpectTrue(evidence->target_id == "42", "future collision target id");
     ExpectTrue(evidence->reason.find("future collision") != std::string::npos,
                "future collision reason");
@@ -2092,16 +2096,58 @@ void TestPredictionRecordsAllOverlappingObstacles() {
   for (const auto &evidence : evidences) {
     if (evidence.target_id == "100") {
       has_100 = true;
+      ExpectTrue(evidence.severity == RiskSeverity::CRITICAL,
+                 "overlap at 1.0s should be critical");
     }
     if (evidence.target_id == "200") {
       has_200 = true;
+      ExpectTrue(evidence.severity == RiskSeverity::WARNING,
+                 "overlap at 3.0s should be warning");
     }
-    ExpectTrue(evidence.severity == RiskSeverity::CRITICAL,
-               "overlap evidence should be critical");
   }
   ExpectTrue(has_100 && has_200, "both overlapping targets should be recorded");
   ExpectTrue(frame.collision_event_debug().events.size() == 2U,
              "each overlap should emit collision event");
+}
+
+void TestPredictionBodyOverlapSeverityByTtc() {
+  SafetyGuardianConfig config = BuildPredictionSelectionConfig();
+
+  Frame frame;
+  InitSinglePointPredictionFrame(&frame, config);
+  auto *world_model = frame.mutable_world_model();
+  world_model->prediction_obstacles.emplace_back(
+      BuildFutureNearObstacle(10, 20.0, 0.0, 0.5, 1.0));
+  world_model->prediction_obstacles.emplace_back(
+      BuildFutureNearObstacle(20, 20.0, 0.0, 1.5, 1.0));
+  world_model->prediction_obstacles.emplace_back(
+      BuildFutureNearObstacle(30, 20.0, 0.0, 3.0, 1.0));
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  PredictionObstacleCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleCollisionTask severity-by-ttc Execute");
+
+  const auto &evidences = frame.safety_codriver_model().risk_ledger.evidences();
+  ExpectTrue(evidences.size() == 3U, "each overlapping obstacle should produce evidence");
+  bool has_critical = false;
+  bool has_imminent = false;
+  bool has_warning = false;
+  for (const auto &evidence : evidences) {
+    if (evidence.target_id == "10") {
+      has_critical = evidence.severity == RiskSeverity::CRITICAL;
+      ExpectTrue(has_critical, "overlap at 0.5s should be CRITICAL");
+    } else if (evidence.target_id == "20") {
+      has_imminent = evidence.severity == RiskSeverity::IMMINENT;
+      ExpectTrue(has_imminent, "overlap at 1.5s should be IMMINENT");
+    } else if (evidence.target_id == "30") {
+      has_warning = evidence.severity == RiskSeverity::WARNING;
+      ExpectTrue(has_warning, "overlap at 3.0s should be WARNING");
+    }
+  }
+  ExpectTrue(has_critical && has_imminent && has_warning,
+             "prediction collision should grade WARNING / IMMINENT / CRITICAL");
 }
 
 void TestPredictionSelectionPrefersTargetLeadWhenEquivalent() {
@@ -3222,12 +3268,13 @@ int main() {
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
   deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingTime();
-  deepway::safety_guardian::TestPredictionFutureBodyOverlapIsCritical();
+  deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureBufferOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureFootprintUsesRearOffset();
   deepway::safety_guardian::TestPredictionFutureTrajectoryCollisionCritical();
   deepway::safety_guardian::TestPredictionFutureNearNoOverlapIsNotCritical();
   deepway::safety_guardian::TestPredictionRecordsAllOverlappingObstacles();
+  deepway::safety_guardian::TestPredictionBodyOverlapSeverityByTtc();
   deepway::safety_guardian::TestPredictionSelectionPrefersTargetLeadWhenEquivalent();
   deepway::safety_guardian::TestCollisionRiskTaskAggregatesOccDetection();
   deepway::safety_guardian::TestOccCriticalDistanceThreshold();

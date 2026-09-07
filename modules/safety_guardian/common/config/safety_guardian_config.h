@@ -266,6 +266,7 @@ struct DynamicsMonitorConfig {
 };
 
 struct PlatoonSafetyConfig {
+  bool enabled = true;
   double warning_thw_sec = 0.8;
   double imminent_thw_sec = 0.5;
   double critical_thw_sec = 0.3;

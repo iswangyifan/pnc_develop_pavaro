@@ -153,6 +153,8 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->world_model().QueryPredictionObstacles().size();
 
   bool raw_hit = false;
+  bool hit_left = false;
+  bool hit_right = false;
   uint32_t hit_id = 0;
   std::size_t vehicle_n = 0;
   std::size_t nearby_n = 0;
@@ -223,6 +225,12 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit = true;
       hit_id = obstacle.id;
     }
+    if (left_hit) {
+      hit_left = true;
+    }
+    if (right_hit) {
+      hit_right = true;
+    }
   }
 
   const std::size_t required_frames =
@@ -231,6 +239,12 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active) {
     alarms->front_warn.active = true;
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::POTENTIAL_CUT_IN, "potential_cut_in",
+        classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
+        hit_right, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "cut-in: active=" << classified_alarm::Yn(alarm->active)

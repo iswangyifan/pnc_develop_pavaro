@@ -685,6 +685,8 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
             << RiskSeverityToString(evidence.severity)
             << "\",\"direction\":\""
             << RiskDirectionToString(evidence.direction)
+            << "\",\"hazard_class\":\""
+            << RiskHazardClassToString(evidence.hazard_class)
             << "\",\"target_id\":\"" << JsonEscape(evidence.target_id)
             << "\",\"ttc_sec\":";
     WriteNumber(evidence.ttc_sec, output);
@@ -708,7 +710,13 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
     WriteNumber(evidence.stop_margin_m, output);
     *output << ",\"confidence\":";
     WriteNumber(evidence.confidence, output);
-    *output << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
+    *output << ",\"allow_brake\":"
+            << (evidence.allow_brake ? "true" : "false")
+            << ",\"forbid_left\":"
+            << (evidence.forbid_left ? "true" : "false")
+            << ",\"forbid_right\":"
+            << (evidence.forbid_right ? "true" : "false")
+            << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
   }
   *output << "]";
 }
@@ -1103,7 +1111,39 @@ std::string RiskSourceToString(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskHazardClassToString(RiskHazardClass hazard) {
+  switch (hazard) {
+    case RiskHazardClass::FRONT_VEHICLE:
+      return "FRONT_VEHICLE";
+    case RiskHazardClass::FRONT_VRU:
+      return "FRONT_VRU";
+    case RiskHazardClass::FRONT_BLIND_ZONE:
+      return "FRONT_BLIND_ZONE";
+    case RiskHazardClass::SIDE_SQUEEZE:
+      return "SIDE_SQUEEZE";
+    case RiskHazardClass::SIDE_MERGING:
+      return "SIDE_MERGING";
+    case RiskHazardClass::SIDE_VRU:
+      return "SIDE_VRU";
+    case RiskHazardClass::REAR_FAST_APPROACH:
+      return "REAR_FAST_APPROACH";
+    case RiskHazardClass::MULTIPLE_VRU:
+      return "MULTIPLE_VRU";
+    case RiskHazardClass::VRU_ABNORMAL:
+      return "VRU_ABNORMAL";
+    case RiskHazardClass::POTENTIAL_CUT_IN:
+      return "POTENTIAL_CUT_IN";
+    case RiskHazardClass::WRONG_WAY:
+      return "WRONG_WAY";
+    case RiskHazardClass::NONE:
     default:
       return "NONE";
   }

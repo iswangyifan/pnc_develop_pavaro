@@ -231,6 +231,11 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active && hit_obstacle != nullptr) {
     SetOneDirectionFromRegion(alarms, *hit_obstacle);
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::WRONG_WAY, "wrong_way",
+        classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
+        true, hit_obstacle);
   }
 
   AINFO << "wrong-way: active=" << classified_alarm::Yn(alarm->active)

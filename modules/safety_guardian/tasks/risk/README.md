@@ -2,6 +2,8 @@
 
 B 负责人区域：风险识别与语义。
 
+详细设计：[设计文档-SafetyGuardian-Risk.md](../../../docs/safety_guardian/设计文档-SafetyGuardian-Risk.md)
+
 ## 可以自由修改
 
 - risk ledger / evidence aggregation data structure
