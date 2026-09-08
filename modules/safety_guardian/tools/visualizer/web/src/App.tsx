@@ -28,6 +28,10 @@ import {
   buildTakeoverSeries,
   detectTakeoverEvents,
 } from "./analysis/takeoverAnalysis";
+import { predictEgoKinematicPath } from "./analysis/egoKinematicPredict";
+import {
+  loadEgoKinematicPredictSettings,
+} from "./analysis/egoKinematicPredictSettings";
 import {
   TakeoverChannelMessage,
   createTakeoverChannel,
@@ -517,11 +521,13 @@ export function App(): JSX.Element {
   const [selectedTakeoverEventId, setSelectedTakeoverEventId] = useState<
     string | null
   >(null);
-  const [showFutureEgoPath, setShowFutureEgoPath] = useState(
-    () => loadTakeoverWindowSettings().showFutureEgoPath,
-  );
+  const [showFutureEgoPath, setShowFutureEgoPath] = useState(false);
   const [futureEgoPathSec, setFutureEgoPathSec] = useState(
     () => loadTakeoverWindowSettings().futureEgoPathSec,
+  );
+  const [showKinematicPredict, setShowKinematicPredict] = useState(false);
+  const [kinematicPredictSec, setKinematicPredictSec] = useState(
+    () => loadEgoKinematicPredictSettings().horizonSec,
   );
   const [showDebugInfo, setShowDebugInfo] = useState(true);
   const [showCustomPlots, setShowCustomPlots] = useState(false);
@@ -586,6 +592,26 @@ export function App(): JSX.Element {
     frames,
     futureEgoPathSec,
     showFutureEgoPath,
+    showTakeoverAnalysis,
+  ]);
+  const kinematicPredictOverlay = useMemo(() => {
+    if (!showTakeoverAnalysis || !showKinematicPredict) {
+      return null;
+    }
+    const frame = frames[currentIndex];
+    const path = predictEgoKinematicPath(frame, kinematicPredictSec);
+    if (path.length === 0) {
+      return null;
+    }
+    return path.map((point) => ({
+      x: point.x,
+      y: point.y,
+    }));
+  }, [
+    currentIndex,
+    frames,
+    kinematicPredictSec,
+    showKinematicPredict,
     showTakeoverAnalysis,
   ]);
 
@@ -700,6 +726,15 @@ export function App(): JSX.Element {
       if (message.type === "trajectory-settings") {
         setShowFutureEgoPath(message.showFutureEgoPath);
         setFutureEgoPathSec(message.futureEgoPathSec);
+        if (typeof message.showKinematicPredict === "boolean") {
+          setShowKinematicPredict(message.showKinematicPredict);
+        }
+        if (
+          typeof message.kinematicPredictSec === "number" &&
+          Number.isFinite(message.kinematicPredictSec)
+        ) {
+          setKinematicPredictSec(message.kinematicPredictSec);
+        }
         setShowTakeoverAnalysis(true);
         return;
       }
@@ -1557,6 +1592,7 @@ export function App(): JSX.Element {
             ref={worldViewRef}
             selectedLateralEscapeCandidateId={activeLateralEscapeCandidateId}
             takeoverPathOverlay={takeoverPathOverlay}
+            kinematicPredictOverlay={kinematicPredictOverlay}
           />
           <RiskChart
             copyRangeMode={copyRangeMode}

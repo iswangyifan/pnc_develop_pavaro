@@ -40,6 +40,8 @@ export type TakeoverChannelMessage =
       type: "trajectory-settings";
       showFutureEgoPath: boolean;
       futureEgoPathSec: number;
+      showKinematicPredict?: boolean;
+      kinematicPredictSec?: number;
     }
   | {
       type: "request-bootstrap";

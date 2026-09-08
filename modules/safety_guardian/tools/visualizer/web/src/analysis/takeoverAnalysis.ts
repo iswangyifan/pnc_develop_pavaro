@@ -1,5 +1,8 @@
 import { SafetyGuardianDebugFrame } from "../data/debugFrame";
-import { worldToEgoLocal } from "../scene/egoViewTransform";
+import {
+  resolveEgoWorldPoseFromDebugFrame,
+  worldToEgoLocal,
+} from "../scene/egoViewTransform";
 
 export const TAKEOVER_HORIZON_SEC = 4;
 
@@ -22,10 +25,14 @@ export interface TakeoverSeries {
   hnpStatusCode: Array<number | null>;
   speedKph: Array<number | null>;
   steeringActualDeg: Array<number | null>;
+  /** Filtered d(steer_angle)/dt after light pre/post EMA, deg/s. */
+  steeringRateDegps: Array<number | null>;
   steeringTorqueNm: Array<number | null>;
   brakePedalPercent: Array<number | null>;
   brakeCmd: Array<number | null>;
   accelerationActualMps2: Array<number | null>;
+  lateralAccelerationMps2: Array<number | null>;
+  yawRateDegps: Array<number | null>;
   hnpStatus: string[];
 }
 
@@ -39,6 +46,91 @@ export interface TakeoverPathPoint {
 
 function finite(value: number | null | undefined): number | null {
   return Number.isFinite(value) ? Number(value) : null;
+}
+
+/** Light causal EMA; holds last state across short null gaps (no restart). */
+function lightEmaSeries(
+  values: Array<number | null>,
+  alpha: number,
+): Array<number | null> {
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  let filtered: number | null = null;
+  values.forEach((value, index) => {
+    if (value == null || !Number.isFinite(value)) {
+      // Hold last filtered value so downstream charts stay continuous.
+      out[index] = filtered;
+      return;
+    }
+    filtered =
+      filtered == null ? value : filtered + alpha * (value - filtered);
+    out[index] = filtered;
+  });
+  return out;
+}
+
+function forwardFillSeries(
+  values: Array<number | null>,
+): Array<number | null> {
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  let last: number | null = null;
+  values.forEach((value, index) => {
+    if (value != null && Number.isFinite(value)) {
+      last = value;
+    }
+    out[index] = last;
+  });
+  return out;
+}
+
+/**
+ * Light-filter steer angle → differentiate vs time → light-filter rate (deg/s).
+ * Keeps the series continuous: tiny/zero dt holds last rate; nulls are held/filled.
+ * alpha closer to 1 = lighter filter (less lag / less distortion).
+ */
+export function computeSteeringRateDegps(
+  steeringActualDeg: Array<number | null>,
+  timestampSec: number[],
+  preAlpha = 0.62,
+  postAlpha = 0.68,
+): Array<number | null> {
+  const smoothed = lightEmaSeries(steeringActualDeg, preAlpha);
+  const rate: Array<number | null> = new Array(smoothed.length).fill(null);
+  let prevValue: number | null = null;
+  let prevTime: number | null = null;
+  let lastRate: number | null = null;
+  smoothed.forEach((value, index) => {
+    const time = timestampSec[index];
+    if (
+      value == null ||
+      !Number.isFinite(value) ||
+      time == null ||
+      !Number.isFinite(time)
+    ) {
+      rate[index] = lastRate;
+      return;
+    }
+    if (prevValue != null && prevTime != null) {
+      const dt = time - prevTime;
+      if (dt > 1e-3 && dt < 1.0) {
+        lastRate = (value - prevValue) / dt;
+        rate[index] = lastRate;
+        prevValue = value;
+        prevTime = time;
+        return;
+      }
+      // Duplicate / tiny / inverted dt: hold last rate, do not break the line.
+      rate[index] = lastRate;
+      if (dt >= 1e-3) {
+        prevValue = value;
+        prevTime = time;
+      }
+      return;
+    }
+    prevValue = value;
+    prevTime = time;
+    rate[index] = lastRate;
+  });
+  return forwardFillSeries(lightEmaSeries(rate, postAlpha));
 }
 
 function hnpStatusName(frame: SafetyGuardianDebugFrame): string {
@@ -136,9 +228,15 @@ export function buildTakeoverSeries(
   frames: SafetyGuardianDebugFrame[],
 ): TakeoverSeries {
   const t0 = finite(frames[0]?.timestamp_sec) ?? 0;
+  const timestampSec = frames.map(
+    (frame) => finite(frame.timestamp_sec) ?? Number.NaN,
+  );
+  const steeringActualDeg = frames.map((frame) =>
+    finite(frame.control_status?.steering_actual_deg),
+  );
   return {
     frameIndex: frames.map((frame) => frame.frame_index),
-    timestampSec: frames.map((frame) => finite(frame.timestamp_sec) ?? Number.NaN),
+    timestampSec,
     relativeTimeSec: frames.map((frame) => {
       const stamp = finite(frame.timestamp_sec);
       return stamp == null ? Number.NaN : stamp - t0;
@@ -148,9 +246,8 @@ export function buildTakeoverSeries(
       return speedMps == null ? null : speedMps * 3.6;
     }),
     hnpStatusCode: frames.map((frame) => hnpStatusCode(frame)),
-    steeringActualDeg: frames.map((frame) =>
-      finite(frame.control_status?.steering_actual_deg),
-    ),
+    steeringActualDeg,
+    steeringRateDegps: computeSteeringRateDegps(steeringActualDeg, timestampSec),
     steeringTorqueNm: frames.map((frame) =>
       finite(frame.control_status?.steering_torque_nm),
     ),
@@ -169,35 +266,23 @@ export function buildTakeoverSeries(
           : 0,
     ),
     accelerationActualMps2: frames.map((frame) =>
-      finite(frame.control_status?.acceleration_actual_mps2),
+      finite(frame.ego?.acceleration_mps2),
     ),
+    lateralAccelerationMps2: frames.map((frame) => {
+      const yawRateRadps = finite(frame.ego?.yaw_rate_radps);
+      const speedMps = finite(frame.ego?.speed_mps);
+      if (yawRateRadps == null || speedMps == null) {
+        return null;
+      }
+      // a_y ≈ ω × v (rad/s × m/s → m/s²)
+      return yawRateRadps * speedMps;
+    }),
+    yawRateDegps: frames.map((frame) => {
+      const yaw = finite(frame.ego?.yaw_rate_radps);
+      return yaw == null ? null : (yaw * 180.0) / Math.PI;
+    }),
     hnpStatus: frames.map((frame) => hnpStatusName(frame)),
   };
-}
-
-function egoWorldPose(
-  frame: SafetyGuardianDebugFrame | undefined,
-): { x: number; y: number; heading: number } | null {
-  if (frame == null) {
-    return null;
-  }
-  const history = frame.ego_history_path?.points ?? [];
-  if (history.length > 0) {
-    const last = history[history.length - 1];
-    const x = finite(last?.x);
-    const y = finite(last?.y);
-    const heading = finite(last?.theta);
-    if (x != null && y != null) {
-      return { x, y, heading: heading ?? 0 };
-    }
-  }
-  const x = finite(frame.ego?.x);
-  const y = finite(frame.ego?.y);
-  const heading = finite(frame.ego?.heading);
-  if (frame.ego?.valid === true && x != null && y != null) {
-    return { x, y, heading: heading ?? 0 };
-  }
-  return null;
 }
 
 export function buildTakeoverPath(
@@ -224,7 +309,7 @@ export function buildFutureEgoPath(
     return [];
   }
   const start = Math.max(0, Math.min(frames.length - 1, startIndex));
-  const origin = egoWorldPose(frames[start]);
+  const origin = resolveEgoWorldPoseFromDebugFrame(frames[start]);
   const startStamp = finite(frames[start]?.timestamp_sec);
   if (origin == null || startStamp == null) {
     return [];
@@ -241,7 +326,7 @@ export function buildFutureEgoPath(
     if (stamp - startStamp > horizon + 1e-9) {
       break;
     }
-    const pose = egoWorldPose(frame);
+    const pose = resolveEgoWorldPoseFromDebugFrame(frame);
     if (pose == null) {
       continue;
     }

@@ -24,6 +24,12 @@ export interface EgoDebug {
   y: number | null;
   heading: number | null;
   speed_mps: number | null;
+  /** From Localization.linear_acceleration.x (vehicle frame). */
+  acceleration_mps2?: number | null;
+  /** From Localization.linear_acceleration.y (vehicle frame). */
+  lateral_acceleration_mps2?: number | null;
+  /** From Localization.angular_velocity.z (rad/s). */
+  yaw_rate_radps?: number | null;
   /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
   global_state?: number | null;
   global_state_name?: string | null;

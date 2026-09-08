@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -653,6 +654,15 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   frame.ego.y = ego_state.loc_y;
   frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
+  frame.ego.acceleration_mps2 =
+      ego_model.HasState() ? ego_state.acceleration_mps2
+                           : std::numeric_limits<double>::quiet_NaN();
+  frame.ego.lateral_acceleration_mps2 =
+      ego_model.HasState() ? ego_state.lateral_acceleration_mps2
+                           : std::numeric_limits<double>::quiet_NaN();
+  frame.ego.yaw_rate_radps =
+      ego_model.HasState() ? ego_state.yaw_rate
+                           : std::numeric_limits<double>::quiet_NaN();
   geometry::Point2D ego_center;
   ego_center.x = frame.ego.x;
   ego_center.y = frame.ego.y;
