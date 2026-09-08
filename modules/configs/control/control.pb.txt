@@ -162,7 +162,7 @@ pre_processor_config {
 }
 
 post_processor_config {
-  soft_estop_brake: -1.0
+  soft_estop_brake: -3.5
 }
 
 alarm_report_config {

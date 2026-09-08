@@ -17,6 +17,7 @@
 #include "pnc_map/topology_cognition/road_topology_helper.h"
 #include "common/util/coordinate.h"
 #include "common/gflags/global_gflags.h"
+#include "common/interface/ros/slave_topic.h"
 
 namespace deepway {
 namespace planning {
@@ -29,6 +30,9 @@ namespace {
   constexpr double kFoldBackCosThreshold = -0.3;
   // V2V 灯态会闪断，不超过该时长的灭灯不算变道结束。
   constexpr double kMaxTurnSignalGap = 1.0;
+  // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
+  constexpr double kLocalizePoseBaseDiff = 2.0;
+  constexpr double kLocalizePoseDiffPerSpeed = 0.4;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
 }
@@ -68,12 +72,33 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   }
   lead_vehicle_timestamp_ = lead_vehicles.header().timestamp_sec();
 
-  if (lead_vehicles.has_localization_pose() && lead_vehicles.localization_pose().x() != 0.0) {
-    prediction_localize_ = lead_vehicles.localization_pose();
+  const pnc::LocalizePose ego_pose = TruckStateProvider::localize_pose();
+  bool use_ego_localize_pose = true;
+  if (lead_vehicles.has_localization_pose() &&
+      lead_vehicles.localization_pose().x() != 0.0) {
+    use_ego_localize_pose = false;
+    // 只在从板上查新鲜度：感知在从板用主板定位填这个字段，主板挂了它会冻在一个
+    // 合法旧值上不动，非 0 判据挡不住。正常偏差 ≈ 车速 × 0.26s。
+    if (pnc::IsSlaveBoard()) {
+      const double pose_diff =
+          std::hypot(lead_vehicles.localization_pose().x() - ego_pose.x,
+                     lead_vehicles.localization_pose().y() - ego_pose.y);
+      const double pose_diff_limit =
+          kLocalizePoseBaseDiff +
+          std::fabs(TruckStateProvider::speed()) * kLocalizePoseDiffPerSpeed;
+      if (pose_diff >= pose_diff_limit) {
+        use_ego_localize_pose = true;
+        AERROR << "Lead vehicles localization_pose is stale, diff: " << pose_diff
+               << ", limit: " << pose_diff_limit << ", use ego localize pose.";
+      }
+    }
+  }
+  if (use_ego_localize_pose) {
+    prediction_localize_.set_x(ego_pose.x);
+    prediction_localize_.set_y(ego_pose.y);
+    prediction_localize_.set_theta(ego_pose.heading);
   } else {
-    prediction_localize_.set_x(TruckStateProvider::localize_pose().x);
-    prediction_localize_.set_y(TruckStateProvider::localize_pose().y);
-    prediction_localize_.set_theta(TruckStateProvider::localize_pose().heading);
+    prediction_localize_ = lead_vehicles.localization_pose();
   }
 
   if (!ChooseLeadVehicle(lead_vehicles, platoon_state, &info_)) {
