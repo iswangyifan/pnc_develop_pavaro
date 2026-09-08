@@ -267,7 +267,7 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
       continue;
     }
 
-    if (!IsOnAttentionLanes(obstacle->project_infos(), filtered_lane_ids_)) {
+    if (!IsOnAttentionLanes(obstacle, obstacle->project_infos(), filtered_lane_ids_, frame)) {
       AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: not_on_attention_lanes"
             << " nearest_lane=" << obstacle->nearest_project_info().lane_id;
       continue;
@@ -433,8 +433,10 @@ bool LaneFollowKeyScenarios::PositionObstacleOnLane(
 }
 
 bool LaneFollowKeyScenarios::IsOnAttentionLanes(
+    const Obstacle* obstacle,
     const std::vector<ProjectInfo>& project_infos,
-    const std::unordered_set<std::string>& attention_lane_ids) {
+    const std::unordered_set<std::string>& attention_lane_ids,
+    Frame* const frame) {
    //AINFO << "[EUDM/KeyScenarios] IsOnAttentionLanes_end ";     
   for (const auto& pi : project_infos) {
     if (attention_lane_ids.count(pi.lane_id)) {
@@ -442,6 +444,25 @@ bool LaneFollowKeyScenarios::IsOnAttentionLanes(
       return true;
     }
   }
+
+  // If project_infos is empty, check if the obstacle's prediction trajectory
+  // intersects with the platoon leader's reference line (follow reference line).
+  if (project_infos.empty() && obstacle != nullptr && frame != nullptr) {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) {
+      const auto& leader_ref_line = platoon_ref_line->reference_line();
+      const auto& traj = obstacle->trajectory();
+      for (const auto& tp : traj.trajectory_point()) {
+        pnc::Vec2d tp_xy(tp.path_point().x(), tp.path_point().y());
+        pnc::SLPoint tp_sl;
+        if (leader_ref_line.XYToSL(tp_xy, &tp_sl) &&
+            std::fabs(tp_sl.l()) < 3.0) {
+          return true;
+        }
+      }
+    }
+  }
+
   //AINFO << "[EUDM/KeyScenarios] IsOnAttentionLanes_finish ";     
   return false;
 }
@@ -523,8 +544,8 @@ bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
     for (const auto& id : interested_lane_ids_) {
       AINFO << "[EUDM/KeyScenarios]     " << id;
     }
-    if (IsOnAttentionLanes(obs_pair.second->project_infos(), 
-                           interested_lane_ids_) ||
+    if (IsOnAttentionLanes(obs_pair.second, obs_pair.second->project_infos(),
+                           interested_lane_ids_, frame) ||
         (LeadVehicle::Instance()->is_valided() &&
          obs_pair.second->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) ||
         IsAttentionONLeftLeftLane(frame, obs_pair.second) ||
@@ -762,8 +783,8 @@ bool LaneFollowKeyScenarios::GetLaneChangeLeftScenarios(
   scenario.set_ego_policy_label(EudmLatAction::LANE_CHANGE_LEFT);
   scenario.set_probability(1.0);
   for (const auto& obs_pair : filtered_obstcles_) {
-        if (IsOnAttentionLanes(obs_pair.second->project_infos(), 
-                           interested_lane_ids_) ||
+        if (IsOnAttentionLanes(obs_pair.second, obs_pair.second->project_infos(),
+                           interested_lane_ids_, frame) ||
         (LeadVehicle::Instance()->is_valided() &&
          obs_pair.second->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) ||
         IsAttentionONLeftLeftLane(frame, obs_pair.second) ||
@@ -810,8 +831,8 @@ bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
   scenario.set_ego_policy_label(EudmLatAction::LANE_CHANGE_LEFT);
   scenario.set_probability(1.0);
   for (const auto& obs_pair : filtered_obstcles_) {
-    if (IsOnAttentionLanes(obs_pair.second->project_infos(), 
-                           interested_lane_ids_) ||
+    if (IsOnAttentionLanes(obs_pair.second, obs_pair.second->project_infos(),
+                           interested_lane_ids_, frame) ||
         (LeadVehicle::Instance()->is_valided() &&
          obs_pair.second->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) ||
         IsAttentionONRightRightLane(frame, obs_pair.second) ||

@@ -44,8 +44,10 @@ class LaneFollowKeyScenarios : public KeyScenarios {
       const Direction& direction);
 
   bool IsOnAttentionLanes(
+      const Obstacle* obstacle,
       const std::vector<ProjectInfo>& project_infos,
-      const std::unordered_set<std::string>& attention_lane_ids);
+      const std::unordered_set<std::string>& attention_lane_ids,
+      Frame* const frame);
 
   bool IsObstacleOnLane(
     const std::string& lane_id,

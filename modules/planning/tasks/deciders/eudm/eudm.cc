@@ -140,64 +140,7 @@ bool EUDM::Process(
         << frame_->eudm_data()->simulated_futures_size()
         << ", cost=" << (t3 - t2) * 1000.0 << "ms";
 
-  // Print forward-simulation trajectories (ego + key vehicles) and prediction
-  // trajectories of other key vehicles.
-  // const auto& eudm_data_ref = *frame_->eudm_data();
-  // for (int si = 0; si < eudm_data_ref.key_scenarios_size(); ++si) {
-  //   const auto& scen = eudm_data_ref.key_scenarios(si);
-  //   AINFO << "[EUDM/PredTraj] scenario[" << si << "] policy="
-  //         << EudmLatAction_Name(scen.ego_policy_label())
-  //         << " key_obstacles=" << scen.key_obstacles_size();
-  //   for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
-  //     const auto& obst = scen.key_obstacles(oi);
-  //     AINFO << "[EUDM/PredTraj]   obst[" << oi << "] id=" << obst.id()
-  //           << " target_lane=" << obst.target_lane_id()
-  //           << " pred_points=" << obst.trajectory_size();
-  //     for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
-  //       const auto& tp = obst.trajectory(pi);
-  //       AINFO << "[EUDM/PredTraj]     [" << pi << "] t=" << tp.relative_time()
-  //             << " x=" << tp.path_point().x()
-  //             << " y=" << tp.path_point().y()
-  //             << " v=" << tp.v() << " a=" << tp.a();
-  //     }
-  //   }
-  // }
-  // for (int fi = 0; fi < eudm_data_ref.simulated_futures_size(); ++fi) {
-  //   const auto& future = eudm_data_ref.simulated_futures(fi);
-  //   const auto& seq = future.action_sequence();
-  //   AINFO << "[EUDM/SimTraj] future[" << fi << "] cost=" << future.cost()
-  //         << " main=" << EudmLatAction_Name(seq.main_lat_action())
-  //         << "/" << EudmLonAction_Name(seq.main_lon_action())
-  //         << " scenarios=" << future.realized_scenarios_size();
-  //   for (int sr = 0; sr < future.realized_scenarios_size(); ++sr) {
-  //     const auto& scen = future.realized_scenarios(sr);
-  //     AINFO << "[EUDM/SimTraj]   scenario[" << sr << "] ego_points="
-  //           << scen.ego_trajectory_size()
-  //           << " key_obstacles=" << scen.key_obstacles_size();
-  //     for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
-  //       const auto& tp = scen.ego_trajectory(pi);
-  //       if (pi % 5 == 0) {
-  //         AINFO << "[EUDM/SimTraj]     ego[" << pi << "] t=" << tp.relative_time()
-  //               << " x=" << tp.path_point().x()
-  //               << " y=" << tp.path_point().y()
-  //               << " v=" << tp.v() << " a=" << tp.a();
-  //       }
-  //     }
-  //     for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
-  //       const auto& obst = scen.key_obstacles(oi);
-  //       AINFO << "[EUDM/SimTraj]   obst[" << oi << "] id=" << obst.id()
-  //             << " sim_points=" << obst.trajectory_size();
-  //       for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
-  //         const auto& tp = obst.trajectory(pi);
-  //         AINFO << "[EUDM/SimTraj]     [" << pi << "] t=" << tp.relative_time()
-  //               << " x=" << tp.path_point().x()
-  //               << " y=" << tp.path_point().y()
-  //               << " v=" << tp.v() << " a=" << tp.a();
-  //       }
-  //     }
-  //   }
-  // }
-
+  
   // 4. Polocy Evaluation: Evaluate the cost of each policiy weighted by
   // critical scenarios, and select the best action sequence
   evaluation_->Evaluate(frame_);
