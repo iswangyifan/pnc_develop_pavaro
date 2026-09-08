@@ -637,12 +637,18 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     const Position p_ref = X_ref[i].head<2>();
 
     // 车道线是偏好，障碍物间距是安全约束：冲突时车道线退到障碍物要求的位置。
+    // 墙的法向和路沿法向不重合，原点投影得用墙自己的法向，拿 n 代会越算越偏。
     for (const auto& h : step_half_planes_[i]) {
       const double along = h.n.dot(n);
-      if (along > kLaneYieldNormalDot) {
-        max_l = std::min(bounds.road_max, std::max(max_l, h.b - n.dot(o)));
-      } else if (along < -kLaneYieldNormalDot) {
-        min_l = std::max(bounds.road_min, std::min(min_l, -h.b - n.dot(o)));
+      if (std::abs(along) < kLaneYieldNormalDot) {
+        continue;
+      }
+      // h.n·x >= h.b 在过 o 的横向轴上：along 为正是 l 的下界，为负是上界。
+      const double lat = (h.b - h.n.dot(o)) / along;
+      if (along > 0.0) {
+        max_l = std::min(bounds.road_max, std::max(max_l, lat));
+      } else {
+        min_l = std::max(bounds.road_min, std::min(min_l, lat));
       }
     }
     if (max_l < min_l) {
