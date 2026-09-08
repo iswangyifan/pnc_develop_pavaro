@@ -36,8 +36,8 @@ drifting_max_steer_rate: 200.0
 drifting_yaw_rate_threshold: 0.4
 drifting_timer: 0.8
 kswayangleth: 45.0
-kswaytimewindow: 2.0
-kswaytotalwindow: 6.0
+kswaytimewindow: 3.5
+kswaytotalwindow: 9.0
 kswayminswaycount: 3
 kcrosslane_continuous: 2.0
 kcrosslane_window_du: 5.0

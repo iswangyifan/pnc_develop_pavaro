@@ -25,7 +25,8 @@ class PIDSteerControl {
   float ComputeWithConstraints(const PlanningOutput& plan,const HostContext& host, float lat_error_m,
                                float heading_err_rad, float ego_heading_rad, bool lat_clamped,
                                float desired_lat_rate_mps, float desired_curvature, float task_period_s,
-                               float steering_offset_deg);
+                               float steering_offset_deg, float active_timer_s,
+                               float transition_time_s);
 
  private:
   float ApplySteerRateLimit(float desired_angle, const HostContext& host,
@@ -44,6 +45,7 @@ class PIDSteerControl {
   bool has_last_steer_angle_ = false;
   float last_filtered_angle_deg_ = 0.0f;
   bool has_last_filtered_angle_ = false;
+  bool dot_tf_hold_latched_ = false;  // 后段大滤波已锁存，不再回到 kaes_dot_tf
 };
 
 }  // namespace safety

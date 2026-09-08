@@ -402,6 +402,20 @@ struct LateralEscapeConfig {
   double controller_tracking_feedback_gain = 0.7;
   double controller_max_cross_track_error_m = 2.0;
   double controller_max_heading_error_deg = 25.0;
+  // Search-space lane gate. Defaults keep the previous eAES-style rule:
+  // dashed only, neighbor |l|>=3 m, coverage max(10 m, v^2/(2*2.0)).
+  bool require_dashed_marking = true;
+  double neighbor_min_abs_l_m = 3.0;
+  double coverage_min_m = 10.0;
+  double coverage_decel_mps2 = 2.0;
+  double coverage_v_min_kph = 10.0;
+  double coverage_v_max_kph = 90.0;
+  // Line may start this far ahead of ego; 0 requires coverage through x=0.
+  double coverage_start_max_m = 2.0;
+  // Scene-gate hysteresis. Open immediately; close after N consecutive denies.
+  // Permission / disabled / ledger forbid still close that frame.
+  std::size_t lateral_open_frames = 1;
+  std::size_t lateral_close_frames = 3;
 };
 
 // Top-level stage pipeline switches. Disabled stages are still constructed and

@@ -890,6 +890,8 @@ void EaesAlgorithm::Reset() {
   ego_heading_diff_ = 0.0f;
   left_line_A0_n_1 = 0.0f;
   right_line_A0_n_1 = 0.0f;
+  left_line_valid_n_1 = false;
+  right_line_valid_n_1 = false;
   active_line_change = false;
   center_lane_lat_dist_preview_init_ = 0.0f;
   result_lat_err_n_1 = 0.0f;
@@ -1512,13 +1514,20 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
                                         : (lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
 
-    bool left_line_change = fabsf( lanes.left.A0 - left_line_A0_n_1 ) > 3.0f;
+    bool left_line_lost = left_line_valid_n_1 && !lanes.left.Valid;
+    bool left_line_change =
+        left_line_lost ||
+        (lanes.left.Valid && fabsf(lanes.left.A0 - left_line_A0_n_1) > 3.0f);
+    if (left_line_lost) {
+      AINFO << "eAES MotionControl: left line lost, hold A0=" << left_line_A0_n_1;
+    }
 
     if ((state.bsa_steering_active_n_1 && left_line_change ) || active_line_change) {
       // 检测是否返回原车道（压过右侧车道线回到原车道）
       bool returned_to_original = false;
       if (active_line_change) {
-        bool right_line_return = fabsf( lanes.right.A0 - right_line_A0_n_1 ) > 3.0f;
+        bool right_line_return =
+            lanes.right.Valid && fabsf(lanes.right.A0 - right_line_A0_n_1) > 3.0f;
         if (right_line_return) {
           active_line_change = false;
           returned_to_original = true;
@@ -1540,13 +1549,20 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
                                           : (lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
 
-    bool right_line_change = fabsf( lanes.right.A0 - right_line_A0_n_1 ) > 3.0f;
+    bool right_line_lost = right_line_valid_n_1 && !lanes.right.Valid;
+    bool right_line_change =
+        right_line_lost ||
+        (lanes.right.Valid && fabsf(lanes.right.A0 - right_line_A0_n_1) > 3.0f);
+    if (right_line_lost) {
+      AINFO << "eAES MotionControl: right line lost, hold A0=" << right_line_A0_n_1;
+    }
     
     if ((state.bsa_steering_active_n_1 && right_line_change ) || active_line_change) {
       // 检测是否返回原车道（压过左侧车道线回到原车道）
       bool returned_to_original = false;
       if (active_line_change) {
-        bool left_line_return = fabsf( lanes.left.A0 - left_line_A0_n_1 ) > 3.0f;
+        bool left_line_return =
+            lanes.left.Valid && fabsf(lanes.left.A0 - left_line_A0_n_1) > 3.0f;
         if (left_line_return) {
           active_line_change = false;
           returned_to_original = true;
@@ -1564,8 +1580,14 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
       }
     }
   }
-  left_line_A0_n_1 = lanes.left.A0;
-  right_line_A0_n_1 = lanes.right.A0;
+  if (lanes.left.Valid) {
+    left_line_A0_n_1 = lanes.left.A0;
+    left_line_valid_n_1 = true;
+  }
+  if (lanes.right.Valid) {
+    right_line_A0_n_1 = lanes.right.A0;
+    right_line_valid_n_1 = true;
+  }
 //   math_utils_.LowPassFilter(center_lane_lat_dist_preview_, center_lane_lat_dist_preview_, 0.7f,
 //                             task_period_s);
 //   math_utils_.LowPassFilter(center_lane_hdg_preview_, center_lane_hdg_preview_, 0.7f, task_period_s);
@@ -1698,7 +1720,8 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
           << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
     output.steering_angle_deg = pid_controller_.ComputeWithConstraints(plan,
                 host, result_lat_err, result_heading_err, ego_heading_diff_, lat_clamped,
-                desired_lat_rate, desired_curv, task_period_s, state.steering_offset_deg);
+                desired_lat_rate, desired_curv, task_period_s, state.steering_offset_deg,
+                active_timer, plan.transition_time_s);
   } else {
     output.steering_angle_deg = 0.0f;
     pid_controller_.Reset();
