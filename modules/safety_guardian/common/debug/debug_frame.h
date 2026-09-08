@@ -186,6 +186,8 @@ struct DebugLaneLine {
   std::string type;
   std::string source;
   std::vector<DebugPoint2D> points;
+  // Parallel to points for road boundaries (empty for other lane lines).
+  std::vector<std::string> boundary_types;
 };
 
 struct DebugPlatoonObject {

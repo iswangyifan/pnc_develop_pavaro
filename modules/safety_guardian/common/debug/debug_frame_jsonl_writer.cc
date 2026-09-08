@@ -306,6 +306,16 @@ void WriteLaneLines(const std::vector<DebugLaneLine>& lane_lines,
             << "\",\"source\":\"" << JsonEscape(lane_line.source)
             << "\",\"points\":";
     WritePointList(lane_line.points, output);
+    if (!lane_line.boundary_types.empty()) {
+      *output << ",\"boundary_types\":[";
+      for (std::size_t j = 0; j < lane_line.boundary_types.size(); ++j) {
+        if (j > 0) {
+          *output << ",";
+        }
+        *output << "\"" << JsonEscape(lane_line.boundary_types[j]) << "\"";
+      }
+      *output << "]";
+    }
     *output << "}";
   }
   *output << "]";

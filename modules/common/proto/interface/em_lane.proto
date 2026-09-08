@@ -220,6 +220,16 @@ message LaneInfo {
   optional TravelDirection travel_direction = 19;
 }
 
+// Align with perception_em_msgs RoadBoundaryPoint.road_boundary_type.
+enum RoadBoundaryPointType {
+  ROAD_BOUNDARY_TYPE_NONE = 0;     // 无道路边界
+  ROAD_BOUNDARY_TYPE_CURB = 1;     // 路缘石
+  ROAD_BOUNDARY_TYPE_BARRIER = 2;  // 护栏/隔离障碍物
+  ROAD_BOUNDARY_TYPE_NATURAL = 3;  // 自然边界
+  ROAD_BOUNDARY_TYPE_VIRTUAL = 4;  // 虚拟边界
+  ROAD_BOUNDARY_TYPE_DITCH = 5;    // 沟渠
+}
+
 message EmLanes {
   optional Header header = 1; 
   repeated LaneMark lane_mark = 2; 
@@ -228,4 +238,7 @@ message EmLanes {
   optional PathPoint em_pose = 5; 
   repeated pnc.Point2D left_road_boudary = 6;
   repeated pnc.Point2D right_road_boudary = 7;
+  // Parallel to left/right_road_boudary point indices (same length when present).
+  repeated RoadBoundaryPointType left_road_boundary_types = 8;
+  repeated RoadBoundaryPointType right_road_boundary_types = 9;
 }
