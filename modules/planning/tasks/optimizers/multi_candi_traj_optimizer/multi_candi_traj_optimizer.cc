@@ -146,9 +146,15 @@ bool MultiCandiTrajOptimizer::BuildCandidateFromFuture(
   const auto ref_type =
       candidate->ref_line_info->reference_line().platoon_property().type;
 
-  const bool leader_changing_lane =
+  const auto* lead = LeadVehicle::Instance();
+  const bool on_leader_path =
       ref_type ==
-      PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+      ref_type ==
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
+  const bool leader_changing_lane = on_leader_path && lead != nullptr &&
+                                    lead->is_valided() &&
+                                    lead->is_lane_change();
   candidate->eudm_allow_cross_lane =
       leader_changing_lane ||
       lat_action == EudmLatAction::LANE_CHANGE_LEFT ||

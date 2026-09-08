@@ -81,6 +81,9 @@ bool AdmmIlqrSolver::Solve(
     return false;
   }
   X_ref_ = reference;
+  // 起点是固定边界条件。道路恢复预算必须来自真实规划起点，不能使用可能与
+  // x0 略有偏差的 EUDM 种子首点来增加越界余量。
+  X_ref_[0] = x0;
 
   ScheduleWeights(x0(3), reference_line_info);
 
@@ -288,22 +291,42 @@ bool AdmmIlqrSolver::Solve(
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
 
+  // 重新前推后核对横向边界：不能以 z 的可行性代替 X 的可行性。只有出路沿才
+  // 拒，车道钳位是偏好——跟车变道正常压线，不该整帧毙掉。
+  const ConstraintProjection::RoadCheck road =
+      constraints_.CheckRoadViolation(X_);
+  if (road.rejected || road.lane_exceeded) {
+    AWARN << "Lane " << reference_line_info->path_id()
+          << ", road=" << road.road << "m, lane=" << road.lane
+          << "m (heading_extra=" << road.heading_extra << "m, narrow_steps="
+          << constraints_.road_too_narrow_steps() << ")"
+          << (road.rejected ? " -- REJECTED" : "");
+  }
+  if (road.rejected) {
+    return false;
+  }
+
   // 判候选失败只看真实车身间隙：完整多边形的穿透里混着跟车距离和随速度变化的
   // 舒适余量，拿它当判据会让安全阈值跟着舒适参数漂。
-  const double penetration = constraints_.MaxPenetration(X_);
-  const double hard_pen = constraints_.MaxPenetration(X_, true);
-  const double hard_limit = ConstraintProjection::kMaxBodyOverlap;
-  if (penetration > 1e-3) {
+  const ConstraintProjection::PenetrationCheck pen =
+      constraints_.CheckOutputPenetration(X_);
+  if (!std::isfinite(pen.body)) {
     AWARN << "Lane " << reference_line_info->path_id()
-          << ", ADMM finished with penetration " << penetration << "m (hard "
-          << hard_pen << "m) in " << total_admm_iter
+          << ", output penetration check got malformed data -- REJECTED";
+    return false;
+  }
+  if (pen.full > 1e-3) {
+    AWARN << "Lane " << reference_line_info->path_id()
+          << ", ADMM finished with penetration " << pen.full << "m (hard "
+          << pen.body << "m) in " << total_admm_iter
           << " iters, sigma=" << admm_data_.sigma << ", infeasible_steps="
           << constraints_.infeasible_steps() << "/"
-          << constraints_.worst_infeasibility() << "m"
-          << (hard_pen > hard_limit ? " -- REJECTED" : "");
-    if (hard_pen > hard_limit) {
-      return false;
-    }
+          << constraints_.worst_infeasibility() << "m, narrow_steps="
+          << constraints_.road_too_narrow_steps()
+          << (pen.rejected ? " -- REJECTED" : "");
+  }
+  if (pen.rejected) {
+    return false;
   }
 
   if (opt_X) {
