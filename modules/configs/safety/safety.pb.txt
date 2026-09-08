@@ -169,12 +169,13 @@ kaes_min_vehicle_speed_mps: 0.5
 kaes_p_psi: 0.48
 kaes_d_psi: 0.8
 kaes_dot_tf: 0.05
+kaes_dot_tf_hold: 0.3
 kaes_enable_ff: false
 kaes_steering_ratio: 24.85
 kaes_max_desired_yaw_rate_rps: 0.6
 kaes_max_steer_rate_dps: 400.0
 kaes_max_lateral_accel_mps2: 3.5
 kaes_speed_steer_limit_x: [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0, 105.0, 120.0, 135.0, 150.0]
-kaes_speed_steer_limit_y: [250.0, 230.0, 200.0, 190.0, 125.0, 80.0, 56.0, 40.0, 30.0, 24.0, 20.0]
+kaes_speed_steer_limit_y: [200.0, 200.0, 200.0, 190.0, 125.0, 80.0, 56.0, 40.0, 30.0, 24.0, 20.0]
 kaes_speed_steer_limit_size: 11
 kaes_output_filter_tau_s: 0.05

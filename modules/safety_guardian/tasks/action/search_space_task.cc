@@ -6,9 +6,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <string>
 #include <vector>
 
+#include "common/config/safety_guardian_config.h"
+#include "common/logger.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_ordering.h"
 
@@ -16,18 +19,8 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-constexpr double kNeighborLaneMinAbsLM = 3.0;
-constexpr double kLaneCoverageMinM = 10.0;
-constexpr double kLaneCoverageDecelMps2 = 2.0;
-constexpr double kLaneCoverageVMinMps = 10.0 / 3.6;
-constexpr double kLaneCoverageVMaxMps = 90.0 / 3.6;
-
-bool IsConstraintOnlyHazard(RiskHazardClass hazard) {
-  return hazard == RiskHazardClass::REAR_FAST_APPROACH;
-}
-
 bool IsPrimarySearchEvidence(const RiskEvidence& evidence) {
-  if (IsConstraintOnlyHazard(evidence.hazard_class)) {
+  if (evidence.hazard_class == RiskHazardClass::REAR_FAST_APPROACH) {
     return false;
   }
   if (RiskSeverityPriority(evidence.severity) <
@@ -87,39 +80,29 @@ double PositiveOr(double value, double fallback) {
   return std::isfinite(value) && value > 0.0 ? value : fallback;
 }
 
-double MeanPointY(const WorldModelLaneLine& line) {
-  if (line.points.empty()) {
-    return 0.0;
-  }
-  double sum = 0.0;
-  for (const auto& point : line.points) {
-    sum += point.y;
-  }
-  return sum / static_cast<double>(line.points.size());
-}
-
-double MinPointX(const WorldModelLaneLine& line) {
+struct LaneLineView {
+  const WorldModelLaneLine* line = nullptr;
+  double mean_y = 0.0;
   double min_x = 0.0;
-  bool have = false;
-  for (const auto& point : line.points) {
-    if (!have || point.x < min_x) {
-      min_x = point.x;
-      have = true;
-    }
-  }
-  return have ? min_x : 0.0;
-}
-
-double MaxPointX(const WorldModelLaneLine& line) {
   double max_x = 0.0;
-  bool have = false;
-  for (const auto& point : line.points) {
-    if (!have || point.x > max_x) {
-      max_x = point.x;
-      have = true;
-    }
+};
+
+LaneLineView MakeLaneLineView(const WorldModelLaneLine& line) {
+  LaneLineView view;
+  view.line = &line;
+  if (line.points.empty()) {
+    return view;
   }
-  return have ? max_x : 0.0;
+  double sum_y = 0.0;
+  view.min_x = line.points.front().x;
+  view.max_x = line.points.front().x;
+  for (const auto& point : line.points) {
+    sum_y += point.y;
+    view.min_x = std::min(view.min_x, point.x);
+    view.max_x = std::max(view.max_x, point.x);
+  }
+  view.mean_y = sum_y / static_cast<double>(line.points.size());
+  return view;
 }
 
 bool IsRoadEdgeType(const std::string& type) {
@@ -132,66 +115,151 @@ bool IsLaneCenterType(const std::string& type) {
   return type.find("LANE_CENTER") != std::string::npos;
 }
 
-bool IsCrossableLaneType(const std::string& type) {
-  return type == "LANE_MARK_DASHED";
-}
-
-double LaneCoverageEndM(double speed_mps) {
-  if (speed_mps < kLaneCoverageVMinMps) {
-    return kLaneCoverageMinM;
+// Ego sits on the inner face of the nearest marking: left-side lines are
+// crossed from their right face, right-side lines from their left face.
+bool IsDashedFromEgoSide(const std::string& type, int side) {
+  if (type == "LANE_MARK_DASHED" || type == "LANE_MARK_DOUBLE_DASHED") {
+    return true;
   }
-  const double v = std::min(speed_mps, kLaneCoverageVMaxMps);
-  return std::max(kLaneCoverageMinM,
-                  v * v / (2.0 * kLaneCoverageDecelMps2));
+  if (side > 0) {
+    return type == "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
+  }
+  if (side < 0) {
+    return type == "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
+  }
+  return false;
 }
 
-bool LineCoversHorizon(const WorldModelLaneLine& line, double end_m) {
-  return MinPointX(line) <= 0.0 && MaxPointX(line) >= end_m;
+bool IsCrossableLaneType(const std::string& type, int side,
+                         bool require_dashed) {
+  if (require_dashed) {
+    return IsDashedFromEgoSide(type, side);
+  }
+  return !IsRoadEdgeType(type);
 }
 
-std::vector<const WorldModelLaneLine*> LinesOnSide(
+double LaneCoverageEndM(double speed_mps, const LateralEscapeConfig& config) {
+  const double min_m = PositiveOr(config.coverage_min_m, 10.0);
+  const double decel = PositiveOr(config.coverage_decel_mps2, 2.0);
+  const double v_min = PositiveOr(config.coverage_v_min_kph, 10.0) / 3.6;
+  const double v_max = PositiveOr(config.coverage_v_max_kph, 90.0) / 3.6;
+  if (speed_mps < v_min) {
+    return min_m;
+  }
+  const double v = std::min(speed_mps, v_max);
+  return std::max(min_m, v * v / (2.0 * decel));
+}
+
+double CoverageStartMaxM(const LateralEscapeConfig& config) {
+  if (!std::isfinite(config.coverage_start_max_m)) {
+    return 2.0;
+  }
+  return std::max(0.0, config.coverage_start_max_m);
+}
+
+bool LineCoversHorizon(const LaneLineView& line, double end_m,
+                       double start_max_m) {
+  return line.min_x <= start_max_m && line.max_x >= end_m;
+}
+
+std::vector<LaneLineView> LinesOnSide(
     const std::vector<WorldModelLaneLine>& lines, int side) {
-  std::vector<const WorldModelLaneLine*> selected;
+  std::vector<LaneLineView> selected;
   for (const auto& line : lines) {
     if (IsLaneCenterType(line.type) || line.points.size() < 2) {
       continue;
     }
-    const double lateral = MeanPointY(line);
-    if (side > 0 && lateral <= 0.0) {
+    LaneLineView view = MakeLaneLineView(line);
+    if (side > 0 && view.mean_y <= 0.0) {
       continue;
     }
-    if (side < 0 && lateral >= 0.0) {
+    if (side < 0 && view.mean_y >= 0.0) {
       continue;
     }
-    selected.push_back(&line);
+    selected.push_back(view);
   }
   std::sort(selected.begin(), selected.end(),
-            [side](const WorldModelLaneLine* lhs,
-                   const WorldModelLaneLine* rhs) {
-              return side > 0 ? MeanPointY(*lhs) < MeanPointY(*rhs)
-                              : MeanPointY(*lhs) > MeanPointY(*rhs);
+            [side](const LaneLineView& lhs, const LaneLineView& rhs) {
+              return side > 0 ? lhs.mean_y < rhs.mean_y
+                              : lhs.mean_y > rhs.mean_y;
             });
   return selected;
 }
 
-// Mirrors EaesAlgorithm::LaneTypeEvaluator left_denied / right_denied:
-// nearest marking must be crossable and covered; a neighbor lane (or road
-// width >= 3 m) must exist on that side.
-bool LaneTypeDeniesSide(const WorldModel& world_model, int side,
-                        double speed_mps, double neighbor_min_abs_l) {
-  const double end_m = LaneCoverageEndM(speed_mps);
+enum class LateralDenyCode {
+  NONE = 0,
+  DISABLED,
+  PERMISSION,
+  NO_TRAJECTORY,
+  NO_LANE_LINE,
+  ROAD_EDGE,
+  NOT_DASHED,
+  INSUFFICIENT_COVERAGE,
+  NO_NEIGHBOR,
+  FREESPACE_NARROW,
+  LEDGER_FORBID,
+};
+
+const char* LateralDenyCodeName(LateralDenyCode code) {
+  switch (code) {
+    case LateralDenyCode::NONE:
+      return "ok";
+    case LateralDenyCode::DISABLED:
+      return "disabled";
+    case LateralDenyCode::PERMISSION:
+      return "permission";
+    case LateralDenyCode::NO_TRAJECTORY:
+      return "no_trajectory";
+    case LateralDenyCode::NO_LANE_LINE:
+      return "no_lane_line";
+    case LateralDenyCode::ROAD_EDGE:
+      return "road_edge";
+    case LateralDenyCode::NOT_DASHED:
+      return "not_dashed";
+    case LateralDenyCode::INSUFFICIENT_COVERAGE:
+      return "insufficient_coverage";
+    case LateralDenyCode::NO_NEIGHBOR:
+      return "no_neighbor";
+    case LateralDenyCode::FREESPACE_NARROW:
+      return "freespace_narrow";
+    case LateralDenyCode::LEDGER_FORBID:
+      return "ledger_forbid";
+  }
+  return "unknown";
+}
+
+const char* Yn(bool value) { return value ? "Y" : "N"; }
+
+// Nearest marking must be crossable and covered; a neighbor lane (or road
+// width >= neighbor_min_abs_l_m) must exist on that side.
+LateralDenyCode EvaluateLaneDeny(const WorldModel& world_model, int side,
+                                 double speed_mps,
+                                 const LateralEscapeConfig& config) {
+  const double neighbor_min_abs_l =
+      PositiveOr(config.neighbor_min_abs_l_m, 3.0);
+  const double end_m = LaneCoverageEndM(speed_mps, config);
+  const double start_max_m = CoverageStartMaxM(config);
   const auto lines = LinesOnSide(world_model.QueryLaneLines(), side);
   if (lines.empty()) {
-    return true;
+    return LateralDenyCode::NO_LANE_LINE;
   }
-  const WorldModelLaneLine* nearest = lines.front();
-  if (IsRoadEdgeType(nearest->type) || !IsCrossableLaneType(nearest->type) ||
-      !LineCoversHorizon(*nearest, end_m)) {
-    return true;
+  const LaneLineView& nearest = lines.front();
+  if (nearest.line == nullptr) {
+    return LateralDenyCode::NO_LANE_LINE;
+  }
+  if (IsRoadEdgeType(nearest.line->type)) {
+    return LateralDenyCode::ROAD_EDGE;
+  }
+  if (!IsCrossableLaneType(nearest.line->type, side,
+                           config.require_dashed_marking)) {
+    return LateralDenyCode::NOT_DASHED;
+  }
+  if (!LineCoversHorizon(nearest, end_m, start_max_m)) {
+    return LateralDenyCode::INSUFFICIENT_COVERAGE;
   }
   bool has_neighbor = false;
   for (std::size_t i = 1; i < lines.size(); ++i) {
-    if (std::fabs(MeanPointY(*lines[i])) >= neighbor_min_abs_l) {
+    if (std::fabs(lines[i].mean_y) >= neighbor_min_abs_l) {
       has_neighbor = true;
       break;
     }
@@ -199,6 +267,9 @@ bool LaneTypeDeniesSide(const WorldModel& world_model, int side,
   if (!has_neighbor && world_model.HasFreespace()) {
     for (const auto& sample : world_model.freespace.samples) {
       if (!sample.valid || !sample.has_road_boundary) {
+        continue;
+      }
+      if (sample.s < 0.0 || sample.s > end_m) {
         continue;
       }
       const double boundary =
@@ -209,7 +280,19 @@ bool LaneTypeDeniesSide(const WorldModel& world_model, int side,
       }
     }
   }
-  return !has_neighbor;
+  return has_neighbor ? LateralDenyCode::NONE : LateralDenyCode::NO_NEIGHBOR;
+}
+
+bool FreeSpaceHasUsableSamples(const FreeSpace& freespace, double max_s_m) {
+  if (!freespace.valid || freespace.samples.empty()) {
+    return false;
+  }
+  for (const auto& sample : freespace.samples) {
+    if (sample.valid && sample.s >= 0.0 && sample.s <= max_s_m) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool FreeSpaceAllowsSide(const FreeSpace& freespace, int side,
@@ -235,33 +318,84 @@ bool FreeSpaceAllowsSide(const FreeSpace& freespace, int side,
   return !saw_sample;
 }
 
-std::string BuildSearchReason(bool lateral_permission_released,
-                              bool left_scene_ok, bool right_scene_ok,
+LateralDenyCode RawSceneDeny(bool has_time_trajectory,
+                             LateralDenyCode lane_deny,
+                             LateralDenyCode freespace_deny) {
+  if (!has_time_trajectory) {
+    return LateralDenyCode::NO_TRAJECTORY;
+  }
+  if (lane_deny != LateralDenyCode::NONE) {
+    return lane_deny;
+  }
+  if (freespace_deny != LateralDenyCode::NONE) {
+    return freespace_deny;
+  }
+  return LateralDenyCode::NONE;
+}
+
+LateralDenyCode EffectiveSideDeny(bool enabled, bool permission_released,
+                                  bool hold_open, LateralDenyCode raw_scene,
+                                  bool ledger_forbid) {
+  if (!enabled) {
+    return LateralDenyCode::DISABLED;
+  }
+  if (!permission_released) {
+    return LateralDenyCode::PERMISSION;
+  }
+  if (hold_open) {
+    return ledger_forbid ? LateralDenyCode::LEDGER_FORBID
+                         : LateralDenyCode::NONE;
+  }
+  if (raw_scene != LateralDenyCode::NONE) {
+    return raw_scene;
+  }
+  if (ledger_forbid) {
+    return LateralDenyCode::LEDGER_FORBID;
+  }
+  return LateralDenyCode::NONE;
+}
+
+std::string BuildSearchReason(bool brake_permission_released,
+                              bool lateral_permission_released,
+                              LateralDenyCode left_deny,
+                              LateralDenyCode right_deny,
+                              LateralDenyCode left_raw,
+                              LateralDenyCode right_raw,
                               const MergedActionConstraints& constraints,
                               bool allow_brake, bool allow_left,
-                              bool allow_right) {
-  if (!allow_brake && !allow_left && !allow_right) {
-    return "evidence constraints or scene closed all search axes";
-  }
+                              bool allow_right,
+                              const std::string& freespace_status) {
   std::string reason;
-  if (left_scene_ok && right_scene_ok) {
+  if (!allow_brake && !allow_left && !allow_right) {
+    reason = brake_permission_released
+                 ? "evidence constraints or scene closed all search axes"
+                 : "control permission unavailable; warning only";
+  } else if (allow_left && allow_right) {
     reason = "primary evidence opened brake and lateral search";
-  } else if (left_scene_ok || right_scene_ok) {
+  } else if (allow_left || allow_right) {
     reason = "primary evidence opened brake and one-side lateral search";
-  } else if (lateral_permission_released) {
-    reason = "lane or freespace blocks lateral; brake search only";
-  } else {
+  } else if (!lateral_permission_released) {
     reason = "lateral permission unavailable; brake search only";
+  } else {
+    reason = "lateral blocked; brake search only";
   }
-  if (!constraints.allow_brake) {
+  if (brake_permission_released && !constraints.allow_brake) {
     reason += "; brake suppressed by ledger";
   }
-  if (constraints.forbid_left) {
-    reason += "; left escape forbidden by ledger";
+  reason += "; left=";
+  reason += LateralDenyCodeName(left_deny);
+  reason += "; right=";
+  reason += LateralDenyCodeName(right_deny);
+  if (left_raw != left_deny) {
+    reason += "; left_raw=";
+    reason += LateralDenyCodeName(left_raw);
   }
-  if (constraints.forbid_right) {
-    reason += "; right escape forbidden by ledger";
+  if (right_raw != right_deny) {
+    reason += "; right_raw=";
+    reason += LateralDenyCodeName(right_raw);
   }
+  reason += "; freespace=";
+  reason += freespace_status;
   return reason;
 }
 
@@ -275,7 +409,34 @@ SearchSpaceTask::SearchSpaceTask(
 
 bool SearchSpaceTask::Init() { return true; }
 
-void SearchSpaceTask::Reset() {}
+void SearchSpaceTask::ResetHolds() {
+  left_hold_ = SideHold{};
+  right_hold_ = SideHold{};
+}
+
+void SearchSpaceTask::UpdateHold(bool raw_ok, std::size_t open_frames,
+                                 std::size_t close_frames, SideHold* hold) {
+  if (hold == nullptr) {
+    return;
+  }
+  const std::size_t open_n = std::max<std::size_t>(1, open_frames);
+  const std::size_t close_n = std::max<std::size_t>(1, close_frames);
+  if (raw_ok) {
+    hold->consecutive_ok = std::min(hold->consecutive_ok + 1, open_n);
+    hold->consecutive_deny = 0;
+    if (hold->consecutive_ok >= open_n) {
+      hold->latched_open = true;
+    }
+    return;
+  }
+  hold->consecutive_deny = std::min(hold->consecutive_deny + 1, close_n);
+  hold->consecutive_ok = 0;
+  if (hold->consecutive_deny >= close_n) {
+    hold->latched_open = false;
+  }
+}
+
+void SearchSpaceTask::Reset() { ResetHolds(); }
 
 bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
   if (frame == nullptr || output == nullptr || injector_ == nullptr) {
@@ -288,6 +449,7 @@ bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->safety_codriver_model().risk_ledger);
   const auto* evidence = selection.primary;
   if (evidence == nullptr) {
+    ResetHolds();
     return true;
   }
 
@@ -314,41 +476,85 @@ bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->timestamp_sec() + search_space->horizon_sec;
 
   const auto& constraints = selection.constraints;
-  const bool lateral_permission_released = AllowsLateralControl(
-      frame->safety_codriver_model().control_permission.released_level);
+  const auto released_level =
+      frame->safety_codriver_model().control_permission.released_level;
+  const bool brake_permission_released =
+      AllowsLongitudinalBrake(released_level);
+  const bool lateral_permission_released =
+      AllowsLateralControl(released_level);
   const double speed_mps = frame->ego_model().SpeedMpsOr(0.0);
   const double host_width_m =
       2.0 * PositiveOr(config.ego_region_map.ego_half_width_m, 1.3);
   const double free_l_m =
       std::max(search_space->required_clearance_m, host_width_m * 0.5);
-  const double free_s_m = LaneCoverageEndM(speed_mps);
-  const bool left_lane_ok =
-      !LaneTypeDeniesSide(frame->world_model(), 1, speed_mps,
-                          kNeighborLaneMinAbsLM);
-  const bool right_lane_ok =
-      !LaneTypeDeniesSide(frame->world_model(), -1, speed_mps,
-                          kNeighborLaneMinAbsLM);
-  const bool left_free_ok = FreeSpaceAllowsSide(
-      frame->world_model().freespace, 1, free_l_m, free_s_m);
-  const bool right_free_ok = FreeSpaceAllowsSide(
-      frame->world_model().freespace, -1, free_l_m, free_s_m);
-  const bool left_scene_ok = config.lateral_escape.enabled &&
-      lateral_permission_released &&
-      frame->ego_model().HasTimeTrajectory() && left_lane_ok && left_free_ok;
-  const bool right_scene_ok = config.lateral_escape.enabled &&
-      lateral_permission_released &&
-      frame->ego_model().HasTimeTrajectory() && right_lane_ok &&
-      right_free_ok;
+  const auto& lane_cfg = config.lateral_escape;
+  const double free_s_m = LaneCoverageEndM(speed_mps, lane_cfg);
+  const bool has_time_trajectory = frame->ego_model().HasTimeTrajectory();
+  const LateralDenyCode left_lane_deny =
+      EvaluateLaneDeny(frame->world_model(), 1, speed_mps, lane_cfg);
+  const LateralDenyCode right_lane_deny =
+      EvaluateLaneDeny(frame->world_model(), -1, speed_mps, lane_cfg);
+  const bool freespace_available = FreeSpaceHasUsableSamples(
+      frame->world_model().freespace, free_s_m);
+  const LateralDenyCode left_free_deny =
+      !freespace_available ||
+              FreeSpaceAllowsSide(frame->world_model().freespace, 1, free_l_m,
+                                  free_s_m)
+          ? LateralDenyCode::NONE
+          : LateralDenyCode::FREESPACE_NARROW;
+  const LateralDenyCode right_free_deny =
+      !freespace_available ||
+              FreeSpaceAllowsSide(frame->world_model().freespace, -1, free_l_m,
+                                  free_s_m)
+          ? LateralDenyCode::NONE
+          : LateralDenyCode::FREESPACE_NARROW;
+  const LateralDenyCode left_raw = RawSceneDeny(
+      has_time_trajectory, left_lane_deny, left_free_deny);
+  const LateralDenyCode right_raw = RawSceneDeny(
+      has_time_trajectory, right_lane_deny, right_free_deny);
+  UpdateHold(left_raw == LateralDenyCode::NONE, lane_cfg.lateral_open_frames,
+             lane_cfg.lateral_close_frames, &left_hold_);
+  UpdateHold(right_raw == LateralDenyCode::NONE, lane_cfg.lateral_open_frames,
+             lane_cfg.lateral_close_frames, &right_hold_);
+  const LateralDenyCode left_deny = EffectiveSideDeny(
+      lane_cfg.enabled, lateral_permission_released, left_hold_.latched_open,
+      left_raw, constraints.forbid_left);
+  const LateralDenyCode right_deny = EffectiveSideDeny(
+      lane_cfg.enabled, lateral_permission_released, right_hold_.latched_open,
+      right_raw, constraints.forbid_right);
 
-  search_space->allow_brake = constraints.allow_brake;
-  search_space->allow_left = left_scene_ok && !constraints.forbid_left;
-  search_space->allow_right = right_scene_ok && !constraints.forbid_right;
+  search_space->allow_brake =
+      brake_permission_released && constraints.allow_brake;
+  search_space->allow_left = left_deny == LateralDenyCode::NONE;
+  search_space->allow_right = right_deny == LateralDenyCode::NONE;
+  search_space->left_deny_code = LateralDenyCodeName(left_deny);
+  search_space->right_deny_code = LateralDenyCodeName(right_deny);
+  search_space->freespace_status =
+      freespace_available ? "ok" : "unavailable";
   search_space->search_required = search_space->allow_brake ||
       search_space->allow_left || search_space->allow_right;
+  search_space->warning_only =
+      !search_space->search_required && !brake_permission_released;
   search_space->reason = BuildSearchReason(
-      lateral_permission_released, left_scene_ok, right_scene_ok, constraints,
-      search_space->allow_brake, search_space->allow_left,
-      search_space->allow_right);
+      brake_permission_released, lateral_permission_released, left_deny,
+      right_deny, left_raw, right_raw, constraints, search_space->allow_brake,
+      search_space->allow_left, search_space->allow_right,
+      search_space->freespace_status);
+  AINFO << "search space: required=" << Yn(search_space->search_required)
+        << " brake=" << Yn(search_space->allow_brake)
+        << " left=" << Yn(search_space->allow_left) << "/"
+        << search_space->left_deny_code
+        << " right=" << Yn(search_space->allow_right) << "/"
+        << search_space->right_deny_code
+        << " freespace=" << search_space->freespace_status
+        << " warning_only=" << Yn(search_space->warning_only)
+        << " primary=" << evidence->evidence_id
+        << " target=" << evidence->target_id
+        << " left_hold=" << left_hold_.consecutive_ok << "/"
+        << left_hold_.consecutive_deny
+        << " right_hold=" << right_hold_.consecutive_ok << "/"
+        << right_hold_.consecutive_deny
+        << " reason=" << search_space->reason;
   return true;
 }
 

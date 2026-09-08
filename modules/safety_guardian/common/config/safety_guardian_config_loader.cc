@@ -1325,6 +1325,42 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.controller_max_heading_error_deg,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.require_dashed_marking") {
+    return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.neighbor_min_abs_l_m") {
+    return ApplyDouble(key, value, &lateral_escape.neighbor_min_abs_l_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.coverage_min_m") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_min_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.coverage_decel_mps2") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.coverage_v_min_kph") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_v_min_kph, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.coverage_v_max_kph") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_v_max_kph, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.coverage_start_max_m") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_start_max_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.lateral_open_frames") {
+    return ApplySize(key, value, &lateral_escape.lateral_open_frames, line_num,
+                     error_message);
+  }
+  if (key == "lateral_escape.lateral_close_frames") {
+    return ApplySize(key, value, &lateral_escape.lateral_close_frames, line_num,
+                     error_message);
+  }
   SetError(line_num, "unknown config key " + key, error_message);
   return false;
 }

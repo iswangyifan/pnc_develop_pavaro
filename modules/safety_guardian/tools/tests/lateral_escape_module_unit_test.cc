@@ -727,10 +727,18 @@ Frame MakeSearchSpaceFrame(ControlPermissionLevel released_level) {
   return frame;
 }
 
-TrajectorySearchSpace RunSearchSpace(Frame* frame) {
+TrajectorySearchSpace RunSearchSpace(
+    Frame* frame, const SafetyGuardianConfig& config = SafetyGuardianConfig{}) {
   GuardianOutput output;
-  SearchSpaceTask task(MakeInjector());
+  SearchSpaceTask task(MakeInjector(config));
   ExpectTrue(task.Execute(frame, &output), "search space task should execute");
+  return frame->safety_codriver_model().action_workspace.search_space();
+}
+
+TrajectorySearchSpace ExecuteSearchSpace(SearchSpaceTask* task, Frame* frame) {
+  GuardianOutput output;
+  ExpectTrue(task->Execute(frame, &output),
+             "persistent search space task should execute");
   return frame->safety_codriver_model().action_workspace.search_space();
 }
 
@@ -750,6 +758,11 @@ void TestSearchSpaceFollowsReleasedPermission() {
   ExpectTrue(brake_only.allow_brake && !brake_only.allow_left &&
                  !brake_only.allow_right,
              "brake-only permission must exclude lateral search");
+  ExpectTrue(brake_only.search_required && !brake_only.warning_only,
+             "brake-only permission should still search braking");
+  ExpectTrue(brake_only.left_deny_code == "permission" &&
+                 brake_only.right_deny_code == "permission",
+             "brake-only permission should deny both laterals as permission");
 
   Frame lateral_frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
@@ -757,6 +770,24 @@ void TestSearchSpaceFollowsReleasedPermission() {
   const auto lateral = RunSearchSpace(&lateral_frame);
   ExpectTrue(lateral.allow_brake && lateral.allow_left && lateral.allow_right,
              "lateral permission should enable lateral search");
+  ExpectTrue(lateral.search_required && !lateral.warning_only,
+             "lateral permission should search, not warn-only");
+  ExpectTrue(lateral.left_deny_code == "ok" && lateral.right_deny_code == "ok",
+             "open dashed scene should report ok on both laterals");
+  ExpectTrue(lateral.freespace_status == "ok",
+             "open freespace samples should be marked available");
+
+  Frame alert_frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::ALERT_ONLY);
+  AddCollisionImminent(&alert_frame, "obstacle");
+  const auto alert = RunSearchSpace(&alert_frame);
+  ExpectTrue(alert.valid && alert.warning_only && !alert.search_required,
+             "alert-only permission should mark warning without searching");
+  ExpectTrue(!alert.allow_brake && !alert.allow_left && !alert.allow_right,
+             "alert-only permission must close all control axes");
+  ExpectTrue(alert.left_deny_code == "permission" &&
+                 alert.right_deny_code == "permission",
+             "alert-only permission should deny laterals as permission");
 }
 
 void TestSearchSpaceIgnoresClassifiedWarningAsPrimary() {
@@ -810,8 +841,11 @@ void TestSearchSpaceRearApproachClosesAllAxes() {
              "rear approach must not become primary");
   ExpectTrue(!space.allow_brake && !space.allow_left && !space.allow_right,
              "rear approach forbids brake and both lateral escapes");
-  ExpectTrue(!space.search_required,
+  ExpectTrue(!space.search_required && !space.warning_only,
              "rear approach with a front primary must close the search box");
+  ExpectTrue(space.left_deny_code == "ledger_forbid" &&
+                 space.right_deny_code == "ledger_forbid",
+             "rear approach should deny laterals as ledger_forbid");
 }
 
 void TestSearchSpaceMergesClassifiedConstraints() {
@@ -834,6 +868,9 @@ void TestSearchSpaceMergesClassifiedConstraints() {
              "classified must not replace collision as primary");
   ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
              "left squeeze forbids left escape and keeps brake and right");
+  ExpectTrue(space.left_deny_code == "ledger_forbid" &&
+                 space.right_deny_code == "ok",
+             "left squeeze should deny left as ledger_forbid");
 }
 
 void TestSearchSpaceSideSqueezePrefersDodgeKeepsBrake() {
@@ -870,7 +907,7 @@ void TestSearchSpaceClosesWhenAllAxesSuppressed() {
   frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(rear);
 
   const auto space = RunSearchSpace(&frame);
-  ExpectTrue(space.valid && !space.search_required,
+  ExpectTrue(space.valid && !space.search_required && !space.warning_only,
              "fully suppressed box must not require search");
   ExpectTrue(!space.allow_brake && !space.allow_left && !space.allow_right,
              "all search axes should be closed");
@@ -884,6 +921,137 @@ void TestSearchSpaceSolidLaneDeniesThatSide() {
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
              "solid left marking should deny left escape only");
+  ExpectTrue(space.left_deny_code == "not_dashed" &&
+                 space.right_deny_code == "ok",
+             "solid nearest marking should report not_dashed");
+}
+
+void TestSearchSpaceAllowsSolidWhenConfigured() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  SafetyGuardianConfig config;
+  config.lateral_escape.require_dashed_marking = false;
+  const auto space = RunSearchSpace(&frame, config);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "allow-solid config should keep left open on a solid marking");
+  ExpectTrue(space.left_deny_code == "ok" && space.right_deny_code == "ok",
+             "allow-solid config should not report not_dashed");
+}
+
+void TestSearchSpaceAllowsLaneStartingAheadOfEgo() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].points.front().x = 1.0;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "line starting 1 m ahead should still cover with start slack");
+  ExpectTrue(space.left_deny_code == "ok",
+             "coverage start slack should not report insufficient_coverage");
+}
+
+void TestSearchSpaceStrictCoverageStartDeniesAheadLine() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].points.front().x = 1.0;
+  SafetyGuardianConfig config;
+  config.lateral_escape.coverage_start_max_m = 0.0;
+  const auto space = RunSearchSpace(&frame, config);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "strict coverage start should deny a line that begins ahead");
+  ExpectTrue(space.left_deny_code == "insufficient_coverage",
+             "strict coverage start should report insufficient_coverage");
+}
+
+void TestSearchSpaceShortLaneDeniesCoverage() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].points.back().x = 5.0;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "short left marking should deny left escape only");
+  ExpectTrue(space.left_deny_code == "insufficient_coverage" &&
+                 space.right_deny_code == "ok",
+             "short nearest marking should report insufficient_coverage");
+}
+
+void TestSearchSpaceMissingNeighborDeniesThatSide() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->lane_lines.erase(world_model->lane_lines.begin() + 1);
+  world_model->freespace.samples.front().road_left_l = 1.5;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "missing left neighbor should deny left escape only");
+  ExpectTrue(space.left_deny_code == "no_neighbor" &&
+                 space.right_deny_code == "ok",
+             "no outer lane and narrow road boundary should report no_neighbor");
+}
+
+void TestSearchSpaceDoubleDashedAllowsThatSide() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_DOUBLE_DASHED";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "double dashed nearest marking should stay crossable");
+  ExpectTrue(space.left_deny_code == "ok" && space.right_deny_code == "ok",
+             "double dashed should not report not_dashed");
+}
+
+void TestSearchSpaceMixedMarkingAllowsDashedFace() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type =
+      "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "left marking dashed on the ego face should stay open");
+  ExpectTrue(space.left_deny_code == "ok",
+             "dashed ego-face mixed marking should report ok");
+}
+
+void TestSearchSpaceMixedMarkingDeniesSolidFace() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type =
+      "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "left marking solid on the ego face should deny left only");
+  ExpectTrue(space.left_deny_code == "not_dashed" &&
+                 space.right_deny_code == "ok",
+             "solid ego-face mixed marking should report not_dashed");
+}
+
+void TestSearchSpaceFarFreespaceNeighborDoesNotCount() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->lane_lines.erase(world_model->lane_lines.begin() + 1);
+  world_model->freespace.samples.front().road_left_l = 1.5;
+  FreeSpaceSample far;
+  far.valid = true;
+  far.s = 80.0;
+  far.has_road_boundary = true;
+  far.road_left_l = 8.0;
+  far.road_right_l = -5.5;
+  world_model->freespace.samples.push_back(far);
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "wide road boundary beyond coverage must not open the neighbor");
+  ExpectTrue(space.left_deny_code == "no_neighbor",
+             "far freespace neighbor should still report no_neighbor");
 }
 
 void TestSearchSpaceFreespaceDeniesBlockedSide() {
@@ -896,6 +1064,92 @@ void TestSearchSpaceFreespaceDeniesBlockedSide() {
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
              "narrow left freespace should deny left escape");
+  ExpectTrue(space.left_deny_code == "freespace_narrow" &&
+                 space.right_deny_code == "ok",
+             "blocked left interval should report freespace_narrow");
+}
+
+void TestSearchSpaceMarksMissingFreespaceUnavailable() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->freespace.valid = false;
+  world_model->freespace.samples.clear();
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "missing freespace must not close lateral axes");
+  ExpectTrue(space.freespace_status == "unavailable" &&
+                 space.reason.find("freespace=unavailable") != std::string::npos,
+             "missing freespace should be marked unavailable in reason");
+}
+
+void TestSearchSpaceHoldsOpenThroughLaneFlicker() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_close_frames = 3;
+  SearchSpaceTask task(MakeInjector(config));
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  const auto opened = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(opened.allow_left && opened.allow_right,
+             "first ok frame should open laterals immediately");
+
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  const auto held = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(held.allow_left && held.left_deny_code == "ok",
+             "one solid flicker should keep left latched open");
+  ExpectTrue(held.reason.find("left_raw=not_dashed") != std::string::npos,
+             "held-open frame should record the raw not_dashed deny");
+
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_DASHED";
+  const auto recovered = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(recovered.allow_left && recovered.left_deny_code == "ok",
+             "returning to dashed should keep left open");
+}
+
+void TestSearchSpaceClosesAfterConsecutiveSceneDenies() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_close_frames = 3;
+  SearchSpaceTask task(MakeInjector(config));
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "open left before consecutive denies");
+
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "first solid frame should still hold left open");
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "second solid frame should still hold left open");
+  const auto closed = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(!closed.allow_left && closed.left_deny_code == "not_dashed",
+             "third consecutive solid frame should close left");
+}
+
+void TestSearchSpaceLedgerClosesHeldSideImmediately() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_close_frames = 3;
+  SearchSpaceTask task(MakeInjector(config));
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "open left before ledger forbid");
+
+  RiskEvidence squeeze;
+  squeeze.source = RiskSource::CLASSIFIED;
+  squeeze.severity = RiskSeverity::WARNING;
+  squeeze.hazard_class = RiskHazardClass::SIDE_SQUEEZE;
+  squeeze.direction = RiskDirection::LEFT;
+  squeeze.allow_brake = true;
+  squeeze.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(squeeze);
+  const auto closed = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(!closed.allow_left && closed.left_deny_code == "ledger_forbid",
+             "ledger forbid should close a held-open side on the same frame");
+  ExpectTrue(closed.allow_right, "right should stay open when only left is forbidden");
 }
 
 void TestSearchSpaceUsesPlatoonAsPrimary() {
@@ -1190,7 +1444,20 @@ int main() {
   deepway::safety_guardian::TestSearchSpaceSideSqueezePrefersDodgeKeepsBrake();
   deepway::safety_guardian::TestSearchSpaceClosesWhenAllAxesSuppressed();
   deepway::safety_guardian::TestSearchSpaceSolidLaneDeniesThatSide();
+  deepway::safety_guardian::TestSearchSpaceAllowsSolidWhenConfigured();
+  deepway::safety_guardian::TestSearchSpaceAllowsLaneStartingAheadOfEgo();
+  deepway::safety_guardian::TestSearchSpaceStrictCoverageStartDeniesAheadLine();
+  deepway::safety_guardian::TestSearchSpaceShortLaneDeniesCoverage();
+  deepway::safety_guardian::TestSearchSpaceMissingNeighborDeniesThatSide();
+  deepway::safety_guardian::TestSearchSpaceDoubleDashedAllowsThatSide();
+  deepway::safety_guardian::TestSearchSpaceMixedMarkingAllowsDashedFace();
+  deepway::safety_guardian::TestSearchSpaceMixedMarkingDeniesSolidFace();
+  deepway::safety_guardian::TestSearchSpaceFarFreespaceNeighborDoesNotCount();
   deepway::safety_guardian::TestSearchSpaceFreespaceDeniesBlockedSide();
+  deepway::safety_guardian::TestSearchSpaceMarksMissingFreespaceUnavailable();
+  deepway::safety_guardian::TestSearchSpaceHoldsOpenThroughLaneFlicker();
+  deepway::safety_guardian::TestSearchSpaceClosesAfterConsecutiveSceneDenies();
+  deepway::safety_guardian::TestSearchSpaceLedgerClosesHeldSideImmediately();
   deepway::safety_guardian::TestSearchSpaceUsesPlatoonAsPrimary();
   deepway::safety_guardian::TestSearchSelectsMinimumBrakeAndStopsAlongPath();
   deepway::safety_guardian::TestSearchEmergencyBrakeWhenLateralClosed();

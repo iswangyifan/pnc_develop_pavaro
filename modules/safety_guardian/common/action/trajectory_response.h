@@ -64,6 +64,9 @@ struct TrajectorySearchSpace {
   double horizon_sec = 0.0;
   double required_clearance_m = 0.0;
   double search_time_budget_ms = 40.0;
+  std::string left_deny_code;
+  std::string right_deny_code;
+  std::string freespace_status;
   std::string reason;
 };
 

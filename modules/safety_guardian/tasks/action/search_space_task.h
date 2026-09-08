@@ -5,6 +5,8 @@
 #ifndef SAFETY_GUARDIAN_TASKS_ACTION_SEARCH_SPACE_TASK_H_
 #define SAFETY_GUARDIAN_TASKS_ACTION_SEARCH_SPACE_TASK_H_
 
+#include <cstddef>
+
 #include "tasks/task.h"
 
 namespace deepway {
@@ -16,6 +18,20 @@ class SearchSpaceTask : public Task {
   bool Init() override;
   void Reset() override;
   bool Execute(Frame* frame, GuardianOutput* output) override;
+
+ private:
+  struct SideHold {
+    bool latched_open = false;
+    std::size_t consecutive_ok = 0;
+    std::size_t consecutive_deny = 0;
+  };
+
+  void ResetHolds();
+  void UpdateHold(bool raw_ok, std::size_t open_frames,
+                  std::size_t close_frames, SideHold* hold);
+
+  SideHold left_hold_;
+  SideHold right_hold_;
 };
 
 }  // namespace safety_guardian
