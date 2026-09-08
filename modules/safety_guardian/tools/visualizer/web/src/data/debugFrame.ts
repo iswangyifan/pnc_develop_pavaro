@@ -191,6 +191,8 @@ export interface LaneLineDebug {
   type: string;
   source: string;
   points: Point2D[];
+  /** Parallel to points for road boundaries (curb/barrier/natural/...). */
+  boundary_types?: string[];
 }
 
 export interface PlatoonObjectDebug {
@@ -734,6 +736,19 @@ export interface EgoRegionMapLayerVisibility {
   regions: Record<string, boolean>;
 }
 
+/** Master on by default; occupancy boxes nest under the trajectory toggle. */
+export interface EgoPredictedTrajectoryLayerVisibility {
+  enabled: boolean;
+  occupancyBox: boolean;
+}
+
+export function createDefaultEgoPredictedTrajectoryLayers(): EgoPredictedTrajectoryLayerVisibility {
+  return {
+    enabled: true,
+    occupancyBox: true,
+  };
+}
+
 /** Master off by default; tractor/trailer can be toggled after enabling. */
 export interface CoarseEnvelopeLayerVisibility {
   enabled: boolean;
@@ -795,11 +810,11 @@ export interface SafetyGuardianDebugFrame {
 
 export interface LayerVisibility {
   lane: boolean;
+  refLines: boolean;
   lateralEscape: boolean;
   platoon: boolean;
   planning: boolean;
-  egoPredictedTrajectory: boolean;
-  egoPredictedTrajectorySamples: boolean;
+  egoPredictedTrajectory: EgoPredictedTrajectoryLayerVisibility;
   egoHistoryPath: boolean;
   leadHistoryPath: boolean;
   prediction: boolean;

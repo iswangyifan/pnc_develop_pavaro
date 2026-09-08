@@ -45,6 +45,7 @@ import { DebugCopyRange, RiskChart } from "./charts/RiskChart";
 import { CustomPlotPanel } from "./charts/CustomPlotPanel";
 import {
   createDefaultCoarseEnvelopeLayers,
+  createDefaultEgoPredictedTrajectoryLayers,
   effectiveRiskSeverity,
   LateralEscapeSideDebug,
   LayerVisibility,
@@ -70,11 +71,11 @@ import {
 
 const defaultLayers: LayerVisibility = {
   lane: true,
+  refLines: true,
   lateralEscape: true,
   platoon: true,
   planning: true,
-  egoPredictedTrajectory: true,
-  egoPredictedTrajectorySamples: false,
+  egoPredictedTrajectory: createDefaultEgoPredictedTrajectoryLayers(),
   egoHistoryPath: true,
   leadHistoryPath: true,
   prediction: true,
@@ -91,10 +92,14 @@ const defaultLayers: LayerVisibility = {
   coarseEnvelope: createDefaultCoarseEnvelopeLayers(),
 };
 
-type FlatLayerKey = Exclude<keyof LayerVisibility, "egoRegionMap" | "coarseEnvelope">;
+type FlatLayerKey = Exclude<
+  keyof LayerVisibility,
+  "egoRegionMap" | "coarseEnvelope" | "egoPredictedTrajectory"
+>;
 
 const rawTopicLayers: Array<FlatLayerKey> = [
   "lane",
+  "refLines",
   "platoon",
   "planning",
   "prediction",
@@ -106,8 +111,6 @@ const derivedLayers: Array<FlatLayerKey> = [
   "evidence",
   "occStatic",
   "occDynamic",
-  "egoPredictedTrajectory",
-  "egoPredictedTrajectorySamples",
   "egoHistoryPath",
   "leadHistoryPath",
   "lateralEscape",
@@ -118,11 +121,10 @@ const viewLayers: Array<FlatLayerKey> = ["grid"];
 
 const layerLabels: Record<FlatLayerKey, string> = {
   lane: "/perception/em/lanes",
+  refLines: "/pnc/ref_lines",
   lateralEscape: "trajectory search + tracking",
   platoon: "/perception/em/predictionleadervehicle",
   planning: "/pnc/planning",
-  egoPredictedTrajectory: "ego predicted trajectory",
-  egoPredictedTrajectorySamples: "ego predicted trajectory samples",
   egoHistoryPath: "ego history path",
   leadHistoryPath: "lead history path",
   prediction: "/perception/em/prediction",
@@ -999,6 +1001,26 @@ export function App(): JSX.Element {
     }));
   };
 
+  const updateEgoPredictedTrajectoryEnabled = (value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      egoPredictedTrajectory: {
+        ...previous.egoPredictedTrajectory,
+        enabled: value,
+      },
+    }));
+  };
+
+  const updateEgoPredictedTrajectoryOccupancyBox = (value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      egoPredictedTrajectory: {
+        ...previous.egoPredictedTrajectory,
+        occupancyBox: value,
+      },
+    }));
+  };
+
   const updateEgoRegionMapEnabled = (value: boolean) => {
     setLayers((previous) => ({
       ...previous,
@@ -1495,6 +1517,34 @@ export function App(): JSX.Element {
                 <span>{renderLayerLabel(layerLabels[key])}</span>
               </label>
             ))}
+            <label
+              className="layer-toggle"
+              title="ego_predicted_trajectory (egoPredictedTrajectory)"
+            >
+              <input
+                checked={layers.egoPredictedTrajectory.enabled}
+                onChange={(event) =>
+                  updateEgoPredictedTrajectoryEnabled(event.target.checked)
+                }
+                type="checkbox"
+              />
+              <span>{renderLayerLabel("ego predicted trajectory")}</span>
+            </label>
+            {layers.egoPredictedTrajectory.enabled ? (
+              <label
+                className="layer-toggle layer-toggle-nested"
+                title="ego_predicted_trajectory.trajectory_samples occupancy boxes"
+              >
+                <input
+                  checked={layers.egoPredictedTrajectory.occupancyBox}
+                  onChange={(event) =>
+                    updateEgoPredictedTrajectoryOccupancyBox(event.target.checked)
+                  }
+                  type="checkbox"
+                />
+                <span>{renderLayerLabel("occupancy box")}</span>
+              </label>
+            ) : null}
             <label
               className="layer-toggle"
               title="world_model.ego_region_map (egoRegionMap)"

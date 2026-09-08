@@ -23,6 +23,7 @@ import {
   EgoPredictedTrajectorySampleDebug,
   effectiveRiskSeverity,
   effectiveRiskSource,
+  LaneLineDebug,
   LateralEscapeSideDebug,
   LayerVisibility,
   Point2D,
@@ -82,6 +83,7 @@ export interface PixiWorldViewHandle {
 interface PixiLayers {
   grid: Graphics;
   lane: Graphics;
+  refLines: Graphics;
   lateralEscape: Graphics;
   platoon: Graphics;
   freespace: Graphics;
@@ -1177,7 +1179,7 @@ function laneLineStyle(type: string): {
     case "LANE_MARK_INVALID":
       return { color: 0x111827, width: 1, alpha: 0.45, dashed: true };
     case "LANE_CENTER":
-      return { color: 0x111827, width: 1, alpha: 0.65, dashed: true };
+      return { color: 0xdc2626, width: 1.2, alpha: 0.9 };
     case "REFERENCE_LINE_LANE":
       return { color: 0x2563eb, width: 2.2, alpha: 0.72 };
     case "REFERENCE_LINE_LEAD_VEHICLE":
@@ -1200,6 +1202,48 @@ function laneLineStyle(type: string): {
         return { color: 0x111827, width: 1.2, alpha: 0.86 };
       }
       return { color: 0x94a3b8, width: 1.5, alpha: 0.65 };
+  }
+}
+
+function isPncRefLaneLine(laneLine: LaneLineDebug): boolean {
+  const source = String(laneLine.source ?? "");
+  if (source.startsWith("pnc_ref_lines")) {
+    return true;
+  }
+  return String(laneLine.type ?? "").startsWith("REFERENCE_LINE_");
+}
+
+function drawLaneLineGraphic(
+  graphics: Graphics,
+  laneLine: LaneLineDebug,
+  transform: ViewTransform,
+): void {
+  const style = laneLineStyle(laneLine.type);
+  const isRoadBoundary =
+    laneLine.type.includes("ROAD_BOUNDARY") ||
+    (laneLine.boundary_types?.length ?? 0) > 0;
+  if (isRoadBoundary) {
+    drawRoadBoundaryLaneLine(graphics, laneLine, transform, style);
+    return;
+  }
+  if (style.dashed) {
+    drawDashedPolyline(
+      graphics,
+      laneLine.points,
+      transform,
+      style.color,
+      style.width,
+      style.alpha,
+    );
+  } else {
+    drawPolyline(
+      graphics,
+      laneLine.points,
+      transform,
+      style.color,
+      style.width,
+      style.alpha,
+    );
   }
 }
 
@@ -1283,25 +1327,151 @@ function closestPolylinePoint(
   points: Point2D[],
   transform: ViewTransform,
   screenPoint: NumericPoint2D,
-): { distance: number; closest: NumericPoint2D } | null {
-  const drawablePoints = validPoints(points);
-  if (drawablePoints.length < 2) {
+): { distance: number; closest: NumericPoint2D; segmentIndex: number } | null {
+  if (points.length < 2) {
     return null;
   }
-  let best: { distance: number; closest: NumericPoint2D } | null = null;
-  for (let index = 1; index < drawablePoints.length; ++index) {
-    const startScreen = toScreen(drawablePoints[index - 1], transform);
-    const endScreen = toScreen(drawablePoints[index], transform);
+  let best: {
+    distance: number;
+    closest: NumericPoint2D;
+    segmentIndex: number;
+  } | null = null;
+  for (let index = 1; index < points.length; ++index) {
+    const start = points[index - 1];
+    const end = points[index];
+    if (!isFinitePoint(start) || !isFinitePoint(end)) {
+      continue;
+    }
+    const startScreen = toScreen(start, transform);
+    const endScreen = toScreen(end, transform);
     const candidate = pointToSegmentDistance(
       screenPoint,
       { x: finiteOr(startScreen.x, 0), y: finiteOr(startScreen.y, 0) },
       { x: finiteOr(endScreen.x, 0), y: finiteOr(endScreen.y, 0) },
     );
     if (best == null || candidate.distance < best.distance) {
-      best = candidate;
+      best = {
+        distance: candidate.distance,
+        closest: candidate.closest,
+        segmentIndex: index - 1,
+      };
     }
   }
   return best;
+}
+
+function roadBoundaryTypeLabel(type: string | null | undefined): string {
+  switch (String(type ?? "").toLowerCase()) {
+    case "none":
+      return "无道路边界 (none)";
+    case "curb":
+      return "路缘石 (curb)";
+    case "barrier":
+      return "护栏 (barrier)";
+    case "natural":
+      return "自然边界 (natural)";
+    case "virtual":
+      return "虚拟边界 (virtual)";
+    case "ditch":
+      return "沟渠 (ditch)";
+    case "unknown":
+      return "未知 (unknown)";
+    default:
+      return type == null || String(type).trim() === ""
+        ? "-"
+        : String(type);
+  }
+}
+
+function isSoftRoadBoundaryType(type: string | null | undefined): boolean {
+  const normalized = String(type ?? "").toLowerCase();
+  return normalized === "none" || normalized === "virtual";
+}
+
+/** NONE / VIRTUAL → gray; curb / barrier / natural / ditch → red. */
+function roadBoundarySegmentColor(type: string | null | undefined): number {
+  return isSoftRoadBoundaryType(type) ? 0x94a3b8 : 0xdc2626;
+}
+
+function drawRoadBoundaryLaneLine(
+  graphics: Graphics,
+  laneLine: LaneLineDebug,
+  transform: ViewTransform,
+  baseStyle: { color: number; width: number; alpha: number },
+): void {
+  const points = laneLine.points ?? [];
+  const types = laneLine.boundary_types ?? [];
+  if (points.length < 2) {
+    return;
+  }
+  if (types.length === 0) {
+    drawPolyline(
+      graphics,
+      points,
+      transform,
+      baseStyle.color,
+      baseStyle.width,
+      baseStyle.alpha,
+    );
+    return;
+  }
+
+  let runStart = 0;
+  let runColor = roadBoundarySegmentColor(types[0]);
+  const flush = (runEnd: number) => {
+    if (runEnd - runStart < 1) {
+      return;
+    }
+    drawPolyline(
+      graphics,
+      points.slice(runStart, runEnd + 1),
+      transform,
+      runColor,
+      baseStyle.width,
+      baseStyle.alpha,
+    );
+  };
+  for (let index = 1; index < points.length; ++index) {
+    const segmentColor = roadBoundarySegmentColor(
+      types[Math.min(index - 1, types.length - 1)],
+    );
+    if (segmentColor !== runColor) {
+      flush(index - 1);
+      runStart = index - 1;
+      runColor = segmentColor;
+    }
+  }
+  flush(points.length - 1);
+}
+
+function roadBoundaryTypeAtSegment(
+  laneLine: LaneLineDebug,
+  segmentIndex: number,
+  closestScreen: NumericPoint2D,
+  transform: ViewTransform,
+): string | null {
+  const types = laneLine.boundary_types ?? [];
+  if (types.length === 0) {
+    return null;
+  }
+  const points = laneLine.points ?? [];
+  const start = points[segmentIndex];
+  const end = points[segmentIndex + 1];
+  if (start == null || end == null) {
+    return types[Math.min(segmentIndex, types.length - 1)] ?? null;
+  }
+  const startScreen = toScreen(start, transform);
+  const endScreen = toScreen(end, transform);
+  const distStart = distance2D(closestScreen, {
+    x: finiteOr(startScreen.x, 0),
+    y: finiteOr(startScreen.y, 0),
+  });
+  const distEnd = distance2D(closestScreen, {
+    x: finiteOr(endScreen.x, 0),
+    y: finiteOr(endScreen.y, 0),
+  });
+  const index = distStart <= distEnd ? segmentIndex : segmentIndex + 1;
+  return types[Math.min(index, types.length - 1)] ?? null;
 }
 
 function closestScatterPoint(
@@ -2390,6 +2560,73 @@ function reshapePolylineToLength(
 
 const PREDICTION_SHAPE_HORIZON_SEC = 8.0;
 
+/** Sample polyline at ~spacingMeters (densify CV 2-point paths; thin dense predictions). */
+function densifyPolyline(
+  points: Point2D[],
+  spacingMeters = 0.8,
+): Point2D[] {
+  const valid = validPoints(points);
+  if (valid.length === 0) {
+    return [];
+  }
+  if (valid.length === 1 || spacingMeters <= 1.0e-3) {
+    return valid.map((point) => ({ x: Number(point.x), y: Number(point.y) }));
+  }
+
+  const out: Point2D[] = [
+    { x: Number(valid[0].x), y: Number(valid[0].y) },
+  ];
+  let distSinceLast = 0.0;
+  for (let index = 1; index < valid.length; ++index) {
+    const previous = valid[index - 1];
+    const current = valid[index];
+    const px = Number(previous.x);
+    const py = Number(previous.y);
+    const cx = Number(current.x);
+    const cy = Number(current.y);
+    const segmentLength = Math.hypot(cx - px, cy - py);
+    if (segmentLength <= 1.0e-6) {
+      continue;
+    }
+    let pos = 0.0;
+    while (distSinceLast + (segmentLength - pos) >= spacingMeters - 1.0e-9) {
+      const need = spacingMeters - distSinceLast;
+      pos += need;
+      const ratio = pos / segmentLength;
+      out.push({
+        x: px + (cx - px) * ratio,
+        y: py + (cy - py) * ratio,
+      });
+      distSinceLast = 0.0;
+    }
+    distSinceLast += segmentLength - pos;
+  }
+  const last = valid[valid.length - 1];
+  const tail = out[out.length - 1];
+  if (
+    Math.hypot(Number(last.x) - Number(tail.x), Number(last.y) - Number(tail.y)) >
+    1.0e-3
+  ) {
+    out.push({ x: Number(last.x), y: Number(last.y) });
+  }
+  return out;
+}
+
+function drawTrajectoryDots(
+  graphics: Graphics,
+  points: Point2D[],
+  transform: ViewTransform,
+  color: number,
+  radius = 2.2,
+  alpha = 0.9,
+): void {
+  densifyPolyline(points).forEach((point) => {
+    const screen = toScreen(point, transform);
+    graphics.circle(finiteOr(screen.x, 0), finiteOr(screen.y, 0), radius);
+    graphics.fill({ color, alpha });
+  });
+}
+
 function drawConstantVelocityMotion(
   graphics: Graphics,
   origin: Point2D,
@@ -2400,7 +2637,7 @@ function drawConstantVelocityMotion(
 ): void {
   const segment = constantVelocitySegment(origin, vx, vy, tHorizonSec);
   if (segment.length >= 2) {
-    drawPolyline(graphics, segment, transform, 0x22c55e, 2.0, 0.9);
+    drawTrajectoryDots(graphics, segment, transform, 0x22c55e, 2.2, 0.9);
   }
   drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
 }
@@ -2454,7 +2691,7 @@ function drawObstacleMotionOverlay(
     tHorizonSec,
   );
   if (greenTrajectory.length >= 2) {
-    drawPolyline(graphics, greenTrajectory, transform, 0x22c55e, 2.0, 0.9);
+    drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
   }
   drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
 }
@@ -2737,15 +2974,13 @@ function drawPlatoonObjects(
 
     const predictionTrajectory = bestPlatoonObjectPredictionTrajectory(object);
     if (predictionTrajectory.length >= 2) {
-      drawDashedPolyline(
+      drawTrajectoryDots(
         graphics,
         predictionTrajectory,
         transform,
         objectStyle.stroke,
-        2,
-        0.58,
-        12,
-        8,
+        2.2,
+        0.7,
       );
     }
 
@@ -3386,6 +3621,7 @@ function drawFrame(
 ): void {
   clearLayer(layers.grid);
   clearLayer(layers.lane);
+  clearLayer(layers.refLines);
   clearLayer(layers.lateralEscape);
   clearLayer(layers.platoon);
   clearLayer(layers.freespace);
@@ -3421,28 +3657,20 @@ function drawFrame(
   }
   const futureSnapshotMode = !isPlaying && predictionTimeSec > 0.0;
 
-  if (visibility.lane) {
+  if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
-      const style = laneLineStyle(laneLine.type);
-      if (style.dashed) {
-        drawDashedPolyline(
-          layers.lane,
-          laneLine.points,
-          transform,
-          style.color,
-          style.width,
-          style.alpha,
-        );
-      } else {
-        drawPolyline(
-          layers.lane,
-          laneLine.points,
-          transform,
-          style.color,
-          style.width,
-          style.alpha,
-        );
+      const isRefLine = isPncRefLaneLine(laneLine);
+      if (isRefLine && !visibility.refLines) {
+        return;
       }
+      if (!isRefLine && !visibility.lane) {
+        return;
+      }
+      drawLaneLineGraphic(
+        isRefLine ? layers.refLines : layers.lane,
+        laneLine,
+        transform,
+      );
     });
   }
 
@@ -3560,7 +3788,7 @@ function drawFrame(
     });
   }
 
-  if (visibility.egoPredictedTrajectory) {
+  if (visibility.egoPredictedTrajectory.enabled) {
     const predictedPoints = egoPredictionTrajectory(frame);
     if (predictedPoints.length >= 2) {
       drawPolyline(
@@ -3570,54 +3798,55 @@ function drawFrame(
           y: finiteOr(point.y, 0),
         })),
         transform,
-        0xf97316,
-        3.2,
-        0.95,
+        0x22c55e,
+        14,
+        0.28,
       );
     }
-  }
 
-  if (visibility.egoPredictedTrajectorySamples) {
-    const trajectorySamples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
-    const horizonSec = finiteOr(
-      frame.ego_predicted_trajectory?.horizon_sec,
-      trajectorySamples[trajectorySamples.length - 1]?.relative_time ?? 0,
-    );
-    const trajectoryStride =
-      isPlaying && trajectorySamples.length > 60
-        ? Math.ceil(trajectorySamples.length / 60)
-        : 1;
-    trajectorySamples.forEach((sample, index) => {
-      if (index % trajectoryStride !== 0) {
-        return;
-      }
-      const timeSec = finiteOr(sample.relative_time, 0);
-      const fade =
-        horizonSec > 0 ? 1 - Math.min(1, timeSec / horizonSec) * 0.55 : 0.45;
-      const tractorAlpha = 0.08 + fade * 0.12;
-      if ((sample.tractor_polygon?.length ?? 0) >= 3) {
-        drawPolygon(
-          layers.egoPredictedTrajectorySamples,
-          sample.tractor_polygon ?? [],
-          transform,
-          0x38bdf8,
-          0x38bdf8,
-          tractorAlpha,
-          1.2,
-        );
-      }
-      if (sample.trailer_valid && (sample.trailer_polygon?.length ?? 0) >= 3) {
-        drawPolygon(
-          layers.egoPredictedTrajectorySamples,
-          sample.trailer_polygon ?? [],
-          transform,
-          0xa78bfa,
-          0xa78bfa,
-          tractorAlpha * 0.9,
-          1.0,
-        );
-      }
-    });
+    if (visibility.egoPredictedTrajectory.occupancyBox) {
+      const trajectorySamples =
+        frame.ego_predicted_trajectory?.trajectory_samples ?? [];
+      const horizonSec = finiteOr(
+        frame.ego_predicted_trajectory?.horizon_sec,
+        trajectorySamples[trajectorySamples.length - 1]?.relative_time ?? 0,
+      );
+      const trajectoryStride =
+        isPlaying && trajectorySamples.length > 60
+          ? Math.ceil(trajectorySamples.length / 60)
+          : 1;
+      trajectorySamples.forEach((sample, index) => {
+        if (index % trajectoryStride !== 0) {
+          return;
+        }
+        const timeSec = finiteOr(sample.relative_time, 0);
+        const fade =
+          horizonSec > 0 ? 1 - Math.min(1, timeSec / horizonSec) * 0.55 : 0.45;
+        const tractorAlpha = 0.08 + fade * 0.12;
+        if ((sample.tractor_polygon?.length ?? 0) >= 3) {
+          drawPolygon(
+            layers.egoPredictedTrajectorySamples,
+            sample.tractor_polygon ?? [],
+            transform,
+            0x38bdf8,
+            0x38bdf8,
+            tractorAlpha,
+            1.2,
+          );
+        }
+        if (sample.trailer_valid && (sample.trailer_polygon?.length ?? 0) >= 3) {
+          drawPolygon(
+            layers.egoPredictedTrajectorySamples,
+            sample.trailer_polygon ?? [],
+            transform,
+            0xa78bfa,
+            0xa78bfa,
+            tractorAlpha * 0.9,
+            1.0,
+          );
+        }
+      });
+    }
   }
 
   if (visibility.coarseEnvelope.enabled) {
@@ -4255,25 +4484,49 @@ function inspectFrameAt(
     });
   }
 
-  if (visibility.lane) {
+  if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
+      const isRefLine = isPncRefLaneLine(laneLine);
+      if (isRefLine && !visibility.refLines) {
+        return;
+      }
+      if (!isRefLine && !visibility.lane) {
+        return;
+      }
       const closest = closestPolylinePoint(laneLine.points, transform, pointer);
       if (closest == null) {
         return;
       }
       const style = laneLineStyle(laneLine.type);
+      const boundaryType = roadBoundaryTypeAtSegment(
+        laneLine,
+        closest.segmentIndex,
+        closest.closest,
+        transform,
+      );
+      const fields = [
+        { label: "id", value: formatValue(laneLine.id) },
+        { label: "type", value: formatValue(laneLine.type) },
+        { label: "source", value: formatValue(laneLine.source) },
+        { label: "points", value: String(laneLine.points.length) },
+      ];
+      if (boundaryType != null) {
+        fields.splice(2, 0, {
+          label: "boundary",
+          value: roadBoundaryTypeLabel(boundaryType),
+        });
+      }
+      const swatchColor =
+        boundaryType != null
+          ? colorNumberToCss(roadBoundarySegmentColor(boundaryType))
+          : colorNumberToCss(style.color);
       consider(closest.distance, 10, 12, {
-        kind: "Lane Line",
+        kind: isRefLine ? "Reference Line" : "Lane Line",
         title: laneLine.id || laneLine.type,
-        color: colorNumberToCss(style.color),
+        color: swatchColor,
         screenX: closest.closest.x,
         screenY: closest.closest.y,
-        fields: [
-          { label: "id", value: formatValue(laneLine.id) },
-          { label: "type", value: formatValue(laneLine.type) },
-          { label: "source", value: formatValue(laneLine.source) },
-          { label: "points", value: String(laneLine.points.length) },
-        ],
+        fields,
       });
     });
   }
@@ -4379,7 +4632,7 @@ function inspectFrameAt(
     }
   }
 
-  if (visibility.egoPredictedTrajectory) {
+  if (visibility.egoPredictedTrajectory.enabled) {
     const predictedPoints = egoPredictionTrajectory(frame).map((point) => ({
       x: point.x ?? 0,
       y: point.y ?? 0,
@@ -4396,7 +4649,7 @@ function inspectFrameAt(
       consider(closest.distance, 13, 11, {
         kind: "Ego Predicted Path",
         title: "ego predicted trajectory",
-        color: "#f97316",
+        color: "#22c55e",
         screenX: closest.closest.x,
         screenY: closest.closest.y,
         fields: [
@@ -4724,6 +4977,18 @@ function PixiWorldView(
         style: "thick-line",
       });
     }
+    if (layers.refLines) {
+      items.push({
+        color: "#2563eb",
+        label: "车道参考线",
+        style: "line",
+      });
+      items.push({
+        color: "#a855f7",
+        label: "前车参考线",
+        style: "thin-line",
+      });
+    }
     if (layers.planning) {
       items.push({ color: "#1f6feb", label: "规划轨迹", style: "line" });
       items.push({
@@ -4732,12 +4997,19 @@ function PixiWorldView(
         style: "thin-line",
       });
     }
-    if (layers.egoPredictedTrajectory) {
+    if (layers.egoPredictedTrajectory.enabled) {
       items.push({
-        color: "#f97316",
+        color: "#22c55e",
         label: "自车预测轨迹",
-        style: "line",
+        style: "thick-line",
       });
+      if (layers.egoPredictedTrajectory.occupancyBox) {
+        items.push({
+          color: "#38bdf8",
+          label: "预测占位框",
+          style: "thin-line",
+        });
+      }
     }
     if (layers.egoHistoryPath) {
       items.push({
@@ -4973,6 +5245,7 @@ function PixiWorldView(
         const nextLayers: PixiLayers = {
           grid: new Graphics(),
           lane: new Graphics(),
+          refLines: new Graphics(),
           lateralEscape: new Graphics(),
           platoon: new Graphics(),
           freespace: new Graphics(),
@@ -5000,6 +5273,7 @@ function PixiWorldView(
         app.stage.addChild(
           nextLayers.grid,
           nextLayers.lane,
+          nextLayers.refLines,
           nextLayers.freespace,
           nextLayers.planning,
           nextLayers.egoHistoryPath,

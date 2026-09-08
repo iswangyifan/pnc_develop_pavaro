@@ -374,7 +374,8 @@ std::vector<DebugPoint2D> ToDebugPoints(
 void AppendLaneLine(const std::string& id, const std::string& type,
                     const std::string& source,
                     const std::vector<DebugPoint2D>& points,
-                    SafetyGuardianDebugFrame* debug_frame) {
+                    SafetyGuardianDebugFrame* debug_frame,
+                    const std::vector<std::string>& boundary_types = {}) {
   if (debug_frame == nullptr || points.size() < 2) {
     return;
   }
@@ -383,6 +384,9 @@ void AppendLaneLine(const std::string& id, const std::string& type,
   lane_line.type = type;
   lane_line.source = source;
   lane_line.points = points;
+  if (!boundary_types.empty()) {
+    lane_line.boundary_types = boundary_types;
+  }
   debug_frame->lane_lines.emplace_back(lane_line);
 }
 
@@ -456,6 +460,52 @@ std::vector<DebugPoint2D> ToDebugProtoPoints(const PointRange& points) {
   return debug_points;
 }
 
+std::string RoadBoundaryPointTypeToString(int type) {
+  switch (type) {
+    case 0:
+      return "none";
+    case 1:
+      return "curb";
+    case 2:
+      return "barrier";
+    case 3:
+      return "natural";
+    case 4:
+      return "virtual";
+    case 5:
+      return "ditch";
+    default:
+      return "unknown";
+  }
+}
+
+template <typename PointRange, typename TypeRange>
+void AppendRoadBoundaryLaneLine(const std::string& id, const std::string& type,
+                                const PointRange& points,
+                                const TypeRange& types,
+                                SafetyGuardianDebugFrame* debug_frame) {
+  if (debug_frame == nullptr) {
+    return;
+  }
+  std::vector<DebugPoint2D> debug_points;
+  std::vector<std::string> boundary_types;
+  debug_points.reserve(points.size());
+  boundary_types.reserve(points.size());
+  const int type_count = static_cast<int>(types.size());
+  int index = 0;
+  for (const auto& point : points) {
+    if (geometry::IsFinite(point.x()) && geometry::IsFinite(point.y())) {
+      debug_points.push_back({point.x(), point.y()});
+      const int type_value =
+          index < type_count ? static_cast<int>(types.Get(index)) : 0;
+      boundary_types.push_back(RoadBoundaryPointTypeToString(type_value));
+    }
+    ++index;
+  }
+  AppendLaneLine(id, type, "perception_em_lanes.road_boundary", debug_points,
+                 debug_frame, boundary_types);
+}
+
 std::vector<DebugPoint2D> SampleCubicCurve(const pnc::CubicCurve& curve) {
   std::vector<DebugPoint2D> points;
   if (!geometry::IsFinite(curve.start()) ||
@@ -506,14 +556,13 @@ void AppendEmLaneLines(const pnc::EmLanes& em_lanes,
                      SampleCubicCurve(lane_info.curve_center()), debug_frame);
     }
   }
-  AppendLaneLine("left_road_boundary", "LEFT_ROAD_BOUNDARY",
-                 "perception_em_lanes.road_boundary",
-                 ToDebugProtoPoints(em_lanes.left_road_boudary()),
-                 debug_frame);
-  AppendLaneLine("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
-                 "perception_em_lanes.road_boundary",
-                 ToDebugProtoPoints(em_lanes.right_road_boudary()),
-                 debug_frame);
+  AppendRoadBoundaryLaneLine("left_road_boundary", "LEFT_ROAD_BOUNDARY",
+                             em_lanes.left_road_boudary(),
+                             em_lanes.left_road_boundary_types(), debug_frame);
+  AppendRoadBoundaryLaneLine("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
+                             em_lanes.right_road_boudary(),
+                             em_lanes.right_road_boundary_types(),
+                             debug_frame);
 }
 
 void AppendLaneLines(const InputSnapshot& input,

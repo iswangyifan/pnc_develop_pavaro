@@ -152,17 +152,23 @@ void EmLanesConversion(
   proto_ptr->mutable_em_pose()->set_theta(msg_ptr->localize_state().theta());
 
   proto_ptr->clear_left_road_boudary();
+  proto_ptr->clear_left_road_boundary_types();
   for (const auto& pt : msg_ptr->left_road_boudary()) {
     auto *pp = proto_ptr->add_left_road_boudary();
     pp->set_x(pt.x());
     pp->set_y(pt.y());
+    proto_ptr->add_left_road_boundary_types(
+        static_cast<RoadBoundaryPointType>(pt.road_boundary_type()));
   }
 
   proto_ptr->clear_right_road_boudary();
+  proto_ptr->clear_right_road_boundary_types();
   for (const auto& pt : msg_ptr->right_road_boudary()) {
     auto *pp = proto_ptr->add_right_road_boudary();
     pp->set_x(pt.x());
     pp->set_y(pt.y());
+    proto_ptr->add_right_road_boundary_types(
+        static_cast<RoadBoundaryPointType>(pt.road_boundary_type()));
   }
 }
 
