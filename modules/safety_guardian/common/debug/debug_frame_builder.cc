@@ -700,18 +700,23 @@ void AppendPlatoonObjects(const InputSnapshot& input,
     return;
   }
   const auto& planning = input.planning_snapshot;
-  if (planning.follow_vehicle_id.empty() || planning.follow_vehicle_id == "-1") {
-    return;
-  }
+  const bool has_follow_id =
+      !planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1";
 
   if (input.lead_vehicles.received) {
     const pnc::LeadVehicle* matched_lead = nullptr;
-    for (const auto& vehicle : input.lead_vehicles_snapshot.lead_vehicles()) {
-      if (IntToString(vehicle.id()) == planning.follow_vehicle_id) {
-        matched_lead = &vehicle;
-        break;
+    if (has_follow_id) {
+      for (const auto& vehicle : input.lead_vehicles_snapshot.lead_vehicles()) {
+        if (IntToString(vehicle.id()) == planning.follow_vehicle_id) {
+          matched_lead = &vehicle;
+          break;
+        }
       }
     }
+    // Even when planning.follow_vehicle_id is "-1"/empty (common in some
+    // platoon follow stages), still show the only perceived lead vehicle so
+    // the visualizer can draw it.
     if (matched_lead == nullptr &&
         input.lead_vehicles_snapshot.lead_vehicles_size() == 1) {
       matched_lead = &input.lead_vehicles_snapshot.lead_vehicles(0);
@@ -721,6 +726,10 @@ void AppendPlatoonObjects(const InputSnapshot& input,
           BuildPlatoonObjectFromLeadVehicle(*matched_lead, "TARGET_LEAD"));
       return;
     }
+  }
+
+  if (!has_follow_id) {
+    return;
   }
 
   uint32_t target_id = 0;
@@ -1712,6 +1721,12 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.ego.y = ego_state.loc_y;
   frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
+  frame.ego.acceleration_mps2 =
+      ego_model.HasState() ? ego_state.acceleration_mps2 : Nan();
+  frame.ego.lateral_acceleration_mps2 =
+      ego_model.HasState() ? ego_state.lateral_acceleration_mps2 : Nan();
+  frame.ego.yaw_rate_radps =
+      ego_model.HasState() ? ego_state.yaw_rate : Nan();
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;
   if (localization.has_global_state()) {

@@ -1591,6 +1591,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.heading, &stream);
   stream << ",\"speed_mps\":";
   WriteNumber(frame.ego.speed_mps, &stream);
+  stream << ",\"acceleration_mps2\":";
+  WriteNumber(frame.ego.acceleration_mps2, &stream);
+  stream << ",\"lateral_acceleration_mps2\":";
+  WriteNumber(frame.ego.lateral_acceleration_mps2, &stream);
+  stream << ",\"yaw_rate_radps\":";
+  WriteNumber(frame.ego.yaw_rate_radps, &stream);
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;

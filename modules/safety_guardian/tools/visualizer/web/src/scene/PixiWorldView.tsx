@@ -4,6 +4,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -47,6 +48,8 @@ import {
 import {
   egoLocalToWorld as egoLocalToWorldCoordinates,
   worldToEgoLocal as worldToEgoLocalCoordinates,
+  historyPointsToEgoView,
+  resolveEgoWorldPoseFromDebugFrame,
 } from "./egoViewTransform";
 import {
   EgoViewState,
@@ -55,6 +58,7 @@ import {
   zoomEgoView,
 } from "./egoViewState";
 import { classifiedOccPolygons, classifiedOccEntries } from "../data/displayFrame";
+import { VehicleStatePanel } from "../analysis/VehicleStatePanel";
 
 interface Props {
   frame: SafetyGuardianDebugFrame | null;
@@ -67,6 +71,8 @@ interface Props {
   predictionTimeResetToken?: number;
   /** World-frame ego path overlay for takeover analysis (post-takeover horizon). */
   takeoverPathOverlay?: Array<{ x: number; y: number }> | null;
+  /** Ego-local kinematic prediction from current speed / accel / lat accel. */
+  kinematicPredictOverlay?: Array<{ x: number; y: number }> | null;
 }
 
 export interface PixiWorldViewHandle {
@@ -97,6 +103,7 @@ interface PixiLayers {
   ego: Graphics;
   measure: Graphics;
   takeoverPath: Graphics;
+  kinematicPredict: Graphics;
   labels: Container;
 }
 
@@ -151,10 +158,17 @@ interface InspectionTarget {
   selection?: DebugSelectionTarget;
 }
 
+interface MeasurementSegment {
+  start: NumericPoint2D;
+  end: NumericPoint2D;
+}
+
 interface MeasurementState {
   enabled: boolean;
+  /** Completed measure segments (kept until clear). */
+  segments: MeasurementSegment[];
+  /** In-progress segment start; null when idle between segments. */
   start: NumericPoint2D | null;
-  end: NumericPoint2D | null;
   preview: NumericPoint2D | null;
 }
 
@@ -1155,7 +1169,7 @@ function laneLineStyle(type: string): {
     case "LANE_MARK_GUARDRAIL":
     case "LEFT_ROAD_BOUNDARY":
     case "RIGHT_ROAD_BOUNDARY":
-      return { color: 0x000000, width: 3.2, alpha: 0.92 };
+      return { color: 0xdc2626, width: 5.5, alpha: 0.95 };
     case "LANE_MARK_UNKNOWN":
       return { color: 0x111827, width: 1.1, alpha: 0.68 };
     case "LANE_MARK_BOTTS_DOTS":
@@ -1177,7 +1191,7 @@ function laneLineStyle(type: string): {
         type.includes("CURB") ||
         type.includes("GUARDRAIL")
       ) {
-        return { color: 0x000000, width: 3.2, alpha: 0.92 };
+        return { color: 0xdc2626, width: 5.5, alpha: 0.95 };
       }
       if (type.includes("DASH")) {
         return { color: 0x111827, width: 1.2, alpha: 0.78, dashed: true };
@@ -3041,11 +3055,41 @@ function drawMeasurement(
   transform: ViewTransform,
 ): void {
   clearLayer(graphics);
-  const end = measurement.end ?? measurement.preview;
+  measurement.segments.forEach((segment, index) => {
+    drawPolyline(
+      graphics,
+      [segment.start, segment.end],
+      transform,
+      0x111827,
+      2.4,
+      0.95,
+    );
+    drawDot(graphics, segment.start, transform, 0x111827, 5);
+    drawDot(graphics, segment.end, transform, 0x111827, 5);
+    const distanceM = Math.hypot(
+      segment.end.x - segment.start.x,
+      segment.end.y - segment.start.y,
+    );
+    const midpoint = {
+      x: (segment.start.x + segment.end.x) * 0.5,
+      y: (segment.start.y + segment.end.y) * 0.5,
+    };
+    addLabel(
+      labels,
+      `#${index + 1} ${distanceM.toFixed(2)} m`,
+      midpoint,
+      transform,
+      0x111827,
+      11,
+      -18,
+    );
+  });
+
   if (measurement.start == null) {
     return;
   }
   drawDot(graphics, measurement.start, transform, 0x111827, 5);
+  const end = measurement.preview;
   if (end == null) {
     addLabel(
       labels,
@@ -3063,10 +3107,10 @@ function drawMeasurement(
     [measurement.start, end],
     transform,
     0x111827,
-    2.4,
-    0.95,
+    2.2,
+    0.75,
   );
-  drawDot(graphics, end, transform, 0x111827, 5);
+  drawDot(graphics, end, transform, 0x64748b, 4.5);
   const distanceM = Math.hypot(
     end.x - measurement.start.x,
     end.y - measurement.start.y,
@@ -3080,24 +3124,44 @@ function drawMeasurement(
     `${distanceM.toFixed(2)} m`,
     midpoint,
     transform,
-    0x111827,
+    0x334155,
     11,
     -18,
   );
 }
 
 function measurementReadout(measurement: MeasurementState): string {
-  const end = measurement.end ?? measurement.preview;
-  if (measurement.start == null) {
+  const completed = measurement.segments.length;
+  if (measurement.start != null) {
+    const end = measurement.preview;
+    if (end == null) {
+      return completed > 0 ? `${completed} lines · pick end` : "pick end";
+    }
+    const live = Math.hypot(
+      end.x - measurement.start.x,
+      end.y - measurement.start.y,
+    );
+    return completed > 0
+      ? `${completed} lines · ${live.toFixed(2)} m`
+      : `${live.toFixed(2)} m`;
+  }
+  if (completed === 0) {
     return "measure";
   }
-  if (end == null) {
-    return "pick end";
-  }
-  return `${Math.hypot(
-    end.x - measurement.start.x,
-    end.y - measurement.start.y,
-  ).toFixed(2)} m`;
+  const totalM = measurement.segments.reduce(
+    (sum, segment) =>
+      sum +
+      Math.hypot(
+        segment.end.x - segment.start.x,
+        segment.end.y - segment.start.y,
+      ),
+    0,
+  );
+  return `${completed} lines · Σ ${totalM.toFixed(2)} m`;
+}
+
+function hasMeasurementGeometry(measurement: MeasurementState): boolean {
+  return measurement.segments.length > 0 || measurement.start != null;
 }
 
 function isOccCollisionSource(source: unknown): boolean {
@@ -3135,7 +3199,8 @@ function buildTransform(
   };
 }
 
-const DIRECTIONAL_COLLISION_ALARM_STRIP_M = 1.0;
+const DIRECTIONAL_COLLISION_ALARM_LON_STRIP_M = 2.0;
+const DIRECTIONAL_COLLISION_ALARM_LAT_STRIP_M = 0.6;
 const DIRECTIONAL_COLLISION_ALARM_FILL = 0xd93025;
 const DIRECTIONAL_COLLISION_ALARM_STROKE = 0x8b1510;
 const DIRECTIONAL_COLLISION_ALARM_FILL_ALPHA = 0.45;
@@ -3226,7 +3291,7 @@ function directionalCollisionAlarmStripPolygon(
   }
 }
 
-/** Red 1m strips on ego front/left/right/rear when directional warn lamps are active. */
+/** Red strips on ego front/left/right/rear when directional warn lamps are active. */
 function drawDirectionalCollisionAlarmIndicators(
   graphics: Graphics,
   frame: SafetyGuardianDebugFrame,
@@ -3264,14 +3329,13 @@ function drawDirectionalCollisionAlarmIndicators(
     return;
   }
   activeSides.forEach((side) => {
+    const stripM =
+      side === "front" || side === "rear"
+        ? DIRECTIONAL_COLLISION_ALARM_LON_STRIP_M
+        : DIRECTIONAL_COLLISION_ALARM_LAT_STRIP_M;
     drawPolygon(
       graphics,
-      directionalCollisionAlarmStripPolygon(
-        side,
-        bounds,
-        DIRECTIONAL_COLLISION_ALARM_STRIP_M,
-        transform,
-      ),
+      directionalCollisionAlarmStripPolygon(side, bounds, stripM, transform),
       transform,
       DIRECTIONAL_COLLISION_ALARM_FILL,
       DIRECTIONAL_COLLISION_ALARM_STROKE,
@@ -3318,6 +3382,7 @@ function drawFrame(
   selectedLateralEscapeCandidateId: string | null | undefined,
   timeDomainHorizonSec = DEFAULT_TIME_DOMAIN_SEC,
   takeoverPathOverlay: Array<{ x: number; y: number }> | null = null,
+  kinematicPredictOverlay: Array<{ x: number; y: number }> | null = null,
 ): void {
   clearLayer(layers.grid);
   clearLayer(layers.lane);
@@ -3342,6 +3407,7 @@ function drawFrame(
   clearLayer(layers.ego);
   clearLayer(layers.measure);
   clearLayer(layers.takeoverPath);
+  clearLayer(layers.kinematicPredict);
   clearLabels(layers.labels);
   const width = app.renderer.width;
   const height = app.renderer.height;
@@ -3411,16 +3477,25 @@ function drawFrame(
     }
   }
 
+  const egoWorldPose = resolveEgoWorldPoseFromDebugFrame(frame);
+
   if (visibility.egoHistoryPath) {
-    const historyPoints = frame.ego_history_path?.points ?? [];
-    historyPoints.forEach((point) => {
-      drawDot(
+    const historyPoints = historyPointsToEgoView(
+      frame.ego_history_path?.points,
+      egoWorldPose,
+    );
+    if (historyPoints.length >= 2) {
+      drawPolyline(
         layers.egoHistoryPath,
-        { x: finiteOr(point.x, 0), y: finiteOr(point.y, 0) },
+        historyPoints,
         transform,
         0x9ca3af,
-        3.5,
+        2.2,
+        0.75,
       );
+    }
+    historyPoints.forEach((point) => {
+      drawDot(layers.egoHistoryPath, point, transform, 0x9ca3af, 3.5);
     });
   }
 
@@ -3451,16 +3526,37 @@ function drawFrame(
     });
   }
 
-  if (visibility.leadHistoryPath) {
-    const historyPoints = frame.lead_history_path?.points ?? [];
-    historyPoints.forEach((point) => {
+  if (kinematicPredictOverlay != null && kinematicPredictOverlay.length >= 1) {
+    kinematicPredictOverlay.forEach((point, index) => {
+      const isEndpoint =
+        index === 0 || index === kinematicPredictOverlay.length - 1;
       drawDot(
-        layers.leadHistoryPath,
+        layers.kinematicPredict,
         { x: finiteOr(point.x, 0), y: finiteOr(point.y, 0) },
         transform,
-        0xef4444,
-        3.5,
+        0xeab308,
+        isEndpoint ? 10 : 8.5,
       );
+    });
+  }
+
+  if (visibility.leadHistoryPath) {
+    const historyPoints = historyPointsToEgoView(
+      frame.lead_history_path?.points,
+      egoWorldPose,
+    );
+    if (historyPoints.length >= 2) {
+      drawPolyline(
+        layers.leadHistoryPath,
+        historyPoints,
+        transform,
+        0xef4444,
+        2.2,
+        0.75,
+      );
+    }
+    historyPoints.forEach((point) => {
+      drawDot(layers.leadHistoryPath, point, transform, 0xef4444, 3.5);
     });
   }
 
@@ -4214,11 +4310,9 @@ function inspectFrameAt(
   }
 
   if (visibility.egoHistoryPath) {
-    const historyPoints = (frame.ego_history_path?.points ?? []).map(
-      (point) => ({
-        x: point.x,
-        y: point.y,
-      }),
+    const historyPoints = historyPointsToEgoView(
+      frame.ego_history_path?.points,
+      resolveEgoWorldPoseFromDebugFrame(frame),
     );
     const closest = closestScatterPoint(historyPoints, transform, pointer);
     if (closest != null) {
@@ -4249,11 +4343,9 @@ function inspectFrameAt(
   }
 
   if (visibility.leadHistoryPath) {
-    const historyPoints = (frame.lead_history_path?.points ?? []).map(
-      (point) => ({
-        x: point.x,
-        y: point.y,
-      }),
+    const historyPoints = historyPointsToEgoView(
+      frame.lead_history_path?.points,
+      resolveEgoWorldPoseFromDebugFrame(frame),
     );
     const closest = closestScatterPoint(historyPoints, transform, pointer);
     if (closest != null) {
@@ -4550,6 +4642,7 @@ function PixiWorldView(
     selectedLateralEscapeCandidateId,
     predictionTimeResetToken = 0,
     takeoverPathOverlay = null,
+    kinematicPredictOverlay = null,
   },
   ref,
 ): JSX.Element {
@@ -4565,6 +4658,9 @@ function PixiWorldView(
   const latestTakeoverPathOverlayRef = useRef<Array<{ x: number; y: number }> | null>(
     takeoverPathOverlay,
   );
+  const latestKinematicPredictOverlayRef = useRef<
+    Array<{ x: number; y: number }> | null
+  >(kinematicPredictOverlay);
   const selectedLateralEscapeCandidateIdRef = useRef<
     string | null | undefined
   >(selectedLateralEscapeCandidateId);
@@ -4575,8 +4671,8 @@ function PixiWorldView(
   const pinnedInspectionRef = useRef(false);
   const measurementRef = useRef<MeasurementState>({
     enabled: false,
+    segments: [],
     start: null,
-    end: null,
     preview: null,
   });
   const viewStateRef = useRef<EgoViewState>({
@@ -4608,11 +4704,78 @@ function PixiWorldView(
   );
   const timeDomainHorizonRef = useRef(timeDomainHorizonSec);
 
+  const legendItems = useMemo(() => {
+    type LegendStyle =
+      | "line"
+      | "thin-line"
+      | "thick-line"
+      | "thick-line-dots"
+      | "dots"
+      | "thick-dots";
+    const items: Array<{
+      color: string;
+      label: string;
+      style: LegendStyle;
+    }> = [];
+    if (layers.lane) {
+      items.push({
+        color: "#dc2626",
+        label: "道路边界",
+        style: "thick-line",
+      });
+    }
+    if (layers.planning) {
+      items.push({ color: "#1f6feb", label: "规划轨迹", style: "line" });
+      items.push({
+        color: "#06b6d4",
+        label: "控制调整轨迹",
+        style: "thin-line",
+      });
+    }
+    if (layers.egoPredictedTrajectory) {
+      items.push({
+        color: "#f97316",
+        label: "自车预测轨迹",
+        style: "line",
+      });
+    }
+    if (layers.egoHistoryPath) {
+      items.push({
+        color: "#9ca3af",
+        label: "自车历史路径",
+        style: "dots",
+      });
+    }
+    if (layers.leadHistoryPath) {
+      items.push({
+        color: "#ef4444",
+        label: "前车历史路径",
+        style: "dots",
+      });
+    }
+    if (takeoverPathOverlay != null && takeoverPathOverlay.length > 0) {
+      items.push({
+        color: "#dc2626",
+        label: "未来自车实际轨迹",
+        style: "thick-line-dots",
+      });
+    }
+    if (kinematicPredictOverlay != null && kinematicPredictOverlay.length > 0) {
+      items.push({
+        color: "#eab308",
+        label: "自车状态预测轨迹",
+        style: "thick-dots",
+      });
+    }
+    return items;
+  }, [layers, takeoverPathOverlay, kinematicPredictOverlay]);
+
   latestFrameRef.current = frame;
   latestInfoFrameRef.current = infoFrame ?? frame;
   latestIsPlayingRef.current = isPlaying;
   latestLayersRef.current = layers;
   latestTakeoverPathOverlayRef.current = takeoverPathOverlay;
+  latestKinematicPredictOverlayRef.current = kinematicPredictOverlay;
   selectedLateralEscapeCandidateIdRef.current =
     selectedLateralEscapeCandidateId;
   onSelectDebugTargetRef.current = onSelectDebugTarget;
@@ -4678,6 +4841,7 @@ function PixiWorldView(
         selectedLateralEscapeCandidateIdRef.current,
         timeDomainHorizonRef.current,
         latestTakeoverPathOverlayRef.current,
+        latestKinematicPredictOverlayRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4697,8 +4861,8 @@ function PixiWorldView(
   const clearMeasurement = () => {
     updateMeasurement({
       enabled: measurementRef.current.enabled,
+      segments: [],
       start: null,
-      end: null,
       preview: null,
     });
   };
@@ -4830,6 +4994,7 @@ function PixiWorldView(
           ego: new Graphics(),
           measure: new Graphics(),
           takeoverPath: new Graphics(),
+          kinematicPredict: new Graphics(),
           labels: new Container(),
         };
         app.stage.addChild(
@@ -4855,6 +5020,7 @@ function PixiWorldView(
           nextLayers.evidence,
           nextLayers.ego,
           nextLayers.takeoverPath,
+          nextLayers.kinematicPredict,
           nextLayers.measure,
           nextLayers.labels,
         );
@@ -4871,6 +5037,7 @@ function PixiWorldView(
           selectedLateralEscapeCandidateIdRef.current,
           timeDomainHorizonRef.current,
           latestTakeoverPathOverlayRef.current,
+          latestKinematicPredictOverlayRef.current,
         );
         drawMeasurement(
           nextLayers.measure,
@@ -4907,9 +5074,17 @@ function PixiWorldView(
         const point = toWorld(event.clientX - rect.left, event.clientY - rect.top, transform);
         const current = measurementRef.current;
         const nextMeasurement =
-          current.start == null || current.end != null
-            ? { ...current, start: point, end: null, preview: null }
-            : { ...current, end: point, preview: null };
+          current.start == null
+            ? { ...current, start: point, preview: null }
+            : {
+                ...current,
+                segments: [
+                  ...current.segments,
+                  { start: current.start, end: point },
+                ],
+                start: null,
+                preview: null,
+              };
         updateMeasurement(nextMeasurement);
         setInspection(null);
         pinnedInspectionRef.current = false;
@@ -4931,7 +5106,7 @@ function PixiWorldView(
     const handlePointerMove = (event: PointerEvent) => {
       const drag = dragRef.current;
       if (measurementRef.current.enabled) {
-        if (measurementRef.current.start != null && measurementRef.current.end == null) {
+        if (measurementRef.current.start != null) {
           const app = appRef.current;
           if (app != null) {
             const rect = host.getBoundingClientRect();
@@ -5000,6 +5175,7 @@ function PixiWorldView(
           selectedLateralEscapeCandidateIdRef.current,
           timeDomainHorizonRef.current,
           latestTakeoverPathOverlayRef.current,
+          latestKinematicPredictOverlayRef.current,
         );
         drawMeasurement(
           layersRef.current.measure,
@@ -5051,6 +5227,7 @@ function PixiWorldView(
         selectedLateralEscapeCandidateIdRef.current,
         timeDomainHorizonRef.current,
         latestTakeoverPathOverlayRef.current,
+        latestKinematicPredictOverlayRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -5090,6 +5267,7 @@ function PixiWorldView(
         selectedLateralEscapeCandidateIdRef.current,
         timeDomainHorizonRef.current,
         takeoverPathOverlay ?? null,
+        kinematicPredictOverlay ?? null,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -5104,10 +5282,12 @@ function PixiWorldView(
     layers,
     selectedLateralEscapeCandidateId,
     takeoverPathOverlay,
+    kinematicPredictOverlay,
   ]);
 
   return (
     <div className="world-view" ref={hostRef}>
+      <VehicleStatePanel frame={infoFrame ?? frame} />
       <div className="world-zoom-controls">
         <button
           onClick={() => {
@@ -5163,9 +5343,9 @@ function PixiWorldView(
           <Ruler size={16} />
         </button>
         <button
-          disabled={measurement.start == null}
+          disabled={!hasMeasurementGeometry(measurement)}
           onClick={clearMeasurement}
-          title="clear measurement"
+          title="clear all measurements"
           type="button"
         >
           <X size={16} />
@@ -5250,6 +5430,105 @@ function PixiWorldView(
               </div>
             ))}
           </dl>
+        </div>
+      ) : null}
+      {legendItems.length > 0 ? (
+        <div className="world-legend" aria-label="scene legend">
+          <div className="world-legend-title">轨迹图例</div>
+          <ul className="world-legend-list">
+            {legendItems.map((item) => (
+              <li key={item.label}>
+                <svg
+                  aria-hidden
+                  className="world-legend-sample"
+                  height="14"
+                  viewBox="0 0 56 14"
+                  width="56"
+                >
+                  {item.style === "dots" ? (
+                    [8, 20, 32, 44].map((x) => (
+                      <circle
+                        cx={x}
+                        cy={7}
+                        fill={item.color}
+                        key={x}
+                        r={2.4}
+                      />
+                    ))
+                  ) : null}
+                  {item.style === "thick-dots" ? (
+                    [8, 22, 36, 50].map((x) => (
+                      <circle
+                        cx={x}
+                        cy={7}
+                        fill={item.color}
+                        key={x}
+                        r={3.6}
+                      />
+                    ))
+                  ) : null}
+                  {item.style === "line" ? (
+                    <line
+                      stroke={item.color}
+                      strokeLinecap="round"
+                      strokeWidth={4}
+                      x1={4}
+                      x2={52}
+                      y1={7}
+                      y2={7}
+                    />
+                  ) : null}
+                  {item.style === "thin-line" ? (
+                    <line
+                      stroke={item.color}
+                      strokeLinecap="round"
+                      strokeWidth={2.2}
+                      x1={4}
+                      x2={52}
+                      y1={7}
+                      y2={7}
+                    />
+                  ) : null}
+                  {item.style === "thick-line" ? (
+                    <line
+                      stroke={item.color}
+                      strokeLinecap="round"
+                      strokeWidth={5.5}
+                      x1={4}
+                      x2={52}
+                      y1={7}
+                      y2={7}
+                    />
+                  ) : null}
+                  {item.style === "thick-line-dots" ? (
+                    <>
+                      <line
+                        stroke={item.color}
+                        strokeLinecap="round"
+                        strokeWidth={6}
+                        x1={4}
+                        x2={52}
+                        y1={7}
+                        y2={7}
+                      />
+                      {[8, 28, 48].map((x) => (
+                        <circle
+                          cx={x}
+                          cy={7}
+                          fill={item.color}
+                          key={x}
+                          r={x === 48 ? 3.4 : 2.6}
+                          stroke="#fff"
+                          strokeWidth={0.8}
+                        />
+                      ))}
+                    </>
+                  ) : null}
+                </svg>
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
     </div>

@@ -55,6 +55,9 @@ struct DebugEgo {
   double y = 0.0;
   double heading = 0.0;
   double speed_mps = 0.0;
+  double acceleration_mps2 = 0.0;
+  double lateral_acceleration_mps2 = 0.0;
+  double yaw_rate_radps = 0.0;
   // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
   bool has_global_state = false;
   int32_t global_state = -1;

@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
-import { TakeoverEvent, TakeoverSeries, HNP_STATUS_LABELS } from "./takeoverAnalysis";
+import {
+  TakeoverEvent,
+  TakeoverSeries,
+  HNP_STATUS_LABELS,
+} from "./takeoverAnalysis";
 import {
   TakeoverChannelMessage,
   createTakeoverChannel,
@@ -12,6 +16,10 @@ import {
   loadTakeoverWindowSettings,
   patchTakeoverWindowSettings,
 } from "./takeoverSettings";
+import {
+  loadEgoKinematicPredictSettings,
+  patchEgoKinematicPredictSettings,
+} from "./egoKinematicPredictSettings";
 
 function nearestIndex(values: number[], target: number): number {
   let best = 0;
@@ -52,6 +60,8 @@ interface ChartHostProps {
   currentIndex: number;
   events: TakeoverEvent[];
   label: string;
+  /** Source msg + field shown to the right of the title. */
+  source: string;
   onPreviewStart: () => void;
   onPreviewFrame: (index: number) => void;
   onPreviewEnd: () => void;
@@ -76,6 +86,7 @@ function SeriesChart({
   currentIndex,
   events,
   label,
+  source,
   onPreviewStart,
   onPreviewFrame,
   onPreviewEnd,
@@ -114,17 +125,6 @@ function SeriesChart({
   valuesRef.current = values;
 
   const xValues = series.relativeTimeSec;
-  const currentValueText = formatChartValue(
-    values[currentIndex],
-    yTickLabels,
-    valueDigits,
-  );
-  const currentTimeText = (() => {
-    const timeValue = xValues[currentIndex];
-    return timeValue != null && Number.isFinite(timeValue)
-      ? `${timeValue.toFixed(2)}s`
-      : "-";
-  })();
 
   const updateCursor = () => {
     const chart = chartRef.current;
@@ -384,19 +384,17 @@ function SeriesChart({
 
   useEffect(() => {
     updateCursor();
-  }, [currentIndex, currentValueText, xValues, values, yTickLabels, valueDigits]);
+  }, [currentIndex, xValues, values, yTickLabels, valueDigits]);
 
   return (
     <section className="takeover-chart-card" style={{ gridArea }}>
       <header>
-        <strong>{label}</strong>
-        <span className="takeover-chart-readout">
-          <span className="takeover-chart-value" style={{ color }}>
-            {currentValueText}
-            {unit ? ` ${unit}` : ""}
+        <div className="takeover-chart-title">
+          <strong>{label}</strong>
+          <span className="takeover-chart-source" title={source}>
+            {source}
           </span>
-          <span className="subtle">@ {currentTimeText}</span>
-        </span>
+        </div>
       </header>
       <div className="takeover-chart-host" ref={hostRef}>
         <div className="takeover-chart-cursor" ref={lineRef} />
@@ -424,7 +422,12 @@ export function TakeoverChartsWindow(): JSX.Element {
   const [futureEgoPathSec, setFutureEgoPathSec] = useState(
     () => loadTakeoverWindowSettings().futureEgoPathSec,
   );
-  const [sourceLabel, setSourceLabel] = useState("waiting for main window…");
+  const [showKinematicPredict, setShowKinematicPredict] = useState(
+    () => loadEgoKinematicPredictSettings().enabled,
+  );
+  const [kinematicPredictSec, setKinematicPredictSec] = useState(
+    () => loadEgoKinematicPredictSettings().horizonSec,
+  );
   const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
@@ -436,20 +439,41 @@ export function TakeoverChartsWindow(): JSX.Element {
     });
   }, [afterSec, beforeSec, futureEgoPathSec, showFutureEgoPath]);
 
+  useEffect(() => {
+    patchEgoKinematicPredictSettings({
+      enabled: showKinematicPredict,
+      horizonSec: kinematicPredictSec,
+    });
+  }, [kinematicPredictSec, showKinematicPredict]);
+
   const publishTrajectorySettings = (
     nextShow: boolean,
     nextSec: number,
+    nextKinematicShow = showKinematicPredict,
+    nextKinematicSec = kinematicPredictSec,
   ) => {
     channelRef.current?.postMessage({
       type: "trajectory-settings",
       showFutureEgoPath: nextShow,
       futureEgoPathSec: nextSec,
+      showKinematicPredict: nextKinematicShow,
+      kinematicPredictSec: nextKinematicSec,
     } satisfies TakeoverChannelMessage);
   };
 
   useEffect(() => {
-    publishTrajectorySettings(showFutureEgoPath, futureEgoPathSec);
-  }, [futureEgoPathSec, showFutureEgoPath]);
+    publishTrajectorySettings(
+      showFutureEgoPath,
+      futureEgoPathSec,
+      showKinematicPredict,
+      kinematicPredictSec,
+    );
+  }, [
+    futureEgoPathSec,
+    kinematicPredictSec,
+    showFutureEgoPath,
+    showKinematicPredict,
+  ]);
 
   useEffect(() => {
     let resizeTimer: number | null = null;
@@ -499,7 +523,6 @@ export function TakeoverChartsWindow(): JSX.Element {
         setCurrentIndex(message.currentIndex);
         setSelectedEventId(message.selectedEventId);
         setTimeView(message.selectedEventId != null ? "event" : "all");
-        setSourceLabel(message.sourceLabel);
         return;
       }
       if (message.type === "state") {
@@ -514,10 +537,13 @@ export function TakeoverChartsWindow(): JSX.Element {
     channel.postMessage({ type: "request-bootstrap" } satisfies TakeoverChannelMessage);
     // Push trajectory settings after channel is ready (main may already be listening).
     window.setTimeout(() => {
+      const kinematic = loadEgoKinematicPredictSettings();
       channel.postMessage({
         type: "trajectory-settings",
         showFutureEgoPath: loadTakeoverWindowSettings().showFutureEgoPath,
         futureEgoPathSec: loadTakeoverWindowSettings().futureEgoPathSec,
+        showKinematicPredict: kinematic.enabled,
+        kinematicPredictSec: kinematic.horizonSec,
       } satisfies TakeoverChannelMessage);
     }, 0);
 
@@ -708,32 +734,34 @@ export function TakeoverChartsWindow(): JSX.Element {
           )}
         </div>
         <div className="takeover-window-meta">
-          <label className="takeover-window-setting">
-            <span>接管前</span>
-            <input
-              min={0}
-              onChange={(event) =>
-                setBeforeSec(parseNonNegative(event.target.value, beforeSec))
-              }
-              step={0.5}
-              type="number"
-              value={beforeSec}
-            />
-            <span>s</span>
-          </label>
-          <label className="takeover-window-setting">
-            <span>接管后</span>
-            <input
-              min={0}
-              onChange={(event) =>
-                setAfterSec(parseNonNegative(event.target.value, afterSec))
-              }
-              step={0.5}
-              type="number"
-              value={afterSec}
-            />
-            <span>s</span>
-          </label>
+          <div className="takeover-window-setting-row">
+            <label className="takeover-window-setting">
+              <span>接管前</span>
+              <input
+                min={0}
+                onChange={(event) =>
+                  setBeforeSec(parseNonNegative(event.target.value, beforeSec))
+                }
+                step={0.5}
+                type="number"
+                value={beforeSec}
+              />
+              <span>s</span>
+            </label>
+            <label className="takeover-window-setting">
+              <span>接管后</span>
+              <input
+                min={0}
+                onChange={(event) =>
+                  setAfterSec(parseNonNegative(event.target.value, afterSec))
+                }
+                step={0.5}
+                type="number"
+                value={afterSec}
+              />
+              <span>s</span>
+            </label>
+          </div>
           <label className="takeover-window-setting takeover-window-check">
             <input
               checked={showFutureEgoPath}
@@ -762,19 +790,44 @@ export function TakeoverChartsWindow(): JSX.Element {
             />
             <span>s</span>
           </label>
-          <span>
-            接管 {events.length} · 帧 {series?.frameIndex.length ?? 0}
-          </span>
-          {selectedEvent != null && series != null ? (
-            <span>
-              选中 frame {selectedEvent.startFrameIndex}
-              {Number.isFinite(series.timestampSec[0])
-                ? ` · t+${(selectedEvent.startTimestampSec - series.timestampSec[0]).toFixed(2)}s`
-                : ""}
-            </span>
-          ) : series != null ? (
-            <span>显示全部时间</span>
-          ) : null}
+          <label className="takeover-window-setting takeover-window-check">
+            <input
+              checked={showKinematicPredict}
+              onChange={(event) => {
+                const next = event.target.checked;
+                setShowKinematicPredict(next);
+                publishTrajectorySettings(
+                  showFutureEgoPath,
+                  futureEgoPathSec,
+                  next,
+                  kinematicPredictSec,
+                );
+              }}
+              type="checkbox"
+            />
+            <span>未来预测轨迹(基于自车状态)</span>
+            <input
+              disabled={!showKinematicPredict}
+              min={0.5}
+              onChange={(event) => {
+                const next = parseNonNegative(
+                  event.target.value,
+                  kinematicPredictSec,
+                );
+                setKinematicPredictSec(next);
+                publishTrajectorySettings(
+                  showFutureEgoPath,
+                  futureEgoPathSec,
+                  showKinematicPredict,
+                  next,
+                );
+              }}
+              step={0.5}
+              type="number"
+              value={kinematicPredictSec}
+            />
+            <span>s</span>
+          </label>
         </div>
       </header>
 
@@ -791,6 +844,7 @@ export function TakeoverChartsWindow(): JSX.Element {
               events={events}
               gridArea="1 / 1"
               label="HNP_Status"
+              source="/data_interface/chassis/chassis_info · vehicle_body_info.hnp_work_status"
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
@@ -809,6 +863,7 @@ export function TakeoverChartsWindow(): JSX.Element {
               events={events}
               gridArea="1 / 2"
               label="方向盘转角"
+              source="/data_interface/chassis/chassis_info · steer_info.steer_angle_actual"
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
@@ -824,6 +879,7 @@ export function TakeoverChartsWindow(): JSX.Element {
               events={events}
               gridArea="2 / 1"
               label="车速"
+              source="/data_interface/chassis/chassis_info · vehicle_speed_info.speed"
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
@@ -834,11 +890,32 @@ export function TakeoverChartsWindow(): JSX.Element {
               xRange={xRange}
             />
             <SeriesChart
-              color="#dc2626"
+              color="#0284c7"
               currentIndex={currentIndex}
               events={events}
               gridArea="2 / 2"
+              label="方向盘转速"
+              source="computed · lightEMA→d/dt→lightEMA (α≈0.62/0.68)"
+              onPreviewEnd={postPreviewEnd}
+              onPreviewFrame={postPreviewFrame}
+              onPreviewStart={postPreviewStart}
+              onSelectIndex={(index) => postSeek(index)}
+              series={series}
+              unit="deg/s"
+              values={series.steeringRateDegps}
+              xRange={xRange}
+            />
+            <SeriesChart
+              color="#dc2626"
+              currentIndex={currentIndex}
+              events={events}
+              gridArea="3 / 2"
               label={hasBrakePedal ? "刹车踏板" : "刹车指令(brake_cmd)"}
+              source={
+                hasBrakePedal
+                  ? "/data_interface/chassis/chassis_info · brake_info.pedal_actual"
+                  : "/pnc/control · ControlCommand.decelerate_isvalid|parking_brake|standstill_brake"
+              }
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
@@ -854,6 +931,7 @@ export function TakeoverChartsWindow(): JSX.Element {
               events={events}
               gridArea="3 / 1"
               label="自车加速度"
+              source="/localization/output · Localization.linear_acceleration.x"
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
@@ -864,11 +942,44 @@ export function TakeoverChartsWindow(): JSX.Element {
               xRange={xRange}
             />
             <SeriesChart
+              color="#db2777"
+              currentIndex={currentIndex}
+              events={events}
+              gridArea="4 / 2"
+              label="横向加速度"
+              source="computed · yaw_rate × v (angular_velocity.z × speed_mps)"
+              onPreviewEnd={postPreviewEnd}
+              onPreviewFrame={postPreviewFrame}
+              onPreviewStart={postPreviewStart}
+              onSelectIndex={(index) => postSeek(index)}
+              series={series}
+              unit="m/s²"
+              values={series.lateralAccelerationMps2}
+              xRange={xRange}
+            />
+            <SeriesChart
+              color="#9333ea"
+              currentIndex={currentIndex}
+              events={events}
+              gridArea="4 / 1"
+              label="横摆角速度"
+              source="/localization/output · Localization.angular_velocity.z"
+              onPreviewEnd={postPreviewEnd}
+              onPreviewFrame={postPreviewFrame}
+              onPreviewStart={postPreviewStart}
+              onSelectIndex={(index) => postSeek(index)}
+              series={series}
+              unit="deg/s"
+              values={series.yawRateDegps}
+              xRange={xRange}
+            />
+            <SeriesChart
               color="#0f766e"
               currentIndex={currentIndex}
               events={events}
-              gridArea="3 / 2"
+              gridArea="5 / 2"
               label="手力矩"
+              source="/data_interface/chassis/chassis_info · steer_info.steer_torque"
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
@@ -880,12 +991,12 @@ export function TakeoverChartsWindow(): JSX.Element {
             />
           </div>
           <p className="takeover-hint">
-            「所有时间」显示完整曲线；点某个接管按钮按右上角「接管前/后」秒数缩放。在曲线上滑动只预览主窗口时刻，移出恢复进入前时刻，点击才定格。勾选「未来自车实际轨迹」后主场景画出后续实际行驶轨迹。
+            「所有时间」显示完整曲线；点某个接管按钮按右上角「接管前/后」秒数缩放。在曲线上滑动只预览主窗口时刻，移出恢复进入前时刻，点击才定格。勾选「未来自车实际轨迹」后主场景画出后续实际行驶轨迹；勾选「未来预测轨迹(基于自车状态)」用当前车速/加速度/横向加速度（ω×v）积分预测，黄色粗点显示。
             {!hasBrakePedal
               ? " 当前日志无 brake_pedal 字段，暂用 brake_cmd；重新录制 jsonl 后可显示踏板开度。"
               : null}
             {" "}
-            手力矩来自 chassis.steer_info.steer_torque；旧 jsonl 无该字段时曲线为空，需重新录制。
+            手力矩 / 横向加速度 / 横摆角速度需含对应字段的新 jsonl；旧日志曲线可能为空。
           </p>
         </>
       )}

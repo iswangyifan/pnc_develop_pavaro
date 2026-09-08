@@ -11,7 +11,14 @@ export interface TakeoverWindowSettings {
   showFutureEgoPath: boolean;
   /** Horizon seconds for future actual ego path. */
   futureEgoPathSec: number;
+  /**
+   * Bumped when default overlay visibility changes. v2 = trajectory overlays
+   * default off (must enable in takeover analysis page).
+   */
+  overlayPrefsVersion?: number;
 }
+
+export const TAKEOVER_OVERLAY_PREFS_VERSION = 2;
 
 export const defaultTakeoverWindowSettings: TakeoverWindowSettings = {
   beforeSec: 10,
@@ -20,8 +27,9 @@ export const defaultTakeoverWindowSettings: TakeoverWindowSettings = {
   height: 820,
   left: null,
   top: null,
-  showFutureEgoPath: true,
+  showFutureEgoPath: false,
   futureEgoPathSec: 4,
+  overlayPrefsVersion: TAKEOVER_OVERLAY_PREFS_VERSION,
 };
 
 function clampDimension(
@@ -48,10 +56,14 @@ export function loadTakeoverWindowSettings(): TakeoverWindowSettings {
     if (raw == null || raw.trim().length === 0) {
       return { ...defaultTakeoverWindowSettings };
     }
-    const parsed = JSON.parse(raw) as Partial<TakeoverWindowSettings>;
+    const parsed = JSON.parse(raw) as Partial<TakeoverWindowSettings> & {
+      overlayPrefsVersion?: number;
+    };
     const beforeSec = Number(parsed.beforeSec);
     const afterSec = Number(parsed.afterSec);
     const futureEgoPathSec = Number(parsed.futureEgoPathSec);
+    const prefsVersion = Number(parsed.overlayPrefsVersion);
+    const prefsMigrated = prefsVersion >= TAKEOVER_OVERLAY_PREFS_VERSION;
     return {
       beforeSec:
         Number.isFinite(beforeSec) && beforeSec >= 0
@@ -75,14 +87,15 @@ export function loadTakeoverWindowSettings(): TakeoverWindowSettings {
       ),
       left: optionalScreenCoord(parsed.left),
       top: optionalScreenCoord(parsed.top),
-      showFutureEgoPath:
-        typeof parsed.showFutureEgoPath === "boolean"
-          ? parsed.showFutureEgoPath
-          : defaultTakeoverWindowSettings.showFutureEgoPath,
+      // One-time migrate old default-on overlay prefs to off.
+      showFutureEgoPath: prefsMigrated
+        ? parsed.showFutureEgoPath === true
+        : false,
       futureEgoPathSec:
         Number.isFinite(futureEgoPathSec) && futureEgoPathSec >= 0
           ? futureEgoPathSec
           : defaultTakeoverWindowSettings.futureEgoPathSec,
+      overlayPrefsVersion: TAKEOVER_OVERLAY_PREFS_VERSION,
     };
   } catch {
     return { ...defaultTakeoverWindowSettings };
@@ -105,7 +118,11 @@ export function saveTakeoverWindowSettings(
 export function patchTakeoverWindowSettings(
   patch: Partial<TakeoverWindowSettings>,
 ): TakeoverWindowSettings {
-  const next = { ...loadTakeoverWindowSettings(), ...patch };
+  const next = {
+    ...loadTakeoverWindowSettings(),
+    ...patch,
+    overlayPrefsVersion: TAKEOVER_OVERLAY_PREFS_VERSION,
+  };
   saveTakeoverWindowSettings(next);
   return next;
 }
