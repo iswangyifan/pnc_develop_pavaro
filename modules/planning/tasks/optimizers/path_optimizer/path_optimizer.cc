@@ -692,7 +692,8 @@ void PathOptimizer::DrawSLDebugInfo() {
               TargetLaneConvergenceMode::RAPID_CONVERGENCE_MODE)) {
     ocp_label += "_rapid";
   }
-  if (stitching_frenet_l_hit_) {
+  if (ocp_debug_snapshot_.valid &&
+      ocp_debug_snapshot_.start_point_stitching_l_used) {
     ocp_label += "_stitched";
   }
   line_l->set_label(ocp_label);
