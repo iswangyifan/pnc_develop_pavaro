@@ -71,6 +71,8 @@ bool PlanningNode::Init(const std::string& mode) {
   AINFO << "planning running on "
         << (IsMaster() ? "MASTER" : (IsSlave() ? "SLAVE" : "UNKNOWN"))
         << " board";
+  // 算法层没有 ComponentBase，板角色在这里写一次给它读。
+  deepway::pnc::SetSlaveBoard(IsSlave());
   planning_.Init(proto_config_file_path_);
   // Create Subscriptions
   // 1. Subscripte prediction

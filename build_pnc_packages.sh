@@ -1,6 +1,6 @@
 #!/bin/bash
 # build_pnc_packages.sh -- 只构建/部署三个 package:
-#   pnc_common_package  -> CMake target pnc_common
+#   pnc_common_package  -> CMake target pnc_common (连带 pnc_proto, 一起部署)
 #   planning_package    -> CMake target planning_component
 #   pnc_configs_package -> 配置包(无编译目标), 部署 modules/configs -> conf/pnc
 #
@@ -57,6 +57,9 @@ mkdir -p "${CONF_DIR}"
 cp -a /workspace/modules/configs/. "${CONF_DIR}/"
 
 echo "==> [4/4] install .so -> ${LIB_DIR}"
+# pnc_proto 是 pnc_common 的依赖, 改了 .proto 会跟着重编。不一起部署的话运行时会加载
+# 旧库, 结构体布局对不上, 表现为随机踩内存(见 Obstacle::CreateObstacle 栈溢出)。
+cp -a "${BUILD_DIR}/modules/common/proto/libpnc_proto.so".* "${LIB_DIR}/"
 cp -a "${BUILD_DIR}/modules/common/libpnc_common.so".*   "${LIB_DIR}/"
 cp -a "${BUILD_DIR}/modules/planning/libplanning_component.so".* "${LIB_DIR}/"
 
