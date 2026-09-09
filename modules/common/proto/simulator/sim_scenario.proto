@@ -205,4 +205,8 @@ message ScenarioConfig {
   optional PlatoonConfig platoon = 9;
   optional TrafficFlowConfig traffic_flow = 10;
   optional PerceptionRange perception_range = 11;
+  // 关掉车道线发布：em_lanes 只发帧头和定位，不带 lane_info / lane_mark / 路沿。
+  // planning 侧参考线为空（ReferenceLineEmpty），只剩领航车虚拟线，用来测无图
+  // 跟车。车道几何照常生成，自车摆位和领航车行驶路线都还用它。
+  optional bool publish_em_lanes = 12 [default = true];
 }

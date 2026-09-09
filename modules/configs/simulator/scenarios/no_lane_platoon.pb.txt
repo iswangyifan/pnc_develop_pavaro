@@ -1,0 +1,50 @@
+# 无车道线编队场景。em_lanes 只发帧头，planning 侧参考线为空
+# （ReferenceLineEmpty），横向边界只能退到领航车虚拟线，专门测这条路径。
+# 领航车路线依次覆盖：直线 → S 弯 → 大曲率左右转 → 左右 U-turn，全长 1268 m。
+# 道路几何照常生成，只是不发布：自车摆位和领航车行驶都还用它。
+name : "no_lane_platoon"
+
+publish_em_lanes : false
+
+lane_source {
+  type : PROCEDURAL
+  lane_num : 1
+  lane_width : 3.75
+  max_speed_limit : 22.2
+  point_interval : 1.0
+
+  segment { length : 150.0  curvature :  0.0 }        # 起步直线，稳态跟车基线
+  segment { length : 100.0  curvature :  0.005 }      # S 弯左，R=200
+  segment { length : 200.0  curvature : -0.005 }      # S 弯右，R=200
+  segment { length : 100.0  curvature :  0.005 }      # S 弯回正
+  segment { length :  80.0  curvature :  0.0 }
+  segment { length :  47.124  curvature : -0.0333333 }  # 急右转 90°，R=30
+  segment { length :  60.0  curvature :  0.0 }
+  segment { length :  47.124  curvature :  0.0333333 }  # 急左转 90°，R=30
+  segment { length : 100.0  curvature :  0.0 }
+  segment { length :  47.124  curvature :  0.0666667 }  # 左 U-turn 180°，R=15
+  segment { length :  90.0  curvature :  0.0 }          # 回程直线，与去程隔 30 m
+  segment { length :  47.124  curvature : -0.0666667 }  # 右 U-turn 180°，R=15
+  segment { length : 200.0  curvature :  0.0 }          # 收尾直线
+}
+
+ego { init_lane_order : 1  init_s : 30.0  init_speed : 0.0  control_mode : "k" }
+
+# 5 m/s：R=15 的 U-turn 上横向加速度 1.67 m/s²，再快牵引车转不过来。
+# 想跑快点在网页控制台调领航车速度即可。
+lead_vehicle {
+  init_gap : 40.0
+  cruise_speed : 5.0
+  length : 16.5  width : 2.5  height : 3.9
+  with_trailer : true  weight_ton : 40.0  vehicle_id : "leader"
+}
+
+# 目标车速给到 43.2 kph，远高于领航车，让间距控制而不是限速决定自车行为。
+platoon {
+  vehicle_pos : 1  init_state : 13  vehicle_id : "ego"
+  target_speed_kph : 43.2  target_time_headway : 1.0
+}
+
+perception_range { forward : 150.0  backward : 100.0 }
+em_lanes_range { backward : -50.0  forward : 200.0 }
+http_port : 8090
