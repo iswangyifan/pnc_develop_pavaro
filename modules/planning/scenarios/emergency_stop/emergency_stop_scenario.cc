@@ -11,6 +11,13 @@
 namespace deepway {
 namespace planning {
 
+EmergencyStopScenario::EmergencyStopScenario(
+    const pnc::ScenarioConfig& config,
+    std::shared_ptr<PlanningInternal>& internal)
+    : Scenario(config, internal) {
+  internal_->mutable_planning_status()->clear_emergency_stop_status();
+}
+
 std::unique_ptr<Stage> EmergencyStopScenario::CreateStage(
     const pnc::StageConfig& stage_config, 
     std::shared_ptr<PlanningInternal>& internal) {

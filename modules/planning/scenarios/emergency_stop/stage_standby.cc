@@ -76,7 +76,8 @@ Stage::Status EmergencyStopStageStandby::Process(
 
     pnc::SLPoint stop_fence_sl;
     reference_line.XYToSL(veh_stop_fence_point, &stop_fence_sl);
-    if (stop_fence_sl.s() > ego_front_edge_s) {
+    if (stop_fence_sl.s() > ego_front_edge_s &&
+        stop_fence_sl.s() <= reference_line.length()) {
       stop_fence_exist = true;
       stop_line_s = stop_fence_sl.s();
     }
@@ -110,6 +111,14 @@ Stage::Status EmergencyStopStageStandby::Process(
            << ", travel_distance: " << travel_distance
            << ", ego_front_edge_s: " << ego_front_edge_s
            << ", stop_line_s: " << stop_line_s;
+    const double max_stop_line_s =
+        reference_line.length() - FLAGS_virtual_stop_wall_length;
+    if (stop_line_s > max_stop_line_s) {
+      AWARN << "stop_line_s[" << stop_line_s << "] exceeds ref line, clamp to ["
+            << max_stop_line_s << "], ref line length: "
+            << reference_line.length();
+      stop_line_s = std::max(max_stop_line_s, ego_front_edge_s);
+    }
     const auto& stop_fence_point = reference_line.GetReferencePoint(stop_line_s);
     double stop_point_x = stop_fence_point.x();
     double stop_point_y = stop_fence_point.y();

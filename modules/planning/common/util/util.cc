@@ -32,7 +32,7 @@ int BuildStopDecision(
     AERROR << "stop_line_s[" << stop_line_s
            << "] is not on reference line, ref line length: "
            << reference_line.length();
-    return 0;
+    return -1;
   }
 
   // create virtual stop wall
