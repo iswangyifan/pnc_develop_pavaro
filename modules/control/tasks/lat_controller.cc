@@ -704,7 +704,7 @@ void LatController::Reset() {
   prev_steer_angle_raw_ = real_steering_angle_;
   // prev_mpc_steer_cmd_ = real_steering_angle_;
   prev_yaw_rate_error_ = 0.0;
-  prev_lateral_error_ = 0.0;
+  // prev_lateral_error_ = 0.0;
   yaw_rate_error_mean_filter_.Clear();
 
   mpc_failure_count_ = 0;
@@ -2717,6 +2717,9 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     AERROR << "Abnormal lateral error changes !!!";
     const double kAlpha = 0.05;
     lateral_error = kAlpha * lateral_error + (1 - kAlpha) * prev_lateral_error_;
+  } else {
+    // 此处横向误差和航向误差要对齐，航向误差均值滤波有延迟，横向误差也要做滤波才能对齐
+    lateral_error = 0.5 * lateral_error + 0.5 * prev_lateral_error_;
   }
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["lateral_error_raw"] = lateral_error_raw_;
