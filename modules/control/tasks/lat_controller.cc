@@ -2176,10 +2176,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   auto get_target_steer_limit = [&](double kappa, double max_kappa_first, 
                                     double lat_err, double velocity) -> double {
     if (velocity < 0.0) velocity = 0.0;
-    if (velocity > 60.0 / 3.6) {
+    if (velocity > 70.0 / 3.6) {
       return 5.0;
+    } else if (velocity > 60.0 / 3.6) {
+      return 8.0;
+    } else if (velocity > 50.0 / 3.6) {
+      return 12.0;
     } else if (velocity > 40.0 / 3.6) {
-      return 10.0;
+      return 18.0;
     } else if (velocity > 25.0 / 3.6) {
       return 25.0;
     } else {
@@ -2197,7 +2201,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double target_steer_limit = get_target_steer_limit(matched_kappa, max_kappa_first, 
                                                      debug->mpc_l_error(), vehicle_speed);
   // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
-  const double smooth_alpha = 0.08;
+  const double smooth_alpha = 0.02;
   lat_err_pid_comp_limit_deg_ += smooth_alpha * (target_steer_limit - lat_err_pid_comp_limit_deg_);
   lat_err_pid_comp_limit_deg_ = pnc::Clamp(lat_err_pid_comp_limit_deg_, 3.0, 150.0);
 
