@@ -4,6 +4,10 @@
 
 #include "platoon/lead_vehicle.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "common/math/math_utils.h"
 #include "common/logger.h"
 #include "common/util/coordinate.h"
@@ -30,11 +34,76 @@ namespace {
   constexpr double kFoldBackCosThreshold = -0.3;
   // V2V 灯态会闪断，不超过该时长的灭灯不算变道结束。
   constexpr double kMaxTurnSignalGap = 1.0;
+  // Source-calibrated upper bound for lead-vehicle history knot spacing.
+  constexpr double kMaxHistorySampleIntervalM = 11.0;
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
+}
+
+LeadVehicle::LeadReferenceFitStateMachine::Result
+LeadVehicle::LeadReferenceFitStateMachine::Update(
+    const double now, const bool turn_enter, const double ego_speed,
+    const double motion_kappa, const double steering_kappa,
+    const double normal_weight, const double normal_segment_length) {
+  if (has_last_update_time_ &&
+      (now < last_update_time_ || now - last_update_time_ > kMaxUpdateGap)) {
+    Reset();
+  }
+  last_update_time_ = now;
+  has_last_update_time_ = true;
+
+  if (state_ == State::NORMAL) {
+    if (turn_enter) {
+      state_ = State::LOW_SPEED_TURN;
+      recovery_count_ = 0;
+    }
+  } else if (turn_enter) {
+    recovery_count_ = 0;
+  } else if (std::isfinite(motion_kappa) &&
+             std::isfinite(steering_kappa) &&
+             std::fabs(motion_kappa) < kTurnExitKappa &&
+             std::fabs(steering_kappa) < kTurnExitKappa) {
+    ++recovery_count_;
+    if (recovery_count_ >= kTurnExitFrameCount) {
+      state_ = State::NORMAL;
+      recovery_count_ = 0;
+    }
+  } else {
+    recovery_count_ = 0;
+  }
+
+  Result result;
+  result.active = state_ == State::LOW_SPEED_TURN;
+  if (!result.active) {
+    return result;
+  }
+
+  result.weight = kSpecialWeight;
+  result.segment_length = kSpecialSegmentLength;
+  if (kEnableContinuousSpeedInterpolation) {
+    const double interpolation_ratio = std::clamp(
+        (ego_speed - kInterpolationStartSpeed) /
+            (kInterpolationEndSpeed - kInterpolationStartSpeed),
+        0.0, 1.0);
+    result.weight =
+        kSpecialWeight + interpolation_ratio *
+                             (normal_weight - kSpecialWeight);
+    result.segment_length =
+        kSpecialSegmentLength +
+        interpolation_ratio *
+            (normal_segment_length - kSpecialSegmentLength);
+  }
+  return result;
+}
+
+void LeadVehicle::LeadReferenceFitStateMachine::Reset() {
+  state_ = State::NORMAL;
+  recovery_count_ = 0;
+  last_update_time_ = 0.0;
+  has_last_update_time_ = false;
 }
 
 bool LeadVehicle::ChooseLeadVehicle(
@@ -109,7 +178,11 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   CheckIsOnHighway();
 
   reference_line_ = ReferenceLine();
-  id_ = std::to_string(info_.id());
+  const std::string selected_leader_id = std::to_string(info_.id());
+  if (!id_.empty() && id_ != selected_leader_id) {
+    reference_fit_state_machine_.Reset();
+  }
+  id_ = selected_leader_id;
   lane_id_ = "";
   message_source_ = info_.message_source();
   ADEBUG << "message_source_: " << message_source_;
@@ -191,6 +264,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 }
 
 void LeadVehicle::reset() {
+  reference_fit_state_machine_.Reset();
   id_ = "";
   lane_id_ = "";
   last_lane_id_ = "";
@@ -1616,6 +1690,8 @@ void LeadVehicle::ChangeFitParams(
   double l = kLengthMin * (1 - ratio) + kLengthMax * ratio;
   *weight = std::fmin(kWeightMax, std::fmax(kWeightMin, w));
   *seg_length = std::fmin(kLengthMax, std::fmax(kLengthMin, l));
+  const double normal_weight = *weight;
+  const double normal_segment_length = *seg_length;
 
   if (v < 15 / 3.6 && std::fabs(current_path_point_.theta()) > (40.0 / 180.0 * M_PI)) {
     *weight = 0.15;
@@ -1625,6 +1701,30 @@ void LeadVehicle::ChangeFitParams(
   if (v < 15 / 3.6 && speed_ < 15 / 3.6) {
     *weight = 0.15;
     *seg_length = 3.5;
+  }
+
+  const bool is_left_or_right_turn =
+      std::fabs(current_path_point_.theta()) > 40.0 / 180.0 * M_PI;
+  const bool original_turn_enter = v < 15.0 / 3.6 &&
+                                   is_left_or_right_turn;
+  const bool dual_vehicle_low_speed_turn_enter =
+      v < 20.0 / 3.6 && speed_ < 20.0 / 3.6 && is_left_or_right_turn;
+  const bool turn_enter =
+      original_turn_enter || dual_vehicle_low_speed_turn_enter;
+  const double motion_kappa = std::fabs(TruckStateProvider::kappa());
+  const double wheel_base =
+      TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  const double steering_kappa =
+      wheel_base > pnc::kMathEpsilon
+          ? std::fabs(std::tan(TruckStateProvider::front_wheel_angle()) /
+                      wheel_base)
+          : std::numeric_limits<double>::infinity();
+  const auto state_result = reference_fit_state_machine_.Update(
+      planning_start_time_, turn_enter, v, motion_kappa, steering_kappa,
+      normal_weight, normal_segment_length);
+  if (state_result.active) {
+    *weight = state_result.weight;
+    *seg_length = state_result.segment_length;
   }
 }
 
@@ -1833,6 +1933,8 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << "total_length: " << total_length;
 
   const double spline_length = std::fmin(total_length / kSplineOrder, seg_length);
+  const double history_sample_interval =
+      std::min(spline_length, kMaxHistorySampleIntervalM);
 
   int sampled_sum = 0;
   double s = 0.0;
@@ -1880,7 +1982,7 @@ void LeadVehicle::SmoothPointsSample(
         y_vec->push_back(histroy_trajectory_.at(i).y() - origin_.y());
         sampled_his = 1;
       } else if (history_datas_.at(i).s + sampled_points_length - s_vec->back() >=
-                 spline_length) {
+                 history_sample_interval) {
         s = history_datas_.at(i).s + sampled_points_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
@@ -1888,7 +1990,7 @@ void LeadVehicle::SmoothPointsSample(
         sampled_his = 1;
       } else if (i == num - 1 &&
                  history_datas_.at(i).s + sampled_points_length - s_vec->back() >=
-                     spline_length / 10.0) {
+                     history_sample_interval / 10.0) {
         s = history_datas_.at(i).s + sampled_points_length;
         s_vec->push_back(s);
         x_vec->push_back(histroy_trajectory_.at(i).x() - origin_.x());
