@@ -1795,31 +1795,39 @@ stage_config: {
       mpc_ts_gain_scheduler: {
         scheduler {
           speed: 0.1
+          ratio: 2.0
+        }
+        scheduler {
+          speed: 2.5 # 9kph
+          ratio: 2.0
+        }
+        scheduler {
+          speed: 5 # 18kph
+          ratio: 1.8
+        }
+        scheduler {
+          speed: 7 # 25kph
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 9 # 32kph
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 11 # 40kph
           ratio: 1.0
         }
         scheduler {
-          speed: 1.5
+          speed: 17 # 61kph
           ratio: 1.0
         }
         scheduler {
-          speed: 2.5
-          ratio: 1.0
+          speed: 21 # 76kph
+          ratio: 0.8
         }
         scheduler {
-          speed: 5
-          ratio: 1.0
-        }
-        scheduler {
-          speed: 15
-          ratio: 1.0
-        }
-        scheduler {
-          speed: 20
-          ratio: 1.0
-        }
-        scheduler {
-          speed: 25
-          ratio: 1.0
+          speed: 25 # 90kph
+          ratio: 0.8
         }
       }
       steer_bound_gain_scheduler: {

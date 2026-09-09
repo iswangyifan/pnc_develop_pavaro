@@ -624,7 +624,9 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "e_theta_before(deg),"
                           << "theta_bias(deg),"
                           << "theta_bias_comp_deg,"
-                          << "kappa,"
+                          << "matched_position_point_kappa,"
+                          << "matched_position_point_x,"
+                          << "matched_position_point_y,"
                           << "delta_real(deg),"
                           << "delta_cmd(deg),"
                           << "steer_feedforward(deg)," 
@@ -676,6 +678,9 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "ego_x_m,"
                           << "ego_y_m,"
                           << "ego_heading_rad,"
+                          << "veh_x,"
+                          << "veh_y,"
+                          << "veh_heading,"
                           << "planning_traj_xy,"
                           << "xy_ref_traj_xy,"
                           << "error_ref_traj_xy,"
@@ -1071,11 +1076,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260906.161555;
+    (*nv_ptr_)["lat_controller_version"] = 20260907.161555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
+    (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
+    (*nv_ptr_)["vehicle_y"] = pnc::TruckStateProvider::localize_pose().y;
+    (*nv_ptr_)["vehicle_heading"] = pnc::TruckStateProvider::localize_pose().heading;
   }
   ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
+  ADEBUG << "vehicle_x: " << pnc::TruckStateProvider::localize_pose().x;
+  ADEBUG << "vehicle_y: " << pnc::TruckStateProvider::localize_pose().y;
+  ADEBUG << "vehicle_heading: " << pnc::TruckStateProvider::localize_pose().heading;
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -2411,6 +2422,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << theta_bias_ * kRadToDeg << ", "
                           << theta_bias_ * theta_blend_weight_ * kRadToDeg << ", "
                           << debug->matched_position_point().path_point().kappa() << ", "
+                          << debug->matched_position_point().path_point().x() << ", "
+                          << debug->matched_position_point().path_point().y() << ", "
                           << real_steering_angle_ * kRadToSteerDeg << ", "
                           << steer_angle_raw_filter * kRadToSteerDeg << ", "
                           << steer_feedforward * kRadToSteerDeg << ", "
@@ -2463,6 +2476,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << pnc::TruckStateProvider::tractor_x() << ", "
                           << pnc::TruckStateProvider::tractor_y() << ", "
                           << pnc::TruckStateProvider::tractor_heading() << ", "
+                          << pnc::TruckStateProvider::localize_pose().x << ", "
+                          << pnc::TruckStateProvider::localize_pose().y << ", "
+                          << pnc::TruckStateProvider::localize_pose().heading << ", "
                           << planning_traj_xy << ", "
                           << xy_ref_traj_xy << ", "
                           << error_ref_traj_xy << ", "
@@ -2914,7 +2930,8 @@ void LatController::UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_
   // increase ts in low speed
   double mpc_ts_rate = 0.05;
   // double lat_rate = std::abs(debug->heading_error() * v_ego);
-  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1
+  // zjc@20260907: Dynamic adjustment of mpc_ts_
+  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1 改成 0.05
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     mpc_ts_target = config_.solver_config().mpc_ts() * 2.0;
   }else{
@@ -2951,6 +2968,7 @@ bool LatController::RsampleTrajectory(MpcSlDebug* const debug) {
 }
 
 bool LatController::RsampleTrajectoryXy() {
+  // TODO: 可考虑减小 kLowSpeedSamplingThreshold， 1.0？ 0.5？
   constexpr double kLowSpeedSamplingThreshold = 2.0;
   constexpr double kSIntervalEps = 1e-6;
 
