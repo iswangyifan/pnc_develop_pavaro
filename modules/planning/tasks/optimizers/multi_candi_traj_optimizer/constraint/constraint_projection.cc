@@ -239,9 +239,13 @@ bool ConstraintProjection::ComputeLateralBounds(
       lane_info->reference_line().XYToSL(proj_xy, &proj_sl);
   const ReferenceLine& road_line = has_lane ? lane_info->reference_line()
                                             : reference_line;
+  // 只有地图车道给的路宽才是真路沿。编队虚拟线的路宽是按半条车道拍出来的。
+  const bool road_from_map =
+      road_line.platoon_property().type ==
+      PlatooningRefLineProperty::Type::LANE_CENTER_LINE;
 
-  // 固定当前航向，把后轴中心沿本候选参考线法向平移 delta。每个车身角点都
-  // 在线性化后给出一个 delta 区间，求交集即可同时覆盖车头、车尾和变宽路段。
+  // 固定当前航向，把后轴点沿本候选参考线法向平移 delta，下面每个采样点都给出
+  // 一个 delta 区间，求交集就是可行区间。
   const Position n_ref(-std::sin(proj.theta()), std::cos(proj.theta()));
   const Position o(proj.x(), proj.y());
   // proj 就是投影脚点，法向投影即 XYToSL 的 l，不必再查一次。
@@ -252,16 +256,25 @@ bool ConstraintProjection::ComputeLateralBounds(
   bounds->ref_l = ref_l;
   bounds->proj_point = o;
   bounds->proj_normal = n_ref;
-  const auto& tractor = truck_config_.tractor_config();
-  const double center_offset = tractor.rear_axle_to_center();
-  const double center_x = xy_point.x() + center_offset * std::cos(ego_heading);
-  const double center_y = xy_point.y() + center_offset * std::sin(ego_heading);
-  const std::vector<PolyPoint> corners = BuildBoxCorners(
-      center_x, center_y, ego_heading, 0.5 * tractor.length(),
-      0.5 * tractor.width());
+  bounds->road_from_map = road_from_map;
+
+  // 真路沿才按四个车身角点收边界，斜行的车长投影和变宽路段都能覆盖到。虚拟线
+  // 的路宽只有半条车道，8 米长的车贴不住一条弯的历史路径，再套轮廓包络只会算
+  // 出空集，所以只按参考点扣硬间距。
+  std::vector<PolyPoint> samples;
+  if (road_from_map) {
+    const auto& tractor = truck_config_.tractor_config();
+    const double center_offset = tractor.rear_axle_to_center();
+    samples = BuildBoxCorners(
+        xy_point.x() + center_offset * std::cos(ego_heading),
+        xy_point.y() + center_offset * std::sin(ego_heading), ego_heading,
+        0.5 * tractor.length(), 0.5 * tractor.width());
+  } else {
+    samples.emplace_back(xy_point.x(), xy_point.y());
+  }
   double delta_min = -std::numeric_limits<double>::infinity();
   double delta_max = std::numeric_limits<double>::infinity();
-  for (const auto& corner : corners) {
+  for (const auto& corner : samples) {
     pnc::SLPoint corner_sl;
     if (!road_line.XYToSL(pnc::Vec2d(corner.x(), corner.y()), &corner_sl)) {
       return false;
@@ -555,7 +568,9 @@ void ConstraintProjection::BuildStepConstraints(
         double hi = bounds.road_max;
         if (hi < lo) {
           lo = hi = 0.5 * (lo + hi);
-          ++road_too_narrow_steps_;
+          if (bounds.road_from_map) {
+            ++road_too_narrow_steps_;
+          }
         }
         initial_road_violation_ << std::max(0.0, lo - bounds.ref_l),
             std::max(0.0, bounds.ref_l - hi);
@@ -735,12 +750,15 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     if (max_l < min_l) {
       min_l = max_l = 0.5 * (max_l + min_l);
     }
-    // 路沿那层单独折一次，出口验收要拿它当硬边界。折了才是真的路窄放不下车身。
+    // 路沿那层单独折一次。只有来自地图的边界才是硬的，折了才算真的路窄放不下
+    // 车身；虚拟线那份照样建半平面塑形，但不参与出口拒绝。
     double road_lo_l = bounds.road_min;
     double road_hi_l = bounds.road_max;
     if (road_hi_l < road_lo_l) {
       road_lo_l = road_hi_l = 0.5 * (road_lo_l + road_hi_l);
-      ++road_too_narrow_steps_;
+      if (bounds.road_from_map) {
+        ++road_too_narrow_steps_;
+      }
     }
     // 路沿只允许起点恢复余量；不能再按未来种子做可达性裁剪，否则种子出路
     // 会把硬边界一起带出去。
@@ -757,6 +775,7 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     rb.hi = -upper.b;
     rb.road_lo = n.dot(o) + road_lo_l;
     rb.road_hi = n.dot(o) + road_hi_l;
+    rb.road_hard = bounds.road_from_map;
     rb.theta_road = std::atan2(-n.x(), n.y());
     TractorLateralReach(truck_config_, X_ref[i](2) - rb.theta_road,
                         &rb.reach_left, &rb.reach_right);
@@ -789,7 +808,11 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
     }
     const double proj = rb.n.dot(X[i].head<2>());
     out.lane = std::max(out.lane, std::max(rb.lo - proj, proj - rb.hi));
-    // 路沿是硬边界，越界量按它算；heading_extra 同理只围绕路沿报。
+    // 只有地图给的路沿才是硬边界。没地图时边界是编队虚拟线拍出来的，拿它拒
+    // 候选会把弯道跟车整帧毙掉，越界量归到 lane 那档只报不拒。
+    if (!rb.road_hard) {
+      continue;
+    }
     const double under = rb.road_lo - proj;
     const double over = proj - rb.road_hi;
     out.road = std::max(out.road, std::max(under, over));

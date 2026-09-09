@@ -159,10 +159,12 @@ class ConstraintProjection {
     double ref_l = 0.0;
     Position proj_point = Position::Zero();
     Position proj_normal = Position::Zero();
+    // 路宽是不是来自地图车道。编队虚拟线的路宽是拍出来的，不算硬安全边界。
+    bool road_from_map = false;
   };
 
-  // 以 xy_point 为后轴中心、ego_heading 为航向解出两组边界。路沿由四个车身角
-  // 点各自 s 处的路宽共同收缩；step 用于车道线恢复。
+  // 以 xy_point 为后轴中心、ego_heading 为航向解出两组边界。地图路沿由四个车
+  // 身角点各自 s 处的路宽共同收缩，虚拟线只扣硬间距；step 用于车道线恢复。
   bool ComputeLateralBounds(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -194,6 +196,8 @@ class ConstraintProjection {
     double hi = 0.0;                // n·x 的上界
     double road_lo = 0.0;
     double road_hi = 0.0;
+    // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
+    bool road_hard = false;
     // 建约束时车身相对道路的左右伸出，用来估算输出航向下会多出多少。
     double reach_left = 0.0;
     double reach_right = 0.0;
