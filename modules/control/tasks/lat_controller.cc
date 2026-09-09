@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260907.161555;
+    (*nv_ptr_)["lat_controller_version"] = 20260907.194555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -1582,29 +1582,37 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // zjc@20260902 Add: Smooth according to the trend of change
-  if (std::isfinite(steer_cmd_error)) {
-    if (prev_use_cartesian_output_ && !use_cartesian_output) {
-      is_steer_cmd_error_increasing_ = is_steer_cmd_cartesian_increasing_;
+  // zjc@20260907 Judge the trend based on 10 historical data
+  const int kMaxFrameCount = 10;
+  mpc_error_trend_analyzer_.SetMaxFrame(kMaxFrameCount);
+  mpc_cartesian_trend_analyzer_.SetMaxFrame(kMaxFrameCount);
+  if (std::isfinite(steer_cmd_error) && !use_cartesian_output) {
+    mpc_cartesian_trend_analyzer_.Clear();
+    mpc_error_trend_analyzer_.Push(steer_cmd_error);
+    double slope_error = mpc_error_trend_analyzer_.GetTrendSlope();
+    if (slope_error > 1e-5) {
+      mpc_error_trend_ = 1;
+    } else if (slope_error < -1e-5) {
+      mpc_error_trend_ = -1;
     } else {
-      if (steer_cmd_error >= prev_steer_cmd_error_) {
-        is_steer_cmd_error_increasing_ = true;
-      } else {
-        is_steer_cmd_error_increasing_ = false;
-      }
+      mpc_error_trend_ = 0;
     }
-    prev_steer_cmd_error_ = steer_cmd_error;
+
+    ADEBUG << "slope_error: " << slope_error;
   }
-  if (std::isfinite(steer_cmd_cartesian)) {
-    if (!prev_use_cartesian_output_ && use_cartesian_output) {
-      is_steer_cmd_cartesian_increasing_ = is_steer_cmd_error_increasing_;
+  if (std::isfinite(steer_cmd_cartesian) && use_cartesian_output) {
+    mpc_error_trend_analyzer_.Clear();
+    mpc_cartesian_trend_analyzer_.Push(steer_cmd_cartesian);
+    double slope_xy = mpc_cartesian_trend_analyzer_.GetTrendSlope();
+    if (slope_xy > 1e-5) {
+      mpc_cartesian_trend_ = 1;
+    } else if (slope_xy < -1e-5) {
+      mpc_cartesian_trend_ = -1;
     } else {
-      if (steer_cmd_cartesian >= prev_steer_cmd_cartesian_) {
-        is_steer_cmd_cartesian_increasing_ = true;
-      } else {
-        is_steer_cmd_cartesian_increasing_ = false;
-      }
+      mpc_cartesian_trend_ = 0;
     }
-    prev_steer_cmd_cartesian_ = steer_cmd_cartesian;
+    
+    ADEBUG << "slope_xy: " << slope_xy;
   }
 
   // zjc@20260827 Add: Smooth transition for switching between dual MPC
@@ -1627,14 +1635,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   if (is_need_to_smooth_transition_) {
     if (steer_cmd_blended > prev_mpc_steer_out) {
-      if (!is_steer_cmd_error_increasing_ && !is_steer_cmd_cartesian_increasing_) {
+      if (mpc_error_trend_ < 0 && mpc_cartesian_trend_ < 0) {
         steer_cmd_blended = prev_mpc_steer_out;
       } else {
         steer_cmd_blended = std::min(steer_cmd_blended, 
           prev_mpc_steer_out + kMpcSmoothTransitionStep / kRadToSteerDeg);
       }
     } else {
-      if (is_steer_cmd_error_increasing_ && is_steer_cmd_cartesian_increasing_) {
+      if (mpc_error_trend_ > 0 && mpc_cartesian_trend_ > 0) {
         steer_cmd_blended = prev_mpc_steer_out;
       } else {
         steer_cmd_blended = std::max(steer_cmd_blended, 
@@ -1667,7 +1675,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["delta_mpc_desired"] = delta_mpc_desired * kRadToSteerDeg;
     (*nv_ptr_)["is_need_to_smooth_transition"] = is_need_to_smooth_transition_;
     (*nv_ptr_)["mpc_smooth_transition_cnt"] = mpc_smooth_transition_cnt_;
-
+    (*nv_ptr_)["mpc_error_trend"] = mpc_error_trend_;
+    (*nv_ptr_)["mpc_cartesian_trend"] = mpc_cartesian_trend_;
   }
   ADEBUG << "run_both_mpc_flag: " << run_both_mpc;
   ADEBUG << "run_error_only: " << run_error_only;
@@ -1686,8 +1695,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "mpc_smooth_transition_cnt: " << mpc_smooth_transition_cnt_;
   ADEBUG << "is_steer_cmd_error_available: " << std::isfinite(steer_cmd_error);
   ADEBUG << "is_steer_cmd_cartesian_available: " << std::isfinite(steer_cmd_cartesian);
-  ADEBUG << "is_steer_cmd_cartesian_increasing: " << is_steer_cmd_cartesian_increasing_;
-  ADEBUG << "is_steer_cmd_error_increasing: " << is_steer_cmd_error_increasing_;
+  ADEBUG << "mpc_error_trend: " << mpc_error_trend_;
+  ADEBUG << "mpc_cartesian_trend: " << mpc_cartesian_trend_;
 
   // 限制方向盘转角
   const double current_steer_bound =

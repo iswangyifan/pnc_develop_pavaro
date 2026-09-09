@@ -24,6 +24,7 @@
 #include <fstream>
 #include <memory>
 #include "common/filter/steering_adaptive_filter.h"
+#include "common/trend_analyzer.h"
 
 namespace deepway {
 namespace control {
@@ -301,12 +302,12 @@ class LatController : public Task {
   double prev_mpc_steer_out = 0.0;
   bool is_need_to_smooth_transition_ = false;
   int mpc_smooth_transition_cnt_ = 0;
-  // zjc@20260902 Add: Smooth according to the trend of change
-  bool is_steer_cmd_error_increasing_ = false;
-  bool is_steer_cmd_cartesian_increasing_ = false;
-  double prev_steer_cmd_error_ = 0.0;
-  double prev_steer_cmd_cartesian_ = 0.0;
-
+  // zjc@20260907 Judge the trend based on 10 historical data
+  TrendAnalyzer mpc_error_trend_analyzer_;
+  TrendAnalyzer mpc_cartesian_trend_analyzer_;
+  int mpc_error_trend_ = 0;
+  int mpc_cartesian_trend_ = 0;
+  
 };
 
 }  // namespace control
