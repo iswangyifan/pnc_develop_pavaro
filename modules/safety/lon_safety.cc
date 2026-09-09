@@ -165,7 +165,7 @@ bool LonSafety::Process(const LocalView& local_view,
         local_view_.safety_related_obstacles->perception_obstacle()[1];     //1
         AINFO << " ,aeb_reldisX= " << aeb_vehicle_obstacle.position().x() - 6.5
               << " ,aeb_reldisY= " << aeb_vehicle_obstacle.position().y()
-              << " ,aeb_relspdX= " << aeb_vehicle_obstacle.velocity().x()
+              << " ,aeb_objspdX= " << aeb_vehicle_obstacle.velocity().x()
               << " ,aeb_relspdY= " << aeb_vehicle_obstacle.velocity().y();
 
     auto aeb_vru_obstacle =  
@@ -344,7 +344,38 @@ bool LonSafety::Process(const LocalView& local_view,
                       FLAGS_longitudinal_distance_buffer_for_test;
   d_soft_min = std::max(d_soft_min, 0.0);
 
-  // Predict the relative motion for the next second. The front vehicle is
+  struct SpeedRecord {
+    double timestamp;
+    double speed;
+    double filtered_speed;
+    int obstacle_id;
+  };
+  static std::deque<SpeedRecord> fcw_speed_history;
+  static std::deque<double> accspd_buffer;
+
+  const double current_time = pnc::Time::NowInSeconds();
+
+  // Clear history when target switches. The prediction model below is only
+  // enabled during the first two seconds after a new target is selected.
+  if (aeb_target_obstacle_id != previous_aeb_target_id_) {
+    AINFO << "aeb target switched: " << previous_aeb_target_id_
+          << " -> " << aeb_target_obstacle_id << ", clearing history";
+    fcw_speed_history.clear();
+    accspd_buffer.clear();
+    previous_aeb_target_id_ = aeb_target_obstacle_id;
+    aeb_target_start_time_ = current_time;
+    filtered_front_vehicle_speed_ = 0.0;
+    front_vehicle_accspd_ = 0.0;
+    stable_deceleration_count_ = 0;
+    invalid_acceleration_count_ = 0;
+    filtered_front_vehicle_speed_initialized_ = false;
+  }
+
+  constexpr double kNewTargetPredictionDuration = 5.0;
+  const bool use_new_target_prediction =
+      current_time - aeb_target_start_time_ < kNewTargetPredictionDuration;
+
+  // Predict the relative motion for the next 0.6 seconds. The front vehicle is
   // assumed to brake at -6 m/s^2, while the ego vehicle keeps its current
   // speed during this prediction horizon.
   constexpr double kPredictionTime = 0.6;
@@ -352,36 +383,49 @@ bool LonSafety::Process(const LocalView& local_view,
   // Use the low-pass speed estimate when available. This prevents low-speed
   // target-velocity noise from directly causing AEB command oscillation. The
   // first valid frame uses the raw speed to initialize the estimate below.
-  const double front_speed_for_prediction = std::max(
-      filtered_front_vehicle_speed_initialized_
-          ? filtered_front_vehicle_speed_
-          : aeb_front_vehicle_speed,
-      0.0);
-  const double predicted_front_speed = std::max(
-      0.0, front_speed_for_prediction +
-               kPredictedFrontVehicleDeceleration * kPredictionTime);
+  const double front_speed_for_prediction =
+      use_new_target_prediction
+          ? std::max(filtered_front_vehicle_speed_initialized_
+                         ? filtered_front_vehicle_speed_
+                         : aeb_front_vehicle_speed,
+                     0.0)
+          : std::max(aeb_front_vehicle_speed, 0.0);
+  const double predicted_front_speed = use_new_target_prediction
+                                           ? std::max(
+                                                 0.0, front_speed_for_prediction +
+                                                          kPredictedFrontVehicleDeceleration *
+                                                              kPredictionTime)
+                                           : front_speed_for_prediction;
 
-  double front_displacement =
-      front_speed_for_prediction * kPredictionTime +
-      0.5 * kPredictedFrontVehicleDeceleration * kPredictionTime *
-          kPredictionTime;
-  if (predicted_front_speed <= 0.0) {
+  double front_displacement = front_speed_for_prediction * kPredictionTime;
+  if (use_new_target_prediction) {
+    front_displacement =
+        front_speed_for_prediction * kPredictionTime +
+        0.5 * kPredictedFrontVehicleDeceleration * kPredictionTime *
+            kPredictionTime;
+  }
+  if (use_new_target_prediction && predicted_front_speed <= 0.0) {
     // The front vehicle stops before the end of the prediction horizon.
     front_displacement =
         front_speed_for_prediction * front_speed_for_prediction /
         (2.0 * std::fabs(kPredictedFrontVehicleDeceleration));
   }
 
-  const double ego_displacement =
-      std::max(ego_speed, 0.0) * kPredictionTime;
-  const double relative_displacement =
-      ego_displacement - front_displacement;
-  const double predicted_relative_distance =
-      aeb_current_distance - relative_displacement;
-  const double predicted_relative_speed = std::max(
-      0.0, ego_speed - predicted_front_speed);
+  double ego_displacement = 0.0;
+  double relative_displacement = 0.0;
+  double predicted_relative_distance = aeb_current_distance;
+  double predicted_relative_speed =
+      std::max(0.0, ego_speed - aeb_front_vehicle_speed);
+  if (use_new_target_prediction) {
+    ego_displacement = std::max(ego_speed, 0.0) * kPredictionTime;
+    relative_displacement = ego_displacement - front_displacement;
+    predicted_relative_distance =
+        aeb_current_distance - relative_displacement;
+    predicted_relative_speed = std::max(0.0, ego_speed - predicted_front_speed);
+  }
 
-  AINFO << "AEB 1s prediction: front_speed=" << front_speed_for_prediction
+  AINFO << "AEB prediction enabled=" << use_new_target_prediction
+        << ", front_speed=" << front_speed_for_prediction
         << " predicted_front_speed=" << predicted_front_speed
         << " ego_displacement=" << ego_displacement
         << " front_displacement=" << front_displacement
@@ -403,36 +447,12 @@ bool LonSafety::Process(const LocalView& local_view,
 
   // Calculate front vehicle deceleration: (current_speed - speed_0.4s_ago) / 0.4
   // with 10-point moving average filter and target ID tracking
-  struct SpeedRecord {
-    double timestamp;
-    double speed;
-    double filtered_speed;
-    int obstacle_id;
-  };
-  static std::deque<SpeedRecord> fcw_speed_history;
-  static std::deque<double> accspd_buffer;
   const double kDeltaTime = 0.4;  // 0.4s lookback
   const int kFilterSize = 10;     // 10-point moving average
   constexpr double kLowSpeedFilterAlpha = 0.25;
   constexpr double kAccelerationDeadband = 0.3;
   constexpr int kStableDecelerationFrames = 3;
   constexpr int kMaxInvalidAccelerationFrames = 3;
-
-  double current_time = pnc::Time::NowInSeconds();
-
-  // Clear history when target switches
-  if (aeb_target_obstacle_id != previous_aeb_target_id_) {
-    AINFO << "aeb target switched: " << previous_aeb_target_id_
-          << " -> " << aeb_target_obstacle_id << ", clearing history";
-    fcw_speed_history.clear();
-    accspd_buffer.clear();
-    previous_aeb_target_id_ = aeb_target_obstacle_id;
-    filtered_front_vehicle_speed_ = 0.0;
-    front_vehicle_accspd_ = 0.0;
-    stable_deceleration_count_ = 0;
-    invalid_acceleration_count_ = 0;
-    filtered_front_vehicle_speed_initialized_ = false;
-  }
 
   double front_vehicle_accspd_raw = 0.0;
   bool has_valid_acceleration_sample = false;
@@ -616,7 +636,7 @@ bool LonSafety::Process(const LocalView& local_view,
     } else {
       aeb_brake_decelerate_ =
           -(braking_relative_speed * braking_relative_speed) /
-          (2 * brake_distance_);
+          (2 * brake_distance_) + front_vehicle_accspd;
     }
     AINFO << "aeb_brake_decelerate_:" << aeb_brake_decelerate_
           << " ,brake_distance_:" << brake_distance_
@@ -628,7 +648,7 @@ bool LonSafety::Process(const LocalView& local_view,
     // Negative values represent braking. Keep the command within the
     // configured braking range and prevent a positive command.
     aeb_brake_decelerate_ = std::clamp(
-        aeb_brake_decelerate_, config_.imminent_brake_cmd(), -2.5);
+        aeb_brake_decelerate_, config_.imminent_brake_cmd(), -2.5) ;
     AINFO << "aeb_brake_decelerate_limit_:" << aeb_brake_decelerate_;
     
     if(aeb_current_distance > d_min + 2.0) {
