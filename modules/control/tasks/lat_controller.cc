@@ -1071,7 +1071,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260902.175555;
+    (*nv_ptr_)["lat_controller_version"] = 20260906.161555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
   }
@@ -2039,6 +2039,38 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   
   double steer_heading_error_comp_lookahead = compute_steer_heading_comp(
     max_kappa, lookahead_heading_error_used, pnc::TruckStateProvider::speed());
+
+  // zjc@20260904: Reduce the heading_error_comp_lookahead output at high speeds
+  // compute_steer_heading_comp() 是基于kp=1的航向角误差的P控制器，无ID控制，高速阶段航向角误差补偿量过大导致车辆画龙
+  if (!use_cartesian_output && std::abs(max_kappa) < 1.0 / 1000.0) {
+    double kp = 0.5;
+    if (pnc::TruckStateProvider::speed() > 75.0 / 3.6) {
+      kp = 0.2;
+    } else if (pnc::TruckStateProvider::speed() > 60.0 / 3.6) {
+      kp = 0.3;
+    } else if (pnc::TruckStateProvider::speed() > 40.0 / 3.6) {
+      kp = 0.4;
+    } else {
+      kp = 0.5;
+    }
+    steer_heading_error_comp_lookahead = 0.0 - kp * lookahead_heading_error_used;
+  }
+  
+  const double steer_comp_rate_limit = 3.0; // deg/s
+  const double steer_comp_setp_limit = steer_comp_rate_limit * FLAGS_control_period / kRadToSteerDeg;
+  double diff_steer_heading_error_comp_lookahead = steer_heading_error_comp_lookahead - 
+                                                   prev_steer_heading_error_comp_lookahead_;
+  if (std::abs(diff_steer_heading_error_comp_lookahead) > steer_comp_setp_limit) {
+    if (diff_steer_heading_error_comp_lookahead > 0.0) {
+      steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ + 
+                                         steer_comp_setp_limit;
+    } else {
+      steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ - 
+                                         steer_comp_setp_limit;
+    }
+  }
+  prev_steer_heading_error_comp_lookahead_ = steer_heading_error_comp_lookahead;
+
   steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
     -heading_comp_limit_rad, heading_comp_limit_rad);
   const double steer_heading_error_lookahead =
