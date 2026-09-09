@@ -306,9 +306,6 @@ class LatController : public Task {
   bool is_steer_cmd_cartesian_increasing_ = false;
   double prev_steer_cmd_error_ = 0.0;
   double prev_steer_cmd_cartesian_ = 0.0;
-  // zjc@20260828 Add correction in extreme situations
-  int correction_extreme_situation_cnt_ = 0;
-
 
 };
 
