@@ -304,6 +304,42 @@ class LeadVehicle {
   }
 
  private:
+  class LeadReferenceFitStateMachine {
+   public:
+    struct Result {
+      bool active = false;
+      double weight = 0.15;
+      double segment_length = 3.5;
+    };
+
+    Result Update(const double now, const bool turn_enter,
+                  const double ego_speed, const double motion_kappa,
+                  const double steering_kappa, const double normal_weight,
+                  const double normal_segment_length);
+
+    void Reset();
+
+   private:
+    enum class State {
+      NORMAL = 0,
+      LOW_SPEED_TURN = 1,
+    };
+
+    static constexpr bool kEnableContinuousSpeedInterpolation = false;
+    static constexpr double kTurnExitKappa = 0.005;
+    static constexpr uint32_t kTurnExitFrameCount = 10;
+    static constexpr double kInterpolationStartSpeed = 15.0 / 3.6;
+    static constexpr double kInterpolationEndSpeed = 20.0 / 3.6;
+    static constexpr double kSpecialWeight = 0.15;
+    static constexpr double kSpecialSegmentLength = 3.5;
+    static constexpr double kMaxUpdateGap = 1.0;
+
+    State state_ = State::NORMAL;
+    uint32_t recovery_count_ = 0;
+    double last_update_time_ = 0.0;
+    bool has_last_update_time_ = false;
+  };
+
   bool ChooseLeadVehicle(
       const pnc::LeadVehicles& lead_vehicles,
       const pnc::PlatoonState& platoon_state,
@@ -536,6 +572,8 @@ class LeadVehicle {
   bool IsMoveBack(const HistoryDate& current_data);
 
  private:
+  LeadReferenceFitStateMachine reference_fit_state_machine_;
+
   std::shared_ptr<PlanningInternal> internal_;
 
   std::string id_;
