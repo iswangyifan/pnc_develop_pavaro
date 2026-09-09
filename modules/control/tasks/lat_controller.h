@@ -25,6 +25,7 @@
 #include <memory>
 #include "common/filter/steering_adaptive_filter.h"
 #include "common/trend_analyzer.h"
+#include "common/serpentine_driving_detector.h"
 
 namespace deepway {
 namespace control {
@@ -307,7 +308,11 @@ class LatController : public Task {
   TrendAnalyzer mpc_cartesian_trend_analyzer_;
   int mpc_error_trend_ = 0;
   int mpc_cartesian_trend_ = 0;
-  
+  // zjc@20260907 Limit error-comp when serpentine‑driving at high-speed
+  SerpentineDrivingDetector serpentine_detector_;
+  SerpentineDrivingParam serpentine_params_;
+  double error_comp_factor_ = 1.0;
+
 };
 
 }  // namespace control

@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260907.194555;
+    (*nv_ptr_)["lat_controller_version"] = 20260908.153555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -2093,7 +2093,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
     -heading_comp_limit_rad, heading_comp_limit_rad);
-  const double steer_heading_error_lookahead =
+  double steer_heading_error_lookahead =
       heading_comp_blend_weight_ * steer_heading_error_comp_lookahead;
 
   if(nv_ptr_ != nullptr) {
@@ -2245,6 +2245,61 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
 
+  // zjc@20260907 Limit error-comp when serpentine‑driving at high-speed
+  // 判断产生画龙
+  serpentine_params_.kappa_thresh = 1e-3;
+  serpentine_params_.window_frame_cnt = 300U;
+  serpentine_params_.min_sample = 20U;
+  serpentine_params_.lat_err_cross_zero_thresh = 2;
+  serpentine_params_.heading_err_cross_zero_thresh = 3;
+  serpentine_params_.steer_req_reverse_thresh = 3;
+  serpentine_params_.steer_act_reverse_thresh = 3;
+  serpentine_params_.lat_err_peak_thresh = 0.02;
+  serpentine_params_.heading_err_peak_thresh = 0.003;
+  serpentine_params_.steer_req_peak_thresh = 4.0;
+  serpentine_params_.steer_act_peak_thresh = 3.0;
+  serpentine_params_.hold_frame_thresh = 50;
+  serpentine_detector_.Update(serpentine_params_);
+
+  bool is_serpentine_driving = false;
+  if (std::isfinite(steer_cmd_error) && !use_cartesian_output) {
+    is_serpentine_driving = serpentine_detector_.IsSerpentineDrivingDetected(
+      matched_kappa, debug->mpc_l_error(), debug->heading_error(), 
+      steer_cmd_error * kRadToSteerDeg, real_steering_angle_ * kRadToSteerDeg);
+  } else {
+    serpentine_detector_.Reset();
+  }
+
+  // 画龙时减小补偿
+  double target_error_comp_factor = 1.0;
+  if (is_serpentine_driving) {
+    if (std::abs(max_kappa) < 5e-4) {
+      target_error_comp_factor = 0.2;
+      if (std::abs(steer_cmd_error) < std::abs(steer_heading_error_lookahead)) {
+        target_error_comp_factor = 0.1;
+      }
+    } else {
+      target_error_comp_factor = 0.4;
+    }
+  }
+
+  // 补偿系数过渡
+  double smooth_alpha_error = 0.02;
+  if (target_error_comp_factor > error_comp_factor_) {
+    smooth_alpha_error = 0.005;
+  }
+  error_comp_factor_ += smooth_alpha_error * (target_error_comp_factor - error_comp_factor_);
+  error_comp_factor_ = pnc::Clamp(error_comp_factor_, 0.1, 1.0);
+
+  steer_yawrate_cmd *= error_comp_factor_;
+  steer_heading_error_lookahead *= error_comp_factor_;
+  lat_err_pid_comp *= error_comp_factor_;
+  AINFO << "is_serpentine_driving: " << is_serpentine_driving;
+  AINFO << "error_comp_factor: " << error_comp_factor_;
+  AINFO << "steer_yawrate_cmd_final: " << steer_yawrate_cmd * kRadToSteerDeg;
+  AINFO << "heading_error_lookahead_cmd_final: " << steer_heading_error_lookahead * kRadToSteerDeg;
+  AINFO << "lat_err_pid_comp_final: " << lat_err_pid_comp * kRadToSteerDeg;
+
   // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
   if (fabs(control_cmd[0]) <= dead_threshold) {
@@ -2285,6 +2340,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       (steer_angle_raw + lat_err_pid_comp) * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_sum_lookahead_plus_lat_pid"] = 
       (steer_angle_raw_lookahead + lat_err_pid_comp) * kRadToSteerDeg;
+    (*nv_ptr_)["error_comp_factor"] = error_comp_factor_;
+    (*nv_ptr_)["is_serpentine_driving"] = is_serpentine_driving;
   }
 
   steer_angle_raw += lat_err_pid_comp;
