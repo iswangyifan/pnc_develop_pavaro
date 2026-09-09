@@ -22,6 +22,10 @@ namespace {
 constexpr double kMinimumObstacleDimensionM = 1.0e-3;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
+// PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
+// 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
+constexpr int32_t kRadarOnlyFusionState = 2;
+constexpr int32_t kReserveFusionState = 0;
 constexpr double kTtcGateEps = 1.0e-6;
 constexpr double kDegToRad = M_PI / 180.0;
 
@@ -69,14 +73,14 @@ const char* TtcSkipReason(bool in_front_corridor, double gap_m,
 void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
                           const PredictionObstacleEnrichmentOptions& options,
                           const WorldModelObstacle& obstacle) {
-  const double dx = obstacle.x - ego.x;
-  const double dy = obstacle.y - ego.y;
-  const double cos_h = std::cos(ego.heading);
-  const double sin_h = std::sin(ego.heading);
+  const double dx = obstacle.x - ego.loc_x;
+  const double dy = obstacle.y - ego.loc_y;
+  const double cos_h = std::cos(ego.loc_heading);
+  const double sin_h = std::sin(ego.loc_heading);
   const double obs_ego_x = dx * cos_h + dy * sin_h;
   const double obs_ego_y = -dx * sin_h + dy * cos_h;
   const double heading_rel =
-      geometry::NormalizeAngle(obstacle.heading - ego.heading);
+      geometry::NormalizeAngle(obstacle.heading - ego.loc_heading);
   const double heading_diff_deg = std::fabs(heading_rel) / kDegToRad;
   const double half_extent = ObstacleLongitudinalHalfExtent(
       heading_rel, obstacle.length, obstacle.width);
@@ -112,6 +116,10 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
 
 bool IsValidDimension(double value) {
   return std::isfinite(value) && value > kMinimumObstacleDimensionM;
+}
+
+bool IsRadarOnlyFusion(int32_t fusion_state) {
+  return fusion_state == kRadarOnlyFusionState || fusion_state == kReserveFusionState;
 }
 
 void AppendInvalidDimensionIssue(const WorldModelObstacle& obstacle,
@@ -188,6 +196,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
 
   double static_speed_threshold_mps = kDefaultStaticSpeedThresholdMps;
   double static_displacement_threshold_m = kDefaultStaticDisplacementThresholdM;
+  bool drop_radar_only = true;
   PredictionObstacleEnrichmentOptions enrichment_options;
   const SafetyGuardianConfig* config = nullptr;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
@@ -196,6 +205,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     static_speed_threshold_mps = processing_config.static_speed_threshold_mps;
     static_displacement_threshold_m =
         processing_config.static_prediction_displacement_threshold_m;
+    drop_radar_only = processing_config.drop_radar_only;
     enrichment_options = MakeEnrichmentOptions(*config);
   }
 
@@ -215,6 +225,12 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     if (!valid_length || !valid_width) {
       continue;
     }
+    if (drop_radar_only && IsRadarOnlyFusion(obstacle.fusion_state)) {
+      ADEBUG << "processed obs skip radar_only id=" << obstacle.id
+             << " fusion_state=" << obstacle.fusion_state
+             << " is_debug_obstacle=" << obstacle.is_debug_obstacle;
+      continue;
+    }
 
     world_model->processed_prediction_obstacles.emplace_back(obstacle);
   }
@@ -228,7 +244,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   }
 
   if (frame->ego_model().HasState() && frame->ego_model().State().valid) {
-    const EgoState& ego = frame->ego_model().PlanningFrameState();
+    const EgoState& ego = frame->ego_model().State();
     const auto planning_path =
         frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
     const EgoRegionMap* region_map =

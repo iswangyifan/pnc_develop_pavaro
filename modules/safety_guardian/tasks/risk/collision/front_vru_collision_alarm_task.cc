@@ -96,10 +96,8 @@ bool InCrossingArea(const WorldModelObstacle& obstacle) {
   if (obstacle.collision_info.has_collision) {
     const CollisionContactRegion region =
         obstacle.collision_info.contact_region;
-    if (region == CollisionContactRegion::LEFT ||
-        region == CollisionContactRegion::RIGHT) {
-      return true;
-    }
+    // LEFT/RIGHT body overlap is side squeeze / overtake, not a front crossing.
+    // Crossing uses the forward funnel polygons only.
     if (region == CollisionContactRegion::FRONT ||
         region == CollisionContactRegion::FRONT_LEFT ||
         region == CollisionContactRegion::FRONT_RIGHT ||
@@ -183,7 +181,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->front_vru_collision_warning;
+  auto* alarm = &alarms->front_vru_collision_warn;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -192,7 +190,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -289,7 +287,12 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       std::max<std::size_t>(1, config.consecutive_frames);
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
-    alarms->reserved_1.active = true;
+    alarms->front_warn.active = true;
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::FRONT_VRU, "front_vru_collision",
+        RiskDirection::FRONT, false, false, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
   AINFO << "front vru collision: active=" << Yn(alarm->active)
         << " raw_pred=" << raw_pred_n

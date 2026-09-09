@@ -34,7 +34,7 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
 }
 
 bool IsVehicle(const WorldModelObstacle& obstacle) {
-  return obstacle.type == WorldModelObstacle::ObstacleType::VEHICLE;
+  return classified_alarm::IsVehicle(obstacle);
 }
 
 double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
@@ -44,13 +44,13 @@ double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
 bool IsSameDirection(const WorldModelObstacle& obstacle, const EgoState& ego,
                      double max_heading_diff_deg) {
   if (!ego.valid || !std::isfinite(obstacle.heading) ||
-      !std::isfinite(ego.heading)) {
+      !std::isfinite(ego.loc_heading)) {
     return false;
   }
   const double max_diff_rad =
       std::max(0.0, max_heading_diff_deg) * kDegToRad;
   const double heading_diff = std::fabs(
-      geometry::NormalizeAngle(obstacle.heading - ego.heading));
+      geometry::NormalizeAngle(obstacle.heading - ego.loc_heading));
   return heading_diff <= max_diff_rad;
 }
 
@@ -160,7 +160,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->side_merging_object_warning;
+  auto* alarm = &alarms->side_merging_warn;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -169,7 +169,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -277,11 +277,17 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
     if (hit_left) {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     }
     if (hit_right) {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     }
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::SIDE_MERGING, "side_merging",
+        classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
+        hit_right, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "side merging: active="

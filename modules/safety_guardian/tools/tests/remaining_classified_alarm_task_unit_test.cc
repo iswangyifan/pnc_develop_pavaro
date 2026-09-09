@@ -30,6 +30,18 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
+const RiskEvidence* FindClassified(const Frame& frame,
+                                   RiskHazardClass hazard) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.source == RiskSource::CLASSIFIED &&
+        evidence.hazard_class == hazard) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
 std::shared_ptr<DependencyInjector> MakeInjector(
     const SafetyGuardianConfig& config) {
   auto injector = std::make_shared<DependencyInjector>();
@@ -56,6 +68,8 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.vru_abnormal_behavior.opposite_heading_deg = 120.0;
   config.classified_risk.vru_abnormal_behavior.consecutive_frames = 3;
   config.classified_risk.potential_cut_in.enabled = true;
+  config.classified_risk.potential_cut_in.min_lat_closing_mps = 0.3;
+  config.classified_risk.potential_cut_in.same_direction_heading_deg = 60.0;
   config.classified_risk.potential_cut_in.consecutive_frames = 3;
   config.classified_risk.wrong_way_vehicle.enabled = true;
   config.classified_risk.wrong_way_vehicle.min_heading_diff_deg = 150.0;
@@ -70,9 +84,6 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
-  ego->state.heading = 0.0;
-  ego->planning_frame_state = ego->state;
-  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -127,11 +138,19 @@ void TestSideVruLatches() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "side vru execute 2");
-  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
              "side vru should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_VRU) == nullptr,
+             "side vru should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "side vru execute 3");
-  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "side vru should latch on frame 3");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_VRU);
+  ExpectTrue(evidence != nullptr, "side vru should write classified evidence");
+  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
+                 !evidence->forbid_right && evidence->allow_brake &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "left side vru forbids left escape and keeps brake as fallback");
 }
 
 void TestSideVruIgnoresVehicle() {
@@ -142,8 +161,39 @@ void TestSideVruIgnoresVehicle() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru vehicle execute");
-  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
              "vehicle should not trigger side vru");
+}
+
+void TestSideVruIgnoresFreightLabeledAsPedestrian() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(63);
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_FREIGHT_HAULER;
+  obstacle.length = 6.73;
+  obstacle.width = 2.63;
+  obstacle.region.ego_right_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru freight execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
+             "freight-hauler box labeled PEDESTRIAN should not be VRU");
+}
+
+void TestSideVruDoesNotFilterDebugObstacle() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(64);
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_PEDESTRIAN;
+  obstacle.length = 0.6;
+  obstacle.width = 0.6;
+  obstacle.is_debug_obstacle = 2;
+  obstacle.region.ego_right_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru debug2 execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
+             "is_debug_obstacle=2 should still trigger classified warnings");
 }
 
 void TestRearFastApproachingByClosingSpeed() {
@@ -155,10 +205,25 @@ void TestRearFastApproachingByClosingSpeed() {
   obstacle.sl_coordinate.SL_s = -30.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "rear closing execute");
+  ExpectTrue(RunTimes(&task, &frame, 2), "rear closing execute 2");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "rear closing should wait for 3 frames");
+  ExpectTrue(
+      FindClassified(frame, RiskHazardClass::REAR_FAST_APPROACH) == nullptr,
+      "rear closing should not write ledger before latch");
+  ExpectTrue(RunTimes(&task, &frame, 1), "rear closing execute 3");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approaching_vehicle_warning.active,
+                 .alarms.rear_fast_approach_veh_warn.active,
              "fast rear closer should latch");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::REAR_FAST_APPROACH);
+  ExpectTrue(evidence != nullptr,
+             "rear closing should write classified evidence");
+  ExpectTrue(evidence != nullptr && !evidence->allow_brake &&
+                 evidence->forbid_left && evidence->forbid_right &&
+                 evidence->direction == RiskDirection::REAR,
+             "rear approach forbids brake and both lateral escapes");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -172,7 +237,7 @@ void TestRearFastApproachingByTtc() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear ttc execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approaching_vehicle_warning.active,
+                 .alarms.rear_fast_approach_veh_warn.active,
              "rear ttc under 3s should latch");
 }
 
@@ -187,7 +252,7 @@ void TestRearSlowFarIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear far execute");
   ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.rear_fast_approaching_vehicle_warning.active,
+                  .alarms.rear_fast_approach_veh_warn.active,
              "slow far rear vehicle should not alarm");
 }
 
@@ -203,7 +268,7 @@ void TestRearOppositeIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear opposite execute");
   ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.rear_fast_approaching_vehicle_warning.active,
+                  .alarms.rear_fast_approach_veh_warn.active,
              "opposite-direction rear vehicle should not alarm");
 }
 
@@ -216,9 +281,16 @@ void TestMultipleVruLatches() {
     AddProcessed(&frame, obstacle);
   }
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "multiple vru execute");
-  ExpectTrue(frame.safety_codriver_model().alarms.multiple_vru_warning.active,
+  ExpectTrue(RunTimes(&task, &frame, 2), "multiple vru execute 2");
+  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warn.active,
+             "multiple vru should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::MULTIPLE_VRU) == nullptr,
+             "multiple vru should not write ledger before latch");
+  ExpectTrue(RunTimes(&task, &frame, 1), "multiple vru execute 3");
+  ExpectTrue(frame.safety_codriver_model().alarms.multiple_vru_warn.active,
              "three nearby vrus should latch");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::MULTIPLE_VRU) != nullptr,
+             "multiple vru should write classified evidence");
 }
 
 void TestMultipleVruBelowCountIgnored() {
@@ -231,7 +303,7 @@ void TestMultipleVruBelowCountIgnored() {
   }
 
   ExpectTrue(RunTimes(&task, &frame, 3), "two vru execute");
-  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warning.active,
+  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warn.active,
              "two nearby vrus should not alarm");
 }
 
@@ -243,10 +315,18 @@ void TestVruAbnormalDarting() {
   obstacle.vel_y_rel = -2.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "vru darting execute");
+  ExpectTrue(RunTimes(&task, &frame, 2), "vru darting execute 2");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.vru_abnormal_behavior_warn.active,
+             "vru darting should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) == nullptr,
+             "vru darting should not write ledger before latch");
+  ExpectTrue(RunTimes(&task, &frame, 1), "vru darting execute 3");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.vru_abnormal_behavior_warning.active,
+                 .alarms.vru_abnormal_behavior_warn.active,
              "laterally darting vru should latch");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) != nullptr,
+             "vru darting should write classified evidence");
 }
 
 void TestVruAbnormalAgainstTraffic() {
@@ -259,7 +339,7 @@ void TestVruAbnormalAgainstTraffic() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru against traffic execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.vru_abnormal_behavior_warning.active,
+                 .alarms.vru_abnormal_behavior_warn.active,
              "front opposite-heading vru should latch");
 }
 
@@ -273,7 +353,7 @@ void TestVruStandingIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "standing vru execute");
   ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.vru_abnormal_behavior_warning.active,
+                  .alarms.vru_abnormal_behavior_warn.active,
              "standing side vru should not count as abnormal");
 }
 
@@ -282,16 +362,29 @@ void TestPotentialCutInLatches() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(101);
   obstacle.region.left_front_cut_in_area = true;
+  obstacle.vel_y_rel = -0.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "cut-in execute 2");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN) == nullptr,
+             "cut-in should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "cut-in execute 3");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in should latch on frame 3");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr, "cut-in should write classified evidence");
+  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
+                 !evidence->forbid_right && evidence->allow_brake,
+             "left cut-in forbids left escape");
+  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "cut-in only lights front_warn");
 }
 
 void TestPotentialCutInIgnoresVru() {
@@ -303,7 +396,7 @@ void TestPotentialCutInIgnoresVru() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in vru execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "vru should not trigger potential cut-in");
 }
 
@@ -316,10 +409,18 @@ void TestWrongWayVehicleLatches() {
   obstacle.vx = 8.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way execute");
+  ExpectTrue(RunTimes(&task, &frame, 2), "wrong-way execute 2");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      !frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
+      "wrong-way should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::WRONG_WAY) == nullptr,
+             "wrong-way should not write ledger before latch");
+  ExpectTrue(RunTimes(&task, &frame, 1), "wrong-way execute 3");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "oncoming front vehicle should latch");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::WRONG_WAY) != nullptr,
+             "wrong-way should write classified evidence");
 }
 
 void TestWrongWaySameDirectionIgnored() {
@@ -333,7 +434,7 @@ void TestWrongWaySameDirectionIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "same-dir execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      !frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "same-direction front vehicle should not alarm");
 }
 
@@ -349,7 +450,7 @@ void TestWrongWaySlowIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "slow wrong-way execute");
   ExpectTrue(
-      !frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      !frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "slow oncoming vehicle should not alarm");
 }
 
@@ -364,7 +465,7 @@ void TestRearCollisionTtcWithoutRearArea() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear collision ttc execute");
   ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approaching_vehicle_warning.active,
+                 .alarms.rear_fast_approach_veh_warn.active,
              "REAR body-overlap ttc should latch");
 }
 
@@ -376,7 +477,7 @@ void TestSideVruUsesLeftCollision() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru collision execute");
-  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warning.active,
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "LEFT body collision should trigger side vru");
 }
 
@@ -384,13 +485,55 @@ void TestCutInUsesFrontLeftCollision() {
   PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(116);
+  obstacle.vel_y_rel = -0.5;
+  obstacle.sl_coordinate.SL_s = 12.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.5);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in collision execute");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.potential_cut_in_warning.active,
-      "FRONT_LEFT body collision should trigger cut-in");
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "nearby same-direction FRONT_LEFT closer should trigger cut-in");
+  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "FRONT_LEFT cut-in still only lights front_warn");
+}
+
+void TestCutInIgnoresCrossingFrontLeft() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(118);
+  obstacle.heading = 2.32;
+  obstacle.vx = -4.84;
+  obstacle.vy = 5.05;
+  obstacle.vel_y_rel = 5.05;
+  obstacle.sl_coordinate.SL_s = 55.0;
+  obstacle.sl_coordinate.SL_l = -2.67;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 3.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing front-left execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "crossing / anti-cut-in FRONT_LEFT overlap should not trigger cut-in");
+}
+
+void TestCutInIgnoresDepartingFrontLeft() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(119);
+  obstacle.vel_y_rel = 1.0;
+  obstacle.sl_coordinate.SL_s = 12.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "departing front-left execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "same-direction vehicle moving away should not trigger cut-in");
 }
 
 void TestWrongWayUsesFrontCollision() {
@@ -404,7 +547,7 @@ void TestWrongWayUsesFrontCollision() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way collision execute");
   ExpectTrue(
-      frame.safety_codriver_model().alarms.wrong_way_vehicle_warning.active,
+      frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "FRONT body collision should count as front corridor for wrong-way");
 }
 
@@ -415,6 +558,8 @@ void TestWrongWayUsesFrontCollision() {
 int main() {
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
+  deepway::safety_guardian::TestSideVruIgnoresFreightLabeledAsPedestrian();
+  deepway::safety_guardian::TestSideVruDoesNotFilterDebugObstacle();
   deepway::safety_guardian::TestRearFastApproachingByClosingSpeed();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearSlowFarIgnored();
@@ -432,6 +577,8 @@ int main() {
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();
   deepway::safety_guardian::TestSideVruUsesLeftCollision();
   deepway::safety_guardian::TestCutInUsesFrontLeftCollision();
+  deepway::safety_guardian::TestCutInIgnoresCrossingFrontLeft();
+  deepway::safety_guardian::TestCutInIgnoresDepartingFrontLeft();
   deepway::safety_guardian::TestWrongWayUsesFrontCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

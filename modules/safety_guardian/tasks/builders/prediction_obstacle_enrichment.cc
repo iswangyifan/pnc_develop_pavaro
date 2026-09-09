@@ -45,13 +45,13 @@ geom::Point2D WorldPointToEgo(double world_x, double world_y, double ego_x,
 // Ego velocity in the world frame.
 // forward = (cos, sin), left = (-sin, cos).
 geom::Point2D EgoVelocityWorld(const EgoState& ego) {
-  const EgoFrameAxes axes = MakeAxes(ego.heading);
+  const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   return {ego.speed_mps * axes.cos_h - ego.lateral_speed_mps * axes.sin_h,
           ego.speed_mps * axes.sin_h + ego.lateral_speed_mps * axes.cos_h};
 }
 
 geom::Point2D EgoAccelerationWorld(const EgoState& ego) {
-  const EgoFrameAxes axes = MakeAxes(ego.heading);
+  const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   return {ego.acceleration_mps2 * axes.cos_h -
               ego.lateral_acceleration_mps2 * axes.sin_h,
           ego.acceleration_mps2 * axes.sin_h +
@@ -319,6 +319,12 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
   region->ego_body_area =
       overlaps(region_map.tractor_polygon) ||
       overlaps(region_map.trailer_polygon);
+  // Body overlap is a perception ghost on the tractor/trailer. Do not also
+  // tag it as blind / side / high-risk / driving / crossing / cut-in.
+  if (region->ego_body_area) {
+    return;
+  }
+
   region->front_blind_area = overlaps(region_map.front_blind_area);
   region->front_driving_area = overlaps(region_map.front_driving_area);
   region->ego_rear_area = overlaps(region_map.ego_rear_area);
@@ -432,7 +438,7 @@ void EnrichPredictionObstacle(
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
 
   // ----- 2) Ego-frame relative kinematics -----
-  const EgoFrameAxes axes = MakeAxes(ego.heading);
+  const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
   const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
 
@@ -493,9 +499,9 @@ void EnrichPredictionObstacle(
 
   // ----- 4) Bumper-aware longitudinal risk (TTC / THW) -----
   const geom::Point2D obs_ego =
-      WorldPointToEgo(obstacle->x, obstacle->y, ego.x, ego.y, axes);
+      WorldPointToEgo(obstacle->x, obstacle->y, ego.loc_x, ego.loc_y, axes);
   const double heading_rel =
-      geom::NormalizeAngle(obstacle->heading - ego.heading);
+      geom::NormalizeAngle(obstacle->heading - ego.loc_heading);
   const double obs_half_extent = ObstacleLongitudinalHalfExtent(
       heading_rel, obstacle->length, obstacle->width);
   // Positive gap => obstacle front face is still ahead of ego bumper.

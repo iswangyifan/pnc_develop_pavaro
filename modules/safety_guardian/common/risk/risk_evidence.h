@@ -18,6 +18,7 @@ struct RiskEvidence {
   RiskSource source = RiskSource::NONE;
   RiskSeverity severity = RiskSeverity::NONE;
   RiskDirection direction = RiskDirection::NONE;
+  RiskHazardClass hazard_class = RiskHazardClass::NONE;
   std::string target_id;
   double ttc_sec = 1.0e9;
   double center_distance_m = 1.0e9;
@@ -30,6 +31,9 @@ struct RiskEvidence {
   double time_to_min_distance_sec = 1.0e9;
   double stop_margin_m = 1.0e9;
   double confidence = 0.0;
+  bool allow_brake = true;
+  bool forbid_left = false;
+  bool forbid_right = false;
   std::string reason;
 };
 

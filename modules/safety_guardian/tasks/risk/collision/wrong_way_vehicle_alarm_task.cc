@@ -76,7 +76,7 @@ const char* MissReason(bool enabled, std::size_t processed_n,
   return "ok";
 }
 
-void SetOneReservedFromRegion(AlarmOutput* alarms,
+void SetOneDirectionFromRegion(AlarmOutput* alarms,
                               const WorldModelObstacle& obstacle) {
   if (alarms == nullptr) {
     return;
@@ -88,23 +88,23 @@ void SetOneReservedFromRegion(AlarmOutput* alarms,
                      region.right_crossing_area ||
                      region.right_front_cut_in_area;
   if (left && !right) {
-    alarms->reserved_2.active = true;
+    alarms->left_warn.active = true;
     return;
   }
   if (right && !left) {
-    alarms->reserved_3.active = true;
+    alarms->right_warn.active = true;
     return;
   }
   if (left && right) {
     if (std::isfinite(obstacle.sl_coordinate.SL_l) &&
         obstacle.sl_coordinate.SL_l < 0.0) {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     } else {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     }
     return;
   }
-  alarms->reserved_1.active = true;
+  alarms->front_warn.active = true;
 }
 
 }  // namespace
@@ -145,7 +145,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->wrong_way_vehicle_warning;
+  auto* alarm = &alarms->wrong_way_veh_warn;
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
@@ -153,7 +153,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().PlanningFrameState();
+  const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -230,7 +230,12 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active && hit_obstacle != nullptr) {
-    SetOneReservedFromRegion(alarms, *hit_obstacle);
+    SetOneDirectionFromRegion(alarms, *hit_obstacle);
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::WRONG_WAY, "wrong_way",
+        classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
+        true, hit_obstacle);
   }
 
   AINFO << "wrong-way: active=" << classified_alarm::Yn(alarm->active)

@@ -55,6 +55,9 @@ struct DebugEgo {
   double y = 0.0;
   double heading = 0.0;
   double speed_mps = 0.0;
+  double acceleration_mps2 = 0.0;
+  double lateral_acceleration_mps2 = 0.0;
+  double yaw_rate_radps = 0.0;
   // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
   bool has_global_state = false;
   int32_t global_state = -1;
@@ -183,6 +186,8 @@ struct DebugLaneLine {
   std::string type;
   std::string source;
   std::vector<DebugPoint2D> points;
+  // Parallel to points for road boundaries (empty for other lane lines).
+  std::vector<std::string> boundary_types;
 };
 
 struct DebugPlatoonObject {
@@ -233,6 +238,7 @@ struct DebugRiskEvidence {
   RiskSource source = RiskSource::NONE;
   RiskSeverity severity = RiskSeverity::NONE;
   RiskDirection direction = RiskDirection::NONE;
+  RiskHazardClass hazard_class = RiskHazardClass::NONE;
   std::string target_id;
   double ttc_sec = 1.0e9;
   double center_distance_m = 1.0e9;
@@ -245,6 +251,9 @@ struct DebugRiskEvidence {
   double time_to_min_distance_sec = 1.0e9;
   double stop_margin_m = 1.0e9;
   double confidence = 0.0;
+  bool allow_brake = true;
+  bool forbid_left = false;
+  bool forbid_right = false;
   std::string reason;
 };
 
@@ -374,9 +383,12 @@ struct DebugControlStatus {
   double delay_ms = 0.0;
   double steering_cmd_deg = 0.0;
   double steering_actual_deg = 0.0;
+  double steering_torque_nm = 0.0;
   double acceleration_cmd_mps2 = 0.0;
   double acceleration_actual_mps2 = 0.0;
   bool brake_cmd = false;
+  double brake_pedal_percent = 0.0;
+  double brake_pedal_actual = 0.0;
   bool emergency_brake = false;
   double lateral_error_m = 0.0;
   double heading_error_deg = 0.0;
@@ -513,19 +525,23 @@ struct DebugCapabilityLimitsDecision {
 
 // Classified warning channels aligned with safety_guardian_msgs AlarmOutput.
 struct DebugAlarms {
-  bool front_vehicle_collision_warning = false;
-  bool front_vru_collision_warning = false;
-  bool front_blind_zone_object_warning = false;
-  bool side_squeeze_object_warning = false;
-  bool side_merging_object_warning = false;
-  bool side_vru_warning = false;
-  bool rear_fast_approaching_vehicle_warning = false;
-  bool multiple_vru_warning = false;
-  bool vru_abnormal_behavior_warning = false;
-  bool potential_cut_in_warning = false;
-  bool wrong_way_vehicle_warning = false;
-  bool road_departure_warning = false;
-  bool rollover_warning = false;
+  bool front_veh_collision_warn = false;
+  bool front_vru_collision_warn = false;
+  bool front_blind_zone_warn = false;
+  bool side_squeeze_warn = false;
+  bool side_merging_warn = false;
+  bool side_vru_warn = false;
+  bool rear_fast_approach_veh_warn = false;
+  bool multiple_vru_warn = false;
+  bool vru_abnormal_behavior_warn = false;
+  bool potential_cut_in_warn = false;
+  bool wrong_way_veh_warn = false;
+  bool road_departure_warn = false;
+  bool ego_rollover_warn = false;
+  bool front_warn = false;
+  bool left_warn = false;
+  bool right_warn = false;
+  bool rear_warn = false;
   bool reserved_1 = false;
   bool reserved_2 = false;
   bool reserved_3 = false;
@@ -533,14 +549,13 @@ struct DebugAlarms {
   bool reserved_5 = false;
 
   bool AnyActive() const {
-    return front_vehicle_collision_warning || front_vru_collision_warning ||
-           front_blind_zone_object_warning || side_squeeze_object_warning ||
-           side_merging_object_warning || side_vru_warning ||
-           rear_fast_approaching_vehicle_warning || multiple_vru_warning ||
-           vru_abnormal_behavior_warning || potential_cut_in_warning ||
-           wrong_way_vehicle_warning || road_departure_warning ||
-           rollover_warning || reserved_1 || reserved_2 || reserved_3 ||
-           reserved_4 || reserved_5;
+    return front_veh_collision_warn || front_vru_collision_warn ||
+           front_blind_zone_warn || side_squeeze_warn || side_merging_warn ||
+           side_vru_warn || rear_fast_approach_veh_warn || multiple_vru_warn ||
+           vru_abnormal_behavior_warn || potential_cut_in_warn ||
+           wrong_way_veh_warn || road_departure_warn || ego_rollover_warn ||
+           front_warn || left_warn || right_warn || rear_warn || reserved_1 ||
+           reserved_2 || reserved_3 || reserved_4 || reserved_5;
   }
 };
 

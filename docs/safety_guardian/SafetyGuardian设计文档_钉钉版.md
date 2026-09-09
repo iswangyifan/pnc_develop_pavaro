@@ -243,10 +243,10 @@ ContextBuildTask 只负责把输入事实整理成统一上下文和能力模型
 
 **算法**：
 
-1. 过滤长度、宽度、位置或轮廓非法的目标，并记录对应 issue；
-2. 保留有效目标的 ID、轮廓、速度和预测轨迹；
-3. 同时参考当前速度和预测时间段内的位移，将目标分类为静态或动态；
-4. 构建 processed、static、dynamic 三个集合，避免后续任务反复解析原始消息。
+1. 过滤长度、宽度非法的目标，并记录对应 issue；
+2. 当 `drop_radar_only` 开启时，丢掉 `fusion_state==2`（仅雷达）目标；raw 列表保留。`is_debug_obstacle==2` 不作为丢弃条件；
+3. 保留有效目标的 ID、轮廓、速度和预测轨迹；
+4. 同时参考当前速度和预测时间段内的位移，将目标分类为静态或动态。
 
 **输出**：清洗并分类后的 Prediction 障碍物集合。
 
@@ -811,13 +811,14 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 
 #### 11.3.4 AlarmOutput
 
-`alarms` 不再用单一 `risk_level/risk_type/error_code` 表达全部风险，而是输出面向功能的分类告警：
+`alarms` 不再用单一 `risk_level/risk_type/error_code` 表达全部风险，而是输出面向功能的分类告警。内部 C++ `AlarmOutput` 字段与 proto 同名：
 
-- 前向：车辆碰撞、VRU 碰撞、前盲区目标；
-- 侧向：侧向挤压、侧向汇入、侧向 VRU；
-- 后向：后方快速接近车辆；
-- 复杂目标行为：多 VRU、VRU 异常行为、潜在 cut-in、逆行车辆；
-- 车辆/道路：道路偏离、侧翻。
+- 前向：`front_veh_collision_warn`、`front_vru_collision_warn`、`front_blind_zone_warn`；
+- 侧向：`side_squeeze_warn`、`side_merging_warn`、`side_vru_warn`；
+- 后向：`rear_fast_approach_veh_warn`；
+- 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；
+- 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
+- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskSource + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 

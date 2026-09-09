@@ -24,6 +24,18 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
+const RiskEvidence* FindClassified(const Frame& frame,
+                                   RiskHazardClass hazard) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.source == RiskSource::CLASSIFIED &&
+        evidence.hazard_class == hazard) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
 std::shared_ptr<DependencyInjector> MakeInjector(
     const SafetyGuardianConfig& config) {
   auto injector = std::make_shared<DependencyInjector>();
@@ -51,10 +63,7 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
-  ego->state.heading = 0.0;
   ego->state.speed_mps = 20.0;
-  ego->planning_frame_state = ego->state;
-  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -87,7 +96,7 @@ void SetBodyCollision(WorldModelObstacle* obstacle,
 
 bool AlarmActive(const Frame& frame) {
   return frame.safety_codriver_model()
-      .alarms.front_vru_collision_warning.active;
+      .alarms.front_vru_collision_warn.active;
 }
 
 bool RunTimes(FrontVruCollisionAlarmTask* task, Frame* frame, int times) {
@@ -111,8 +120,12 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pedestrian ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "pedestrian ttc should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VRU) == nullptr,
+             "pedestrian ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "pedestrian ttc execute 3");
   ExpectTrue(AlarmActive(frame), "pedestrian ttc should latch on frame 3");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VRU) != nullptr,
+             "pedestrian ttc should write classified evidence");
 }
 
 void TestBicycleCrossingTtc() {

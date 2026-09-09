@@ -16,11 +16,14 @@
 #include "tasks/action/lateral_escape/lateral_escape_search.h"
 #include "tasks/action/lateral_escape/lateral_escape_tracker.h"
 #include "tasks/action/search_space_task.h"
+#include "tasks/action/trajectory_search_task.h"
 #include "tasks/action/trajectory_tracking_task.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/ego/ego_model.h"
 #include "common/geometry/geometry2d.h"
+#include "common/guardian/guardian_state.h"
 #include "common/primary_driver/primary_driver_model.h"
+#include "common/risk/risk_evidence.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -556,12 +559,10 @@ Frame BuildTrackerTestFrame(double ego_y) {
   auto* ego_model = frame.mutable_ego_model();
   ego_model->has_state = true;
   ego_model->state.valid = true;
-  ego_model->state.x = 0.0;
-  ego_model->state.y = ego_y;
-  ego_model->state.heading = 0.0;
+  ego_model->state.loc_x = 0.0;
+  ego_model->state.loc_y = ego_y;
+  ego_model->state.loc_heading = 0.0;
   ego_model->state.speed_mps = 2.0;
-  ego_model->planning_frame_state = ego_model->state;
-  ego_model->has_planning_frame_state = true;
   ego_model->has_chassis = true;
   ego_model->chassis.valid = true;
   ego_model->chassis.speed_mps = 2.0;
@@ -654,6 +655,8 @@ void TestTrajectoryTrackingClearsCandidateWithoutAction() {
                  !output.emergency_steering_required &&
                  !output.decelerate_isvalid && !output.steering_isvalid,
              "missing selected trajectory should keep candidate action off");
+  ExpectTrue(output.state == GuardianState::OBSERVE,
+             "missing selected trajectory should stay in OBSERVE");
   ExpectNear(output.decelerate, 0.0, 1.0e-9,
              "missing trajectory should clear deceleration");
   ExpectNear(output.steering, 0.0, 1.0e-9,
@@ -662,64 +665,743 @@ void TestTrajectoryTrackingClearsCandidateWithoutAction() {
              "missing trajectory should clear steering rate");
 }
 
-void TestSearchSpaceFollowsReleasedPermission() {
-  const auto run_case = [](ControlPermissionLevel released_level) {
-    Frame frame;
-    frame.Init(1, 10.0, InputSnapshot{});
-    frame.mutable_safety_codriver_model()->control_permission.released_level =
-        released_level;
-    auto* primary_driver = frame.mutable_primary_driver_model();
-    primary_driver->has_planning_behavior = true;
-    primary_driver->planning.valid = true;
-    primary_driver->planning.trajectory.push_back(
-        MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0));
-    auto* ego_path = frame.mutable_ego_model();
-    ego_path->ego_predicted_trajectory.source =
-        EgoPredictedTrajectorySource::PLANNING;
-    for (const auto& point : primary_driver->QueryPlanningTrajectory()) {
-      EgoPredictedTrajectorySample sample;
-      sample.x = point.x;
-      sample.y = point.y;
-      sample.theta = point.theta;
-      sample.path_s = point.s;
-      sample.relative_time = point.relative_time;
-      ego_path->ego_predicted_trajectory.trajectory_samples.emplace_back(sample);
-    }
-    ego_path->ego_predicted_trajectory.trajectory_valid =
-        !ego_path->ego_predicted_trajectory.trajectory_samples.empty();
-    frame.mutable_world_model()->valid = true;
-    auto* world_model = frame.mutable_world_model();
-    world_model->has_lane_lines = true;
-    WorldModelLaneLine lane_line;
-    lane_line.points.push_back(WorldModelLanePoint{0.0, 2.0});
-    lane_line.points.push_back(WorldModelLanePoint{10.0, 2.0});
-    world_model->lane_lines.push_back(lane_line);
-    auto* ego_model = frame.mutable_ego_model();
-    ego_model->has_capability_limits = true;
-    auto* limits = &ego_model->capability_limits;
-    limits->valid = true;
-    limits->max_brake_deceleration_mps2 = 5.0;
-    RiskEvidence evidence;
-    evidence.source = RiskSource::COLLISION;
-    evidence.severity = RiskSeverity::IMMINENT;
-    evidence.target_id = "obstacle";
-    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
-    GuardianOutput output;
-    SearchSpaceTask task(MakeInjector());
-    ExpectTrue(task.Execute(&frame, &output),
-               "search space task should execute");
-    return frame.safety_codriver_model().action_workspace.search_space();
-  };
+void AddLaneMark(WorldModel* world_model, const std::string& id,
+                 const std::string& type, double y_m) {
+  WorldModelLaneLine line;
+  line.id = id;
+  line.type = type;
+  line.points.push_back(WorldModelLanePoint{-1.0, y_m});
+  line.points.push_back(WorldModelLanePoint{20.0, y_m});
+  world_model->lane_lines.push_back(line);
+}
 
-  const auto brake_only =
-      run_case(ControlPermissionLevel::LONGITUDINAL_BRAKE);
+void AddOpenFreespace(WorldModel* world_model) {
+  world_model->freespace.valid = true;
+  FreeSpaceSample sample;
+  sample.valid = true;
+  sample.s = 5.0;
+  sample.has_road_boundary = true;
+  sample.road_left_l = 5.5;
+  sample.road_right_l = -5.5;
+  sample.free_intervals.push_back(FreeSpaceLateralInterval{-4.0, 4.0});
+  world_model->freespace.samples.push_back(sample);
+}
+
+Frame MakeSearchSpaceFrame(ControlPermissionLevel released_level) {
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  frame.mutable_safety_codriver_model()->control_permission.released_level =
+      released_level;
+  auto* primary_driver = frame.mutable_primary_driver_model();
+  primary_driver->has_planning_behavior = true;
+  primary_driver->planning.valid = true;
+  primary_driver->planning.trajectory.push_back(
+      MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0));
+  auto* ego_path = frame.mutable_ego_model();
+  ego_path->ego_predicted_trajectory.source =
+      EgoPredictedTrajectorySource::PLANNING;
+  for (const auto& point : primary_driver->QueryPlanningTrajectory()) {
+    EgoPredictedTrajectorySample sample;
+    sample.x = point.x;
+    sample.y = point.y;
+    sample.theta = point.theta;
+    sample.path_s = point.s;
+    sample.relative_time = point.relative_time;
+    ego_path->ego_predicted_trajectory.trajectory_samples.emplace_back(sample);
+  }
+  ego_path->ego_predicted_trajectory.trajectory_valid =
+      !ego_path->ego_predicted_trajectory.trajectory_samples.empty();
+  frame.mutable_world_model()->valid = true;
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_lane_lines = true;
+  AddLaneMark(world_model, "left", "LANE_MARK_DASHED", 1.8);
+  AddLaneMark(world_model, "next_left", "LANE_MARK_DASHED", 5.5);
+  AddLaneMark(world_model, "right", "LANE_MARK_DASHED", -1.8);
+  AddLaneMark(world_model, "next_right", "LANE_MARK_DASHED", -5.5);
+  AddOpenFreespace(world_model);
+  auto* ego_model = frame.mutable_ego_model();
+  ego_model->has_capability_limits = true;
+  auto* limits = &ego_model->capability_limits;
+  limits->valid = true;
+  limits->max_brake_deceleration_mps2 = 5.0;
+  return frame;
+}
+
+TrajectorySearchSpace RunSearchSpace(
+    Frame* frame, const SafetyGuardianConfig& config = SafetyGuardianConfig{}) {
+  GuardianOutput output;
+  SearchSpaceTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(frame, &output), "search space task should execute");
+  return frame->safety_codriver_model().action_workspace.search_space();
+}
+
+TrajectorySearchSpace ExecuteSearchSpace(SearchSpaceTask* task, Frame* frame) {
+  GuardianOutput output;
+  ExpectTrue(task->Execute(frame, &output),
+             "persistent search space task should execute");
+  return frame->safety_codriver_model().action_workspace.search_space();
+}
+
+void AddCollisionImminent(Frame* frame, const std::string& target_id) {
+  RiskEvidence evidence;
+  evidence.source = RiskSource::COLLISION;
+  evidence.severity = RiskSeverity::IMMINENT;
+  evidence.target_id = target_id;
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
+void TestSearchSpaceFollowsReleasedPermission() {
+  Frame brake_frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_BRAKE);
+  AddCollisionImminent(&brake_frame, "obstacle");
+  const auto brake_only = RunSearchSpace(&brake_frame);
   ExpectTrue(brake_only.allow_brake && !brake_only.allow_left &&
                  !brake_only.allow_right,
              "brake-only permission must exclude lateral search");
-  const auto lateral =
-      run_case(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  ExpectTrue(brake_only.search_required && !brake_only.warning_only,
+             "brake-only permission should still search braking");
+  ExpectTrue(brake_only.left_deny_code == "permission" &&
+                 brake_only.right_deny_code == "permission",
+             "brake-only permission should deny both laterals as permission");
+
+  Frame lateral_frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&lateral_frame, "obstacle");
+  const auto lateral = RunSearchSpace(&lateral_frame);
   ExpectTrue(lateral.allow_brake && lateral.allow_left && lateral.allow_right,
              "lateral permission should enable lateral search");
+  ExpectTrue(lateral.search_required && !lateral.warning_only,
+             "lateral permission should search, not warn-only");
+  ExpectTrue(lateral.left_deny_code == "ok" && lateral.right_deny_code == "ok",
+             "open dashed scene should report ok on both laterals");
+  ExpectTrue(lateral.freespace_status == "ok",
+             "open freespace samples should be marked available");
+
+  Frame alert_frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::ALERT_ONLY);
+  AddCollisionImminent(&alert_frame, "obstacle");
+  const auto alert = RunSearchSpace(&alert_frame);
+  ExpectTrue(alert.valid && alert.warning_only && !alert.search_required,
+             "alert-only permission should mark warning without searching");
+  ExpectTrue(!alert.allow_brake && !alert.allow_left && !alert.allow_right,
+             "alert-only permission must close all control axes");
+  ExpectTrue(alert.left_deny_code == "permission" &&
+                 alert.right_deny_code == "permission",
+             "alert-only permission should deny laterals as permission");
+}
+
+void TestSearchSpaceIgnoresClassifiedWarningAsPrimary() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  RiskEvidence classified;
+  classified.source = RiskSource::CLASSIFIED;
+  classified.severity = RiskSeverity::WARNING;
+  classified.hazard_class = RiskHazardClass::FRONT_VEHICLE;
+  classified.allow_brake = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(classified);
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(!space.valid && !space.search_required,
+             "classified warning alone must not open search space");
+}
+
+void TestSearchSpaceUsesClassifiedImminentAsPrimary() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  RiskEvidence classified;
+  classified.source = RiskSource::CLASSIFIED;
+  classified.severity = RiskSeverity::IMMINENT;
+  classified.hazard_class = RiskHazardClass::FRONT_VEHICLE;
+  classified.target_id = "11";
+  classified.allow_brake = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(classified);
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.valid && space.search_required &&
+                 space.source == RiskSource::CLASSIFIED,
+             "classified imminent front collision should open search");
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "front classified imminent keeps brake and both laterals");
+}
+
+void TestSearchSpaceRearApproachClosesAllAxes() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  RiskEvidence rear;
+  rear.source = RiskSource::CLASSIFIED;
+  rear.severity = RiskSeverity::WARNING;
+  rear.hazard_class = RiskHazardClass::REAR_FAST_APPROACH;
+  rear.direction = RiskDirection::REAR;
+  rear.allow_brake = false;
+  rear.forbid_left = true;
+  rear.forbid_right = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(rear);
+
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.source == RiskSource::COLLISION,
+             "rear approach must not become primary");
+  ExpectTrue(!space.allow_brake && !space.allow_left && !space.allow_right,
+             "rear approach forbids brake and both lateral escapes");
+  ExpectTrue(!space.search_required && !space.warning_only,
+             "rear approach with a front primary must close the search box");
+  ExpectTrue(space.left_deny_code == "ledger_forbid" &&
+                 space.right_deny_code == "ledger_forbid",
+             "rear approach should deny laterals as ledger_forbid");
+}
+
+void TestSearchSpaceMergesClassifiedConstraints() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  RiskEvidence squeeze;
+  squeeze.source = RiskSource::CLASSIFIED;
+  squeeze.severity = RiskSeverity::WARNING;
+  squeeze.hazard_class = RiskHazardClass::SIDE_SQUEEZE;
+  squeeze.direction = RiskDirection::LEFT;
+  squeeze.allow_brake = true;
+  squeeze.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(squeeze);
+
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.valid && space.search_required,
+             "collision still opens search after classified suppressions");
+  ExpectTrue(space.source == RiskSource::COLLISION,
+             "classified must not replace collision as primary");
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "left squeeze forbids left escape and keeps brake and right");
+  ExpectTrue(space.left_deny_code == "ledger_forbid" &&
+                 space.right_deny_code == "ok",
+             "left squeeze should deny left as ledger_forbid");
+}
+
+void TestSearchSpaceSideSqueezePrefersDodgeKeepsBrake() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  RiskEvidence squeeze;
+  squeeze.source = RiskSource::CLASSIFIED;
+  squeeze.severity = RiskSeverity::IMMINENT;
+  squeeze.hazard_class = RiskHazardClass::SIDE_SQUEEZE;
+  squeeze.direction = RiskDirection::LEFT;
+  squeeze.target_id = "41";
+  squeeze.allow_brake = true;
+  squeeze.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(squeeze);
+
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.valid && space.search_required &&
+                 space.source == RiskSource::CLASSIFIED,
+             "latched side squeeze should open dodge-first search");
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "left squeeze dodges right and keeps brake as fallback");
+}
+
+void TestSearchSpaceClosesWhenAllAxesSuppressed() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  RiskEvidence rear;
+  rear.source = RiskSource::CLASSIFIED;
+  rear.severity = RiskSeverity::WARNING;
+  rear.allow_brake = false;
+  rear.forbid_left = true;
+  rear.forbid_right = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(rear);
+
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.valid && !space.search_required && !space.warning_only,
+             "fully suppressed box must not require search");
+  ExpectTrue(!space.allow_brake && !space.allow_left && !space.allow_right,
+             "all search axes should be closed");
+}
+
+void TestSearchSpaceSolidLaneDeniesThatSide() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "solid left marking should deny left escape only");
+  ExpectTrue(space.left_deny_code == "not_dashed" &&
+                 space.right_deny_code == "ok",
+             "solid nearest marking should report not_dashed");
+}
+
+void TestSearchSpaceAllowsSolidWhenConfigured() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  SafetyGuardianConfig config;
+  config.lateral_escape.require_dashed_marking = false;
+  const auto space = RunSearchSpace(&frame, config);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "allow-solid config should keep left open on a solid marking");
+  ExpectTrue(space.left_deny_code == "ok" && space.right_deny_code == "ok",
+             "allow-solid config should not report not_dashed");
+}
+
+void TestSearchSpaceAllowsLaneStartingAheadOfEgo() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].points.front().x = 1.0;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "line starting 1 m ahead should still cover with start slack");
+  ExpectTrue(space.left_deny_code == "ok",
+             "coverage start slack should not report insufficient_coverage");
+}
+
+void TestSearchSpaceStrictCoverageStartDeniesAheadLine() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].points.front().x = 1.0;
+  SafetyGuardianConfig config;
+  config.lateral_escape.coverage_start_max_m = 0.0;
+  const auto space = RunSearchSpace(&frame, config);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "strict coverage start should deny a line that begins ahead");
+  ExpectTrue(space.left_deny_code == "insufficient_coverage",
+             "strict coverage start should report insufficient_coverage");
+}
+
+void TestSearchSpaceShortLaneDeniesCoverage() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].points.back().x = 5.0;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "short left marking should deny left escape only");
+  ExpectTrue(space.left_deny_code == "insufficient_coverage" &&
+                 space.right_deny_code == "ok",
+             "short nearest marking should report insufficient_coverage");
+}
+
+void TestSearchSpaceMissingNeighborDeniesThatSide() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->lane_lines.erase(world_model->lane_lines.begin() + 1);
+  world_model->freespace.samples.front().road_left_l = 1.5;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "missing left neighbor should deny left escape only");
+  ExpectTrue(space.left_deny_code == "no_neighbor" &&
+                 space.right_deny_code == "ok",
+             "no outer lane and narrow road boundary should report no_neighbor");
+}
+
+void TestSearchSpaceDoubleDashedAllowsThatSide() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_DOUBLE_DASHED";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "double dashed nearest marking should stay crossable");
+  ExpectTrue(space.left_deny_code == "ok" && space.right_deny_code == "ok",
+             "double dashed should not report not_dashed");
+}
+
+void TestSearchSpaceMixedMarkingAllowsDashedFace() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type =
+      "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "left marking dashed on the ego face should stay open");
+  ExpectTrue(space.left_deny_code == "ok",
+             "dashed ego-face mixed marking should report ok");
+}
+
+void TestSearchSpaceMixedMarkingDeniesSolidFace() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  frame.mutable_world_model()->lane_lines[0].type =
+      "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "left marking solid on the ego face should deny left only");
+  ExpectTrue(space.left_deny_code == "not_dashed" &&
+                 space.right_deny_code == "ok",
+             "solid ego-face mixed marking should report not_dashed");
+}
+
+void TestSearchSpaceFarFreespaceNeighborDoesNotCount() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->lane_lines.erase(world_model->lane_lines.begin() + 1);
+  world_model->freespace.samples.front().road_left_l = 1.5;
+  FreeSpaceSample far;
+  far.valid = true;
+  far.s = 80.0;
+  far.has_road_boundary = true;
+  far.road_left_l = 8.0;
+  far.road_right_l = -5.5;
+  world_model->freespace.samples.push_back(far);
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "wide road boundary beyond coverage must not open the neighbor");
+  ExpectTrue(space.left_deny_code == "no_neighbor",
+             "far freespace neighbor should still report no_neighbor");
+}
+
+void TestSearchSpaceFreespaceDeniesBlockedSide() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* sample = &frame.mutable_world_model()->freespace.samples.front();
+  sample->free_intervals.clear();
+  sample->free_intervals.push_back(FreeSpaceLateralInterval{-4.0, 0.2});
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "narrow left freespace should deny left escape");
+  ExpectTrue(space.left_deny_code == "freespace_narrow" &&
+                 space.right_deny_code == "ok",
+             "blocked left interval should report freespace_narrow");
+}
+
+void TestSearchSpaceMarksMissingFreespaceUnavailable() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->freespace.valid = false;
+  world_model->freespace.samples.clear();
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "missing freespace must not close lateral axes");
+  ExpectTrue(space.freespace_status == "unavailable" &&
+                 space.reason.find("freespace=unavailable") != std::string::npos,
+             "missing freespace should be marked unavailable in reason");
+}
+
+void TestSearchSpaceHoldsOpenThroughLaneFlicker() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_close_frames = 3;
+  SearchSpaceTask task(MakeInjector(config));
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  const auto opened = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(opened.allow_left && opened.allow_right,
+             "first ok frame should open laterals immediately");
+
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  const auto held = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(held.allow_left && held.left_deny_code == "ok",
+             "one solid flicker should keep left latched open");
+  ExpectTrue(held.reason.find("left_raw=not_dashed") != std::string::npos,
+             "held-open frame should record the raw not_dashed deny");
+
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_DASHED";
+  const auto recovered = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(recovered.allow_left && recovered.left_deny_code == "ok",
+             "returning to dashed should keep left open");
+}
+
+void TestSearchSpaceClosesAfterConsecutiveSceneDenies() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_close_frames = 3;
+  SearchSpaceTask task(MakeInjector(config));
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "open left before consecutive denies");
+
+  frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "first solid frame should still hold left open");
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "second solid frame should still hold left open");
+  const auto closed = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(!closed.allow_left && closed.left_deny_code == "not_dashed",
+             "third consecutive solid frame should close left");
+}
+
+void TestSearchSpaceLedgerClosesHeldSideImmediately() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_close_frames = 3;
+  SearchSpaceTask task(MakeInjector(config));
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  AddCollisionImminent(&frame, "front");
+  ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
+             "open left before ledger forbid");
+
+  RiskEvidence squeeze;
+  squeeze.source = RiskSource::CLASSIFIED;
+  squeeze.severity = RiskSeverity::WARNING;
+  squeeze.hazard_class = RiskHazardClass::SIDE_SQUEEZE;
+  squeeze.direction = RiskDirection::LEFT;
+  squeeze.allow_brake = true;
+  squeeze.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(squeeze);
+  const auto closed = ExecuteSearchSpace(&task, &frame);
+  ExpectTrue(!closed.allow_left && closed.left_deny_code == "ledger_forbid",
+             "ledger forbid should close a held-open side on the same frame");
+  ExpectTrue(closed.allow_right, "right should stay open when only left is forbidden");
+}
+
+void TestSearchSpaceUsesPlatoonAsPrimary() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  RiskEvidence platoon;
+  platoon.source = RiskSource::PLATOON;
+  platoon.severity = RiskSeverity::IMMINENT;
+  platoon.target_id = "lead";
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(platoon);
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.valid && space.search_required &&
+                 space.source == RiskSource::PLATOON,
+             "platoon imminent evidence should open search");
+  ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
+             "platoon without classified constraints keeps all axes");
+}
+
+void FillEgoTimeTrajectory(EgoModel* ego, double speed_mps, double dt_sec,
+                           int sample_count) {
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
+  ego->state.speed_mps = speed_mps;
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = speed_mps;
+  ego->chassis.trailer_jointed = false;
+  ego->has_capability_limits = true;
+  ego->capability_limits.valid = true;
+  ego->capability_limits.speed_mps = speed_mps;
+  ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  ego->capability_limits.min_allowed_decelerate_mps2 = -5.0;
+  ego->capability_limits.max_allowed_decelerate_mps2 = 0.0;
+  ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
+  ego->capability_limits.max_abs_steering_deg = 540.0;
+  ego->capability_limits.max_abs_steering_rate_degps = 495.0;
+
+  auto* trajectory = &ego->ego_predicted_trajectory;
+  trajectory->source = EgoPredictedTrajectorySource::PLANNING;
+  trajectory->path_valid = true;
+  trajectory->trajectory_valid = true;
+  trajectory->sample_dt_sec = dt_sec;
+  trajectory->horizon_sec = dt_sec * std::max(0, sample_count - 1);
+  for (int i = 0; i < sample_count; ++i) {
+    const double time_sec = dt_sec * static_cast<double>(i);
+    const double s = speed_mps * time_sec;
+    EgoPredictedPathPoint path_point;
+    path_point.x = s;
+    path_point.y = 0.0;
+    path_point.theta = 0.0;
+    path_point.s = s;
+    trajectory->path_points.emplace_back(path_point);
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = time_sec;
+    sample.path_s = s;
+    sample.x = s;
+    sample.y = 0.0;
+    sample.theta = 0.0;
+    sample.v = speed_mps;
+    sample.a = 0.0;
+    trajectory->trajectory_samples.emplace_back(sample);
+  }
+}
+
+void FillOpenSearchSpace(TrajectorySearchSpace* space,
+                         const std::string& evidence_id) {
+  space->valid = true;
+  space->search_required = true;
+  space->allow_brake = true;
+  space->allow_left = true;
+  space->allow_right = true;
+  space->primary_evidence_id = evidence_id;
+  space->severity = RiskSeverity::IMMINENT;
+  space->source = RiskSource::COLLISION;
+  space->target_id = "front";
+  space->lateral_shift_min_m = 0.2;
+  space->lateral_shift_max_m = 3.5;
+  space->lateral_shift_step_m = 0.2;
+  space->deceleration_min_mps2 = 0.5;
+  space->deceleration_max_mps2 = 5.0;
+  space->deceleration_step_mps2 = 0.5;
+  space->horizon_sec = 2.5;
+  space->search_time_budget_ms = 40.0;
+}
+
+SelectedTrajectory RunTrajectorySearch(Frame* frame,
+                                       const SafetyGuardianConfig& config) {
+  GuardianOutput output;
+  TrajectorySearchTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(frame, &output),
+             "trajectory search task should execute");
+  return frame->safety_codriver_model()
+      .action_workspace.selected_trajectory();
+}
+
+void TestSearchSelectsMinimumBrakeAndStopsAlongPath() {
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  FillEgoTimeTrajectory(frame.mutable_ego_model(), 10.0, 0.2, 21);
+  FillOpenSearchSpace(frame.mutable_safety_codriver_model()
+                          ->action_workspace.mutable_search_space(),
+                      "collision/front");
+  RiskEvidence evidence;
+  evidence.evidence_id = "collision/front";
+  evidence.source = RiskSource::COLLISION;
+  evidence.severity = RiskSeverity::IMMINENT;
+  evidence.longitudinal_distance_m = 20.0;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+
+  const auto selected = RunTrajectorySearch(&frame, SafetyGuardianConfig{});
+  ExpectTrue(selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
+             "far front collision should pick minimum brake");
+  ExpectNear(selected.deceleration_mps2, 2.5, 1.0e-9,
+             "required 2.5 m/s2 should stay on the 0.5 step");
+  ExpectTrue(!selected.points.empty(), "brake trajectory should have points");
+  if (!selected.points.empty()) {
+    ExpectNear(selected.points.back().s, 20.0, 0.2,
+               "brake trajectory should stop near v^2/2a");
+    ExpectNear(selected.points.back().v, 0.0, 1.0e-6,
+               "stopped brake samples should have zero speed");
+  }
+}
+
+void TestSearchEmergencyBrakeWhenLateralClosed() {
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  FillEgoTimeTrajectory(frame.mutable_ego_model(), 10.0, 0.2, 16);
+  auto* space = frame.mutable_safety_codriver_model()
+                    ->action_workspace.mutable_search_space();
+  FillOpenSearchSpace(space, "collision/front");
+  space->allow_left = false;
+  space->allow_right = false;
+  RiskEvidence evidence;
+  evidence.evidence_id = "collision/front";
+  evidence.source = RiskSource::COLLISION;
+  evidence.severity = RiskSeverity::CRITICAL;
+  evidence.ttc_sec = 0.4;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+
+  const auto selected = RunTrajectorySearch(&frame, SafetyGuardianConfig{});
+  ExpectTrue(selected.valid &&
+                 selected.type == ResponseTrajectoryType::EMERGENCY_BRAKE,
+             "closed laterals and insufficient brake should failsafe");
+  ExpectTrue(!selected.collision_avoidable,
+             "emergency brake must not claim avoidance");
+  ExpectNear(selected.deceleration_mps2, 5.0, 1.0e-9,
+             "emergency brake uses the box deceleration cap");
+}
+
+void TestSearchPrefersLateralFirstForSideSqueeze() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.require_lane_boundary = false;
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  FillEgoTimeTrajectory(frame.mutable_ego_model(), 8.0, 0.2, 21);
+  auto* space = frame.mutable_safety_codriver_model()
+                    ->action_workspace.mutable_search_space();
+  FillOpenSearchSpace(space, "classified/squeeze");
+  space->source = RiskSource::CLASSIFIED;
+  space->allow_left = false;
+  space->allow_right = true;
+  RiskEvidence squeeze;
+  squeeze.evidence_id = "classified/squeeze";
+  squeeze.source = RiskSource::CLASSIFIED;
+  squeeze.severity = RiskSeverity::IMMINENT;
+  squeeze.hazard_class = RiskHazardClass::SIDE_SQUEEZE;
+  squeeze.direction = RiskDirection::LEFT;
+  squeeze.longitudinal_distance_m = 80.0;
+  squeeze.allow_brake = true;
+  squeeze.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(squeeze);
+
+  const auto selected = RunTrajectorySearch(&frame, config);
+  ExpectTrue(selected.valid &&
+                 selected.type == ResponseTrajectoryType::LATERAL_RIGHT,
+             "latched left squeeze should dodge right first");
+  ExpectTrue(selected.lateral_shift_m > 0.0,
+             "selected dodge should have a positive shift");
+  ExpectTrue(!selected.points.empty(),
+             "lateral trajectory should include path points");
+}
+
+void TestSearchWarningSideSqueezeDoesNotFlipBrakeFirst() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.require_lane_boundary = false;
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  FillEgoTimeTrajectory(frame.mutable_ego_model(), 10.0, 0.2, 16);
+  FillOpenSearchSpace(frame.mutable_safety_codriver_model()
+                          ->action_workspace.mutable_search_space(),
+                      "collision/front");
+  RiskEvidence front;
+  front.evidence_id = "collision/front";
+  front.source = RiskSource::COLLISION;
+  front.severity = RiskSeverity::IMMINENT;
+  front.longitudinal_distance_m = 80.0;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(front);
+  RiskEvidence squeeze;
+  squeeze.source = RiskSource::CLASSIFIED;
+  squeeze.severity = RiskSeverity::WARNING;
+  squeeze.hazard_class = RiskHazardClass::SIDE_SQUEEZE;
+  squeeze.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(squeeze);
+
+  const auto selected = RunTrajectorySearch(&frame, config);
+  ExpectTrue(selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
+             "WARNING side squeeze must not flip a feasible front brake");
+}
+
+void TestSearchSkipsWithoutTimeTrajectory() {
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  FillOpenSearchSpace(frame.mutable_safety_codriver_model()
+                          ->action_workspace.mutable_search_space(),
+                      "collision/front");
+  const auto selected = RunTrajectorySearch(&frame, SafetyGuardianConfig{});
+  ExpectTrue(!selected.valid,
+             "search without ego time trajectory must stay invalid");
+  ExpectTrue(selected.reason.find("time trajectory") != std::string::npos,
+             "missing trajectory should explain why search stopped");
+}
+
+void TestTrackingFailsafeOnLateralTrackingError() {
+  Frame frame = BuildTrackerTestFrame(3.0);
+  auto* space = frame.mutable_safety_codriver_model()
+                    ->action_workspace.mutable_search_space();
+  space->deceleration_max_mps2 = 5.0;
+  auto* selected = frame.mutable_safety_codriver_model()
+                       ->action_workspace.mutable_selected_trajectory();
+  *selected = BuildTrackerTestTrajectory();
+  selected->type = ResponseTrajectoryType::LATERAL_RIGHT;
+  selected->deceleration_mps2 = 2.0;
+  selected->reason = "first feasible minimum-action lateral trajectory";
+  frame.mutable_ego_model()->capability_limits.min_allowed_decelerate_mps2 =
+      -5.0;
+  frame.mutable_ego_model()->capability_limits.max_allowed_decelerate_mps2 =
+      0.0;
+
+  GuardianOutput output;
+  TrajectoryTrackingTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "tracking task should execute on a selected lateral");
+  ExpectTrue(output.state == GuardianState::FAILSAFE &&
+                 !output.steering_isvalid,
+             "large cross-track error should drop to failsafe without steer");
+  ExpectNear(output.decelerate, -5.0, 1.0e-9,
+             "tracking failsafe should command the box max brake");
+  ExpectTrue(output.reason.find("lateral tracking failed") != std::string::npos,
+             "failsafe reason should keep the tracker rejection");
 }
 
 }  // namespace
@@ -755,6 +1437,35 @@ int main() {
   deepway::safety_guardian::
       TestTrajectoryTrackingClearsCandidateWithoutAction();
   deepway::safety_guardian::TestSearchSpaceFollowsReleasedPermission();
+  deepway::safety_guardian::TestSearchSpaceIgnoresClassifiedWarningAsPrimary();
+  deepway::safety_guardian::TestSearchSpaceUsesClassifiedImminentAsPrimary();
+  deepway::safety_guardian::TestSearchSpaceRearApproachClosesAllAxes();
+  deepway::safety_guardian::TestSearchSpaceMergesClassifiedConstraints();
+  deepway::safety_guardian::TestSearchSpaceSideSqueezePrefersDodgeKeepsBrake();
+  deepway::safety_guardian::TestSearchSpaceClosesWhenAllAxesSuppressed();
+  deepway::safety_guardian::TestSearchSpaceSolidLaneDeniesThatSide();
+  deepway::safety_guardian::TestSearchSpaceAllowsSolidWhenConfigured();
+  deepway::safety_guardian::TestSearchSpaceAllowsLaneStartingAheadOfEgo();
+  deepway::safety_guardian::TestSearchSpaceStrictCoverageStartDeniesAheadLine();
+  deepway::safety_guardian::TestSearchSpaceShortLaneDeniesCoverage();
+  deepway::safety_guardian::TestSearchSpaceMissingNeighborDeniesThatSide();
+  deepway::safety_guardian::TestSearchSpaceDoubleDashedAllowsThatSide();
+  deepway::safety_guardian::TestSearchSpaceMixedMarkingAllowsDashedFace();
+  deepway::safety_guardian::TestSearchSpaceMixedMarkingDeniesSolidFace();
+  deepway::safety_guardian::TestSearchSpaceFarFreespaceNeighborDoesNotCount();
+  deepway::safety_guardian::TestSearchSpaceFreespaceDeniesBlockedSide();
+  deepway::safety_guardian::TestSearchSpaceMarksMissingFreespaceUnavailable();
+  deepway::safety_guardian::TestSearchSpaceHoldsOpenThroughLaneFlicker();
+  deepway::safety_guardian::TestSearchSpaceClosesAfterConsecutiveSceneDenies();
+  deepway::safety_guardian::TestSearchSpaceLedgerClosesHeldSideImmediately();
+  deepway::safety_guardian::TestSearchSpaceUsesPlatoonAsPrimary();
+  deepway::safety_guardian::TestSearchSelectsMinimumBrakeAndStopsAlongPath();
+  deepway::safety_guardian::TestSearchEmergencyBrakeWhenLateralClosed();
+  deepway::safety_guardian::TestSearchPrefersLateralFirstForSideSqueeze();
+  deepway::safety_guardian::
+      TestSearchWarningSideSqueezeDoesNotFlipBrakeFirst();
+  deepway::safety_guardian::TestSearchSkipsWithoutTimeTrajectory();
+  deepway::safety_guardian::TestTrackingFailsafeOnLateralTrackingError();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

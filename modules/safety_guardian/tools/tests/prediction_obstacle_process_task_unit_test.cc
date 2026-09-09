@@ -26,11 +26,13 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
-std::shared_ptr<DependencyInjector> MakeInjector() {
+std::shared_ptr<DependencyInjector> MakeInjector(
+    bool drop_radar_only = true) {
   SafetyGuardianConfig config;
   config.prediction_obstacle_processing.static_speed_threshold_mps = 0.2;
   config.prediction_obstacle_processing
       .static_prediction_displacement_threshold_m = 0.5;
+  config.prediction_obstacle_processing.drop_radar_only = drop_radar_only;
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(config);
@@ -118,6 +120,7 @@ void TestClassifiesPredictionMotionInsteadOfTrajectoryPresence() {
   parked_point.x = 0.2;
   parked_point.relative_time = 5.0;
   parked_trajectory.points.emplace_back(parked_point);
+  parked_trajectory.maneuver_type = 4;
   parked.prediction_trajectories.emplace_back(parked_trajectory);
   world_model->prediction_obstacles.emplace_back(parked);
 
@@ -182,6 +185,64 @@ void TestInvalidRawObstacleDoesNotReachCollisionRisk() {
              "collision task must not fall back to invalid raw obstacle");
 }
 
+void TestDropsRadarOnlyFromProcessedAndKeepsRaw() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+
+  auto radar_only = MakeObstacle(4727, 4.0, 1.6, true);
+  radar_only.fusion_state = 2;
+  radar_only.is_debug_obstacle = 2;
+  world_model->prediction_obstacles.emplace_back(radar_only);
+
+  auto radar_and_camera = MakeObstacle(10, 4.0, 2.0, false);
+  radar_and_camera.fusion_state = 2 | 32;
+  world_model->prediction_obstacles.emplace_back(radar_and_camera);
+
+  auto lod_only = MakeObstacle(11, 4.0, 2.0, false);
+  lod_only.fusion_state = 4;
+  lod_only.is_debug_obstacle = 2;
+  world_model->prediction_obstacles.emplace_back(lod_only);
+
+  auto unset_fusion = MakeObstacle(12, 4.0, 2.0, false);
+  unset_fusion.fusion_state = 0;
+  world_model->prediction_obstacles.emplace_back(unset_fusion);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask radar-only drop");
+  ExpectTrue(world_model->prediction_obstacles.size() == 4,
+             "raw prediction obstacles should keep radar-only tracks");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 3,
+             "radar-only fusion_state==2 should not enter processed");
+  ExpectTrue(world_model->processed_prediction_obstacles[0].id == 10 &&
+                 world_model->processed_prediction_obstacles[1].id == 11 &&
+                 world_model->processed_prediction_obstacles[2].id == 12,
+             "processed should keep fused, lod-only debug2, and unset fusion");
+  ExpectTrue(world_model->issues.empty(),
+             "radar-only skip is a policy drop, not a model issue");
+}
+
+void TestRadarOnlyPassThroughWhenDropDisabled() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+  auto radar_only = MakeObstacle(4727, 4.0, 1.6, true);
+  radar_only.fusion_state = 2;
+  world_model->prediction_obstacles.emplace_back(radar_only);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector(/*drop_radar_only=*/false));
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask radar-only pass through");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
+                 world_model->processed_prediction_obstacles[0].id == 4727,
+             "drop_radar_only=false should keep fusion_state==2 in processed");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -194,6 +255,9 @@ int main() {
       TestClassifiesPredictionMotionInsteadOfTrajectoryPresence();
   deepway::safety_guardian::
       TestInvalidRawObstacleDoesNotReachCollisionRisk();
+  deepway::safety_guardian::
+      TestDropsRadarOnlyFromProcessedAndKeepsRaw();
+  deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

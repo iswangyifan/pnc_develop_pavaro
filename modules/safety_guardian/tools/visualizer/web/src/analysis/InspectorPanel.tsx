@@ -12,7 +12,6 @@ import {
   detectedRiskSource,
   severityColor,
 } from "../data/debugFrame";
-import { VehicleStatePanel } from "./VehicleStatePanel";
 
 export type InspectorTab = "model" | "risk" | "action" | "other";
 
@@ -326,7 +325,6 @@ function ModelTab({
 
   return (
     <>
-      <VehicleStatePanel frame={frame} />
       <div className="panel-block">
         <div className="panel-title">Raw Topics</div>
         <div className="topic-list">

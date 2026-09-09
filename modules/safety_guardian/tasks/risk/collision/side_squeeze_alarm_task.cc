@@ -37,8 +37,10 @@ bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
   }
   const CollisionContactRegion region =
       obstacle.collision_info.contact_region;
+  // FRONT_LEFT is a frontal corner clip (front collision / cut-in), not a
+  // side squeeze. Crossing traffic that later touches the tractor nose must
+  // not be treated as squeezing from the left.
   return region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
          region == CollisionContactRegion::REAR_LEFT;
 }
 
@@ -49,7 +51,6 @@ bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
   const CollisionContactRegion region =
       obstacle.collision_info.contact_region;
   return region == CollisionContactRegion::RIGHT ||
-         region == CollisionContactRegion::FRONT_RIGHT ||
          region == CollisionContactRegion::REAR_RIGHT;
 }
 
@@ -91,12 +92,18 @@ void SideSqueezeAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool SideSqueezeAlarmTask::EvaluateLeft(
     const WorldModelObstacle& obstacle) const {
+  if (!classified_alarm::IsVehicle(obstacle)) {
+    return false;
+  }
   return obstacle.region.ego_left_high_risk_area ||
          HasLeftBodyCollision(obstacle);
 }
 
 bool SideSqueezeAlarmTask::EvaluateRight(
     const WorldModelObstacle& obstacle) const {
+  if (!classified_alarm::IsVehicle(obstacle)) {
+    return false;
+  }
   return obstacle.region.ego_right_high_risk_area ||
          HasRightBodyCollision(obstacle);
 }
@@ -113,7 +120,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
-  auto* alarm = &alarms->side_squeeze_object_warning;
+  auto* alarm = &alarms->side_squeeze_warn;
   alarm->active = false;
 
   if (!config.enabled) {
@@ -208,11 +215,17 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = consecutive_hit_frames_ >= required_frames;
   if (alarm->active) {
     if (hit_left) {
-      alarms->reserved_2.active = true;
+      alarms->left_warn.active = true;
     }
     if (hit_right) {
-      alarms->reserved_3.active = true;
+      alarms->right_warn.active = true;
     }
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskHazardClass::SIDE_SQUEEZE, "side_squeeze",
+        classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
+        hit_right, true,
+        classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
   AINFO << "side squeeze: active="

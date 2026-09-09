@@ -20,6 +20,7 @@
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -383,18 +384,29 @@ bool SamplePredictionTrajectory(
   return false;
 }
 
+RiskSeverity ClassifyBodyOverlapSeverity(
+    double time_sec, const PredictionObstacleCollisionConfig& config) {
+  if (!std::isfinite(time_sec) || time_sec <= config.critical_ttc_sec) {
+    return RiskSeverity::CRITICAL;
+  }
+  if (time_sec <= config.imminent_ttc_sec) {
+    return RiskSeverity::IMMINENT;
+  }
+  return RiskSeverity::WARNING;
+}
+
 RiskSeverity ClassifyFutureRisk(
     double clearance_m, double prediction_time_sec, bool overlap,
     const PredictionObstacleCollisionConfig& config) {
   if (overlap) {
-    return RiskSeverity::CRITICAL;
+    return ClassifyBodyOverlapSeverity(prediction_time_sec, config);
   }
   if (clearance_m <= config.imminent_distance_m &&
       prediction_time_sec <= config.warning_ttc_sec) {
     return RiskSeverity::IMMINENT;
   }
   // WARNING / FUTURE_NEAR proximity grading temporarily disabled; only
-  // body/buffer overlap (and imminent) produce risk for now.
+  // body overlap is written to the ledger.
   return RiskSeverity::NONE;
 }
 
@@ -629,7 +641,7 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
         const bool buffered_overlap = buffered_clearance <= geom::kEpsilon;
         const RiskSeverity severity =
             body_overlap
-                ? RiskSeverity::CRITICAL
+                ? ClassifyBodyOverlapSeverity(point.relative_time, config)
                 : (buffered_overlap
                        ? RiskSeverity::IMMINENT
                        : ClassifyFutureRisk(buffered_clearance,
@@ -835,10 +847,13 @@ void AppendStaticCollisionEvidence(
     const WorldModelTrajectoryPoint& geometry_collision_point,
     const CollisionContactDetail& geometry_contact_detail,
     bool has_geometry_collision_point,
+    const PredictionObstacleCollisionConfig& config,
     std::vector<CollisionEventDebug>* collision_events) {
+  const RiskSeverity severity =
+      ClassifyBodyOverlapSeverity(collision_time_sec, config);
   RiskEvidence evidence;
   evidence.source = RiskSource::COLLISION;
-  evidence.severity = RiskSeverity::CRITICAL;
+  evidence.severity = severity;
   evidence.direction =
       geometry_contact_detail.valid
           ? ContactRegionToRiskDirection(geometry_contact_detail.region)
@@ -861,7 +876,7 @@ void AppendStaticCollisionEvidence(
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   if (geometry_contact_detail.valid && collision_events != nullptr) {
     CollisionEventDebug event = BuildCurrentCollisionEvent(
-        obstacle, RiskSeverity::CRITICAL, body_clearance, true,
+        obstacle, severity, body_clearance, true,
         has_geometry_collision_point ? &geometry_collision_point : nullptr,
         &geometry_contact_detail, evidence.reason);
     event.contour_distance_m = body_clearance;
@@ -876,7 +891,7 @@ void AppendFutureCollisionEvidence(
     std::vector<CollisionEventDebug>* collision_events) {
   RiskEvidence evidence;
   evidence.source = RiskSource::COLLISION;
-  evidence.severity = RiskSeverity::CRITICAL;
+  evidence.severity = future_result.severity;
   evidence.direction =
       future_result.contact_detail.valid
           ? ContactRegionToRiskDirection(future_result.contact_detail.region)
@@ -897,7 +912,7 @@ void AppendFutureCollisionEvidence(
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   if (future_result.contact_detail.valid && collision_events != nullptr) {
     collision_events->push_back(BuildFutureCollisionEvent(
-        obstacle, RiskSeverity::CRITICAL, future_result, evidence.reason));
+        obstacle, future_result.severity, future_result, evidence.reason));
   }
 }
 
@@ -926,6 +941,10 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
+  if (!config.collision_enabled) {
+    AINFO << "prediction obstacle collision enabled=N miss=disabled";
+    return true;
+  }
   const auto& trailer_config = guardian_config.trailer_collision;
   auto* world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();
@@ -973,8 +992,9 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       continue;
     }
 
-    // Temporarily only emit evidence for body-polygon collisions within the
-    // prediction horizon. Buffer / near-miss / distance-TTC risks are ignored.
+    // Body-polygon collisions within the prediction horizon only. Severity is
+    // graded by collision time vs warning / imminent / critical TTC. Buffer
+    // and near-miss still do not write evidence.
     const double evidence_horizon_sec = config.future_trajectory_horizon_sec;
     obstacle.collision_info.evaluated = true;
 
@@ -1033,7 +1053,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
           frame, obstacle, body_clearance, buffered_clearance,
           longitudinal_clearance, collision_time_sec, relative_speed,
           geometry_collision_point, geometry_contact_detail,
-          has_geometry_collision_point, &collision_events);
+          has_geometry_collision_point, config, &collision_events);
     }
 
     if (!is_static) {

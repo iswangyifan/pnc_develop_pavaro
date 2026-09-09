@@ -24,6 +24,12 @@ export interface EgoDebug {
   y: number | null;
   heading: number | null;
   speed_mps: number | null;
+  /** From Localization.linear_acceleration.x (vehicle frame). */
+  acceleration_mps2?: number | null;
+  /** From Localization.linear_acceleration.y (vehicle frame). */
+  lateral_acceleration_mps2?: number | null;
+  /** From Localization.angular_velocity.z (rad/s). */
+  yaw_rate_radps?: number | null;
   /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
   global_state?: number | null;
   global_state_name?: string | null;
@@ -185,6 +191,8 @@ export interface LaneLineDebug {
   type: string;
   source: string;
   points: Point2D[];
+  /** Parallel to points for road boundaries (curb/barrier/natural/...). */
+  boundary_types?: string[];
 }
 
 export interface PlatoonObjectDebug {
@@ -318,19 +326,23 @@ export interface TrajectoryTrackingControlDebug {
 }
 
 export interface AlarmsDebug {
-  front_vehicle_collision_warning?: boolean | null;
-  front_vru_collision_warning?: boolean | null;
-  front_blind_zone_object_warning?: boolean | null;
-  side_squeeze_object_warning?: boolean | null;
-  side_merging_object_warning?: boolean | null;
-  side_vru_warning?: boolean | null;
-  rear_fast_approaching_vehicle_warning?: boolean | null;
-  multiple_vru_warning?: boolean | null;
-  vru_abnormal_behavior_warning?: boolean | null;
-  potential_cut_in_warning?: boolean | null;
-  wrong_way_vehicle_warning?: boolean | null;
-  road_departure_warning?: boolean | null;
-  rollover_warning?: boolean | null;
+  front_veh_collision_warn?: boolean | null;
+  front_vru_collision_warn?: boolean | null;
+  front_blind_zone_warn?: boolean | null;
+  side_squeeze_warn?: boolean | null;
+  side_merging_warn?: boolean | null;
+  side_vru_warn?: boolean | null;
+  rear_fast_approach_veh_warn?: boolean | null;
+  multiple_vru_warn?: boolean | null;
+  vru_abnormal_behavior_warn?: boolean | null;
+  potential_cut_in_warn?: boolean | null;
+  wrong_way_veh_warn?: boolean | null;
+  road_departure_warn?: boolean | null;
+  ego_rollover_warn?: boolean | null;
+  front_warn?: boolean | null;
+  left_warn?: boolean | null;
+  right_warn?: boolean | null;
+  rear_warn?: boolean | null;
   reserved_1?: boolean | null;
   reserved_2?: boolean | null;
   reserved_3?: boolean | null;
@@ -342,26 +354,27 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   key: keyof AlarmsDebug;
   label: string;
 }> = [
-  { key: "front_vehicle_collision_warning", label: "前车碰撞" },
-  { key: "front_vru_collision_warning", label: "前向VRU碰撞" },
-  { key: "front_blind_zone_object_warning", label: "前盲区目标" },
-  { key: "side_squeeze_object_warning", label: "侧向挤压" },
-  { key: "side_merging_object_warning", label: "侧向汇入" },
-  { key: "side_vru_warning", label: "侧向VRU" },
-  {
-    key: "rear_fast_approaching_vehicle_warning",
-    label: "后方快速接近",
-  },
-  { key: "multiple_vru_warning", label: "多VRU" },
-  { key: "vru_abnormal_behavior_warning", label: "VRU异常行为" },
-  { key: "potential_cut_in_warning", label: "潜在加塞" },
-  { key: "wrong_way_vehicle_warning", label: "逆行车辆" },
-  { key: "road_departure_warning", label: "偏离道路" },
-  { key: "rollover_warning", label: "侧翻风险" },
-  { key: "reserved_1", label: "前碰撞风险提示" },
-  { key: "reserved_2", label: "左侧碰撞风险提示" },
-  { key: "reserved_3", label: "右侧碰撞风险提示" },
-  { key: "reserved_4", label: "后碰撞风险提示" },
+  { key: "front_veh_collision_warn", label: "前车碰撞" },
+  { key: "front_vru_collision_warn", label: "前向VRU碰撞" },
+  { key: "front_blind_zone_warn", label: "前盲区目标" },
+  { key: "side_squeeze_warn", label: "侧向挤压" },
+  { key: "side_merging_warn", label: "侧向汇入" },
+  { key: "side_vru_warn", label: "侧向VRU" },
+  { key: "rear_fast_approach_veh_warn", label: "后方快速接近" },
+  { key: "multiple_vru_warn", label: "多VRU" },
+  { key: "vru_abnormal_behavior_warn", label: "VRU异常行为" },
+  { key: "potential_cut_in_warn", label: "潜在加塞" },
+  { key: "wrong_way_veh_warn", label: "逆行车辆" },
+  { key: "road_departure_warn", label: "偏离道路" },
+  { key: "ego_rollover_warn", label: "侧翻风险" },
+  { key: "front_warn", label: "前碰撞风险提示" },
+  { key: "left_warn", label: "左侧碰撞风险提示" },
+  { key: "right_warn", label: "右侧碰撞风险提示" },
+  { key: "rear_warn", label: "后碰撞风险提示" },
+  { key: "reserved_1", label: "预留1" },
+  { key: "reserved_2", label: "预留2" },
+  { key: "reserved_3", label: "预留3" },
+  { key: "reserved_4", label: "预留4" },
   { key: "reserved_5", label: "预留5" },
 ];
 
@@ -451,9 +464,15 @@ export interface ControlStatusDebug {
   delay_ms?: number | null;
   steering_cmd_deg?: number | null;
   steering_actual_deg?: number | null;
+  /** Chassis steer_info.steer_torque, Nm when available. */
+  steering_torque_nm?: number | null;
   acceleration_cmd_mps2?: number | null;
   acceleration_actual_mps2?: number | null;
   brake_cmd?: boolean | null;
+  /** Chassis brake pedal opening, percent 0~100 when available. */
+  brake_pedal_percent?: number | null;
+  /** Raw chassis brake_info.pedal_actual when available. */
+  brake_pedal_actual?: number | null;
   emergency_brake?: boolean | null;
   lateral_error_m?: number | null;
   heading_error_deg?: number | null;
@@ -717,6 +736,19 @@ export interface EgoRegionMapLayerVisibility {
   regions: Record<string, boolean>;
 }
 
+/** Master on by default; occupancy boxes nest under the trajectory toggle. */
+export interface EgoPredictedTrajectoryLayerVisibility {
+  enabled: boolean;
+  occupancyBox: boolean;
+}
+
+export function createDefaultEgoPredictedTrajectoryLayers(): EgoPredictedTrajectoryLayerVisibility {
+  return {
+    enabled: true,
+    occupancyBox: true,
+  };
+}
+
 /** Master off by default; tractor/trailer can be toggled after enabling. */
 export interface CoarseEnvelopeLayerVisibility {
   enabled: boolean;
@@ -778,11 +810,11 @@ export interface SafetyGuardianDebugFrame {
 
 export interface LayerVisibility {
   lane: boolean;
+  refLines: boolean;
   lateralEscape: boolean;
   platoon: boolean;
   planning: boolean;
-  egoPredictedTrajectory: boolean;
-  egoPredictedTrajectorySamples: boolean;
+  egoPredictedTrajectory: EgoPredictedTrajectoryLayerVisibility;
   egoHistoryPath: boolean;
   leadHistoryPath: boolean;
   prediction: boolean;

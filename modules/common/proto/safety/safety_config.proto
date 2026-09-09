@@ -214,14 +214,15 @@ message SafetyConfig {
   optional double kaes_p_psi = 255 [default = 0.48];
   optional double kaes_d_psi = 256 [default = 0.8];
   optional double kaes_dot_tf = 257 [default = 0.05];
-  optional bool kaes_enable_ff = 258 [default = false];
-  optional double kaes_steering_ratio = 259 [default = 24.85];
-  optional double kaes_max_desired_yaw_rate_rps = 260 [default = 0.6];
-  optional double kaes_max_steer_rate_dps = 261 [default = 400.0];
-  optional double kaes_max_lateral_accel_mps2 = 262 [default = 3.0];
-  repeated double kaes_speed_steer_limit_x = 263;
-  repeated double kaes_speed_steer_limit_y = 264;
-  optional uint32 kaes_speed_steer_limit_size = 265 [default = 11];
-  optional double kaes_output_filter_tau_s = 266 [default = 0.05];
+  optional double kaes_dot_tf_hold = 258 [default = 0.4];
+  optional bool kaes_enable_ff = 259 [default = false];
+  optional double kaes_steering_ratio = 260 [default = 24.85];
+  optional double kaes_max_desired_yaw_rate_rps = 261 [default = 0.6];
+  optional double kaes_max_steer_rate_dps = 262 [default = 400.0];
+  optional double kaes_max_lateral_accel_mps2 = 263 [default = 3.0];
+  repeated double kaes_speed_steer_limit_x = 264;
+  repeated double kaes_speed_steer_limit_y = 265;
+  optional uint32 kaes_speed_steer_limit_size = 266 [default = 11];
+  optional double kaes_output_filter_tau_s = 267 [default = 0.05];
 
 }

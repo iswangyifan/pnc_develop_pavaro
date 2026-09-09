@@ -26,12 +26,14 @@ void PIDSteerControl::Reset() {
   has_last_steer_angle_ = false;
   last_filtered_angle_deg_ = 0.0f;
   has_last_filtered_angle_ = false;
+  dot_tf_hold_latched_ = false;
 }
 
 float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
     const HostContext& host, float lat_error_m, float heading_err_rad,
     float ego_heading_rad, bool lat_clamped, float desired_lat_rate_mps,
-    float desired_curvature, float task_period_s, float steering_offset_deg) {
+    float desired_curvature, float task_period_s, float steering_offset_deg,
+    float active_timer_s, float transition_time_s) {
   (void)plan;
   (void)ego_heading_rad;
   (void)desired_lat_rate_mps;
@@ -79,8 +81,18 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
   last_heading_error_rad_ = total_heading_error;
   has_last_heading_error_ = true;
 
+  if (!dot_tf_hold_latched_ &&
+      transition_time_s > 1e-3f && active_timer_s >= transition_time_s) {
+    dot_tf_hold_latched_ = true;
+  }
+  float dot_tf = static_cast<float>(config_.kaes_dot_tf());
+  if (dot_tf_hold_latched_) {
+    dot_tf = static_cast<float>(config_.kaes_dot_tf_hold());
+  }
+  if (dot_tf < 1e-4f) dot_tf = 1e-4f;
+
   // 不完全微分滤波（一阶低通）
-  const float alpha = static_cast<float>(config_.kaes_dot_tf()) / (static_cast<float>(config_.kaes_dot_tf()) + task_period_s);
+  const float alpha = dot_tf / (dot_tf + task_period_s);
   float heading_error_dot = 0.0f;
   if (!has_last_filtered_heading_dot_) {
       heading_error_dot = heading_error_dot_raw;
@@ -91,7 +103,9 @@ float PIDSteerControl::ComputeWithConstraints(const PlanningOutput& plan,
   last_filtered_heading_dot_ = heading_error_dot;
 
   AINFO << "eAES MotionControl: PID Constrained: heading_error_dot_raw=" << heading_error_dot_raw * RAD_TO_DEG_F
-        << " , heading_error_dot=" << heading_error_dot * RAD_TO_DEG_F * static_cast<float>(config_.kaes_d_psi());
+        << " , heading_error_dot=" << heading_error_dot * RAD_TO_DEG_F * static_cast<float>(config_.kaes_d_psi())
+        << " , dot_tf=" << dot_tf
+        << " , dot_tf_hold_latched=" << dot_tf_hold_latched_;
 
   float desired_yaw_rate = total_heading_error + static_cast<float>(config_.kaes_d_psi()) * heading_error_dot;
   desired_yaw_rate = std::max(-static_cast<float>(config_.kaes_max_desired_yaw_rate_rps()),

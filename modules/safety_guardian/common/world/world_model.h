@@ -233,9 +233,13 @@ struct WorldModelObstacle {
   double confidence = 0.0;
   double age_sec = 0.0;
   double tracking_time = 0.0;
-  // EmObstacle / PerceptionObstacle fusion_state bitmask (sensor association).
+  // EmObstacle / PerceptionObstacle fusion_state bitmask (sensor association):
+  // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
+  // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) from
+  // processed when drop_radar_only is on. Raw prediction_obstacles keep them.
   int32_t fusion_state = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
+  // Safety does not drop ==2; those tracks still enter processed.
   uint32_t is_debug_obstacle = 0;
 
   // Predicted trajectories.
@@ -286,9 +290,9 @@ struct WorldModelLaneLine {
   std::vector<WorldModelLanePoint> points;
 };
 
-// Historical path points in the local localization frame. Used later to stitch
-// with forward prediction for Frenet conversion (same idea as planning
-// LeadVehicle history).
+// Historical path points in the world / localization frame (EgoState::world_*).
+// Debug overlay keeps this frame. Geometry that overlaps obstacles (rear
+// corridor) converts into loc first.
 struct WorldModelHistoryPoint {
   double timestamp = 0.0;
   double x = 0.0;

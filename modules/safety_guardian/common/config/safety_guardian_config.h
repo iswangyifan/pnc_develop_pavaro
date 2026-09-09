@@ -99,6 +99,9 @@ struct EgoPredictedTrajectoryConfig {
   double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
+  // Low-pass filter for the measured yaw rate used by vehicle-motion
+  // prediction.
+  double yaw_rate_filter_time_constant_sec = 0.5;
   // Ignore small filtered accelerations when integrating sample path_s.
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;
@@ -121,6 +124,10 @@ struct FreeSpaceConfig {
 struct PredictionObstacleProcessingConfig {
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
+  // Drop fusion_state==2 (radar-only bitmask) from processed obstacles.
+  // is_debug_obstacle==2 is not dropped: safety still consumes perception-filtered
+  // tracks. OCC radar-only is handled separately.
+  bool drop_radar_only = true;
 };
 
 struct PlanningMonitorConfig {
@@ -176,6 +183,7 @@ struct TrailerCollisionConfig {
 };
 
 struct PredictionObstacleCollisionConfig {
+  bool collision_enabled = true;
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
@@ -191,9 +199,26 @@ struct PredictionObstacleCollisionConfig {
   double warning_ttc_sec = 4.0;
   double imminent_ttc_sec = 2.0;
   double critical_ttc_sec = 1.0;
-  double future_trajectory_horizon_sec = 4.0;
-  double time_step_sec = 0.1;
+  double future_trajectory_horizon_sec = 2.5;
   double min_future_trajectory_probability = 0.05;
+  double imminent_decelerate_mps2 = -3.0;
+  double critical_decelerate_mps2 = -5.0;
+};
+
+struct OccCollisionConfig {
+  bool collision_enabled = true;
+  double topic_timeout_sec = 1.0;
+  double max_consider_path_s_m = 80.0;
+  double future_trajectory_horizon_sec = 2.5;
+  double ego_half_width_m = 1.3;
+  double ego_front_offset_m = 6.521;
+  double ego_rear_offset_m = 1.454;
+  // Same semantics as collision.ignore_behind_trailer_rear_m.
+  double ignore_behind_trailer_rear_m = 10.0;
+  double lateral_buffer_m = 0.2;
+  double warning_distance_m = 2.0;
+  double imminent_distance_m = 1.0;
+  double critical_distance_m = 0.5;
   double imminent_decelerate_mps2 = -3.0;
   double critical_decelerate_mps2 = -5.0;
 };
@@ -240,24 +265,8 @@ struct DynamicsMonitorConfig {
   double drifting_timer_sec = 0.8;
 };
 
-struct OccCollisionConfig {
-  double topic_timeout_sec = 1.0;
-  double max_consider_path_s_m = 80.0;
-  double time_step_sec = 0.1;
-  double ego_half_width_m = 1.3;
-  double ego_front_offset_m = 6.521;
-  double ego_rear_offset_m = 1.454;
-  // Same semantics as collision.ignore_behind_trailer_rear_m.
-  double ignore_behind_trailer_rear_m = 10.0;
-  double lateral_buffer_m = 0.2;
-  double warning_distance_m = 2.0;
-  double imminent_distance_m = 1.0;
-  double critical_distance_m = 0.5;
-  double imminent_decelerate_mps2 = -3.0;
-  double critical_decelerate_mps2 = -5.0;
-};
-
 struct PlatoonSafetyConfig {
+  bool enabled = true;
   double warning_thw_sec = 0.8;
   double imminent_thw_sec = 0.5;
   double critical_thw_sec = 0.3;
@@ -338,6 +347,8 @@ struct VruAbnormalBehaviorAlarmConfig {
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
+  double min_lat_closing_mps = 0.3;
+  double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
 };
 
@@ -391,6 +402,20 @@ struct LateralEscapeConfig {
   double controller_tracking_feedback_gain = 0.7;
   double controller_max_cross_track_error_m = 2.0;
   double controller_max_heading_error_deg = 25.0;
+  // Search-space lane gate. Defaults keep the previous eAES-style rule:
+  // dashed only, neighbor |l|>=3 m, coverage max(10 m, v^2/(2*2.0)).
+  bool require_dashed_marking = true;
+  double neighbor_min_abs_l_m = 3.0;
+  double coverage_min_m = 10.0;
+  double coverage_decel_mps2 = 2.0;
+  double coverage_v_min_kph = 10.0;
+  double coverage_v_max_kph = 90.0;
+  // Line may start this far ahead of ego; 0 requires coverage through x=0.
+  double coverage_start_max_m = 2.0;
+  // Scene-gate hysteresis. Open immediately; close after N consecutive denies.
+  // Permission / disabled / ledger forbid still close that frame.
+  std::size_t lateral_open_frames = 1;
+  std::size_t lateral_close_frames = 3;
 };
 
 // Top-level stage pipeline switches. Disabled stages are still constructed and
@@ -420,8 +445,8 @@ struct SafetyGuardianConfig {
   PlanningTrajectorySanityConfig planning_trajectory_sanity;
   TrailerCollisionConfig trailer_collision;
   PredictionObstacleCollisionConfig prediction_obstacle_collision;
-  DynamicsMonitorConfig dynamics_monitor;
   OccCollisionConfig occ_collision;
+  DynamicsMonitorConfig dynamics_monitor;
   PlatoonSafetyConfig platoon_safety;
   ClassifiedRiskConfig classified_risk;
   LateralEscapeConfig lateral_escape;

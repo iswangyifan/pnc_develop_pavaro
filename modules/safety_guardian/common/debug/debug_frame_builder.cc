@@ -302,7 +302,39 @@ std::string RiskSourceName(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskHazardClassName(RiskHazardClass hazard) {
+  switch (hazard) {
+    case RiskHazardClass::FRONT_VEHICLE:
+      return "FRONT_VEHICLE";
+    case RiskHazardClass::FRONT_VRU:
+      return "FRONT_VRU";
+    case RiskHazardClass::FRONT_BLIND_ZONE:
+      return "FRONT_BLIND_ZONE";
+    case RiskHazardClass::SIDE_SQUEEZE:
+      return "SIDE_SQUEEZE";
+    case RiskHazardClass::SIDE_MERGING:
+      return "SIDE_MERGING";
+    case RiskHazardClass::SIDE_VRU:
+      return "SIDE_VRU";
+    case RiskHazardClass::REAR_FAST_APPROACH:
+      return "REAR_FAST_APPROACH";
+    case RiskHazardClass::MULTIPLE_VRU:
+      return "MULTIPLE_VRU";
+    case RiskHazardClass::VRU_ABNORMAL:
+      return "VRU_ABNORMAL";
+    case RiskHazardClass::POTENTIAL_CUT_IN:
+      return "POTENTIAL_CUT_IN";
+    case RiskHazardClass::WRONG_WAY:
+      return "WRONG_WAY";
+    case RiskHazardClass::NONE:
     default:
       return "NONE";
   }
@@ -342,7 +374,8 @@ std::vector<DebugPoint2D> ToDebugPoints(
 void AppendLaneLine(const std::string& id, const std::string& type,
                     const std::string& source,
                     const std::vector<DebugPoint2D>& points,
-                    SafetyGuardianDebugFrame* debug_frame) {
+                    SafetyGuardianDebugFrame* debug_frame,
+                    const std::vector<std::string>& boundary_types = {}) {
   if (debug_frame == nullptr || points.size() < 2) {
     return;
   }
@@ -351,6 +384,9 @@ void AppendLaneLine(const std::string& id, const std::string& type,
   lane_line.type = type;
   lane_line.source = source;
   lane_line.points = points;
+  if (!boundary_types.empty()) {
+    lane_line.boundary_types = boundary_types;
+  }
   debug_frame->lane_lines.emplace_back(lane_line);
 }
 
@@ -424,6 +460,52 @@ std::vector<DebugPoint2D> ToDebugProtoPoints(const PointRange& points) {
   return debug_points;
 }
 
+std::string RoadBoundaryPointTypeToString(int type) {
+  switch (type) {
+    case 0:
+      return "none";
+    case 1:
+      return "curb";
+    case 2:
+      return "barrier";
+    case 3:
+      return "natural";
+    case 4:
+      return "virtual";
+    case 5:
+      return "ditch";
+    default:
+      return "unknown";
+  }
+}
+
+template <typename PointRange, typename TypeRange>
+void AppendRoadBoundaryLaneLine(const std::string& id, const std::string& type,
+                                const PointRange& points,
+                                const TypeRange& types,
+                                SafetyGuardianDebugFrame* debug_frame) {
+  if (debug_frame == nullptr) {
+    return;
+  }
+  std::vector<DebugPoint2D> debug_points;
+  std::vector<std::string> boundary_types;
+  debug_points.reserve(points.size());
+  boundary_types.reserve(points.size());
+  const int type_count = static_cast<int>(types.size());
+  int index = 0;
+  for (const auto& point : points) {
+    if (geometry::IsFinite(point.x()) && geometry::IsFinite(point.y())) {
+      debug_points.push_back({point.x(), point.y()});
+      const int type_value =
+          index < type_count ? static_cast<int>(types.Get(index)) : 0;
+      boundary_types.push_back(RoadBoundaryPointTypeToString(type_value));
+    }
+    ++index;
+  }
+  AppendLaneLine(id, type, "perception_em_lanes.road_boundary", debug_points,
+                 debug_frame, boundary_types);
+}
+
 std::vector<DebugPoint2D> SampleCubicCurve(const pnc::CubicCurve& curve) {
   std::vector<DebugPoint2D> points;
   if (!geometry::IsFinite(curve.start()) ||
@@ -474,14 +556,13 @@ void AppendEmLaneLines(const pnc::EmLanes& em_lanes,
                      SampleCubicCurve(lane_info.curve_center()), debug_frame);
     }
   }
-  AppendLaneLine("left_road_boundary", "LEFT_ROAD_BOUNDARY",
-                 "perception_em_lanes.road_boundary",
-                 ToDebugProtoPoints(em_lanes.left_road_boudary()),
-                 debug_frame);
-  AppendLaneLine("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
-                 "perception_em_lanes.road_boundary",
-                 ToDebugProtoPoints(em_lanes.right_road_boudary()),
-                 debug_frame);
+  AppendRoadBoundaryLaneLine("left_road_boundary", "LEFT_ROAD_BOUNDARY",
+                             em_lanes.left_road_boudary(),
+                             em_lanes.left_road_boundary_types(), debug_frame);
+  AppendRoadBoundaryLaneLine("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
+                             em_lanes.right_road_boudary(),
+                             em_lanes.right_road_boundary_types(),
+                             debug_frame);
 }
 
 void AppendLaneLines(const InputSnapshot& input,
@@ -668,18 +749,23 @@ void AppendPlatoonObjects(const InputSnapshot& input,
     return;
   }
   const auto& planning = input.planning_snapshot;
-  if (planning.follow_vehicle_id.empty() || planning.follow_vehicle_id == "-1") {
-    return;
-  }
+  const bool has_follow_id =
+      !planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1";
 
   if (input.lead_vehicles.received) {
     const pnc::LeadVehicle* matched_lead = nullptr;
-    for (const auto& vehicle : input.lead_vehicles_snapshot.lead_vehicles()) {
-      if (IntToString(vehicle.id()) == planning.follow_vehicle_id) {
-        matched_lead = &vehicle;
-        break;
+    if (has_follow_id) {
+      for (const auto& vehicle : input.lead_vehicles_snapshot.lead_vehicles()) {
+        if (IntToString(vehicle.id()) == planning.follow_vehicle_id) {
+          matched_lead = &vehicle;
+          break;
+        }
       }
     }
+    // Even when planning.follow_vehicle_id is "-1"/empty (common in some
+    // platoon follow stages), still show the only perceived lead vehicle so
+    // the visualizer can draw it.
     if (matched_lead == nullptr &&
         input.lead_vehicles_snapshot.lead_vehicles_size() == 1) {
       matched_lead = &input.lead_vehicles_snapshot.lead_vehicles(0);
@@ -689,6 +775,10 @@ void AppendPlatoonObjects(const InputSnapshot& input,
           BuildPlatoonObjectFromLeadVehicle(*matched_lead, "TARGET_LEAD"));
       return;
     }
+  }
+
+  if (!has_follow_id) {
+    return;
   }
 
   uint32_t target_id = 0;
@@ -745,8 +835,11 @@ bool FindObstacleCenter(const std::vector<WorldModelObstacle>& obstacles,
 
 std::string BuildRiskTriggerLabel(const RiskEvidence& evidence) {
   std::ostringstream stream;
-  stream << RiskSourceName(evidence.source) << " "
-         << RiskSeverityName(evidence.severity);
+  stream << RiskSourceName(evidence.source);
+  if (evidence.hazard_class != RiskHazardClass::NONE) {
+    stream << " " << RiskHazardClassName(evidence.hazard_class);
+  }
+  stream << " " << RiskSeverityName(evidence.severity);
   const double distance_m = RiskEvidenceOrderingMetric(evidence);
   if (std::isfinite(distance_m) && distance_m < 1.0e8) {
     stream << " d=" << std::fixed << std::setprecision(1)
@@ -797,6 +890,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.source = evidence.source;
   debug_evidence.severity = evidence.severity;
   debug_evidence.direction = evidence.direction;
+  debug_evidence.hazard_class = evidence.hazard_class;
   debug_evidence.target_id = evidence.target_id;
   debug_evidence.ttc_sec = evidence.ttc_sec;
   debug_evidence.center_distance_m = evidence.center_distance_m;
@@ -813,6 +907,9 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
       evidence.time_to_min_distance_sec;
   debug_evidence.stop_margin_m = evidence.stop_margin_m;
   debug_evidence.confidence = evidence.confidence;
+  debug_evidence.allow_brake = evidence.allow_brake;
+  debug_evidence.forbid_left = evidence.forbid_left;
+  debug_evidence.forbid_right = evidence.forbid_right;
   debug_evidence.reason = evidence.reason;
   return debug_evidence;
 }
@@ -896,29 +993,29 @@ DebugSafetyCoDriver BuildDebugSafetyCoDriver(
   debug_model.final_output_released = model.final_output_released;
   debug_model.output_guard_applied = model.output_guard_applied;
   const auto& alarms = model.alarms;
-  debug_model.alarms.front_vehicle_collision_warning =
-      alarms.front_vehicle_collision_warning.active;
-  debug_model.alarms.front_vru_collision_warning =
-      alarms.front_vru_collision_warning.active;
-  debug_model.alarms.front_blind_zone_object_warning =
-      alarms.front_blind_zone_object_warning.active;
-  debug_model.alarms.side_squeeze_object_warning =
-      alarms.side_squeeze_object_warning.active;
-  debug_model.alarms.side_merging_object_warning =
-      alarms.side_merging_object_warning.active;
-  debug_model.alarms.side_vru_warning = alarms.side_vru_warning.active;
-  debug_model.alarms.rear_fast_approaching_vehicle_warning =
-      alarms.rear_fast_approaching_vehicle_warning.active;
-  debug_model.alarms.multiple_vru_warning = alarms.multiple_vru_warning.active;
-  debug_model.alarms.vru_abnormal_behavior_warning =
-      alarms.vru_abnormal_behavior_warning.active;
-  debug_model.alarms.potential_cut_in_warning =
-      alarms.potential_cut_in_warning.active;
-  debug_model.alarms.wrong_way_vehicle_warning =
-      alarms.wrong_way_vehicle_warning.active;
-  debug_model.alarms.road_departure_warning =
-      alarms.road_departure_warning.active;
-  debug_model.alarms.rollover_warning = alarms.rollover_warning.active;
+  debug_model.alarms.front_veh_collision_warn =
+      alarms.front_veh_collision_warn.active;
+  debug_model.alarms.front_vru_collision_warn =
+      alarms.front_vru_collision_warn.active;
+  debug_model.alarms.front_blind_zone_warn =
+      alarms.front_blind_zone_warn.active;
+  debug_model.alarms.side_squeeze_warn = alarms.side_squeeze_warn.active;
+  debug_model.alarms.side_merging_warn = alarms.side_merging_warn.active;
+  debug_model.alarms.side_vru_warn = alarms.side_vru_warn.active;
+  debug_model.alarms.rear_fast_approach_veh_warn =
+      alarms.rear_fast_approach_veh_warn.active;
+  debug_model.alarms.multiple_vru_warn = alarms.multiple_vru_warn.active;
+  debug_model.alarms.vru_abnormal_behavior_warn =
+      alarms.vru_abnormal_behavior_warn.active;
+  debug_model.alarms.potential_cut_in_warn =
+      alarms.potential_cut_in_warn.active;
+  debug_model.alarms.wrong_way_veh_warn = alarms.wrong_way_veh_warn.active;
+  debug_model.alarms.road_departure_warn = alarms.road_departure_warn.active;
+  debug_model.alarms.ego_rollover_warn = alarms.ego_rollover_warn.active;
+  debug_model.alarms.front_warn = alarms.front_warn.active;
+  debug_model.alarms.left_warn = alarms.left_warn.active;
+  debug_model.alarms.right_warn = alarms.right_warn.active;
+  debug_model.alarms.rear_warn = alarms.rear_warn.active;
   debug_model.alarms.reserved_1 = alarms.reserved_1.active;
   debug_model.alarms.reserved_2 = alarms.reserved_2.active;
   debug_model.alarms.reserved_3 = alarms.reserved_3.active;
@@ -995,6 +1092,12 @@ void FillDebugStatus(const Frame& processing_frame,
       input.chassis.received
           ? chassis.steer_info().steer_angle_actual() * 180.0 / M_PI
           : Nan();
+  if (input.chassis.received && chassis.has_steer_info() &&
+      chassis.steer_info().has_steer_torque()) {
+    control_status->steering_torque_nm = chassis.steer_info().steer_torque();
+  } else {
+    control_status->steering_torque_nm = Nan();
+  }
   control_status->acceleration_cmd_mps2 = control.acceleration;
   control_status->acceleration_actual_mps2 =
       input.chassis.received
@@ -1003,6 +1106,22 @@ void FillDebugStatus(const Frame& processing_frame,
   control_status->brake_cmd =
       control.decelerate_isvalid || control.parking_brake ||
       control.standstill_brake;
+  if (input.chassis.received && chassis.has_brake_info()) {
+    const auto& brake_info = chassis.brake_info();
+    control_status->brake_pedal_actual =
+        brake_info.has_pedal_actual() ? brake_info.pedal_actual() : Nan();
+    // Prefer percent-like pedal_actual; fall back to pedal_command.
+    if (brake_info.has_pedal_actual()) {
+      control_status->brake_pedal_percent = brake_info.pedal_actual();
+    } else if (brake_info.has_pedal_command()) {
+      control_status->brake_pedal_percent = brake_info.pedal_command();
+    } else {
+      control_status->brake_pedal_percent = Nan();
+    }
+  } else {
+    control_status->brake_pedal_actual = Nan();
+    control_status->brake_pedal_percent = Nan();
+  }
   control_status->emergency_brake = control.emergency_brake;
   control_status->lateral_error_m =
       primary_driver.HasTrackingError()
@@ -1394,16 +1513,23 @@ DebugObstacle BuildDebugPredictionObstacle(
       FindProcessedPredictionObstacle(world_model, obstacle.id);
   if (processed != nullptr) {
     debug_obstacle.is_static = processed->is_static;
-    debug_obstacle.classification =
-        processed->is_static ? "static" : "dynamic";
     debug_obstacle.used_by_freespace = processed->is_static;
     debug_obstacle.used_by_lateral_escape = true;
-    debug_obstacle.classification_reason = PredictionClassificationReason(
-        *processed, static_speed_threshold_mps,
-        static_displacement_threshold_m);
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(processed->collision_info);
     debug_obstacle.region = BuildDebugObstacleRegion(processed->region);
+    if (processed->region.ego_body_area) {
+      debug_obstacle.classification = "filtered_ego_body";
+      debug_obstacle.classification_reason =
+          "polygon overlaps tractor or trailer body; other region flags "
+          "suppressed";
+    } else {
+      debug_obstacle.classification =
+          processed->is_static ? "static" : "dynamic";
+      debug_obstacle.classification_reason = PredictionClassificationReason(
+          *processed, static_speed_threshold_mps,
+          static_displacement_threshold_m);
+    }
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     debug_obstacle.classification = "invalid_geometry";
@@ -1640,10 +1766,16 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   debug_summary->reason = summary.reason;
   const auto& ego_state = ego_model.State();
   frame.ego.valid = ego_model.HasState();
-  frame.ego.x = ego_state.x;
-  frame.ego.y = ego_state.y;
-  frame.ego.heading = ego_state.heading;
+  frame.ego.x = ego_state.loc_x;
+  frame.ego.y = ego_state.loc_y;
+  frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
+  frame.ego.acceleration_mps2 =
+      ego_model.HasState() ? ego_state.acceleration_mps2 : Nan();
+  frame.ego.lateral_acceleration_mps2 =
+      ego_model.HasState() ? ego_state.lateral_acceleration_mps2 : Nan();
+  frame.ego.yaw_rate_radps =
+      ego_model.HasState() ? ego_state.yaw_rate : Nan();
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;
   if (localization.has_global_state()) {

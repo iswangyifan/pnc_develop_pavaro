@@ -306,6 +306,16 @@ void WriteLaneLines(const std::vector<DebugLaneLine>& lane_lines,
             << "\",\"source\":\"" << JsonEscape(lane_line.source)
             << "\",\"points\":";
     WritePointList(lane_line.points, output);
+    if (!lane_line.boundary_types.empty()) {
+      *output << ",\"boundary_types\":[";
+      for (std::size_t j = 0; j < lane_line.boundary_types.size(); ++j) {
+        if (j > 0) {
+          *output << ",";
+        }
+        *output << "\"" << JsonEscape(lane_line.boundary_types[j]) << "\"";
+      }
+      *output << "]";
+    }
     *output << "}";
   }
   *output << "]";
@@ -685,6 +695,8 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
             << RiskSeverityToString(evidence.severity)
             << "\",\"direction\":\""
             << RiskDirectionToString(evidence.direction)
+            << "\",\"hazard_class\":\""
+            << RiskHazardClassToString(evidence.hazard_class)
             << "\",\"target_id\":\"" << JsonEscape(evidence.target_id)
             << "\",\"ttc_sec\":";
     WriteNumber(evidence.ttc_sec, output);
@@ -708,7 +720,13 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
     WriteNumber(evidence.stop_margin_m, output);
     *output << ",\"confidence\":";
     WriteNumber(evidence.confidence, output);
-    *output << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
+    *output << ",\"allow_brake\":"
+            << (evidence.allow_brake ? "true" : "false")
+            << ",\"forbid_left\":"
+            << (evidence.forbid_left ? "true" : "false")
+            << ",\"forbid_right\":"
+            << (evidence.forbid_right ? "true" : "false")
+            << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
   }
   *output << "]";
 }
@@ -774,13 +792,19 @@ void WriteControlStatus(const DebugControlStatus& control,
   WriteNumber(control.steering_cmd_deg, output);
   *output << ",\"steering_actual_deg\":";
   WriteNumber(control.steering_actual_deg, output);
+  *output << ",\"steering_torque_nm\":";
+  WriteNumber(control.steering_torque_nm, output);
   *output << ",\"acceleration_cmd_mps2\":";
   WriteNumber(control.acceleration_cmd_mps2, output);
   *output << ",\"acceleration_actual_mps2\":";
   WriteNumber(control.acceleration_actual_mps2, output);
   *output << ",\"brake_cmd\":"
           << (control.brake_cmd ? "true" : "false")
-          << ",\"emergency_brake\":"
+          << ",\"brake_pedal_percent\":";
+  WriteNumber(control.brake_pedal_percent, output);
+  *output << ",\"brake_pedal_actual\":";
+  WriteNumber(control.brake_pedal_actual, output);
+  *output << ",\"emergency_brake\":"
           << (control.emergency_brake ? "true" : "false")
           << ",\"lateral_error_m\":";
   WriteNumber(control.lateral_error_m, output);
@@ -1097,7 +1121,39 @@ std::string RiskSourceToString(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskHazardClassToString(RiskHazardClass hazard) {
+  switch (hazard) {
+    case RiskHazardClass::FRONT_VEHICLE:
+      return "FRONT_VEHICLE";
+    case RiskHazardClass::FRONT_VRU:
+      return "FRONT_VRU";
+    case RiskHazardClass::FRONT_BLIND_ZONE:
+      return "FRONT_BLIND_ZONE";
+    case RiskHazardClass::SIDE_SQUEEZE:
+      return "SIDE_SQUEEZE";
+    case RiskHazardClass::SIDE_MERGING:
+      return "SIDE_MERGING";
+    case RiskHazardClass::SIDE_VRU:
+      return "SIDE_VRU";
+    case RiskHazardClass::REAR_FAST_APPROACH:
+      return "REAR_FAST_APPROACH";
+    case RiskHazardClass::MULTIPLE_VRU:
+      return "MULTIPLE_VRU";
+    case RiskHazardClass::VRU_ABNORMAL:
+      return "VRU_ABNORMAL";
+    case RiskHazardClass::POTENTIAL_CUT_IN:
+      return "POTENTIAL_CUT_IN";
+    case RiskHazardClass::WRONG_WAY:
+      return "WRONG_WAY";
+    case RiskHazardClass::NONE:
     default:
       return "NONE";
   }
@@ -1341,32 +1397,36 @@ void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
           << (codriver.output_guard_applied ? "true" : "false")
           << ",\"alarms\":{";
   const auto& alarms = codriver.alarms;
-  *output << "\"front_vehicle_collision_warning\":"
-          << (alarms.front_vehicle_collision_warning ? "true" : "false")
-          << ",\"front_vru_collision_warning\":"
-          << (alarms.front_vru_collision_warning ? "true" : "false")
-          << ",\"front_blind_zone_object_warning\":"
-          << (alarms.front_blind_zone_object_warning ? "true" : "false")
-          << ",\"side_squeeze_object_warning\":"
-          << (alarms.side_squeeze_object_warning ? "true" : "false")
-          << ",\"side_merging_object_warning\":"
-          << (alarms.side_merging_object_warning ? "true" : "false")
-          << ",\"side_vru_warning\":"
-          << (alarms.side_vru_warning ? "true" : "false")
-          << ",\"rear_fast_approaching_vehicle_warning\":"
-          << (alarms.rear_fast_approaching_vehicle_warning ? "true" : "false")
-          << ",\"multiple_vru_warning\":"
-          << (alarms.multiple_vru_warning ? "true" : "false")
-          << ",\"vru_abnormal_behavior_warning\":"
-          << (alarms.vru_abnormal_behavior_warning ? "true" : "false")
-          << ",\"potential_cut_in_warning\":"
-          << (alarms.potential_cut_in_warning ? "true" : "false")
-          << ",\"wrong_way_vehicle_warning\":"
-          << (alarms.wrong_way_vehicle_warning ? "true" : "false")
-          << ",\"road_departure_warning\":"
-          << (alarms.road_departure_warning ? "true" : "false")
-          << ",\"rollover_warning\":"
-          << (alarms.rollover_warning ? "true" : "false")
+  *output << "\"front_veh_collision_warn\":"
+          << (alarms.front_veh_collision_warn ? "true" : "false")
+          << ",\"front_vru_collision_warn\":"
+          << (alarms.front_vru_collision_warn ? "true" : "false")
+          << ",\"front_blind_zone_warn\":"
+          << (alarms.front_blind_zone_warn ? "true" : "false")
+          << ",\"side_squeeze_warn\":"
+          << (alarms.side_squeeze_warn ? "true" : "false")
+          << ",\"side_merging_warn\":"
+          << (alarms.side_merging_warn ? "true" : "false")
+          << ",\"side_vru_warn\":"
+          << (alarms.side_vru_warn ? "true" : "false")
+          << ",\"rear_fast_approach_veh_warn\":"
+          << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
+          << ",\"multiple_vru_warn\":"
+          << (alarms.multiple_vru_warn ? "true" : "false")
+          << ",\"vru_abnormal_behavior_warn\":"
+          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
+          << ",\"potential_cut_in_warn\":"
+          << (alarms.potential_cut_in_warn ? "true" : "false")
+          << ",\"wrong_way_veh_warn\":"
+          << (alarms.wrong_way_veh_warn ? "true" : "false")
+          << ",\"road_departure_warn\":"
+          << (alarms.road_departure_warn ? "true" : "false")
+          << ",\"ego_rollover_warn\":"
+          << (alarms.ego_rollover_warn ? "true" : "false")
+          << ",\"front_warn\":" << (alarms.front_warn ? "true" : "false")
+          << ",\"left_warn\":" << (alarms.left_warn ? "true" : "false")
+          << ",\"right_warn\":" << (alarms.right_warn ? "true" : "false")
+          << ",\"rear_warn\":" << (alarms.rear_warn ? "true" : "false")
           << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
           << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
           << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")
@@ -1541,6 +1601,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.heading, &stream);
   stream << ",\"speed_mps\":";
   WriteNumber(frame.ego.speed_mps, &stream);
+  stream << ",\"acceleration_mps2\":";
+  WriteNumber(frame.ego.acceleration_mps2, &stream);
+  stream << ",\"lateral_acceleration_mps2\":";
+  WriteNumber(frame.ego.lateral_acceleration_mps2, &stream);
+  stream << ",\"yaw_rate_radps\":";
+  WriteNumber(frame.ego.yaw_rate_radps, &stream);
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;

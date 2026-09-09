@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -289,6 +290,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.source = evidence.source;
   debug_evidence.severity = evidence.severity;
   debug_evidence.direction = evidence.direction;
+  debug_evidence.hazard_class = evidence.hazard_class;
   debug_evidence.target_id = evidence.target_id;
   debug_evidence.ttc_sec = evidence.ttc_sec;
   debug_evidence.center_distance_m = evidence.center_distance_m;
@@ -305,6 +307,9 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
       evidence.time_to_min_distance_sec;
   debug_evidence.stop_margin_m = evidence.stop_margin_m;
   debug_evidence.confidence = evidence.confidence;
+  debug_evidence.allow_brake = evidence.allow_brake;
+  debug_evidence.forbid_left = evidence.forbid_left;
+  debug_evidence.forbid_right = evidence.forbid_right;
   debug_evidence.reason = evidence.reason;
   return debug_evidence;
 }
@@ -518,15 +523,22 @@ DebugObstacle BuildDebugPredictionObstacle(
       FindProcessedPredictionObstacle(world_model, obstacle.id);
   if (processed != nullptr) {
     debug_obstacle.is_static = processed->is_static;
-    debug_obstacle.classification =
-        processed->is_static ? "static" : "dynamic";
     debug_obstacle.used_by_freespace = processed->is_static;
     debug_obstacle.used_by_lateral_escape = true;
-    debug_obstacle.classification_reason = PredictionClassificationReason(
-        *processed, static_speed_threshold_mps);
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(processed->collision_info);
     debug_obstacle.region = BuildDebugObstacleRegion(processed->region);
+    if (processed->region.ego_body_area) {
+      debug_obstacle.classification = "filtered_ego_body";
+      debug_obstacle.classification_reason =
+          "polygon overlaps tractor or trailer body; other region flags "
+          "suppressed";
+    } else {
+      debug_obstacle.classification =
+          processed->is_static ? "static" : "dynamic";
+      debug_obstacle.classification_reason = PredictionClassificationReason(
+          *processed, static_speed_threshold_mps);
+    }
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     debug_obstacle.classification = "invalid_geometry";
@@ -638,10 +650,19 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   const auto& ego_model = processing_frame.ego_model();
   const auto& ego_state = ego_model.State();
   frame.ego.valid = ego_model.HasState();
-  frame.ego.x = ego_state.x;
-  frame.ego.y = ego_state.y;
-  frame.ego.heading = ego_state.heading;
+  frame.ego.x = ego_state.loc_x;
+  frame.ego.y = ego_state.loc_y;
+  frame.ego.heading = ego_state.loc_heading;
   frame.ego.speed_mps = ego_model.SpeedMpsOr(ego_state.speed_mps);
+  frame.ego.acceleration_mps2 =
+      ego_model.HasState() ? ego_state.acceleration_mps2
+                           : std::numeric_limits<double>::quiet_NaN();
+  frame.ego.lateral_acceleration_mps2 =
+      ego_model.HasState() ? ego_state.lateral_acceleration_mps2
+                           : std::numeric_limits<double>::quiet_NaN();
+  frame.ego.yaw_rate_radps =
+      ego_model.HasState() ? ego_state.yaw_rate
+                           : std::numeric_limits<double>::quiet_NaN();
   geometry::Point2D ego_center;
   ego_center.x = frame.ego.x;
   ego_center.y = frame.ego.y;
@@ -987,6 +1008,8 @@ std::string RiskSourceName(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
     default:
       return "NONE";

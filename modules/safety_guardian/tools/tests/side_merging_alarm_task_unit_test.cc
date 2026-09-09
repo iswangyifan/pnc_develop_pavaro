@@ -24,6 +24,18 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
+const RiskEvidence* FindClassified(const Frame& frame,
+                                   RiskHazardClass hazard) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.source == RiskSource::CLASSIFIED &&
+        evidence.hazard_class == hazard) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
 std::shared_ptr<DependencyInjector> MakeInjector(
     const SafetyGuardianConfig& config) {
   auto injector = std::make_shared<DependencyInjector>();
@@ -49,9 +61,6 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
-  ego->state.heading = 0.0;
-  ego->planning_frame_state = ego->state;
-  ego->has_planning_frame_state = true;
   return frame;
 }
 
@@ -79,7 +88,7 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
 
 bool AlarmActive(const Frame& frame) {
   return frame.safety_codriver_model()
-      .alarms.side_merging_object_warning.active;
+      .alarms.side_merging_warn.active;
 }
 
 bool RunTimes(SideMergingAlarmTask* task, Frame* frame, int times) {
@@ -99,8 +108,17 @@ void TestLeftMergingLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "left merge execute 2");
   ExpectTrue(!AlarmActive(frame), "left merge should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_MERGING) == nullptr,
+             "left merge should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "left merge execute 3");
   ExpectTrue(AlarmActive(frame), "left merge should latch on frame 3");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_MERGING) != nullptr,
+             "left merge should write classified evidence");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
+                 !evidence->forbid_right && evidence->allow_brake &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "left merge forbids left escape and keeps brake as fallback");
 }
 
 void TestRightMergingLatches() {
@@ -132,6 +150,17 @@ void TestNonVehicleIgnored() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "pedestrian execute");
   ExpectTrue(!AlarmActive(frame), "vru should not trigger side merging");
+}
+
+void TestBicycleIgnored() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(57, true);
+  obstacle.type = WorldModelObstacle::ObstacleType::BICYCLE;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "bicycle execute");
+  ExpectTrue(!AlarmActive(frame), "bicycle should not trigger side merging");
 }
 
 void TestParkedIgnored() {
@@ -170,6 +199,7 @@ int main() {
   deepway::safety_guardian::TestRightMergingLatches();
   deepway::safety_guardian::TestNoClosingIgnored();
   deepway::safety_guardian::TestNonVehicleIgnored();
+  deepway::safety_guardian::TestBicycleIgnored();
   deepway::safety_guardian::TestParkedIgnored();
   deepway::safety_guardian::TestLeftCollisionWithoutSideArea();
   if (deepway::safety_guardian::g_failures != 0) {

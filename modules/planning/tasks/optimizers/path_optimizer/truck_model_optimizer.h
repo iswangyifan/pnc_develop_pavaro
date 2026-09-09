@@ -53,6 +53,7 @@ class TruckModelOptimizer {
     double target_lane_convergence_theta = 0.0;
     double target_lane_convergence_kappa = 0.0;
     double target_lane_convergence_tlc = 0.0;
+    bool start_point_stitching_l_used = false;
     bool valid = false;
     bool trailer = false;
     bool has_pass_through_target = false;
@@ -438,6 +439,7 @@ class TruckModelOptimizer {
   double last_init_l_ = 0.0;
   bool has_stitching_frenet_l_ = false;
   double stitching_frenet_l_ = 0.0;
+  bool start_point_stitching_l_used_ = false;
 
   int num_of_knots_;
   double kappa_limit_;

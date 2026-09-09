@@ -399,6 +399,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &ego_predicted_trajectory.acceleration_filter_time_constant_sec,
         line_num, error_message);
   }
+  if (key == "ego_predicted_trajectory.yaw_rate_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_filter_time_constant_sec,
+        line_num, error_message);
+  }
   if (key == "ego_predicted_trajectory.acceleration_deadband_mps2") {
     return ApplyDouble(key, value,
                        &ego_predicted_trajectory.acceleration_deadband_mps2,
@@ -469,6 +475,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value,
         &prediction_processing.static_prediction_displacement_threshold_m,
         line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.drop_radar_only") {
+    return ApplyBool(key, value, &prediction_processing.drop_radar_only,
+                     line_num, error_message);
   }
 
   auto &planning_monitor = config->planning_monitor;
@@ -647,6 +657,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
 
   auto &collision = config->prediction_obstacle_collision;
+  if (key == "collision.collision_enabled") {
+    return ApplyBool(key, value, &collision.collision_enabled, line_num,
+                     error_message);
+  }
   if (key == "collision.ego_half_width_m") {
     return ApplyDouble(key, value, &collision.ego_half_width_m, line_num,
                        error_message);
@@ -703,10 +717,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.future_trajectory_horizon_sec,
                        line_num, error_message);
   }
-  if (key == "collision.time_step_sec") {
-    return ApplyDouble(key, value, &collision.time_step_sec, line_num,
-                       error_message);
-  }
   if (key == "collision.min_future_trajectory_probability") {
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
                        line_num, error_message);
@@ -717,6 +727,65 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "collision.critical_decelerate_mps2") {
     return ApplyDouble(key, value, &collision.critical_decelerate_mps2,
+                       line_num, error_message);
+  }
+
+  auto &occ_collision = config->occ_collision;
+  if (key == "occ.collision_enabled") {
+    return ApplyBool(key, value, &occ_collision.collision_enabled, line_num,
+                     error_message);
+  }
+  if (key == "occ.topic_timeout_sec") {
+    return ApplyDouble(key, value, &occ_collision.topic_timeout_sec, line_num,
+                       error_message);
+  }
+  if (key == "occ.max_consider_path_s_m") {
+    return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
+                       line_num, error_message);
+  }
+  if (key == "occ.future_trajectory_horizon_sec") {
+    return ApplyDouble(key, value, &occ_collision.future_trajectory_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "occ.ignore_behind_trailer_rear_m") {
+    return ApplyDouble(key, value,
+                       &occ_collision.ignore_behind_trailer_rear_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_half_width_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_half_width_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_front_offset_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.ego_rear_offset_m") {
+    return ApplyDouble(key, value, &occ_collision.ego_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.lateral_buffer_m") {
+    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.warning_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.warning_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.imminent_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.imminent_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.critical_distance_m") {
+    return ApplyDouble(key, value, &occ_collision.critical_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "occ.imminent_decelerate_mps2") {
+    return ApplyDouble(key, value, &occ_collision.imminent_decelerate_mps2,
+                       line_num, error_message);
+  }
+  if (key == "occ.critical_decelerate_mps2") {
+    return ApplyDouble(key, value, &occ_collision.critical_decelerate_mps2,
                        line_num, error_message);
   }
 
@@ -901,62 +970,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        line_num, error_message);
   }
 
-  auto &occ_collision = config->occ_collision;
-  if (key == "occ.topic_timeout_sec") {
-    return ApplyDouble(key, value, &occ_collision.topic_timeout_sec, line_num,
-                       error_message);
-  }
-  if (key == "occ.max_consider_path_s_m") {
-    return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
-                       line_num, error_message);
-  }
-  if (key == "occ.ignore_behind_trailer_rear_m") {
-    return ApplyDouble(key, value,
-                       &occ_collision.ignore_behind_trailer_rear_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.time_step_sec") {
-    return ApplyDouble(key, value, &occ_collision.time_step_sec, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_half_width_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_half_width_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_front_offset_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_front_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_rear_offset_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_rear_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.lateral_buffer_m") {
-    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.warning_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.warning_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.imminent_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.imminent_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.critical_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.critical_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.imminent_decelerate_mps2") {
-    return ApplyDouble(key, value, &occ_collision.imminent_decelerate_mps2,
-                       line_num, error_message);
-  }
-  if (key == "occ.critical_decelerate_mps2") {
-    return ApplyDouble(key, value, &occ_collision.critical_decelerate_mps2,
-                       line_num, error_message);
-  }
-
   auto &platoon_safety = config->platoon_safety;
+  if (key == "platoon.enabled") {
+    return ApplyBool(key, value, &platoon_safety.enabled, line_num,
+                     error_message);
+  }
   if (key == "platoon.warning_thw_sec") {
     return ApplyDouble(key, value, &platoon_safety.warning_thw_sec, line_num,
                        error_message);
@@ -1176,6 +1194,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.potential_cut_in.enabled") {
     return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
   }
+  if (key == "classified_risk.potential_cut_in.min_lat_closing_mps") {
+    return ApplyDouble(key, value, &cut_in.min_lat_closing_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.potential_cut_in.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &cut_in.same_direction_heading_deg, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.potential_cut_in.consecutive_frames") {
     return ApplySize(key, value, &cut_in.consecutive_frames, line_num,
                      error_message);
@@ -1298,6 +1324,42 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value,
                        &lateral_escape.controller_max_heading_error_deg,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.require_dashed_marking") {
+    return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.neighbor_min_abs_l_m") {
+    return ApplyDouble(key, value, &lateral_escape.neighbor_min_abs_l_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.coverage_min_m") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_min_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.coverage_decel_mps2") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.coverage_v_min_kph") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_v_min_kph, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.coverage_v_max_kph") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_v_max_kph, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.coverage_start_max_m") {
+    return ApplyDouble(key, value, &lateral_escape.coverage_start_max_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.lateral_open_frames") {
+    return ApplySize(key, value, &lateral_escape.lateral_open_frames, line_num,
+                     error_message);
+  }
+  if (key == "lateral_escape.lateral_close_frames") {
+    return ApplySize(key, value, &lateral_escape.lateral_close_frames, line_num,
+                     error_message);
   }
   SetError(line_num, "unknown config key " + key, error_message);
   return false;

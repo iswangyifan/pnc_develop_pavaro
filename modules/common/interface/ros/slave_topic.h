@@ -59,7 +59,7 @@ inline const std::unordered_set<std::string>& SlaveRenamedTopics() {
       "/pnc/safety_control",
       "/pnc/safety_guardian",
       "/pnc/safety_monitor",
-      "/psc/state_output",
+      // "/psc/state_output",
       "/record_bag_st",
       "/sensorparam",
       "/soft/slave_heartbeat",
@@ -77,6 +77,16 @@ inline std::string SlaveTopic(const std::string& master_topic, bool is_slave) {
   }
   return "/slave" + master_topic;
 }
+
+// 板角色。node 在 Init 时按 ComponentBase::IsSlave() 写一次，算法层只读。
+inline bool& SlaveBoardFlag() {
+  static bool is_slave = false;
+  return is_slave;
+}
+
+inline void SetSlaveBoard(const bool is_slave) { SlaveBoardFlag() = is_slave; }
+
+inline bool IsSlaveBoard() { return SlaveBoardFlag(); }
 
 }  // namespace pnc
 }  // namespace deepway
