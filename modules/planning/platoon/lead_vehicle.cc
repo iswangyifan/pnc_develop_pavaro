@@ -769,14 +769,20 @@ bool LeadVehicle::HandlePositionJump(HistoryDate current_data) {
   const double lat = -dx * std::sin(prev_theta) + dy * std::cos(prev_theta);
 
   constexpr double kMaxLatStep = 1.5;   // m, lead cannot slide sideways
+  constexpr double kLowSpeedThreshold = 1.0;   // m/s
+  constexpr double kLowSpeedMaxLatStep = 0.5;  // m
   constexpr double kStepFactor = 3.0;
   constexpr double kStepMargin = 5.0;   // m
   constexpr int kMaxConsecutiveJumps = 5;
+  const double lead_speed = std::fmax(speed_, 0.0);
+  const bool is_low_speed_lead = lead_speed < kLowSpeedThreshold;
+  const double max_lat_step =
+      is_low_speed_lead ? kLowSpeedMaxLatStep : kMaxLatStep;
   const double expected_step =
       std::fmax(speed_, TruckStateProvider::speed()) * dt;
   const bool is_jump =
       step > expected_step * kStepFactor + kStepMargin ||
-      std::fabs(lat) > kMaxLatStep + 0.3 * std::fabs(lon);
+      std::fabs(lat) > max_lat_step + 0.3 * std::fabs(lon);
 
   if (!is_jump) {
     jump_count_ = 0;
@@ -785,6 +791,9 @@ bool LeadVehicle::HandlePositionJump(HistoryDate current_data) {
 
   AWARN << "Lead vehicle position jump detected, step: " << step
         << ", lat: " << lat << ", expected_step: " << expected_step
+        << ", max_lat_step: " << max_lat_step
+        << ", is_low_speed_lead: " << is_low_speed_lead
+        << ", lead_speed: " << lead_speed
         << ", jump_count: " << jump_count_ + 1;
   if (++jump_count_ >= kMaxConsecutiveJumps) {
     // Persistent jump => real relocation, rebuild history from here.
