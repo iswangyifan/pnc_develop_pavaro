@@ -14,6 +14,7 @@
 #include "common/time/time.h"
 #include "platoon/lead_vehicle.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
 
 namespace deepway {
 namespace planning {
@@ -32,6 +33,7 @@ void MultiCandiTrajOptimizer::Init(const pnc::TaskConfig& config) {
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
 
   evaluator_.Init(task_config_);
+  path_speed_post_optimizer_.Init(internal_, task_config_, truck_config_);
 }
 
 void MultiCandiTrajOptimizer::Reset() {
@@ -40,6 +42,7 @@ void MultiCandiTrajOptimizer::Reset() {
   last_controls_.clear();
   consecutive_fallback_count_ = 0;
   last_best_lane_id_.clear();
+  path_speed_post_optimizer_.Reset();
 }
 
 bool MultiCandiTrajOptimizer::Process(
@@ -60,6 +63,16 @@ bool MultiCandiTrajOptimizer::Process(
   Prepare(reference_line_info, frame);
   const double t_prepare_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
+
+  if (task_config_.optimization_mode() ==
+      MultiCandiTrajOptimizerConfig::TRACK_PATH_SPEED_POST_OPT) {
+    const bool ok = ProcessPathSpeedPostOptimization(reference_line_info, frame);
+    const double t_total_ms =
+        (pnc::Time::WallNowInSeconds() - t_start) * 1000.0;
+    ADEBUG << "[MultiCandiOpt] path-speed post mode prepare="
+           << t_prepare_ms << "ms total=" << t_total_ms << "ms";
+    return ok;
+  }
 
   candidates_ = BuildCandidates(frame, reference_line_info);
   const double t_build_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
@@ -90,6 +103,193 @@ bool MultiCandiTrajOptimizer::Process(
          << "ms  |  total=" << t_total_ms
          << "ms  candidates=" << candidates_.size();
   return true;
+}
+
+bool MultiCandiTrajOptimizer::ProcessPathSpeedPostOptimization(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    Frame* const frame) {
+  std::vector<State> optimized_states;
+  std::vector<Control> optimized_controls;
+  if (!path_speed_post_optimizer_.Optimize(reference_line_info, frame,
+                                           planning_start_point_, init_state_,
+                                           &optimized_states,
+                                           &optimized_controls)) {
+    ADEBUG << "[MultiCandiOpt] path-speed post optimization skipped or failed, "
+              "keep original path-speed trajectory.";
+    return true;
+  }
+
+  if (!GetOptimizedTrajectory(optimized_states, optimized_controls,
+                              reference_line_info)) {
+    ADEBUG << "[MultiCandiOpt] failed to write path-speed post optimized "
+              "trajectory, keep original path-speed trajectory.";
+    return true;
+  }
+  DrawPathSpeedPostOptimizationDebugInfo(reference_line_info);
+
+  last_best_lane_id_ = reference_line_info->path_id();
+  last_states_ = std::move(optimized_states);
+  last_controls_ = std::move(optimized_controls);
+  consecutive_fallback_count_ = 0;
+  evaluator_.SetLastLateralProfile("", {});
+  ADEBUG << "[MultiCandiOpt] path-speed post optimization accepted, lane_id="
+         << last_best_lane_id_;
+  return true;
+}
+
+pnc::Chart* MultiCandiTrajOptimizer::FindDebugChart(
+    const std::string& title) const {
+  if (!internal_) {
+    return nullptr;
+  }
+  pnc::Debug* const debug_info = internal_->mutable_debug_info();
+  if (debug_info == nullptr) {
+    return nullptr;
+  }
+  for (int i = 0; i < debug_info->charts_size(); ++i) {
+    pnc::Chart* const chart = debug_info->mutable_charts(i);
+    if (chart != nullptr && chart->title() == title) {
+      return chart;
+    }
+  }
+  return nullptr;
+}
+
+pnc::Line* MultiCandiTrajOptimizer::AddSctoDebugLine(
+    pnc::Chart* const chart) const {
+  if (chart == nullptr) {
+    return nullptr;
+  }
+  pnc::Line* const line = chart->add_line();
+  line->set_label("SCTO");
+  (*line->mutable_properties())["color"] = "m";
+  (*line->mutable_properties())["linestyle"] = "dashed";
+  return line;
+}
+
+void MultiCandiTrajOptimizer::AddSctoPoint(
+    pnc::Chart* const chart, pnc::Line* const line, const double x,
+    const double y) const {
+  if (chart == nullptr || line == nullptr || !std::isfinite(x) ||
+      !std::isfinite(y)) {
+    return;
+  }
+  pnc::Point2D* const point = line->add_point();
+  point->set_x(x);
+  point->set_y(y);
+
+  auto* const options = chart->mutable_options();
+  auto* const x_axis = options->mutable_x();
+  auto* const y_axis = options->mutable_y();
+  if (!x_axis->has_min() || x < x_axis->min()) {
+    x_axis->set_min(x);
+  }
+  if (!x_axis->has_max() || x > x_axis->max()) {
+    x_axis->set_max(x);
+  }
+  if (!y_axis->has_min() || y < y_axis->min()) {
+    y_axis->set_min(y);
+  }
+  if (!y_axis->has_max() || y > y_axis->max()) {
+    y_axis->set_max(y);
+  }
+}
+
+double MultiCandiTrajOptimizer::GetSctoDebugReferenceS(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const pnc::PathPoint& path_point) const {
+  if (reference_line_info == nullptr) {
+    return truck_sl_.s() + path_point.s();
+  }
+
+  pnc::SLPoint sl_point;
+  const bool projected =
+      reference_line_info->reference_line().XYToSL(
+          pnc::Vec2d(path_point.x(), path_point.y()), &sl_point);
+  if (projected && std::isfinite(sl_point.s())) {
+    return sl_point.s();
+  }
+
+  const double fallback_s = truck_sl_.s() + path_point.s();
+  ADEBUG << "[MultiCandiOpt] failed to project SCTO debug point to "
+            "reference-line s, fallback_s="
+         << fallback_s << ", local_path_s=" << path_point.s();
+  return fallback_s;
+}
+
+void MultiCandiTrajOptimizer::DrawPathSpeedPostOptimizationDebugInfo(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  if (reference_line_info == nullptr || !internal_) {
+    return;
+  }
+
+  const auto& path_data = reference_line_info->path_data();
+  const auto& planned_path = path_data.planned_path();
+  const auto& speed_data = reference_line_info->speed_data();
+
+  pnc::Chart* const s_theta_chart = FindDebugChart("s-theta");
+  if (s_theta_chart != nullptr) {
+    pnc::Line* const line = AddSctoDebugLine(s_theta_chart);
+    for (const auto& point : planned_path) {
+      AddSctoPoint(s_theta_chart, line,
+                   GetSctoDebugReferenceS(reference_line_info, point),
+                   point.theta());
+    }
+  } else {
+    ADEBUG << "[MultiCandiOpt] missing s-theta chart for SCTO debug.";
+  }
+
+  pnc::Chart* const s_kappa_chart = FindDebugChart("s-kappa");
+  if (s_kappa_chart != nullptr) {
+    pnc::Line* const line = AddSctoDebugLine(s_kappa_chart);
+    for (const auto& point : planned_path) {
+      AddSctoPoint(s_kappa_chart, line,
+                   GetSctoDebugReferenceS(reference_line_info, point),
+                   point.kappa());
+    }
+  } else {
+    ADEBUG << "[MultiCandiOpt] missing s-kappa chart for SCTO debug.";
+  }
+
+  pnc::Chart* const x_y_chart = FindDebugChart("x-y");
+  if (x_y_chart != nullptr) {
+    pnc::Line* const line = AddSctoDebugLine(x_y_chart);
+    for (const auto& point : planned_path) {
+      AddSctoPoint(x_y_chart, line, point.x(), point.y());
+    }
+  } else {
+    ADEBUG << "[MultiCandiOpt] missing x-y chart for SCTO debug.";
+  }
+
+  pnc::Chart* const v_t_chart = FindDebugChart("v-t");
+  if (v_t_chart != nullptr) {
+    pnc::Line* const line = AddSctoDebugLine(v_t_chart);
+    for (const auto& point : speed_data) {
+      AddSctoPoint(v_t_chart, line, point.t(), point.v());
+    }
+  } else {
+    ADEBUG << "[MultiCandiOpt] missing v-t chart for SCTO debug.";
+  }
+
+  pnc::Chart* const a_t_chart = FindDebugChart("a-t");
+  if (a_t_chart != nullptr) {
+    pnc::Line* const line = AddSctoDebugLine(a_t_chart);
+    for (const auto& point : speed_data) {
+      AddSctoPoint(a_t_chart, line, point.t(), point.a());
+    }
+  } else {
+    ADEBUG << "[MultiCandiOpt] missing a-t chart for SCTO debug.";
+  }
+
+  pnc::Chart* const jerk_t_chart = FindDebugChart("jerk-t");
+  if (jerk_t_chart != nullptr) {
+    pnc::Line* const line = AddSctoDebugLine(jerk_t_chart);
+    for (const auto& point : speed_data) {
+      AddSctoPoint(jerk_t_chart, line, point.t(), point.da());
+    }
+  } else {
+    ADEBUG << "[MultiCandiOpt] missing jerk-t chart for SCTO debug.";
+  }
 }
 
 std::shared_ptr<ReferenceLineInfo> MultiCandiTrajOptimizer::ResolveReferenceLine(
