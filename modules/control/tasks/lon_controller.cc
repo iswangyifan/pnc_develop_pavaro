@@ -160,7 +160,14 @@ bool LonController::ComputeControlCommand(
     }
   }
 
-  const double kStation = 0.2;
+  // const double kStation = 0.2;
+  double kStation = 0.2;
+  if(fabs(pnc::TruckStateProvider::speed()) < 0.5 && 
+    local_view.trajectory->scenario_status().scenario_type() ==
+        pnc::ScenarioType::PLATOON_TOLL_GATE && FLAGS_ctrl_enable_dec_closed_loop) {
+    kStation = 0.5;
+  }
+
   double a_staion_comp = kStation * station_error;
   ADEBUG << "a_staion_comp: " << a_staion_comp;
 
@@ -187,8 +194,15 @@ bool LonController::ComputeControlCommand(
 
   // 速度控制补偿
   double speed_error = debug->speed_error();
-  const double kSpeed =
+  double kSpeed =
       (pnc::TruckStateProvider::speed() <= 40.0 / 3.6) ? 0.2 : 0.4;
+  
+  if (fabs(pnc::TruckStateProvider::speed()) < 1.0 && 
+      local_view.trajectory->scenario_status().scenario_type() ==
+        pnc::ScenarioType::PLATOON_TOLL_GATE && FLAGS_ctrl_enable_dec_closed_loop) {
+    kSpeed = 0.4;
+  }
+
   double a_speed_comp = kSpeed * speed_error;
   ADEBUG << "a_speed_comp: " << a_speed_comp;
 

@@ -91,5 +91,4 @@ message ADCTrajectory {
 
   optional pnc.GearPosition gear_request = 34;
 
-  optional double min_stop_distance = 32;
 }

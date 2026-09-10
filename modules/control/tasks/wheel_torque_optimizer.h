@@ -5,6 +5,8 @@
 #ifndef CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 #define CONTROL_TASKS_WHEEL_TORQUE_OPTIMIZER_H_
 
+#include <deque>
+
 #include "common/filter/first_order_lowpass_filter.h"
 #include "common/filter/second_order_lowpass_filter.h"
 #include "common/math/interpolation_2d.h"
@@ -96,6 +98,17 @@ class WheelTorqueOptimizer : public Task {
   pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
 
   bool flag_use_negative_torque_ = true;
+  
+  // Deceleration feedback PI controller state
+  double decel_error_integral_ = 0.0;
+  double filtered_acc_ = 0.0;
+  bool filtered_acc_initialized_ = false;
+  bool is_decel_feedback_enabled = false;
+
+  // 执行器延时补偿：存储历史加速度指令的环形缓冲区
+  std::deque<double> accel_cmd_history_;
+
+  uint16_t theshold_switching_stop_point_ = 5;
 };
 
 }  // namespace control
