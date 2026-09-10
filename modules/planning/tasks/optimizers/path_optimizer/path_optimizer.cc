@@ -637,6 +637,10 @@ void PathOptimizer::WriteOcpDebugSnapshot(pnc::Debug* debug_info) const {
   (*numeric_values)["ocp.tlct"] = snapshot.target_lane_convergence_theta;
   (*numeric_values)["ocp.tlck"] = snapshot.target_lane_convergence_kappa;
   (*numeric_values)["ocp.tlctlc"] = snapshot.target_lane_convergence_tlc;
+  (*numeric_values)["ocp.lser.active"] =
+      snapshot.lateral_shift_exit_recovery_active ? 1.0 : 0.0;
+  (*numeric_values)["ocp.lser.allowed"] =
+      snapshot.lateral_shift_exit_recovery_allowed ? 1.0 : 0.0;
 }
 
 void PathOptimizer::DrawSLDebugInfo() {
