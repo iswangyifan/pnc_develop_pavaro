@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_SCENE_H_
 #define SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_SCENE_H_
 
+#include <string>
 #include <vector>
 
 #include "common/ego/ego_predicted_trajectory.h"
@@ -17,9 +18,14 @@ namespace safety_guardian {
 
 struct LateralEscapeObstaclePolygon {
   geometry::Polygon2D polygon;
+  // Prediction id as decimal string, or "occ_polygon:<index>".
+  std::string source_id;
   bool has_velocity = false;
   double vx = 0.0;
   double vy = 0.0;
+  bool has_acceleration = false;
+  double ax = 0.0;
+  double ay = 0.0;
 };
 
 std::vector<WorldModelTrajectoryPoint> CollectLateralEscapeTrajectoryPoints(
@@ -37,7 +43,8 @@ FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config);
+    const PredictionObstacleCollisionConfig& collision_config,
+    const std::string& force_include_source_id = std::string());
 
 }  // namespace safety_guardian
 }  // namespace deepway

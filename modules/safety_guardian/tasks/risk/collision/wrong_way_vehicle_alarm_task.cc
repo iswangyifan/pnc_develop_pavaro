@@ -5,6 +5,8 @@
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
 
 #include <cmath>
+#include <sstream>
+#include <string>
 
 #include "common/logger.h"
 #include "common/safety_codriver/alarm_output.h"
@@ -149,7 +151,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
-    AINFO << "wrong-way enabled=N miss=disabled";
+    ADEBUG << "wrong-way enabled=N miss=disabled";
     return true;
   }
 
@@ -238,15 +240,21 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         true, hit_obstacle);
   }
 
-  AINFO << "wrong-way: active=" << classified_alarm::Yn(alarm->active)
-        << " raw_pred=" << raw_pred_n
-        << " processed=" << processed_n << " vehicle=" << vehicle_n
-        << " nearby=" << nearby_n << " front=" << front_n
-        << " hit_id=" << hit_id
-        << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
-        << " raw_hit=" << classified_alarm::Yn(raw_hit) << " miss="
-        << MissReason(true, processed_n, vehicle_n, front_n, raw_hit,
-                      alarm->active);
+  {
+    std::ostringstream info;
+    info << "wrong-way: active=" << classified_alarm::Yn(alarm->active)
+         << " raw_pred=" << raw_pred_n << " processed=" << processed_n
+         << " vehicle=" << vehicle_n << " nearby=" << nearby_n
+         << " front=" << front_n << " hit_id=" << hit_id
+         << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
+         << " raw_hit=" << classified_alarm::Yn(raw_hit);
+    if (!alarm->active) {
+      info << " miss="
+           << MissReason(true, processed_n, vehicle_n, front_n, raw_hit,
+                         alarm->active);
+    }
+    classified_alarm::LogClassifiedStatus(alarm->active, info.str());
+  }
   return true;
 }
 

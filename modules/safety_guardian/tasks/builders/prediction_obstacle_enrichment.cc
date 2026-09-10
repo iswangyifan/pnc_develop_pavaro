@@ -480,6 +480,7 @@ void EnrichPredictionObstacle(
   // Local window around previous SL_s when available; validate residual and
   // |Δs|, otherwise fall back to a full-path projection.
   PathProjection projection;
+  bool has_frenet = false;
   if (ProjectPointToPathWithWarmStart(obstacle->x, obstacle->y, planning_path,
                                       options, prev_sl_s, &projection)) {
     obstacle->sl_coordinate.SL_s = projection.s;
@@ -492,41 +493,59 @@ void EnrichPredictionObstacle(
     obstacle->sl_coordinate.SL_l_dot =
         obstacle->vx * (-projection.tangent_y) +
         obstacle->vy * projection.tangent_x;
+    has_frenet = true;
     if (frenet_projected != nullptr) {
       *frenet_projected = true;
     }
   }
 
-  // ----- 4) Bumper-aware longitudinal risk (TTC / THW) -----
-  const geom::Point2D obs_ego =
-      WorldPointToEgo(obstacle->x, obstacle->y, ego.loc_x, ego.loc_y, axes);
-  const double heading_rel =
-      geom::NormalizeAngle(obstacle->heading - ego.loc_heading);
-  const double obs_half_extent = ObstacleLongitudinalHalfExtent(
-      heading_rel, obstacle->length, obstacle->width);
-  // Positive gap => obstacle front face is still ahead of ego bumper.
-  const double gap_m = obs_ego.x - std::max(0.0, options.ego_front_offset_m) -
-                       obs_half_extent;
-
-  const bool in_front_corridor =
-      gap_m > kEps &&
-      std::abs(obs_ego.y) <=
-          std::max(options.ego_half_width_m, options.longitudinal_risk_lat_gate_m);
-
-  if (!in_front_corridor) {
+  // ----- 4) SL longitudinal risk (TTC / THW) -----
+  // Gap / closing use planning-path Frenet (SL_s, SL_l, SL_s_dot).
+  if (!has_frenet || !std::isfinite(obstacle->sl_coordinate.SL_s) ||
+      !std::isfinite(obstacle->sl_coordinate.SL_l) ||
+      !std::isfinite(obstacle->sl_coordinate.SL_s_dot)) {
     obstacle->ttc_sec = options.no_risk_time_sec;
     obstacle->thw_sec = options.no_risk_time_sec;
   } else {
-    // vel_x_rel < 0 => obstacle approaching in ego frame => closing_speed > 0.
-    const double closing_speed = -obstacle->vel_x_rel;
-    const double closing_accel = -obstacle->accel_x_rel;
-    obstacle->ttc_sec = SolveClosingTime(gap_m, closing_speed, closing_accel,
-                                         options.no_risk_time_sec);
-    // Classical headway uses ego speed, not relative speed.
-    const double speed = std::max(0.0, ego_speed_mps);
-    obstacle->thw_sec =
-        speed > kEps ? std::min(options.no_risk_time_sec, gap_m / speed)
-                     : options.no_risk_time_sec;
+    const double path_heading =
+        std::atan2(projection.tangent_y, projection.tangent_x);
+    const double heading_rel =
+        geom::NormalizeAngle(obstacle->heading - path_heading);
+    const double obs_half_extent = ObstacleLongitudinalHalfExtent(
+        heading_rel, obstacle->length, obstacle->width);
+    // Positive gap => obstacle front face is still ahead of ego bumper along s.
+    const double gap_m =
+        obstacle->sl_coordinate.SL_s -
+        std::max(0.0, options.ego_front_offset_m) - obs_half_extent;
+    const bool in_front_corridor =
+        gap_m > kEps &&
+        std::fabs(obstacle->sl_coordinate.SL_l) <=
+            std::max(options.ego_half_width_m,
+                     options.longitudinal_risk_lat_gate_m);
+
+    if (!in_front_corridor) {
+      obstacle->ttc_sec = options.no_risk_time_sec;
+      obstacle->thw_sec = options.no_risk_time_sec;
+    } else {
+      // SL_s_dot < 0 => gap shrinking along the path => closing_speed > 0.
+      const double closing_speed = -obstacle->sl_coordinate.SL_s_dot;
+      const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
+      const double obs_a_along =
+          obstacle->ax * projection.tangent_x +
+          obstacle->ay * projection.tangent_y;
+      const double ego_a_along =
+          ego_a_world.x * projection.tangent_x +
+          ego_a_world.y * projection.tangent_y;
+      const double closing_accel = -(obs_a_along - ego_a_along);
+      obstacle->ttc_sec =
+          SolveClosingTime(gap_m, closing_speed, closing_accel,
+                           options.no_risk_time_sec);
+      // Classical headway uses ego speed, not relative speed.
+      const double speed = std::max(0.0, ego_speed_mps);
+      obstacle->thw_sec =
+          speed > kEps ? std::min(options.no_risk_time_sec, gap_m / speed)
+                       : options.no_risk_time_sec;
+    }
   }
 
   // ----- 5) Region map overlap flags (+ velocity gates for crossing/cut-in)

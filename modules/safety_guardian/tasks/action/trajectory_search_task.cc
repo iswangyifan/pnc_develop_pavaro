@@ -249,7 +249,8 @@ bool SearchFirstFeasibleLateral(Frame* frame,
       config.lateral_escape);
   const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
       CollectLateralEscapeObstaclePolygons(frame->world_model()), trajectory,
-      config.lateral_escape, config.prediction_obstacle_collision);
+      config.lateral_escape, config.prediction_obstacle_collision,
+      space.target_id);
   const auto& limits = frame->ego_model().CapabilityLimits();
   const auto deadline = SteadyClock::now() +
       std::chrono::duration_cast<SteadyClock::duration>(
@@ -257,8 +258,17 @@ bool SearchFirstFeasibleLateral(Frame* frame,
               space.search_time_budget_ms));
   const double shift_step = std::max(0.1, space.lateral_shift_step_m);
   const double speed = std::max(0.0, frame->ego_model().SpeedMpsOr(0.0));
-  for (double shift = space.lateral_shift_min_m;
-       shift <= space.lateral_shift_max_m + 1.0e-6; shift += shift_step) {
+  const bool critical = space.severity == RiskSeverity::CRITICAL;
+  // CRITICAL: try larger shifts first for a quicker aggressive dodge.
+  const double shift_begin =
+      critical ? space.lateral_shift_max_m : space.lateral_shift_min_m;
+  const double shift_end =
+      critical ? space.lateral_shift_min_m : space.lateral_shift_max_m;
+  const double shift_delta = critical ? -shift_step : shift_step;
+  for (double shift = shift_begin;
+       critical ? (shift + 1.0e-6 >= shift_end)
+                : (shift <= shift_end + 1.0e-6);
+       shift += shift_delta) {
     for (const int direction : {1, -1}) {
       if ((direction > 0 && !space.allow_left) ||
           (direction < 0 && !space.allow_right)) {
@@ -272,16 +282,20 @@ bool SearchFirstFeasibleLateral(Frame* frame,
           obstacles, config.lateral_escape,
           config.prediction_obstacle_collision, limits,
           config.trailer_collision, direction,
-          std::min(shift, space.lateral_shift_max_m), deadline, side_debug);
+          std::min(std::max(shift, space.lateral_shift_min_m),
+                   space.lateral_shift_max_m),
+          deadline, side_debug);
       LateralEscapeSideDebug candidate_debug;
       FillLateralEscapeSideDebug(option, &candidate_debug);
       debug->candidates.emplace_back(candidate_debug);
       if (!option.valid) {
         continue;
       }
-      const double decel = std::min(
-          std::max(0.0, -config.lateral_escape.decelerate_mps2),
-          space.deceleration_max_mps2);
+      const double decel =
+          critical
+              ? space.deceleration_max_mps2
+              : std::min(std::max(0.0, -config.lateral_escape.decelerate_mps2),
+                         space.deceleration_max_mps2);
       selected->valid = true;
       selected->collision_avoidable = true;
       selected->type = direction > 0 ? ResponseTrajectoryType::LATERAL_LEFT
@@ -302,7 +316,9 @@ bool SearchFirstFeasibleLateral(Frame* frame,
       selected->check.trailer_valid = option.trailer_trajectory_valid;
       selected->check.control_reachable = true;
       selected->check.min_distance_m = option.clearance_m;
-      selected->reason = "first feasible minimum-action lateral trajectory";
+      selected->reason = critical
+                             ? "CRITICAL first feasible aggressive lateral"
+                             : "first feasible minimum-action lateral trajectory";
       debug->evaluated = true;
       debug->selected_direction = direction > 0 ? "LEFT" : "RIGHT";
       debug->selected_candidate_id = candidate_debug.candidate_id;
@@ -363,8 +379,13 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   const double required_decel = evidence == nullptr
       ? std::numeric_limits<double>::infinity()
       : RequiredDeceleration(*frame, *evidence);
+  const bool critical =
+      space.severity == RiskSeverity::CRITICAL;
   const bool prefer_lateral = PreferLateralFirst(ledger, space);
-  if (!prefer_lateral && MinimumBrakeFeasible(space, required_decel)) {
+  // CRITICAL: skip gentle minimum-brake-first; go lateral (if allowed) or
+  // max brake immediately.
+  if (!critical && !prefer_lateral &&
+      MinimumBrakeFeasible(space, required_decel)) {
     FillMinimumBrake(*frame, space, required_decel,
                      "minimum feasible braking trajectory", selected);
     return true;
@@ -378,6 +399,12 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   if (!space.allow_brake) {
     selected->reason =
         "no collision-free lateral trajectory; brake fallback suppressed";
+    return true;
+  }
+  if (critical) {
+    FillEmergencyBrake(*frame, space, selected);
+    selected->reason =
+        "CRITICAL side/collision; maximum braking after lateral unavailable";
     return true;
   }
   if (MinimumBrakeFeasible(space, required_decel)) {

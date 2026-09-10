@@ -7,6 +7,7 @@
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/action/trajectory_tracking_task.h"
+#include "tasks/stages/stage_info_log.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -25,7 +26,14 @@ bool ResponseActionTask::Init() { return pipeline_.Init(); }
 void ResponseActionTask::Reset() { pipeline_.Reset(); }
 
 bool ResponseActionTask::Execute(Frame* frame, GuardianOutput* output) {
-  return pipeline_.Run(name_, frame, output);
+  if (!pipeline_.Run(name_, frame, output)) {
+    return false;
+  }
+  if (frame != nullptr && output != nullptr) {
+    stage_info::LogResponseActionSummary(frame->safety_codriver_model(),
+                                         *output);
+  }
+  return true;
 }
 
 }  // namespace safety_guardian

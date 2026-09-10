@@ -611,7 +611,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
   const auto &guardian_config = injector_->internal()->config();
   const auto &config = guardian_config.occ_collision;
   if (!config.collision_enabled) {
-    AINFO << "occ collision enabled=N miss=disabled";
+    ADEBUG << "occ collision enabled=N miss=disabled";
     return true;
   }
 
@@ -950,6 +950,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
   }
 
   auto *codriver = frame->mutable_safety_codriver_model();
+  std::size_t evidence_n = 0;
   for (const auto &entry : candidates_by_index) {
     const auto &candidate = entry.second;
     if (!candidate.valid || candidate.severity == RiskSeverity::NONE) {
@@ -957,6 +958,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     }
     const RiskEvidence evidence = BuildOccEvidence(candidate);
     codriver->risk_ledger.AddEvidence(evidence);
+    ++evidence_n;
     if (candidate.overlap && candidate.contact_detail.valid) {
       if (auto *polygon = FindProcessedOccPolygonBySourceIndex(
               world_model, candidate.occ_polygon_index)) {
@@ -973,6 +975,11 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       frame->mutable_collision_event_debug()->events.emplace_back(
           std::move(collision_event));
     }
+  }
+  if (evidence_n > 0) {
+    ADEBUG << "occ collision: hits=" << evidence_n
+           << " candidates=" << candidates_by_index.size()
+           << " polygons=" << debug->valid_occ_polygon_count;
   }
   return true;
 }

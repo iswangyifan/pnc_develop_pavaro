@@ -56,12 +56,17 @@ double ComputeClearanceToPolygons(
   objects.reserve(obstacle_polygons.size());
   for (const auto& obstacle : obstacle_polygons) {
     CollisionQueryObject object;
-    object.id = "escape_obstacle:" + std::to_string(objects.size());
+    object.id = obstacle.source_id.empty()
+                    ? ("escape_obstacle:" + std::to_string(objects.size()))
+                    : obstacle.source_id;
     object.index = objects.size();
     object.polygon = obstacle.polygon;
     object.has_velocity = obstacle.has_velocity;
     object.vx = obstacle.vx;
     object.vy = obstacle.vy;
+    object.has_acceleration = obstacle.has_acceleration;
+    object.ax = obstacle.ax;
+    object.ay = obstacle.ay;
     objects.emplace_back(std::move(object));
   }
 

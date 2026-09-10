@@ -1152,6 +1152,138 @@ void TestSearchSpaceLedgerClosesHeldSideImmediately() {
   ExpectTrue(closed.allow_right, "right should stay open when only left is forbidden");
 }
 
+WorldModelObstacle MakeNeighborVehicle(uint32_t id, double x, double y) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.x = x;
+  obstacle.y = y;
+  obstacle.heading = 0.0;
+  obstacle.length = 4.0;
+  obstacle.width = 1.8;
+  obstacle.vx = 10.0;
+  obstacle.vel_x_rel = 0.0;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.ttc_sec = 2.0;
+  return obstacle;
+}
+
+void TestSearchSpaceNeighborObjDeniesLeft() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = 10.0;
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(
+      MakeNeighborVehicle(11, 8.0, 3.5));
+  world_model->has_processed_prediction_obstacles = true;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
+             "left adjacent OD should close left escape only");
+  ExpectTrue(space.left_deny_code == "neighbor_occupied",
+             "left neighbor OD should report neighbor_occupied");
+}
+
+void TestSearchSpaceNeighborOccDeniesRight() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = 10.0;
+  AddCollisionImminent(&frame, "front");
+  WorldModelOccPolygon polygon;
+  polygon.id = 1;
+  polygon.has_id = true;
+  polygon.occ_source_index = 1;
+  polygon.has_occ_source_index = true;
+  polygon.has_velocity = true;
+  polygon.vx = 0.0;
+  polygon.vy = 0.0;
+  polygon.points.push_back({5.0, -2.5});
+  auto* world_model = frame.mutable_world_model();
+  world_model->processed_occ_polygons.push_back(polygon);
+  world_model->has_processed_occ_polygons = true;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_brake && space.allow_left && !space.allow_right,
+             "right adjacent OCC should close right escape only");
+  ExpectTrue(space.right_deny_code == "neighbor_occupied",
+             "right neighbor OCC should report neighbor_occupied");
+}
+
+void TestSearchSpaceNeighborExcludesPrimaryTarget() {
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = 10.0;
+  AddCollisionImminent(&frame, "13");
+  auto* world_model = frame.mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(
+      MakeNeighborVehicle(13, 8.0, 3.5));
+  world_model->has_processed_prediction_obstacles = true;
+  const auto space = RunSearchSpace(&frame);
+  ExpectTrue(space.allow_left && space.allow_right,
+             "primary collision target must not suppress itself as neighbor");
+}
+
+void TestSearchSpaceNeighborDisabledKeepsAxesOpen() {
+  SafetyGuardianConfig config;
+  config.lateral_escape.neighbor.enabled = false;
+  Frame frame =
+      MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = 10.0;
+  AddCollisionImminent(&frame, "front");
+  auto* world_model = frame.mutable_world_model();
+  world_model->processed_prediction_obstacles.push_back(
+      MakeNeighborVehicle(14, 8.0, 3.5));
+  world_model->has_processed_prediction_obstacles = true;
+  const auto space = RunSearchSpace(&frame, config);
+  ExpectTrue(space.allow_left && space.allow_right,
+             "disabled neighbor suppress must not close lateral axes");
+}
+
+void TestFilterForceIncludesPrimaryTarget() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle far_primary;
+  far_primary.id = 99;
+  far_primary.x = 80.0;
+  far_primary.y = 0.0;
+  far_primary.heading = 0.0;
+  far_primary.length = 4.0;
+  far_primary.width = 1.8;
+  far_primary.is_static = true;
+  world_model.processed_prediction_obstacles.push_back(far_primary);
+
+  PredictionObstacleCollisionConfig collision_config;
+  collision_config.ego_half_width_m = 1.0;
+  collision_config.ego_front_offset_m = 2.0;
+  collision_config.ego_rear_offset_m = 1.0;
+  LateralEscapeConfig escape_config;
+  escape_config.lateral_shift_m = 3.5;
+  escape_config.required_clearance_m = 0.8;
+  const std::vector<WorldModelTrajectoryPoint> trajectory = {
+      MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0),
+      MakeTrajectoryPoint(10.0, 0.0, 10.0, 1.0)};
+  const auto collected = CollectLateralEscapeObstaclePolygons(world_model);
+  const auto without = FilterLateralEscapeObstaclePolygonsForSearch(
+      collected, trajectory, escape_config, collision_config);
+  ExpectTrue(without.empty(),
+             "far primary should be filtered without force-include");
+  const auto with = FilterLateralEscapeObstaclePolygonsForSearch(
+      collected, trajectory, escape_config, collision_config, "99");
+  ExpectTrue(with.size() == 1 && with.front().source_id == "99",
+             "force-include must keep MotionPlanner primary target");
+}
+
 void TestSearchSpaceUsesPlatoonAsPrimary() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
@@ -1458,6 +1590,11 @@ int main() {
   deepway::safety_guardian::TestSearchSpaceHoldsOpenThroughLaneFlicker();
   deepway::safety_guardian::TestSearchSpaceClosesAfterConsecutiveSceneDenies();
   deepway::safety_guardian::TestSearchSpaceLedgerClosesHeldSideImmediately();
+  deepway::safety_guardian::TestSearchSpaceNeighborObjDeniesLeft();
+  deepway::safety_guardian::TestSearchSpaceNeighborOccDeniesRight();
+  deepway::safety_guardian::TestSearchSpaceNeighborExcludesPrimaryTarget();
+  deepway::safety_guardian::TestSearchSpaceNeighborDisabledKeepsAxesOpen();
+  deepway::safety_guardian::TestFilterForceIncludesPrimaryTarget();
   deepway::safety_guardian::TestSearchSpaceUsesPlatoonAsPrimary();
   deepway::safety_guardian::TestSearchSelectsMinimumBrakeAndStopsAlongPath();
   deepway::safety_guardian::TestSearchEmergencyBrakeWhenLateralClosed();

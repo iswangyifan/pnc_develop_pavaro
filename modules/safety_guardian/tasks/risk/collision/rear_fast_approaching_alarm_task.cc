@@ -5,6 +5,8 @@
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
 
 #include <cmath>
+#include <sstream>
+#include <string>
 
 #include "common/logger.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
@@ -138,7 +140,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
-    AINFO << "rear approaching enabled=N miss=disabled";
+    ADEBUG << "rear approaching enabled=N miss=disabled";
     return true;
   }
 
@@ -234,7 +236,9 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active) {
-    alarms->rear_warn.active = true;
+    // TODO(safety_guardian): 暂不点 rear 方位灯，避免 HMI 后向灯过频；
+    // 功能告警通道 rear_fast_approach_veh_warn 与账本约束仍保留。恢复时取消下行注释。
+    // alarms->rear_warn.active = true;
     classified_alarm::AppendClassifiedEvidence(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskHazardClass::REAR_FAST_APPROACH, "rear_fast_approach",
@@ -242,13 +246,20 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
         classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
-  AINFO << "rear approaching: active="
-        << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
-        << " processed=" << processed_n << " nearby=" << nearby_n
-        << " rear=" << rear_n << " hit_id=" << hit_id
-        << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
-        << " raw_hit=" << classified_alarm::Yn(raw_hit) << " miss="
-        << MissReason(true, processed_n, rear_n, raw_hit, alarm->active);
+  {
+    std::ostringstream info;
+    info << "rear approaching: active=" << classified_alarm::Yn(alarm->active)
+         << " raw_pred=" << raw_pred_n << " processed=" << processed_n
+         << " nearby=" << nearby_n << " rear=" << rear_n
+         << " hit_id=" << hit_id
+         << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
+         << " raw_hit=" << classified_alarm::Yn(raw_hit);
+    if (!alarm->active) {
+      info << " miss="
+           << MissReason(true, processed_n, rear_n, raw_hit, alarm->active);
+    }
+    classified_alarm::LogClassifiedStatus(alarm->active, info.str());
+  }
   return true;
 }
 

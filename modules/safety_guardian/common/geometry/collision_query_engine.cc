@@ -133,7 +133,11 @@ WorldModelTrajectoryPoint ShiftPoint(const WorldModelTrajectoryPoint& point,
 }
 
 bool IsDynamicObject(const CollisionQueryObject& object) {
-  return object.has_velocity && std::hypot(object.vx, object.vy) > 0.2;
+  const bool moving_v =
+      object.has_velocity && std::hypot(object.vx, object.vy) > 0.2;
+  const bool moving_a =
+      object.has_acceleration && std::hypot(object.ax, object.ay) > 0.2;
+  return moving_v || moving_a;
 }
 
 bool IsBetterContact(double distance_m,
@@ -395,9 +399,16 @@ CollisionContactDetail RefineFirstOverlap(
       std::hypot(end.x - start.x, end.y - start.y);
   const double duration_sec =
       std::fabs(end.relative_time - start.relative_time);
-  const double object_motion_m =
-      object.has_velocity ? std::hypot(object.vx, object.vy) * duration_sec
-                          : 0.0;
+  double object_motion_m = 0.0;
+  if (object.has_velocity || object.has_acceleration) {
+    const double ax = object.has_acceleration ? object.ax : 0.0;
+    const double ay = object.has_acceleration ? object.ay : 0.0;
+    const double dx =
+        object.vx * duration_sec + 0.5 * ax * duration_sec * duration_sec;
+    const double dy =
+        object.vy * duration_sec + 0.5 * ay * duration_sec * duration_sec;
+    object_motion_m = std::hypot(dx, dy);
+  }
   const double radius_m =
       std::hypot(std::max(shape.ego_front_offset_m,
                           shape.ego_rear_offset_m),
@@ -624,12 +635,14 @@ geom::Polygon2D ProjectCollisionObjectPolygon(
       time_sec <= 0.0) {
     return object.polygon;
   }
+  const double ax = object.has_acceleration ? object.ax : 0.0;
+  const double ay = object.has_acceleration ? object.ay : 0.0;
+  const double dx = object.vx * time_sec + 0.5 * ax * time_sec * time_sec;
+  const double dy = object.vy * time_sec + 0.5 * ay * time_sec * time_sec;
   geom::Polygon2D translated;
   translated.reserve(object.polygon.size());
   for (const auto& point : object.polygon) {
-    translated.push_back(
-        geom::Point2D{point.x + object.vx * time_sec,
-                      point.y + object.vy * time_sec});
+    translated.push_back(geom::Point2D{point.x + dx, point.y + dy});
   }
   return translated;
 }

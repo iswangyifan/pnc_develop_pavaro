@@ -48,6 +48,7 @@ SafetyGuardianConfig MakeConfig() {
   SafetyGuardianConfig config;
   config.classified_risk.side_squeeze.enabled = true;
   config.classified_risk.side_squeeze.consecutive_frames = 3;
+  config.ego_region_map.ego_half_width_m = 1.3;
   return config;
 }
 
@@ -62,8 +63,13 @@ WorldModelObstacle MakeObstacle(uint32_t id, bool left_high_risk,
   WorldModelObstacle obstacle;
   obstacle.id = id;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = right_high_risk;
+  // No ego_left/right_area → must not squeeze even with high-risk.
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = left_high_risk ? 3.0 : -3.0;
+  obstacle.vel_y_rel = 0.0;
   return obstacle;
 }
 
@@ -87,38 +93,209 @@ bool RunTimes(SideSqueezeAlarmTask* task, Frame* frame, int times) {
   return true;
 }
 
-void TestLeftHighRiskLatchesAfterThreeFrames() {
+void TestHighRiskAloneDoesNotLatch() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(41, true, false));
 
-  ExpectTrue(RunTimes(&task, &frame, 2), "left squeeze execute 2");
-  ExpectTrue(!AlarmActive(frame), "left squeeze should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE) == nullptr,
-             "left squeeze should not write ledger before latch");
-  ExpectTrue(RunTimes(&task, &frame, 1), "left squeeze execute 3");
-  ExpectTrue(AlarmActive(frame), "left squeeze should latch on frame 3");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr, "left squeeze should write classified evidence");
-  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
-                 !evidence->forbid_right && evidence->allow_brake &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "left squeeze forbids left escape and keeps brake as fallback");
-  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
-                 !frame.safety_codriver_model().alarms.right_warn.active,
-             "left squeeze raises left_warn only");
+  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk-only squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "high-risk band alone must not latch WARNING");
 }
 
-void TestRightHighRiskLatches() {
+void TestRightHighRiskAloneDoesNotLatch() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(42, false, true));
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "right squeeze execute");
-  ExpectTrue(AlarmActive(frame), "right squeeze should latch");
-  ExpectTrue(!frame.safety_codriver_model().alarms.left_warn.active &&
-                 frame.safety_codriver_model().alarms.right_warn.active,
-             "right squeeze raises right_warn only");
+  ExpectTrue(RunTimes(&task, &frame, 3), "right high-risk-only execute");
+  ExpectTrue(!AlarmActive(frame),
+             "right high-risk band alone must not latch");
+}
+
+void TestSoftTtcWarningRequiresSideArea() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 51;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap(0.70); soft TTC only.
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_y_rel = -0.5;  // ttc_lat ≈ 2.4 ≤ 3.0
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc squeeze execute");
+  ExpectTrue(AlarmActive(frame), "soft lateral TTC should latch WARNING");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "soft TTC is WARNING");
+  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
+                 !evidence->forbid_right,
+             "left soft closing raises left forbid");
+}
+
+void TestSoftTtcWithoutSideAreaIgnored() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 511;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_y_rel = -0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc no-area execute");
+  ExpectTrue(!AlarmActive(frame),
+             "soft TTC without ego_left/right_area must not latch");
+}
+
+void TestWarningGapRequiresSideArea() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 53;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  // gap ≈ 2.8-1.3-1.0 = 0.5 ≤ warning_gap(0.70), > imminent(0.3).
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "warning-gap squeeze execute");
+  ExpectTrue(AlarmActive(frame), "warning_gap should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "warning_gap alone should be WARNING");
+}
+
+void TestImminentGapRaisesImminent() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 54;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.5;
+  obstacle.vel_y_rel = -0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "imminent-gap squeeze execute");
+  ExpectTrue(AlarmActive(frame), "imminent_gap should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "imminent_gap + weak closing should be IMMINENT");
+}
+
+void TestCriticalGapRaisesCritical() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 55;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.35;
+  obstacle.vel_y_rel = -0.3;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "critical-gap squeeze execute");
+  ExpectTrue(AlarmActive(frame), "critical_gap should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
+             "critical_gap + closing should be CRITICAL");
+}
+
+void TestSideCollisionCriticalRequiresSideArea() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 44;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.4;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
+  ExpectTrue(AlarmActive(frame), "LEFT body collision should squeeze");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "LEFT body collision raises left_warn only");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
+             "side collision ttc=0.4 should be CRITICAL");
+}
+
+void TestSideCollisionWithoutSideAreaIgnored() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 440;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.4;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "coll no-area execute");
+  ExpectTrue(!AlarmActive(frame),
+             "CollisionInfo without ego_left/right_area must not latch");
+}
+
+void TestSideCollisionImminentRequiresSideArea() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 52;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::RIGHT;
+  obstacle.collision_info.ttc_sec = 1.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "right collision imminent execute");
+  ExpectTrue(AlarmActive(frame), "RIGHT collision should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "CollisionInfo ttc=1.2 is IMMINENT");
+}
+
+void TestSideCollisionLongTtcNotWarning() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 57;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  // Long coll TTC alone is no longer a WARNING channel.
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "coll long-ttc execute");
+  ExpectTrue(!AlarmActive(frame),
+             "CollisionInfo beyond imminent must not WARNING by itself");
 }
 
 void TestWideSideAreaIgnored() {
@@ -132,26 +309,7 @@ void TestWideSideAreaIgnored() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "wide side execute");
-  ExpectTrue(!AlarmActive(frame), "wide side area should not squeeze");
-}
-
-void TestLeftCollisionWithoutHighRisk() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
-  Frame frame = MakeFrame();
-  WorldModelObstacle obstacle;
-  obstacle.id = 44;
-  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-  obstacle.collision_info.evaluated = true;
-  obstacle.collision_info.has_collision = true;
-  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
-  obstacle.collision_info.ttc_sec = 0.4;
-  AddProcessed(&frame, obstacle);
-
-  ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
-  ExpectTrue(AlarmActive(frame), "LEFT body collision should squeeze");
-  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
-                 !frame.safety_codriver_model().alarms.right_warn.active,
-             "LEFT body collision raises left_warn only");
+  ExpectTrue(!AlarmActive(frame), "wide side area alone should not squeeze");
 }
 
 void TestPedestrianAndBicycleIgnored() {
@@ -159,35 +317,77 @@ void TestPedestrianAndBicycleIgnored() {
   Frame frame = MakeFrame();
   auto pedestrian = MakeObstacle(46, true, false);
   pedestrian.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+  pedestrian.region.ego_left_area = true;
   AddProcessed(&frame, pedestrian);
-  auto bicycle = MakeObstacle(47, false, false);
+  auto bicycle = MakeObstacle(47, false, true);
   bicycle.type = WorldModelObstacle::ObstacleType::BICYCLE;
-  bicycle.collision_info.evaluated = true;
-  bicycle.collision_info.has_collision = true;
-  bicycle.collision_info.contact_region = CollisionContactRegion::LEFT;
-  bicycle.collision_info.ttc_sec = 0.4;
+  bicycle.region.ego_right_area = true;
   AddProcessed(&frame, bicycle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "vru squeeze execute");
-  ExpectTrue(!AlarmActive(frame),
-             "pedestrian and bicycle should not trigger side squeeze");
+  ExpectTrue(RunTimes(&task, &frame, 3), "non-vehicle squeeze execute");
+  ExpectTrue(!AlarmActive(frame), "pedestrian/bicycle should not squeeze");
 }
 
-void TestFrontLeftCollisionIsNotSqueeze() {
+void TestFrontLeftCollisionIsSqueeze() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
-  obstacle.id = 45;
+  obstacle.id = 48;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
-  obstacle.collision_info.ttc_sec = 3.2;
+  obstacle.collision_info.ttc_sec = 0.4;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "front-left squeeze execute");
+  ExpectTrue(AlarmActive(frame), "FRONT_LEFT corner contact should squeeze");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "FRONT_LEFT raises left_warn only");
+}
+
+void TestRearLeftCollisionIsNotSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 56;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::REAR_LEFT;
+  obstacle.collision_info.ttc_sec = 0.4;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear-left squeeze execute");
   ExpectTrue(!AlarmActive(frame),
-             "FRONT_LEFT is frontal contact, not side squeeze");
+             "REAR_LEFT is not a side-squeeze CollisionInfo contact");
+}
+
+void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 6358;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 1.69;
+  obstacle.y = 2.46;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = -13.0;
+  obstacle.sl_coordinate.SL_l = 2.45;
+  obstacle.vel_y_rel = 0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "left-only soft side execute");
+  ExpectTrue(AlarmActive(frame), "left warning_gap should latch");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
+             "left obstacle should raise left_warn");
+  ExpectTrue(!frame.safety_codriver_model().alarms.right_warn.active,
+             "left obstacle must not raise right_warn");
 }
 
 }  // namespace
@@ -195,12 +395,23 @@ void TestFrontLeftCollisionIsNotSqueeze() {
 }  // namespace deepway
 
 int main() {
-  deepway::safety_guardian::TestLeftHighRiskLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestRightHighRiskLatches();
+  deepway::safety_guardian::TestHighRiskAloneDoesNotLatch();
+  deepway::safety_guardian::TestRightHighRiskAloneDoesNotLatch();
+  deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
+  deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
+  deepway::safety_guardian::TestWarningGapRequiresSideArea();
+  deepway::safety_guardian::TestImminentGapRaisesImminent();
+  deepway::safety_guardian::TestCriticalGapRaisesCritical();
+  deepway::safety_guardian::TestSideCollisionCriticalRequiresSideArea();
+  deepway::safety_guardian::TestSideCollisionWithoutSideAreaIgnored();
+  deepway::safety_guardian::TestSideCollisionImminentRequiresSideArea();
+  deepway::safety_guardian::TestSideCollisionLongTtcNotWarning();
   deepway::safety_guardian::TestWideSideAreaIgnored();
-  deepway::safety_guardian::TestLeftCollisionWithoutHighRisk();
   deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
-  deepway::safety_guardian::TestFrontLeftCollisionIsNotSqueeze();
+  deepway::safety_guardian::TestFrontLeftCollisionIsSqueeze();
+  deepway::safety_guardian::TestRearLeftCollisionIsNotSqueeze();
+  deepway::safety_guardian::
+      TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
