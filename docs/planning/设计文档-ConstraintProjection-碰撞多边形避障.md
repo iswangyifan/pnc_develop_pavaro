@@ -1,529 +1,802 @@
-# 设计文档 — ConstraintProjection 空间约束投影（碰撞多边形 + 安全半平面）
+# ConstraintProjection 障碍物碰撞约束与道路边界约束详解
 
-> 模块路径：`modules/planning/tasks/optimizers/multi_candi_traj_optimizer/`
-> 主要文件：`constraint/constraint_projection.{h,cc}`、`constraint/collision_polygon.{h,cc}`、`solver/admm_ilqr_solver.{h,cc}`、`types.h`
-> 配图生成脚本：[images/gen_halfplane_figs.py](images/gen_halfplane_figs.py)
-> 参考论文：
-> - 港科大 2022 *ADMM for Constrained iLQR*（ADMM-iLQR 框架来源）
-> - 腾讯 Changxi You 2022 *Real-Time Motion Planning Using Constrained iLQR*（IV-B-3 碰撞多边形构造）
+> 这篇文档只讲 `ConstraintProjection` 中最核心的两件事：**怎么躲障碍物**，以及**怎么保证车不冲出道路边界**。
+>
+> 主要代码：
+>
+> - [constraint_projection.cc](../../modules/planning/tasks/optimizers/multi_candi_traj_optimizer/constraint/constraint_projection.cc)
+> - [constraint_projection.h](../../modules/planning/tasks/optimizers/multi_candi_traj_optimizer/constraint/constraint_projection.h)
+> - [collision_polygon.cc](../../modules/planning/tasks/optimizers/multi_candi_traj_optimizer/constraint/collision_polygon.cc)
+> - [ego_geometry.cc](../../modules/planning/tasks/optimizers/multi_candi_traj_optimizer/constraint/ego_geometry.cc)
+
+先记住一句最直白的话：
+
+> **ConstraintProjection 先把障碍物和道路边界都变成一堵堵“不能穿过去的墙”，再把优化器给出的轨迹点推回这些墙共同围成的安全区域。**
+
+轨迹第 $i$ 步的状态是
+
+$$
+X_i=\begin{bmatrix}x_i&y_i&\theta_i&v_i\end{bmatrix}^{\mathsf T}.
+$$
+
+本模块对 $(x_i,y_i)$ 处理障碍物和道路，对 $\theta_i$、$v_i$ 做单独限幅。本文重点解释前者。
 
 ---
 
-## 1. 功能描述
+## 1. 整体流程：先造“墙”，再把点推回墙内
 
-### 1.1 在 ADMM-iLQR 中的位置
-
-`multi_candi_traj_optimizer`（MCTO）对 EUDM 给出的每条候选轨迹跑一次 ADMM-iLQR 求解。ADMM 把"最优性"和"可行性"拆成两个交替求解的子问题：
+ADMM 的状态投影不是直接投影 $\hat X_i$，而是先加上缩放后的对偶变量：
 
 $$
-\min_{x,u}\ f(x,u) + g(z)\quad \text{s.t.}\ x=z,
-\qquad g=\text{可行集的示性函数}
+q_i=\hat X_i+\frac{\lambda_i}{\sigma}.
 $$
 
-| 步骤 | 负责 | 实现 |
+可以把 $q_i$ 理解成“这轮优化器希望采用的位置”。它可能压到障碍物里，也可能跑到路外。`ConstraintProjection` 的任务就是找离它较近、同时又满足全部约束的 $z_i$。
+
+```mermaid
+flowchart LR
+    A[参考轨迹 X_ref] --> B[预处理障碍物]
+    A --> C[计算逐步道路边界]
+    B --> D[生成障碍物安全半平面]
+    C --> E[生成左右道路半平面]
+    D --> F[每个时刻的半平面集合]
+    E --> F
+    G[ADMM 点 q = x_hat + lambda/sigma] --> H[循环投影 POCS]
+    F --> H
+    H --> I[可行点 z]
+    I --> J[重新检查真实车身碰撞和道路越界]
+```
+
+整个算法分成两个阶段。
+
+### 1.1 建约束阶段
+
+`BuildStepConstraints()` 每条候选轨迹只做一次：
+
+1. 给每个障碍物、每个时刻构造碰撞多边形；
+2. 判断参考轨迹是否真会冲突；
+3. 决定从左绕、从右绕，还是跟在后面；
+4. 把这个决定写成障碍物半平面；
+5. 查询道路左右边界，把它们也写成半平面；
+6. 如果多条墙互相打架，按安全等级逐步放松舒适余量。
+
+### 1.2 投影阶段
+
+`ProjectState()` 在每轮 ADMM 中执行：
+
+1. 第 0 步是车辆真实初始状态，固定不动；
+2. 对第 $1\sim N$ 步分别取 $q_i$；
+3. 把 $q_i$ 依次推入该步所有半平面；
+4. 最多循环 8 轮，得到 $z_i$；
+5. 再对航向角和速度限幅。
+
+为什么不在每轮 ADMM 中重新决定绕行方向？因为“左绕”和“右绕”是两个不同的解空间。如果一轮选左、一轮选右，约束会来回跳，优化器很容易振荡。因此，方向和线性化位置都固定在 `X_ref` 上，只在外层重新规划时更新。
+
+---
+
+## 2. 障碍物预处理：先决定哪些障碍物值得管
+
+实际场景可能有很多障碍物。如果对每个障碍物的每个预测时刻都构造多边形，计算量会很大。因此代码先做筛选和剪枝。
+
+```mermaid
+flowchart TD
+    A[原始障碍物] --> B{轮廓和预测是否有效}
+    B -- 否 --> X[跳过]
+    B -- 是 --> C{整体距离是否可能进入冲突范围}
+    C -- 否 --> X
+    C -- 是 --> D[保留为 ConstraintObstacle]
+    D --> E{某一个预测步是否足够近}
+    E -- 否 --> F[该步不构造碰撞多边形]
+    E -- 是 --> G[构造 full 与 geo 两个碰撞多边形]
+    G --> H{障碍物和航向几乎没变化}
+    H -- 是 --> I[复用上一时刻多边形]
+    H -- 否 --> J[重新做 Minkowski 求和]
+```
+
+### 2.1 两层筛选
+
+第一层在 `ObstacleSelector` 中做整体相关性筛选，只留下未来可能靠近候选轨迹的障碍物。
+
+第二层在 `BuildCollisionPolygons()` 中逐时刻剪枝。碰撞多边形一定被一个外接圆包住；如果障碍物中心和参考点的距离已经远大于这个圆，再加上冲突窗口与漂移余量，这一步就不可能被后续使用，直接跳过。
+
+代码中的冲突窗口为
+
+$$
+kConflictRange=3.0\ \text{m}.
+$$
+
+也就是说，参考点离碰撞多边形超过 3 m 时，不为这一时刻建立障碍物墙。
+
+### 2.2 为什么同时保存 `full` 和 `geo`
+
+每个障碍物会生成两套碰撞多边形：
+
+| 名称 | 自车轮廓 | 用途 |
 |---|---|---|
-| x-update | 动力学 + 代价最优 | iLQR（`AdmmIlqrSolver`） |
-| **z-update** | **把轨迹投影到可行集** | **`ConstraintProjection`（本文档）** |
-| λ-update | 对偶上升 | `UpdateMultipliers` |
+| `collision_polys`，即 `full` | 真实车身 + 纵横向安全余量 | 建最终希望满足的安全墙 |
+| `geo_polys`，即 `geo` | 纯物理车身 | 判断是否真的撞车、读取更合理的绕行法向、作为放松下界 |
 
-`ConstraintProjection` 是 z-update 算子。输入 iLQR 输出的 $\hat x$ 与对偶变量 $\lambda$，输出共识变量 `z_x`，覆盖三类约束：
+这一区分非常重要：进入 `full` 只代表侵入舒适安全余量，不一定发生真实车身碰撞；进入 `geo` 才表示物理车身已经重叠。
 
-1. **障碍物避让** + **道路边界** —— 合并在一次交集投影中完成（`ProjectXyHalfPlanes`），只改 $(x,y)$；
-2. **航向与速度** —— 逐维钳制（`ProjectThetaAndVelocity`），只改 $(\theta,v)$；
-3. 控制量上下界由 `ProjectControl` 单独处理。
-
-### 1.2 设计目标
-
-作为 ADMM 的投影算子，它必须同时满足三条，缺一不可：
-
-| 目标 | 为什么必须 |
-|---|---|
-| **是真正的投影算子**（nonexpansive） | 否则 ADMM 无收敛性可言，甚至没有有意义的不动点 |
-| **不动点即 KKT 点** | 残差归零必须等价于"轨迹可行"，否则"收敛"这个信号毫无意义 |
-| **目标点动力学可达** | z 若提出 $x$ 追不上的要求，残差降不下去、λ 线性增长，必然跑满迭代 |
-
-第 2 节的理论构造与第 4 节的实现都是围绕这三条展开的。
-
----
-
-## 2. 理论基础
-
-### 2.1 闵可夫斯基碰撞多边形
-
-#### 2.1.1 它解决什么问题
-
-避障的本质是判断"自车矩形与障碍物多边形是否相交"，这是**体对体**的碰撞检测。它每规划周期、每障碍物、每时间步都要算，代价高；而且投影时还需回答"把自车参考点挪到哪里才刚好不撞"。
-
-闵可夫斯基和的作用是**一次性把体对体检测降维成"点对多边形"**：预处理阶段对每个障碍物构造一个固定的凸多边形 $\mathcal{C}$（碰撞多边形），之后只需判断**一个点**（自车参考点 $p$）是否落在 $\mathcal{C}$ 内——一次 $O(\text{边数})$ 的半平面测试，即 [collision_polygon.cc](../../modules/planning/tasks/optimizers/multi_candi_traj_optimizer/constraint/collision_polygon.cc) 的 `Contains`。三角函数与多边形构造全部落在预处理，迭代内极省。
-
-#### 2.1.2 定义与核心恒等式
-
-对障碍物 j、时间步 i，定义（论文式 22-23）：
+普通障碍物的安全余量随车速变化。设配置基础值为 $m_{lon}$、$m_{lat}$，纵向余量为
 
 $$
-\mathcal{C}_i = O_i \oplus (-E_i) = \{\, o + q \mid o \in O_i,\ q \in -E_i \,\}
-$$
-
-其中 $O_i$ 为障碍物凸多边形（bbox 角点或 OCC 凸包，位姿取预测 `prediction[i]`），$E_i$ 为自车矩形 footprint（相对状态参考点，含安全 margin），$-E_i$ 为其关于参考点的反射。碰撞多边形满足**核心恒等式**：
-
-$$
-p \in \mathcal{C}_i \iff \text{自车框(参考点位于 } p) \cap O_i \neq \varnothing
-$$
-
-> **恒等式为何成立**：两框相交 $\iff$ 存在公共点，即存在 $e\in E_i$（自车框相对参考点的形状，随 $p$ 平移到 $p+e$）与 $o\in O_i$ 使 $p+e=o$，即 $p=o-e=o+(-e)$。而 $\{o-e\}$ 遍历正是 $O_i\oplus(-E_i)=\mathcal{C}_i$。故"存在公共点" $\iff p\in\mathcal{C}_i$。
-
-于是原本昂贵的体对体检测，变成"点 $p$ 是否在固定多边形 $\mathcal{C}_i$ 内"。下图 (a)–(d) 完整演示了这条链路（自车框 5×2、障碍物矩形、后轴参考点 ★）：
-
-![闵可夫斯基碰撞多边形原理](images/minkowski_principle.png)
-
-- **(a) 场景**：蓝色自车框 $E$ 画在参考点（原点 ★=后轴中心），橙色障碍物框 $O$。注意车厢几何中心在参考点前方 `center_offset`（后轴到中心）。
-- **(b) 反射 $-E$**：自车框关于参考点做**点对称**（每角 $(w_x,w_y)\to(-w_x,-w_y)$，灰箭头）——反射的必要性见 §2.1.4。
-- **(c) 求和 $\mathcal{C}=O\oplus(-E)$**：$O$ 中每点加上 $-E$ 中每点；对两凸多边形等价于"所有顶点两两相加再取凸包"。图中淡橙小框是 $O$ 平移到 $-E$ 各顶点的位置，其包络正是红色 $\mathcal{C}$（矩形⊕矩形=八边形）。
-- **(d) 恒等式验证**：对 46×46 个候选参考点逐点采样，红点=在 $\mathcal{C}$ 内、灰点=在外，并**逐点 `assert`"在 $\mathcal{C}$ 内"完全等于"自车框放这儿真的和 $O$ 相交"**。`p_in`（★在红区内）自车框压上 $O$；`p_out`（★在外）两框分离。
-
-#### 2.1.3 构造的直观理解：$-E$ 沿 $O$ 滑一圈扫出 $\mathcal{C}$
-
-由 $\mathcal{C}=\bigcup_{o\in O}\big(o+(-E)\big)$：把 $-E$ 的参考点贴着 $O$ 的边界滑一圈，$-E$ 扫过区域的**外包络正好是碰撞多边形 $\mathcal{C}$ 的边界**。下面是障碍物为**凸五边形**时的扫掠动画（$-E$ 参考点=黑点沿 $O$ 边界移动，绿色为累积副本，红色为逐步扫出的 $\partial\mathcal{C}$，虚线为目标 $\mathcal{C}$）；五边形 5 边 + 自车框 4 边 = **9 边形**，说明方法对任意凸多边形（含 OCC 精确轮廓）通用，这正是椭圆包络做不到的：
-
-![-E 沿五边形滑一圈扫出 C](images/minkowski_sweep.gif)
-
-> 若查看器不支持 GIF 动画，见扫掠完成后的静态结果 [minkowski_sweep_result.png](images/minkowski_sweep_result.png)。代码里无需真去"滑"——`MinkowskiSumConvex` 直接用"顶点两两相加取凸包"（对凸多边形等价）一步算出。
-
-#### 2.1.4 反射的必要性
-
-严格的位形空间（C-space）障碍是 $O\oplus(-E)$。论文式 (23) 写作 $\{P'+P''-P\}$（即 $O\oplus E$）仅当自车框**关于参考点中心对称**时才与反射版等价。本模块状态参考点为**后轴中心**（见 §5.1），`rear_axle_to_center ≠ 0`，$E$ 非中心对称，**必须用反射版 $-E$**，否则 (d) 的恒等式会错位、碰撞多边形算错。图 (b) 中 $-E$（绿）相对 $E$（蓝虚线）是绕 ★ 翻转 180°，而非平移。对应 `BuildReflectedEgoFootprint`（末尾对角点取负）。
-
-#### 2.1.5 半平面表示
-
-$\mathcal{C}_i$ 为凸多边形，边数 = $|O_i| + 4$（矩形⊕矩形 = 八边形，五边形⊕矩形 = 九边形），半平面表示由 `Finalize` 预计算：
-
-$$
-\mathcal{C}_i = \{\, x \mid a_j^\top x \le b_j,\ j=1..m \,\},\quad a_j = \text{单位外法线},\ b_j = a_j^\top v_j
-$$
-
-`Contains(p)` 即 AABB 快筛 + 全部 $a_j^\top p \le b_j$。
-
-### 2.2 碰撞约束的非凸性与半平面松弛
-
-碰撞约束是 $x\notin\mathrm{int}(\mathcal{C})$。$\mathcal{C}$ 是凸的，但**它的补集非凸**——这是全部困难的唯一来源。由 §2.1.5 的半平面表示：
-
-$$
-\mathcal{C}=\bigcap_j\{x\mid a_j^\top x\le b_j\}
-\quad\Longrightarrow\quad
-x\notin\mathrm{int}(\mathcal{C})\ \iff\ \exists j:\ a_j^\top x\ge b_j
-$$
-
-**非凸性完全体现在这个"存在某个 $j$"（即半平面之并）上，而每个分支本身是一个凸的半平面。**
-
-![碰撞约束的非凸性与半平面松弛](images/halfplane_constraint.png)
-
-因此处理它的正路是：
-
-> **由决策层选定一个分支——从左绕 / 从右绕 / 跟在后面——约束就退化成一条线性不等式 $n^\top x\ge b$；剩下的是纯凸问题，交给 ADMM 求到收敛。**
-
-选分支即选**同伦类**，本来就是决策层的职责（`DetermineObstaclePassDirection` + `target_directions_`）。给定方向 $n$，取 $\mathcal{C}$ 沿 $n$ 的**支撑值**作为约束右端：
-
-$$
-b=\mathrm{SupportValue}(\mathcal{C},n)=\max_{v\in\mathcal{C}} n^\top v
-$$
-
-$n^\top x\ge b$ 表示自车参考点落在 $\mathcal{C}$ 沿 $n$ 的整条支撑线之外，是安全域的**凸子集**——满足它一定不碰撞，代价是贴角通过时略保守（见 §5.2）。
-
-**关键性质**（图 b）。半平面投影是精确的欧氏投影：
-
-$$
-z = p + \max(0,\ b - n^\top p)\,n
-\quad\Longrightarrow\quad
-n^\top z = \max(b,\ n^\top p)\ \ge b\ \ \textbf{恒成立}
-$$
-
-$z$ 的法向分量被钉死在 $b$ 上，**与采样点 $p=\hat x+\lambda/\sigma$ 落在哪里无关**。这直接兑现了 §1.2 的前两条目标：
-
-- 单条半平面投影 firmly nonexpansive，多条的复合仍 nonexpansive，**ADMM 收敛理论完整适用**；
-- 不动点满足 $z^{*}=\hat x$ 且 $n^\top z^{*}\ge b$，故 $\hat x$ 必然可行 ——
-
-$$
-\textbf{不动点集}=\{\hat x\ \text{可行},\ \lambda\ \text{落在法锥内}\}=\textbf{KKT 点集}
-$$
-
-于是残差 $\to 0$ **就是**可行性证书；反过来 λ 持续增长就是"这个候选真的不可行"的有效信号。
-
-### 2.3 安全余量语义
-
-论文式 (26) 用 `d_min > 0` 对碰撞多边形外扩 standoff。本模块等价地把纵/横 margin **先膨胀进自车框** $E$ 再做 Minkowski（多边形各边外移 $d$ ≡ 自车框各向膨胀 $d$，差别仅角部尖/圆，膨胀法略保守且免圆弧处理）。速度相关侧向 margin、OCC 专用 margin 均映射为 $E$ 的膨胀量。
-
-因此 **"$x$ 落在 $\mathcal{C}$ 内"不等于真实碰撞**，而是"侵入了安全余量"。这一区分决定了 §4.5 的失败判据取值。
-
-### 2.4 动力学可达性
-
-约束在几何上正确还不够，还必须**动力学上可达**。自车不能横向瞬移：从第 0 步的初始状态出发，第 $i$ 步相对参考轨迹的横向偏移上限约为
-
-$$
-\Delta l_{\max}(i)=\tfrac12\,a\,t_i^2,\qquad t_i=i\cdot dt
-$$
-
-若约束右端照搬支撑值 $b_{full}$，在冲突发生于近端（自车已经贴着障碍物或已经压线）时，前几步会提出 $x$ 永远追不上的目标：残差降不下去、λ 线性增长、ADMM 必然跑满迭代——**而这与投影格式是否正确无关**。所以实际使用的右端取
-
-$$
-b = \min\big(b_{full},\ n^\top X_{ref}[i] + \tfrac12 a t_i^2\big)
-$$
-
-约束沿可达包络平滑爬升，到位后不再是限制（§4.3.5）。
-
----
-
-## 3. 接口说明
-
-### 3.1 输入
-
-| 输入 | 来源 | 说明 |
-|---|---|---|
-| `X_ref`（`std::vector<State>`） | `AdmmIlqrSolver::Solve()` 的 `reference` | EUDM 候选轨迹重采样结果。提供每步航向（构建自车框）、切/法向、以及约束的线性化点 |
-| `X_traj`（`std::vector<State>`） | ADMM 的 $\hat x$（过松弛后的 iLQR 输出） | 待投影的状态轨迹 |
-| `admm_data->lambda_x` / `sigma` | `AdmmIlqrSolver` | 构成采样点 $p=\hat x+\lambda/\sigma$ |
-| `obstacle_ellipses_` | `GenerateObstacleEllipsePlatoon` | 过滤后的障碍物：指针、逐步预测、尺寸、逐步碰撞多边形 |
-| `frame` / `reference_line_info` | `Frame` | 路沿查询（`GetLateralBounds`）与参考线投影 |
-
-### 3.2 输出
-
-| 输出 | 说明 |
-|---|---|
-| `admm_data->z_x[i](0..1)` | 投影后的 xy（障碍物与路沿的交集） |
-| `admm_data->z_x[i](2..3)` | 投影后的 θ / v（`ProjectThetaAndVelocity`） |
-| `infeasible_steps()` / `worst_infeasibility()` | 上一次 z-update 中半平面交集为空的步数与最大残余违反量 |
-| `MaxPenetration(X)` | 给定轨迹相对碰撞多边形的最大穿透深度，供收敛与失败判据使用 |
-
-### 3.3 配置
-
-`ConstraintConfig`（`planning_task_config.proto`）：
-
-| 参数 | proto 默认 | conf 取值 | 含义 |
-|---|---|---|---|
-| `lon_safety_margin` | — | 5.0 | 纵向安全 margin（膨胀进自车框半长） |
-| `lat_safety_margin` | — | 1.0 | 横向安全 margin 基值（速度相关，见下） |
-| `use_polygon_projection` | `false` | `true` | 走碰撞多边形 + 半平面路径。`false` 保留早期的内接椭圆支撑函数路径作为退路 |
-
-`AdmmIlqrSovlerConfig` 中与本模块相关的：`sigma`(10.0)、`tol_admm`(0.1)、`max_admm_iter`(20)、`enable_adjust_sigma`(false，见 §5.3)。
-
-代码内常量：
-
-| 常量 | 值 | 位置 | 含义 |
-|---|---|---|---|
-| `kConflictRange` | 3.0 m | `AppendObstacleHalfPlanes` | 冲突窗口，兼作 $x$ 相对 $X_{ref}$ 的活动余量 |
-| `kLatAccelLimit` / `kLonDecelLimit` | 2.0 m/s² | 匿名 namespace | 可达性上限加速度，与 `ProjectThetaAndVelocity` 的 `kAyLimit` 同口径 |
-| `kMaxSweeps` / `kFeasTol` | 8 / 1e-3 | `ProjectXyHalfPlanes` | 循环投影轮数、交集为空判据 |
-| `kPenTol` / `kPenProgressTol` / `kPenStallIters` | 1e-3 / 0.002 / 3 | `Solve` | 穿透收敛门 |
-| `kLonSafetyMarginOcc` / `kLatSafetyMarginOcc` | 1.0 / 0.2 | `BuildCollisionPolygons` | OCC 障碍物专用 margin |
-| `kRoadBoundsLimitBuffer` | 0.2 m | `GetLateralBounds` | 路沿额外留白 |
-
-侧向 margin 随速度分段（`SpeedDependentLatMargin`）：30 km/h 以下取基值，60 km/h 以上取基值 + 0.4，中间线性插值，两个断点处连续。
-
----
-
-## 4. 实现方案
-
-### 4.1 时序
-
-```
-每规划周期、每条候选轨迹：
-  AdmmIlqrSolver::Solve()
-    ├─ X_ref_ = reference
-    ├─ GenerateObstacleEllipsePlatoon(frame, ref_line_info)      障碍物过滤 + 逐步预测
-    ├─ BuildStepConstraints(frame, ref_line_info, X_ref_)   ★ 每候选一次
-    │    ├─ BuildCollisionPolygons(X_ref_)                       §2.1 的 Minkowski 多边形
-    │    ├─ for 每个障碍物:
-    │    │     DetermineObstaclePassDirection(...)               绕行方向，定死不再改
-    │    │     AppendObstacleHalfPlanes(obs, X_ref_, direction)
-    │    └─ AppendRoadHalfPlanes(frame, ref_line_info, X_ref_)
-    └─ ADMM 迭代 × max_admm_iter
-         ├─ iLQR (x-update)
-         ├─ ProjectControl  → z_u
-         ├─ ProjectState    → ProjectXyHalfPlanes  +  ProjectThetaAndVelocity
-         ├─ UpdateMultipliers (λ-update)
-         └─ 收敛判据：均值残差 + 穿透（§4.5）
-```
-
-**所有昂贵计算都在 `BuildStepConstraints` 一次完成**：三角函数、Minkowski 归并、`XYToSL` / `GetRoadWidth` / `SLToXY`、绕行方向决策。ADMM 迭代内只剩点积。
-
-**决策与线性化点必须在建图阶段定死。** 若绕行方向或线性化点在迭代中变动，凸子问题每轮都不一样，会产生极限环。要更新只能放到外层 SCP（§5.3）。
-
-### 4.2 几何基础库 `collision_polygon.{h,cc}`
-
-```cpp
-struct ConvexCollisionPoly {
-  std::vector<PolyPoint> vertices;  // CCW
-  std::vector<PolyPoint> normals;   // a_j 单位外法线（预计算）
-  std::vector<double>    offsets;   // b_j = a_j · v_j
-  double min_x, max_x, min_y, max_y;  // AABB 快筛
-  bool valid;                       // 退化（<3 顶点或零面积）时 false
-
-  void Finalize();
-  bool Contains(const PolyPoint& p, double eps = 1e-9) const;
-  double RayExitDistance(const PolyPoint& p, const PolyPoint& n) const;
-};
-
-// 安全半平面，约束为 n·x >= b
-struct HalfPlane { PolyPoint n; double b = 0.0; };
-
-// C 沿 n 的支撑值 max_{v in C} n·v —— 多边形转半平面约束的唯一入口
-double SupportValue(const ConvexCollisionPoly&, const PolyPoint& n);
-
-// p 到 C 的有符号距离：内部为负（= 穿透深度的相反数），外部为正
-double SignedDistance(const ConvexCollisionPoly&, const PolyPoint& p);
-
-// 把 p 投到若干半平面的交集上（循环投影），返回残余违反量
-double ProjectOntoHalfPlanes(const std::vector<HalfPlane>&, int max_sweeps,
-                             PolyPoint* p);
-
-std::vector<PolyPoint> BuildReflectedEgoFootprint(double theta, double half_len,
-                                                  double half_wid,
-                                                  double center_offset);
-std::vector<PolyPoint> BuildBoxCorners(double cx, double cy, double theta,
-                                       double half_len, double half_wid);
-ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
-                                       const std::vector<PolyPoint>& b);
-```
-
-实现要点：
-
-1. **Minkowski 归并**：两 CCW 凸多边形各从最低点（y 最小，平局取 x 最小）起，边向量按极角双指针归并，$O(m+n)$；极角差 < 1e-9 视为共线合并。
-2. **反射**：`BuildReflectedEgoFootprint` 返回 $-(R(\theta)\cdot corner + o)$，$o=center\_offset\cdot(\cos\theta,\sin\theta)$。
-3. **零面积拒绝**：`Finalize` 算多边形面积，`|area| < 1e-9` 时 `valid=false`，下游跳过（安全侧）。
-4. **`SignedDistance` 取各边中的最大值** $\max_j(a_j^\top p-b_j)$：内部时等于最近边距离的相反数（精确的穿透深度），外部时是真实距离的下界（最近特征为顶点时偏小），用作冲突窗口判据偏保守、方向正确。
-
-### 4.3 `BuildStepConstraints()`
-
-产出 `std::vector<std::vector<HalfPlane>> step_half_planes_`（长度 `horizon+1`），**每步典型 2~4 条**：路沿固定两条，落在冲突窗口内的障碍物各一条。
-
-![BuildStepConstraints 产出的半平面](images/build_step_constraints.png)
-
-所有半平面都从 $i=1$ 起挂：$i=0$ 是固定初始状态（`z_x[0]` 恒等于 `X_[0]`，否则 `lambda_x[0]` 会发散累积），约束施加在那里没有意义。
-
-#### 4.3.1 绕行方向决策
-
-`DetermineObstaclePassDirection` 由障碍物中心相对 $X_{ref}$ 最近点的叉乘定初值（障碍物在左 → 右绕，反之左绕），再校验两侧可行性：
-
-$$
-l^{need}_{left}=\text{end}\_l+\tfrac{w}{2}+c\le \max_l,
-\qquad
-l^{need}_{right}=\text{start}\_l-\tfrac{w}{2}-c\ge \min_l
-$$
-
-首选方向不可行则翻到另一侧；两侧都不可行时写入 `direction = 0`，触发纵向兜底（§4.3.3）。
-
-**判据只问"车身过不过得去"。** $c$ 取固定硬间距 0.2 m（与 `GetLateralBounds` 扣的 buffer 同口径），**不是**速度相关的舒适 margin $m_{lat}$。$m_{lat}$ 只用来撑碰撞多边形、决定半平面的位置，参与"能不能过"的判定会让舒适上差几厘米就翻到另一侧——换回来的只是横向间距，代价却是一次横穿车道的机动。实测相邻车道卡车贴线行驶时，用 $m_{lat}$ 判据会因 0.18 m 的舒适缺口把 96% 的帧判成左绕，而车身实际还有 0.60 m 净距。
-
-**$[\min_l,\max_l]$ 由 `GetMotionBounds` 给出，含两层限制：**
-
-1. **车身留在路内**（`GetLateralBounds`）：$\max_l=\text{road}_{left}-\tfrac{w}{2}-c$，右侧同理。
-2. **决策层没让变道时，参考点留在车道线以内**：$\max_l\leftarrow\min(\max_l,\ \text{lane}_{left})$。
-
-第 2 条只在 EUDM 选 `LANE_KEEPING` / `PLATOON_FOLLOWING` 时生效；选 `LANE_CHANGE_*` / `NUDGE` 或没跑 EUDM（如收费站）时不加。
-
-限制的是**参考点**而不是车身：车身可以压线、部分探进隔壁车道去避让（这本就是车道内的横向机动），但参考点越线意味着整车挪过去了，那属于变道、是决策层的事。约束层自行产出跨车道机动，等于解到 EUDM 选定同伦类之外的问题——决策层按"跟队列"评估代价选中该候选，优化层却横穿两条车道，两层互相打架，还会因目标不可达把 ADMM 顶到跑满迭代。
-
-三个实现要点：
-
-- **车道线上限是同伦偏好，障碍物间距是安全约束：本步两者冲突时让前者退回路沿。** 判据侧（`DetermineObstaclePassDirection`）仍按车道线判，只有半平面侧让位——绕行方向该不该跨车道是决策问题，而"这一步能不能解出来"是可行性问题，不能因为前者把后者变成空集。实测旁车道斜停目标把自车往内侧推时，不让位会让半平面交集为空、ADMM 跑满迭代、穿透超过 `lat_safety_margin` 导致候选被整条拒掉，进而全部候选失败、退化成急停。
-- **限制的是"相对参考线的横向偏移 ≤ 半个车道宽"，不是"到车道线的绝对距离"。** 后者要减去参考线与车道中心线的偏移，而编队虚拟参考线的这个偏移本身会漂，上限跟着抖到 0.6 m。参考线本就贴着自车车道跑，两种口径等价，前者不依赖那个会漂的量。取不到车道中心线参考线时直接不加限制——虚拟线自己的"车道宽"是按目标车轨迹拟合的，不是真车道线。
-- **收窄后仍要包含自车当前横向位置**（`ego_l_`）。贴着车道线走时若把"已经在这儿"判成不可行，绕行方向会在压线避让与纵向跟停之间来回抖，表现为幽灵刹车。
-
-> **绕行方向判据与路沿半平面必须共用 `GetMotionBounds`**：前者判"能不能从这侧过去"、后者决定实际能推到哪，口径不一致会得出一个自己都实现不了的绕行方向。实测只在判据侧加限制、半平面仍按舒适 margin 推，自车参考点会被推到越线 0.7 m，等于偷偷完成了一次变道。
-
-#### 4.3.2 障碍物半平面与冲突窗口
-
-$$
-n=\begin{cases}
-+n_{road} & \text{direction}=+1\ (\text{左绕})\\
--n_{road} & \text{direction}=-1\ (\text{右绕})\\
--t_{road} & \text{direction}=0\ (\text{跟在后面})
+m_{lon}(v)=
+\begin{cases}
+m_{lon}, & m_{lon}\le 1,\\
+1+(m_{lon}-1)\operatorname{clamp}\!\left(\dfrac{v}{30/3.6},0,1\right), & m_{lon}>1,
 \end{cases}
+$$
+
+侧向余量为
+
+$$
+m_{lat}(v)=
+\begin{cases}
+m_{lat}, & v\le 30/3.6,\\
+m_{lat}+0.4\dfrac{v-30/3.6}{30/3.6}, & 30/3.6<v<60/3.6,\\
+m_{lat}+0.4, & v\ge 60/3.6.
+\end{cases}
+$$
+
+OCC 障碍物使用独立余量：纵向 1.0 m、侧向 0.2 m。
+
+### 2.3 为什么第 0 步不做避障投影
+
+$X_0$ 是车辆此刻已经发生的真实状态，优化器不可能修改过去。如果强行投影 $X_0$，就会出现 $x_0$ 永远追不上 $z_0$、对偶变量不断累积的问题。因此：
+
+$$
+z_0=X_0,
+$$
+
+所有冲突搜索、建墙和穿透统计都从第 1 步开始。
+
+---
+
+## 3. Minkowski 碰撞多边形：把“车碰车”变成“点进区域”
+
+判断“一个大货车矩形是否碰到一个障碍物多边形”并不适合直接拿来做优化。代码通过 Minkowski 和，把它变成一个更简单的问题：**只判断自车后轴参考点是否进入某个多边形。**
+
+![Minkowski 碰撞多边形：从两个车身到一个禁入区域](images/constraint_projection_minkowski.png)
+
+### 3.1 构造公式
+
+设：
+
+- $O_i$：障碍物在第 $i$ 步的多边形；
+- $E_i$：自车相对于状态参考点的轮廓；
+- $-E_i$：把自车轮廓相对参考点旋转 180°，也就是每个顶点取负。
+
+碰撞多边形定义为
+
+$$
+\mathcal C_i=O_i\oplus(-E_i),
+$$
+
+其中 Minkowski 和的定义是
+
+$$
+A\oplus B=\{a+b\mid a\in A,\ b\in B\}.
+$$
+
+代码实现上，可以把 $O_i$ 和 $-E_i$ 的顶点两两相加，再取凸包；热路径中使用规范化后的凸多边形归并算法。
+
+### 3.2 最关键的等价关系
+
+设 $p_i=(x_i,y_i)$ 是自车状态参考点，则
+
+$$
+p_i\in\mathcal C_i
+\iff
+(p_i+E_i)\cap O_i\ne\varnothing.
+$$
+
+直白地说：
+
+- 参考点落在红色碰撞多边形里，真实车身就会压到障碍物；
+- 参考点落在红色碰撞多边形外，真实车身就和障碍物分开。
+
+证明也很简单。两车相交，表示存在 $e\in E_i$ 和 $o\in O_i$，使得
+
+$$
+p_i+e=o.
+$$
+
+移项可得
+
+$$
+p_i=o-e=o+(-e),
+$$
+
+这正是 $p_i\in O_i\oplus(-E_i)$。
+
+### 3.3 为什么一定是 $-E$，不能直接用 $E$
+
+自车状态参考点是后轴点，不是车身几何中心，所以自车轮廓关于参考点通常并不中心对称。若直接计算 $O\oplus E$，禁入区域会沿纵向错位。
+
+因此 `BuildReflectedEgoFootprint()` 会先在车身坐标系里构造前、后、左、右伸出，再把每个角点取负。这个“反射”不是数学装饰，而是保证碰撞等价关系成立的必要条件。
+
+### 3.4 用半平面表示凸多边形
+
+碰撞多边形是凸多边形，可写成
+
+$$
+\mathcal C_i=
+\bigcap_{j=1}^{m}
+\{p\mid a_j^{\mathsf T}p\le b_j\},
+$$
+
+其中 $a_j$ 是第 $j$ 条边的单位外法向，$b_j=a_j^{\mathsf T}v_j$。
+
+`Finalize()` 预先缓存顶点、法向、偏置和 AABB。之后 `Contains()`、`SignedDistance()`、`SupportValue()` 都只需要点积。
+
+代码里的符号距离实际为
+
+$$
+d(p)=\max_j\left(a_j^{\mathsf T}p-b_j\right).
+$$
+
+- $d(p)>0$：点在多边形外；
+- $d(p)=0$：点在边界；
+- $d(p)<0$：点在多边形内，$-d(p)$ 是当前半平面意义下的穿透深度。
+
+---
+
+## 4. 障碍物约束：从禁碰区域中选择一面“墙”
+
+有了碰撞多边形，安全条件是
+
+$$
+p\notin\operatorname{int}(\mathcal C).
+$$
+
+问题在于：多边形内部是凸集，但它的外部不是一个凸集。一个点可以在左、右、前、后任意一侧。优化器必须先固定“从哪一侧出去”。
+
+![选择左侧绕行后，把非凸避障问题变成一个安全半平面](images/constraint_projection_obstacle_halfplane.png)
+
+### 4.1 非凸问题怎样变成一条线性不等式
+
+因为
+
+$$
+\mathcal C=\bigcap_j\{p\mid a_j^{\mathsf T}p\le b_j\},
+$$
+
+所以
+
+$$
+p\notin\operatorname{int}(\mathcal C)
+\iff
+\exists j:\ a_j^{\mathsf T}p\ge b_j.
+$$
+
+困难就藏在“存在某个 $j$”里。代码通过确定绕行方向，主动选择其中一个安全分支。给定单位法向 $n$，碰撞多边形沿 $n$ 的最外位置是支撑值
+
+$$
+b_{full}=\operatorname{SupportValue}(\mathcal C,n)
+=\max_{v\in\mathcal C}n^{\mathsf T}v.
+$$
+
+于是障碍物墙写成
+
+$$
+n^{\mathsf T}p\ge b_{full}.
+$$
+
+这句话的直观含义是：点必须待在碰撞多边形沿 $n$ 方向的最外支撑线之外。
+
+### 4.2 先判断到底需不需要绕
+
+`DetermineObstaclePassDirection()` 分两层判断。
+
+第一层看纯车身 `geo_polys`：只要参考轨迹有一步真实车身穿透超过 0.05 m，就认为有硬碰撞，必须处理，而且不要求持续多个时刻。
+
+第二层看带舒适余量的 `collision_polys`：如果真实车身不撞，只是安全余量不够，只有持续时间足够长才横向让行。持续步数下限近似为
+
+$$
+N_{min}=left\lceil
+\frac{2\sqrt{m_{lat}/a_{lat}}}{dt}
+\right\rceil,
+\qquad a_{lat}=2.0\ \text{m/s}^2.
+$$
+
+这样可以避免为了非常短暂的余量擦边，让大车突然横向摆动。对前方同车道车辆，如果问题本质上是跟车距离不足，会跳过横向舒适避让，留给纵向速度规划处理。
+
+### 4.3 左绕、右绕还是跟在后面
+
+参考轨迹切向和左法向为
+
+$$
+t=
+\begin{bmatrix}
+\cos\theta_{ref}\\
+\sin\theta_{ref}
+\end{bmatrix},
 \qquad
-b=\mathrm{SupportValue}(\mathcal{C}_i,n)
+n_{ego}=
+\begin{bmatrix}
+-\sin\theta_{ref}\\
+\cos\theta_{ref}
+\end{bmatrix}.
 $$
 
-**冲突窗口是必需的**：横向半平面本身不含任何纵向信息，若无条件施加，同一时刻在相邻车道 50 m 外的车也会把自车挤出车道。纵向关系全靠这个窗口表达：
+设障碍物中心相对参考点的向量为 $r=p_{obs}-p_{ref}$，二维叉积为
 
-```cpp
-if (SignedDistance(poly, X_ref[i].head<2>()) > kConflictRange) continue;  // 3.0 m
+$$
+\operatorname{cross}(t,r)=t_xr_y-t_yr_x.
+$$
+
+- 结果大于 0：障碍物在参考轨迹左侧，优先从右侧绕；
+- 结果小于等于 0：障碍物在右侧，优先从左侧绕。
+
+但“想从某侧绕”不等于“那边有空间”。代码会把障碍物轮廓投到参考线 SL 坐标中。若障碍物横向范围为 $[l_{obs}^{min},l_{obs}^{max}]$，车辆通过所需半宽为
+
+$$
+w_{pass}=\frac{w_{tractor}}{2}+0.2,
+$$
+
+则
+
+$$
+l_{need}^{left}=l_{obs}^{max}+w_{pass},
+$$
+
+$$
+l_{need}^{right}=l_{obs}^{min}-w_{pass}.
+$$
+
+设当前道路和变道决策允许的参考点区间为 $[l_{motion}^{min},l_{motion}^{max}]$，则
+
+$$
+\text{left feasible}iff
+l_{need}^{left}\le l_{motion}^{max},
+$$
+
+$$
+\text{right feasible}iff
+l_{need}^{right}\ge l_{motion}^{min}.
+$$
+
+```mermaid
+flowchart TD
+    A[找到最严重冲突时刻] --> B[根据障碍物在参考轨迹哪侧选优先方向]
+    B --> C{优先侧道路空间够吗}
+    C -- 是 --> D[按优先侧绕行]
+    C -- 否 --> E{另一侧道路空间够吗}
+    E -- 是 --> F[切换到另一侧]
+    E -- 否 --> G[Blocked：不横绕，改成跟在后面的纵向墙]
 ```
 
-`SignedDistance` 是二维的，所以放大窗口不会误伤纵向远处的车。窗口取 3.0 m 而不是"仅 $X_{ref}$ 穿透时才挂"，是因为**窗口按 $X_{ref}$ 划，必须给 $x$ 留出相对 $X_{ref}$ 的活动余量**：只按穿透挂约束时，$X_{ref}$ 擦身而过的障碍物一条约束都没有，$x$ 被别的约束推过来时会直接扎进去。窗口内未违反的半平面是 `max(0,·)`，不产生任何推力，所以放宽窗口是纯收益。
+两边都绕不过时，法向取 $-t$，约束变成“不能越过障碍物后方支撑线”。如果障碍物已经在参考点后方，代码不会再生成要求车辆倒退的墙。
 
-#### 4.3.3 两侧夹死时的纵向兜底
+### 4.4 墙的法向如何选择
 
-`direction == 0` 时改挂 $n=-t_{road}$ 的纵向半平面：
-
-$$
--t_{road}^\top x \ge \max_{v\in\mathcal{C}_i}\big(-t_{road}^\top v\big)
-\quad\Longleftrightarrow\quad
-\text{自车车头落在障碍物（含 margin）尾部之后}
-$$
-
-z-update 把 $x$ 往后推，iLQR 只能靠减速实现——**这是投影唯一的纵向手段，且不需要任何特殊代码**。前置条件：障碍物必须在自车前方（$t_{road}\cdot(\text{obs}-X_{ref}[i])>0$），否则这条约束会要求自车倒退。
-
-#### 4.3.4 路沿半平面
-
-在 $X_{ref}[i]$ 的参考线投影点 $o$ 处把路沿线性化成两条（$n$ 为该点参考线左法向，$[\min_l,\max_l]$ 来自 `GetLateralBounds`）：
+左绕的基本法向是 $+n_{ego}$，右绕是 $-n_{ego}$。如果参考点已经在纯车身碰撞多边形外，代码还会寻找多边形上的最近点：
 
 $$
-n^\top x \ge n^\top o + \min_l
-\qquad\text{与}\qquad
--n^\top x \ge -(n^\top o + \max_l)
+n_{geo}=\frac{p_{ref}-p_{nearest}}{\|p_{ref}-p_{nearest}\|}.
 $$
 
-位移量级 ~1 m、道路曲率半径远大于此，线性化误差可忽略。这样做换来的是**路沿与障碍物在同一个交集里求解**，而不是"先推出障碍物、再把结果钳回路沿内"两次串行覆盖——后者会让两个约束互相抵消，且无法分辨"钳制"与"真的无解"。
+只要 $n_{geo}$ 没有明显违背既定左右方向，并且纵向分量不大，就用它替代纯侧向法向。这样生成的墙更贴合障碍物斜边，不必永远用一堵与道路完全平行的墙。
 
-`max_l < min_l`（路宽窄于车宽）时两者塌到中点，退化为一条等式约束。
+### 4.5 近端约束为什么要加“可达性上限”
 
-#### 4.3.5 可达性上限 `ReachableHalfPlane()`
+如果障碍物离车很近，完整支撑线可能要求车辆下一步横移好几米，这是动力学上不可能的。代码把右端限制为
 
-§2.4 的实现，障碍物与路沿两条路径共用：
+$$
+b=min\left(
+b_{full},
+n^{\mathsf T}p_{ref}+\frac12a_{limit}t_i^2
+\right),
+\qquad t_i=i\,dt.
+$$
 
-```cpp
-HalfPlane ReachableHalfPlane(const Position& n, double b_full,
-                             const Position& p_ref, int i,
-                             double accel_limit) const {
-  const double t = i * dt_;
-  return {n, std::min(b_full, n.dot(p_ref) + 0.5 * accel_limit * t * t)};
-}
+其中：
+
+- 纯横向墙使用 $a_{lat}=2.0\ \text{m/s}^2$；
+- 纯纵向跟停墙使用 $a_{lon}=2.0\ \text{m/s}^2$；
+- 斜墙按法向的横、纵分量组合加速度预算。
+
+前几步的墙只要求“当前能做到的最大移动”，远处时刻再逐渐逼近完整安全支撑线。它不是降低最终安全目标，而是避免给优化器一个立刻无法实现的命令。
+
+### 4.6 舒适余量冲突时怎样退让
+
+如果障碍物墙和道路墙没有共同交集，不能放松物理路沿，也不能允许车身撞上障碍物。代码的优先级是：
+
+```mermaid
+flowchart LR
+    A[最高：地图物理路沿] --> B[车身 + 最小硬间距]
+    B --> C[障碍物舒适安全余量]
+    C --> D[最低：保持原车道偏好]
 ```
 
-![可达性上限](images/reachability_cap.png)
+对每条障碍物墙，完整右端来自 `full` 多边形；放松下界来自 `geo` 多边形再加最小硬间距：
 
-对典型的 0.475 m 贴身绕行量，约束在 0.69 s（约 3.4 m）内爬到位；之后 $b_{full}$ 恒小于可达上限，这条限制自动失效。**路沿同样要过这一层**：自车已经压线时，第 1 步的路沿约束等价于要求 0.1 s 内横移数十厘米，$X_{ref}$ 自己就违反，$x$ 不可能追上。
+$$
+b_{floor}=\min\left(
+b,
+\operatorname{SupportValue}(\mathcal C_{geo},n)+d_{hard}
+\right),
+$$
 
-### 4.4 `ProjectXyHalfPlanes()`
+其中
 
-```cpp
-for (int i = 1; i <= horizon_; ++i) {
-  if (step_half_planes_[i].empty()) continue;
-  Position p = admm_data->z_x[i].head<2>();          // 已经是 X_hat + λ/σ
-  const double residual =
-      ProjectOntoHalfPlanes(step_half_planes_[i], kMaxSweeps, &p);
-  admm_data->z_x[i](0) = p(0);
-  admm_data->z_x[i](1) = p(1);
-  if (residual > kFeasTol) {
-    ++infeasible_steps_;
-    worst_infeasibility_ = std::max(worst_infeasibility_, residual);
-  }
-}
-```
+$$
+d_{hard}
+=|n^{\mathsf T}n_{ego}|\cdot0.2
++|n^{\mathsf T}t|\cdot0.5.
+$$
 
-`ProjectOntoHalfPlanes` 是**循环投影（POCS）**：逐条做 $p \mathrel{+}= \max(0,\ b-n^\top p)\,n$，扫最多 `kMaxSweeps` 轮，单轮内最大违反量 < 1e-4 提前退出，最后重新核对一遍得到残余违反量。
+若交集不可行，`RelaxInfeasibleSteps()` 用 4 个等级插值：
 
-![循环投影](images/project_xy_halfplanes.png)
+$$
+b^{(k)}=(1-\alpha_k)b_{full}+\alpha_kb_{floor},
+\qquad
+\alpha_k=\frac{k}{4},\quad k=1,2,3,4.
+$$
 
-- 单条投影是精确欧氏投影、firmly nonexpansive；复合仍 nonexpansive，且**不动点集恰为交集**，§2.2 的收敛性论证对多约束情形同样成立。代价是落在交集内某点而非最近点（要最近点需 Dykstra），这对 ADMM 的正确性不影响。
-- 典型 2~4 条半平面、角度分散，8 轮绰绰有余。
-- **交集为空时如实上报**（图 b）：迭代在两条对立的线之间来回弹，残余违反量收不下去，计入 `infeasible_steps_`。这类"横向确实塞不下"的情形应当由纵向决策处理，投影层不做任何折中。
-
-### 4.5 收敛与可行性判据
-
-均值残差达标只说明**迭代停住了**，不说明避开了障碍物——碰撞约束通常只作用在十几步上，被整条 horizon 一平均就淹没了。因此在均值残差之外，直接查 $X$ 的穿透：
-
-```cpp
-const double pen = constraints_.MaxPenetration(X_);
-pen_stall = (prev_pen - pen) < kPenProgressTol ? pen_stall + 1 : 0;
-const bool pen_ok = pen <= kPenTol || pen_stall >= kPenStallIters;
-if (primal_res < tol_admm && pen_ok) break;
-```
-
-- **停滞判据要求"连续多轮"无进展**：λ 需要若干轮才建立起来，头一两轮推不动是正常的，一轮就判停滞会过早退出。
-- 穿透降不下去时也要停：自车此刻已经贴在余量里、或横向确实无解，再迭代只是空转。
-- **出口失败判据**：残余穿透超过 `lat_safety_margin` 时 `Solve()` 返回 false，该候选被 `SolveCandidates` 丢弃。阈值取整条横向余量而非 0，因为碰撞多边形已含 margin（§2.3），浅穿透仍有实际几何间隙；真正的碰撞判定由评价器的 `CheckCollision` 负责。
-- `CountPenetration` / `MaxPenetration` 均从 $i=1$ 起算，与约束的施加范围一致。
+每放松一级就重新检查一次，刚刚有解就停止。因此它只牺牲必要的舒适余量，不会一步直接退到底。
 
 ---
 
-## 5. 补充说明
+## 5. 道路边界：不是简单减掉半个车宽，而是检查四个角
 
-### 5.1 坐标与参考点
+道路约束的目标是让整个牵引车车身留在物理道路范围内。最容易犯的错误是只约束后轴参考点，或者简单把道路左右宽度减去半车宽。这在直路且车身与道路平行时勉强成立，一到弯道或斜行就会漏掉车头、车尾角点。
 
-- bicycle model 为后轴运动学模型（`bicycle_model.h`），状态 $(x,y)$ 为**后轴中心**。
-- 自车 footprint 的几何中心在参考点前方 `truck_config.tractor_config().rear_axle_to_center()`，作为 `center_offset` 传入 `BuildReflectedEgoFootprint`。
-- 因此 $E$ 非中心对称，Minkowski 必须用反射版 $-E$（§2.1.4）。
+![道路边界通过四个车身角点共同收紧后轴参考点的可行区间](images/constraint_projection_road_bounds.png)
 
-### 5.2 关键设计取舍
+### 5.1 先建立一根统一的横向轴
 
-| 取舍 | 选择 | 理由 |
-|---|---|---|
-| 单条半平面 vs 完整多边形约束 | 单条 | 一条半平面是安全域的凸子集，满足即不碰撞；换来"决策一次、其后全凸"。代价是贴角通过略保守，必要时可在冲突窗口内按角点补第二条 |
-| 支撑值 vs 最近边 | 支撑值（沿决策方向） | 最近边会在多边形 medial axis 两侧跳变，相邻时间步可能一个往侧推一个往后推，破坏同伦一致性 |
-| POCS vs Dykstra | POCS | 只需 nonexpansive + 不动点集为交集，ADMM 不要求投到最近点；POCS 更省 |
-| 迭代中重新线性化 vs 固定 | 固定 | 迭代中变动会让凸子问题每轮不同、产生极限环；重新线性化只能放到外层 SCP |
-| 交集为空时折中 vs 上报 | 上报 | 取"中间值"会得出谁都不满足的解，且掩盖了本该由纵向处理的无解情形 |
+对参考点 $p_{ref}$，先在候选参考线上找到投影点 $o$，其切向角为 $\theta_{road}$。定义道路左法向
 
-### 5.3 已知限制与演进方向
+$$
+n_{ref}=
+\begin{bmatrix}
+-\sin\theta_{road}\\
+\cos\theta_{road}
+\end{bmatrix}.
+$$
 
-1. **代价尺度失衡（首要）**。转向代价 `steer 500 × v²×2`（`ScheduleWeights` 中随速度平方放大，5 m/s 时已达 2.5e4）远大于 ADMM 位置罚 `sigma=10`，浅冲突下 iLQR 宁可承受穿透也不肯转向，导致 $X$ 跟不上 $z$。单纯提高 `sigma` 不是解——σ 一大 $x$ 就跑出 $X_{ref}$ 处线性化的有效范围。`enable_adjust_sigma`（自适应罚参数，上限 200）已接通但**默认关闭**，前提条件见下条。
-2. **外层 SCP**。ADMM 收敛后围绕新的 $X$ 重建一次约束再解，可同时解决"线性化失效"与"罚参数提不上去"，是抬高 `kSigmaMax` 的前提。代价是耗时翻倍。
-3. **挂车**：`is_trailer_jointed()` 时应增加挂车第二个 box（航向首版可近似取自车航向），每障碍物两组碰撞多边形，半平面取更严者。
-4. **非凸 OCC 凸分解**：Hertel-Mehlhorn 分解后逐块 Minkowski，支撑值取各块最大。
-5. **远端截断**：障碍物预测在 `0.7 × horizon` 之后被冻结，后车追赶场景的末段欠约束。
-6. **早期椭圆路径**：`use_polygon_projection=false` 时走的 `ProjectObstacles` + `ProjectRoadBound` 保留为退路，不具备本文档描述的收敛性质。`RayExitDistance` 目前仅被单测使用。
-7. **整车跨车道的入口只在 EUDM**（§4.3.1）。压线避让不需要决策层授权，但参考点越线（整车挪过去）需要。当前 DCP 树只产出 `LANE_KEEPING` / `LANE_CHANGE_*` / `PLATOON_FOLLOWING`，从不产出 `NUDGE`；本车道连压线都过不去时 MCTO 会走纵向兜底减速跟停，不会自行借道。这是设计意图——借道属于决策，应由 EUDM 出 `NUDGE` 或变道来表达。
-8. **`GetRoadWidth` 偶发返回窄值**（实测 4.15 m 总路宽，正常 11.25 m），会让路沿上限塌到 0.6 m、误判"两侧夹死"并触发纵向跟停。属参考线宽度查表的既有问题，本文档范围外，但会直接污染路沿半平面。
+参考点相对投影点的横向坐标是
+
+$$
+l_{ref}=n_{ref}^{\mathsf T}(p_{ref}-o).
+$$
+
+我们只考虑把参考点沿这根法向移动 $\delta$：
+
+$$
+p(\delta)=p_{ref}+\delta n_{ref}.
+$$
+
+接下来要做的事情就是求出哪些 $\delta$ 能让四个角都在路内。
+
+### 5.2 每个角点各自给出一个允许区间
+
+根据自车长度、宽度、后轴到车身中心偏移和当前航向，构造牵引车四个角点 $c_k$。
+
+对每个角点：
+
+1. 把角点投到真正的地图车道中心线上；
+2. 在该角点对应的纵向位置查询道路左、右宽度；
+3. 读取当地道路法向 $n_{road,k}$；
+4. 计算统一移动方向与当地法向的夹角比例
+
+$$
+s_k=n_{road,k}^{\mathsf T}n_{ref}.
+$$
+
+若 $|s_k|<0.9$，说明两套参考线方向差异太大，很可能匹配错车道，当前边界不可信，直接放弃本次边界构造。
+
+角点当前的 SL 横向位置为 $l_k$，当地道路宽度为左 $w_{L,k}$、右 $w_{R,k}$，硬缓冲为
+
+$$
+d_{road}=0.2\ \text{m}.
+$$
+
+角点移动后的横向位置近似为 $l_k+s_k\delta$，必须满足
+
+$$
+-w_{R,k}+d_{road}
+\le l_k+s_k\delta
+\le w_{L,k}-d_{road}.
+$$
+
+因此这个角点会给出一个 $\delta$ 区间：
+
+$$
+\delta_k^{min}=
+\frac{-w_{R,k}+d_{road}-l_k}{s_k},
+$$
+
+$$
+\delta_k^{max}=
+\frac{w_{L,k}-d_{road}-l_k}{s_k}.
+$$
+
+若 $s_k<0$，上下界交换。四个角必须同时满足，所以最终取交集：
+
+$$
+\delta_{min}=\max_k\delta_k^{min},
+\qquad
+\delta_{max}=\min_k\delta_k^{max}.
+$$
+
+于是后轴参考点的物理道路范围为
+
+$$
+l_{road}^{min}=l_{ref}+\delta_{min},
+\qquad
+l_{road}^{max}=l_{ref}+\delta_{max}.
+$$
+
+这就是图中“每个角点各自拉出一段允许区间，最后只留下公共重叠部分”的含义。
+
+### 5.3 地图物理路沿和编队虚拟线区别处理
+
+代码优先寻找附近真实的 `LANE_CENTER_LINE`，从地图读取物理道路宽度。对这种边界，必须检查四个牵引车角点，并在最终出口验收时作为硬约束。
+
+如果找不到真实车道中心线，只能退回当前编队虚拟参考线。虚拟线的“路宽”不是可靠物理路沿，且弯道上拿长车四角去贴一条历史虚拟线容易产生假空集。因此这时只按参考点扣 0.2 m 缓冲，用来塑形和诊断，但不会因为越过它直接拒掉候选。
+
+### 5.4 不允许变道时，再叠加车道范围
+
+道路范围回答“车不能开出物理道路”；车道范围回答“决策没有允许变道时，参考点应留在当前车道”。两者不是一回事。
+
+如果 EUDM 没有允许跨车道，代码还会计算
+
+$$
+l_{lane}^{min}=-w_{lane,R}-l_{proj},
+\qquad
+l_{lane}^{max}=w_{lane,L}-l_{proj},
+$$
+
+并与物理道路范围取交集，得到
+
+$$
+[l_{motion}^{min},l_{motion}^{max}].
+$$
+
+若车辆起点已经压过车道线，不会在第一步瞬间把它拉回去，而是在 3 s 内线性收回车道：
+
+$$
+k_i=1-\operatorname{clamp}\left(\frac{i\,dt}{3},0,1\right).
+$$
+
+起点越界量乘以 $k_i$ 作为临时容许量，随时间逐渐变为 0。
+
+### 5.5 起点已经越过物理路沿时怎么办
+
+真实车辆可能因为定位误差或上周期轨迹，起点已经轻微越界。第 0 步不可修改，若未来每一步立刻要求完全回到路内，会产生不可达跳变。
+
+代码先记录左右初始道路越界量
+
+$$
+r_0=
+\begin{bmatrix}
+\max(0,l_{road}^{min}-l_{ref})\\
+\max(0,l_{ref}-l_{road}^{max})
+\end{bmatrix},
+$$
+
+再用 3 s 的 smoothstep 衰减：
+
+$$
+\tau_i=\operatorname{clamp}\left(\frac{i\,dt}{3},0,1\right),
+$$
+
+$$
+r_i=r_0\left[1-\tau_i^2(3-2\tau_i)\right].
+$$
+
+smoothstep 在起点和终点的斜率都是 0，比简单直线回收更不容易制造突然的横向速度要求。这个恢复量只由第 0 步决定，不能因为未来参考种子越界而继续扩大，否则硬路沿会被参考轨迹带着向外跑。
+
+### 5.6 把横向区间变成两堵墙
+
+设最终允许的横向范围为 $[l_{min},l_{max}]$，则加入两条半平面：
+
+$$
+n_{ref}^{\mathsf T}p
+\ge n_{ref}^{\mathsf T}o+l_{min},
+$$
+
+$$
+(-n_{ref})^{\mathsf T}p
+\ge -n_{ref}^{\mathsf T}o-l_{max}.
+$$
+
+第一条是右边界墙，把点往左推；第二条是左边界墙，把点往右推。它们和障碍物墙使用完全相同的 `HalfPlane {n, b}` 表示，可以放进同一个交集里统一求解。
+
+### 5.7 障碍物要求借道时，车道偏好会让位
+
+如果障碍物墙的法向与道路法向足够接近，代码会把障碍物墙换算成横向位置。障碍物要求越过车道线，但仍没有越过物理路沿时，`motion` 车道边界会扩到障碍物要求的位置。
+
+因此优先级是：物理道路不能出，车身不能撞；在这两项满足的前提下，保持原车道只是较低级偏好。
+
+若计算出的横向区间为空，当前实现把上下界折到中点，使投影问题仍然有一个点可求。若连四角对应的物理道路区间都为空，会记录 `road_too_narrow_steps_`，供出口日志诊断；这个计数本身不是独立的拒绝条件，最终仍以输出轨迹的实际道路越界量为准。
 
 ---
 
-## 6. 验证
+## 6. POCS：如何把一个点投进多个半平面的交集
 
-### 6.1 几何正确性
+每个时刻通常有 2～4 条墙：左右道路墙，再加一条或多条障碍物墙。`ProjectOntoHalfPlanes()` 使用循环投影，也就是 POCS（Projection Onto Convex Sets）。
 
-用**独立 SAT box-overlap oracle**（不复用 `Box2d`，真正交叉验证）对几何库校验：核心恒等式 `p ∈ 碰撞多边形 ⟺ 两 box 相交` 采样 **432,700 点、0 处不一致**；margin 膨胀、center_offset 平移、退化用例（共线合并 / 极小障碍 / 零面积拒绝）全部通过。单测见 `collision_polygon_test.cc`。
+![POCS 把初始点依次推入多条半平面的交集](images/constraint_projection_pocs.png)
 
-### 6.2 场景验证
+统一把每条墙写成
 
-| 场景 | 关注点 |
-|---|---|
-| `two_static`（三车道环道，左右各一静止障碍物、前后错开 25 m） | 绕行方向正确性、逐步半平面生效、交集为空上报、纵向兜底 |
-| `oval_3lane` + 领航车（无障碍物） | 无冲突时零副作用，耗时基线 |
-| 旁车道贴线卡车（自车+领航车 15 m/s 在最右车道，中间车道卡车 12 m/s 贴右侧车道线） | 绕行方向不跨车道、与 EUDM 决策同伦 |
-| 本车道半幅受阻（编队跑起来后，在自车与领航车之间放一个压住本车道右半幅的静止障碍物） | 压线避让：车身可越线、参考点不越线 |
-| 收费站 OCC（`PLATOON_TOLL_GATE`） | 窄通道通过性、OCC 凸包路径 |
-| 旁车道会车 / 借道绕障 | 侧向让量、无 zigzag |
+$$
+n_j^{\mathsf T}p\ge b_j,
+\qquad \|n_j\|=1.
+$$
 
-关注指标：`z_x` 相对碰撞多边形的穿透步数与深度（衡量投影本身是否正确）、`X_out` 的穿透（衡量 iLQR 是否吃下约束）、ADMM 迭代数、`infeasible_steps`、单帧耗时。
+对当前点 $p$，违反量为
 
-### 6.3 基线数据
+$$
+v_j=b_j-n_j^{\mathsf T}p.
+$$
 
-`two_static` 场景（`sim.sh -S two_static -p -c -platoon`）：
+- 若 $v_j\le0$，点已经在安全侧，不动；
+- 若 $v_j>0$，沿法向恰好推 $v_j$：
 
-| 指标 | 值 |
-|---|---|
-| `z_x` 穿透步 / 平均深度（障碍物2） | 2.1 步 / 0.042 m（$X_{ref}$ 为 21.2 步 / 0.452 m） |
-| `X_out` 最深穿透（障碍物2） | 0.409 m（$X_{ref}$ 为 1.301 m） |
-| ADMM 收敛 / 跑满迭代 | 810 / 37，平均 1.29 次 |
-| MCTO 单帧耗时 | 2.05 ms（max 9.73 ms） |
-| 纵向兜底触发 | 10 次 |
-| 交集为空 | 102 帧（每帧 1~4 步） |
+$$
+p\leftarrow p+v_jn_j.
+$$
 
-`oval_3lane` 无障碍物回归：跑满迭代 0、收敛 1041、平均 1.01 次、MCTO 1.60 ms（max 3.66 ms），前向/后向 pass 失败 0、紧急停车 0、候选全失败 0。
+因为 $n_j$ 是单位向量，更新后正好满足
 
-旁车道贴线卡车场景（120 s，EUDM 全程 `PLATOON_FOLLOWING`），§4.3.1 两条判据的对拍：
+$$
+n_j^{\mathsf T}p=b_j.
+$$
 
-| 指标 | 舒适 margin + 路宽（旧） | 硬间距 + 车道宽（现） |
+这就是点到单个半平面的精确欧氏投影：既把它推回安全侧，又不会多推。
+
+### 6.1 为什么要循环多轮
+
+投进第二堵斜墙时，可能又稍微穿回第一堵墙，所以要反复扫过所有半平面：
+
+```text
+第 1 轮：墙 1 → 墙 2 → 墙 3 → ……
+第 2 轮：墙 1 → 墙 2 → 墙 3 → ……
+……最多 8 轮
+```
+
+一轮中最大位移不超过 $10^{-4}$ m 时可提前停止。完成后重新计算真正的最大残余违反量：
+
+$$
+r=\max_j\left(b_j-n_j^{\mathsf T}p\right).
+$$
+
+若
+
+$$
+r>10^{-3}\ \text{m},
+$$
+
+这一步被记为不可行，累加 `infeasible_steps_`，并更新 `worst_infeasibility_`。
+
+### 6.2 它到底是不是“整个交集的精确最近点”
+
+单次对一条墙的更新是精确投影；循环投影会收敛到交集中的可行点。有限 8 轮下，它的首要目标是快速得到满足所有墙的点，并不严格保证是初始点到整个多半平面交集的全局欧氏最近点。
+
+这里墙很少、角度通常较分散，工程上 8 轮足够快。算法最后还会报告残余违反量，所以不会把“没有投进去”误当成成功。
+
+---
+
+## 7. 为什么最后还必须重新验收
+
+投影成功不等于输出轨迹百分之百安全，因为建约束时使用的是参考轨迹的航向、参考位置附近的道路线性化和固定绕行方向；而最终优化轨迹的航向与位置可能已经发生变化。
+
+```mermaid
+flowchart TD
+    A[ADMM 输出轨迹 X] --> B[按输出轨迹的每步航向重建自车轮廓]
+    B --> C[重新与每个障碍物做 Minkowski 检查]
+    C --> D{纯车身穿透是否大于 0.02 m}
+    D -- 是 --> X[拒绝候选]
+    D -- 否 --> E[用缓存的硬道路范围检查后轴点]
+    E --> F{地图物理道路越界是否大于 0.2 m}
+    F -- 是 --> X
+    F -- 否 --> H[候选通过；舒适余量、车道越界和窄路计数继续作为诊断]
+```
+
+### 7.1 ADMM 迭代中的穿透检查
+
+每轮 ADMM 都调用 `MaxPenetration(X)`，检查轨迹相对缓存 `full` 碰撞多边形的最大穿透：
+
+$$
+P_{max}=\max_{i,o}\max(0,-d_{i,o}).
+$$
+
+均值残差小只能说明整体变化小，可能掩盖某一个时刻的局部碰撞。因此收敛条件还要求穿透小于 $10^{-3}$ m，或者穿透已经连续 3 轮几乎没有进展，避免无意义空转。停滞不等于安全；候选出口仍会做更严格的真实车身验收。
+
+### 7.2 输出碰撞重新验收
+
+`CheckOutputPenetration()` 不直接复用按 `X_ref` 建好的自车轮廓，而是使用输出轨迹 $X_i$ 自己的航向和速度重建：
+
+- `full` 穿透：表示侵入带舒适余量的区域，用于质量评估和诊断；
+- `body` 穿透：表示真实物理车身重叠，是硬拒绝条件。
+
+当前代码的硬拒绝阈值为
+
+$$
+P_{body}>0.02\ \text{m}.
+$$
+
+### 7.3 输出道路重新验收
+
+`CheckRoadViolation()` 使用建约束时缓存的地图硬道路上下界，检查输出后轴点的投影位置。同时根据输出航向重新计算牵引车相对道路法向的左右伸出量：
+
+$$
+R_{left}(\psi)=
+\begin{cases}
+L_f\sin\psi,&\sin\psi\ge0,\\
+L_r(-\sin\psi),&\sin\psi<0
+\end{cases}
++\frac{W}{2}|\cos\psi|,
+$$
+
+$$
+R_{right}(\psi)=
+\begin{cases}
+L_f(-\sin\psi),&\sin\psi\le0,\\
+L_r\sin\psi,&\sin\psi>0
+\end{cases}
++\frac{W}{2}|\cos\psi|,
+$$
+
+其中 $\psi=\theta_{ego}-\theta_{road}$。`heading_extra` 用它诊断“输出航向变化后，车身比建约束时又多伸出了多少”。当前硬拒绝以地图物理道路投影越界量为准：
+
+$$
+V_{road}>0.2\ \text{m}\quad\Longrightarrow\quad\text{拒绝候选}.
+$$
+
+虚拟线越界只计入 `lane` 诊断，不直接作为硬拒绝条件。
+
+---
+
+## 8. 用一个具体场景把整个算法串起来
+
+假设自车沿直路向前，前方右侧有一辆占道车辆；左侧仍有道路空间，右侧接近路沿。
+
+```mermaid
+flowchart TD
+    A[障碍物预测进入候选轨迹附近] --> B[构造 O 加负 E 的碰撞多边形]
+    B --> C[参考后轴点落入 geo：确认真实冲突]
+    C --> D[障碍物位于参考轨迹右侧：优先左绕]
+    D --> E[查询四角道路边界：左侧可行]
+    E --> F[选择左法向 n，生成障碍物支撑墙]
+    F --> G[近端右端受 0.5at² 可达包络限制]
+    G --> H[加入道路左右两堵墙]
+    H --> I[若车道线挡住左绕，车道偏好让到障碍物墙；物理路沿不让]
+    I --> J[POCS 把每个 ADMM 点推入共同交集]
+    J --> K[按输出航向重建车身并复查碰撞与道路]
+```
+
+逐步看就是：
+
+1. `ObstacleSelector` 判断它未来可能进入 3 m 冲突窗口，保留；
+2. 第 $i$ 步计算 $\mathcal C_i=O_i\oplus(-E_i)$；
+3. 参考点进入 `geo` 多边形，说明不是仅仅舒适余量不足，而是真有车身冲突；
+4. 叉积判断障碍物在右侧，先尝试左绕；
+5. 四角道路范围证明左侧确实容得下整车，所以方向固定为左；
+6. 选 $n\approx n_{ego}$，计算 $b_{full}=\max_v n^{\mathsf T}v$；
+7. 使用可达性上限得到当前时刻真正采用的 $b$；
+8. 加入障碍物墙 $n^{\mathsf T}p\ge b$，再加入道路左右墙；
+9. 若“不许变道”的车道墙与避障墙冲突，车道墙扩到避障要求，但不能越过物理路沿；
+10. POCS 对每个 $q_i$ 依次推墙，得到 $z_i$；
+11. ADMM 让动力学轨迹 $X_i$ 逐渐靠近可行点 $z_i$；
+12. 最后按输出轨迹重新检查物理车身和地图道路，只有硬安全条件满足才接受候选。
+
+最后把两类约束放在一起对照：
+
+| 对比项 | 障碍物约束 | 道路边界约束 |
 |---|---|---|
-| 绕行方向 | 左绕 1830 / 右绕 66 | **右绕 1074 / 左绕 0** |
-| 自车相对车道中心线 $l$（p50 / p95） | +0.27 / +1.17 m | **+0.02 / +0.85 m** |
-| 越出本车道的帧 | 3.3% | **0.2%** |
-| ADMM 跑满迭代 | 487 / 631 帧 | **17 / 990 帧** |
-| MCTO 单帧耗时 | 5.65 ms（max 10.72） | **2.94 ms（max 6.94）** |
-| 最深穿透 | — | 0.209 m |
+| 原始几何 | 障碍物多边形 + 自车轮廓 | 道路左右宽度 + 自车四角 |
+| 关键变换 | Minkowski 和，把车身碰撞变成参考点禁入区 | 四角各算可移动区间，再取交集 |
+| 最终形式 | 一条选定方向的安全半平面 | 左右两条安全半平面 |
+| 非凸部分 | 左绕、右绕、跟后面必须先选一个 | 固定局部参考法向后是凸区间 |
+| 可放松内容 | 舒适余量可退到车身 + 硬间距 | 车道偏好可让，地图物理路沿不让 |
+| 最终硬验收 | 真实车身穿透不得超过 0.02 m | 地图物理道路越界不得超过 0.2 m |
 
-跑满迭代率从 77% 降到 1.7%，是因为旧判据要求自车 6 s 内横穿两条车道，$z$ 提出的目标 $x$ 追不上，残差降不下去（同 §2.4 的可达性问题）。
+一句话收尾：
 
-压线避让（障碍物占 $l\in[-2.4,-0.4]$，本车道左半幅只剩 1.475 m 通道）：
-
-| 量 | 值 |
-|---|---|
-| 绕行方向 | 左绕（`need_l_left`=1.075 ≤ $\max_l$=1.875） |
-| 自车参考点横向峰值 | **1.177 m**（车道线 1.875，未越线）；平滑升起、平滑回落，无振荡 |
-| 车身左缘 | 2.452 m → 压线、探进邻道 0.58 m |
-| 与障碍物实际净距 | 0.30 m |
-| MCTO 单帧耗时 | 2.85 ms（max 5.45） |
-
-注：该场景残留 12/57 次误判"两侧夹死"，来自 `GetRoadWidth` 偶发返回 4.15 m 总路宽（$\max_l$ 塌到 0.6）。这是参考线宽度查表的既有问题，与本节判据无关——车道上限侧实测从未小于 1.5 m。
-
-`two_static` 对拍无回归：耗时 2.05 → 2.10 ms、跑满迭代同为 107、穿透告警同为 249、最深穿透 0.675 → 0.657 m；差异只有旧判据的 21 次误判"两侧夹死"被消除。
+> **障碍物算法先把“两个形状会不会撞”变成“一个点不能进这个多边形”，再选择多边形的一侧造墙；道路算法让车身四个角分别报告可移动范围，取交集后造左右两堵墙；最后 POCS 把轨迹点推入所有墙的共同安全区。**

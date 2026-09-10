@@ -24,8 +24,8 @@ class ConstraintProjection {
   void Init(const std::shared_ptr<PlanningInternal>& internal,
             const MultiCandiTrajOptimizerConfig& config);
 
-  // 本候选的 EUDM 决策，CollectObstacles 之前调用。命中的障碍物改用 EUDM 推演的
-  // 轨迹并放行后方目标；allow_cross_lane 为 false 时参考点不得越出车道线。
+  // 本候选的 EUDM 决策，CollectObstacles 之前调用。allow_cross_lane 为 false
+  // 时参考点不得越出车道线。
   void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
     selector_.SetEudmScenario(scenario);
     has_eudm_decision_ = scenario != nullptr;
@@ -38,8 +38,8 @@ class ConstraintProjection {
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::vector<State>& X_ref);
 
-  // 建本候选的空间约束：每步的碰撞多边形，以及由它们和路沿导出的安全半平面。
-  // 半平面 ADMM 内不变——迭代中改绕行侧别或线性化点会产生极限环。
+  // 建本候选的空间约束：碰撞多边形，以及由它们和路沿导出的半平面。半平面
+  // ADMM 内不变——迭代中改绕行侧别或线性化点会产生极限环。
   void BuildStepConstraints(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -54,18 +54,56 @@ class ConstraintProjection {
                     const std::vector<State>& X_ref,
                     AdmmData* const admm_data);
 
-  // X 相对碰撞多边形的最大穿透深度（米）
-  // 逐步剪枝是按 X_ref 判的，这里查的却是优化解 X_：对被剪掉的步补一次 O(1) 圆
-  // 判据，够得着就把那一步的多边形补建出来，保证碰撞闸门不会因为剪枝而漏。
+  // X 对按 X_ref 航向缓存的碰撞多边形的最大穿透（米），ADMM 迭代诊断用。剪枝
+  // 按 X_ref 判、这里查的是 X_，够得着的步会补建多边形，免得闸门被剪枝漏掉。
   double MaxPenetration(const std::vector<State>& X, bool geo = false);
 
-  static constexpr double kMaxBodyOverlap = 0.02;
+  // 出口验收：按输出航向和速度重建自车轮廓后的穿透量。full 含安全余量，body
+  // 只算物理车身；body 压过硬间距即 rejected。数据不合法时两者置 inf 并拒。
+  struct PenetrationCheck {
+    double full = 0.0;
+    double body = 0.0;
+    bool rejected = false;
+  };
+  PenetrationCheck CheckOutputPenetration(const std::vector<State>& X) const;
 
-  // 上一次 z-update 中半平面交集为空的步数（左右两侧同时受限等真正的无解）。
+  // 出口验收：输出位置对两层横向边界的越界量（米）。lane 含车道钳位，只是偏
+  // 好，越界只报不拒。road 是路沿；判拒看的是 excess——输出比种子多越出去的
+  // 量，因为种子越界到硬间距以内是允许的，输出不能连这点都不给。
+  struct RoadCheck {
+    double road = 0.0;
+    double excess = 0.0;
+    double lane = 0.0;
+    // 车身按输出航向摆放还会多伸出多少。约束按种子航向线性化，只报不判。
+    double heading_extra = 0.0;
+    bool rejected = false;
+    bool lane_exceeded = false;
+    // 越界最深那一步的现场，用来分辨"走廊太窄"和"走廊放错位置"。
+    int worst_step = -1;
+    double worst_width = 0.0;  // 路沿区间宽度
+    double worst_seed = 0.0;   // 建约束用的种子在这一步的越界量
+    double worst_psi = 0.0;    // 输出航向与道路的夹角，rad
+  };
+  // 没有有效边界时三个量都置 inf 并拒。
+  RoadCheck CheckRoadViolation(const std::vector<State>& X) const;
+
+  // 上一次 z-update 中半平面交集为空的步数。
   int infeasible_steps() const { return infeasible_steps_; }
+  // 本次建约束里路窄到放不下车身、被折成一条线的步数。
+  int road_too_narrow_steps() const { return road_too_narrow_steps_; }
+  // 种子出界、边界从第几步起被停用；没停用返回 -1。
+  int lane_dropped_step() const { return lane_dropped_step_; }
+  int road_dropped_step() const { return road_dropped_step_; }
+  // 取不到可信边界（如掉头时参考线与车道近乎正交）而没建约束的步数。
+  int bound_missing_steps() const { return bound_missing_steps_; }
   double worst_infeasibility() const { return worst_infeasibility_; }
 
  private:
+  friend class ConstraintProjectionTest;
+
+  // 起点左右越界量的剩余恢复余量，顺序为下界 / 上界。
+  Position RoadRecovery(int step) const;
+
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
 
@@ -112,23 +150,38 @@ class ConstraintProjection {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
+  // 参考轨迹陷进 polys 最深的那一步，没有则 -1。累计侵入不足 min_steps 也返回
+  // -1：短暂的擦碰横向躲不掉。i=0 是固定初始状态，不参与判定。
+  int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
+                        const std::vector<State>& X_ref, const int min_steps,
+                        double* const worst_penetration,
+                        const std::vector<char>* const skip = nullptr) const;
+
   // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
       Frame* const frame, const pnc::Vec2d& xy_point) const;
 
-  // 横向可行区间：road 车身不出路，motion 再收进车道线，可让位给障碍物。
+  // 横向可行区间，都是本参考线上的绝对 l。road 是路沿，motion 再收进车道线。
   struct LateralBounds {
     double road_min = 0.0;
     double road_max = 0.0;
     double motion_min = 0.0;
     double motion_max = 0.0;
+    // 查询点的 l 及其投影脚点、左法向，省掉调用方再投影一次。
+    double ref_l = 0.0;
+    Position proj_point = Position::Zero();
+    Position proj_normal = Position::Zero();
+    // 路宽是不是来自地图车道。编队虚拟线的路宽是拍出来的，不算硬安全边界。
+    bool road_from_map = false;
   };
 
-  // 一次解析出两组边界。step 用来把自车当前的压线量按时间收回。
+  // 以 xy_point 为后轴中心、ego_heading 为航向解出两组边界。地图路沿由四个车
+  // 身角点各自 s 处的路宽共同收缩，虚拟线只扣硬间距；step 用于车道线恢复。
   bool ComputeLateralBounds(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const pnc::Vec2d& xy_point, int step, LateralBounds* const bounds) const;
+      const pnc::Vec2d& xy_point, double ego_heading, int step,
+      LateralBounds* const bounds) const;
 
  private:
   MultiCandiTrajOptimizerConfig config_;
@@ -143,14 +196,41 @@ class ConstraintProjection {
   bool eudm_allow_cross_lane_ = true;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
+  Position initial_road_violation_ = Position::Zero();
+  int road_too_narrow_steps_ = 0;
+  int bound_missing_steps_ = 0;
+  int lane_dropped_step_ = -1;
+  int road_dropped_step_ = -1;
 
-  // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的惰性补建共用。
+  // 每步的横向边界，出口验收核对它。lo/hi 是实际写进 step_half_planes_ 的那
+  // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。
+  struct StepRoadBound {
+    Position n = Position::Zero();  // 参考线左法向
+    double lo = 0.0;                // n·x 的下界
+    double hi = 0.0;                // n·x 的上界
+    double road_lo = 0.0;
+    double road_hi = 0.0;
+    // 这一步到底建没建横向边界。种子已经出界的步会整个停用。
+    bool has_bound = false;
+    // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
+    bool road_hard = false;
+    // 建约束时种子在这一步的法向投影，排查越界时用来对比输出。
+    double seed_proj = 0.0;
+    // 建约束时车身相对道路的左右伸出，用来估算输出航向下会多出多少。
+    double reach_left = 0.0;
+    double reach_right = 0.0;
+    double theta_road = 0.0;
+    bool valid = false;
+  };
+  std::vector<StepRoadBound> step_road_;
+
+  // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的补建共用。
   void BuildPolyAt(ConstraintObstacle* const obs, int i,
                    const EgoFootprints& fp, std::vector<PolyPoint>* const body);
 
   std::vector<ConstraintObstacle> obstacles_;
 
-  // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供惰性补建复用。
+  // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供补建复用。
   EgoFootprints ego_footprints_;
   EgoFootprints occ_footprints_;
   double ego_reach_ = 0.0;

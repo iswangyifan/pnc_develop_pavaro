@@ -228,6 +228,20 @@ void SimPublisher::PublishEmLanes(double now_sec, const EgoState& ego,
     return;
   }
 
+  // 无图场景：只发帧头和定位。planning 那边参考线为空，只剩领航车虚拟线。
+  // 不发整条消息的话下游会当成"输入丢了"，与真实的无车道线工况不是一回事。
+  if (!config_.publish_em_lanes()) {
+    auto msg = std::make_shared<perception_em_msgs::msg::EmLanes>();
+    FillCommonHeader(now_sec, ++em_lanes_seq_, msg->mutable_common_header());
+    msg->mutable_header()->set_frame_id("vehicle");
+    msg->mutable_localize_state()->set_x(ego.x);
+    msg->mutable_localize_state()->set_y(ego.y);
+    msg->mutable_localize_state()->set_theta(ego.theta);
+    msg->set_error_code(0);
+    em_lanes_pub_->Publish(msg);
+    return;
+  }
+
   int lane_id = lane_source.GetNearestLaneId(ego.x, ego.y, ego.theta,
                                              last_ego_lane_id_);
   if (lane_id < 0) {
@@ -565,7 +579,8 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
     obs->set_width(agent.width);
     obs->set_height(agent.height);
     FillObstacleType(agent.type, obs);
-    if (agent.lane_id > 0) {
+    // 不发车道线时障碍物也不该带车道归属，真实无图工况就是没有。
+    if (config_.publish_em_lanes() && agent.lane_id > 0) {
       obs->add_lane_ids(agent.lane_id);
     }
 
@@ -740,7 +755,7 @@ void SimPublisher::PublishLeadVehicles(double now_sec, const EgoState& ego,
   // planning 取的是 v2v_chassis_acceleration 而不是 v2v 定位里的加速度
   obs->set_v2v_chassis_acceleration(lead->a);
   obs->set_message_source(config_.lead_vehicle().message_source());
-  if (lead->lane_id > 0) {
+  if (config_.publish_em_lanes() && lead->lane_id > 0) {
     obs->add_lane_ids(lead->lane_id);
   }
   const pnc::Box2d box({px, py}, ptheta, lead->length, lead->width);

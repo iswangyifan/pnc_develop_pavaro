@@ -22,7 +22,8 @@ class SafetyChecker {
   void Check(bool* const is_safe);
 
   bool StrictSafetyCheck(const int start_index, const int end_index,
-                         EudmScenario* const scenario);
+                         EudmScenario* const scenario,
+                         const std::string& gap_rear_id = "");
 
   bool CollisionCheckUsingState();
 

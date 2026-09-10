@@ -14,8 +14,15 @@
 namespace deepway {
 namespace planning {
 
-// 自车尾部的纵向硬间距。只用于"车尾是否已越过对方车头"，不含跟车距离。
 constexpr double kRearClearBuffer = 0.5;  // m
+
+// 后轴到车尾。挂车按车速渐进计入：低速当没挂车，高速按真实长度，
+// 中间线性。低速紧弯铰接角能到 30 度，挂车实际往弯内切，而这个盒子只会跟着牵引
+// 车航向往弯外扫，方向是反的，不如不算。
+double RearReach(const pnc::TruckConfig& truck, double ego_speed);
+
+// 挂车按真实长度算的后轴到车尾，与车速无关。用于剪枝半径这类宁大勿小的地方。
+double MaxRearReach(const pnc::TruckConfig& truck);
 
 // 横向安全余量：30km/h 以下取 base，60km/h 以上 base + 0.4，中间线性插值。
 double SpeedDependentLatMargin(const ConstraintConfig& config,
@@ -26,6 +33,7 @@ double SpeedDependentLonMargin(const ConstraintConfig& config,
                                double ego_speed);
 
 // 自车参考点到含余量轮廓最远角点的距离，即碰撞多边形外接圆里的自车分量。
+// 最远角点可能在车头，也可能在挂车尾，取两者大的。
 double EgoCollisionReach(const pnc::TruckConfig& truck, double lon_margin,
                          double lat_margin);
 

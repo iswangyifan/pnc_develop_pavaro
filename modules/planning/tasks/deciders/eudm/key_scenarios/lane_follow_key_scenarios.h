@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "common/filter/mean_filter.h"
 #include "tasks/deciders/eudm/key_scenarios/key_scenarios.h"
 
 namespace deepway {
@@ -43,8 +44,10 @@ class LaneFollowKeyScenarios : public KeyScenarios {
       const Direction& direction);
 
   bool IsOnAttentionLanes(
+      const Obstacle* obstacle,
       const std::vector<ProjectInfo>& project_infos,
-      const std::unordered_set<std::string>& attention_lane_ids);
+      const std::unordered_set<std::string>& attention_lane_ids,
+      Frame* const frame);
 
   bool IsObstacleOnLane(
     const std::string& lane_id,
@@ -89,6 +92,12 @@ class LaneFollowKeyScenarios : public KeyScenarios {
 
   double CalMaxCentricAccelerationLimit(const double min_radius);
 
+  // Estimate the current longitudinal acceleration of a key obstacle by
+  // velocity difference over consecutive frames, smoothed with a mean filter
+  // (ported from SpeedDecider::GetTargetObstacleAcc).  Only called for
+  // obstacles that are in filtered_obstcles_.
+  double EstimateKeyObstacleAcc(const Obstacle* obstacle);
+
   bool IsAttentionONRightLane(Frame* const frame,
         const Obstacle* const obstacle);
 
@@ -108,7 +117,21 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   std::unordered_set<std::string> filtered_lane_ids_;
   std::unordered_map<std::string, const Obstacle*> filtered_obstcles_;
   std::unordered_map<std::string, double> desired_speed_;
-  std::unique_ptr<Obstacle> virtual_leader_obstacle_;
+
+  // Per-obstacle acceleration estimator state (velocity-diff + mean filter),
+  // keyed by obstacle id.  Only maintained for obstacles in filtered_obstcles_.
+  struct ObstacleAccEstimator {
+    std::string pre_obs_id_ = "";
+    double pre_obs_v_ = 0.0;
+    pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(5);
+  };
+  std::unordered_map<std::string, ObstacleAccEstimator>
+      obstacle_acc_estimators_;
+  // Pre-computed estimated acceleration per filtered obstacle, refreshed once
+  // per frame at the end of FilterObstacles.  ConstructKeyObstacle only reads
+  // it, so the estimator state is not corrupted by multiple constructions of
+  // the same obstacle (one per scenario).
+  std::unordered_map<std::string, double> estimated_obstacle_acc_;
 };
 
 } // namespace planning

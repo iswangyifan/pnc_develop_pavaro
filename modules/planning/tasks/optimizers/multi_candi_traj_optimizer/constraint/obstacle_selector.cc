@@ -30,6 +30,7 @@ bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
 // 车辆尺寸下限，抵消感知偏小带来的预测不确定性。
 constexpr double kMinVehicleLength = 4.5;  // m
 constexpr double kMinVehicleWidth = 1.8;   // m
+constexpr double kOccStaticSpeed = 0.5;  // m/s
 
 std::vector<pnc::Vec2d> ToVec2d(const std::vector<PolyPoint>& pts) {
   std::vector<pnc::Vec2d> out;
@@ -127,7 +128,8 @@ bool ObstacleSelector::Select(
     State occ_pose;
     bool use_occ_polygon = false;
     if (obs_ptr->is_occ()) {
-      if (obs_ptr->is_lead_vehicle() || !obs_ptr->is_static()) {
+      if (obs_ptr->is_lead_vehicle() ||
+          std::fabs(obs_ptr->speed()) >= kOccStaticSpeed) {
         continue;
       }
 
@@ -164,6 +166,12 @@ bool ObstacleSelector::Select(
     if (is_behind_ego && eudm_traj == nullptr) {
       ADEBUG << "obstacle[" << obs_ptr->id()
              << "] is behind ego without eudm prediction, skip";
+      continue;
+    }
+
+    if (sl_boundary.end_s() < ego_start_s - 20.0) {
+      ADEBUG << "obstacle[" << obs_ptr->id()
+             << "] is far behind ego, skip";
       continue;
     }
     // 领航车的纵向间距由编队 CACC 维持，不进碰撞投影
@@ -219,6 +227,7 @@ bool ObstacleSelector::Select(
 
     ConstraintObstacle obs;
     obs.obstacle_ptr = obs_ptr;
+    FillLeadFlags(frame, obs_ptr->id(), &obs.is_lead);
 
     if (use_occ_polygon) {
       obs.body_local = std::move(occ_local);
@@ -303,6 +312,36 @@ bool ObstacleSelector::Select(
   }
 
   return true;
+}
+
+void ObstacleSelector::FillLeadFlags(Frame* const frame,
+                                     const std::string& id,
+                                     std::vector<char>* const out) const {
+  out->assign(horizon_ + 1, 0);
+  const auto* const eudm_data = frame == nullptr ? nullptr : frame->eudm_data();
+  if (eudm_data == nullptr) {
+    return;
+  }
+  // 取并集而不只看本候选：是不是前车由路况决定，不该随候选的纵向激进度翻转
+  // （实测同一帧三个候选给出 60/0/48）。备份轨迹不算，急刹时横向约束要留着。
+  for (int f = 0; f < eudm_data->opt_future_size(); ++f) {
+    for (const auto& scenario : eudm_data->opt_future(f).realized_scenarios()) {
+      double t0 = 0.0;
+      if (!EudmTimeOrigin(&scenario, &t0)) {
+        continue;
+      }
+      const EudmTrajectory* const traj =
+          FindEudmTrajectory(&scenario, id, t0 + horizon_ * dt_);
+      if (traj == nullptr) {
+        continue;
+      }
+      for (int i = 0; i <= horizon_; ++i) {
+        if ((*out)[i] == 0 && SampleEudmIsLead(*traj, t0 + i * dt_)) {
+          (*out)[i] = 1;
+        }
+      }
+    }
+  }
 }
 
 const EudmTrajectory* ObstacleSelector::FindEudmPrediction(
