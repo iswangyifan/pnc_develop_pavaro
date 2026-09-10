@@ -670,7 +670,7 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
       SortObstaclesOnEachLane();
     }
   }
-  ADEBUG << "StrictSafetyCheck start";
+  ADEBUG << "StrictSafetyCheck start" << "gap_rear_id = " << gap_rear_id;
   int end_index = scenario->ego_trajectory_size() - 1;
   if (!safety_checker_ptr_->StrictSafetyCheck(start_index, end_index,
                                               scenario,
@@ -857,6 +857,44 @@ void ForwardSimulation::ApplyGapBasedPlanning(
   if (is_lane_change) {
     double v_rel = s_dot_r - ego_v;
     v_rel = std::max(v_rel, -5.0);
+    // Get rear obstacle's first trajectory point speed from key_obstacles
+    double rear_init_v = 0.0;
+    double rear_init_end_s = 0.0;
+    for (int ki = 0; ki < scenario->key_obstacles_size(); ++ki) {
+      const auto& key_obs = scenario->key_obstacles(ki);
+      if (key_obs.id() == gap_rear_id && key_obs.trajectory_size() > 0) {
+        rear_init_v = key_obs.trajectory(0).v();
+        // Build obstacle box from its first trajectory point xy and project
+        // onto the target reference line to get its end_s.
+        const auto& traj_pt = key_obs.trajectory(0).path_point();
+        pnc::Box2d obst_box(traj_pt.x(), traj_pt.y(), traj_pt.theta(),
+                            key_obs.obstacle().length(),
+                            key_obs.obstacle().width());
+        SLBoundary obst_sl_on_target;
+        if (target_lane_ref_line->reference_line().GetSLBoundary(
+                obst_box, &obst_sl_on_target)) {
+          rear_init_end_s = obst_sl_on_target.end_s();
+        }
+        break;
+      }
+    }
+    double init_speed_error = rear_init_v - plannig_start_point_.v();
+    double init_pos_error = 0.0;
+    {
+      // Build ego box from plannig_start_point_ xy and project onto the
+      // target reference line to get its start_s.
+      pnc::Box2d ego_box =
+          pnc::TruckStateProvider::is_trailer_jointed()
+              ? pnc::TruckHelper::TractorTrailerBox(
+                    plannig_start_point_.path_point())
+              : pnc::TruckHelper::TractorBox(
+                    plannig_start_point_.path_point());
+      SLBoundary ego_sl_on_target;
+      if (target_lane_ref_line->reference_line().GetSLBoundary(
+              ego_box, &ego_sl_on_target)) {
+        init_pos_error = ego_sl_on_target.start_s() - rear_init_end_s;
+      }
+    }
     double s_tr = 0.0;
     if (s_dot_r <= 0.1) {
       s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min / 2);
@@ -896,10 +934,18 @@ void ForwardSimulation::ApplyGapBasedPlanning(
     constexpr double kEnteredLaneOffset = 0.2;
     const bool ego_entered_target_lane =
         lane_half_width - std::fabs(ego_sl.l()) > kEnteredLaneOffset;
+    AINFO << "[EUDM/ForwardSim] ApplyGap: ego_start_s=" << ego_start_s
+          << " s_r=" << s_r
+          << " s_tr=" << s_tr
+          << " init_pos_error=" << init_pos_error
+          << " s_r + 5 * Tr_safe * init_speed_error=" << s_r + 5 * Tr_safe * init_speed_error
+          << " init_speed_error=" << init_speed_error;
 
     if (!ego_entered_target_lane &&
-        (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf) &&
+        (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf || 
+            (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < -1.0) &&
         rear_obst != nullptr) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start";
       if (rear_obst->sl_boundary.start_l() - eps_l > ego_sl_boundary.end_l() &&
           ego_sl_boundary.end_l() < 0 && ego_start_s > s_r) {
         const double lateral_gap =
@@ -924,11 +970,15 @@ void ForwardSimulation::ApplyGapBasedPlanning(
               (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
         }
       } else if (ego_start_s <= s_r) {
+        AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 2";
+        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+      } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < -1.0) {
+        AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 3";
         *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
       } else {
         *lat_track_offset = 0.0;
       }
-    }
+    } 
     // If lat_track_offset is assigned (non-zero), switch the follow path to
     // the target lane's reference line so that the lateral controller tracks
     // the target lane center instead of the action's original reference line.
