@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <sstream>
+#include <string>
 
 #include "common/logger.h"
 #include "common/safety_codriver/alarm_output.h"
@@ -109,7 +111,7 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
-    AINFO << "multiple vru enabled=N miss=disabled";
+    ADEBUG << "multiple vru enabled=N miss=disabled";
     return true;
   }
 
@@ -188,13 +190,19 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         nearest);
   }
 
-  AINFO << "multiple vru: active=" << classified_alarm::Yn(alarm->active)
-        << " raw_pred=" << raw_pred_n
-        << " processed=" << processed_n << " vru=" << vru_n
-        << " counted=" << counted << "/" << min_count
-        << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
-        << " raw_hit=" << classified_alarm::Yn(raw_hit) << " miss="
-        << MissReason(true, processed_n, vru_n, raw_hit, alarm->active);
+  {
+    std::ostringstream info;
+    info << "multiple vru: active=" << classified_alarm::Yn(alarm->active)
+         << " raw_pred=" << raw_pred_n << " processed=" << processed_n
+         << " vru=" << vru_n << " counted=" << counted << "/" << min_count
+         << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
+         << " raw_hit=" << classified_alarm::Yn(raw_hit);
+    if (!alarm->active) {
+      info << " miss="
+           << MissReason(true, processed_n, vru_n, raw_hit, alarm->active);
+    }
+    classified_alarm::LogClassifiedStatus(alarm->active, info.str());
+  }
   return true;
 }
 

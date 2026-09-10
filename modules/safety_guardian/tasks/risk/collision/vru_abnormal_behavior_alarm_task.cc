@@ -5,6 +5,8 @@
 #include "tasks/risk/collision/vru_abnormal_behavior_alarm_task.h"
 
 #include <cmath>
+#include <sstream>
+#include <string>
 
 #include "common/logger.h"
 #include "common/safety_codriver/alarm_output.h"
@@ -128,7 +130,7 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
   alarm->active = false;
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
-    AINFO << "vru abnormal enabled=N miss=disabled";
+    ADEBUG << "vru abnormal enabled=N miss=disabled";
     return true;
   }
 
@@ -225,13 +227,20 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
         true, hit_obstacle);
   }
 
-  AINFO << "vru abnormal: active="
-        << classified_alarm::Yn(alarm->active) << " raw_pred=" << raw_pred_n
-        << " processed=" << processed_n << " vru=" << vru_n
-        << " hood=" << hood_n << " hit_id=" << hit_id
-        << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
-        << " raw_hit=" << classified_alarm::Yn(raw_hit) << " miss="
-        << MissReason(true, processed_n, vru_n, hood_n, raw_hit, alarm->active);
+  {
+    std::ostringstream info;
+    info << "vru abnormal: active=" << classified_alarm::Yn(alarm->active)
+         << " raw_pred=" << raw_pred_n << " processed=" << processed_n
+         << " vru=" << vru_n << " hood=" << hood_n << " hit_id=" << hit_id
+         << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
+         << " raw_hit=" << classified_alarm::Yn(raw_hit);
+    if (!alarm->active) {
+      info << " miss="
+           << MissReason(true, processed_n, vru_n, hood_n, raw_hit,
+                         alarm->active);
+    }
+    classified_alarm::LogClassifiedStatus(alarm->active, info.str());
+  }
   return true;
 }
 

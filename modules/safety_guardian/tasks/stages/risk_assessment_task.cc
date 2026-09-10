@@ -8,6 +8,7 @@
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
 #include "tasks/risk/planning/planning_risk_task.h"
 #include "tasks/risk/platoon/platoon_safety_task.h"
+#include "tasks/stages/stage_info_log.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -38,6 +39,7 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
         &frame->mutable_safety_codriver_model()->alarms,
         frame->timestamp_sec(),
         injector_->internal()->config().risk.min_alarm_hold_sec);
+    stage_info::LogRiskAssessmentSummary(frame->safety_codriver_model());
   }
   return true;
 }

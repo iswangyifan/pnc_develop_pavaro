@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <memory>
 
+#include "common/config/safety_guardian_config.h"
 #include "common/world/world_model.h"
 #include "tasks/task.h"
 

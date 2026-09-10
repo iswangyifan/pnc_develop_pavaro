@@ -13,13 +13,24 @@ namespace {
 const char* Yn(bool value) { return value ? "Y" : "N"; }
 
 void LogDynamics(const char* name, const DynamicsMonitorCheckResult& held,
-                 bool log_warning = false) {
-  if (log_warning) {
-    AINFO << name << ": active=" << Yn(held.triggered)
-          << " warning=" << Yn(held.warning_active) << " " << held.info;
+                 bool include_warning = false) {
+  const bool noteworthy =
+      held.triggered || (include_warning && held.warning_active);
+  if (include_warning) {
+    if (noteworthy) {
+      AINFO << name << ": active=" << Yn(held.triggered)
+            << " warning=" << Yn(held.warning_active) << " " << held.info;
+    } else {
+      ADEBUG << name << ": active=" << Yn(held.triggered)
+             << " warning=" << Yn(held.warning_active) << " " << held.info;
+    }
     return;
   }
-  AINFO << name << ": active=" << Yn(held.triggered) << " " << held.info;
+  if (noteworthy) {
+    AINFO << name << ": active=" << Yn(held.triggered) << " " << held.info;
+  } else {
+    ADEBUG << name << ": active=" << Yn(held.triggered) << " " << held.info;
+  }
 }
 
 }  // namespace

@@ -28,7 +28,7 @@ struct PredictionObstacleEnrichmentOptions {
   // meaningful closing risk (matches WorldModelObstacle field defaults).
   double no_risk_time_sec = 25.0;
   // Only treat an object as longitudinally relevant for TTC/THW when its
-  // lateral offset magnitude is below this gate (roughly one lane + margin).
+  // Frenet |SL_l| is below this gate (roughly one lane + margin).
   double longitudinal_risk_lat_gate_m = 4.0;
 
   // Temporary fixed confidence written onto every enriched obstacle.
@@ -72,7 +72,7 @@ using ObstacleAccelFilterMap =
 using ObstacleSlWarmStartMap = std::unordered_map<uint32_t, double>;
 
 // Fills geometry, ego-frame kinematics, Frenet (s,l) on the planning path,
-// bumper-aware TTC/THW, and EgoRegionMap overlap flags on |obstacle|.
+// SL-based TTC/THW, and EgoRegionMap overlap flags on |obstacle|.
 // When acceleration is unavailable, estimates world ax/ay from filtered
 // velocity derivatives and writes relative acceleration from that estimate.
 // |prev_sl_s| may be null (no warm start); when non-null it is the last frame
