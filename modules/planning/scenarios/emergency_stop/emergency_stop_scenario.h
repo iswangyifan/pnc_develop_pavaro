@@ -13,8 +13,7 @@ namespace planning {
 class EmergencyStopScenario : public Scenario {
  public:
   EmergencyStopScenario(const pnc::ScenarioConfig& config,
-                     std::shared_ptr<PlanningInternal>& internal)
-      : Scenario(config, internal) {}
+                     std::shared_ptr<PlanningInternal>& internal);
   
   std::unique_ptr<Stage> CreateStage(
       const pnc::StageConfig& stage_config, 
