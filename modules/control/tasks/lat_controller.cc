@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260908.153555;
+    (*nv_ptr_)["lat_controller_version"] = 20260909.183555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -2246,6 +2246,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
 
   // zjc@20260907 Limit error-comp when serpentine‑driving at high-speed
+  // zjc@20260909 Add steer-slope to the serpentine‑driving judgment conditions
   // 判断产生画龙
   serpentine_params_.kappa_thresh = 1e-3;
   serpentine_params_.window_frame_cnt = 300U;
@@ -2254,10 +2255,12 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   serpentine_params_.heading_err_cross_zero_thresh = 3;
   serpentine_params_.steer_req_reverse_thresh = 3;
   serpentine_params_.steer_act_reverse_thresh = 3;
+  serpentine_params_.steer_slope_reverse_thresh = 3;
   serpentine_params_.lat_err_peak_thresh = 0.02;
   serpentine_params_.heading_err_peak_thresh = 0.003;
   serpentine_params_.steer_req_peak_thresh = 4.0;
   serpentine_params_.steer_act_peak_thresh = 3.0;
+  serpentine_params_.steer_slope_peak_thresh = 0.12;
   serpentine_params_.hold_frame_thresh = 50;
   serpentine_detector_.Update(serpentine_params_);
 

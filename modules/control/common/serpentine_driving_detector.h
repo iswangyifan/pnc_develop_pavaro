@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <algorithm>
 #include "common/logger.h"
+#include "common/trend_analyzer.h"
 
 namespace deepway {
 namespace control {
@@ -19,10 +20,12 @@ struct SerpentineDrivingParam {
   int32_t heading_err_cross_zero_thresh = 3;  // 航向误差过零次数阈值
   int32_t steer_req_reverse_thresh = 3;       // 请求方向盘反向次数
   int32_t steer_act_reverse_thresh = 3;       // 实际方向盘反向次数
+  int32_t steer_slope_reverse_thresh = 3;
   double lat_err_peak_thresh = 0.02;          // 横差振荡峰值阈值 m
   double heading_err_peak_thresh = 0.003;     // 航向误差振荡峰值阈值 rad
   double steer_req_peak_thresh = 4.0;         // 请求方向盘振荡峰值阈值 deg
   double steer_act_peak_thresh = 3.0;         // 实际方向盘振荡峰值阈值 deg
+  double steer_slope_peak_thresh = 0.1;
   int hold_frame_thresh = 50;                 // 告警防抖保持帧数
 };
 
@@ -61,16 +64,19 @@ private:
   int32_t heading_err_cross_zero_thresh_ = 3;
   int32_t steer_req_reverse_thresh_ = 3;
   int32_t steer_act_reverse_thresh_ = 3;
+  int32_t steer_slope_reverse_thresh_ = 3;
 
   double lat_err_zero_thresh_ = 0.005;
   double heading_err_zero_thresh_ = 0.0005;
   double steer_req_zero_thresh_ = 0.4;
   double steer_act_zero_thresh_ = 0.3;
+  double steer_slope_zero_thresh_ = 0.01;
 
   double lat_err_peak_thresh_ = 0.02;
   double heading_err_peak_thresh_ = 0.003;
   double steer_req_peak_thresh_ = 4.0;
   double steer_act_peak_thresh_ = 3.0;
+  double steer_slope_peak_thresh_ = 0.1;
 
   int hold_frame_thresh_ = 50;
 
@@ -78,8 +84,11 @@ private:
   std::deque<double> heading_err_buf_;
   std::deque<double> steer_req_buf_;
   std::deque<double> steer_act_buf_;
+  std::deque<double> steer_slope_buf_;
 
   int trigger_hold_cnt_{0};
+  // zjc@20260909 Add steer-slope to the serpentine‑driving judgment conditions
+  TrendAnalyzer steer_trend_analyzer_;
 };
 
 } // namespace control
