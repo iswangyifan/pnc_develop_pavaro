@@ -53,6 +53,8 @@ class TruckModelOptimizer {
     double target_lane_convergence_theta = 0.0;
     double target_lane_convergence_kappa = 0.0;
     double target_lane_convergence_tlc = 0.0;
+    bool lateral_shift_exit_recovery_active = false;
+    bool lateral_shift_exit_recovery_allowed = false;
     bool start_point_stitching_l_used = false;
     bool valid = false;
     bool trailer = false;
@@ -285,6 +287,10 @@ class TruckModelOptimizer {
   double SmoothLConvergenceRateWithTargetGapScale(
       const double base_l_convergence_rate) const;
 
+  bool IsLateralShiftActive() const;
+
+  double GetCurrentLateralShiftTargetL() const;
+
   void ApplyTargetLaneConvergenceReplanScaleFloor();
 
   bool IsRapidTargetLaneConvergenceMode() const;
@@ -403,6 +409,34 @@ class TruckModelOptimizer {
     bool has_last_non_empty_lane_id_ = false;
   };
 
+  class LateralShiftExitLRateRecovery {
+   public:
+    double UpdateAndApply(const double now, const bool lateral_shift_active,
+                          const double lateral_shift_target_l,
+                          const double current_gap,
+                          const bool recovery_allowed,
+                          const double original_l_convergence_rate);
+
+    bool active() const {
+      return recovery_active_;
+    }
+
+    bool allowed() const {
+      return recovery_allowed_;
+    }
+
+   private:
+    bool ShouldStartRecovery(const double last_shift_target_l) const;
+
+    double CalculateRecoveryLRate(const double current_gap) const;
+
+    bool was_lateral_shift_active_ = false;
+    bool recovery_active_ = false;
+    bool recovery_allowed_ = false;
+    double recovery_start_time_ = 0.0;
+    double last_active_lateral_shift_target_l_ = 0.0;
+  };
+
   std::shared_ptr<PlanningInternal> internal_;
   bool is_replan_ = false;
   LaneChangeStatus lane_change_status_;
@@ -428,6 +462,7 @@ class TruckModelOptimizer {
   double shift_delacy_scale_ = 1.0;
   bool is_shift_delacy_ = false;
   double target_gap_scale_ = 1.0;
+  LateralShiftExitLRateRecovery lateral_shift_exit_l_rate_recovery_;
 
   double half_width_ = 1.25;
   double init_speed_ = 0.0;
