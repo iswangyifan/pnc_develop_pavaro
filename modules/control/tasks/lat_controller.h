@@ -24,6 +24,8 @@
 #include <fstream>
 #include <memory>
 #include "common/filter/steering_adaptive_filter.h"
+#include "common/trend_analyzer.h"
+#include "common/serpentine_driving_detector.h"
 
 namespace deepway {
 namespace control {
@@ -284,6 +286,8 @@ class LatController : public Task {
   // zjc@20260803 Add lookahead for heading error compensation
   double lookahead_time_ = 0.2;
   double lookahead_heading_error_before_ = 0.0;
+  // zjc@20260904: Reduce the heading_error_comp_lookahead output at high speeds
+  double prev_steer_heading_error_comp_lookahead_ = 0.0;
   // zjc@20260804 Add lateral error PID compensation
   PIDController lat_err_pid_controller_;
   PidConf lat_err_pid_conf_;
@@ -299,14 +303,15 @@ class LatController : public Task {
   double prev_mpc_steer_out = 0.0;
   bool is_need_to_smooth_transition_ = false;
   int mpc_smooth_transition_cnt_ = 0;
-  // zjc@20260902 Add: Smooth according to the trend of change
-  bool is_steer_cmd_error_increasing_ = false;
-  bool is_steer_cmd_cartesian_increasing_ = false;
-  double prev_steer_cmd_error_ = 0.0;
-  double prev_steer_cmd_cartesian_ = 0.0;
-  // zjc@20260828 Add correction in extreme situations
-  int correction_extreme_situation_cnt_ = 0;
-
+  // zjc@20260907 Judge the trend based on 10 historical data
+  TrendAnalyzer mpc_error_trend_analyzer_;
+  TrendAnalyzer mpc_cartesian_trend_analyzer_;
+  int mpc_error_trend_ = 0;
+  int mpc_cartesian_trend_ = 0;
+  // zjc@20260907 Limit error-comp when serpentine‑driving at high-speed
+  SerpentineDrivingDetector serpentine_detector_;
+  SerpentineDrivingParam serpentine_params_;
+  double error_comp_factor_ = 1.0;
 
 };
 
