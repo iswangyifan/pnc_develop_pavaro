@@ -90,4 +90,5 @@ message ADCTrajectory {
   optional bool vehicle_weight_learn_request = 33;
 
   optional pnc.GearPosition gear_request = 34;
+
 }

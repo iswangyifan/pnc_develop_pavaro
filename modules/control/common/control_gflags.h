@@ -22,6 +22,9 @@ DECLARE_uint32(ctrl_counter_threshold_before_using_ebs);
 DECLARE_uint32(ctrl_counter_threshold_for_keeping_negative_torque);
 DECLARE_bool(ctrl_enable_bosch_simple_ebs_switch);   // USE BOSCH EBS SWITCH
 DECLARE_bool(ctrl_enable_aeb_test);   // USE AEB TEST
+DECLARE_bool(ctrl_enable_point_stop_logic);
+DECLARE_bool(ctrl_enable_dec_closed_loop);          // 减速度闭环控制开关
+DECLARE_double(ctrl_dec_closed_loop_actuator_delay); // 执行器延时，单位秒
 
 DECLARE_double(ctrl_dec_scale_zeroth_for_empty);   // -0.18 ~ 0
 DECLARE_double(ctrl_dec_scale_first_for_empty);    // -0.3 ~ 0.18

@@ -485,6 +485,7 @@ void Planning::FillPlanningPb(const bool replan,
   ptr_trajectory_pb->mutable_scenario_status()->CopyFrom(
       internal_->planning_status().scenario_status());
   ptr_trajectory_pb->set_direction(pnc::Direction::FORWARD);
+  ptr_trajectory_pb->set_min_stop_distance(-1.0);
   if (!frame_->ego_lane_id().empty()) {
     ptr_trajectory_pb->set_lane_id(std::stoi(frame_->ego_lane_id()));
   }
@@ -499,6 +500,8 @@ void Planning::FillPlanningPb(const bool replan,
         best_reference_line_info->trajectory_type());
     ptr_trajectory_pb->mutable_latency_stats()->MergeFrom(
         best_reference_line_info->latency_stats());
+    ptr_trajectory_pb->set_min_stop_distance(
+        best_reference_line_info->min_stop_distance());
   }
 
   ptr_trajectory_pb->mutable_object_decision()->Clear();
