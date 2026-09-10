@@ -1902,16 +1902,50 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
   double stop_v_obs = 0.0;
   double stop_a_obs = 0.0;
   if (has_stop_obstacle_ && stop_obstacle_) {
-    SLBoundary stop_obstacle_sl_boundary;
     stop_s_obs = 300.0;
-    if (reference_line_info_->reference_line().GetSLBoundary(
-            stop_obstacle_->bounding_box(), &stop_obstacle_sl_boundary)) {
-      stop_s_obs = stop_obstacle_sl_boundary.start_s();
+    const STBoundary* stop_st_boundary = nullptr;
+    for (const auto* boundary : st_graph_data.st_boundaries()) {
+      if (boundary != nullptr &&
+          boundary->id() == stop_obstacle_->id()) {
+        stop_st_boundary = boundary;
+        break;
+      }
+    }
+    if (stop_st_boundary != nullptr && !stop_st_boundary->IsEmpty()) {
+      stop_s_obs = stop_st_boundary->bottom_left_point().s();
     }
     stop_v_obs = stop_obstacle_->speed();
     stop_a_obs = stop_obstacle_->acceleration();
     ADEBUG << "stop-s_obs, v_obs, a_obs: " << stop_s_obs << ", " << stop_v_obs
            << ", " << stop_a_obs;
+  }
+
+  // min stop distance
+  {
+    pnc::PathPoint ego_pos_actual;
+    ego_pos_actual.set_x(truck_state.tractor_state().x());
+    ego_pos_actual.set_y(truck_state.tractor_state().y());
+    ego_pos_actual.set_theta(truck_state.tractor_state().heading());
+    pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos_actual);
+    SLBoundary ego_tractor_sl_boundary_new;
+    double ego_end_s_actual =
+        reference_line_info_->tractor_sl_boundary().end_s();
+    if (reference_line_info_->reference_line().GetSLBoundary(
+            ego_tractor_box, &ego_tractor_sl_boundary_new)) {
+      ego_end_s_actual = ego_tractor_sl_boundary_new.end_s();
+    }
+
+    if (has_stop_obstacle_ && stop_obstacle_) {
+      SLBoundary stop_obstacle_sl_boundary;
+      double stop_s_obs_actural = 300.0;
+      if (reference_line_info_->reference_line().GetSLBoundary(
+              stop_obstacle_->bounding_box(), &stop_obstacle_sl_boundary)) {
+        stop_s_obs_actural = stop_obstacle_sl_boundary.start_s() - ego_end_s_actual;
+      }
+      stop_s_obs_actural = std::max(stop_s_obs_actural, 0.0);
+      reference_line_info_->set_min_stop_distance(stop_s_obs_actural);
+      ADEBUG << "[min stop distance]stop-s_obs: " << stop_s_obs_actural;
+    }
   }
 
   bool is_oncoming_vehicle = false;

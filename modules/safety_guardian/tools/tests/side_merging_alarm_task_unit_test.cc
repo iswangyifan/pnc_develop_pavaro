@@ -9,6 +9,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/scene/scene_context.h"
 #include "tasks/risk/collision/side_merging_alarm_task.h"
 
 namespace deepway {
@@ -52,6 +53,14 @@ SafetyGuardianConfig MakeConfig() {
   alarm->min_speed_mps = 1.0;
   alarm->same_direction_heading_deg = 60.0;
   alarm->consecutive_frames = 3;
+  alarm->weak_closing_mps = 0.15;
+  alarm->warning_ttc_lat_sec = 3.0;
+  alarm->warning_gap_m = 0.70;
+  alarm->imminent_gap_m = 0.30;
+  alarm->critical_gap_m = 0.10;
+  alarm->imminent_ttc_coll_sec = 1.5;
+  alarm->critical_ttc_coll_sec = 0.8;
+  config.ego_region_map.ego_half_width_m = 1.3;
   return config;
 }
 
@@ -61,9 +70,21 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
+  // Default: lane-merge context so kinematics tests exercise the alarm path.
+  auto* scene = &frame.mutable_world_model()->scene_context;
+  scene->valid = true;
+  scene->ramp.state = SceneState::ON;
   return frame;
 }
 
+void ClearLaneMergeContext(Frame* frame) {
+  auto* scene = &frame->mutable_world_model()->scene_context;
+  scene->valid = false;
+  scene->ramp.state = SceneState::UNKNOWN;
+  frame->mutable_primary_driver_model()->planning.scenario_type = 0;
+}
+
+// Cut-in corridor vehicle with kinematics + warning_gap (~0.45 m).
 WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
   WorldModelObstacle obstacle;
   obstacle.id = id;
@@ -71,11 +92,14 @@ WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
   obstacle.heading = 0.0;
   obstacle.vx = 10.0;
   obstacle.vy = 0.0;
+  obstacle.width = 0.5;
   obstacle.vel_y_rel = left ? -0.5 : 0.5;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = left ? 2.0 : -2.0;
   if (left) {
-    obstacle.region.ego_left_area = true;
+    obstacle.region.left_front_cut_in_area = true;
   } else {
-    obstacle.region.ego_right_area = true;
+    obstacle.region.right_front_cut_in_area = true;
   }
   return obstacle;
 }
@@ -117,8 +141,11 @@ void TestLeftMergingLatchesAfterThreeFrames() {
   const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
   ExpectTrue(evidence != nullptr && evidence->forbid_left &&
                  !evidence->forbid_right && evidence->allow_brake &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "left merge forbids left escape and keeps brake as fallback");
+                 evidence->severity == RiskSeverity::WARNING,
+             "cut_in+kin+warning_gap is WARNING with left forbid");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "left merge must light left_warn only");
 }
 
 void TestRightMergingLatches() {
@@ -128,6 +155,9 @@ void TestRightMergingLatches() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "right merge execute");
   ExpectTrue(AlarmActive(frame), "right merge should latch");
+  ExpectTrue(frame.safety_codriver_model().alarms.right_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active,
+             "right merge must light right_warn only");
 }
 
 void TestNoClosingIgnored() {
@@ -175,19 +205,69 @@ void TestParkedIgnored() {
   ExpectTrue(!AlarmActive(frame), "parked adjacent vehicle should not alarm");
 }
 
-void TestLeftCollisionWithoutSideArea() {
+void TestLeftCollisionWithoutCutInArea() {
   SideMergingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeMergingVehicle(56, true);
+  obstacle.region.left_front_cut_in_area = false;
   obstacle.region.ego_left_area = false;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
-  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
   obstacle.collision_info.ttc_sec = 0.7;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "left collision merge execute");
-  ExpectTrue(AlarmActive(frame), "LEFT body collision should count as side area");
+  ExpectTrue(!AlarmActive(frame),
+             "FRONT_LEFT collision without cut-in/side area must not side-merge");
+  ExpectTrue(!frame.safety_codriver_model().alarms.left_warn.active,
+             "collision alone must not light left_warn");
+}
+
+void TestCutInKinPlusCollisionIsCritical() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(58, true);
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
+  obstacle.collision_info.ttc_sec = 0.7;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut_in+kin+coll execute");
+  ExpectTrue(AlarmActive(frame), "cut_in+kin+FRONT_LEFT coll should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "ttc_coll=0.7 with FRONT_LEFT contact is CRITICAL");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
+             "cut_in+kin+coll lights left_warn");
+}
+
+void TestEgoLeftAreaLatches() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(59, true);
+  obstacle.region.left_front_cut_in_area = false;
+  obstacle.region.ego_left_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ego_left merge execute");
+  ExpectTrue(AlarmActive(frame), "ego_left_area + closing should latch");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "ego_left merge must light left_warn only");
+}
+
+void TestNoLaneMergeContextIgnored() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  ClearLaneMergeContext(&frame);
+  AddProcessed(&frame, MakeMergingVehicle(60, true));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "no merge-context execute");
+  ExpectTrue(!AlarmActive(frame),
+             "side merging must not alarm without lane-merge context");
 }
 
 }  // namespace
@@ -201,7 +281,10 @@ int main() {
   deepway::safety_guardian::TestNonVehicleIgnored();
   deepway::safety_guardian::TestBicycleIgnored();
   deepway::safety_guardian::TestParkedIgnored();
-  deepway::safety_guardian::TestLeftCollisionWithoutSideArea();
+  deepway::safety_guardian::TestLeftCollisionWithoutCutInArea();
+  deepway::safety_guardian::TestCutInKinPlusCollisionIsCritical();
+  deepway::safety_guardian::TestEgoLeftAreaLatches();
+  deepway::safety_guardian::TestNoLaneMergeContextIgnored();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

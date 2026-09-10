@@ -69,8 +69,17 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.vru_abnormal_behavior.consecutive_frames = 3;
   config.classified_risk.potential_cut_in.enabled = true;
   config.classified_risk.potential_cut_in.min_lat_closing_mps = 0.3;
+  config.classified_risk.potential_cut_in.min_speed_mps = 1.0;
   config.classified_risk.potential_cut_in.same_direction_heading_deg = 60.0;
   config.classified_risk.potential_cut_in.consecutive_frames = 3;
+  config.classified_risk.potential_cut_in.weak_closing_mps = 0.15;
+  config.classified_risk.potential_cut_in.warning_ttc_lat_sec = 3.0;
+  config.classified_risk.potential_cut_in.warning_gap_m = 0.70;
+  config.classified_risk.potential_cut_in.imminent_gap_m = 0.30;
+  config.classified_risk.potential_cut_in.critical_gap_m = 0.10;
+  config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 1.5;
+  config.classified_risk.potential_cut_in.critical_ttc_coll_sec = 0.8;
+  config.ego_region_map.ego_half_width_m = 1.3;
   config.classified_risk.wrong_way_vehicle.enabled = true;
   config.classified_risk.wrong_way_vehicle.min_heading_diff_deg = 150.0;
   config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;
@@ -118,7 +127,14 @@ WorldModelObstacle MakeVru(uint32_t id) {
   obstacle.id = id;
   obstacle.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
   obstacle.heading = 0.0;
+  obstacle.width = 0.6;
+  obstacle.length = 0.6;
   return obstacle;
+}
+
+// High-risk left occupancy → WARNING presence trigger.
+void PlaceLeftHighRisk(WorldModelObstacle* obstacle) {
+  obstacle->region.ego_left_high_risk_area = true;
 }
 
 WorldModelObstacle MakeVehicle(uint32_t id) {
@@ -134,7 +150,7 @@ void TestSideVruLatches() {
   SideVruAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(61);
-  obstacle.region.ego_left_area = true;
+  PlaceLeftHighRisk(&obstacle);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "side vru execute 2");
@@ -149,15 +165,18 @@ void TestSideVruLatches() {
   ExpectTrue(evidence != nullptr, "side vru should write classified evidence");
   ExpectTrue(evidence != nullptr && evidence->forbid_left &&
                  !evidence->forbid_right && evidence->allow_brake &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "left side vru forbids left escape and keeps brake as fallback");
+                 evidence->severity == RiskSeverity::WARNING,
+             "high-risk presence is WARNING with left forbid");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "left high-risk vru must light left_warn only");
 }
 
 void TestSideVruIgnoresVehicle() {
   SideVruAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(62);
-  obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru vehicle execute");
@@ -172,7 +191,7 @@ void TestSideVruIgnoresFreightLabeledAsPedestrian() {
   obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_FREIGHT_HAULER;
   obstacle.length = 6.73;
   obstacle.width = 2.63;
-  obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru freight execute");
@@ -185,10 +204,8 @@ void TestSideVruDoesNotFilterDebugObstacle() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(64);
   obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_PEDESTRIAN;
-  obstacle.length = 0.6;
-  obstacle.width = 0.6;
   obstacle.is_debug_obstacle = 2;
-  obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru debug2 execute");
@@ -362,7 +379,10 @@ void TestPotentialCutInLatches() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(101);
   obstacle.region.left_front_cut_in_area = true;
+  obstacle.width = 0.5;
   obstacle.vel_y_rel = -0.5;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "cut-in execute 2");
@@ -379,7 +399,8 @@ void TestPotentialCutInLatches() {
       FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr, "cut-in should write classified evidence");
   ExpectTrue(evidence != nullptr && evidence->forbid_left &&
-                 !evidence->forbid_right && evidence->allow_brake,
+                 !evidence->forbid_right && evidence->allow_brake &&
+                 evidence->severity == RiskSeverity::WARNING,
              "left cut-in forbids left escape");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
@@ -477,24 +498,84 @@ void TestSideVruUsesLeftCollision() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru collision execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
+             "LEFT collision without high-risk area must not side-vru-alarm");
+  ExpectTrue(!frame.safety_codriver_model().alarms.left_warn.active,
+             "LEFT collision alone must not light left_warn");
+}
+
+void TestSideVruHighRiskWithCollisionLightsLeft() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(120);
+  PlaceLeftHighRisk(&obstacle);
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 0.8);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru hr+coll execute");
   ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
-             "LEFT body collision should trigger side vru");
+             "high-risk + LEFT collision should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_VRU);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "ttc_coll=0.8 with side contact is CRITICAL");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "high-risk left vru must light left_warn only");
+}
+
+void TestSideVruRearLeftCollisionWithHighRisk() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(122);
+  PlaceLeftHighRisk(&obstacle);
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR_LEFT, 1.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru rear-left execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
+             "REAR_LEFT body collision with high-risk should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_VRU);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=1.0 side contact is IMMINENT");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
+             "REAR_LEFT with left high-risk lights left_warn");
+}
+
+void TestSideVruIgnoresWideAreaOnly() {
+  SideVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(119);
+  obstacle.region.ego_left_area = true;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side vru wide-only execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
+             "wide side area alone must not trigger side vru");
 }
 
 void TestCutInUsesFrontLeftCollision() {
   PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(116);
+  obstacle.region.left_front_cut_in_area = true;
+  obstacle.width = 0.5;
   obstacle.vel_y_rel = -0.5;
   obstacle.sl_coordinate.SL_s = 12.0;
   obstacle.sl_coordinate.SL_l = 2.0;
-  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.5);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 0.7);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in collision execute");
   ExpectTrue(
       frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
-      "nearby same-direction FRONT_LEFT closer should trigger cut-in");
+      "cut-in area + kin + FRONT_LEFT should trigger cut-in");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "ttc_coll=0.7 with FRONT_LEFT contact is CRITICAL");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
@@ -534,6 +615,120 @@ void TestCutInIgnoresDepartingFrontLeft() {
   ExpectTrue(
       !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "same-direction vehicle moving away should not trigger cut-in");
+}
+
+void TestCutInCollisionWithoutAreaIgnored() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(123);
+  obstacle.width = 0.5;
+  obstacle.vel_y_rel = -0.5;
+  obstacle.sl_coordinate.SL_s = 12.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 0.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in no-area collision execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "FRONT_LEFT collision without cut-in area must not alarm");
+}
+
+void TestRightCutInLightsFrontOnly() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(124);
+  obstacle.region.right_front_cut_in_area = true;
+  obstacle.width = 0.5;
+  obstacle.vel_y_rel = 0.5;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = -2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "right cut-in execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+             "right cut-in should latch");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && evidence->forbid_right &&
+                 !evidence->forbid_left,
+             "right cut-in forbids right escape");
+  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "right cut-in only lights front_warn");
+}
+
+void TestCutInFrontDrivingAreaLatches() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(125);
+  obstacle.region.front_driving_area = true;
+  obstacle.width = 0.5;
+  obstacle.vel_y_rel = -0.5;
+  obstacle.sl_coordinate.SL_s = 8.0;
+  obstacle.sl_coordinate.SL_l = 1.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "front-driving cut-in execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+             "front_driving_area + closing should latch");
+  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "front_driving cut-in only lights front_warn");
+}
+
+void TestCutInSuppressedWhenSideMergingActive() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_safety_codriver_model()->alarms.side_merging_warn.active =
+      true;
+  // Left side merging latched: only left cut-in is suppressed.
+  RiskEvidence merging;
+  merging.source = RiskSource::CLASSIFIED;
+  merging.hazard_class = RiskHazardClass::SIDE_MERGING;
+  merging.severity = RiskSeverity::WARNING;
+  merging.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(merging);
+
+  auto left = MakeVehicle(126);
+  left.region.left_front_cut_in_area = true;
+  left.width = 0.5;
+  left.vel_y_rel = -0.5;
+  left.sl_coordinate.SL_s = 5.0;
+  left.sl_coordinate.SL_l = 2.0;
+  AddProcessed(&frame, left);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "same-side suppress execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "left side_merging must suppress left potential cut-in");
+}
+
+void TestCutInOppositeSideNotSuppressedBySideMerging() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_safety_codriver_model()->alarms.side_merging_warn.active =
+      true;
+  RiskEvidence merging;
+  merging.source = RiskSource::CLASSIFIED;
+  merging.hazard_class = RiskHazardClass::SIDE_MERGING;
+  merging.severity = RiskSeverity::WARNING;
+  merging.forbid_left = true;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(merging);
+
+  auto right = MakeVehicle(127);
+  right.region.right_front_cut_in_area = true;
+  right.width = 0.5;
+  right.vel_y_rel = 0.5;
+  right.sl_coordinate.SL_s = 5.0;
+  right.sl_coordinate.SL_l = -2.0;
+  AddProcessed(&frame, right);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "opposite-side cut-in execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+             "left side_merging must not suppress right potential cut-in");
 }
 
 void TestWrongWayUsesFrontCollision() {
@@ -576,9 +771,17 @@ int main() {
   deepway::safety_guardian::TestWrongWaySlowIgnored();
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();
   deepway::safety_guardian::TestSideVruUsesLeftCollision();
+  deepway::safety_guardian::TestSideVruHighRiskWithCollisionLightsLeft();
+  deepway::safety_guardian::TestSideVruRearLeftCollisionWithHighRisk();
+  deepway::safety_guardian::TestSideVruIgnoresWideAreaOnly();
   deepway::safety_guardian::TestCutInUsesFrontLeftCollision();
   deepway::safety_guardian::TestCutInIgnoresCrossingFrontLeft();
   deepway::safety_guardian::TestCutInIgnoresDepartingFrontLeft();
+  deepway::safety_guardian::TestCutInCollisionWithoutAreaIgnored();
+  deepway::safety_guardian::TestRightCutInLightsFrontOnly();
+  deepway::safety_guardian::TestCutInFrontDrivingAreaLatches();
+  deepway::safety_guardian::TestCutInSuppressedWhenSideMergingActive();
+  deepway::safety_guardian::TestCutInOppositeSideNotSuppressedBySideMerging();
   deepway::safety_guardian::TestWrongWayUsesFrontCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

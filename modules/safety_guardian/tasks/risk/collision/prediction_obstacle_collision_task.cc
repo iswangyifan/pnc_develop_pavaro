@@ -942,7 +942,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
   if (!config.collision_enabled) {
-    AINFO << "prediction obstacle collision enabled=N miss=disabled";
+    ADEBUG << "prediction obstacle collision enabled=N miss=disabled";
     return true;
   }
   const auto& trailer_config = guardian_config.trailer_collision;
@@ -963,6 +963,8 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   std::vector<CollisionEventDebug> collision_events;
   const bool use_sample_collision = ego_trajectory.HasTimeTrajectory();
+  const std::size_t ledger_before =
+      frame->safety_codriver_model().risk_ledger.evidences().size();
 
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
@@ -1078,12 +1080,22 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     }
   }
 
+  const std::size_t hit_n =
+      frame->safety_codriver_model().risk_ledger.evidences().size() -
+      ledger_before;
   for (auto& event : collision_events) {
     event.absolute_time_sec = frame->timestamp_sec() + event.time_sec;
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(event));
   }
   debug->total_ms = ElapsedMs(total_start);
+  if (hit_n > 0) {
+    ADEBUG << "prediction collision: hits=" << hit_n
+           << " obs=" << debug->obstacle_count
+           << " static=" << debug->static_obstacle_count
+           << " dynamic=" << debug->dynamic_obstacle_count
+           << " ms=" << debug->total_ms;
+  }
   return true;
 }
 

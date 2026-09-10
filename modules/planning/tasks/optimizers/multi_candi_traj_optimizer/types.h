@@ -81,6 +81,8 @@ struct ConstraintObstacle {
   // body_local 的外接半径，预筛用
   double circumradius = 0.0;
   std::vector<State> prediction;  // 逐步预测位姿，size == horizon + 1
+  // 该步 EUDM 是否把它当自车前车（纵向已被它接管），size 同 prediction。
+  std::vector<char> is_lead;
   // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
   std::vector<ConvexCollisionPoly> collision_polys;
   // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。

@@ -108,6 +108,7 @@ class LonSafety {
   int stable_deceleration_count_ = 0;
   int invalid_acceleration_count_ = 0;
   int previous_aeb_target_id_ = 9999;
+  double aeb_target_start_time_ = 0.0;
   bool filtered_front_vehicle_speed_initialized_ = false;
 
  public:
@@ -128,6 +129,7 @@ class LonSafety {
     stable_deceleration_count_ = 0;
     invalid_acceleration_count_ = 0;
     previous_aeb_target_id_ = 9999;
+    aeb_target_start_time_ = 0.0;
     filtered_front_vehicle_speed_initialized_ = false;
   }
 };

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "common/logger.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_ordering.h"
+#include "tasks/action/lateral_escape/lateral_neighbor_suppress.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -198,6 +200,7 @@ enum class LateralDenyCode {
   NO_NEIGHBOR,
   FREESPACE_NARROW,
   LEDGER_FORBID,
+  NEIGHBOR_OCCUPIED,
 };
 
 const char* LateralDenyCodeName(LateralDenyCode code) {
@@ -224,6 +227,8 @@ const char* LateralDenyCodeName(LateralDenyCode code) {
       return "freespace_narrow";
     case LateralDenyCode::LEDGER_FORBID:
       return "ledger_forbid";
+    case LateralDenyCode::NEIGHBOR_OCCUPIED:
+      return "neighbor_occupied";
   }
   return "unknown";
 }
@@ -335,22 +340,26 @@ LateralDenyCode RawSceneDeny(bool has_time_trajectory,
 
 LateralDenyCode EffectiveSideDeny(bool enabled, bool permission_released,
                                   bool hold_open, LateralDenyCode raw_scene,
-                                  bool ledger_forbid) {
+                                  bool ledger_forbid, bool neighbor_forbid) {
   if (!enabled) {
     return LateralDenyCode::DISABLED;
   }
   if (!permission_released) {
     return LateralDenyCode::PERMISSION;
   }
-  if (hold_open) {
-    return ledger_forbid ? LateralDenyCode::LEDGER_FORBID
-                         : LateralDenyCode::NONE;
-  }
-  if (raw_scene != LateralDenyCode::NONE) {
-    return raw_scene;
+  // Neighbor OD/OCC and ledger forbids close immediately even while scene hold
+  // is latched open (lane flicker must not reopen an occupied adjacent lane).
+  if (neighbor_forbid) {
+    return LateralDenyCode::NEIGHBOR_OCCUPIED;
   }
   if (ledger_forbid) {
     return LateralDenyCode::LEDGER_FORBID;
+  }
+  if (hold_open) {
+    return LateralDenyCode::NONE;
+  }
+  if (raw_scene != LateralDenyCode::NONE) {
+    return raw_scene;
   }
   return LateralDenyCode::NONE;
 }
@@ -516,12 +525,25 @@ bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
              lane_cfg.lateral_close_frames, &left_hold_);
   UpdateHold(right_raw == LateralDenyCode::NONE, lane_cfg.lateral_open_frames,
              lane_cfg.lateral_close_frames, &right_hold_);
+
+  // eAES CheckNeighbor_* on processed OD/OCC (exclude primary escape target).
+  std::string exclude_id = evidence->target_id;
+  if (exclude_id.empty()) {
+    exclude_id = FindPrimaryNeighborExcludeTargetId(
+        frame->safety_codriver_model().risk_ledger);
+  }
+  LateralNeighborSuppressResult neighbor;
+  EvaluateLateralNeighborSuppress(
+      *frame, lane_cfg.neighbor,
+      PositiveOr(config.ego_region_map.ego_half_width_m, 1.3), speed_mps,
+      exclude_id, &neighbor);
+
   const LateralDenyCode left_deny = EffectiveSideDeny(
       lane_cfg.enabled, lateral_permission_released, left_hold_.latched_open,
-      left_raw, constraints.forbid_left);
+      left_raw, constraints.forbid_left, neighbor.forbid_left);
   const LateralDenyCode right_deny = EffectiveSideDeny(
       lane_cfg.enabled, lateral_permission_released, right_hold_.latched_open,
-      right_raw, constraints.forbid_right);
+      right_raw, constraints.forbid_right, neighbor.forbid_right);
 
   search_space->allow_brake =
       brake_permission_released && constraints.allow_brake;
@@ -540,21 +562,28 @@ bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
       right_deny, left_raw, right_raw, constraints, search_space->allow_brake,
       search_space->allow_left, search_space->allow_right,
       search_space->freespace_status);
-  AINFO << "search space: required=" << Yn(search_space->search_required)
-        << " brake=" << Yn(search_space->allow_brake)
-        << " left=" << Yn(search_space->allow_left) << "/"
-        << search_space->left_deny_code
-        << " right=" << Yn(search_space->allow_right) << "/"
-        << search_space->right_deny_code
-        << " freespace=" << search_space->freespace_status
-        << " warning_only=" << Yn(search_space->warning_only)
-        << " primary=" << evidence->evidence_id
-        << " target=" << evidence->target_id
-        << " left_hold=" << left_hold_.consecutive_ok << "/"
-        << left_hold_.consecutive_deny
-        << " right_hold=" << right_hold_.consecutive_ok << "/"
-        << right_hold_.consecutive_deny
-        << " reason=" << search_space->reason;
+  {
+    std::ostringstream line;
+    line << "search space: required=" << Yn(search_space->search_required)
+         << " brake=" << Yn(search_space->allow_brake)
+         << " left=" << Yn(search_space->allow_left) << "/"
+         << search_space->left_deny_code
+         << " right=" << Yn(search_space->allow_right) << "/"
+         << search_space->right_deny_code
+         << " freespace=" << search_space->freespace_status
+         << " warning_only=" << Yn(search_space->warning_only)
+         << " primary=" << evidence->evidence_id
+         << " target=" << evidence->target_id
+         << " left_hold=" << left_hold_.consecutive_ok << "/"
+         << left_hold_.consecutive_deny
+         << " right_hold=" << right_hold_.consecutive_ok << "/"
+         << right_hold_.consecutive_deny
+         << " neighbor_L=" << Yn(neighbor.forbid_left)
+         << " neighbor_R=" << Yn(neighbor.forbid_right)
+         << " reason=" << search_space->reason;
+    // Stage summary owns INFO; keep deny/hold detail at DEBUG.
+    ADEBUG << line.str();
+  }
   return true;
 }
 

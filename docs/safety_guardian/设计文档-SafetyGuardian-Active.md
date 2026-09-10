@@ -28,13 +28,13 @@ RiskLedger
 
 | 轴 | 谁决定开 | 谁真正用 |
 |---|---|---|
-| 刹 `allow_brake` | 账本 AND（后向可一票否决） | Search：先刹或让不开再刹 |
-| 左 `allow_left` | 场景能让 **且** 账本没禁左 | Search：AES 循环 |
+| 刹 `allow_brake` | **纵向权限** AND 账本 AND（后向可一票否决） | Search：先刹或让不开再刹 |
+| 左 `allow_left` | 场景能让（含横向权限 + hold）**且** 账本没禁左 | Search：横向循环 |
 | 右 `allow_right` | 对称 | 对称 |
 
 `search_required = 任一轴开着`。三轴全关时盒仍 `valid`（知道「想动但动不了」），不搜轨迹。
 
-默认搜轨迹顺序：**刹得住就先刹**。账本里有侧向挤压 / 汇入 / 侧向 VRU，且左右至少一轴开着时，改为 **先让，让不开再刹**。
+默认搜轨迹顺序：**刹得住就先刹**。账本里有 **IMMINENT/CRITICAL** 侧向挤压 / 汇入 / 侧向 VRU，且左右至少一轴开着时，改为 **先让，让不开再刹**。primary 为 CRITICAL 时跳过「温和最小刹优先」。
 
 ---
 
@@ -56,7 +56,9 @@ ResponseActionTask
 
 横向几何、动力学、挂车校验在 `tasks/action/lateral_escape/`，是 Search / Tracking 的内部算法，**不拥有选择权**。
 
-发布层 `SafetyGuardian::ApplyOutputGuards` 再按 `control_permission.released_level` 剥刹车 / 转向。SearchSpace 横向看权限，刹车轴 **不在盒内** 看纵向权限。
+发布层 `SafetyGuardian::ApplyOutputGuards` 再按 `control_permission.released_level` 剥刹车 / 转向。SearchSpace **在盒内**同时看纵向权限（刹车轴）与横向权限（左右轴）；出口门是第二道防御。
+
+帧末 `stage_info::LogResponseActionSummary`：非纯 OBSERVE / 有搜索或有效轨迹时 INFO；SearchSpace 明细默认 DEBUG。
 
 ---
 
@@ -96,7 +98,7 @@ Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` /
 
 CRITICAL 不会把横移/减速度放到更大。OCC / 编队当挂名时，时域仍是预测那根 2.5 s 尺。
 
-`warning_only` 字段还在结构体上，SearchSpace **不再置位**（WARNING 进不了 primary）。
+`warning_only`：**没有**任一搜索轴打开，且 **纵向刹车权限未释放** 时置位（`!search_required && !brake_permission_released`）。TrajectorySearch 见到后出 `type=WARNING`、无点列。有 primary、三轴因账本全关但权限已释放时：`warning_only=false`，`search_required=false`，只抄挂名。
 
 ### 3.3 约束合并
 
@@ -119,21 +121,27 @@ COLLISION / OCC 的接触方向不进这三位。几何撞在哪侧和禁哪侧�
 
 没有 primary 时，本遍算出的约束丢弃，不开盒。
 
-### 3.4 横向能不能开（左右独立）
+### 3.4 三轴能不能开（左右独立 + 刹车权限）
 
 ```text
-allow_left  = left_scene_ok && !forbid_left
-allow_right = right_scene_ok && !forbid_right
-allow_brake = 账本 AND          // 不看车道/freespace/横向权限
+allow_brake = AllowsLongitudinalBrake(level) && 账本 AND(allow_brake)
+allow_left  = 场景侧通过 && !forbid_left
+allow_right = 对称
+search_required = allow_brake || allow_left || allow_right
 ```
 
-`side=+1` 为左（车体 y>0），`-1` 为右。场景五关左右各算一遍，必须全过：
+`side=+1` 为左（车体 y>0），`-1` 为右。场景侧左右各算一遍，必须全过：
 
 1. `lateral_escape.enabled`
-2. `released_level >= LONGITUDINAL_LATERAL`
+2. `released_level >= LONGITUDINAL_LATERAL`（横向权限）
 3. 自车 `HasTimeTrajectory()`
 4. 车道类型允许跨（仿 EAES）
-5. freespace 认为这一侧有空隙
+5. freespace 认为这一侧有空隙（无数据则放行）
+6. **侧向开合滞回**：对 raw 场景通过做 `UpdateHold`（默认 `open_frames=1`，`close_frames=3`），再与账本 `forbid_*`、**邻道目标物占用**合成
+
+**邻道目标物抑制（`lateral_escape.neighbor.*`，仿 eAES `CheckNeighbor_obj/occ`）**
+
+对 `processed_prediction_obstacles` + `processed_occ_polygons` 做旁车道占用判定，直接关该侧轴，deny code = `neighbor_occupied`。**不写账本、不亮 HMI**。主碰撞 / OCC 的 `target_id`（逃逸主体）排除。账本 `forbid_*` 与邻道占用都会立刻关轴，不受 lane hold 滞回保护。
 
 **车道 `LaneTypeDeniesSide`**
 
@@ -154,7 +162,7 @@ allow_brake = 账本 AND          // 不看车道/freespace/横向权限
 
 没车道线禁、没 freespace 放行，松紧不一致。s=2 m 有空隙、s=20 m 堵死，盒仍开；真堵死交给 Search。
 
-刹车轴不看纵向权限。权限不够时，输出层再剥命令；盒上仍可能 `search_required=true`。
+刹车轴在盒内已看纵向权限；`ApplyOutputGuards` 出口再剥一遍。
 
 ---
 
@@ -171,7 +179,7 @@ allow_brake = 账本 AND          // 不看车道/freespace/横向权限
 | 条件 | 结果 |
 |---|---|
 | `space.valid == false` | 空结果，直接返回 |
-| `warning_only` | `type=WARNING`，`valid=true`，没有点。当前 SearchSpace **不会置位** |
+| `warning_only` | `type=WARNING`，`valid=true`，没有点 |
 | 无 `search_required`，或自车没有时间轨迹 | 只抄挂名（证据 ID / severity / horizon），`valid` 仍是 false |
 | 其余 | 开始搜 |
 
@@ -212,19 +220,23 @@ allow_brake = 账本 AND          // 不看车道/freespace/横向权限
 
 左右都被盒子关掉时不算「优先让」，退回先刹。
 
-**默认（前向碰撞 / OCC / 编队 / 无侧向三类）：**
+**默认（前向碰撞 / OCC / 编队 / 无侧向优先）：**
 
 ```text
-1. allow_brake 且所需 ≤ 上限 → 立刻出最小刹车，不试横向
-2. 否则按横移从小到大搜左/右
-3. 让不开：若最小刹仍够用 → 最小刹兜底；否则满上限紧急刹
+若 primary 不是 CRITICAL：
+  1. allow_brake 且所需 ≤ 上限 → 立刻出最小刹车，不试横向
+  2. 否则按横移从小到大搜左/右
+  3. 让不开：若最小刹仍够用 → 最小刹兜底；否则满上限紧急刹
+
+若 primary 是 CRITICAL：
+  跳过步骤 1 的「温和最小刹优先」→ 先搜横向（轴开着时）；让不开 → 满上限紧急刹
 ```
 
-**先让（侧向三类且至少一轴开着）：**
+**先让（侧向三类 IMMINENT/CRITICAL 且至少一轴开着）：**
 
 ```text
 1. 先搜横向（尊重 allow_left / allow_right）
-2. 没有可行让 → 最小够用刹车（allow_brake 且所需 ≤ 上限）
+2. 没有可行让 → 最小够用刹车（allow_brake 且所需 ≤ 上限；CRITICAL 则直接紧急刹）
 3. 再不够 → 最大减速度紧急刹（不保证避撞）
 ```
 
@@ -250,9 +262,10 @@ decel = min(max, ceil(max(min, required) / step) * step)
 
 **障碍从哪来**
 
-- Prediction：processed 轮廓盒；`!is_static` 才带速度。
-- OCC：processed 多边形，速度原样带上。
-- 再按轨迹 AABB 膨胀过滤（横移上限 + 清距 + buffer + 车身半宽/前后伸出）。动态目标用恒速平移到轨迹末端时间，做粗包围盒。
+- Prediction：processed 轮廓盒；`!is_static` 才带速度；有加速度则带 `ax/ay`（清距外推用 `v·t + ½a·t²`，对齐 eAES MotionPlanner）。
+- OCC：processed 多边形，速度 / 加速度原样带上。
+- 再按轨迹 AABB 膨胀过滤（横移上限 + 清距 + buffer + 车身半宽/前后伸出）。动态目标用恒加速外推到轨迹末端时间，做粗包围盒。
+- **强制保留**盒子 `target_id` 对应的主目标（MotionPlanner 始终先检主目标，再检其余 OD），避免 AABB 误滤。
 
 **参考线**
 
@@ -418,6 +431,12 @@ primary 多半是碰撞（同档 source 90>85）。约束禁左。因账本有�
 **F. 已选出 LATERAL_RIGHT，本帧横偏 > 2 m 或航向误差 > 25°**  
 Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 
+**G. 有 primary，权限仅为 ALERT_ONLY（纵向未释放）**  
+账本可刹也被权限关死 → `search_required=false`，`warning_only=true` → Search 出 WARNING，不发控制。
+
+**H. 侧向禁轴 + 前方 IMMINENT**  
+primary 多为前方碰撞；若账本禁左/右（后向、侧向分类等），对应轴关闭；无侧向 IMMINENT 三类时仍默认先刹。
+
 ---
 
 ## 8. 明确不做
@@ -429,7 +448,7 @@ Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 - 最小刹车不再查碰撞；紧急刹不保证避撞。
 - Search 横向减速度用 `lateral_escape.decelerate_mps2`，不用所需减速度。
 - Tracking 不读账本、不换轨迹；跟丢只满刹。
-- SearchSpace 不把门控刹车权限；那是输出门的事。
+- SearchSpace **会**把门控刹车权限写进 `allow_brake`；出口 `ApplyOutputGuards` 再剥一次。
 - 不在 Active 里写 HMI。
 
 ---
@@ -438,7 +457,7 @@ Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 
 | 内容 | 路径 |
 |---|---|
-| 流水线 | `tasks/stages/response_action_task.cc` |
+| 流水线 + 摘要 | `tasks/stages/response_action_task.cc`、`stage_info_log.h` |
 | 开盒 | `tasks/action/search_space_task.cc` |
 | 搜轨迹 | `tasks/action/trajectory_search_task.cc` |
 | 横向几何 / 清距 | `tasks/action/lateral_escape/lateral_escape_search.cc`、`*_path.cc`、`*_lane.cc`、`*_scene.cc` |

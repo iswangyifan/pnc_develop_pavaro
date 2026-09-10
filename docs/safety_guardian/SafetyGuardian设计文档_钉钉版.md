@@ -1,5 +1,11 @@
 # SafetyGuardian 设计文档
 
+> **行为细节以拆分为准（本文为总览；§8 等响应细节可能滞后，以 Active / Risk 为准）：**  
+> - Context：[设计文档-SafetyGuardian-Context.md](./设计文档-SafetyGuardian-Context.md)  
+> - Risk：[设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)  
+> - Active：[设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md)  
+> - 分类预警 / Prediction / OCC：[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)
+
 > 文档状态：评审稿  
 > 版本：V1.2
 > 更新日期：2026-08-17  
@@ -424,7 +430,7 @@ ResponseActionTask 将“风险证据”转换为“能力受限的控制候选�
 - 任一横向前提不满足就关闭横向维度，只保留制动路径；
 - 最大制动力、最大横向加速度、最大转角和转角速度来自 `EgoCapabilityLimits`；
 - 设置横移/减速度步长、轨迹时域和搜索时间预算；
-- 默认轨迹搜索时域为 5 s，时间预算为 40 ms。
+- 默认轨迹搜索时域为 **2.5 s**（绑 `collision.future_trajectory_horizon_sec`），时间预算为 40 ms（细节见 Active）。
 
 ### 8.3 TrajectorySearchTask
 
@@ -818,7 +824,7 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 - 后向：`rear_fast_approach_veh_warn`；
 - 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；
 - 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
-- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。`reserved_1`～`reserved_5` 为预留，算法不写。
+- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。**后向快速接近当前暂不点 `rear_warn`**（功能通道 `rear_fast_approach_veh_warn` 仍写；见预警文档）。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskSource + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 

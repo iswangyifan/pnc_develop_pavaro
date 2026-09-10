@@ -59,6 +59,18 @@ void SampleEudmControl(const EudmTrajectory& traj, const double t_mid,
   *out << traj.Get(idx).a(), traj.Get(idx).delta();
 }
 
+bool SampleEudmIsLead(const EudmTrajectory& traj, const double t) {
+  const int n = traj.size();
+  if (n == 0) {
+    return false;
+  }
+  int idx = 1;
+  while (idx < n - 1 && traj.Get(idx).relative_time() < t - pnc::kMathEpsilon) {
+    ++idx;
+  }
+  return traj.Get(idx).is_lead();
+}
+
 bool EudmTimeOrigin(const EudmScenario* const scenario, double* const t0) {
   if (scenario == nullptr || t0 == nullptr ||
       scenario->ego_trajectory_size() == 0) {

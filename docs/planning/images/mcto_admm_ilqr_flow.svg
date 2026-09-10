@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 880" role="img" aria-labelledby="mcto-admm-ilqr-title mcto-admm-ilqr-desc">
+  <title id="mcto-admm-ilqr-title">MCTO ADMM-iLQR 双层求解流程</title>
+  <desc id="mcto-admm-ilqr-desc">流程图展示外层 ADMM 循环内嵌内层 iLQR 循环，随后进行约束投影、对偶更新、收敛判定和输出硬验收。</desc>
+  <defs>
+    <marker id="mcto-arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#52606d"/>
+    </marker>
+    <marker id="mcto-arrow-orange" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#ff8b2e"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="880" fill="#ffffff"/>
+  <text x="48" y="48" fill="#27384a" font-size="28" font-weight="600"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">ADMM-iLQR 求解框架</text>
+  <text x="48" y="76" fill="#68778a" font-size="16"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">外层 ADMM 处理约束一致性，内层 iLQR 更新动力学可行的原始轨迹 X、U</text>
+
+  <!-- Loop containers -->
+  <rect x="40" y="176" width="1200" height="472" rx="20" fill="#fff5ec" stroke="#ff8b2e" stroke-width="3"/>
+  <rect x="64" y="192" width="152" height="36" rx="18" fill="#ff8b2e"/>
+  <text x="140" y="216" fill="#ffffff" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">外层 ADMM</text>
+
+  <rect x="80" y="232" width="560" height="368" rx="20" fill="#f5f1ff" stroke="#9273e6" stroke-width="3"/>
+  <rect x="104" y="248" width="140" height="36" rx="18" fill="#9273e6"/>
+  <text x="174" y="272" fill="#ffffff" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">内层 iLQR</text>
+
+  <!-- Connectors are drawn before nodes -->
+  <path d="M360 144 V184 Q360 192 352 192 H328 Q320 192 320 200 V304"
+        fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+  <path d="M360 368 V400" fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+  <path d="M360 464 V488" fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+
+  <path d="M300 536 H112 Q104 536 104 528 V344 Q104 336 112 336 H128"
+        fill="none" stroke="#9273e6" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+  <rect x="76" y="420" width="24" height="28" rx="4" fill="#f5f1ff"/>
+  <text x="88" y="440" fill="#6049a6" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">否</text>
+
+  <path d="M420 536 H680 Q688 536 688 528 V344 Q688 336 696 336 H720"
+        fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+  <rect x="528" y="504" width="24" height="28" rx="4" fill="#fff5ec"/>
+  <text x="540" y="524" fill="#52606d" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">是</text>
+
+  <path d="M920 368 V400" fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+  <path d="M920 464 V488" fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+
+  <path d="M980 536 H1160 Q1168 536 1168 528 V208 Q1168 200 1160 200 H408 Q400 200 400 208 V304"
+        fill="none" stroke="#ff8b2e" stroke-width="3" marker-end="url(#mcto-arrow-orange)"/>
+  <rect x="1072" y="504" width="24" height="28" rx="4" fill="#fff5ec"/>
+  <text x="1084" y="524" fill="#c86618" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">否</text>
+
+  <path d="M920 584 V680" fill="none" stroke="#52606d" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+  <rect x="936" y="620" width="24" height="28" rx="4" fill="#ffffff"/>
+  <text x="948" y="640" fill="#52606d" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">是</text>
+  <path d="M920 744 V784" fill="none" stroke="#35b9b0" stroke-width="3" marker-end="url(#mcto-arrow)"/>
+
+  <!-- Nodes -->
+  <rect x="240" y="88" width="240" height="56" rx="28" fill="#eef7ff" stroke="#2f9cf4" stroke-width="3"/>
+  <text x="360" y="124" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">初始化 X、U、z、λ、σ</text>
+
+  <rect x="128" y="304" width="464" height="64" rx="12" fill="#ffffff" stroke="#9273e6" stroke-width="3"/>
+  <text x="360" y="332" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">动力学线性化＋代价二次近似</text>
+  <text x="360" y="356" fill="#68778a" font-size="14" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">计算 A、B 及一/二阶导数</text>
+
+  <rect x="128" y="400" width="464" height="64" rx="12" fill="#ffffff" stroke="#9273e6" stroke-width="3"/>
+  <text x="360" y="428" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">反向传播＋前向线搜索</text>
+  <text x="360" y="452" fill="#68778a" font-size="14" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">求 K、d，非线性前推更新 X、U</text>
+
+  <polygon points="360,488 420,536 360,584 300,536" fill="#fffaf0" stroke="#9273e6" stroke-width="3"/>
+  <text x="360" y="528" fill="#27384a" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">内层停止或</text>
+  <text x="360" y="552" fill="#27384a" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">达到迭代上限？</text>
+
+  <rect x="720" y="304" width="400" height="64" rx="12" fill="#eef7ff" stroke="#2f9cf4" stroke-width="3"/>
+  <text x="920" y="332" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">过松弛＋约束投影</text>
+  <text x="920" y="356" fill="#68778a" font-size="14" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">更新 z_u 与 z_x（含 POCS）</text>
+
+  <rect x="720" y="400" width="400" height="64" rx="12" fill="#ffffff" stroke="#ff8b2e" stroke-width="3"/>
+  <text x="920" y="428" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">对偶更新＋收敛量计算</text>
+  <text x="920" y="452" fill="#68778a" font-size="14" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">原始残差、最大穿透、σ 调整</text>
+
+  <polygon points="920,488 980,536 920,584 860,536" fill="#fffaf0" stroke="#ff8b2e" stroke-width="3"/>
+  <text x="920" y="528" fill="#27384a" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">外层收敛或</text>
+  <text x="920" y="552" fill="#27384a" font-size="16" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">达到最大迭代？</text>
+
+  <rect x="720" y="680" width="400" height="64" rx="12" fill="#eaf9f7" stroke="#35b9b0" stroke-width="3"/>
+  <text x="920" y="708" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">控制限幅＋动力学重积分</text>
+  <text x="920" y="732" fill="#68778a" font-size="14" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">道路越界与物理车身穿透硬验收</text>
+
+  <rect x="800" y="784" width="240" height="56" rx="28" fill="#eaf9f7" stroke="#35b9b0" stroke-width="3"/>
+  <text x="920" y="820" fill="#27384a" font-size="18" font-weight="600" text-anchor="middle"
+        font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',Arial,sans-serif">输出候选／拒绝候选</text>
+</svg>

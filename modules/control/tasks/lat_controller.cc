@@ -624,7 +624,9 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "e_theta_before(deg),"
                           << "theta_bias(deg),"
                           << "theta_bias_comp_deg,"
-                          << "kappa,"
+                          << "matched_position_point_kappa,"
+                          << "matched_position_point_x,"
+                          << "matched_position_point_y,"
                           << "delta_real(deg),"
                           << "delta_cmd(deg),"
                           << "steer_feedforward(deg)," 
@@ -676,6 +678,9 @@ bool LatController::Init(const pnc::TaskConfig& config) {
                           << "ego_x_m,"
                           << "ego_y_m,"
                           << "ego_heading_rad,"
+                          << "veh_x,"
+                          << "veh_y,"
+                          << "veh_heading,"
                           << "planning_traj_xy,"
                           << "xy_ref_traj_xy,"
                           << "error_ref_traj_xy,"
@@ -704,7 +709,7 @@ void LatController::Reset() {
   prev_steer_angle_raw_ = real_steering_angle_;
   // prev_mpc_steer_cmd_ = real_steering_angle_;
   prev_yaw_rate_error_ = 0.0;
-  prev_lateral_error_ = 0.0;
+  // prev_lateral_error_ = 0.0;
   yaw_rate_error_mean_filter_.Clear();
 
   mpc_failure_count_ = 0;
@@ -1071,11 +1076,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260902.175555;
+    (*nv_ptr_)["lat_controller_version"] = 20260909.183555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
+    (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
+    (*nv_ptr_)["vehicle_y"] = pnc::TruckStateProvider::localize_pose().y;
+    (*nv_ptr_)["vehicle_heading"] = pnc::TruckStateProvider::localize_pose().heading;
   }
   ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
+  ADEBUG << "vehicle_x: " << pnc::TruckStateProvider::localize_pose().x;
+  ADEBUG << "vehicle_y: " << pnc::TruckStateProvider::localize_pose().y;
+  ADEBUG << "vehicle_heading: " << pnc::TruckStateProvider::localize_pose().heading;
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -1571,29 +1582,37 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // zjc@20260902 Add: Smooth according to the trend of change
-  if (std::isfinite(steer_cmd_error)) {
-    if (prev_use_cartesian_output_ && !use_cartesian_output) {
-      is_steer_cmd_error_increasing_ = is_steer_cmd_cartesian_increasing_;
+  // zjc@20260907 Judge the trend based on 10 historical data
+  const int kMaxFrameCount = 10;
+  mpc_error_trend_analyzer_.SetMaxFrame(kMaxFrameCount);
+  mpc_cartesian_trend_analyzer_.SetMaxFrame(kMaxFrameCount);
+  if (std::isfinite(steer_cmd_error) && !use_cartesian_output) {
+    mpc_cartesian_trend_analyzer_.Clear();
+    mpc_error_trend_analyzer_.Push(steer_cmd_error);
+    double slope_error = mpc_error_trend_analyzer_.GetTrendSlope();
+    if (slope_error > 1e-5) {
+      mpc_error_trend_ = 1;
+    } else if (slope_error < -1e-5) {
+      mpc_error_trend_ = -1;
     } else {
-      if (steer_cmd_error >= prev_steer_cmd_error_) {
-        is_steer_cmd_error_increasing_ = true;
-      } else {
-        is_steer_cmd_error_increasing_ = false;
-      }
+      mpc_error_trend_ = 0;
     }
-    prev_steer_cmd_error_ = steer_cmd_error;
+
+    ADEBUG << "slope_error: " << slope_error;
   }
-  if (std::isfinite(steer_cmd_cartesian)) {
-    if (!prev_use_cartesian_output_ && use_cartesian_output) {
-      is_steer_cmd_cartesian_increasing_ = is_steer_cmd_error_increasing_;
+  if (std::isfinite(steer_cmd_cartesian) && use_cartesian_output) {
+    mpc_error_trend_analyzer_.Clear();
+    mpc_cartesian_trend_analyzer_.Push(steer_cmd_cartesian);
+    double slope_xy = mpc_cartesian_trend_analyzer_.GetTrendSlope();
+    if (slope_xy > 1e-5) {
+      mpc_cartesian_trend_ = 1;
+    } else if (slope_xy < -1e-5) {
+      mpc_cartesian_trend_ = -1;
     } else {
-      if (steer_cmd_cartesian >= prev_steer_cmd_cartesian_) {
-        is_steer_cmd_cartesian_increasing_ = true;
-      } else {
-        is_steer_cmd_cartesian_increasing_ = false;
-      }
+      mpc_cartesian_trend_ = 0;
     }
-    prev_steer_cmd_cartesian_ = steer_cmd_cartesian;
+    
+    ADEBUG << "slope_xy: " << slope_xy;
   }
 
   // zjc@20260827 Add: Smooth transition for switching between dual MPC
@@ -1616,14 +1635,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   if (is_need_to_smooth_transition_) {
     if (steer_cmd_blended > prev_mpc_steer_out) {
-      if (!is_steer_cmd_error_increasing_ && !is_steer_cmd_cartesian_increasing_) {
+      if (mpc_error_trend_ < 0 && mpc_cartesian_trend_ < 0) {
         steer_cmd_blended = prev_mpc_steer_out;
       } else {
         steer_cmd_blended = std::min(steer_cmd_blended, 
           prev_mpc_steer_out + kMpcSmoothTransitionStep / kRadToSteerDeg);
       }
     } else {
-      if (is_steer_cmd_error_increasing_ && is_steer_cmd_cartesian_increasing_) {
+      if (mpc_error_trend_ > 0 && mpc_cartesian_trend_ > 0) {
         steer_cmd_blended = prev_mpc_steer_out;
       } else {
         steer_cmd_blended = std::max(steer_cmd_blended, 
@@ -1656,7 +1675,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["delta_mpc_desired"] = delta_mpc_desired * kRadToSteerDeg;
     (*nv_ptr_)["is_need_to_smooth_transition"] = is_need_to_smooth_transition_;
     (*nv_ptr_)["mpc_smooth_transition_cnt"] = mpc_smooth_transition_cnt_;
-
+    (*nv_ptr_)["mpc_error_trend"] = mpc_error_trend_;
+    (*nv_ptr_)["mpc_cartesian_trend"] = mpc_cartesian_trend_;
   }
   ADEBUG << "run_both_mpc_flag: " << run_both_mpc;
   ADEBUG << "run_error_only: " << run_error_only;
@@ -1675,8 +1695,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "mpc_smooth_transition_cnt: " << mpc_smooth_transition_cnt_;
   ADEBUG << "is_steer_cmd_error_available: " << std::isfinite(steer_cmd_error);
   ADEBUG << "is_steer_cmd_cartesian_available: " << std::isfinite(steer_cmd_cartesian);
-  ADEBUG << "is_steer_cmd_cartesian_increasing: " << is_steer_cmd_cartesian_increasing_;
-  ADEBUG << "is_steer_cmd_error_increasing: " << is_steer_cmd_error_increasing_;
+  ADEBUG << "mpc_error_trend: " << mpc_error_trend_;
+  ADEBUG << "mpc_cartesian_trend: " << mpc_cartesian_trend_;
 
   // 限制方向盘转角
   const double current_steer_bound =
@@ -2039,9 +2059,41 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   
   double steer_heading_error_comp_lookahead = compute_steer_heading_comp(
     max_kappa, lookahead_heading_error_used, pnc::TruckStateProvider::speed());
+
+  // zjc@20260904: Reduce the heading_error_comp_lookahead output at high speeds
+  // compute_steer_heading_comp() 是基于kp=1的航向角误差的P控制器，无ID控制，高速阶段航向角误差补偿量过大导致车辆画龙
+  if (!use_cartesian_output && std::abs(max_kappa) < 1.0 / 1000.0) {
+    double kp = 0.5;
+    if (pnc::TruckStateProvider::speed() > 75.0 / 3.6) {
+      kp = 0.2;
+    } else if (pnc::TruckStateProvider::speed() > 60.0 / 3.6) {
+      kp = 0.3;
+    } else if (pnc::TruckStateProvider::speed() > 40.0 / 3.6) {
+      kp = 0.4;
+    } else {
+      kp = 0.5;
+    }
+    steer_heading_error_comp_lookahead = 0.0 - kp * lookahead_heading_error_used;
+  }
+  
+  const double steer_comp_rate_limit = 3.0; // deg/s
+  const double steer_comp_setp_limit = steer_comp_rate_limit * FLAGS_control_period / kRadToSteerDeg;
+  double diff_steer_heading_error_comp_lookahead = steer_heading_error_comp_lookahead - 
+                                                   prev_steer_heading_error_comp_lookahead_;
+  if (std::abs(diff_steer_heading_error_comp_lookahead) > steer_comp_setp_limit) {
+    if (diff_steer_heading_error_comp_lookahead > 0.0) {
+      steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ + 
+                                         steer_comp_setp_limit;
+    } else {
+      steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ - 
+                                         steer_comp_setp_limit;
+    }
+  }
+  prev_steer_heading_error_comp_lookahead_ = steer_heading_error_comp_lookahead;
+
   steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
     -heading_comp_limit_rad, heading_comp_limit_rad);
-  const double steer_heading_error_lookahead =
+  double steer_heading_error_lookahead =
       heading_comp_blend_weight_ * steer_heading_error_comp_lookahead;
 
   if(nv_ptr_ != nullptr) {
@@ -2144,10 +2196,14 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   auto get_target_steer_limit = [&](double kappa, double max_kappa_first, 
                                     double lat_err, double velocity) -> double {
     if (velocity < 0.0) velocity = 0.0;
-    if (velocity > 60.0 / 3.6) {
+    if (velocity > 70.0 / 3.6) {
       return 5.0;
+    } else if (velocity > 60.0 / 3.6) {
+      return 8.0;
+    } else if (velocity > 50.0 / 3.6) {
+      return 12.0;
     } else if (velocity > 40.0 / 3.6) {
-      return 10.0;
+      return 18.0;
     } else if (velocity > 25.0 / 3.6) {
       return 25.0;
     } else {
@@ -2165,7 +2221,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double target_steer_limit = get_target_steer_limit(matched_kappa, max_kappa_first, 
                                                      debug->mpc_l_error(), vehicle_speed);
   // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
-  const double smooth_alpha = 0.08;
+  const double smooth_alpha = 0.02;
   lat_err_pid_comp_limit_deg_ += smooth_alpha * (target_steer_limit - lat_err_pid_comp_limit_deg_);
   lat_err_pid_comp_limit_deg_ = pnc::Clamp(lat_err_pid_comp_limit_deg_, 3.0, 150.0);
 
@@ -2188,31 +2244,64 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lat_err_pid_comp_used"] = lat_err_pid_comp * kRadToSteerDeg;
   }
 
-  // zjc@20260828 Add correction in extreme situations
-  // TODO: 误差大时MPC突变引发画龙不收敛问题，暂时屏蔽调解决画龙问题
-  bool is_extreme_situations = false;
-  if ((!use_cartesian_output) && 
-      std::fabs(max_kappa) < 0.001 && 
-      std::fabs(debug->mpc_l_error()) > 0.1 && 
-      std::fabs(debug->heading_error()) < (1.0 / kRadToDeg)) {
-    is_extreme_situations = true;
-    if (debug->mpc_l_error() * lat_err_pid_out < -1e-6) { // pid没错
-      if (lat_err_pid_out * control_cmd[0] < -1e-8) { // 转向不一致
-        correction_extreme_situation_cnt_ --;
-        correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
-      } else {
-        correction_extreme_situation_cnt_ ++;
-        correction_extreme_situation_cnt_ = pnc::Clamp(correction_extreme_situation_cnt_, 0, 5);
-      }
-      // control_cmd[0] = correction_extreme_situation_cnt_ / 5.0 * control_cmd[0];
 
-      if (lat_err_pid_out * steer_yawrate_cmd < -1e-8) { // 转向不一致
-        // steer_yawrate_cmd = 0.0;
+  // zjc@20260907 Limit error-comp when serpentine‑driving at high-speed
+  // zjc@20260909 Add steer-slope to the serpentine‑driving judgment conditions
+  // 判断产生画龙
+  serpentine_params_.kappa_thresh = 1e-3;
+  serpentine_params_.window_frame_cnt = 300U;
+  serpentine_params_.min_sample = 20U;
+  serpentine_params_.lat_err_cross_zero_thresh = 2;
+  serpentine_params_.heading_err_cross_zero_thresh = 3;
+  serpentine_params_.steer_req_reverse_thresh = 3;
+  serpentine_params_.steer_act_reverse_thresh = 3;
+  serpentine_params_.steer_slope_reverse_thresh = 3;
+  serpentine_params_.lat_err_peak_thresh = 0.02;
+  serpentine_params_.heading_err_peak_thresh = 0.003;
+  serpentine_params_.steer_req_peak_thresh = 4.0;
+  serpentine_params_.steer_act_peak_thresh = 3.0;
+  serpentine_params_.steer_slope_peak_thresh = 0.12;
+  serpentine_params_.hold_frame_thresh = 50;
+  serpentine_detector_.Update(serpentine_params_);
+
+  bool is_serpentine_driving = false;
+  if (std::isfinite(steer_cmd_error) && !use_cartesian_output) {
+    is_serpentine_driving = serpentine_detector_.IsSerpentineDrivingDetected(
+      matched_kappa, debug->mpc_l_error(), debug->heading_error(), 
+      steer_cmd_error * kRadToSteerDeg, real_steering_angle_ * kRadToSteerDeg);
+  } else {
+    serpentine_detector_.Reset();
+  }
+
+  // 画龙时减小补偿
+  double target_error_comp_factor = 1.0;
+  if (is_serpentine_driving) {
+    if (std::abs(max_kappa) < 5e-4) {
+      target_error_comp_factor = 0.2;
+      if (std::abs(steer_cmd_error) < std::abs(steer_heading_error_lookahead)) {
+        target_error_comp_factor = 0.1;
       }
+    } else {
+      target_error_comp_factor = 0.4;
     }
   }
-  ADEBUG << "is_extreme_situations: " << is_extreme_situations;
-  ADEBUG << "correction_extreme_situation_cnt: " << correction_extreme_situation_cnt_;
+
+  // 补偿系数过渡
+  double smooth_alpha_error = 0.02;
+  if (target_error_comp_factor > error_comp_factor_) {
+    smooth_alpha_error = 0.005;
+  }
+  error_comp_factor_ += smooth_alpha_error * (target_error_comp_factor - error_comp_factor_);
+  error_comp_factor_ = pnc::Clamp(error_comp_factor_, 0.1, 1.0);
+
+  steer_yawrate_cmd *= error_comp_factor_;
+  steer_heading_error_lookahead *= error_comp_factor_;
+  lat_err_pid_comp *= error_comp_factor_;
+  AINFO << "is_serpentine_driving: " << is_serpentine_driving;
+  AINFO << "error_comp_factor: " << error_comp_factor_;
+  AINFO << "steer_yawrate_cmd_final: " << steer_yawrate_cmd * kRadToSteerDeg;
+  AINFO << "heading_error_lookahead_cmd_final: " << steer_heading_error_lookahead * kRadToSteerDeg;
+  AINFO << "lat_err_pid_comp_final: " << lat_err_pid_comp * kRadToSteerDeg;
 
   // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
@@ -2254,6 +2343,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
       (steer_angle_raw + lat_err_pid_comp) * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_sum_lookahead_plus_lat_pid"] = 
       (steer_angle_raw_lookahead + lat_err_pid_comp) * kRadToSteerDeg;
+    (*nv_ptr_)["error_comp_factor"] = error_comp_factor_;
+    (*nv_ptr_)["is_serpentine_driving"] = is_serpentine_driving;
   }
 
   steer_angle_raw += lat_err_pid_comp;
@@ -2271,8 +2362,6 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "feedforward_factor: " << feedforward_factor_;
   ADEBUG << "current_steer_bound: " << current_steer_bound * kRadToSteerDeg;
   if(nv_ptr_ != nullptr) {
-    (*nv_ptr_)["is_extreme_situations"] = is_extreme_situations;
-    (*nv_ptr_)["correction_extreme_situation_cnt"] = correction_extreme_situation_cnt_;
     (*nv_ptr_)["steer_cmd_mpc_output_blended"] = mpc_steer_blended * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_before_bound"] = steer_angle_raw * kRadToSteerDeg;
     (*nv_ptr_)["steer_angle_raw_lookahead_before_bound"] = 
@@ -2375,6 +2464,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << theta_bias_ * kRadToDeg << ", "
                           << theta_bias_ * theta_blend_weight_ * kRadToDeg << ", "
                           << debug->matched_position_point().path_point().kappa() << ", "
+                          << debug->matched_position_point().path_point().x() << ", "
+                          << debug->matched_position_point().path_point().y() << ", "
                           << real_steering_angle_ * kRadToSteerDeg << ", "
                           << steer_angle_raw_filter * kRadToSteerDeg << ", "
                           << steer_feedforward * kRadToSteerDeg << ", "
@@ -2427,6 +2518,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << pnc::TruckStateProvider::tractor_x() << ", "
                           << pnc::TruckStateProvider::tractor_y() << ", "
                           << pnc::TruckStateProvider::tractor_heading() << ", "
+                          << pnc::TruckStateProvider::localize_pose().x << ", "
+                          << pnc::TruckStateProvider::localize_pose().y << ", "
+                          << pnc::TruckStateProvider::localize_pose().heading << ", "
                           << planning_traj_xy << ", "
                           << xy_ref_traj_xy << ", "
                           << error_ref_traj_xy << ", "
@@ -2681,6 +2775,9 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
     AERROR << "Abnormal lateral error changes !!!";
     const double kAlpha = 0.05;
     lateral_error = kAlpha * lateral_error + (1 - kAlpha) * prev_lateral_error_;
+  } else {
+    // 此处横向误差和航向误差要对齐，航向误差均值滤波有延迟，横向误差也要做滤波才能对齐
+    lateral_error = 0.5 * lateral_error + 0.5 * prev_lateral_error_;
   }
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["lateral_error_raw"] = lateral_error_raw_;
@@ -2875,7 +2972,8 @@ void LatController::UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_
   // increase ts in low speed
   double mpc_ts_rate = 0.05;
   // double lat_rate = std::abs(debug->heading_error() * v_ego);
-  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1
+  // zjc@20260907: Dynamic adjustment of mpc_ts_
+  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1 改成 0.05
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     mpc_ts_target = config_.solver_config().mpc_ts() * 2.0;
   }else{
@@ -2912,6 +3010,7 @@ bool LatController::RsampleTrajectory(MpcSlDebug* const debug) {
 }
 
 bool LatController::RsampleTrajectoryXy() {
+  // TODO: 可考虑减小 kLowSpeedSamplingThreshold， 1.0？ 0.5？
   constexpr double kLowSpeedSamplingThreshold = 2.0;
   constexpr double kSIntervalEps = 1e-6;
 

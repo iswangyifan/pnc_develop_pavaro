@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/risk/risk_ledger.h"
 #include "common/world/world_model.h"
 #include "tasks/task.h"
 
@@ -26,7 +27,11 @@ class FrontBlindZoneAlarmTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
+  bool IsEligibleTarget(const WorldModelObstacle& obstacle,
+                        const FrontBlindZoneAlarmConfig& config) const;
   bool EvaluateBlindZone(const WorldModelObstacle& obstacle) const;
+  bool HasFrontCollisionForTarget(const RiskLedger& ledger,
+                                  uint32_t obstacle_id) const;
 
   std::size_t consecutive_hit_frames_ = 0;
 };

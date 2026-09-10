@@ -46,7 +46,7 @@ double IntelligentDriverModel::ComputeAcceleration(double ego_velocity,
       std::pow(ego_velocity / params_.desired_velocity, params_.acceleration_exponent);
   const double interaction_term = std::pow(s_star / gap, 2);
 
-  const double idm_acc =
+  const double idm_acc = 
       params_.max_acceleration * (1.0 - free_road_term - interaction_term);
   return idm_acc + params_.lead_acc_feedforward_gain * lead_acceleration;
 }

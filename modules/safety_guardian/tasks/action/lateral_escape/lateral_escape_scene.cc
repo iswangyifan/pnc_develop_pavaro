@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <utility>
 
 namespace deepway {
@@ -67,19 +68,31 @@ void AppendOccPolygonsForLateralEscape(
   if (polygons == nullptr) {
     return;
   }
-  for (const auto& occ_polygon : occ_polygons) {
+  for (std::size_t pi = 0; pi < occ_polygons.size(); ++pi) {
+    const auto& occ_polygon = occ_polygons[pi];
     LateralEscapeObstaclePolygon debug_obstacle;
     if (BuildOccPolygon(occ_polygon, &debug_obstacle.polygon)) {
+      debug_obstacle.source_id =
+          occ_polygon.has_occ_source_index
+              ? ("occ_polygon:" + std::to_string(occ_polygon.occ_source_index))
+              : ("occ_polygon:" + std::to_string(pi));
       debug_obstacle.has_velocity = occ_polygon.has_velocity;
       debug_obstacle.vx = occ_polygon.vx;
       debug_obstacle.vy = occ_polygon.vy;
+      debug_obstacle.has_acceleration = occ_polygon.has_acceleration;
+      debug_obstacle.ax = occ_polygon.ax;
+      debug_obstacle.ay = occ_polygon.ay;
       polygons->emplace_back(std::move(debug_obstacle));
     }
   }
 }
 
 bool IsDynamicObstaclePolygon(const LateralEscapeObstaclePolygon& obstacle) {
-  return obstacle.has_velocity && std::hypot(obstacle.vx, obstacle.vy) > 0.2;
+  const bool moving_v =
+      obstacle.has_velocity && std::hypot(obstacle.vx, obstacle.vy) > 0.2;
+  const bool moving_a =
+      obstacle.has_acceleration && std::hypot(obstacle.ax, obstacle.ay) > 0.2;
+  return moving_v || moving_a;
 }
 
 Polygon2D TranslatePolygon(const Polygon2D& polygon, double dx, double dy) {
@@ -97,8 +110,11 @@ Polygon2D ObstaclePolygonAtTime(const LateralEscapeObstaclePolygon& obstacle,
       time_sec <= 0.0) {
     return obstacle.polygon;
   }
-  return TranslatePolygon(obstacle.polygon, obstacle.vx * time_sec,
-                          obstacle.vy * time_sec);
+  const double ax = obstacle.has_acceleration ? obstacle.ax : 0.0;
+  const double ay = obstacle.has_acceleration ? obstacle.ay : 0.0;
+  const double dx = obstacle.vx * time_sec + 0.5 * ax * time_sec * time_sec;
+  const double dy = obstacle.vy * time_sec + 0.5 * ay * time_sec * time_sec;
+  return TranslatePolygon(obstacle.polygon, dx, dy);
 }
 
 struct Bounds2D {
@@ -232,10 +248,16 @@ CollectLateralEscapeObstaclePolygons(const WorldModel& world_model) {
     if (!BuildObstaclePolygon(obstacle, &debug_obstacle.polygon)) {
       continue;
     }
+    debug_obstacle.source_id = std::to_string(obstacle.id);
     debug_obstacle.has_velocity = !obstacle.is_static;
     if (debug_obstacle.has_velocity) {
       debug_obstacle.vx = obstacle.vx;
       debug_obstacle.vy = obstacle.vy;
+    }
+    debug_obstacle.has_acceleration = obstacle.has_acceleration;
+    if (debug_obstacle.has_acceleration) {
+      debug_obstacle.ax = obstacle.ax;
+      debug_obstacle.ay = obstacle.ay;
     }
     polygons.emplace_back(std::move(debug_obstacle));
   }
@@ -249,7 +271,8 @@ FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config) {
+    const PredictionObstacleCollisionConfig& collision_config,
+    const std::string& force_include_source_id) {
   if (obstacle_polygons.empty() || trajectory_points.empty()) {
     return {};
   }
@@ -274,9 +297,13 @@ FilterLateralEscapeObstaclePolygonsForSearch(
   std::vector<LateralEscapeObstaclePolygon> filtered;
   filtered.reserve(obstacle_polygons.size());
   for (const auto& obstacle : obstacle_polygons) {
+    const bool force_include =
+        !force_include_source_id.empty() &&
+        obstacle.source_id == force_include_source_id;
     const Bounds2D polygon_bounds =
         ComputeObstacleSearchBounds(obstacle, horizon_sec);
-    if (BoundsOverlapWithExpansion(trajectory_bounds, polygon_bounds,
+    if (force_include ||
+        BoundsOverlapWithExpansion(trajectory_bounds, polygon_bounds,
                                    expansion_m)) {
       filtered.emplace_back(obstacle);
     }

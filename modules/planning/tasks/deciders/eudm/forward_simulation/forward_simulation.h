@@ -5,6 +5,8 @@
 #define PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_
 
 #include <memory>
+#include <string>
+#include <unordered_map>
 #include <Eigen/Dense>
 
 #include "common/frame/frame.h"
@@ -15,6 +17,30 @@
 
 namespace deepway {
 namespace planning {
+
+// Compute the minimum distance from the front two corners of box1 to the
+// edges of box2, measured along box1's heading direction.  For each front
+// corner of box1, a ray is cast along box1's heading; the intersection of
+// each ray with each edge of box2 is computed, and the minimum distance
+// (t >= 0) is returned.  Returns +infinity if no intersection is found
+// (i.e., box2 is behind box1 or completely to the side).
+double FrontDistanceAlongHeading(const pnc::Box2d& box1,
+                                 const pnc::Box2d& box2);
+
+// Check if box2 is directly in front of box1 along box1's heading direction.
+// Returns true if box2 is ahead of box1 (front of box1 projected forward
+// intersects box2), false otherwise.
+bool IsObstacleInFront(const pnc::Box2d& box1,
+                        const pnc::Box2d& box2,
+                        double tolerance = 0.0);
+
+// Check if box2 is longitudinally ahead of box1 along box1's heading
+// direction, ignoring lateral position.  Returns true if the maximum forward
+// projection of box2's corners onto box1's heading direction is greater than
+// box1's half-length (i.e., at least part of box2 is ahead of box1's front
+// edge).
+bool IsObstacleAhead(const pnc::Box2d& box1,
+                      const pnc::Box2d& box2);
 
 class ForwardSimulation {
  public:
@@ -87,7 +113,8 @@ class ForwardSimulation {
   void FindGapVehicles(
       Frame* const frame, EudmScenario* const scenario,
       const DcpAction& action,
-      std::string* gap_front_id, std::string* gap_rear_id);
+      std::string* gap_front_id, std::string* gap_rear_id,
+      std::string* gap_lane_id = nullptr);
 
   // Determine the reference line on which the gap should be looked up for a
   // given action. For lane change actions, uses the target lane (current
@@ -106,6 +133,7 @@ class ForwardSimulation {
 
   void ApplyGapBasedPlanning(
       const std::string& gap_front_id, const std::string& gap_rear_id,
+      const std::string& gap_lane_id,
       const std::vector<pnc::PathPoint>& target_path,
       const State& init_state,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
@@ -119,15 +147,23 @@ class ForwardSimulation {
       std::vector<double>& dt_steps, Frame* const frame, 
       const DcpAction& action, EudmScenario* const scenario);
 
+  // EgoAgentForwardSimOneStep outputs the ego's current leading vehicle id
+  // via ego_leading_id (may be empty when no leading vehicle is found).
   bool EgoAgentForwardSimOneStep(
       double dt, Frame* const frame, const IdmConfigs& idm_params,
       const PurePursuitConfigs& pp_params,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action, EudmScenario* const scenario,
-      const std::string& gap_front_id, const std::string& gap_rear_id);
+      const std::string& gap_front_id, const std::string& gap_rear_id,
+      const std::string& gap_lane_id,
+      std::string* ego_leading_id);
 
+  // OtherAgentsForwardSimOneStep takes the ego's leading vehicle id computed
+  // by EgoAgentForwardSimOneStep as an input (ego_leading_id).
   bool OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame,
-                                    EudmScenario* const scenario);
+                                    EudmScenario* const scenario,
+                                    const std::string& ego_leading_id,
+                                    const std::string& gap_rear_id = "");
 
   bool PropagateOneStep(double sim_dt, IdmConfigs& idm_params,
                         const PurePursuitConfigs& pp_params,
@@ -137,8 +173,11 @@ class ForwardSimulation {
                         const LonState& leading_state,
                         Control* const last_control, State* const next_state,
                         bool use_cacc = false,
-                        const LonState* gap_front_state = nullptr,
-                        double lat_track_offset = 0.0);
+                        double lat_track_offset = 0.0,
+                        const std::string& leading_id = "",
+                        double perception_acc = 0.0,
+                        bool protection_collision = false,
+                        bool is_rear = false);
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,
@@ -147,6 +186,14 @@ class ForwardSimulation {
   void LimitLateralControl(double dt, double velocity, double last_steer_angle,
                            double* const steer_angle);
 
+  // Same as LimitLateralControl but without the SteerAngleRateLimit rate
+  // clamping.  Used when use_cacc=false in PropagateOneStep.
+  void LimitLateralControlNoRate(double dt, double velocity,
+                                  double last_steer_angle,
+                                  double* const steer_angle);
+
+  double SteerAngleRateLimit(double velocity, double steer_ratio) const;
+
   const std::shared_ptr<ReferenceLineInfo> GetTargetRefLine(
       const DcpAction& action, Frame* const frame);
 
@@ -154,7 +201,8 @@ class ForwardSimulation {
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action,
-      std::pair<std::string, LonState>* const leading_vehicle);
+      std::pair<std::string, LonState>* const leading_vehicle,
+      EudmScenario* const scenario = nullptr);
 
   bool FindLeadVehicleOnLeaderRefLine(
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,
@@ -163,15 +211,23 @@ class ForwardSimulation {
   void FindObstsLeadingVehicle(size_t index,
                                const std::vector<ObstacleInfo>& obst_vec,
                                const std::shared_ptr<ReferenceLineInfo>& current_ref_line,
-                               LonState* const leading_lon_state);
+                               LonState* const leading_lon_state,
+                               std::string* const leading_id = nullptr);
 
-  // Detect cut-in (sudden leading-vehicle distance drop > 5 m) and adapt
-  // time-headway / safe-distance to prevent aggressive deceleration, with
-  // gradual linear recovery over 3 s.  Also computes relaxed min_jerk and
-  // min_acc with the same recovery mechanism for LimitLongitudinalControl.
+  bool FindObstsLeadingVehicleProtection(
+      size_t index, const std::vector<ObstacleInfo>& obst_vec,
+      const std::shared_ptr<ReferenceLineInfo>& current_ref_line,
+      const std::string& ego_leading_id);
+
+  // Detect cut-in (sudden leading-vehicle distance drop > 5 m, or the leading
+  // vehicle id changes) and adapt time-headway / safe-distance to prevent
+  // aggressive deceleration, with gradual linear recovery over 3 s.  Also
+  // computes relaxed min_jerk and min_acc with the same recovery mechanism for
+  // LimitLongitudinalControl.
   void ApplyCutInAdaptation(double sim_dt, const LonState& leading_state,
-                            const State& init_state, IdmConfigs* idm_params,
-                            double* min_jerk, double* min_acc);
+                            const State& init_state, double *thw_factor, double *safe_dist_factor,
+                            double* min_jerk, double* min_acc,
+                            const std::string& leading_id = "");
 
   // Generate a default backup future: deceleration-to-stop trajectory
   // along the platoon leader's reference line with max jerk and deceleration.
@@ -203,9 +259,32 @@ class ForwardSimulation {
   static thread_local double last_leading_s_;
   static thread_local bool cut_in_active_;
   static thread_local double cut_in_duration_;
+  static thread_local bool braking_comfort_;
+  
+  // Dedicated state / timer for a cut-in detected at the very first state
+  // (lay1 first step) of the previous forward simulation, keyed by the
+  // lateral behavior (EudmLatAction ordinal), mirroring
+  // last_lay1_first_step_leading_id_/s_.  Only handled inside the lay1
+  // first-step condition; the actual recovery is carried by the shared
+  // cut_in_active_/cut_in_duration_ mechanism.
+  static std::unordered_map<int, bool> first_step_cut_in_active_;
+  static std::unordered_map<int, double> first_step_cut_in_duration_;
   // Whether the leading vehicle (min of immediate leader and platoon leader)
   // is faster than ego.  Set and consumed by ApplyCutInAdaptation.
   static thread_local bool leading_vehicle_faster_;
+  // Id of the previously tracked leading vehicle.  Used by ApplyCutInAdaptation
+  // to detect cut-in when the leading vehicle id changes (a different vehicle
+  // became the leader, e.g. a car merged into the lane ahead of ego).
+  static thread_local std::string last_leading_id_;
+
+  static std::string lead_vehicle_target_lane_id_;
+
+  static std::unordered_map<int, std::string>
+      last_lay1_first_step_leading_id_;
+  static std::unordered_map<int, double>
+      last_lay1_first_step_leading_s_;
+
+  static std::unordered_map<int, bool> first_step_processed_;
 
   // Thread-local: each worker thread gets its own copy to avoid data races
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>

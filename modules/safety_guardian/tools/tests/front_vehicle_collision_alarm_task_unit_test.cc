@@ -49,11 +49,17 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vehicle_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 3.0;
-  alarm->hard_brake_accel_mps2 = -3.0;
-  alarm->hard_brake_thw_sec = 3.0;
+  alarm->hard_brake_decel_mps2 = 3.0;
+  alarm->critical_decel_mps2 = 5.0;
   alarm->hard_brake_distance_m = 40.0;
+  alarm->imminent_gap_m = 20.0;
+  alarm->critical_gap_m = 8.0;
+  alarm->imminent_ttc_sec = 1.5;
+  alarm->critical_ttc_sec = 0.8;
   alarm->same_direction_heading_deg = 60.0;
   alarm->consecutive_frames = 3;
+  config.ego_region_map.ego_front_offset_m = 6.0;
+  config.ego_region_map.ego_half_width_m = 1.3;
   return config;
 }
 
@@ -134,21 +140,59 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
              "3s-gate latch at ttc=2.5s is HMI warning, not action");
 }
 
-void TestCrossingTtcUsesExistingTtc() {
+void TestCrossingSoftNeedsLateralArrival() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(12);
   obstacle.region.left_crossing_area = true;
   obstacle.ttc_sec = 1.0;
+  obstacle.sl_coordinate.SL_l = 4.0;
+  obstacle.sl_coordinate.SL_l_dot = -0.5;  // pred |l|=3.5 > half_width 1.3
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "crossing ttc execute");
-  ExpectTrue(AlarmActive(frame), "crossing ttc should latch");
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing soft without lat execute");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing soft TTC without lateral arrival must not alarm");
+}
+
+void TestCrossingSoftWithLateralArrivalLatches() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(25);
+  obstacle.region.left_crossing_area = true;
+  obstacle.ttc_sec = 1.0;
+  obstacle.sl_coordinate.SL_l = 2.0;
+  obstacle.sl_coordinate.SL_l_dot = -1.0;  // pred |l|=1.0 < half_width 1.3
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing soft+lat execute");
+  ExpectTrue(AlarmActive(frame),
+             "crossing soft TTC with lateral arrival should latch");
   const auto* evidence =
       FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "ttc=1.0s should raise classified evidence to IMMINENT");
+             "soft ttc=1.0s should raise classified evidence to IMMINENT");
+}
+
+void TestCrossingCollisionTtcLatches() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(24);
+  obstacle.region.left_crossing_area = true;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_l = 5.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;  // soft lat would fail; coll path skips
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 15.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing coll ttc execute");
+  ExpectTrue(AlarmActive(frame), "crossing collision_info.ttc should latch");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "collision ttc=1.0s should raise evidence to IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -156,28 +200,51 @@ void TestHardBrakeNeedsProximityGate() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(13);
   obstacle.region.front_driving_area = true;
-  obstacle.ax = -4.0;
-  obstacle.ay = 0.0;
-  obstacle.thw_sec = 8.0;
+  obstacle.ttc_sec = 3.0;  // not below TTC gate; hard-brake path only
   obstacle.sl_coordinate.SL_s = 80.0;
+  obstacle.vel_x_rel = -30.0;
+  obstacle.vx = 5.0;
+  obstacle.vy = 0.0;
+  obstacle.ax = 0.0;
+  obstacle.ay = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "far hard brake execute");
   ExpectTrue(!AlarmActive(frame), "far hard brake should not alarm");
 }
 
-void TestHardBrakeWithThwGate() {
+void TestHardBrakeWithDistanceGate() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(14);
   obstacle.region.front_driving_area = true;
-  obstacle.ax = -4.0;
+  obstacle.ttc_sec = 3.0;  // == threshold => PassesTtc false
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 5.0;
+  obstacle.vy = 0.0;
+  obstacle.ax = 0.0;
   obstacle.ay = 0.0;
-  obstacle.thw_sec = 2.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "near hard brake execute");
   ExpectTrue(AlarmActive(frame), "near hard brake should latch");
+}
+
+void TestHardBrakeNeedsClosing() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(26);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 3.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.vel_x_rel = 0.0;  // not approaching
+  obstacle.vx = 20.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "no closing execute");
+  ExpectTrue(!AlarmActive(frame),
+             "hard brake without closing should not alarm");
 }
 
 void TestCrossingIgnoresHardBrake() {
@@ -185,9 +252,13 @@ void TestCrossingIgnoresHardBrake() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(15);
   obstacle.region.right_crossing_area = true;
-  obstacle.ax = -5.0;
-  obstacle.thw_sec = 1.0;
   obstacle.ttc_sec = 10.0;
+  obstacle.thw_sec = 1.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = -4.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 5.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing hard brake execute");
@@ -312,9 +383,12 @@ void TestAlreadyOverlappingFrontCollision() {
 
 int main() {
   deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestCrossingTtcUsesExistingTtc();
+  deepway::safety_guardian::TestCrossingSoftNeedsLateralArrival();
+  deepway::safety_guardian::TestCrossingSoftWithLateralArrivalLatches();
+  deepway::safety_guardian::TestCrossingCollisionTtcLatches();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
-  deepway::safety_guardian::TestHardBrakeWithThwGate();
+  deepway::safety_guardian::TestHardBrakeWithDistanceGate();
+  deepway::safety_guardian::TestHardBrakeNeedsClosing();
   deepway::safety_guardian::TestCrossingIgnoresHardBrake();
   deepway::safety_guardian::TestNonVehicleIgnored();
   deepway::safety_guardian::TestMissedFrameResetsCount();

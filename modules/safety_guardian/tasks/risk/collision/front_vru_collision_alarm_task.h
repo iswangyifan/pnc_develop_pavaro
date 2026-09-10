@@ -29,9 +29,11 @@ class FrontVruCollisionAlarmTask : public Task {
  private:
   bool EvaluateDrivingCorridor(
       const WorldModelObstacle& obstacle, const EgoState& ego,
-      const FrontVruCollisionAlarmConfig& config) const;
+      const FrontVruCollisionAlarmConfig& config,
+      double ego_front_offset_m) const;
   bool EvaluateCrossing(const WorldModelObstacle& obstacle,
-                        const FrontVruCollisionAlarmConfig& config) const;
+                        const FrontVruCollisionAlarmConfig& config,
+                        double ego_half_width_m) const;
 
   std::size_t consecutive_hit_frames_ = 0;
 };

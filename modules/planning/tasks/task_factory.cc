@@ -61,8 +61,16 @@ std::shared_ptr<Task> TaskFactory::CreateTask(const pnc::TaskType& task_type) {
   if (task_iter == task_map_.end()) {
     return nullptr;
   }
+
   auto task_ptr = task_iter->second;
   task_ptr->Reset();
+
+  auto default_task_config_iter = default_task_coinfig_map_.find(task_type);
+  if (default_task_config_iter == default_task_coinfig_map_.end()) {
+    AERROR << "No default task config for task: " << pnc::TaskType_Name(task_type);
+    return task_ptr;
+  }
+  task_ptr->Init(default_task_config_iter->second);
   return task_ptr;
 }
 

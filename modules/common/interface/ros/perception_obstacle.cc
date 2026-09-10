@@ -41,6 +41,7 @@ void PerceptionObstacleConversion(
   proto_ptr->set_obs_probs(msg.obs_probs());
   proto_ptr->set_tracking_time(msg.tracking_time());
   proto_ptr->set_fusion_state(msg.fusion_state());
+  proto_ptr->set_whole_ass_status(msg.whole_ass_status());
 }
 
 }  // namespace pnc

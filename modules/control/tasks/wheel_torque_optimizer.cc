@@ -188,6 +188,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // double acc_observation = pnc::TruckStateProvider::acceleration();
   double acc_observation =
       local_view.chassis_info->vehicle_speed_info().acceleration();
+  
+  // 低通滤波底盘加速度，每帧更新
+  if (!filtered_acc_initialized_) {
+    filtered_acc_ = acc_observation;
+    filtered_acc_initialized_ = true;
+  }
+  const double alpha = 0.3;
+  filtered_acc_ = alpha * acc_observation + (1.0 - alpha) * filtered_acc_;
+
   if (!is_acc_observer_initialized_) {
     acc_kalman_filter_.Reset(acc_observation);
     is_acc_observer_initialized_ = true;
@@ -209,7 +218,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
   if (pnc::TruckStateProvider::speed() > 0.3 && acceleration_cmd < 0.0 &&
-      acc_kalman < -0.5 && !is_bosch_ebs) {
+      acc_kalman < -0.5 && !is_bosch_ebs && !is_decel_feedback_enabled) {
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(true);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acc_kalman);
 
@@ -415,6 +424,79 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // ADEBUG << "limit_second_start: " << limit_second_start;
   // ADEBUG << "path_remain_: " << path_remain_;
 
+  // 考虑执行器延时：使用延时后的历史指令与当前实际加速度对比，避免过补偿和振荡
+  double actuator_delay = FLAGS_ctrl_dec_closed_loop_actuator_delay;
+  size_t delay_steps = static_cast<size_t>(std::max(1.0, actuator_delay / FLAGS_control_period));
+  size_t max_history_size = delay_steps + 5; 
+  accel_cmd_history_.push_back(acceleration_cmd);
+  while (accel_cmd_history_.size() > max_history_size) {
+    accel_cmd_history_.pop_front();
+  }
+
+  // 减速度闭环控制：基于实际减速度与指令减速度的偏差进行PI补偿
+  // 低速、小减速度下电制动和EBS制动响应不足，导致车辆减速度小于指令减速度，出现制动不足的情况
+  if (FLAGS_ctrl_enable_dec_closed_loop && 
+      pnc::TruckStateProvider::speed() >= -0.1 && 
+      pnc::TruckStateProvider::speed() < 1.5 &&   // 2.0
+      acceleration_cmd < 0.2 &&
+      !is_bosch_ebs && 
+      trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE && 
+      !is_in_lane_break_hold_mode_) {
+
+    is_decel_feedback_enabled = true;
+    double decel_compensation = 0.0;
+
+    // 使用延时后的历史指令计算误差，而非当前指令
+    double delayed_cmd = acceleration_cmd;
+    if (accel_cmd_history_.size() > delay_steps) {
+      size_t delayed_index = accel_cmd_history_.size() - 1 - delay_steps;
+      delayed_cmd = accel_cmd_history_[delayed_index];
+    }
+
+    double decel_error = delayed_cmd - filtered_acc_;  // 负值=制动不足
+    if (std::fabs(decel_error) < 0.08) {
+      decel_error = 0.0;
+    }
+
+    double decel_error_kalman = acc_kalman;
+    double dt = FLAGS_control_period;
+    
+    // 积分项累积
+    decel_error_integral_ += decel_error * dt;
+    decel_error_integral_ = pnc::Clamp(decel_error_integral_, -1.5, 1.5);
+
+    // PI 控制
+    double kp = 0.5;
+    double ki = 0.4;
+    if (pnc::TruckStateProvider::speed() < 0.5) {
+      kp = 0.66;
+      ki = 0.66;
+    }
+
+    decel_compensation = kp * decel_error + ki * decel_error_integral_;
+    
+    decel_compensation = pnc::Clamp(decel_compensation, -1.4, 0.1);
+    
+    acceleration_cmd = acceleration_cmd + decel_compensation;
+    
+    ADEBUG << "[DecelFeedback] delay_steps=" << delay_steps
+           << ", delayed_cmd=" << delayed_cmd
+           << ", error=" << decel_error 
+           << ", integral=" << decel_error_integral_
+           << ", compensation=" << decel_compensation
+           << ", cmd_after=" << acceleration_cmd;
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
+  } else {
+    is_decel_feedback_enabled = false;
+    decel_error_integral_ = 0.0;
+    if (trajectory_message_->scenario_status().scenario_type() !=
+        pnc::ScenarioType::PLATOON_TOLL_GATE) {
+      accel_cmd_history_.clear();
+    }
+  }
+
   if (trajectory_message_->replan_reason() == "lane_break" &&
       trajectory_message_->is_replan()) {
     is_in_lane_break_hold_mode_ = true;
@@ -455,9 +537,23 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
+    } else if (trajectory_message_->scenario_status().scenario_type() ==
+               pnc::ScenarioType::PLATOON_TOLL_GATE &&
+               pnc::TruckStateProvider::speed() <= 0.1) {
+      is_in_lane_break_hold_mode_ = true;
+      acceleration_cmd = -2.0;
+      cmd->set_standstill_brake(true);
+      cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
+      ADEBUG << "STOP Logic: Triggered, entering hold mode.";
     }
 
-    if (is_in_lane_break_hold_mode_ && wheel_torque_cmd > 1000.0) {
+    // 退出保持别拿 wheel_torque_cmd 判：里面的扭矩观测器每帧在复位值(静阻力)和
+    // 收敛值(≈0)之间跳，光这一项就有 ±1400N·m，比阈值还大，保持模式会逐帧通断，
+    // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
+    // 0.1 是观测器收敛时原扭矩阈值的等价值。
+    const double kExitHoldModeAcc = 0.1;
+    if (is_in_lane_break_hold_mode_ &&
+        acceleration_cmd_for_torque > kExitHoldModeAcc) {
       if (trajectory_message_->replan_reason() == "lane_break" &&
           trajectory_message_->is_replan()) {
         ADEBUG << "LaneBreak Logic: keep hold mode.";
@@ -502,6 +598,65 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     acceleration_cmd += (-0.5 * GRA_ACC * vehicle_pitch_angle);
     debug->set_acc_after_slope_compensation(acceleration_cmd);
     ADEBUG << "torque_cmd after slope compensation: " << acceleration_cmd;
+  }
+
+  // 8. 定点停车逻辑（收费站使用）
+  // 参考终点精准停车逻辑：前馈运动学 + 速度误差反馈
+  double acceleration_cmd_for_stop_point = acceleration_cmd;
+  if (FLAGS_ctrl_enable_point_stop_logic) {
+    double stop_point_distance = trajectory_message_->min_stop_distance() - 1.15; // 1.15根据实车数据看的，需根据实车数据修改
+    double planning_latency = pnc::Time::NowInMilliSeconds() -
+                              trajectory_message_->header().timestamp_sec() * 1000.0;
+    stop_point_distance -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
+    double tar_speed = 0.0;
+    
+    bool is_stop_point_valid = false;
+    if (stop_point_distance >= -0.5) {
+      theshold_switching_stop_point_++;
+      if (theshold_switching_stop_point_ > 101) {
+        theshold_switching_stop_point_ = 101;
+      }
+    } else {
+      theshold_switching_stop_point_ = 0;
+    }
+    if (theshold_switching_stop_point_ > 100) {
+      is_stop_point_valid = true;
+    }
+    ADEBUG << "Stop Point Logic: stop_point_distance=" << stop_point_distance
+           << ", planning_latency=" << planning_latency << " ms, speed=" << pnc::TruckStateProvider::speed();
+
+    // if (trajectory_message_->scenario_status().scenario_type() ==
+    //     pnc::ScenarioType::PLATOON_TOLL_GATE && 
+    if(is_stop_point_valid) {
+      const double ego_speed = pnc::TruckStateProvider::speed();
+
+      if (stop_point_distance > 0.1) {
+        double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance);
+        acc_exp = pnc::Clamp(acc_exp, -1.0, 0.0);
+
+        tar_speed = ego_speed + acc_exp * FLAGS_control_period;
+        tar_speed = pnc::Clamp(tar_speed, 0.0, ego_speed);
+
+        double speed_err = tar_speed - ego_speed;
+        acceleration_cmd_for_stop_point = 6.0 * speed_err + acc_exp;
+        acceleration_cmd_for_stop_point = pnc::Clamp(acceleration_cmd_for_stop_point, -3.0, 0.0);
+        // acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, acceleration_cmd);
+
+        ADEBUG << "Stop Point Logic: approaching, dist=" << stop_point_distance
+               << ", speed=" << ego_speed << ", acc_exp=" << acc_exp
+               << ", tar_speed=" << tar_speed << ", cmd=" << acceleration_cmd_for_stop_point;
+      } else {
+        if (ego_speed < 0.2) {
+          acceleration_cmd_for_stop_point = -2.5;
+          ADEBUG << "Stop Point Logic: stopped, dist=" << stop_point_distance
+                << ", speed=" << ego_speed << ", apply hold brake";
+        } else {
+          acceleration_cmd_for_stop_point += -0.5;
+        }
+      }
+    }
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_stop_point);
   }
 
   // previous_acceleration_cmd_ = acceleration_cmd;
@@ -657,7 +812,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
       if (!flag_use_negative_torque_) {
         brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
-        if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
+        // if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
+        if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_ && !FLAGS_ctrl_enable_dec_closed_loop) {
           brake_acceleration_cmd += -0.5;
         }
         wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
@@ -1082,6 +1238,10 @@ void WheelTorqueOptimizer::Reset() {
   previous_acceleration_cmd_ = 0.0;
   previous_brake_acceleration_cmd_ = 0.0;
   epb_request_ = pnc::EpbRequest::INVALID;
+  decel_error_integral_ = 0.0;
+  filtered_acc_initialized_ = false;
+  filtered_acc_ = 0.0;
+  accel_cmd_history_.clear();
   full_stop_ = false;
   InitKalmanFilter();
   acceleration_filter_.Reset();

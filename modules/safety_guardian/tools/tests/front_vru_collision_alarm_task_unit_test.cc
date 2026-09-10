@@ -49,11 +49,17 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vru_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 4.0;
-  alarm->hard_brake_accel_mps2 = -2.0;
-  alarm->hard_brake_thw_sec = 2.5;
+  alarm->hard_brake_decel_mps2 = 2.0;
+  alarm->critical_decel_mps2 = 4.0;
   alarm->hard_brake_distance_m = 25.0;
+  alarm->imminent_gap_m = 12.0;
+  alarm->critical_gap_m = 5.0;
+  alarm->imminent_ttc_sec = 1.5;
+  alarm->critical_ttc_sec = 0.8;
   alarm->same_direction_heading_deg = 90.0;
   alarm->consecutive_frames = 3;
+  config.ego_region_map.ego_front_offset_m = 6.0;
+  config.ego_region_map.ego_half_width_m = 1.3;
   return config;
 }
 
@@ -128,16 +134,50 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
              "pedestrian ttc should write classified evidence");
 }
 
-void TestBicycleCrossingTtc() {
+void TestBicycleCrossingSoftNeedsLateralArrival() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(22, WorldModelObstacle::ObstacleType::BICYCLE);
   obstacle.region.right_crossing_area = true;
   obstacle.ttc_sec = 2.0;
+  obstacle.sl_coordinate.SL_l = -4.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.5;  // pred |l|=3.0 > half_width 1.3
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing execute");
-  ExpectTrue(AlarmActive(frame), "bicycle crossing ttc should latch");
+  ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing soft without lat");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing soft TTC without lateral arrival must not alarm");
+}
+
+void TestBicycleCrossingSoftWithLateralArrivalLatches() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(29, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.right_crossing_area = true;
+  obstacle.ttc_sec = 2.0;
+  obstacle.sl_coordinate.SL_l = -3.0;
+  obstacle.sl_coordinate.SL_l_dot = 1.0;  // pred |l|=1.0 < half_width 1.3
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing soft+lat execute");
+  ExpectTrue(AlarmActive(frame),
+             "bicycle crossing soft TTC with lateral arrival should latch");
+}
+
+void TestBicycleCrossingCollisionTtcLatches() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(28, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.right_crossing_area = true;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_l = -5.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::RIGHT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing coll ttc execute");
+  ExpectTrue(AlarmActive(frame),
+             "bicycle crossing collision_info.ttc should latch");
 }
 
 void TestVehicleIgnored() {
@@ -160,27 +200,53 @@ void TestHardBrakeNeedsProximityGate() {
   auto obstacle =
       MakeVru(24, WorldModelObstacle::ObstacleType::BICYCLE);
   obstacle.region.front_driving_area = true;
-  obstacle.ax = -3.0;
-  obstacle.thw_sec = 8.0;
+  obstacle.ttc_sec = 4.0;
   obstacle.sl_coordinate.SL_s = 80.0;
+  obstacle.vel_x_rel = -30.0;
+  obstacle.vx = 5.0;
+  obstacle.vy = 0.0;
+  obstacle.ax = 0.0;
+  obstacle.ay = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "far vru hard brake execute");
   ExpectTrue(!AlarmActive(frame), "far vru hard brake should not alarm");
 }
 
-void TestHardBrakeWithThwGate() {
+void TestHardBrakeWithDistanceGate() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle =
       MakeVru(25, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.front_driving_area = true;
-  obstacle.ax = -3.0;
-  obstacle.thw_sec = 2.0;
+  obstacle.ttc_sec = 4.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.vel_x_rel = -16.0;
+  obstacle.vx = 5.0;
+  obstacle.vy = 0.0;
+  obstacle.ax = 0.0;
+  obstacle.ay = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "near vru hard brake execute");
   ExpectTrue(AlarmActive(frame), "near vru hard brake should latch");
+}
+
+void TestHardBrakeNeedsClosing() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle =
+      MakeVru(30, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 4.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.vel_x_rel = 1.0;
+  obstacle.vx = 20.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru no closing execute");
+  ExpectTrue(!AlarmActive(frame),
+             "vru hard brake without closing should not alarm");
 }
 
 void TestVruCollisionTtcPreferredOverGapTtc() {
@@ -215,10 +281,13 @@ void TestVruFrontCollisionWithoutRegion() {
 
 int main() {
   deepway::safety_guardian::TestPedestrianTtcLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestBicycleCrossingTtc();
+  deepway::safety_guardian::TestBicycleCrossingSoftNeedsLateralArrival();
+  deepway::safety_guardian::TestBicycleCrossingSoftWithLateralArrivalLatches();
+  deepway::safety_guardian::TestBicycleCrossingCollisionTtcLatches();
   deepway::safety_guardian::TestVehicleIgnored();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
-  deepway::safety_guardian::TestHardBrakeWithThwGate();
+  deepway::safety_guardian::TestHardBrakeWithDistanceGate();
+  deepway::safety_guardian::TestHardBrakeNeedsClosing();
   deepway::safety_guardian::TestVruCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestVruFrontCollisionWithoutRegion();
   if (deepway::safety_guardian::g_failures != 0) {

@@ -42,6 +42,9 @@ struct CollisionQueryObject {
   bool has_velocity = false;
   double vx = 0.0;
   double vy = 0.0;
+  bool has_acceleration = false;
+  double ax = 0.0;
+  double ay = 0.0;
 };
 
 struct CollisionQueryPathOptions {

@@ -1176,7 +1176,7 @@ stage_config: {
       speed_controller_input_limit: 2.0
       station_error_limit: 4.0
       preview_window: 10 # 20.0
-      standstill_acceleration: -0.4
+      standstill_acceleration: -0.5
       fullstop_out_count_threshold: 10
       fullstop_in_count_threshold: 10
       acceleration_observer_damp_ratio: 4.707
@@ -1256,7 +1256,7 @@ stage_config: {
     lat_controller_config: {
       enable_mpc_sl_optimizer_task: true
       solver_config: {
-          mpc_ts: 0.1
+          mpc_ts: 0.05
           eps_abs: 0.001     
           eps_rel: 0.001     
           max_iteration: 5000
@@ -1264,7 +1264,7 @@ stage_config: {
           polish:true
           enable_print_log: false
           prediction_horizon: 30
-          control_horizon: 30
+          control_horizon: 15
           enable_warm_start: true
         }
       weight_lon_error: 1
@@ -1795,31 +1795,39 @@ stage_config: {
       mpc_ts_gain_scheduler: {
         scheduler {
           speed: 0.1
+          ratio: 2.0
+        }
+        scheduler {
+          speed: 2.5 # 9kph
+          ratio: 2.0
+        }
+        scheduler {
+          speed: 5 # 18kph
+          ratio: 1.8
+        }
+        scheduler {
+          speed: 7 # 25kph
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 9 # 32kph
+          ratio: 1.2
+        }
+        scheduler {
+          speed: 11 # 40kph
           ratio: 1.0
         }
         scheduler {
-          speed: 1.5
+          speed: 17 # 61kph
           ratio: 1.0
         }
         scheduler {
-          speed: 2.5
-          ratio: 1.0
+          speed: 21 # 76kph
+          ratio: 0.8
         }
         scheduler {
-          speed: 5
-          ratio: 1.0
-        }
-        scheduler {
-          speed: 15
-          ratio: 1.0
-        }
-        scheduler {
-          speed: 20
-          ratio: 1.0
-        }
-        scheduler {
-          speed: 25
-          ratio: 1.0
+          speed: 25 # 90kph
+          ratio: 0.8
         }
       }
       steer_bound_gain_scheduler: {

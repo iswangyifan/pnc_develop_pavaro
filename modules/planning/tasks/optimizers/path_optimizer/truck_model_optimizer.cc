@@ -541,6 +541,119 @@ double TruckModelOptimizer::SmoothLConvergenceRateWithTargetGapScale(
       (kMinTargetGapLRate - base_l_convergence_rate) * smooth_ratio;
 }
 
+bool TruckModelOptimizer::IsLateralShiftActive() const {
+  return internal_ != nullptr &&
+      internal_->planning_status().has_lateral_shift_status() &&
+      internal_->planning_status().lateral_shift_status().type() !=
+          LateralShiftStatus::NONE;
+}
+
+double TruckModelOptimizer::GetCurrentLateralShiftTargetL() const {
+  if (!IsLateralShiftActive()) {
+    return 0.0;
+  }
+
+  const auto& lateral_shift_status =
+      internal_->planning_status().lateral_shift_status();
+  if (lateral_shift_status.type() == LateralShiftStatus::LEFT) {
+    return lateral_shift_status.distance_m();
+  }
+  if (lateral_shift_status.type() == LateralShiftStatus::RIGHT) {
+    return -lateral_shift_status.distance_m();
+  }
+  return 0.0;
+}
+
+bool TruckModelOptimizer::LateralShiftExitLRateRecovery::ShouldStartRecovery(
+    const double last_shift_target_l) const {
+  constexpr bool kEnableLateralShiftExitLRateRecovery = true;
+  constexpr double kLaneShiftExitRecoveryMinGap = 0.1;
+  constexpr double kLaneShiftExitRecoveryMaxGap = 0.2;
+  if (!kEnableLateralShiftExitLRateRecovery) {
+    return false;
+  }
+  const double last_shift_offset = std::fabs(last_shift_target_l);
+  return last_shift_offset >= kLaneShiftExitRecoveryMinGap &&
+      last_shift_offset <= kLaneShiftExitRecoveryMaxGap;
+}
+
+double TruckModelOptimizer::LateralShiftExitLRateRecovery::
+    CalculateRecoveryLRate(const double current_gap) const {
+  constexpr double kLaneShiftExitRecoveryMinGap = 0.1;
+  constexpr double kLaneShiftExitRecoveryMaxGap = 0.2;
+  constexpr double kLaneShiftExitRecoveryMinLRate = 50.0;
+  constexpr double kLaneShiftExitRecoveryMaxLRate = 100.0;
+
+  const double ratio =
+      (kLaneShiftExitRecoveryMaxGap - current_gap) /
+      (kLaneShiftExitRecoveryMaxGap - kLaneShiftExitRecoveryMinGap);
+  const double smooth_ratio = ratio * ratio * (3.0 - 2.0 * ratio);
+  return kLaneShiftExitRecoveryMinLRate +
+      (kLaneShiftExitRecoveryMaxLRate - kLaneShiftExitRecoveryMinLRate) *
+      smooth_ratio;
+}
+
+double TruckModelOptimizer::LateralShiftExitLRateRecovery::UpdateAndApply(
+    const double now, const bool lateral_shift_active,
+    const double lateral_shift_target_l, const double current_gap,
+    const bool recovery_allowed, const double original_l_convergence_rate) {
+  constexpr bool kEnableLateralShiftExitLRateRecovery = true;
+  constexpr double kLaneShiftExitRecoveryMinGap = 0.1;
+  constexpr double kLaneShiftExitRecoveryMaxGap = 0.2;
+  constexpr double kLaneShiftExitRecoveryMaxDuration = 3.0;
+
+  if (!kEnableLateralShiftExitLRateRecovery) {
+    was_lateral_shift_active_ = false;
+    recovery_active_ = false;
+    recovery_allowed_ = false;
+    last_active_lateral_shift_target_l_ = 0.0;
+    return original_l_convergence_rate;
+  }
+  recovery_allowed_ = recovery_allowed;
+
+  if (lateral_shift_active) {
+    last_active_lateral_shift_target_l_ = lateral_shift_target_l;
+    recovery_active_ = false;
+    was_lateral_shift_active_ = true;
+    return original_l_convergence_rate;
+  }
+
+  if (was_lateral_shift_active_) {
+    recovery_active_ = ShouldStartRecovery(last_active_lateral_shift_target_l_);
+    recovery_start_time_ = now;
+  }
+
+  was_lateral_shift_active_ = false;
+
+  if (!recovery_active_) {
+    return original_l_convergence_rate;
+  }
+
+  const double elapsed_time = now - recovery_start_time_;
+  if (elapsed_time < 0.0 || elapsed_time > kLaneShiftExitRecoveryMaxDuration) {
+    recovery_active_ = false;
+    return original_l_convergence_rate;
+  }
+
+  if (!recovery_allowed) {
+    recovery_active_ = false;
+    return original_l_convergence_rate;
+  }
+
+  if (current_gap < kLaneShiftExitRecoveryMinGap) {
+    recovery_active_ = false;
+    return original_l_convergence_rate;
+  }
+  if (current_gap >= kLaneShiftExitRecoveryMaxGap) {
+    return original_l_convergence_rate;
+  }
+
+  const double recovery_l_rate = CalculateRecoveryLRate(current_gap);
+  const double l_convergence_rate =
+      std::max(original_l_convergence_rate, recovery_l_rate);
+  return l_convergence_rate;
+}
+
 void TruckModelOptimizer::ApplyTargetLaneConvergenceReplanScaleFloor() {
   if (!IsRapidTargetLaneConvergenceMode()) {
     return;
@@ -667,6 +780,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
   const double init_l = init_state_(0);
   const double init_theta_error = init_state_(1);
   const double target_l = target_lateral_shift_;
+  const double now = pnc::Time::NowInSeconds();
+  const bool lateral_shift_active = IsLateralShiftActive();
+  const double lateral_shift_target_l = GetCurrentLateralShiftTargetL();
 
   double l_convergence_rate = 1.0;
   if (has_pass_through_target_) {
@@ -690,6 +806,16 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
           SmoothLConvergenceRateWithTargetGapScale(1000.0);
     }
   }
+  const bool lateral_shift_exit_l_rate_recovery_allowed =
+      !has_pass_through_target_ &&
+      lane_change_status_.status() == LaneChangeStatus::LANE_FOLLOW &&
+      (path_boundary_->is_path_boundary_clear() || is_path_boundary_clear_) &&
+      !is_replan_ &&
+      !is_replan_delacy_;
+  l_convergence_rate = lateral_shift_exit_l_rate_recovery_.UpdateAndApply(
+      now, lateral_shift_active, lateral_shift_target_l,
+      std::fabs(init_l - target_lateral_shift_),
+      lateral_shift_exit_l_rate_recovery_allowed, l_convergence_rate);
   if (internal_->planning_status().has_lateral_shift_status() &&
       internal_->planning_status().lateral_shift_status().type() != LateralShiftStatus::NONE &&
       internal_->planning_status().lateral_shift_status().emergency_shift()) {
@@ -977,6 +1103,10 @@ void TruckModelOptimizer::CaptureOcpDebugSnapshot(
       target_lane_convergence_result_.kappa;
   ocp_debug_snapshot_.target_lane_convergence_tlc =
       target_lane_convergence_result_.tlc;
+  ocp_debug_snapshot_.lateral_shift_exit_recovery_active =
+      lateral_shift_exit_l_rate_recovery_.active();
+  ocp_debug_snapshot_.lateral_shift_exit_recovery_allowed =
+      lateral_shift_exit_l_rate_recovery_.allowed();
   ocp_debug_snapshot_.start_point_stitching_l_used =
       start_point_stitching_l_used_;
 }
