@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260909.183555;
+    (*nv_ptr_)["lat_controller_version"] = 20260910.135555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -1616,9 +1616,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // zjc@20260827 Add: Smooth transition for switching between dual MPC
-  const double kMpcSmoothTransitionThreshDeg = 3.0;
+  const double kMpcSmoothTransitionThreshDeg = 10.0;
   const double kMpcSmoothTransitionThreshTime = 2.0;
-  const double kMpcSmoothTransitionStep = 1.0;
+  const double kMpcSmoothTransitionStep = 3.0;
   const double delta_mpc_desired = std::abs(steer_cmd_blended - prev_mpc_steer_out);
 
   if ((use_cartesian_output != prev_use_cartesian_output_) && 
