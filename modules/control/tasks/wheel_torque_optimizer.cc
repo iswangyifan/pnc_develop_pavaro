@@ -457,7 +457,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
     }
 
-    if (is_in_lane_break_hold_mode_ && wheel_torque_cmd > 1000.0) {
+    // 退出保持别拿 wheel_torque_cmd 判：里面的扭矩观测器每帧在复位值(静阻力)和
+    // 收敛值(≈0)之间跳，光这一项就有 ±1400N·m，比阈值还大，保持模式会逐帧通断，
+    // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
+    // 0.1 是观测器收敛时原扭矩阈值的等价值。
+    const double kExitHoldModeAcc = 0.1;
+    if (is_in_lane_break_hold_mode_ &&
+        acceleration_cmd_for_torque > kExitHoldModeAcc) {
       if (trajectory_message_->replan_reason() == "lane_break" &&
           trajectory_message_->is_replan()) {
         ADEBUG << "LaneBreak Logic: keep hold mode.";
@@ -1055,6 +1061,25 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   } else {
     trigger_time = 0.0;
     cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
+  }
+  
+  const auto* trajectory = local_view.trajectory.get();
+  const bool is_estop = trajectory != nullptr && trajectory->has_estop() &&
+                        trajectory->estop().is_estop();
+  const double speed = std::fabs(pnc::TruckStateProvider::speed());
+  const auto gear_request =
+      trajectory != nullptr ? trajectory->gear_request()
+                            : pnc::GearPosition::GEAR_UNKNOWN;
+  if (!is_estop && speed < 0.01 &&
+      (gear_request == pnc::GearPosition::GEAR_N ||
+       gear_request == pnc::GearPosition::GEAR_D)) {
+    cmd->set_gear(gear_request);
+    return;
+  }
+  if(!is_estop && speed < 0.01 && gear_request == pnc::GearPosition::GEAR_P) {
+    cmd->set_gear(pnc::GearPosition::GEAR_N);
+    cmd->mutable_vehicle_body_control()->set_epb_request(pnc::EpbRequest::APPLY);
+    return;
   }
 }
 

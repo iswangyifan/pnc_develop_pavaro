@@ -1,8 +1,10 @@
-import { Application, Container, Graphics, Text } from "pixi.js";
+import { Application, Container, FillPattern, Graphics, Text, Texture } from "pixi.js";
 import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -19,6 +21,9 @@ import {
 
 import {
   EgoPredictedTrajectorySampleDebug,
+  effectiveRiskSeverity,
+  effectiveRiskSource,
+  LaneLineDebug,
   LateralEscapeSideDebug,
   LayerVisibility,
   Point2D,
@@ -29,6 +34,12 @@ import {
   severityColor,
 } from "../data/debugFrame";
 import {
+  occPolygonInfoFields,
+  obstacleInfoFields,
+  rawOccPolygonAtIndex,
+  rawObstacleById,
+} from "../analysis/rawObjectFields";
+import {
   EGO_REGION_FILL_ALPHA,
   EGO_REGION_FILL_COLOR,
   EGO_REGION_STROKE_COLOR,
@@ -38,6 +49,8 @@ import {
 import {
   egoLocalToWorld as egoLocalToWorldCoordinates,
   worldToEgoLocal as worldToEgoLocalCoordinates,
+  historyPointsToEgoView,
+  resolveEgoWorldPoseFromDebugFrame,
 } from "./egoViewTransform";
 import {
   EgoViewState,
@@ -45,14 +58,22 @@ import {
   resetEgoViewZoom,
   zoomEgoView,
 } from "./egoViewState";
+import { classifiedOccPolygons, classifiedOccEntries } from "../data/displayFrame";
+import { VehicleStatePanel } from "../analysis/VehicleStatePanel";
 
 interface Props {
   frame: SafetyGuardianDebugFrame | null;
+  /** Raw debug frame for OCC / obstacle inspector fields (see ../PRINCIPLES.md). */
+  infoFrame?: SafetyGuardianDebugFrame | null;
   isPlaying: boolean;
   layers: LayerVisibility;
   onSelectDebugTarget?: (target: DebugSelectionTarget | null) => void;
   selectedLateralEscapeCandidateId?: string | null;
   predictionTimeResetToken?: number;
+  /** World-frame ego path overlay for takeover analysis (post-takeover horizon). */
+  takeoverPathOverlay?: Array<{ x: number; y: number }> | null;
+  /** Ego-local kinematic prediction from current speed / accel / lat accel. */
+  kinematicPredictOverlay?: Array<{ x: number; y: number }> | null;
 }
 
 export interface PixiWorldViewHandle {
@@ -62,17 +83,17 @@ export interface PixiWorldViewHandle {
 interface PixiLayers {
   grid: Graphics;
   lane: Graphics;
+  refLines: Graphics;
   lateralEscape: Graphics;
   platoon: Graphics;
-  swept: Graphics;
   freespace: Graphics;
-  riskThresholds: Graphics;
   planning: Graphics;
-  egoPredictedTrajectory: Graphics;
-  egoPredictedTrajectorySamples: Graphics;
-  egoRegionMap: Graphics;
   egoHistoryPath: Graphics;
   leadHistoryPath: Graphics;
+  egoPredictedTrajectory: Graphics;
+  egoPredictedTrajectorySamples: Graphics;
+  coarseEnvelope: Graphics;
+  egoRegionMap: Graphics;
   occInner: Graphics;
   occObstacle: Graphics;
   occTarget: Graphics;
@@ -83,6 +104,8 @@ interface PixiLayers {
   evidence: Graphics;
   ego: Graphics;
   measure: Graphics;
+  takeoverPath: Graphics;
+  kinematicPredict: Graphics;
   labels: Container;
 }
 
@@ -137,10 +160,17 @@ interface InspectionTarget {
   selection?: DebugSelectionTarget;
 }
 
+interface MeasurementSegment {
+  start: NumericPoint2D;
+  end: NumericPoint2D;
+}
+
 interface MeasurementState {
   enabled: boolean;
+  /** Completed measure segments (kept until clear). */
+  segments: MeasurementSegment[];
+  /** In-progress segment start; null when idle between segments. */
   start: NumericPoint2D | null;
-  end: NumericPoint2D | null;
   preview: NumericPoint2D | null;
 }
 
@@ -340,7 +370,7 @@ function drawPolyline(
     const screen = toScreen(point, transform);
     graphics.lineTo(finiteOr(screen.x, 0), finiteOr(screen.y, 0));
   });
-  graphics.stroke({ color, width, alpha });
+  graphics.stroke({ color, width, alpha, cap: "round", join: "round" });
 }
 
 function drawDashedPolyline(
@@ -413,6 +443,172 @@ function drawPolygon(
   graphics.poly(polygonToScreenPoints(drawablePolygon, transform), true);
   graphics.fill({ color: fillColor, alpha: fillAlpha });
   graphics.stroke({ color: strokeColor, width: strokeWidth, alpha: 0.95 });
+}
+
+const hatchPatternCache = new Map<string, FillPattern>();
+
+function colorToHex(color: number): string {
+  return `#${(color & 0xffffff).toString(16).padStart(6, "0")}`;
+}
+
+function hatchPatternForColor(color: number, spacingPx: number): FillPattern {
+  const spacing = Math.max(6, spacingPx);
+  const key = `${color}:${spacing}`;
+  const cached = hatchPatternCache.get(key);
+  if (cached != null) {
+    return cached;
+  }
+
+  const tileSize = spacing * 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = tileSize;
+  canvas.height = tileSize;
+  const ctx = canvas.getContext("2d");
+  if (ctx != null) {
+    ctx.clearRect(0, 0, tileSize, tileSize);
+    ctx.strokeStyle = colorToHex(color);
+    ctx.lineWidth = 1.35;
+    ctx.lineCap = "square";
+    const drawLine = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+    ): void => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    };
+    drawLine(0, tileSize, tileSize, 0);
+    drawLine(-tileSize * 0.5, tileSize * 0.5, tileSize * 0.5, -tileSize * 0.5);
+    drawLine(
+      tileSize * 0.5,
+      tileSize * 1.5,
+      tileSize * 1.5,
+      tileSize * 0.5,
+    );
+  }
+
+  const texture = Texture.from(canvas);
+  texture.source.addressMode = "repeat";
+  const pattern = new FillPattern({
+    texture,
+    repetition: "repeat",
+    textureSpace: "global",
+  });
+  hatchPatternCache.set(key, pattern);
+  return pattern;
+}
+
+/** Diagonal hatch fill (no solid fill) + outline for OCC-style polygons. */
+function drawHatchedPolygon(
+  graphics: Graphics,
+  polygon: Point2D[],
+  transform: ViewTransform,
+  hatchColor: number,
+  strokeColor: number,
+  hatchAlpha: number,
+  strokeWidth: number,
+  spacingPx = 8,
+): void {
+  const drawablePolygon = validPoints(polygon);
+  if (drawablePolygon.length < 3) {
+    return;
+  }
+  const ringPoints = polygonToScreenPoints(drawablePolygon, transform);
+  graphics.poly(ringPoints, true);
+  graphics.fill({
+    fill: hatchPatternForColor(hatchColor, spacingPx),
+    alpha: Math.max(0.42, Math.min(0.88, hatchAlpha * 4.5 + 0.22)),
+  });
+  graphics.stroke({ color: strokeColor, width: strokeWidth, alpha: 0.95 });
+}
+
+function drawPolygonCorners(
+  graphics: Graphics,
+  polygon: Point2D[],
+  transform: ViewTransform,
+  color: number,
+  radius = 3.6,
+): void {
+  for (const point of validPoints(polygon)) {
+    const screen = toScreen(point, transform);
+    graphics.circle(finiteOr(screen.x, 0), finiteOr(screen.y, 0), radius);
+    graphics.fill({ color, alpha: 0.95 });
+    graphics.stroke({ color: 0xffffff, width: 1.0, alpha: 0.7 });
+  }
+}
+
+const COARSE_TRACTOR_COLOR = 0x1d4ed8;
+const COARSE_TRAILER_COLOR = 0x7c3aed;
+const COARSE_STROKE_WIDTH = 3.4;
+
+function drawCoarseEnvelopes(
+  graphics: Graphics,
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+  visibility: LayerVisibility["coarseEnvelope"],
+): void {
+  if (!visibility.enabled || (!visibility.tractor && !visibility.trailer)) {
+    return;
+  }
+  const samples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
+  const drawnWindows = new Set<string>();
+  for (const sample of samples) {
+    if (sample.coarse_envelope_valid !== true) {
+      continue;
+    }
+    const windowKey = `${finiteOr(sample.coarse_window_t_begin, 0).toFixed(3)}:${finiteOr(
+      sample.coarse_window_t_end,
+      0,
+    ).toFixed(3)}`;
+    if (drawnWindows.has(windowKey)) {
+      continue;
+    }
+    drawnWindows.add(windowKey);
+
+    if (
+      visibility.tractor &&
+      (sample.tractor_coarse_envelope?.length ?? 0) >= 3
+    ) {
+      drawPolygon(
+        graphics,
+        sample.tractor_coarse_envelope ?? [],
+        transform,
+        COARSE_TRACTOR_COLOR,
+        COARSE_TRACTOR_COLOR,
+        0.08,
+        COARSE_STROKE_WIDTH,
+      );
+      drawPolygonCorners(
+        graphics,
+        sample.tractor_coarse_envelope ?? [],
+        transform,
+        COARSE_TRACTOR_COLOR,
+      );
+    }
+    if (
+      visibility.trailer &&
+      (sample.trailer_coarse_envelope?.length ?? 0) >= 3
+    ) {
+      drawPolygon(
+        graphics,
+        sample.trailer_coarse_envelope ?? [],
+        transform,
+        COARSE_TRAILER_COLOR,
+        COARSE_TRAILER_COLOR,
+        0.08,
+        COARSE_STROKE_WIDTH,
+      );
+      drawPolygonCorners(
+        graphics,
+        sample.trailer_coarse_envelope ?? [],
+        transform,
+        COARSE_TRAILER_COLOR,
+      );
+    }
+  }
 }
 
 function freeSpacePoint(
@@ -527,6 +723,15 @@ function riskSeverityForTarget(
     }
     return String(evidence.severity);
   }
+  for (const event of frame.collision_events ?? []) {
+    if (event.valid === false || String(event.source) !== source) {
+      continue;
+    }
+    if (targetId !== "" && String(event.target_id ?? "") !== targetId) {
+      continue;
+    }
+    return String(event.severity);
+  }
   return null;
 }
 
@@ -602,6 +807,190 @@ function obsSubTypeLabel(value: number | null | undefined): string {
     31: "ST_VAN_MEDIUM",
   };
   return `${names[n] ?? "ST_UNKNOWN"} (${n})`;
+}
+
+type ObstacleIconKind = "pedestrian" | "bicycle" | "car" | "truck";
+
+/** Perception type/sub_type → in-box icon kind. */
+function obstacleIconKind(
+  obstacle: {
+    type?: number | null;
+    sub_type?: number | null;
+  },
+): ObstacleIconKind | null {
+  const type = Math.trunc(Number(obstacle.type ?? Number.NaN));
+  if (type === 3) {
+    return "pedestrian";
+  }
+  if (type === 4) {
+    return "bicycle";
+  }
+  const subType = Math.trunc(Number(obstacle.sub_type ?? Number.NaN));
+  // ST_PEDESTRIAN=10; ST_CYCLIST/MOTORCYCLIST/TRICYCLIST=7/8/9
+  if (subType === 10) {
+    return "pedestrian";
+  }
+  if (subType === 7 || subType === 8 || subType === 9) {
+    return "bicycle";
+  }
+  // ST_CAR=3; ST_VAN/VAN_MICRO/VAN_MEDIUM=4/30/31 → car
+  if (subType === 3 || subType === 4 || subType === 30 || subType === 31) {
+    return "car";
+  }
+  // ST_TRUCK=5; ST_BUS=6 → truck-like
+  if (subType === 5 || subType === 6) {
+    return "truck";
+  }
+  // Generic VEHICLE without useful sub_type → car
+  if (type === 5) {
+    return "car";
+  }
+  return null;
+}
+
+function polygonScreenExtent(
+  points: Point2D[],
+  transform: ViewTransform,
+): { width: number; height: number } {
+  const screens = validPoints(points).map((point) => toScreen(point, transform));
+  if (screens.length === 0) {
+    return { width: 0, height: 0 };
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  screens.forEach((screen) => {
+    const x = finiteOr(screen.x, 0);
+    const y = finiteOr(screen.y, 0);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  });
+  return {
+    width: Math.max(0, maxX - minX),
+    height: Math.max(0, maxY - minY),
+  };
+}
+
+/** Type glyph centered in the obstacle box (screen px). */
+function drawObstacleTypeIconInBox(
+  graphics: Graphics,
+  center: Point2D,
+  polygon: Point2D[],
+  transform: ViewTransform,
+  kind: ObstacleIconKind,
+  color: number,
+): void {
+  const screen = toScreen(center, transform);
+  const x = finiteOr(screen.x, 0);
+  const y = finiteOr(screen.y, 0);
+  const extent = polygonScreenExtent(polygon, transform);
+  const boxSize = Math.min(extent.width, extent.height);
+  // Fit inside the box; keep a readable floor for tiny footprints.
+  const size = clamp(boxSize * 0.72, 12, 34);
+  const strokeW = Math.max(1.4, size * 0.08);
+
+  if (kind === "pedestrian") {
+    const headR = size * 0.16;
+    const headY = y - size * 0.32;
+    const neckY = headY + headR + 1;
+    const hipY = y + size * 0.08;
+    const footY = y + size * 0.42;
+    graphics.circle(x, headY, headR);
+    graphics.fill({ color, alpha: 0.95 });
+    graphics.circle(x, headY, headR);
+    graphics.stroke({ color: 0xffffff, width: 1.2, alpha: 0.9 });
+    graphics.moveTo(x, neckY);
+    graphics.lineTo(x, hipY);
+    graphics.moveTo(x - size * 0.28, neckY + size * 0.12);
+    graphics.lineTo(x + size * 0.28, neckY + size * 0.12);
+    graphics.moveTo(x, hipY);
+    graphics.lineTo(x - size * 0.22, footY);
+    graphics.moveTo(x, hipY);
+    graphics.lineTo(x + size * 0.22, footY);
+    graphics.stroke({ color, width: strokeW, alpha: 0.98, cap: "round", join: "round" });
+    return;
+  }
+
+  if (kind === "bicycle") {
+    const wheelR = size * 0.2;
+    const leftX = x - size * 0.28;
+    const rightX = x + size * 0.28;
+    const wheelY = y + size * 0.12;
+    graphics.circle(leftX, wheelY, wheelR);
+    graphics.stroke({ color, width: strokeW, alpha: 0.98 });
+    graphics.circle(rightX, wheelY, wheelR);
+    graphics.stroke({ color, width: strokeW, alpha: 0.98 });
+    graphics.moveTo(leftX, wheelY);
+    graphics.lineTo(x - size * 0.02, y - size * 0.08);
+    graphics.lineTo(rightX, wheelY);
+    graphics.moveTo(x - size * 0.02, y - size * 0.08);
+    graphics.lineTo(x - size * 0.18, y - size * 0.28);
+    graphics.moveTo(rightX, wheelY);
+    graphics.lineTo(x + size * 0.12, y - size * 0.3);
+    graphics.moveTo(x + size * 0.02, y - size * 0.3);
+    graphics.lineTo(x + size * 0.22, y - size * 0.3);
+    graphics.stroke({ color, width: strokeW, alpha: 0.98, cap: "round", join: "round" });
+    return;
+  }
+
+  if (kind === "car") {
+    // Compact sedan side silhouette.
+    const bodyTop = y - size * 0.08;
+    const roofTop = y - size * 0.34;
+    const bodyBottom = y + size * 0.12;
+    const left = x - size * 0.42;
+    const right = x + size * 0.42;
+    graphics.moveTo(left + size * 0.08, bodyTop);
+    graphics.lineTo(left + size * 0.22, roofTop);
+    graphics.lineTo(right - size * 0.22, roofTop);
+    graphics.lineTo(right - size * 0.06, bodyTop);
+    graphics.lineTo(right, bodyTop);
+    graphics.lineTo(right, bodyBottom);
+    graphics.lineTo(left, bodyBottom);
+    graphics.lineTo(left, bodyTop);
+    graphics.closePath();
+    graphics.stroke({ color, width: strokeW, alpha: 0.98, cap: "round", join: "round" });
+    const wheelR = size * 0.11;
+    const wheelY = bodyBottom + wheelR * 0.15;
+    graphics.circle(left + size * 0.2, wheelY, wheelR);
+    graphics.stroke({ color, width: strokeW * 0.9, alpha: 0.98 });
+    graphics.circle(right - size * 0.2, wheelY, wheelR);
+    graphics.stroke({ color, width: strokeW * 0.9, alpha: 0.98 });
+    return;
+  }
+
+  // truck: cab + longer cargo box
+  const ground = y + size * 0.14;
+  const cabFront = x + size * 0.42;
+  const cabBack = x + size * 0.08;
+  const cargoBack = x - size * 0.44;
+  const cabRoof = y - size * 0.22;
+  const cargoRoof = y - size * 0.34;
+  const bodyTop = y - size * 0.02;
+  graphics.moveTo(cabFront, ground);
+  graphics.lineTo(cabFront, bodyTop);
+  graphics.lineTo(cabFront - size * 0.08, cabRoof);
+  graphics.lineTo(cabBack, cabRoof);
+  graphics.lineTo(cabBack, cargoRoof);
+  graphics.lineTo(cargoBack, cargoRoof);
+  graphics.lineTo(cargoBack, ground);
+  graphics.closePath();
+  graphics.stroke({ color, width: strokeW, alpha: 0.98, cap: "round", join: "round" });
+  // cab/cargo divider
+  graphics.moveTo(cabBack, cargoRoof);
+  graphics.lineTo(cabBack, ground);
+  graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.9, cap: "round" });
+  const wheelR = size * 0.1;
+  const wheelY = ground + wheelR * 0.1;
+  graphics.circle(x - size * 0.28, wheelY, wheelR);
+  graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.98 });
+  graphics.circle(x - size * 0.02, wheelY, wheelR);
+  graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.98 });
+  graphics.circle(x + size * 0.28, wheelY, wheelR);
+  graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.98 });
 }
 
 function predictionObstacleColor(
@@ -782,7 +1171,7 @@ function laneLineStyle(type: string): {
     case "LANE_MARK_GUARDRAIL":
     case "LEFT_ROAD_BOUNDARY":
     case "RIGHT_ROAD_BOUNDARY":
-      return { color: 0x000000, width: 3.2, alpha: 0.92 };
+      return { color: 0xdc2626, width: 5.5, alpha: 0.95 };
     case "LANE_MARK_UNKNOWN":
       return { color: 0x111827, width: 1.1, alpha: 0.68 };
     case "LANE_MARK_BOTTS_DOTS":
@@ -790,7 +1179,7 @@ function laneLineStyle(type: string): {
     case "LANE_MARK_INVALID":
       return { color: 0x111827, width: 1, alpha: 0.45, dashed: true };
     case "LANE_CENTER":
-      return { color: 0x111827, width: 1, alpha: 0.65, dashed: true };
+      return { color: 0xdc2626, width: 1.2, alpha: 0.9 };
     case "REFERENCE_LINE_LANE":
       return { color: 0x2563eb, width: 2.2, alpha: 0.72 };
     case "REFERENCE_LINE_LEAD_VEHICLE":
@@ -804,7 +1193,7 @@ function laneLineStyle(type: string): {
         type.includes("CURB") ||
         type.includes("GUARDRAIL")
       ) {
-        return { color: 0x000000, width: 3.2, alpha: 0.92 };
+        return { color: 0xdc2626, width: 5.5, alpha: 0.95 };
       }
       if (type.includes("DASH")) {
         return { color: 0x111827, width: 1.2, alpha: 0.78, dashed: true };
@@ -813,6 +1202,48 @@ function laneLineStyle(type: string): {
         return { color: 0x111827, width: 1.2, alpha: 0.86 };
       }
       return { color: 0x94a3b8, width: 1.5, alpha: 0.65 };
+  }
+}
+
+function isPncRefLaneLine(laneLine: LaneLineDebug): boolean {
+  const source = String(laneLine.source ?? "");
+  if (source.startsWith("pnc_ref_lines")) {
+    return true;
+  }
+  return String(laneLine.type ?? "").startsWith("REFERENCE_LINE_");
+}
+
+function drawLaneLineGraphic(
+  graphics: Graphics,
+  laneLine: LaneLineDebug,
+  transform: ViewTransform,
+): void {
+  const style = laneLineStyle(laneLine.type);
+  const isRoadBoundary =
+    laneLine.type.includes("ROAD_BOUNDARY") ||
+    (laneLine.boundary_types?.length ?? 0) > 0;
+  if (isRoadBoundary) {
+    drawRoadBoundaryLaneLine(graphics, laneLine, transform, style);
+    return;
+  }
+  if (style.dashed) {
+    drawDashedPolyline(
+      graphics,
+      laneLine.points,
+      transform,
+      style.color,
+      style.width,
+      style.alpha,
+    );
+  } else {
+    drawPolyline(
+      graphics,
+      laneLine.points,
+      transform,
+      style.color,
+      style.width,
+      style.alpha,
+    );
   }
 }
 
@@ -896,25 +1327,151 @@ function closestPolylinePoint(
   points: Point2D[],
   transform: ViewTransform,
   screenPoint: NumericPoint2D,
-): { distance: number; closest: NumericPoint2D } | null {
-  const drawablePoints = validPoints(points);
-  if (drawablePoints.length < 2) {
+): { distance: number; closest: NumericPoint2D; segmentIndex: number } | null {
+  if (points.length < 2) {
     return null;
   }
-  let best: { distance: number; closest: NumericPoint2D } | null = null;
-  for (let index = 1; index < drawablePoints.length; ++index) {
-    const startScreen = toScreen(drawablePoints[index - 1], transform);
-    const endScreen = toScreen(drawablePoints[index], transform);
+  let best: {
+    distance: number;
+    closest: NumericPoint2D;
+    segmentIndex: number;
+  } | null = null;
+  for (let index = 1; index < points.length; ++index) {
+    const start = points[index - 1];
+    const end = points[index];
+    if (!isFinitePoint(start) || !isFinitePoint(end)) {
+      continue;
+    }
+    const startScreen = toScreen(start, transform);
+    const endScreen = toScreen(end, transform);
     const candidate = pointToSegmentDistance(
       screenPoint,
       { x: finiteOr(startScreen.x, 0), y: finiteOr(startScreen.y, 0) },
       { x: finiteOr(endScreen.x, 0), y: finiteOr(endScreen.y, 0) },
     );
     if (best == null || candidate.distance < best.distance) {
-      best = candidate;
+      best = {
+        distance: candidate.distance,
+        closest: candidate.closest,
+        segmentIndex: index - 1,
+      };
     }
   }
   return best;
+}
+
+function roadBoundaryTypeLabel(type: string | null | undefined): string {
+  switch (String(type ?? "").toLowerCase()) {
+    case "none":
+      return "无道路边界 (none)";
+    case "curb":
+      return "路缘石 (curb)";
+    case "barrier":
+      return "护栏 (barrier)";
+    case "natural":
+      return "自然边界 (natural)";
+    case "virtual":
+      return "虚拟边界 (virtual)";
+    case "ditch":
+      return "沟渠 (ditch)";
+    case "unknown":
+      return "未知 (unknown)";
+    default:
+      return type == null || String(type).trim() === ""
+        ? "-"
+        : String(type);
+  }
+}
+
+function isSoftRoadBoundaryType(type: string | null | undefined): boolean {
+  const normalized = String(type ?? "").toLowerCase();
+  return normalized === "none" || normalized === "virtual";
+}
+
+/** NONE / VIRTUAL → gray; curb / barrier / natural / ditch → red. */
+function roadBoundarySegmentColor(type: string | null | undefined): number {
+  return isSoftRoadBoundaryType(type) ? 0x94a3b8 : 0xdc2626;
+}
+
+function drawRoadBoundaryLaneLine(
+  graphics: Graphics,
+  laneLine: LaneLineDebug,
+  transform: ViewTransform,
+  baseStyle: { color: number; width: number; alpha: number },
+): void {
+  const points = laneLine.points ?? [];
+  const types = laneLine.boundary_types ?? [];
+  if (points.length < 2) {
+    return;
+  }
+  if (types.length === 0) {
+    drawPolyline(
+      graphics,
+      points,
+      transform,
+      baseStyle.color,
+      baseStyle.width,
+      baseStyle.alpha,
+    );
+    return;
+  }
+
+  let runStart = 0;
+  let runColor = roadBoundarySegmentColor(types[0]);
+  const flush = (runEnd: number) => {
+    if (runEnd - runStart < 1) {
+      return;
+    }
+    drawPolyline(
+      graphics,
+      points.slice(runStart, runEnd + 1),
+      transform,
+      runColor,
+      baseStyle.width,
+      baseStyle.alpha,
+    );
+  };
+  for (let index = 1; index < points.length; ++index) {
+    const segmentColor = roadBoundarySegmentColor(
+      types[Math.min(index - 1, types.length - 1)],
+    );
+    if (segmentColor !== runColor) {
+      flush(index - 1);
+      runStart = index - 1;
+      runColor = segmentColor;
+    }
+  }
+  flush(points.length - 1);
+}
+
+function roadBoundaryTypeAtSegment(
+  laneLine: LaneLineDebug,
+  segmentIndex: number,
+  closestScreen: NumericPoint2D,
+  transform: ViewTransform,
+): string | null {
+  const types = laneLine.boundary_types ?? [];
+  if (types.length === 0) {
+    return null;
+  }
+  const points = laneLine.points ?? [];
+  const start = points[segmentIndex];
+  const end = points[segmentIndex + 1];
+  if (start == null || end == null) {
+    return types[Math.min(segmentIndex, types.length - 1)] ?? null;
+  }
+  const startScreen = toScreen(start, transform);
+  const endScreen = toScreen(end, transform);
+  const distStart = distance2D(closestScreen, {
+    x: finiteOr(startScreen.x, 0),
+    y: finiteOr(startScreen.y, 0),
+  });
+  const distEnd = distance2D(closestScreen, {
+    x: finiteOr(endScreen.x, 0),
+    y: finiteOr(endScreen.y, 0),
+  });
+  const index = distStart <= distEnd ? segmentIndex : segmentIndex + 1;
+  return types[Math.min(index, types.length - 1)] ?? null;
 }
 
 function closestScatterPoint(
@@ -1012,6 +1569,101 @@ type RawTimedPoint = {
   v?: number | null;
   relative_time: number | null;
 };
+
+/** UNKNOWN(0) / STATIONARY(1) use CV from (vx, vy); else keep prediction. */
+function usePredictionTrajectoryByManeuver(
+  maneuverType: number | null | undefined,
+): boolean {
+  const maneuver = Number(maneuverType ?? 0);
+  return maneuver !== 0 && maneuver !== 1;
+}
+
+function buildConstantVelocityTrajectoryPoints(
+  x: number,
+  y: number,
+  heading: number,
+  vx: number,
+  vy: number,
+  horizonSec: number,
+  sampleDtSec = 0.5,
+): RawTimedPoint[] {
+  const speed = Math.hypot(vx, vy);
+  const theta = speed > 1.0e-6 ? Math.atan2(vy, vx) : heading;
+  const horizon = Math.max(0, horizonSec);
+  const dt = sampleDtSec > 1.0e-6 ? sampleDtSec : Math.max(horizon, 1.0e-6);
+  const sampleCount = horizon <= 1.0e-6 ? 1 : Math.floor(horizon / dt + 1.0e-6) + 1;
+  const points: RawTimedPoint[] = [];
+  for (let index = 0; index < sampleCount; ++index) {
+    const t = index + 1 >= sampleCount ? horizon : index * dt;
+    points.push({
+      x: x + vx * t,
+      y: y + vy * t,
+      theta,
+      v: speed,
+      relative_time: t,
+    });
+    if (t >= horizon - 1.0e-6) {
+      break;
+    }
+  }
+  return points;
+}
+
+function obstacleTrajectoryPointsForViz(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  trajectory: {
+    maneuver_type: number;
+    points: RawTimedPoint[];
+  },
+  horizonSec: number,
+): RawTimedPoint[] {
+  if (usePredictionTrajectoryByManeuver(trajectory.maneuver_type)) {
+    const timed = normalizeTimedPoses(trajectory.points ?? []);
+    if (timed.length === 0) {
+      return [];
+    }
+    const clipped = timed.filter(
+      (point) => point.relative_time <= horizonSec + 1.0e-6,
+    );
+    if (clipped.length === 0) {
+      return [];
+    }
+    const last = clipped[clipped.length - 1];
+    if (
+      last.relative_time < horizonSec - 1.0e-6 &&
+      timed.some((point) => point.relative_time > horizonSec + 1.0e-6)
+    ) {
+      const next = timed.find((point) => point.relative_time > horizonSec);
+      if (next != null) {
+        const dt = next.relative_time - last.relative_time;
+        const ratio =
+          dt > 1.0e-6 ? (horizonSec - last.relative_time) / dt : 0.0;
+        clipped.push({
+          x: last.x + (next.x - last.x) * ratio,
+          y: last.y + (next.y - last.y) * ratio,
+          theta: last.theta,
+          v: last.v,
+          relative_time: horizonSec,
+        });
+      }
+    }
+    return clipped.map((point) => ({
+      x: point.x,
+      y: point.y,
+      theta: point.theta,
+      v: point.v,
+      relative_time: point.relative_time,
+    }));
+  }
+  return buildConstantVelocityTrajectoryPoints(
+    finiteOr(obstacle.x, 0),
+    finiteOr(obstacle.y, 0),
+    finiteOr(obstacle.heading, 0),
+    finiteOr(obstacle.vx, 0),
+    finiteOr(obstacle.vy, 0),
+    horizonSec,
+  );
+}
 
 function normalizeTimedPoses(
   points: {
@@ -1193,7 +1845,7 @@ function egoTrajectorySampleAtTime(
   frame: SafetyGuardianDebugFrame,
   predictionTimeSec: number,
 ): EgoPredictedTrajectorySampleDebug | null {
-  const samples = frame.ego_predicted_trajectory?.samples ?? [];
+  const samples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
   if (samples.length === 0) {
     return null;
   }
@@ -1392,8 +2044,12 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
       finiteOr(obstacle.vx, 0),
       finiteOr(obstacle.vy, 0),
     );
+    const horizonSec = predictionHorizonSec(frame);
     (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-      normalizeTimedPoses(trajectory.points, obstacleSpeed).forEach((point) => {
+      normalizeTimedPoses(
+        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+        obstacleSpeed,
+      ).forEach((point) => {
         maxTime = Math.max(maxTime, point.relative_time);
       });
     });
@@ -1413,7 +2069,7 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
   if (Number.isFinite(trajectoryHorizon)) {
     maxTime = Math.max(maxTime, trajectoryHorizon);
   }
-  (frame.ego_predicted_trajectory?.samples ?? []).forEach((sample) => {
+  (frame.ego_predicted_trajectory?.trajectory_samples ?? []).forEach((sample) => {
     maxTime = Math.max(maxTime, finiteOr(sample.relative_time, 0));
   });
   return maxTime;
@@ -1422,7 +2078,7 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
 function egoPredictionTrajectory(
   frame: SafetyGuardianDebugFrame,
 ): SafetyGuardianDebugFrame["planning_trajectory"] {
-  const samples = frame.ego_predicted_trajectory?.samples ?? [];
+  const samples = frame.ego_predicted_trajectory?.trajectory_samples ?? [];
   if (samples.length > 0) {
     return samples.map((sample) => ({
       x: sample.x,
@@ -1460,11 +2116,14 @@ function hasControlAdjustedTrajectory(frame: SafetyGuardianDebugFrame): boolean 
 
 function bestObstaclePredictionTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  horizonSec: number,
 ): Point2D[] {
   let bestProbability = -Infinity;
   let bestPoints: Point2D[] = [];
   (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-    const points = validPoints(trajectory.points);
+    const points = validPoints(
+      obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+    );
     if (points.length < 2) {
       return;
     }
@@ -1480,6 +2139,7 @@ function bestObstaclePredictionTrajectory(
 function bestObstaclePredictionPose(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   predictionTimeSec: number,
+  horizonSec: number,
 ): ObstaclePredictionPose | null {
   let best: ObstaclePredictionPose | null = null;
   let bestProbability = 0;
@@ -1488,11 +2148,12 @@ function bestObstaclePredictionPose(
   const vy = finiteOr(obstacle.vy, 0);
   const speed = Math.hypot(vx, vy);
   (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-    const pose = interpolateTimedPose(
-      trajectory.points,
-      predictionTimeSec,
-      speed,
+    const points = obstacleTrajectoryPointsForViz(
+      obstacle,
+      trajectory,
+      horizonSec,
     );
+    const pose = interpolateTimedPose(points, predictionTimeSec, speed);
     const probability = finiteOr(trajectory.probability, 0);
     if (pose != null && (best == null || probability > best.probability)) {
       bestProbability = probability;
@@ -1501,15 +2162,18 @@ function bestObstaclePredictionPose(
         pose,
         probability: bestProbability,
         maneuver: bestManeuver,
-        extrapolated: false,
+        extrapolated: !usePredictionTrajectoryByManeuver(
+          trajectory.maneuver_type,
+        ),
       };
     }
   });
   const trajectoryCoversTime = (obstacle.prediction_trajectories ?? []).some(
     (trajectory) =>
-      normalizeTimedPoses(trajectory.points, speed).some(
-        (point) => point.relative_time >= predictionTimeSec,
-      ),
+      normalizeTimedPoses(
+        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+        speed,
+      ).some((point) => point.relative_time >= predictionTimeSec),
   );
   if (best != null && trajectoryCoversTime) {
     return best;
@@ -1764,6 +2428,282 @@ function drawArrow(
   graphics.stroke({ color, width, alpha: 0.92, cap: "round" });
 }
 
+/** Yellow solid shaft + arrowhead for (vx, vy); segment length = speed × tHorizonSec. */
+function drawVelocityArrow(
+  graphics: Graphics,
+  origin: Point2D,
+  vx: number,
+  vy: number,
+  transform: ViewTransform,
+  tHorizonSec: number,
+  color = 0xeab308,
+  width = 2.0,
+): void {
+  const speed = Math.hypot(vx, vy);
+  if (
+    !Number.isFinite(origin.x) ||
+    !Number.isFinite(origin.y) ||
+    !Number.isFinite(speed) ||
+    !Number.isFinite(tHorizonSec) ||
+    speed < 1.0e-3 ||
+    tHorizonSec <= 0.0
+  ) {
+    return;
+  }
+  drawArrow(
+    graphics,
+    origin,
+    {
+      x: Number(origin.x) + vx * tHorizonSec,
+      y: Number(origin.y) + vy * tHorizonSec,
+    },
+    transform,
+    color,
+    width,
+  );
+}
+
+/** Straight CV segment from origin; spatial length = speed × tHorizonSec (= v×t). */
+function constantVelocitySegment(
+  origin: Point2D,
+  vx: number,
+  vy: number,
+  tHorizonSec: number,
+): Point2D[] {
+  const speed = Math.hypot(vx, vy);
+  if (
+    !Number.isFinite(origin.x) ||
+    !Number.isFinite(origin.y) ||
+    !Number.isFinite(speed) ||
+    !Number.isFinite(tHorizonSec) ||
+    speed < 1.0e-3 ||
+    tHorizonSec <= 0.0
+  ) {
+    return [];
+  }
+  return [
+    origin,
+    {
+      x: Number(origin.x) + vx * tHorizonSec,
+      y: Number(origin.y) + vy * tHorizonSec,
+    },
+  ];
+}
+
+/** Clip or extend polyline so spatial length equals targetLength (= v×t). */
+function reshapePolylineToLength(
+  points: Point2D[],
+  targetLength: number,
+  extendDirX: number,
+  extendDirY: number,
+): Point2D[] {
+  const valid = validPoints(points);
+  if (targetLength <= 0.0) {
+    return [];
+  }
+  if (valid.length < 2) {
+    return [];
+  }
+
+  const clipped: Point2D[] = [valid[0]];
+  let accumulated = 0.0;
+  for (let index = 1; index < valid.length; ++index) {
+    const previous = valid[index - 1];
+    const current = valid[index];
+    const px = Number(previous.x);
+    const py = Number(previous.y);
+    const cx = Number(current.x);
+    const cy = Number(current.y);
+    const segmentLength = Math.hypot(cx - px, cy - py);
+    if (accumulated + segmentLength >= targetLength - 1.0e-6) {
+      const remaining = targetLength - accumulated;
+      const ratio =
+        segmentLength > 1.0e-6 ? remaining / segmentLength : 0.0;
+      clipped.push({
+        x: px + (cx - px) * ratio,
+        y: py + (cy - py) * ratio,
+      });
+      return clipped;
+    }
+    accumulated += segmentLength;
+    clipped.push(current);
+  }
+
+  const remaining = targetLength - accumulated;
+  if (remaining <= 1.0e-6) {
+    return clipped;
+  }
+  const last = clipped[clipped.length - 1];
+  const prev =
+    clipped.length >= 2 ? clipped[clipped.length - 2] : null;
+  let dirX = extendDirX;
+  let dirY = extendDirY;
+  if (prev != null) {
+    const dx = Number(last.x) - Number(prev.x);
+    const dy = Number(last.y) - Number(prev.y);
+    const dirLen = Math.hypot(dx, dy);
+    if (dirLen > 1.0e-6) {
+      dirX = dx / dirLen;
+      dirY = dy / dirLen;
+    }
+  }
+  const extendLen = Math.hypot(dirX, dirY);
+  if (extendLen < 1.0e-6) {
+    return clipped;
+  }
+  clipped.push({
+    x: Number(last.x) + (dirX / extendLen) * remaining,
+    y: Number(last.y) + (dirY / extendLen) * remaining,
+  });
+  return clipped;
+}
+
+const PREDICTION_SHAPE_HORIZON_SEC = 8.0;
+
+/** Sample polyline at ~spacingMeters (densify CV 2-point paths; thin dense predictions). */
+function densifyPolyline(
+  points: Point2D[],
+  spacingMeters = 0.8,
+): Point2D[] {
+  const valid = validPoints(points);
+  if (valid.length === 0) {
+    return [];
+  }
+  if (valid.length === 1 || spacingMeters <= 1.0e-3) {
+    return valid.map((point) => ({ x: Number(point.x), y: Number(point.y) }));
+  }
+
+  const out: Point2D[] = [
+    { x: Number(valid[0].x), y: Number(valid[0].y) },
+  ];
+  let distSinceLast = 0.0;
+  for (let index = 1; index < valid.length; ++index) {
+    const previous = valid[index - 1];
+    const current = valid[index];
+    const px = Number(previous.x);
+    const py = Number(previous.y);
+    const cx = Number(current.x);
+    const cy = Number(current.y);
+    const segmentLength = Math.hypot(cx - px, cy - py);
+    if (segmentLength <= 1.0e-6) {
+      continue;
+    }
+    let pos = 0.0;
+    while (distSinceLast + (segmentLength - pos) >= spacingMeters - 1.0e-9) {
+      const need = spacingMeters - distSinceLast;
+      pos += need;
+      const ratio = pos / segmentLength;
+      out.push({
+        x: px + (cx - px) * ratio,
+        y: py + (cy - py) * ratio,
+      });
+      distSinceLast = 0.0;
+    }
+    distSinceLast += segmentLength - pos;
+  }
+  const last = valid[valid.length - 1];
+  const tail = out[out.length - 1];
+  if (
+    Math.hypot(Number(last.x) - Number(tail.x), Number(last.y) - Number(tail.y)) >
+    1.0e-3
+  ) {
+    out.push({ x: Number(last.x), y: Number(last.y) });
+  }
+  return out;
+}
+
+function drawTrajectoryDots(
+  graphics: Graphics,
+  points: Point2D[],
+  transform: ViewTransform,
+  color: number,
+  radius = 2.2,
+  alpha = 0.9,
+): void {
+  densifyPolyline(points).forEach((point) => {
+    const screen = toScreen(point, transform);
+    graphics.circle(finiteOr(screen.x, 0), finiteOr(screen.y, 0), radius);
+    graphics.fill({ color, alpha });
+  });
+}
+
+function drawConstantVelocityMotion(
+  graphics: Graphics,
+  origin: Point2D,
+  vx: number,
+  vy: number,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  const segment = constantVelocitySegment(origin, vx, vy, tHorizonSec);
+  if (segment.length >= 2) {
+    drawTrajectoryDots(graphics, segment, transform, 0x22c55e, 2.2, 0.9);
+  }
+  drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
+}
+
+function obstacleMotionGreenTrajectory(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  tHorizonSec: number,
+): Point2D[] {
+  const vx = finiteOr(obstacle.vx, 0);
+  const vy = finiteOr(obstacle.vy, 0);
+  const speed = Math.hypot(vx, vy);
+  const targetLength = speed * Math.max(0, tHorizonSec);
+  if (targetLength <= 1.0e-3) {
+    return [];
+  }
+
+  const predicted = validPoints(
+    bestObstaclePredictionTrajectory(obstacle, PREDICTION_SHAPE_HORIZON_SEC),
+  );
+  const path: Point2D[] = [origin];
+  predicted.forEach((point) => {
+    const last = path[path.length - 1];
+    if (
+      Math.hypot(
+        finiteOr(point.x, 0) - finiteOr(last.x, 0),
+        finiteOr(point.y, 0) - finiteOr(last.y, 0),
+      ) > 0.02
+    ) {
+      path.push(point);
+    }
+  });
+  if (path.length >= 2) {
+    return reshapePolylineToLength(path, targetLength, vx, vy);
+  }
+  return constantVelocitySegment(origin, vx, vy, tHorizonSec);
+}
+
+function drawObstacleMotionOverlay(
+  graphics: Graphics,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  const vx = finiteOr(obstacle.vx, 0);
+  const vy = finiteOr(obstacle.vy, 0);
+  const greenTrajectory = obstacleMotionGreenTrajectory(
+    obstacle,
+    origin,
+    tHorizonSec,
+  );
+  if (greenTrajectory.length >= 2) {
+    drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
+  }
+  drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
+}
+
+const DEFAULT_TIME_DOMAIN_SEC = 4.0;
+const TIME_DOMAIN_OPTIONS_SEC = [1, 2, 4, 6, 8] as const;
+
+function predictionHorizonSec(frame: SafetyGuardianDebugFrame): number {
+  const horizon = finiteOr(frame.ego_predicted_trajectory?.horizon_sec, Number.NaN);
+  return Number.isFinite(horizon) && horizon > 0 ? horizon : DEFAULT_TIME_DOMAIN_SEC;
+}
+
 function severityShort(severity: string | null | undefined): string {
   switch (normalizeSeverity(severity)) {
     case "CRITICAL":
@@ -1804,41 +2744,6 @@ function occTriggerColor(triggerType: string | null | undefined): number {
       return 0xeab308;
     default:
       return 0xd93025;
-  }
-}
-
-function rangesOverlap(
-  leftBegin: number | null | undefined,
-  leftEnd: number | null | undefined,
-  rightBegin: number | null | undefined,
-  rightEnd: number | null | undefined,
-): boolean {
-  if (
-    !Number.isFinite(leftBegin) ||
-    !Number.isFinite(leftEnd) ||
-    !Number.isFinite(rightBegin) ||
-    !Number.isFinite(rightEnd)
-  ) {
-    return false;
-  }
-  const leftMin = Math.min(Number(leftBegin), Number(leftEnd));
-  const leftMax = Math.max(Number(leftBegin), Number(leftEnd));
-  const rightMin = Math.min(Number(rightBegin), Number(rightEnd));
-  const rightMax = Math.max(Number(rightBegin), Number(rightEnd));
-  return leftMin <= rightMax + 1.0e-6 && rightMin <= leftMax + 1.0e-6;
-}
-
-function riskRegionAlpha(severity: string | null | undefined): number {
-  switch (normalizeSeverity(severity)) {
-    case "CRITICAL":
-      return 0.28;
-    case "IMMINENT":
-      return 0.22;
-    case "WARNING":
-      return 0.18;
-    case "NONE":
-    default:
-      return 0.0;
   }
 }
 
@@ -1886,461 +2791,6 @@ function trajectorySegmentForSRange(
   });
   const candidates: Array<Point2D | null> = [before, after];
   return candidates.filter((point): point is Point2D => point != null);
-}
-
-function corridorPolygonsForPath(points: Point2D[], halfWidth: number): Point2D[][] {
-  const valid = validPoints(points);
-  const polygons: Point2D[][] = [];
-  for (let index = 1; index < valid.length; ++index) {
-    const start = {
-      x: finiteOr(valid[index - 1].x, 0),
-      y: finiteOr(valid[index - 1].y, 0),
-    };
-    const end = {
-      x: finiteOr(valid[index].x, 0),
-      y: finiteOr(valid[index].y, 0),
-    };
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const length = Math.hypot(dx, dy);
-    if (length <= 1.0e-6) {
-      continue;
-    }
-    const normalX = -dy / length;
-    const normalY = dx / length;
-    polygons.push([
-      { x: start.x + normalX * halfWidth, y: start.y + normalY * halfWidth },
-      { x: end.x + normalX * halfWidth, y: end.y + normalY * halfWidth },
-      { x: end.x - normalX * halfWidth, y: end.y - normalY * halfWidth },
-      { x: start.x - normalX * halfWidth, y: start.y - normalY * halfWidth },
-    ]);
-  }
-  return polygons;
-}
-
-interface PathPoseSample {
-  x: number;
-  y: number;
-  theta: number;
-  s: number;
-}
-
-interface RiskEnvelopeExtents {
-  frontOffsetM: number;
-  rearOffsetM: number;
-  halfWidthM: number;
-}
-
-interface RiskThresholdSet {
-  source: string;
-  metric: string;
-  unit: string;
-  warning: number | null;
-  imminent: number | null;
-  critical: number | null;
-}
-
-const riskThresholdStyles = {
-  WARNING: { color: 0xb45309, alpha: 0.98, width: 3.0 },
-  IMMINENT: { color: 0xea580c, alpha: 0.98, width: 3.3 },
-  CRITICAL: { color: 0xdc2626, alpha: 1.0, width: 3.8 },
-} as const;
-
-const defaultRiskThresholdSets: RiskThresholdSet[] = [
-  {
-    source: "COLLISION",
-    metric: "distance",
-    unit: "m",
-    warning: 25.0,
-    imminent: 12.0,
-    critical: 5.0,
-  },
-  {
-    source: "OCC_COLLISION",
-    metric: "clearance",
-    unit: "m",
-    warning: 2.0,
-    imminent: 1.0,
-    critical: 0.5,
-  },
-];
-
-function riskEnvelopeExtents(source: string): RiskEnvelopeExtents {
-  switch (source) {
-    case "OCC_COLLISION":
-      return { frontOffsetM: 3.0, rearOffsetM: 1.0, halfWidthM: 1.5 };
-    case "PLATOON":
-      return { frontOffsetM: 3.0, rearOffsetM: 1.0, halfWidthM: 1.8 };
-    case "COLLISION":
-    default:
-      return { frontOffsetM: 3.0, rearOffsetM: 1.0, halfWidthM: 1.8 };
-  }
-}
-
-function normalizePathSamples(
-  trajectory: SafetyGuardianDebugFrame["planning_trajectory"],
-): PathPoseSample[] {
-  const valid = trajectory
-    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
-    .map((point) => ({
-      x: Number(point.x),
-      y: Number(point.y),
-      theta: finiteNumber(point.theta),
-      rawS: finiteNumber(point.s),
-    }));
-  if (valid.length === 0) {
-    return [];
-  }
-
-  let accumulatedS = valid[0].rawS ?? 0.0;
-  return valid.map((point, index) => {
-    if (index > 0) {
-      const previous = valid[index - 1];
-      accumulatedS += Math.hypot(point.x - previous.x, point.y - previous.y);
-    }
-    const previous = valid[Math.max(0, index - 1)];
-    const next = valid[Math.min(valid.length - 1, index + 1)];
-    const fallbackTheta = Math.atan2(next.y - previous.y, next.x - previous.x);
-    return {
-      x: point.x,
-      y: point.y,
-      theta: point.theta ?? fallbackTheta,
-      s: point.rawS ?? accumulatedS,
-    };
-  });
-}
-
-function interpolatePathPoseAtS(
-  samples: PathPoseSample[],
-  targetS: number,
-): PathPoseSample | null {
-  if (samples.length === 0 || !Number.isFinite(targetS)) {
-    return null;
-  }
-  if (targetS <= samples[0].s) {
-    return samples[0];
-  }
-  const last = samples[samples.length - 1];
-  if (targetS >= last.s) {
-    return last;
-  }
-  for (let index = 1; index < samples.length; ++index) {
-    const previous = samples[index - 1];
-    const next = samples[index];
-    if (previous.s <= targetS && targetS <= next.s) {
-      const span = Math.max(1.0e-6, next.s - previous.s);
-      const ratio = (targetS - previous.s) / span;
-      return {
-        x: previous.x + (next.x - previous.x) * ratio,
-        y: previous.y + (next.y - previous.y) * ratio,
-        theta: lerpAngle(previous.theta, next.theta, ratio),
-        s: targetS,
-      };
-    }
-  }
-  return last;
-}
-
-function offsetPointFromPathPose(
-  pose: PathPoseSample,
-  lateralOffsetM: number,
-): Point2D {
-  return {
-    x: pose.x - Math.sin(pose.theta) * lateralOffsetM,
-    y: pose.y + Math.cos(pose.theta) * lateralOffsetM,
-  };
-}
-
-function collectRiskThresholdSets(
-  frame: SafetyGuardianDebugFrame,
-): RiskThresholdSet[] {
-  const byKey = new Map<string, RiskThresholdSet>();
-  const put = (set: RiskThresholdSet) => {
-    const key = `${set.source}:${set.metric}`;
-    byKey.set(key, set);
-  };
-  defaultRiskThresholdSets.forEach(put);
-  (frame.threshold_comparisons ?? []).forEach((comparison) => {
-    const metric = String(comparison.metric ?? "").toLowerCase();
-    if (metric !== "distance" && metric !== "clearance" && metric !== "ttc") {
-      return;
-    }
-    const source = String(comparison.source ?? "UNKNOWN");
-    const unit = String(comparison.unit ?? "");
-    put({
-      source,
-      metric,
-      unit,
-      warning: finiteNumber(comparison.warning),
-      imminent: finiteNumber(comparison.imminent),
-      critical: finiteNumber(comparison.critical),
-    });
-  });
-  return [...byKey.values()];
-}
-
-function inferredClosingSpeedMps(
-  frame: SafetyGuardianDebugFrame,
-  source: string,
-): number | null {
-  const distance = (frame.threshold_comparisons ?? []).find(
-    (comparison) =>
-      comparison.source === source &&
-      (comparison.metric === "distance" || comparison.metric === "clearance"),
-  );
-  const ttc = (frame.threshold_comparisons ?? []).find(
-    (comparison) => comparison.source === source && comparison.metric === "ttc",
-  );
-  const distanceValue = finiteNumber(distance?.value);
-  const ttcValue = finiteNumber(ttc?.value);
-  if (distanceValue == null || ttcValue == null || ttcValue <= 1.0e-3) {
-    return null;
-  }
-  return distanceValue / ttcValue;
-}
-
-function drawOutlinedRiskPolyline(
-  graphics: Graphics,
-  points: Point2D[],
-  transform: ViewTransform,
-  color: number,
-  width: number,
-  alpha: number,
-): void {
-  drawPolyline(graphics, points, transform, 0xffffff, width + 4.0, 0.9);
-  drawPolyline(graphics, points, transform, 0x111827, width + 1.6, 0.22);
-  drawPolyline(graphics, points, transform, color, width, alpha);
-}
-
-function drawOutlinedRiskDashedPolyline(
-  graphics: Graphics,
-  points: Point2D[],
-  transform: ViewTransform,
-  color: number,
-  width: number,
-  alpha: number,
-): void {
-  drawDashedPolyline(graphics, points, transform, 0xffffff, width + 4.0, 0.9, 8, 8);
-  drawDashedPolyline(graphics, points, transform, 0x111827, width + 1.6, 0.22, 8, 8);
-  drawDashedPolyline(graphics, points, transform, color, width, alpha, 8, 8);
-}
-
-function riskThresholdSourceLabel(source: string): string {
-  switch (source) {
-    case "OCC_COLLISION":
-      return "OCC";
-    case "PLATOON":
-      return "PLATOON";
-    case "COLLISION":
-      return "COLL";
-    default:
-      return source;
-  }
-}
-
-function riskThresholdMetricLabel(source: string, metric: string): string {
-  const normalizedSource = String(source ?? "");
-  switch (metric) {
-    case "clearance":
-      return normalizedSource === "OCC_COLLISION" ? "buf clr" : "clearance";
-    case "ttc":
-      return "TTC";
-    case "distance":
-      if (normalizedSource === "COLLISION") {
-        return "front-equiv clr";
-      }
-      if (normalizedSource === "PLATOON") {
-        return "gap";
-      }
-      return "front dist";
-    default:
-      return metric || "metric";
-  }
-}
-
-function drawActualRiskSweptFootprints(
-  graphics: Graphics,
-  frame: SafetyGuardianDebugFrame,
-  transform: ViewTransform,
-): void {
-  const sweptPolygons = frame.swept_polygons ?? [];
-  const thresholdSources = new Set(
-    collectRiskThresholdSets(frame).map((set) => set.source),
-  );
-  const riskSwept = sweptPolygons.filter((polygon) =>
-    thresholdSources.has(String(polygon.source ?? "")),
-  );
-  const stride = riskSwept.length > 90 ? Math.ceil(riskSwept.length / 90) : 1;
-  riskSwept.forEach((polygon, index) => {
-    if (index % stride !== 0) {
-      return;
-    }
-    const color = sourceColor(String(polygon.source ?? "COLLISION"));
-    drawPolygon(
-      graphics,
-      polygon.points,
-      transform,
-      color,
-      color,
-      0.035,
-      0.85,
-    );
-  });
-}
-
-function drawRiskThresholdBoundaries(
-  graphics: Graphics,
-  labels: Container,
-  frame: SafetyGuardianDebugFrame,
-  transform: ViewTransform,
-  isPlaying: boolean,
-): void {
-  const samples = normalizePathSamples(egoPredictionPath(frame));
-  if (samples.length < 2) {
-    return;
-  }
-  const thresholdSets = collectRiskThresholdSets(frame);
-  if (thresholdSets.length === 0) {
-    return;
-  }
-
-  drawActualRiskSweptFootprints(graphics, frame, transform);
-
-  thresholdSets.forEach((set) => {
-    const extents = riskEnvelopeExtents(set.source);
-    const distanceThresholds = [
-      { severity: "WARNING" as const, value: set.warning },
-      { severity: "IMMINENT" as const, value: set.imminent },
-      { severity: "CRITICAL" as const, value: set.critical },
-    ].filter(
-      (item): item is { severity: keyof typeof riskThresholdStyles; value: number } =>
-        item.value != null && Number.isFinite(item.value) && item.value >= 0.0,
-    );
-    if (distanceThresholds.length === 0) {
-      return;
-    }
-
-    const isTtc = set.metric === "ttc";
-    const closingSpeedMps = isTtc ? inferredClosingSpeedMps(frame, set.source) : null;
-    const drawableThresholds = distanceThresholds
-      .map((item) => ({
-        severity: item.severity,
-        value: isTtc && closingSpeedMps != null ? item.value * closingSpeedMps : item.value,
-        rawValue: item.value,
-      }))
-      .filter((item) => Number.isFinite(item.value) && item.value >= 0.0);
-    if (drawableThresholds.length === 0) {
-      return;
-    }
-
-    drawableThresholds.forEach((item) => {
-      const style = riskThresholdStyles[item.severity];
-      const forwardBoundaryS = extents.frontOffsetM + item.value;
-      const lineWidth = isTtc ? Math.max(1.0, style.width - 0.5) : style.width;
-      const alpha = isTtc ? style.alpha * 0.72 : style.alpha;
-
-      const forwardPose = interpolatePathPoseAtS(samples, forwardBoundaryS);
-      if (forwardPose != null) {
-        const left = offsetPointFromPathPose(forwardPose, extents.halfWidthM);
-        const right = offsetPointFromPathPose(forwardPose, -extents.halfWidthM);
-        if (isTtc) {
-          drawOutlinedRiskDashedPolyline(
-            graphics,
-            [left, right],
-            transform,
-            style.color,
-            lineWidth,
-            alpha,
-          );
-        } else {
-          drawOutlinedRiskPolyline(
-            graphics,
-            [left, right],
-            transform,
-            style.color,
-            lineWidth,
-            alpha,
-          );
-        }
-        if (!isPlaying) {
-          addLabel(
-            labels,
-            `${riskThresholdSourceLabel(set.source)} ${severityShort(
-              item.severity,
-            )} ${riskThresholdMetricLabel(set.source, set.metric)} ${
-              isTtc
-                ? `${formatMetric(item.rawValue, 1, set.unit)}=>${formatMetric(item.value, 1, "m")}`
-                : formatMetric(item.rawValue, 1, set.unit || "m")
-            }`,
-            left,
-            transform,
-            style.color,
-            8,
-            item.severity === "CRITICAL" ? -30 : -18,
-          );
-        }
-      }
-    });
-  });
-}
-
-function drawCollisionObstacleEnvelopes(
-  graphics: Graphics,
-  labels: Container,
-  frame: SafetyGuardianDebugFrame,
-  transform: ViewTransform,
-  isPlaying: boolean,
-  showLabels: boolean,
-): void {
-  const targetIds = new Set<number>();
-  (frame.risk_evidences ?? []).forEach((evidence) => {
-    if (String(evidence.source ?? "") !== "COLLISION") {
-      return;
-    }
-    const targetId = Number.parseInt(String(evidence.target_id ?? ""), 10);
-    if (Number.isFinite(targetId)) {
-      targetIds.add(targetId);
-    }
-  });
-  if (targetIds.size === 0) {
-    return;
-  }
-
-  frame.prediction_obstacles.forEach((obstacle) => {
-    if (!targetIds.has(obstacle.id)) {
-      return;
-    }
-    const polygon = collisionObstacleFootprint(obstacle);
-    if (polygon.length < 3) {
-      return;
-    }
-    const severity =
-      riskSeverityForTarget(frame, "COLLISION", String(obstacle.id)) ??
-      frame.risk.severity;
-    const color = severityColorNumber(severity);
-    drawPolygon(graphics, polygon, transform, color, color, 0.06, 2.2);
-    drawDashedPolyline(
-      graphics,
-      [...polygon, polygon[0]],
-      transform,
-      color,
-      1.6,
-      0.9,
-      8,
-      5,
-    );
-    if (!isPlaying && showLabels) {
-      addLabel(
-        labels,
-        collisionObstacleLabel(obstacle),
-        { x: finiteOr(obstacle.x, 0), y: finiteOr(obstacle.y, 0) },
-        transform,
-        color,
-        10,
-        24,
-      );
-    }
-  });
 }
 
 function egoCenterForView(transform: ViewTransform): Point2D {
@@ -2424,7 +2874,11 @@ function drawPlatoonObjects(
       ownPrediction ??
       (fallbackPrediction == null
         ? null
-        : bestObstaclePredictionPose(fallbackPrediction, predictionTimeSec));
+        : bestObstaclePredictionPose(
+            fallbackPrediction,
+            predictionTimeSec,
+            predictionHorizonSec(frame),
+          ));
     const displayPose = futurePrediction?.pose ?? null;
     const objectCenter = displayPose ?? currentCenter;
     const objectStyle = platoonObjectColor(frame, object.id);
@@ -2520,15 +2974,13 @@ function drawPlatoonObjects(
 
     const predictionTrajectory = bestPlatoonObjectPredictionTrajectory(object);
     if (predictionTrajectory.length >= 2) {
-      drawDashedPolyline(
+      drawTrajectoryDots(
         graphics,
         predictionTrajectory,
         transform,
         objectStyle.stroke,
-        2,
-        0.58,
-        12,
-        8,
+        2.2,
+        0.7,
       );
     }
 
@@ -2783,89 +3235,6 @@ function drawRiskTriggers(
   });
 }
 
-function drawRiskRegions(
-  graphics: Graphics,
-  labels: Container,
-  frame: SafetyGuardianDebugFrame,
-  transform: ViewTransform,
-): void {
-  const labeledEvents = new Set<number>();
-  (frame.collision_events ?? []).forEach((event, eventIndex) => {
-    const severity = normalizeSeverity(event.severity);
-    if (event.valid === false || severity === "NONE") {
-      return;
-    }
-    const source = String(event.source ?? "");
-    const alpha = riskRegionAlpha(event.severity);
-    if (alpha <= 0.0) {
-      return;
-    }
-    const color = colorToNumber(severityColor(severity));
-    const matchedSweptPolygons = (frame.swept_polygons ?? []).filter(
-      (polygon) =>
-        String(polygon.source) === source &&
-        rangesOverlap(
-          polygon.path_s_begin,
-          polygon.path_s_end,
-          event.path_s_begin,
-          event.path_s_end,
-        ),
-    );
-    const pathSegment = trajectorySegmentForSRange(
-      egoPredictionPath(frame),
-      event.path_s_begin,
-      event.path_s_end,
-    );
-    const fallbackPolygons =
-      pathSegment.length >= 2
-        ? corridorPolygonsForPath(pathSegment, 1.8)
-        : isFinitePoint({ x: event.ego_x ?? null, y: event.ego_y ?? null })
-          ? [
-              buildFootprint(
-                {
-                  x: finiteOr(event.ego_x, 0),
-                  y: finiteOr(event.ego_y, 0),
-                  theta: finiteOr(event.ego_heading, 0),
-                  relative_time: finiteOr(event.time_sec, 0),
-                },
-                2.4,
-                1.8,
-              ),
-            ]
-          : [];
-    const regionPolygons =
-      matchedSweptPolygons.length > 0
-        ? matchedSweptPolygons.map((polygon) => polygon.points)
-        : fallbackPolygons;
-    regionPolygons.forEach((polygon) => {
-      drawPolygon(
-        graphics,
-        polygon,
-        transform,
-        color,
-        color,
-        alpha,
-        severity === "CRITICAL" ? 2.0 : 1.2,
-      );
-      if (!labeledEvents.has(eventIndex)) {
-        const center = centerOfPoints(polygon);
-        if (center != null) {
-          addLabel(
-            labels,
-            `${severityShort(String(event.severity))} AREA`,
-            center,
-            transform,
-            color,
-            8,
-            -20,
-          );
-          labeledEvents.add(eventIndex);
-        }
-      }
-    });
-  });
-}
-
 function drawCollisionEvents(
   graphics: Graphics,
   labels: Container,
@@ -2876,15 +3245,11 @@ function drawCollisionEvents(
     if (event.valid === false) {
       return;
     }
-    const egoPoint: Point2D = {
-      x: event.ego_x ?? null,
-      y: event.ego_y ?? null,
+    const contactPoint: Point2D = {
+      x: event.contact_x ?? null,
+      y: event.contact_y ?? null,
     };
-    const obstaclePoint: Point2D = {
-      x: event.obstacle_x ?? null,
-      y: event.obstacle_y ?? null,
-    };
-    if (!isFinitePoint(egoPoint) || !isFinitePoint(obstaclePoint)) {
+    if (event.contact_valid === false || !isFinitePoint(contactPoint)) {
       return;
     }
     const source = String(event.source ?? "");
@@ -2901,15 +3266,8 @@ function drawCollisionEvents(
       drawPolyline(graphics, pathSegment, transform, color, 8, 0.5);
       drawPolyline(graphics, pathSegment, transform, color, 3.5, 0.95);
     }
-    drawRiskHalo(graphics, egoPoint, transform, color, 16);
-    drawDot(graphics, egoPoint, transform, color, 4);
-    drawRiskHalo(graphics, obstaclePoint, transform, 0xf97316, 11);
-    drawDot(graphics, obstaclePoint, transform, 0xf97316, 3.5);
-    drawPolyline(graphics, [egoPoint, obstaclePoint], transform, color, 2.5, 0.55);
-    const midPoint = {
-      x: (finiteOr(egoPoint.x, 0) + finiteOr(obstaclePoint.x, 0)) * 0.5,
-      y: (finiteOr(egoPoint.y, 0) + finiteOr(obstaclePoint.y, 0)) * 0.5,
-    };
+    drawRiskHalo(graphics, contactPoint, transform, color, 16);
+    drawDot(graphics, contactPoint, transform, color, 4);
     const risk = severityShort(String(event.severity));
     const label =
       source === "OCC_COLLISION"
@@ -2921,15 +3279,7 @@ function drawCollisionEvents(
                 : `+${formatMetric(event.time_sec, 1, "s")}`
             }`
           : `${risk} NEAR distance=${formatMetric(event.risk_distance_m, 1, "m")}`;
-    addLabel(
-      labels,
-      label,
-      midPoint,
-      transform,
-      color,
-      10,
-      -12,
-    );
+    addLabel(labels, label, contactPoint, transform, color, 10, -12);
   });
 }
 
@@ -2940,11 +3290,41 @@ function drawMeasurement(
   transform: ViewTransform,
 ): void {
   clearLayer(graphics);
-  const end = measurement.end ?? measurement.preview;
+  measurement.segments.forEach((segment, index) => {
+    drawPolyline(
+      graphics,
+      [segment.start, segment.end],
+      transform,
+      0x111827,
+      2.4,
+      0.95,
+    );
+    drawDot(graphics, segment.start, transform, 0x111827, 5);
+    drawDot(graphics, segment.end, transform, 0x111827, 5);
+    const distanceM = Math.hypot(
+      segment.end.x - segment.start.x,
+      segment.end.y - segment.start.y,
+    );
+    const midpoint = {
+      x: (segment.start.x + segment.end.x) * 0.5,
+      y: (segment.start.y + segment.end.y) * 0.5,
+    };
+    addLabel(
+      labels,
+      `#${index + 1} ${distanceM.toFixed(2)} m`,
+      midpoint,
+      transform,
+      0x111827,
+      11,
+      -18,
+    );
+  });
+
   if (measurement.start == null) {
     return;
   }
   drawDot(graphics, measurement.start, transform, 0x111827, 5);
+  const end = measurement.preview;
   if (end == null) {
     addLabel(
       labels,
@@ -2962,10 +3342,10 @@ function drawMeasurement(
     [measurement.start, end],
     transform,
     0x111827,
-    2.4,
-    0.95,
+    2.2,
+    0.75,
   );
-  drawDot(graphics, end, transform, 0x111827, 5);
+  drawDot(graphics, end, transform, 0x64748b, 4.5);
   const distanceM = Math.hypot(
     end.x - measurement.start.x,
     end.y - measurement.start.y,
@@ -2979,24 +3359,44 @@ function drawMeasurement(
     `${distanceM.toFixed(2)} m`,
     midpoint,
     transform,
-    0x111827,
+    0x334155,
     11,
     -18,
   );
 }
 
 function measurementReadout(measurement: MeasurementState): string {
-  const end = measurement.end ?? measurement.preview;
-  if (measurement.start == null) {
+  const completed = measurement.segments.length;
+  if (measurement.start != null) {
+    const end = measurement.preview;
+    if (end == null) {
+      return completed > 0 ? `${completed} lines · pick end` : "pick end";
+    }
+    const live = Math.hypot(
+      end.x - measurement.start.x,
+      end.y - measurement.start.y,
+    );
+    return completed > 0
+      ? `${completed} lines · ${live.toFixed(2)} m`
+      : `${live.toFixed(2)} m`;
+  }
+  if (completed === 0) {
     return "measure";
   }
-  if (end == null) {
-    return "pick end";
-  }
-  return `${Math.hypot(
-    end.x - measurement.start.x,
-    end.y - measurement.start.y,
-  ).toFixed(2)} m`;
+  const totalM = measurement.segments.reduce(
+    (sum, segment) =>
+      sum +
+      Math.hypot(
+        segment.end.x - segment.start.x,
+        segment.end.y - segment.start.y,
+      ),
+    0,
+  );
+  return `${completed} lines · Σ ${totalM.toFixed(2)} m`;
+}
+
+function hasMeasurementGeometry(measurement: MeasurementState): boolean {
+  return measurement.segments.length > 0 || measurement.start != null;
 }
 
 function isOccCollisionSource(source: unknown): boolean {
@@ -3034,6 +3434,152 @@ function buildTransform(
   };
 }
 
+const DIRECTIONAL_COLLISION_ALARM_LON_STRIP_M = 2.0;
+const DIRECTIONAL_COLLISION_ALARM_LAT_STRIP_M = 0.6;
+const DIRECTIONAL_COLLISION_ALARM_FILL = 0xd93025;
+const DIRECTIONAL_COLLISION_ALARM_STROKE = 0x8b1510;
+const DIRECTIONAL_COLLISION_ALARM_FILL_ALPHA = 0.45;
+
+type DirectionalCollisionAlarmSide = "front" | "left" | "right" | "rear";
+
+function localAxisAlignedBounds(
+  polygons: Point2D[][],
+  transform: ViewTransform,
+): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let hasPoint = false;
+  polygons.forEach((polygon) => {
+    validPoints(polygon).forEach((point) => {
+      const local = worldToEgoLocal(point, transform);
+      minX = Math.min(minX, local.x);
+      maxX = Math.max(maxX, local.x);
+      minY = Math.min(minY, local.y);
+      maxY = Math.max(maxY, local.y);
+      hasPoint = true;
+    });
+  });
+  if (!hasPoint || !(minX < maxX) || !(minY < maxY)) {
+    return null;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+function localRectToWorldPolygon(
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  transform: ViewTransform,
+): Point2D[] {
+  return [
+    egoLocalToWorld({ x: maxX, y: maxY }, transform),
+    egoLocalToWorld({ x: maxX, y: minY }, transform),
+    egoLocalToWorld({ x: minX, y: minY }, transform),
+    egoLocalToWorld({ x: minX, y: maxY }, transform),
+  ];
+}
+
+function directionalCollisionAlarmStripPolygon(
+  side: DirectionalCollisionAlarmSide,
+  bounds: { minX: number; maxX: number; minY: number; maxY: number },
+  stripM: number,
+  transform: ViewTransform,
+): Point2D[] {
+  switch (side) {
+    case "front":
+      return localRectToWorldPolygon(
+        bounds.maxX,
+        bounds.maxX + stripM,
+        bounds.minY,
+        bounds.maxY,
+        transform,
+      );
+    case "rear":
+      return localRectToWorldPolygon(
+        bounds.minX - stripM,
+        bounds.minX,
+        bounds.minY,
+        bounds.maxY,
+        transform,
+      );
+    case "left":
+      return localRectToWorldPolygon(
+        bounds.minX,
+        bounds.maxX,
+        bounds.maxY,
+        bounds.maxY + stripM,
+        transform,
+      );
+    case "right":
+      return localRectToWorldPolygon(
+        bounds.minX,
+        bounds.maxX,
+        bounds.minY - stripM,
+        bounds.minY,
+        transform,
+      );
+    default:
+      return [];
+  }
+}
+
+/** Red strips on ego front/left/right/rear when directional warn lamps are active. */
+function drawDirectionalCollisionAlarmIndicators(
+  graphics: Graphics,
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+  tractorPolygon: Point2D[],
+  trailerPolygon: Point2D[],
+  trailerValid: boolean,
+): void {
+  const alarms = frame.safety_codriver?.alarms;
+  if (alarms == null) {
+    return;
+  }
+  const activeSides: DirectionalCollisionAlarmSide[] = [];
+  if (alarms.front_warn === true) {
+    activeSides.push("front");
+  }
+  if (alarms.left_warn === true) {
+    activeSides.push("left");
+  }
+  if (alarms.right_warn === true) {
+    activeSides.push("right");
+  }
+  if (alarms.rear_warn === true) {
+    activeSides.push("rear");
+  }
+  if (activeSides.length === 0) {
+    return;
+  }
+  const polygons = [tractorPolygon];
+  if (trailerValid && trailerPolygon.length >= 3) {
+    polygons.push(trailerPolygon);
+  }
+  const bounds = localAxisAlignedBounds(polygons, transform);
+  if (bounds == null) {
+    return;
+  }
+  activeSides.forEach((side) => {
+    const stripM =
+      side === "front" || side === "rear"
+        ? DIRECTIONAL_COLLISION_ALARM_LON_STRIP_M
+        : DIRECTIONAL_COLLISION_ALARM_LAT_STRIP_M;
+    drawPolygon(
+      graphics,
+      directionalCollisionAlarmStripPolygon(side, bounds, stripM, transform),
+      transform,
+      DIRECTIONAL_COLLISION_ALARM_FILL,
+      DIRECTIONAL_COLLISION_ALARM_STROKE,
+      DIRECTIONAL_COLLISION_ALARM_FILL_ALPHA,
+      2,
+    );
+  });
+}
+
 function drawEgoRegionMap(
   graphics: Graphics,
   frame: SafetyGuardianDebugFrame,
@@ -3069,19 +3615,22 @@ function drawFrame(
   viewState: EgoViewState,
   predictionTimeSec: number,
   selectedLateralEscapeCandidateId: string | null | undefined,
+  timeDomainHorizonSec = DEFAULT_TIME_DOMAIN_SEC,
+  takeoverPathOverlay: Array<{ x: number; y: number }> | null = null,
+  kinematicPredictOverlay: Array<{ x: number; y: number }> | null = null,
 ): void {
   clearLayer(layers.grid);
   clearLayer(layers.lane);
+  clearLayer(layers.refLines);
   clearLayer(layers.lateralEscape);
   clearLayer(layers.platoon);
-  clearLayer(layers.swept);
   clearLayer(layers.freespace);
-  clearLayer(layers.riskThresholds);
   clearLayer(layers.planning);
   clearLayer(layers.egoHistoryPath);
   clearLayer(layers.leadHistoryPath);
   clearLayer(layers.egoPredictedTrajectory);
   clearLayer(layers.egoPredictedTrajectorySamples);
+  clearLayer(layers.coarseEnvelope);
   clearLayer(layers.egoRegionMap);
   clearLayer(layers.occInner);
   clearLayer(layers.occObstacle);
@@ -3093,6 +3642,8 @@ function drawFrame(
   clearLayer(layers.evidence);
   clearLayer(layers.ego);
   clearLayer(layers.measure);
+  clearLayer(layers.takeoverPath);
+  clearLayer(layers.kinematicPredict);
   clearLabels(layers.labels);
   const width = app.renderer.width;
   const height = app.renderer.height;
@@ -3106,75 +3657,25 @@ function drawFrame(
   }
   const futureSnapshotMode = !isPlaying && predictionTimeSec > 0.0;
 
-  if (visibility.lane) {
+  if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
-      const style = laneLineStyle(laneLine.type);
-      if (style.dashed) {
-        drawDashedPolyline(
-          layers.lane,
-          laneLine.points,
-          transform,
-          style.color,
-          style.width,
-          style.alpha,
-        );
-      } else {
-        drawPolyline(
-          layers.lane,
-          laneLine.points,
-          transform,
-          style.color,
-          style.width,
-          style.alpha,
-        );
-      }
-    });
-  }
-
-  if (visibility.swept) {
-    const sweptPolygons = frame.swept_polygons ?? [];
-    const sweptStride =
-      isPlaying && sweptPolygons.length > 90
-        ? Math.ceil(sweptPolygons.length / 90)
-        : 1;
-    sweptPolygons.forEach((polygon, index) => {
-      if (index % sweptStride !== 0) {
+      const isRefLine = isPncRefLaneLine(laneLine);
+      if (isRefLine && !visibility.refLines) {
         return;
       }
-      const active = polygon.source === frame.risk.source;
-      const color = sourceColor(polygon.source);
-      drawPolygon(
-        layers.swept,
-        polygon.points,
+      if (!isRefLine && !visibility.lane) {
+        return;
+      }
+      drawLaneLineGraphic(
+        isRefLine ? layers.refLines : layers.lane,
+        laneLine,
         transform,
-        color,
-        color,
-        active ? 0.055 : 0.025,
-        active ? 1 : 0.5,
       );
     });
   }
 
   if (visibility.freespace) {
     drawFreeSpace(layers.freespace, frame, transform);
-  }
-
-  if (visibility.riskThresholds) {
-    drawRiskThresholdBoundaries(
-      layers.riskThresholds,
-      layers.labels,
-      frame,
-      transform,
-      isPlaying,
-    );
-    drawCollisionObstacleEnvelopes(
-      layers.riskThresholds,
-      layers.labels,
-      frame,
-      transform,
-      isPlaying,
-      false,
-    );
   }
 
   if (visibility.planning) {
@@ -3204,33 +3705,90 @@ function drawFrame(
     }
   }
 
+  const egoWorldPose = resolveEgoWorldPoseFromDebugFrame(frame);
+
   if (visibility.egoHistoryPath) {
-    const historyPoints = frame.ego_history_path?.points ?? [];
-    historyPoints.forEach((point) => {
-      drawDot(
+    const historyPoints = historyPointsToEgoView(
+      frame.ego_history_path?.points,
+      egoWorldPose,
+    );
+    if (historyPoints.length >= 2) {
+      drawPolyline(
         layers.egoHistoryPath,
-        { x: finiteOr(point.x, 0), y: finiteOr(point.y, 0) },
+        historyPoints,
         transform,
         0x9ca3af,
-        3.5,
+        2.2,
+        0.75,
+      );
+    }
+    historyPoints.forEach((point) => {
+      drawDot(layers.egoHistoryPath, point, transform, 0x9ca3af, 3.5);
+    });
+  }
+
+  if (takeoverPathOverlay != null && takeoverPathOverlay.length >= 1) {
+    const pathPoints = takeoverPathOverlay.map((point) => ({
+      x: finiteOr(point.x, 0),
+      y: finiteOr(point.y, 0),
+    }));
+    if (pathPoints.length >= 2) {
+      drawPolyline(
+        layers.takeoverPath,
+        pathPoints,
+        transform,
+        0xdc2626,
+        7,
+        0.98,
+      );
+    }
+    pathPoints.forEach((point, index) => {
+      const isEndpoint = index === 0 || index === pathPoints.length - 1;
+      drawDot(
+        layers.takeoverPath,
+        point,
+        transform,
+        0xdc2626,
+        isEndpoint ? 8.5 : 6.5,
+      );
+    });
+  }
+
+  if (kinematicPredictOverlay != null && kinematicPredictOverlay.length >= 1) {
+    kinematicPredictOverlay.forEach((point, index) => {
+      const isEndpoint =
+        index === 0 || index === kinematicPredictOverlay.length - 1;
+      drawDot(
+        layers.kinematicPredict,
+        { x: finiteOr(point.x, 0), y: finiteOr(point.y, 0) },
+        transform,
+        0xeab308,
+        isEndpoint ? 10 : 8.5,
       );
     });
   }
 
   if (visibility.leadHistoryPath) {
-    const historyPoints = frame.lead_history_path?.points ?? [];
-    historyPoints.forEach((point) => {
-      drawDot(
+    const historyPoints = historyPointsToEgoView(
+      frame.lead_history_path?.points,
+      egoWorldPose,
+    );
+    if (historyPoints.length >= 2) {
+      drawPolyline(
         layers.leadHistoryPath,
-        { x: finiteOr(point.x, 0), y: finiteOr(point.y, 0) },
+        historyPoints,
         transform,
         0xef4444,
-        3.5,
+        2.2,
+        0.75,
       );
+    }
+    historyPoints.forEach((point) => {
+      drawDot(layers.leadHistoryPath, point, transform, 0xef4444, 3.5);
     });
   }
 
-  if (visibility.egoPredictedTrajectory) {
+  if (visibility.egoPredictedTrajectory.enabled) {
     const predictedPoints = egoPredictionTrajectory(frame);
     if (predictedPoints.length >= 2) {
       drawPolyline(
@@ -3240,54 +3798,64 @@ function drawFrame(
           y: finiteOr(point.y, 0),
         })),
         transform,
-        0xf97316,
-        3.2,
-        0.95,
+        0x22c55e,
+        14,
+        0.28,
       );
+    }
+
+    if (visibility.egoPredictedTrajectory.occupancyBox) {
+      const trajectorySamples =
+        frame.ego_predicted_trajectory?.trajectory_samples ?? [];
+      const horizonSec = finiteOr(
+        frame.ego_predicted_trajectory?.horizon_sec,
+        trajectorySamples[trajectorySamples.length - 1]?.relative_time ?? 0,
+      );
+      const trajectoryStride =
+        isPlaying && trajectorySamples.length > 60
+          ? Math.ceil(trajectorySamples.length / 60)
+          : 1;
+      trajectorySamples.forEach((sample, index) => {
+        if (index % trajectoryStride !== 0) {
+          return;
+        }
+        const timeSec = finiteOr(sample.relative_time, 0);
+        const fade =
+          horizonSec > 0 ? 1 - Math.min(1, timeSec / horizonSec) * 0.55 : 0.45;
+        const tractorAlpha = 0.08 + fade * 0.12;
+        if ((sample.tractor_polygon?.length ?? 0) >= 3) {
+          drawPolygon(
+            layers.egoPredictedTrajectorySamples,
+            sample.tractor_polygon ?? [],
+            transform,
+            0x38bdf8,
+            0x38bdf8,
+            tractorAlpha,
+            1.2,
+          );
+        }
+        if (sample.trailer_valid && (sample.trailer_polygon?.length ?? 0) >= 3) {
+          drawPolygon(
+            layers.egoPredictedTrajectorySamples,
+            sample.trailer_polygon ?? [],
+            transform,
+            0xa78bfa,
+            0xa78bfa,
+            tractorAlpha * 0.9,
+            1.0,
+          );
+        }
+      });
     }
   }
 
-  if (visibility.egoPredictedTrajectorySamples) {
-    const trajectorySamples = frame.ego_predicted_trajectory?.samples ?? [];
-    const horizonSec = finiteOr(
-      frame.ego_predicted_trajectory?.horizon_sec,
-      trajectorySamples[trajectorySamples.length - 1]?.relative_time ?? 0,
+  if (visibility.coarseEnvelope.enabled) {
+    drawCoarseEnvelopes(
+      layers.coarseEnvelope,
+      frame,
+      transform,
+      visibility.coarseEnvelope,
     );
-    const trajectoryStride =
-      isPlaying && trajectorySamples.length > 60
-        ? Math.ceil(trajectorySamples.length / 60)
-        : 1;
-    trajectorySamples.forEach((sample, index) => {
-      if (index % trajectoryStride !== 0) {
-        return;
-      }
-      const timeSec = finiteOr(sample.relative_time, 0);
-      const fade =
-        horizonSec > 0 ? 1 - Math.min(1, timeSec / horizonSec) * 0.55 : 0.45;
-      const tractorAlpha = 0.08 + fade * 0.12;
-      if ((sample.tractor_polygon?.length ?? 0) >= 3) {
-        drawPolygon(
-          layers.egoPredictedTrajectorySamples,
-          sample.tractor_polygon ?? [],
-          transform,
-          0x38bdf8,
-          0x38bdf8,
-          tractorAlpha,
-          1.2,
-        );
-      }
-      if (sample.trailer_valid && (sample.trailer_polygon?.length ?? 0) >= 3) {
-        drawPolygon(
-          layers.egoPredictedTrajectorySamples,
-          sample.trailer_polygon ?? [],
-          transform,
-          0xa78bfa,
-          0xa78bfa,
-          tractorAlpha * 0.9,
-          1.0,
-        );
-      }
-    });
   }
 
   frame.occ_polygons.forEach((polygon) => {
@@ -3309,15 +3877,29 @@ function drawFrame(
     const futurePolygon = futureSnapshotMode
       ? predictedOccPolygon(polygon, predictionTimeSec)
       : null;
-    drawPolygon(
+    const displayPoints = futurePolygon ?? polygon.points;
+    drawHatchedPolygon(
       targetLayer,
-      futurePolygon ?? polygon.points,
+      displayPoints,
       transform,
       occStyle.fill,
       occStyle.stroke,
       occStyle.alpha,
       occStyle.width,
     );
+    if (polygon.has_velocity === true) {
+      const center = centerOfPoints(displayPoints);
+      if (center != null) {
+        drawConstantVelocityMotion(
+          targetLayer,
+          center,
+          finiteOr(polygon.vx, 0),
+          finiteOr(polygon.vy, 0),
+          transform,
+          timeDomainHorizonSec,
+        );
+      }
+    }
   });
 
   const drawClassifiedOccPolygons = (
@@ -3332,7 +3914,7 @@ function drawFrame(
           ? predictedOccPolygon(polygon, predictionTimeSec)
           : null;
       const displayPolygon = futurePolygon ?? polygon.points;
-      drawPolygon(
+      drawHatchedPolygon(
         layer,
         displayPolygon,
         transform,
@@ -3342,6 +3924,20 @@ function drawFrame(
         occStyle.width,
       );
       const center = centerOfPoints(displayPolygon);
+      if (
+        center != null &&
+        kind === "dynamic" &&
+        polygon.has_velocity === true
+      ) {
+        drawConstantVelocityMotion(
+          layer,
+          center,
+          finiteOr(polygon.vx, 0),
+          finiteOr(polygon.vy, 0),
+          transform,
+          timeDomainHorizonSec,
+        );
+      }
       if (center != null && kind === "dynamic") {
         addLabel(
           layers.labels,
@@ -3360,24 +3956,25 @@ function drawFrame(
 
   if (visibility.occStatic) {
     drawClassifiedOccPolygons(
-      frame.static_occ_polygons ?? [],
+      classifiedOccPolygons(frame, "static"),
       "static",
       layers.occStatic,
     );
   }
   if (visibility.occDynamic) {
     drawClassifiedOccPolygons(
-      frame.dynamic_occ_polygons ?? [],
+      classifiedOccPolygons(frame, "dynamic"),
       "dynamic",
       layers.occDynamic,
     );
   }
 
   if (visibility.prediction) {
+    const snapshotHorizonSec = predictionHorizonSec(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const futurePrediction = futureSnapshotMode
-        ? bestObstaclePredictionPose(obstacle, predictionTimeSec)
+        ? bestObstaclePredictionPose(obstacle, predictionTimeSec, snapshotHorizonSec)
         : null;
       const displayPose = futurePrediction?.pose ?? null;
       const hasValidDimensions = hasValidObstacleDimensions(obstacle);
@@ -3391,19 +3988,6 @@ function drawFrame(
         x: finiteOr(obstacle.x, 0),
         y: finiteOr(obstacle.y, 0),
       };
-      const bestTrajectory = bestObstaclePredictionTrajectory(obstacle);
-      if (bestTrajectory.length >= 2) {
-        drawDashedPolyline(
-          layers.prediction,
-          bestTrajectory,
-          transform,
-          0xf59e0b,
-          2.0,
-          0.72,
-          10,
-          7,
-        );
-      }
       drawPolygon(
         layers.prediction,
         displayPolygon,
@@ -3412,6 +3996,24 @@ function drawFrame(
         obstacleStyle.stroke,
         obstacleStyle.alpha,
         obstacleStyle.width,
+      );
+      const iconKind = obstacleIconKind(obstacle);
+      if (iconKind != null) {
+        drawObstacleTypeIconInBox(
+          layers.prediction,
+          displayCenter,
+          displayPolygon,
+          transform,
+          iconKind,
+          obstacleStyle.stroke,
+        );
+      }
+      drawObstacleMotionOverlay(
+        layers.prediction,
+        obstacle,
+        displayCenter,
+        transform,
+        timeDomainHorizonSec,
       );
       const predictionClass = String(obstacle.classification ?? "");
       if (!isPlaying && predictionClass.length > 0) {
@@ -3423,19 +4025,6 @@ function drawFrame(
           obstacleStyle.stroke,
           8,
           -20,
-        );
-      }
-      if (displayPose == null) {
-        drawArrow(
-          layers.prediction,
-          { x: finiteOr(obstacle.x, 0), y: finiteOr(obstacle.y, 0) },
-          {
-            x: finiteOr(obstacle.x, 0) + finiteOr(obstacle.vx, 0) * 0.45,
-            y: finiteOr(obstacle.y, 0) + finiteOr(obstacle.vy, 0) * 0.45,
-          },
-          transform,
-          0x64748b,
-          1.4,
         );
       }
     });
@@ -3516,6 +4105,14 @@ function drawFrame(
       0.62,
       2,
     );
+    drawDirectionalCollisionAlarmIndicators(
+      layers.ego,
+      frame,
+      transform,
+      tractorPolygon,
+      trailerPolygon,
+      trailerValid,
+    );
   }
 
   if (visibility.evidence) {
@@ -3537,7 +4134,11 @@ function drawFrame(
                 ? collisionObstacleFootprint(obstacle)
                 : obstacle.polygon;
             const futurePrediction = futureSnapshotMode
-              ? bestObstaclePredictionPose(obstacle, predictionTimeSec)
+              ? bestObstaclePredictionPose(
+                  obstacle,
+                  predictionTimeSec,
+                  predictionHorizonSec(frame),
+                )
               : null;
             const evidencePolygon =
               futurePrediction != null
@@ -3601,11 +4202,6 @@ function drawFrame(
         }
       }
     });
-    // Collision area fill (CRIT AREA / swept corridor) is opt-in via swept layer;
-    // keep evidence markers/triggers without the large filled regions by default.
-    if (visibility.swept) {
-      drawRiskRegions(layers.evidence, layers.labels, frame, transform);
-    }
     drawRiskTriggers(layers.evidence, layers.labels, frame, transform);
     drawCollisionEvents(layers.evidence, layers.labels, frame, transform);
   }
@@ -3614,6 +4210,7 @@ function drawFrame(
 function inspectFrameAt(
   app: Application,
   frame: SafetyGuardianDebugFrame | null,
+  infoFrame: SafetyGuardianDebugFrame | null,
   visibility: LayerVisibility,
   viewState: EgoViewState,
   isPlaying: boolean,
@@ -3692,7 +4289,11 @@ function inspectFrameAt(
         ownPrediction ??
         (fallbackObstacle == null
           ? null
-          : bestObstaclePredictionPose(fallbackObstacle, predictionTimeSec));
+          : bestObstaclePredictionPose(
+              fallbackObstacle,
+              predictionTimeSec,
+              predictionHorizonSec(frame),
+            ));
       const displayPose = futurePrediction?.pose ?? null;
       const displayCenter = displayPose ?? currentCenter;
       const center = objectScreenCenter(displayCenter, transform);
@@ -3792,13 +4393,16 @@ function inspectFrameAt(
     consider(inside ? 0 : distance2D(pointer, egoCenter), 5, 26, {
       kind: "Ego",
       title: "ego vehicle",
-      color: severityColor(frame.risk.severity),
+      color: severityColor(effectiveRiskSeverity(frame)),
       screenX: egoCenter.x,
       screenY: egoCenter.y,
       fields: [
         { label: "speed", value: formatMetric(frame.ego.speed_mps, 2, "m/s") },
-        { label: "risk", value: formatValue(frame.risk.severity) },
-        { label: "source", value: formatValue(frame.risk.source) },
+        {
+          label: "risk",
+          value: formatValue(effectiveRiskSeverity(frame)),
+        },
+        { label: "source", value: formatValue(effectiveRiskSource(frame)) },
         {
           label: "trailer",
           value: trailerValid ? "valid" : "hidden",
@@ -3830,9 +4434,10 @@ function inspectFrameAt(
   }
 
   if (visibility.prediction) {
+    const horizonSec = predictionHorizonSec(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const futurePrediction = futureSnapshotMode
-        ? bestObstaclePredictionPose(obstacle, predictionTimeSec)
+        ? bestObstaclePredictionPose(obstacle, predictionTimeSec, horizonSec)
         : null;
       const displayPose = futurePrediction?.pose ?? null;
       const hasValidDimensions = hasValidObstacleDimensions(obstacle);
@@ -3847,6 +4452,16 @@ function inspectFrameAt(
         transform,
       );
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
+      const rawObstacle = rawObstacleById(infoFrame, obstacle.id) ?? obstacle;
+      const obstacleFields = obstacleInfoFields(rawObstacle).map((field) => {
+        if (field.label === "type") {
+          return { ...field, value: obsTypeLabel(rawObstacle.type) };
+        }
+        if (field.label === "sub_type") {
+          return { ...field, value: obsSubTypeLabel(rawObstacle.sub_type) };
+        }
+        return field;
+      });
       const inside =
         displayPolygon.length >= 3 &&
         isScreenPointInPolygon(pointer, displayPolygon, transform);
@@ -3856,90 +4471,62 @@ function inspectFrameAt(
         color: colorNumberToCss(obstacleStyle.stroke),
         screenX: center.x,
         screenY: center.y,
-        fields: [
-          { label: "id", value: formatValue(obstacle.id) },
-          { label: "class", value: formatValue(obstacle.classification) },
-          { label: "type", value: obsTypeLabel(obstacle.type) },
-          { label: "sub_type", value: obsSubTypeLabel(obstacle.sub_type) },
-          {
-            label: "reason",
-            value: formatValue(obstacle.classification_reason),
-          },
-          {
-            label: "trajectories",
-            value: String((obstacle.prediction_trajectories ?? []).length),
-          },
-          {
-            label: "freespace",
-            value: obstacle.used_by_freespace === true ? "used" : "ignored",
-          },
-          {
-            label: "lateral escape",
-            value:
-              obstacle.used_by_lateral_escape === true ? "used" : "ignored",
-          },
-          {
-            label: "speed",
-            value: formatMetric(
-              Math.hypot(finiteOr(obstacle.vx, 0), finiteOr(obstacle.vy, 0)),
-              2,
-              "m/s",
-            ),
-          },
-          { label: "vx", value: formatMetric(obstacle.vx, 2, "m/s") },
-          { label: "vy", value: formatMetric(obstacle.vy, 2, "m/s") },
-          { label: "length", value: formatMetric(obstacle.length, 2, "m") },
-          { label: "width", value: formatMetric(obstacle.width, 2, "m") },
-        ],
+        fields: obstacleFields,
         selection: {
           kind: "prediction_obstacle",
           id: String(obstacle.id),
           title: `prediction obstacle ${obstacle.id}`,
           targetId: String(obstacle.id),
           index: obstacle.id,
-          fields: [
-            { label: "id", value: formatValue(obstacle.id) },
-            { label: "class", value: formatValue(obstacle.classification) },
-            { label: "type", value: obsTypeLabel(obstacle.type) },
-            { label: "sub_type", value: obsSubTypeLabel(obstacle.sub_type) },
-            {
-              label: "freespace",
-              value: obstacle.used_by_freespace === true ? "used" : "ignored",
-            },
-            {
-              label: "lateral escape",
-              value:
-                obstacle.used_by_lateral_escape === true ? "used" : "ignored",
-            },
-            {
-              label: "trajectories",
-              value: String((obstacle.prediction_trajectories ?? []).length),
-            },
-          ],
+          fields: obstacleFields,
         },
       });
     });
   }
 
-  if (visibility.lane) {
+  if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
+      const isRefLine = isPncRefLaneLine(laneLine);
+      if (isRefLine && !visibility.refLines) {
+        return;
+      }
+      if (!isRefLine && !visibility.lane) {
+        return;
+      }
       const closest = closestPolylinePoint(laneLine.points, transform, pointer);
       if (closest == null) {
         return;
       }
       const style = laneLineStyle(laneLine.type);
+      const boundaryType = roadBoundaryTypeAtSegment(
+        laneLine,
+        closest.segmentIndex,
+        closest.closest,
+        transform,
+      );
+      const fields = [
+        { label: "id", value: formatValue(laneLine.id) },
+        { label: "type", value: formatValue(laneLine.type) },
+        { label: "source", value: formatValue(laneLine.source) },
+        { label: "points", value: String(laneLine.points.length) },
+      ];
+      if (boundaryType != null) {
+        fields.splice(2, 0, {
+          label: "boundary",
+          value: roadBoundaryTypeLabel(boundaryType),
+        });
+      }
+      const swatchColor =
+        boundaryType != null
+          ? colorNumberToCss(roadBoundarySegmentColor(boundaryType))
+          : colorNumberToCss(style.color);
       consider(closest.distance, 10, 12, {
-        kind: "Lane Line",
+        kind: isRefLine ? "Reference Line" : "Lane Line",
         title: laneLine.id || laneLine.type,
-        color: colorNumberToCss(style.color),
+        color: swatchColor,
         screenX: closest.closest.x,
         screenY: closest.closest.y,
-        fields: [
-          { label: "id", value: formatValue(laneLine.id) },
-          { label: "type", value: formatValue(laneLine.type) },
-          { label: "source", value: formatValue(laneLine.source) },
-          { label: "points", value: String(laneLine.points.length) },
-        ],
+        fields,
       });
     });
   }
@@ -3976,11 +4563,9 @@ function inspectFrameAt(
   }
 
   if (visibility.egoHistoryPath) {
-    const historyPoints = (frame.ego_history_path?.points ?? []).map(
-      (point) => ({
-        x: point.x,
-        y: point.y,
-      }),
+    const historyPoints = historyPointsToEgoView(
+      frame.ego_history_path?.points,
+      resolveEgoWorldPoseFromDebugFrame(frame),
     );
     const closest = closestScatterPoint(historyPoints, transform, pointer);
     if (closest != null) {
@@ -4011,11 +4596,9 @@ function inspectFrameAt(
   }
 
   if (visibility.leadHistoryPath) {
-    const historyPoints = (frame.lead_history_path?.points ?? []).map(
-      (point) => ({
-        x: point.x,
-        y: point.y,
-      }),
+    const historyPoints = historyPointsToEgoView(
+      frame.lead_history_path?.points,
+      resolveEgoWorldPoseFromDebugFrame(frame),
     );
     const closest = closestScatterPoint(historyPoints, transform, pointer);
     if (closest != null) {
@@ -4049,14 +4632,14 @@ function inspectFrameAt(
     }
   }
 
-  if (visibility.egoPredictedTrajectory) {
+  if (visibility.egoPredictedTrajectory.enabled) {
     const predictedPoints = egoPredictionTrajectory(frame).map((point) => ({
       x: point.x ?? 0,
       y: point.y ?? 0,
     }));
     const closest = closestPolylinePoint(predictedPoints, transform, pointer);
     if (closest != null) {
-      const pathSValues = (frame.ego_predicted_trajectory?.samples ?? [])
+      const pathSValues = (frame.ego_predicted_trajectory?.trajectory_samples ?? [])
         .map((sample) => sample.path_s)
         .filter((value): value is number => Number.isFinite(value));
       const pathDistance =
@@ -4066,13 +4649,13 @@ function inspectFrameAt(
       consider(closest.distance, 13, 11, {
         kind: "Ego Predicted Path",
         title: "ego predicted trajectory",
-        color: "#f97316",
+        color: "#22c55e",
         screenX: closest.closest.x,
         screenY: closest.closest.y,
         fields: [
           {
-            label: "samples",
-            value: String(frame.ego_predicted_trajectory?.samples?.length ?? 0),
+            label: "trajectory_samples",
+            value: String(frame.ego_predicted_trajectory?.trajectory_samples?.length ?? 0),
           },
           { label: "source", value: formatValue(frame.ego_predicted_trajectory?.source) },
           {
@@ -4207,40 +4790,11 @@ function inspectFrameAt(
           ? "OCC Obstacle"
           : "OCC Inner";
     const occStyle = rawOccSourceStyle(polygon.source);
-    const occFields: InspectionField[] = [
+    const rawPolygon =
+      rawOccPolygonAtIndex(infoFrame, "occ_polygons", index) ?? polygon;
+    const occFields = occPolygonInfoFields(rawPolygon, [
       { label: "index", value: String(index) },
-      { label: "source", value: formatValue(polygon.source) },
-      { label: "id", value: polygon.has_id ? formatValue(polygon.id) : "-" },
-      {
-        label: "speed",
-        value: polygon.has_velocity
-          ? formatMetric(
-              Math.hypot(finiteOr(polygon.vx, 0), finiteOr(polygon.vy, 0)),
-              2,
-              "m/s",
-            )
-          : "-",
-      },
-      {
-        label: "vx",
-        value: polygon.has_velocity
-          ? formatMetric(polygon.vx, 2, "m/s")
-          : "-",
-      },
-      {
-        label: "vy",
-        value: polygon.has_velocity
-          ? formatMetric(polygon.vy, 2, "m/s")
-          : "-",
-      },
-      { label: "type", value: formatValue(polygon.type) },
-      { label: "sub_type", value: formatValue(polygon.sub_type) },
-      {
-        label: "tracking",
-        value: formatMetric(polygon.tracking_time, 2, "s"),
-      },
-      { label: "points", value: String(polygon.points.length) },
-    ];
+    ]);
     if (currentHit) {
       consider(inside ? 0 : finiteOr(edgeDistance, 8), inspectionPriority, 8, {
         kind: inspectionKind,
@@ -4269,7 +4823,6 @@ function inspectFrameAt(
   });
 
   const inspectClassifiedOccGroup = (
-    polygons: SafetyGuardianDebugFrame["occ_polygons"],
     kind: "static" | "dynamic",
     visible: boolean,
     priority: number,
@@ -4278,7 +4831,7 @@ function inspectFrameAt(
       return;
     }
     const occStyle = classifiedOccStyle(kind);
-    polygons.forEach((polygon, index) => {
+    classifiedOccEntries(frame, kind).forEach(({ polygon, index, list }) => {
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -4291,33 +4844,12 @@ function inspectFrameAt(
         transform,
       );
       const currentHit = inside || (edgeDistance != null && edgeDistance <= 8);
-      const fields: InspectionField[] = [
+      const rawPolygon =
+        rawOccPolygonAtIndex(infoFrame, list, index) ?? polygon;
+      const fields = occPolygonInfoFields(rawPolygon, [
         { label: "class", value: kind },
         { label: "index", value: String(index) },
-        { label: "source", value: formatValue(polygon.source) },
-        { label: "id", value: polygon.has_id ? formatValue(polygon.id) : "-" },
-        {
-          label: "speed",
-          value: polygon.has_velocity
-            ? formatMetric(
-                Math.hypot(finiteOr(polygon.vx, 0), finiteOr(polygon.vy, 0)),
-                2,
-                "m/s",
-              )
-            : "-",
-        },
-        {
-          label: "vx",
-          value: polygon.has_velocity ? formatMetric(polygon.vx, 2, "m/s") : "-",
-        },
-        {
-          label: "vy",
-          value: polygon.has_velocity ? formatMetric(polygon.vy, 2, "m/s") : "-",
-        },
-        { label: "type", value: formatValue(polygon.type) },
-        { label: "sub_type", value: formatValue(polygon.sub_type) },
-        { label: "points", value: String(polygon.points.length) },
-      ];
+      ]);
       if (currentHit) {
         consider(inside ? 0 : finiteOr(edgeDistance, 8), priority, 8, {
           kind: kind === "dynamic" ? "Dynamic OCC" : "Static OCC",
@@ -4346,40 +4878,8 @@ function inspectFrameAt(
     });
   };
 
-  inspectClassifiedOccGroup(
-    frame.static_occ_polygons ?? [],
-    "static",
-    visibility.occStatic,
-    4.4,
-  );
-  inspectClassifiedOccGroup(
-    frame.dynamic_occ_polygons ?? [],
-    "dynamic",
-    visibility.occDynamic,
-    4.0,
-  );
-
-  if (visibility.swept) {
-    (frame.swept_polygons ?? []).forEach((polygon) => {
-      const inside = isScreenPointInPolygon(pointer, polygon.points, transform);
-      if (!inside) {
-        return;
-      }
-      const color = colorNumberToCss(sourceColor(polygon.source));
-      consider(0, 18, 1, {
-        kind: "Swept Area",
-        title: polygon.label || polygon.source,
-        color,
-        screenX,
-        screenY,
-        fields: [
-          { label: "source", value: formatValue(polygon.source) },
-          { label: "s begin", value: formatMetric(polygon.path_s_begin, 2, "m") },
-          { label: "s end", value: formatMetric(polygon.path_s_end, 2, "m") },
-        ],
-      });
-    });
-  }
+  inspectClassifiedOccGroup("static", visibility.occStatic, 4.4);
+  inspectClassifiedOccGroup("dynamic", visibility.occDynamic, 4.0);
 
   return bestTarget;
 }
@@ -4388,11 +4888,14 @@ export const PixiWorldView = forwardRef<PixiWorldViewHandle, Props>(
 function PixiWorldView(
   {
     frame,
+    infoFrame = null,
     isPlaying,
     layers,
     onSelectDebugTarget,
     selectedLateralEscapeCandidateId,
     predictionTimeResetToken = 0,
+    takeoverPathOverlay = null,
+    kinematicPredictOverlay = null,
   },
   ref,
 ): JSX.Element {
@@ -4400,8 +4903,17 @@ function PixiWorldView(
   const appRef = useRef<Application | null>(null);
   const layersRef = useRef<PixiLayers | null>(null);
   const latestFrameRef = useRef<SafetyGuardianDebugFrame | null>(frame);
+  const latestInfoFrameRef = useRef<SafetyGuardianDebugFrame | null>(
+    infoFrame ?? frame,
+  );
   const latestIsPlayingRef = useRef(isPlaying);
   const latestLayersRef = useRef<LayerVisibility>(layers);
+  const latestTakeoverPathOverlayRef = useRef<Array<{ x: number; y: number }> | null>(
+    takeoverPathOverlay,
+  );
+  const latestKinematicPredictOverlayRef = useRef<
+    Array<{ x: number; y: number }> | null
+  >(kinematicPredictOverlay);
   const selectedLateralEscapeCandidateIdRef = useRef<
     string | null | undefined
   >(selectedLateralEscapeCandidateId);
@@ -4412,8 +4924,8 @@ function PixiWorldView(
   const pinnedInspectionRef = useRef(false);
   const measurementRef = useRef<MeasurementState>({
     enabled: false,
+    segments: [],
     start: null,
-    end: null,
     preview: null,
   });
   const viewStateRef = useRef<EgoViewState>({
@@ -4433,19 +4945,160 @@ function PixiWorldView(
   } | null>(null);
   const [viewZoom, setViewZoom] = useState(1);
   const [inspection, setInspection] = useState<InspectionTarget | null>(null);
+  const inspectorRef = useRef<HTMLDivElement | null>(null);
+  const [inspectorPos, setInspectorPos] = useState({ left: 8, top: 8 });
   const [predictionTimeSec, setPredictionTimeSec] = useState(0);
   const [predictionStepSec, setPredictionStepSec] = useState(0.2);
+  const [timeDomainHorizonSec, setTimeDomainHorizonSec] = useState(
+    DEFAULT_TIME_DOMAIN_SEC,
+  );
   const [measurement, setMeasurement] = useState<MeasurementState>(
     measurementRef.current,
   );
+  const timeDomainHorizonRef = useRef(timeDomainHorizonSec);
+
+  const legendItems = useMemo(() => {
+    type LegendStyle =
+      | "line"
+      | "thin-line"
+      | "thick-line"
+      | "thick-line-dots"
+      | "dots"
+      | "thick-dots";
+    const items: Array<{
+      color: string;
+      label: string;
+      style: LegendStyle;
+    }> = [];
+    if (layers.lane) {
+      items.push({
+        color: "#dc2626",
+        label: "道路边界",
+        style: "thick-line",
+      });
+    }
+    if (layers.refLines) {
+      items.push({
+        color: "#2563eb",
+        label: "车道参考线",
+        style: "line",
+      });
+      items.push({
+        color: "#a855f7",
+        label: "前车参考线",
+        style: "thin-line",
+      });
+    }
+    if (layers.planning) {
+      items.push({ color: "#1f6feb", label: "规划轨迹", style: "line" });
+      items.push({
+        color: "#06b6d4",
+        label: "控制调整轨迹",
+        style: "thin-line",
+      });
+    }
+    if (layers.egoPredictedTrajectory.enabled) {
+      items.push({
+        color: "#22c55e",
+        label: "自车预测轨迹",
+        style: "thick-line",
+      });
+      if (layers.egoPredictedTrajectory.occupancyBox) {
+        items.push({
+          color: "#38bdf8",
+          label: "预测占位框",
+          style: "thin-line",
+        });
+      }
+    }
+    if (layers.egoHistoryPath) {
+      items.push({
+        color: "#9ca3af",
+        label: "自车历史路径",
+        style: "dots",
+      });
+    }
+    if (layers.leadHistoryPath) {
+      items.push({
+        color: "#ef4444",
+        label: "前车历史路径",
+        style: "dots",
+      });
+    }
+    if (takeoverPathOverlay != null && takeoverPathOverlay.length > 0) {
+      items.push({
+        color: "#dc2626",
+        label: "未来自车实际轨迹",
+        style: "thick-line-dots",
+      });
+    }
+    if (kinematicPredictOverlay != null && kinematicPredictOverlay.length > 0) {
+      items.push({
+        color: "#eab308",
+        label: "自车状态预测轨迹",
+        style: "thick-dots",
+      });
+    }
+    return items;
+  }, [layers, takeoverPathOverlay, kinematicPredictOverlay]);
 
   latestFrameRef.current = frame;
+  latestInfoFrameRef.current = infoFrame ?? frame;
   latestIsPlayingRef.current = isPlaying;
   latestLayersRef.current = layers;
+  latestTakeoverPathOverlayRef.current = takeoverPathOverlay;
+  latestKinematicPredictOverlayRef.current = kinematicPredictOverlay;
   selectedLateralEscapeCandidateIdRef.current =
     selectedLateralEscapeCandidateId;
   onSelectDebugTargetRef.current = onSelectDebugTarget;
   predictionTimeRef.current = predictionTimeSec;
+  timeDomainHorizonRef.current = timeDomainHorizonSec;
+
+  useLayoutEffect(() => {
+    if (inspection == null) {
+      return;
+    }
+    const host = hostRef.current;
+    const el = inspectorRef.current;
+    if (host == null || el == null) {
+      return;
+    }
+
+    const place = () => {
+      const margin = 8;
+      const offset = 14;
+      const hostRect = host.getBoundingClientRect();
+      const width = Math.max(1, el.offsetWidth || 260);
+      const height = Math.max(1, el.offsetHeight || 190);
+      const anchorX = hostRect.left + inspection.screenX;
+      const anchorY = hostRect.top + inspection.screenY;
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+
+      let left = anchorX + offset;
+      let top = anchorY + offset;
+      if (left + width > viewportW - margin) {
+        left = anchorX - offset - width;
+      }
+      if (top + height > viewportH - margin) {
+        top = anchorY - offset - height;
+      }
+      left = clamp(left, margin, Math.max(margin, viewportW - width - margin));
+      top = clamp(top, margin, Math.max(margin, viewportH - height - margin));
+      setInspectorPos((prev) =>
+        prev.left === left && prev.top === top ? prev : { left, top },
+      );
+    };
+
+    place();
+    const observer = new ResizeObserver(() => place());
+    observer.observe(el);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [inspection]);
 
   const redraw = () => {
     if (appRef.current && layersRef.current) {
@@ -4458,6 +5111,9 @@ function PixiWorldView(
         viewStateRef.current,
         predictionTimeRef.current,
         selectedLateralEscapeCandidateIdRef.current,
+        timeDomainHorizonRef.current,
+        latestTakeoverPathOverlayRef.current,
+        latestKinematicPredictOverlayRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4477,8 +5133,8 @@ function PixiWorldView(
   const clearMeasurement = () => {
     updateMeasurement({
       enabled: measurementRef.current.enabled,
+      segments: [],
       start: null,
-      end: null,
       preview: null,
     });
   };
@@ -4527,6 +5183,13 @@ function PixiWorldView(
     redraw();
   };
 
+  const applyTimeDomainHorizon = (horizonSec: number) => {
+    const nextHorizon = Math.max(0, horizonSec);
+    timeDomainHorizonRef.current = nextHorizon;
+    setTimeDomainHorizonSec(nextHorizon);
+    redraw();
+  };
+
   const inspectAt = (clientX: number, clientY: number, pin: boolean) => {
     const host = hostRef.current;
     const app = appRef.current;
@@ -4539,6 +5202,7 @@ function PixiWorldView(
     const target = inspectFrameAt(
       app,
       latestFrameRef.current,
+      latestInfoFrameRef.current,
       latestLayersRef.current,
       viewStateRef.current,
       latestIsPlayingRef.current,
@@ -4581,16 +5245,16 @@ function PixiWorldView(
         const nextLayers: PixiLayers = {
           grid: new Graphics(),
           lane: new Graphics(),
+          refLines: new Graphics(),
           lateralEscape: new Graphics(),
           platoon: new Graphics(),
-          swept: new Graphics(),
           freespace: new Graphics(),
-          riskThresholds: new Graphics(),
           planning: new Graphics(),
           egoHistoryPath: new Graphics(),
           leadHistoryPath: new Graphics(),
           egoPredictedTrajectory: new Graphics(),
           egoPredictedTrajectorySamples: new Graphics(),
+          coarseEnvelope: new Graphics(),
           egoRegionMap: new Graphics(),
           occInner: new Graphics(),
           occObstacle: new Graphics(),
@@ -4602,19 +5266,21 @@ function PixiWorldView(
           evidence: new Graphics(),
           ego: new Graphics(),
           measure: new Graphics(),
+          takeoverPath: new Graphics(),
+          kinematicPredict: new Graphics(),
           labels: new Container(),
         };
         app.stage.addChild(
           nextLayers.grid,
           nextLayers.lane,
-          nextLayers.swept,
+          nextLayers.refLines,
           nextLayers.freespace,
-          nextLayers.riskThresholds,
           nextLayers.planning,
           nextLayers.egoHistoryPath,
           nextLayers.leadHistoryPath,
           nextLayers.egoPredictedTrajectory,
           nextLayers.egoPredictedTrajectorySamples,
+          nextLayers.coarseEnvelope,
           nextLayers.egoRegionMap,
           nextLayers.occInner,
           nextLayers.occObstacle,
@@ -4627,6 +5293,8 @@ function PixiWorldView(
           nextLayers.lateralEscape,
           nextLayers.evidence,
           nextLayers.ego,
+          nextLayers.takeoverPath,
+          nextLayers.kinematicPredict,
           nextLayers.measure,
           nextLayers.labels,
         );
@@ -4641,6 +5309,9 @@ function PixiWorldView(
           viewStateRef.current,
           predictionTimeRef.current,
           selectedLateralEscapeCandidateIdRef.current,
+          timeDomainHorizonRef.current,
+          latestTakeoverPathOverlayRef.current,
+          latestKinematicPredictOverlayRef.current,
         );
         drawMeasurement(
           nextLayers.measure,
@@ -4677,9 +5348,17 @@ function PixiWorldView(
         const point = toWorld(event.clientX - rect.left, event.clientY - rect.top, transform);
         const current = measurementRef.current;
         const nextMeasurement =
-          current.start == null || current.end != null
-            ? { ...current, start: point, end: null, preview: null }
-            : { ...current, end: point, preview: null };
+          current.start == null
+            ? { ...current, start: point, preview: null }
+            : {
+                ...current,
+                segments: [
+                  ...current.segments,
+                  { start: current.start, end: point },
+                ],
+                start: null,
+                preview: null,
+              };
         updateMeasurement(nextMeasurement);
         setInspection(null);
         pinnedInspectionRef.current = false;
@@ -4701,7 +5380,7 @@ function PixiWorldView(
     const handlePointerMove = (event: PointerEvent) => {
       const drag = dragRef.current;
       if (measurementRef.current.enabled) {
-        if (measurementRef.current.start != null && measurementRef.current.end == null) {
+        if (measurementRef.current.start != null) {
           const app = appRef.current;
           if (app != null) {
             const rect = host.getBoundingClientRect();
@@ -4768,6 +5447,9 @@ function PixiWorldView(
           viewStateRef.current,
           predictionTimeRef.current,
           selectedLateralEscapeCandidateIdRef.current,
+          timeDomainHorizonRef.current,
+          latestTakeoverPathOverlayRef.current,
+          latestKinematicPredictOverlayRef.current,
         );
         drawMeasurement(
           layersRef.current.measure,
@@ -4817,6 +5499,9 @@ function PixiWorldView(
         viewStateRef.current,
         0,
         selectedLateralEscapeCandidateIdRef.current,
+        timeDomainHorizonRef.current,
+        latestTakeoverPathOverlayRef.current,
+        latestKinematicPredictOverlayRef.current,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4854,6 +5539,9 @@ function PixiWorldView(
         viewStateRef.current,
         predictionTimeRef.current,
         selectedLateralEscapeCandidateIdRef.current,
+        timeDomainHorizonRef.current,
+        takeoverPathOverlay ?? null,
+        kinematicPredictOverlay ?? null,
       );
       drawMeasurement(
         layersRef.current.measure,
@@ -4862,10 +5550,18 @@ function PixiWorldView(
         buildTransform(appRef.current, frame, viewStateRef.current),
       );
     }
-  }, [frame, isPlaying, layers, selectedLateralEscapeCandidateId]);
+  }, [
+    frame,
+    isPlaying,
+    layers,
+    selectedLateralEscapeCandidateId,
+    takeoverPathOverlay,
+    kinematicPredictOverlay,
+  ]);
 
   return (
     <div className="world-view" ref={hostRef}>
+      <VehicleStatePanel frame={infoFrame ?? frame} />
       <div className="world-zoom-controls">
         <button
           onClick={() => {
@@ -4921,9 +5617,9 @@ function PixiWorldView(
           <Ruler size={16} />
         </button>
         <button
-          disabled={measurement.start == null}
+          disabled={!hasMeasurementGeometry(measurement)}
           onClick={clearMeasurement}
-          title="clear measurement"
+          title="clear all measurements"
           type="button"
         >
           <X size={16} />
@@ -4961,19 +5657,33 @@ function PixiWorldView(
             title="prediction step size"
             value={predictionStepSec}
           >
-            <option value={0.1}>0.1s</option>
-            <option value={0.2}>0.2s</option>
-            <option value={0.5}>0.5s</option>
-            <option value={1.0}>1.0s</option>
+            <option value={0.1}>step 0.1s</option>
+            <option value={0.2}>step 0.2s</option>
+            <option value={0.5}>step 0.5s</option>
+            <option value={1.0}>step 1.0s</option>
+          </select>
+          <select
+            onChange={(event) =>
+              applyTimeDomainHorizon(Number(event.target.value))
+            }
+            title="trajectory / velocity line length = v × t (default 4s)"
+            value={timeDomainHorizonSec}
+          >
+            {TIME_DOMAIN_OPTIONS_SEC.map((sec) => (
+              <option key={sec} value={sec}>
+                轨迹 {sec}s (v×t)
+              </option>
+            ))}
           </select>
         </div>
       ) : null}
       {inspection != null ? (
         <div
           className="world-inspector"
+          ref={inspectorRef}
           style={{
-            left: `${clamp(inspection.screenX + 14, 8, Math.max(8, (hostRef.current?.clientWidth ?? 0) - 268))}px`,
-            top: `${clamp(inspection.screenY + 14, 8, Math.max(8, (hostRef.current?.clientHeight ?? 0) - 190))}px`,
+            left: `${inspectorPos.left}px`,
+            top: `${inspectorPos.top}px`,
           }}
         >
           <div className="world-inspector-head">
@@ -4994,6 +5704,105 @@ function PixiWorldView(
               </div>
             ))}
           </dl>
+        </div>
+      ) : null}
+      {legendItems.length > 0 ? (
+        <div className="world-legend" aria-label="scene legend">
+          <div className="world-legend-title">轨迹图例</div>
+          <ul className="world-legend-list">
+            {legendItems.map((item) => (
+              <li key={item.label}>
+                <svg
+                  aria-hidden
+                  className="world-legend-sample"
+                  height="14"
+                  viewBox="0 0 56 14"
+                  width="56"
+                >
+                  {item.style === "dots" ? (
+                    [8, 20, 32, 44].map((x) => (
+                      <circle
+                        cx={x}
+                        cy={7}
+                        fill={item.color}
+                        key={x}
+                        r={2.4}
+                      />
+                    ))
+                  ) : null}
+                  {item.style === "thick-dots" ? (
+                    [8, 22, 36, 50].map((x) => (
+                      <circle
+                        cx={x}
+                        cy={7}
+                        fill={item.color}
+                        key={x}
+                        r={3.6}
+                      />
+                    ))
+                  ) : null}
+                  {item.style === "line" ? (
+                    <line
+                      stroke={item.color}
+                      strokeLinecap="round"
+                      strokeWidth={4}
+                      x1={4}
+                      x2={52}
+                      y1={7}
+                      y2={7}
+                    />
+                  ) : null}
+                  {item.style === "thin-line" ? (
+                    <line
+                      stroke={item.color}
+                      strokeLinecap="round"
+                      strokeWidth={2.2}
+                      x1={4}
+                      x2={52}
+                      y1={7}
+                      y2={7}
+                    />
+                  ) : null}
+                  {item.style === "thick-line" ? (
+                    <line
+                      stroke={item.color}
+                      strokeLinecap="round"
+                      strokeWidth={5.5}
+                      x1={4}
+                      x2={52}
+                      y1={7}
+                      y2={7}
+                    />
+                  ) : null}
+                  {item.style === "thick-line-dots" ? (
+                    <>
+                      <line
+                        stroke={item.color}
+                        strokeLinecap="round"
+                        strokeWidth={6}
+                        x1={4}
+                        x2={52}
+                        y1={7}
+                        y2={7}
+                      />
+                      {[8, 28, 48].map((x) => (
+                        <circle
+                          cx={x}
+                          cy={7}
+                          fill={item.color}
+                          key={x}
+                          r={x === 48 ? 3.4 : 2.6}
+                          stroke="#fff"
+                          strokeWidth={0.8}
+                        />
+                      ))}
+                    </>
+                  ) : null}
+                </svg>
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
     </div>

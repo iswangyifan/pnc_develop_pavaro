@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/geometry2d.h"
 
 namespace deepway {
@@ -45,6 +46,12 @@ geom::Polygon2D BuildBufferedTractorPolygon(
       std::max(0.0, config.ego_half_width_m + lateral_buffer_m));
 }
 
+geom::Polygon2D BuildTractorBodyPolygon(
+    const EgoPredictedTrajectorySample& sample,
+    const PredictionObstacleCollisionConfig& config) {
+  return BuildBufferedTractorPolygon(sample, config, 0.0);
+}
+
 geom::Polygon2D BuildBufferedTrailerPolygon(
     const EgoPredictedTrajectorySample& sample,
     const TrailerCollisionConfig& config, double lateral_buffer_m) {
@@ -54,6 +61,12 @@ geom::Polygon2D BuildBufferedTrailerPolygon(
       std::max(0.0, config.trailer_front_offset_m),
       std::max(0.0, config.trailer_rear_offset_m),
       std::max(0.0, config.trailer_half_width_m + lateral_buffer_m));
+}
+
+geom::Polygon2D BuildTrailerBodyPolygon(
+    const EgoPredictedTrajectorySample& sample,
+    const TrailerCollisionConfig& config) {
+  return BuildBufferedTrailerPolygon(sample, config, 0.0);
 }
 
 std::vector<CollisionQueryPolygonSample> BuildOccupancySamples(
@@ -235,6 +248,244 @@ CollisionQueryResult QueryOccupancyLayer(
   return result;
 }
 
+struct PolyBounds {
+  double min_x = 0.0;
+  double min_y = 0.0;
+  double max_x = 0.0;
+  double max_y = 0.0;
+  bool valid = false;
+};
+
+PolyBounds ComputePolyBounds(const geom::Polygon2D& polygon) {
+  PolyBounds bounds;
+  if (polygon.empty()) {
+    return bounds;
+  }
+  bounds.min_x = bounds.max_x = polygon.front().x;
+  bounds.min_y = bounds.max_y = polygon.front().y;
+  for (const auto& point : polygon) {
+    bounds.min_x = std::min(bounds.min_x, point.x);
+    bounds.max_x = std::max(bounds.max_x, point.x);
+    bounds.min_y = std::min(bounds.min_y, point.y);
+    bounds.max_y = std::max(bounds.max_y, point.y);
+  }
+  bounds.valid = true;
+  return bounds;
+}
+
+bool PolyBoundsOverlap(const PolyBounds& lhs, const PolyBounds& rhs,
+                       double expansion_m) {
+  if (!lhs.valid || !rhs.valid) {
+    return false;
+  }
+  return !(lhs.max_x + expansion_m < rhs.min_x - expansion_m ||
+           rhs.max_x + expansion_m < lhs.min_x - expansion_m ||
+           lhs.max_y + expansion_m < rhs.min_y - expansion_m ||
+           rhs.max_y + expansion_m < lhs.min_y - expansion_m);
+}
+
+PolyBounds ToPolyBounds(const EgoPredictedHorizonBounds& bounds) {
+  PolyBounds out;
+  if (!bounds.valid) {
+    return out;
+  }
+  out.min_x = bounds.min_x;
+  out.max_x = bounds.max_x;
+  out.min_y = bounds.min_y;
+  out.max_y = bounds.max_y;
+  out.valid = true;
+  return out;
+}
+
+bool HorizonBoundsMayOverlap(const EgoPredictedTrajectory& predicted_path,
+                             bool trailer_jointed,
+                             const TrailerCollisionConfig& trailer_config,
+                             const PolyBounds& obstacle_bounds,
+                             double expansion_m) {
+  if (!obstacle_bounds.valid) {
+    return true;
+  }
+  bool has_ego_bounds = false;
+  if (predicted_path.horizon_tractor_bounds.valid) {
+    has_ego_bounds = true;
+    if (PolyBoundsOverlap(ToPolyBounds(predicted_path.horizon_tractor_bounds),
+                          obstacle_bounds, expansion_m)) {
+      return true;
+    }
+  }
+  if (trailer_jointed && trailer_config.enabled &&
+      predicted_path.horizon_trailer_bounds.valid) {
+    has_ego_bounds = true;
+    if (PolyBoundsOverlap(ToPolyBounds(predicted_path.horizon_trailer_bounds),
+                          obstacle_bounds, expansion_m)) {
+      return true;
+    }
+  }
+  return !has_ego_bounds;
+}
+
+double PolygonClearanceWithBroadPhase(
+    const geom::Polygon2D& ego_polygon,
+    const geom::Polygon2D& obstacle_polygon, double broad_phase_expansion_m) {
+  if (ego_polygon.size() < 3U) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const PolyBounds ego_bounds = ComputePolyBounds(ego_polygon);
+  const PolyBounds obstacle_bounds = ComputePolyBounds(obstacle_polygon);
+  if (!PolyBoundsOverlap(ego_bounds, obstacle_bounds,
+                         broad_phase_expansion_m)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return geom::DistancePolygonToPolygon(ego_polygon, obstacle_polygon);
+}
+
+struct CoarseTimeWindow {
+  double t_begin = 0.0;
+  double t_end = 0.0;
+  std::vector<const EgoPredictedTrajectorySample*> samples;
+  const EgoPredictedTrajectorySample* representative = nullptr;
+};
+
+bool SameCoarseWindow(const EgoPredictedTrajectorySample& lhs,
+                      const EgoPredictedTrajectorySample& rhs) {
+  return std::fabs(lhs.coarse_window_t_begin - rhs.coarse_window_t_begin) <=
+             geom::kEpsilon &&
+         std::fabs(lhs.coarse_window_t_end - rhs.coarse_window_t_end) <=
+             geom::kEpsilon;
+}
+
+std::vector<CoarseTimeWindow> BuildCoarseTimeWindows(
+    const std::vector<const EgoPredictedTrajectorySample*>& samples) {
+  std::vector<CoarseTimeWindow> windows;
+  windows.reserve(samples.size());
+  for (const auto* sample : samples) {
+    if (sample == nullptr) {
+      continue;
+    }
+    if (!windows.empty() && SameCoarseWindow(*windows.back().representative,
+                                             *sample)) {
+      windows.back().samples.push_back(sample);
+      continue;
+    }
+    CoarseTimeWindow window;
+    window.t_begin = sample->coarse_window_t_begin;
+    window.t_end = sample->coarse_window_t_end;
+    window.samples.push_back(sample);
+    window.representative = sample;
+    windows.emplace_back(std::move(window));
+  }
+  return windows;
+}
+
+void UpdateMinClearance(double clearance_m,
+                        OccupancyPathCollisionClearance* result) {
+  if (result == nullptr || !std::isfinite(clearance_m)) {
+    return;
+  }
+  result->valid = true;
+  result->body_clearance_m = std::min(result->body_clearance_m, clearance_m);
+}
+
+void UpdateMinBufferedClearance(double clearance_m,
+                                OccupancyPathCollisionClearance* result) {
+  if (result == nullptr || !std::isfinite(clearance_m)) {
+    return;
+  }
+  result->valid = true;
+  result->buffered_clearance_m =
+      std::min(result->buffered_clearance_m, clearance_m);
+}
+
+bool RecordBodyOverlap(
+    const EgoPredictedTrajectorySample& sample, bool trailer,
+    const geom::Polygon2D& ego_polygon,
+    const geom::Polygon2D& obstacle_polygon,
+    const CollisionQueryVehicleShape& shape,
+    OccupancyPathCollisionClearance* result) {
+  if (result == nullptr) {
+    return false;
+  }
+  CollisionContactDetail detail = DescribeCollisionContact(
+      ego_polygon, obstacle_polygon,
+      trailer ? geom::Point2D{sample.trailer_axle_x, sample.trailer_axle_y}
+              : geom::Point2D{sample.x, sample.y},
+      trailer ? sample.trailer_heading : sample.theta, shape,
+      sample.relative_time, sample.path_s);
+  if (trailer) {
+    detail.articulation_angle_valid = true;
+    detail.articulation_angle_rad =
+        geom::NormalizeAngle(sample.theta - sample.trailer_heading);
+  }
+  if (!detail.valid) {
+    return false;
+  }
+  if (!result->contact_detail.valid ||
+      detail.time_sec < result->contact_detail.time_sec) {
+    result->contact_detail = detail;
+    result->closest_point = OccupancySampleToTrajectoryPoint(sample, trailer);
+  }
+  return true;
+}
+
+void RefineWindowSamples(
+    const CoarseTimeWindow& window, const geom::Polygon2D& obstacle_polygon,
+    const PredictionObstacleCollisionConfig& tractor_config,
+    const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
+    double broad_phase_expansion_m,
+    const CollisionQueryVehicleShape& tractor_body_shape,
+    const CollisionQueryVehicleShape& trailer_body_shape,
+    OccupancyPathCollisionClearance* result) {
+  if (result == nullptr) {
+    return;
+  }
+  for (const auto* sample : window.samples) {
+    if (sample == nullptr) {
+      continue;
+    }
+    if (result->contact_detail.valid &&
+        sample->relative_time >
+            result->contact_detail.time_sec + geom::kEpsilon) {
+      break;
+    }
+
+    const geom::Polygon2D tractor_body_polygon =
+        BuildTractorBodyPolygon(*sample, tractor_config);
+    const double tractor_body_clearance = PolygonClearanceWithBroadPhase(
+        tractor_body_polygon, obstacle_polygon, broad_phase_expansion_m);
+    UpdateMinClearance(tractor_body_clearance, result);
+    const geom::Polygon2D buffered_tractor = BuildBufferedTractorPolygon(
+        *sample, tractor_config, tractor_config.lateral_buffer_m);
+    UpdateMinBufferedClearance(
+        PolygonClearanceWithBroadPhase(buffered_tractor, obstacle_polygon,
+                                       broad_phase_expansion_m),
+        result);
+    if (tractor_body_clearance <= geom::kEpsilon) {
+      RecordBodyOverlap(*sample, false, tractor_body_polygon,
+                        obstacle_polygon, tractor_body_shape, result);
+      return;
+    }
+
+    if (trailer_jointed && trailer_config.enabled && sample->trailer_valid) {
+      const geom::Polygon2D trailer_body_polygon =
+          BuildTrailerBodyPolygon(*sample, trailer_config);
+      const double trailer_body_clearance = PolygonClearanceWithBroadPhase(
+          trailer_body_polygon, obstacle_polygon, broad_phase_expansion_m);
+      UpdateMinClearance(trailer_body_clearance, result);
+      const geom::Polygon2D buffered_trailer = BuildBufferedTrailerPolygon(
+          *sample, trailer_config, tractor_config.lateral_buffer_m);
+      UpdateMinBufferedClearance(
+          PolygonClearanceWithBroadPhase(buffered_trailer, obstacle_polygon,
+                                         broad_phase_expansion_m),
+          result);
+      if (trailer_body_clearance <= geom::kEpsilon) {
+        RecordBodyOverlap(*sample, true, trailer_body_polygon,
+                          obstacle_polygon, trailer_body_shape, result);
+        return;
+      }
+    }
+  }
+}
+
 }  // namespace
 
 OccupancyPathCollisionClearance QueryOccupancyPathCollision(
@@ -247,7 +498,7 @@ OccupancyPathCollisionClearance QueryOccupancyPathCollision(
   if (!predicted_path.HasTimeTrajectory() || objects.empty()) {
     return clearance;
   }
-  const auto& samples = predicted_path.samples;
+  const auto& samples = predicted_path.trajectory_samples;
   const CollisionQueryVehicleShape tractor_body_shape =
       BuildTractorShape(tractor_config, "body", 0.0);
   const CollisionQueryVehicleShape tractor_buffered_shape =
@@ -288,6 +539,109 @@ OccupancyPathCollisionClearance QueryOccupancyPathCollision(
         "trailer_body", "trailer_buffered", &clearance);
   }
   return clearance;
+}
+
+OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
+    const EgoPredictedTrajectory& predicted_path,
+    const std::vector<CollisionQueryObject>& objects,
+    const PredictionObstacleCollisionConfig& tractor_config,
+    const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
+    double horizon_sec, double broad_phase_expansion_m) {
+  OccupancyPathCollisionClearance result;
+  if (!predicted_path.HasTimeTrajectory() || objects.empty()) {
+    return result;
+  }
+  const geom::Polygon2D& obstacle_polygon = objects.front().polygon;
+  if (obstacle_polygon.size() < 3U) {
+    return result;
+  }
+  const PolyBounds obstacle_bounds = ComputePolyBounds(obstacle_polygon);
+  if (!HorizonBoundsMayOverlap(predicted_path, trailer_jointed, trailer_config,
+                               obstacle_bounds, broad_phase_expansion_m)) {
+    result.decision_stage = collision_decision_stage::kCoarseAabb;
+    return result;
+  }
+
+  std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
+  horizon_samples.reserve(predicted_path.trajectory_samples.size());
+  for (const auto& sample : predicted_path.trajectory_samples) {
+    if (sample.relative_time <= horizon_sec + geom::kEpsilon) {
+      horizon_samples.push_back(&sample);
+    }
+  }
+  if (horizon_samples.empty()) {
+    result.decision_stage = collision_decision_stage::kCoarseAabb;
+    return result;
+  }
+
+  const CollisionQueryVehicleShape tractor_body_shape =
+      BuildTractorShape(tractor_config, "body", 0.0);
+  const CollisionQueryVehicleShape trailer_body_shape =
+      BuildTrailerShape(trailer_config, "trailer_body", 0.0);
+
+  bool entered_precise = false;
+  bool any_window = false;
+  const auto windows = BuildCoarseTimeWindows(horizon_samples);
+  for (const auto& window : windows) {
+    if (window.representative == nullptr || window.samples.empty()) {
+      continue;
+    }
+    any_window = true;
+    const auto& rep = *window.representative;
+    const bool coarse_ready = rep.coarse_envelope_valid;
+    double coarse_body_clearance =
+        std::numeric_limits<double>::infinity();
+    if (coarse_ready && rep.tractor_coarse_envelope.size() >= 3U) {
+      coarse_body_clearance =
+          PolygonClearanceWithBroadPhase(rep.tractor_coarse_envelope,
+                                         obstacle_polygon,
+                                         broad_phase_expansion_m);
+    }
+    if (trailer_jointed && trailer_config.enabled && rep.trailer_valid &&
+        coarse_ready && rep.trailer_coarse_envelope.size() >= 3U) {
+      coarse_body_clearance = std::min(
+          coarse_body_clearance,
+          PolygonClearanceWithBroadPhase(rep.trailer_coarse_envelope,
+                                         obstacle_polygon,
+                                         broad_phase_expansion_m));
+    }
+
+    if (!coarse_ready) {
+      entered_precise = true;
+      RefineWindowSamples(window, obstacle_polygon, tractor_config,
+                          trailer_config, trailer_jointed,
+                          broad_phase_expansion_m, tractor_body_shape,
+                          trailer_body_shape, &result);
+      if (result.contact_detail.valid) {
+        result.decision_stage = collision_decision_stage::kPrecise;
+        return result;
+      }
+      continue;
+    }
+
+    if (coarse_ready &&
+        coarse_body_clearance > broad_phase_expansion_m) {
+      continue;
+    }
+
+    entered_precise = true;
+    RefineWindowSamples(window, obstacle_polygon, tractor_config,
+                        trailer_config, trailer_jointed,
+                        broad_phase_expansion_m, tractor_body_shape,
+                        trailer_body_shape, &result);
+    if (result.contact_detail.valid) {
+      result.decision_stage = collision_decision_stage::kPrecise;
+      return result;
+    }
+  }
+  if (entered_precise) {
+    result.decision_stage = collision_decision_stage::kPrecise;
+  } else if (any_window) {
+    result.decision_stage = collision_decision_stage::kCoarseWindow;
+  } else {
+    result.decision_stage = collision_decision_stage::kCoarseAabb;
+  }
+  return result;
 }
 
 }  // namespace safety_guardian

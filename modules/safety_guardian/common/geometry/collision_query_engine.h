@@ -63,18 +63,6 @@ struct CollisionQueryPolygonSample {
   double time_end = 0.0;
 };
 
-enum class CollisionContactRegion {
-  UNKNOWN = 0,
-  FRONT = 1,
-  REAR = 2,
-  LEFT = 3,
-  RIGHT = 4,
-  FRONT_LEFT = 5,
-  FRONT_RIGHT = 6,
-  REAR_LEFT = 7,
-  REAR_RIGHT = 8,
-};
-
 struct CollisionContactDetail {
   bool valid = false;
   double time_sec = std::numeric_limits<double>::infinity();

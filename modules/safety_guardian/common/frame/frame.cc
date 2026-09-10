@@ -18,6 +18,7 @@ bool Frame::Init(uint64_t sequence_num, double timestamp_sec,
   primary_driver_model_ = PrimaryDriverModel{};
   safety_codriver_model_.ResetForFrame(sequence_num);
   occ_collision_debug_ = OccCollisionDebug{};
+  prediction_obstacle_collision_debug_ = PredictionObstacleCollisionDebug{};
   collision_event_debug_ = CollisionEventDebugList{};
   task_trace_debug_ = TaskTraceDebugList{};
   return true;

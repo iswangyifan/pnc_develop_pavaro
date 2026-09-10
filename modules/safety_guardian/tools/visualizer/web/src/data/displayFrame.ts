@@ -240,20 +240,22 @@ function egoPredictedTrajectoryToDisplayWorld(
     return path;
   }
   const pathPoints = egoPredictedPathToDisplayWorld(path.path_points, pose);
-  const samples = path.samples?.map((sample) => ({
+  const samples = path.trajectory_samples?.map((sample) => ({
     ...sample,
     ...pointToWorld(sample, pose),
     theta: headingToWorld(sample.theta, pose),
     tractor_polygon: pointsToWorld(sample.tractor_polygon, pose),
     trailer_polygon: pointsToWorld(sample.trailer_polygon, pose),
+    tractor_coarse_envelope: pointsToWorld(sample.tractor_coarse_envelope, pose),
+    trailer_coarse_envelope: pointsToWorld(sample.trailer_coarse_envelope, pose),
   }));
-  if (pathPoints === path.path_points && samples === path.samples) {
+  if (pathPoints === path.path_points && samples === path.trajectory_samples) {
     return path;
   }
   return {
     ...path,
     path_points: pathPoints,
-    samples: samples ?? path.samples,
+    trajectory_samples: samples ?? path.trajectory_samples,
   };
 }
 
@@ -365,27 +367,14 @@ function riskTriggerToWorld(
   };
 }
 
-function sweptPolygonToWorld(
-  polygon: NonNullable<SafetyGuardianDebugFrame["swept_polygons"]>[number],
-  pose: EgoPose,
-): NonNullable<SafetyGuardianDebugFrame["swept_polygons"]>[number] {
-  return {
-    ...polygon,
-    points: pointsToWorld(polygon.points, pose),
-  };
-}
-
 function collisionGeometryToWorld(
   frame: SafetyGuardianDebugFrame,
   pose: EgoPose,
 ): Pick<
   SafetyGuardianDebugFrame,
-  "swept_polygons" | "risk_triggers" | "collision_events"
+  "risk_triggers" | "collision_events"
 > {
   return {
-    swept_polygons: frame.swept_polygons?.map((polygon) =>
-      sweptPolygonToWorld(polygon, pose),
-    ),
     risk_triggers: frame.risk_triggers?.map((trigger) =>
       riskTriggerToWorld(trigger, pose),
     ),
@@ -399,11 +388,48 @@ function isVehicleFrameEmLane(source: string | null | undefined): boolean {
   return String(source ?? "").startsWith("perception_em_lanes.");
 }
 
+export function classifiedOccPolygons(
+  frame: SafetyGuardianDebugFrame,
+  kind: "static" | "dynamic",
+): OccPolygonDebug[] {
+  return classifiedOccEntries(frame, kind).map((entry) => entry.polygon);
+}
+
+export function classifiedOccEntries(
+  frame: SafetyGuardianDebugFrame,
+  kind: "static" | "dynamic",
+): Array<{ polygon: OccPolygonDebug; index: number; list: "processed_occ_polygons" | "static_occ_polygons" | "dynamic_occ_polygons" }> {
+  const processed = frame.processed_occ_polygons;
+  if (processed != null && processed.length > 0) {
+    return processed
+      .map((polygon, index) => ({
+        polygon,
+        index,
+        list: "processed_occ_polygons" as const,
+      }))
+      .filter(({ polygon }) =>
+        kind === "static"
+          ? polygon.is_static !== false
+          : polygon.is_static === false,
+      );
+  }
+  const list =
+    kind === "static"
+      ? ("static_occ_polygons" as const)
+      : ("dynamic_occ_polygons" as const);
+  const legacy =
+    kind === "static"
+      ? frame.static_occ_polygons ?? []
+      : frame.dynamic_occ_polygons ?? [];
+  return legacy.map((polygon, index) => ({ polygon, index, list }));
+}
+
 function hasVehicleFrameGeometry(frame: SafetyGuardianDebugFrame): boolean {
   return (
     (frame.lane_lines?.some((line) => isVehicleFrameEmLane(line.source)) ?? false) ||
     frame.prediction_obstacles.length > 0 ||
     frame.occ_polygons.length > 0 ||
+    (frame.processed_occ_polygons?.length ?? 0) > 0 ||
     (frame.static_occ_polygons?.length ?? 0) > 0 ||
     (frame.dynamic_occ_polygons?.length ?? 0) > 0 ||
     (frame.platoon_objects?.length ?? 0) > 0
@@ -411,9 +437,13 @@ function hasVehicleFrameGeometry(frame: SafetyGuardianDebugFrame): boolean {
 }
 
 // Debug inputs from EM/prediction/OCC/platoon are expressed in the ego vehicle
- // frame. Localization / ego polygons are world. Planning is usually world, but
- // on this platform it may still be vehicle-frame; the adapter detects that case
- // and promotes it for display only.
+// frame. Localization / ego polygons are world. Planning is usually world, but
+// on this platform it may still be vehicle-frame; the adapter detects that case
+// and promotes it for display only.
+//
+// IMPORTANT: adaptDisplayFrame is for geometry rendering only. OCC / obstacle
+// scalar fields shown in the UI must stay on the raw debug frame — see
+// ../../PRINCIPLES.md ("OCC / Obstacle 信息必须展示原始值").
 export function adaptDisplayFrame(
   rawFrame: SafetyGuardianDebugFrame,
 ): DisplayFrameResult {
@@ -459,7 +489,7 @@ export function adaptDisplayFrame(
         planning_trajectory: planningTrajectory ?? rawFrame.planning_trajectory,
         control_adjusted_planning_trajectory: controlAdjustedPlanningTrajectory,
         ego_predicted_trajectory: egoPredictedTrajectory,
-        // Collision / swept markers are produced in the same frame as planning.
+        // Collision markers are produced in the same frame as planning.
         ...collisionGeometryToWorld(rawFrame, pose),
       },
       status: "vehicle_to_world",
@@ -491,6 +521,9 @@ export function adaptDisplayFrame(
         obstacleToWorld(obstacle, pose),
       ),
       occ_polygons: rawFrame.occ_polygons.map((polygon) =>
+        occPolygonToWorld(polygon, pose),
+      ),
+      processed_occ_polygons: rawFrame.processed_occ_polygons?.map((polygon) =>
         occPolygonToWorld(polygon, pose),
       ),
       static_occ_polygons: rawFrame.static_occ_polygons?.map((polygon) =>

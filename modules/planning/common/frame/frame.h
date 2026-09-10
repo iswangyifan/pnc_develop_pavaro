@@ -23,7 +23,7 @@
 #include "platoon/lead_vehicle.h"
 #include "platoon/follow_vehicle.h"
 #include "common/occ/polygon_decomposer.h"
-
+#include "eudm.pb.h"
 namespace deepway {
 namespace planning {
 
@@ -214,6 +214,20 @@ class Frame {
   }
 
   void SystemStatusTreatment(Frame* const frame);
+  
+  const planning::EudmData* eudm_data() const {
+    return &eudm_data_;
+  }
+
+  planning::EudmData* const mutable_eudm_data() {
+    return &eudm_data_;
+  }
+
+  void clear_eudm_data() {
+    eudm_data_.Clear();
+  }
+
+  void AssignObstaclesToLane();
 
  private:
   void Reset();
@@ -292,6 +306,8 @@ class Frame {
 
   IndexedFollowVehicles follow_vehicles_;
   pnc::occ::PolygonDecomposer polygon_decomposer_;
+
+  planning::EudmData eudm_data_;
 };
 
 }  // namespace planning

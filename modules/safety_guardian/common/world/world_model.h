@@ -25,49 +25,101 @@ enum class TargetSource : uint8_t {
   FUSION
 };
 
+// Contact side of an ego-body / object overlap. Kept here (not in the collision
+// query engine) so WorldModel can own CollisionInfo without a circular include.
+enum class CollisionContactRegion {
+  UNKNOWN = 0,
+  FRONT = 1,
+  REAR = 2,
+  LEFT = 3,
+  RIGHT = 4,
+  FRONT_LEFT = 5,
+  FRONT_RIGHT = 6,
+  REAR_LEFT = 7,
+  REAR_RIGHT = 8,
+};
+
 struct WorldModelObstacle {
+  // 与 PerceptionObstacle.Type 数值一一对应，world_model_task 里直接 cast。
   enum class ObstacleType : uint32_t {
     UNKNOWN = 0,
-    UNKNOWN_MOVABLE,
-    UNKNOWN_UNMOVABLE,
-    PEDESTRIAN,
-    BICYCLE,
-    VEHICLE
+    VEHICLE = 1,
+    BICYCLE = 2,
+    BARRIER = 3,
+    SIGN = 4,
+    PEDESTRIAN = 5,
+    ANIMAL = 6,
+    // occ
+    GROUND = 7,
+    CURB = 8,
+    VEGETATION = 9,
+    TERRAIN = 10,
+    GATE = 11,
+    GENERAL_STATIC_OBSTACLE = 12,
+    BUILDING = 13,
+    POTHOLE = 14,
+    SPEED_BUMP = 15,
+    POLE = 16,
+    // reserve
+    UNKNOWN_MOVABLE = 17,
+    UNKNOWN_UNMOVABLE = 18,
+    RESERVE1 = 19,
+    RESERVE2 = 20,
+    RESERVE3 = 21,
+    RESERVE4 = 22,
+    MAX_OBJECT_TYPE = 23
   };
 
+  // 与 PerceptionObstacle.SubType 数值一一对应。
   enum class ObstacleSubType : uint32_t {
     ST_UNKNOWN = 0,
-    ST_UNKNOWN_MOVABLE,
-    ST_UNKNOWN_UNMOVABLE,
-    ST_CAR,
-    ST_VAN,
-    ST_TRUCK,
-    ST_BUS,
-    ST_CYCLIST,
-    ST_MOTORCYCLIST,
-    ST_TRICYCLIST,
-    ST_PEDESTRIAN,
-    ST_TRAFFICCONE,
-    ST_CAT,
-    ST_DOG,
-    ST_TRAFFICCONE_DOWN,
-    ST_SAFETY_TRIANGLE,
-    ST_SECURITY_ARM_BARRIER,
-    ST_VEGETATION,
-    ST_FENCE,
-    ST_BARRIER_CONE,
-    ST_BARRIER_DELINEATOR,
-    ST_BARRIER_WATER,
-    ST_BARRIER_BUCKET,
-    ST_BARRIER_CEMENT,
-    ST_BARRIER_STONE,
-    ST_BARRIER_NO_PARKING_SIGN,
-    ST_BARRIER_TEMPORARY_SIGN,
-    ST_BARRIER_TRIANGLE,
-    ST_BARRIER_WHEEL_STOPPER,
-    ST_BARRIER_PARKING_LOCK,
-    ST_VAN_MICRO,
-    ST_VAN_MEDIUM
+    ST_CAR = 1,
+    ST_LIGHT_TRUCK = 2,
+    ST_TOW_TRUCK = 3,
+    ST_TRAILER = 4,
+    ST_FREIGHT_HAULER = 5,
+    ST_ENGINEERING_TRUCK = 6,
+    ST_BUS = 7,
+    ST_FIRE_ENGINE = 8,
+    ST_MOTORCYCLE = 9,
+    ST_TRICYCLE = 10,
+    ST_TRAFFIC_CONE = 11,
+    ST_WATER_BARRIER = 12,
+    ST_CRASH_BARREL = 13,
+    ST_STONE_BOLLARD = 14,
+    ST_LANE_DIVIDER_POST = 15,
+    ST_OTHER_CONE = 16,
+    ST_SIGN = 17,
+    ST_WARNING_TRIANGLE = 18,
+    ST_PEDESTRIAN = 19,
+    ST_CART = 20,
+    ST_LARGE_ANIMAL = 21,
+    ST_SMALL_ANIMAL = 22,
+    ST_NONSTANDARD_VEHICLE = 23,
+    // occ
+    ST_GROUND = 24,
+    ST_CURB = 25,
+    ST_VEGETATION = 26,
+    ST_TERRAIN = 27,
+    ST_BARRIER = 28,
+    ST_GATE = 29,
+    ST_GENERAL_STATIC_OBSTACLE = 30,
+    ST_BUILDING = 31,
+    ST_POTHOLE = 32,
+    ST_SPEED_BUMP = 33,
+    ST_POLE = 34,
+    // reserve
+    ST_RESERVE1 = 35,
+    ST_RESERVE2 = 36,
+    ST_RESERVE3 = 37,
+    ST_RESERVE4 = 38,
+    ST_RESERVE5 = 39,
+    ST_RESERVE6 = 40,
+    ST_RESERVE7 = 41,
+    ST_RESERVE8 = 42,
+    ST_RESERVE9 = 43,
+    ST_RESERVE10 = 44,
+    ST_MAX_OBJECT_TYPE = 45
   };
 
   struct BoxCorners {
@@ -119,6 +171,24 @@ struct WorldModelObstacle {
     bool right_front_cut_in_area = false;
   };
 
+  // Body-overlap collision result for this obstacle (filled by collision tasks).
+  struct CollisionInfo {
+    bool evaluated = false;  // Whether collision detection ran on this object.
+    bool has_collision = false;
+
+    CollisionContactRegion contact_region = CollisionContactRegion::UNKNOWN;
+
+    // Unset / no-collision sentinel values stay large.
+    double ttc_sec = 1.0e9;
+    double collision_x = 1.0e9;
+    double collision_y = 1.0e9;
+    double path_s = 1.0e9;
+    std::string contact_body = "TRACTOR";  // TRACTOR / TRAILER
+    // Where the conclusion was reached: skip_* / coarse_aabb / coarse_window /
+    // precise (see collision_decision_stage.h).
+    std::string decision_stage;
+  };
+
   // Basic identity and source.
   uint32_t id = 0;
   TargetSource source = TargetSource::UNKNOWN;
@@ -162,9 +232,20 @@ struct WorldModelObstacle {
   double thw_sec = 25.0;
   double confidence = 0.0;
   double age_sec = 0.0;
+  double tracking_time = 0.0;
+  // EmObstacle / PerceptionObstacle fusion_state bitmask (sensor association):
+  // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
+  // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) from
+  // processed when drop_radar_only is on. Raw prediction_obstacles keep them.
+  int32_t fusion_state = 0;
+  // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
+  // Safety does not drop ==2; those tracks still enter processed.
+  uint32_t is_debug_obstacle = 0;
 
   // Predicted trajectories.
   std::vector<PredictionTrajectory> prediction_trajectories;
+
+  CollisionInfo collision_info;
 };
 
 struct WorldModelOccPoint {
@@ -173,6 +254,9 @@ struct WorldModelOccPoint {
 };
 
 struct WorldModelOccPolygon {
+  // Body-overlap collision result (same schema as WorldModelObstacle::CollisionInfo).
+  using CollisionInfo = WorldModelObstacle::CollisionInfo;
+
   uint32_t id = 0;
   bool has_id = false;
   double vx = 0.0;
@@ -181,6 +265,8 @@ struct WorldModelOccPolygon {
   double ax = 0.0;
   double ay = 0.0;
   bool has_acceleration = false;
+  // Set by OccProcessTask: true when speed is within the static threshold.
+  bool is_static = true;
   uint32_t type = 0;
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
@@ -189,6 +275,7 @@ struct WorldModelOccPolygon {
   uint64_t occ_source_index = 0;
   bool has_occ_source_index = false;
   std::vector<WorldModelOccPoint> points;
+  CollisionInfo collision_info;
 };
 
 struct WorldModelLanePoint {
@@ -203,9 +290,9 @@ struct WorldModelLaneLine {
   std::vector<WorldModelLanePoint> points;
 };
 
-// Historical path points in the local localization frame. Used later to stitch
-// with forward prediction for Frenet conversion (same idea as planning
-// LeadVehicle history).
+// Historical path points in the world / localization frame (EgoState::world_*).
+// Debug overlay keeps this frame. Geometry that overlaps obstacles (rear
+// corridor) converts into loc first.
 struct WorldModelHistoryPoint {
   double timestamp = 0.0;
   double x = 0.0;
@@ -230,24 +317,16 @@ struct WorldModel {
     return has_occ_polygons && !occ_polygons.empty();
   }
 
-  bool HasStaticOccPolygons() const {
-    return has_static_occ_polygons && !static_occ_polygons.empty();
-  }
-
-  bool HasDynamicOccPolygons() const {
-    return has_dynamic_occ_polygons && !dynamic_occ_polygons.empty();
-  }
-
   const std::vector<WorldModelOccPolygon>& QueryOccPolygons() const {
     return occ_polygons;
   }
 
-  const std::vector<WorldModelOccPolygon>& QueryStaticOccPolygons() const {
-    return static_occ_polygons;
+  bool HasProcessedOccPolygons() const {
+    return has_processed_occ_polygons && !processed_occ_polygons.empty();
   }
 
-  const std::vector<WorldModelOccPolygon>& QueryDynamicOccPolygons() const {
-    return dynamic_occ_polygons;
+  const std::vector<WorldModelOccPolygon>& QueryProcessedOccPolygons() const {
+    return processed_occ_polygons;
   }
 
   bool HasPredictionObstacles() const {
@@ -266,26 +345,6 @@ struct WorldModel {
   const std::vector<WorldModelObstacle>& QueryProcessedPredictionObstacles()
       const {
     return processed_prediction_obstacles;
-  }
-
-  bool HasStaticPredictionObstacles() const {
-    return has_static_prediction_obstacles &&
-           !static_prediction_obstacles.empty();
-  }
-
-  bool HasDynamicPredictionObstacles() const {
-    return has_dynamic_prediction_obstacles &&
-           !dynamic_prediction_obstacles.empty();
-  }
-
-  const std::vector<WorldModelObstacle>& QueryStaticPredictionObstacles()
-      const {
-    return static_prediction_obstacles;
-  }
-
-  const std::vector<WorldModelObstacle>& QueryDynamicPredictionObstacles()
-      const {
-    return dynamic_prediction_obstacles;
   }
 
   bool HasLaneLines() const {
@@ -321,11 +380,8 @@ struct WorldModel {
   bool valid = false;
   bool has_prediction_obstacles = false;
   bool has_processed_prediction_obstacles = false;
-  bool has_static_prediction_obstacles = false;
-  bool has_dynamic_prediction_obstacles = false;
   bool has_occ_polygons = false;
-  bool has_static_occ_polygons = false;
-  bool has_dynamic_occ_polygons = false;
+  bool has_processed_occ_polygons = false;
   bool has_lane_lines = false;
   bool has_ego_history_path = false;
   bool has_lead_history_path = false;
@@ -334,11 +390,8 @@ struct WorldModel {
   std::vector<ModelIssue> issues;
   std::vector<WorldModelObstacle> prediction_obstacles;
   std::vector<WorldModelObstacle> processed_prediction_obstacles;
-  std::vector<WorldModelObstacle> static_prediction_obstacles;
-  std::vector<WorldModelObstacle> dynamic_prediction_obstacles;
   std::vector<WorldModelOccPolygon> occ_polygons;
-  std::vector<WorldModelOccPolygon> static_occ_polygons;
-  std::vector<WorldModelOccPolygon> dynamic_occ_polygons;
+  std::vector<WorldModelOccPolygon> processed_occ_polygons;
   std::vector<WorldModelLaneLine> lane_lines;
   WorldModelHistoryTrajectory ego_history_path;
   WorldModelHistoryTrajectory lead_history_path;

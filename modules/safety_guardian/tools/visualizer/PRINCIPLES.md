@@ -1,0 +1,41 @@
+# Safety Guardian Visualizer 原则
+
+本文档记录可视化工具的硬性原则。实现与后续改动必须遵守。
+
+## 1. OCC / Obstacle 信息必须展示原始值
+
+**原则**：可视化渲染（地图叠加、坐标变换、prediction step 几何外推等）可以为了显示方便做 world / ego 变换；但**所有面向用户展示的 OCC 与 prediction obstacle 数值信息**，必须来自 debug JSONL **原始帧**，不得使用 `adaptDisplayFrame()` 或其它 display adapter 变换后的值。
+
+### 必须保持原始（vehicle frame）的字段
+
+适用于 OCC polygon（含 `occ_polygons`、`processed_occ_polygons`）与 prediction obstacle，包括但不限于：
+
+- 位置：`x`、`y`、`heading`（若有）
+- 速度：`vx`、`vy`、`speed`
+- 尺寸：`length`、`width`
+- 其它感知/预测原始属性：`id`、`type`、`sub_type`、`classification`、`source`、`tracking_time` 等
+
+### 原始坐标系约定
+
+与 safety_guardian 输入及 PNC 其它模块一致：
+
+- **原点**：自车**后轴中心**
+- **x**：车头方向（前）
+- **y**：车身左侧（左）
+
+### 允许变换的部分（不受本条限制）
+
+- 多边形顶点、轨迹点、车道线等**几何绘制**坐标（可变换到 localization world 以便与 ego 定位对齐）
+- prediction step 下的**几何外推**（用原始速度在对应坐标系下外推后，再变换到 display world 绘制）
+- planning trajectory、ego localization 等**本来就是 world frame** 的数据
+
+### 实现要求
+
+- 场景 hover / click 的 inspector tooltip：`fields` 必须从 `frames[i]` 原始帧读取，不得从 `adaptDisplayFrame(...).frame` 读取 OCC / obstacle 数值。
+- Debug target selection 携带的 `fields`：同上。
+- 若 Inspector 面板或其它 UI 展示 OCC / obstacle 标量，同样必须使用原始帧。
+
+### 反例（禁止）
+
+- 在 tooltip 中展示 `adaptDisplayFrame` 变换后的 `vx` / `vy`，却让用户误以为是自车系速度。
+- 仅为了“与地图方向一致”而改写 OCC / obstacle 的标量字段。

@@ -109,6 +109,50 @@ void WritePlanningTrajectory(
   *output << "]";
 }
 
+void WriteCollisionInfo(const DebugCollisionInfo& collision,
+                        std::ostream* output) {
+  *output << "{\"evaluated\":" << (collision.evaluated ? "true" : "false")
+          << ",\"has_collision\":"
+          << (collision.has_collision ? "true" : "false")
+          << ",\"contact_region\":\"" << JsonEscape(collision.contact_region)
+          << "\",\"ttc_sec\":";
+  WriteNumber(collision.ttc_sec, output);
+  *output << ",\"collision_x\":";
+  WriteNumber(collision.collision_x, output);
+  *output << ",\"collision_y\":";
+  WriteNumber(collision.collision_y, output);
+  *output << ",\"path_s\":";
+  WriteNumber(collision.path_s, output);
+  *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
+          << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
+          << "\"}";
+}
+
+void WriteObstacleRegion(const DebugObstacleRegion& region,
+                         std::ostream* output) {
+  *output << "{\"front_driving_area\":"
+          << (region.front_driving_area ? "true" : "false")
+          << ",\"front_blind_area\":"
+          << (region.front_blind_area ? "true" : "false")
+          << ",\"ego_body_area\":" << (region.ego_body_area ? "true" : "false")
+          << ",\"ego_rear_area\":" << (region.ego_rear_area ? "true" : "false")
+          << ",\"ego_left_area\":" << (region.ego_left_area ? "true" : "false")
+          << ",\"ego_right_area\":"
+          << (region.ego_right_area ? "true" : "false")
+          << ",\"ego_left_high_risk_area\":"
+          << (region.ego_left_high_risk_area ? "true" : "false")
+          << ",\"ego_right_high_risk_area\":"
+          << (region.ego_right_high_risk_area ? "true" : "false")
+          << ",\"left_crossing_area\":"
+          << (region.left_crossing_area ? "true" : "false")
+          << ",\"right_crossing_area\":"
+          << (region.right_crossing_area ? "true" : "false")
+          << ",\"left_front_cut_in_area\":"
+          << (region.left_front_cut_in_area ? "true" : "false")
+          << ",\"right_front_cut_in_area\":"
+          << (region.right_front_cut_in_area ? "true" : "false") << "}";
+}
+
 void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
                     std::ostream* output) {
   *output << "[";
@@ -143,7 +187,11 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << "\",\"used_by_freespace\":"
             << (obstacle.used_by_freespace ? "true" : "false")
             << ",\"used_by_lateral_escape\":"
-            << (obstacle.used_by_lateral_escape ? "true" : "false");
+            << (obstacle.used_by_lateral_escape ? "true" : "false")
+            << ",\"tracking_time\":";
+    WriteNumber(obstacle.tracking_time, output);
+    *output << ",\"fusion_state\":" << obstacle.fusion_state;
+    *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
     *output << ",\"prediction_trajectories\":[";
@@ -180,6 +228,10 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
       *output << "]}";
     }
     *output << "]";
+    *output << ",\"collision_info\":";
+    WriteCollisionInfo(obstacle.collision_info, output);
+    *output << ",\"region\":";
+    WriteObstacleRegion(obstacle.region, output);
     *output << "}";
   }
   *output << "]";
@@ -200,6 +252,8 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
     WriteNumber(polygons[i].vy, output);
     *output << ",\"has_velocity\":"
             << (polygons[i].has_velocity ? "true" : "false")
+            << ",\"is_static\":"
+            << (polygons[i].is_static ? "true" : "false")
             << ",\"type\":" << polygons[i].type
             << ",\"sub_type\":" << polygons[i].sub_type
             << ",\"tracking_time\":";
@@ -209,27 +263,8 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
             << ",\"source\":\"" << JsonEscape(polygons[i].source)
             << "\",\"points\":";
     WritePointList(polygons[i].points, output);
-    *output << "}";
-  }
-  *output << "]";
-}
-
-void WriteSweptPolygons(const std::vector<DebugSweptPolygon>& polygons,
-                        std::ostream* output) {
-  *output << "[";
-  for (std::size_t i = 0; i < polygons.size(); ++i) {
-    const auto& polygon = polygons[i];
-    if (i > 0) {
-      *output << ",";
-    }
-    *output << "{\"source\":\"" << JsonEscape(polygon.source)
-            << "\",\"label\":\"" << JsonEscape(polygon.label)
-            << "\",\"path_s_begin\":";
-    WriteNumber(polygon.path_s_begin, output);
-    *output << ",\"path_s_end\":";
-    WriteNumber(polygon.path_s_end, output);
-    *output << ",\"points\":";
-    WritePointList(polygon.points, output);
+    *output << ",\"collision_info\":";
+    WriteCollisionInfo(polygons[i].collision_info, output);
     *output << "}";
   }
   *output << "]";
@@ -271,6 +306,16 @@ void WriteLaneLines(const std::vector<DebugLaneLine>& lane_lines,
             << "\",\"source\":\"" << JsonEscape(lane_line.source)
             << "\",\"points\":";
     WritePointList(lane_line.points, output);
+    if (!lane_line.boundary_types.empty()) {
+      *output << ",\"boundary_types\":[";
+      for (std::size_t j = 0; j < lane_line.boundary_types.size(); ++j) {
+        if (j > 0) {
+          *output << ",";
+        }
+        *output << "\"" << JsonEscape(lane_line.boundary_types[j]) << "\"";
+      }
+      *output << "]";
+    }
     *output << "}";
   }
   *output << "]";
@@ -369,12 +414,11 @@ void WriteOccCollisionDebug(const OccCollisionDebug& debug,
           << debug.stop_corridor_precise_distance_count
           << ",\"candidate_update_count\":"
           << debug.candidate_update_count
+          << ",\"skipped_behind_count\":" << debug.skipped_behind_count
           << ",\"build_occ_polygons_ms\":";
   WriteNumber(debug.build_occ_polygons_ms, output);
   *output << ",\"collect_trajectory_ms\":";
   WriteNumber(debug.collect_trajectory_ms, output);
-  *output << ",\"swept_polygon_build_ms\":";
-  WriteNumber(debug.swept_polygon_build_ms, output);
   *output << ",\"occ_projection_ms\":";
   WriteNumber(debug.occ_projection_ms, output);
   *output << ",\"buffered_distance_ms\":";
@@ -383,6 +427,38 @@ void WriteOccCollisionDebug(const OccCollisionDebug& debug,
   WriteNumber(debug.body_distance_ms, output);
   *output << ",\"stop_corridor_distance_ms\":";
   WriteNumber(debug.stop_corridor_distance_ms, output);
+  *output << "}";
+}
+
+void WritePredictionObstacleCollisionDebug(
+    const PredictionObstacleCollisionDebug& debug, std::ostream* output) {
+  *output << "{\"evaluated\":" << (debug.evaluated ? "true" : "false")
+          << ",\"obstacle_count\":" << debug.obstacle_count
+          << ",\"static_obstacle_count\":" << debug.static_obstacle_count
+          << ",\"dynamic_obstacle_count\":" << debug.dynamic_obstacle_count
+          << ",\"skipped_far_ahead_count\":" << debug.skipped_far_ahead_count
+          << ",\"skipped_behind_count\":" << debug.skipped_behind_count
+          << ",\"static_path_query_count\":" << debug.static_path_query_count
+          << ",\"static_path_ms\":";
+  WriteNumber(debug.static_path_ms, output);
+  *output << ",\"dynamic_future_query_count\":"
+          << debug.dynamic_future_query_count
+          << ",\"dynamic_horizon_reject_count\":"
+          << debug.dynamic_horizon_reject_count
+          << ",\"dynamic_horizon_pass_count\":"
+          << debug.dynamic_horizon_pass_count
+          << ",\"dynamic_window_reject_count\":"
+          << debug.dynamic_window_reject_count
+          << ",\"dynamic_window_pass_count\":"
+          << debug.dynamic_window_pass_count
+          << ",\"dynamic_sample_refine_count\":"
+          << debug.dynamic_sample_refine_count
+          << ",\"dynamic_precise_distance_count\":"
+          << debug.dynamic_precise_distance_count
+          << ",\"dynamic_future_ms\":";
+  WriteNumber(debug.dynamic_future_ms, output);
+  *output << ",\"total_ms\":";
+  WriteNumber(debug.total_ms, output);
   *output << "}";
 }
 
@@ -619,6 +695,8 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
             << RiskSeverityToString(evidence.severity)
             << "\",\"direction\":\""
             << RiskDirectionToString(evidence.direction)
+            << "\",\"hazard_class\":\""
+            << RiskHazardClassToString(evidence.hazard_class)
             << "\",\"target_id\":\"" << JsonEscape(evidence.target_id)
             << "\",\"ttc_sec\":";
     WriteNumber(evidence.ttc_sec, output);
@@ -642,7 +720,13 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
     WriteNumber(evidence.stop_margin_m, output);
     *output << ",\"confidence\":";
     WriteNumber(evidence.confidence, output);
-    *output << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
+    *output << ",\"allow_brake\":"
+            << (evidence.allow_brake ? "true" : "false")
+            << ",\"forbid_left\":"
+            << (evidence.forbid_left ? "true" : "false")
+            << ",\"forbid_right\":"
+            << (evidence.forbid_right ? "true" : "false")
+            << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
   }
   *output << "]";
 }
@@ -708,13 +792,19 @@ void WriteControlStatus(const DebugControlStatus& control,
   WriteNumber(control.steering_cmd_deg, output);
   *output << ",\"steering_actual_deg\":";
   WriteNumber(control.steering_actual_deg, output);
+  *output << ",\"steering_torque_nm\":";
+  WriteNumber(control.steering_torque_nm, output);
   *output << ",\"acceleration_cmd_mps2\":";
   WriteNumber(control.acceleration_cmd_mps2, output);
   *output << ",\"acceleration_actual_mps2\":";
   WriteNumber(control.acceleration_actual_mps2, output);
   *output << ",\"brake_cmd\":"
           << (control.brake_cmd ? "true" : "false")
-          << ",\"emergency_brake\":"
+          << ",\"brake_pedal_percent\":";
+  WriteNumber(control.brake_pedal_percent, output);
+  *output << ",\"brake_pedal_actual\":";
+  WriteNumber(control.brake_pedal_actual, output);
+  *output << ",\"emergency_brake\":"
           << (control.emergency_brake ? "true" : "false")
           << ",\"lateral_error_m\":";
   WriteNumber(control.lateral_error_m, output);
@@ -814,6 +904,16 @@ void WriteEgoPredictedTrajectorySamples(
             << (sample.trailer_valid ? "true" : "false")
             << ",\"trailer_polygon\":";
     WritePointList(sample.trailer_polygon, output);
+    *output << ",\"coarse_envelope_valid\":"
+            << (sample.coarse_envelope_valid ? "true" : "false")
+            << ",\"coarse_window_t_begin\":";
+    WriteNumber(sample.coarse_window_t_begin, output);
+    *output << ",\"coarse_window_t_end\":";
+    WriteNumber(sample.coarse_window_t_end, output);
+    *output << ",\"tractor_coarse_envelope\":";
+    WritePointList(sample.tractor_coarse_envelope, output);
+    *output << ",\"trailer_coarse_envelope\":";
+    WritePointList(sample.trailer_coarse_envelope, output);
     *output << "}";
   }
   *output << "]";
@@ -861,8 +961,10 @@ void WriteEgoPredictedTrajectory(const DebugEgoPredictedTrajectory& path,
   WriteNumber(path.sample_dt_sec, output);
   *output << ",\"horizon_sec\":";
   WriteNumber(path.horizon_sec, output);
-  *output << ",\"samples\":";
-  WriteEgoPredictedTrajectorySamples(path.samples, output);
+  *output << ",\"coarse_window_sec\":";
+  WriteNumber(path.coarse_window_sec, output);
+  *output << ",\"trajectory_samples\":";
+  WriteEgoPredictedTrajectorySamples(path.trajectory_samples, output);
   *output << "}";
 }
 
@@ -1019,7 +1121,39 @@ std::string RiskSourceToString(RiskSource source) {
       return "DYNAMICS";
     case RiskSource::PLATOON:
       return "PLATOON";
+    case RiskSource::CLASSIFIED:
+      return "CLASSIFIED";
     case RiskSource::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string RiskHazardClassToString(RiskHazardClass hazard) {
+  switch (hazard) {
+    case RiskHazardClass::FRONT_VEHICLE:
+      return "FRONT_VEHICLE";
+    case RiskHazardClass::FRONT_VRU:
+      return "FRONT_VRU";
+    case RiskHazardClass::FRONT_BLIND_ZONE:
+      return "FRONT_BLIND_ZONE";
+    case RiskHazardClass::SIDE_SQUEEZE:
+      return "SIDE_SQUEEZE";
+    case RiskHazardClass::SIDE_MERGING:
+      return "SIDE_MERGING";
+    case RiskHazardClass::SIDE_VRU:
+      return "SIDE_VRU";
+    case RiskHazardClass::REAR_FAST_APPROACH:
+      return "REAR_FAST_APPROACH";
+    case RiskHazardClass::MULTIPLE_VRU:
+      return "MULTIPLE_VRU";
+    case RiskHazardClass::VRU_ABNORMAL:
+      return "VRU_ABNORMAL";
+    case RiskHazardClass::POTENTIAL_CUT_IN:
+      return "POTENTIAL_CUT_IN";
+    case RiskHazardClass::WRONG_WAY:
+      return "WRONG_WAY";
+    case RiskHazardClass::NONE:
     default:
       return "NONE";
   }
@@ -1185,27 +1319,6 @@ void WriteTaskTrace(const TaskTraceDebugList& traces,
   *output << "]";
 }
 
-void WriteThresholdComparisons(
-    const std::vector<DebugThresholdComparison>& comparisons,
-    std::ostream* output) {
-  *output << "[";
-  for (std::size_t i = 0; i < comparisons.size(); ++i) {
-    if (i > 0) *output << ",";
-    const auto& item = comparisons[i];
-    *output << "{\"source\":\"" << JsonEscape(item.source)
-            << "\",\"target_id\":\"" << JsonEscape(item.target_id)
-            << "\",\"metric\":\"" << JsonEscape(item.metric)
-            << "\",\"value\":";
-    WriteNumber(item.value, output);
-    *output << ",\"warning\":"; WriteNumber(item.warning, output);
-    *output << ",\"imminent\":"; WriteNumber(item.imminent, output);
-    *output << ",\"critical\":"; WriteNumber(item.critical, output);
-    *output << ",\"unit\":\"" << JsonEscape(item.unit)
-            << "\",\"result\":\"" << JsonEscape(item.result) << "\"}";
-  }
-  *output << "]";
-}
-
 void WriteCapabilityLimitsDecision(const DebugCapabilityLimitsDecision& item,
                                  std::ostream* output) {
   *output << "{\"valid\":" << (item.valid ? "true" : "false")
@@ -1284,32 +1397,36 @@ void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
           << (codriver.output_guard_applied ? "true" : "false")
           << ",\"alarms\":{";
   const auto& alarms = codriver.alarms;
-  *output << "\"front_vehicle_collision_warning\":"
-          << (alarms.front_vehicle_collision_warning ? "true" : "false")
-          << ",\"front_vru_collision_warning\":"
-          << (alarms.front_vru_collision_warning ? "true" : "false")
-          << ",\"front_blind_zone_object_warning\":"
-          << (alarms.front_blind_zone_object_warning ? "true" : "false")
-          << ",\"side_squeeze_object_warning\":"
-          << (alarms.side_squeeze_object_warning ? "true" : "false")
-          << ",\"side_merging_object_warning\":"
-          << (alarms.side_merging_object_warning ? "true" : "false")
-          << ",\"side_vru_warning\":"
-          << (alarms.side_vru_warning ? "true" : "false")
-          << ",\"rear_fast_approaching_vehicle_warning\":"
-          << (alarms.rear_fast_approaching_vehicle_warning ? "true" : "false")
-          << ",\"multiple_vru_warning\":"
-          << (alarms.multiple_vru_warning ? "true" : "false")
-          << ",\"vru_abnormal_behavior_warning\":"
-          << (alarms.vru_abnormal_behavior_warning ? "true" : "false")
-          << ",\"potential_cut_in_warning\":"
-          << (alarms.potential_cut_in_warning ? "true" : "false")
-          << ",\"wrong_way_vehicle_warning\":"
-          << (alarms.wrong_way_vehicle_warning ? "true" : "false")
-          << ",\"road_departure_warning\":"
-          << (alarms.road_departure_warning ? "true" : "false")
-          << ",\"rollover_warning\":"
-          << (alarms.rollover_warning ? "true" : "false")
+  *output << "\"front_veh_collision_warn\":"
+          << (alarms.front_veh_collision_warn ? "true" : "false")
+          << ",\"front_vru_collision_warn\":"
+          << (alarms.front_vru_collision_warn ? "true" : "false")
+          << ",\"front_blind_zone_warn\":"
+          << (alarms.front_blind_zone_warn ? "true" : "false")
+          << ",\"side_squeeze_warn\":"
+          << (alarms.side_squeeze_warn ? "true" : "false")
+          << ",\"side_merging_warn\":"
+          << (alarms.side_merging_warn ? "true" : "false")
+          << ",\"side_vru_warn\":"
+          << (alarms.side_vru_warn ? "true" : "false")
+          << ",\"rear_fast_approach_veh_warn\":"
+          << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
+          << ",\"multiple_vru_warn\":"
+          << (alarms.multiple_vru_warn ? "true" : "false")
+          << ",\"vru_abnormal_behavior_warn\":"
+          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
+          << ",\"potential_cut_in_warn\":"
+          << (alarms.potential_cut_in_warn ? "true" : "false")
+          << ",\"wrong_way_veh_warn\":"
+          << (alarms.wrong_way_veh_warn ? "true" : "false")
+          << ",\"road_departure_warn\":"
+          << (alarms.road_departure_warn ? "true" : "false")
+          << ",\"ego_rollover_warn\":"
+          << (alarms.ego_rollover_warn ? "true" : "false")
+          << ",\"front_warn\":" << (alarms.front_warn ? "true" : "false")
+          << ",\"left_warn\":" << (alarms.left_warn ? "true" : "false")
+          << ",\"right_warn\":" << (alarms.right_warn ? "true" : "false")
+          << ",\"rear_warn\":" << (alarms.rear_warn ? "true" : "false")
           << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
           << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
           << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")
@@ -1484,6 +1601,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.heading, &stream);
   stream << ",\"speed_mps\":";
   WriteNumber(frame.ego.speed_mps, &stream);
+  stream << ",\"acceleration_mps2\":";
+  WriteNumber(frame.ego.acceleration_mps2, &stream);
+  stream << ",\"lateral_acceleration_mps2\":";
+  WriteNumber(frame.ego.lateral_acceleration_mps2, &stream);
+  stream << ",\"yaw_rate_radps\":";
+  WriteNumber(frame.ego.yaw_rate_radps, &stream);
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;
@@ -1570,20 +1693,18 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"occ_polygons\":";
   WriteOccPolygons(frame.occ_polygons, &stream);
 
-  stream << ",\"static_occ_polygons\":";
-  WriteOccPolygons(frame.static_occ_polygons, &stream);
-
-  stream << ",\"dynamic_occ_polygons\":";
-  WriteOccPolygons(frame.dynamic_occ_polygons, &stream);
-
-  stream << ",\"swept_polygons\":";
-  WriteSweptPolygons(frame.swept_polygons, &stream);
+  stream << ",\"processed_occ_polygons\":";
+  WriteOccPolygons(frame.processed_occ_polygons, &stream);
 
   stream << ",\"ego_region_map\":";
   WriteEgoRegionMap(frame.ego_region_map, &stream);
 
   stream << ",\"occ_collision\":";
   WriteOccCollisionDebug(frame.occ_collision, &stream);
+
+  stream << ",\"prediction_obstacle_collision\":";
+  WritePredictionObstacleCollisionDebug(frame.prediction_obstacle_collision,
+                                        &stream);
 
   stream << ",\"risk_evidences\":";
   WriteRiskEvidences(frame.risk_evidences, &stream);
@@ -1633,8 +1754,6 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"task_trace\":";
   WriteTaskTrace(frame.task_trace, &stream);
-  stream << ",\"threshold_comparisons\":";
-  WriteThresholdComparisons(frame.threshold_comparisons, &stream);
   stream << ",\"capability_limits_decision\":";
   WriteCapabilityLimitsDecision(frame.capability_limits_decision, &stream);
   stream << ",\"platoon\":";

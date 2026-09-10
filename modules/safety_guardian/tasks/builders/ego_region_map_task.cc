@@ -12,7 +12,9 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/geometry/geometry2d.h"
+#include "common/types/ego_state.h"
 #include "common/world/ego_region_map.h"
+#include "common/world/world_model.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -70,20 +72,21 @@ geom::Polygon2D MergeTwoPolygons(const geom::Polygon2D& lhs,
   return MergePolygons(std::move(points));
 }
 
-geom::Polygon2D BuildForwardSemicircle(const geom::Point2D& center,
-                                       double heading, double radius_m,
-                                       int arc_samples) {
+geom::Polygon2D BuildForwardSector(const geom::Point2D& center, double heading,
+                                   double radius_m, double half_angle_rad,
+                                   int arc_samples) {
   const int samples = std::max(4, arc_samples);
   const double radius = std::max(0.0, radius_m);
+  const double half_angle =
+      std::min(M_PI_2, std::max(kEpsilon, half_angle_rad));
   geom::Polygon2D polygon;
   polygon.reserve(static_cast<std::size_t>(samples) + 2U);
-  // Diameter endpoints (left then right in ego frame), then arc to the front.
-  polygon.push_back(OffsetPoint(center, heading, 0.0, radius));
+  // Apex at the bumper, then the forward arc from +half_angle to -half_angle.
+  polygon.push_back(center);
   for (int i = 0; i <= samples; ++i) {
     const double ratio =
         static_cast<double>(i) / static_cast<double>(samples);
-    // From +90 deg (left) through 0 (front) to -90 deg (right).
-    const double local_angle = M_PI_2 - ratio * M_PI;
+    const double local_angle = half_angle - ratio * (2.0 * half_angle);
     const double lon = radius * std::cos(local_angle);
     const double lat = radius * std::sin(local_angle);
     polygon.push_back(OffsetPoint(center, heading, lon, lat));
@@ -201,6 +204,44 @@ double ClampLaneWidth(double lane_width_m, const EgoRegionMapConfig& config) {
   return std::min(std::max(0.1, width), config.max_lane_width_m);
 }
 
+// History is stored in world / UTM. Region polygons overlap obstacles in loc.
+// Convert each history point into the current loc frame before paving the rear
+// corridor.
+std::vector<WorldModelHistoryPoint> HistoryPointsToLocFrame(
+    const std::vector<WorldModelHistoryPoint>& world_points,
+    const EgoState& ego) {
+  std::vector<WorldModelHistoryPoint> loc_points;
+  if (!geom::IsFinite(ego.world_x) || !geom::IsFinite(ego.world_y) ||
+      !geom::IsFinite(ego.world_heading) || !geom::IsFinite(ego.loc_x) ||
+      !geom::IsFinite(ego.loc_y) || !geom::IsFinite(ego.loc_heading)) {
+    return loc_points;
+  }
+
+  const double cos_w = std::cos(ego.world_heading);
+  const double sin_w = std::sin(ego.world_heading);
+  const double cos_l = std::cos(ego.loc_heading);
+  const double sin_l = std::sin(ego.loc_heading);
+  loc_points.reserve(world_points.size());
+  for (const auto& world_point : world_points) {
+    if (!std::isfinite(world_point.x) || !std::isfinite(world_point.y) ||
+        !std::isfinite(world_point.theta)) {
+      continue;
+    }
+    const double dx = world_point.x - ego.world_x;
+    const double dy = world_point.y - ego.world_y;
+    const double veh_x = dx * cos_w + dy * sin_w;
+    const double veh_y = -dx * sin_w + dy * cos_w;
+    WorldModelHistoryPoint loc_point = world_point;
+    loc_point.x = ego.loc_x + veh_x * cos_l - veh_y * sin_l;
+    loc_point.y = ego.loc_y + veh_x * sin_l + veh_y * cos_l;
+    loc_point.theta =
+        geom::NormalizeAngle(world_point.theta - ego.world_heading +
+                             ego.loc_heading);
+    loc_points.push_back(loc_point);
+  }
+  return loc_points;
+}
+
 bool ResolveTrailerBody(const Frame& frame, const EgoRegionMapConfig& config,
                         const TrailerCollisionConfig& trailer_config,
                         const EgoState& ego, VehicleBodyPose* trailer_body,
@@ -222,14 +263,14 @@ bool ResolveTrailerBody(const Frame& frame, const EgoRegionMapConfig& config,
     return false;
   }
 
-  const double cos_h = std::cos(ego.heading);
-  const double sin_h = std::sin(ego.heading);
+  const double cos_h = std::cos(ego.loc_heading);
+  const double sin_h = std::sin(ego.loc_heading);
   const geom::Point2D hitch{
-      ego.x - trailer_config.tractor_rear_axle_to_hitch_m * cos_h,
-      ego.y - trailer_config.tractor_rear_axle_to_hitch_m * sin_h};
+      ego.loc_x - trailer_config.tractor_rear_axle_to_hitch_m * cos_h,
+      ego.loc_y - trailer_config.tractor_rear_axle_to_hitch_m * sin_h};
   *articulation_rad = trailer.theta();
   const double trailer_heading =
-      geom::NormalizeAngle(ego.heading + trailer.theta());
+      geom::NormalizeAngle(ego.loc_heading + trailer.theta());
   trailer_body->reference = {
       hitch.x - trailer_config.hitch_to_trailer_axle_m *
                     std::cos(trailer_heading),
@@ -270,18 +311,18 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoState& ego = frame->ego_model().State();
-  if (!frame->ego_model().HasState() || !ego.valid) {
+  if (!frame->ego_model().HasState() || !frame->ego_model().State().valid) {
     world_model->ego_region_map.invalid_reason = "ego_state_invalid";
     return true;
   }
+  const EgoState& ego = frame->ego_model().State();
 
   const auto& trailer_config = injector_->internal()->config().trailer_collision;
   EgoRegionMap* regions = &world_model->ego_region_map;
 
   VehicleBodyPose tractor;
-  tractor.reference = {ego.x, ego.y};
-  tractor.heading = ego.heading;
+  tractor.reference = {ego.loc_x, ego.loc_y};
+  tractor.heading = ego.loc_heading;
   tractor.front_offset_m = config.ego_front_offset_m;
   tractor.rear_offset_m = config.ego_rear_offset_m;
   tractor.half_width_m = config.ego_half_width_m;
@@ -314,10 +355,12 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       std::fabs(articulation_rad) * 180.0 / M_PI >=
           config.large_articulation_angle_deg;
 
-  // 2) Front blind semicircle at bumper.
-  regions->front_blind_area = BuildForwardSemicircle(
+  // 2) Front blind sector at bumper.
+  const double front_blind_half_angle_rad =
+      config.front_blind_half_angle_deg * M_PI / 180.0;
+  regions->front_blind_area = BuildForwardSector(
       bumper, tractor.heading, config.front_blind_radius_m,
-      config.front_blind_arc_samples);
+      front_blind_half_angle_rad, config.front_blind_arc_samples);
 
   // 3) Front driving along planning path (stop early if trajectory stops).
   const double driving_half_width =
@@ -345,12 +388,15 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   // 4) Rear corridor along ego history, width = ego+left+right lanes.
+  // History stays in world for debug; the corridor is paved in loc.
   const double rear_half_width =
       0.5 * config.rear_lane_count * lane_width;
   if (world_model->HasEgoHistoryPath()) {
+    const auto loc_history = HistoryPointsToLocFrame(
+        world_model->QueryEgoHistoryPath().points, ego);
     regions->ego_rear_area = BuildPathCorridor(
-        world_model->QueryEgoHistoryPath().points, rear_half_width,
-        std::numeric_limits<double>::infinity(), 0.0, false);
+        loc_history, rear_half_width, std::numeric_limits<double>::infinity(),
+        0.0, false);
   }
 
   // 5/6) Side bands; 7/8) high-risk bands.

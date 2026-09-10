@@ -12,11 +12,11 @@
 #include "common/frame/frame.h"
 #include "common/thread_pool/thread_pool.h"
 #include "common/time/time.h"
+#include "platoon/lead_vehicle.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 
 namespace deepway {
 namespace planning {
-
-constexpr double kOnLaneLatBuffer = 0.8;
 
 MultiCandiTrajOptimizer::MultiCandiTrajOptimizer(
     const pnc::TaskConfig& config,
@@ -31,13 +31,15 @@ void MultiCandiTrajOptimizer::Init(const pnc::TaskConfig& config) {
   task_config_ = config_.multi_candi_traj_optimizer_config();
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
 
-  admm_ilqr_solver_.Init(internal_, task_config_);
   evaluator_.Init(task_config_);
 }
 
 void MultiCandiTrajOptimizer::Reset() {
-  tracked_obstacles_.clear();
-  prev_frame_timestamp_ = -1.0;
+  candidates_.clear();
+  last_states_.clear();
+  last_controls_.clear();
+  consecutive_fallback_count_ = 0;
+  last_best_lane_id_.clear();
 }
 
 bool MultiCandiTrajOptimizer::Process(
@@ -59,26 +61,19 @@ bool MultiCandiTrajOptimizer::Process(
   const double t_prepare_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
 
-  if (!InitReferenceLineMap(reference_line_info, frame)) {
-    AERROR << "Failed to initialize reference line map.";
-    return false;
-  }
-  UpdateObstacleTracking();
-  auto lane_tasks = BuildLaneTasks(frame, reference_line_info);
-  if (lane_tasks.empty()) {
-    AERROR << "No valid reference lines for candidate generation.";
-    return false;
-  }
+  candidates_ = BuildCandidates(frame, reference_line_info);
   const double t_build_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
 
   std::vector<std::vector<State>> all_optimized_states;
   std::vector<std::vector<Control>> all_optimized_controls;
-  if (!RunPerLaneTasks(frame, lane_tasks, &all_optimized_states,
+  if (!SolveCandidates(frame, &candidates_, &all_optimized_states,
                        &all_optimized_controls)) {
-    return false;
+    // EUDM 断供或候选全部求解失败。整帧判失败会让下游拿不到轨迹，改成用上一帧
+    // 结果顶上。
+    return FallbackToLastTrajectory(reference_line_info);
   }
-  const double t_sim_solve_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
+  const double t_solve_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
 
   if (!EvaluateAndOutput(frame, reference_line_info, all_optimized_states,
@@ -90,131 +85,186 @@ bool MultiCandiTrajOptimizer::Process(
 
   ADEBUG << "[MultiCandiOpt] prepare=" << t_prepare_ms
          << "ms  build=" << t_build_ms
-         << "ms  sim+solve=" << t_sim_solve_ms
+         << "ms  solve=" << t_solve_ms
          << "ms  eval=" << t_eval_ms
-         << "ms  |  total=" << t_total_ms << "ms";
+         << "ms  |  total=" << t_total_ms
+         << "ms  candidates=" << candidates_.size();
   return true;
 }
 
-std::vector<MultiCandiTrajOptimizer::LaneTaskInfo>
-MultiCandiTrajOptimizer::BuildLaneTasks(
-    Frame* const frame,
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  const std::string target_lane_id = reference_line_info->path_id();
-  std::vector<LaneTaskInfo> lane_tasks;
-
-  for (const auto& ref_line_info_pair : reference_line_map_) {
-    auto ref_line_info_ptr = ref_line_info_pair.second;
-    if (ref_line_info_ptr == nullptr) {
-      continue;
-    }
-    // MakeStopDecision(frame, ref_line_info_ptr);
-    MakeStopDecisionForRightTurn(frame, ref_line_info_ptr);
-
-    LaneTaskInfo info;
-    info.lane_id = ref_line_info_pair.first;
-    info.ref_line_info = ref_line_info_ptr;
-    info.is_target_lane = (ref_line_info_pair.first == target_lane_id);
-    info.idm_desired_speed_override = -1.0;
-    if (info.is_target_lane) {
-      const auto& lane_change_status =
-          internal_->planning_status().lane_change_status();
-      if (lane_change_status.status() ==
-              LaneChangeStatus::LANE_CHANGE_PREPARE &&
-          lane_change_status.prepare_speed() > 0.0) {
-        info.idm_desired_speed_override = lane_change_status.prepare_speed();
-        ADEBUG << "Use lane change prepare speed for IDM: "
-               << info.idm_desired_speed_override;
-      }
-    }
-    lane_tasks.push_back(std::move(info));
+std::shared_ptr<ReferenceLineInfo> MultiCandiTrajOptimizer::ResolveReferenceLine(
+    Frame* const frame, const std::string& lane_id,
+    std::shared_ptr<ReferenceLineInfo> const fallback) const {
+  if (frame == nullptr) {
+    return fallback;
   }
-  return lane_tasks;
+  // PLATOON_FOLLOWING 找不到队长参考线时 target_lane_id 会留空。
+  const std::string& id = lane_id.empty() ? frame->ego_lane_id() : lane_id;
+  auto ref_line_info = frame->FindReferenceLineInfoById(id);
+  return ref_line_info != nullptr ? ref_line_info : fallback;
 }
 
-bool MultiCandiTrajOptimizer::RunPerLaneTasks(
-    Frame* const frame,
-    const std::vector<LaneTaskInfo>& lane_tasks,
-    std::vector<std::vector<State>>* all_optimized_states,
-    std::vector<std::vector<Control>>* all_optimized_controls) {
-
-  std::vector<PerLaneResult> lane_results(lane_tasks.size());
-  std::vector<std::future<void>> futures;
-  auto pool = deepway::pnc::ThreadPool::Instance();
-
-  for (size_t t = 0; t < lane_tasks.size(); ++t) {
-    auto func = [this, t, frame, &lane_tasks, &lane_results]() {
-      const auto& task_info = lane_tasks[t];
-      auto& result = lane_results[t];
-
-      if (task_config_.calculate_initial_traj_by_path_speed_data()) {
-        bool ret =
-            GenerateCandidatesByPathSpeedData(task_info, &result.candidates);
-        if (!ret) {
-          AERROR << "Failed to generate initial candidate by path-speed data "
-                    "for lane: "
-                 << task_info.lane_id
-                 << ", fallback to feedforward simulation.";
-          GenerateLaneCandidates(task_info, &result.candidates);
-        }
-      } else {
-        GenerateLaneCandidates(task_info, &result.candidates);
-      }
-
-      result.optimized_states.resize(result.candidates.size());
-      result.optimized_controls.resize(result.candidates.size());
-      result.solve_success.resize(result.candidates.size(), 0);
-
-      // double solve_start = pnc::Time::WallNowInSeconds();
-      Control u_prev_init;
-      u_prev_init << planning_start_point_.a(),
-          std::atan(planning_start_point_.path_point().kappa() *
-                    truck_config_.tractor_config().wheel_base());
-      for (size_t i = 0; i < result.candidates.size(); ++i) {
-        AdmmIlqrSolver solver;
-        solver.Init(internal_, task_config_);
-        bool ret = solver.Solve(
-            init_state_, u_prev_init, result.candidates[i].controls,
-            result.candidates[i].reference, frame,
-            task_info.ref_line_info,
-            &result.optimized_states[i], &result.optimized_controls[i]);
-        result.solve_success[i] = static_cast<uint8_t>(ret);
-      }
-      // ADEBUG << "[MultiCandiOpt] lane=" << task_info.lane_id
-      //        << " solve=" << (pnc::Time::WallNowInSeconds() - solve_start) *
-      //        1000.0 << "ms";
-    };
-    futures.push_back(pool->submit(func));
-  }
-
-  for (auto& future : futures) {
-    future.get();
-  }
-
-  candidates_.clear();
-  all_optimized_states->clear();
-  all_optimized_controls->clear();
-  for (auto& result : lane_results) {
-    for (size_t i = 0; i < result.candidates.size(); ++i) {
-      if (!result.solve_success[i]) {
-        continue;
-      }
-      candidates_.push_back(result.candidates[i]);
-      all_optimized_states->push_back(std::move(result.optimized_states[i]));
-      all_optimized_controls->push_back(std::move(result.optimized_controls[i]));
-    }
-  }
-
-  ADEBUG << "Generated " << candidates_.size()
-         << " candidate trajectories (after solve).";
-
-  if (candidates_.empty()) {
-    AERROR << "All candidate trajectory optimizations failed.";
+bool MultiCandiTrajOptimizer::BuildCandidateFromFuture(
+    Frame* const frame, const Future& future, const std::string& tag,
+    std::shared_ptr<ReferenceLineInfo> const fallback,
+    CandidateTrajectory* const candidate) const {
+  if (future.realized_scenarios_size() == 0) {
     return false;
   }
-  if (candidates_.size() != all_optimized_states->size() ||
-      candidates_.size() != all_optimized_controls->size()) {
-    AERROR << "Optimized results size mismatch.";
+  const auto& scenario = future.realized_scenarios(0);
+  const auto& ego_trajectory = scenario.ego_trajectory();
+  if (ego_trajectory.size() < 2) {
+    return false;
+  }
+
+  // EUDM 与 MCTO 共用 frame->planning_start_point()，起点应当一致；偏差过大说明
+  // 拿到的不是本帧的 EUDM 输出。
+  constexpr double kMaxStartDeviation = 2.0;
+  const double start_deviation =
+      std::hypot(ego_trajectory.Get(0).path_point().x() - init_state_(0),
+                 ego_trajectory.Get(0).path_point().y() - init_state_(1));
+  if (start_deviation > kMaxStartDeviation) {
+    AWARN << "[MultiCandiOpt] EUDM future " << tag
+          << " start deviates from planning start point by " << start_deviation
+          << "m, skipped.";
+    return false;
+  }
+
+  if (!ResampleEudmTrajectory(ego_trajectory, &candidate->reference,
+                              &candidate->controls)) {
+    return false;
+  }
+  const auto& seq = future.action_sequence();
+  candidate->ref_line_info =
+      ResolveReferenceLine(frame, seq.target_lane_id(), fallback);
+  if (candidate->ref_line_info == nullptr) {
+    return false;
+  }
+  candidate->lane_id = candidate->ref_line_info->path_id();
+  candidate->eudm_scenario = &scenario;
+  const EudmLatAction lat_action = seq.main_lat_action();
+  const auto ref_type =
+      candidate->ref_line_info->reference_line().platoon_property().type;
+
+  const auto* lead = LeadVehicle::Instance();
+  const bool on_leader_path =
+      ref_type ==
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+      ref_type ==
+          PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH;
+  const bool leader_changing_lane = on_leader_path && lead != nullptr &&
+                                    lead->is_valided() &&
+                                    lead->is_lane_change();
+  candidate->eudm_allow_cross_lane =
+      leader_changing_lane ||
+      lat_action == EudmLatAction::LANE_CHANGE_LEFT ||
+      lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
+      lat_action == EudmLatAction::NUDGE;
+  candidate->eudm_cost = future.cost();
+  candidate->label = tag + "_" + EudmLatAction_Name(lat_action) + "/" +
+                     EudmLonAction_Name(seq.main_lon_action());
+  return true;
+}
+
+std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  std::vector<CandidateTrajectory> candidates;
+  const EudmData* const eudm_data = frame->eudm_data();
+  if (eudm_data == nullptr) {
+    AWARN << "[MultiCandiOpt] no EUDM data available.";
+    return candidates;
+  }
+
+  std::unordered_set<std::string> accepted_signatures;
+  for (int i = 0; i < eudm_data->opt_future_size(); ++i) {
+    const Future& future = eudm_data->opt_future(i);
+    if (!std::isfinite(future.cost())) {
+      continue;
+    }
+    // 动作序列等价的 future 会解出同一条轨迹，只留一条，省掉重复的 iLQR。
+    if (!accepted_signatures
+             .insert(ActionSequenceSignature(future.action_sequence()))
+             .second) {
+      continue;
+    }
+    CandidateTrajectory candidate;
+    if (!BuildCandidateFromFuture(frame, future, "eudm#" + std::to_string(i),
+                                  reference_line_info, &candidate)) {
+      continue;
+    }
+    ADEBUG << "[MultiCandiOpt] candidate: lane=" << candidate.lane_id
+           << ", label=" << candidate.label
+           << ", eudm_cost=" << future.cost();
+    candidates.push_back(std::move(candidate));
+  }
+  if (!candidates.empty() || !eudm_data->has_backup_future()) {
+    return candidates;
+  }
+
+  CandidateTrajectory candidate;
+  if (BuildCandidateFromFuture(frame, eudm_data->backup_future(), "backup",
+                               reference_line_info, &candidate)) {
+    AWARN << "[MultiCandiOpt] no feasible EUDM future, using the backup "
+             "deceleration trajectory: lane=" << candidate.lane_id
+          << ", label=" << candidate.label;
+    candidates.push_back(std::move(candidate));
+  }
+  return candidates;
+}
+
+bool MultiCandiTrajOptimizer::SolveCandidates(
+    Frame* const frame, std::vector<CandidateTrajectory>* const candidates,
+    std::vector<std::vector<State>>* const all_optimized_states,
+    std::vector<std::vector<Control>>* const all_optimized_controls) {
+  all_optimized_states->clear();
+  all_optimized_controls->clear();
+  if (candidates->empty()) {
+    return false;
+  }
+
+  const size_t num = candidates->size();
+  std::vector<std::vector<State>> states(num);
+  std::vector<std::vector<Control>> controls(num);
+  std::vector<uint8_t> success(num, 0);
+
+  Control u_prev_init;
+  u_prev_init << planning_start_point_.a(),
+      std::atan(planning_start_point_.path_point().kappa() *
+                truck_config_.tractor_config().wheel_base());
+
+  std::vector<std::future<void>> tasks;
+  auto pool = deepway::pnc::ThreadPool::Instance();
+  for (size_t i = 0; i < num; ++i) {
+    tasks.push_back(pool->submit([&, i]() {
+      const auto& candidate = (*candidates)[i];
+      AdmmIlqrSolver solver;
+      solver.Init(internal_, task_config_);
+      solver.SetEudmDecision(candidate.eudm_scenario,
+                             candidate.eudm_allow_cross_lane);
+      success[i] = static_cast<uint8_t>(
+          solver.Solve(init_state_, u_prev_init, candidate.controls,
+                       candidate.reference, frame, candidate.ref_line_info,
+                       &states[i], &controls[i]));
+    }));
+  }
+  for (auto& task : tasks) {
+    task.get();
+  }
+
+  std::vector<CandidateTrajectory> solved;
+  for (size_t i = 0; i < num; ++i) {
+    if (!success[i]) {
+      continue;
+    }
+    solved.push_back(std::move((*candidates)[i]));
+    all_optimized_states->push_back(std::move(states[i]));
+    all_optimized_controls->push_back(std::move(controls[i]));
+  }
+  *candidates = std::move(solved);
+
+  if (candidates->empty()) {
+    AERROR << "All candidate trajectory optimizations failed.";
     return false;
   }
   return true;
@@ -235,12 +285,22 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     eval_cand.reference = candidates_[i].reference;
     eval_cand.states = all_optimized_states[i];
     eval_cand.controls = all_optimized_controls[i];
+    eval_cand.eudm_scenario = candidates_[i].eudm_scenario;
+    eval_cand.eudm_cost = candidates_[i].eudm_cost;
     eval_candidates.push_back(eval_cand);
     ADEBUG << "Eval candidate " << i << ", lane_id: " << eval_cand.lane_id
            << ", label: " << eval_cand.label;
   }
 
   double target_speed = reference_line_info->cruise_speed();
+  const auto* lead = LeadVehicle::Instance();
+  if (frame->GetPlatoonLeaderReferenceLineInfo() != nullptr && lead != nullptr &&
+      lead->is_valided() && std::isfinite(lead->speed()) &&
+      lead->speed() >= 0.0) {
+    target_speed = std::min(target_speed, lead->speed());
+  }
+  ADEBUG << "[MultiCandiOpt] target_speed=" << target_speed
+         << " cruise=" << reference_line_info->cruise_speed();
   int best_idx =
       evaluator_.Evaluate(frame, reference_line_info, obstacles,
                           last_best_lane_id_, target_speed, &eval_candidates);
@@ -253,6 +313,7 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = reference_line_info->path_id();
+    evaluator_.SetLastLateralProfile("", {});
     ADEBUG << "Generated emergency stop trajectory, set last_best_lane_id_: "
            << last_best_lane_id_;
   } else {
@@ -264,8 +325,65 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = candidates_[target_index].lane_id;
+    if (candidates_[target_index].ref_line_info != nullptr) {
+      evaluator_.SetLastLateralProfile(
+          last_best_lane_id_,
+          TrajectoryEvaluator::LateralProfile(
+              candidates_[target_index].ref_line_info->reference_line(),
+              all_optimized_states[target_index]));
+    }
+    // 留作 EUDM 断供时的兜底素材。
+    last_states_ = all_optimized_states[target_index];
+    last_controls_ = all_optimized_controls[target_index];
+    consecutive_fallback_count_ = 0;
     ADEBUG << "last_best_lane_id_: " << last_best_lane_id_;
   }
+  return true;
+}
+
+bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  // 连续断供说明不是偶发抖动，外推越久越不可信，转紧急停车。
+  constexpr int kMaxConsecutiveFallback = 5;
+  const int shift = 1;  // 规划周期与 time_step 同为 0.1s，平移一个点
+
+  ++consecutive_fallback_count_;
+  if (consecutive_fallback_count_ > kMaxConsecutiveFallback ||
+      static_cast<int>(last_states_.size()) <= shift + 1) {
+    AERROR << "[MultiCandiOpt] no usable EUDM trajectory for "
+           << consecutive_fallback_count_
+           << " consecutive frames, emergency stop.";
+    last_states_.clear();
+    last_controls_.clear();
+    return GenerateEmergencyStopTrajectory(reference_line_info);
+  }
+
+  // 丢掉已经走过的头部，尾部按最后一个控制量匀速外推补齐，保持尺寸契约。
+  std::vector<State> states(last_states_.begin() + shift, last_states_.end());
+  std::vector<Control> controls(last_controls_.begin() + shift,
+                                last_controls_.end());
+  ADEBUG << "[MultiCandiOpt] fallback to last trajectory, consecutive="
+         << consecutive_fallback_count_ << ", states.size=" << states.size()
+         << ", controls.size=" << controls.size();
+  BicycleModel dynamics;
+  dynamics.Init(task_config_.time_step(),
+                truck_config_.tractor_config().wheel_base());
+  while (static_cast<int>(controls.size()) < task_config_.horizon()) {
+    controls.push_back(controls.back());
+  }
+  while (static_cast<int>(states.size()) < task_config_.horizon() + 1) {
+    states.push_back(
+        dynamics.Step(states.back(), controls[states.size() - 1]));
+  }
+
+  AWARN << "[MultiCandiOpt] reuse last trajectory, consecutive="
+        << consecutive_fallback_count_;
+  evaluator_.SetLastLateralProfile("", {});
+  if (!GetOptimizedTrajectory(states, controls, reference_line_info)) {
+    return GenerateEmergencyStopTrajectory(reference_line_info);
+  }
+  last_states_ = std::move(states);
+  last_controls_ = std::move(controls);
   return true;
 }
 
@@ -281,377 +399,9 @@ void MultiCandiTrajOptimizer::Prepare(
   reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl_);
 }
 
-bool MultiCandiTrajOptimizer::SimulateTrajectory(
-    std::shared_ptr<ReferenceLineInfo> const ref_line_info,
-    bool use_free_road,
-    std::vector<State>* ref_traj,
-    std::vector<Control>* ref_controls,
-    IntelligentDriverModel& idm,
-    PurePursuitController& pp,
-    BicycleModel& dynamics,
-    const ObstacleSLCache& obs_sl_cache) {
-  ref_traj->clear();
-  ref_controls->clear();
-  ref_traj->push_back(init_state_);
-
-  std::vector<pnc::PathPoint> target_path =
-      ref_line_info->reference_line().reference_points();
-  double init_steer = std::atan(planning_start_point_.path_point().kappa() *
-                                truck_config_.tractor_config().wheel_base());
-
-  for (int i = 0; i < task_config_.horizon(); ++i) {
-    double desired_acc = 0.0;
-    if (use_free_road) {
-      desired_acc =
-          idm.ComputeFreeRoadAcceleration(ref_traj->back()(3));
-    } else {
-      ObstacleInfo nearest_obstacle;
-      // time_index: i+1 because step 0 is init, step 1 is after first time_step
-      if (!GetNearestFrontObstacles(ref_line_info, i + 1, ref_traj->back(),
-                                    obs_sl_cache, &nearest_obstacle)) {
-        return false;
-      }
-      double ff_acc = nearest_obstacle.a < 0.0 ? nearest_obstacle.a : 0.0;
-      desired_acc =
-          idm.ComputeAcceleration(ref_traj->back()(3), nearest_obstacle.v,
-                                  nearest_obstacle.s, ff_acc);
-    }
-
-    double last_acc = i == 0 ? planning_start_point_.a()
-                             : ref_controls->back()(0);
-    LimitLongitudinalControl(task_config_.time_step(), last_acc, &desired_acc);
-
-    double steer_angle = 0.0;
-    pp.ComputeControlCommand(target_path, ref_traj->back(),
-                             &steer_angle);
-    double last_steer_angle =
-        i == 0 ? init_steer : ref_controls->back()(1);
-    LimitLateralControl(task_config_.time_step(), ref_traj->back()(3),
-                        last_steer_angle, &steer_angle);
-
-    Control control_vec;
-    control_vec << desired_acc, steer_angle;
-    ref_controls->push_back(control_vec);
-    State next_state = dynamics.Step(ref_traj->back(), control_vec);
-    ref_traj->push_back(next_state);
-  }
-
-  // Project trajectory points back onto the reference line
-  for (size_t i = 0; i < ref_traj->size(); ++i) {
-    pnc::PathPoint ref_point =
-        ref_line_info->reference_line().GetReferencePoint(
-            (*ref_traj)[i](0), (*ref_traj)[i](1));
-    State state;
-    state << ref_point.x(), ref_point.y(), ref_point.theta(),
-        (*ref_traj)[i](3);
-    (*ref_traj)[i] = state;
-  }
-
-  return true;
-}
-
-bool MultiCandiTrajOptimizer::InitReferenceLineMap(
-    std::shared_ptr<ReferenceLineInfo> const target_reference_line_info,
-    Frame* const frame) {
-  reference_line_map_.clear();
-
-  reference_line_map_[target_reference_line_info->path_id()] =
-      target_reference_line_info;
-
-  constexpr double front_length_thres = 20.0;
-  constexpr double back_length_thres = 3.0;
-  constexpr double lateral_offset_thres = 8.0;
-  
-  pnc::Vec2d truck_xy{init_state_(0), init_state_(1)};
-  auto reference_line_infos = frame->GetPrioritizedReferenceLineInfos();
-  for (const auto& ref_info : reference_line_infos) {
-    if (ref_info == nullptr) {
-      continue;
-    }
-    pnc::SLPoint sl_point;
-    if (!ref_info->reference_line().XYToSL(truck_xy, &sl_point)) {
-      continue;
-    }
-    double front_length =
-        ref_info->reference_line().reference_points().back().s() - sl_point.s();
-    double back_length =
-        sl_point.s() -
-        ref_info->reference_line().reference_points().front().s();
-    if (front_length < front_length_thres || back_length < back_length_thres) {
-      continue;
-    }
-    if (std::abs(sl_point.l()) > lateral_offset_thres) {
-      continue;
-    }
-    reference_line_map_[ref_info->path_id()] = ref_info;
-  }
-
-  return !reference_line_map_.empty();
-}
-
-void MultiCandiTrajOptimizer::ComputeCurvatureSpeedLimit(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    double* const speed_limit) const {
-  constexpr double kMinimalKappa = 1e-4;
-  const auto& ref_points =
-      reference_line_info->reference_line().reference_points();
-  if (ref_points.empty()) {
-    return;
-  }
-  pnc::Vec2d truck_xy{init_state_(0), init_state_(1)};
-  pnc::SLPoint truck_sl;
-  reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl);
-  const double lookahead_dist =
-      task_config_.horizon() * task_config_.time_step() * (*speed_limit);
-  double max_kappa = 0.0;
-  for (const auto& pt : ref_points) {
-    const double ds = pt.s() - truck_sl.s();
-    if (ds < 0.0 || ds > lookahead_dist) {
-      continue;
-    }
-    max_kappa = std::max(max_kappa, std::fabs(pt.kappa()));
-  }
-  if (max_kappa <= kMinimalKappa) {
-    return;
-  }
-  const double v_curve =
-      std::sqrt(FLAGS_max_centripetal_acceleration / max_kappa);
-  // ADEBUG << "Curvature speed limit: max_kappa=" << max_kappa
-  //        << ", v_curve=" << v_curve;
-  *speed_limit = std::min(*speed_limit, v_curve);
-}
-
-MultiCandiTrajOptimizer::LocalControllers
-MultiCandiTrajOptimizer::CreateLocalControllers(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    double desired_velocity_override) const {
-  LocalControllers controllers;
-  double desired_velocity =
-    desired_velocity_override > 0.0
-      ? desired_velocity_override
-      : reference_line_info->cruise_speed();
-  desired_velocity = std::min(
-    desired_velocity, reference_line_info->reference_line().max_speed_limit());
-  ComputeCurvatureSpeedLimit(reference_line_info, &desired_velocity);
-
-  double acc_min = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
-  double acc_max = FLAGS_comfortable_longitudinal_acceleration_upper_bound;
-  double time_headway = FLAGS_longitudinal_follow_time_gap;
-  double safe_distance = FLAGS_longitudinal_safe_distance;
-
-  IDMParameters idm_params{
-      desired_velocity,
-      time_headway,
-      acc_max,
-      -acc_min,
-      safe_distance,
-      task_config_.idm_configs().acceleration_exponent(),
-      task_config_.idm_configs().lead_acc_feedforward_gain()};
-  controllers.idm.Init(idm_params);
-
-  controllers.pp.Init(
-      truck_config_.tractor_config().wheel_base(),
-      task_config_.pure_pursuit_configs().lookahead_dist_ratio(),
-      task_config_.pure_pursuit_configs().min_lookahead_dist());
-
-  controllers.dynamics.Init(task_config_.time_step(),
-                            truck_config_.tractor_config().wheel_base());
-
-  return controllers;
-}
-
-ObstacleSLCache MultiCandiTrajOptimizer::PrecomputeObstacleSLCache(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    double start_time, int horizon, double time_step,
-    const std::unordered_map<std::string, TrackedObstacleState>&
-        tracked_obstacles) {
-  ObstacleSLCache cache;
-  if (reference_line_info == nullptr) {
-    return cache;
-  }
-
-  const int total_steps = horizon + 1;  // index 0..horizon
-
-  // Compute ego initial s for pre-filtering
-  pnc::Vec2d ego_xy{init_state_(0), init_state_(1)};
-  pnc::SLPoint ego_sl;
-  reference_line_info->reference_line().XYToSL(ego_xy, &ego_sl);
-  const double ego_start_s = ego_sl.s();
-
-  for (const auto* obstacle :
-       reference_line_info->path_decision()->obstacles().Items()) {
-    if (obstacle == nullptr) {
-      continue;
-    }
-
-    ObstacleSLEntry entry;
-    entry.obs_info.obstacle_ptr = obstacle;
-    entry.is_static = obstacle->is_virtual() || obstacle->is_static();
-    entry.filtered = false;
-
-    if (entry.is_static) {
-      // Static/virtual: store a single SL boundary
-      entry.sl_boundaries.push_back(obstacle->sl_boundary());
-      // Static obstacles: s is the boundary start, speed and acceleration are zero
-      entry.obs_info.s = entry.sl_boundaries[0].start_s();
-      entry.obs_info.v = 0.0;
-      entry.obs_info.a = 0.0;
-      entry.velocities.push_back(0.0);
-
-      // pre-filter — check if always behind ego or always off-lane
-      const auto& sl = entry.sl_boundaries[0];
-      if (sl.end_s() < ego_start_s) {
-        entry.filtered = true;
-      } else if (!reference_line_info->reference_line().IsOnLane(
-                     sl, kOnLaneLatBuffer)) {
-        entry.filtered = true;
-      }
-    } else {
-      // Dynamic: pre-compute SL boundaries for each time step
-      entry.sl_boundaries.resize(total_steps);
-      entry.velocities.resize(total_steps);
-      bool always_behind = true;
-      bool always_off_lane = true;
-
-      // Check if this obstacle is being tracked with estimated acceleration
-      auto tracked_it = tracked_obstacles.find(obstacle->id());
-      const bool is_tracked = (tracked_it != tracked_obstacles.end());
-
-      if (is_tracked && obstacle->HasTrajectory()) {
-        // Use kinematic model with estimated acceleration
-        const auto& tracked = tracked_it->second;
-        const double v0 = tracked.current_speed;
-        const double a_est = tracked.estimated_acc;
-        const auto trajectory = obstacle->trajectory();
-        const auto& traj_points = trajectory.trajectory_point();
-        const double s_base =
-            traj_points.empty() ? 0.0
-                                : traj_points.Get(0).path_point().s();
-        // ADEBUG << "Precompute SL cache for tracked obstacle " << obstacle->id()
-        //        << ", v0=" << v0 << ", a_est=" << a_est
-        //        << ", s_base=" << s_base;
-
-        for (int i = 0; i < total_steps; ++i) {
-          double time = start_time + i * time_step;
-          double delta_s = v0 * time + 0.5 * a_est * time * time;
-          delta_s = std::max(0.0, delta_s);
-          double pred_s = s_base + delta_s;
-          pnc::Box2d bounding_box = obstacle->GetBoundingBoxAtS(pred_s);
-
-          if (!reference_line_info->reference_line().GetSLBoundary(
-                  bounding_box, &entry.sl_boundaries[i])) {
-            entry.sl_boundaries[i] = obstacle->sl_boundary();
-          }
-
-          if (entry.sl_boundaries[i].end_s() >= ego_start_s) {
-            always_behind = false;
-          }
-          if (reference_line_info->reference_line().IsOnLane(
-                  entry.sl_boundaries[i], kOnLaneLatBuffer)) {
-            always_off_lane = false;
-          }
-          // Pre-compute velocity at this time step: v(t) = v0 + a_est * t, clamped >= 0
-          entry.velocities[i] = std::max(0.0, v0 + a_est * time);
-        }
-        // Store tracked kinematic state for IDM feedforward
-        entry.obs_info.s = s_base;
-        entry.obs_info.v = v0;
-        entry.obs_info.a = a_est;
-      } else {
-        // Default: use prediction trajectory bounding box at time t
-        for (int i = 0; i < total_steps; ++i) {
-          double t = start_time + i * time_step;
-          pnc::Box2d bounding_box = obstacle->GetBoundingBoxAtTime(t);
-          if (!reference_line_info->reference_line().GetSLBoundary(
-                  bounding_box, &entry.sl_boundaries[i])) {
-            entry.sl_boundaries[i] = obstacle->sl_boundary();
-          }
-
-          if (entry.sl_boundaries[i].end_s() >= ego_start_s) {
-            always_behind = false;
-          }
-          if (reference_line_info->reference_line().IsOnLane(
-                  entry.sl_boundaries[i], kOnLaneLatBuffer)) {
-            always_off_lane = false;
-          }
-          // Untracked: treat velocity as constant (raw obstacle speed)
-          entry.velocities[i] = obstacle->speed();
-        }
-        // Untracked dynamic: use raw obstacle speed/acceleration
-        entry.obs_info.s = entry.sl_boundaries[0].start_s();
-        entry.obs_info.v = obstacle->speed();
-        entry.obs_info.a = obstacle->acceleration();
-      }
-      entry.filtered = always_behind || always_off_lane;
-    }
-
-    cache[obstacle->id()] = std::move(entry);
-  }
-
-  return cache;
-}
-
-bool MultiCandiTrajOptimizer::GetNearestFrontObstacles(
-    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    int time_index, State ego_state,
-    const ObstacleSLCache& obs_sl_cache,
-    ObstacleInfo* const nearest_obstacle) {
-  nearest_obstacle->obstacle_ptr = nullptr;
-  nearest_obstacle->s = std::numeric_limits<double>::max();
-
-  if (reference_line_info == nullptr) {
-    return false;
-  }
-
-  pnc::Vec2d ego_xy{ego_state(0), ego_state(1)};
-  pnc::SLPoint ego_sl;
-  reference_line_info->reference_line().XYToSL(ego_xy, &ego_sl);
-  double truck_end_s = ego_sl.s() +
-                       truck_config_.tractor_config().rear_axle_to_center() +
-                       truck_config_.tractor_config().front_edge_to_center();
-
-  double min_distance = std::numeric_limits<double>::max();
-  const ObstacleSLEntry* nearest_entry = nullptr;
-
-  for (const auto& pair : obs_sl_cache) {
-    const auto& entry = pair.second;
-    if (entry.filtered || entry.obs_info.obstacle_ptr == nullptr) {
-      continue;
-    }
-
-    const SLBoundary& obst_sl_boundary =
-        entry.is_static ? entry.sl_boundaries[0]
-                        : entry.sl_boundaries[time_index];
-
-    double distance = obst_sl_boundary.start_s() - truck_end_s;
-    if (distance < 0) {
-      continue;
-    }
-    if (!reference_line_info->reference_line().IsOnLane(obst_sl_boundary,
-                                                       kOnLaneLatBuffer)) {
-      continue;
-    }
-    if (distance < min_distance) {
-      min_distance = distance;
-      nearest_entry = &entry;
-    }
-  }
-
-  if (nearest_entry != nullptr) {
-    nearest_obstacle->obstacle_ptr = nearest_entry->obs_info.obstacle_ptr;
-    nearest_obstacle->s = min_distance;
-    // Use pre-computed velocity for the queried time step
-    nearest_obstacle->v = nearest_entry->is_static
-                              ? nearest_entry->velocities[0]
-                              : nearest_entry->velocities[time_index];
-    nearest_obstacle->a = nearest_entry->obs_info.a;
-  }
-
-  return true;
-}
-
-void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt, double last_acc,
-                                                 double* const desired_acc) {
+void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt,
+                                                       double last_acc,
+                                                       double* const desired_acc) {
   const double max_acc = FLAGS_comfortable_longitudinal_acceleration_upper_bound;
   const double min_acc = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
@@ -664,8 +414,8 @@ void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt, double last_ac
 }
 
 void MultiCandiTrajOptimizer::LimitLateralControl(double dt, double velocity,
-                                            double last_steer_angle,
-                                            double* const steer_angle) {
+                                                  double last_steer_angle,
+                                                  double* const steer_angle) {
   const double max_lateral_acc = FLAGS_lateral_acceleration_bound;
   const double min_lateral_acc = -FLAGS_lateral_acceleration_bound;
   const double max_lateral_jerk = FLAGS_lateral_jerk_bound;
@@ -727,6 +477,9 @@ bool MultiCandiTrajOptimizer::GetOptimizedTrajectory(
       double kappa = planning_start_point_.path_point().kappa();
       path_point.set_kappa(kappa);
       path_point.set_s(0.0);
+      // 起点 dkappa 取自规划起点。不设的话 UpdatePlannedPath 会回头去查
+      // PATH_OPTIMIZER 填的 reference_points_，MCTO 不该依赖那个 task。
+      path_point.set_dkappa(planning_start_point_.path_point().dkappa());
     } else if (i == optimized_state.size() - 1) {
       double s = planned_path.back().s() +
                  std::hypot(optimized_state[i](0) - optimized_state[i - 1](0),
@@ -861,7 +614,13 @@ bool MultiCandiTrajOptimizer::GenerateEmergencyStopTrajectory(
   std::vector<pnc::PathPoint> target_path =
       reference_line_info->reference_line().reference_points();
 
-  LocalControllers controllers = CreateLocalControllers(reference_line_info);
+  // 紧急停车只需要横向跟线与运动学推演，不涉及 IDM。
+  PurePursuitController pp;
+  pp.Init(truck_config_.tractor_config().wheel_base(),
+          task_config_.pure_pursuit_configs().lookahead_dist_ratio(),
+          task_config_.pure_pursuit_configs().min_lookahead_dist());
+  BicycleModel dynamics;
+  dynamics.Init(dt, truck_config_.tractor_config().wheel_base());
 
   double init_steer = std::atan(planning_start_point_.path_point().kappa() *
                                 truck_config_.tractor_config().wheel_base());
@@ -886,8 +645,7 @@ bool MultiCandiTrajOptimizer::GenerateEmergencyStopTrajectory(
     
     // Use pure pursuit to follow reference line
     double steer_angle = 0.0;
-    controllers.pp.ComputeControlCommand(target_path, current_state,
-                                        &steer_angle);
+    pp.ComputeControlCommand(target_path, current_state, &steer_angle);
     LimitLateralControl(dt, current_v, last_steer, &steer_angle);
     
     // Create control vector
@@ -896,7 +654,7 @@ bool MultiCandiTrajOptimizer::GenerateEmergencyStopTrajectory(
     emergency_controls.push_back(control_vec);
     
     // Forward simulate dynamics
-    State next_state = controllers.dynamics.Step(current_state, control_vec);
+    State next_state = dynamics.Step(current_state, control_vec);
 
     // Ensure velocity is non-negative
     if (next_state(3) < 0.0) {
@@ -1077,293 +835,92 @@ bool MultiCandiTrajOptimizer::IsJaywalkingPedestrian(
   return false;
 }
 
-void MultiCandiTrajOptimizer::GenerateLaneCandidates(
-    const LaneTaskInfo& task_info,
-    std::vector<CandidateTrajectory>* candidates) {
-  LocalControllers controllers = CreateLocalControllers(
-      task_info.ref_line_info, task_info.idm_desired_speed_override);
-
-  ObstacleSLCache obs_sl_cache = PrecomputeObstacleSLCache(
-      task_info.ref_line_info, planning_start_point_.relative_time(),
-      task_config_.horizon(), task_config_.time_step(),
-      tracked_obstacles_);
-
-  if (task_info.is_target_lane) {
-    constexpr double kObstacleDistThreshold = 300.0;
-    ObstacleInfo init_obstacle;
-    bool has_front_obstacle = false;
-    if (GetNearestFrontObstacles(task_info.ref_line_info, 0,
-                                 init_state_, obs_sl_cache,
-                                 &init_obstacle)) {
-      has_front_obstacle = (init_obstacle.obstacle_ptr != nullptr &&
-                            init_obstacle.s < kObstacleDistThreshold);
-    }
-    ADEBUG << "Target lane: " << task_info.lane_id
-           << ", has_front_obstacle: " << has_front_obstacle
-           << ", obstacle_id: "
-           << (init_obstacle.obstacle_ptr != nullptr
-                   ? init_obstacle.obstacle_ptr->id()
-                   : "none")
-           << ", obstacle_s: " << init_obstacle.s;
-
-    std::vector<State> ref_traj;
-    std::vector<Control> ref_controls;
-    if (SimulateTrajectory(task_info.ref_line_info, false, &ref_traj,
-                           &ref_controls, controllers.idm,
-                           controllers.pp, controllers.dynamics,
-                           obs_sl_cache)) {
-      const std::string label = has_front_obstacle ? "follow" : "cruise";
-      candidates->emplace_back(task_info.lane_id, std::move(ref_controls),
-                               std::move(ref_traj), label);
-      ADEBUG << "Generated " << label << " candidate for target lane: "
-             << task_info.lane_id;
-    }
-  } else {
-    std::vector<State> ref_traj;
-    std::vector<Control> ref_controls;
-    if (SimulateTrajectory(task_info.ref_line_info, false, &ref_traj,
-                           &ref_controls, controllers.idm,
-                           controllers.pp, controllers.dynamics,
-                           obs_sl_cache)) {
-      candidates->emplace_back(task_info.lane_id, std::move(ref_controls),
-                               std::move(ref_traj), "cruise");
-    }
-  }
-}
-
-bool MultiCandiTrajOptimizer::GenerateCandidatesByPathSpeedData(
-    const LaneTaskInfo& task_info,
-    std::vector<CandidateTrajectory>* candidates) {
-  auto ref_line_info = task_info.ref_line_info;
-  if (ref_line_info == nullptr) {
-    return false;
-  }
-
-  // ref_traj source: true -> B (Pure Pursuit reference-line tracking),
-  //                   false -> A (path_data+speed_data combined traj points).
-  constexpr bool kUseRefLineTrackingAsRefTraj = false;
-  ADEBUG << "GenerateCandidatesByPathSpeedData ref_traj source: "
-         << (kUseRefLineTrackingAsRefTraj
-                 ? "B (Pure Pursuit reference-line tracking)"
-                 : "A (path_data+speed_data combined traj points)")
-         << ", lane: " << task_info.lane_id;
-
-  // Aggregate path and speed profile into a single trajectory.
-  DiscretizedTrajectory trajectory;
-  if (!ref_line_info->CombinePathAndSpeedProfile(&trajectory)) {
-    AERROR << "Fail to aggregate planning trajectory.";
-    return false;
-  }
-
-  std::vector<State> ref_traj;
-  std::vector<Control> ref_controls;
-
-  double relative_time = ref_line_info->planning_start_point().relative_time();
-  ADEBUG << "planning_start_point, relative time: " << relative_time
-         << ", x: " << planning_start_point_.path_point().x()
-         << ", y: " << planning_start_point_.path_point().y()
-         << ", theta: " << planning_start_point_.path_point().theta()
-         << ", kappa: " << planning_start_point_.path_point().kappa()
-         << ", s: " << planning_start_point_.path_point().s()
-         << ", v: " << planning_start_point_.v()
-         << ", a: " << planning_start_point_.a()
-         << ", da: " << planning_start_point_.da();
-  int horizon = task_config_.horizon();
-  int step = 0;
-  ADEBUG << "trajectory total time: " << trajectory.back().relative_time()
-         << ", total s: " << trajectory.back().path_point().s();
-  for (double time = relative_time;
-       time < trajectory.back().relative_time() + 1e-3;
-       time += task_config_.time_step()) {
-    pnc::TrajectoryPoint traj_point = trajectory.Evaluate(time);
-    State state;
-    Control control;
-    state << traj_point.path_point().x(), traj_point.path_point().y(),
-        traj_point.path_point().theta(), traj_point.v();
-    
-    double steer_angle = std::atan(traj_point.path_point().kappa() *
-                                   truck_config_.tractor_config().wheel_base());
-    control << traj_point.a(), steer_angle;
-    if (step < horizon) {
-      ref_traj.push_back(state);
-      ref_controls.push_back(control);
-    } else if (step == horizon) {
-      // horizon+1-th state (no matching control), to get horizon+1 states.
-      ref_traj.push_back(state);
-    } else {
-      break;
-    }
-    step++;
-  }
-
-  if (ref_traj.empty() || ref_controls.empty()) {
-    AERROR << "Empty path-speed reference trajectory.";
-    return false;
-  }
-
-  // The combined path+speed trajectory can be shorter than the horizon (the
-  // upstream path is consumed in < horizon*time_step seconds at high speed).
-  // Pad the controls out to the full horizon with constant-velocity (a=0)
-  // controls so the candidate holds the last speed instead of being discarded
-  // and falling back to the cruise-capped IDM simulation.
-  if (static_cast<int>(ref_controls.size()) < horizon) {
-    ADEBUG << "path-speed reference shorter than horizon (controls="
-           << ref_controls.size() << ", horizon=" << horizon
-           << "), padding tail with constant-velocity controls.";
-    while (static_cast<int>(ref_controls.size()) < horizon) {
-      ref_controls.emplace_back(Control::Zero());
-    }
-  }
-
-  // B: rebuild ref_traj via Pure Pursuit forward simulation, starting at the
-  // path_data initial point and converging onto the reference line. ref_controls
-  // is left untouched as the iLQR warm-start.
-  if (kUseRefLineTrackingAsRefTraj) {
-    LocalControllers controllers = CreateLocalControllers(ref_line_info, -1.0);
-    // Shorter-than-default lookahead pulls the reference onto the ref line more
-    // aggressively per step.
-    constexpr double kLookaheadScale = 0.8;
-    controllers.pp.Init(
-        truck_config_.tractor_config().wheel_base(),
-        task_config_.pure_pursuit_configs().lookahead_dist_ratio() *
-            kLookaheadScale,
-        task_config_.pure_pursuit_configs().min_lookahead_dist() *
-            kLookaheadScale);
-
-    const std::vector<pnc::PathPoint> target_path =
-        ref_line_info->reference_line().reference_points();
-
-    // Once the ego passes the end of the (short) reference line, Pure Pursuit
-    // has no point ahead and would curl the trajectory back, fabricating a sharp
-    // turn. Detect that crossing geometrically and beyond it freeze the heading
-    // (steer = 0) to extrapolate straight along the end heading.
-    const pnc::PathPoint& ref_end = target_path.back();
-    const double end_dir_x = std::cos(ref_end.theta());
-    const double end_dir_y = std::sin(ref_end.theta());
-
-    std::vector<State> projected_traj;
-    projected_traj.reserve(ref_traj.size());
-    State current = ref_traj[0];
-    projected_traj.push_back(current);
-
-    for (size_t k = 0; k < ref_controls.size(); ++k) {
-      // Signed distance of the ego beyond the reference line end (>= 0: passed).
-      const double s_past_end = (current(0) - ref_end.x()) * end_dir_x +
-                                (current(1) - ref_end.y()) * end_dir_y;
-
-      double steer_angle = 0.0;
-      if (s_past_end < 0.0) {
-        controllers.pp.ComputeControlCommand(target_path, current,
-                                             &steer_angle);
-      }  // else: past the end, freeze heading (steer = 0).
-
-      Control u;
-      u << ref_controls[k](0), steer_angle;
-      State next = controllers.dynamics.Step(current, u);
-      if (next(3) < 0.0) {
-        next(3) = 0.0;
-      }
-      projected_traj.push_back(next);
-      current = next;
-    }
-    ref_traj.swap(projected_traj);
-  } else {
-    // A: keep the sampled path-speed traj points as ref_traj, extrapolating any
-    // missing tail from the last state with the padded (a=0, steer=0) controls.
-    LocalControllers controllers = CreateLocalControllers(ref_line_info, -1.0);
-    while (static_cast<int>(ref_traj.size()) < horizon + 1) {
-      const size_t k = ref_traj.size() - 1;
-      State next = controllers.dynamics.Step(ref_traj.back(), ref_controls[k]);
-      if (next(3) < 0.0) {
-        next(3) = 0.0;
-      }
-      ref_traj.push_back(next);
-    }
-  }
-
-  if (ref_traj.size() != ref_controls.size() + 1 ||
-      ref_traj.size() != horizon + 1) {
-    AERROR << "Reference trajectory size mismatch: states=" << ref_traj.size()
-           << ", controls=" << ref_controls.size();
-    return false;
-  }
-
-  const std::string label = "path_speed";
-  candidates->emplace_back(task_info.lane_id, std::move(ref_controls),
-                           std::move(ref_traj), label);
-  ADEBUG << "Generated " << label
-         << " candidate for target lane: " << task_info.lane_id
-         << " using path-speed data";
-  return true;
-}
-
-void MultiCandiTrajOptimizer::UpdateObstacleTracking() {
-  constexpr std::uint_fast8_t kAccFilterWindowSize = 10;
-  constexpr double kMinTrackingSpeed = 0.1;
-
-  const double current_time = pnc::Time::WallNowInSeconds();
-  const double dt = (prev_frame_timestamp_ > 0.0)
-                        ? (current_time - prev_frame_timestamp_)
-                        : 0.0;
-
-  // Collect all visible dynamic obstacle IDs across all reference lines
-  // Use visible_ids both for dedup within this frame and for cleanup afterwards
-  std::unordered_set<std::string> visible_ids;
-  for (const auto& ref_pair : reference_line_map_) {
-    const auto& ref_info = ref_pair.second;
-    if (ref_info == nullptr) {
+std::string MultiCandiTrajOptimizer::ActionSequenceSignature(
+    const ActionSequence& seq) {
+  std::string sig;
+  sig.reserve(seq.dcp_actions_size() * 6);
+  for (const auto& act : seq.dcp_actions()) {
+    // 时长为 0 的层不产生任何仿真步，带上它会把同一条轨迹判成两条。EUDM 的末层
+    // 常常是 0（during_time 被 ongoing_action 吃掉），是重复候选的主要来源。
+    if (act.during_time() <= pnc::kMathEpsilon) {
       continue;
     }
-    for (const auto* obstacle :
-         ref_info->path_decision()->obstacles().Items()) {
-      if (obstacle == nullptr || obstacle->is_static() ||
-          obstacle->is_virtual()) {
-        continue;
-      }
-      if (obstacle->speed() < kMinTrackingSpeed) {
-        continue;
-      }
-      // Each obstacle is shared across reference lines; only process once per frame
-      if (!visible_ids.insert(obstacle->id()).second) {
-        continue;
-      }
+    sig += std::to_string(static_cast<int>(act.lat_action()));
+    sig += ':';
+    sig += std::to_string(static_cast<int>(act.lon_action()));
+    sig += '|';
+  }
+  return sig;
+}
 
-      const double v_curr = obstacle->speed();
-      auto it = tracked_obstacles_.find(obstacle->id());
-      if (it != tracked_obstacles_.end()) {
-        // Update existing tracked obstacle
-        constexpr double kMinDt = 1e-3;
-        if (dt > kMinDt) {
-          const double raw_acc =
-              pnc::Clamp((v_curr - it->second.prev_speed) / dt,
-                         FLAGS_comfortable_longitudinal_acceleration_lower_bound,
-                         0.0);
-          it->second.estimated_acc =
-              it->second.acc_filter.Update(raw_acc);
-        }
-        it->second.prev_speed = v_curr;
-        it->second.current_speed = v_curr;
-      } else {
-        // New obstacle — initialize tracking
-        tracked_obstacles_.emplace(
-            obstacle->id(),
-            TrackedObstacleState(v_curr, obstacle->acceleration(),
-                                kAccFilterWindowSize));
+bool MultiCandiTrajOptimizer::ResampleEudmTrajectory(
+    const EudmTrajectory& ego_trajectory, std::vector<State>* const ref_traj,
+    std::vector<Control>* const ref_controls) const {
+  const int horizon = task_config_.horizon();
+  const double dt = task_config_.time_step();
+  if (horizon <= 0 || dt < pnc::kMathEpsilon || ego_trajectory.size() < 2) {
+    return false;
+  }
+
+  const double t0 = ego_trajectory.Get(0).relative_time();
+  const double covered =
+      ego_trajectory.Get(ego_trajectory.size() - 1).relative_time() - t0;
+  const double required = horizon * dt;
+  // EUDM 与 MCTO 的时域应当配平；覆盖不足过多时放弃，避免用大段直线外推喂 iLQR。
+  constexpr double kMinCoverageRatio = 0.8;
+  if (covered < required * kMinCoverageRatio) {
+    AWARN << "[MultiCandiOpt] EUDM trajectory too short: covered=" << covered
+          << "s, required=" << required << "s";
+    return false;
+  }
+
+  ref_traj->clear();
+  ref_controls->clear();
+  ref_traj->reserve(horizon + 1);
+  ref_controls->reserve(horizon);
+
+  for (int k = 0; k <= horizon; ++k) {
+    State state;
+    if (!InterpolateEudmState(ego_trajectory, t0 + k * dt, &state)) {
+      break;
+    }
+    ref_traj->push_back(state);
+    if (k == 0) {
+      ADEBUG << "[MultiCandiOpt] EUDM trajectory start: t=" << t0
+             << ", x=" << state(0) << ", y=" << state(1)
+             << ", theta=" << state(2) << ", v=" << state(3); 
+    }
+    if (k > 0) {
+      // ref_controls[k-1] 作用于 [t_{k-1}, t_k]，取该区间中点处的控制。
+      Control control;
+      SampleEudmControl(ego_trajectory, t0 + (k - 0.5) * dt, &control);
+      ref_controls->push_back(control);
+      if (k % 5 == 0 || k == horizon) {
+        ADEBUG << "[MultiCandiOpt] EUDM traj: t=" << t0 + (k - 0.5) * dt
+               << ", a=" << control(0) << ", delta=" << control(1)
+               << ", x=" << state(0) << ", y=" << state(1)
+               << ", theta=" << state(2) << ", v=" << state(3);
       }
     }
   }
 
-  // Remove obstacles that are no longer visible
-  for (auto it = tracked_obstacles_.begin();
-       it != tracked_obstacles_.end();) {
-    if (visible_ids.count(it->first) == 0) {
-      it = tracked_obstacles_.erase(it);
-    } else {
-      ++it;
-    }
+  if (ref_traj->empty()) {
+    return false;
   }
 
-  prev_frame_timestamp_ = current_time;
+  // 末端补齐：按匀速直线外推，保证尺寸契约 states == controls + 1 == horizon + 1。
+  BicycleModel dynamics;
+  dynamics.Init(dt, truck_config_.tractor_config().wheel_base());
+  while (static_cast<int>(ref_controls->size()) < horizon) {
+    ref_controls->push_back(Control::Zero());
+  }
+  while (static_cast<int>(ref_traj->size()) < horizon + 1) {
+    const size_t k = ref_traj->size() - 1;
+    ref_traj->push_back(dynamics.Step(ref_traj->back(), (*ref_controls)[k]));
+  }
+
+  return static_cast<int>(ref_traj->size()) == horizon + 1 &&
+         static_cast<int>(ref_controls->size()) == horizon;
 }
 
 }  // namespace planning

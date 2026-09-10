@@ -1,0 +1,325 @@
+# 设计文档 · SafetyGuardian Risk
+
+| 项 | 内容 |
+|---|---|
+| 模块 | `safety_guardian` |
+| 范围 | Risk 识别与语义：流水线、三条出口、`RiskEvidence` / `RiskLedger`、各检测器产出、动作约束 |
+| 入口 | `RiskAssessmentTask` |
+| 上游 | [设计文档-SafetyGuardian-Context.md](./设计文档-SafetyGuardian-Context.md) |
+| 配置 | `modules/configs/safety_guardian/safety_guardian.conf` |
+| 代码 | `modules/safety_guardian/tasks/risk/`、`common/risk/` |
+| 事实基线 | 以当前分支代码为准 |
+| 不在本文 | SearchSpace / 轨迹搜索的完整算法（只写 Risk 必须兑现的下游合同；Active 见 [设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md)） |
+
+分类预警的 HMI 几何门槛、连续帧闩锁细节见
+[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)。
+该文中「分类预警不写账本」已过时，以本文为准。
+
+---
+
+## 1. 结论先行
+
+Risk **只识别、记账、告警**，不选轨迹、不发控制。
+
+每帧所有检测器把结论写入最多三条出口；Action 只读账本，不读 `alarms.active`，也不读 `ModelIssue`。
+
+| 出口 | 类型 | 谁读 | 谁写 |
+|---|---|---|---|
+| `RiskLedger` / `RiskEvidence` | 动作合同 | `SearchSpaceTask` → 搜轨迹 | 预测碰撞、OCC、编队、11 路分类 |
+| `alarms.*` | HMI | 对外告警（帧末 hold） | 11 路分类 + 道路偏离 + 侧翻 |
+| `ModelIssue` | 诊断 / debug | 日志与可视化 | 规划监控、轨迹合法性、动力学监控 |
+
+Severity 三档对 Action 的含义：
+
+| Severity | 含义 | 会不会开动作盒 |
+|---|---|---|
+| WARNING | 记下，可带约束 | 否 |
+| IMMINENT | 该动手了 | 是（后向快速接近除外） |
+| CRITICAL | 同一条链上更紧，排序优先 | 是 |
+
+约束三位（`allow_brake` / `forbid_left` / `forbid_right`）与「开不开盒」独立：WARNING 当不成 primary，但仍可关轴。
+
+---
+
+## 2. 在整机中的位置
+
+```text
+Builders（世界模型 / 自车 / 规划）
+    → RiskAssessmentTask
+        → PlanningRiskTask
+        → DynamicsMonitorTask
+        → CollisionRiskTask
+            → PredictionObstacleCollisionTask
+            → OccCollisionTask
+            → ClassifiedRiskTask（11 路）
+        → PlatoonSafetyTask
+        → 帧末 alarm_hold_
+    → ResponseActionTask（SearchSpace → TrajectorySearch → Tracking）
+```
+
+`InputHealthTask` 在 `tasks/risk/health/` 里，**没有挂进** `RiskAssessmentTask`，当前空实现。
+
+管线短路：某个 Task 返回 `false` 时，后续不再跑。
+
+---
+
+## 3. RiskEvidence 与 RiskLedger
+
+**`RiskEvidence` = 一条风险事实。**  
+**`RiskLedger` = 本帧装这些事实的账本。**
+
+检测 Task 只 `AddEvidence`；Action 只读 Ledger。
+
+### 3.1 Evidence 字段
+
+身份与分类：
+
+| 字段 | 含义 |
+|---|---|
+| `evidence_key` | `risk/{source}/{hazard}/{target}/{direction}`，稳定语义键 |
+| `evidence_id` | `f{frame}/{key}/{occurrence}`，帧内唯一；同 key 可多条 |
+| `source` | `COLLISION` / `OCC_COLLISION` / `PLATOON` / `CLASSIFIED` … |
+| `hazard_class` | 11 路分类用；预测/OCC/编队为 `NONE` |
+| `severity` | `NONE` / `WARNING` / `IMMINENT` / `CRITICAL` |
+| `direction` | `FRONT` / `REAR` / `LEFT` / `RIGHT` / `NONE` |
+| `target_id` | 障碍物 id、OCC 多边形索引、编队前车 id |
+
+几何 / 时序（各 source 填自己有的子集，缺省多为 `1e9`）：
+
+`ttc_sec`、`center_distance_m`、`contour_distance_m`、`buffered_contour_distance_m`、`stop_corridor_distance_m`、`longitudinal_distance_m`、`lateral_distance_m`、`time_to_overlap_sec`、`time_to_min_distance_sec`、`stop_margin_m`、`confidence`、`reason`。
+
+动作约束（默认「不限制」）：
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `allow_brake` | `true` | `false` = 禁止刹车 |
+| `forbid_left` | `false` | `true` = 禁止向左逃 |
+| `forbid_right` | `false` | `true` = 禁止向右逃 |
+
+预测碰撞、OCC、编队走默认三位，**不改票**。会改票的只有分类预警。
+
+### 3.2 Ledger 行为
+
+- 挂在 `SafetyCoDriverModel::risk_ledger`，每帧 `ResetForFrame` 后重建。
+- `AddEvidence` 拷贝、补 id、追加。**不按 key 去重合并**。
+- `HighestSeverityEvidence` 按 `BetterRiskEvidence` 排序：severity → source 优先级 → 距离/TTC 越小越急 → confidence。
+- source 优先级：`COLLISION` / `OCC_COLLISION` = 90，`CLASSIFIED` = 85，`PLATOON` = 75。
+
+SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门（见第 8 节）。
+
+---
+
+## 4. Severity 分档（各路尺子）
+
+三档语义全库共用；落到哪一档由各检测器自己的尺子决定。
+
+### 4.1 预测障碍碰撞 `COLLISION`
+
+只写 **预测时域内的车身多边形重叠**。缓冲带 / 近失不写账本。
+
+按重叠时刻 `t` 对配置 TTC（默认 `critical=1.0 s`，`imminent=2.0 s`）：
+
+| 条件 | Severity |
+|---|---|
+| `t ≤ 1.0 s` 或当前已重叠 | CRITICAL |
+| `t ≤ 2.0 s` | IMMINENT |
+| 更晚（仍在 `future_trajectory_horizon_sec`，默认 2.5 s） | WARNING |
+
+配置键：`collision.critical_ttc_sec` / `imminent_ttc_sec` / `warning_ttc_sec`。
+
+### 4.2 OCC `OCC_COLLISION`
+
+| 条件 | Severity |
+|---|---|
+| 车身重叠 | CRITICAL |
+| 缓冲重叠或停车廊道重叠 | IMMINENT |
+| 近路径 WARNING | **暂时关闭**，不写账本 |
+
+### 4.3 编队 `PLATOON`
+
+规划指定前车的间隙 / THW / TTC / 前车急刹，取最差一档。默认：
+
+| 档 | THW | TTC | 间隙 |
+|---|---|---|---|
+| WARNING | 0.8 s | 4.0 s | 12 m |
+| IMMINENT | 0.5 s | 2.0 s | 8 m |
+| CRITICAL | 0.3 s | 1.0 s | 4 m |
+
+前车减速度 ≤ `-2.0` / `-4.0` m/s² 且已进入 WARNING 距离或 THW，可把档位抬到 IMMINENT / CRITICAL。
+
+### 4.4 分类 `CLASSIFIED`（账本，不是 HMI）
+
+HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
+
+| 类型 | 账本 severity |
+|---|---|
+| 后向快速接近 | **永远 WARNING**（不当 primary） |
+| 侧向挤压 / 汇入 / 侧向 VRU | 至少 **IMMINENT**；TTC ≤ 0.8 s 升 CRITICAL |
+| 其余 7 路 | TTC ≤ 0.8 s → CRITICAL；≤ 1.5 s 或车身重叠 → IMMINENT；否则 WARNING |
+
+---
+
+## 5. 各功能产出清单
+
+### 5.1 预测障碍碰撞 `PredictionObstacleCollisionTask`
+
+- 账本：`source=COLLISION`，severity 按 4.1。
+- 带 `target_id`、接触方向、TTC、轮廓/缓冲/纵向距离。
+- 约束位默认。
+- 写 `CollisionEventDebug`。
+- **不写 HMI**。
+
+### 5.2 OCC `OccCollisionTask`
+
+- 账本：`source=OCC_COLLISION`，severity 按 4.2。
+- 带 OCC 目标 id、轮廓/停车廊道距离、方向。
+- 约束位默认。
+- 写 OCC / 碰撞 debug。
+- **不写 HMI**。
+
+### 5.3 编队 `PlatoonSafetyTask`
+
+- 账本：`source=PLATOON`，方向固定 FRONT，severity 按 4.3。
+- 目标是规划 `follow_vehicle_id` 对应的 V2V 前车。
+- 约束位默认。
+- **不写 HMI**。
+- 启用条件：规划有效且指定了前车、处于编队/车辆跟车上下文、匹配到前车且在前方。不满足则静默，不写「丢前车」证据。
+
+### 5.4 11 路分类 `ClassifiedRiskTask`
+
+每路都是：**HMI 闩锁** + **账本一条 `CLASSIFIED`**（闩上才写）。
+
+| 功能 | HMI | `hazard_class` | 账本约束 |
+|---|---|---|---|
+| 前车碰撞 | `front_veh_collision_warn` + `front_warn` | FRONT_VEHICLE | 默认可刹 |
+| 前方 VRU | `front_vru_collision_warn` | FRONT_VRU | 默认可刹 |
+| 前盲区 | `front_blind_zone_warn` | FRONT_BLIND_ZONE | 默认可刹 |
+| 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁被挤一侧；**可刹（让不开再刹）** |
+| 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 同上 |
+| 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | 同上 |
+| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` | REAR_FAST_APPROACH | **禁刹、禁左右**，永远 WARNING |
+| 多 VRU | `multiple_vru_warn` | MULTIPLE_VRU | 默认可刹 |
+| VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认可刹 |
+| 潜在加塞 | `potential_cut_in_warn` + `front_warn` | POTENTIAL_CUT_IN | 可禁加塞一侧 |
+| 逆行 | `wrong_way_veh_warn` | WRONG_WAY | 默认可刹 |
+
+### 5.5 规划诊断 `PlanningRiskTask`（不进 Ledger）
+
+| 子功能 | 写到哪 |
+|---|---|
+| 轨迹合法性 | `PrimaryDriverModel.issues` + `trajectory_summary` |
+| 画龙 | issues `PLANNER_SWAY` |
+| 压线 | issues `PLANNER_CROSSLANE` |
+| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯） |
+
+### 5.6 动力学诊断 `DynamicsMonitorTask`（不进 Ledger）
+
+| 子功能 | 写到哪 |
+|---|---|
+| 湿滑 | `EgoModel.issues` `SLIPPERY_ROAD` |
+| 侧翻 | issues `VEHICLE_ROLLOVER` + **`ego_rollover_warn`** |
+| 漂移 | issues `VEHICLE_DRIFTING` |
+| 制动能力不足 | issues `INSUFFICIENT_BRAKING_CAPACITY` |
+
+帧末 `alarm_hold_` 对 **全部** `alarms.*` 做最短保持（默认 2 s），与各检测器内部连续帧闩锁是两层。
+
+---
+
+## 6. 双门槛（HMI vs 账本）
+
+分类预警故意拆开：
+
+1. **HMI**：检测器几何/运动门槛 + 连续 N 帧 → `alarms.*.active`。可以相对松，给人看。
+2. **账本**：同一闩锁触发时写一条 Evidence；severity 按 4.4，约束按 5.4。给 Action 用。
+
+因此会出现：HMI 已经亮着，账本仍是 WARNING → 不开盒，但后向/侧向约束已经生效。
+
+预测 / OCC / 编队没有 HMI，只有账本。
+
+---
+
+## 7. 动作约束：全账本投票
+
+约束合并发生在 Action（`SearchSpaceTask`），规则由 Risk 的三位决定，写在这里以免两头各说一套。
+
+- 刹车 = **AND**：一条 `allow_brake=false` 就关刹。
+- 禁左 / 禁右 = **OR**：一条 `true` 就禁那一侧。
+- **不看 severity**：WARNING 后向、WARNING 远处挤压同样投票。
+- **没有 primary 豁免**：前方 CRITICAL 不能否决后向禁刹。
+- 默认票（可刹、不禁左右）在合并时跳过，避免空转。
+
+当前会改票的只有：
+
+| 票 | 谁 |
+|---|---|
+| 禁刹 + 禁左右 | 后向快速接近 |
+| 禁被挤/汇入/VRU 一侧，可刹 | 挤压、汇入、侧向 VRU |
+| 可禁加塞一侧 | 潜在加塞 |
+
+COLLISION / OCC 的接触方向 **不写入** 这三位。几何「撞在哪侧」和「别往哪逃」目前是断的，禁侧几乎只靠分类。
+
+---
+
+## 8. 下游合同（Action 读 Risk 的方式）
+
+SearchSpace 对 Ledger 做两件事，互不替代：
+
+### 8.1 选 primary（开盒挂名）
+
+必须同时：
+
+- `source ∈ {COLLISION, OCC_COLLISION, PLATOON, CLASSIFIED}`
+- `severity ≥ IMMINENT`
+- 不是 `REAR_FAST_APPROACH`
+
+多条合格时用 `BetterRiskEvidence`。盒上的 `primary_evidence_id` / `source` / `target_id` / `severity` 抄这一条。
+
+WARNING 以及后向接近 **不当 primary**。没有合格证据则 `valid=false`，不开盒。
+
+### 8.2 合约束（关轴）
+
+有 primary 之后，把账本里所有 **非默认票** 做 AND/OR，再和场景（权限、虚线、freespace）合成 `allow_brake` / `allow_left` / `allow_right`。
+
+### 8.3 搜轨迹时 Risk 还影响顺序
+
+账本里只要出现挤压 / 汇入 / 侧向 VRU，且左右至少一轴开着：
+
+1. 先搜横向（禁侧不会被搜）；
+2. 让不开 → 最小够用刹车；
+3. 再不够 → 最大减速度紧急刹。
+
+没有这三类时，仍是「刹得住就先刹」。后向把三轴全关时，`search_required=false`。
+
+盒的物理尺子（横移上限、最大减速度、时域）来自配置 / 车身能力，**不随 primary 的 TTC 缩放**。时域目前绑死预测碰撞的 `future_trajectory_horizon_sec`（默认 2.5 s）。
+
+---
+
+## 9. 明确不做
+
+- 不在 Risk Task 内裁剪「只留最严重一条」；全量进账本。
+- 不根据 `alarms.active` 开动作盒。
+- 规划 / 动力学 `ModelIssue` 不进 Ledger，不驱动 SearchSpace。
+- `InputHealthTask` 当前不产出。
+- 预测 / OCC 的近路径 WARNING 档暂时不写账本。
+- Risk 不实现多边形距离、不画可视化、不发 `GuardianOutput` 控制量。
+
+---
+
+## 10. 代码索引
+
+| 内容 | 路径 |
+|---|---|
+| 流水线 | `tasks/stages/risk_assessment_task.cc` |
+| 碰撞聚合 | `tasks/risk/collision/collision_risk_task.cc` |
+| 预测碰撞 | `tasks/risk/collision/prediction_obstacle_collision_task.cc` |
+| OCC | `tasks/risk/collision/occ_collision_task.cc` |
+| 分类 11 路 | `tasks/risk/collision/classified_risk_task.cc` |
+| 分类账本/约束 | `tasks/risk/collision/classified_alarm_utils.h` |
+| 编队 | `tasks/risk/platoon/platoon_safety_task.cc` |
+| 规划诊断 | `tasks/risk/planning/` |
+| 动力学诊断 | `tasks/risk/dynamics/` |
+| Evidence / Ledger | `common/risk/risk_evidence.h`、`risk_ledger.h` |
+| 身份键 | `common/risk/risk_identity.h` |
+| 排序 | `common/risk/risk_ordering.cc` |
+| 下游开盒 | `tasks/action/search_space_task.cc` |
+| 下游先让后刹 | `tasks/action/trajectory_search_task.cc` |

@@ -325,15 +325,6 @@ bool BuildOccPolygon(const WorldModelOccPolygon& occ_polygon,
   return !polygon->empty();
 }
 
-bool IsStaticOccPolygon(const WorldModelOccPolygon& occ_polygon,
-                        double speed_threshold_mps) {
-  if (!occ_polygon.has_velocity) {
-    return true;
-  }
-  return std::hypot(occ_polygon.vx, occ_polygon.vy) <=
-         std::max(0.0, speed_threshold_mps);
-}
-
 bool BuildObstacleSlRange(
     const Polygon2D& polygon,
     const std::vector<WorldModelTrajectoryPoint>& trajectory,
@@ -382,9 +373,11 @@ std::vector<StaticObstacleSlRange> CollectStaticObstacleSlRanges(
     const FreeSpaceConfig& config,
     const std::vector<WorldModelTrajectoryPoint>& trajectory) {
   std::vector<StaticObstacleSlRange> ranges;
-  const auto& prediction_obstacles =
-      world_model.QueryStaticPredictionObstacles();
-  for (const auto& obstacle : prediction_obstacles) {
+  for (const auto& obstacle :
+       world_model.QueryProcessedPredictionObstacles()) {
+    if (!obstacle.is_static) {
+      continue;
+    }
     Polygon2D polygon;
     if (!BuildPredictionObstaclePolygon(obstacle, &polygon)) {
       continue;
@@ -396,11 +389,10 @@ std::vector<StaticObstacleSlRange> CollectStaticObstacleSlRanges(
     }
   }
 
-  const auto& occ_polygons = world_model.QueryStaticOccPolygons();
+  const auto& occ_polygons = world_model.QueryProcessedOccPolygons();
   for (std::size_t i = 0; i < occ_polygons.size(); ++i) {
     const auto& occ_polygon = occ_polygons[i];
-    if (!IsStaticOccPolygon(occ_polygon,
-                            config.static_obstacle_speed_threshold_mps)) {
+    if (!occ_polygon.is_static) {
       continue;
     }
     Polygon2D polygon;

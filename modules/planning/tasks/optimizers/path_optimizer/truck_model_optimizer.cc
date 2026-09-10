@@ -328,8 +328,13 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
                        dx * std::sin(reference_point.theta());
   l = (cross > 0.0 ? 1.0 : -1.0) * l;
   const double projected_l = l;
-  if (has_stitching_frenet_l_) {
+  start_point_stitching_l_used_ = false;
+  constexpr double kMaxStitchingProjectedLDiff = 0.3;
+  if (has_stitching_frenet_l_ &&
+      std::fabs(projected_l - stitching_frenet_l_) <
+          kMaxStitchingProjectedLDiff) {
     l = stitching_frenet_l_;
+    start_point_stitching_l_used_ = true;
     ADEBUG << "Use stitching Frenet l for OCP init. projected_l="
            << projected_l << ", stitching_l=" << l;
   }
@@ -972,6 +977,8 @@ void TruckModelOptimizer::CaptureOcpDebugSnapshot(
       target_lane_convergence_result_.kappa;
   ocp_debug_snapshot_.target_lane_convergence_tlc =
       target_lane_convergence_result_.tlc;
+  ocp_debug_snapshot_.start_point_stitching_l_used =
+      start_point_stitching_l_used_;
 }
 
 bool TruckModelOptimizer::Check() {

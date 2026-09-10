@@ -24,6 +24,18 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
+const RiskEvidence* FindClassified(const Frame& frame,
+                                   RiskHazardClass hazard) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.source == RiskSource::CLASSIFIED &&
+        evidence.hazard_class == hazard) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
 std::shared_ptr<DependencyInjector> MakeInjector(
     const SafetyGuardianConfig& config) {
   auto injector = std::make_shared<DependencyInjector>();
@@ -51,7 +63,6 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
-  ego->state.heading = 0.0;
   ego->state.speed_mps = 20.0;
   return frame;
 }
@@ -72,9 +83,22 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   world_model->has_processed_prediction_obstacles = true;
 }
 
+void SetBodyCollision(WorldModelObstacle* obstacle,
+                      CollisionContactRegion region, double ttc_sec,
+                      double path_s = 8.0) {
+  obstacle->collision_info.evaluated = true;
+  obstacle->collision_info.has_collision = true;
+  obstacle->collision_info.contact_region = region;
+  obstacle->collision_info.ttc_sec = ttc_sec;
+  obstacle->collision_info.path_s = path_s;
+  obstacle->collision_info.collision_x = 4.0;
+  obstacle->collision_info.collision_y = 0.0;
+  obstacle->collision_info.contact_body = "TRACTOR";
+}
+
 bool AlarmActive(const Frame& frame) {
   return frame.safety_codriver_model()
-      .alarms.front_vehicle_collision_warning.active;
+      .alarms.front_veh_collision_warn.active;
 }
 
 bool RunTimes(FrontVehicleCollisionAlarmTask* task, Frame* frame, int times) {
@@ -97,8 +121,17 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "driving ttc should wait for 3 frames");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VEHICLE) == nullptr,
+             "driving ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "driving ttc execute 3");
   ExpectTrue(AlarmActive(frame), "driving ttc should latch on frame 3");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VEHICLE) != nullptr,
+             "driving ttc should write classified evidence");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "3s-gate latch at ttc=2.5s is HMI warning, not action");
 }
 
 void TestCrossingTtcUsesExistingTtc() {
@@ -111,6 +144,11 @@ void TestCrossingTtcUsesExistingTtc() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing ttc execute");
   ExpectTrue(AlarmActive(frame), "crossing ttc should latch");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc=1.0s should raise classified evidence to IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -189,6 +227,85 @@ void TestMissedFrameResetsCount() {
   ExpectTrue(!AlarmActive(frame), "count should reset after a miss");
 }
 
+void TestCollisionTtcPreferredOverGapTtc() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(18);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 10.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "collision ttc execute");
+  ExpectTrue(AlarmActive(frame), "body-overlap ttc should override gap ttc");
+}
+
+void TestFrontCollisionWithoutRegion() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(19);
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "front collision no region execute");
+  ExpectTrue(AlarmActive(frame), "FRONT contact should classify as corridor");
+}
+
+void TestRearCollisionDoesNotTriggerFront() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(20);
+  obstacle.region.front_driving_area = true;
+  obstacle.ttc_sec = 1.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, 0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear collision execute");
+  ExpectTrue(!AlarmActive(frame), "REAR contact should not fire front warning");
+}
+
+void TestLateralCollisionDoesNotTriggerFront() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(21);
+  obstacle.ttc_sec = 0.0;
+  obstacle.region.ego_body_area = true;
+  obstacle.region.ego_rear_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 0.0);
+  obstacle.collision_info.contact_body = "TRAILER";
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "lateral collision execute");
+  ExpectTrue(!AlarmActive(frame),
+             "LEFT trailer overlap is not a front collision");
+}
+
+void TestLateralCollisionInCrossingAreaStillFires() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(23);
+  obstacle.ttc_sec = 2.0;
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing lateral execute");
+  ExpectTrue(AlarmActive(frame),
+             "LEFT contact in crossing funnel should still fire");
+}
+
+void TestAlreadyOverlappingFrontCollision() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(22);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 0.0, 0.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "zero ttc execute");
+  ExpectTrue(AlarmActive(frame), "ttc=0 body overlap should latch");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -201,6 +318,12 @@ int main() {
   deepway::safety_guardian::TestCrossingIgnoresHardBrake();
   deepway::safety_guardian::TestNonVehicleIgnored();
   deepway::safety_guardian::TestMissedFrameResetsCount();
+  deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
+  deepway::safety_guardian::TestFrontCollisionWithoutRegion();
+  deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
+  deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
+  deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
+  deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

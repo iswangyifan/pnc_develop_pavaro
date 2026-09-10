@@ -85,6 +85,35 @@ bool PathOptimizer::Process(
   }
 }
 
+void PathOptimizer::ConfigurePassThroughTarget(
+    const PathBoundary& path_boundary,
+    TruckModelOptimizer* const optimizer) const {
+  if (optimizer == nullptr) {
+    return;
+  }
+
+  const bool is_toll_gate =
+      internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON_TOLL_GATE;
+  if (is_toll_gate &&
+      path_boundary.has_toll_gate_occ_pass_through_point()) {
+    const auto& target =
+        path_boundary.toll_gate_occ_pass_through_point();
+    optimizer->SetPassThroughTarget(
+        target.x(), target.y(), target.theta());
+    ADEBUG << "Use toll-gate OCC pass-through point for "
+           << path_boundary.label() << " boundary, s=" << target.s();
+    return;
+  }
+
+  if (internal_->planning_status().has_path_point_to_pass_through()) {
+    const auto& target =
+        internal_->planning_status().path_point_to_pass_through();
+    optimizer->SetPassThroughTarget(
+        target.x(), target.y(), target.theta());
+  }
+}
+
 bool PathOptimizer::OptimizeMultiThread() {
   ocp_debug_snapshot_.valid = false;
   const auto& planning_start_point = 
@@ -146,12 +175,8 @@ bool PathOptimizer::OptimizeMultiThread() {
     optimizer.set_stitching_frenet_l(
         has_stitching_frenet_l, stitching_frenet_l);
 
-    if (internal_->planning_status().has_path_point_to_pass_through()) {
-      auto& target = internal_->planning_status().path_point_to_pass_through();
-      optimizer.SetPassThroughTarget(target.x(), target.y(), target.theta());
-    }
-    
     const auto& boundary = path_boundarys[i];
+    ConfigurePassThroughTarget(boundary, &optimizer);
     results.push_back(
         std::async(std::launch::async, &TruckModelOptimizer::OptimizePath, &optimizer, 
             reference_line, planning_start_point, &boundary));
@@ -268,10 +293,7 @@ bool PathOptimizer::OptimizeSequence() {
       continue;
     }
 
-    if (internal_->planning_status().has_path_point_to_pass_through()) {
-      auto& target = internal_->planning_status().path_point_to_pass_through();
-      truck_model_optimizer_.SetPassThroughTarget(target.x(), target.y(), target.theta());
-    }
+    ConfigurePassThroughTarget(path_boundary, &truck_model_optimizer_);
     
     status = truck_model_optimizer_.OptimizePath(
         reference_line, planning_start_point, &path_boundary);
@@ -670,7 +692,8 @@ void PathOptimizer::DrawSLDebugInfo() {
               TargetLaneConvergenceMode::RAPID_CONVERGENCE_MODE)) {
     ocp_label += "_rapid";
   }
-  if (stitching_frenet_l_hit_) {
+  if (ocp_debug_snapshot_.valid &&
+      ocp_debug_snapshot_.start_point_stitching_l_used) {
     ocp_label += "_stitched";
   }
   line_l->set_label(ocp_label);

@@ -43,19 +43,66 @@ class PurePursuitController {
       const std::vector<pnc::PathPoint>& path,
       const Eigen::Vector4d& vehicle_state, double* const steer);
 
+  bool ComputeControlCommandWithShift(
+      const std::vector<pnc::PathPoint>& path,
+      const Eigen::Vector4d& vehicle_state, double lat_track_offset, double* const steer);
+
  private:
+  /**
+   * @brief Sight angle to a target point, in the frame of a pose (x, y, theta).
+   */
+  double SightAngle(const double x, const double y, const double theta,
+                    const pnc::PathPoint& target) const;
+
+  /**
+   * @brief Index of the path point closest to the vehicle's rear axle.
+   * @return -1 when the path is empty.
+   */
+  int FindClosestIndex(const std::vector<pnc::PathPoint>& path,
+                       const Eigen::Vector4d& vehicle_state) const;
+
+  /**
+   * @brief Reference curvature and baseline sight angle at the vehicle's
+   * projection onto the path.
+   *
+   * Plain pure pursuit settles with a steady-state offset of about Ld^2 / (8R)
+   * toward the inside of an arc of radius R, so it cuts corners on entry and
+   * overshoots on exit. Feeding forward atan(L * kappa) and driving the
+   * feedback with (alpha - alpha_ref) instead of alpha removes that offset:
+   * alpha_ref is the sight angle seen from the projection point with the
+   * path's own heading, so a vehicle already on the path gets zero feedback.
+   * @param path The sequence of path points to follow.
+   * @param closest_index Index returned by FindClosestIndex.
+   * @param lookahead_dist The lookahead distance.
+   * @param kappa_ref Curvature at the projection point, 0 on failure.
+   * @param alpha_ref Baseline sight angle, 0 on failure.
+   * @return False when the path carries no curvature or the baseline target
+   * would have to be extrapolated; both outputs are then 0, which degrades to
+   * plain pure pursuit.
+   */
+  bool ComputeReferenceBaseline(const std::vector<pnc::PathPoint>& path,
+                                const int closest_index,
+                                const double lookahead_dist,
+                                double* const kappa_ref,
+                                double* const alpha_ref) const;
+
   /**
    * @brief Search for the lookahead point on the path.
    * @param path The sequence of path points to follow.
-   * @param vehicle_state The current vehicle state.
+   * @param anchor_x X of the point the lookahead distance is measured from.
+   * @param anchor_y Y of the point the lookahead distance is measured from.
+   * @param closest_index Index returned by FindClosestIndex.
    * @param lookahead_dist The lookahead distance.
    * @param target_point The found target point.
+   * @param extrapolated Set when the target had to be projected past the end
+   * of the path, meaning it carries no reference geometry.
    * @return Returns true if a target point is found.
    */
   bool SearchTargetPoint(const std::vector<pnc::PathPoint>& path,
-                         const Eigen::Vector4d& vehicle_state,
-                         const double lookahead_dist,
-                         pnc::PathPoint* const target_point);
+                         const double anchor_x, const double anchor_y,
+                         const int closest_index, const double lookahead_dist,
+                         pnc::PathPoint* const target_point,
+                         bool* const extrapolated) const;
 
   /**
    * @brief Build a virtual target point beyond the end of a finite-length path.
@@ -67,13 +114,15 @@ class PurePursuitController {
    * distance in front of the vehicle, so the controller drives straight out of
    * the path end.
    * @param last_point The last point of the path.
-   * @param vehicle_state The current vehicle state.
+   * @param anchor_x X of the point the lookahead distance is measured from.
+   * @param anchor_y Y of the point the lookahead distance is measured from.
    * @param lookahead_dist The lookahead distance.
    * @return The extrapolated virtual target point.
    */
-  pnc::PathPoint ExtrapolateTargetBeyondEnd(
-      const pnc::PathPoint& last_point,
-      const Eigen::Vector4d& vehicle_state, double lookahead_dist) const;
+  pnc::PathPoint ExtrapolateTargetBeyondEnd(const pnc::PathPoint& last_point,
+                                            const double anchor_x,
+                                            const double anchor_y,
+                                            double lookahead_dist) const;
 
   double wheelbase_ = 0.0;
   double lookahead_dist_ratio_ = 0.0;

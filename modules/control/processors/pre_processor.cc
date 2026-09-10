@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <limits>
 
 #include "common/time/time.h"
 #include "common/trajectory_analyzer.h"
@@ -20,7 +21,13 @@ constexpr double kMinPlanningEstopForwardTrajectoryTimeSec = 3.0;
 
 double ComputeForwardTrajectoryTimeSec(const planning::ADCTrajectory& trajectory,
                                        const double x, const double y) {
-  double max_relative_time = 0.0;
+  if (trajectory.trajectory_point().empty()) {
+    return 0.0;
+  }
+  // 初值必须取轨迹自身的最大值。estop fallback 会反复给 relative_time 叠加负偏移，
+  // 整条轨迹都过期时若把初值钳在 0，这里算出来的就是「过期了多久」而不是「前方还剩
+  // 多少」，越陈旧值越大，反而会误判成轨迹够长。
+  double max_relative_time = std::numeric_limits<double>::lowest();
   for (const auto& trajectory_point : trajectory.trajectory_point()) {
     max_relative_time =
         std::max(max_relative_time, trajectory_point.relative_time());

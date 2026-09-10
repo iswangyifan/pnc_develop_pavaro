@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "common/config/safety_guardian_config_loader.h"
+#include "common/logger.h"
 #include "tasks/task_factory.h"
 
 namespace deepway {
@@ -134,6 +135,23 @@ bool IsStageEnabled(const SafetyGuardianConfig& config,
   }
   if (stage_name == "ResponseActionTask") {
     return config.stage.response_action_enabled;
+  }
+  return true;
+}
+
+// Mirrors deepway::safety::Safety::IsHNPStatusReady using chassis
+// VehicleBodyInfo.hnp_work_status (same enum values as pnc::HNPStatus::Status).
+bool IsHnpStatusReady(const InputSnapshot& input) {
+  const auto& body = input.chassis_snapshot.vehicle_body_info();
+  if (!body.has_hnp_work_status()) {
+    return false;
+  }
+  const int status = body.hnp_work_status();
+  if (status == 0 ||  // HNP_OFF
+      status == 1 ||  // HNP_REJECT
+      status == 2 ||  // HNP_READY
+      status == 7) {  // HNP_FAILURE
+    return false;
   }
   return true;
 }
@@ -301,13 +319,11 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
                          &health->lateral_blockers);
   }
   if (input.chassis_snapshot.vehicle_body_info().is_trailer_jointed()) {
+    // Ego trailer pose only; /v2v/.../lidar_trailer_detection is lead-vehicle
+    // data and must not gate ego lateral permission.
     const bool trailer_ready =
-        (IsPermissionInputFresh(input.trailer_detection, now_sec,
-                                timeout_sec) &&
-         input.trailer_detection_snapshot.valid()) ||
-        (IsPermissionInputFresh(input.v2v_trailer_detection, now_sec,
-                                timeout_sec) &&
-         input.v2v_trailer_detection_snapshot.valid());
+        IsPermissionInputFresh(input.trailer_detection, now_sec, timeout_sec) &&
+        input.trailer_detection_snapshot.valid();
     if (!trailer_ready) {
       AddPermissionBlocker(
           "TRAILER_POSE_UNAVAILABLE",
@@ -384,6 +400,14 @@ void SafetyGuardian::UpdateGuardianState(const Frame& frame,
       injector_->internal() == nullptr) {
     return;
   }
+  const auto configured =
+      frame.safety_codriver_model().control_permission.configured_level;
+  if (configured == ControlPermissionLevel::MONITOR_ONLY) {
+    // Monitor mode: keep OBSERVE on the wire even if internal risks fired.
+    output->state = GuardianState::OBSERVE;
+    injector_->internal()->set_guardian_state(output->state);
+    return;
+  }
   if (output->emergency_brake_required ||
       output->emergency_steering_required || output->decelerate_isvalid ||
       output->steering_isvalid) {
@@ -407,36 +431,46 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
                                output->steering_isvalid;
   bool brake_blocked = false;
   bool steer_blocked = false;
-  const auto released_level =
-      frame.safety_codriver_model().control_permission.released_level;
-  if (static_cast<int>(released_level) <
-      static_cast<int>(ControlPermissionLevel::LONGITUDINAL_BRAKE)) {
+  const auto& permission = frame.safety_codriver_model().control_permission;
+  const auto released_level = permission.released_level;
+  const bool monitor_only =
+      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY ||
+      released_level == ControlPermissionLevel::MONITOR_ONLY;
+  if (!AllowsLongitudinalBrake(released_level) || monitor_only) {
     brake_blocked = requested_brake;
     output->emergency_brake_required = false;
     output->decelerate_isvalid = false;
     output->decelerate = 0.0;
   }
-  if (static_cast<int>(released_level) <
-      static_cast<int>(ControlPermissionLevel::LONGITUDINAL_LATERAL)) {
+  if (!AllowsLateralControl(released_level) || monitor_only) {
     steer_blocked = requested_steer;
     output->emergency_steering_required = false;
     output->steering_isvalid = false;
     output->steering = 0.0;
     output->steering_rate = 0.0;
   }
-  if (brake_blocked || steer_blocked) {
+  if (brake_blocked || steer_blocked || monitor_only) {
     if (!output->reason.empty()) {
       output->reason += " | ";
     }
-    output->reason += "control_permission_blocked:";
-    if (brake_blocked) {
-      output->reason += " longitudinal";
+    if (monitor_only) {
+      output->reason += "control_permission_monitor_only";
+      output->reason += " configured_level=";
+      output->reason +=
+          ControlPermissionLevelName(permission.configured_level);
+      output->reason += " released_level=";
+      output->reason += ControlPermissionLevelName(released_level);
+    } else {
+      output->reason += "control_permission_blocked:";
+      if (brake_blocked) {
+        output->reason += " longitudinal";
+      }
+      if (steer_blocked) {
+        output->reason += " lateral";
+      }
+      output->reason += " released_level=";
+      output->reason += ControlPermissionLevelName(released_level);
     }
-    if (steer_blocked) {
-      output->reason += " lateral";
-    }
-    output->reason += " released_level=";
-    output->reason += ControlPermissionLevelName(released_level);
   }
   return true;
 }
@@ -481,6 +515,10 @@ const SafetyGuardianConfig* SafetyGuardian::config() const {
 
 bool SafetyGuardian::Process(const InputSnapshot& input_snapshot,
                              GuardianOutput* output) {
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    AINFO << " ================ safety sequence_num: "
+          << injector_->internal()->sequence_num();
+  }
   return RunOnce(input_snapshot, output);
 }
 
@@ -490,6 +528,14 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
     return false;
   }
   *output = GuardianOutput{};
+
+  if (injector_ != nullptr && injector_->internal() != nullptr &&
+      injector_->internal()->config().require_hnp_ready_to_run &&
+      !IsHnpStatusReady(input_snapshot)) {
+    output->reason = "skipped:hnp_not_ready";
+    AINFO << "HNP status not ready, skip safety_guardian";
+    return true;
+  }
 
   Frame frame;
   if (!BuildFrame(input_snapshot, &frame)) {

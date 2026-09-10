@@ -74,13 +74,14 @@ bool IsDynamicOccPolygon(const WorldModelOccPolygon& polygon,
              std::max(0.0, dynamic_speed_threshold_mps);
 }
 
-void ClassifyOccPolygons(WorldModel* world_model,
-                         double dynamic_speed_threshold_mps) {
+void BuildProcessedOccPolygons(WorldModel* world_model,
+                               double dynamic_speed_threshold_mps) {
   if (world_model == nullptr) {
     return;
   }
-  world_model->static_occ_polygons.clear();
-  world_model->dynamic_occ_polygons.clear();
+  world_model->processed_occ_polygons.clear();
+  world_model->processed_occ_polygons.reserve(
+      world_model->occ_polygons.size());
   for (std::size_t index = 0; index < world_model->occ_polygons.size();
        ++index) {
     if (!IsValidOccPolygon(world_model->occ_polygons[index], index,
@@ -90,19 +91,13 @@ void ClassifyOccPolygons(WorldModel* world_model,
     WorldModelOccPolygon processed_polygon = world_model->occ_polygons[index];
     processed_polygon.occ_source_index = static_cast<uint64_t>(index);
     processed_polygon.has_occ_source_index = true;
-    if (IsDynamicOccPolygon(processed_polygon,
-                            dynamic_speed_threshold_mps)) {
-      world_model->dynamic_occ_polygons.emplace_back(
-          std::move(processed_polygon));
-    } else {
-      world_model->static_occ_polygons.emplace_back(
-          std::move(processed_polygon));
-    }
+    processed_polygon.is_static =
+        !IsDynamicOccPolygon(processed_polygon, dynamic_speed_threshold_mps);
+    world_model->processed_occ_polygons.emplace_back(
+        std::move(processed_polygon));
   }
-  world_model->has_static_occ_polygons =
-      !world_model->static_occ_polygons.empty();
-  world_model->has_dynamic_occ_polygons =
-      !world_model->dynamic_occ_polygons.empty();
+  world_model->has_processed_occ_polygons =
+      !world_model->processed_occ_polygons.empty();
 }
 
 }  // namespace
@@ -123,10 +118,8 @@ bool OccProcessTask::Execute(Frame* frame, GuardianOutput* output) {
     return false;
   }
   auto* world_model = frame->mutable_world_model();
-  world_model->static_occ_polygons.clear();
-  world_model->dynamic_occ_polygons.clear();
-  world_model->has_static_occ_polygons = false;
-  world_model->has_dynamic_occ_polygons = false;
+  world_model->processed_occ_polygons.clear();
+  world_model->has_processed_occ_polygons = false;
   if (!world_model->HasOccPolygons()) {
     return true;
   }
@@ -138,7 +131,7 @@ bool OccProcessTask::Execute(Frame* frame, GuardianOutput* output) {
                                       .free_space
                                       .static_obstacle_speed_threshold_mps;
   }
-  ClassifyOccPolygons(world_model, dynamic_speed_threshold_mps);
+  BuildProcessedOccPolygons(world_model, dynamic_speed_threshold_mps);
   return true;
 }
 

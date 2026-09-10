@@ -20,12 +20,13 @@ void ObjectsExtractor::Init(const SafetyConfig& config) {
     config_ = config;
 }
 
-// Convert target rear axle center coordinates to longitudinal/lateral distances in host vehicle coordinate system (shift to target center)
+// Convert target rear-bumper coordinates to geometric center in host vehicle frame.
+// fusion Posn is already center; this helper is kept for rear-referenced inputs.
 void ObjectsExtractor::RearToVCS(float pos_x, float pos_y, float angle,
                                  float length, float& long_dist,
                                  float& lat_dist) {
-  long_dist = pos_x - 0.5f * length * cosf(angle);
-  lat_dist = pos_y - 0.5f * length * sinf(angle);
+  long_dist = pos_x + 0.5f * length * cosf(angle);
+  lat_dist = pos_y + 0.5f * length * sinf(angle);
 }
 
 // Calculate the four corner points of the target projected rectangle and extract the min/max boundaries
@@ -34,19 +35,19 @@ void ObjectsExtractor::GetProjectRectCoord(const AES_ObjElement_T& target,
                                            float& pro_left_lat,
                                            float& pro_right_long,
                                            float& pro_right_lat) {
-  // Calculate the four corner points of the target (front-left, front-right, rear-left, rear-right)
-  float fl_x = target.PosnX - 0.5f * target.Width * sinf(target.Angle) +
-               target.Length * cosf(target.Angle);
-  float fl_y = target.PosnY + 0.5f * target.Width * cosf(target.Angle) +
-               target.Length * sinf(target.Angle);
-  float fr_x = target.PosnX + 0.5f * target.Width * sinf(target.Angle) +
-               target.Length * cosf(target.Angle);
-  float fr_y = target.PosnY - 0.5f * target.Width * cosf(target.Angle) +
-               target.Length * sinf(target.Angle);
-  float rl_x = target.PosnX - 0.5f * target.Width * sinf(target.Angle);
-  float rl_y = target.PosnY + 0.5f * target.Width * cosf(target.Angle);
-  float rr_x = target.PosnX + 0.5f * target.Width * sinf(target.Angle);
-  float rr_y = target.PosnY - 0.5f * target.Width * cosf(target.Angle);
+  // Posn is geometric center. Corners: ±half_l along heading, ±half_w laterally.
+  const float half_l = 0.5f * target.Length;
+  const float half_w = 0.5f * target.Width;
+  const float c = cosf(target.Angle);
+  const float s = sinf(target.Angle);
+  float fl_x = target.PosnX + half_l * c - half_w * s;
+  float fl_y = target.PosnY + half_l * s + half_w * c;
+  float fr_x = target.PosnX + half_l * c + half_w * s;
+  float fr_y = target.PosnY + half_l * s - half_w * c;
+  float rl_x = target.PosnX - half_l * c - half_w * s;
+  float rl_y = target.PosnY - half_l * s + half_w * c;
+  float rr_x = target.PosnX - half_l * c + half_w * s;
+  float rr_y = target.PosnY - half_l * s - half_w * c;
 
   // Extract rectangle boundaries (left/right by longitudinal min/max, top/bottom by lateral max/min)
   pro_left_long = std::min({fl_x, fr_x, rl_x, rr_x});
@@ -162,6 +163,7 @@ void ObjectsExtractor::ClearObjInfo(AES_ObjElement_T& obj) {
   obj.Xolc = calibration_.kf_MaxXOLC;
   obj.TTC = calibration_.kf_MaxTTC;
   obj.Age = 0.0f;
+  obj.frenet = AES_FrenetState_T{};
 }
 
 // Return target allowed age threshold based on scene type (for target aging management)
@@ -180,6 +182,7 @@ void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
   obj_element.PosnX = fusion_obj.PosnX;
   obj_element.PosnY = fusion_obj.PosnY;
   obj_element.Angle = fusion_obj.Angle;
+  obj_element.frenet = fusion_obj.frenet;
 
   // Target type override (calibration can force a specific type)
   if (calibration_.kt_TgtIsBicycle)
@@ -219,13 +222,7 @@ void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
     obj_element.Length = fusion_obj.Length;
   }
 
-  // Convert rear axle center -> target geometric center
-  float temp_x, temp_y;
-  RearToVCS(obj_element.PosnX, obj_element.PosnY, obj_element.Angle,
-            obj_element.Length, temp_x, temp_y);
-  obj_element.PosnX = temp_x;
-  obj_element.PosnY = temp_y;
-
+  // fusion Posn is already geometric center; recompute AABB from center.
   GetProjectRectCoord(obj_element, obj_element.Box_LeftBottom_LongDist,
                       obj_element.Box_LeftBottom_LatDist,
                       obj_element.Box_RightTop_LongDist,
@@ -253,7 +250,7 @@ void ObjectsExtractor::ExtractFromFusion(AES_ObjElement_T& obj_element,
   obj_element.Xolc =
       CalculateXOLC(obj_element.PosnX, obj_element.PosnY,
                     host.estimated_radius_m, host.yaw_rate_rps, 0);
-  obj_element.TTC = CalculateTTC(obj_element);
+  obj_element.TTC = CalculateTTC(obj_element, host.speed_mps);
   obj_element.Age = fusion_obj.Age;
 }
 
@@ -332,6 +329,12 @@ void ObjectsExtractor::Extract(
           << ", VelY=" << main_target.VelY_Abs_mps
           << ", AccelX=" << main_target.AccelX_Abs_mps2
           << ", AccelY=" << main_target.AccelY_Abs_mps2;
+    AINFO << "eAES input summary: MainTarget: bottom: sl_valid=" << main_target.frenet.sl_valid
+          << ", s=" << main_target.frenet.s
+          << ", l=" << main_target.frenet.l
+          << ", ds_min=" << main_target.frenet.ds_min
+          << ", s_dot=" << main_target.frenet.s_dot
+          << ", l_dot=" << main_target.frenet.l_dot;
     AINFO << "eAES input summary: MainTarget: vel_rel_x=" << main_target.VelX_Rel_mps
           << ", vel_rel_y=" << main_target.VelY_Rel_mps
           << ", acc_rel_x=" << main_target.AccelX_Rel_mps2
@@ -348,7 +351,7 @@ void ObjectsExtractor::Extract(
   }
 }
 // Check whether adjacent lanes are occupied by other targets (to determine feasibility of evasive direction)
-void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
+void ObjectsExtractor::CheckNeighbor_obj(float main_tar_id,
                                          const HostContext& host,
                                          const ObjectContext& obj_ctx,
                                          bool& left_lane_obj,
@@ -358,14 +361,24 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
   right_lane_obj = false;
   if (!config_.kaes_neighbor_lane_obj_enable()) return;
 
+  constexpr float kFusion0IdOffset = 10000.f;
+  const float main_raw_id =
+      (main_tar_id >= kFusion0IdOffset) ? (main_tar_id - kFusion0IdOffset)
+                                        : main_tar_id;
+
   float half_host_width = host.width_m * 0.5f;
   int left_lane_obj_cnt = 0;
   int right_lane_obj_cnt = 0;
   for (uint8_t i = 0; i < MAX_OBJ_NUM; ++i) {
     const auto& obj = obj_ctx.tracked[i];
-    if (obj.ID == 0 || obj.Type == AES_TargetType::kUnknown ||
-        obj.ID == main_tar_id)
+    if (obj.ID == 0 || obj.Type == AES_TargetType::kUnknown) {
       continue;
+    }
+    const float obj_raw_id =
+        (obj.ID >= kFusion0IdOffset) ? (obj.ID - kFusion0IdOffset) : obj.ID;
+    if (obj.ID == main_tar_id || obj_raw_id == main_raw_id) {
+      continue;
+    }
 
     if ((obj.PosnX == obj_ctx.main_target.PosnX) && (obj.PosnY == obj_ctx.main_target.PosnY)){
       // AINFO << "eAES repeat obj";
@@ -417,7 +430,7 @@ void ObjectsExtractor::CheckNeighbor_obj(uint8_t main_tar_id,
     ADEBUG << "eAES CheckNeighbor_obj 3: rel_vel_long=" << rel_vel_long
                                       << " , front_TTC=" << obj.TTC
                                       << " , rear_TTC=" << rear_TTC;
-    if (obj_min_x > 20) {
+    if (obj_min_x > 40) {
       approaching = (obj.TTC <= static_cast<float>(config_.kaes_neighbor_lane_obj_ttc_thr())); 
     } else if (obj_max_x < -30) { 
       approaching = ((rel_vel_long >= static_cast<float>(config_.kaes_neighbor_lane_obj_approach_vel_thr())) && 
@@ -625,33 +638,99 @@ float ObjectsExtractor::CalculateXOLC(float obj_long_dis, float obj_lat_dis,
   }
 }
 
-// Calculate Time To Collision (TTC), considering relative velocity and relative acceleration
-float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object) {
-  if (object.Box_LeftBottom_LongDist >= 0.0f && object.PosnX < 100.0f) {
-    float delta_dist = object.Box_LeftBottom_LongDist;
-    float v_rel = object.VelX_Rel_mps;
-    float a_rel = object.AccelX_Rel_mps2;
-    float delta = v_rel * v_rel - 2.0f * a_rel * delta_dist;
-
-    if (delta >= 0.0f) {
-      float ttc = calibration_.kf_MaxTTC;
-
-      if (fabsf(a_rel) >= 0.025f) {
-        float sqrt_delta = sqrtf(delta);
-        float root1 = (-v_rel + sqrt_delta) / a_rel;
-        float root2 = (-v_rel - sqrt_delta) / a_rel;
-        // Take the smallest positive root as TTC
-        if (root1 > 0.0f) ttc = std::min(ttc, root1);
-        if (root2 > 0.0f) ttc = std::min(ttc, root2);
-      } else if (v_rel < 0.0f) {
-        // Constant-velocity approximation
-        ttc = std::min(ttc, math_utils_.SafeDivision(delta_dist, -v_rel, calibration_.kf_MaxTTC));
-      }
-
-      return ttc;
-    }
+// TTC: SL along planning path when valid, else nearest AABB face in ego frame.
+// Approaching relative speed is negative. If the target is braking, integrate
+// constant accel only until its speed reaches 0, then switch to constant-speed
+// closing so stopped targets are not propagated backwards.
+float ObjectsExtractor::CalculateTTC(const AES_ObjElement_T& object,
+                                     float host_speed_mps) {
+  const float max_ttc = calibration_.kf_MaxTTC;
+  if (object.ID == 0 || object.Type == AES_TargetType::kUnknown) {
+    return max_ttc;
   }
-  return calibration_.kf_MaxTTC;
+
+  if (config_.kaes_ttc_use_frenet() && object.frenet.sl_valid &&
+      object.frenet.sl_vel_valid) {
+    const float ds = object.frenet.ds_min;
+    const float v_rel_s = object.frenet.s_dot - host_speed_mps;
+    if (ds <= 0.0f) {
+      return (v_rel_s < 0.0f) ? 0.0f : max_ttc;
+    }
+    if (v_rel_s >= 0.0f) {
+      return max_ttc;
+    }
+    return std::min(max_ttc,
+                    math_utils_.SafeDivision(ds, -v_rel_s, max_ttc));
+  }
+
+  const float obj_min_x = std::min(object.Box_LeftBottom_LongDist,
+                                   object.Box_RightTop_LongDist);
+  const float obj_max_x = std::max(object.Box_LeftBottom_LongDist,
+                                   object.Box_RightTop_LongDist);
+  if (obj_max_x <= 0.0f) {
+    return max_ttc;
+  }
+  const float v_rel = object.VelX_Rel_mps;
+  if (obj_min_x <= 0.0f) {
+    return (v_rel < 0.0f) ? 0.0f : max_ttc;
+  }
+
+  const float delta_dist = obj_min_x;
+  const float a_rel = object.AccelX_Rel_mps2;
+  constexpr float kAccelEps = 0.025f;
+  constexpr float kSpeedEps = 0.1f;
+
+  auto const_vel_ttc = [&](float dist, float vel) -> float {
+    if (vel >= 0.0f) {
+      return max_ttc;
+    }
+    return std::min(max_ttc,
+                    math_utils_.SafeDivision(dist, -vel, max_ttc));
+  };
+
+  auto quadratic_ttc = [&](float dist, float vel, float acc) -> float {
+    const float disc = vel * vel - 2.0f * acc * dist;
+    if (disc < 0.0f) {
+      return max_ttc;
+    }
+    const float sqrt_disc = sqrtf(disc);
+    const float root1 = (-vel + sqrt_disc) / acc;
+    const float root2 = (-vel - sqrt_disc) / acc;
+    float ttc = max_ttc;
+    if (root1 > 0.0f) {
+      ttc = std::min(ttc, root1);
+    }
+    if (root2 > 0.0f) {
+      ttc = std::min(ttc, root2);
+    }
+    return ttc;
+  };
+
+  const float v_tgt = object.VelX_Abs_mps;
+  const float a_tgt = object.AccelX_Abs_mps2;
+
+  // Target already stopped: only ego motion remains, use constant-speed TTC.
+  if (v_tgt <= kSpeedEps) {
+    return const_vel_ttc(delta_dist, v_rel);
+  }
+
+  // Target braking to a stop: keep accel model only until v_tgt=0, then
+  // switch to constant relative speed so we do not integrate reverse motion.
+  if (a_tgt < -kAccelEps) {
+    const float t_stop = v_tgt / -a_tgt;
+    const float s_at_stop =
+        delta_dist + v_rel * t_stop + 0.5f * a_rel * t_stop * t_stop;
+    if (s_at_stop <= 0.0f) {
+      return quadratic_ttc(delta_dist, v_rel, a_rel);
+    }
+    const float v_rel_after = v_rel + a_rel * t_stop;
+    return std::min(max_ttc, t_stop + const_vel_ttc(s_at_stop, v_rel_after));
+  }
+
+  if (fabsf(a_rel) < kAccelEps) {
+    return const_vel_ttc(delta_dist, v_rel);
+  }
+  return quadratic_ttc(delta_dist, v_rel, a_rel);
 }
 
 }  // namespace safety

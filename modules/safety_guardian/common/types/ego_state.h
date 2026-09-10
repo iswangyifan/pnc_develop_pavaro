@@ -12,10 +12,17 @@ namespace safety_guardian {
 
 struct EgoState {
   bool valid = false;
-  double x = 0.0;
-  double y = 0.0;
-  double z = 0.0;
-  double heading = 0.0;
+  // Vehicle-frame pose. Filled as the origin (0,0,0); used by geometry,
+  // region map, enrichment, heading gates, and debug overlay.
+  double loc_x = 0.0;
+  double loc_y = 0.0;
+  double loc_z = 0.0;
+  double loc_heading = 0.0;
+  // Localization / world pose (ENU or UTM). Used by ego / lead history.
+  double world_x = 0.0;
+  double world_y = 0.0;
+  double world_z = 0.0;
+  double world_heading = 0.0;
   double speed_mps = 0.0;
   double lateral_speed_mps = 0.0;
   double acceleration_mps2 = 0.0;
@@ -45,6 +52,7 @@ struct ChassisState {
   uint32_t gear = 0;
   uint32_t direction = 0;
   bool trailer_jointed = false;
+  double ebs_vehicle_mass_kg = 0.0;
 };
 
 }  // namespace safety_guardian

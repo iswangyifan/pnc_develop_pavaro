@@ -8,9 +8,10 @@ import {
   RiskSeverity,
   SafetyGuardianDebugFrame,
   TaskTraceDebug,
+  detectedRiskSeverity,
+  detectedRiskSource,
   severityColor,
 } from "../data/debugFrame";
-import { VehicleStatePanel } from "./VehicleStatePanel";
 
 export type InspectorTab = "model" | "risk" | "action" | "other";
 
@@ -171,7 +172,19 @@ function firstFiniteMetric(
 }
 
 function isMeaningfulMetric(value: number | null | undefined): boolean {
-  return value != null && Number.isFinite(value);
+  return value != null && Number.isFinite(value) && value < 1.0e8;
+}
+
+function evidenceCollisionTimeSec(
+  evidence: RiskEvidenceDebug,
+): number | null {
+  if (isMeaningfulMetric(evidence.ttc_sec)) {
+    return evidence.ttc_sec ?? null;
+  }
+  if (isMeaningfulMetric(evidence.time_to_overlap_sec)) {
+    return evidence.time_to_overlap_sec ?? null;
+  }
+  return null;
 }
 
 function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
@@ -312,7 +325,6 @@ function ModelTab({
 
   return (
     <>
-      <VehicleStatePanel frame={frame} />
       <div className="panel-block">
         <div className="panel-title">Raw Topics</div>
         <div className="topic-list">
@@ -365,9 +377,58 @@ function RiskTab({
 }): JSX.Element {
   const evidences = frame?.risk_evidences ?? [];
   const alarms = frame?.safety_codriver?.alarms;
+  const detectedSeverity = frame != null ? detectedRiskSeverity(frame) : "NONE";
+  const detectedSource = frame != null ? detectedRiskSource(frame) : "NONE";
+  const outputSeverity = frame?.risk?.severity ?? "NONE";
+  const outputDiffers =
+    frame != null &&
+    detectedSeverity !== "NONE" &&
+    detectedSeverity !== outputSeverity;
 
   return (
     <>
+      <div className="panel-block">
+        <div className="panel-title">Risk summary</div>
+        <details className="evidence-item expandable risk-summary-item">
+          <summary className="evidence-head risk-summary-head">
+            <span
+              className="risk-summary-head-detected"
+              style={{ color: severityColor(detectedSeverity as RiskSeverity) }}
+            >
+              {detectedSeverity} · {String(detectedSource)}
+            </span>
+            <span className="risk-summary-head-meta">
+              {outputDiffers ? "mismatch · " : null}
+              out {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
+            </span>
+          </summary>
+          <dl className="kv compact risk-summary-detail">
+            <div>
+              <dt>detected</dt>
+              <dd style={{ color: severityColor(detectedSeverity as RiskSeverity) }}>
+                {detectedSeverity} · {String(detectedSource)}
+              </dd>
+            </div>
+            <div>
+              <dt>output</dt>
+              <dd>
+                {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
+              </dd>
+            </div>
+            <div>
+              <dt>evidences</dt>
+              <dd>{evidences.length}</dd>
+            </div>
+          </dl>
+          {outputDiffers ? (
+            <div className="risk-readable-summary risk-summary-note">
+              Detected {detectedSeverity} but Guardian output is {outputSeverity}
+              — usually no response trajectory was selected this frame.
+            </div>
+          ) : null}
+        </details>
+      </div>
+
       <div className="panel-block">
         <div className="panel-title">Alarms</div>
         {alarms == null ? (
@@ -423,6 +484,7 @@ function RiskTab({
           ) : (
             evidences.map((evidence, index) => {
               const metric = evidencePrimaryMetric(evidence);
+              const collisionTimeSec = evidenceCollisionTimeSec(evidence);
               const severity = (evidence.severity ?? "NONE") as RiskSeverity;
               return (
                 <details
@@ -438,7 +500,7 @@ function RiskTab({
                   <div className="evidence-summary">
                     {evidence.source} · {metric.label}{" "}
                     {formatNumber(metric.value)} {metric.unit} · TTC{" "}
-                    {formatNumber(evidence.ttc_sec)} s
+                    {formatNumber(collisionTimeSec)} s
                   </div>
                   <div className="key-evidence-grid compact-grid">
                     <div className="key-evidence-field">
@@ -453,7 +515,7 @@ function RiskTab({
                     </div>
                     <div className="key-evidence-field">
                       <span>TTC</span>
-                      <strong>{formatNumber(evidence.ttc_sec)} s</strong>
+                      <strong>{formatNumber(collisionTimeSec)} s</strong>
                     </div>
                   </div>
                   <pre className="evidence-reason">

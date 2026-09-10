@@ -24,10 +24,22 @@ RiskAssessmentTask::RiskAssessmentTask(
 
 bool RiskAssessmentTask::Init() { return pipeline_.Init(); }
 
-void RiskAssessmentTask::Reset() { pipeline_.Reset(); }
+void RiskAssessmentTask::Reset() {
+  pipeline_.Reset();
+  alarm_hold_.Reset();
+}
 
 bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
-  return pipeline_.Run(name_, frame, output);
+  if (!pipeline_.Run(name_, frame, output)) {
+    return false;
+  }
+  if (frame != nullptr && injector_ != nullptr) {
+    alarm_hold_.Apply(
+        &frame->mutable_safety_codriver_model()->alarms,
+        frame->timestamp_sec(),
+        injector_->internal()->config().risk.min_alarm_hold_sec);
+  }
+  return true;
 }
 
 }  // namespace safety_guardian

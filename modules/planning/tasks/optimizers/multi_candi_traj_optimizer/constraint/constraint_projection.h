@@ -6,11 +6,12 @@
 #define PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_CONSTRAINT_PROJECTION_H_
 
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/eudm_adapter.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/ego_geometry.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/obstacle_selector.h"
 #include "planning_task_config.pb.h"
 #include "truck_config.pb.h"
 #include "common/frame/frame.h"
-
-#include <unordered_map>
 
 namespace deepway {
 namespace planning {
@@ -23,73 +24,224 @@ class ConstraintProjection {
   void Init(const std::shared_ptr<PlanningInternal>& internal,
             const MultiCandiTrajOptimizerConfig& config);
 
-  bool GenerateObstacleEllipse(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+  // 本候选的 EUDM 决策，CollectObstacles 之前调用。allow_cross_lane 为 false
+  // 时参考点不得越出车道线。
+  void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
+    selector_.SetEudmScenario(scenario);
+    has_eudm_decision_ = scenario != nullptr;
+    eudm_allow_cross_lane_ = allow_cross_lane;
+  }
 
-  bool GenerateObstacleEllipsePlatoon(
+  // 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。
+  bool CollectObstacles(
       Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const std::vector<State>& X_ref);
 
-  // Pre-computes per-step Minkowski collision polygons for every obstacle in
-  // obstacle_ellipses_, using X_ref headings to orient the ego footprint.
-  // Must be called after GenerateObstacleEllipse[Platoon] and before the ADMM
-  // loop; a no-op when use_polygon_projection is disabled. Called once per
-  // candidate trajectory (each has its own X_ref).
-  void BuildCollisionPolygons(const std::vector<State>& X_ref);
+  // 建本候选的空间约束：碰撞多边形，以及由它们和路沿导出的半平面。半平面
+  // ADMM 内不变——迭代中改绕行侧别或线性化点会产生极限环。
+  void BuildStepConstraints(
+      Frame* const frame,
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const std::vector<State>& X_ref);
 
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
-  bool ProjectState(
-      Frame* const frame,
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const std::vector<State>& X_traj, const std::vector<State>& X_ref,
-      AdmmData* const admm_data);
+  void ClampControls(std::vector<Control>* const U) const;
+
+  bool ProjectState(const std::vector<State>& X_traj,
+                    const std::vector<State>& X_ref,
+                    AdmmData* const admm_data);
+
+  // X 对按 X_ref 航向缓存的碰撞多边形的最大穿透（米），ADMM 迭代诊断用。剪枝
+  // 按 X_ref 判、这里查的是 X_，够得着的步会补建多边形，免得闸门被剪枝漏掉。
+  double MaxPenetration(const std::vector<State>& X, bool geo = false);
+
+  // 出口验收：按输出航向和速度重建自车轮廓后的穿透量。full 含安全余量，body
+  // 只算物理车身；body 压过硬间距即 rejected。数据不合法时两者置 inf 并拒。
+  struct PenetrationCheck {
+    double full = 0.0;
+    double body = 0.0;
+    bool rejected = false;
+  };
+  PenetrationCheck CheckOutputPenetration(const std::vector<State>& X) const;
+
+  // 出口验收：输出位置对两层横向边界的越界量（米）。lane 含车道钳位，只是偏
+  // 好，越界只报不拒。road 是路沿；判拒看的是 excess——输出比种子多越出去的
+  // 量，因为种子越界到硬间距以内是允许的，输出不能连这点都不给。
+  struct RoadCheck {
+    double road = 0.0;
+    double excess = 0.0;
+    double lane = 0.0;
+    // 车身按输出航向摆放还会多伸出多少。约束按种子航向线性化，只报不判。
+    double heading_extra = 0.0;
+    bool rejected = false;
+    bool lane_exceeded = false;
+    // 越界最深那一步的现场，用来分辨"走廊太窄"和"走廊放错位置"。
+    int worst_step = -1;
+    double worst_width = 0.0;  // 路沿区间宽度
+    double worst_seed = 0.0;   // 建约束用的种子在这一步的越界量
+    double worst_psi = 0.0;    // 输出航向与道路的夹角，rad
+  };
+  // 没有有效边界时三个量都置 inf 并拒。
+  RoadCheck CheckRoadViolation(const std::vector<State>& X) const;
+
+  // 上一次 z-update 中半平面交集为空的步数。
+  int infeasible_steps() const { return infeasible_steps_; }
+  // 本次建约束里路窄到放不下车身、被折成一条线的步数。
+  int road_too_narrow_steps() const { return road_too_narrow_steps_; }
+  // 种子出界、边界从第几步起被停用；没停用返回 -1。
+  int lane_dropped_step() const { return lane_dropped_step_; }
+  int road_dropped_step() const { return road_dropped_step_; }
+  // 取不到可信边界（如掉头时参考线与车道近乎正交）而没建约束的步数。
+  int bound_missing_steps() const { return bound_missing_steps_; }
+  double worst_infeasibility() const { return worst_infeasibility_; }
 
  private:
-  void ProjectRoadBound(
+  friend class ConstraintProjectionTest;
+
+  // 起点左右越界量的剩余恢复余量，顺序为下界 / 上界。
+  Position RoadRecovery(int step) const;
+
+  // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
+  void BuildCollisionPolygons(const std::vector<State>& X_ref);
+
+  // 障碍物的处理方式
+  enum class PassDecision {
+    kNoConflict,  // 参考轨迹与它时空上不冲突，本候选不约束它
+    kEvadeLeft,
+    kEvadeRight,
+    kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
+  };
+
+  // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
+  void AppendObstacleHalfPlanes(const ConstraintObstacle& obs,
+                                const std::vector<State>& X_ref,
+                                double direction);
+
+  // 某步交集为空时，把障碍物半平面从"含舒适余量"逐级退向"车身 + 硬间距"。
+  void RelaxInfeasibleSteps(const std::vector<State>& X_ref);
+
+  // 路沿左右两条半平面，在 X_ref[i] 的参考线投影点处线性化。
+  void AppendRoadHalfPlanes(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      AdmmData* const admm_data);
+      const std::vector<State>& X_ref);
 
-  bool ProjectObstacles(
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
-      AdmmData* const admm_data);
+  // 把 z_x 的 xy 分量投到每步半平面的交集上
+  void ProjectXyHalfPlanes(AdmmData* const admm_data);
+
+  HalfPlane ReachableHalfPlane(const Position& n, double b_full,
+                               const Position& p_ref, int i,
+                               double accel_limit) const {
+    const double t = i * dt_;
+    return {n, std::min(b_full, n.dot(p_ref) + 0.5 * accel_limit * t * t)};
+  }
 
   void ProjectThetaAndVelocity(
       const std::vector<State>& X_ref,
       AdmmData* const admm_data);
 
-  void DetermineObstaclePassDirection(
+  // 本候选怎么处理这个障碍物。读不到几何信息时返回 kBlocked，不能一条都不加。
+  PassDecision DetermineObstaclePassDirection(
+      Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const ObstacleEllipse& obs, const std::vector<State>& X_ref,
-      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
-      double truck_width_half);
+      const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
-  // Speed-dependent lateral safety margin: base below 30 km/h, base + 0.4 above
-  // 60 km/h, linearly interpolated in between (continuous at both breakpoints).
-  double SpeedDependentLatMargin(double ego_speed) const;
+  // 参考轨迹陷进 polys 最深的那一步，没有则 -1。累计侵入不足 min_steps 也返回
+  // -1：短暂的擦碰横向躲不掉。i=0 是固定初始状态，不参与判定。
+  int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
+                        const std::vector<State>& X_ref, const int min_steps,
+                        double* const worst_penetration,
+                        const std::vector<char>* const skip = nullptr) const;
 
-  // Polygon-based obstacle projection (used when use_polygon_projection is on).
-  bool ProjectObstaclesPolygon(
+  // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
+  std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
+      Frame* const frame, const pnc::Vec2d& xy_point) const;
+
+  // 横向可行区间，都是本参考线上的绝对 l。road 是路沿，motion 再收进车道线。
+  struct LateralBounds {
+    double road_min = 0.0;
+    double road_max = 0.0;
+    double motion_min = 0.0;
+    double motion_max = 0.0;
+    // 查询点的 l 及其投影脚点、左法向，省掉调用方再投影一次。
+    double ref_l = 0.0;
+    Position proj_point = Position::Zero();
+    Position proj_normal = Position::Zero();
+    // 路宽是不是来自地图车道。编队虚拟线的路宽是拍出来的，不算硬安全边界。
+    bool road_from_map = false;
+  };
+
+  // 以 xy_point 为后轴中心、ego_heading 为航向解出两组边界。地图路沿由四个车
+  // 身角点各自 s 处的路宽共同收缩，虚拟线只扣硬间距；step 用于车道线恢复。
+  bool ComputeLateralBounds(
+      Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      const std::vector<State>& X_ref, const std::vector<Position>& X_targets,
-      AdmmData* const admm_data);
+      const pnc::Vec2d& xy_point, double ego_heading, int step,
+      LateralBounds* const bounds) const;
 
  private:
-  std::shared_ptr<PlanningInternal> internal_;
   MultiCandiTrajOptimizerConfig config_;
   pnc::TruckConfig truck_config_;
   Control u_min_;
   Control u_max_;
   int horizon_;
   double dt_;
-  
-  std::vector<ObstacleEllipse> obstacle_ellipses_;
-  // Persistent state for topological decisions (1: Left, -1： Right)
-  std::unordered_map<std::string, double> target_directions_;
+
+  ObstacleSelector selector_;
+  bool has_eudm_decision_ = false;
+  bool eudm_allow_cross_lane_ = true;
+  // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
+  double ego_l_ = 0.0;
+  Position initial_road_violation_ = Position::Zero();
+  int road_too_narrow_steps_ = 0;
+  int bound_missing_steps_ = 0;
+  int lane_dropped_step_ = -1;
+  int road_dropped_step_ = -1;
+
+  // 每步的横向边界，出口验收核对它。lo/hi 是实际写进 step_half_planes_ 的那
+  // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。
+  struct StepRoadBound {
+    Position n = Position::Zero();  // 参考线左法向
+    double lo = 0.0;                // n·x 的下界
+    double hi = 0.0;                // n·x 的上界
+    double road_lo = 0.0;
+    double road_hi = 0.0;
+    // 这一步到底建没建横向边界。种子已经出界的步会整个停用。
+    bool has_bound = false;
+    // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
+    bool road_hard = false;
+    // 建约束时种子在这一步的法向投影，排查越界时用来对比输出。
+    double seed_proj = 0.0;
+    // 建约束时车身相对道路的左右伸出，用来估算输出航向下会多出多少。
+    double reach_left = 0.0;
+    double reach_right = 0.0;
+    double theta_road = 0.0;
+    bool valid = false;
+  };
+  std::vector<StepRoadBound> step_road_;
+
+  // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的补建共用。
+  void BuildPolyAt(ConstraintObstacle* const obs, int i,
+                   const EgoFootprints& fp, std::vector<PolyPoint>* const body);
+
+  std::vector<ConstraintObstacle> obstacles_;
+
+  // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供补建复用。
+  EgoFootprints ego_footprints_;
+  EgoFootprints occ_footprints_;
+  double ego_reach_ = 0.0;
+  double occ_reach_ = 0.0;
+
+  // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
+  std::vector<std::vector<HalfPlane>> step_half_planes_;
+  // 与 step_half_planes_ 对应的退让下界：障碍物取车身 + 硬间距，路沿等于原值。
+  std::vector<std::vector<double>> step_relaxed_b_;
+  int infeasible_steps_ = 0;
+  double worst_infeasibility_ = 0.0;
 };
 
 }  // namespace planning

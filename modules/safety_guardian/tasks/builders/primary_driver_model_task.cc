@@ -4,13 +4,14 @@
 
 #include "tasks/builders/primary_driver_model_task.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/geometry/geometry2d.h"
-
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -40,45 +41,25 @@ bool IsReasonableControlError(double value, double max_abs_value) {
   return geom::IsFinite(value) && std::fabs(value) <= max_abs_value;
 }
 
-bool TrajectoryLooksVehicleFrame(
-    const EgoModel& ego_model,
-    const WorldModelTrajectoryPoint& reference) {
-  if (!ego_model.HasState()) {
-    return true;
-  }
-  const auto& ego = ego_model.State();
-  if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y)) {
-    return true;
-  }
-  const double dist_to_ref = std::hypot(ego.x - reference.x, ego.y - reference.y);
-  const double ref_mag = std::hypot(reference.x, reference.y);
-  const double ego_mag = std::hypot(ego.x, ego.y);
-  return ref_mag < 500.0 && dist_to_ref > std::max(5.0, ego_mag * 0.5) &&
-         dist_to_ref > ref_mag + 5.0;
-}
-
-bool ResolveEgoPoseForTrajectory(
-    const EgoModel& ego_model,
-    const WorldModelTrajectoryPoint& reference, double* ego_x, double* ego_y,
-    double* ego_heading) {
+bool ResolveEgoPoseForTrajectory(const EgoModel& ego_model, double* ego_x,
+                                 double* ego_y, double* ego_heading) {
   if (ego_x == nullptr || ego_y == nullptr || ego_heading == nullptr) {
     return false;
   }
-  // Planning is typically vehicle-frame: treat ego as the origin.
+  if (ego_model.HasState()) {
+    const auto& ego = ego_model.State();
+    if (!geom::IsFinite(ego.loc_x) || !geom::IsFinite(ego.loc_y) ||
+        !geom::IsFinite(ego.loc_heading)) {
+      return false;
+    }
+    *ego_x = ego.loc_x;
+    *ego_y = ego.loc_y;
+    *ego_heading = ego.loc_heading;
+    return true;
+  }
   *ego_x = 0.0;
   *ego_y = 0.0;
   *ego_heading = 0.0;
-  if (!TrajectoryLooksVehicleFrame(ego_model, reference) &&
-      ego_model.HasState()) {
-    const auto& ego = ego_model.State();
-    if (!geom::IsFinite(ego.x) || !geom::IsFinite(ego.y) ||
-        !geom::IsFinite(ego.heading)) {
-      return false;
-    }
-    *ego_x = ego.x;
-    *ego_y = ego.y;
-    *ego_heading = ego.heading;
-  }
   return true;
 }
 
@@ -152,8 +133,7 @@ bool ComputePlanningTrackingError(
   double ego_x = 0.0;
   double ego_y = 0.0;
   double ego_heading = 0.0;
-  if (!ResolveEgoPoseForTrajectory(ego_model, frame_ref, &ego_x, &ego_y,
-                                   &ego_heading)) {
+  if (!ResolveEgoPoseForTrajectory(ego_model, &ego_x, &ego_y, &ego_heading)) {
     return false;
   }
 
@@ -400,7 +380,10 @@ PrimaryDriverModelTask::PrimaryDriverModelTask(
 
 bool PrimaryDriverModelTask::Init() { return true; }
 
-void PrimaryDriverModelTask::Reset() { motion_estimator_.Reset(); }
+void PrimaryDriverModelTask::Reset() {
+  motion_estimator_.Reset();
+  yaw_rate_estimator_.Reset();
+}
 
 bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   (void)output;
@@ -455,13 +438,47 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
         input.localization_snapshot.linear_velocity().x(),
         guardian_config.ego_predicted_trajectory);
   }
+  double filtered_yaw_rate_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  if (localization_fresh && ego_model->HasState() &&
+      std::isfinite(ego_model->State().yaw_rate)) {
+    filtered_yaw_rate_radps = yaw_rate_estimator_.Update(
+        input.localization_snapshot.header().timestamp_sec(),
+        ego_model->State().yaw_rate,
+        guardian_config.ego_predicted_trajectory);
+  }
   const auto adjusted_planning_path =
       BuildTrackingAdjustedPlanningPath(*primary_driver);
-  BuildEgoPredictedTrajectory(
-      *ego_model, adjusted_planning_path, motion,
-      guardian_config.ego_predicted_trajectory,
-      guardian_config.prediction_obstacle_collision,
-      guardian_config.trailer_collision, &ego_model->ego_predicted_trajectory);
+  const auto& body = input.chassis_snapshot.vehicle_body_info();
+  const bool chassis_fresh =
+      IsFresh(input.chassis, frame->timestamp_sec(), config.topic_timeout_sec);
+  const bool is_autonomous =
+      chassis_fresh && body.has_hnp_work_status() &&
+      body.hnp_work_status() == 3;  // HNP_CONTROL
+  const std::size_t usable_planning_point_count = std::count_if(
+      adjusted_planning_path.begin(), adjusted_planning_path.end(),
+      [](const WorldModelTrajectoryPoint& point) {
+        return IsUsablePathPoint(point);
+      });
+  const bool has_planning_path = usable_planning_point_count >= 2U;
+
+  if (is_autonomous && has_planning_path) {
+    BuildEgoPredictedTrajectory(
+        *ego_model, adjusted_planning_path, motion,
+        guardian_config.ego_predicted_trajectory,
+        guardian_config.prediction_obstacle_collision,
+        guardian_config.trailer_collision,
+        &ego_model->ego_predicted_trajectory);
+  } else {
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        *ego_model, motion, guardian_config.ego_predicted_trajectory,
+        guardian_config.prediction_obstacle_collision,
+        guardian_config.trailer_collision,
+        guardian_config.lateral_escape.tractor_wheel_base_m,
+        guardian_config.lateral_escape.steering_ratio,
+        filtered_yaw_rate_radps,
+        &ego_model->ego_predicted_trajectory);
+  }
 
   return true;
 }

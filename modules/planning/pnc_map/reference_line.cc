@@ -342,13 +342,22 @@ bool ReferenceLine::SLToXY(const pnc::SLPoint& sl_point,
 
 bool ReferenceLine::GetSLBoundary(
     const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const {
-  
+  std::vector<pnc::Vec2d> corners;
+  box.GetAllCorners(&corners);
+  return GetSLBoundary(corners, sl_boundary);
+}
+
+bool ReferenceLine::GetSLBoundary(
+    const std::vector<pnc::Vec2d>& corners,
+    planning::SLBoundary* const sl_boundary) const {
+  if (corners.size() < 3) {
+    AERROR << "SL boundary needs at least 3 corners, got " << corners.size();
+    return false;
+  }
   double start_s(std::numeric_limits<double>::max());
   double end_s(std::numeric_limits<double>::lowest());
   double start_l(std::numeric_limits<double>::max());
   double end_l(std::numeric_limits<double>::lowest());
-  std::vector<pnc::Vec2d> corners;
-  box.GetAllCorners(&corners);
 
   // The order must be counter-clockwise
   std::vector<pnc::SLPoint> sl_corners;

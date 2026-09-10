@@ -33,8 +33,8 @@ std::size_t FindNearestPoint(
   std::size_t nearest_index = 0;
   double nearest_distance_square = std::numeric_limits<double>::infinity();
   for (std::size_t i = 0; i < trajectory.size(); ++i) {
-    const double dx = ego.x - trajectory[i].x;
-    const double dy = ego.y - trajectory[i].y;
+    const double dx = ego.loc_x - trajectory[i].x;
+    const double dy = ego.loc_y - trajectory[i].y;
     const double distance_square = dx * dx + dy * dy;
     if (distance_square < nearest_distance_square) {
       nearest_distance_square = distance_square;
@@ -113,13 +113,13 @@ TrajectoryTrackingControl LateralEscapeTracker::Evaluate(
   control.nearest_point_index =
       FindNearestPoint(ego, plan.points);
   const auto& nearest = plan.points[control.nearest_point_index];
-  const double ego_from_nearest_x = ego.x - nearest.x;
-  const double ego_from_nearest_y = ego.y - nearest.y;
+  const double ego_from_nearest_x = ego.loc_x - nearest.x;
+  const double ego_from_nearest_y = ego.loc_y - nearest.y;
   control.cross_track_error_m =
       -std::sin(nearest.theta) * ego_from_nearest_x +
       std::cos(nearest.theta) * ego_from_nearest_y;
   control.heading_error_rad =
-      geom::NormalizeAngle(nearest.theta - ego.heading);
+      geom::NormalizeAngle(nearest.theta - ego.loc_heading);
 
   const double max_cross_track_error_m = PositiveOr(
       escape_config.controller_max_cross_track_error_m, 2.0);
@@ -147,14 +147,14 @@ TrajectoryTrackingControl LateralEscapeTracker::Evaluate(
   control.target_heading = target.theta;
   control.target_curvature = target.curvature;
 
-  const double target_dx = target.x - ego.x;
-  const double target_dy = target.y - ego.y;
+  const double target_dx = target.x - ego.loc_x;
+  const double target_dy = target.y - ego.loc_y;
   const double target_distance_m =
       std::max(geom::kEpsilon, std::hypot(target_dx, target_dy));
   const double target_bearing =
       std::atan2(target_dy, target_dx);
   const double alpha =
-      geom::NormalizeAngle(target_bearing - ego.heading);
+      geom::NormalizeAngle(target_bearing - ego.loc_heading);
   const double pursuit_curvature =
       2.0 * std::sin(alpha) / target_distance_m;
   const double wheel_base_m =

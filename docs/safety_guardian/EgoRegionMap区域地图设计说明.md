@@ -4,8 +4,9 @@
 |---|---|
 | 模块 | `safety_guardian` |
 | 相关代码 | `common/world/ego_region_map.h`、`tasks/builders/ego_region_map_task.*` |
-| 管线位置 | `PrimaryDriverModelTask` 之后、`ImprovedPredictionObstacleTask` 之前 |
-| 状态 | 区域多边形已落地；目标分类（填 `WorldModelObstacle::Region`）待接 |
+| 管线位置 | Context：`PrimaryDriverModelTask` → `EgoRegionMapTask` → `PredictionObstacleProcessTask`（相交打标） |
+| 总览 | [设计文档-SafetyGuardian-Context.md](./设计文档-SafetyGuardian-Context.md) |
+| 状态 | 区域多边形已落地；`PredictionObstacleProcessTask` 已用轮廓相交填 `obstacle.region.*` |
 
 ---
 
@@ -14,7 +15,7 @@
 在自车周围建立一套**可可视化、可配置**的空间区域多边形（Region Map），用于：
 
 1. **调试可视化**：在 Foxglove / debug JSONL 中画出各风险关注区；
-2. **目标分类**：后续在 `ImprovedPredictionObstacleTask` 中，用目标轮廓与各 polygon 相交，给 `obstacle.region.*` 打标；
+2. **目标分类**：`PredictionObstacleProcessTask` 用目标轮廓与各 polygon 相交，给 `obstacle.region.*` 打标；
 3. **风险监控前置**：为前向、侧向、横穿、切入、后方等场景提供统一几何底座。
 
 区域之间**允许重叠**；是否互斥留给分类阶段的优先级与运动学门控，不在画图时裁切。
@@ -71,9 +72,9 @@ flowchart LR
   PD[PrimaryDriverModelTask<br/>PredictedPath]
   RM[EgoRegionMapTask<br/>画区域 polygon]
   FS[FreeSpaceTask]
-  IP[ImprovedPredictionObstacleTask<br/>目标 × polygon → region 标志]
+  POP[PredictionObstacleProcessTask<br/>目标 × polygon → region 标志]
 
-  WM --> SR --> PD --> RM --> IP --> FS
+  WM --> SR --> PD --> RM --> POP --> FS
 ```
 
 ---
@@ -285,13 +286,7 @@ flowchart LR
 | `left_crossing_area` / `right_crossing_area` | 同名 |
 | `left_front_cut_in_area` / `right_front_cut_in_area` | 同名 |
 
-建议主标签优先级（重叠时，后续实现可采纳）：
-
-```text
-ego_body > high_risk > front_blind > crossing/cut_in(看相对速度)
-  > front_driving > left/right > rear > none
-```
-
+`ego_body_area` 视为感知误识别（目标多边形落在牵引车或挂车盒子上）。分类互斥：一旦命中车身，只保留 `ego_body_area`，不再标高危 / 盲区 / 走廊 / 左右 / 横穿 / 切入。绞盘空隙不属于车身（两块盒子未覆盖的空带；当前车型俯视盒子在鞍座处交叠，该空带通常不存在）。
 ---
 
 ## 7. 调试输出

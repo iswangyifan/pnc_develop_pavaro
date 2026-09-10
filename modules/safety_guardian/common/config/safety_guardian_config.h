@@ -46,8 +46,10 @@ struct EgoRegionMapConfig {
   // Switch left/right / high-risk strips to tractor+trailer mode above this.
   double large_articulation_angle_deg = 15.0;
 
-  // Front blind: forward semicircle centered at bumper.
-  double front_blind_radius_m = 5.0;
+  // Front blind: forward sector centered at bumper.
+  double front_blind_radius_m = 3.0;
+  // Half-angle from ego heading. 40 deg => 80 deg sector; 90 deg => semicircle.
+  double front_blind_half_angle_deg = 50.0;
   int front_blind_arc_samples = 20;
 
   // Front driving corridor along planning path.
@@ -93,8 +95,13 @@ struct EgoPredictedTrajectoryConfig {
   bool enabled = true;
   double sample_dt_sec = 0.2;
   double max_horizon_sec = 8.0;
+  // Coarse swept envelope window for static collision (e.g. 0-1s, 1-2s, ...).
+  double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
+  // Low-pass filter for the measured yaw rate used by vehicle-motion
+  // prediction.
+  double yaw_rate_filter_time_constant_sec = 0.5;
   // Ignore small filtered accelerations when integrating sample path_s.
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;
@@ -117,6 +124,10 @@ struct FreeSpaceConfig {
 struct PredictionObstacleProcessingConfig {
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
+  // Drop fusion_state==2 (radar-only bitmask) from processed obstacles.
+  // is_debug_obstacle==2 is not dropped: safety still consumes perception-filtered
+  // tracks. OCC radar-only is handled separately.
+  bool drop_radar_only = true;
 };
 
 struct PlanningMonitorConfig {
@@ -172,11 +183,15 @@ struct TrailerCollisionConfig {
 };
 
 struct PredictionObstacleCollisionConfig {
+  bool collision_enabled = true;
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
   double lateral_buffer_m = 0.5;
   double max_consider_distance_m = 80.0;
+  // Skip collision if object is entirely behind active rear (trailer if
+  // jointed, else tractor) by more than this distance. <=0 disables.
+  double ignore_behind_trailer_rear_m = 10.0;
   double min_approaching_speed_mps = 0.5;
   double warning_distance_m = 25.0;
   double imminent_distance_m = 12.0;
@@ -184,9 +199,26 @@ struct PredictionObstacleCollisionConfig {
   double warning_ttc_sec = 4.0;
   double imminent_ttc_sec = 2.0;
   double critical_ttc_sec = 1.0;
-  double future_trajectory_horizon_sec = 5.0;
-  double time_step_sec = 0.1;
+  double future_trajectory_horizon_sec = 2.5;
   double min_future_trajectory_probability = 0.05;
+  double imminent_decelerate_mps2 = -3.0;
+  double critical_decelerate_mps2 = -5.0;
+};
+
+struct OccCollisionConfig {
+  bool collision_enabled = true;
+  double topic_timeout_sec = 1.0;
+  double max_consider_path_s_m = 80.0;
+  double future_trajectory_horizon_sec = 2.5;
+  double ego_half_width_m = 1.3;
+  double ego_front_offset_m = 6.521;
+  double ego_rear_offset_m = 1.454;
+  // Same semantics as collision.ignore_behind_trailer_rear_m.
+  double ignore_behind_trailer_rear_m = 10.0;
+  double lateral_buffer_m = 0.2;
+  double warning_distance_m = 2.0;
+  double imminent_distance_m = 1.0;
+  double critical_distance_m = 0.5;
   double imminent_decelerate_mps2 = -3.0;
   double critical_decelerate_mps2 = -5.0;
 };
@@ -196,6 +228,12 @@ struct DynamicsMonitorConfig {
   bool slippery_road_enabled = true;
   bool vehicle_rollover_enabled = true;
   bool vehicle_drifting_enabled = true;
+  bool insufficient_braking_enabled = true;
+  double vehicle_mass_diff_threshold_kg = 60000.0;
+  double vehicle_mass_estimated_skip_timer_sec = 600.0;
+  double insufficient_braking_skip_timer_sec = 300.0;
+  double control_mass_min_kg = 11000.0;
+  double control_mass_max_kg = 50000.0;
   double dynamics_nominal_period_sec = 0.1;
   double dynamics_max_delta_time_sec = 1.0;
   double slip_rate_speed_threshold_kph = 5.0;
@@ -223,26 +261,12 @@ struct DynamicsMonitorConfig {
   double drifting_wheel_base_m = 5.0;
   double drifting_steer_ratio = 1423.9;
   double drifting_understeer_coefficient = 0.04;
-  double vehicle_yaw_rate_threshold = 0.4;
-  double vehicle_drifting_timer_sec = 1.0;
-};
-
-struct OccCollisionConfig {
-  double topic_timeout_sec = 1.0;
-  double max_consider_path_s_m = 80.0;
-  double time_step_sec = 0.1;
-  double ego_half_width_m = 1.3;
-  double ego_front_offset_m = 6.521;
-  double ego_rear_offset_m = 1.454;
-  double lateral_buffer_m = 0.2;
-  double warning_distance_m = 2.0;
-  double imminent_distance_m = 1.0;
-  double critical_distance_m = 0.5;
-  double imminent_decelerate_mps2 = -3.0;
-  double critical_decelerate_mps2 = -5.0;
+  double drifting_yaw_rate_threshold = 0.4;
+  double drifting_timer_sec = 0.8;
 };
 
 struct PlatoonSafetyConfig {
+  bool enabled = true;
   double warning_thw_sec = 0.8;
   double imminent_thw_sec = 0.5;
   double critical_thw_sec = 0.3;
@@ -323,6 +347,8 @@ struct VruAbnormalBehaviorAlarmConfig {
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
+  double min_lat_closing_mps = 0.3;
+  double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
 };
 
@@ -345,6 +371,11 @@ struct ClassifiedRiskConfig {
   VruAbnormalBehaviorAlarmConfig vru_abnormal_behavior;
   PotentialCutInAlarmConfig potential_cut_in;
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
+};
+
+// Shared hold for every risk alarm / model issue after the raw trigger drops.
+struct RiskConfig {
+  double min_alarm_hold_sec = 2.0;
 };
 
 struct LateralEscapeConfig {
@@ -371,6 +402,20 @@ struct LateralEscapeConfig {
   double controller_tracking_feedback_gain = 0.7;
   double controller_max_cross_track_error_m = 2.0;
   double controller_max_heading_error_deg = 25.0;
+  // Search-space lane gate. Defaults keep the previous eAES-style rule:
+  // dashed only, neighbor |l|>=3 m, coverage max(10 m, v^2/(2*2.0)).
+  bool require_dashed_marking = true;
+  double neighbor_min_abs_l_m = 3.0;
+  double coverage_min_m = 10.0;
+  double coverage_decel_mps2 = 2.0;
+  double coverage_v_min_kph = 10.0;
+  double coverage_v_max_kph = 90.0;
+  // Line may start this far ahead of ego; 0 requires coverage through x=0.
+  double coverage_start_max_m = 2.0;
+  // Scene-gate hysteresis. Open immediately; close after N consecutive denies.
+  // Permission / disabled / ledger forbid still close that frame.
+  std::size_t lateral_open_frames = 1;
+  std::size_t lateral_close_frames = 3;
 };
 
 // Top-level stage pipeline switches. Disabled stages are still constructed and
@@ -382,6 +427,10 @@ struct StagePipelineConfig {
 };
 
 struct SafetyGuardianConfig {
+  // When true, mirror safety.cc: skip the full guardian pipeline if HNP is not
+  // ready (chassis VehicleBodyInfo.hnp_work_status). Default false keeps
+  // current always-run behavior.
+  bool require_hnp_ready_to_run = false;
   InputConfig input;
   ControlPermissionConfig control_permission;
   StagePipelineConfig stage;
@@ -396,11 +445,12 @@ struct SafetyGuardianConfig {
   PlanningTrajectorySanityConfig planning_trajectory_sanity;
   TrailerCollisionConfig trailer_collision;
   PredictionObstacleCollisionConfig prediction_obstacle_collision;
-  DynamicsMonitorConfig dynamics_monitor;
   OccCollisionConfig occ_collision;
+  DynamicsMonitorConfig dynamics_monitor;
   PlatoonSafetyConfig platoon_safety;
   ClassifiedRiskConfig classified_risk;
   LateralEscapeConfig lateral_escape;
+  RiskConfig risk;
 };
 
 }  // namespace safety_guardian

@@ -5089,16 +5089,9 @@ void DebugTool::PublishSafetyFusion0BoxMarker() {
                            << ", heading=" << heading
                            << ", reserved_6=" << reserved_6;
   } else {
-    // reserved_1/2 carry fusion0.PosnX/Y (= perc_center + half_length along
-    // heading when fusion0 is active). Green FUSION/HOST boxes use
-    // perception_obstacle.position() as the CUBE center — undo the half-length
-    // shift so the pink box overlaps the tracked front vehicle in the same lane.
-    const double c = std::cos(heading);
-    const double s = std::sin(heading);
-    const double hx = length * 0.5;
-    const double center_x = x - hx * c;
-    const double center_y = y - hx * s;
-
+    // reserved_1/2 are already geometric center (same as green object_model).
+    const double center_x = x;
+    const double center_y = y;
     const double disp_x = center_x - x_1_;
     const double disp_y = center_y - y_1_;
 

@@ -9,6 +9,7 @@
 
 #include "common/debug/collision_event_debug.h"
 #include "common/debug/occ_collision_debug.h"
+#include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
 #include "common/ego/ego_model.h"
 #include "common/input/input_health.h"
@@ -59,6 +60,15 @@ class Frame {
     return occ_collision_debug_;
   }
 
+  PredictionObstacleCollisionDebug*
+  mutable_prediction_obstacle_collision_debug() {
+    return &prediction_obstacle_collision_debug_;
+  }
+  const PredictionObstacleCollisionDebug&
+  prediction_obstacle_collision_debug() const {
+    return prediction_obstacle_collision_debug_;
+  }
+
   CollisionEventDebugList* mutable_collision_event_debug() {
     return &collision_event_debug_;
   }
@@ -79,6 +89,7 @@ class Frame {
   PrimaryDriverModel primary_driver_model_;
   SafetyCoDriverModel safety_codriver_model_;
   OccCollisionDebug occ_collision_debug_;
+  PredictionObstacleCollisionDebug prediction_obstacle_collision_debug_;
   CollisionEventDebugList collision_event_debug_;
   TaskTraceDebugList task_trace_debug_;
 };

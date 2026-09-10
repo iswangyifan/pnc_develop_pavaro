@@ -57,8 +57,8 @@ struct EgoModel {
   bool has_state = false;
   bool has_chassis = false;
   bool has_capability_limits = false;
-  // TrailerDetection.angle is body-frame articulation; trailer_heading is world
-  // absolute when ego localization heading is available.
+  // TrailerDetection.angle is body-frame articulation; trailer_heading is
+  // loc-frame (loc_heading + articulation).
   bool has_trailer_heading = false;
   bool has_trailer_articulation = false;
   std::vector<ModelIssue> issues;

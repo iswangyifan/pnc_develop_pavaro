@@ -10,9 +10,9 @@
 
 #include "tasks/task.h"
 #include "truck_config.pb.h"
+#include "eudm.pb.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/controller/idm.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/eudm_adapter.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/solver/bicycle_model.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/solver/admm_ilqr_solver.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.h"
@@ -31,58 +31,27 @@ class MultiCandiTrajOptimizer : public Task {
                Frame* const frame) override;
 
  private:
-  struct LocalControllers {
-    IntelligentDriverModel idm;
-    PurePursuitController pp;
-    BicycleModel dynamics;
-  };
-
-  struct LaneTaskInfo {
-    std::string lane_id;
-    std::shared_ptr<ReferenceLineInfo> ref_line_info;
-    bool is_target_lane;
-    double idm_desired_speed_override;
-  };
-
-  struct PerLaneResult {
-    std::vector<CandidateTrajectory> candidates;
-    std::vector<std::vector<State>> optimized_states;
-    std::vector<std::vector<Control>> optimized_controls;
-    std::vector<uint8_t> solve_success;
-  };
-
   void Prepare(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame);
 
-  bool InitReferenceLineMap(
-      std::shared_ptr<ReferenceLineInfo> const target_reference_line_info,
-      Frame* const frame);
-
-  void ComputeCurvatureSpeedLimit(
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      double* const speed_limit) const;
-
-  bool SimulateTrajectory(
-      std::shared_ptr<ReferenceLineInfo> const ref_line_info,
-      bool use_free_road,
-      std::vector<State>* ref_traj,
-      std::vector<Control>* ref_controls,
-      IntelligentDriverModel& idm,
-      PurePursuitController& pp,
-      BicycleModel& dynamics,
-      const ObstacleSLCache& obs_sl_cache);
-
-  LocalControllers CreateLocalControllers(
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      double desired_velocity_override = -1.0) const;
-
-  std::vector<LaneTaskInfo> BuildLaneTasks(
+  // 遍历 opt_future 生成候选：定位目标车道的参考线、重采样初始解、剔除重复。
+  std::vector<CandidateTrajectory> BuildCandidates(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  bool RunPerLaneTasks(
-      Frame* const frame,
-      const std::vector<LaneTaskInfo>& lane_tasks,
+  bool BuildCandidateFromFuture(
+      Frame* const frame, const Future& future, const std::string& tag,
+      std::shared_ptr<ReferenceLineInfo> const fallback,
+      CandidateTrajectory* const candidate) const;
+
+  // target_lane_id → 参考线。id 为空时回退自车道，仍找不到则用 fallback。
+  std::shared_ptr<ReferenceLineInfo> ResolveReferenceLine(
+      Frame* const frame, const std::string& lane_id,
+      std::shared_ptr<ReferenceLineInfo> const fallback) const;
+
+  // 逐候选并行求解 ADMM-iLQR，剔除失败的候选。
+  bool SolveCandidates(
+      Frame* const frame, std::vector<CandidateTrajectory>* candidates,
       std::vector<std::vector<State>>* all_optimized_states,
       std::vector<std::vector<Control>>* all_optimized_controls);
 
@@ -92,18 +61,12 @@ class MultiCandiTrajOptimizer : public Task {
       const std::vector<std::vector<State>>& all_optimized_states,
       const std::vector<std::vector<Control>>& all_optimized_controls);
 
-  bool GetNearestFrontObstacles(
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      int time_index, State ego_state,
-      const ObstacleSLCache& obs_sl_cache,
-      ObstacleInfo* const nearest_obstacle);
+  // EUDM 断供时用上一帧被采纳的轨迹向前平移一个周期顶上；连续断供超过阈值
+  // 才降级到紧急停车。
+  bool FallbackToLastTrajectory(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  ObstacleSLCache PrecomputeObstacleSLCache(
-      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-      double start_time, int horizon, double time_step,
-      const std::unordered_map<std::string, TrackedObstacleState>&
-          tracked_obstacles);
-
+  // 加加速度与横向加加速度限幅，紧急停车轨迹生成用。
   void LimitLongitudinalControl(double dt, double last_acc,
                                 double* const desired_acc);
 
@@ -130,30 +93,30 @@ class MultiCandiTrajOptimizer : public Task {
       const Obstacle* obst_ptr,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  void UpdateObstacleTracking();
+  // EUDM ego_trajectory(步长 sim_time_step) → MCTO 的 horizon+1 个 state 与
+  // horizon 个 control(步长 time_step)。
+  bool ResampleEudmTrajectory(
+      const EudmTrajectory& ego_trajectory, std::vector<State>* ref_traj,
+      std::vector<Control>* ref_controls) const;
 
-  void GenerateLaneCandidates(const LaneTaskInfo& task_info,
-                               std::vector<CandidateTrajectory>* candidates);
-
-  bool GenerateCandidatesByPathSpeedData(
-      const LaneTaskInfo& task_info,
-      std::vector<CandidateTrajectory>* candidates);  
+  // 动作序列签名，用于剔除会解出同一条轨迹的重复 future。
+  static std::string ActionSequenceSignature(const ActionSequence& seq);
 
  private:
   pnc::TruckConfig truck_config_;
   MultiCandiTrajOptimizerConfig task_config_;
-  AdmmIlqrSolver admm_ilqr_solver_;
   TrajectoryEvaluator evaluator_;
 
   std::vector<CandidateTrajectory> candidates_;
-  std::unordered_map<std::string, std::shared_ptr<ReferenceLineInfo>>
-      reference_line_map_;
   pnc::TrajectoryPoint planning_start_point_;
   State init_state_;
   pnc::SLPoint truck_sl_;
   std::string last_best_lane_id_;
-  std::unordered_map<std::string, TrackedObstacleState> tracked_obstacles_;
-  double prev_frame_timestamp_ = -1.0;
+
+  // 上一帧被采纳的轨迹，EUDM 断供时向前平移一个周期顶上。
+  std::vector<State> last_states_;
+  std::vector<Control> last_controls_;
+  int consecutive_fallback_count_ = 0;
 };
 
 }  // namespace planning

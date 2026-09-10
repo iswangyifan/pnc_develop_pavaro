@@ -8,6 +8,8 @@
 #include <vector>
 #include <string>
 
+#include "pnc_point.pb.h"
+
 namespace deepway {
 namespace planning {
 
@@ -45,6 +47,10 @@ class PathBoundary {
 
   const bool is_path_boundary_clear() const;
 
+  void set_toll_gate_occ_pass_through_point(const pnc::PathPoint& point);
+  bool has_toll_gate_occ_pass_through_point() const;
+  const pnc::PathPoint& toll_gate_occ_pass_through_point() const;
+
   bool Vailed() const;
 
   double Length() const;
@@ -61,6 +67,8 @@ class PathBoundary {
   std::vector<std::pair<double, double>> path_boundary_;
   std::string blocking_obstacle_id_ = "";
   bool is_path_boundary_clear_ = true;
+  bool has_toll_gate_occ_pass_through_point_ = false;
+  pnc::PathPoint toll_gate_occ_pass_through_point_;
 };
 
 } // namespace planning 

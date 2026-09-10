@@ -76,22 +76,23 @@ void TestPredictionAndLaneQueriesExposeFactsWithoutSeverity() {
   ExpectTrue(world_model.QueryPredictionObstacles().front().id == 42,
              "prediction query should preserve obstacle id");
 
-  world_model.has_static_prediction_obstacles = true;
-  world_model.static_prediction_obstacles.push_back(obstacle);
+  obstacle.is_static = true;
+  world_model.has_processed_prediction_obstacles = true;
+  world_model.processed_prediction_obstacles.push_back(obstacle);
   WorldModelObstacle dynamic_obstacle;
   dynamic_obstacle.id = 43;
-  world_model.has_dynamic_prediction_obstacles = true;
-  world_model.dynamic_prediction_obstacles.push_back(dynamic_obstacle);
-  ExpectTrue(world_model.HasStaticPredictionObstacles(),
-             "static prediction obstacles should be valid");
-  ExpectTrue(world_model.HasDynamicPredictionObstacles(),
-             "dynamic prediction obstacles should be valid");
-  ExpectEqualSize(world_model.QueryStaticPredictionObstacles().size(), 1,
-                  "static prediction query should return one obstacle");
-  ExpectEqualSize(world_model.QueryDynamicPredictionObstacles().size(), 1,
-                  "dynamic prediction query should return one obstacle");
-  ExpectTrue(world_model.QueryDynamicPredictionObstacles().front().id == 43,
-             "dynamic prediction query should preserve obstacle id");
+  dynamic_obstacle.is_static = false;
+  world_model.processed_prediction_obstacles.push_back(dynamic_obstacle);
+  ExpectTrue(world_model.HasProcessedPredictionObstacles(),
+             "processed prediction obstacles should be valid");
+  ExpectEqualSize(world_model.QueryProcessedPredictionObstacles().size(), 2,
+                  "processed prediction query should return both obstacles");
+  ExpectTrue(world_model.QueryProcessedPredictionObstacles()[0].id == 42 &&
+                 world_model.QueryProcessedPredictionObstacles()[0].is_static,
+             "processed static prediction should preserve id and is_static");
+  ExpectTrue(world_model.QueryProcessedPredictionObstacles()[1].id == 43 &&
+                 !world_model.QueryProcessedPredictionObstacles()[1].is_static,
+             "processed dynamic prediction should preserve id and is_static");
 
   ExpectTrue(world_model.HasLaneLines(), "lane lines should be valid");
   ExpectEqualSize(world_model.QueryLaneLines().size(), 1,

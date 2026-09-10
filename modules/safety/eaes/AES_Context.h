@@ -128,6 +128,17 @@ struct AES_AI_HostInfo {
                               // position offset)
 };
 
+struct AES_FrenetState_T {
+  // On adc_trajectory; s is relative to ego. related uses rear-bumper xy.
+  float s = 0.0f;
+  float l = 0.0f;
+  float s_dot = 0.0f;
+  float l_dot = 0.0f;
+  float ds_min = 0.0f;  // nearest-along-path s for TTC (rear bumper for fusion[0])
+  bool sl_valid = false;
+  bool sl_vel_valid = false;
+};
+
 struct AES_ObjElement_T {
   uint8_t Num;              // target number
   float ID;               // target unique ID (0~255)
@@ -139,8 +150,8 @@ struct AES_ObjElement_T {
   float Width;          // target width (m)
   float Length;         // target length (m)
   float Angle;  // target heading angle (rad, counter-clockwise is positive)
-  float PosnX;  // longitudinal position (m, forward of host vehicle is positive)
-  float PosnY;  // lateral position (m, left of host vehicle is positive)
+  float PosnX;  // geometric-center longitudinal position (m, forward of host is positive)
+  float PosnY;  // geometric-center lateral position (m, left of host is positive)
   float Box_LeftBottom_LongDist;  // boundary box left bottom longitudinal distance (m)
   float Box_LeftBottom_LatDist;   // boundary box left bottom lateral distance (m)
   float Box_RightTop_LongDist;  // boundary box right top longitudinal distance (m)
@@ -156,6 +167,7 @@ struct AES_ObjElement_T {
   float Xolc;             // lateral offset to pre-collision time (XOLC, s)
   float TTC;              // time to collision (TTC, s)
   float Age;              // target age (s)
+  AES_FrenetState_T frenet;
 };
 struct AES_Obj_T {
   AES_ObjElement_T obstacle_Front_FCW_Car;  // front FCW vehicle target
@@ -330,12 +342,23 @@ class AESStateMemory {
   Kalman1D lat_acc_kf;  // Kalman filter for lateral acceleration
 
   struct PredObjAccelHist {
+    static constexpr int kWindow = 5;
     uint32_t last_id = 0;
-    float prev_vx = 0.0f;
-    float prev_vy = 0.0f;
+    double last_timestamp_sec = 0.0;
+    float t[kWindow] = {};
+    float vx[kWindow] = {};
+    float vy[kWindow] = {};
+    int count = 0;
+    int head = 0;
     float filtered_ax = 0.0f;
     float filtered_ay = 0.0f;
     bool valid = false;
+
+    void Reset();
+    void UpdateFromVelocity(uint32_t id, float vx_abs, float vy_abs,
+                            double timestamp_sec, float fallback_dt,
+                            float* ax, float* ay);
+    int SampleIndex(int oldest_offset) const;
   };
   PredObjAccelHist pred_obj_accel_hist[32];
 };

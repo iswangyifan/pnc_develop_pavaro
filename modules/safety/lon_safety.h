@@ -6,11 +6,13 @@
 #define SAFETY_LON_SAFETY_H_
 
 #include <memory>
+#include <deque>
 #include <string>
 #include <vector>
 
 #include "common/local_view.h"
 #include "safety/common/lookup_table_1d.h"
+#include "perception_obstacle.pb.h"
 #include "safety_config.pb.h"
 #include "safety_output.pb.h"
 
@@ -100,6 +102,15 @@ class LonSafety {
   bool od_fcw_warning_latch_ = false;
   double od_fcw_warning_start_time_ = 0.0;
 
+  // Low-speed front-vehicle deceleration estimation state.
+  double filtered_front_vehicle_speed_ = 0.0;
+  double front_vehicle_accspd_ = 0.0;
+  int stable_deceleration_count_ = 0;
+  int invalid_acceleration_count_ = 0;
+  int previous_aeb_target_id_ = 9999;
+  double aeb_target_start_time_ = 0.0;
+  bool filtered_front_vehicle_speed_initialized_ = false;
+
  public:
   void Reset() {
     od_aeb_brake_latch_ = false;
@@ -113,6 +124,13 @@ class LonSafety {
     warning_time_ = 0;
     occ_warning_seq_ = 0;
     occ_control_seq_ = 0;
+    filtered_front_vehicle_speed_ = 0.0;
+    front_vehicle_accspd_ = 0.0;
+    stable_deceleration_count_ = 0;
+    invalid_acceleration_count_ = 0;
+    previous_aeb_target_id_ = 9999;
+    aeb_target_start_time_ = 0.0;
+    filtered_front_vehicle_speed_initialized_ = false;
   }
 };
 

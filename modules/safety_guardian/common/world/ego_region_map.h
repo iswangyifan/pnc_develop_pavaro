@@ -13,8 +13,10 @@ namespace deepway {
 namespace safety_guardian {
 
 // Ego-centric spatial region map used to classify nearby obstacles.
-// Polygons are in the same world / localization frame as EgoState.
-// Overlaps between regions are intentional.
+// Polygons are in the vehicle / loc frame (EgoState::loc_*).
+// Region polygons may overlap (side / high-risk / blind / driving). Obstacle
+// classification treats ego_body as exclusive: a tractor/trailer overlap is
+// not tagged as any other region.
 struct EgoRegionMap {
   bool HasBody() const {
     return !tractor_polygon.empty() || !trailer_polygon.empty();

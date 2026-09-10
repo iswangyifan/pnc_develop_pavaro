@@ -1,0 +1,107 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/ego_geometry.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "common/math/math_utils.h"
+#include "common/truck_state/truck_state_provider.h"
+
+namespace deepway {
+namespace planning {
+
+constexpr double kTrailerFadeInSpeed = 25.0 / 3.6;  // m/s
+constexpr double kTrailerFullSpeed = 55.0 / 3.6;    // m/s
+
+double MaxRearReach(const pnc::TruckConfig& truck) {
+  const auto& cfg = truck.tractor_config();
+  const double tractor_rear = 0.5 * cfg.length() - cfg.rear_axle_to_center();
+  if (!pnc::TruckStateProvider::is_trailer_jointed()) {
+    return tractor_rear;
+  }
+  const auto& tr = truck.trailer_config();
+  return std::max(tractor_rear, truck.tractor_rear_axle_to_hitch() +
+                                    tr.front_axle_to_center() +
+                                    tr.back_edge_to_center());
+}
+
+double RearReach(const pnc::TruckConfig& truck, const double ego_speed) {
+  const auto& cfg = truck.tractor_config();
+  const double tractor_rear = 0.5 * cfg.length() - cfg.rear_axle_to_center();
+  const double r = pnc::Clamp(
+      (ego_speed - kTrailerFadeInSpeed) /
+          (kTrailerFullSpeed - kTrailerFadeInSpeed),
+      0.0, 1.0);
+  return tractor_rear + r * (MaxRearReach(truck) - tractor_rear);
+}
+
+double SpeedDependentLatMargin(const ConstraintConfig& config,
+                               const double ego_speed) {
+  const double base = config.lat_safety_margin();
+  constexpr double v_low = 30.0 / 3.6;
+  constexpr double v_high = 60.0 / 3.6;
+  constexpr double kExtra = 0.4;
+  if (ego_speed <= v_low) {
+    return base;
+  }
+  if (ego_speed >= v_high) {
+    return base + kExtra;
+  }
+  return base + (ego_speed - v_low) / (v_high - v_low) * kExtra;
+}
+
+double SpeedDependentLonMargin(const ConstraintConfig& config,
+                               const double ego_speed) {
+  const double base = config.lon_safety_margin();
+  // 停车间距。多边形已经含了两车车身，这是车头到车尾的净距。
+  constexpr double kStandstillGap = 1.0;
+  constexpr double kFullMarginSpeed = 30.0 / 3.6;
+  if (base <= kStandstillGap) {
+    return base;
+  }
+  const double r = pnc::Clamp(ego_speed / kFullMarginSpeed, 0.0, 1.0);
+  return kStandstillGap + (base - kStandstillGap) * r;
+}
+
+double EgoCollisionReach(const pnc::TruckConfig& truck, const double lon_margin,
+                         const double lat_margin) {
+  const auto& cfg = truck.tractor_config();
+  const double front =
+      0.5 * cfg.length() + cfg.rear_axle_to_center() + lon_margin;
+  const double rear = MaxRearReach(truck) + kRearClearBuffer;
+  const double lat = 0.5 * cfg.width() + lat_margin;
+  return std::hypot(std::max(front, rear), lat);
+}
+
+EgoFootprints MakeEgoFootprints(const pnc::TruckConfig& truck,
+                                const std::vector<State>& X_ref,
+                                const double lon_margin,
+                                const double lat_margin) {
+  const auto& cfg = truck.tractor_config();
+  const double half_len = 0.5 * cfg.length();
+  const double half_wid = 0.5 * cfg.width();
+  const double center_offset = cfg.rear_axle_to_center();
+
+  EgoFootprints out;
+  out.full.reserve(X_ref.size());
+  out.geo.reserve(X_ref.size());
+  for (const auto& x : X_ref) {
+    const double rear = center_offset + RearReach(truck, x(3));
+    out.full.push_back(BuildReflectedEgoFootprint(
+        x(2), half_len + lon_margin, rear + kRearClearBuffer,
+        half_wid + lat_margin, center_offset));
+    // 几何版：纯车身。读绕行法向和量实际重叠只应看物理量。
+    out.geo.push_back(BuildReflectedEgoFootprint(x(2), half_len, rear, half_wid,
+                                                 center_offset));
+    // 这里规范化一次，Minkowski 热路径就不用对每个障碍物重复做。
+    NormalizeConvex(&out.full.back());
+    NormalizeConvex(&out.geo.back());
+  }
+  return out;
+}
+
+}  // namespace planning
+}  // namespace deepway

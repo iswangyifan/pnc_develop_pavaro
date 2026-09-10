@@ -24,6 +24,19 @@
 namespace deepway {
 namespace planning {
 
+struct ProjectInfo {
+  std::string lane_id;
+  double s;
+  double l;
+
+  ProjectInfo() = default;
+
+  ProjectInfo(const std::string& _id, const double _s, const double _l)
+      : lane_id(_id)
+      , s(_s)
+      , l(_l) {}
+};
+
 enum ManeuverType {
   UNKNOWN = 0,
   STATIONARY = 1,
@@ -69,7 +82,7 @@ class Obstacle {
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
 
-  const pnc::occ::OBB& occ_obb() {
+  const pnc::occ::OBB& occ_obb() const {
     return occ_obb_;
   }
 
@@ -149,6 +162,27 @@ class Obstacle {
 
   STBoundary CalculateSTBoundary(const std::vector<pnc::PathPoint>& path);
   void EraseStBoundary() { st_boundary_ = STBoundary(); }
+  
+  void InsertProjectInfo(const ProjectInfo& project_info) {
+    project_infos_.push_back(project_info);
+  }
+
+  std::vector<ProjectInfo> project_infos() const {
+    return project_infos_;
+  }
+
+  void set_nearest_project_info(const ProjectInfo& nearest_project_info) {
+    nearest_project_info_ = nearest_project_info;
+  }
+
+  ProjectInfo nearest_project_info() const {
+    return nearest_project_info_;
+  }
+
+  double length() const {
+    return perception_obstacle_.length();
+  }
+
 
  private:
   static void TransformOccBoxToPerceptionObstacle(
@@ -182,6 +216,9 @@ class Obstacle {
   bool is_lead_vehicle_ = false;
   
   pnc::occ::OBB occ_obb_;
+  
+  ProjectInfo nearest_project_info_;
+  std::vector<ProjectInfo> project_infos_;
 };
 
 typedef IndexedList<std::string, Obstacle> IndexedObstacles;

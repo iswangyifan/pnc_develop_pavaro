@@ -18,6 +18,7 @@
 #endif
 #include "common/gflags/global_gflags.h"
 #include "common/logger.h"
+#include "common/interface/ros/slave_topic.h"
 #include "common/time/time.h"
 #include "pavaro/lib/module_loader.h"
 
@@ -32,6 +33,23 @@ SafetyGuardianNode::~SafetyGuardianNode() {
     apollo::os::computing::Timer::Instance()->RemoveTask(timer_id_);
     timer_id_ = 0;
   }
+}
+
+std::string SafetyGuardianNode::SubTopic(const std::string& master_topic) const {
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, subscribe " << topic << " instead of "
+          << master_topic;
+  }
+  return topic;
+}
+
+std::string SafetyGuardianNode::PubTopic(const std::string& master_topic) const {
+  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  if (topic != master_topic) {
+    AINFO << "slave board, publish " << topic << " instead of " << master_topic;
+  }
+  return topic;
 }
 
 bool SafetyGuardianNode::Init(const std::string& mode) {
@@ -69,7 +87,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
   // Create subscribers
   sub_prediction_ =
       _node->CreateSubscriber<perception_em_msgs::msg::PredictionObstacles>(
-          "/perception/em/prediction",
+          SubTopic("/perception/em/prediction"),
           [this](const std::shared_ptr<
                   perception_em_msgs::msg::PredictionObstacles>& msg) {
             this->prediction_callback(msg);
@@ -77,7 +95,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_lead_vehicles_ =
       _node->CreateSubscriber<perception_em_msgs::msg::PredictionLeadVehicles>(
-          "/perception/em/predictionleadervehicle",
+          SubTopic("/perception/em/predictionleadervehicle"),
           [this](const std::shared_ptr<
                   perception_em_msgs::msg::PredictionLeadVehicles>& msg) {
             this->lead_vehicles_callback(msg);
@@ -85,23 +103,15 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_trailer_detection_ =
       _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
-          "/perception/em/inner/lidar_trailer_detection",
+          SubTopic("/perception/em/inner/lidar_trailer_detection"),
           [this](const std::shared_ptr<
                   perception_em_msgs::msg::TrailerDetection>& msg) {
             this->trailer_detection_callback(msg);
           });
 
-  sub_v2v_trailer_detection_ =
-      _node->CreateSubscriber<perception_em_msgs::msg::TrailerDetection>(
-          "/v2v/perception/em/inner/lidar_trailer_detection",
-          [this](const std::shared_ptr<
-                  perception_em_msgs::msg::TrailerDetection>& msg) {
-            this->v2v_trailer_detection_callback(msg);
-          });
-
   sub_localization_ =
       _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
-          "/localization/output",
+          SubTopic("/localization/output"),
           [this](const std::shared_ptr<
                   localization_msgs::msg::LocalizeOutput>& msg) {
             this->localization_callback(msg);
@@ -109,14 +119,14 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_chassis_ =
       _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
-          "/data_interface/chassis/chassis_info",
+          SubTopic("/data_interface/chassis/chassis_info"),
           [this](const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg) {
             this->chassis_callback(msg);
           });
 
   sub_vehicle_body_ =
       _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
-          "/data_interface/chassis/vehicle_body",
+          SubTopic("/data_interface/chassis/vehicle_body"),
           [this](const std::shared_ptr<
                   chassis_msgs::msg::VehicleBodyInfo>& msg) {
             this->vehicle_body_callback(msg);
@@ -124,14 +134,14 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_planning_ =
       _node->CreateSubscriber<planning_msgs::msg::Planning>(
-          "/pnc/planning",
+          SubTopic("/pnc/planning"),
           [this](const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
             this->planning_callback(msg);
           });
 
   sub_em_lanes_ =
       _node->CreateSubscriber<perception_em_msgs::msg::EmLanes>(
-          "/perception/em/lanes",
+          SubTopic("/perception/em/lanes"),
           [this](const std::shared_ptr<
                   perception_em_msgs::msg::EmLanes>& msg) {
             this->em_lanes_callback(msg);
@@ -139,7 +149,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_reference_lines_ =
       _node->CreateSubscriber<planning_msgs::msg::ReferenceLines>(
-          "/pnc/ref_lines",
+          SubTopic("/pnc/ref_lines"),
           [this](const std::shared_ptr<
                   planning_msgs::msg::ReferenceLines>& msg) {
             this->reference_lines_callback(msg);
@@ -147,14 +157,14 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_control_ =
       _node->CreateSubscriber<control_msgs::msg::Control>(
-          "/pnc/control",
+          SubTopic("/pnc/control"),
           [this](const std::shared_ptr<control_msgs::msg::Control>& msg) {
             this->control_callback(msg);
           });
 
   sub_occ_obstacles_ =
       _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
-          "/perception/em/occ_polygons",
+          SubTopic("/perception/em/occ_polygons"),
           [this](const std::shared_ptr<
                   perception_em_msgs::msg::OccObstacles>& msg) {
             this->occ_obstacles_callback(msg);
@@ -162,7 +172,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 
   sub_map_mark_info_ =
       _node->CreateSubscriber<map_info_msgs::msg::MapMarkInfo>(
-          "/map_mark_info",
+          SubTopic("/map_mark_info"),
           [this](const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg) {
             this->map_mark_info_callback(msg);
           });
@@ -170,7 +180,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
   // Create publisher
   pub_safety_guardian_ =
       _node->CreatePublisher<safety_guardian_msgs::msg::SafetyGuardian>(
-          "/pnc/safety_guardian");
+          PubTopic("/pnc/safety_guardian"));
 
   // Create 10Hz timer (100ms cycle)
   auto timer_task = apollo::os::computing::Timer::Instance()->AddTask(
@@ -239,16 +249,6 @@ void SafetyGuardianNode::lead_vehicles_callback(
   input_snapshot_.lead_vehicles_snapshot = std::move(snapshot);
   MarkReceived(&input_snapshot_.lead_vehicles,
                input_snapshot_.lead_vehicles_snapshot.header().timestamp_sec());
-}
-
-void SafetyGuardianNode::v2v_trailer_detection_callback(
-    const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
-  deepway::pnc::TrailerDetection snapshot;
-  deepway::pnc::TrailerDetectionConversion(msg, &snapshot);
-  const double timestamp_sec = snapshot.header().timestamp_sec();
-  std::lock_guard<std::mutex> lock(input_mutex_);
-  input_snapshot_.v2v_trailer_detection_snapshot = std::move(snapshot);
-  MarkReceived(&input_snapshot_.v2v_trailer_detection, timestamp_sec);
 }
 
 void SafetyGuardianNode::trailer_detection_callback(

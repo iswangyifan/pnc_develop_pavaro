@@ -8,8 +8,6 @@
 #include <cmath>
 #include <sstream>
 
-#include "common/logger.h"
-
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -79,6 +77,7 @@ DynamicsMonitorCheckResult VehicleRolloverCheck::Check(
   DynamicsMonitorCheckResult result;
   result.target_id = "vehicle_rollover";
   if (!ego_state.valid || !std::isfinite(ego_state.lateral_acceleration_mps2)) {
+    result.info = "skip=invalid_ego";
     continuous_risk_sec_ = 0.0;
     consecutive_warning_frames_ = 0;
     return result;
@@ -96,17 +95,15 @@ DynamicsMonitorCheckResult VehicleRolloverCheck::Check(
       consecutive_warning_frames_ = 0;
     }
     result.warning_active = consecutive_warning_frames_ >= required;
-    if (result.warning_active && consecutive_warning_frames_ == required) {
-      AINFO << "rollover warning active lat_accel_mps2="
-            << ego_state.lateral_acceleration_mps2 << " ltr=" << ltr
-            << " yaw_rate=" << ego_state.yaw_rate
-            << " consecutive_frames=" << consecutive_warning_frames_;
-    }
   } else {
     consecutive_warning_frames_ = 0;
   }
 
   if (!config.vehicle_rollover_enabled) {
+    std::ostringstream info;
+    info << "skip=ltr_disabled ay=" << ego_state.lateral_acceleration_mps2
+         << " ltr=" << ltr << " warning_frames=" << consecutive_warning_frames_;
+    result.info = info.str();
     continuous_risk_sec_ = 0.0;
     return result;
   }
@@ -121,6 +118,13 @@ DynamicsMonitorCheckResult VehicleRolloverCheck::Check(
     continuous_risk_sec_ = 0.0;
   }
 
+  std::ostringstream info;
+  info << "ltr=" << ltr << " ay=" << ego_state.lateral_acceleration_mps2
+       << " yaw=" << ego_state.yaw_rate << " spd=" << ego_state.speed_mps
+       << " continuous_sec=" << continuous_risk_sec_
+       << " warning_frames=" << consecutive_warning_frames_;
+  result.info = info.str();
+
   if (continuous_risk_sec_ > config.vehicle_rollover_timer_sec) {
     result.triggered = true;
     result.code = "VEHICLE_ROLLOVER";
@@ -128,11 +132,7 @@ DynamicsMonitorCheckResult VehicleRolloverCheck::Check(
     result.metric = std::fabs(ltr);
     result.metric_unit = "ratio";
     result.duration_sec = continuous_risk_sec_;
-    std::ostringstream stream;
-    stream << "dynamics monitor rollover: ltr=" << ltr
-           << " lateral_accel_mps2=" << ego_state.lateral_acceleration_mps2
-           << " continuous_sec=" << continuous_risk_sec_;
-    result.reason = stream.str();
+    result.reason = result.info;
   }
   return result;
 }

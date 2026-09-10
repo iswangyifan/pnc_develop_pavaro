@@ -22,6 +22,8 @@ struct OccupancyPathCollisionClearance {
   double buffered_clearance_m = std::numeric_limits<double>::infinity();
   WorldModelTrajectoryPoint closest_point;
   CollisionContactDetail contact_detail;
+  // Highest cull/query stage reached (coarse_aabb / coarse_window / precise).
+  std::string decision_stage;
 };
 
 // Query collision against time samples (tractor + optional trailer).
@@ -31,6 +33,17 @@ OccupancyPathCollisionClearance QueryOccupancyPathCollision(
     const PredictionObstacleCollisionConfig& tractor_config,
     const TrailerCollisionConfig& trailer_config,
     bool trailer_jointed,
+    double broad_phase_expansion_m);
+
+// Static prediction obstacles: coarse time-window envelopes on samples, then
+// per-sample polygon refine inside hit windows.
+OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
+    const EgoPredictedTrajectory& predicted_path,
+    const std::vector<CollisionQueryObject>& objects,
+    const PredictionObstacleCollisionConfig& tractor_config,
+    const TrailerCollisionConfig& trailer_config,
+    bool trailer_jointed,
+    double horizon_sec,
     double broad_phase_expansion_m);
 
 }  // namespace safety_guardian

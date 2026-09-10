@@ -33,6 +33,18 @@ class EgoLongitudinalMotionEstimator {
   double filtered_acceleration_mps2_ = 0.0;
 };
 
+class EgoYawRateEstimator {
+ public:
+  void Reset();
+  double Update(double timestamp_sec, double raw_yaw_rate_radps,
+                const EgoPredictedTrajectoryConfig& config);
+
+ private:
+  bool initialized_ = false;
+  double last_timestamp_sec_ = 0.0;
+  double filtered_yaw_rate_radps_ = 0.0;
+};
+
 // Build projected path geometry and time samples. Planning contributes only
 // path-point geometry. Longitudinal motion comes from the ego estimator.
 void BuildEgoPredictedTrajectory(
@@ -42,6 +54,30 @@ void BuildEgoPredictedTrajectory(
     const EgoPredictedTrajectoryConfig& trajectory_config,
     const PredictionObstacleCollisionConfig& tractor_shape_config,
     const TrailerCollisionConfig& trailer_config,
+    EgoPredictedTrajectory* predicted_path);
+
+// Build an ego trajectory from the currently measured vehicle motion. This
+// path is used when manual driving is active or when the planning path is not
+// available. Yaw rate is preferred; steering angle is used as a fallback.
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    EgoPredictedTrajectory* predicted_path);
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
     EgoPredictedTrajectory* predicted_path);
 
 }  // namespace safety_guardian

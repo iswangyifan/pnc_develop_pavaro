@@ -18,6 +18,22 @@ namespace planning {
 namespace {
   constexpr double kRetainLength = 50.0;
   using SXYPoint = TargetVehicle::SXYPoint;
+
+// 选领航车优先挑大车（卡车/挂车/工程车/大巴）。
+bool IsHeavyVehicleSubType(pnc::PerceptionObstacle::SubType sub_type) {
+  switch (sub_type) {
+    case pnc::PerceptionObstacle::ST_LIGHT_TRUCK:
+    case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+    case pnc::PerceptionObstacle::ST_TRAILER:
+    case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+    case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
+    case pnc::PerceptionObstacle::ST_FIRE_ENGINE:
+    case pnc::PerceptionObstacle::ST_BUS:
+      return true;
+    default:
+      return false;
+  }
+}
 }
 
 void TargetVehicle::UpdateInfo(std::list<ReferenceLine>& reference_lines,
@@ -152,12 +168,7 @@ void TargetVehicle::FindTargetVehicleByPosition() {
       continue;
     }
     double type_cost = 0.0;
-    if (obstacle->perception_obstacle().sub_type() !=
-            pnc::PerceptionObstacle::SubType::
-                PerceptionObstacle_SubType_ST_TRUCK &&
-        obstacle->perception_obstacle().sub_type() !=
-            pnc::PerceptionObstacle::SubType::
-                PerceptionObstacle_SubType_ST_BUS) {
+    if (!IsHeavyVehicleSubType(obstacle->perception_obstacle().sub_type())) {
       type_cost = 1e6;
     }
     double target_change_cost = 0.0;

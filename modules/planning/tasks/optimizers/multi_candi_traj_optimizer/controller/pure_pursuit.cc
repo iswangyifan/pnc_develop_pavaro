@@ -6,13 +6,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 
 namespace deepway {
 namespace planning {
-
 bool PurePursuitController::Init(double wheelbase, double lookahead_dist_ratio,
                                  double min_lookahead_dist) {
   wheelbase_ = wheelbase;
@@ -25,6 +25,14 @@ bool PurePursuitController::Init(double wheelbase, double lookahead_dist_ratio,
 bool PurePursuitController::ComputeControlCommand(
     const std::vector<pnc::PathPoint>& path,
     const Eigen::Vector4d& vehicle_state, double* const steer) {
+  return ComputeControlCommandWithShift(path, vehicle_state,
+                                        /*lat_track_offset=*/0.0, steer);
+}
+
+bool PurePursuitController::ComputeControlCommandWithShift(
+    const std::vector<pnc::PathPoint>& path,
+    const Eigen::Vector4d& vehicle_state, double lat_track_offset,
+    double* const steer) {
   if (!is_initialized_) {
     AERROR << "PurePursuitController has not been initialized.";
     return false;
@@ -39,91 +47,125 @@ bool PurePursuitController::ComputeControlCommand(
   }
 
   // 1. Calculate Lookahead Distance
-  const double vehicle_speed = vehicle_state(3);  // v from [x, y, theta, v]
+  const int closest_index = FindClosestIndex(path, vehicle_state);
   const double lookahead_dist =
-      vehicle_speed * lookahead_dist_ratio_ + min_lookahead_dist_;
+      vehicle_state(3) * lookahead_dist_ratio_ + min_lookahead_dist_;
 
   // 2. Search for the Target Point
   pnc::PathPoint target_point;
-  if (!SearchTargetPoint(path, vehicle_state, lookahead_dist,
-                         &target_point)) {
+  bool extrapolated = false;
+  if (!SearchTargetPoint(path, vehicle_state(0), vehicle_state(1),
+                         closest_index, lookahead_dist, &target_point,
+                         &extrapolated)) {
     AWARN << "Failed to find target point.";
     return false;
   }
-  // ADEBUG  << "Vehicle x: " << vehicle_state(0)
-  //         << ", y: " << vehicle_state(1)
-  //         << ", speed: " << vehicle_speed << "; lookahead_dist: " << lookahead_dist;
-  // ADEBUG  << "Target point x: " << target_point.x()
-  //         << ", y: " << target_point.y();
+
+  // Shift target_point laterally by lat_track_offset toward ego vehicle
+  // along the reference line's lateral coordinate system.
+  const double sin_theta = std::sin(target_point.theta());
+  const double cos_theta = std::cos(target_point.theta());
+  target_point.set_x(target_point.x() + lat_track_offset * (-sin_theta));
+  target_point.set_y(target_point.y() + lat_track_offset * cos_theta);
 
   // 3. Calculate the steering angle
-  // Transform the target point to the vehicle's coordinate system
-  const double rear_axle_x = vehicle_state(0);    // x from [x, y, theta, v]
-  const double rear_axle_y = vehicle_state(1);    // y from [x, y, theta, v]
-  const double rear_axle_yaw = vehicle_state(2);  // theta from [x, y, theta, v]
-
-  const double target_local_x =
-      (target_point.x() - rear_axle_x) * std::cos(rear_axle_yaw) +
-      (target_point.y() - rear_axle_y) * std::sin(rear_axle_yaw);
-  const double target_local_y =
-      -(target_point.x() - rear_axle_x) * std::sin(rear_axle_yaw) +
-      (target_point.y() - rear_axle_y) * std::cos(rear_axle_yaw);
-
-  // Calculate the angle alpha between the vehicle's longitudinal axis and the
-  // target point
-  const double alpha = std::atan2(target_local_y, target_local_x);
-
-  // Calculate the front wheel steering angle delta based on pure pursuit
-  // geometry
-  *steer = std::atan2(2.0 * wheelbase_ * std::sin(alpha), lookahead_dist);
-
+  const double alpha = SightAngle(vehicle_state(0), vehicle_state(1),
+                                  vehicle_state(2), target_point);
+  double kappa_ref = 0.0;
+  double alpha_ref = 0.0;
+  if (!extrapolated) {
+    ComputeReferenceBaseline(path, closest_index, lookahead_dist, &kappa_ref,
+                             &alpha_ref);
+  }
+  *steer = std::atan(wheelbase_ * kappa_ref) +
+           std::atan2(2.0 * wheelbase_ * std::sin(alpha - alpha_ref),
+                      lookahead_dist);
   return true;
 }
 
-bool PurePursuitController::SearchTargetPoint(
-    const std::vector<pnc::PathPoint>& path,
-    const Eigen::Vector4d& vehicle_state, const double lookahead_dist,
-    pnc::PathPoint* const target_point) {
-  if (path.empty()) {
+bool PurePursuitController::ComputeReferenceBaseline(
+    const std::vector<pnc::PathPoint>& path, const int closest_index,
+    const double lookahead_dist, double* const kappa_ref,
+    double* const alpha_ref) const {
+  *kappa_ref = 0.0;
+  *alpha_ref = 0.0;
+  if (closest_index < 0 || closest_index >= static_cast<int>(path.size())) {
     return false;
   }
 
+  const pnc::PathPoint& anchor = path[closest_index];
+  if (!anchor.has_kappa()) {
+    return false;  // 路径不带曲率，无从前馈，保持原行为
+  }
+
+  pnc::PathPoint ref_target;
+  bool extrapolated = false;
+  if (!SearchTargetPoint(path, anchor.x(), anchor.y(), closest_index,
+                         lookahead_dist, &ref_target, &extrapolated) ||
+      extrapolated) {
+    return false;
+  }
+
+  *kappa_ref = anchor.kappa();
+  *alpha_ref = SightAngle(anchor.x(), anchor.y(), anchor.theta(), ref_target);
+  return true;
+}
+
+double PurePursuitController::SightAngle(
+    const double x, const double y, const double theta,
+    const pnc::PathPoint& target) const {
+  const double dx = target.x() - x;
+  const double dy = target.y() - y;
+  return std::atan2(-dx * std::sin(theta) + dy * std::cos(theta),
+                    dx * std::cos(theta) + dy * std::sin(theta));
+}
+
+int PurePursuitController::FindClosestIndex(
+    const std::vector<pnc::PathPoint>& path,
+    const Eigen::Vector4d& vehicle_state) const {
   const double rear_axle_x = vehicle_state(0);  // x from [x, y, theta, v]
   const double rear_axle_y = vehicle_state(1);  // y from [x, y, theta, v]
   double min_dist_sq = std::numeric_limits<double>::max();
-  int closest_point_index = -1;
-
-  // Find the closest point on the path to the vehicle's rear axle
-  for (int i = 0; i < path.size(); ++i) {
+  int closest_index = -1;
+  for (int i = 0; i < static_cast<int>(path.size()); ++i) {
     const double dx = path[i].x() - rear_axle_x;
     const double dy = path[i].y() - rear_axle_y;
     const double dist_sq = dx * dx + dy * dy;
     if (dist_sq < min_dist_sq) {
       min_dist_sq = dist_sq;
-      closest_point_index = i;
+      closest_index = i;
     }
   }
+  return closest_index;
+}
 
-  if (closest_point_index == -1) {
+bool PurePursuitController::SearchTargetPoint(
+    const std::vector<pnc::PathPoint>& path, const double anchor_x,
+    const double anchor_y, const int closest_index, const double lookahead_dist,
+    pnc::PathPoint* const target_point, bool* const extrapolated) const {
+  // 空路径时 closest_index 为 -1，由下面的越界判断一并挡掉。
+  if (closest_index < 0 || closest_index >= static_cast<int>(path.size())) {
     return false;
   }
+  *extrapolated = false;
 
   // Boundary protection: if the closest point is the last path point, the
   // vehicle has reached or driven past the end of the finite-length path.
   // Pinning the target to the fixed last point would make pure pursuit curl
   // back toward it once the vehicle overshoots; extrapolate a virtual target
   // straight ahead along the end heading instead.
-  if (closest_point_index == static_cast<int>(path.size()) - 1) {
-    *target_point =
-        ExtrapolateTargetBeyondEnd(path.back(), vehicle_state, lookahead_dist);
+  if (closest_index == static_cast<int>(path.size()) - 1) {
+    *target_point = ExtrapolateTargetBeyondEnd(path.back(), anchor_x, anchor_y,
+                                               lookahead_dist);
+    *extrapolated = true;
     return true;
   }
 
   // Starting from the closest point, search backwards for the first point with
   // a distance greater than the lookahead distance
-  for (int i = closest_point_index; i < path.size(); ++i) {
-    const double dx = path[i].x() - rear_axle_x;
-    const double dy = path[i].y() - rear_axle_y;
+  for (int i = closest_index; i < static_cast<int>(path.size()); ++i) {
+    const double dx = path[i].x() - anchor_x;
+    const double dy = path[i].y() - anchor_y;
     const double dist = std::sqrt(dx * dx + dy * dy);
 
     if (dist >= lookahead_dist) {
@@ -137,9 +179,8 @@ bool PurePursuitController::SearchTargetPoint(
       // to find the exact lookahead point
       const auto& prev_pt = path[i - 1];
       const auto& curr_pt = path[i];
-      const double prev_dist =
-          std::sqrt(std::pow(prev_pt.x() - rear_axle_x, 2) +
-                    std::pow(prev_pt.y() - rear_axle_y, 2));
+      const double prev_dist = std::sqrt(std::pow(prev_pt.x() - anchor_x, 2) +
+                                         std::pow(prev_pt.y() - anchor_y, 2));
 
       const double ratio = (lookahead_dist - prev_dist) / (dist - prev_dist);
 
@@ -148,6 +189,13 @@ bool PurePursuitController::SearchTargetPoint(
                                     ratio * (curr_pt.x() - prev_pt.x()));
       interpolated_path_point.set_y(prev_pt.y() +
                                     ratio * (curr_pt.y() - prev_pt.y()));
+      interpolated_path_point.set_theta(pnc::NormalizeAngle(
+          prev_pt.theta() +
+          ratio * pnc::AngleDiff(prev_pt.theta(), curr_pt.theta())));
+      if (prev_pt.has_kappa() && curr_pt.has_kappa()) {
+        interpolated_path_point.set_kappa(
+            prev_pt.kappa() + ratio * (curr_pt.kappa() - prev_pt.kappa()));
+      }
       *target_point = interpolated_path_point;
       return true;
     }
@@ -156,22 +204,23 @@ bool PurePursuitController::SearchTargetPoint(
   // No point beyond the lookahead distance was found before the path ended:
   // the vehicle is near/past the end. Extrapolate straight ahead rather than
   // pinning the target to the last point.
-  *target_point =
-      ExtrapolateTargetBeyondEnd(path.back(), vehicle_state, lookahead_dist);
+  *target_point = ExtrapolateTargetBeyondEnd(path.back(), anchor_x, anchor_y,
+                                             lookahead_dist);
+  *extrapolated = true;
   return true;
 }
 
 pnc::PathPoint PurePursuitController::ExtrapolateTargetBeyondEnd(
-    const pnc::PathPoint& last_point, const Eigen::Vector4d& vehicle_state,
-    double lookahead_dist) const {
+    const pnc::PathPoint& last_point, const double anchor_x,
+    const double anchor_y, double lookahead_dist) const {
   const double heading = last_point.theta();
   const double dir_x = std::cos(heading);
   const double dir_y = std::sin(heading);
 
   // Longitudinal coordinate of the vehicle relative to the last path point,
   // measured along the end heading (positive => vehicle is past the end).
-  const double s_vehicle = (vehicle_state(0) - last_point.x()) * dir_x +
-                           (vehicle_state(1) - last_point.y()) * dir_y;
+  const double s_vehicle =
+      (anchor_x - last_point.x()) * dir_x + (anchor_y - last_point.y()) * dir_y;
 
   // Keep the target a full lookahead distance ahead of the vehicle so the
   // resulting steering points straight forward along the end heading.

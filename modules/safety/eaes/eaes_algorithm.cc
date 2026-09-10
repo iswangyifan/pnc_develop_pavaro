@@ -21,7 +21,8 @@ namespace safety {
 void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
   float box_left_lat, float box_right_lat, float host_width,
   float host_speed_mps,
-  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied) {
+  bool& left_denied, bool& right_denied, bool& left_inner_denied, bool& right_inner_denied,
+  pnc::SafetyOutput* const safety) {
   AES_LineType left_type = lanes.left.Type;
   AES_LineType right_type = lanes.right.Type;
   AES_LineColor left_color = lanes.left.Color;
@@ -90,6 +91,23 @@ void EaesAlgorithm::LaneTypeEvaluator(const AES_Line_T& lanes,
   right_denied = !(right_type_condition && right_color_condition &&
                    next_right_type_condition && next_right_color_condition &&
                    next_right_dis_condition);
+
+  if (FLAGS_aes_neighbor_line_debug_mode && safety != nullptr) {
+    double code = 0.0;
+    if (!left_denied) {
+      code += 10.0;
+    }
+    if (!left_inner_denied) {
+      code += 1.0;
+    }
+    if (!right_inner_denied) {
+      code += 0.1;
+    }
+    if (!right_denied) {
+      code += 0.01;
+    }
+    safety->mutable_safety_control_debug()->set_current_distance(code);
+  }
 }
 
 // Evaluate target lateral bias, determine whether left/right turn is prohibited
@@ -288,51 +306,69 @@ bool EaesAlgorithm::CollisionEvaluator(float host_speed_mps,
   const uint8_t num_points =
       static_cast<uint8_t>(std::max(1.0f, ceilf(static_cast<float>(config_.kaes_time_to_collision_eval()) / task_period_s)));
 
-  // ================= 1. 目标实际朝向矩形四个角点在初始主车体坐标系下的坐标 =================
+  // ================= 1. 目标定向矩形角点（几何中心 + 航向，非 AABB） =================
   // 初始时刻，主车参考点位于世界原点(0,0)，航向角为0°
-  // 主车体坐标系：X向前，Y向左（与Box的LongDist/LatDist定义一致）
-  // 使用目标实际朝向矩形（考虑Angle），而非AABB，以获得更精确的碰撞检测
-  float sin_angle = sinf(target.Angle);
-  float cos_angle = cosf(target.Angle);
-  float half_w = 0.5f * target.Width;
-  // 参考点在后轴中心，4个角点：
-  //   RL(后左)=LB, RR(后右)=RB, FL(前左)=LT, FR(前右)=RT
-  float obj_rl0_x = target.PosnX - half_w * sin_angle;
-  float obj_rl0_y = target.PosnY + half_w * cos_angle;
-  float obj_rr0_x = target.PosnX + half_w * sin_angle;
-  float obj_rr0_y = target.PosnY - half_w * cos_angle;
-  float obj_fl0_x = target.PosnX - half_w * sin_angle + target.Length * cos_angle;
-  float obj_fl0_y = target.PosnY + half_w * cos_angle + target.Length * sin_angle;
-  float obj_fr0_x = target.PosnX + half_w * sin_angle + target.Length * cos_angle;
-  float obj_fr0_y = target.PosnY - half_w * cos_angle + target.Length * sin_angle;
+  // 主车体坐标系：X向前，Y向左
+  const float half_l = 0.5f * target.Length;
+  const float half_w = 0.5f * target.Width;
+  const float c = cosf(target.Angle);
+  const float s = sinf(target.Angle);
+  float obj_fl0_x = target.PosnX + half_l * c - half_w * s;
+  float obj_fl0_y = target.PosnY + half_l * s + half_w * c;
+  float obj_fr0_x = target.PosnX + half_l * c + half_w * s;
+  float obj_fr0_y = target.PosnY + half_l * s - half_w * c;
+  float obj_rl0_x = target.PosnX - half_l * c - half_w * s;
+  float obj_rl0_y = target.PosnY - half_l * s + half_w * c;
+  float obj_rr0_x = target.PosnX - half_l * c + half_w * s;
+  float obj_rr0_y = target.PosnY - half_l * s - half_w * c;
 
   for (uint8_t j = 1; j <= num_points; ++j) {
     float dt = task_period_s * j;
-    float host_yaw = (fabsf(host_speed_mps) > 0.5f) ? host_yaw_rate * dt : 0.0f;
-
-    // ================= 2. 主车未来世界位姿 =================
-    float host_x, host_y;
-    if (fabsf(host_yaw_rate) > 0.0001f) {
+    // Small yaw (lane-keep / noise) must not be integrated over the 5.2 s
+    // horizon; only trust a clear turn. Default 0.1 rad/s matches XOLC.
+    const float yaw_gate =
+        static_cast<float>(config_.kaes_collision_yaw_gate_rps());
+    const bool use_yaw =
+        (fabsf(host_speed_mps) > 0.5f) && (fabsf(host_yaw_rate) > yaw_gate);
+    float host_yaw = 0.0f;
+    float host_x = host_speed_mps * dt;
+    float host_y = 0.0f;
+    if (use_yaw) {
+      host_yaw = host_yaw_rate * dt;
       host_x = host_speed_mps / host_yaw_rate * sinf(host_yaw);
       host_y = host_speed_mps / host_yaw_rate * (1.0f - cosf(host_yaw));
-    } else {
-      host_x = host_speed_mps * dt;
-      host_y = 0.5f * host_yaw_rate * host_speed_mps * dt * dt;
     }
 
     float cos_yaw = cosf(host_yaw), sin_yaw = sinf(host_yaw);
 
-    // ================= 3. 目标未来世界位移 =================
+    // ================= 3. 目标在 t=0 车体系（当惯性系）沿自身航向外推 =================
     float target_dx = 0.0f, target_dy = 0.0f;
     if (target.MotionState == AES_MotionState::kMoving) {
-      if (FLAGS_aes_lon_distance_buffer_for_test >= 5){
-        target_dx = target.VelX_Abs_mps * dt +
-                    0.5f * std::min(target.AccelX_Abs_mps2, -2.5f) * dt * dt;
-      }else{
-        target_dx = target.VelX_Abs_mps * dt +
-                    0.5f * target.AccelX_Abs_mps2 * dt * dt;
+      const float ch = cosf(target.Angle);
+      const float sh = sinf(target.Angle);
+      // const float v_lon =
+      //     target.VelX_Abs_mps * ch + target.VelY_Abs_mps * sh;
+      const float v_lon =
+          target.VelX_Abs_mps * ch + target.VelY_Abs_mps * 0.5f * sh; //目标横向速度按 0.5 倍衰减，避免过度预测
+      float a_lon =
+          target.AccelX_Abs_mps2 * ch + target.AccelY_Abs_mps2 * sh;
+      if (FLAGS_aes_lon_distance_buffer_for_test >= 5) {
+        a_lon = std::min(a_lon, -2.5f);
       }
-      target_dy = target.VelY_Abs_mps * dt * 0.5f; // 目标横向速度按 0.5 倍衰减，避免过度预测
+      // Braking targets stop at v=0; do not integrate reverse motion.
+      constexpr float kAccelEps = 0.025f;
+      constexpr float kSpeedEps = 0.1f;
+      float ds = 0.0f;
+      if (v_lon > kSpeedEps) {
+        if (a_lon < -kAccelEps) {
+          const float t_int = std::min(dt, v_lon / -a_lon);
+          ds = v_lon * t_int + 0.5f * a_lon * t_int * t_int;
+        } else {
+          ds = v_lon * dt + 0.5f * a_lon * dt * dt;
+        }
+      }
+      target_dx = ds * ch;
+      target_dy = ds * sh;
     }
 
     // ================= 4. 目标未来四个角点世界坐标 =================
@@ -854,6 +890,8 @@ void EaesAlgorithm::Reset() {
   ego_heading_diff_ = 0.0f;
   left_line_A0_n_1 = 0.0f;
   right_line_A0_n_1 = 0.0f;
+  left_line_valid_n_1 = false;
+  right_line_valid_n_1 = false;
   active_line_change = false;
   center_lane_lat_dist_preview_init_ = 0.0f;
   result_lat_err_n_1 = 0.0f;
@@ -989,7 +1027,8 @@ void EaesAlgorithm::EnableEvaluation(
       EaesAlgorithm::LaneTypeEvaluator(lanes,
         obj_ctx.main_target.Box_LeftBottom_LatDist, obj_ctx.main_target.Box_RightTop_LatDist, host.width_m,
         host.speed_mps,
-        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied);
+        left_lane_denied, right_lane_denied, left_inner_lane_denied, right_inner_lane_denied,
+        safety);
   ADEBUG << "eAES EnableEval: left_lane_denied=" << left_lane_denied
          << ", right_lane_denied=" << right_lane_denied
          << ", left_inner_lane_denied=" << left_inner_lane_denied
@@ -1475,13 +1514,20 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
                                         : (lanes.right.Valid ? (right_lat + host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.left.Valid ? left_hdg : (lanes.right.Valid ? right_hdg: 0.0f));
 
-    bool left_line_change = fabsf( lanes.left.A0 - left_line_A0_n_1 ) > 3.0f;
+    bool left_line_lost = left_line_valid_n_1 && !lanes.left.Valid;
+    bool left_line_change =
+        left_line_lost ||
+        (lanes.left.Valid && fabsf(lanes.left.A0 - left_line_A0_n_1) > 3.0f);
+    if (left_line_lost) {
+      AINFO << "eAES MotionControl: left line lost, hold A0=" << left_line_A0_n_1;
+    }
 
     if ((state.bsa_steering_active_n_1 && left_line_change ) || active_line_change) {
       // 检测是否返回原车道（压过右侧车道线回到原车道）
       bool returned_to_original = false;
       if (active_line_change) {
-        bool right_line_return = fabsf( lanes.right.A0 - right_line_A0_n_1 ) > 3.0f;
+        bool right_line_return =
+            lanes.right.Valid && fabsf(lanes.right.A0 - right_line_A0_n_1) > 3.0f;
         if (right_line_return) {
           active_line_change = false;
           returned_to_original = true;
@@ -1503,13 +1549,20 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
                                           : (lanes.left.Valid ? (left_lat - host.lane_width_m * 0.5f): 0.0f));
     center_lane_hdg_preview_ = -(lanes.right.Valid ? right_hdg : (lanes.left.Valid ? left_hdg: 0.0f));
 
-    bool right_line_change = fabsf( lanes.right.A0 - right_line_A0_n_1 ) > 3.0f;
+    bool right_line_lost = right_line_valid_n_1 && !lanes.right.Valid;
+    bool right_line_change =
+        right_line_lost ||
+        (lanes.right.Valid && fabsf(lanes.right.A0 - right_line_A0_n_1) > 3.0f);
+    if (right_line_lost) {
+      AINFO << "eAES MotionControl: right line lost, hold A0=" << right_line_A0_n_1;
+    }
     
     if ((state.bsa_steering_active_n_1 && right_line_change ) || active_line_change) {
       // 检测是否返回原车道（压过左侧车道线回到原车道）
       bool returned_to_original = false;
       if (active_line_change) {
-        bool left_line_return = fabsf( lanes.left.A0 - left_line_A0_n_1 ) > 3.0f;
+        bool left_line_return =
+            lanes.left.Valid && fabsf(lanes.left.A0 - left_line_A0_n_1) > 3.0f;
         if (left_line_return) {
           active_line_change = false;
           returned_to_original = true;
@@ -1527,8 +1580,14 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
       }
     }
   }
-  left_line_A0_n_1 = lanes.left.A0;
-  right_line_A0_n_1 = lanes.right.A0;
+  if (lanes.left.Valid) {
+    left_line_A0_n_1 = lanes.left.A0;
+    left_line_valid_n_1 = true;
+  }
+  if (lanes.right.Valid) {
+    right_line_A0_n_1 = lanes.right.A0;
+    right_line_valid_n_1 = true;
+  }
 //   math_utils_.LowPassFilter(center_lane_lat_dist_preview_, center_lane_lat_dist_preview_, 0.7f,
 //                             task_period_s);
 //   math_utils_.LowPassFilter(center_lane_hdg_preview_, center_lane_hdg_preview_, 0.7f, task_period_s);
@@ -1661,7 +1720,8 @@ void EaesAlgorithm::MotionControl(const HostContext& host,
           << ", result_heading_err=" << result_heading_err * RAD_TO_DEG_F;
     output.steering_angle_deg = pid_controller_.ComputeWithConstraints(plan,
                 host, result_lat_err, result_heading_err, ego_heading_diff_, lat_clamped,
-                desired_lat_rate, desired_curv, task_period_s, state.steering_offset_deg);
+                desired_lat_rate, desired_curv, task_period_s, state.steering_offset_deg,
+                active_timer, plan.transition_time_s);
   } else {
     output.steering_angle_deg = 0.0f;
     pid_controller_.Reset();

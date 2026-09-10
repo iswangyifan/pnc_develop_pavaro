@@ -62,6 +62,10 @@ class LaneDecider {
 
   bool PreLaneChangeDesisionPlatoon(Frame* const frame);
 
+  // 领航车匹配不到参考线时，用横向偏差反推它的车道序
+  pnc::LaneOrder EstimateLeaderLaneOrder(
+      const pnc::LaneOrder& ego_lane_order);
+
   bool PreDecisionForPullOver(LaneChangeDirection* const direction);
       
   bool CheckCurReferencelineShort(Frame* const frame,

@@ -17,52 +17,85 @@ message PerceptionObstacle {
 
   enum Type {
     UNKNOWN = 0;
-    UNKNOWN_MOVABLE = 1;
-    UNKNOWN_UNMOVABLE = 2;
-    PEDESTRIAN = 3; 
-    BICYCLE = 4; 
-    VEHICLE = 5; 
+    VEHICLE = 1;
+    BICYCLE = 2;
+    BARRIER = 3;
+    SIGN = 4;
+    PEDESTRIAN = 5;
+    ANIMAL = 6;
+
+    // occ
+    GROUND = 7;
+    CURB = 8;
+    VEGETATION = 9;
+    TERRAIN = 10;
+    GATE = 11;
+    GENERAL_STATIC_OBSTACLE = 12;
+    BUILDING = 13;
+    POTHOLE = 14;
+    SPEED_BUMP = 15;
+    POLE = 16;
+
+    // reserve
+    UNKNOWN_MOVABLE = 17;
+    UNKNOWN_UNMOVABLE = 18;
+    RESERVE1 = 19;
+    RESERVE2 = 20;
+    RESERVE3 = 21;
+    RESERVE4 = 22;
+    MAX_OBJECT_TYPE = 23;
   };
   optional Type type = 10;
   enum SubType {
+    // obs
     ST_UNKNOWN = 0;
-    ST_UNKNOWN_MOVABLE = 1;
-    ST_UNKNOWN_UNMOVABLE = 2;
-    ST_CAR = 3;
-    ST_VAN = 4;
-    ST_TRUCK = 5;
-    ST_BUS = 6;
-    ST_CYCLIST = 7;
-    ST_MOTORCYCLIST = 8;
-    ST_TRICYCLIST = 9;
-    ST_PEDESTRIAN = 10;
-    ST_TRAFFICCONE = 11;
-
-    ST_CAT = 12;
-    ST_DOG = 13;
-
-    // barriers
-    ST_TRAFFICCONE_DOWN = 14;          
-    ST_SAFETY_TRIANGLE = 15;           
-    ST_SECURITY_ARM_BARRIER = 16;
-
-    ST_VEGETATION = 17;
-    ST_FENCE = 18;
-
-    ST_BARRIER_CONE = 19;              
-    ST_BARRIER_DELINEATOR = 20;        
-    ST_BARRIER_WATER = 21;             
-    ST_BARRIER_BUCKET = 22;            
-    ST_BARRIER_CEMENT = 23;            
-    ST_BARRIER_STONE = 24;             
-    ST_BARRIER_NO_PARKING_SIGN = 25;   
-    ST_BARRIER_TEMPORARY_SIGN = 26;    
-    ST_BARRIER_TRIANGLE = 27;          
-    ST_BARRIER_WHEEL_STOPPER = 28;     
-    ST_BARRIER_PARKING_LOCK = 29;      
-
-    ST_VAN_MICRO = 30;
-    ST_VAN_MEDIUM = 31;
+    ST_CAR = 1;                    // car(小汽车)  VEHICLE
+    ST_LIGHT_TRUCK = 2;            // light_truck(轻卡) VEHICLE
+    ST_TOW_TRUCK = 3;              // tow_truck(拖车) VEHICLE
+    ST_TRAILER = 4;                // trailer(挂车头) VEHICLE
+    ST_FREIGHT_HAULER = 5;         // freight_hauler(货运挂车) VEHICLE
+    ST_ENGINEERING_TRUCK = 6;      // engineering_truck(工程车) VEHICLE
+    ST_BUS = 7;                    // bus(大巴车) VEHICLE
+    ST_FIRE_ENGINE = 8;            // fire_engine(消防车) VEHICLE
+    ST_MOTORCYCLE = 9;             // motorcycle(摩托车) BICYCLE
+    ST_TRICYCLE = 10;              // tricycle(三轮车) BICYCLE
+    ST_TRAFFIC_CONE = 11;          // traffic_cone(雪糕桶) BARRIER
+    ST_WATER_BARRIER = 12;         // water_barrier(水马) BARRIER
+    ST_CRASH_BARREL = 13;          // crash_barrel(防撞桶) BARRIER
+    ST_STONE_BOLLARD = 14;         // stone_bollard(石墩) BARRIER
+    ST_LANE_DIVIDER_POST = 15;     // lane_divider_post(变道杆) BARRIER
+    ST_OTHER_CONE = 16;            // other_cone(其他锥桶) BARRIER
+    ST_SIGN = 17;                  // sign(泛指-指示牌) SIGN
+    ST_WARNING_TRIANGLE = 18;      // warning_triangle(三角指示牌) SIGN
+    ST_PEDESTRIAN = 19;            // pedestrian(行人) PEDESTRIAN
+    ST_CART = 20;                  // cart(手推车) PEDESTRIAN
+    ST_LARGE_ANIMAL = 21;          // large_animal(大型动物) ANIMAL
+    ST_SMALL_ANIMAL = 22;          // small_animal(小型动物) ANIMAL
+    ST_NONSTANDARD_VEHICLE = 23;   // nonstandard_vehicle(非标准车辆 / 异形车具) VEHICLE
+    // occ
+    ST_GROUND = 24;                // 可行驶道路，统一为地面  GROUND
+    ST_CURB = 25;                  // 路沿区域，高度相比路面较低矮,比地面高10~30cm  CURB
+    ST_VEGETATION = 26;            // 植被（树木、灌木、草地） VEGETATION
+    ST_TERRAIN = 27;               // 土地、草地 TERRAIN
+    ST_BARRIER = 28;               // 连续的高速路上护栏，路中间的栏杆类 BARRIER
+    ST_GATE = 29;                  // 收费站的抬杆 GATE
+    ST_GENERAL_STATIC_OBSTACLE = 30; // 静态通用障碍物，稀少的各类小物体 GENERAL_STATIC_OBSTACLE
+    ST_BUILDING = 31;              // 墙及柱子 BUILDING
+    ST_POTHOLE = 32;               // 凹坑、水坑 POTHOLE
+    ST_SPEED_BUMP = 33;            // 减速带 SPEED_BUMP
+    ST_POLE = 34;                  // 杆子 POLE
+    // RESERVE
+    ST_RESERVE1 = 35;
+    ST_RESERVE2 = 36;
+    ST_RESERVE3 = 37;
+    ST_RESERVE4 = 38;
+    ST_RESERVE5 = 39;
+    ST_RESERVE6 = 40;
+    ST_RESERVE7 = 41;
+    ST_RESERVE8 = 42;
+    ST_RESERVE9 = 43;
+    ST_RESERVE10 = 44;
+    ST_MAX_OBJECT_TYPE = 45;
   };
   optional SubType sub_type = 11;
   optional double height_above_ground = 12 [default = 0];
@@ -72,4 +105,9 @@ message PerceptionObstacle {
 
   optional uint32 is_debug_obstacle = 15;//0:reserve  1:原有的主功能目标 2:被过滤掉的目标
   optional double obs_probs = 16;//预留置信度
+  optional double tracking_time = 17;
+  // Associated sensors this frame (bitmask): 1=fuod, 2=radar, 4=lod, 8=occ,
+  // 16=v2v, 32=camera. Same semantics as EmObstacle.fusion_state.
+  optional sfixed32 fusion_state = 18;
+  optional uint32 whole_ass_status = 19;//整个生命周期的关联关系
 }

@@ -1,4 +1,8 @@
-import { SafetyGuardianDebugFrame } from "../data/debugFrame";
+import {
+  SafetyGuardianDebugFrame,
+  effectiveRiskSeverity,
+  effectiveRiskSource,
+} from "../data/debugFrame";
 
 const infLimit = 1.0e8;
 
@@ -187,8 +191,8 @@ export function analyzeDebugFrames(
     if (Number.isFinite(frame.timestamp_sec)) {
       timestamps.push(Number(frame.timestamp_sec));
     }
-    const source = String(frame.risk.source ?? "NONE");
-    const severity = String(frame.risk.severity ?? "NONE");
+    const source = String(effectiveRiskSource(frame));
+    const severity = String(effectiveRiskSeverity(frame));
     increment(riskCounts, joinKey(source, severity));
     increment(actionCounts, joinKey(source, actionSignature(frame)));
     if (severity !== "NONE") {
@@ -322,7 +326,9 @@ export function analyzeDebugFrames(
     );
   }
 
-  const riskFrameCount = frames.filter((frame) => frame.risk.severity !== "NONE").length;
+  const riskFrameCount = frames.filter(
+    (frame) => effectiveRiskSeverity(frame) !== "NONE",
+  ).length;
   const durationSec =
     timestamps.length >= 2 ? Math.max(...timestamps) - Math.min(...timestamps) : null;
   criticalSamples.sort((left, right) => {

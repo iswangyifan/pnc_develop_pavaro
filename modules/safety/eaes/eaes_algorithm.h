@@ -44,7 +44,8 @@ class EaesAlgorithm {
                          float box_left_lat, float box_right_lat, float host_width,
                          float host_speed_mps,
                          bool& left_denied, bool& right_denied,
-                         bool& left_inner_denied, bool& right_inner_denied);
+                         bool& left_inner_denied, bool& right_inner_denied,
+                         pnc::SafetyOutput* const safety);
 
   // ========== Target Overlap Evaluator ==========
   // Predict the lateral overlap ratio (0~1) between ego and target at TTC
@@ -248,8 +249,10 @@ class EaesAlgorithm {
   float init_ego_heading_ = 0.0f;     // 触发时记录的初始绝对航向角
   float ego_heading_diff_ = 0.0f;     // 当前与初始的差值
 
-  float left_line_A0_n_1 = 0.0f;    // 上一周期的左车道线A0
-  float right_line_A0_n_1 = 0.0f;   // 上一周期的右车道线A0
+  float left_line_A0_n_1 = 0.0f;    // 上一周期的左车道线A0（仅有效帧更新）
+  float right_line_A0_n_1 = 0.0f;   // 上一周期的右车道线A0（仅有效帧更新）
+  bool left_line_valid_n_1 = false;   // 上一有效帧左线 Valid，无效帧不清除
+  bool right_line_valid_n_1 = false;  // 上一有效帧右线 Valid，无效帧不清除
   bool active_line_change = false;  // 已换道标志位
   float center_lane_lat_dist_preview_init_ = 0.0f;  // AES转向激活时记录的初始center_lane_lat_dist_preview_偏移量
   float result_lat_err_n_1 = 0.0f;  // Previous-frame lateral error used to guard monotonicity

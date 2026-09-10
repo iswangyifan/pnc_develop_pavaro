@@ -954,7 +954,7 @@ void PerceptionNode::PublishPredicitonLeadVehicles() {
     po.perception_obstacle.type =
         perception_em_msgs::msg::EmObstacle::VEHICLE;
     po.perception_obstacle.sub_type =
-        perception_em_msgs::msg::EmObstacle::ST_TRUCK;
+        perception_em_msgs::msg::EmObstacle::ST_FREIGHT_HAULER;
 
     po.perception_obstacle.lane_ids.push_back(lead_vehicle_ptr->nearest_lane_id); 
     pnc::Box2d box(lead_vehicle_ptr->local_x, lead_vehicle_ptr->local_y, lead_vehicle_ptr->local_heading,
@@ -1167,7 +1167,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
       po.perception_obstacle.type =
           perception_em_msgs::msg::EmObstacle::UNKNOWN_UNMOVABLE;
       po.perception_obstacle.sub_type =
-          perception_em_msgs::msg::EmObstacle::ST_UNKNOWN_UNMOVABLE;
+          perception_em_msgs::msg::EmObstacle::ST_UNKNOWN;
     } else if (obj->object_class == ObjectType::PEOPLE) {
       po.perception_obstacle.type =
           perception_em_msgs::msg::EmObstacle::PEDESTRIAN;
@@ -1177,7 +1177,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
       po.perception_obstacle.type =
           perception_em_msgs::msg::EmObstacle::BICYCLE;
       po.perception_obstacle.sub_type =
-          perception_em_msgs::msg::EmObstacle::ST_CYCLIST;
+          perception_em_msgs::msg::EmObstacle::ST_MOTORCYCLE;
     } else if (obj->object_class == ObjectType::CAR) {
       po.perception_obstacle.type =
           perception_em_msgs::msg::EmObstacle::VEHICLE;
@@ -1187,7 +1187,7 @@ perception_em_msgs::msg::PredictionObstacles PerceptionNode::GeneratePredObs() {
       po.perception_obstacle.type =
           perception_em_msgs::msg::EmObstacle::VEHICLE;
       po.perception_obstacle.sub_type =
-          perception_em_msgs::msg::EmObstacle::ST_TRUCK;
+          perception_em_msgs::msg::EmObstacle::ST_FREIGHT_HAULER;
     }
     po.perception_obstacle.lane_ids.push_back(obj->nearest_lane_id); 
     pnc::Box2d box(obj->vehicle_x, obj->vehicle_y, obj->vehicle_heading,
@@ -1283,19 +1283,19 @@ perception_em_msgs::msg::EmObstacles PerceptionNode::GenerateEmObs() {
       po.sub_type = perception_em_msgs::msg::EmObstacle::ST_UNKNOWN;
     } else if (obj->object_class == ObjectType::STATIC) {
       po.type = perception_em_msgs::msg::EmObstacle::UNKNOWN_UNMOVABLE;
-      po.sub_type = perception_em_msgs::msg::EmObstacle::ST_UNKNOWN_UNMOVABLE;
+      po.sub_type = perception_em_msgs::msg::EmObstacle::ST_UNKNOWN;
     } else if (obj->object_class == ObjectType::PEOPLE) {
       po.type = perception_em_msgs::msg::EmObstacle::PEDESTRIAN;
       po.sub_type = perception_em_msgs::msg::EmObstacle::ST_PEDESTRIAN;
     } else if (obj->object_class == ObjectType::BICYCLE) {
       po.type = perception_em_msgs::msg::EmObstacle::BICYCLE;
-      po.sub_type = perception_em_msgs::msg::EmObstacle::ST_CYCLIST;
+      po.sub_type = perception_em_msgs::msg::EmObstacle::ST_MOTORCYCLE;
     } else if (obj->object_class == ObjectType::CAR) {
       po.type = perception_em_msgs::msg::EmObstacle::VEHICLE;
       po.sub_type = perception_em_msgs::msg::EmObstacle::ST_CAR;
     } else if (obj->object_class == ObjectType::TRUCK) {
       po.type = perception_em_msgs::msg::EmObstacle::VEHICLE;
-      po.sub_type = perception_em_msgs::msg::EmObstacle::ST_TRUCK;
+      po.sub_type = perception_em_msgs::msg::EmObstacle::ST_FREIGHT_HAULER;
     }
     po.lane_ids.push_back(obj->nearest_lane_id); 
     pnc::Box2d box(obj->vehicle_x, obj->vehicle_y, obj->vehicle_heading,
