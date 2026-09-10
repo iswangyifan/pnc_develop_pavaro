@@ -297,13 +297,30 @@ bool AdmmIlqrSolver::Solve(
       constraints_.CheckRoadViolation(X_);
   if (road.rejected || road.lane_exceeded) {
     AWARN << "Lane " << reference_line_info->path_id()
-          << ", road=" << road.road << "m, lane=" << road.lane
+          << ", road=" << road.road << "m, excess=" << road.excess
+          << "m, lane=" << road.lane
           << "m (heading_extra=" << road.heading_extra << "m, narrow_steps="
-          << constraints_.road_too_narrow_steps() << ")"
+          << constraints_.road_too_narrow_steps() << ", dropped lane@"
+          << constraints_.lane_dropped_step() << " road@"
+          << constraints_.road_dropped_step() << ") @step "
+          << road.worst_step << ": corridor=" << road.worst_width
+          << "m, seed_out=" << road.worst_seed << "m, psi="
+          << road.worst_psi * 180.0 / M_PI << "deg"
           << (road.rejected ? " -- REJECTED" : "");
   }
   if (road.rejected) {
     return false;
+  }
+  // 种子出界导致边界被停用：说明领航车路径离开了本车道/本条路。停用范围要盯着，
+  // 从第 1 步就停等于整条横向约束没了。
+  if (constraints_.lane_dropped_step() >= 0 ||
+      constraints_.road_dropped_step() >= 0 ||
+      constraints_.bound_missing_steps() > 0) {
+    ADEBUG << "Lane " << reference_line_info->path_id()
+           << ", lateral bound dropped: lane@"
+           << constraints_.lane_dropped_step() << " road@"
+           << constraints_.road_dropped_step()
+           << ", missing=" << constraints_.bound_missing_steps();
   }
 
   // 判候选失败只看真实车身间隙：完整多边形的穿透里混着跟车距离和随速度变化的

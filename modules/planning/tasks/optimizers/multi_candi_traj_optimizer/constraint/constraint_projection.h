@@ -67,15 +67,22 @@ class ConstraintProjection {
   };
   PenetrationCheck CheckOutputPenetration(const std::vector<State>& X) const;
 
-  // 出口验收：输出位置对两层横向边界的越界量（米）。road 是路沿，硬边界，超
-  // 出硬间距即 rejected；lane 含车道钳位，只是偏好，越界只报不拒。
+  // 出口验收：输出位置对两层横向边界的越界量（米）。lane 含车道钳位，只是偏
+  // 好，越界只报不拒。road 是路沿；判拒看的是 excess——输出比种子多越出去的
+  // 量，因为种子越界到硬间距以内是允许的，输出不能连这点都不给。
   struct RoadCheck {
     double road = 0.0;
+    double excess = 0.0;
     double lane = 0.0;
     // 车身按输出航向摆放还会多伸出多少。约束按种子航向线性化，只报不判。
     double heading_extra = 0.0;
     bool rejected = false;
     bool lane_exceeded = false;
+    // 越界最深那一步的现场，用来分辨"走廊太窄"和"走廊放错位置"。
+    int worst_step = -1;
+    double worst_width = 0.0;  // 路沿区间宽度
+    double worst_seed = 0.0;   // 建约束用的种子在这一步的越界量
+    double worst_psi = 0.0;    // 输出航向与道路的夹角，rad
   };
   // 没有有效边界时三个量都置 inf 并拒。
   RoadCheck CheckRoadViolation(const std::vector<State>& X) const;
@@ -84,6 +91,11 @@ class ConstraintProjection {
   int infeasible_steps() const { return infeasible_steps_; }
   // 本次建约束里路窄到放不下车身、被折成一条线的步数。
   int road_too_narrow_steps() const { return road_too_narrow_steps_; }
+  // 种子出界、边界从第几步起被停用；没停用返回 -1。
+  int lane_dropped_step() const { return lane_dropped_step_; }
+  int road_dropped_step() const { return road_dropped_step_; }
+  // 取不到可信边界（如掉头时参考线与车道近乎正交）而没建约束的步数。
+  int bound_missing_steps() const { return bound_missing_steps_; }
   double worst_infeasibility() const { return worst_infeasibility_; }
 
  private:
@@ -185,8 +197,10 @@ class ConstraintProjection {
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();
-  bool road_bounds_valid_ = false;
   int road_too_narrow_steps_ = 0;
+  int bound_missing_steps_ = 0;
+  int lane_dropped_step_ = -1;
+  int road_dropped_step_ = -1;
 
   // 每步的横向边界，出口验收核对它。lo/hi 是实际写进 step_half_planes_ 的那
   // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。
@@ -196,8 +210,12 @@ class ConstraintProjection {
     double hi = 0.0;                // n·x 的上界
     double road_lo = 0.0;
     double road_hi = 0.0;
+    // 这一步到底建没建横向边界。种子已经出界的步会整个停用。
+    bool has_bound = false;
     // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
     bool road_hard = false;
+    // 建约束时种子在这一步的法向投影，排查越界时用来对比输出。
+    double seed_proj = 0.0;
     // 建约束时车身相对道路的左右伸出，用来估算输出航向下会多出多少。
     double reach_left = 0.0;
     double reach_right = 0.0;
