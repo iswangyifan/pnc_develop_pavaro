@@ -16,6 +16,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/solver/bicycle_model.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/solver/admm_ilqr_solver.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
 
 namespace deepway {
 namespace planning {
@@ -31,6 +32,24 @@ class MultiCandiTrajOptimizer : public Task {
                Frame* const frame) override;
 
  private:
+  bool ProcessPathSpeedPostOptimization(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      Frame* const frame);
+
+  void DrawPathSpeedPostOptimizationDebugInfo(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  pnc::Chart* FindDebugChart(const std::string& title) const;
+
+  pnc::Line* AddSctoDebugLine(pnc::Chart* const chart) const;
+
+  void AddSctoPoint(pnc::Chart* const chart, pnc::Line* const line,
+                    double x, double y) const;
+
+  double GetSctoDebugReferenceS(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const pnc::PathPoint& path_point) const;
+
   void Prepare(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame);
 
@@ -106,6 +125,7 @@ class MultiCandiTrajOptimizer : public Task {
   pnc::TruckConfig truck_config_;
   MultiCandiTrajOptimizerConfig task_config_;
   TrajectoryEvaluator evaluator_;
+  PathSpeedPostOptimizer path_speed_post_optimizer_;
 
   std::vector<CandidateTrajectory> candidates_;
   pnc::TrajectoryPoint planning_start_point_;
