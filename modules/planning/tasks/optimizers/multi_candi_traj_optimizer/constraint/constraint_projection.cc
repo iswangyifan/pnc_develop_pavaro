@@ -29,6 +29,16 @@ constexpr double kMaxBodyOverlap = 0.02;  // m
 // 判"参考轨迹和这个障碍物到底冲不冲突"的死区
 constexpr double kConflictDeadBand = 0.05;  // m
 
+// 余量冲突的去抖门槛：一两步的擦碰当预测噪声，不值得动方向盘。
+constexpr int kMinConflictSteps = 5;
+
+// 认定切入目标的纵向门槛：车尾要在自车车头前方这么远，纵向才来得及让它进来。
+constexpr double kCutInAheadGap = 2.0;  // m
+
+// 目标比自车快时允许车尾落在车头之后多久的行程：它终究会跑到前面去，横向让
+// 不掉。乘纵向速度差就是门槛的放宽量，速度差越大放得越宽。
+constexpr double kCutInOvertakeTime = 1.5;  // s
+
 // 参考点离碰撞多边形多远之内才建墙。预筛半径由它反推，两者必须同源。
 constexpr double kConflictRange = 3.0;  // m
 
@@ -387,12 +397,69 @@ bool ConstraintProjection::CollectObstacles(
                           &obstacles_);
 }
 
+bool ConstraintProjection::IsCutInAhead(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref) const {
+  if (reference_line_info == nullptr || obs.obstacle_ptr == nullptr ||
+      !obs.geo_polys[0].valid) {
+    return false;
+  }
+  // geo_polys 是 Minkowski 和，最小投影已经扣过自车车头长度，这就是车头到目标
+  // 车尾的纵向间距。
+  const Position t(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
+  const double lon_gap =
+      -SupportValue(obs.geo_polys[0], -t) - t.dot(X_ref[0].head<2>());
+  // 速度差取纵向分量："车尾超没超过车头"本来就是纵向命题。写成连续式，速度
+  // 接近时退回 kCutInAheadGap，不在 Δv 过零处跳门槛。
+  const double dv =
+      obs.prediction[0](3) * std::cos(obs.prediction[0](2) - X_ref[0](2)) -
+      X_ref[0](3);
+  const double min_gap =
+      kCutInAheadGap - std::max(0.0, dv) * kCutInOvertakeTime;
+  if (lon_gap <= min_gap) {
+    return false;
+  }
+  // 横向进程读感知原始预测，不读 obs.prediction：后者是 EUDM 的协同推演，切入
+  // 车被它减速拖后，横向也跟着滞后，切入就判不出来。
+  const double half_width = 0.5 * truck_config_.tractor_config().width();
+  const auto& ref_line = reference_line_info->reference_line();
+  std::vector<pnc::Vec2d> corners;
+  for (int i = 1; i <= horizon_; ++i) {
+    const pnc::TrajectoryPoint point =
+        obs.obstacle_ptr->GetPointAtTime(i * dt_);
+    const auto& pp = point.path_point();
+    corners.clear();
+    for (const auto& q : PlaceOutline(obs.body_local, pp.x(), pp.y(),
+                                      pp.theta())) {
+      corners.emplace_back(q.x(), q.y());
+    }
+    SLBoundary sl;
+    if (!ref_line.GetSLBoundary(corners, &sl)) {
+      continue;
+    }
+    // 骑在参考线上时两侧 l 异号，横向距离按 0 算。
+    const double edge_l = (sl.start_l() <= 0.0 && sl.end_l() >= 0.0)
+                              ? 0.0
+                              : std::min(std::abs(sl.start_l()),
+                                         std::abs(sl.end_l()));
+    if (edge_l < half_width) {
+      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+             << " cuts into the reference at step " << i << ": edge_l="
+             << edge_l << "m < " << half_width << "m, lon_gap=" << lon_gap
+             << "m > " << min_gap << "m (dv=" << dv << "m/s) -> longitudinal";
+      return true;
+    }
+  }
+  return false;
+}
+
 int ConstraintProjection::WorstConflictStep(
     const std::vector<ConvexCollisionPoly>& polys,
-    const std::vector<State>& X_ref, const int min_steps,
-    double* const worst_penetration,
-    const std::vector<char>* const skip) const {
+    const std::vector<State>& X_ref, double* const worst_penetration,
+    const std::vector<char>* const skip, int* const first_step,
+    int* const conflict_steps) const {
   int worst_idx = -1;
+  int first = -1;
   int count = 0;
   double worst = kConflictDeadBand;
   const bool has_skip =
@@ -408,12 +475,21 @@ int ConstraintProjection::WorstConflictStep(
       continue;
     }
     ++count;
+    if (first < 0) {
+      first = i;
+    }
     if (penetration > worst) {
       worst = penetration;
       worst_idx = i;
     }
   }
-  if (worst_idx < 0 || count < min_steps) {
+  if (first_step != nullptr) {
+    *first_step = first;
+  }
+  if (conflict_steps != nullptr) {
+    *conflict_steps = count;
+  }
+  if (worst_idx < 0) {
     return -1;
   }
   *worst_penetration = worst;
@@ -428,17 +504,15 @@ ConstraintProjection::DetermineObstaclePassDirection(
     const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const {
   // 只量车身多边形的实际重叠。车身撞上一步都不能忍，不设时长门槛。
   double worst_penetration = kConflictDeadBand;
-  int worst_idx = WorstConflictStep(obs.geo_polys, X_ref, /*min_steps=*/0,
-                                    &worst_penetration);
+  int worst_idx = WorstConflictStep(obs.geo_polys, X_ref, &worst_penetration);
 
   // 车身撞不上，再看横向余量够不够：够就完全不管，不够只做贴让。
   const bool body_conflict = worst_idx >= 0;
+  double crowding = kConflictDeadBand;
+  int conflict_steps = 0;
+  int first_idx = -1;
+  int lead_steps = 0;
   if (!body_conflict) {
-    const double lat_margin =
-        SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
-    const int min_steps = static_cast<int>(
-        std::ceil(2.0 * std::sqrt(lat_margin / kLatAccelLimit) / dt_));
-    double crowding = kConflictDeadBand;
     // 跟在前车后面时余量不足只是跟车距离不够，交给纵向，别叫横向去让
     std::vector<char> skip(obs.is_lead.size(), 0);
     for (int i = 1; i <= horizon_; ++i) {
@@ -451,9 +525,24 @@ ConstraintProjection::DetermineObstaclePassDirection(
         skip[i] = 1;
       }
     }
-    worst_idx = WorstConflictStep(obs.collision_polys, X_ref, min_steps,
-                                  &crowding, &skip);
+    worst_idx = WorstConflictStep(obs.collision_polys, X_ref, &crowding, &skip,
+                                  &first_idx, &conflict_steps);
     if (worst_idx < 0) {
+      return PassDecision::kNoConflict;
+    }
+    // 横向躲不躲得掉，看的是冲突开始前还剩多少时间，不是冲突持续多久——避让
+    // 动作本来就该在冲突之前做完。提前量按缺口做 bang-bang 横移再停住算。
+    lead_steps = static_cast<int>(
+        std::ceil(2.0 * std::sqrt(crowding / kLatAccelLimit) / dt_));
+    if (conflict_steps < kMinConflictSteps || first_idx < lead_steps) {
+      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+             << " crowds the margin by " << crowding << "m from step "
+             << first_idx << " (" << conflict_steps << " steps), needs "
+             << lead_steps << " steps of lead, dropped";
+      return PassDecision::kNoConflict;
+    }
+    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。
+    if (IsCutInAhead(reference_line_info, obs, X_ref)) {
       return PassDecision::kNoConflict;
     }
   }
@@ -468,6 +557,10 @@ ConstraintProjection::DetermineObstaclePassDirection(
 
   // 只是余量不够：照参考所在那侧让一点，不做可行性否决，也不退纵向跟停。
   if (!body_conflict) {
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " crowds the margin by " << crowding << "m from step "
+           << first_idx << " (" << conflict_steps << " steps, needs "
+           << lead_steps << " lead), direction=" << direction;
     return direction > 0.0 ? PassDecision::kEvadeLeft
                            : PassDecision::kEvadeRight;
   }
