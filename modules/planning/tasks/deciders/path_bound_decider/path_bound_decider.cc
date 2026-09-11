@@ -17,6 +17,10 @@
 #define ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG 1
 #endif
 
+#ifndef ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+#define ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG 0
+#endif
+
 #include "common/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
@@ -50,6 +54,20 @@ using ObstacleBoundSection = PathBoundDecider::ObstacleBoundSection;
 
 constexpr int kUnknownLanesToRoadEdge = -1;
 constexpr char kDefaultBlockingObstacleId[] = "NONE";
+constexpr double kOccPathPlanningLowSpeedThreshold = 10.0 / 3.6;
+constexpr double kOccPathPlanningMidSpeedThreshold = 20.0 / 3.6;
+constexpr bool kEnableNonTollOccVirtualHoldEdges = true;
+constexpr int kNonTollOccConfirmFramesUnder10Kmh = 7;
+constexpr int kNonTollOccConfirmFramesUnder20Kmh = 10;
+constexpr int kNonTollOccReleaseHoldFramesUnder10Kmh = 5;
+constexpr int kNonTollOccReleaseHoldFramesUnder20Kmh = 3;
+constexpr double kNonTollOccSpatialMatchMinSOverlap = 0.5;
+constexpr double kNonTollOccSpatialMatchMaxLCenterDiff = 0.8;
+constexpr double kNonTollOccReferenceSJumpThreshold = 1.0;
+constexpr double kNonTollOccLateralRoiUnder10Kmh = 5.0;
+constexpr double kNonTollOccLateralRoiUnder20Kmh = 5.5;
+constexpr double kNonTollOccMaxReliableKappa = 0.02;
+constexpr double kNonTollOccKappaCheckDistance = 20.0;
 
 #if ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
 class SweepObstacleDebugRecorder {
@@ -216,6 +234,7 @@ constexpr TollGateOccPassThroughCenterLMode
         TollGateOccPassThroughCenterLMode::
             kNearestBilateralOccWithDynamicForwardDistance;
 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
 const char* BorrowSideObstacleZoneName(const BorrowSideObstacleZone zone) {
   switch (zone) {
     case BorrowSideObstacleZone::kRear:
@@ -227,6 +246,7 @@ const char* BorrowSideObstacleZoneName(const BorrowSideObstacleZone zone) {
   }
   return "unknown";
 }
+#endif
 
 double BorrowSideObstacleSpeed(const Obstacle& obstacle) {
   return std::fmax(
@@ -676,6 +696,408 @@ double PathBoundDecider::CalculateStaticObstacleLatBufferByDynamicLUT(
   return final_buffer;
 }
 
+PathBoundDecider::OccPathPlanningSpeedBand
+PathBoundDecider::GetOccPathPlanningSpeedBand(const double speed) const {
+  if (speed < kOccPathPlanningLowSpeedThreshold) {
+    return OccPathPlanningSpeedBand::kUnder10Kmh;
+  }
+  if (speed < kOccPathPlanningMidSpeedThreshold) {
+    return OccPathPlanningSpeedBand::kUnder20Kmh;
+  }
+  return OccPathPlanningSpeedBand::kOver20Kmh;
+}
+
+bool PathBoundDecider::ShouldUseTollGateOccInPathPlanning() const {
+  return internal_->planning_status().scenario_status().scenario_type() ==
+         pnc::ScenarioType::PLATOON_TOLL_GATE;
+}
+
+bool PathBoundDecider::ShouldUseNonTollGateOccInPathPlanning(
+    const Obstacle& obstacle) {
+  if (!non_toll_occ_policy_active_ ||
+      !IsNonTollGateOccSpatiallyValid(obstacle)) {
+    return false;
+  }
+
+  ++non_toll_occ_policy_candidate_count_;
+  const auto speed_band =
+      GetOccPathPlanningSpeedBand(std::fabs(pnc::TruckStateProvider::speed()));
+  const int confirm_frames = NonTollGateOccConfirmFrames(speed_band);
+  const int release_hold_frames = NonTollGateOccReleaseHoldFrames(speed_band);
+
+  size_t matched_index = 0U;
+  const bool matched =
+      MatchNonTollGateOccTemporalState(obstacle, &matched_index);
+  NonTollOccObservationState next_state;
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  next_state.start_s = obstacle_sl.start_s();
+  next_state.end_s = obstacle_sl.end_s();
+  next_state.start_l = obstacle_sl.start_l();
+  next_state.end_l = obstacle_sl.end_l();
+  next_state.release_hold_frames = release_hold_frames;
+  if (matched) {
+    const auto& history = non_toll_occ_states_[matched_index];
+    next_state.confirmed_frames = std::min(
+        confirm_frames, history.confirmed_frames + 1);
+    next_state.confirmed =
+        history.confirmed || next_state.confirmed_frames >= confirm_frames;
+    non_toll_occ_state_matched_[matched_index] = true;
+  } else {
+    next_state.confirmed_frames = 1;
+    next_state.confirmed = next_state.confirmed_frames >= confirm_frames;
+  }
+  non_toll_occ_next_states_.emplace_back(next_state);
+
+  if (next_state.confirmed) {
+    ++non_toll_occ_policy_confirmed_count_;
+    return true;
+  }
+  ++non_toll_occ_policy_pending_count_;
+  return false;
+}
+
+bool PathBoundDecider::ShouldUseOccInPathPlanning(
+    const Obstacle& obstacle) {
+  if (!obstacle.is_occ()) {
+    return true;
+  }
+  if (ShouldUseTollGateOccInPathPlanning()) {
+    return true;
+  }
+  return ShouldUseNonTollGateOccInPathPlanning(obstacle);
+}
+double PathBoundDecider::GetOccObstacleLatBuffer(
+    const Obstacle& obstacle, const double default_buffer) const {
+  if (!obstacle.is_occ()) {
+    return default_buffer;
+  }
+  return GetOccObstacleLatBuffer();
+}
+
+double PathBoundDecider::GetOccObstacleLatBuffer() const {
+  const auto scenario_type =
+      internal_->planning_status().scenario_status().scenario_type();
+  if (pnc::TruckStateProvider::speed() < kOccPathPlanningLowSpeedThreshold &&
+      (scenario_type == pnc::ScenarioType::PLATOON_TOLL_GATE ||
+       scenario_type == pnc::ScenarioType::PLATOON)) {
+    return 0.13; // note 0911: reduced buffer from 0.17 to 0.13. original is 0.10 but seems not enough
+  }
+  return 0.2;
+}
+
+void PathBoundDecider::ResetNonTollGateOccTemporalPolicy(
+    const NonTollOccPolicyResetReason reset_reason) {
+  non_toll_occ_states_.clear();
+  non_toll_occ_next_states_.clear();
+  non_toll_occ_state_matched_.clear();
+  non_toll_occ_reference_line_id_.clear();
+  non_toll_occ_previous_adc_s_ = 0.0;
+  non_toll_occ_state_valid_ = false;
+  non_toll_occ_policy_active_ = false;
+  non_toll_occ_policy_virtual_hold_edge_count_ = 0U;
+  non_toll_occ_policy_reset_reason_debug_ =
+      static_cast<double>(reset_reason);
+}
+
+int PathBoundDecider::NonTollGateOccConfirmFrames(
+    const OccPathPlanningSpeedBand speed_band) const {
+  switch (speed_band) {
+    case OccPathPlanningSpeedBand::kUnder10Kmh:
+      return kNonTollOccConfirmFramesUnder10Kmh;
+    case OccPathPlanningSpeedBand::kUnder20Kmh:
+      return kNonTollOccConfirmFramesUnder20Kmh;
+    case OccPathPlanningSpeedBand::kOver20Kmh:
+      return std::numeric_limits<int>::max();
+  }
+  return std::numeric_limits<int>::max();
+}
+
+int PathBoundDecider::NonTollGateOccReleaseHoldFrames(
+    const OccPathPlanningSpeedBand speed_band) const {
+  switch (speed_band) {
+    case OccPathPlanningSpeedBand::kUnder10Kmh:
+      return kNonTollOccReleaseHoldFramesUnder10Kmh;
+    case OccPathPlanningSpeedBand::kUnder20Kmh:
+      return kNonTollOccReleaseHoldFramesUnder20Kmh;
+    case OccPathPlanningSpeedBand::kOver20Kmh:
+      return 0;
+  }
+  return 0;
+}
+
+void PathBoundDecider::PrepareNonTollGateOccTemporalPolicy(
+    const size_t candidate_count) {
+  non_toll_occ_next_states_.clear();
+  non_toll_occ_next_states_.reserve(candidate_count);
+  non_toll_occ_state_matched_.assign(non_toll_occ_states_.size(), false);
+  non_toll_occ_policy_candidate_count_ = 0U;
+  non_toll_occ_policy_confirmed_count_ = 0U;
+  non_toll_occ_policy_pending_count_ = 0U;
+  non_toll_occ_policy_hold_count_ = 0U;
+  non_toll_occ_policy_virtual_hold_edge_count_ = 0U;
+  non_toll_occ_policy_lateral_roi_reject_count_ = 0U;
+  non_toll_occ_policy_max_forward_kappa_debug_ = 0.0;
+  non_toll_occ_policy_lateral_roi_debug_ = 0.0;
+  non_toll_occ_policy_reset_reason_debug_ =
+      static_cast<double>(NonTollOccPolicyResetReason::kNone);
+
+  const auto scenario_type =
+      internal_->planning_status().scenario_status().scenario_type();
+  if (!FLAGS_enable_use_occ_in_path_planning_in_non_toll_gate_scenario) {
+    ResetNonTollGateOccTemporalPolicy(
+        NonTollOccPolicyResetReason::kFlagDisabled);
+    return;
+  }
+  if (scenario_type == pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    ResetNonTollGateOccTemporalPolicy(NonTollOccPolicyResetReason::kTollGate);
+    return;
+  }
+
+  const double ego_speed = std::fabs(pnc::TruckStateProvider::speed());
+  const auto speed_band = GetOccPathPlanningSpeedBand(ego_speed);
+  non_toll_occ_policy_speed_band_debug_ = static_cast<double>(speed_band);
+  if (speed_band == OccPathPlanningSpeedBand::kOver20Kmh) {
+    ResetNonTollGateOccTemporalPolicy(NonTollOccPolicyResetReason::kHighSpeed);
+    non_toll_occ_policy_speed_band_debug_ = static_cast<double>(speed_band);
+    return;
+  }
+
+  if (reference_line_info_ == nullptr) {
+    ResetNonTollGateOccTemporalPolicy(
+        NonTollOccPolicyResetReason::kInvalidReferenceLine);
+    return;
+  }
+
+  non_toll_occ_policy_max_forward_kappa_debug_ =
+      MaxFilteredKappaInForwardRange(kNonTollOccKappaCheckDistance);
+  non_toll_occ_policy_lateral_roi_debug_ = GetNonTollGateOccLateralRoi();
+  if (non_toll_occ_policy_max_forward_kappa_debug_ >
+      kNonTollOccMaxReliableKappa + pnc::kMathEpsilon) {
+    ResetNonTollGateOccTemporalPolicy(
+        NonTollOccPolicyResetReason::kLargeKappa);
+    return;
+  }
+
+  const std::string& reference_line_id =
+      reference_line_info_->reference_line().id();
+  if (non_toll_occ_state_valid_ &&
+      reference_line_id != non_toll_occ_reference_line_id_) {
+    ResetNonTollGateOccTemporalPolicy(
+        NonTollOccPolicyResetReason::kReferenceLineChanged);
+  }
+  if (non_toll_occ_state_valid_ &&
+      std::fabs(adc_frenet_s_ - non_toll_occ_previous_adc_s_) >
+          kNonTollOccReferenceSJumpThreshold) {
+    ResetNonTollGateOccTemporalPolicy(
+        NonTollOccPolicyResetReason::kReferenceSJump);
+  }
+
+  non_toll_occ_policy_active_ = true;
+  non_toll_occ_reference_line_id_ = reference_line_id;
+  non_toll_occ_previous_adc_s_ = adc_frenet_s_;
+}
+
+void PathBoundDecider::FinalizeNonTollGateOccTemporalPolicy() {
+  if (non_toll_occ_policy_active_) {
+    for (size_t i = 0; i < non_toll_occ_states_.size(); ++i) {
+      if (i < non_toll_occ_state_matched_.size() &&
+          non_toll_occ_state_matched_[i]) {
+        continue;
+      }
+      auto history = non_toll_occ_states_[i];
+      if (!history.confirmed || history.release_hold_frames <= 0) {
+        continue;
+      }
+      --history.release_hold_frames;
+      non_toll_occ_next_states_.emplace_back(history);
+      ++non_toll_occ_policy_hold_count_;
+    }
+    non_toll_occ_states_.swap(non_toll_occ_next_states_);
+    non_toll_occ_next_states_.clear();
+    non_toll_occ_state_matched_.clear();
+    non_toll_occ_state_valid_ = true;
+  }
+
+  auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+  (*name_value1)["path_bound.non_toll_occ_policy.active"] =
+      non_toll_occ_policy_active_ ? 1.0 : 0.0;
+  (*name_value1)["path_bound.non_toll_occ_policy.speed_band"] =
+      non_toll_occ_policy_speed_band_debug_;
+  (*name_value1)["path_bound.non_toll_occ_policy.candidate_count"] =
+      static_cast<double>(non_toll_occ_policy_candidate_count_);
+  (*name_value1)["path_bound.non_toll_occ_policy.confirmed_count"] =
+      static_cast<double>(non_toll_occ_policy_confirmed_count_);
+  (*name_value1)["path_bound.non_toll_occ_policy.pending_count"] =
+      static_cast<double>(non_toll_occ_policy_pending_count_);
+  (*name_value1)["path_bound.non_toll_occ_policy.hold_count"] =
+      static_cast<double>(non_toll_occ_policy_hold_count_);
+  (*name_value1)["path_bound.non_toll_occ_policy.virtual_hold_edge_count"] =
+      static_cast<double>(non_toll_occ_policy_virtual_hold_edge_count_);
+  (*name_value1)["path_bound.non_toll_occ_policy.lateral_roi_reject_count"] =
+      static_cast<double>(non_toll_occ_policy_lateral_roi_reject_count_);
+  (*name_value1)["path_bound.non_toll_occ_policy.max_forward_kappa"] =
+      non_toll_occ_policy_max_forward_kappa_debug_;
+  (*name_value1)["path_bound.non_toll_occ_policy.lateral_roi"] =
+      non_toll_occ_policy_lateral_roi_debug_;
+  (*name_value1)["path_bound.non_toll_occ_policy.reset_reason"] =
+      non_toll_occ_policy_reset_reason_debug_;
+}
+
+bool PathBoundDecider::IsNonTollGateOccSpatiallyValid(
+    const Obstacle& obstacle) {
+  if (!obstacle.is_occ()) {
+    return false;
+  }
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  if (!std::isfinite(obstacle_sl.start_s()) ||
+      !std::isfinite(obstacle_sl.end_s()) ||
+      !std::isfinite(obstacle_sl.start_l()) ||
+      !std::isfinite(obstacle_sl.end_l())) {
+    return false;
+  }
+  if (obstacle_sl.end_s() <= obstacle_sl.start_s() + pnc::kMathEpsilon ||
+      obstacle_sl.end_l() <= obstacle_sl.start_l() + pnc::kMathEpsilon) {
+    return false;
+  }
+  if (obstacle_sl.end_s() < adc_frenet_s_ - pnc::kMathEpsilon) {
+    return false;
+  }
+  if (s_range_end_ > adc_frenet_s_ + pnc::kMathEpsilon &&
+      obstacle_sl.start_s() > s_range_end_ + pnc::kMathEpsilon) {
+    return false;
+  }
+  const bool within_lateral_roi =
+      IsNonTollGateOccWithinLateralRoi(obstacle);
+  if (!within_lateral_roi) {
+    ++non_toll_occ_policy_lateral_roi_reject_count_;
+  }
+  return within_lateral_roi;
+}
+
+double PathBoundDecider::MaxFilteredKappaInForwardRange(
+    const double forward_distance) const {
+  if (filted_kappas_.empty() || s_resolution_ <= pnc::kMathEpsilon ||
+      forward_distance <= pnc::kMathEpsilon) {
+    return 0.0;
+  }
+  const double start_offset = adc_frenet_s_ - s_range_start_;
+  const size_t start_index = start_offset > 0.0
+      ? static_cast<size_t>(std::floor(start_offset / s_resolution_))
+      : 0U;
+  if (start_index >= filted_kappas_.size()) {
+    return filted_kappas_.back();
+  }
+  const size_t forward_count =
+      static_cast<size_t>(std::ceil(forward_distance / s_resolution_));
+  const size_t end_index = std::min(
+      filted_kappas_.size() - 1U, start_index + forward_count);
+  double max_kappa = 0.0;
+  for (size_t i = start_index; i <= end_index; ++i) {
+    max_kappa = std::max(max_kappa, std::fabs(GetFilteredKappa(i)));
+  }
+  return max_kappa;
+}
+
+double PathBoundDecider::GetNonTollGateOccLateralRoi() const {
+  const double ego_speed = std::fabs(pnc::TruckStateProvider::speed());
+  return ego_speed < kOccPathPlanningLowSpeedThreshold
+      ? kNonTollOccLateralRoiUnder10Kmh
+      : kNonTollOccLateralRoiUnder20Kmh;
+}
+
+bool PathBoundDecider::IsNonTollGateOccWithinLateralRoi(
+    const Obstacle& obstacle) const {
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  double lateral_distance = 0.0;
+  if (obstacle_sl.start_l() > 0.0) {
+    lateral_distance = obstacle_sl.start_l();
+  } else if (obstacle_sl.end_l() < 0.0) {
+    lateral_distance = -obstacle_sl.end_l();
+  }
+  return lateral_distance <=
+      GetNonTollGateOccLateralRoi() + pnc::kMathEpsilon;
+}
+
+bool PathBoundDecider::MatchNonTollGateOccTemporalState(
+    const Obstacle& obstacle, size_t* const matched_index) const {
+  if (matched_index == nullptr) {
+    return false;
+  }
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  const double curr_center_l =
+      0.5 * (obstacle_sl.start_l() + obstacle_sl.end_l());
+  double best_overlap_s = 0.0;
+  size_t best_index = 0U;
+  bool has_match = false;
+  for (size_t i = 0; i < non_toll_occ_states_.size(); ++i) {
+    if (i < non_toll_occ_state_matched_.size() &&
+        non_toll_occ_state_matched_[i]) {
+      continue;
+    }
+    const auto& history = non_toll_occ_states_[i];
+    const double overlap_s =
+        std::min(obstacle_sl.end_s(), history.end_s) -
+        std::max(obstacle_sl.start_s(), history.start_s);
+    if (overlap_s < kNonTollOccSpatialMatchMinSOverlap) {
+      continue;
+    }
+    const double history_center_l =
+        0.5 * (history.start_l + history.end_l);
+    if (std::fabs(curr_center_l - history_center_l) >
+        kNonTollOccSpatialMatchMaxLCenterDiff) {
+      continue;
+    }
+    if (!has_match || overlap_s > best_overlap_s) {
+      has_match = true;
+      best_overlap_s = overlap_s;
+      best_index = i;
+    }
+  }
+  if (!has_match) {
+    return false;
+  }
+  *matched_index = best_index;
+  return true;
+}
+
+void PathBoundDecider::AppendNonTollGateVirtualOccHoldEdges(
+    const double obstacle_lon_end_buffer,
+    std::vector<ObstacleEdge>* const sorted_obstacles) {
+  if (!kEnableNonTollOccVirtualHoldEdges || !non_toll_occ_policy_active_ ||
+      sorted_obstacles == nullptr) {
+    return;
+  }
+  const double obstacle_lat_buffer = GetOccObstacleLatBuffer();
+  for (size_t i = 0; i < non_toll_occ_states_.size(); ++i) {
+    if (i < non_toll_occ_state_matched_.size() &&
+        non_toll_occ_state_matched_[i]) {
+      continue;
+    }
+    const auto& history = non_toll_occ_states_[i];
+    if (!history.confirmed || history.release_hold_frames <= 0) {
+      continue;
+    }
+    if (history.end_s < adc_frenet_s_ - pnc::kMathEpsilon) {
+      continue;
+    }
+    if (s_range_end_ > adc_frenet_s_ + pnc::kMathEpsilon &&
+        history.start_s > s_range_end_ + pnc::kMathEpsilon) {
+      continue;
+    }
+    const std::string virtual_obstacle_id =
+        "NON_TOLL_OCC_HOLD_" + std::to_string(i);
+    sorted_obstacles->emplace_back(
+        1, history.start_s - FLAGS_obstacle_lon_start_buffer,
+        history.start_l - obstacle_lat_buffer,
+        history.end_l + obstacle_lat_buffer, virtual_obstacle_id);
+    sorted_obstacles->emplace_back(
+        0, history.end_s + obstacle_lon_end_buffer,
+        history.start_l - obstacle_lat_buffer,
+        history.end_l + obstacle_lat_buffer, virtual_obstacle_id);
+    non_toll_occ_policy_virtual_hold_edge_count_ += 2U;
+  }
+}
+
 void maxSlidingWindow(const std::vector<double>& origin_nums,
                       const int window_size,
                       std::vector<double>* const result) {
@@ -736,6 +1158,7 @@ void PathBoundDecider::Reset() {
       static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
   bound_filter_.Clear();
   ResetTollGateOccBoundaryStabilization();
+  ResetNonTollGateOccTemporalPolicy(NonTollOccPolicyResetReason::kNone);
 }
 
 void PathBoundDecider::PostProcessBound(
@@ -816,16 +1239,20 @@ bool PathBoundDecider::Process(
   }
 
   // Get the lateral shift info.
-  std::pair<double, double> shift_distance = 
+  std::pair<double, double> shift_distance =
       UpdateShiftDistance(reference_line_info->reference_line());
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Shift distance to Left " << std::get<0>(shift_distance) << " m, "
          << "Shift distance to Right " << std::get<1>(shift_distance) << " m.";
+#endif
 
   // Calculate adc bound by adc bounding box and lateral speed.
-  std::pair<double, double> adc_bound = 
+  std::pair<double, double> adc_bound =
       ADCBoundWithBuffer(*frame, *reference_line_info);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "curr_left_bound_adc = " << std::get<0>(adc_bound)
          << ", curr_right_bound_adc = " << std::get<1>(adc_bound);
+#endif
 
   PathBound lane_bound;
   PathBound obstacles_bound;
@@ -1555,17 +1982,7 @@ void PathBoundDecider::InitPathBoundDecider(
         pnc::ScenarioType::PLATOON ||
       internal_->planning_status().scenario_status().scenario_type() ==
         pnc::ScenarioType::VEHICLE_FOLLOW) {
-    for (const auto& pt : reference_line.reference_points()) {
-      pnc::Box2d box = GenerateTractorBox(pt);
-      SLBoundary sl_box;
-      if (reference_line.GetSLBoundary(box, &sl_box)) {
-        double s = (sl_box.start_s() + sl_box.end_s()) / 2.0;
-        lead_vehicle_sl_.emplace_back(s, sl_box.start_l(), sl_box.end_l());
-      } else {
-        lead_vehicle_sl_.clear();
-        break;
-      }
-    } 
+    BuildLeadVehiclePathEnvelope(reference_line);
   }
 
   lead_vehicle_s_ = std::numeric_limits<double>::max();
@@ -1585,6 +2002,71 @@ void PathBoundDecider::InitPathBoundDecider(
     reference_line.GetSLBoundary(box, &sl_box);
     lead_vehicle_s_ = (sl_box.start_s() + sl_box.end_s()) / 2.0;
   }
+}
+
+void PathBoundDecider::BuildLeadVehiclePathEnvelope(
+    const ReferenceLine& reference_line) {
+  lead_vehicle_sl_.clear();
+  const auto& reference_points = reference_line.reference_points();
+  if (reference_points.empty()) {
+    return;
+  }
+
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  const double envelope_projection_start = pnc::Time::WallNowInSeconds();
+#endif
+
+  auto start_iter = std::lower_bound(
+      reference_points.begin(), reference_points.end(), s_range_start_,
+      [](const auto& point, const double s) {
+        return point.s() < s;
+      });
+  if (start_iter == reference_points.end()) {
+    start_iter = std::prev(reference_points.end());
+  } else if (start_iter != reference_points.begin()) {
+    --start_iter;
+  }
+
+  auto end_iter = std::upper_bound(
+      reference_points.begin(), reference_points.end(), s_range_end_,
+      [](const double s, const auto& point) {
+        return s < point.s();
+      });
+  if (end_iter != reference_points.end()) {
+    ++end_iter;
+  }
+  if (std::distance(reference_points.begin(), end_iter) <=
+      std::distance(reference_points.begin(), start_iter)) {
+    end_iter = std::next(start_iter);
+  }
+
+  const size_t projected_point_count =
+      static_cast<size_t>(std::distance(start_iter, end_iter));
+  lead_vehicle_sl_.reserve(projected_point_count);
+  for (auto iter = start_iter; iter != end_iter; ++iter) {
+    pnc::Box2d box = GenerateTractorBox(*iter);
+    SLBoundary sl_box;
+    if (reference_line.GetSLBoundary(box, &sl_box)) {
+      const double s = (sl_box.start_s() + sl_box.end_s()) / 2.0;
+      lead_vehicle_sl_.emplace_back(s, sl_box.start_l(), sl_box.end_l());
+    } else {
+      lead_vehicle_sl_.clear();
+      break;
+    }
+  }
+
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  const double envelope_projection_cost_ms =
+      (pnc::Time::WallNowInSeconds() - envelope_projection_start) * 1000.0;
+  ADEBUG << "[PathBoundDecider] lead envelope projection: scenario="
+         << static_cast<int>(
+                internal_->planning_status().scenario_status().scenario_type())
+         << ", reference_point_count=" << reference_points.size()
+         << ", scoped_reference_point_count=" << projected_point_count
+         << ", projected_envelope_count=" << lead_vehicle_sl_.size()
+         << ", s_range=[" << s_range_start_ << ", " << s_range_end_ << "]"
+         << ", cost=" << envelope_projection_cost_ms << "ms";
+#endif
 }
 
 pnc::Box2d PathBoundDecider::GenerateTractorBox(
@@ -1943,8 +2425,10 @@ bool PathBoundDecider::GenerateEmergencyPullOverBound(
   auto res = GenerateStaticObstaclesBound(
       reference_line_info, obstacles_bound,
       &left_obstacle_sections, &right_obstacle_sections);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "left_obstacle_sections size : " << left_obstacle_sections.size();
   ADEBUG << "right_obstacle_sections size : " << right_obstacle_sections.size();
+#endif
 
   if (!res) {
     AERROR << " Failed to generate obstacles bound.";
@@ -1962,10 +2446,12 @@ bool PathBoundDecider::GenerateEmergencyPullOverBound(
     AERROR << "Externd bound failed.";
     return res;
   }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "externded_left_obstacle_bound_sections size: "
          << externded_left_obstacle_bound_sections.size();
   ADEBUG << "externded_right_obstacle_bound_sections size: "
          << externded_right_obstacle_bound_sections.size();
+#endif
 
   CheckBlocking(reference_line_info,
                 externded_left_obstacle_bound_sections,
@@ -1985,8 +2471,10 @@ bool PathBoundDecider::GenerateRegularBound(
   auto res = GenerateStaticObstaclesBound(reference_line_info, obstacles_bound,
                                           &left_obstacle_sections,
                                           &right_obstacle_sections);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "left_obstacle_sections size : " << left_obstacle_sections.size();
   ADEBUG << "right_obstacle_sections size : " << right_obstacle_sections.size();
+#endif
 
   if (!res) {
     AERROR << " Failed to generate obstacles bound.";
@@ -2003,10 +2491,12 @@ bool PathBoundDecider::GenerateRegularBound(
     AERROR << "Externd bound failed.";
     return res;
   }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "externded_left_obstacle_bound_sections size "
          << externded_left_obstacle_bound_sections.size();
   ADEBUG << "externded_right_obstacle_bound_sections size "
          << externded_right_obstacle_bound_sections.size();
+#endif
 
   ApplyTollGateOccBoundaryStabilization(
       reference_line_info, *lane_bound,
@@ -2025,11 +2515,15 @@ bool PathBoundDecider::GenerateRegularBound(
   RecordRegularPathBoundBlockingDebug(
       BlockingDebugPhase::kRegularCheck,
       last_check_blocking_result_);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "blocking_obstacle_id " << *blocking_obstacle_id;
   ADEBUG << "is_bound_clear " << *is_bound_clear;
+#endif
   UpdateLaneBoundByObstacleBound(*obstacles_bound, lane_bound);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "regular lane_bound size: " << lane_bound->size();
   ADEBUG << "regular obstacles_bound size: " << obstacles_bound->size();
+#endif
   return true;
 }
 
@@ -2070,16 +2564,20 @@ bool PathBoundDecider::GenerateStaticObstaclesBound(
     if (obs_idx < sorted_obstacles.size() &&
         std::get<1>(sorted_obstacles[obs_idx]) < curr_s) {
       while (obs_idx < sorted_obstacles.size() &&
-             std::get<1>(sorted_obstacles[obs_idx]) < curr_s) {
+        std::get<1>(sorted_obstacles[obs_idx]) < curr_s) {
         const auto& curr_obstacle = sorted_obstacles[obs_idx];
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
         const double curr_obstacle_s = std::get<1>(curr_obstacle);
+#endif
         const double curr_obstacle_l_min = std::get<2>(curr_obstacle);
         const double curr_obstacle_l_max = std::get<3>(curr_obstacle);
         const std::string curr_obstacle_id = std::get<4>(curr_obstacle);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
         ADEBUG << "id[" << curr_obstacle_id << "] s[" << curr_obstacle_s
                << "] curr_obstacle_l_min[" << curr_obstacle_l_min
                << "] curr_obstacle_l_max[" << curr_obstacle_l_max
                << "] center_line[" << center_line << "]";
+#endif
         if (std::get<0>(curr_obstacle) == 1) {
           if (curr_obstacle_l_min + curr_obstacle_l_max <
               center_line * 2 + pnc::kMathEpsilon) {
@@ -3190,7 +3688,9 @@ bool PathBoundDecider::CheckBlocking(
     }
   }
 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "path_blocked_idx: " << path_blocked_idx;
+#endif
 
   double d = adc_length_ * 2.0;
   double k = -d / adc_width_;
@@ -3240,21 +3740,27 @@ bool PathBoundDecider::CheckBlocking(
       double lon_dis =
           s_resolution_ * static_cast<int>(left_iter->start_idx -
                                            opposite_back_section_iter->end_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "left_iter start_idx : " << left_iter->start_idx;
       ADEBUG << "opposite_back_section_iter end_idx : "
              << opposite_back_section_iter->end_idx;
       ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
+#endif
       if (lon_dis < lon_distance_limit(lat_dis)) {
         block_type = BlockType::kLeftObstacleLong;
         path_blocked_idx = static_cast<int>(left_iter->start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
         ADEBUG << "path_blocked_idx: " << path_blocked_idx;
+#endif
         break;
       }
     }
   }
 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Block type: " << static_cast<int>(block_type);
+#endif
 
   opposite_back_section_iter = externded_left_obstacle_bound_sections.rend();
   for (auto right_iter = externded_right_obstacle_bound_sections.begin();
@@ -3279,15 +3785,19 @@ bool PathBoundDecider::CheckBlocking(
       double lon_dis =
           s_resolution_ * static_cast<int>(right_iter->start_idx -
                                            opposite_back_section_iter->end_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "right_iter start_idx : " << right_iter->start_idx;
       ADEBUG << "opposite_back_section_iter end_idx : "
              << opposite_back_section_iter->end_idx;
       ADEBUG << "lon_dis " << lon_dis << ", lat_dis " << lat_dis
              << ", lon_distance_limit(lat_dis) " << lon_distance_limit(lat_dis);
+#endif
       if (lon_dis < lon_distance_limit(lat_dis)) {
         block_type = BlockType::kRightObstacleLong;
         path_blocked_idx = static_cast<int>(right_iter->start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
         ADEBUG << "path_blocked_idx: " << path_blocked_idx;
+#endif
         break;
       }
     }
@@ -3376,8 +3886,10 @@ bool PathBoundDecider::CheckBlocking(
     path_blocked_idx = right_blocked_idx;
   }
 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << " CheckBlocking , path_blocked_idx is " << path_blocked_idx;
   ADEBUG << " CheckBlocking , blocking_obstacle_id is " << *blocking_obstacle_id;
+#endif
   // auto* ooooo = reference_line_info_->path_decision()->Find(*blocking_obstacle_id);
   // if (ooooo != nullptr) {
   //   if (ooooo->is_occ()) {
@@ -3448,10 +3960,12 @@ bool PathBoundDecider::BlockCheckInPlatoon(
   const bool overlaps_lead_path =
       lead_right_l < free_left_l - pnc::kMathEpsilon &&
       lead_left_l > free_right_l + pnc::kMathEpsilon;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Platoon blocking check at s=" << s << ", free corridor=["
          << free_right_l << ", " << free_left_l << "], lead envelope=["
          << lead_right_l << ", " << lead_left_l << "], overlap="
          << overlaps_lead_path << ", is blocked=" << !overlaps_lead_path;
+#endif
   const bool is_blocked = !overlaps_lead_path; // blocked if no overlap
   return is_blocked;
 }
@@ -3613,8 +4127,10 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
           if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
               obtacle_width_limited_by_kappa) {
             *right_blocking_obstacle_id = right_sub_section.obstacle_id;
-            *right_blocked_idx = static_cast<int>(right_sub_section.start_idx); 
+            *right_blocked_idx = static_cast<int>(right_sub_section.start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
             ADEBUG << "Right block obstacle id: " << *right_blocking_obstacle_id;
+#endif
           }
         }
       }
@@ -3631,8 +4147,10 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
           if (std::get<2>(origin_obstacles_bound.at(index)) - std::get<1>(origin_obstacles_bound.at(index)) <
               obtacle_width_limited_by_kappa) {
             *left_blocking_obstacle_id = left_sub_section.obstacle_id;
-            *left_blocked_idx = static_cast<int>(left_sub_section.start_idx); 
+            *left_blocked_idx = static_cast<int>(left_sub_section.start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
             ADEBUG << "left block obstacle id: " << *left_blocking_obstacle_id;
+#endif
           }
         }
       }
@@ -3663,12 +4181,16 @@ void PathBoundDecider::ObstacleLateralBlockInfo(
                     obtacle_width_limited_by_kappa) {
                   if (left_sub_section.start_idx > index) {
                     *right_blocking_obstacle_id = right_sub_section.obstacle_id;
-                    *right_blocked_idx = static_cast<int>(right_sub_section.start_idx); 
+                    *right_blocked_idx = static_cast<int>(right_sub_section.start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
                     ADEBUG << "Right block obstacle id: " << *right_blocking_obstacle_id;
+#endif
                   } else {
                     *left_blocking_obstacle_id = left_sub_section.obstacle_id;
-                    *left_blocked_idx = static_cast<int>(left_sub_section.start_idx); 
+                    *left_blocked_idx = static_cast<int>(left_sub_section.start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
                     ADEBUG << "left block obstacle id: " << *left_blocking_obstacle_id;
+#endif
                   }
                   return;
                 }
@@ -3690,7 +4212,9 @@ void PathBoundDecider::LeftObstacleLongBlockInfo(
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       *left_blocking_obstacle_id = section.obstacle_id;
       *left_blocked_idx = static_cast<int>(section.start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "Left block obstacle id: " << *left_blocking_obstacle_id;
+#endif
       return;
     }
   }
@@ -3705,7 +4229,9 @@ void PathBoundDecider::RightObstacleLongBlockInfo(
     if (section.start_idx <= path_blocked_idx && section.end_idx >= path_blocked_idx) {
       *right_blocking_obstacle_id = section.obstacle_id;
       *right_blocked_idx = static_cast<int>(section.start_idx);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "right block obstacle id: " << *right_blocking_obstacle_id;
+#endif
       return;
     }
   }
@@ -4329,8 +4855,10 @@ PathBoundDecider::ADCBoundWithBuffer(
     adc_bound_back = tractor_bound.start_s();
   }
   
-  ADEBUG << "adc box bound, left l:  " << adc_bound_left 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "adc box bound, left l:  " << adc_bound_left
          << ", right l: " << adc_bound_right;
+#endif
 
   if (reference_line_info.trailer_sl_boundary_vailed() &&
       !FLAGS_path_plan_ignore_trailer) {
@@ -4350,7 +4878,9 @@ PathBoundDecider::ADCBoundWithBuffer(
   double adc_speed_buffer = (adc_frenet_ld_ > 0 ? 1.0 : -1.0) * adc_frenet_ld_ *
                               adc_frenet_ld_ /
                                 task_config_.max_lateral_acceleration() / 2.0;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "adc_speed_buffer: " << adc_speed_buffer;
+#endif
 
   adc_bound_left =
       std::fmax(adc_bound_left, adc_bound_left + adc_speed_buffer) +
@@ -4358,8 +4888,10 @@ PathBoundDecider::ADCBoundWithBuffer(
   adc_bound_right =
       std::fmin(adc_bound_right, adc_bound_right + adc_speed_buffer) -
         task_config_.adc_bound_buffer();
-  ADEBUG << "adc bound with buff, left buff: " << adc_bound_left 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "adc bound with buff, left buff: " << adc_bound_left
          << ", right buff: " << adc_bound_right;
+#endif
   adc_s_occ_ = std::make_pair(adc_bound_front, adc_bound_back);
   adc_l_occ_ = std::make_pair(adc_bound_left, adc_bound_right);
   return std::make_pair(adc_bound_left, adc_bound_right);
@@ -4437,6 +4969,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
   std::vector<ObstacleEdge> sorted_obstacles;
   SweepObstacleDebugRecorder sweep_obstacle_debug(
       indexed_obstacles.Items().size());
+  PrepareNonTollGateOccTemporalPolicy(indexed_obstacles.Items().size());
   const auto& tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
   const auto& trailer_config = pnc::TruckConfigProvider::GetConfig().trailer_config();
   double tailer_buffer = trailer_config.wheel_base() + trailer_config.back_overhang_length()
@@ -4454,13 +4987,16 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
     }
     // Only focus on obstacles that are ahead of ADC.
     if (obstacle->sl_boundary().end_s() < adc_frenet_s_) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "obstacle(" << obstacle->id() << ") is behind ADC.";
+#endif
       continue;
     }
 
     // Decompose each obstacle's rectangle into two edges: one at
     // start_s; the other at end_s.
     const auto obstacle_sl = obstacle->sl_boundary();
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "obstacle info :";
     ADEBUG << "id = " << obstacle->id() << ", s(" << obstacle_sl.start_s()
            << "," << obstacle_sl.end_s() << ")"
@@ -4469,9 +5005,10 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
            << "(x, y, heading) " << obstacle->perception_obstacle().position().x()
            << ", " << obstacle->perception_obstacle().position().y() 
            << ", " << obstacle->perception_obstacle().heading()<< ")"
-           << ", speed: " << obstacle->speed() 
-           << ", v_x: " << obstacle->perception_obstacle().velocity().x() 
+           << ", speed: " << obstacle->speed()
+           << ", v_x: " << obstacle->perception_obstacle().velocity().x()
            << ", v_y: " << obstacle->perception_obstacle().velocity().y();
+#endif
 
     if (nudge_obstacle_id == obstacle->id()) {
       additional_buffer = NudgeObstacleAddtionalBuffer();
@@ -4486,28 +5023,12 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       obstacle_lat_buffer = FLAGS_obstacle_lat_buffer / 2.0;
     }
 
-    if (FLAGS_enable_use_occ_in_path_planning_in_non_toll_gate_scenario) {
-      if (obstacle->is_occ() && pnc::TruckStateProvider::speed() > 30 / 3.6) {
-        continue;
-      }
-    } else {
-      if (obstacle->is_occ() &&
-          internal_->planning_status().scenario_status().scenario_type() !=
-              pnc::ScenarioType::PLATOON_TOLL_GATE) {
-        continue;
-      }
+    if (!ShouldUseOccInPathPlanning(*obstacle)) {
+      continue;
     }
 
-    if (obstacle->is_occ() &&  
-        pnc::TruckStateProvider::speed() < 10 / 3.6 &&
-        (internal_->planning_status().scenario_status().scenario_type() 
-            == pnc::ScenarioType::PLATOON_TOLL_GATE || 
-         internal_->planning_status().scenario_status().scenario_type() 
-            == pnc::ScenarioType::PLATOON)) {
-      obstacle_lat_buffer = 0.17;
-    } else if (obstacle->is_occ()) {
-      obstacle_lat_buffer = 0.2;
-    }
+    obstacle_lat_buffer =
+        GetOccObstacleLatBuffer(*obstacle, obstacle_lat_buffer);
 
     if (!obstacle->is_occ() &&
         obstacle->perception_obstacle().sub_type() !=
@@ -4544,6 +5065,9 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
 
   }
 
+  AppendNonTollGateVirtualOccHoldEdges(obstacle_lon_end_buffer,
+                                       &sorted_obstacles);
+  FinalizeNonTollGateOccTemporalPolicy();
   sweep_obstacle_debug.Flush(internal_->mutable_debug_info());
 
   // Sort.
@@ -4555,6 +5079,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
                 return std::get<0>(lhs) > std::get<0>(rhs);
               }
             });
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   for (size_t i = 0; i < sorted_obstacles.size(); ++i) {
     ADEBUG << "sorted_obstacles is ";
     ADEBUG << "No." << i << " index is " << std::get<4>(sorted_obstacles[i])
@@ -4562,6 +5087,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
            << std::get<1>(sorted_obstacles[i]) << " l is "
            << std::get<2>(sorted_obstacles[i]);
   }
+#endif
   return sorted_obstacles;
 }
 
@@ -4723,7 +5249,9 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
   auto* const lead_vehicle = LeadVehicle::Instance();
   if (!lead_vehicle->is_valided() ||
       lead_vehicle->width() <= pnc::kMathEpsilon) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Skip platoon turn-around virtual bound: invalid lead vehicle.";
+#endif
     return true;
   }
 
@@ -4747,23 +5275,29 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
   const double base_apply_end_s = std::fmin(
       std::fmin(s_end, boundary_end_s), apex_s);
   if (apply_start_s > base_apply_end_s) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Skip platoon turn-around virtual bound: no overlap between THW ["
            << s_begin << ", " << s_end << "] and phase ["
            << phase_start_s << ", " << apex_s << "].";
+#endif
     return true;
   }
   if (boundary_end_s - apply_start_s <
       kMinimalVirtualBoundLength - pnc::kMathEpsilon) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Skip platoon turn-around virtual bound: insufficient path-bound "
            << "horizon from s=" << apply_start_s << " to " << boundary_end_s
            << " for minimal length " << kMinimalVirtualBoundLength << ".";
+#endif
     return true;
   }
   const double apply_end_s = std::fmax(
       base_apply_end_s, apply_start_s + kMinimalVirtualBoundLength);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Platoon turn-around virtual bound range: base=["
          << apply_start_s << ", " << base_apply_end_s << "], final=["
          << apply_start_s << ", " << apply_end_s << "].";
+#endif
 
   size_t first_after_front_idx = lane_bounds->size();
   for (size_t i = 0; i < lane_bounds->size(); ++i) {
@@ -4775,8 +5309,10 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
   }
   if (first_after_front_idx == lane_bounds->size() ||
       first_after_front_idx + 1 >= lane_bounds->size()) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Skip platoon turn-around virtual bound: cannot find the second "
            << "path-bound point after ego front.";
+#endif
     return true;
   }
   const double ramp_start_s = boundary_start_s +
@@ -4784,16 +5320,20 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
   const bool has_lower_ramp =
       ramp_start_s < apply_start_s - pnc::kMathEpsilon;
   const double virtual_start_s = has_lower_ramp ? ramp_start_s : apply_start_s;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Platoon turn-around virtual bound ramp: ego front="
          << combined_ego_front_s << ", first point="
          << boundary_start_s + first_after_front_idx * s_resolution_
          << ", second point=" << ramp_start_s << ", lower ramp=["
          << virtual_start_s << ", " << apply_start_s << "].";
+#endif
 
   if (HasStaticObstacleInRange(
           reference_line_info, virtual_start_s, boundary_end_s)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Skip platoon turn-around virtual bound: static obstacle in ["
            << virtual_start_s << ", " << boundary_end_s << "].";
+#endif
     return true;
   }
 
@@ -4841,9 +5381,11 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
     const double target_upper = std::fmax(
         upper, full_new_lower + required_width);
     if (target_upper > upper + pnc::kMathEpsilon) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "Extend platoon turn-around virtual upper bound at s=" << s
              << ", from " << upper << " to " << target_upper
              << ", required width=" << required_width;
+#endif
     }
     virtual_bounds[i] = std::make_pair(new_lower, target_upper);
   }
@@ -4863,11 +5405,13 @@ bool PathBoundDecider::ApplyPlatoonTurnAroundVirtualBound(
     obstacle_bounds->at(i).second = std::fmax(
         obstacle_bounds->at(i).second, virtual_bounds[i].second);
   }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Apply platoon turn-around virtual bounds, lower="
-        << virtual_lower << ", full lower on [" << apply_start_s << ", "
-        << apply_end_s << "], lower release on (" << apply_end_s << ", "
-        << boundary_end_s << "], upper expansion on [" << virtual_start_s
-        << ", " << boundary_end_s << "].";
+         << virtual_lower << ", full lower on [" << apply_start_s << ", "
+         << apply_end_s << "], lower release on (" << apply_end_s << ", "
+         << boundary_end_s << "], upper expansion on [" << virtual_start_s
+         << ", " << boundary_end_s << "].";
+#endif
   return true;
 }
 
@@ -5001,8 +5545,10 @@ bool PathBoundDecider::ApplyBorrowSideDynamicObstacleLimitation(
   }
   if (!std::isfinite(borrow_start_s) || !std::isfinite(borrow_end_s) ||
       borrow_end_s <= std::get<0>(path_bound->front()) + pnc::kMathEpsilon) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Borrow side dynamic limitation skipped by invalid borrow range: "
            << borrow_start_s << " ~ " << borrow_end_s;
+#endif
     return false;
   }
 
@@ -5010,14 +5556,18 @@ bool PathBoundDecider::ApplyBorrowSideDynamicObstacleLimitation(
       internal_->planning_status().lane_borrow_status();
   if (!lane_borrow_status.is_in_lane_borrow_scenario() ||
       lane_borrow_status.side_pass_direction() == LaneBorrowStatus::NONE) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Borrow side dynamic limitation skipped by no lane borrow.";
+#endif
     return false;
   }
   const auto borrow_direction = lane_borrow_status.side_pass_direction();
   const double ego_speed = std::fabs(adc_frenet_sd_);
   if (ego_speed >= kBorrowSideProtectionMaxSpeed) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Borrow side dynamic limitation skipped by ego speed: "
            << ego_speed;
+#endif
     return false;
   }
 
@@ -5067,11 +5617,13 @@ bool PathBoundDecider::ApplyBorrowSideDynamicObstacleLimitation(
     if (!IsBorrowSideObstacleClosing(
             *obstacle, zone, ego_speed, borrow_start_s, ego_front_s,
             obstacle_speed)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "Borrow side dynamic obstacle " << obstacle->id()
              << " is not closing. zone="
              << BorrowSideObstacleZoneName(zone)
              << ", ego_speed=" << ego_speed
              << ", obstacle_speed=" << obstacle_speed;
+#endif
       continue;
     }
 
@@ -5086,6 +5638,7 @@ bool PathBoundDecider::ApplyBorrowSideDynamicObstacleLimitation(
                   obstacle->id()) == dynamic_obstacle_ids.end()) {
       dynamic_obstacle_ids.emplace_back(obstacle->id());
     }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Apply borrow side dynamic limitation. obstacle_id="
            << obstacle->id()
            << ", direction="
@@ -5104,6 +5657,7 @@ bool PathBoundDecider::ApplyBorrowSideDynamicObstacleLimitation(
            << "], trigger_reason=" << borrow_side_trigger_reason
            << ", intrusion_ratio=" << borrow_side_intrusion_ratio
            << ", limit_nudge_additional_buffer=true";
+#endif
 
     for (size_t i = 0; i < path_bound->size(); ++i) {
       const double current_s = std::get<0>((*path_bound)[i]);
@@ -5148,10 +5702,14 @@ bool PathBoundDecider::ApplyBorrowSideDynamicObstacleLimitation(
   }
 
   if (!has_limitation) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "No borrow side dynamic limitation applied.";
+#endif
   } else if (!has_bound_limitation) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Borrow side dynamic limitation detected risk but path bound "
            << "was already limited by lane bound.";
+#endif
   }
   RecordBorrowSideDynamicLimitationDebug(dynamic_obstacle_ids);
   return has_limitation;
@@ -5186,7 +5744,9 @@ bool PathBoundDecider::ExpandLaneBoundWithLaneBorrow(
       expand_lane_width->at(i).first = 0.0;
       expand_lane_width->at(i).second = 0.0;
     }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "No LaneBorrow, Expand lane width is 0.";
+#endif
     RecordLaneBorrowPathBoundDebug(false, 0.0, 0.0, 0.0, 0.0, "");
   } else {
     std::string nudge_obstacle_id = NudgeObstacleID();
@@ -5246,29 +5806,40 @@ bool PathBoundDecider::ExpandLaneBoundWithLaneBorrow(
       lane_right_width = task_config_.default_lane_width() / 2.0;
     }
 
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "bound_width_need: " << bound_width_need;
     ADEBUG << "lane_left_width: " << lane_left_width;
     ADEBUG << "lane_right_width: " << lane_right_width;
+#endif
 
     if (internal_->planning_status().lane_borrow_status().
           side_pass_direction() == LaneBorrowStatus::LEFT_BORROW) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "LEFT_BORROW";
+#endif
       double left_lane_bound_need = bound_width_need + obstacle_end_l;
       expand_lane_width_left = 
           std::fmin(std::fmax(left_lane_bound_need - lane_left_width, 0.0), 
                     std::fmax(task_config_.max_nudge_lane_bound() - lane_left_width, 0.0));
     } else if (internal_->planning_status().lane_borrow_status().
           side_pass_direction() == LaneBorrowStatus::RIGHT_BORROW) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       ADEBUG << "RIGHT_BORROW";
+#endif
       double right_lane_bound_need = -bound_width_need + obstacle_start_l;
       expand_lane_width_right = 
           std::fmin(std::fmax(-right_lane_bound_need - lane_right_width, 0.0), 
                     std::fmax(task_config_.max_nudge_lane_bound() - lane_right_width, 0.0));
     }
     
-    ADEBUG << "Expand lane width position: " << nudge_start_s << " ~ " << nudge_end_s;
-    ADEBUG << "LaneBorrow, Expand Left lane width is: " << expand_lane_width_left;
-    ADEBUG << "LaneBorrow, Expand Right lane width is: " << expand_lane_width_right;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Expand lane width position: " << nudge_start_s << " ~ "
+           << nudge_end_s;
+    ADEBUG << "LaneBorrow, Expand Left lane width is: "
+           << expand_lane_width_left;
+    ADEBUG << "LaneBorrow, Expand Right lane width is: "
+           << expand_lane_width_right;
+#endif
     RecordLaneBorrowPathBoundDebug(
         std::isfinite(nudge_start_s) && std::isfinite(nudge_end_s),
         nudge_start_s, nudge_end_s, expand_lane_width_left,

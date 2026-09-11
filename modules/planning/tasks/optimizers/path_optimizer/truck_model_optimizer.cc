@@ -8,6 +8,10 @@
 #include <cmath>
 #include <iomanip>
 
+#ifndef ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
+#define ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG 0
+#endif
+
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/math_utils.h"
@@ -388,9 +392,11 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
                                          tractor_theta_error,
                                          init_kappa).finished();
   }
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
+#endif
   // TrickLocalizeError();
   last_init_l_ = init_state_(0);
   last_lane_id_ = reference_line_.id();
@@ -891,7 +897,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       ADEBUG << "Just Leave PLATOON_TOLL_GATE Scenario";
     }
   }
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
+#endif
   return l_convergence_rate;
 }
 
@@ -1052,10 +1060,12 @@ bool TruckModelOptimizer::InitLocalVirables(
   status_ = false;
   ocp_debug_snapshot_.valid = false;
   boundary_label_ = boundary->label();
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
   ADEBUG << "boundary_start_s_: " << boundary_start_s_;
   ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
   ADEBUG << "boundary_end_s_: " << boundary_end_s_;
   ADEBUG << "planning_end_s_: " << planning_end_s_;
+#endif
   CalculatePathBoundClear();
   return true;
 }
