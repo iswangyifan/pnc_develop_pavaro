@@ -31,10 +31,10 @@ double RequiredDeceleration(const Frame& frame, const RiskEvidence& evidence) {
   } else if (IsMeaningfulRiskMetric(evidence.contour_distance_m)) {
     distance = evidence.contour_distance_m;
   }
-  if (distance > 1.0e-3) {
+  if (std::isfinite(distance) && distance > 1.0e-3) {
     return speed * speed / (2.0 * distance);
   }
-  if (std::isfinite(evidence.ttc_sec) && evidence.ttc_sec > 1.0e-3) {
+  if (IsMeaningfulRiskMetric(evidence.ttc_sec) && evidence.ttc_sec > 1.0e-3) {
     return speed / evidence.ttc_sec;
   }
   return std::numeric_limits<double>::infinity();

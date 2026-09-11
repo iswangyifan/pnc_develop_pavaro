@@ -5,11 +5,19 @@
 #ifndef SAFETY_GUARDIAN_TASKS_EVALUATORS_PLATOON_PLATOON_SAFETY_TASK_H_
 #define SAFETY_GUARDIAN_TASKS_EVALUATORS_PLATOON_PLATOON_SAFETY_TASK_H_
 
+#include <cstddef>
+#include <memory>
+
 #include "tasks/task.h"
 
 namespace deepway {
 namespace safety_guardian {
 
+// Lead-vehicle front collision channel: path-collision vs ego predicted
+// trajectory (planning motion), same HMI bits as FCW. Same-direction first;
+// WARNING on path hit within warning_ttc_sec; IMMINENT / CRITICAL = path TTC
+// AND required ego decel AND hard-brake proximity (driving-corridor FCW,
+// no crossing, no gap ladder).
 class PlatoonSafetyTask : public Task {
  public:
   explicit PlatoonSafetyTask(
@@ -19,6 +27,9 @@ class PlatoonSafetyTask : public Task {
   bool Init() override;
   void Reset() override;
   bool Execute(Frame* frame, GuardianOutput* output) override;
+
+ private:
+  std::size_t consecutive_hit_frames_ = 0;
 };
 
 }  // namespace safety_guardian

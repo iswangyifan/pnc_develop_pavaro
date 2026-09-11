@@ -29,9 +29,7 @@ bool IsPrimarySearchEvidence(const RiskEvidence& evidence) {
       RiskSeverityPriority(RiskSeverity::IMMINENT)) {
     return false;
   }
-  return evidence.source == RiskSource::COLLISION ||
-         evidence.source == RiskSource::OCC_COLLISION ||
-         evidence.source == RiskSource::PLATOON ||
+  return evidence.source == RiskSource::PLATOON ||
          evidence.source == RiskSource::CLASSIFIED;
 }
 

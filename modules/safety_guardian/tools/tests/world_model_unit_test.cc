@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <initializer_list>
 #include <iostream>
 #include <string>
 
@@ -49,6 +50,39 @@ void TestOccQueryReturnsRawPolygons() {
                   "query should return raw occ");
   ExpectTrue(world_model.QueryOccPolygons().front().id == 1,
              "raw occ should be returned unchanged");
+}
+
+void TestHardRoadBoundaryTypeFilter() {
+  WorldModelLanePoint missing;
+  ExpectTrue(IsHardRoadBoundaryPoint(missing),
+             "missing type should stay hard");
+
+  WorldModelLanePoint none;
+  none.has_boundary_type = true;
+  none.boundary_type = 0;
+  ExpectTrue(!IsHardRoadBoundaryPoint(none), "NONE should be crossable");
+
+  WorldModelLanePoint virtual_point;
+  virtual_point.has_boundary_type = true;
+  virtual_point.boundary_type = 4;
+  ExpectTrue(!IsHardRoadBoundaryPoint(virtual_point),
+             "VIRTUAL should be crossable");
+
+  for (int type : {1, 2, 3, 5}) {
+    WorldModelLanePoint hard;
+    hard.has_boundary_type = true;
+    hard.boundary_type = type;
+    ExpectTrue(IsHardRoadBoundaryPoint(hard),
+               "physical type should be non-crossable");
+  }
+
+  WorldModelLanePoint curb_point;
+  curb_point.has_boundary_type = true;
+  curb_point.boundary_type = 1;
+  ExpectTrue(!IsHardRoadBoundarySegment(none, curb_point),
+             "mixed NONE-CURB segment should not be hard");
+  ExpectTrue(IsHardRoadBoundarySegment(curb_point, curb_point),
+             "CURB-CURB segment should be hard");
 }
 
 void TestPredictionAndLaneQueriesExposeFactsWithoutSeverity() {
@@ -127,6 +161,7 @@ void TestPredictionAndLaneQueriesExposeFactsWithoutSeverity() {
 
 int main() {
   deepway::safety_guardian::TestOccQueryReturnsRawPolygons();
+  deepway::safety_guardian::TestHardRoadBoundaryTypeFilter();
   deepway::safety_guardian::
       TestPredictionAndLaneQueriesExposeFactsWithoutSeverity();
 

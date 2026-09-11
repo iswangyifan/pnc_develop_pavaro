@@ -52,8 +52,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->hard_brake_decel_mps2 = 3.0;
   alarm->critical_decel_mps2 = 5.0;
   alarm->hard_brake_distance_m = 40.0;
-  alarm->imminent_gap_m = 20.0;
-  alarm->critical_gap_m = 8.0;
   alarm->imminent_ttc_sec = 1.5;
   alarm->critical_ttc_sec = 0.8;
   alarm->same_direction_heading_deg = 60.0;
@@ -122,7 +120,10 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(11);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
   obstacle.ttc_sec = 2.5;
+  obstacle.sl_coordinate.SL_l = 0.4;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
@@ -161,6 +162,7 @@ void TestCrossingSoftWithLateralArrivalLatches() {
   auto obstacle = MakeVehicle(25);
   obstacle.region.left_crossing_area = true;
   obstacle.ttc_sec = 1.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.sl_coordinate.SL_l = 2.0;
   obstacle.sl_coordinate.SL_l_dot = -1.0;  // pred |l|=1.0 < half_width 1.3
   AddProcessed(&frame, obstacle);
@@ -171,8 +173,8 @@ void TestCrossingSoftWithLateralArrivalLatches() {
   const auto* evidence =
       FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "soft ttc=1.0s should raise classified evidence to IMMINENT");
+                 evidence->severity == RiskSeverity::WARNING,
+             "soft ttc=1.0s without required decel stays WARNING");
 }
 
 void TestCrossingCollisionTtcLatches() {
@@ -191,8 +193,31 @@ void TestCrossingCollisionTtcLatches() {
   const auto* evidence =
       FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "collision ttc=1.0s without required decel stays WARNING");
+}
+
+void TestTtcAndDecelRaisesImminent() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(30);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
+  obstacle.ttc_sec = 1.2;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = 0.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc+decel execute");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "collision ttc=1.0s should raise evidence to IMMINENT");
+             "ttc=1.2 AND high decel AND proximity grades IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -200,6 +225,7 @@ void TestHardBrakeNeedsProximityGate() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(13);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
   obstacle.ttc_sec = 3.0;  // not below TTC gate; hard-brake path only
   obstacle.sl_coordinate.SL_s = 80.0;
   obstacle.vel_x_rel = -30.0;
@@ -218,6 +244,7 @@ void TestHardBrakeWithDistanceGate() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(14);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
   obstacle.ttc_sec = 3.0;  // == threshold => PassesTtc false
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.vel_x_rel = -18.0;
@@ -236,6 +263,7 @@ void TestHardBrakeNeedsClosing() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(26);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
   obstacle.ttc_sec = 3.0;
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.vel_x_rel = 0.0;  // not approaching
@@ -283,7 +311,10 @@ void TestMissedFrameResetsCount() {
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(17);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
   obstacle.ttc_sec = 1.0;
+  obstacle.sl_coordinate.SL_l = 0.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pre-drop execute");
@@ -377,6 +408,64 @@ void TestAlreadyOverlappingFrontCollision() {
   ExpectTrue(AlarmActive(frame), "ttc=0 body overlap should latch");
 }
 
+void TestMovingCorridorLateralMissDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(27);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 1.3;
+  obstacle.sl_coordinate.SL_s = 17.0;
+  obstacle.sl_coordinate.SL_l = 0.9;
+  obstacle.sl_coordinate.SL_l_dot = 10.0;  // pred |l| >> half_width
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = -13.0;
+  obstacle.vy = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "moving corridor lat miss execute");
+  ExpectTrue(!AlarmActive(frame),
+             "moving corridor target that misses laterally must not alarm");
+}
+
+void TestStaticCorridorTtcWithoutLatArrivalLatches() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(28);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
+  obstacle.ttc_sec = 2.5;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static corridor ttc execute");
+  ExpectTrue(AlarmActive(frame),
+             "static corridor target still uses 1D TTC without intercept");
+}
+
+void TestMovingHardBrakeWithoutInterceptDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(29);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 3.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = 3.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 5.0;
+  obstacle.vy = 0.0;
+  obstacle.ax = 0.0;
+  obstacle.ay = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "moving hard brake execute");
+  ExpectTrue(!AlarmActive(frame),
+             "moving corridor cannot use hard-brake without intercept");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -386,6 +475,7 @@ int main() {
   deepway::safety_guardian::TestCrossingSoftNeedsLateralArrival();
   deepway::safety_guardian::TestCrossingSoftWithLateralArrivalLatches();
   deepway::safety_guardian::TestCrossingCollisionTtcLatches();
+  deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithDistanceGate();
   deepway::safety_guardian::TestHardBrakeNeedsClosing();
@@ -398,6 +488,9 @@ int main() {
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
   deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
+  deepway::safety_guardian::TestMovingCorridorLateralMissDoesNotAlarm();
+  deepway::safety_guardian::TestStaticCorridorTtcWithoutLatArrivalLatches();
+  deepway::safety_guardian::TestMovingHardBrakeWithoutInterceptDoesNotAlarm();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

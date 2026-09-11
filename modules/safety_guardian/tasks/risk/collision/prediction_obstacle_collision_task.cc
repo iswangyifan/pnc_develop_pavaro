@@ -386,28 +386,10 @@ bool SamplePredictionTrajectory(
 
 RiskSeverity ClassifyBodyOverlapSeverity(
     double time_sec, const PredictionObstacleCollisionConfig& config) {
-  if (!std::isfinite(time_sec) || time_sec <= config.critical_ttc_sec) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (time_sec <= config.imminent_ttc_sec) {
-    return RiskSeverity::IMMINENT;
+  if (!std::isfinite(time_sec) || time_sec > config.warning_ttc_sec) {
+    return RiskSeverity::NONE;
   }
   return RiskSeverity::WARNING;
-}
-
-RiskSeverity ClassifyFutureRisk(
-    double clearance_m, double prediction_time_sec, bool overlap,
-    const PredictionObstacleCollisionConfig& config) {
-  if (overlap) {
-    return ClassifyBodyOverlapSeverity(prediction_time_sec, config);
-  }
-  if (clearance_m <= config.imminent_distance_m &&
-      prediction_time_sec <= config.warning_ttc_sec) {
-    return RiskSeverity::IMMINENT;
-  }
-  // WARNING / FUTURE_NEAR proximity grading temporarily disabled; only
-  // body overlap is written to the ledger.
-  return RiskSeverity::NONE;
 }
 
 struct FutureCollisionResult {
@@ -514,7 +496,7 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
   }
   const auto coarse_windows = BuildFutureCoarseWindows(horizon_samples);
   // Body-overlap only: AABB / coarse cull with zero expansion (no warning
-  // distance padding). Near-miss grading does not use this path currently.
+  // distance padding). Buffer / near-miss samples are not ranked as evidence.
   constexpr double broad_expand = 0.0;
 
   for (const auto& trajectory : trajectories) {
@@ -640,13 +622,9 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
         const bool body_overlap = body_clearance <= geom::kEpsilon;
         const bool buffered_overlap = buffered_clearance <= geom::kEpsilon;
         const RiskSeverity severity =
-            body_overlap
-                ? ClassifyBodyOverlapSeverity(point.relative_time, config)
-                : (buffered_overlap
-                       ? RiskSeverity::IMMINENT
-                       : ClassifyFutureRisk(buffered_clearance,
-                                            point.relative_time, false,
-                                            config));
+            body_overlap ? ClassifyBodyOverlapSeverity(point.relative_time,
+                                                       config)
+                         : RiskSeverity::NONE;
         const double clearance =
             body_overlap ? body_clearance : buffered_clearance;
         const bool better =
@@ -849,8 +827,12 @@ void AppendStaticCollisionEvidence(
     bool has_geometry_collision_point,
     const PredictionObstacleCollisionConfig& config,
     std::vector<CollisionEventDebug>* collision_events) {
+  (void)frame;
   const RiskSeverity severity =
       ClassifyBodyOverlapSeverity(collision_time_sec, config);
+  if (severity == RiskSeverity::NONE) {
+    return;
+  }
   RiskEvidence evidence;
   evidence.source = RiskSource::COLLISION;
   evidence.severity = severity;
@@ -873,7 +855,6 @@ void AppendStaticCollisionEvidence(
   evidence.reason =
       BuildReason(obstacle.id, longitudinal_clearance, body_clearance,
                   std::fabs(obstacle.y), relative_speed, collision_time_sec);
-  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   if (geometry_contact_detail.valid && collision_events != nullptr) {
     CollisionEventDebug event = BuildCurrentCollisionEvent(
         obstacle, severity, body_clearance, true,
@@ -889,6 +870,10 @@ void AppendFutureCollisionEvidence(
     Frame* frame, const WorldModelObstacle& obstacle,
     const FutureCollisionResult& future_result,
     std::vector<CollisionEventDebug>* collision_events) {
+  (void)frame;
+  if (future_result.severity == RiskSeverity::NONE) {
+    return;
+  }
   RiskEvidence evidence;
   evidence.source = RiskSource::COLLISION;
   evidence.severity = future_result.severity;
@@ -909,7 +894,6 @@ void AppendFutureCollisionEvidence(
   evidence.time_to_overlap_sec = future_result.time_sec;
   evidence.confidence = future_result.probability;
   evidence.reason = BuildFutureReason(obstacle.id, future_result);
-  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   if (future_result.contact_detail.valid && collision_events != nullptr) {
     collision_events->push_back(BuildFutureCollisionEvent(
         obstacle, future_result.severity, future_result, evidence.reason));
@@ -963,8 +947,6 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   std::vector<CollisionEventDebug> collision_events;
   const bool use_sample_collision = ego_trajectory.HasTimeTrajectory();
-  const std::size_t ledger_before =
-      frame->safety_codriver_model().risk_ledger.evidences().size();
 
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
@@ -994,9 +976,9 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       continue;
     }
 
-    // Body-polygon collisions within the prediction horizon only. Severity is
-    // graded by collision time vs warning / imminent / critical TTC. Buffer
-    // and near-miss still do not write evidence.
+    // Body-polygon collisions within the prediction horizon. Collision_info
+    // is filled for classified intercept; debug events use warning_ttc_sec.
+    // These tasks do not write the risk ledger.
     const double evidence_horizon_sec = config.future_trajectory_horizon_sec;
     obstacle.collision_info.evaluated = true;
 
@@ -1080,9 +1062,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     }
   }
 
-  const std::size_t hit_n =
-      frame->safety_codriver_model().risk_ledger.evidences().size() -
-      ledger_before;
+  const std::size_t hit_n = collision_events.size();
   for (auto& event : collision_events) {
     event.absolute_time_sec = frame->timestamp_sec() + event.time_sec;
     frame->mutable_collision_event_debug()->events.emplace_back(

@@ -72,15 +72,15 @@ ResponseActionTask
 
 | 门 | 过 | 不过 |
 |---|---|---|
-| 来源 | `COLLISION` / `OCC_COLLISION` / `PLATOON` / `CLASSIFIED` | 规划、动力学等（它们本来也不写账本） |
+| 来源 | `PLATOON` / `CLASSIFIED` | 其他（预测 / OCC 不写账本） |
 | 紧急度 | **IMMINENT 或 CRITICAL** | WARNING：可改约束，不开盒 |
 | 特例 | 其他分类 | **后向快速接近**：永远 WARNING，且即使升档也不当 primary |
 
-多条合格时 `BetterRiskEvidence`：severity → source 优先级（碰撞/OCC 90 > 分类 85 > 编队 75）→ 距离/TTC 越小越急 → confidence。
+多条合格时 `BetterRiskEvidence`：severity → source 优先级（分类 85 > 编队 75）→ 距离/TTC 越小越急 → confidence。
 
-Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` / `severity`）。约束仍是全账本投票。
+Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` / `severity`）。约束收账本里的非默认票（当前只有编队 / 分类会写）。
 
-例：前方预测 IMMINENT 当 primary，后向 WARNING 不当 primary，但会把刹车（以及左右）关掉。
+例：前方分类 IMMINENT 当 primary，后向 WARNING 不当 primary，但会把刹车（以及左右）关掉。
 
 ### 3.2 盒参数（跟哪条 primary 无关）
 
@@ -91,12 +91,12 @@ Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` /
 | `required_clearance_m` | `lateral_escape.required_clearance_m` = 0.8 m | 本任务判断 freespace；AES 真正判别再读配置 |
 | `lateral_shift_max_m` | `lateral_escape.lateral_shift_m` = 3.5 m | AES：从 `min=0.2` 每 `0.2` 扫到上限 |
 | `deceleration_max_mps2` | 能力上限，否则配置，再否则 5.0 | 刹车封顶 |
-| `horizon_sec` | **永远** `collision.future_trajectory_horizon_sec` = 2.5 s | 选定轨迹有效期 |
+| `horizon_sec` | **永远** `collision.future_trajectory_horizon_sec` = 4.0 s | 选定轨迹有效期 |
 | `action_start/complete` | 帧时间 / start+horizon | 目前不截断搜索 |
 | `search_time_budget_ms` | 结构体默认 40 | AES 截止 |
 | `deceleration_min/step` | 0.5 / 0.5 | 所需减速度向上取整 |
 
-CRITICAL 不会把横移/减速度放到更大。OCC / 编队当挂名时，时域仍是预测那根 2.5 s 尺。
+CRITICAL 不会把横移/减速度放到更大。OCC / 编队当挂名时，时域仍是预测那根 4.0 s 尺。
 
 `warning_only`：**没有**任一搜索轴打开，且 **纵向刹车权限未释放** 时置位（`!search_required && !brake_permission_released`）。TrajectorySearch 见到后出 `type=WARNING`、无点列。有 primary、三轴因账本全关但权限已释放时：`warning_only=false`，`search_required=false`，只抄挂名。
 
@@ -141,7 +141,7 @@ search_required = allow_brake || allow_left || allow_right
 
 **邻道目标物抑制（`lateral_escape.neighbor.*`，仿 eAES `CheckNeighbor_obj/occ`）**
 
-对 `processed_prediction_obstacles` + `processed_occ_polygons` 做旁车道占用判定，直接关该侧轴，deny code = `neighbor_occupied`。**不写账本、不亮 HMI**。主碰撞 / OCC 的 `target_id`（逃逸主体）排除。账本 `forbid_*` 与邻道占用都会立刻关轴，不受 lane hold 滞回保护。
+对 `processed_prediction_obstacles` + `processed_occ_polygons` 做旁车道占用判定，直接关该侧轴，deny code = `neighbor_occupied`。**不写账本、不亮 HMI**。逃逸主体排除用 primary 的 `target_id`（分类 / 编队）。账本 `forbid_*` 与邻道占用都会立刻关轴，不受 lane hold 滞回保护。
 
 **车道 `LaneTypeDeniesSide`**
 
@@ -320,7 +320,7 @@ reason：`first feasible minimum-action lateral trajectory`。
 | `LATERAL_LEFT` / `RIGHT` | 第一条过关的让 | 几何 + 动力学 + 挂车已过 |
 | `EMERGENCY_BRAKE` | 让不开且刹不够用 | 未验证 |
 
-`valid_until = 帧时间 + horizon`（默认 2.5 s）。Tracking 目前不按这个截止丢掉轨迹，只抄身份。
+`valid_until = 帧时间 + horizon`（默认 4.0 s）。Tracking 目前不按这个截止丢掉轨迹，只抄身份。
 
 ---
 

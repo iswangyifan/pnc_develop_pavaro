@@ -98,6 +98,36 @@ void AppendLanePoints(const std::string& id, const std::string& type,
   }
 }
 
+template <typename PointRange, typename TypeRange>
+void AppendRoadBoundaryPoints(const std::string& id, const std::string& type,
+                              const std::string& source,
+                              const PointRange& points, const TypeRange& types,
+                              WorldModel* world_model) {
+  WorldModelLaneLine world_line;
+  world_line.id = id;
+  world_line.type = type;
+  world_line.source = source;
+  world_line.points.reserve(points.size());
+  const int type_count = static_cast<int>(types.size());
+  int index = 0;
+  for (const auto& point : points) {
+    if (std::isfinite(point.x()) && std::isfinite(point.y())) {
+      WorldModelLanePoint world_point;
+      world_point.x = point.x();
+      world_point.y = point.y();
+      if (index < type_count) {
+        world_point.has_boundary_type = true;
+        world_point.boundary_type = static_cast<int>(types.Get(index));
+      }
+      world_line.points.push_back(world_point);
+    }
+    ++index;
+  }
+  if (world_line.points.size() >= 2) {
+    world_model->lane_lines.emplace_back(std::move(world_line));
+  }
+}
+
 void AppendCubicLane(const std::string& id, const std::string& type,
                      const std::string& source, const pnc::CubicCurve& curve,
                      WorldModel* world_model) {
@@ -153,12 +183,14 @@ void AppendEmLanesToWorldModel(const pnc::EmLanes& em_lanes,
                       lane_info.curve_center(), world_model);
     }
   }
-  AppendLanePoints("left_road_boundary", "LEFT_ROAD_BOUNDARY",
-                   "perception_em_lanes.road_boundary",
-                   em_lanes.left_road_boudary(), world_model);
-  AppendLanePoints("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
-                   "perception_em_lanes.road_boundary",
-                   em_lanes.right_road_boudary(), world_model);
+  AppendRoadBoundaryPoints("left_road_boundary", "LEFT_ROAD_BOUNDARY",
+                            "perception_em_lanes.road_boundary",
+                            em_lanes.left_road_boudary(),
+                            em_lanes.left_road_boundary_types(), world_model);
+  AppendRoadBoundaryPoints("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
+                            "perception_em_lanes.road_boundary",
+                            em_lanes.right_road_boudary(),
+                            em_lanes.right_road_boundary_types(), world_model);
 }
 
 bool IsFinite(double value) { return std::isfinite(value); }

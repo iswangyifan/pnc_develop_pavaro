@@ -52,8 +52,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->hard_brake_decel_mps2 = 2.0;
   alarm->critical_decel_mps2 = 4.0;
   alarm->hard_brake_distance_m = 25.0;
-  alarm->imminent_gap_m = 12.0;
-  alarm->critical_gap_m = 5.0;
   alarm->imminent_ttc_sec = 1.5;
   alarm->critical_ttc_sec = 0.8;
   alarm->same_direction_heading_deg = 90.0;
@@ -121,7 +119,10 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
   auto obstacle =
       MakeVru(21, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
   obstacle.ttc_sec = 3.5;
+  obstacle.sl_coordinate.SL_l = 0.4;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pedestrian ttc execute 2");
@@ -200,6 +201,7 @@ void TestHardBrakeNeedsProximityGate() {
   auto obstacle =
       MakeVru(24, WorldModelObstacle::ObstacleType::BICYCLE);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
   obstacle.ttc_sec = 4.0;
   obstacle.sl_coordinate.SL_s = 80.0;
   obstacle.vel_x_rel = -30.0;
@@ -219,6 +221,7 @@ void TestHardBrakeWithDistanceGate() {
   auto obstacle =
       MakeVru(25, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
   obstacle.ttc_sec = 4.0;
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.vel_x_rel = -16.0;
@@ -238,6 +241,7 @@ void TestHardBrakeNeedsClosing() {
   auto obstacle =
       MakeVru(30, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
   obstacle.ttc_sec = 4.0;
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.vel_x_rel = 1.0;
@@ -275,6 +279,38 @@ void TestVruFrontCollisionWithoutRegion() {
   ExpectTrue(AlarmActive(frame), "FRONT_LEFT contact should classify as corridor");
 }
 
+void TestMovingCorridorLateralMissDoesNotAlarm() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(31, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 2.0;
+  obstacle.sl_coordinate.SL_l = 0.8;
+  obstacle.sl_coordinate.SL_l_dot = 4.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "moving vru corridor lat miss");
+  ExpectTrue(!AlarmActive(frame),
+             "moving corridor VRU that misses laterally must not alarm");
+}
+
+void TestStaticCorridorTtcWithoutLatArrivalLatches() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(32, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
+  obstacle.ttc_sec = 3.5;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static vru corridor ttc");
+  ExpectTrue(AlarmActive(frame),
+             "static corridor VRU still uses 1D TTC without intercept");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -290,6 +326,8 @@ int main() {
   deepway::safety_guardian::TestHardBrakeNeedsClosing();
   deepway::safety_guardian::TestVruCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestVruFrontCollisionWithoutRegion();
+  deepway::safety_guardian::TestMovingCorridorLateralMissDoesNotAlarm();
+  deepway::safety_guardian::TestStaticCorridorTtcWithoutLatArrivalLatches();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

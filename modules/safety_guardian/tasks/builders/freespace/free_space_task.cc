@@ -257,7 +257,8 @@ bool FindRoadBoundaryAtSample(const WorldModel& world_model,
     for (std::size_t i = 1; i < line.points.size(); ++i) {
       const Point2D start = ToPoint(line.points[i - 1]);
       const Point2D end = ToPoint(line.points[i]);
-      if (!geom::IsFinitePoint(start) || !geom::IsFinitePoint(end)) {
+      if (!geom::IsFinitePoint(start) || !geom::IsFinitePoint(end) ||
+          !IsHardRoadBoundarySegment(line.points[i - 1], line.points[i])) {
         continue;
       }
       const Point2D closest = ClosestPointOnSegment(center, start, end);

@@ -20,14 +20,15 @@
 
 | 类别 | Task | 当前输出 | 能否进入 Action |
 |---|---|---|---|
-| 轨迹碰撞风险 | `PredictionObstacleCollisionTask` | `RiskLedger`（`COLLISION`）+ 碰撞 debug | 是（≥ IMMINENT 可当 primary） |
-| OCC 碰撞风险 | `OccCollisionTask` | `RiskLedger`（`OCC_COLLISION`）+ OCC/碰撞 debug | 是 |
+| 轨迹碰撞风险 | `PredictionObstacleCollisionTask` | `collision_info` + 碰撞 debug（**不写账本**） | 否（SearchSpace 不读） |
+| OCC 碰撞风险 | `OccCollisionTask` | `collision_info` + OCC/碰撞 debug（**不写账本**） | 否 |
 | 11 路 HMI 分类告警 | 各 `*AlarmTask`（§6） | `alarms.*.active` **且** 闩锁后写 `CLASSIFIED` | 是（经账本；Action **不读** `alarms.active`） |
 
 要点：
 
-- Prediction **只写 body 重叠**；severity 按碰撞时刻 TTC 分档（CRITICAL / IMMINENT / WARNING），不是一律 CRITICAL。  
-- OCC：body → CRITICAL；buffer 重叠 → IMMINENT 也会写账本；近路径 WARNING 关闭。  
+- Prediction **只报 body 重叠**；**不写账本**，不分 IMMINENT / CRITICAL。`t ≤ warning_ttc` 写 debug 事件。  
+- OCC：**只报 body 重叠**；**不写账本**，不分 IMMINENT / CRITICAL。`t ≤ warning_ttc` 写 debug 事件。  
+- SearchSpace 开盒只看分类 / 编队。  
 - HMI 经 `SafetyOutputConversion` 进 `SafetyOutput`（`MONITOR_ONLY` / 未达告警权限时不发）。  
 - 帧末 `alarm_hold_`（默认 2 s）与 Task 内 `consecutive_frames` 是两层。
 
@@ -48,8 +49,8 @@ flowchart LR
   PUB[GuardianOutput / SafetyOutput]
 
   RA --> CR
-  CR --> PC --> RL
-  CR --> OC --> RL
+  CR --> PC
+  CR --> OC
   CR --> CA
   CA --> RL
   CA --> AO
@@ -101,16 +102,18 @@ frame->world_model().QueryProcessedPredictionObstacles()
 
 这些字段不是预警 Task 现场重建的，而是由 `PredictionObstacleProcessTask` 内的
 `prediction_obstacle_enrichment` 预先计算。进入 processed 之前还会丢掉长宽非法
-以及（默认）`fusion_state==2` 仅雷达目标；`is_debug_obstacle==2` 仍会进入 processed。
+以及（默认）`fusion_state==2` 仅雷达目标；`is_debug_obstacle==2` 仍会进入 processed。前盲区读 processed 的 `region.front_blind_area`，再按 `is_debug` 分流（`==2` 三帧；`==1` 消失边沿）。
 
 ### 3.2 自车区域标记
 
-`obstacle.region` 由目标轮廓和 `EgoRegionMap` 各多边形的重叠关系生成。区域允许重叠，因此同一目标可以同时激活多个预警原始条件。
+`obstacle.region` 由目标轮廓和 `EgoRegionMap` 各多边形的重叠关系生成。区域允许重叠，因此同一目标可以同时激活多个预警原始条件。压到牵引车/挂车时只标 `ego_body_area`，不会再标 `front_blind_area`。
+
+`FrontBlindZoneAlarmTask` 直接读 `obstacle.region.front_blind_area`：`is_debug==2` 走 3 帧闩锁；`is_debug==1` 上一帧在盲区、本帧 processed 列表找不到该 id 则边沿报 1 帧（对外 2 s 由帧末 hold 保持）。
 
 | 区域字段 | 主要用途 |
 |---|---|
 | `front_driving_area` | 前方规划行驶廊道 |
-| `front_blind_area` | 车头近距离盲区 |
+| `front_blind_area` | 车头近距离盲区（保险杠朝前半圆，半径 2.5 m，半角 90°） |
 | `ego_left/right_area` | 左右侧广域观察带；**侧向汇入** ROI 之一 |
 | `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压 / 侧向 VRU** ROI |
 | `ego_rear_area` | 自车后方区域 |
@@ -134,7 +137,7 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 1. 将目标中心、长宽和航向构造成方向包围盒；
 2. 将自车规划路径转成扫掠查询轨迹；
 3. 分别查询牵引车实体、牵引车 buffer，以及可选的挂车实体和挂车 buffer；
-4. 只有实体多边形重叠，且碰撞点时间不超过 `future_trajectory_horizon_sec`，才进入风险候选。
+4. 只有实体多边形重叠，且碰撞点时间不超过 `future_trajectory_horizon_sec`，才进入碰撞搜窗；账本 WARNING 上沿是 `warning_ttc_sec`。
 
 无有效路径几何时，代码会计算目标是否在简化直行廊道内，但因无法得到实体几何重叠，当前不会由此产生证据。
 
@@ -144,33 +147,28 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 2. 忽略概率低于 `min_future_trajectory_probability` 的轨迹；
 3. 如果目标无预测轨迹，按当前 `vx/vy` 构造一条匀速外推轨迹；
 4. 在自车时间采样点上插值目标位置，进行同时刻多边形距离查询；
-5. 仅未来实体多边形重叠会进入最终证据候选。
+5. 仅未来实体多边形重叠会进入 debug 候选；`t > warning_ttc_sec` 的重叠只填 `collision_info`。
 
 ### 4.4 候选选择与输出
 
-对每个命中障碍物各写一条 `COLLISION` 证据（**可多条**），不是每帧只留一条。内部可按严重度等排序用于 debug，但账本全量保留。
+**不写账本。** 每个命中障碍物可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`），并填 `collision_info`。不分 IMMINENT / CRITICAL。
 
-Severity 按重叠时刻 `t`（默认 `critical_ttc_sec=1.0`，`imminent_ttc_sec=2.0`）：
-
-| 条件 | Severity |
+| 条件 | 产出 |
 |---|---|
-| `t ≤ critical` 或当前已重叠 | CRITICAL |
-| `t ≤ imminent` | IMMINENT |
-| 更晚但仍在 horizon 内 | WARNING |
+| `t ≤ warning_ttc_sec`（默认 3.0 s） | debug 事件（WARNING）+ `collision_info` |
+| `warning < t ≤ horizon` | 只填 `collision_info` |
 
-证据字段：`source=COLLISION`，目标 ID、接触方向、轮廓距离、碰撞时间、概率、原因；有效接触细节时写 `CollisionEventDebug`。约束位默认。
+SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断拦截。
 
 ### 4.5 当前实际生效的核心配置
 
 | 配置 | 当前值 | 实际作用 |
 |---|---:|---|
 | `collision.max_consider_distance_m` | **50 m** | 前向目标粗筛和路径查询范围 |
-| `collision.future_trajectory_horizon_sec` | **2.5 s** | 未来碰撞证据时域 |
+| `collision.future_trajectory_horizon_sec` | **5.0 s** | 未来碰撞搜窗 |
 | `collision.min_future_trajectory_probability` | 0.05 | 动态目标轨迹概率下限 |
 | `collision.lateral_buffer_m` | 0.5 m | buffer 几何距离，**不单独**产生证据 |
-| `collision.critical_ttc_sec` / `imminent_ttc_sec` | 1.0 / 2.0 s | body 重叠分级 |
-
-多级距离 / 近路径 WARNING 配置仍在，但当前不因近失单独写账本。
+| `collision.warning_ttc_sec` | 3.0 s | debug 事件上沿；`t > warning` 不发事件 |
 
 ---
 
@@ -200,20 +198,32 @@ Severity 按重叠时刻 `t`（默认 `critical_ttc_sec=1.0`，`imminent_ttc_sec
 
 ### 5.4 候选分类与当前输出收口
 
-内部候选会区分：
+**不写账本**，不分 IMMINENT / CRITICAL。每个命中多边形可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`），并填 `collision_info`。
 
-| `trigger_type` | 内部语义 | 内部等级 | 是否写账本 |
-|---|---|---|---|
-| `BODY_OVERLAP` | 车身实体与 OCC 重叠 | `CRITICAL` | **是** |
-| `BUFFER_OVERLAP` | 安全 buffer 与 OCC 重叠 | `IMMINENT` | **是** |
-| `STOP_CORRIDOR_OVERLAP` | 刹停廊道与 OCC 重叠 | `IMMINENT` | 理论可写；见下 |
-| `NEAR_PATH` | buffer/刹停廊道清距小于配置门限 | `WARNING` | **关闭**（`ClassifyRisk` → NONE） |
+| `trigger_type` | 内部语义 | 产出 |
+|---|---|---|
+| `BODY_OVERLAP` | 车身实体与 OCC 重叠 | 见下表 |
+| `BUFFER_OVERLAP` | 安全 buffer 与 OCC 重叠 | 不报 |
+| `STOP_CORRIDOR_OVERLAP` | 刹停廊道与 OCC 重叠 | 不报 |
+| `NEAR_PATH` | 近路径 | 不报 |
 
-当前查询传入的 `stop_corridor_distance_m` 一直为无穷大，尚未构造实际刹停廊道，所以 `STOP_CORRIDOR_OVERLAP` 不会命中。
+| 条件 | 产出 |
+|---|---|
+| `t ≤ warning_ttc_sec`（默认 3.0 s） | debug 事件（WARNING）+ `collision_info` |
+| `warning < t ≤ horizon` | 只填 `collision_info` |
+
+当前查询传入的 `stop_corridor_distance_m` 一直为无穷大，尚未构造实际刹停廊道。SearchSpace 不读这些结果。分类告警不读 OCC `collision_info`。
 
 ### 5.5 候选与调试
 
-对每个有效多边形索引各写一条 `OCC_COLLISION`（`target_id` 形如 `occ_polygon:<index>`），不是每帧只留一条。同索引多候选时按严重度 / 重叠 / 时间等择优。
+同索引多候选时按重叠 / 时间择优。`target_id` 形如 `occ_polygon:<index>`。
+
+| 配置 | 当前值 | 实际作用 |
+|---|---:|---|
+| `occ.future_trajectory_horizon_sec` | **5.0 s** | 未来碰撞搜窗 |
+| `occ.warning_ttc_sec` | 3.0 s | debug 事件上沿；`t > warning` 不发事件 |
+| `occ.max_consider_path_s_m` | 50 m | 动态查询路径长度上限 |
+| `occ.lateral_buffer_m` | 0.2 m | buffer 几何距离，**不单独**产生证据 |
 
 `OccCollisionDebug` 统计多边形数、轨迹点数、粗筛/精确查询次数和各阶段耗时。
 
@@ -229,7 +239,7 @@ Severity 按重叠时刻 `t`（默认 `critical_ttc_sec=1.0`，`imminent_ttc_sec
 2. 读取 `classified_risk.<name>`；关闭则清零连续计数；
 3. 遍历 processed 目标得本帧 `raw_hit`；
 4. `raw_hit` 连续达门限（默认 3）→ `active=true`；未命中立即清零（无解除滞回）；
-5. **闩锁成功时**写 `CLASSIFIED` 证据（及方向灯）；
+5. **闩锁成功时**写 `CLASSIFIED` 证据（及方向灯）；**前盲区不写账本**，只置 `front_blind_zone_warn` / `front_warn`；`is_debug==1` 消失边沿也不走 3 帧；
 6. 日志：`LogClassifiedStatus`（仅 `active` → INFO）。
 
 连续计数是 Task 级全局计数，不按目标 ID 分桶。
@@ -238,17 +248,32 @@ Severity 按重叠时刻 `t`（默认 `critical_ttc_sec=1.0`，`imminent_ttc_sec
 
 | Task / 告警通道 | 目标与区域 | 单帧原始命中条件 | 默认参数 / 账本要点 |
 |---|---|---|---|
-| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；前方行驶区或左右横穿区 | 行驶区：`0 < TTC < 3s`，或同向急减速 `< -3m/s²` 且 `THW<=3s` / `0<SL_s<=40m` 任一；横穿区：仅 TTC | 同向航向差 `<=60°`，3 帧；`front_warn`；severity=`FrontCollisionSeverity` |
-| `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；行驶区或横穿区 | 行驶区：`0 < TTC < 3s`，或同向急减速 `< -2m/s²` 且 `THW<=2.5s` / `0<SL_s<=25m` 任一；横穿区：仅 TTC | 同向 `<=90°`，3 帧；`front_warn`；同上 |
-| `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | VRU（可选 UNKNOWN）；`v_ego∈[0,15) km/h` | `front_blind_area`；同目标已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | 3 帧；`front_warn`；**永远 WARNING**；`allow_brake=true` |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**高危侧区**或侧碰 | 间隙/横向 TTC/碰 TTC 自分级 | 3 帧；左/右灯；禁被挤侧；可刹 |
-| `SideMergingAlarmTask`<br/>`side_merging_warn` | 切入区∪左右侧带内车辆 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s` + 分级；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
+| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；前方行驶区或左右横穿区 | **行驶区静止**：`0 < TTC < ttc_sec`，或同向 + 近距 + 所需减速度；**行驶区运动 / 横穿区**：碰 TTC，或 soft TTC + 横向到达（`\|SL_l + SL_l_dot·ttc\| <` 半宽） | 同向航向差 `<=60°`，3 帧；`front_warn`；账本 IMM/CRIT=`GradeTtcAndDecelProximity`（TTC **AND** 减速度 **AND** 近距 40 m） |
+| `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死） | **先同向** `<=60°`，再路径碰撞：`ego_predicted_trajectory` × lead 车身在 `warning_ttc_sec` 内重叠；无自车时域轨迹不报 | 同向门控覆盖 WARNING/IMM/CRIT；WARNING=路径命中；IMM/CRIT 与前车共用 `GradeTtcAndDecelProximity`；`require_follow_ipts_mode`；3 帧；OR HMI；`CLASSIFIED/FRONT_VEHICLE` |
+| `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；行驶区或横穿区 | **行驶区静止**：`0 < TTC < ttc_sec`，或同向急刹；**行驶区运动 / 横穿区**：碰 TTC，或 soft TTC + 横向到达 | 同向 `<=90°`，3 帧；`front_warn`；账本同上（近距 25 m，减速度 2/4） |
+| `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | processed；不看类型；`v_ego∈[0,15) km/h` | 直接用 `region.front_blind_area`：① `is_debug==2` 连续 3 帧；② 上一帧盲区内 `is_debug==1`，本帧 processed 找不到该 id 则边沿 1 帧。同 id 已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | `front_warn`；**不写 Ledger**；对外 2 s 靠帧末 hold |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
+| `SideMergingAlarmTask`<br/>`side_merging_warn` | 车辆；切入区∪左右侧带 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s`；WARNING 仅横向 TTC；IMMINENT/CRITICAL **碰 TTC AND 横向 TTC** `1.5/0.8`；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；**高危侧区**（非广域带） | 类型 + 高危侧区 | 3 帧；左/右灯；禁侧；可刹 |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（`ego_rear_area` 或后碰） | 后碰且碰 TTC 过门；或 `vel_x_rel>0` 且 `>=5m/s`；或 `vel_x_rel>=0.5` 且 `gap/vel_x_rel < 3s` | 同向 `<=60°`，3 帧；**暂不点 `rear_warn`**（TODO 恢复）；**禁刹+禁左右**；永远 WARNING |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（`ego_rear_area` 或后碰）；**须变道中** | 后碰且碰 TTC `< ttc_sec`；**或** `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不再单靠相对速度 | 同向 `<=60°`，3 帧；`rear_warn` + 变道侧灯；禁刹 + **只禁变道侧**；永远 WARNING |
 | `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入） | 邻域 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一 |
 | `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上 VRU 邻域 | `abs(vel_y_rel)>=1.5`；或行驶区对向 `>=120°` | 3 帧；方向灯按区域三选一 |
-| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | 切入区∪前方行驶区车辆 | 与汇入同类运动学；**汇入已报则仅抑制同侧** | 3 帧；**只点 `front_warn`** |
-| `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区车辆 | 速度 `>=1m/s` 且航向差 `>=150°` | 3 帧 |
+| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | 切入区∪前方行驶区车辆 | 与汇入同类运动学+分级（WARNING 仅横向 TTC；IMM/CRIT 碰 TTC AND 横向 TTC）；**汇入已报则仅抑制同侧** | 3 帧；**只点 `front_warn`** |
+| `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区车辆 | 速度 `>=1m/s` 且航向差 `>=150°`；另须碰 TTC 或 soft TTC + 横向到达（同横穿）。`is_static` 不跳过拦截 | 3 帧；HMI=拦截闩锁；账本与前车/编队共用 `GradeTtcAndDecelProximity` |
+
+侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 CRITICAL 再 IMM 再 WARN）。**汇入 / 切入的 IMMINENT、CRITICAL 必须碰 TTC 与横向 TTC 同时到档**；WARNING 仍只看横向 TTC。
+
+| 档 | 碰撞 TTC（汇入 / 切入） | 横向 TTC（要 `v≥0.3`） | 关系（汇入 / 切入） | 已经贴着（仅挤压） |
+|---|---|---|---|---|
+| CRITICAL | `≤ 0.8 s` | `≤ 0.8 s` | **AND** | `gap ≤ 0.10` 且 `v≥0.2` |
+| IMMINENT | `≤ 1.5 s` | `≤ 1.5 s` | **AND** | `gap ≤ 0.30` 且 `v≥0.15` |
+| WARNING | — | `≤ 3 s` | 仅横向 TTC | `gap ≤ 0.70` 且横向远离 `≤ 1.0 m/s`（远离过快不报；静止/慢离仍报） |
+
+| 任务 | 判断区域 | 方位 | 碰撞 TTC 接触 | 尺子 |
+|---|---|---|---|---|
+| 侧向挤压 | `ego_left_area` / `ego_right_area`（必须在侧带内） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | — | 横向 TTC + 间隙（WARNING 间隙遇远离过快不报；**不用碰 TTC**） |
+| 侧向汇入 | `left/right_front_cut_in_area` ∪ `ego_left/right_area`；须 ramp APPROACH/ON | 同上左/右灯与禁侧；另需同向 `≥1 m/s`、横逼 `≥0.3`、航向差 `≤60°` | 左 `FL/F`；右 `FR/F` | WARNING 仅横向 TTC；IMM/CRIT 碰 TTC **AND** 横向 TTC（无间隙档） |
+| 潜在切入 | `left/right_front_cut_in_area` ∪ `front_driving_area` | **只点 `front_warn`**；账本仍可禁加塞侧；汇入已报则只抑制同侧 | 左 `FL/F`；右 `FR/F` | 同汇入 |
 
 账本约束汇总见 Risk §5.4 / §7。
 
@@ -256,7 +281,7 @@ Severity 按重叠时刻 `t`（默认 `critical_ttc_sec=1.0`，`imminent_ttc_sec
 
 - Action **只读** `RiskLedger`，不读 `alarms.active`，也不直接改 `GuardianOutput`。  
 - HMI：`alarms.*` → `SafetyOutputConversion` → `SafetyOutput`（权限门控；`MONITOR_ONLY` 不发）。  
-- `AlarmOutput` 通道本身只有 `active`；目标 ID / 门控细节在日志与账本 `target_id` / `reason`。
+- `AlarmOutput` 通道本身只有 `active`；目标 ID / 门控细节在日志与账本 `target_id` / `reason`。前盲区不写账本，命中 id 只出现在日志。
 
 ```text
 RiskLedger  → ResponseActionTask → GuardianOutput → SafetyOutput（控制）
@@ -291,11 +316,11 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 3. **连续帧不按目标 ID**：不同目标交替命中也会累计。  
 4. **无解除滞回**：一帧不命中即清零；帧末 hold 可缓解对外观感抖动。  
 5. **多区域重叠可并发多告警**；账本全量保留，无分类互斥仲裁。  
-6. **Prediction 只写 body 重叠**；OCC buffer IMMINENT 会写，近路径 WARNING 关闭。  
+6. **Prediction / OCC 只写 body 重叠**；`t > warning_ttc` 只填 `collision_info`。  
 7. **OCC 刹停廊道未实质接入**。  
 8. **侧向汇入强依赖 `scene_context.ramp`**，非匝道语境会漏报。  
 9. **wrong-way 产品映射仍待确认**（配置注释）。  
-10. **后向快速接近暂不点 `rear_warn`**：仅 `rear_fast_approach_veh_warn` + 账本；恢复见代码 TODO。
+10. **后向快速接近**：变道中才评；碰 TTC 或间隙 TTC（无裸相对速度）；点 `rear_warn` + 变道侧灯；禁刹且只禁变道侧。
 
 ---
 
@@ -307,7 +332,7 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 | `occ_collision_task.*` | 静/动 OCC 多边形与自车扫掠体的碰撞证据和性能调试 |
 | `front_vehicle_collision_alarm_task.*` | 前向车辆 TTC / 急减速预警 |
 | `front_vru_collision_alarm_task.*` | 前向 VRU TTC / 急减速预警 |
-| `front_blind_zone_alarm_task.*` | 车头盲区目标预警 |
+| `front_blind_zone_alarm_task.*` | 车头盲区 HMI：processed `region.front_blind_area`；`debug==2` 三帧 / `debug==1` 消失边沿；不写账本 |
 | `side_squeeze_alarm_task.*` | 侧向贴身高危目标预警 |
 | `side_merging_alarm_task.*` | 侧向同向车辆收敛并线预警 |
 | `side_vru_alarm_task.*` | 侧向行人/自行车预警 |

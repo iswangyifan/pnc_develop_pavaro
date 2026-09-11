@@ -6,7 +6,7 @@
 | 相关代码 | `common/world/ego_region_map.h`、`tasks/builders/ego_region_map_task.*` |
 | 管线位置 | Context：`PrimaryDriverModelTask` → `EgoRegionMapTask` → `PredictionObstacleProcessTask`（相交打标） |
 | 总览 | [设计文档-SafetyGuardian-Context.md](./设计文档-SafetyGuardian-Context.md) |
-| 状态 | 区域多边形已落地；`PredictionObstacleProcessTask` 已用轮廓相交填 `obstacle.region.*` |
+| 状态 | 区域多边形已落地；`PredictionObstacleProcessTask` 已用轮廓相交填 `obstacle.region.*`；`FrontBlindZoneAlarmTask` 读 `region.front_blind_area` |
 
 ---
 
@@ -16,7 +16,7 @@
 
 1. **调试可视化**：在 Foxglove / debug JSONL 中画出各风险关注区；
 2. **目标分类**：`PredictionObstacleProcessTask` 用目标轮廓与各 polygon 相交，给 `obstacle.region.*` 打标；
-3. **风险监控前置**：为前向、侧向、横穿、切入、后方等场景提供统一几何底座。
+3. **风险监控前置**：为前向、侧向、横穿、切入、后方等场景提供统一几何底座。`FrontBlindZoneAlarmTask` 读 processed 上的 `region.front_blind_area`。
 
 区域之间**允许重叠**；是否互斥留给分类阶段的优先级与运动学门控，不在画图时裁切。
 
@@ -53,7 +53,7 @@
                          │
          切入(左·1邻道)   │   前方行驶区(沿 planning，≤80m)   切入(右·1邻道)
               \          │          │                          /
-               \    横穿左半(扩散) 盲区半圆 r=5m  横穿右半(扩散)
+               \    横穿左半(扩散) 盲区半圆 r=2.5m  横穿右半(扩散)
                 \        │          │                          /
      左侧带(2邻道,+前后3m) │    ★牵引车 | 绞盘空隙 | 挂车★     右侧带
               高危(2m,不前后伸)                              高危(2m)
@@ -107,13 +107,13 @@ flowchart LR
 | 项 | 说明 |
 |---|---|
 | 参考点 | 车头中点（保险杠） |
-| 形状 | **朝前半圆** |
-| 半径 | `5 m` |
-| 用途 | 车头近距不可见区（行人、低矮目标等） |
+| 形状 | **朝前半圆**（半角 `90°`，整扇 `180°`） |
+| 半径 | `2.5 m`（`ego_region_map.front_blind_radius_m`） |
+| 用途 | 车头近距不可见区。`FrontBlindZoneAlarmTask` 读 `region.front_blind_area`：`is_debug==2` 三帧闩锁；`is_debug==1` 消失边沿报 1 帧 |
 
 ```text
           ╭─────╮
-        ╱         ╲     ← 半圆 r=5m
+        ╱         ╲     ← 半圆 r=2.5m，半角 90°
        │     ●     │    ● = 车头中心
         ╲_________╱
            车头边
@@ -252,7 +252,8 @@ flowchart LR
 | `ego_front_offset_m` | 6.521 | 前悬 |
 | `ego_rear_offset_m` | 1.454 | 后悬 |
 | `large_articulation_angle_deg` | 15 | 双体侧带切换角 |
-| `front_blind_radius_m` | 5 | 盲区半径 |
+| `front_blind_radius_m` | 2.5 | 盲区半径 |
+| `front_blind_half_angle_deg` | 90 | 盲区半角，90°=朝前半圆 |
 | `front_driving_lateral_offset_m` | 0.5 | 行驶区相对半宽的外扩 |
 | `front_driving_max_s_m` | 80 | 行驶区最大弧长 |
 | `front_driving_stop_speed_mps` | 0.2 | 视为刹停的速度 |

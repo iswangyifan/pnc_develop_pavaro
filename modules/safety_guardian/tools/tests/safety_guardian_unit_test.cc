@@ -183,9 +183,12 @@ void SetEgoStateSpeed(Frame *frame, double speed_mps) {
 }
 
 void ProcessObstacleInputs(Frame *frame, const SafetyGuardianConfig &config) {
+  SafetyGuardianConfig process_config = config;
+  // Collision tests construct obstacles without fusion_state; keep them.
+  process_config.prediction_obstacle_processing.drop_radar_only = false;
   GuardianOutput ignored_output;
-  PredictionObstacleProcessTask prediction_task(MakeInjector(config));
-  OccProcessTask occ_task(MakeInjector(config));
+  PredictionObstacleProcessTask prediction_task(MakeInjector(process_config));
+  OccProcessTask occ_task(MakeInjector(process_config));
   prediction_task.Execute(frame, &ignored_output);
   occ_task.Execute(frame, &ignored_output);
 }
@@ -502,9 +505,13 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              1.0e-9, "OCC half-width consistency");
   ExpectTrue(config.occ_collision.collision_enabled, "OCC collision enabled by default");
   ExpectTrue(collision.collision_enabled, "prediction obstacle collision enabled by default");
-  ExpectNear(collision.future_trajectory_horizon_sec, 2.5, 1.0e-9,
+  ExpectNear(collision.warning_ttc_sec, 3.0, 1.0e-9,
+             "default collision warning TTC");
+  ExpectNear(collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
              "default collision trajectory horizon");
-  ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 2.5, 1.0e-9,
+  ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
+             "default OCC warning TTC");
+  ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
              "default OCC trajectory horizon");
 
   InputSnapshot debug_input;
@@ -591,12 +598,8 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
     GuardianOutput output;
     OccCollisionTask task(MakeInjector(config));
     ExpectTrue(task.Execute(&frame, &output), case_name + " OCC Execute");
-    const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-    ExpectTrue(evidence != nullptr, case_name + " should create OCC evidence");
-    if (evidence != nullptr) {
-      ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-                 case_name + " body overlap should be critical");
-    }
+    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+               case_name + " OCC must not write ledger");
     ExpectTrue(!frame.collision_event_debug().events.empty(),
                case_name + " should create collision event");
     if (!frame.collision_event_debug().events.empty()) {
@@ -975,6 +978,7 @@ void TestPredictionObstacleProcessTaskClassifiesObstacles() {
     obstacle->set_length(4.0);
     obstacle->set_width(2.0);
     obstacle->mutable_velocity()->set_x(vx);
+    obstacle->set_fusion_state(32);
     return prediction;
   };
 
@@ -1255,15 +1259,10 @@ void TestStaticRearObstacleEvaluatedWithoutTrailer() {
   PredictionObstacleCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
              "static rear overlap Execute without trailer");
-  const auto *evidence =
-      frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "overlapping rear static obstacle should produce evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->target_id == "99", "rear static target id");
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "rear static overlap should be critical");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "prediction collision must not write ledger");
+  ExpectTrue(!frame.collision_event_debug().events.empty(),
+             "overlapping rear static obstacle should emit collision event");
 }
 
 void TestPredictionObstacleCollisionDisabledDoesNotEmit() {
@@ -1730,13 +1729,8 @@ SafetyGuardianConfig MakePredictionFutureFootprintTestConfig() {
   collision->ego_front_offset_m = 2.0;
   collision->ego_rear_offset_m = 1.0;
   collision->lateral_buffer_m = 0.5;
-  collision->warning_distance_m = 1.0;
-  collision->imminent_distance_m = 0.5;
-  collision->critical_distance_m = 0.1;
-  collision->warning_ttc_sec = 4.0;
-  collision->imminent_ttc_sec = 2.0;
-  collision->critical_ttc_sec = 1.0;
-  collision->future_trajectory_horizon_sec = 5.0;
+  collision->warning_ttc_sec = 3.0;
+  collision->future_trajectory_horizon_sec = 4.0;
   collision->min_future_trajectory_probability = 0.1;
   return config;
 }
@@ -1775,6 +1769,7 @@ void BuildPredictionFutureFootprintFrame(double obstacle_future_x,
   obstacle.width = 0.4;
   WorldModelObstacle::PredictionTrajectory trajectory;
   trajectory.probability = 1.0;
+  trajectory.maneuver_type = 3;
   WorldModelObstacle::TrajectoryPoint future_point;
   future_point.x = obstacle_future_x;
   future_point.y = obstacle_future_y;
@@ -1796,15 +1791,8 @@ void TestPredictionFutureBodyOverlapIsImminent() {
   ExpectTrue(task.Execute(&frame, &output),
              "Prediction future body-overlap Execute");
 
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "future body overlap should produce collision evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
-               "future body overlap at 2.0s is imminent (imminent_ttc=2.0)");
-    ExpectNear(evidence->contour_distance_m, 0.0, 1.0e-9,
-               "future body overlap contour distance");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "future body overlap must not write ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "future body overlap should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
@@ -1833,8 +1821,6 @@ void TestPredictionFutureBufferOverlapIsImminent() {
 
 void TestPredictionFutureFootprintUsesRearOffset() {
   auto config = MakePredictionFutureFootprintTestConfig();
-  config.prediction_obstacle_collision.warning_distance_m = 0.1;
-  config.prediction_obstacle_collision.imminent_distance_m = 0.05;
   Frame frame;
   BuildPredictionFutureFootprintFrame(-1.5, 0.0, config, &frame);
   auto* obstacle = &frame.mutable_world_model()->prediction_obstacles.front();
@@ -1856,13 +1842,8 @@ void TestPredictionFutureFootprintUsesRearOffset() {
 
 void TestPredictionFutureTrajectoryCollisionCritical() {
   SafetyGuardianConfig config;
-  config.prediction_obstacle_collision.warning_distance_m = 2.0;
-  config.prediction_obstacle_collision.imminent_distance_m = 1.0;
-  config.prediction_obstacle_collision.critical_distance_m = 0.5;
-  config.prediction_obstacle_collision.warning_ttc_sec = 4.0;
-  config.prediction_obstacle_collision.imminent_ttc_sec = 2.0;
-  config.prediction_obstacle_collision.critical_ttc_sec = 1.0;
-  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.warning_ttc_sec = 3.0;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 4.0;
   config.prediction_obstacle_collision.min_future_trajectory_probability = 0.1;
 
   Frame frame;
@@ -1910,22 +1891,13 @@ void TestPredictionFutureTrajectoryCollisionCritical() {
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleCollisionTask future Execute");
 
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "future trajectory collision evidence should exist");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->source == RiskSource::COLLISION,
-               "future collision risk source");
-    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
-               "future collision at 1.6s is imminent");
-    ExpectTrue(evidence->target_id == "42", "future collision target id");
-    ExpectTrue(evidence->reason.find("future collision") != std::string::npos,
-               "future collision reason");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "future trajectory collision must not write ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "future collision should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
+    ExpectTrue(event.target_id == "42", "future collision target id");
     ExpectNear(event.time_sec, 1.6, 1.0e-9, "future collision event time");
     ExpectNear(event.ego_x, 8.0, 1.0e-9, "future collision event ego x");
     ExpectNear(event.obstacle_x, 14.0, 1.0e-9,
@@ -1939,13 +1911,8 @@ void TestPredictionFutureNearNoOverlapIsNotCritical() {
   config.prediction_obstacle_collision.ego_front_offset_m = 2.0;
   config.prediction_obstacle_collision.ego_rear_offset_m = 1.0;
   config.prediction_obstacle_collision.lateral_buffer_m = 0.5;
-  config.prediction_obstacle_collision.warning_distance_m = 25.0;
-  config.prediction_obstacle_collision.imminent_distance_m = 12.0;
-  config.prediction_obstacle_collision.critical_distance_m = 5.0;
-  config.prediction_obstacle_collision.warning_ttc_sec = 4.0;
-  config.prediction_obstacle_collision.imminent_ttc_sec = 2.0;
-  config.prediction_obstacle_collision.critical_ttc_sec = 1.0;
-  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.warning_ttc_sec = 3.0;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 4.0;
   config.prediction_obstacle_collision.min_future_trajectory_probability = 0.1;
 
   Frame frame;
@@ -2012,7 +1979,7 @@ WorldModelObstacle BuildFutureNearObstacle(uint32_t id, double current_y,
   obstacle.width = 2.0;
 
   WorldModelObstacle::PredictionTrajectory trajectory;
-  trajectory.maneuver_type = 0;
+  trajectory.maneuver_type = 3;
   trajectory.probability = probability;
   WorldModelObstacle::TrajectoryPoint future_point;
   // Ego prediction uses 5 m/s localization motion in these selection tests.
@@ -2060,13 +2027,8 @@ SafetyGuardianConfig BuildPredictionSelectionConfig() {
   config.prediction_obstacle_collision.ego_front_offset_m = 2.0;
   config.prediction_obstacle_collision.ego_rear_offset_m = 1.0;
   config.prediction_obstacle_collision.lateral_buffer_m = 0.5;
-  config.prediction_obstacle_collision.warning_distance_m = 25.0;
-  config.prediction_obstacle_collision.imminent_distance_m = 12.0;
-  config.prediction_obstacle_collision.critical_distance_m = 5.0;
-  config.prediction_obstacle_collision.warning_ttc_sec = 4.0;
-  config.prediction_obstacle_collision.imminent_ttc_sec = 2.0;
-  config.prediction_obstacle_collision.critical_ttc_sec = 1.0;
-  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.warning_ttc_sec = 3.0;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 4.0;
   config.prediction_obstacle_collision.min_future_trajectory_probability = 0.1;
   return config;
 }
@@ -2088,24 +2050,8 @@ void TestPredictionRecordsAllOverlappingObstacles() {
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleCollisionTask multi overlap Execute");
 
-  const auto &evidences = frame.safety_codriver_model().risk_ledger.evidences();
-  ExpectTrue(evidences.size() == 2U,
-             "each overlapping obstacle should produce evidence");
-  bool has_100 = false;
-  bool has_200 = false;
-  for (const auto &evidence : evidences) {
-    if (evidence.target_id == "100") {
-      has_100 = true;
-      ExpectTrue(evidence.severity == RiskSeverity::CRITICAL,
-                 "overlap at 1.0s should be critical");
-    }
-    if (evidence.target_id == "200") {
-      has_200 = true;
-      ExpectTrue(evidence.severity == RiskSeverity::WARNING,
-                 "overlap at 3.0s should be warning");
-    }
-  }
-  ExpectTrue(has_100 && has_200, "both overlapping targets should be recorded");
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "prediction collision must not write ledger");
   ExpectTrue(frame.collision_event_debug().events.size() == 2U,
              "each overlap should emit collision event");
 }
@@ -2117,11 +2063,11 @@ void TestPredictionBodyOverlapSeverityByTtc() {
   InitSinglePointPredictionFrame(&frame, config);
   auto *world_model = frame.mutable_world_model();
   world_model->prediction_obstacles.emplace_back(
-      BuildFutureNearObstacle(10, 20.0, 0.0, 0.5, 1.0));
+      BuildFutureNearObstacle(10, 20.0, 0.0, 0.8, 1.0));
   world_model->prediction_obstacles.emplace_back(
-      BuildFutureNearObstacle(20, 20.0, 0.0, 1.5, 1.0));
+      BuildFutureNearObstacle(20, 20.0, 0.0, 1.6, 1.0));
   world_model->prediction_obstacles.emplace_back(
-      BuildFutureNearObstacle(30, 20.0, 0.0, 3.0, 1.0));
+      BuildFutureNearObstacle(30, 20.0, 0.0, 2.8, 1.0));
 
   ProcessObstacleInputs(&frame, config);
   GuardianOutput output;
@@ -2129,25 +2075,38 @@ void TestPredictionBodyOverlapSeverityByTtc() {
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleCollisionTask severity-by-ttc Execute");
 
-  const auto &evidences = frame.safety_codriver_model().risk_ledger.evidences();
-  ExpectTrue(evidences.size() == 3U, "each overlapping obstacle should produce evidence");
-  bool has_critical = false;
-  bool has_imminent = false;
-  bool has_warning = false;
-  for (const auto &evidence : evidences) {
-    if (evidence.target_id == "10") {
-      has_critical = evidence.severity == RiskSeverity::CRITICAL;
-      ExpectTrue(has_critical, "overlap at 0.5s should be CRITICAL");
-    } else if (evidence.target_id == "20") {
-      has_imminent = evidence.severity == RiskSeverity::IMMINENT;
-      ExpectTrue(has_imminent, "overlap at 1.5s should be IMMINENT");
-    } else if (evidence.target_id == "30") {
-      has_warning = evidence.severity == RiskSeverity::WARNING;
-      ExpectTrue(has_warning, "overlap at 3.0s should be WARNING");
-    }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "prediction collision must not write ledger");
+  ExpectTrue(frame.collision_event_debug().events.size() == 3U,
+             "each overlapping obstacle should emit a collision event");
+}
+
+void TestPredictionBodyOverlapAfterWarningTtcDoesNotWriteLedger() {
+  SafetyGuardianConfig config = BuildPredictionSelectionConfig();
+
+  Frame frame;
+  InitSinglePointPredictionFrame(&frame, config);
+  auto *world_model = frame.mutable_world_model();
+  world_model->prediction_obstacles.emplace_back(
+      BuildFutureNearObstacle(40, 20.0, 0.0, 3.5, 1.0));
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  PredictionObstacleCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleCollisionTask post-warning overlap Execute");
+
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "body overlap after warning_ttc should not write ledger");
+  ExpectTrue(frame.collision_event_debug().events.empty(),
+             "body overlap after warning_ttc should not emit collision event");
+  ExpectTrue(!world_model->processed_prediction_obstacles.empty(),
+             "post-warning overlap obstacle should remain processed");
+  if (!world_model->processed_prediction_obstacles.empty()) {
+    ExpectTrue(world_model->processed_prediction_obstacles.front()
+                   .collision_info.has_collision,
+               "search window still records body overlap inside horizon");
   }
-  ExpectTrue(has_critical && has_imminent && has_warning,
-             "prediction collision should grade WARNING / IMMINENT / CRITICAL");
 }
 
 void TestPredictionSelectionPrefersTargetLeadWhenEquivalent() {
@@ -2169,20 +2128,10 @@ void TestPredictionSelectionPrefersTargetLeadWhenEquivalent() {
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleCollisionTask target lead selection Execute");
 
-  const auto &evidences = frame.safety_codriver_model().risk_ledger.evidences();
-  ExpectTrue(evidences.size() == 2U,
-             "equivalent overlapping obstacles should both produce evidence");
-  bool has_100 = false;
-  bool has_200 = false;
-  for (const auto &evidence : evidences) {
-    if (evidence.target_id == "100") {
-      has_100 = true;
-    }
-    if (evidence.target_id == "200") {
-      has_200 = true;
-    }
-  }
-  ExpectTrue(has_100 && has_200, "both equivalent targets should be recorded");
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "prediction collision must not write ledger");
+  ExpectTrue(frame.collision_event_debug().events.size() == 2U,
+             "both equivalent targets should emit collision events");
 }
 
 SafetyGuardianConfig MakeOccDistanceThresholdTestConfig() {
@@ -2193,9 +2142,6 @@ SafetyGuardianConfig MakeOccDistanceThresholdTestConfig() {
   collision->ego_front_offset_m = 2.0;
   collision->ego_rear_offset_m = 1.0;
   collision->lateral_buffer_m = 0.0;
-  collision->warning_distance_m = 1.5;
-  collision->imminent_distance_m = 0.8;
-  collision->critical_distance_m = 0.3;
   return config;
 }
 
@@ -2313,9 +2259,6 @@ void TestOccCollisionEmitsCollisionEvent() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.0;
-  config.occ_collision.warning_distance_m = 2.0;
-  config.occ_collision.imminent_distance_m = 1.0;
-  config.occ_collision.critical_distance_m = 0.1;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -2363,16 +2306,8 @@ void TestOccCollisionEmitsCollisionEvent() {
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), "OccCollisionTask Execute");
 
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr, "occ collision evidence should exist");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->source == RiskSource::OCC_COLLISION,
-               "occ collision risk source");
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "occ collision should be critical");
-    ExpectTrue(evidence->target_id == "occ_polygon:1",
-               "occ collision should identify target polygon index");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "occ collision must not write ledger");
 
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "occ collision should emit collision event");
@@ -2501,6 +2436,68 @@ void TestOccHorizonClipsBeyondTwoPointFiveSeconds() {
              "OCC beyond 2.5s should stay outside horizon");
 }
 
+void TestOccBodyOverlapAfterWarningTtcDoesNotEmitEvent() {
+  SafetyGuardianConfig config;
+  config.occ_collision.max_consider_path_s_m = 40.0;
+  config.occ_collision.ego_half_width_m = 1.0;
+  config.occ_collision.ego_front_offset_m = 2.0;
+  config.occ_collision.ego_rear_offset_m = 1.0;
+  config.occ_collision.lateral_buffer_m = 0.0;
+  config.occ_collision.warning_ttc_sec = 3.0;
+  config.occ_collision.future_trajectory_horizon_sec = 5.0;
+  config.ego_predicted_trajectory.max_horizon_sec = 8.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto *world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+
+  WorldModelTrajectoryPoint start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(start);
+  WorldModelTrajectoryPoint end;
+  end.x = 30.0;
+  end.y = 0.0;
+  end.theta = 0.0;
+  end.s = 30.0;
+  end.relative_time = 6.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(end);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  // Front offset 2 m at 5 m/s: contact near t=3.6 s (warning=3, horizon=5).
+  WorldModelOccPolygon occ_polygon;
+  occ_polygon.points.push_back(WorldModelOccPoint{20.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{22.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{22.0, 0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{20.0, 0.5});
+  world_model->occ_polygons.emplace_back(occ_polygon);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "OCC post-warning overlap Execute");
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "OCC body overlap after warning_ttc should not write ledger");
+  ExpectTrue(frame.collision_event_debug().events.empty(),
+             "OCC body overlap after warning_ttc should not emit event");
+  ExpectTrue(!world_model->processed_occ_polygons.empty(),
+             "OCC post-warning overlap polygon should remain processed");
+  if (!world_model->processed_occ_polygons.empty()) {
+    ExpectTrue(world_model->processed_occ_polygons.front()
+                   .collision_info.has_collision,
+               "OCC search window still records body overlap inside horizon");
+  }
+}
+
 void TestOccCollisionUsesLeftContactForRiskAndDebug() {
   SafetyGuardianConfig config;
   config.occ_collision.max_consider_path_s_m = 10.0;
@@ -2508,9 +2505,6 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.0;
-  config.occ_collision.warning_distance_m = 2.0;
-  config.occ_collision.imminent_distance_m = 1.0;
-  config.occ_collision.critical_distance_m = 0.1;
 
   Frame frame;
   frame.Init(1, 100.0, InputSnapshot{});
@@ -2540,14 +2534,8 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
   GuardianOutput output;
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), "OCC left-contact Execute");
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr, "OCC left-contact evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->direction == RiskDirection::LEFT,
-               "OCC left contact should drive LEFT risk direction");
-    ExpectNear(evidence->time_to_overlap_sec, 0.0, 1.0e-9,
-               "OCC left first-overlap time");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "OCC collision must not write ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "OCC left contact debug event");
   if (!frame.collision_event_debug().events.empty()) {
@@ -2568,9 +2556,6 @@ void TestPredictionTrailerSideCollisionUsesBodyAndAngle() {
   config.prediction_obstacle_collision.ego_front_offset_m = 2.0;
   config.prediction_obstacle_collision.ego_rear_offset_m = 1.0;
   config.prediction_obstacle_collision.lateral_buffer_m = 0.0;
-  config.prediction_obstacle_collision.warning_distance_m = 0.1;
-  config.prediction_obstacle_collision.imminent_distance_m = 0.05;
-  config.prediction_obstacle_collision.critical_distance_m = 0.01;
   config.prediction_obstacle_collision.max_consider_distance_m = 30.0;
   config.trailer_collision.enabled = true;
 
@@ -2622,14 +2607,8 @@ void TestPredictionTrailerSideCollisionUsesBodyAndAngle() {
   PredictionObstacleCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
              "prediction trailer side collision Execute");
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr, "prediction trailer side collision evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "prediction trailer body overlap should be critical");
-    ExpectTrue(evidence->direction == RiskDirection::LEFT,
-               "prediction trailer side collision direction");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "prediction collision must not write ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "prediction trailer collision debug event");
   if (!frame.collision_event_debug().events.empty()) {
@@ -2654,9 +2633,6 @@ void TestOccTrailerSideCollisionRequiresJointedTrailer() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.0;
-  config.occ_collision.warning_distance_m = 0.1;
-  config.occ_collision.imminent_distance_m = 0.05;
-  config.occ_collision.critical_distance_m = 0.01;
   config.trailer_collision.enabled = true;
 
   const auto build_frame = [&config](bool trailer_jointed, Frame *frame) {
@@ -2710,14 +2686,8 @@ void TestOccTrailerSideCollisionRequiresJointedTrailer() {
   OccCollisionTask attached_task(MakeInjector(config));
   ExpectTrue(attached_task.Execute(&attached_frame, &attached_output),
              "OCC trailer side collision Execute");
-  const auto *evidence = attached_frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr, "OCC trailer collision evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "OCC trailer body overlap should be critical");
-    ExpectTrue(evidence->direction == RiskDirection::LEFT,
-               "OCC trailer side collision direction");
-  }
+  ExpectTrue(attached_frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "OCC collision must not write ledger");
   ExpectTrue(!attached_frame.collision_event_debug().events.empty(),
              "OCC trailer collision debug event");
   if (!attached_frame.collision_event_debug().events.empty()) {
@@ -2751,9 +2721,6 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.5;
-  config.occ_collision.warning_distance_m = 2.0;
-  config.occ_collision.imminent_distance_m = 1.0;
-  config.occ_collision.critical_distance_m = 0.05;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -2795,14 +2762,8 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   ExpectTrue(task.Execute(&frame, &output),
              "OccCollisionTask buffer overlap Execute");
 
-  const auto *evidence =
-      frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "buffer-only overlap should produce imminent evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
-               "buffer-only overlap should be imminent");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "buffer-only overlap must not write ledger");
   ExpectTrue(frame.collision_event_debug().events.empty(),
              "buffer-only overlap should not emit body collision event");
 }
@@ -2814,9 +2775,6 @@ void TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.0;
-  config.occ_collision.warning_distance_m = 1.0;
-  config.occ_collision.imminent_distance_m = 0.5;
-  config.occ_collision.critical_distance_m = 0.1;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -2871,7 +2829,6 @@ void TestDynamicOccSynchronizedCollision() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.0;
-  config.occ_collision.warning_distance_m = 0.2;
 
   Frame frame;
   frame.Init(1, 20.0, InputSnapshot{});
@@ -2910,13 +2867,8 @@ void TestDynamicOccSynchronizedCollision() {
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
              "OCC synchronized dynamic collision Execute");
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "synchronized dynamic OCC collision evidence");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "synchronized dynamic OCC body overlap should be critical");
-  }
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "OCC collision must not write ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "synchronized dynamic OCC should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
@@ -2935,9 +2887,6 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   config.occ_collision.ego_front_offset_m = 2.0;
   config.occ_collision.ego_rear_offset_m = 1.0;
   config.occ_collision.lateral_buffer_m = 0.0;
-  config.occ_collision.warning_distance_m = 2.0;
-  config.occ_collision.imminent_distance_m = 1.0;
-  config.occ_collision.critical_distance_m = 0.1;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -2989,14 +2938,14 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   ExpectTrue(task.Execute(&frame, &output),
              "OccCollisionTask classified OCC Execute");
 
-  const auto *evidence = frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
-  ExpectTrue(evidence != nullptr,
-             "classified occ collision evidence should exist");
-  if (evidence != nullptr) {
-    ExpectTrue(evidence->target_id == "occ_polygon:4",
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "OCC collision must not write ledger");
+  ExpectTrue(!frame.collision_event_debug().events.empty(),
+             "classified occ should emit collision event");
+  if (!frame.collision_event_debug().events.empty()) {
+    ExpectTrue(frame.collision_event_debug().events.front().target_id ==
+                   "occ_polygon:4",
                "classified occ should preserve source polygon index");
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "classified occ overlap should be critical");
   }
   ExpectTrue(frame.occ_collision_debug().valid_occ_polygon_count == 1,
              "classified occ should use one valid polygon");
@@ -3275,6 +3224,8 @@ int main() {
   deepway::safety_guardian::TestPredictionFutureNearNoOverlapIsNotCritical();
   deepway::safety_guardian::TestPredictionRecordsAllOverlappingObstacles();
   deepway::safety_guardian::TestPredictionBodyOverlapSeverityByTtc();
+  deepway::safety_guardian::
+      TestPredictionBodyOverlapAfterWarningTtcDoesNotWriteLedger();
   deepway::safety_guardian::TestPredictionSelectionPrefersTargetLeadWhenEquivalent();
   deepway::safety_guardian::TestCollisionRiskTaskAggregatesOccDetection();
   deepway::safety_guardian::TestOccCriticalDistanceThreshold();
@@ -3283,6 +3234,8 @@ int main() {
   deepway::safety_guardian::TestOccCollisionEmitsCollisionEvent();
   deepway::safety_guardian::TestOccCollisionDisabledDoesNotEmit();
   deepway::safety_guardian::TestOccHorizonClipsBeyondTwoPointFiveSeconds();
+  deepway::safety_guardian::
+      TestOccBodyOverlapAfterWarningTtcDoesNotEmitEvent();
   deepway::safety_guardian::TestOccCollisionUsesLeftContactForRiskAndDebug();
   deepway::safety_guardian::TestPredictionTrailerSideCollisionUsesBodyAndAngle();
   deepway::safety_guardian::TestOccTrailerSideCollisionRequiresJointedTrailer();
