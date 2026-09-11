@@ -258,7 +258,7 @@ bool TruckStateProvider::UpdateVehicleMass(const double mass) {
 bool TruckStateProvider::ConstructFromLocalization(
     const Localization& localization, const ChassisInfo& chassis_info) {
   if (!localization.has_position()) {
-    AERROR << "Invalid localization input.";
+    // AERROR << "Invalid localization input.";
     return false;
   }
 

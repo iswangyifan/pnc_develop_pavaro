@@ -150,12 +150,20 @@ class ConstraintProjection {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
-  // 参考轨迹陷进 polys 最深的那一步，没有则 -1。累计侵入不足 min_steps 也返回
-  // -1：短暂的擦碰横向躲不掉。i=0 是固定初始状态，不参与判定。
+  // 目标是不是要切进自车跟随的这条参考线：预测轨迹里它的边缘压到参考线半个
+  // 自车宽以内，且车尾还在自车车头前方 kCutInAheadGap 以外。
+  bool IsCutInAhead(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+                    const ConstraintObstacle& obs,
+                    const std::vector<State>& X_ref) const;
+
+  // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
+  // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
   int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
-                        const std::vector<State>& X_ref, const int min_steps,
+                        const std::vector<State>& X_ref,
                         double* const worst_penetration,
-                        const std::vector<char>* const skip = nullptr) const;
+                        const std::vector<char>* const skip = nullptr,
+                        int* const first_step = nullptr,
+                        int* const conflict_steps = nullptr) const;
 
   // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
