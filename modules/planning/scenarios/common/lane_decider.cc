@@ -2442,7 +2442,6 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
       ADEBUG << "leader is in same lane, prioritize follow leader";
     }
   }
-
   pnc::LaneOrder ego_lane_order =
       cur_reference_line_info_->reference_line().lane_order();
   pnc::LaneOrder leader_lane_order = ego_lane_order;
@@ -3514,6 +3513,13 @@ bool LaneDecider::CheckChangeToRecommendedLane(
       if (recomm_iter == reference_line_infos.end()) {
         continue;
       }
+      // Skip leader virtual trajectory reference lines to prevent target_lane_id
+      auto prop_type = (*recomm_iter)->reference_line().platoon_property().type;
+      if (lane_id == "9999" ||
+          prop_type == PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+          prop_type == PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH) {
+        continue;
+      }
       found_recommended_lane= true;
       pnc::LaneOrder recommended_lane_order =
           (*recomm_iter)->reference_line().lane_order();
@@ -3599,6 +3605,13 @@ void LaneDecider::CheckOnRecommendedLane(Frame* const frame) {
     if (recomm_iter == reference_line_infos.end()) {
       ADEBUG << "not found recommended lane";
       return;
+    }
+    // Skip leader virtual trajectory reference lines to prevent target_lane_id
+    auto prop_type = (*recomm_iter)->reference_line().platoon_property().type;
+    if (lane_id == "9999" ||
+        prop_type == PlatooningRefLineProperty::Type::LEADING_VEHICLE_CRUISE_PATH ||
+        prop_type == PlatooningRefLineProperty::Type::LEADING_VEHICLE_LANE_CHANGE_PATH) {
+      continue;
     }
     pnc::LaneOrder recommended_lane_order =
         (*recomm_iter)->reference_line().lane_order();

@@ -653,6 +653,7 @@ bool LateralShiftDecider::IsBackVehicleInvade(
     lane_width_left = task_config_.default_lane_width() / 2.0;
     lane_width_right = task_config_.default_lane_width() / 2.0;
   }
+  AmendLaneWidth(&lane_width_left, &lane_width_right);
 
   if (current_sl_boundary.start_l() > lane_width_left + lateral_safe_buff_ + 0.2 || // -msj
       current_sl_boundary.end_l() < -lane_width_right - lateral_safe_buff_ - 0.2) { // -msj
@@ -675,7 +676,7 @@ bool LateralShiftDecider::IsNeedPayAttention(
   double detection_distance = task_config_.forward_detection_zone_min() +
       task_config_.forward_detection_time_length() * adc_speed_;
 
-  if (obstacle.is_static()) {
+  if (obstacle.is_static() && obstacle.speed() < 0.5) {
     bool is_in_detection_zone =
         (obj_sl_boundary.start_s() - adc_frenet_end_s_ < detection_distance) &&
         (adc_frenet_start_s_ - obj_sl_boundary.end_s() < 0.0);
@@ -805,7 +806,7 @@ double LateralShiftDecider::CalculateShiftDistances(
   origin_shift_distance = std::min(origin_shift_distance, lateral_shift_distance_max); 
   origin_shift_distance = std::max(origin_shift_distance, 0.0);
 
-  const double lane_width = reference_line_info_->reference_line().lane_width() / 2.0;
+  const double lane_width = std::fmin(reference_line_info_->reference_line().lane_width() / 2.0, 2.5);
   double adc_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
 
   // TODO: need to check road boundary type
@@ -819,6 +820,7 @@ double LateralShiftDecider::CalculateShiftDistances(
               (type == LateralShiftStatus::LEFT && IsADCInLeftMostLane())) ? 0.1 : 0.05;
   }
   double shift_distance = std::fmin(origin_shift_distance, lane_width - adc_width - buffer);
+  shift_distance = std::max(shift_distance, 0.0);
   ADEBUG << "origin_shift_distance: " << lateral_safe_buff_ << " - " 
          << distance_to_bound << " = " << origin_shift_distance
          << ", shift_distance: " << shift_distance;
@@ -839,22 +841,15 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
   if (type == LateralShiftStatus::NONE) {
     return;
   }
-
-  auto cur_lane_info_ptr = frame_->GetCurrentReferenceLineInfo();
   if (!frame_->IsCurrentLaneMarkingValid()) {
     *shift_distance = std::fmin(*shift_distance, 0.3);
     ADEBUG << "Map invalid (lane marking invalid), max shift distance is 0.3 m.";
     return;
-  } else {
-    if (cur_lane_info_ptr == nullptr) {
-      return;
-    } else if (cur_lane_info_ptr->reference_line().is_right_turn_lane() ||
-               IsRightTurnBeforeADC() || IsADCInRightTurn()) {
-      *shift_distance = std::fmin(*shift_distance, 0.3);
-      ADEBUG << "Right turn scenario, max shift distance is 0.3 m.";
-      return;
-    }
-  }
+  } 
+  auto cur_lane_info_ptr = frame_->GetCurrentReferenceLineInfo();
+  if (cur_lane_info_ptr == nullptr) {
+    return;
+  } 
 
   constexpr double kLookForward = 10.0;
   double look_forward_s = adc_frenet_end_s_ + kLookForward;
@@ -873,19 +868,23 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
 
   if (std::fabs(look_forward_sl_pt.l()) > 2.0) {
     ADEBUG << "Lead Vehicle Far from Lane.";
+    if (cur_lane_info_ptr->reference_line().is_right_turn_lane() ||
+              IsRightTurnBeforeADC() || IsADCInRightTurn()) {
+      *shift_distance = std::fmin(*shift_distance, 0.3);
+      ADEBUG << "Right turn scenario, max shift distance is 0.3 m.";
+    }    
     return;
   }
 
   // Compensate for lead vehicle lateral offset when shifting away from LV
   if (distance_to_bound < std::numeric_limits<double>::max() / 2.0 &&
       origin_shift_distance - *shift_distance > 0.1) {
+    double lv_offset_comp = std::fmin(std::fabs(look_forward_sl_pt.l()) * 0.8, 0.5);
     if (type == LateralShiftStatus::LEFT && look_forward_sl_pt.l() < -0.1) {
-      double lv_offset_comp = std::fmin(std::fabs(look_forward_sl_pt.l()) * 0.8, 0.5);
       *shift_distance = std::fmin(origin_shift_distance, *shift_distance + lv_offset_comp);
       ADEBUG << "LV offset right by " << std::fabs(look_forward_sl_pt.l()) << " m, boost left shift: "
              << origin_shift_distance << " -> " << *shift_distance;
     } else if (type == LateralShiftStatus::RIGHT && look_forward_sl_pt.l() > 0.1) {
-      double lv_offset_comp = std::fmin(std::fabs(look_forward_sl_pt.l()) * 0.8, 0.5);
       *shift_distance = std::fmin(origin_shift_distance, *shift_distance + lv_offset_comp);
       ADEBUG << "LV offset left by " << look_forward_sl_pt.l() << " m, boost right shift: " 
              << origin_shift_distance << " -> " << *shift_distance;
@@ -895,7 +894,7 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
 
   // lane constraint
   double adc_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
-  const double lane_width = cur_lane_info_ptr->reference_line().lane_width() / 2.0;
+  const double lane_width = std::fmin(cur_lane_info_ptr->reference_line().lane_width() / 2.0, 2.5); 
 
   if (type == LateralShiftStatus::RIGHT && IsADCInRightMostLane()) {
     ADEBUG << "ADC in Right Most Lane. Shift Right. Origin Shift distance: " << (*shift_distance);
@@ -943,6 +942,12 @@ void LateralShiftDecider::ConstraintShiftWithLanes(
       *shift_distance = std::fmax(*shift_distance, 0.0);
       ADEBUG << "after road constraint, final shift distance: " << (*shift_distance);
     }
+  }
+
+  if (cur_lane_info_ptr->reference_line().is_right_turn_lane() ||
+               IsRightTurnBeforeADC() || IsADCInRightTurn()) {
+    *shift_distance = std::fmin(*shift_distance, 0.3);
+    ADEBUG << "Right turn scenario, max shift distance is 0.3 m.";
   }
 }
 
@@ -1095,7 +1100,9 @@ bool LateralShiftDecider::IsSafeOnShiftDirection(
       continue;
     }
 
-    if (!unsafe_obstacle_id_.empty() && obstacle->id() == unsafe_obstacle_id_) {
+    // if (!unsafe_obstacle_id_.empty() && obstacle->id() == unsafe_obstacle_id_) {
+    // occ 障碍物的 id 每帧随机分配，不使用 unsafe_obstacle_id_ 滞回机制
+    if (!unsafe_obstacle_id_.empty() && obstacle->id() == unsafe_obstacle_id_ && !obstacle->is_occ()) {
       if (StillUnsafe(reference_line_info, *shift_obstacle, *obstacle, shift_type, shift_distance)) {
         return false;
       } else {
@@ -1118,7 +1125,6 @@ bool LateralShiftDecider::IsSafeOnShiftDirection(
       lane_width_left = task_config_.default_lane_width() / 2.0;
       lane_width_right = task_config_.default_lane_width() / 2.0;
     }
-
     AmendLaneWidth(&lane_width_left, &lane_width_right);
     
     // static obstalce
@@ -1282,7 +1288,6 @@ bool LateralShiftDecider::StillUnsafe(
     lane_width_left = task_config_.default_lane_width() / 2.0;
     lane_width_right = task_config_.default_lane_width() / 2.0;
   }
- 
   AmendLaneWidth(&lane_width_left, &lane_width_right);
 
   bool is_lateral_dis_safe = false;
@@ -1303,7 +1308,7 @@ bool LateralShiftDecider::StillUnsafe(
 
   bool is_encounter_time_safe = false;
   if (encounter_s < 0.0) {
-    is_encounter_time_safe = false;
+    is_encounter_time_safe = true;
   }
 
   if (IsSameDirection(unsafe_obstacle)) {
@@ -1407,6 +1412,7 @@ bool LateralShiftDecider::NeedShiftReturnInFuture(
     lane_width_left = task_config_.default_lane_width() / 2.0;
     lane_width_right = task_config_.default_lane_width() / 2.0;
   }
+  AmendLaneWidth(&lane_width_left, &lane_width_right);
 
   if (shift_type == LateralShiftStatus::LEFT && 
       obj_predicted_sl_boundary.start_l() > 0.0 &&
@@ -1629,6 +1635,8 @@ void LateralShiftDecider::AmendLaneWidth(
     *lane_width_left = 1.5;
     *lane_width_right = 1.5;
   }
+  *lane_width_left = std::fmin(*lane_width_left, 2.5);
+  *lane_width_right = std::fmin(*lane_width_right, 2.5);
 }
 
 bool LateralShiftDecider::IsOutOfLane(
