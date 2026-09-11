@@ -131,6 +131,8 @@ bool AdmmIlqrSolver::Solve(
   std::vector<Control> U_hat(horizon_);
   double prev_pen = std::numeric_limits<double>::infinity();
   int pen_stall = 0;
+  double prev_road = std::numeric_limits<double>::infinity();
+  int road_stall = 0;
   for (int iter_admm = 0; iter_admm < max_admm_iter; ++iter_admm) {
     // --- Step 1: iLQR Optimization (Primal Update x, u) ---
     for (int iter_ilqr = 0; iter_ilqr < max_ilqr_iter; ++iter_ilqr) {
@@ -261,12 +263,22 @@ bool AdmmIlqrSolver::Solve(
     }
 
     const bool pen_ok = pen <= kPenTol || pen_stall >= kPenStallIters;
-    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && pen_ok) {
+
+    constexpr double kRoadExcessTol = 0.1;  // m
+    const double road = constraints_.CheckRoadViolation(X_).excess;
+    road_stall = (prev_road - road) < kPenProgressTol ? road_stall + 1 : 0;
+    prev_road = road;
+    const bool road_ok = !std::isfinite(road) || road <= kRoadExcessTol ||
+                         road_stall >= kPenStallIters;
+
+    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && pen_ok &&
+        road_ok) {
       ADEBUG << "Lane " << reference_line_info->path_id()
              << ", ADMM converged in " << total_admm_iter
              << " iterations, Primal Residual: " << primal_res
              << ", max xy: " << max_xy_res << "@" << max_xy_k
-             << ", pen: " << pen << ", sigma: " << admm_data_.sigma
+             << ", pen: " << pen << ", road: " << road
+             << ", sigma: " << admm_data_.sigma
              << ", Final Cost: " << current_cost_ << ", Solve Time: "
              << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
              << " ms";
@@ -277,7 +289,8 @@ bool AdmmIlqrSolver::Solve(
             << ", ADMM reached maximum iterations: " << max_admm_iter
             << ", Primal Residual: " << primal_res
             << ", max xy: " << max_xy_res << "@" << max_xy_k
-            << ", pen: " << pen << ", sigma: " << admm_data_.sigma
+            << ", pen: " << pen << ", road: " << road
+            << ", sigma: " << admm_data_.sigma
             << ", Final Cost: " << current_cost_ << ", Solve Time: "
             << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
             << " ms";

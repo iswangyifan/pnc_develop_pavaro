@@ -528,7 +528,7 @@ default_task_config: {
     admm_ilqr_solver_config {
       max_admm_iter: 20
       sigma: 10.0
-      tol_admm: 0.1
+      tol_admm: 0.01
       alpha_or: 1.5
       enable_adjust_sigma: false
       max_ilqr_iter: 50
