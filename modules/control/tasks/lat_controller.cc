@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260910.135555;
+    (*nv_ptr_)["lat_controller_version"] = 20260911.104555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -2075,12 +2075,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     }
     steer_heading_error_comp_lookahead = 0.0 - kp * lookahead_heading_error_used;
   }
-  
-  const double steer_comp_rate_limit = 3.0; // deg/s
+  const double steer_comp_rate_limit = 15.0; // deg/s
   const double steer_comp_setp_limit = steer_comp_rate_limit * FLAGS_control_period / kRadToSteerDeg;
   double diff_steer_heading_error_comp_lookahead = steer_heading_error_comp_lookahead - 
                                                    prev_steer_heading_error_comp_lookahead_;
-  if (std::abs(diff_steer_heading_error_comp_lookahead) > steer_comp_setp_limit) {
+  if (std::abs(diff_steer_heading_error_comp_lookahead) > steer_comp_setp_limit * 1.5) {
     if (diff_steer_heading_error_comp_lookahead > 0.0) {
       steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ + 
                                          steer_comp_setp_limit;
