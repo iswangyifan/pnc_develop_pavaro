@@ -29,9 +29,9 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
   int i = 0;
   for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
     const auto& obst_traj = scenario->key_obstacles(i).trajectory();
-    ADEBUG << "StrictSafetyCheck: obstacle[" << i << "] id="
-           << scenario->key_obstacles(i).id()
-           << " traj_size=" << obst_traj.size();
+    // ADEBUG << "StrictSafetyCheck: obstacle[" << i << "] id="
+           // << scenario->key_obstacles(i).id()
+           // << " traj_size=" << obst_traj.size();
     if (obst_traj.empty()) {
       continue;
     }
@@ -61,8 +61,8 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
           scenario->key_obstacles(i).obstacle().width());
       if (first_ego_tt_box.IsOverlap(first_obst_box) &&
           !first_ego_t_box.IsOverlap(first_obst_box)) {
-        ADEBUG << "skip obstacle[" << i
-               << "]: overlaps TractorTrailerBox but not TractorBox at start";
+        // ADEBUG << "skip obstacle[" << i
+               // << "]: overlaps TractorTrailerBox but not TractorBox at start";
         continue;
       }
     }
@@ -85,9 +85,9 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                           obst_pt.path_point().theta(),
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
-      ADEBUG << "StrictSafetyCheck notIsOverlap"<<"continue_flag" <<continue_flag;
+      // ADEBUG << "StrictSafetyCheck notIsOverlap"<<"continue_flag" <<continue_flag;
       if (ego_box.IsOverlap(obst_box)) {
-        ADEBUG << "StrictSafetyCheck IsOverlap";
+        // ADEBUG << "StrictSafetyCheck IsOverlap";
         if (ego_pt.v() <= 0.1) continue;
         // If at all previous trajectory points the ego was in front of
         // this obstacle (ego is the obstacle's leading vehicle), skip
@@ -113,7 +113,7 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                 pnc::TruckHelper::TractorBox(prev_ego_pt.path_point());
             pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
             if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) || lc_dir != pnc::TurnSignal::TURN_NONE || scenario->key_obstacles(i).id() == gap_rear_id) {
-              ADEBUG << "IsObstacleAhead";
+              // ADEBUG << "IsObstacleAhead";
               ego_always_in_front = false;
               break;             
             } 
@@ -124,8 +124,8 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
             // }
           }
           if (ego_always_in_front) {
-            ADEBUG << "skip obstacle[" << i << "] at index [" << j
-                   << "]: ego always in front of obstacle";
+            // ADEBUG << "skip obstacle[" << i << "] at index [" << j
+                   // << "]: ego always in front of obstacle";
             continue_flag = true;
             continue;
           }
@@ -148,10 +148,10 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
           pnc::Box2d tractor_box =
               pnc::TruckHelper::TractorBox(ego_pt.path_point());
           if (!tractor_box.IsOverlap(obst_box)) {
-            ADEBUG << "false positive: obstacle[" << i << "] at index ["
-                   << j << "] (max_delta=" << max_delta_abs
-                   << " heading_diff=" << heading_diff * 180.0 / M_PI
-                   << "deg)";
+            // ADEBUG << "false positive: obstacle[" << i << "] at index ["
+                   // << j << "] (max_delta=" << max_delta_abs
+                   // << " heading_diff=" << heading_diff * 180.0 / M_PI
+                   // << "deg)";
             continue_flag = true;
             continue;
           } else {
@@ -166,7 +166,7 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                   scenario->key_obstacles(i).obstacle().length(),
                                   scenario->key_obstacles(i).obstacle().width() -0.1);
           if (!ego_box.IsOverlap(obst_box_min)) {
-            ADEBUG << "IsOverlap release 0.08";
+            // ADEBUG << "IsOverlap release 0.08";
             continue;
           }
         } else if (check_start == 21) {
@@ -176,12 +176,12 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                   scenario->key_obstacles(i).obstacle().length() - 0.05,
                                   scenario->key_obstacles(i).obstacle().width() - 0.2);
           if (!ego_box.IsOverlap(obst_box_min)) {
-            ADEBUG << "IsOverlap release 0.15";
+            // ADEBUG << "IsOverlap release 0.15";
             continue;
           }
         }
-        ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j
-               << "]";
+        // ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j
+               // << "]";
         num++;
         if (num >= 2) {
           return false;
