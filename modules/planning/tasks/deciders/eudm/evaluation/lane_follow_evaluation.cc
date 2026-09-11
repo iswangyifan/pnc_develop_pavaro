@@ -3,11 +3,13 @@
  *****************************************************************************/
 
 #include "common/logger/logger.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "tasks/deciders/eudm/evaluation/lane_follow_evaluation.h"
 #include "tasks/deciders/eudm/rss_checker/rss_checker.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/truck_helper.h"
 #include "platoon/platoon_instruction.h"
+
 
 namespace deepway {
 namespace planning {
@@ -30,7 +32,9 @@ bool LaneFollowEvaluation::Evaluate(Frame* const frame) {
 
   // Print sorted futures with cost breakdown
   const auto& eudm_data = *frame->eudm_data();
-  AINFO << "[EUDM] ===== Sorted futures (by cost, ascending) =====";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM] ===== Sorted futures (by cost, ascending) =====";
+  }
   for (int i = 0; i < eudm_data.simulated_futures_size(); ++i) {
     const auto& future = eudm_data.simulated_futures(i);
     const auto& seq = future.action_sequence();
@@ -53,12 +57,14 @@ bool LaneFollowEvaluation::Evaluate(Frame* const frame) {
                                &dummy_cost, frame, &eff, &saf, &nav, &pla, &beh);
     }
 
-    AINFO << "[EUDM]   [" << i << "] "
-          << " target_lane=" << seq.target_lane_id()
-          << " cost=" << future.cost()
-          << " eff=" << eff << " saf=" << saf << " nav=" << nav
-          << " pla=" << pla << " beh=" << beh
-          << " seq=[" << seq_str << "]";
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM]   [" << i << "] "
+      << " target_lane=" << seq.target_lane_id()
+      << " cost=" << future.cost()
+      << " eff=" << eff << " saf=" << saf << " nav=" << nav
+      << " pla=" << pla << " beh=" << beh
+      << " seq=[" << seq_str << "]";
+    }
   }
 
   return true;
@@ -138,8 +144,10 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double efficiency_cost = 0.0;
   if (!CalculateEfficiencyCost(scenario, action_layer_time,
                                &efficiency_cost)) {
-    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: efficiency, lat="
-          << EudmLatAction_Name(action_sequence.main_lat_action());
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM] CalculateOneScenarioCost FAILED: efficiency, lat="
+      << EudmLatAction_Name(action_sequence.main_lat_action());
+    }
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -148,8 +156,10 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double safety_cost = 0.0;
   if (!CalculateSafetyCost(scenario, action_layer_time,
                            &safety_cost)) {
-    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: safety, lat="
-          << EudmLatAction_Name(action_sequence.main_lat_action());
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM] CalculateOneScenarioCost FAILED: safety, lat="
+      << EudmLatAction_Name(action_sequence.main_lat_action());
+    }
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -158,8 +168,10 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double navigation_cost = 0.0;
   if (!CalculateNavigationCost(action_sequence, action_layer_time,
                                &navigation_cost)) {
-    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: navigation, lat="
-          << EudmLatAction_Name(action_sequence.main_lat_action());
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM] CalculateOneScenarioCost FAILED: navigation, lat="
+      << EudmLatAction_Name(action_sequence.main_lat_action());
+    }
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -168,8 +180,10 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double platoon_cost = 0.0;
   if (!CalculatePlatoonCost(scenario, action_sequence, action_layer_time,
                             &platoon_cost, frame)) {
-    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: platoon, lat="
-          << EudmLatAction_Name(action_sequence.main_lat_action());
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM] CalculateOneScenarioCost FAILED: platoon, lat="
+      << EudmLatAction_Name(action_sequence.main_lat_action());
+    }
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -178,8 +192,10 @@ bool LaneFollowEvaluation::CalculateOneScenarioCost(
   double behavior_cost = 0.0;
   if (!CalculateBehaviorCost(scenario, action_sequence, action_layer_time,
                               &behavior_cost)) {
-    AINFO << "[EUDM] CalculateOneScenarioCost FAILED: behavior, lat="
-          << EudmLatAction_Name(action_sequence.main_lat_action());
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM] CalculateOneScenarioCost FAILED: behavior, lat="
+      << EudmLatAction_Name(action_sequence.main_lat_action());
+    }
     *cost = std::numeric_limits<double>::infinity();
     return false;
   }
@@ -316,7 +332,9 @@ bool LaneFollowEvaluation::CalculateSafetyCost(
       // Collision check: inflated box overlap → infinite cost
       if (i <= 20 && ego_box.IsOverlap(obst_box)) {
         *safety_cost = 0.5;
-        AINFO << "[EUDM/PlatoonCost] safety_cost=20";
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/PlatoonCost] safety_cost=20";
+        }
         return true;
       }
 
@@ -465,10 +483,12 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
     platoon_ref_line_id = platoon_ref_line->reference_line().id();
   }
 
-  AINFO << "[EUDM/PlatoonCost] leader->target_lane_id="
-        << leader->target_lane_id()
-        << " action_seq.target_lane_id=" << action_sequence.target_lane_id()
-        << " platoon_ref_line_id=" << platoon_ref_line_id;
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/PlatoonCost] leader->target_lane_id="
+    << leader->target_lane_id()
+    << " action_seq.target_lane_id=" << action_sequence.target_lane_id()
+    << " platoon_ref_line_id=" << platoon_ref_line_id;
+  }
 
   if (action_sequence.target_lane_id() == leader->target_lane_id() ||
       (platoon_ref_line != nullptr &&
@@ -579,16 +599,18 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
           leader_changing_to_ego_lane_ = false;
           leader_changing_direction_ = 0;
         }
-        AINFO << "[EUDM/PlatoonCost] leader cut-in latch update: lead_l="
-              << lead_l << " l=[" << lead_sl_boundary.start_l() << ","
-              << lead_sl_boundary.end_l()
-              << "] half_width=" << lane_half_width
-              << " lc_dir=" << static_cast<int>(lc_dir)
-              << " outside=" << outside_ego_lane
-              << "moving_toward_ego_lane=" << moving_toward_ego_lane
-              << " fully_in=" << fully_in_ego_lane
-              << " latched=" << leader_changing_to_ego_lane_
-              << " leader_cancel_lc=" << leader_cancel_lc;
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/PlatoonCost] leader cut-in latch update: lead_l="
+          << lead_l << " l=[" << lead_sl_boundary.start_l() << ","
+          << lead_sl_boundary.end_l()
+          << "] half_width=" << lane_half_width
+          << " lc_dir=" << static_cast<int>(lc_dir)
+          << " outside=" << outside_ego_lane
+          << "moving_toward_ego_lane=" << moving_toward_ego_lane
+          << " fully_in=" << fully_in_ego_lane
+          << " latched=" << leader_changing_to_ego_lane_
+          << " leader_cancel_lc=" << leader_cancel_lc;
+        }
       }
       if (leader_changing_to_ego_lane_) {
         constexpr double kLaneKeepOnLeaderCutInReward = -4.7;
@@ -597,8 +619,10 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
             *platoon_cost += kLaneKeepOnLeaderCutInReward;
           }
         }
-        AINFO << "[EUDM/PlatoonCost] leader lane-changing into ego lane "
-              << "(latched), reward LK, ego_lane_id=" << ego_lane_id;
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/PlatoonCost] leader lane-changing into ego lane "
+          << "(latched), reward LK, ego_lane_id=" << ego_lane_id;
+        }
       }
     }
   }

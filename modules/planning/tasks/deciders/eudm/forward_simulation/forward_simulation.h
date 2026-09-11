@@ -145,7 +145,8 @@ class ForwardSimulation {
 
   bool PropagateOneAction(
       std::vector<double>& dt_steps, Frame* const frame, 
-      const DcpAction& action, EudmScenario* const scenario);
+      const DcpAction& action, EudmScenario* const scenario,
+      std::vector<std::string>* front_continue_skip_ids = nullptr);
 
   // EgoAgentForwardSimOneStep outputs the ego's current leading vehicle id
   // via ego_leading_id (may be empty when no leading vehicle is found).
