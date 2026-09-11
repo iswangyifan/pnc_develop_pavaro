@@ -271,7 +271,7 @@ stage_config: {
     task_type: MULTI_CANDI_TRAJ_OPTIMIZER
     multi_candi_traj_optimizer_config {
       enabled: true
-      optimization_mode: TRACK_PATH_SPEED_POST_OPT
+      optimization_mode: EUDM_CANDIDATE_OPT
     }
   }
 
