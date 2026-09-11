@@ -2,10 +2,12 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include "common/truck_state/truck_state_provider.h"
+#include "common/util/truck_helper.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "platoon/lead_vehicle.h"
 #include "tasks/deciders/eudm/safety_checker/safety_checker.h"
 #include "tasks/deciders/eudm/forward_simulation/forward_simulation.h"
-#include "common/util/truck_helper.h"
-#include "platoon/lead_vehicle.h"
 
 namespace deepway {
 namespace planning{
@@ -21,7 +23,8 @@ void SafetyChecker::Check(bool* const is_safe) {
 bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                       const int end_index,
                                       EudmScenario* const scenario,
-                                      const std::string& gap_rear_id) {
+                                      const std::string& gap_rear_id,
+                                      std::vector<std::string>* front_continue_skip_ids) {
   const auto& ego_traj = scenario->ego_trajectory();
   if (ego_traj.empty()) {
     return false;
@@ -29,9 +32,11 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
   int i = 0;
   for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
     const auto& obst_traj = scenario->key_obstacles(i).trajectory();
-    ADEBUG << "StrictSafetyCheck: obstacle[" << i << "] id="
-           << scenario->key_obstacles(i).id()
-           << " traj_size=" << obst_traj.size();
+    if (FLAGS_enable_eudm_debug_print) {
+      ADEBUG << "StrictSafetyCheck: obstacle[" << i << "] id="
+      << scenario->key_obstacles(i).id()
+      << " traj_size=" << obst_traj.size();
+    }
     if (obst_traj.empty()) {
       continue;
     }
@@ -61,8 +66,10 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
           scenario->key_obstacles(i).obstacle().width());
       if (first_ego_tt_box.IsOverlap(first_obst_box) &&
           !first_ego_t_box.IsOverlap(first_obst_box)) {
-        ADEBUG << "skip obstacle[" << i
-               << "]: overlaps TractorTrailerBox but not TractorBox at start";
+        if (FLAGS_enable_eudm_debug_print) {
+          ADEBUG << "skip obstacle[" << i
+          << "]: overlaps TractorTrailerBox but not TractorBox at start";
+        }
         continue;
       }
     }
@@ -71,7 +78,9 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
     // for the false-positive check (large steer angle at low speed).
     double max_delta_abs = 0.0;
     int num = 0;
+    int trailor_crash_num = 0;
     bool continue_flag = false;
+    bool front_continue_flag = false;
     for (int j = check_start; j <= check_end; ++j) {
       const CandidateTrajectoryPoint& ego_pt = ego_traj[j];
       const CandidateTrajectoryPoint& obst_pt = obst_traj[j];
@@ -85,9 +94,27 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                           obst_pt.path_point().theta(),
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
-      ADEBUG << "StrictSafetyCheck notIsOverlap"<<"continue_flag" <<continue_flag;
+      if (FLAGS_enable_eudm_debug_print) {
+        ADEBUG << "StrictSafetyCheck notIsOverlap"<<"continue_flag" <<continue_flag;
+      }
       if (ego_box.IsOverlap(obst_box)) {
-        ADEBUG << "StrictSafetyCheck IsOverlap";
+        // If this obstacle was previously skipped due to front_continue_flag,
+        // skip the overlap check entirely for all subsequent time steps.
+        if (front_continue_skip_ids != nullptr) {
+          const std::string& obs_id = scenario->key_obstacles(i).id();
+          bool was_skipped = false;
+          for (const auto& skip_id : *front_continue_skip_ids) {
+            if (skip_id == obs_id) {
+              was_skipped = true;
+              break;
+            }
+          }
+          if (was_skipped) continue;
+        }
+        if (FLAGS_enable_eudm_debug_print) {
+          ADEBUG << "StrictSafetyCheck IsOverlap obst_box length="
+          << obst_box.length() << " width=" << obst_box.width();
+        }
         if (ego_pt.v() <= 0.1) continue;
         // If at all previous trajectory points the ego was in front of
         // this obstacle (ego is the obstacle's leading vehicle), skip
@@ -112,8 +139,11 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
             pnc::Box2d prev_ego_tractor_box =
                 pnc::TruckHelper::TractorBox(prev_ego_pt.path_point());
             pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
-            if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) || lc_dir != pnc::TurnSignal::TURN_NONE || scenario->key_obstacles(i).id() == gap_rear_id) {
-              ADEBUG << "IsObstacleAhead";
+            if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) || 
+                    lc_dir != pnc::TurnSignal::TURN_NONE || scenario->key_obstacles(i).id() == gap_rear_id) {
+              if (FLAGS_enable_eudm_debug_print) {
+                ADEBUG << "IsObstacleAhead";
+              }
               ego_always_in_front = false;
               break;             
             } 
@@ -124,9 +154,15 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
             // }
           }
           if (ego_always_in_front) {
-            ADEBUG << "skip obstacle[" << i << "] at index [" << j
-                   << "]: ego always in front of obstacle";
+            if (FLAGS_enable_eudm_debug_print) {
+              ADEBUG << "skip obstacle[" << i << "] at index [" << j
+              << "]: ego always in front of obstacle";
+            }
             continue_flag = true;
+            trailor_crash_num ++;
+            if (trailor_crash_num >= 2 || obst_pt.v() - ego_pt.v() > 4.0) {
+              front_continue_flag = true;
+            } 
             continue;
           }
         }
@@ -147,11 +183,17 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
             false_positive_conditions) {
           pnc::Box2d tractor_box =
               pnc::TruckHelper::TractorBox(ego_pt.path_point());
-          if (!tractor_box.IsOverlap(obst_box)) {
-            ADEBUG << "false positive: obstacle[" << i << "] at index ["
-                   << j << "] (max_delta=" << max_delta_abs
-                   << " heading_diff=" << heading_diff * 180.0 / M_PI
-                   << "deg)";
+          if (!tractor_box.IsOverlap(obst_box) || front_continue_flag) {
+            if (front_continue_flag && front_continue_skip_ids != nullptr) {
+              front_continue_skip_ids->push_back(
+                  scenario->key_obstacles(i).id());
+            }
+            if (FLAGS_enable_eudm_debug_print) {
+              ADEBUG << "false positive: obstacle[" << i << "] at index ["
+              << j << "] (max_delta=" << max_delta_abs
+              << " heading_diff=" << heading_diff * 180.0 / M_PI
+              << "deg)";
+            }
             continue_flag = true;
             continue;
           } else {
@@ -166,7 +208,9 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                   scenario->key_obstacles(i).obstacle().length(),
                                   scenario->key_obstacles(i).obstacle().width() -0.1);
           if (!ego_box.IsOverlap(obst_box_min)) {
-            ADEBUG << "IsOverlap release 0.08";
+            if (FLAGS_enable_eudm_debug_print) {
+              ADEBUG << "IsOverlap release 0.08";
+            }
             continue;
           }
         } else if (check_start == 21) {
@@ -176,12 +220,16 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                   scenario->key_obstacles(i).obstacle().length() - 0.05,
                                   scenario->key_obstacles(i).obstacle().width() - 0.2);
           if (!ego_box.IsOverlap(obst_box_min)) {
-            ADEBUG << "IsOverlap release 0.15";
+            if (FLAGS_enable_eudm_debug_print) {
+              ADEBUG << "IsOverlap release 0.15";
+            }
             continue;
           }
         }
-        ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j
-               << "]";
+        if (FLAGS_enable_eudm_debug_print) {
+          ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j
+          << "]";
+        }
         num++;
         if (num >= 2) {
           return false;

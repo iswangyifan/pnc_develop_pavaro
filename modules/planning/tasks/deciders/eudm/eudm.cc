@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/time/time.h"
+#include "common/planning_gflags/planning_gflags.h"
 #include "tasks/deciders/eudm/eudm.h"
 #include "tasks/deciders/eudm/dcp_tree/lane_follow_dcp_tree.h"
 #include "tasks/deciders/eudm/key_scenarios/lane_follow_key_scenarios.h"
@@ -63,48 +64,52 @@ bool EUDM::Process(
   Task::Process(reference_line_info,frame);
 
   // Print all reference line IDs and path IDs
-  AINFO << "EUDM ref_lines: current=" << reference_line_info->path_id()
-        << ", total=" << frame_->GetReferenceLineInfos().size();
-  for (const auto& ref_info : frame_->GetReferenceLineInfos()) {
-    AINFO << " ref_line: id=" << ref_info->reference_line().id()
-          << " path_id=" << ref_info->path_id()
-          << " length=" << ref_info->reference_line().length()
-          << " lane_order=" << ref_info->reference_line().lane_order()
-          << " is_from_platooning_member=" << ref_info->reference_line().is_from_platooning_member()
-          << " left_lane_id=" << ref_info->reference_line().left_lane_id()
-          << " right_lane_id=" << ref_info->reference_line().right_lane_id()
-          << " lane_type=" << ref_info->reference_line().lane_type()
-          << " lane_width=" << ref_info->reference_line().lane_width();
-  }
-  AINFO << "EUDM lead_vehicle: id="
-        << (LeadVehicle::Instance()->is_valided()
-                ? LeadVehicle::Instance()->obstacle_ptr()->id()
-                : "none")
-        << " lane_id=\"" << LeadVehicle::Instance()->lane_id()
-        << " speed=" << LeadVehicle::Instance()->speed()
-        << " acc=" << LeadVehicle::Instance()->acceleration()
-        << " is_lane_change=" << LeadVehicle::Instance()->is_lane_change()
-        << " lane_change_start_point_x="
-        << LeadVehicle::Instance()->lane_change_start_point().x()
-        << " lane_change_start_point_y="
-        << LeadVehicle::Instance()->lane_change_start_point().y()
-        << " lane_change_start_point_theta="
-        << LeadVehicle::Instance()->lane_change_start_point().theta()
-        << " lane_change_direction=" << LeadVehicle::Instance()->lane_change_direction();
-  if (LeadVehicle::Instance()->is_valided() &&
-      LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
-    const auto& traj = LeadVehicle::Instance()->obstacle_ptr()->trajectory();
-    AINFO << "EUDM lead_vehicle pred_traj: size="
-          << traj.trajectory_point_size();
-    for (int i = 0; i < traj.trajectory_point_size(); ++i) {
-      const auto& tp = traj.trajectory_point(i);
-      AINFO << "  pred_traj[" << i << "]: t=" << tp.relative_time()
-            << " x=" << tp.path_point().x()
-            << " y=" << tp.path_point().y()
-            << " v=" << tp.v() << " a=" << tp.a();
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "EUDM ref_lines: current=" << reference_line_info->path_id()
+          << ", total=" << frame_->GetReferenceLineInfos().size();
+    for (const auto &ref_info : frame_->GetReferenceLineInfos())
+    {
+      AINFO << " ref_line: id=" << ref_info->reference_line().id()
+            << " path_id=" << ref_info->path_id()
+            << " length=" << ref_info->reference_line().length()
+            << " lane_order=" << ref_info->reference_line().lane_order()
+            << " is_from_platooning_member=" << ref_info->reference_line().is_from_platooning_member()
+            << " left_lane_id=" << ref_info->reference_line().left_lane_id()
+            << " right_lane_id=" << ref_info->reference_line().right_lane_id()
+            << " lane_type=" << ref_info->reference_line().lane_type()
+            << " lane_width=" << ref_info->reference_line().lane_width();
+    }
+    AINFO << "EUDM lead_vehicle: id="
+          << (LeadVehicle::Instance()->is_valided()
+                  ? LeadVehicle::Instance()->obstacle_ptr()->id()
+                  : "none")
+          << " lane_id=\"" << LeadVehicle::Instance()->lane_id()
+          << " speed=" << LeadVehicle::Instance()->speed()
+          << " acc=" << LeadVehicle::Instance()->acceleration()
+          << " is_lane_change=" << LeadVehicle::Instance()->is_lane_change()
+          << " lane_change_start_point_x="
+          << LeadVehicle::Instance()->lane_change_start_point().x()
+          << " lane_change_start_point_y="
+          << LeadVehicle::Instance()->lane_change_start_point().y()
+          << " lane_change_start_point_theta="
+          << LeadVehicle::Instance()->lane_change_start_point().theta()
+          << " lane_change_direction=" << LeadVehicle::Instance()->lane_change_direction();
+    if (LeadVehicle::Instance()->is_valided() &&
+        LeadVehicle::Instance()->obstacle_ptr() != nullptr)
+    {
+      const auto &traj = LeadVehicle::Instance()->obstacle_ptr()->trajectory();
+      AINFO << "EUDM lead_vehicle pred_traj: size="
+            << traj.trajectory_point_size();
+      for (int i = 0; i < traj.trajectory_point_size(); ++i)
+      {
+        const auto &tp = traj.trajectory_point(i);
+        AINFO << "  pred_traj[" << i << "]: t=" << tp.relative_time()
+              << " x=" << tp.path_point().x()
+              << " y=" << tp.path_point().y()
+              << " v=" << tp.v() << " a=" << tp.a();
+      }
     }
   }
-
   // 1. Guided Action Branching: generate dcp tree according to current planning
   // scenario
   double t0 = pnc::Time::WallNowInSeconds();
@@ -150,25 +155,6 @@ bool EUDM::Process(
 
   auto* eudm_data = frame_->eudm_data();
 
-  // Print backup trajectory for debugging
-  if (eudm_data->has_backup_future()) {
-    const auto& backup = eudm_data->backup_future();
-    for (int sr = 0; sr < backup.realized_scenarios_size(); ++sr) {
-      const auto& scen = backup.realized_scenarios(sr);
-      AINFO << "EUDM_BACKUP_TRAJ_START traj_size=" << scen.ego_trajectory_size();
-      for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
-        const auto& tp = scen.ego_trajectory(pi);
-        AINFO << "EUDM_BACKUP_TRAJ " << tp.path_point().x()
-              << " " << tp.path_point().y()
-              << " " << tp.path_point().theta()
-              << " " << tp.v() << " " << tp.a()
-              << " " << tp.relative_time()
-              << " " << tp.path_point().s();
-      }
-      AINFO << "EUDM_BACKUP_TRAJ_END";
-    }
-  }
-
   // Print ranked action sequences
   AINFO << "EUDM ranked actions:";
   for (int i = 0; i < eudm_data->opt_future_size(); ++i) {
@@ -188,55 +174,84 @@ bool EUDM::Process(
     }
   }
 
-  if (eudm_data->has_backup_future()) {
-    const auto& backup = eudm_data->backup_future().action_sequence();
-    AINFO << "  backup: main=" << EudmLatAction_Name(backup.main_lat_action())
-          << " lon=" << EudmLonAction_Name(backup.main_lon_action());
-  }
-  
-  // Print optimal future's forward simulation trajectories (ego + key obstacles)
-  if (eudm_data->opt_future_size() > 0) {
-    const auto& opt_future = eudm_data->opt_future(0);
-    AINFO << "EUDM_TRAJ_OPTIMAL cost=" << opt_future.cost();
-    for (int sr = 0; sr < opt_future.realized_scenarios_size(); ++sr) {
-      const auto& scen = opt_future.realized_scenarios(sr);
-      // Ego trajectory
-      for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi) {
-        const auto& tp = scen.ego_trajectory(pi);
-        AINFO << "EUDM_TRAJ ego " << tp.path_point().x()
-              << " " << tp.path_point().y()
-              << " " << tp.path_point().theta()
-              << " " << tp.v() << " " << tp.a()
-              << " " << tp.relative_time()
-              << " " << tp.delta();
+  if (FLAGS_enable_eudm_debug_print) {
+    // Print backup trajectory for debugging
+    if (eudm_data->has_backup_future())
+    {
+      const auto &backup = eudm_data->backup_future();
+      for (int sr = 0; sr < backup.realized_scenarios_size(); ++sr)
+      {
+        const auto &scen = backup.realized_scenarios(sr);
+        AINFO << "EUDM_BACKUP_TRAJ_START traj_size=" << scen.ego_trajectory_size();
+        for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi)
+        {
+          const auto &tp = scen.ego_trajectory(pi);
+          AINFO << "EUDM_BACKUP_TRAJ " << tp.path_point().x()
+                << " " << tp.path_point().y()
+                << " " << tp.path_point().theta()
+                << " " << tp.v() << " " << tp.a()
+                << " " << tp.relative_time()
+                << " " << tp.path_point().s();
+        }
+        AINFO << "EUDM_BACKUP_TRAJ_END";
       }
-      // Key obstacle trajectories (forward simulation)
-      for (int oi = 0; oi < scen.key_obstacles_size(); ++oi) {
-        const auto& obst = scen.key_obstacles(oi);
-        for (int pi = 0; pi < obst.trajectory_size(); ++pi) {
-          const auto& tp = obst.trajectory(pi);
-          AINFO << "EUDM_TRAJ " << obst.id()
-                << " " << tp.path_point().x()
+    }
+    if (eudm_data->has_backup_future())
+    {
+      const auto &backup = eudm_data->backup_future().action_sequence();
+      AINFO << "  backup: main=" << EudmLatAction_Name(backup.main_lat_action())
+            << " lon=" << EudmLonAction_Name(backup.main_lon_action());
+    }
+
+    // Print optimal future's forward simulation trajectories (ego + key obstacles)
+    if (eudm_data->opt_future_size() > 0)
+    {
+      const auto &opt_future = eudm_data->opt_future(0);
+      AINFO << "EUDM_TRAJ_OPTIMAL cost=" << opt_future.cost();
+      for (int sr = 0; sr < opt_future.realized_scenarios_size(); ++sr)
+      {
+        const auto &scen = opt_future.realized_scenarios(sr);
+        // Ego trajectory
+        for (int pi = 0; pi < scen.ego_trajectory_size(); ++pi)
+        {
+          const auto &tp = scen.ego_trajectory(pi);
+          AINFO << "EUDM_TRAJ ego " << tp.path_point().x()
                 << " " << tp.path_point().y()
                 << " " << tp.path_point().theta()
                 << " " << tp.v() << " " << tp.a()
                 << " " << tp.relative_time()
                 << " " << tp.delta();
         }
-        // // Prediction trajectory for this obstacle (from frame)
-        // for (auto* obs : frame_->obstacles()) {
-        //   if (obs->id() == obst.id()) {
-        //     for (const auto& tp : obs->trajectory().trajectory_point()) {
-        //       AINFO << "EUDM_PRED " << obst.id()
-        //             << " " << tp.path_point().x()
-        //             << " " << tp.path_point().y()
-        //             << " " << tp.path_point().theta()
-        //             << " " << tp.v() << " " << tp.a()
-        //             << " " << tp.relative_time();
-        //     }
-        //     break;
-        //   }
-        // }
+        // Key obstacle trajectories (forward simulation)
+        for (int oi = 0; oi < scen.key_obstacles_size(); ++oi)
+        {
+          const auto &obst = scen.key_obstacles(oi);
+          for (int pi = 0; pi < obst.trajectory_size(); ++pi)
+          {
+            const auto &tp = obst.trajectory(pi);
+            AINFO << "EUDM_TRAJ " << obst.id()
+                  << " " << tp.path_point().x()
+                  << " " << tp.path_point().y()
+                  << " " << tp.path_point().theta()
+                  << " " << tp.v() << " " << tp.a()
+                  << " " << tp.relative_time()
+                  << " " << tp.delta();
+          }
+          // // Prediction trajectory for this obstacle (from frame)
+          // for (auto* obs : frame_->obstacles()) {
+          //   if (obs->id() == obst.id()) {
+          //     for (const auto& tp : obs->trajectory().trajectory_point()) {
+          //       AINFO << "EUDM_PRED " << obst.id()
+          //             << " " << tp.path_point().x()
+          //             << " " << tp.path_point().y()
+          //             << " " << tp.path_point().theta()
+          //             << " " << tp.v() << " " << tp.a()
+          //             << " " << tp.relative_time();
+          //     }
+          //     break;
+          //   }
+          // }
+        }
       }
     }
   }
