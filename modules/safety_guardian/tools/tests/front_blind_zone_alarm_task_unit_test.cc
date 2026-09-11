@@ -15,9 +15,10 @@
 
 namespace deepway {
 namespace safety_guardian {
-namespace {
 
 int g_failures = 0;
+
+namespace {
 
 void ExpectTrue(bool condition, const std::string& message) {
   if (!condition) {
@@ -68,20 +69,24 @@ Frame MakeFrame(double ego_speed_mps = 2.0) {
 }
 
 WorldModelObstacle MakeObstacle(
-    uint32_t id, bool in_blind_zone,
+    uint32_t id, bool in_blind_zone, uint32_t is_debug_obstacle = 2,
     WorldModelObstacle::ObstacleType type =
         WorldModelObstacle::ObstacleType::PEDESTRIAN) {
   WorldModelObstacle obstacle;
   obstacle.id = id;
   obstacle.type = type;
+  obstacle.is_debug_obstacle = is_debug_obstacle;
+  obstacle.region.front_blind_area = in_blind_zone;
   if (type == WorldModelObstacle::ObstacleType::PEDESTRIAN) {
     obstacle.length = 0.6;
     obstacle.width = 0.5;
   } else if (type == WorldModelObstacle::ObstacleType::VEHICLE) {
     obstacle.length = 4.5;
     obstacle.width = 1.8;
+  } else {
+    obstacle.length = 1.0;
+    obstacle.width = 1.0;
   }
-  obstacle.region.front_blind_area = in_blind_zone;
   return obstacle;
 }
 
@@ -89,6 +94,11 @@ void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void ClearProcessed(Frame* frame) {
+  frame->mutable_world_model()->processed_prediction_obstacles.clear();
+  frame->mutable_world_model()->has_processed_prediction_obstacles = false;
 }
 
 bool AlarmActive(const Frame& frame) {
@@ -121,6 +131,8 @@ void InjectFrontVruEvidence(Frame* frame, uint32_t obstacle_id) {
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
+}  // namespace
+
 void TestLatchesAfterThreeFrames() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -132,13 +144,9 @@ void TestLatchesAfterThreeFrames() {
              "blind zone should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "blind zone execute 3");
   ExpectTrue(AlarmActive(frame), "blind zone should latch on frame 3");
-  const RiskEvidence* evidence =
-      FindClassified(frame, RiskHazardClass::FRONT_BLIND_ZONE);
-  ExpectTrue(evidence != nullptr, "blind zone should write classified evidence");
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "blind zone severity should be WARNING only");
-  ExpectTrue(evidence != nullptr && evidence->allow_brake,
-             "blind zone must not veto brake for other collision evidence");
+  ExpectTrue(FrontWarnActive(frame), "blind zone should set front_warn");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_BLIND_ZONE) == nullptr,
+             "blind zone must not write classified evidence");
 }
 
 void TestOutsideRegionIgnored() {
@@ -150,6 +158,63 @@ void TestOutsideRegionIgnored() {
   ExpectTrue(!AlarmActive(frame), "object outside blind zone should not alarm");
 }
 
+void TestIsDebugOneStayingDoesNotAlarm() {
+  FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeObstacle(39, true, /*is_debug_obstacle=*/1));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "debug=1 stay execute");
+  ExpectTrue(!AlarmActive(frame),
+             "debug=1 still in blind should not use the 3-frame path");
+}
+
+void TestDebug1VanishAlarmsOneFrame() {
+  FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeObstacle(40, true, /*is_debug_obstacle=*/1));
+
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 present execute");
+  ExpectTrue(!AlarmActive(frame), "debug=1 present should not alarm");
+
+  ClearProcessed(&frame);
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 vanish execute");
+  ExpectTrue(AlarmActive(frame), "debug=1 vanish should alarm immediately");
+  ExpectTrue(FrontWarnActive(frame), "debug=1 vanish should set front_warn");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_BLIND_ZONE) == nullptr,
+             "vanish must not write classified evidence");
+
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 still gone execute");
+  ExpectTrue(!AlarmActive(frame),
+             "vanish is edge-triggered; hold is the 2s output latch");
+}
+
+void TestDebug1MovedOutDoesNotAlarm() {
+  FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeObstacle(41, true, /*is_debug_obstacle=*/1));
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 in blind");
+
+  ClearProcessed(&frame);
+  AddProcessed(&frame, MakeObstacle(41, false, /*is_debug_obstacle=*/1));
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 moved out");
+  ExpectTrue(!AlarmActive(frame),
+             "id still present outside blind should not vanish-alarm");
+}
+
+void TestDebug1VanishSuppressedByFcw() {
+  FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeObstacle(42, true, /*is_debug_obstacle=*/1));
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 present before vanish");
+
+  ClearProcessed(&frame);
+  InjectFrontVruEvidence(&frame, 42);
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 vanish with FCW");
+  ExpectTrue(!AlarmActive(frame), "same-id FCW should suppress vanish HMI");
+  ExpectTrue(!FrontWarnActive(frame),
+             "same-id FCW should not set front_warn on vanish");
+}
+
 void TestMissedFrameResetsCount() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -158,8 +223,7 @@ void TestMissedFrameResetsCount() {
   ExpectTrue(RunTimes(&task, &frame, 2), "pre-drop execute");
   ExpectTrue(!AlarmActive(frame), "pre-drop should not latch");
 
-  frame.mutable_world_model()->processed_prediction_obstacles.clear();
-  frame.mutable_world_model()->has_processed_prediction_obstacles = false;
+  ClearProcessed(&frame);
   ExpectTrue(RunTimes(&task, &frame, 1), "drop execute");
 
   AddProcessed(&frame, MakeObstacle(33, true));
@@ -169,7 +233,6 @@ void TestMissedFrameResetsCount() {
 
 void TestHighSpeedDisabled() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
-  // 25 m/s ~= 90 kph > 20 kph gate.
   Frame frame = MakeFrame(25.0);
   AddProcessed(&frame, MakeObstacle(34, true));
 
@@ -179,25 +242,26 @@ void TestHighSpeedDisabled() {
              "high speed should not write ledger");
 }
 
-void TestVehicleIgnored() {
+void TestVehicleAlsoAlarms() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame,
-               MakeObstacle(35, true, WorldModelObstacle::ObstacleType::VEHICLE));
+              MakeObstacle(35, true, 2,
+                           WorldModelObstacle::ObstacleType::VEHICLE));
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vehicle execute");
-  ExpectTrue(!AlarmActive(frame), "vehicle in blind zone should not alarm");
+  ExpectTrue(AlarmActive(frame), "debug=2 vehicle in blind zone should alarm");
 }
 
 void TestUnknownAllowed() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
-  AddProcessed(
-      &frame,
-      MakeObstacle(36, true, WorldModelObstacle::ObstacleType::UNKNOWN));
+  AddProcessed(&frame,
+              MakeObstacle(36, true, 2,
+                           WorldModelObstacle::ObstacleType::UNKNOWN));
 
   ExpectTrue(RunTimes(&task, &frame, 3), "unknown execute");
-  ExpectTrue(AlarmActive(frame), "UNKNOWN should alarm when allow_unknown");
+  ExpectTrue(AlarmActive(frame), "debug=2 UNKNOWN in blind zone should alarm");
 }
 
 void TestFrontCollisionSuppressesHmi() {
@@ -213,16 +277,19 @@ void TestFrontCollisionSuppressesHmi() {
              "same-target FCW should not write blind-zone ledger");
 }
 
-}  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestLatchesAfterThreeFrames();
   deepway::safety_guardian::TestOutsideRegionIgnored();
+  deepway::safety_guardian::TestIsDebugOneStayingDoesNotAlarm();
+  deepway::safety_guardian::TestDebug1VanishAlarmsOneFrame();
+  deepway::safety_guardian::TestDebug1MovedOutDoesNotAlarm();
+  deepway::safety_guardian::TestDebug1VanishSuppressedByFcw();
   deepway::safety_guardian::TestMissedFrameResetsCount();
   deepway::safety_guardian::TestHighSpeedDisabled();
-  deepway::safety_guardian::TestVehicleIgnored();
+  deepway::safety_guardian::TestVehicleAlsoAlarms();
   deepway::safety_guardian::TestUnknownAllowed();
   deepway::safety_guardian::TestFrontCollisionSuppressesHmi();
   if (deepway::safety_guardian::g_failures != 0) {

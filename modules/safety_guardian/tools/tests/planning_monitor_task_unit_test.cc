@@ -77,15 +77,27 @@ void AddLaneMark(double y_m, Frame* frame) {
   world_model->lane_lines.emplace_back(line);
 }
 
-void AddRoadBoundary(double y_m, Frame* frame) {
+void AddRoadBoundary(double y_m, Frame* frame, int boundary_type = -1) {
   auto* world_model = frame->mutable_world_model();
   world_model->has_lane_lines = true;
   WorldModelLaneLine line;
   line.id = y_m > 0.0 ? "left_road_boundary" : "right_road_boundary";
   line.type = y_m > 0.0 ? "LEFT_ROAD_BOUNDARY" : "RIGHT_ROAD_BOUNDARY";
   line.source = "unit_test";
-  line.points.push_back(WorldModelLanePoint{-5.0, y_m});
-  line.points.push_back(WorldModelLanePoint{5.0, y_m});
+  WorldModelLanePoint start;
+  start.x = -5.0;
+  start.y = y_m;
+  WorldModelLanePoint end;
+  end.x = 5.0;
+  end.y = y_m;
+  if (boundary_type >= 0) {
+    start.has_boundary_type = true;
+    start.boundary_type = boundary_type;
+    end.has_boundary_type = true;
+    end.boundary_type = boundary_type;
+  }
+  line.points.push_back(start);
+  line.points.push_back(end);
   world_model->lane_lines.emplace_back(line);
 }
 
@@ -313,6 +325,47 @@ void TestRoadDepartureDefaultFreespaceIgnored() {
              "default freespace boundary should not alarm");
 }
 
+void RunRoadDepartureThreeFrames(PlanningMonitorTask* task, int boundary_type,
+                                  Frame* last_frame) {
+  GuardianOutput output;
+  auto frame0 = MakeFrame(1, 0.0);
+  AddRoadBoundary(1.2, &frame0, boundary_type);
+  ExpectTrue(task->Execute(&frame0, &output), "typed road frame 0");
+  auto frame1 = MakeFrame(2, 0.1);
+  AddRoadBoundary(1.2, &frame1, boundary_type);
+  ExpectTrue(task->Execute(&frame1, &output), "typed road frame 1");
+  *last_frame = MakeFrame(3, 0.2);
+  AddRoadBoundary(1.2, last_frame, boundary_type);
+  ExpectTrue(task->Execute(last_frame, &output), "typed road frame 2");
+}
+
+void TestRoadDepartureCrossableTypesIgnored() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame none_frame;
+  RunRoadDepartureThreeFrames(&task, 0, &none_frame);
+  ExpectTrue(!RoadDepartureActive(none_frame),
+             "NONE road boundary should not alarm");
+  ExpectTrue(none_frame.primary_driver_model().issues.empty(),
+             "NONE road boundary should not record issue");
+
+  task.Reset();
+  Frame virtual_frame;
+  RunRoadDepartureThreeFrames(&task, 4, &virtual_frame);
+  ExpectTrue(!RoadDepartureActive(virtual_frame),
+             "VIRTUAL road boundary should not alarm");
+  ExpectTrue(virtual_frame.primary_driver_model().issues.empty(),
+             "VIRTUAL road boundary should not record issue");
+}
+
+void TestRoadDepartureCurbTypeLatches() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame frame;
+  RunRoadDepartureThreeFrames(&task, 1, &frame);
+  ExpectTrue(RoadDepartureActive(frame),
+             "CURB road boundary should latch");
+  ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -325,6 +378,8 @@ int main() {
   deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();
   deepway::safety_guardian::TestRoadDepartureFreespaceLatches();
   deepway::safety_guardian::TestRoadDepartureDefaultFreespaceIgnored();
+  deepway::safety_guardian::TestRoadDepartureCrossableTypesIgnored();
+  deepway::safety_guardian::TestRoadDepartureCurbTypeLatches();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

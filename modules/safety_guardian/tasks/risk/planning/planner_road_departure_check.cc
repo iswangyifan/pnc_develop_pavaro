@@ -18,10 +18,28 @@ namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
 
+enum class LateralDir { kNone = 0, kLeft = 1, kRight = 2 };
+
 struct VehiclePoint {
   double x = 0.0;
   double y = 0.0;
+  bool from_trailer = false;
 };
+
+LateralDir DetermineLateralDir(const Frame& frame) {
+  const auto& ego = frame.ego_model().State();
+  if (!ego.valid || !std::isfinite(ego.lateral_speed_mps)) {
+    return LateralDir::kNone;
+  }
+  constexpr double kLatSpeedThresholdMps = 0.1;
+  if (ego.lateral_speed_mps > kLatSpeedThresholdMps) {
+    return LateralDir::kLeft;
+  }
+  if (ego.lateral_speed_mps < -kLatSpeedThresholdMps) {
+    return LateralDir::kRight;
+  }
+  return LateralDir::kNone;
+}
 
 bool Contains(const std::string& value, const std::string& pattern) {
   return value.find(pattern) != std::string::npos;
@@ -51,7 +69,7 @@ geom::Point2D WorldToVehicle(const geom::Point2D& world, const EgoState& ego) {
 }
 
 void AppendPolygonVertices(const geom::Polygon2D& polygon, const EgoState& ego,
-                           bool convert_from_world,
+                           bool convert_from_world, bool from_trailer,
                            std::vector<VehiclePoint>* vertices) {
   if (vertices == nullptr) {
     return;
@@ -65,7 +83,7 @@ void AppendPolygonVertices(const geom::Polygon2D& polygon, const EgoState& ego,
     if (!std::isfinite(vehicle.x) || !std::isfinite(vehicle.y)) {
       continue;
     }
-    vertices->push_back(VehiclePoint{vehicle.x, vehicle.y});
+    vertices->push_back(VehiclePoint{vehicle.x, vehicle.y, from_trailer});
   }
 }
 
@@ -77,8 +95,11 @@ std::vector<VehiclePoint> CollectEgoEdges(const Frame& frame,
   if (has_ego && world_model.HasEgoRegionMap()) {
     const auto& ego = frame.ego_model().State();
     const auto& regions = world_model.QueryEgoRegionMap();
-    AppendPolygonVertices(regions.tractor_polygon, ego, true, &vertices);
-    AppendPolygonVertices(regions.trailer_polygon, ego, true, &vertices);
+    AppendPolygonVertices(regions.tractor_polygon, ego, true, false, &vertices);
+    // Trailer: only allow boundary crossing on the side matching lateral
+    // movement.  Trailer articulation from TrailerDetection is often wrong
+    // during lane change, which falsely trips the opposite-side road edge.
+    AppendPolygonVertices(regions.trailer_polygon, ego, true, true, &vertices);
   }
   if (vertices.empty()) {
     const double half_width = std::max(0.0, config.road_departure_ego_half_width_m);
@@ -97,11 +118,29 @@ bool InterpolateYAtX(const WorldModelLaneLine& line, double target_x,
   double best_abs_x = std::numeric_limits<double>::infinity();
   double best_y = 0.0;
   bool found = false;
+  const auto consider_point = [&](const WorldModelLanePoint& point) {
+    if (!IsHardRoadBoundaryPoint(point)) {
+      return;
+    }
+    const double abs_x = std::fabs(point.x - target_x);
+    if (abs_x < best_abs_x) {
+      best_abs_x = abs_x;
+      best_y = point.y;
+      found = true;
+    }
+  };
   for (std::size_t i = 1; i < line.points.size(); ++i) {
     const auto& previous = line.points[i - 1];
     const auto& current = line.points[i];
     if (!std::isfinite(previous.x) || !std::isfinite(previous.y) ||
         !std::isfinite(current.x) || !std::isfinite(current.y)) {
+      continue;
+    }
+
+    consider_point(previous);
+    consider_point(current);
+
+    if (!IsHardRoadBoundarySegment(previous, current)) {
       continue;
     }
 
@@ -112,19 +151,6 @@ bool InterpolateYAtX(const WorldModelLaneLine& line, double target_x,
       const double ratio = (target_x - previous.x) / (current.x - previous.x);
       *y_at_x = previous.y + ratio * (current.y - previous.y);
       return true;
-    }
-
-    const double previous_abs_x = std::fabs(previous.x - target_x);
-    if (previous_abs_x < best_abs_x) {
-      best_abs_x = previous_abs_x;
-      best_y = previous.y;
-      found = true;
-    }
-    const double current_abs_x = std::fabs(current.x - target_x);
-    if (current_abs_x < best_abs_x) {
-      best_abs_x = current_abs_x;
-      best_y = current.y;
-      found = true;
     }
   }
 
@@ -218,28 +244,42 @@ bool PlannerRoadDepartureCheck::EvaluateLaneBoundary(
     return false;
   }
   const double margin = config.road_departure_margin_m;
+  const LateralDir lateral_dir = DetermineLateralDir(frame);
   for (const auto& vertex : CollectEgoEdges(frame, config)) {
-    double left_y = 0.0;
-    if (FindLaneBoundaryY(world_model, vertex.x, config, 1, &left_y) &&
-        vertex.y >= left_y - margin) {
-      if (side != nullptr) {
-        *side = "left";
+    // Trailer vertices: only allow boundary crossing on the side matching
+    // lateral movement direction. During lane changes, incorrect trailer
+    // articulation can falsely place vertices on the opposite side, causing
+    // false road-departure triggers.
+    const bool allow_left =
+        !vertex.from_trailer || lateral_dir == LateralDir::kLeft;
+    const bool allow_right =
+        !vertex.from_trailer || lateral_dir == LateralDir::kRight;
+
+    if (allow_left) {
+      double left_y = 0.0;
+      if (FindLaneBoundaryY(world_model, vertex.x, config, 1, &left_y) &&
+          vertex.y >= left_y - margin) {
+        if (side != nullptr) {
+          *side = "left";
+        }
+        if (exceed_m != nullptr) {
+          *exceed_m = vertex.y - left_y;
+        }
+        return true;
       }
-      if (exceed_m != nullptr) {
-        *exceed_m = vertex.y - left_y;
-      }
-      return true;
     }
-    double right_y = 0.0;
-    if (FindLaneBoundaryY(world_model, vertex.x, config, -1, &right_y) &&
-        vertex.y <= right_y + margin) {
-      if (side != nullptr) {
-        *side = "right";
+    if (allow_right) {
+      double right_y = 0.0;
+      if (FindLaneBoundaryY(world_model, vertex.x, config, -1, &right_y) &&
+          vertex.y <= right_y + margin) {
+        if (side != nullptr) {
+          *side = "right";
+        }
+        if (exceed_m != nullptr) {
+          *exceed_m = right_y - vertex.y;
+        }
+        return true;
       }
-      if (exceed_m != nullptr) {
-        *exceed_m = right_y - vertex.y;
-      }
-      return true;
     }
   }
   return false;
@@ -258,12 +298,30 @@ bool PlannerRoadDepartureCheck::EvaluateFreespace(
     return false;
   }
   const double margin = config.road_departure_margin_m;
-  double left_edge = -std::numeric_limits<double>::infinity();
-  double right_edge = std::numeric_limits<double>::infinity();
+  const LateralDir lateral_dir = DetermineLateralDir(frame);
+  double tractor_left_edge = -std::numeric_limits<double>::infinity();
+  double tractor_right_edge = std::numeric_limits<double>::infinity();
+  double trailer_left_edge = -std::numeric_limits<double>::infinity();
+  double trailer_right_edge = std::numeric_limits<double>::infinity();
   for (const auto& vertex : CollectEgoEdges(frame, config)) {
-    left_edge = std::max(left_edge, vertex.y);
-    right_edge = std::min(right_edge, vertex.y);
+    if (vertex.from_trailer) {
+      trailer_left_edge = std::max(trailer_left_edge, vertex.y);
+      trailer_right_edge = std::min(trailer_right_edge, vertex.y);
+    } else {
+      tractor_left_edge = std::max(tractor_left_edge, vertex.y);
+      tractor_right_edge = std::min(tractor_right_edge, vertex.y);
+    }
   }
+  // Trailer edges only contribute on the side matching lateral movement.
+  // When direction is unclear (kNone), trailer does not contribute at all.
+  const double left_edge =
+      (lateral_dir == LateralDir::kLeft)
+          ? std::max(tractor_left_edge, trailer_left_edge)
+          : tractor_left_edge;
+  const double right_edge =
+      (lateral_dir == LateralDir::kRight)
+          ? std::min(tractor_right_edge, trailer_right_edge)
+          : tractor_right_edge;
   if (left_edge >= sample->road_left_l - margin) {
     if (side != nullptr) {
       *side = "left";

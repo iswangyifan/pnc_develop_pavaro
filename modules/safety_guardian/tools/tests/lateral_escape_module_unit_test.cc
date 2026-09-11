@@ -671,7 +671,7 @@ void AddLaneMark(WorldModel* world_model, const std::string& id,
   line.id = id;
   line.type = type;
   line.points.push_back(WorldModelLanePoint{-1.0, y_m});
-  line.points.push_back(WorldModelLanePoint{20.0, y_m});
+  line.points.push_back(WorldModelLanePoint{40.0, y_m});
   world_model->lane_lines.push_back(line);
 }
 
@@ -742,18 +742,20 @@ TrajectorySearchSpace ExecuteSearchSpace(SearchSpaceTask* task, Frame* frame) {
   return frame->safety_codriver_model().action_workspace.search_space();
 }
 
-void AddCollisionImminent(Frame* frame, const std::string& target_id) {
+void AddClassifiedImminent(Frame* frame, const std::string& target_id) {
   RiskEvidence evidence;
-  evidence.source = RiskSource::COLLISION;
+  evidence.source = RiskSource::CLASSIFIED;
   evidence.severity = RiskSeverity::IMMINENT;
+  evidence.hazard_class = RiskHazardClass::FRONT_VEHICLE;
   evidence.target_id = target_id;
+  evidence.ttc_sec = 1.0;
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
 void TestSearchSpaceFollowsReleasedPermission() {
   Frame brake_frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_BRAKE);
-  AddCollisionImminent(&brake_frame, "obstacle");
+  AddClassifiedImminent(&brake_frame, "obstacle");
   const auto brake_only = RunSearchSpace(&brake_frame);
   ExpectTrue(brake_only.allow_brake && !brake_only.allow_left &&
                  !brake_only.allow_right,
@@ -766,7 +768,7 @@ void TestSearchSpaceFollowsReleasedPermission() {
 
   Frame lateral_frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&lateral_frame, "obstacle");
+  AddClassifiedImminent(&lateral_frame, "obstacle");
   const auto lateral = RunSearchSpace(&lateral_frame);
   ExpectTrue(lateral.allow_brake && lateral.allow_left && lateral.allow_right,
              "lateral permission should enable lateral search");
@@ -779,7 +781,7 @@ void TestSearchSpaceFollowsReleasedPermission() {
 
   Frame alert_frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::ALERT_ONLY);
-  AddCollisionImminent(&alert_frame, "obstacle");
+  AddClassifiedImminent(&alert_frame, "obstacle");
   const auto alert = RunSearchSpace(&alert_frame);
   ExpectTrue(alert.valid && alert.warning_only && !alert.search_required,
              "alert-only permission should mark warning without searching");
@@ -825,7 +827,7 @@ void TestSearchSpaceUsesClassifiedImminentAsPrimary() {
 void TestSearchSpaceRearApproachClosesAllAxes() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   RiskEvidence rear;
   rear.source = RiskSource::CLASSIFIED;
   rear.severity = RiskSeverity::WARNING;
@@ -837,7 +839,7 @@ void TestSearchSpaceRearApproachClosesAllAxes() {
   frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(rear);
 
   const auto space = RunSearchSpace(&frame);
-  ExpectTrue(space.source == RiskSource::COLLISION,
+  ExpectTrue(space.source == RiskSource::CLASSIFIED,
              "rear approach must not become primary");
   ExpectTrue(!space.allow_brake && !space.allow_left && !space.allow_right,
              "rear approach forbids brake and both lateral escapes");
@@ -851,7 +853,7 @@ void TestSearchSpaceRearApproachClosesAllAxes() {
 void TestSearchSpaceMergesClassifiedConstraints() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   RiskEvidence squeeze;
   squeeze.source = RiskSource::CLASSIFIED;
   squeeze.severity = RiskSeverity::WARNING;
@@ -863,9 +865,10 @@ void TestSearchSpaceMergesClassifiedConstraints() {
 
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.valid && space.search_required,
-             "collision still opens search after classified suppressions");
-  ExpectTrue(space.source == RiskSource::COLLISION,
-             "classified must not replace collision as primary");
+             "front classified still opens search after side suppressions");
+  ExpectTrue(space.source == RiskSource::CLASSIFIED &&
+                 space.target_id == "front",
+             "side warning must not replace front imminent as primary");
   ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
              "left squeeze forbids left escape and keeps brake and right");
   ExpectTrue(space.left_deny_code == "ledger_forbid" &&
@@ -897,7 +900,7 @@ void TestSearchSpaceSideSqueezePrefersDodgeKeepsBrake() {
 void TestSearchSpaceClosesWhenAllAxesSuppressed() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   RiskEvidence rear;
   rear.source = RiskSource::CLASSIFIED;
   rear.severity = RiskSeverity::WARNING;
@@ -916,7 +919,7 @@ void TestSearchSpaceClosesWhenAllAxesSuppressed() {
 void TestSearchSpaceSolidLaneDeniesThatSide() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
@@ -929,7 +932,7 @@ void TestSearchSpaceSolidLaneDeniesThatSide() {
 void TestSearchSpaceAllowsSolidWhenConfigured() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_SOLID";
   SafetyGuardianConfig config;
   config.lateral_escape.require_dashed_marking = false;
@@ -943,7 +946,7 @@ void TestSearchSpaceAllowsSolidWhenConfigured() {
 void TestSearchSpaceAllowsLaneStartingAheadOfEgo() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].points.front().x = 1.0;
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
@@ -955,7 +958,7 @@ void TestSearchSpaceAllowsLaneStartingAheadOfEgo() {
 void TestSearchSpaceStrictCoverageStartDeniesAheadLine() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].points.front().x = 1.0;
   SafetyGuardianConfig config;
   config.lateral_escape.coverage_start_max_m = 0.0;
@@ -969,7 +972,7 @@ void TestSearchSpaceStrictCoverageStartDeniesAheadLine() {
 void TestSearchSpaceShortLaneDeniesCoverage() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].points.back().x = 5.0;
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.allow_brake && !space.allow_left && space.allow_right,
@@ -982,7 +985,7 @@ void TestSearchSpaceShortLaneDeniesCoverage() {
 void TestSearchSpaceMissingNeighborDeniesThatSide() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   auto* world_model = frame.mutable_world_model();
   world_model->lane_lines.erase(world_model->lane_lines.begin() + 1);
   world_model->freespace.samples.front().road_left_l = 1.5;
@@ -997,7 +1000,7 @@ void TestSearchSpaceMissingNeighborDeniesThatSide() {
 void TestSearchSpaceDoubleDashedAllowsThatSide() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].type = "LANE_MARK_DOUBLE_DASHED";
   const auto space = RunSearchSpace(&frame);
   ExpectTrue(space.allow_brake && space.allow_left && space.allow_right,
@@ -1009,7 +1012,7 @@ void TestSearchSpaceDoubleDashedAllowsThatSide() {
 void TestSearchSpaceMixedMarkingAllowsDashedFace() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].type =
       "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
   const auto space = RunSearchSpace(&frame);
@@ -1022,7 +1025,7 @@ void TestSearchSpaceMixedMarkingAllowsDashedFace() {
 void TestSearchSpaceMixedMarkingDeniesSolidFace() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   frame.mutable_world_model()->lane_lines[0].type =
       "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
   const auto space = RunSearchSpace(&frame);
@@ -1036,7 +1039,7 @@ void TestSearchSpaceMixedMarkingDeniesSolidFace() {
 void TestSearchSpaceFarFreespaceNeighborDoesNotCount() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   auto* world_model = frame.mutable_world_model();
   world_model->lane_lines.erase(world_model->lane_lines.begin() + 1);
   world_model->freespace.samples.front().road_left_l = 1.5;
@@ -1057,7 +1060,7 @@ void TestSearchSpaceFarFreespaceNeighborDoesNotCount() {
 void TestSearchSpaceFreespaceDeniesBlockedSide() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   auto* sample = &frame.mutable_world_model()->freespace.samples.front();
   sample->free_intervals.clear();
   sample->free_intervals.push_back(FreeSpaceLateralInterval{-4.0, 0.2});
@@ -1072,7 +1075,7 @@ void TestSearchSpaceFreespaceDeniesBlockedSide() {
 void TestSearchSpaceMarksMissingFreespaceUnavailable() {
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   auto* world_model = frame.mutable_world_model();
   world_model->freespace.valid = false;
   world_model->freespace.samples.clear();
@@ -1090,7 +1093,7 @@ void TestSearchSpaceHoldsOpenThroughLaneFlicker() {
   SearchSpaceTask task(MakeInjector(config));
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   const auto opened = ExecuteSearchSpace(&task, &frame);
   ExpectTrue(opened.allow_left && opened.allow_right,
              "first ok frame should open laterals immediately");
@@ -1114,7 +1117,7 @@ void TestSearchSpaceClosesAfterConsecutiveSceneDenies() {
   SearchSpaceTask task(MakeInjector(config));
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
              "open left before consecutive denies");
 
@@ -1134,7 +1137,7 @@ void TestSearchSpaceLedgerClosesHeldSideImmediately() {
   SearchSpaceTask task(MakeInjector(config));
   Frame frame =
       MakeSearchSpaceFrame(ControlPermissionLevel::LONGITUDINAL_LATERAL);
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   ExpectTrue(ExecuteSearchSpace(&task, &frame).allow_left,
              "open left before ledger forbid");
 
@@ -1175,7 +1178,7 @@ void TestSearchSpaceNeighborObjDeniesLeft() {
   ego->has_chassis = true;
   ego->chassis.valid = true;
   ego->chassis.speed_mps = 10.0;
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   auto* world_model = frame.mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(
       MakeNeighborVehicle(11, 8.0, 3.5));
@@ -1194,7 +1197,7 @@ void TestSearchSpaceNeighborOccDeniesRight() {
   ego->has_chassis = true;
   ego->chassis.valid = true;
   ego->chassis.speed_mps = 10.0;
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   WorldModelOccPolygon polygon;
   polygon.id = 1;
   polygon.has_id = true;
@@ -1221,7 +1224,7 @@ void TestSearchSpaceNeighborExcludesPrimaryTarget() {
   ego->has_chassis = true;
   ego->chassis.valid = true;
   ego->chassis.speed_mps = 10.0;
-  AddCollisionImminent(&frame, "13");
+  AddClassifiedImminent(&frame, "13");
   auto* world_model = frame.mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(
       MakeNeighborVehicle(13, 8.0, 3.5));
@@ -1240,7 +1243,7 @@ void TestSearchSpaceNeighborDisabledKeepsAxesOpen() {
   ego->has_chassis = true;
   ego->chassis.valid = true;
   ego->chassis.speed_mps = 10.0;
-  AddCollisionImminent(&frame, "front");
+  AddClassifiedImminent(&frame, "front");
   auto* world_model = frame.mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(
       MakeNeighborVehicle(14, 8.0, 3.5));
@@ -1415,6 +1418,7 @@ void TestSearchEmergencyBrakeWhenLateralClosed() {
   auto* space = frame.mutable_safety_codriver_model()
                     ->action_workspace.mutable_search_space();
   FillOpenSearchSpace(space, "collision/front");
+  space->severity = RiskSeverity::CRITICAL;
   space->allow_left = false;
   space->allow_right = false;
   RiskEvidence evidence;

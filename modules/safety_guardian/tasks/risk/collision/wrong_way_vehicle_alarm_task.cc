@@ -19,6 +19,7 @@ namespace {
 constexpr double kNearbyAbsLM = 6.0;
 constexpr double kNearbySMinM = -2.0;
 constexpr double kNearbySMaxM = 40.0;
+constexpr double kCollisionUnsetSentinel = 1.0e8;
 
 const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
   switch (type) {
@@ -52,6 +53,28 @@ bool NearbyFront(const WorldModelObstacle& obstacle) {
   const double l = obstacle.sl_coordinate.SL_l;
   return std::isfinite(s) && std::isfinite(l) && s > kNearbySMinM &&
          s < kNearbySMaxM && std::fabs(l) < kNearbyAbsLM;
+}
+
+bool CollisionValueSet(double value) {
+  return std::isfinite(value) && value < kCollisionUnsetSentinel;
+}
+
+bool PassesCollisionTtc(const WorldModelObstacle& obstacle, double ttc_sec) {
+  const auto& collision = obstacle.collision_info;
+  if (!collision.has_collision || !CollisionValueSet(collision.ttc_sec)) {
+    return false;
+  }
+  return collision.ttc_sec >= 0.0 && collision.ttc_sec < ttc_sec;
+}
+
+bool PassesPredictedIntercept(const WorldModelObstacle& obstacle,
+                              double ttc_sec, double ego_half_width_m) {
+  if (PassesCollisionTtc(obstacle, ttc_sec)) {
+    return true;
+  }
+  return classified_alarm::PassesObstacleSoftTtc(obstacle, ttc_sec) &&
+         classified_alarm::PassesCrossingLateralArrival(obstacle,
+                                                        ego_half_width_m);
 }
 
 const char* MissReason(bool enabled, std::size_t processed_n,
@@ -123,7 +146,8 @@ void WrongWayVehicleAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool WrongWayVehicleAlarmTask::EvaluateWrongWay(
     const WorldModelObstacle& obstacle, const EgoState& ego,
-    const WrongWayVehicleAlarmConfig& config) const {
+    const WrongWayVehicleAlarmConfig& config,
+    double ego_half_width_m) const {
   if (!classified_alarm::IsVehicle(obstacle) ||
       !InFrontCorridorOrFrontCollision(obstacle)) {
     return false;
@@ -131,8 +155,13 @@ bool WrongWayVehicleAlarmTask::EvaluateWrongWay(
   if (classified_alarm::ObstacleSpeedMps(obstacle) < config.min_speed_mps) {
     return false;
   }
-  return classified_alarm::IsOppositeDirection(obstacle, ego,
-                                               config.min_heading_diff_deg);
+  if (!classified_alarm::IsOppositeDirection(obstacle, ego,
+                                             config.min_heading_diff_deg)) {
+    return false;
+  }
+  // Speed already ≥ min_speed_mps, so is_static is ignored: a moving
+  // oncoming vehicle must still intercept within ttc_sec.
+  return PassesPredictedIntercept(obstacle, config.ttc_sec, ego_half_width_m);
 }
 
 bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -142,8 +171,17 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   WrongWayVehicleAlarmConfig config;
+  double ego_half_width_m = 1.3;
+  double ego_front_offset_m = 6.521;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
-    config = injector_->internal()->config().classified_risk.wrong_way_vehicle;
+    const auto& root = injector_->internal()->config();
+    config = root.classified_risk.wrong_way_vehicle;
+    ego_half_width_m = root.ego_region_map.ego_half_width_m;
+    ego_front_offset_m = root.ego_region_map.ego_front_offset_m;
+    if (ego_front_offset_m <= 0.0) {
+      ego_front_offset_m =
+          root.prediction_obstacle_collision.ego_front_offset_m;
+    }
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -190,25 +228,39 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
     const bool opposite = classified_alarm::IsOppositeDirection(
         obstacle, ego, config.min_heading_diff_deg);
-    const bool hit = EvaluateWrongWay(obstacle, ego, config);
+    const bool collision_ttc_ok =
+        PassesCollisionTtc(obstacle, config.ttc_sec);
+    const bool soft_ttc_ok =
+        classified_alarm::PassesObstacleSoftTtc(obstacle, config.ttc_sec);
+    const bool lat_arrival_ok =
+        classified_alarm::PassesCrossingLateralArrival(obstacle,
+                                                       ego_half_width_m);
+    const bool hit =
+        EvaluateWrongWay(obstacle, ego, config, ego_half_width_m);
 
     const char* gate = "none";
     if (hit) {
-      gate = "wrong_way";
+      gate = collision_ttc_ok ? "wrong_way_coll" : "wrong_way_soft";
     } else if (!in_front) {
       gate = "not_front";
     } else if (!speed_ok) {
       gate = "slow";
     } else if (!opposite) {
       gate = "not_opp";
+    } else if (!collision_ttc_ok && !soft_ttc_ok) {
+      gate = "soft_ttc";
+    } else if (!collision_ttc_ok && !lat_arrival_ok) {
+      gate = "lat_miss";
     } else {
       gate = "fail_gates";
     }
 
     ADEBUG << "wrong-way cand id=" << obstacle.id
           << " type=" << ObstacleTypeName(obstacle.type)
+          << " static=" << classified_alarm::Yn(obstacle.is_static)
           << " s=" << obstacle.sl_coordinate.SL_s
           << " l=" << obstacle.sl_coordinate.SL_l
+          << " l_dot=" << obstacle.sl_coordinate.SL_l_dot
           << " v=" << speed << "/" << config.min_speed_mps
           << " hd=" << hd_deg << "/" << config.min_heading_diff_deg
           << " fd=" << classified_alarm::Yn(obstacle.region.front_driving_area)
@@ -218,6 +270,10 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " contact="
           << classified_alarm::ContactRegionName(
                  obstacle.collision_info.contact_region)
+          << " ttc=" << obstacle.ttc_sec << "/" << config.ttc_sec
+          << " coll_ttc=" << classified_alarm::Yn(collision_ttc_ok)
+          << " soft_ok=" << classified_alarm::Yn(soft_ttc_ok)
+          << " lat_ok=" << classified_alarm::Yn(lat_arrival_ok)
           << " opp=" << classified_alarm::Yn(opposite)
           << " gate=" << gate << " hit=" << classified_alarm::Yn(hit);
     if (hit && !raw_hit) {
@@ -233,9 +289,12 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active && hit_obstacle != nullptr) {
     SetOneDirectionFromRegion(alarms, *hit_obstacle);
-    classified_alarm::AppendClassifiedEvidence(
+    const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
+        *hit_obstacle, ego, ego_front_offset_m,
+        classified_alarm::MakeTtcAndDecelProximityParams(config));
+    classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::WRONG_WAY, "wrong_way",
+        RiskHazardClass::WRONG_WAY, severity, "wrong_way",
         classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
         true, hit_obstacle);
   }

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <string>
 
@@ -24,28 +23,12 @@ using classified_alarm::MetricStr;
 using classified_alarm::SeverityName;
 using classified_alarm::SideLabel;
 
-bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
-  if (!obstacle.collision_info.has_collision) {
-    return false;
-  }
-  const CollisionContactRegion region =
-      obstacle.collision_info.contact_region;
-  return region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::FRONT_LEFT;
-}
-
-bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
-  if (!obstacle.collision_info.has_collision) {
-    return false;
-  }
-  const CollisionContactRegion region =
-      obstacle.collision_info.contact_region;
-  return region == CollisionContactRegion::RIGHT ||
-         region == CollisionContactRegion::FRONT_RIGHT;
-}
-
 double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
+}
+
+double LateralDepartingFromEgo(bool left_side, double vel_y_rel) {
+  return -LateralClosingTowardEgo(left_side, vel_y_rel);
 }
 
 double SideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
@@ -66,32 +49,31 @@ double SideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
 RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                               bool right, const SideSqueezeAlarmConfig& config,
                               double ego_half_width_m, double* gap_m_out,
-                              double* v_close_out, double* ttc_lat_out,
-                              double* ttc_coll_out) {
-  const bool side_coll =
-      HasLeftBodyCollision(obstacle) || HasRightBodyCollision(obstacle);
-  double ttc_coll = std::numeric_limits<double>::infinity();
-  if (side_coll &&
-      classified_alarm::HasMeaningfulTtc(obstacle.collision_info.ttc_sec)) {
-    ttc_coll = obstacle.collision_info.ttc_sec;
-  }
-
+                              double* v_close_out, double* ttc_lat_out) {
   double gap_m = SideGapM(obstacle, ego_half_width_m);
   if (!std::isfinite(gap_m)) {
     gap_m = std::numeric_limits<double>::infinity();
   }
 
   double v_close = 0.0;
+  double v_depart = 0.0;
   if (left) {
     v_close = std::max(
         v_close, LateralClosingTowardEgo(true, obstacle.vel_y_rel));
+    v_depart = std::max(
+        v_depart, LateralDepartingFromEgo(true, obstacle.vel_y_rel));
   }
   if (right) {
     v_close = std::max(
         v_close, LateralClosingTowardEgo(false, obstacle.vel_y_rel));
+    v_depart = std::max(
+        v_depart, LateralDepartingFromEgo(false, obstacle.vel_y_rel));
   }
   if (!std::isfinite(v_close)) {
     v_close = 0.0;
+  }
+  if (!std::isfinite(v_depart) || v_depart < 0.0) {
+    v_depart = 0.0;
   }
 
   double ttc_lat = std::numeric_limits<double>::infinity();
@@ -112,22 +94,19 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
   if (ttc_lat_out != nullptr) {
     *ttc_lat_out = ttc_lat;
   }
-  if (ttc_coll_out != nullptr) {
-    *ttc_coll_out = ttc_coll;
-  }
 
-  // CRITICAL: CollisionInfo TTC, then original tight-gap + closing.
-  if (side_coll && std::isfinite(ttc_coll) &&
-      ttc_coll <= config.critical_ttc_coll_sec) {
+  if (classified_alarm::PassesLatTtc(v_close, ttc_lat,
+                                        config.min_lat_closing_mps,
+                                        config.critical_ttc_lat_sec)) {
     return RiskSeverity::CRITICAL;
   }
   if (gap_m <= config.critical_gap_m && v_close >= 0.2) {
     return RiskSeverity::CRITICAL;
   }
 
-  // IMMINENT: CollisionInfo TTC, then original mid-gap + weak closing.
-  if (side_coll && std::isfinite(ttc_coll) &&
-      ttc_coll <= config.imminent_ttc_coll_sec) {
+  if (classified_alarm::PassesLatTtc(v_close, ttc_lat,
+                                        config.min_lat_closing_mps,
+                                        config.imminent_ttc_lat_sec)) {
     return RiskSeverity::IMMINENT;
   }
   if (gap_m <= config.imminent_gap_m &&
@@ -135,11 +114,13 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     return RiskSeverity::IMMINENT;
   }
 
-  // WARNING: soft lateral TTC OR warning_gap only (side area gated in Execute).
-  const bool soft_ttc =
-      v_close >= config.min_lat_closing_mps && std::isfinite(ttc_lat) &&
-      ttc_lat <= config.warning_ttc_lat_sec;
-  const bool warning_gap = gap_m <= config.warning_gap_m;
+  const bool soft_ttc = classified_alarm::PassesLatTtc(
+      v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
+  // WARNING occupancy: still fire when stationary / slowly leaving. Suppress
+  // only when the target is departing too fast to be a squeeze.
+  const bool warning_gap =
+      gap_m <= config.warning_gap_m &&
+      v_depart <= config.warning_max_lat_departing_mps;
   if (soft_ttc || warning_gap) {
     return RiskSeverity::WARNING;
   }
@@ -147,22 +128,12 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
 }
 
 bool BetterCandidate(RiskSeverity severity, double gap_m, double ttc_lat,
-                     double ttc_coll, RiskSeverity best_severity,
-                     double best_gap, double best_ttc_lat,
-                     double best_ttc_coll) {
+                     RiskSeverity best_severity, double best_gap,
+                     double best_ttc_lat) {
   const int p = RiskSeverityPriority(severity);
   const int bp = RiskSeverityPriority(best_severity);
   if (p != bp) {
     return p > bp;
-  }
-  const double coll_a = std::isfinite(ttc_coll)
-                            ? ttc_coll
-                            : std::numeric_limits<double>::infinity();
-  const double coll_b = std::isfinite(best_ttc_coll)
-                            ? best_ttc_coll
-                            : std::numeric_limits<double>::infinity();
-  if (coll_a != coll_b) {
-    return coll_a < coll_b;
   }
   const double ttc_a =
       std::isfinite(ttc_lat) ? ttc_lat : std::numeric_limits<double>::infinity();
@@ -210,20 +181,14 @@ void SideSqueezeAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool SideSqueezeAlarmTask::EvaluateLeft(
     const WorldModelObstacle& obstacle) const {
-  if (!classified_alarm::IsVehicle(obstacle)) {
-    return false;
-  }
-  return classified_alarm::InSideArea(obstacle, true) &&
-         HasLeftBodyCollision(obstacle);
+  return classified_alarm::IsVehicle(obstacle) &&
+         classified_alarm::InSideArea(obstacle, true);
 }
 
 bool SideSqueezeAlarmTask::EvaluateRight(
     const WorldModelObstacle& obstacle) const {
-  if (!classified_alarm::IsVehicle(obstacle)) {
-    return false;
-  }
-  return classified_alarm::InSideArea(obstacle, false) &&
-         HasRightBodyCollision(obstacle);
+  return classified_alarm::IsVehicle(obstacle) &&
+         classified_alarm::InSideArea(obstacle, false);
 }
 
 bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -262,9 +227,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   double best_gap = std::numeric_limits<double>::infinity();
   double best_ttc_lat = std::numeric_limits<double>::infinity();
   double best_v_close = 0.0;
-  double best_ttc_coll = std::numeric_limits<double>::infinity();
   const char* best_gate = "-";
-  const char* best_contact = "-";
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVehicle(obstacle)) {
       continue;
@@ -276,13 +239,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       continue;
     }
 
-    const bool left_coll = HasLeftBodyCollision(obstacle);
-    const bool right_coll = HasRightBodyCollision(obstacle);
-
     double gap_m = 0.0;
     double v_close = 0.0;
     double ttc_lat = 0.0;
-    double ttc_coll = 0.0;
     // Side occupancy: prefer region map; SL as fallback for soft/gap metrics.
     const double sl_l = obstacle.sl_coordinate.SL_l;
     const bool on_left =
@@ -296,18 +255,12 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         ((!std::isfinite(sl_l) || std::fabs(sl_l) < kEps) &&
          std::isfinite(obstacle.y) && obstacle.y < -kEps);
 
-    const bool probe_left = left_area || left_coll;
-    const bool probe_right = right_area || right_coll;
-    if (!probe_left && !probe_right) {
-      continue;
-    }
     RiskSeverity severity = GradeSideSqueeze(
-        obstacle, probe_left, probe_right, config, ego_half_width_m, &gap_m,
-        &v_close, &ttc_lat, &ttc_coll);
+        obstacle, left_area, right_area, config, ego_half_width_m, &gap_m,
+        &v_close, &ttc_lat);
 
-    const bool soft_ttc =
-        v_close >= config.min_lat_closing_mps && std::isfinite(ttc_lat) &&
-        ttc_lat <= config.warning_ttc_lat_sec;
+    const bool soft_ttc = classified_alarm::PassesLatTtc(
+        v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
     const bool left_soft =
         soft_ttc && left_area &&
         LateralClosingTowardEgo(true, obstacle.vel_y_rel) >=
@@ -319,28 +272,32 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool gap_hit =
         severity != RiskSeverity::NONE && std::isfinite(gap_m) &&
         gap_m <= config.warning_gap_m;
-    const bool left_gap = gap_hit && left_area && on_left;
-    const bool right_gap = gap_hit && right_area && on_right;
-    // Coll hit only counts when grading reached IMMINENT/CRITICAL.
-    const bool coll_action =
-        RiskSeverityPriority(severity) >=
-        RiskSeverityPriority(RiskSeverity::IMMINENT);
-    const bool left_hit =
-        left_area &&
-        ((left_coll && coll_action) || left_soft || left_gap);
-    const bool right_hit =
-        right_area &&
-        ((right_coll && coll_action) || right_soft || right_gap);
+    const bool left_gap =
+        gap_hit && left_area && on_left &&
+        LateralDepartingFromEgo(true, obstacle.vel_y_rel) <=
+            config.warning_max_lat_departing_mps;
+    const bool right_gap =
+        gap_hit && right_area && on_right &&
+        LateralDepartingFromEgo(false, obstacle.vel_y_rel) <=
+            config.warning_max_lat_departing_mps;
+    const bool left_hit = left_area && (left_soft || left_gap);
+    const bool right_hit = right_area && (right_soft || right_gap);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       continue;
     }
 
     const char* gate = "none";
-    if ((left_coll || right_coll) && coll_action) {
-      gate = "coll";
+    if (classified_alarm::PassesLatTtc(v_close, ttc_lat,
+                                       config.min_lat_closing_mps,
+                                       config.critical_ttc_lat_sec)) {
+      gate = "ttc_lat_crit";
     } else if (gap_m <= config.critical_gap_m && v_close >= 0.2) {
       gate = "critical_gap";
+    } else if (classified_alarm::PassesLatTtc(
+                   v_close, ttc_lat, config.min_lat_closing_mps,
+                   config.imminent_ttc_lat_sec)) {
+      gate = "ttc_lat_imm";
     } else if (gap_m <= config.imminent_gap_m &&
                v_close >= config.weak_closing_mps) {
       gate = "imminent_gap";
@@ -350,9 +307,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       gate = "warning_gap";
     }
 
-    const char* contact = classified_alarm::ContactRegionName(
-        obstacle.collision_info.contact_region);
-
     ADEBUG << "side squeeze cand id=" << obstacle.id
            << " s=" << MetricStr(obstacle.sl_coordinate.SL_s)
            << " l=" << MetricStr(obstacle.sl_coordinate.SL_l)
@@ -360,8 +314,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " gate=" << gate << " sev=" << SeverityName(severity)
            << " gap=" << MetricStr(gap_m)
            << " v_close=" << MetricStr(v_close)
-           << " ttc_lat=" << MetricStr(ttc_lat)
-           << " ttc_coll=" << MetricStr(ttc_coll);
+           << " ttc_lat=" << MetricStr(ttc_lat);
 
     raw_hit = true;
     if (left_hit) {
@@ -370,16 +323,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (right_hit) {
       hit_right = true;
     }
-    if (BetterCandidate(severity, gap_m, ttc_lat, ttc_coll, best_severity,
-                        best_gap, best_ttc_lat, best_ttc_coll)) {
+    if (BetterCandidate(severity, gap_m, ttc_lat, best_severity, best_gap,
+                        best_ttc_lat)) {
       best_severity = severity;
       best_gap = gap_m;
       best_ttc_lat = ttc_lat;
       best_v_close = v_close;
-      best_ttc_coll = ttc_coll;
       best_gate = gate;
-      best_contact =
-          (gate != nullptr && std::strcmp(gate, "coll") == 0) ? contact : "-";
       hit_id = obstacle.id;
     }
   }
@@ -411,8 +361,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::FindProcessedObstacle(processed, hit_id));
   }
 
-  // Compact frame summary. WARNING: ttc_lat | warning_gap (need side area).
-  // Action: coll | critical_gap | imminent_gap (also need side area).
+  // Compact frame summary. TTC_lat 3/1.5/0.8 or gap 0.70/0.30/0.10.
   std::string info;
   info.reserve(160);
   info += "side squeeze: active=";
@@ -425,20 +374,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   info += std::to_string(hit_id);
   info += " gate=";
   info += best_gate;
-  if (best_gate != nullptr && std::strcmp(best_gate, "coll") == 0) {
-    info += " contact=";
-    info += best_contact;
-    info += " ttc_coll=";
-    info += MetricStr(best_ttc_coll);
-  } else {
-    info += " gap=";
-    info += MetricStr(best_gap);
-    info += " v_close=";
-    info += MetricStr(best_v_close);
-    if (std::isfinite(best_ttc_lat)) {
-      info += " ttc_lat=";
-      info += MetricStr(best_ttc_lat);
-    }
+  info += " gap=";
+  info += MetricStr(best_gap);
+  info += " v_close=";
+  info += MetricStr(best_v_close);
+  if (std::isfinite(best_ttc_lat)) {
+    info += " ttc_lat=";
+    info += MetricStr(best_ttc_lat);
   }
   info += " consec=";
   info += std::to_string(consecutive_hit_frames_);

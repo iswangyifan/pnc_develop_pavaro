@@ -186,6 +186,24 @@ inline double FrontHardBrakeGapM(const WorldModelObstacle& obstacle,
   return obstacle.sl_coordinate.SL_s - std::max(0.0, ego_front_offset_m);
 }
 
+// FCW / platoon hard-brake proximity: SL_s or collision path_s within the
+// configured near-distance (same role as PassesHardBrakeProximity in FCW).
+inline bool PassesHardBrakeProximity(const WorldModelObstacle& obstacle,
+                                     double hard_brake_distance_m) {
+  constexpr double kUnsetSentinel = 1.0e8;
+  const double s = obstacle.sl_coordinate.SL_s;
+  bool distance_ok =
+      std::isfinite(s) && s > 0.0 && s <= hard_brake_distance_m;
+  const auto& collision = obstacle.collision_info;
+  if (collision.has_collision && std::isfinite(collision.path_s) &&
+      collision.path_s < kUnsetSentinel) {
+    distance_ok =
+        distance_ok || (collision.path_s >= 0.0 &&
+                        collision.path_s <= hard_brake_distance_m);
+  }
+  return distance_ok;
+}
+
 inline double EffectiveFrontTtcSec(const WorldModelObstacle& obstacle) {
   constexpr double kUnsetSentinel = 1.0e8;
   const auto& collision = obstacle.collision_info;
@@ -256,6 +274,76 @@ inline bool ComputeRequiredEgoDecel(const WorldModelObstacle& obstacle,
 
   out->valid = true;
   return true;
+}
+
+struct TtcAndDecelProximityParams {
+  double imminent_ttc_sec = 1.5;
+  double critical_ttc_sec = 0.8;
+  double hard_brake_decel_mps2 = 3.0;
+  double critical_decel_mps2 = 5.0;
+  double hard_brake_distance_m = 40.0;
+};
+
+template <typename ConfigT>
+inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
+    const ConfigT& config) {
+  TtcAndDecelProximityParams params;
+  params.imminent_ttc_sec = config.imminent_ttc_sec;
+  params.critical_ttc_sec = config.critical_ttc_sec;
+  params.hard_brake_decel_mps2 = config.hard_brake_decel_mps2;
+  params.critical_decel_mps2 = config.critical_decel_mps2;
+  params.hard_brake_distance_m = config.hard_brake_distance_m;
+  return params;
+}
+
+// WARNING on a prior hit. IMMINENT / CRITICAL = TTC AND required ego decel
+// AND hard-brake proximity (no gap ladder). Callers keep their own conf:
+// FrontVehicleCollisionAlarmTask, FrontVruCollisionAlarmTask,
+// PlatoonSafetyTask, WrongWayVehicleAlarmTask.
+inline RiskSeverity GradeTtcAndDecelProximity(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
+  const double ttc = obstacle.collision_info.has_collision
+                         ? obstacle.collision_info.ttc_sec
+                         : obstacle.ttc_sec;
+  const bool ttc_crit =
+      std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
+      ttc <= params.critical_ttc_sec;
+  const bool ttc_imm =
+      std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
+      ttc <= params.imminent_ttc_sec;
+
+  RequiredEgoDecelDetail decel;
+  const bool decel_valid =
+      ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, &decel);
+  double req = 0.0;
+  if (decel_valid) {
+    req = decel.decel_dist_mps2;
+    if (decel.ttc_method_used) {
+      req = std::max(req, decel.decel_ttc_mps2);
+    }
+    if (decel.stop_method_used) {
+      req = std::max(req, decel.decel_stop_mps2);
+    }
+  }
+  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
+  const bool too_late = std::isfinite(gap) && gap <= 0.0;
+  const bool proximity_ok =
+      PassesHardBrakeProximity(obstacle, params.hard_brake_distance_m);
+  const bool decel_crit =
+      too_late ||
+      (proximity_ok && decel_valid && req >= params.critical_decel_mps2);
+  const bool decel_imm =
+      too_late ||
+      (proximity_ok && decel_valid && req >= params.hard_brake_decel_mps2);
+
+  if (ttc_crit && decel_crit) {
+    return RiskSeverity::CRITICAL;
+  }
+  if (ttc_imm && decel_imm) {
+    return RiskSeverity::IMMINENT;
+  }
+  return RiskSeverity::WARNING;
 }
 
 inline bool PassesRequiredEgoDecel(const WorldModelObstacle& obstacle,
@@ -416,6 +504,41 @@ inline bool HasMeaningfulTtc(double ttc_sec) {
   return std::isfinite(ttc_sec) && ttc_sec >= 0.0 && ttc_sec < 1.0e8;
 }
 
+// Lateral TTC ladder (squeeze / merging / cut-in). Needs min closing speed.
+inline bool PassesLatTtc(double v_close, double ttc_lat,
+                          double min_closing_mps, double ttc_limit_sec) {
+  return v_close >= min_closing_mps && std::isfinite(ttc_lat) &&
+         ttc_lat <= ttc_limit_sec;
+}
+
+inline bool PassesCollTtc(bool side_coll, double ttc_coll,
+                          double ttc_limit_sec) {
+  return side_coll && std::isfinite(ttc_coll) && ttc_coll <= ttc_limit_sec;
+}
+
+// Merging / cut-in severity. WARNING = lateral TTC only. IMMINENT /
+// CRITICAL require collision TTC AND lateral TTC at that band.
+template <typename ConfigT>
+inline RiskSeverity GradeMergeCutInSeverity(bool side_coll, double ttc_coll,
+                                            double v_close, double ttc_lat,
+                                            const ConfigT& config) {
+  if (PassesCollTtc(side_coll, ttc_coll, config.critical_ttc_coll_sec) &&
+      PassesLatTtc(v_close, ttc_lat, config.min_lat_closing_mps,
+                   config.critical_ttc_lat_sec)) {
+    return RiskSeverity::CRITICAL;
+  }
+  if (PassesCollTtc(side_coll, ttc_coll, config.imminent_ttc_coll_sec) &&
+      PassesLatTtc(v_close, ttc_lat, config.min_lat_closing_mps,
+                   config.imminent_ttc_lat_sec)) {
+    return RiskSeverity::IMMINENT;
+  }
+  if (PassesLatTtc(v_close, ttc_lat, config.min_lat_closing_mps,
+                   config.warning_ttc_lat_sec)) {
+    return RiskSeverity::WARNING;
+  }
+  return RiskSeverity::NONE;
+}
+
 inline double ClassifiedTtcSec(const WorldModelObstacle* obstacle) {
   if (obstacle == nullptr) {
     return 1.0e9;
@@ -429,69 +552,8 @@ inline double ClassifiedTtcSec(const WorldModelObstacle* obstacle) {
   return ttc_sec;
 }
 
-inline RiskSeverity WorseSeverity(RiskSeverity lhs, RiskSeverity rhs) {
-  return static_cast<int>(lhs) >= static_cast<int>(rhs) ? lhs : rhs;
-}
-
-struct FrontCollisionSeverityParams {
-  double critical_ttc_sec = 0.8;
-  double imminent_ttc_sec = 1.5;
-  double critical_decel_mps2 = 5.0;
-  double imminent_decel_mps2 = 3.0;
-  double critical_gap_m = 8.0;
-  double imminent_gap_m = 20.0;
-};
-
-// Grade by TTC, required ego decel, and longitudinal gap (no THW).
-inline RiskSeverity FrontCollisionSeverity(
-    const WorldModelObstacle& obstacle, const EgoState& ego,
-    double ego_front_offset_m, const FrontCollisionSeverityParams& params) {
-  RiskSeverity severity = RiskSeverity::WARNING;
-
-  const double ttc = ClassifiedTtcSec(&obstacle);
-  if (HasMeaningfulTtc(ttc)) {
-    if (ttc <= params.critical_ttc_sec) {
-      severity = WorseSeverity(severity, RiskSeverity::CRITICAL);
-    } else if (ttc <= params.imminent_ttc_sec) {
-      severity = WorseSeverity(severity, RiskSeverity::IMMINENT);
-    }
-  }
-
-  RequiredEgoDecelDetail decel;
-  if (ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, &decel)) {
-    double req = decel.decel_dist_mps2;
-    if (decel.ttc_method_used) {
-      req = std::max(req, decel.decel_ttc_mps2);
-    }
-    if (decel.stop_method_used) {
-      req = std::max(req, decel.decel_stop_mps2);
-    }
-    if (req >= params.critical_decel_mps2) {
-      severity = WorseSeverity(severity, RiskSeverity::CRITICAL);
-    } else if (req >= params.imminent_decel_mps2) {
-      severity = WorseSeverity(severity, RiskSeverity::IMMINENT);
-    }
-  }
-
-  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
-  if (std::isfinite(gap) && gap >= 0.0) {
-    if (gap <= params.critical_gap_m) {
-      severity = WorseSeverity(severity, RiskSeverity::CRITICAL);
-    } else if (gap <= params.imminent_gap_m) {
-      severity = WorseSeverity(severity, RiskSeverity::IMMINENT);
-    }
-  }
-
-  if (obstacle.collision_info.has_collision) {
-    severity = WorseSeverity(severity, RiskSeverity::IMMINENT);
-  }
-  return severity;
-}
-
-// Front blind zone and rear-fast-approach stay WARNING (HMI / constraint
-// only: no brake). Side squeeze / side merging / side VRU grade their
-// own WARNING/IMMINENT/CRITICAL in their alarm tasks and pass severity
-// explicitly.
+// Rear-fast-approach stays WARNING (HMI / constraint only: no brake).
+// FrontBlindZoneAlarmTask no longer writes CLASSIFIED evidence.
 inline bool IsSideDodgeFirstHazard(RiskHazardClass hazard) {
   return hazard == RiskHazardClass::SIDE_SQUEEZE ||
          hazard == RiskHazardClass::SIDE_MERGING ||
@@ -500,8 +562,8 @@ inline bool IsSideDodgeFirstHazard(RiskHazardClass hazard) {
 
 inline RiskSeverity ClassifiedActionSeverity(
     RiskHazardClass hazard, const WorldModelObstacle* obstacle) {
-  // Front blind zone / rear are constraint-or-HMI-only
-  // (no brake / escape action from severity).
+  // Rear is constraint-or-HMI-only (no brake / escape action from severity).
+  // FRONT_BLIND_ZONE is unused: that alarm no longer writes the ledger.
   if (hazard == RiskHazardClass::FRONT_BLIND_ZONE ||
       hazard == RiskHazardClass::REAR_FAST_APPROACH) {
     return RiskSeverity::WARNING;

@@ -870,32 +870,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.ignore_behind_trailer_rear_m,
                        line_num, error_message);
   }
-  if (key == "collision.min_approaching_speed_mps") {
-    return ApplyDouble(key, value, &collision.min_approaching_speed_mps,
-                       line_num, error_message);
-  }
-  if (key == "collision.warning_distance_m") {
-    return ApplyDouble(key, value, &collision.warning_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "collision.imminent_distance_m") {
-    return ApplyDouble(key, value, &collision.imminent_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "collision.critical_distance_m") {
-    return ApplyDouble(key, value, &collision.critical_distance_m, line_num,
-                       error_message);
-  }
   if (key == "collision.warning_ttc_sec") {
     return ApplyDouble(key, value, &collision.warning_ttc_sec, line_num,
-                       error_message);
-  }
-  if (key == "collision.imminent_ttc_sec") {
-    return ApplyDouble(key, value, &collision.imminent_ttc_sec, line_num,
-                       error_message);
-  }
-  if (key == "collision.critical_ttc_sec") {
-    return ApplyDouble(key, value, &collision.critical_ttc_sec, line_num,
                        error_message);
   }
   if (key == "collision.future_trajectory_horizon_sec") {
@@ -904,14 +880,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "collision.min_future_trajectory_probability") {
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
-                       line_num, error_message);
-  }
-  if (key == "collision.imminent_decelerate_mps2") {
-    return ApplyDouble(key, value, &collision.imminent_decelerate_mps2,
-                       line_num, error_message);
-  }
-  if (key == "collision.critical_decelerate_mps2") {
-    return ApplyDouble(key, value, &collision.critical_decelerate_mps2,
                        line_num, error_message);
   }
 
@@ -927,6 +895,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "occ.max_consider_path_s_m") {
     return ApplyDouble(key, value, &occ_collision.max_consider_path_s_m,
                        line_num, error_message);
+  }
+  if (key == "occ.warning_ttc_sec") {
+    return ApplyDouble(key, value, &occ_collision.warning_ttc_sec, line_num,
+                       error_message);
   }
   if (key == "occ.future_trajectory_horizon_sec") {
     return ApplyDouble(key, value, &occ_collision.future_trajectory_horizon_sec,
@@ -953,26 +925,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
                        error_message);
   }
-  if (key == "occ.warning_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.warning_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.imminent_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.imminent_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.critical_distance_m") {
-    return ApplyDouble(key, value, &occ_collision.critical_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.imminent_decelerate_mps2") {
-    return ApplyDouble(key, value, &occ_collision.imminent_decelerate_mps2,
-                       line_num, error_message);
-  }
-  if (key == "occ.critical_decelerate_mps2") {
-    return ApplyDouble(key, value, &occ_collision.critical_decelerate_mps2,
-                       line_num, error_message);
-  }
 
   auto &front_vehicle =
       config->classified_risk.front_vehicle_collision;
@@ -997,14 +949,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       "classified_risk.front_vehicle_collision.hard_brake_distance_m") {
     return ApplyDouble(key, value, &front_vehicle.hard_brake_distance_m,
                        line_num, error_message);
-  }
-  if (key == "classified_risk.front_vehicle_collision.imminent_gap_m") {
-    return ApplyDouble(key, value, &front_vehicle.imminent_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.front_vehicle_collision.critical_gap_m") {
-    return ApplyDouble(key, value, &front_vehicle.critical_gap_m, line_num,
-                       error_message);
   }
   if (key == "classified_risk.front_vehicle_collision.imminent_ttc_sec") {
     return ApplyDouble(key, value, &front_vehicle.imminent_ttc_sec, line_num,
@@ -1041,14 +985,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
     return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.front_vru_collision.imminent_gap_m") {
-    return ApplyDouble(key, value, &front_vru.imminent_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.front_vru_collision.critical_gap_m") {
-    return ApplyDouble(key, value, &front_vru.critical_gap_m, line_num,
                        error_message);
   }
   if (key == "classified_risk.front_vru_collision.imminent_ttc_sec") {
@@ -1107,15 +1043,25 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.weak_closing_mps, line_num,
                        error_message);
   }
-  if (key == "classified_risk.side_squeeze.warning_ttc_lat_sec" ||
-      key == "classified_risk.side_squeeze.imminent_ttc_lat_sec") {
-    // imminent_ttc_lat_sec kept as alias for older confs.
+  if (key == "classified_risk.side_squeeze.warning_ttc_lat_sec") {
     return ApplyDouble(key, value, &side_squeeze.warning_ttc_lat_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imminent_ttc_lat_sec") {
+    return ApplyDouble(key, value, &side_squeeze.imminent_ttc_lat_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.critical_ttc_lat_sec") {
+    return ApplyDouble(key, value, &side_squeeze.critical_ttc_lat_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.warning_gap_m") {
     return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
                        error_message);
+  }
+  if (key == "classified_risk.side_squeeze.warning_max_lat_departing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.warning_max_lat_departing_mps,
+                       line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.imminent_gap_m") {
     return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
@@ -1124,14 +1070,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_squeeze.critical_gap_m") {
     return ApplyDouble(key, value, &side_squeeze.critical_gap_m, line_num,
                        error_message);
-  }
-  if (key == "classified_risk.side_squeeze.imminent_ttc_coll_sec") {
-    return ApplyDouble(key, value, &side_squeeze.imminent_ttc_coll_sec,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.critical_ttc_coll_sec") {
-    return ApplyDouble(key, value, &side_squeeze.critical_ttc_coll_sec,
-                       line_num, error_message);
   }
 
   auto &side_merging = config->classified_risk.side_merging;
@@ -1159,24 +1097,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &side_merging.consecutive_frames, line_num,
                      error_message);
   }
-  if (key == "classified_risk.side_merging.weak_closing_mps") {
-    return ApplyDouble(key, value, &side_merging.weak_closing_mps, line_num,
-                       error_message);
-  }
   if (key == "classified_risk.side_merging.warning_ttc_lat_sec") {
     return ApplyDouble(key, value, &side_merging.warning_ttc_lat_sec, line_num,
                        error_message);
   }
-  if (key == "classified_risk.side_merging.warning_gap_m") {
-    return ApplyDouble(key, value, &side_merging.warning_gap_m, line_num,
+  if (key == "classified_risk.side_merging.imminent_ttc_lat_sec") {
+    return ApplyDouble(key, value, &side_merging.imminent_ttc_lat_sec, line_num,
                        error_message);
   }
-  if (key == "classified_risk.side_merging.imminent_gap_m") {
-    return ApplyDouble(key, value, &side_merging.imminent_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_merging.critical_gap_m") {
-    return ApplyDouble(key, value, &side_merging.critical_gap_m, line_num,
+  if (key == "classified_risk.side_merging.critical_ttc_lat_sec") {
+    return ApplyDouble(key, value, &side_merging.critical_ttc_lat_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_merging.imminent_ttc_coll_sec") {
@@ -1294,24 +1224,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &cut_in.consecutive_frames, line_num,
                      error_message);
   }
-  if (key == "classified_risk.potential_cut_in.weak_closing_mps") {
-    return ApplyDouble(key, value, &cut_in.weak_closing_mps, line_num,
-                       error_message);
-  }
   if (key == "classified_risk.potential_cut_in.warning_ttc_lat_sec") {
     return ApplyDouble(key, value, &cut_in.warning_ttc_lat_sec, line_num,
                        error_message);
   }
-  if (key == "classified_risk.potential_cut_in.warning_gap_m") {
-    return ApplyDouble(key, value, &cut_in.warning_gap_m, line_num,
+  if (key == "classified_risk.potential_cut_in.imminent_ttc_lat_sec") {
+    return ApplyDouble(key, value, &cut_in.imminent_ttc_lat_sec, line_num,
                        error_message);
   }
-  if (key == "classified_risk.potential_cut_in.imminent_gap_m") {
-    return ApplyDouble(key, value, &cut_in.imminent_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.critical_gap_m") {
-    return ApplyDouble(key, value, &cut_in.critical_gap_m, line_num,
+  if (key == "classified_risk.potential_cut_in.critical_ttc_lat_sec") {
+    return ApplyDouble(key, value, &cut_in.critical_ttc_lat_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.potential_cut_in.imminent_ttc_coll_sec") {
@@ -1335,6 +1257,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &wrong_way.min_speed_mps, line_num,
                        error_message);
   }
+  if (key == "classified_risk.wrong_way_vehicle.ttc_sec") {
+    return ApplyDouble(key, value, &wrong_way.ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.hard_brake_decel_mps2") {
+    return ApplyDouble(key, value, &wrong_way.hard_brake_decel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.critical_decel_mps2") {
+    return ApplyDouble(key, value, &wrong_way.critical_decel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.hard_brake_distance_m") {
+    return ApplyDouble(key, value, &wrong_way.hard_brake_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &wrong_way.imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.critical_ttc_sec") {
+    return ApplyDouble(key, value, &wrong_way.critical_ttc_sec, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.wrong_way_vehicle.consecutive_frames") {
     return ApplySize(key, value, &wrong_way.consecutive_frames, line_num,
                      error_message);
@@ -1345,21 +1291,25 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &platoon_safety.enabled, line_num,
                      error_message);
   }
-  if (key == "platoon.warning_thw_sec") {
-    return ApplyDouble(key, value, &platoon_safety.warning_thw_sec, line_num,
-                       error_message);
+  if (key == "platoon.require_follow_ipts_mode") {
+    return ApplyBool(key, value, &platoon_safety.require_follow_ipts_mode,
+                     line_num, error_message);
   }
-  if (key == "platoon.imminent_thw_sec") {
-    return ApplyDouble(key, value, &platoon_safety.imminent_thw_sec, line_num,
-                       error_message);
-  }
-  if (key == "platoon.critical_thw_sec") {
-    return ApplyDouble(key, value, &platoon_safety.critical_thw_sec, line_num,
-                       error_message);
-  }
-  if (key == "platoon.warning_ttc_sec") {
+  if (key == "platoon.warning_ttc_sec" || key == "platoon.ttc_sec") {
     return ApplyDouble(key, value, &platoon_safety.warning_ttc_sec, line_num,
                        error_message);
+  }
+  if (key == "platoon.hard_brake_decel_mps2") {
+    return ApplyDouble(key, value, &platoon_safety.hard_brake_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "platoon.critical_decel_mps2") {
+    return ApplyDouble(key, value, &platoon_safety.critical_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "platoon.hard_brake_distance_m") {
+    return ApplyDouble(key, value, &platoon_safety.hard_brake_distance_m,
+                       line_num, error_message);
   }
   if (key == "platoon.imminent_ttc_sec") {
     return ApplyDouble(key, value, &platoon_safety.imminent_ttc_sec, line_num,
@@ -1369,29 +1319,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &platoon_safety.critical_ttc_sec, line_num,
                        error_message);
   }
-  if (key == "platoon.warning_distance_m") {
-    return ApplyDouble(key, value, &platoon_safety.warning_distance_m, line_num,
-                       error_message);
-  }
-  if (key == "platoon.imminent_distance_m") {
-    return ApplyDouble(key, value, &platoon_safety.imminent_distance_m,
+  if (key == "platoon.same_direction_heading_deg") {
+    return ApplyDouble(key, value, &platoon_safety.same_direction_heading_deg,
                        line_num, error_message);
   }
-  if (key == "platoon.critical_distance_m") {
-    return ApplyDouble(key, value, &platoon_safety.critical_distance_m,
-                       line_num, error_message);
-  }
-  if (key == "platoon.min_closing_speed_mps") {
-    return ApplyDouble(key, value, &platoon_safety.min_closing_speed_mps,
-                       line_num, error_message);
-  }
-  if (key == "platoon.imminent_decelerate_mps2") {
-    return ApplyDouble(key, value, &platoon_safety.imminent_decelerate_mps2,
-                       line_num, error_message);
-  }
-  if (key == "platoon.critical_decelerate_mps2") {
-    return ApplyDouble(key, value, &platoon_safety.critical_decelerate_mps2,
-                       line_num, error_message);
+  if (key == "platoon.consecutive_frames") {
+    return ApplySize(key, value, &platoon_safety.consecutive_frames, line_num,
+                     error_message);
   }
 
   // Response action

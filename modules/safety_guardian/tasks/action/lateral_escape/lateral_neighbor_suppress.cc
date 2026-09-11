@@ -37,8 +37,8 @@ bool HasMeaningfulTtc(double ttc_sec) {
 double PrimaryTtcSec(const RiskLedger& ledger) {
   double best = std::numeric_limits<double>::infinity();
   for (const auto& evidence : ledger.evidences()) {
-    if (evidence.source != RiskSource::COLLISION &&
-        evidence.source != RiskSource::OCC_COLLISION) {
+    if (evidence.source != RiskSource::CLASSIFIED &&
+        evidence.source != RiskSource::PLATOON) {
       continue;
     }
     if (HasMeaningfulTtc(evidence.ttc_sec)) {
@@ -305,8 +305,8 @@ void CheckNeighborOcc(const Frame& frame,
 std::string FindPrimaryNeighborExcludeTargetId(const RiskLedger& ledger) {
   const RiskEvidence* best = nullptr;
   for (const auto& evidence : ledger.evidences()) {
-    if (evidence.source != RiskSource::COLLISION &&
-        evidence.source != RiskSource::OCC_COLLISION) {
+    if (evidence.source != RiskSource::CLASSIFIED &&
+        evidence.source != RiskSource::PLATOON) {
       continue;
     }
     if (evidence.target_id.empty()) {

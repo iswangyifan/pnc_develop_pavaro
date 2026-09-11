@@ -314,6 +314,8 @@ void FillPlanningBehavior(const PlanningSnapshot& snapshot,
   behavior->follow_vehicle_id = snapshot.follow_vehicle_id;
   behavior->estop = snapshot.estop;
   behavior->collision_risk = snapshot.collision_risk;
+  behavior->lane_change_status = snapshot.lane_change_status;
+  behavior->turn_signal = snapshot.turn_signal;
   behavior->trajectory = ToTrajectory(snapshot.trajectory_points);
   behavior->reference_path = ToTrajectory(snapshot.reference_path_points);
 }

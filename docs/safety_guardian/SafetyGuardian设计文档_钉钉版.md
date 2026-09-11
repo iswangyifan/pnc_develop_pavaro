@@ -323,7 +323,7 @@ RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issu
 | 1 | `PlanningRiskTask` | `PlanningTrajectorySanityTask` + `PlanningMonitorTask` | `PrimaryDriverModel.issues` |
 | 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移时序检测 | `EgoModel.issues` |
 | 3 | `CollisionRiskTask` | Prediction 碰撞 + OCC 碰撞 | Collision/OCC `RiskEvidence` |
-| 4 | `PlatoonSafetyTask` | 编队纵向安全评估 | Platoon `RiskEvidence` |
+| 4 | `PlatoonSafetyTask` | lead 前碰（同 FCW 通道；不判 region/类型） | `front_veh_collision_warn` + `CLASSIFIED/FRONT_VEHICLE` |
 
 任一步执行失败时 Pipeline 立即停止，不使用不完整风险账本继续生成动作。
 
@@ -385,24 +385,40 @@ OCC 检查基于多边形占用与规划轨迹扫掠区域：
 - 已经发生的本体重叠除 RiskEvidence 外还写入 `CollisionEvent`，用于区分“预测风险”和“已碰撞事实”；
 - `evidence_id` 贯穿搜索空间、选中轨迹和最终输出，仅用于追溯，不作为额外能力释放闸门。
 
-### 7.5 PlatoonSafetyTask：编队纵向安全
+### 7.5 PlatoonSafetyTask：编队 lead → 前车 FCW
 
-仅在编队上下文中启用，综合以下信号：
+与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **自车预测路径 × lead 车身重叠**。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING 只看路径命中；IMMINENT / CRITICAL 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：**path_ttc AND 所需减速度 AND 近距**（不含横穿、不用 gap 进档）。
 
-- 跟随目标 ID 和有效前车状态；
-- 是否同车道及是否存在阻挡障碍物；
-- THW；
-- 前车距离；
-- 相对速度计算得到的 TTC。
+**选车与门控**
 
-纵向指标计算如下：
+- lead topic 超时则退出；
+- 同向航向差 ≤ `platoon.same_direction_heading_deg`（默认 60°），对向不报；
+- 有位置：`x>0` 且 `|y|≤2.5m` 才评估；
+- 无位置：用 `planning.front_bumper_distance_m`；
+- `require_follow_ipts_mode=true`：IPTS∈{2,3} 且 follow id 匹配；`false`：放宽，单车可兜底。
+
+**命中与外发**
 
 ```text
-THW = gap / ego_speed
-TTC = gap / closing_speed    （仅 closing_speed > 0 时有效）
+same_dir = |heading_diff| ≤ platoon.same_direction_heading_deg
+raw_hit = same_dir AND ego_predicted_trajectory 在 platoon.warning_ttc_sec 内
+          与 lead 多边形 body-overlap
+          （lead 有 prediction_trajectory 则插值，否则 CV/CA 外推）
+连续 consecutive_frames 帧 → latch
+WARNING  = 路径命中
+IMMINENT = path_ttc ≤ imminent_ttc AND req_decel ≥ hard_brake_decel
+           AND proximity ≤ hard_brake_distance
+CRITICAL = path_ttc ≤ critical_ttc AND req_decel ≥ critical_decel
+           AND proximity ≤ hard_brake_distance
+           （已重叠 / gap≤0 视为减速度过门）
 ```
 
-各指标分别与配置门限比较，取最严重等级写入 PLATOON RiskEvidence。当前 `ResponseActionTask` 只选择 Collision/OCC 证据，因此编队风险进入账本但暂不触发 SafetyGuardian 控制动作。
+- HMI：`front_veh_collision_warn` + `front_warn`（OR 置位，不清本帧 OD-FCW）；
+- 账本：`CLASSIFIED` + `FRONT_VEHICLE`；
+- 规划已横向绕开 lead → 无重叠 → 不告警；无自车时域轨迹 → 不评估；
+- 日志：激活 `AINFO platoon lead FCW: ...`，空闲 DEBUG。
+
+`source=PLATOON` 产出已下线。IMM/CRIT 与前车 / 前 VRU 共用 `GradeTtcAndDecelProximity`（`ComputeRequiredEgoDecel` + 近距）；近距门与 FCW 同阈值，不用 gap 进档。
 
 ## 8. ResponseAction：风险响应
 
@@ -819,12 +835,12 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 
 `alarms` 不再用单一 `risk_level/risk_type/error_code` 表达全部风险，而是输出面向功能的分类告警。内部 C++ `AlarmOutput` 字段与 proto 同名：
 
-- 前向：`front_veh_collision_warn`、`front_vru_collision_warn`、`front_blind_zone_warn`；
+- 前向：`front_veh_collision_warn`、`front_vru_collision_warn`、`front_blind_zone_warn`（盲区只置 HMI，不写 RiskLedger；processed `region.front_blind_area` 后 `debug==2` 三帧 / `debug==1` 消失边沿）；
 - 侧向：`side_squeeze_warn`、`side_merging_warn`、`side_vru_warn`；
 - 后向：`rear_fast_approach_veh_warn`；
 - 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；
 - 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
-- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。**后向快速接近当前暂不点 `rear_warn`**（功能通道 `rear_fast_approach_veh_warn` 仍写；见预警文档）。`reserved_1`～`reserved_5` 为预留，算法不写。
+- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和变道侧灯。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskSource + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 
