@@ -34,7 +34,7 @@ constexpr int kMinConflictSteps = 5;
 
 // 长时间并行时和对方车身之间要留的横向净距。含速度项的完整余量是给"自车追上
 // 去"用的，对同速并行的车过大：两辆卡车各自车道居中就会判越界。
-constexpr double kParallelLatMargin = 0.8;  // m
+constexpr double kParallelLatMargin = 1.0;  // m
 
 // 认定切入目标的纵向门槛：车尾要在自车车头前方这么远，纵向才来得及让它进来。
 constexpr double kCutInAheadGap = 2.0;  // m
