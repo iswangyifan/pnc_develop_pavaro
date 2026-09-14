@@ -841,7 +841,8 @@ void TestRightCutInLightsFrontOnly() {
              "right cut-in only lights front_warn");
 }
 
-void TestCutInFrontDrivingAreaLatches() {
+// Corridor-only (no cut-in boxes) must not latch, even with closing kinematics.
+void TestCutInFrontDrivingAreaIgnored() {
   PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(125);
@@ -853,12 +854,11 @@ void TestCutInFrontDrivingAreaLatches() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "front-driving cut-in execute");
-  ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
-             "front_driving_area + closing should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
-                 !frame.safety_codriver_model().alarms.left_warn.active &&
-                 !frame.safety_codriver_model().alarms.right_warn.active,
-             "front_driving cut-in only lights front_warn");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "front_driving_area without cut-in boxes must not latch");
+  ExpectTrue(!frame.safety_codriver_model().alarms.front_warn.active,
+             "corridor-only candidate must not light front_warn");
 }
 
 void TestCutInSuppressedWhenSideMergingActive() {
@@ -1099,7 +1099,7 @@ int main() {
   deepway::safety_guardian::TestCutInIgnoresDepartingFrontLeft();
   deepway::safety_guardian::TestCutInCollisionWithoutAreaIgnored();
   deepway::safety_guardian::TestRightCutInLightsFrontOnly();
-  deepway::safety_guardian::TestCutInFrontDrivingAreaLatches();
+  deepway::safety_guardian::TestCutInFrontDrivingAreaIgnored();
   deepway::safety_guardian::TestCutInSuppressedWhenSideMergingActive();
   deepway::safety_guardian::TestCutInOppositeSideNotSuppressedBySideMerging();
   deepway::safety_guardian::TestWrongWayUsesFrontCollision();

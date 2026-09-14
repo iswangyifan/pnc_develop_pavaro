@@ -116,11 +116,8 @@ bool NearbySide(const WorldModelObstacle& obstacle) {
          s < kNearbySideSMaxM && std::fabs(l) < kNearbySideAbsLM;
 }
 
-// ROI: left/right cut-in corridor, or the front driving corridor.
+// ROI: only left/right_front_cut_in_area. front_driving_area is not a gate.
 bool InPotentialCutInRoi(const WorldModelObstacle& obstacle, bool left) {
-  if (obstacle.region.front_driving_area) {
-    return true;
-  }
   return classified_alarm::InCutInArea(obstacle, left);
 }
 

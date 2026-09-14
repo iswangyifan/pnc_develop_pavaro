@@ -12,6 +12,9 @@
 #include <sstream>
 #include <vector>
 
+#include "common/logger.h"
+#include "common/truck_config/truck_config_provider.h"
+
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -417,6 +420,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "ego_region_map.cut_in_max_length_m") {
     return ApplyDouble(key, value, &ego_region_map.cut_in_max_length_m, line_num,
                        error_message);
+  }
+  if (key == "ego_region_map.cut_in_clamp_to_lead") {
+    return ApplyBool(key, value, &ego_region_map.cut_in_clamp_to_lead, line_num,
+                     error_message);
+  }
+  if (key == "ego_region_map.cut_in_lead_bound_margin_m") {
+    return ApplyDouble(key, value, &ego_region_map.cut_in_lead_bound_margin_m,
+                       line_num, error_message);
   }
 
   auto &prediction_processing = config->prediction_obstacle_processing;
@@ -1071,6 +1082,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.critical_gap_m, line_num,
                        error_message);
   }
+  if (key ==
+      "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
+    return ApplyBool(key, value,
+                     &side_squeeze.occupancy_require_high_risk_area, line_num,
+                     error_message);
+  }
 
   auto &side_merging = config->classified_risk.side_merging;
   if (key == "classified_risk.side_merging.enabled") {
@@ -1534,6 +1551,138 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
 
 }  // namespace
 
+namespace {
+
+bool TractorBodyFromTruckConfig(double* front_m, double* rear_m,
+                                double* half_width_m) {
+  const auto& tractor =
+      pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (front_m == nullptr || rear_m == nullptr || half_width_m == nullptr) {
+    return false;
+  }
+  if (tractor.has_rear_axle_to_center() && tractor.has_front_edge_to_center()) {
+    *front_m = tractor.rear_axle_to_center() + tractor.front_edge_to_center();
+  } else if (tractor.has_wheel_base() && tractor.has_front_overhang_length()) {
+    *front_m = tractor.wheel_base() + tractor.front_overhang_length();
+  } else {
+    return false;
+  }
+  if (tractor.has_back_overhang_length()) {
+    *rear_m = tractor.back_overhang_length();
+  } else if (tractor.has_back_edge_to_center() &&
+             tractor.has_rear_axle_to_center()) {
+    *rear_m = tractor.back_edge_to_center() - tractor.rear_axle_to_center();
+  } else {
+    return false;
+  }
+  if (tractor.has_width() && tractor.width() > 0.0) {
+    *half_width_m = 0.5 * tractor.width();
+  } else if (tractor.has_left_edge_to_center() &&
+             tractor.left_edge_to_center() > 0.0) {
+    *half_width_m = tractor.left_edge_to_center();
+  } else {
+    return false;
+  }
+  return *front_m > 0.0 && *rear_m >= 0.0 && *half_width_m > 0.0;
+}
+
+bool TrailerBodyFromTruckConfig(double* hitch_to_axle_m, double* front_m,
+                                double* rear_m, double* half_width_m) {
+  const auto& trailer =
+      pnc::TruckConfigProvider::GetConfig().trailer_config();
+  if (hitch_to_axle_m == nullptr || front_m == nullptr || rear_m == nullptr ||
+      half_width_m == nullptr) {
+    return false;
+  }
+  if (!trailer.has_wheel_base() || trailer.wheel_base() <= 0.0) {
+    return false;
+  }
+  *hitch_to_axle_m = trailer.wheel_base();
+  if (trailer.has_rear_axle_to_center() && trailer.has_front_edge_to_center()) {
+    *front_m = trailer.rear_axle_to_center() + trailer.front_edge_to_center();
+  } else if (trailer.has_front_overhang_length()) {
+    *front_m = trailer.wheel_base() + trailer.front_overhang_length();
+  } else {
+    return false;
+  }
+  if (trailer.has_back_overhang_length()) {
+    *rear_m = trailer.back_overhang_length();
+  } else if (trailer.has_back_edge_to_center() &&
+             trailer.has_rear_axle_to_center()) {
+    *rear_m = trailer.back_edge_to_center() - trailer.rear_axle_to_center();
+  } else {
+    return false;
+  }
+  if (trailer.has_width() && trailer.width() > 0.0) {
+    *half_width_m = 0.5 * trailer.width();
+  } else if (trailer.has_left_edge_to_center() &&
+             trailer.left_edge_to_center() > 0.0) {
+    *half_width_m = trailer.left_edge_to_center();
+  } else {
+    return false;
+  }
+  return *front_m > 0.0 && *rear_m >= 0.0 && *half_width_m > 0.0;
+}
+
+}  // namespace
+
+void ApplyTruckConfigGeometry(SafetyGuardianConfig* config) {
+  if (config == nullptr) {
+    return;
+  }
+
+  double front_m = 0.0;
+  double rear_m = 0.0;
+  double half_width_m = 0.0;
+  if (TractorBodyFromTruckConfig(&front_m, &rear_m, &half_width_m)) {
+    config->ego_region_map.ego_front_offset_m = front_m;
+    config->ego_region_map.ego_rear_offset_m = rear_m;
+    config->ego_region_map.ego_half_width_m = half_width_m;
+    config->prediction_obstacle_collision.ego_front_offset_m = front_m;
+    config->prediction_obstacle_collision.ego_rear_offset_m = rear_m;
+    config->prediction_obstacle_collision.ego_half_width_m = half_width_m;
+    config->occ_collision.ego_front_offset_m = front_m;
+    config->occ_collision.ego_rear_offset_m = rear_m;
+    config->occ_collision.ego_half_width_m = half_width_m;
+    config->planning_monitor.crosslane_ego_half_width_m = half_width_m;
+    config->planning_monitor.road_departure_ego_half_width_m = half_width_m;
+  } else {
+    AWARN << "truck_config tractor geometry unavailable, using conf fallback";
+  }
+
+  const auto& truck = pnc::TruckConfigProvider::GetConfig();
+  if (truck.has_tractor_rear_axle_to_hitch()) {
+    config->trailer_collision.tractor_rear_axle_to_hitch_m =
+        truck.tractor_rear_axle_to_hitch();
+  }
+  double hitch_to_axle_m = 0.0;
+  if (TrailerBodyFromTruckConfig(&hitch_to_axle_m, &front_m, &rear_m,
+                                 &half_width_m)) {
+    config->trailer_collision.hitch_to_trailer_axle_m = hitch_to_axle_m;
+    config->trailer_collision.trailer_front_offset_m = front_m;
+    config->trailer_collision.trailer_rear_offset_m = rear_m;
+    config->trailer_collision.trailer_half_width_m = half_width_m;
+  } else {
+    AWARN << "truck_config trailer geometry unavailable, using conf fallback";
+  }
+  if (truck.tractor_config().has_wheel_base() &&
+      truck.tractor_config().wheel_base() > 0.0) {
+    config->dynamics_monitor.drifting_wheel_base_m =
+        truck.tractor_config().wheel_base();
+  }
+
+  AINFO << "truck_config geometry tractor front="
+        << config->ego_region_map.ego_front_offset_m
+        << " rear=" << config->ego_region_map.ego_rear_offset_m
+        << " half_w=" << config->ego_region_map.ego_half_width_m
+        << " trailer hitch="
+        << config->trailer_collision.tractor_rear_axle_to_hitch_m
+        << " axle=" << config->trailer_collision.hitch_to_trailer_axle_m
+        << " front=" << config->trailer_collision.trailer_front_offset_m
+        << " rear=" << config->trailer_collision.trailer_rear_offset_m
+        << " half_w=" << config->trailer_collision.trailer_half_width_m;
+}
+
 bool LoadSafetyGuardianConfig(const std::string &file_path,
                               SafetyGuardianConfig *config,
                               std::string *error_message) {
@@ -1544,6 +1693,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     return false;
   }
   if (file_path.empty()) {
+    ApplyTruckConfigGeometry(config);
     return true;
   }
 
@@ -1615,6 +1765,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       return false;
     }
   }
+  ApplyTruckConfigGeometry(config);
   return true;
 }
 

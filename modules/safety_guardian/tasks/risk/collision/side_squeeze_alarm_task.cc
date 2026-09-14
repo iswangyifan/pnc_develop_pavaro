@@ -272,12 +272,22 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool gap_hit =
         severity != RiskSeverity::NONE && std::isfinite(gap_m) &&
         gap_m <= config.warning_gap_m;
+    const bool left_high_risk =
+        classified_alarm::InHighRiskSideArea(obstacle, true);
+    const bool right_high_risk =
+        classified_alarm::InHighRiskSideArea(obstacle, false);
+    const bool left_occupancy_area =
+        left_area &&
+        (!config.occupancy_require_high_risk_area || left_high_risk);
+    const bool right_occupancy_area =
+        right_area &&
+        (!config.occupancy_require_high_risk_area || right_high_risk);
     const bool left_gap =
-        gap_hit && left_area && on_left &&
+        gap_hit && left_occupancy_area && on_left &&
         LateralDepartingFromEgo(true, obstacle.vel_y_rel) <=
             config.warning_max_lat_departing_mps;
     const bool right_gap =
-        gap_hit && right_area && on_right &&
+        gap_hit && right_occupancy_area && on_right &&
         LateralDepartingFromEgo(false, obstacle.vel_y_rel) <=
             config.warning_max_lat_departing_mps;
     const bool left_hit = left_area && (left_soft || left_gap);
