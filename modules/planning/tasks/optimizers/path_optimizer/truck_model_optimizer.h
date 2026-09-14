@@ -485,6 +485,7 @@ class TruckModelOptimizer {
   double planning_end_s_;
   bool turn_around_state_active_ = false;
   bool was_raw_turn_around_ = false;
+  int continuous_raw_turn_around_frame_count_ = 0;
   double turn_around_keep_until_time_ = 0.0;
   double last_turn_around_kappa_ = 0.0;
   double last_turn_around_kappa_time_ = 0.0;
