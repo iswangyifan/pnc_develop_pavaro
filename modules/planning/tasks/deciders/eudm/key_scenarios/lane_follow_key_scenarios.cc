@@ -546,9 +546,9 @@ bool LaneFollowKeyScenarios::PickEgoPolicy(
 
 bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
     Frame* const frame) {
-        if (FLAGS_enable_eudm_debug_print) {
-          AINFO << "[EUDM/KeyScenarios] GetLaneKeepScenarios: ";
-        }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] GetLaneKeepScenarios: ";
+  }
   std::unordered_set<std::string> interested_lane_ids_;
   if (!frame->ego_lane_id().empty()) {
     interested_lane_ids_.insert(frame->ego_lane_id());
