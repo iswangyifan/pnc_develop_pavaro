@@ -286,8 +286,7 @@ class LatController : public Task {
   // zjc@20260803 Add lookahead for heading error compensation
   double lookahead_time_ = 0.2;
   double lookahead_heading_error_before_ = 0.0;
-  // zjc@20260904: Reduce the heading_error_comp_lookahead output at high speeds
-  double prev_steer_heading_error_comp_lookahead_ = 0.0;
+  double heading_error_comp_kp_ = 1.0;
   // zjc@20260804 Add lateral error PID compensation
   PIDController lat_err_pid_controller_;
   PidConf lat_err_pid_conf_;
