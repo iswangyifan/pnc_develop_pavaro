@@ -191,31 +191,8 @@ RiskSeverity GradeSideMerging(const WorldModelObstacle& obstacle, bool left,
     *ttc_coll_out = ttc_coll;
   }
 
-  if (side_coll && std::isfinite(ttc_coll) &&
-      ttc_coll <= config.critical_ttc_coll_sec) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (gap_m <= config.critical_gap_m && v_close >= 0.2) {
-    return RiskSeverity::CRITICAL;
-  }
-
-  if (side_coll && std::isfinite(ttc_coll) &&
-      ttc_coll <= config.imminent_ttc_coll_sec) {
-    return RiskSeverity::IMMINENT;
-  }
-  if (gap_m <= config.imminent_gap_m &&
-      v_close >= config.weak_closing_mps) {
-    return RiskSeverity::IMMINENT;
-  }
-
-  const bool soft_ttc =
-      v_close >= config.min_lat_closing_mps && std::isfinite(ttc_lat) &&
-      ttc_lat <= config.warning_ttc_lat_sec;
-  const bool warning_gap = gap_m <= config.warning_gap_m;
-  if (soft_ttc || warning_gap) {
-    return RiskSeverity::WARNING;
-  }
-  return RiskSeverity::NONE;
+  return classified_alarm::GradeMergeCutInSeverity(side_coll, ttc_coll, v_close,
+                                                   ttc_lat, config);
 }
 
 bool BetterCandidate(RiskSeverity severity, double gap_m, double ttc_lat,
@@ -382,18 +359,6 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       continue;
     }
 
-    const double sl_l = obstacle.sl_coordinate.SL_l;
-    const bool on_left =
-        left_roi ||
-        (std::isfinite(sl_l) && sl_l > kEps) ||
-        ((!std::isfinite(sl_l) || std::fabs(sl_l) < kEps) &&
-         std::isfinite(obstacle.y) && obstacle.y > kEps);
-    const bool on_right =
-        right_roi ||
-        (std::isfinite(sl_l) && sl_l < -kEps) ||
-        ((!std::isfinite(sl_l) || std::fabs(sl_l) < kEps) &&
-         std::isfinite(obstacle.y) && obstacle.y < -kEps);
-
     const bool probe_left = (left_roi && kin_L) || left_coll;
     const bool probe_right = (right_roi && kin_R) || right_coll;
     if (!probe_left && !probe_right) {
@@ -408,9 +373,8 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         obstacle, probe_left, probe_right, config, ego_half_width_m, &gap_m,
         &v_close, &ttc_lat, &ttc_coll);
 
-    const bool soft_ttc =
-        v_close >= config.min_lat_closing_mps && std::isfinite(ttc_lat) &&
-        ttc_lat <= config.warning_ttc_lat_sec;
+    const bool soft_ttc = classified_alarm::PassesLatTtc(
+        v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
     const bool left_soft =
         soft_ttc && left_roi && kin_L &&
         LateralClosingTowardEgo(true, obstacle.vel_y_rel) >=
@@ -419,21 +383,14 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         soft_ttc && right_roi && kin_R &&
         LateralClosingTowardEgo(false, obstacle.vel_y_rel) >=
             config.min_lat_closing_mps;
-    const bool gap_hit =
-        severity != RiskSeverity::NONE && std::isfinite(gap_m) &&
-        gap_m <= config.warning_gap_m;
-    const bool left_gap = gap_hit && left_roi && kin_L && on_left;
-    const bool right_gap = gap_hit && right_roi && kin_R && on_right;
     const bool coll_action =
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);
     // ROI + kinematics required on every severity path.
     const bool left_hit =
-        left_roi && kin_L &&
-        ((left_coll && coll_action) || left_soft || left_gap);
+        left_roi && kin_L && ((left_coll && coll_action) || left_soft);
     const bool right_hit =
-        right_roi && kin_R &&
-        ((right_coll && coll_action) || right_soft || right_gap);
+        right_roi && kin_R && ((right_coll && coll_action) || right_soft);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       ADEBUG << "side merging cand id=" << obstacle.id
@@ -446,17 +403,12 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
 
     const char* gate = "none";
-    if ((left_coll || right_coll) && coll_action) {
-      gate = "coll";
-    } else if (gap_m <= config.critical_gap_m && v_close >= 0.2) {
-      gate = "critical_gap";
-    } else if (gap_m <= config.imminent_gap_m &&
-               v_close >= config.weak_closing_mps) {
-      gate = "imminent_gap";
+    if (severity == RiskSeverity::CRITICAL) {
+      gate = "coll_and_ttc_lat_crit";
+    } else if (severity == RiskSeverity::IMMINENT) {
+      gate = "coll_and_ttc_lat_imm";
     } else if (soft_ttc) {
       gate = "ttc_lat";
-    } else if (gap_hit) {
-      gate = "warning_gap";
     }
 
     const char* contact = classified_alarm::ContactRegionName(
@@ -492,7 +444,8 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       best_ttc_coll = ttc_coll;
       best_gate = gate;
       best_contact =
-          (gate != nullptr && std::strcmp(gate, "coll") == 0) ? contact : "-";
+          (gate != nullptr && std::strncmp(gate, "coll", 4) == 0) ? contact
+                                                                  : "-";
       hit_id = obstacle.id;
     }
   }
@@ -536,14 +489,14 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   info += std::to_string(hit_id);
   info += " gate=";
   info += best_gate;
-  if (best_gate != nullptr && std::strcmp(best_gate, "coll") == 0) {
+  if (best_gate != nullptr && std::strncmp(best_gate, "coll", 4) == 0) {
     info += " contact=";
     info += best_contact;
     info += " ttc_coll=";
     info += MetricStr(best_ttc_coll);
+    info += " ttc_lat=";
+    info += MetricStr(best_ttc_lat);
   } else {
-    info += " gap=";
-    info += MetricStr(best_gap);
     info += " v_close=";
     info += MetricStr(best_v_close);
     if (std::isfinite(best_ttc_lat)) {

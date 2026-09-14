@@ -85,8 +85,8 @@ struct EgoRegionMapConfig {
   double large_articulation_angle_deg = 15.0;
 
   // Front blind sector at bumper.
-  double front_blind_radius_m = 3.0;
-  double front_blind_half_angle_deg = 50.0;
+  double front_blind_radius_m = 2.5;
+  double front_blind_half_angle_deg = 90.0;
   int front_blind_arc_samples = 20;
 
   // Front driving corridor along planning path.
@@ -183,7 +183,7 @@ struct PlanningMonitorConfig {
   double crosslane_max_abs_lane_l_m = 5.0;
   bool road_departure_enabled = true;
   double road_departure_ego_half_width_m = 1.3;
-  double road_departure_margin_m = 0.0;
+  double road_departure_margin_m = 0.15;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
@@ -241,46 +241,34 @@ struct PredictionObstacleCollisionConfig {
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
-  double min_approaching_speed_mps = 0.5;
-  double warning_distance_m = 25.0;
-  double imminent_distance_m = 12.0;
-  double critical_distance_m = 5.0;
-  double warning_ttc_sec = 4.0;
-  double imminent_ttc_sec = 2.0;
-  double critical_ttc_sec = 1.0;
-  double future_trajectory_horizon_sec = 2.5;
+  // Body-overlap debug event cutoff; later overlap only fills collision_info.
+  double warning_ttc_sec = 3.0;
+  double future_trajectory_horizon_sec = 5.0;
   double min_future_trajectory_probability = 0.05;
-  double imminent_decelerate_mps2 = -3.0;
-  double critical_decelerate_mps2 = -5.0;
 };
 
 struct OccCollisionConfig {
   bool collision_enabled = true;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
-  double future_trajectory_horizon_sec = 2.5;
+  // Body-overlap debug event cutoff; later overlap only fills collision_info.
+  double warning_ttc_sec = 3.0;
+  double future_trajectory_horizon_sec = 5.0;
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
   double ignore_behind_trailer_rear_m = 10.0;
   double lateral_buffer_m = 0.2;
-  double warning_distance_m = 2.0;
-  double imminent_distance_m = 1.0;
-  double critical_distance_m = 0.5;
-  double imminent_decelerate_mps2 = -3.0;
-  double critical_decelerate_mps2 = -5.0;
 };
 
 struct FrontVehicleCollisionAlarmConfig {
   bool enabled = true;
   double ttc_sec = 3.0;
-  // Positive required ego deceleration (m/s^2): hard-brake trigger + IMMINENT
-  // floor for decel-based severity.
+  // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
+  // floor; ledger IMM/CRIT also need TTC and hard_brake_distance.
   double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 5.0;
   double hard_brake_distance_m = 40.0;
-  double imminent_gap_m = 20.0;
-  double critical_gap_m = 8.0;
   double imminent_ttc_sec = 1.5;
   double critical_ttc_sec = 0.8;
   double same_direction_heading_deg = 60.0;
@@ -293,8 +281,6 @@ struct FrontVruCollisionAlarmConfig {
   double hard_brake_decel_mps2 = 2.0;
   double critical_decel_mps2 = 4.0;
   double hard_brake_distance_m = 25.0;
-  double imminent_gap_m = 12.0;
-  double critical_gap_m = 5.0;
   double imminent_ttc_sec = 1.5;
   double critical_ttc_sec = 0.8;
   double same_direction_heading_deg = 90.0;
@@ -306,7 +292,7 @@ struct FrontBlindZoneAlarmConfig {
   std::size_t consecutive_frames = 3;
   // Presence alert only in [0, max) kph; above this, FCW covers front risk.
   double max_ego_speed_kph = 15.0;
-  // Pedestrian / bicycle always; optionally UNKNOWN / UNKNOWN_MOVABLE.
+  // Kept for conf compatibility; all obstacle types are considered.
   bool allow_unknown = true;
   // Same-target FRONT_VEHICLE / FRONT_VRU this frame → no HMI / no ledger.
   bool suppress_when_front_collision = true;
@@ -315,16 +301,19 @@ struct FrontBlindZoneAlarmConfig {
 struct SideSqueezeAlarmConfig {
   bool enabled = true;
   std::size_t consecutive_frames = 3;
-  // WARNING: soft lateral TTC OR warning_gap (requires ego_left/right_area).
+  // Lateral TTC (needs min_lat_closing): WARNING / IMMINENT / CRITICAL.
+  // Gap bands cover already-close cases where TTC is undefined or slow.
+  // WARNING gap still fires for stationary / slow occupancy; only suppress
+  // when lateral departing speed is too high (not a squeeze).
   double min_lat_closing_mps = 0.3;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
+  double imminent_ttc_lat_sec = 1.5;
+  double critical_ttc_lat_sec = 0.8;
   double warning_gap_m = 0.70;
-  // IMMINENT / CRITICAL: gap+closing or side/corner CollisionInfo TTC.
+  double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.30;
   double critical_gap_m = 0.10;
-  double imminent_ttc_coll_sec = 1.5;
-  double critical_ttc_coll_sec = 0.8;
 };
 
 struct SideMergingAlarmConfig {
@@ -336,12 +325,11 @@ struct SideMergingAlarmConfig {
   double min_lat_closing_mps = 0.3;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  // Severity grading mirrors side_squeeze (ROI: cut-in or ego side band).
-  double weak_closing_mps = 0.15;
+  // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
+  // lateral TTC (no absolute gap bands).
   double warning_ttc_lat_sec = 3.0;
-  double warning_gap_m = 0.70;
-  double imminent_gap_m = 0.30;
-  double critical_gap_m = 0.10;
+  double imminent_ttc_lat_sec = 1.5;
+  double critical_ttc_lat_sec = 0.8;
   double imminent_ttc_coll_sec = 1.5;
   double critical_ttc_coll_sec = 0.8;
 };
@@ -360,7 +348,8 @@ struct SideVruAlarmConfig {
 
 struct RearFastApproachingAlarmConfig {
   bool enabled = true;
-  double min_closing_speed_mps = 5.0;
+  // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.
+  double min_closing_speed_mps = 0.5;
   double ttc_sec = 3.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
@@ -388,11 +377,11 @@ struct PotentialCutInAlarmConfig {
   double min_lat_closing_mps = 0.3;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  double weak_closing_mps = 0.15;
+  // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
+  // lateral TTC (no absolute gap bands).
   double warning_ttc_lat_sec = 3.0;
-  double warning_gap_m = 0.70;
-  double imminent_gap_m = 0.30;
-  double critical_gap_m = 0.10;
+  double imminent_ttc_lat_sec = 1.5;
+  double critical_ttc_lat_sec = 0.8;
   double imminent_ttc_coll_sec = 1.5;
   double critical_ttc_coll_sec = 0.8;
 };
@@ -401,6 +390,18 @@ struct WrongWayVehicleAlarmConfig {
   bool enabled = true;
   double min_heading_diff_deg = 150.0;
   double min_speed_mps = 1.0;
+  // Corridor intercept horizon (collision TTC / soft TTC + lateral arrival).
+  // Required for every candidate that already passed speed + heading; is_static
+  // does not skip intercept.
+  double ttc_sec = 3.0;
+  // IMMINENT / CRITICAL ledger (action) = TTC AND required ego decel AND
+  // hard-brake proximity, same as platoon lead FCW. HMI still latches on
+  // intercept alone (WARNING).
+  double hard_brake_decel_mps2 = 3.0;
+  double critical_decel_mps2 = 5.0;
+  double hard_brake_distance_m = 40.0;
+  double imminent_ttc_sec = 1.5;
+  double critical_ttc_sec = 0.8;
   std::size_t consecutive_frames = 3;
 };
 
@@ -418,20 +419,28 @@ struct ClassifiedRiskConfig {
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
 };
 
+// Lead FCW via ego-path body overlap vs lead (prediction or CV). Same-direction
+// first (all severities). Hit horizon = warning_ttc_sec. WARNING = path hit
+// only. IMMINENT / CRITICAL = path TTC AND required ego decel AND hard-brake
+// proximity (driving-corridor FCW, no crossing, no gap ladder).
 struct PlatoonSafetyConfig {
   bool enabled = true;
-  double warning_thw_sec = 0.8;
-  double imminent_thw_sec = 0.5;
-  double critical_thw_sec = 0.3;
-  double warning_ttc_sec = 4.0;
-  double imminent_ttc_sec = 2.0;
-  double critical_ttc_sec = 1.0;
-  double warning_distance_m = 12.0;
-  double imminent_distance_m = 8.0;
-  double critical_distance_m = 4.0;
-  double min_closing_speed_mps = 0.2;
-  double imminent_decelerate_mps2 = -2.0;
-  double critical_decelerate_mps2 = -4.0;
+  // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
+  double same_direction_heading_deg = 60.0;
+  // Path-collision search horizon / WARNING hit gate (s).
+  double warning_ttc_sec = 3.0;
+  // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
+  double hard_brake_decel_mps2 = 3.0;
+  // CRITICAL required-decel floor (m/s^2).
+  double critical_decel_mps2 = 5.0;
+  // Near-distance gate for the IMM/CRIT decel branch (same as FCW).
+  double hard_brake_distance_m = 40.0;
+  double imminent_ttc_sec = 1.5;
+  double critical_ttc_sec = 0.8;
+  std::size_t consecutive_frames = 3;
+  // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
+  // match. When false: skip both; unmatched ID falls back to the sole lead.
+  bool require_follow_ipts_mode = true;
 };
 
 // ---------------------------------------------------------------------------

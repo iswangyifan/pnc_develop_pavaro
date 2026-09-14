@@ -53,11 +53,9 @@ SafetyGuardianConfig MakeConfig() {
   alarm->min_speed_mps = 1.0;
   alarm->same_direction_heading_deg = 60.0;
   alarm->consecutive_frames = 3;
-  alarm->weak_closing_mps = 0.15;
   alarm->warning_ttc_lat_sec = 3.0;
-  alarm->warning_gap_m = 0.70;
-  alarm->imminent_gap_m = 0.30;
-  alarm->critical_gap_m = 0.10;
+  alarm->imminent_ttc_lat_sec = 1.5;
+  alarm->critical_ttc_lat_sec = 0.8;
   alarm->imminent_ttc_coll_sec = 1.5;
   alarm->critical_ttc_coll_sec = 0.8;
   config.ego_region_map.ego_half_width_m = 1.3;
@@ -84,7 +82,7 @@ void ClearLaneMergeContext(Frame* frame) {
   frame->mutable_primary_driver_model()->planning.scenario_type = 0;
 }
 
-// Cut-in corridor vehicle with kinematics + warning_gap (~0.45 m).
+// Cut-in corridor vehicle with kinematics (ttc_lat ≈ 0.9 s).
 WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
   WorldModelObstacle obstacle;
   obstacle.id = id;
@@ -142,7 +140,7 @@ void TestLeftMergingLatchesAfterThreeFrames() {
   ExpectTrue(evidence != nullptr && evidence->forbid_left &&
                  !evidence->forbid_right && evidence->allow_brake &&
                  evidence->severity == RiskSeverity::WARNING,
-             "cut_in+kin+warning_gap is WARNING with left forbid");
+             "cut_in+kin+ttc_lat=0.9 without collision is WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "left merge must light left_warn only");
@@ -228,6 +226,8 @@ void TestCutInKinPlusCollisionIsCritical() {
   SideMergingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeMergingVehicle(58, true);
+  // gap ≈ 0.45 m; vel_y_rel=-1.0 → ttc_lat=0.45 AND ttc_coll=0.7 → CRITICAL
+  obstacle.vel_y_rel = -1.0;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
@@ -239,7 +239,7 @@ void TestCutInKinPlusCollisionIsCritical() {
   const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
-             "ttc_coll=0.7 with FRONT_LEFT contact is CRITICAL");
+             "ttc_coll=0.7 AND ttc_lat=0.45 with FRONT_LEFT is CRITICAL");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
              "cut_in+kin+coll lights left_warn");
 }
@@ -270,6 +270,101 @@ void TestNoLaneMergeContextIgnored() {
              "side merging must not alarm without lane-merge context");
 }
 
+// Far cut-in vehicle; TTC_lat only.
+WorldModelObstacle MakeFarMergingVehicle(uint32_t id, double vel_y_rel) {
+  auto obstacle = MakeMergingVehicle(id, true);
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_y_rel = vel_y_rel;
+  return obstacle;
+}
+
+void TestTtcLatWarning() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  // ttc_lat ≈ 1.95/0.8 = 2.44 ∈ (1.5, 3]
+  AddProcessed(&frame, MakeFarMergingVehicle(61, -0.8));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat warn merge execute");
+  ExpectTrue(AlarmActive(frame), "far TTC_lat WARNING should latch");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "TTC_lat 2.44s should be WARNING");
+}
+
+void TestTtcLatRaisesImminent() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  // ttc_lat ≈ 1.95/1.5 = 1.3 ∈ (0.8, 1.5]; no collision → WARNING
+  AddProcessed(&frame, MakeFarMergingVehicle(62, -1.5));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat imm merge execute");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "TTC_lat 1.3s without collision stays WARNING");
+}
+
+void TestTtcLatRaisesCritical() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  // ttc_lat ≈ 1.95/3.0 = 0.65 ≤ 0.8; no collision → WARNING
+  AddProcessed(&frame, MakeFarMergingVehicle(63, -3.0));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat crit merge execute");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "TTC_lat 0.65s without collision stays WARNING");
+}
+
+void TestTtcLatAndCollRaisesImminent() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarMergingVehicle(64, -1.5);  // ttc_lat ≈ 1.3
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
+  obstacle.collision_info.ttc_sec = 1.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll imm merge execute");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=1.2 AND ttc_lat=1.3 is IMMINENT");
+}
+
+void TestTtcLatAndCollRaisesCritical() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarMergingVehicle(65, -3.0);  // ttc_lat ≈ 0.65
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
+  obstacle.collision_info.ttc_sec = 0.7;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll crit merge execute");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "ttc_coll=0.7 AND ttc_lat=0.65 is CRITICAL");
+}
+
+void TestCollCriticalLatWarningStaysWarning() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarMergingVehicle(66, -0.8);  // ttc_lat ≈ 2.44
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
+  obstacle.collision_info.ttc_sec = 0.7;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "coll-crit lat-warn merge execute");
+  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "ttc_coll=0.7 without matching lat TTC stays WARNING");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -285,6 +380,12 @@ int main() {
   deepway::safety_guardian::TestCutInKinPlusCollisionIsCritical();
   deepway::safety_guardian::TestEgoLeftAreaLatches();
   deepway::safety_guardian::TestNoLaneMergeContextIgnored();
+  deepway::safety_guardian::TestTtcLatWarning();
+  deepway::safety_guardian::TestTtcLatRaisesImminent();
+  deepway::safety_guardian::TestTtcLatRaisesCritical();
+  deepway::safety_guardian::TestTtcLatAndCollRaisesImminent();
+  deepway::safety_guardian::TestTtcLatAndCollRaisesCritical();
+  deepway::safety_guardian::TestCollCriticalLatWarningStaysWarning();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

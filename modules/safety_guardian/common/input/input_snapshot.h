@@ -67,6 +67,11 @@ struct PlanningSnapshot {
   bool find_valid_leading_vehicle = false;
   bool estop = false;
   bool collision_risk = false;
+  // LaneChangeStatus.status: 0=LANE_FOLLOW, 2=LANE_CHANGE_PREPARE, 3=LANE_CHANGE.
+  uint32_t lane_change_status = 0;
+  // Planning turn_signal / blinker (0=NONE,1=LEFT,2=RIGHT). Not used for rear
+  // LC gating; kept for debug / other consumers.
+  uint32_t turn_signal = 0;
   std::vector<PlanningTrajectoryPointSnapshot> reference_path_points;
   std::vector<PlanningTrajectoryPointSnapshot> trajectory_points;
 };

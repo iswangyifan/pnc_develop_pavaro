@@ -8,6 +8,10 @@
 #include <cmath>
 #include <iomanip>
 
+#ifndef ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
+#define ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG 0
+#endif
+
 #include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/math_utils.h"
@@ -388,9 +392,11 @@ void TruckModelOptimizer::CalculateStartPointConstraint(
                                          tractor_theta_error,
                                          init_kappa).finished();
   }
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
   ADEBUG << "Start Point: " << start_point.DebugString();
   ADEBUG << "First Reference point: " << reference_point.DebugString();
   ADEBUG << "init state: " << init_state_;
+#endif
   // TrickLocalizeError();
   last_init_l_ = init_state_(0);
   last_lane_id_ = reference_line_.id();
@@ -891,7 +897,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       ADEBUG << "Just Leave PLATOON_TOLL_GATE Scenario";
     }
   }
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
   ADEBUG << "l_convergence_rate: " << l_convergence_rate;
+#endif
   return l_convergence_rate;
 }
 
@@ -1052,10 +1060,12 @@ bool TruckModelOptimizer::InitLocalVirables(
   status_ = false;
   ocp_debug_snapshot_.valid = false;
   boundary_label_ = boundary->label();
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
   ADEBUG << "boundary_start_s_: " << boundary_start_s_;
   ADEBUG << "boundary_delta_s_: " << boundary_delta_s_;
   ADEBUG << "boundary_end_s_: " << boundary_end_s_;
   ADEBUG << "planning_end_s_: " << planning_end_s_;
+#endif
   CalculatePathBoundClear();
   return true;
 }
@@ -2282,10 +2292,25 @@ bool TruckModelOptimizer::IsTurnAround() {
              pnc::ScenarioType::LANE_FOLLOW &&
            IsTurnAround(boundary_start_s_))) {
 
-    constexpr double KkappaThr = 0.05;
+    constexpr double kKappaThr = 0.05;
+    // Set to 1 to keep the legacy single-point trigger behavior.
+    constexpr int kMinContinuousKappaPointCount = 5;
+
+    int continuous_kappa_count = 0;
+    int previous_kappa_sign = 0;
     for (const auto kappa : origin_kappas_) {
-      if (std::fabs(kappa) > KkappaThr) {
-        return true;
+      const int kappa_sign = kappa > 0.0 ? 1 : -1;
+      if (std::fabs(kappa) > kKappaThr &&
+          (previous_kappa_sign == 0 ||
+           kappa_sign == previous_kappa_sign)) {
+        ++continuous_kappa_count;
+        previous_kappa_sign = kappa_sign;
+        if (continuous_kappa_count >= kMinContinuousKappaPointCount) {
+          return true;
+        }
+      } else {
+        continuous_kappa_count = 0;
+        previous_kappa_sign = 0;
       }
     }
   }
@@ -2298,6 +2323,8 @@ bool TruckModelOptimizer::UpdateTurnAroundState(
   constexpr double kTurnAroundSpeedThreshold = 30.0 / 3.6;
   constexpr double kMaxTurnAroundRecoveryHoldTime = 3.0;
   constexpr double kTurnAroundRecoveredKappaThreshold = 0.005;
+  // Set to 1 to keep the legacy single-frame raw trigger behavior.
+  constexpr int kMinContinuousRawTurnAroundFrameCount = 5;
   const double now = pnc::Time::NowInSeconds();
   const double init_kappa = init_state_.size() > 2 ? init_state_(2) : 0.0;
   const double current_abs_kappa = std::fabs(init_kappa);
@@ -2319,6 +2346,7 @@ bool TruckModelOptimizer::UpdateTurnAroundState(
   if (init_speed_ > kTurnAroundSpeedThreshold) {
     turn_around_state_active_ = false;
     was_raw_turn_around_ = raw_is_turn_around;
+    continuous_raw_turn_around_frame_count_ = 0;
     turn_around_keep_until_time_ = 0.0;
     last_turn_around_kappa_ = current_abs_kappa;
     last_turn_around_kappa_time_ = now;
@@ -2329,6 +2357,15 @@ bool TruckModelOptimizer::UpdateTurnAroundState(
   }
 
   if (raw_is_turn_around) {
+    ++continuous_raw_turn_around_frame_count_;
+    if (continuous_raw_turn_around_frame_count_ <
+        kMinContinuousRawTurnAroundFrameCount) {
+      was_raw_turn_around_ = false;
+      last_turn_around_kappa_ = current_abs_kappa;
+      last_turn_around_kappa_time_ = now;
+      return false;
+    }
+
     turn_around_state_active_ = true;
     was_raw_turn_around_ = true;
     turn_around_keep_until_time_ = now + kMaxTurnAroundRecoveryHoldTime;
@@ -2340,6 +2377,7 @@ bool TruckModelOptimizer::UpdateTurnAroundState(
     }
     return true;
   }
+  continuous_raw_turn_around_frame_count_ = 0;
 
   if (current_abs_kappa < kTurnAroundRecoveredKappaThreshold) {
     turn_around_state_active_ = false;
@@ -2375,6 +2413,7 @@ bool TruckModelOptimizer::UpdateTurnAroundState(
 
   turn_around_state_active_ = false;
   was_raw_turn_around_ = false;
+  continuous_raw_turn_around_frame_count_ = 0;
   turn_around_keep_until_time_ = 0.0;
   last_turn_around_kappa_ = current_abs_kappa;
   last_turn_around_kappa_time_ = now;

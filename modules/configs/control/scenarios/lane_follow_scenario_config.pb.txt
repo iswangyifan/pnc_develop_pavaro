@@ -1264,7 +1264,7 @@ stage_config: {
           polish:true
           enable_print_log: false
           prediction_horizon: 30
-          control_horizon: 15
+          control_horizon: 30
           enable_warm_start: true
         }
       weight_lon_error: 1
@@ -1798,36 +1798,20 @@ stage_config: {
           ratio: 2.0
         }
         scheduler {
-          speed: 2.5 # 9kph
+          speed: 7 # 25kph
           ratio: 2.0
         }
         scheduler {
-          speed: 5 # 18kph
-          ratio: 1.8
-        }
-        scheduler {
-          speed: 7 # 25kph
-          ratio: 1.2
-        }
-        scheduler {
-          speed: 9 # 32kph
-          ratio: 1.2
-        }
-        scheduler {
           speed: 11 # 40kph
-          ratio: 1.0
+          ratio: 1.2
         }
         scheduler {
-          speed: 17 # 61kph
+          speed: 15 # 54kph
           ratio: 1.0
-        }
-        scheduler {
-          speed: 21 # 76kph
-          ratio: 0.8
         }
         scheduler {
           speed: 25 # 90kph
-          ratio: 0.8
+          ratio: 1.0
         }
       }
       steer_bound_gain_scheduler: {

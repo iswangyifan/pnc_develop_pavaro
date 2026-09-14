@@ -159,7 +159,8 @@ Pattern::Status PlatoonPattern::Process(
           scenario_type = pnc::ScenarioType::LANE_FOLLOW;
         }
       } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_1) {
-        if (frame->IsCurrentLaneMarkingValid() &&
+        if (emergency_counter_ <= emergency_counter_thres &&
+            frame->IsCurrentLaneMarkingValid() &&
             frame->GetCurrentReferenceLineInfo() != nullptr) {
           scenario_type = pnc::ScenarioType::EMERGENCY_PULL_OVER;
         } else {

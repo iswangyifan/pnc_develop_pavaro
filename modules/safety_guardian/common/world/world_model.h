@@ -281,7 +281,26 @@ struct WorldModelOccPolygon {
 struct WorldModelLanePoint {
   double x = 0.0;
   double y = 0.0;
+  // Matches pnc::RoadBoundaryPointType when has_boundary_type is true.
+  bool has_boundary_type = false;
+  int boundary_type = 0;
 };
+
+// 0=NONE, 4=VIRTUAL are crossable; 1=CURB, 2=BARRIER, 3=NATURAL, 5=DITCH
+// are not. Missing type keeps the legacy "treat as hard" behavior.
+inline bool IsNonCrossableRoadBoundaryType(int type) {
+  return type == 1 || type == 2 || type == 3 || type == 5;
+}
+
+inline bool IsHardRoadBoundaryPoint(const WorldModelLanePoint& point) {
+  return !point.has_boundary_type ||
+         IsNonCrossableRoadBoundaryType(point.boundary_type);
+}
+
+inline bool IsHardRoadBoundarySegment(const WorldModelLanePoint& start,
+                                    const WorldModelLanePoint& end) {
+  return IsHardRoadBoundaryPoint(start) && IsHardRoadBoundaryPoint(end);
+}
 
 struct WorldModelLaneLine {
   std::string id;

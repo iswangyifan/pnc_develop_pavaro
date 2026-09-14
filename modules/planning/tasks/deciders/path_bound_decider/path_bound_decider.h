@@ -109,6 +109,23 @@ class PathBoundDecider : public Task {
     kRegularCheck,
   };
 
+  enum class OccPathPlanningSpeedBand {
+    kUnder10Kmh = 0,
+    kUnder20Kmh,
+    kOver20Kmh,
+  };
+
+  enum class NonTollOccPolicyResetReason {
+    kNone = 0,
+    kFlagDisabled,
+    kTollGate,
+    kHighSpeed,
+    kReferenceLineChanged,
+    kReferenceSJump,
+    kInvalidReferenceLine,
+    kLargeKappa,
+  };
+
   struct PathBoundBlockingResult {
     bool valid = false;
     BlockType type = BlockType::kNo;
@@ -406,6 +423,48 @@ class PathBoundDecider : public Task {
   double CalculateStaticObstacleLatBufferByDynamicLUT(
       const Obstacle& obstacle, const double default_buffer) const;
 
+  OccPathPlanningSpeedBand GetOccPathPlanningSpeedBand(
+      const double speed) const;
+
+  bool ShouldUseTollGateOccInPathPlanning() const;
+
+  bool ShouldUseNonTollGateOccInPathPlanning(const Obstacle& obstacle);
+
+  bool ShouldUseOccInPathPlanning(const Obstacle& obstacle);
+
+  double GetOccObstacleLatBuffer(
+      const Obstacle& obstacle, const double default_buffer) const;
+
+  double GetOccObstacleLatBuffer() const;
+
+  void PrepareNonTollGateOccTemporalPolicy(const size_t candidate_count);
+
+  void FinalizeNonTollGateOccTemporalPolicy();
+
+  void ResetNonTollGateOccTemporalPolicy(
+      const NonTollOccPolicyResetReason reset_reason);
+
+  bool IsNonTollGateOccSpatiallyValid(const Obstacle& obstacle);
+
+  double MaxFilteredKappaInForwardRange(const double forward_distance) const;
+
+  double GetNonTollGateOccLateralRoi() const;
+
+  bool IsNonTollGateOccWithinLateralRoi(const Obstacle& obstacle) const;
+
+  bool MatchNonTollGateOccTemporalState(
+      const Obstacle& obstacle, size_t* const matched_index) const;
+
+  int NonTollGateOccConfirmFrames(
+      const OccPathPlanningSpeedBand speed_band) const;
+
+  int NonTollGateOccReleaseHoldFrames(
+      const OccPathPlanningSpeedBand speed_band) const;
+
+  void AppendNonTollGateVirtualOccHoldEdges(
+      const double obstacle_lon_end_buffer,
+      std::vector<ObstacleEdge>* const sorted_obstacles);
+
   bool PlanningStartPointState(
       const Frame& frame, const ReferenceLineInfo& reference_line_info,
       const PathBound& path_bound,
@@ -449,6 +508,8 @@ class PathBoundDecider : public Task {
       const double s, const double free_left_l,
       const double free_right_l) const;
 
+  void BuildLeadVehiclePathEnvelope(const ReferenceLine& reference_line);
+
   pnc::Box2d GenerateTractorBox (
     const pnc::PathPoint& path_point) const;
 
@@ -476,6 +537,16 @@ class PathBoundDecider : public Task {
   struct TollGateOccSourceMask {
     std::uint8_t right = 0U;
     std::uint8_t left = 0U;
+  };
+
+  struct NonTollOccObservationState {
+    double start_s = 0.0;
+    double end_s = 0.0;
+    double start_l = 0.0;
+    double end_l = 0.0;
+    int confirmed_frames = 0;
+    int release_hold_frames = 0;
+    bool confirmed = false;
   };
 
   double adc_frenet_s_ = 0.0;
@@ -525,6 +596,24 @@ class PathBoundDecider : public Task {
   bool toll_gate_occ_state_valid_ = false;
   mutable double toll_gate_occ_target_l_ema_ = 0.0;
   mutable bool toll_gate_occ_target_l_ema_valid_ = false;
+
+  std::vector<NonTollOccObservationState> non_toll_occ_states_;
+  std::vector<NonTollOccObservationState> non_toll_occ_next_states_;
+  std::vector<bool> non_toll_occ_state_matched_;
+  std::string non_toll_occ_reference_line_id_;
+  double non_toll_occ_previous_adc_s_ = 0.0;
+  bool non_toll_occ_state_valid_ = false;
+  bool non_toll_occ_policy_active_ = false;
+  double non_toll_occ_policy_speed_band_debug_ = 0.0;
+  double non_toll_occ_policy_reset_reason_debug_ = 0.0;
+  size_t non_toll_occ_policy_candidate_count_ = 0U;
+  size_t non_toll_occ_policy_confirmed_count_ = 0U;
+  size_t non_toll_occ_policy_pending_count_ = 0U;
+  size_t non_toll_occ_policy_hold_count_ = 0U;
+  size_t non_toll_occ_policy_virtual_hold_edge_count_ = 0U;
+  size_t non_toll_occ_policy_lateral_roi_reject_count_ = 0U;
+  double non_toll_occ_policy_max_forward_kappa_debug_ = 0.0;
+  double non_toll_occ_policy_lateral_roi_debug_ = 0.0;
 
   PathBoundBlockingResult last_init_obstacle_blocking_result_;
   mutable PathBoundBlockingResult last_check_blocking_result_;

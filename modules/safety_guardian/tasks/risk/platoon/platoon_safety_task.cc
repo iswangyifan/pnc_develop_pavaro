@@ -10,21 +10,33 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <vector>
 
+#include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_predicted_trajectory.h"
+#include "common/geometry/geometry2d.h"
+#include "common/input/input_snapshot.h"
 #include "common/logger.h"
-#include "common/risk/risk_evidence.h"
-#include "common/risk/risk_ordering.h"
+#include "common/risk/risk_common.h"
+#include "common/types/ego_state.h"
+#include "common/world/world_model.h"
 #include "lead_vehicle.pb.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
 namespace {
 
+namespace geom = geometry;
+
 constexpr uint32_t kIptsPlatoonFollowMode = 2;
 constexpr uint32_t kIptsVehicleFollowMode = 3;
 constexpr double kDefaultLeadLengthM = 12.0;
-constexpr double kLongitudinalLatGateM = 4.0;
+constexpr double kDefaultLeadWidthM = 2.5;
+// Cartesian |y| gate for treating a lead as on-path (not adjacent-lane).
+constexpr double kLongitudinalLatGateM = 2.5;
 constexpr double kMinLeadLengthM = 0.1;
+constexpr double kMinLeadWidthM = 0.1;
 
 bool IsFresh(const TopicState& topic_state, double now_sec,
              double timeout_sec) {
@@ -95,45 +107,257 @@ double LeadLengthM(const pnc::LeadVehicle& lead) {
   return kDefaultLeadLengthM;
 }
 
-RiskSeverity MaxSeverity(RiskSeverity lhs, RiskSeverity rhs) {
-  return RiskSeverityPriority(lhs) >= RiskSeverityPriority(rhs) ? lhs : rhs;
+double LeadWidthM(const pnc::LeadVehicle& lead) {
+  if (lead.has_width() && lead.width() > kMinLeadWidthM) {
+    return lead.width();
+  }
+  return kDefaultLeadWidthM;
 }
 
-RiskSeverity ClassifyLowerIsWorse(double value, double warning, double imminent,
-                                  double critical) {
-  if (!IsFinite(value)) {
-    return RiskSeverity::NONE;
+double LeadHeading(const pnc::LeadVehicle& lead, const EgoState& ego) {
+  if (lead.has_position() && IsFinite(lead.position().theta())) {
+    return lead.position().theta();
   }
-  if (value <= critical) {
-    return RiskSeverity::CRITICAL;
+  if (ego.valid && IsFinite(ego.loc_heading)) {
+    return ego.loc_heading;
   }
-  if (value <= imminent) {
-    return RiskSeverity::IMMINENT;
-  }
-  if (value <= warning) {
-    return RiskSeverity::WARNING;
-  }
-  return RiskSeverity::NONE;
-}
-
-const char* SeverityName(RiskSeverity severity) {
-  switch (severity) {
-    case RiskSeverity::WARNING:
-      return "WARNING";
-    case RiskSeverity::IMMINENT:
-      return "IMMINENT";
-    case RiskSeverity::CRITICAL:
-      return "CRITICAL";
-    case RiskSeverity::NONE:
-    default:
-      return "NONE";
-  }
+  return 0.0;
 }
 
 double LeadConfidence(const pnc::LeadVehicle& lead) {
   const uint32_t source =
       lead.has_message_source() ? lead.message_source() : 0U;
   return (source == 1U || source == 2U) ? 1.0 : 0.8;
+}
+
+bool ResolveLeadGap(const pnc::LeadVehicle& lead,
+                    const PlanningSnapshot& planning, double ego_front_offset_m,
+                    double* gap_m, bool* lead_ahead) {
+  if (gap_m == nullptr || lead_ahead == nullptr) {
+    return false;
+  }
+  *gap_m = std::numeric_limits<double>::quiet_NaN();
+  *lead_ahead = false;
+  if (lead.has_position() && IsFinite(lead.position().x()) &&
+      IsFinite(lead.position().y())) {
+    const double lead_x = lead.position().x();
+    const double lead_y = lead.position().y();
+    *lead_ahead = lead_x > 0.0;
+    if (*lead_ahead && std::fabs(lead_y) <= kLongitudinalLatGateM) {
+      *gap_m = lead_x - ego_front_offset_m - 0.5 * LeadLengthM(lead);
+    }
+  } else if (planning.front_bumper_distance_m > 0.0 &&
+             IsFinite(planning.front_bumper_distance_m)) {
+    *gap_m = planning.front_bumper_distance_m;
+    *lead_ahead = true;
+  }
+  return *lead_ahead && IsFinite(*gap_m);
+}
+
+struct LeadPoseSample {
+  double x = 0.0;
+  double y = 0.0;
+  double theta = 0.0;
+};
+
+bool LeadPoseAtTime(const pnc::LeadVehicle& lead, const EgoState& ego,
+                    double time_sec, LeadPoseSample* sample) {
+  if (sample == nullptr || time_sec < 0.0) {
+    return false;
+  }
+
+  if (lead.prediction_trajectory_size() > 0) {
+    const auto& traj = lead.prediction_trajectory();
+    auto point_pose = [](const pnc::TrajectoryPoint& tp, LeadPoseSample* out) {
+      if (!tp.has_path_point()) {
+        return false;
+      }
+      const auto& pp = tp.path_point();
+      if (!IsFinite(pp.x()) || !IsFinite(pp.y())) {
+        return false;
+      }
+      out->x = pp.x();
+      out->y = pp.y();
+      out->theta = pp.has_theta() && IsFinite(pp.theta()) ? pp.theta() : 0.0;
+      return true;
+    };
+
+    LeadPoseSample first;
+    if (!point_pose(traj.Get(0), &first)) {
+      return false;
+    }
+    const double t0 =
+        traj.Get(0).has_relative_time() ? traj.Get(0).relative_time() : 0.0;
+    if (time_sec <= t0 + geom::kEpsilon) {
+      *sample = first;
+      return true;
+    }
+    for (int i = 1; i < traj.size(); ++i) {
+      const auto& end_tp = traj.Get(i);
+      const double t_end =
+          end_tp.has_relative_time() ? end_tp.relative_time() : t0;
+      LeadPoseSample end;
+      if (!point_pose(end_tp, &end)) {
+        continue;
+      }
+      if (time_sec <= t_end + geom::kEpsilon) {
+        const auto& start_tp = traj.Get(i - 1);
+        LeadPoseSample start;
+        if (!point_pose(start_tp, &start)) {
+          *sample = end;
+          return true;
+        }
+        const double t_start = start_tp.has_relative_time()
+                                   ? start_tp.relative_time()
+                                   : t0;
+        const double span = t_end - t_start;
+        const double ratio =
+            span > geom::kEpsilon ? (time_sec - t_start) / span : 1.0;
+        sample->x = start.x + (end.x - start.x) * ratio;
+        sample->y = start.y + (end.y - start.y) * ratio;
+        const double dtheta = std::atan2(std::sin(end.theta - start.theta),
+                                         std::cos(end.theta - start.theta));
+        sample->theta = start.theta + dtheta * ratio;
+        return true;
+      }
+    }
+    // Past last prediction sample: hold terminal pose (no free extrapolation).
+    return point_pose(traj.Get(traj.size() - 1), sample);
+  }
+
+  if (!lead.has_position() || !IsFinite(lead.position().x()) ||
+      !IsFinite(lead.position().y())) {
+    return false;
+  }
+  const double heading =
+      (lead.position().has_theta() && IsFinite(lead.position().theta()))
+          ? lead.position().theta()
+          : (ego.valid && IsFinite(ego.loc_heading) ? ego.loc_heading : 0.0);
+  const double speed =
+      lead.has_speed() && IsFinite(lead.speed()) ? std::max(0.0, lead.speed())
+                                                 : 0.0;
+  const double accel =
+      SanitizeLeadAccelerate(lead.has_accelerate() ? lead.accelerate() : 0.0);
+  const double ds = speed * time_sec + 0.5 * accel * time_sec * time_sec;
+  sample->x = lead.position().x() + ds * std::cos(heading);
+  sample->y = lead.position().y() + ds * std::sin(heading);
+  sample->theta = heading;
+  return true;
+}
+
+geom::Polygon2D BuildLeadPolygon(const LeadPoseSample& pose, double length_m,
+                                 double width_m) {
+  return geom::BuildOrientedBox({pose.x, pose.y}, pose.theta, 0.5 * length_m,
+                                0.5 * width_m);
+}
+
+struct PathCollisionHit {
+  bool valid = false;
+  double ttc_sec = std::numeric_limits<double>::infinity();
+  double path_s = std::numeric_limits<double>::quiet_NaN();
+  double lead_x = 0.0;
+  double lead_y = 0.0;
+};
+
+// Body-overlap along ego predicted trajectory vs lead (prediction or CV).
+// Planning lateral diversion that clears the lead ⇒ no hit.
+PathCollisionHit EvaluateLeadPathCollision(
+    const pnc::LeadVehicle& lead, const EgoState& ego,
+    const EgoPredictedTrajectory& ego_traj, double horizon_sec) {
+  PathCollisionHit hit;
+  if (!ego_traj.HasTimeTrajectory() || horizon_sec <= 0.0) {
+    return hit;
+  }
+  const double length = LeadLengthM(lead);
+  const double width = LeadWidthM(lead);
+
+  for (const auto& sample : ego_traj.trajectory_samples) {
+    if (!IsFinite(sample.relative_time) || sample.relative_time < 0.0) {
+      continue;
+    }
+    if (sample.relative_time > horizon_sec + geom::kEpsilon) {
+      break;
+    }
+    LeadPoseSample lead_pose;
+    if (!LeadPoseAtTime(lead, ego, sample.relative_time, &lead_pose)) {
+      continue;
+    }
+    const geom::Polygon2D lead_poly =
+        BuildLeadPolygon(lead_pose, length, width);
+
+    auto overlaps = [&](const std::vector<geom::Point2D>& poly) {
+      if (poly.size() < 3) {
+        return false;
+      }
+      return geom::DistancePolygonToPolygonWithBroadPhase(poly, lead_poly,
+                                                         0.0) <= geom::kEpsilon;
+    };
+
+    bool body_hit = overlaps(sample.tractor_polygon);
+    if (!body_hit && sample.trailer_valid) {
+      body_hit = overlaps(sample.trailer_polygon);
+    }
+    if (!body_hit) {
+      continue;
+    }
+    hit.valid = true;
+    hit.ttc_sec = sample.relative_time;
+    hit.path_s = sample.path_s;
+    hit.lead_x = lead_pose.x;
+    hit.lead_y = lead_pose.y;
+    return hit;
+  }
+  return hit;
+}
+
+WorldModelObstacle BuildLeadProxy(const pnc::LeadVehicle& lead,
+                                  const EgoState& ego, double gap_m,
+                                  double ego_front_offset_m,
+                                  const PathCollisionHit& path_hit) {
+  WorldModelObstacle obstacle;
+  obstacle.id = lead.id() >= 0 ? static_cast<uint32_t>(lead.id()) : 0U;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.confidence = LeadConfidence(lead);
+  obstacle.length = LeadLengthM(lead);
+  obstacle.width = LeadWidthM(lead);
+
+  const double heading = LeadHeading(lead, ego);
+  obstacle.heading = heading;
+  if (lead.has_position()) {
+    obstacle.x = lead.position().x();
+    obstacle.y = lead.position().y();
+  } else {
+    obstacle.x = gap_m + std::max(0.0, ego_front_offset_m);
+    obstacle.y = 0.0;
+  }
+
+  const double lead_speed =
+      lead.has_speed() && IsFinite(lead.speed()) ? std::max(0.0, lead.speed())
+                                                 : 0.0;
+  const double lead_accel =
+      SanitizeLeadAccelerate(lead.has_accelerate() ? lead.accelerate() : 0.0);
+  const double cos_h = std::cos(heading);
+  const double sin_h = std::sin(heading);
+  obstacle.vx = lead_speed * cos_h;
+  obstacle.vy = lead_speed * sin_h;
+  obstacle.ax = lead_accel * cos_h;
+  obstacle.ay = lead_accel * sin_h;
+
+  const double ego_speed = ego.valid ? std::max(0.0, ego.speed_mps) : 0.0;
+  obstacle.vel_x_rel = lead_speed - ego_speed;
+  obstacle.sl_coordinate.SL_s = gap_m + std::max(0.0, ego_front_offset_m);
+  obstacle.sl_coordinate.SL_l = obstacle.y;
+
+  if (path_hit.valid) {
+    obstacle.ttc_sec = path_hit.ttc_sec;
+    obstacle.collision_info.evaluated = true;
+    obstacle.collision_info.has_collision = true;
+    obstacle.collision_info.ttc_sec = path_hit.ttc_sec;
+    obstacle.collision_info.path_s = path_hit.path_s;
+  } else {
+    obstacle.ttc_sec = std::numeric_limits<double>::infinity();
+  }
+  return obstacle;
 }
 
 }  // namespace
@@ -146,7 +370,7 @@ PlatoonSafetyTask::PlatoonSafetyTask(
 
 bool PlatoonSafetyTask::Init() { return true; }
 
-void PlatoonSafetyTask::Reset() {}
+void PlatoonSafetyTask::Reset() { consecutive_hit_frames_ = 0; }
 
 bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   (void)output;
@@ -156,7 +380,9 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
 
   const auto& config = injector_->internal()->config();
   const auto& platoon_config = config.platoon_safety;
+
   if (!platoon_config.enabled) {
+    consecutive_hit_frames_ = 0;
     return true;
   }
 
@@ -170,143 +396,142 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   const uint32_t ipts_function_mode = use_platoon
       ? primary.Platoon().ipts_function_mode
       : planning.ipts_function_mode;
-  const bool is_in_same_lane = use_platoon ? primary.Platoon().is_in_same_lane
-                                           : planning.is_in_same_lane;
 
-  if (!HasFollowVehicleId(follow_vehicle_id) ||
-      !InFollowContext(ipts_function_mode)) {
-    return true;
+  if (platoon_config.require_follow_ipts_mode) {
+    if (!HasFollowVehicleId(follow_vehicle_id) ||
+        !InFollowContext(ipts_function_mode)) {
+      consecutive_hit_frames_ = 0;
+      return true;
+    }
   }
 
   const double timeout_sec = config.world_model.topic_timeout_sec;
   if (!IsFresh(input.lead_vehicles, frame->timestamp_sec(), timeout_sec)) {
+    consecutive_hit_frames_ = 0;
     return true;
   }
 
-  const pnc::LeadVehicle* lead = SelectDesignatedLead(
-      input.lead_vehicles_snapshot, follow_vehicle_id);
+  const pnc::LeadVehicles& lead_vehicles = input.lead_vehicles_snapshot;
+  const pnc::LeadVehicle* lead = nullptr;
+  if (HasFollowVehicleId(follow_vehicle_id)) {
+    lead = SelectDesignatedLead(lead_vehicles, follow_vehicle_id);
+  }
+  if (lead == nullptr && !platoon_config.require_follow_ipts_mode &&
+      lead_vehicles.lead_vehicles_size() == 1) {
+    lead = &lead_vehicles.lead_vehicles(0);
+  }
   if (lead == nullptr) {
+    consecutive_hit_frames_ = 0;
     return true;
   }
 
-  const double ego_front_offset_m =
-      std::max(0.0, config.prediction_obstacle_collision.ego_front_offset_m);
+  const EgoState& ego = frame->ego_model().State();
+  WorldModelObstacle heading_stub;
+  heading_stub.heading = LeadHeading(*lead, ego);
+  if (!classified_alarm::IsSameDirection(
+          heading_stub, ego, platoon_config.same_direction_heading_deg)) {
+    consecutive_hit_frames_ = 0;
+    std::ostringstream info;
+    info.setf(std::ios::fixed);
+    info.precision(1);
+    info << "platoon lead FCW: active=N miss=not_same_dir lead_id="
+         << lead->id() << " hd="
+         << classified_alarm::HeadingAbsDiffDeg(heading_stub, ego) << "/"
+         << platoon_config.same_direction_heading_deg;
+    classified_alarm::LogClassifiedStatus(false, info.str());
+    return true;
+  }
+
+  double ego_front_offset_m = config.ego_region_map.ego_front_offset_m;
+  if (ego_front_offset_m <= 0.0) {
+    ego_front_offset_m =
+        config.prediction_obstacle_collision.ego_front_offset_m;
+  }
+
   double gap_m = std::numeric_limits<double>::quiet_NaN();
   bool lead_ahead = false;
-  if (lead->has_position() && IsFinite(lead->position().x()) &&
-      IsFinite(lead->position().y())) {
-    const double lead_x = lead->position().x();
-    const double lead_y = lead->position().y();
-    lead_ahead = lead_x > 0.0;
-    if (lead_ahead && std::fabs(lead_y) <= kLongitudinalLatGateM) {
-      gap_m = lead_x - ego_front_offset_m - 0.5 * LeadLengthM(*lead);
-    }
-  } else if (planning.front_bumper_distance_m > 0.0 &&
-             IsFinite(planning.front_bumper_distance_m)) {
-    gap_m = planning.front_bumper_distance_m;
-    lead_ahead = true;
-  }
-  if (!lead_ahead || !IsFinite(gap_m)) {
-    return true;
-  }
-  if (!is_in_same_lane && gap_m > 0.0) {
+  if (!ResolveLeadGap(*lead, planning, ego_front_offset_m, &gap_m,
+                      &lead_ahead)) {
+    consecutive_hit_frames_ = 0;
     return true;
   }
 
-  const double ego_speed_mps = std::max(0.0, frame->ego_model().SpeedMpsOr(0.0));
-  const double lead_speed_mps =
-      lead->has_speed() && IsFinite(lead->speed()) ? std::max(0.0, lead->speed())
-                                                   : 0.0;
-  const double closing_speed_mps = ego_speed_mps - lead_speed_mps;
-  const double lead_accel_mps2 = SanitizeLeadAccelerate(
-      lead->has_accelerate() ? lead->accelerate() : 0.0);
+  const EgoPredictedTrajectory& ego_traj =
+      frame->ego_model().PredictedTrajectory();
+  const PathCollisionHit path_hit = EvaluateLeadPathCollision(
+      *lead, ego, ego_traj, platoon_config.warning_ttc_sec);
+  const bool raw_hit = path_hit.valid;
 
-  double thw_sec = std::numeric_limits<double>::infinity();
-  if (gap_m > 0.0 && ego_speed_mps > 1.0e-3) {
-    thw_sec = gap_m / ego_speed_mps;
-  }
-  double ttc_sec = std::numeric_limits<double>::infinity();
-  if (gap_m > 0.0 &&
-      closing_speed_mps >= platoon_config.min_closing_speed_mps) {
-    ttc_sec = gap_m / closing_speed_mps;
-  }
-
-  RiskSeverity severity = RiskSeverity::NONE;
-  const char* trigger = "none";
-  if (gap_m <= 0.0) {
-    severity = RiskSeverity::CRITICAL;
-    trigger = "overlap";
-    gap_m = 0.0;
-    ttc_sec = 0.0;
+  if (raw_hit) {
+    ++consecutive_hit_frames_;
   } else {
-    const RiskSeverity distance_severity = ClassifyLowerIsWorse(
-        gap_m, platoon_config.warning_distance_m,
-        platoon_config.imminent_distance_m, platoon_config.critical_distance_m);
-    const RiskSeverity thw_severity = ClassifyLowerIsWorse(
-        thw_sec, platoon_config.warning_thw_sec, platoon_config.imminent_thw_sec,
-        platoon_config.critical_thw_sec);
-    const RiskSeverity ttc_severity = ClassifyLowerIsWorse(
-        ttc_sec, platoon_config.warning_ttc_sec, platoon_config.imminent_ttc_sec,
-        platoon_config.critical_ttc_sec);
-    severity = MaxSeverity(distance_severity,
-                           MaxSeverity(thw_severity, ttc_severity));
-    if (distance_severity == severity &&
-        severity != RiskSeverity::NONE) {
-      trigger = "distance";
-    } else if (thw_severity == severity &&
-               severity != RiskSeverity::NONE) {
-      trigger = "thw";
-    } else if (ttc_severity == severity &&
-               severity != RiskSeverity::NONE) {
-      trigger = "ttc";
-    }
-
-    const bool near_enough =
-        gap_m <= platoon_config.warning_distance_m ||
-        (IsFinite(thw_sec) && thw_sec <= platoon_config.warning_thw_sec);
-    if (near_enough) {
-      RiskSeverity brake_severity = RiskSeverity::NONE;
-      if (lead_accel_mps2 <= platoon_config.critical_decelerate_mps2) {
-        brake_severity = RiskSeverity::CRITICAL;
-      } else if (lead_accel_mps2 <= platoon_config.imminent_decelerate_mps2) {
-        brake_severity = RiskSeverity::IMMINENT;
-      }
-      if (RiskSeverityPriority(brake_severity) >
-          RiskSeverityPriority(severity)) {
-        severity = brake_severity;
-        trigger = "lead_hard_brake";
-      }
-    }
+    consecutive_hit_frames_ = 0;
   }
 
-  if (severity == RiskSeverity::NONE) {
-    return true;
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(platoon_config.consecutive_frames);
+  const bool platoon_alarm_active = consecutive_hit_frames_ >= required_frames;
+
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  // OR into the same FCW HMI bits; never clear an alarm already set this frame
+  // by FrontVehicleCollisionAlarmTask.
+  if (platoon_alarm_active) {
+    alarms->front_veh_collision_warn.active = true;
+    alarms->front_warn.active = true;
+
+    const WorldModelObstacle proxy =
+        BuildLeadProxy(*lead, ego, gap_m, ego_front_offset_m, path_hit);
+    const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
+        proxy, ego, ego_front_offset_m,
+        classified_alarm::MakeTtcAndDecelProximityParams(platoon_config));
+
+    const std::string evidence_target_id =
+        HasFollowVehicleId(follow_vehicle_id) ? follow_vehicle_id
+                                              : std::to_string(lead->id());
+    RiskEvidence evidence;
+    evidence.source = RiskSource::CLASSIFIED;
+    evidence.severity = severity;
+    evidence.hazard_class = RiskHazardClass::FRONT_VEHICLE;
+    evidence.direction = RiskDirection::FRONT;
+    evidence.forbid_left = false;
+    evidence.forbid_right = false;
+    evidence.allow_brake = true;
+    evidence.target_id = evidence_target_id;
+    evidence.ttc_sec = path_hit.ttc_sec;
+    evidence.time_to_overlap_sec = path_hit.ttc_sec;
+    evidence.longitudinal_distance_m = gap_m;
+    evidence.center_distance_m =
+        lead->has_position()
+            ? std::hypot(lead->position().x(), lead->position().y())
+            : std::fabs(gap_m);
+    evidence.confidence = proxy.confidence;
+    std::ostringstream reason;
+    reason.setf(std::ios::fixed);
+    reason.precision(2);
+    reason << "platoon_lead_path_collision"
+           << " gap=" << gap_m << "m path_ttc=" << path_hit.ttc_sec
+           << "s path_s=" << path_hit.path_s << "m";
+    evidence.reason = reason.str();
+    frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   }
 
-  RiskEvidence evidence;
-  evidence.source = RiskSource::PLATOON;
-  evidence.severity = severity;
-  evidence.direction = RiskDirection::FRONT;
-  evidence.target_id = follow_vehicle_id;
-  evidence.longitudinal_distance_m = gap_m;
-  evidence.center_distance_m =
-      lead->has_position() ? std::hypot(lead->position().x(), lead->position().y())
-                           : std::fabs(gap_m);
-  evidence.ttc_sec = ttc_sec;
-  evidence.confidence = LeadConfidence(*lead);
-  std::ostringstream reason;
-  reason.setf(std::ios::fixed);
-  reason.precision(2);
-  reason << "platoon lead " << trigger << " gap=" << gap_m
-         << "m thw=" << thw_sec << "s ttc=" << ttc_sec
-         << "s closing=" << closing_speed_mps
-         << "mps lead_a=" << lead_accel_mps2 << "mps2";
-  evidence.reason = reason.str();
-  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
-
-  AINFO << "platoon lead collision: id=" << follow_vehicle_id
-        << " severity=" << SeverityName(severity)
-        << " " << evidence.reason;
+  {
+    std::ostringstream info;
+    info.setf(std::ios::fixed);
+    info.precision(2);
+    info << "platoon lead FCW: active="
+         << classified_alarm::Yn(platoon_alarm_active)
+         << " lead_id=" << lead->id() << " follow_id=" << follow_vehicle_id
+         << " gap=" << gap_m
+         << " path_hit=" << classified_alarm::Yn(path_hit.valid)
+         << " path_ttc="
+         << (path_hit.valid ? path_hit.ttc_sec
+                            : std::numeric_limits<double>::infinity())
+         << " ego_traj=" << classified_alarm::Yn(ego_traj.HasTimeTrajectory())
+         << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
+         << " raw_hit=" << classified_alarm::Yn(raw_hit);
+    classified_alarm::LogClassifiedStatus(platoon_alarm_active, info.str());
+  }
   return true;
 }
 

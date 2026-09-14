@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260909.183555;
+    (*nv_ptr_)["lat_controller_version"] = 20260914.094555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -1616,9 +1616,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   }
 
   // zjc@20260827 Add: Smooth transition for switching between dual MPC
-  const double kMpcSmoothTransitionThreshDeg = 3.0;
+  const double kMpcSmoothTransitionThreshDeg = 10.0;
   const double kMpcSmoothTransitionThreshTime = 2.0;
-  const double kMpcSmoothTransitionStep = 1.0;
+  const double kMpcSmoothTransitionStep = 3.0;
   const double delta_mpc_desired = std::abs(steer_cmd_blended - prev_mpc_steer_out);
 
   if ((use_cartesian_output != prev_use_cartesian_output_) && 
@@ -2062,35 +2062,24 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // zjc@20260904: Reduce the heading_error_comp_lookahead output at high speeds
   // compute_steer_heading_comp() 是基于kp=1的航向角误差的P控制器，无ID控制，高速阶段航向角误差补偿量过大导致车辆画龙
+  double heading_error_comp_kp = 1.0;
   if (!use_cartesian_output && std::abs(max_kappa) < 1.0 / 1000.0) {
-    double kp = 0.5;
     if (pnc::TruckStateProvider::speed() > 75.0 / 3.6) {
-      kp = 0.2;
+      heading_error_comp_kp = 0.2;
     } else if (pnc::TruckStateProvider::speed() > 60.0 / 3.6) {
-      kp = 0.3;
+      heading_error_comp_kp = 0.3;
     } else if (pnc::TruckStateProvider::speed() > 40.0 / 3.6) {
-      kp = 0.4;
+      heading_error_comp_kp = 0.4;
     } else {
-      kp = 0.5;
+      heading_error_comp_kp = 0.5;
     }
-    steer_heading_error_comp_lookahead = 0.0 - kp * lookahead_heading_error_used;
   }
+  // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
+  const double smooth_alpha_kp = 0.02;
+  heading_error_comp_kp_ += smooth_alpha_kp * (heading_error_comp_kp - heading_error_comp_kp_);
+  heading_error_comp_kp_ = pnc::Clamp(heading_error_comp_kp_, 0.2, 1.0);
+  steer_heading_error_comp_lookahead = 0.0 - heading_error_comp_kp_ * lookahead_heading_error_used;
   
-  const double steer_comp_rate_limit = 3.0; // deg/s
-  const double steer_comp_setp_limit = steer_comp_rate_limit * FLAGS_control_period / kRadToSteerDeg;
-  double diff_steer_heading_error_comp_lookahead = steer_heading_error_comp_lookahead - 
-                                                   prev_steer_heading_error_comp_lookahead_;
-  if (std::abs(diff_steer_heading_error_comp_lookahead) > steer_comp_setp_limit) {
-    if (diff_steer_heading_error_comp_lookahead > 0.0) {
-      steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ + 
-                                         steer_comp_setp_limit;
-    } else {
-      steer_heading_error_comp_lookahead = prev_steer_heading_error_comp_lookahead_ - 
-                                         steer_comp_setp_limit;
-    }
-  }
-  prev_steer_heading_error_comp_lookahead_ = steer_heading_error_comp_lookahead;
-
   steer_heading_error_comp_lookahead = pnc::Clamp(steer_heading_error_comp_lookahead,
     -heading_comp_limit_rad, heading_comp_limit_rad);
   double steer_heading_error_lookahead =

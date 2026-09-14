@@ -107,6 +107,15 @@ void PlanningConversion(
       msg->join_platoon_status().find_valid_leading_vehicle();
   snapshot->estop = msg->estop().is_estop();
   snapshot->collision_risk = msg->collision_risk();
+  if (msg->has_lane_change_status()) {
+    snapshot->lane_change_status = msg->lane_change_status().status();
+    if (msg->lane_change_status().has_turn_signal()) {
+      snapshot->turn_signal = msg->lane_change_status().turn_signal();
+    }
+  }
+  if (snapshot->turn_signal == 0 && msg->has_turn_signal()) {
+    snapshot->turn_signal = msg->turn_signal();
+  }
 
   snapshot->reference_path_points.reserve(msg->path_point_size());
   for (const auto& path_point : msg->path_point()) {

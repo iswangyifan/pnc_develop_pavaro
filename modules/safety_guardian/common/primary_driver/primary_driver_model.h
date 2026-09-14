@@ -35,6 +35,10 @@ struct PrimaryPlanningBehavior {
   std::string follow_vehicle_id;
   bool estop = false;
   bool collision_risk = false;
+  // LaneChangeStatus.status: 0=LANE_FOLLOW, 2=LANE_CHANGE_PREPARE, 3=LANE_CHANGE.
+  uint32_t lane_change_status = 0;
+  // 0=TURN_NONE, 1=TURN_LEFT, 2=TURN_RIGHT.
+  uint32_t turn_signal = 0;
   PlanningTrajectorySummary trajectory_summary;
   std::vector<WorldModelTrajectoryPoint> trajectory;
   std::vector<WorldModelTrajectoryPoint> reference_path;

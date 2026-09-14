@@ -401,20 +401,20 @@ std::string ClassifyOccTriggerType(double body_distance_m,
   return "NEAR_PATH";
 }
 
-RiskSeverity ClassifyRisk(double body_distance_m, double buffered_distance_m,
-                          double stop_corridor_distance_m,
-                          const OccCollisionConfig &config) {
-  (void)config;
+RiskSeverity ClassifyRisk(double body_distance_m) {
   if (body_distance_m <= geom::kEpsilon) {
-    return RiskSeverity::CRITICAL;
+    return RiskSeverity::WARNING;
   }
-  if (buffered_distance_m <= geom::kEpsilon ||
-      stop_corridor_distance_m <= geom::kEpsilon) {
-    return RiskSeverity::IMMINENT;
-  }
-  // WARNING / NEAR_PATH proximity grading temporarily disabled; only
-  // body/buffer/stop-corridor overlap produces risk for now.
+  // Buffer / stop-corridor / near-path do not write debug or the risk ledger.
   return RiskSeverity::NONE;
+}
+
+RiskSeverity ClassifyOccDebugSeverity(
+    double time_sec, const OccCollisionConfig &config) {
+  if (!std::isfinite(time_sec) || time_sec > config.warning_ttc_sec) {
+    return RiskSeverity::NONE;
+  }
+  return RiskSeverity::WARNING;
 }
 
 bool ShouldReplaceCandidate(const OccCollisionCandidate &candidate,
@@ -675,9 +675,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
           bool occ_dynamic, bool occ_has_velocity, double occ_vx, double occ_vy,
           const CollisionContactDetail &body_contact,
           const CollisionContactDetail &buffered_contact) {
-        const RiskSeverity severity =
-            ClassifyRisk(body_distance_m, buffered_distance_m,
-                         stop_corridor_distance_m, config);
+        const RiskSeverity severity = ClassifyRisk(body_distance_m);
         if (severity == RiskSeverity::NONE) {
           return;
         }
@@ -949,35 +947,37 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     }
   }
 
-  auto *codriver = frame->mutable_safety_codriver_model();
-  std::size_t evidence_n = 0;
+  std::size_t hit_n = 0;
   for (const auto &entry : candidates_by_index) {
     const auto &candidate = entry.second;
-    if (!candidate.valid || candidate.severity == RiskSeverity::NONE) {
+    if (!candidate.valid || !candidate.overlap ||
+        !candidate.contact_detail.valid) {
+      continue;
+    }
+    const double ttc_sec = candidate.contact_detail.time_sec;
+    if (!std::isfinite(ttc_sec) || ttc_sec > horizon_sec) {
+      continue;
+    }
+    ++hit_n;
+    if (auto *polygon = FindProcessedOccPolygonBySourceIndex(
+            world_model, candidate.occ_polygon_index)) {
+      FillBodyCollisionInfo(&polygon->collision_info, candidate.contact_detail,
+                            ttc_sec);
+    }
+    // collision_info is filled for the search window; debug events use
+    // warning_ttc_sec. This task does not write the risk ledger.
+    if (ClassifyOccDebugSeverity(ttc_sec, config) == RiskSeverity::NONE) {
       continue;
     }
     const RiskEvidence evidence = BuildOccEvidence(candidate);
-    codriver->risk_ledger.AddEvidence(evidence);
-    ++evidence_n;
-    if (candidate.overlap && candidate.contact_detail.valid) {
-      if (auto *polygon = FindProcessedOccPolygonBySourceIndex(
-              world_model, candidate.occ_polygon_index)) {
-        const double ttc_sec =
-            candidate.contact_detail.valid
-                ? candidate.contact_detail.time_sec
-                : 0.5 * (candidate.time_begin + candidate.time_end);
-        FillBodyCollisionInfo(&polygon->collision_info,
-                              candidate.contact_detail, ttc_sec);
-      }
-      auto collision_event = BuildCollisionEvent(candidate, evidence.reason);
-      collision_event.absolute_time_sec =
-          frame->timestamp_sec() + collision_event.time_sec;
-      frame->mutable_collision_event_debug()->events.emplace_back(
-          std::move(collision_event));
-    }
+    auto collision_event = BuildCollisionEvent(candidate, evidence.reason);
+    collision_event.absolute_time_sec =
+        frame->timestamp_sec() + collision_event.time_sec;
+    frame->mutable_collision_event_debug()->events.emplace_back(
+        std::move(collision_event));
   }
-  if (evidence_n > 0) {
-    ADEBUG << "occ collision: hits=" << evidence_n
+  if (hit_n > 0) {
+    ADEBUG << "occ collision: hits=" << hit_n
            << " candidates=" << candidates_by_index.size()
            << " polygons=" << debug->valid_occ_polygon_count;
   }

@@ -240,6 +240,11 @@ message TrajectoryOptimizerConfig {
 }
 
 message MultiCandiTrajOptimizerConfig {
+  enum OptimizationMode {
+    EUDM_CANDIDATE_OPT = 0;
+    TRACK_PATH_SPEED_POST_OPT = 1;
+  }
+
   optional bool enabled = 1;
   optional double time_step = 2;
   optional int32 horizon = 3;
@@ -250,6 +255,7 @@ message MultiCandiTrajOptimizerConfig {
   optional IdmConfigs idm_configs = 8;
   optional PurePursuitConfigs pure_pursuit_configs = 9;
   optional bool evaluator_use_eudm_prediction = 10 [default = true];
+  optional OptimizationMode optimization_mode = 11 [default = EUDM_CANDIDATE_OPT];
 }
 
 message TrajectoryWeights {

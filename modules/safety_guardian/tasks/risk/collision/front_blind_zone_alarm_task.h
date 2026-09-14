@@ -6,11 +6,12 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_COLLISION_FRONT_BLIND_ZONE_ALARM_TASK_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <unordered_set>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/risk/risk_ledger.h"
-#include "common/world/world_model.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -27,13 +28,12 @@ class FrontBlindZoneAlarmTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
-  bool IsEligibleTarget(const WorldModelObstacle& obstacle,
-                        const FrontBlindZoneAlarmConfig& config) const;
-  bool EvaluateBlindZone(const WorldModelObstacle& obstacle) const;
   bool HasFrontCollisionForTarget(const RiskLedger& ledger,
                                   uint32_t obstacle_id) const;
 
   std::size_t consecutive_hit_frames_ = 0;
+  // Last frame: processed ids in region.front_blind_area with is_debug==1.
+  std::unordered_set<uint32_t> prev_debug1_in_blind_ids_;
 };
 
 }  // namespace safety_guardian
