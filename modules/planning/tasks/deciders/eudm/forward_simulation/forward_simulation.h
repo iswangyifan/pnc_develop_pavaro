@@ -54,9 +54,11 @@ class ForwardSimulation {
   struct ObstacleInfo {
     std::string obst_id;
     SLBoundary sl_boundary;
+    SLBoundary init_sl_boundary;
     pnc::Box2d bounding_box;
     bool is_ego;
     bool is_lead_vehicle = false;
+    int sub_type = 0;
     double length;
     double width;
     double wheel_base;
@@ -67,12 +69,14 @@ class ForwardSimulation {
                  pnc::Box2d& _bounding_box, bool _is_ego, double _length,
                  double _width, double _wheel_base, CandidateTrajectoryPoint _pt,
                  bool _is_lead_vehicle = false,
-                 const std::vector<CandidateTrajectoryPoint>& _prediction_traj = {})
+                 const std::vector<CandidateTrajectoryPoint>& _prediction_traj = {},
+                 int _sub_type = 0)
         : obst_id(_obst_id),
           sl_boundary(_sl_boundary),
           bounding_box(_bounding_box),
           is_ego(_is_ego),
           is_lead_vehicle(_is_lead_vehicle),
+          sub_type(_sub_type),
           length(_length),
           width(_width),
           wheel_base(_wheel_base),
