@@ -78,6 +78,7 @@ using SafetyEnvelopeConfig = EgoCapabilityLimitsConfig;
 
 struct EgoRegionMapConfig {
   bool enabled = true;
+  // Fallback only. LoadSafetyGuardianConfig overwrites from TruckConfigProvider.
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
@@ -113,6 +114,12 @@ struct EgoRegionMapConfig {
   double cut_in_time_sec = 2.5;
   double cut_in_adjacent_lane_count = 1.0;
   double cut_in_max_length_m = 80.0;
+  // When a valid lead is present, cap the cut-in corridor at the lead rear
+  // (gap between ego bumper and lead). Objects already past the lead stay
+  // outside left/right_front_cut_in_area. min_length is not re-applied after
+  // this clamp.
+  bool cut_in_clamp_to_lead = true;
+  double cut_in_lead_bound_margin_m = 0.0;
 };
 
 struct PredictionObstacleProcessingConfig {
@@ -138,8 +145,9 @@ struct FreeSpaceConfig {
 
 struct TrailerCollisionConfig {
   bool enabled = true;
+  // Fallback only. LoadSafetyGuardianConfig overwrites from TruckConfigProvider
+  // when truck_config.pb.txt is present (hitch, wheel_base, overhangs, width).
   double tractor_rear_axle_to_hitch_m = 0.3;
-  // Align Foxglove trailer: length=12.92, wheel_base=9.0, rear=3.07 → front=9.85.
   double hitch_to_trailer_axle_m = 9.0;
   double trailer_front_offset_m = 9.85;
   double trailer_rear_offset_m = 3.07;
@@ -314,6 +322,13 @@ struct SideSqueezeAlarmConfig {
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.30;
   double critical_gap_m = 0.10;
+  // Occupancy gap (stationary / slow) is "already hugging the body". The wide
+  // ego_left/right_area includes 2 adjacent lanes and 3 m past tractor+trailer,
+  // and at large articulation the convex hull of those strips can swallow
+  // parked cars behind the combination. Gap hits therefore also require the
+  // 2 m high-risk side band (no longitudinal extend). Lateral TTC still uses
+  // the wide side band so approaching traffic remains covered.
+  bool occupancy_require_high_risk_area = true;
 };
 
 struct SideMergingAlarmConfig {
@@ -370,6 +385,7 @@ struct VruAbnormalBehaviorAlarmConfig {
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
+  // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
   // When side_merging is active this frame, suppress cut-in on the same side
   // only (ledger SIDE_MERGING forbid_left / forbid_right).

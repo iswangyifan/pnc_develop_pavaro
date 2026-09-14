@@ -162,6 +162,7 @@ void TestWarningGapRequiresSideArea() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   // gap ≈ 2.8-1.3-1.0 = 0.5 ≤ warning_gap(0.70), > imminent(0.3).
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.8;
@@ -183,6 +184,7 @@ void TestWarningGapSlowDepartingStillLatches() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.8;
   obstacle.vel_y_rel = 0.5;  // departing, below 1.0 m/s
@@ -222,6 +224,7 @@ void TestImminentGapRaisesImminent() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.5;
   obstacle.vel_y_rel = -0.2;
@@ -242,6 +245,7 @@ void TestCriticalGapRaisesCritical() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.35;
   obstacle.vel_y_rel = -0.3;
@@ -437,6 +441,30 @@ void TestRearLeftCollisionIsNotSqueeze() {
              "REAR_LEFT is not a side-squeeze CollisionInfo contact");
 }
 
+void TestWarningGapWithoutHighRiskDoesNotLatch() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 2492;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 1.785205;
+  obstacle.x = -17.912001;
+  obstacle.y = -2.519078;
+  obstacle.region.ego_right_area = true;
+  // Wide side band can cover parked cars behind a jackknifed trailer; the
+  // 2 m high-risk hug band does not. Occupancy must not fire on Frenet l
+  // alone (clamped path projection yields |l|≈2.16, fake gap≈0).
+  obstacle.sl_coordinate.SL_s = 0.0;
+  obstacle.sl_coordinate.SL_l = -2.15518;
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear parked occupancy execute");
+  ExpectTrue(!AlarmActive(frame),
+             "stationary car in wide right band but not high-risk must not "
+             "occupancy-squeeze");
+}
+
 void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -446,6 +474,7 @@ void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
   obstacle.width = 1.69;
   obstacle.y = 2.46;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = -13.0;
   obstacle.sl_coordinate.SL_l = 2.45;
   obstacle.vel_y_rel = 0.5;
@@ -483,6 +512,7 @@ int main() {
   deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
   deepway::safety_guardian::TestFrontLeftCollisionDoesNotSqueeze();
   deepway::safety_guardian::TestRearLeftCollisionIsNotSqueeze();
+  deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
   deepway::safety_guardian::
       TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
   if (deepway::safety_guardian::g_failures != 0) {

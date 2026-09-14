@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -242,6 +244,114 @@ std::vector<WorldModelHistoryPoint> HistoryPointsToLocFrame(
   return loc_points;
 }
 
+bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
+  if (id == nullptr || text.empty() || text == "-1") {
+    return false;
+  }
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || end == nullptr || *end != '\0') {
+    return false;
+  }
+  *id = static_cast<int32_t>(parsed);
+  return true;
+}
+
+double LongitudinalS(const geom::Point2D& point, const EgoState& ego) {
+  const double dx = point.x - ego.loc_x;
+  const double dy = point.y - ego.loc_y;
+  return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
+}
+
+const pnc::LeadVehicle* SelectLeadVehicleForCutIn(
+    const InputSnapshot& input) {
+  if (!input.lead_vehicles.received ||
+      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+    return nullptr;
+  }
+
+  const auto& lead_vehicles = input.lead_vehicles_snapshot.lead_vehicles();
+  const auto& planning = input.planning_snapshot;
+  if (!planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1") {
+    for (const auto& vehicle : lead_vehicles) {
+      if (std::to_string(vehicle.id()) == planning.follow_vehicle_id) {
+        return &vehicle;
+      }
+    }
+    int32_t follow_id = 0;
+    if (ParseFollowVehicleId(planning.follow_vehicle_id, &follow_id)) {
+      for (const auto& vehicle : lead_vehicles) {
+        if (vehicle.id() == follow_id) {
+          return &vehicle;
+        }
+      }
+    }
+  }
+
+  if (lead_vehicles.size() == 1) {
+    return &lead_vehicles.Get(0);
+  }
+
+  const pnc::LeadVehicle* best = nullptr;
+  double best_score = std::numeric_limits<double>::infinity();
+  for (const auto& vehicle : lead_vehicles) {
+    if (!vehicle.has_position() || !geom::IsFinite(vehicle.position().x()) ||
+        !geom::IsFinite(vehicle.position().y())) {
+      continue;
+    }
+    const double x = vehicle.position().x();
+    const double y = vehicle.position().y();
+    if (x <= 0.0) {
+      continue;
+    }
+    const double score = x * x + y * y;
+    if (score < best_score) {
+      best_score = score;
+      best = &vehicle;
+    }
+  }
+  return best;
+}
+
+// Distance from ego bumper to the rear-most point of the lead box along ego
+// heading. Lead pose is the loc-frame EM position used by debug overlay.
+bool LeadRearDistanceFromBumper(const InputSnapshot& input, const EgoState& ego,
+                                double ego_front_offset_m, double margin_m,
+                                double* distance_m) {
+  if (distance_m == nullptr) {
+    return false;
+  }
+  const pnc::LeadVehicle* lead = SelectLeadVehicleForCutIn(input);
+  if (lead == nullptr || !lead->has_position() ||
+      !geom::IsFinite(lead->position().x()) ||
+      !geom::IsFinite(lead->position().y())) {
+    return false;
+  }
+
+  const geom::Point2D center{lead->position().x(), lead->position().y()};
+  double min_s = LongitudinalS(center, ego);
+  const double heading =
+      lead->position().has_theta() && geom::IsFinite(lead->position().theta())
+          ? lead->position().theta()
+          : ego.loc_heading;
+  if (lead->has_length() && lead->length() > kEpsilon) {
+    const double half_length = 0.5 * lead->length();
+    const double half_width =
+        lead->has_width() && lead->width() > kEpsilon ? 0.5 * lead->width()
+                                                      : 0.0;
+    const auto box =
+        geom::BuildOrientedBox(center, heading, half_length, half_width);
+    for (const auto& point : box) {
+      min_s = std::min(min_s, LongitudinalS(point, ego));
+    }
+  }
+
+  *distance_m = min_s - std::max(0.0, ego_front_offset_m) -
+                std::max(0.0, margin_m);
+  return true;
+}
+
 bool ResolveTrailerBody(const Frame& frame, const EgoRegionMapConfig& config,
                         const TrailerCollisionConfig& trailer_config,
                         const EgoState& ego, VehicleBodyPose* trailer_body,
@@ -446,10 +556,21 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       bumper, tractor.heading, crossing_length, crossing_base, crossing_far,
       false);
 
-  // 11/12) Cut-in: one adjacent lane, from bumper forward.
-  const double cut_in_length = std::min(
+  // 11/12) Cut-in: one adjacent lane, from bumper forward. When a lead is
+  // present, stop at the lead rear so vehicles already past the lead are
+  // outside this ROI.
+  double cut_in_length = std::min(
       config.cut_in_max_length_m,
       std::max(config.cut_in_min_length_m, ego_speed * config.cut_in_time_sec));
+  if (config.cut_in_clamp_to_lead) {
+    double lead_bound_m = 0.0;
+    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
+                                   tractor.front_offset_m,
+                                   config.cut_in_lead_bound_margin_m,
+                                   &lead_bound_m)) {
+      cut_in_length = std::min(cut_in_length, std::max(0.0, lead_bound_m));
+    }
+  }
   const double cut_in_outer =
       half_w + config.cut_in_adjacent_lane_count * lane_width;
   regions->left_front_cut_in_area = BuildSideCutIn(
