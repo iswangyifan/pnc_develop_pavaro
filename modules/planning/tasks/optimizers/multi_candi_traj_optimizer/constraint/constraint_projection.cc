@@ -36,13 +36,6 @@ constexpr int kMinConflictSteps = 5;
 // 去"用的，对同速并行的车过大：两辆卡车各自车道居中就会判越界。
 constexpr double kParallelLatMargin = 1.0;  // m
 
-// 认定切入目标的纵向门槛：车尾要在自车车头前方这么远，纵向才来得及让它进来。
-constexpr double kCutInAheadGap = 2.0;  // m
-
-// 目标比自车快时允许车尾落在车头之后多久的行程：它终究会跑到前面去，横向让
-// 不掉。乘纵向速度差就是门槛的放宽量，速度差越大放得越宽。
-constexpr double kCutInOvertakeTime = 1.5;  // s
-
 // 参考点离碰撞多边形多远之内才建墙。预筛半径由它反推，两者必须同源。
 constexpr double kConflictRange = 3.0;  // m
 
@@ -413,16 +406,10 @@ bool ConstraintProjection::IsCutInAhead(
   const Position t(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double lon_gap =
       -SupportValue(obs.geo_polys[0], -t) - t.dot(X_ref[0].head<2>());
-  // 速度差取纵向分量："车尾超没超过车头"本来就是纵向命题。写成连续式，速度
-  // 接近时退回 kCutInAheadGap，不在 Δv 过零处跳门槛。
+  // 速度差取纵向分量，正值是它比自车快
   const double dv =
       obs.prediction[0](3) * std::cos(obs.prediction[0](2) - X_ref[0](2)) -
       X_ref[0](3);
-  const double min_gap =
-      kCutInAheadGap - std::max(0.0, dv) * kCutInOvertakeTime;
-  if (lon_gap <= min_gap) {
-    return false;
-  }
   // 横向进程读感知原始预测，不读 obs.prediction：后者是 EUDM 的协同推演，切入
   // 车被它减速拖后，横向也跟着滞后，切入就判不出来。
   const double half_width = 0.5 * truck_config_.tractor_config().width();
@@ -446,13 +433,20 @@ bool ConstraintProjection::IsCutInAhead(
                               ? 0.0
                               : std::min(std::abs(sl.start_l()),
                                          std::abs(sl.end_l()));
-    if (edge_l < half_width) {
-      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-             << " cuts into the reference at step " << i << ": edge_l="
-             << edge_l << "m < " << half_width << "m, lon_gap=" << lon_gap
-             << "m > " << min_gap << "m (dv=" << dv << "m/s) -> longitudinal";
-      return true;
+    if (edge_l >= half_width) {
+      continue;
     }
+    // 从现在起按最大减速度退，压进来之后车距最小时还在它车尾后面，纵向就让得开。
+    // 自车更快时车距在 -dv/a 时刻最小。
+    const double t_min = std::max(i * dt_, -dv / kLonDecelLimit);
+    const double gap =
+        lon_gap + dv * t_min + 0.5 * kLonDecelLimit * t_min * t_min;
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " cuts into the reference at step " << i << ": edge_l="
+           << edge_l << "m < " << half_width << "m, lon_gap=" << lon_gap
+           << "m, dv=" << dv << "m/s, min gap braking=" << gap << "m -> "
+           << (gap >= 0.0 ? "longitudinal" : "too close, lateral");
+    return gap >= 0.0;
   }
   return false;
 }
@@ -516,7 +510,6 @@ ConstraintProjection::DetermineObstaclePassDirection(
   double crowding = kConflictDeadBand;
   int conflict_steps = 0;
   int first_idx = -1;
-  int lead_steps = 0;
   if (!body_conflict) {
     // 跟在前车后面时余量不足只是跟车距离不够，交给纵向，别叫横向去让
     std::vector<char> skip(obs.is_lead.size(), 0);
@@ -535,41 +528,47 @@ ConstraintProjection::DetermineObstaclePassDirection(
     if (worst_idx < 0) {
       return PassDecision::kNoConflict;
     }
-    // 冲突开始那一步它还没到自车前面：间距是它在缩，横向责任在它。判据与上面
-    // skip 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
+    // 冲突开始那一步它不在自车前面：谁在超谁，谁负责横向。判据与上面 skip
+    // 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
     const Position t_first(std::cos(X_ref[first_idx](2)),
                            std::sin(X_ref[first_idx](2)));
     const ConvexCollisionPoly& geo_first =
         obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
                                        : obs.collision_polys[first_idx];
+    WallStyle wall = WallStyle::kPushOut;
     if (-SupportValue(geo_first, -t_first) <=
         t_first.dot(X_ref[first_idx].head<2>())) {
       // 并排要持续多久：Minkowski 多边形沿航向的跨度就是两车长之和，除以纵向
-      // 速度差。一个周期内走得完的是路过，走不完的是长时间并行。
+      // 速度差。一个周期内走不完的是长时间并行，这时谁快都一样。
       const State& obs_first = obs.prediction[first_idx];
-      const double dv = std::abs(
+      // 正值是它比自车快
+      const double dv =
           obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
-          X_ref[first_idx](3));
+          X_ref[first_idx](3);
       const double span =
           SupportValue(geo_first, t_first) + SupportValue(geo_first, -t_first);
-      *style = dv * horizon_ * dt_ >= span ? WallStyle::kHoldLine
-                                           : WallStyle::kParallel;
+      if (std::abs(dv) * horizon_ * dt_ < span) {
+        wall = WallStyle::kParallel;
+      } else if (dv > 0.0) {
+        wall = WallStyle::kHoldLine;
+      }
+      // 剩下的是自车在超它：横向责任在自车，按完整余量让
       ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-             << " comes from behind, crowds the margin by " << crowding
+             << " not ahead, crowds the margin by " << crowding
              << "m from step " << first_idx << ", dv=" << dv << "m/s, span="
              << span << "m -> "
-             << (*style == WallStyle::kHoldLine ? "hold the line"
-                                                : "parallel margin");
+             << (wall == WallStyle::kHoldLine   ? "hold the line"
+                 : wall == WallStyle::kParallel ? "parallel margin"
+                                                : "ego overtakes, push out");
+    }
+    if (wall != WallStyle::kPushOut) {
+      *style = wall;
     } else {
-      // 横向躲不躲得掉，看的是冲突开始前还剩多少时间，不是冲突持续多久——避让
-      // 动作本来就该在冲突之前做完。提前量按缺口做 bang-bang 横移再停住算。
-      lead_steps = static_cast<int>(
-          std::ceil(2.0 * std::sqrt(crowding / kLatAccelLimit) / dt_));
-      if (conflict_steps < kMinConflictSteps || first_idx < lead_steps) {
+      // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
+      if (conflict_steps < kMinConflictSteps) {
         ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
                << " crowds the margin by " << crowding << "m from step "
-               << first_idx << " (" << conflict_steps << " steps), needs "
-               << lead_steps << " steps of lead, dropped";
+               << first_idx << " (" << conflict_steps << " steps), dropped";
         return PassDecision::kNoConflict;
       }
       // 要切进自车这条路的目标，横向让不掉，交给纵向减速。
@@ -591,8 +590,8 @@ ConstraintProjection::DetermineObstaclePassDirection(
   if (!body_conflict) {
     ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
            << " crowds the margin by " << crowding << "m from step "
-           << first_idx << " (" << conflict_steps << " steps, needs "
-           << lead_steps << " lead), direction=" << direction;
+           << first_idx << " (" << conflict_steps
+           << " steps), direction=" << direction;
     return direction > 0.0 ? PassDecision::kEvadeLeft
                            : PassDecision::kEvadeRight;
   }

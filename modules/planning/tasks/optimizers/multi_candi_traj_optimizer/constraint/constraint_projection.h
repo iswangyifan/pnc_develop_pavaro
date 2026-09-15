@@ -115,12 +115,12 @@ class ConstraintProjection {
     kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
   };
 
-  // 墙建在哪。横向避让只在"自车在缩小间距"时才成立：后方上来的车该它自己让，
-  // 自车不让开，但长时间并排还是要留出余量。
+  // 墙建在哪。谁在超谁，谁负责横向：从后面超过自车的车该它自己让，自车不让开，
+  // 但长时间并排还是要留出余量。
   enum class WallStyle {
-    kPushOut,   // 推到碰撞多边形之外：自车主动接近的目标
-    kHoldLine,  // 墙贴在种子上，不推：短暂路过的后方来车
-    kParallel,  // 按并排余量给：长时间并行的后方来车
+    kPushOut,   // 推到碰撞多边形之外：自车主动接近或正在超的目标
+    kHoldLine,  // 墙贴在种子上，不推：从后面超过自车的车
+    kParallel,  // 按并排余量给：长时间并行的车
   };
 
   // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
@@ -160,7 +160,7 @@ class ConstraintProjection {
       WallStyle* const style) const;
 
   // 目标是不是要切进自车跟随的这条参考线：预测轨迹里它的边缘压到参考线半个
-  // 自车宽以内，且车尾还在自车车头前方 kCutInAheadGap 以外。
+  // 自车宽以内，且自车按最大减速度退得到它车尾后面。
   bool IsCutInAhead(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                     const ConstraintObstacle& obs,
                     const std::vector<State>& X_ref) const;
