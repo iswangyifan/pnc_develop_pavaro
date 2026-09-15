@@ -106,6 +106,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   bool XYToSL(const pnc::Vec2d& xy_point, pnc::SLPoint* const sl_point) const;
 
+  // 增量搜索版本：利用上次的 s 值作为搜索起点
+  bool XYToSLWithHint(const pnc::Vec2d& xy_point, double s_hint,
+                      pnc::SLPoint* const sl_point) const;
+
   template <class XYPoint>
   bool XYToSL(const XYPoint& xy, pnc::SLPoint* const sl_point) const {
     return XYToSL(pnc::Vec2d(xy.x(), xy.y()), sl_point);
@@ -124,6 +128,12 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
                      planning::SLBoundary* const sl_boundary) const;
 
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const;
+
+  // 快速版本：同时包含 4 角点和增量搜索优化
+  // 内部会自动检测风险（参考线曲率、box 与参考线夹角），在高风险时自动退化到原版 GetSLBoundary
+  // s_hint: 上次的 s 值，用于增量搜索。传入 0 或负值表示不使用增量搜索
+  bool GetSLBoundaryFast(const pnc::Box2d& box, double s_hint,
+                                 planning::SLBoundary* const sl_boundary) const;
 
   bool GetSpeedLimitFromS(const double s, double* const speed) const;
 

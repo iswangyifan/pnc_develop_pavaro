@@ -113,6 +113,71 @@ bool LineSegments::GetProjection(const Vec2d& point, double* accumulate_s,
   return GetProjection(point, accumulate_s, lateral, &distance);
 }
 
+bool LineSegments::GetProjectionWithHint(const Vec2d& point, double s_hint,
+                                         double* accumulate_s, double* lateral,
+                                         int search_radius) const {
+  if (empty()) {
+    return false;
+  }
+  if (accumulate_s == nullptr || lateral == nullptr) {
+    return false;
+  }
+
+  // 通过二分查找找到 s_hint 对应的线段索引
+  int hint_index = 0;
+  if (!accumulated_s_.empty()) {
+    auto it = std::lower_bound(accumulated_s_.begin(), accumulated_s_.end(), s_hint);
+    if (it == accumulated_s_.end()) {
+      hint_index = static_cast<int>(accumulated_s_.size()) - 2;
+    } else if (it == accumulated_s_.begin()) {
+      hint_index = 0;
+    } else {
+      hint_index = static_cast<int>(std::distance(accumulated_s_.begin(), it)) - 1;
+    }
+  }
+
+  // 在局部范围内搜索
+  int start_idx = std::max(0, hint_index - search_radius);
+  int end_idx = std::min(static_cast<int>(size()), hint_index + search_radius + 1);
+
+  double min_distance = std::numeric_limits<double>::infinity();
+  int min_index = start_idx;
+
+  for (int i = start_idx; i < end_idx; ++i) {
+    const double distance = data()[i].DistanceSquareTo(point);
+    if (distance < min_distance) {
+      min_index = i;
+      min_distance = distance;
+    }
+  }
+
+  min_distance = std::sqrt(min_distance);
+  const auto& nearest_seg = data()[min_index];
+  const auto prod = nearest_seg.ProductOntoUnit(point);
+  const auto proj = nearest_seg.ProjectOntoUnit(point);
+
+  if (min_index == 0) {
+    *accumulate_s = std::min(proj, nearest_seg.length());
+    if (proj < 0) {
+      *lateral = prod;
+    } else {
+      *lateral = (prod > 0.0 ? 1 : -1) * min_distance;
+    }
+  } else if (min_index == static_cast<int>(size()) - 1) {
+    *accumulate_s = accumulated_s_[min_index] + std::max(0.0, proj);
+    if (proj > 0) {
+      *lateral = prod;
+    } else {
+      *lateral = (prod > 0.0 ? 1 : -1) * min_distance;
+    }
+  } else {
+    *accumulate_s = accumulated_s_[min_index] +
+                    std::max(0.0, std::min(proj, nearest_seg.length()));
+    *lateral = (prod > 0.0 ? 1 : -1) * min_distance;
+  }
+  return true;
+}
+
 bool LineSegments::GetXY(double s, double* x, double* y, int* index) {
   if (size() < 1) {
     return false;

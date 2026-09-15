@@ -39,6 +39,12 @@ class LineSegments : public std::vector<LineSegment2d> {
   bool GetProjection(const Vec2d& point, double* accumulate_s, double* lateral,
                      double* min_distance) const;
 
+  // 增量搜索版本：利用上次的 s 值作为搜索起点，只在局部范围内搜索
+  // search_radius: 搜索半径（线段数量），默认 10
+  bool GetProjectionWithHint(const Vec2d& point, double s_hint,
+                             double* accumulate_s, double* lateral,
+                             int search_radius = 10) const;
+
   bool GetXY(double s, double* x, double* y, int* index = nullptr);
 
   double Length();
