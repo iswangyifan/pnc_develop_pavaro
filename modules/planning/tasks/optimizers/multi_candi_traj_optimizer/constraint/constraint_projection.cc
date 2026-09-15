@@ -20,6 +20,9 @@ namespace {
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
 
+// 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
+constexpr double kLatJerkLimit = 1.0;  // m/s^3
+
 // 车身到边界的最小硬间距
 constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
 
@@ -105,13 +108,17 @@ void ConstraintProjection::Init(
   u_max_ << acc_max, steer_limit;
 }
 
-void ConstraintProjection::ClampControls(std::vector<Control>* const U) const {
-  if (U == nullptr) {
-    return;
-  }
-  for (auto& u : *U) {
-    u = u.cwiseMax(u_min_).cwiseMin(u_max_);
-  }
+Control ConstraintProjection::ClampControl(const Control& u,
+                                           const Control& u_prev,
+                                           const double v) const {
+  Control out = u.cwiseMax(u_min_).cwiseMin(u_max_);
+  // 车速下限只为防除零，低速本来就不靠它限转向。
+  const double max_step = kLatJerkLimit *
+                          truck_config_.tractor_config().wheel_base() * dt_ /
+                          std::max(v * v, 1.0);
+  out(1) = pnc::Clamp(out(1), u_prev(1) - max_step, u_prev(1) + max_step);
+  out(1) = pnc::Clamp(out(1), u_min_(1), u_max_(1));
+  return out;
 }
 
 bool ConstraintProjection::ProjectControl(const std::vector<Control>& U_traj,

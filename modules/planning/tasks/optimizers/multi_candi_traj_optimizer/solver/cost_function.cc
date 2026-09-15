@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "tasks/optimizers/multi_candi_traj_optimizer/solver/cost_function.h"
+#include "common/math/math_utils.h"
 
 namespace deepway {
 namespace planning {
@@ -57,11 +58,17 @@ bool CostFunction::ComputeTotalCost(const std::vector<State>& X,
   return true;
 }
 
+State CostFunction::TrackingError(const State& x, const State& x_ref) const {
+  State e = x - x_ref;
+  e(2) = pnc::NormalizeAngle(e(2));
+  return e;
+}
+
 double CostFunction::ComputeStageCost(const State& x, const State& x_ref,
                                       const Control& u, const Control& u_prev,
                                       const StepAdmmData& step_admm_data) {
   // 1. Tracking Cost
-  State x_diff = x - x_ref;
+  State x_diff = TrackingError(x, x_ref);
   double cost_tracking = 0.5 * x_diff.transpose() * Q_ * x_diff;
 
   // 2. Control Cost
@@ -89,7 +96,7 @@ double CostFunction::ComputeStageCost(const State& x, const State& x_ref,
 double CostFunction::ComputeTerminalCost(const State& x, const State& x_ref,
                                          const StepAdmmData& step_admm_data) {
   // 1. Tracking Cost
-  State x_diff = x - x_ref;
+  State x_diff = TrackingError(x, x_ref);
   double cost_tracking = 0.5 * x_diff.transpose() * Qf_ * x_diff;
 
   // 2. ADMM Penalties for full state
@@ -121,7 +128,7 @@ void CostFunction::CalculateGradients(const State& x, const State& x_ref,
       step_admm_data.z_x - step_admm_data.lambda_x / step_admm_data.sigma;
   State diff_state = x - state_target;
 
-  *lx = Q_ * (x - x_ref) + step_admm_data.sigma * diff_state;
+  *lx = Q_ * TrackingError(x, x_ref) + step_admm_data.sigma * diff_state;
 
   Control control_target =
       step_admm_data.z_u - step_admm_data.lambda_u / step_admm_data.sigma;
@@ -148,7 +155,7 @@ void CostFunction::ComputeTerminalDerivatives(
   State state_target =
       step_admm_data.z_x - step_admm_data.lambda_x / step_admm_data.sigma;
   State diff_state = x - state_target;
-  *lx = Qf_ * (x - x_ref) + step_admm_data.sigma * diff_state;
+  *lx = Qf_ * TrackingError(x, x_ref) + step_admm_data.sigma * diff_state;
 
   *lxx = Qf_;
   lxx->diagonal().array() += step_admm_data.sigma;  // Add sigma to all state dimensions
