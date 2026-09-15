@@ -64,6 +64,9 @@ class ForwardSimulation {
     double wheel_base;
     CandidateTrajectoryPoint pt;
     std::vector<CandidateTrajectoryPoint> prediction_traj;
+    // Pre-converted from prediction_traj at construction to avoid repeated
+    // reserve+push_back(path_point()) loops on every simulation step.
+    std::vector<pnc::PathPoint> cached_path;
     ObstacleInfo() = default;
     ObstacleInfo(const std::string& _obst_id, const SLBoundary& _sl_boundary,
                  pnc::Box2d& _bounding_box, bool _is_ego, double _length,
@@ -81,7 +84,12 @@ class ForwardSimulation {
           width(_width),
           wheel_base(_wheel_base),
           pt(_pt),
-          prediction_traj(_prediction_traj) {}
+          prediction_traj(_prediction_traj) {
+      cached_path.reserve(prediction_traj.size());
+      for (const auto& tp : prediction_traj) {
+        cached_path.push_back(tp.path_point());
+      }
+    }
   };
 
   ForwardSimulation(
