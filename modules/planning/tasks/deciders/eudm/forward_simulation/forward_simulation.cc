@@ -1462,8 +1462,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           }
 
           SLBoundary sl_boundary;
-          if (!target_ref_line->reference_line().GetSLBoundary(
-                  bounding_box, &sl_boundary)) {
+          if (!target_ref_line->reference_line().GetSLBoundaryFast(
+                  bounding_box, obst_info.sl_boundary.start_s(), &sl_boundary)) {
             if (FLAGS_enable_eudm_debug_print) {
               ADEBUG << "get lead vehicle[" << obst_info.obst_id
               << "]'s sl boundary failed";
@@ -1701,8 +1701,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                                 obst_info.pt.path_point().theta(),
                                 obst_info.length, obst_info.width);
         SLBoundary sl_boundary;
-        if (!target_ref_line->reference_line().GetSLBoundary(
-                bounding_box, &sl_boundary)) {
+        if (!target_ref_line->reference_line().GetSLBoundaryFast(
+                bounding_box, obst_info.sl_boundary.start_s(), &sl_boundary)) {
           if (FLAGS_enable_eudm_debug_print) {
             ADEBUG << "get obst[" << obst_info.obst_id
             << "]'s sl boundary failed";
@@ -1778,8 +1778,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                                 obst_info.pt.path_point().theta(),
                                 obst_info.length, obst_info.width);
         SLBoundary sl_boundary;
-        if (!target_ref_line->reference_line().GetSLBoundary(
-                bounding_box, &sl_boundary)) {
+        if (!target_ref_line->reference_line().GetSLBoundaryFast(
+                bounding_box, obst_info.sl_boundary.start_s(), &sl_boundary)) {
           if (FLAGS_enable_eudm_debug_print) {
             ADEBUG << "get obst[" << obst_info.obst_id
             << "]'s sl boundary failed";
@@ -1907,7 +1907,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           obst_info.pt.path_point().x(), obst_info.pt.path_point().y(),
           obst_info.pt.path_point().theta(), obst_info.length, obst_info.width);
       SLBoundary sl_boundary;
-      if (!target_ref_line->reference_line().GetSLBoundary(bounding_box,
+      if (!target_ref_line->reference_line().GetSLBoundaryFast(bounding_box,
+                                                          obst_info.sl_boundary.start_s(),
                                                           &sl_boundary)) {
         if (FLAGS_enable_eudm_debug_print) {
           ADEBUG << "get obst[" << obst_info.obst_id << "]'s sl boundary failed";
@@ -2582,8 +2583,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         SLBoundary obs_sl_on_lane;
         if (kv.first == lane_ref_line->reference_line().id()) {
           obs_sl_on_lane = obs.sl_boundary;
-        } else if (!lane_ref_line->reference_line().GetSLBoundary(
-                       obs.bounding_box, &obs_sl_on_lane)) {
+        } else if (!lane_ref_line->reference_line().GetSLBoundaryFast(
+                       obs.bounding_box, obs.sl_boundary.start_s(), &obs_sl_on_lane)) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=GetSLBoundary_failed";
           }
@@ -2961,8 +2962,8 @@ void ForwardSimulation::FindObstsLeadingVehicle(
         const double rough_longi = rel.x() * heading_dir.x() +
                                    rel.y() * heading_dir.y();
         if (rough_longi < -3.0) continue;
-        if (!current_ref_line->reference_line().GetSLBoundary(
-                obs.bounding_box, &obs_sl_on_current)) {
+        if (!current_ref_line->reference_line().GetSLBoundaryFast(
+                obs.bounding_box, obs.sl_boundary.start_s(), &obs_sl_on_current)) {
           continue;
         }
       }
