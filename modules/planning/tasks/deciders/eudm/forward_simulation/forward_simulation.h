@@ -190,7 +190,8 @@ class ForwardSimulation {
                         const std::string& leading_id = "",
                         double perception_acc = 0.0,
                         bool protection_collision = false,
-                        bool is_rear = false);
+                        bool is_rear = false,
+                        bool is_cacc_forward = false);
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,
