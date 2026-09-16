@@ -565,7 +565,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
   InitControlBound();  // bound may change by time
   UpdateControlBound();
   mpc_solver_->SetMpcTs(mpc_ts_);
-  mpc_xy_solver_->SetMpcTs(mpc_ts_);
+  mpc_xy_solver_->SetMpcTs(mpc_xy_ts_);
 
   // Initialize mode once. Runtime switching should only be done in
   // UpdateMpcModeBlendWeight() to preserve hysteresis memory.
@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260914.171555;
+    (*nv_ptr_)["lat_controller_version"] = 20260915.155555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -1162,8 +1162,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // UpdateMpcTs();
   UpdateMpcTs(debug,local_view);
   UpdateMpcModeBlendWeight();
+  // zjc@20260915 Fallback: using fixed mpc_ts values, mpc_xy_ts_ = 0.1, mpc_ts_ = 0.06
   mpc_solver_->SetMpcTs(mpc_ts_);
-  mpc_xy_solver_->SetMpcTs(mpc_ts_);
+  mpc_xy_solver_->SetMpcTs(mpc_xy_ts_);
 
   // if (enable_first_control_rate_bound_) {
   //   const double first_control_delta_bound =
@@ -1776,7 +1777,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   const double cartesian_ctrl_rate_upper = mpc_xy_solver_->ControlRateUpperBound0();
   const double kMinFirstStepRad = 2.0 / kRadToSteerDeg;
   const double cartesian_du_limit =
-      std::max(kMinFirstStepRad, std::fabs(cartesian_ctrl_rate_upper) * mpc_ts_);
+      std::max(kMinFirstStepRad, std::fabs(cartesian_ctrl_rate_upper) * mpc_xy_ts_);
   // 基于热启动值估算当前步控制量软边界
   double cartesian_first_u_lower_est = std::numeric_limits<double>::quiet_NaN();
   double cartesian_first_u_upper_est = std::numeric_limits<double>::quiet_NaN();
@@ -2963,7 +2964,8 @@ void LatController::UpdateMpcTs(MpcSlDebug* const debug, const LocalView& local_
   double mpc_ts_rate = 0.05;
   // double lat_rate = std::abs(debug->heading_error() * v_ego);
   // zjc@20260907: Dynamic adjustment of mpc_ts_
-  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1 改成 0.05
+  // zjc@20260915 Fallback: using fixed mpc_ts values, mpc_xy_ts_ = 0.1, mpc_ts_ = 0.06
+  double mpc_ts_target = config_.solver_config().mpc_ts();                  // 0.1 改成 0.06
   if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
     mpc_ts_target = config_.solver_config().mpc_ts() * 2.0;
   }else{
@@ -3079,7 +3081,7 @@ bool LatController::RsampleTrajectoryXy() {
                              ? trajectory_points.back()
                              : resample_trajectory_xy_.back();
       sampled = base;
-      const double ds = sampling_speed_ref * mpc_ts_;
+      const double ds = sampling_speed_ref * mpc_xy_ts_;
       const double theta = base.path_point().theta();
       const double kappa = base.path_point().kappa();
       const double dtheta = kappa * ds;
@@ -3090,7 +3092,7 @@ bool LatController::RsampleTrajectoryXy() {
       sampled.mutable_path_point()->set_theta(
           pnc::NormalizeAngle(theta + dtheta));
       sampled.mutable_path_point()->set_s(base.path_point().s() + ds);
-      sampled.set_relative_time(base.relative_time() + mpc_ts_);
+      sampled.set_relative_time(base.relative_time() + mpc_xy_ts_);
       sampled.set_v(0.0);
       sampled.set_a(0.0);
       if (sampled.has_da()) {
@@ -3100,7 +3102,7 @@ bool LatController::RsampleTrajectoryXy() {
 
     sampling_speed_ref = next_sampling_speed_ref;
     resample_trajectory_xy_.emplace_back(std::move(sampled));
-    next_target_s += sampling_speed_ref * mpc_ts_;
+    next_target_s += sampling_speed_ref * mpc_xy_ts_;
   }
 
   if (resample_trajectory_xy_.empty()) {
@@ -3114,7 +3116,7 @@ bool LatController::RsampleTrajectoryXy() {
       resample_trajectory_xy_.front().set_da(0.0);
     }
   } else {
-    const double dt = std::max(1e-6, mpc_ts_);
+    const double dt = std::max(1e-6, mpc_xy_ts_);
     for (size_t i = 0; i + 1 < resample_trajectory_xy_.size(); ++i) {
       const auto& curr = resample_trajectory_xy_[i].path_point();
       const auto& next = resample_trajectory_xy_[i + 1].path_point();
@@ -3371,23 +3373,23 @@ void LatController::UpdateStateBoundXy(
     matrix_bd_xy_.setZero();
     matrix_cd_xy_.setZero();
 
-    matrix_ad_xy_(0, 2) = mpc_ts_ * std::cos(phi);
-    matrix_ad_xy_(0, 3) = -mpc_ts_ * velocity * std::sin(phi);
-    matrix_ad_xy_(1, 2) = mpc_ts_ * std::sin(phi);
-    matrix_ad_xy_(1, 3) = mpc_ts_ * velocity * std::cos(phi);
-    matrix_ad_xy_(3, 2) = mpc_ts_ * std::tan(delta) / wheel_base_xy_;
+    matrix_ad_xy_(0, 2) = mpc_xy_ts_ * std::cos(phi);
+    matrix_ad_xy_(0, 3) = -mpc_xy_ts_ * velocity * std::sin(phi);
+    matrix_ad_xy_(1, 2) = mpc_xy_ts_ * std::sin(phi);
+    matrix_ad_xy_(1, 3) = mpc_xy_ts_ * velocity * std::cos(phi);
+    matrix_ad_xy_(3, 2) = mpc_xy_ts_ * std::tan(delta) / wheel_base_xy_;
     matrix_ad_xy_(3, 4) =
-        mpc_ts_ * velocity / (wheel_base_xy_ * std::cos(delta) * std::cos(delta));
-    matrix_ad_xy_(4, 4) = 1.0 - mpc_ts_ / config_.steering_tau();
+        mpc_xy_ts_ * velocity / (wheel_base_xy_ * std::cos(delta) * std::cos(delta));
+    matrix_ad_xy_(4, 4) = 1.0 - mpc_xy_ts_ / config_.steering_tau();
 
-    matrix_bd_xy_(4, 0) = mpc_ts_ / config_.steering_tau();
+    matrix_bd_xy_(4, 0) = mpc_xy_ts_ / config_.steering_tau();
 
-    matrix_cd_xy_(0) = mpc_ts_ * velocity * std::sin(phi) * phi;
-    matrix_cd_xy_(1) = -mpc_ts_ * velocity * std::cos(phi) * phi;
+    matrix_cd_xy_(0) = mpc_xy_ts_ * velocity * std::sin(phi) * phi;
+    matrix_cd_xy_(1) = -mpc_xy_ts_ * velocity * std::cos(phi) * phi;
     // Keep same structure as 2-control XY MPC and inject speed-profile
     // consistent acceleration as known input for the missing a channel.
-    matrix_cd_xy_(2) = mpc_ts_ * acceleration_ref;
-    matrix_cd_xy_(3) = -mpc_ts_ * velocity * delta /
+    matrix_cd_xy_(2) = mpc_xy_ts_ * acceleration_ref;
+    matrix_cd_xy_(3) = -mpc_xy_ts_ * velocity * delta /
                        (wheel_base_xy_ * std::cos(delta) * std::cos(delta));
 
     matrix_a_vec_xy_[i] = matrix_ad_xy_;
