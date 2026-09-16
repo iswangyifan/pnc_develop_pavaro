@@ -68,6 +68,8 @@ constexpr double kNonTollOccLateralRoiUnder10Kmh = 5.0;
 constexpr double kNonTollOccLateralRoiUnder20Kmh = 5.5;
 constexpr double kNonTollOccMaxReliableKappa = 0.02;
 constexpr double kNonTollOccKappaCheckDistance = 20.0;
+constexpr double kLeadPassedCurveBlockWidthTolerance = 0.5;
+constexpr double kLeadTailPassedBlockMargin = 0.0;
 
 #if ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
 class SweepObstacleDebugRecorder {
@@ -2891,6 +2893,8 @@ void PathBoundDecider::ResetRegularPathBoundBlockingDebug() const {
   (*name_value1)["path_bound.blocking.detected_s"] = 0.0;
   (*name_value1)["path_bound.blocking.trim_s"] = 0.0;
   (*name_value1)["path_bound.blocking.obstacle_is_occ"] = 0.0;
+  (*name_value1)["path_bound.blocking.lead_pass_relax.active"] = 0.0;
+  (*name_value1)["path_bound.blocking.lead_pass_relax.width_gap"] = 0.0;
   (*name_value2)["path_bound.blocking.obstacle_id"] =
       kDefaultBlockingObstacleId;
 }
@@ -3674,8 +3678,16 @@ bool PathBoundDecider::CheckBlocking(
     if (std::get<2>(obstacles_bound->at(i)) -
             std::get<1>(obstacles_bound->at(i)) <
             obtacle_width_limited_by_kappa) {
-      double width = std::get<2>(obstacles_bound->at(i)) - std::get<1>(obstacles_bound->at(i));
-      double tolerance = obtacle_width_limited_by_kappa - width;
+      const double width =
+          std::get<2>(obstacles_bound->at(i)) -
+          std::get<1>(obstacles_bound->at(i));
+      const double tolerance = obtacle_width_limited_by_kappa - width;
+      const double block_s = std::get<0>(lane_bound->at(i));
+      if (ShouldRelaxObstacleLateralBlockByLeadPassage(
+              reference_line_info, block_s, width,
+              obtacle_width_limited_by_kappa)) {
+        continue;
+      }
       if (internal_->planning_status().scenario_status().stage_type() 
               == pnc::StageType::PLATOON_FOLLOW_STAGE &&
           std::fabs(tolerance) < 0.3 &&
@@ -3968,6 +3980,54 @@ bool PathBoundDecider::BlockCheckInPlatoon(
 #endif
   const bool is_blocked = !overlaps_lead_path; // blocked if no overlap
   return is_blocked;
+}
+
+bool PathBoundDecider::IsLeadVehicleReferenceLine(
+    const ReferenceLineInfo& reference_line_info) const {
+  return reference_line_info.reference_line().id() == "9999" &&
+         internal_->planning_status().scenario_status().scenario_type() !=
+             pnc::ScenarioType::PLATOON_TOLL_GATE;
+}
+
+bool PathBoundDecider::GetLeadVehicleTailS(
+    const ReferenceLine& reference_line, double* const lead_tail_s) const {
+  if (lead_tail_s == nullptr || !LeadVehicle::Instance()->is_valided()) {
+    return false;
+  }
+  SLBoundary lead_sl_boundary;
+  if (!reference_line.GetSLBoundary(LeadVehicle::Instance()->tractor_box(),
+                                    &lead_sl_boundary)) {
+    return false;
+  }
+  *lead_tail_s = lead_sl_boundary.start_s();
+  return std::isfinite(*lead_tail_s);
+}
+
+bool PathBoundDecider::ShouldRelaxObstacleLateralBlockByLeadPassage(
+    const ReferenceLineInfo& reference_line_info, const double block_s,
+    const double available_width, const double required_width) const {
+  const double width_gap = required_width - available_width;
+  if (!std::isfinite(block_s) || !std::isfinite(width_gap) ||
+      width_gap < -pnc::kMathEpsilon ||
+      width_gap > kLeadPassedCurveBlockWidthTolerance + pnc::kMathEpsilon ||
+      !IsLeadVehicleReferenceLine(reference_line_info)) {
+    return false;
+  }
+
+  double lead_tail_s = 0.0;
+  if (!GetLeadVehicleTailS(reference_line_info.reference_line(),
+                           &lead_tail_s)) {
+    return false;
+  }
+  if (lead_tail_s + pnc::kMathEpsilon <
+      block_s + kLeadTailPassedBlockMargin) {
+    return false;
+  }
+
+  auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+  (*name_value1)["path_bound.blocking.lead_pass_relax.active"] = 1.0;
+  (*name_value1)["path_bound.blocking.lead_pass_relax.width_gap"] = width_gap;
+  return true;
 }
 
 void PathBoundDecider::BothSideObstacleLaneBlockInfo(

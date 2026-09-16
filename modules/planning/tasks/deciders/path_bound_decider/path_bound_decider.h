@@ -508,6 +508,16 @@ class PathBoundDecider : public Task {
       const double s, const double free_left_l,
       const double free_right_l) const;
 
+  bool IsLeadVehicleReferenceLine(
+      const ReferenceLineInfo& reference_line_info) const;
+
+  bool GetLeadVehicleTailS(
+      const ReferenceLine& reference_line, double* const lead_tail_s) const;
+
+  bool ShouldRelaxObstacleLateralBlockByLeadPassage(
+      const ReferenceLineInfo& reference_line_info, const double block_s,
+      const double available_width, const double required_width) const;
+
   void BuildLeadVehiclePathEnvelope(const ReferenceLine& reference_line);
 
   pnc::Box2d GenerateTractorBox (
