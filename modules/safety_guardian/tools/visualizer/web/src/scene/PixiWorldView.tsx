@@ -749,7 +749,7 @@ function occIndexFromTargetId(targetId: unknown): number | null {
   return Number.isFinite(index) && index >= 0 ? index : null;
 }
 
-/** PerceptionObstacle.Type labels (align with planning ToObsTypeString). */
+/** PerceptionObstacle.Type labels (EmObstacleType / PerceptionObstacle.Type). */
 function obsTypeLabel(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) {
     return "-";
@@ -757,16 +757,29 @@ function obsTypeLabel(value: number | null | undefined): string {
   const n = Math.trunc(Number(value));
   const names: Record<number, string> = {
     0: "UNKNOWN",
-    1: "UNKNOWN_MOVABLE",
-    2: "UNKNOWN_UNMOVABLE",
-    3: "PEDESTRIAN",
-    4: "BICYCLE",
-    5: "VEHICLE",
+    1: "VEHICLE",
+    2: "BICYCLE",
+    3: "BARRIER",
+    4: "SIGN",
+    5: "PEDESTRIAN",
+    6: "ANIMAL",
+    7: "GROUND",
+    8: "CURB",
+    9: "VEGETATION",
+    10: "TERRAIN",
+    11: "GATE",
+    12: "GENERAL_STATIC_OBSTACLE",
+    13: "BUILDING",
+    14: "POTHOLE",
+    15: "SPEED_BUMP",
+    16: "POLE",
+    17: "UNKNOWN_MOVABLE",
+    18: "UNKNOWN_UNMOVABLE",
   };
   return `${names[n] ?? "UNKNOWN"} (${n})`;
 }
 
-/** PerceptionObstacle.SubType labels (align with planning ToObsSubTypeString). */
+/** PerceptionObstacle.SubType labels (ObjectSemanticType / PerceptionObstacle.SubType). */
 function obsSubTypeLabel(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) {
     return "-";
@@ -774,44 +787,47 @@ function obsSubTypeLabel(value: number | null | undefined): string {
   const n = Math.trunc(Number(value));
   const names: Record<number, string> = {
     0: "ST_UNKNOWN",
-    1: "ST_UNKNOWN_MOVABLE",
-    2: "ST_UNKNOWN_UNMOVABLE",
-    3: "ST_CAR",
-    4: "ST_VAN",
-    5: "ST_TRUCK",
-    6: "ST_BUS",
-    7: "ST_CYCLIST",
-    8: "ST_MOTORCYCLIST",
-    9: "ST_TRICYCLIST",
-    10: "ST_PEDESTRIAN",
-    11: "ST_TRAFFICCONE",
-    12: "ST_CAT",
-    13: "ST_DOG",
-    14: "ST_TRAFFICCONE_DOWN",
-    15: "ST_SAFETY_TRIANGLE",
-    16: "ST_SECURITY_ARM_BARRIER",
-    17: "ST_VEGETATION",
-    18: "ST_FENCE",
-    19: "ST_BARRIER_CONE",
-    20: "ST_BARRIER_DELINEATOR",
-    21: "ST_BARRIER_WATER",
-    22: "ST_BARRIER_BUCKET",
-    23: "ST_BARRIER_CEMENT",
-    24: "ST_BARRIER_STONE",
-    25: "ST_BARRIER_NO_PARKING_SIGN",
-    26: "ST_BARRIER_TEMPORARY_SIGN",
-    27: "ST_BARRIER_TRIANGLE",
-    28: "ST_BARRIER_WHEEL_STOPPER",
-    29: "ST_BARRIER_PARKING_LOCK",
-    30: "ST_VAN_MICRO",
-    31: "ST_VAN_MEDIUM",
+    1: "ST_CAR",
+    2: "ST_LIGHT_TRUCK",
+    3: "ST_TOW_TRUCK",
+    4: "ST_TRAILER",
+    5: "ST_FREIGHT_HAULER",
+    6: "ST_ENGINEERING_TRUCK",
+    7: "ST_BUS",
+    8: "ST_FIRE_ENGINE",
+    9: "ST_MOTORCYCLE",
+    10: "ST_TRICYCLE",
+    11: "ST_TRAFFIC_CONE",
+    12: "ST_WATER_BARRIER",
+    13: "ST_CRASH_BARREL",
+    14: "ST_STONE_BOLLARD",
+    15: "ST_LANE_DIVIDER_POST",
+    16: "ST_OTHER_CONE",
+    17: "ST_SIGN",
+    18: "ST_WARNING_TRIANGLE",
+    19: "ST_PEDESTRIAN",
+    20: "ST_CART",
+    21: "ST_LARGE_ANIMAL",
+    22: "ST_SMALL_ANIMAL",
+    23: "ST_NONSTANDARD_VEHICLE",
+    24: "ST_GROUND",
+    25: "ST_CURB",
+    26: "ST_VEGETATION",
+    27: "ST_TERRAIN",
+    28: "ST_BARRIER",
+    29: "ST_GATE",
+    30: "ST_GENERAL_STATIC_OBSTACLE",
+    31: "ST_BUILDING",
+    32: "ST_POTHOLE",
+    33: "ST_SPEED_BUMP",
+    34: "ST_POLE",
   };
   return `${names[n] ?? "ST_UNKNOWN"} (${n})`;
 }
 
 type ObstacleIconKind = "pedestrian" | "bicycle" | "car" | "truck";
 
-/** Perception type/sub_type → in-box icon kind. */
+/** Perception type/sub_type → in-box icon kind (new EmObstacleType / ObjectSemanticType). */
 function obstacleIconKind(
   obstacle: {
     type?: number | null;
@@ -819,30 +835,31 @@ function obstacleIconKind(
   },
 ): ObstacleIconKind | null {
   const type = Math.trunc(Number(obstacle.type ?? Number.NaN));
-  if (type === 3) {
-    return "pedestrian";
-  }
-  if (type === 4) {
-    return "bicycle";
-  }
   const subType = Math.trunc(Number(obstacle.sub_type ?? Number.NaN));
-  // ST_PEDESTRIAN=10; ST_CYCLIST/MOTORCYCLIST/TRICYCLIST=7/8/9
-  if (subType === 10) {
+  // ST_PEDESTRIAN=19; ST_CART=20
+  if (subType === 19 || subType === 20) {
     return "pedestrian";
   }
-  if (subType === 7 || subType === 8 || subType === 9) {
+  // ST_MOTORCYCLE=9; ST_TRICYCLE=10
+  if (subType === 9 || subType === 10) {
     return "bicycle";
   }
-  // ST_CAR=3; ST_VAN/VAN_MICRO/VAN_MEDIUM=4/30/31 → car
-  if (subType === 3 || subType === 4 || subType === 30 || subType === 31) {
+  // ST_CAR=1; ST_NONSTANDARD_VEHICLE=23 → car
+  if (subType === 1 || subType === 23) {
     return "car";
   }
-  // ST_TRUCK=5; ST_BUS=6 → truck-like
-  if (subType === 5 || subType === 6) {
+  // ST_LIGHT_TRUCK..ST_FIRE_ENGINE = 2..8 → truck-like
+  if (subType >= 2 && subType <= 8) {
     return "truck";
   }
-  // Generic VEHICLE without useful sub_type → car
+  // type: PEDESTRIAN=5, BICYCLE=2, VEHICLE=1
   if (type === 5) {
+    return "pedestrian";
+  }
+  if (type === 2) {
+    return "bicycle";
+  }
+  if (type === 1) {
     return "car";
   }
   return null;
@@ -1616,8 +1633,12 @@ function obstacleTrajectoryPointsForViz(
     points: RawTimedPoint[];
   },
   horizonSec: number,
+  forceConstantVelocity = false,
 ): RawTimedPoint[] {
-  if (usePredictionTrajectoryByManeuver(trajectory.maneuver_type)) {
+  if (
+    !forceConstantVelocity &&
+    usePredictionTrajectoryByManeuver(trajectory.maneuver_type)
+  ) {
     const timed = normalizeTimedPoses(trajectory.points ?? []);
     if (timed.length === 0) {
       return [];
@@ -2045,9 +2066,15 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
       finiteOr(obstacle.vy, 0),
     );
     const horizonSec = predictionHorizonSec(frame);
+    const forceCv = useConstantVelocityForCollision(frame);
     (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
       normalizeTimedPoses(
-        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+        obstacleTrajectoryPointsForViz(
+          obstacle,
+          trajectory,
+          horizonSec,
+          forceCv,
+        ),
         obstacleSpeed,
       ).forEach((point) => {
         maxTime = Math.max(maxTime, point.relative_time);
@@ -2117,12 +2144,31 @@ function hasControlAdjustedTrajectory(frame: SafetyGuardianDebugFrame): boolean 
 function bestObstaclePredictionTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   horizonSec: number,
+  forceConstantVelocity = false,
 ): Point2D[] {
   let bestProbability = -Infinity;
   let bestPoints: Point2D[] = [];
-  (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
+  const trajectories = obstacle.prediction_trajectories ?? [];
+  if (forceConstantVelocity || trajectories.length === 0) {
+    return validPoints(
+      buildConstantVelocityTrajectoryPoints(
+        finiteOr(obstacle.x, 0),
+        finiteOr(obstacle.y, 0),
+        finiteOr(obstacle.heading, 0),
+        finiteOr(obstacle.vx, 0),
+        finiteOr(obstacle.vy, 0),
+        horizonSec,
+      ),
+    );
+  }
+  trajectories.forEach((trajectory) => {
     const points = validPoints(
-      obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+      obstacleTrajectoryPointsForViz(
+        obstacle,
+        trajectory,
+        horizonSec,
+        forceConstantVelocity,
+      ),
     );
     if (points.length < 2) {
       return;
@@ -2140,6 +2186,7 @@ function bestObstaclePredictionPose(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   predictionTimeSec: number,
   horizonSec: number,
+  forceConstantVelocity = false,
 ): ObstaclePredictionPose | null {
   let best: ObstaclePredictionPose | null = null;
   let bestProbability = 0;
@@ -2147,36 +2194,44 @@ function bestObstaclePredictionPose(
   const vx = finiteOr(obstacle.vx, 0);
   const vy = finiteOr(obstacle.vy, 0);
   const speed = Math.hypot(vx, vy);
-  (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
-    const points = obstacleTrajectoryPointsForViz(
-      obstacle,
-      trajectory,
-      horizonSec,
-    );
-    const pose = interpolateTimedPose(points, predictionTimeSec, speed);
-    const probability = finiteOr(trajectory.probability, 0);
-    if (pose != null && (best == null || probability > best.probability)) {
-      bestProbability = probability;
-      bestManeuver = trajectory.maneuver_type;
-      best = {
-        pose,
-        probability: bestProbability,
-        maneuver: bestManeuver,
-        extrapolated: !usePredictionTrajectoryByManeuver(
-          trajectory.maneuver_type,
-        ),
-      };
-    }
-  });
-  const trajectoryCoversTime = (obstacle.prediction_trajectories ?? []).some(
-    (trajectory) =>
+  const trajectories = obstacle.prediction_trajectories ?? [];
+  if (!forceConstantVelocity) {
+    trajectories.forEach((trajectory) => {
+      const points = obstacleTrajectoryPointsForViz(
+        obstacle,
+        trajectory,
+        horizonSec,
+        forceConstantVelocity,
+      );
+      const pose = interpolateTimedPose(points, predictionTimeSec, speed);
+      const probability = finiteOr(trajectory.probability, 0);
+      if (pose != null && (best == null || probability > best.probability)) {
+        bestProbability = probability;
+        bestManeuver = trajectory.maneuver_type;
+        best = {
+          pose,
+          probability: bestProbability,
+          maneuver: bestManeuver,
+          extrapolated: !usePredictionTrajectoryByManeuver(
+            trajectory.maneuver_type,
+          ),
+        };
+      }
+    });
+    const trajectoryCoversTime = trajectories.some((trajectory) =>
       normalizeTimedPoses(
-        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
+        obstacleTrajectoryPointsForViz(
+          obstacle,
+          trajectory,
+          horizonSec,
+          forceConstantVelocity,
+        ),
         speed,
       ).some((point) => point.relative_time >= predictionTimeSec),
-  );
-  if (best != null && trajectoryCoversTime) {
-    return best;
+    );
+    if (best != null && trajectoryCoversTime) {
+      return best;
+    }
   }
   if (
     predictionTimeSec > 0.0 &&
@@ -2646,6 +2701,7 @@ function obstacleMotionGreenTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   origin: Point2D,
   tHorizonSec: number,
+  forceConstantVelocity = false,
 ): Point2D[] {
   const vx = finiteOr(obstacle.vx, 0);
   const vy = finiteOr(obstacle.vy, 0);
@@ -2654,9 +2710,16 @@ function obstacleMotionGreenTrajectory(
   if (targetLength <= 1.0e-3) {
     return [];
   }
+  if (forceConstantVelocity) {
+    return constantVelocitySegment(origin, vx, vy, tHorizonSec);
+  }
 
   const predicted = validPoints(
-    bestObstaclePredictionTrajectory(obstacle, PREDICTION_SHAPE_HORIZON_SEC),
+    bestObstaclePredictionTrajectory(
+      obstacle,
+      PREDICTION_SHAPE_HORIZON_SEC,
+      forceConstantVelocity,
+    ),
   );
   const path: Point2D[] = [origin];
   predicted.forEach((point) => {
@@ -2682,6 +2745,7 @@ function drawObstacleMotionOverlay(
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
+  forceConstantVelocity = false,
 ): void {
   const vx = finiteOr(obstacle.vx, 0);
   const vy = finiteOr(obstacle.vy, 0);
@@ -2689,6 +2753,7 @@ function drawObstacleMotionOverlay(
     obstacle,
     origin,
     tHorizonSec,
+    forceConstantVelocity,
   );
   if (greenTrajectory.length >= 2) {
     drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
@@ -2702,6 +2767,16 @@ const TIME_DOMAIN_OPTIONS_SEC = [1, 2, 4, 6, 8] as const;
 function predictionHorizonSec(frame: SafetyGuardianDebugFrame): number {
   const horizon = finiteOr(frame.ego_predicted_trajectory?.horizon_sec, Number.NaN);
   return Number.isFinite(horizon) && horizon > 0 ? horizon : DEFAULT_TIME_DOMAIN_SEC;
+}
+
+/** Align viz / hover with collision.use_constant_velocity_trajectory. */
+function useConstantVelocityForCollision(
+  frame: SafetyGuardianDebugFrame | null | undefined,
+): boolean {
+  return (
+    frame?.prediction_obstacle_collision?.use_constant_velocity_trajectory ===
+    true
+  );
 }
 
 function severityShort(severity: string | null | undefined): string {
@@ -2878,6 +2953,7 @@ function drawPlatoonObjects(
             fallbackPrediction,
             predictionTimeSec,
             predictionHorizonSec(frame),
+            useConstantVelocityForCollision(frame),
           ));
     const displayPose = futurePrediction?.pose ?? null;
     const objectCenter = displayPose ?? currentCenter;
@@ -3971,10 +4047,16 @@ function drawFrame(
 
   if (visibility.prediction) {
     const snapshotHorizonSec = predictionHorizonSec(frame);
+    const forceCv = useConstantVelocityForCollision(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const futurePrediction = futureSnapshotMode
-        ? bestObstaclePredictionPose(obstacle, predictionTimeSec, snapshotHorizonSec)
+        ? bestObstaclePredictionPose(
+            obstacle,
+            predictionTimeSec,
+            snapshotHorizonSec,
+            forceCv,
+          )
         : null;
       const displayPose = futurePrediction?.pose ?? null;
       const hasValidDimensions = hasValidObstacleDimensions(obstacle);
@@ -4014,6 +4096,7 @@ function drawFrame(
         displayCenter,
         transform,
         timeDomainHorizonSec,
+        forceCv,
       );
       const predictionClass = String(obstacle.classification ?? "");
       if (!isPlaying && predictionClass.length > 0) {
@@ -4138,6 +4221,7 @@ function drawFrame(
                   obstacle,
                   predictionTimeSec,
                   predictionHorizonSec(frame),
+                  useConstantVelocityForCollision(frame),
                 )
               : null;
             const evidencePolygon =
@@ -4293,6 +4377,7 @@ function inspectFrameAt(
               fallbackObstacle,
               predictionTimeSec,
               predictionHorizonSec(frame),
+              useConstantVelocityForCollision(frame),
             ));
       const displayPose = futurePrediction?.pose ?? null;
       const displayCenter = displayPose ?? currentCenter;
@@ -4435,9 +4520,15 @@ function inspectFrameAt(
 
   if (visibility.prediction) {
     const horizonSec = predictionHorizonSec(frame);
+    const forceCv = useConstantVelocityForCollision(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const futurePrediction = futureSnapshotMode
-        ? bestObstaclePredictionPose(obstacle, predictionTimeSec, horizonSec)
+        ? bestObstaclePredictionPose(
+            obstacle,
+            predictionTimeSec,
+            horizonSec,
+            forceCv,
+          )
         : null;
       const displayPose = futurePrediction?.pose ?? null;
       const hasValidDimensions = hasValidObstacleDimensions(obstacle);
@@ -4453,7 +4544,11 @@ function inspectFrameAt(
       );
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const rawObstacle = rawObstacleById(infoFrame, obstacle.id) ?? obstacle;
-      const obstacleFields = obstacleInfoFields(rawObstacle).map((field) => {
+      const obstacleFields = obstacleInfoFields(rawObstacle, [], {
+        useConstantVelocityTrajectory:
+          frame.prediction_obstacle_collision
+            ?.use_constant_velocity_trajectory,
+      }).map((field) => {
         if (field.label === "type") {
           return { ...field, value: obsTypeLabel(rawObstacle.type) };
         }
@@ -5399,6 +5494,8 @@ function PixiWorldView(
             });
           }
         }
+        // Keep object hover inspector while measuring.
+        inspectAt(event.clientX, event.clientY, false);
         return;
       }
       if (drag == null || drag.pointerId !== event.pointerId) {

@@ -509,6 +509,8 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default collision warning TTC");
   ExpectNear(collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
              "default collision trajectory horizon");
+  ExpectTrue(collision.use_constant_velocity_trajectory,
+             "prediction CV trajectory enabled by default");
   ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
              "default OCC warning TTC");
   ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
@@ -1767,16 +1769,10 @@ void BuildPredictionFutureFootprintFrame(double obstacle_future_x,
   obstacle.heading = 0.0;
   obstacle.length = 0.4;
   obstacle.width = 0.4;
-  WorldModelObstacle::PredictionTrajectory trajectory;
-  trajectory.probability = 1.0;
-  trajectory.maneuver_type = 3;
-  WorldModelObstacle::TrajectoryPoint future_point;
-  future_point.x = obstacle_future_x;
-  future_point.y = obstacle_future_y;
-  future_point.theta = 0.0;
-  future_point.relative_time = 2.0;
-  trajectory.points.emplace_back(future_point);
-  obstacle.prediction_trajectories.emplace_back(trajectory);
+  // Collision uses (vx, vy) CV; match the former prediction endpoint at t=2s.
+  constexpr double kFutureTimeSec = 2.0;
+  obstacle.vx = (obstacle_future_x - obstacle.x) / kFutureTimeSec;
+  obstacle.vy = (obstacle_future_y - obstacle.y) / kFutureTimeSec;
   world_model->prediction_obstacles.emplace_back(obstacle);
 }
 
@@ -1826,6 +1822,8 @@ void TestPredictionFutureFootprintUsesRearOffset() {
   auto* obstacle = &frame.mutable_world_model()->prediction_obstacles.front();
   obstacle->x = -1.5;
   obstacle->y = 0.0;
+  obstacle->vx = 0.0;
+  obstacle->vy = 0.0;
   obstacle->is_static = true;
   obstacle->prediction_trajectories.clear();
 
@@ -1873,16 +1871,9 @@ void TestPredictionFutureTrajectoryCollisionCritical() {
   obstacle.heading = 0.0;
   obstacle.length = 4.0;
   obstacle.width = 2.0;
-  WorldModelObstacle::PredictionTrajectory trajectory;
-  trajectory.maneuver_type = 3;
-  trajectory.probability = 0.8;
-  WorldModelObstacle::TrajectoryPoint future_point;
-  future_point.x = 10.0;
-  future_point.y = 0.0;
-  future_point.theta = 0.0;
-  future_point.relative_time = 2.0;
-  trajectory.points.emplace_back(future_point);
-  obstacle.prediction_trajectories.emplace_back(trajectory);
+  // CV from (30,10) toward former prediction endpoint (10,0) at t=2s.
+  obstacle.vx = (10.0 - 30.0) / 2.0;
+  obstacle.vy = (0.0 - 10.0) / 2.0;
   world_model->prediction_obstacles.emplace_back(obstacle);
 
   ProcessObstacleInputs(&frame, config);
@@ -1970,6 +1961,7 @@ WorldModelObstacle BuildFutureNearObstacle(uint32_t id, double current_y,
                                            double future_y,
                                            double relative_time,
                                            double probability) {
+  (void)probability;
   WorldModelObstacle obstacle;
   obstacle.id = id;
   obstacle.x = 30.0;
@@ -1977,18 +1969,11 @@ WorldModelObstacle BuildFutureNearObstacle(uint32_t id, double current_y,
   obstacle.heading = 0.0;
   obstacle.length = 4.0;
   obstacle.width = 2.0;
-
-  WorldModelObstacle::PredictionTrajectory trajectory;
-  trajectory.maneuver_type = 3;
-  trajectory.probability = probability;
-  WorldModelObstacle::TrajectoryPoint future_point;
   // Ego prediction uses 5 m/s localization motion in these selection tests.
-  future_point.x = 5.0 * relative_time;
-  future_point.y = future_y;
-  future_point.theta = 0.0;
-  future_point.relative_time = relative_time;
-  trajectory.points.emplace_back(future_point);
-  obstacle.prediction_trajectories.emplace_back(trajectory);
+  // Collision uses (vx, vy) CV to the former prediction endpoint.
+  const double t = std::max(relative_time, 1.0e-3);
+  obstacle.vx = (5.0 * relative_time - obstacle.x) / t;
+  obstacle.vy = (future_y - current_y) / t;
   return obstacle;
 }
 

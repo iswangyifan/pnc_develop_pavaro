@@ -21,6 +21,7 @@
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
 #include "common/logger.h"
+#include "common/world/prediction_obstacle_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -447,40 +448,46 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
   if (!predicted_path.HasTimeTrajectory()) {
     return best;
   }
-  std::vector<WorldModelObstacle::PredictionTrajectory> trajectories =
-      obstacle.prediction_trajectories;
-  for (auto& trajectory : trajectories) {
-    if (trajectory.points.empty() ||
-        trajectory.points.front().relative_time <= geom::kEpsilon) {
-      continue;
+  std::vector<WorldModelObstacle::PredictionTrajectory> trajectories;
+  if (config.use_constant_velocity_trajectory) {
+    trajectories.emplace_back(BuildConstantVelocityTrajectory(
+        obstacle, config.future_trajectory_horizon_sec,
+        /*maneuver_type=*/0));
+  } else {
+    trajectories = obstacle.prediction_trajectories;
+    for (auto& trajectory : trajectories) {
+      if (trajectory.points.empty() ||
+          trajectory.points.front().relative_time <= geom::kEpsilon) {
+        continue;
+      }
+      WorldModelObstacle::TrajectoryPoint current;
+      current.x = obstacle.x;
+      current.y = obstacle.y;
+      current.theta = obstacle.heading;
+      current.v = std::hypot(obstacle.vx, obstacle.vy);
+      current.relative_time = 0.0;
+      trajectory.points.insert(trajectory.points.begin(), current);
     }
-    WorldModelObstacle::TrajectoryPoint current;
-    current.x = obstacle.x;
-    current.y = obstacle.y;
-    current.theta = obstacle.heading;
-    current.v = std::hypot(obstacle.vx, obstacle.vy);
-    current.relative_time = 0.0;
-    trajectory.points.insert(trajectory.points.begin(), current);
-  }
-  if (trajectories.empty()) {
-    WorldModelObstacle::PredictionTrajectory fallback;
-    fallback.probability = 1.0;
-    WorldModelObstacle::TrajectoryPoint start;
-    start.x = obstacle.x;
-    start.y = obstacle.y;
-    start.theta = obstacle.heading;
-    start.v = std::hypot(obstacle.vx, obstacle.vy);
-    start.relative_time = 0.0;
-    fallback.points.emplace_back(start);
-    auto end = start;
-    end.x += obstacle.vx * config.future_trajectory_horizon_sec;
-    end.y += obstacle.vy * config.future_trajectory_horizon_sec;
-    if (std::hypot(obstacle.vx, obstacle.vy) > geom::kEpsilon) {
-      end.theta = std::atan2(obstacle.vy, obstacle.vx);
+    if (trajectories.empty()) {
+      WorldModelObstacle::PredictionTrajectory fallback;
+      fallback.probability = 1.0;
+      WorldModelObstacle::TrajectoryPoint start;
+      start.x = obstacle.x;
+      start.y = obstacle.y;
+      start.theta = obstacle.heading;
+      start.v = std::hypot(obstacle.vx, obstacle.vy);
+      start.relative_time = 0.0;
+      fallback.points.emplace_back(start);
+      auto end = start;
+      end.x += obstacle.vx * config.future_trajectory_horizon_sec;
+      end.y += obstacle.vy * config.future_trajectory_horizon_sec;
+      if (std::hypot(obstacle.vx, obstacle.vy) > geom::kEpsilon) {
+        end.theta = std::atan2(obstacle.vy, obstacle.vx);
+      }
+      end.relative_time = config.future_trajectory_horizon_sec;
+      fallback.points.emplace_back(end);
+      trajectories.emplace_back(std::move(fallback));
     }
-    end.relative_time = config.future_trajectory_horizon_sec;
-    fallback.points.emplace_back(end);
-    trajectories.emplace_back(std::move(fallback));
   }
 
   std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
@@ -925,6 +932,8 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
+  debug->use_constant_velocity_trajectory =
+      config.use_constant_velocity_trajectory;
   if (!config.collision_enabled) {
     ADEBUG << "prediction obstacle collision enabled=N miss=disabled";
     return true;

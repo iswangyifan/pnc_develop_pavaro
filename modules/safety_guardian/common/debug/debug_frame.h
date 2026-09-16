@@ -386,6 +386,9 @@ struct DebugControlStatus {
   double steering_torque_nm = 0.0;
   double acceleration_cmd_mps2 = 0.0;
   double acceleration_actual_mps2 = 0.0;
+  // /pnc/control ControlCommand.decelerate (m/s²); NaN when decelerate_isvalid=false.
+  double decelerate_mps2 = 0.0;
+  bool decelerate_isvalid = false;
   bool brake_cmd = false;
   double brake_pedal_percent = 0.0;
   double brake_pedal_actual = 0.0;
