@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260914.094555;
+    (*nv_ptr_)["lat_controller_version"] = 20260914.171555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -2075,7 +2075,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     }
   }
   // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
-  const double smooth_alpha_kp = 0.02;
+  const double smooth_alpha_kp = 0.1;
   heading_error_comp_kp_ += smooth_alpha_kp * (heading_error_comp_kp - heading_error_comp_kp_);
   heading_error_comp_kp_ = pnc::Clamp(heading_error_comp_kp_, 0.2, 1.0);
   steer_heading_error_comp_lookahead = 0.0 - heading_error_comp_kp_ * lookahead_heading_error_used;
@@ -2094,6 +2094,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lookahead_heading_error_used"] = lookahead_heading_error_used;
     (*nv_ptr_)["diff_heading_error_lookahead"] = diff_heading_error_lookahead;
 
+    (*nv_ptr_)["heading_error_comp_kp"] = heading_error_comp_kp_;
     (*nv_ptr_)["heading_comp_blend_weight"] = heading_comp_blend_weight_;
     (*nv_ptr_)["steer_heading_error_compensation"] = steer_heading_error_compensation * kRadToSteerDeg;
     (*nv_ptr_)["steer_heading_error_comp_lookahead"] = steer_heading_error_comp_lookahead * kRadToSteerDeg;
@@ -2210,7 +2211,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double target_steer_limit = get_target_steer_limit(matched_kappa, max_kappa_first, 
                                                      debug->mpc_l_error(), vehicle_speed);
   // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
-  const double smooth_alpha = 0.02;
+  const double smooth_alpha = 0.1;
   lat_err_pid_comp_limit_deg_ += smooth_alpha * (target_steer_limit - lat_err_pid_comp_limit_deg_);
   lat_err_pid_comp_limit_deg_ = pnc::Clamp(lat_err_pid_comp_limit_deg_, 3.0, 150.0);
 
