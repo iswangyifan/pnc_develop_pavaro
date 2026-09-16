@@ -1581,22 +1581,18 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
         const double obst_l_max = obst_info.sl_boundary.end_l();
         const double ego_l_min = ego_sl_boundary.start_l();
         const double ego_l_max = ego_sl_boundary.end_l();
-        // Edge-to-edge lateral distance: 0 if the two boxes overlap
-        // laterally, otherwise the gap between the nearest edges.
+        // Edge-to-edge lateral overlap: > 0 = boxes overlap, <= 0 = gap.
         const double lateral_overlap =
             std::min(obst_l_max, ego_l_max) - std::max(obst_l_min, ego_l_min);
-        const double lateral_dist =
-            lateral_overlap - 0.15 > 0.0 ? 0.0 : -lateral_overlap;
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id=" << obst_info.obst_id
           << " obst_l=[" << obst_info.sl_boundary.start_l() << ","
           << obst_info.sl_boundary.end_l()
           << "] ego_l=[" << ego_sl_boundary.start_l() << ","
           << ego_sl_boundary.end_l()
-          << "] lateral_overlap=" << lateral_overlap
-          << " lateral_dist=" << lateral_dist;
+          << "] lateral_overlap=" << lateral_overlap;
         }
-        if (lateral_dist > 0.0) {
+        if (lateral_overlap > -0.1) {
           // leading_lon_state(0) is now the relative gap (already converted
           // above).  This is the distance from this obstacle's front to the
           // lane-leading vehicle's rear.
@@ -1890,12 +1886,13 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           << obst_info.cached_path.size();
         }
       }
-      // 领航车在自车前方时，采用CACC模型（与gap后车相同的纵向控制逻辑）。
-      const bool is_cacc_forward =
-          ego_obst != nullptr &&
-          LeadVehicle::Instance()->is_valided() &&
-          leading_id == LeadVehicle::Instance()->obstacle_ptr()->id() &&
-          IsObstacleAhead(ego_obst->bounding_box, obst_info.bounding_box);
+      // 前车不是自车时，采用CACC模型（与gap后车相同的纵向控制逻辑）。
+      // const bool is_cacc_forward =
+      //     ego_obst != nullptr &&
+      //     LeadVehicle::Instance()->is_valided() &&
+      //     leading_id == LeadVehicle::Instance()->obstacle_ptr()->id() &&
+      //     IsObstacleAhead(ego_obst->bounding_box, obst_info.bounding_box);
+      const bool is_cacc_forward = leading_id != "ego";
       State next_state;
       if (!PropagateOneStep(sim_dt, idm_params, pp_params, obst_info.wheel_base,
                             init_state, *obst_target_path, leading_lon_state,
