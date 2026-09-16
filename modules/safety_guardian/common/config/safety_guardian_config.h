@@ -253,6 +253,10 @@ struct PredictionObstacleCollisionConfig {
   double warning_ttc_sec = 3.0;
   double future_trajectory_horizon_sec = 5.0;
   double min_future_trajectory_probability = 0.05;
+  // Obstacle future motion for body-overlap:
+  // true  = constant-velocity from (vx, vy)
+  // false = prediction_trajectories, CV fallback if empty
+  bool use_constant_velocity_trajectory = true;
 };
 
 struct OccCollisionConfig {

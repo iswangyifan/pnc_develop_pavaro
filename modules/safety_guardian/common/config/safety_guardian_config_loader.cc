@@ -893,6 +893,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
                        line_num, error_message);
   }
+  if (key == "collision.use_constant_velocity_trajectory") {
+    return ApplyBool(key, value, &collision.use_constant_velocity_trajectory,
+                     line_num, error_message);
+  }
 
   auto &occ_collision = config->occ_collision;
   if (key == "occ.collision_enabled") {

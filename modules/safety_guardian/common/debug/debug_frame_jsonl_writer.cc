@@ -433,6 +433,8 @@ void WriteOccCollisionDebug(const OccCollisionDebug& debug,
 void WritePredictionObstacleCollisionDebug(
     const PredictionObstacleCollisionDebug& debug, std::ostream* output) {
   *output << "{\"evaluated\":" << (debug.evaluated ? "true" : "false")
+          << ",\"use_constant_velocity_trajectory\":"
+          << (debug.use_constant_velocity_trajectory ? "true" : "false")
           << ",\"obstacle_count\":" << debug.obstacle_count
           << ",\"static_obstacle_count\":" << debug.static_obstacle_count
           << ",\"dynamic_obstacle_count\":" << debug.dynamic_obstacle_count
@@ -798,6 +800,10 @@ void WriteControlStatus(const DebugControlStatus& control,
   WriteNumber(control.acceleration_cmd_mps2, output);
   *output << ",\"acceleration_actual_mps2\":";
   WriteNumber(control.acceleration_actual_mps2, output);
+  *output << ",\"decelerate_mps2\":";
+  WriteNumber(control.decelerate_mps2, output);
+  *output << ",\"decelerate_isvalid\":"
+          << (control.decelerate_isvalid ? "true" : "false");
   *output << ",\"brake_cmd\":"
           << (control.brake_cmd ? "true" : "false")
           << ",\"brake_pedal_percent\":";

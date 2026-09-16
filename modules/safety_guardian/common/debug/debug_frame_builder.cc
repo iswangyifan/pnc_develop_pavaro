@@ -1103,6 +1103,9 @@ void FillDebugStatus(const Frame& processing_frame,
       input.chassis.received
           ? chassis.vehicle_speed_info().acceleration()
           : Nan();
+  control_status->decelerate_isvalid = control.decelerate_isvalid;
+  control_status->decelerate_mps2 =
+      control.decelerate_isvalid ? control.decelerate : Nan();
   control_status->brake_cmd =
       control.decelerate_isvalid || control.parking_brake ||
       control.standstill_brake;

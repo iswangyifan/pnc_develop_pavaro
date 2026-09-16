@@ -70,6 +70,10 @@ interface ChartHostProps {
   values: Array<number | null>;
   unit: string;
   color: string;
+  /** Optional second series drawn on the same axes. */
+  secondaryValues?: Array<number | null>;
+  secondaryColor?: string;
+  secondaryLabel?: string;
   /** Draw as step series (useful for enum-like HNP status). */
   stepped?: boolean;
   /** Optional categorical Y tick labels keyed by numeric value. */
@@ -95,6 +99,9 @@ function SeriesChart({
   values,
   unit,
   color,
+  secondaryValues,
+  secondaryColor = "#ea580c",
+  secondaryLabel = "request",
   stepped = false,
   yTickLabels,
   yAxisSize = 72,
@@ -113,9 +120,12 @@ function SeriesChart({
   const selectRef = useRef(onSelectIndex);
   const seriesRef = useRef(series);
   const valuesRef = useRef(values);
+  const secondaryValuesRef = useRef(secondaryValues);
   const hoverRafRef = useRef<number | null>(null);
   const lastHoverIndexRef = useRef<number | null>(null);
   const previewSuppressedUntilLeaveRef = useRef(false);
+  const hasSecondary =
+    secondaryValues != null && secondaryValues.length === values.length;
   currentIndexRef.current = currentIndex;
   previewStartRef.current = onPreviewStart;
   previewFrameRef.current = onPreviewFrame;
@@ -123,6 +133,7 @@ function SeriesChart({
   selectRef.current = onSelectIndex;
   seriesRef.current = series;
   valuesRef.current = values;
+  secondaryValuesRef.current = secondaryValues;
 
   const xValues = series.relativeTimeSec;
 
@@ -161,14 +172,32 @@ function SeriesChart({
 
     if (badge != null) {
       const rawValue = valuesRef.current[currentIndexRef.current];
-      if (!inView || rawValue == null || !Number.isFinite(rawValue)) {
+      const secondaryRaw =
+        hasSecondary && secondaryValuesRef.current != null
+          ? secondaryValuesRef.current[currentIndexRef.current]
+          : null;
+      const primaryText = formatChartValue(rawValue, yTickLabels, valueDigits);
+      const secondaryText = formatChartValue(
+        secondaryRaw,
+        yTickLabels,
+        valueDigits,
+      );
+      const hasPrimary = rawValue != null && Number.isFinite(rawValue);
+      const hasSecondaryValue =
+        secondaryRaw != null && Number.isFinite(secondaryRaw);
+      if (!inView || (!hasPrimary && !hasSecondaryValue)) {
         badge.style.display = "none";
       } else {
-        const valueTop = plotTop + chart.valToPos(rawValue, "y");
+        const badgeValue = hasPrimary
+          ? rawValue
+          : (secondaryRaw as number);
+        const valueTop = plotTop + chart.valToPos(badgeValue, "y");
         badge.style.display = "block";
         badge.style.left = `${Math.min(lineLeft + 8, plotLeft + plotWidth - 8)}px`;
         badge.style.top = `${Math.max(plotTop + 4, Math.min(valueTop - 10, plotTop + plotHeight - 22))}px`;
-        badge.textContent = formatChartValue(rawValue, yTickLabels, valueDigits);
+        badge.textContent = hasSecondary
+          ? `${primaryText} / ${secondaryText}`
+          : primaryText;
       }
     }
   };
@@ -187,10 +216,32 @@ function SeriesChart({
         ? event.startTimestampSec - t0
         : Number.NaN,
     );
-    const data = [
-      xValues,
-      nullableToGap(values),
-    ] as uPlot.AlignedData;
+    const data = (
+      hasSecondary && secondaryValues != null
+        ? [xValues, nullableToGap(values), nullableToGap(secondaryValues)]
+        : [xValues, nullableToGap(values)]
+    ) as uPlot.AlignedData;
+
+    const plotSeries: uPlot.Series[] = [
+      {},
+      {
+        label,
+        stroke: color,
+        width: 2,
+        points: { show: false },
+        spanGaps: false,
+        paths: stepped ? uPlot.paths.stepped!({ align: 1 }) : undefined,
+      },
+    ];
+    if (hasSecondary) {
+      plotSeries.push({
+        label: secondaryLabel,
+        stroke: secondaryColor,
+        width: 2,
+        points: { show: false },
+        spanGaps: false,
+      });
+    }
 
     const options: uPlot.Options = {
       width: Math.max(360, host.clientWidth),
@@ -247,17 +298,7 @@ function SeriesChart({
                   }),
         },
       ],
-      series: [
-        {},
-        {
-          label,
-          stroke: color,
-          width: 2,
-          points: { show: false },
-          spanGaps: false,
-          paths: stepped ? uPlot.paths.stepped!({ align: 1 }) : undefined,
-        },
-      ],
+      series: plotSeries,
       hooks: {
         draw: [
           (chart) => {
@@ -380,11 +421,28 @@ function SeriesChart({
       chart.destroy();
       chartRef.current = null;
     };
-  }, [color, events, label, series.relativeTimeSec, series.timestampSec, stepped, unit, values, xRange, xValues, yAxisSize, yTickLabels]);
+  }, [
+    color,
+    events,
+    hasSecondary,
+    label,
+    secondaryColor,
+    secondaryLabel,
+    secondaryValues,
+    series.relativeTimeSec,
+    series.timestampSec,
+    stepped,
+    unit,
+    values,
+    xRange,
+    xValues,
+    yAxisSize,
+    yTickLabels,
+  ]);
 
   useEffect(() => {
     updateCursor();
-  }, [currentIndex, xValues, values, yTickLabels, valueDigits]);
+  }, [currentIndex, xValues, values, secondaryValues, yTickLabels, valueDigits]);
 
   return (
     <section className="takeover-chart-card" style={{ gridArea }}>
@@ -395,6 +453,21 @@ function SeriesChart({
             {source}
           </span>
         </div>
+        {hasSecondary ? (
+          <div className="takeover-chart-legend">
+            <span style={{ color }}>
+              <i className="takeover-chart-legend-swatch" style={{ background: color }} />
+              实际加速度
+            </span>
+            <span style={{ color: secondaryColor }}>
+              <i
+                className="takeover-chart-legend-swatch"
+                style={{ background: secondaryColor }}
+              />
+              {secondaryLabel}
+            </span>
+          </div>
+        ) : null}
       </header>
       <div className="takeover-chart-host" ref={hostRef}>
         <div className="takeover-chart-cursor" ref={lineRef} />
@@ -931,11 +1004,14 @@ export function TakeoverChartsWindow(): JSX.Element {
               events={events}
               gridArea="3 / 1"
               label="自车加速度"
-              source="/localization/output · Localization.linear_acceleration.x"
+              source="actual: Localization.linear_acceleration.x · request: /pnc/control.decelerate"
               onPreviewEnd={postPreviewEnd}
               onPreviewFrame={postPreviewFrame}
               onPreviewStart={postPreviewStart}
               onSelectIndex={(index) => postSeek(index)}
+              secondaryColor="#ea580c"
+              secondaryLabel="减速度请求"
+              secondaryValues={series.controlDecelerateMps2}
               series={series}
               unit="m/s²"
               values={series.accelerationActualMps2}

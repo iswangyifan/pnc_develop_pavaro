@@ -441,6 +441,26 @@ function clampIndex(index: number, frames: SafetyGuardianDebugFrame[]): number {
   return Math.max(0, Math.min(index, frames.length - 1));
 }
 
+function clampFrameIndex(index: number, frameCount: number): number {
+  if (frameCount <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(index, frameCount - 1));
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
 function debugCopyBounds(
   currentIndex: number,
   frames: SafetyGuardianDebugFrame[],
@@ -1159,6 +1179,48 @@ export function App(): JSX.Element {
     setIsPlaying((playing) => !playing);
   };
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (isEditableKeyboardTarget(event.target)) {
+        return;
+      }
+      if (framesLengthRef.current <= 0) {
+        return;
+      }
+      if (event.code === "Space") {
+        if (event.repeat) {
+          return;
+        }
+        event.preventDefault();
+        setPredictionTimeResetToken((token) => token + 1);
+        setIsPlaying((playing) => !playing);
+        return;
+      }
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const direction = event.key === "ArrowLeft" ? -1 : 1;
+        setIsPlaying(false);
+        setPredictionTimeResetToken((token) => token + 1);
+        const nextIndex = clampFrameIndex(
+          currentIndexRef.current + direction,
+          framesLengthRef.current,
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const stopFrameStepHold = () => {
     const hold = frameStepHoldRef.current;
     if (hold.holdTimeoutId != null) {
@@ -1410,14 +1472,14 @@ export function App(): JSX.Element {
             onPointerDown={(event) => startFrameStepHold(-1, event)}
             onPointerLeave={stopFrameStepHold}
             onPointerUp={stopFrameStepHold}
-            title="prev frame"
+            title="prev frame (←)"
             type="button"
           >
             <SkipBack size={18} />
           </button>
           <button
             onClick={togglePlayback}
-            title={isPlaying ? "pause" : "play"}
+            title={isPlaying ? "pause (Space)" : "play (Space)"}
           >
             {isPlaying ? <Pause size={18} /> : <Play size={18} />}
           </button>
@@ -1427,7 +1489,7 @@ export function App(): JSX.Element {
             onPointerDown={(event) => startFrameStepHold(1, event)}
             onPointerLeave={stopFrameStepHold}
             onPointerUp={stopFrameStepHold}
-            title="next frame"
+            title="next frame (→)"
             type="button"
           >
             <SkipForward size={18} />
