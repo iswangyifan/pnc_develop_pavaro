@@ -73,6 +73,7 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.potential_cut_in.same_direction_heading_deg = 60.0;
   config.classified_risk.potential_cut_in.consecutive_frames = 3;
   config.classified_risk.potential_cut_in.warning_ttc_lat_sec = 3.0;
+  config.classified_risk.potential_cut_in.warning_arrival_thw_sec = 3.0;
   config.classified_risk.potential_cut_in.imminent_ttc_lat_sec = 1.5;
   config.classified_risk.potential_cut_in.critical_ttc_lat_sec = 0.8;
   config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 1.5;
@@ -421,6 +422,25 @@ void TestMultipleVruBelowCountIgnored() {
              "two nearby vrus should not alarm");
 }
 
+void TestMultipleVruRearCollisionNotCounted() {
+  MultipleVruAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  for (uint32_t id = 86; id <= 87; ++id) {
+    auto obstacle = MakeVru(id);
+    obstacle.region.ego_left_area = true;
+    AddProcessed(&frame, obstacle);
+  }
+  auto rear = MakeVru(88);
+  rear.region.ego_rear_area = true;
+  rear.vel_y_rel = -2.0;
+  SetBodyCollision(&rear, CollisionContactRegion::REAR, 3.4);
+  AddProcessed(&frame, rear);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear-collision extra vru execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warn.active,
+             "REAR collision must not count toward multiple VRU");
+}
+
 void TestVruAbnormalDarting() {
   VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -469,6 +489,75 @@ void TestVruStandingIgnored() {
   ExpectTrue(!frame.safety_codriver_model()
                   .alarms.vru_abnormal_behavior_warn.active,
              "standing side vru should not count as abnormal");
+}
+
+void TestVruAbnormalOutwardRightIgnored() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(94);
+  obstacle.region.ego_right_area = true;
+  obstacle.y = -9.0;
+  obstacle.sl_coordinate.SL_l = -9.0;
+  obstacle.vel_y_rel = -2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "right outward vru execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.vru_abnormal_behavior_warn.active,
+             "right-side VRU moving further right should not count as darting");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) == nullptr,
+             "outward right VRU should not write classified evidence");
+}
+
+void TestVruAbnormalOutwardLeftIgnored() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(95);
+  obstacle.region.ego_left_area = true;
+  obstacle.y = 9.0;
+  obstacle.sl_coordinate.SL_l = 9.0;
+  obstacle.vel_y_rel = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "left outward vru execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.vru_abnormal_behavior_warn.active,
+             "left-side VRU moving further left should not count as darting");
+}
+
+void TestVruAbnormalDartingFromRight() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(96);
+  obstacle.region.ego_right_area = true;
+  obstacle.y = -9.0;
+  obstacle.sl_coordinate.SL_l = -9.0;
+  obstacle.vel_y_rel = 2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "right inward vru execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.vru_abnormal_behavior_warn.active,
+             "right-side VRU darting toward ego should latch");
+}
+
+void TestVruAbnormalRearCollisionIgnored() {
+  VruAbnormalBehaviorAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(97);
+  obstacle.region.ego_rear_area = true;
+  obstacle.y = 9.4;
+  obstacle.sl_coordinate.SL_l = 9.4;
+  obstacle.vel_y_rel = -2.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, 3.4);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear-collision darting vru execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.vru_abnormal_behavior_warn.active,
+             "REAR collision must not open VRU abnormal scope");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) == nullptr,
+             "REAR-only VRU must not write abnormal evidence");
 }
 
 void TestPotentialCutInLatches() {
@@ -913,6 +1002,58 @@ void TestCutInOppositeSideNotSuppressedBySideMerging() {
              "left side_merging must not suppress right potential cut-in");
 }
 
+// Frame-65 / 54360: far right overtake. TTC_lat is short because heading*speed
+// looks like a huge vy, but at that arrival time the target is still well
+// ahead of ego's THW window.
+void TestCutInFarOvertakingIgnored() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_ego_model()->state.speed_mps = 5.2;
+  auto obstacle = MakeVehicle(54360);
+  obstacle.region.right_front_cut_in_area = true;
+  obstacle.width = 2.0;
+  obstacle.heading = 13.0 * M_PI / 180.0;
+  obstacle.vx = 20.0;
+  obstacle.vy = 20.0 * std::sin(13.0 * M_PI / 180.0);
+  obstacle.vel_x_rel = 14.2;
+  obstacle.vel_y_rel = 4.76;
+  obstacle.sl_coordinate.SL_s = 20.8;
+  obstacle.sl_coordinate.SL_l = -5.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "far overtake cut-in execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "far overtaking vehicle must not warning-latch on lat TTC alone");
+  ExpectTrue(FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN) == nullptr,
+             "far overtake must not write cut-in evidence");
+}
+
+// Frame-580 / 9674: nearby right closer. TTC_lat ~2.6s and s_at_lat stays
+// inside the bumper + THW window, so WARNING still latches.
+void TestCutInCloseSideStillWarns() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_ego_model()->state.speed_mps = 5.2;
+  auto obstacle = MakeVehicle(9674);
+  obstacle.region.right_front_cut_in_area = true;
+  obstacle.width = 0.5;
+  obstacle.vx = 6.0;
+  obstacle.vel_x_rel = 0.3;
+  obstacle.vel_y_rel = 0.35;
+  obstacle.sl_coordinate.SL_s = 4.8;
+  obstacle.sl_coordinate.SL_l = -2.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "close side cut-in execute");
+  ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+             "nearby closing cut-in should still WARNING-latch");
+  const auto* evidence =
+      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "nearby closing cut-in stays WARNING without collision");
+}
+
 void TestWrongWayUsesFrontCollision() {
   WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -1076,9 +1217,14 @@ int main() {
   deepway::safety_guardian::TestRearOppositeIgnored();
   deepway::safety_guardian::TestMultipleVruLatches();
   deepway::safety_guardian::TestMultipleVruBelowCountIgnored();
+  deepway::safety_guardian::TestMultipleVruRearCollisionNotCounted();
   deepway::safety_guardian::TestVruAbnormalDarting();
   deepway::safety_guardian::TestVruAbnormalAgainstTraffic();
   deepway::safety_guardian::TestVruStandingIgnored();
+  deepway::safety_guardian::TestVruAbnormalOutwardRightIgnored();
+  deepway::safety_guardian::TestVruAbnormalOutwardLeftIgnored();
+  deepway::safety_guardian::TestVruAbnormalDartingFromRight();
+  deepway::safety_guardian::TestVruAbnormalRearCollisionIgnored();
   deepway::safety_guardian::TestPotentialCutInLatches();
   deepway::safety_guardian::TestCutInTtcLatWarning();
   deepway::safety_guardian::TestCutInTtcLatRaisesImminent();
@@ -1102,6 +1248,8 @@ int main() {
   deepway::safety_guardian::TestCutInFrontDrivingAreaIgnored();
   deepway::safety_guardian::TestCutInSuppressedWhenSideMergingActive();
   deepway::safety_guardian::TestCutInOppositeSideNotSuppressedBySideMerging();
+  deepway::safety_guardian::TestCutInFarOvertakingIgnored();
+  deepway::safety_guardian::TestCutInCloseSideStillWarns();
   deepway::safety_guardian::TestWrongWayUsesFrontCollision();
   deepway::safety_guardian::TestWrongWayMovingLateralMissDoesNotAlarm();
   deepway::safety_guardian::TestWrongWayStaticDoesNotSkipIntercept();

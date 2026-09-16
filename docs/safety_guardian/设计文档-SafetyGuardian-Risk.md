@@ -154,7 +154,8 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 后向快速接近 | **永远 WARNING** | 不当 primary；仍可投约束票 |
 | 前盲区 | **不写账本** | 只置 HMI；Action 看不到这条 |
 | 侧向挤压 | Task 内自分级（横向 TTC `3/1.5/0.8`、间隙 `0.70` 远离过快不报 / `0.30/0.10`；**不用碰 TTC**） | 经 `AppendClassifiedEvidenceWithSeverity` 写入；**WARNING 不触发 PreferLateralFirst** |
-| 侧向汇入 / 潜在切入 | Task 内自分级（WARNING 仅横向 TTC；IMM/CRIT 碰 TTC **AND** 横向 TTC `1.5/0.8`） | 同上 |
+| 侧向汇入 | Task 内自分级（WARNING 仅横向 TTC；IMM/CRIT 碰 TTC **AND** 横向 TTC `1.5/0.8`） | 同上 |
+| 潜在切入 | Task 内自分级（WARNING=横向 TTC **AND** 到达纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC **AND** 横向 TTC `1.5/0.8`） | 同上 |
 | 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM/CRIT 走间隙或碰 TTC） | 同上 |
 | 前车 / 前 VRU | `GradeTtcAndDecelProximity` | TTC **AND** 所需减速度 **AND** 近距（不用 gap；有碰撞不自动 IMM） |
 | **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再路径；WARNING=路径命中；IMM/CRIT 与前车共用（不含横穿、不用 gap） |

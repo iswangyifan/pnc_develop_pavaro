@@ -24,8 +24,11 @@ constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
 // 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
+// 0 is unset / reserve fusion (no sensor bit).
 constexpr int32_t kRadarOnlyFusionState = 2;
-constexpr int32_t kReserveFusionState = 0;
+constexpr int32_t kUnsetFusionState = 0;
+// EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
+constexpr uint32_t kPrimaryDebugObstacle = 1;
 constexpr double kTtcGateEps = 1.0e-6;
 constexpr double kDegToRad = M_PI / 180.0;
 
@@ -118,8 +121,13 @@ bool IsValidDimension(double value) {
   return std::isfinite(value) && value > kMinimumObstacleDimensionM;
 }
 
-bool IsRadarOnlyFusion(int32_t fusion_state) {
-  return fusion_state == kRadarOnlyFusionState || fusion_state == kReserveFusionState;
+bool ShouldDropRadarOnly(bool drop_radar_only,
+                         const WorldModelObstacle& obstacle) {
+  const bool radar_or_unset =
+      obstacle.fusion_state == kRadarOnlyFusionState ||
+      obstacle.fusion_state == kUnsetFusionState;
+  return drop_radar_only && radar_or_unset &&
+         obstacle.is_debug_obstacle != kPrimaryDebugObstacle;
 }
 
 void AppendInvalidDimensionIssue(const WorldModelObstacle& obstacle,
@@ -225,8 +233,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     if (!valid_length || !valid_width) {
       continue;
     }
-    if (drop_radar_only && IsRadarOnlyFusion(obstacle.fusion_state)) {
-      ADEBUG << "processed obs skip radar_only id=" << obstacle.id
+    if (ShouldDropRadarOnly(drop_radar_only, obstacle)) {
+      ADEBUG << "processed obs skip radar_or_unset id=" << obstacle.id
              << " fusion_state=" << obstacle.fusion_state
              << " is_debug_obstacle=" << obstacle.is_debug_obstacle;
       continue;

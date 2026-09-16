@@ -113,8 +113,8 @@ SearchSpace 的 `HasTimeTrajectory()`、预测碰撞扫掠、freespace 采样，
 从原始 Prediction 生成 `processed_prediction_obstacles`：
 
 1. 丢掉长或宽非法（写 `WorldModel.issues`）
-2. 默认丢掉 `fusion_state==2`（仅雷达）和 `fusion_state==0`（reserve）；`drop_radar_only` 可配
-3. **不**按 `is_debug_obstacle==2`（感知已过滤目标）丢弃；这类目标仍进 processed，除非被尺寸或雷达门挡掉
+2. 默认丢掉 `fusion_state==2`（仅雷达）或 `0`（未置位）且 `is_debug_obstacle!=1` 的目标；主功能目标（`is_debug==1`）即使仅雷达 / 未置位也保留。`drop_radar_only` 可配
+3. **不**按 `is_debug_obstacle==2`（感知已过滤目标）单独丢弃；这类目标仍进 processed，除非被尺寸或仅雷达/未置位门挡掉
 4. 富化：相对速度、Frenet SL、TTC/THW、加速度滤波、与 Region Map 相交得到 `obstacle.region.*`
 5. 按速度 / 预测位移标 `is_static`
 
