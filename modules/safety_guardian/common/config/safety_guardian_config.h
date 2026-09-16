@@ -125,7 +125,9 @@ struct EgoRegionMapConfig {
 struct PredictionObstacleProcessingConfig {
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
-  // Drop fusion_state==2 (radar-only). is_debug_obstacle==2 is kept.
+  // Drop fusion_state==2 (radar-only) or 0 (unset) when is_debug_obstacle!=1.
+  // Primary tracks (is_debug_obstacle==1) stay in processed even if radar-only
+  // or unset.
   bool drop_radar_only = true;
 };
 
@@ -382,6 +384,8 @@ struct MultipleVruAlarmConfig {
 
 struct VruAbnormalBehaviorAlarmConfig {
   bool enabled = true;
+  // Lateral darting gate. Only closing-toward-ego counts; outward motion
+  // (leaving the ego centerline) is ignored even above this speed.
   double min_lat_speed_mps = 1.5;
   double opposite_heading_deg = 120.0;
   std::size_t consecutive_frames = 3;
@@ -397,9 +401,12 @@ struct PotentialCutInAlarmConfig {
   double min_lat_closing_mps = 0.3;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
-  // lateral TTC (no absolute gap bands).
+  // WARNING = lateral TTC AND longitudinal relevance at that arrival time.
+  // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
+  // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
+  // IMMINENT / CRITICAL = collision TTC AND lateral TTC (no absolute gap bands).
   double warning_ttc_lat_sec = 3.0;
+  double warning_arrival_thw_sec = 3.0;
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
   double imminent_ttc_coll_sec = 1.5;

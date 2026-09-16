@@ -1249,6 +1249,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &cut_in.warning_ttc_lat_sec, line_num,
                        error_message);
   }
+  if (key == "classified_risk.potential_cut_in.warning_arrival_thw_sec") {
+    return ApplyDouble(key, value, &cut_in.warning_arrival_thw_sec, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.potential_cut_in.imminent_ttc_lat_sec") {
     return ApplyDouble(key, value, &cut_in.imminent_ttc_lat_sec, line_num,
                        error_message);

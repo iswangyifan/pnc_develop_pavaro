@@ -250,7 +250,7 @@ ContextBuildTask 只负责把输入事实整理成统一上下文和能力模型
 **算法**：
 
 1. 过滤长度、宽度非法的目标，并记录对应 issue；
-2. 当 `drop_radar_only` 开启时，丢掉 `fusion_state==2`（仅雷达）目标；raw 列表保留。`is_debug_obstacle==2` 不作为丢弃条件；
+2. 当 `drop_radar_only` 开启时，丢掉 `fusion_state==2`（仅雷达）或 `0`（未置位）且 `is_debug_obstacle!=1` 的目标；raw 列表保留。主功能目标（`==1`）即使仅雷达 / 未置位也进入 processed；`is_debug_obstacle==2` 不单独作为丢弃条件；
 3. 保留有效目标的 ID、轮廓、速度和预测轨迹；
 4. 同时参考当前速度和预测时间段内的位移，将目标分类为静态或动态。
 

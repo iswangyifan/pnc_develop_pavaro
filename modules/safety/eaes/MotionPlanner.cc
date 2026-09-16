@@ -504,6 +504,33 @@ bool MotionPlanner::CheckCollision(
   return true;
 }
 
+bool MotionPlanner::HasEndStateLateralClearance(
+    float end_lat_offset_ego, float host_width,
+    const AES_ObjElement_T& target_info, float safety_y) {
+  const float half_l = 0.5f * target_info.Length;
+  const float half_w = 0.5f * target_info.Width;
+  const float c = cosf(target_info.Angle);
+  const float s = sinf(target_info.Angle);
+  const float y0 = target_info.PosnY;
+  const float ys[4] = {
+      y0 + half_l * s + half_w * c, y0 + half_l * s - half_w * c,
+      y0 - half_l * s + half_w * c, y0 - half_l * s - half_w * c};
+  const float tgt_ymin = std::min({ys[0], ys[1], ys[2], ys[3]}) - safety_y;
+  const float tgt_ymax = std::max({ys[0], ys[1], ys[2], ys[3]}) + safety_y;
+  const float half_host = 0.5f * host_width;
+  const float ego_ymin = end_lat_offset_ego - half_host;
+  const float ego_ymax = end_lat_offset_ego + half_host;
+  const bool overlap = !(ego_ymax < tgt_ymin || ego_ymin > tgt_ymax);
+  if (overlap) {
+    ADEBUG << "eAES Planner: end-state lat clearance FAIL"
+           << " end_offset=" << end_lat_offset_ego
+           << " ego_y=[" << ego_ymin << "," << ego_ymax << "]"
+           << " tgt_y=[" << tgt_ymin << "," << tgt_ymax << "]"
+           << " safety_y=" << safety_y;
+  }
+  return !overlap;
+}
+
 void MotionPlanner::Plan(
     const AES_LineElement_T& lane_marker, float latdistlimit,
     float host_speed_mps, float host_curve_rad,
@@ -658,13 +685,21 @@ void MotionPlanner::Plan(
     uint16_t num_points =
         static_cast<uint16_t>(roundf(check_duration / task_period_s));
 
+    const float safety_x =
+        static_cast<float>(config_.kaes_pp_col_check_safety_dis_x());
+    const float safety_y =
+        static_cast<float>(config_.kaes_pp_col_check_safety_dis_y());
+    const float end_offset_ego = end_state_lat_offset + lane_marker.A0;
+
     // Collision check with main target
     no_collision = CheckCollision(
         num_points, task_period_s, transition_time, cv_time, lane_marker,
         link_poly, end_state_lat_offset, host_speed_mps, host_distance_to_fb, host_length,
-        host_width, target_info, true,
-        static_cast<float>(config_.kaes_pp_col_check_safety_dis_x()), 
-        static_cast<float>(config_.kaes_pp_col_check_safety_dis_y()));
+        host_width, target_info, true, safety_x, safety_y);
+    if (no_collision) {
+      no_collision = HasEndStateLateralClearance(end_offset_ego, host_width,
+                                                 target_info, safety_y);
+    }
     ADEBUG << "eAES Planner: no_collision1= " << no_collision;
     if (!no_collision) continue;
     // Check all other obstacles
@@ -674,9 +709,11 @@ void MotionPlanner::Plan(
           no_collision = CheckCollision(
               num_points, task_period_s, transition_time, cv_time, lane_marker,
               link_poly, end_state_lat_offset, host_speed_mps, host_distance_to_fb, host_length,
-              host_width, objects_info[idx], false,
-              static_cast<float>(config_.kaes_pp_col_check_safety_dis_x()),
-              static_cast<float>(config_.kaes_pp_col_check_safety_dis_y()));
+              host_width, objects_info[idx], false, safety_x, safety_y);
+          if (no_collision) {
+            no_collision = HasEndStateLateralClearance(
+                end_offset_ego, host_width, objects_info[idx], safety_y);
+          }
           ADEBUG << "eAES Planner: no_collision2= " << no_collision;
           if (!no_collision) break;
         }

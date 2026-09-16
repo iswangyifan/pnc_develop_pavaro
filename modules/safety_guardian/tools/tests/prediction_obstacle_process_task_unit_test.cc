@@ -47,6 +47,8 @@ WorldModelObstacle MakeObstacle(uint32_t id, double length, double width,
   obstacle.width = width;
   obstacle.is_static = is_static;
   obstacle.vx = is_static ? 0.0 : 1.0;
+  // Camera bit so dimension tests are not dropped as unset fusion.
+  obstacle.fusion_state = 32;
   return obstacle;
 }
 
@@ -196,6 +198,11 @@ void TestDropsRadarOnlyFromProcessedAndKeepsRaw() {
   radar_only.is_debug_obstacle = 2;
   world_model->prediction_obstacles.emplace_back(radar_only);
 
+  auto radar_only_primary = MakeObstacle(2647, 4.9, 1.9, false);
+  radar_only_primary.fusion_state = 2;
+  radar_only_primary.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(radar_only_primary);
+
   auto radar_and_camera = MakeObstacle(10, 4.0, 2.0, false);
   radar_and_camera.fusion_state = 2 | 32;
   world_model->prediction_obstacles.emplace_back(radar_and_camera);
@@ -207,20 +214,28 @@ void TestDropsRadarOnlyFromProcessedAndKeepsRaw() {
 
   auto unset_fusion = MakeObstacle(12, 4.0, 2.0, false);
   unset_fusion.fusion_state = 0;
+  unset_fusion.is_debug_obstacle = 2;
   world_model->prediction_obstacles.emplace_back(unset_fusion);
+
+  auto unset_fusion_primary = MakeObstacle(13, 4.0, 2.0, false);
+  unset_fusion_primary.fusion_state = 0;
+  unset_fusion_primary.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(unset_fusion_primary);
 
   GuardianOutput output;
   PredictionObstacleProcessTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleProcessTask radar-only drop");
-  ExpectTrue(world_model->prediction_obstacles.size() == 4,
+  ExpectTrue(world_model->prediction_obstacles.size() == 6,
              "raw prediction obstacles should keep radar-only tracks");
-  ExpectTrue(world_model->processed_prediction_obstacles.size() == 3,
-             "radar-only fusion_state==2 should not enter processed");
-  ExpectTrue(world_model->processed_prediction_obstacles[0].id == 10 &&
-                 world_model->processed_prediction_obstacles[1].id == 11 &&
-                 world_model->processed_prediction_obstacles[2].id == 12,
-             "processed should keep fused, lod-only debug2, and unset fusion");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 4,
+             "fusion_state 2 or 0 should drop only when is_debug!=1");
+  ExpectTrue(world_model->processed_prediction_obstacles[0].id == 2647 &&
+                 world_model->processed_prediction_obstacles[1].id == 10 &&
+                 world_model->processed_prediction_obstacles[2].id == 11 &&
+                 world_model->processed_prediction_obstacles[3].id == 13,
+             "processed should keep debug1 radar-only, fused, lod-only "
+             "debug2, and debug1 unset fusion");
   ExpectTrue(world_model->issues.empty(),
              "radar-only skip is a policy drop, not a model issue");
 }
