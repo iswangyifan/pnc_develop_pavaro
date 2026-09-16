@@ -560,9 +560,26 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
             (lead_sl_boundary.start_l() + lead_sl_boundary.end_l()) * 0.5;
         const pnc::TurnSignal lc_dir =
             LeadVehicle::Instance()->lane_change_direction();
+        // Also check the lead vehicle's heading points toward the ego lane.
+        constexpr double kHeadingThreshold = 2.0 * M_PI / 180.0;
+        pnc::SLPoint lead_center_sl;
+        const pnc::Vec2d lead_xy(pov.position().x(), pov.position().y());
+        bool heading_ok = false;
+        if (ego_ref_line->reference_line().XYToSL(lead_xy, &lead_center_sl)) {
+          const double ref_heading =
+              ego_ref_line->reference_line()
+                  .GetReferencePoint(lead_center_sl.s())
+                  .theta();
+          const double hdiff =
+              pnc::NormalizeAngle(pov.heading() - ref_heading);
+          heading_ok =
+              (lead_l > 0.25 && hdiff < -kHeadingThreshold) ||
+              (lead_l < -0.25 && hdiff > kHeadingThreshold);
+        }
         const bool moving_toward_ego_lane =
-            (lc_dir == pnc::TurnSignal::TURN_RIGHT && lead_l > 0.25) ||
-            (lc_dir == pnc::TurnSignal::TURN_LEFT && lead_l < -0.25);
+            ((lc_dir == pnc::TurnSignal::TURN_RIGHT && lead_l > 0.25) ||
+             (lc_dir == pnc::TurnSignal::TURN_LEFT && lead_l < -0.25)) &&
+            heading_ok;
         // Lock: leader still beyond half the lane width from the ego lane
         // center while moving toward the ego lane.
         const bool outside_ego_lane = std::fabs(lead_l) > lane_half_width - pov.width() / 2;

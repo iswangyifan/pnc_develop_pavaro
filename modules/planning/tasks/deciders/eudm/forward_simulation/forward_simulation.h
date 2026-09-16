@@ -153,7 +153,9 @@ class ForwardSimulation {
       Frame* const frame,
       IdmConfigs* local_idm_params,
       const std::vector<pnc::PathPoint>** path_ptr,
-      double* lat_track_offset = nullptr);
+      double* lat_track_offset = nullptr,
+      const std::pair<std::string, LonState>& ego_leading_vehicle
+          = std::pair<std::string, LonState>("", LonState(0, 0, 0)));
 
   bool PropagateOneAction(
       std::vector<double>& dt_steps, Frame* const frame, 

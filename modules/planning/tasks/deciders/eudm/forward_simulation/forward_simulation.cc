@@ -646,7 +646,8 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame,
     }
 
     std::vector<std::string> front_continue_skip_ids;
-    for (const auto& action : future->action_sequence().dcp_actions()) {
+    for (int ai = 1; ai < future->action_sequence().dcp_actions_size(); ++ai) {
+      const auto& action = future->action_sequence().dcp_actions(ai);
       std::vector<double> dt_steps;
       GetSimTimeSteps(action, &dt_steps);
       if (!PropagateOneAction(dt_steps, frame, action, scenario,
@@ -807,7 +808,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(
     Frame* const frame,
     IdmConfigs* local_idm_params,
     const std::vector<pnc::PathPoint>** path_ptr,
-    double* lat_track_offset) {
+    double* lat_track_offset,
+    const std::pair<std::string, LonState>& ego_leading_vehicle) {
   // AINFO << "[EUDM/ForwardSim] ApplyGapBasedPlanning start, front="
 //       << (gap_front_id.empty() ? "none" : gap_front_id)
 //       << " rear=" << (gap_rear_id.empty() ? "none" : gap_rear_id);
@@ -871,6 +873,25 @@ void ForwardSimulation::ApplyGapBasedPlanning(
     }
     if (!gap_rear_id.empty() && obs.obst_id == gap_rear_id) {
       rear_obst = &obs;
+    }
+  }
+
+  // Look up the ego's leading vehicle across ALL obstacle groups (may be on a
+  // different lane from the gap vehicles).
+  const ObstacleInfo* ego_lead_obst = nullptr;
+  if (!ego_leading_vehicle.first.empty()) {
+    for (const auto& kv : obstacle_groups_) {
+      for (const auto& obs : kv.second) {
+        if (obs.obst_id == ego_leading_vehicle.first) {
+          ego_lead_obst = &obs;
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] ApplyGap: ego_lead_obst found in lane="
+                << kv.first << " id=" << obs.obst_id;
+          }
+          break;
+        }
+      }
+      if (ego_lead_obst != nullptr) break;
     }
   }
 
@@ -946,16 +967,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(
       const auto& key_obs = scenario->key_obstacles(ki);
       if (key_obs.id() == gap_rear_id && key_obs.trajectory_size() > 0) {
         rear_init_v = key_obs.trajectory(0).v();
-        // Build obstacle box from its first trajectory point xy and project
-        // onto the target reference line to get its end_s.
-        const auto& traj_pt = key_obs.trajectory(0).path_point();
-        pnc::Box2d obst_box(traj_pt.x(), traj_pt.y(), traj_pt.theta(),
-                            key_obs.obstacle().length(),
-                            key_obs.obstacle().width());
-        SLBoundary obst_sl_on_target;
-        if (target_lane_ref_line->reference_line().GetSLBoundary(
-                obst_box, &obst_sl_on_target)) {
-          rear_init_end_s = obst_sl_on_target.end_s();
+        if (rear_obst != nullptr) {
+          rear_init_end_s = rear_obst->init_sl_boundary.end_s();
         }
         break;
       }
@@ -1069,6 +1082,18 @@ void ForwardSimulation::ApplyGapBasedPlanning(
         *lat_track_offset = 0.0;
       }
     } 
+
+    if (rear_obst != nullptr && ego_lead_obst != nullptr &&
+        !ego_leading_vehicle.first.empty() &&
+        rear_obst->pt.v() > ego_lead_obst->pt.v() &&
+        IsObstacleAhead(ego_lead_obst->bounding_box,
+                        rear_obst->bounding_box) &&
+        !(LeadVehicle::Instance()->is_valided() &&
+          LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
+          ego_leading_vehicle.first ==
+              LeadVehicle::Instance()->obstacle_ptr()->id())) {
+            *lat_track_offset = 0.0;
+    }
     // If lat_track_offset is assigned (non-zero), switch the follow path to
     // the target lane's reference line so that the lateral controller tracks
     // the target lane center instead of the action's original reference line.
@@ -1229,20 +1254,21 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   double lat_track_offset = 0.0;
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state,
                         target_ref_line, action, scenario, frame,
-                        &local_idm_params, &path_ptr, &lat_track_offset);
+                        &local_idm_params, &path_ptr, &lat_track_offset,
+                        leading_vehicle);
 
   // If the leading vehicle is the same as the gap rear vehicle, this is invalid
   // Only applies to PLATOON_FOLLOWING where gap vehicles are tracked
-  if (!leading_vehicle.first.empty() && !gap_rear_id.empty() &&
-      leading_vehicle.first == gap_rear_id &&
-      action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && 
-      lat_track_offset == 0) {
-    if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/ForwardSim] EgoAgentForwardSimOneStep: leading_vehicle "
-      << leading_vehicle.first << " is same as rear_id, return false";
-    }
-    return false;
-  }    
+  // if (!leading_vehicle.first.empty() && !gap_rear_id.empty() &&
+  //     leading_vehicle.first == gap_rear_id &&
+  //     action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && 
+  //     lat_track_offset == 0) {
+  //   if (FLAGS_enable_eudm_debug_print) {
+  //     AINFO << "[EUDM/ForwardSim] EgoAgentForwardSimOneStep: leading_vehicle "
+  //     << leading_vehicle.first << " is same as rear_id, return false";
+  //   }
+  //   return false;
+  // }    
 
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/ForwardSim] EgoAgent: local_idm_params"
