@@ -2064,15 +2064,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // zjc@20260904: Reduce the heading_error_comp_lookahead output at high speeds
   // compute_steer_heading_comp() 是基于kp=1的航向角误差的P控制器，无ID控制，高速阶段航向角误差补偿量过大导致车辆画龙
   double heading_error_comp_kp = 1.0;
-  if (!use_cartesian_output && std::abs(max_kappa) < 1.0 / 1000.0) {
+  if (!use_cartesian_output && std::abs(max_kappa) < 1.0 / 100.0) {
     if (pnc::TruckStateProvider::speed() > 75.0 / 3.6) {
-      heading_error_comp_kp = 0.2;
+      heading_error_comp_kp = 0.1;
     } else if (pnc::TruckStateProvider::speed() > 60.0 / 3.6) {
-      heading_error_comp_kp = 0.3;
+      heading_error_comp_kp = 0.15;
     } else if (pnc::TruckStateProvider::speed() > 40.0 / 3.6) {
-      heading_error_comp_kp = 0.4;
+      heading_error_comp_kp = 0.2;
     } else {
-      heading_error_comp_kp = 0.5;
+      heading_error_comp_kp = 0.3;
     }
   }
   // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
@@ -2169,9 +2169,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if (vehicle_speed > 10.0 / 3.6 && vehicle_speed <= 15.0 / 3.6) {
     lat_err_pid_kp = 0.1 + 0.06 * (vehicle_speed * 3.6 - 10.0);
   } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 25.0 / 3.6) {
-    lat_err_pid_kp = 0.4 - 0.035 * (vehicle_speed * 3.6 - 15.0);
+    lat_err_pid_kp = 0.4 - 0.037 * (vehicle_speed * 3.6 - 15.0);
   } else if (vehicle_speed > 25.0 / 3.6) {
-    lat_err_pid_kp = 0.05;
+    lat_err_pid_kp = 0.03;
   }
   lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.05, 0.4);
   lat_err_pid_controller_.SetP(lat_err_pid_kp);
@@ -2190,13 +2190,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     if (velocity > 70.0 / 3.6) {
       return 5.0;
     } else if (velocity > 60.0 / 3.6) {
-      return 8.0;
+      return 7.0;
     } else if (velocity > 50.0 / 3.6) {
-      return 12.0;
+      return 10.0;
     } else if (velocity > 40.0 / 3.6) {
-      return 18.0;
+      return 15.0;
     } else if (velocity > 25.0 / 3.6) {
-      return 25.0;
+      return 20.0;
     } else {
       if (velocity < 8.0 / 3.6 && std::abs(lat_err) < 0.1 &&
           std::abs(kappa) < 1.0 / 500.0) {
@@ -2375,6 +2375,8 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["feedforward_factor"] = feedforward_factor_;
     (*nv_ptr_)["steer_feedforward"] = steer_feedforward * kRadToSteerDeg;
     (*nv_ptr_)["steer_feedforward_used"] = steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
+    (*nv_ptr_)["heading_error_lookahead_cmd_final"] = steer_heading_error_lookahead * kRadToSteerDeg;
+    (*nv_ptr_)["lat_err_pid_comp_cmd_final"] = lat_err_pid_comp * kRadToSteerDeg;
   }
 
   // Switch to heading error compensation with lookahead
