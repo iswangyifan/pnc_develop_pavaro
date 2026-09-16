@@ -22,7 +22,7 @@
           },
           {
             "base":"pavaro",
-            "version":"0.7.433.*",
+            "version":"0.7.435.*",
             "dest":"apollo",
             "maturity":"{{artMat}}"
           },
@@ -70,7 +70,7 @@
           },
           {
             "base":"pavaro",
-            "version":"0.7.433.*",
+            "version":"0.7.435.*",
             "dest":"apollo",
             "maturity":"{{artMat}}"
           },
