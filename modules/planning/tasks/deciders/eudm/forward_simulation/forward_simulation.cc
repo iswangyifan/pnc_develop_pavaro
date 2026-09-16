@@ -2595,7 +2595,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         if (kv.first == lane_ref_line->reference_line().id()) {
           obs_sl_on_lane = obs.sl_boundary;
         } else if (!lane_ref_line->reference_line().GetSLBoundaryFast(
-                       obs.bounding_box, obs.sl_boundary.start_s(), &obs_sl_on_lane)) {
+                       obs.bounding_box, &obs_sl_on_lane)) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=GetSLBoundary_failed";
           }
@@ -2981,7 +2981,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(
                                    rel.y() * heading_dir.y();
         if (rough_longi < -3.0) continue;
         if (!current_ref_line->reference_line().GetSLBoundaryFast(
-                obs.bounding_box, obs.sl_boundary.start_s(), &obs_sl_on_current)) {
+                obs.bounding_box, &obs_sl_on_current)) {
           continue;
         }
       }

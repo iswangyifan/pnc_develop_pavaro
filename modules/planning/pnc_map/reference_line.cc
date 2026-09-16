@@ -361,6 +361,71 @@ bool ReferenceLine::GetSLBoundary(
 }
 
 bool ReferenceLine::GetSLBoundaryFast(
+    const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const {
+  // 风险评估：检测是否需要退化到原版 GetSLBoundary
+  // 风险场景：
+  // 1. 参考线曲率较大（急弯）：4 角点投影可能无法准确包围 box
+  // 2. box 与参考线夹角较大：4 角点投影可能无法准确包围 box
+
+  // 先投影 box 中心点，获取参考线信息用于风险评估
+  const pnc::Vec2d center = box.center();
+  double center_s = 0.0, center_l = 0.0;
+  if (!segments_.GetProjection(center, &center_s, &center_l)) {
+    return GetSLBoundary(box, sl_boundary);  // 退化
+  }
+
+  // 获取投影点处的参考线信息
+  pnc::PathPoint ref_point = GetReferencePoint(center_s);
+  double ref_kappa = ref_point.kappa();
+  double ref_theta = ref_point.theta();
+  double box_heading = box.heading();
+
+  // 计算 box 与参考线的夹角
+  double angle_diff = std::fabs(pnc::NormalizeAngle(box_heading - ref_theta));
+
+  // 风险阈值
+  constexpr double kMaxKappa = 0.02;    // 曲率阈值（半径 50m）
+  constexpr double kMaxAngleDiff = 0.26; // 夹角阈值（15°）
+
+  // 风险评估：如果曲率大或夹角大，退化到原版
+  if (std::fabs(ref_kappa) > kMaxKappa || angle_diff > kMaxAngleDiff) {
+    return GetSLBoundary(box, sl_boundary);
+  }
+
+  // 低风险场景：只投影 4 个角点
+  std::vector<pnc::Vec2d> corners;
+  box.GetAllCorners(&corners);
+
+  if (corners.size() < 3) {
+    AERROR << "SL boundary needs at least 3 corners, got " << corners.size();
+    return false;
+  }
+
+  double start_s = std::numeric_limits<double>::max();
+  double end_s = std::numeric_limits<double>::lowest();
+  double start_l = std::numeric_limits<double>::max();
+  double end_l = std::numeric_limits<double>::lowest();
+
+  for (const auto& point : corners) {
+    double s = 0.0, l = 0.0;
+    if (!segments_.GetProjection(point, &s, &l)) {
+      return false;
+    }
+    start_s = std::fmin(start_s, s);
+    end_s = std::fmax(end_s, s);
+    start_l = std::fmin(start_l, l);
+    end_l = std::fmax(end_l, l);
+  }
+
+  sl_boundary->set_start_s(start_s);
+  sl_boundary->set_end_s(end_s);
+  sl_boundary->set_start_l(start_l);
+  sl_boundary->set_end_l(end_l);
+
+  return true;
+}
+
+bool ReferenceLine::GetSLBoundaryFast(
     const pnc::Box2d& box, double s_hint,
     planning::SLBoundary* const sl_boundary) const {
   // 风险评估：检测是否需要退化到原版 GetSLBoundary

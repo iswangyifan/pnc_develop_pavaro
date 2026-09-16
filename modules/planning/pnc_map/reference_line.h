@@ -129,6 +129,11 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   bool GetSLBoundary(const pnc::Box2d& box, planning::SLBoundary* const sl_boundary) const;
 
+// 快速版本：只投影 4 个角点，不投影边中点，减少 50% 投影调用
+  // 适用于车辆与参考线夹角较小的场景（< 15°）
+  bool GetSLBoundaryFast(const pnc::Box2d& box,
+                         planning::SLBoundary* const sl_boundary) const;
+
   // 快速版本：同时包含 4 角点和增量搜索优化
   // 内部会自动检测风险（参考线曲率、box 与参考线夹角），在高风险时自动退化到原版 GetSLBoundary
   // s_hint: 上次的 s 值，用于增量搜索。传入 0 或负值表示不使用增量搜索
