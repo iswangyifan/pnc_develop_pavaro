@@ -1259,7 +1259,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
                         lat_track_offset,
                         leading_vehicle.first,
                         /*protection_collision=*/false,
-                        /*is_rear=*/false)) {
+                        /*is_rear=*/false,
+                        /*is_cacc_forward=*/false)) {
     if (FLAGS_enable_eudm_debug_print) {
       ADEBUG << "Ego propagate one step failed";
     }
@@ -1497,6 +1498,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       // a coupled truck-trailer pair (gap < 0.7m, speed diff < 0.5 m/s).
       bool is_truck_trailer_pair = false;
       double truck_trailer_acc = 0.0;
+      std::vector<pnc::PathPoint> truck_trailer_path;
       if (i + 1 < obst_vec.size()) {
         const auto& next_obst = obst_vec[i + 1];
         if (!next_obst.is_ego && next_obst.obst_id == leading_id) {
@@ -1516,6 +1518,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           if (pair_gap < 1.1 && pair_speed_diff < 0.6 && is_truck_type) {
               is_truck_trailer_pair = true;
               truck_trailer_acc = next_obst.pt.a();
+              truck_trailer_path = next_obst.cached_path;
               if (FLAGS_enable_eudm_debug_print) {
                 AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id="
                       << obst_info.obst_id
@@ -1740,7 +1743,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                           pp_params.min_lookahead_dist());
         double steer_angle = obst_info.pt.delta();
         pure_pursuit.ComputeControlCommandWithShift(
-            target_path, init_state, 0.0, &steer_angle);
+            truck_trailer_path, init_state, 0.0, &steer_angle);
         Control control(truck_trailer_acc, steer_angle);
         VehicleModel vehicle_model;
         vehicle_model.Init(obst_info.wheel_base);
@@ -1861,6 +1864,12 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           << obst_info.cached_path.size();
         }
       }
+      // 领航车在自车前方时，采用CACC模型（与gap后车相同的纵向控制逻辑）。
+      const bool is_cacc_forward =
+          ego_obst != nullptr &&
+          LeadVehicle::Instance()->is_valided() &&
+          leading_id == LeadVehicle::Instance()->obstacle_ptr()->id() &&
+          IsObstacleAhead(ego_obst->bounding_box, obst_info.bounding_box);
       State next_state;
       if (!PropagateOneStep(sim_dt, idm_params, pp_params, obst_info.wheel_base,
                             init_state, *obst_target_path, leading_lon_state,
@@ -1870,7 +1879,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                             leading_id,
                             perception_acc,
                             protection_collision,
-                            obst_info.obst_id == gap_rear_id)) {
+                            obst_info.obst_id == gap_rear_id,
+                            is_cacc_forward)) {
         if (FLAGS_enable_eudm_debug_print) {
           ADEBUG << "obst[" << obst_info.obst_id << "] propagate one step failed";
         }
@@ -1929,7 +1939,8 @@ bool ForwardSimulation::PropagateOneStep(
     const LonState& leading_state, Control* const last_control,
     State* const next_state, bool use_cacc,
     double lat_track_offset, const std::string& leading_id,
-    double perception_acc, bool protection_collision, bool is_rear) {
+    double perception_acc, bool protection_collision, bool is_rear,
+    bool is_cacc_forward) {
 
   double desired_acc = 0.0;
   // Cache ego speed to avoid repeated Eigen element access.
@@ -2014,7 +2025,7 @@ bool ForwardSimulation::PropagateOneStep(
       << " desired_vel=" << cacc_params.desired_velocity
       << " desired_acc=" << desired_acc;
     }
-  } else if (is_rear) {
+  } else if (is_rear || is_cacc_forward) {
     CACCController cacc;
     CACCParameters cacc_params;
     cacc_params.desired_velocity = leading_state(1);
@@ -2584,7 +2595,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         if (kv.first == lane_ref_line->reference_line().id()) {
           obs_sl_on_lane = obs.sl_boundary;
         } else if (!lane_ref_line->reference_line().GetSLBoundaryFast(
-                       obs.bounding_box, obs.sl_boundary.start_s(), &obs_sl_on_lane)) {
+                       obs.bounding_box, &obs_sl_on_lane)) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=GetSLBoundary_failed";
           }
@@ -2802,12 +2813,19 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         leading_vehicle->second = LonState(
             leader_longi_dist, lead_v, lead_a);
       }
-    }
+      return true;
+    } 
     if (found_ego_lane) {
       *leading_vehicle = ego_lane_leading;
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: return true (found_ego_lane)";
       }
+      return true;
+    } else {
+      leading_vehicle->first =
+            LeadVehicle::Instance()->obstacle_ptr()->id();
+      leading_vehicle->second = LonState(
+            leader_longi_dist, lead_v, lead_a);
       return true;
     }
     return true;
@@ -2963,7 +2981,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(
                                    rel.y() * heading_dir.y();
         if (rough_longi < -3.0) continue;
         if (!current_ref_line->reference_line().GetSLBoundaryFast(
-                obs.bounding_box, obs.sl_boundary.start_s(), &obs_sl_on_current)) {
+                obs.bounding_box, &obs_sl_on_current)) {
           continue;
         }
       }

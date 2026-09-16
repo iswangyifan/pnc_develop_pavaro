@@ -1077,22 +1077,34 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
   if (est.pre_obs_id_ == obs_id) {
     const double acc =
         (obs_v - est.pre_obs_v_) / (1.0 / FLAGS_planning_loop_rate);
-    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
-      const double a_temp = est.acc_mean_filter_.Update(acc);
+    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound - 1) {
+      const double a_temp = est.acc_mean_filter_.Update(
+          acc < FLAGS_longitudinal_acceleration_lower_bound
+              ? FLAGS_longitudinal_acceleration_lower_bound
+              : acc);
       if (est.acc_mean_filter_.values_size() >=
           est.acc_mean_filter_.window_size()) {
         estimated_a = a_temp;
       } else {
         estimated_a = obs_a;
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: filter not ready, obs="
+                << obs_id << " fallback to obs_a=" << obs_a;
+        }
       }
     } else {
       AERROR << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: abnormal, obs="
              << obs_id << " acc=" << acc;
-      estimated_a = obs_a;
+      estimated_a = pnc::Clamp(acc, FLAGS_longitudinal_acceleration_lower_bound,
+                          FLAGS_longitudinal_acceleration_upper_bound);
     }
   } else {
     est = ObstacleAccEstimator();
     estimated_a = obs_a;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: new obstacle, obs="
+            << obs_id << " fallback to obs_a=" << obs_a;
+    }
   }
 
   est.pre_obs_id_ = obs_id;
