@@ -529,9 +529,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 上下坡跟停逻辑
   if (local_view.chassis_info->vehicle_body_info().hnp_work_status() ==
       pnc::HNPStatus::HNP_CONTROL) {
+    double wheel_torque_cmd_standstill_ = wheel_torque_cmd;
     if (pnc::TruckStateProvider::speed() < 0.3 && 
         trajectory_message_->scenario_status().scenario_type() !=
         pnc::ScenarioType::PLATOON_TOLL_GATE) {
+      wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = -2.0;
       cmd->set_standstill_brake(true);
@@ -540,6 +542,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     } else if (trajectory_message_->scenario_status().scenario_type() ==
                pnc::ScenarioType::PLATOON_TOLL_GATE &&
                pnc::TruckStateProvider::speed() <= 0.1) {
+      wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = -2.0;
       cmd->set_standstill_brake(true);
@@ -560,11 +563,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       } else {
         is_in_lane_break_hold_mode_ = false;
         acceleration_cmd = acceleration_cmd_for_torque;
+        wheel_torque_cmd_standstill_ = wheel_torque_cmd;
         cmd->set_standstill_brake(false);
         cmd->mutable_vehicle_body_control()->set_temporary_stop_request(false);
       }
       ADEBUG << "LaneBreak Logic: wheel_torque start, exiting hold mode.";
     }
+    wheel_torque_cmd = wheel_torque_cmd_standstill_;
   }
 
   // // 扭矩补偿
