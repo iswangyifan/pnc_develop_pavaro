@@ -6,7 +6,7 @@
 
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
-#include "tasks/action/trajectory_tracking_task.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/stages/stage_info_log.h"
 
 namespace deepway {

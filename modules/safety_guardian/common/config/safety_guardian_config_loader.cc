@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "common/logger.h"
+#include "common/file/file.h"
 #include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
@@ -150,6 +151,17 @@ bool ApplyBool(const std::string &key, const std::string &value, bool *target,
     SetError(line_num, "invalid bool for " + key, error_message);
     return false;
   }
+  return true;
+}
+
+bool ApplyString(const std::string &key, const std::string &value,
+                 std::string *target, std::size_t line_num,
+                 std::string *error_message) {
+  if (target == nullptr) {
+    SetError(line_num, "null string target for " + key, error_message);
+    return false;
+  }
+  *target = value;
   return true;
 }
 
@@ -1463,6 +1475,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.controller_max_heading_error_deg,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.tracking_test_use_planning_path") {
+    return ApplyBool(key, value,
+                     &lateral_escape.tracking_test_use_planning_path, line_num,
+                     error_message);
+  }
+  if (key == "lateral_escape.stanley_controller_conf_file") {
+    return ApplyString(key, value, &lateral_escape.stanley_controller_conf_file,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.require_dashed_marking") {
     return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
                      line_num, error_message);
@@ -1782,6 +1803,44 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   ApplyTruckConfigGeometry(config);
+  return true;
+}
+
+bool LoadStanleyControllerConf(
+    const std::string &guardian_conf_path, const std::string &stanley_file,
+    deepway::control::StanleyControllerConf *conf, std::string *error_message) {
+  if (conf == nullptr) {
+    if (error_message != nullptr) {
+      *error_message = "stanley conf is null";
+    }
+    return false;
+  }
+  std::string path = stanley_file;
+  if (path.empty()) {
+    path = "stanley_controller_conf.pb.txt";
+  }
+  const bool absolute = !path.empty() && path.front() == '/';
+  if (!absolute) {
+    std::string dir;
+    if (!guardian_conf_path.empty()) {
+      const auto slash = guardian_conf_path.find_last_of('/');
+      if (slash != std::string::npos) {
+        dir = guardian_conf_path.substr(0, slash + 1);
+      }
+    }
+#ifdef SAFETY_GUARDIAN_STANLEY_CONF_DIR
+    if (dir.empty()) {
+      dir = std::string(SAFETY_GUARDIAN_STANLEY_CONF_DIR) + "/";
+    }
+#endif
+    path = dir + path;
+  }
+  if (!pnc::File::GetProtoConfig(path, conf)) {
+    if (error_message != nullptr) {
+      *error_message = "failed to load stanley controller conf: " + path;
+    }
+    return false;
+  }
   return true;
 }
 

@@ -1,0 +1,322 @@
+# Stanley lateral tracker for SafetyGuardian TrajectoryTrackingTask.
+# Ported from control_apollo_l4_develop stanley_controller_conf.
+# This file is a StanleyControllerConf message (not nested under ControlConf).
+# Algorithm tables only; self-learn / CSV / nav-mode extras are not used.
+
+minimum_speed_protection: 3.0
+  ts: 0.1  #use
+
+  cutoff_freq: 10
+  default_lateral_pid_conf {  # add by jiachunhui 20220421
+    integrator_enable: true
+    integrator_saturation_level: 1.0
+    kp: 0.0
+    ki: 0.07
+    kd: 0.0
+  }
+  lat_err_k_scheduler {
+    scheduler {
+      speed: 0
+      error: 0.1
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 0
+      error: 0.2
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 0
+      error: 0.5
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 5
+      error: 0.1
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 5
+      error: 0.2
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 5
+      error: 0.5
+      ratio: 0.3
+    }
+
+    scheduler {
+      speed: 20
+      error: 0.1
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 20
+      error: 0.2
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 20
+      error: 0.5
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 40
+      error: 0.1
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 40
+      error: 0.2
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 40
+      error: 0.5
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 60
+      error: 0.1
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 60
+      error: 0.2
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 60
+      error: 0.5
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 80
+      error: 0.1
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 80
+      error: 0.2
+      ratio: 0.3
+    }
+    scheduler {
+      speed: 80
+      error: 0.5
+      ratio: 0.3
+    }
+  }
+  heading_err_gain_scheduler {
+    scheduler {
+      speed: 0.0
+      ratio: 1.0
+    }
+    scheduler {
+      speed: 20.0
+      ratio: 1.0
+    }
+    scheduler {
+      speed: 40.0
+      ratio: 1.0
+    }
+    scheduler {
+      speed: 60.0
+      ratio: 1.0
+    }
+    scheduler {
+      speed: 80.0
+      ratio: 1.0
+    }
+  }
+  preview_time_scheduler {
+    # Heading preview time is constant 0.3s for all speed/kappa.
+    scheduler {
+      speed: 0
+      curve: 0.0001
+      time: 0.2
+    }
+    scheduler {
+      speed: 0
+      curve: 0.017
+      time: 0.3
+    }
+    scheduler {
+      speed: 80
+      curve: 0.0001
+      time: 0.3
+    }
+    scheduler {
+      speed: 80
+      curve: 0.017
+      time: 0.3
+    }
+  }
+
+  # Command limits from control lane_follow STEER_ANGLE_OPTIMIZER.
+  # speed: kph; ratio: steering-wheel deg / deg/s.
+  steer_gain_scheduler {
+    scheduler {
+      speed: 10.0
+      ratio: 900.0
+    }
+    scheduler {
+      speed: 20.0
+      ratio: 900.0
+    }
+    scheduler {
+      speed: 30.0
+      ratio: 270
+    }
+    scheduler {
+      speed: 40.0
+      ratio: 160
+    }
+    scheduler {
+      speed: 50.0
+      ratio: 110
+    }
+    scheduler {
+      speed: 60.0
+      ratio: 60
+    }
+    scheduler {
+      speed: 72.0
+      ratio: 40
+    }
+    scheduler {
+      speed: 90.0
+      ratio: 30
+    }
+  }
+  steer_rate_gain_scheduler {
+    scheduler {
+      speed: 0.0
+      ratio: 30
+    }
+    scheduler {
+      speed: 1.8
+      ratio: 50
+    }
+    scheduler {
+      speed: 3.6
+      ratio: 350
+    }
+    scheduler {
+      speed: 9.0
+      ratio: 550
+    }
+    scheduler {
+      speed: 16.0
+      ratio: 550
+    }
+    scheduler {
+      speed: 20.0
+      ratio: 400
+    }
+    scheduler {
+      speed: 30.0
+      ratio: 200
+    }
+    scheduler {
+      speed: 40.0
+      ratio: 120
+    }
+    scheduler {
+      speed: 50.0
+      ratio: 80
+    }
+    scheduler {
+      speed: 60.0
+      ratio: 60
+    }
+    scheduler {
+      speed: 70.0
+      ratio: 60
+    }
+    scheduler {
+      speed: 80.0
+      ratio: 60
+    }
+    scheduler {
+      speed: 90.0
+      ratio: 60
+    }
+  }
+
+  # Yaw-rate feedback, same usage as lat_controller. Default off.
+  # P gain is overwritten each frame by mass factor in [0.3, 1.0].
+  enable_yaw_rate_feedback: false
+  yaw_rate_pid_conf {
+    integrator_enable: true
+    integrator_saturation_level: 0.006
+    kp: 0.5
+    ki: 0.3
+    kd: 0.0
+  }
+  # Extra speed-dependent scale on the PID output. 1.0 = lat_controller.
+  yaw_rate_err_gain_scheduler {
+    scheduler {
+      speed: 0.0
+      ratio: 1.0
+    }
+    scheduler {
+      speed: 40.0
+      ratio: 1.0
+    }
+    scheduler {
+      speed: 80.0
+      ratio: 1.0
+    }
+  }
+  yaw_rate_steer_limit_scheduler {
+    scheduler {
+      speed: 0.0
+      ratio: 10.0
+    }
+    scheduler {
+      speed: 20.0
+      ratio: 10.0
+    }
+    scheduler {
+      speed: 40.0
+      ratio: 10.0
+    }
+    scheduler {
+      speed: 60.0
+      ratio: 8.0
+    }
+    scheduler {
+      speed: 70.0
+      ratio: 6.0
+    }
+    scheduler {
+      speed: 80.0
+      ratio: 5.0
+    }
+    scheduler {
+      speed: 90.0
+      ratio: 5.0
+    }
+  }
+  # Steer derivative damping, kd_steer * (delta_meas[k-1] - delta_meas[k]).
+  kd_steer: 0.2
+  # Hold steering when |v| < this (m/s). Same as STEER_ANGLE_OPTIMIZER.
+  steer_angle_not_move_threshold: 0.15
+  # Bicycle-model curvature feedforward atan(L * kappa). Default off.
+  enable_curvature_feedforward: true
+  # Kappa is sampled at the current reference point + v * this time (s).
+  curvature_feedforward_preview_time: 0.5
+  # Geometric L0 (m) for curvature feedforward. Independent of truck_config.
+  curvature_feedforward_wheel_base: 5.0
+  # Same as lat_controller: L = L0 * (1 + k_delta(mass) * clamp(v,1,20)^2).
+  k_delta_gain_scheduler {
+    scheduler {
+      mass_kg: 17000
+      ratio: 0.001
+    }
+    scheduler {
+      mass_kg: 49000
+      ratio: 0.003
+    }
+  }

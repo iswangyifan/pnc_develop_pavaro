@@ -14,16 +14,18 @@
 #include "tasks/action/lateral_escape/lateral_escape_lane.h"
 #include "tasks/action/lateral_escape/lateral_escape_scene.h"
 #include "tasks/action/lateral_escape/lateral_escape_search.h"
-#include "tasks/action/lateral_escape/lateral_escape_tracker.h"
+#include "tasks/action/control/lateral_tracker.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
-#include "tasks/action/trajectory_tracking_task.h"
+#include "common/config/safety_guardian_config_loader.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/ego/ego_model.h"
 #include "common/geometry/geometry2d.h"
 #include "common/guardian/guardian_state.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -46,6 +48,35 @@ void ExpectNear(double actual, double expected, double tolerance,
     ++g_failures;
     std::cerr << "[FAILED] " << message << ": actual=" << actual
               << " expected=" << expected << std::endl;
+  }
+}
+
+double ControlStyleWheelbase(double geometric_m, double speed_mps,
+                             double mass_kg) {
+  double k_delta = 0.001;
+  if (mass_kg >= 49000.0) {
+    k_delta = 0.003;
+  } else if (mass_kg > 17000.0) {
+    k_delta = 0.001 + 0.002 * (mass_kg - 17000.0) / 32000.0;
+  }
+  const double v = std::min(20.0, std::max(1.0, std::fabs(speed_mps)));
+  return geometric_m * (1.0 + k_delta * v * v);
+}
+
+void ResolveTestVehicleParams(const LateralEscapeConfig& escape_config,
+                              double* wheelbase_m, double* steer_ratio) {
+  *wheelbase_m = escape_config.tractor_wheel_base_m > 1.0e-6
+                     ? escape_config.tractor_wheel_base_m
+                     : 5.0;
+  *steer_ratio = escape_config.steering_ratio > 1.0e-6
+                     ? escape_config.steering_ratio
+                     : 18.0;
+  const auto& tractor = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (tractor.has_wheel_base() && tractor.wheel_base() > 0.0) {
+    *wheelbase_m = tractor.wheel_base();
+  }
+  if (tractor.has_steer_ratio() && tractor.steer_ratio() > 0.0) {
+    *steer_ratio = tractor.steer_ratio();
   }
 }
 
@@ -553,8 +584,14 @@ SelectedTrajectory BuildTrackerTestTrajectory() {
   return plan;
 }
 
-Frame BuildTrackerTestFrame(double ego_y) {
+Frame BuildTrackerTestFrame(double ego_y, int hnp_work_status = -1) {
   Frame frame;
+  if (hnp_work_status >= 0) {
+    InputSnapshot input;
+    input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+        hnp_work_status);
+    frame.Init(1, 0.0, input);
+  }
   frame.mutable_world_model()->valid = true;
   auto* ego_model = frame.mutable_ego_model();
   ego_model->has_state = true;
@@ -581,27 +618,368 @@ void TestTrackerProducesValidCommand() {
   auto plan = BuildTrackerTestTrajectory();
   LateralEscapeConfig escape_config;
   escape_config.require_lane_boundary = false;
-  LateralEscapeTracker tracker;
+  LateralTracker tracker;
   const auto control = tracker.Evaluate(frame, plan, escape_config);
   ExpectTrue(control.evaluated && control.tracking_valid,
              "tracker should accept a feasible maneuver");
-  ExpectNear(control.limited_steering_deg, 0.0, 1.0e-9,
+  ExpectNear(control.limited_steering_deg, 0.0, 1.0e-3,
              "straight maneuver steering");
+  ExpectNear(control.cross_track_error_m, 0.0, 1.0e-3,
+             "straight maneuver cross-track error");
+  ExpectNear(control.heading_error_deg, 0.0, 1.0e-3,
+             "straight maneuver heading error");
+  ExpectTrue(control.activation_seeded,
+             "first command should seed rate limit from measured steer");
 }
 
-void TestTrackerRejectsLargeTrackingError() {
+void TestTrackerPreviewUsesEgoSpeedInsteadOfRelativeTime() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  SelectedTrajectory plan;
+  plan.valid = true;
+  plan.dynamics_valid = true;
+  plan.trajectory_id = 7;
+  for (int i = 0; i <= 20; ++i) {
+    ResponseTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = (i >= 18) ? 1.2 : 0.0;
+    point.s = point.x;
+    point.relative_time = 0.1 * i;
+    point.dynamics_valid = true;
+    plan.points.emplace_back(point);
+  }
   LateralEscapeConfig escape_config;
   escape_config.require_lane_boundary = false;
-  LateralEscapeTracker tracker;
+  LateralTracker tracker;
+  const auto control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectTrue(control.evaluated && control.tracking_valid,
+             "path-distance preview should still track");
+  ExpectNear(control.preview_time_sec, 0.3, 1.0e-6,
+             "preview table is constant 0.3s");
+  ExpectNear(control.target_x, 0.6, 1.0e-6,
+             "2 m/s ego speed and 0.3s preview should select 0.6m, not t=1s at 10m");
+  ExpectTrue(std::fabs(control.preview_heading_error_deg) < 5.0,
+             "distance preview should not jump to the turned last point");
+}
+
+void TestTrackerPreviewIgnoresMissingOrInvalidRelativeTime() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  SelectedTrajectory plan;
+  plan.valid = true;
+  plan.dynamics_valid = true;
+  plan.trajectory_id = 8;
+  for (int i = 0; i <= 20; ++i) {
+    ResponseTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = (i >= 18) ? 1.2 : 0.0;
+    point.s = point.x;
+    point.relative_time = 0.0;
+    point.dynamics_valid = true;
+    plan.points.emplace_back(point);
+  }
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  LateralTracker tracker;
+  const auto control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectTrue(control.evaluated && control.tracking_valid,
+             "path without relative_time should still track");
+  ExpectNear(control.target_x, 0.6, 1.0e-6,
+             "all-zero relative_time must not select the last path point");
+  ExpectNear(control.feedforward_steering_deg, 0.0, 1.0e-6,
+             "distant turn must not cause premature steering");
+  for (std::size_t i = 0; i < plan.points.size(); ++i) {
+    plan.points[i].relative_time = i % 2 == 0
+        ? std::numeric_limits<double>::quiet_NaN() : -100.0 * i;
+    plan.points[i].v = 100.0;
+  }
+  tracker.Reset();
+  const auto invalid_time_control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectTrue(invalid_time_control.tracking_valid,
+             "path preview does not require usable point timestamps");
+  ExpectNear(invalid_time_control.target_x, control.target_x, 1.0e-6,
+             "point timing and planned speed must not change preview distance");
+}
+
+void TestTrackerPreviewInterpolatesAlongPathFromEgoProjection() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  frame.mutable_ego_model()->state.loc_x = 1.5;
+  SelectedTrajectory plan;
+  plan.valid = true;
+  for (const auto& xy : std::vector<geom::Point2D>{
+           {0.0, 0.0}, {3.0, 0.0}, {3.0, 4.0}, {3.0, 4.0}, {3.0, 10.0}}) {
+    ResponseTrajectoryPoint point;
+    point.x = xy.x;
+    point.y = xy.y;
+    // Leave both s and relative_time unset: only geometry is needed.
+    plan.points.push_back(point);
+  }
+  LateralTracker tracker;
+  LateralEscapeConfig escape_config;
+  auto control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectTrue(control.tracking_valid, "sparse path should be trackable");
+  ExpectNear(control.target_x, 2.1, 1.0e-6,
+             "0.6m preview from x=1.5 stays on the first segment");
+  ExpectNear(control.target_y, 0.0, 1.0e-6,
+             "0.3s preview at 2 m/s does not yet reach the bend");
+  ExpectTrue(control.target_point_index == 0,
+             "interpolated target index identifies its starting vertex");
+
+  frame.mutable_ego_model()->chassis.speed_mps = 7.0;
+  tracker.Reset();
+  control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectNear(control.target_x, 3.0, 1.0e-6,
+             "2.1m preview reaches the vertical segment");
+  ExpectNear(control.target_y, 0.6, 1.0e-6,
+             "distance traversal should skip remaining first-segment length");
+
+  frame.mutable_ego_model()->chassis.speed_mps = 0.0;
+  tracker.Reset();
+  control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectNear(control.target_x, 1.5, 1.0e-6,
+             "zero speed preview should remain at the ego projection");
+  ExpectNear(control.target_y, 0.0, 1.0e-6, "zero speed preview y");
+
+  frame.mutable_ego_model()->chassis.speed_mps = 50.0;
+  tracker.Reset();
+  control = tracker.Evaluate(frame, plan, escape_config);
+  ExpectNear(control.target_x, 3.0, 1.0e-6, "path-end preview x");
+  ExpectNear(control.target_y, 10.0, 1.0e-6,
+             "preview longer than remaining path should stop at its end");
+}
+
+void TestTrackerPreviewInterpolatesHeadingAcrossPi() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  frame.mutable_ego_model()->state.loc_x = -5.0;
+  frame.mutable_ego_model()->state.loc_heading = M_PI;
+  SelectedTrajectory plan;
+  plan.valid = true;
+  ResponseTrajectoryPoint point;
+  point.theta = 179.0 * M_PI / 180.0;
+  plan.points.push_back(point);
+  point.x = -10.0;
+  point.theta = -179.0 * M_PI / 180.0;
+  plan.points.push_back(point);
+  LateralTracker tracker;
+  const auto control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+  ExpectTrue(control.tracking_valid, "heading wrap path should be trackable");
+  ExpectNear(control.target_x, -5.6, 1.0e-6, "heading wrap preview position");
+  ExpectNear(control.target_heading, -179.88 * M_PI / 180.0, 1.0e-3,
+             "heading interpolation should use the short arc across pi");
+  const double expected_preview_heading_error_deg =
+      geometry::NormalizeAngle(M_PI - control.target_heading) * 180.0 / M_PI;
+  ExpectNear(control.preview_heading_error_deg,
+             expected_preview_heading_error_deg, 1.0e-6,
+             "heading feedback is ego heading vs preview reference heading");
+}
+
+void TestTrackerPreviewHeadingErrorUsesEgoVersusLookahead() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  frame.mutable_ego_model()->state.loc_heading = 10.0 * M_PI / 180.0;
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  LateralTracker tracker;
+  const auto control =
+      tracker.Evaluate(frame, BuildTrackerTestTrajectory(), escape_config);
+  ExpectTrue(control.tracking_valid,
+             "ego heading offset on a straight path should still track");
+  ExpectNear(control.heading_error_deg, 10.0, 1.0e-3,
+             "nearest-point heading error is ego vs current reference");
+  ExpectNear(control.preview_heading_error_deg, 10.0, 1.0e-3,
+             "heading feedback is ego vs preview reference, not path vs preview");
+}
+
+void TestTrackerCommandsSteerOnLateralOffset() {
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  LateralTracker tracker;
 
   Frame offset_frame = BuildTrackerTestFrame(3.0);
   auto plan = BuildTrackerTestTrajectory();
   const auto offset_control =
       tracker.Evaluate(offset_frame, plan, escape_config);
-  ExpectTrue(!offset_control.tracking_valid &&
-                 offset_control.rejection_reason ==
-                     "cross-track error exceeds controller limit",
-             "tracker should reject excessive cross-track error");
+  ExpectTrue(offset_control.evaluated && offset_control.tracking_valid,
+             "stanley should keep tracking with a large cross-track error");
+  ExpectTrue(std::fabs(offset_control.limited_steering_deg) > 1.0e-3,
+             "offset pose should request a non-zero stanley steer");
+}
+
+void TestTrackerSeedsRateLimitFromMeasuredSteer() {
+  constexpr double kDegToRad = M_PI / 180.0;
+  constexpr double kMeasuredSteerDeg = 100.0;
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  LateralTracker tracker;
+
+  Frame frame = BuildTrackerTestFrame(0.0);
+  frame.mutable_ego_model()->chassis.steer_angle_rad =
+      kMeasuredSteerDeg * kDegToRad;
+  const auto control =
+      tracker.Evaluate(frame, BuildTrackerTestTrajectory(), escape_config);
+  ExpectTrue(control.evaluated && control.tracking_valid,
+             "first active frame should still track");
+  ExpectTrue(control.limited_steering_deg > 40.0,
+             "first command must rate-limit from the current wheel, not 0");
+  ExpectTrue(control.limited_steering_deg < kMeasuredSteerDeg,
+             "first command should start closing toward the stanley target");
+}
+
+void TestTrackerHoldsSteerWhenStopped() {
+  constexpr double kDegToRad = M_PI / 180.0;
+  constexpr double kHeldSteerDeg = 80.0;
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  LateralTracker tracker;
+
+  Frame frame = BuildTrackerTestFrame(3.0);
+  frame.mutable_ego_model()->state.speed_mps = 0.05;
+  frame.mutable_ego_model()->chassis.speed_mps = 0.05;
+  frame.mutable_ego_model()->chassis.steer_angle_rad =
+      kHeldSteerDeg * kDegToRad;
+  auto plan = BuildTrackerTestTrajectory();
+  const auto first = tracker.Evaluate(frame, plan, escape_config);
+  ExpectTrue(first.evaluated && first.tracking_valid,
+             "standstill first frame should stay valid");
+  ExpectNear(first.limited_steering_deg, kHeldSteerDeg, 1.0e-3,
+             "activation while stopped should hold the current wheel");
+
+  const auto second = tracker.Evaluate(frame, plan, escape_config);
+  ExpectTrue(second.evaluated && second.tracking_valid,
+             "standstill second frame should stay valid");
+  ExpectNear(second.limited_steering_deg, kHeldSteerDeg, 1.0e-3,
+             "standstill must not keep turning the wheel");
+}
+
+SelectedTrajectory BuildConstantKappaArc(double kappa, double length_m,
+                                         double step_m) {
+  SelectedTrajectory plan;
+  plan.valid = true;
+  plan.dynamics_valid = true;
+  plan.trajectory_id = 99;
+  const double radius = 1.0 / kappa;
+  const int count = static_cast<int>(std::ceil(length_m / step_m));
+  for (int i = 0; i <= count; ++i) {
+    const double s = step_m * i;
+    const double theta = kappa * s;
+    ResponseTrajectoryPoint point;
+    point.x = radius * std::sin(theta);
+    point.y = radius * (1.0 - std::cos(theta));
+    point.theta = theta;
+    point.s = s;
+    point.v = 2.0;
+    point.curvature = kappa;
+    point.dynamics_valid = true;
+    plan.points.emplace_back(point);
+  }
+  return plan;
+}
+
+void TestTrackerCurvatureFeedforwardCanBeDisabled() {
+  constexpr double kKappa = 0.02;
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load stanley conf to disable curvature feedforward: " + error);
+  conf.set_enable_curvature_feedforward(false);
+  LateralTracker tracker;
+  ExpectTrue(tracker.Init(conf), "init tracker with curvature feedforward off");
+  const auto control = tracker.Evaluate(
+      BuildTrackerTestFrame(0.0), BuildConstantKappaArc(kKappa, 20.0, 1.0),
+      escape_config);
+  ExpectTrue(control.evaluated && control.tracking_valid,
+             "constant-kappa arc should be trackable");
+  ExpectNear(control.curvature_feedforward_steering_deg, 0.0, 1.0e-6,
+             "curvature feedforward stays off when disabled");
+}
+
+void TestTrackerCurvatureFeedforwardWhenEnabled() {
+  constexpr double kKappa = 0.02;
+  constexpr double kRadToDeg = 180.0 / M_PI;
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load stanley conf for curvature feedforward test: " + error);
+  conf.set_enable_curvature_feedforward(true);
+  LateralTracker tracker;
+  ExpectTrue(tracker.Init(conf), "init tracker with curvature feedforward");
+  const auto control = tracker.Evaluate(
+      BuildTrackerTestFrame(0.0), BuildConstantKappaArc(kKappa, 20.0, 1.0),
+      escape_config);
+  ExpectTrue(control.evaluated && control.tracking_valid,
+             "enabled curvature feedforward should still track");
+
+  double wheelbase_m = 5.0;
+  double steer_ratio = 18.0;
+  ResolveTestVehicleParams(escape_config, &wheelbase_m, &steer_ratio);
+  const double l0 = conf.curvature_feedforward_wheel_base() > 1.0e-6
+                        ? conf.curvature_feedforward_wheel_base()
+                        : wheelbase_m;
+  const double effective_wheelbase_m =
+      ControlStyleWheelbase(l0, control.speed_mps, control.vehicle_mass_kg);
+  ExpectNear(control.curvature_feedforward_wheelbase_m, effective_wheelbase_m,
+             1.0e-4, "curvature L should follow stanley L0 and mass/speed map");
+  const double expected =
+      std::atan(effective_wheelbase_m * kKappa) * steer_ratio * kRadToDeg;
+  ExpectNear(control.curvature_feedforward_steering_deg, expected, 1.0e-3,
+             "enabled curvature feedforward should be atan(L_eff*kappa)*ratio");
+}
+
+void TestTrackerCurvatureFeedforwardUsesPreviewPoint() {
+  constexpr double kAheadKappa = 0.04;
+  constexpr double kRadToDeg = 180.0 / M_PI;
+  LateralEscapeConfig escape_config;
+  escape_config.require_lane_boundary = false;
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load stanley conf for preview-kappa test: " + error);
+  conf.set_enable_curvature_feedforward(true);
+  conf.set_curvature_feedforward_preview_time(0.5);
+  LateralTracker tracker;
+  ExpectTrue(tracker.Init(conf), "init tracker with 0.5s curvature preview");
+
+  SelectedTrajectory plan;
+  plan.valid = true;
+  plan.dynamics_valid = true;
+  plan.trajectory_id = 100;
+  for (int i = 0; i <= 20; ++i) {
+    ResponseTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = point.x;
+    point.v = 2.0;
+    point.curvature = (i >= 1) ? kAheadKappa : 0.0;
+    point.dynamics_valid = true;
+    plan.points.emplace_back(point);
+  }
+  const auto control =
+      tracker.Evaluate(BuildTrackerTestFrame(0.0), plan, escape_config);
+  ExpectTrue(control.evaluated && control.tracking_valid,
+             "preview-kappa path should be trackable");
+  ExpectNear(control.target_curvature, 0.0, 1.0e-6,
+             "matched reference curvature stays at the current point");
+  ExpectNear(control.curvature_feedforward_preview_time_sec, 0.5, 1.0e-6,
+             "preview time comes from conf");
+  ExpectNear(control.curvature_feedforward_kappa, kAheadKappa, 1.0e-6,
+             "2 m/s * 0.5s should sample kappa 1m ahead, not the match point");
+
+  double wheelbase_m = 5.0;
+  double steer_ratio = 18.0;
+  ResolveTestVehicleParams(escape_config, &wheelbase_m, &steer_ratio);
+  const double l0 = conf.curvature_feedforward_wheel_base() > 1.0e-6
+                        ? conf.curvature_feedforward_wheel_base()
+                        : wheelbase_m;
+  const double effective_wheelbase_m =
+      ControlStyleWheelbase(l0, control.speed_mps, control.vehicle_mass_kg);
+  const double expected =
+      std::atan(effective_wheelbase_m * kAheadKappa) * steer_ratio * kRadToDeg;
+  ExpectNear(control.curvature_feedforward_steering_deg, expected, 1.0e-3,
+             "feedforward must use the 0.5s-ahead kappa");
 }
 
 void TestTrajectoryTrackingBuildsAndLimitsCandidateAction() {
@@ -687,11 +1065,13 @@ void AddOpenFreespace(WorldModel* world_model) {
   world_model->freespace.samples.push_back(sample);
 }
 
-Frame MakeSearchSpaceFrame(ControlPermissionLevel released_level) {
+Frame MakeSearchSpaceFrame(ControlPermissionLevel configured_level) {
   Frame frame;
   frame.Init(1, 10.0, InputSnapshot{});
-  frame.mutable_safety_codriver_model()->control_permission.released_level =
-      released_level;
+  auto* permission =
+      &frame.mutable_safety_codriver_model()->control_permission;
+  permission->configured_level = configured_level;
+  permission->released_level = configured_level;
   auto* primary_driver = frame.mutable_primary_driver_model();
   primary_driver->has_planning_behavior = true;
   primary_driver->planning.valid = true;
@@ -1512,7 +1892,8 @@ void TestSearchSkipsWithoutTimeTrajectory() {
 }
 
 void TestTrackingFailsafeOnLateralTrackingError() {
-  Frame frame = BuildTrackerTestFrame(3.0);
+  Frame frame = BuildTrackerTestFrame(0.0);
+  frame.mutable_ego_model()->has_state = false;
   auto* space = frame.mutable_safety_codriver_model()
                     ->action_workspace.mutable_search_space();
   space->deceleration_max_mps2 = 5.0;
@@ -1533,11 +1914,139 @@ void TestTrackingFailsafeOnLateralTrackingError() {
              "tracking task should execute on a selected lateral");
   ExpectTrue(output.state == GuardianState::FAILSAFE &&
                  !output.steering_isvalid,
-             "large cross-track error should drop to failsafe without steer");
+             "missing localization should drop to failsafe without steer");
   ExpectNear(output.decelerate, -5.0, 1.0e-9,
              "tracking failsafe should command the box max brake");
   ExpectTrue(output.reason.find("lateral tracking failed") != std::string::npos,
              "failsafe reason should keep the tracker rejection");
+}
+
+void FillPlanningFollowTestScene(Frame* frame) {
+  auto* search_selected = frame->mutable_safety_codriver_model()
+                              ->action_workspace.mutable_selected_trajectory();
+  *search_selected = BuildTrackerTestTrajectory();
+  search_selected->type = ResponseTrajectoryType::LATERAL_RIGHT;
+  search_selected->deceleration_mps2 = 2.0;
+  for (auto& point : search_selected->points) {
+    point.y = 3.5;
+  }
+  search_selected->reason = "first feasible minimum-action lateral trajectory";
+
+  auto* planning = &frame->mutable_primary_driver_model()->planning;
+  planning->valid = true;
+  planning->trajectory.clear();
+  planning->reference_path.clear();
+  for (int i = 0; i < 5; ++i) {
+    WorldModelTrajectoryPoint trajectory_point;
+    trajectory_point.x = 2.0 * i;
+    trajectory_point.y = 0.0;
+    trajectory_point.theta = 0.0;
+    trajectory_point.s = trajectory_point.x;
+    trajectory_point.kappa = 0.0;
+    trajectory_point.v = 2.0;
+    trajectory_point.relative_time = 0.1 * i;
+    planning->trajectory.emplace_back(trajectory_point);
+
+    WorldModelTrajectoryPoint path_point = trajectory_point;
+    path_point.y = 2.0;
+    planning->reference_path.emplace_back(path_point);
+  }
+
+  // Offset predicted path must not be the tracking target.
+  auto* predicted = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  predicted->source = EgoPredictedTrajectorySource::PLANNING;
+  predicted->path_valid = true;
+  predicted->path_points.clear();
+  for (int i = 0; i < 5; ++i) {
+    EgoPredictedPathPoint path_point;
+    path_point.x = 2.0 * i;
+    path_point.y = 1.0;
+    path_point.theta = 0.0;
+    path_point.s = path_point.x;
+    path_point.kappa = 0.0;
+    predicted->path_points.emplace_back(path_point);
+  }
+}
+
+void TestTrackingTestModeFollowsPlanningInsteadOfAvoidance() {
+  Frame frame = BuildTrackerTestFrame(0.0, 3);  // HNP_CONTROL
+  FillPlanningFollowTestScene(&frame);
+
+  SafetyGuardianConfig config;
+  config.lateral_escape.tracking_test_use_planning_path = true;
+  GuardianOutput output;
+  TrajectoryTrackingTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "tracking test mode should execute");
+  ExpectTrue(output.reason.find("tracking test mode") != std::string::npos,
+             "test mode should tag the reason");
+  ExpectTrue(output.state == GuardianState::OVERRIDE && output.steering_isvalid,
+             "planning path on ego should produce valid lateral tracking");
+  ExpectTrue(!output.decelerate_isvalid,
+             "test mode should not force brake on planning follow");
+  ExpectNear(output.steering, 0.0, 1.0e-3,
+             "on-path planning follow should request near-zero steer");
+
+  const auto& followed = frame.safety_codriver_model()
+                             .action_workspace.selected_trajectory();
+  ExpectTrue(followed.valid && followed.points.size() == 5,
+             "test mode should overwrite selected with planning path");
+  ExpectNear(followed.points.front().y, 0.0, 1.0e-9,
+             "followed path should be trajectory_point y=0, not path_point y=2, predicted y=1, or avoidance y=3.5");
+}
+
+void TestTrackingTestModeRequiresRawPlanningPath() {
+  Frame frame = BuildTrackerTestFrame(0.0, 3);  // HNP_CONTROL
+  FillPlanningFollowTestScene(&frame);
+  frame.mutable_primary_driver_model()->planning.trajectory.clear();
+
+  SafetyGuardianConfig config;
+  config.lateral_escape.tracking_test_use_planning_path = true;
+  GuardianOutput output;
+  TrajectoryTrackingTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "tracking test mode should execute without raw planning");
+  ExpectTrue(output.reason.find("planning path unavailable") != std::string::npos,
+             "missing trajectory_point should not fall back to path_point or offset predicted");
+  ExpectTrue(!output.steering_isvalid,
+             "path_point / offset predicted should not produce tracking steer");
+}
+
+void ExpectTrackingTestModeSkipped(Frame* frame, const std::string& label) {
+  SafetyGuardianConfig config;
+  config.lateral_escape.tracking_test_use_planning_path = true;
+  GuardianOutput output;
+  TrajectoryTrackingTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(frame, &output),
+             label + ": tracking test mode should still execute");
+  ExpectTrue(output.reason == "tracking test mode: skipped, hnp not ready",
+             label + ": should skip when HNP is not active");
+  ExpectTrue(output.state == GuardianState::OBSERVE &&
+                 !output.steering_isvalid && !output.decelerate_isvalid,
+             label + ": should not output steer or brake");
+  ExpectTrue(!frame->safety_codriver_model()
+                  .trajectory_tracking_control.evaluated,
+             label + ": should not evaluate the tracker");
+  const auto& selected = frame->safety_codriver_model()
+                             .action_workspace.selected_trajectory();
+  ExpectTrue(!selected.points.empty(),
+             label + ": search selected should remain");
+  ExpectNear(selected.points.front().y, 3.5, 1.0e-9,
+             label + ": should not overwrite search selected with planning");
+}
+
+void TestTrackingTestModeRequiresHnpActive() {
+  Frame off_frame = BuildTrackerTestFrame(0.0, 0);  // HNP_OFF
+  FillPlanningFollowTestScene(&off_frame);
+  ExpectTrackingTestModeSkipped(&off_frame, "HNP_OFF");
+
+  Frame ready_frame = BuildTrackerTestFrame(0.0, 2);  // HNP_READY
+  FillPlanningFollowTestScene(&ready_frame);
+  ExpectTrackingTestModeSkipped(&ready_frame, "HNP_READY");
+
+  Frame missing_frame = BuildTrackerTestFrame(0.0);
+  FillPlanningFollowTestScene(&missing_frame);
+  ExpectTrackingTestModeSkipped(&missing_frame, "missing HNP");
 }
 
 }  // namespace
@@ -1567,7 +2076,26 @@ int main() {
   deepway::safety_guardian::
       TestTrackerProducesValidCommand();
   deepway::safety_guardian::
-      TestTrackerRejectsLargeTrackingError();
+      TestTrackerPreviewUsesEgoSpeedInsteadOfRelativeTime();
+  deepway::safety_guardian::
+      TestTrackerPreviewIgnoresMissingOrInvalidRelativeTime();
+  deepway::safety_guardian::
+      TestTrackerPreviewInterpolatesAlongPathFromEgoProjection();
+  deepway::safety_guardian::TestTrackerPreviewInterpolatesHeadingAcrossPi();
+  deepway::safety_guardian::
+      TestTrackerPreviewHeadingErrorUsesEgoVersusLookahead();
+  deepway::safety_guardian::
+      TestTrackerCommandsSteerOnLateralOffset();
+  deepway::safety_guardian::
+      TestTrackerSeedsRateLimitFromMeasuredSteer();
+  deepway::safety_guardian::
+      TestTrackerHoldsSteerWhenStopped();
+  deepway::safety_guardian::
+      TestTrackerCurvatureFeedforwardCanBeDisabled();
+  deepway::safety_guardian::
+      TestTrackerCurvatureFeedforwardWhenEnabled();
+  deepway::safety_guardian::
+      TestTrackerCurvatureFeedforwardUsesPreviewPoint();
   deepway::safety_guardian::
       TestTrajectoryTrackingBuildsAndLimitsCandidateAction();
   deepway::safety_guardian::
@@ -1607,6 +2135,10 @@ int main() {
       TestSearchWarningSideSqueezeDoesNotFlipBrakeFirst();
   deepway::safety_guardian::TestSearchSkipsWithoutTimeTrajectory();
   deepway::safety_guardian::TestTrackingFailsafeOnLateralTrackingError();
+  deepway::safety_guardian::
+      TestTrackingTestModeFollowsPlanningInsteadOfAvoidance();
+  deepway::safety_guardian::TestTrackingTestModeRequiresRawPlanningPath();
+  deepway::safety_guardian::TestTrackingTestModeRequiresHnpActive();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

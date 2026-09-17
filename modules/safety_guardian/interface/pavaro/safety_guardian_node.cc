@@ -8,7 +8,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <functional>
-#include <sstream>
 #include <string>
 #include <utility>
 
@@ -25,6 +24,59 @@
 #ifndef VERSION
 #define VERSION "UNKNOWN"
 #endif
+
+namespace {
+
+void LogSgControl(const deepway::safety_guardian::Frame& frame,
+                  const deepway::safety_guardian::GuardianOutput& output) {
+  const auto& t =
+      frame.safety_codriver_model().trajectory_tracking_control;
+  AINFO << "SG_CONTROL"
+        << " seq=" << frame.sequence_num()
+        << " timestamp_sec=" << t.timestamp_sec
+        << " evaluated=" << t.evaluated
+        << " tracking_valid=" << t.tracking_valid
+        << " trajectory_id=" << t.trajectory_id
+        << " speed_mps=" << t.speed_mps
+        << " yaw_rate_radps=" << t.yaw_rate_radps
+        << " measured_steer_deg=" << t.measured_steer_deg
+        << " cross_track_error_m=" << t.cross_track_error_m
+        << " heading_error_deg=" << t.heading_error_deg
+        << " preview_heading_error_deg=" << t.preview_heading_error_deg
+        << " heading_error_combine_deg=" << t.heading_error_combine_deg
+        << " preview_time_sec=" << t.preview_time_sec
+        << " lat_err_k=" << t.lat_err_k
+        << " heading_err_gain=" << t.heading_err_gain
+        << " target_curvature=" << t.target_curvature
+        << " curvature_feedforward_preview_time_sec="
+        << t.curvature_feedforward_preview_time_sec
+        << " curvature_feedforward_kappa=" << t.curvature_feedforward_kappa
+        << " curvature_feedforward_wheelbase_m="
+        << t.curvature_feedforward_wheelbase_m
+        << " lateral_integral_deg=" << t.lateral_integral_deg
+        << " feedforward_steering_deg=" << t.feedforward_steering_deg
+        << " curvature_feedforward_steering_deg="
+        << t.curvature_feedforward_steering_deg
+        << " feedback_steering_deg=" << t.feedback_steering_deg
+        << " stanley_steering_deg=" << t.stanley_steering_deg
+        << " yaw_rate_error=" << t.yaw_rate_error
+        << " yaw_rate_feedback_deg=" << t.yaw_rate_feedback_deg
+        << " steer_d_term_deg=" << t.steer_d_term_deg
+        << " steering_offset_deg=" << t.steering_offset_deg
+        << " requested_steering_deg=" << t.requested_steering_deg
+        << " rate_limit_origin_deg=" << t.rate_limit_origin_deg
+        << " limited_steering_deg=" << t.limited_steering_deg
+        << " steering_rate_degps=" << t.steering_rate_degps
+        << " steering_clamped=" << t.steering_clamped
+        << " steering_rate_clamped=" << t.steering_rate_clamped
+        << " stop_flg=" << t.stop_flg
+        << " activation_seeded=" << t.activation_seeded
+        << " action_steering=" << output.steering
+        << " action_steering_rate=" << output.steering_rate
+        << " rejection_reason=\"" << t.rejection_reason << "\"";
+}
+
+}  // namespace
 
 SafetyGuardianNode::SafetyGuardianNode() {}
 
@@ -200,14 +252,12 @@ void SafetyGuardianNode::LoadConfig() {
   FLAGS_truck_config_file = config_base + "common/truck_config.pb.txt";
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
   const char* pavaro_home = std::getenv("PAVARO_HOME_DIR");
-  if (pavaro_home != nullptr && pavaro_home[0] != '\0') {
-    debug_frame_jsonl_path_ =
-        std::string(pavaro_home) + "/log/safety_guardian_logsim_debug_frame.jsonl";
-  } else {
-    debug_frame_jsonl_path_ =
-        "output/acu-linux-x86_64/debug/pnc/log/"
-        "safety_guardian_logsim_debug_frame.jsonl";
-  }
+  const std::string log_dir =
+      (pavaro_home != nullptr && pavaro_home[0] != '\0')
+          ? std::string(pavaro_home) + "/log"
+          : "output/acu-linux-x86_64/debug/pnc/log";
+  debug_frame_jsonl_path_ =
+      log_dir + "/safety_guardian_logsim_debug_frame.jsonl";
 #endif
 
   // Enable simulation time so that Time::NowInSeconds() returns ebag
@@ -443,6 +493,9 @@ int SafetyGuardianNode::Run() {
   injection_was_active_ = inject_active;
   pub_safety_guardian_->Publish(output_msg);
 
+  if (guardian_.has_last_frame()) {
+    LogSgControl(guardian_.last_frame(), guardian_output);
+  }
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
   if (debug_frame_jsonl_.is_open() && guardian_.has_last_frame() &&
       guardian_.config() != nullptr) {

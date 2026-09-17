@@ -68,8 +68,8 @@ struct EgoPredictedTrajectoryConfig {
 struct EgoCapabilityLimitsConfig {
   double max_brake_deceleration_mps2 = 5.0;
   double max_lateral_acceleration_mps2 = 3.0;
-  double max_abs_steering_deg = 540.0;
-  double max_abs_steering_rate_degps = 495.0;
+  double max_abs_steering_deg = 900.0;
+  double max_abs_steering_rate_degps = 550.0;
   double brake_reaction_time_sec = 0.3;
   double minimum_stop_distance_m = 1.0;
 };
@@ -527,6 +527,14 @@ struct LateralEscapeConfig {
   double controller_tracking_feedback_gain = 0.7;
   double controller_max_cross_track_error_m = 2.0;
   double controller_max_heading_error_deg = 25.0;
+  // Debug/test: when true, TrajectoryTrackingTask follows upstream planning
+  // (ego predicted path) instead of TrajectorySearchTask avoidance geometry.
+  // Compute and output only while IsHnpStatusReady (function active).
+  // Keep false in production; for tracker closed-loop tuning only.
+  bool tracking_test_use_planning_path = false;
+  // Stanley controller pb.txt. Relative paths are resolved against the
+  // safety_guardian.conf directory.
+  std::string stanley_controller_conf_file = "stanley_controller_conf.pb.txt";
   // Search-space lane gate.
   bool require_dashed_marking = true;
   double neighbor_min_abs_l_m = 3.0;

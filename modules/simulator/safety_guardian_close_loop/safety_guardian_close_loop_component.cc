@@ -20,7 +20,8 @@
 #include "pavaro/component/component.h"
 #include "pavaro/executor/timer.h"
 #include "perception_em_msgs/proto/TrailerDetection.pb.h"
-#include "safety_msgs/proto/SafetyOutput.pb.h"
+#include "safety_guardian_msgs/proto/SafetyGuardian.pb.h"
+#include "safety_guardian_msgs/proto/SafetyGuardianDebug.pb.h"
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
@@ -49,7 +50,7 @@ constexpr char kClosedTrailer[] =
 constexpr char kSimTrailer[] =
     "/safety_sim/perception/em/inner/lidar_trailer_detection";
 constexpr char kResetTopic[] = "/safety_close/dynamic_model/reset";
-constexpr char kGuardianTopic[] = "/pnc/safety_control";
+constexpr char kGuardianTopic[] = "/pnc/safety_guardian";
 constexpr char kBaseControlTopic[] = "/pnc/control";
 constexpr char kFinalControlTopic[] = "/safety_close/control_final";
 
@@ -92,13 +93,60 @@ bool IsHnpControlActive(int32_t hnp_work_status) {
          hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_MRM_3;
 }
 
+// Optional (--hold-hnp / SAFETY_CLOSE_HOLD_HNP): after SG activates the
+// dynamic model, keep hnp_work_status in CONTROL so planning/control/SG
+// keep running. Default is passthrough: do not rewrite bag HNP.
+void HoldClosedLoopHnpStatus(chassis_msgs::msg::VehicleBodyInfo* body,
+                             bool enabled) {
+  if (!enabled || body == nullptr) {
+    return;
+  }
+  if (IsHnpControlActive(body->hnp_work_status())) {
+    return;
+  }
+  body->set_hnp_work_status(chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL);
+}
+
 }  // namespace
+
+struct GuardianCommand {
+  bool emergency_brake_required = false;
+  bool emergency_steering_required = false;
+  bool decelerate_isvalid = false;
+  bool steering_isvalid = false;
+  double decelerate = 0.0;
+  double steering = 0.0;
+  double steering_rate = 0.0;
+  uint32_t risk_severity = 0;
+};
+
+GuardianCommand ExtractGuardianCommand(
+    const safety_guardian_msgs::msg::SafetyGuardian& msg) {
+  GuardianCommand command;
+  if (msg.has_control()) {
+    const auto& control = msg.control();
+    command.emergency_brake_required = control.emergency_brake_required();
+    command.emergency_steering_required = control.emergency_steering_required();
+    command.decelerate_isvalid = control.decelerate_isvalid();
+    command.steering_isvalid = control.steering_isvalid();
+    command.decelerate = control.decelerate();
+    command.steering = control.steering();
+    command.steering_rate = control.steering_rate();
+  }
+  if (msg.has_debug() && msg.debug().has_risk_assessment() &&
+      msg.debug().risk_assessment().has_primary_evidence()) {
+    command.risk_severity =
+        msg.debug().risk_assessment().primary_evidence().severity();
+  }
+  return command;
+}
 
 class SafetyClosedLoopSwitchComponent
     : public apollo::os::computing::Component<> {
  public:
   bool Init(const std::string&) {
     switch_on_warning_ = EnvEnabled("SAFETY_CLOSE_SWITCH_ON_WARNING");
+    hold_hnp_ = EnvEnabled("SAFETY_CLOSE_HOLD_HNP");
     trigger_debounce_sec_ =
         std::max(0.0, EnvDouble("SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC", 0.8));
     localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(
@@ -163,6 +211,7 @@ class SafetyClosedLoopSwitchComponent
               if (closed_loop_active_) {
                 auto output =
                     std::make_shared<chassis_msgs::msg::VehicleBodyInfo>(*msg);
+                HoldClosedLoopHnpStatus(output.get(), hold_hnp_);
                 vehicle_body_pub_->Publish(output);
               }
             });
@@ -176,9 +225,11 @@ class SafetyClosedLoopSwitchComponent
                 trailer_pub_->Publish(output);
               }
             });
-    guardian_sub_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+    guardian_sub_ = _node->CreateSubscriber<
+        safety_guardian_msgs::msg::SafetyGuardian>(
         kGuardianTopic, [this](const auto& msg) { OnGuardian(msg); });
-    AINFO << "Safety closed-loop switch initialized";
+    AINFO << "Safety closed-loop switch initialized topic=" << kGuardianTopic
+          << " hold_hnp=" << hold_hnp_;
     return true;
   }
 
@@ -210,14 +261,17 @@ class SafetyClosedLoopSwitchComponent
     }
   }
 
-  void OnGuardian(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
-    const bool brake = msg->emergency_brake_required() &&
-                       msg->decelerate_isvalid();
-    const bool steer = msg->emergency_steering_required() &&
-                       msg->steering_isvalid();
-    const bool warning = switch_on_warning_ &&
-                         msg->risk_level() >=
-                             safety_msgs::msg::SafetyOutput::WARNING;
+  void OnGuardian(
+      const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
+    const GuardianCommand command = ExtractGuardianCommand(*msg);
+    const bool brake =
+        command.emergency_brake_required && command.decelerate_isvalid;
+    const bool steer =
+        command.emergency_steering_required && command.steering_isvalid;
+    const bool warning =
+        switch_on_warning_ &&
+        command.risk_severity >=
+            safety_guardian_msgs::msg::RISK_SEVERITY_WARNING;
     std::lock_guard<std::mutex> lock(mutex_);
     if (!brake && !steer && !warning) {
       trigger_candidate_active_ = false;
@@ -245,6 +299,7 @@ class SafetyClosedLoopSwitchComponent
   }
 
   bool switch_on_warning_ = false;
+  bool hold_hnp_ = false;
   bool closed_loop_active_ = false;
   bool switch_pending_ = false;
   bool has_replay_localization_ = false;
@@ -262,7 +317,7 @@ class SafetyClosedLoopSwitchComponent
   std::shared_ptr<apollo::os::computing::Subscriber<chassis_msgs::msg::ChassisInfo>> replay_chassis_sub_, sim_chassis_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<chassis_msgs::msg::VehicleBodyInfo>> replay_vehicle_body_sub_, sim_vehicle_body_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<perception_em_msgs::msg::TrailerDetection>> replay_trailer_sub_, sim_trailer_sub_;
-  std::shared_ptr<apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>> guardian_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<safety_guardian_msgs::msg::SafetyGuardian>> guardian_sub_;
 };
 
 class SafetyControlArbitratorComponent
@@ -271,10 +326,11 @@ class SafetyControlArbitratorComponent
   bool Init(const std::string&) {
     output_pub_ = _node->CreatePublisher<control_msgs::msg::Control>(
         kFinalControlTopic);
-    guardian_sub_ = _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
+    guardian_sub_ = _node->CreateSubscriber<
+        safety_guardian_msgs::msg::SafetyGuardian>(
         kGuardianTopic, [this](const auto& msg) {
           std::lock_guard<std::mutex> lock(mutex_);
-          guardian_ = *msg;
+          guardian_ = ExtractGuardianCommand(*msg);
           guardian_time_sec_ = pnc::Time::NowInSeconds();
           has_guardian_ = true;
         });
@@ -290,23 +346,24 @@ class SafetyControlArbitratorComponent
     const double now = pnc::Time::NowInSeconds();
     const bool fresh = has_guardian_ && now - guardian_time_sec_ <= 0.3;
     const bool brake_overridden =
-        fresh && guardian_.decelerate_isvalid() &&
-        (guardian_.emergency_brake_required() ||
-         guardian_.risk_level() >=
-             safety_msgs::msg::SafetyOutput::IMMINENT_BRAKE);
-    const bool steer_overridden = fresh &&
-        guardian_.emergency_steering_required() && guardian_.steering_isvalid();
+        fresh && guardian_.decelerate_isvalid &&
+        (guardian_.emergency_brake_required ||
+         guardian_.risk_severity >=
+             safety_guardian_msgs::msg::RISK_SEVERITY_IMMINENT);
+    const bool steer_overridden =
+        fresh && guardian_.emergency_steering_required &&
+        guardian_.steering_isvalid;
     if (brake_overridden) {
-      output->set_acceleration(guardian_.decelerate());
-      output->set_decelerate(guardian_.decelerate());
+      output->set_acceleration(guardian_.decelerate);
+      output->set_decelerate(guardian_.decelerate);
       output->set_decelerate_isvalid(true);
       output->set_wheel_torque(0.0);
       output->set_wheel_torque_isvalid(false);
       output->set_emergency_brake_flag(true);
     }
     if (steer_overridden) {
-      output->set_steering(guardian_.steering());
-      output->set_steering_rate(guardian_.steering_rate());
+      output->set_steering(guardian_.steering);
+      output->set_steering_rate(guardian_.steering_rate);
       output->set_steering_isvalid(true);
     }
     const bool guardian_selected = brake_overridden || steer_overridden;
@@ -320,8 +377,8 @@ class SafetyControlArbitratorComponent
                 << " raw_brake=" << msg->emergency_brake_flag()
                 << " raw_decelerate=" << msg->decelerate()
                 << " raw_steer=" << msg->steering()
-                << " guardian_decelerate=" << guardian_.decelerate()
-                << " guardian_steer=" << guardian_.steering()
+                << " guardian_decelerate=" << guardian_.decelerate
+                << " guardian_steer=" << guardian_.steering
                 << " final_brake=" << output->emergency_brake_flag()
                 << " final_decelerate=" << output->decelerate()
                 << " final_steer=" << output->steering();
@@ -336,16 +393,17 @@ class SafetyControlArbitratorComponent
   double guardian_time_sec_ = 0.0;
   bool last_guardian_selected_ = false;
   double last_log_time_sec_ = -1.0;
-  safety_msgs::msg::SafetyOutput guardian_;
+  GuardianCommand guardian_;
   std::shared_ptr<apollo::os::computing::Publisher<control_msgs::msg::Control>> output_pub_;
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> control_sub_;
-  std::shared_ptr<apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>> guardian_sub_;
+  std::shared_ptr<apollo::os::computing::Subscriber<safety_guardian_msgs::msg::SafetyGuardian>> guardian_sub_;
 };
 
 class SafetyDynamicModelComponent
     : public apollo::os::computing::Component<> {
  public:
   bool Init(const std::string&) {
+    hold_hnp_ = EnvEnabled("SAFETY_CLOSE_HOLD_HNP");
     localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(kSimLocalization);
     chassis_pub_ = _node->CreatePublisher<chassis_msgs::msg::ChassisInfo>(kSimChassis);
     vehicle_body_pub_ = _node->CreatePublisher<chassis_msgs::msg::VehicleBodyInfo>(kSimVehicleBody);
@@ -402,6 +460,7 @@ class SafetyDynamicModelComponent
     });
     timer_ = apollo::os::computing::Timer::Instance()->AddTask(
         [this] { Step(); }, _node, std::chrono::milliseconds(10));
+    AINFO << "Safety dynamic model initialized hold_hnp=" << hold_hnp_;
     return timer_ != nullptr;
   }
 
@@ -504,10 +563,13 @@ class SafetyDynamicModelComponent
   }
 
   void UpdateAccelerationCommandLocked() {
-    const int32_t hnp_work_status =
+    int32_t hnp_work_status =
         has_replay_vehicle_body_template_
             ? replay_vehicle_body_template_.hnp_work_status()
             : chassis_msgs::msg::VehicleBodyInfo::HNP_OFF;
+    if (hold_hnp_ && !IsHnpControlActive(hnp_work_status)) {
+      hnp_work_status = chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL;
+    }
     const bool hnp_active = IsHnpControlActive(hnp_work_status);
     const char* source = "hnp_inactive_coast";
     if (!hnp_active) {
@@ -607,6 +669,7 @@ class SafetyDynamicModelComponent
     body->mutable_header()->mutable_stamp()->set_nanosec(
         static_cast<uint32_t>((now - std::floor(now)) * 1.0e9));
     if (!has_replay_vehicle_body_template_) body->set_is_trailer_jointed(true);
+    HoldClosedLoopHnpStatus(body.get(), hold_hnp_);
     vehicle_body_pub_->Publish(body);
 
     auto trailer = std::make_shared<perception_em_msgs::msg::TrailerDetection>(
@@ -647,6 +710,7 @@ class SafetyDynamicModelComponent
 
   std::mutex mutex_;
   bool initialized_ = false;
+  bool hold_hnp_ = false;
   uint64_t sequence_ = 0;
   double last_time_sec_ = 0.0;
   double x_ = 0.0, y_ = 0.0, heading_ = 0.0;

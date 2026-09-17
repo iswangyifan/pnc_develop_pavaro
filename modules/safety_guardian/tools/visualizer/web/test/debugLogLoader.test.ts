@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 
-import { parseDebugJsonl } from "../src/data/debugLogLoader";
+import {
+  extractJsonObject,
+  parseDebugJsonl,
+} from "../src/data/debugLogLoader";
 
 const frames = parseDebugJsonl(JSON.stringify({
   schema: "safety_guardian.debug_frame.v2",
@@ -31,6 +34,45 @@ assert.throws(
     timestamp_sec: 1,
   })),
   /unsupported schema safety_guardian\.debug_frame\.v1/,
+);
+
+assert.equal(extractJsonObject('I0916 log] {"a":1} extra'), '{"a":1}');
+
+const extracted = parseDebugJsonl(
+  'I0916 18:00:00 safety_guardian_node.cc:80] {"schema":"safety_guardian.debug_frame.v2","frame_index":7,"timestamp_sec":3}\n',
+  { lenient: true },
+);
+assert.equal(extracted.length, 1);
+assert.equal(extracted[0].frame_index, 7);
+
+const fromAinfo = parseDebugJsonl(
+  'I0916 19:00:00.123456 safety_guardian_node.cc:450] SG_CONTROL seq=9 timestamp_sec=5 cross_track_error_m=0.3 heading_error_deg=1.5 limited_steering_deg=12 evaluated=1 tracking_valid=1 rejection_reason=""\n',
+  { lenient: true },
+);
+assert.equal(fromAinfo.length, 1);
+assert.equal(fromAinfo[0].frame_index, 9);
+assert.equal(fromAinfo[0].trajectory_tracking_control?.cross_track_error_m, 0.3);
+assert.equal(fromAinfo[0].trajectory_tracking_control?.heading_error_deg, 1.5);
+assert.equal(fromAinfo[0].trajectory_tracking_control?.limited_steering_deg, 12);
+assert.equal(fromAinfo[0].trajectory_tracking_control?.evaluated, true);
+
+const controlFrames = parseDebugJsonl(JSON.stringify({
+  schema: "safety_guardian.debug_frame.v2",
+  frame_index: 8,
+  timestamp_sec: 4,
+  trajectory_tracking_control: {
+    cross_track_error_m: 0.2,
+    heading_error_deg: 1.5,
+    limited_steering_deg: 12,
+  },
+}));
+assert.equal(
+  controlFrames[0].trajectory_tracking_control?.cross_track_error_m,
+  0.2,
+);
+assert.equal(
+  controlFrames[0].trajectory_tracking_control?.heading_error_deg,
+  1.5,
 );
 
 console.log("debug log compatibility tests passed");

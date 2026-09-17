@@ -127,7 +127,7 @@ function build_replay() {
     "${guardian_root}/common/geometry/collision_query_engine.cc" \
     "${guardian_root}/common/risk/risk_ordering.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_dynamics.cc" \
-    "${guardian_root}/tasks/action/lateral_escape/lateral_escape_tracker.cc" \
+    "${guardian_root}/tasks/action/control/lateral_tracker.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_lane.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_path.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_scene.cc" \
@@ -168,7 +168,7 @@ function build_replay() {
     "${guardian_root}/common/risk/risk_ledger.cc" \
     "${guardian_root}/tasks/action/search_space_task.cc" \
     "${guardian_root}/tasks/action/trajectory_search_task.cc" \
-    "${guardian_root}/tasks/action/trajectory_tracking_task.cc" \
+    "${guardian_root}/tasks/action/control/trajectory_tracking_task.cc" \
     "${guardian_root}/tasks/task_factory.cc" \
     "${guardian_root}/diagnosis/safety_diagnosis.cc" \
     "${guardian_root}/safety_guardian.cc" \

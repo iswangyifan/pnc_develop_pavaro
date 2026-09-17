@@ -38,6 +38,26 @@ export const COMMON_CUSTOM_PLOT_FIELDS: CommonFieldMetadata[] = [
   { path: "control_status.decelerate_mps2", label: "减速度请求", unit: "m/s²" },
   { path: "control_status.acceleration_actual_mps2", label: "实际加速度", unit: "m/s²" },
   { path: "action.decelerate", label: "SG 减速度", unit: "m/s²" },
+  { path: "action.steering", label: "SG 发布转角", unit: "deg" },
+  { path: "trajectory_tracking_control.cross_track_error_m", label: "SG 横向误差", unit: "m" },
+  { path: "trajectory_tracking_control.heading_error_deg", label: "SG 航向误差", unit: "deg" },
+  { path: "trajectory_tracking_control.preview_heading_error_deg", label: "SG 预瞄航向误差", unit: "deg" },
+  { path: "trajectory_tracking_control.heading_error_combine_deg", label: "SG 合成航向误差", unit: "deg" },
+  { path: "trajectory_tracking_control.stanley_steering_deg", label: "SG Stanley 转角", unit: "deg" },
+  { path: "trajectory_tracking_control.feedback_steering_deg", label: "SG 横向反馈转角", unit: "deg" },
+  { path: "trajectory_tracking_control.feedforward_steering_deg", label: "SG 航向反馈转角", unit: "deg" },
+  { path: "trajectory_tracking_control.curvature_feedforward_steering_deg", label: "SG 曲率前馈转角", unit: "deg" },
+  { path: "trajectory_tracking_control.curvature_feedforward_kappa", label: "SG 曲率前馈 κ", unit: "1/m" },
+  { path: "trajectory_tracking_control.curvature_feedforward_wheelbase_m", label: "SG 曲率前馈等效轴距", unit: "m" },
+  { path: "trajectory_tracking_control.lateral_integral_deg", label: "SG 横向积分转角", unit: "deg" },
+  { path: "trajectory_tracking_control.yaw_rate_error", label: "SG 横摆角速度误差", unit: "rad/s" },
+  { path: "trajectory_tracking_control.yaw_rate_feedback_deg", label: "SG 横摆反馈转角", unit: "deg" },
+  { path: "trajectory_tracking_control.steer_d_term_deg", label: "SG 转角微分项", unit: "deg" },
+  { path: "trajectory_tracking_control.steering_offset_deg", label: "SG 转角零偏", unit: "deg" },
+  { path: "trajectory_tracking_control.requested_steering_deg", label: "SG 请求转角", unit: "deg" },
+  { path: "trajectory_tracking_control.limited_steering_deg", label: "SG 输出转角", unit: "deg" },
+  { path: "trajectory_tracking_control.measured_steer_deg", label: "SG 实测转角", unit: "deg" },
+  { path: "trajectory_tracking_control.steering_rate_degps", label: "SG 转角速度", unit: "deg/s" },
   { path: "control_status.steering_cmd_deg", label: "期望转角", unit: "deg" },
   { path: "control_status.steering_actual_deg", label: "实际转角", unit: "deg" },
   { path: "control_status.steering_torque_nm", label: "手力矩", unit: "Nm" },
@@ -118,10 +138,12 @@ export function inferCustomPlotUnit(path: string): string {
   if (leaf.endsWith("_mps")) return "m/s";
   if (leaf.endsWith("_degps")) return "deg/s";
   if (leaf.endsWith("_deg")) return "deg";
+  if (leaf.endsWith("_radps") || leaf === "yaw_rate_error") return "rad/s";
   if (leaf.endsWith("_rad")) return "rad";
   if (leaf.endsWith("_ms")) return "ms";
   if (leaf.endsWith("_sec")) return "s";
   if (leaf.endsWith("_m")) return "m";
+  if (leaf.endsWith("_kg")) return "kg";
   if (leaf.endsWith("_count")) return "count";
   if (leaf.includes("probability") || leaf.includes("confidence")) return "0-1";
   return "";

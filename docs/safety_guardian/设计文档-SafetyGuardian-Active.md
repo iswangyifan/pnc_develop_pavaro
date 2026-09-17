@@ -54,9 +54,9 @@ ResponseActionTask
 | `TrajectorySearchSpace` | 本帧动作盒 |
 | `SelectedTrajectory` | Search 选出的那一条 |
 
-横向几何、动力学、挂车校验在 `tasks/action/lateral_escape/`，是 Search / Tracking 的内部算法，**不拥有选择权**。
+横向几何、动力学、挂车校验在 `tasks/action/lateral_escape/`，跟踪控制在 `tasks/action/control/`，都是 Search / Tracking 的内部算法，**不拥有选择权**。
 
-发布层 `SafetyGuardian::ApplyOutputGuards` 再按 `control_permission.released_level` 剥刹车 / 转向。SearchSpace **在盒内**同时看纵向权限（刹车轴）与横向权限（左右轴）；出口门是第二道防御。
+发布层 `SafetyGuardian::ApplyOutputGuards` 再按 `control_permission.configured_level` 剥刹车 / 转向。输入健康只记账、不挡控制输出。SearchSpace **在盒内**同时看配置的纵向权限（刹车轴）与横向权限（左右轴）；出口门是第二道防御。
 
 帧末 `stage_info::LogResponseActionSummary`：非纯 OBSERVE / 有搜索或有效轨迹时 INFO；SearchSpace 明细默认 DEBUG。
 
@@ -133,7 +133,7 @@ search_required = allow_brake || allow_left || allow_right
 `side=+1` 为左（车体 y>0），`-1` 为右。场景侧左右各算一遍，必须全过：
 
 1. `lateral_escape.enabled`
-2. `released_level >= LONGITUDINAL_LATERAL`（横向权限）
+2. `configured_level >= LONGITUDINAL_LATERAL`（横向权限）
 3. 自车 `HasTimeTrajectory()`
 4. 车道类型允许跨（仿 EAES）
 5. freespace 认为这一侧有空隙（无数据则放行）
@@ -328,6 +328,17 @@ reason：`first feasible minimum-action lateral trajectory`。
 
 本步 **不再搜、不再读账本**。只把 `SelectedTrajectory` 译成候选 `GuardianOutput`。最终发不发出去，是 `ApplyOutputGuards` 的事。
 
+### 5.0 跟踪测试模式（调跟踪器用）
+
+配置 `lateral_escape.tracking_test_use_planning_path`（默认 `false`）：
+
+| 开关 | Tracking 跟随的路径 |
+|---|---|
+| `false`（生产） | `TrajectorySearchTask` 写入的避让 / 制动 `SelectedTrajectory` |
+| `true`（调试） | 与 control `LatController` 相同：原始 `ADCTrajectory.trajectory_point`（`Planning().trajectory`）。**不跟** `path_point`、跟踪误差平移后的 `ego_predicted_trajectory`、`control_adjusted_planning_trajectory`。强制按横向跟踪，不强制制动 |
+
+打开后会覆盖 `action_workspace.selected_trajectory`，方便 debug / visualizer 看到真实跟随对象。**仅用于跟踪闭环调参，量产保持关闭。** 该模式只在 `IsHnpStatusReady`（主功能已激活：CONTROL / MRM）时计算并输出；HNP_OFF / READY / REJECT / FAILURE 或字段缺失时 Reset 跟踪器、不跟规划曲线、不写转角。控制是否下发只看 `control_permission.configured_level`，输入健康不剥转角。
+
 ### 5.1 入口
 
 先清空制动 / 转向有效位和数值，并把 `state` 设为 `OBSERVE`，同时清空 `trajectory_tracking_control`。
@@ -348,7 +359,7 @@ reason：`first feasible minimum-action lateral trajectory`。
 |---|---|---|---|
 | `WARNING` | `WARN` | 无 | 无 |
 | `BRAKE` | `OVERRIDE` | `decelerate = −deceleration` | 无 |
-| `LATERAL_*` | `OVERRIDE` | 同上（AES 默认 −2 m/s²） | `LateralEscapeTracker` |
+| `LATERAL_*` | `OVERRIDE` | 同上（AES 默认 −2 m/s²） | `LateralTracker` |
 | `EMERGENCY_BRAKE` | `FAILSAFE` | 满减速度 | 无 |
 | 横向但跟踪失败 | **改成 `FAILSAFE`** | 改用 **盒子** `deceleration_max` | 关掉 |
 
@@ -356,21 +367,29 @@ reason：`first feasible minimum-action lateral trajectory`。
 
 横向即使选中，也会带一条制动；AES 不是纯转向。
 
-### 5.3 横向跟踪器
+### 5.3 横向跟踪器（Stanley）
 
-`LateralEscapeTracker` 跨帧记住上一拍转角，**只服务横向类型**。无有效轨迹、`WARNING`、纯刹、紧急刹都会 `Reset()`，避免下一帧横向被旧转角限速。
+`LateralTracker` 已换成 Apollo L4 `stanley_controller` 的控制律。跨帧记住上一拍转角与数字滤波 / 横向积分状态。无有效轨迹、`WARNING`、纯刹、紧急刹都会 `Reset()`。
 
-失败立刻 `Reset()` 的情况：轨迹无效、点数 < 2、无定位、转向故障、横偏或航向误差超限。
+配置：`modules/configs/safety_guardian/stanley_controller_conf.pb.txt`（`lateral_escape.stanley_controller_conf_file`）。车体参数（轴距 / 转向比 / 最大方向盘转角）来自 `truck_config.pb.txt`，缺省回落到 `lateral_escape.tractor_wheel_base_m` 等。
 
-成功路径（Pure Pursuit + 前馈）：
+失败立刻 `Reset()` 的情况：轨迹无效、点数 < 2、无定位、转向故障、Stanley 配置加载失败。
 
-1. 前视距离 `clamp(min + v·t, 4, 12)` m，默认 `t=0.6 s`。
-2. 最近轨迹点 → 横偏（左正）、航向误差。超 `2 m` 或 `25°` → 失败。
-3. 沿轨迹再走前视距离取目标点。`κ = 2 sin(α) / Ld`，`δ = atan(L·κ)·ratio`。
-4. `requested = feedforward + gain·(pursuit − feedforward)`，gain 默认 0.7。前馈来自 Search 写在点上的 `steering_feedforward`。
-5. 转角夹到能力上限（默认 ±540°）；有上一拍且 `0 < Δt ≤ 1 s` 时再按转速上限（495 °/s）削。
+成功路径（Stanley 控制律，预瞄按路径距离计算，不含 CSV / 自学习 / 导航坐标变换）：
 
-输出 `limited_steering_deg`、`steering_rate_degps` 进 `GuardianOutput`，完整诊断进 `trajectory_tracking_control`。
+1. 将自车位置投影到最近路径线段，插值匹配点的位置、航向和曲率，求横偏 `e`、当前航向误差 `Normalize(ego_heading − target.theta)`；按 `(v_kph, |κ|)` 查表得预瞄时间，以自车当前速度计算 `lookahead_m = v_mps × preview_time`，从匹配点沿路径累计几何长度并插值得到预瞄点。航向反馈误差 `preview_heading_error = Normalize(ego_heading − lookahead.theta)`（自车航向对预瞄参考航向，不是参考点航向对预瞄航向）。不依赖路径点的 `relative_time`、速度或 `s`；重复点跳过，距离超出剩余路径则取末点，零车速取匹配点。航向按最短角差插值，避免跨 ±π 跳变；调试索引对插值点记录所在线段的起点索引，对顶点记录该顶点索引。
+2. 横向反馈：`atan2(-k(v,|e|)·e, clamp(|v|, v_min, 100))`，再乘转向比，输出为方向盘百分比。
+3. `|e|>0.25 m` 时清积分；否则 `ki=0.07` 的横向积分项。
+4. 航向反馈：`preview_heading_error = Normalize(ego_heading − lookahead.theta)`，即自车航向与预瞄参考航向之差；`heading_err_gain_scheduler(v)` 只作用在这项上。预瞄时间查表恒为 0.3 s。
+5. 曲率前馈（`enable_curvature_feedforward`，当前配置打开）：从当前参考点沿路径走 `v × curvature_feedforward_preview_time` 取 κ。等效轴距与 `lat_controller` 相同：`L = L0 · (1 + k_delta(mass) · clamp(v, 1, 20)²)`。**L0 只读** `stanley_controller_conf.pb.txt` 的 `curvature_feedforward_wheel_base`（默认 5.9 m），不跟 `truck_config`；未配或 ≤0 才回落到牵引车几何轴距。`k_delta_gain_scheduler` 默认空载 17000 kg → 0.001、满载 49000 kg → 0.003。再 `atan(L·κ)` 乘转向比，与横向反馈、航向反馈、积分一起夹到 ±100%。路径不够则取末点。
+6. 夹到 ±100% 后换成方向盘角度；再按 `steer_gain_scheduler` / `steer_rate_gain_scheduler` 限幅。
+7. 可选横摆角速度反馈（默认关，`enable_yaw_rate_feedback`）：用法对齐 `lat_controller`。`e_ω=(ω-κv)-0.5(δv/L-κv)`，MeanFilter(10)，质量自适应 PID（P∈[0.3,1.0]，`ki=0.3`）再乘 `yaw_rate_err_gain_scheduler` 与 `L/v`，大曲率/低速抑制，最后按 `yaw_rate_steer_limit_scheduler` 限幅后叠加。
+8. 转角微分项（默认开，`kd_steer=0.2`）：`kd_steer·(δ_meas[k-1]-δ_meas[k])`，抑制 EPS 迟滞/超调；设为 0 关闭。
+9. 转角零偏：读 Control `lateral_debug.steering_offset`（与 STEER_ANGLE_OPTIMIZER 同源，方向盘 deg），`v≥0.5 m/s` 且非停车时加到限幅后、转速限制前的输出上。
+10. 停车锁转角：`|v| < steer_angle_not_move_threshold`（默认 0.15 m/s）时保持上一拍输出，方向盘不再动。
+11. 接管斜率：Guardian 横向控制激活的第一拍，用当前实测方向盘转角作为斜率限制起点，再往目标转角靠，避免第一拍跳变。
+
+输出 `limited_steering_deg`、`steering_rate_degps` 进 `GuardianOutput`。误差与各步转角写入 `trajectory_tracking_control`。ARM/x86 都用 `AINFO SG_CONTROL` 打相同内容；x86 额外写入完整 debug frame JSONL（与 OCC、轨迹等对齐）。车上禁止写 JSONL（见 `modules/safety_guardian/PRINCIPLES.md`）。
 
 ### 5.4 跟踪失败 = 失效安全
 
@@ -398,16 +417,16 @@ reason：`first feasible minimum-action lateral trajectory`。
 
 ## 6. 输出门
 
-`ApplyOutputGuards` 在组件出口：
+`ApplyOutputGuards` 在组件出口只看配置，不看输入健康 / `released_level`：
 
-| `released_level` | 刹车命令 | 转向命令 |
+| `configured_level` | 刹车命令 | 转向命令 |
 |---|---|---|
 | MONITOR_ONLY | 剥掉 | 剥掉 |
 | ALERT_ONLY | 剥掉 | 剥掉 |
 | LONGITUDINAL_BRAKE | 保留 | 剥掉 |
 | LONGITUDINAL_LATERAL | 保留 | 保留 |
 
-MONITOR_ONLY 连告警发布也会被挡住（在 conversion 侧）。盒内可能已经搜过轨迹，门只保证发不出去。
+MONITOR_ONLY 连告警发布也会被挡住（在 conversion 侧）。盒内可能已经搜过轨迹，门只保证发不出去。健康检查仍写入 `released_level` / blockers，只用于 debug。
 
 ---
 
@@ -431,8 +450,8 @@ primary 多半是碰撞（同档 source 90>85）。约束禁左。因账本有�
 **F. 已选出 LATERAL_RIGHT，本帧横偏 > 2 m 或航向误差 > 25°**  
 Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 
-**G. 有 primary，权限仅为 ALERT_ONLY（纵向未释放）**  
-账本可刹也被权限关死 → `search_required=false`，`warning_only=true` → Search 出 WARNING，不发控制。
+**G. 有 primary，配置仅为 ALERT_ONLY**  
+账本可刹也被配置关死 → `search_required=false`，`warning_only=true` → Search 出 WARNING，不发控制。
 
 **H. 侧向禁轴 + 前方 IMMINENT**  
 primary 多为前方碰撞；若账本禁左/右（后向、侧向分类等），对应轴关闭；无侧向 IMMINENT 三类时仍默认先刹。
@@ -462,8 +481,8 @@ primary 多为前方碰撞；若账本禁左/右（后向、侧向分类等）�
 | 搜轨迹 | `tasks/action/trajectory_search_task.cc` |
 | 横向几何 / 清距 | `tasks/action/lateral_escape/lateral_escape_search.cc`、`*_path.cc`、`*_lane.cc`、`*_scene.cc` |
 | 动力学 / 挂车 | `tasks/action/lateral_escape/lateral_escape_dynamics.cc` |
-| 跟踪 | `tasks/action/trajectory_tracking_task.cc` |
-| Pure Pursuit | `tasks/action/lateral_escape/lateral_escape_tracker.cc` |
+| 跟踪 | `tasks/action/control/trajectory_tracking_task.cc` |
+| Stanley | `tasks/action/control/lateral_tracker.cc` |
 | 盒 / 选定轨迹 | `common/action/trajectory_response.h`、`action_workspace.h` |
 | 跟踪诊断 | `common/action/trajectory_tracking_control.h` |
 | 输出门 | `safety_guardian.cc` `ApplyOutputGuards` |
