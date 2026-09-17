@@ -378,7 +378,7 @@ stage_config: {
     }
     space_predicted_time_prepare: 3.0
     space_predicted_time_lane_change: 2.0
-    highway_speed_threshold_kph: 30.0 
+    highway_speed_threshold_kph: 50.0 
     highway_speed_hysteresis_buffer_kph: 5.0
     back_obst_overtake_speed_ratio: 1.1
 
@@ -654,7 +654,7 @@ stage_config: {
     }
     space_predicted_time_prepare: 3.0
     space_predicted_time_lane_change: 2.0
-    highway_speed_threshold_kph: 30.0 
+    highway_speed_threshold_kph: 50.0 
     highway_speed_hysteresis_buffer_kph: 5.0
     back_obst_overtake_speed_ratio: 1.1
 
