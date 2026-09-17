@@ -192,6 +192,16 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
 
   UpdateOngoingAction(frame);
 
+  // 找不到自车车道时保持车道推演不了，剪枝又不动第 0 层，所有序列都会失败、
+  // 退成刹停。领航车轨迹还在就改成跟车。
+  if (ongoing_action_.lat_action() == EudmLatAction::LANE_KEEPING &&
+      frame->ego_lane_id().empty() &&
+      frame->GetPlatoonLeaderReferenceLineInfo() != nullptr) {
+    AINFO << "[EUDM/DcpTree] ego lane lost, ongoing LANE_KEEPING -> "
+             "PLATOON_FOLLOWING";
+    ongoing_action_.set_lat_action(EudmLatAction::PLATOON_FOLLOWING);
+  }
+
   return true;
 }
 
