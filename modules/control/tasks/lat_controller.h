@@ -311,7 +311,8 @@ class LatController : public Task {
   SerpentineDrivingDetector serpentine_detector_;
   SerpentineDrivingParam serpentine_params_;
   double error_comp_factor_ = 1.0;
-
+  // zjc@20260915 Fallback: using fixed mpc_ts values, mpc_xy_ts_ = 0.1, mpc_ts_ = 0.06
+  const double mpc_xy_ts_ = 0.1;
 };
 
 }  // namespace control
