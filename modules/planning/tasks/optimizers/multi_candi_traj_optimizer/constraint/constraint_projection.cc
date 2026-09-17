@@ -35,8 +35,8 @@ constexpr double kConflictDeadBand = 0.05;  // m
 // 余量冲突的去抖门槛：一两步的擦碰当预测噪声，不值得动方向盘。
 constexpr int kMinConflictSteps = 5;
 
-// 长时间并行时和对方车身之间要留的横向净距。含速度项的完整余量是给"自车追上
-// 去"用的，对同速并行的车过大：两辆卡车各自车道居中就会判越界。
+// 从后面超上来或长时间并行的车，和对方车身之间要留的横向净距。含速度项的完整
+// 余量是给"自车追上去"用的，对并行的车过大：两辆卡车各自车道居中就会判越界。
 constexpr double kParallelLatMargin = 1.0;  // m
 
 // 参考点离碰撞多边形多远之内才建墙。预筛半径由它反推，两者必须同源。
@@ -554,19 +554,18 @@ ConstraintProjection::DetermineObstaclePassDirection(
           X_ref[first_idx](3);
       const double span =
           SupportValue(geo_first, t_first) + SupportValue(geo_first, -t_first);
-      if (std::abs(dv) * horizon_ * dt_ < span) {
+      // 它从后面超上来和长时间并行一样，只留并排净距：净距够就不动，贴得太近
+      // 才让。按 dv 分开会随预测抖动来回切，让一帧不让一帧。
+      if (dv > 0.0 || std::abs(dv) * horizon_ * dt_ < span) {
         wall = WallStyle::kParallel;
-      } else if (dv > 0.0) {
-        wall = WallStyle::kHoldLine;
       }
       // 剩下的是自车在超它：横向责任在自车，按完整余量让
       ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
              << " not ahead, crowds the margin by " << crowding
              << "m from step " << first_idx << ", dv=" << dv << "m/s, span="
              << span << "m -> "
-             << (wall == WallStyle::kHoldLine   ? "hold the line"
-                 : wall == WallStyle::kParallel ? "parallel margin"
-                                                : "ego overtakes, push out");
+             << (wall == WallStyle::kParallel ? "parallel margin"
+                                              : "ego overtakes, push out");
     }
     if (wall != WallStyle::kPushOut) {
       *style = wall;
@@ -800,12 +799,9 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
     }
 
-    // 后方来车不推自车让路：短暂路过把墙贴在种子上（种子不往它那边挪就不生
-    // 效），长时间并行按并排余量给。两种都只封不推。
+    // 后方来车和并行车不按完整余量推，只保车身间的并排净距。
     double support = SupportValue(full, n);
-    if (style == WallStyle::kHoldLine) {
-      support = std::min(support, n.dot(p_ref));
-    } else if (style == WallStyle::kParallel) {
+    if (style == WallStyle::kParallel) {
       support = std::min(support, SupportValue(geo, n) + kParallelLatMargin);
     }
 
@@ -1117,8 +1113,12 @@ void ConstraintProjection::BuildPolyAt(ConstraintObstacle* const obs,
 }
 
 double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
-                                           const bool geo) {
+                                           const bool geo,
+                                           std::vector<double>* const step_depth) {
   double max_depth = 0.0;
+  if (step_depth != nullptr) {
+    step_depth->assign(X.size(), 0.0);
+  }
   if (static_cast<int>(X.size()) != horizon_ + 1) {
     return max_depth;
   }
@@ -1159,6 +1159,9 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
       const double d = SignedDistance(poly, X[i].head<2>());
       if (d < 0.0) {
         max_depth = std::max(max_depth, -d);
+        if (step_depth != nullptr) {
+          (*step_depth)[i] = std::max((*step_depth)[i], -d);
+        }
       }
     }
   }

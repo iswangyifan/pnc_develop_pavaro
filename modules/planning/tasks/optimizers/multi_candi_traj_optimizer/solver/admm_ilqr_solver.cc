@@ -138,7 +138,8 @@ bool AdmmIlqrSolver::Solve(
   }
   std::vector<State> X_hat(horizon_ + 1);
   std::vector<Control> U_hat(horizon_);
-  double prev_pen = std::numeric_limits<double>::infinity();
+  std::vector<double> step_pen;
+  std::vector<double> prev_step_pen;
   int pen_stall = 0;
   double prev_road = std::numeric_limits<double>::infinity();
   int road_stall = 0;
@@ -251,11 +252,18 @@ bool AdmmIlqrSolver::Solve(
     // 均值残差只说明迭代停住了，可行性要直接查穿透；穿透连续多轮无进展同样停，
     // 再迭代是空转。详见设计文档 §4.5。
     constexpr double kPenTol = 1e-3;
-    constexpr double kPenProgressTol = 0.002;
+    constexpr double kPenProgressTol = 0.01;
     constexpr int kPenStallIters = 3;
-    const double pen = constraints_.MaxPenetration(X_);
-    pen_stall = (prev_pen - pen) < kPenProgressTol ? pen_stall + 1 : 0;
-    prev_pen = pen;
+    const double pen = constraints_.MaxPenetration(X_, false, &step_pen);
+    double pen_progress = std::numeric_limits<double>::infinity();
+    if (prev_step_pen.size() == step_pen.size()) {
+      pen_progress = 0.0;
+      for (size_t k = 0; k < step_pen.size(); ++k) {
+        pen_progress = std::max(pen_progress, prev_step_pen[k] - step_pen[k]);
+      }
+    }
+    pen_stall = pen_progress < kPenProgressTol ? pen_stall + 1 : 0;
+    prev_step_pen.swap(step_pen);
 
     // 穿透卡住就加大罚参数，λ 是缩放形式须同比例放大。上限受约束线性化的有效
     // 范围限制，默认关闭，详见设计文档 §5.3。

@@ -378,10 +378,10 @@ void LaneFollowKeyScenarios::FilterObstaclesBackofEgo(
     FilterObstaclesBackofEgoOnLane(
       frame->GetRightRightReferenceLineInfo()->reference_line().id());
   }
-
-  FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::LEFT);
-  FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::RIGHT);
-
+  if (!frame->ego_lane_id().empty()) {
+    FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::LEFT);
+    FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::RIGHT);
+  }
 }
 
 void LaneFollowKeyScenarios::FilterObstaclesBackofEgoOnLane(
