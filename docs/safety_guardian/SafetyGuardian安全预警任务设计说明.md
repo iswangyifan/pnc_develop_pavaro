@@ -113,9 +113,9 @@ frame->world_model().QueryProcessedPredictionObstacles()
 | 区域字段 | 主要用途 |
 |---|---|
 | `front_driving_area` | 前方规划行驶廊道 |
-| `front_blind_area` | 车头近距离盲区（保险杠朝前半圆，半径 2.5 m，半角 90°） |
-| `ego_left/right_area` | 左右侧广域观察带；**侧向汇入** ROI 之一 |
-| `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压 / 侧向 VRU** ROI |
+| `front_blind_area` | 车头近距离盲区（保险杠圆心整圆，半径 3.5 m；落在车身上的目标只标 `ego_body`） |
+| `ego_left/right_area` | 左右侧广域观察带；**侧向挤压**（软横向 TTC）/ **侧向汇入** ROI；VRU 异常 / 多 VRU 邻域；若干任务用它点左/右灯 |
+| `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压占用净空** / **侧向 VRU** ROI |
 | `ego_rear_area` | 自车后方区域 |
 | `left/right_crossing_area` | 车头左右横穿区，已在上游叠加横向运动门控 |
 | `left/right_front_cut_in_area` | 前方左右切入区，已在上游叠加向本车道收敛和前向运动门控 |
@@ -252,7 +252,7 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 | `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死） | **先同向** `<=60°`，再路径碰撞：`ego_predicted_trajectory` × lead 车身在 `warning_ttc_sec` 内重叠；无自车时域轨迹不报 | 同向门控覆盖 WARNING/IMM/CRIT；WARNING=路径命中；IMM/CRIT 与前车共用 `GradeTtcAndDecelProximity`；`require_follow_ipts_mode`；3 帧；OR HMI；`CLASSIFIED/FRONT_VEHICLE` |
 | `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；行驶区或横穿区 | **行驶区静止**：`0 < TTC < ttc_sec`，或同向急刹；**行驶区运动 / 横穿区**：碰 TTC，或 soft TTC + 横向到达 | 同向 `<=90°`，3 帧；`front_warn`；账本同上（近距 25 m，减速度 2/4） |
 | `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | processed；不看类型；`v_ego∈[0,15) km/h` | 直接用 `region.front_blind_area`：① `is_debug==2` 连续 3 帧；② 上一帧盲区内 `is_debug==1`，本帧 processed 找不到该 id 则边沿 1 帧。同 id 已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | `front_warn`；**不写 Ledger**；对外 2 s 靠帧末 hold |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 横穿 `45°<\|Δh\|<135°` 不报；车头/车尾间隙张开 `>0.5 m/s` 不报（前方 `vel_x_rel>+0.5`，后方 `vel_x_rel<-0.5`，并排重叠不跳过）。两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 车辆；切入区∪左右侧带 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s`；WARNING 仅横向 TTC；IMMINENT/CRITICAL **碰 TTC AND 横向 TTC** `1.5/0.8`；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；**高危侧区**（非广域带） | 类型 + 高危侧区 | 3 帧；左/右灯；禁侧；可刹 |
 | `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（`ego_rear_area` 或后碰）；**须变道中** | 后碰且碰 TTC `< ttc_sec`；**或** `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不再单靠相对速度 | 同向 `<=60°`，3 帧；`rear_warn` + 变道侧灯；禁刹 + **只禁变道侧**；永远 WARNING |
@@ -271,7 +271,7 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 
 | 任务 | 判断区域 | 方位 | 碰撞 TTC 接触 | 尺子 |
 |---|---|---|---|---|
-| 侧向挤压 | `ego_left_area` / `ego_right_area`（必须在侧带内） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | — | 横向 TTC + 间隙（WARNING 间隙遇远离过快不报；**不用碰 TTC**） |
+| 侧向挤压 | `ego_left_area` / `ego_right_area`（必须在侧带内） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | — | 横穿 / 间隙拉开不报；横向 TTC + 间隙（WARNING 间隙遇远离过快不报；**不用碰 TTC**） |
 | 侧向汇入 | `left/right_front_cut_in_area` ∪ `ego_left/right_area`；须 ramp APPROACH/ON | 同上左/右灯与禁侧；另需同向 `≥1 m/s`、横逼 `≥0.3`、航向差 `≤60°` | 左 `FL/F`；右 `FR/F` | WARNING 仅横向 TTC；IMM/CRIT 碰 TTC **AND** 横向 TTC（无间隙档） |
 | 潜在切入 | `left/right_front_cut_in_area` | **只点 `front_warn`**；账本仍可禁加塞侧；汇入已报则只抑制同侧 | 左 `FL/F`；右 `FR/F` | WARNING=横向 TTC **AND** 到达纵向窗；IMM/CRIT 碰 TTC **AND** 横向 TTC |
 

@@ -53,7 +53,7 @@
                          │
          切入(左·1邻道)   │   前方行驶区(沿 planning，≤80m)   切入(右·1邻道)
               \          │          │                          /
-               \    横穿左半(扩散) 盲区半圆 r=2.5m  横穿右半(扩散)
+               \    横穿左半(扩散) 盲区整圆 r=3.5m  横穿右半(扩散)
                 \        │          │                          /
      左侧带(2邻道,+前后3m) │    ★牵引车 | 绞盘空隙 | 挂车★     右侧带
               高危(2m,不前后伸)                              高危(2m)
@@ -107,16 +107,18 @@ flowchart LR
 | 项 | 说明 |
 |---|---|
 | 参考点 | 车头中点（保险杠） |
-| 形状 | **朝前半圆**（半角 `90°`，整扇 `180°`） |
-| 半径 | `2.5 m`（`ego_region_map.front_blind_radius_m`） |
+| 形状 | **整圆**（圆周多边形） |
+| 半径 | `3.5 m`（`ego_region_map.front_blind_radius_m`） |
+| 车身 | 圆会盖到牵引车头；目标落在牵引/挂车盒子上只标 `ego_body_area`，不再标盲区 |
 | 用途 | 车头近距不可见区。`FrontBlindZoneAlarmTask` 读 `region.front_blind_area`：`is_debug==2` 三帧闩锁；`is_debug==1` 消失边沿报 1 帧 |
 
 ```text
-          ╭─────╮
-        ╱         ╲     ← 半圆 r=2.5m，半角 90°
-       │     ●     │    ● = 车头中心
-        ╲_________╱
-           车头边
+          ╭─────────╮
+        ╱             ╲
+       │       ●       │    ● = 车头中心，整圆 r=3.5m
+        ╲             ╱
+          ╰────┬────╯
+               车头边
 ```
 
 ---
@@ -252,8 +254,8 @@ flowchart LR
 | `ego_front_offset_m` | 6.521 | 前悬 |
 | `ego_rear_offset_m` | 1.454 | 后悬 |
 | `large_articulation_angle_deg` | 15 | 双体侧带切换角 |
-| `front_blind_radius_m` | 2.5 | 盲区半径 |
-| `front_blind_half_angle_deg` | 90 | 盲区半角，90°=朝前半圆 |
+| `front_blind_radius_m` | 3.5 | 盲区半径（保险杠圆心整圆） |
+| `front_blind_arc_samples` | 20 | 圆周多边形采样点数 |
 | `front_driving_lateral_offset_m` | 0.5 | 行驶区相对半宽的外扩 |
 | `front_driving_max_s_m` | 80 | 行驶区最大弧长 |
 | `front_driving_stop_speed_mps` | 0.2 | 视为刹停的速度 |

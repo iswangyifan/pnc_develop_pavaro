@@ -340,10 +340,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.front_blind_half_angle_deg") {
-    return ApplyDouble(key, value, &ego_region_map.front_blind_half_angle_deg,
-                       line_num, error_message);
-  }
   if (key == "ego_region_map.front_blind_arc_samples") {
     std::size_t samples = 0;
     if (!ApplySize(key, value, &samples, line_num, error_message)) {
@@ -1091,6 +1087,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value,
                      &side_squeeze.occupancy_require_high_risk_area, line_num,
                      error_message);
+  }
+  if (key == "classified_risk.side_squeeze.crossing_heading_min_deg") {
+    return ApplyDouble(key, value, &side_squeeze.crossing_heading_min_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.crossing_heading_max_deg") {
+    return ApplyDouble(key, value, &side_squeeze.crossing_heading_max_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.min_lon_departing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
+                       line_num, error_message);
   }
 
   auto &side_merging = config->classified_risk.side_merging;
