@@ -283,7 +283,8 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
       continue;
     }
 
-    if (obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
+    if (!frame->ego_lane_id().empty() &&
+        obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
       filtered_obstcles_[obstacle->id()] = obstacle;
       continue;
     }
@@ -931,9 +932,9 @@ bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
 bool LaneFollowKeyScenarios::IsAttentionONLeftLeftLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-         if (FLAGS_enable_eudm_debug_print) {
-           AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLeftLane_end ";   
-         }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLeftLane_end ";   
+  }
   if (!frame->GetLeftLeftReferenceLineInfo()) {
     return false;
   }
