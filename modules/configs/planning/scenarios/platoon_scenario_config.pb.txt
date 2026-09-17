@@ -20,7 +20,7 @@ stage_config: {
   task_config: {
     task_type: LATERAL_SHIFT_DECIDER
     lateral_shift_decider_config {
-      enabled: true
+      enabled: false
       lat_safe_buff: 0.6
       safe_count: 10
       lateral_shift_distance_max: 0.5
@@ -30,21 +30,21 @@ stage_config: {
   task_config: {
     task_type: LANE_BORROW_DECIDER
     lane_borrow_decider_config {
-      enabled: true
+      enabled: false
     }
   }
 
   task_config: {
     task_type: PATH_BOUND_DECIDER
     path_bound_decider_config {
-      enabled: true
+      enabled: false
     }
   }
 
   task_config: {
     task_type: PATH_OPTIMIZER
     path_optimizer_config {
-      enabled: true
+      enabled: false
       enable_multi_thread: true
       default_weights {
         speed: 2.78
@@ -218,7 +218,7 @@ stage_config: {
   task_config: {
     task_type: PATH_DECIDER
       path_decider_config {
-      enabled: true
+      enabled: false
       lateral_ignore_buffer: 3
       static_obstacle_buffer: 0.5
       stop_distance: 0.0
@@ -231,7 +231,7 @@ stage_config: {
   task_config: {
     task_type: ST_GRAPH_DECIDER
       st_graph_decider_config {
-      enabled: true
+      enabled: false
       boundary_buffer_l: 0.6
       max_centric_acceleration_limit: 1.5
       minimal_kappa: 0.00001
@@ -249,29 +249,29 @@ stage_config: {
   task_config: {
     task_type: SPEED_DECIDER
     speed_decider_config {
-      enabled: true
+      enabled: false
     }
   }
 
   task_config: {
     task_type: SPEED_OPTIMIZER
     speed_optimizer_config {
-      enabled: true
+      enabled: false
     }
   }
 
   task_config: {
     task_type: EUDM
     eudm_config {
-      enabled: false
+      enabled: true
     }
   }
   
   task_config: {
     task_type: MULTI_CANDI_TRAJ_OPTIMIZER
     multi_candi_traj_optimizer_config {
-      enabled: false
-      optimization_mode: TRACK_PATH_SPEED_POST_OPT
+      enabled: true
+      optimization_mode: EUDM_CANDIDATE_OPT
     }
   }
 

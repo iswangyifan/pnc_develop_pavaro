@@ -54,30 +54,42 @@ class ForwardSimulation {
   struct ObstacleInfo {
     std::string obst_id;
     SLBoundary sl_boundary;
+    SLBoundary init_sl_boundary;
     pnc::Box2d bounding_box;
     bool is_ego;
     bool is_lead_vehicle = false;
+    int sub_type = 0;
     double length;
     double width;
     double wheel_base;
     CandidateTrajectoryPoint pt;
     std::vector<CandidateTrajectoryPoint> prediction_traj;
+    // Pre-converted from prediction_traj at construction to avoid repeated
+    // reserve+push_back(path_point()) loops on every simulation step.
+    std::vector<pnc::PathPoint> cached_path;
     ObstacleInfo() = default;
     ObstacleInfo(const std::string& _obst_id, const SLBoundary& _sl_boundary,
                  pnc::Box2d& _bounding_box, bool _is_ego, double _length,
                  double _width, double _wheel_base, CandidateTrajectoryPoint _pt,
                  bool _is_lead_vehicle = false,
-                 const std::vector<CandidateTrajectoryPoint>& _prediction_traj = {})
+                 const std::vector<CandidateTrajectoryPoint>& _prediction_traj = {},
+                 int _sub_type = 0)
         : obst_id(_obst_id),
           sl_boundary(_sl_boundary),
           bounding_box(_bounding_box),
           is_ego(_is_ego),
           is_lead_vehicle(_is_lead_vehicle),
+          sub_type(_sub_type),
           length(_length),
           width(_width),
           wheel_base(_wheel_base),
           pt(_pt),
-          prediction_traj(_prediction_traj) {}
+          prediction_traj(_prediction_traj) {
+      cached_path.reserve(prediction_traj.size());
+      for (const auto& tp : prediction_traj) {
+        cached_path.push_back(tp.path_point());
+      }
+    }
   };
 
   ForwardSimulation(
@@ -141,11 +153,14 @@ class ForwardSimulation {
       Frame* const frame,
       IdmConfigs* local_idm_params,
       const std::vector<pnc::PathPoint>** path_ptr,
-      double* lat_track_offset = nullptr);
+      double* lat_track_offset = nullptr,
+      const std::pair<std::string, LonState>& ego_leading_vehicle
+          = std::pair<std::string, LonState>("", LonState(0, 0, 0)));
 
   bool PropagateOneAction(
       std::vector<double>& dt_steps, Frame* const frame, 
-      const DcpAction& action, EudmScenario* const scenario);
+      const DcpAction& action, EudmScenario* const scenario,
+      std::vector<std::string>* front_continue_skip_ids = nullptr);
 
   // EgoAgentForwardSimOneStep outputs the ego's current leading vehicle id
   // via ego_leading_id (may be empty when no leading vehicle is found).
@@ -177,7 +192,8 @@ class ForwardSimulation {
                         const std::string& leading_id = "",
                         double perception_acc = 0.0,
                         bool protection_collision = false,
-                        bool is_rear = false);
+                        bool is_rear = false,
+                        bool is_cacc_forward = false);
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,

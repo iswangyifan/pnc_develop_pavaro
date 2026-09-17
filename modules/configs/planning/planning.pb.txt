@@ -499,9 +499,9 @@ default_task_config: {
       vel: 1.0
       acc: 0.5
       steer: 500.0
-      x_terminal: 0.1
-      y_terminal: 0.1
-      theta_terminal: 0.0
+      x_terminal: 300
+      y_terminal: 300
+      theta_terminal: 1e4
       vel_terminal: 1.0
       delta_acc: 5.0
       delta_steer: 1500.0
