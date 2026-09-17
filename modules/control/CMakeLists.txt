@@ -11,11 +11,10 @@ if(NOT CMAKE_C_STANDARD)
   set(CMAKE_C_STANDARD 99)
 endif()
 
-if (NOT CMAKE_CXX_STANDARD)
-    set(CMAKE_CXX_STANDARD 14)
-    if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
-    add_compile_options(-std=c++14)
-    endif()
+set(CMAKE_CXX_STANDARD 17)  # pavaro 0.7.435 managed headers need string_view
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if (CMAKE_COMPILER_IS_GNUCXX OR MAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options(-std=c++17)
 endif()
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
