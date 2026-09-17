@@ -91,6 +91,71 @@ geom::Polygon2D BuildCircle(const geom::Point2D& center, double heading,
 }
 
 template <typename PointT>
+double PathSampleHeading(const std::vector<PointT>& points, std::size_t i) {
+  double heading = points[i].theta;
+  if (i + 1U < points.size()) {
+    geom::Point2D direction;
+    const geom::Point2D start{points[i].x, points[i].y};
+    const geom::Point2D end{points[i + 1U].x, points[i + 1U].y};
+    if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
+      heading = std::atan2(direction.y, direction.x);
+    }
+  } else if (i > 0U) {
+    geom::Point2D direction;
+    const geom::Point2D start{points[i - 1U].x, points[i - 1U].y};
+    const geom::Point2D end{points[i].x, points[i].y};
+    if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
+      heading = std::atan2(direction.y, direction.x);
+    }
+  }
+  return heading;
+}
+
+template <typename PointT>
+PointT InterpolatePathPointAtS(const PointT& a, const PointT& b, double s) {
+  PointT out = a;
+  const double ds = b.s - a.s;
+  const double t = std::fabs(ds) > kEpsilon ? (s - a.s) / ds : 0.0;
+  out.x = a.x + t * (b.x - a.x);
+  out.y = a.y + t * (b.y - a.y);
+  out.theta = a.theta + t * geom::NormalizeAngle(b.theta - a.theta);
+  out.s = s;
+  out.v = a.v + t * (b.v - a.v);
+  return out;
+}
+
+template <typename PointT>
+std::vector<PointT> SlicePathByS(const std::vector<PointT>& points, double min_s,
+                                 double max_s) {
+  std::vector<PointT> sliced;
+  if (points.size() < 2U || max_s <= min_s + kEpsilon) {
+    return sliced;
+  }
+
+  bool started = false;
+  for (std::size_t i = 0; i + 1U < points.size(); ++i) {
+    const PointT& a = points[i];
+    const PointT& b = points[i + 1U];
+    if (b.s < min_s - kEpsilon || a.s > max_s + kEpsilon) {
+      continue;
+    }
+    if (!started) {
+      sliced.push_back(a.s >= min_s - kEpsilon
+                           ? a
+                           : InterpolatePathPointAtS(a, b, min_s));
+      started = true;
+    }
+    if (b.s <= max_s + kEpsilon) {
+      sliced.push_back(b);
+      continue;
+    }
+    sliced.push_back(InterpolatePathPointAtS(a, b, max_s));
+    break;
+  }
+  return sliced;
+}
+
+template <typename PointT>
 geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
                                   double half_width_m, double max_s_m,
                                   double stop_speed_mps, bool stop_on_low_speed) {
@@ -125,24 +190,8 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
       }
     }
 
-    double heading = point.theta;
-    if (i + 1U < points.size()) {
-      geom::Point2D direction;
-      const geom::Point2D start{point.x, point.y};
-      const geom::Point2D end{points[i + 1U].x, points[i + 1U].y};
-      if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
-        heading = std::atan2(direction.y, direction.x);
-      }
-    } else if (i > 0U) {
-      geom::Point2D direction;
-      const geom::Point2D start{points[i - 1U].x, points[i - 1U].y};
-      const geom::Point2D end{point.x, point.y};
-      if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
-        heading = std::atan2(direction.y, direction.x);
-      }
-    }
-
     const geom::Point2D origin{point.x, point.y};
+    const double heading = PathSampleHeading(points, i);
     left.push_back(OffsetPoint(origin, heading, 0.0, half_width));
     right.push_back(OffsetPoint(origin, heading, 0.0, -half_width));
   }
@@ -155,6 +204,47 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
   polygon.reserve(left.size() + right.size());
   polygon.insert(polygon.end(), left.begin(), left.end());
   polygon.insert(polygon.end(), right.rbegin(), right.rend());
+  return polygon;
+}
+
+// Adjacent-lane band along the path, from inner_lateral to outer_lateral,
+// covering path-s in [min_s, max_s]. left_side uses +lateral (vehicle left).
+template <typename PointT>
+geom::Polygon2D BuildPathSideCorridor(const std::vector<PointT>& points,
+                                      double inner_lateral_m,
+                                      double outer_lateral_m, double min_s,
+                                      double max_s, bool left_side) {
+  const auto sliced = SlicePathByS(points, min_s, max_s);
+  if (sliced.size() < 2U) {
+    return {};
+  }
+  const double inner = std::max(0.0, inner_lateral_m);
+  const double outer = std::max(inner, outer_lateral_m);
+  const double sign = left_side ? 1.0 : -1.0;
+
+  std::vector<geom::Point2D> outer_edge;
+  std::vector<geom::Point2D> inner_edge;
+  outer_edge.reserve(sliced.size());
+  inner_edge.reserve(sliced.size());
+  for (std::size_t i = 0; i < sliced.size(); ++i) {
+    const auto& point = sliced[i];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+        !std::isfinite(point.theta)) {
+      continue;
+    }
+    const geom::Point2D origin{point.x, point.y};
+    const double heading = PathSampleHeading(sliced, i);
+    outer_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * outer));
+    inner_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * inner));
+  }
+  if (outer_edge.size() < 2U || inner_edge.size() < 2U) {
+    return {};
+  }
+
+  geom::Polygon2D polygon;
+  polygon.reserve(outer_edge.size() + inner_edge.size());
+  polygon.insert(polygon.end(), outer_edge.begin(), outer_edge.end());
+  polygon.insert(polygon.end(), inner_edge.rbegin(), inner_edge.rend());
   return polygon;
 }
 
@@ -549,9 +639,10 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       bumper, tractor.heading, crossing_length, crossing_base, crossing_far,
       false);
 
-  // 11/12) Cut-in: one adjacent lane, from bumper forward. When a lead is
-  // present, stop at the lead rear so vehicles already past the lead are
-  // outside this ROI.
+  // 11/12) Cut-in: one adjacent lane along the ego path, from bumper forward
+  // (same paving as front driving). When a lead is present, stop at the lead
+  // rear so vehicles already past the lead are outside this ROI. Straight
+  // bumper box is the fallback when no path geometry is available.
   double cut_in_length = std::min(
       config.cut_in_max_length_m,
       std::max(config.cut_in_min_length_m, ego_speed * config.cut_in_time_sec));
@@ -566,10 +657,28 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const double cut_in_outer =
       half_w + config.cut_in_adjacent_lane_count * lane_width;
-  regions->left_front_cut_in_area = BuildSideCutIn(
-      bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, true);
-  regions->right_front_cut_in_area = BuildSideCutIn(
-      bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, false);
+  const double cut_in_start_s = tractor.front_offset_m;
+  const double cut_in_end_s = tractor.front_offset_m + cut_in_length;
+
+  std::vector<WorldModelTrajectoryPoint> cut_in_path;
+  if (predicted_trajectory.HasPathGeometry()) {
+    cut_in_path = predicted_trajectory.PathPointsAsTrajectory();
+  } else if (predicted_trajectory.HasTimeTrajectory()) {
+    cut_in_path = predicted_trajectory.SamplesAsTrajectory();
+  }
+
+  regions->left_front_cut_in_area = BuildPathSideCorridor(
+      cut_in_path, half_w, cut_in_outer, cut_in_start_s, cut_in_end_s, true);
+  regions->right_front_cut_in_area = BuildPathSideCorridor(
+      cut_in_path, half_w, cut_in_outer, cut_in_start_s, cut_in_end_s, false);
+  if (regions->left_front_cut_in_area.size() < 4U) {
+    regions->left_front_cut_in_area = BuildSideCutIn(
+        bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, true);
+  }
+  if (regions->right_front_cut_in_area.size() < 4U) {
+    regions->right_front_cut_in_area = BuildSideCutIn(
+        bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, false);
+  }
 
   regions->valid = regions->HasBody();
   world_model->has_ego_region_map = regions->valid;

@@ -104,6 +104,54 @@ double PolygonMaxX(const geom::Polygon2D& polygon) {
   return max_x;
 }
 
+double PolygonMaxY(const geom::Polygon2D& polygon) {
+  double max_y = -1.0e9;
+  for (const auto& point : polygon) {
+    max_y = std::max(max_y, point.y);
+  }
+  return max_y;
+}
+
+double PolygonMinY(const geom::Polygon2D& polygon) {
+  double min_y = 1.0e9;
+  for (const auto& point : polygon) {
+    min_y = std::min(min_y, point.y);
+  }
+  return min_y;
+}
+
+void FillStraightPath(Frame* frame, double length_m, double step_m) {
+  auto* predicted = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  predicted->path_valid = true;
+  predicted->source = EgoPredictedTrajectorySource::PLANNING;
+  predicted->path_points.clear();
+  for (double s = 0.0; s <= length_m + 1.0e-6; s += step_m) {
+    EgoPredictedPathPoint point;
+    point.x = s;
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = s;
+    predicted->path_points.push_back(point);
+  }
+}
+
+void FillLeftCircularPath(Frame* frame, double radius_m, double length_m,
+                          double step_m) {
+  auto* predicted = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  predicted->path_valid = true;
+  predicted->source = EgoPredictedTrajectorySource::PLANNING;
+  predicted->path_points.clear();
+  for (double s = 0.0; s <= length_m + 1.0e-6; s += step_m) {
+    const double theta = s / radius_m;
+    EgoPredictedPathPoint point;
+    point.x = radius_m * std::sin(theta);
+    point.y = radius_m * (1.0 - std::cos(theta));
+    point.theta = theta;
+    point.s = s;
+    predicted->path_points.push_back(point);
+  }
+}
+
 void TestRearCorridorIsPavedInLocFrame() {
   EgoRegionMapTask task(MakeInjector());
   ExpectTrue(task.Init(), "region map init");
@@ -297,6 +345,59 @@ void TestCutInClampDisabledKeepsHorizon() {
              "disabling clamp restores the speed-horizon cut-in length");
 }
 
+void TestCutInAlongStraightPathMatchesBumperHorizon() {
+  EgoRegionMapTask task(MakeInjector(MakeCutInConfig(true)));
+  ExpectTrue(task.Init(), "cut-in straight-path init");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillEgo(&frame, 19.178602);
+  FillStraightPath(&frame, 80.0, 1.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "cut-in straight-path execute");
+
+  const auto& left =
+      frame.world_model().QueryEgoRegionMap().left_front_cut_in_area;
+  const double expected_far_x = 6.521 + 19.178602 * 2.5;
+  ExpectTrue(left.size() > 4U,
+             "path-following cut-in should have more than 4 vertices");
+  ExpectNear(PolygonMaxX(left), expected_far_x, 1.0e-3,
+             "straight path cut-in far edge follows bumper + speed * time");
+  ExpectNear(PolygonMinY(left), 1.275, 1.0e-3,
+             "straight path left cut-in inner edge stays at half width");
+  ExpectNear(PolygonMaxY(left), 1.275 + 3.75, 1.0e-3,
+             "straight path left cut-in outer edge stays at one lane");
+}
+
+void TestCutInFollowsCurvedPath() {
+  EgoRegionMapTask task(MakeInjector(MakeCutInConfig(true)));
+  ExpectTrue(task.Init(), "cut-in curved-path init");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillEgo(&frame, 19.178602);
+  FillLeftCircularPath(&frame, 80.0, 80.0, 1.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "cut-in curved-path execute");
+
+  const auto& left =
+      frame.world_model().QueryEgoRegionMap().left_front_cut_in_area;
+  const auto& right =
+      frame.world_model().QueryEgoRegionMap().right_front_cut_in_area;
+  ExpectTrue(left.size() > 4U, "left cut-in should pave along the path");
+  ExpectTrue(right.size() > 4U, "right cut-in should pave along the path");
+
+  const double heading_aligned_outer = 1.275 + 3.75;
+  ExpectTrue(PolygonMaxY(left) > heading_aligned_outer + 5.0,
+             "left cut-in must follow the left-curving path, not a heading box");
+  ExpectTrue(PolygonMaxY(right) > 5.0,
+             "right cut-in far edge should also shift left with the path");
+  ExpectTrue(PolygonMinY(right) < 0.0,
+             "right cut-in should still cover the right adjacent lane");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -308,6 +409,8 @@ int main() {
   deepway::safety_guardian::TestCutInMinLengthDoesNotExtendPastLead();
   deepway::safety_guardian::TestFrontBlindIsFullCircleAtBumper();
   deepway::safety_guardian::TestCutInClampDisabledKeepsHorizon();
+  deepway::safety_guardian::TestCutInAlongStraightPathMatchesBumperHorizon();
+  deepway::safety_guardian::TestCutInFollowsCurvedPath();
   if (deepway::safety_guardian::g_failures > 0) {
     std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"
               << std::endl;

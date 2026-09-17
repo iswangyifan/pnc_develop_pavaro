@@ -117,7 +117,7 @@ struct EgoRegionMapConfig {
   // When a valid lead is present, cap the cut-in corridor at the lead rear
   // (gap between ego bumper and lead). Objects already past the lead stay
   // outside left/right_front_cut_in_area. min_length is not re-applied after
-  // this clamp.
+  // this clamp. The corridor follows ego path geometry like front_driving_area.
   bool cut_in_clamp_to_lead = true;
   double cut_in_lead_bound_margin_m = 0.0;
 };
