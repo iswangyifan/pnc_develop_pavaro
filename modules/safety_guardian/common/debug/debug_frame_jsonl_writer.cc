@@ -1268,10 +1268,30 @@ void WriteTrajectoryTrackingControl(
           << control.target_point_index
           << ",\"lookahead_m\":";
   WriteNumber(control.lookahead_m, output);
+  *output << ",\"speed_mps\":";
+  WriteNumber(control.speed_mps, output);
+  *output << ",\"speed_kph\":";
+  WriteNumber(control.speed_kph, output);
+  *output << ",\"yaw_rate_radps\":";
+  WriteNumber(control.yaw_rate_radps, output);
+  *output << ",\"measured_steer_deg\":";
+  WriteNumber(control.measured_steer_deg, output);
+  *output << ",\"vehicle_mass_kg\":";
+  WriteNumber(control.vehicle_mass_kg, output);
   *output << ",\"cross_track_error_m\":";
   WriteNumber(control.cross_track_error_m, output);
-  *output << ",\"heading_error_rad\":";
-  WriteNumber(control.heading_error_rad, output);
+  *output << ",\"heading_error_deg\":";
+  WriteNumber(control.heading_error_deg, output);
+  *output << ",\"preview_heading_error_deg\":";
+  WriteNumber(control.preview_heading_error_deg, output);
+  *output << ",\"heading_error_combine_deg\":";
+  WriteNumber(control.heading_error_combine_deg, output);
+  *output << ",\"preview_time_sec\":";
+  WriteNumber(control.preview_time_sec, output);
+  *output << ",\"lat_err_k\":";
+  WriteNumber(control.lat_err_k, output);
+  *output << ",\"heading_err_gain\":";
+  WriteNumber(control.heading_err_gain, output);
   *output << ",\"target_x\":";
   WriteNumber(control.target_x, output);
   *output << ",\"target_y\":";
@@ -1280,12 +1300,48 @@ void WriteTrajectoryTrackingControl(
   WriteNumber(control.target_heading, output);
   *output << ",\"target_curvature\":";
   WriteNumber(control.target_curvature, output);
+  *output << ",\"curvature_feedforward_preview_time_sec\":";
+  WriteNumber(control.curvature_feedforward_preview_time_sec, output);
+  *output << ",\"curvature_feedforward_kappa\":";
+  WriteNumber(control.curvature_feedforward_kappa, output);
+  *output << ",\"curvature_feedforward_wheelbase_m\":";
+  WriteNumber(control.curvature_feedforward_wheelbase_m, output);
+  *output << ",\"lateral_integral_deg\":";
+  WriteNumber(control.lateral_integral_deg, output);
   *output << ",\"feedforward_steering_deg\":";
   WriteNumber(control.feedforward_steering_deg, output);
+  *output << ",\"curvature_feedforward_steering_deg\":";
+  WriteNumber(control.curvature_feedforward_steering_deg, output);
   *output << ",\"feedback_steering_deg\":";
   WriteNumber(control.feedback_steering_deg, output);
+  *output << ",\"stanley_steering_deg\":";
+  WriteNumber(control.stanley_steering_deg, output);
+  *output << ",\"yaw_rate_error\":";
+  WriteNumber(control.yaw_rate_error, output);
+  *output << ",\"yaw_rate_kp\":";
+  WriteNumber(control.yaw_rate_kp, output);
+  *output << ",\"yaw_rate_err_gain\":";
+  WriteNumber(control.yaw_rate_err_gain, output);
+  *output << ",\"yaw_rate_pid_output\":";
+  WriteNumber(control.yaw_rate_pid_output, output);
+  *output << ",\"yaw_rate_feedback_raw_deg\":";
+  WriteNumber(control.yaw_rate_feedback_raw_deg, output);
+  *output << ",\"yaw_rate_feedback_deg\":";
+  WriteNumber(control.yaw_rate_feedback_deg, output);
+  *output << ",\"yaw_rate_blend_weight\":";
+  WriteNumber(control.yaw_rate_blend_weight, output);
+  *output << ",\"steer_d_term_deg\":";
+  WriteNumber(control.steer_d_term_deg, output);
+  *output << ",\"steering_offset_deg\":";
+  WriteNumber(control.steering_offset_deg, output);
   *output << ",\"requested_steering_deg\":";
   WriteNumber(control.requested_steering_deg, output);
+  *output << ",\"max_abs_steer_deg\":";
+  WriteNumber(control.max_abs_steer_deg, output);
+  *output << ",\"max_steer_rate_degps\":";
+  WriteNumber(control.max_steer_rate_degps, output);
+  *output << ",\"rate_limit_origin_deg\":";
+  WriteNumber(control.rate_limit_origin_deg, output);
   *output << ",\"limited_steering_deg\":";
   WriteNumber(control.limited_steering_deg, output);
   *output << ",\"steering_rate_degps\":";
@@ -1294,6 +1350,10 @@ void WriteTrajectoryTrackingControl(
           << (control.steering_clamped ? "true" : "false")
           << ",\"steering_rate_clamped\":"
           << (control.steering_rate_clamped ? "true" : "false")
+          << ",\"stop_flg\":"
+          << (control.stop_flg ? "true" : "false")
+          << ",\"activation_seeded\":"
+          << (control.activation_seeded ? "true" : "false")
           << ",\"rejection_reason\":\""
           << JsonEscape(control.rejection_reason) << "\"}";
 }

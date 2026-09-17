@@ -2,6 +2,8 @@
 
 本文档记录可视化工具的硬性原则。实现与后续改动必须遵守。
 
+模块级原则见 `modules/safety_guardian/PRINCIPLES.md`。
+
 ## 1. OCC / Obstacle 信息必须展示原始值
 
 **原则**：可视化渲染（地图叠加、坐标变换、prediction step 几何外推等）可以为了显示方便做 world / ego 变换；但**所有面向用户展示的 OCC 与 prediction obstacle 数值信息**，必须来自 debug JSONL **原始帧**，不得使用 `adaptDisplayFrame()` 或其它 display adapter 变换后的值。
@@ -39,3 +41,15 @@
 
 - 在 tooltip 中展示 `adaptDisplayFrame` 变换后的 `vx` / `vy`，却让用户误以为是自车系速度。
 - 仅为了“与地图方向一致”而改写 OCC / obstacle 的标量字段。
+
+## 2. JSONL 只来自 x86 / 离线，车上不写 JSONL
+
+**原则**：Visualizer 优先读 x86 logsim / 离线 replay 的完整 debug_frame JSONL（控制中间量已在帧内，与其它数据对齐）。车上不能写 JSONL。ARM 与 x86 的 `AINFO SG_CONTROL` 内容相同，visualizer 可从 glog 抽取。
+
+### 实现要求
+
+- 不得假设车端 log 目录里会有 `*.jsonl`。
+- 有 `debug_frame` JSONL 时优先用它；否则从 `*safety_guardian*.log` 抽取 `SG_CONTROL` 键值行。
+- 禁止再引入单独的 control jsonl 文件。
+
+详见模块原则 `modules/safety_guardian/PRINCIPLES.md` §1。

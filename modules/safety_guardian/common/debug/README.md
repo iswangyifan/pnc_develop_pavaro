@@ -6,7 +6,7 @@ D 负责人区域：可视化、回放与场景闭环。
 
 - `debug_frame.h`：可视化和回放使用的 debug frame 契约。
 - `debug_frame_builder.h/.cc`：从 Frame 和 GuardianOutput 构建 debug frame。
-- `debug_frame_jsonl_writer.h/.cc`：将 debug frame 序列化为 JSONL。
+- `debug_frame_jsonl_writer.h/.cc`：将 debug frame 序列化为 JSONL。仅 x86 logsim / 离线 replay 写盘（完整 debug frame，含 `trajectory_tracking_control`）。控制中间量 ARM/x86 都用 `AINFO SG_CONTROL` 写相同内容；车上禁止写 JSONL，见 `PRINCIPLES.md`。
 - `*_debug.h`：各任务/模块的 debug 数据结构。
 
 ## 可以自由修改

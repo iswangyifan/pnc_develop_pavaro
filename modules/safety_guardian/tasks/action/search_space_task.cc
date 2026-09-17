@@ -483,12 +483,12 @@ bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
       frame->timestamp_sec() + search_space->horizon_sec;
 
   const auto& constraints = selection.constraints;
-  const auto released_level =
-      frame->safety_codriver_model().control_permission.released_level;
+  const auto configured_level =
+      frame->safety_codriver_model().control_permission.configured_level;
   const bool brake_permission_released =
-      AllowsLongitudinalBrake(released_level);
+      AllowsLongitudinalBrake(configured_level);
   const bool lateral_permission_released =
-      AllowsLateralControl(released_level);
+      AllowsLateralControl(configured_level);
   const double speed_mps = frame->ego_model().SpeedMpsOr(0.0);
   const double host_width_m =
       2.0 * PositiveOr(config.ego_region_map.ego_half_width_m, 1.3);

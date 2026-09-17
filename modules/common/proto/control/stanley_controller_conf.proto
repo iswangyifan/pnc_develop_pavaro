@@ -1,0 +1,97 @@
+syntax = "proto2";
+
+package deepway.control;
+
+import "gain_scheduler_config.proto";
+import "pid_conf.proto";
+
+message LatErrorKScheduler {
+  repeated LatErrorKInfo scheduler = 1;
+}
+
+message LatErrorKInfo {
+  optional double speed = 1;  // kph
+  optional double error = 2;  // m
+  optional double ratio = 3;
+}
+
+message KappaPreviewScheduler {
+  repeated KappaPreviewInfo scheduler = 1;
+}
+
+message KappaPreviewInfo {
+  optional double speed = 1;  // kph
+  optional double curve = 2;
+  optional double time = 3;
+}
+
+message CurrentHeadingErrorGainInfoScheduler {
+  repeated CurrentHeadingErrorGainInfo scheduler = 1;
+}
+
+message CurrentHeadingErrorGainInfo {
+  optional double speed = 1;  // kph
+  optional double error = 2;  // degree
+  optional double ratio = 3;
+}
+
+message KDeltaGainScheduler {
+  repeated KDeltaGainInfo scheduler = 1;
+}
+
+message KDeltaGainInfo {
+  optional double mass_kg = 1;
+  optional double ratio = 2;
+}
+
+// Stanley lateral controller (ported from Apollo L4 control-develop).
+message StanleyControllerConf {
+  optional double ts = 1;  // sample time (s)
+  optional int32 preview_window = 2;
+  optional LatErrorKScheduler lat_err_k_scheduler = 3;
+  optional int32 cutoff_freq = 4;
+  optional int32 mean_filter_window_size = 5;
+  optional double max_lateral_acceleration = 6;
+  optional GainScheduler roll_compensation_gain_scheduler = 7;
+  optional GainScheduler heading_err_gain_scheduler = 8;
+  optional GainScheduler zero_angle_add_scheduler = 9;
+  optional KappaPreviewScheduler preview_time_scheduler = 10;
+  optional CurrentHeadingErrorGainInfoScheduler heading_error_gain_scheduler =
+      11;
+  optional PidConf default_lateral_pid_conf = 12;
+  optional bool enable_self_learn = 13 [default = false];
+  // Denominator floor for atan2(k*e, v) in m/s. Original control_conf: 3.0.
+  optional double minimum_speed_protection = 14 [default = 3.0];
+  // Steering-wheel limits vs speed (kph). Copied from
+  // lane_follow_scenario_config STEER_ANGLE_OPTIMIZER:
+  // ratio is deg (steer_gain) or deg/s (steer_rate).
+  optional GainScheduler steer_gain_scheduler = 15;
+  optional GainScheduler steer_rate_gain_scheduler = 16;
+  // Yaw-rate feedback (lat_controller style). Off by default.
+  optional bool enable_yaw_rate_feedback = 17 [default = false];
+  optional GainScheduler yaw_rate_err_gain_scheduler = 18;
+  // speed = kph, ratio = steering-wheel deg. From LAT_CONTROLLER
+  // yaw_rate_steer_limit_scheduler.
+  optional GainScheduler yaw_rate_steer_limit_scheduler = 19;
+  // Same hardcoded PID as lat_controller (kp overwritten each frame by mass
+  // factor in [0.3, 1.0]).
+  optional PidConf yaw_rate_pid_conf = 20;
+  // Steer-angle derivative damping: kd_steer * (delta_meas[k-1] - delta_meas[k]).
+  // Counters EPS delay/overshoot. Default 0.2; set 0 to disable.
+  optional double kd_steer = 21 [default = 0.2];
+  // Hold steering when |v| is below this (m/s). From STEER_ANGLE_OPTIMIZER
+  // steer_angle_not_move_threshold. Set 0 to disable.
+  optional double steer_angle_not_move_threshold = 22 [default = 0.15];
+  // Bicycle-model curvature feedforward: atan(L * kappa) converted to
+  // steering-wheel percent. Off by default.
+  optional bool enable_curvature_feedforward = 23 [default = false];
+  // Sample kappa this many seconds ahead of the current reference point,
+  // along the path at the current ego speed. Default 0.5 s.
+  optional double curvature_feedforward_preview_time = 24 [default = 0.5];
+  // Equivalent-wheelbase gain vs mass, same as lat_controller
+  // k_delta_gain_scheduler. L = L0 * (1 + k_delta(mass) * clamp(v,1,20)^2).
+  optional KDeltaGainScheduler k_delta_gain_scheduler = 25;
+  // Geometric L0 (m) for curvature feedforward only. Independent of
+  // truck_config.wheel_base. If unset or <=0, fall back to tractor wheelbase.
+  optional double curvature_feedforward_wheel_base = 26 [default = 5.9];
+}

@@ -507,7 +507,7 @@ Prediction/OCC 碰撞、道路空间、轨迹动力学和挂车扫掠已由 `Tra
 
 任一执行条件不满足，立即撤销横向请求并退化为最大允许制动。当前轨迹每帧重新搜索并立即跟踪，因此不再设置跨帧轨迹新鲜度和过期时间门槛。
 
-#### 8.4.3 LateralEscapeTracker
+#### 8.4.3 LateralTracker
 
 横向跟踪使用速度相关的前视距离和 Pure Pursuit（纯追踪）几何控制。其核心思想是：在待跟踪轨迹上选取一个车辆前方的预瞄点，并假设车辆以当前姿态为切线，沿一段圆弧驶向该点。通过求解这段圆弧的曲率，可得到前轮转角和方向盘请求。
 
@@ -920,7 +920,9 @@ ARM 量产编译版本不生成 JSONL，因此量产在线诊断必须至少依�
 
 ### 13.2 Debug JSONL
 
-在线 logsim 和离线 replay 均可输出逐帧 JSONL，包含：
+**原则：车上不能写 JSONL。** `SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL` 仅在 x86_64 定义；ARM 量产编译不生成 JSONL 文件。控制中间量 ARM/x86 都用 `AINFO SG_CONTROL` 写相同内容；x86 额外写入完整 debug frame JSONL。量产在线诊断依赖 glog 与 `SafetyGuardian.debug` proto，不能把 JSONL 当车端落盘或跨模块接口。详见 `modules/safety_guardian/PRINCIPLES.md`。
+
+x86 在线 logsim 和离线 replay 可输出逐帧 JSONL，包含：
 
 - 输入健康和控制权限；
 - WorldModel、场景和自车模型摘要；

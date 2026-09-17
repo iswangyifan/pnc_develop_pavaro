@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readdirSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { NextHandleFunction } from "connect";
 import react from "@vitejs/plugin-react";
@@ -11,6 +11,21 @@ const logDir = resolve(
 
 const serveLogFile: NextHandleFunction = (request, response, next) => {
   const pathname = decodeURIComponent((request.url ?? "").split("?", 1)[0]);
+  if (pathname === "/log" || pathname === "/log/") {
+    try {
+      const files = readdirSync(logDir).filter((name) =>
+        name.endsWith(".jsonl") || name.endsWith(".log"),
+      );
+      response.statusCode = 200;
+      response.setHeader("Content-Type", "application/json; charset=utf-8");
+      response.setHeader("Cache-Control", "no-store");
+      response.end(JSON.stringify({ directory: logDir, files }));
+    } catch {
+      response.statusCode = 404;
+      response.end();
+    }
+    return;
+  }
   if (!pathname.startsWith("/log/")) {
     next();
     return;

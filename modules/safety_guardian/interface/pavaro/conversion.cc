@@ -306,11 +306,13 @@ bool SafetyGuardianConversion(
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   const auto& permission = frame.safety_codriver_model().control_permission;
-  const bool monitor_only =
-      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY ||
+  const bool suppress_control =
+      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY;
+  const bool suppress_alarms =
+      suppress_control ||
       permission.released_level == ControlPermissionLevel::MONITOR_ONLY ||
       !AllowsAlarmEmission(permission.released_level);
-  if (!monitor_only && selected.valid && !selected.points.empty()) {
+  if (!suppress_alarms && selected.valid && !selected.points.empty()) {
     auto* trajectory = msg->mutable_safety_trajectory();
     trajectory->set_name("safety_trajectory");
     for (const auto& point : selected.points) {
@@ -328,7 +330,7 @@ bool SafetyGuardianConversion(
   }
 
   auto* control = msg->mutable_control();
-  if (monitor_only) {
+  if (suppress_control) {
     control->set_emergency_brake_required(false);
     control->set_emergency_steering_required(false);
     control->set_decelerate(0.0);
@@ -350,8 +352,7 @@ bool SafetyGuardianConversion(
 
   const auto& alarms = frame.safety_codriver_model().alarms;
   auto* alarm_msg = msg->mutable_alarms();
-  const bool emit_alarms = !monitor_only && AllowsAlarmEmission(
-      permission.released_level);
+  const bool emit_alarms = !suppress_alarms;
   alarm_msg->set_front_veh_collision_warn(
       emit_alarms && alarms.front_veh_collision_warn.active);
   alarm_msg->set_front_vru_collision_warn(
