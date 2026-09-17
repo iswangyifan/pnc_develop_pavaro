@@ -58,7 +58,9 @@ class ConstraintProjection {
 
   // X 对按 X_ref 航向缓存的碰撞多边形的最大穿透（米），ADMM 迭代诊断用。剪枝
   // 按 X_ref 判、这里查的是 X_，够得着的步会补建多边形，免得闸门被剪枝漏掉。
-  double MaxPenetration(const std::vector<State>& X, bool geo = false);
+  // step_depth 非空时回传每步的最大穿透。
+  double MaxPenetration(const std::vector<State>& X, bool geo = false,
+                        std::vector<double>* const step_depth = nullptr);
 
   // 出口验收：按输出航向和速度重建自车轮廓后的穿透量。full 含安全余量，body
   // 只算物理车身；body 压过硬间距即 rejected。数据不合法时两者置 inf 并拒。
@@ -117,12 +119,11 @@ class ConstraintProjection {
     kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
   };
 
-  // 墙建在哪。谁在超谁，谁负责横向：从后面超过自车的车该它自己让，自车不让开，
-  // 但长时间并排还是要留出余量。
+  // 墙建在哪。自车在超的目标按完整余量让；从后面超上来或长时间并行的车只保
+  // 并排净距。
   enum class WallStyle {
     kPushOut,   // 推到碰撞多边形之外：自车主动接近或正在超的目标
-    kHoldLine,  // 墙贴在种子上，不推：从后面超过自车的车
-    kParallel,  // 按并排余量给：长时间并行的车
+    kParallel,  // 车身外留并排净距：从后面超上来或长时间并行的车
   };
 
   // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
