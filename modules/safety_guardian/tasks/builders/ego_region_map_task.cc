@@ -74,21 +74,15 @@ geom::Polygon2D MergeTwoPolygons(const geom::Polygon2D& lhs,
   return MergePolygons(std::move(points));
 }
 
-geom::Polygon2D BuildForwardSector(const geom::Point2D& center, double heading,
-                                   double radius_m, double half_angle_rad,
-                                   int arc_samples) {
-  const int samples = std::max(4, arc_samples);
+geom::Polygon2D BuildCircle(const geom::Point2D& center, double heading,
+                            double radius_m, int arc_samples) {
+  const int samples = std::max(8, arc_samples);
   const double radius = std::max(0.0, radius_m);
-  const double half_angle =
-      std::min(M_PI_2, std::max(kEpsilon, half_angle_rad));
   geom::Polygon2D polygon;
-  polygon.reserve(static_cast<std::size_t>(samples) + 2U);
-  // Apex at the bumper, then the forward arc from +half_angle to -half_angle.
-  polygon.push_back(center);
-  for (int i = 0; i <= samples; ++i) {
-    const double ratio =
-        static_cast<double>(i) / static_cast<double>(samples);
-    const double local_angle = half_angle - ratio * (2.0 * half_angle);
+  polygon.reserve(static_cast<std::size_t>(samples));
+  for (int i = 0; i < samples; ++i) {
+    const double local_angle =
+        2.0 * M_PI * static_cast<double>(i) / static_cast<double>(samples);
     const double lon = radius * std::cos(local_angle);
     const double lat = radius * std::sin(local_angle);
     polygon.push_back(OffsetPoint(center, heading, lon, lat));
@@ -465,12 +459,11 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       std::fabs(articulation_rad) * 180.0 / M_PI >=
           config.large_articulation_angle_deg;
 
-  // 2) Front blind sector at bumper.
-  const double front_blind_half_angle_rad =
-      config.front_blind_half_angle_deg * M_PI / 180.0;
-  regions->front_blind_area = BuildForwardSector(
+  // 2) Front blind circle at bumper. Overlap with tractor/trailer is not
+  // subtracted here; ClassifyRegions drops ego_body hits before tagging blind.
+  regions->front_blind_area = BuildCircle(
       bumper, tractor.heading, config.front_blind_radius_m,
-      front_blind_half_angle_rad, config.front_blind_arc_samples);
+      config.front_blind_arc_samples);
 
   // 3) Front driving along planning path (stop early if trajectory stops).
   const double driving_half_width =

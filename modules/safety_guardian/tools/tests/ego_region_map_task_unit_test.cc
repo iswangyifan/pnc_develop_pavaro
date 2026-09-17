@@ -227,6 +227,56 @@ void TestCutInMinLengthDoesNotExtendPastLead() {
              "close lead should beat the 20 m min_length");
 }
 
+void TestFrontBlindIsFullCircleAtBumper() {
+  SafetyGuardianConfig config;
+  config.ego_region_map.enabled = true;
+  config.ego_region_map.ego_front_offset_m = 6.521;
+  config.ego_region_map.ego_rear_offset_m = 1.454;
+  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_region_map.front_blind_radius_m = 3.5;
+  config.ego_region_map.front_blind_arc_samples = 20;
+  config.trailer_collision.enabled = false;
+
+  EgoRegionMapTask task(MakeInjector(config));
+  ExpectTrue(task.Init(), "front-blind circle init");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillEgo(&frame, 2.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "front-blind circle execute");
+
+  const auto& blind =
+      frame.world_model().QueryEgoRegionMap().front_blind_area;
+  ExpectTrue(blind.size() >= 8U, "blind circle should have arc samples");
+
+  const double bumper_x = 6.521;
+  const double radius = 3.5;
+  double min_x = 1.0e9;
+  double max_x = -1.0e9;
+  double min_y = 1.0e9;
+  double max_y = -1.0e9;
+  bool on_circle = !blind.empty();
+  for (const auto& point : blind) {
+    min_x = std::min(min_x, point.x);
+    max_x = std::max(max_x, point.x);
+    min_y = std::min(min_y, point.y);
+    max_y = std::max(max_y, point.y);
+    const double dist = std::hypot(point.x - bumper_x, point.y);
+    if (std::fabs(dist - radius) > 1.0e-6) {
+      on_circle = false;
+    }
+  }
+
+  ExpectTrue(on_circle, "blind vertices should lie on the bumper-centered circle");
+  ExpectTrue(min_x < bumper_x - 1.0,
+             "full circle must extend behind the bumper, not a forward sector");
+  ExpectNear(min_x, bumper_x - radius, 0.2, "circle rear reach");
+  ExpectNear(max_x, bumper_x + radius, 0.2, "circle forward reach");
+  ExpectTrue(min_y < -3.0 && max_y > 3.0, "circle should cover both sides");
+}
+
 void TestCutInClampDisabledKeepsHorizon() {
   EgoRegionMapTask task(MakeInjector(MakeCutInConfig(false)));
   ExpectTrue(task.Init(), "cut-in clamp-off init");
@@ -256,6 +306,7 @@ int main() {
   deepway::safety_guardian::TestCutInUsesSpeedHorizonWithoutLead();
   deepway::safety_guardian::TestCutInClampedToLeadRear();
   deepway::safety_guardian::TestCutInMinLengthDoesNotExtendPastLead();
+  deepway::safety_guardian::TestFrontBlindIsFullCircleAtBumper();
   deepway::safety_guardian::TestCutInClampDisabledKeepsHorizon();
   if (deepway::safety_guardian::g_failures > 0) {
     std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"

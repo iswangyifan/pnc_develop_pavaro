@@ -85,9 +85,9 @@ struct EgoRegionMapConfig {
   double trailer_freshness_sec = 1.0;
   double large_articulation_angle_deg = 15.0;
 
-  // Front blind sector at bumper.
-  double front_blind_radius_m = 2.5;
-  double front_blind_half_angle_deg = 90.0;
+  // Front blind circle centered at the bumper. Body overlap is excluded later
+  // by ClassifyRegions (ego_body_area is exclusive).
+  double front_blind_radius_m = 3.5;
   int front_blind_arc_samples = 20;
 
   // Front driving corridor along planning path.
@@ -335,6 +335,13 @@ struct SideSqueezeAlarmConfig {
   // 2 m high-risk side band (no longitudinal extend). Lateral TTC still uses
   // the wide side band so approaching traffic remains covered.
   bool occupancy_require_high_risk_area = true;
+  // Crossing / perpendicular traffic is not a squeeze partner. Skip when
+  // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
+  double crossing_heading_min_deg = 45.0;
+  double crossing_heading_max_deg = 135.0;
+  // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
+  // faster than this. Alongside overlap is never treated as departing.
+  double min_lon_departing_mps = 0.5;
 };
 
 struct SideMergingAlarmConfig {
