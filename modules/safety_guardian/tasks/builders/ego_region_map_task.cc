@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -72,26 +74,85 @@ geom::Polygon2D MergeTwoPolygons(const geom::Polygon2D& lhs,
   return MergePolygons(std::move(points));
 }
 
-geom::Polygon2D BuildForwardSector(const geom::Point2D& center, double heading,
-                                   double radius_m, double half_angle_rad,
-                                   int arc_samples) {
-  const int samples = std::max(4, arc_samples);
+geom::Polygon2D BuildCircle(const geom::Point2D& center, double heading,
+                            double radius_m, int arc_samples) {
+  const int samples = std::max(8, arc_samples);
   const double radius = std::max(0.0, radius_m);
-  const double half_angle =
-      std::min(M_PI_2, std::max(kEpsilon, half_angle_rad));
   geom::Polygon2D polygon;
-  polygon.reserve(static_cast<std::size_t>(samples) + 2U);
-  // Apex at the bumper, then the forward arc from +half_angle to -half_angle.
-  polygon.push_back(center);
-  for (int i = 0; i <= samples; ++i) {
-    const double ratio =
-        static_cast<double>(i) / static_cast<double>(samples);
-    const double local_angle = half_angle - ratio * (2.0 * half_angle);
+  polygon.reserve(static_cast<std::size_t>(samples));
+  for (int i = 0; i < samples; ++i) {
+    const double local_angle =
+        2.0 * M_PI * static_cast<double>(i) / static_cast<double>(samples);
     const double lon = radius * std::cos(local_angle);
     const double lat = radius * std::sin(local_angle);
     polygon.push_back(OffsetPoint(center, heading, lon, lat));
   }
   return polygon;
+}
+
+template <typename PointT>
+double PathSampleHeading(const std::vector<PointT>& points, std::size_t i) {
+  double heading = points[i].theta;
+  if (i + 1U < points.size()) {
+    geom::Point2D direction;
+    const geom::Point2D start{points[i].x, points[i].y};
+    const geom::Point2D end{points[i + 1U].x, points[i + 1U].y};
+    if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
+      heading = std::atan2(direction.y, direction.x);
+    }
+  } else if (i > 0U) {
+    geom::Point2D direction;
+    const geom::Point2D start{points[i - 1U].x, points[i - 1U].y};
+    const geom::Point2D end{points[i].x, points[i].y};
+    if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
+      heading = std::atan2(direction.y, direction.x);
+    }
+  }
+  return heading;
+}
+
+template <typename PointT>
+PointT InterpolatePathPointAtS(const PointT& a, const PointT& b, double s) {
+  PointT out = a;
+  const double ds = b.s - a.s;
+  const double t = std::fabs(ds) > kEpsilon ? (s - a.s) / ds : 0.0;
+  out.x = a.x + t * (b.x - a.x);
+  out.y = a.y + t * (b.y - a.y);
+  out.theta = a.theta + t * geom::NormalizeAngle(b.theta - a.theta);
+  out.s = s;
+  out.v = a.v + t * (b.v - a.v);
+  return out;
+}
+
+template <typename PointT>
+std::vector<PointT> SlicePathByS(const std::vector<PointT>& points, double min_s,
+                                 double max_s) {
+  std::vector<PointT> sliced;
+  if (points.size() < 2U || max_s <= min_s + kEpsilon) {
+    return sliced;
+  }
+
+  bool started = false;
+  for (std::size_t i = 0; i + 1U < points.size(); ++i) {
+    const PointT& a = points[i];
+    const PointT& b = points[i + 1U];
+    if (b.s < min_s - kEpsilon || a.s > max_s + kEpsilon) {
+      continue;
+    }
+    if (!started) {
+      sliced.push_back(a.s >= min_s - kEpsilon
+                           ? a
+                           : InterpolatePathPointAtS(a, b, min_s));
+      started = true;
+    }
+    if (b.s <= max_s + kEpsilon) {
+      sliced.push_back(b);
+      continue;
+    }
+    sliced.push_back(InterpolatePathPointAtS(a, b, max_s));
+    break;
+  }
+  return sliced;
 }
 
 template <typename PointT>
@@ -129,24 +190,8 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
       }
     }
 
-    double heading = point.theta;
-    if (i + 1U < points.size()) {
-      geom::Point2D direction;
-      const geom::Point2D start{point.x, point.y};
-      const geom::Point2D end{points[i + 1U].x, points[i + 1U].y};
-      if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
-        heading = std::atan2(direction.y, direction.x);
-      }
-    } else if (i > 0U) {
-      geom::Point2D direction;
-      const geom::Point2D start{points[i - 1U].x, points[i - 1U].y};
-      const geom::Point2D end{point.x, point.y};
-      if (geom::BuildDirectionBetweenPoints(start, end, &direction)) {
-        heading = std::atan2(direction.y, direction.x);
-      }
-    }
-
     const geom::Point2D origin{point.x, point.y};
+    const double heading = PathSampleHeading(points, i);
     left.push_back(OffsetPoint(origin, heading, 0.0, half_width));
     right.push_back(OffsetPoint(origin, heading, 0.0, -half_width));
   }
@@ -159,6 +204,47 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
   polygon.reserve(left.size() + right.size());
   polygon.insert(polygon.end(), left.begin(), left.end());
   polygon.insert(polygon.end(), right.rbegin(), right.rend());
+  return polygon;
+}
+
+// Adjacent-lane band along the path, from inner_lateral to outer_lateral,
+// covering path-s in [min_s, max_s]. left_side uses +lateral (vehicle left).
+template <typename PointT>
+geom::Polygon2D BuildPathSideCorridor(const std::vector<PointT>& points,
+                                      double inner_lateral_m,
+                                      double outer_lateral_m, double min_s,
+                                      double max_s, bool left_side) {
+  const auto sliced = SlicePathByS(points, min_s, max_s);
+  if (sliced.size() < 2U) {
+    return {};
+  }
+  const double inner = std::max(0.0, inner_lateral_m);
+  const double outer = std::max(inner, outer_lateral_m);
+  const double sign = left_side ? 1.0 : -1.0;
+
+  std::vector<geom::Point2D> outer_edge;
+  std::vector<geom::Point2D> inner_edge;
+  outer_edge.reserve(sliced.size());
+  inner_edge.reserve(sliced.size());
+  for (std::size_t i = 0; i < sliced.size(); ++i) {
+    const auto& point = sliced[i];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+        !std::isfinite(point.theta)) {
+      continue;
+    }
+    const geom::Point2D origin{point.x, point.y};
+    const double heading = PathSampleHeading(sliced, i);
+    outer_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * outer));
+    inner_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * inner));
+  }
+  if (outer_edge.size() < 2U || inner_edge.size() < 2U) {
+    return {};
+  }
+
+  geom::Polygon2D polygon;
+  polygon.reserve(outer_edge.size() + inner_edge.size());
+  polygon.insert(polygon.end(), outer_edge.begin(), outer_edge.end());
+  polygon.insert(polygon.end(), inner_edge.rbegin(), inner_edge.rend());
   return polygon;
 }
 
@@ -240,6 +326,114 @@ std::vector<WorldModelHistoryPoint> HistoryPointsToLocFrame(
     loc_points.push_back(loc_point);
   }
   return loc_points;
+}
+
+bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
+  if (id == nullptr || text.empty() || text == "-1") {
+    return false;
+  }
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || end == nullptr || *end != '\0') {
+    return false;
+  }
+  *id = static_cast<int32_t>(parsed);
+  return true;
+}
+
+double LongitudinalS(const geom::Point2D& point, const EgoState& ego) {
+  const double dx = point.x - ego.loc_x;
+  const double dy = point.y - ego.loc_y;
+  return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
+}
+
+const pnc::LeadVehicle* SelectLeadVehicleForCutIn(
+    const InputSnapshot& input) {
+  if (!input.lead_vehicles.received ||
+      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+    return nullptr;
+  }
+
+  const auto& lead_vehicles = input.lead_vehicles_snapshot.lead_vehicles();
+  const auto& planning = input.planning_snapshot;
+  if (!planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1") {
+    for (const auto& vehicle : lead_vehicles) {
+      if (std::to_string(vehicle.id()) == planning.follow_vehicle_id) {
+        return &vehicle;
+      }
+    }
+    int32_t follow_id = 0;
+    if (ParseFollowVehicleId(planning.follow_vehicle_id, &follow_id)) {
+      for (const auto& vehicle : lead_vehicles) {
+        if (vehicle.id() == follow_id) {
+          return &vehicle;
+        }
+      }
+    }
+  }
+
+  if (lead_vehicles.size() == 1) {
+    return &lead_vehicles.Get(0);
+  }
+
+  const pnc::LeadVehicle* best = nullptr;
+  double best_score = std::numeric_limits<double>::infinity();
+  for (const auto& vehicle : lead_vehicles) {
+    if (!vehicle.has_position() || !geom::IsFinite(vehicle.position().x()) ||
+        !geom::IsFinite(vehicle.position().y())) {
+      continue;
+    }
+    const double x = vehicle.position().x();
+    const double y = vehicle.position().y();
+    if (x <= 0.0) {
+      continue;
+    }
+    const double score = x * x + y * y;
+    if (score < best_score) {
+      best_score = score;
+      best = &vehicle;
+    }
+  }
+  return best;
+}
+
+// Distance from ego bumper to the rear-most point of the lead box along ego
+// heading. Lead pose is the loc-frame EM position used by debug overlay.
+bool LeadRearDistanceFromBumper(const InputSnapshot& input, const EgoState& ego,
+                                double ego_front_offset_m, double margin_m,
+                                double* distance_m) {
+  if (distance_m == nullptr) {
+    return false;
+  }
+  const pnc::LeadVehicle* lead = SelectLeadVehicleForCutIn(input);
+  if (lead == nullptr || !lead->has_position() ||
+      !geom::IsFinite(lead->position().x()) ||
+      !geom::IsFinite(lead->position().y())) {
+    return false;
+  }
+
+  const geom::Point2D center{lead->position().x(), lead->position().y()};
+  double min_s = LongitudinalS(center, ego);
+  const double heading =
+      lead->position().has_theta() && geom::IsFinite(lead->position().theta())
+          ? lead->position().theta()
+          : ego.loc_heading;
+  if (lead->has_length() && lead->length() > kEpsilon) {
+    const double half_length = 0.5 * lead->length();
+    const double half_width =
+        lead->has_width() && lead->width() > kEpsilon ? 0.5 * lead->width()
+                                                      : 0.0;
+    const auto box =
+        geom::BuildOrientedBox(center, heading, half_length, half_width);
+    for (const auto& point : box) {
+      min_s = std::min(min_s, LongitudinalS(point, ego));
+    }
+  }
+
+  *distance_m = min_s - std::max(0.0, ego_front_offset_m) -
+                std::max(0.0, margin_m);
+  return true;
 }
 
 bool ResolveTrailerBody(const Frame& frame, const EgoRegionMapConfig& config,
@@ -355,12 +549,11 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       std::fabs(articulation_rad) * 180.0 / M_PI >=
           config.large_articulation_angle_deg;
 
-  // 2) Front blind sector at bumper.
-  const double front_blind_half_angle_rad =
-      config.front_blind_half_angle_deg * M_PI / 180.0;
-  regions->front_blind_area = BuildForwardSector(
+  // 2) Front blind circle at bumper. Overlap with tractor/trailer is not
+  // subtracted here; ClassifyRegions drops ego_body hits before tagging blind.
+  regions->front_blind_area = BuildCircle(
       bumper, tractor.heading, config.front_blind_radius_m,
-      front_blind_half_angle_rad, config.front_blind_arc_samples);
+      config.front_blind_arc_samples);
 
   // 3) Front driving along planning path (stop early if trajectory stops).
   const double driving_half_width =
@@ -446,16 +639,46 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       bumper, tractor.heading, crossing_length, crossing_base, crossing_far,
       false);
 
-  // 11/12) Cut-in: one adjacent lane, from bumper forward.
-  const double cut_in_length = std::min(
+  // 11/12) Cut-in: one adjacent lane along the ego path, from bumper forward
+  // (same paving as front driving). When a lead is present, stop at the lead
+  // rear so vehicles already past the lead are outside this ROI. Straight
+  // bumper box is the fallback when no path geometry is available.
+  double cut_in_length = std::min(
       config.cut_in_max_length_m,
       std::max(config.cut_in_min_length_m, ego_speed * config.cut_in_time_sec));
+  if (config.cut_in_clamp_to_lead) {
+    double lead_bound_m = 0.0;
+    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
+                                   tractor.front_offset_m,
+                                   config.cut_in_lead_bound_margin_m,
+                                   &lead_bound_m)) {
+      cut_in_length = std::min(cut_in_length, std::max(0.0, lead_bound_m));
+    }
+  }
   const double cut_in_outer =
       half_w + config.cut_in_adjacent_lane_count * lane_width;
-  regions->left_front_cut_in_area = BuildSideCutIn(
-      bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, true);
-  regions->right_front_cut_in_area = BuildSideCutIn(
-      bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, false);
+  const double cut_in_start_s = tractor.front_offset_m;
+  const double cut_in_end_s = tractor.front_offset_m + cut_in_length;
+
+  std::vector<WorldModelTrajectoryPoint> cut_in_path;
+  if (predicted_trajectory.HasPathGeometry()) {
+    cut_in_path = predicted_trajectory.PathPointsAsTrajectory();
+  } else if (predicted_trajectory.HasTimeTrajectory()) {
+    cut_in_path = predicted_trajectory.SamplesAsTrajectory();
+  }
+
+  regions->left_front_cut_in_area = BuildPathSideCorridor(
+      cut_in_path, half_w, cut_in_outer, cut_in_start_s, cut_in_end_s, true);
+  regions->right_front_cut_in_area = BuildPathSideCorridor(
+      cut_in_path, half_w, cut_in_outer, cut_in_start_s, cut_in_end_s, false);
+  if (regions->left_front_cut_in_area.size() < 4U) {
+    regions->left_front_cut_in_area = BuildSideCutIn(
+        bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, true);
+  }
+  if (regions->right_front_cut_in_area.size() < 4U) {
+    regions->right_front_cut_in_area = BuildSideCutIn(
+        bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, false);
+  }
 
   regions->valid = regions->HasBody();
   world_model->has_ego_region_map = regions->valid;

@@ -102,7 +102,7 @@ frame->world_model().QueryProcessedPredictionObstacles()
 
 这些字段不是预警 Task 现场重建的，而是由 `PredictionObstacleProcessTask` 内的
 `prediction_obstacle_enrichment` 预先计算。进入 processed 之前还会丢掉长宽非法
-以及（默认）`fusion_state==2` 仅雷达目标；`is_debug_obstacle==2` 仍会进入 processed。前盲区读 processed 的 `region.front_blind_area`，再按 `is_debug` 分流（`==2` 三帧；`==1` 消失边沿）。
+以及（默认）`fusion_state==2`（仅雷达）或 `0`（未置位）且 `is_debug_obstacle!=1` 的目标；主功能目标（`is_debug==1`）即使仅雷达 / 未置位也保留。`is_debug_obstacle==2` 仍会进入 processed（除非被尺寸或仅雷达/未置位门挡掉）。前盲区读 processed 的 `region.front_blind_area`，再按 `is_debug` 分流（`==2` 三帧；`==1` 消失边沿）。
 
 ### 3.2 自车区域标记
 
@@ -113,9 +113,9 @@ frame->world_model().QueryProcessedPredictionObstacles()
 | 区域字段 | 主要用途 |
 |---|---|
 | `front_driving_area` | 前方规划行驶廊道 |
-| `front_blind_area` | 车头近距离盲区（保险杠朝前半圆，半径 2.5 m，半角 90°） |
-| `ego_left/right_area` | 左右侧广域观察带；**侧向汇入** ROI 之一 |
-| `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压 / 侧向 VRU** ROI |
+| `front_blind_area` | 车头近距离盲区（保险杠圆心整圆，半径 3.5 m；落在车身上的目标只标 `ego_body`） |
+| `ego_left/right_area` | 左右侧广域观察带；**侧向挤压**（软横向 TTC）/ **侧向汇入** ROI；VRU 异常 / 多 VRU 邻域；若干任务用它点左/右灯 |
+| `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压占用净空** / **侧向 VRU** ROI |
 | `ego_rear_area` | 自车后方区域 |
 | `left/right_crossing_area` | 车头左右横穿区，已在上游叠加横向运动门控 |
 | `left/right_front_cut_in_area` | 前方左右切入区，已在上游叠加向本车道收敛和前向运动门控 |
@@ -252,28 +252,28 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 | `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死） | **先同向** `<=60°`，再路径碰撞：`ego_predicted_trajectory` × lead 车身在 `warning_ttc_sec` 内重叠；无自车时域轨迹不报 | 同向门控覆盖 WARNING/IMM/CRIT；WARNING=路径命中；IMM/CRIT 与前车共用 `GradeTtcAndDecelProximity`；`require_follow_ipts_mode`；3 帧；OR HMI；`CLASSIFIED/FRONT_VEHICLE` |
 | `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；行驶区或横穿区 | **行驶区静止**：`0 < TTC < ttc_sec`，或同向急刹；**行驶区运动 / 横穿区**：碰 TTC，或 soft TTC + 横向到达 | 同向 `<=90°`，3 帧；`front_warn`；账本同上（近距 25 m，减速度 2/4） |
 | `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | processed；不看类型；`v_ego∈[0,15) km/h` | 直接用 `region.front_blind_area`：① `is_debug==2` 连续 3 帧；② 上一帧盲区内 `is_debug==1`，本帧 processed 找不到该 id 则边沿 1 帧。同 id 已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | `front_warn`；**不写 Ledger**；对外 2 s 靠帧末 hold |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 横穿 `45°<\|Δh\|<135°` 不报；车头/车尾间隙张开 `>0.5 m/s` 不报（前方 `vel_x_rel>+0.5`，后方 `vel_x_rel<-0.5`，并排重叠不跳过）。两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 车辆；切入区∪左右侧带 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s`；WARNING 仅横向 TTC；IMMINENT/CRITICAL **碰 TTC AND 横向 TTC** `1.5/0.8`；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；**高危侧区**（非广域带） | 类型 + 高危侧区 | 3 帧；左/右灯；禁侧；可刹 |
 | `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（`ego_rear_area` 或后碰）；**须变道中** | 后碰且碰 TTC `< ttc_sec`；**或** `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不再单靠相对速度 | 同向 `<=60°`，3 帧；`rear_warn` + 变道侧灯；禁刹 + **只禁变道侧**；永远 WARNING |
-| `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入） | 邻域 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一 |
-| `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上 VRU 邻域 | `abs(vel_y_rel)>=1.5`；或行驶区对向 `>=120°` | 3 帧；方向灯按区域三选一 |
-| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | 切入区∪前方行驶区车辆 | 与汇入同类运动学+分级（WARNING 仅横向 TTC；IMM/CRIT 碰 TTC AND 横向 TTC）；**汇入已报则仅抑制同侧** | 3 帧；**只点 `front_warn`** |
+| `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入）；非后碰也可顶邻域。`contact=REAR/RL/RR` 不进范围 | 范围内 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一 |
+| `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上范围 | `abs(vel_y_rel)>=1.5` 且横向朝自车收敛（往外离开中心线不报）；或行驶区对向 `>=120°` | 3 帧；方向灯按区域三选一 |
+| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | **仅**左右切入区车辆（不含前方行驶区） | 同向+横逼运动学；WARNING=横向 TTC **AND** 到达时刻纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC AND 横向 TTC；**汇入已报则仅抑制同侧** | 3 帧；**只点 `front_warn`** |
 | `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区车辆 | 速度 `>=1m/s` 且航向差 `>=150°`；另须碰 TTC 或 soft TTC + 横向到达（同横穿）。`is_static` 不跳过拦截 | 3 帧；HMI=拦截闩锁；账本与前车/编队共用 `GradeTtcAndDecelProximity` |
 
-侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 CRITICAL 再 IMM 再 WARN）。**汇入 / 切入的 IMMINENT、CRITICAL 必须碰 TTC 与横向 TTC 同时到档**；WARNING 仍只看横向 TTC。
+侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 CRITICAL 再 IMM 再 WARN）。**汇入 / 切入的 IMMINENT、CRITICAL 必须碰 TTC 与横向 TTC 同时到档**。汇入 WARNING 仍只看横向 TTC；切入 WARNING 还要过到达时刻纵向窗（滤掉远距超车）。
 
 | 档 | 碰撞 TTC（汇入 / 切入） | 横向 TTC（要 `v≥0.3`） | 关系（汇入 / 切入） | 已经贴着（仅挤压） |
 |---|---|---|---|---|
 | CRITICAL | `≤ 0.8 s` | `≤ 0.8 s` | **AND** | `gap ≤ 0.10` 且 `v≥0.2` |
 | IMMINENT | `≤ 1.5 s` | `≤ 1.5 s` | **AND** | `gap ≤ 0.30` 且 `v≥0.15` |
-| WARNING | — | `≤ 3 s` | 仅横向 TTC | `gap ≤ 0.70` 且横向远离 `≤ 1.0 m/s`（远离过快不报；静止/慢离仍报） |
+| WARNING | — | `≤ 3 s` | 汇入：仅横向 TTC；切入：横向 TTC **AND** `s_at_lat ≤ 车头 + v_ego·THW` | `gap ≤ 0.70` 且横向远离 `≤ 1.0 m/s`（远离过快不报；静止/慢离仍报） |
 
 | 任务 | 判断区域 | 方位 | 碰撞 TTC 接触 | 尺子 |
 |---|---|---|---|---|
-| 侧向挤压 | `ego_left_area` / `ego_right_area`（必须在侧带内） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | — | 横向 TTC + 间隙（WARNING 间隙遇远离过快不报；**不用碰 TTC**） |
+| 侧向挤压 | `ego_left_area` / `ego_right_area`（必须在侧带内） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | — | 横穿 / 间隙拉开不报；横向 TTC + 间隙（WARNING 间隙遇远离过快不报；**不用碰 TTC**） |
 | 侧向汇入 | `left/right_front_cut_in_area` ∪ `ego_left/right_area`；须 ramp APPROACH/ON | 同上左/右灯与禁侧；另需同向 `≥1 m/s`、横逼 `≥0.3`、航向差 `≤60°` | 左 `FL/F`；右 `FR/F` | WARNING 仅横向 TTC；IMM/CRIT 碰 TTC **AND** 横向 TTC（无间隙档） |
-| 潜在切入 | `left/right_front_cut_in_area` ∪ `front_driving_area` | **只点 `front_warn`**；账本仍可禁加塞侧；汇入已报则只抑制同侧 | 左 `FL/F`；右 `FR/F` | 同汇入 |
+| 潜在切入 | `left/right_front_cut_in_area` | **只点 `front_warn`**；账本仍可禁加塞侧；汇入已报则只抑制同侧 | 左 `FL/F`；右 `FR/F` | WARNING=横向 TTC **AND** 到达纵向窗；IMM/CRIT 碰 TTC **AND** 横向 TTC |
 
 账本约束汇总见 Risk §5.4 / §7。
 

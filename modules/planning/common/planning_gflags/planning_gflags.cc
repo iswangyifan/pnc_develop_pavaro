@@ -202,6 +202,7 @@ DEFINE_bool(enable_emergency_light_for_temparory_stop, false,
             "enable emergency light for temparory stop");
 
 // debug
+DEFINE_bool(enable_eudm_debug_print, false, "enable eudm debug print");
 DEFINE_uint64(max_em_lanes_frames, 5, "plot max em lanes frames.");
 
 // trailer

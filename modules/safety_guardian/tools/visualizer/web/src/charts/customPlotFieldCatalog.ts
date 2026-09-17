@@ -35,6 +35,7 @@ interface CommonFieldMetadata {
 export const COMMON_CUSTOM_PLOT_FIELDS: CommonFieldMetadata[] = [
   { path: "ego.speed_mps", label: "自车速度", unit: "m/s" },
   { path: "control_status.acceleration_cmd_mps2", label: "期望加速度", unit: "m/s²" },
+  { path: "control_status.decelerate_mps2", label: "减速度请求", unit: "m/s²" },
   { path: "control_status.acceleration_actual_mps2", label: "实际加速度", unit: "m/s²" },
   { path: "action.decelerate", label: "SG 减速度", unit: "m/s²" },
   { path: "control_status.steering_cmd_deg", label: "期望转角", unit: "deg" },

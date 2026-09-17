@@ -1,5 +1,5 @@
 {
-"version":"0.1.13",
+"version":"0.1.16",
   "project_type":"application",
   "app_name":"pnc",
   "default_feature":"acu-linux-x86_64",
@@ -16,7 +16,7 @@
           },
           {
             "base":"interface",
-            "version":"0.1.18.*",
+            "version":"0.1.21.*",
             "dest":"interface",
             "maturity":"{{artMat}}"
           },
@@ -64,7 +64,7 @@
           },
           {
             "base":"interface",
-            "version":"0.1.18.*",
+            "version":"0.1.21.*",
             "dest":"interface",
             "maturity":"{{artMat}}"
           },

@@ -16,6 +16,11 @@ bool LoadSafetyGuardianConfig(const std::string& file_path,
                               SafetyGuardianConfig* config,
                               std::string* error_message);
 
+// Overwrite tractor/trailer body sizes from TruckConfigProvider
+// (configs/common/truck_config.pb.txt). Conf values stay as fallback when the
+// truck file is missing or a field is unset.
+void ApplyTruckConfigGeometry(SafetyGuardianConfig* config);
+
 }  // namespace safety_guardian
 }  // namespace deepway
 

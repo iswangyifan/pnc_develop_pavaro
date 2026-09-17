@@ -1103,6 +1103,9 @@ void FillDebugStatus(const Frame& processing_frame,
       input.chassis.received
           ? chassis.vehicle_speed_info().acceleration()
           : Nan();
+  control_status->decelerate_isvalid = control.decelerate_isvalid;
+  control_status->decelerate_mps2 =
+      control.decelerate_isvalid ? control.decelerate : Nan();
   control_status->brake_cmd =
       control.decelerate_isvalid || control.parking_brake ||
       control.standstill_brake;
@@ -1532,9 +1535,22 @@ DebugObstacle BuildDebugPredictionObstacle(
     }
   } else {
     debug_obstacle.is_static = obstacle.is_static;
-    debug_obstacle.classification = "invalid_geometry";
-    debug_obstacle.classification_reason =
-        "filtered by PredictionObstacleProcessTask: invalid dimensions";
+    const bool valid_length =
+        std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
+    const bool valid_width =
+        std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
+    if (valid_length && valid_width &&
+        (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
+        obstacle.is_debug_obstacle != 1) {
+      debug_obstacle.classification = "filtered_radar_only";
+      debug_obstacle.classification_reason =
+          "filtered by PredictionObstacleProcessTask: radar-only or unset "
+          "fusion";
+    } else {
+      debug_obstacle.classification = "invalid_geometry";
+      debug_obstacle.classification_reason =
+          "filtered by PredictionObstacleProcessTask: invalid dimensions";
+    }
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(obstacle.collision_info);
     debug_obstacle.region = BuildDebugObstacleRegion(obstacle.region);

@@ -55,6 +55,11 @@ private:
     bool UpdateProjection(const std::vector<State>& X_hat,
                           const std::vector<Control>& U_hat);
 
+    // 前推时限幅第 k 步控制，U 是正在前推的控制序列（只读 U[k-1]），v 是这一步
+    // 起点车速。
+    Control ClampStep(int k, Control u, const std::vector<Control>& U,
+                      double v) const;
+
     void ScheduleWeights(
         double v, std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 

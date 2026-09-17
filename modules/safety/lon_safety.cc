@@ -648,7 +648,7 @@ bool LonSafety::Process(const LocalView& local_view,
     // Negative values represent braking. Keep the command within the
     // configured braking range and prevent a positive command.
     aeb_brake_decelerate_ = std::clamp(
-        aeb_brake_decelerate_, config_.imminent_brake_cmd(), -2.5) ;
+        aeb_brake_decelerate_, config_.imminent_brake_cmd(), -1.0) ;
     AINFO << "aeb_brake_decelerate_limit_:" << aeb_brake_decelerate_;
     
     if(aeb_current_distance > d_min + 2.0) {

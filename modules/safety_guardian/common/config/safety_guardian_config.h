@@ -78,15 +78,16 @@ using SafetyEnvelopeConfig = EgoCapabilityLimitsConfig;
 
 struct EgoRegionMapConfig {
   bool enabled = true;
+  // Fallback only. LoadSafetyGuardianConfig overwrites from TruckConfigProvider.
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
   double trailer_freshness_sec = 1.0;
   double large_articulation_angle_deg = 15.0;
 
-  // Front blind sector at bumper.
-  double front_blind_radius_m = 2.5;
-  double front_blind_half_angle_deg = 90.0;
+  // Front blind circle centered at the bumper. Body overlap is excluded later
+  // by ClassifyRegions (ego_body_area is exclusive).
+  double front_blind_radius_m = 3.5;
   int front_blind_arc_samples = 20;
 
   // Front driving corridor along planning path.
@@ -113,12 +114,20 @@ struct EgoRegionMapConfig {
   double cut_in_time_sec = 2.5;
   double cut_in_adjacent_lane_count = 1.0;
   double cut_in_max_length_m = 80.0;
+  // When a valid lead is present, cap the cut-in corridor at the lead rear
+  // (gap between ego bumper and lead). Objects already past the lead stay
+  // outside left/right_front_cut_in_area. min_length is not re-applied after
+  // this clamp. The corridor follows ego path geometry like front_driving_area.
+  bool cut_in_clamp_to_lead = true;
+  double cut_in_lead_bound_margin_m = 0.0;
 };
 
 struct PredictionObstacleProcessingConfig {
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
-  // Drop fusion_state==2 (radar-only). is_debug_obstacle==2 is kept.
+  // Drop fusion_state==2 (radar-only) or 0 (unset) when is_debug_obstacle!=1.
+  // Primary tracks (is_debug_obstacle==1) stay in processed even if radar-only
+  // or unset.
   bool drop_radar_only = true;
 };
 
@@ -138,8 +147,9 @@ struct FreeSpaceConfig {
 
 struct TrailerCollisionConfig {
   bool enabled = true;
+  // Fallback only. LoadSafetyGuardianConfig overwrites from TruckConfigProvider
+  // when truck_config.pb.txt is present (hitch, wheel_base, overhangs, width).
   double tractor_rear_axle_to_hitch_m = 0.3;
-  // Align Foxglove trailer: length=12.92, wheel_base=9.0, rear=3.07 → front=9.85.
   double hitch_to_trailer_axle_m = 9.0;
   double trailer_front_offset_m = 9.85;
   double trailer_rear_offset_m = 3.07;
@@ -245,6 +255,10 @@ struct PredictionObstacleCollisionConfig {
   double warning_ttc_sec = 3.0;
   double future_trajectory_horizon_sec = 5.0;
   double min_future_trajectory_probability = 0.05;
+  // Obstacle future motion for body-overlap:
+  // true  = constant-velocity from (vx, vy)
+  // false = prediction_trajectories, CV fallback if empty
+  bool use_constant_velocity_trajectory = true;
 };
 
 struct OccCollisionConfig {
@@ -314,6 +328,20 @@ struct SideSqueezeAlarmConfig {
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.30;
   double critical_gap_m = 0.10;
+  // Occupancy gap (stationary / slow) is "already hugging the body". The wide
+  // ego_left/right_area includes 2 adjacent lanes and 3 m past tractor+trailer,
+  // and at large articulation the convex hull of those strips can swallow
+  // parked cars behind the combination. Gap hits therefore also require the
+  // 2 m high-risk side band (no longitudinal extend). Lateral TTC still uses
+  // the wide side band so approaching traffic remains covered.
+  bool occupancy_require_high_risk_area = true;
+  // Crossing / perpendicular traffic is not a squeeze partner. Skip when
+  // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
+  double crossing_heading_min_deg = 45.0;
+  double crossing_heading_max_deg = 135.0;
+  // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
+  // faster than this. Alongside overlap is never treated as departing.
+  double min_lon_departing_mps = 0.5;
 };
 
 struct SideMergingAlarmConfig {
@@ -363,6 +391,8 @@ struct MultipleVruAlarmConfig {
 
 struct VruAbnormalBehaviorAlarmConfig {
   bool enabled = true;
+  // Lateral darting gate. Only closing-toward-ego counts; outward motion
+  // (leaving the ego centerline) is ignored even above this speed.
   double min_lat_speed_mps = 1.5;
   double opposite_heading_deg = 120.0;
   std::size_t consecutive_frames = 3;
@@ -370,6 +400,7 @@ struct VruAbnormalBehaviorAlarmConfig {
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
+  // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
   // When side_merging is active this frame, suppress cut-in on the same side
   // only (ledger SIDE_MERGING forbid_left / forbid_right).
@@ -377,9 +408,12 @@ struct PotentialCutInAlarmConfig {
   double min_lat_closing_mps = 0.3;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
-  // lateral TTC (no absolute gap bands).
+  // WARNING = lateral TTC AND longitudinal relevance at that arrival time.
+  // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
+  // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
+  // IMMINENT / CRITICAL = collision TTC AND lateral TTC (no absolute gap bands).
   double warning_ttc_lat_sec = 3.0;
+  double warning_arrival_thw_sec = 3.0;
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
   double imminent_ttc_coll_sec = 1.5;

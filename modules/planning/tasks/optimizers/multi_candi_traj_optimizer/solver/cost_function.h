@@ -37,6 +37,9 @@ class CostFunction {
                                   GradientX* const lx, HessianXX* const lxx);
 
  private:
+  // 航向差取最短弧：参考航向是归一化过的，前推出来的不是。
+  State TrackingError(const State& x, const State& x_ref) const;
+
   double ComputeStageCost(const State& x, const State& x_ref, const Control& u,
                           const Control& u_prev,
                           const StepAdmmData& step_admm_data);

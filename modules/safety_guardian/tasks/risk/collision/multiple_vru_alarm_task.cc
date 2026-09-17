@@ -132,7 +132,7 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     ++vru_n;
     const bool in_hood = classified_alarm::InVruNeighborhood(obstacle);
     const bool has_coll = obstacle.collision_info.has_collision;
-    const bool counted_this = in_hood || has_coll;
+    const bool counted_this = classified_alarm::InVruAlarmScope(obstacle);
     if (counted_this) {
       ++counted;
       const double s = std::isfinite(obstacle.sl_coordinate.SL_s)

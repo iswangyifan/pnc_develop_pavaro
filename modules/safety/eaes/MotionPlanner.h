@@ -44,6 +44,13 @@ class MotionPlanner {
       float host_width, const AES_ObjElement_T& target_info,
       bool Target_check, float safety_x, float safety_y);
 
+  // Ego-frame lateral clearance at the planned end offset. Independent of the
+  // time-series CheckCollision X-overlap, so kaes_pp_col_check_safety_dis_y
+  // still rejects a too-narrow dodge when the long-horizon sample misses Y.
+  bool HasEndStateLateralClearance(float end_lat_offset_ego, float host_width,
+                                   const AES_ObjElement_T& target_info,
+                                   float safety_y);
+
   void ThreatAssessment(AES_ObjElement_T& obj, float host_speed_mps,
       float host_length, float host_width,
       float lat_bias_dist, float lat_steer_time);

@@ -82,13 +82,29 @@ bool PassesCollisionTtc(const WorldModelObstacle& obstacle, double ttc_sec) {
   return collision.ttc_sec >= 0.0 && collision.ttc_sec < ttc_sec;
 }
 
+bool CurrentlyRearOrigin(const WorldModelObstacle& obstacle) {
+  if (obstacle.region.front_driving_area) {
+    return false;
+  }
+  return obstacle.region.ego_rear_area;
+}
+
+bool IsFrontContactRegion(CollisionContactRegion region) {
+  return region == CollisionContactRegion::FRONT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::FRONT_RIGHT;
+}
+
 bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
   if (obstacle.collision_info.has_collision) {
     const CollisionContactRegion region =
         obstacle.collision_info.contact_region;
-    if (region == CollisionContactRegion::FRONT ||
-        region == CollisionContactRegion::FRONT_LEFT ||
-        region == CollisionContactRegion::FRONT_RIGHT) {
+    if (IsFrontContactRegion(region)) {
+      // Future FRONT_* overlap is not enough: a rear overtake can still
+      // contact the tractor nose. FCW needs a currently-front origin.
+      if (CurrentlyRearOrigin(obstacle)) {
+        return false;
+      }
       return true;
     }
     if (region == CollisionContactRegion::REAR ||
@@ -230,6 +246,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   uint32_t hit_id = 0;
   std::size_t vehicle_n = 0;
   std::size_t region_n = 0;
+  std::size_t skipped_rear_n = 0;
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVehicle(obstacle)) {
       continue;
@@ -241,6 +258,16 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       ++region_n;
     }
     if (!in_corridor && !in_crossing) {
+      if (CurrentlyRearOrigin(obstacle) &&
+          obstacle.collision_info.has_collision &&
+          IsFrontContactRegion(obstacle.collision_info.contact_region)) {
+        ++skipped_rear_n;
+        ADEBUG << "front vehicle skip rear-origin FRONT contact id="
+               << obstacle.id << " contact="
+               << classified_alarm::ContactRegionName(
+                      obstacle.collision_info.contact_region)
+               << " ttc=" << obstacle.collision_info.ttc_sec;
+      }
       continue;
     }
 
@@ -367,8 +394,9 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     info << "front vehicle collision: active=" << Yn(alarm->active)
          << " raw_pred=" << raw_pred_n << " processed=" << processed_n
          << " vehicle=" << vehicle_n << " region=" << region_n
-         << " hit_id=" << hit_id << " consecutive=" << consecutive_hit_frames_
-         << "/" << required_frames << " raw_hit=" << Yn(raw_hit);
+         << " skip_rear=" << skipped_rear_n << " hit_id=" << hit_id
+         << " consecutive=" << consecutive_hit_frames_ << "/"
+         << required_frames << " raw_hit=" << Yn(raw_hit);
     if (!alarm->active) {
       info << " miss="
            << MissReason(true, processed_n, vehicle_n, region_n, raw_hit,

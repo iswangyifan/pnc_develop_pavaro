@@ -116,11 +116,8 @@ bool NearbySide(const WorldModelObstacle& obstacle) {
          s < kNearbySideSMaxM && std::fabs(l) < kNearbySideAbsLM;
 }
 
-// ROI: left/right cut-in corridor, or the front driving corridor.
+// ROI: only left/right_front_cut_in_area. front_driving_area is not a gate.
 bool InPotentialCutInRoi(const WorldModelObstacle& obstacle, bool left) {
-  if (obstacle.region.front_driving_area) {
-    return true;
-  }
   return classified_alarm::InCutInArea(obstacle, left);
 }
 
@@ -179,6 +176,42 @@ RiskSeverity GradeCutIn(const WorldModelObstacle& obstacle, bool left,
 
   return classified_alarm::GradeMergeCutInSeverity(side_coll, ttc_coll, v_close,
                                                    ttc_lat, config);
+}
+
+double CurrentPathS(const WorldModelObstacle& obstacle) {
+  if (std::isfinite(obstacle.sl_coordinate.SL_s)) {
+    return obstacle.sl_coordinate.SL_s;
+  }
+  if (std::isfinite(obstacle.x)) {
+    return obstacle.x;
+  }
+  return std::numeric_limits<double>::infinity();
+}
+
+// WARNING extra gate: when the side gap would close, the obstacle must still
+// sit in ego's near-front window. Far overtakes have huge vy (heading*speed)
+// so TTC_lat looks short while s_rel is already tens of meters and opening.
+bool PassesArrivalLongitudinal(const WorldModelObstacle& obstacle,
+                               double ttc_lat, double ego_speed_mps,
+                               double ego_front_offset_m, double thw_sec,
+                               double* s_at_lat_out, double* s_limit_out) {
+  const double s_now = CurrentPathS(obstacle);
+  const double vx_rel =
+      std::isfinite(obstacle.vel_x_rel) ? obstacle.vel_x_rel : 0.0;
+  const double t =
+      (std::isfinite(ttc_lat) && ttc_lat > 0.0) ? ttc_lat : 0.0;
+  const double s_at_lat =
+      std::isfinite(s_now) ? s_now + vx_rel * t
+                           : std::numeric_limits<double>::infinity();
+  const double s_limit = std::max(0.0, ego_front_offset_m) +
+                         std::max(0.0, ego_speed_mps) * std::max(0.0, thw_sec);
+  if (s_at_lat_out != nullptr) {
+    *s_at_lat_out = s_at_lat;
+  }
+  if (s_limit_out != nullptr) {
+    *s_limit_out = s_limit;
+  }
+  return std::isfinite(s_at_lat) && s_at_lat <= s_limit;
 }
 
 bool BetterCandidate(RiskSeverity severity, double gap_m, double ttc_lat,
@@ -268,10 +301,12 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   PotentialCutInAlarmConfig config;
   double ego_half_width_m = 1.3;
+  double ego_front_offset_m = 6.521;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.potential_cut_in;
     ego_half_width_m = root.ego_region_map.ego_half_width_m;
+    ego_front_offset_m = root.ego_region_map.ego_front_offset_m;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -366,8 +401,14 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         obstacle, probe_left, probe_right, config, ego_half_width_m, &gap_m,
         &v_close, &ttc_lat, &ttc_coll);
 
-    const bool soft_ttc = classified_alarm::PassesLatTtc(
+    double s_at_lat = 0.0;
+    double s_limit = 0.0;
+    const bool lon_ok = PassesArrivalLongitudinal(
+        obstacle, ttc_lat, ego.speed_mps, ego_front_offset_m,
+        config.warning_arrival_thw_sec, &s_at_lat, &s_limit);
+    const bool lat_ok = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
+    const bool soft_ttc = lat_ok && lon_ok;
     const bool left_soft =
         soft_ttc && left_roi && kin_L &&
         LateralClosingTowardEgo(true, obstacle.vel_y_rel) >=
@@ -391,6 +432,12 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         ADEBUG << "cut-in cand id=" << obstacle.id
                << " miss=suppressed_side_merging"
                << " suppress=" << SideLabel(suppress_left, suppress_right);
+      } else if (lat_ok && !lon_ok) {
+        ADEBUG << "cut-in cand id=" << obstacle.id
+               << " miss=lon_window"
+               << " s_at=" << MetricStr(s_at_lat)
+               << " s_lim=" << MetricStr(s_limit)
+               << " ttc_lat=" << MetricStr(ttc_lat);
       }
       ADEBUG << "cut-in cand id=" << obstacle.id
              << " cut_in=" << SideLabel(left_cut_in, right_cut_in)
@@ -407,7 +454,7 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     } else if (severity == RiskSeverity::IMMINENT) {
       gate = "coll_and_ttc_lat_imm";
     } else if (soft_ttc) {
-      gate = "ttc_lat";
+      gate = "ttc_lat_and_s";
     }
 
     const char* contact = classified_alarm::ContactRegionName(
@@ -425,6 +472,8 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " v_close=" << MetricStr(v_close)
            << " ttc_lat=" << MetricStr(ttc_lat)
            << " ttc_coll=" << MetricStr(ttc_coll)
+           << " s_at=" << MetricStr(s_at_lat)
+           << " s_lim=" << MetricStr(s_limit)
            << " contact=" << contact;
 
     raw_hit = true;

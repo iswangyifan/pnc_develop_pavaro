@@ -198,9 +198,40 @@ export function occPolygonInfoFields(
   ];
 }
 
+function obstacleTrajectorySourceLabel(
+  obstacle: ObstacleDebug,
+  useConstantVelocityTrajectory?: boolean | null,
+): string {
+  if (useConstantVelocityTrajectory === true) {
+    return "cv(vx,vy)";
+  }
+  const trajs = obstacle.prediction_trajectories ?? [];
+  if (trajs.length === 0) {
+    return useConstantVelocityTrajectory === false
+      ? "cv(vx,vy) fallback"
+      : "-";
+  }
+  const usesPrediction = trajs.some((trajectory) => {
+    const man = Number(trajectory.maneuver_type ?? 0);
+    return man !== 0 && man !== 1;
+  });
+  const usesCv = trajs.some((trajectory) => {
+    const man = Number(trajectory.maneuver_type ?? 0);
+    return man === 0 || man === 1;
+  });
+  if (usesPrediction && usesCv) {
+    return "pred+cv";
+  }
+  if (usesCv) {
+    return "cv(vx,vy)";
+  }
+  return "prediction";
+}
+
 export function obstacleInfoFields(
   obstacle: ObstacleDebug,
   extras: InspectionField[] = [],
+  options: { useConstantVelocityTrajectory?: boolean | null } = {},
 ): InspectionField[] {
   return [
     ...extras,
@@ -238,27 +269,10 @@ export function obstacleInfoFields(
     },
     {
       label: "traj_src",
-      value: (() => {
-        const trajs = obstacle.prediction_trajectories ?? [];
-        if (trajs.length === 0) {
-          return "-";
-        }
-        const usesPrediction = trajs.some((trajectory) => {
-          const man = Number(trajectory.maneuver_type ?? 0);
-          return man !== 0 && man !== 1;
-        });
-        const usesCv = trajs.some((trajectory) => {
-          const man = Number(trajectory.maneuver_type ?? 0);
-          return man === 0 || man === 1;
-        });
-        if (usesPrediction && usesCv) {
-          return "pred+cv";
-        }
-        if (usesCv) {
-          return "cv(vx,vy)";
-        }
-        return "prediction";
-      })(),
+      value: obstacleTrajectorySourceLabel(
+        obstacle,
+        options.useConstantVelocityTrajectory,
+      ),
     },
     {
       label: "tracking",

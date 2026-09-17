@@ -197,6 +197,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
 void SafetyGuardianNode::LoadConfig() {
   std::string config_base = _node->config();
   config_file_path_ = config_base + "safety_guardian/safety_guardian.conf";
+  FLAGS_truck_config_file = config_base + "common/truck_config.pb.txt";
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
   const char* pavaro_home = std::getenv("PAVARO_HOME_DIR");
   if (pavaro_home != nullptr && pavaro_home[0] != '\0') {

@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -162,6 +163,7 @@ void TestWarningGapRequiresSideArea() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   // gap ≈ 2.8-1.3-1.0 = 0.5 ≤ warning_gap(0.70), > imminent(0.3).
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.8;
@@ -183,6 +185,7 @@ void TestWarningGapSlowDepartingStillLatches() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.8;
   obstacle.vel_y_rel = 0.5;  // departing, below 1.0 m/s
@@ -222,6 +225,7 @@ void TestImminentGapRaisesImminent() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.5;
   obstacle.vel_y_rel = -0.2;
@@ -242,6 +246,7 @@ void TestCriticalGapRaisesCritical() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.35;
   obstacle.vel_y_rel = -0.3;
@@ -437,6 +442,30 @@ void TestRearLeftCollisionIsNotSqueeze() {
              "REAR_LEFT is not a side-squeeze CollisionInfo contact");
 }
 
+void TestWarningGapWithoutHighRiskDoesNotLatch() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 2492;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 1.785205;
+  obstacle.x = -17.912001;
+  obstacle.y = -2.519078;
+  obstacle.region.ego_right_area = true;
+  // Wide side band can cover parked cars behind a jackknifed trailer; the
+  // 2 m high-risk hug band does not. Occupancy must not fire on Frenet l
+  // alone (clamped path projection yields |l|≈2.16, fake gap≈0).
+  obstacle.sl_coordinate.SL_s = 0.0;
+  obstacle.sl_coordinate.SL_l = -2.15518;
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear parked occupancy execute");
+  ExpectTrue(!AlarmActive(frame),
+             "stationary car in wide right band but not high-risk must not "
+             "occupancy-squeeze");
+}
+
 void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -446,6 +475,7 @@ void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
   obstacle.width = 1.69;
   obstacle.y = 2.46;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = -13.0;
   obstacle.sl_coordinate.SL_l = 2.45;
   obstacle.vel_y_rel = 0.5;
@@ -457,6 +487,148 @@ void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
              "left obstacle should raise left_warn");
   ExpectTrue(!frame.safety_codriver_model().alarms.right_warn.active,
              "left obstacle must not raise right_warn");
+}
+
+void SeedEgo(Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.loc_heading = 0.0;
+}
+
+WorldModelObstacle MakeSoftRightCloser(uint32_t id) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 1.825;
+  obstacle.x = -6.53;
+  obstacle.y = -6.32;
+  obstacle.region.ego_right_area = true;
+  obstacle.sl_coordinate.SL_s = 0.0;
+  obstacle.sl_coordinate.SL_l = -6.13;
+  obstacle.vel_y_rel = 1.90;
+  return obstacle;
+}
+
+WorldModelObstacle MakeSoftLeftCloser(uint32_t id, double x, double vel_x_rel,
+                                      double heading) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.length = 4.0;
+  obstacle.x = x;
+  obstacle.y = 3.5;
+  obstacle.heading = heading;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_x_rel = vel_x_rel;
+  obstacle.vel_y_rel = -0.5;
+  return obstacle;
+}
+
+void TestCrossingHeadingDoesNotSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  auto obstacle = MakeSoftRightCloser(15873);
+  obstacle.heading = 0.5 * std::acos(-1.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing-heading squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing-heading vehicle must not side-squeeze");
+}
+
+void TestOncomingOverlapStillSqueezes() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  AddProcessed(&frame, MakeSoftLeftCloser(15880, 2.0, -1.0, std::acos(-1.0)));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming overlap squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "oncoming alongside vehicle should still squeeze");
+}
+
+void TestLongitudinalDepartingDoesNotSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  auto obstacle = MakeSoftRightCloser(15874);
+  obstacle.heading = 0.0;
+  obstacle.vel_x_rel = -2.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "lon-depart squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "rear receding vehicle must not side-squeeze");
+}
+
+void TestAheadApproachingStillSqueezes() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  AddProcessed(&frame, MakeSoftLeftCloser(15881, 12.0, -2.0, 0.0));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ahead approaching squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "slower/static vehicle ahead should still squeeze");
+}
+
+void TestAheadDepartingDoesNotSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  AddProcessed(&frame, MakeSoftLeftCloser(15882, 12.0, 0.8, 0.0));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ahead departing squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "vehicle pulling away ahead must not side-squeeze");
+}
+
+void TestBehindApproachingStillSqueezes() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  AddProcessed(&frame, MakeSoftLeftCloser(15883, -8.0, 0.8, 0.0));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "behind approaching squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "vehicle catching up from behind should still squeeze");
+}
+
+void TestOverlapNegativeVelXStillSqueezes() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  AddProcessed(&frame, MakeSoftLeftCloser(15884, 2.0, -2.0, 0.0));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "overlap negative vx squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "alongside slower vehicle must not be treated as departing");
+}
+
+void TestSameDirClosingStillSqueezesWithEgo() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SeedEgo(&frame);
+  WorldModelObstacle obstacle;
+  obstacle.id = 51;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.heading = 0.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_x_rel = 0.0;
+  obstacle.vel_y_rel = -0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "same-dir closing squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "same-direction laterally closing vehicle should still squeeze");
 }
 
 }  // namespace
@@ -483,8 +655,17 @@ int main() {
   deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
   deepway::safety_guardian::TestFrontLeftCollisionDoesNotSqueeze();
   deepway::safety_guardian::TestRearLeftCollisionIsNotSqueeze();
+  deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
   deepway::safety_guardian::
       TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
+  deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
+  deepway::safety_guardian::TestOncomingOverlapStillSqueezes();
+  deepway::safety_guardian::TestLongitudinalDepartingDoesNotSqueeze();
+  deepway::safety_guardian::TestAheadApproachingStillSqueezes();
+  deepway::safety_guardian::TestAheadDepartingDoesNotSqueeze();
+  deepway::safety_guardian::TestBehindApproachingStillSqueezes();
+  deepway::safety_guardian::TestOverlapNegativeVelXStillSqueezes();
+  deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

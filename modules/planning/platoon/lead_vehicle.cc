@@ -29,7 +29,7 @@ namespace planning {
 namespace {
   constexpr double kRetainLength = 50.0;
   constexpr double kReferenceLineMaxLength = 200.0;
-  constexpr double kLeaderNearStationarySpeed = 0.1;
+  constexpr double kLeaderNearStationarySpeed = 10.0/3.6;
   constexpr double kMinFoldBackSegmentLength = 0.1;
   constexpr double kFoldBackCosThreshold = -0.3;
   // V2V 灯态会闪断，不超过该时长的灭灯不算变道结束。
@@ -39,8 +39,44 @@ namespace {
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
+  constexpr bool kEnableLowSpeedFitParamsPostProcess = true;
+  constexpr double kFitParamsTransitionStartSpeedKph = 15.0;
+  constexpr double kFitParamsTransitionEndSpeedKph = 20.0;
+  constexpr double kFitParamsTransitionExponent = 1.5;
+  constexpr double kLowSpeedFitWeight = 0.15;
+  constexpr double kNormalFitWeight = 0.01;
+  constexpr double kLowSpeedFitSegmentLength = 3.5;
+  constexpr double kNormalFitSegmentLength = 5.0;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
+
+  void ApplyLowSpeedFitParamsPostProcess(
+      const double ego_speed, double* const weight,
+      double* const segment_length) {
+    if (!kEnableLowSpeedFitParamsPostProcess || weight == nullptr ||
+        segment_length == nullptr || !std::isfinite(ego_speed)) {
+      return;
+    }
+
+    const double speed_kph = ego_speed * 3.6;
+    if (speed_kph >= kFitParamsTransitionEndSpeedKph) {
+      return;
+    }
+
+    const double speed_ratio = std::clamp(
+        (speed_kph - kFitParamsTransitionStartSpeedKph) /
+            (kFitParamsTransitionEndSpeedKph -
+             kFitParamsTransitionStartSpeedKph),
+        0.0, 1.0);
+    const double transition_ratio =
+        1.0 - std::pow(1.0 - speed_ratio, kFitParamsTransitionExponent);
+    *weight = kLowSpeedFitWeight +
+              transition_ratio * (kNormalFitWeight - kLowSpeedFitWeight);
+    *segment_length =
+        kLowSpeedFitSegmentLength +
+        transition_ratio *
+            (kNormalFitSegmentLength - kLowSpeedFitSegmentLength);
+  }
 }
 
 LeadVehicle::LeadReferenceFitStateMachine::Result
@@ -1734,6 +1770,13 @@ void LeadVehicle::ChangeFitParams(
   if (state_result.active) {
     *weight = state_result.weight;
     *seg_length = state_result.segment_length;
+  } else {
+    ApplyLowSpeedFitParamsPostProcess(v, weight, seg_length);
+  }
+  if (internal_ != nullptr) {
+    auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+    (*name_value1)["lv.fit.weight"] = *weight;
+    (*name_value1)["lv.fit.seg_m"] = *seg_length;
   }
 }
 
@@ -1942,6 +1985,10 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << "total_length: " << total_length;
 
   const double spline_length = std::fmin(total_length / kSplineOrder, seg_length);
+  if (internal_ != nullptr) {
+    auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+    (*name_value1)["lv.fit.sample_m"] = spline_length;
+  }
   const double history_sample_interval =
       std::min(spline_length, kMaxHistorySampleIntervalM);
 

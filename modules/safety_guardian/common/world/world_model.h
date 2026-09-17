@@ -235,11 +235,12 @@ struct WorldModelObstacle {
   double tracking_time = 0.0;
   // EmObstacle / PerceptionObstacle fusion_state bitmask (sensor association):
   // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
-  // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) from
-  // processed when drop_radar_only is on. Raw prediction_obstacles keep them.
+  // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) or 0
+  // (unset) from processed when drop_radar_only is on, unless
+  // is_debug_obstacle==1. Raw prediction_obstacles keep them.
   int32_t fusion_state = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
-  // Safety does not drop ==2; those tracks still enter processed.
+  // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
   uint32_t is_debug_obstacle = 0;
 
   // Predicted trajectories.

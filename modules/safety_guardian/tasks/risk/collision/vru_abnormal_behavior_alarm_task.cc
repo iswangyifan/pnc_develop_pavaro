@@ -52,6 +52,37 @@ const char* MissReason(bool enabled, std::size_t processed_n, std::size_t vru_n,
   return "ok";
 }
 
+// Same-sign lateral position and vel_y_rel means the VRU is leaving the ego
+// centerline. Side regions use DirectionFromRegion; otherwise SL_l / y.
+bool IsLaterallyOutward(const WorldModelObstacle& obstacle) {
+  if (!std::isfinite(obstacle.vel_y_rel)) {
+    return false;
+  }
+  const RiskDirection dir = classified_alarm::DirectionFromRegion(obstacle);
+  if (dir == RiskDirection::LEFT) {
+    return classified_alarm::LateralClosingTowardEgo(true, obstacle.vel_y_rel) <
+           0.0;
+  }
+  if (dir == RiskDirection::RIGHT) {
+    return classified_alarm::LateralClosingTowardEgo(false,
+                                                     obstacle.vel_y_rel) < 0.0;
+  }
+  const double lat = std::isfinite(obstacle.sl_coordinate.SL_l)
+                         ? obstacle.sl_coordinate.SL_l
+                         : obstacle.y;
+  if (!std::isfinite(lat) || lat == 0.0) {
+    return false;
+  }
+  return lat * obstacle.vel_y_rel > 0.0;
+}
+
+bool IsDarting(const WorldModelObstacle& obstacle,
+               const VruAbnormalBehaviorAlarmConfig& config) {
+  return std::isfinite(obstacle.vel_y_rel) &&
+         std::fabs(obstacle.vel_y_rel) >= config.min_lat_speed_mps &&
+         !IsLaterallyOutward(obstacle);
+}
+
 void SetOneDirectionFromRegion(AlarmOutput* alarms,
                               const WorldModelObstacle& obstacle) {
   if (alarms == nullptr) {
@@ -99,12 +130,10 @@ bool VruAbnormalBehaviorAlarmTask::EvaluateAbnormal(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const VruAbnormalBehaviorAlarmConfig& config) const {
   if (!classified_alarm::IsVru(obstacle) ||
-      !(classified_alarm::InVruNeighborhood(obstacle) ||
-        obstacle.collision_info.has_collision)) {
+      !classified_alarm::InVruAlarmScope(obstacle)) {
     return false;
   }
-  const bool darting = std::isfinite(obstacle.vel_y_rel) &&
-                       std::fabs(obstacle.vel_y_rel) >= config.min_lat_speed_mps;
+  const bool darting = IsDarting(obstacle, config);
   const bool against_traffic =
       obstacle.region.front_driving_area &&
       classified_alarm::IsOppositeDirection(obstacle, ego,
@@ -153,13 +182,15 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
     ++vru_n;
     const bool in_hood = classified_alarm::InVruNeighborhood(obstacle);
     const bool has_coll = obstacle.collision_info.has_collision;
-    const bool in_scope = in_hood || has_coll;
+    const bool in_scope = classified_alarm::InVruAlarmScope(obstacle);
     if (in_scope) {
       ++hood_n;
     }
-    const bool darting =
+    const bool fast_lat =
         std::isfinite(obstacle.vel_y_rel) &&
         std::fabs(obstacle.vel_y_rel) >= config.min_lat_speed_mps;
+    const bool outward = IsLaterallyOutward(obstacle);
+    const bool darting = IsDarting(obstacle, config);
     const bool opposite = classified_alarm::IsOppositeDirection(
         obstacle, ego, config.opposite_heading_deg);
     const bool against_traffic =
@@ -178,6 +209,8 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
       }
     } else if (!in_scope) {
       gate = "not_in_hood";
+    } else if (fast_lat && outward) {
+      gate = "outward";
     } else if (!darting && !obstacle.region.front_driving_area) {
       gate = "no_dart_no_fd";
     } else if (!darting && !opposite) {
@@ -204,8 +237,10 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
           << classified_alarm::ContactRegionName(
                  obstacle.collision_info.contact_region)
           << " dart=" << classified_alarm::Yn(darting)
+          << " outward=" << classified_alarm::Yn(outward)
           << " opp=" << classified_alarm::Yn(opposite)
           << " against=" << classified_alarm::Yn(against_traffic)
+          << " scope=" << classified_alarm::Yn(in_scope)
           << " gate=" << gate << " hit=" << classified_alarm::Yn(hit);
     if (hit && !raw_hit) {
       raw_hit = true;

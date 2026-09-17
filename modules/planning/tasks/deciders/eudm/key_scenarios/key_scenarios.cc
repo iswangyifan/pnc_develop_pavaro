@@ -15,8 +15,8 @@ KeyScenarios::KeyScenarios(
 
 void KeyScenarios::SetEudmKeyScenarios(Frame* const frame) {
   auto* eudm_data = frame->mutable_eudm_data();
-  for (const auto& scenario : key_scenarios_) {
-    eudm_data->add_key_scenarios()->CopyFrom(scenario);
+  for (auto& scenario : key_scenarios_) {
+    eudm_data->add_key_scenarios()->Swap(&scenario);
   }
 }
 

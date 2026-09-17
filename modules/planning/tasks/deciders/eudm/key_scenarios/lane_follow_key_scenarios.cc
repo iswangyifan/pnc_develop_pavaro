@@ -99,10 +99,12 @@ void LaneFollowKeyScenarios::CalculateAreaScope(Frame* const frame) {
       + 0.5 * a_max * config_.horizon() * config_.horizon() + 2.0;
   s_back_ = -config_.lon_min() - 1.2 * ego_speed * config_.horizon();
 
-  AINFO << "[EUDM/KeyScenarios] CalculateAreaScope config: lon_min=" << config_.lon_min()
-        << " horizon=" << config_.horizon()
-        << " ego_speed=" << ego_speed << " a_max=" << a_max
-        << " -> s_front=" << s_front_ << " s_back=" << s_back_;
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] CalculateAreaScope config: lon_min=" << config_.lon_min()
+    << " horizon=" << config_.horizon()
+    << " ego_speed=" << ego_speed << " a_max=" << a_max
+    << " -> s_front=" << s_front_ << " s_back=" << s_back_;
+  }
   ego_back_edge_to_center_ = pnc::TruckConfigProvider::GetConfig().
       tractor_config().back_edge_to_center();
   if (pnc::TruckStateProvider::is_trailer_jointed()) {
@@ -153,27 +155,34 @@ void LaneFollowKeyScenarios::CalculateAreaScope(Frame* const frame) {
 
 void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   filtered_obstcles_.clear();
-
-  int non_occ_count = 0;
-  for (auto* obstacle : frame->obstacles()) {
-    if (!obstacle->is_occ()) {
-      ++non_occ_count;
+  if (FLAGS_enable_eudm_debug_print) {
+    int non_occ_count = 0;
+    for (auto* obstacle : frame->obstacles()) {
+      if (!obstacle->is_occ()) {
+        ++non_occ_count;
+      }
+    }
+    AINFO << "[EUDM/KeyScenarios] FilterObstacles input: " << frame->obstacles().size()
+    << " total, " << non_occ_count << " non-OCC obstacles";
+    for (auto* obstacle : frame->obstacles()) {
+      if (FLAGS_enable_eudm_debug_print) {
+       AINFO << "[EUDM/KeyScenarios]   obstacle: " << obstacle->id()
+        << " is_occ=" << obstacle->is_occ()
+        << " is_lead=" << obstacle->is_lead_vehicle();
+      }
     }
   }
-  AINFO << "[EUDM/KeyScenarios] FilterObstacles input: " << frame->obstacles().size()
-        << " total, " << non_occ_count << " non-OCC obstacles";
-  for (auto* obstacle : frame->obstacles()) {
-    AINFO << "[EUDM/KeyScenarios]   obstacle: " << obstacle->id()
-          << " is_occ=" << obstacle->is_occ()
-          << " is_lead=" << obstacle->is_lead_vehicle();
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] FilterObstacles ego_lane_id: " << frame->ego_lane_id();
   }
-
-  AINFO << "[EUDM/KeyScenarios] FilterObstacles ego_lane_id: " << frame->ego_lane_id();
-  AINFO << "[EUDM/KeyScenarios] FilterObstacles filtered_lane_ids:";
-  for (const auto& id : filtered_lane_ids_) {
-    AINFO << "[EUDM/KeyScenarios]   lane_id: " << id;
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] FilterObstacles filtered_lane_ids:";
+    for (const auto& id : filtered_lane_ids_) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios]   lane_id: " << id;
+      }
+    }
   }
-
   const Obstacle* leader_obstacle = nullptr;
   double leader_s = 200.0;
   auto ego_ref_line = frame->GetCurrentReferenceLineInfo();
@@ -182,8 +191,10 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   if (LeadVehicle::Instance()->is_valided()) {
     leader_obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
     // current_path_point().s() is invalid, convert x,y to s on ego lane
-    AINFO << "[EUDM/KeyScenarios] FilterObstacles GetCurrentReferenceLineInfo: "
-          << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] FilterObstacles GetCurrentReferenceLineInfo: "
+      << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
+    }
     if (ego_ref_line != nullptr && leader_obstacle != nullptr) {
       const auto& leader_obst = leader_obstacle->perception_obstacle();
       pnc::Box2d leader_box(leader_obst.position().x(),
@@ -198,16 +209,20 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
         leader_s = leader_sl_boundary.start_s() - ego_end_s;
       }
     }
-    AINFO << "[EUDM/KeyScenarios] FilterObstacles lead_vehicle from singleton: vehicle_id="
-          << LeadVehicle::Instance()->vehicle_id()
-          << " s=" << leader_s
-          << " lane_id=" << LeadVehicle::Instance()->lane_id()
-          << " lane_change_dir=" << LeadVehicle::Instance()->lane_change_direction();
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] FilterObstacles lead_vehicle from singleton: vehicle_id="
+      << LeadVehicle::Instance()->vehicle_id()
+      << " s=" << leader_s
+      << " lane_id=" << LeadVehicle::Instance()->lane_id()
+      << " lane_change_dir=" << LeadVehicle::Instance()->lane_change_direction();
+    }
     if (leader_obstacle != nullptr) {
       filtered_obstcles_[leader_obstacle->id()] = leader_obstacle;
     }
   } else {
-    AINFO << "[EUDM/KeyScenarios] FilterObstacles LeadVehicle singleton: not valid";
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] FilterObstacles LeadVehicle singleton: not valid";
+    }
   }
 
   for (auto* obstacle : frame->obstacles()) {
@@ -217,9 +232,11 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     }
     
     if (!IsHandledSubType(obstacle->perception_obstacle().sub_type())) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id()
-            << " reason: unhandled_sub_type"
-            << " sub_type=" << obstacle->perception_obstacle().sub_type();
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id()
+        << " reason: unhandled_sub_type"
+        << " sub_type=" << obstacle->perception_obstacle().sub_type();
+      }
       continue;
     }
 
@@ -252,13 +269,17 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
                     ego_s_on_lanes_[project_info.lane_id];
         obs_rel_s_back = obs_rel_s;
       }
-    } 
-             AINFO   << " obs_rel_s=" << obs_rel_s << " obs_rel_s_back=" << obs_rel_s_back
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << " obs_rel_s=" << obs_rel_s << " obs_rel_s_back=" << obs_rel_s_back
             << " s_front=" << s_front_ << " s_back=" << s_back_;
+    }
             
      // Ensure s_front_ covers at least the lead vehicle distance
     if (obs_rel_s > std::max(s_front_, leader_s) || obs_rel_s_back < s_back_) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: out_of_range";
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: out_of_range";
+      }
       continue;
     }
 
@@ -268,15 +289,19 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     }
 
     if (!IsOnAttentionLanes(obstacle, obstacle->project_infos(), filtered_lane_ids_, frame)) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: not_on_attention_lanes"
-            << " nearest_lane=" << obstacle->nearest_project_info().lane_id;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: not_on_attention_lanes"
+        << " nearest_lane=" << obstacle->nearest_project_info().lane_id;
+      }
       continue;
     }
 
     // For non-ego-lane obstacles, skip if farther than platoon leader
     if (LeadVehicle::Instance()->is_valided() && obs_rel_s > leader_s + 4.0) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
-            << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
+        << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s;
+      }
       continue;
     }
 
@@ -311,16 +336,20 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     estimated_obstacle_acc_[obs.first] = EstimateKeyObstacleAcc(obs.second);
   }
 
-  AINFO << "[EUDM/KeyScenarios] FilterObstacles: " << filtered_obstcles_.size() << " obstacles";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] FilterObstacles: " << filtered_obstcles_.size() << " obstacles";
+  }
   for (const auto& obs : filtered_obstcles_) {
     auto est_iter = estimated_obstacle_acc_.find(obs.first);
     const double est_a = (est_iter == estimated_obstacle_acc_.end())
                              ? obs.second->acceleration()
                              : est_iter->second;
-    AINFO << "[EUDM/KeyScenarios]   obstacle: " << obs.first
-          << " is_static=" << obs.second->is_static()
-          << " v=" << obs.second->speed()
-          << " estimated_a=" << est_a;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios]   obstacle: " << obs.first
+      << " is_static=" << obs.second->is_static()
+      << " v=" << obs.second->speed()
+      << " estimated_a=" << est_a;
+    }
   } 
 }
 
@@ -514,7 +543,9 @@ bool LaneFollowKeyScenarios::PickEgoPolicy(
 
 bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
     Frame* const frame) {
-        AINFO << "[EUDM/KeyScenarios] GetLaneKeepScenarios: ";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] GetLaneKeepScenarios: ";
+  }
   std::unordered_set<std::string> interested_lane_ids_;
   if (!frame->ego_lane_id().empty()) {
     interested_lane_ids_.insert(frame->ego_lane_id());
@@ -527,7 +558,9 @@ bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
     interested_lane_ids_.insert(
         frame->GetRightReferenceLineInfo()->reference_line().id());
   }
-  AINFO << "[EUDM/KeyScenarios] interested_lane_ids_end ";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] interested_lane_ids_end ";
+  }
   EudmScenario scenario;
   int id = static_cast<int>(key_scenarios_.size());
   scenario.set_id(id);
@@ -535,14 +568,22 @@ bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
   scenario.set_probability(1.0);
 
   for (const auto& obs_pair : filtered_obstcles_) {
-    AINFO << "[EUDM/KeyScenarios] GetLaneKeepScenarios checking obstacle: " << obs_pair.first
-          << " nearest_lane=" << obs_pair.second->nearest_project_info().lane_id;
-    for (const auto& pi : obs_pair.second->project_infos()) {
-      AINFO << "[EUDM/KeyScenarios]   projected on lane: " << pi.lane_id;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] GetLaneKeepScenarios checking obstacle: " << obs_pair.first
+      << " nearest_lane=" << obs_pair.second->nearest_project_info().lane_id;
     }
-    AINFO << "[EUDM/KeyScenarios]   interested_lane_ids:";
+    for (const auto& pi : obs_pair.second->project_infos()) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios]   projected on lane: " << pi.lane_id;
+      }
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios]   interested_lane_ids:";
+    }
     for (const auto& id : interested_lane_ids_) {
-      AINFO << "[EUDM/KeyScenarios]     " << id;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios]     " << id;
+      }
     }
     if (IsOnAttentionLanes(obs_pair.second, obs_pair.second->project_infos(),
                            interested_lane_ids_, frame) ||
@@ -564,25 +605,33 @@ bool LaneFollowKeyScenarios::GetLaneKeepScenarios(
   }
   scenario.set_desired_speed(desired_speed); 
 
-  AINFO << "[EUDM/KeyScenarios] LaneKeep: " << scenario.key_obstacles_size() << " obstacles";
-  key_scenarios_.push_back(scenario);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] LaneKeep: " << scenario.key_obstacles_size() << " obstacles";
+  }
+  key_scenarios_.push_back(std::move(scenario));
   return true;
 }
 
 bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
     Frame* const frame) {
-  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: "
-        << "ego_lane_id=" << frame->ego_lane_id();
-  std::string ref_ids;
-  for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
-    ref_ids += ref_line_info->reference_line().id() + " ";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: "
+    << "ego_lane_id=" << frame->ego_lane_id();
   }
-  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: ref_line_ids=" << ref_ids;
+  if (FLAGS_enable_eudm_debug_print) {
+    std::string ref_ids;
+    for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
+      ref_ids += ref_line_info->reference_line().id() + " ";
+    }
+    AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: ref_line_ids=" << ref_ids;
+  }
   auto lane_change_dir = LeadVehicle::Instance()->lane_change_direction();
   auto platoon_leader_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
 
   if (platoon_leader_ref_line == nullptr) {
-    AINFO << "[EUDM/KeyScenarios] platoon_leader_ref_line: ";
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] platoon_leader_ref_line: ";
+    }
     return GetLaneKeepScenarios(frame);
   }
 
@@ -622,14 +671,18 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
   }
     // 补充：基于领航车参考线筛选障碍物
   
-  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: ";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: ";
+  }
   return GetPlatoonFollowScenariosByLeaderRefLine(frame, 1);
 }
 
 bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
     Frame* const frame, int mode) {
-  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: "
-        << "ego_lane_id=" << frame->ego_lane_id();
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenariosByLeaderRefLine: "
+    << "ego_lane_id=" << frame->ego_lane_id();
+  }
 
   auto platoon_leader_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   if (platoon_leader_ref_line == nullptr) {
@@ -655,8 +708,10 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
     }
   }
 
-  AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: leader_lane_id="
-        << leader_lane_id << " ego_s=" << ego_s << " leader_s=" << leader_s;
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios: leader_lane_id="
+    << leader_lane_id << " ego_s=" << ego_s << " leader_s=" << leader_s;
+  }
 
   // 筛选范围：s 方向 [ego_s - 30, leader_s]，l 方向 [-4, 4]
   const double s_min = ego_s - 30.0;
@@ -704,8 +759,10 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
         obstacle->id() == LeadVehicle::Instance()->obstacle_ptr()->id()) {
       if (!already_exists(obstacle->id())) {
         scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obstacle));
-        AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add leader: "
-              << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add leader: "
+          << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+        }
       }
       continue;
     }
@@ -735,11 +792,15 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
       if (!already_exists(obstacle->id())) {
         scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obstacle));
         if (pred_intersects) {
-          AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle by pred: "
-                << obstacle->id() << " cur_s=" << obs_sl.s() << " cur_l=" << obs_sl.l();
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle by pred: "
+            << obstacle->id() << " cur_s=" << obs_sl.s() << " cur_l=" << obs_sl.l();
+          }
         } else {
-          AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle: "
-                << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios add obstacle: "
+            << obstacle->id() << " s=" << obs_sl.s() << " l=" << obs_sl.l();
+          }
         }
       }
     }
@@ -752,10 +813,12 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
   }
   scenario.set_desired_speed(desired_speed);
 
-  AINFO << "[EUDM/KeyScenarios] PlatoonFollow mode=" << mode
-        << ": " << scenario.key_obstacles_size() << " obstacles";
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] PlatoonFollow mode=" << mode
+    << ": " << scenario.key_obstacles_size() << " obstacles";
+  }
   if (mode != 2) {
-    key_scenarios_.push_back(local_scenario);
+    key_scenarios_.push_back(std::move(local_scenario));
     key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
   }
   return true;
@@ -763,7 +826,9 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
 
 bool LaneFollowKeyScenarios::GetLaneChangeLeftScenarios(
     Frame* const frame) {
-      AINFO << "[EUDM/KeyScenarios] GetLaneChangeLeftScenarios: ";
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] GetLaneChangeLeftScenarios: ";
+      }
   std::unordered_set<std::string> interested_lane_ids_;
   if (!frame->ego_lane_id().empty()) {
     interested_lane_ids_.insert(frame->ego_lane_id());
@@ -804,14 +869,18 @@ bool LaneFollowKeyScenarios::GetLaneChangeLeftScenarios(
   }
   scenario.set_desired_speed(desired_speed);
 
-  AINFO << "[EUDM/KeyScenarios] LaneChangeLeft: " << scenario.key_obstacles_size() << " obstacles";
-  key_scenarios_.push_back(scenario);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] LaneChangeLeft: " << scenario.key_obstacles_size() << " obstacles";
+  }
+  key_scenarios_.push_back(std::move(scenario));
   return true;
 }
 
 bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
     Frame* const frame) {
-   AINFO << "[EUDM/KeyScenarios] GetLaneChangeRightScenarios: ";   
+   if (FLAGS_enable_eudm_debug_print) {
+     AINFO << "[EUDM/KeyScenarios] GetLaneChangeRightScenarios: ";   
+   }
   std::unordered_set<std::string> interested_lane_ids_;
   if (!frame->ego_lane_id().empty()) {
     interested_lane_ids_.insert(frame->ego_lane_id());
@@ -852,15 +921,19 @@ bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
   }
   scenario.set_desired_speed(desired_speed);
 
-  AINFO << "[EUDM/KeyScenarios] LaneChangeRight: " << scenario.key_obstacles_size() << " obstacles";
-  key_scenarios_.push_back(scenario);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] LaneChangeRight: " << scenario.key_obstacles_size() << " obstacles";
+  }
+  key_scenarios_.push_back(std::move(scenario));
   return true;
 }
 
 bool LaneFollowKeyScenarios::IsAttentionONLeftLeftLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-         AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLeftLane_end ";   
+         if (FLAGS_enable_eudm_debug_print) {
+           AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLeftLane_end ";   
+         }
   if (!frame->GetLeftLeftReferenceLineInfo()) {
     return false;
   }
@@ -886,7 +959,9 @@ bool LaneFollowKeyScenarios::IsAttentionONLeftLeftLane(
 bool LaneFollowKeyScenarios::IsAttentionONRightLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-               AINFO << "[EUDM/KeyScenarios] IsAttentionONRightLane_end ";   
+               if (FLAGS_enable_eudm_debug_print) {
+                 AINFO << "[EUDM/KeyScenarios] IsAttentionONRightLane_end ";   
+               }
   if (!frame->GetRightReferenceLineInfo()) {
     return false;
   }
@@ -911,8 +986,14 @@ bool LaneFollowKeyScenarios::IsAttentionONRightLane(
 bool LaneFollowKeyScenarios::IsAttentionONLeftLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-  AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLane_end ";   
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLane_end ";   
+  }
   if (!frame->GetLeftReferenceLineInfo()) {
+    return false;
+  }
+
+  if (obstacle->maneuver_type() != ManeuverType::RIGHT_CHANGE) {
     return false;
   }
 
@@ -927,16 +1008,15 @@ bool LaneFollowKeyScenarios::IsAttentionONLeftLane(
     return false;
   }
 
-  if (obstacle->maneuver_type() != ManeuverType::RIGHT_CHANGE) {
-    return false;
-  }
   return true;
 }
 
 bool LaneFollowKeyScenarios::IsAttentionONRightRightLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-                     AINFO << "[EUDM/KeyScenarios] IsAttentionONRightRightLane_end ";   
+                     if (FLAGS_enable_eudm_debug_print) {
+                       AINFO << "[EUDM/KeyScenarios] IsAttentionONRightRightLane_end ";   
+                     }
   if (!frame->GetRightRightReferenceLineInfo()) {
     return false;
   }
@@ -962,7 +1042,9 @@ bool LaneFollowKeyScenarios::IsAttentionONRightRightLane(
 bool LaneFollowKeyScenarios::IsAttentionONNoLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-  AINFO << "[EUDM/KeyScenarios] IsAttentionONNoLane_end ";   
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] IsAttentionONNoLane_end ";   
+  }
   if (!obstacle->project_infos().empty()) {
     return false;
   }
@@ -995,22 +1077,34 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
   if (est.pre_obs_id_ == obs_id) {
     const double acc =
         (obs_v - est.pre_obs_v_) / (1.0 / FLAGS_planning_loop_rate);
-    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound) {
-      const double a_temp = est.acc_mean_filter_.Update(acc);
+    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound - 1) {
+      const double a_temp = est.acc_mean_filter_.Update(
+          acc < FLAGS_longitudinal_acceleration_lower_bound
+              ? FLAGS_longitudinal_acceleration_lower_bound
+              : acc);
       if (est.acc_mean_filter_.values_size() >=
           est.acc_mean_filter_.window_size()) {
         estimated_a = a_temp;
       } else {
         estimated_a = obs_a;
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: filter not ready, obs="
+                << obs_id << " fallback to obs_a=" << obs_a;
+        }
       }
     } else {
       AERROR << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: abnormal, obs="
              << obs_id << " acc=" << acc;
-      estimated_a = obs_a;
+      estimated_a = pnc::Clamp(acc, FLAGS_longitudinal_acceleration_lower_bound,
+                          FLAGS_longitudinal_acceleration_upper_bound);
     }
   } else {
     est = ObstacleAccEstimator();
     estimated_a = obs_a;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: new obstacle, obs="
+            << obs_id << " fallback to obs_a=" << obs_a;
+    }
   }
 
   est.pre_obs_id_ = obs_id;
@@ -1053,8 +1147,10 @@ LaneFollowKeyScenarios::ConstructKeyObstacle(
       key_obstacle.mutable_obstacle()->mutable_acceleration()->set_y(
           est_a * std::sin(heading));
     }
-    AINFO << "[EUDM/KeyScenarios] key_obstacle id=" << obstacle->id()
-          << " estimated_a=" << est_a;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] key_obstacle id=" << obstacle->id()
+      << " estimated_a=" << est_a;
+    }
   }
   if (obstacle->maneuver_type() == ManeuverType::UNKNOWN) {
     key_obstacle.set_intention(KeyObstacle::UNKNOWN);
@@ -1071,8 +1167,10 @@ LaneFollowKeyScenarios::ConstructKeyObstacle(
   }
 
   key_obstacle.set_target_lane_id(ObstacleTargetLaneID(frame, obstacle));
-  AINFO << "[EUDM/KeyScenarios] key_obstacle id=" << obstacle->id()
-        << " target_lane_id=" << key_obstacle.target_lane_id();
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] key_obstacle id=" << obstacle->id()
+    << " target_lane_id=" << key_obstacle.target_lane_id();
+  }
 
   return key_obstacle;
 }
@@ -1081,7 +1179,9 @@ std::string
 LaneFollowKeyScenarios::ObstacleTargetLaneID(
     Frame* const frame,
     const Obstacle* const obstacle) {
-  AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: obstacle=" << obstacle->id();
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: obstacle=" << obstacle->id();
+  }
 
   std::string platoon_lane_id;
   auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
@@ -1107,7 +1207,9 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
           } 
         }
       }
-      AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: lead_vehicle found " << lv_lane_id << "lead_vehicle found " << LeadVehicle::Instance()->lane_id();
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID: lead_vehicle found " << lv_lane_id << "lead_vehicle found " << LeadVehicle::Instance()->lane_id();
+      }
       return lv_lane_id.empty() ? platoon_lane_id : lv_lane_id;
     }
     return platoon_lane_id;
@@ -1187,11 +1289,13 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
     //     speed_limit_by_map = std::min(speed_limit_by_map, speed_limit_ref_line);
     //   }
     // }
-    AINFO << "[EUDM/KeyScenarios] CalculateDesiredSpeed lane="
-          << reference_line_info->reference_line().id()
-          << " target_speed=" << target_speed
-          << " speed_limit_by_kappa=" << speed_limit_by_kappa
-          << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] CalculateDesiredSpeed lane="
+      << reference_line_info->reference_line().id()
+      << " target_speed=" << target_speed
+      << " speed_limit_by_kappa=" << speed_limit_by_kappa
+      << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
+    }
     desired_speed_[reference_line_info->reference_line().id()] = std::min(
         std::min(target_speed, speed_limit_by_kappa),
         PlatoonInstruction::Instance()->command().target_speed());

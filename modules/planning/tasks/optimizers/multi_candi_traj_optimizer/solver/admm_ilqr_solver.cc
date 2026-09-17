@@ -13,6 +13,12 @@
 
 namespace deepway {
 namespace planning {
+namespace {
+
+// 航向误差按它在这段时间里带出的横向偏移计价，见 ScheduleWeights。
+constexpr double kHeadingPreviewTime = 1.5;  // s
+
+}  // namespace
 
 void AdmmIlqrSolver::Init(const std::shared_ptr<PlanningInternal>& internal,
                           const MultiCandiTrajOptimizerConfig& config) {
@@ -95,8 +101,11 @@ bool AdmmIlqrSolver::Solve(
     U_.assign(horizon_, Control::Zero());
   }
 
+  // 转角速率直接在前推里限：ADMM 对控制量的罚参数比转角权重小几个量级，放在
+  // 投影里压不住。
   X_[0] = x0;
   for (int k = 0; k < horizon_; ++k) {
+    U_[k] = ClampStep(k, U_[k], U_, X_[k](3));
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
 
@@ -131,6 +140,8 @@ bool AdmmIlqrSolver::Solve(
   std::vector<Control> U_hat(horizon_);
   double prev_pen = std::numeric_limits<double>::infinity();
   int pen_stall = 0;
+  double prev_road = std::numeric_limits<double>::infinity();
+  int road_stall = 0;
   for (int iter_admm = 0; iter_admm < max_admm_iter; ++iter_admm) {
     // --- Step 1: iLQR Optimization (Primal Update x, u) ---
     for (int iter_ilqr = 0; iter_ilqr < max_ilqr_iter; ++iter_ilqr) {
@@ -261,12 +272,22 @@ bool AdmmIlqrSolver::Solve(
     }
 
     const bool pen_ok = pen <= kPenTol || pen_stall >= kPenStallIters;
-    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && pen_ok) {
+
+    constexpr double kRoadExcessTol = 0.1;  // m
+    const double road = constraints_.CheckRoadViolation(X_).excess;
+    road_stall = (prev_road - road) < kPenProgressTol ? road_stall + 1 : 0;
+    prev_road = road;
+    const bool road_ok = !std::isfinite(road) || road <= kRoadExcessTol ||
+                         road_stall >= kPenStallIters;
+
+    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && pen_ok &&
+        road_ok) {
       ADEBUG << "Lane " << reference_line_info->path_id()
              << ", ADMM converged in " << total_admm_iter
              << " iterations, Primal Residual: " << primal_res
              << ", max xy: " << max_xy_res << "@" << max_xy_k
-             << ", pen: " << pen << ", sigma: " << admm_data_.sigma
+             << ", pen: " << pen << ", road: " << road
+             << ", sigma: " << admm_data_.sigma
              << ", Final Cost: " << current_cost_ << ", Solve Time: "
              << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
              << " ms";
@@ -277,7 +298,8 @@ bool AdmmIlqrSolver::Solve(
             << ", ADMM reached maximum iterations: " << max_admm_iter
             << ", Primal Residual: " << primal_res
             << ", max xy: " << max_xy_res << "@" << max_xy_k
-            << ", pen: " << pen << ", sigma: " << admm_data_.sigma
+            << ", pen: " << pen << ", road: " << road
+            << ", sigma: " << admm_data_.sigma
             << ", Final Cost: " << current_cost_ << ", Solve Time: "
             << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
             << " ms";
@@ -286,8 +308,8 @@ bool AdmmIlqrSolver::Solve(
 
   // ADMM 的约束只作用在 z 上，X_/U_ 是 iLQR 的原始变量，未收敛时可以越界。发布
   // 前限幅并重新前推，保证输出既在控制约束内、又与动力学自洽；穿透判定也据此。
-  constraints_.ClampControls(&U_);
   for (int k = 0; k < horizon_; ++k) {
+    U_[k] = ClampStep(k, U_[k], U_, X_[k](3));
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
 
@@ -423,7 +445,7 @@ bool AdmmIlqrSolver::ForwardPass() {
     for (int k = 0; k < horizon_; ++k) {
       // Control law: u = u_bar + d + K * (x - x_bar)
       Control delta_u = alpha * d_vec_[k] + K_vec_[k] * (X_new[k] - X_[k]);
-      U_new[k] = U_[k] + delta_u;
+      U_new[k] = ClampStep(k, U_[k] + delta_u, U_new, X_new[k](3));
 
       // Simulate
       X_new[k + 1] = dynamics_.Step(X_new[k], U_new[k]);
@@ -453,6 +475,18 @@ bool AdmmIlqrSolver::ForwardPass() {
   U_ = U_new;
 
   return true;
+}
+
+Control AdmmIlqrSolver::ClampStep(int k, Control u,
+                                  const std::vector<Control>& U,
+                                  double v) const {
+  // 发布轨迹第 0 点用的是规划起点曲率，第 0 步转角跟它保持一致，速率从第 1 步
+  // 起限。否则第一个 0.1 s 里曲率会连跳两步。
+  if (k == 0) {
+    u(1) = u_prev_init_(1);
+    return constraints_.ClampControl(u, u_prev_init_, v);
+  }
+  return constraints_.ClampControl(u, U[k - 1], v);
 }
 
 bool AdmmIlqrSolver::UpdateProjection(const std::vector<State>& X_hat,
@@ -519,6 +553,11 @@ void AdmmIlqrSolver::ScheduleWeights(
   weights.set_y(weights.y() * 20.0 * curvature_scale);
   weights.set_steer(weights.steer() / curvature_scale);
   weights.set_delta_steer(weights.delta_steer() / (20.0 * curvature_scale));
+
+  // 航向和 y 同一口径。不加的话转角幅值代价让轨迹在视野里不回正，回正一帧帧
+  // 往后推。
+  weights.set_theta(weights.theta() +
+                    weights.y() * std::pow(speed_scale * kHeadingPreviewTime, 2));
 
   cost_func_.Init(weights);
 }

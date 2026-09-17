@@ -447,6 +447,23 @@ inline bool InVruNeighborhood(const WorldModelObstacle& obstacle) {
          region.left_front_cut_in_area || region.right_front_cut_in_area;
 }
 
+inline bool IsRearContactRegion(CollisionContactRegion region) {
+  return region == CollisionContactRegion::REAR ||
+         region == CollisionContactRegion::REAR_LEFT ||
+         region == CollisionContactRegion::REAR_RIGHT;
+}
+
+// Neighborhood, or a non-rear body hit. Rear contacts (REAR/RL/RR) do not
+// substitute for neighborhood on VRU abnormal / multiple-VRU.
+inline bool HasNonRearScopeCollision(const WorldModelObstacle& obstacle) {
+  return obstacle.collision_info.has_collision &&
+         !IsRearContactRegion(obstacle.collision_info.contact_region);
+}
+
+inline bool InVruAlarmScope(const WorldModelObstacle& obstacle) {
+  return InVruNeighborhood(obstacle) || HasNonRearScopeCollision(obstacle);
+}
+
 inline std::size_t RequiredFrames(std::size_t consecutive_frames) {
   return std::max<std::size_t>(1, consecutive_frames);
 }

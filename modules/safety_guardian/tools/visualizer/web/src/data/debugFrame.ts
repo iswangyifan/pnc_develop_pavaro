@@ -468,6 +468,9 @@ export interface ControlStatusDebug {
   steering_torque_nm?: number | null;
   acceleration_cmd_mps2?: number | null;
   acceleration_actual_mps2?: number | null;
+  /** /pnc/control ControlCommand.decelerate when decelerate_isvalid. */
+  decelerate_mps2?: number | null;
+  decelerate_isvalid?: boolean | null;
   brake_cmd?: boolean | null;
   /** Chassis brake pedal opening, percent 0~100 when available. */
   brake_pedal_percent?: number | null;
@@ -693,6 +696,15 @@ export interface HistoryTrajectoryDebug {
   points?: TrajectoryPointDebug[];
 }
 
+export interface PredictionObstacleCollisionDebug {
+  evaluated?: boolean | null;
+  use_constant_velocity_trajectory?: boolean | null;
+  obstacle_count?: number | null;
+  static_obstacle_count?: number | null;
+  dynamic_obstacle_count?: number | null;
+  total_ms?: number | null;
+}
+
 export interface WorldModelStatsDebug {
   valid?: boolean | null;
   invalid_reason?: string | null;
@@ -777,6 +789,7 @@ export interface SafetyGuardianDebugFrame {
   lane_lines?: LaneLineDebug[];
   platoon_objects?: PlatoonObjectDebug[];
   prediction_obstacles: ObstacleDebug[];
+  prediction_obstacle_collision?: PredictionObstacleCollisionDebug;
   occ_polygons: OccPolygonDebug[];
   processed_occ_polygons?: OccPolygonDebug[];
   /** @deprecated Prefer processed_occ_polygons filtered by is_static. */

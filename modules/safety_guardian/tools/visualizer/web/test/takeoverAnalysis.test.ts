@@ -39,6 +39,8 @@ function frame(
     control_status: {
       steering_actual_deg: index,
       acceleration_actual_mps2: -0.1 * index,
+      decelerate_mps2: index === 2 ? -2.5 : null,
+      decelerate_isvalid: index === 2,
       brake_cmd: index % 2 === 0,
       brake_pedal_percent: index * 2,
     },
@@ -91,6 +93,8 @@ assert(series.speedKph[2] === 36, "series speed kph");
 assert(series.hnpStatusCode[2] === 1, "series hnp reject code");
 assert(series.steeringTorqueNm[2] == null, "series torque absent in fixture");
 assert(series.brakePedalPercent[2] === 4, "series brake pedal");
+assert(series.controlDecelerateMps2[2] === -2.5, "series control decelerate");
+assert(series.controlDecelerateMps2[1] == null, "invalid decelerate is gap");
 assert(Math.abs(series.relativeTimeSec[2] - 0.2) < 1e-9, "relative time");
 
 console.log("takeoverAnalysis.test.ts OK");

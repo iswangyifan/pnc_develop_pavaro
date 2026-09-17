@@ -31,6 +31,8 @@ export interface TakeoverSeries {
   brakePedalPercent: Array<number | null>;
   brakeCmd: Array<number | null>;
   accelerationActualMps2: Array<number | null>;
+  /** /pnc/control ControlCommand.decelerate when decelerate_isvalid. */
+  controlDecelerateMps2: Array<number | null>;
   lateralAccelerationMps2: Array<number | null>;
   yawRateDegps: Array<number | null>;
   hnpStatus: string[];
@@ -268,6 +270,12 @@ export function buildTakeoverSeries(
     accelerationActualMps2: frames.map((frame) =>
       finite(frame.ego?.acceleration_mps2),
     ),
+    controlDecelerateMps2: frames.map((frame) => {
+      if (frame.control_status?.decelerate_isvalid === false) {
+        return null;
+      }
+      return finite(frame.control_status?.decelerate_mps2);
+    }),
     lateralAccelerationMps2: frames.map((frame) => {
       const yawRateRadps = finite(frame.ego?.yaw_rate_radps);
       const speedMps = finite(frame.ego?.speed_mps);

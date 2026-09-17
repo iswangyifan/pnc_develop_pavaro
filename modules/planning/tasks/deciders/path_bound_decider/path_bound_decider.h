@@ -6,6 +6,7 @@
 #define PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
 
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include "common/path/path_boundary.h"
@@ -428,6 +429,15 @@ class PathBoundDecider : public Task {
 
   bool ShouldUseTollGateOccInPathPlanning() const;
 
+  bool HasCurrentFrameScopedTollGateOcc(
+      const IndexedList<std::string, Obstacle>& indexed_obstacles);
+
+  void UpdateTollGateOccFreespaceContext(
+      const bool has_current_frame_scoped_occ);
+
+  bool ShouldSkipNonOccObstacleSweepInTollGate(
+      const Obstacle& obstacle) const;
+
   bool ShouldUseNonTollGateOccInPathPlanning(const Obstacle& obstacle);
 
   bool ShouldUseOccInPathPlanning(const Obstacle& obstacle);
@@ -507,6 +517,16 @@ class PathBoundDecider : public Task {
   bool BlockCheckInPlatoon(
       const double s, const double free_left_l,
       const double free_right_l) const;
+
+  bool IsLeadVehicleReferenceLine(
+      const ReferenceLineInfo& reference_line_info) const;
+
+  bool GetLeadVehicleTailS(
+      const ReferenceLine& reference_line, double* const lead_tail_s) const;
+
+  bool ShouldRelaxObstacleLateralBlockByLeadPassage(
+      const ReferenceLineInfo& reference_line_info, const double block_s,
+      const double available_width, const double required_width) const;
 
   void BuildLeadVehiclePathEnvelope(const ReferenceLine& reference_line);
 
@@ -594,6 +614,9 @@ class PathBoundDecider : public Task {
   double toll_gate_occ_previous_start_s_ = 0.0;
   double toll_gate_occ_previous_adc_s_ = 0.0;
   bool toll_gate_occ_state_valid_ = false;
+  bool toll_gate_occ_freespace_context_active_ = false;
+  double toll_gate_occ_freespace_context_lost_start_s_ =
+      std::numeric_limits<double>::quiet_NaN();
   mutable double toll_gate_occ_target_l_ema_ = 0.0;
   mutable bool toll_gate_occ_target_l_ema_valid_ = false;
 
