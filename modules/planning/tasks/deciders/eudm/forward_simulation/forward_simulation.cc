@@ -1496,7 +1496,9 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
 
           SLBoundary sl_boundary;
           if (!target_ref_line->reference_line().GetSLBoundaryFast(
-                  bounding_box, obst_info.sl_boundary.start_s(), &sl_boundary)) {
+                  bounding_box,
+                  (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0,
+                  &sl_boundary)) {
             if (FLAGS_enable_eudm_debug_print) {
               ADEBUG << "get lead vehicle[" << obst_info.obst_id
               << "]'s sl boundary failed";
@@ -1733,7 +1735,9 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                                 obst_info.length, obst_info.width);
         SLBoundary sl_boundary;
         if (!target_ref_line->reference_line().GetSLBoundaryFast(
-                bounding_box, obst_info.sl_boundary.start_s(), &sl_boundary)) {
+                bounding_box,
+                (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0,
+                &sl_boundary)) {
           if (FLAGS_enable_eudm_debug_print) {
             ADEBUG << "get obst[" << obst_info.obst_id
             << "]'s sl boundary failed";
@@ -1810,7 +1814,9 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                                 obst_info.length, obst_info.width);
         SLBoundary sl_boundary;
         if (!target_ref_line->reference_line().GetSLBoundaryFast(
-                bounding_box, obst_info.sl_boundary.start_s(), &sl_boundary)) {
+                bounding_box,
+                (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0,
+                &sl_boundary)) {
           if (FLAGS_enable_eudm_debug_print) {
             ADEBUG << "get obst[" << obst_info.obst_id
             << "]'s sl boundary failed";
@@ -1947,8 +1953,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           obst_info.pt.path_point().theta(), obst_info.length, obst_info.width);
       SLBoundary sl_boundary;
       if (!target_ref_line->reference_line().GetSLBoundaryFast(bounding_box,
-                                                          obst_info.sl_boundary.start_s(),
-                                                          &sl_boundary)) {
+                  (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0,
+                  &sl_boundary)) {
         if (FLAGS_enable_eudm_debug_print) {
           ADEBUG << "get obst[" << obst_info.obst_id << "]'s sl boundary failed";
         }

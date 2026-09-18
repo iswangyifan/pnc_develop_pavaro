@@ -392,7 +392,7 @@ bool ReferenceLine::GetSLBoundaryFast(
     return GetSLBoundary(box, sl_boundary);
   }
 
-  // 低风险场景：只投影 4 个角点
+  // 低风险场景：只投影 4 个角点，利用 center_s 计算个性化 hint
   std::vector<pnc::Vec2d> corners;
   box.GetAllCorners(&corners);
 
@@ -406,10 +406,19 @@ bool ReferenceLine::GetSLBoundaryFast(
   double start_l = std::numeric_limits<double>::max();
   double end_l = std::numeric_limits<double>::lowest();
 
+  // 将角点相对于 box 中心的偏移投影到参考线方向上，得到角点的 s 估计值
+  double ref_cos = std::cos(ref_theta);
+  double ref_sin = std::sin(ref_theta);
+
   for (const auto& point : corners) {
+    double dx = point.x() - center.x();
+    double dy = point.y() - center.y();
+    double ds = dx * ref_cos + dy * ref_sin;
+    double corner_hint = center_s + ds;
+
     double s = 0.0, l = 0.0;
-    if (!segments_.GetProjection(point, &s, &l)) {
-      return false;
+    if (!segments_.GetProjectionWithHint(point, corner_hint, &s, &l)) {
+      return GetSLBoundary(box, sl_boundary);  // 退化
     }
     start_s = std::fmin(start_s, s);
     end_s = std::fmax(end_s, s);
@@ -434,7 +443,6 @@ bool ReferenceLine::GetSLBoundaryFast(
   // 2. box 与参考线夹角较大：4 角点投影可能无法准确包围 box
   
   // 先投影 box 中心点，获取参考线信息用于风险评估
-  pnc::SLPoint center_sl;
   const pnc::Vec2d center = box.center();
   
   // 使用增量搜索或全量搜索投影中心点
@@ -497,16 +505,10 @@ bool ReferenceLine::GetSLBoundaryFast(
     // 偏移在参考线方向的投影
     double ds = dx * ref_cos + dy * ref_sin;
     double corner_hint = center_s + ds;
-    
+
     double s = 0.0, l = 0.0;
-    if (use_hint) {
-      if (!segments_.GetProjectionWithHint(point, corner_hint, &s, &l)) {
-        return GetSLBoundary(box, sl_boundary);  // 退化
-      }
-    } else {
-      if (!segments_.GetProjection(point, &s, &l)) {
-        return false;
-      }
+    if (!segments_.GetProjectionWithHint(point, corner_hint, &s, &l)) {
+      return GetSLBoundary(box, sl_boundary);  // 退化
     }
     start_s = std::fmin(start_s, s);
     end_s = std::fmax(end_s, s);
