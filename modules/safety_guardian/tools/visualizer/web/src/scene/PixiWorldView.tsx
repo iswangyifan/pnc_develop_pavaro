@@ -1265,6 +1265,266 @@ function drawLaneLineGraphic(
   }
 }
 
+function laneTopologyLabel(
+  topology: NonNullable<LaneLineDebug["lane_topology"]>[number],
+): { text: string; color: number } | null {
+  if (!topology.valid) {
+    return null;
+  }
+  if (topology.lane_split) {
+    return { text: "SPLIT", color: 0x2563eb };
+  }
+  if (topology.lane_merge) {
+    return { text: "MERGE", color: 0x16a34a };
+  }
+  if (topology.lane_cross) {
+    return { text: "CROSS", color: 0xdc2626 };
+  }
+  if (topology.lane_overlap) {
+    return { text: "OVERLAP", color: 0x7c3aed };
+  }
+  return null;
+}
+
+function laneLinePointAtDistance(
+  points: Point2D[],
+  distanceM: number,
+): Point2D | null {
+  if (points.length === 0 || !Number.isFinite(distanceM)) {
+    return null;
+  }
+  if (points.length === 1 || distanceM <= 0) {
+    return points[0] ?? null;
+  }
+  let accumulated = 0;
+  for (let index = 1; index < points.length; ++index) {
+    const start = points[index - 1];
+    const end = points[index];
+    const startX = finiteOr(start.x, 0);
+    const startY = finiteOr(start.y, 0);
+    const endX = finiteOr(end.x, 0);
+    const endY = finiteOr(end.y, 0);
+    const segmentLength = Math.hypot(endX - startX, endY - startY);
+    if (!Number.isFinite(segmentLength) || segmentLength <= 1.0e-6) {
+      continue;
+    }
+    if (accumulated + segmentLength >= distanceM) {
+      const ratio = Math.max(
+        0,
+        Math.min(1, (distanceM - accumulated) / segmentLength),
+      );
+      return {
+        x: startX + ratio * (endX - startX),
+        y: startY + ratio * (endY - startY),
+      };
+    }
+    accumulated += segmentLength;
+  }
+  return points[points.length - 1] ?? null;
+}
+
+function egoToLanePointDistance(
+  ego: Point2D,
+  point: Point2D | null | undefined,
+): number | null {
+  if (point == null || ego.x == null || ego.y == null) {
+    return null;
+  }
+  const egoX = finiteOr(ego.x, NaN);
+  const egoY = finiteOr(ego.y, NaN);
+  const pointX = finiteOr(point.x, NaN);
+  const pointY = finiteOr(point.y, NaN);
+  if (
+    !Number.isFinite(egoX) ||
+    !Number.isFinite(egoY) ||
+    !Number.isFinite(pointX) ||
+    !Number.isFinite(pointY)
+  ) {
+    return null;
+  }
+  return Math.hypot(pointX - egoX, pointY - egoY);
+}
+
+interface LaneSlCoordinate {
+  s: number;
+  l: number;
+}
+
+interface LaneTopologySlCoordinates {
+  start: LaneSlCoordinate;
+  end: LaneSlCoordinate;
+}
+
+const kMaxLanePointJumpM = 20.0;
+
+function normalizeLaneComponent(
+  component: NumericPoint2D[],
+): NumericPoint2D[] | null {
+  if (component.length < 2) {
+    return null;
+  }
+  const unique: NumericPoint2D[] = [];
+  component.forEach((point) => {
+    const previous = unique[unique.length - 1];
+    if (
+      previous == null ||
+      Math.hypot(point.x - previous.x, point.y - previous.y) > 1.0e-6
+    ) {
+      unique.push(point);
+    }
+  });
+  if (unique.length < 2) {
+    return null;
+  }
+
+  let increasing = false;
+  let decreasing = false;
+  for (let index = 1; index < unique.length; ++index) {
+    const dx = unique[index].x - unique[index - 1].x;
+    increasing = increasing || dx > 1.0e-6;
+    decreasing = decreasing || dx < -1.0e-6;
+  }
+  if (increasing && decreasing) {
+    return null;
+  }
+  return decreasing ? unique.reverse() : unique;
+}
+
+function polylineLength(points: NumericPoint2D[]): number {
+  let length = 0;
+  for (let index = 1; index < points.length; ++index) {
+    length += Math.hypot(
+      points[index].x - points[index - 1].x,
+      points[index].y - points[index - 1].y,
+    );
+  }
+  return length;
+}
+
+function normalizedLanePoints(points: Point2D[]): NumericPoint2D[] {
+  const finitePoints = validPoints(points)
+    .map((point) => ({
+      x: finiteOr(point.x, NaN),
+      y: finiteOr(point.y, NaN),
+    }));
+  const components: NumericPoint2D[][] = [];
+  let component: NumericPoint2D[] = [];
+  finitePoints.forEach((point) => {
+    const previous = component[component.length - 1];
+    if (
+      previous != null &&
+      Math.hypot(point.x - previous.x, point.y - previous.y) >
+        kMaxLanePointJumpM
+    ) {
+      components.push(component);
+      component = [];
+    }
+    component.push(point);
+  });
+  if (component.length > 0) {
+    components.push(component);
+  }
+
+  let best: NumericPoint2D[] = [];
+  let bestLength = 0;
+  components.forEach((candidate) => {
+    const normalized = normalizeLaneComponent(candidate);
+    if (normalized == null) {
+      return;
+    }
+    const length = polylineLength(normalized);
+    if (length > bestLength) {
+      best = normalized;
+      bestLength = length;
+    }
+  });
+  return best;
+}
+
+function projectPointToLaneSl(
+  point: Point2D,
+  lanePoints: Point2D[],
+): LaneSlCoordinate | null {
+  const pointX = finiteOr(point.x, NaN);
+  const pointY = finiteOr(point.y, NaN);
+  if (!Number.isFinite(pointX) || !Number.isFinite(pointY)) {
+    return null;
+  }
+  const points = normalizedLanePoints(lanePoints);
+  if (points.length < 2) {
+    return null;
+  }
+
+  let accumulatedS = 0;
+  let best: { distance: number; coordinate: LaneSlCoordinate } | null = null;
+  for (let index = 1; index < points.length; ++index) {
+    const start = points[index - 1];
+    const end = points[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const segmentLength = Math.hypot(dx, dy);
+    if (!Number.isFinite(segmentLength) || segmentLength <= 1.0e-6) {
+      continue;
+    }
+    const ratio = clamp(
+      ((pointX - start.x) * dx + (pointY - start.y) * dy) /
+        (segmentLength * segmentLength),
+      0,
+      1,
+    );
+    const projectedX = start.x + ratio * dx;
+    const projectedY = start.y + ratio * dy;
+    const relativeX = pointX - projectedX;
+    const relativeY = pointY - projectedY;
+    const distance = Math.hypot(relativeX, relativeY);
+    const lateral = (dx * relativeY - dy * relativeX) / segmentLength;
+    const candidate = {
+      distance,
+      coordinate: {
+        s: accumulatedS + ratio * segmentLength,
+        l: lateral,
+      },
+    };
+    if (best == null || candidate.distance < best.distance) {
+      best = candidate;
+    }
+    accumulatedS += segmentLength;
+  }
+  return best?.coordinate ?? null;
+}
+
+function laneTopologySlCoordinates(
+  laneLine: LaneLineDebug,
+  topology: NonNullable<LaneLineDebug["lane_topology"]>[number],
+  ego: Point2D,
+): LaneTopologySlCoordinates | null {
+  if (!topology.valid) {
+    return null;
+  }
+  const egoSl = projectPointToLaneSl(ego, laneLine.points);
+  if (egoSl == null) {
+    return null;
+  }
+  const start = {
+    s: topology.start_s - egoSl.s,
+    l: -egoSl.l,
+  };
+  const end = {
+    s: topology.end_s - egoSl.s,
+    l: -egoSl.l,
+  };
+  return { start, end };
+}
+
+function formatSlCoordinate(coordinate: LaneSlCoordinate | null): string {
+  return coordinate == null
+    ? "-"
+    : "s=" +
+        formatMetric(coordinate.s, 2, "m") +
+        ",l=" +
+        formatMetric(coordinate.l, 2, "m");
+}
+
 function formatMetric(
   value: number | null | undefined,
   digits: number,
@@ -3749,6 +4009,40 @@ function drawFrame(
         laneLine,
         transform,
       );
+      if (!isRefLine && visibility.lane) {
+        (laneLine.lane_topology ?? []).forEach((topology, index) => {
+          const label = laneTopologyLabel(topology);
+          if (label == null) {
+            return;
+          }
+          const anchor = laneLinePointAtDistance(
+            normalizedLanePoints(laneLine.points),
+            (topology.start_s + topology.end_s) * 0.5,
+          );
+          if (anchor == null) {
+            return;
+          }
+          const topologySl = laneTopologySlCoordinates(laneLine, topology, {
+            x: frame.ego.x,
+            y: frame.ego.y,
+          });
+          const range =
+            "start{" +
+            formatSlCoordinate(topologySl?.start ?? null) +
+            "} end{" +
+            formatSlCoordinate(topologySl?.end ?? null) +
+            "}";
+          addLabel(
+            layers.labels,
+            label.text + " " + range,
+            anchor,
+            transform,
+            label.color,
+            8,
+            -22 - index * 16,
+          );
+        });
+      }
     });
   }
 
@@ -4608,6 +4902,65 @@ function inspectFrameAt(
         { label: "source", value: formatValue(laneLine.source) },
         { label: "points", value: String(laneLine.points.length) },
       ];
+      if (!isRefLine && laneLine.type !== "LANE_CENTER") {
+        fields.push({
+          label: "ego_to_lane_start",
+          value: formatMetric(
+            egoToLanePointDistance(
+              { x: frame.ego.x, y: frame.ego.y },
+              laneLine.points[0],
+            ),
+            2,
+            "m",
+          ),
+        });
+        fields.push({
+          label: "ego_to_lane_end",
+          value: formatMetric(
+            egoToLanePointDistance(
+              { x: frame.ego.x, y: frame.ego.y },
+              laneLine.points[laneLine.points.length - 1],
+            ),
+            2,
+            "m",
+          ),
+        });
+      }
+      if (!isRefLine && laneLine.lane_topology != null) {
+        const topologyText = laneLine.lane_topology
+          .map((topology) => {
+            let state = topology.lane_overlap ? "OVERLAP" : "NO_OVERLAP";
+            if (topology.lane_split) {
+              state = "SPLIT";
+            } else if (topology.lane_merge) {
+              state = "MERGE";
+            } else if (topology.lane_cross) {
+              state = "CROSS";
+            }
+            const partner =
+              topology.overlap_lane_id !== 0
+                ? " lane=" + String(topology.overlap_lane_id)
+                : "";
+            if (!topology.valid) {
+              return state + partner;
+            }
+            const topologySl = laneTopologySlCoordinates(laneLine, topology, {
+              x: frame.ego.x,
+              y: frame.ego.y,
+            });
+            return (
+              state +
+              partner +
+              " [start{" +
+              formatSlCoordinate(topologySl?.start ?? null) +
+              "}, end{" +
+              formatSlCoordinate(topologySl?.end ?? null) +
+              "}]"
+            );
+          })
+          .join("; ");
+        fields.push({ label: "lane_topology", value: topologyText });
+      }
       if (boundaryType != null) {
         fields.splice(2, 0, {
           label: "boundary",

@@ -558,7 +558,7 @@ void AppendEmLaneLines(const pnc::EmLanes& em_lanes,
 }
 
 void AppendLaneLines(const InputSnapshot& input,
-                     const WorldModel&,
+                     const WorldModel& world_model,
                      SafetyGuardianDebugFrame* debug_frame) {
   if (debug_frame == nullptr) {
     return;
@@ -567,6 +567,34 @@ void AppendLaneLines(const InputSnapshot& input,
     AppendEmLaneLines(input.em_lane_snapshot, debug_frame);
   }
   AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
+  for (auto& lane_line : debug_frame->lane_lines) {
+    constexpr char kLaneCenterPrefix[] = "lane_center_";
+    if (lane_line.id.compare(0, sizeof(kLaneCenterPrefix) - 1,
+                             kLaneCenterPrefix) != 0) {
+      continue;
+    }
+    const std::string lane_id_text =
+        lane_line.id.substr(sizeof(kLaneCenterPrefix) - 1);
+    char* end = nullptr;
+    const long lane_id = std::strtol(lane_id_text.c_str(), &end, 10);
+    if (end == lane_id_text.c_str() || *end != '\0') {
+      continue;
+    }
+    bool has_lane_topology = false;
+    for (const auto& topology : world_model.QueryLaneTopology().infos) {
+      if (topology.lane_id == lane_id) {
+        lane_line.lane_topology.emplace_back(topology);
+        has_lane_topology = true;
+      }
+    }
+    if (!has_lane_topology) {
+      WorldModelLaneTopology no_overlap;
+      no_overlap.lane_id = static_cast<int32_t>(lane_id);
+      no_overlap.type = LaneTopologyType::kNoOverlap;
+      no_overlap.valid = false;
+      lane_line.lane_topology.emplace_back(no_overlap);
+    }
+  }
 }
 
 bool ParseUint32(const std::string& text, uint32_t* value) {

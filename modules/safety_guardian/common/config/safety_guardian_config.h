@@ -44,6 +44,9 @@ struct InputConfig {
 
 struct WorldModelConfig {
   double topic_timeout_sec = 1.0;
+  // Keep the last valid lane topology for debug visualization after the
+  // current frame temporarily loses all topology matches.
+  double lane_topology_hold_sec = 1.0;
   double history_retain_length_m = 50.0;
   double history_min_point_spacing_m = 0.2;
 };
