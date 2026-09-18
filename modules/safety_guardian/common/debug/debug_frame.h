@@ -16,6 +16,7 @@
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
+#include "common/world/lane_topology.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -188,6 +189,7 @@ struct DebugLaneLine {
   std::vector<DebugPoint2D> points;
   // Parallel to points for road boundaries (empty for other lane lines).
   std::vector<std::string> boundary_types;
+  std::vector<WorldModelLaneTopology> lane_topology;
 };
 
 struct DebugPlatoonObject {
