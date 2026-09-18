@@ -10,7 +10,7 @@
 #include <string>
 
 #include "common/geometry/geometry2d.h"
-#include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
 
 namespace deepway {
@@ -37,12 +37,11 @@ bool HasMeaningfulTtc(double ttc_sec) {
 double PrimaryTtcSec(const RiskLedger& ledger) {
   double best = std::numeric_limits<double>::infinity();
   for (const auto& evidence : ledger.evidences()) {
-    if (evidence.source != RiskSource::CLASSIFIED &&
-        evidence.source != RiskSource::PLATOON) {
+    if (!IsObstacleRiskType(evidence.type)) {
       continue;
     }
-    if (HasMeaningfulTtc(evidence.ttc_sec)) {
-      best = std::min(best, evidence.ttc_sec);
+    if (HasMeaningfulTtc(EvidenceTtcSec(evidence))) {
+      best = std::min(best, EvidenceTtcSec(evidence));
     }
   }
   if (!std::isfinite(best) || best >= kMainTtcCapSec) {
@@ -305,11 +304,10 @@ void CheckNeighborOcc(const Frame& frame,
 std::string FindPrimaryNeighborExcludeTargetId(const RiskLedger& ledger) {
   const RiskEvidence* best = nullptr;
   for (const auto& evidence : ledger.evidences()) {
-    if (evidence.source != RiskSource::CLASSIFIED &&
-        evidence.source != RiskSource::PLATOON) {
+    if (!IsObstacleRiskType(evidence.type)) {
       continue;
     }
-    if (evidence.target_id.empty()) {
+    if (EvidenceTargetId(evidence).empty()) {
       continue;
     }
     if (best == nullptr ||
@@ -318,7 +316,7 @@ std::string FindPrimaryNeighborExcludeTargetId(const RiskLedger& ledger) {
       best = &evidence;
     }
   }
-  return best == nullptr ? std::string() : best->target_id;
+  return best == nullptr ? std::string() : EvidenceTargetId(*best);
 }
 
 bool EvaluateLateralNeighborSuppress(

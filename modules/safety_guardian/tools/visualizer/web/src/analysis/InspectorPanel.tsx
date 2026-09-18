@@ -9,6 +9,7 @@ import {
   SafetyGuardianDebugFrame,
   detectedRiskSeverity,
   detectedRiskSource,
+  evidenceType,
   severityColor,
 } from "../data/debugFrame";
 import {
@@ -192,7 +193,7 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
   value: number | null;
   unit: string;
 } {
-  switch (String(evidence.source ?? "")) {
+  switch (evidenceType(evidence)) {
     case "COLLISION":
       return {
         label: isMeaningfulMetric(evidence.buffered_contour_distance_m)
@@ -215,9 +216,19 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
         unit: "m",
       };
     case "PLATOON":
+    case "PLATOON_LEAD_FCW":
       return {
         label: "longitudinal distance",
         value: evidence.longitudinal_distance_m ?? null,
+        unit: "m",
+      };
+    case "SIDE_SQUEEZE":
+    case "SIDE_MERGING":
+    case "SIDE_VRU":
+    case "POTENTIAL_CUT_IN":
+      return {
+        label: "gap",
+        value: firstFiniteMetric(evidence.gap_m, evidence.lateral_distance_m),
         unit: "m",
       };
     default:
@@ -426,16 +437,16 @@ function RiskTab({
               return (
                 <details
                   className="evidence-item expandable"
-                  key={`${index}-${evidence.source}`}
+                  key={`${index}-${evidenceType(evidence)}`}
                 >
                   <summary className="evidence-head">
-                    <span>{evidence.source}</span>
+                    <span>{evidenceType(evidence)}</span>
                     <span style={{ color: severityColor(severity) }}>
                       {evidence.severity}
                     </span>
                   </summary>
                   <div className="evidence-summary">
-                    {evidence.source} · {metric.label}{" "}
+                    {evidenceType(evidence)} · {metric.label}{" "}
                     {formatNumber(metric.value)} {metric.unit} · TTC{" "}
                     {formatNumber(collisionTimeSec)} s
                   </div>

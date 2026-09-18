@@ -325,12 +325,15 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   if (config.suppress_when_side_merging && alarms->side_merging_warn.active) {
     for (const auto& evidence :
          frame->safety_codriver_model().risk_ledger.evidences()) {
-      if (evidence.source != RiskSource::CLASSIFIED ||
-          evidence.hazard_class != RiskHazardClass::SIDE_MERGING) {
+      if (evidence.type != RiskType::SIDE_MERGING) {
         continue;
       }
-      suppress_left = suppress_left || evidence.forbid_left;
-      suppress_right = suppress_right || evidence.forbid_right;
+      suppress_left =
+          suppress_left ||
+          ForbidsLeft(evidence.suggested_action.lateral_not_action);
+      suppress_right =
+          suppress_right ||
+          ForbidsRight(evidence.suggested_action.lateral_not_action);
     }
   }
 
@@ -514,10 +517,11 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::POTENTIAL_CUT_IN, best_severity, "potential_cut_in",
+        RiskType::POTENTIAL_CUT_IN, best_severity, "potential_cut_in",
         classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
         hit_right, true,
-        classified_alarm::FindProcessedObstacle(processed, hit_id));
+        classified_alarm::FindProcessedObstacle(processed, hit_id),
+        std::nullopt, best_gap, best_ttc_lat, best_v_close);
   }
 
   std::string info;

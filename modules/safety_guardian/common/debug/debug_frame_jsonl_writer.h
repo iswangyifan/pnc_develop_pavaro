@@ -14,9 +14,11 @@ namespace deepway {
 namespace safety_guardian {
 
 std::string RiskSeverityToString(RiskSeverity severity);
-std::string RiskSourceToString(RiskSource source);
-std::string RiskHazardClassToString(RiskHazardClass hazard);
+std::string RiskTypeToString(RiskType type);
+std::string CollisionEventSourceToString(CollisionEventSource source);
 std::string RiskDirectionToString(RiskDirection direction);
+std::string LateralNotActionToString(LateralNotAction action);
+std::string LonNotActionToString(LonNotAction action);
 std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame);
 void WriteDebugFrameJsonl(const SafetyGuardianDebugFrame& frame,
                           std::ostream* output);

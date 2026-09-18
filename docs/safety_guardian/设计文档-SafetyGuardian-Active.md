@@ -16,25 +16,27 @@
 
 ## 1. 结论先行
 
-Active 把本帧账本收成一个三轴动作盒，再在盒里选出一条轨迹并跟住。
+Active 把本帧账本收成**一个**统一动作盒（本车道 / 旁车道 × 左 / 右 × 是否叠小刹，外加仅刹车），再在盒里按固定顺序选出一条轨迹并跟住。不保留 AEB / AES / LTCP 功能名，但覆盖这三套的效果。
 
 ```text
-RiskLedger
-  → SearchSpaceTask        开不开盒、三轴能不能走
-  → TrajectorySearchTask   刹 / 左 / 右 / 紧急刹
+RiskLedger + WorldModel
+  → SearchSpaceTask        开不开盒、各档能不能走
+  → TrajectorySearchTask   本车道 → 本车道+小刹 → 刹得住才仅刹车 → 刹不住才旁车道 → 紧急刹
   → TrajectoryTrackingTask 填 GuardianOutput
   → ApplyOutputGuards      权限不够则剥掉命令
 ```
 
-| 轴 | 谁决定开 | 谁真正用 |
+| 档 | 谁决定开 | 谁真正用 |
 |---|---|---|
-| 刹 `allow_brake` | **纵向权限** AND 账本 AND（后向可一票否决） | Search：先刹或让不开再刹 |
-| 左 `allow_left` | 场景能让（含横向权限 + hold）**且** 账本没禁左 | Search：横向循环 |
-| 右 `allow_right` | 对称 | 对称 |
+| 仅刹车 `allow_brake` | 纵向权限 AND 账本硬票；后向 WARNING 软票在前方 IMM+ 时忽略 | Search 第 3 档 |
+| 小刹 `allow_small_brake` | 纵向权限 AND 非硬禁刹 | 叠在横向档上 |
+| 本车道左/右 | 横向权限 + 剩余宽度（不要求虚线/邻道）AND 账本没禁该侧 | Search 第 1–2 档 |
+| 旁车道左/右 | 虚线/邻道/占用（仿 eAES）AND 账本没禁该侧；后向只关变道侧 | Search 第 4–5 档 |
+| `allow_left/right` | 本车道 OR 旁车道（兼容别名） | log / 旧字段 |
 
-`search_required = 任一轴开着`。三轴全关时盒仍 `valid`（知道「想动但动不了」），不搜轨迹。
+`search_required = 任一档开着`。全关时盒仍 `valid`，不搜轨迹。
 
-默认搜轨迹顺序：**刹得住就先刹**。账本里有 **IMMINENT/CRITICAL** 侧向挤压 / 汇入 / 侧向 VRU，且左右至少一轴开着时，改为 **先让，让不开再刹**。primary 为 CRITICAL 时跳过「温和最小刹优先」。
+搜索顺序固定：**本车道躲 → 本车道+小刹 → 刹得住才仅刹车 → 刹不住才旁车道（可叠小刹）→ 旁车道也没有再紧急刹**。左右在同一档内按 `prefer_direction`（躲开账本威胁侧）先试。CRITICAL 不跳过旁车道。
 
 ---
 
@@ -78,9 +80,9 @@ ResponseActionTask
 
 多条合格时 `BetterRiskEvidence`：severity → source 优先级（分类 85 > 编队 75）→ 距离/TTC 越小越急 → confidence。
 
-Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` / `severity`）。约束收账本里的非默认票（当前只有编队 / 分类会写）。
+Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` / `severity`）。约束按 type/severity 分档，见 3.3。
 
-例：前方分类 IMMINENT 当 primary，后向 WARNING 不当 primary，但会把刹车（以及左右）关掉。
+例：前方分类 IMMINENT 当 primary，后向 WARNING 不当 primary；后向只关旁车道变道侧，**不关**前方仅刹车和本车道。
 
 ### 3.2 盒参数（跟哪条 primary 无关）
 
@@ -88,68 +90,66 @@ Primary 只决定盒上挂名（`primary_evidence_id` / `source` / `target_id` /
 
 | 字段 | 默认来源 | 谁用 |
 |---|---|---|
-| `required_clearance_m` | `lateral_escape.required_clearance_m` = 0.8 m | 本任务判断 freespace；AES 真正判别再读配置 |
-| `lateral_shift_max_m` | `lateral_escape.lateral_shift_m` = 3.5 m | AES：从 `min=0.2` 每 `0.2` 扫到上限 |
-| `deceleration_max_mps2` | 能力上限，否则配置，再否则 5.0 | 刹车封顶 |
+| `required_clearance_m` | `lateral_escape.required_clearance_m` = 0.8 m | 旁车道 freespace 判定 |
+| `in_lane_shift_max_m` | 标线剩余宽度，夹到 `in_lane_max_offset_m` = 0.5 m | 本车道带 |
+| `neighbor_shift_min/max_m` | 本车道上限之后 … `lateral_shift_m` = 3.5 m | 旁车道带 |
+| `small_deceleration_mps2` | `−lateral_escape.decelerate_mps2`，默认 2.0 | 横向叠小刹 |
+| `deceleration_max_mps2` | 能力上限，否则配置，再否则 5.0 | 仅刹车封顶 |
 | `horizon_sec` | **永远** `collision.future_trajectory_horizon_sec` = 4.0 s | 选定轨迹有效期 |
 | `action_start/complete` | 帧时间 / start+horizon | 目前不截断搜索 |
-| `search_time_budget_ms` | 结构体默认 40 | AES 截止 |
+| `search_time_budget_ms` | 结构体默认 40 | 横向截止 |
 | `deceleration_min/step` | 0.5 / 0.5 | 所需减速度向上取整 |
 
-CRITICAL 不会把横移/减速度放到更大。OCC / 编队当挂名时，时域仍是预测那根 4.0 s 尺。
+CRITICAL 不改五档顺序。OCC / 编队当挂名时，时域仍是预测那根尺。
 
-`warning_only`：**没有**任一搜索轴打开，且 **纵向刹车权限未释放** 时置位（`!search_required && !brake_permission_released`）。TrajectorySearch 见到后出 `type=WARNING`、无点列。有 primary、三轴因账本全关但权限已释放时：`warning_only=false`，`search_required=false`，只抄挂名。
+`warning_only`：**没有**任一搜索档打开，且 **纵向刹车权限未释放** 时置位。TrajectorySearch 见到后出 `type=WARNING`、无点列。有 primary、各档因账本/场景全关但权限已释放时：`warning_only=false`，`search_required=false`，只抄挂名。
 
 ### 3.3 约束合并
 
-只收 **非默认票**（`allow_brake=false` 或禁了某一侧）。语义保守：
+一次遍历：选 primary，并按 **type + severity** 分档投票。WARNING 不开盒，但能关轴。
 
-- 刹车 = AND，一票否决
-- 禁左 / 禁右 = OR
-- 不看 severity，没有 primary 豁免
-
-当前会改票的：
-
-| 证据 | allow_brake | forbid_left | forbid_right |
-|---|---|---|---|
-| 后向快速接近 | false | true | true |
-| 挤压 / 汇入 / 侧 VRU | true | 命中侧 | 命中侧 |
-| 潜在加塞 | true | 加塞侧 | 加塞侧 |
-| 预测 / OCC / 编队 | 默认（跳过） | 默认 | 默认 |
-
-COLLISION / OCC 的接触方向不进这三位。几何撞在哪侧和禁哪侧逃逸是断的。
+- 前车 / 前 VRU / 逆行 / 多 VRU / 异常 VRU / 编队 FCW，IMM+：前方需求，仅刹车保持可开
+- 挤压 / 汇入 / 侧 VRU / 加塞：禁命中侧的**本车道和旁车道**
+- 后向快速接近：只禁 **旁车道变道侧**；BRAKE 为软票——有前方 IMM+ 时不关仅刹车，无前方需求时关仅刹车；不关本车道、不关小刹
+- IMM+ `ForbidsBrake`：硬关仅刹车
+- `min_lateral_offset_m` / `target_deceleration_mps2`：所有 IMM+ 取 max，分别抬对应横移带 / 仅刹车下限
 
 没有 primary 时，本遍算出的约束丢弃，不开盒。
 
-### 3.4 三轴能不能开（左右独立 + 刹车权限）
+### 3.4 各档能不能开
 
 ```text
-allow_brake = AllowsLongitudinalBrake(level) && 账本 AND(allow_brake)
-allow_left  = 场景侧通过 && !forbid_left
-allow_right = 对称
+allow_brake = 纵向权限 && !硬禁刹 && !(软禁刹 && !前方IMM+)
+allow_small_brake = 纵向权限 && !硬禁刹
+allow_in_lane_*  = 横向权限 && 剩余宽度≥步长 && !账本禁该侧 && !本车道占用
+allow_neighbor_* = 横向权限 && 虚线/邻道/覆盖 && !占用 && !账本禁该侧（含 hold）
+allow_left  = in_lane_left  || neighbor_left
+allow_right = in_lane_right || neighbor_right
 search_required = allow_brake || allow_left || allow_right
 ```
 
-`side=+1` 为左（车体 y>0），`-1` 为右。场景侧左右各算一遍，必须全过：
+本车道不要求虚线、不要求邻道；路沿当硬边界，剩余宽度对标 LOCP `max_offset`。旁车道沿用原 `EvaluateLaneDeny` + 邻道占用 + 场景 hold。实线 / 无邻道 / `neighbor_occupied` **只关旁车道**。
+
+`side=+1` 为左（车体 y>0），`-1` 为右。**旁车道**场景侧左右各算一遍：
 
 1. `lateral_escape.enabled`
 2. `configured_level >= LONGITUDINAL_LATERAL`（横向权限）
 3. 自车 `HasTimeTrajectory()`
 4. 车道类型允许跨（仿 EAES）
 5. freespace 认为这一侧有空隙（无数据则放行）
-6. **侧向开合滞回**：对 raw 场景通过做 `UpdateHold`（默认 `open_frames=1`，`close_frames=3`），再与账本 `forbid_*`、**邻道目标物占用**合成
+6. **侧向开合滞回**：只对旁车道 raw 场景做 `UpdateHold`（默认 `open_frames=1`，`close_frames=3`）
 
 **邻道目标物抑制（`lateral_escape.neighbor.*`，仿 eAES `CheckNeighbor_obj/occ`）**
 
-对 `processed_prediction_obstacles` + `processed_occ_polygons` 做旁车道占用判定，直接关该侧轴，deny code = `neighbor_occupied`。**不写账本、不亮 HMI**。逃逸主体排除用 primary 的 `target_id`（分类 / 编队）。账本 `forbid_*` 与邻道占用都会立刻关轴，不受 lane hold 滞回保护。
+对 `processed_prediction_obstacles` + `processed_occ_polygons` 做旁车道占用判定，关 **旁车道** 该侧，deny code = `neighbor_occupied`。本车道占用用更窄的「标线内侧」条带，deny = `in_lane_occupied`。**不写账本、不亮 HMI**。逃逸主体排除用 primary 的 `target_id`。
 
-**车道 `LaneTypeDeniesSide`**
+**车道 `EvaluateLaneDeny`（仅旁车道）**
 
 先算看到多远 `end_m`：v < 10 km/h → 10 m；否则 `max(10, v²/(2×2.0))`，v 最高按 90 km/h。
 
-最近一条标线必须是精确的 `LANE_MARK_DASHED`（不是路沿/护栏），且覆盖 `[0, end_m]`。外面还要有邻道或路宽 ≥ 3 m。没有标线 → 禁该侧。双虚线、一边实一边虚目前都不算可跨。
+最近一条标线必须是精确的 `LANE_MARK_DASHED`（不是路沿/护栏），且覆盖 `[0, end_m]`。外面还要有邻道或路宽 ≥ 3 m。没有标线 → 禁旁车道该侧。双虚线、一边实一边虚目前都不算可跨。
 
-**freespace `FreeSpaceAllowsSide`**（偏松）
+**freespace `FreeSpaceAllowsSide`**（只挡旁车道，偏松）
 
 空隙宽度 `max(0.8 m, 半车宽)`，默认半宽 1.3 m → 实际常按 1.3 m。
 
@@ -158,9 +158,9 @@ search_required = allow_brake || allow_left || allow_right
 | 无效或没有采样 | **允许** |
 | `[0, end_m]` 没有有效采样 | **允许** |
 | 任意一个 s 上有一段 interval 从中心盖到 `±free_l` | **允许** |
-| 有采样但都不够宽 | 不允许 |
+| 有采样但都不够宽 | 不允许旁车道 |
 
-没车道线禁、没 freespace 放行，松紧不一致。s=2 m 有空隙、s=20 m 堵死，盒仍开；真堵死交给 Search。
+没车道线禁旁车道、没 freespace 放行。真堵死交给 Search。
 
 刹车轴在盒内已看纵向权限；`ApplyOutputGuards` 出口再剥一遍。
 
@@ -168,7 +168,7 @@ search_required = allow_brake || allow_left || allow_right
 
 ## 4. TrajectorySearch：在盒里选一条
 
-本步 **只认盒子**，再按固定优先级试刹 / 左 / 右。不重选 primary，不改三轴开关，不发控制。
+本步 **只认盒子**，按固定五档顺序取第一条可行。不重选 primary，不改档位开关，不发控制。`SelectedTrajectory.lateral_band` 区分本车道 / 旁车道。
 
 产出只有 `ActionWorkspace.selected_trajectory`。`lateral_escape/` 是内部几何与动力学，**没有选择权**：Task 决定试哪条、何时停。
 
@@ -189,9 +189,8 @@ search_required = allow_brake || allow_left || allow_right
 
 | 读 | 用途 |
 |---|---|
-| `TrajectorySearchSpace` | 三轴、横移/减速度尺、时域、时间预算 |
-| `RiskLedger.FindEvidence(primary_id)` | 估所需减速度 |
-| 全账本 `hazard_class` | 要不要改成先让（见 4.4） |
+| `TrajectorySearchSpace` | 各档开关、两套横移尺、小刹/满刹、时域、时间预算 |
+| `RiskLedger.FindEvidence(primary_id)` | 估仅刹车所需减速度 |
 | 自车预测轨迹 | 刹：沿原路径削速度；让：当参考中心线 |
 | `processed_prediction_obstacles` + `processed_occ_polygons` | 横向清距 / 挂车清距 |
 | `lane_lines` | 横向扫掠不得压实线 / 路沿 / 护栏 |
@@ -205,9 +204,9 @@ search_required = allow_brake || allow_left || allow_right
 
 | 有什么 | 公式 |
 |---|---|
-| 有效 `longitudinal_distance_m` | `v² / (2s)` |
-| 否则有效 `contour_distance_m` | 同上 |
-| 距离都无效，且 `ttc > 1e-3` | `v / ttc` |
+| primary 带 `target_deceleration_mps2` 且未禁刹 | 直接用该值（仍受盒内最大减速度封顶） |
+| 否则有效 `longitudinal_distance_m` | `v² / (2s)` |
+| 否则有效 `ttc > 1e-3` | `v / ttc` |
 | 都没有 | 无穷大（当成刹不住） |
 
 有效 = 有限且绝对值 `< 1e8`。距离 ≤ 1 mm 也走 TTC 分支。
@@ -216,33 +215,17 @@ search_required = allow_brake || allow_left || allow_right
 
 ### 4.4 搜索顺序
 
-`PreferLateralFirst`：账本里出现任一 **IMMINENT / CRITICAL** 的 `SIDE_SQUEEZE` / `SIDE_MERGING` / `SIDE_VRU`，且左右至少一轴开着。WARNING 侧向只改约束，不改搜索顺序。
-
-左右都被盒子关掉时不算「优先让」，退回先刹。
-
-**默认（前向碰撞 / OCC / 编队 / 无侧向优先）：**
+固定五档，命中即停，不做多候选打分：
 
 ```text
-若 primary 不是 CRITICAL：
-  1. allow_brake 且所需 ≤ 上限 → 立刻出最小刹车，不试横向
-  2. 否则按横移从小到大搜左/右
-  3. 让不开：若最小刹仍够用 → 最小刹兜底；否则满上限紧急刹
-
-若 primary 是 CRITICAL：
-  跳过步骤 1 的「温和最小刹优先」→ 先搜横向（轴开着时）；让不开 → 满上限紧急刹
+1. 本车道躲（decel=0，尊重 allow_in_lane_*）
+2. 本车道躲 + 小刹（allow_small_brake）
+3. 仅刹车：allow_brake 且所需减速度 ≤ 上限（刹得住）才出最小刹；否则跳过
+4. 旁车道躲 / 旁车道+小刹（刹不住才到这里，对标 AES）
+5. 旁车道也没有：allow_brake 则紧急刹降速；否则不发刹
 ```
 
-**先让（侧向三类 IMMINENT/CRITICAL 且至少一轴开着）：**
-
-```text
-1. 先搜横向（尊重 allow_left / allow_right）
-2. 没有可行让 → 最小够用刹车（allow_brake 且所需 ≤ 上限；CRITICAL 则直接紧急刹）
-3. 再不够 → 最大减速度紧急刹（不保证避撞）
-```
-
-后向把三轴关死 → `search_required=false`，本步不搜。左右场景都过不了、但刹车还开 → 只走刹，不进横向循环。横向循环里某侧被禁就 `continue`。左右都关时 **不进** 横向收集。`allow_brake=false` 且让不开 → 挂名还在，`valid` 仍 false，reason 写刹车兜底被抑制。无自车时间轨迹 → 同样不搜，reason 写明。每帧清空 `lateral_escape_debug`，避免上一帧残留。
-
-命中一条就返回，**没有多候选打分**。
+同一档内左右按 `prefer_direction`（躲开账本威胁侧）先试。某档对应 `allow_*` 为假则跳过。横向碰撞/动力学/挂车仍走 `EvaluateLateralEscapeOptionWithDynamics`。CRITICAL 与 IMMINENT 同一条链，不在第 3 档提前紧急刹。无自车时间轨迹 → 不搜。每帧清空 `lateral_escape_debug`。
 
 ### 4.5 最小刹车
 
@@ -432,17 +415,17 @@ MONITOR_ONLY 连告警发布也会被挡住（在 conversion 侧）。盒内可�
 
 ## 7. 典型本帧
 
-**A. 仅前方预测 1.5 s 重叠（IMMINENT）**  
-primary = COLLISION。约束默认。场景左右都能让 → 三轴全开。Search **先刹**（若 `v²/2s` ≤ 5）。
+**A. 仅前方分类 1.5 s 重叠（IMMINENT）**  
+primary = 前车。本车道与旁车道均可 → Search **先试本车道**，不成再本车道+小刹；刹得住才仅刹车，刹不住才旁车道。
 
 **B. 前方 CRITICAL + 后向 WARNING**  
-primary 仍是前方。后向禁刹禁左右 → `search_required=false`。不搜。
+primary 仍是前方。后向只关旁车道变道侧；仅刹车和本车道仍开。Search 先本车道；刹得住才仅刹车，刹不住才旁车道，再没有才紧急刹。
 
 **C. 左侧挤压闩上（账本 IMMINENT，禁左，可刹）**  
-primary = CLASSIFIED 挤压。先搜右；没有可行右让 → 最小刹车；再不够 → 紧急刹。
+primary = 挤压。先搜本车道右；不成 +小刹；刹得住才仅刹车，刹不住才旁车道右。
 
 **D. 前方碰撞 + 左侧挤压**  
-primary 多半是碰撞（同档 source 90>85）。约束禁左。因账本有挤压且右轴开着 → **先试右让**，不成再刹。
+约束禁左（本车道+旁车道）。Search 仍先本车道右；刹得住才仅刹车，刹不住才旁车道右，再没有才紧急刹。
 
 **E. 仅分类前车 WARNING**  
 不当 primary，不开盒。HMI 可以亮。
@@ -453,8 +436,8 @@ Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 **G. 有 primary，配置仅为 ALERT_ONLY**  
 账本可刹也被配置关死 → `search_required=false`，`warning_only=true` → Search 出 WARNING，不发控制。
 
-**H. 侧向禁轴 + 前方 IMMINENT**  
-primary 多为前方碰撞；若账本禁左/右（后向、侧向分类等），对应轴关闭；无侧向 IMMINENT 三类时仍默认先刹。
+**H. 实线挡旁车道 + 前方 IMMINENT**  
+旁车道关、本车道开 → 先本车道微让，不成再刹。
 
 ---
 
@@ -465,7 +448,7 @@ primary 多为前方碰撞；若账本禁左/右（后向、侧向分类等）�
 - 不按 primary 的 TTC 缩放横移 / 减速度上限。
 - 横向搜索不取多候选最优，取第一条可行；不用 `SelectLateralEscapeOption` 比左右。
 - 最小刹车不再查碰撞；紧急刹不保证避撞。
-- Search 横向减速度用 `lateral_escape.decelerate_mps2`，不用所需减速度。
+- Search 横向档默认 decel=0；叠小刹才用 `small_deceleration_mps2`。所需减速度只用于仅刹车档。
 - Tracking 不读账本、不换轨迹；跟丢只满刹。
 - SearchSpace **会**把门控刹车权限写进 `allow_brake`；出口 `ApplyOutputGuards` 再剥一次。
 - 不在 Active 里写 HMI。

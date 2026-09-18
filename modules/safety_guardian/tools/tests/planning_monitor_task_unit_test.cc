@@ -124,10 +124,26 @@ Frame MakeFrame(uint64_t sequence_num, double timestamp_sec) {
   return frame;
 }
 
+RiskType PlanningIssueRiskType(const std::string& code) {
+  if (code == "PLANNER_SWAY") {
+    return RiskType::EGO_SWAY;
+  }
+  if (code == "PLANNER_CROSSLANE") {
+    return RiskType::EGO_CROSSLANE;
+  }
+  if (code == "PLANNER_ROAD_DEPARTURE") {
+    return RiskType::EGO_ROAD_DEPARTURE;
+  }
+  return RiskType::EGO_TRAJECTORY_SANITY;
+}
+
 void ExpectPlanningMonitorIssue(const Frame& frame,
                                 const std::string& code) {
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             code + " must not create risk evidence");
+  const auto& evidences = frame.safety_codriver_model().risk_ledger.evidences();
+  ExpectTrue(!evidences.empty() &&
+                 evidences.front().type == PlanningIssueRiskType(code) &&
+                 evidences.front().severity == RiskSeverity::WARNING,
+             code + " should write WARNING ledger evidence");
   const auto& issues = frame.primary_driver_model().issues;
   ExpectTrue(issues.size() == 1, code + " issue count");
   if (issues.empty()) {

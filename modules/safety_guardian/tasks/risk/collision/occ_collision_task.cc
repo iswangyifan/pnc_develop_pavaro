@@ -479,7 +479,7 @@ CollisionEventDebug BuildCollisionEvent(const OccCollisionCandidate &candidate,
                                         const std::string &reason) {
   CollisionEventDebug event;
   event.valid = true;
-  event.source = RiskSource::OCC_COLLISION;
+  event.source = CollisionEventSource::OCC;
   event.severity = candidate.severity;
   event.target_id = BuildOccTargetId(candidate.occ_polygon_index);
   event.time_sec = candidate.contact_detail.valid
@@ -532,36 +532,6 @@ CollisionEventDebug BuildCollisionEvent(const OccCollisionCandidate &candidate,
   event.maneuver_type = 0;
   event.reason = reason;
   return event;
-}
-
-RiskEvidence BuildOccEvidence(const OccCollisionCandidate &candidate) {
-  RiskEvidence evidence;
-  evidence.source = RiskSource::OCC_COLLISION;
-  evidence.severity = candidate.severity;
-  evidence.direction = candidate.contact_detail.valid
-                           ? ContactRegionToRiskDirection(
-                                 candidate.contact_detail.region)
-                           : RiskDirection::FRONT;
-  evidence.target_id = BuildOccTargetId(candidate.occ_polygon_index);
-  evidence.center_distance_m = std::hypot(
-      candidate.occ_center.x - candidate.trajectory_begin.x,
-      candidate.occ_center.y - candidate.trajectory_begin.y);
-  evidence.contour_distance_m = candidate.body_distance_m;
-  evidence.buffered_contour_distance_m = candidate.buffered_distance_m;
-  evidence.stop_corridor_distance_m = candidate.stop_corridor_distance_m;
-  evidence.lateral_distance_m = std::fabs(
-      candidate.occ_center.y - candidate.trajectory_begin.y);
-  evidence.time_to_min_distance_sec =
-      candidate.contact_detail.valid
-          ? candidate.contact_detail.time_sec
-          : 0.5 * (candidate.time_begin + candidate.time_end);
-  if (candidate.overlap) {
-    evidence.time_to_overlap_sec = evidence.time_to_min_distance_sec;
-    evidence.ttc_sec = evidence.time_to_overlap_sec;
-  }
-  evidence.confidence = 1.0;
-  evidence.reason = BuildReason(candidate);
-  return evidence;
 }
 
 PredictionObstacleCollisionConfig BuildOccTractorQueryConfig(
@@ -969,8 +939,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     if (ClassifyOccDebugSeverity(ttc_sec, config) == RiskSeverity::NONE) {
       continue;
     }
-    const RiskEvidence evidence = BuildOccEvidence(candidate);
-    auto collision_event = BuildCollisionEvent(candidate, evidence.reason);
+    auto collision_event = BuildCollisionEvent(candidate, BuildReason(candidate));
     collision_event.absolute_time_sec =
         frame->timestamp_sec() + collision_event.time_sec;
     frame->mutable_collision_event_debug()->events.emplace_back(

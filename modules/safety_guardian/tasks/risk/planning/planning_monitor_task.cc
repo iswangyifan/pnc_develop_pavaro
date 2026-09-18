@@ -4,6 +4,8 @@
 
 #include "tasks/risk/planning/planning_monitor_task.h"
 
+#include "common/risk/risk_evidence_builder.h"
+
 namespace deepway {
 namespace safety_guardian {
 
@@ -39,6 +41,20 @@ void PlanningMonitorTask::RecordIssue(
   issue.duration_sec = result.duration_sec;
   frame->mutable_primary_driver_model()->issues.emplace_back(
       std::move(issue));
+  RiskType type = RiskType::UNKNOWN;
+  if (result.code == "PLANNER_SWAY") {
+    type = RiskType::EGO_SWAY;
+  } else if (result.code == "PLANNER_CROSSLANE") {
+    type = RiskType::EGO_CROSSLANE;
+  } else if (result.code == "PLANNER_ROAD_DEPARTURE") {
+    type = RiskType::EGO_ROAD_DEPARTURE;
+  }
+  if (type != RiskType::UNKNOWN) {
+    frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(
+        BuildEgoPlanningEvidence(type, result.reason, result.side,
+                                 result.metric_name, result.metric,
+                                 result.metric_unit, result.duration_sec));
+  }
 }
 
 PlanningMonitorCheckResult PlanningMonitorTask::HoldIssue(

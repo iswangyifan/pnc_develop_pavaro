@@ -16,7 +16,7 @@ namespace safety_guardian {
 
 struct GuardianOutput {
   RiskSeverity risk_severity = RiskSeverity::NONE;
-  RiskSource risk_source = RiskSource::NONE;
+  RiskType risk_source = RiskType::UNKNOWN;
   std::string risk_target_id;
   std::string primary_risk_evidence_id;
   std::string controlling_evidence_id;

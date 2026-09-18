@@ -10,6 +10,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
@@ -18,6 +19,7 @@
 #include "common/input/input_snapshot.h"
 #include "common/logger.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence_builder.h"
 #include "common/types/ego_state.h"
 #include "common/world/world_model.h"
 #include "lead_vehicle.pb.h"
@@ -485,33 +487,34 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
         proxy, ego, ego_front_offset_m,
         classified_alarm::MakeTtcAndDecelProximityParams(platoon_config));
 
+    SuggestedAction action;
+    action.target_deceleration_mps2 =
+        classified_alarm::OptionalRequiredEgoDecel(proxy, ego,
+                                                   ego_front_offset_m);
     const std::string evidence_target_id =
         HasFollowVehicleId(follow_vehicle_id) ? follow_vehicle_id
                                               : std::to_string(lead->id());
-    RiskEvidence evidence;
-    evidence.source = RiskSource::CLASSIFIED;
-    evidence.severity = severity;
-    evidence.hazard_class = RiskHazardClass::FRONT_VEHICLE;
-    evidence.direction = RiskDirection::FRONT;
-    evidence.forbid_left = false;
-    evidence.forbid_right = false;
-    evidence.allow_brake = true;
-    evidence.target_id = evidence_target_id;
-    evidence.ttc_sec = path_hit.ttc_sec;
-    evidence.time_to_overlap_sec = path_hit.ttc_sec;
-    evidence.longitudinal_distance_m = gap_m;
-    evidence.center_distance_m =
-        lead->has_position()
-            ? std::hypot(lead->position().x(), lead->position().y())
-            : std::fabs(gap_m);
-    evidence.confidence = proxy.confidence;
     std::ostringstream reason;
     reason.setf(std::ios::fixed);
     reason.precision(2);
     reason << "platoon_lead_path_collision"
            << " gap=" << gap_m << "m path_ttc=" << path_hit.ttc_sec
            << "s path_s=" << path_hit.path_s << "m";
-    evidence.reason = reason.str();
+    RiskEvidence evidence = BuildObstacleCollisionEvidence(
+        RiskType::PLATOON_LEAD_FCW, severity, reason.str().c_str(),
+        RiskDirection::FRONT, action, &proxy);
+    auto* collision =
+        std::get_if<ObstacleCollisionDetails>(&evidence.details);
+    if (collision != nullptr) {
+      collision->target_id = evidence_target_id;
+      collision->ttc_sec = path_hit.ttc_sec;
+      collision->time_to_overlap_sec = path_hit.ttc_sec;
+      collision->longitudinal_distance_m = gap_m;
+      collision->center_distance_m =
+          lead->has_position()
+              ? std::hypot(lead->position().x(), lead->position().y())
+              : std::fabs(gap_m);
+    }
     frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   }
 

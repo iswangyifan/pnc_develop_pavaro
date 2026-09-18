@@ -612,7 +612,7 @@ void WriteCollisionEvents(const std::vector<CollisionEventDebug>& events,
       *output << ",";
     }
     *output << "{\"valid\":" << (event.valid ? "true" : "false")
-            << ",\"source\":\"" << RiskSourceToString(event.source)
+            << ",\"source\":\"" << CollisionEventSourceToString(event.source)
             << "\",\"severity\":\"" << RiskSeverityToString(event.severity)
             << "\",\"target_id\":\"" << JsonEscape(event.target_id)
             << "\",\"time_sec\":";
@@ -692,43 +692,35 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
             << JsonEscape(evidence.evidence_id)
             << "\",\"evidence_key\":\""
             << JsonEscape(evidence.evidence_key)
-            << "\",\"source\":\"" << RiskSourceToString(evidence.source)
+            << "\",\"type\":\"" << RiskTypeToString(evidence.type)
             << "\",\"severity\":\""
             << RiskSeverityToString(evidence.severity)
             << "\",\"direction\":\""
             << RiskDirectionToString(evidence.direction)
-            << "\",\"hazard_class\":\""
-            << RiskHazardClassToString(evidence.hazard_class)
             << "\",\"target_id\":\"" << JsonEscape(evidence.target_id)
             << "\",\"ttc_sec\":";
     WriteNumber(evidence.ttc_sec, output);
     *output << ",\"center_distance_m\":";
     WriteNumber(evidence.center_distance_m, output);
-    *output << ",\"contour_distance_m\":";
-    WriteNumber(evidence.contour_distance_m, output);
-    *output << ",\"buffered_contour_distance_m\":";
-    WriteNumber(evidence.buffered_contour_distance_m, output);
-    *output << ",\"stop_corridor_distance_m\":";
-    WriteNumber(evidence.stop_corridor_distance_m, output);
     *output << ",\"longitudinal_distance_m\":";
     WriteNumber(evidence.longitudinal_distance_m, output);
     *output << ",\"lateral_distance_m\":";
     WriteNumber(evidence.lateral_distance_m, output);
     *output << ",\"time_to_overlap_sec\":";
     WriteNumber(evidence.time_to_overlap_sec, output);
-    *output << ",\"time_to_min_distance_sec\":";
-    WriteNumber(evidence.time_to_min_distance_sec, output);
-    *output << ",\"stop_margin_m\":";
-    WriteNumber(evidence.stop_margin_m, output);
+    *output << ",\"gap_m\":";
+    WriteNumber(evidence.gap_m, output);
     *output << ",\"confidence\":";
     WriteNumber(evidence.confidence, output);
-    *output << ",\"allow_brake\":"
-            << (evidence.allow_brake ? "true" : "false")
-            << ",\"forbid_left\":"
-            << (evidence.forbid_left ? "true" : "false")
-            << ",\"forbid_right\":"
-            << (evidence.forbid_right ? "true" : "false")
-            << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
+    *output << ",\"lateral_not_action\":\""
+            << LateralNotActionToString(evidence.lateral_not_action)
+            << "\",\"lon_not_action\":\""
+            << LonNotActionToString(evidence.lon_not_action)
+            << "\",\"min_lateral_offset_m\":";
+    WriteNumber(evidence.min_lateral_offset_m, output);
+    *output << ",\"target_deceleration_mps2\":";
+    WriteNumber(evidence.target_deceleration_mps2, output);
+    *output << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
   }
   *output << "]";
 }
@@ -1109,57 +1101,85 @@ std::string RiskSeverityToString(RiskSeverity severity) {
   }
 }
 
-std::string RiskSourceToString(RiskSource source) {
+std::string RiskTypeToString(RiskType type) {
+  switch (type) {
+    case RiskType::EGO_TRAJECTORY_SANITY:
+      return "EGO_TRAJECTORY_SANITY";
+    case RiskType::EGO_SWAY:
+      return "EGO_SWAY";
+    case RiskType::EGO_CROSSLANE:
+      return "EGO_CROSSLANE";
+    case RiskType::EGO_ROAD_DEPARTURE:
+      return "EGO_ROAD_DEPARTURE";
+    case RiskType::EGO_SLIPPERY_ROAD:
+      return "EGO_SLIPPERY_ROAD";
+    case RiskType::EGO_ROLLOVER:
+      return "EGO_ROLLOVER";
+    case RiskType::EGO_DRIFTING:
+      return "EGO_DRIFTING";
+    case RiskType::EGO_INSUFFICIENT_BRAKING:
+      return "EGO_INSUFFICIENT_BRAKING";
+    case RiskType::FRONT_VEHICLE:
+      return "FRONT_VEHICLE";
+    case RiskType::FRONT_VRU:
+      return "FRONT_VRU";
+    case RiskType::FRONT_BLIND_ZONE:
+      return "FRONT_BLIND_ZONE";
+    case RiskType::SIDE_SQUEEZE:
+      return "SIDE_SQUEEZE";
+    case RiskType::SIDE_MERGING:
+      return "SIDE_MERGING";
+    case RiskType::SIDE_VRU:
+      return "SIDE_VRU";
+    case RiskType::REAR_FAST_APPROACH:
+      return "REAR_FAST_APPROACH";
+    case RiskType::MULTIPLE_VRU:
+      return "MULTIPLE_VRU";
+    case RiskType::VRU_ABNORMAL:
+      return "VRU_ABNORMAL";
+    case RiskType::POTENTIAL_CUT_IN:
+      return "POTENTIAL_CUT_IN";
+    case RiskType::WRONG_WAY:
+      return "WRONG_WAY";
+    case RiskType::PLATOON_LEAD_FCW:
+      return "PLATOON_LEAD_FCW";
+    case RiskType::UNKNOWN:
+    default:
+      return "UNKNOWN";
+  }
+}
+
+std::string CollisionEventSourceToString(CollisionEventSource source) {
   switch (source) {
-    case RiskSource::COLLISION:
-      return "COLLISION";
-    case RiskSource::OCC_COLLISION:
-      return "OCC_COLLISION";
-    case RiskSource::INPUT_HEALTH:
-      return "INPUT_HEALTH";
-    case RiskSource::PLANNING_TRAJECTORY:
-      return "PLANNING_TRAJECTORY";
-    case RiskSource::WORLD_MODEL:
-      return "WORLD_MODEL";
-    case RiskSource::MAIN_FUNCTION:
-      return "MAIN_FUNCTION";
-    case RiskSource::DYNAMICS:
-      return "DYNAMICS";
-    case RiskSource::PLATOON:
-      return "PLATOON";
-    case RiskSource::CLASSIFIED:
-      return "CLASSIFIED";
-    case RiskSource::NONE:
+    case CollisionEventSource::PREDICTION:
+      return "PREDICTION";
+    case CollisionEventSource::OCC:
+      return "OCC";
+    case CollisionEventSource::NONE:
     default:
       return "NONE";
   }
 }
 
-std::string RiskHazardClassToString(RiskHazardClass hazard) {
-  switch (hazard) {
-    case RiskHazardClass::FRONT_VEHICLE:
-      return "FRONT_VEHICLE";
-    case RiskHazardClass::FRONT_VRU:
-      return "FRONT_VRU";
-    case RiskHazardClass::FRONT_BLIND_ZONE:
-      return "FRONT_BLIND_ZONE";
-    case RiskHazardClass::SIDE_SQUEEZE:
-      return "SIDE_SQUEEZE";
-    case RiskHazardClass::SIDE_MERGING:
-      return "SIDE_MERGING";
-    case RiskHazardClass::SIDE_VRU:
-      return "SIDE_VRU";
-    case RiskHazardClass::REAR_FAST_APPROACH:
-      return "REAR_FAST_APPROACH";
-    case RiskHazardClass::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskHazardClass::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskHazardClass::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
-    case RiskHazardClass::WRONG_WAY:
-      return "WRONG_WAY";
-    case RiskHazardClass::NONE:
+std::string LateralNotActionToString(LateralNotAction action) {
+  switch (action) {
+    case LateralNotAction::LEFT:
+      return "LEFT";
+    case LateralNotAction::RIGHT:
+      return "RIGHT";
+    case LateralNotAction::BOTH:
+      return "BOTH";
+    case LateralNotAction::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+std::string LonNotActionToString(LonNotAction action) {
+  switch (action) {
+    case LonNotAction::BRAKE:
+      return "BRAKE";
+    case LonNotAction::NONE:
     default:
       return "NONE";
   }
@@ -1215,7 +1235,7 @@ void WriteSelectedTrajectory(const SelectedTrajectory& trajectory,
   WriteNumber(trajectory.horizon_sec, output);
   *output << ",\"severity\":\""
           << RiskSeverityToString(trajectory.severity)
-          << "\",\"source\":\"" << RiskSourceToString(trajectory.source)
+          << "\",\"source\":\"" << RiskTypeToString(trajectory.source)
           << "\",\"target_id\":\"" << JsonEscape(trajectory.target_id)
           << "\",\"direction\":" << trajectory.direction
           << ",\"lateral_shift_m\":";
@@ -1435,16 +1455,14 @@ void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
           << codriver.risk_evidence_count
           << ",\"has_highest_risk\":"
           << (codriver.has_highest_risk ? "true" : "false")
-          << ",\"highest_risk\":{\"source\":\""
-          << RiskSourceToString(codriver.highest_risk.source)
+          << ",\"highest_risk\":{\"type\":\""
+          << RiskTypeToString(codriver.highest_risk.type)
           << "\",\"severity\":\""
           << RiskSeverityToString(codriver.highest_risk.severity)
           << "\",\"target_id\":\""
           << JsonEscape(codriver.highest_risk.target_id)
           << "\",\"center_distance_m\":";
   WriteNumber(codriver.highest_risk.center_distance_m, output);
-  *output << ",\"contour_distance_m\":";
-  WriteNumber(codriver.highest_risk.contour_distance_m, output);
   *output << ",\"longitudinal_distance_m\":";
   WriteNumber(codriver.highest_risk.longitudinal_distance_m, output);
   *output << ",\"ttc_sec\":";
@@ -1783,7 +1801,7 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"risk\":{\"severity\":\""
          << RiskSeverityToString(frame.risk_severity)
-         << "\",\"source\":\"" << RiskSourceToString(frame.risk_source)
+         << "\",\"type\":\"" << RiskTypeToString(frame.risk_source)
          << "\",\"reason\":\"" << JsonEscape(frame.reason) << "\"}";
 
   stream << ",\"action_trace\":{\"primary_risk_evidence_id\":\""
