@@ -116,7 +116,7 @@ class ConstraintProjection {
     kNoConflict,  // 参考轨迹与它时空上不冲突，本候选不约束它
     kEvadeLeft,
     kEvadeRight,
-    kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
+    kBlocked,     // 横穿目标，或两侧都绕不过去：交给纵向半平面
   };
 
   // 墙建在哪。自车在超的目标按完整余量让；从后面超上来或长时间并行的车只保
@@ -167,6 +167,22 @@ class ConstraintProjection {
   bool IsCutInAhead(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                     const ConstraintObstacle& obs,
                     const std::vector<State>& X_ref) const;
+
+  // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
+  // 是则返回压进来的那一步，否则 -1。
+  int CrossingStep(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+                   const ConstraintObstacle& obs) const;
+
+  // 原始预测第 step 步的车身离参考线的横向距离（骑线为 0），并回传位姿和 s。
+  // 失败返回 false。
+  bool RawEdgeL(const ReferenceLine& ref_line, const ConstraintObstacle& obs,
+                int step, pnc::PathPoint* const pose, double* const s,
+                double* const edge_l) const;
+
+  // 自车按最大减速度刹车，目标第 step 步压进参考线后两车的最小纵向车距，
+  // 负值即刹不住。
+  double MinGapWhenBraking(const ConstraintObstacle& obs,
+                           const std::vector<State>& X_ref, int step) const;
 
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
