@@ -56,9 +56,28 @@ Frame MakeFrame(uint64_t sequence_num, double timestamp_sec,
   return frame;
 }
 
+RiskType DynamicsIssueRiskType(const std::string& code) {
+  if (code == "SLIPPERY_ROAD") {
+    return RiskType::EGO_SLIPPERY_ROAD;
+  }
+  if (code == "VEHICLE_ROLLOVER") {
+    return RiskType::EGO_ROLLOVER;
+  }
+  if (code == "VEHICLE_DRIFTING") {
+    return RiskType::EGO_DRIFTING;
+  }
+  if (code == "INSUFFICIENT_BRAKING_CAPACITY") {
+    return RiskType::EGO_INSUFFICIENT_BRAKING;
+  }
+  return RiskType::UNKNOWN;
+}
+
 void ExpectDynamicsIssue(const Frame& frame, const std::string& code) {
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             code + " must not create risk evidence");
+  const auto& evidences = frame.safety_codriver_model().risk_ledger.evidences();
+  ExpectTrue(!evidences.empty() &&
+                 evidences.front().type == DynamicsIssueRiskType(code) &&
+                 evidences.front().severity == RiskSeverity::WARNING,
+             code + " should write WARNING ledger evidence");
   const auto& issues = frame.ego_model().issues;
   ExpectTrue(issues.size() == 1, code + " issue count");
   if (issues.empty()) {

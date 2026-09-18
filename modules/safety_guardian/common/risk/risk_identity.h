@@ -15,59 +15,51 @@
 namespace deepway {
 namespace safety_guardian {
 
-inline const char* RiskSourceIdToken(RiskSource source) {
-  switch (source) {
-    case RiskSource::COLLISION:
-      return "collision";
-    case RiskSource::MAIN_FUNCTION:
-      return "main_function";
-    case RiskSource::DYNAMICS:
-      return "dynamics";
-    case RiskSource::PLATOON:
-      return "platoon";
-    case RiskSource::INPUT_HEALTH:
-      return "input_health";
-    case RiskSource::PLANNING_TRAJECTORY:
-      return "planning_trajectory";
-    case RiskSource::WORLD_MODEL:
-      return "world_model";
-    case RiskSource::OCC_COLLISION:
-      return "occ_collision";
-    case RiskSource::CLASSIFIED:
-      return "classified";
-    case RiskSource::NONE:
-    default:
-      return "none";
-  }
-}
-
-inline const char* RiskHazardClassIdToken(RiskHazardClass hazard) {
-  switch (hazard) {
-    case RiskHazardClass::FRONT_VEHICLE:
+inline const char* RiskTypeIdToken(RiskType type) {
+  switch (type) {
+    case RiskType::EGO_TRAJECTORY_SANITY:
+      return "ego_trajectory_sanity";
+    case RiskType::EGO_SWAY:
+      return "ego_sway";
+    case RiskType::EGO_CROSSLANE:
+      return "ego_crosslane";
+    case RiskType::EGO_ROAD_DEPARTURE:
+      return "ego_road_departure";
+    case RiskType::EGO_SLIPPERY_ROAD:
+      return "ego_slippery_road";
+    case RiskType::EGO_ROLLOVER:
+      return "ego_rollover";
+    case RiskType::EGO_DRIFTING:
+      return "ego_drifting";
+    case RiskType::EGO_INSUFFICIENT_BRAKING:
+      return "ego_insufficient_braking";
+    case RiskType::FRONT_VEHICLE:
       return "front_vehicle";
-    case RiskHazardClass::FRONT_VRU:
+    case RiskType::FRONT_VRU:
       return "front_vru";
-    case RiskHazardClass::FRONT_BLIND_ZONE:
+    case RiskType::FRONT_BLIND_ZONE:
       return "front_blind_zone";
-    case RiskHazardClass::SIDE_SQUEEZE:
+    case RiskType::SIDE_SQUEEZE:
       return "side_squeeze";
-    case RiskHazardClass::SIDE_MERGING:
+    case RiskType::SIDE_MERGING:
       return "side_merging";
-    case RiskHazardClass::SIDE_VRU:
+    case RiskType::SIDE_VRU:
       return "side_vru";
-    case RiskHazardClass::REAR_FAST_APPROACH:
+    case RiskType::REAR_FAST_APPROACH:
       return "rear_fast_approach";
-    case RiskHazardClass::MULTIPLE_VRU:
+    case RiskType::MULTIPLE_VRU:
       return "multiple_vru";
-    case RiskHazardClass::VRU_ABNORMAL:
+    case RiskType::VRU_ABNORMAL:
       return "vru_abnormal";
-    case RiskHazardClass::POTENTIAL_CUT_IN:
+    case RiskType::POTENTIAL_CUT_IN:
       return "potential_cut_in";
-    case RiskHazardClass::WRONG_WAY:
+    case RiskType::WRONG_WAY:
       return "wrong_way";
-    case RiskHazardClass::NONE:
+    case RiskType::PLATOON_LEAD_FCW:
+      return "platoon_lead_fcw";
+    case RiskType::UNKNOWN:
     default:
-      return "none";
+      return "unknown";
   }
 }
 
@@ -111,10 +103,9 @@ inline std::string StableRiskIdToken(const std::string& value,
 }
 
 inline std::string BuildRiskEvidenceKey(const RiskEvidence& evidence) {
-  return std::string("risk/") + RiskSourceIdToken(evidence.source) + "/" +
-         RiskHazardClassIdToken(evidence.hazard_class) + "/" +
-         StableRiskIdToken(evidence.target_id, "global") + "/" +
-         RiskDirectionIdToken(evidence.direction);
+  return std::string("risk/") + RiskTypeIdToken(evidence.type) + "/" +
+         StableRiskIdToken(EvidenceTargetId(evidence), "global") + "/" +
+         RiskDirectionIdToken(EvidenceDirection(evidence));
 }
 
 inline void AssignRiskEvidenceIdentity(

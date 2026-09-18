@@ -264,6 +264,87 @@ void SafetyOutputConversion(
       proto.safety_control_debug().reserved_9());
   msg->mutable_safety_control_debug()->set_reserved_10(
       proto.safety_control_debug().reserved_10());
+
+  msg->mutable_safety_control_debug()->set_aes_lon_distance_buffer(
+      proto.safety_control_debug().aes_lon_distance_buffer());
+  msg->mutable_safety_control_debug()->set_aes_lat_distance_buffer(
+      proto.safety_control_debug().aes_lat_distance_buffer());
+  msg->mutable_safety_control_debug()->set_aeb_lon_distance_buffer(
+      proto.safety_control_debug().aeb_lon_distance_buffer());
+
+  // AEB
+  msg->mutable_safety_control_debug()->set_fcw_inhibit_mask(
+      proto.safety_control_debug().fcw_inhibit_mask());
+  msg->mutable_safety_control_debug()->set_aeb_inhibit_mask(
+      proto.safety_control_debug().aeb_inhibit_mask());
+  msg->mutable_safety_control_debug()->set_aeb_target_obstacle_id(
+      proto.safety_control_debug().aeb_target_obstacle_id());
+  msg->mutable_safety_control_debug()->set_aeb_current_distance(
+      proto.safety_control_debug().aeb_current_distance());
+  msg->mutable_safety_control_debug()->set_aeb_warning_distance(
+      proto.safety_control_debug().aeb_warning_distance());
+  msg->mutable_safety_control_debug()->set_fcw_cip(
+      proto.safety_control_debug().fcw_cip());
+  msg->mutable_safety_control_debug()->set_aeb_cip(
+      proto.safety_control_debug().aeb_cip());
+
+  // ltcp
+  msg->mutable_safety_control_debug()->set_lat_risk_side(
+      proto.safety_control_debug().lat_risk_side());
+
+  // eAES
+  msg->mutable_safety_control_debug()->set_aes_main_tar_id(
+      proto.safety_control_debug().aes_main_tar_id());
+  msg->mutable_safety_control_debug()->set_aes_main_tar_type(
+      proto.safety_control_debug().aes_main_tar_type());
+  msg->mutable_safety_control_debug()->set_aes_main_tar_scenetype(
+      proto.safety_control_debug().aes_main_tar_scenetype());
+  msg->mutable_safety_control_debug()->set_aes_main_tar_ttc(
+      proto.safety_control_debug().aes_main_tar_ttc());
+  msg->mutable_safety_control_debug()->set_aes_main_tar_posnx(
+      proto.safety_control_debug().aes_main_tar_posnx());
+  msg->mutable_safety_control_debug()->set_aes_main_tar_posny(
+      proto.safety_control_debug().aes_main_tar_posny());
+  msg->mutable_safety_control_debug()->set_aes_left_cond_bits(
+      proto.safety_control_debug().aes_left_cond_bits());
+  msg->mutable_safety_control_debug()->set_aes_right_cond_bits(
+      proto.safety_control_debug().aes_right_cond_bits());
+  msg->mutable_safety_control_debug()->set_aes_main_tar_overlap(
+      proto.safety_control_debug().aes_main_tar_overlap());
+  msg->mutable_safety_control_debug()->set_aes_latdistlimit_left(
+      proto.safety_control_debug().aes_latdistlimit_left());
+  msg->mutable_safety_control_debug()->set_aes_latdistlimit_right(
+      proto.safety_control_debug().aes_latdistlimit_right());
+  msg->mutable_safety_control_debug()->set_aes_plan_transtime(
+      proto.safety_control_debug().aes_plan_transtime());
+  msg->mutable_safety_control_debug()->set_aes_plan_latoffset(
+      proto.safety_control_debug().aes_plan_latoffset());
+  msg->mutable_safety_control_debug()->set_aes_plan_ttc(
+      proto.safety_control_debug().aes_plan_ttc());
+  msg->mutable_safety_control_debug()->set_aes_plan_leftavoid(
+      proto.safety_control_debug().aes_plan_leftavoid());
+  msg->mutable_safety_control_debug()->set_aes_plan_rightavoid(
+      proto.safety_control_debug().aes_plan_rightavoid());
+  msg->mutable_safety_control_debug()->set_aes_plan_direction(
+      proto.safety_control_debug().aes_plan_direction());
+  msg->mutable_safety_control_debug()->set_aes_plan_hostcurvrad(
+      proto.safety_control_debug().aes_plan_hostcurvrad());
+  msg->mutable_safety_control_debug()->set_aes_mm_featureactive(
+      proto.safety_control_debug().aes_mm_featureactive());
+  msg->mutable_safety_control_debug()->set_aes_innerstate(
+      proto.safety_control_debug().aes_innerstate());
+  msg->mutable_safety_control_debug()->set_aes_lat_dist_preview(
+      proto.safety_control_debug().aes_lat_dist_preview());
+  msg->mutable_safety_control_debug()->set_aes_hdg_preview(
+      proto.safety_control_debug().aes_hdg_preview());
+  msg->mutable_safety_control_debug()->set_aes_steer_complete(
+      proto.safety_control_debug().aes_steer_complete());
+  msg->mutable_safety_control_debug()->set_aes_control_active(
+      proto.safety_control_debug().aes_control_active());
+  msg->mutable_safety_control_debug()->set_aes_control_angle(
+      proto.safety_control_debug().aes_control_angle());
+  msg->mutable_safety_control_debug()->set_aes_arbi_state(
+      proto.safety_control_debug().aes_arbi_state());
   // safety monitor debug
   // msg->safety_monitor_debug.vehicle_mass_estimated_timer =
   //     proto.safety_monitor_debug().vehicle_mass_estimated_timer();

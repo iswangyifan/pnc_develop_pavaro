@@ -31,6 +31,7 @@ import {
   RiskEvidenceDebug,
   RiskSeverity,
   SafetyGuardianDebugFrame,
+  evidenceType,
   severityColor,
 } from "../data/debugFrame";
 import {
@@ -715,7 +716,7 @@ function riskSeverityForTarget(
   targetId: string,
 ): string | null {
   for (const evidence of frame.risk_evidences ?? []) {
-    if (String(evidence.source) !== source) {
+    if (evidenceType(evidence) !== source) {
       continue;
     }
     if (targetId !== "" && String(evidence.target_id) !== targetId) {
@@ -3476,7 +3477,8 @@ function hasMeasurementGeometry(measurement: MeasurementState): boolean {
 }
 
 function isOccCollisionSource(source: unknown): boolean {
-  return String(source ?? "") === "OCC_COLLISION";
+  const value = String(source ?? "");
+  return value === "OCC" || value === "OCC_COLLISION";
 }
 
 function hasOccCollisionEvent(frame: SafetyGuardianDebugFrame): boolean {
@@ -4213,7 +4215,8 @@ function drawFrame(
           .filter((obstacle) => obstacle.id === targetId)
           .forEach((obstacle) => {
             const currentEvidencePolygon =
-              evidence.source === "COLLISION"
+              evidenceType(evidence) === "COLLISION" ||
+                evidenceType(evidence) === "FRONT_VEHICLE"
                 ? collisionObstacleFootprint(obstacle)
                 : obstacle.polygon;
             const futurePrediction = futureSnapshotMode
@@ -4262,7 +4265,7 @@ function drawFrame(
             );
           });
       } else if (
-        isOccCollisionSource(evidence.source) &&
+        isOccCollisionSource(evidenceType(evidence)) &&
         !occCollisionEventVisible
       ) {
         const occIndex = occIndexFromTargetId(evidence.target_id);

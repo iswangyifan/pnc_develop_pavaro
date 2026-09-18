@@ -317,8 +317,10 @@ struct SideSqueezeAlarmConfig {
   std::size_t consecutive_frames = 3;
   // Lateral TTC (needs min_lat_closing): WARNING / IMMINENT / CRITICAL.
   // Gap bands cover already-close cases where TTC is undefined or slow.
-  // WARNING gap still fires for stationary / slow occupancy; only suppress
-  // when lateral departing speed is too high (not a squeeze).
+  // WARNING gap still fires for stationary / slow occupancy in [0, warning_gap];
+  // negative SideGapM (SL overlap) is not occupancy. is_static zeros lateral
+  // closing so residual vy cannot make TTC. Suppress occupancy when lateral
+  // departing speed is too high (not a squeeze).
   double min_lat_closing_mps = 0.3;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
@@ -328,12 +330,13 @@ struct SideSqueezeAlarmConfig {
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.30;
   double critical_gap_m = 0.10;
-  // Occupancy gap (stationary / slow) is "already hugging the body". The wide
-  // ego_left/right_area includes 2 adjacent lanes and 3 m past tractor+trailer,
-  // and at large articulation the convex hull of those strips can swallow
-  // parked cars behind the combination. Gap hits therefore also require the
-  // 2 m high-risk side band (no longitudinal extend). Lateral TTC still uses
-  // the wide side band so approaching traffic remains covered.
+  // Occupancy gap (stationary / slow) is "already hugging the body" with a
+  // non-negative SideGapM. The wide ego_left/right_area includes 2 adjacent
+  // lanes and 3 m past tractor+trailer, and at large articulation the convex
+  // hull of those strips can swallow parked cars behind the combination. Gap
+  // hits therefore also require the 2 m high-risk side band (no longitudinal
+  // extend). Lateral TTC still uses the wide side band so approaching traffic
+  // remains covered; is_static targets do not use TTC.
   bool occupancy_require_high_risk_area = true;
   // Crossing / perpendicular traffic is not a squeeze partner. Skip when
   // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
@@ -403,7 +406,7 @@ struct PotentialCutInAlarmConfig {
   // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
   // When side_merging is active this frame, suppress cut-in on the same side
-  // only (ledger SIDE_MERGING forbid_left / forbid_right).
+  // only (ledger SIDE_MERGING lateral_not_action).
   bool suppress_when_side_merging = true;
   double min_lat_closing_mps = 0.3;
   double min_speed_mps = 1.0;
@@ -537,6 +540,8 @@ struct LateralEscapeConfig {
   std::string stanley_controller_conf_file = "stanley_controller_conf.pb.txt";
   // Search-space lane gate.
   bool require_dashed_marking = true;
+  // In-lane dodge cap, LOCP-style remaining width clamp.
+  double in_lane_max_offset_m = 0.5;
   double neighbor_min_abs_l_m = 3.0;
   double coverage_min_m = 10.0;
   double coverage_decel_mps2 = 2.0;

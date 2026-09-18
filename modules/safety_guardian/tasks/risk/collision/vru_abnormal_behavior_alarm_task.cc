@@ -257,7 +257,7 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
     SetOneDirectionFromRegion(alarms, *hit_obstacle);
     classified_alarm::AppendClassifiedEvidence(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::VRU_ABNORMAL, "vru_abnormal",
+        RiskType::VRU_ABNORMAL, "vru_abnormal",
         classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
         true, hit_obstacle);
   }

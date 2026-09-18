@@ -235,25 +235,21 @@ struct DebugRiskTrigger {
 struct DebugRiskEvidence {
   std::string evidence_id;
   std::string evidence_key;
-  RiskSource source = RiskSource::NONE;
+  RiskType type = RiskType::UNKNOWN;
   RiskSeverity severity = RiskSeverity::NONE;
   RiskDirection direction = RiskDirection::NONE;
-  RiskHazardClass hazard_class = RiskHazardClass::NONE;
   std::string target_id;
   double ttc_sec = 1.0e9;
   double center_distance_m = 1.0e9;
-  double contour_distance_m = 1.0e9;
-  double buffered_contour_distance_m = 1.0e9;
-  double stop_corridor_distance_m = 1.0e9;
   double longitudinal_distance_m = 1.0e9;
   double lateral_distance_m = 1.0e9;
   double time_to_overlap_sec = 1.0e9;
-  double time_to_min_distance_sec = 1.0e9;
-  double stop_margin_m = 1.0e9;
+  double gap_m = 1.0e9;
   double confidence = 0.0;
-  bool allow_brake = true;
-  bool forbid_left = false;
-  bool forbid_right = false;
+  LateralNotAction lateral_not_action = LateralNotAction::NONE;
+  LonNotAction lon_not_action = LonNotAction::NONE;
+  double min_lateral_offset_m = 1.0e9;
+  double target_deceleration_mps2 = 1.0e9;
   std::string reason;
 };
 
@@ -667,7 +663,7 @@ struct SafetyGuardianDebugFrame {
   std::vector<CollisionEventDebug> collision_events;
   std::vector<DebugRiskEvidence> risk_evidences;
   RiskSeverity risk_severity = RiskSeverity::NONE;
-  RiskSource risk_source = RiskSource::NONE;
+  RiskType risk_source = RiskType::UNKNOWN;
   std::string reason;
   std::string primary_risk_evidence_id;
   std::string controlling_evidence_id;

@@ -32,6 +32,18 @@ double LateralDepartingFromEgo(bool left_side, double vel_y_rel) {
   return -LateralClosingTowardEgo(left_side, vel_y_rel);
 }
 
+// Static prediction objects keep residual vy; TTC must not treat that as
+// a squeeze. Occupancy still uses the parked-car gap path.
+double EffectiveVelYRel(const WorldModelObstacle& obstacle) {
+  return obstacle.is_static ? 0.0 : obstacle.vel_y_rel;
+}
+
+// Occupancy is a positive hug band. Negative SideGapM means the SL+half-width
+// model already overlaps, which is not a squeeze occupancy hit.
+bool OccupancyGapEligible(double gap_m, double max_gap_m) {
+  return std::isfinite(gap_m) && gap_m >= 0.0 && gap_m <= max_gap_m;
+}
+
 void PointToEgoX(double world_x, double world_y, const EgoState& ego,
                  double* ego_x) {
   if (ego_x == nullptr) {
@@ -228,19 +240,16 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     gap_m = std::numeric_limits<double>::infinity();
   }
 
+  const double vel_y_rel = EffectiveVelYRel(obstacle);
   double v_close = 0.0;
   double v_depart = 0.0;
   if (left) {
-    v_close = std::max(
-        v_close, LateralClosingTowardEgo(true, obstacle.vel_y_rel));
-    v_depart = std::max(
-        v_depart, LateralDepartingFromEgo(true, obstacle.vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(true, vel_y_rel));
+    v_depart = std::max(v_depart, LateralDepartingFromEgo(true, vel_y_rel));
   }
   if (right) {
-    v_close = std::max(
-        v_close, LateralClosingTowardEgo(false, obstacle.vel_y_rel));
-    v_depart = std::max(
-        v_depart, LateralDepartingFromEgo(false, obstacle.vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(false, vel_y_rel));
+    v_depart = std::max(v_depart, LateralDepartingFromEgo(false, vel_y_rel));
   }
   if (!std::isfinite(v_close)) {
     v_close = 0.0;
@@ -273,7 +282,7 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                                         config.critical_ttc_lat_sec)) {
     return RiskSeverity::CRITICAL;
   }
-  if (gap_m <= config.critical_gap_m && v_close >= 0.2) {
+  if (OccupancyGapEligible(gap_m, config.critical_gap_m) && v_close >= 0.2) {
     return RiskSeverity::CRITICAL;
   }
 
@@ -282,7 +291,7 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                                         config.imminent_ttc_lat_sec)) {
     return RiskSeverity::IMMINENT;
   }
-  if (gap_m <= config.imminent_gap_m &&
+  if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
       v_close >= config.weak_closing_mps) {
     return RiskSeverity::IMMINENT;
   }
@@ -290,9 +299,10 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
   const bool soft_ttc = classified_alarm::PassesLatTtc(
       v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
   // WARNING occupancy: still fire when stationary / slowly leaving. Suppress
-  // only when the target is departing too fast to be a squeeze.
+  // negative overlap (SL model already inside the body) and suppress only
+  // when the target is departing too fast to be a squeeze.
   const bool warning_gap =
-      gap_m <= config.warning_gap_m &&
+      OccupancyGapEligible(gap_m, config.warning_gap_m) &&
       v_depart <= config.warning_max_lat_departing_mps;
   if (soft_ttc || warning_gap) {
     return RiskSeverity::WARNING;
@@ -455,19 +465,20 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         obstacle, left_area, right_area, config, ego_half_width_m, &gap_m,
         &v_close, &ttc_lat);
 
+    const double vel_y_rel = EffectiveVelYRel(obstacle);
     const bool soft_ttc = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
     const bool left_soft =
         soft_ttc && left_area &&
-        LateralClosingTowardEgo(true, obstacle.vel_y_rel) >=
+        LateralClosingTowardEgo(true, vel_y_rel) >=
             config.min_lat_closing_mps;
     const bool right_soft =
         soft_ttc && right_area &&
-        LateralClosingTowardEgo(false, obstacle.vel_y_rel) >=
+        LateralClosingTowardEgo(false, vel_y_rel) >=
             config.min_lat_closing_mps;
     const bool gap_hit =
-        severity != RiskSeverity::NONE && std::isfinite(gap_m) &&
-        gap_m <= config.warning_gap_m;
+        severity != RiskSeverity::NONE &&
+        OccupancyGapEligible(gap_m, config.warning_gap_m);
     const bool left_high_risk =
         classified_alarm::InHighRiskSideArea(obstacle, true);
     const bool right_high_risk =
@@ -480,11 +491,11 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         (!config.occupancy_require_high_risk_area || right_high_risk);
     const bool left_gap =
         gap_hit && left_occupancy_area && on_left &&
-        LateralDepartingFromEgo(true, obstacle.vel_y_rel) <=
+        LateralDepartingFromEgo(true, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
     const bool right_gap =
         gap_hit && right_occupancy_area && on_right &&
-        LateralDepartingFromEgo(false, obstacle.vel_y_rel) <=
+        LateralDepartingFromEgo(false, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
     const bool left_hit = left_area && (left_soft || left_gap);
     const bool right_hit = right_area && (right_soft || right_gap);
@@ -498,13 +509,14 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                                        config.min_lat_closing_mps,
                                        config.critical_ttc_lat_sec)) {
       gate = "ttc_lat_crit";
-    } else if (gap_m <= config.critical_gap_m && v_close >= 0.2) {
+    } else if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
+               v_close >= 0.2) {
       gate = "critical_gap";
     } else if (classified_alarm::PassesLatTtc(
                    v_close, ttc_lat, config.min_lat_closing_mps,
                    config.imminent_ttc_lat_sec)) {
       gate = "ttc_lat_imm";
-    } else if (gap_m <= config.imminent_gap_m &&
+    } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
                v_close >= config.weak_closing_mps) {
       gate = "imminent_gap";
     } else if (soft_ttc) {
@@ -561,10 +573,11 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::SIDE_SQUEEZE, best_severity, "side_squeeze",
+        RiskType::SIDE_SQUEEZE, best_severity, "side_squeeze",
         classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
         hit_right, true,
-        classified_alarm::FindProcessedObstacle(processed, hit_id));
+        classified_alarm::FindProcessedObstacle(processed, hit_id),
+        std::nullopt, best_gap, best_ttc_lat, best_v_close);
   }
 
   // Compact frame summary. TTC_lat 3/1.5/0.8 or gap 0.70/0.30/0.10.

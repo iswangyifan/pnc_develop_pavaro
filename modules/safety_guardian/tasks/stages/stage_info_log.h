@@ -39,6 +39,18 @@ inline const char* SeverityShort(RiskSeverity severity) {
   }
 }
 
+inline const char* LateralBandName(LateralBand band) {
+  switch (band) {
+    case LateralBand::IN_LANE:
+      return "IN_LANE";
+    case LateralBand::NEIGHBOR:
+      return "NEIGHBOR";
+    case LateralBand::NONE:
+    default:
+      return "NONE";
+  }
+}
+
 inline const char* TrajTypeName(ResponseTrajectoryType type) {
   switch (type) {
     case ResponseTrajectoryType::WARNING:
@@ -81,44 +93,45 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
   const auto& ledger = model.risk_ledger;
   const auto& alarms = model.alarms;
   RiskSeverity max_sev = RiskSeverity::NONE;
-  std::size_t collision_n = 0;
-  std::size_t occ_n = 0;
-  std::size_t classified_n = 0;
-  std::size_t platoon_n = 0;
+  std::size_t obstacle_n = 0;
+  std::size_t planning_n = 0;
+  std::size_t dynamics_n = 0;
   std::ostringstream hazards;
   for (const auto& evidence : ledger.evidences()) {
     if (static_cast<int>(evidence.severity) > static_cast<int>(max_sev)) {
       max_sev = evidence.severity;
     }
-    switch (evidence.source) {
-      case RiskSource::COLLISION:
-        ++collision_n;
-        break;
-      case RiskSource::OCC_COLLISION:
-        ++occ_n;
-        break;
-      case RiskSource::CLASSIFIED:
-        ++classified_n;
-        break;
-      case RiskSource::PLATOON:
-        ++platoon_n;
-        break;
-      default:
-        break;
+    if (IsObstacleRiskType(evidence.type)) {
+      ++obstacle_n;
+    } else if (evidence.type == RiskType::EGO_TRAJECTORY_SANITY ||
+               evidence.type == RiskType::EGO_SWAY ||
+               evidence.type == RiskType::EGO_CROSSLANE ||
+               evidence.type == RiskType::EGO_ROAD_DEPARTURE) {
+      ++planning_n;
+    } else if (evidence.type == RiskType::EGO_SLIPPERY_ROAD ||
+               evidence.type == RiskType::EGO_ROLLOVER ||
+               evidence.type == RiskType::EGO_DRIFTING ||
+               evidence.type == RiskType::EGO_INSUFFICIENT_BRAKING) {
+      ++dynamics_n;
     }
     if (evidence.severity != RiskSeverity::NONE) {
       if (!hazards.str().empty()) {
         hazards << ",";
       }
-      hazards << RiskHazardClassIdToken(evidence.hazard_class) << "/"
+      hazards << RiskTypeIdToken(evidence.type) << "/"
               << SeverityShort(evidence.severity);
-      if (evidence.forbid_left || evidence.forbid_right) {
+      if (ForbidsLeft(evidence.suggested_action.lateral_not_action) ||
+          ForbidsRight(evidence.suggested_action.lateral_not_action) ||
+          ForbidsBrake(evidence.suggested_action.lon_not_action)) {
         hazards << "(F";
-        if (evidence.forbid_left) {
+        if (ForbidsLeft(evidence.suggested_action.lateral_not_action)) {
           hazards << "L";
         }
-        if (evidence.forbid_right) {
+        if (ForbidsRight(evidence.suggested_action.lateral_not_action)) {
           hazards << "R";
+        }
+        if (ForbidsBrake(evidence.suggested_action.lon_not_action)) {
+          hazards << "B";
         }
         hazards << ")";
       }
@@ -127,8 +140,8 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
 
   std::ostringstream line;
   line << "risk assess: alarms=" << Yn(alarms.AnyActive())
-       << " ledger=" << ledger.evidences().size() << " coll=" << collision_n
-       << " occ=" << occ_n << " cls=" << classified_n << " plt=" << platoon_n
+       << " ledger=" << ledger.evidences().size() << " obs=" << obstacle_n
+       << " plan=" << planning_n << " dyn=" << dynamics_n
        << " max_sev=" << SeverityShort(max_sev)
        << " hits=" << (hazards.str().empty() ? "-" : hazards.str());
   if (alarms.AnyActive() || max_sev != RiskSeverity::NONE ||
@@ -147,14 +160,18 @@ inline void LogResponseActionSummary(const SafetyCoDriverModel& model,
   line << "response action: state=" << GuardianStateName(output.state)
        << " search=" << Yn(space.search_required)
        << " warn_only=" << Yn(space.warning_only) << " axes=B"
-       << Yn(space.allow_brake) << "/L" << Yn(space.allow_left) << "/R"
-       << Yn(space.allow_right);
+       << Yn(space.allow_brake) << "/S" << Yn(space.allow_small_brake)
+       << "/IL" << Yn(space.allow_in_lane_left) << "/IR"
+       << Yn(space.allow_in_lane_right) << "/NL"
+       << Yn(space.allow_neighbor_left) << "/NR"
+       << Yn(space.allow_neighbor_right);
   if (!space.left_deny_code.empty() || !space.right_deny_code.empty()) {
     line << " deny=L" << (space.left_deny_code.empty() ? "-" : space.left_deny_code)
          << "/R"
          << (space.right_deny_code.empty() ? "-" : space.right_deny_code);
   }
   line << " traj=" << TrajTypeName(selected.type)
+       << " band=" << LateralBandName(selected.lateral_band)
        << " avoid=" << Yn(selected.collision_avoidable)
        << " decel=" << selected.deceleration_mps2
        << " shift=" << selected.lateral_shift_m

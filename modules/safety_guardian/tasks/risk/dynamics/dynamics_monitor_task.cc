@@ -5,6 +5,7 @@
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
 
 #include "common/logger.h"
+#include "common/risk/risk_evidence_builder.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -78,6 +79,22 @@ void DynamicsMonitorTask::RecordIssue(
   issue.metric_unit = result.metric_unit;
   issue.duration_sec = result.duration_sec;
   frame->mutable_ego_model()->issues.emplace_back(std::move(issue));
+  RiskType type = RiskType::UNKNOWN;
+  if (result.code == "SLIPPERY_ROAD") {
+    type = RiskType::EGO_SLIPPERY_ROAD;
+  } else if (result.code == "VEHICLE_ROLLOVER") {
+    type = RiskType::EGO_ROLLOVER;
+  } else if (result.code == "VEHICLE_DRIFTING") {
+    type = RiskType::EGO_DRIFTING;
+  } else if (result.code == "INSUFFICIENT_BRAKING_CAPACITY") {
+    type = RiskType::EGO_INSUFFICIENT_BRAKING;
+  }
+  if (type != RiskType::UNKNOWN) {
+    frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(
+        BuildEgoDynamicsEvidence(type, result.reason, result.metric_name,
+                                 result.metric, result.metric_unit,
+                                 result.duration_sec));
+  }
 }
 
 bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {

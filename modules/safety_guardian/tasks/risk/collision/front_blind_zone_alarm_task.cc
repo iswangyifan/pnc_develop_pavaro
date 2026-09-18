@@ -84,14 +84,12 @@ bool FrontBlindZoneAlarmTask::HasFrontCollisionForTarget(
     const RiskLedger& ledger, uint32_t obstacle_id) const {
   const std::string target_id = std::to_string(obstacle_id);
   for (const auto& evidence : ledger.evidences()) {
-    if (evidence.source != RiskSource::CLASSIFIED) {
+    if (evidence.type != RiskType::FRONT_VEHICLE &&
+        evidence.type != RiskType::FRONT_VRU &&
+        evidence.type != RiskType::PLATOON_LEAD_FCW) {
       continue;
     }
-    if (evidence.hazard_class != RiskHazardClass::FRONT_VEHICLE &&
-        evidence.hazard_class != RiskHazardClass::FRONT_VRU) {
-      continue;
-    }
-    if (evidence.target_id == target_id) {
+    if (EvidenceTargetId(evidence) == target_id) {
       return true;
     }
   }
@@ -203,6 +201,13 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       (consecutive_ok && !suppress_debug2) || (vanish_hit && !suppress_vanish);
   if (alarm->active) {
     alarms->front_warn.active = true;
+    const uint32_t ledger_id = consecutive_ok && !suppress_debug2 ? debug2_id
+                                                                  : vanish_id;
+    classified_alarm::AppendClassifiedEvidence(
+        &frame->mutable_safety_codriver_model()->risk_ledger,
+        RiskType::FRONT_BLIND_ZONE, "front_blind_zone", RiskDirection::FRONT,
+        false, false, true,
+        classified_alarm::FindProcessedObstacle(processed, ledger_id));
   }
 
   {
@@ -225,7 +230,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
          << " debug2_hit=" << classified_alarm::Yn(debug2_hit)
          << " vanish=" << classified_alarm::Yn(vanish_hit)
          << " suppressed=" << classified_alarm::Yn(suppressed)
-         << " ledger=N";
+         << " ledger=" << classified_alarm::Yn(alarm->active);
     if (!alarm->active) {
       info << " miss="
            << MissReason(true, speed_ok, debug2_hit, consecutive_ok, vanish_hit,

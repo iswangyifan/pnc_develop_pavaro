@@ -13,6 +13,7 @@
 #include "common/frame/frame.h"
 #include "common/geometry/geometry2d.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/platoon/platoon_safety_task.h"
 
 namespace deepway {
@@ -130,11 +131,10 @@ Frame MakeFollowFrame(double ego_speed_mps, int32_t lead_id, double center_x,
   return frame;
 }
 
-const RiskEvidence* FirstFrontVehicleEvidence(const Frame& frame) {
+const RiskEvidence* FirstPlatoonLeadEvidence(const Frame& frame) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::CLASSIFIED &&
-        evidence.hazard_class == RiskHazardClass::FRONT_VEHICLE) {
+    if (evidence.type == RiskType::PLATOON_LEAD_FCW) {
       return &evidence;
     }
   }
@@ -170,7 +170,7 @@ void TestSkipsWhenNotInFollowContext() {
   Frame frame = MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0, 1);
   ExpectTrue(RunTimes(&task, &frame, 3), "non-follow execute");
   ExpectTrue(!AlarmActive(frame), "lane-cruise should not set FCW alarm");
-  ExpectTrue(FirstFrontVehicleEvidence(frame) == nullptr,
+  ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
              "lane-cruise should not write FRONT_VEHICLE evidence");
 }
 
@@ -182,7 +182,7 @@ void TestAllowsWhenIptsGateDisabled() {
   ExpectTrue(RunTimes(&task, &frame, 3), "ipts-gate-off execute");
   ExpectTrue(AlarmActive(frame) && FrontWarnActive(frame),
              "soft IPTS gate should latch FCW alarms");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr, "soft IPTS gate should write evidence");
 }
 
@@ -194,8 +194,9 @@ void TestMismatchedIdFallsBackWhenIptsGateDisabled() {
                                 "E2521_2181");
   ExpectTrue(RunTimes(&task, &frame, 3), "mismatched-id soft-gate execute");
   ExpectTrue(AlarmActive(frame), "sole-lead fallback should latch FCW");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
-  ExpectTrue(evidence != nullptr && evidence->target_id == "E2521_2181",
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
+  ExpectTrue(evidence != nullptr &&
+                 EvidenceTargetId(*evidence) == "E2521_2181",
              "soft-gate evidence keeps planning follow id");
 }
 
@@ -254,7 +255,7 @@ void TestOppositeHeadingDoesNotAlarm() {
   ExpectTrue(RunTimes(&task, &frame, 3), "opposite-heading execute");
   ExpectTrue(!AlarmActive(frame),
              "opposite heading must skip WARNING/IMM/CRIT");
-  ExpectTrue(FirstFrontVehicleEvidence(frame) == nullptr,
+  ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
              "opposite heading must not write FRONT_VEHICLE");
 }
 
@@ -268,13 +269,15 @@ void TestPathCollisionLatchesAfterThreeFrames() {
   ExpectTrue(Run(&task, &frame), "path frame3");
   ExpectTrue(AlarmActive(frame) && FrontWarnActive(frame),
              "third frame latches FCW alarms");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr, "latched FCW should write CLASSIFIED");
   if (evidence != nullptr) {
-    ExpectTrue(evidence->hazard_class == RiskHazardClass::FRONT_VEHICLE,
-               "hazard is FRONT_VEHICLE");
-    ExpectTrue(evidence->direction == RiskDirection::FRONT, "direction FRONT");
-    ExpectTrue(evidence->allow_brake, "allow_brake true like FCW");
+    ExpectTrue(evidence->type == RiskType::PLATOON_LEAD_FCW,
+               "type is PLATOON_LEAD_FCW");
+    ExpectTrue(EvidenceDirection(*evidence) == RiskDirection::FRONT,
+               "direction FRONT");
+    ExpectTrue(!ForbidsBrake(evidence->suggested_action.lon_not_action),
+               "allow_brake true like FCW");
     ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
                "early path overlap should grade CRITICAL");
     ExpectTrue(evidence->reason.find("platoon_lead_path_collision") !=
@@ -288,7 +291,7 @@ void TestOverlapAtT0Critical() {
   Frame frame = MakeFollowFrame(10.0, 42, 5.0, 10.0, 10.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "overlap execute");
   ExpectTrue(AlarmActive(frame), "t0 body overlap should latch");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
              "t0 overlap grades CRITICAL");
@@ -301,7 +304,7 @@ void TestDivertedPathDoesNotHitDespiteCloseGap() {
   ExpectTrue(RunTimes(&task, &frame, 3), "diverted-path execute");
   ExpectTrue(!AlarmActive(frame),
              "laterally cleared planning path must not alarm");
-  ExpectTrue(FirstFrontVehicleEvidence(frame) == nullptr,
+  ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
              "no evidence when path misses lead");
 }
 
@@ -311,7 +314,7 @@ void TestCloseGapDoesNotEscalate() {
   Frame frame = MakeFollowFrame(5.0, 42, 21.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "close-gap execute");
   ExpectTrue(AlarmActive(frame), "late path overlap within horizon should hit");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
              "close gap must not raise IMM/CRIT");
@@ -323,7 +326,7 @@ void TestLateTtcLowDecelStaysWarning() {
   Frame frame = MakeFollowFrame(20.0, 42, 35.0, 10.0, 10.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "late-ttc execute");
   ExpectTrue(AlarmActive(frame), "path hit within horizon still WARNING-latches");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
              "TTC>1.5 without hard-brake stays WARNING");
@@ -335,7 +338,7 @@ void TestImminentWhenTtcAndDecel() {
   Frame frame = MakeFollowFrame(20.0, 42, 35.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "imm-and-decel execute");
   ExpectTrue(AlarmActive(frame), "path hit should latch");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "path_ttc in (0.8,1.5] AND high decel AND proximity grades IMMINENT");
@@ -347,7 +350,7 @@ void TestHardBrakeDistanceGatesDecel() {
   Frame frame = MakeFollowFrame(30.0, 42, 53.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "far-hard-brake execute");
   ExpectTrue(AlarmActive(frame), "path hit still latches WARNING");
-  const auto* evidence = FirstFrontVehicleEvidence(frame);
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
              "decel outside hard_brake_distance must not raise IMM/CRIT");
@@ -366,7 +369,7 @@ void TestLatGateRejectsAdjacentLaneLead() {
   Frame frame = MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0, 2, "", 2.6);
   ExpectTrue(RunTimes(&task, &frame, 3), "lat-gate-reject execute");
   ExpectTrue(!AlarmActive(frame), "|y|=2.6m must skip lead FCW");
-  ExpectTrue(FirstFrontVehicleEvidence(frame) == nullptr,
+  ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
              "|y|>2.5m must not write FRONT_VEHICLE");
 }
 

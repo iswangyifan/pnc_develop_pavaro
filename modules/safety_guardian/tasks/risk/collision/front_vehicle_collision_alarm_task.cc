@@ -386,8 +386,12 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
                   classified_alarm::MakeTtcAndDecelProximityParams(config));
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::FRONT_VEHICLE, severity, "front_vehicle_collision",
-        RiskDirection::FRONT, false, false, true, hit_obs);
+        RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
+        RiskDirection::FRONT, false, false, true, hit_obs,
+        hit_obs == nullptr
+            ? std::nullopt
+            : classified_alarm::OptionalRequiredEgoDecel(
+                  *hit_obs, ego, ego_front_offset_m));
   }
   {
     std::ostringstream info;

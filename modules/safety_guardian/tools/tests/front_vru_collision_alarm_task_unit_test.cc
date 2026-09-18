@@ -24,12 +24,10 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
-const RiskEvidence* FindClassified(const Frame& frame,
-                                   RiskHazardClass hazard) {
+const RiskEvidence* FindClassified(const Frame& frame, RiskType type) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::CLASSIFIED &&
-        evidence.hazard_class == hazard) {
+    if (evidence.type == type) {
       return &evidence;
     }
   }
@@ -127,11 +125,11 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pedestrian ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "pedestrian ttc should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VRU) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VRU) == nullptr,
              "pedestrian ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "pedestrian ttc execute 3");
   ExpectTrue(AlarmActive(frame), "pedestrian ttc should latch on frame 3");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VRU) != nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VRU) != nullptr,
              "pedestrian ttc should write classified evidence");
 }
 

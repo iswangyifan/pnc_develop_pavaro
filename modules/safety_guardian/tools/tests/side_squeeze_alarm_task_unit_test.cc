@@ -10,6 +10,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 
 namespace deepway {
@@ -25,12 +26,10 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
-const RiskEvidence* FindClassified(const Frame& frame,
-                                   RiskHazardClass hazard) {
+const RiskEvidence* FindClassified(const Frame& frame, RiskType type) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::CLASSIFIED &&
-        evidence.hazard_class == hazard) {
+    if (evidence.type == type) {
       return &evidence;
     }
   }
@@ -130,11 +129,11 @@ void TestSoftTtcWarningRequiresSideArea() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc squeeze execute");
   ExpectTrue(AlarmActive(frame), "soft lateral TTC should latch WARNING");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "soft TTC is WARNING");
-  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
-                 !evidence->forbid_right,
+  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
+                 !ForbidsRight(evidence->suggested_action.lateral_not_action),
              "left soft closing raises left forbid");
 }
 
@@ -172,7 +171,7 @@ void TestWarningGapRequiresSideArea() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "warning-gap squeeze execute");
   ExpectTrue(AlarmActive(frame), "warning_gap should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "stationary warning_gap should be WARNING");
 }
@@ -233,7 +232,7 @@ void TestImminentGapRaisesImminent() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "imminent-gap squeeze execute");
   ExpectTrue(AlarmActive(frame), "imminent_gap should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
              "imminent_gap + weak closing should be IMMINENT");
 }
@@ -254,7 +253,7 @@ void TestCriticalGapRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "critical-gap squeeze execute");
   ExpectTrue(AlarmActive(frame), "critical_gap should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
              "critical_gap + closing should be CRITICAL");
 }
@@ -274,7 +273,7 @@ void TestTtcLatRaisesImminent() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat imm squeeze execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
              "TTC_lat 1.2s should be IMMINENT");
 }
@@ -293,7 +292,7 @@ void TestTtcLatRaisesCritical() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat crit squeeze execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_SQUEEZE);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
              "TTC_lat 0.6s should be CRITICAL");
 }
@@ -466,6 +465,42 @@ void TestWarningGapWithoutHighRiskDoesNotLatch() {
              "occupancy-squeeze");
 }
 
+void TestBothSidesSqueezeSetsBothNotAction() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle left;
+  left.id = 101;
+  left.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  left.width = 2.0;
+  left.region.ego_left_area = true;
+  left.region.ego_left_high_risk_area = true;
+  left.sl_coordinate.SL_s = 5.0;
+  left.sl_coordinate.SL_l = 2.8;
+  left.vel_y_rel = 0.0;
+  WorldModelObstacle right;
+  right.id = 102;
+  right.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  right.width = 2.0;
+  right.region.ego_right_area = true;
+  right.region.ego_right_high_risk_area = true;
+  right.sl_coordinate.SL_s = 5.0;
+  right.sl_coordinate.SL_l = -2.8;
+  right.vel_y_rel = 0.0;
+  AddProcessed(&frame, left);
+  AddProcessed(&frame, right);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "dual-side squeeze execute");
+  ExpectTrue(AlarmActive(frame), "dual-side warning_gap should latch");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
+                 frame.safety_codriver_model().alarms.right_warn.active,
+             "both sides should light left_warn and right_warn");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::BOTH,
+             "both-side squeeze writes BOTH not-action");
+}
+
 void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -631,6 +666,69 @@ void TestSameDirClosingStillSqueezesWithEgo() {
              "same-direction laterally closing vehicle should still squeeze");
 }
 
+// Frame 450: static right-side vehicle with leftover +vy used to TTC-warn.
+void TestStaticResidualVyDoesNotTtc() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 66534;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.is_static = true;
+  obstacle.width = 1.850125;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.9;
+  obstacle.sl_coordinate.SL_l = -3.102455;
+  obstacle.vel_y_rel = 0.380506;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static residual-vy execute");
+  ExpectTrue(!AlarmActive(frame),
+             "is_static leftover vy must not TTC-squeeze");
+}
+
+// Frame 862: static right-front vehicle, SL overlap → negative SideGapM.
+void TestStaticNegativeGapDoesNotOccupancy() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 66534;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.is_static = true;
+  obstacle.width = 1.99;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 3.5;
+  obstacle.sl_coordinate.SL_l = -1.500459;
+  obstacle.vel_y_rel = -0.306297;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static negative-gap execute");
+  ExpectTrue(!AlarmActive(frame),
+             "negative occupancy gap must not squeeze");
+}
+
+void TestStaticPositiveWarningGapStillOccupancy() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 88;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.is_static = true;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  // gap ≈ 2.8-1.3-1.0 = 0.5 ∈ [0, 0.70]
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.vel_y_rel = -0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static positive-gap execute");
+  ExpectTrue(AlarmActive(frame),
+             "is_static parked hug in [0, warning_gap] should occupancy");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -656,6 +754,7 @@ int main() {
   deepway::safety_guardian::TestFrontLeftCollisionDoesNotSqueeze();
   deepway::safety_guardian::TestRearLeftCollisionIsNotSqueeze();
   deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
+  deepway::safety_guardian::TestBothSidesSqueezeSetsBothNotAction();
   deepway::safety_guardian::
       TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
   deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
@@ -666,6 +765,9 @@ int main() {
   deepway::safety_guardian::TestBehindApproachingStillSqueezes();
   deepway::safety_guardian::TestOverlapNegativeVelXStillSqueezes();
   deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
+  deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
+  deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
+  deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

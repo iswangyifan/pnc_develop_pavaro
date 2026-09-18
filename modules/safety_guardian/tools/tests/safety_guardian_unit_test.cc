@@ -23,6 +23,8 @@
 #include "common/input/input_snapshot.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence.h"
+#include "common/debug/collision_event_debug.h"
 #include "interface/pavaro/conversion.h"
 #include "safety_guardian.h"
 #include "tasks/builders/ego_capability_limits_task.h"
@@ -63,24 +65,15 @@ void ExpectNear(double actual, double expected, double tolerance,
 
 bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
   return lhs.evidence_id == rhs.evidence_id &&
-         lhs.evidence_key == rhs.evidence_key && lhs.source == rhs.source &&
-         lhs.severity == rhs.severity && lhs.direction == rhs.direction &&
-         lhs.hazard_class == rhs.hazard_class &&
-         lhs.target_id == rhs.target_id && lhs.ttc_sec == rhs.ttc_sec &&
-         lhs.center_distance_m == rhs.center_distance_m &&
-         lhs.contour_distance_m == rhs.contour_distance_m &&
-         lhs.buffered_contour_distance_m ==
-             rhs.buffered_contour_distance_m &&
-         lhs.stop_corridor_distance_m == rhs.stop_corridor_distance_m &&
-         lhs.longitudinal_distance_m == rhs.longitudinal_distance_m &&
-         lhs.lateral_distance_m == rhs.lateral_distance_m &&
-         lhs.time_to_overlap_sec == rhs.time_to_overlap_sec &&
-         lhs.time_to_min_distance_sec == rhs.time_to_min_distance_sec &&
-         lhs.stop_margin_m == rhs.stop_margin_m &&
-         lhs.confidence == rhs.confidence &&
-         lhs.allow_brake == rhs.allow_brake &&
-         lhs.forbid_left == rhs.forbid_left &&
-         lhs.forbid_right == rhs.forbid_right && lhs.reason == rhs.reason;
+         lhs.evidence_key == rhs.evidence_key && lhs.type == rhs.type &&
+         lhs.severity == rhs.severity &&
+         EvidenceTargetId(lhs) == EvidenceTargetId(rhs) &&
+         EvidenceTtcSec(lhs) == EvidenceTtcSec(rhs) &&
+         lhs.suggested_action.lateral_not_action ==
+             rhs.suggested_action.lateral_not_action &&
+         lhs.suggested_action.lon_not_action ==
+             rhs.suggested_action.lon_not_action &&
+         lhs.reason == rhs.reason;
 }
 
 std::shared_ptr<DependencyInjector> MakeInjector(
@@ -2194,7 +2187,7 @@ void ExpectOccDistanceThresholdSeverity(double body_clearance_m,
     if (evidence != nullptr) {
       ExpectTrue(evidence->severity == expected_severity,
                  case_name + " proximity severity");
-      ExpectTrue(evidence->source == RiskSource::OCC_COLLISION,
+      ExpectTrue(evidence->type == RiskType::UNKNOWN,
                  case_name + " proximity source");
     }
   }
@@ -2298,7 +2291,7 @@ void TestOccCollisionEmitsCollisionEvent() {
              "occ collision should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
-    ExpectTrue(event.source == RiskSource::OCC_COLLISION,
+    ExpectTrue(event.source == CollisionEventSource::OCC,
                "occ collision event source");
     ExpectTrue(event.target_id == "occ_polygon:1",
                "occ collision event target polygon index");

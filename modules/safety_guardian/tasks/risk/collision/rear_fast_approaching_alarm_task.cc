@@ -318,11 +318,11 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     } else {
       alarms->right_warn.active = true;
     }
-    // Forbid only the lane-change side (suppress that escape axis). Keep
-    // allow_brake=false so rear approach still vetoes braking.
+    // Neighbor-lane change side only. Brake is a soft vote: SearchSpace
+    // still opens full brake when a front IMM+ demand exists.
     classified_alarm::AppendClassifiedEvidence(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::REAR_FAST_APPROACH, "rear_fast_approach",
+        RiskType::REAR_FAST_APPROACH, "rear_fast_approach",
         RiskDirection::REAR, change_left /*forbid_left*/,
         !change_left /*forbid_right*/, false /*allow_brake*/,
         classified_alarm::FindProcessedObstacle(processed, hit_id));

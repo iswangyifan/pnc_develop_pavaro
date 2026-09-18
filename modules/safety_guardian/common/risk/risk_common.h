@@ -8,32 +8,28 @@
 namespace deepway {
 namespace safety_guardian {
 
-enum class RiskSource {
-  NONE = 0,
-  COLLISION = 1,
-  MAIN_FUNCTION = 2,
-  DYNAMICS = 3,
-  PLATOON = 4,
-  INPUT_HEALTH = 5,
-  PLANNING_TRAJECTORY = 6,
-  WORLD_MODEL = 7,
-  OCC_COLLISION = 8,
-  CLASSIFIED = 9,
-};
-
-enum class RiskHazardClass {
-  NONE = 0,
-  FRONT_VEHICLE = 1,
-  FRONT_VRU = 2,
-  FRONT_BLIND_ZONE = 3,
-  SIDE_SQUEEZE = 4,
-  SIDE_MERGING = 5,
-  SIDE_VRU = 6,
-  REAR_FAST_APPROACH = 7,
-  MULTIPLE_VRU = 8,
-  VRU_ABNORMAL = 9,
-  POTENTIAL_CUT_IN = 10,
-  WRONG_WAY = 11,
+enum class RiskType {
+  UNKNOWN = 0,
+  EGO_TRAJECTORY_SANITY = 1,
+  EGO_SWAY = 2,
+  EGO_CROSSLANE = 3,
+  EGO_ROAD_DEPARTURE = 4,
+  EGO_SLIPPERY_ROAD = 5,
+  EGO_ROLLOVER = 6,
+  EGO_DRIFTING = 7,
+  EGO_INSUFFICIENT_BRAKING = 8,
+  FRONT_VEHICLE = 9,
+  FRONT_VRU = 10,
+  FRONT_BLIND_ZONE = 11,
+  SIDE_SQUEEZE = 12,
+  SIDE_MERGING = 13,
+  SIDE_VRU = 14,
+  REAR_FAST_APPROACH = 15,
+  MULTIPLE_VRU = 16,
+  VRU_ABNORMAL = 17,
+  POTENTIAL_CUT_IN = 18,
+  WRONG_WAY = 19,
+  PLATOON_LEAD_FCW = 20,
 };
 
 enum class RiskSeverity {
@@ -49,6 +45,18 @@ enum class RiskDirection {
   REAR = 2,
   LEFT = 3,
   RIGHT = 4,
+};
+
+enum class LateralNotAction {
+  NONE = 0,
+  LEFT = 1,
+  RIGHT = 2,
+  BOTH = 3,
+};
+
+enum class LonNotAction {
+  NONE = 0,
+  BRAKE = 1,
 };
 
 }  // namespace safety_guardian

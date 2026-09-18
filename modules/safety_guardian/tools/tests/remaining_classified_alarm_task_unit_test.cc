@@ -10,6 +10,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/multiple_vru_alarm_task.h"
 #include "tasks/risk/collision/potential_cut_in_alarm_task.h"
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
@@ -30,12 +31,10 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
-const RiskEvidence* FindClassified(const Frame& frame,
-                                   RiskHazardClass hazard) {
+const RiskEvidence* FindClassified(const Frame& frame, RiskType type) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::CLASSIFIED &&
-        evidence.hazard_class == hazard) {
+    if (evidence.type == type) {
       return &evidence;
     }
   }
@@ -190,15 +189,15 @@ void TestSideVruLatches() {
   ExpectTrue(RunTimes(&task, &frame, 2), "side vru execute 2");
   ExpectTrue(!frame.safety_codriver_model().alarms.side_vru_warn.active,
              "side vru should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_VRU) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_VRU) == nullptr,
              "side vru should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "side vru execute 3");
   ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "side vru should latch on frame 3");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_VRU);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr, "side vru should write classified evidence");
-  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
-                 !evidence->forbid_right && evidence->allow_brake &&
+  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
+                 !ForbidsRight(evidence->suggested_action.lateral_not_action) && !ForbidsBrake(evidence->suggested_action.lon_not_action) &&
                  evidence->severity == RiskSeverity::WARNING,
              "high-risk presence is WARNING with left forbid");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
@@ -262,7 +261,7 @@ void TestRearFastApproachingByGapTtc() {
                   .alarms.rear_fast_approach_veh_warn.active,
              "rear gap ttc should wait for 3 frames");
   ExpectTrue(
-      FindClassified(frame, RiskHazardClass::REAR_FAST_APPROACH) == nullptr,
+      FindClassified(frame, RiskType::REAR_FAST_APPROACH) == nullptr,
       "rear gap ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "rear gap ttc execute 3");
   ExpectTrue(frame.safety_codriver_model()
@@ -273,12 +272,12 @@ void TestRearFastApproachingByGapTtc() {
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "left lane change should light rear+left");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::REAR_FAST_APPROACH);
+      FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr,
              "rear gap ttc should write classified evidence");
-  ExpectTrue(evidence != nullptr && !evidence->allow_brake &&
-                 evidence->forbid_left && !evidence->forbid_right &&
-                 evidence->direction == RiskDirection::REAR,
+  ExpectTrue(evidence != nullptr && ForbidsBrake(evidence->suggested_action.lon_not_action) &&
+                 ForbidsLeft(evidence->suggested_action.lateral_not_action) && !ForbidsRight(evidence->suggested_action.lateral_not_action) &&
+                 EvidenceDirection(*evidence) == RiskDirection::REAR,
              "left LC rear approach forbids left escape only");
 }
 
@@ -301,9 +300,9 @@ void TestRearFastApproachingByTtc() {
                  !frame.safety_codriver_model().alarms.left_warn.active,
              "right prepare should light rear+right");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::REAR_FAST_APPROACH);
-  ExpectTrue(evidence != nullptr && !evidence->allow_brake &&
-                 evidence->forbid_right && !evidence->forbid_left,
+      FindClassified(frame, RiskType::REAR_FAST_APPROACH);
+  ExpectTrue(evidence != nullptr && ForbidsBrake(evidence->suggested_action.lon_not_action) &&
+                 ForbidsRight(evidence->suggested_action.lateral_not_action) && !ForbidsLeft(evidence->suggested_action.lateral_not_action),
              "right LC rear approach forbids right escape only");
 }
 
@@ -399,12 +398,12 @@ void TestMultipleVruLatches() {
   ExpectTrue(RunTimes(&task, &frame, 2), "multiple vru execute 2");
   ExpectTrue(!frame.safety_codriver_model().alarms.multiple_vru_warn.active,
              "multiple vru should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::MULTIPLE_VRU) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::MULTIPLE_VRU) == nullptr,
              "multiple vru should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "multiple vru execute 3");
   ExpectTrue(frame.safety_codriver_model().alarms.multiple_vru_warn.active,
              "three nearby vrus should latch");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::MULTIPLE_VRU) != nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::MULTIPLE_VRU) != nullptr,
              "multiple vru should write classified evidence");
 }
 
@@ -453,13 +452,13 @@ void TestVruAbnormalDarting() {
   ExpectTrue(!frame.safety_codriver_model()
                   .alarms.vru_abnormal_behavior_warn.active,
              "vru darting should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::VRU_ABNORMAL) == nullptr,
              "vru darting should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "vru darting execute 3");
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.vru_abnormal_behavior_warn.active,
              "laterally darting vru should latch");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) != nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::VRU_ABNORMAL) != nullptr,
              "vru darting should write classified evidence");
 }
 
@@ -505,7 +504,7 @@ void TestVruAbnormalOutwardRightIgnored() {
   ExpectTrue(!frame.safety_codriver_model()
                   .alarms.vru_abnormal_behavior_warn.active,
              "right-side VRU moving further right should not count as darting");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::VRU_ABNORMAL) == nullptr,
              "outward right VRU should not write classified evidence");
 }
 
@@ -556,7 +555,7 @@ void TestVruAbnormalRearCollisionIgnored() {
   ExpectTrue(!frame.safety_codriver_model()
                   .alarms.vru_abnormal_behavior_warn.active,
              "REAR collision must not open VRU abnormal scope");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::VRU_ABNORMAL) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::VRU_ABNORMAL) == nullptr,
              "REAR-only VRU must not write abnormal evidence");
 }
 
@@ -575,17 +574,17 @@ void TestPotentialCutInLatches() {
   ExpectTrue(
       !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::POTENTIAL_CUT_IN) == nullptr,
              "cut-in should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "cut-in execute 3");
   ExpectTrue(
       frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in should latch on frame 3");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr, "cut-in should write classified evidence");
-  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
-                 !evidence->forbid_right && evidence->allow_brake &&
+  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
+                 !ForbidsRight(evidence->suggested_action.lateral_not_action) && !ForbidsBrake(evidence->suggested_action.lon_not_action) &&
                  evidence->severity == RiskSeverity::WARNING,
              "left cut-in without collision is WARNING and forbids left");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
@@ -612,7 +611,7 @@ void TestCutInTtcLatWarning() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat warn cut-in execute");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "TTC_lat 2.44s should be WARNING");
 }
@@ -624,7 +623,7 @@ void TestCutInTtcLatRaisesImminent() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat imm cut-in execute");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "TTC_lat 1.3s without collision stays WARNING");
 }
@@ -636,7 +635,7 @@ void TestCutInTtcLatRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat crit cut-in execute");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "TTC_lat 0.65s without collision stays WARNING");
 }
@@ -650,7 +649,7 @@ void TestCutInTtcLatAndCollRaisesImminent() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll imm cut-in execute");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "ttc_coll=1.2 AND ttc_lat=1.3 is IMMINENT");
@@ -665,7 +664,7 @@ void TestCutInTtcLatAndCollRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll crit cut-in execute");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
              "ttc_coll=0.7 AND ttc_lat=0.65 is CRITICAL");
@@ -701,15 +700,15 @@ void TestWrongWayVehicleLatches() {
   ExpectTrue(
       !frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "wrong-way should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::WRONG_WAY) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::WRONG_WAY) == nullptr,
              "wrong-way should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "wrong-way execute 3");
   ExpectTrue(
       frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
       "oncoming front vehicle should latch");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::WRONG_WAY) != nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::WRONG_WAY) != nullptr,
              "wrong-way should write classified evidence");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::WRONG_WAY);
+  const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "intercept with ttc=2s stays WARNING without TTC+decel+proximity");
 }
@@ -786,7 +785,7 @@ void TestSideVruHighRiskWithCollisionLightsLeft() {
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru hr+coll execute");
   ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "high-risk + LEFT collision should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_VRU);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
              "ttc_coll=0.8 with side contact is CRITICAL");
@@ -806,7 +805,7 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru rear-left execute");
   ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
              "REAR_LEFT body collision with high-risk should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_VRU);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "ttc_coll=1.0 side contact is IMMINENT");
@@ -843,7 +842,7 @@ void TestCutInUsesFrontLeftCollision() {
       frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "cut-in area + kin + FRONT_LEFT should trigger cut-in");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
              "ttc_coll=0.7 AND ttc_lat=0.45 with FRONT_LEFT is CRITICAL");
@@ -920,9 +919,9 @@ void TestRightCutInLightsFrontOnly() {
   ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
              "right cut-in should latch");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
-  ExpectTrue(evidence != nullptr && evidence->forbid_right &&
-                 !evidence->forbid_left,
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && ForbidsRight(evidence->suggested_action.lateral_not_action) &&
+                 !ForbidsLeft(evidence->suggested_action.lateral_not_action),
              "right cut-in forbids right escape");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
@@ -957,10 +956,12 @@ void TestCutInSuppressedWhenSideMergingActive() {
       true;
   // Left side merging latched: only left cut-in is suppressed.
   RiskEvidence merging;
-  merging.source = RiskSource::CLASSIFIED;
-  merging.hazard_class = RiskHazardClass::SIDE_MERGING;
+  merging.type = RiskType::SIDE_MERGING;
   merging.severity = RiskSeverity::WARNING;
-  merging.forbid_left = true;
+  merging.suggested_action = MakeSuggestedAction(true, false, true);
+  ObstacleNearDetails merging_details;
+  merging_details.hit_left = true;
+  merging.details = merging_details;
   frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(merging);
 
   auto left = MakeVehicle(126);
@@ -983,10 +984,12 @@ void TestCutInOppositeSideNotSuppressedBySideMerging() {
   frame.mutable_safety_codriver_model()->alarms.side_merging_warn.active =
       true;
   RiskEvidence merging;
-  merging.source = RiskSource::CLASSIFIED;
-  merging.hazard_class = RiskHazardClass::SIDE_MERGING;
+  merging.type = RiskType::SIDE_MERGING;
   merging.severity = RiskSeverity::WARNING;
-  merging.forbid_left = true;
+  merging.suggested_action = MakeSuggestedAction(true, false, true);
+  ObstacleNearDetails merging_details;
+  merging_details.hit_left = true;
+  merging.details = merging_details;
   frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(merging);
 
   auto right = MakeVehicle(127);
@@ -1025,7 +1028,7 @@ void TestCutInFarOvertakingIgnored() {
   ExpectTrue(
       !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
       "far overtaking vehicle must not warning-latch on lat TTC alone");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::POTENTIAL_CUT_IN) == nullptr,
              "far overtake must not write cut-in evidence");
 }
 
@@ -1049,7 +1052,7 @@ void TestCutInCloseSideStillWarns() {
   ExpectTrue(frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
              "nearby closing cut-in should still WARNING-latch");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::POTENTIAL_CUT_IN);
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "nearby closing cut-in stays WARNING without collision");
 }
@@ -1126,7 +1129,7 @@ void TestWrongWayTtcWithoutDecelStaysWarning() {
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way ttc-only execute");
   ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
              "intercept still latches HMI");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::WRONG_WAY);
+  const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "imminent TTC without required decel stays WARNING");
 }
@@ -1149,7 +1152,7 @@ void TestWrongWayTtcAndDecelRaisesImminent() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way ttc+decel execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::WRONG_WAY);
+  const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "ttc=1.2 AND high decel AND proximity grades IMMINENT");
@@ -1175,7 +1178,7 @@ void TestWrongWayFarProximityStaysWarning() {
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way far execute");
   ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
              "intercept still latches");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::WRONG_WAY);
+  const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "decel outside hard_brake_distance must not raise IMM/CRIT");
 }

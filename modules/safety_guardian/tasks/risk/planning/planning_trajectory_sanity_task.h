@@ -26,7 +26,7 @@ class PlanningTrajectorySanityTask : public Task {
  private:
   void RecordIssue(const std::string& code, const std::string& reason,
                    const std::string& metric_name, double metric_value,
-                   const std::string& metric_unit, bool invalid,
+                   const std::string& metric_unit, bool invalid, Frame* frame,
                    PrimaryDriverModel* model,
                    PlanningTrajectorySummary* summary) const;
 };

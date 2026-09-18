@@ -2,6 +2,31 @@ export const DEBUG_FRAME_SCHEMA = "safety_guardian.debug_frame.v2";
 
 export type RiskSeverity = "NONE" | "WARNING" | "IMMINENT" | "CRITICAL";
 
+export type RiskType =
+  | "UNKNOWN"
+  | "EGO_TRAJECTORY_SANITY"
+  | "EGO_SWAY"
+  | "EGO_CROSSLANE"
+  | "EGO_ROAD_DEPARTURE"
+  | "EGO_SLIPPERY_ROAD"
+  | "EGO_ROLLOVER"
+  | "EGO_DRIFTING"
+  | "EGO_INSUFFICIENT_BRAKING"
+  | "FRONT_VEHICLE"
+  | "FRONT_VRU"
+  | "FRONT_BLIND_ZONE"
+  | "SIDE_SQUEEZE"
+  | "SIDE_MERGING"
+  | "SIDE_VRU"
+  | "REAR_FAST_APPROACH"
+  | "MULTIPLE_VRU"
+  | "VRU_ABNORMAL"
+  | "POTENTIAL_CUT_IN"
+  | "WRONG_WAY"
+  | "PLATOON_LEAD_FCW";
+
+export type CollisionEventSource = "NONE" | "PREDICTION" | "OCC";
+
 export type RiskSource =
   | "NONE"
   | "INPUT_HEALTH"
@@ -11,7 +36,9 @@ export type RiskSource =
   | "OCC_COLLISION"
   | "MAIN_FUNCTION"
   | "DYNAMICS"
-  | "PLATOON";
+  | "PLATOON"
+  | RiskType
+  | CollisionEventSource;
 
 export interface Point2D {
   x: number | null;
@@ -266,7 +293,8 @@ export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
 export interface RiskEvidenceDebug {
   evidence_id?: string | null;
   evidence_key?: string | null;
-  source: RiskSource;
+  type?: RiskType | string | null;
+  source?: RiskSource | string | null;
   severity: RiskSeverity;
   direction: RiskDirection;
   target_id: string;
@@ -280,7 +308,12 @@ export interface RiskEvidenceDebug {
   time_to_overlap_sec?: number | null;
   time_to_min_distance_sec?: number | null;
   stop_margin_m?: number | null;
+  gap_m?: number | null;
   confidence: number | null;
+  lateral_not_action?: string | null;
+  lon_not_action?: string | null;
+  min_lateral_offset_m?: number | null;
+  target_deceleration_mps2?: number | null;
   brake_feasibility_evaluated?: boolean | null;
   brake_feasible?: boolean | null;
   required_deceleration_mps2?: number | null;
@@ -289,6 +322,20 @@ export interface RiskEvidenceDebug {
   effective_brake_distance_m?: number | null;
   closing_speed_mps?: number | null;
   reason: string;
+}
+
+export function evidenceType(
+  evidence: Pick<RiskEvidenceDebug, "type" | "source"> | null | undefined,
+): string {
+  const type = evidence?.type;
+  if (type != null && String(type).length > 0) {
+    return String(type);
+  }
+  const source = evidence?.source;
+  if (source != null && String(source).length > 0) {
+    return String(source);
+  }
+  return "UNKNOWN";
 }
 
 export interface ActionDebug {
@@ -955,11 +1002,11 @@ export function detectedRiskSummary(frame: SafetyGuardianDebugFrame): {
   };
   considerRiskCandidate(
     frame.safety_codriver?.highest_risk?.severity,
-    frame.safety_codriver?.highest_risk?.source,
+    evidenceType(frame.safety_codriver?.highest_risk),
     best,
   );
   for (const evidence of frame.risk_evidences ?? []) {
-    considerRiskCandidate(evidence.severity, evidence.source, best);
+    considerRiskCandidate(evidence.severity, evidenceType(evidence), best);
   }
   for (const event of frame.collision_events ?? []) {
     if (event.valid === false) {

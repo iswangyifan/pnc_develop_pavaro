@@ -294,9 +294,11 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::MakeTtcAndDecelProximityParams(config));
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::WRONG_WAY, severity, "wrong_way",
+        RiskType::WRONG_WAY, severity, "wrong_way",
         classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
-        true, hit_obstacle);
+        true, hit_obstacle,
+        classified_alarm::OptionalRequiredEgoDecel(
+            *hit_obstacle, ego, ego_front_offset_m));
   }
 
   {
