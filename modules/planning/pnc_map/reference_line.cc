@@ -485,12 +485,22 @@ bool ReferenceLine::GetSLBoundaryFast(
   double start_l = std::numeric_limits<double>::max();
   double end_l = std::numeric_limits<double>::lowest();
   
-  // 只投影 4 个角点，使用增量搜索
+  // 只投影 4 个角点，为每个角点计算个性化的增量搜索 hint
+  // 将角点相对于 box 中心的偏移投影到参考线方向上，得到角点的 s 估计值
+  // 这样每个角点的 hint 都接近其真实最近线段的 s 值，搜索半径只需 ±10 个线段
+  double ref_cos = std::cos(ref_theta);
+  double ref_sin = std::sin(ref_theta);
+  
   for (const auto& point : corners) {
-    pnc::SLPoint sl_point;
+    double dx = point.x() - center.x();
+    double dy = point.y() - center.y();
+    // 偏移在参考线方向的投影
+    double ds = dx * ref_cos + dy * ref_sin;
+    double corner_hint = center_s + ds;
+    
     double s = 0.0, l = 0.0;
     if (use_hint) {
-      if (!segments_.GetProjectionWithHint(point, s_hint, &s, &l)) {
+      if (!segments_.GetProjectionWithHint(point, corner_hint, &s, &l)) {
         return GetSLBoundary(box, sl_boundary);  // 退化
       }
     } else {
