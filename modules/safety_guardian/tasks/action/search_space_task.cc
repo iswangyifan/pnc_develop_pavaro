@@ -698,8 +698,8 @@ bool SearchSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
   search_space->action_complete_time_sec =
       frame->timestamp_sec() + search_space->horizon_sec;
 
-  const auto released_level =
-      frame->safety_codriver_model().control_permission.released_level;
+  const auto configured_level =
+      frame->safety_codriver_model().control_permission.configured_level;
   const bool brake_permission_released =
       AllowsLongitudinalBrake(configured_level);
   const bool lateral_permission_released =
