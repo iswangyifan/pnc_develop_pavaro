@@ -1050,11 +1050,13 @@ void ForwardSimulation::ApplyGapBasedPlanning(
         const double lateral_gap =
             rear_obst->sl_boundary.start_l() - ego_sl_boundary.end_l();
         if (lateral_gap > 0.7) {
-          *lat_track_offset =
-              (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2);
+          // *lat_track_offset =
+          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2);
+          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.1);              
         } else {
-          *lat_track_offset =
-              (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+          // *lat_track_offset =
+          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
         }
       } else if (rear_obst->sl_boundary.end_l() + eps_l <
                      ego_sl_boundary.start_l() &&
@@ -1062,22 +1064,26 @@ void ForwardSimulation::ApplyGapBasedPlanning(
         const double lateral_gap =
             ego_sl_boundary.start_l() - rear_obst->sl_boundary.end_l();
         if (lateral_gap > 0.7) {
-          *lat_track_offset =
-              (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2);
+          // *lat_track_offset =
+          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2);
+          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.1);     
         } else {
-          *lat_track_offset =
-              (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+          // *lat_track_offset =
+          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
         }
       } else if (ego_start_s <= s_r) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 2";
         }
-        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+        // *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
       } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < -1.0) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 3";
         }
-        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+        // *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
+        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
       } else {
         *lat_track_offset = 0.0;
       }
