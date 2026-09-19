@@ -947,7 +947,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(
   constexpr double Tf_safe = 0.8;
   constexpr double T_ttc = 0.8;
   constexpr double eps = 2;
-  constexpr double eps_l = 1.0;
+  constexpr double eps_l = 0.1;
   //double s_dot_des = std::min(std::max(s_dot_r, s_dot_pref), s_dot_f);
   //local_idm_params->set_desired_velocity(s_dot_des);
 
@@ -990,6 +990,13 @@ void ForwardSimulation::ApplyGapBasedPlanning(
         init_pos_error = ego_sl_on_target.start_s() - rear_init_end_s;
       }
     }
+    double s_safe_init = 0.0;
+    if (rear_init_v <= 0.1) {
+      s_safe_init = std::max(s_min + Tr_safe * init_speed_error, s_min / 2);
+    } else {
+      s_safe_init = std::max(s_min + Tr_safe * init_speed_error, s_min * 0.8);
+    }
+
     double s_tr = 0.0;
     if (s_dot_r <= 0.1) {
       s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min / 2);
@@ -1035,12 +1042,16 @@ void ForwardSimulation::ApplyGapBasedPlanning(
       << " s_tr=" << s_tr
       << " init_pos_error=" << init_pos_error
       << " s_r + 5 * Tr_safe * init_speed_error=" << s_r + 5 * Tr_safe * init_speed_error
-      << " init_speed_error=" << init_speed_error;
+      << " init_speed_error=" << init_speed_error
+      << " rear_l=[" << (rear_obst ? std::to_string(rear_obst->sl_boundary.start_l()) : "null")
+      << "," << (rear_obst ? std::to_string(rear_obst->sl_boundary.end_l()) : "null") << "]"
+      << " ego_l=[" << ego_sl_boundary.start_l() << ","
+      << ego_sl_boundary.end_l() << "]";
     }
 
     if (!ego_entered_target_lane &&
         (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf || 
-            (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < -1.0) &&
+            (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init) &&
         rear_obst != nullptr) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start";
@@ -1072,13 +1083,13 @@ void ForwardSimulation::ApplyGapBasedPlanning(
           //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
           *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
         }
-      } else if (ego_start_s <= s_r) {
+      } else if (ego_start_s <= s_tr) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 2";
         }
         // *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
         *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
-      } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < -1.0) {
+      } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 3";
         }
