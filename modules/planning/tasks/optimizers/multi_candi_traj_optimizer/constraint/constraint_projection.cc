@@ -102,11 +102,11 @@ void ConstraintProjection::Init(
          << ", acc_max=" << acc_max;
   double steer_ratio = truck_config_.tractor_config().steer_ratio();
   double steer_limit = 950.0 / 180.0 * M_PI / steer_ratio;
+  kappa_max_ =
+      std::tan(steer_limit) / truck_config_.tractor_config().wheel_base();
   ADEBUG << "ConstraintProjection Init: steer_limit=" << steer_limit << " rad ("
          << steer_limit * steer_ratio * 180.0 / M_PI
-         << " deg at wheel), equivalent kappa: "
-         << std::tan(steer_limit) /
-                truck_config_.tractor_config().wheel_base();
+         << " deg at wheel), equivalent kappa: " << kappa_max_;
 
   u_min_ << acc_min, -steer_limit;
   u_max_ << acc_max, steer_limit;
@@ -826,19 +826,22 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
   const double kSideMaxLon =
       std::sqrt(1.0 - kLaneYieldNormalDot * kLaneYieldNormalDot);
 
+  // 每步横向最多挪多少。卡车横移只能靠往前开，按种子走过的弧长先打满再
+  // 回正（¼κs²）封顶：纵向归 EUDM，墙不能逼优化器加速去换横移。
+  std::vector<double> lat_reach(horizon_ + 1, 0.0);
   // 纵向让行时每步最多比种子少走多少：按 kLonDecelLimit 刹停为止。
-  std::vector<double> retreat;
-  if (direction == 0.0) {
-    retreat.assign(horizon_ + 1, 0.0);
-    const double v0 = std::max(0.0, X_ref[0](3));
-    const double t_stop = v0 / kLonDecelLimit;
-    double seed_s = 0.0;
-    for (int i = 1; i <= horizon_; ++i) {
-      seed_s += (X_ref[i].head<2>() - X_ref[i - 1].head<2>()).norm();
-      const double t = std::min(i * dt_, t_stop);
-      const double brake_s = v0 * t - 0.5 * kLonDecelLimit * t * t;
-      retreat[i] = std::max(0.0, seed_s - brake_s);
-    }
+  std::vector<double> retreat(horizon_ + 1, 0.0);
+  const double v0 = std::max(0.0, X_ref[0](3));
+  const double t_stop = v0 / kLonDecelLimit;
+  double seed_s = 0.0;
+  for (int i = 1; i <= horizon_; ++i) {
+    seed_s += (X_ref[i].head<2>() - X_ref[i - 1].head<2>()).norm();
+    const double t = i * dt_;
+    lat_reach[i] = std::min(0.5 * kLatAccelLimit * t * t,
+                            0.25 * kappa_max_ * seed_s * seed_s);
+    const double tb = std::min(t, t_stop);
+    const double brake_s = v0 * tb - 0.5 * kLonDecelLimit * tb * tb;
+    retreat[i] = std::max(0.0, seed_s - brake_s);
   }
 
   for (int i = 1; i <= horizon_; ++i) {
@@ -859,16 +862,20 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
         obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
 
     // 半平面与退让下界成对写入，下标要对得上。沿法向外扩 r 等价于支撑值加 r。
-    const auto append = [&](const Position& nrm, double support, double accel) {
+    // 斜墙的可达距离按横纵分量摊。
+    const double lon_reach = 0.5 * kLonDecelLimit * i * dt_ * i * dt_;
+    const auto append = [&](const Position& nrm, double support) {
       const double hard = std::abs(nrm.dot(n_ego)) * kRoadBoundsLimitBuffer +
                           std::abs(nrm.dot(t_ego)) * kRearClearBuffer;
-      const HalfPlane h = ReachableHalfPlane(nrm, support, p_ref, i, accel);
+      const double reach = std::abs(nrm.dot(n_ego)) * lat_reach[i] +
+                           std::abs(nrm.dot(t_ego)) * lon_reach;
+      const HalfPlane h = ReachableHalfPlane(nrm, support, p_ref, reach);
       step_half_planes_[i].push_back(h);
       // 下界不得超过原值：某些方向 geo + 硬间距会大于完整多边形。
       step_relaxed_b_[i].push_back(std::min(
-          h.b, ReachableHalfPlane(nrm, SupportValue(geo, nrm) + hard, p_ref, i,
-                                  accel)
-                   .b));
+          h.b,
+          ReachableHalfPlane(nrm, SupportValue(geo, nrm) + hard, p_ref, reach)
+              .b));
     };
 
     // 纵向让行：刹得住就停在碰撞多边形近端之前，刹不住就不再往前扎。只在它
@@ -882,7 +889,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       const double rear = -SupportValue(full, -t_ego);
       const double seed = t_ego.dot(p_ref);
       const double limit = rear >= seed - retreat[i] ? rear : seed;
-      append(-t_ego, -limit, kLonDecelLimit);
+      append(-t_ego, -limit);
       continue;
     }
 
@@ -912,10 +919,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       support = std::min(support, SupportValue(geo, n) + kParallelLatMargin);
     }
 
-    // 法向不再只有四个轴向，加速度预算按分量摊：对角墙同时要求横移和调速。
-    append(n, support,
-           std::abs(n.dot(n_ego)) * kLatAccelLimit +
-               std::abs(n.dot(t_ego)) * kLonDecelLimit);
+    append(n, support);
   }
 }
 
