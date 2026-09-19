@@ -316,6 +316,34 @@ void WriteLaneLines(const std::vector<DebugLaneLine>& lane_lines,
       }
       *output << "]";
     }
+    if (!lane_line.lane_topology.empty()) {
+      *output << ",\"lane_topology\":[";
+      for (std::size_t j = 0; j < lane_line.lane_topology.size(); ++j) {
+        if (j > 0) {
+          *output << ",";
+        }
+        const auto& topology = lane_line.lane_topology[j];
+        *output << "{\"lane_id\":" << topology.lane_id
+                << ",\"overlap_lane_id\":" << topology.overlap_lane_id
+                << ",\"start_s\":";
+        WriteNumber(topology.start_s, output);
+        *output << ",\"end_s\":";
+        WriteNumber(topology.end_s, output);
+        *output << ",\"lane_length\":";
+        WriteNumber(topology.lane_length, output);
+        *output << ",\"lane_split\":"
+                << (topology.lane_split ? "true" : "false")
+                << ",\"lane_merge\":"
+                << (topology.lane_merge ? "true" : "false")
+                << ",\"lane_cross\":"
+                << (topology.lane_cross ? "true" : "false")
+                << ",\"lane_overlap\":"
+                << (topology.lane_overlap ? "true" : "false")
+                << ",\"valid\":"
+                << (topology.valid ? "true" : "false") << "}";
+      }
+      *output << "]";
+    }
     *output << "}";
   }
   *output << "]";

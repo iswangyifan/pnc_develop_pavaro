@@ -5,7 +5,11 @@
 #ifndef SAFETY_GUARDIAN_TASKS_BUILDERS_WORLD_MODEL_TASK_H_
 #define SAFETY_GUARDIAN_TASKS_BUILDERS_WORLD_MODEL_TASK_H_
 
+#include <map>
+#include <utility>
+
 #include "common/world/history_trajectory_tracker.h"
+#include "common/world/lane_topology.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -21,9 +25,19 @@ class WorldModelTask : public Task {
  private:
   void UpdateEgoHistoryPath(Frame* frame, WorldModel* world_model);
   void UpdateLeadHistoryPath(Frame* frame, WorldModel* world_model);
+  void UpdateLaneTopology(Frame* frame, WorldModel* world_model);
+
+  struct LaneTopologyHistoryEntry {
+    WorldModelLaneTopology topology;
+    double last_seen_sec = 0.0;
+  };
+
+  using LaneTopologyKey = std::pair<int32_t, int32_t>;
 
   HistoryTrajectoryTracker ego_history_tracker_;
   HistoryTrajectoryTracker lead_history_tracker_;
+  std::map<LaneTopologyKey, LaneTopologyHistoryEntry>
+      lane_topology_history_;
 };
 
 }  // namespace safety_guardian

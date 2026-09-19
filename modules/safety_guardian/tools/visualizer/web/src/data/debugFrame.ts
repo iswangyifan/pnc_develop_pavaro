@@ -220,6 +220,20 @@ export interface LaneLineDebug {
   points: Point2D[];
   /** Parallel to points for road boundaries (curb/barrier/natural/...). */
   boundary_types?: string[];
+  lane_topology?: LaneTopologyDebug[];
+}
+
+export interface LaneTopologyDebug {
+  lane_id: number;
+  overlap_lane_id: number;
+  start_s: number;
+  end_s: number;
+  lane_length: number;
+  lane_split: boolean;
+  lane_merge: boolean;
+  lane_cross: boolean;
+  lane_overlap: boolean;
+  valid: boolean;
 }
 
 export interface PlatoonObjectDebug {
