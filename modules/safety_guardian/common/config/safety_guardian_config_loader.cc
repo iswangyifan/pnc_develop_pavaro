@@ -220,6 +220,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
                        line_num, error_message);
   }
+  if (key == "world_model.lane_topology_hold_sec") {
+    return ApplyDouble(key, value,
+                       &config->world_model.lane_topology_hold_sec, line_num,
+                       error_message);
+  }
   if (key == "world_model.history_retain_length_m") {
     return ApplyDouble(key, value,
                        &config->world_model.history_retain_length_m, line_num,

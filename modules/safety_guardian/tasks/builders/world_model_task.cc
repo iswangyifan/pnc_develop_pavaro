@@ -9,6 +9,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/types/ego_state.h"
 #include "common/util/coordinate.h"
+#include "common/world/lane_topology_calculator.h"
 
 #include <algorithm>
 #include <cmath>
@@ -381,6 +382,57 @@ bool IsLeadVehicleLegalLikePlanning(double local_x, double local_y,
 
 }  // namespace
 
+void WorldModelTask::UpdateLaneTopology(
+    Frame* frame, WorldModel* world_model) {
+  if (frame == nullptr || world_model == nullptr || injector_ == nullptr) {
+    return;
+  }
+
+  world_model->has_lane_topology = false;
+  world_model->lane_topology = WorldModelLaneTopologySet{};
+
+  const auto& input = frame->input_snapshot();
+  const auto& config = injector_->internal()->config().world_model;
+  const double now_sec = frame->timestamp_sec();
+  const bool em_lanes_ready =
+      IsFresh(input.em_lanes, now_sec, config.topic_timeout_sec) &&
+      input.em_lane_snapshot.lane_info_size() >= 2;
+
+  std::vector<WorldModelLaneTopology> current_infos;
+  if (em_lanes_ready) {
+    LaneTopologyCalculator calculator;
+    calculator.Calculate(input.em_lane_snapshot, &current_infos);
+  }
+
+  using Key = LaneTopologyKey;
+  std::map<Key, WorldModelLaneTopology> current_by_key;
+  for (const auto& topology : current_infos) {
+    const Key key{topology.lane_id, topology.overlap_lane_id};
+    current_by_key[key] = topology;
+    lane_topology_history_[key] = {topology, now_sec};
+  }
+
+  world_model->lane_topology.infos = std::move(current_infos);
+  const double hold_sec = std::max(0.0, config.lane_topology_hold_sec);
+  for (auto history_it = lane_topology_history_.begin();
+       history_it != lane_topology_history_.end();) {
+    const double age_sec = now_sec - history_it->second.last_seen_sec;
+    if (!std::isfinite(age_sec) || age_sec > hold_sec) {
+      history_it = lane_topology_history_.erase(history_it);
+      continue;
+    }
+    if (current_by_key.find(history_it->first) == current_by_key.end()) {
+      world_model->lane_topology.infos.emplace_back(
+          history_it->second.topology);
+    }
+    ++history_it;
+  }
+
+  world_model->lane_topology.valid =
+      !world_model->lane_topology.infos.empty();
+  world_model->has_lane_topology = world_model->lane_topology.valid;
+}
+
 WorldModelTask::WorldModelTask(
     const std::shared_ptr<DependencyInjector>& injector)
     : Task(injector) {
@@ -392,6 +444,7 @@ bool WorldModelTask::Init() { return true; }
 void WorldModelTask::Reset() {
   ego_history_tracker_.Clear();
   lead_history_tracker_.Clear();
+  lane_topology_history_.clear();
 }
 
 void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
@@ -713,6 +766,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, world_model);
     world_model->has_lane_lines = !world_model->lane_lines.empty();
   }
+  UpdateLaneTopology(frame, world_model);
 
   UpdateEgoHistoryPath(frame, world_model);
   UpdateLeadHistoryPath(frame, world_model);
