@@ -822,6 +822,9 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     double direction, WallStyle style) {
   // 几何法向可偏离决策侧别的最大量，同时也是允许的纵向分量上限。
   constexpr double kSideEps = 0.2;
+  // 侧面法向的纵向分量上限，与车道线让位同一斜度。
+  const double kSideMaxLon =
+      std::sqrt(1.0 - kLaneYieldNormalDot * kLaneYieldNormalDot);
 
   // 纵向让行时每步最多比种子少走多少：按 kLonDecelLimit 刹停为止。
   std::vector<double> retreat;
@@ -889,9 +892,17 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
     if (sep.norm() > 1e-6 && SignedDistance(geo, p_ref) > 0.0) {
       const Position n_geo = sep.normalized();
-      if (n_geo.dot(n_side) >= -kSideEps &&
-          std::abs(n_geo.dot(t_ego)) <= kSideEps) {
+      const double lon = n_geo.dot(t_ego);
+      const Position t_obs(std::cos(obs.prediction[i](2)),
+                           std::sin(obs.prediction[i](2)));
+      if (n_geo.dot(n_side) >= -kSideEps && std::abs(lon) <= kSideEps) {
         n = n_geo;
+      } else if (!obs.obstacle_ptr->is_occ() && n_geo.dot(n_side) > 0.0 &&
+                 std::abs(n_geo.dot(t_obs)) <= kSideEps) {
+        // 贴着它侧面：纯横向会把远端车角算进来，太斜就转到上限。
+        const double lon_c =
+            std::copysign(std::min(std::abs(lon), kSideMaxLon), lon);
+        n = lon_c * t_ego + std::sqrt(1.0 - lon_c * lon_c) * n_side;
       }
     }
 
