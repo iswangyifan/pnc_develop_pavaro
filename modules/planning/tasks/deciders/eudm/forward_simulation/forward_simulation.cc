@@ -52,6 +52,12 @@ std::unordered_map<int, double>
     ForwardSimulation::last_lay1_first_step_leading_s_;
 std::unordered_map<int, bool> ForwardSimulation::first_step_processed_;
 
+// Lead vehicle precomputation: 30 steps of leader trajectory, shared by all futures.
+bool ForwardSimulation::lead_precomputed_ = false;
+std::vector<ForwardSimulation::LightObstacleInfo>
+    ForwardSimulation::lead_precomputed_steps_;
+int ForwardSimulation::lead_precomputed_step_index_ = 0;
+
 ForwardSimulation::ForwardSimulation(
     const ForwardSimulationConfig& config, 
     const std::shared_ptr<PlanningInternal>& internal)
@@ -129,6 +135,8 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
       std::atan(pnc_start.path_point().kappa() * wheel_base_));
   safety_checker_ptr_ =
       std::make_unique<SafetyChecker>(config_.safety_checker_config(), frame);
+  lead_precomputed_ = false;
+  lead_precomputed_step_index_ = 0;
   last_leading_s_ = std::numeric_limits<double>::max();
   cut_in_active_ = false;
   cut_in_duration_ = 0.0;
@@ -318,6 +326,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
                        pred_traj, perception_obst.sub_type()));
       obstacle_groups_[obst->target_lane_id()].back().init_sl_boundary =
           sl_boundary;
+      obstacle_groups_[obst->target_lane_id()].back().init_box = bounding_box;
       break;
     }
   }
@@ -362,6 +371,14 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
       AINFO << "[EUDM/ForwardSim] obstacle_groups: ref_id="
       << kv.first << " obst_ids=[" << obst_ids << "]";
     }
+  }
+  lead_precomputed_step_index_ = 0;
+  if (!lead_precomputed_ && LeadVehicle::Instance()->is_valided()) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] lead_precomputed_ true";
+    }
+    PrecomputeLeadVehicle(frame, scenario);
+    lead_precomputed_ = true;
   }
   return true;
 }
@@ -1268,11 +1285,35 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   
   const std::vector<pnc::PathPoint>* path_ptr = nullptr;
   IdmConfigs local_idm_params = idm_params;
+  PurePursuitConfigs local_pp_params = pp_params;
   double lat_track_offset = 0.0;
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state,
                         target_ref_line, action, scenario, frame,
                         &local_idm_params, &path_ptr, &lat_track_offset,
                         leading_vehicle);
+
+  // // PLATOON_FOLLOWING+CONSERVATIVE at low speed: if leader is lane-changing
+  // // or gap front exists, cap the leading vehicle speed at >= 1 m/s and
+  // // force IDM desired velocity to 1 m/s to avoid creeping.
+  // if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING &&
+  //     action.lon_action() == EudmLonAction::CONSERVATIVE &&
+  //     lat_track_offset == 0.0 &&
+  //     initial_point.v() < 3.0 &&
+  //     (LeadVehicle::Instance()->is_valided() &&
+  //     LeadVehicle::Instance()->is_lane_change() || !gap_front_id.empty())) {
+  //   local_idm_params.set_desired_velocity(1.0);
+  //   // Smaller lookahead for more aggressive steering at low speed.
+  //   local_pp_params.set_lookahead_dist_ratio(0.1);
+  //   local_pp_params.set_min_lookahead_dist(3.0);
+  //   if (leading_vehicle.second(1) < 1.0) {
+  //     leading_vehicle.second(1) = 1.0;
+  //   }
+  //   if (FLAGS_enable_eudm_debug_print) {
+  //     AINFO << "[EUDM/ForwardSim] EgoAgent: clamp desired_velocity=1.0, leading v="
+  //           << leading_vehicle.second(1)
+  //           << " lookahead_ratio=" << local_pp_params.lookahead_dist_ratio();
+  //   }
+  // }
 
   // If the leading vehicle is the same as the gap rear vehicle, this is invalid
   // Only applies to PLATOON_FOLLOWING where gap vehicles are tracked
@@ -1296,7 +1337,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
     << " s0=" << local_idm_params.min_safe_distance()
     << " delta=" << local_idm_params.acceleration_exponent();
   }
-  if (!PropagateOneStep(dt, local_idm_params, pp_params, wheel_base_,
+  if (!PropagateOneStep(dt, local_idm_params, local_pp_params, wheel_base_,
                         init_state, *path_ptr, leading_vehicle.second,
                         &last_control, &next_state, use_cacc,
                         lat_track_offset,
@@ -1424,6 +1465,50 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       if ((obst_info.is_lead_vehicle &&
            LeadVehicle::Instance()->is_valided()) ||
           is_ego_leading) {
+        if (obst_info.is_lead_vehicle && lead_precomputed_ &&
+            lead_precomputed_step_index_ <
+                static_cast<int>(lead_precomputed_steps_.size())) {
+          const auto& pre =
+              lead_precomputed_steps_[lead_precomputed_step_index_++];
+          // Apply precomputed data directly to obst_info and scenario,
+          // skipping the expensive PurePursuit + VehicleModel simulation.
+          CandidateTrajectoryPoint pre_pt = pre.pt;
+          if (is_ego_leading) {
+            pre_pt.set_is_lead(true);
+          }
+          obst_info.pt = pre_pt;
+          {
+            auto map_it = obstacle_key_index_map.find(obst_info.obst_id);
+            if (map_it != obstacle_key_index_map.end()) {
+              scenario->mutable_key_obstacles(map_it->second)
+                  ->add_trajectory()->Swap(&pre_pt);
+            }
+          }
+          obst_info.sl_boundary = pre.sl_boundary;
+          obst_info.bounding_box = pre.bounding_box;
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] OtherAgents: precomputed lead vehicle="
+                  << obst_info.obst_id
+                  << " x=" << pre.pt.path_point().x()
+                  << " y=" << pre.pt.path_point().y()
+                  << " theta=" << pre.pt.path_point().theta()
+                  << " v=" << pre.pt.v()
+                  << " a=" << pre.pt.a()
+                  << " delta=" << pre.pt.delta()
+                  << " t=" << pre.pt.relative_time()
+                  << " s=" << pre.pt.path_point().s()
+                  << " sl_s=" << pre.sl_boundary.start_s()
+                  << "," << pre.sl_boundary.end_s()
+                  << " sl_l=" << pre.sl_boundary.start_l()
+                  << "," << pre.sl_boundary.end_l()
+                  << " box_cx=" << pre.bounding_box.center().x()
+                  << " box_cy=" << pre.bounding_box.center().y()
+                  << " box_h=" << pre.bounding_box.heading()
+                  << " box_l=" << pre.bounding_box.length()
+                  << " box_w=" << pre.bounding_box.width();
+          }
+          continue;
+        }
         // Pick the predicted trajectory and uniform acceleration source:
         //   - real lead vehicle: use the LeadVehicle prediction + platoon
         //     acceleration (bounded by the platoon target speed);
@@ -1519,16 +1604,29 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           obst_info.sl_boundary = sl_boundary;
           obst_info.bounding_box = bounding_box;
           if (FLAGS_enable_eudm_debug_print) {
-            AINFO << "[EUDM/ForwardSim] OtherAgents: "
+          AINFO << "[EUDM/ForwardSim] OtherAgents: "
             << (obst_info.is_lead_vehicle ? "lead vehicle"
             : "ego leading vehicle")
             << "=" << obst_info.obst_id
             << (is_ego_leading ? " (ego_leading_id)" : "")
             << " follows prediction trajectory"
-            << " v=" << next_point.v()
+            << " x=" << obst_info.pt.path_point().x()
+            << " y=" << obst_info.pt.path_point().y()
+            << " theta=" << obst_info.pt.path_point().theta()
+            << " v=" << obst_info.pt.v()
             << " a=" << follow_acc
             << " steer=" << steer_angle
-            << " t=" << next_point.relative_time();
+            << " t=" << obst_info.pt.relative_time()
+            << " s=" << obst_info.pt.path_point().s()
+            << " sl_s=" << obst_info.sl_boundary.start_s()
+            << "," << obst_info.sl_boundary.end_s()
+            << " sl_l=" << obst_info.sl_boundary.start_l()
+            << "," << obst_info.sl_boundary.end_l()
+            << " box_cx=" << obst_info.bounding_box.center().x()
+            << " box_cy=" << obst_info.bounding_box.center().y()
+            << " box_h=" << obst_info.bounding_box.heading()
+            << " box_l=" << obst_info.bounding_box.length()
+            << " box_w=" << obst_info.bounding_box.width();
           }
           continue;
         }
@@ -3235,6 +3333,151 @@ void ForwardSimulation::GenerateBackupFuture(Frame* const frame) {
   }
 }
 
+bool ForwardSimulation::PrecomputeLeadVehicle(
+    Frame* const frame, EudmScenario* const scenario) {
+  // Find the lead vehicle in obstacle_groups_ using the LeadVehicle singleton.
+  const std::string lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+  if (lead_id.empty()) return false;
+
+  ObstacleInfo* lead_obs = nullptr;
+  std::string lead_lane_id;
+  for (auto& kv : obstacle_groups_) {
+    for (auto& obs : kv.second) {
+      if (obs.is_lead_vehicle && !obs.is_ego && obs.obst_id == lead_id) {
+        lead_obs = &obs;
+        lead_lane_id = kv.first;
+        break;
+      }
+    }
+    if (lead_obs != nullptr) break;
+  }
+  if (lead_obs == nullptr || lead_lane_id.empty()) return false;
+
+  auto lead_ref_line_info = frame->FindReferenceLineInfoById(lead_lane_id);
+  if (lead_ref_line_info == nullptr) return false;
+  const auto& target_path =
+      lead_ref_line_info->reference_line().reference_points();
+
+  const auto& lead_prediction =
+      LeadVehicle::Instance()->prediction_trajectroy();
+  if (lead_prediction.empty()) return false;
+
+  const PurePursuitConfigs pp_params = config_.pp_params();
+  const double target_speed =
+      PlatoonInstruction::Instance()->command().target_speed();
+  const double dt = config_.sim_time_step();
+  constexpr int kNumPrecomputeSteps = 30;
+
+  lead_precomputed_steps_.clear();
+  lead_precomputed_steps_.reserve(kNumPrecomputeSteps);
+
+  // Start from the lead vehicle's initial state.
+  State current_state(lead_obs->pt.path_point().x(),
+                      lead_obs->pt.path_point().y(),
+                      lead_obs->pt.path_point().theta(),
+                      lead_obs->pt.v());
+  double current_s = lead_obs->pt.path_point().s();
+  SLBoundary sl_boundary_pre(lead_obs->init_sl_boundary);
+  CandidateTrajectoryPoint current_pt = lead_obs->pt;
+
+  for (int step = 0; step < kNumPrecomputeSteps; ++step) {
+    // Build the follow path (same as in OtherAgentsForwardSimOneStep).
+    std::vector<pnc::PathPoint> follow_path;
+    follow_path.reserve(lead_prediction.size());
+    for (const auto& prediction_point : lead_prediction) {
+      follow_path.push_back(prediction_point.path_point());
+    }
+
+    // Uniform acceleration bounded by target speed.
+    const double lead_acceleration =
+        LeadVehicle::Instance()->acceleration();
+    double follow_acc = std::min(
+        lead_acceleration,
+        std::max(0.0, (target_speed - current_state(3)) / dt));
+
+    // PurePursuit lateral control.
+    State init_state = current_state;
+    PurePursuitController pure_pursuit;
+    pure_pursuit.Init(lead_obs->wheel_base,
+                      pp_params.lookahead_dist_ratio(),
+                      pp_params.min_lookahead_dist());
+    double steer_angle = current_pt.delta();
+    pure_pursuit.ComputeControlCommandWithShift(
+        follow_path, init_state, 0.0, &steer_angle);
+
+    // Vehicle model forward simulation.
+    Control control(follow_acc, steer_angle);
+    VehicleModel vehicle_model;
+    vehicle_model.Init(lead_obs->wheel_base);
+    State next_state =
+        vehicle_model.UpdateState(init_state, control, dt);
+
+    // Build the next CandidateTrajectoryPoint.
+    CandidateTrajectoryPoint next_pt;
+    auto* path_pt = next_pt.mutable_path_point();
+    path_pt->set_x(next_state(0));
+    path_pt->set_y(next_state(1));
+    path_pt->set_theta(next_state(2));
+    path_pt->set_kappa(std::tan(steer_angle) / lead_obs->wheel_base);
+    next_pt.set_v(next_state(3));
+    next_pt.set_is_lead(false);
+    next_pt.set_a(follow_acc);
+    next_pt.set_delta(steer_angle);
+    next_pt.set_relative_time(current_pt.relative_time() + dt);
+    current_s += std::hypot(next_state(0) - init_state(0),
+                            next_state(1) - init_state(1));
+    path_pt->set_s(current_s);
+
+    // Compute bounding_box and SL boundary.
+    pnc::Box2d bounding_box(next_state(0), next_state(1), next_state(2),
+                            lead_obs->length, lead_obs->width);
+    SLBoundary sl_boundary;
+    if (!lead_ref_line_info->reference_line().GetSLBoundaryFast(
+            bounding_box,
+            (sl_boundary_pre.start_s() + sl_boundary_pre.end_s()) / 2.0,
+            &sl_boundary)) {
+      AWARN << "[EUDM/ForwardSim] PrecomputeLeadVehicle: GetSLBoundary "
+               "failed at step " << step;
+      break;
+    }    
+    // Store the precomputed step (lightweight copy with only the fields
+    // needed for applying the cached data).
+    lead_precomputed_steps_.emplace_back(sl_boundary, bounding_box, next_pt);
+
+    // Advance for the next iteration.
+    current_state = next_state;
+    sl_boundary_pre = sl_boundary;
+  //   current_pt = next_pt;
+  }
+  AINFO << "[EUDM/ForwardSim] PrecomputeLeadVehicle: "
+        << lead_precomputed_steps_.size() << " steps for lead vehicle "
+        << lead_id;
+  if (FLAGS_enable_eudm_debug_print) {
+    for (size_t pi = 0; pi < lead_precomputed_steps_.size(); ++pi) {
+      const auto& step = lead_precomputed_steps_[pi];
+      AINFO << "[EUDM/ForwardSim] PRECOMPUTED_LEAD_TRAJ " << lead_id << " "
+            << step.pt.path_point().x() << " "
+            << step.pt.path_point().y() << " "
+            << step.pt.path_point().theta() << " "
+            << step.pt.v() << " "
+            << step.pt.a() << " "
+            << step.pt.delta() << " "
+            << step.pt.relative_time() << " "
+            << step.pt.path_point().s()
+            << " box_cx=" << step.bounding_box.center().x()
+            << " box_cy=" << step.bounding_box.center().y()
+            << " box_h=" << step.bounding_box.heading()
+            << " box_l=" << step.bounding_box.length()
+            << " box_w=" << step.bounding_box.width()
+            << " sl_s=" << step.sl_boundary.start_s()
+            << "," << step.sl_boundary.end_s()
+            << " sl_l=" << step.sl_boundary.start_l()
+            << "," << step.sl_boundary.end_l()
+            << " step=" << pi;
+    }
+  }
+  return !lead_precomputed_steps_.empty();
+}
 // Compute the minimum distance from the front two corners of box1 to the
 // edges of box2, measured along box1's heading direction.  For each front
 // corner of box1, a ray is cast along box1's heading; the intersection of
