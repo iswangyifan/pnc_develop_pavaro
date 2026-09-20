@@ -91,6 +91,9 @@ class SweepObstacleDebugRecorder {
   }
 
   void Record(const Obstacle& obstacle, const double obstacle_lat_buffer) {
+    if (obstacle.is_occ()) {
+      return;
+    }
     if (recorded_obstacle_count_ >= kMaxRecordedObstacleCount) {
       return;
     }
