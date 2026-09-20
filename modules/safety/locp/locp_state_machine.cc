@@ -1,4 +1,4 @@
-#include "common/locp_state_machine.h"
+#include "locp/locp_state_machine.h"
 
 #include <algorithm>
 #include <cmath>
@@ -157,8 +157,13 @@ void LocpStateMachine::Update(const LocpInput& input, LocpOutput& output) {
             !active_triggered_by_trajectory_collision_) {
           active_triggered_by_trajectory_collision_ = true;
         }
+        // The timer runs unconditionally from ACTIVE entry so the
+        // system never stays in ACTIVE beyond active_time_limit_.
+        // After 8s (by default) it exits and hands back to the main
+        // function regardless of risk level.
         if (active_triggered_by_trajectory_collision_ &&
-            state_timer_ < active_time_limit_) {
+            state_timer_ < active_time_limit_ &&
+            !input.recovery_completed) {
           AINFO << "locp keep ACTIVE for trajectory collision latch: "
                 << "state_timer=" << state_timer_
                 << " active_time_limit=" << active_time_limit_;
@@ -320,6 +325,14 @@ bool LocpStateMachine::ShouldEnterActive(const LocpInput& input) const {
 bool LocpStateMachine::ShouldExitActive(const LocpInput& input) {
   const bool risk_low = (input.risk <= RiskLevel::CAUTION);
   if (!risk_low) {
+    exit_active_confirm_count_ = 0;
+    return false;
+  }
+  // Require Frenet recovery completion before exiting ACTIVE to prevent
+  // sudden steering release while the vehicle is still steering back to
+  // the reference path. The active_time_limit_ timeout in the ACTIVE
+  // state handler provides a safety override for this check.
+  if (!input.recovery_completed) {
     exit_active_confirm_count_ = 0;
     return false;
   }

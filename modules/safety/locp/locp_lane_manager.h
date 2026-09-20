@@ -13,7 +13,7 @@
 #include "em_lane.pb.h"
 #include "safety_config.pb.h"
 #include "common/nn_lanes.h"
-#include "common/locp_components.h"
+#include "locp/locp_components.h"
 #include "common/local_view.h"
 #include "common/logger.h"
 
