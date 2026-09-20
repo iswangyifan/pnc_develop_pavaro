@@ -220,9 +220,9 @@ void MassPointModelOptimizer::CalculateReferencePoints(
   reference_points_.push_back(start_reference_pt);
   int index = 1;
   const double splice = FLAGS_gradually_discretization_splice;
-  if (planning_end_s_ - start_reference_pt.s() > 150.0) {
-    FLAGS_enable_gradually_discretization = true;
-  }
+  const bool enable_gradually_discretization =
+      FLAGS_enable_gradually_discretization ||
+      planning_end_s_ - start_reference_pt.s() > 150.0;
   
   const auto& origin_reference_points = reference_line.reference_points();
   for (int i = 0, splice_index = 1; i < origin_reference_points.size();) {
@@ -241,7 +241,7 @@ void MassPointModelOptimizer::CalculateReferencePoints(
 
     reference_points_.push_back(pt);
     // gradually discretization
-    if (FLAGS_enable_gradually_discretization && 
+    if (enable_gradually_discretization &&
         pt.s() > start_reference_pt.s() + splice_index * splice) {
       ++splice_index;
     }
