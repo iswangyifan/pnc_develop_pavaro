@@ -1192,31 +1192,31 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
 void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const LocalView& local_view, ControlCommand* const cmd) {
-  auto actual_gear = local_view.chassis_info->gear_info().gearbox_actual();
-  auto hnp_status = local_view.hnp_status->status();
-  ADEBUG << "hnp status: " << hnp_status << ", actual gear: " << actual_gear;
+  // auto actual_gear = local_view.chassis_info->gear_info().gearbox_actual();
+  // auto hnp_status = local_view.hnp_status->status();
+  // ADEBUG << "hnp status: " << hnp_status << ", actual gear: " << actual_gear;
 
-  // 检测 hnp_status 变为 3 的上升沿，触发挂 D 挡并持续 200ms
-  static pnc::HNPStatus_Status prev_hnp_status = pnc::HNPStatus::HNP_OFF;
-  static double trigger_time = 0.0;
-  double now = pnc::Time::NowInSeconds();
+  // // 检测 hnp_status 变为 3 的上升沿，触发挂 D 挡并持续 200ms
+  // static pnc::HNPStatus_Status prev_hnp_status = pnc::HNPStatus::HNP_OFF;
+  // static double trigger_time = 0.0;
+  // double now = pnc::Time::NowInSeconds();
 
-  if (hnp_status == pnc::HNPStatus::HNP_CONTROL &&
-      prev_hnp_status != pnc::HNPStatus::HNP_CONTROL) {
-    trigger_time = now;
-    ADEBUG << "HNP activated (status -> 3), start 200ms gear D trigger";
-  }
-  prev_hnp_status = hnp_status;
+  // if (hnp_status == pnc::HNPStatus::HNP_CONTROL &&
+  //     prev_hnp_status != pnc::HNPStatus::HNP_CONTROL) {
+  //   trigger_time = now;
+  //   ADEBUG << "HNP activated (status -> 3), start 200ms gear D trigger";
+  // }
+  // prev_hnp_status = hnp_status;
 
-  double elapsed_ms = (now - trigger_time) * 1000.0;
+  // double elapsed_ms = (now - trigger_time) * 1000.0;
 
-  if (trigger_time > 0.0 && elapsed_ms <= 200.0) {
-    cmd->set_gear(pnc::GearPosition::GEAR_D);
-    ADEBUG << "HNP gear D trigger active, elapsed: " << elapsed_ms << "ms";
-  } else {
-    trigger_time = 0.0;
-    cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
-  }
+  // if (trigger_time > 0.0 && elapsed_ms <= 200.0) {
+  //   cmd->set_gear(pnc::GearPosition::GEAR_D);
+  //   ADEBUG << "HNP gear D trigger active, elapsed: " << elapsed_ms << "ms";
+  // } else {
+  //   trigger_time = 0.0;
+  //   cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
+  // }
   
   const auto* trajectory = local_view.trajectory.get();
   const bool is_estop = trajectory != nullptr && trajectory->has_estop() &&
@@ -1225,6 +1225,7 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   const auto gear_request =
       trajectory != nullptr ? trajectory->gear_request()
                             : pnc::GearPosition::GEAR_UNKNOWN;
+  cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
   if(!is_estop && speed < 0.01) {
     if (gear_request == 1) {
       cmd->set_gear(pnc::GearPosition::GEAR_D);
