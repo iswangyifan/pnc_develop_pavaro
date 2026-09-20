@@ -44,6 +44,7 @@ struct LocpInput {
   double right_lat_dist;
   bool triggered_by_trajectory_collision{false};
   bool locp_active_suppressed{false};  // set by CheckLocpEnable when evasion space/grid blocks ACTIVE
+  bool recovery_completed{false};  // Frenet recovery phase done (l → 0)
 };
 
 struct LocpOutput {
@@ -66,6 +67,17 @@ class LocpStateMachine {
   void Init(const SafetyConfig& config);
 
   LocpState GetCurrentState() const { return current_state_; }
+
+  // Reset the ACTIVE state timer to 0.  Used when risk reappears during
+  // Frenet recovery so the vehicle gets a full avoidance window again.
+  void ResetActiveTimer() { state_timer_ = 0.0; }
+
+  // Hard-exit ACTIVE to MONITORING (used when the Frenet trajectory keeps
+  // failing and no safe steering command can be produced).  This genuinely
+  // transitions the internal state (via TransitionTo), which also clears
+  // active_triggered_by_trajectory_collision_ and resets state_timer_, so
+  // the collision latch cannot re-assert ACTIVE next frame.
+  void ForceExitActive() { TransitionTo(LocpState::MONITORING); }
 
  private:
   void TransitionTo(LocpState new_state);

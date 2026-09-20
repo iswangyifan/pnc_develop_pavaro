@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/locp_components.h"
+#include "locp/locp_components.h"
 
 #include <algorithm>
 #include <cmath>
@@ -120,7 +120,24 @@ EgoCurvatureEstimatorOutput EgoCurvatureEstimator::Update(
                filtered_yaw_rate_curvature_1pm_);
   output.filtered_yaw_rate_curvature_1pm =
       filtered_yaw_rate_curvature_1pm_;
-  output.curvature_1pm = output.steering_curvature_1pm;
+  output.curvature_disagreement_1pm =
+      std::fabs(output.steering_curvature_1pm -
+                output.yaw_rate_curvature_1pm);
+  output.confidence = pnc::Clamp(
+      1.0 - output.curvature_disagreement_1pm /
+                config_.curvature_disagreement_full_scale_1pm,
+      0.0, 1.0);
+
+  // Fuse curvature sources: at low speed prefer steering-based (kinematic),
+  // at high speed prefer yaw-rate-based (actual measurement).
+  // Confidence adjusts the blend: when steering and yaw rate disagree,
+  // reduce yaw rate weight to avoid noise.
+  const double speed_factor =
+      std::min(1.0, input.speed_mps / 5.0);
+  const double yaw_rate_weight = output.confidence * speed_factor;
+  output.curvature_1pm =
+      (1.0 - yaw_rate_weight) * output.steering_curvature_1pm +
+      yaw_rate_weight * output.filtered_yaw_rate_curvature_1pm;
 
   double raw_curvature_rate_1pmps = 0.0;
   if (curvature_initialized_) {
@@ -136,13 +153,6 @@ EgoCurvatureEstimatorOutput EgoCurvatureEstimator::Update(
           &curvature_rate_filter_state_),
       -config_.maximum_curvature_rate_1pmps,
       config_.maximum_curvature_rate_1pmps);
-  output.curvature_disagreement_1pm =
-      std::fabs(output.steering_curvature_1pm -
-                output.yaw_rate_curvature_1pm);
-  output.confidence = pnc::Clamp(
-      1.0 - output.curvature_disagreement_1pm /
-                config_.curvature_disagreement_full_scale_1pm,
-      0.0, 1.0);
   output.status = EgoCurvatureEstimatorStatus::kOk;
   curvature_initialized_ = true;
   last_curvature_1pm_ = output.curvature_1pm;

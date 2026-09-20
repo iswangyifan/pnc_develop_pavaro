@@ -63,11 +63,13 @@ class CascadePid {
    * @param max_yaw_rate    最大期望横摆角速度（弧度/秒）
    * @param max_delta       最大前轮转角（弧度）
    * @param max_delta_rate  最大前轮转角变化率（弧度/秒）
+   * @param max_delta_ff    前馈前轮转角独立限幅（弧度），默认 0.05
+   *                        用于抑制大曲率时前馈过猛导致初始转向过快
    */
   CascadePid(double wheelbase, double dt, double kp_y = 0.5,
              double kp_psi = 1.0, double kd_psi = 0.5, double max_yaw_des = 0.2,
              double max_yaw_rate = 0.6, double max_delta = 0.4,
-             double max_delta_rate = 0.5);
+             double max_delta_rate = 0.5, double max_delta_ff = 0.05);
 
   void Reset();
 
@@ -97,6 +99,7 @@ class CascadePid {
   double max_yaw_rate_;
   double max_delta_;
   double max_delta_rate_;
+  double max_delta_ff_;
 
   double prev_delta_cmd_;
   double prev_time_;

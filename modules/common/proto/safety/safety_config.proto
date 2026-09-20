@@ -145,6 +145,17 @@ message SafetyConfig {
   optional double locp_planner_collision_horizon_sec = 181 [default = 3.0];
   optional double locp_sharp_curve_radius_threshold = 182 [default = 150.0];
 
+  // ---- Trailer rear 5-circle model ----
+  optional bool enable_locp_trailer_rear_circle = 183 [default = true];
+  optional double locp_max_steering_angle_deg = 184 [default = 60.0];
+  optional double locp_ltcp_return_danger_lat_m = 185 [default = 3.5];
+  optional double locp_ltcp_return_danger_long_m = 186 [default = 15.0];
+  optional double locp_steering_return_max_delta_deg = 187 [default = 10.0];
+
+  // ---- LTCP brake target envelope collision detection (targets 9/11) ----
+  optional bool enable_locp_ltcp_envelope_collision = 188 [default = false];
+  optional double locp_ltcp_envelope_collision_horizon_sec = 189 [default = 3.0];
+
   // EnableEvaluation 相关
   optional double kaes_main_tgt_big_width = 200 [default = 2.65];
   optional double kaes_lat_bias_offset = 201 [default = 0.2];
