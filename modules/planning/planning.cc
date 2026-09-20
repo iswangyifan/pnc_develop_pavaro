@@ -1022,8 +1022,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   }
 
   if (scenario_type == pnc::ScenarioType::PLATOON &&
-      PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
-          planning::PlatoonCommand::EPB_PARKING &&
+      (PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
+           planning::PlatoonCommand::EPB_PARKING ||
+       LeadVehicle::Instance()->brake_info().epb_status() ==
+           pnc::BrakeInfo::APPLIED) &&
       local_view_.chassis_info->vehicle_speed_info().speed() <
           pnc::TruckConfigProvider::GetConfig()
               .tractor_config()
