@@ -29,7 +29,7 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
 }
 
 void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
-                                    WorldModel* world_model) {
+                                    bool is_virtual, WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
@@ -47,7 +47,9 @@ void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
     world_polygon.sub_type = polygon.sub_type();
     world_polygon.tracking_time = polygon.tracking_time();
     world_polygon.platoon_veh_order = polygon.platoon_veh_order();
-    world_polygon.source = "/perception/em/occ_polygons";
+    world_polygon.is_virtual = is_virtual;
+    world_polygon.source = is_virtual ? "/pnc/virtual_scene/occ"
+                                      : "/perception/em/occ_polygons";
     world_polygon.points.reserve(polygon.points_size());
     for (const auto& point : polygon.points()) {
       WorldModelOccPoint world_point;
@@ -59,6 +61,88 @@ void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
       world_model->occ_polygons.emplace_back(std::move(world_polygon));
     }
   }
+}
+
+WorldModelObstacle ToWorldModelObstacle(
+    const pnc::PredictionObstacle& prediction_obstacle, bool is_virtual) {
+  const auto& obstacle = prediction_obstacle.perception_obstacle();
+  WorldModelObstacle world_obstacle;
+  world_obstacle.id = obstacle.id();
+  world_obstacle.type =
+      static_cast<WorldModelObstacle::ObstacleType>(obstacle.type());
+  world_obstacle.sub_type =
+      static_cast<WorldModelObstacle::ObstacleSubType>(obstacle.sub_type());
+  world_obstacle.is_static = prediction_obstacle.is_static();
+  world_obstacle.is_caution = prediction_obstacle.is_caution();
+  world_obstacle.x = obstacle.position().x();
+  world_obstacle.y = obstacle.position().y();
+  world_obstacle.z = obstacle.position().z();
+  world_obstacle.vx = obstacle.velocity().x();
+  world_obstacle.vy = obstacle.velocity().y();
+  world_obstacle.has_acceleration = obstacle.has_acceleration();
+  if (world_obstacle.has_acceleration) {
+    world_obstacle.ax = obstacle.acceleration().x();
+    world_obstacle.ay = obstacle.acceleration().y();
+    if (!std::isfinite(world_obstacle.ax) ||
+        !std::isfinite(world_obstacle.ay)) {
+      world_obstacle.has_acceleration = false;
+      world_obstacle.ax = 0.0;
+      world_obstacle.ay = 0.0;
+    }
+  } else {
+    world_obstacle.ax = 0.0;
+    world_obstacle.ay = 0.0;
+  }
+  world_obstacle.heading = obstacle.heading();
+  world_obstacle.length = obstacle.length();
+  world_obstacle.width = obstacle.width();
+  world_obstacle.height = obstacle.height();
+  if (obstacle.has_tracking_time()) {
+    world_obstacle.tracking_time = obstacle.tracking_time();
+  }
+  world_obstacle.fusion_state = obstacle.fusion_state();
+  world_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle();
+  world_obstacle.is_virtual = is_virtual;
+  world_obstacle.prediction_trajectories.reserve(
+      prediction_obstacle.prediction_trajectory_size());
+  for (const auto& trajectory : prediction_obstacle.prediction_trajectory()) {
+    WorldModelObstacle::PredictionTrajectory world_trajectory;
+    world_trajectory.maneuver_type = trajectory.maneuver_type();
+    world_trajectory.probability = trajectory.probability();
+    world_trajectory.points.reserve(
+        trajectory.trajectory().trajectory_point_size());
+    for (const auto& point : trajectory.trajectory().trajectory_point()) {
+      WorldModelObstacle::TrajectoryPoint world_point;
+      world_point.x = point.path_point().x();
+      world_point.y = point.path_point().y();
+      world_point.theta = point.path_point().theta();
+      world_point.v = point.v();
+      world_point.a = point.a();
+      world_point.relative_time = point.relative_time();
+      world_trajectory.points.emplace_back(world_point);
+    }
+    if (!world_trajectory.points.empty()) {
+      world_obstacle.prediction_trajectories.emplace_back(
+          std::move(world_trajectory));
+    }
+  }
+  return world_obstacle;
+}
+
+void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
+                               bool is_virtual, WorldModel* world_model) {
+  if (world_model == nullptr) {
+    return;
+  }
+  world_model->prediction_obstacles.reserve(
+      world_model->prediction_obstacles.size() +
+      snapshot.prediction_obstacle_size());
+  for (const auto& prediction_obstacle : snapshot.prediction_obstacle()) {
+    world_model->prediction_obstacles.emplace_back(
+        ToWorldModelObstacle(prediction_obstacle, is_virtual));
+  }
+  world_model->has_prediction_obstacles =
+      !world_model->prediction_obstacles.empty();
 }
 
 std::string LaneMarkingTypeToString(uint32_t type) {
@@ -677,76 +761,12 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       IsFresh(input_snapshot.prediction, frame->timestamp_sec(),
               config.topic_timeout_sec);
   if (prediction_fresh) {
-    world_model->prediction_obstacles.reserve(
-        input_snapshot.prediction_snapshot.prediction_obstacle_size());
-    for (const auto& prediction_obstacle :
-         input_snapshot.prediction_snapshot.prediction_obstacle()) {
-      const auto& obstacle = prediction_obstacle.perception_obstacle();
-      WorldModelObstacle world_obstacle;
-      world_obstacle.id = obstacle.id();
-      world_obstacle.type = static_cast<WorldModelObstacle::ObstacleType>(
-          obstacle.type());
-      world_obstacle.sub_type =
-          static_cast<WorldModelObstacle::ObstacleSubType>(obstacle.sub_type());
-      world_obstacle.is_static = prediction_obstacle.is_static();
-      world_obstacle.is_caution = prediction_obstacle.is_caution();
-      world_obstacle.x = obstacle.position().x();
-      world_obstacle.y = obstacle.position().y();
-      world_obstacle.z = obstacle.position().z();
-      world_obstacle.vx = obstacle.velocity().x();
-      world_obstacle.vy = obstacle.velocity().y();
-      world_obstacle.has_acceleration = obstacle.has_acceleration();
-      if (world_obstacle.has_acceleration) {
-        world_obstacle.ax = obstacle.acceleration().x();
-        world_obstacle.ay = obstacle.acceleration().y();
-        if (!std::isfinite(world_obstacle.ax) ||
-            !std::isfinite(world_obstacle.ay)) {
-          world_obstacle.has_acceleration = false;
-          world_obstacle.ax = 0.0;
-          world_obstacle.ay = 0.0;
-        }
-      } else {
-        world_obstacle.ax = 0.0;
-        world_obstacle.ay = 0.0;
-      }
-      world_obstacle.heading = obstacle.heading();
-      world_obstacle.length = obstacle.length();
-      world_obstacle.width = obstacle.width();
-      world_obstacle.height = obstacle.height();
-      if (obstacle.has_tracking_time()) {
-        world_obstacle.tracking_time = obstacle.tracking_time();
-      }
-      world_obstacle.fusion_state = obstacle.fusion_state();
-      world_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle();
-      world_obstacle.prediction_trajectories.reserve(
-          prediction_obstacle.prediction_trajectory_size());
-      for (const auto& trajectory :
-           prediction_obstacle.prediction_trajectory()) {
-        WorldModelObstacle::PredictionTrajectory world_trajectory;
-        world_trajectory.maneuver_type = trajectory.maneuver_type();
-        world_trajectory.probability = trajectory.probability();
-        world_trajectory.points.reserve(
-            trajectory.trajectory().trajectory_point_size());
-        for (const auto& point :
-             trajectory.trajectory().trajectory_point()) {
-          WorldModelObstacle::TrajectoryPoint world_point;
-          world_point.x = point.path_point().x();
-          world_point.y = point.path_point().y();
-          world_point.theta = point.path_point().theta();
-          world_point.v = point.v();
-          world_point.a = point.a();
-          world_point.relative_time = point.relative_time();
-          world_trajectory.points.emplace_back(world_point);
-        }
-        if (!world_trajectory.points.empty()) {
-          world_obstacle.prediction_trajectories.emplace_back(
-              std::move(world_trajectory));
-        }
-      }
-      world_model->prediction_obstacles.emplace_back(world_obstacle);
-    }
-    world_model->has_prediction_obstacles =
-        !world_model->prediction_obstacles.empty();
+    AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
+                              world_model);
+  }
+  if (input_snapshot.has_virtual_prediction) {
+    AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
+                              world_model);
   }
 
   const auto& occ_config = injector_->internal()->config().occ_collision;
@@ -754,7 +774,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                            frame->timestamp_sec(),
                                            occ_config.topic_timeout_sec);
   if (occ_obstacles_fresh) {
-    AppendOccObstaclesToWorldModel(input_snapshot.occ_obstacle_snapshot,
+    AppendOccObstaclesToWorldModel(input_snapshot.occ_obstacle_snapshot, false,
                                    world_model);
   }
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();

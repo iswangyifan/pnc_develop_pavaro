@@ -243,6 +243,7 @@ struct WorldModelObstacle {
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
   uint32_t is_debug_obstacle = 0;
+  bool is_virtual = false;
 
   // Predicted trajectories.
   std::vector<PredictionTrajectory> prediction_trajectories;
@@ -274,6 +275,7 @@ struct WorldModelOccPolygon {
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
   std::string source;
+  bool is_virtual = false;
   uint64_t occ_source_index = 0;
   bool has_occ_source_index = false;
   std::vector<WorldModelOccPoint> points;

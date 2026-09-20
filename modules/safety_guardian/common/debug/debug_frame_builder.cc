@@ -1413,6 +1413,7 @@ DebugOccPolygon BuildDebugOccPolygon(const WorldModelOccPolygon& polygon) {
   debug_polygon.tracking_time = polygon.tracking_time;
   debug_polygon.platoon_veh_order = polygon.platoon_veh_order;
   debug_polygon.source = polygon.source;
+  debug_polygon.is_virtual = polygon.is_virtual;
   debug_polygon.collision_info = BuildDebugCollisionInfo(polygon.collision_info);
   debug_polygon.points.reserve(polygon.points.size());
   for (const auto& point : polygon.points) {
@@ -1526,6 +1527,7 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.tracking_time = obstacle.tracking_time;
   debug_obstacle.fusion_state = obstacle.fusion_state;
   debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
+  debug_obstacle.is_virtual = obstacle.is_virtual;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;

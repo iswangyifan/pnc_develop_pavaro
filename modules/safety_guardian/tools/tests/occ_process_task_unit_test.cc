@@ -156,6 +156,38 @@ void TestFiltersInvalidOccGeometry() {
                   "invalid OCC polygons should create model issues");
 }
 
+void TestKeepsVirtualOccMixedWithReal() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_occ_polygons = true;
+  world_model->occ_polygons.emplace_back(MakeOccPolygon(42, 1.5, 0.0));
+  auto virtual_occ = MakeOccPolygon(900002, 25.0, 0.0);
+  virtual_occ.is_virtual = true;
+  virtual_occ.source = "/pnc/virtual_scene/occ";
+  world_model->occ_polygons.emplace_back(virtual_occ);
+
+  GuardianOutput output;
+  OccProcessTask task(MakeInjector(0.2));
+  ExpectTrue(task.Execute(&frame, &output),
+             "OccProcessTask virtual mix execute");
+  ExpectEqualSize(world_model->QueryProcessedOccPolygons().size(), 2,
+                  "virtual OCC should enter processed with real polygons");
+  bool kept_virtual = false;
+  bool kept_real = false;
+  for (const auto& polygon : world_model->QueryProcessedOccPolygons()) {
+    if (polygon.id == 900002) {
+      kept_virtual = polygon.is_virtual &&
+                     polygon.source == "/pnc/virtual_scene/occ";
+    }
+    if (polygon.id == 42) {
+      kept_real = !polygon.is_virtual;
+    }
+  }
+  ExpectTrue(kept_virtual && kept_real,
+             "processed OCC should keep virtual flag and real polygon");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -164,6 +196,7 @@ int main() {
   deepway::safety_guardian::TestClassifiesStaticAndDynamicOccPolygons();
   deepway::safety_guardian::TestClearsClassificationWhenNoOccInput();
   deepway::safety_guardian::TestFiltersInvalidOccGeometry();
+  deepway::safety_guardian::TestKeepsVirtualOccMixedWithReal();
 
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

@@ -1,0 +1,116 @@
+syntax = "proto2";
+
+package deepway.safety_guardian;
+
+// Ego-relative virtual obstacle library for Safety Guardian debug.
+// Pose is vehicle-frame Cartesian, not Frenet: x forward, y left.
+// Do not publish these objects onto /perception/em/prediction.
+// Virtual OCC is not generated or published.
+
+// Runtime trigger lives in safety_guardian.conf (`virtual_scene.trigger`),
+// not per-case in the scene library.
+message VirtualSceneTrigger {
+  enum Type {
+    HAZARD_RISING = 0;  // 双闪上升沿（实车）
+    ON_TIME = 1;        // SG 启动后再延迟 on_time_delay_sec 秒开始（仿真）
+
+  }
+  optional Type type = 1 [default = HAZARD_RISING];
+}
+
+message VirtualSceneSpawn {
+  optional double x_m = 1 [default = 40.0];  // vehicle +x, forward
+  optional double y_m = 2 [default = 0.0];   // vehicle +y, left
+  optional double heading_offset_rad = 3 [default = 0.0];
+}
+
+message VirtualSceneSpeed {
+  enum Mode {
+    EGO_PLUS_DELTA = 0;
+    ABSOLUTE = 1;
+  }
+  optional Mode mode = 1 [default = EGO_PLUS_DELTA];
+  optional double delta_mps = 2 [default = 0.0];
+  optional double absolute_mps = 3 [default = 0.0];
+}
+
+message VirtualSceneMotion {
+  enum Type {
+    CONSTANT_VELOCITY = 0;
+    CUT_IN = 1;
+    CUT_OUT = 2;
+    DECELERATE = 3;
+    REAR_APPROACH = 4;
+    STATIC_WORLD = 5;
+    MOVE_TO = 6;       // 当前自车系插值到 (target_x_m, target_y_m)
+    ACCELERATE = 7;    // 遗留：沿当前航向加速
+    BRAKE = 8;         // 遗留：沿当前航向刹车
+    CRUISE = 9;        // 遗留：沿当前航向匀速
+  }
+  optional Type type = 1 [default = CONSTANT_VELOCITY];
+  optional double target_y_m = 2 [default = 0.0];
+  optional double duration_sec = 3 [default = 3.0];
+  optional double decelerate_mps2 = 4 [default = 1.5];
+  // Unset: keep previous action speed, or object.speed for the first action.
+  optional VirtualSceneSpeed speed = 5;
+  optional double target_x_m = 6 [default = 40.0];
+  // End speed for ACCELERATE / BRAKE. Unset: ACCELERATE uncapped, BRAKE to 0.
+  optional double target_speed_mps = 7;
+  optional double accel_mps2 = 8 [default = 1.5];
+}
+
+message VirtualSceneActionLine {
+  optional string name = 1;
+  repeated VirtualSceneMotion action = 2;
+}
+
+message VirtualSceneShape {
+  enum Kind {
+    PREDICTION = 0;
+    OCC = 1;  // unused: engine skips OCC objects
+  }
+  optional Kind kind = 1 [default = PREDICTION];
+  // PerceptionObstacle.Type / SubType numeric values.
+  optional uint32 type = 2 [default = 1];      // VEHICLE
+  optional uint32 sub_type = 3 [default = 1];  // ST_CAR
+  optional double length = 4 [default = 4.5];
+  optional double width = 5 [default = 1.8];
+  optional double height = 6 [default = 1.5];
+  // PerceptionObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤.
+  optional uint32 is_debug_obstacle = 7 [default = 1];
+  // PerceptionObstacle.fusion_state bitmask 0-63: 1=fuod, 2=radar, 4=lod,
+  // 8=occ, 16=v2v, 32=camera. Unset: PREDICTION=5(fuod+lod).
+  // Explicit 0/2 are dropped by PredictionObstacleProcessTask when
+  // drop_radar_only is on unless is_debug_obstacle==1.
+  optional sfixed32 fusion_state = 8;
+}
+
+message VirtualSceneObject {
+  optional int32 id = 1 [default = 0];  // 0 = auto-assign from 99991
+  optional VirtualSceneShape shape = 2;
+  optional VirtualSceneSpawn spawn = 3;
+  optional VirtualSceneSpeed speed = 4;
+  optional VirtualSceneMotion motion = 5;
+  optional double lifetime_sec = 6 [default = 12.0];
+  // Unset: derive from speed (<0.2 m/s). Used by process / freespace / VRU.
+  optional bool is_static = 7;
+  // Sequential actions on the object's single action line.
+  // If empty, fall back to `action_line` (legacy) then `motion`.
+  repeated VirtualSceneMotion action = 8;
+  // Legacy: extra action lines. Engine flattens them after `action`.
+  repeated VirtualSceneActionLine action_line = 9;
+}
+
+message VirtualScene {
+  optional int32 id = 1;
+  optional string name = 2;       // 具体 case 名称
+  reserved 3;
+  reserved "trigger";
+  repeated VirtualSceneObject object = 4;
+  optional string category = 5;   // 场景大类，多个 case 从属于同一大类
+}
+
+message VirtualSceneLibrary {
+  repeated VirtualScene scenario = 1;
+  repeated string category = 2;  // 场景大类列表，可含尚无 case 的空大类
+}

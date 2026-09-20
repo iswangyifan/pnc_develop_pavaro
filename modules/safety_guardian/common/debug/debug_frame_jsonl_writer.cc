@@ -192,6 +192,7 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.tracking_time, output);
     *output << ",\"fusion_state\":" << obstacle.fusion_state;
     *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
+    *output << ",\"is_virtual\":" << (obstacle.is_virtual ? "true" : "false");
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
     *output << ",\"prediction_trajectories\":[";
@@ -261,7 +262,9 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
     *output << ",\"platoon_veh_order\":"
             << polygons[i].platoon_veh_order
             << ",\"source\":\"" << JsonEscape(polygons[i].source)
-            << "\",\"points\":";
+            << "\",\"is_virtual\":"
+            << (polygons[i].is_virtual ? "true" : "false")
+            << ",\"points\":";
     WritePointList(polygons[i].points, output);
     *output << ",\"collision_info\":";
     WriteCollisionInfo(polygons[i].collision_info, output);
