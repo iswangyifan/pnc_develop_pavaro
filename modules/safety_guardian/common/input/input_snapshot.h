@@ -167,6 +167,9 @@ struct InputSnapshot {
   ControlSnapshot control_snapshot;
   pnc::EmOccObstacles occ_obstacle_snapshot;
   MapMarkSnapshot map_mark_snapshot;
+
+  bool has_virtual_prediction = false;
+  pnc::PredictionObstacles virtual_prediction_snapshot;
 };
 
 }  // namespace safety_guardian

@@ -139,6 +139,7 @@ export interface ObstacleDebug {
   tracking_time?: number | null;
   fusion_state?: number | null;
   is_debug_obstacle?: number | null;
+  is_virtual?: boolean | null;
   polygon: Point2D[];
   collision_info?: CollisionInfoDebug | null;
   region?: ObstacleRegionDebug | null;
@@ -168,6 +169,7 @@ export interface OccPolygonDebug {
   tracking_time?: number | null;
   platoon_veh_order?: number | null;
   source?: string | null;
+  is_virtual?: boolean | null;
   points: Point2D[];
   collision_info?: CollisionInfoDebug | null;
 }

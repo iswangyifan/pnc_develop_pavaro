@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Box,
   Copy,
   Gauge,
   Home,
@@ -50,6 +51,10 @@ import {
   createControlAnalysisChannel,
 } from "./analysis/controlAnalysisChannel";
 import { controlAnalysisPopupFeatures } from "./analysis/controlAnalysisSettings";
+import {
+  virtualScenePopupFeatures,
+  virtualSceneUrl,
+} from "./analysis/virtualSceneChannel";
 import {
   TaskTimingChannelMessage,
   createTaskTimingChannel,
@@ -1458,6 +1463,19 @@ export function App(): JSX.Element {
     }, 300);
   };
 
+  const openVirtualScene = () => {
+    const popup = window.open(
+      virtualSceneUrl(),
+      "sg-virtual-scene",
+      virtualScenePopupFeatures(),
+    );
+    if (popup == null) {
+      setStatus("无法打开独立窗口，请允许浏览器弹窗后重试");
+    } else {
+      popup.focus();
+    }
+  };
+
   const stepFrame = (direction: number) => {
     selectFrame(currentIndexRef.current + direction);
   };
@@ -1734,6 +1752,14 @@ export function App(): JSX.Element {
           >
             <Gauge size={18} />
             <span>控制分析</span>
+          </button>
+          <button
+            onClick={openVirtualScene}
+            title="打开虚拟场景库：配置场景号、触发条件和自车系障碍"
+            type="button"
+          >
+            <Box size={18} />
+            <span>虚拟场景</span>
           </button>
           <button
             aria-pressed={showDebugInfo}

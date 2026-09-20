@@ -184,6 +184,8 @@ const maxZoom = 12;
 const defaultZoomScale = 2;
 const neutralObjectColor = 0x94a3b8;
 const neutralObjectStroke = 0x64748b;
+const virtualObjectFill = 0xfef08a;
+const virtualObjectStroke = 0xeab308;
 const leadNormalColor = 0x0f766e;
 const trailerFillColor = 0xb0b8c0;
 const trailerStrokeColor = 0x6b7280;
@@ -1011,10 +1013,26 @@ function drawObstacleTypeIconInBox(
   graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.98 });
 }
 
+function isVirtualSceneObject(value: { is_virtual?: boolean | null } | null | undefined): boolean {
+  return value?.is_virtual === true;
+}
+
+function virtualSceneStyle(): {
+  fill: number;
+  stroke: number;
+  alpha: number;
+  width: number;
+} {
+  return { fill: virtualObjectFill, stroke: virtualObjectStroke, alpha: 0.34, width: 2.4 };
+}
+
 function predictionObstacleColor(
   frame: SafetyGuardianDebugFrame,
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
 ): { fill: number; stroke: number; alpha: number; width: number } {
+  if (isVirtualSceneObject(obstacle)) {
+    return virtualSceneStyle();
+  }
   const severity = riskSeverityForTarget(frame, "COLLISION", String(obstacle.id));
   if (severity != null) {
     const color = severityColorNumber(severity);
@@ -1042,8 +1060,12 @@ function predictionObstacleColor(
 
 function occPolygonColor(
   frame: SafetyGuardianDebugFrame,
+  polygon: SafetyGuardianDebugFrame["occ_polygons"][number] | undefined,
   index: number,
 ): { fill: number; stroke: number; alpha: number; width: number } {
+  if (isVirtualSceneObject(polygon)) {
+    return virtualSceneStyle();
+  }
   const targetId = occTargetIdForIndex(index);
   let severity = riskSeverityForTarget(frame, "OCC_COLLISION", targetId);
   if (severity == null && frame.occ_polygons.length === 1) {
@@ -1091,7 +1113,10 @@ function occSourceLayerKey(
   if (source === "/perception/em/inner/occ_polygons") {
     return "occInner";
   }
-  if (source === "/perception/em/occ_polygons") {
+  if (
+    source === "/perception/em/occ_polygons" ||
+    source === "/pnc/virtual_scene/occ"
+  ) {
     return "occObstacle";
   }
   if (source === "/perception/em/occ_polygons_target") {
@@ -4245,7 +4270,9 @@ function drawFrame(
         : key === "occObstacle"
           ? layers.occObstacle
           : layers.occTarget;
-    const occStyle = rawOccSourceStyle(polygon.source);
+    const occStyle = isVirtualSceneObject(polygon)
+      ? virtualSceneStyle()
+      : rawOccSourceStyle(polygon.source);
     const futurePolygon = futureSnapshotMode
       ? predictedOccPolygon(polygon, predictionTimeSec)
       : null;
@@ -4279,8 +4306,9 @@ function drawFrame(
     kind: "static" | "dynamic",
     layer: Graphics,
   ) => {
-    const occStyle = classifiedOccStyle(kind);
     polygons.forEach((polygon, index) => {
+      const isVirtual = isVirtualSceneObject(polygon);
+      const occStyle = isVirtual ? virtualSceneStyle() : classifiedOccStyle(kind);
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -4310,12 +4338,14 @@ function drawFrame(
           timeDomainHorizonSec,
         );
       }
-      if (center != null && kind === "dynamic") {
+      if (center != null && (isVirtual || kind === "dynamic")) {
+        const idText =
+          polygon.has_id && polygon.id != null
+            ? String(polygon.id)
+            : String(index);
         addLabel(
           layers.labels,
-          polygon.has_id && polygon.id != null
-            ? `dynamic occ ${polygon.id}`
-            : `dynamic occ ${index}`,
+          isVirtual ? `虚拟 occ ${idText}` : `dynamic occ ${idText}`,
           center,
           transform,
           occStyle.stroke,
@@ -4394,11 +4424,20 @@ function drawFrame(
         timeDomainHorizonSec,
         forceCv,
       );
-      const predictionClass = String(obstacle.classification ?? "");
-      if (!isPlaying && predictionClass.length > 0) {
+      const predictionClass = String(obstacle.classification ?? "").replace(
+        "_fallback",
+        "",
+      );
+      const isVirtual = isVirtualSceneObject(obstacle);
+      if (isVirtual || (!isPlaying && predictionClass.length > 0)) {
+        const labelParts = [
+          isVirtual ? "虚拟" : "",
+          predictionClass,
+          String(obstacle.id),
+        ].filter((part) => part.length > 0);
         addLabel(
           layers.labels,
-          `${predictionClass.replace("_fallback", "")} ${obstacle.id}`,
+          labelParts.join(" "),
           displayCenter,
           transform,
           obstacleStyle.stroke,
@@ -4858,8 +4897,10 @@ function inspectFrameAt(
         displayPolygon.length >= 3 &&
         isScreenPointInPolygon(pointer, displayPolygon, transform);
       consider(inside ? 0 : distance2D(pointer, center), 8, 26, {
-        kind: "Prediction",
-        title: `obstacle ${obstacle.id}`,
+        kind: isVirtualSceneObject(obstacle) ? "Virtual" : "Prediction",
+        title: isVirtualSceneObject(obstacle)
+          ? `虚拟 obstacle ${obstacle.id}`
+          : `obstacle ${obstacle.id}`,
         color: colorNumberToCss(obstacleStyle.stroke),
         screenX: center.x,
         screenY: center.y,
@@ -5240,7 +5281,9 @@ function inspectFrameAt(
         : layerKey === "occObstacle"
           ? "OCC Obstacle"
           : "OCC Inner";
-    const occStyle = rawOccSourceStyle(polygon.source);
+    const occStyle = isVirtualSceneObject(polygon)
+      ? virtualSceneStyle()
+      : rawOccSourceStyle(polygon.source);
     const rawPolygon =
       rawOccPolygonAtIndex(infoFrame, "occ_polygons", index) ?? polygon;
     const occFields = occPolygonInfoFields(rawPolygon, [
@@ -5281,8 +5324,9 @@ function inspectFrameAt(
     if (!visible) {
       return;
     }
-    const occStyle = classifiedOccStyle(kind);
     classifiedOccEntries(frame, kind).forEach(({ polygon, index, list }) => {
+      const isVirtual = isVirtualSceneObject(polygon);
+      const occStyle = isVirtual ? virtualSceneStyle() : classifiedOccStyle(kind);
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -5303,11 +5347,15 @@ function inspectFrameAt(
       ]);
       if (currentHit) {
         consider(inside ? 0 : finiteOr(edgeDistance, 8), priority, 8, {
-          kind: kind === "dynamic" ? "Dynamic OCC" : "Static OCC",
+          kind: isVirtual
+            ? "Virtual OCC"
+            : kind === "dynamic"
+              ? "Dynamic OCC"
+              : "Static OCC",
           title:
             polygon.has_id && polygon.id != null
-              ? `${kind} occ ${polygon.id}`
-              : `${kind} occ ${index}`,
+              ? `${isVirtual ? "虚拟" : kind} occ ${polygon.id}`
+              : `${isVirtual ? "虚拟" : kind} occ ${index}`,
           color: colorNumberToCss(occStyle.stroke),
           screenX,
           screenY,

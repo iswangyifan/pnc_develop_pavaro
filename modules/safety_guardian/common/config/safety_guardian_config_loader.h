@@ -9,6 +9,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "stanley_controller_conf.pb.h"
+#include "virtual_scene.pb.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -27,6 +28,10 @@ void ApplyTruckConfigGeometry(SafetyGuardianConfig* config);
 bool LoadStanleyControllerConf(
     const std::string& guardian_conf_path, const std::string& stanley_file,
     deepway::control::StanleyControllerConf* conf, std::string* error_message);
+
+bool LoadVirtualSceneLibrary(
+    const std::string& guardian_conf_path, const std::string& library_file,
+    VirtualSceneLibrary* library, std::string* error_message);
 
 }  // namespace safety_guardian
 }  // namespace deepway

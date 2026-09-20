@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_FOUNDATION_SAFETY_GUARDIAN_CONFIG_H_
 
 #include <cstddef>
+#include <cstdint>
 
 #include "common/permission/control_permission.h"
 
@@ -556,6 +557,32 @@ struct LateralEscapeConfig {
   LateralNeighborSuppressConfig neighbor;
 };
 
+struct VirtualSceneRuntimeConfig {
+  bool enabled = false;
+  int32_t active_scenario_id = 1;
+  std::string library_file = "virtual_scene_library.pb.txt";
+  // HAZARD_RISING / ON_TIME. Not per-case in the scene library.
+  enum class Trigger : int32_t {
+    HAZARD_RISING = 0,
+    ON_TIME = 2,
+  };
+  Trigger trigger = Trigger::HAZARD_RISING;
+  // Used by ON_TIME: seconds after Safety Guardian starts ticking.
+  double on_time_delay_sec = 0.0;
+  struct OffsetConfig {
+    bool enabled = false;
+    double y_offset = 3.75;
+  };
+  OffsetConfig offset;
+  struct RoiOffsetConfig {
+    double x_min = 0.0;
+    double x_max = 80.0;
+    double y_min = -2.0;
+    double y_max = 2.0;
+  };
+  RoiOffsetConfig roi_offset;
+};
+
 // ---------------------------------------------------------------------------
 // Root
 // ---------------------------------------------------------------------------
@@ -591,6 +618,8 @@ struct SafetyGuardianConfig {
 
   // Response action
   LateralEscapeConfig lateral_escape;
+
+  VirtualSceneRuntimeConfig virtual_scene;
 };
 
 }  // namespace safety_guardian

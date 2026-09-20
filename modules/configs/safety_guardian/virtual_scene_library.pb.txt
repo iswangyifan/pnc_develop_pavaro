@@ -1,0 +1,81 @@
+# Safety Guardian virtual scene library.
+# Set virtual_scene.active_scenario_id and virtual_scene.trigger in
+# safety_guardian.conf. Suggested active_scenario_id: 3
+
+category: "front"
+category: "cut_in"
+category: "rear"
+category: "occupancy"
+
+scenario {
+  id: 1
+  name: "front_slow_car"
+  category: "front"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 40 y_m: 0 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: MOVE_TO duration_sec: 10 target_x_m: 70 target_y_m: 0 }
+    lifetime_sec: 15
+  }
+}
+
+scenario {
+  id: 2
+  name: "left_cut_in"
+  category: "cut_in"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 1 sub_type: 5 length: 12 width: 2.5 height: 3.8 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 35 y_m: 3.75 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: 65 target_y_m: 0 }
+    lifetime_sec: 12
+  }
+}
+
+scenario {
+  id: 3
+  name: "rear_fast_approach"
+  category: "cut_in"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: -25 y_m: 0 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: -10 target_y_m: 0 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: 0 target_y_m: -3 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: 15 target_y_m: -3 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: 50 target_y_m: 0 }
+    lifetime_sec: 15
+  }
+}
+
+scenario {
+  id: 4
+  name: "front_static_car"
+  category: "front"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 30 y_m: 0 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: STATIC_WORLD duration_sec: 10 }
+    lifetime_sec: 10
+  }
+}
+
+scenario {
+  id: 5
+  name: "occ_box_on_path"
+  category: "occupancy"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 25 y_m: 0 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: STATIC_WORLD duration_sec: 3 }
+    lifetime_sec: 20
+  }
+}

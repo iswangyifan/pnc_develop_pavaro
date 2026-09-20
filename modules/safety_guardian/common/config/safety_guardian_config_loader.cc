@@ -115,6 +115,28 @@ bool ParseControlPermissionLevel(const std::string &text,
   return false;
 }
 
+bool ParseVirtualSceneTrigger(const std::string &text,
+                              VirtualSceneRuntimeConfig::Trigger *trigger) {
+  if (trigger == nullptr) {
+    return false;
+  }
+  std::string upper;
+  upper.reserve(text.size());
+  for (char ch : text) {
+    upper.push_back(
+        static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+  }
+  if (upper == "HAZARD_RISING") {
+    *trigger = VirtualSceneRuntimeConfig::Trigger::HAZARD_RISING;
+    return true;
+  }
+  if (upper == "ON_TIME") {
+    *trigger = VirtualSceneRuntimeConfig::Trigger::ON_TIME;
+    return true;
+  }
+  return false;
+}
+
 void SetError(std::size_t line_num, const std::string &message,
               std::string *error_message) {
   if (error_message == nullptr) {
@@ -1591,6 +1613,66 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &lateral_escape.lateral_close_frames, line_num,
                      error_message);
   }
+  if (key == "virtual_scene.enabled") {
+    return ApplyBool(key, value, &config->virtual_scene.enabled, line_num,
+                     error_message);
+  }
+  if (key == "virtual_scene.active_scenario_id") {
+    std::size_t scenario_id = 0;
+    if (!ApplySize(key, value, &scenario_id, line_num, error_message)) {
+      return false;
+    }
+    config->virtual_scene.active_scenario_id = static_cast<int32_t>(scenario_id);
+    return true;
+  }
+  if (key == "virtual_scene.trigger") {
+    if (!ParseVirtualSceneTrigger(value, &config->virtual_scene.trigger)) {
+      SetError(line_num, "invalid virtual scene trigger for " + key,
+               error_message);
+      return false;
+    }
+    return true;
+  }
+  if (key == "virtual_scene.on_time_delay_sec") {
+    if (!ApplyDouble(key, value, &config->virtual_scene.on_time_delay_sec,
+                     line_num, error_message)) {
+      return false;
+    }
+    if (config->virtual_scene.on_time_delay_sec < 0.0) {
+      SetError(line_num, "virtual_scene.on_time_delay_sec must be >= 0",
+               error_message);
+      return false;
+    }
+    return true;
+  }
+  if (key == "virtual_scene.library_file") {
+    return ApplyString(key, value, &config->virtual_scene.library_file,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.offset.enabled") {
+    return ApplyBool(key, value, &config->virtual_scene.offset.enabled,
+                     line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.x_min") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.x_min,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.x_max") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.x_max,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.y_min") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.y_min,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.y_max") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.y_max,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.offset.y_offset") {
+    return ApplyDouble(key, value, &config->virtual_scene.offset.y_offset,
+                       line_num, error_message);
+  }
   SetError(line_num, "unknown config key " + key, error_message);
   return false;
 }
@@ -1847,6 +1929,59 @@ bool LoadStanleyControllerConf(
   if (!pnc::File::GetProtoConfig(path, conf)) {
     if (error_message != nullptr) {
       *error_message = "failed to load stanley controller conf: " + path;
+    }
+    return false;
+  }
+  return true;
+}
+
+namespace {
+
+std::string ResolveGuardianSiblingFile(const std::string& guardian_conf_path,
+                                       const std::string& file_name) {
+  std::string path = file_name;
+  if (path.empty()) {
+    return path;
+  }
+  const bool absolute = path.front() == '/';
+  if (absolute) {
+    return path;
+  }
+  std::string dir;
+  if (!guardian_conf_path.empty()) {
+    const auto slash = guardian_conf_path.find_last_of('/');
+    if (slash != std::string::npos) {
+      dir = guardian_conf_path.substr(0, slash + 1);
+    }
+  }
+#ifdef SAFETY_GUARDIAN_STANLEY_CONF_DIR
+  if (dir.empty()) {
+    dir = std::string(SAFETY_GUARDIAN_STANLEY_CONF_DIR) + "/";
+  }
+#endif
+  return dir + path;
+}
+
+}  // namespace
+
+bool LoadVirtualSceneLibrary(const std::string& guardian_conf_path,
+                             const std::string& library_file,
+                             VirtualSceneLibrary* library,
+                             std::string* error_message) {
+  if (library == nullptr) {
+    if (error_message != nullptr) {
+      *error_message = "virtual scene library is null";
+    }
+    return false;
+  }
+  std::string path = library_file;
+  if (path.empty()) {
+    path = "virtual_scene_library.pb.txt";
+  }
+  path = ResolveGuardianSiblingFile(guardian_conf_path, path);
+  if (!pnc::File::GetProtoConfig(path, library)) {
+    if (error_message != nullptr) {
+      *error_message = "failed to load virtual scene library: " + path;
     }
     return false;
   }

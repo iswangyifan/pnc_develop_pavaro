@@ -146,6 +146,7 @@ struct DebugObstacle {
   double tracking_time = 0.0;
   int32_t fusion_state = 0;
   uint32_t is_debug_obstacle = 0;
+  bool is_virtual = false;
   std::vector<DebugPoint2D> polygon;
   std::vector<PredictionTrajectory> prediction_trajectories;
   DebugCollisionInfo collision_info;
@@ -164,6 +165,7 @@ struct DebugOccPolygon {
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
   std::string source;
+  bool is_virtual = false;
   std::vector<DebugPoint2D> points;
   DebugCollisionInfo collision_info;
 };
