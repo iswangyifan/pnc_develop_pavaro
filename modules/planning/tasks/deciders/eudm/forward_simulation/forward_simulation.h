@@ -152,7 +152,6 @@ class ForwardSimulation {
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action, EudmScenario* const scenario,
       Frame* const frame,
-      IdmConfigs* local_idm_params,
       const std::vector<pnc::PathPoint>** path_ptr,
       double* lat_track_offset = nullptr,
       const std::pair<std::string, LonState>& ego_leading_vehicle
