@@ -424,6 +424,28 @@ class PathBoundDecider : public Task {
   double CalculateStaticObstacleLatBufferByDynamicLUT(
       const Obstacle& obstacle, const double default_buffer) const;
 
+  void PrepareEmergencyPullOverSweepBufferTracking();
+
+  double ApplyEmergencyPullOverSweepSafetyBuffer(
+      const Obstacle& obstacle, const double base_buffer);
+
+  double GetEmergencyPullOverSweepEndSExtraBuffer() const;
+
+  double GetObstaclePerceptionSpeed(const Obstacle& obstacle) const;
+
+  bool IsSweepStaticHysteresisEnabledForObstacle(
+      const Obstacle& obstacle) const;
+
+  double GetStaticObstacleSpeedThresholdWithSweepHysteresis(
+      const Obstacle& obstacle, const double obstacle_speed) const;
+
+  void PrepareSweepStaticHysteresisFrame();
+
+  void RecordSweptObstacleForStaticHysteresis(
+      const Obstacle& obstacle, const double obstacle_speed);
+
+  void FinishSweepStaticHysteresisFrame();
+
   OccPathPlanningSpeedBand GetOccPathPlanningSpeedBand(
       const double speed) const;
 
@@ -569,6 +591,18 @@ class PathBoundDecider : public Task {
     bool confirmed = false;
   };
 
+  struct SweepStaticHysteresisState {
+    std::string id;
+    int swept_frames = 0;
+    int exit_frames = 0;
+    bool active = false;
+  };
+
+  struct EmergencyPullOverSweepBufferState {
+    std::string id;
+    double initial_buffer = 0.0;
+  };
+
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
   double adc_frenet_l_ = 0.0;
@@ -605,6 +639,14 @@ class PathBoundDecider : public Task {
 
   double nudge_obstacle_l_buffer_additional_ = 0.0;
   bool limit_nudge_additional_buffer_by_borrow_side_dynamic_obstacle_ = false;
+
+  std::vector<SweepStaticHysteresisState> sweep_static_hysteresis_states_;
+  std::vector<SweepStaticHysteresisState> sweep_static_hysteresis_next_states_;
+  bool enable_sweep_static_hysteresis_this_frame_ = false;
+  bool has_active_sweep_static_hysteresis_state_ = false;
+  std::vector<EmergencyPullOverSweepBufferState>
+      emergency_pull_over_sweep_buffer_states_;
+  bool emergency_pull_over_sweep_buffer_active_ = false;
 
   // Reuse cross-frame state and source storage to avoid hot-path allocations.
   std::vector<TollGateOccBoundStatePoint> toll_gate_occ_bound_state_;

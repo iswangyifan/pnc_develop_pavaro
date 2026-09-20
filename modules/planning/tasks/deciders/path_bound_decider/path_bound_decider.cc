@@ -70,6 +70,14 @@ constexpr double kNonTollOccMaxReliableKappa = 0.02;
 constexpr double kNonTollOccKappaCheckDistance = 20.0;
 constexpr double kLeadPassedCurveBlockWidthTolerance = 0.5;
 constexpr double kLeadTailPassedBlockMargin = 0.0;
+constexpr double kSweepStaticHysteresisEgoSpeedThreshold = 15.0 / 3.6;
+constexpr double kSweepStaticHysteresisSpeedGap = 1.0;
+constexpr int kSweepStaticHysteresisEnterFrames = 3;
+constexpr int kSweepStaticHysteresisExitFrames = 3;
+constexpr size_t kMaxSweepStaticHysteresisTrackedObstacles = 32U;
+constexpr double kEmergencyPullOverSweepExtraLatBuffer = 0.5;
+constexpr double kEmergencyPullOverSweepEndSExtraBuffer = 3.0;
+constexpr size_t kMaxEmergencyPullOverSweepTrackedObstacles = 32U;
 
 #if ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
 class SweepObstacleDebugRecorder {
@@ -514,6 +522,183 @@ overlap_section(const ObstacleBoundSection& section_1,
   return section;
 }
 
+double PathBoundDecider::GetObstaclePerceptionSpeed(
+    const Obstacle& obstacle) const {
+  return std::hypot(obstacle.perception_obstacle().velocity().x(),
+                    obstacle.perception_obstacle().velocity().y());
+}
+
+bool PathBoundDecider::IsSweepStaticHysteresisEnabledForObstacle(
+    const Obstacle& obstacle) const {
+  if (obstacle.is_occ()) {
+    return false;
+  }
+  return enable_sweep_static_hysteresis_this_frame_;
+}
+
+double PathBoundDecider::GetStaticObstacleSpeedThresholdWithSweepHysteresis(
+    const Obstacle& obstacle, const double obstacle_speed) const {
+  const double base_threshold = FLAGS_static_obstacle_speed_threshold;
+  if (!IsSweepStaticHysteresisEnabledForObstacle(obstacle)) {
+    return base_threshold;
+  }
+  if (!has_active_sweep_static_hysteresis_state_) {
+    return base_threshold;
+  }
+
+  const auto state_iter = std::find_if(
+      sweep_static_hysteresis_states_.begin(),
+      sweep_static_hysteresis_states_.end(),
+      [&obstacle](const SweepStaticHysteresisState& state) {
+        return state.id == obstacle.id();
+      });
+  if (state_iter == sweep_static_hysteresis_states_.end() ||
+      !state_iter->active) {
+    return base_threshold;
+  }
+
+  const double release_threshold =
+      base_threshold + kSweepStaticHysteresisSpeedGap;
+  if (obstacle_speed <= release_threshold + pnc::kMathEpsilon) {
+    return release_threshold;
+  }
+
+  if (state_iter->exit_frames + 1 < kSweepStaticHysteresisExitFrames) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return release_threshold;
+}
+
+void PathBoundDecider::PrepareSweepStaticHysteresisFrame() {
+  sweep_static_hysteresis_next_states_.clear();
+  if (sweep_static_hysteresis_next_states_.capacity() <
+      kMaxSweepStaticHysteresisTrackedObstacles) {
+    sweep_static_hysteresis_next_states_.reserve(
+        kMaxSweepStaticHysteresisTrackedObstacles);
+  }
+  const double ego_speed = pnc::TruckStateProvider::speed();
+  enable_sweep_static_hysteresis_this_frame_ =
+      std::isfinite(ego_speed) &&
+      ego_speed < kSweepStaticHysteresisEgoSpeedThreshold &&
+      internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE;
+  if (!enable_sweep_static_hysteresis_this_frame_) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    if (!sweep_static_hysteresis_states_.empty()) {
+      ADEBUG << "Sweep static hysteresis disabled, clear tracked states. "
+             << "ego_speed=" << ego_speed << ", tracked_count="
+             << sweep_static_hysteresis_states_.size();
+    }
+#endif
+    sweep_static_hysteresis_states_.clear();
+    has_active_sweep_static_hysteresis_state_ = false;
+    return;
+  }
+  has_active_sweep_static_hysteresis_state_ = std::any_of(
+      sweep_static_hysteresis_states_.begin(),
+      sweep_static_hysteresis_states_.end(),
+      [](const SweepStaticHysteresisState& state) {
+        return state.active;
+      });
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Sweep static hysteresis prepared, enabled="
+         << enable_sweep_static_hysteresis_this_frame_ << ", tracked_count="
+         << sweep_static_hysteresis_states_.size() << ", has_active="
+         << has_active_sweep_static_hysteresis_state_;
+#endif
+}
+
+void PathBoundDecider::RecordSweptObstacleForStaticHysteresis(
+    const Obstacle& obstacle, const double obstacle_speed) {
+  if (!IsSweepStaticHysteresisEnabledForObstacle(obstacle)) {
+    return;
+  }
+  if (sweep_static_hysteresis_next_states_.size() >=
+      kMaxSweepStaticHysteresisTrackedObstacles) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Sweep static hysteresis tracking limit reached, skip obstacle "
+           << obstacle.id() << ", limit="
+           << kMaxSweepStaticHysteresisTrackedObstacles;
+#endif
+    return;
+  }
+  const bool already_recorded = std::any_of(
+      sweep_static_hysteresis_next_states_.begin(),
+      sweep_static_hysteresis_next_states_.end(),
+      [&obstacle](const SweepStaticHysteresisState& state) {
+        return state.id == obstacle.id();
+      });
+  if (already_recorded) {
+    return;
+  }
+
+  SweepStaticHysteresisState next_state;
+  next_state.id = obstacle.id();
+  next_state.swept_frames = 1;
+
+  const auto previous_iter = std::find_if(
+      sweep_static_hysteresis_states_.begin(),
+      sweep_static_hysteresis_states_.end(),
+      [&obstacle](const SweepStaticHysteresisState& state) {
+        return state.id == obstacle.id();
+      });
+  if (previous_iter != sweep_static_hysteresis_states_.end()) {
+    next_state.swept_frames = std::min(
+        previous_iter->swept_frames + 1, kSweepStaticHysteresisEnterFrames);
+    next_state.active = previous_iter->active ||
+                        next_state.swept_frames >=
+                            kSweepStaticHysteresisEnterFrames;
+  } else {
+    next_state.active =
+        next_state.swept_frames >= kSweepStaticHysteresisEnterFrames;
+  }
+
+  if (next_state.active) {
+    const double release_threshold =
+        FLAGS_static_obstacle_speed_threshold +
+        kSweepStaticHysteresisSpeedGap;
+    if (obstacle_speed > release_threshold + pnc::kMathEpsilon &&
+        previous_iter != sweep_static_hysteresis_states_.end() &&
+        previous_iter->active) {
+      next_state.exit_frames = previous_iter->exit_frames + 1;
+    } else {
+      next_state.exit_frames = 0;
+    }
+  }
+
+  const bool was_active = previous_iter != sweep_static_hysteresis_states_.end()
+                              ? previous_iter->active
+                              : false;
+  const int previous_swept_frames =
+      previous_iter != sweep_static_hysteresis_states_.end()
+          ? previous_iter->swept_frames
+          : 0;
+  const int previous_exit_frames =
+      previous_iter != sweep_static_hysteresis_states_.end()
+          ? previous_iter->exit_frames
+          : 0;
+  if (next_state.active != was_active ||
+      next_state.exit_frames != previous_exit_frames ||
+      next_state.swept_frames != previous_swept_frames) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Sweep static hysteresis state, obstacle_id=" << obstacle.id()
+           << ", obstacle_speed=" << obstacle_speed
+           << ", swept_frames=" << next_state.swept_frames
+           << ", exit_frames=" << next_state.exit_frames
+           << ", active=" << next_state.active
+           << ", previous_active=" << was_active;
+#endif
+  }
+  sweep_static_hysteresis_next_states_.push_back(next_state);
+}
+
+void PathBoundDecider::FinishSweepStaticHysteresisFrame() {
+  sweep_static_hysteresis_states_.swap(sweep_static_hysteresis_next_states_);
+  sweep_static_hysteresis_next_states_.clear();
+  enable_sweep_static_hysteresis_this_frame_ = false;
+  has_active_sweep_static_hysteresis_state_ = false;
+}
+
 bool PathBoundDecider::IsWithinPathDeciderScopeObstacle(
     const Obstacle& obstacle) {
   if (obstacle.is_virtual()) {
@@ -524,20 +709,22 @@ bool PathBoundDecider::IsWithinPathDeciderScopeObstacle(
     ADEBUG << "obstacle(" << obstacle.id() << ") is ignore.";
     return false;
   }
+  const double perception_speed = GetObstaclePerceptionSpeed(obstacle);
+  const double max_obstacle_speed =
+      std::max(obstacle.speed(), perception_speed);
+  const double static_obstacle_speed_threshold =
+      GetStaticObstacleSpeedThresholdWithSweepHysteresis(
+          obstacle, max_obstacle_speed);
   // Obstacle should not be moving obstacle.
-  if (obstacle.speed() > FLAGS_static_obstacle_speed_threshold) {
-  // if (!obstacle.is_static()) {
+  if (obstacle.speed() > static_obstacle_speed_threshold) {
     ADEBUG << "obstacle(" << obstacle.id() << ") is not static, and speed is "
            << obstacle.speed();
     return false;
   }
 
-  double speed = std::hypot(obstacle.perception_obstacle().velocity().x(),
-                            obstacle.perception_obstacle().velocity().y());
-  
-  if (speed > FLAGS_static_obstacle_speed_threshold) {
+  if (perception_speed > static_obstacle_speed_threshold) {
     ADEBUG << "obstacle(" << obstacle.id() << ") is not static, and speed is "
-           << speed;
+           << perception_speed;
     return false;
   }
 
@@ -696,6 +883,66 @@ double PathBoundDecider::CalculateStaticObstacleLatBufferByDynamicLUT(
   //          << ", final_buffer=" << final_buffer;
   // }
   return final_buffer;
+}
+
+void PathBoundDecider::PrepareEmergencyPullOverSweepBufferTracking() {
+  const bool is_emergency_pull_over =
+      internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::EMERGENCY_PULL_OVER;
+  if (!is_emergency_pull_over) {
+    emergency_pull_over_sweep_buffer_states_.clear();
+    emergency_pull_over_sweep_buffer_active_ = false;
+    return;
+  }
+  if (!emergency_pull_over_sweep_buffer_active_) {
+    emergency_pull_over_sweep_buffer_states_.clear();
+    if (emergency_pull_over_sweep_buffer_states_.capacity() <
+        kMaxEmergencyPullOverSweepTrackedObstacles) {
+      emergency_pull_over_sweep_buffer_states_.reserve(
+          kMaxEmergencyPullOverSweepTrackedObstacles);
+    }
+    emergency_pull_over_sweep_buffer_active_ = true;
+  }
+}
+
+double PathBoundDecider::ApplyEmergencyPullOverSweepSafetyBuffer(
+    const Obstacle& obstacle, const double base_buffer) {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+      pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    emergency_pull_over_sweep_buffer_states_.clear();
+    emergency_pull_over_sweep_buffer_active_ = false;
+    return base_buffer;
+  }
+
+  if (!emergency_pull_over_sweep_buffer_active_) {
+    PrepareEmergencyPullOverSweepBufferTracking();
+  }
+
+  double tracked_buffer = base_buffer;
+  auto state_iter = std::find_if(
+      emergency_pull_over_sweep_buffer_states_.begin(),
+      emergency_pull_over_sweep_buffer_states_.end(),
+      [&obstacle](const EmergencyPullOverSweepBufferState& state) {
+        return state.id == obstacle.id();
+      });
+  if (state_iter != emergency_pull_over_sweep_buffer_states_.end()) {
+    tracked_buffer = std::max(base_buffer, state_iter->initial_buffer);
+  } else if (emergency_pull_over_sweep_buffer_states_.size() <
+             kMaxEmergencyPullOverSweepTrackedObstacles) {
+    emergency_pull_over_sweep_buffer_states_.emplace_back();
+    auto& new_state = emergency_pull_over_sweep_buffer_states_.back();
+    new_state.id = obstacle.id();
+    new_state.initial_buffer = base_buffer;
+  }
+  return tracked_buffer + kEmergencyPullOverSweepExtraLatBuffer;
+}
+
+double PathBoundDecider::GetEmergencyPullOverSweepEndSExtraBuffer() const {
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+      pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    return 0.0;
+  }
+  return kEmergencyPullOverSweepEndSExtraBuffer;
 }
 
 PathBoundDecider::OccPathPlanningSpeedBand
@@ -1215,11 +1462,13 @@ PathBoundDecider::PathBoundDecider(
       static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
 }
 
-void PathBoundDecider::Init(const pnc::TaskConfig& config) { 
-  config_ = config; 
+void PathBoundDecider::Init(const pnc::TaskConfig& config) {
+  config_ = config;
   task_config_ = config_.path_bound_decider_config();
   bound_filter_ = pnc::MeanFilter(
       static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
+  emergency_pull_over_sweep_buffer_states_.reserve(
+      kMaxEmergencyPullOverSweepTrackedObstacles);
 }
 
 void PathBoundDecider::Reset() {
@@ -1231,6 +1480,17 @@ void PathBoundDecider::Reset() {
   toll_gate_occ_freespace_context_lost_start_s_ =
       std::numeric_limits<double>::quiet_NaN();
   ResetNonTollGateOccTemporalPolicy(NonTollOccPolicyResetReason::kNone);
+  sweep_static_hysteresis_states_.clear();
+  sweep_static_hysteresis_next_states_.clear();
+  enable_sweep_static_hysteresis_this_frame_ = false;
+  has_active_sweep_static_hysteresis_state_ = false;
+  emergency_pull_over_sweep_buffer_states_.clear();
+  if (emergency_pull_over_sweep_buffer_states_.capacity() <
+      kMaxEmergencyPullOverSweepTrackedObstacles) {
+    emergency_pull_over_sweep_buffer_states_.reserve(
+        kMaxEmergencyPullOverSweepTrackedObstacles);
+  }
+  emergency_pull_over_sweep_buffer_active_ = false;
 }
 
 void PathBoundDecider::PostProcessBound(
@@ -5099,6 +5359,8 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
   std::vector<ObstacleEdge> sorted_obstacles;
   SweepObstacleDebugRecorder sweep_obstacle_debug(
       indexed_obstacles.Items().size());
+  PrepareSweepStaticHysteresisFrame();
+  PrepareEmergencyPullOverSweepBufferTracking();
   PrepareNonTollGateOccTemporalPolicy(indexed_obstacles.Items().size());
   const auto& tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
   const auto& trailer_config = pnc::TruckConfigProvider::GetConfig().trailer_config();
@@ -5112,6 +5374,8 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
   const bool has_current_frame_scoped_occ =
       HasCurrentFrameScopedTollGateOcc(indexed_obstacles);
   UpdateTollGateOccFreespaceContext(has_current_frame_scoped_occ);
+  const double emergency_pull_over_sweep_end_s_extra_buffer =
+      GetEmergencyPullOverSweepEndSExtraBuffer();
   // Go through every obstacle and preprocess it.
   double lane_change_tagert_add_buffer = 0.0;
   for (const auto* obstacle : indexed_obstacles.Items()) {
@@ -5191,14 +5455,21 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       lane_change_tagert_add_buffer = 0.0;
     }
 
+    obstacle_lat_buffer = ApplyEmergencyPullOverSweepSafetyBuffer(
+        *obstacle, obstacle_lat_buffer);
     sweep_obstacle_debug.Record(*obstacle, obstacle_lat_buffer);
+    const double obstacle_speed_for_sweep_hysteresis =
+        std::max(obstacle->speed(), GetObstaclePerceptionSpeed(*obstacle));
+    RecordSweptObstacleForStaticHysteresis(
+        *obstacle, obstacle_speed_for_sweep_hysteresis);
 
     sorted_obstacles.emplace_back(
         1, obstacle_sl.start_s() - FLAGS_obstacle_lon_start_buffer - lane_change_tagert_add_buffer,
         obstacle_sl.start_l() - obstacle_lat_buffer - additional_buffer.first,
         obstacle_sl.end_l() + obstacle_lat_buffer + additional_buffer.second, obstacle->id());
     sorted_obstacles.emplace_back(
-        0, obstacle_sl.end_s() + obstacle_lon_end_buffer,
+        0, obstacle_sl.end_s() + obstacle_lon_end_buffer +
+               emergency_pull_over_sweep_end_s_extra_buffer,
         obstacle_sl.start_l() - obstacle_lat_buffer - additional_buffer.first,
         obstacle_sl.end_l() + obstacle_lat_buffer + additional_buffer.second, obstacle->id());
 
@@ -5206,6 +5477,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
 
   AppendNonTollGateVirtualOccHoldEdges(obstacle_lon_end_buffer,
                                        &sorted_obstacles);
+  FinishSweepStaticHysteresisFrame();
   FinalizeNonTollGateOccTemporalPolicy();
   sweep_obstacle_debug.Flush(internal_->mutable_debug_info());
   (*internal_->mutable_debug_info()->mutable_name_value1())
