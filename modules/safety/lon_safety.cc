@@ -176,7 +176,16 @@ bool LonSafety::Process(const LocalView& local_view,
     // Override position/velocity with Frenet coordinates (s, l, s_dot, l_dot)
     // safety_related_obstacle_frenet_states is index-aligned with perception_obstacle()
     const auto& frenet_states = local_view_.safety_related_obstacle_frenet_states;
+    AINFO << "LonSafety Frenet input: state_count=" << frenet_states.size()
+          << ", obstacle_count="
+          << local_view_.safety_related_obstacles->perception_obstacle().size();
     if (frenet_states.size() >= 6) {
+      AINFO << "LonSafety Frenet input[1]: sl_valid="
+            << frenet_states[1].sl_valid << ", velocity_valid="
+            << frenet_states[1].velocity_valid << ", s="
+            << frenet_states[1].s << ", l=" << frenet_states[1].l
+            << ", s_dot=" << frenet_states[1].s_dot
+            << ", l_dot=" << frenet_states[1].l_dot;
       // fcw_vehicle [0], aeb_vehicle [1], fcw_vru [2],
       // aeb_vru [3], fcw_ftcb [4], aeb_ftcb [5]
       decltype(&fcw_vehicle_obstacle) obs_list[] = {
@@ -197,6 +206,9 @@ bool LonSafety::Process(const LocalView& local_view,
             << " ,l=" << frenet_states[1].l
             << " ,s_dot=" << frenet_states[1].s_dot
             << " ,l_dot=" << frenet_states[1].l_dot;
+    } else {
+      AWARN << "Frenet override skipped: state_count=" << frenet_states.size()
+            << " < 6; LonSafety keeps Cartesian obstacle coordinates.";
     }
 
     double fcw_vehicle_ttc = LonSafety::CalculateTTC(fcw_vehicle_obstacle,ego_speed);
@@ -546,7 +558,7 @@ bool LonSafety::Process(const LocalView& local_view,
 
   // ttc
 
-  if ((aeb_current_distance - 2.0) <= 0.0) {
+  if (aeb_current_distance < -0.5) {
     aeb_current_distance = 200;
   }
 
