@@ -14,6 +14,10 @@
 #include "common/logger.h"
 #include "common/math/cartesian_frenet_conversion.h"
 
+#ifndef ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+#define ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG 0
+#endif
+
 namespace deepway {
 namespace planning {
 
@@ -109,6 +113,22 @@ void ReferenceLine::AddRoadWidth(
   road_width_section_.emplace_back(
       std::make_pair(s, std::make_pair(l_w, r_w)));
 }
+
+void ReferenceLine::SetTollGateAvmRoadBoundary(
+    std::shared_ptr<const TollGateAvmRoadBoundaryData> boundary_data) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  if (boundary_data == nullptr) {
+    ADEBUG << "ReferenceLine " << id_
+           << " clears toll-gate AVM road boundary: null data";
+  } else {
+    ADEBUG << "ReferenceLine " << id_
+           << " sets toll-gate AVM road boundary: left_points="
+           << boundary_data->left_boundary.size()
+           << ", right_points=" << boundary_data->right_boundary.size();
+  }
+#endif
+  toll_gate_avm_road_boundary_data_ = std::move(boundary_data);
+}
   
 bool ReferenceLine::GetLaneWidth(
     const double s, double* const left, double* const right) const{
@@ -130,6 +150,98 @@ bool ReferenceLine::GetRoadWidth(
   }
   LookUpWidthByS(road_width_section_, s, left, right);
   return true;
+}
+
+bool ReferenceLine::GetTollGateAvmRoadBoundaryByRelativeS(
+    const double relative_s,
+    TollGateAvmRoadBoundaryObservation* const observation) const {
+  if (observation == nullptr) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "ReferenceLine " << id_
+           << " toll-gate AVM query rejected: observation is nullptr, "
+           << "relative_s=" << relative_s;
+#endif
+    return false;
+  }
+  *observation = TollGateAvmRoadBoundaryObservation();
+  if (!std::isfinite(relative_s) ||
+      toll_gate_avm_road_boundary_data_ == nullptr) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "ReferenceLine " << id_
+           << " toll-gate AVM query failed: invalid query or boundary data "
+              "is unavailable, "
+           << "relative_s=" << relative_s;
+#endif
+    return false;
+  }
+  auto interpolate_side = [relative_s](
+                              const std::vector<TollGateAvmRoadBoundaryPoint>&
+                                  boundary,
+                              bool* const valid, pnc::Vec2d* const xy,
+                              pnc::RoadBoundaryPointType* const type) {
+    if (boundary.empty() || valid == nullptr || xy == nullptr ||
+        type == nullptr) {
+      return;
+    }
+    const auto upper = std::lower_bound(
+        boundary.begin(), boundary.end(), relative_s,
+        [](const TollGateAvmRoadBoundaryPoint& point,
+           const double query_s) { return point.relative_s < query_s; });
+    if (upper != boundary.end() &&
+        std::fabs(upper->relative_s - relative_s) <= pnc::kMathEpsilon &&
+        upper->type == pnc::ROAD_BOUNDARY_TYPE_CURB) {
+      *valid = true;
+      *xy = upper->xy;
+      *type = upper->type;
+      return;
+    }
+    if (upper == boundary.begin() || upper == boundary.end()) {
+      return;
+    }
+    const auto lower = upper - 1;
+    if (lower->type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
+        upper->type != pnc::ROAD_BOUNDARY_TYPE_CURB) {
+      return;
+    }
+    const double delta_s = upper->relative_s - lower->relative_s;
+    if (!std::isfinite(delta_s) || delta_s <= pnc::kMathEpsilon) {
+      return;
+    }
+    const double ratio = (relative_s - lower->relative_s) / delta_s;
+    if (!std::isfinite(ratio)) {
+      return;
+    }
+    const double interpolated_x =
+        lower->xy.x() + ratio * (upper->xy.x() - lower->xy.x());
+    const double interpolated_y =
+        lower->xy.y() + ratio * (upper->xy.y() - lower->xy.y());
+    if (!std::isfinite(interpolated_x) ||
+        !std::isfinite(interpolated_y)) {
+      return;
+    }
+    *valid = true;
+    *xy = pnc::Vec2d(interpolated_x, interpolated_y);
+    *type = pnc::ROAD_BOUNDARY_TYPE_CURB;
+  };
+  interpolate_side(toll_gate_avm_road_boundary_data_->left_boundary,
+                   &observation->left_valid,
+                   &observation->left_xy, &observation->left_type);
+  interpolate_side(toll_gate_avm_road_boundary_data_->right_boundary,
+                   &observation->right_valid,
+                   &observation->right_xy, &observation->right_type);
+  const bool valid = observation->left_valid || observation->right_valid;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "ReferenceLine " << id_
+         << " toll-gate AVM query: relative_s=" << relative_s
+         << ", left_valid=" << observation->left_valid
+         << ", left_xy=(" << observation->left_xy.x() << ", "
+         << observation->left_xy.y() << ")"
+         << ", right_valid=" << observation->right_valid
+         << ", right_xy=(" << observation->right_xy.x() << ", "
+         << observation->right_xy.y() << ")"
+         << ", result=" << valid;
+#endif
+  return valid;
 }
 
 bool ReferenceLine::GetLaneMarkingType(

@@ -16,8 +16,17 @@
 #include "common/gflags/global_gflags.h"
 #include "platoon/lead_vehicle.h"
 
+#ifndef ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+#define ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG 0
+#endif
+
 namespace deepway {
 namespace planning {
+
+namespace {
+constexpr double kTollGateAvmForwardRange = 12.0;
+constexpr double kTollGateAvmLateralRange = 6.0;
+}  // namespace
 
 using deepway::pnc::RestrictedLaneType;
 using deepway::pnc::LaneMarkingType;
@@ -38,11 +47,16 @@ bool ReferenceLineProvider::CreateReferenceLines(
     std::list<ReferenceLine>* const reference_lines) {
   double start = pnc::Time::NowInSeconds();  
 
-  if (!reference_lines) {
+  if (reference_lines == nullptr) {
     AERROR << "reference_lines is nullptr!";
     return false;
   }
   reference_lines->clear();
+
+  if (em_lanes == nullptr) {
+    AERROR << "em_lanes is nullptr!";
+    return false;
+  }
   
   if (std::fabs(start - em_lanes->header().timestamp_sec()) <
           FLAGS_emlanes_msg_delay_threshold) {
@@ -54,8 +68,22 @@ bool ReferenceLineProvider::CreateReferenceLines(
     em_localize_.heading = em_lanes->em_pose().theta();
     pnc_localize_ = pnc::TruckStateProvider::localize_pose();
 
-    origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(), 
+    origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(),
                     pnc::TruckStateProvider::tractor_y());
+    const auto toll_gate_avm_boundary_data =
+        BuildTollGateAvmRoadBoundaryData(*em_lanes);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate AVM boundary data prepared for reference lines: "
+           << "lane_count=" << em_lanes->lane_info_size()
+           << ", left_points="
+           << (toll_gate_avm_boundary_data == nullptr
+                   ? 0U
+                   : toll_gate_avm_boundary_data->left_boundary.size())
+           << ", right_points="
+           << (toll_gate_avm_boundary_data == nullptr
+                   ? 0U
+                   : toll_gate_avm_boundary_data->right_boundary.size());
+#endif
     
     for (const auto& lane_info : em_lanes->lane_info()) {
       ReferenceLine reference_line;
@@ -113,6 +141,20 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
       SetLaneProperties(routing, lane_info, em_lanes->lane_info(),
                         &reference_line);
+      reference_line.SetTollGateAvmRoadBoundary(
+          toll_gate_avm_boundary_data);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ADEBUG << "Toll-gate AVM boundary data attached: lane_id=" << lane_id
+             << ", reference_line_id=" << reference_line.id()
+             << ", left_points="
+             << (toll_gate_avm_boundary_data == nullptr
+                     ? 0U
+                     : toll_gate_avm_boundary_data->left_boundary.size())
+             << ", right_points="
+             << (toll_gate_avm_boundary_data == nullptr
+                     ? 0U
+                     : toll_gate_avm_boundary_data->right_boundary.size());
+#endif
 
       reference_lines->emplace_back(reference_line);
     }
@@ -872,10 +914,147 @@ void ReferenceLineProvider::CalculateRoadWidth(
     Distance(pt.x(), pt.y(), left_road_boudary_, &left_width);
     Distance(pt.x(), pt.y(), right_road_boudary_, &right_width);
     reference_line->AddRoadWidth(
-        pt.s(), 
-        std::fmax(lane_width, left_width), 
+        pt.s(),
+        std::fmax(lane_width, left_width),
         std::fmax(lane_width, right_width));
   }
+}
+
+std::shared_ptr<const TollGateAvmRoadBoundaryData>
+ReferenceLineProvider::BuildTollGateAvmRoadBoundaryData(
+    const pnc::EmLanes& em_lanes) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Build toll-gate AVM road boundary: left_points="
+         << em_lanes.left_road_boudary_size()
+         << ", left_types=" << em_lanes.left_road_boundary_types_size()
+         << ", right_points=" << em_lanes.right_road_boudary_size()
+         << ", right_types=" << em_lanes.right_road_boundary_types_size();
+#endif
+  const bool apply_pose_correction =
+      config_.enable_pose_correction() && !FLAGS_use_utm_coordinate;
+  double cos_theta = 1.0;
+  double sin_theta = 0.0;
+  double tx = 0.0;
+  double ty = 0.0;
+  if (apply_pose_correction) {
+    const double x_diff_map = pnc_localize_.x - em_localize_.x;
+    const double y_diff_map = pnc_localize_.y - em_localize_.y;
+    const double cos_map_veh = std::cos(em_localize_.heading);
+    const double sin_map_veh = std::sin(em_localize_.heading);
+    const double x_diff_veh =
+        cos_map_veh * x_diff_map + sin_map_veh * y_diff_map;
+    const double y_diff_veh =
+        -sin_map_veh * x_diff_map + cos_map_veh * y_diff_map;
+    const double heading_diff = pnc_localize_.heading - em_localize_.heading;
+    cos_theta = std::cos(heading_diff);
+    sin_theta = -std::sin(heading_diff);
+    tx = -(cos_theta * x_diff_veh - sin_theta * y_diff_veh);
+    ty = -(sin_theta * x_diff_veh + cos_theta * y_diff_veh);
+  }
+
+  auto boundary_data = std::make_shared<TollGateAvmRoadBoundaryData>();
+  auto build_side = [apply_pose_correction, cos_theta, sin_theta, tx, ty](
+                        const google::protobuf::RepeatedPtrField<Point2D>& raw,
+                        const google::protobuf::RepeatedField<int>& types,
+                        const bool is_left,
+                        const char* const side) {
+    std::vector<TollGateAvmRoadBoundaryPoint> boundary;
+    if (raw.empty() || raw.size() != types.size()) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ADEBUG << "Toll-gate AVM " << side << " boundary rejected: points="
+             << raw.size() << ", types=" << types.size();
+#endif
+      return boundary;
+    }
+    boundary.reserve(static_cast<size_t>(raw.size()));
+    double previous_relative_s = -std::numeric_limits<double>::infinity();
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    size_t curb_count = 0U;
+#endif
+    for (int i = 0; i < raw.size(); ++i) {
+      const double relative_s = raw.Get(i).x();
+      const double relative_l = raw.Get(i).y();
+      const int raw_type = types.Get(i);
+      const bool lateral_position_valid = is_left
+          ? relative_l >= -pnc::kMathEpsilon &&
+                relative_l <= kTollGateAvmLateralRange + pnc::kMathEpsilon
+          : relative_l <= pnc::kMathEpsilon &&
+                relative_l >= -kTollGateAvmLateralRange - pnc::kMathEpsilon;
+      if (!std::isfinite(relative_s) || !std::isfinite(relative_l) ||
+          relative_s < -pnc::kMathEpsilon ||
+          relative_s > kTollGateAvmForwardRange + pnc::kMathEpsilon ||
+          !lateral_position_valid ||
+          raw_type < static_cast<int>(pnc::ROAD_BOUNDARY_TYPE_NONE) ||
+          raw_type > static_cast<int>(pnc::ROAD_BOUNDARY_TYPE_DITCH)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        ADEBUG << "Toll-gate AVM " << side
+               << " boundary rejected: invalid point at index=" << i
+               << ", relative_s=" << relative_s
+               << ", relative_l=" << relative_l
+               << ", type=" << raw_type;
+#endif
+        boundary.clear();
+        return boundary;
+      }
+      TollGateAvmRoadBoundaryPoint point;
+      point.relative_s = relative_s;
+      if (point.relative_s + pnc::kMathEpsilon < previous_relative_s) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        ADEBUG << "Toll-gate AVM " << side
+               << " boundary rejected: non-monotonic relative_s at index="
+               << i << ", previous=" << previous_relative_s
+               << ", current=" << point.relative_s;
+#endif
+        boundary.clear();
+        return boundary;
+      }
+      previous_relative_s = point.relative_s;
+      double planning_x = relative_s;
+      double planning_y = relative_l;
+      if (apply_pose_correction) {
+        planning_x = cos_theta * relative_s - sin_theta * relative_l + tx;
+        planning_y = sin_theta * relative_s + cos_theta * relative_l + ty;
+      }
+      if (!std::isfinite(planning_x) || !std::isfinite(planning_y)) {
+        boundary.clear();
+        return boundary;
+      }
+      point.xy = pnc::Vec2d(planning_x, planning_y);
+      point.type = static_cast<pnc::RoadBoundaryPointType>(raw_type);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      if (point.type == pnc::ROAD_BOUNDARY_TYPE_CURB) {
+        ++curb_count;
+      }
+#endif
+      boundary.emplace_back(point);
+    }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate AVM " << side << " boundary built: points="
+           << boundary.size() << ", curb_points=" << curb_count
+           << ", relative_s_range=[" << boundary.front().relative_s << ", "
+           << boundary.back().relative_s << "]";
+#endif
+    return boundary;
+  };
+  boundary_data->left_boundary =
+      build_side(em_lanes.left_road_boudary(),
+                 em_lanes.left_road_boundary_types(), true, "left");
+  boundary_data->right_boundary =
+      build_side(em_lanes.right_road_boudary(),
+                 em_lanes.right_road_boundary_types(), false, "right");
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Build toll-gate AVM road boundary finished: left_points="
+         << boundary_data->left_boundary.size()
+         << ", right_points=" << boundary_data->right_boundary.size()
+         << ", usable="
+         << (!boundary_data->left_boundary.empty() ||
+             !boundary_data->right_boundary.empty());
+#endif
+  if (boundary_data->left_boundary.empty() &&
+      boundary_data->right_boundary.empty()) {
+    return nullptr;
+  }
+  return boundary_data;
 }
 
 void ReferenceLineProvider::Distance(
