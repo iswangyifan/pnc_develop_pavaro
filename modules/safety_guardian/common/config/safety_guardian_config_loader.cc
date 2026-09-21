@@ -242,6 +242,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
                        line_num, error_message);
   }
+  if (key == "world_model.enable_lane_topology") {
+    return ApplyBool(key, value, &config->world_model.enable_lane_topology,
+                     line_num, error_message);
+  }
   if (key == "world_model.lane_topology_hold_sec") {
     return ApplyDouble(key, value,
                        &config->world_model.lane_topology_hold_sec, line_num,

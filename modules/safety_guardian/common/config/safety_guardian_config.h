@@ -45,6 +45,8 @@ struct InputConfig {
 
 struct WorldModelConfig {
   double topic_timeout_sec = 1.0;
+  // Temporarily disable lane topology calculation by default.
+  bool enable_lane_topology = false;
   // Keep the last valid lane topology for debug visualization after the
   // current frame temporarily loses all topology matches.
   double lane_topology_hold_sec = 1.0;
