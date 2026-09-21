@@ -368,6 +368,40 @@ void TestRearOriginFrontContactDoesNotPullIntoCorridor() {
              "rear-origin target must not enter FCW via future FRONT_* contact");
 }
 
+void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(33);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.front_blind_area = true;
+  obstacle.region.front_driving_area = false;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side-origin FRONT_RIGHT execute");
+  ExpectTrue(!AlarmActive(frame),
+             "adjacent-lane graze must not enter FCW via future FRONT_* contact");
+}
+
+void TestSideOriginStillFiresWhenAlreadyInCorridor() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(34);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side+front FRONT_RIGHT execute");
+  ExpectTrue(AlarmActive(frame),
+             "FRONT_* contact still classifies corridor if already in front");
+}
+
 void TestFrontContactStillFiresWhenAlreadyInCorridor() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -515,6 +549,8 @@ int main() {
   deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestFrontCollisionWithoutRegion();
   deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
+  deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
+  deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();

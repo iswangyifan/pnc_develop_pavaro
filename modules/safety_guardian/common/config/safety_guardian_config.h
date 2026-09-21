@@ -87,7 +87,6 @@ struct EgoRegionMapConfig {
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
   double trailer_freshness_sec = 1.0;
-  double large_articulation_angle_deg = 15.0;
 
   // Front blind circle centered at the bumper. Body overlap is excluded later
   // by ClassifyRegions (ego_body_area is exclusive).
@@ -98,32 +97,31 @@ struct EgoRegionMapConfig {
   double front_driving_lateral_offset_m = 0.5;
   double front_driving_max_s_m = 80.0;
   double front_driving_stop_speed_mps = 0.2;
+  // When a valid lead is present, cap the front driving corridor at the lead
+  // rear. Cut-in and crossing use this same far-s, so objects already past
+  // the lead stay outside front_driving, cut-in, and crossing ROIs.
+  bool front_driving_clamp_to_lead = true;
+  double front_driving_lead_bound_margin_m = 0.0;
 
   // Rear history corridor / lane width.
   double default_lane_width_m = 3.75;
   double max_lane_width_m = 5.0;
   double rear_lane_count = 3.0;
 
-  // Side bands: wide area vs high-risk strip (side_vru).
+  // Wide side bands. Tractor-only: front and rear. With trailer: still used
+  // on tractor and trailer front; trailer tail is flush (rear extend 0).
   double side_longitudinal_extend_m = 3.0;
   double side_adjacent_lane_count = 2.0;
   double high_risk_lateral_m = 1.0;
+  // High-risk strip: body is bumper-flush; forward cap follows planning
+  // path up to this length, shortened by driving stop / corridor_end_s.
+  double high_risk_front_extend_m = 8.0;
+  double high_risk_rear_extend_m = 3.0;
 
-  // Crossing funnel / cut-in corridor.
+  // Crossing funnel / cut-in corridor. Far-s follows front_driving.
   double crossing_ttc_sec = 2.5;
   double crossing_max_speed_kph = 25.0;
-  double crossing_length_cap_m = 20.0;
-  double crossing_length_min_m = 8.0;
-  double cut_in_min_length_m = 20.0;
-  double cut_in_time_sec = 2.5;
   double cut_in_adjacent_lane_count = 1.0;
-  double cut_in_max_length_m = 80.0;
-  // When a valid lead is present, cap the cut-in corridor at the lead rear
-  // (gap between ego bumper and lead). Objects already past the lead stay
-  // outside left/right_front_cut_in_area. min_length is not re-applied after
-  // this clamp. The corridor follows ego path geometry like front_driving_area.
-  bool cut_in_clamp_to_lead = true;
-  double cut_in_lead_bound_margin_m = 0.0;
 };
 
 struct PredictionObstacleProcessingConfig {
@@ -182,10 +180,10 @@ struct PlanningMonitorConfig {
   bool enabled = true;
   bool planner_sway_enabled = true;
   bool planner_crosslane_enabled = true;
-  double sway_angle_threshold_deg = 30.0;
-  double sway_pair_window_sec = 3.0;
-  double sway_total_window_sec = 6.0;
-  std::size_t sway_min_count = 2;
+  double sway_angle_threshold_deg = 45.0;
+  double sway_pair_window_sec = 3.5;
+  double sway_total_window_sec = 9.0;
+  std::size_t sway_min_count = 3;
   double crosslane_ego_half_width_m = 1.3;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
@@ -202,6 +200,8 @@ struct PlanningMonitorConfig {
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
   double road_departure_max_freespace_s_m = 2.0;
+  // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
+  double road_departure_toll_buffer_m = 50.0;
 };
 
 struct DynamicsMonitorConfig {
@@ -310,8 +310,8 @@ struct FrontBlindZoneAlarmConfig {
   std::size_t consecutive_frames = 3;
   // Presence alert only in [0, max) kph; above this, FCW covers front risk.
   double max_ego_speed_kph = 15.0;
-  // Kept for conf compatibility; all obstacle types are considered.
-  bool allow_unknown = true;
+  // Only VEHICLE / VRU are considered. true also accepts UNKNOWN types.
+  bool allow_unknown = false;
   // Same-target FRONT_VEHICLE / FRONT_VRU this frame → no HMI / no ledger.
   bool suppress_when_front_collision = true;
 };
@@ -319,13 +319,16 @@ struct FrontBlindZoneAlarmConfig {
 struct SideSqueezeAlarmConfig {
   bool enabled = true;
   std::size_t consecutive_frames = 3;
+  // Ego speed must be strictly above this to fire. Parked / creeping ego
+  // is not a squeeze scenario.
+  double min_ego_speed_mps = 0.2;
   // Lateral TTC (needs min_lat_closing): WARNING / IMMINENT / CRITICAL.
   // Gap bands cover already-close cases where TTC is undefined or slow.
   // WARNING gap still fires for stationary / slow occupancy in [0, warning_gap];
   // negative SideGapM (SL overlap) is not occupancy. is_static zeros lateral
   // closing so residual vy cannot make TTC. Suppress occupancy when lateral
   // departing speed is too high (not a squeeze).
-  double min_lat_closing_mps = 0.3;
+  double min_lat_closing_mps = 0.4;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
   double imminent_ttc_lat_sec = 1.5;
@@ -349,6 +352,8 @@ struct SideSqueezeAlarmConfig {
   // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
   // faster than this. Alongside overlap is never treated as departing.
   double min_lon_departing_mps = 0.5;
+  // Same-target POTENTIAL_CUT_IN this frame → skip squeeze HMI / ledger.
+  bool suppress_when_potential_cut_in = true;
 };
 
 struct SideMergingAlarmConfig {
@@ -357,7 +362,7 @@ struct SideMergingAlarmConfig {
   // Only alarm when SceneRecognition ramp is APPROACH/ON.
   bool require_lane_merge_context = true;
   // Kinematics gate (required for WARNING / IMMINENT / CRITICAL).
-  double min_lat_closing_mps = 0.3;
+  double min_lat_closing_mps = 0.4;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
   // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
@@ -367,11 +372,15 @@ struct SideMergingAlarmConfig {
   double critical_ttc_lat_sec = 0.8;
   double imminent_ttc_coll_sec = 1.5;
   double critical_ttc_coll_sec = 0.8;
+  // Same-target POTENTIAL_CUT_IN this frame → skip merging HMI / ledger.
+  bool suppress_when_potential_cut_in = true;
 };
 
 struct SideVruAlarmConfig {
   bool enabled = true;
   std::size_t consecutive_frames = 3;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT / CRITICAL upgrade
   // via gap+closing or side/corner CollisionInfo TTC.
   double weak_closing_mps = 0.15;
@@ -388,6 +397,9 @@ struct RearFastApproachingAlarmConfig {
   double ttc_sec = 3.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
+  // Deviation side (OR): path [5,60] m mean |y|>0.2, ego turn signal,
+  // lead LC (body turn or maneuver 3/5), or pressing a LANE_MARK.
+  // Then AND gap TTC < ttc_sec. Lane press uses planning_monitor half-width.
 };
 
 struct MultipleVruAlarmConfig {
@@ -403,16 +415,15 @@ struct VruAbnormalBehaviorAlarmConfig {
   double min_lat_speed_mps = 1.5;
   double opposite_heading_deg = 120.0;
   std::size_t consecutive_frames = 3;
+  // Same-target FRONT_VRU this frame → skip all abnormal gates / HMI / ledger.
+  bool suppress_when_front_vru = true;
 };
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
   // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
-  // When side_merging is active this frame, suppress cut-in on the same side
-  // only (ledger SIDE_MERGING lateral_not_action).
-  bool suppress_when_side_merging = true;
-  double min_lat_closing_mps = 0.3;
+  double min_lat_closing_mps = 0.4;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
   // WARNING = lateral TTC AND longitudinal relevance at that arrival time.
@@ -460,15 +471,18 @@ struct ClassifiedRiskConfig {
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
 };
 
-// Lead FCW via ego-path body overlap vs lead (prediction or CV). Same-direction
-// first (all severities). Hit horizon = warning_ttc_sec. WARNING = path hit
-// only. IMMINENT / CRITICAL = path TTC AND required ego decel AND hard-brake
-// proximity (driving-corridor FCW, no crossing, no gap ladder).
+// Lead FCW via control-adjusted planning-trajectory body overlap vs lead
+// (prediction or CV). Same-direction first (all severities). Hit horizon =
+// warning_ttc_sec. WARNING = path hit only. IMMINENT / CRITICAL = path TTC
+// AND required ego decel AND hard-brake proximity (driving-corridor FCW, no
+// crossing, no gap ladder). Does not use ego_predicted_trajectory coasting.
 struct PlatoonSafetyConfig {
   bool enabled = true;
   // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
   double same_direction_heading_deg = 60.0;
-  // Path-collision search horizon / WARNING hit gate (s).
+  // Path-collision search horizon / WARNING hit gate (s). Sweep is along the
+  // control-adjusted planning trajectory (planning v/relative_time), not the
+  // coasting ego_predicted_trajectory.
   double warning_ttc_sec = 3.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;

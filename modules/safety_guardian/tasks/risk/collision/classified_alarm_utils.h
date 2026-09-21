@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <optional>
@@ -584,6 +585,7 @@ inline RiskSeverity ClassifiedActionSeverity(
   if (IsSideDodgeFirstType(type)) {
     return RiskSeverity::WARNING;
   }
+  // Collision overlap alone does not raise IMMINENT; only TTC does.
   constexpr double kImminentTtcSec = 1.5;
   constexpr double kCriticalTtcSec = 0.8;
   const double ttc_sec = ClassifiedTtcSec(obstacle);
@@ -591,9 +593,6 @@ inline RiskSeverity ClassifiedActionSeverity(
     return RiskSeverity::CRITICAL;
   }
   if (HasMeaningfulTtc(ttc_sec) && ttc_sec <= kImminentTtcSec) {
-    return RiskSeverity::IMMINENT;
-  }
-  if (obstacle != nullptr && obstacle->collision_info.has_collision) {
     return RiskSeverity::IMMINENT;
   }
   return RiskSeverity::WARNING;
@@ -623,6 +622,17 @@ inline std::optional<double> OptionalRequiredEgoDecel(
 inline bool IsNearRiskType(RiskType type) {
   return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_MERGING ||
          type == RiskType::SIDE_VRU || type == RiskType::POTENTIAL_CUT_IN;
+}
+
+inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
+                                   uint32_t obstacle_id) {
+  const std::string target_id = std::to_string(obstacle_id);
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == type && EvidenceTargetId(evidence) == target_id) {
+      return true;
+    }
+  }
+  return false;
 }
 
 inline void AppendClassifiedEvidence(

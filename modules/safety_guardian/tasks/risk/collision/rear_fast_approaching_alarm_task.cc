@@ -6,28 +6,34 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
 #include <sstream>
 #include <string>
 
 #include "common/logger.h"
 #include "common/primary_driver/primary_driver_model.h"
+#include "lead_vehicle.pb.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
 namespace {
 
-constexpr double kCollisionUnsetSentinel = 1.0e8;
 constexpr double kNearbyRearSMinM = -80.0;
 constexpr double kNearbyRearAbsLM = 6.0;
 
-// Matches planning_msgs LaneChangeStatus.LaneChangeType.
-constexpr uint32_t kLaneChangePrepare = 2;
-constexpr uint32_t kLaneChange = 3;
 // Vehicle-frame lateral gate (Planning: +y = left). Ignore near-zero noise.
-constexpr double kLaneChangeLateralEpsM = 0.3;
+constexpr double kLaneChangeLateralEpsM = 0.2;
 constexpr double kLaneChangeSampleSMinM = 5.0;
 constexpr double kLaneChangeSampleSMaxM = 60.0;
+constexpr double kLanePressMaxAbsXM = 5.0;
+constexpr double kLanePressMaxAbsLM = 5.0;
+constexpr uint32_t kTurnSignalLeft = 1;
+constexpr uint32_t kTurnSignalRight = 2;
+constexpr uint32_t kManeuverLeftChange = 3;
+constexpr uint32_t kManeuverRightChange = 5;
 
 enum class LaneChangeSide { kNone = 0, kLeft = 1, kRight = 2 };
 
@@ -44,23 +50,6 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
   }
 }
 
-bool HasRearBodyCollision(const WorldModelObstacle& obstacle) {
-  if (!obstacle.collision_info.has_collision) {
-    return false;
-  }
-  const CollisionContactRegion region =
-      obstacle.collision_info.contact_region;
-  return region == CollisionContactRegion::REAR ||
-         region == CollisionContactRegion::REAR_LEFT ||
-         region == CollisionContactRegion::REAR_RIGHT;
-}
-
-bool PassesCollisionTtc(const WorldModelObstacle& obstacle, double ttc_sec) {
-  const double ttc = obstacle.collision_info.ttc_sec;
-  return std::isfinite(ttc) && ttc >= 0.0 && ttc < kCollisionUnsetSentinel &&
-         ttc < ttc_sec;
-}
-
 bool NearbyRear(const WorldModelObstacle& obstacle) {
   const double s = obstacle.sl_coordinate.SL_s;
   const double l = obstacle.sl_coordinate.SL_l;
@@ -68,15 +57,8 @@ bool NearbyRear(const WorldModelObstacle& obstacle) {
          s > kNearbyRearSMinM && std::fabs(l) < kNearbyRearAbsLM;
 }
 
-bool IsLaneChangeActive(const PrimaryPlanningBehavior& planning) {
-  return planning.valid &&
-         (planning.lane_change_status == kLaneChangePrepare ||
-          planning.lane_change_status == kLaneChange);
-}
-
-// Infer LC side from planning path lateral offset. Does NOT use turn_signal
-// (physical blinker may stay off during LC).
-LaneChangeSide InferLaneChangeSide(const PrimaryDriverModel& primary) {
+// Infer LC side from planning path lateral offset.
+LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary) {
   const auto& traj = primary.QueryPlanningTrajectory();
   double sum_y = 0.0;
   std::size_t count = 0;
@@ -115,17 +97,227 @@ LaneChangeSide InferLaneChangeSide(const PrimaryDriverModel& primary) {
   return LaneChangeSide::kNone;
 }
 
-const char* MissReason(bool enabled, bool in_lc, LaneChangeSide side,
+LaneChangeSide SideFromExclusiveTurnLights(bool left_on, bool right_on) {
+  if (left_on && !right_on) {
+    return LaneChangeSide::kLeft;
+  }
+  if (right_on && !left_on) {
+    return LaneChangeSide::kRight;
+  }
+  return LaneChangeSide::kNone;
+}
+
+LaneChangeSide InferTurnSignalSide(const Frame& frame) {
+  const auto& chassis = frame.input_snapshot().chassis_snapshot;
+  if (chassis.has_vehicle_body_info()) {
+    const auto& body = chassis.vehicle_body_info();
+    const LaneChangeSide chassis_side = SideFromExclusiveTurnLights(
+        body.left_turn_signal(), body.right_turn_signal());
+    if (chassis_side != LaneChangeSide::kNone) {
+      return chassis_side;
+    }
+  }
+  const uint32_t signal = frame.primary_driver_model().Planning().turn_signal;
+  if (signal == kTurnSignalLeft) {
+    return LaneChangeSide::kLeft;
+  }
+  if (signal == kTurnSignalRight) {
+    return LaneChangeSide::kRight;
+  }
+  return LaneChangeSide::kNone;
+}
+
+bool ParseLeadId(const std::string& text, int32_t* id) {
+  if (id == nullptr || text.empty() || text == "-1") {
+    return false;
+  }
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || end == nullptr || *end != '\0') {
+    return false;
+  }
+  *id = static_cast<int32_t>(parsed);
+  return true;
+}
+
+const pnc::LeadVehicle* SelectLeadVehicle(const Frame& frame) {
+  const auto& input = frame.input_snapshot();
+  if (!input.lead_vehicles.received ||
+      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+    return nullptr;
+  }
+  const auto& leads = input.lead_vehicles_snapshot.lead_vehicles();
+  const std::string& follow_id =
+      frame.primary_driver_model().Planning().follow_vehicle_id;
+  if (!follow_id.empty() && follow_id != "-1") {
+    for (const auto& vehicle : leads) {
+      if (std::to_string(vehicle.id()) == follow_id) {
+        return &vehicle;
+      }
+    }
+    int32_t parsed_id = 0;
+    if (ParseLeadId(follow_id, &parsed_id)) {
+      for (const auto& vehicle : leads) {
+        if (vehicle.id() == parsed_id) {
+          return &vehicle;
+        }
+      }
+    }
+  }
+  if (leads.size() == 1) {
+    return &leads.Get(0);
+  }
+  return nullptr;
+}
+
+LaneChangeSide InferLeadLaneChangeSide(const Frame& frame) {
+  const pnc::LeadVehicle* lead = SelectLeadVehicle(frame);
+  if (lead == nullptr) {
+    return LaneChangeSide::kNone;
+  }
+  if (lead->has_vehicle_body_info()) {
+    const auto& body = lead->vehicle_body_info();
+    const LaneChangeSide signal_side = SideFromExclusiveTurnLights(
+        body.left_turn_signal(), body.right_turn_signal());
+    if (signal_side != LaneChangeSide::kNone) {
+      return signal_side;
+    }
+  }
+  if (lead->maneuver_type() == kManeuverLeftChange) {
+    return LaneChangeSide::kLeft;
+  }
+  if (lead->maneuver_type() == kManeuverRightChange) {
+    return LaneChangeSide::kRight;
+  }
+  return LaneChangeSide::kNone;
+}
+
+bool Contains(const std::string& value, const std::string& pattern) {
+  return value.find(pattern) != std::string::npos;
+}
+
+bool InterpolateLaneYAtX(const WorldModelLaneLine& line, double target_x,
+                         double max_abs_x_m, double* y_at_x) {
+  if (y_at_x == nullptr || line.points.size() < 2U) {
+    return false;
+  }
+  double best_abs_x = std::numeric_limits<double>::infinity();
+  double best_y = 0.0;
+  bool found = false;
+  for (std::size_t i = 1; i < line.points.size(); ++i) {
+    const auto& previous = line.points[i - 1];
+    const auto& current = line.points[i];
+    if (!std::isfinite(previous.x) || !std::isfinite(previous.y) ||
+        !std::isfinite(current.x) || !std::isfinite(current.y)) {
+      continue;
+    }
+    const double min_x = std::min(previous.x, current.x);
+    const double max_x = std::max(previous.x, current.x);
+    if (target_x >= min_x && target_x <= max_x &&
+        std::fabs(current.x - previous.x) > 1.0e-6) {
+      const double ratio = (target_x - previous.x) / (current.x - previous.x);
+      *y_at_x = previous.y + ratio * (current.y - previous.y);
+      return true;
+    }
+    const double previous_abs_x = std::fabs(previous.x - target_x);
+    if (previous_abs_x < best_abs_x) {
+      best_abs_x = previous_abs_x;
+      best_y = previous.y;
+      found = true;
+    }
+    const double current_abs_x = std::fabs(current.x - target_x);
+    if (current_abs_x < best_abs_x) {
+      best_abs_x = current_abs_x;
+      best_y = current.y;
+      found = true;
+    }
+  }
+  if (found && best_abs_x <= max_abs_x_m) {
+    *y_at_x = best_y;
+    return true;
+  }
+  return false;
+}
+
+LaneChangeSide InferLanePressSide(const WorldModel& world_model,
+                                  double ego_half_width_m) {
+  if (!world_model.has_lane_lines) {
+    return LaneChangeSide::kNone;
+  }
+  double left_y = 0.0;
+  double right_y = 0.0;
+  bool has_left = false;
+  bool has_right = false;
+  for (const auto& line : world_model.lane_lines) {
+    if (!Contains(line.type, "LANE_MARK") || Contains(line.type, "VIRTUAL") ||
+        Contains(line.type, "UNKNOWN")) {
+      continue;
+    }
+    double y_at_ego = 0.0;
+    if (!InterpolateLaneYAtX(line, 0.0, kLanePressMaxAbsXM, &y_at_ego)) {
+      continue;
+    }
+    if (std::fabs(y_at_ego) > kLanePressMaxAbsLM) {
+      continue;
+    }
+    if (y_at_ego > 0.0 && (!has_left || y_at_ego < left_y)) {
+      has_left = true;
+      left_y = y_at_ego;
+    } else if (y_at_ego < 0.0 && (!has_right || y_at_ego > right_y)) {
+      has_right = true;
+      right_y = y_at_ego;
+    }
+  }
+  const double half_w = std::max(0.0, ego_half_width_m);
+  const bool press_left = has_left && left_y <= half_w;
+  const bool press_right = has_right && right_y >= -half_w;
+  if (press_left && !press_right) {
+    return LaneChangeSide::kLeft;
+  }
+  if (press_right && !press_left) {
+    return LaneChangeSide::kRight;
+  }
+  return LaneChangeSide::kNone;
+}
+
+// Deviation = path offset OR lead LC OR turn signal OR pressing a lane line.
+// First non-none cue wins on conflict (path, signal, lead, lane).
+LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
+                                    const char** source_out) {
+  const struct Cue {
+    LaneChangeSide side;
+    const char* name;
+  } cues[] = {
+      {InferPathLaneChangeSide(frame.primary_driver_model()), "path"},
+      {InferTurnSignalSide(frame), "signal"},
+      {InferLeadLaneChangeSide(frame), "lead"},
+      {InferLanePressSide(frame.world_model(), ego_half_width_m), "lane"},
+  };
+  LaneChangeSide side = LaneChangeSide::kNone;
+  const char* source = "none";
+  for (const auto& cue : cues) {
+    if (cue.side == LaneChangeSide::kNone) {
+      continue;
+    }
+    if (side == LaneChangeSide::kNone) {
+      side = cue.side;
+      source = cue.name;
+    }
+  }
+  if (source_out != nullptr) {
+    *source_out = source;
+  }
+  return side;
+}
+
+const char* MissReason(bool enabled, LaneChangeSide side,
                        std::size_t processed_n, std::size_t rear_n, bool raw_hit,
                        bool active) {
   if (!enabled) {
     return "disabled";
   }
-  if (!in_lc) {
-    return "no_lane_change";
-  }
   if (side == LaneChangeSide::kNone) {
-    return "no_lc_side";
+    return "no_deviation_side";
   }
   if (processed_n == 0) {
     return "no_processed_obs";
@@ -160,18 +352,12 @@ bool RearFastApproachingAlarmTask::EvaluateRear(
   if (!classified_alarm::IsVehicle(obstacle)) {
     return false;
   }
-  const bool in_rear =
-      obstacle.region.ego_rear_area || HasRearBodyCollision(obstacle);
-  if (!in_rear) {
+  if (!obstacle.region.ego_rear_area) {
     return false;
   }
   if (!classified_alarm::IsSameDirection(
           obstacle, ego, config.same_direction_heading_deg)) {
     return false;
-  }
-  if (HasRearBodyCollision(obstacle) &&
-      PassesCollisionTtc(obstacle, config.ttc_sec)) {
-    return true;
   }
   if (!std::isfinite(obstacle.vel_x_rel) || obstacle.vel_x_rel <= 0.0) {
     return false;
@@ -209,15 +395,19 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   }
 
   const auto& planning = frame->primary_driver_model().Planning();
-  const bool in_lc = IsLaneChangeActive(planning);
+  double ego_half_width_m = 1.3;
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    ego_half_width_m = injector_->internal()
+                           ->config()
+                           .planning_monitor.crosslane_ego_half_width_m;
+  }
+  const char* lc_source = "none";
   const LaneChangeSide lc_side =
-      in_lc ? InferLaneChangeSide(frame->primary_driver_model())
-            : LaneChangeSide::kNone;
-  if (!in_lc || lc_side == LaneChangeSide::kNone) {
+      ResolveDeviationSide(*frame, ego_half_width_m, &lc_source);
+  if (lc_side == LaneChangeSide::kNone) {
     consecutive_hit_frames_ = 0;
-    ADEBUG << "rear approaching miss="
-           << MissReason(true, in_lc, lc_side, 0, 0, false, false)
-           << " lc_status=" << planning.lane_change_status;
+    ADEBUG << "rear approaching miss=no_deviation_side lc_status="
+           << planning.lane_change_status;
     return true;
   }
   const bool change_left = lc_side == LaneChangeSide::kLeft;
@@ -235,8 +425,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   std::size_t nearby_n = 0;
   for (const auto& obstacle : processed) {
     const bool is_vehicle = classified_alarm::IsVehicle(obstacle);
-    const bool rear_coll = HasRearBodyCollision(obstacle);
-    const bool in_rear = obstacle.region.ego_rear_area || rear_coll;
+    const bool in_rear = obstacle.region.ego_rear_area;
     const bool nearby = NearbyRear(obstacle);
     if (is_vehicle && in_rear) {
       ++rear_n;
@@ -251,8 +440,6 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     const bool same_dir = classified_alarm::IsSameDirection(
         obstacle, ego, config.same_direction_heading_deg);
     const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
-    const bool coll_ttc_ok =
-        rear_coll && PassesCollisionTtc(obstacle, config.ttc_sec);
     const bool closing = std::isfinite(obstacle.vel_x_rel) &&
                          obstacle.vel_x_rel > 0.0;
     const bool min_closing_ok =
@@ -268,11 +455,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     const bool hit = EvaluateRear(obstacle, ego, config);
     const char* gate = "none";
     if (hit) {
-      if (coll_ttc_ok) {
-        gate = "coll_ttc";
-      } else if (gap_ttc_ok) {
-        gate = "gap_ttc";
-      }
+      gate = "gap_ttc";
     } else if (!in_rear) {
       gate = "not_rear";
     } else if (!same_dir) {
@@ -292,14 +475,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
            << " rear=" << classified_alarm::Yn(obstacle.region.ego_rear_area)
            << " hd=" << hd_deg << "/" << config.same_direction_heading_deg
            << " same_dir=" << classified_alarm::Yn(same_dir)
-           << " coll="
-           << classified_alarm::Yn(obstacle.collision_info.has_collision)
-           << " ev=" << classified_alarm::Yn(obstacle.collision_info.evaluated)
-           << " contact="
-           << classified_alarm::ContactRegionName(
-                  obstacle.collision_info.contact_region)
-           << " ttc_c=" << obstacle.collision_info.ttc_sec << "/"
-           << config.ttc_sec << " gap_ttc=" << gap_ttc << "/" << config.ttc_sec
+           << " gap_ttc=" << gap_ttc << "/" << config.ttc_sec
            << " gate=" << gate << " hit=" << classified_alarm::Yn(hit);
     if (hit && !raw_hit) {
       raw_hit = true;
@@ -318,8 +494,6 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     } else {
       alarms->right_warn.active = true;
     }
-    // Neighbor-lane change side only. Brake is a soft vote: SearchSpace
-    // still opens full brake when a front IMM+ demand exists.
     classified_alarm::AppendClassifiedEvidence(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::REAR_FAST_APPROACH, "rear_fast_approach",
@@ -332,6 +506,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     std::ostringstream info;
     info << "rear approaching: active=" << classified_alarm::Yn(alarm->active)
          << " lc=" << (change_left ? "L" : "R")
+         << " lc_src=" << lc_source
+         << " lc_status=" << planning.lane_change_status
          << " raw_pred=" << raw_pred_n << " processed=" << processed_n
          << " nearby=" << nearby_n << " rear=" << rear_n
          << " hit_id=" << hit_id
@@ -339,7 +515,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
          << " raw_hit=" << classified_alarm::Yn(raw_hit);
     if (!alarm->active) {
       info << " miss="
-           << MissReason(true, in_lc, lc_side, processed_n, rear_n, raw_hit,
+           << MissReason(true, lc_side, processed_n, rear_n, raw_hit,
                          alarm->active);
     }
     classified_alarm::LogClassifiedStatus(alarm->active, info.str());

@@ -260,6 +260,15 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "side vru miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
+    return true;
+  }
+
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();

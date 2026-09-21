@@ -371,10 +371,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.trailer_freshness_sec,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.large_articulation_angle_deg") {
-    return ApplyDouble(key, value, &ego_region_map.large_articulation_angle_deg,
-                       line_num, error_message);
-  }
   if (key == "ego_region_map.front_blind_radius_m") {
     return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
                        line_num, error_message);
@@ -398,6 +394,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "ego_region_map.front_driving_stop_speed_mps") {
     return ApplyDouble(key, value, &ego_region_map.front_driving_stop_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_driving_clamp_to_lead") {
+    return ApplyBool(key, value, &ego_region_map.front_driving_clamp_to_lead,
+                     line_num, error_message);
+  }
+  if (key == "ego_region_map.front_driving_lead_bound_margin_m") {
+    return ApplyDouble(key, value,
+                       &ego_region_map.front_driving_lead_bound_margin_m,
                        line_num, error_message);
   }
   if (key == "ego_region_map.default_lane_width_m") {
@@ -424,6 +429,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.high_risk_lateral_m, line_num,
                        error_message);
   }
+  if (key == "ego_region_map.high_risk_front_extend_m") {
+    return ApplyDouble(key, value, &ego_region_map.high_risk_front_extend_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.high_risk_rear_extend_m") {
+    return ApplyDouble(key, value, &ego_region_map.high_risk_rear_extend_m,
+                       line_num, error_message);
+  }
   if (key == "ego_region_map.crossing_ttc_sec") {
     return ApplyDouble(key, value, &ego_region_map.crossing_ttc_sec, line_num,
                        error_message);
@@ -432,36 +445,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.crossing_max_speed_kph,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.crossing_length_cap_m") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_length_cap_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.crossing_length_min_m") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_length_min_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_min_length_m") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_min_length_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_time_sec") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_time_sec, line_num,
-                       error_message);
-  }
   if (key == "ego_region_map.cut_in_adjacent_lane_count") {
     return ApplyDouble(key, value, &ego_region_map.cut_in_adjacent_lane_count,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_max_length_m") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_max_length_m, line_num,
-                       error_message);
-  }
-  if (key == "ego_region_map.cut_in_clamp_to_lead") {
-    return ApplyBool(key, value, &ego_region_map.cut_in_clamp_to_lead, line_num,
-                     error_message);
-  }
-  if (key == "ego_region_map.cut_in_lead_bound_margin_m") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_lead_bound_margin_m,
                        line_num, error_message);
   }
 
@@ -703,6 +688,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning_monitor.road_departure_max_freespace_s_m") {
     return ApplyDouble(key, value,
                        &planning_monitor.road_departure_max_freespace_s_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_toll_buffer_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
   }
 
@@ -1081,9 +1071,17 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &side_squeeze.enabled, line_num,
                      error_message);
   }
+  if (key == "classified_risk.side_squeeze.suppress_when_potential_cut_in") {
+    return ApplyBool(key, value, &side_squeeze.suppress_when_potential_cut_in,
+                     line_num, error_message);
+  }
   if (key == "classified_risk.side_squeeze.consecutive_frames") {
     return ApplySize(key, value, &side_squeeze.consecutive_frames, line_num,
                      error_message);
+  }
+  if (key == "classified_risk.side_squeeze.min_ego_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.min_ego_speed_mps, line_num,
+                       error_message);
   }
   if (key == "classified_risk.side_squeeze.min_lat_closing_mps") {
     return ApplyDouble(key, value, &side_squeeze.min_lat_closing_mps, line_num,
@@ -1145,6 +1143,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &side_merging.enabled, line_num,
                      error_message);
   }
+  if (key == "classified_risk.side_merging.suppress_when_potential_cut_in") {
+    return ApplyBool(key, value, &side_merging.suppress_when_potential_cut_in,
+                     line_num, error_message);
+  }
   if (key == "classified_risk.side_merging.require_lane_merge_context") {
     return ApplyBool(key, value, &side_merging.require_lane_merge_context,
                      line_num, error_message);
@@ -1193,6 +1195,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_vru.consecutive_frames") {
     return ApplySize(key, value, &side_vru.consecutive_frames, line_num,
                      error_message);
+  }
+  if (key == "classified_risk.side_vru.min_ego_speed_mps") {
+    return ApplyDouble(key, value, &side_vru.min_ego_speed_mps, line_num,
+                       error_message);
   }
   if (key == "classified_risk.side_vru.weak_closing_mps") {
     return ApplyDouble(key, value, &side_vru.weak_closing_mps, line_num,
@@ -1267,14 +1273,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &vru_abnormal.consecutive_frames, line_num,
                      error_message);
   }
+  if (key == "classified_risk.vru_abnormal_behavior.suppress_when_front_vru") {
+    return ApplyBool(key, value, &vru_abnormal.suppress_when_front_vru,
+                     line_num, error_message);
+  }
 
   auto &cut_in = config->classified_risk.potential_cut_in;
   if (key == "classified_risk.potential_cut_in.enabled") {
     return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.suppress_when_side_merging") {
-    return ApplyBool(key, value, &cut_in.suppress_when_side_merging, line_num,
-                     error_message);
   }
   if (key == "classified_risk.potential_cut_in.min_lat_closing_mps") {
     return ApplyDouble(key, value, &cut_in.min_lat_closing_mps, line_num,

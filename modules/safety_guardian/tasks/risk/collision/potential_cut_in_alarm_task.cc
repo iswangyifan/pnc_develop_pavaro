@@ -319,24 +319,6 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  // Same-side suppress: when side_merging latched, drop cut-in on that side only.
-  bool suppress_left = false;
-  bool suppress_right = false;
-  if (config.suppress_when_side_merging && alarms->side_merging_warn.active) {
-    for (const auto& evidence :
-         frame->safety_codriver_model().risk_ledger.evidences()) {
-      if (evidence.type != RiskType::SIDE_MERGING) {
-        continue;
-      }
-      suppress_left =
-          suppress_left ||
-          ForbidsLeft(evidence.suggested_action.lateral_not_action);
-      suppress_right =
-          suppress_right ||
-          ForbidsRight(evidence.suggested_action.lateral_not_action);
-    }
-  }
-
   const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
@@ -424,18 +406,14 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);
     const bool left_hit =
-        !suppress_left && left_roi && kin_L &&
+        left_roi && kin_L &&
         ((left_coll && coll_action) || left_soft);
     const bool right_hit =
-        !suppress_right && right_roi && kin_R &&
+        right_roi && kin_R &&
         ((right_coll && coll_action) || right_soft);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
-      if (suppress_left || suppress_right) {
-        ADEBUG << "cut-in cand id=" << obstacle.id
-               << " miss=suppressed_side_merging"
-               << " suppress=" << SideLabel(suppress_left, suppress_right);
-      } else if (lat_ok && !lon_ok) {
+      if (lat_ok && !lon_ok) {
         ADEBUG << "cut-in cand id=" << obstacle.id
                << " miss=lon_window"
                << " s_at=" << MetricStr(s_at_lat)

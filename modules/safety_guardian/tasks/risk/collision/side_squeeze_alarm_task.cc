@@ -400,6 +400,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "side squeeze: miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
+    return true;
+  }
+
   const EgoState& ego = frame->ego_model().State();
   double ego_rear_x = -region_cfg.ego_rear_offset_m;
   double ego_front_x = region_cfg.ego_front_offset_m;
@@ -420,6 +429,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const char* best_gate = "-";
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVehicle(obstacle)) {
+      continue;
+    }
+    if (config.suppress_when_potential_cut_in &&
+        classified_alarm::HasLedgerTypeForTarget(
+            frame->safety_codriver_model().risk_ledger,
+            RiskType::POTENTIAL_CUT_IN, obstacle.id)) {
+      ADEBUG << "side squeeze skip id=" << obstacle.id << " cut_in";
       continue;
     }
     // Side alarms/actions require ego_left_area or ego_right_area.

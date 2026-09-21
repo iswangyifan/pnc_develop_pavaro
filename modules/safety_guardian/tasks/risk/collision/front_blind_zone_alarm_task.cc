@@ -41,6 +41,19 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
   }
 }
 
+bool IsBlindZoneTarget(const WorldModelObstacle& obstacle,
+                       bool allow_unknown) {
+  if (classified_alarm::IsVehicle(obstacle) ||
+      classified_alarm::IsVru(obstacle)) {
+    return true;
+  }
+  if (!allow_unknown) {
+    return false;
+  }
+  return obstacle.type == WorldModelObstacle::ObstacleType::UNKNOWN ||
+         obstacle.type == WorldModelObstacle::ObstacleType::UNKNOWN_MOVABLE;
+}
+
 const char* MissReason(bool enabled, bool speed_ok, bool debug2_hit,
                        bool consecutive_ok, bool vanish_hit, bool suppressed,
                        bool active) {
@@ -155,6 +168,9 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " fb=" << classified_alarm::Yn(in_blind)
            << " body=" << classified_alarm::Yn(obstacle.region.ego_body_area);
     if (!in_blind) {
+      continue;
+    }
+    if (!IsBlindZoneTarget(obstacle, config.allow_unknown)) {
       continue;
     }
     if (obstacle.is_debug_obstacle == kPrimaryDebugObstacle) {

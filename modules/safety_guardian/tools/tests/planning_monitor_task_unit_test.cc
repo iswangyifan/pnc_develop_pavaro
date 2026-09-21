@@ -10,6 +10,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/scene/scene_context.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
 
 namespace deepway {
@@ -54,6 +55,7 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.road_departure_enabled = true;
   config.planning_monitor.road_departure_ego_half_width_m = 1.3;
   config.planning_monitor.road_departure_consecutive_frames = 3;
+  config.planning_monitor.road_departure_toll_buffer_m = 50.0;
   return config;
 }
 
@@ -61,6 +63,14 @@ void FillChassis(double steer_angle_deg, Frame* frame) {
   auto* ego_model = frame->mutable_ego_model();
   ego_model->has_chassis = true;
   ego_model->chassis.valid = true;
+  ego_model->chassis.steer_angle_valid = true;
+  ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
+}
+
+void FillSteerOnly(double steer_angle_deg, Frame* frame) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_chassis = true;
+  ego_model->chassis.valid = false;
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
 }
@@ -176,6 +186,67 @@ void TestPlannerSwayRecordsModelIssue() {
   FillChassis(35.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway frame 2");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+}
+
+void TestPlannerSwayRecordsWithoutSpeedValidChassis() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillSteerOnly(35.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "steer-only sway frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "steer-only first threshold exceed should not alert");
+
+  auto frame1 = MakeFrame(2, 0.5);
+  FillSteerOnly(-35.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "steer-only sway frame 1");
+  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
+             "steer-only first direction change should not alert");
+
+  auto frame2 = MakeFrame(3, 1.0);
+  FillSteerOnly(35.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "steer-only sway frame 2");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+}
+
+void TestPlannerSwayMatchesMonitorMinCount() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_angle_threshold_deg = 45.0;
+  config.planning_monitor.sway_pair_window_sec = 3.5;
+  config.planning_monitor.sway_total_window_sec = 9.0;
+  config.planning_monitor.sway_min_count = 3;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto below = MakeFrame(1, 0.0);
+  FillChassis(35.0, &below);
+  ExpectTrue(task.Execute(&below, &output), "monitor-threshold below frame");
+  ExpectTrue(below.safety_codriver_model().risk_ledger.evidences().empty(),
+             "35deg should not count against 45deg monitor threshold");
+
+  auto frame0 = MakeFrame(2, 0.5);
+  FillChassis(50.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "monitor-count frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first 50deg exceed should not alert");
+
+  auto frame1 = MakeFrame(3, 1.0);
+  FillChassis(-50.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "monitor-count frame 1");
+  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first 50deg direction change should not alert");
+
+  auto frame2 = MakeFrame(4, 1.5);
+  FillChassis(50.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "monitor-count frame 2");
+  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
+             "second 50deg direction change should not alert at min_count 3");
+
+  auto frame3 = MakeFrame(5, 2.0);
+  FillChassis(-50.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "monitor-count frame 3");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
 }
 
 void TestPlannerSwayHoldsIssueForMinDuration() {
@@ -382,11 +453,86 @@ void TestRoadDepartureCurbTypeLatches() {
   ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE");
 }
 
+void SetTollStation(Frame* frame, SceneState state, double distance_m,
+                    bool distance_valid) {
+  auto* scene = &frame->mutable_world_model()->scene_context;
+  scene->valid = true;
+  scene->toll_station.state = state;
+  scene->toll_station.distance_m = distance_m;
+  scene->toll_station.distance_valid = distance_valid;
+}
+
+void RunRoadDepartureThreeFramesWithToll(PlanningMonitorTask* task,
+                                         SceneState state, double distance_m,
+                                         bool distance_valid,
+                                         Frame* last_frame) {
+  GuardianOutput output;
+  auto frame0 = MakeFrame(1, 0.0);
+  AddRoadBoundary(1.2, &frame0);
+  SetTollStation(&frame0, state, distance_m, distance_valid);
+  ExpectTrue(task->Execute(&frame0, &output), "toll road frame 0");
+  auto frame1 = MakeFrame(2, 0.1);
+  AddRoadBoundary(1.2, &frame1);
+  SetTollStation(&frame1, state, distance_m, distance_valid);
+  ExpectTrue(task->Execute(&frame1, &output), "toll road frame 1");
+  *last_frame = MakeFrame(3, 0.2);
+  AddRoadBoundary(1.2, last_frame);
+  SetTollStation(last_frame, state, distance_m, distance_valid);
+  ExpectTrue(task->Execute(last_frame, &output), "toll road frame 2");
+}
+
+void TestRoadDepartureSuppressedInTollOn() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame frame;
+  RunRoadDepartureThreeFramesWithToll(&task, SceneState::ON, 39.0, true,
+                                      &frame);
+  ExpectTrue(!RoadDepartureActive(frame),
+             "toll ON should suppress road departure");
+  ExpectTrue(frame.primary_driver_model().issues.empty(),
+             "toll ON should not record road departure issue");
+}
+
+void TestRoadDepartureSuppressedNearTollApproachAndExit() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame approach;
+  RunRoadDepartureThreeFramesWithToll(&task, SceneState::APPROACH, 30.0, true,
+                                      &approach);
+  ExpectTrue(!RoadDepartureActive(approach),
+             "toll APPROACH within buffer should suppress");
+
+  task.Reset();
+  Frame exit_frame;
+  RunRoadDepartureThreeFramesWithToll(&task, SceneState::EXIT, 20.0, true,
+                                      &exit_frame);
+  ExpectTrue(!RoadDepartureActive(exit_frame),
+             "toll EXIT within buffer should suppress");
+}
+
+void TestRoadDepartureStillAlarmsFarFromToll() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame approach;
+  RunRoadDepartureThreeFramesWithToll(&task, SceneState::APPROACH, 80.0, true,
+                                      &approach);
+  ExpectTrue(RoadDepartureActive(approach),
+             "toll APPROACH beyond buffer should still alarm");
+  ExpectPlanningMonitorIssue(approach, "PLANNER_ROAD_DEPARTURE");
+
+  task.Reset();
+  Frame exit_frame;
+  RunRoadDepartureThreeFramesWithToll(&task, SceneState::EXIT, 80.0, true,
+                                      &exit_frame);
+  ExpectTrue(RoadDepartureActive(exit_frame),
+             "toll EXIT beyond buffer should still alarm");
+  ExpectPlanningMonitorIssue(exit_frame, "PLANNER_ROAD_DEPARTURE");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerSwayRecordsWithoutSpeedValidChassis();
+  deepway::safety_guardian::TestPlannerSwayMatchesMonitorMinCount();
   deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
@@ -396,6 +542,9 @@ int main() {
   deepway::safety_guardian::TestRoadDepartureDefaultFreespaceIgnored();
   deepway::safety_guardian::TestRoadDepartureCrossableTypesIgnored();
   deepway::safety_guardian::TestRoadDepartureCurbTypeLatches();
+  deepway::safety_guardian::TestRoadDepartureSuppressedInTollOn();
+  deepway::safety_guardian::TestRoadDepartureSuppressedNearTollApproachAndExit();
+  deepway::safety_guardian::TestRoadDepartureStillAlarmsFarFromToll();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures
