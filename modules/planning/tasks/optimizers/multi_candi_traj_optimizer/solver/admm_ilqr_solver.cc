@@ -109,10 +109,6 @@ bool AdmmIlqrSolver::Solve(
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
 
-  // 种子的转角速率不受这里的限幅约束，拿它当参考，代价会和硬限幅对着拉，
-  // λ 发散。改用限幅后的前推，保留意图但自车做得到。
-  X_ref_ = X_;
-
   // Initialize ADMM variables. σ 每次求解都复位，自适应放大不跨候选累积。
   admm_data_.sigma = config_.admm_ilqr_solver_config().sigma();
   admm_data_.z_u = U_;
