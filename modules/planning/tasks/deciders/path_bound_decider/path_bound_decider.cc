@@ -98,6 +98,11 @@ constexpr double kTollGateAvmCoverageEndRelativeS = 12.0;
 constexpr double kTollGateAvmCoverageEndOffset = -0.5;
 constexpr double kTollGateAvmPassThroughForwardTime = 3.0;
 constexpr double kTollGateAvmPassThroughMinForwardDistance = 5.0;
+constexpr double kTollGateAvmCenterEquivalentHalfWidth = 1.9;
+constexpr double kTollGateAvmCenterRampDistance = 5.0;
+constexpr double kTollGateAvmCenterRampMaxValidStep = 1.0;
+constexpr bool kEnableTollGateAvmCenterLEma = true;
+constexpr double kTollGateAvmCenterLEmaAlpha = 0.1;
 
 #if ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
 class SweepObstacleDebugRecorder {
@@ -3428,7 +3433,7 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
 }
 
 void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
-    PathBound* const lane_bound, PathBound* const obstacles_bound) const {
+    PathBound* const lane_bound, PathBound* const obstacles_bound) {
   if (!toll_gate_avm_constraint_valid_ || lane_bound == nullptr ||
       obstacles_bound == nullptr ||
       lane_bound->size() != obstacles_bound->size() ||
@@ -3447,7 +3452,9 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
   double first_invalid_s = std::numeric_limits<double>::quiet_NaN();
 #endif
   for (size_t i = 0; i < lane_bound->size(); ++i) {
-    const auto& sample = toll_gate_avm_boundary_samples_[i];
+    auto& sample = toll_gate_avm_boundary_samples_[i];
+    sample.left_constrained = false;
+    sample.right_constrained = false;
     const double right_before = std::get<1>(obstacles_bound->at(i));
     const double left_before = std::get<2>(obstacles_bound->at(i));
     const double lane_right_before = std::get<1>(lane_bound->at(i));
@@ -3482,6 +3489,7 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
 #endif
       if (new_left < left_before - pnc::kMathEpsilon) {
         ++left_constrained_count;
+        sample.left_constrained = true;
       }
       std::get<2>(lane_bound->at(i)) = new_lane_left;
       std::get<2>(obstacles_bound->at(i)) = new_left;
@@ -3493,6 +3501,7 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
 #endif
       if (new_right > right_before + pnc::kMathEpsilon) {
         ++right_constrained_count;
+        sample.right_constrained = true;
       }
       std::get<1>(lane_bound->at(i)) = new_lane_right;
       std::get<1>(obstacles_bound->at(i)) = new_right;
@@ -3900,18 +3909,29 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
   size_t count = 0U;
   for (const auto& sample : toll_gate_avm_boundary_samples_) {
     const double relative_s = sample.s - toll_gate_avm_ego_s_;
-    if (relative_s < kTollGateAvmCoverageStartRelativeS -
+    if (relative_s < kTollGateAvmPassThroughMinForwardDistance -
                           pnc::kMathEpsilon ||
         relative_s > effective_end_relative_s + pnc::kMathEpsilon ||
-        sample.s <= toll_gate_avm_ego_s_ + pnc::kMathEpsilon ||
         !sample.left_observed || !sample.right_observed ||
+        (!sample.left_constrained && !sample.right_constrained) ||
         sample.left_l <= sample.right_l + pnc::kMathEpsilon) {
+      continue;
+    }
+    double center_l = 0.0;
+    if (sample.left_constrained && sample.right_constrained) {
+      center_l = 0.5 * (sample.left_l + sample.right_l);
+    } else if (sample.left_constrained) {
+      center_l = sample.left_l - kTollGateAvmCenterEquivalentHalfWidth;
+    } else {
+      center_l = sample.right_l + kTollGateAvmCenterEquivalentHalfWidth;
+    }
+    if (!std::isfinite(center_l)) {
       continue;
     }
     found = true;
     nearest_bilateral_s = std::min(nearest_bilateral_s, sample.s);
     last_bilateral_s = std::max(last_bilateral_s, sample.s);
-    center_l_sum += 0.5 * (sample.left_l + sample.right_l);
+    center_l_sum += center_l;
     ++count;
   }
   if (!found || count == 0U) {
@@ -3938,11 +3958,79 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
   return true;
 }
 
+void PathBoundDecider::ResetTollGateAvmCenterRamp() const {
+  toll_gate_avm_center_ramp_valid_ = false;
+  toll_gate_avm_center_ramp_previous_ego_s_ = 0.0;
+  toll_gate_avm_center_ramp_distance_ = 0.0;
+}
+
+double PathBoundDecider::UpdateTollGateAvmCenterRampGain(
+    const double ego_s) const {
+  if (!std::isfinite(ego_s) ||
+      kTollGateAvmCenterRampDistance <= pnc::kMathEpsilon) {
+    ResetTollGateAvmCenterRamp();
+    return 0.0;
+  }
+  if (!toll_gate_avm_center_ramp_valid_) {
+    toll_gate_avm_center_ramp_valid_ = true;
+    toll_gate_avm_center_ramp_previous_ego_s_ = ego_s;
+    toll_gate_avm_center_ramp_distance_ = 0.0;
+    return 0.0;
+  }
+
+  const double delta_s = ego_s - toll_gate_avm_center_ramp_previous_ego_s_;
+  toll_gate_avm_center_ramp_previous_ego_s_ = ego_s;
+  if (delta_s > 0.0 &&
+      delta_s <= kTollGateAvmCenterRampMaxValidStep) {
+    toll_gate_avm_center_ramp_distance_ = std::min(
+        kTollGateAvmCenterRampDistance,
+        toll_gate_avm_center_ramp_distance_ + delta_s);
+  }
+  return std::clamp(toll_gate_avm_center_ramp_distance_ /
+                        kTollGateAvmCenterRampDistance,
+                    0.0, 1.0);
+}
+
+void PathBoundDecider::ResetTollGateAvmCenterLEma() const {
+  toll_gate_avm_center_l_ema_valid_ = false;
+  toll_gate_avm_center_l_ema_ = 0.0;
+}
+
+double PathBoundDecider::FilterTollGateAvmCenterL(
+    const double raw_center_l) const {
+  if (!std::isfinite(raw_center_l)) {
+    return raw_center_l;
+  }
+  if (!kEnableTollGateAvmCenterLEma) {
+    ResetTollGateAvmCenterLEma();
+    return raw_center_l;
+  }
+  if (!toll_gate_avm_center_l_ema_valid_) {
+    toll_gate_avm_center_l_ema_ = raw_center_l;
+    toll_gate_avm_center_l_ema_valid_ = true;
+    return raw_center_l;
+  }
+
+  const double alpha = std::clamp(kTollGateAvmCenterLEmaAlpha, 0.0, 1.0);
+  toll_gate_avm_center_l_ema_ = alpha * raw_center_l +
+      (1.0 - alpha) * toll_gate_avm_center_l_ema_;
+  return toll_gate_avm_center_l_ema_;
+}
+
 void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
     const ReferenceLineInfo& reference_line_info,
     PathBoundary* const regular_boundary) const {
   if (regular_boundary == nullptr) {
     return;
+  }
+
+  const bool is_toll_gate_reference_line =
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      reference_line_info.reference_line().id() == "9999";
+  if (!is_toll_gate_reference_line) {
+    ResetTollGateAvmCenterRamp();
+    ResetTollGateAvmCenterLEma();
   }
 
   TollGatePassThroughTarget occ_target;
@@ -3957,18 +4045,30 @@ void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
       ? occ_target.l : std::numeric_limits<double>::quiet_NaN();
   const double avm_center_l = has_avm_pass_through
       ? avm_target.l : std::numeric_limits<double>::quiet_NaN();
+  const double filtered_avm_center_l = has_avm_pass_through
+      ? FilterTollGateAvmCenterL(avm_target.l)
+      : std::numeric_limits<double>::quiet_NaN();
+  if (has_avm_pass_through) {
+    avm_target.l = filtered_avm_center_l;
+  }
   double selected_l = std::numeric_limits<double>::quiet_NaN();
   bool target_l_clamped = false;
   TollGatePassThroughTarget selected_target;
+  const double avm_ramp_gain = has_avm_pass_through
+      ? UpdateTollGateAvmCenterRampGain(toll_gate_avm_ego_s_) : 0.0;
 
   if (has_occ_pass_through && has_avm_pass_through) {
     selected_target.s = occ_target.s;
-    selected_target.l = 0.5 * (occ_target.l + avm_target.l);
+    const double desired_fused_l = 0.5 * (occ_target.l + avm_target.l);
+    selected_target.l = occ_target.l +
+        avm_ramp_gain * (desired_fused_l - occ_target.l);
     selected_l = selected_target.l;
     (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = selected_l;
   } else if (has_avm_pass_through) {
     selected_target = avm_target;
+    selected_target.l = avm_ramp_gain * avm_target.l;
     selected_l = selected_target.l;
+    (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = selected_l;
   } else if (has_occ_pass_through) {
     selected_target = occ_target;
     selected_l = selected_target.l;
@@ -4032,8 +4132,10 @@ void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
   ADEBUG << "Toll-gate center guidance: has_occ=" << has_occ_pass_through
          << ", has_avm=" << has_avm_pass_through
          << ", occ_center_l=" << occ_center_l
-         << ", avm_center_l=" << avm_center_l
+         << ", raw_avm_center_l=" << avm_center_l
+         << ", filtered_avm_center_l=" << filtered_avm_center_l
          << ", selected_l=" << selected_l
+         << ", avm_ramp_gain=" << avm_ramp_gain
          << ", target_l_clamped=" << target_l_clamped;
 #endif
 }
