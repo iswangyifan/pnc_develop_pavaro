@@ -268,17 +268,11 @@ double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }
 
-bool PassesCrossingVelocityGate(bool left_side, double vel_x_rel,
-                                double vel_y_rel,
+bool PassesCrossingVelocityGate(bool left_side, double vel_y_rel,
                                 const PredictionObstacleEnrichmentOptions&
                                     options) {
   const double lat_closing = LateralClosingTowardEgo(left_side, vel_y_rel);
-  if (lat_closing < options.crossing_min_lat_closing_mps) {
-    return false;
-  }
-  // Lateral motion should dominate longitudinal relative motion.
-  return lat_closing >=
-         options.crossing_lat_over_lon_ratio * std::abs(vel_x_rel);
+  return lat_closing >= options.crossing_min_lat_closing_mps;
 }
 
 bool PassesCutInVelocityGate(bool left_side, double vel_y_rel,
@@ -294,8 +288,8 @@ bool PassesCutInVelocityGate(bool left_side, double vel_y_rel,
 }
 
 void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
-                     const EgoRegionMap& region_map, double vel_x_rel,
-                     double vel_y_rel, double obstacle_forward_speed_mps,
+                     const EgoRegionMap& region_map, double vel_y_rel,
+                     double obstacle_forward_speed_mps,
                      const PredictionObstacleEnrichmentOptions& options,
                      WorldModelObstacle::Region* region) {
   if (region == nullptr) {
@@ -343,10 +337,10 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
 
   region->left_crossing_area =
       left_crossing_geom &&
-      PassesCrossingVelocityGate(true, vel_x_rel, vel_y_rel, options);
+      PassesCrossingVelocityGate(true, vel_y_rel, options);
   region->right_crossing_area =
       right_crossing_geom &&
-      PassesCrossingVelocityGate(false, vel_x_rel, vel_y_rel, options);
+      PassesCrossingVelocityGate(false, vel_y_rel, options);
   region->left_front_cut_in_area =
       left_cut_in_geom &&
       PassesCutInVelocityGate(true, vel_y_rel, obstacle_forward_speed_mps,
@@ -552,9 +546,8 @@ void EnrichPredictionObstacle(
   const geom::Point2D obs_v_ego =
       WorldVectorToEgo(obstacle->vx, obstacle->vy, axes);
   if (region_map != nullptr) {
-    ClassifyRegions(obstacle_polygon, *region_map, obstacle->vel_x_rel,
-                    obstacle->vel_y_rel, obs_v_ego.x, options,
-                    &obstacle->region);
+    ClassifyRegions(obstacle_polygon, *region_map, obstacle->vel_y_rel,
+                    obs_v_ego.x, options, &obstacle->region);
   } else {
     obstacle->region = WorldModelObstacle::Region{};
   }
