@@ -23,7 +23,7 @@ constexpr double kLonDecelLimit = 2.0;  // m/s^2
 // 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。低速要的是灵活（窄路、收费站、
 // 路口），高速同样的 jerk 明显更晃，挂车还会放大，所以按车速在两者之间过渡。
 constexpr double kLatJerkLow = 1.0;    // m/s^3，5 m/s 及以下
-constexpr double kLatJerkHigh = 0.5;   // m/s^3，10 m/s 及以上
+constexpr double kLatJerkHigh = 0.8;   // m/s^3，10 m/s 及以上
 constexpr double kLatJerkVLow = 5.0;   // m/s
 constexpr double kLatJerkVHigh = 10.0;  // m/s
 
