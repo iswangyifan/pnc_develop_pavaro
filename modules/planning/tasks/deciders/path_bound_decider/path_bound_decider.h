@@ -142,6 +142,8 @@ class PathBoundDecider : public Task {
     bool right_valid = false;
     bool left_observed = false;
     bool right_observed = false;
+    bool left_constrained = false;
+    bool right_constrained = false;
     double left_l = 0.0;
     double right_l = 0.0;
   };
@@ -219,7 +221,7 @@ class PathBoundDecider : public Task {
       const PathBound& lane_bound);
 
   void ApplyPreparedTollGateAvmRoadBoundaryConstraint(
-      PathBound* const lane_bound, PathBound* const obstacles_bound) const;
+      PathBound* const lane_bound, PathBound* const obstacles_bound);
 
   bool FindTollGateAvmPassThroughPoint(
       const ReferenceLineInfo& reference_line_info,
@@ -228,6 +230,14 @@ class PathBoundDecider : public Task {
   void SetTollGateAvmOccPassThroughPoint(
       const ReferenceLineInfo& reference_line_info,
       PathBoundary* const regular_boundary) const;
+
+  void ResetTollGateAvmCenterRamp() const;
+
+  double UpdateTollGateAvmCenterRampGain(double ego_s) const;
+
+  void ResetTollGateAvmCenterLEma() const;
+
+  double FilterTollGateAvmCenterL(double raw_center_l) const;
 
   void ResetTollGateOccBoundaryStabilization();
 
@@ -738,6 +748,11 @@ class PathBoundDecider : public Task {
       toll_gate_occ_recenter_boundary_;
   double toll_gate_avm_ego_s_ = 0.0;
   bool toll_gate_avm_constraint_valid_ = false;
+  mutable bool toll_gate_avm_center_ramp_valid_ = false;
+  mutable double toll_gate_avm_center_ramp_previous_ego_s_ = 0.0;
+  mutable double toll_gate_avm_center_ramp_distance_ = 0.0;
+  mutable bool toll_gate_avm_center_l_ema_valid_ = false;
+  mutable double toll_gate_avm_center_l_ema_ = 0.0;
 
   std::vector<NonTollOccObservationState> non_toll_occ_states_;
   std::vector<NonTollOccObservationState> non_toll_occ_next_states_;
