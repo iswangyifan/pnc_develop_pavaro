@@ -136,6 +136,21 @@ class PathBoundDecider : public Task {
     std::string obstacle_id;
   };
 
+  struct TollGateAvmBoundarySample {
+    double s = 0.0;
+    bool left_valid = false;
+    bool right_valid = false;
+    bool left_observed = false;
+    bool right_observed = false;
+    double left_l = 0.0;
+    double right_l = 0.0;
+  };
+
+  struct TollGatePassThroughTarget {
+    double s = 0.0;
+    double l = 0.0;
+  };
+
   void InitPathBoundDecider(const Frame& frame,
                             const ReferenceLineInfo& reference_line_info);
   void TrimPathBounds(const int path_blocked_idx,
@@ -196,9 +211,23 @@ class PathBoundDecider : public Task {
       PathBound* const lane_bound, PathBound* const obstacles_bound) const;
 
   bool FindTollGateOccPassThroughPoint(
-      const ReferenceLineInfo& reference_line_info,
       const PathBoundary& regular_boundary,
-      pnc::PathPoint* const pass_through_point) const;
+      TollGatePassThroughTarget* const target) const;
+
+  void PrepareTollGateAvmRoadBoundaryConstraint(
+      const ReferenceLineInfo& reference_line_info,
+      const PathBound& lane_bound);
+
+  void ApplyPreparedTollGateAvmRoadBoundaryConstraint(
+      PathBound* const lane_bound, PathBound* const obstacles_bound) const;
+
+  bool FindTollGateAvmPassThroughPoint(
+      const ReferenceLineInfo& reference_line_info,
+      TollGatePassThroughTarget* const target) const;
+
+  void SetTollGateAvmOccPassThroughPoint(
+      const ReferenceLineInfo& reference_line_info,
+      PathBoundary* const regular_boundary) const;
 
   void ResetTollGateOccBoundaryStabilization();
 
@@ -460,6 +489,28 @@ class PathBoundDecider : public Task {
   bool ShouldSkipNonOccObstacleSweepInTollGate(
       const Obstacle& obstacle) const;
 
+  void PrepareTollGateInteriorOccConfirmation(const size_t candidate_count);
+
+  void FinalizeTollGateInteriorOccConfirmation();
+
+  void ResetTollGateInteriorOccConfirmation();
+
+  bool IsTollGateInteriorOccConfirmationActive() const;
+
+  double GetTollGateInteriorOccNearestAbsL(
+      const Obstacle& obstacle) const;
+
+  int TollGateInteriorOccConfirmFrames(const double nearest_abs_l) const;
+
+  bool IsTollGateNearBoundaryOccInwardIntrusion(
+      const Obstacle& obstacle) const;
+
+  bool MatchTollGateInteriorOccConfirmationState(
+      const Obstacle& obstacle, size_t* const matched_index) const;
+
+  bool ShouldUseTollGateOccAfterInteriorConfirmation(
+      const Obstacle& obstacle);
+
   bool ShouldUseNonTollGateOccInPathPlanning(const Obstacle& obstacle);
 
   bool ShouldUseOccInPathPlanning(const Obstacle& obstacle);
@@ -591,6 +642,21 @@ class PathBoundDecider : public Task {
     bool confirmed = false;
   };
 
+  struct TollGateInteriorOccConfirmationState {
+    enum class Mode {
+      kInterior,
+      kNearBoundaryInwardIntrusion,
+      kReturnAfterInwardIntrusion,
+    };
+
+    double start_s = 0.0;
+    double end_s = 0.0;
+    double start_l = 0.0;
+    double end_l = 0.0;
+    int confirmed_frames = 0;
+    Mode mode = Mode::kInterior;
+  };
+
   struct SweepStaticHysteresisState {
     std::string id;
     int swept_frames = 0;
@@ -659,8 +725,19 @@ class PathBoundDecider : public Task {
   bool toll_gate_occ_freespace_context_active_ = false;
   double toll_gate_occ_freespace_context_lost_start_s_ =
       std::numeric_limits<double>::quiet_NaN();
+  std::vector<TollGateInteriorOccConfirmationState>
+      toll_gate_interior_occ_states_;
+  std::vector<TollGateInteriorOccConfirmationState>
+      toll_gate_interior_occ_next_states_;
+  std::vector<bool> toll_gate_interior_occ_state_matched_;
+  size_t toll_gate_occ_skip_count_ = 0U;
   mutable double toll_gate_occ_target_l_ema_ = 0.0;
   mutable bool toll_gate_occ_target_l_ema_valid_ = false;
+  std::vector<TollGateAvmBoundarySample> toll_gate_avm_boundary_samples_;
+  std::vector<std::pair<double, double>>
+      toll_gate_occ_recenter_boundary_;
+  double toll_gate_avm_ego_s_ = 0.0;
+  bool toll_gate_avm_constraint_valid_ = false;
 
   std::vector<NonTollOccObservationState> non_toll_occ_states_;
   std::vector<NonTollOccObservationState> non_toll_occ_next_states_;

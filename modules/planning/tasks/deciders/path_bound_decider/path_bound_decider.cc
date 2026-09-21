@@ -78,6 +78,26 @@ constexpr size_t kMaxSweepStaticHysteresisTrackedObstacles = 32U;
 constexpr double kEmergencyPullOverSweepExtraLatBuffer = 0.5;
 constexpr double kEmergencyPullOverSweepEndSExtraBuffer = 3.0;
 constexpr size_t kMaxEmergencyPullOverSweepTrackedObstacles = 32U;
+constexpr double kTollGateInteriorOccBoundaryMinAbsL = 1.3;
+constexpr double kTollGateInteriorOccOuterZoneMinAbsL = 1.2;
+constexpr double kTollGateInteriorOccMiddleZoneMinAbsL = 1.1;
+constexpr double kTollGateInteriorOccInnerZoneMinAbsL = 1.05;
+constexpr int kTollGateInteriorOccOuterZoneConfirmFrames = 15;
+constexpr int kTollGateInteriorOccMiddleZoneConfirmFrames = 22;
+constexpr int kTollGateInteriorOccInnerZoneConfirmFrames = 30;
+constexpr double kTollGateInteriorOccSpatialMatchMinSOverlap = 0.5;
+constexpr double kTollGateInteriorOccSpatialMatchMaxLCenterDiff = 0.8;
+constexpr double kTollGateNearBoundaryOccMaxAbsL = 1.4;
+constexpr double kTollGateNearBoundaryOccInwardIntrusionThreshold = 0.2;
+constexpr int kTollGateNearBoundaryOccInwardIntrusionConfirmFrames = 5;
+constexpr int kTollGateNearBoundaryOccReturnConfirmFrames = 11;
+constexpr double kTollGateAvmCoverageStartRelativeS = 0.0;
+constexpr double kTollGateAvmCoverageEndRelativeS = 12.0;
+// Negative values intentionally discard low-quality AVM points near the
+// farthest sensing boundary.
+constexpr double kTollGateAvmCoverageEndOffset = -0.5;
+constexpr double kTollGateAvmPassThroughForwardTime = 3.0;
+constexpr double kTollGateAvmPassThroughMinForwardDistance = 5.0;
 
 #if ENABLE_PATH_BOUND_SWEEP_OBSTACLE_DEBUG
 class SweepObstacleDebugRecorder {
@@ -1031,6 +1051,365 @@ bool PathBoundDecider::ShouldSkipNonOccObstacleSweepInTollGate(
          toll_gate_occ_freespace_context_active_ && !obstacle.is_occ();
 }
 
+bool PathBoundDecider::IsTollGateInteriorOccConfirmationActive() const {
+  return ShouldUseTollGateOccInPathPlanning() &&
+         std::fabs(pnc::TruckStateProvider::speed()) < kTollGateOccMaxSpeed &&
+         toll_gate_occ_state_valid_;
+}
+
+void PathBoundDecider::PrepareTollGateInteriorOccConfirmation(
+    const size_t candidate_count) {
+  toll_gate_interior_occ_next_states_.clear();
+  toll_gate_interior_occ_next_states_.reserve(candidate_count);
+  toll_gate_interior_occ_state_matched_.assign(
+      toll_gate_interior_occ_states_.size(), false);
+  toll_gate_occ_skip_count_ = 0U;
+  if (!IsTollGateInteriorOccConfirmationActive()) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    if (!toll_gate_interior_occ_states_.empty()) {
+      ADEBUG << "Reset toll-gate interior OCC confirmation: inactive, "
+             << "scenario="
+             << internal_->planning_status().scenario_status().scenario_type()
+             << ", ego_speed=" << pnc::TruckStateProvider::speed()
+             << ", toll_gate_occ_state_valid=" << toll_gate_occ_state_valid_
+             << ", tracked_count=" << toll_gate_interior_occ_states_.size();
+    }
+#endif
+    ResetTollGateInteriorOccConfirmation();
+    return;
+  }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Prepare toll-gate interior OCC confirmation: candidate_count="
+         << candidate_count << ", tracked_count="
+         << toll_gate_interior_occ_states_.size();
+#endif
+}
+
+void PathBoundDecider::FinalizeTollGateInteriorOccConfirmation() {
+  if (!IsTollGateInteriorOccConfirmationActive()) {
+    return;
+  }
+  toll_gate_interior_occ_states_.swap(toll_gate_interior_occ_next_states_);
+  toll_gate_interior_occ_next_states_.clear();
+  toll_gate_interior_occ_state_matched_.clear();
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Finalize toll-gate interior OCC confirmation: tracked_count="
+         << toll_gate_interior_occ_states_.size()
+         << ", skip_count=" << toll_gate_occ_skip_count_;
+#endif
+}
+
+void PathBoundDecider::ResetTollGateInteriorOccConfirmation() {
+  toll_gate_interior_occ_states_.clear();
+  toll_gate_interior_occ_next_states_.clear();
+  toll_gate_interior_occ_state_matched_.clear();
+  toll_gate_occ_skip_count_ = 0U;
+}
+
+double PathBoundDecider::GetTollGateInteriorOccNearestAbsL(
+    const Obstacle& obstacle) const {
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  if (!std::isfinite(obstacle_sl.start_l()) ||
+      !std::isfinite(obstacle_sl.end_l()) ||
+      obstacle_sl.end_l() < obstacle_sl.start_l()) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  if (obstacle_sl.start_l() > 0.0) {
+    return obstacle_sl.start_l();
+  }
+  if (obstacle_sl.end_l() < 0.0) {
+    return -obstacle_sl.end_l();
+  }
+  return 0.0;
+}
+
+int PathBoundDecider::TollGateInteriorOccConfirmFrames(
+    const double nearest_abs_l) const {
+  if (nearest_abs_l >= kTollGateInteriorOccBoundaryMinAbsL -
+                           pnc::kMathEpsilon) {
+    return 0;
+  }
+  if (nearest_abs_l >= kTollGateInteriorOccOuterZoneMinAbsL) {
+    return kTollGateInteriorOccOuterZoneConfirmFrames;
+  }
+  if (nearest_abs_l >= kTollGateInteriorOccMiddleZoneMinAbsL) {
+    return kTollGateInteriorOccMiddleZoneConfirmFrames;
+  }
+  if (nearest_abs_l >= kTollGateInteriorOccInnerZoneMinAbsL) {
+    return kTollGateInteriorOccInnerZoneConfirmFrames;
+  }
+  return 0;
+}
+
+bool PathBoundDecider::MatchTollGateInteriorOccConfirmationState(
+    const Obstacle& obstacle, size_t* const matched_index) const {
+  if (matched_index == nullptr) {
+    return false;
+  }
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  const double current_center_l =
+      0.5 * (obstacle_sl.start_l() + obstacle_sl.end_l());
+  double best_overlap_s = 0.0;
+  size_t best_index = 0U;
+  bool has_match = false;
+  for (size_t i = 0; i < toll_gate_interior_occ_states_.size(); ++i) {
+    if (i < toll_gate_interior_occ_state_matched_.size() &&
+        toll_gate_interior_occ_state_matched_[i]) {
+      continue;
+    }
+    const auto& history = toll_gate_interior_occ_states_[i];
+    const double overlap_s =
+        std::min(obstacle_sl.end_s(), history.end_s) -
+        std::max(obstacle_sl.start_s(), history.start_s);
+    if (overlap_s < kTollGateInteriorOccSpatialMatchMinSOverlap) {
+      continue;
+    }
+    const double history_center_l =
+        0.5 * (history.start_l + history.end_l);
+    if (std::fabs(current_center_l - history_center_l) >
+        kTollGateInteriorOccSpatialMatchMaxLCenterDiff) {
+      continue;
+    }
+    if (!has_match || overlap_s > best_overlap_s) {
+      has_match = true;
+      best_overlap_s = overlap_s;
+      best_index = i;
+    }
+  }
+  if (!has_match) {
+    return false;
+  }
+  *matched_index = best_index;
+  return true;
+}
+
+bool PathBoundDecider::IsTollGateNearBoundaryOccInwardIntrusion(
+    const Obstacle& obstacle) const {
+  if (!toll_gate_occ_state_valid_ || toll_gate_occ_bound_state_.empty()) {
+    return false;
+  }
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  const double nearest_abs_l = GetTollGateInteriorOccNearestAbsL(obstacle);
+  if (!std::isfinite(nearest_abs_l) ||
+      nearest_abs_l < kTollGateInteriorOccBoundaryMinAbsL ||
+      nearest_abs_l > kTollGateNearBoundaryOccMaxAbsL ||
+      !std::isfinite(obstacle_sl.start_s()) ||
+      !std::isfinite(obstacle_sl.end_s()) ||
+      obstacle_sl.end_s() <= obstacle_sl.start_s() + pnc::kMathEpsilon) {
+    return false;
+  }
+
+  const bool is_left_side = obstacle_sl.start_l() > 0.0;
+  const bool is_right_side = obstacle_sl.end_l() < 0.0;
+  if (!is_left_side && !is_right_side) {
+    return false;
+  }
+
+  const double obstacle_lat_buffer = GetOccObstacleLatBuffer();
+  const double candidate_inner_edge = is_left_side
+      ? obstacle_sl.start_l() - obstacle_lat_buffer
+      : obstacle_sl.end_l() + obstacle_lat_buffer;
+  auto state_iter = std::lower_bound(
+      toll_gate_occ_bound_state_.begin(), toll_gate_occ_bound_state_.end(),
+      obstacle_sl.start_s(), [](const TollGateOccBoundStatePoint& point,
+                                const double s) { return point.s < s; });
+  if (state_iter != toll_gate_occ_bound_state_.begin()) {
+    --state_iter;
+  }
+
+  for (; state_iter != toll_gate_occ_bound_state_.end() &&
+         state_iter->s <= obstacle_sl.end_s() + s_resolution_;
+       ++state_iter) {
+    if (is_left_side && state_iter->left_occ_latched &&
+        candidate_inner_edge < state_iter->left_l -
+                                   kTollGateNearBoundaryOccInwardIntrusionThreshold) {
+      return true;
+    }
+    if (is_right_side && state_iter->right_occ_latched &&
+        candidate_inner_edge > state_iter->right_l +
+                                   kTollGateNearBoundaryOccInwardIntrusionThreshold) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool PathBoundDecider::ShouldUseTollGateOccAfterInteriorConfirmation(
+    const Obstacle& obstacle) {
+  if (!IsTollGateInteriorOccConfirmationActive()) {
+    return true;
+  }
+  const double nearest_abs_l = GetTollGateInteriorOccNearestAbsL(obstacle);
+  if (!std::isfinite(nearest_abs_l)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate OCC directly enters sweep: obstacle_id="
+           << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+           << ", boundary_min_abs_l="
+           << kTollGateInteriorOccBoundaryMinAbsL;
+#endif
+    return true;
+  }
+  if (nearest_abs_l < kTollGateInteriorOccInnerZoneMinAbsL) {
+    ++toll_gate_occ_skip_count_;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Ignore center-zone toll-gate OCC: obstacle_id="
+           << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+           << ", center_ignore_max_abs_l="
+           << kTollGateInteriorOccInnerZoneMinAbsL;
+#endif
+    return false;
+  }
+  const auto& obstacle_sl = obstacle.sl_boundary();
+  if (!std::isfinite(obstacle_sl.start_s()) ||
+      !std::isfinite(obstacle_sl.end_s()) ||
+      !std::isfinite(obstacle_sl.start_l()) ||
+      !std::isfinite(obstacle_sl.end_l()) ||
+      obstacle_sl.end_s() <= obstacle_sl.start_s() + pnc::kMathEpsilon ||
+      obstacle_sl.end_l() <= obstacle_sl.start_l() + pnc::kMathEpsilon) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate OCC directly enters sweep: invalid SL geometry, "
+           << "obstacle_id=" << obstacle.id() << ", s=["
+           << obstacle_sl.start_s() << ", " << obstacle_sl.end_s()
+           << "], l=[" << obstacle_sl.start_l() << ", "
+           << obstacle_sl.end_l() << "]";
+#endif
+    return true;
+  }
+
+  size_t matched_index = 0U;
+  const bool has_spatial_match =
+      MatchTollGateInteriorOccConfirmationState(obstacle, &matched_index);
+  const auto make_next_state = [&obstacle_sl](
+                                   const TollGateInteriorOccConfirmationState::Mode mode,
+                                   const int confirmed_frames) {
+    TollGateInteriorOccConfirmationState next_state;
+    next_state.start_s = obstacle_sl.start_s();
+    next_state.end_s = obstacle_sl.end_s();
+    next_state.start_l = obstacle_sl.start_l();
+    next_state.end_l = obstacle_sl.end_l();
+    next_state.confirmed_frames = confirmed_frames;
+    next_state.mode = mode;
+    return next_state;
+  };
+
+  const bool is_near_boundary_occ =
+      nearest_abs_l >= kTollGateInteriorOccBoundaryMinAbsL &&
+      nearest_abs_l <= kTollGateNearBoundaryOccMaxAbsL;
+  const bool is_inward_intrusion =
+      is_near_boundary_occ &&
+      IsTollGateNearBoundaryOccInwardIntrusion(obstacle);
+  const auto has_matching_unconfirmed_intrusion = [&]() {
+    return has_spatial_match &&
+           toll_gate_interior_occ_states_[matched_index].mode ==
+               TollGateInteriorOccConfirmationState::Mode::
+                   kNearBoundaryInwardIntrusion;
+  };
+  const auto has_matching_return = [&]() {
+    return has_spatial_match &&
+           toll_gate_interior_occ_states_[matched_index].mode ==
+               TollGateInteriorOccConfirmationState::Mode::
+                   kReturnAfterInwardIntrusion;
+  };
+
+  const bool is_outside_interior_zone =
+      nearest_abs_l >= kTollGateInteriorOccBoundaryMinAbsL;
+  if (is_inward_intrusion ||
+      (is_outside_interior_zone &&
+       (has_matching_unconfirmed_intrusion() || has_matching_return()))) {
+    const bool use_inward_intrusion_mode = is_inward_intrusion;
+    const int confirm_frames = use_inward_intrusion_mode
+        ? kTollGateNearBoundaryOccInwardIntrusionConfirmFrames
+        : kTollGateNearBoundaryOccReturnConfirmFrames;
+    const auto mode = use_inward_intrusion_mode
+        ? TollGateInteriorOccConfirmationState::Mode::
+              kNearBoundaryInwardIntrusion
+        : TollGateInteriorOccConfirmationState::Mode::
+              kReturnAfterInwardIntrusion;
+    const bool matched_same_mode = has_spatial_match &&
+        toll_gate_interior_occ_states_[matched_index].mode == mode;
+    const int consecutive_frames = matched_same_mode
+        ? std::min(confirm_frames,
+                   toll_gate_interior_occ_states_[matched_index]
+                           .confirmed_frames +
+                       1)
+        : 1;
+    if (has_spatial_match) {
+      toll_gate_interior_occ_state_matched_[matched_index] = true;
+    }
+    if (consecutive_frames >= confirm_frames) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ADEBUG << "Toll-gate near-boundary OCC confirmation passed: obstacle_id="
+             << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+             << ", inward_intrusion=" << use_inward_intrusion_mode
+             << ", confirm_frames=" << confirm_frames
+             << ", consecutive_frames=" << consecutive_frames;
+#endif
+      return true;
+    }
+    toll_gate_interior_occ_next_states_.emplace_back(
+        make_next_state(mode, consecutive_frames));
+    ++toll_gate_occ_skip_count_;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Skip unconfirmed toll-gate near-boundary OCC: obstacle_id="
+           << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+           << ", inward_intrusion=" << use_inward_intrusion_mode
+           << ", confirm_frames=" << confirm_frames
+           << ", consecutive_frames=" << consecutive_frames
+           << ", matched=" << has_spatial_match;
+#endif
+    return false;
+  }
+
+  const int interior_confirm_frames =
+      TollGateInteriorOccConfirmFrames(nearest_abs_l);
+  if (interior_confirm_frames == 0) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate OCC directly enters sweep: obstacle_id="
+           << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+           << ", boundary_min_abs_l="
+           << kTollGateInteriorOccBoundaryMinAbsL;
+#endif
+    return true;
+  }
+
+  const bool matched_interior = has_spatial_match &&
+      toll_gate_interior_occ_states_[matched_index].mode ==
+          TollGateInteriorOccConfirmationState::Mode::kInterior;
+  int interior_consecutive_frames = 1;
+  if (matched_interior) {
+    interior_consecutive_frames = std::min(
+        interior_confirm_frames,
+        toll_gate_interior_occ_states_[matched_index].confirmed_frames + 1);
+    toll_gate_interior_occ_state_matched_[matched_index] = true;
+  }
+  toll_gate_interior_occ_next_states_.emplace_back(make_next_state(
+      TollGateInteriorOccConfirmationState::Mode::kInterior,
+      interior_consecutive_frames));
+  if (interior_consecutive_frames >= interior_confirm_frames) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate interior OCC confirmation passed: obstacle_id="
+           << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+           << ", confirm_frames=" << interior_confirm_frames
+           << ", consecutive_frames=" << interior_consecutive_frames
+           << ", matched=" << matched_interior << ", s=[" << obstacle_sl.start_s()
+           << ", " << obstacle_sl.end_s() << "], l=["
+           << obstacle_sl.start_l() << ", " << obstacle_sl.end_l() << "]";
+#endif
+    return true;
+  }
+  ++toll_gate_occ_skip_count_;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Skip unconfirmed toll-gate interior OCC: obstacle_id="
+         << obstacle.id() << ", nearest_abs_l=" << nearest_abs_l
+         << ", confirm_frames=" << interior_confirm_frames
+         << ", consecutive_frames=" << interior_consecutive_frames
+         << ", matched=" << matched_interior << ", s=[" << obstacle_sl.start_s()
+         << ", " << obstacle_sl.end_s() << "], l=[" << obstacle_sl.start_l()
+         << ", " << obstacle_sl.end_l() << "]";
+#endif
+  return false;
+}
+
 bool PathBoundDecider::ShouldUseNonTollGateOccInPathPlanning(
     const Obstacle& obstacle) {
   if (!non_toll_occ_policy_active_ ||
@@ -1081,7 +1460,7 @@ bool PathBoundDecider::ShouldUseOccInPathPlanning(
     return true;
   }
   if (ShouldUseTollGateOccInPathPlanning()) {
-    return true;
+    return ShouldUseTollGateOccAfterInteriorConfirmation(obstacle);
   }
   return ShouldUseNonTollGateOccInPathPlanning(obstacle);
 }
@@ -1789,13 +2168,8 @@ bool PathBoundDecider::Process(
   regular_boundary.set_label("regular");
   regular_boundary.set_is_path_boundary_clear(is_bound_clear); 
 
-  pnc::PathPoint toll_gate_occ_pass_through_point;
-  if (FindTollGateOccPassThroughPoint(
-          *reference_line_info, regular_boundary,
-          &toll_gate_occ_pass_through_point)) {
-    regular_boundary.set_toll_gate_occ_pass_through_point(
-        toll_gate_occ_pass_through_point);
-  }
+  SetTollGateAvmOccPassThroughPoint(*reference_line_info,
+                                    &regular_boundary);
 
   //-------------path boundary------------------------
   reference_line_info->SetBlockingObstacle(blocking_obstacle_id);
@@ -2801,6 +3175,8 @@ bool PathBoundDecider::GenerateRegularBound(
     const ReferenceLineInfo& reference_line_info, PathBound* const lane_bound,
     PathBound* const obstacles_bound, std::string* const blocking_obstacle_id,
     bool* const is_bound_clear) {
+  PrepareTollGateAvmRoadBoundaryConstraint(reference_line_info, *lane_bound);
+  toll_gate_occ_recenter_boundary_.clear();
   std::vector<ObstacleBoundSection> left_obstacle_sections;
   std::vector<ObstacleBoundSection> right_obstacle_sections;
   auto res = GenerateStaticObstaclesBound(reference_line_info, obstacles_bound,
@@ -2842,6 +3218,16 @@ bool PathBoundDecider::GenerateRegularBound(
       reference_line_info, externded_left_obstacle_bound_sections,
       externded_right_obstacle_bound_sections, lane_bound, obstacles_bound);
 
+  if (toll_gate_avm_constraint_valid_) {
+    toll_gate_occ_recenter_boundary_.reserve(obstacles_bound->size());
+    for (const auto& point : *obstacles_bound) {
+      toll_gate_occ_recenter_boundary_.emplace_back(std::get<1>(point),
+                                                    std::get<2>(point));
+    }
+  }
+  ApplyPreparedTollGateAvmRoadBoundaryConstraint(lane_bound,
+                                                  obstacles_bound);
+
   CheckBlocking(reference_line_info,
                 externded_left_obstacle_bound_sections,
                 externded_right_obstacle_bound_sections, 
@@ -2860,6 +3246,278 @@ bool PathBoundDecider::GenerateRegularBound(
   ADEBUG << "regular obstacles_bound size: " << obstacles_bound->size();
 #endif
   return true;
+}
+
+void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
+    const ReferenceLineInfo& reference_line_info,
+    const PathBound& lane_bound) {
+  toll_gate_avm_boundary_samples_.clear();
+  toll_gate_avm_constraint_valid_ = false;
+  toll_gate_avm_ego_s_ = 0.0;
+  auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+  (*name_value1)["path_bound.toll_gate.avm_constraint_count"] = 0.0;
+  (*name_value1)["path_bound.toll_gate.avm_bilateral_count"] = 0.0;
+  if (lane_bound.empty() || frame_ == nullptr ||
+      internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE ||
+      reference_line_info.reference_line().id() != "9999") {
+    return;
+  }
+
+  const auto ego_reference_line_info = frame_->GetCurrentReferenceLineInfo();
+  if (ego_reference_line_info == nullptr ||
+      ego_reference_line_info->reference_line().id() == "9999") {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate AVM constraint skipped: physical ego reference line "
+              "is unavailable.";
+#endif
+    return;
+  }
+
+  const auto& ego_reference_line = ego_reference_line_info->reference_line();
+  const auto& target_reference_line = reference_line_info.reference_line();
+  const double effective_end_relative_s =
+      kTollGateAvmCoverageEndRelativeS + kTollGateAvmCoverageEndOffset;
+  if (effective_end_relative_s <= kTollGateAvmCoverageStartRelativeS) {
+    return;
+  }
+
+  pnc::SLPoint ego_sl;
+  const pnc::Vec2d ego_xy(pnc::TruckStateProvider::tractor_x(),
+                          pnc::TruckStateProvider::tractor_y());
+  if (!target_reference_line.XYToSLWithHint(ego_xy, adc_frenet_s_, &ego_sl)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Toll-gate AVM constraint skipped: failed to project current "
+              "tractor rear axle onto reference line 9999.";
+#endif
+    return;
+  }
+  toll_gate_avm_ego_s_ = ego_sl.s();
+
+  bool has_last_left = false;
+  bool has_last_right = false;
+  double last_left_l = 0.0;
+  double last_right_l = 0.0;
+  size_t bilateral_count = 0U;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  size_t left_observed_count = 0U;
+  size_t right_observed_count = 0U;
+  size_t left_held_count = 0U;
+  size_t right_held_count = 0U;
+  size_t left_projection_failure_count = 0U;
+  size_t right_projection_failure_count = 0U;
+  double first_projection_failure_relative_s =
+      std::numeric_limits<double>::quiet_NaN();
+#endif
+  toll_gate_avm_boundary_samples_.reserve(lane_bound.size());
+  for (size_t i = 0; i < lane_bound.size(); ++i) {
+    const double s = std::get<0>(lane_bound[i]);
+    const double relative_s = s - toll_gate_avm_ego_s_;
+    TollGateAvmBoundarySample sample;
+    sample.s = s;
+    if (relative_s >= kTollGateAvmCoverageStartRelativeS -
+                          pnc::kMathEpsilon &&
+        relative_s <= effective_end_relative_s + pnc::kMathEpsilon) {
+      TollGateAvmRoadBoundaryObservation observation;
+      if (ego_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
+              relative_s, &observation)) {
+        pnc::SLPoint left_sl;
+        pnc::SLPoint right_sl;
+        const bool left_projected = observation.left_valid &&
+            observation.left_type == pnc::ROAD_BOUNDARY_TYPE_CURB &&
+            target_reference_line.XYToSLWithHint(observation.left_xy, s,
+                                                 &left_sl) &&
+            std::isfinite(left_sl.s()) && std::isfinite(left_sl.l());
+        const bool right_projected = observation.right_valid &&
+            observation.right_type == pnc::ROAD_BOUNDARY_TYPE_CURB &&
+            target_reference_line.XYToSLWithHint(observation.right_xy, s,
+                                                 &right_sl) &&
+            std::isfinite(right_sl.s()) && std::isfinite(right_sl.l());
+        sample.left_valid = left_projected;
+        sample.right_valid = right_projected;
+        sample.left_observed = left_projected;
+        sample.right_observed = right_projected;
+        sample.left_l = left_projected ? left_sl.l() : 0.0;
+        sample.right_l = right_projected ? right_sl.l() : 0.0;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        if (observation.left_valid && !left_projected) {
+          ++left_projection_failure_count;
+          if (!std::isfinite(first_projection_failure_relative_s)) {
+            first_projection_failure_relative_s = relative_s;
+          }
+        }
+#endif
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        if (observation.right_valid && !right_projected) {
+          ++right_projection_failure_count;
+          if (!std::isfinite(first_projection_failure_relative_s)) {
+            first_projection_failure_relative_s = relative_s;
+          }
+        }
+#endif
+        if (sample.left_valid && sample.right_valid &&
+            sample.left_l <= sample.right_l + pnc::kMathEpsilon) {
+          sample.left_valid = false;
+          sample.right_valid = false;
+          sample.left_observed = false;
+          sample.right_observed = false;
+        }
+      }
+      if (sample.left_valid) {
+        last_left_l = sample.left_l;
+        has_last_left = true;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        ++left_observed_count;
+#endif
+      }
+      if (sample.right_valid) {
+        last_right_l = sample.right_l;
+        has_last_right = true;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        ++right_observed_count;
+#endif
+      }
+    }
+    if (relative_s >= kTollGateAvmCoverageStartRelativeS -
+                          pnc::kMathEpsilon &&
+        !sample.left_valid && has_last_left) {
+      sample.left_valid = true;
+      sample.left_l = last_left_l;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++left_held_count;
+#endif
+    }
+    if (relative_s >= kTollGateAvmCoverageStartRelativeS -
+                          pnc::kMathEpsilon &&
+        !sample.right_valid && has_last_right) {
+      sample.right_valid = true;
+      sample.right_l = last_right_l;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++right_held_count;
+#endif
+    }
+    if (relative_s >= kTollGateAvmCoverageStartRelativeS -
+                          pnc::kMathEpsilon &&
+        relative_s <= effective_end_relative_s + pnc::kMathEpsilon &&
+        sample.left_observed && sample.right_observed) {
+      ++bilateral_count;
+    }
+    toll_gate_avm_boundary_samples_.emplace_back(sample);
+  }
+  toll_gate_avm_constraint_valid_ = has_last_left || has_last_right;
+  (*name_value1)["path_bound.toll_gate.avm_bilateral_count"] =
+      static_cast<double>(bilateral_count);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate AVM constraint prepared: physical_ref="
+         << ego_reference_line.id() << ", target_ref="
+         << target_reference_line.id() << ", ego_s=" << toll_gate_avm_ego_s_
+         << ", effective_relative_s=["
+         << kTollGateAvmCoverageStartRelativeS << ", "
+         << effective_end_relative_s << "], left_observed="
+         << left_observed_count << ", right_observed="
+         << right_observed_count << ", bilateral_observed="
+         << bilateral_count << ", left_held=" << left_held_count
+         << ", right_held=" << right_held_count
+         << ", left_projection_failures="
+         << left_projection_failure_count
+         << ", right_projection_failures="
+         << right_projection_failure_count
+         << ", first_projection_failure_relative_s="
+         << first_projection_failure_relative_s;
+#endif
+}
+
+void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
+    PathBound* const lane_bound, PathBound* const obstacles_bound) const {
+  if (!toll_gate_avm_constraint_valid_ || lane_bound == nullptr ||
+      obstacles_bound == nullptr ||
+      lane_bound->size() != obstacles_bound->size() ||
+      lane_bound->size() != toll_gate_avm_boundary_samples_.size()) {
+    return;
+  }
+
+  size_t left_constrained_count = 0U;
+  size_t right_constrained_count = 0U;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  size_t invalid_corridor_count = 0U;
+  double max_left_contraction = 0.0;
+  double max_right_contraction = 0.0;
+  double min_width_before = std::numeric_limits<double>::max();
+  double min_width_after = std::numeric_limits<double>::max();
+  double first_invalid_s = std::numeric_limits<double>::quiet_NaN();
+#endif
+  for (size_t i = 0; i < lane_bound->size(); ++i) {
+    const auto& sample = toll_gate_avm_boundary_samples_[i];
+    const double right_before = std::get<1>(obstacles_bound->at(i));
+    const double left_before = std::get<2>(obstacles_bound->at(i));
+    const double lane_right_before = std::get<1>(lane_bound->at(i));
+    const double lane_left_before = std::get<2>(lane_bound->at(i));
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    min_width_before = std::min(min_width_before, left_before - right_before);
+#endif
+    const double new_left = sample.left_valid
+        ? std::min(left_before, sample.left_l) : left_before;
+    const double new_right = sample.right_valid
+        ? std::max(right_before, sample.right_l) : right_before;
+    const double new_lane_left = sample.left_valid
+        ? std::min(lane_left_before, sample.left_l) : lane_left_before;
+    const double new_lane_right = sample.right_valid
+        ? std::max(lane_right_before, sample.right_l) : lane_right_before;
+    if (!std::isfinite(new_left) || !std::isfinite(new_right) ||
+        !std::isfinite(new_lane_left) || !std::isfinite(new_lane_right) ||
+        new_left <= new_right + pnc::kMathEpsilon ||
+        new_lane_left <= new_lane_right + pnc::kMathEpsilon) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++invalid_corridor_count;
+      if (!std::isfinite(first_invalid_s)) {
+        first_invalid_s = std::get<0>(obstacles_bound->at(i));
+      }
+#endif
+      continue;
+    }
+    if (sample.left_valid) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      max_left_contraction =
+          std::max(max_left_contraction, left_before - new_left);
+#endif
+      if (new_left < left_before - pnc::kMathEpsilon) {
+        ++left_constrained_count;
+      }
+      std::get<2>(lane_bound->at(i)) = new_lane_left;
+      std::get<2>(obstacles_bound->at(i)) = new_left;
+    }
+    if (sample.right_valid) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      max_right_contraction =
+          std::max(max_right_contraction, new_right - right_before);
+#endif
+      if (new_right > right_before + pnc::kMathEpsilon) {
+        ++right_constrained_count;
+      }
+      std::get<1>(lane_bound->at(i)) = new_lane_right;
+      std::get<1>(obstacles_bound->at(i)) = new_right;
+    }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    const double width_after = std::get<2>(obstacles_bound->at(i)) -
+                               std::get<1>(obstacles_bound->at(i));
+    min_width_after = std::min(min_width_after, width_after);
+#endif
+  }
+  const size_t constraint_count =
+      left_constrained_count + right_constrained_count;
+  (*internal_->mutable_debug_info()->mutable_name_value1())
+      ["path_bound.toll_gate.avm_constraint_count"] =
+      static_cast<double>(constraint_count);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate AVM hard constraint applied: left_points="
+         << left_constrained_count << ", right_points="
+         << right_constrained_count << ", max_left_contraction="
+         << max_left_contraction << ", max_right_contraction="
+         << max_right_contraction << ", min_width_before="
+         << min_width_before << ", min_width_after=" << min_width_after
+         << ", invalid_corridor_count=" << invalid_corridor_count
+         << ", first_invalid_s=" << first_invalid_s;
+#endif
 }
 
 bool PathBoundDecider::GenerateStaticObstaclesBound(
@@ -3029,6 +3687,7 @@ void PathBoundDecider::ResetTollGateOccBoundaryStabilization() {
   toll_gate_occ_previous_start_s_ = 0.0;
   toll_gate_occ_previous_adc_s_ = 0.0;
   toll_gate_occ_state_valid_ = false;
+  ResetTollGateInteriorOccConfirmation();
   ResetTollGateOccTargetLEma();
 }
 
@@ -3057,9 +3716,12 @@ double PathBoundDecider::FilterTollGateOccPassThroughTargetL(
 }
 
 bool PathBoundDecider::FindTollGateOccPassThroughPoint(
-    const ReferenceLineInfo& reference_line_info,
     const PathBoundary& regular_boundary,
-    pnc::PathPoint* const pass_through_point) const {
+    TollGatePassThroughTarget* const target) const {
+  if (target == nullptr) {
+    ResetTollGateOccTargetLEma();
+    return false;
+  }
   auto* name_value1 =
       internal_->mutable_debug_info()->mutable_name_value1();
   (*name_value1)["path_bound.toll_occ_pass_through.active"] = 0.0;
@@ -3070,8 +3732,7 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
   (*name_value1)["path_bound.toll_occ_pass_through.ema_enabled"] =
       kEnableTollGateOccTargetLEma ? 1.0 : 0.0;
 
-  if (pass_through_point == nullptr ||
-      internal_->planning_status().scenario_status().scenario_type() !=
+  if (internal_->planning_status().scenario_status().scenario_type() !=
           pnc::ScenarioType::PLATOON_TOLL_GATE ||
       !toll_gate_occ_state_valid_ || toll_gate_occ_bound_state_.empty() ||
       toll_gate_occ_source_masks_.size() !=
@@ -3088,6 +3749,9 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
     ResetTollGateOccTargetLEma();
     return false;
   }
+  const bool use_pure_occ_recenter_boundary =
+      toll_gate_avm_constraint_valid_ &&
+      toll_gate_occ_recenter_boundary_.size() >= obstacle_boundary.size();
 
   size_t state_idx = 0U;
   size_t candidate_count = 0U;
@@ -3125,8 +3789,12 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
       continue;
     }
 
-    const double right_l = obstacle_boundary[i].first;
-    const double left_l = obstacle_boundary[i].second;
+    const double right_l = use_pure_occ_recenter_boundary
+        ? toll_gate_occ_recenter_boundary_[i].first
+        : obstacle_boundary[i].first;
+    const double left_l = use_pure_occ_recenter_boundary
+        ? toll_gate_occ_recenter_boundary_[i].second
+        : obstacle_boundary[i].second;
     if (left_l <= right_l + pnc::kMathEpsilon) {
       continue;
     }
@@ -3181,28 +3849,16 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
     }
   }
 
-  pnc::SLPoint selected_sl;
-  selected_sl.set_s(target_s);
-  selected_sl.set_l(selected_l);
-  pnc::Vec2d selected_xy;
-  if (!reference_line_info.reference_line().SLToXY(
-          selected_sl, &selected_xy)) {
+  if (!std::isfinite(target_s) || !std::isfinite(selected_l)) {
     ResetTollGateOccTargetLEma();
-    AWARN << "Failed to convert toll-gate OCC pass-through point to XY, s="
-          << target_s << ", l=" << selected_l;
     return false;
   }
-
-  pass_through_point->Clear();
-  pass_through_point->set_x(selected_xy.x());
-  pass_through_point->set_y(selected_xy.y());
-  pass_through_point->set_theta(
-      reference_line_info.reference_line().GetReferencePoint(
-          target_s).theta());
-  pass_through_point->set_s(target_s);
+  target->s = target_s;
+  target->l = selected_l;
   (*name_value1)["path_bound.toll_occ_pass_through.active"] = 1.0;
   (*name_value1)["path_bound.toll_occ_pass_through.s"] = target_s;
   (*name_value1)["path_bound.toll_occ_pass_through.l"] = selected_l;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Toll-gate OCC pass-through point: candidates="
          << candidate_count << ", nearest_candidate_s="
          << nearest_candidate_s << ", nearest_bilateral_occ_s="
@@ -3211,7 +3867,175 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
          << ", target_s_clamped=" << target_s_clamped
          << ", raw_mean_l=" << raw_mean_l << ", l=" << selected_l
          << ", ema_enabled=" << kEnableTollGateOccTargetLEma;
+#endif
   return true;
+}
+
+bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
+    const ReferenceLineInfo& reference_line_info,
+    TollGatePassThroughTarget* const target) const {
+  if (target == nullptr) {
+    return false;
+  }
+  auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+  (*name_value1)["path_bound.toll_gate.avm_center_l"] = 0.0;
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE ||
+      reference_line_info.reference_line().id() != "9999" ||
+      !toll_gate_avm_constraint_valid_ ||
+      toll_gate_avm_boundary_samples_.empty()) {
+    return false;
+  }
+
+  const double min_forward_s = toll_gate_avm_ego_s_ + std::max(
+      std::fabs(pnc::TruckStateProvider::speed()) *
+          kTollGateAvmPassThroughForwardTime,
+      kTollGateAvmPassThroughMinForwardDistance);
+  const double effective_end_relative_s =
+      kTollGateAvmCoverageEndRelativeS + kTollGateAvmCoverageEndOffset;
+  bool found = false;
+  double nearest_bilateral_s = std::numeric_limits<double>::max();
+  double last_bilateral_s = -std::numeric_limits<double>::max();
+  double center_l_sum = 0.0;
+  size_t count = 0U;
+  for (const auto& sample : toll_gate_avm_boundary_samples_) {
+    const double relative_s = sample.s - toll_gate_avm_ego_s_;
+    if (relative_s < kTollGateAvmCoverageStartRelativeS -
+                          pnc::kMathEpsilon ||
+        relative_s > effective_end_relative_s + pnc::kMathEpsilon ||
+        sample.s <= toll_gate_avm_ego_s_ + pnc::kMathEpsilon ||
+        !sample.left_observed || !sample.right_observed ||
+        sample.left_l <= sample.right_l + pnc::kMathEpsilon) {
+      continue;
+    }
+    found = true;
+    nearest_bilateral_s = std::min(nearest_bilateral_s, sample.s);
+    last_bilateral_s = std::max(last_bilateral_s, sample.s);
+    center_l_sum += 0.5 * (sample.left_l + sample.right_l);
+    ++count;
+  }
+  if (!found || count == 0U) {
+    return false;
+  }
+
+  const double target_l = center_l_sum / static_cast<double>(count);
+  double target_s = std::max(min_forward_s, nearest_bilateral_s);
+  target_s = std::min(target_s, last_bilateral_s);
+  if (!std::isfinite(target_s) || !std::isfinite(target_l)) {
+    return false;
+  }
+  target->s = target_s;
+  target->l = target_l;
+  (*name_value1)["path_bound.toll_gate.avm_center_l"] = target_l;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate AVM pass-through point: candidates=" << count
+         << ", ego_s=" << toll_gate_avm_ego_s_
+         << ", min_forward_s=" << min_forward_s
+         << ", nearest_bilateral_s=" << nearest_bilateral_s
+         << ", last_bilateral_s=" << last_bilateral_s
+         << ", target_s=" << target_s << ", target_l=" << target_l;
+#endif
+  return true;
+}
+
+void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
+    const ReferenceLineInfo& reference_line_info,
+    PathBoundary* const regular_boundary) const {
+  if (regular_boundary == nullptr) {
+    return;
+  }
+
+  TollGatePassThroughTarget occ_target;
+  TollGatePassThroughTarget avm_target;
+  bool has_occ_pass_through = FindTollGateOccPassThroughPoint(
+      *regular_boundary, &occ_target);
+  bool has_avm_pass_through = FindTollGateAvmPassThroughPoint(
+      reference_line_info, &avm_target);
+  auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
+  (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = 0.0;
+  const double occ_center_l = has_occ_pass_through
+      ? occ_target.l : std::numeric_limits<double>::quiet_NaN();
+  const double avm_center_l = has_avm_pass_through
+      ? avm_target.l : std::numeric_limits<double>::quiet_NaN();
+  double selected_l = std::numeric_limits<double>::quiet_NaN();
+  bool target_l_clamped = false;
+  TollGatePassThroughTarget selected_target;
+
+  if (has_occ_pass_through && has_avm_pass_through) {
+    selected_target.s = occ_target.s;
+    selected_target.l = 0.5 * (occ_target.l + avm_target.l);
+    selected_l = selected_target.l;
+    (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = selected_l;
+  } else if (has_avm_pass_through) {
+    selected_target = avm_target;
+    selected_l = selected_target.l;
+  } else if (has_occ_pass_through) {
+    selected_target = occ_target;
+    selected_l = selected_target.l;
+  }
+
+  if (has_avm_pass_through) {
+    if (regular_boundary->delta_s() <= pnc::kMathEpsilon ||
+        regular_boundary->path_boundary().empty()) {
+      has_occ_pass_through = false;
+      has_avm_pass_through = false;
+    } else {
+      const double relative_index =
+          (selected_target.s - regular_boundary->start_s()) /
+          regular_boundary->delta_s();
+      const size_t target_index = static_cast<size_t>(std::clamp(
+          std::llround(relative_index), 0LL,
+          static_cast<long long>(
+              regular_boundary->path_boundary().size() - 1U)));
+      const auto& final_bound =
+          regular_boundary->path_boundary()[target_index];
+      if (final_bound.second <= final_bound.first + pnc::kMathEpsilon) {
+        has_occ_pass_through = false;
+        has_avm_pass_through = false;
+      } else {
+        const double clamped_l =
+            std::clamp(selected_target.l,
+                       final_bound.first, final_bound.second);
+        target_l_clamped =
+            std::fabs(clamped_l - selected_target.l) > pnc::kMathEpsilon;
+        selected_l = clamped_l;
+        selected_target.l = clamped_l;
+      }
+    }
+  }
+
+  if (has_occ_pass_through || has_avm_pass_through) {
+    pnc::SLPoint selected_sl;
+    selected_sl.set_s(selected_target.s);
+    selected_sl.set_l(selected_target.l);
+    pnc::Vec2d selected_xy;
+    if (std::isfinite(selected_target.s) &&
+        std::isfinite(selected_target.l) &&
+        reference_line_info.reference_line().SLToXY(selected_sl,
+                                                     &selected_xy) &&
+        std::isfinite(selected_xy.x()) && std::isfinite(selected_xy.y())) {
+      pnc::PathPoint pass_through_point;
+      pass_through_point.set_x(selected_xy.x());
+      pass_through_point.set_y(selected_xy.y());
+      pass_through_point.set_theta(
+          reference_line_info.reference_line().GetReferencePoint(
+              selected_target.s).theta());
+      pass_through_point.set_s(selected_target.s);
+      regular_boundary->set_toll_gate_occ_pass_through_point(
+          pass_through_point);
+    } else {
+      has_occ_pass_through = false;
+      has_avm_pass_through = false;
+    }
+  }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate center guidance: has_occ=" << has_occ_pass_through
+         << ", has_avm=" << has_avm_pass_through
+         << ", occ_center_l=" << occ_center_l
+         << ", avm_center_l=" << avm_center_l
+         << ", selected_l=" << selected_l
+         << ", target_l_clamped=" << target_l_clamped;
+#endif
 }
 
 void PathBoundDecider::ResetRegularPathBoundBlockingDebug() const {
@@ -5364,6 +6188,7 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
       indexed_obstacles.Items().size());
   PrepareSweepStaticHysteresisFrame();
   PrepareEmergencyPullOverSweepBufferTracking();
+  PrepareTollGateInteriorOccConfirmation(indexed_obstacles.Items().size());
   PrepareNonTollGateOccTemporalPolicy(indexed_obstacles.Items().size());
   const auto& tractor_config = pnc::TruckConfigProvider::GetConfig().tractor_config();
   const auto& trailer_config = pnc::TruckConfigProvider::GetConfig().trailer_config();
@@ -5481,11 +6306,15 @@ std::vector<ObstacleEdge> PathBoundDecider::SortObstaclesForSweepLine(
   AppendNonTollGateVirtualOccHoldEdges(obstacle_lon_end_buffer,
                                        &sorted_obstacles);
   FinishSweepStaticHysteresisFrame();
+  FinalizeTollGateInteriorOccConfirmation();
   FinalizeNonTollGateOccTemporalPolicy();
   sweep_obstacle_debug.Flush(internal_->mutable_debug_info());
   (*internal_->mutable_debug_info()->mutable_name_value1())
       ["path_bound.toll_gate.skip_non_occ_sweep_count"] =
           static_cast<double>(toll_gate_skip_non_occ_sweep_count);
+  (*internal_->mutable_debug_info()->mutable_name_value1())
+      ["path_bound.toll_gate.occ_skip_count"] =
+          static_cast<double>(toll_gate_occ_skip_count_);
 
   // Sort.
   std::sort(sorted_obstacles.begin(), sorted_obstacles.end(),

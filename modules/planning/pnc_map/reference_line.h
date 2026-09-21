@@ -5,8 +5,9 @@
 #ifndef PNC_MAP_REFERENCE_LINE_H_
 #define PNC_MAP_REFERENCE_LINE_H_
 
-#include <vector>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "common/math/line_segments.h"
 #include "common/math/box2d.h"
@@ -50,6 +51,26 @@ struct PlatooningRefLineProperty {
   double history_path_end_s;
 };
 
+struct TollGateAvmRoadBoundaryPoint {
+  double relative_s = 0.0;
+  pnc::Vec2d xy;
+  pnc::RoadBoundaryPointType type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+};
+
+struct TollGateAvmRoadBoundaryObservation {
+  bool left_valid = false;
+  bool right_valid = false;
+  pnc::Vec2d left_xy;
+  pnc::Vec2d right_xy;
+  pnc::RoadBoundaryPointType left_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+  pnc::RoadBoundaryPointType right_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+};
+
+struct TollGateAvmRoadBoundaryData {
+  std::vector<TollGateAvmRoadBoundaryPoint> left_boundary;
+  std::vector<TollGateAvmRoadBoundaryPoint> right_boundary;
+};
+
 class ReferenceLine {
 
 using WidthSection = std::pair<double, std::pair<double, double>>;
@@ -84,6 +105,9 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   
   bool GetLaneWidth(const double s, double* const left, double* const right) const;
   bool GetRoadWidth(const double s, double* const left, double* const right) const;
+  bool GetTollGateAvmRoadBoundaryByRelativeS(
+      const double relative_s,
+      TollGateAvmRoadBoundaryObservation* const observation) const;
 
   const double max_speed_limit() const;
   const double min_speed_limit() const;
@@ -179,6 +203,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   void AddLaneWidth(const double s, const double l_w, const double r_w);
 
   void AddRoadWidth(const double s, const double l_w, const double r_w);
+  void SetTollGateAvmRoadBoundary(
+      std::shared_ptr<const TollGateAvmRoadBoundaryData> boundary_data);
 
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -309,6 +335,8 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
 
   std::vector<WidthSection> lane_width_section_;
   std::vector<WidthSection> road_width_section_;
+  std::shared_ptr<const TollGateAvmRoadBoundaryData>
+      toll_gate_avm_road_boundary_data_;
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;
