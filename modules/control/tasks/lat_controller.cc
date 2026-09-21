@@ -2169,9 +2169,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if (vehicle_speed > 10.0 / 3.6 && vehicle_speed <= 15.0 / 3.6) {
     lat_err_pid_kp = 0.1 + 0.06 * (vehicle_speed * 3.6 - 10.0);
   } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 25.0 / 3.6) {
-    lat_err_pid_kp = 0.4 - 0.037 * (vehicle_speed * 3.6 - 15.0);
+    lat_err_pid_kp = 0.4 - 0.039 * (vehicle_speed * 3.6 - 15.0);
   } else if (vehicle_speed > 25.0 / 3.6) {
-    lat_err_pid_kp = 0.03;
+    lat_err_pid_kp = 0.01;
   }
   lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.05, 0.4);
   lat_err_pid_controller_.SetP(lat_err_pid_kp);
