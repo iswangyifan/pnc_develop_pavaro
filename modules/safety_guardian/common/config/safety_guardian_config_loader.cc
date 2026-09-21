@@ -1525,6 +1525,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
                      line_num, error_message);
   }
+  if (key == "lateral_escape.lat_search_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.lat_search_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.lat_search_min_width_m") {
+    return ApplyDouble(key, value, &lateral_escape.lat_search_min_width_m,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.in_lane_max_offset_m") {
     return ApplyDouble(key, value, &lateral_escape.in_lane_max_offset_m,
                        line_num, error_message);

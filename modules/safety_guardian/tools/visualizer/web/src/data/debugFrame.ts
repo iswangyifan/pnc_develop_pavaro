@@ -306,15 +306,52 @@ export interface RiskDebug {
 
 export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
 
+export interface SuggestedActionDebug {
+  lateral_not_action?: string | null;
+  lon_not_action?: string | null;
+  min_lateral_offset_m?: number | null;
+  target_deceleration_mps2?: number | null;
+}
+
+export interface RiskDetailsDebug {
+  kind?: string | null;
+  obstacle_id?: number | null;
+  target_id?: string | null;
+  obstacle_type?: number | null;
+  direction?: RiskDirection | string | null;
+  ttc_sec?: number | null;
+  time_to_overlap_sec?: number | null;
+  longitudinal_distance_m?: number | null;
+  lateral_distance_m?: number | null;
+  center_distance_m?: number | null;
+  confidence?: number | null;
+  hit_left?: boolean | null;
+  hit_right?: boolean | null;
+  gap_m?: number | null;
+  ttc_lat_sec?: number | null;
+  v_close_mps?: number | null;
+  side?: string | null;
+  metric_name?: string | null;
+  metric_value?: number | null;
+  metric_unit?: string | null;
+  duration_sec?: number | null;
+  oscillation_count?: number | null;
+}
+
+/** Mirrors RiskEvidence { id, key, type, severity, details, suggested_action, reason }. */
 export interface RiskEvidenceDebug {
   evidence_id?: string | null;
   evidence_key?: string | null;
   type?: RiskType | string | null;
   source?: RiskSource | string | null;
   severity: RiskSeverity;
-  direction: RiskDirection;
-  target_id: string;
-  ttc_sec: number | null;
+  details?: RiskDetailsDebug | null;
+  suggested_action?: SuggestedActionDebug | null;
+  reason: string;
+  /** @deprecated Flat fields from older jsonl; prefer details / suggested_action. */
+  direction?: RiskDirection | string | null;
+  target_id?: string | null;
+  ttc_sec?: number | null;
   center_distance_m?: number | null;
   contour_distance_m?: number | null;
   buffered_contour_distance_m?: number | null;
@@ -325,7 +362,7 @@ export interface RiskEvidenceDebug {
   time_to_min_distance_sec?: number | null;
   stop_margin_m?: number | null;
   gap_m?: number | null;
-  confidence: number | null;
+  confidence?: number | null;
   lateral_not_action?: string | null;
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;
@@ -337,7 +374,6 @@ export interface RiskEvidenceDebug {
   brake_margin_mps2?: number | null;
   effective_brake_distance_m?: number | null;
   closing_speed_mps?: number | null;
-  reason: string;
 }
 
 export function evidenceType(
@@ -352,6 +388,43 @@ export function evidenceType(
     return String(source);
   }
   return "UNKNOWN";
+}
+
+export function evidenceTargetId(evidence: RiskEvidenceDebug | null | undefined): string {
+  const nested = evidence?.details?.target_id;
+  if (nested != null && String(nested).length > 0) {
+    return String(nested);
+  }
+  const obstacleId = evidence?.details?.obstacle_id;
+  if (obstacleId != null && Number.isFinite(obstacleId) && obstacleId !== 0) {
+    return String(obstacleId);
+  }
+  return String(evidence?.target_id ?? "");
+}
+
+export function evidenceTtcSec(evidence: RiskEvidenceDebug | null | undefined): number | null {
+  const details = evidence?.details;
+  if (details?.kind === "ObstacleNearDetails") {
+    const value = details.ttc_lat_sec ?? details.ttc_sec;
+    return value != null && Number.isFinite(value) ? value : null;
+  }
+  if (details?.ttc_sec != null && Number.isFinite(details.ttc_sec)) {
+    return details.ttc_sec;
+  }
+  if (evidence?.ttc_sec != null && Number.isFinite(evidence.ttc_sec)) {
+    return evidence.ttc_sec;
+  }
+  return null;
+}
+
+export function evidenceDirection(
+  evidence: RiskEvidenceDebug | null | undefined,
+): string {
+  const nested = evidence?.details?.direction;
+  if (nested != null && String(nested).length > 0) {
+    return String(nested);
+  }
+  return String(evidence?.direction ?? "NONE");
 }
 
 export interface ActionDebug {
@@ -869,6 +942,73 @@ export function createDefaultCoarseEnvelopeLayers(): CoarseEnvelopeLayerVisibili
   };
 }
 
+export interface LateralLIntervalDebug {
+  l_min?: number | null;
+  l_max?: number | null;
+}
+
+export interface LateralFreeLSpaceDebug {
+  valid?: boolean | null;
+  invalid_reason?: string | null;
+  ego_s_m?: number | null;
+  window_back_m?: number | null;
+  window_front_m?: number | null;
+  horizon_sec?: number | null;
+  sample_dt_sec?: number | null;
+  sample_count?: number | null;
+  ref_point_count?: number | null;
+  moving_obstacle_count?: number | null;
+  boundary_sample_count?: number | null;
+  ego_half_width_m?: number | null;
+  lat_search_buffer_m?: number | null;
+  lat_search_min_width_m?: number | null;
+  ego_l_m?: number | null;
+  occupied?: LateralLIntervalDebug[];
+  passable?: LateralLIntervalDebug[];
+  lat_search_space?: LateralLIntervalDebug[];
+}
+
+export interface SearchSpaceDebug {
+  valid?: boolean | null;
+  search_required?: boolean | null;
+  warning_only?: boolean | null;
+  allow_brake?: boolean | null;
+  allow_small_brake?: boolean | null;
+  allow_in_lane_left?: boolean | null;
+  allow_in_lane_right?: boolean | null;
+  allow_neighbor_left?: boolean | null;
+  allow_neighbor_right?: boolean | null;
+  allow_left?: boolean | null;
+  allow_right?: boolean | null;
+  primary_evidence_id?: string | null;
+  severity?: string | null;
+  source?: string | null;
+  target_id?: string | null;
+  prefer_direction?: number | null;
+  in_lane_shift_min_m?: number | null;
+  in_lane_shift_max_m?: number | null;
+  neighbor_shift_min_m?: number | null;
+  neighbor_shift_max_m?: number | null;
+  lateral_shift_min_m?: number | null;
+  lateral_shift_max_m?: number | null;
+  lateral_shift_step_m?: number | null;
+  small_deceleration_mps2?: number | null;
+  deceleration_min_mps2?: number | null;
+  deceleration_max_mps2?: number | null;
+  deceleration_step_mps2?: number | null;
+  horizon_sec?: number | null;
+  required_clearance_m?: number | null;
+  in_lane_left_deny_code?: string | null;
+  in_lane_right_deny_code?: string | null;
+  neighbor_left_deny_code?: string | null;
+  neighbor_right_deny_code?: string | null;
+  left_deny_code?: string | null;
+  right_deny_code?: string | null;
+  freespace_status?: string | null;
+  reason?: string | null;
+  lateral_free_l?: LateralFreeLSpaceDebug | null;
+}
+
 export interface SafetyGuardianDebugFrame {
   schema: typeof DEBUG_FRAME_SCHEMA;
   frame_index: number;
@@ -908,6 +1048,9 @@ export interface SafetyGuardianDebugFrame {
   topic_states?: TopicStateDebug[];
   world_model?: WorldModelStatsDebug;
   lateral_escape?: LateralEscapeDebug;
+  search_space?: SearchSpaceDebug;
+  /** Top-level free-l copy (also nested under search_space). */
+  lateral_free_l?: LateralFreeLSpaceDebug | null;
   task_trace?: TaskTraceDebug[];
   capability_limits_decision?: CapabilityLimitsDecisionDebug;
   safety_envelope_decision?: CapabilityLimitsDecisionDebug;

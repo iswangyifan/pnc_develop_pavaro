@@ -401,12 +401,21 @@ struct WorldModel {
     return has_lead_history_path && lead_history_path.HasPath();
   }
 
+  // /pnc/ref_lines LEAD_VEHICLE polyline in vehicle frame.
+  bool HasLeadReferenceLine() const {
+    return has_lead_reference_line && lead_reference_line.points.size() >= 2;
+  }
+
   const WorldModelHistoryTrajectory& QueryEgoHistoryPath() const {
     return ego_history_path;
   }
 
   const WorldModelHistoryTrajectory& QueryLeadHistoryPath() const {
     return lead_history_path;
+  }
+
+  const WorldModelLaneLine& QueryLeadReferenceLine() const {
+    return lead_reference_line;
   }
 
   bool valid = false;
@@ -418,6 +427,7 @@ struct WorldModel {
   bool has_lane_topology = false;
   bool has_ego_history_path = false;
   bool has_lead_history_path = false;
+  bool has_lead_reference_line = false;
   bool has_ego_region_map = false;
   std::string invalid_reason;
   std::vector<ModelIssue> issues;
@@ -429,6 +439,7 @@ struct WorldModel {
   WorldModelLaneTopologySet lane_topology;
   WorldModelHistoryTrajectory ego_history_path;
   WorldModelHistoryTrajectory lead_history_path;
+  WorldModelLaneLine lead_reference_line;
   EgoRegionMap ego_region_map;
   FreeSpace freespace;
   SceneContext scene_context;

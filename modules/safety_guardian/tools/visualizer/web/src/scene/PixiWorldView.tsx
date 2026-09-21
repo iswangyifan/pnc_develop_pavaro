@@ -32,6 +32,7 @@ import {
   RiskSeverity,
   SafetyGuardianDebugFrame,
   evidenceType,
+  evidenceTargetId,
   severityColor,
 } from "../data/debugFrame";
 import {
@@ -721,7 +722,7 @@ function riskSeverityForTarget(
     if (evidenceType(evidence) !== source) {
       continue;
     }
-    if (targetId !== "" && String(evidence.target_id) !== targetId) {
+    if (targetId !== "" && evidenceTargetId(evidence) !== targetId) {
       continue;
     }
     return String(evidence.severity);
@@ -3166,6 +3167,105 @@ function egoTrailerPolygonForView(frame: SafetyGuardianDebugFrame): Point2D[] {
   return frame.ego.trailer_polygon ?? [];
 }
 
+function egoFrontBumperDistanceM(
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+): number {
+  const center = egoCenterForView(transform);
+  const heading = finiteOr(frame.ego.heading, 0);
+  const cosHeading = Math.cos(heading);
+  const sinHeading = Math.sin(heading);
+  let maxLongitudinal = 0;
+  for (const point of egoPolygonForView(frame)) {
+    if (!isFinitePoint(point)) {
+      continue;
+    }
+    const dx = finiteOr(point.x, 0) - finiteOr(center.x, 0);
+    const dy = finiteOr(point.y, 0) - finiteOr(center.y, 0);
+    maxLongitudinal = Math.max(
+      maxLongitudinal,
+      dx * cosHeading + dy * sinHeading,
+    );
+  }
+  return maxLongitudinal > 0.1 ? maxLongitudinal : 4.0;
+}
+
+/** Draw passable (light green) and lat_search_space (dark green) free-l strips. */
+function drawSearchSpacePassable(
+  graphics: Graphics,
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+): void {
+  const freeL =
+    frame.search_space?.lateral_free_l ?? frame.lateral_free_l ?? null;
+  if (freeL?.valid !== true) {
+    return;
+  }
+  const passable = freeL.passable;
+  const latSearch = freeL.lat_search_space;
+  if (
+    (passable == null || passable.length === 0) &&
+    (latSearch == null || latSearch.length === 0)
+  ) {
+    return;
+  }
+
+  const center = egoCenterForView(transform);
+  const heading = finiteOr(frame.ego.heading, 0);
+  const cosHeading = Math.cos(heading);
+  const sinHeading = Math.sin(heading);
+  // Vehicle frame: x forward, y left (matches free-l signed l).
+  const forwardX = cosHeading;
+  const forwardY = sinHeading;
+  const leftX = -sinHeading;
+  const leftY = cosHeading;
+  const stripCenterS = egoFrontBumperDistanceM(frame, transform) + 5.0;
+  const halfThickness = 0.5;
+
+  const drawIntervals = (
+    intervals: typeof passable,
+    fillColor: number,
+    strokeColor: number,
+    alpha: number,
+  ) => {
+    if (intervals == null) {
+      return;
+    }
+    for (const interval of intervals) {
+      const lMin = finiteNumber(interval.l_min);
+      const lMax = finiteNumber(interval.l_max);
+      if (lMin == null || lMax == null || lMax <= lMin) {
+        continue;
+      }
+      const s0 = stripCenterS - halfThickness;
+      const s1 = stripCenterS + halfThickness;
+      const polygon: Point2D[] = [
+        {
+          x: finiteOr(center.x, 0) + s0 * forwardX + lMax * leftX,
+          y: finiteOr(center.y, 0) + s0 * forwardY + lMax * leftY,
+        },
+        {
+          x: finiteOr(center.x, 0) + s1 * forwardX + lMax * leftX,
+          y: finiteOr(center.y, 0) + s1 * forwardY + lMax * leftY,
+        },
+        {
+          x: finiteOr(center.x, 0) + s1 * forwardX + lMin * leftX,
+          y: finiteOr(center.y, 0) + s1 * forwardY + lMin * leftY,
+        },
+        {
+          x: finiteOr(center.x, 0) + s0 * forwardX + lMin * leftX,
+          y: finiteOr(center.y, 0) + s0 * forwardY + lMin * leftY,
+        },
+      ];
+      drawPolygon(graphics, polygon, transform, fillColor, strokeColor, alpha, 2.5);
+    }
+  };
+
+  // Light green passable background, then dark green lat_search on top.
+  drawIntervals(passable, 0x86efac, 0x4ade80, 0.4);
+  drawIntervals(latSearch, 0x166534, 0x14532d, 0.7);
+}
+
 function drawGrid(
   layer: Graphics,
   width: number,
@@ -3346,14 +3446,6 @@ function drawPlatoonObjects(
       );
     }
 
-    drawPolyline(
-      graphics,
-      [egoCenter, objectCenter],
-      transform,
-      objectColor,
-      3,
-      0.8,
-    );
     drawDot(graphics, objectCenter, transform, objectColor, 4);
 
     const geometricDistance = Math.hypot(
@@ -4459,6 +4551,12 @@ function drawFrame(
     );
   }
 
+  drawSearchSpacePassable(
+    layers.lateralEscape,
+    frame,
+    transform,
+  );
+
   if (visibility.lateralEscape) {
     drawLateralEscape(
       layers.lateralEscape,
@@ -4542,7 +4640,7 @@ function drawFrame(
       futureEvidenceEgoPose ?? egoCenterForView(transform);
     (frame.risk_evidences ?? []).forEach((evidence) => {
       const color = colorToNumber(severityColor(evidence.severity));
-      const targetId = Number.parseInt(evidence.target_id, 10);
+      const targetId = Number.parseInt(evidenceTargetId(evidence), 10);
       if (Number.isFinite(targetId)) {
         frame.prediction_obstacles
           .filter((obstacle) => obstacle.id === targetId)
@@ -4601,7 +4699,7 @@ function drawFrame(
         isOccCollisionSource(evidenceType(evidence)) &&
         !occCollisionEventVisible
       ) {
-        const occIndex = occIndexFromTargetId(evidence.target_id);
+        const occIndex = occIndexFromTargetId(evidenceTargetId(evidence));
         const occEvidencePolygons = frame.occ_polygons;
         const fallbackSingleOcc =
           occIndex == null && occEvidencePolygons.length === 1 ? 0 : null;
@@ -5538,8 +5636,28 @@ function PixiWorldView(
         style: "thick-dots",
       });
     }
+    const freeL =
+      frame?.search_space?.lateral_free_l ?? frame?.lateral_free_l ?? null;
+    if (
+      freeL?.valid === true &&
+      ((freeL.passable?.length ?? 0) > 0 ||
+        (freeL.lat_search_space?.length ?? 0) > 0)
+    ) {
+      items.push({
+        color: "#86efac",
+        label: "可通行 l",
+        style: "thick-line",
+      });
+      if ((freeL.lat_search_space?.length ?? 0) > 0) {
+        items.push({
+          color: "#166534",
+          label: "lat_search l",
+          style: "thick-line",
+        });
+      }
+    }
     return items;
-  }, [layers, takeoverPathOverlay, kinematicPredictOverlay]);
+  }, [frame, layers, takeoverPathOverlay, kinematicPredictOverlay]);
 
   latestFrameRef.current = frame;
   latestInfoFrameRef.current = infoFrame ?? frame;

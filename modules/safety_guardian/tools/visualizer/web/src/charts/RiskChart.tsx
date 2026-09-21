@@ -31,6 +31,32 @@ interface Props {
   onToggleCopyRangeMode: () => void;
 }
 
+const RISK_TICK_LABELS = ["NONE", "WARN", "IMMIN", "CRIT"] as const;
+const CHART_HEIGHT = 210;
+
+function riskTickLabel(tick: number): string {
+  const index = Math.round(tick);
+  if (Math.abs(tick - index) > 1e-3) {
+    return "";
+  }
+  return RISK_TICK_LABELS[index] ?? "";
+}
+
+/** Integers from 0 through max, thinned only when they would not fit. */
+function integerSplits(max: number, maxTicks: number): number[] {
+  const safeMax = Math.max(0, Math.round(max));
+  const capacity = Math.max(2, maxTicks);
+  const step = Math.max(1, Math.ceil(safeMax / (capacity - 1)));
+  const splits: number[] = [];
+  for (let value = 0; value <= safeMax; value += step) {
+    splits.push(value);
+  }
+  if (splits[splits.length - 1] !== safeMax) {
+    splits.push(safeMax);
+  }
+  return splits;
+}
+
 export function RiskChart({
   frames,
   currentIndex,
@@ -350,6 +376,11 @@ export function RiskChart({
       0,
     );
     const alarmAxisMax = Math.max(3, maxAlarmCount);
+    // Extra range above the last tick so that label sits inside the plot,
+    // not on the top border where it gets clipped.
+    const riskScaleMax = 3 * 1.38;
+    const alarmScaleMax = alarmAxisMax * 1.38;
+    const alarmSplits = integerSplits(alarmAxisMax, 8);
 
     const data = [
       frames.map((frame) => frame.frame_index),
@@ -362,7 +393,7 @@ export function RiskChart({
 
     const options: uPlot.Options = {
       width: Math.max(320, host.clientWidth),
-      height: 170,
+      height: CHART_HEIGHT,
       cursor: {
         drag: {
           setScale: false,
@@ -384,24 +415,36 @@ export function RiskChart({
           },
         ],
       },
+      padding: [18, 10, 2, 4],
       scales: {
         x: { time: false },
-        risk: { range: [0, 3.2] },
-        alarm: { range: [0, alarmAxisMax + 0.2] },
+        risk: { range: [0, riskScaleMax] },
+        alarm: { range: [0, alarmScaleMax] },
         decel: { auto: true },
       },
       axes: [
-        { label: "frame" },
+        { label: "frame", size: 34, labelSize: 14 },
         {
           label: "risk",
           scale: "risk",
+          size: 64,
+          labelSize: 16,
+          gap: 6,
+          space: 1,
+          splits: [0, 1, 2, 3],
+          filter: (_chart, splits) => splits,
           values: (_chart, ticks) =>
-            ticks.map((tick) => ["NONE", "WARN", "IMMIN", "CRIT"][tick] ?? ""),
+            ticks.map((tick) => riskTickLabel(tick)),
         },
         {
           label: "alarms",
           scale: "alarm",
           side: 1,
+          size: 44,
+          space: 1,
+          splits: alarmSplits,
+          filter: (_chart, splits) => splits,
+          grid: { show: false },
           values: (_chart, ticks) =>
             ticks.map((tick) => String(Math.round(tick))),
         },
@@ -503,7 +546,7 @@ export function RiskChart({
     const handleResize = () => {
       chartRef.current?.setSize({
         width: Math.max(320, host.clientWidth),
-        height: 170,
+        height: CHART_HEIGHT,
       });
       updateCurrentLineOverlay();
       updateSelectionOverlay();

@@ -236,24 +236,49 @@ struct DebugRiskTrigger {
   double y = 0.0;
 };
 
+struct DebugSuggestedAction {
+  LateralNotAction lateral_not_action = LateralNotAction::NONE;
+  LonNotAction lon_not_action = LonNotAction::NONE;
+  bool has_min_lateral_offset_m = false;
+  double min_lateral_offset_m = 1.0e9;
+  bool has_target_deceleration_mps2 = false;
+  double target_deceleration_mps2 = 1.0e9;
+};
+
+// Mirrors RiskDetails variant fields; `kind` selects which subset is meaningful.
+struct DebugRiskDetails {
+  std::string kind;
+  uint32_t obstacle_id = 0;
+  std::string target_id;
+  uint32_t obstacle_type = 0;
+  RiskDirection direction = RiskDirection::NONE;
+  double ttc_sec = 1.0e9;
+  double time_to_overlap_sec = 1.0e9;
+  double longitudinal_distance_m = 1.0e9;
+  double lateral_distance_m = 1.0e9;
+  double center_distance_m = 1.0e9;
+  double confidence = 0.0;
+  bool hit_left = false;
+  bool hit_right = false;
+  double gap_m = 1.0e9;
+  double ttc_lat_sec = 1.0e9;
+  double v_close_mps = 0.0;
+  std::string side;
+  std::string metric_name;
+  double metric_value = 1.0e9;
+  std::string metric_unit;
+  double duration_sec = 0.0;
+  int oscillation_count = 0;
+};
+
+// Mirrors RiskEvidence { id, key, type, severity, details, suggested_action, reason }.
 struct DebugRiskEvidence {
   std::string evidence_id;
   std::string evidence_key;
   RiskType type = RiskType::UNKNOWN;
   RiskSeverity severity = RiskSeverity::NONE;
-  RiskDirection direction = RiskDirection::NONE;
-  std::string target_id;
-  double ttc_sec = 1.0e9;
-  double center_distance_m = 1.0e9;
-  double longitudinal_distance_m = 1.0e9;
-  double lateral_distance_m = 1.0e9;
-  double time_to_overlap_sec = 1.0e9;
-  double gap_m = 1.0e9;
-  double confidence = 0.0;
-  LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonNotAction lon_not_action = LonNotAction::NONE;
-  double min_lateral_offset_m = 1.0e9;
-  double target_deceleration_mps2 = 1.0e9;
+  DebugRiskDetails details;
+  DebugSuggestedAction suggested_action;
   std::string reason;
 };
 
@@ -685,6 +710,8 @@ struct SafetyGuardianDebugFrame {
   DebugWorldModelStats world_model;
   DebugFreeSpace freespace;
   DebugLateralEscape lateral_escape;
+  TrajectorySearchSpace search_space;
+  LateralFreeLSpace lateral_free_l;
   TaskTraceDebugList task_trace;
   DebugCapabilityLimitsDecision capability_limits_decision;
   DebugSafetyCoDriver safety_codriver;

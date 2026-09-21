@@ -48,6 +48,43 @@ struct ResponseTrajectoryPoint {
   double articulation_angle = 0.0;
 };
 
+// Closed lateral interval on the /pnc/ref_lines LEAD_VEHICLE reference. l > 0
+// is left.
+struct LateralLInterval {
+  double l_min = 0.0;
+  double l_max = 0.0;
+};
+
+// Passable lateral gaps on the lead reference line. Occupied l is the union
+// over t = 0..2s (dt = 0.2s). At each t, predicted obstacle poses are brought
+// into the current ego frame and tested against [rear_bumper - 5m,
+// front_bumper + max(5m, v * 0.5s)]. window_back_m / window_front_m store the
+// rear pad and front margin.
+struct LateralFreeLSpace {
+  bool valid = false;
+  std::string invalid_reason;
+  double ego_s_m = 0.0;
+  double window_back_m = 5.0;
+  double window_front_m = 5.0;
+  double horizon_sec = 2.0;
+  double sample_dt_sec = 0.2;
+  int sample_count = 0;
+  int ref_point_count = 0;
+  int moving_obstacle_count = 0;
+  int boundary_sample_count = 0;
+  double ego_half_width_m = 0.0;
+  double lat_search_buffer_m = 0.2;
+  double lat_search_min_width_m = 0.2;
+  double ego_l_m = 0.0;
+  std::vector<LateralLInterval> occupied;
+  std::vector<LateralLInterval> passable;
+  // Vehicle-center search intervals. Built from the nearest reachable passable
+  // gap on each side, shrunk to [a + half_width + buffer, b - half_width -
+  // buffer], then dropped when (l_max - l_min) < lat_search_min_width_m.
+  // passable itself stays the full complement for debug.
+  std::vector<LateralLInterval> lat_search_space;
+};
+
 struct TrajectorySearchSpace {
   bool valid = false;
   bool search_required = false;
@@ -91,6 +128,7 @@ struct TrajectorySearchSpace {
   std::string right_deny_code;
   std::string freespace_status;
   std::string reason;
+  LateralFreeLSpace lateral_free_l;
 };
 
 struct TrajectoryCheckResult {

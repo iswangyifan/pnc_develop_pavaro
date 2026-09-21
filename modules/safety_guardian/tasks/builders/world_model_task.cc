@@ -243,6 +243,40 @@ void AppendCubicLane(const std::string& id, const std::string& type,
   }
 }
 
+void AppendLeadReferenceLine(const LaneSnapshot& reference_lines,
+                             WorldModel* world_model) {
+  if (world_model == nullptr) {
+    return;
+  }
+  world_model->has_lead_reference_line = false;
+  world_model->lead_reference_line = WorldModelLaneLine{};
+  if (!reference_lines.has_message) {
+    return;
+  }
+  for (const auto& line : reference_lines.lines) {
+    if (line.type != "REFERENCE_LINE_LEAD_VEHICLE" || line.points.size() < 2) {
+      continue;
+    }
+    WorldModelLaneLine lead_line;
+    lead_line.id = line.id;
+    lead_line.type = line.type;
+    lead_line.source = line.source;
+    lead_line.points.reserve(line.points.size());
+    for (const auto& point : line.points) {
+      if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+        continue;
+      }
+      lead_line.points.push_back({point.x, point.y});
+    }
+    if (lead_line.points.size() < 2) {
+      continue;
+    }
+    world_model->lead_reference_line = std::move(lead_line);
+    world_model->has_lead_reference_line = true;
+    return;
+  }
+}
+
 void AppendEmLanesToWorldModel(const pnc::EmLanes& em_lanes,
                                WorldModel* world_model) {
   for (const auto& lane_mark : em_lanes.lane_mark()) {
@@ -794,6 +828,14 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     lane_topology_history_.clear();
     world_model->has_lane_topology = false;
     world_model->lane_topology = WorldModelLaneTopologySet{};
+  }
+
+  const bool reference_lines_fresh =
+      IsFresh(input_snapshot.reference_lines, frame->timestamp_sec(),
+              config.topic_timeout_sec);
+  if (reference_lines_fresh) {
+    AppendLeadReferenceLine(input_snapshot.reference_line_snapshot,
+                            world_model);
   }
 
   UpdateEgoHistoryPath(frame, world_model);
