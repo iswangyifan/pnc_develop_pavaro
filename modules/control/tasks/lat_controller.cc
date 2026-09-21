@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260916.095555;
+    (*nv_ptr_)["lat_controller_version"] = 20260920.110555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -2290,12 +2290,28 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   lat_err_pid_comp *= error_comp_factor_;
   AINFO << "is_serpentine_driving: " << is_serpentine_driving;
   AINFO << "error_comp_factor: " << error_comp_factor_;
+
+  // zjc@20260920 Add the switch for the compensation items
+  if (!FLAGS_use_laterr_comp) {
+    lat_err_pid_comp = 0.0;
+  }
+  if (!FLAGS_use_phierr_comp) {
+    steer_heading_error_lookahead = 0.0;
+  }
+  if (!FLAGS_use_yawrate_comp) {
+    steer_yawrate_cmd = 0.0;
+  }
+
+
   AINFO << "steer_yawrate_cmd_final: " << steer_yawrate_cmd * kRadToSteerDeg;
   AINFO << "heading_error_lookahead_cmd_final: " << steer_heading_error_lookahead * kRadToSteerDeg;
   AINFO << "lat_err_pid_comp_final: " << lat_err_pid_comp * kRadToSteerDeg;
 
   // dead control
   double dead_threshold = 2.5 / kRadToSteerDeg;
+  if (!FLAGS_use_mpc_dead) {
+    dead_threshold = 0.0;
+  }
   if (fabs(control_cmd[0]) <= dead_threshold) {
     control_cmd[0] = 0.0;
   } else {
@@ -2377,6 +2393,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["steer_feedforward_used"] = steer_feedforward * feedforward_factor_ * kRadToSteerDeg;
     (*nv_ptr_)["heading_error_lookahead_cmd_final"] = steer_heading_error_lookahead * kRadToSteerDeg;
     (*nv_ptr_)["lat_err_pid_comp_cmd_final"] = lat_err_pid_comp * kRadToSteerDeg;
+    (*nv_ptr_)["use_mpc_dead_flag"] = FLAGS_use_mpc_dead;
+    (*nv_ptr_)["use_laterr_comp_flag"] = FLAGS_use_laterr_comp;
+    (*nv_ptr_)["use_phierr_comp_flag"] = FLAGS_use_phierr_comp;
+    (*nv_ptr_)["use_yawrate_comp_flag"] = FLAGS_use_yawrate_comp;
   }
 
   // Switch to heading error compensation with lookahead
