@@ -788,7 +788,13 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, world_model);
     world_model->has_lane_lines = !world_model->lane_lines.empty();
   }
-  UpdateLaneTopology(frame, world_model);
+  if (config.enable_lane_topology) {
+    UpdateLaneTopology(frame, world_model);
+  } else {
+    lane_topology_history_.clear();
+    world_model->has_lane_topology = false;
+    world_model->lane_topology = WorldModelLaneTopologySet{};
+  }
 
   UpdateEgoHistoryPath(frame, world_model);
   UpdateLeadHistoryPath(frame, world_model);
