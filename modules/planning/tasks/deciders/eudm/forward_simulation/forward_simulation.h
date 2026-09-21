@@ -42,6 +42,13 @@ bool IsObstacleInFront(const pnc::Box2d& box1,
 bool IsObstacleAhead(const pnc::Box2d& box1,
                       const pnc::Box2d& box2);
 
+// Check if the obstacle's initial bounding box has at least one corner that
+// projects at least min_dist ahead of the ego's rear edge in the ego's
+// heading direction.
+bool IsObstacleAheadOfEgoRear(const pnc::Box2d& obst_init_box,
+                               const pnc::Box2d& ego_init_box,
+                               double min_dist = 2.0);
+
 class ForwardSimulation {
  public:
   // Longitudinal state vector: [rear_bumper_s, v, a]
@@ -60,6 +67,8 @@ class ForwardSimulation {
     bool is_ego;
     bool is_lead_vehicle = false;
     int sub_type = 0;
+    bool is_truck_trailer_pair = false;
+    std::string truck_trailer_leading_id;
     double length;
     double width;
     double wheel_base;

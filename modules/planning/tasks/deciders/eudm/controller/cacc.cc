@@ -61,9 +61,9 @@ double CACCController::ComputeAcceleration(double v_ego, double v_obs,
                                              double s_ego, double s_obs,
                                              double s_desired, double a_obs,
                                              double v_ref) {
-  double kP = 0.1;
-  const double kV = 0.4;
-  const double kA = 0.9;
+  const double kP = params_.kP;
+  const double kV = params_.kV;
+  const double kA = params_.kA;
 
   double s_gap = s_obs - s_ego;
 
