@@ -3335,9 +3335,14 @@ void ForwardSimulation::FindObstsLeadingVehicle(
               << IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0)
               << " obst_id=" << obs.obst_id;
       }
-      if (obs.obst_id == "ego" &&
-          !IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0)) {
-        continue;
+      if (obs.obst_id == "ego") {
+        double lon_dist, lat_dist;
+        pnc::Box2d::ComputeLonLatGap(obs.init_box, current_obst.init_box,
+                                     &lon_dist, &lat_dist);
+        if (IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0) &&
+            lat_dist < 1.4 && !IsObstacleInFront(current_obst.init_box, obs.init_box, 0.05)) {
+          continue;
+        }
       }
 
       // Compare absolute start_s (consistent with the same-lane path).
