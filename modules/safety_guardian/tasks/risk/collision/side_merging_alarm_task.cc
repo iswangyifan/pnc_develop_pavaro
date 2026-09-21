@@ -329,6 +329,13 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (!classified_alarm::IsVehicle(obstacle)) {
       continue;
     }
+    if (config.suppress_when_potential_cut_in &&
+        classified_alarm::HasLedgerTypeForTarget(
+            frame->safety_codriver_model().risk_ledger,
+            RiskType::POTENTIAL_CUT_IN, obstacle.id)) {
+      ADEBUG << "side merging skip id=" << obstacle.id << " cut_in";
+      continue;
+    }
 
     const bool left_cut_in = classified_alarm::InCutInArea(obstacle, true);
     const bool right_cut_in = classified_alarm::InCutInArea(obstacle, false);
@@ -471,10 +478,11 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::SIDE_MERGING, best_severity, "side_merging",
+        RiskType::SIDE_MERGING, best_severity, "side_merging",
         classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
         hit_right, true,
-        classified_alarm::FindProcessedObstacle(processed, hit_id));
+        classified_alarm::FindProcessedObstacle(processed, hit_id),
+        std::nullopt, best_gap, best_ttc_lat, best_v_close);
   }
 
   std::string info;

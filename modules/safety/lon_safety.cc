@@ -176,7 +176,16 @@ bool LonSafety::Process(const LocalView& local_view,
     // Override position/velocity with Frenet coordinates (s, l, s_dot, l_dot)
     // safety_related_obstacle_frenet_states is index-aligned with perception_obstacle()
     const auto& frenet_states = local_view_.safety_related_obstacle_frenet_states;
+    AINFO << "LonSafety Frenet input: state_count=" << frenet_states.size()
+          << ", obstacle_count="
+          << local_view_.safety_related_obstacles->perception_obstacle().size();
     if (frenet_states.size() >= 6) {
+      AINFO << "LonSafety Frenet input[1]: sl_valid="
+            << frenet_states[1].sl_valid << ", velocity_valid="
+            << frenet_states[1].velocity_valid << ", s="
+            << frenet_states[1].s << ", l=" << frenet_states[1].l
+            << ", s_dot=" << frenet_states[1].s_dot
+            << ", l_dot=" << frenet_states[1].l_dot;
       // fcw_vehicle [0], aeb_vehicle [1], fcw_vru [2],
       // aeb_vru [3], fcw_ftcb [4], aeb_ftcb [5]
       decltype(&fcw_vehicle_obstacle) obs_list[] = {
@@ -197,6 +206,9 @@ bool LonSafety::Process(const LocalView& local_view,
             << " ,l=" << frenet_states[1].l
             << " ,s_dot=" << frenet_states[1].s_dot
             << " ,l_dot=" << frenet_states[1].l_dot;
+    } else {
+      AWARN << "Frenet override skipped: state_count=" << frenet_states.size()
+            << " < 6; LonSafety keeps Cartesian obstacle coordinates.";
     }
 
     double fcw_vehicle_ttc = LonSafety::CalculateTTC(fcw_vehicle_obstacle,ego_speed);
@@ -322,8 +334,78 @@ bool LonSafety::Process(const LocalView& local_view,
 
   double term3 = (speed_after_reaction * speed_after_reaction) /
                  (ego_max_brake_deceleration * 2 );
+
+  constexpr double kV2vLeadDecelHoldThreshold = -6.0;
+  constexpr double kV2vLeadDecelHoldDuration = 5.0;
+  constexpr double kV2vLeadAccelerationMin = -2.0;
+  constexpr double kV2vLeadAccelerationMax = -12.0;
+  const double term4_time = pnc::Time::NowInSeconds();
+  const double v2v_lead_acceleration =
+      aeb_obstacle.v2v_chassis_acceleration();
+  const bool has_valid_v2v_lead_accel =
+      aeb_obstacle.has_v2v_chassis_acceleration() &&
+      std::isfinite(v2v_lead_acceleration) &&
+      v2v_lead_acceleration <= kV2vLeadAccelerationMin &&
+      v2v_lead_acceleration >= kV2vLeadAccelerationMax;
+
+  if (!has_valid_v2v_lead_accel && v2v_lead_decel_hold_active_) {
+    AINFO << "Clear invalid V2V lead deceleration hold: value="
+          << v2v_lead_acceleration;
+    v2v_lead_decel_hold_active_ = false;
+    v2v_lead_decel_hold_value_ = 0.0;
+    v2v_lead_decel_hold_start_time_ = 0.0;
+  }
+
+  // Keep the minimum V2V chassis deceleration observed below -6 m/s^2 for
+  // five seconds. This prevents a transient V2V acceleration recovery from
+  // immediately changing term4 after a severe lead-vehicle brake event.
+  if (aeb_target_obstacle_id != v2v_lead_decel_hold_target_id_) {
+    v2v_lead_decel_hold_active_ = false;
+    v2v_lead_decel_hold_value_ = 0.0;
+    v2v_lead_decel_hold_start_time_ = 0.0;
+    v2v_lead_decel_hold_target_id_ = aeb_target_obstacle_id;
+  }
+  if (v2v_lead_decel_hold_active_ &&
+      term4_time - v2v_lead_decel_hold_start_time_ >=
+          kV2vLeadDecelHoldDuration) {
+    AINFO << "V2V lead deceleration hold expired: value="
+          << v2v_lead_decel_hold_value_ << ", elapsed="
+          << term4_time - v2v_lead_decel_hold_start_time_ << "s";
+    v2v_lead_decel_hold_active_ = false;
+    v2v_lead_decel_hold_value_ = 0.0;
+    v2v_lead_decel_hold_start_time_ = 0.0;
+  }
+  if (has_valid_v2v_lead_accel &&
+      v2v_lead_acceleration < kV2vLeadDecelHoldThreshold) {
+    if (!v2v_lead_decel_hold_active_) {
+      v2v_lead_decel_hold_active_ = true;
+      v2v_lead_decel_hold_value_ = v2v_lead_acceleration;
+      v2v_lead_decel_hold_start_time_ = term4_time;
+      AINFO << "V2V lead deceleration hold started: value="
+            << v2v_lead_decel_hold_value_ << ", duration="
+            << kV2vLeadDecelHoldDuration << "s";
+    } else {
+      v2v_lead_decel_hold_value_ =
+          std::min(v2v_lead_decel_hold_value_, v2v_lead_acceleration);
+    }
+  }
+
+  // Both values use a negative sign. Normally use the smaller braking
+  // capability magnitude. During the severe-deceleration hold window, use
+  // the most negative held V2V value directly.
+  const double configured_lead_brake_decel =
+      std::fabs(config_.lead_max_brake_decel());
+  const bool has_valid_v2v_lead_decel = has_valid_v2v_lead_accel &&
+                                        v2v_lead_acceleration < 0.0;
+  const double effective_lead_brake_decel =
+      v2v_lead_decel_hold_active_
+          ? v2v_lead_decel_hold_value_
+          : -std::max(0.1, has_valid_v2v_lead_decel
+                                 ? std::min(configured_lead_brake_decel,
+                                            std::fabs(v2v_lead_acceleration))
+                                 : configured_lead_brake_decel);
   double term4 = (aeb_front_vehicle_speed * aeb_front_vehicle_speed) /
-                 (2 * config_.lead_max_brake_decel());
+                 (2 * effective_lead_brake_decel);
 
   // 相对速度(m/s) -> km/h，取绝对值用于查表
   double relative_speed = ego_speed - aeb_front_vehicle_speed;
@@ -368,6 +450,8 @@ bool LonSafety::Process(const LocalView& local_view,
     front_vehicle_accspd_ = 0.0;
     stable_deceleration_count_ = 0;
     invalid_acceleration_count_ = 0;
+    front_vehicle_decel_compensation_count_ = 0;
+    front_vehicle_decel_compensation_enabled_ = false;
     filtered_front_vehicle_speed_initialized_ = false;
   }
 
@@ -440,7 +524,22 @@ bool LonSafety::Process(const LocalView& local_view,
     AINFO << "aeb_obstacle_speed: " << aeb_front_vehicle_speed;
 
     AINFO << "term1: " << term1 << " ,term2: " << term2 << " ,term3: " << term3
-            << " ,term4: " << term4;
+            << " ,term4: " << term4
+            << " ,configured_lead_brake_decel: "
+            << config_.lead_max_brake_decel()
+            << " ,v2v_lead_acceleration: " << v2v_lead_acceleration
+            << " ,v2v_lead_acceleration_valid: "
+            << has_valid_v2v_lead_accel
+            << " ,v2v_lead_acceleration_range: ["
+            << kV2vLeadAccelerationMin << ", "
+            << kV2vLeadAccelerationMax << "]"
+            << " ,has_valid_v2v_lead_decel: " << has_valid_v2v_lead_decel
+            << " ,v2v_lead_decel_hold_active: "
+            << v2v_lead_decel_hold_active_
+            << " ,v2v_lead_decel_hold_value: "
+            << v2v_lead_decel_hold_value_
+            << " ,effective_lead_brake_decel: "
+            << effective_lead_brake_decel;
 
     AINFO << "aeb_rel_speed_kph: " << aeb_rel_speed_kph
           << " ,aeb_safe_dist_buf: " << aeb_safe_dist_buf;
@@ -535,8 +634,53 @@ bool LonSafety::Process(const LocalView& local_view,
 
   const double front_vehicle_accspd = front_vehicle_accspd_;
 
+  constexpr double kFrontDecelerationCompensationOn = -2.5;
+  constexpr double kFrontDecelerationCompensationOff = -2.2;
+  constexpr int kFrontDecelerationCompensationFrames = 3;
+  constexpr double kFrontDecelerationCompensationRatio = 0.2;
+  constexpr double kMaxFrontDecelerationCompensation = 0.5;
+
+  if (aeb_cip == 0) {
+    front_vehicle_decel_compensation_count_ = 0;
+    front_vehicle_decel_compensation_enabled_ = false;
+  } else if (!front_vehicle_decel_compensation_enabled_) {
+    if (front_vehicle_accspd <= kFrontDecelerationCompensationOn) {
+      ++front_vehicle_decel_compensation_count_;
+      if (front_vehicle_decel_compensation_count_ >=
+          kFrontDecelerationCompensationFrames) {
+        front_vehicle_decel_compensation_enabled_ = true;
+        AINFO << "Front vehicle deceleration compensation enabled after "
+              << front_vehicle_decel_compensation_count_ << " frames.";
+      }
+    } else {
+      front_vehicle_decel_compensation_count_ = 0;
+    }
+  } else if (front_vehicle_accspd > kFrontDecelerationCompensationOff) {
+    front_vehicle_decel_compensation_count_ = 0;
+    front_vehicle_decel_compensation_enabled_ = false;
+    AINFO << "Front vehicle deceleration compensation disabled: "
+          << "front_vehicle_accspd=" << front_vehicle_accspd;
+  }
+
+  double front_vehicle_accspd_for_braking = front_vehicle_accspd;
+  double front_vehicle_decel_compensation = 0.0;
+  if (front_vehicle_decel_compensation_enabled_) {
+    front_vehicle_decel_compensation = std::min(
+        kMaxFrontDecelerationCompensation,
+        kFrontDecelerationCompensationRatio *
+            std::fabs(front_vehicle_accspd));
+    front_vehicle_accspd_for_braking -= front_vehicle_decel_compensation;
+  }
+
   AINFO << "front_vehicle_accspd_raw: " << front_vehicle_accspd_raw
-        << ", front_vehicle_accspd_filtered: " << front_vehicle_accspd;
+        << ", front_vehicle_accspd_filtered: " << front_vehicle_accspd
+        << ", front_vehicle_chassis_accel:"
+        << aeb_obstacle.v2v_chassis_acceleration()
+        << ", compensation_enabled: "
+        << front_vehicle_decel_compensation_enabled_
+        << ", compensation: " << front_vehicle_decel_compensation
+        << ", front_vehicle_accspd_for_braking: "
+        << front_vehicle_accspd_for_braking;
 
   double fcw_warning_distance =
       d_min + std::max(relative_speed * config_.warning_time_threshold(), 1.0);
@@ -546,7 +690,7 @@ bool LonSafety::Process(const LocalView& local_view,
 
   // ttc
 
-  if ((aeb_current_distance - 2.0) <= 0.0) {
+  if (aeb_current_distance < -0.5) {
     aeb_current_distance = 200;
   }
 
@@ -610,6 +754,8 @@ bool LonSafety::Process(const LocalView& local_view,
     if (!od_aeb_brake_latch_) {
       od_aeb_brake_latch_ = true;
       od_aeb_brake_start_time_ = aeb_current_time;
+      last_aeb_brake_decelerate_ = 0.0;
+      last_aeb_brake_update_time_ = aeb_current_time;
     }
   }
 
@@ -622,7 +768,7 @@ bool LonSafety::Process(const LocalView& local_view,
         std::clamp(predicted_relative_speed, 0.0, 100.0);
     double brake_distance_ = std::max(predicted_relative_distance -
                             FLAGS_longitudinal_distance_buffer_for_test - 
-                            aeb_safe_dist_buf -
+                            d_min -
                             config_.system_response_time() *
                                 braking_relative_speed,
                         0.1);
@@ -636,12 +782,12 @@ bool LonSafety::Process(const LocalView& local_view,
     } else {
       aeb_brake_decelerate_ =
           -(braking_relative_speed * braking_relative_speed) /
-          (2 * brake_distance_) + front_vehicle_accspd;
+          (2 * brake_distance_) + front_vehicle_accspd_for_braking;
     }
     AINFO << "aeb_brake_decelerate_:" << aeb_brake_decelerate_
           << " ,brake_distance_:" << brake_distance_
           << " ,relative_speed:" << braking_relative_speed
-          << " ,front_vehicle_accspd:" << front_vehicle_accspd
+          << " ,front_vehicle_accspd:" << front_vehicle_accspd_for_braking
           << " , in_ego_speed:" << ego_speed
           << " ,aeb_front_vehicle_speed:" << aeb_front_vehicle_speed;
 
@@ -649,6 +795,26 @@ bool LonSafety::Process(const LocalView& local_view,
     // configured braking range and prevent a positive command.
     aeb_brake_decelerate_ = std::clamp(
         aeb_brake_decelerate_, config_.imminent_brake_cmd(), -1.0) ;
+
+    constexpr double kAebDecelerationIncreaseRate = 20.0;  // m/s^3, more braking
+    constexpr double kAebDecelerationDecreaseRate = 10.0;  // m/s^3, less braking
+    const double dt = std::max(
+        0.0, aeb_current_time - last_aeb_brake_update_time_);
+    const double min_allowed_decelerate =
+        last_aeb_brake_decelerate_ - kAebDecelerationIncreaseRate * dt;
+    const double max_allowed_decelerate =
+        last_aeb_brake_decelerate_ + kAebDecelerationDecreaseRate * dt;
+    const double requested_before_rate_limit = aeb_brake_decelerate_;
+    aeb_brake_decelerate_ = std::clamp(
+        aeb_brake_decelerate_, min_allowed_decelerate,
+        max_allowed_decelerate);
+    last_aeb_brake_decelerate_ = aeb_brake_decelerate_;
+    last_aeb_brake_update_time_ = aeb_current_time;
+    AINFO << "aeb_brake_decelerate_rate_limit: requested="
+          << requested_before_rate_limit << " limited="
+          << aeb_brake_decelerate_ << " dt=" << dt
+          << " min_allowed=" << min_allowed_decelerate
+          << " max_allowed=" << max_allowed_decelerate;
     AINFO << "aeb_brake_decelerate_limit_:" << aeb_brake_decelerate_;
     
     if(aeb_current_distance > d_min + 2.0) {
@@ -666,6 +832,8 @@ bool LonSafety::Process(const LocalView& local_view,
             << ", aeb_brake_stop_allow_: " << aeb_brake_stop_allow_;
             od_aeb_brake_latch_ = false;
             od_aeb_brake_start_time_ = 0.0;
+            last_aeb_brake_decelerate_ = 0.0;
+            last_aeb_brake_update_time_ = 0.0;
             aeb_brake_stop_allow_ = 0;
       if(!od_fcw_warning_latch_ )
         { 

@@ -27,6 +27,7 @@
 #include "platoon/platoon_instruction.h"
 #include "common/gflags/global_gflags.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "pavaro/time/time.h"
 
 namespace deepway {
 namespace planning {
@@ -70,6 +71,7 @@ Planning::~Planning() {
 
 bool Planning::Process(const LocalView& local_view,
                        ADCTrajectory* const ptr_trajectory_pb) {
+  auto t0 = apollo::os::computing::time::NowRealMs();
   Alarm::Instance()->clear();
   internal_->clear_debug_info();
   frame_.reset(new Frame());
@@ -78,7 +80,7 @@ bool Planning::Process(const LocalView& local_view,
     GenerateFallbackTrajectory(ptr_trajectory_pb);
     return false;
   }
-
+  auto t1 = apollo::os::computing::time::NowRealMs();
   local_view_ = local_view;
 
   const double start_timestamp = pnc::Time::NowInSeconds();
@@ -93,7 +95,7 @@ bool Planning::Process(const LocalView& local_view,
   bool status = pnc::TruckStateProvider::Update(
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
-
+  auto t2 = apollo::os::computing::time::NowRealMs(); 
   if (local_view_.control_command) {
     pnc::TruckStateProvider::UpdateVehicleMass(local_view_.control_command->vehicle_mass());
   }
@@ -106,7 +108,7 @@ bool Planning::Process(const LocalView& local_view,
 
   pnc::TruckState truck_state = pnc::TruckStateProvider::GetTruckState();
   pnc::LocalizePose localize_pose = pnc::TruckStateProvider::localize_pose();
-
+  auto t3= apollo::os::computing::time::NowRealMs();
   ADEBUG << "truck localization: " << localize_pose.x << " " << localize_pose.y
          << " " << localize_pose.heading;
   if (!FLAGS_use_utm_coordinate) {
@@ -120,7 +122,7 @@ bool Planning::Process(const LocalView& local_view,
         last_localize_pose_, localize_pose,
         internal_->mutable_publishable_trajectory());
   }
-
+  auto t4 = apollo::os::computing::time::NowRealMs();
   last_localize_pose_ = localize_pose;
 
   const double planning_cycle_time =
@@ -150,7 +152,7 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     LeadVehicle::Instance()->reset();
   }
-
+  auto t5 = apollo::os::computing::time::NowRealMs();
   PlatoonInstruction::Instance()->Update(*local_view_.platoon_state,
                                          *local_view_.lead_vehicles, internal_);
   // Pattern Fsm and Platton Fsm
@@ -178,6 +180,7 @@ bool Planning::Process(const LocalView& local_view,
   // if (frame_->nearest_stop_line_distance() < 40.0) {
   //   PlatoonInstruction::Instance()->modify_safe_following_distance(6.0);
   // }
+  auto t6 = apollo::os::computing::time::NowRealMs();
   status = Plan(start_timestamp, stitching_trajectory, ptr_trajectory_pb);
 
   if (status) {
@@ -192,7 +195,12 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
+  auto t7 = apollo::os::computing::time::NowRealMs();
   AERROR << "LOG ERROR: " << Alarm::Instance()->GetErrorString();
+  if (t7 - t0 > 100) {
+    AERROR << "pnc process time stamp: " << t1-t0 << ", " << t2-t1 << ", " << t3-t2
+      << ", " << t4-t3 << ", " << t5-t4 << ", " << t6-t5 << ", " << t7-t6;
+  }
   return true;
 }
 
@@ -385,7 +393,7 @@ bool Planning::CheckInput() {
 
   if (!local_view_.routing->has_header()) {
     AERROR << "Input routing is not ready!";
-    Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
+    // Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
     if (!FLAGS_ignore_routing_message_delay) {
       is_input_ok = false;
     }
@@ -1022,8 +1030,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   }
 
   if (scenario_type == pnc::ScenarioType::PLATOON &&
-      PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
-          planning::PlatoonCommand::EPB_PARKING &&
+      (PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
+           planning::PlatoonCommand::EPB_PARKING ||
+       LeadVehicle::Instance()->brake_info().epb_status() ==
+           pnc::BrakeInfo::APPLIED) &&
       local_view_.chassis_info->vehicle_speed_info().speed() <
           pnc::TruckConfigProvider::GetConfig()
               .tractor_config()

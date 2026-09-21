@@ -14,6 +14,10 @@
 #include "common/logger.h"
 #include "common/math/cartesian_frenet_conversion.h"
 
+#ifndef ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+#define ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG 0
+#endif
+
 namespace deepway {
 namespace planning {
 
@@ -109,6 +113,22 @@ void ReferenceLine::AddRoadWidth(
   road_width_section_.emplace_back(
       std::make_pair(s, std::make_pair(l_w, r_w)));
 }
+
+void ReferenceLine::SetTollGateAvmRoadBoundary(
+    std::shared_ptr<const TollGateAvmRoadBoundaryData> boundary_data) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  if (boundary_data == nullptr) {
+    ADEBUG << "ReferenceLine " << id_
+           << " clears toll-gate AVM road boundary: null data";
+  } else {
+    ADEBUG << "ReferenceLine " << id_
+           << " sets toll-gate AVM road boundary: left_points="
+           << boundary_data->left_boundary.size()
+           << ", right_points=" << boundary_data->right_boundary.size();
+  }
+#endif
+  toll_gate_avm_road_boundary_data_ = std::move(boundary_data);
+}
   
 bool ReferenceLine::GetLaneWidth(
     const double s, double* const left, double* const right) const{
@@ -130,6 +150,98 @@ bool ReferenceLine::GetRoadWidth(
   }
   LookUpWidthByS(road_width_section_, s, left, right);
   return true;
+}
+
+bool ReferenceLine::GetTollGateAvmRoadBoundaryByRelativeS(
+    const double relative_s,
+    TollGateAvmRoadBoundaryObservation* const observation) const {
+  if (observation == nullptr) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "ReferenceLine " << id_
+           << " toll-gate AVM query rejected: observation is nullptr, "
+           << "relative_s=" << relative_s;
+#endif
+    return false;
+  }
+  *observation = TollGateAvmRoadBoundaryObservation();
+  if (!std::isfinite(relative_s) ||
+      toll_gate_avm_road_boundary_data_ == nullptr) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "ReferenceLine " << id_
+           << " toll-gate AVM query failed: invalid query or boundary data "
+              "is unavailable, "
+           << "relative_s=" << relative_s;
+#endif
+    return false;
+  }
+  auto interpolate_side = [relative_s](
+                              const std::vector<TollGateAvmRoadBoundaryPoint>&
+                                  boundary,
+                              bool* const valid, pnc::Vec2d* const xy,
+                              pnc::RoadBoundaryPointType* const type) {
+    if (boundary.empty() || valid == nullptr || xy == nullptr ||
+        type == nullptr) {
+      return;
+    }
+    const auto upper = std::lower_bound(
+        boundary.begin(), boundary.end(), relative_s,
+        [](const TollGateAvmRoadBoundaryPoint& point,
+           const double query_s) { return point.relative_s < query_s; });
+    if (upper != boundary.end() &&
+        std::fabs(upper->relative_s - relative_s) <= pnc::kMathEpsilon &&
+        upper->type == pnc::ROAD_BOUNDARY_TYPE_CURB) {
+      *valid = true;
+      *xy = upper->xy;
+      *type = upper->type;
+      return;
+    }
+    if (upper == boundary.begin() || upper == boundary.end()) {
+      return;
+    }
+    const auto lower = upper - 1;
+    if (lower->type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
+        upper->type != pnc::ROAD_BOUNDARY_TYPE_CURB) {
+      return;
+    }
+    const double delta_s = upper->relative_s - lower->relative_s;
+    if (!std::isfinite(delta_s) || delta_s <= pnc::kMathEpsilon) {
+      return;
+    }
+    const double ratio = (relative_s - lower->relative_s) / delta_s;
+    if (!std::isfinite(ratio)) {
+      return;
+    }
+    const double interpolated_x =
+        lower->xy.x() + ratio * (upper->xy.x() - lower->xy.x());
+    const double interpolated_y =
+        lower->xy.y() + ratio * (upper->xy.y() - lower->xy.y());
+    if (!std::isfinite(interpolated_x) ||
+        !std::isfinite(interpolated_y)) {
+      return;
+    }
+    *valid = true;
+    *xy = pnc::Vec2d(interpolated_x, interpolated_y);
+    *type = pnc::ROAD_BOUNDARY_TYPE_CURB;
+  };
+  interpolate_side(toll_gate_avm_road_boundary_data_->left_boundary,
+                   &observation->left_valid,
+                   &observation->left_xy, &observation->left_type);
+  interpolate_side(toll_gate_avm_road_boundary_data_->right_boundary,
+                   &observation->right_valid,
+                   &observation->right_xy, &observation->right_type);
+  const bool valid = observation->left_valid || observation->right_valid;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "ReferenceLine " << id_
+         << " toll-gate AVM query: relative_s=" << relative_s
+         << ", left_valid=" << observation->left_valid
+         << ", left_xy=(" << observation->left_xy.x() << ", "
+         << observation->left_xy.y() << ")"
+         << ", right_valid=" << observation->right_valid
+         << ", right_xy=(" << observation->right_xy.x() << ", "
+         << observation->right_xy.y() << ")"
+         << ", result=" << valid;
+#endif
+  return valid;
 }
 
 bool ReferenceLine::GetLaneMarkingType(
@@ -392,7 +504,7 @@ bool ReferenceLine::GetSLBoundaryFast(
     return GetSLBoundary(box, sl_boundary);
   }
 
-  // 低风险场景：只投影 4 个角点
+  // 低风险场景：只投影 4 个角点，利用 center_s 计算个性化 hint
   std::vector<pnc::Vec2d> corners;
   box.GetAllCorners(&corners);
 
@@ -406,10 +518,19 @@ bool ReferenceLine::GetSLBoundaryFast(
   double start_l = std::numeric_limits<double>::max();
   double end_l = std::numeric_limits<double>::lowest();
 
+  // 将角点相对于 box 中心的偏移投影到参考线方向上，得到角点的 s 估计值
+  double ref_cos = std::cos(ref_theta);
+  double ref_sin = std::sin(ref_theta);
+
   for (const auto& point : corners) {
+    double dx = point.x() - center.x();
+    double dy = point.y() - center.y();
+    double ds = dx * ref_cos + dy * ref_sin;
+    double corner_hint = center_s + ds;
+
     double s = 0.0, l = 0.0;
-    if (!segments_.GetProjection(point, &s, &l)) {
-      return false;
+    if (!segments_.GetProjectionWithHint(point, corner_hint, &s, &l)) {
+      return GetSLBoundary(box, sl_boundary);  // 退化
     }
     start_s = std::fmin(start_s, s);
     end_s = std::fmax(end_s, s);
@@ -434,7 +555,6 @@ bool ReferenceLine::GetSLBoundaryFast(
   // 2. box 与参考线夹角较大：4 角点投影可能无法准确包围 box
   
   // 先投影 box 中心点，获取参考线信息用于风险评估
-  pnc::SLPoint center_sl;
   const pnc::Vec2d center = box.center();
   
   // 使用增量搜索或全量搜索投影中心点
@@ -485,18 +605,22 @@ bool ReferenceLine::GetSLBoundaryFast(
   double start_l = std::numeric_limits<double>::max();
   double end_l = std::numeric_limits<double>::lowest();
   
-  // 只投影 4 个角点，使用增量搜索
+  // 只投影 4 个角点，为每个角点计算个性化的增量搜索 hint
+  // 将角点相对于 box 中心的偏移投影到参考线方向上，得到角点的 s 估计值
+  // 这样每个角点的 hint 都接近其真实最近线段的 s 值，搜索半径只需 ±10 个线段
+  double ref_cos = std::cos(ref_theta);
+  double ref_sin = std::sin(ref_theta);
+  
   for (const auto& point : corners) {
-    pnc::SLPoint sl_point;
+    double dx = point.x() - center.x();
+    double dy = point.y() - center.y();
+    // 偏移在参考线方向的投影
+    double ds = dx * ref_cos + dy * ref_sin;
+    double corner_hint = center_s + ds;
+
     double s = 0.0, l = 0.0;
-    if (use_hint) {
-      if (!segments_.GetProjectionWithHint(point, s_hint, &s, &l)) {
-        return GetSLBoundary(box, sl_boundary);  // 退化
-      }
-    } else {
-      if (!segments_.GetProjection(point, &s, &l)) {
-        return false;
-      }
+    if (!segments_.GetProjectionWithHint(point, corner_hint, &s, &l)) {
+      return GetSLBoundary(box, sl_boundary);  // 退化
     }
     start_s = std::fmin(start_s, s);
     end_s = std::fmax(end_s, s);

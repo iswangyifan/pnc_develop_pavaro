@@ -31,6 +31,7 @@
 #include "common/input/input_snapshot.h"
 #include "interface/pavaro/conversion.h"
 #include "safety_guardian.h"
+#include "virtual_scene/virtual_scene_engine.h"
 
 class SafetyGuardianNode : public apollo::os::computing::Component<> {
  public:
@@ -73,6 +74,7 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
   void map_mark_info_callback(
       const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg);
+  void TickVirtualScene(deepway::safety_guardian::InputSnapshot* snapshot);
 
  private:
   // Subscribers (12 topics)
@@ -104,6 +106,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<
       safety_guardian_msgs::msg::SafetyGuardian>> pub_safety_guardian_;
+  std::shared_ptr<::apollo::os::computing::Publisher<
+      perception_em_msgs::msg::PredictionObstacles>> pub_virtual_prediction_;
 
   // Timer
   uint64_t timer_id_{0};
@@ -127,6 +131,11 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
 
   // Core algorithm
   deepway::safety_guardian::SafetyGuardian guardian_;
+  deepway::safety_guardian::VirtualSceneEngine virtual_scene_engine_;
+  bool virtual_scene_enabled_ = false;
+  bool virtual_scene_spawn_enabled_ = false;
+  bool virtual_scene_offset_enabled_ = false;
+  uint32_t virtual_scene_seq_ = 0;
 
   // Thread-safe input snapshot
   deepway::safety_guardian::InputSnapshot input_snapshot_;

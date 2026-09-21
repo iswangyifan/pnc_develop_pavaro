@@ -42,6 +42,13 @@ bool IsObstacleInFront(const pnc::Box2d& box1,
 bool IsObstacleAhead(const pnc::Box2d& box1,
                       const pnc::Box2d& box2);
 
+// Check if the obstacle's initial bounding box has at least one corner that
+// projects at least min_dist ahead of the ego's rear edge in the ego's
+// heading direction.
+bool IsObstacleAheadOfEgoRear(const pnc::Box2d& obst_init_box,
+                               const pnc::Box2d& ego_init_box,
+                               double min_dist = 2.0);
+
 class ForwardSimulation {
  public:
   // Longitudinal state vector: [rear_bumper_s, v, a]
@@ -55,10 +62,13 @@ class ForwardSimulation {
     std::string obst_id;
     SLBoundary sl_boundary;
     SLBoundary init_sl_boundary;
+    pnc::Box2d init_box;
     pnc::Box2d bounding_box;
     bool is_ego;
     bool is_lead_vehicle = false;
     int sub_type = 0;
+    bool is_truck_trailer_pair = false;
+    std::string truck_trailer_leading_id;
     double length;
     double width;
     double wheel_base;
@@ -151,7 +161,6 @@ class ForwardSimulation {
       const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
       const DcpAction& action, EudmScenario* const scenario,
       Frame* const frame,
-      IdmConfigs* local_idm_params,
       const std::vector<pnc::PathPoint>** path_ptr,
       double* lat_track_offset = nullptr,
       const std::pair<std::string, LonState>& ego_leading_vehicle
@@ -249,6 +258,8 @@ class ForwardSimulation {
   // along the platoon leader's reference line with max jerk and deceleration.
   void GenerateBackupFuture(Frame* const frame);
 
+  bool PrecomputeLeadVehicle(Frame* const frame, EudmScenario* const scenario);
+
   bool IsObstacleOnLane(
     const std::string& lane_id,
     const std::vector<ProjectInfo>& project_infos);
@@ -306,6 +317,28 @@ class ForwardSimulation {
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
       obstacle_groups_;
   static thread_local std::vector<pnc::PathPoint> shifted_path_;
+
+  // Lightweight lead-vehicle precomputation step, holding only the fields
+  // needed when the precomputed data is used.
+  struct LightObstacleInfo {
+    SLBoundary sl_boundary;
+    pnc::Box2d bounding_box;
+    CandidateTrajectoryPoint pt;
+    LightObstacleInfo(const SLBoundary& _sl_boundary,
+                      const pnc::Box2d& _bounding_box,
+                      const CandidateTrajectoryPoint& _pt)
+        : sl_boundary(_sl_boundary),
+          bounding_box(_bounding_box),
+          pt(_pt) {}
+  };
+
+  // Lead vehicle precomputation: the platoon leader (V2V) follows its
+  // prediction trajectory with uniform acceleration, identical across all
+  // futures.  Precompute 30 steps once per planning cycle to avoid redundant
+  // simulation in OtherAgentsForwardSimOneStep.
+  static bool lead_precomputed_;
+  static std::vector<LightObstacleInfo> lead_precomputed_steps_;
+  static int lead_precomputed_step_index_;
 };
 
 } // namespace planning

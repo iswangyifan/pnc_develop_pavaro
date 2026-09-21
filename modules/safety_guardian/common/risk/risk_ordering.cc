@@ -44,77 +44,72 @@ int RiskSeverityPriority(RiskSeverity severity) {
   return static_cast<int>(severity);
 }
 
-int RiskSourcePriority(RiskSource source) {
-  switch (source) {
-    case RiskSource::COLLISION:
-    case RiskSource::OCC_COLLISION:
-      return 90;
-    case RiskSource::CLASSIFIED:
-      return 85;
-    case RiskSource::PLATOON:
-      return 75;
-    case RiskSource::DYNAMICS:
+int RiskTypePriority(RiskType type) {
+  if (IsObstacleRiskType(type) && type != RiskType::PLATOON_LEAD_FCW) {
+    return 85;
+  }
+  if (type == RiskType::PLATOON_LEAD_FCW) {
+    return 75;
+  }
+  switch (type) {
+    case RiskType::EGO_ROLLOVER:
+    case RiskType::EGO_DRIFTING:
+    case RiskType::EGO_SLIPPERY_ROAD:
+    case RiskType::EGO_INSUFFICIENT_BRAKING:
       return 65;
-    case RiskSource::PLANNING_TRAJECTORY:
+    case RiskType::EGO_TRAJECTORY_SANITY:
+    case RiskType::EGO_SWAY:
+    case RiskType::EGO_CROSSLANE:
+    case RiskType::EGO_ROAD_DEPARTURE:
       return 55;
-    case RiskSource::WORLD_MODEL:
-      return 45;
-    case RiskSource::INPUT_HEALTH:
-      return 35;
-    case RiskSource::MAIN_FUNCTION:
-      return 30;
-    case RiskSource::NONE:
+    case RiskType::UNKNOWN:
     default:
       return 0;
   }
 }
 
 double RiskEvidenceOrderingMetric(const RiskEvidence& evidence) {
-  switch (evidence.source) {
-    case RiskSource::COLLISION:
-      return FirstMeaningfulRiskMetric(
-          evidence.buffered_contour_distance_m, evidence.contour_distance_m,
-          evidence.longitudinal_distance_m, evidence.center_distance_m,
-          evidence.center_distance_m);
-    case RiskSource::OCC_COLLISION:
-      return FirstMeaningfulRiskMetric(
-          evidence.buffered_contour_distance_m,
-          evidence.stop_corridor_distance_m, evidence.contour_distance_m,
-          evidence.center_distance_m, evidence.center_distance_m);
-    case RiskSource::PLATOON:
-      return FirstMeaningfulRiskMetric(
-          evidence.longitudinal_distance_m, evidence.ttc_sec,
-          evidence.center_distance_m, evidence.contour_distance_m,
-          evidence.center_distance_m);
-    case RiskSource::CLASSIFIED:
-      return FirstMeaningfulRiskMetric(
-          evidence.ttc_sec, evidence.longitudinal_distance_m,
-          evidence.lateral_distance_m, evidence.center_distance_m,
-          evidence.center_distance_m);
-    default:
-      return FirstMeaningfulRiskMetric(
-          evidence.center_distance_m, evidence.contour_distance_m,
-          evidence.longitudinal_distance_m, evidence.lateral_distance_m,
-          evidence.center_distance_m);
+  if (std::holds_alternative<ObstacleNearDetails>(evidence.details)) {
+    return FirstMeaningfulRiskMetric(
+        EvidenceTtcSec(evidence), EvidenceGapM(evidence),
+        EvidenceLateralDistanceM(evidence),
+        EvidenceLongitudinalDistanceM(evidence),
+        EvidenceLateralDistanceM(evidence));
   }
+  if (std::holds_alternative<ObstacleCollisionDetails>(evidence.details)) {
+    return FirstMeaningfulRiskMetric(
+        EvidenceTtcSec(evidence), EvidenceLongitudinalDistanceM(evidence),
+        EvidenceLateralDistanceM(evidence), EvidenceCenterDistanceM(evidence),
+        EvidenceCenterDistanceM(evidence));
+  }
+  if (const auto* planning =
+          std::get_if<EgoPlanningDetails>(&evidence.details)) {
+    return FirstMeaningfulRiskMetric(planning->metric_value, 1.0e9, 1.0e9,
+                                     1.0e9, planning->metric_value);
+  }
+  if (const auto* dynamics =
+          std::get_if<EgoDynamicsDetails>(&evidence.details)) {
+    return FirstMeaningfulRiskMetric(dynamics->metric_value, 1.0e9, 1.0e9,
+                                     1.0e9, dynamics->metric_value);
+  }
+  return std::numeric_limits<double>::infinity();
 }
 
-bool BetterRiskEvidence(const RiskEvidence& lhs,
-                        const RiskEvidence& rhs) {
+bool BetterRiskEvidence(const RiskEvidence& lhs, const RiskEvidence& rhs) {
   if (RiskSeverityPriority(lhs.severity) !=
       RiskSeverityPriority(rhs.severity)) {
     return RiskSeverityPriority(lhs.severity) >
            RiskSeverityPriority(rhs.severity);
   }
-  if (RiskSourcePriority(lhs.source) != RiskSourcePriority(rhs.source)) {
-    return RiskSourcePriority(lhs.source) > RiskSourcePriority(rhs.source);
+  if (RiskTypePriority(lhs.type) != RiskTypePriority(rhs.type)) {
+    return RiskTypePriority(lhs.type) > RiskTypePriority(rhs.type);
   }
   const double lhs_metric = RiskEvidenceOrderingMetric(lhs);
   const double rhs_metric = RiskEvidenceOrderingMetric(rhs);
   if (std::fabs(lhs_metric - rhs_metric) > 1.0e-6) {
     return lhs_metric < rhs_metric;
   }
-  return lhs.confidence > rhs.confidence;
+  return EvidenceConfidence(lhs) > EvidenceConfidence(rhs);
 }
 
 const RiskEvidence* SelectPrimaryRiskEvidence(

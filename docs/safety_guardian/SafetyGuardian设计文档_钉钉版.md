@@ -176,7 +176,7 @@ BuildFrame
 
 `ActionWorkspace` 只维护两个对象：
 
-- `TrajectorySearchSpace`：是否搜索、允许制动/左避/右避、横移范围、减速度范围、时域、清距和搜索预算；
+- `TrajectorySearchSpace`：是否搜索、仅刹车/小刹、本车道左右、旁车道左右、两套横移范围、减速度范围、时域、清距和搜索预算；
 - `SelectedTrajectory`：第一条满足当前检查条件的最小动作轨迹，或最大制动兜底轨迹。
 
 不引入额外的候选动作、评估结果和仲裁对象，避免多套身份体系并存。
@@ -436,51 +436,26 @@ ResponseActionTask 将“风险证据”转换为“能力受限的控制候选�
 
 ### 8.2 SearchSpaceTask
 
-**步骤一：证据选择。** 当前只从 `RiskLedger` 选择来源为 `COLLISION` 或 `OCC_COLLISION` 的主证据，并按严重度、紧急度和确定性选择更强证据。没有可用证据时搜索空间保持 invalid，不生成控制动作。
+**步骤一：证据选择。** 从 `RiskLedger` 选择 IMMINENT/CRITICAL 的障碍类主证据（排除后向、前盲区）。没有可用证据时搜索空间保持 invalid。
 
-**步骤二：动作空间构建。**
+**步骤二：一个统一动作盒。** 本车道左/右、旁车道左/右、仅刹车、以及横向叠小刹。账本打开档位，账本+world 抑制：
 
-- `WARNING`：生成 warning-only 搜索空间，不启动轨迹搜索；
-- `IMMINENT/CRITICAL`：允许制动；
-- 只有配置允许横向、当前权限已经释放横向，并且 WorldModel、规划轨迹、车道/道路空间完整时，才允许左右横向搜索；
-- 任一横向前提不满足就关闭横向维度，只保留制动路径；
-- 最大制动力、最大横向加速度、最大转角和转角速度来自 `EgoCapabilityLimits`；
-- 设置横移/减速度步长、轨迹时域和搜索时间预算；
-- 默认轨迹搜索时域为 **2.5 s**（绑 `collision.future_trajectory_horizon_sec`），时间预算为 40 ms（细节见 Active）。
+- 本车道：标线剩余宽度（不要求虚线/邻道），对标 LOCP
+- 旁车道：虚线、邻道、占用，对标 eAES
+- 仅刹车：纵向权限；后向 WARNING 在前方 IMM+ 时不否决
+- 挤压/汇入/VRU/加塞禁命中侧的本车道和旁车道
 
 ### 8.3 TrajectorySearchTask
 
-#### 8.3.1 最小纯制动
+在同一个盒子里按固定顺序取第一条可行：
 
-优先估算避免风险所需减速度。风险距离有效时使用：
+1. 本车道躲
+2. 本车道躲 + 小刹
+3. 刹得住才仅刹车
+4. 刹不住才旁车道（可叠小刹）
+5. 旁车道也没有再紧急刹
 
-```text
-a_required = v² / (2 × risk_distance)
-```
-
-距离不可用但 TTC 有效时使用：
-
-```text
-a_required = v / TTC
-```
-
-随后按配置减速度步长向上取整。如果所需值不超过 `EgoCapabilityLimits.max_brake_decel`，直接选择满足要求的最小纯制动轨迹。
-
-#### 8.3.2 横向逃逸搜索
-
-纯制动能力不足且横向搜索已释放时：
-
-1. 横移量按绝对值从小到大枚举，同一横移量先左后右；
-2. 生成满足时域和横移目标的平滑候选轨迹；
-3. 检查 Prediction/OCC 清距和 FreeSpace 道路边界；
-4. 检查曲率、横向加速度、转角、挂车扫掠和控制可达性；
-5. 第一条满足全部硬约束的候选立即成为 `SelectedTrajectory`，体现最小动作优先。
-
-#### 8.3.3 无解兜底
-
-搜索无解或超时后输出最大允许制动 `EMERGENCY_BRAKE`，并标记 avoidance unverified，明确表示“已给出最强可用动作，但无法保证避免碰撞”。
-
-当前实现注意事项：纯制动分支使用运动学所需减速度判断并直接标记可行，尚未复用统一碰撞查询引擎对制动后轨迹做完整逐点复核。该项列为后续高优先级完善项。
+所需减速度只用于第 3 档。横向几何仍做清距/动力学/挂车校验。无解时若 `allow_brake` 则输出 `EMERGENCY_BRAKE`。
 
 ### 8.4 TrajectoryTrackingTask
 
@@ -507,7 +482,7 @@ Prediction/OCC 碰撞、道路空间、轨迹动力学和挂车扫掠已由 `Tra
 
 任一执行条件不满足，立即撤销横向请求并退化为最大允许制动。当前轨迹每帧重新搜索并立即跟踪，因此不再设置跨帧轨迹新鲜度和过期时间门槛。
 
-#### 8.4.3 LateralEscapeTracker
+#### 8.4.3 LateralTracker
 
 横向跟踪使用速度相关的前视距离和 Pure Pursuit（纯追踪）几何控制。其核心思想是：在待跟踪轨迹上选取一个车辆前方的预瞄点，并假设车辆以当前姿态为切线，沿一段圆弧驶向该点。通过求解这段圆弧的曲率，可得到前轮转角和方向盘请求。
 
@@ -842,7 +817,7 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 - 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
 - 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和变道侧灯。`reserved_1`～`reserved_5` 为预留，算法不写。
 
-告警映射应由 `RiskSource + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
+告警映射应由 `RiskType + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 
 #### 11.3.5 SafetyGuardianDebug
 
@@ -920,7 +895,9 @@ ARM 量产编译版本不生成 JSONL，因此量产在线诊断必须至少依�
 
 ### 13.2 Debug JSONL
 
-在线 logsim 和离线 replay 均可输出逐帧 JSONL，包含：
+**原则：车上不能写 JSONL。** `SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL` 仅在 x86_64 定义；ARM 量产编译不生成 JSONL 文件。控制中间量 ARM/x86 都用 `AINFO SG_CONTROL` 写相同内容；x86 额外写入完整 debug frame JSONL。量产在线诊断依赖 glog 与 `SafetyGuardian.debug` proto，不能把 JSONL 当车端落盘或跨模块接口。详见 `modules/safety_guardian/PRINCIPLES.md`。
+
+x86 在线 logsim 和离线 replay 可输出逐帧 JSONL，包含：
 
 - 输入健康和控制权限；
 - WorldModel、场景和自车模型摘要；

@@ -34,9 +34,8 @@ struct PredictionObstacleEnrichmentOptions {
   // Temporary fixed confidence written onto every enriched obstacle.
   double default_confidence = 80.0;
 
-  // Crossing second gate: lateral closing toward ego, and lateral dominates.
+  // Crossing second gate: lateral closing toward ego.
   double crossing_min_lat_closing_mps = 0.5;
-  double crossing_lat_over_lon_ratio = 1.0;
 
   // Cut-in second gate: lateral closing toward ego, same-direction traffic.
   double cut_in_min_lat_closing_mps = 0.3;

@@ -11,11 +11,11 @@
 #include <limits>
 #include <sstream>
 #include <string>
-#include <utility>
-#include <vector>
+#include <variant>
 
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
 
 namespace deepway {
@@ -284,59 +284,51 @@ std::string PlatooningModeToString(uint32_t value) {
   }
 }
 
-std::string RiskSourceName(RiskSource source) {
-  switch (source) {
-    case RiskSource::COLLISION:
-      return "COLLISION";
-    case RiskSource::OCC_COLLISION:
-      return "OCC_COLLISION";
-    case RiskSource::INPUT_HEALTH:
-      return "INPUT_HEALTH";
-    case RiskSource::PLANNING_TRAJECTORY:
-      return "PLANNING_TRAJECTORY";
-    case RiskSource::WORLD_MODEL:
-      return "WORLD_MODEL";
-    case RiskSource::MAIN_FUNCTION:
-      return "MAIN_FUNCTION";
-    case RiskSource::DYNAMICS:
-      return "DYNAMICS";
-    case RiskSource::PLATOON:
-      return "PLATOON";
-    case RiskSource::CLASSIFIED:
-      return "CLASSIFIED";
-    case RiskSource::NONE:
-    default:
-      return "NONE";
-  }
-}
-
-std::string RiskHazardClassName(RiskHazardClass hazard) {
-  switch (hazard) {
-    case RiskHazardClass::FRONT_VEHICLE:
+std::string RiskTypeName(RiskType type) {
+  switch (type) {
+    case RiskType::EGO_TRAJECTORY_SANITY:
+      return "EGO_TRAJECTORY_SANITY";
+    case RiskType::EGO_SWAY:
+      return "EGO_SWAY";
+    case RiskType::EGO_CROSSLANE:
+      return "EGO_CROSSLANE";
+    case RiskType::EGO_ROAD_DEPARTURE:
+      return "EGO_ROAD_DEPARTURE";
+    case RiskType::EGO_SLIPPERY_ROAD:
+      return "EGO_SLIPPERY_ROAD";
+    case RiskType::EGO_ROLLOVER:
+      return "EGO_ROLLOVER";
+    case RiskType::EGO_DRIFTING:
+      return "EGO_DRIFTING";
+    case RiskType::EGO_INSUFFICIENT_BRAKING:
+      return "EGO_INSUFFICIENT_BRAKING";
+    case RiskType::FRONT_VEHICLE:
       return "FRONT_VEHICLE";
-    case RiskHazardClass::FRONT_VRU:
+    case RiskType::FRONT_VRU:
       return "FRONT_VRU";
-    case RiskHazardClass::FRONT_BLIND_ZONE:
+    case RiskType::FRONT_BLIND_ZONE:
       return "FRONT_BLIND_ZONE";
-    case RiskHazardClass::SIDE_SQUEEZE:
+    case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskHazardClass::SIDE_MERGING:
+    case RiskType::SIDE_MERGING:
       return "SIDE_MERGING";
-    case RiskHazardClass::SIDE_VRU:
+    case RiskType::SIDE_VRU:
       return "SIDE_VRU";
-    case RiskHazardClass::REAR_FAST_APPROACH:
+    case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskHazardClass::MULTIPLE_VRU:
+    case RiskType::MULTIPLE_VRU:
       return "MULTIPLE_VRU";
-    case RiskHazardClass::VRU_ABNORMAL:
+    case RiskType::VRU_ABNORMAL:
       return "VRU_ABNORMAL";
-    case RiskHazardClass::POTENTIAL_CUT_IN:
+    case RiskType::POTENTIAL_CUT_IN:
       return "POTENTIAL_CUT_IN";
-    case RiskHazardClass::WRONG_WAY:
+    case RiskType::WRONG_WAY:
       return "WRONG_WAY";
-    case RiskHazardClass::NONE:
+    case RiskType::PLATOON_LEAD_FCW:
+      return "PLATOON_LEAD_FCW";
+    case RiskType::UNKNOWN:
     default:
-      return "NONE";
+      return "UNKNOWN";
   }
 }
 
@@ -566,7 +558,7 @@ void AppendEmLaneLines(const pnc::EmLanes& em_lanes,
 }
 
 void AppendLaneLines(const InputSnapshot& input,
-                     const WorldModel&,
+                     const WorldModel& world_model,
                      SafetyGuardianDebugFrame* debug_frame) {
   if (debug_frame == nullptr) {
     return;
@@ -575,6 +567,34 @@ void AppendLaneLines(const InputSnapshot& input,
     AppendEmLaneLines(input.em_lane_snapshot, debug_frame);
   }
   AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
+  for (auto& lane_line : debug_frame->lane_lines) {
+    constexpr char kLaneCenterPrefix[] = "lane_center_";
+    if (lane_line.id.compare(0, sizeof(kLaneCenterPrefix) - 1,
+                             kLaneCenterPrefix) != 0) {
+      continue;
+    }
+    const std::string lane_id_text =
+        lane_line.id.substr(sizeof(kLaneCenterPrefix) - 1);
+    char* end = nullptr;
+    const long lane_id = std::strtol(lane_id_text.c_str(), &end, 10);
+    if (end == lane_id_text.c_str() || *end != '\0') {
+      continue;
+    }
+    bool has_lane_topology = false;
+    for (const auto& topology : world_model.QueryLaneTopology().infos) {
+      if (topology.lane_id == lane_id) {
+        lane_line.lane_topology.emplace_back(topology);
+        has_lane_topology = true;
+      }
+    }
+    if (!has_lane_topology) {
+      WorldModelLaneTopology no_overlap;
+      no_overlap.lane_id = static_cast<int32_t>(lane_id);
+      no_overlap.type = LaneTopologyType::kNoOverlap;
+      no_overlap.valid = false;
+      lane_line.lane_topology.emplace_back(no_overlap);
+    }
+  }
 }
 
 bool ParseUint32(const std::string& text, uint32_t* value) {
@@ -835,19 +855,17 @@ bool FindObstacleCenter(const std::vector<WorldModelObstacle>& obstacles,
 
 std::string BuildRiskTriggerLabel(const RiskEvidence& evidence) {
   std::ostringstream stream;
-  stream << RiskSourceName(evidence.source);
-  if (evidence.hazard_class != RiskHazardClass::NONE) {
-    stream << " " << RiskHazardClassName(evidence.hazard_class);
-  }
+  stream << RiskTypeName(evidence.type);
   stream << " " << RiskSeverityName(evidence.severity);
   const double distance_m = RiskEvidenceOrderingMetric(evidence);
   if (std::isfinite(distance_m) && distance_m < 1.0e8) {
     stream << " d=" << std::fixed << std::setprecision(1)
            << distance_m << "m";
   }
-  if (std::isfinite(evidence.ttc_sec) && evidence.ttc_sec < 1.0e8) {
+  const double ttc_sec = EvidenceTtcSec(evidence);
+  if (std::isfinite(ttc_sec) && ttc_sec < 1.0e8) {
     stream << " TTC=" << std::fixed << std::setprecision(1)
-           << evidence.ttc_sec << "s";
+           << ttc_sec << "s";
   }
   return stream.str();
 }
@@ -859,23 +877,21 @@ void AppendRiskTriggers(const Frame& processing_frame,
   }
   const auto& world_model = processing_frame.world_model();
   for (const auto& evidence : processing_frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::OCC_COLLISION) {
-      continue;
-    }
     DebugPoint2D center;
     bool has_center = false;
-    if (!evidence.target_id.empty()) {
+    const std::string target_id = EvidenceTargetId(evidence);
+    if (!target_id.empty()) {
       has_center = FindObstacleCenter(world_model.prediction_obstacles,
-                                      evidence.target_id, &center);
+                                      target_id, &center);
     }
     if (!has_center) {
       continue;
     }
 
     DebugRiskTrigger trigger;
-    trigger.source = RiskSourceName(evidence.source);
+    trigger.source = RiskTypeName(evidence.type);
     trigger.severity = RiskSeverityName(evidence.severity);
-    trigger.target_id = evidence.target_id;
+    trigger.target_id = target_id;
     trigger.label = BuildRiskTriggerLabel(evidence);
     trigger.x = center.x;
     trigger.y = center.y;
@@ -887,29 +903,33 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   DebugRiskEvidence debug_evidence;
   debug_evidence.evidence_id = evidence.evidence_id;
   debug_evidence.evidence_key = evidence.evidence_key;
-  debug_evidence.source = evidence.source;
+  debug_evidence.type = evidence.type;
   debug_evidence.severity = evidence.severity;
-  debug_evidence.direction = evidence.direction;
-  debug_evidence.hazard_class = evidence.hazard_class;
-  debug_evidence.target_id = evidence.target_id;
-  debug_evidence.ttc_sec = evidence.ttc_sec;
-  debug_evidence.center_distance_m = evidence.center_distance_m;
-  debug_evidence.contour_distance_m = evidence.contour_distance_m;
-  debug_evidence.buffered_contour_distance_m =
-      evidence.buffered_contour_distance_m;
-  debug_evidence.stop_corridor_distance_m =
-      evidence.stop_corridor_distance_m;
+  debug_evidence.direction = EvidenceDirection(evidence);
+  debug_evidence.target_id = EvidenceTargetId(evidence);
+  debug_evidence.ttc_sec = EvidenceTtcSec(evidence);
+  debug_evidence.center_distance_m = EvidenceCenterDistanceM(evidence);
   debug_evidence.longitudinal_distance_m =
-      evidence.longitudinal_distance_m;
-  debug_evidence.lateral_distance_m = evidence.lateral_distance_m;
-  debug_evidence.time_to_overlap_sec = evidence.time_to_overlap_sec;
-  debug_evidence.time_to_min_distance_sec =
-      evidence.time_to_min_distance_sec;
-  debug_evidence.stop_margin_m = evidence.stop_margin_m;
-  debug_evidence.confidence = evidence.confidence;
-  debug_evidence.allow_brake = evidence.allow_brake;
-  debug_evidence.forbid_left = evidence.forbid_left;
-  debug_evidence.forbid_right = evidence.forbid_right;
+      EvidenceLongitudinalDistanceM(evidence);
+  debug_evidence.lateral_distance_m = EvidenceLateralDistanceM(evidence);
+  debug_evidence.time_to_overlap_sec = 1.0e9;
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    debug_evidence.time_to_overlap_sec = collision->time_to_overlap_sec;
+  }
+  debug_evidence.gap_m = EvidenceGapM(evidence);
+  debug_evidence.confidence = EvidenceConfidence(evidence);
+  debug_evidence.lateral_not_action =
+      evidence.suggested_action.lateral_not_action;
+  debug_evidence.lon_not_action = evidence.suggested_action.lon_not_action;
+  if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
+    debug_evidence.min_lateral_offset_m =
+        *evidence.suggested_action.min_lateral_offset_m;
+  }
+  if (evidence.suggested_action.target_deceleration_mps2.has_value()) {
+    debug_evidence.target_deceleration_mps2 =
+        *evidence.suggested_action.target_deceleration_mps2;
+  }
   debug_evidence.reason = evidence.reason;
   return debug_evidence;
 }
@@ -1393,6 +1413,7 @@ DebugOccPolygon BuildDebugOccPolygon(const WorldModelOccPolygon& polygon) {
   debug_polygon.tracking_time = polygon.tracking_time;
   debug_polygon.platoon_veh_order = polygon.platoon_veh_order;
   debug_polygon.source = polygon.source;
+  debug_polygon.is_virtual = polygon.is_virtual;
   debug_polygon.collision_info = BuildDebugCollisionInfo(polygon.collision_info);
   debug_polygon.points.reserve(polygon.points.size());
   for (const auto& point : polygon.points) {
@@ -1506,6 +1527,7 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.tracking_time = obstacle.tracking_time;
   debug_obstacle.fusion_state = obstacle.fusion_state;
   debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
+  debug_obstacle.is_virtual = obstacle.is_virtual;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;

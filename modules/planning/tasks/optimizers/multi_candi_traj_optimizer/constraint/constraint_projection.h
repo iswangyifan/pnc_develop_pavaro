@@ -58,7 +58,9 @@ class ConstraintProjection {
 
   // X 对按 X_ref 航向缓存的碰撞多边形的最大穿透（米），ADMM 迭代诊断用。剪枝
   // 按 X_ref 判、这里查的是 X_，够得着的步会补建多边形，免得闸门被剪枝漏掉。
-  double MaxPenetration(const std::vector<State>& X, bool geo = false);
+  // step_depth 非空时回传每步的最大穿透。
+  double MaxPenetration(const std::vector<State>& X, bool geo = false,
+                        std::vector<double>* const step_depth = nullptr);
 
   // 出口验收：按输出航向和速度重建自车轮廓后的穿透量。full 含安全余量，body
   // 只算物理车身；body 压过硬间距即 rejected。数据不合法时两者置 inf 并拒。
@@ -114,15 +116,14 @@ class ConstraintProjection {
     kNoConflict,  // 参考轨迹与它时空上不冲突，本候选不约束它
     kEvadeLeft,
     kEvadeRight,
-    kBlocked,     // 冲突但两侧都绕不过去，交给纵向半平面
+    kBlocked,     // 横穿目标，或两侧都绕不过去：交给纵向半平面
   };
 
-  // 墙建在哪。谁在超谁，谁负责横向：从后面超过自车的车该它自己让，自车不让开，
-  // 但长时间并排还是要留出余量。
+  // 墙建在哪。自车在超的目标按完整余量让；从后面超上来或长时间并行的车只保
+  // 并排净距。
   enum class WallStyle {
     kPushOut,   // 推到碰撞多边形之外：自车主动接近或正在超的目标
-    kHoldLine,  // 墙贴在种子上，不推：从后面超过自车的车
-    kParallel,  // 按并排余量给：长时间并行的车
+    kParallel,  // 车身外留并排净距：从后面超上来或长时间并行的车
   };
 
   // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
@@ -142,11 +143,10 @@ class ConstraintProjection {
   // 把 z_x 的 xy 分量投到每步半平面的交集上
   void ProjectXyHalfPlanes(AdmmData* const admm_data);
 
+  // 沿法向最多只要求离开种子 reach。
   HalfPlane ReachableHalfPlane(const Position& n, double b_full,
-                               const Position& p_ref, int i,
-                               double accel_limit) const {
-    const double t = i * dt_;
-    return {n, std::min(b_full, n.dot(p_ref) + 0.5 * accel_limit * t * t)};
+                               const Position& p_ref, double reach) const {
+    return {n, std::min(b_full, n.dot(p_ref) + reach)};
   }
 
   void ProjectThetaAndVelocity(
@@ -166,6 +166,22 @@ class ConstraintProjection {
   bool IsCutInAhead(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                     const ConstraintObstacle& obs,
                     const std::vector<State>& X_ref) const;
+
+  // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
+  // 是则返回压进来的那一步，否则 -1。
+  int CrossingStep(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+                   const ConstraintObstacle& obs) const;
+
+  // 原始预测第 step 步的车身离参考线的横向距离（骑线为 0），并回传位姿和 s。
+  // 失败返回 false。
+  bool RawEdgeL(const ReferenceLine& ref_line, const ConstraintObstacle& obs,
+                int step, pnc::PathPoint* const pose, double* const s,
+                double* const edge_l) const;
+
+  // 自车按最大减速度刹车，目标第 step 步压进参考线后两车的最小纵向车距，
+  // 负值即刹不住。
+  double MinGapWhenBraking(const ConstraintObstacle& obs,
+                           const std::vector<State>& X_ref, int step) const;
 
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
@@ -207,6 +223,8 @@ class ConstraintProjection {
   pnc::TruckConfig truck_config_;
   Control u_min_;
   Control u_max_;
+  // 打满方向时的曲率
+  double kappa_max_ = 0.0;
   int horizon_;
   double dt_;
 

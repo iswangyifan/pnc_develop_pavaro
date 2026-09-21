@@ -161,6 +161,10 @@ export function occPolygonInfoFields(
     { label: "source", value: formatValue(polygon.source) },
     { label: "id", value: polygon.has_id ? formatValue(polygon.id) : "-" },
     {
+      label: "virtual",
+      value: polygon.is_virtual === true ? "yes" : "no",
+    },
+    {
       label: "class",
       value:
         polygon.is_static == null
@@ -236,6 +240,10 @@ export function obstacleInfoFields(
   return [
     ...extras,
     { label: "id", value: formatValue(obstacle.id) },
+    {
+      label: "virtual",
+      value: obstacle.is_virtual === true ? "yes" : "no",
+    },
     { label: "class", value: formatValue(obstacle.classification) },
     { label: "region", value: obstacleRegionLabel(obstacle.region) },
     {

@@ -4,8 +4,34 @@
 
 #include "tasks/risk/planning/planning_monitor_task.h"
 
+#include <algorithm>
+#include <cmath>
+
+#include "common/logger.h"
+#include "common/risk/risk_evidence_builder.h"
+#include "common/scene/scene_context.h"
+
 namespace deepway {
 namespace safety_guardian {
+namespace {
+
+bool ShouldSuppressRoadDepartureForToll(const SceneContext& scene,
+                                        const PlanningMonitorConfig& config) {
+  const auto& toll = scene.toll_station;
+  if (toll.state == SceneState::ON) {
+    return true;
+  }
+  if (toll.state != SceneState::APPROACH && toll.state != SceneState::EXIT) {
+    return false;
+  }
+  if (!toll.distance_valid || !std::isfinite(toll.distance_m)) {
+    return false;
+  }
+  const double buffer = std::max(0.0, config.road_departure_toll_buffer_m);
+  return toll.distance_m <= buffer;
+}
+
+}  // namespace
 
 PlanningMonitorTask::PlanningMonitorTask(
   const std::shared_ptr<DependencyInjector>& injector)
@@ -39,6 +65,20 @@ void PlanningMonitorTask::RecordIssue(
   issue.duration_sec = result.duration_sec;
   frame->mutable_primary_driver_model()->issues.emplace_back(
       std::move(issue));
+  RiskType type = RiskType::UNKNOWN;
+  if (result.code == "PLANNER_SWAY") {
+    type = RiskType::EGO_SWAY;
+  } else if (result.code == "PLANNER_CROSSLANE") {
+    type = RiskType::EGO_CROSSLANE;
+  } else if (result.code == "PLANNER_ROAD_DEPARTURE") {
+    type = RiskType::EGO_ROAD_DEPARTURE;
+  }
+  if (type != RiskType::UNKNOWN) {
+    frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(
+        BuildEgoPlanningEvidence(type, result.reason, result.side,
+                                 result.metric_name, result.metric,
+                                 result.metric_unit, result.duration_sec));
+  }
 }
 
 PlanningMonitorCheckResult PlanningMonitorTask::HoldIssue(
@@ -70,19 +110,28 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   const auto& world_model = frame->world_model();
   const auto& ego_model = frame->ego_model();
   const double timestamp_sec = frame->timestamp_sec();
-  if (ego_model.HasChassis()) {
-    RecordIssue(HoldIssue(&sway_hold_,
-                          sway_check_.Check(timestamp_sec, ego_model.Chassis(),
-                                            config),
-                          timestamp_sec),
-                frame);
+  // safety_monitor CheckPlanningPlannerSway only needs steer_info + isvalid,
+  // not vehicle_speed / HasChassis().
+  const auto& chassis = ego_model.chassis;
+  if (chassis.steer_angle_valid) {
+    const auto sway = sway_check_.Check(timestamp_sec, chassis, config);
+    if (sway.triggered) {
+      AWARN << "PlanningMonitorPlannerSway " << sway.reason;
+    }
+    RecordIssue(HoldIssue(&sway_hold_, sway, timestamp_sec), frame);
   }
   RecordIssue(HoldIssue(&crosslane_hold_,
                         crosslane_check_.Check(timestamp_sec, world_model,
                                                config),
                         timestamp_sec),
               frame);
-  const auto road_departure = road_departure_check_.Check(*frame, config);
+  PlanningMonitorCheckResult road_departure;
+  if (ShouldSuppressRoadDepartureForToll(world_model.scene_context, config)) {
+    road_departure_check_.Reset();
+    road_departure_hold_.Reset();
+  } else {
+    road_departure = road_departure_check_.Check(*frame, config);
+  }
   alarm->active = road_departure.triggered;
   if (alarm->active) {
     if (road_departure.side == "left") {

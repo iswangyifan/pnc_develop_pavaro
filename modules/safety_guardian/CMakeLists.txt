@@ -85,6 +85,10 @@ link_directories(
 set(PROJECT_NAME_LIB safety_guardian_component)
 add_library(${PROJECT_NAME_LIB} SHARED ${SAFETY_GUARDIAN_FILES})
 
+target_compile_definitions(${PROJECT_NAME_LIB}
+    PRIVATE SAFETY_GUARDIAN_STANLEY_CONF_DIR="${CMAKE_CURRENT_LIST_DIR}/../configs/safety_guardian")
+# 原则：车上不能写 JSONL。仅 x86_64（logsim）定义该宏；ARM 量产不得写盘。
+# 见 modules/safety_guardian/PRINCIPLES.md
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   target_compile_definitions(${PROJECT_NAME_LIB}
       PRIVATE SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL=1)

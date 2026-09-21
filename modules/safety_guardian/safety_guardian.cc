@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "common/config/safety_guardian_config_loader.h"
+#include "common/input/hnp_status.h"
 #include "common/logger.h"
 #include "tasks/task_factory.h"
 
@@ -16,16 +17,12 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
+// Frame time is usually the planning stamp. Localization / chassis / control
+// are often a few milliseconds newer; treat that as fresh, not missing.
 bool IsFresh(const TopicState& topic, double now_sec,
              double topic_timeout_sec) {
   return topic.received &&
          now_sec - topic.last_receive_time_sec <= topic_timeout_sec;
-}
-
-bool IsPermissionInputFresh(const TopicState& topic, double now_sec,
-                            double timeout_sec) {
-  const double age_sec = now_sec - topic.last_receive_time_sec;
-  return topic.received && age_sec >= 0.0 && age_sec <= timeout_sec;
 }
 
 void AddPermissionBlocker(
@@ -139,23 +136,6 @@ bool IsStageEnabled(const SafetyGuardianConfig& config,
   return true;
 }
 
-// Mirrors deepway::safety::Safety::IsHNPStatusReady using chassis
-// VehicleBodyInfo.hnp_work_status (same enum values as pnc::HNPStatus::Status).
-bool IsHnpStatusReady(const InputSnapshot& input) {
-  const auto& body = input.chassis_snapshot.vehicle_body_info();
-  if (!body.has_hnp_work_status()) {
-    return false;
-  }
-  const int status = body.hnp_work_status();
-  if (status == 0 ||  // HNP_OFF
-      status == 1 ||  // HNP_REJECT
-      status == 2 ||  // HNP_READY
-      status == 7) {  // HNP_FAILURE
-    return false;
-  }
-  return true;
-}
-
 }  // namespace
 
 bool SafetyGuardian::Init(const std::string& config_file_path) {
@@ -165,9 +145,19 @@ bool SafetyGuardian::Init(const std::string& config_file_path) {
   SafetyGuardianConfig config;
   std::string config_error;
   if (!LoadSafetyGuardianConfig(config_file_path, &config, &config_error)) {
+    AERROR << "LoadSafetyGuardianConfig failed: " << config_error;
     return false;
   }
   injector_->internal()->set_config(config);
+  deepway::control::StanleyControllerConf stanley_conf;
+  std::string stanley_error;
+  if (!LoadStanleyControllerConf(config_file_path,
+                                 config.lateral_escape.stanley_controller_conf_file,
+                                 &stanley_conf, &stanley_error)) {
+    AERROR << stanley_error;
+    return false;
+  }
+  injector_->internal()->set_stanley_controller_conf(stanley_conf);
   control_permission_state_machine_.Init(
       config.control_permission.configured_level,
       config.control_permission.recovery_stable_sec);
@@ -250,21 +240,18 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
   health->lateral_blockers.clear();
   health->issues.clear();
 
-  const bool localization_fresh = IsPermissionInputFresh(
-      input.localization, now_sec, timeout_sec);
-  const bool chassis_fresh = IsPermissionInputFresh(
-      input.chassis, now_sec, timeout_sec);
-  const bool planning_fresh = IsPermissionInputFresh(
-      input.planning, now_sec, timeout_sec);
-  const bool control_fresh = IsPermissionInputFresh(
-      input.control, now_sec, timeout_sec);
+  const bool localization_fresh =
+      IsFresh(input.localization, now_sec, timeout_sec);
+  const bool chassis_fresh = IsFresh(input.chassis, now_sec, timeout_sec);
+  const bool planning_fresh = IsFresh(input.planning, now_sec, timeout_sec);
+  const bool control_fresh = IsFresh(input.control, now_sec, timeout_sec);
   const bool lane_fresh =
-      (IsPermissionInputFresh(input.em_lanes, now_sec, timeout_sec) &&
+      (IsFresh(input.em_lanes, now_sec, timeout_sec) &&
        (input.em_lane_snapshot.lane_mark_size() > 0 ||
         input.em_lane_snapshot.lane_info_size() > 0 ||
         input.em_lane_snapshot.left_road_boudary_size() > 1 ||
         input.em_lane_snapshot.right_road_boudary_size() > 1)) ||
-      (IsPermissionInputFresh(input.reference_lines, now_sec, timeout_sec) &&
+      (IsFresh(input.reference_lines, now_sec, timeout_sec) &&
        input.reference_line_snapshot.has_message &&
        !input.reference_line_snapshot.lines.empty());
 
@@ -319,10 +306,8 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
                          &health->lateral_blockers);
   }
   if (input.chassis_snapshot.vehicle_body_info().is_trailer_jointed()) {
-    // Ego trailer pose only; /v2v/.../lidar_trailer_detection is lead-vehicle
-    // data and must not gate ego lateral permission.
     const bool trailer_ready =
-        IsPermissionInputFresh(input.trailer_detection, now_sec, timeout_sec) &&
+        IsFresh(input.trailer_detection, now_sec, timeout_sec) &&
         input.trailer_detection_snapshot.valid();
     if (!trailer_ready) {
       AddPermissionBlocker(
@@ -432,17 +417,16 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
   bool brake_blocked = false;
   bool steer_blocked = false;
   const auto& permission = frame.safety_codriver_model().control_permission;
-  const auto released_level = permission.released_level;
+  const auto configured_level = permission.configured_level;
   const bool monitor_only =
-      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY ||
-      released_level == ControlPermissionLevel::MONITOR_ONLY;
-  if (!AllowsLongitudinalBrake(released_level) || monitor_only) {
+      configured_level == ControlPermissionLevel::MONITOR_ONLY;
+  if (!AllowsLongitudinalBrake(configured_level) || monitor_only) {
     brake_blocked = requested_brake;
     output->emergency_brake_required = false;
     output->decelerate_isvalid = false;
     output->decelerate = 0.0;
   }
-  if (!AllowsLateralControl(released_level) || monitor_only) {
+  if (!AllowsLateralControl(configured_level) || monitor_only) {
     steer_blocked = requested_steer;
     output->emergency_steering_required = false;
     output->steering_isvalid = false;
@@ -456,10 +440,7 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
     if (monitor_only) {
       output->reason += "control_permission_monitor_only";
       output->reason += " configured_level=";
-      output->reason +=
-          ControlPermissionLevelName(permission.configured_level);
-      output->reason += " released_level=";
-      output->reason += ControlPermissionLevelName(released_level);
+      output->reason += ControlPermissionLevelName(configured_level);
     } else {
       output->reason += "control_permission_blocked:";
       if (brake_blocked) {
@@ -468,8 +449,8 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
       if (steer_blocked) {
         output->reason += " lateral";
       }
-      output->reason += " released_level=";
-      output->reason += ControlPermissionLevelName(released_level);
+      output->reason += " configured_level=";
+      output->reason += ControlPermissionLevelName(configured_level);
     }
   }
   return true;

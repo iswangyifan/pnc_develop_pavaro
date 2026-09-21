@@ -582,7 +582,7 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
             heading_ok;
         // Lock: leader still beyond half the lane width from the ego lane
         // center while moving toward the ego lane.
-        const bool outside_ego_lane = std::fabs(lead_l) > lane_half_width - pov.width() / 2;
+        const bool outside_ego_lane = std::fabs(lead_l) > lane_half_width + pov.width() * 0.4;
         // Unlock: the leader's whole box is inside the ego lane.
         const bool fully_in_ego_lane =
             (lead_sl_boundary.start_l() >= -lane_half_width &&

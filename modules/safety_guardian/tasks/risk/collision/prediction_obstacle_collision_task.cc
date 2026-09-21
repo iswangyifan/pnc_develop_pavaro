@@ -705,7 +705,7 @@ CollisionEventDebug BuildCurrentCollisionEvent(
     const std::string& reason) {
   CollisionEventDebug event;
   event.valid = true;
-  event.source = RiskSource::COLLISION;
+  event.source = CollisionEventSource::PREDICTION;
   event.severity = severity;
   event.target_id = std::to_string(obstacle.id);
   event.time_sec =
@@ -747,7 +747,7 @@ CollisionEventDebug BuildFutureCollisionEvent(
     const std::string& reason) {
   CollisionEventDebug event;
   event.valid = true;
-  event.source = RiskSource::COLLISION;
+  event.source = CollisionEventSource::PREDICTION;
   event.severity = severity;
   event.target_id = std::to_string(obstacle.id);
   event.time_sec = result.time_sec;
@@ -840,33 +840,14 @@ void AppendStaticCollisionEvidence(
   if (severity == RiskSeverity::NONE) {
     return;
   }
-  RiskEvidence evidence;
-  evidence.source = RiskSource::COLLISION;
-  evidence.severity = severity;
-  evidence.direction =
-      geometry_contact_detail.valid
-          ? ContactRegionToRiskDirection(geometry_contact_detail.region)
-          : RiskDirection::FRONT;
-  evidence.target_id = std::to_string(obstacle.id);
-  evidence.ttc_sec = collision_time_sec;
-  evidence.center_distance_m = std::hypot(obstacle.x, obstacle.y);
-  evidence.contour_distance_m = body_clearance;
-  evidence.buffered_contour_distance_m = buffered_clearance;
-  evidence.longitudinal_distance_m = longitudinal_clearance;
-  evidence.lateral_distance_m = std::fabs(obstacle.y);
-  evidence.time_to_min_distance_sec = collision_time_sec;
-  evidence.time_to_overlap_sec =
-      geometry_contact_detail.valid ? geometry_contact_detail.time_sec
-                                    : collision_time_sec;
-  evidence.confidence = 1.0;
-  evidence.reason =
+  const std::string reason =
       BuildReason(obstacle.id, longitudinal_clearance, body_clearance,
                   std::fabs(obstacle.y), relative_speed, collision_time_sec);
   if (geometry_contact_detail.valid && collision_events != nullptr) {
     CollisionEventDebug event = BuildCurrentCollisionEvent(
         obstacle, severity, body_clearance, true,
         has_geometry_collision_point ? &geometry_collision_point : nullptr,
-        &geometry_contact_detail, evidence.reason);
+        &geometry_contact_detail, reason);
     event.contour_distance_m = body_clearance;
     event.buffered_contour_distance_m = buffered_clearance;
     collision_events->push_back(std::move(event));
@@ -881,29 +862,10 @@ void AppendFutureCollisionEvidence(
   if (future_result.severity == RiskSeverity::NONE) {
     return;
   }
-  RiskEvidence evidence;
-  evidence.source = RiskSource::COLLISION;
-  evidence.severity = future_result.severity;
-  evidence.direction =
-      future_result.contact_detail.valid
-          ? ContactRegionToRiskDirection(future_result.contact_detail.region)
-          : RiskDirection::FRONT;
-  evidence.target_id = std::to_string(obstacle.id);
-  evidence.ttc_sec = future_result.time_sec;
-  evidence.center_distance_m = std::hypot(
-      future_result.obstacle_x - future_result.ego_x,
-      future_result.obstacle_y - future_result.ego_y);
-  evidence.contour_distance_m = future_result.body_clearance_m;
-  evidence.buffered_contour_distance_m = future_result.envelope_clearance_m;
-  evidence.lateral_distance_m =
-      std::fabs(future_result.obstacle_y - future_result.ego_y);
-  evidence.time_to_min_distance_sec = future_result.time_sec;
-  evidence.time_to_overlap_sec = future_result.time_sec;
-  evidence.confidence = future_result.probability;
-  evidence.reason = BuildFutureReason(obstacle.id, future_result);
+  const std::string reason = BuildFutureReason(obstacle.id, future_result);
   if (future_result.contact_detail.valid && collision_events != nullptr) {
     collision_events->push_back(BuildFutureCollisionEvent(
-        obstacle, future_result.severity, future_result, evidence.reason));
+        obstacle, future_result.severity, future_result, reason));
   }
 }
 

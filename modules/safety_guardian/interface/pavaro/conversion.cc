@@ -7,9 +7,11 @@
 #include <cmath>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/permission/control_permission.h"
+#include "common/risk/risk_evidence.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -306,11 +308,13 @@ bool SafetyGuardianConversion(
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   const auto& permission = frame.safety_codriver_model().control_permission;
-  const bool monitor_only =
-      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY ||
+  const bool suppress_control =
+      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY;
+  const bool suppress_alarms =
+      suppress_control ||
       permission.released_level == ControlPermissionLevel::MONITOR_ONLY ||
       !AllowsAlarmEmission(permission.released_level);
-  if (!monitor_only && selected.valid && !selected.points.empty()) {
+  if (!suppress_alarms && selected.valid && !selected.points.empty()) {
     auto* trajectory = msg->mutable_safety_trajectory();
     trajectory->set_name("safety_trajectory");
     for (const auto& point : selected.points) {
@@ -328,7 +332,7 @@ bool SafetyGuardianConversion(
   }
 
   auto* control = msg->mutable_control();
-  if (monitor_only) {
+  if (suppress_control) {
     control->set_emergency_brake_required(false);
     control->set_emergency_steering_required(false);
     control->set_decelerate(0.0);
@@ -350,8 +354,7 @@ bool SafetyGuardianConversion(
 
   const auto& alarms = frame.safety_codriver_model().alarms;
   auto* alarm_msg = msg->mutable_alarms();
-  const bool emit_alarms = !monitor_only && AllowsAlarmEmission(
-      permission.released_level);
+  const bool emit_alarms = !suppress_alarms;
   alarm_msg->set_front_veh_collision_warn(
       emit_alarms && alarms.front_veh_collision_warn.active);
   alarm_msg->set_front_vru_collision_warn(
@@ -411,18 +414,23 @@ bool SafetyGuardianConversion(
     auto* evidence = risk_assessment->mutable_primary_evidence();
     evidence->set_evidence_id(primary->evidence_id);
     evidence->set_evidence_key(primary->evidence_key);
-    evidence->set_source(static_cast<uint32_t>(primary->source));
+    evidence->set_source(static_cast<uint32_t>(primary->type));
     evidence->set_severity(static_cast<uint32_t>(primary->severity));
-    evidence->set_direction(static_cast<uint32_t>(primary->direction));
-    evidence->set_target_id(primary->target_id);
-    evidence->set_ttc_sec(primary->ttc_sec);
-    evidence->set_center_distance_m(primary->center_distance_m);
-    evidence->set_contour_distance_m(primary->contour_distance_m);
-    evidence->set_longitudinal_distance_m(primary->longitudinal_distance_m);
-    evidence->set_lateral_distance_m(primary->lateral_distance_m);
-    evidence->set_time_to_overlap_sec(primary->time_to_overlap_sec);
-    evidence->set_stop_margin_m(primary->stop_margin_m);
-    evidence->set_confidence(primary->confidence);
+    evidence->set_direction(static_cast<uint32_t>(EvidenceDirection(*primary)));
+    evidence->set_target_id(EvidenceTargetId(*primary));
+    evidence->set_ttc_sec(EvidenceTtcSec(*primary));
+    evidence->set_center_distance_m(EvidenceCenterDistanceM(*primary));
+    evidence->set_contour_distance_m(1.0e9);
+    evidence->set_longitudinal_distance_m(
+        EvidenceLongitudinalDistanceM(*primary));
+    evidence->set_lateral_distance_m(EvidenceLateralDistanceM(*primary));
+    evidence->set_time_to_overlap_sec(1.0e9);
+    if (const auto* collision =
+            std::get_if<ObstacleCollisionDetails>(&primary->details)) {
+      evidence->set_time_to_overlap_sec(collision->time_to_overlap_sec);
+    }
+    evidence->set_stop_margin_m(1.0e9);
+    evidence->set_confidence(EvidenceConfidence(*primary));
     evidence->set_reason(primary->reason);
   }
 

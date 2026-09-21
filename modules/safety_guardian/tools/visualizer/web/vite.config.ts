@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { NextHandleFunction } from "connect";
 import react from "@vitejs/plugin-react";
@@ -9,8 +9,102 @@ const logDir = resolve(
   "../../../../../output/acu-linux-x86_64/debug/pnc/log",
 );
 
-const serveLogFile: NextHandleFunction = (request, response, next) => {
+const virtualSceneLibraryPath = resolve(
+  __dirname,
+  "../../../../configs/safety_guardian/virtual_scene_library.pb.txt",
+);
+
+function writeVirtualSceneLibrary(
+  request: Parameters<NextHandleFunction>[0],
+  response: Parameters<NextHandleFunction>[1],
+): void {
+  const chunks: Buffer[] = [];
+  request.on("data", (chunk) => {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  });
+  request.on("end", () => {
+    try {
+      writeFileSync(virtualSceneLibraryPath, Buffer.concat(chunks), "utf8");
+      response.statusCode = 204;
+      response.setHeader("X-SG-Library-Path", virtualSceneLibraryPath);
+      response.setHeader("Access-Control-Expose-Headers", "X-SG-Library-Path");
+      response.end();
+    } catch {
+      response.statusCode = 500;
+      response.end();
+    }
+  });
+  request.on("error", () => {
+    response.statusCode = 500;
+    response.end();
+  });
+}
+
+const serveDevFiles: NextHandleFunction = (request, response, next) => {
   const pathname = decodeURIComponent((request.url ?? "").split("?", 1)[0]);
+  if (pathname === "/virtual-scene-library-path") {
+    response.statusCode = 200;
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("X-SG-Library-Path", virtualSceneLibraryPath);
+    response.setHeader("Access-Control-Expose-Headers", "X-SG-Library-Path");
+    if (request.method === "HEAD") {
+      response.end();
+      return;
+    }
+    if (request.method === "GET") {
+      response.end(virtualSceneLibraryPath);
+      return;
+    }
+    response.statusCode = 405;
+    response.end();
+    return;
+  }
+  if (pathname === "/virtual-scene-library") {
+    response.setHeader("X-SG-Library-Path", virtualSceneLibraryPath);
+    response.setHeader("Access-Control-Expose-Headers", "X-SG-Library-Path");
+    if (request.method === "HEAD") {
+      response.statusCode = 200;
+      response.setHeader("Cache-Control", "no-store");
+      response.end();
+      return;
+    }
+    if (request.method === "GET") {
+      try {
+        const text = readFileSync(virtualSceneLibraryPath, "utf8");
+        response.statusCode = 200;
+        response.setHeader("Content-Type", "text/plain; charset=utf-8");
+        response.setHeader("Cache-Control", "no-store");
+        response.end(text);
+      } catch {
+        response.statusCode = 404;
+        response.end();
+      }
+      return;
+    }
+    if (request.method === "PUT") {
+      writeVirtualSceneLibrary(request, response);
+      return;
+    }
+    response.statusCode = 405;
+    response.end();
+    return;
+  }
+  if (pathname === "/log" || pathname === "/log/") {
+    try {
+      const files = readdirSync(logDir).filter((name) =>
+        name.endsWith(".jsonl") || name.endsWith(".log"),
+      );
+      response.statusCode = 200;
+      response.setHeader("Content-Type", "application/json; charset=utf-8");
+      response.setHeader("Cache-Control", "no-store");
+      response.end(JSON.stringify({ directory: logDir, files }));
+    } catch {
+      response.statusCode = 404;
+      response.end();
+    }
+    return;
+  }
   if (!pathname.startsWith("/log/")) {
     next();
     return;
@@ -46,14 +140,17 @@ const serveLogFile: NextHandleFunction = (request, response, next) => {
 const logFilePlugin: Plugin = {
   name: "safety-guardian-log-files",
   configureServer(server) {
-    server.middlewares.use(serveLogFile);
+    server.middlewares.use(serveDevFiles);
   },
   configurePreviewServer(server) {
-    server.middlewares.use(serveLogFile);
+    server.middlewares.use(serveDevFiles);
   },
 };
 
 export default defineConfig({
+  define: {
+    __SG_VIRTUAL_SCENE_LIBRARY_PATH__: JSON.stringify(virtualSceneLibraryPath),
+  },
   plugins: [react(), logFilePlugin],
   server: {
     host: "127.0.0.1",

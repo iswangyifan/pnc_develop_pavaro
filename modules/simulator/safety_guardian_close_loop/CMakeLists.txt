@@ -27,6 +27,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/platoon_control_msgs
   ${ROS2_PROTO_MSG}/routing_msgs
   ${ROS2_PROTO_MSG}/safety_msgs
+  ${ROS2_PROTO_MSG}/safety_guardian_msgs
   ${ROS2_PROTO_MSG}/common_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
 )
@@ -52,6 +53,7 @@ target_link_libraries(safety_guardian_close_loop_component
   platoon_control_msgs
   routing_msgs
   safety_msgs
+  safety_guardian_msgs
   common_msgs
   pnc_common
   pavaro_service

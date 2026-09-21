@@ -12,7 +12,9 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/util/truck_helper.h"
 #include "platoon/platoon_instruction.h"
+#include "tasks/deciders/eudm/forward_simulation/forward_simulation.h"
 
 namespace deepway {
 namespace planning {
@@ -283,17 +285,37 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
       continue;
     }
 
-    if (obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
+    if (!frame->ego_lane_id().empty() &&
+        obstacle->nearest_project_info().lane_id == frame->ego_lane_id()) {
       filtered_obstcles_[obstacle->id()] = obstacle;
       continue;
     }
 
     if (!IsOnAttentionLanes(obstacle, obstacle->project_infos(), filtered_lane_ids_, frame)) {
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: not_on_attention_lanes"
-        << " nearest_lane=" << obstacle->nearest_project_info().lane_id;
+      // Additionally check with box-based FrontDistanceAlongHeading: skip
+      // only if the obstacle is beyond s_front_ ahead of the ego.
+      pnc::PathPoint ego_pp;
+      ego_pp.set_x(pnc::TruckStateProvider::tractor_x());
+      ego_pp.set_y(pnc::TruckStateProvider::tractor_y());
+      ego_pp.set_theta(pnc::TruckStateProvider::tractor_heading());
+      pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+          ? pnc::TruckHelper::TractorTrailerBox(ego_pp)
+          : pnc::TruckHelper::TractorBox(ego_pp);
+      pnc::Box2d obs_box(
+          obstacle->perception_obstacle().position().x(),
+          obstacle->perception_obstacle().position().y(),
+          obstacle->perception_obstacle().heading(),
+          obstacle->perception_obstacle().length(),
+          obstacle->perception_obstacle().width());
+      double front_dist = FrontDistanceAlongHeading(ego_box, obs_box);
+      bool is_in_front = IsObstacleInFront(ego_box, obs_box, 0.0);
+      if (front_dist > std::min(s_front_, leader_s) || !is_in_front) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: not_on_attention_lanes"
+          << " nearest_lane=" << obstacle->nearest_project_info().lane_id;
+        }
+        continue;
       }
-      continue;
     }
 
     // For non-ego-lane obstacles, skip if farther than platoon leader
@@ -378,10 +400,10 @@ void LaneFollowKeyScenarios::FilterObstaclesBackofEgo(
     FilterObstaclesBackofEgoOnLane(
       frame->GetRightRightReferenceLineInfo()->reference_line().id());
   }
-
-  FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::LEFT);
-  FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::RIGHT);
-
+  if (!frame->ego_lane_id().empty()) {
+    FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::LEFT);
+    FilterObstaclesBackofEgoOnNoLane(frame->ego_lane_id(), Direction::RIGHT);
+  }
 }
 
 void LaneFollowKeyScenarios::FilterObstaclesBackofEgoOnLane(
@@ -788,7 +810,34 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
       }
     }
 
-    if (in_range || pred_intersects) {
+    // Also check with box-based FrontDistanceAlongHeading: if the obstacle's
+    // box is in front of the ego within s_front_, treat it as if in_range.
+    bool box_near_front = false;
+    if (!in_range && !already_exists(obstacle->id()) && !pred_intersects) {
+      pnc::PathPoint ego_pp;
+      ego_pp.set_x(pnc::TruckStateProvider::tractor_x());
+      ego_pp.set_y(pnc::TruckStateProvider::tractor_y());
+      ego_pp.set_theta(pnc::TruckStateProvider::tractor_heading());
+      pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+          ? pnc::TruckHelper::TractorTrailerBox(ego_pp)
+          : pnc::TruckHelper::TractorBox(ego_pp);
+      pnc::Box2d obs_box(
+          obstacle->perception_obstacle().position().x(),
+          obstacle->perception_obstacle().position().y(),
+          obstacle->perception_obstacle().heading(),
+          obstacle->perception_obstacle().length(),
+          obstacle->perception_obstacle().width());
+      double front_dist = FrontDistanceAlongHeading(ego_box, obs_box);
+      if (front_dist <= std::min(s_front_, leader_s) && IsObstacleInFront(ego_box, obs_box, 0.0)) {
+        box_near_front = true;
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/KeyScenarios] GetPlatoonFollowScenarios box_near_front: "
+          << obstacle->id() << " front_dist=" << front_dist;
+        }
+      }
+    }
+
+    if (in_range || pred_intersects || box_near_front) {
       if (!already_exists(obstacle->id())) {
         scenario.add_key_obstacles()->CopyFrom(ConstructKeyObstacle(frame, obstacle));
         if (pred_intersects) {
@@ -931,9 +980,9 @@ bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
 bool LaneFollowKeyScenarios::IsAttentionONLeftLeftLane(
     Frame* const frame,
     const Obstacle* const obstacle) {
-         if (FLAGS_enable_eudm_debug_print) {
-           AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLeftLane_end ";   
-         }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] IsAttentionONLeftLeftLane_end ";   
+  }
   if (!frame->GetLeftLeftReferenceLineInfo()) {
     return false;
   }

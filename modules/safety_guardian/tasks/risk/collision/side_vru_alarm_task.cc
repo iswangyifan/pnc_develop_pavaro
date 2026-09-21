@@ -260,6 +260,15 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "side vru miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
+    return true;
+  }
+
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -394,10 +403,11 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::SIDE_VRU, best_severity, "side_vru",
+        RiskType::SIDE_VRU, best_severity, "side_vru",
         classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
         hit_right, true,
-        classified_alarm::FindProcessedObstacle(processed, hit_id));
+        classified_alarm::FindProcessedObstacle(processed, hit_id),
+        std::nullopt, best_gap, best_ttc_lat, best_v_close);
   }
 
   std::string info;

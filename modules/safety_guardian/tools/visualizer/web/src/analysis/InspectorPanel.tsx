@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -7,11 +7,18 @@ import {
   RiskEvidenceDebug,
   RiskSeverity,
   SafetyGuardianDebugFrame,
-  TaskTraceDebug,
   detectedRiskSeverity,
   detectedRiskSource,
+  evidenceType,
   severityColor,
 } from "../data/debugFrame";
+import {
+  buildTaskTraceGroups,
+  taskTraceChildName,
+  taskTraceGroupDurationMs,
+  taskTraceGroupMeta,
+  taskTraceGroupSuccess,
+} from "./taskTimingAnalysis";
 
 export type InspectorTab = "model" | "risk" | "action" | "other";
 
@@ -19,13 +26,7 @@ interface InspectorPanelProps {
   currentFrame: SafetyGuardianDebugFrame | null;
   activeLateralEscapeCandidateId: string | null;
   onSelectLateralEscapeCandidate: (id: string) => void;
-}
-
-interface TaskTraceGroup {
-  name: string;
-  stageTrace: TaskTraceDebug | null;
-  children: TaskTraceDebug[];
-  order: number;
+  onOpenTaskTiming?: () => void;
 }
 
 const hiddenTopicNames = new Set<string>([
@@ -192,7 +193,7 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
   value: number | null;
   unit: string;
 } {
-  switch (String(evidence.source ?? "")) {
+  switch (evidenceType(evidence)) {
     case "COLLISION":
       return {
         label: isMeaningfulMetric(evidence.buffered_contour_distance_m)
@@ -215,9 +216,19 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
         unit: "m",
       };
     case "PLATOON":
+    case "PLATOON_LEAD_FCW":
       return {
         label: "longitudinal distance",
         value: evidence.longitudinal_distance_m ?? null,
+        unit: "m",
+      };
+    case "SIDE_SQUEEZE":
+    case "SIDE_MERGING":
+    case "SIDE_VRU":
+    case "POTENTIAL_CUT_IN":
+      return {
+        label: "gap",
+        value: firstFiniteMetric(evidence.gap_m, evidence.lateral_distance_m),
         unit: "m",
       };
     default:
@@ -249,69 +260,6 @@ function taskTraceDurationClass(
     return "warn";
   }
   return "normal";
-}
-
-function taskTraceChildName(taskName: string): string {
-  const slashIndex = taskName.indexOf("/");
-  return slashIndex >= 0 ? taskName.slice(slashIndex + 1) : taskName;
-}
-
-function taskTraceGroupDurationMs(group: TaskTraceGroup): number | null {
-  if (group.stageTrace?.duration_ms != null) {
-    return group.stageTrace.duration_ms;
-  }
-  const childDurations = group.children
-    .map((child) => child.duration_ms)
-    .filter((value): value is number => Number.isFinite(value));
-  if (childDurations.length === 0) {
-    return null;
-  }
-  return childDurations.reduce((sum, value) => sum + value, 0);
-}
-
-function taskTraceGroupSuccess(group: TaskTraceGroup): boolean {
-  if (group.stageTrace != null) {
-    return group.stageTrace.success;
-  }
-  return group.children.every((child) => child.success);
-}
-
-function taskTraceGroupMeta(group: TaskTraceGroup): string {
-  const childText =
-    group.children.length === 1 ? "1 child" : `${group.children.length} children`;
-  const statusText = taskTraceGroupSuccess(group) ? "PASS" : "FAIL";
-  return `${statusText} / ${childText}`;
-}
-
-function buildTaskTraceGroups(traces: TaskTraceDebug[]): TaskTraceGroup[] {
-  const groups = new Map<string, TaskTraceGroup>();
-  const ensureGroup = (name: string, order: number): TaskTraceGroup => {
-    const existing = groups.get(name);
-    if (existing != null) {
-      existing.order = Math.min(existing.order, order);
-      return existing;
-    }
-    const group: TaskTraceGroup = {
-      name,
-      stageTrace: null,
-      children: [],
-      order,
-    };
-    groups.set(name, group);
-    return group;
-  };
-
-  traces.forEach((trace, index) => {
-    const slashIndex = trace.name.indexOf("/");
-    if (slashIndex > 0) {
-      const stageName = trace.name.slice(0, slashIndex);
-      ensureGroup(stageName, index).children.push(trace);
-      return;
-    }
-    ensureGroup(trace.name, index).stageTrace = trace;
-  });
-
-  return [...groups.values()].sort((left, right) => left.order - right.order);
 }
 
 function ModelTab({
@@ -489,16 +437,16 @@ function RiskTab({
               return (
                 <details
                   className="evidence-item expandable"
-                  key={`${index}-${evidence.source}`}
+                  key={`${index}-${evidenceType(evidence)}`}
                 >
                   <summary className="evidence-head">
-                    <span>{evidence.source}</span>
+                    <span>{evidenceType(evidence)}</span>
                     <span style={{ color: severityColor(severity) }}>
                       {evidence.severity}
                     </span>
                   </summary>
                   <div className="evidence-summary">
-                    {evidence.source} · {metric.label}{" "}
+                    {evidenceType(evidence)} · {metric.label}{" "}
                     {formatNumber(metric.value)} {metric.unit} · TTC{" "}
                     {formatNumber(collisionTimeSec)} s
                   </div>
@@ -658,8 +606,10 @@ function ActionTab({
 
 function OtherTab({
   frame,
+  onOpenTaskTiming,
 }: {
   frame: SafetyGuardianDebugFrame | null;
+  onOpenTaskTiming?: () => void;
 }): JSX.Element {
   const [collapsedStages, setCollapsedStages] = useState<Record<string, boolean>>(
     {},
@@ -686,7 +636,19 @@ function OtherTab({
 
   return (
     <div className="panel-block">
-      <div className="panel-title">Task 运行时长</div>
+      <div className="panel-title frame-summary-title">
+        <span>Task 运行时长</span>
+        <button
+          className="text-button task-timing-open"
+          disabled={onOpenTaskTiming == null}
+          onClick={() => onOpenTaskTiming?.()}
+          title="打开任务耗时曲线窗口"
+          type="button"
+        >
+          <ExternalLink size={14} />
+          <span>曲线</span>
+        </button>
+      </div>
       <div className="risk-readable-summary">
         {taskTraceGroups.length === 0
           ? "No task trace data"
@@ -807,6 +769,7 @@ export function InspectorPanel({
   currentFrame,
   activeLateralEscapeCandidateId,
   onSelectLateralEscapeCandidate,
+  onOpenTaskTiming,
 }: InspectorPanelProps): JSX.Element {
   const [tab, setTab] = useState<InspectorTab>("model");
 
@@ -838,7 +801,9 @@ export function InspectorPanel({
             onSelectLateralEscapeCandidate={onSelectLateralEscapeCandidate}
           />
         ) : null}
-        {tab === "other" ? <OtherTab frame={currentFrame} /> : null}
+        {tab === "other" ? (
+          <OtherTab frame={currentFrame} onOpenTaskTiming={onOpenTaskTiming} />
+        ) : null}
       </div>
     </aside>
   );

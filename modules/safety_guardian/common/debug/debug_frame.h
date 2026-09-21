@@ -16,6 +16,7 @@
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
+#include "common/world/lane_topology.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -145,6 +146,7 @@ struct DebugObstacle {
   double tracking_time = 0.0;
   int32_t fusion_state = 0;
   uint32_t is_debug_obstacle = 0;
+  bool is_virtual = false;
   std::vector<DebugPoint2D> polygon;
   std::vector<PredictionTrajectory> prediction_trajectories;
   DebugCollisionInfo collision_info;
@@ -163,6 +165,7 @@ struct DebugOccPolygon {
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
   std::string source;
+  bool is_virtual = false;
   std::vector<DebugPoint2D> points;
   DebugCollisionInfo collision_info;
 };
@@ -188,6 +191,7 @@ struct DebugLaneLine {
   std::vector<DebugPoint2D> points;
   // Parallel to points for road boundaries (empty for other lane lines).
   std::vector<std::string> boundary_types;
+  std::vector<WorldModelLaneTopology> lane_topology;
 };
 
 struct DebugPlatoonObject {
@@ -235,25 +239,21 @@ struct DebugRiskTrigger {
 struct DebugRiskEvidence {
   std::string evidence_id;
   std::string evidence_key;
-  RiskSource source = RiskSource::NONE;
+  RiskType type = RiskType::UNKNOWN;
   RiskSeverity severity = RiskSeverity::NONE;
   RiskDirection direction = RiskDirection::NONE;
-  RiskHazardClass hazard_class = RiskHazardClass::NONE;
   std::string target_id;
   double ttc_sec = 1.0e9;
   double center_distance_m = 1.0e9;
-  double contour_distance_m = 1.0e9;
-  double buffered_contour_distance_m = 1.0e9;
-  double stop_corridor_distance_m = 1.0e9;
   double longitudinal_distance_m = 1.0e9;
   double lateral_distance_m = 1.0e9;
   double time_to_overlap_sec = 1.0e9;
-  double time_to_min_distance_sec = 1.0e9;
-  double stop_margin_m = 1.0e9;
+  double gap_m = 1.0e9;
   double confidence = 0.0;
-  bool allow_brake = true;
-  bool forbid_left = false;
-  bool forbid_right = false;
+  LateralNotAction lateral_not_action = LateralNotAction::NONE;
+  LonNotAction lon_not_action = LonNotAction::NONE;
+  double min_lateral_offset_m = 1.0e9;
+  double target_deceleration_mps2 = 1.0e9;
   std::string reason;
 };
 
@@ -667,7 +667,7 @@ struct SafetyGuardianDebugFrame {
   std::vector<CollisionEventDebug> collision_events;
   std::vector<DebugRiskEvidence> risk_evidences;
   RiskSeverity risk_severity = RiskSeverity::NONE;
-  RiskSource risk_source = RiskSource::NONE;
+  RiskType risk_source = RiskType::UNKNOWN;
   std::string reason;
   std::string primary_risk_evidence_id;
   std::string controlling_evidence_id;

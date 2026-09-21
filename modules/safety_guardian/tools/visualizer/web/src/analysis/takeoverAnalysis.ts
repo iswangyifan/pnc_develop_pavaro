@@ -144,7 +144,7 @@ function hnpStatusName(frame: SafetyGuardianDebugFrame): string {
   return code == null ? "UNKNOWN" : String(code);
 }
 
-function hnpStatusCode(frame: SafetyGuardianDebugFrame): number | null {
+export function hnpStatusCode(frame: SafetyGuardianDebugFrame): number | null {
   const code = frame.ego?.hnp_work_status;
   if (typeof code === "number" && Number.isFinite(code)) {
     return code;

@@ -14,6 +14,7 @@
 #include "common/scene/scene_context.h"
 #include "common/types/trajectory_point.h"
 #include "common/world/ego_region_map.h"
+#include "common/world/lane_topology.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -242,6 +243,7 @@ struct WorldModelObstacle {
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
   uint32_t is_debug_obstacle = 0;
+  bool is_virtual = false;
 
   // Predicted trajectories.
   std::vector<PredictionTrajectory> prediction_trajectories;
@@ -273,6 +275,7 @@ struct WorldModelOccPolygon {
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
   std::string source;
+  bool is_virtual = false;
   uint64_t occ_source_index = 0;
   bool has_occ_source_index = false;
   std::vector<WorldModelOccPoint> points;
@@ -375,6 +378,15 @@ struct WorldModel {
     return lane_lines;
   }
 
+  bool HasLaneTopology() const {
+    return has_lane_topology && lane_topology.valid &&
+           !lane_topology.infos.empty();
+  }
+
+  const WorldModelLaneTopologySet& QueryLaneTopology() const {
+    return lane_topology;
+  }
+
   bool HasFreespace() const { return freespace.valid; }
 
   bool HasEgoRegionMap() const { return has_ego_region_map && ego_region_map.valid; }
@@ -403,6 +415,7 @@ struct WorldModel {
   bool has_occ_polygons = false;
   bool has_processed_occ_polygons = false;
   bool has_lane_lines = false;
+  bool has_lane_topology = false;
   bool has_ego_history_path = false;
   bool has_lead_history_path = false;
   bool has_ego_region_map = false;
@@ -413,6 +426,7 @@ struct WorldModel {
   std::vector<WorldModelOccPolygon> occ_polygons;
   std::vector<WorldModelOccPolygon> processed_occ_polygons;
   std::vector<WorldModelLaneLine> lane_lines;
+  WorldModelLaneTopologySet lane_topology;
   WorldModelHistoryTrajectory ego_history_path;
   WorldModelHistoryTrajectory lead_history_path;
   EgoRegionMap ego_region_map;

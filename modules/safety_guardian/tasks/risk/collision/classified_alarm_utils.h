@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,7 @@
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
 #include "common/risk/risk_evidence.h"
+#include "common/risk/risk_evidence_builder.h"
 #include "common/risk/risk_ledger.h"
 #include "common/types/ego_state.h"
 #include "common/world/world_model.h"
@@ -569,28 +572,20 @@ inline double ClassifiedTtcSec(const WorldModelObstacle* obstacle) {
   return ttc_sec;
 }
 
-// Rear-fast-approach stays WARNING (HMI / constraint only: no brake).
-// FrontBlindZoneAlarmTask no longer writes CLASSIFIED evidence.
-inline bool IsSideDodgeFirstHazard(RiskHazardClass hazard) {
-  return hazard == RiskHazardClass::SIDE_SQUEEZE ||
-         hazard == RiskHazardClass::SIDE_MERGING ||
-         hazard == RiskHazardClass::SIDE_VRU;
+inline bool IsSideDodgeFirstHazard(RiskType type) {
+  return IsSideDodgeFirstType(type);
 }
 
 inline RiskSeverity ClassifiedActionSeverity(
-    RiskHazardClass hazard, const WorldModelObstacle* obstacle) {
-  // Rear is constraint-or-HMI-only (no brake / escape action from severity).
-  // FRONT_BLIND_ZONE is unused: that alarm no longer writes the ledger.
-  if (hazard == RiskHazardClass::FRONT_BLIND_ZONE ||
-      hazard == RiskHazardClass::REAR_FAST_APPROACH) {
+    RiskType type, const WorldModelObstacle* obstacle) {
+  if (type == RiskType::FRONT_BLIND_ZONE ||
+      type == RiskType::REAR_FAST_APPROACH) {
     return RiskSeverity::WARNING;
   }
-  // Side squeeze / merging / VRU severity is set by their alarm tasks.
-  if (hazard == RiskHazardClass::SIDE_SQUEEZE ||
-      hazard == RiskHazardClass::SIDE_MERGING ||
-      hazard == RiskHazardClass::SIDE_VRU) {
+  if (IsSideDodgeFirstType(type)) {
     return RiskSeverity::WARNING;
   }
+  // Collision overlap alone does not raise IMMINENT; only TTC does.
   constexpr double kImminentTtcSec = 1.5;
   constexpr double kCriticalTtcSec = 0.8;
   const double ttc_sec = ClassifiedTtcSec(obstacle);
@@ -600,78 +595,87 @@ inline RiskSeverity ClassifiedActionSeverity(
   if (HasMeaningfulTtc(ttc_sec) && ttc_sec <= kImminentTtcSec) {
     return RiskSeverity::IMMINENT;
   }
-  if (obstacle != nullptr && obstacle->collision_info.has_collision) {
-    return RiskSeverity::IMMINENT;
-  }
   return RiskSeverity::WARNING;
 }
 
-inline void FillClassifiedMetrics(const WorldModelObstacle& obstacle,
-                                  RiskEvidence* evidence) {
-  if (evidence == nullptr) {
-    return;
+inline std::optional<double> OptionalRequiredEgoDecel(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m) {
+  RequiredEgoDecelDetail decel;
+  if (!ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, &decel) ||
+      !decel.valid) {
+    return std::nullopt;
   }
-  evidence->target_id = std::to_string(obstacle.id);
-  evidence->ttc_sec = obstacle.ttc_sec;
-  if (obstacle.collision_info.has_collision &&
-      std::isfinite(obstacle.collision_info.ttc_sec) &&
-      obstacle.collision_info.ttc_sec < 1.0e8) {
-    evidence->ttc_sec = obstacle.collision_info.ttc_sec;
-    evidence->time_to_overlap_sec = obstacle.collision_info.ttc_sec;
+  double req = decel.decel_dist_mps2;
+  if (decel.ttc_method_used) {
+    req = std::max(req, decel.decel_ttc_mps2);
   }
-  evidence->longitudinal_distance_m = obstacle.sl_coordinate.SL_s;
-  evidence->lateral_distance_m = std::fabs(obstacle.sl_coordinate.SL_l);
-  evidence->center_distance_m = std::hypot(obstacle.x, obstacle.y);
-  double confidence = obstacle.confidence;
-  if (confidence > 1.0) {
-    confidence *= 0.01;
+  if (decel.stop_method_used) {
+    req = std::max(req, decel.decel_stop_mps2);
   }
-  evidence->confidence = confidence > 0.0 ? confidence : 0.8;
+  if (!std::isfinite(req) || req <= 0.0) {
+    return std::nullopt;
+  }
+  return req;
+}
+
+inline bool IsNearRiskType(RiskType type) {
+  return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_MERGING ||
+         type == RiskType::SIDE_VRU || type == RiskType::POTENTIAL_CUT_IN;
+}
+
+inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
+                                   uint32_t obstacle_id) {
+  const std::string target_id = std::to_string(obstacle_id);
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == type && EvidenceTargetId(evidence) == target_id) {
+      return true;
+    }
+  }
+  return false;
 }
 
 inline void AppendClassifiedEvidence(
-    RiskLedger* ledger, RiskHazardClass hazard, const char* reason,
+    RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
     bool allow_brake, const WorldModelObstacle* obstacle) {
   if (ledger == nullptr) {
     return;
   }
-  RiskEvidence evidence;
-  evidence.source = RiskSource::CLASSIFIED;
-  evidence.severity = ClassifiedActionSeverity(hazard, obstacle);
-  evidence.hazard_class = hazard;
-  evidence.direction = direction;
-  evidence.forbid_left = forbid_left;
-  evidence.forbid_right = forbid_right;
-  evidence.allow_brake = allow_brake;
-  evidence.reason = reason == nullptr ? "" : reason;
-  if (obstacle != nullptr) {
-    FillClassifiedMetrics(*obstacle, &evidence);
+  SuggestedAction action =
+      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
+  if (IsNearRiskType(type)) {
+    ledger->AddEvidence(BuildObstacleNearEvidence(
+        type, severity, reason, forbid_left, forbid_right, action, obstacle,
+        1.0e9, 1.0e9, 0.0));
+    return;
   }
-  ledger->AddEvidence(evidence);
+  ledger->AddEvidence(BuildObstacleCollisionEvidence(
+      type, severity, reason, direction, action, obstacle));
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(
-    RiskLedger* ledger, RiskHazardClass hazard, RiskSeverity severity,
+    RiskLedger* ledger, RiskType type, RiskSeverity severity,
     const char* reason, RiskDirection direction, bool forbid_left,
-    bool forbid_right, bool allow_brake,
-    const WorldModelObstacle* obstacle) {
+    bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
+    std::optional<double> target_deceleration_mps2 = std::nullopt,
+    double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
+    double v_close_mps = 0.0) {
   if (ledger == nullptr) {
     return;
   }
-  RiskEvidence evidence;
-  evidence.source = RiskSource::CLASSIFIED;
-  evidence.severity = severity;
-  evidence.hazard_class = hazard;
-  evidence.direction = direction;
-  evidence.forbid_left = forbid_left;
-  evidence.forbid_right = forbid_right;
-  evidence.allow_brake = allow_brake;
-  evidence.reason = reason == nullptr ? "" : reason;
-  if (obstacle != nullptr) {
-    FillClassifiedMetrics(*obstacle, &evidence);
+  SuggestedAction action =
+      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  action.target_deceleration_mps2 = target_deceleration_mps2;
+  if (IsNearRiskType(type)) {
+    ledger->AddEvidence(BuildObstacleNearEvidence(
+        type, severity, reason, forbid_left, forbid_right, action, obstacle,
+        gap_m, ttc_lat_sec, v_close_mps));
+    return;
   }
-  ledger->AddEvidence(evidence);
+  ledger->AddEvidence(BuildObstacleCollisionEvidence(
+      type, severity, reason, direction, action, obstacle));
 }
 
 }  // namespace classified_alarm

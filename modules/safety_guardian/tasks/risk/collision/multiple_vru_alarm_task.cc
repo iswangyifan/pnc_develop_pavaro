@@ -185,7 +185,7 @@ bool MultipleVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     SetOneDirectionFromRegion(alarms, *nearest);
     classified_alarm::AppendClassifiedEvidence(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::MULTIPLE_VRU, "multiple_vru",
+        RiskType::MULTIPLE_VRU, "multiple_vru",
         classified_alarm::DirectionFromRegion(*nearest), false, false, true,
         nearest);
   }

@@ -13,9 +13,15 @@
 namespace deepway {
 namespace safety_guardian {
 
+enum class CollisionEventSource {
+  NONE = 0,
+  PREDICTION = 1,
+  OCC = 2,
+};
+
 struct CollisionEventDebug {
   bool valid = false;
-  RiskSource source = RiskSource::COLLISION;
+  CollisionEventSource source = CollisionEventSource::NONE;
   RiskSeverity severity = RiskSeverity::NONE;
   std::string target_id;
   // Relative to the current processing frame.

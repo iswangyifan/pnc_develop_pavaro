@@ -4,6 +4,7 @@
 
 #include "common/obstacle_frenet_converter.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -128,23 +129,62 @@ void ClearFrenetStates(LocalView* local_view) {
 
 void PopulateObstacleFrenetState(LocalView* local_view) {
   if (local_view == nullptr) {
+    AERROR << "Cannot populate safety obstacle Frenet state: local_view is null.";
     return;
   }
   ClearFrenetStates(local_view);
+  AINFO << "PopulateObstacleFrenetState: adc_trajectory="
+        << (local_view->adc_trajectory != nullptr)
+        << ", safety_obstacles="
+        << (local_view->safety_related_obstacles != nullptr);
   if (local_view->adc_trajectory == nullptr) {
+    AERROR << "Cannot populate safety obstacle Frenet state: "
+           << "adc_trajectory is null; Frenet states remain empty.";
     return;
   }
 
-  const std::vector<pnc::PathPoint> path_points(
+  std::vector<pnc::PathPoint> path_points(
       local_view->adc_trajectory->path_point().begin(),
       local_view->adc_trajectory->path_point().end());
+  const char* path_source = "path_point";
+  if (path_points.empty()) {
+    path_source = "trajectory_point.path_point";
+    path_points.reserve(local_view->adc_trajectory->trajectory_point_size());
+    for (const auto& trajectory_point :
+         local_view->adc_trajectory->trajectory_point()) {
+      path_points.push_back(trajectory_point.path_point());
+    }
+  }
+  AINFO << "PopulateObstacleFrenetState: path_source=" << path_source
+        << ", path_point_count=" << path_points.size()
+        << ", adc_path_point_count="
+        << local_view->adc_trajectory->path_point_size()
+        << ", trajectory_point_count="
+        << local_view->adc_trajectory->trajectory_point_size();
   if (!IsFiniteReferencePath(path_points)) {
+    if (path_points.empty()) {
+      AERROR << "ADC reference path is empty; cannot calculate Frenet states.";
+    } else {
+      for (int i = 0; i < static_cast<int>(path_points.size()); ++i) {
+        const auto& point = path_points[i];
+        if (!std::isfinite(point.x()) || !std::isfinite(point.y()) ||
+            !std::isfinite(point.s()) || !std::isfinite(point.theta()) ||
+            !std::isfinite(point.kappa())) {
+          AERROR << "ADC reference path has invalid point: index=" << i
+                 << ", x=" << point.x() << ", y=" << point.y()
+                 << ", s=" << point.s() << ", theta=" << point.theta()
+                 << ", kappa=" << point.kappa();
+          break;
+        }
+      }
+    }
     static std::atomic<uint64_t> warning_count{0};
     const uint64_t count =
         warning_count.fetch_add(1, std::memory_order_relaxed);
     if (count % 100 == 0) {
       AWARN << "Cannot populate safety obstacle Frenet state: ADC path is "
-               "empty or invalid.";
+               "empty or invalid; path point count="
+            << path_points.size();
     }
     return;
   }
@@ -161,6 +201,7 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
         local_view->safety_related_obstacles->perception_obstacle();
     local_view->safety_related_obstacle_frenet_states.resize(
         obstacles.size());
+    int success_count = 0;
     for (int i = 0; i < obstacles.size(); ++i) {
       const auto& obstacle = obstacles.Get(i);
       if (!CalculateFrenetState(
@@ -168,8 +209,38 @@ void PopulateObstacleFrenetState(LocalView* local_view) {
               obstacle.velocity().x(), obstacle.velocity().y(), s_ego,
               &local_view->safety_related_obstacle_frenet_states[i])) {
         ++failure_count;
+        if (failure_count <= 3) {
+          AWARN << "Failed to calculate safety obstacle Frenet state: index="
+                << i << ", id=" << obstacle.id()
+                << ", type=" << obstacle.type()
+                << ", position=(" << obstacle.position().x() << ","
+                << obstacle.position().y() << ")"
+                << ", velocity=(" << obstacle.velocity().x() << ","
+                << obstacle.velocity().y() << ")";
+        }
+      } else {
+        ++success_count;
       }
     }
+    AINFO << "Safety obstacle Frenet conversion result: obstacle_count="
+          << obstacles.size() << ", state_count="
+          << local_view->safety_related_obstacle_frenet_states.size()
+          << ", success_count=" << success_count
+          << ", failure_count=" << failure_count
+          << ", s_ego=" << s_ego;
+    const int state_count = static_cast<int>(
+        local_view->safety_related_obstacle_frenet_states.size());
+    for (int i = 0; i < std::min(6, state_count); ++i) {
+      const auto& state = local_view->safety_related_obstacle_frenet_states[i];
+      AINFO << "Safety obstacle Frenet state[" << i << "]: sl_valid="
+            << state.sl_valid << ", velocity_valid="
+            << state.velocity_valid << ", s=" << state.s << ", l="
+            << state.l << ", s_dot=" << state.s_dot
+            << ", l_dot=" << state.l_dot;
+    }
+  } else {
+    AERROR << "Cannot populate safety obstacle Frenet state: "
+           << "safety_related_obstacles is null.";
   }
 
   const auto populate_occ_obstacles =

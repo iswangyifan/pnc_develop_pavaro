@@ -10,6 +10,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/side_merging_alarm_task.h"
 
 namespace deepway {
@@ -25,12 +26,10 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
-const RiskEvidence* FindClassified(const Frame& frame,
-                                   RiskHazardClass hazard) {
+const RiskEvidence* FindClassified(const Frame& frame, RiskType type) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::CLASSIFIED &&
-        evidence.hazard_class == hazard) {
+    if (evidence.type == type) {
       return &evidence;
     }
   }
@@ -49,7 +48,7 @@ SafetyGuardianConfig MakeConfig() {
   SafetyGuardianConfig config;
   auto* alarm = &config.classified_risk.side_merging;
   alarm->enabled = true;
-  alarm->min_lat_closing_mps = 0.3;
+  alarm->min_lat_closing_mps = 0.4;
   alarm->min_speed_mps = 1.0;
   alarm->same_direction_heading_deg = 60.0;
   alarm->consecutive_frames = 3;
@@ -123,6 +122,19 @@ bool RunTimes(SideMergingAlarmTask* task, Frame* frame, int times) {
   return true;
 }
 
+void InjectCutInEvidence(Frame* frame, uint32_t obstacle_id) {
+  RiskEvidence evidence;
+  evidence.type = RiskType::POTENTIAL_CUT_IN;
+  evidence.severity = RiskSeverity::WARNING;
+  evidence.reason = "potential_cut_in";
+  ObstacleNearDetails details;
+  details.obstacle_id = obstacle_id;
+  details.target_id = std::to_string(obstacle_id);
+  details.hit_left = true;
+  evidence.details = details;
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
 void TestLeftMergingLatchesAfterThreeFrames() {
   SideMergingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -130,15 +142,16 @@ void TestLeftMergingLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "left merge execute 2");
   ExpectTrue(!AlarmActive(frame), "left merge should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_MERGING) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_MERGING) == nullptr,
              "left merge should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "left merge execute 3");
   ExpectTrue(AlarmActive(frame), "left merge should latch on frame 3");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::SIDE_MERGING) != nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_MERGING) != nullptr,
              "left merge should write classified evidence");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
-  ExpectTrue(evidence != nullptr && evidence->forbid_left &&
-                 !evidence->forbid_right && evidence->allow_brake &&
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
+  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
+                 !ForbidsRight(evidence->suggested_action.lateral_not_action) &&
+                 !ForbidsBrake(evidence->suggested_action.lon_not_action) &&
                  evidence->severity == RiskSeverity::WARNING,
              "cut_in+kin+ttc_lat=0.9 without collision is WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
@@ -236,7 +249,7 @@ void TestCutInKinPlusCollisionIsCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut_in+kin+coll execute");
   ExpectTrue(AlarmActive(frame), "cut_in+kin+FRONT_LEFT coll should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
              "ttc_coll=0.7 AND ttc_lat=0.45 with FRONT_LEFT is CRITICAL");
@@ -286,7 +299,7 @@ void TestTtcLatWarning() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat warn merge execute");
   ExpectTrue(AlarmActive(frame), "far TTC_lat WARNING should latch");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "TTC_lat 2.44s should be WARNING");
 }
@@ -298,7 +311,7 @@ void TestTtcLatRaisesImminent() {
   AddProcessed(&frame, MakeFarMergingVehicle(62, -1.5));
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat imm merge execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "TTC_lat 1.3s without collision stays WARNING");
 }
@@ -310,7 +323,7 @@ void TestTtcLatRaisesCritical() {
   AddProcessed(&frame, MakeFarMergingVehicle(63, -3.0));
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat crit merge execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "TTC_lat 0.65s without collision stays WARNING");
 }
@@ -326,7 +339,7 @@ void TestTtcLatAndCollRaisesImminent() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll imm merge execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "ttc_coll=1.2 AND ttc_lat=1.3 is IMMINENT");
@@ -343,7 +356,7 @@ void TestTtcLatAndCollRaisesCritical() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll crit merge execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::CRITICAL,
              "ttc_coll=0.7 AND ttc_lat=0.65 is CRITICAL");
@@ -360,9 +373,33 @@ void TestCollCriticalLatWarningStaysWarning() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "coll-crit lat-warn merge execute");
-  const auto* evidence = FindClassified(frame, RiskHazardClass::SIDE_MERGING);
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "ttc_coll=0.7 without matching lat TTC stays WARNING");
+}
+
+void TestSameIdCutInSuppressesMerging() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeMergingVehicle(51, true));
+  InjectCutInEvidence(&frame, 51);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in merge execute");
+  ExpectTrue(!AlarmActive(frame),
+             "same-id POTENTIAL_CUT_IN must suppress side merging");
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_MERGING) == nullptr,
+             "same-id cut-in must not write SIDE_MERGING");
+}
+
+void TestOtherIdCutInDoesNotSuppressMerging() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeMergingVehicle(51, true));
+  InjectCutInEvidence(&frame, 99);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "other-id cut-in merge execute");
+  ExpectTrue(AlarmActive(frame),
+             "other-id POTENTIAL_CUT_IN must not suppress merging");
 }
 
 }  // namespace
@@ -386,6 +423,8 @@ int main() {
   deepway::safety_guardian::TestTtcLatAndCollRaisesImminent();
   deepway::safety_guardian::TestTtcLatAndCollRaisesCritical();
   deepway::safety_guardian::TestCollCriticalLatWarningStaysWarning();
+  deepway::safety_guardian::TestSameIdCutInSuppressesMerging();
+  deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressMerging();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

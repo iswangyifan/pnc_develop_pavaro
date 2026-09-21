@@ -24,12 +24,10 @@ void ExpectTrue(bool condition, const std::string& message) {
   }
 }
 
-const RiskEvidence* FindClassified(const Frame& frame,
-                                   RiskHazardClass hazard) {
+const RiskEvidence* FindClassified(const Frame& frame, RiskType type) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.source == RiskSource::CLASSIFIED &&
-        evidence.hazard_class == hazard) {
+    if (evidence.type == type) {
       return &evidence;
     }
   }
@@ -128,14 +126,14 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
 
   ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "driving ttc should wait for 3 frames");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VEHICLE) == nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
              "driving ttc should not write ledger before latch");
   ExpectTrue(RunTimes(&task, &frame, 1), "driving ttc execute 3");
   ExpectTrue(AlarmActive(frame), "driving ttc should latch on frame 3");
-  ExpectTrue(FindClassified(frame, RiskHazardClass::FRONT_VEHICLE) != nullptr,
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) != nullptr,
              "driving ttc should write classified evidence");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+      FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
              "3s-gate latch at ttc=2.5s is HMI warning, not action");
@@ -171,7 +169,7 @@ void TestCrossingSoftWithLateralArrivalLatches() {
   ExpectTrue(AlarmActive(frame),
              "crossing soft TTC with lateral arrival should latch");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+      FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
              "soft ttc=1.0s without required decel stays WARNING");
@@ -191,7 +189,7 @@ void TestCrossingCollisionTtcLatches() {
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing coll ttc execute");
   ExpectTrue(AlarmActive(frame), "crossing collision_info.ttc should latch");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+      FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
              "collision ttc=1.0s without required decel stays WARNING");
@@ -214,7 +212,7 @@ void TestTtcAndDecelRaisesImminent() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc+decel execute");
   const auto* evidence =
-      FindClassified(frame, RiskHazardClass::FRONT_VEHICLE);
+      FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "ttc=1.2 AND high decel AND proximity grades IMMINENT");
@@ -370,6 +368,40 @@ void TestRearOriginFrontContactDoesNotPullIntoCorridor() {
              "rear-origin target must not enter FCW via future FRONT_* contact");
 }
 
+void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(33);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.front_blind_area = true;
+  obstacle.region.front_driving_area = false;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side-origin FRONT_RIGHT execute");
+  ExpectTrue(!AlarmActive(frame),
+             "adjacent-lane graze must not enter FCW via future FRONT_* contact");
+}
+
+void TestSideOriginStillFiresWhenAlreadyInCorridor() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(34);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side+front FRONT_RIGHT execute");
+  ExpectTrue(AlarmActive(frame),
+             "FRONT_* contact still classifies corridor if already in front");
+}
+
 void TestFrontContactStillFiresWhenAlreadyInCorridor() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -517,6 +549,8 @@ int main() {
   deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestFrontCollisionWithoutRegion();
   deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
+  deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
+  deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();

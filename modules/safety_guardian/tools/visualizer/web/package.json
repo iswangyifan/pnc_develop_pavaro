@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
-    "test": "tsc --target es2020 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --outDir /tmp/safety-guardian-visualizer-test src/data/debugFrame.ts src/data/debugLogLoader.ts src/data/displayFrame.ts src/scene/egoViewTransform.ts src/scene/egoViewState.ts src/charts/customPlotConfig.ts src/charts/customPlotFieldCatalog.ts src/charts/jsonTreeViewUtils.ts src/analysis/takeoverAnalysis.ts test/displayFrame.test.ts test/debugLogLoader.test.ts test/customPlotConfig.test.ts test/customPlotFieldCatalog.test.ts test/jsonTreeView.test.ts test/takeoverAnalysis.test.ts && node /tmp/safety-guardian-visualizer-test/test/displayFrame.test.js && node /tmp/safety-guardian-visualizer-test/test/debugLogLoader.test.js && node /tmp/safety-guardian-visualizer-test/test/customPlotConfig.test.js && node /tmp/safety-guardian-visualizer-test/test/customPlotFieldCatalog.test.js && node /tmp/safety-guardian-visualizer-test/test/jsonTreeView.test.js && node /tmp/safety-guardian-visualizer-test/test/takeoverAnalysis.test.js",
-    "preview": "vite preview --host 127.0.0.1",
+    "dev": "vite --host 127.0.0.1 --config vite.config.ts",
+    "build": "tsc -b && vite build --config vite.config.ts",
+    "test": "tsc --target es2020 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --outDir /tmp/safety-guardian-visualizer-test src/data/debugFrame.ts src/data/debugLogLoader.ts src/data/displayFrame.ts src/scene/egoViewTransform.ts src/scene/egoViewState.ts src/charts/customPlotConfig.ts src/charts/customPlotFieldCatalog.ts src/charts/jsonTreeViewUtils.ts src/analysis/takeoverAnalysis.ts src/analysis/taskTimingAnalysis.ts src/analysis/controlAnalysis.ts test/displayFrame.test.ts test/debugLogLoader.test.ts test/customPlotConfig.test.ts test/customPlotFieldCatalog.test.ts test/jsonTreeView.test.ts test/takeoverAnalysis.test.ts test/taskTimingAnalysis.test.ts test/controlAnalysis.test.ts src/analysis/virtualSceneLibrary.ts src/analysis/virtualSceneScenery.ts test/virtualSceneLibrary.test.ts && node /tmp/safety-guardian-visualizer-test/test/displayFrame.test.js && node /tmp/safety-guardian-visualizer-test/test/debugLogLoader.test.js && node /tmp/safety-guardian-visualizer-test/test/customPlotConfig.test.js && node /tmp/safety-guardian-visualizer-test/test/customPlotFieldCatalog.test.js && node /tmp/safety-guardian-visualizer-test/test/jsonTreeView.test.js && node /tmp/safety-guardian-visualizer-test/test/takeoverAnalysis.test.js && node /tmp/safety-guardian-visualizer-test/test/taskTimingAnalysis.test.js && node /tmp/safety-guardian-visualizer-test/test/controlAnalysis.test.js && node /tmp/safety-guardian-visualizer-test/test/virtualSceneLibrary.test.js",
+    "preview": "vite preview --host 127.0.0.1 --config vite.config.ts",
     "typecheck": "tsc -b"
   },
   "dependencies": {

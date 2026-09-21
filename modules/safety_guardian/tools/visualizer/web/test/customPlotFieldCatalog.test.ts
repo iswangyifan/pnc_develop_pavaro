@@ -66,8 +66,15 @@ assert.equal(
   "prediction_obstacles[3].prediction_trajectories[1].points[5].x",
 );
 
-assert.equal(searchCustomPlotFields(catalog.fields, "横向误差")[0]?.templatePath,
-  "control_status.lateral_error_m");
+assert.equal(
+  searchCustomPlotFields(catalog.fields, "control_status.lateral_error")[0]
+    ?.templatePath,
+  "control_status.lateral_error_m",
+);
+assert.equal(
+  searchCustomPlotFields(catalog.fields, "SG 横向误差")[0]?.templatePath,
+  "trajectory_tracking_control.cross_track_error_m",
+);
 assert.ok(searchCustomPlotFields(catalog.fields, "m/s²").some(
   (field) => field.templatePath === "control_status.acceleration_cmd_mps2",
 ));

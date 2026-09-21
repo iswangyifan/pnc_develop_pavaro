@@ -31,6 +31,7 @@ import {
   RiskEvidenceDebug,
   RiskSeverity,
   SafetyGuardianDebugFrame,
+  evidenceType,
   severityColor,
 } from "../data/debugFrame";
 import {
@@ -183,6 +184,8 @@ const maxZoom = 12;
 const defaultZoomScale = 2;
 const neutralObjectColor = 0x94a3b8;
 const neutralObjectStroke = 0x64748b;
+const virtualObjectFill = 0xfef08a;
+const virtualObjectStroke = 0xeab308;
 const leadNormalColor = 0x0f766e;
 const trailerFillColor = 0xb0b8c0;
 const trailerStrokeColor = 0x6b7280;
@@ -715,7 +718,7 @@ function riskSeverityForTarget(
   targetId: string,
 ): string | null {
   for (const evidence of frame.risk_evidences ?? []) {
-    if (String(evidence.source) !== source) {
+    if (evidenceType(evidence) !== source) {
       continue;
     }
     if (targetId !== "" && String(evidence.target_id) !== targetId) {
@@ -1010,10 +1013,26 @@ function drawObstacleTypeIconInBox(
   graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.98 });
 }
 
+function isVirtualSceneObject(value: { is_virtual?: boolean | null } | null | undefined): boolean {
+  return value?.is_virtual === true;
+}
+
+function virtualSceneStyle(): {
+  fill: number;
+  stroke: number;
+  alpha: number;
+  width: number;
+} {
+  return { fill: virtualObjectFill, stroke: virtualObjectStroke, alpha: 0.34, width: 2.4 };
+}
+
 function predictionObstacleColor(
   frame: SafetyGuardianDebugFrame,
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
 ): { fill: number; stroke: number; alpha: number; width: number } {
+  if (isVirtualSceneObject(obstacle)) {
+    return virtualSceneStyle();
+  }
   const severity = riskSeverityForTarget(frame, "COLLISION", String(obstacle.id));
   if (severity != null) {
     const color = severityColorNumber(severity);
@@ -1041,8 +1060,12 @@ function predictionObstacleColor(
 
 function occPolygonColor(
   frame: SafetyGuardianDebugFrame,
+  polygon: SafetyGuardianDebugFrame["occ_polygons"][number] | undefined,
   index: number,
 ): { fill: number; stroke: number; alpha: number; width: number } {
+  if (isVirtualSceneObject(polygon)) {
+    return virtualSceneStyle();
+  }
   const targetId = occTargetIdForIndex(index);
   let severity = riskSeverityForTarget(frame, "OCC_COLLISION", targetId);
   if (severity == null && frame.occ_polygons.length === 1) {
@@ -1090,7 +1113,10 @@ function occSourceLayerKey(
   if (source === "/perception/em/inner/occ_polygons") {
     return "occInner";
   }
-  if (source === "/perception/em/occ_polygons") {
+  if (
+    source === "/perception/em/occ_polygons" ||
+    source === "/pnc/virtual_scene/occ"
+  ) {
     return "occObstacle";
   }
   if (source === "/perception/em/occ_polygons_target") {
@@ -1262,6 +1288,266 @@ function drawLaneLineGraphic(
       style.alpha,
     );
   }
+}
+
+function laneTopologyLabel(
+  topology: NonNullable<LaneLineDebug["lane_topology"]>[number],
+): { text: string; color: number } | null {
+  if (!topology.valid) {
+    return null;
+  }
+  if (topology.lane_split) {
+    return { text: "SPLIT", color: 0x2563eb };
+  }
+  if (topology.lane_merge) {
+    return { text: "MERGE", color: 0x16a34a };
+  }
+  if (topology.lane_cross) {
+    return { text: "CROSS", color: 0xdc2626 };
+  }
+  if (topology.lane_overlap) {
+    return { text: "OVERLAP", color: 0x7c3aed };
+  }
+  return null;
+}
+
+function laneLinePointAtDistance(
+  points: Point2D[],
+  distanceM: number,
+): Point2D | null {
+  if (points.length === 0 || !Number.isFinite(distanceM)) {
+    return null;
+  }
+  if (points.length === 1 || distanceM <= 0) {
+    return points[0] ?? null;
+  }
+  let accumulated = 0;
+  for (let index = 1; index < points.length; ++index) {
+    const start = points[index - 1];
+    const end = points[index];
+    const startX = finiteOr(start.x, 0);
+    const startY = finiteOr(start.y, 0);
+    const endX = finiteOr(end.x, 0);
+    const endY = finiteOr(end.y, 0);
+    const segmentLength = Math.hypot(endX - startX, endY - startY);
+    if (!Number.isFinite(segmentLength) || segmentLength <= 1.0e-6) {
+      continue;
+    }
+    if (accumulated + segmentLength >= distanceM) {
+      const ratio = Math.max(
+        0,
+        Math.min(1, (distanceM - accumulated) / segmentLength),
+      );
+      return {
+        x: startX + ratio * (endX - startX),
+        y: startY + ratio * (endY - startY),
+      };
+    }
+    accumulated += segmentLength;
+  }
+  return points[points.length - 1] ?? null;
+}
+
+function egoToLanePointDistance(
+  ego: Point2D,
+  point: Point2D | null | undefined,
+): number | null {
+  if (point == null || ego.x == null || ego.y == null) {
+    return null;
+  }
+  const egoX = finiteOr(ego.x, NaN);
+  const egoY = finiteOr(ego.y, NaN);
+  const pointX = finiteOr(point.x, NaN);
+  const pointY = finiteOr(point.y, NaN);
+  if (
+    !Number.isFinite(egoX) ||
+    !Number.isFinite(egoY) ||
+    !Number.isFinite(pointX) ||
+    !Number.isFinite(pointY)
+  ) {
+    return null;
+  }
+  return Math.hypot(pointX - egoX, pointY - egoY);
+}
+
+interface LaneSlCoordinate {
+  s: number;
+  l: number;
+}
+
+interface LaneTopologySlCoordinates {
+  start: LaneSlCoordinate;
+  end: LaneSlCoordinate;
+}
+
+const kMaxLanePointJumpM = 20.0;
+
+function normalizeLaneComponent(
+  component: NumericPoint2D[],
+): NumericPoint2D[] | null {
+  if (component.length < 2) {
+    return null;
+  }
+  const unique: NumericPoint2D[] = [];
+  component.forEach((point) => {
+    const previous = unique[unique.length - 1];
+    if (
+      previous == null ||
+      Math.hypot(point.x - previous.x, point.y - previous.y) > 1.0e-6
+    ) {
+      unique.push(point);
+    }
+  });
+  if (unique.length < 2) {
+    return null;
+  }
+
+  let increasing = false;
+  let decreasing = false;
+  for (let index = 1; index < unique.length; ++index) {
+    const dx = unique[index].x - unique[index - 1].x;
+    increasing = increasing || dx > 1.0e-6;
+    decreasing = decreasing || dx < -1.0e-6;
+  }
+  if (increasing && decreasing) {
+    return null;
+  }
+  return decreasing ? unique.reverse() : unique;
+}
+
+function polylineLength(points: NumericPoint2D[]): number {
+  let length = 0;
+  for (let index = 1; index < points.length; ++index) {
+    length += Math.hypot(
+      points[index].x - points[index - 1].x,
+      points[index].y - points[index - 1].y,
+    );
+  }
+  return length;
+}
+
+function normalizedLanePoints(points: Point2D[]): NumericPoint2D[] {
+  const finitePoints = validPoints(points)
+    .map((point) => ({
+      x: finiteOr(point.x, NaN),
+      y: finiteOr(point.y, NaN),
+    }));
+  const components: NumericPoint2D[][] = [];
+  let component: NumericPoint2D[] = [];
+  finitePoints.forEach((point) => {
+    const previous = component[component.length - 1];
+    if (
+      previous != null &&
+      Math.hypot(point.x - previous.x, point.y - previous.y) >
+        kMaxLanePointJumpM
+    ) {
+      components.push(component);
+      component = [];
+    }
+    component.push(point);
+  });
+  if (component.length > 0) {
+    components.push(component);
+  }
+
+  let best: NumericPoint2D[] = [];
+  let bestLength = 0;
+  components.forEach((candidate) => {
+    const normalized = normalizeLaneComponent(candidate);
+    if (normalized == null) {
+      return;
+    }
+    const length = polylineLength(normalized);
+    if (length > bestLength) {
+      best = normalized;
+      bestLength = length;
+    }
+  });
+  return best;
+}
+
+function projectPointToLaneSl(
+  point: Point2D,
+  lanePoints: Point2D[],
+): LaneSlCoordinate | null {
+  const pointX = finiteOr(point.x, NaN);
+  const pointY = finiteOr(point.y, NaN);
+  if (!Number.isFinite(pointX) || !Number.isFinite(pointY)) {
+    return null;
+  }
+  const points = normalizedLanePoints(lanePoints);
+  if (points.length < 2) {
+    return null;
+  }
+
+  let accumulatedS = 0;
+  let best: { distance: number; coordinate: LaneSlCoordinate } | null = null;
+  for (let index = 1; index < points.length; ++index) {
+    const start = points[index - 1];
+    const end = points[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const segmentLength = Math.hypot(dx, dy);
+    if (!Number.isFinite(segmentLength) || segmentLength <= 1.0e-6) {
+      continue;
+    }
+    const ratio = clamp(
+      ((pointX - start.x) * dx + (pointY - start.y) * dy) /
+        (segmentLength * segmentLength),
+      0,
+      1,
+    );
+    const projectedX = start.x + ratio * dx;
+    const projectedY = start.y + ratio * dy;
+    const relativeX = pointX - projectedX;
+    const relativeY = pointY - projectedY;
+    const distance = Math.hypot(relativeX, relativeY);
+    const lateral = (dx * relativeY - dy * relativeX) / segmentLength;
+    const candidate = {
+      distance,
+      coordinate: {
+        s: accumulatedS + ratio * segmentLength,
+        l: lateral,
+      },
+    };
+    if (best == null || candidate.distance < best.distance) {
+      best = candidate;
+    }
+    accumulatedS += segmentLength;
+  }
+  return best?.coordinate ?? null;
+}
+
+function laneTopologySlCoordinates(
+  laneLine: LaneLineDebug,
+  topology: NonNullable<LaneLineDebug["lane_topology"]>[number],
+  ego: Point2D,
+): LaneTopologySlCoordinates | null {
+  if (!topology.valid) {
+    return null;
+  }
+  const egoSl = projectPointToLaneSl(ego, laneLine.points);
+  if (egoSl == null) {
+    return null;
+  }
+  const start = {
+    s: topology.start_s - egoSl.s,
+    l: -egoSl.l,
+  };
+  const end = {
+    s: topology.end_s - egoSl.s,
+    l: -egoSl.l,
+  };
+  return { start, end };
+}
+
+function formatSlCoordinate(coordinate: LaneSlCoordinate | null): string {
+  return coordinate == null
+    ? "-"
+    : "s=" +
+        formatMetric(coordinate.s, 2, "m") +
+        ",l=" +
+        formatMetric(coordinate.l, 2, "m");
 }
 
 function formatMetric(
@@ -3476,7 +3762,8 @@ function hasMeasurementGeometry(measurement: MeasurementState): boolean {
 }
 
 function isOccCollisionSource(source: unknown): boolean {
-  return String(source ?? "") === "OCC_COLLISION";
+  const value = String(source ?? "");
+  return value === "OCC" || value === "OCC_COLLISION";
 }
 
 function hasOccCollisionEvent(frame: SafetyGuardianDebugFrame): boolean {
@@ -3747,6 +4034,40 @@ function drawFrame(
         laneLine,
         transform,
       );
+      if (!isRefLine && visibility.lane) {
+        (laneLine.lane_topology ?? []).forEach((topology, index) => {
+          const label = laneTopologyLabel(topology);
+          if (label == null) {
+            return;
+          }
+          const anchor = laneLinePointAtDistance(
+            normalizedLanePoints(laneLine.points),
+            (topology.start_s + topology.end_s) * 0.5,
+          );
+          if (anchor == null) {
+            return;
+          }
+          const topologySl = laneTopologySlCoordinates(laneLine, topology, {
+            x: frame.ego.x,
+            y: frame.ego.y,
+          });
+          const range =
+            "start{" +
+            formatSlCoordinate(topologySl?.start ?? null) +
+            "} end{" +
+            formatSlCoordinate(topologySl?.end ?? null) +
+            "}";
+          addLabel(
+            layers.labels,
+            label.text + " " + range,
+            anchor,
+            transform,
+            label.color,
+            8,
+            -22 - index * 16,
+          );
+        });
+      }
     });
   }
 
@@ -3949,7 +4270,9 @@ function drawFrame(
         : key === "occObstacle"
           ? layers.occObstacle
           : layers.occTarget;
-    const occStyle = rawOccSourceStyle(polygon.source);
+    const occStyle = isVirtualSceneObject(polygon)
+      ? virtualSceneStyle()
+      : rawOccSourceStyle(polygon.source);
     const futurePolygon = futureSnapshotMode
       ? predictedOccPolygon(polygon, predictionTimeSec)
       : null;
@@ -3983,8 +4306,9 @@ function drawFrame(
     kind: "static" | "dynamic",
     layer: Graphics,
   ) => {
-    const occStyle = classifiedOccStyle(kind);
     polygons.forEach((polygon, index) => {
+      const isVirtual = isVirtualSceneObject(polygon);
+      const occStyle = isVirtual ? virtualSceneStyle() : classifiedOccStyle(kind);
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -4014,12 +4338,14 @@ function drawFrame(
           timeDomainHorizonSec,
         );
       }
-      if (center != null && kind === "dynamic") {
+      if (center != null && (isVirtual || kind === "dynamic")) {
+        const idText =
+          polygon.has_id && polygon.id != null
+            ? String(polygon.id)
+            : String(index);
         addLabel(
           layers.labels,
-          polygon.has_id && polygon.id != null
-            ? `dynamic occ ${polygon.id}`
-            : `dynamic occ ${index}`,
+          isVirtual ? `虚拟 occ ${idText}` : `dynamic occ ${idText}`,
           center,
           transform,
           occStyle.stroke,
@@ -4098,11 +4424,20 @@ function drawFrame(
         timeDomainHorizonSec,
         forceCv,
       );
-      const predictionClass = String(obstacle.classification ?? "");
-      if (!isPlaying && predictionClass.length > 0) {
+      const predictionClass = String(obstacle.classification ?? "").replace(
+        "_fallback",
+        "",
+      );
+      const isVirtual = isVirtualSceneObject(obstacle);
+      if (isVirtual || (!isPlaying && predictionClass.length > 0)) {
+        const labelParts = [
+          isVirtual ? "虚拟" : "",
+          predictionClass,
+          String(obstacle.id),
+        ].filter((part) => part.length > 0);
         addLabel(
           layers.labels,
-          `${predictionClass.replace("_fallback", "")} ${obstacle.id}`,
+          labelParts.join(" "),
           displayCenter,
           transform,
           obstacleStyle.stroke,
@@ -4213,7 +4548,8 @@ function drawFrame(
           .filter((obstacle) => obstacle.id === targetId)
           .forEach((obstacle) => {
             const currentEvidencePolygon =
-              evidence.source === "COLLISION"
+              evidenceType(evidence) === "COLLISION" ||
+                evidenceType(evidence) === "FRONT_VEHICLE"
                 ? collisionObstacleFootprint(obstacle)
                 : obstacle.polygon;
             const futurePrediction = futureSnapshotMode
@@ -4262,7 +4598,7 @@ function drawFrame(
             );
           });
       } else if (
-        isOccCollisionSource(evidence.source) &&
+        isOccCollisionSource(evidenceType(evidence)) &&
         !occCollisionEventVisible
       ) {
         const occIndex = occIndexFromTargetId(evidence.target_id);
@@ -4561,8 +4897,10 @@ function inspectFrameAt(
         displayPolygon.length >= 3 &&
         isScreenPointInPolygon(pointer, displayPolygon, transform);
       consider(inside ? 0 : distance2D(pointer, center), 8, 26, {
-        kind: "Prediction",
-        title: `obstacle ${obstacle.id}`,
+        kind: isVirtualSceneObject(obstacle) ? "Virtual" : "Prediction",
+        title: isVirtualSceneObject(obstacle)
+          ? `虚拟 obstacle ${obstacle.id}`
+          : `obstacle ${obstacle.id}`,
         color: colorNumberToCss(obstacleStyle.stroke),
         screenX: center.x,
         screenY: center.y,
@@ -4605,6 +4943,65 @@ function inspectFrameAt(
         { label: "source", value: formatValue(laneLine.source) },
         { label: "points", value: String(laneLine.points.length) },
       ];
+      if (!isRefLine && laneLine.type !== "LANE_CENTER") {
+        fields.push({
+          label: "ego_to_lane_start",
+          value: formatMetric(
+            egoToLanePointDistance(
+              { x: frame.ego.x, y: frame.ego.y },
+              laneLine.points[0],
+            ),
+            2,
+            "m",
+          ),
+        });
+        fields.push({
+          label: "ego_to_lane_end",
+          value: formatMetric(
+            egoToLanePointDistance(
+              { x: frame.ego.x, y: frame.ego.y },
+              laneLine.points[laneLine.points.length - 1],
+            ),
+            2,
+            "m",
+          ),
+        });
+      }
+      if (!isRefLine && laneLine.lane_topology != null) {
+        const topologyText = laneLine.lane_topology
+          .map((topology) => {
+            let state = topology.lane_overlap ? "OVERLAP" : "NO_OVERLAP";
+            if (topology.lane_split) {
+              state = "SPLIT";
+            } else if (topology.lane_merge) {
+              state = "MERGE";
+            } else if (topology.lane_cross) {
+              state = "CROSS";
+            }
+            const partner =
+              topology.overlap_lane_id !== 0
+                ? " lane=" + String(topology.overlap_lane_id)
+                : "";
+            if (!topology.valid) {
+              return state + partner;
+            }
+            const topologySl = laneTopologySlCoordinates(laneLine, topology, {
+              x: frame.ego.x,
+              y: frame.ego.y,
+            });
+            return (
+              state +
+              partner +
+              " [start{" +
+              formatSlCoordinate(topologySl?.start ?? null) +
+              "}, end{" +
+              formatSlCoordinate(topologySl?.end ?? null) +
+              "}]"
+            );
+          })
+          .join("; ");
+        fields.push({ label: "lane_topology", value: topologyText });
+      }
       if (boundaryType != null) {
         fields.splice(2, 0, {
           label: "boundary",
@@ -4884,7 +5281,9 @@ function inspectFrameAt(
         : layerKey === "occObstacle"
           ? "OCC Obstacle"
           : "OCC Inner";
-    const occStyle = rawOccSourceStyle(polygon.source);
+    const occStyle = isVirtualSceneObject(polygon)
+      ? virtualSceneStyle()
+      : rawOccSourceStyle(polygon.source);
     const rawPolygon =
       rawOccPolygonAtIndex(infoFrame, "occ_polygons", index) ?? polygon;
     const occFields = occPolygonInfoFields(rawPolygon, [
@@ -4925,8 +5324,9 @@ function inspectFrameAt(
     if (!visible) {
       return;
     }
-    const occStyle = classifiedOccStyle(kind);
     classifiedOccEntries(frame, kind).forEach(({ polygon, index, list }) => {
+      const isVirtual = isVirtualSceneObject(polygon);
+      const occStyle = isVirtual ? virtualSceneStyle() : classifiedOccStyle(kind);
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -4947,11 +5347,15 @@ function inspectFrameAt(
       ]);
       if (currentHit) {
         consider(inside ? 0 : finiteOr(edgeDistance, 8), priority, 8, {
-          kind: kind === "dynamic" ? "Dynamic OCC" : "Static OCC",
+          kind: isVirtual
+            ? "Virtual OCC"
+            : kind === "dynamic"
+              ? "Dynamic OCC"
+              : "Static OCC",
           title:
             polygon.has_id && polygon.id != null
-              ? `${kind} occ ${polygon.id}`
-              : `${kind} occ ${index}`,
+              ? `${isVirtual ? "虚拟" : kind} occ ${polygon.id}`
+              : `${isVirtual ? "虚拟" : kind} occ ${index}`,
           color: colorNumberToCss(occStyle.stroke),
           screenX,
           screenY,

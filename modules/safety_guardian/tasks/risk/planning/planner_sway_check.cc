@@ -27,8 +27,7 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
     const PlanningMonitorConfig& config) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_sway";
-  if (!config.planner_sway_enabled || !chassis_state.valid ||
-      !chassis_state.steer_angle_valid ||
+  if (!config.planner_sway_enabled || !chassis_state.steer_angle_valid ||
       !std::isfinite(chassis_state.steer_angle_rad)) {
     return result;
   }

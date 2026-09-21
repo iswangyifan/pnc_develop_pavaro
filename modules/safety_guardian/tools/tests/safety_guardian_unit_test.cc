@@ -23,6 +23,8 @@
 #include "common/input/input_snapshot.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence.h"
+#include "common/debug/collision_event_debug.h"
 #include "interface/pavaro/conversion.h"
 #include "safety_guardian.h"
 #include "tasks/builders/ego_capability_limits_task.h"
@@ -63,24 +65,15 @@ void ExpectNear(double actual, double expected, double tolerance,
 
 bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
   return lhs.evidence_id == rhs.evidence_id &&
-         lhs.evidence_key == rhs.evidence_key && lhs.source == rhs.source &&
-         lhs.severity == rhs.severity && lhs.direction == rhs.direction &&
-         lhs.hazard_class == rhs.hazard_class &&
-         lhs.target_id == rhs.target_id && lhs.ttc_sec == rhs.ttc_sec &&
-         lhs.center_distance_m == rhs.center_distance_m &&
-         lhs.contour_distance_m == rhs.contour_distance_m &&
-         lhs.buffered_contour_distance_m ==
-             rhs.buffered_contour_distance_m &&
-         lhs.stop_corridor_distance_m == rhs.stop_corridor_distance_m &&
-         lhs.longitudinal_distance_m == rhs.longitudinal_distance_m &&
-         lhs.lateral_distance_m == rhs.lateral_distance_m &&
-         lhs.time_to_overlap_sec == rhs.time_to_overlap_sec &&
-         lhs.time_to_min_distance_sec == rhs.time_to_min_distance_sec &&
-         lhs.stop_margin_m == rhs.stop_margin_m &&
-         lhs.confidence == rhs.confidence &&
-         lhs.allow_brake == rhs.allow_brake &&
-         lhs.forbid_left == rhs.forbid_left &&
-         lhs.forbid_right == rhs.forbid_right && lhs.reason == rhs.reason;
+         lhs.evidence_key == rhs.evidence_key && lhs.type == rhs.type &&
+         lhs.severity == rhs.severity &&
+         EvidenceTargetId(lhs) == EvidenceTargetId(rhs) &&
+         EvidenceTtcSec(lhs) == EvidenceTtcSec(rhs) &&
+         lhs.suggested_action.lateral_not_action ==
+             rhs.suggested_action.lateral_not_action &&
+         lhs.suggested_action.lon_not_action ==
+             rhs.suggested_action.lon_not_action &&
+         lhs.reason == rhs.reason;
 }
 
 std::shared_ptr<DependencyInjector> MakeInjector(
@@ -1724,6 +1717,89 @@ void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
   }
 }
 
+void TestWorldModelTaskMixesVirtualIntoProcessTasks() {
+  InputSnapshot input;
+  input.prediction.received = true;
+  input.prediction.last_receive_time_sec = 10.0;
+  input.prediction_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  auto* real_obs =
+      input.prediction_snapshot.add_prediction_obstacle()
+          ->mutable_perception_obstacle();
+  real_obs->set_id(17);
+  real_obs->set_length(4.0);
+  real_obs->set_width(2.0);
+  real_obs->mutable_position()->set_x(12.0);
+  real_obs->set_fusion_state(32);
+  real_obs->set_is_debug_obstacle(1);
+
+  input.has_virtual_prediction = true;
+  auto* virtual_obs =
+      input.virtual_prediction_snapshot.add_prediction_obstacle()
+          ->mutable_perception_obstacle();
+  virtual_obs->set_id(900001);
+  virtual_obs->set_length(4.5);
+  virtual_obs->set_width(1.8);
+  virtual_obs->mutable_position()->set_x(40.0);
+  virtual_obs->set_fusion_state(32);
+  virtual_obs->set_is_debug_obstacle(1);
+
+  input.occ_obstacles.received = true;
+  input.occ_obstacles.last_receive_time_sec = 10.0;
+  input.occ_obstacle_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  auto* real_occ = input.occ_obstacle_snapshot.add_occ_obstacles();
+  real_occ->set_id(42);
+  const auto add_real_occ_point = [real_occ](double x, double y) {
+    auto* point = real_occ->add_points();
+    point->set_x(x);
+    point->set_y(y);
+  };
+  add_real_occ_point(1.0, -1.0);
+  add_real_occ_point(2.0, -1.0);
+  add_real_occ_point(2.0, 1.0);
+  add_real_occ_point(1.0, 1.0);
+
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  WorldModelTask world_task(MakeInjector());
+  ExpectTrue(world_task.Execute(&frame, &output),
+             "WorldModelTask virtual mix Execute");
+  ExpectTrue(frame.world_model().prediction_obstacles.size() == 2,
+             "real and virtual prediction should mix in world model");
+  ExpectTrue(frame.world_model().occ_polygons.size() == 1,
+             "only real OCC should enter world model");
+  bool saw_virtual_obs = false;
+  bool saw_real_obs = false;
+  for (const auto& obstacle : frame.world_model().prediction_obstacles) {
+    if (obstacle.id == 900001) {
+      saw_virtual_obs = obstacle.is_virtual;
+    }
+    if (obstacle.id == 17) {
+      saw_real_obs = !obstacle.is_virtual;
+    }
+  }
+  ExpectTrue(saw_virtual_obs && saw_real_obs,
+             "virtual flag should mark only injected prediction");
+  ExpectTrue(frame.world_model().occ_polygons.front().id == 42 &&
+                 !frame.world_model().occ_polygons.front().is_virtual,
+             "real OCC should stay unmarked");
+
+  ProcessObstacleInputs(&frame, SafetyGuardianConfig{});
+  ExpectTrue(frame.world_model().processed_prediction_obstacles.size() == 2,
+             "PredictionObstacleProcessTask should keep mixed obstacles");
+  ExpectTrue(frame.world_model().processed_occ_polygons.size() == 1,
+             "OccProcessTask should keep real OCC only");
+  bool processed_virtual_obs = false;
+  for (const auto& obstacle :
+       frame.world_model().processed_prediction_obstacles) {
+    if (obstacle.id == 900001) {
+      processed_virtual_obs = obstacle.is_virtual;
+    }
+  }
+  ExpectTrue(processed_virtual_obs,
+             "processed prediction should keep virtual flag");
+}
+
 SafetyGuardianConfig MakePredictionFutureFootprintTestConfig() {
   SafetyGuardianConfig config;
   auto *collision = &config.prediction_obstacle_collision;
@@ -2194,7 +2270,7 @@ void ExpectOccDistanceThresholdSeverity(double body_clearance_m,
     if (evidence != nullptr) {
       ExpectTrue(evidence->severity == expected_severity,
                  case_name + " proximity severity");
-      ExpectTrue(evidence->source == RiskSource::OCC_COLLISION,
+      ExpectTrue(evidence->type == RiskType::UNKNOWN,
                  case_name + " proximity source");
     }
   }
@@ -2298,7 +2374,7 @@ void TestOccCollisionEmitsCollisionEvent() {
              "occ collision should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
-    ExpectTrue(event.source == RiskSource::OCC_COLLISION,
+    ExpectTrue(event.source == CollisionEventSource::OCC,
                "occ collision event source");
     ExpectTrue(event.target_id == "occ_polygon:1",
                "occ collision event target polygon index");
@@ -3202,6 +3278,7 @@ int main() {
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
   deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingTime();
+  deepway::safety_guardian::TestWorldModelTaskMixesVirtualIntoProcessTasks();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureBufferOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureFootprintUsesRearOffset();

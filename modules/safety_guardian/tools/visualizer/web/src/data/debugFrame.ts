@@ -2,6 +2,31 @@ export const DEBUG_FRAME_SCHEMA = "safety_guardian.debug_frame.v2";
 
 export type RiskSeverity = "NONE" | "WARNING" | "IMMINENT" | "CRITICAL";
 
+export type RiskType =
+  | "UNKNOWN"
+  | "EGO_TRAJECTORY_SANITY"
+  | "EGO_SWAY"
+  | "EGO_CROSSLANE"
+  | "EGO_ROAD_DEPARTURE"
+  | "EGO_SLIPPERY_ROAD"
+  | "EGO_ROLLOVER"
+  | "EGO_DRIFTING"
+  | "EGO_INSUFFICIENT_BRAKING"
+  | "FRONT_VEHICLE"
+  | "FRONT_VRU"
+  | "FRONT_BLIND_ZONE"
+  | "SIDE_SQUEEZE"
+  | "SIDE_MERGING"
+  | "SIDE_VRU"
+  | "REAR_FAST_APPROACH"
+  | "MULTIPLE_VRU"
+  | "VRU_ABNORMAL"
+  | "POTENTIAL_CUT_IN"
+  | "WRONG_WAY"
+  | "PLATOON_LEAD_FCW";
+
+export type CollisionEventSource = "NONE" | "PREDICTION" | "OCC";
+
 export type RiskSource =
   | "NONE"
   | "INPUT_HEALTH"
@@ -11,7 +36,9 @@ export type RiskSource =
   | "OCC_COLLISION"
   | "MAIN_FUNCTION"
   | "DYNAMICS"
-  | "PLATOON";
+  | "PLATOON"
+  | RiskType
+  | CollisionEventSource;
 
 export interface Point2D {
   x: number | null;
@@ -112,6 +139,7 @@ export interface ObstacleDebug {
   tracking_time?: number | null;
   fusion_state?: number | null;
   is_debug_obstacle?: number | null;
+  is_virtual?: boolean | null;
   polygon: Point2D[];
   collision_info?: CollisionInfoDebug | null;
   region?: ObstacleRegionDebug | null;
@@ -141,6 +169,7 @@ export interface OccPolygonDebug {
   tracking_time?: number | null;
   platoon_veh_order?: number | null;
   source?: string | null;
+  is_virtual?: boolean | null;
   points: Point2D[];
   collision_info?: CollisionInfoDebug | null;
 }
@@ -193,6 +222,20 @@ export interface LaneLineDebug {
   points: Point2D[];
   /** Parallel to points for road boundaries (curb/barrier/natural/...). */
   boundary_types?: string[];
+  lane_topology?: LaneTopologyDebug[];
+}
+
+export interface LaneTopologyDebug {
+  lane_id: number;
+  overlap_lane_id: number;
+  start_s: number;
+  end_s: number;
+  lane_length: number;
+  lane_split: boolean;
+  lane_merge: boolean;
+  lane_cross: boolean;
+  lane_overlap: boolean;
+  valid: boolean;
 }
 
 export interface PlatoonObjectDebug {
@@ -266,7 +309,8 @@ export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
 export interface RiskEvidenceDebug {
   evidence_id?: string | null;
   evidence_key?: string | null;
-  source: RiskSource;
+  type?: RiskType | string | null;
+  source?: RiskSource | string | null;
   severity: RiskSeverity;
   direction: RiskDirection;
   target_id: string;
@@ -280,7 +324,12 @@ export interface RiskEvidenceDebug {
   time_to_overlap_sec?: number | null;
   time_to_min_distance_sec?: number | null;
   stop_margin_m?: number | null;
+  gap_m?: number | null;
   confidence: number | null;
+  lateral_not_action?: string | null;
+  lon_not_action?: string | null;
+  min_lateral_offset_m?: number | null;
+  target_deceleration_mps2?: number | null;
   brake_feasibility_evaluated?: boolean | null;
   brake_feasible?: boolean | null;
   required_deceleration_mps2?: number | null;
@@ -289,6 +338,20 @@ export interface RiskEvidenceDebug {
   effective_brake_distance_m?: number | null;
   closing_speed_mps?: number | null;
   reason: string;
+}
+
+export function evidenceType(
+  evidence: Pick<RiskEvidenceDebug, "type" | "source"> | null | undefined,
+): string {
+  const type = evidence?.type;
+  if (type != null && String(type).length > 0) {
+    return String(type);
+  }
+  const source = evidence?.source;
+  if (source != null && String(source).length > 0) {
+    return String(source);
+  }
+  return "UNKNOWN";
 }
 
 export interface ActionDebug {
@@ -309,19 +372,49 @@ export interface TrajectoryTrackingControlDebug {
   nearest_point_index?: number | null;
   target_point_index?: number | null;
   lookahead_m?: number | null;
+  speed_mps?: number | null;
+  speed_kph?: number | null;
+  yaw_rate_radps?: number | null;
+  measured_steer_deg?: number | null;
+  vehicle_mass_kg?: number | null;
   cross_track_error_m?: number | null;
-  heading_error_rad?: number | null;
+  heading_error_deg?: number | null;
+  preview_heading_error_deg?: number | null;
+  heading_error_combine_deg?: number | null;
+  preview_time_sec?: number | null;
+  lat_err_k?: number | null;
+  heading_err_gain?: number | null;
   target_x?: number | null;
   target_y?: number | null;
   target_heading?: number | null;
   target_curvature?: number | null;
+  curvature_feedforward_preview_time_sec?: number | null;
+  curvature_feedforward_kappa?: number | null;
+  curvature_feedforward_wheelbase_m?: number | null;
+  lateral_integral_deg?: number | null;
   feedforward_steering_deg?: number | null;
+  curvature_feedforward_steering_deg?: number | null;
   feedback_steering_deg?: number | null;
+  stanley_steering_deg?: number | null;
+  yaw_rate_error?: number | null;
+  yaw_rate_kp?: number | null;
+  yaw_rate_err_gain?: number | null;
+  yaw_rate_pid_output?: number | null;
+  yaw_rate_feedback_raw_deg?: number | null;
+  yaw_rate_feedback_deg?: number | null;
+  yaw_rate_blend_weight?: number | null;
+  steer_d_term_deg?: number | null;
+  steering_offset_deg?: number | null;
   requested_steering_deg?: number | null;
+  max_abs_steer_deg?: number | null;
+  max_steer_rate_degps?: number | null;
+  rate_limit_origin_deg?: number | null;
   limited_steering_deg?: number | null;
   steering_rate_degps?: number | null;
   steering_clamped?: boolean | null;
   steering_rate_clamped?: boolean | null;
+  stop_flg?: boolean | null;
+  activation_seeded?: boolean | null;
   rejection_reason?: string | null;
 }
 
@@ -925,11 +1018,11 @@ export function detectedRiskSummary(frame: SafetyGuardianDebugFrame): {
   };
   considerRiskCandidate(
     frame.safety_codriver?.highest_risk?.severity,
-    frame.safety_codriver?.highest_risk?.source,
+    evidenceType(frame.safety_codriver?.highest_risk),
     best,
   );
   for (const evidence of frame.risk_evidences ?? []) {
-    considerRiskCandidate(evidence.severity, evidence.source, best);
+    considerRiskCandidate(evidence.severity, evidenceType(evidence), best);
   }
   for (const event of frame.collision_events ?? []) {
     if (event.valid === false) {

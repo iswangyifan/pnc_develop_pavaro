@@ -13,11 +13,11 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Lead-vehicle front collision channel: path-collision vs ego predicted
-// trajectory (planning motion), same HMI bits as FCW. Same-direction first;
-// WARNING on path hit within warning_ttc_sec; IMMINENT / CRITICAL = path TTC
-// AND required ego decel AND hard-brake proximity (driving-corridor FCW,
-// no crossing, no gap ladder).
+// Lead-vehicle front collision channel: path-collision vs the control-adjusted
+// planning trajectory (planning x/y/theta and v/relative_time), same HMI bits
+// as FCW. Same-direction first; WARNING on path hit within warning_ttc_sec;
+// IMMINENT / CRITICAL = path TTC AND required ego decel AND hard-brake
+// proximity (driving-corridor FCW, no crossing, no gap ladder).
 class PlatoonSafetyTask : public Task {
  public:
   explicit PlatoonSafetyTask(

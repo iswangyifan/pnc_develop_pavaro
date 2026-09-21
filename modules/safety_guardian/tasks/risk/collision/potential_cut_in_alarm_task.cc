@@ -319,21 +319,6 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  // Same-side suppress: when side_merging latched, drop cut-in on that side only.
-  bool suppress_left = false;
-  bool suppress_right = false;
-  if (config.suppress_when_side_merging && alarms->side_merging_warn.active) {
-    for (const auto& evidence :
-         frame->safety_codriver_model().risk_ledger.evidences()) {
-      if (evidence.source != RiskSource::CLASSIFIED ||
-          evidence.hazard_class != RiskHazardClass::SIDE_MERGING) {
-        continue;
-      }
-      suppress_left = suppress_left || evidence.forbid_left;
-      suppress_right = suppress_right || evidence.forbid_right;
-    }
-  }
-
   const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
@@ -421,18 +406,14 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);
     const bool left_hit =
-        !suppress_left && left_roi && kin_L &&
+        left_roi && kin_L &&
         ((left_coll && coll_action) || left_soft);
     const bool right_hit =
-        !suppress_right && right_roi && kin_R &&
+        right_roi && kin_R &&
         ((right_coll && coll_action) || right_soft);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
-      if (suppress_left || suppress_right) {
-        ADEBUG << "cut-in cand id=" << obstacle.id
-               << " miss=suppressed_side_merging"
-               << " suppress=" << SideLabel(suppress_left, suppress_right);
-      } else if (lat_ok && !lon_ok) {
+      if (lat_ok && !lon_ok) {
         ADEBUG << "cut-in cand id=" << obstacle.id
                << " miss=lon_window"
                << " s_at=" << MetricStr(s_at_lat)
@@ -514,10 +495,11 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskHazardClass::POTENTIAL_CUT_IN, best_severity, "potential_cut_in",
+        RiskType::POTENTIAL_CUT_IN, best_severity, "potential_cut_in",
         classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
         hit_right, true,
-        classified_alarm::FindProcessedObstacle(processed, hit_id));
+        classified_alarm::FindProcessedObstacle(processed, hit_id),
+        std::nullopt, best_gap, best_ttc_lat, best_v_close);
   }
 
   std::string info;

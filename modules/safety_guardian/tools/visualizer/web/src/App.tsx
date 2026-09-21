@@ -1,6 +1,8 @@
 import {
   BarChart3,
+  Box,
   Copy,
+  Gauge,
   Home,
   LineChart,
   PanelRight,
@@ -41,6 +43,24 @@ import {
   loadTakeoverWindowSettings,
   takeoverPopupFeatures,
 } from "./analysis/takeoverSettings";
+import { buildTaskTimingSeries } from "./analysis/taskTimingAnalysis";
+import { buildControlAnalysisSeries } from "./analysis/controlAnalysis";
+import {
+  ControlAnalysisChannelMessage,
+  controlAnalysisUrl,
+  createControlAnalysisChannel,
+} from "./analysis/controlAnalysisChannel";
+import { controlAnalysisPopupFeatures } from "./analysis/controlAnalysisSettings";
+import {
+  virtualScenePopupFeatures,
+  virtualSceneUrl,
+} from "./analysis/virtualSceneChannel";
+import {
+  TaskTimingChannelMessage,
+  createTaskTimingChannel,
+  taskTimingUrl,
+} from "./analysis/taskTimingChannel";
+import { taskTimingPopupFeatures } from "./analysis/taskTimingSettings";
 import { DebugCopyRange, RiskChart } from "./charts/RiskChart";
 import { CustomPlotPanel } from "./charts/CustomPlotPanel";
 import {
@@ -60,7 +80,7 @@ import {
 import {
   DebugLogMetadata,
   loadDefaultDebugLog,
-  readDebugFile,
+  readDebugFiles,
 } from "./data/debugLogLoader";
 import { adaptDisplayFrame } from "./data/displayFrame";
 import {
@@ -569,11 +589,17 @@ export function App(): JSX.Element {
   const currentIndexRef = useRef(0);
   const chartPreviewBaseIndexRef = useRef<number | null>(null);
   const takeoverPreviewBaseIndexRef = useRef<number | null>(null);
+  const taskTimingPreviewBaseIndexRef = useRef<number | null>(null);
+  const controlAnalysisPreviewBaseIndexRef = useRef<number | null>(null);
   const copyStatusTimerRef = useRef<number | null>(null);
   const copySizeTimerRef = useRef<number | null>(null);
   const worldViewRef = useRef<PixiWorldViewHandle | null>(null);
   const takeoverWindowRef = useRef<Window | null>(null);
   const takeoverChannelRef = useRef<BroadcastChannel | null>(null);
+  const taskTimingWindowRef = useRef<Window | null>(null);
+  const taskTimingChannelRef = useRef<BroadcastChannel | null>(null);
+  const controlAnalysisWindowRef = useRef<Window | null>(null);
+  const controlAnalysisChannelRef = useRef<BroadcastChannel | null>(null);
   const frameStepHoldRef = useRef<{
     holdTimeoutId: number | null;
     repeatIntervalId: number | null;
@@ -647,12 +673,14 @@ export function App(): JSX.Element {
   const showTakeoverAnalysisRef = useRef(showTakeoverAnalysis);
   const debugLogSourceRef = useRef(debugLogMetadata.sourcePath);
   const framesLengthRef = useRef(frames.length);
+  const framesRef = useRef(frames);
   takeoverEventsRef.current = takeoverEvents;
   takeoverSeriesRef.current = takeoverSeries;
   selectedTakeoverEventIdRef.current = selectedTakeoverEventId;
   showTakeoverAnalysisRef.current = showTakeoverAnalysis;
   debugLogSourceRef.current = debugLogMetadata.sourcePath;
   framesLengthRef.current = frames.length;
+  framesRef.current = frames;
 
   useEffect(() => {
     const channel = createTakeoverChannel();
@@ -774,6 +802,167 @@ export function App(): JSX.Element {
   }, []);
 
   useEffect(() => {
+    const channel = createTaskTimingChannel();
+    taskTimingChannelRef.current = channel;
+    if (channel == null) {
+      return;
+    }
+    const postBootstrap = () => {
+      if (taskTimingWindowRef.current == null || taskTimingWindowRef.current.closed) {
+        return;
+      }
+      channel.postMessage({
+        type: "bootstrap",
+        series: buildTaskTimingSeries(framesRef.current),
+        currentIndex: currentIndexRef.current,
+        sourceLabel: debugLogSourceRef.current || "loaded frames",
+      } satisfies TaskTimingChannelMessage);
+    };
+    const onMessage = (event: MessageEvent<TaskTimingChannelMessage>) => {
+      const message = event.data;
+      if (message == null || typeof message !== "object") {
+        return;
+      }
+      if (message.type === "request-bootstrap") {
+        postBootstrap();
+        return;
+      }
+      if (message.type === "seek") {
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, message.currentIndex),
+        );
+        taskTimingPreviewBaseIndexRef.current = null;
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        setIsPlaying(false);
+        return;
+      }
+      if (message.type === "preview-start") {
+        if (taskTimingPreviewBaseIndexRef.current == null) {
+          taskTimingPreviewBaseIndexRef.current = currentIndexRef.current;
+        }
+        setIsPlaying(false);
+        return;
+      }
+      if (message.type === "preview") {
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, message.currentIndex),
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        return;
+      }
+      if (message.type === "preview-end") {
+        const baseIndex = taskTimingPreviewBaseIndexRef.current;
+        taskTimingPreviewBaseIndexRef.current = null;
+        if (baseIndex == null) {
+          return;
+        }
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, baseIndex),
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        return;
+      }
+      if (message.type === "closed") {
+        taskTimingWindowRef.current = null;
+      }
+    };
+    channel.addEventListener("message", onMessage);
+    return () => {
+      channel.removeEventListener("message", onMessage);
+      channel.close();
+      taskTimingChannelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const channel = createControlAnalysisChannel();
+    controlAnalysisChannelRef.current = channel;
+    if (channel == null) {
+      return;
+    }
+    const postBootstrap = () => {
+      if (
+        controlAnalysisWindowRef.current == null ||
+        controlAnalysisWindowRef.current.closed
+      ) {
+        return;
+      }
+      channel.postMessage({
+        type: "bootstrap",
+        series: buildControlAnalysisSeries(framesRef.current),
+        currentIndex: currentIndexRef.current,
+        sourceLabel: debugLogSourceRef.current || "loaded frames",
+      } satisfies ControlAnalysisChannelMessage);
+    };
+    const onMessage = (event: MessageEvent<ControlAnalysisChannelMessage>) => {
+      const message = event.data;
+      if (message == null || typeof message !== "object") {
+        return;
+      }
+      if (message.type === "request-bootstrap") {
+        postBootstrap();
+        return;
+      }
+      if (message.type === "seek") {
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, message.currentIndex),
+        );
+        controlAnalysisPreviewBaseIndexRef.current = null;
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        setIsPlaying(false);
+        return;
+      }
+      if (message.type === "preview-start") {
+        if (controlAnalysisPreviewBaseIndexRef.current == null) {
+          controlAnalysisPreviewBaseIndexRef.current = currentIndexRef.current;
+        }
+        setIsPlaying(false);
+        return;
+      }
+      if (message.type === "preview") {
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, message.currentIndex),
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        return;
+      }
+      if (message.type === "preview-end") {
+        const baseIndex = controlAnalysisPreviewBaseIndexRef.current;
+        controlAnalysisPreviewBaseIndexRef.current = null;
+        if (baseIndex == null) {
+          return;
+        }
+        const nextIndex = Math.max(
+          0,
+          Math.min(framesLengthRef.current - 1, baseIndex),
+        );
+        currentIndexRef.current = nextIndex;
+        setCurrentIndex(nextIndex);
+        return;
+      }
+      if (message.type === "closed") {
+        controlAnalysisWindowRef.current = null;
+      }
+    };
+    channel.addEventListener("message", onMessage);
+    return () => {
+      channel.removeEventListener("message", onMessage);
+      channel.close();
+      controlAnalysisChannelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!showTakeoverAnalysis) {
       return;
     }
@@ -803,6 +992,56 @@ export function App(): JSX.Element {
     takeoverEvents,
     takeoverSeries,
   ]);
+
+  useEffect(() => {
+    if (taskTimingWindowRef.current == null || taskTimingWindowRef.current.closed) {
+      return;
+    }
+    taskTimingChannelRef.current?.postMessage({
+      type: "state",
+      currentIndex,
+    } satisfies TaskTimingChannelMessage);
+  }, [currentIndex]);
+
+  useEffect(() => {
+    if (taskTimingWindowRef.current == null || taskTimingWindowRef.current.closed) {
+      return;
+    }
+    taskTimingChannelRef.current?.postMessage({
+      type: "bootstrap",
+      series: buildTaskTimingSeries(frames),
+      currentIndex: currentIndexRef.current,
+      sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+    } satisfies TaskTimingChannelMessage);
+  }, [debugLogMetadata.sourcePath, frames]);
+
+  useEffect(() => {
+    if (
+      controlAnalysisWindowRef.current == null ||
+      controlAnalysisWindowRef.current.closed
+    ) {
+      return;
+    }
+    controlAnalysisChannelRef.current?.postMessage({
+      type: "state",
+      currentIndex,
+    } satisfies ControlAnalysisChannelMessage);
+  }, [currentIndex]);
+
+  useEffect(() => {
+    if (
+      controlAnalysisWindowRef.current == null ||
+      controlAnalysisWindowRef.current.closed
+    ) {
+      return;
+    }
+    controlAnalysisChannelRef.current?.postMessage({
+      type: "bootstrap",
+      series: buildControlAnalysisSeries(frames),
+      currentIndex: currentIndexRef.current,
+      sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+    } satisfies ControlAnalysisChannelMessage);
+  }, [debugLogMetadata.sourcePath, frames]);
 
   useEffect(() => {
     void loadDefaultDebugLog()
@@ -991,27 +1230,21 @@ export function App(): JSX.Element {
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file == null) {
+    const selected = event.target.files;
+    if (selected == null || selected.length === 0) {
       return;
     }
     try {
-      const loadedFrames = await readDebugFile(file);
+      const loadedLog = await readDebugFiles(Array.from(selected));
       applyLoadedDebugLog(
-        loadedFrames,
-        {
-          sourcePath: file.name,
-          timestamp:
-            Number.isFinite(file.lastModified) && file.lastModified > 0
-              ? new Date(file.lastModified).toISOString()
-              : null,
-          timestampKind: "modified",
-        },
-        file.name,
+        loadedLog.frames,
+        loadedLog.metadata,
+        loadedLog.metadata.sourcePath,
       );
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     }
+    event.target.value = "";
   };
 
   const updateLayer = (key: FlatLayerKey, value: boolean) => {
@@ -1168,6 +1401,79 @@ export function App(): JSX.Element {
       return;
     }
     openTakeoverAnalysis();
+  };
+
+  const openTaskTimingAnalysis = () => {
+    if (frames.length === 0) {
+      setStatus("没有可分析的 debug frames");
+      return;
+    }
+    const bootstrap = {
+      type: "bootstrap" as const,
+      series: buildTaskTimingSeries(frames),
+      currentIndex: currentIndexRef.current,
+      sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+    } satisfies TaskTimingChannelMessage;
+    const existing = taskTimingWindowRef.current;
+    if (existing != null && !existing.closed) {
+      existing.focus();
+      taskTimingChannelRef.current?.postMessage(bootstrap);
+      return;
+    }
+    const popup = window.open(
+      taskTimingUrl(),
+      "sg-task-timing",
+      taskTimingPopupFeatures(),
+    );
+    taskTimingWindowRef.current = popup;
+    if (popup == null) {
+      setStatus("无法打开独立窗口，请允许浏览器弹窗后重试");
+      return;
+    }
+    window.setTimeout(() => {
+      taskTimingChannelRef.current?.postMessage(bootstrap);
+    }, 300);
+  };
+
+  const openControlAnalysis = () => {
+    const bootstrap = {
+      type: "bootstrap" as const,
+      series: buildControlAnalysisSeries(frames),
+      currentIndex: currentIndexRef.current,
+      sourceLabel: debugLogMetadata.sourcePath || "loaded frames",
+    } satisfies ControlAnalysisChannelMessage;
+    const existing = controlAnalysisWindowRef.current;
+    if (existing != null && !existing.closed) {
+      existing.focus();
+      controlAnalysisChannelRef.current?.postMessage(bootstrap);
+      return;
+    }
+    const popup = window.open(
+      controlAnalysisUrl(),
+      "sg-control-analysis",
+      controlAnalysisPopupFeatures(),
+    );
+    controlAnalysisWindowRef.current = popup;
+    if (popup == null) {
+      setStatus("无法打开独立窗口，请允许浏览器弹窗后重试");
+      return;
+    }
+    window.setTimeout(() => {
+      controlAnalysisChannelRef.current?.postMessage(bootstrap);
+    }, 300);
+  };
+
+  const openVirtualScene = () => {
+    const popup = window.open(
+      virtualSceneUrl(),
+      "sg-virtual-scene",
+      virtualScenePopupFeatures(),
+    );
+    if (popup == null) {
+      setStatus("无法打开独立窗口，请允许浏览器弹窗后重试");
+    } else {
+      popup.focus();
+    }
   };
 
   const stepFrame = (direction: number) => {
@@ -1423,7 +1729,8 @@ export function App(): JSX.Element {
             <Upload size={17} />
             <span>Load</span>
             <input
-              accept=".jsonl,application/jsonl,text/plain"
+              accept=".jsonl,.log,application/jsonl,text/plain"
+              multiple
               onChange={handleFile}
               type="file"
             />
@@ -1437,6 +1744,22 @@ export function App(): JSX.Element {
           >
             <BarChart3 size={18} />
             <span>接管行为分析</span>
+          </button>
+          <button
+            onClick={openControlAnalysis}
+            title="打开独立窗口：跟踪误差 / 转角分解 / 输出转角；可加载 log 文件夹"
+            type="button"
+          >
+            <Gauge size={18} />
+            <span>控制分析</span>
+          </button>
+          <button
+            onClick={openVirtualScene}
+            title="打开虚拟场景库：配置场景号、触发条件和自车系障碍"
+            type="button"
+          >
+            <Box size={18} />
+            <span>虚拟场景</span>
           </button>
           <button
             aria-pressed={showDebugInfo}
@@ -1728,6 +2051,7 @@ export function App(): JSX.Element {
           <InspectorPanel
             activeLateralEscapeCandidateId={activeLateralEscapeCandidateId}
             currentFrame={currentFrame}
+            onOpenTaskTiming={openTaskTimingAnalysis}
             onSelectLateralEscapeCandidate={(id) => {
               setIsPlaying(false);
               setSelectedLateralEscapeCandidateId(id);

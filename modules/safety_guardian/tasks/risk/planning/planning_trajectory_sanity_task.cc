@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/frame/frame.h"
+#include "common/risk/risk_evidence_builder.h"
+
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -33,8 +36,8 @@ void PlanningTrajectorySanityTask::Reset() {}
 void PlanningTrajectorySanityTask::RecordIssue(
     const std::string& code, const std::string& reason,
     const std::string& metric_name, double metric_value,
-    const std::string& metric_unit, bool invalid, PrimaryDriverModel* model,
-    PlanningTrajectorySummary* summary) const {
+    const std::string& metric_unit, bool invalid, Frame* frame,
+    PrimaryDriverModel* model, PlanningTrajectorySummary* summary) const {
   if (model == nullptr || summary == nullptr) {
     return;
   }
@@ -56,6 +59,11 @@ void PlanningTrajectorySanityTask::RecordIssue(
   issue.metric_value = metric_value;
   issue.metric_unit = metric_unit;
   model->issues.emplace_back(std::move(issue));
+  if (frame != nullptr) {
+    frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(
+        BuildEgoPlanningEvidence(RiskType::EGO_TRAJECTORY_SANITY, reason, "",
+                                 metric_name, metric_value, metric_unit, 0.0));
+  }
 }
 
 bool PlanningTrajectorySanityTask::Execute(Frame* frame,
@@ -82,7 +90,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     RecordIssue("PLANNING_INPUT_MISSING_OR_STALE", summary->reason,
                 "topic_age", frame->timestamp_sec() -
                     primary_driver->planning_last_receive_time_sec,
-                "s", true, primary_driver, summary);
+                "s", true, frame, primary_driver, summary);
     return true;
   }
 
@@ -90,7 +98,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     summary->valid = false;
     summary->reason = "planning message is not available";
     RecordIssue("PLANNING_MESSAGE_UNAVAILABLE", summary->reason, "", 0.0,
-                "", true, primary_driver, summary);
+                "", true, frame, primary_driver, summary);
     return true;
   }
 
@@ -98,7 +106,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     summary->valid = false;
     summary->reason = "planning behavior is not available";
     RecordIssue("PLANNING_BEHAVIOR_UNAVAILABLE", summary->reason, "", 0.0,
-                "", true, primary_driver, summary);
+                "", true, frame, primary_driver, summary);
     return true;
   }
   const auto& planning = primary_driver->Planning();
@@ -106,24 +114,24 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
   summary->point_count = planning.trajectory.size();
   if (planning.estop) {
     RecordIssue("PLANNING_ESTOP_REPORTED", "planning reports estop", "", 0.0,
-                "", false, primary_driver, summary);
+                "", false, frame, primary_driver, summary);
   }
   if (planning.collision_risk) {
     RecordIssue("PLANNING_COLLISION_RISK_REPORTED",
                 "planning reports collision risk", "", 0.0, "", false,
-                primary_driver, summary);
+                frame, primary_driver, summary);
   }
 
   if (planning.trajectory.empty()) {
     RecordIssue("PLANNING_TRAJECTORY_EMPTY",
                 "planning trajectory point list is empty", "point_count", 0.0,
-                "count", true, primary_driver, summary);
+                "count", true, frame, primary_driver, summary);
   } else if (planning.trajectory.size() <
              config.min_trajectory_point_count) {
     RecordIssue("PLANNING_TRAJECTORY_TOO_FEW_POINTS",
                 "planning trajectory point count is too small", "point_count",
                 static_cast<double>(planning.trajectory.size()), "count", true,
-                primary_driver, summary);
+                frame, primary_driver, summary);
   }
 
   if (!planning.trajectory.empty()) {
@@ -141,7 +149,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
         RecordIssue("PLANNING_TRAJECTORY_NON_FINITE",
                     "planning trajectory contains non-finite value",
                     "point_index", static_cast<double>(i), "index", true,
-                    primary_driver, summary);
+                    frame, primary_driver, summary);
         continue;
       }
 
@@ -155,24 +163,24 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       if (point.v < config.min_speed_mps) {
         RecordIssue("PLANNING_TRAJECTORY_NEGATIVE_SPEED",
                     "planning trajectory contains negative speed", "speed",
-                    point.v, "m/s", true, primary_driver, summary);
+                    point.v, "m/s", true, frame, primary_driver, summary);
       } else if (point.v > config.max_speed_mps) {
         RecordIssue("PLANNING_TRAJECTORY_SPEED_LIMIT",
                     "planning trajectory speed is too large", "speed", point.v,
-                    "m/s", true, primary_driver, summary);
+                    "m/s", true, frame, primary_driver, summary);
       }
 
       if (std::fabs(point.a) > config.max_abs_accel_mps2) {
         RecordIssue("PLANNING_TRAJECTORY_ACCELERATION_LIMIT",
                     "planning trajectory acceleration is too large",
                     "abs_acceleration", std::fabs(point.a), "m/s2", true,
-                    primary_driver, summary);
+                    frame, primary_driver, summary);
       }
       if (std::fabs(point.kappa) > config.max_abs_kappa) {
         RecordIssue("PLANNING_TRAJECTORY_CURVATURE_LIMIT",
                     "planning trajectory curvature is too large",
                     "abs_curvature", std::fabs(point.kappa), "1/m", true,
-                    primary_driver, summary);
+                    frame, primary_driver, summary);
       }
 
       if (i == 0) {
@@ -194,23 +202,23 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       if (delta_time < config.min_delta_time_sec) {
         RecordIssue("PLANNING_TRAJECTORY_TIME_NOT_MONOTONIC",
                     "planning trajectory relative_time is not monotonic",
-                    "delta_time", delta_time, "s", true, primary_driver,
+                    "delta_time", delta_time, "s", true, frame, primary_driver,
                     summary);
       }
       if (delta_s < config.min_delta_s) {
         RecordIssue("PLANNING_TRAJECTORY_S_NOT_MONOTONIC",
                     "planning trajectory s is not monotonic", "delta_s",
-                    delta_s, "m", true, primary_driver, summary);
+                    delta_s, "m", true, frame, primary_driver, summary);
       }
       if (delta_time > config.max_time_gap_sec) {
         RecordIssue("PLANNING_TRAJECTORY_TIME_GAP",
                     "planning trajectory time gap is too large", "time_gap",
-                    delta_time, "s", true, primary_driver, summary);
+                    delta_time, "s", true, frame, primary_driver, summary);
       }
       if (distance_gap > config.max_distance_gap_m) {
         RecordIssue("PLANNING_TRAJECTORY_DISTANCE_GAP",
                     "planning trajectory distance gap is too large",
-                    "distance_gap", distance_gap, "m", true, primary_driver,
+                    "distance_gap", distance_gap, "m", true, frame, primary_driver,
                     summary);
       }
     }
@@ -219,7 +227,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       RecordIssue("PLANNING_TRAJECTORY_HORIZON_TOO_SHORT",
                   "planning trajectory horizon time is too short",
                   "horizon_time", summary->horizon_time_sec, "s", true,
-                  primary_driver, summary);
+                  frame, primary_driver, summary);
     }
   }
 

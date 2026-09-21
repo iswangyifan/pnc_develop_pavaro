@@ -97,6 +97,8 @@ class LonSafety {
   // AEB obs minimum braking duration
   bool od_aeb_brake_latch_ = false;
   double od_aeb_brake_start_time_ = 0.0;
+  double last_aeb_brake_decelerate_ = 0.0;
+  double last_aeb_brake_update_time_ = 0.0;
 
   // FCW minimum warning duration
   bool od_fcw_warning_latch_ = false;
@@ -107,6 +109,12 @@ class LonSafety {
   double front_vehicle_accspd_ = 0.0;
   int stable_deceleration_count_ = 0;
   int invalid_acceleration_count_ = 0;
+  int front_vehicle_decel_compensation_count_ = 0;
+  bool front_vehicle_decel_compensation_enabled_ = false;
+  bool v2v_lead_decel_hold_active_ = false;
+  double v2v_lead_decel_hold_value_ = 0.0;
+  double v2v_lead_decel_hold_start_time_ = 0.0;
+  int v2v_lead_decel_hold_target_id_ = 9999;
   int previous_aeb_target_id_ = 9999;
   double aeb_target_start_time_ = 0.0;
   bool filtered_front_vehicle_speed_initialized_ = false;
@@ -115,6 +123,8 @@ class LonSafety {
   void Reset() {
     od_aeb_brake_latch_ = false;
     od_aeb_brake_start_time_ = 0.0;
+    last_aeb_brake_decelerate_ = 0.0;
+    last_aeb_brake_update_time_ = 0.0;
     od_fcw_warning_latch_ = false;
     od_fcw_warning_start_time_ = 0.0;
     aeb_brake_stop_allow_ = 0;
@@ -128,6 +138,12 @@ class LonSafety {
     front_vehicle_accspd_ = 0.0;
     stable_deceleration_count_ = 0;
     invalid_acceleration_count_ = 0;
+    front_vehicle_decel_compensation_count_ = 0;
+    front_vehicle_decel_compensation_enabled_ = false;
+    v2v_lead_decel_hold_active_ = false;
+    v2v_lead_decel_hold_value_ = 0.0;
+    v2v_lead_decel_hold_start_time_ = 0.0;
+    v2v_lead_decel_hold_target_id_ = 9999;
     previous_aeb_target_id_ = 9999;
     aeb_target_start_time_ = 0.0;
     filtered_front_vehicle_speed_initialized_ = false;

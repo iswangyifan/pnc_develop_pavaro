@@ -26,13 +26,13 @@ ClassifiedRiskTask::ClassifiedRiskTask(
   pipeline_.AddStep(std::make_shared<FrontVehicleCollisionAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<FrontVruCollisionAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<FrontBlindZoneAlarmTask>(injector));
+  pipeline_.AddStep(std::make_shared<PotentialCutInAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<SideSqueezeAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<SideMergingAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<SideVruAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<RearFastApproachingAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<MultipleVruAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<VruAbnormalBehaviorAlarmTask>(injector));
-  pipeline_.AddStep(std::make_shared<PotentialCutInAlarmTask>(injector));
   pipeline_.AddStep(std::make_shared<WrongWayVehicleAlarmTask>(injector));
 }
 

@@ -8,7 +8,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <functional>
-#include <sstream>
 #include <string>
 #include <utility>
 
@@ -16,15 +15,96 @@
 #include "common/debug/debug_frame_builder.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
 #endif
+#include "common/config/safety_guardian_config_loader.h"
 #include "common/gflags/global_gflags.h"
 #include "common/logger.h"
 #include "common/interface/ros/slave_topic.h"
 #include "common/time/time.h"
+#include "virtual_scene/virtual_scene_engine.h"
+#include "virtual_scene/virtual_scene_offset.h"
+#include "virtual_scene/virtual_scene_publish.h"
 #include "pavaro/lib/module_loader.h"
 
 #ifndef VERSION
 #define VERSION "UNKNOWN"
 #endif
+
+namespace {
+
+deepway::safety_guardian::VirtualSceneTrigger::Type ToVirtualSceneTrigger(
+    deepway::safety_guardian::VirtualSceneRuntimeConfig::Trigger trigger) {
+  using Trigger = deepway::safety_guardian::VirtualSceneRuntimeConfig::Trigger;
+  switch (trigger) {
+    case Trigger::ON_TIME:
+      return deepway::safety_guardian::VirtualSceneTrigger::ON_TIME;
+    case Trigger::HAZARD_RISING:
+    default:
+      return deepway::safety_guardian::VirtualSceneTrigger::HAZARD_RISING;
+  }
+}
+
+const char* VirtualSceneTriggerName(
+    deepway::safety_guardian::VirtualSceneRuntimeConfig::Trigger trigger) {
+  using Trigger = deepway::safety_guardian::VirtualSceneRuntimeConfig::Trigger;
+  switch (trigger) {
+    case Trigger::ON_TIME:
+      return "ON_TIME";
+    case Trigger::HAZARD_RISING:
+    default:
+      return "HAZARD_RISING";
+  }
+}
+
+void LogSgControl(const deepway::safety_guardian::Frame& frame,
+                  const deepway::safety_guardian::GuardianOutput& output) {
+  const auto& t =
+      frame.safety_codriver_model().trajectory_tracking_control;
+  AINFO << "SG_CONTROL"
+        << " seq=" << frame.sequence_num()
+        << " timestamp_sec=" << t.timestamp_sec
+        << " evaluated=" << t.evaluated
+        << " tracking_valid=" << t.tracking_valid
+        << " trajectory_id=" << t.trajectory_id
+        << " speed_mps=" << t.speed_mps
+        << " yaw_rate_radps=" << t.yaw_rate_radps
+        << " measured_steer_deg=" << t.measured_steer_deg
+        << " cross_track_error_m=" << t.cross_track_error_m
+        << " heading_error_deg=" << t.heading_error_deg
+        << " preview_heading_error_deg=" << t.preview_heading_error_deg
+        << " heading_error_combine_deg=" << t.heading_error_combine_deg
+        << " preview_time_sec=" << t.preview_time_sec
+        << " lat_err_k=" << t.lat_err_k
+        << " heading_err_gain=" << t.heading_err_gain
+        << " target_curvature=" << t.target_curvature
+        << " curvature_feedforward_preview_time_sec="
+        << t.curvature_feedforward_preview_time_sec
+        << " curvature_feedforward_kappa=" << t.curvature_feedforward_kappa
+        << " curvature_feedforward_wheelbase_m="
+        << t.curvature_feedforward_wheelbase_m
+        << " lateral_integral_deg=" << t.lateral_integral_deg
+        << " feedforward_steering_deg=" << t.feedforward_steering_deg
+        << " curvature_feedforward_steering_deg="
+        << t.curvature_feedforward_steering_deg
+        << " feedback_steering_deg=" << t.feedback_steering_deg
+        << " stanley_steering_deg=" << t.stanley_steering_deg
+        << " yaw_rate_error=" << t.yaw_rate_error
+        << " yaw_rate_feedback_deg=" << t.yaw_rate_feedback_deg
+        << " steer_d_term_deg=" << t.steer_d_term_deg
+        << " steering_offset_deg=" << t.steering_offset_deg
+        << " requested_steering_deg=" << t.requested_steering_deg
+        << " rate_limit_origin_deg=" << t.rate_limit_origin_deg
+        << " limited_steering_deg=" << t.limited_steering_deg
+        << " steering_rate_degps=" << t.steering_rate_degps
+        << " steering_clamped=" << t.steering_clamped
+        << " steering_rate_clamped=" << t.steering_rate_clamped
+        << " stop_flg=" << t.stop_flg
+        << " activation_seeded=" << t.activation_seeded
+        << " action_steering=" << output.steering
+        << " action_steering_rate=" << output.steering_rate
+        << " rejection_reason=\"" << t.rejection_reason << "\"";
+}
+
+}  // namespace
 
 SafetyGuardianNode::SafetyGuardianNode() {}
 
@@ -71,6 +151,46 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
   if (!guardian_.Init(config_file_path_)) {
     AERROR << "SafetyGuardian init failed.";
     return false;
+  }
+  const auto* sg_config = guardian_.config();
+  if (sg_config != nullptr) {
+    const bool spawn_enabled = sg_config->virtual_scene.enabled;
+    const bool offset_enabled = sg_config->virtual_scene.offset.enabled;
+    if (spawn_enabled) {
+      deepway::safety_guardian::VirtualSceneLibrary library;
+      std::string error;
+      if (!deepway::safety_guardian::LoadVirtualSceneLibrary(
+              config_file_path_, sg_config->virtual_scene.library_file,
+              &library, &error)) {
+        AERROR << error;
+        return false;
+      }
+      if (!virtual_scene_engine_.Init(
+              library, sg_config->virtual_scene.active_scenario_id,
+              ToVirtualSceneTrigger(sg_config->virtual_scene.trigger),
+              sg_config->virtual_scene.on_time_delay_sec, &error)) {
+        AERROR << error;
+        return false;
+      }
+      virtual_scene_spawn_enabled_ = true;
+      AINFO << "virtual scene spawn enabled id="
+            << sg_config->virtual_scene.active_scenario_id
+            << " trigger="
+            << VirtualSceneTriggerName(sg_config->virtual_scene.trigger)
+            << " on_time_delay_sec="
+            << sg_config->virtual_scene.on_time_delay_sec
+            << " library=" << sg_config->virtual_scene.library_file;
+    }
+    if (offset_enabled) {
+      virtual_scene_offset_enabled_ = true;
+      AINFO << "virtual scene offset enabled x=["
+            << sg_config->virtual_scene.roi_offset.x_min << ","
+            << sg_config->virtual_scene.roi_offset.x_max << "] y=["
+            << sg_config->virtual_scene.roi_offset.y_min << ","
+            << sg_config->virtual_scene.roi_offset.y_max << "] y_offset="
+            << sg_config->virtual_scene.offset.y_offset;
+    }
+    virtual_scene_enabled_ = spawn_enabled || offset_enabled;
   }
 
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
@@ -181,6 +301,11 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
   pub_safety_guardian_ =
       _node->CreatePublisher<safety_guardian_msgs::msg::SafetyGuardian>(
           PubTopic("/pnc/safety_guardian"));
+  if (virtual_scene_enabled_) {
+    pub_virtual_prediction_ =
+        _node->CreatePublisher<perception_em_msgs::msg::PredictionObstacles>(
+            PubTopic("/pnc/safety/virtual_scene/prediction"));
+  }
 
   // Create 10Hz timer (100ms cycle)
   auto timer_task = apollo::os::computing::Timer::Instance()->AddTask(
@@ -200,14 +325,12 @@ void SafetyGuardianNode::LoadConfig() {
   FLAGS_truck_config_file = config_base + "common/truck_config.pb.txt";
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
   const char* pavaro_home = std::getenv("PAVARO_HOME_DIR");
-  if (pavaro_home != nullptr && pavaro_home[0] != '\0') {
-    debug_frame_jsonl_path_ =
-        std::string(pavaro_home) + "/log/safety_guardian_logsim_debug_frame.jsonl";
-  } else {
-    debug_frame_jsonl_path_ =
-        "output/acu-linux-x86_64/debug/pnc/log/"
-        "safety_guardian_logsim_debug_frame.jsonl";
-  }
+  const std::string log_dir =
+      (pavaro_home != nullptr && pavaro_home[0] != '\0')
+          ? std::string(pavaro_home) + "/log"
+          : "output/acu-linux-x86_64/debug/pnc/log";
+  debug_frame_jsonl_path_ =
+      log_dir + "/safety_guardian_logsim_debug_frame.jsonl";
 #endif
 
   // Enable simulation time so that Time::NowInSeconds() returns ebag
@@ -361,6 +484,66 @@ void SafetyGuardianNode::map_mark_info_callback(
                input_snapshot_.map_mark_snapshot.timestamp_sec);
 }
 
+void SafetyGuardianNode::TickVirtualScene(
+    deepway::safety_guardian::InputSnapshot* snapshot) {
+  if (!virtual_scene_enabled_ || snapshot == nullptr) {
+    return;
+  }
+  deepway::safety_guardian::VirtualSceneEgoInput ego;
+  const auto& loc = snapshot->localization_snapshot;
+  ego.loc_valid = snapshot->localization.received && loc.has_position();
+  ego.timestamp_sec = loc.header().timestamp_sec();
+  if (!(ego.timestamp_sec > 0.0)) {
+    ego.timestamp_sec = deepway::pnc::Time::NowInSeconds();
+  }
+  ego.world_x = loc.position().x();
+  ego.world_y = loc.position().y();
+  ego.world_heading = loc.has_eular_angles() ? loc.eular_angles().x()
+                                             : loc.heading();
+  if (snapshot->chassis_snapshot.has_vehicle_speed_info() &&
+      snapshot->chassis_snapshot.vehicle_speed_info().isvalid()) {
+    ego.speed_mps = snapshot->chassis_snapshot.vehicle_speed_info().speed();
+  } else {
+    ego.speed_mps = loc.linear_velocity().x();
+  }
+  if (snapshot->chassis_snapshot.has_vehicle_body_info()) {
+    ego.hazard_on = snapshot->chassis_snapshot.vehicle_body_info()
+                        .emergency_light_signal();
+  }
+  if (virtual_scene_spawn_enabled_) {
+    const auto tick = virtual_scene_engine_.Tick(ego);
+    snapshot->virtual_prediction_snapshot = tick.prediction;
+  }
+  if (virtual_scene_offset_enabled_ && guardian_.config() != nullptr) {
+    const int before =
+        snapshot->virtual_prediction_snapshot.prediction_obstacle_size();
+    deepway::safety_guardian::AppendLateralOffsetObstacles(
+        guardian_.config()->virtual_scene, ego,
+        snapshot->prediction_snapshot,
+        &snapshot->virtual_prediction_snapshot);
+    if (virtual_scene_seq_ % 20 == 0) {
+      AINFO << "virtual scene offset copies="
+            << (snapshot->virtual_prediction_snapshot.prediction_obstacle_size() -
+                before)
+            << " input="
+            << snapshot->prediction_snapshot.prediction_obstacle_size();
+    }
+  }
+  snapshot->has_virtual_prediction =
+      snapshot->virtual_prediction_snapshot.prediction_obstacle_size() > 0;
+
+  ++virtual_scene_seq_;
+  if (pub_virtual_prediction_ != nullptr) {
+    auto msg =
+        std::make_shared<perception_em_msgs::msg::PredictionObstacles>();
+    deepway::safety_guardian::VirtualSceneTick publish_tick;
+    publish_tick.prediction = snapshot->virtual_prediction_snapshot;
+    deepway::safety_guardian::FillVirtualPredictionMsg(
+        publish_tick, virtual_scene_seq_, msg.get());
+    pub_virtual_prediction_->Publish(msg);
+  }
+}
+
 int SafetyGuardianNode::Run() {
   const uint64_t now_sim_time_ns =
       static_cast<uint64_t>(deepway::pnc::Time::NowInNanoSeconds());
@@ -374,6 +557,8 @@ int SafetyGuardianNode::Run() {
     std::lock_guard<std::mutex> lock(input_mutex_);
     input_snapshot = input_snapshot_;
   }
+
+  TickVirtualScene(&input_snapshot);
 
   deepway::safety_guardian::GuardianOutput guardian_output;
   if (!guardian_.Process(input_snapshot, &guardian_output)) {
@@ -443,6 +628,9 @@ int SafetyGuardianNode::Run() {
   injection_was_active_ = inject_active;
   pub_safety_guardian_->Publish(output_msg);
 
+  if (guardian_.has_last_frame()) {
+    LogSgControl(guardian_.last_frame(), guardian_output);
+  }
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
   if (debug_frame_jsonl_.is_open() && guardian_.has_last_frame() &&
       guardian_.config() != nullptr) {

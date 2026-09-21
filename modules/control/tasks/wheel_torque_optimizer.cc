@@ -529,9 +529,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 上下坡跟停逻辑
   if (local_view.chassis_info->vehicle_body_info().hnp_work_status() ==
       pnc::HNPStatus::HNP_CONTROL) {
+    double wheel_torque_cmd_standstill_ = wheel_torque_cmd;
     if (pnc::TruckStateProvider::speed() < 0.3 && 
         trajectory_message_->scenario_status().scenario_type() !=
         pnc::ScenarioType::PLATOON_TOLL_GATE) {
+      wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = -2.0;
       cmd->set_standstill_brake(true);
@@ -540,6 +542,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     } else if (trajectory_message_->scenario_status().scenario_type() ==
                pnc::ScenarioType::PLATOON_TOLL_GATE &&
                pnc::TruckStateProvider::speed() <= 0.1) {
+      wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = -2.0;
       cmd->set_standstill_brake(true);
@@ -560,11 +563,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       } else {
         is_in_lane_break_hold_mode_ = false;
         acceleration_cmd = acceleration_cmd_for_torque;
+        wheel_torque_cmd_standstill_ = wheel_torque_cmd;
         cmd->set_standstill_brake(false);
         cmd->mutable_vehicle_body_control()->set_temporary_stop_request(false);
       }
       ADEBUG << "LaneBreak Logic: wheel_torque start, exiting hold mode.";
     }
+    wheel_torque_cmd = wheel_torque_cmd_standstill_;
   }
 
   // // 扭矩补偿
@@ -1187,31 +1192,31 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
 void WheelTorqueOptimizer::CalculateGearPositionCommand(
     const LocalView& local_view, ControlCommand* const cmd) {
-  auto actual_gear = local_view.chassis_info->gear_info().gearbox_actual();
-  auto hnp_status = local_view.hnp_status->status();
-  ADEBUG << "hnp status: " << hnp_status << ", actual gear: " << actual_gear;
+  // auto actual_gear = local_view.chassis_info->gear_info().gearbox_actual();
+  // auto hnp_status = local_view.hnp_status->status();
+  // ADEBUG << "hnp status: " << hnp_status << ", actual gear: " << actual_gear;
 
-  // 检测 hnp_status 变为 3 的上升沿，触发挂 D 挡并持续 200ms
-  static pnc::HNPStatus_Status prev_hnp_status = pnc::HNPStatus::HNP_OFF;
-  static double trigger_time = 0.0;
-  double now = pnc::Time::NowInSeconds();
+  // // 检测 hnp_status 变为 3 的上升沿，触发挂 D 挡并持续 200ms
+  // static pnc::HNPStatus_Status prev_hnp_status = pnc::HNPStatus::HNP_OFF;
+  // static double trigger_time = 0.0;
+  // double now = pnc::Time::NowInSeconds();
 
-  if (hnp_status == pnc::HNPStatus::HNP_CONTROL &&
-      prev_hnp_status != pnc::HNPStatus::HNP_CONTROL) {
-    trigger_time = now;
-    ADEBUG << "HNP activated (status -> 3), start 200ms gear D trigger";
-  }
-  prev_hnp_status = hnp_status;
+  // if (hnp_status == pnc::HNPStatus::HNP_CONTROL &&
+  //     prev_hnp_status != pnc::HNPStatus::HNP_CONTROL) {
+  //   trigger_time = now;
+  //   ADEBUG << "HNP activated (status -> 3), start 200ms gear D trigger";
+  // }
+  // prev_hnp_status = hnp_status;
 
-  double elapsed_ms = (now - trigger_time) * 1000.0;
+  // double elapsed_ms = (now - trigger_time) * 1000.0;
 
-  if (trigger_time > 0.0 && elapsed_ms <= 200.0) {
-    cmd->set_gear(pnc::GearPosition::GEAR_D);
-    ADEBUG << "HNP gear D trigger active, elapsed: " << elapsed_ms << "ms";
-  } else {
-    trigger_time = 0.0;
-    cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
-  }
+  // if (trigger_time > 0.0 && elapsed_ms <= 200.0) {
+  //   cmd->set_gear(pnc::GearPosition::GEAR_D);
+  //   ADEBUG << "HNP gear D trigger active, elapsed: " << elapsed_ms << "ms";
+  // } else {
+  //   trigger_time = 0.0;
+  //   cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
+  // }
   
   const auto* trajectory = local_view.trajectory.get();
   const bool is_estop = trajectory != nullptr && trajectory->has_estop() &&
@@ -1220,6 +1225,7 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
   const auto gear_request =
       trajectory != nullptr ? trajectory->gear_request()
                             : pnc::GearPosition::GEAR_UNKNOWN;
+  cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
   if(!is_estop && speed < 0.01) {
     if (gear_request == 1) {
       cmd->set_gear(pnc::GearPosition::GEAR_D);

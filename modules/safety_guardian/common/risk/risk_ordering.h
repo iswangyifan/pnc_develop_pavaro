@@ -18,12 +18,11 @@ double FiniteRiskMetric(double value);
 
 int RiskSeverityPriority(RiskSeverity severity);
 
-int RiskSourcePriority(RiskSource source);
+int RiskTypePriority(RiskType type);
 
 double RiskEvidenceOrderingMetric(const RiskEvidence& evidence);
 
-bool BetterRiskEvidence(const RiskEvidence& lhs,
-                        const RiskEvidence& rhs);
+bool BetterRiskEvidence(const RiskEvidence& lhs, const RiskEvidence& rhs);
 
 const RiskEvidence* SelectPrimaryRiskEvidence(
     const std::vector<RiskEvidence>& evidences);

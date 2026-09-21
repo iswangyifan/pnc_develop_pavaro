@@ -10,15 +10,20 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
-#include "common/ego/ego_predicted_trajectory.h"
+#include "common/ego/ego_model.h"
 #include "common/geometry/geometry2d.h"
+#include "common/geometry/trailer_kinematics.h"
 #include "common/input/input_snapshot.h"
 #include "common/logger.h"
+#include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence_builder.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "common/world/world_model.h"
 #include "lead_vehicle.pb.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
@@ -259,33 +264,75 @@ struct PathCollisionHit {
   double lead_y = 0.0;
 };
 
-// Body-overlap along ego predicted trajectory vs lead (prediction or CV).
-// Planning lateral diversion that clears the lead ⇒ no hit.
+geom::Polygon2D BuildTractorBoxAt(const WorldModelTrajectoryPoint& point,
+                                  double front_m, double rear_m,
+                                  double half_width_m) {
+  return geom::BuildVehicleBoxFromReference(
+      {point.x, point.y}, point.theta, std::max(0.0, front_m),
+      std::max(0.0, rear_m), std::max(0.0, half_width_m));
+}
+
+geom::Polygon2D BuildTrailerBoxAt(const WorldModelTrajectoryPoint& point,
+                                 const TrailerCollisionConfig& trailer_config) {
+  if (!point.theta_sub_valid) {
+    return {};
+  }
+  const double rear_axle_to_hitch =
+      std::max(0.0, trailer_config.tractor_rear_axle_to_hitch_m);
+  const double hitch_to_axle =
+      trailer_config.hitch_to_trailer_axle_m > geom::kEpsilon
+          ? trailer_config.hitch_to_trailer_axle_m
+          : 9.0;
+  const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
+      point.x, point.y, point.theta, rear_axle_to_hitch);
+  const geom::Point2D axle{
+      hitch.x - hitch_to_axle * std::cos(point.theta_sub),
+      hitch.y - hitch_to_axle * std::sin(point.theta_sub)};
+  return geom::BuildVehicleBoxFromReference(
+      axle, point.theta_sub,
+      std::max(0.0, trailer_config.trailer_front_offset_m),
+      std::max(0.0, trailer_config.trailer_rear_offset_m),
+      std::max(0.0, trailer_config.trailer_half_width_m));
+}
+
+// Body-overlap along the control-adjusted planning trajectory (planning
+// x/y/theta and v/relative_time) vs lead (prediction or CV). Coasting
+// ego_predicted_trajectory is not used. Lateral diversion that clears the
+// lead ⇒ no hit; planning that stops short of the lead ⇒ no hit.
 PathCollisionHit EvaluateLeadPathCollision(
     const pnc::LeadVehicle& lead, const EgoState& ego,
-    const EgoPredictedTrajectory& ego_traj, double horizon_sec) {
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& planning_traj,
+    double tractor_front_m, double tractor_rear_m, double tractor_half_m,
+    const TrailerCollisionConfig& trailer_config, double horizon_sec) {
   PathCollisionHit hit;
-  if (!ego_traj.HasTimeTrajectory() || horizon_sec <= 0.0) {
+  if (planning_traj.empty() || horizon_sec <= 0.0) {
     return hit;
   }
+  std::vector<WorldModelTrajectoryPoint> annotated = planning_traj;
+  geom::AnnotateTrajectoryTrailerFromEgo(ego_model, trailer_config, &annotated);
+
   const double length = LeadLengthM(lead);
   const double width = LeadWidthM(lead);
 
-  for (const auto& sample : ego_traj.trajectory_samples) {
-    if (!IsFinite(sample.relative_time) || sample.relative_time < 0.0) {
+  for (const auto& point : annotated) {
+    if (!IsFinite(point.relative_time) || point.relative_time < 0.0) {
       continue;
     }
-    if (sample.relative_time > horizon_sec + geom::kEpsilon) {
-      break;
+    if (point.relative_time > horizon_sec + geom::kEpsilon) {
+      continue;
+    }
+    if (!IsFinite(point.x) || !IsFinite(point.y) || !IsFinite(point.theta)) {
+      continue;
     }
     LeadPoseSample lead_pose;
-    if (!LeadPoseAtTime(lead, ego, sample.relative_time, &lead_pose)) {
+    if (!LeadPoseAtTime(lead, ego, point.relative_time, &lead_pose)) {
       continue;
     }
     const geom::Polygon2D lead_poly =
         BuildLeadPolygon(lead_pose, length, width);
 
-    auto overlaps = [&](const std::vector<geom::Point2D>& poly) {
+    auto overlaps = [&](const geom::Polygon2D& poly) {
       if (poly.size() < 3) {
         return false;
       }
@@ -293,16 +340,18 @@ PathCollisionHit EvaluateLeadPathCollision(
                                                          0.0) <= geom::kEpsilon;
     };
 
-    bool body_hit = overlaps(sample.tractor_polygon);
-    if (!body_hit && sample.trailer_valid) {
-      body_hit = overlaps(sample.trailer_polygon);
+    bool body_hit =
+        overlaps(BuildTractorBoxAt(point, tractor_front_m, tractor_rear_m,
+                                   tractor_half_m));
+    if (!body_hit && trailer_config.enabled && point.theta_sub_valid) {
+      body_hit = overlaps(BuildTrailerBoxAt(point, trailer_config));
     }
     if (!body_hit) {
       continue;
     }
     hit.valid = true;
-    hit.ttc_sec = sample.relative_time;
-    hit.path_s = sample.path_s;
+    hit.ttc_sec = point.relative_time;
+    hit.path_s = point.s;
     hit.lead_x = lead_pose.x;
     hit.lead_y = lead_pose.y;
     return hit;
@@ -447,6 +496,14 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     ego_front_offset_m =
         config.prediction_obstacle_collision.ego_front_offset_m;
   }
+  double tractor_rear_m = config.ego_region_map.ego_rear_offset_m;
+  if (tractor_rear_m <= 0.0) {
+    tractor_rear_m = config.prediction_obstacle_collision.ego_rear_offset_m;
+  }
+  double tractor_half_m = config.ego_region_map.ego_half_width_m;
+  if (tractor_half_m <= 0.0) {
+    tractor_half_m = config.prediction_obstacle_collision.ego_half_width_m;
+  }
 
   double gap_m = std::numeric_limits<double>::quiet_NaN();
   bool lead_ahead = false;
@@ -456,10 +513,11 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoPredictedTrajectory& ego_traj =
-      frame->ego_model().PredictedTrajectory();
+  const auto& planning_traj = primary.QueryPlanningTrajectory();
   const PathCollisionHit path_hit = EvaluateLeadPathCollision(
-      *lead, ego, ego_traj, platoon_config.warning_ttc_sec);
+      *lead, ego, frame->ego_model(), planning_traj, ego_front_offset_m,
+      tractor_rear_m, tractor_half_m, config.trailer_collision,
+      platoon_config.warning_ttc_sec);
   const bool raw_hit = path_hit.valid;
 
   if (raw_hit) {
@@ -485,33 +543,34 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
         proxy, ego, ego_front_offset_m,
         classified_alarm::MakeTtcAndDecelProximityParams(platoon_config));
 
+    SuggestedAction action;
+    action.target_deceleration_mps2 =
+        classified_alarm::OptionalRequiredEgoDecel(proxy, ego,
+                                                   ego_front_offset_m);
     const std::string evidence_target_id =
         HasFollowVehicleId(follow_vehicle_id) ? follow_vehicle_id
                                               : std::to_string(lead->id());
-    RiskEvidence evidence;
-    evidence.source = RiskSource::CLASSIFIED;
-    evidence.severity = severity;
-    evidence.hazard_class = RiskHazardClass::FRONT_VEHICLE;
-    evidence.direction = RiskDirection::FRONT;
-    evidence.forbid_left = false;
-    evidence.forbid_right = false;
-    evidence.allow_brake = true;
-    evidence.target_id = evidence_target_id;
-    evidence.ttc_sec = path_hit.ttc_sec;
-    evidence.time_to_overlap_sec = path_hit.ttc_sec;
-    evidence.longitudinal_distance_m = gap_m;
-    evidence.center_distance_m =
-        lead->has_position()
-            ? std::hypot(lead->position().x(), lead->position().y())
-            : std::fabs(gap_m);
-    evidence.confidence = proxy.confidence;
     std::ostringstream reason;
     reason.setf(std::ios::fixed);
     reason.precision(2);
     reason << "platoon_lead_path_collision"
            << " gap=" << gap_m << "m path_ttc=" << path_hit.ttc_sec
            << "s path_s=" << path_hit.path_s << "m";
-    evidence.reason = reason.str();
+    RiskEvidence evidence = BuildObstacleCollisionEvidence(
+        RiskType::PLATOON_LEAD_FCW, severity, reason.str().c_str(),
+        RiskDirection::FRONT, action, &proxy);
+    auto* collision =
+        std::get_if<ObstacleCollisionDetails>(&evidence.details);
+    if (collision != nullptr) {
+      collision->target_id = evidence_target_id;
+      collision->ttc_sec = path_hit.ttc_sec;
+      collision->time_to_overlap_sec = path_hit.ttc_sec;
+      collision->longitudinal_distance_m = gap_m;
+      collision->center_distance_m =
+          lead->has_position()
+              ? std::hypot(lead->position().x(), lead->position().y())
+              : std::fabs(gap_m);
+    }
     frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   }
 
@@ -527,7 +586,9 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
          << " path_ttc="
          << (path_hit.valid ? path_hit.ttc_sec
                             : std::numeric_limits<double>::infinity())
-         << " ego_traj=" << classified_alarm::Yn(ego_traj.HasTimeTrajectory())
+         << " planning_traj="
+         << classified_alarm::Yn(!planning_traj.empty())
+         << " n=" << planning_traj.size()
          << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
          << " raw_hit=" << classified_alarm::Yn(raw_hit);
     classified_alarm::LogClassifiedStatus(platoon_alarm_active, info.str());

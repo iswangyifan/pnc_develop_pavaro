@@ -2,7 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
-#include "common/locp_lane_manager.h"
+#include "locp/locp_lane_manager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -128,14 +128,17 @@ void LocpLaneManager::UpdateRoadBoundaryOnly(const LocalView& local_view) {
     }
   }
 
-  // Use configurable max offset instead of hardcoded 0.5m.
-  const double max_offset = std::isfinite(config_.max_offset_with_boundary())
-      ? config_.max_offset_with_boundary() : 0.5;
+  // Dynamic boundary: use physical clearance minus safety margin (0.15m here).
+  // Combined with the 0.15m margin in state_steering (locp_hard_boundary_critical_clearance_m),
+  // the total safety buffer from hard boundary is 0.3m.
+  // This allows the vehicle to use more lateral space when the road is wide,
+  // while keeping a safe distance from curbs/guardrails.
+  const double kLaneSafetyMargin = 0.15;
 
   trajectory_bounds_.max_left_allowed_m =
-      has_left ? std::min(min_left_clearance, max_offset) : 0.0;
+      has_left ? std::max(0.0, min_left_clearance - kLaneSafetyMargin) : 0.0;
   trajectory_bounds_.max_right_allowed_m =
-      has_right ? std::min(min_right_clearance, max_offset) : 0.0;
+      has_right ? std::max(0.0, min_right_clearance - kLaneSafetyMargin) : 0.0;
   trajectory_bounds_.valid = has_left || has_right;
   trajectory_bounds_.disable_limit = false;
   trajectory_bounds_.center_offset_m = 0.0;
@@ -151,9 +154,9 @@ void LocpLaneManager::UpdateRoadBoundaryOnly(const LocalView& local_view) {
         << " has_left=" << has_left << " has_right=" << has_right
         << " min_left_clearance=" << min_left_clearance
         << " min_right_clearance=" << min_right_clearance
+        << " lane_margin=" << kLaneSafetyMargin
         << " max_left=" << trajectory_bounds_.max_left_allowed_m
         << " max_right=" << trajectory_bounds_.max_right_allowed_m
-        << " max_offset=" << max_offset
         << " valid=" << trajectory_bounds_.valid
         << " sample_start=" << kSampleStartM
         << " sample_end=" << kSampleEndM
