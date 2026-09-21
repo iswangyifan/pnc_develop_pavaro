@@ -20,8 +20,12 @@ namespace {
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
 
-// 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
-constexpr double kLatJerkLimit = 1.0;  // m/s^3
+// 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。低速要的是灵活（窄路、收费站、
+// 路口），高速同样的 jerk 明显更晃，挂车还会放大，所以按车速在两者之间过渡。
+constexpr double kLatJerkLow = 1.0;    // m/s^3，5 m/s 及以下
+constexpr double kLatJerkHigh = 0.5;   // m/s^3，10 m/s 及以上
+constexpr double kLatJerkVLow = 5.0;   // m/s
+constexpr double kLatJerkVHigh = 10.0;  // m/s
 
 // 车身到边界的最小硬间距
 constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
@@ -112,12 +116,18 @@ void ConstraintProjection::Init(
   u_max_ << acc_max, steer_limit;
 }
 
+double ConstraintProjection::LatJerkLimit(const double v) const {
+  const double r = pnc::Clamp(
+      (v - kLatJerkVLow) / (kLatJerkVHigh - kLatJerkVLow), 0.0, 1.0);
+  return kLatJerkLow + r * (kLatJerkHigh - kLatJerkLow);
+}
+
 Control ConstraintProjection::ClampControl(const Control& u,
                                            const Control& u_prev,
                                            const double v) const {
   Control out = u.cwiseMax(u_min_).cwiseMin(u_max_);
   // 车速下限只为防除零，低速本来就不靠它限转向。
-  const double max_step = kLatJerkLimit *
+  const double max_step = LatJerkLimit(v) *
                           truck_config_.tractor_config().wheel_base() * dt_ /
                           std::max(v * v, 1.0);
   out(1) = pnc::Clamp(out(1), u_prev(1) - max_step, u_prev(1) + max_step);
