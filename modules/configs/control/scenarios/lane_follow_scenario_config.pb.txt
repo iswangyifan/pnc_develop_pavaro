@@ -1280,7 +1280,7 @@ stage_config: {
       weight_lat_f: 30000 # 2000
       weight_heading_f: 50000 # 6000
       weight_steer_real_f: 10
-      weight_steer: 1500
+      weight_steer: 4e3
       weight_steer_rate: 4e5
 
       lat_controller_xy_config: {
