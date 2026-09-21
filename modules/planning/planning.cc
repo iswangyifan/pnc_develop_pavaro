@@ -385,7 +385,7 @@ bool Planning::CheckInput() {
 
   if (!local_view_.routing->has_header()) {
     AERROR << "Input routing is not ready!";
-    Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
+    // Alarm::Instance()->AddErrorType(ErrorType::kRoutingLost);
     if (!FLAGS_ignore_routing_message_delay) {
       is_input_ok = false;
     }
@@ -1022,8 +1022,10 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   }
 
   if (scenario_type == pnc::ScenarioType::PLATOON &&
-      PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
-          planning::PlatoonCommand::EPB_PARKING &&
+      (PlatoonInstruction::Instance()->command().platoon_epb_mode_req() ==
+           planning::PlatoonCommand::EPB_PARKING ||
+       LeadVehicle::Instance()->brake_info().epb_status() ==
+           pnc::BrakeInfo::APPLIED) &&
       local_view_.chassis_info->vehicle_speed_info().speed() <
           pnc::TruckConfigProvider::GetConfig()
               .tractor_config()

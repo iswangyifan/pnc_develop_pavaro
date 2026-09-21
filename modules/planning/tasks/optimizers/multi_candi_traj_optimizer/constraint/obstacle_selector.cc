@@ -174,6 +174,14 @@ bool ObstacleSelector::Select(
              << "] is far behind ego, skip";
       continue;
     }
+    // 横向压着自车车身的后车只能是跟车：车距归它自己管，它也挤不到自车
+    const SLBoundary& ego_sl = reference_line_info->tractor_sl_boundary();
+    if (is_behind_ego && sl_boundary.start_l() < ego_sl.end_l() &&
+        sl_boundary.end_l() > ego_sl.start_l()) {
+      ADEBUG << "obstacle[" << obs_ptr->id()
+             << "] is right behind ego, skip";
+      continue;
+    }
     // 领航车的纵向间距由编队 CACC 维持，不进碰撞投影
     if (IsPlatoonLeader(obs_ptr)) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is platoon leader, skip";

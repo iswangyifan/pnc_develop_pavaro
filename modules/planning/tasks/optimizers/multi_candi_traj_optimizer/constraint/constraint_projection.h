@@ -48,6 +48,9 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
+  // 该车速下的横向 jerk 上限，低速到高速线性过渡。
+  double LatJerkLimit(double v) const;
+
   // 限幅一步控制：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
   Control ClampControl(const Control& u, const Control& u_prev,
                        double v) const;
@@ -143,11 +146,10 @@ class ConstraintProjection {
   // 把 z_x 的 xy 分量投到每步半平面的交集上
   void ProjectXyHalfPlanes(AdmmData* const admm_data);
 
+  // 沿法向最多只要求离开种子 reach。
   HalfPlane ReachableHalfPlane(const Position& n, double b_full,
-                               const Position& p_ref, int i,
-                               double accel_limit) const {
-    const double t = i * dt_;
-    return {n, std::min(b_full, n.dot(p_ref) + 0.5 * accel_limit * t * t)};
+                               const Position& p_ref, double reach) const {
+    return {n, std::min(b_full, n.dot(p_ref) + reach)};
   }
 
   void ProjectThetaAndVelocity(
@@ -224,6 +226,8 @@ class ConstraintProjection {
   pnc::TruckConfig truck_config_;
   Control u_min_;
   Control u_max_;
+  // 打满方向时的曲率
+  double kappa_max_ = 0.0;
   int horizon_;
   double dt_;
 
