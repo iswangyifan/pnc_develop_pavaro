@@ -329,6 +329,13 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (!classified_alarm::IsVehicle(obstacle)) {
       continue;
     }
+    if (config.suppress_when_potential_cut_in &&
+        classified_alarm::HasLedgerTypeForTarget(
+            frame->safety_codriver_model().risk_ledger,
+            RiskType::POTENTIAL_CUT_IN, obstacle.id)) {
+      ADEBUG << "side merging skip id=" << obstacle.id << " cut_in";
+      continue;
+    }
 
     const bool left_cut_in = classified_alarm::InCutInArea(obstacle, true);
     const bool right_cut_in = classified_alarm::InCutInArea(obstacle, false);

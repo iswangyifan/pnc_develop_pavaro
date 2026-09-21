@@ -145,6 +145,7 @@ bool SafetyGuardian::Init(const std::string& config_file_path) {
   SafetyGuardianConfig config;
   std::string config_error;
   if (!LoadSafetyGuardianConfig(config_file_path, &config, &config_error)) {
+    AERROR << "LoadSafetyGuardianConfig failed: " << config_error;
     return false;
   }
   injector_->internal()->set_config(config);

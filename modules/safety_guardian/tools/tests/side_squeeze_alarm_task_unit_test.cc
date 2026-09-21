@@ -55,6 +55,10 @@ SafetyGuardianConfig MakeConfig() {
 Frame MakeFrame() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
   return frame;
 }
 
@@ -91,6 +95,42 @@ bool RunTimes(SideSqueezeAlarmTask* task, Frame* frame, int times) {
     }
   }
   return true;
+}
+
+void InjectCutInEvidence(Frame* frame, uint32_t obstacle_id) {
+  RiskEvidence evidence;
+  evidence.type = RiskType::POTENTIAL_CUT_IN;
+  evidence.severity = RiskSeverity::WARNING;
+  evidence.reason = "potential_cut_in";
+  ObstacleNearDetails details;
+  details.obstacle_id = obstacle_id;
+  details.target_id = std::to_string(obstacle_id);
+  details.hit_left = true;
+  evidence.details = details;
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
+void TestEgoSpeedAtOrBelowGateDoesNotLatch() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_ego_model()->state.speed_mps = 0.2;
+  WorldModelObstacle obstacle;
+  obstacle.id = 50;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_y_rel = -0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ego-speed gate execute");
+  ExpectTrue(!AlarmActive(frame),
+             "ego speed <= 0.2 m/s must not latch squeeze");
+
+  frame.mutable_ego_model()->state.speed_mps = 0.0;
+  ExpectTrue(RunTimes(&task, &frame, 3), "ego-stopped squeeze execute");
+  ExpectTrue(!AlarmActive(frame), "stopped ego must not latch squeeze");
 }
 
 void TestHighRiskAloneDoesNotLatch() {
@@ -529,6 +569,7 @@ void SeedEgo(Frame* frame) {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.loc_heading = 0.0;
+  ego->state.speed_mps = 5.0;
 }
 
 WorldModelObstacle MakeSoftRightCloser(uint32_t id) {
@@ -729,11 +770,52 @@ void TestStaticPositiveWarningGapStillOccupancy() {
              "is_static parked hug in [0, warning_gap] should occupancy");
 }
 
+void TestSameIdCutInSuppressesSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 51;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_y_rel = -0.5;
+  AddProcessed(&frame, obstacle);
+  InjectCutInEvidence(&frame, 51);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "same-id POTENTIAL_CUT_IN must suppress side squeeze");
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) == nullptr,
+             "same-id cut-in must not write SIDE_SQUEEZE");
+}
+
+void TestOtherIdCutInDoesNotSuppressSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 51;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  obstacle.vel_y_rel = -0.5;
+  AddProcessed(&frame, obstacle);
+  InjectCutInEvidence(&frame, 99);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "other-id cut-in squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "other-id POTENTIAL_CUT_IN must not suppress squeeze");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
+  deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
   deepway::safety_guardian::TestHighRiskAloneDoesNotLatch();
   deepway::safety_guardian::TestRightHighRiskAloneDoesNotLatch();
   deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
@@ -768,6 +850,8 @@ int main() {
   deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
   deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
   deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
+  deepway::safety_guardian::TestSameIdCutInSuppressesSqueeze();
+  deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressSqueeze();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

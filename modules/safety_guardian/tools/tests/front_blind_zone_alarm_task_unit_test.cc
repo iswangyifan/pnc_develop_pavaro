@@ -50,7 +50,7 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.front_blind_zone.enabled = true;
   config.classified_risk.front_blind_zone.consecutive_frames = 3;
   config.classified_risk.front_blind_zone.max_ego_speed_kph = 15.0;
-  config.classified_risk.front_blind_zone.allow_unknown = true;
+  config.classified_risk.front_blind_zone.allow_unknown = false;
   config.classified_risk.front_blind_zone.suppress_when_front_collision =
       true;
   return config;
@@ -253,7 +253,7 @@ void TestVehicleAlsoAlarms() {
   ExpectTrue(AlarmActive(frame), "debug=2 vehicle in blind zone should alarm");
 }
 
-void TestUnknownAllowed() {
+void TestUnknownIgnored() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame,
@@ -261,7 +261,33 @@ void TestUnknownAllowed() {
                            WorldModelObstacle::ObstacleType::UNKNOWN));
 
   ExpectTrue(RunTimes(&task, &frame, 3), "unknown execute");
-  ExpectTrue(AlarmActive(frame), "debug=2 UNKNOWN in blind zone should alarm");
+  ExpectTrue(!AlarmActive(frame),
+             "UNKNOWN should not alarm when allow_unknown=false");
+}
+
+void TestBarrierIgnored() {
+  FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame,
+              MakeObstacle(38, true, 2,
+                           WorldModelObstacle::ObstacleType::BARRIER));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "barrier execute");
+  ExpectTrue(!AlarmActive(frame), "BARRIER should not alarm in blind zone");
+}
+
+void TestUnknownAllowedWhenConfigured() {
+  auto config = MakeConfig();
+  config.classified_risk.front_blind_zone.allow_unknown = true;
+  FrontBlindZoneAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame,
+              MakeObstacle(36, true, 2,
+                           WorldModelObstacle::ObstacleType::UNKNOWN));
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "unknown allowed execute");
+  ExpectTrue(AlarmActive(frame),
+             "debug=2 UNKNOWN should alarm when allow_unknown=true");
 }
 
 void TestFrontCollisionSuppressesHmi() {
@@ -290,7 +316,9 @@ int main() {
   deepway::safety_guardian::TestMissedFrameResetsCount();
   deepway::safety_guardian::TestHighSpeedDisabled();
   deepway::safety_guardian::TestVehicleAlsoAlarms();
-  deepway::safety_guardian::TestUnknownAllowed();
+  deepway::safety_guardian::TestUnknownIgnored();
+  deepway::safety_guardian::TestBarrierIgnored();
+  deepway::safety_guardian::TestUnknownAllowedWhenConfigured();
   deepway::safety_guardian::TestFrontCollisionSuppressesHmi();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

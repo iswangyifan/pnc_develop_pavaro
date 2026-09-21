@@ -165,7 +165,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 前车 / 前 VRU | `GradeTtcAndDecelProximity` | TTC **AND** 所需减速度 **AND** 近距（不用 gap；有碰撞不自动 IMM） |
 | **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再路径；WARNING=路径命中；IMM/CRIT 与前车共用（不含横穿、不用 gap） |
 | **逆行** | `GradeTtcAndDecelProximity` | HMI 仍靠拦截闩锁；IMM/CRIT 与前车/编队共用（不含 gap） |
-| 其余（多 VRU、VRU 异常等） | 默认尺子 | TTC ≤ 0.8 → CRITICAL；≤ 1.5 或车身重叠 → IMMINENT；否则 WARNING |
+| 其余（多 VRU、VRU 异常等） | 默认尺子 | TTC ≤ 0.8 → CRITICAL；≤ 1.5 → IMMINENT；否则 WARNING。有碰撞不自动升 IMM |
 
 ---
 
@@ -213,9 +213,9 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧；两侧都命中 → `BOTH`（一条 Evidence，灯仍可左右都亮） |
 | 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON**；禁汇入侧；两侧 → `BOTH` |
 | 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧；两侧 → `BOTH` |
-| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + 变道侧灯 | REAR_FAST_APPROACH | **禁刹**；只禁变道侧；永远 WARNING；碰 TTC **或** 间隙 TTC |
+| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + 变道侧灯 | REAR_FAST_APPROACH | **禁刹**；只禁变道侧；永远 WARNING；仅间隙 TTC（须 `ego_rear_area`） |
 | 多 VRU | `multiple_vru_warn` | MULTIPLE_VRU | 默认 `NONE` |
-| VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认 `NONE` |
+| VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认 `NONE`；同 ID 已报 `FRONT_VRU` 则不参与判断 |
 | 潜在加塞 | `potential_cut_in_warn` + **仅** `front_warn` | POTENTIAL_CUT_IN | 可禁加塞侧；**汇入已报则仅抑制同侧** |
 | 逆行 | `wrong_way_veh_warn` | WRONG_WAY | 默认 `NONE`；可填目标减速度 |
 

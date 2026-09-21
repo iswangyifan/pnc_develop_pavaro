@@ -89,6 +89,19 @@ bool CurrentlyRearOrigin(const WorldModelObstacle& obstacle) {
   return obstacle.region.ego_rear_area;
 }
 
+bool CurrentlySideOrigin(const WorldModelObstacle& obstacle) {
+  if (obstacle.region.front_driving_area) {
+    return false;
+  }
+  return obstacle.region.ego_left_area || obstacle.region.ego_right_area ||
+         obstacle.region.left_front_cut_in_area ||
+         obstacle.region.right_front_cut_in_area;
+}
+
+bool CurrentlyNonCorridorOrigin(const WorldModelObstacle& obstacle) {
+  return CurrentlyRearOrigin(obstacle) || CurrentlySideOrigin(obstacle);
+}
+
 bool IsFrontContactRegion(CollisionContactRegion region) {
   return region == CollisionContactRegion::FRONT ||
          region == CollisionContactRegion::FRONT_LEFT ||
@@ -100,9 +113,11 @@ bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
     const CollisionContactRegion region =
         obstacle.collision_info.contact_region;
     if (IsFrontContactRegion(region)) {
-      // Future FRONT_* overlap is not enough: a rear overtake can still
-      // contact the tractor nose. FCW needs a currently-front origin.
-      if (CurrentlyRearOrigin(obstacle)) {
+      // Future FRONT_* overlap is not enough: a rear overtake or adjacent-lane
+      // graze can still contact the tractor nose. FCW needs a currently-front
+      // origin. Side / cut-in objects stay with side-squeeze and potential
+      // cut-in. Unknown-region FRONT contact still classifies as corridor.
+      if (CurrentlyNonCorridorOrigin(obstacle)) {
         return false;
       }
       return true;
@@ -247,6 +262,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   std::size_t vehicle_n = 0;
   std::size_t region_n = 0;
   std::size_t skipped_rear_n = 0;
+  std::size_t skipped_side_n = 0;
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVehicle(obstacle)) {
       continue;
@@ -258,15 +274,23 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       ++region_n;
     }
     if (!in_corridor && !in_crossing) {
-      if (CurrentlyRearOrigin(obstacle) &&
-          obstacle.collision_info.has_collision &&
+      if (obstacle.collision_info.has_collision &&
           IsFrontContactRegion(obstacle.collision_info.contact_region)) {
-        ++skipped_rear_n;
-        ADEBUG << "front vehicle skip rear-origin FRONT contact id="
-               << obstacle.id << " contact="
-               << classified_alarm::ContactRegionName(
-                      obstacle.collision_info.contact_region)
-               << " ttc=" << obstacle.collision_info.ttc_sec;
+        if (CurrentlyRearOrigin(obstacle)) {
+          ++skipped_rear_n;
+          ADEBUG << "front vehicle skip rear-origin FRONT contact id="
+                 << obstacle.id << " contact="
+                 << classified_alarm::ContactRegionName(
+                        obstacle.collision_info.contact_region)
+                 << " ttc=" << obstacle.collision_info.ttc_sec;
+        } else if (CurrentlySideOrigin(obstacle)) {
+          ++skipped_side_n;
+          ADEBUG << "front vehicle skip side-origin FRONT contact id="
+                 << obstacle.id << " contact="
+                 << classified_alarm::ContactRegionName(
+                        obstacle.collision_info.contact_region)
+                 << " ttc=" << obstacle.collision_info.ttc_sec;
+        }
       }
       continue;
     }
@@ -398,7 +422,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     info << "front vehicle collision: active=" << Yn(alarm->active)
          << " raw_pred=" << raw_pred_n << " processed=" << processed_n
          << " vehicle=" << vehicle_n << " region=" << region_n
-         << " skip_rear=" << skipped_rear_n << " hit_id=" << hit_id
+         << " skip_rear=" << skipped_rear_n
+         << " skip_side=" << skipped_side_n << " hit_id=" << hit_id
          << " consecutive=" << consecutive_hit_frames_ << "/"
          << required_frames << " raw_hit=" << Yn(raw_hit);
     if (!alarm->active) {

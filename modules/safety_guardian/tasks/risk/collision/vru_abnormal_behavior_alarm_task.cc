@@ -9,6 +9,8 @@
 #include <string>
 
 #include "common/logger.h"
+#include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence.h"
 #include "common/safety_codriver/alarm_output.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
@@ -30,7 +32,8 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
 }
 
 const char* MissReason(bool enabled, std::size_t processed_n, std::size_t vru_n,
-                       std::size_t hood_n, bool raw_hit, bool active) {
+                       std::size_t hood_n, bool raw_hit, bool active,
+                       std::size_t skipped_front_vru_n) {
   if (!enabled) {
     return "disabled";
   }
@@ -39,6 +42,9 @@ const char* MissReason(bool enabled, std::size_t processed_n, std::size_t vru_n,
   }
   if (vru_n == 0) {
     return "no_vru";
+  }
+  if (skipped_front_vru_n >= vru_n) {
+    return "front_vru";
   }
   if (hood_n == 0) {
     return "not_in_hood";
@@ -81,6 +87,17 @@ bool IsDarting(const WorldModelObstacle& obstacle,
   return std::isfinite(obstacle.vel_y_rel) &&
          std::fabs(obstacle.vel_y_rel) >= config.min_lat_speed_mps &&
          !IsLaterallyOutward(obstacle);
+}
+
+bool HasFrontVruForTarget(const RiskLedger& ledger, uint32_t obstacle_id) {
+  const std::string target_id = std::to_string(obstacle_id);
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == RiskType::FRONT_VRU &&
+        EvidenceTargetId(evidence) == target_id) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void SetOneDirectionFromRegion(AlarmOutput* alarms,
@@ -175,11 +192,21 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
   uint32_t hit_id = 0;
   std::size_t vru_n = 0;
   std::size_t hood_n = 0;
+  std::size_t skipped_front_vru_n = 0;
+  const RiskLedger& ledger = frame->safety_codriver_model().risk_ledger;
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVru(obstacle)) {
       continue;
     }
     ++vru_n;
+    if (config.suppress_when_front_vru &&
+        HasFrontVruForTarget(ledger, obstacle.id)) {
+      ++skipped_front_vru_n;
+      ADEBUG << "vru abnormal cand id=" << obstacle.id
+             << " type=" << ObstacleTypeName(obstacle.type)
+             << " gate=front_vru hit=N";
+      continue;
+    }
     const bool in_hood = classified_alarm::InVruNeighborhood(obstacle);
     const bool has_coll = obstacle.collision_info.has_collision;
     const bool in_scope = classified_alarm::InVruAlarmScope(obstacle);
@@ -266,13 +293,14 @@ bool VruAbnormalBehaviorAlarmTask::Execute(Frame* frame,
     std::ostringstream info;
     info << "vru abnormal: active=" << classified_alarm::Yn(alarm->active)
          << " raw_pred=" << raw_pred_n << " processed=" << processed_n
-         << " vru=" << vru_n << " hood=" << hood_n << " hit_id=" << hit_id
+         << " vru=" << vru_n << " skip_fv=" << skipped_front_vru_n
+         << " hood=" << hood_n << " hit_id=" << hit_id
          << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
          << " raw_hit=" << classified_alarm::Yn(raw_hit);
     if (!alarm->active) {
       info << " miss="
            << MissReason(true, processed_n, vru_n, hood_n, raw_hit,
-                         alarm->active);
+                         alarm->active, skipped_front_vru_n);
     }
     classified_alarm::LogClassifiedStatus(alarm->active, info.str());
   }

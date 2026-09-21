@@ -718,7 +718,9 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
         chassis.vehicle_body_info().vehicle_mass_kg();
     chassis_state->valid =
         vehicle_speed.isvalid() && IsFiniteChassisState(*chassis_state);
-    ego_model->has_chassis = chassis_state->valid;
+    // Keep the copied chassis even when speed is invalid so steer-only checks
+    // (planner sway) can still run, matching safety_monitor.
+    ego_model->has_chassis = true;
   }
 
   // TrailerDetection.angle is body-frame articulation (perception_em_msgs).

@@ -74,6 +74,7 @@ FrontVehicle → FrontVru → FrontBlind → SideSqueeze → SideMerging → Sid
 | 顺序意图 | 说明 |
 |---|---|
 | FrontBlind 在前碰之后 | 同目标 FCW 可抑制盲区 |
+| VruAbnormal 在 FrontVru 之后 | 同 ID 已报前 VRU 则不参与异常行为 |
 | PotentialCutIn 在 SideMerging 之后 | 同侧汇入可抑制加塞 |
 
 管线短路：某 Task 返回 `false` 时后续不再执行。  
@@ -116,8 +117,8 @@ frame->world_model().QueryProcessedPredictionObstacles()
 | `front_blind_area` | 车头近距离盲区（保险杠圆心整圆，半径 3.5 m；落在车身上的目标只标 `ego_body`） |
 | `ego_left/right_area` | 左右侧广域观察带；**侧向挤压**（软横向 TTC）/ **侧向汇入** ROI；VRU 异常 / 多 VRU 邻域；若干任务用它点左/右灯 |
 | `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压占用净空** / **侧向 VRU** ROI |
-| `ego_rear_area` | 自车后方区域 |
-| `left/right_crossing_area` | 车头左右横穿区，已在上游叠加横向运动门控 |
+| `ego_rear_area` | 自车后方区域；倒车时置空 |
+| `left/right_crossing_area` | 左右横穿扩散区，沿规划路径铺到与行驶区同一远 s（含刹停），已在上游叠加横向运动门控 |
 | `left/right_front_cut_in_area` | 前方左右切入区，已在上游叠加向本车道收敛和前向运动门控 |
 
 ### 3.3 自车未来轨迹与挂车
@@ -255,9 +256,9 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 | `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 横穿 `45°<\|Δh\|<135°` 不报；车头/车尾间隙张开 `>0.5 m/s` 不报（前方 `vel_x_rel>+0.5`，后方 `vel_x_rel<-0.5`，并排重叠不跳过）。两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 车辆；切入区∪左右侧带 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s`；WARNING 仅横向 TTC；IMMINENT/CRITICAL **碰 TTC AND 横向 TTC** `1.5/0.8`；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；**高危侧区**（非广域带） | 类型 + 高危侧区 | 3 帧；左/右灯；禁侧；可刹 |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（`ego_rear_area` 或后碰）；**须变道中** | 后碰且碰 TTC `< ttc_sec`；**或** `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不再单靠相对速度 | 同向 `<=60°`，3 帧；`rear_warn` + 变道侧灯；禁刹 + **只禁变道侧**；永远 WARNING |
-| `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入）；非后碰也可顶邻域。`contact=REAR/RL/RR` 不进范围 | 范围内 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一 |
-| `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上范围 | `abs(vel_y_rel)>=1.5` 且横向朝自车收敛（往外离开中心线不报）；或行驶区对向 `>=120°` | 3 帧；方向灯按区域三选一 |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（仅 `ego_rear_area`）；**须变道中** | `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不看车身碰撞接触区 | 同向 `<=60°`，3 帧；`rear_warn` + 变道侧灯；禁刹 + **只禁变道侧**；永远 WARNING |
+| `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入）；非后碰也可顶邻域。`contact=REAR/RL/RR` 不进范围 | 范围内 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一；账本 TTC `≤1.5/0.8` 才 IMM/CRIT，有碰撞不自动升档 |
+| `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上范围 | `abs(vel_y_rel)>=1.5` 且横向朝自车收敛（往外离开中心线不报）；或行驶区对向 `>=120°`。**同 ID 本帧已有 `FRONT_VRU` 则不参与任何判断** | 3 帧；方向灯按区域三选一；账本同上；`suppress_when_front_vru` 默认开 |
 | `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | **仅**左右切入区车辆（不含前方行驶区） | 同向+横逼运动学；WARNING=横向 TTC **AND** 到达时刻纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC AND 横向 TTC；**汇入已报则仅抑制同侧** | 3 帧；**只点 `front_warn`** |
 | `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区车辆 | 速度 `>=1m/s` 且航向差 `>=150°`；另须碰 TTC 或 soft TTC + 横向到达（同横穿）。`is_static` 不跳过拦截 | 3 帧；HMI=拦截闩锁；账本与前车/编队共用 `GradeTtcAndDecelProximity` |
 

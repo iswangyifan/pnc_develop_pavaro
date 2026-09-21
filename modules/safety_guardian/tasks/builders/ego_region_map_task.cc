@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -13,8 +14,10 @@
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_model.h"
 #include "common/geometry/geometry2d.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "common/world/ego_region_map.h"
 #include "common/world/world_model.h"
 
@@ -26,6 +29,9 @@ namespace geom = geometry;
 
 constexpr double kEpsilon = 1.0e-6;
 constexpr double kKphToMps = 1.0 / 3.6;
+// pnc::GearPosition::GEAR_R / pnc::Direction::BACKWARD
+constexpr uint32_t kGearReverse = 2;
+constexpr uint32_t kDirectionBackward = 1;
 
 struct VehicleBodyPose {
   geom::Point2D reference;
@@ -44,10 +50,11 @@ geom::Point2D OffsetPoint(const geom::Point2D& origin, double heading,
 }
 
 geom::Polygon2D BuildLateralStrip(const VehicleBodyPose& body,
-                                  double lon_extend_m, double inner_lateral_m,
+                                  double front_extend_m, double rear_extend_m,
+                                  double inner_lateral_m,
                                   double outer_lateral_m) {
-  const double front = std::max(0.0, body.front_offset_m) + lon_extend_m;
-  const double rear = std::max(0.0, body.rear_offset_m) + lon_extend_m;
+  const double front = std::max(0.0, body.front_offset_m) + front_extend_m;
+  const double rear = std::max(0.0, body.rear_offset_m) + rear_extend_m;
   geom::Polygon2D polygon;
   polygon.reserve(4);
   polygon.push_back(
@@ -179,6 +186,17 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
       continue;
     }
     if (point.s > max_s + kEpsilon) {
+      if (i > 0U) {
+        const auto clipped =
+            InterpolatePathPointAtS(points[i - 1U], point, max_s);
+        if (std::isfinite(clipped.x) && std::isfinite(clipped.y) &&
+            std::isfinite(clipped.theta)) {
+          const geom::Point2D origin{clipped.x, clipped.y};
+          left.push_back(OffsetPoint(origin, clipped.theta, 0.0, half_width));
+          right.push_back(
+              OffsetPoint(origin, clipped.theta, 0.0, -half_width));
+        }
+      }
       break;
     }
     if (stop_on_low_speed) {
@@ -205,6 +223,43 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
   polygon.insert(polygon.end(), left.begin(), left.end());
   polygon.insert(polygon.end(), right.rbegin(), right.rend());
   return polygon;
+}
+
+// Last path-s included by BuildPathCorridor (max_s clip and optional stop).
+template <typename PointT>
+double EffectivePathEndS(const std::vector<PointT>& points, double max_s_m,
+                         double stop_speed_mps, bool stop_on_low_speed) {
+  const double max_s = std::max(0.0, max_s_m);
+  if (points.size() < 2U) {
+    return max_s;
+  }
+
+  bool saw_motion = false;
+  double last_s = 0.0;
+  bool have_s = false;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const auto& point = points[i];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+        !std::isfinite(point.theta) || !std::isfinite(point.s)) {
+      continue;
+    }
+    if (point.s > max_s + kEpsilon) {
+      return max_s;
+    }
+    if (stop_on_low_speed) {
+      if (point.v > stop_speed_mps) {
+        saw_motion = true;
+      } else if (saw_motion || i > 0U) {
+        break;
+      }
+    }
+    last_s = point.s;
+    have_s = true;
+  }
+  if (!have_s) {
+    return max_s;
+  }
+  return std::min(last_s, max_s);
 }
 
 // Adjacent-lane band along the path, from inner_lateral to outer_lateral,
@@ -236,6 +291,50 @@ geom::Polygon2D BuildPathSideCorridor(const std::vector<PointT>& points,
     const double heading = PathSampleHeading(sliced, i);
     outer_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * outer));
     inner_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * inner));
+  }
+  if (outer_edge.size() < 2U || inner_edge.size() < 2U) {
+    return {};
+  }
+
+  geom::Polygon2D polygon;
+  polygon.reserve(outer_edge.size() + inner_edge.size());
+  polygon.insert(polygon.end(), outer_edge.begin(), outer_edge.end());
+  polygon.insert(polygon.end(), inner_edge.rbegin(), inner_edge.rend());
+  return polygon;
+}
+
+// Spreading half-funnel along the path: centerline → outer, width grows from
+// base_half_width at min_s to far_half_width at max_s.
+template <typename PointT>
+geom::Polygon2D BuildSpreadingPathHalfCrossing(
+    const std::vector<PointT>& points, double min_s, double max_s,
+    double base_half_width_m, double far_half_width_m, bool left_side) {
+  const auto sliced = SlicePathByS(points, min_s, max_s);
+  if (sliced.size() < 2U) {
+    return {};
+  }
+  const double base_w = std::max(0.0, base_half_width_m);
+  const double far_w = std::max(base_w, far_half_width_m);
+  const double span = std::max(kEpsilon, max_s - min_s);
+  const double sign = left_side ? 1.0 : -1.0;
+
+  std::vector<geom::Point2D> outer_edge;
+  std::vector<geom::Point2D> inner_edge;
+  outer_edge.reserve(sliced.size());
+  inner_edge.reserve(sliced.size());
+  for (std::size_t i = 0; i < sliced.size(); ++i) {
+    const auto& point = sliced[i];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+        !std::isfinite(point.theta) || !std::isfinite(point.s)) {
+      continue;
+    }
+    const double t =
+        std::min(1.0, std::max(0.0, (point.s - min_s) / span));
+    const double outer = base_w + t * (far_w - base_w);
+    const geom::Point2D origin{point.x, point.y};
+    const double heading = PathSampleHeading(sliced, i);
+    outer_edge.push_back(OffsetPoint(origin, heading, 0.0, sign * outer));
+    inner_edge.push_back(OffsetPoint(origin, heading, 0.0, 0.0));
   }
   if (outer_edge.size() < 2U || inner_edge.size() < 2U) {
     return {};
@@ -282,6 +381,81 @@ geom::Polygon2D BuildSideCutIn(const geom::Point2D& bumper, double heading,
   polygon.push_back(OffsetPoint(bumper, heading, length, sign * outer));
   polygon.push_back(OffsetPoint(bumper, heading, length, sign * inner));
   return polygon;
+}
+
+std::size_t NearestVertexIndex(const geom::Polygon2D& polygon,
+                               const geom::Point2D& query) {
+  std::size_t best = 0;
+  double best_d = geom::SquaredDistance(polygon.front(), query);
+  for (std::size_t i = 1; i < polygon.size(); ++i) {
+    const double d = geom::SquaredDistance(polygon[i], query);
+    if (d < best_d) {
+      best_d = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+// Join a body-side strip (up to the bumper) with a path-following forward
+// corridor. The corridor must start at bumper-outer and end at bumper-inner
+// (BuildPathSideCorridor order). Do not ConvexHull: that would erase curves.
+geom::Polygon2D JoinBodyAndForwardCorridor(
+    const geom::Polygon2D& body, const geom::Polygon2D& corridor,
+    const geom::Point2D& bumper_outer, const geom::Point2D& bumper_inner) {
+  if (corridor.size() < 4U) {
+    return body;
+  }
+  if (body.size() < 3U) {
+    return corridor;
+  }
+
+  const std::size_t n = body.size();
+  const std::size_t i_inner = NearestVertexIndex(body, bumper_inner);
+  const std::size_t i_outer = NearestVertexIndex(body, bumper_outer);
+  if (i_inner == i_outer) {
+    geom::Polygon2D out = corridor;
+    out.insert(out.end(), body.begin(), body.end());
+    return out;
+  }
+
+  std::size_t fwd_steps = 0;
+  for (std::size_t i = i_inner; i != i_outer; i = (i + 1U) % n) {
+    ++fwd_steps;
+  }
+  std::size_t bwd_steps = 0;
+  for (std::size_t i = i_inner; i != i_outer; i = (i + n - 1U) % n) {
+    ++bwd_steps;
+  }
+  const bool walk_fwd = fwd_steps >= bwd_steps;
+
+  geom::Polygon2D out;
+  out.reserve(body.size() + corridor.size());
+  out.insert(out.end(), corridor.begin(), corridor.end());
+  std::size_t i = i_inner;
+  while (true) {
+    i = walk_fwd ? (i + 1U) % n : (i + n - 1U) % n;
+    if (i == i_outer) {
+      break;
+    }
+    out.push_back(body[i]);
+  }
+  return out;
+}
+
+bool IsEgoReversing(const EgoModel& ego_model) {
+  if (!ego_model.has_chassis) {
+    return false;
+  }
+  const auto& chassis = ego_model.chassis;
+  if (chassis.gear == kGearReverse) {
+    return true;
+  }
+  // Direction can chatter at standstill; only treat BACKWARD as reverse when
+  // the vehicle is actually moving.
+  return chassis.direction == kDirectionBackward &&
+         std::isfinite(chassis.speed_mps) &&
+         chassis.speed_mps > 0.2;
 }
 
 double ClampLaneWidth(double lane_width_m, const EgoRegionMapConfig& config) {
@@ -540,14 +714,9 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   const geom::Point2D bumper =
       OffsetPoint(tractor.reference, tractor.heading, tractor.front_offset_m,
                   0.0);
-  const double ego_speed = std::max(0.0, frame->ego_model().SpeedMpsOr(0.0));
   const double lane_width =
       ClampLaneWidth(config.default_lane_width_m, config);
   const double half_w = tractor.half_width_m;
-  const bool use_dual_body =
-      regions->has_trailer && regions->articulation_angle_valid &&
-      std::fabs(articulation_rad) * 180.0 / M_PI >=
-          config.large_articulation_angle_deg;
 
   // 2) Front blind circle at bumper. Overlap with tractor/trailer is not
   // subtracted here; ClassifyRegions drops ego_body hits before tagging blind.
@@ -556,23 +725,48 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       config.front_blind_arc_samples);
 
   // 3) Front driving along planning path (stop early if trajectory stops).
+  // When a lead is present, cap at the lead rear so vehicles already past
+  // the lead stay outside this ROI. Cut-in and crossing reuse the same
+  // corridor_end_s.
   const double driving_half_width =
       half_w + std::max(0.0, config.front_driving_lateral_offset_m);
   const auto& predicted_trajectory =
       frame->ego_model().PredictedTrajectory();
+  double driving_max_s = std::max(0.0, config.front_driving_max_s_m);
+  double driving_fallback_length = driving_max_s;
+  if (config.front_driving_clamp_to_lead) {
+    double lead_bound_m = 0.0;
+    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
+                                   tractor.front_offset_m,
+                                   config.front_driving_lead_bound_margin_m,
+                                   &lead_bound_m)) {
+      const double bound = std::max(0.0, lead_bound_m);
+      driving_max_s =
+          std::min(driving_max_s, tractor.front_offset_m + bound);
+      driving_fallback_length = std::min(driving_fallback_length, bound);
+    }
+  }
+
+  std::vector<WorldModelTrajectoryPoint> driving_path;
+  bool stop_on_low_speed = false;
+  double stop_speed_mps = 0.0;
   if (predicted_trajectory.HasTimeTrajectory()) {
-    const auto trajectory = predicted_trajectory.SamplesAsTrajectory();
-    regions->front_driving_area = BuildPathCorridor(
-        trajectory, driving_half_width,
-        config.front_driving_max_s_m, config.front_driving_stop_speed_mps,
-        true);
+    driving_path = predicted_trajectory.SamplesAsTrajectory();
+    stop_on_low_speed = true;
+    stop_speed_mps = config.front_driving_stop_speed_mps;
   } else if (predicted_trajectory.HasPathGeometry()) {
-    const auto path = predicted_trajectory.PathPointsAsTrajectory();
+    driving_path = predicted_trajectory.PathPointsAsTrajectory();
+  }
+
+  double corridor_end_s = driving_max_s;
+  if (driving_path.size() >= 2U) {
+    corridor_end_s = EffectivePathEndS(driving_path, driving_max_s,
+                                       stop_speed_mps, stop_on_low_speed);
     regions->front_driving_area = BuildPathCorridor(
-        path, driving_half_width, config.front_driving_max_s_m, 0.0, false);
+        driving_path, driving_half_width, corridor_end_s, 0.0, false);
   } else {
-    // Fallback straight corridor so debug still shows something useful.
-    const double length = std::max(0.0, config.front_driving_max_s_m);
+    corridor_end_s = tractor.front_offset_m + driving_fallback_length;
+    const double length = driving_fallback_length;
     regions->front_driving_area = {
         OffsetPoint(bumper, tractor.heading, 0.0, driving_half_width),
         OffsetPoint(bumper, tractor.heading, 0.0, -driving_half_width),
@@ -582,9 +776,12 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
 
   // 4) Rear corridor along ego history, width = ego+left+right lanes.
   // History stays in world for debug; the corridor is paved in loc.
+  // Reverse freezes history (move-back samples are dropped), so the band is
+  // not a live "behind ego" ROI — leave it empty until forward motion resumes.
   const double rear_half_width =
       0.5 * config.rear_lane_count * lane_width;
-  if (world_model->HasEgoHistoryPath()) {
+  if (!IsEgoReversing(frame->ego_model()) &&
+      world_model->HasEgoHistoryPath()) {
     const auto loc_history = HistoryPointsToLocFrame(
         world_model->QueryEgoHistoryPath().points, ego);
     regions->ego_rear_area = BuildPathCorridor(
@@ -592,93 +789,138 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
         0.0, false);
   }
 
-  // 5/6) Side bands; 7/8) high-risk bands.
+  // 5/6) Wide side bands; 7/8) high-risk body strips. Trailer pose valid →
+  // merge tractor + trailer. Wide bands: tractor-only uses
+  // side_longitudinal_extend_m front and rear; with trailer the trailer strip
+  // is flush with the trailer tail. High-risk body is bumper-flush; the
+  // forward cap is paved later along the planning path.
   const double side_outer =
       half_w + config.side_adjacent_lane_count * lane_width;
   const double high_risk_outer = half_w + config.high_risk_lateral_m;
-  auto BuildSide = [&](bool left, double lon_extend, double outer,
+  const double side_lon_extend = config.side_longitudinal_extend_m;
+  const double high_risk_front = config.high_risk_front_extend_m;
+  const double high_risk_rear = config.high_risk_rear_extend_m;
+  auto BuildSide = [&](bool left, double tractor_front_extend,
+                       double tractor_rear_extend, double trailer_front_extend,
+                       double trailer_rear_extend, double outer,
                        geom::Polygon2D* out) {
     const double sign = left ? 1.0 : -1.0;
     const double inner = sign * half_w;
     const double outer_lat = sign * outer;
-    geom::Polygon2D tractor_strip =
-        BuildLateralStrip(tractor, lon_extend, inner, outer_lat);
-    if (!use_dual_body || !regions->has_trailer) {
+    geom::Polygon2D tractor_strip = BuildLateralStrip(
+        tractor, tractor_front_extend, tractor_rear_extend, inner, outer_lat);
+    if (!regions->has_trailer) {
       *out = std::move(tractor_strip);
       return;
     }
     const double trailer_inner = sign * trailer.half_width_m;
     const double trailer_outer =
         sign * (trailer.half_width_m + (outer - half_w));
-    geom::Polygon2D trailer_strip =
-        BuildLateralStrip(trailer, lon_extend, trailer_inner, trailer_outer);
+    geom::Polygon2D trailer_strip = BuildLateralStrip(
+        trailer, trailer_front_extend, trailer_rear_extend, trailer_inner,
+        trailer_outer);
     *out = MergeTwoPolygons(tractor_strip, trailer_strip);
   };
 
-  BuildSide(true, config.side_longitudinal_extend_m, side_outer,
-            &regions->ego_left_area);
-  BuildSide(false, config.side_longitudinal_extend_m, side_outer,
-            &regions->ego_right_area);
-  BuildSide(true, 0.0, high_risk_outer, &regions->ego_left_high_risk_area);
-  BuildSide(false, 0.0, high_risk_outer, &regions->ego_right_high_risk_area);
+  BuildSide(true, side_lon_extend, side_lon_extend, side_lon_extend, 0.0,
+            side_outer, &regions->ego_left_area);
+  BuildSide(false, side_lon_extend, side_lon_extend, side_lon_extend, 0.0,
+            side_outer, &regions->ego_right_area);
+  geom::Polygon2D left_high_risk_body;
+  geom::Polygon2D right_high_risk_body;
+  BuildSide(true, 0.0, high_risk_rear, 0.0, high_risk_rear, high_risk_outer,
+            &left_high_risk_body);
+  BuildSide(false, 0.0, high_risk_rear, 0.0, high_risk_rear, high_risk_outer,
+            &right_high_risk_body);
 
-  // 9/10) Crossing: base at bumper covering ego-lane half, spreading forward.
+  // 9–12) Crossing + cut-in share the driving far-s (max_s / lead rear /
+  // planning stop) and the same path attitude. Crossing keeps the spreading
+  // funnel (centerline → outer); cut-in is a constant-width adjacent band.
+  const double side_start_s = tractor.front_offset_m;
+  const double side_end_s = corridor_end_s;
+  const double side_length = std::max(0.0, side_end_s - side_start_s);
+
+  std::vector<WorldModelTrajectoryPoint> side_path;
+  if (predicted_trajectory.HasPathGeometry()) {
+    side_path = predicted_trajectory.PathPointsAsTrajectory();
+  } else {
+    side_path = driving_path;
+  }
+
   const double crossing_v_mps =
       std::max(0.0, config.crossing_max_speed_kph) * kKphToMps;
-  const double crossing_length = std::min(
-      config.crossing_length_cap_m,
-      std::max(config.crossing_length_min_m,
-               ego_speed * config.crossing_ttc_sec));
   const double crossing_base = driving_half_width;
   const double crossing_far =
       crossing_base + crossing_v_mps * config.crossing_ttc_sec;
-  regions->left_crossing_area = BuildSpreadingHalfCrossing(
-      bumper, tractor.heading, crossing_length, crossing_base, crossing_far,
-      true);
-  regions->right_crossing_area = BuildSpreadingHalfCrossing(
-      bumper, tractor.heading, crossing_length, crossing_base, crossing_far,
-      false);
-
-  // 11/12) Cut-in: one adjacent lane along the ego path, from bumper forward
-  // (same paving as front driving). When a lead is present, stop at the lead
-  // rear so vehicles already past the lead are outside this ROI. Straight
-  // bumper box is the fallback when no path geometry is available.
-  double cut_in_length = std::min(
-      config.cut_in_max_length_m,
-      std::max(config.cut_in_min_length_m, ego_speed * config.cut_in_time_sec));
-  if (config.cut_in_clamp_to_lead) {
-    double lead_bound_m = 0.0;
-    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
-                                   tractor.front_offset_m,
-                                   config.cut_in_lead_bound_margin_m,
-                                   &lead_bound_m)) {
-      cut_in_length = std::min(cut_in_length, std::max(0.0, lead_bound_m));
-    }
-  }
   const double cut_in_outer =
       half_w + config.cut_in_adjacent_lane_count * lane_width;
-  const double cut_in_start_s = tractor.front_offset_m;
-  const double cut_in_end_s = tractor.front_offset_m + cut_in_length;
 
-  std::vector<WorldModelTrajectoryPoint> cut_in_path;
-  if (predicted_trajectory.HasPathGeometry()) {
-    cut_in_path = predicted_trajectory.PathPointsAsTrajectory();
-  } else if (predicted_trajectory.HasTimeTrajectory()) {
-    cut_in_path = predicted_trajectory.SamplesAsTrajectory();
+  if (side_length > kEpsilon) {
+    regions->left_crossing_area = BuildSpreadingPathHalfCrossing(
+        side_path, side_start_s, side_end_s, crossing_base, crossing_far,
+        true);
+    regions->right_crossing_area = BuildSpreadingPathHalfCrossing(
+        side_path, side_start_s, side_end_s, crossing_base, crossing_far,
+        false);
+    if (regions->left_crossing_area.size() < 4U) {
+      regions->left_crossing_area = BuildSpreadingHalfCrossing(
+          bumper, tractor.heading, side_length, crossing_base, crossing_far,
+          true);
+    }
+    if (regions->right_crossing_area.size() < 4U) {
+      regions->right_crossing_area = BuildSpreadingHalfCrossing(
+          bumper, tractor.heading, side_length, crossing_base, crossing_far,
+          false);
+    }
+
+    regions->left_front_cut_in_area = BuildPathSideCorridor(
+        side_path, half_w, cut_in_outer, side_start_s, side_end_s, true);
+    regions->right_front_cut_in_area = BuildPathSideCorridor(
+        side_path, half_w, cut_in_outer, side_start_s, side_end_s, false);
+    if (regions->left_front_cut_in_area.size() < 4U) {
+      regions->left_front_cut_in_area = BuildSideCutIn(
+          bumper, tractor.heading, side_length, half_w, cut_in_outer, true);
+    }
+    if (regions->right_front_cut_in_area.size() < 4U) {
+      regions->right_front_cut_in_area = BuildSideCutIn(
+          bumper, tractor.heading, side_length, half_w, cut_in_outer, false);
+    }
   }
 
-  regions->left_front_cut_in_area = BuildPathSideCorridor(
-      cut_in_path, half_w, cut_in_outer, cut_in_start_s, cut_in_end_s, true);
-  regions->right_front_cut_in_area = BuildPathSideCorridor(
-      cut_in_path, half_w, cut_in_outer, cut_in_start_s, cut_in_end_s, false);
-  if (regions->left_front_cut_in_area.size() < 4U) {
-    regions->left_front_cut_in_area = BuildSideCutIn(
-        bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, true);
-  }
-  if (regions->right_front_cut_in_area.size() < 4U) {
-    regions->right_front_cut_in_area = BuildSideCutIn(
-        bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, false);
-  }
+  // High-risk forward cap: follow the same path attitude as driving/cut-in,
+  // but only up to high_risk_front_extend_m past the bumper, and never past
+  // corridor_end_s (planning stop / lead clamp / max_s).
+  const double high_risk_start_s = tractor.front_offset_m;
+  const double high_risk_end_s =
+      std::min(high_risk_start_s + high_risk_front, corridor_end_s);
+  const double high_risk_front_length =
+      std::max(0.0, high_risk_end_s - high_risk_start_s);
+  auto FinishHighRisk = [&](bool left, geom::Polygon2D body) {
+    geom::Polygon2D forward;
+    if (high_risk_front_length > kEpsilon) {
+      forward = BuildPathSideCorridor(side_path, half_w, high_risk_outer,
+                                      high_risk_start_s, high_risk_end_s, left);
+      if (forward.size() < 4U) {
+        const double sign = left ? 1.0 : -1.0;
+        forward = {
+            OffsetPoint(bumper, tractor.heading, 0.0, sign * high_risk_outer),
+            OffsetPoint(bumper, tractor.heading, high_risk_front_length,
+                        sign * high_risk_outer),
+            OffsetPoint(bumper, tractor.heading, high_risk_front_length,
+                        sign * half_w),
+            OffsetPoint(bumper, tractor.heading, 0.0, sign * half_w)};
+      }
+    }
+    const double sign = left ? 1.0 : -1.0;
+    return JoinBodyAndForwardCorridor(
+        body, forward,
+        OffsetPoint(bumper, tractor.heading, 0.0, sign * high_risk_outer),
+        OffsetPoint(bumper, tractor.heading, 0.0, sign * half_w));
+  };
+  regions->ego_left_high_risk_area =
+      FinishHighRisk(true, std::move(left_high_risk_body));
+  regions->ego_right_high_risk_area =
+      FinishHighRisk(false, std::move(right_high_risk_body));
 
   regions->valid = regions->HasBody();
   world_model->has_ego_region_map = regions->valid;
