@@ -158,14 +158,19 @@ void TestOutsideRegionIgnored() {
   ExpectTrue(!AlarmActive(frame), "object outside blind zone should not alarm");
 }
 
-void TestIsDebugOneStayingDoesNotAlarm() {
+void TestIsDebugOneStayingLatchesAfterThreeFrames() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(39, true, /*is_debug_obstacle=*/1));
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "debug=1 stay execute");
-  ExpectTrue(!AlarmActive(frame),
-             "debug=1 still in blind should not use the 3-frame path");
+  ExpectTrue(RunTimes(&task, &frame, 2), "debug=1 stay execute 2");
+  ExpectTrue(!AlarmActive(frame), "debug=1 should wait for 3 frames");
+  ExpectTrue(RunTimes(&task, &frame, 1), "debug=1 stay execute 3");
+  ExpectTrue(AlarmActive(frame),
+             "debug=1 still in blind should use the 3-frame path");
+  ExpectTrue(FrontWarnActive(frame), "debug=1 stay should set front_warn");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_BLIND_ZONE) != nullptr,
+             "debug=1 stay should write WARNING ledger evidence");
 }
 
 void TestDebug1VanishAlarmsOneFrame() {
@@ -242,7 +247,7 @@ void TestHighSpeedDisabled() {
              "high speed should not write ledger");
 }
 
-void TestVehicleAlsoAlarms() {
+void TestVehicleIgnored() {
   FrontBlindZoneAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame,
@@ -250,7 +255,8 @@ void TestVehicleAlsoAlarms() {
                            WorldModelObstacle::ObstacleType::VEHICLE));
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vehicle execute");
-  ExpectTrue(AlarmActive(frame), "debug=2 vehicle in blind zone should alarm");
+  ExpectTrue(!AlarmActive(frame),
+             "debug=2 vehicle in blind zone should not alarm");
 }
 
 void TestUnknownIgnored() {
@@ -309,13 +315,13 @@ void TestFrontCollisionSuppressesHmi() {
 int main() {
   deepway::safety_guardian::TestLatchesAfterThreeFrames();
   deepway::safety_guardian::TestOutsideRegionIgnored();
-  deepway::safety_guardian::TestIsDebugOneStayingDoesNotAlarm();
+  deepway::safety_guardian::TestIsDebugOneStayingLatchesAfterThreeFrames();
   deepway::safety_guardian::TestDebug1VanishAlarmsOneFrame();
   deepway::safety_guardian::TestDebug1MovedOutDoesNotAlarm();
   deepway::safety_guardian::TestDebug1VanishSuppressedByFcw();
   deepway::safety_guardian::TestMissedFrameResetsCount();
   deepway::safety_guardian::TestHighSpeedDisabled();
-  deepway::safety_guardian::TestVehicleAlsoAlarms();
+  deepway::safety_guardian::TestVehicleIgnored();
   deepway::safety_guardian::TestUnknownIgnored();
   deepway::safety_guardian::TestBarrierIgnored();
   deepway::safety_guardian::TestUnknownAllowedWhenConfigured();

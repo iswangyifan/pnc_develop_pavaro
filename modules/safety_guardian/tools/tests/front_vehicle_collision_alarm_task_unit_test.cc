@@ -59,13 +59,31 @@ SafetyGuardianConfig MakeConfig() {
   return config;
 }
 
-Frame MakeFrame() {
+void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
+             double length) {
+  input->lead_vehicles.received = true;
+  input->lead_vehicles.last_receive_time_sec = 1.0;
+  auto* lead = input->lead_vehicles_snapshot.add_lead_vehicles();
+  lead->set_id(id);
+  lead->mutable_position()->set_x(center_x);
+  lead->mutable_position()->set_y(center_y);
+  lead->mutable_position()->set_theta(0.0);
+  lead->set_length(length);
+  lead->set_width(2.55);
+}
+
+Frame MakeFrameWithLead(double lead_center_x, double lead_length) {
+  InputSnapshot input;
+  AddLead(&input, 99990, lead_center_x, 0.0, lead_length);
   Frame frame;
-  frame.Init(1, 1.0, InputSnapshot{});
+  frame.Init(1, 1.0, input);
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.speed_mps = 20.0;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
   return frame;
 }
 
@@ -461,6 +479,38 @@ void TestLateralCollisionInCrossingAreaStillFires() {
              "LEFT contact in crossing funnel should still fire");
 }
 
+void TestCrossingCollisionPastLeadDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear at x=2. Collision at x=8 is past the lead.
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(40);
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing past lead execute");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing collision past the lead rear must not alarm");
+}
+
+void TestCrossingCollisionWithinLeadStillFires() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear at x=20. Collision at x=8 is still in the gap.
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(41);
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing within lead execute");
+  ExpectTrue(AlarmActive(frame),
+             "crossing collision in front of the lead rear should still fire");
+}
+
 void TestAlreadyOverlappingFrontCollision() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -555,6 +605,8 @@ int main() {
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
+  deepway::safety_guardian::TestCrossingCollisionPastLeadDoesNotAlarm();
+  deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
   deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
   deepway::safety_guardian::TestMovingCorridorLateralMissDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorTtcWithoutLatArrivalLatches();
