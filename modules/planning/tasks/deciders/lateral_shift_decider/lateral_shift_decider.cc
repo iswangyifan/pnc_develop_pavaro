@@ -1062,6 +1062,7 @@ void LateralShiftDecider::SelectShiftDirection(
     ADEBUG << "Shift distance of both sides is 0. No need Select shift direction.";
   }
 
+  is_unsafe_on_shift_direction_ = false;
   if (*candidate_type != LateralShiftStatus::NONE) {
     if (!IsSafeOnShiftDirection(
              reference_line_info,
@@ -1070,6 +1071,7 @@ void LateralShiftDecider::SelectShiftDirection(
              *candidate_shift_distance)) {
       *candidate_type = LateralShiftStatus::NONE;
       *candidate_shift_distance = 0.0;
+      is_unsafe_on_shift_direction_ = true;
       ADEBUG << "Want to Shift, but Shift direction is not safe, Cancle Shift.";
     }
   }
@@ -1472,7 +1474,9 @@ void LateralShiftDecider::ShiftArbitration(
            << ", but current is None. hold_on_direction_count_ : " << hold_on_direction_count_;
     ADEBUG << "target_obstacle disappers, safe_count " << hold_on_direction_count_;
     
-    // New check: If currently shifting right but a new target obstacle appears on the right, reduce the cancel wait time
+    // Reduce cancel wait time when:
+    // 1. A new target obstacle appears on the same side as the current shift direction
+    // 2. IsSafeOnShiftDirection judged unsafe (the unsafe obstacle may not be the target)
     int cancel_threshold = task_config_.hold_on_direction_count();
     if (last_lane_shift_direction_ == LateralShiftStatus::RIGHT && !right_target_id_.empty()) {
       cancel_threshold = 5;
@@ -1481,6 +1485,10 @@ void LateralShiftDecider::ShiftArbitration(
     if (last_lane_shift_direction_ == LateralShiftStatus::LEFT && !left_target_id_.empty()) {
       cancel_threshold = 5;
       ADEBUG << "Left target obstacle appeared during left shift, reduce cancel threshold to " << cancel_threshold;
+    }
+    if (is_unsafe_on_shift_direction_) {
+      cancel_threshold = 5;
+      ADEBUG << "IsSafeOnShiftDirection judged unsafe, reduce cancel threshold to " << cancel_threshold;
     }
     
     if (hold_on_direction_count_ + 1 > cancel_threshold) {
