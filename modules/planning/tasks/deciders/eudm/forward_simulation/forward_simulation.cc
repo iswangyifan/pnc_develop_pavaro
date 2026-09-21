@@ -1385,11 +1385,9 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   State init_state(initial_point.path_point().x(),
                    initial_point.path_point().y(),
                    initial_point.path_point().theta(), initial_point.v());
-  // 规划起点的 delta 字段没人填，读它等于从零转角起推。按曲率反算，与社会车
-  // 和领航车同一口径。
   Control last_control(
       initial_point.a(),
-      std::atan(initial_point.path_point().kappa() * wheel_base_));
+      initial_point.delta());
   State next_state;
   
   const std::vector<pnc::PathPoint>* path_ptr = nullptr;
