@@ -546,6 +546,11 @@ struct LateralEscapeConfig {
   bool require_dashed_marking = true;
   // In-lane dodge cap, LOCP-style remaining width clamp.
   double in_lane_max_offset_m = 0.5;
+  // Extra lateral margin when shrinking passable l to vehicle-center
+  // lat_search_space: [l_min + half_w + buffer, l_max - half_w - buffer].
+  double lat_search_buffer_m = 0.2;
+  // Drop lat_search intervals narrower than this (m).
+  double lat_search_min_width_m = 0.2;
   double neighbor_min_abs_l_m = 3.0;
   double coverage_min_m = 10.0;
   double coverage_decel_mps2 = 2.0;
