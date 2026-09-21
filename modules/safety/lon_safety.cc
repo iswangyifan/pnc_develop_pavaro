@@ -337,9 +337,24 @@ bool LonSafety::Process(const LocalView& local_view,
 
   constexpr double kV2vLeadDecelHoldThreshold = -6.0;
   constexpr double kV2vLeadDecelHoldDuration = 5.0;
+  constexpr double kV2vLeadAccelerationMin = -2.0;
+  constexpr double kV2vLeadAccelerationMax = -12.0;
   const double term4_time = pnc::Time::NowInSeconds();
   const double v2v_lead_acceleration =
       aeb_obstacle.v2v_chassis_acceleration();
+  const bool has_valid_v2v_lead_accel =
+      aeb_obstacle.has_v2v_chassis_acceleration() &&
+      std::isfinite(v2v_lead_acceleration) &&
+      v2v_lead_acceleration <= kV2vLeadAccelerationMin &&
+      v2v_lead_acceleration >= kV2vLeadAccelerationMax;
+
+  if (!has_valid_v2v_lead_accel && v2v_lead_decel_hold_active_) {
+    AINFO << "Clear invalid V2V lead deceleration hold: value="
+          << v2v_lead_acceleration;
+    v2v_lead_decel_hold_active_ = false;
+    v2v_lead_decel_hold_value_ = 0.0;
+    v2v_lead_decel_hold_start_time_ = 0.0;
+  }
 
   // Keep the minimum V2V chassis deceleration observed below -6 m/s^2 for
   // five seconds. This prevents a transient V2V acceleration recovery from
@@ -360,7 +375,7 @@ bool LonSafety::Process(const LocalView& local_view,
     v2v_lead_decel_hold_value_ = 0.0;
     v2v_lead_decel_hold_start_time_ = 0.0;
   }
-  if (aeb_obstacle.has_v2v_chassis_acceleration() &&
+  if (has_valid_v2v_lead_accel &&
       v2v_lead_acceleration < kV2vLeadDecelHoldThreshold) {
     if (!v2v_lead_decel_hold_active_) {
       v2v_lead_decel_hold_active_ = true;
@@ -380,9 +395,8 @@ bool LonSafety::Process(const LocalView& local_view,
   // the most negative held V2V value directly.
   const double configured_lead_brake_decel =
       std::fabs(config_.lead_max_brake_decel());
-  const bool has_valid_v2v_lead_decel =
-      aeb_obstacle.has_v2v_chassis_acceleration() &&
-      v2v_lead_acceleration < 0.0;
+  const bool has_valid_v2v_lead_decel = has_valid_v2v_lead_accel &&
+                                        v2v_lead_acceleration < 0.0;
   const double effective_lead_brake_decel =
       v2v_lead_decel_hold_active_
           ? v2v_lead_decel_hold_value_
@@ -514,6 +528,11 @@ bool LonSafety::Process(const LocalView& local_view,
             << " ,configured_lead_brake_decel: "
             << config_.lead_max_brake_decel()
             << " ,v2v_lead_acceleration: " << v2v_lead_acceleration
+            << " ,v2v_lead_acceleration_valid: "
+            << has_valid_v2v_lead_accel
+            << " ,v2v_lead_acceleration_range: ["
+            << kV2vLeadAccelerationMin << ", "
+            << kV2vLeadAccelerationMax << "]"
             << " ,has_valid_v2v_lead_decel: " << has_valid_v2v_lead_decel
             << " ,v2v_lead_decel_hold_active: "
             << v2v_lead_decel_hold_active_
