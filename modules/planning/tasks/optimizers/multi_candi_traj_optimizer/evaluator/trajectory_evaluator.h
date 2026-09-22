@@ -90,7 +90,9 @@ class TrajectoryEvaluator {
                       const std::vector<const Obstacle*>& obstacles,
                       const EudmScenario* scenario);
 
-  bool CheckTrajectoryValid(const std::vector<State>& states);
+  // ref_line 为空时退回按起点航向判朝后。
+  bool CheckTrajectoryValid(const std::vector<State>& states,
+                            const ReferenceLine* ref_line);
 
   // 按候选筛选：后方障碍物只有该候选拿得到 EUDM 推演时才保留。
   std::vector<const Obstacle*> FilterObstacles(

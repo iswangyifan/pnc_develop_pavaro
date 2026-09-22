@@ -53,7 +53,12 @@ int TrajectoryEvaluator::Evaluate(
   }
 
   for (size_t i = 0; i < candidates->size(); ++i) {
-    if (!CheckTrajectoryValid(candidates->at(i).states)) {
+    const auto candi_ref_line =
+        frame->FindReferenceLineInfoById(candidates->at(i).lane_id);
+    if (!CheckTrajectoryValid(
+            candidates->at(i).states,
+            candi_ref_line == nullptr ? nullptr
+                                      : &candi_ref_line->reference_line())) {
       ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
              << ") trajectory invalid.";
       continue;
@@ -273,7 +278,7 @@ bool TrajectoryEvaluator::CheckCollision(
 }
 
 bool TrajectoryEvaluator::CheckTrajectoryValid(
-    const std::vector<State>& states) {
+    const std::vector<State>& states, const ReferenceLine* const ref_line) {
   if (states.empty()) {
     return false;
   }
@@ -282,9 +287,24 @@ bool TrajectoryEvaluator::CheckTrajectoryValid(
   constexpr double kRearFacingLimit = 3.0 * M_PI / 4.0;
   constexpr double kMinSpeed = -1.0;
 
-  const double ref_heading = pnc::NormalizeAngle(states.front()(2));
+  // 朝后是相对要走的路说的。拿起点航向比，掉头转过 135° 就被误杀。
+  // 带 hint 沿弧长往前投，U 形两条腿挨得近也不会吸到另一条上。
+  double ref_heading = pnc::NormalizeAngle(states.front()(2));
+  double s_hint = 0.0;
+  bool has_hint = false;
   for (size_t i = 0; i < states.size(); ++i) {
     const double theta = pnc::NormalizeAngle(states[i](2));
+    if (ref_line != nullptr) {
+      const pnc::Vec2d xy(states[i](0), states[i](1));
+      pnc::SLPoint sl;
+      const bool ok = has_hint ? ref_line->XYToSLWithHint(xy, s_hint, &sl)
+                               : ref_line->XYToSL(xy, &sl);
+      if (ok) {
+        s_hint = sl.s();
+        has_hint = true;
+        ref_heading = ref_line->GetReferencePoint(sl.s()).theta();
+      }
+    }
     if (std::abs(pnc::AngleDiff(ref_heading, theta)) > kRearFacingLimit) {
       ADEBUG << "Trajectory invalid due to rear-facing at index " << i
              << ", heading: " << theta << ", ref_heading: " << ref_heading;
