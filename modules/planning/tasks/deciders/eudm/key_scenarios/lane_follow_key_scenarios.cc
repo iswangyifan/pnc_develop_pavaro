@@ -1144,8 +1144,12 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
     } else {
       AERROR << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: abnormal, obs="
              << obs_id << " acc=" << acc;
-      estimated_a = pnc::Clamp(acc, FLAGS_longitudinal_acceleration_lower_bound,
-                          FLAGS_longitudinal_acceleration_upper_bound);
+      if (est.acc_mean_filter_.values_size() >=
+          est.acc_mean_filter_.window_size()) {
+        estimated_a = est.acc_mean_filter_.GetFilteredValue();
+      } else {
+        estimated_a = obs_a;
+      }
     }
   } else {
     est = ObstacleAccEstimator();

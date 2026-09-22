@@ -604,7 +604,14 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
         } else {
           ego_near_platoon_ref_line = true;
         }
-        if ((moving_toward_ego_lane && outside_ego_lane) || leader_changing_to_ego_lane_) {
+        // Check if the ego is within its own lane (lateral projection within
+        // half lane width on the ego reference line).
+        pnc::SLPoint ego_sl_on_ego;
+        bool ego_in_own_lane = false;
+        if (ego_ref_line->reference_line().XYToSL(ego_xy, &ego_sl_on_ego)) {
+          ego_in_own_lane = std::fabs(ego_sl_on_ego.l()) < lane_half_width - 1.0;
+        }
+        if ((moving_toward_ego_lane && outside_ego_lane && ego_in_own_lane) || leader_changing_to_ego_lane_) {
           leader_changing_to_ego_lane_ = true;
           if (lc_dir == pnc::TurnSignal::TURN_RIGHT) {
             leader_changing_direction_ = 1;
@@ -624,6 +631,7 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
           << " lc_dir=" << static_cast<int>(lc_dir)
           << " outside=" << outside_ego_lane
           << "moving_toward_ego_lane=" << moving_toward_ego_lane
+          << "ego_in_own_lane=" << ego_in_own_lane
           << " fully_in=" << fully_in_ego_lane
           << " latched=" << leader_changing_to_ego_lane_
           << " leader_cancel_lc=" << leader_cancel_lc;
