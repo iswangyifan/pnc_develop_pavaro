@@ -90,18 +90,18 @@ struct EgoRegionMapConfig {
   double ego_rear_offset_m = 1.454;
   double trailer_freshness_sec = 1.0;
 
-  // Front blind circle centered at the bumper. Body overlap is excluded later
-  // by ClassifyRegions (ego_body_area is exclusive).
-  double front_blind_radius_m = 3.5;
-  int front_blind_arc_samples = 20;
+  // Front blind strip from the bumper: ego width, along path attitude.
+  // Far-s is min(front_blind_length_m, bumper-to-lead-rear). Body overlap is
+  // excluded later by ClassifyRegions (ego_body exclusive).
+  double front_blind_length_m = 7.0;
 
   // Front driving corridor along planning path.
   double front_driving_lateral_offset_m = 0.5;
   double front_driving_max_s_m = 80.0;
   double front_driving_stop_speed_mps = 0.2;
   // When a valid lead is present, cap the front driving corridor at the lead
-  // rear. Cut-in and crossing use this same far-s, so objects already past
-  // the lead stay outside front_driving, cut-in, and crossing ROIs.
+  // rear. Cut-in uses this same far-s. Crossing does not: its far-s is
+  // max_s / planning stop only.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
 
@@ -120,7 +120,8 @@ struct EgoRegionMapConfig {
   double high_risk_front_extend_m = 8.0;
   double high_risk_rear_extend_m = 3.0;
 
-  // Crossing funnel / cut-in corridor. Far-s follows front_driving.
+  // Crossing funnel / cut-in corridor. Cut-in far-s follows front_driving
+  // (including lead clamp). Crossing far-s is max_s / planning stop only.
   double crossing_ttc_sec = 2.5;
   double crossing_max_speed_kph = 25.0;
   double cut_in_adjacent_lane_count = 1.0;
@@ -312,7 +313,7 @@ struct FrontBlindZoneAlarmConfig {
   std::size_t consecutive_frames = 3;
   // Presence alert only in [0, max) kph; above this, FCW covers front risk.
   double max_ego_speed_kph = 15.0;
-  // Only VEHICLE / VRU are considered. true also accepts UNKNOWN types.
+  // Only VRU are considered. true also accepts UNKNOWN types.
   bool allow_unknown = false;
   // Same-target FRONT_VEHICLE / FRONT_VRU this frame → no HMI / no ledger.
   bool suppress_when_front_collision = true;

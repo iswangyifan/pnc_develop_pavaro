@@ -375,17 +375,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.trailer_freshness_sec,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.front_blind_radius_m") {
-    return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
+  if (key == "ego_region_map.front_blind_length_m") {
+    return ApplyDouble(key, value, &ego_region_map.front_blind_length_m,
                        line_num, error_message);
-  }
-  if (key == "ego_region_map.front_blind_arc_samples") {
-    std::size_t samples = 0;
-    if (!ApplySize(key, value, &samples, line_num, error_message)) {
-      return false;
-    }
-    ego_region_map.front_blind_arc_samples = static_cast<int>(samples);
-    return true;
   }
   if (key == "ego_region_map.front_driving_lateral_offset_m") {
     return ApplyDouble(key, value,

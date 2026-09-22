@@ -810,7 +810,7 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 
 `alarms` 不再用单一 `risk_level/risk_type/error_code` 表达全部风险，而是输出面向功能的分类告警。内部 C++ `AlarmOutput` 字段与 proto 同名：
 
-- 前向：`front_veh_collision_warn`、`front_vru_collision_warn`、`front_blind_zone_warn`（盲区只置 HMI，不写 RiskLedger；processed `region.front_blind_area` 后 `debug==2` 三帧 / `debug==1` 消失边沿）；
+- 前向：`front_veh_collision_warn`、`front_vru_collision_warn`、`front_blind_zone_warn`（盲区只置 HMI，不写 RiskLedger；processed `region.front_blind_area` 后 `debug==1/2` 三帧 / `debug==1` 消失边沿）；
 - 侧向：`side_squeeze_warn`、`side_merging_warn`、`side_vru_warn`；
 - 后向：`rear_fast_approach_veh_warn`；
 - 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；

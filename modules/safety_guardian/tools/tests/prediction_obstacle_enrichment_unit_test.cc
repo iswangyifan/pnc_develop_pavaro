@@ -46,7 +46,7 @@ EgoRegionMap MakeRegionMap() {
   region_map.has_trailer = true;
   region_map.tractor_polygon = MakeBox(-1.454, 6.521, -1.3, 1.3);
   region_map.trailer_polygon = MakeBox(-12.37, 0.55, -1.275, 1.275);
-  region_map.front_blind_area = MakeBox(6.521, 9.521, -3.0, 3.0);
+  region_map.front_blind_area = MakeBox(6.521, 13.521, -1.3, 1.3);
   region_map.front_driving_area = MakeBox(0.0, 14.0, -1.8, 1.8);
   region_map.ego_rear_area = MakeBox(-20.0, 0.0, -5.0, 5.0);
   region_map.ego_right_area = MakeBox(-1.454, 9.521, -8.8, -1.3);
