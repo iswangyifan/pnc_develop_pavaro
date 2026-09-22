@@ -44,6 +44,8 @@ thread_local bool ForwardSimulation::braking_comfort_ = false;
 thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
 thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
 thread_local std::string ForwardSimulation::last_leading_id_;
+std::unordered_map<std::string, bool>
+    ForwardSimulation::obs_is_static_;
 std::string ForwardSimulation::lead_vehicle_target_lane_id_;
 std::unordered_map<int, bool> ForwardSimulation::first_step_cut_in_active_;
 std::unordered_map<int, double> ForwardSimulation::first_step_cut_in_duration_;
@@ -103,6 +105,14 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   // }
   const double t_init = pnc::Time::WallNowInSeconds();
+
+  // Build obstacle id -> is_static flag map from frame obstacles, shared
+  // across all futures and scenarios in this planning cycle.
+  obs_is_static_.clear();
+  obs_is_static_.reserve(frame->obstacles().size());
+  for (const auto* frame_obst : frame->obstacles()) {
+    obs_is_static_[frame_obst->id()] = frame_obst->is_static();
+  }
 
   if (!ConstructFutures(frame)) {
     AERROR << "Construct Futures Failed.";
@@ -352,6 +362,8 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
       obstacle_groups_[obst->target_lane_id()].back().init_sl_boundary =
           sl_boundary;
       obstacle_groups_[obst->target_lane_id()].back().init_box = bounding_box;
+      obstacle_groups_[obst->target_lane_id()].back().is_static =
+          obs_is_static_[obst->id()];
       break;
     }
   }
@@ -1561,6 +1573,24 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       size_t i = obst_vec.size() - 1 - ri;
       ObstacleInfo& obst_info = obst_vec[i];
       if (obst_info.is_ego) {
+        continue;
+      }
+
+      // If the obstacle is static, keep it at its initial position without
+      // any forward simulation.
+      if (obst_info.is_static) {
+        obst_info.bounding_box = obst_info.init_box;
+        obst_info.sl_boundary = obst_info.init_sl_boundary;
+
+        CandidateTrajectoryPoint static_point = obst_info.pt;
+        static_point.set_relative_time(obst_info.pt.relative_time() + sim_dt);
+        obst_info.pt = static_point;
+
+        auto map_it = obstacle_key_index_map.find(obst_info.obst_id);
+        if (map_it != obstacle_key_index_map.end()) {
+          scenario->mutable_key_obstacles(map_it->second)
+              ->add_trajectory()->Swap(&static_point);
+        }
         continue;
       }
 

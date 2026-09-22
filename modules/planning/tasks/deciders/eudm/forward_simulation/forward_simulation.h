@@ -69,6 +69,7 @@ class ForwardSimulation {
     int sub_type = 0;
     bool is_truck_trailer_pair = false;
     std::string truck_trailer_leading_id;
+    bool is_static = false;
     double length;
     double width;
     double wheel_base;
@@ -317,6 +318,7 @@ class ForwardSimulation {
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
       obstacle_groups_;
   static thread_local std::vector<pnc::PathPoint> shifted_path_;
+  static std::unordered_map<std::string, bool> obs_is_static_;
 
   // Lightweight lead-vehicle precomputation step, holding only the fields
   // needed when the precomputed data is used.
