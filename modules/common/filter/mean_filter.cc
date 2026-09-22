@@ -40,6 +40,18 @@ double MeanFilter::Update(const double measurement) {
   }
 }
 
+double MeanFilter::GetFilteredValue() const {
+  if (!initialized_ || values_.empty()) {
+    return 0.0;
+  }
+  if (values_.size() > 2) {
+    return (sum_ - GetMin() - GetMax()) /
+           static_cast<double>(values_.size() - 2);
+  } else {
+    return sum_ / static_cast<double>(values_.size());
+  }
+}
+
 void MeanFilter::Clear() {
   sum_ = 0.0;
   values_.clear();

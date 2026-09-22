@@ -46,6 +46,13 @@ class MeanFilter {
    * @param measurement The measurement to be processed by the filter.
    */
   double Update(const double measurement);
+  /**
+   * @brief Returns the current filtered value based on the existing
+   * window without adding a new measurement.  Returns 0.0 if not
+   * initialized or the window is empty.
+   */
+  double GetFilteredValue() const;
+  
   void Clear();
 
   size_t window_size() { return static_cast<size_t>(window_size_); };

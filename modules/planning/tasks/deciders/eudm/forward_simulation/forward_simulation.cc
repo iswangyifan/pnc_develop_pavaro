@@ -363,7 +363,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
           sl_boundary;
       obstacle_groups_[obst->target_lane_id()].back().init_box = bounding_box;
       obstacle_groups_[obst->target_lane_id()].back().is_static =
-          obs_is_static_[obst->id()];
+          obs_is_static_[obst->id()] && ct.v() < 0.5;
       break;
     }
   }
