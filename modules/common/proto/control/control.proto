@@ -49,6 +49,9 @@ message ControlCommand {
   optional bool emergency_brake_flag = 19;
 
   optional WeightLearnStatus weight_learn_status = 20;
+
+  // EBS temporary stop request, true: request EBS to apply temporary stop brake
+  optional bool ebs_tmp_stop_req = 21;
 }
 
 message Debug {
