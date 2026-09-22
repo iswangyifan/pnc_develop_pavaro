@@ -147,17 +147,24 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     *replan = true;
     return ComputeReinitStitchingTrajectory(truck_state);
   }
-  ADEBUG << "Position matched index:\t" << position_matched_index;
-  ADEBUG << "Time matched index:\t" << time_matched_index;
-
-  auto matched_index = std::min(time_matched_index, position_matched_index);
+  // 自车停住后位置匹配点不再前进、时间匹配点一直后移，只按时间匹配，否则拼接段会无限变长
+  constexpr double kStandstillSpeed = 0.1;
+  const bool is_standstill =
+      std::fabs(truck_state.tractor_state().linear_velocity()) < kStandstillSpeed;
+  auto matched_index =
+      is_standstill ? time_matched_index
+                    : std::min(time_matched_index, position_matched_index);
 
   std::vector<pnc::TrajectoryPoint> stitching_trajectory(
       prev_trajectory->begin() +
           std::max(0, std::min(static_cast<int>(matched_index - FLAGS_trajectory_stitching_preserved_length),
                                static_cast<int>(forward_time_index - FLAGS_max_stitcher_trajectory_size))),
       prev_trajectory->begin() + forward_time_index + 1);
-  ADEBUG << "stitching_trajectory size: " << stitching_trajectory.size();
+  AINFO << "stitching size: " << stitching_trajectory.size()
+        << ", prev size: " << prev_trajectory->size()
+        << ", time matched: " << time_matched_index
+        << ", position matched: " << position_matched_index
+        << ", standstill: " << is_standstill;
 
   const double zero_s = stitching_trajectory.back().path_point().s();
   for (auto& tp : stitching_trajectory) {
