@@ -262,10 +262,12 @@ void TestSideVruLatches() {
              "side vru should latch on frame 3");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr, "side vru should write classified evidence");
-  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
-                 !ForbidsRight(evidence->suggested_action.lateral_not_action) && !ForbidsBrake(evidence->suggested_action.lon_not_action) &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "high-risk presence is WARNING with left forbid");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "high-risk presence is WARNING without SuggestedAction");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "left high-risk vru must light left_warn only");
@@ -342,10 +344,12 @@ void TestRearFastApproachingByGapTtc() {
       FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr,
              "rear gap ttc should write classified evidence");
-  ExpectTrue(evidence != nullptr && ForbidsBrake(evidence->suggested_action.lon_not_action) &&
-                 ForbidsLeft(evidence->suggested_action.lateral_not_action) && !ForbidsRight(evidence->suggested_action.lateral_not_action) &&
-                 EvidenceDirection(*evidence) == RiskDirection::REAR,
-             "left LC rear approach forbids left escape only");
+  ExpectTrue(evidence != nullptr &&
+                 EvidenceDirection(*evidence) == RiskDirection::REAR &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "left LC rear approach is REAR and does not fill FRONT brake");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -368,9 +372,11 @@ void TestRearFastApproachingByTtc() {
              "right prepare should light rear+right");
   const auto* evidence =
       FindClassified(frame, RiskType::REAR_FAST_APPROACH);
-  ExpectTrue(evidence != nullptr && ForbidsBrake(evidence->suggested_action.lon_not_action) &&
-                 ForbidsRight(evidence->suggested_action.lateral_not_action) && !ForbidsLeft(evidence->suggested_action.lateral_not_action),
-             "right LC rear approach forbids right escape only");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "right LC rear approach does not fill FRONT brake");
 }
 
 void TestRearFastApproachingPathSideWithoutStatusLatches() {
@@ -856,10 +862,12 @@ void TestPotentialCutInLatches() {
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr, "cut-in should write classified evidence");
-  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
-                 !ForbidsRight(evidence->suggested_action.lateral_not_action) && !ForbidsBrake(evidence->suggested_action.lon_not_action) &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "left cut-in without collision is WARNING and forbids left");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "left cut-in without collision is WARNING without SuggestedAction");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
@@ -1210,9 +1218,11 @@ void TestRightCutInLightsFrontOnly() {
              "right cut-in should latch");
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
-  ExpectTrue(evidence != nullptr && ForbidsRight(evidence->suggested_action.lateral_not_action) &&
-                 !ForbidsLeft(evidence->suggested_action.lateral_not_action),
-             "right cut-in forbids right escape");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "right cut-in does not fill SuggestedAction at WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
@@ -1247,7 +1257,7 @@ void TestCutInNotSuppressedWhenSideMergingActive() {
   RiskEvidence merging;
   merging.type = RiskType::SIDE_MERGING;
   merging.severity = RiskSeverity::WARNING;
-  merging.suggested_action = MakeSuggestedAction(true, false, true);
+  merging.suggested_action = MakeSuggestedAction(true, false, false);
   ObstacleNearDetails merging_details;
   merging_details.hit_left = true;
   merging_details.obstacle_id = 126;

@@ -1,5 +1,6 @@
 import {
   SafetyGuardianDebugFrame,
+  collisionEventTtcSec,
   effectiveRiskSeverity,
   effectiveRiskSource,
 } from "../data/debugFrame";
@@ -222,7 +223,7 @@ export function analyzeDebugFrames(
       pushMetric(bodyClearances, event.contour_distance_m);
       pushMetric(bufferClearances, event.buffered_contour_distance_m);
       pushMetric(stopClearances, event.stop_corridor_distance_m);
-      pushMetric(eventTimes, event.time_sec);
+      pushMetric(eventTimes, collisionEventTtcSec(event));
       if (eventSeverity === "CRITICAL") {
         criticalSamples.push({
           frame: frameIndex,
@@ -232,7 +233,7 @@ export function analyzeDebugFrames(
           body: finiteMetric(event.contour_distance_m),
           buffer: finiteMetric(event.buffered_contour_distance_m),
           stop: finiteMetric(event.stop_corridor_distance_m),
-          time: finiteMetric(event.time_sec),
+          time: finiteMetric(collisionEventTtcSec(event)),
           reason: String(event.reason ?? frame.risk.reason ?? ""),
         });
       }

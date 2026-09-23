@@ -9,6 +9,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
 
 namespace deepway {
@@ -232,8 +233,18 @@ void TestTtcAndDecelRaisesImminent() {
   const auto* evidence =
       FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
+                 evidence->severity == RiskSeverity::IMMINENT &&
+                 SuggestsBrake(evidence->suggested_action.lon_action) &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE,
              "ttc=1.2 AND high decel AND proximity grades IMMINENT");
+  const auto* collision =
+      evidence == nullptr
+          ? nullptr
+          : std::get_if<ObstacleCollisionDetails>(&evidence->details);
+  ExpectTrue(collision != nullptr && collision->d_rss_m > 0.0 &&
+                 collision->d_rss_m < 1.0e8,
+             "FRONT collision fills finite d_rss_m");
 }
 
 void TestHardBrakeNeedsProximityGate() {

@@ -421,7 +421,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
-        RiskDirection::FRONT, false, false, true, hit_obs,
+        RiskDirection::FRONT, false, false, true, hit_obs, &ego,
         hit_obs == nullptr
             ? std::nullopt
             : classified_alarm::OptionalRequiredEgoDecel(

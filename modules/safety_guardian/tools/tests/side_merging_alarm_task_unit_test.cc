@@ -149,10 +149,11 @@ void TestLeftMergingLatchesAfterThreeFrames() {
   ExpectTrue(FindClassified(frame, RiskType::SIDE_MERGING) != nullptr,
              "left merge should write classified evidence");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
-  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
-                 !ForbidsRight(evidence->suggested_action.lateral_not_action) &&
-                 !ForbidsBrake(evidence->suggested_action.lon_not_action) &&
-                 evidence->severity == RiskSeverity::WARNING,
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
              "cut_in+kin+ttc_lat=0.9 without collision is WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,

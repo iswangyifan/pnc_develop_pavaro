@@ -1425,15 +1425,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.minimum_side_clearance_delta_m, line_num,
                        error_message);
   }
-  if (key == "lateral_escape.require_lane_boundary") {
-    return ApplyBool(key, value, &lateral_escape.require_lane_boundary,
-                     line_num, error_message);
-  }
-  if (key == "lateral_escape.min_restricted_line_clearance_m") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.min_restricted_line_clearance_m,
-                       line_num, error_message);
-  }
   if (key == "lateral_escape.lateral_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.lateral_buffer_m, line_num,
                        error_message);
@@ -1516,6 +1507,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.require_dashed_marking") {
     return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
                      line_num, error_message);
+  }
+  if (key == "lateral_escape.max_stitch_err_m") {
+    return ApplyDouble(key, value, &lateral_escape.max_stitch_err_m, line_num,
+                       error_message);
   }
   if (key == "lateral_escape.lat_search_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.lat_search_buffer_m,

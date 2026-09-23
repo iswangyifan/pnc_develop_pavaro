@@ -253,8 +253,10 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
 
   if (frame->ego_model().HasState() && frame->ego_model().State().valid) {
     const EgoState& ego = frame->ego_model().State();
-    const auto planning_path =
+    const auto predicted_path =
         frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
+    const auto frenet_path = BuildEgoFrenetReferencePath(
+        ego, world_model->QueryEgoHistoryPath(), predicted_path);
     const EgoRegionMap* region_map =
         world_model->HasEgoRegionMap() ? &world_model->QueryEgoRegionMap()
                                        : nullptr;
@@ -265,7 +267,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       const double* prev_sl_s =
           warm_it != sl_warm_starts_.end() ? &warm_it->second : nullptr;
       bool frenet_projected = false;
-      EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, planning_path,
+      EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, frenet_path,
                                region_map, enrichment_options,
                                &accel_filters_[obstacle.id], prev_sl_s,
                                &obstacle, &frenet_projected);

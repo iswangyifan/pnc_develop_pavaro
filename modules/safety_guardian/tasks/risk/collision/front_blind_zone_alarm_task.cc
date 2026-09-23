@@ -226,7 +226,8 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::FRONT_BLIND_ZONE, "front_blind_zone", RiskDirection::FRONT,
         false, false, true,
-        classified_alarm::FindProcessedObstacle(processed, ledger_id));
+        classified_alarm::FindProcessedObstacle(processed, ledger_id),
+        &frame->ego_model().State());
   }
 
   {

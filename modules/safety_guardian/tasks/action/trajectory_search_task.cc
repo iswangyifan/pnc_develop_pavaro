@@ -9,11 +9,12 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/geometry/geometry2d.h"
 #include "common/risk/risk_evidence.h"
-#include "common/risk/risk_ordering.h"
+#include "common/world/world_model.h"
 #include "tasks/action/lateral_escape/lateral_escape_path.h"
 #include "tasks/action/lateral_escape/lateral_escape_scene.h"
 #include "tasks/action/lateral_escape/lateral_escape_search.h"
@@ -26,33 +27,15 @@ namespace {
 namespace geom = ::deepway::safety_guardian::geometry;
 using SteadyClock = std::chrono::steady_clock;
 
-double RequiredDeceleration(const Frame& frame, const RiskEvidence& evidence) {
-  if (evidence.suggested_action.target_deceleration_mps2.has_value()) {
-    return *evidence.suggested_action.target_deceleration_mps2;
-  }
-  const double speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
-  double distance = std::numeric_limits<double>::infinity();
-  if (IsMeaningfulRiskMetric(EvidenceLongitudinalDistanceM(evidence))) {
-    distance = EvidenceLongitudinalDistanceM(evidence);
-  }
-  if (std::isfinite(distance) && distance > 1.0e-3) {
-    return speed * speed / (2.0 * distance);
-  }
-  if (IsMeaningfulRiskMetric(EvidenceTtcSec(evidence)) &&
-      EvidenceTtcSec(evidence) > 1.0e-3) {
-    return speed / EvidenceTtcSec(evidence);
-  }
-  return std::numeric_limits<double>::infinity();
-}
+constexpr double kLatSearchShiftStepM = 0.2;
+constexpr double kSearchTimeBudgetMs = 40.0;
+constexpr double kAllowLateralSearchOverlapM = 0.5;
+constexpr double kDefaultEgoHalfWidthM = 1.3;
 
-double QuantizeDeceleration(const TrajectorySearchSpace& space,
-                            double required_decel) {
-  const double step = std::max(0.1, space.deceleration_step_mps2);
-  return std::min(
-      space.deceleration_max_mps2,
-      std::ceil(std::max(space.deceleration_min_mps2, required_decel) / step) *
-          step);
-}
+struct LateralShiftSample {
+  int direction = 0;
+  double shift_m = 0.0;
+};
 
 ResponseTrajectoryPoint LerpPathPoint(const ResponseTrajectoryPoint& start,
                                       const ResponseTrajectoryPoint& end,
@@ -139,18 +122,202 @@ std::vector<ResponseTrajectoryPoint> ApplyBrakeAlongGeometry(
   return result;
 }
 
-std::vector<ResponseTrajectoryPoint> GeometryFromPredictedTrajectory(
-    const EgoPredictedTrajectory& ego_predicted_trajectory) {
+void AppendSideShifts(int direction, double raw_min_m, double raw_max_m,
+                      double step_m, std::vector<LateralShiftSample>* samples) {
+  if (samples == nullptr || raw_max_m <= geom::kEpsilon) {
+    return;
+  }
+  const double hi = raw_max_m;
+  double lo = raw_min_m > geom::kEpsilon ? raw_min_m : step_m;
+  lo = std::min(std::max(lo, geom::kEpsilon), hi);
+  for (double shift = lo; shift < hi - geom::kEpsilon; shift += step_m) {
+    samples->push_back(LateralShiftSample{direction, shift});
+  }
+  samples->push_back(LateralShiftSample{direction, hi});
+}
+
+// Vehicle-center l in lat_search_space, offset from ego_l. l > 0 is left.
+std::vector<LateralShiftSample> SampleShiftsFromLatSearch(
+    const LateralFreeLSpace& free_l, double step_m) {
+  std::vector<LateralShiftSample> samples;
+  if (!free_l.valid) {
+    return samples;
+  }
+  const double step = std::max(0.1, step_m);
+  const double ego_l = free_l.ego_l_m;
+  for (const auto& interval : free_l.lat_search_space) {
+    if (interval.l_max <= interval.l_min + geom::kEpsilon) {
+      continue;
+    }
+    AppendSideShifts(+1, interval.l_min - ego_l, interval.l_max - ego_l, step,
+                     &samples);
+    AppendSideShifts(-1, ego_l - interval.l_max, ego_l - interval.l_min, step,
+                     &samples);
+  }
+  std::sort(samples.begin(), samples.end(),
+            [](const LateralShiftSample& a, const LateralShiftSample& b) {
+              if (std::fabs(a.shift_m - b.shift_m) > geom::kEpsilon) {
+                return a.shift_m < b.shift_m;
+              }
+              return a.direction > b.direction;
+            });
+  samples.erase(std::unique(samples.begin(), samples.end(),
+                            [](const LateralShiftSample& a,
+                               const LateralShiftSample& b) {
+                              return a.direction == b.direction &&
+                                     std::fabs(a.shift_m - b.shift_m) <=
+                                         geom::kEpsilon;
+                            }),
+                samples.end());
+  return samples;
+}
+
+void FillSelectedTimestamps(const Frame& frame, SelectedTrajectory* selected) {
+  const auto& predicted = frame.ego_model().PredictedTrajectory();
+  selected->trajectory_id = frame.sequence_num();
+  selected->create_time_sec = frame.timestamp_sec();
+  selected->horizon_sec = predicted.horizon_sec;
+  if (selected->horizon_sec <= 0.0 && !predicted.trajectory_samples.empty()) {
+    selected->horizon_sec =
+        std::max(0.0, predicted.trajectory_samples.back().relative_time);
+  }
+  selected->valid_until_sec = frame.timestamp_sec() + selected->horizon_sec;
+}
+
+const WorldModelObstacle* FindPredictionObstacle(const WorldModel& world_model,
+                                                 uint32_t obstacle_id) {
+  for (const auto& obstacle : world_model.QueryProcessedPredictionObstacles()) {
+    if (obstacle.id == obstacle_id) {
+      return &obstacle;
+    }
+  }
+  for (const auto& obstacle : world_model.QueryPredictionObstacles()) {
+    if (obstacle.id == obstacle_id) {
+      return &obstacle;
+    }
+  }
+  return nullptr;
+}
+
+double ObstacleAbsL(const Frame& frame,
+                    const ObstacleCollisionDetails& collision) {
+  const auto* obstacle =
+      FindPredictionObstacle(frame.world_model(), collision.obstacle_id);
+  if (obstacle != nullptr && std::isfinite(obstacle->sl_coordinate.SL_l)) {
+    return std::fabs(obstacle->sl_coordinate.SL_l);
+  }
+  if (std::isfinite(collision.lateral_distance_m)) {
+    return std::fabs(collision.lateral_distance_m);
+  }
+  return std::numeric_limits<double>::infinity();
+}
+
+double ObstacleWidthM(const Frame& frame,
+                      const ObstacleCollisionDetails& collision) {
+  const auto* obstacle =
+      FindPredictionObstacle(frame.world_model(), collision.obstacle_id);
+  if (obstacle != nullptr && std::isfinite(obstacle->width) &&
+      obstacle->width > 0.0) {
+    return obstacle->width;
+  }
+  return 0.0;
+}
+
+double EgoHalfWidthM(const Frame& frame, const SafetyGuardianConfig& config) {
+  const double free_l_half =
+      frame.safety_codriver_model()
+          .action_workspace.search_space()
+          .lateral_free_l.ego_half_width_m;
+  if (free_l_half > 0.0) {
+    return free_l_half;
+  }
+  if (config.ego_region_map.ego_half_width_m > 0.0) {
+    return config.ego_region_map.ego_half_width_m;
+  }
+  if (config.prediction_obstacle_collision.ego_half_width_m > 0.0) {
+    return config.prediction_obstacle_collision.ego_half_width_m;
+  }
+  return kDefaultEgoHalfWidthM;
+}
+
+// Signed lateral body overlap. Positive = boxes overlap on l.
+// (ego_half_width + obstacle_half_width) - abs(obstacle.l)
+double LateralBodyOverlapM(double ego_half_width_m, double obstacle_width_m,
+                           double abs_l) {
+  const double obstacle_half_width_m = std::max(0.0, obstacle_width_m) * 0.5;
+  return std::max(0.0, ego_half_width_m) + obstacle_half_width_m - abs_l;
+}
+
+bool HasRiskAtLeastImminent(const Frame& frame) {
+  return static_cast<int>(
+             frame.safety_codriver_model().risk_ledger.MaxSeverity()) >=
+         static_cast<int>(RiskSeverity::IMMINENT);
+}
+
+void StampSelectedEvidence(const RiskEvidence* evidence,
+                           SelectedTrajectory* selected) {
+  if (evidence == nullptr || selected == nullptr) {
+    return;
+  }
+  selected->severity = evidence->severity;
+  selected->source = evidence->type;
+  selected->target_id = EvidenceTargetId(*evidence);
+  if (!evidence->evidence_id.empty()) {
+    selected->evidence_ids.push_back(evidence->evidence_id);
+  }
+}
+
+const RiskEvidence* FindFrontCriticalHeavyOverlapEvidence(
+    const Frame& frame, const SafetyGuardianConfig& config) {
+  const RiskEvidence* chosen = nullptr;
+  int best_severity = static_cast<int>(RiskSeverity::IMMINENT);
+  double best_overlap = -std::numeric_limits<double>::infinity();
+  const double ego_half_width_m = EgoHalfWidthM(frame, config);
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (static_cast<int>(evidence.severity) <=
+        static_cast<int>(RiskSeverity::IMMINENT)) {
+      continue;
+    }
+    const auto* collision =
+        std::get_if<ObstacleCollisionDetails>(&evidence.details);
+    if (collision == nullptr ||
+        collision->direction != RiskDirection::FRONT) {
+      continue;
+    }
+    const double overlap = LateralBodyOverlapM(
+        ego_half_width_m, ObstacleWidthM(frame, *collision),
+        ObstacleAbsL(frame, *collision));
+    // overlap < 0.5: enough lateral clearance to search. >= 0.5: brake first.
+    if (overlap < kAllowLateralSearchOverlapM) {
+      continue;
+    }
+    const int severity = static_cast<int>(evidence.severity);
+    if (chosen == nullptr || severity > best_severity ||
+        (severity == best_severity && overlap > best_overlap)) {
+      chosen = &evidence;
+      best_severity = severity;
+      best_overlap = overlap;
+    }
+  }
+  return chosen;
+}
+
+std::vector<ResponseTrajectoryPoint> PredictedSamplesAsResponsePath(
+    const EgoPredictedTrajectory& predicted) {
   std::vector<ResponseTrajectoryPoint> geometry;
-  geometry.reserve(ego_predicted_trajectory.trajectory_samples.size());
-  for (const auto& sample : ego_predicted_trajectory.trajectory_samples) {
+  if (!predicted.HasTimeTrajectory()) {
+    return geometry;
+  }
+  geometry.reserve(predicted.trajectory_samples.size());
+  for (const auto& sample : predicted.trajectory_samples) {
     ResponseTrajectoryPoint point;
     point.x = sample.x;
     point.y = sample.y;
     point.theta = sample.theta;
     point.s = sample.path_s;
-    point.relative_time = sample.relative_time;
     point.v = sample.v;
+    point.relative_time = sample.relative_time;
     point.acceleration = sample.a;
     point.curvature = sample.kappa;
     point.dynamics_valid = true;
@@ -159,169 +326,133 @@ std::vector<ResponseTrajectoryPoint> GeometryFromPredictedTrajectory(
   return geometry;
 }
 
-void FillSelectedBase(const Frame& frame, const TrajectorySearchSpace& space,
-                      SelectedTrajectory* selected) {
-  selected->trajectory_id = frame.sequence_num();
-  selected->evidence_ids = {space.primary_evidence_id};
-  selected->create_time_sec = frame.timestamp_sec();
-  selected->valid_until_sec = frame.timestamp_sec() + space.horizon_sec;
-  selected->horizon_sec = space.horizon_sec;
-  selected->severity = space.severity;
-  selected->source = space.source;
-  selected->target_id = space.target_id;
-}
-
-bool MinimumBrakeFeasible(const TrajectorySearchSpace& space,
-                          double required_decel) {
-  return space.allow_brake && required_decel <= space.deceleration_max_mps2;
-}
-
-std::vector<int> DirectionOrder(const TrajectorySearchSpace& space) {
-  if (space.prefer_direction > 0) {
-    return {1, -1};
+double IntelligentLonBrakeDecelMps2(const Frame& frame,
+                                    const SuggestedAction& action) {
+  const double ego_speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
+  double decel = std::fabs(RssEgoMaxBrakeDecelMps2(ego_speed));
+  if (action.target_deceleration_mps2.has_value()) {
+    const double target = *action.target_deceleration_mps2;
+    if (std::isfinite(target) && target > 0.0) {
+      decel = target;
+    }
   }
-  if (space.prefer_direction < 0) {
-    return {-1, 1};
+  if (frame.ego_model().HasCapabilityLimits()) {
+    const double cap =
+        frame.ego_model().CapabilityLimits().max_brake_deceleration_mps2;
+    if (std::isfinite(cap) && cap > 0.0) {
+      decel = std::min(decel, cap);
+    }
   }
-  return {1, -1};
+  return std::max(0.0, decel);
 }
 
-void FillMinimumBrake(const Frame& frame, const TrajectorySearchSpace& space,
-                      double required_decel, const char* reason,
-                      SelectedTrajectory* selected) {
-  const double decel = QuantizeDeceleration(space, required_decel);
+void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
+                             const std::string& reason,
+                             SelectedTrajectory* selected) {
+  SuggestedAction action;
+  if (evidence != nullptr) {
+    action = evidence->suggested_action;
+  }
   const double speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
+  const double decel = IntelligentLonBrakeDecelMps2(frame, action);
+  const auto geometry =
+      PredictedSamplesAsResponsePath(frame.ego_model().PredictedTrajectory());
   selected->valid = true;
   selected->collision_avoidable = true;
-  selected->dynamics_valid = true;
   selected->type = ResponseTrajectoryType::BRAKE;
-  selected->deceleration_mps2 = decel;
-  selected->points = ApplyBrakeAlongGeometry(
-      GeometryFromPredictedTrajectory(frame.ego_model().PredictedTrajectory()),
-      speed, decel);
-  selected->check.valid = true;
-  selected->check.collision_free = true;
-  selected->check.dynamics_valid = true;
-  selected->check.control_reachable = true;
-  selected->reason = reason;
-}
-
-void FillEmergencyBrake(const Frame& frame, const TrajectorySearchSpace& space,
-                        SelectedTrajectory* selected) {
-  const double speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
-  selected->valid = true;
-  selected->collision_avoidable = false;
+  selected->direction = 0;
+  selected->lateral_band = LateralBand::NONE;
   selected->dynamics_valid = true;
-  selected->type = ResponseTrajectoryType::EMERGENCY_BRAKE;
-  selected->deceleration_mps2 = space.deceleration_max_mps2;
-  selected->points = ApplyBrakeAlongGeometry(
-      GeometryFromPredictedTrajectory(frame.ego_model().PredictedTrajectory()),
-      speed, space.deceleration_max_mps2);
+  selected->trailer_jointed = frame.ego_model().HasChassis() &&
+                              frame.ego_model().Chassis().trailer_jointed;
+  selected->deceleration_mps2 = decel;
+  StampSelectedEvidence(evidence, selected);
+  selected->reason = reason;
+  if (!geometry.empty()) {
+    selected->points = ApplyBrakeAlongGeometry(geometry, speed, decel);
+  }
   selected->check.valid = true;
-  selected->check.collision_free = false;
   selected->check.dynamics_valid = true;
   selected->check.control_reachable = true;
-  selected->check.rejection_reason = "no collision-free trajectory found";
-  selected->reason =
-      "maximum braking fallback; collision avoidance unverified";
+  FillSelectedTimestamps(frame, selected);
 }
 
-const char* LateralBandName(LateralBand band) {
-  switch (band) {
-    case LateralBand::IN_LANE:
-      return "in-lane";
-    case LateralBand::NEIGHBOR:
-      return "neighbor";
-    case LateralBand::NONE:
-      break;
+bool SearchFirstFeasibleLatSearch(Frame* frame,
+                                  const SafetyGuardianConfig& config,
+                                  const std::vector<LateralShiftSample>& samples,
+                                  SelectedTrajectory* selected,
+                                  LateralEscapeQuinticStitch* stitch) {
+  if (frame == nullptr || selected == nullptr || samples.empty()) {
+    return false;
   }
-  return "none";
-}
 
-bool SearchFirstFeasibleLateral(Frame* frame,
-                                const TrajectorySearchSpace& space,
-                                const SafetyGuardianConfig& config,
-                                bool allow_left, bool allow_right,
-                                double shift_min_m, double shift_max_m,
-                                double deceleration_mps2, LateralBand band,
-                                SelectedTrajectory* selected) {
-  if (!allow_left && !allow_right) {
-    return false;
-  }
-  if (!(shift_max_m + 1.0e-6 >= shift_min_m) || shift_max_m <= 0.0) {
-    return false;
-  }
   auto* debug = &frame->mutable_safety_codriver_model()->lateral_escape_debug;
   debug->enabled = config.lateral_escape.enabled;
   const auto trajectory = BuildLateralEscapeSearchTrajectoryPoints(
       CollectLateralEscapeTrajectoryPoints(
           frame->ego_model().PredictedTrajectory()),
       config.lateral_escape);
+  debug->search_trajectory_point_count = trajectory.size();
   const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
       CollectLateralEscapeObstaclePolygons(frame->world_model()), trajectory,
-      config.lateral_escape, config.prediction_obstacle_collision,
-      space.target_id);
+      config.lateral_escape, config.prediction_obstacle_collision);
+  debug->filtered_obstacle_polygon_count = obstacles.size();
   const auto& limits = frame->ego_model().CapabilityLimits();
-  const auto deadline = SteadyClock::now() +
-      std::chrono::duration_cast<SteadyClock::duration>(
-          std::chrono::duration<double, std::milli>(
-              space.search_time_budget_ms));
-  const double shift_step = std::max(0.1, space.lateral_shift_step_m);
+  const auto deadline =
+      SteadyClock::now() + std::chrono::duration_cast<SteadyClock::duration>(
+                                std::chrono::duration<double, std::milli>(
+                                    kSearchTimeBudgetMs));
   const double speed = std::max(0.0, frame->ego_model().SpeedMpsOr(0.0));
-  const double shift_begin = std::min(shift_min_m, shift_max_m);
-  const double shift_end = std::max(shift_min_m, shift_max_m);
-  for (double shift = shift_begin; shift <= shift_end + 1.0e-6;
-       shift += shift_step) {
-    for (const int direction : DirectionOrder(space)) {
-      if ((direction > 0 && !allow_left) ||
-          (direction < 0 && !allow_right)) {
-        continue;
-      }
-      auto* side_debug = direction > 0 ? &debug->left : &debug->right;
-      const auto path_geometry =
-          frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
-      const double clamped =
-          std::min(std::max(shift, shift_begin), shift_end);
-      auto option = EvaluateLateralEscapeOptionWithDynamics(
-          frame->world_model(), frame->ego_model(), path_geometry, trajectory,
-          obstacles, config.lateral_escape,
-          config.prediction_obstacle_collision, limits,
-          config.trailer_collision, direction, clamped, deadline, side_debug);
-      LateralEscapeSideDebug candidate_debug;
-      FillLateralEscapeSideDebug(option, &candidate_debug);
-      debug->candidates.emplace_back(candidate_debug);
-      if (!option.valid) {
-        continue;
-      }
-      selected->valid = true;
-      selected->collision_avoidable = true;
-      selected->type = direction > 0 ? ResponseTrajectoryType::LATERAL_LEFT
-                                     : ResponseTrajectoryType::LATERAL_RIGHT;
-      selected->direction = direction;
-      selected->lateral_band = band;
-      selected->dynamics_valid = option.dynamics_valid;
-      selected->trailer_jointed = frame->ego_model().HasChassis() &&
-          frame->ego_model().Chassis().trailer_jointed;
-      selected->trailer_trajectory_valid = option.trailer_trajectory_valid;
-      selected->lateral_shift_m = option.lateral_shift_m;
-      selected->deceleration_mps2 = deceleration_mps2;
-      selected->points = ApplyBrakeAlongGeometry(option.avoidance_path, speed,
-                                                 deceleration_mps2);
-      selected->check.valid = true;
-      selected->check.collision_free = true;
-      selected->check.road_boundary_valid = option.drivable;
-      selected->check.dynamics_valid = option.dynamics_valid;
-      selected->check.trailer_valid = option.trailer_trajectory_valid;
-      selected->check.control_reachable = true;
-      selected->check.min_distance_m = option.clearance_m;
-      selected->reason = std::string("first feasible ") + LateralBandName(band) +
-                         (deceleration_mps2 > 0.0 ? " dodge with small brake"
-                                                  : " dodge");
-      debug->evaluated = true;
-      debug->selected_direction = direction > 0 ? "LEFT" : "RIGHT";
-      debug->selected_candidate_id = candidate_debug.candidate_id;
-      return true;
+  const auto path_geometry =
+      frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
+
+  for (const auto& sample : samples) {
+    auto* side_debug =
+        sample.direction > 0 ? &debug->left : &debug->right;
+    LateralEscapeQuinticStitch candidate_stitch;
+    auto option = EvaluateLateralEscapeOptionWithDynamics(
+        frame->world_model(), frame->ego_model(), path_geometry, trajectory,
+        obstacles, config.lateral_escape, config.prediction_obstacle_collision,
+        limits, config.trailer_collision, sample.direction, sample.shift_m,
+        deadline, side_debug,
+        stitch == nullptr ? LateralEscapeQuinticStitch{} : *stitch,
+        &candidate_stitch);
+    LateralEscapeSideDebug candidate_debug;
+    FillLateralEscapeSideDebug(option, &candidate_debug);
+    debug->candidates.emplace_back(candidate_debug);
+    debug->evaluated = true;
+    if (!option.valid) {
+      continue;
     }
+    if (stitch != nullptr) {
+      *stitch = candidate_stitch;
+    }
+    selected->valid = true;
+    selected->collision_avoidable = true;
+    selected->type = sample.direction > 0 ? ResponseTrajectoryType::LATERAL_LEFT
+                                          : ResponseTrajectoryType::LATERAL_RIGHT;
+    selected->direction = sample.direction;
+    selected->lateral_band = LateralBand::NONE;
+    selected->dynamics_valid = option.dynamics_valid;
+    selected->trailer_jointed = frame->ego_model().HasChassis() &&
+                                frame->ego_model().Chassis().trailer_jointed;
+    selected->trailer_trajectory_valid = option.trailer_trajectory_valid;
+    selected->lateral_shift_m = option.lateral_shift_m;
+    selected->deceleration_mps2 = 0.0;
+    selected->points =
+        ApplyBrakeAlongGeometry(option.avoidance_path, speed, 0.0);
+    selected->check.valid = true;
+    selected->check.collision_free = true;
+    selected->check.road_boundary_valid = option.drivable;
+    selected->check.dynamics_valid = option.dynamics_valid;
+    selected->check.trailer_valid = option.trailer_trajectory_valid;
+    selected->check.control_reachable = true;
+    selected->check.min_distance_m = option.clearance_m;
+    selected->reason = "first feasible lat_search dodge";
+    FillSelectedTimestamps(*frame, selected);
+    debug->selected_direction = sample.direction > 0 ? "LEFT" : "RIGHT";
+    debug->selected_candidate_id = candidate_debug.candidate_id;
+    return true;
   }
   return false;
 }
@@ -336,7 +467,7 @@ TrajectorySearchTask::TrajectorySearchTask(
 
 bool TrajectorySearchTask::Init() { return true; }
 
-void TrajectorySearchTask::Reset() {}
+void TrajectorySearchTask::Reset() { stitch_ = {}; }
 
 bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   (void)output;
@@ -349,85 +480,61 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   *selected = SelectedTrajectory{};
   frame->mutable_safety_codriver_model()->lateral_escape_debug =
       LateralEscapeDebug{};
-  const auto& space = workspace->search_space();
-  if (!space.valid) {
+
+  if (!HasRiskAtLeastImminent(*frame)) {
+    selected->reason = "no risk at or above imminent";
     return true;
   }
-  FillSelectedBase(*frame, space, selected);
-  if (space.warning_only) {
-    selected->valid = true;
-    selected->type = ResponseTrajectoryType::WARNING;
-    selected->reason = space.reason.empty()
-                           ? "warning-only search space"
-                           : space.reason;
+
+  if (const RiskEvidence* front_heavy_overlap =
+          FindFrontCriticalHeavyOverlapEvidence(
+              *frame, injector_->internal()->config())) {
+    stitch_.valid = false;
+    FillIntelligentLonBrake(
+        *frame, front_heavy_overlap,
+        "front critical overlap>=0.5 intelligent brake", selected);
     return true;
   }
-  if (!space.search_required) {
-    selected->reason = space.reason.empty() ? "search not required"
-                                            : space.reason;
+
+  const RiskEvidence* fallback_evidence =
+      frame->safety_codriver_model().risk_ledger.HighestSeverityEvidence();
+  const auto& free_l = workspace->search_space().lateral_free_l;
+  if (!free_l.valid) {
+    stitch_.valid = false;
+    FillIntelligentLonBrake(
+        *frame, fallback_evidence,
+        free_l.invalid_reason.empty()
+            ? "lat_search unavailable, intelligent brake"
+            : free_l.invalid_reason + ", intelligent brake",
+        selected);
     return true;
   }
   if (!frame->ego_model().HasTimeTrajectory()) {
-    selected->reason = "ego time trajectory unavailable";
+    stitch_.valid = false;
+    FillIntelligentLonBrake(*frame, fallback_evidence,
+                            "ego time trajectory unavailable, intelligent brake",
+                            selected);
     return true;
   }
 
-  const auto& config = injector_->internal()->config();
-  const double small_decel = space.allow_small_brake
-      ? std::min(space.small_deceleration_mps2, space.deceleration_max_mps2)
-      : 0.0;
-
-  // In-lane → in-lane+small → min-brake only if it can stop → neighbor
-  // (and neighbor+small) → emergency brake.
-  if (SearchFirstFeasibleLateral(
-          frame, space, config, space.allow_in_lane_left,
-          space.allow_in_lane_right, space.in_lane_shift_min_m,
-          space.in_lane_shift_max_m, 0.0, LateralBand::IN_LANE, selected)) {
+  const auto samples =
+      SampleShiftsFromLatSearch(free_l, kLatSearchShiftStepM);
+  if (samples.empty()) {
+    stitch_.valid = false;
+    FillIntelligentLonBrake(*frame, fallback_evidence,
+                            "lat_search_space empty, intelligent brake",
+                            selected);
     return true;
   }
-  if (space.allow_small_brake &&
-      SearchFirstFeasibleLateral(
-          frame, space, config, space.allow_in_lane_left,
-          space.allow_in_lane_right, space.in_lane_shift_min_m,
-          space.in_lane_shift_max_m, small_decel, LateralBand::IN_LANE,
-          selected)) {
-    return true;
+  if (!SearchFirstFeasibleLatSearch(frame, injector_->internal()->config(),
+                                    samples, selected, &stitch_)) {
+    stitch_.valid = false;
+    FillIntelligentLonBrake(
+        *frame, fallback_evidence,
+        "no feasible offset in lat_search_space, intelligent brake", selected);
+  } else {
+    StampSelectedEvidence(fallback_evidence, selected);
   }
-
-  const auto& ledger = frame->safety_codriver_model().risk_ledger;
-  const auto* evidence = ledger.FindEvidence(space.primary_evidence_id);
-  const double required_decel = evidence == nullptr
-      ? std::numeric_limits<double>::infinity()
-      : RequiredDeceleration(*frame, *evidence);
-  if (MinimumBrakeFeasible(space, required_decel)) {
-    FillMinimumBrake(*frame, space, required_decel,
-                     "minimum feasible braking trajectory", selected);
-    return true;
-  }
-
-  if (SearchFirstFeasibleLateral(
-          frame, space, config, space.allow_neighbor_left,
-          space.allow_neighbor_right, space.neighbor_shift_min_m,
-          space.neighbor_shift_max_m, 0.0, LateralBand::NEIGHBOR, selected)) {
-    return true;
-  }
-  if (space.allow_small_brake &&
-      SearchFirstFeasibleLateral(
-          frame, space, config, space.allow_neighbor_left,
-          space.allow_neighbor_right, space.neighbor_shift_min_m,
-          space.neighbor_shift_max_m, small_decel, LateralBand::NEIGHBOR,
-          selected)) {
-    return true;
-  }
-
-  if (!space.allow_brake) {
-    selected->reason =
-        "no collision-free lateral trajectory; brake fallback suppressed";
-    return true;
-  }
-  FillEmergencyBrake(*frame, space, selected);
-  selected->reason =
-      "brake cannot stop and neighbor dodge unavailable; maximum braking";
   return true;
 }
 

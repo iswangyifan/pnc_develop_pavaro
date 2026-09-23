@@ -134,6 +134,10 @@ struct DebugObstacle {
   double heading = 0.0;
   double vx = 0.0;
   double vy = 0.0;
+  double s = 0.0;
+  double l = 0.0;
+  double s_dot = 0.0;
+  double l_dot = 0.0;
   double length = 0.0;
   double width = 0.0;
   uint32_t type = 0;
@@ -237,8 +241,8 @@ struct DebugRiskTrigger {
 };
 
 struct DebugSuggestedAction {
-  LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonNotAction lon_not_action = LonNotAction::NONE;
+  LateralAction lateral_action = LateralAction::NONE;
+  LonAction lon_action = LonAction::NONE;
   bool has_min_lateral_offset_m = false;
   double min_lateral_offset_m = 1.0e9;
   bool has_target_deceleration_mps2 = false;
@@ -257,6 +261,7 @@ struct DebugRiskDetails {
   double longitudinal_distance_m = 1.0e9;
   double lateral_distance_m = 1.0e9;
   double center_distance_m = 1.0e9;
+  double d_rss_m = 1.0e9;
   double confidence = 0.0;
   bool hit_left = false;
   bool hit_right = false;
@@ -599,7 +604,9 @@ struct DebugSafetyCoDriver {
   DebugAction final_output_snapshot;
   bool final_output_released = false;
   bool output_guard_applied = false;
+  bool hnp_output_suppressed = false;
   DebugAlarms alarms;
+  DebugAlarms published_alarms;
   std::string reason;
 };
 
@@ -674,6 +681,9 @@ struct SafetyGuardianDebugFrame {
 
   uint64_t frame_index = 0;
   double timestamp_sec = 0.0;
+  // Outer RunOnce wall clock (BuildFrame through diagnosis). Same value as
+  // topic latency_stats.total_time_ms. Does not include JSONL I/O.
+  double process_time_ms = 0.0;
   DebugEgo ego;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;

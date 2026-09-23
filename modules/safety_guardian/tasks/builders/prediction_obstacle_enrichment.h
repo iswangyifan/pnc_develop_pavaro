@@ -70,8 +70,16 @@ using ObstacleAccelFilterMap =
 // Per-obstacle previous Frenet s for local-window projection warm start.
 using ObstacleSlWarmStartMap = std::unordered_map<uint32_t, double>;
 
-// Fills geometry, ego-frame kinematics, Frenet (s,l) on the planning path,
-// SL-based TTC/THW, and EgoRegionMap overlap flags on |obstacle|.
+// Vehicle-frame Frenet reference: ego_history (world→vehicle) stitched to
+// ego_predicted_trajectory.path_points. s=0 at current ego (0,0); history is
+// negative s, predicted is positive. Near-duplicate stitch points are dropped.
+std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
+    const EgoState& ego, const WorldModelHistoryTrajectory& ego_history,
+    const std::vector<WorldModelTrajectoryPoint>& predicted_path);
+
+// Fills geometry, ego-frame kinematics, Frenet (s,l) on the ego history +
+// predicted-path reference, SL-based TTC/THW, and EgoRegionMap overlap flags
+// on |obstacle|.
 // When acceleration is unavailable, estimates world ax/ay from filtered
 // velocity derivatives and writes relative acceleration from that estimate.
 // |prev_sl_s| may be null (no warm start); when non-null it is the last frame
@@ -80,7 +88,7 @@ using ObstacleSlWarmStartMap = std::unordered_map<uint32_t, double>;
 // succeeded this call (callers should only refresh warm-start s then).
 void EnrichPredictionObstacle(
     const EgoState& ego, double ego_speed_mps, double timestamp_sec,
-    const std::vector<WorldModelTrajectoryPoint>& planning_path,
+    const std::vector<WorldModelTrajectoryPoint>& frenet_path,
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
     ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,

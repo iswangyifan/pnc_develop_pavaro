@@ -42,6 +42,9 @@ constexpr double kDefaultLeadWidthM = 2.5;
 constexpr double kLongitudinalLatGateM = 2.5;
 constexpr double kMinLeadLengthM = 0.1;
 constexpr double kMinLeadWidthM = 0.1;
+// Body-overlap samples along the planning trajectory. Same interval as
+// ego_predicted_trajectory.sample_dt_sec.
+constexpr double kPathCollisionSampleDtSec = 0.2;
 
 bool IsFresh(const TopicState& topic_state, double now_sec,
              double timeout_sec) {
@@ -295,10 +298,62 @@ geom::Polygon2D BuildTrailerBoxAt(const WorldModelTrajectoryPoint& point,
       std::max(0.0, trailer_config.trailer_half_width_m));
 }
 
+double LerpAngle(double from, double to, double ratio) {
+  const double dtheta = std::atan2(std::sin(to - from), std::cos(to - from));
+  return from + dtheta * ratio;
+}
+
+// Pose on the annotated planning trajectory at time_sec. No extrapolation
+// past the last finite sample.
+bool PlanningPoseAtTime(const std::vector<WorldModelTrajectoryPoint>& traj,
+                        double time_sec, WorldModelTrajectoryPoint* sample) {
+  if (sample == nullptr || traj.empty() || !IsFinite(time_sec)) {
+    return false;
+  }
+  const WorldModelTrajectoryPoint* prev = nullptr;
+  for (const auto& point : traj) {
+    if (!IsFinite(point.relative_time) || !IsFinite(point.x) ||
+        !IsFinite(point.y) || !IsFinite(point.theta)) {
+      continue;
+    }
+    if (point.relative_time + geom::kEpsilon < time_sec) {
+      prev = &point;
+      continue;
+    }
+    if (prev == nullptr ||
+        std::fabs(point.relative_time - time_sec) <= geom::kEpsilon ||
+        std::fabs(point.relative_time - prev->relative_time) <=
+            geom::kEpsilon) {
+      *sample = point;
+      sample->relative_time = time_sec;
+      return true;
+    }
+    const double span = point.relative_time - prev->relative_time;
+    const double ratio = (time_sec - prev->relative_time) / span;
+    *sample = *prev;
+    sample->relative_time = time_sec;
+    sample->x = prev->x + (point.x - prev->x) * ratio;
+    sample->y = prev->y + (point.y - prev->y) * ratio;
+    sample->s = prev->s + (point.s - prev->s) * ratio;
+    sample->v = prev->v + (point.v - prev->v) * ratio;
+    sample->theta = LerpAngle(prev->theta, point.theta, ratio);
+    if (prev->theta_sub_valid && point.theta_sub_valid) {
+      sample->theta_sub = LerpAngle(prev->theta_sub, point.theta_sub, ratio);
+      sample->theta_sub_valid = true;
+      sample->articulation_angle_rad =
+          geom::NormalizeAngle(sample->theta - sample->theta_sub);
+      sample->articulation_angle_valid = true;
+    }
+    return true;
+  }
+  return false;
+}
+
 // Body-overlap along the control-adjusted planning trajectory (planning
-// x/y/theta and v/relative_time) vs lead (prediction or CV). Coasting
-// ego_predicted_trajectory is not used. Lateral diversion that clears the
-// lead ⇒ no hit; planning that stops short of the lead ⇒ no hit.
+// x/y/theta and v/relative_time) vs lead (prediction or CV), sampled every
+// kPathCollisionSampleDtSec. Coasting ego_predicted_trajectory is not used.
+// Lateral diversion that clears the lead ⇒ no hit; planning that stops short
+// of the lead ⇒ no hit.
 PathCollisionHit EvaluateLeadPathCollision(
     const pnc::LeadVehicle& lead, const EgoState& ego,
     const EgoModel& ego_model,
@@ -314,19 +369,18 @@ PathCollisionHit EvaluateLeadPathCollision(
 
   const double length = LeadLengthM(lead);
   const double width = LeadWidthM(lead);
+  const double sample_dt = kPathCollisionSampleDtSec;
+  const int sample_count = static_cast<int>(
+      std::floor((horizon_sec + 1.0e-6) / sample_dt));
 
-  for (const auto& point : annotated) {
-    if (!IsFinite(point.relative_time) || point.relative_time < 0.0) {
-      continue;
-    }
-    if (point.relative_time > horizon_sec + geom::kEpsilon) {
-      continue;
-    }
-    if (!IsFinite(point.x) || !IsFinite(point.y) || !IsFinite(point.theta)) {
-      continue;
+  for (int i = 0; i <= sample_count; ++i) {
+    const double time_sec = std::min(horizon_sec, i * sample_dt);
+    WorldModelTrajectoryPoint point;
+    if (!PlanningPoseAtTime(annotated, time_sec, &point)) {
+      break;
     }
     LeadPoseSample lead_pose;
-    if (!LeadPoseAtTime(lead, ego, point.relative_time, &lead_pose)) {
+    if (!LeadPoseAtTime(lead, ego, time_sec, &lead_pose)) {
       continue;
     }
     const geom::Polygon2D lead_poly =
@@ -350,7 +404,7 @@ PathCollisionHit EvaluateLeadPathCollision(
       continue;
     }
     hit.valid = true;
-    hit.ttc_sec = point.relative_time;
+    hit.ttc_sec = time_sec;
     hit.path_s = point.s;
     hit.lead_x = lead_pose.x;
     hit.lead_y = lead_pose.y;
@@ -558,7 +612,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
            << "s path_s=" << path_hit.path_s << "m";
     RiskEvidence evidence = BuildObstacleCollisionEvidence(
         RiskType::PLATOON_LEAD_FCW, severity, reason.str().c_str(),
-        RiskDirection::FRONT, action, &proxy);
+        RiskDirection::FRONT, action, &proxy, &ego);
     auto* collision =
         std::get_if<ObstacleCollisionDetails>(&evidence.details);
     if (collision != nullptr) {

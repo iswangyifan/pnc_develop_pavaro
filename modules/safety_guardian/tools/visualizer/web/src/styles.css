@@ -911,7 +911,6 @@ h1 {
   font-weight: 800;
   letter-spacing: 0.03em;
   padding: 3px 2px;
-  text-transform: uppercase;
 }
 
 .custom-field-row {
@@ -1152,32 +1151,72 @@ h1 {
   flex: 0 0 auto;
 }
 
-.risk-tab-evidence {
+.risk-tab-alarms .alarm-chip-row {
   display: flex;
-  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 28px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.risk-tab-alarms .alarm-chip-row .alarm-chip {
+  flex: 0 0 auto;
+}
+
+.risk-tab-evidence,
+.risk-tab-collision-events {
+  display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  min-height: 180px;
+  min-height: 120px;
   overflow: hidden;
 }
 
-.risk-tab-evidence .evidence-list {
+.risk-tab-evidence .evidence-list,
+.risk-tab-collision-events .evidence-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding-right: 2px;
 }
 
-.alarm-chip-row {
+.alarm-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 6px;
+  color: #667085;
+  font-size: 11px;
+}
+
+.alarm-chip.suppressed {
+  border-color: #d0d5dd;
+  background: #f2f4f7;
+  color: #667085;
+  text-decoration: line-through;
+}
+
+.alarm-channel.suppressed {
+  border-color: #d0d5dd;
+  background: #f8fafc;
+}
+
+.alarm-channel.suppressed .alarm-channel-state {
+  color: #667085;
 }
 
 .alarm-idle-label {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
   color: #667085;
   font-size: 12px;
   font-weight: 650;
+  line-height: 1;
 }
 
 .alarm-all-channels {
@@ -1211,6 +1250,7 @@ h1 {
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
+  white-space: nowrap;
 }
 
 .inspector-owner-nav-step {
@@ -1281,7 +1321,6 @@ h1 {
   letter-spacing: 0.04em;
   padding: 0;
   text-align: left;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -1338,7 +1377,6 @@ h1 {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .frame-summary-title {
@@ -1832,7 +1870,6 @@ input[type="range"] {
   color: #38445a;
   font-size: 12px;
   font-weight: 800;
-  text-transform: uppercase;
 }
 
 .key-evidence-grid {
@@ -1904,7 +1941,6 @@ input[type="range"] {
   font-weight: 800;
   list-style-position: inside;
   padding: 9px 10px;
-  text-transform: uppercase;
 }
 
 .raw-reason pre {
@@ -2117,9 +2153,9 @@ input[type="range"] {
 }
 
 .search-space-free-l {
-  border-top: 1px solid #e6ebf1;
-  margin-top: 8px;
-  padding-top: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .escape-side {
@@ -2224,7 +2260,6 @@ input[type="range"] {
   color: #667085;
   font-size: 12px;
   font-weight: 750;
-  text-transform: uppercase;
 }
 
 .arbitration-item {
@@ -2303,7 +2338,6 @@ input[type="range"] {
   font-size: 11px;
   font-weight: 750;
   letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .layer-section-title:first-of-type {
@@ -2571,7 +2605,6 @@ input[type="range"] {
   color: #667085;
   font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .world-inspector-title {
@@ -2784,7 +2817,6 @@ input[type="range"] {
   color: #667085;
   font-size: 11px;
   font-weight: 750;
-  text-transform: uppercase;
 }
 
 .codriver-step > strong {
@@ -2837,7 +2869,6 @@ input[type="range"] {
 .risk-explanation-head span {
   font-size: 11px;
   font-weight: 800;
-  text-transform: uppercase;
 }
 
 .risk-explanation-head strong {
@@ -2857,7 +2888,6 @@ input[type="range"] {
   color: #667085;
   font-size: 11px;
   font-weight: 750;
-  text-transform: uppercase;
 }
 
 .risk-threshold-summary strong {
@@ -2890,7 +2920,6 @@ input[type="range"] {
   color: #667085;
   font-size: 11px;
   font-weight: 750;
-  text-transform: uppercase;
 }
 
 .selection-field-list {
@@ -2917,7 +2946,6 @@ input[type="range"] {
   color: #667085;
   font-size: 11px;
   font-weight: 750;
-  text-transform: uppercase;
 }
 
 .selection-field strong,
@@ -3203,7 +3231,6 @@ input[type="range"] {
   font-size: 12px;
   font-weight: 750;
   letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .finding-list {

@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_TASKS_ACTION_TRAJECTORY_SEARCH_TASK_H_
 #define SAFETY_GUARDIAN_TASKS_ACTION_TRAJECTORY_SEARCH_TASK_H_
 
+#include "tasks/action/lateral_escape/lateral_escape_path.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -17,6 +18,9 @@ class TrajectorySearchTask : public Task {
   bool Init() override;
   void Reset() override;
   bool Execute(Frame* frame, GuardianOutput* output) override;
+
+ private:
+  LateralEscapeQuinticStitch stitch_;
 };
 
 }  // namespace safety_guardian

@@ -47,14 +47,14 @@ enum class RiskDirection {
   RIGHT = 4,
 };
 
-enum class LateralNotAction {
+enum class LateralAction {
   NONE = 0,
   LEFT = 1,
   RIGHT = 2,
   BOTH = 3,
 };
 
-enum class LonNotAction {
+enum class LonAction {
   NONE = 0,
   BRAKE = 1,
 };

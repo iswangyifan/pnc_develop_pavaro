@@ -308,12 +308,12 @@ bool SafetyGuardianConversion(
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   const auto& permission = frame.safety_codriver_model().control_permission;
-  const bool suppress_control =
-      permission.configured_level == ControlPermissionLevel::MONITOR_ONLY;
-  const bool suppress_alarms =
-      suppress_control ||
-      permission.released_level == ControlPermissionLevel::MONITOR_ONLY ||
-      !AllowsAlarmEmission(permission.released_level);
+  const bool suppress_control = SuppressPublishedControl(
+      permission.configured_level,
+      frame.safety_codriver_model().hnp_output_suppressed);
+  const bool suppress_alarms = SuppressPublishedAlarms(
+      permission.configured_level, permission.released_level,
+      frame.safety_codriver_model().hnp_output_suppressed);
   if (!suppress_alarms && selected.valid && !selected.points.empty()) {
     auto* trajectory = msg->mutable_safety_trajectory();
     trajectory->set_name("safety_trajectory");
@@ -392,9 +392,10 @@ bool SafetyGuardianConversion(
 
   auto* debug = msg->mutable_debug();
   auto* latency = debug->mutable_latency_stats();
-  double total_time_ms = 0.0;
+  // Stage traces keep the per-phase breakdown. total_time_ms is the outer
+  // RunOnce wall clock (BuildFrame through diagnosis), not a sum of traces
+  // that would double-count child tasks inside each stage.
   for (const auto& trace : frame.task_trace_debug()) {
-    total_time_ms += trace.duration_ms;
     if (trace.name == "ContextBuildTask") {
       latency->set_build_context_time_ms(trace.duration_ms);
     } else if (trace.name == "RiskAssessmentTask") {
@@ -403,7 +404,7 @@ bool SafetyGuardianConversion(
       latency->set_response_action_time_ms(trace.duration_ms);
     }
   }
-  latency->set_total_time_ms(total_time_ms);
+  latency->set_total_time_ms(frame.process_time_ms());
 
   auto* risk_assessment = debug->mutable_risk_assessment();
   const auto& ledger = frame.safety_codriver_model().risk_ledger;
@@ -435,17 +436,11 @@ bool SafetyGuardianConversion(
   }
 
   auto* response_action = debug->mutable_response_action();
-  const auto& search_space =
-      frame.safety_codriver_model().action_workspace.search_space();
   auto* search = response_action->mutable_search();
-  search->set_search_required(search_space.search_required);
-  search->set_allow_brake(search_space.allow_brake);
-  search->set_allow_left(search_space.allow_left);
-  search->set_allow_right(search_space.allow_right);
   search->set_evaluated_candidate_count(static_cast<uint32_t>(
       frame.safety_codriver_model().lateral_escape_debug.candidates.size()));
   search->set_selected_lateral_shift_m(selected.lateral_shift_m);
-  search->set_selection_reason(search_space.reason);
+  search->set_selection_reason(selected.reason);
   auto* validation = response_action->mutable_validation();
   validation->set_collision_free(selected.check.collision_free);
   validation->set_road_boundary_valid(selected.check.road_boundary_valid);

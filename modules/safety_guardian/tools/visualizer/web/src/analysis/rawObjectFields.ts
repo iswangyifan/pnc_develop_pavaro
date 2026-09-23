@@ -27,6 +27,28 @@ function formatMetric(
   return unit === "" ? rendered : `${rendered}${unit}`;
 }
 
+function formatMetricPair(
+  first: number | null | undefined,
+  second: number | null | undefined,
+  digits = 2,
+  unit = "",
+): string {
+  return formatMetricTuple([first, second], digits, unit);
+}
+
+function formatMetricTuple(
+  values: Array<number | null | undefined>,
+  digits = 2,
+  unit = "",
+): string {
+  const rendered = values.map((value) => formatMetric(value, digits));
+  if (rendered.every((value) => value === "-")) {
+    return "-";
+  }
+  const pair = `(${rendered.join(", ")})`;
+  return unit === "" ? pair : `${pair} ${unit}`;
+}
+
 function formatValue(value: unknown): string {
   if (value == null || value === "") {
     return "-";
@@ -144,9 +166,14 @@ function collisionInfoFields(
         value: formatValue(collision.contact_region),
       },
       { label: "coll_body", value: formatValue(collision.contact_body) },
-      { label: "coll_x", value: formatMetric(collision.collision_x, 2, "m") },
-      { label: "coll_y", value: formatMetric(collision.collision_y, 2, "m") },
-      { label: "coll_s", value: formatMetric(collision.path_s, 2, "m") },
+      {
+        label: "(coll_x,coll_y,coll_s)",
+        value: formatMetricTuple(
+          [collision.collision_x, collision.collision_y, collision.path_s],
+          2,
+          "m",
+        ),
+      },
     );
   }
   return fields;
@@ -256,8 +283,12 @@ export function obstacleInfoFields(
     },
     { label: "type", value: formatValue(obstacle.type) },
     { label: "sub_type", value: formatValue(obstacle.sub_type) },
-    { label: "x", value: formatMetric(obstacle.x, 2, "m") },
-    { label: "y", value: formatMetric(obstacle.y, 2, "m") },
+    { label: "(x,y)", value: formatMetricPair(obstacle.x, obstacle.y, 2, "m") },
+    { label: "(s,l)", value: formatMetricPair(obstacle.s, obstacle.l, 2, "m") },
+    {
+      label: "(s_dot,l_dot)",
+      value: formatMetricPair(obstacle.s_dot, obstacle.l_dot, 2, "m/s"),
+    },
     { label: "heading", value: formatMetric(obstacle.heading, 3, "rad") },
     {
       label: "speed",
@@ -267,10 +298,14 @@ export function obstacleInfoFields(
         "m/s",
       ),
     },
-    { label: "vx", value: formatMetric(obstacle.vx, 2, "m/s") },
-    { label: "vy", value: formatMetric(obstacle.vy, 2, "m/s") },
-    { label: "length", value: formatMetric(obstacle.length, 2, "m") },
-    { label: "width", value: formatMetric(obstacle.width, 2, "m") },
+    {
+      label: "(vx,vy)",
+      value: formatMetricPair(obstacle.vx, obstacle.vy, 2, "m/s"),
+    },
+    {
+      label: "(length,width)",
+      value: formatMetricPair(obstacle.length, obstacle.width, 2, "m"),
+    },
     {
       label: "trajectories",
       value: String((obstacle.prediction_trajectories ?? []).length),

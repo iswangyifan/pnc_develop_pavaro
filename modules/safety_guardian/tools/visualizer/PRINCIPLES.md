@@ -53,3 +53,24 @@
 - 禁止再引入单独的 control jsonl 文件。
 
 详见模块原则 `modules/safety_guardian/PRINCIPLES.md` §1。
+
+## 3. 分区标题用 Title Case，禁止全大写
+
+**原则**：面向用户的分区 / 面板 / Tab 标题使用 **Title Case**（英文实词首字母大写，其余小写），禁止源文字面量写成全大写，也禁止用 CSS `text-transform: uppercase` 把标题撑成全大写。
+
+### 写
+
+- `Alarms`、`Evidence`、`Collision Events`、`Risk Summary`
+- Tab：`Model`、`Risk`、`Action`、`Other`
+- 侧栏：`Frame`、`Playback`、`Layers`
+
+### 禁止
+
+- `ALARMS`、`EVIDENCE`、`COLLISION EVENTS`、`MODEL`、`RISK`
+- 给 `.panel-title`、`.layer-section-title`、`.analysis-section h3`、`.inspector-tab-label` 等标题类加 `text-transform: uppercase`
+
+### 不受本条限制
+
+- 协议枚举与原始字段**值**：`WARNING`、`PREDICTION`、`FRONT_LEFT`、`FUTURE_BODY_OVERLAP`
+- 缩写专名：`JSONL`、`OCC`、`TTC`、`HNP`
+- 中文标题保持正常写法，不要套 uppercase（对中文无意义，还会误伤英文混排）

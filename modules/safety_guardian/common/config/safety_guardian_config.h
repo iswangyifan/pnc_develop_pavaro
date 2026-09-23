@@ -484,8 +484,8 @@ struct PlatoonSafetyConfig {
   // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
   double same_direction_heading_deg = 60.0;
   // Path-collision search horizon / WARNING hit gate (s). Sweep is along the
-  // control-adjusted planning trajectory (planning v/relative_time), not the
-  // coasting ego_predicted_trajectory.
+  // control-adjusted planning trajectory (planning v/relative_time) at 0.2 s
+  // steps, not the coasting ego_predicted_trajectory.
   double warning_ttc_sec = 3.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
@@ -533,8 +533,6 @@ struct LateralEscapeConfig {
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;
-  bool require_lane_boundary = true;
-  double min_restricted_line_clearance_m = 0.05;
   double lateral_buffer_m = 0.2;
   double steering_cmd_deg = 60.0;
   double steering_rate_degps = 120.0;
@@ -563,9 +561,12 @@ struct LateralEscapeConfig {
   bool require_dashed_marking = true;
   // In-lane dodge cap, LOCP-style remaining width clamp.
   double in_lane_max_offset_m = 0.5;
-  // Extra lateral margin when shrinking passable l to vehicle-center
-  // lat_search_space: [l_min + half_w + buffer, l_max - half_w - buffer].
+  // Extra lateral margin when shrinking a selected passable gap to
+  // vehicle-center lat_search_space:
+  // [l_min + half_w + buffer, l_max - half_w - buffer].
   double lat_search_buffer_m = 0.2;
+  // LTCP stitch: max |stitch_l - ego_l| to accept previous quintic start.
+  double max_stitch_err_m = 1.2;
   // Drop lat_search intervals narrower than this (m).
   double lat_search_min_width_m = 0.2;
   double neighbor_min_abs_l_m = 3.0;
@@ -610,7 +611,8 @@ struct VirtualSceneRuntimeConfig {
 // ---------------------------------------------------------------------------
 
 struct SafetyGuardianConfig {
-  // Skip full pipeline when HNP not ready (mirrors safety.cc). Default: always run.
+  // When true, still run the full pipeline; suppress published control/alarms
+  // until IsHnpStatusReady (CONTROL / MRM). Default: always publish.
   bool require_hnp_ready_to_run = false;
 
   // Runtime / gate

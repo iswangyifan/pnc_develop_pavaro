@@ -296,7 +296,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::WRONG_WAY, severity, "wrong_way",
         classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
-        true, hit_obstacle,
+        true, hit_obstacle, &ego,
         classified_alarm::OptionalRequiredEgoDecel(
             *hit_obstacle, ego, ego_front_offset_m));
   }
