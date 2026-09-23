@@ -1447,6 +1447,19 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
            << original_l_convergence_rate
            << ", compensated=" << l_convergence_rate;
   }
+//   constexpr double kEmergencyStopRecenterLRateCap = 1.0;
+//   if (UpdateEmergencyStopRecenterLRateHoldState(l_convergence_rate)) {
+// #if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
+//     const double original_l_convergence_rate = l_convergence_rate;
+// #endif
+//     l_convergence_rate =
+//         std::min(l_convergence_rate, kEmergencyStopRecenterLRateCap);
+// #if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
+//     ADEBUG << "Apply emergency stop recenter l rate cap. original="
+//            << original_l_convergence_rate
+//            << ", capped=" << l_convergence_rate;
+// #endif
+//   }
   // cost function
   tractor_Q_(0, 0) = weights_.l() * l_convergence_rate;
   tractor_Q_(1, 1) = weights_.theta();
@@ -2316,6 +2329,51 @@ bool TruckModelOptimizer::IsTurnAround() {
   }
   
   return false;
+}
+
+bool TruckModelOptimizer::UpdateEmergencyStopRecenterLRateHoldState(
+    const double l_convergence_rate) {
+  constexpr double kEmergencyStopRecenterEgoKappaThreshold = 0.01; // change from 0.02 to 0.01
+  const bool is_emergency_stop_recenter =
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::EMERGENCY_STOP &&
+      internal_->planning_status().scenario_status().stage_type() ==
+          pnc::StageType::EMERGENCY_STOP_RECENTER;
+  if (!is_emergency_stop_recenter) {
+    emergency_stop_recenter_l_rate_hold_active_ = false;
+    return false;
+  }
+
+  const double state_kappa =
+      init_state_.size() > 2 ? init_state_(2) : pnc::TruckStateProvider::kappa();
+
+  double steer_geometry_kappa = 0.0;
+  const double wheel_base = truck_config_.tractor_config().wheel_base();
+  if (wheel_base > pnc::kMathEpsilon) {
+    steer_geometry_kappa =
+        std::tan(pnc::TruckStateProvider::front_wheel_angle()) / wheel_base;
+  }
+
+  const double ego_curve_kappa =
+      std::max(std::fabs(state_kappa), std::fabs(steer_geometry_kappa));
+  const bool trigger_l_rate_hold =
+      ego_curve_kappa > kEmergencyStopRecenterEgoKappaThreshold;
+  if (trigger_l_rate_hold) {
+    emergency_stop_recenter_l_rate_hold_active_ = true;
+  }
+
+#if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
+  ADEBUG << "Emergency stop recenter kappa gate. state_kappa="
+         << state_kappa
+         << ", steer_geometry_kappa=" << steer_geometry_kappa
+         << ", ego_curve_kappa=" << ego_curve_kappa
+         << ", threshold=" << kEmergencyStopRecenterEgoKappaThreshold
+         << ", l_convergence_rate=" << l_convergence_rate
+         << ", trigger_hold=" << trigger_l_rate_hold
+         << ", hold_active="
+         << emergency_stop_recenter_l_rate_hold_active_;
+#endif
+  return emergency_stop_recenter_l_rate_hold_active_;
 }
 
 bool TruckModelOptimizer::UpdateTurnAroundState(

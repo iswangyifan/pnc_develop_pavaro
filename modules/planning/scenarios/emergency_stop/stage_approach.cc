@@ -28,6 +28,12 @@ Stage::Status EmergencyStopStageApproach::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
   auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  const bool keep_leader_reference_line =
+      internal_->planning_status().lane_change_status().path_id() == "9999";
+  if (keep_leader_reference_line && LeadVehicle::Instance()->is_valided() &&
+      frame->GetPlatoonLeaderReferenceLineInfo()) {
+    reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+  }
   if (reference_line_info == nullptr) {
     if (LeadVehicle::Instance()->is_valided() &&
         frame->GetPlatoonLeaderReferenceLineInfo()) {
@@ -40,6 +46,12 @@ Stage::Status EmergencyStopStageApproach::Process(
       AERROR << "Current ref line is nullptr";
       return Stage::Status::ERROR;
     }
+  }
+  if (keep_leader_reference_line &&
+      reference_line_info->reference_line().id() != "9999") {
+    internal_->mutable_planning_status()
+        ->mutable_lane_change_status()
+        ->set_path_id(reference_line_info->path_id());
   }
   ADEBUG << "Current ref line id:" << reference_line_info->path_id();
   const auto& reference_line = reference_line_info->reference_line();
