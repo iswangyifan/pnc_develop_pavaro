@@ -98,7 +98,8 @@ constexpr double kTollGateAvmCoverageEndRelativeS = 12.0;
 constexpr double kTollGateAvmCoverageEndOffset = -0.5;
 constexpr double kTollGateAvmPassThroughForwardTime = 3.0;
 constexpr double kTollGateAvmPassThroughMinForwardDistance = 5.0;
-constexpr double kTollGateAvmCenterEquivalentHalfWidth = 1.9;
+// Half width of the typical 3.1 m toll-gate channel for single-side centering.
+constexpr double kTollGateAvmCenterEquivalentHalfWidth = 1.55;
 constexpr double kTollGateAvmCenterRampDistance = 5.0;
 constexpr double kTollGateAvmCenterRampMaxValidStep = 1.0;
 constexpr bool kEnableTollGateAvmCenterLEma = true;
