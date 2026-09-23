@@ -335,7 +335,7 @@ void LocpController::UpdateLeadFunnel() {
   double lead_half_width = ego_half_w + 0.3;
 
   const double kLongitudinalMin = -10.0;  
-  const double kLongitudinalMax = 30.0;   
+  const double kLongitudinalMax = 15.0;   
   // Collect lead vehicle trajectory points from reference_lines
   std::vector<double> left_ys, right_ys;
   double max_left = -1e5, min_right = 1e5;
@@ -388,6 +388,19 @@ void LocpController::UpdateLeadFunnel() {
   // Ensure ego is inside the funnel
   max_left = std::max(max_left, ego_half_w + 0.3);
   min_right = std::min(min_right, -ego_half_w - 0.3);
+
+  // ---- Clamp to half-lane width ----
+  // The lead vehicle reference line can be offset when the lead vehicle is
+  // following a different trajectory (e.g. turning across lanes, or slight
+  // lateral offset in platoon).  Without lane markings, the funnel would
+  // incorrectly suggest an unrealistically wide corridor.  Clamp the lane
+  // boundaries to a reasonable half-lane width so the system does not
+  // believe there is extra evasion space on either side.
+  constexpr double kMaxFunnelHalfLaneM = 1.8;
+  max_left  = std::min(max_left, kMaxFunnelHalfLaneM);
+  min_right = std::max(min_right, -kMaxFunnelHalfLaneM);
+  AINFO << "LeadFunnel clamped: max_left=" << max_left
+        << " min_right=" << min_right;
 
   // Ego lane boundaries = funnel from lead vehicle trail.
   // max_left and min_right already include 0.3m margin for ego.

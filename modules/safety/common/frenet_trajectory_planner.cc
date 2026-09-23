@@ -398,21 +398,23 @@ bool FrenetTrajectoryPlanner::GenerateTrajectory(
         << " lat_based_s=" << lat_based_s
         << " boundaries=[" << -max_right << ", " << max_left << "]";
 
-  // Debug: print the planned trajectory points at 1m intervals.
-  constexpr double kDebugStep = 1.0;
-  constexpr int kMaxDebugPoints = 30;
-  std::string traj_str = "FrenetTrajectoryPlanner: trajectory points (s, l, dl/ds, d2l/ds2):";
-  int point_count = 0;
-  for (double s = 0.0; s <= total_s + 1e-6 && point_count < kMaxDebugPoints;
-       s += kDebugStep, ++point_count) {
-    const double l = EvaluatePolynomial(s);
-    const double dl = EvaluateDerivative(s);
-    const double ddl = EvaluateSecondDerivative(s);
-    traj_str += "\n  s=" + std::to_string(s) + " l=" + std::to_string(l)
-                + " dl/ds=" + std::to_string(dl)
-                + " d2l/ds2=" + std::to_string(ddl);
+  if (enable_debug_log_) {
+    // Debug: print the planned trajectory points at 1m intervals.
+    constexpr double kDebugStep = 1.0;
+    constexpr int kMaxDebugPoints = 30;
+    std::string traj_str = "FrenetTrajectoryPlanner: trajectory points (s, l, dl/ds, d2l/ds2):";
+    int point_count = 0;
+    for (double s = 0.0; s <= total_s + 1e-6 && point_count < kMaxDebugPoints;
+         s += kDebugStep, ++point_count) {
+      const double l = EvaluatePolynomial(s);
+      const double dl = EvaluateDerivative(s);
+      const double ddl = EvaluateSecondDerivative(s);
+      traj_str += "\n  s=" + std::to_string(s) + " l=" + std::to_string(l)
+                  + " dl/ds=" + std::to_string(dl)
+                  + " d2l/ds2=" + std::to_string(ddl);
+    }
+    AINFO << traj_str;
   }
-  AINFO << traj_str;
 
   return true;
 }
@@ -435,6 +437,20 @@ bool FrenetTrajectoryPlanner::ComputeEgoFrenetState(
   // path point at the current arc-length s.
   const pnc::PathPoint matched_point =
       pnc::PathMatcher::MatchToPath(reference_path, ego_x, ego_y);
+
+  // Validate that the matched path point has finite coordinates to prevent
+  // NaN propagation from degenerate reference path segments.
+  if (!std::isfinite(matched_point.x()) ||
+      !std::isfinite(matched_point.y()) ||
+      !std::isfinite(matched_point.s()) ||
+      !std::isfinite(matched_point.theta()) ||
+      !std::isfinite(matched_point.kappa())) {
+    s = 0.0;
+    l = 0.0;
+    l_dot = 0.0;
+    heading_error = 0.0;
+    return false;
+  }
 
   // Compute the Frenet lateral offset: l = signed distance from ego to
   // the matched path point.
@@ -490,11 +506,24 @@ void FrenetTrajectoryPlanner::ConvertReferenceLineToPathPoints(
     }
   }
 
+  constexpr double kMaxForwardLookaheadM = 60.0;  // max distance ahead [m]
+  constexpr double kDenseRangeM = 25.0;            // dense sampling range [m]
+  constexpr double kSparseStepM = 1.0;             // sparse step beyond dense [m]
+
+  // Pre-count max points for reserve.
   const size_t remaining = ref_points.size() - start_index;
-  path_points.reserve(remaining);
+  path_points.reserve(std::min(remaining, size_t{150}));
 
   double accumulated_s = 0.0;
+  double last_added_s = 0.0;
+  bool max_distance_reached = false;
   for (size_t i = start_index; i < ref_points.size(); ++i) {
+    // Stop when the reference point exceeds the forward lookahead distance.
+    if (ref_points[i].x() > kMaxForwardLookaheadM) {
+      max_distance_reached = true;
+      break;
+    }
+
     pnc::PathPoint pt;
     pt.set_x(ref_points[i].x());
     pt.set_y(ref_points[i].y());
@@ -505,11 +534,29 @@ void FrenetTrajectoryPlanner::ConvertReferenceLineToPathPoints(
       const double dx = ref_points[i].x() - ref_points[i - 1].x();
       const double dy = ref_points[i].y() - ref_points[i - 1].y();
       const double segment_length = std::hypot(dx, dy);
+      // Skip duplicate reference points (segment_length ≈ 0) to prevent
+      // degenerate path segments where adjacent s values are identical.
+      // Such segments would cause NaN in downstream Frenet computation
+      // (MatchToPath -> FindProjectionPoint -> Interpolate).
+      if (segment_length < 1e-8 && i > start_index) {
+        continue;
+      }
       if (i > start_index) {
         accumulated_s += segment_length;
       }
       pt.set_theta(std::atan2(dy, dx));
       pt.set_s(i > start_index ? accumulated_s : 0.0);
+
+      // Downsample beyond kDenseRangeM: skip points that are closer than
+      // kSparseStepM from the last added point.  Close-range points are
+      // kept at full resolution for accurate Frenet matching; far points
+      // only provide curvature reference and can be sparser.
+      const double step_threshold =
+          (accumulated_s < kDenseRangeM) ? 0.0 : kSparseStepM;
+      if (accumulated_s - last_added_s < step_threshold) {
+        continue;
+      }
+      last_added_s = accumulated_s;
 
       // Compute curvature (kappa) from the change in theta.
       if (i > 1) {
@@ -520,7 +567,7 @@ void FrenetTrajectoryPlanner::ConvertReferenceLineToPathPoints(
         const double normalized_dtheta =
             std::atan2(std::sin(dtheta), std::cos(dtheta));
         if (segment_length > 1.0e-6) {
-          pt.set_kappa(normalized_dtheta / segment_length);
+            pt.set_kappa(normalized_dtheta / segment_length);
         }
       }
     } else {
@@ -530,6 +577,47 @@ void FrenetTrajectoryPlanner::ConvertReferenceLineToPathPoints(
     }
 
     path_points.push_back(pt);
+  }
+
+  // Ensure at least 6 points remain so that downstream checks
+  // (reference_path.size() > 5) still pass.
+  if (path_points.size() <= 5 && !max_distance_reached) {
+    // If downsampling removed too many from a short reference line,
+    // retry without downsampling but still respect the distance limit.
+    path_points.clear();
+    accumulated_s = 0.0;
+    last_added_s = 0.0;
+    for (size_t i = start_index; i < ref_points.size(); ++i) {
+      if (ref_points[i].x() > kMaxForwardLookaheadM) break;
+      pnc::PathPoint pt;
+      pt.set_x(ref_points[i].x());
+      pt.set_y(ref_points[i].y());
+      pt.set_z(0.0);
+      if (i > 0) {
+        const double dx = ref_points[i].x() - ref_points[i - 1].x();
+        const double dy = ref_points[i].y() - ref_points[i - 1].y();
+        const double segment_length = std::hypot(dx, dy);
+        if (segment_length < 1e-8 && i > start_index) continue;
+        if (i > start_index) accumulated_s += segment_length;
+        pt.set_theta(std::atan2(dy, dx));
+        pt.set_s(i > start_index ? accumulated_s : 0.0);
+        if (i > 1) {
+          const double prev_dx = ref_points[i - 1].x() - ref_points[i - 2].x();
+          const double prev_dy = ref_points[i - 1].y() - ref_points[i - 2].y();
+          const double prev_theta = std::atan2(prev_dy, prev_dx);
+          const double dtheta = pt.theta() - prev_theta;
+          const double normalized_dtheta =
+              std::atan2(std::sin(dtheta), std::cos(dtheta));
+          if (segment_length > 1.0e-6)
+            pt.set_kappa(normalized_dtheta / segment_length);
+        }
+      } else {
+        pt.set_theta(0.0);
+        pt.set_s(0.0);
+        pt.set_kappa(0.0);
+      }
+      path_points.push_back(pt);
+    }
   }
 }
 
@@ -553,16 +641,26 @@ bool FrenetTrajectoryPlanner::GetReference(double delta_s, double& l_ref,
   d2l_ds2_ref = EvaluateSecondDerivative(clamped_s);
 
   // Look up reference path curvature at the corresponding s-position.
+  // Use binary search (s is monotonic) instead of O(n) linear scan.
   // The reference path s at the trajectory start is stored in start_s_.
   if (kappa_ref) {
     const double ref_s = start_s_ + clamped_s;
     double best_kappa = 0.0;
-    double min_s_diff = std::numeric_limits<double>::max();
-    for (const auto& pt : reference_path_) {
-      const double diff = std::fabs(pt.s() - ref_s);
-      if (diff < min_s_diff) {
-        min_s_diff = diff;
-        best_kappa = pt.kappa();
+    if (!reference_path_.empty()) {
+      auto comp = [](const pnc::PathPoint& pt, double s) {
+        return pt.s() < s;
+      };
+      auto it = std::lower_bound(reference_path_.begin(),
+                                 reference_path_.end(), ref_s, comp);
+      if (it == reference_path_.begin()) {
+        best_kappa = it->kappa();
+      } else if (it == reference_path_.end()) {
+        best_kappa = reference_path_.back().kappa();
+      } else {
+        const double diff_prev = std::fabs((it - 1)->s() - ref_s);
+        const double diff_curr = std::fabs(it->s() - ref_s);
+        best_kappa = (diff_prev < diff_curr) ? (it - 1)->kappa()
+                                             : it->kappa();
       }
     }
     *kappa_ref = best_kappa;
@@ -576,6 +674,10 @@ bool FrenetTrajectoryPlanner::ComputeQuinticCoefficients(
     double l0, double dl0, double ddl0, double l1, double dl1, double ddl1,
     double ds, std::array<double, 6>& coeffs) {
   if (ds < kEpsilon) {
+    return false;
+  }
+  if (!std::isfinite(l0) || !std::isfinite(dl0) || !std::isfinite(ddl0) ||
+      !std::isfinite(l1) || !std::isfinite(dl1) || !std::isfinite(ddl1)) {
     return false;
   }
 
