@@ -17,8 +17,14 @@ namespace deepway {
 namespace planning {
 namespace {
 
-// path_decision 的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 比。
-bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
+// 车辆尺寸下限，抵消感知偏小带来的预测不确定性。
+constexpr double kMinVehicleLength = 4.5;  // m
+constexpr double kMinVehicleWidth = 1.8;   // m
+constexpr double kOccStaticSpeed = 0.5;  // m/s
+
+}  // namespace
+
+bool ObstacleSelector::IsPlatoonLeader(const Obstacle* const obs_ptr) {
   if (obs_ptr->is_lead_vehicle() || obs_ptr->id() == "virtual_leader") {
     return true;
   }
@@ -27,12 +33,8 @@ bool IsPlatoonLeader(const Obstacle* const obs_ptr) {
          obs_ptr->id() == lead->obstacle_ptr()->id();
 }
 
-// 车辆尺寸下限，抵消感知偏小带来的预测不确定性。
-constexpr double kMinVehicleLength = 4.5;  // m
-constexpr double kMinVehicleWidth = 1.8;   // m
-constexpr double kOccStaticSpeed = 0.5;  // m/s
-
-std::vector<pnc::Vec2d> ToVec2d(const std::vector<PolyPoint>& pts) {
+std::vector<pnc::Vec2d> ObstacleSelector::ToVec2d(
+    const std::vector<PolyPoint>& pts) {
   std::vector<pnc::Vec2d> out;
   out.reserve(pts.size());
   for (const auto& p : pts) {
@@ -45,8 +47,9 @@ std::vector<pnc::Vec2d> ToVec2d(const std::vector<PolyPoint>& pts) {
 // 覆盖物体的一部分，而且是对多边形的有损拟合。上游保证凸，这里仍走一遍
 // is_convex/ComputeConvexHull：不花钱，既是守卫，又顺手抹掉近共线点。
 // 原点取轮廓重心，pose 的航向取 0，与"轮廓已在世界系"自洽。
-bool OccBodyOutline(const Obstacle& obs, std::vector<PolyPoint>* const local,
-                    State* const pose) {
+bool ObstacleSelector::OccBodyOutline(const Obstacle& obs,
+                                      std::vector<PolyPoint>* const local,
+                                      State* const pose) {
   std::vector<pnc::Vec2d> pts;
   const auto& ring = obs.original_occ_polygon().outer();
   pts.reserve(ring.size());
@@ -76,7 +79,21 @@ bool OccBodyOutline(const Obstacle& obs, std::vector<PolyPoint>* const local,
   return true;
 }
 
-}  // namespace
+bool ObstacleSelector::UseShortPrediction(
+    const ReferenceLineInfo& ref_line_info, const Obstacle& obs,
+    const State& ego) {
+  // 约两个半车道，按中心横向距离算
+  constexpr double kFarLateralDist = 9.0;  // m
+  pnc::SLPoint ego_sl;
+  if (!ref_line_info.reference_line().XYToSL(pnc::Vec2d(ego(0), ego(1)),
+                                             &ego_sl)) {
+    return false;
+  }
+  const SLBoundary& sl = obs.sl_boundary();
+  const double obs_l = 0.5 * (sl.start_l() + sl.end_l());
+  return sl.end_s() < ego_sl.s() ||
+         std::abs(obs_l - ego_sl.l()) > kFarLateralDist;
+}
 
 void ObstacleSelector::Init(const std::shared_ptr<PlanningInternal>& internal,
                             const MultiCandiTrajOptimizerConfig& config) {
@@ -105,6 +122,8 @@ bool ObstacleSelector::Select(
   if (!EudmTimeOrigin(eudm_scenario_, &eudm_t0_)) {
     eudm_scenario_ = nullptr;
   }
+  // 关掉就用感知的原始预测。推演照查不误：后方目标放行和车道线约束还得靠它。
+  const bool use_eudm_pred = config_.constraint_config().use_eudm_prediction();
   const auto& obstacles =
       reference_line_info->path_decision()->obstacles().Items();
   double ego_start_s = reference_line_info->tractor_sl_boundary().start_s();
@@ -270,6 +289,18 @@ bool ObstacleSelector::Select(
       selected->push_back(std::move(obs));
       continue;
     }
+    const bool short_pred =
+        UseShortPrediction(*reference_line_info, *obs_ptr, X_ref[0]);
+    const double pred_time =
+        short_pred ? config_.constraint_config().rear_far_pred_time()
+                   : config_.constraint_config().normal_pred_time();
+    obs.last_step =
+        std::min(horizon_, static_cast<int>(pred_time / dt_ + 1e-6));
+    if (short_pred) {
+      ADEBUG << "obstacle[" << obs_ptr->id()
+             << "] is behind or far aside, prediction cut at step "
+             << obs.last_step;
+    }
     // 预测末点时刻：GetPointAtTime 超出末点会返回末点本身，读它的
     // relative_time 就拿到有效长度，预测长过 horizon 时正好等于 horizon
     const double pred_end =
@@ -277,7 +308,7 @@ bool ObstacleSelector::Select(
     for (int i = 0; i <= horizon_; ++i) {
       const double t = i * dt_;
       State pred_state;
-      if (eudm_traj != nullptr &&
+      if (use_eudm_pred && eudm_traj != nullptr &&
           InterpolateEudmState(*eudm_traj, eudm_t0_ + t, &pred_state)) {
         obs.prediction.emplace_back(pred_state);
         continue;
@@ -299,7 +330,7 @@ bool ObstacleSelector::Select(
     }
 
     // EUDM 推演与原始预测的偏差
-    if (eudm_traj != nullptr) {
+    if (use_eudm_pred && eudm_traj != nullptr) {
       double max_dev = 0.0;
       for (int i = 0; i <= horizon_; ++i) {
         const pnc::TrajectoryPoint p = obs_ptr->GetPointAtTime(i * dt_);
@@ -374,7 +405,8 @@ bool ObstacleSelector::IsRelevant(const ConstraintObstacle& obs,
                         SpeedDependentLatMargin(config_.constraint_config(), v)) +
       obs.circumradius + M_SQRT2 * conflict_range;
   const double reach_sq = reach * reach;
-  for (int i = 0; i <= horizon_; ++i) {
+  const int last = std::min(horizon_, obs.last_step);
+  for (int i = 0; i <= last; ++i) {
     if ((obs.prediction[i].head<2>() - X_ref[i].head<2>()).squaredNorm() <
         reach_sq) {
       return true;
