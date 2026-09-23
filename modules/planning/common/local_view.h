@@ -53,6 +53,7 @@ struct LocalView {
   static inline std::shared_mutex control_mutex = {};
   static inline std::shared_mutex safety_output_mutex = {};
   static inline std::shared_mutex occ_obstacles_mutex = {};
+  static inline std::shared_mutex master_control_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
   std::shared_ptr<pnc::ChassisInfo> chassis_info;
@@ -71,6 +72,8 @@ struct LocalView {
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<pnc::SafetyOutput> safety_output;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
+  // 从板最近一次收到主板 /pnc/control 的时刻，0 表示没收到过
+  double master_control_time = 0.0;
   
 
   LocalView& operator=(const LocalView& local_view) {
@@ -227,6 +230,11 @@ struct LocalView {
         this->occ_obstacles =
             std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles));
       }
+    }
+
+    {
+      std::shared_lock<std::shared_mutex> lock(master_control_mutex);
+      this->master_control_time = local_view.master_control_time;
     }
     
     return *this;

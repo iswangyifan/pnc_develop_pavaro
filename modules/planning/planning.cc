@@ -136,7 +136,8 @@ bool Planning::Process(const LocalView& local_view,
           local_view_.safety_output.get(),
           internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(), start_timestamp,
-          planning_cycle_time, internal_->mutable_publishable_trajectory(),
+          local_view_.master_control_time, planning_cycle_time,
+          internal_->mutable_publishable_trajectory(),
           &is_replan, &replan_reason);
 
   // To enter platoon mode at any time, it is necessary to compute at all times.

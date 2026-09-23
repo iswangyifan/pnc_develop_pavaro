@@ -26,6 +26,7 @@ class TrajectoryStitcher {
       const planning::LaneBreakDeciderStatus& lane_break_status,
       const pnc::GlobalLocalizeState& global_loc_state,
       const double current_timestamp,
+      const double master_control_time,
       const double planning_cycle_time, 
       const PublishableTrajectory* prev_trajectory,
       bool* const replan,
@@ -36,6 +37,10 @@ class TrajectoryStitcher {
       PublishableTrajectory* const prev_trajectory);
 
  private:
+  static bool IsSlaveStandby(const pnc::HNPStatus* const hnp_status,
+                             const double current_timestamp,
+                             const double master_control_time);
+
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
       const double planning_cycle_time, const pnc::TruckState& truck_state);
 

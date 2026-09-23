@@ -10,6 +10,7 @@
 #include "vehicle_signal.pb.h"
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_model.h"
+#include "common/interface/ros/slave_topic.h"
 
 namespace deepway {
 namespace planning {
@@ -21,6 +22,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
     const double current_timestamp,
+    const double master_control_time,
     const double planning_cycle_time, 
     const PublishableTrajectory* prev_trajectory,
     bool* const replan,
@@ -54,6 +56,16 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
        hnp_status->status() == pnc::HNPStatus::HNP_FAILURE)) {
     AINFO << "replan for HNP Status is not in Control status.";
     *replan = true;
+    return ComputeReinitStitchingTrajectory(truck_state);
+  }
+
+  // 从板热备时车由主板控制，每帧从实际车状态起步，避免轨迹漂离实际车。
+  if (IsSlaveStandby(hnp_status, current_timestamp, master_control_time)) {
+    AINFO << "replan for slave board standby, hnp: " << hnp_status->status()
+          << ", master control age: "
+          << current_timestamp - master_control_time;
+    *replan = true;
+    *replan_reason = "slave_standby";
     return ComputeReinitStitchingTrajectory(truck_state);
   }
   // if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
@@ -180,6 +192,25 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   }
   *replan = false;
   return stitching_trajectory;
+}
+
+bool TrajectoryStitcher::IsSlaveStandby(const pnc::HNPStatus* const hnp_status,
+                                        const double current_timestamp,
+                                        const double master_control_time) {
+  if (!pnc::IsSlaveBoard() || !hnp_status->has_status()) {
+    return false;
+  }
+  const auto status = hnp_status->status();
+  if (status == pnc::HNPStatus::HNP_CONTROL) {
+    return true;
+  }
+  // MRM 时主板可能还在控车，以主板 /pnc/control 没断为准。
+  constexpr double kMasterControlTimeout = 0.3;
+  const bool is_mrm = status == pnc::HNPStatus::HNP_MRM_1 ||
+                      status == pnc::HNPStatus::HNP_MRM_2 ||
+                      status == pnc::HNPStatus::HNP_MRM_3;
+  return is_mrm && master_control_time > 0.0 &&
+         current_timestamp - master_control_time < kMasterControlTimeout;
 }
 
 std::vector<pnc::TrajectoryPoint> 

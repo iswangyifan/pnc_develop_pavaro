@@ -91,6 +91,9 @@ class PlanningNode : public apollo::os::computing::Component<> {
   void control_callback(
       const std::shared_ptr<control_msgs::msg::Control>& msg);
 
+  void master_control_callback(
+      const std::shared_ptr<control_msgs::msg::Control>& msg);
+
   void safety_control_callback(
       const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
 
@@ -132,6 +135,9 @@ class PlanningNode : public apollo::os::computing::Component<> {
   
   std::shared_ptr<::apollo::os::computing::Subscriber<control_msgs::msg::Control>>
       sub_control_;
+
+  std::shared_ptr<::apollo::os::computing::Subscriber<control_msgs::msg::Control>>
+      sub_master_control_;
 
   std::shared_ptr<::apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>>
       sub_safety_control_;
