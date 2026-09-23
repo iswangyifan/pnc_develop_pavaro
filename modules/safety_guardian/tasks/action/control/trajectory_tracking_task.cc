@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "common/input/hnp_status.h"
+#include "common/risk/risk_common.h"
 #include "common/types/trajectory_point.h"
 
 namespace deepway {
@@ -34,6 +35,12 @@ void ClearCandidateAction(GuardianOutput* output) {
   output->decelerate = 0.0;
   output->steering = 0.0;
   output->steering_rate = 0.0;
+}
+
+bool HasRiskAtLeastImminent(const Frame& frame) {
+  return static_cast<int>(
+             frame.safety_codriver_model().risk_ledger.MaxSeverity()) >=
+         static_cast<int>(RiskSeverity::IMMINENT);
 }
 
 void LimitCandidateAction(const Frame& frame, GuardianOutput* output) {
@@ -175,6 +182,12 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
         &frame->safety_codriver_model().action_workspace.selected_trajectory();
   }
 
+  if (!test_mode && !HasRiskAtLeastImminent(*frame)) {
+    lateral_tracker_.Reset();
+    output->reason = "no risk at or above imminent";
+    return true;
+  }
+
   if (selected == nullptr || !selected->valid) {
     lateral_tracker_.Reset();
     if (test_mode && selected != nullptr) {
@@ -223,10 +236,9 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
       output->steering_rate = control.steering_rate_degps;
     } else {
       output->decelerate_isvalid = true;
+      const auto& limits = frame->ego_model().CapabilityLimits();
       output->decelerate =
-          -frame->safety_codriver_model()
-               .action_workspace.search_space()
-               .deceleration_max_mps2;
+          limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
       output->steering_isvalid = false;
       output->state = GuardianState::FAILSAFE;
       if (!output->reason.empty()) {

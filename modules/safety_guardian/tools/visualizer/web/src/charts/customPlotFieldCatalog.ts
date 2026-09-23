@@ -33,6 +33,7 @@ interface CommonFieldMetadata {
 }
 
 export const COMMON_CUSTOM_PLOT_FIELDS: CommonFieldMetadata[] = [
+  { path: "process_time_ms", label: "SG 总耗时", unit: "ms" },
   { path: "ego.speed_mps", label: "自车速度", unit: "m/s" },
   { path: "control_status.acceleration_cmd_mps2", label: "期望加速度", unit: "m/s²" },
   { path: "control_status.decelerate_mps2", label: "减速度请求", unit: "m/s²" },
@@ -70,6 +71,7 @@ export const COMMON_CUSTOM_PLOT_FIELDS: CommonFieldMetadata[] = [
   { path: "risk_evidences[].center_distance_m", label: "目标中心距离", unit: "m" },
   { path: "risk_evidences[].contour_distance_m", label: "目标轮廓距离", unit: "m" },
   { path: "risk_evidences[].ttc_sec", label: "碰撞 TTC", unit: "s" },
+  { path: "collision_events[].ttc_sec", label: "碰撞事件 TTC", unit: "s" },
   { path: "input_health.localization_delay_ms", label: "定位延迟", unit: "ms" },
   { path: "input_health.planning_delay_ms", label: "Planning 延迟", unit: "ms" },
   { path: "input_health.control_delay_ms", label: "Control 延迟", unit: "ms" },
@@ -86,6 +88,7 @@ export const COMMON_CUSTOM_PLOT_FIELDS: CommonFieldMetadata[] = [
 const FRAME_ROOTS: Array<[string, string]> = [
   ["frame_index", "帧索引"],
   ["timestamp_sec", "时间戳"],
+  ["process_time_ms", "SG 总耗时"],
   ["ego", "ego · 自车状态"],
   ["planning_trajectory", "planning_trajectory · 规划轨迹"],
   ["control_adjusted_planning_trajectory", "control_adjusted_planning_trajectory · 控制修正轨迹"],
@@ -104,8 +107,8 @@ const FRAME_ROOTS: Array<[string, string]> = [
   ["risk", "risk · 最终风险"],
   ["action_trace", "action_trace · 动作链路"],
   ["trajectory_tracking_control", "trajectory_tracking_control · 安全控制"],
-  ["safety_codriver", "safety_codriver · Safety CoDriver"],
   ["action", "action · SG 输出"],
+  ["safety_codriver", "safety_codriver · Safety CoDriver"],
   ["platoon", "platoon · 编队状态"],
   ["planning_status", "planning_status · Planning 状态"],
   ["control_status", "control_status · Control 状态"],

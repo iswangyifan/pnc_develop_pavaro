@@ -49,6 +49,7 @@ struct SafetyCoDriverModel {
     final_output_snapshot = SafetyCoDriverActionSnapshot{};
     final_output_released = false;
     output_guard_applied = false;
+    hnp_output_suppressed = false;
     reason.clear();
   }
 
@@ -66,6 +67,8 @@ struct SafetyCoDriverModel {
 
   bool final_output_released = false;
   bool output_guard_applied = false;
+  // True when require_hnp_ready_to_run blocked published output only.
+  bool hnp_output_suppressed = false;
   std::string reason;
 };
 

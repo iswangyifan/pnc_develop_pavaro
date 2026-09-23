@@ -1,23 +1,29 @@
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   ALARM_CHANNEL_LABELS,
+  ActionDebug,
+  CollisionEventDebug,
   LateralEscapeSideDebug,
   RiskDetailsDebug,
   RiskEvidenceDebug,
   RiskSeverity,
   SafetyGuardianDebugFrame,
   SuggestedActionDebug,
+  activeAlarmChannels,
   detectedRiskSeverity,
   detectedRiskSource,
   evidenceTargetId,
   evidenceTtcSec,
+  collisionEventTtcSec,
   evidenceType,
   severityColor,
+  suppressedAlarmChannels,
 } from "../data/debugFrame";
 import {
   buildTaskTraceGroups,
+  frameProcessTimeMs,
   taskTraceChildName,
   taskTraceGroupDurationMs,
   taskTraceGroupMeta,
@@ -39,10 +45,10 @@ const hiddenTopicNames = new Set<string>([
 ]);
 
 const tabLabels: Record<InspectorTab, string> = {
-  model: "MODEL",
-  risk: "RISK",
-  action: "ACTION",
-  other: "other",
+  model: "Model",
+  risk: "Risk",
+  action: "Action",
+  other: "Other",
 };
 
 const tabHints: Record<InspectorTab, string> = {
@@ -116,6 +122,19 @@ function sideStateText(
     return "idle";
   }
   return valid === true ? "valid" : "blocked";
+}
+
+function candidateBlockedReason(
+  candidate: LateralEscapeSideDebug,
+): string {
+  const reason = formatText(candidate.blocked_reason);
+  if (candidate.valid === true) {
+    return "valid";
+  }
+  if (reason === "-") {
+    return "blocked";
+  }
+  return reason.length > 48 ? `${reason.slice(0, 48)}…` : reason;
 }
 
 function candidateLabel(candidate: LateralEscapeSideDebug): string {
@@ -241,6 +260,10 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
         label: "center_distance_m",
         value: formatEvidenceMetric(details.center_distance_m, 3, "m"),
       },
+      {
+        label: "d_rss_m",
+        value: formatEvidenceMetric(details.d_rss_m, 3, "m"),
+      },
       { label: "confidence", value: formatEvidenceMetric(details.confidence, 3) },
     ];
   }
@@ -323,12 +346,22 @@ function suggestedActionFields(
 ): EvidenceFieldEntry[] {
   return [
     {
-      label: "lateral_not_action",
-      value: formatText(action?.lateral_not_action ?? evidence.lateral_not_action),
+      label: "lateral_action",
+      value: formatText(
+        action?.lateral_action ??
+          action?.lateral_not_action ??
+          evidence.lateral_action ??
+          evidence.lateral_not_action,
+      ),
     },
     {
-      label: "lon_not_action",
-      value: formatText(action?.lon_not_action ?? evidence.lon_not_action),
+      label: "lon_action",
+      value: formatText(
+        action?.lon_action ??
+          action?.lon_not_action ??
+          evidence.lon_action ??
+          evidence.lon_not_action,
+      ),
     },
     {
       label: "min_lateral_offset_m",
@@ -477,6 +510,142 @@ function EvidenceItem({
           onToggle={onActionOpenChange}
         />
         <pre className="evidence-reason">{formatText(evidence.reason)}</pre>
+      </div>
+    </details>
+  );
+}
+
+function collisionEventStableKey(
+  event: CollisionEventDebug,
+  index: number,
+): string {
+  const source = String(event.source ?? "NONE").trim() || "NONE";
+  const target = String(event.target_id ?? "").trim();
+  const trigger = String(event.trigger_type ?? "").trim();
+  if (target.length > 0) {
+    return `${source}:${target}:${trigger}`;
+  }
+  return `${source}:${index}:${trigger}`;
+}
+
+function collisionEventFields(event: CollisionEventDebug): EvidenceFieldEntry[] {
+  return [
+    { label: "valid", value: formatBoolean(event.valid) },
+    { label: "source", value: formatText(event.source) },
+    { label: "severity", value: formatText(event.severity) },
+    { label: "target_id", value: formatText(event.target_id) },
+    { label: "ttc_sec", value: formatEvidenceMetric(collisionEventTtcSec(event), 3, "s") },
+    {
+      label: "track_duration_sec",
+      value: formatEvidenceMetric(event.track_duration_sec, 2, "s"),
+    },
+    { label: "contact_valid", value: formatBoolean(event.contact_valid) },
+    { label: "contact_region", value: formatText(event.contact_region) },
+    { label: "contact_body", value: formatText(event.contact_body) },
+    { label: "contact_x", value: formatEvidenceMetric(event.contact_x, 2, "m") },
+    { label: "contact_y", value: formatEvidenceMetric(event.contact_y, 2, "m") },
+    { label: "ego_s", value: formatEvidenceMetric(event.ego_s, 2, "m") },
+    {
+      label: "path_s_begin",
+      value: formatEvidenceMetric(event.path_s_begin, 2, "m"),
+    },
+    {
+      label: "path_s_end",
+      value: formatEvidenceMetric(event.path_s_end, 2, "m"),
+    },
+    {
+      label: "obstacle_x",
+      value: formatEvidenceMetric(event.obstacle_x, 2, "m"),
+    },
+    {
+      label: "obstacle_y",
+      value: formatEvidenceMetric(event.obstacle_y, 2, "m"),
+    },
+    {
+      label: "obstacle_heading",
+      value: formatEvidenceMetric(event.obstacle_heading, 3, "rad"),
+    },
+    { label: "overlap", value: formatBoolean(event.overlap) },
+    { label: "trigger_type", value: formatText(event.trigger_type) },
+    {
+      label: "contour_distance_m",
+      value: formatEvidenceMetric(event.contour_distance_m, 2, "m"),
+    },
+    {
+      label: "buffered_contour_distance_m",
+      value: formatEvidenceMetric(event.buffered_contour_distance_m, 2, "m"),
+    },
+    {
+      label: "risk_distance_m",
+      value: formatEvidenceMetric(event.risk_distance_m, 2, "m"),
+    },
+  ];
+}
+
+function CollisionEventItem({
+  event,
+  open,
+  onOpenChange,
+}: {
+  event: CollisionEventDebug;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}): JSX.Element {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const severity = (event.severity ?? "NONE") as RiskSeverity;
+  const source = String(event.source ?? "NONE");
+  const targetId = String(event.target_id ?? "").trim();
+  const region = String(event.contact_region ?? "").trim();
+  const fields = collisionEventFields(event);
+
+  useLayoutEffect(() => {
+    const node = detailsRef.current;
+    if (node != null && node.open !== open) {
+      node.open = open;
+    }
+  });
+
+  return (
+    <details ref={detailsRef} className="evidence-item expandable" open={open}>
+      <summary
+        className="evidence-head"
+        onClick={(clickEvent) => {
+          clickEvent.preventDefault();
+          onOpenChange(!open);
+        }}
+      >
+        <span className="evidence-head-main">
+          <span className="evidence-head-type">{source}</span>
+          <span className="evidence-head-meta">
+            {formatText(targetId)} · TTC{" "}
+            {formatEvidenceMetric(collisionEventTtcSec(event), 2, "s")} · track{" "}
+            {formatEvidenceMetric(event.track_duration_sec, 2, "s")}
+            {region ? ` · ${region}` : ""}
+            {event.overlap ? " · overlap" : ""}
+          </span>
+        </span>
+        <span style={{ color: severityColor(severity) }}>
+          {event.severity ?? "NONE"}
+        </span>
+      </summary>
+      <div className="evidence-detail">
+        <div className="key-evidence-grid">
+          {fields.map((field) => (
+            <div className="key-evidence-field" key={field.label}>
+              <span>{field.label}</span>
+              <strong
+                style={
+                  field.label === "severity"
+                    ? { color: severityColor(severity) }
+                    : undefined
+                }
+              >
+                {field.value}
+              </strong>
+            </div>
+          ))}
+        </div>
+        <pre className="evidence-reason">{formatText(event.reason)}</pre>
       </div>
     </details>
   );
@@ -643,7 +812,9 @@ function RiskTab({
   frame: SafetyGuardianDebugFrame | null;
 }): JSX.Element {
   const evidences = frame?.risk_evidences ?? [];
+  const collisionEvents = frame?.collision_events ?? [];
   const alarms = frame?.safety_codriver?.alarms;
+  const publishedAlarms = frame?.safety_codriver?.published_alarms;
   const detectedSeverity = frame != null ? detectedRiskSeverity(frame) : "NONE";
   const detectedSource = frame != null ? detectedRiskSource(frame) : "NONE";
   const outputSeverity = frame?.risk?.severity ?? "NONE";
@@ -661,15 +832,24 @@ function RiskTab({
   const [expandedActionKeys, setExpandedActionKeys] = useState<
     Record<string, boolean>
   >({});
+  const [expandedCollisionKeys, setExpandedCollisionKeys] = useState<
+    Record<string, boolean>
+  >({});
   const [showAllAlarms, setShowAllAlarms] = useState(false);
 
-  const activeAlarmChannels = useMemo(
-    () =>
-      alarms == null
-        ? []
-        : ALARM_CHANNEL_LABELS.filter((channel) => alarms[channel.key] === true),
+  const computedAlarmChannels = useMemo(
+    () => activeAlarmChannels(alarms),
     [alarms],
   );
+  const publishedAlarmChannels = useMemo(
+    () => activeAlarmChannels(publishedAlarms),
+    [publishedAlarms],
+  );
+  const suppressedChannels = useMemo(
+    () => suppressedAlarmChannels(alarms, publishedAlarms),
+    [alarms, publishedAlarms],
+  );
+  const hasPublishedAlarms = publishedAlarms != null;
 
   const setEvidenceOpen = (key: string, open: boolean) => {
     setExpandedEvidenceKeys((previous) => ({ ...previous, [key]: open }));
@@ -680,11 +860,14 @@ function RiskTab({
   const setActionOpen = (key: string, open: boolean) => {
     setExpandedActionKeys((previous) => ({ ...previous, [key]: open }));
   };
+  const setCollisionOpen = (key: string, open: boolean) => {
+    setExpandedCollisionKeys((previous) => ({ ...previous, [key]: open }));
+  };
 
   return (
     <div className="risk-tab-layout">
       <div className="panel-block risk-tab-top">
-        <div className="panel-title">Risk summary</div>
+        <div className="panel-title">Risk Summary</div>
         <details className="evidence-item expandable risk-summary-item">
           <summary className="evidence-head risk-summary-head">
             <span
@@ -715,6 +898,10 @@ function RiskTab({
               <dt>evidences</dt>
               <dd>{evidences.length}</dd>
             </div>
+            <div>
+              <dt>collision events</dt>
+              <dd>{collisionEvents.length}</dd>
+            </div>
           </dl>
           {outputDiffers ? (
             <div className="risk-readable-summary risk-summary-note">
@@ -728,7 +915,12 @@ function RiskTab({
       <div className="panel-block risk-tab-alarms">
         <div className="panel-title">
           Alarms
-          <span className="panel-count">{activeAlarmChannels.length} active</span>
+          <span className="panel-count">
+            计算 {computedAlarmChannels.length}
+            {hasPublishedAlarms
+              ? ` · 输出 ${publishedAlarmChannels.length}`
+              : ""}
+          </span>
         </div>
         {alarms == null ? (
           <div className="risk-readable-summary alarm-idle">
@@ -737,14 +929,23 @@ function RiskTab({
         ) : (
           <>
             <div className="alarm-chip-row">
-              {activeAlarmChannels.length === 0 ? (
+              {computedAlarmChannels.length === 0 ? (
                 <span className="alarm-idle-label">无报警</span>
               ) : (
-                activeAlarmChannels.map((channel) => (
-                  <span className="alarm-chip" key={channel.key}>
-                    {channel.label}
-                  </span>
-                ))
+                computedAlarmChannels.map((channel) => {
+                  const publishedOff =
+                    hasPublishedAlarms &&
+                    suppressedChannels.some((item) => item.key === channel.key);
+                  return (
+                    <span
+                      className={`alarm-chip${publishedOff ? " suppressed" : ""}`}
+                      key={channel.key}
+                    >
+                      {channel.label}
+                      {publishedOff ? " · 输出被裁" : ""}
+                    </span>
+                  );
+                })
               )}
             </div>
             <details
@@ -759,17 +960,26 @@ function RiskTab({
               </summary>
               <div className="alarm-channel-list">
                 {ALARM_CHANNEL_LABELS.map((channel) => {
-                  const active = alarms[channel.key] === true;
+                  const computed = alarms[channel.key] === true;
+                  const published = hasPublishedAlarms
+                    ? publishedAlarms[channel.key] === true
+                    : null;
+                  const suppressed = computed && published === false;
                   return (
                     <div
-                      className={`alarm-channel ${active ? "active" : "idle"}`}
+                      className={`alarm-channel ${
+                        computed ? "active" : "idle"
+                      }${suppressed ? " suppressed" : ""}`}
                       key={channel.key}
                     >
                       <div className="alarm-channel-row">
                         <span className="alarm-status-dot" aria-hidden />
                         <span className="alarm-channel-label">{channel.label}</span>
                         <span className="alarm-channel-state">
-                          {active ? "报警" : "正常"}
+                          计算 {computed ? "on" : "off"}
+                          {published == null
+                            ? ""
+                            : ` / 输出 ${published ? "on" : "off"}`}
                         </span>
                       </div>
                     </div>
@@ -807,6 +1017,30 @@ function RiskTab({
           )}
         </div>
       </div>
+
+      <div className="panel-block risk-tab-collision-events">
+        <div className="panel-title">
+          Collision Events{" "}
+          <span className="panel-count">{collisionEvents.length}</span>
+        </div>
+        <div className="evidence-list">
+          {collisionEvents.length === 0 ? (
+            <div className="empty-state">none</div>
+          ) : (
+            collisionEvents.map((event, index) => {
+              const stableKey = collisionEventStableKey(event, index);
+              return (
+                <CollisionEventItem
+                  event={event}
+                  key={stableKey}
+                  open={expandedCollisionKeys[stableKey] === true}
+                  onOpenChange={(open) => setCollisionOpen(stableKey, open)}
+                />
+              );
+            })
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -825,29 +1059,17 @@ function formatIntervals(
     .join(" ");
 }
 
-function preferDirectionText(direction: number | null | undefined): string {
-  if (direction == null || !Number.isFinite(direction) || direction === 0) {
-    return "none";
-  }
-  return direction > 0 ? "left" : "right";
+function hasIntervals(
+  intervals: Array<{ l_min?: number | null; l_max?: number | null }> | null | undefined,
+): boolean {
+  return intervals != null && intervals.length > 0;
 }
 
-function SearchFlag({
-  label,
-  on,
-  deny,
-}: {
-  label: string;
-  on: boolean | null | undefined;
-  deny?: string | null;
-}): JSX.Element {
-  const denied = deny != null && deny !== "" && deny !== "ok";
-  return (
-    <span className={`search-space-flag ${on === true ? "on" : "off"}`}>
-      {label}
-      {denied ? `/${deny}` : ""}
-    </span>
-  );
+function actionFlag(
+  snapshot: Partial<ActionDebug> | null | undefined,
+  key: "emergency_brake" | "emergency_steering" | "decelerate_isvalid" | "steering_isvalid",
+): string {
+  return formatBoolean(snapshot?.[key]);
 }
 
 function ActionTab({
@@ -866,156 +1088,77 @@ function ActionTab({
   );
   const space = frame?.search_space;
   const freeL = space?.lateral_free_l;
+  const computedAction = frame?.safety_codriver?.action_snapshot;
+  const publishedAction = frame?.safety_codriver?.final_output_snapshot ?? frame?.action;
 
   return (
     <>
       <div className="panel-block">
+        <div className="panel-title">控制 · 计算 / 输出</div>
+        <div className="alarm-legend">
+          <span>计算 = action_snapshot</span>
+          <span>输出 = final_output_snapshot</span>
+        </div>
+        <dl className="kv compact">
+          <div>
+            <dt>brake</dt>
+            <dd>
+              计算 {actionFlag(computedAction, "emergency_brake")} / 输出{" "}
+              {actionFlag(publishedAction, "emergency_brake")}
+            </dd>
+          </div>
+          <div>
+            <dt>steer</dt>
+            <dd>
+              计算 {actionFlag(computedAction, "emergency_steering")} / 输出{" "}
+              {actionFlag(publishedAction, "emergency_steering")}
+            </dd>
+          </div>
+          <div>
+            <dt>decelerate</dt>
+            <dd>
+              计算 {formatNumber(computedAction?.decelerate)} / 输出{" "}
+              {formatNumber(publishedAction?.decelerate)}
+            </dd>
+          </div>
+          <div>
+            <dt>steering</dt>
+            <dd>
+              计算 {formatNumber(computedAction?.steering)} / 输出{" "}
+              {formatNumber(publishedAction?.steering)}
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <div className="panel-block">
         <div className="panel-title">搜索空间</div>
-        {space == null ? (
-          <div className="empty-row">no search space</div>
-        ) : (
-          <>
-            <dl className="kv">
-              <div>
-                <dt>valid</dt>
-                <dd>{formatBoolean(space.valid)}</dd>
-              </div>
-              <div>
-                <dt>search</dt>
-                <dd>{formatBoolean(space.search_required)}</dd>
-              </div>
-              <div>
-                <dt>warning only</dt>
-                <dd>{formatBoolean(space.warning_only)}</dd>
-              </div>
-              <div>
-                <dt>primary</dt>
-                <dd>{formatText(space.primary_evidence_id)}</dd>
-              </div>
-              <div>
-                <dt>severity</dt>
-                <dd>{formatText(space.severity)}</dd>
-              </div>
-              <div>
-                <dt>source</dt>
-                <dd>{formatText(space.source)}</dd>
-              </div>
-              <div>
-                <dt>target</dt>
-                <dd>{formatText(space.target_id)}</dd>
-              </div>
-              <div>
-                <dt>prefer</dt>
-                <dd>{preferDirectionText(space.prefer_direction)}</dd>
-              </div>
-            </dl>
-            <div className="search-space-flags">
-              <SearchFlag label="brake" on={space.allow_brake} />
-              <SearchFlag label="small brake" on={space.allow_small_brake} />
-              <SearchFlag
-                deny={space.in_lane_left_deny_code}
-                label="in-lane L"
-                on={space.allow_in_lane_left}
-              />
-              <SearchFlag
-                deny={space.in_lane_right_deny_code}
-                label="in-lane R"
-                on={space.allow_in_lane_right}
-              />
-              <SearchFlag
-                deny={space.neighbor_left_deny_code}
-                label="neighbor L"
-                on={space.allow_neighbor_left}
-              />
-              <SearchFlag
-                deny={space.neighbor_right_deny_code}
-                label="neighbor R"
-                on={space.allow_neighbor_right}
-              />
+        {freeL?.valid === true ? (
+          <div className="search-space-free-l">
+            <div className="escape-head">
+              <span>可通行 l</span>
+              <span>{freeL.passable?.length ?? 0} gaps</span>
             </div>
-            <dl className="kv">
-              <div>
-                <dt>in-lane shift</dt>
-                <dd>
-                  {formatNumber(space.in_lane_shift_min_m)}–
-                  {formatNumber(space.in_lane_shift_max_m)} m
-                </dd>
-              </div>
-              <div>
-                <dt>neighbor shift</dt>
-                <dd>
-                  {formatNumber(space.neighbor_shift_min_m)}–
-                  {formatNumber(space.neighbor_shift_max_m)} m
-                </dd>
-              </div>
-              <div>
-                <dt>decel</dt>
-                <dd>
-                  {formatNumber(space.deceleration_min_mps2)}–
-                  {formatNumber(space.deceleration_max_mps2)} m/s2
-                </dd>
-              </div>
-              <div>
-                <dt>small decel</dt>
-                <dd>{formatNumber(space.small_deceleration_mps2)} m/s2</dd>
-              </div>
-              <div>
-                <dt>horizon</dt>
-                <dd>{formatNumber(space.horizon_sec)} s</dd>
-              </div>
-              <div>
-                <dt>clearance</dt>
-                <dd>{formatNumber(space.required_clearance_m)} m</dd>
-              </div>
-              <div>
-                <dt>freespace</dt>
-                <dd>{formatText(space.freespace_status)}</dd>
-              </div>
-            </dl>
-            <div className="search-space-free-l">
-              <div className="escape-head">
-                <span>可通行 l</span>
-                <span>
-                  {freeL?.valid === true
-                    ? `${freeL.passable?.length ?? 0} gaps`
-                    : formatText(freeL?.invalid_reason)}
-                </span>
-              </div>
-              <dl className="kv compact">
-                <div>
-                  <dt>window</dt>
-                  <dd>
-                    -{formatNumber(freeL?.window_back_m)} / +
-                    {formatNumber(freeL?.window_front_m)} m
-                  </dd>
-                </div>
-                <div>
-                  <dt>half_w / buffer / min</dt>
-                  <dd>
-                    {formatNumber(freeL?.ego_half_width_m)} /{" "}
-                    {formatNumber(freeL?.lat_search_buffer_m)} /{" "}
-                    {formatNumber(freeL?.lat_search_min_width_m)} m
-                  </dd>
-                </div>
+            <dl className="kv compact">
+              {hasIntervals(freeL.passable) ? (
                 <div>
                   <dt>passable</dt>
-                  <dd>{formatIntervals(freeL?.passable)}</dd>
+                  <dd>{formatIntervals(freeL.passable)}</dd>
                 </div>
-                <div>
-                  <dt>lat_search</dt>
-                  <dd>{formatIntervals(freeL?.lat_search_space)}</dd>
-                </div>
+              ) : null}
+              <div>
+                <dt>lat_search</dt>
+                <dd>{formatIntervals(freeL.lat_search_space)}</dd>
+              </div>
+              {hasIntervals(freeL.occupied) ? (
                 <div>
                   <dt>occupied</dt>
-                  <dd>{formatIntervals(freeL?.occupied)}</dd>
+                  <dd>{formatIntervals(freeL.occupied)}</dd>
                 </div>
-              </dl>
-            </div>
-            <details className="raw-reason compact">
-              <summary>search reason</summary>
-              <pre>{formatText(space.reason)}</pre>
-            </details>
-          </>
+              ) : null}
+            </dl>
+          </div>
+        ) : (
+          <div className="empty-row">no free-l</div>
         )}
       </div>
       <div className="panel-block">
@@ -1112,7 +1255,7 @@ function ActionTab({
                       <span>
                         {candidate.selected === true
                           ? "FINAL"
-                          : sideStateText(candidate.evaluated, candidate.valid)}
+                          : candidateBlockedReason(candidate)}
                       </span>
                     </button>
                   );
@@ -1148,10 +1291,7 @@ function OtherTab({
     }));
   };
 
-  const totalMs = taskTraceGroups.reduce((sum, group) => {
-    const duration = taskTraceGroupDurationMs(group);
-    return sum + (duration ?? 0);
-  }, 0);
+  const totalMs = frameProcessTimeMs(frame) ?? 0;
   const failedCount = taskTraceGroups.filter(
     (group) => !taskTraceGroupSuccess(group),
   ).length;

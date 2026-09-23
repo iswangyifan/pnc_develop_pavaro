@@ -25,15 +25,21 @@ void CollisionRiskTask::Reset() {
   prediction_collision_.Reset();
   occ_collision_.Reset();
   classified_risk_.Reset();
+  collision_event_track_hold_.Reset();
 }
 
 bool CollisionRiskTask::Execute(Frame* frame, GuardianOutput* output) {
   if (frame == nullptr || output == nullptr) {
     return false;
   }
-  return prediction_collision_.Execute(frame, output) &&
-         occ_collision_.Execute(frame, output) &&
-         classified_risk_.Execute(frame, output);
+  if (!prediction_collision_.Execute(frame, output) ||
+      !occ_collision_.Execute(frame, output)) {
+    return false;
+  }
+  collision_event_track_hold_.Update(
+      frame->timestamp_sec(),
+      &frame->mutable_collision_event_debug()->events);
+  return classified_risk_.Execute(frame, output);
 }
 
 }  // namespace safety_guardian

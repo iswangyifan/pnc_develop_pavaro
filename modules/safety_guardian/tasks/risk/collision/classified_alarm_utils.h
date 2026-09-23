@@ -794,12 +794,13 @@ inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
 inline void AppendClassifiedEvidence(
     RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
-    bool allow_brake, const WorldModelObstacle* obstacle) {
+    bool allow_brake, const WorldModelObstacle* obstacle,
+    const EgoState* ego = nullptr) {
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action =
-      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  (void)allow_brake;
+  const SuggestedAction action;
   const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -808,7 +809,7 @@ inline void AppendClassifiedEvidence(
     return;
   }
   ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle));
+      type, severity, reason, direction, action, obstacle, ego));
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(
@@ -817,12 +818,12 @@ inline void AppendClassifiedEvidenceWithSeverity(
     bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
-    double v_close_mps = 0.0) {
+    double v_close_mps = 0.0, const EgoState* ego = nullptr) {
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action =
-      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  (void)allow_brake;
+  SuggestedAction action;
   action.target_deceleration_mps2 = target_deceleration_mps2;
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -831,7 +832,18 @@ inline void AppendClassifiedEvidenceWithSeverity(
     return;
   }
   ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle));
+      type, severity, reason, direction, action, obstacle, ego));
+}
+
+inline void AppendClassifiedEvidenceWithSeverity(
+    RiskLedger* ledger, RiskType type, RiskSeverity severity,
+    const char* reason, RiskDirection direction, bool forbid_left,
+    bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
+    const EgoState* ego,
+    std::optional<double> target_deceleration_mps2 = std::nullopt) {
+  AppendClassifiedEvidenceWithSeverity(
+      ledger, type, severity, reason, direction, forbid_left, forbid_right,
+      allow_brake, obstacle, target_deceleration_mps2, 1.0e9, 1.0e9, 0.0, ego);
 }
 
 }  // namespace classified_alarm

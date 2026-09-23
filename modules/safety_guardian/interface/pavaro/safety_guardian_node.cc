@@ -7,6 +7,9 @@
 #include <cmath>
 #include <chrono>
 #include <cstdlib>
+#ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
+#include <filesystem>
+#endif
 #include <functional>
 #include <string>
 #include <utility>
@@ -194,14 +197,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
   }
 
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
-  if (!debug_frame_jsonl_path_.empty()) {
-    debug_frame_jsonl_.open(debug_frame_jsonl_path_);
-    if (!debug_frame_jsonl_.is_open()) {
-      AERROR << "failed to open debug frame jsonl: " << debug_frame_jsonl_path_;
-    } else {
-      AINFO << "write debug frame jsonl: " << debug_frame_jsonl_path_;
-    }
-  }
+  EnsureDebugFrameJsonlOpen();
 #endif
 
   // Create subscribers
@@ -339,6 +335,27 @@ void SafetyGuardianNode::LoadConfig() {
   // message stamps and every input is considered stale (timed-out).
   FLAGS_use_sim_time = true;
 }
+
+#ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
+void SafetyGuardianNode::EnsureDebugFrameJsonlOpen() {
+  if (debug_frame_jsonl_.is_open() || debug_frame_jsonl_path_.empty()) {
+    return;
+  }
+  std::error_code error;
+  const auto parent =
+      std::filesystem::path(debug_frame_jsonl_path_).parent_path();
+  if (!parent.empty()) {
+    std::filesystem::create_directories(parent, error);
+  }
+  debug_frame_jsonl_.open(debug_frame_jsonl_path_,
+                          std::ios::out | std::ios::trunc);
+  if (!debug_frame_jsonl_.is_open()) {
+    AERROR << "failed to open debug frame jsonl: " << debug_frame_jsonl_path_;
+  } else {
+    AINFO << "write debug frame jsonl: " << debug_frame_jsonl_path_;
+  }
+}
+#endif
 
 void SafetyGuardianNode::MarkReceived(
     deepway::safety_guardian::TopicState* topic, double message_time_sec) {
@@ -547,9 +564,12 @@ void SafetyGuardianNode::TickVirtualScene(
 int SafetyGuardianNode::Run() {
   const uint64_t now_sim_time_ns =
       static_cast<uint64_t>(deepway::pnc::Time::NowInNanoSeconds());
-  if (now_sim_time_ns == last_run_sim_time_ns_) {
+  // last_run starts at 0; sim clock is also 0 until /clock arrives. Do not
+  // drop the first real tick just because both are still zero.
+  if (has_last_run_sim_time_ && now_sim_time_ns == last_run_sim_time_ns_) {
     return 0;
   }
+  has_last_run_sim_time_ = true;
   last_run_sim_time_ns_ = now_sim_time_ns;
 
   deepway::safety_guardian::InputSnapshot input_snapshot;
@@ -561,8 +581,28 @@ int SafetyGuardianNode::Run() {
   TickVirtualScene(&input_snapshot);
 
   deepway::safety_guardian::GuardianOutput guardian_output;
-  if (!guardian_.Process(input_snapshot, &guardian_output)) {
+  const bool process_ok = guardian_.Process(input_snapshot, &guardian_output);
+  if (!process_ok) {
     AERROR << "SafetyGuardian process failed.";
+  }
+
+#ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
+  // Record every processed frame, including HNP-skipped ticks and conversion
+  // failures. Waiting on publish would make the log start after HNP takeover.
+  EnsureDebugFrameJsonlOpen();
+  if (debug_frame_jsonl_.is_open() && guardian_.has_last_frame() &&
+      guardian_.config() != nullptr) {
+    const auto debug_frame =
+        deepway::safety_guardian::BuildSafetyGuardianDebugFrame(
+            guardian_.last_frame().sequence_num(), guardian_.last_frame(),
+            *guardian_.config(), guardian_output);
+    deepway::safety_guardian::WriteDebugFrameJsonl(debug_frame,
+                                                   &debug_frame_jsonl_);
+    debug_frame_jsonl_.flush();
+  }
+#endif
+
+  if (!process_ok) {
     return -1;
   }
 
@@ -631,18 +671,6 @@ int SafetyGuardianNode::Run() {
   if (guardian_.has_last_frame()) {
     LogSgControl(guardian_.last_frame(), guardian_output);
   }
-#ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
-  if (debug_frame_jsonl_.is_open() && guardian_.has_last_frame() &&
-      guardian_.config() != nullptr) {
-    const auto debug_frame =
-        deepway::safety_guardian::BuildSafetyGuardianDebugFrame(
-            guardian_.last_frame().sequence_num(), guardian_.last_frame(),
-            *guardian_.config(), guardian_output);
-    deepway::safety_guardian::WriteDebugFrameJsonl(debug_frame,
-                                                   &debug_frame_jsonl_);
-    debug_frame_jsonl_.flush();
-  }
-#endif
 
   return 0;
 }

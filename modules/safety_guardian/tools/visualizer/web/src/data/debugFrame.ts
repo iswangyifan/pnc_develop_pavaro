@@ -127,6 +127,10 @@ export interface ObstacleDebug {
   heading: number | null;
   vx: number | null;
   vy: number | null;
+  s?: number | null;
+  l?: number | null;
+  s_dot?: number | null;
+  l_dot?: number | null;
   length: number | null;
   width: number | null;
   type?: number | null;
@@ -270,8 +274,8 @@ export interface CollisionEventDebug {
   source?: RiskSource | string | null;
   severity?: RiskSeverity | string | null;
   target_id?: string | null;
-  time_sec?: number | null;
-  absolute_time_sec?: number | null;
+  ttc_sec?: number | null;
+  track_duration_sec?: number | null;
   contact_valid?: boolean | null;
   contact_x?: number | null;
   contact_y?: number | null;
@@ -307,7 +311,11 @@ export interface RiskDebug {
 export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
 
 export interface SuggestedActionDebug {
+  lateral_action?: string | null;
+  lon_action?: string | null;
+  /** @deprecated Prefer lateral_action. */
   lateral_not_action?: string | null;
+  /** @deprecated Prefer lon_action. */
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;
   target_deceleration_mps2?: number | null;
@@ -324,6 +332,7 @@ export interface RiskDetailsDebug {
   longitudinal_distance_m?: number | null;
   lateral_distance_m?: number | null;
   center_distance_m?: number | null;
+  d_rss_m?: number | null;
   confidence?: number | null;
   hit_left?: boolean | null;
   hit_right?: boolean | null;
@@ -363,7 +372,11 @@ export interface RiskEvidenceDebug {
   stop_margin_m?: number | null;
   gap_m?: number | null;
   confidence?: number | null;
+  lateral_action?: string | null;
+  lon_action?: string | null;
+  /** @deprecated Prefer lateral_action. */
   lateral_not_action?: string | null;
+  /** @deprecated Prefer lon_action. */
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;
   target_deceleration_mps2?: number | null;
@@ -413,6 +426,15 @@ export function evidenceTtcSec(evidence: RiskEvidenceDebug | null | undefined): 
   }
   if (evidence?.ttc_sec != null && Number.isFinite(evidence.ttc_sec)) {
     return evidence.ttc_sec;
+  }
+  return null;
+}
+
+export function collisionEventTtcSec(
+  event: CollisionEventDebug | null | undefined,
+): number | null {
+  if (event?.ttc_sec != null && Number.isFinite(event.ttc_sec)) {
+    return event.ttc_sec;
   }
   return null;
 }
@@ -553,6 +575,18 @@ export function activeAlarmChannels(
   return ALARM_CHANNEL_LABELS.filter((item) => alarms[item.key] === true);
 }
 
+export function suppressedAlarmChannels(
+  computed: AlarmsDebug | null | undefined,
+  published: AlarmsDebug | null | undefined,
+): Array<{ key: keyof AlarmsDebug; label: string }> {
+  if (computed == null || published == null) {
+    return [];
+  }
+  return ALARM_CHANNEL_LABELS.filter(
+    (item) => computed[item.key] === true && published[item.key] !== true,
+  );
+}
+
 export interface SafetyCoDriverDebug {
   timestamp_sec?: number | null;
   /** Legacy debug-frame field. New logs no longer emit it. */
@@ -569,7 +603,9 @@ export interface SafetyCoDriverDebug {
   final_output_snapshot?: Partial<ActionDebug> | null;
   final_output_released?: boolean | null;
   output_guard_applied?: boolean | null;
+  hnp_output_suppressed?: boolean | null;
   alarms?: AlarmsDebug | null;
+  published_alarms?: AlarmsDebug | null;
   reason?: string | null;
 }
 
@@ -969,43 +1005,6 @@ export interface LateralFreeLSpaceDebug {
 }
 
 export interface SearchSpaceDebug {
-  valid?: boolean | null;
-  search_required?: boolean | null;
-  warning_only?: boolean | null;
-  allow_brake?: boolean | null;
-  allow_small_brake?: boolean | null;
-  allow_in_lane_left?: boolean | null;
-  allow_in_lane_right?: boolean | null;
-  allow_neighbor_left?: boolean | null;
-  allow_neighbor_right?: boolean | null;
-  allow_left?: boolean | null;
-  allow_right?: boolean | null;
-  primary_evidence_id?: string | null;
-  severity?: string | null;
-  source?: string | null;
-  target_id?: string | null;
-  prefer_direction?: number | null;
-  in_lane_shift_min_m?: number | null;
-  in_lane_shift_max_m?: number | null;
-  neighbor_shift_min_m?: number | null;
-  neighbor_shift_max_m?: number | null;
-  lateral_shift_min_m?: number | null;
-  lateral_shift_max_m?: number | null;
-  lateral_shift_step_m?: number | null;
-  small_deceleration_mps2?: number | null;
-  deceleration_min_mps2?: number | null;
-  deceleration_max_mps2?: number | null;
-  deceleration_step_mps2?: number | null;
-  horizon_sec?: number | null;
-  required_clearance_m?: number | null;
-  in_lane_left_deny_code?: string | null;
-  in_lane_right_deny_code?: string | null;
-  neighbor_left_deny_code?: string | null;
-  neighbor_right_deny_code?: string | null;
-  left_deny_code?: string | null;
-  right_deny_code?: string | null;
-  freespace_status?: string | null;
-  reason?: string | null;
   lateral_free_l?: LateralFreeLSpaceDebug | null;
 }
 
@@ -1013,6 +1012,8 @@ export interface SafetyGuardianDebugFrame {
   schema: typeof DEBUG_FRAME_SCHEMA;
   frame_index: number;
   timestamp_sec: number | null;
+  /** Outer RunOnce wall clock (ms). Same as topic latency_stats.total_time_ms. */
+  process_time_ms?: number | null;
   ego: EgoDebug;
   planning_trajectory: TrajectoryPointDebug[];
   control_adjusted_planning_trajectory?: TrajectoryPointDebug[];

@@ -15,8 +15,10 @@
 
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/permission/control_permission.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
+#include "common/safety_codriver/alarm_output.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -907,10 +909,10 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.severity = evidence.severity;
   debug_evidence.reason = evidence.reason;
 
-  debug_evidence.suggested_action.lateral_not_action =
-      evidence.suggested_action.lateral_not_action;
-  debug_evidence.suggested_action.lon_not_action =
-      evidence.suggested_action.lon_not_action;
+  debug_evidence.suggested_action.lateral_action =
+      evidence.suggested_action.lateral_action;
+  debug_evidence.suggested_action.lon_action =
+      evidence.suggested_action.lon_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
     debug_evidence.suggested_action.has_min_lateral_offset_m = true;
     debug_evidence.suggested_action.min_lateral_offset_m =
@@ -935,6 +937,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
         collision->longitudinal_distance_m;
     debug_evidence.details.lateral_distance_m = collision->lateral_distance_m;
     debug_evidence.details.center_distance_m = collision->center_distance_m;
+    debug_evidence.details.d_rss_m = collision->d_rss_m;
     debug_evidence.details.confidence = collision->confidence;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
@@ -997,6 +1000,37 @@ std::string DebugGuardianStateName(GuardianState state) {
   }
 }
 
+DebugAlarms BuildDebugAlarms(const AlarmOutput& alarms, bool emit) {
+  DebugAlarms debug;
+  debug.front_veh_collision_warn =
+      emit && alarms.front_veh_collision_warn.active;
+  debug.front_vru_collision_warn =
+      emit && alarms.front_vru_collision_warn.active;
+  debug.front_blind_zone_warn = emit && alarms.front_blind_zone_warn.active;
+  debug.side_squeeze_warn = emit && alarms.side_squeeze_warn.active;
+  debug.side_merging_warn = emit && alarms.side_merging_warn.active;
+  debug.side_vru_warn = emit && alarms.side_vru_warn.active;
+  debug.rear_fast_approach_veh_warn =
+      emit && alarms.rear_fast_approach_veh_warn.active;
+  debug.multiple_vru_warn = emit && alarms.multiple_vru_warn.active;
+  debug.vru_abnormal_behavior_warn =
+      emit && alarms.vru_abnormal_behavior_warn.active;
+  debug.potential_cut_in_warn = emit && alarms.potential_cut_in_warn.active;
+  debug.wrong_way_veh_warn = emit && alarms.wrong_way_veh_warn.active;
+  debug.road_departure_warn = emit && alarms.road_departure_warn.active;
+  debug.ego_rollover_warn = emit && alarms.ego_rollover_warn.active;
+  debug.front_warn = emit && alarms.front_warn.active;
+  debug.left_warn = emit && alarms.left_warn.active;
+  debug.right_warn = emit && alarms.right_warn.active;
+  debug.rear_warn = emit && alarms.rear_warn.active;
+  debug.reserved_1 = emit && alarms.reserved_1.active;
+  debug.reserved_2 = emit && alarms.reserved_2.active;
+  debug.reserved_3 = emit && alarms.reserved_3.active;
+  debug.reserved_4 = emit && alarms.reserved_4.active;
+  debug.reserved_5 = emit && alarms.reserved_5.active;
+  return debug;
+}
+
 DebugAction BuildDebugAction(
     const SafetyCoDriverActionSnapshot& snapshot) {
   DebugAction debug_action;
@@ -1054,35 +1088,13 @@ DebugSafetyCoDriver BuildDebugSafetyCoDriver(
       BuildDebugAction(model.final_output_snapshot);
   debug_model.final_output_released = model.final_output_released;
   debug_model.output_guard_applied = model.output_guard_applied;
-  const auto& alarms = model.alarms;
-  debug_model.alarms.front_veh_collision_warn =
-      alarms.front_veh_collision_warn.active;
-  debug_model.alarms.front_vru_collision_warn =
-      alarms.front_vru_collision_warn.active;
-  debug_model.alarms.front_blind_zone_warn =
-      alarms.front_blind_zone_warn.active;
-  debug_model.alarms.side_squeeze_warn = alarms.side_squeeze_warn.active;
-  debug_model.alarms.side_merging_warn = alarms.side_merging_warn.active;
-  debug_model.alarms.side_vru_warn = alarms.side_vru_warn.active;
-  debug_model.alarms.rear_fast_approach_veh_warn =
-      alarms.rear_fast_approach_veh_warn.active;
-  debug_model.alarms.multiple_vru_warn = alarms.multiple_vru_warn.active;
-  debug_model.alarms.vru_abnormal_behavior_warn =
-      alarms.vru_abnormal_behavior_warn.active;
-  debug_model.alarms.potential_cut_in_warn =
-      alarms.potential_cut_in_warn.active;
-  debug_model.alarms.wrong_way_veh_warn = alarms.wrong_way_veh_warn.active;
-  debug_model.alarms.road_departure_warn = alarms.road_departure_warn.active;
-  debug_model.alarms.ego_rollover_warn = alarms.ego_rollover_warn.active;
-  debug_model.alarms.front_warn = alarms.front_warn.active;
-  debug_model.alarms.left_warn = alarms.left_warn.active;
-  debug_model.alarms.right_warn = alarms.right_warn.active;
-  debug_model.alarms.rear_warn = alarms.rear_warn.active;
-  debug_model.alarms.reserved_1 = alarms.reserved_1.active;
-  debug_model.alarms.reserved_2 = alarms.reserved_2.active;
-  debug_model.alarms.reserved_3 = alarms.reserved_3.active;
-  debug_model.alarms.reserved_4 = alarms.reserved_4.active;
-  debug_model.alarms.reserved_5 = alarms.reserved_5.active;
+  debug_model.hnp_output_suppressed = model.hnp_output_suppressed;
+  debug_model.alarms = BuildDebugAlarms(model.alarms, true);
+  debug_model.published_alarms = BuildDebugAlarms(
+      model.alarms,
+      !SuppressPublishedAlarms(model.control_permission.configured_level,
+                               model.control_permission.released_level,
+                               model.hnp_output_suppressed));
   debug_model.reason = model.reason;
   return debug_model;
 }
@@ -1562,6 +1574,14 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.heading = obstacle.heading;
   debug_obstacle.vx = obstacle.vx;
   debug_obstacle.vy = obstacle.vy;
+  const WorldModelObstacle* processed =
+      FindProcessedPredictionObstacle(world_model, obstacle.id);
+  const auto& sl =
+      processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
+  debug_obstacle.s = sl.SL_s;
+  debug_obstacle.l = sl.SL_l;
+  debug_obstacle.s_dot = sl.SL_s_dot;
+  debug_obstacle.l_dot = sl.SL_l_dot;
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
   debug_obstacle.type = static_cast<uint32_t>(obstacle.type);
@@ -1576,8 +1596,6 @@ DebugObstacle BuildDebugPredictionObstacle(
   const double static_displacement_threshold_m =
       config.prediction_obstacle_processing
           .static_prediction_displacement_threshold_m;
-  const WorldModelObstacle* processed =
-      FindProcessedPredictionObstacle(world_model, obstacle.id);
   if (processed != nullptr) {
     debug_obstacle.is_static = processed->is_static;
     debug_obstacle.used_by_freespace = processed->is_static;
@@ -1820,6 +1838,7 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   SafetyGuardianDebugFrame frame;
   frame.frame_index = frame_index;
   frame.timestamp_sec = processing_frame.timestamp_sec();
+  frame.process_time_ms = processing_frame.process_time_ms();
 
   const auto& world_model = processing_frame.world_model();
   frame.world_model = BuildDebugWorldModelStats(processing_frame);
@@ -2126,9 +2145,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       ? -selected.deceleration_mps2
       : 0.0;
   if (lateral_requested && !tracking.tracking_valid) {
+    const auto& limits = processing_frame.ego_model().CapabilityLimits();
     capability_debug.requested_decelerate =
-        -processing_frame.safety_codriver_model().action_workspace.search_space()
-             .deceleration_max_mps2;
+        limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
   }
   capability_debug.final_decelerate = output.decelerate;
   capability_debug.min_allowed_decelerate = limits.min_allowed_decelerate_mps2;

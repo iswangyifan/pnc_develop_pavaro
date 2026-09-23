@@ -172,9 +172,11 @@ void TestSoftTtcWarningRequiresSideArea() {
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "soft TTC is WARNING");
-  ExpectTrue(evidence != nullptr && ForbidsLeft(evidence->suggested_action.lateral_not_action) &&
-                 !ForbidsRight(evidence->suggested_action.lateral_not_action),
-             "left soft closing raises left forbid");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "WARNING squeeze does not fill SuggestedAction");
 }
 
 void TestSoftTtcWithoutSideAreaIgnored() {
@@ -536,9 +538,10 @@ void TestBothSidesSqueezeSetsBothNotAction() {
              "both sides should light left_warn and right_warn");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->suggested_action.lateral_not_action ==
-                     LateralNotAction::BOTH,
-             "both-side squeeze writes BOTH not-action");
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE &&
+                 evidence->suggested_action.lon_action == LonAction::NONE,
+             "WARNING both-side squeeze does not fill SuggestedAction");
 }
 
 void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {

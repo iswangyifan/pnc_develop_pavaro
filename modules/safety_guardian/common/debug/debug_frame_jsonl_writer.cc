@@ -171,6 +171,14 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.vx, output);
     *output << ",\"vy\":";
     WriteNumber(obstacle.vy, output);
+    *output << ",\"s\":";
+    WriteNumber(obstacle.s, output);
+    *output << ",\"l\":";
+    WriteNumber(obstacle.l, output);
+    *output << ",\"s_dot\":";
+    WriteNumber(obstacle.s_dot, output);
+    *output << ",\"l_dot\":";
+    WriteNumber(obstacle.l_dot, output);
     *output << ",\"length\":";
     WriteNumber(obstacle.length, output);
     *output << ",\"width\":";
@@ -546,67 +554,7 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
 }
 
 void WriteSearchSpace(const TrajectorySearchSpace& space, std::ostream* output) {
-  *output << "{\"valid\":" << (space.valid ? "true" : "false")
-          << ",\"search_required\":" << (space.search_required ? "true" : "false")
-          << ",\"warning_only\":" << (space.warning_only ? "true" : "false")
-          << ",\"allow_brake\":" << (space.allow_brake ? "true" : "false")
-          << ",\"allow_small_brake\":"
-          << (space.allow_small_brake ? "true" : "false")
-          << ",\"allow_in_lane_left\":"
-          << (space.allow_in_lane_left ? "true" : "false")
-          << ",\"allow_in_lane_right\":"
-          << (space.allow_in_lane_right ? "true" : "false")
-          << ",\"allow_neighbor_left\":"
-          << (space.allow_neighbor_left ? "true" : "false")
-          << ",\"allow_neighbor_right\":"
-          << (space.allow_neighbor_right ? "true" : "false")
-          << ",\"allow_left\":" << (space.allow_left ? "true" : "false")
-          << ",\"allow_right\":" << (space.allow_right ? "true" : "false")
-          << ",\"primary_evidence_id\":\""
-          << JsonEscape(space.primary_evidence_id)
-          << "\",\"severity\":\"" << RiskSeverityToString(space.severity)
-          << "\",\"source\":\"" << RiskTypeToString(space.source)
-          << "\",\"target_id\":\"" << JsonEscape(space.target_id)
-          << "\",\"prefer_direction\":" << space.prefer_direction
-          << ",\"in_lane_shift_min_m\":";
-  WriteNumber(space.in_lane_shift_min_m, output);
-  *output << ",\"in_lane_shift_max_m\":";
-  WriteNumber(space.in_lane_shift_max_m, output);
-  *output << ",\"neighbor_shift_min_m\":";
-  WriteNumber(space.neighbor_shift_min_m, output);
-  *output << ",\"neighbor_shift_max_m\":";
-  WriteNumber(space.neighbor_shift_max_m, output);
-  *output << ",\"lateral_shift_min_m\":";
-  WriteNumber(space.lateral_shift_min_m, output);
-  *output << ",\"lateral_shift_max_m\":";
-  WriteNumber(space.lateral_shift_max_m, output);
-  *output << ",\"lateral_shift_step_m\":";
-  WriteNumber(space.lateral_shift_step_m, output);
-  *output << ",\"small_deceleration_mps2\":";
-  WriteNumber(space.small_deceleration_mps2, output);
-  *output << ",\"deceleration_min_mps2\":";
-  WriteNumber(space.deceleration_min_mps2, output);
-  *output << ",\"deceleration_max_mps2\":";
-  WriteNumber(space.deceleration_max_mps2, output);
-  *output << ",\"deceleration_step_mps2\":";
-  WriteNumber(space.deceleration_step_mps2, output);
-  *output << ",\"horizon_sec\":";
-  WriteNumber(space.horizon_sec, output);
-  *output << ",\"required_clearance_m\":";
-  WriteNumber(space.required_clearance_m, output);
-  *output << ",\"in_lane_left_deny_code\":\""
-          << JsonEscape(space.in_lane_left_deny_code)
-          << "\",\"in_lane_right_deny_code\":\""
-          << JsonEscape(space.in_lane_right_deny_code)
-          << "\",\"neighbor_left_deny_code\":\""
-          << JsonEscape(space.neighbor_left_deny_code)
-          << "\",\"neighbor_right_deny_code\":\""
-          << JsonEscape(space.neighbor_right_deny_code)
-          << "\",\"left_deny_code\":\"" << JsonEscape(space.left_deny_code)
-          << "\",\"right_deny_code\":\"" << JsonEscape(space.right_deny_code)
-          << "\",\"freespace_status\":\"" << JsonEscape(space.freespace_status)
-          << "\",\"reason\":\"" << JsonEscape(space.reason)
-          << "\",\"lateral_free_l\":";
+  *output << "{\"lateral_free_l\":";
   WriteLateralFreeL(space.lateral_free_l, output);
   *output << "}";
 }
@@ -762,10 +710,10 @@ void WriteCollisionEvents(const std::vector<CollisionEventDebug>& events,
             << ",\"source\":\"" << CollisionEventSourceToString(event.source)
             << "\",\"severity\":\"" << RiskSeverityToString(event.severity)
             << "\",\"target_id\":\"" << JsonEscape(event.target_id)
-            << "\",\"time_sec\":";
-    WriteNumber(event.time_sec, output);
-    *output << ",\"absolute_time_sec\":";
-    WriteNumber(event.absolute_time_sec, output);
+            << "\",\"ttc_sec\":";
+    WriteNumber(event.ttc_sec, output);
+    *output << ",\"track_duration_sec\":";
+    WriteNumber(event.track_duration_sec, output);
     *output << ",\"contact_valid\":"
             << (event.contact_valid ? "true" : "false");
     *output << ",\"contact_x\":";
@@ -829,10 +777,10 @@ void WriteStringList(const std::vector<std::string>& values,
 
 void WriteSuggestedAction(const DebugSuggestedAction& action,
                           std::ostream* output) {
-  *output << "{\"lateral_not_action\":\""
-          << LateralNotActionToString(action.lateral_not_action)
-          << "\",\"lon_not_action\":\""
-          << LonNotActionToString(action.lon_not_action)
+  *output << "{\"lateral_action\":\""
+          << LateralActionToString(action.lateral_action)
+          << "\",\"lon_action\":\""
+          << LonActionToString(action.lon_action)
           << "\",\"min_lateral_offset_m\":";
   if (action.has_min_lateral_offset_m) {
     WriteNumber(action.min_lateral_offset_m, output);
@@ -865,6 +813,8 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     WriteNumber(details.lateral_distance_m, output);
     *output << ",\"center_distance_m\":";
     WriteNumber(details.center_distance_m, output);
+    *output << ",\"d_rss_m\":";
+    WriteNumber(details.d_rss_m, output);
     *output << ",\"confidence\":";
     WriteNumber(details.confidence, output);
   } else if (details.kind == "ObstacleNearDetails") {
@@ -1365,25 +1315,25 @@ std::string CollisionEventSourceToString(CollisionEventSource source) {
   }
 }
 
-std::string LateralNotActionToString(LateralNotAction action) {
+std::string LateralActionToString(LateralAction action) {
   switch (action) {
-    case LateralNotAction::LEFT:
+    case LateralAction::LEFT:
       return "LEFT";
-    case LateralNotAction::RIGHT:
+    case LateralAction::RIGHT:
       return "RIGHT";
-    case LateralNotAction::BOTH:
+    case LateralAction::BOTH:
       return "BOTH";
-    case LateralNotAction::NONE:
+    case LateralAction::NONE:
     default:
       return "NONE";
   }
 }
 
-std::string LonNotActionToString(LonNotAction action) {
+std::string LonActionToString(LonAction action) {
   switch (action) {
-    case LonNotAction::BRAKE:
+    case LonAction::BRAKE:
       return "BRAKE";
-    case LonNotAction::NONE:
+    case LonAction::NONE:
     default:
       return "NONE";
   }
@@ -1647,6 +1597,44 @@ void WriteDebugActionObject(const DebugAction& action, std::ostream* output) {
   *output << "}";
 }
 
+void WriteAlarmsObject(const DebugAlarms& alarms, std::ostream* output) {
+  *output << "{\"front_veh_collision_warn\":"
+          << (alarms.front_veh_collision_warn ? "true" : "false")
+          << ",\"front_vru_collision_warn\":"
+          << (alarms.front_vru_collision_warn ? "true" : "false")
+          << ",\"front_blind_zone_warn\":"
+          << (alarms.front_blind_zone_warn ? "true" : "false")
+          << ",\"side_squeeze_warn\":"
+          << (alarms.side_squeeze_warn ? "true" : "false")
+          << ",\"side_merging_warn\":"
+          << (alarms.side_merging_warn ? "true" : "false")
+          << ",\"side_vru_warn\":" << (alarms.side_vru_warn ? "true" : "false")
+          << ",\"rear_fast_approach_veh_warn\":"
+          << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
+          << ",\"multiple_vru_warn\":"
+          << (alarms.multiple_vru_warn ? "true" : "false")
+          << ",\"vru_abnormal_behavior_warn\":"
+          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
+          << ",\"potential_cut_in_warn\":"
+          << (alarms.potential_cut_in_warn ? "true" : "false")
+          << ",\"wrong_way_veh_warn\":"
+          << (alarms.wrong_way_veh_warn ? "true" : "false")
+          << ",\"road_departure_warn\":"
+          << (alarms.road_departure_warn ? "true" : "false")
+          << ",\"ego_rollover_warn\":"
+          << (alarms.ego_rollover_warn ? "true" : "false")
+          << ",\"front_warn\":" << (alarms.front_warn ? "true" : "false")
+          << ",\"left_warn\":" << (alarms.left_warn ? "true" : "false")
+          << ",\"right_warn\":" << (alarms.right_warn ? "true" : "false")
+          << ",\"rear_warn\":" << (alarms.rear_warn ? "true" : "false")
+          << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
+          << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
+          << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")
+          << ",\"reserved_4\":" << (alarms.reserved_4 ? "true" : "false")
+          << ",\"reserved_5\":" << (alarms.reserved_5 ? "true" : "false")
+          << "}";
+}
+
 void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
                          std::ostream* output) {
   *output << "{\"timestamp_sec\":";
@@ -1683,44 +1671,13 @@ void WriteSafetyCoDriver(const DebugSafetyCoDriver& codriver,
           << (codriver.final_output_released ? "true" : "false")
           << ",\"output_guard_applied\":"
           << (codriver.output_guard_applied ? "true" : "false")
-          << ",\"alarms\":{";
-  const auto& alarms = codriver.alarms;
-  *output << "\"front_veh_collision_warn\":"
-          << (alarms.front_veh_collision_warn ? "true" : "false")
-          << ",\"front_vru_collision_warn\":"
-          << (alarms.front_vru_collision_warn ? "true" : "false")
-          << ",\"front_blind_zone_warn\":"
-          << (alarms.front_blind_zone_warn ? "true" : "false")
-          << ",\"side_squeeze_warn\":"
-          << (alarms.side_squeeze_warn ? "true" : "false")
-          << ",\"side_merging_warn\":"
-          << (alarms.side_merging_warn ? "true" : "false")
-          << ",\"side_vru_warn\":"
-          << (alarms.side_vru_warn ? "true" : "false")
-          << ",\"rear_fast_approach_veh_warn\":"
-          << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
-          << ",\"multiple_vru_warn\":"
-          << (alarms.multiple_vru_warn ? "true" : "false")
-          << ",\"vru_abnormal_behavior_warn\":"
-          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
-          << ",\"potential_cut_in_warn\":"
-          << (alarms.potential_cut_in_warn ? "true" : "false")
-          << ",\"wrong_way_veh_warn\":"
-          << (alarms.wrong_way_veh_warn ? "true" : "false")
-          << ",\"road_departure_warn\":"
-          << (alarms.road_departure_warn ? "true" : "false")
-          << ",\"ego_rollover_warn\":"
-          << (alarms.ego_rollover_warn ? "true" : "false")
-          << ",\"front_warn\":" << (alarms.front_warn ? "true" : "false")
-          << ",\"left_warn\":" << (alarms.left_warn ? "true" : "false")
-          << ",\"right_warn\":" << (alarms.right_warn ? "true" : "false")
-          << ",\"rear_warn\":" << (alarms.rear_warn ? "true" : "false")
-          << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
-          << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
-          << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")
-          << ",\"reserved_4\":" << (alarms.reserved_4 ? "true" : "false")
-          << ",\"reserved_5\":" << (alarms.reserved_5 ? "true" : "false")
-          << "},\"reason\":\"" << JsonEscape(codriver.reason) << "\"}";
+          << ",\"hnp_output_suppressed\":"
+          << (codriver.hnp_output_suppressed ? "true" : "false")
+          << ",\"alarms\":";
+  WriteAlarmsObject(codriver.alarms, output);
+  *output << ",\"published_alarms\":";
+  WriteAlarmsObject(codriver.published_alarms, output);
+  *output << ",\"reason\":\"" << JsonEscape(codriver.reason) << "\"}";
 }
 
 void WriteWorldModelStats(const DebugWorldModelStats& stats,
@@ -1879,6 +1836,8 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"frame_index\":" << frame.frame_index;
   stream << ",\"timestamp_sec\":";
   WriteNumber(frame.timestamp_sec, &stream);
+  stream << ",\"process_time_ms\":";
+  WriteNumber(frame.process_time_ms, &stream);
 
   stream << ",\"ego\":{\"valid\":"
          << (frame.ego.valid ? "true" : "false") << ",\"x\":";

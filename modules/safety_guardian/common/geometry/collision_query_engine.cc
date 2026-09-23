@@ -294,7 +294,13 @@ geom::Point2D RepresentativeContactPoint(
   return CollisionPolygonCenter(ego_polygon);
 }
 
-CollisionContactRegion ClassifyContactRegion(
+bool PolygonTouchesSegment(const geom::Polygon2D& polygon,
+                           const geom::Point2D& start,
+                           const geom::Point2D& end) {
+  return geom::DistanceSegmentToPolygon(start, end, polygon) <= geom::kEpsilon;
+}
+
+CollisionContactRegion ClassifyContactRegionByNearestFace(
     const geom::Point2D& contact_point,
     const geom::Point2D& ego_reference,
     double ego_heading,
@@ -330,6 +336,61 @@ CollisionContactRegion ClassifyContactRegion(
   }
   return left_gap <= right_gap ? CollisionContactRegion::LEFT
                                : CollisionContactRegion::RIGHT;
+}
+
+CollisionContactRegion CombineContactFaces(
+    bool hit_front, bool hit_rear, bool hit_left, bool hit_right,
+    CollisionContactRegion fallback) {
+  const bool unique_lon = hit_front != hit_rear;
+  const bool unique_lat = hit_left != hit_right;
+  if (unique_lon && unique_lat) {
+    if (hit_front) {
+      return hit_left ? CollisionContactRegion::FRONT_LEFT
+                      : CollisionContactRegion::FRONT_RIGHT;
+    }
+    return hit_left ? CollisionContactRegion::REAR_LEFT
+                    : CollisionContactRegion::REAR_RIGHT;
+  }
+  if (unique_lon) {
+    return hit_front ? CollisionContactRegion::FRONT
+                     : CollisionContactRegion::REAR;
+  }
+  if (unique_lat) {
+    return hit_left ? CollisionContactRegion::LEFT
+                    : CollisionContactRegion::RIGHT;
+  }
+  return fallback;
+}
+
+CollisionContactRegion ClassifyContactRegion(
+    const geom::Polygon2D& object_polygon,
+    const geom::Point2D& contact_point,
+    const geom::Point2D& ego_reference,
+    double ego_heading,
+    const CollisionQueryVehicleShape& shape) {
+  const CollisionContactRegion fallback = ClassifyContactRegionByNearestFace(
+      contact_point, ego_reference, ego_heading, shape);
+  const auto ego_box = geom::BuildVehicleBoxFromReference(
+      ego_reference, ego_heading, shape.ego_front_offset_m,
+      shape.ego_rear_offset_m,
+      shape.ego_half_width_m + shape.lateral_buffer_m);
+  if (ego_box.size() != 4 || object_polygon.empty()) {
+    return fallback;
+  }
+  // Vertex order: 0=FL, 1=FR, 2=RR, 3=RL.
+  const bool hit_front =
+      PolygonTouchesSegment(object_polygon, ego_box[0], ego_box[1]);
+  const bool hit_right =
+      PolygonTouchesSegment(object_polygon, ego_box[1], ego_box[2]);
+  const bool hit_rear =
+      PolygonTouchesSegment(object_polygon, ego_box[2], ego_box[3]);
+  const bool hit_left =
+      PolygonTouchesSegment(object_polygon, ego_box[3], ego_box[0]);
+  if (!hit_front && !hit_rear && !hit_left && !hit_right) {
+    return fallback;
+  }
+  return CombineContactFaces(hit_front, hit_rear, hit_left, hit_right,
+                             fallback);
 }
 
 CollisionContactDetail RefineFirstOverlap(
@@ -706,8 +767,8 @@ CollisionContactDetail DescribeCollisionContact(
   detail.ego_heading = ego_heading;
   detail.object_center = CollisionPolygonCenter(object_polygon);
   detail.point = RepresentativeContactPoint(ego_polygon, object_polygon);
-  detail.region =
-      ClassifyContactRegion(detail.point, ego_reference, ego_heading, shape);
+  detail.region = ClassifyContactRegion(object_polygon, detail.point,
+                                        ego_reference, ego_heading, shape);
   detail.body = shape.body;
   return detail;
 }

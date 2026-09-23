@@ -215,58 +215,59 @@ std::vector<LateralLInterval> ComplementPassable(
   return passable;
 }
 
-double IntervalDistanceToEgoL(const LateralLInterval& interval, double ego_l) {
-  if (interval.l_min <= ego_l && ego_l <= interval.l_max) {
-    return 0.0;
+// Nearest passable gap on each side of l = 0. Used when no gap crosses 0.
+std::vector<LateralLInterval> SelectNearestLeftRightPassable(
+    const std::vector<LateralLInterval>& passable) {
+  const LateralLInterval* left = nullptr;
+  const LateralLInterval* right = nullptr;
+  for (const auto& interval : passable) {
+    if (interval.l_min >= 0.0) {
+      if (left == nullptr || interval.l_min < left->l_min) {
+        left = &interval;
+      }
+    } else if (interval.l_max <= 0.0) {
+      if (right == nullptr || interval.l_max > right->l_max) {
+        right = &interval;
+      }
+    }
   }
-  if (interval.l_min > ego_l) {
-    return interval.l_min - ego_l;
+  std::vector<LateralLInterval> selected;
+  if (right != nullptr) {
+    selected.push_back(*right);
   }
-  return ego_l - interval.l_max;
+  if (left != nullptr) {
+    selected.push_back(*left);
+  }
+  return selected;
 }
 
-// Keep the ego-containing gap (if any) plus at most one nearest gap on each
-// side. Farther gaps behind occupied bands cannot be reached without crossing
-// danger, so they are dropped before lat_search shrink.
-std::vector<LateralLInterval> FilterPassableNearestPerSide(
-    const std::vector<LateralLInterval>& passable, double ego_l) {
-  const LateralLInterval* containing = nullptr;
-  const LateralLInterval* best_left = nullptr;
-  const LateralLInterval* best_right = nullptr;
-  double best_left_dist = std::numeric_limits<double>::infinity();
-  double best_right_dist = std::numeric_limits<double>::infinity();
-
+const LateralLInterval* FindPassableCrossingZero(
+    const std::vector<LateralLInterval>& passable) {
   for (const auto& interval : passable) {
-    if (interval.l_min <= ego_l && ego_l <= interval.l_max) {
-      containing = &interval;
+    if (interval.l_min < 0.0 && interval.l_max > 0.0) {
+      return &interval;
+    }
+  }
+  return nullptr;
+}
+
+std::vector<LateralLInterval> SplitIntervalsAtZero(
+    const std::vector<LateralLInterval>& intervals) {
+  std::vector<LateralLInterval> split;
+  split.reserve(intervals.size() + 1);
+  for (const auto& interval : intervals) {
+    if (interval.l_min < 0.0 && interval.l_max > 0.0) {
+      if (0.0 - interval.l_min >= kMinIntervalM) {
+        split.push_back(LateralLInterval{interval.l_min, 0.0});
+      }
+      if (interval.l_max - 0.0 >= kMinIntervalM) {
+        split.push_back(LateralLInterval{0.0, interval.l_max});
+      }
       continue;
     }
-    const double dist = IntervalDistanceToEgoL(interval, ego_l);
-    if (interval.l_min >= ego_l) {
-      if (dist < best_left_dist) {
-        best_left_dist = dist;
-        best_left = &interval;
-      }
-    } else if (interval.l_max <= ego_l) {
-      if (dist < best_right_dist) {
-        best_right_dist = dist;
-        best_right = &interval;
-      }
-    }
+    split.push_back(interval);
   }
-
-  std::vector<LateralLInterval> filtered;
-  filtered.reserve(3);
-  if (best_right != nullptr) {
-    filtered.push_back(*best_right);
-  }
-  if (containing != nullptr) {
-    filtered.push_back(*containing);
-  }
-  if (best_left != nullptr) {
-    filtered.push_back(*best_left);
-  }
-  return filtered;
+  return split;
 }
 
 std::vector<LateralLInterval> ShrinkToLatSearchSpace(
@@ -285,6 +286,20 @@ std::vector<LateralLInterval> ShrinkToLatSearchSpace(
     search.push_back(LateralLInterval{l_min, l_max});
   }
   return search;
+}
+
+std::vector<LateralLInterval> BuildLatSearchSpace(
+    const std::vector<LateralLInterval>& passable, double half_width_m,
+    double buffer_m, double min_width_m) {
+  const LateralLInterval* spanning = FindPassableCrossingZero(passable);
+  if (spanning != nullptr) {
+    // Shrink the full crossing gap first so the vehicle center can stay near
+    // l = 0, then split into one interval per side.
+    return SplitIntervalsAtZero(ShrinkToLatSearchSpace(
+        {*spanning}, half_width_m, buffer_m, min_width_m));
+  }
+  return ShrinkToLatSearchSpace(SelectNearestLeftRightPassable(passable),
+                                half_width_m, buffer_m, min_width_m);
 }
 
 // Downsample hard road-boundary points, keeping only samples inside the
@@ -587,13 +602,11 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     }
   }
   result.occupied = MergeOccupied(std::move(occupied));
-  // Keep the full complement for debug (light green). Side filtering and the
-  // min-width drop apply only when building lat_search (dark green).
+  // Full complement stays in passable for debug. lat_search (dark green) is
+  // at most one gap left of l = 0 and one gap right of l = 0.
   result.passable = ComplementPassable(result.occupied);
-  const std::vector<LateralLInterval> reachable = FilterPassableNearestPerSide(
-      result.passable, result.ego_l_m);
-  result.lat_search_space = ShrinkToLatSearchSpace(
-      reachable, result.ego_half_width_m, result.lat_search_buffer_m,
+  result.lat_search_space = BuildLatSearchSpace(
+      result.passable, result.ego_half_width_m, result.lat_search_buffer_m,
       result.lat_search_min_width_m);
   result.valid = true;
   return result;

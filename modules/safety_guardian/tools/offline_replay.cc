@@ -293,10 +293,10 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.severity = evidence.severity;
   debug_evidence.reason = evidence.reason;
 
-  debug_evidence.suggested_action.lateral_not_action =
-      evidence.suggested_action.lateral_not_action;
-  debug_evidence.suggested_action.lon_not_action =
-      evidence.suggested_action.lon_not_action;
+  debug_evidence.suggested_action.lateral_action =
+      evidence.suggested_action.lateral_action;
+  debug_evidence.suggested_action.lon_action =
+      evidence.suggested_action.lon_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
     debug_evidence.suggested_action.has_min_lateral_offset_m = true;
     debug_evidence.suggested_action.min_lateral_offset_m =
@@ -321,6 +321,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
         collision->longitudinal_distance_m;
     debug_evidence.details.lateral_distance_m = collision->lateral_distance_m;
     debug_evidence.details.center_distance_m = collision->center_distance_m;
+    debug_evidence.details.d_rss_m = collision->d_rss_m;
     debug_evidence.details.confidence = collision->confidence;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
@@ -559,6 +560,14 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.heading = obstacle.heading;
   debug_obstacle.vx = obstacle.vx;
   debug_obstacle.vy = obstacle.vy;
+  const WorldModelObstacle* processed =
+      FindProcessedPredictionObstacle(world_model, obstacle.id);
+  const auto& sl =
+      processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
+  debug_obstacle.s = sl.SL_s;
+  debug_obstacle.l = sl.SL_l;
+  debug_obstacle.s_dot = sl.SL_s_dot;
+  debug_obstacle.l_dot = sl.SL_l_dot;
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
   debug_obstacle.tracking_time = obstacle.tracking_time;
@@ -567,8 +576,6 @@ DebugObstacle BuildDebugPredictionObstacle(
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;
-  const WorldModelObstacle* processed =
-      FindProcessedPredictionObstacle(world_model, obstacle.id);
   if (processed != nullptr) {
     debug_obstacle.is_static = processed->is_static;
     debug_obstacle.used_by_freespace = processed->is_static;
@@ -969,12 +976,14 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   frame.safety_codriver.final_output_released =
       codriver.final_output_released;
   frame.safety_codriver.output_guard_applied = codriver.output_guard_applied;
+  frame.safety_codriver.hnp_output_suppressed = codriver.hnp_output_suppressed;
   frame.safety_codriver.reason = codriver.reason;
   FillDebugLateralEscape(processing_frame, &frame);
   frame.search_space = processing_frame.safety_codriver_model()
                            .action_workspace.search_space();
   frame.lateral_free_l = frame.search_space.lateral_free_l;
   frame.task_trace = processing_frame.task_trace_debug();
+  frame.process_time_ms = processing_frame.process_time_ms();
   const auto& limits = ego_model.CapabilityLimitsOr(
       processing_frame.ego_model().capability_limits);
   auto& capability_debug = frame.capability_limits_decision;
@@ -994,9 +1003,9 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
       ? -selected.deceleration_mps2
       : 0.0;
   if (lateral_requested && !tracking.tracking_valid) {
+    const auto& limits = processing_frame.ego_model().CapabilityLimits();
     capability_debug.requested_decelerate =
-        -processing_frame.safety_codriver_model().action_workspace.search_space()
-             .deceleration_max_mps2;
+        limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
   }
   capability_debug.final_decelerate = output.decelerate;
   capability_debug.min_allowed_decelerate = limits.min_allowed_decelerate_mps2;

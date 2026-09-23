@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "common/debug/collision_event_track_hold.h"
 #include "tasks/risk/collision/classified_risk_task.h"
 #include "tasks/risk/collision/occ_collision_task.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
@@ -30,6 +31,7 @@ class CollisionRiskTask : public Task {
   PredictionObstacleCollisionTask prediction_collision_;
   OccCollisionTask occ_collision_;
   ClassifiedRiskTask classified_risk_;
+  CollisionEventTrackHold collision_event_track_hold_;
 };
 
 }  // namespace safety_guardian
