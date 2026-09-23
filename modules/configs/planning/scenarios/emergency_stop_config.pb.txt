@@ -1,6 +1,6 @@
 scenario_type: EMERGENCY_STOP
 emergency_stop_config: {
-  max_stop_deceleration: 1.5
+  max_stop_deceleration: 2.5
   stop_distance: 1.0
   center_line_offset_threshold: 0.5
   max_emergency_stop_deceleration: 4.5
