@@ -2,7 +2,7 @@ scenario_type: PLATOON_TOLL_GATE
 platoon_toll_gate_scenario_config: {
   max_stop_deceleration: 2.0
   target_creep_speed: 1.67
-  etc_stop_line_offset: 3.2
+  etc_stop_line_offset: 2.2
   non_etc_stop_line_offset: -0.64
   etc_pass_creep_speed: 1.3
   non_etc_min_stop_duration: 20.0
