@@ -5,6 +5,7 @@
 #ifndef PLANNING_SCENARIOS_PLATOON_TOLL_GATE_TOLL_GATE_UTIL_H_
 #define PLANNING_SCENARIOS_PLATOON_TOLL_GATE_TOLL_GATE_UTIL_H_
 
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -40,6 +41,13 @@ struct TollGateContext {
 
   // 车头前端的目标停车位置在参考线上的 s
   double target_stop_s() const { return stop_line_s + stop_line_offset; }
+
+  // 车头已越过停止线和目标停车位置中靠前的那个，可以撤停车决策；
+  // ETC 目标在停止线后，只看停止线会在停到位前就放行
+  bool HasPassedStopTarget() const {
+    const double pass_s = std::fmax(stop_line_s, target_stop_s());
+    return has_stop_line && ego_front_edge_s > pass_s + kPassStopLineBuffer;
+  }
 };
 
 // 汇总当前帧的收费模式、收费杆状态与最近的收费站停止线
@@ -57,7 +65,7 @@ int BuildStopDecisionAtStopLine(
 //   ETC   —— 仅收费杆落下（含杆不可见）时停车；
 //   非 ETC —— 一律先停在停止线前，放行需同时满足「驻停时长够」与「收费杆持续
 //             抬起 confirm 时间」；驻停期间出现过落杆则驻停时长要求为 min_stop。
-// 头车强制放行或车头驶过停止线时放行，并为下一个收费站复位
+// 头车强制放行或车头驶过目标停车位置时放行，并为下一个收费站复位
 bool UpdateTollGateStopDecision(const TollGateContext& context,
                                 const pnc::ScenarioConfig& scenario_config,
                                 PlatoonTollGateStatus* const status);

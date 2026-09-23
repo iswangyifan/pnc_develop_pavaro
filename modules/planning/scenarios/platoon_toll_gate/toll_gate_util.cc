@@ -175,11 +175,11 @@ int BuildStopDecisionAtStopLine(
 bool UpdateTollGateStopDecision(const TollGateContext& context,
                                 const pnc::ScenarioConfig& scenario_config,
                                 PlatoonTollGateStatus* const status) {
-  // 头车强制放行，或车头已驶过停止线，均放行并为下一个收费站复位
-  if (context.force_creep || context.HasPassedStopLine()) {
+  // 头车强制放行，或车头已驶过目标停车位置，均放行并为下一个收费站复位
+  if (context.force_creep || context.HasPassedStopTarget()) {
     ADEBUG << "Toll gate stop decision: pass, force_creep: "
            << context.force_creep
-           << ", HasPassedStopLine: " << context.HasPassedStopLine();
+           << ", HasPassedStopTarget: " << context.HasPassedStopTarget();
     ResetNonEtcStopStatus(status);
     return false;
   }

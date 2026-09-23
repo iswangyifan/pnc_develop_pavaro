@@ -13,7 +13,7 @@
 - **入场**：编队场景（`PLATOON`）中，自车车尾距收费站停止线进入 `(-15m, 45m)` 区间，或领航车下发收费站控制指令 → 切入 `PLATOON_TOLL_GATE`。
 - **Stage 循环**：`TOLL_GATE_CREEP_STAGE`（缓行）与 `TOLL_GATE_STOP_STAGE`（停车）互为跳转。两者共用同一套「是否需要在停止线处停车」的判据。
 - **停车位置**：
-  - **ETC 通道** —— 车头前端**越过停止线 3.2m** 停车（保证 ETC 摄像头能拍到车牌）；
+  - **ETC 通道** —— 车头前端**越过停止线 2.2m** 停车（保证 ETC 摄像头能拍到车牌）；
   - **非 ETC 通道** —— 车头前端停在**停止线前 0.64m**（人工窗口缴费位）。
 - **停车触发**：
   - **ETC** —— 仅在检测到收费杆落下时停车，否则缓慢通过；
@@ -77,7 +77,7 @@
 |---|---|---|---|
 | `max_stop_deceleration` | 2.0 | 2.0 | 领航车 `STOP` 指令的匀减速度，m/s² |
 | `target_creep_speed` | 1.0 | **1.67** | 收费站默认通行速度，m/s（≈6 km/h） |
-| `etc_stop_line_offset` | 3.2 | **3.2** | ETC 车头前端相对停止线的停车偏移，m（正值 = 越过停止线） |
+| `etc_stop_line_offset` | 3.2 | **2.2** | ETC 车头前端相对停止线的停车偏移，m（正值 = 越过停止线） |
 | `non_etc_stop_line_offset` | -0.64 | **-0.64** | 非 ETC 车头前端相对停止线的停车偏移，m（负值 = 停止线前） |
 | `etc_pass_creep_speed` | 1.0 | **1.3** | ETC 越过停止线后的限速，m/s |
 | `non_etc_min_stop_duration` | 20.0 | **20.0** | 非 ETC 观测到落杆时的人工缴费驻停时间，s |
@@ -88,7 +88,7 @@
 
 | 常量 | 值 | 含义 |
 |---|---|---|
-| `kPassStopLineBuffer` | 1.0 m | 车头超出停止线该距离才判为「已越线」，规避刹停控制误差误判 |
+| `kPassStopLineBuffer` | 1.0 m | 越线判定缓冲，规避刹停控制误差误判，见 §5.3 |
 | `kStopSpeedThreshold` | 0.3 m/s | 停稳判据 |
 | `kStopPositionTolerance` | 2.0 m | 停稳位置判据（车头距目标停车位） |
 | `kLateralDistanceThreshold` | 5.0 m | 停止线横向匹配阈值 |
@@ -169,7 +169,7 @@
 
 | # | 条件 | 返回 | 副作用 |
 |---|---|---|---|
-| 1 | `force_creep`（领航车 `CREEP`）或 `HasPassedStopLine()` | `false` 放行 | 清空非 ETC 驻停状态 |
+| 1 | `force_creep`（领航车 `CREEP`）或 `HasPassedStopTarget()` | `false` 放行 | 清空非 ETC 驻停状态 |
 | 2 | `is_etc` | `barrier_lowered` | 清空非 ETC 驻停状态 |
 | 3 | `non_etc_stop_finished`（本次已驻停完成） | `false` 放行 | — |
 | 4 | `!has_stop_line`（找不到停止线） | `false` 不停车 | — |
@@ -222,7 +222,7 @@ cruise_speed = etc_passed_stop_line ? etc_pass_creep_speed(1.3) : target_creep_s
 
 即 **ETC 通道在收费杆落下且车头已越过停止线 1m 时降速至 1.3 m/s**，收费杆不再落下即恢复 1.67 m/s。标志位存于 `PlanningStatus`，可跨 Stage 重建保持。
 
-> 该限速实际主要生效在 **STOP 阶段**：ETC 落杆时缓行阶段会立刻跳到停车阶段，从停止线爬到 +3.2m 的全过程都在停车阶段内，因此两个 Stage 都调用了本函数。
+> 该限速实际主要生效在 **STOP 阶段**：ETC 落杆时缓行阶段会立刻跳到停车阶段，从停止线爬到 +2.2m 的全过程都在停车阶段内，因此两个 Stage 都调用了本函数。
 
 #### 4.3.3 停车决策
 
@@ -322,7 +322,7 @@ front_edge_final = stop_point_s - 5.0 = stop_line_s + stop_line_offset
 
 | 收费模式 | `stop_line_offset` | `stop_distance` 入参 | 车头最终位置 |
 |---|---|---|---|
-| ETC | +3.2 | -8.2 | 停止线**后方** 3.2m |
+| ETC | +2.2 | -7.2 | 停止线**后方** 2.2m |
 | 非 ETC | -0.64 | -4.36 | 停止线**前方** 0.64m |
 
 ---
@@ -345,16 +345,23 @@ back_search_distance = max(kBackSearchDistance(1.0), stop_line_offset + kBackSea
 
 | 收费模式 | 后向搜索距离 |
 |---|---|
-| ETC | max(1.0, 3.2+2.5) = **5.7 m** |
+| ETC | max(1.0, 2.2+2.5) = **4.7 m** |
 | 非 ETC | max(1.0, -0.64+2.5) = **1.86 m** |
 
-ETC 停在 +3.2m 时停止线仍在窗口内（3.2 < 5.7），可持续维持停车墙。
+ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停车墙。
 
 ### 5.3 越线判定缓冲
 
-`HasPassedStopLine()` 要求车头超出停止线 `kPassStopLineBuffer = 1.0m` 才判为已通过。非 ETC 目标停车位在停止线前 0.64m，若无缓冲，刹停后的控制误差稍有越线就会被判为「已完成通行」而取消驻停。
+两个越线判定，缓冲都是 `kPassStopLineBuffer = 1.0m`，规避刹停控制误差误判：
 
-非 ETC「已越线」的可观测窗口为 `(1.0m, 1.86m]`，约 0.86m。窗口漏判不影响下一个收费站——入场景时会整体清空状态。
+| 判定 | 阈值（车头前端） | 用途 |
+|---|---|---|
+| `HasPassedStopLine()` | 停止线 + 1.0m | ETC 越线限速（§4.3.2） |
+| `HasPassedStopTarget()` | max(停止线, 目标停车位) + 1.0m | 撤停车决策（§4.2 第 1 条） |
+
+撤停车决策必须看目标停车位：ETC 目标在线后 2.2m，若只看停止线，车头过 +1.0m 就放行，落杆时停不到 +2.2m。非 ETC 目标在线前，max 取停止线，阈值仍是 +1.0m。
+
+「已通过」的可观测窗口：ETC `(3.2m, 4.7m]`，非 ETC `(1.0m, 1.86m]`。窗口漏判不影响下一个收费站——入场景时会整体清空状态。
 
 ### 5.4 匀减速停车点的跨帧缓存
 
