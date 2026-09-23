@@ -4,8 +4,11 @@
 
 #include "scenarios/emergency_stop/stage_recenter.h"
 
+#include <cmath>
+
 #include "common/time/time.h"
 #include "common/logger.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
@@ -27,7 +30,7 @@ EmergencyStopStageRecenter::EmergencyStopStageRecenter(
 Stage::Status EmergencyStopStageRecenter::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  
+
   auto reference_line_info = frame->GetCurrentReferenceLineInfo();
   if (!IsCurReferenceLineUsable(frame)) {
     if (LeadVehicle::Instance()->is_valided() &&
@@ -219,6 +222,32 @@ void EmergencyStopStageRecenter::UpdateStatus(
 }
 
 bool EmergencyStopStageRecenter::IsCurReferenceLineUsable(Frame* const frame) {
+  constexpr double kEgoTurnKappaThreshold = 0.027;
+  const double start_kappa = frame->planning_start_point().path_point().kappa();
+  const double wheel_base = pnc::TruckConfigProvider::GetConfig()
+                                .tractor_config().wheel_base();
+  const double front_wheel_angle = pnc::TruckStateProvider::front_wheel_angle();
+  const double steer_kappa =
+      std::isfinite(front_wheel_angle) && wheel_base > pnc::kMathEpsilon
+          ? std::tan(front_wheel_angle) / wheel_base
+          : 0.0;
+  const bool is_turning =
+      (std::isfinite(start_kappa) &&
+       std::fabs(start_kappa) > kEgoTurnKappaThreshold) ||
+      (std::isfinite(steer_kappa) &&
+       std::fabs(steer_kappa) > kEgoTurnKappaThreshold);
+  const auto leader_reference_line_info =
+      frame->GetPlatoonLeaderReferenceLineInfo();
+  if (is_turning && LeadVehicle::Instance()->is_valided() &&
+      leader_reference_line_info &&
+      leader_reference_line_info->reference_line().id() == "9999") {
+    ADEBUG << "Cur ref line is unsuitable for recentering on a turn; "
+              "use leader reference line 9999, start_kappa=" << start_kappa
+           << ", steer_kappa=" << steer_kappa;
+    ADEBUG << "start_kappa=" << start_kappa << ", steer_kappa=" << steer_kappa;
+    return false;
+  }
+
   auto planning_start_point = frame->planning_start_point();
   auto cur_ref_line_info = frame->GetCurrentReferenceLineInfo();
   if (!cur_ref_line_info) {
