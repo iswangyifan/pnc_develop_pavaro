@@ -38,7 +38,22 @@ class ObstacleSelector {
               const std::vector<State>& X_ref, double conflict_range,
               std::vector<ConstraintObstacle>* const selected);
 
+  // 车头在自车后轴之后，或起始横向离自车超过 9 m 的目标，预测只信前一段。
+  // obs 须取自 ref_line_info 的 path_decision；约束和评价都按这个判。
+  static bool UseShortPrediction(const ReferenceLineInfo& ref_line_info,
+                                 const Obstacle& obs, const State& ego);
+
  private:
+  // path_decision 的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 比。
+  static bool IsPlatoonLeader(const Obstacle* obs_ptr);
+
+  static std::vector<pnc::Vec2d> ToVec2d(const std::vector<PolyPoint>& pts);
+
+  // occ 的本体轮廓，取感知原始多边形。原点取轮廓重心，pose 航向取 0。
+  static bool OccBodyOutline(const Obstacle& obs,
+                             std::vector<PolyPoint>* const local,
+                             State* const pose);
+
   // 该障碍物在 eudm_scenario_ 里的推演轨迹。OCC 不读 prediction，直接挡掉。
   const EudmTrajectory* FindEudmPrediction(const Obstacle* obs_ptr) const;
 
