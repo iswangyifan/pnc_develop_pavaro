@@ -391,6 +391,7 @@ bool LocpController::Init(const std::string& proto_config_file_path) {
         << trailer_rear_circle_enabled_;
 
   // ---- Frenet planner config ----
+  frenet_planner_.set_enable_debug_log(config_.enable_frenet_debug_log());
   AINFO << "locp use_frenet_planner = " << use_frenet_planner_;
   AINFO << "locp frenet_recovery_completion_l_threshold = "
         << frenet_recovery_completion_l_threshold_;

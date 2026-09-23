@@ -872,7 +872,6 @@ void LocpController::CheckLocpEnable(LocpInput* input,
       ? config_.max_offset_no_boundary() : 0.35;
   const double hard_margin =
       config_.locp_hard_boundary_critical_clearance_m();
-  constexpr double kMinEvasionClearanceM = 0.15;
 
   const double available_space = dominant_left_side
       ? (bounds_valid
@@ -881,7 +880,27 @@ void LocpController::CheckLocpEnable(LocpInput* input,
       : (bounds_valid
              ? std::max(0.0, lane_bounds.max_left_allowed_m - hard_margin)
              : fallback);
-  const bool space_ok = (available_space >= kMinEvasionClearanceM);
+
+  // Road edge (curb) awareness: when the evasion direction's boundary is
+  // a hard road edge (right_edge/left_edge valid), require significantly
+  // more clearance to avoid tire/rim damage or trailer swing into the curb.
+  // Road edges are unforgiving — unlike lane markings which can be safely
+  // crossed, curbs cause immediate physical damage.
+  constexpr double kMinEvasionClearanceM = 0.15;
+  constexpr double kMinEvasionClearanceEdgeM = 0.80;
+  const bool evasion_side_is_edge = dominant_left_side
+      ? locp_lane_manager_.lane_lines().right_edge.valid
+      : locp_lane_manager_.lane_lines().left_edge.valid;
+  const double min_clearance = evasion_side_is_edge
+      ? kMinEvasionClearanceEdgeM
+      : kMinEvasionClearanceM;
+  const bool space_ok = (available_space >= min_clearance);
+  AINFO << "locp edge clearance: target_side="
+        << (dominant_left_side ? "left" : "right")
+        << " evasion_side_is_edge=" << (evasion_side_is_edge ? "yes" : "no")
+        << " available_space=" << available_space
+        << " min_clearance=" << min_clearance
+        << " space_ok=" << (space_ok ? "true" : "false");
 
   // ---- Condition 3: grid not blocking evasion ----
   bool grid_ok = true;
@@ -967,7 +986,9 @@ void LocpController::CheckLocpEnable(LocpInput* input,
     AWARN << "locp enable check FAILED: "
           << "target_side=" << (dominant_left_side ? "left" : "right")
           << " speed_ok=" << speed_ok << "(" << input->v_kph << "kph)"
-          << " space_ok=" << space_ok << "(" << available_space << "m)"
+          << " space_ok=" << space_ok << "(" << available_space << "m,"
+          << " min_clr=" << min_clearance << ")"
+          << " edge=" << (evasion_side_is_edge ? "yes" : "no")
           << " grid_ok=" << grid_ok
           << " rear_ok=" << rear_ok
           << " curve_ok=" << curve_ok
