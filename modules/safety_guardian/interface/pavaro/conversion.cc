@@ -63,6 +63,89 @@ void AppendPointLineProto(
   }
 }
 
+void FillSuggestedAction(
+    const SuggestedAction& src,
+    safety_guardian_msgs::msg::SuggestedAction* dst) {
+  if (dst == nullptr) {
+    return;
+  }
+  dst->set_lateral_not_action(
+      static_cast<safety_guardian_msgs::msg::LateralNotAction>(
+          src.lateral_action));
+  dst->set_lon_not_action(
+      static_cast<safety_guardian_msgs::msg::LonNotAction>(src.lon_action));
+  if (src.min_lateral_offset_m.has_value()) {
+    dst->set_min_lateral_offset_m(*src.min_lateral_offset_m);
+  }
+  if (src.target_deceleration_mps2.has_value()) {
+    dst->set_target_deceleration_mps2(*src.target_deceleration_mps2);
+  }
+}
+
+void FillRiskEvidence(const RiskEvidence& src,
+                      safety_guardian_msgs::msg::RiskEvidence* dst) {
+  if (dst == nullptr) {
+    return;
+  }
+  dst->set_evidence_id(src.evidence_id);
+  dst->set_evidence_key(src.evidence_key);
+  dst->set_type(static_cast<safety_guardian_msgs::msg::RiskType>(src.type));
+  dst->set_severity(
+      static_cast<safety_guardian_msgs::msg::RiskSeverity>(src.severity));
+  dst->set_reason(src.reason);
+  FillSuggestedAction(src.suggested_action, dst->mutable_suggested_action());
+
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&src.details)) {
+    auto* details = dst->mutable_collision();
+    details->set_obstacle_id(collision->obstacle_id);
+    details->set_target_id(collision->target_id);
+    details->set_obstacle_type(collision->obstacle_type);
+    details->set_direction(
+        static_cast<safety_guardian_msgs::msg::RiskDirection>(
+            collision->direction));
+    details->set_ttc_sec(collision->ttc_sec);
+    details->set_time_to_overlap_sec(collision->time_to_overlap_sec);
+    details->set_longitudinal_distance_m(collision->longitudinal_distance_m);
+    details->set_lateral_distance_m(collision->lateral_distance_m);
+    details->set_center_distance_m(collision->center_distance_m);
+    details->set_confidence(collision->confidence);
+    return;
+  }
+  if (const auto* near = std::get_if<ObstacleNearDetails>(&src.details)) {
+    auto* details = dst->mutable_near();
+    details->set_obstacle_id(near->obstacle_id);
+    details->set_target_id(near->target_id);
+    details->set_obstacle_type(near->obstacle_type);
+    details->set_hit_left(near->hit_left);
+    details->set_hit_right(near->hit_right);
+    details->set_gap_m(near->gap_m);
+    details->set_ttc_lat_sec(near->ttc_lat_sec);
+    details->set_v_close_mps(near->v_close_mps);
+    details->set_longitudinal_distance_m(near->longitudinal_distance_m);
+    details->set_lateral_distance_m(near->lateral_distance_m);
+    details->set_confidence(near->confidence);
+    return;
+  }
+  if (const auto* planning = std::get_if<EgoPlanningDetails>(&src.details)) {
+    auto* details = dst->mutable_planning();
+    details->set_side(planning->side);
+    details->set_metric_name(planning->metric_name);
+    details->set_metric_value(planning->metric_value);
+    details->set_metric_unit(planning->metric_unit);
+    details->set_duration_sec(planning->duration_sec);
+    details->set_oscillation_count(planning->oscillation_count);
+    return;
+  }
+  if (const auto* dynamics = std::get_if<EgoDynamicsDetails>(&src.details)) {
+    auto* details = dst->mutable_dynamics();
+    details->set_metric_name(dynamics->metric_name);
+    details->set_metric_value(dynamics->metric_value);
+    details->set_metric_unit(dynamics->metric_unit);
+    details->set_duration_sec(dynamics->duration_sec);
+  }
+}
+
 }  // namespace
 
 void PlanningConversion(
@@ -384,6 +467,20 @@ bool SafetyGuardianConversion(
   alarm_msg->set_left_warn(emit_alarms && alarms.left_warn.active);
   alarm_msg->set_right_warn(emit_alarms && alarms.right_warn.active);
   alarm_msg->set_rear_warn(emit_alarms && alarms.rear_warn.active);
+  alarm_msg->set_ego_inssufficient_braking_warn(
+      emit_alarms && alarms.ego_inssufficient_braking_warn.active);
+  alarm_msg->set_ego_drifting_warn(emit_alarms &&
+                                  alarms.ego_drifting_warn.active);
+  alarm_msg->set_ego_sway_warn(emit_alarms && alarms.ego_sway_warn.active);
+  alarm_msg->set_ego_sway_brake(emit_alarms && alarms.ego_sway_brake.active);
+  alarm_msg->set_ego_crosslane_warn(emit_alarms &&
+                                   alarms.ego_crosslane_warn.active);
+  alarm_msg->set_ego_hard_steering_warn(
+      emit_alarms && alarms.ego_hard_steering_warn.active);
+  alarm_msg->set_road_slippery_warn(emit_alarms &&
+                                   alarms.road_slippery_warn.active);
+  alarm_msg->set_trajectory_sanity_warn(
+      emit_alarms && alarms.trajectory_sanity_warn.active);
   alarm_msg->set_reserved_1(emit_alarms && alarms.reserved_1.active);
   alarm_msg->set_reserved_2(emit_alarms && alarms.reserved_2.active);
   alarm_msg->set_reserved_3(emit_alarms && alarms.reserved_3.active);
@@ -410,29 +507,12 @@ bool SafetyGuardianConversion(
   const auto& ledger = frame.safety_codriver_model().risk_ledger;
   risk_assessment->set_total_evidence_count(
       static_cast<uint32_t>(ledger.evidences().size()));
+  for (const auto& evidence : ledger.evidences()) {
+    FillRiskEvidence(evidence, risk_assessment->add_evidences());
+  }
   const auto* primary = ledger.HighestSeverityEvidence();
   if (primary != nullptr) {
-    auto* evidence = risk_assessment->mutable_primary_evidence();
-    evidence->set_evidence_id(primary->evidence_id);
-    evidence->set_evidence_key(primary->evidence_key);
-    evidence->set_source(static_cast<uint32_t>(primary->type));
-    evidence->set_severity(static_cast<uint32_t>(primary->severity));
-    evidence->set_direction(static_cast<uint32_t>(EvidenceDirection(*primary)));
-    evidence->set_target_id(EvidenceTargetId(*primary));
-    evidence->set_ttc_sec(EvidenceTtcSec(*primary));
-    evidence->set_center_distance_m(EvidenceCenterDistanceM(*primary));
-    evidence->set_contour_distance_m(1.0e9);
-    evidence->set_longitudinal_distance_m(
-        EvidenceLongitudinalDistanceM(*primary));
-    evidence->set_lateral_distance_m(EvidenceLateralDistanceM(*primary));
-    evidence->set_time_to_overlap_sec(1.0e9);
-    if (const auto* collision =
-            std::get_if<ObstacleCollisionDetails>(&primary->details)) {
-      evidence->set_time_to_overlap_sec(collision->time_to_overlap_sec);
-    }
-    evidence->set_stop_margin_m(1.0e9);
-    evidence->set_confidence(EvidenceConfidence(*primary));
-    evidence->set_reason(primary->reason);
+    FillRiskEvidence(*primary, risk_assessment->mutable_primary_evidence());
   }
 
   auto* response_action = debug->mutable_response_action();
@@ -449,10 +529,36 @@ bool SafetyGuardianConversion(
 
   auto* output_guard = debug->mutable_output_guard();
   output_guard->set_released_permission(
-      static_cast<uint32_t>(permission.released_level));
+      static_cast<safety_guardian_msgs::msg::ControlPermissionLevel>(
+          permission.released_level));
   output_guard->set_output_guard_applied(
       frame.safety_codriver_model().output_guard_applied);
   output_guard->set_reason(frame.safety_codriver_model().reason);
+
+  auto* planner_sway = debug->mutable_planner_sway();
+  planner_sway->set_warn(alarms.ego_sway_warn.active);
+  planner_sway->set_brake(alarms.ego_sway_brake.active);
+  if (frame.ego_model().chassis.steer_angle_valid &&
+      std::isfinite(frame.ego_model().chassis.steer_angle_rad)) {
+    planner_sway->set_steer_angle_deg(
+        frame.ego_model().chassis.steer_angle_rad *
+        (180.0 / 3.14159265358979323846));
+  }
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type != RiskType::EGO_SWAY) {
+      continue;
+    }
+    if (const auto* planning =
+            std::get_if<EgoPlanningDetails>(&evidence.details)) {
+      const int count = planning->oscillation_count > 0
+                            ? planning->oscillation_count
+                            : static_cast<int>(std::lround(planning->metric_value));
+      if (count > 0 && count < 1000) {
+        planner_sway->set_sway_count(static_cast<uint32_t>(count));
+      }
+    }
+    break;
+  }
 
   return true;
 }

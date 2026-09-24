@@ -96,6 +96,46 @@ struct AlarmRearWarn {
   void Clear() { *this = AlarmRearWarn{}; }
 };
 
+struct AlarmEgoInsufficientBraking {
+  bool active = false;
+  void Clear() { *this = AlarmEgoInsufficientBraking{}; }
+};
+
+struct AlarmEgoDrifting {
+  bool active = false;
+  void Clear() { *this = AlarmEgoDrifting{}; }
+};
+
+struct AlarmEgoSway {
+  bool active = false;
+  void Clear() { *this = AlarmEgoSway{}; }
+};
+
+struct AlarmEgoSwayBrake {
+  bool active = false;
+  void Clear() { *this = AlarmEgoSwayBrake{}; }
+};
+
+struct AlarmEgoCrosslane {
+  bool active = false;
+  void Clear() { *this = AlarmEgoCrosslane{}; }
+};
+
+struct AlarmEgoHardSteering {
+  bool active = false;
+  void Clear() { *this = AlarmEgoHardSteering{}; }
+};
+
+struct AlarmRoadSlippery {
+  bool active = false;
+  void Clear() { *this = AlarmRoadSlippery{}; }
+};
+
+struct AlarmTrajectorySanity {
+  bool active = false;
+  void Clear() { *this = AlarmTrajectorySanity{}; }
+};
+
 struct AlarmReserved1 {
   bool active = false;
   void Clear() { *this = AlarmReserved1{}; }
@@ -139,6 +179,14 @@ struct AlarmOutput {
   AlarmLeftWarn left_warn;
   AlarmRightWarn right_warn;
   AlarmRearWarn rear_warn;
+  AlarmEgoInsufficientBraking ego_inssufficient_braking_warn;
+  AlarmEgoDrifting ego_drifting_warn;
+  AlarmEgoSway ego_sway_warn;
+  AlarmEgoSwayBrake ego_sway_brake;
+  AlarmEgoCrosslane ego_crosslane_warn;
+  AlarmEgoHardSteering ego_hard_steering_warn;
+  AlarmRoadSlippery road_slippery_warn;
+  AlarmTrajectorySanity trajectory_sanity_warn;
   AlarmReserved1 reserved_1;
   AlarmReserved2 reserved_2;
   AlarmReserved3 reserved_3;
@@ -163,6 +211,14 @@ struct AlarmOutput {
     left_warn.Clear();
     right_warn.Clear();
     rear_warn.Clear();
+    ego_inssufficient_braking_warn.Clear();
+    ego_drifting_warn.Clear();
+    ego_sway_warn.Clear();
+    ego_sway_brake.Clear();
+    ego_crosslane_warn.Clear();
+    ego_hard_steering_warn.Clear();
+    road_slippery_warn.Clear();
+    trajectory_sanity_warn.Clear();
     reserved_1.Clear();
     reserved_2.Clear();
     reserved_3.Clear();
@@ -178,9 +234,13 @@ struct AlarmOutput {
            vru_abnormal_behavior_warn.active || potential_cut_in_warn.active ||
            wrong_way_veh_warn.active || road_departure_warn.active ||
            ego_rollover_warn.active || front_warn.active || left_warn.active ||
-           right_warn.active || rear_warn.active || reserved_1.active ||
-           reserved_2.active || reserved_3.active || reserved_4.active ||
-           reserved_5.active;
+           right_warn.active || rear_warn.active ||
+           ego_inssufficient_braking_warn.active || ego_drifting_warn.active ||
+           ego_sway_warn.active || ego_sway_brake.active ||
+           ego_crosslane_warn.active || ego_hard_steering_warn.active ||
+           road_slippery_warn.active || trajectory_sanity_warn.active ||
+           reserved_1.active || reserved_2.active || reserved_3.active ||
+           reserved_4.active || reserved_5.active;
   }
 };
 

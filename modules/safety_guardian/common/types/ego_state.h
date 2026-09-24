@@ -53,6 +53,8 @@ struct ChassisState {
   uint32_t direction = 0;
   bool trailer_jointed = false;
   double ebs_vehicle_mass_kg = 0.0;
+  bool has_ipts_function_mode_req = false;
+  uint32_t ipts_function_mode_req = 0;
 };
 
 }  // namespace safety_guardian

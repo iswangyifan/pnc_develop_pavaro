@@ -36,6 +36,8 @@ WorldModel / obstacle 相关字段：
 - `prediction_obstacles[].classification_reason`：为什么被判成该分类，例如 prediction `is_static` 标志、速度阈值、或车身重叠导致其它区域标志被抑制。
 - `prediction_obstacles[].used_by_freespace`：是否被 `FreeSpaceTask` 当作静态占用扣除。
 - `prediction_obstacles[].used_by_lateral_escape`：是否进入横向避让障碍物集合。
+- `prediction_obstacles[].has_acceleration` / `ax` / `ay`：processed 障碍物上 Kalman 写出的世界系加速度（`use_kinematic_trajectory` 碰撞查询实际使用这组值）。邻道 / `|l|` 过大时 `ay` 会被置 0。无 processed 时回退 raw。
+- `prediction_obstacles[].accel_x_rel` / `accel_y_rel`：自车坐标系相对加速度（纵/横）；邻道清 `ay` 后仍保留 Kalman 横加，便于对照。
 - `world_model.*_count`：WorldModel 派生结果统计，包括 prediction 静态/动态数量、OCC 静态/动态数量、freespace 消费的静态障碍物数量、lateral escape 消费的障碍物数量。
 
 可视化约定：

@@ -558,10 +558,17 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.x = obstacle.x;
   debug_obstacle.y = obstacle.y;
   debug_obstacle.heading = obstacle.heading;
-  debug_obstacle.vx = obstacle.vx;
-  debug_obstacle.vy = obstacle.vy;
   const WorldModelObstacle* processed =
       FindProcessedPredictionObstacle(world_model, obstacle.id);
+  const WorldModelObstacle& kinematics =
+      processed != nullptr ? *processed : obstacle;
+  debug_obstacle.vx = kinematics.vx;
+  debug_obstacle.vy = kinematics.vy;
+  debug_obstacle.has_acceleration = kinematics.has_acceleration;
+  debug_obstacle.ax = kinematics.ax;
+  debug_obstacle.ay = kinematics.ay;
+  debug_obstacle.accel_x_rel = kinematics.accel_x_rel;
+  debug_obstacle.accel_y_rel = kinematics.accel_y_rel;
   const auto& sl =
       processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
   debug_obstacle.s = sl.SL_s;
@@ -1056,6 +1063,8 @@ std::string RiskTypeName(RiskType type) {
       return "EGO_SWAY";
     case RiskType::EGO_CROSSLANE:
       return "EGO_CROSSLANE";
+    case RiskType::EGO_HARD_STEERING:
+      return "EGO_HARD_STEERING";
     case RiskType::EGO_ROAD_DEPARTURE:
       return "EGO_ROAD_DEPARTURE";
     case RiskType::EGO_SLIPPERY_ROAD:

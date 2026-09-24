@@ -489,6 +489,15 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= platoon_config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "platoon lead FCW miss=ego_speed " << ego_speed_mps << "/"
+           << platoon_config.min_ego_speed_mps;
+    return true;
+  }
+
   const auto& input = frame->input_snapshot();
   const auto& planning = input.planning_snapshot;
   const auto& primary = frame->primary_driver_model();

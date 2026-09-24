@@ -7,6 +7,7 @@ export type RiskType =
   | "EGO_TRAJECTORY_SANITY"
   | "EGO_SWAY"
   | "EGO_CROSSLANE"
+  | "EGO_HARD_STEERING"
   | "EGO_ROAD_DEPARTURE"
   | "EGO_SLIPPERY_ROAD"
   | "EGO_ROLLOVER"
@@ -127,6 +128,11 @@ export interface ObstacleDebug {
   heading: number | null;
   vx: number | null;
   vy: number | null;
+  has_acceleration?: boolean | null;
+  ax?: number | null;
+  ay?: number | null;
+  accel_x_rel?: number | null;
+  accel_y_rel?: number | null;
   s?: number | null;
   l?: number | null;
   s_dot?: number | null;
@@ -900,6 +906,8 @@ export interface HistoryTrajectoryDebug {
 
 export interface PredictionObstacleCollisionDebug {
   evaluated?: boolean | null;
+  use_kinematic_trajectory?: boolean | null;
+  // Older JSONL used this name when the source was constant-velocity.
   use_constant_velocity_trajectory?: boolean | null;
   obstacle_count?: number | null;
   static_obstacle_count?: number | null;

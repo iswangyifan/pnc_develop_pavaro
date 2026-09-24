@@ -77,6 +77,19 @@ WorldModelObstacle MakeObstacle(uint32_t id, bool left_high_risk,
   return obstacle;
 }
 
+void SetLatRates(WorldModelObstacle* obstacle, double lat_rate) {
+  obstacle->vel_y_rel = lat_rate;
+  obstacle->sl_coordinate.SL_l_dot = lat_rate;
+}
+
+void SetInwardHeading(WorldModelObstacle* obstacle, bool left_side) {
+  constexpr double kRad = 10.0 * M_PI / 180.0;
+  const double path_h = std::isfinite(obstacle->sl_coordinate.path_heading)
+                            ? obstacle->sl_coordinate.path_heading
+                            : 0.0;
+  obstacle->heading = left_side ? path_h - kRad : path_h + kRad;
+}
+
 void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
@@ -121,7 +134,7 @@ void TestEgoSpeedAtOrBelowGateDoesNotLatch() {
   obstacle.region.ego_left_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -0.5;
+  SetLatRates(&obstacle, -0.5);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ego-speed gate execute");
@@ -164,7 +177,8 @@ void TestSoftTtcWarningRequiresSideArea() {
   // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap(0.70); soft TTC only.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -0.5;  // ttc_lat ≈ 2.4 ≤ 3.0
+  SetLatRates(&obstacle, -0.5);  // ttc_lat ≈ (1.2-0.1)/0.5 = 2.2 ≤ 3.0
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc squeeze execute");
@@ -188,7 +202,7 @@ void TestSoftTtcWithoutSideAreaIgnored() {
   obstacle.width = 2.0;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -0.5;
+  SetLatRates(&obstacle, -0.5);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc no-area execute");
@@ -311,13 +325,14 @@ void TestTtcLatRaisesImminent() {
   obstacle.region.ego_left_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -1.0;  // ttc_lat ≈ 1.2 ∈ (0.8, 1.5]
+  SetLatRates(&obstacle, -1.0);  // ttc_lat ≈ (1.2-0.1)/1.0 = 1.1 ∈ (0.8, 1.5]
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat imm squeeze execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "TTC_lat 1.2s should be IMMINENT");
+             "TTC_lat 1.1s should be IMMINENT");
 }
 
 void TestTtcLatRaisesCritical() {
@@ -330,13 +345,14 @@ void TestTtcLatRaisesCritical() {
   obstacle.region.ego_left_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -2.0;  // ttc_lat ≈ 0.6 ≤ 0.8
+  SetLatRates(&obstacle, -2.0);  // ttc_lat ≈ (1.2-0.1)/2.0 = 0.55 ≤ 0.8
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat crit squeeze execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "TTC_lat 0.6s should be CRITICAL");
+             "TTC_lat 0.55s should be CRITICAL");
 }
 
 void TestSideCollisionTtcDoesNotSqueeze() {
@@ -603,7 +619,10 @@ WorldModelObstacle MakeSoftLeftCloser(uint32_t id, double x, double vel_x_rel,
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.vel_x_rel = vel_x_rel;
-  obstacle.vel_y_rel = -0.5;
+  SetLatRates(&obstacle, -0.5);
+  if (std::fabs(heading) < 1.0e-3) {
+    SetInwardHeading(&obstacle, true);
+  }
   return obstacle;
 }
 
@@ -702,7 +721,8 @@ void TestSameDirClosingStillSqueezesWithEgo() {
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.vel_x_rel = 0.0;
-  obstacle.vel_y_rel = -0.5;
+  SetLatRates(&obstacle, -0.5);
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "same-dir closing squeeze execute");
@@ -724,6 +744,7 @@ void TestStaticResidualVyDoesNotTtc() {
   obstacle.sl_coordinate.SL_s = 5.9;
   obstacle.sl_coordinate.SL_l = -3.102455;
   obstacle.vel_y_rel = 0.380506;
+  obstacle.sl_coordinate.SL_l_dot = 0.380506;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "static residual-vy execute");
@@ -783,7 +804,8 @@ void TestSameIdCutInSuppressesSqueeze() {
   obstacle.region.ego_left_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -0.5;
+  SetLatRates(&obstacle, -0.5);
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
   InjectCutInEvidence(&frame, 51);
 
@@ -804,13 +826,122 @@ void TestOtherIdCutInDoesNotSuppressSqueeze() {
   obstacle.region.ego_left_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
-  obstacle.vel_y_rel = -0.5;
+  SetLatRates(&obstacle, -0.5);
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
   InjectCutInEvidence(&frame, 99);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "other-id cut-in squeeze execute");
   ExpectTrue(AlarmActive(frame),
              "other-id POTENTIAL_CUT_IN must not suppress squeeze");
+}
+
+WorldModelObstacle MakeSoftTtcLeftVehicle() {
+  WorldModelObstacle obstacle;
+  obstacle.id = 260;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap; TTC only.
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  SetInwardHeading(&obstacle, true);
+  return obstacle;
+}
+
+void TestFrenetLatTtcIgnoresBodyVy() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.vel_y_rel = -0.8;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "frenet-on body-vy execute");
+  ExpectTrue(!AlarmActive(frame),
+             "default Frenet TTC must ignore body-frame vy when dl/dt is 0");
+}
+
+void TestFrenetLatTtcUsesSlLDot() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.vel_y_rel = 0.0;
+  obstacle.sl_coordinate.SL_l_dot = -0.5;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "frenet-on sl-l-dot execute");
+  ExpectTrue(AlarmActive(frame),
+             "default Frenet TTC should latch on SL_l_dot closing");
+}
+
+void TestBodyLatTtcWhenFrenetOff() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.use_frenet_lat_ttc = false;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.vel_y_rel = -0.5;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "frenet-off body-vy execute");
+  ExpectTrue(AlarmActive(frame),
+             "body-frame TTC should latch when Frenet switch is off");
+}
+
+void TestHeadingAwareLatGapRaisesCritical() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.width = 2.0;
+  obstacle.length = 4.0;
+  obstacle.heading = -30.0 * M_PI / 180.0;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "heading-aware gap execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
+             "30deg box projects onto path-normal: ttc_lat 0.47s is CRITICAL");
+}
+
+void TestParallelLengthStillUsesWidthHalf() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.min_inward_heading_deg = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.width = 2.0;
+  obstacle.length = 4.0;
+  obstacle.heading = 0.0;
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "parallel length gap execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "parallel box still uses width/2: ttc_lat 2.2s is WARNING");
+}
+
+// Frame 2637: inner-curve adjacent overtake. ~2° heading * 22 m/s looks like
+// 0.8 m/s closing, but the vehicle is lane-keeping (not yawed into ego).
+void TestInnerCurveParallelHeadingDoesNotSqueeze() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.width = 1.76;
+  obstacle.length = 4.4;
+  obstacle.heading = -2.0 * M_PI / 180.0;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  obstacle.sl_coordinate.SL_l = 3.98;
+  SetLatRates(&obstacle, -0.80);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "inner-curve parallel execute");
+  ExpectTrue(!AlarmActive(frame),
+             "2deg inner-curve parallel traffic must not TTC-squeeze");
 }
 
 }  // namespace
@@ -855,6 +986,12 @@ int main() {
   deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
   deepway::safety_guardian::TestSameIdCutInSuppressesSqueeze();
   deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressSqueeze();
+  deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
+  deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
+  deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
+  deepway::safety_guardian::TestHeadingAwareLatGapRaisesCritical();
+  deepway::safety_guardian::TestParallelLengthStillUsesWidthHalf();
+  deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

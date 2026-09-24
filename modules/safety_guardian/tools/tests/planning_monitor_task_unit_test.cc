@@ -43,10 +43,12 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.enabled = true;
   config.planning_monitor.planner_sway_enabled = true;
   config.planning_monitor.planner_crosslane_enabled = true;
-  config.planning_monitor.sway_angle_threshold_deg = 30.0;
+  config.planning_monitor.sway_angle_threshold_deg = 45.0;
+  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.3;
   config.planning_monitor.sway_pair_window_sec = 3.0;
   config.planning_monitor.sway_total_window_sec = 6.0;
-  config.planning_monitor.sway_min_count = 2;
+  config.planning_monitor.sway_min_count = 3;
+  config.planning_monitor.sway_brake_min_count = 4;
   config.planning_monitor.crosslane_ego_half_width_m = 1.3;
   config.planning_monitor.crosslane_continuous_sec = 0.1;
   config.planning_monitor.crosslane_duration_threshold_sec = 10.0;
@@ -73,6 +75,13 @@ void FillSteerOnly(double steer_angle_deg, Frame* frame) {
   ego_model->chassis.valid = false;
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
+}
+
+void FillLatAcc(double lat_acc_mps2, Frame* frame) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_state = true;
+  ego_model->state.valid = true;
+  ego_model->state.lateral_acceleration_mps2 = lat_acc_mps2;
 }
 
 void AddLaneMark(double y_m, Frame* frame) {
@@ -128,6 +137,11 @@ bool RoadDepartureActive(const Frame& frame) {
   return frame.safety_codriver_model().alarms.road_departure_warn.active;
 }
 
+bool LeftOrRightWarnActive(const Frame& frame) {
+  const auto& alarms = frame.safety_codriver_model().alarms;
+  return alarms.left_warn.active || alarms.right_warn.active;
+}
+
 Frame MakeFrame(uint64_t sequence_num, double timestamp_sec) {
   Frame frame;
   frame.Init(sequence_num, timestamp_sec, InputSnapshot{});
@@ -141,6 +155,9 @@ RiskType PlanningIssueRiskType(const std::string& code) {
   if (code == "PLANNER_CROSSLANE") {
     return RiskType::EGO_CROSSLANE;
   }
+  if (code == "VEHICLE_HARD_STEERING") {
+    return RiskType::EGO_HARD_STEERING;
+  }
   if (code == "PLANNER_ROAD_DEPARTURE") {
     return RiskType::EGO_ROAD_DEPARTURE;
   }
@@ -148,12 +165,13 @@ RiskType PlanningIssueRiskType(const std::string& code) {
 }
 
 void ExpectPlanningMonitorIssue(const Frame& frame,
-                                const std::string& code) {
+                                const std::string& code,
+                                RiskSeverity severity = RiskSeverity::WARNING) {
   const auto& evidences = frame.safety_codriver_model().risk_ledger.evidences();
   ExpectTrue(!evidences.empty() &&
                  evidences.front().type == PlanningIssueRiskType(code) &&
-                 evidences.front().severity == RiskSeverity::WARNING,
-             code + " should write WARNING ledger evidence");
+                 evidences.front().severity == severity,
+             code + " should write ledger evidence");
   const auto& issues = frame.primary_driver_model().issues;
   ExpectTrue(issues.size() == 1, code + " issue count");
   if (issues.empty()) {
@@ -171,21 +189,65 @@ void TestPlannerSwayRecordsModelIssue() {
   GuardianOutput output;
 
   auto frame0 = MakeFrame(1, 0.0);
-  FillChassis(35.0, &frame0);
+  FillChassis(50.0, &frame0);
   ExpectTrue(task.Execute(&frame0, &output), "sway frame 0");
   ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
              "first threshold exceed should not alert");
 
   auto frame1 = MakeFrame(2, 0.5);
-  FillChassis(-35.0, &frame1);
+  FillChassis(-50.0, &frame1);
   ExpectTrue(task.Execute(&frame1, &output), "sway frame 1");
   ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
              "first direction change should not alert");
 
   auto frame2 = MakeFrame(3, 1.0);
-  FillChassis(35.0, &frame2);
+  FillChassis(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway frame 2");
-  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
+             "second direction change should not alert at warn_count 3");
+
+  auto frame3 = MakeFrame(4, 1.5);
+  FillChassis(-50.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "sway frame 3");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
+             "three reversals should set ego_sway_warn");
+  ExpectTrue(!frame3.safety_codriver_model().alarms.ego_sway_brake.active,
+             "three reversals should not set ego_sway_brake");
+}
+
+void TestPlannerSwayBrakeRecordsImminentIssue() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillChassis(50.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "sway brake frame 0");
+
+  auto frame1 = MakeFrame(2, 0.5);
+  FillChassis(-50.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "sway brake frame 1");
+
+  auto frame2 = MakeFrame(3, 1.0);
+  FillChassis(50.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "sway brake frame 2");
+
+  auto frame3 = MakeFrame(4, 1.5);
+  FillChassis(-50.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "sway brake frame 3");
+  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
+             "warn should already be active before brake");
+  ExpectTrue(!frame3.safety_codriver_model().alarms.ego_sway_brake.active,
+             "fourth reverse is required for brake");
+
+  auto frame4 = MakeFrame(5, 2.0);
+  FillChassis(50.0, &frame4);
+  ExpectTrue(task.Execute(&frame4, &output), "sway brake frame 4");
+  ExpectPlanningMonitorIssue(frame4, "PLANNER_SWAY", RiskSeverity::IMMINENT);
+  ExpectTrue(frame4.safety_codriver_model().alarms.ego_sway_warn.active,
+             "brake level should keep ego_sway_warn");
+  ExpectTrue(frame4.safety_codriver_model().alarms.ego_sway_brake.active,
+             "four reversals should set ego_sway_brake");
 }
 
 void TestPlannerSwayRecordsWithoutSpeedValidChassis() {
@@ -193,93 +255,185 @@ void TestPlannerSwayRecordsWithoutSpeedValidChassis() {
   GuardianOutput output;
 
   auto frame0 = MakeFrame(1, 0.0);
-  FillSteerOnly(35.0, &frame0);
+  FillSteerOnly(50.0, &frame0);
   ExpectTrue(task.Execute(&frame0, &output), "steer-only sway frame 0");
   ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
              "steer-only first threshold exceed should not alert");
 
   auto frame1 = MakeFrame(2, 0.5);
-  FillSteerOnly(-35.0, &frame1);
+  FillSteerOnly(-50.0, &frame1);
   ExpectTrue(task.Execute(&frame1, &output), "steer-only sway frame 1");
   ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
              "steer-only first direction change should not alert");
 
   auto frame2 = MakeFrame(3, 1.0);
-  FillSteerOnly(35.0, &frame2);
+  FillSteerOnly(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "steer-only sway frame 2");
-  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
+             "steer-only second direction change should not alert");
+
+  auto frame3 = MakeFrame(4, 1.5);
+  FillSteerOnly(-50.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "steer-only sway frame 3");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
 }
 
 void TestPlannerSwayMatchesMonitorMinCount() {
   auto config = MakePlanningMonitorConfig();
-  config.planning_monitor.sway_angle_threshold_deg = 45.0;
+  config.planning_monitor.sway_angle_threshold_deg = 60.0;
   config.planning_monitor.sway_pair_window_sec = 3.5;
   config.planning_monitor.sway_total_window_sec = 9.0;
-  config.planning_monitor.sway_min_count = 3;
+  config.planning_monitor.sway_min_count = 4;
+  config.planning_monitor.sway_brake_min_count = 5;
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
 
   auto below = MakeFrame(1, 0.0);
-  FillChassis(35.0, &below);
+  FillChassis(50.0, &below);
   ExpectTrue(task.Execute(&below, &output), "monitor-threshold below frame");
   ExpectTrue(below.safety_codriver_model().risk_ledger.evidences().empty(),
-             "35deg should not count against 45deg monitor threshold");
+             "50deg should not count against 60deg monitor threshold");
 
   auto frame0 = MakeFrame(2, 0.5);
-  FillChassis(50.0, &frame0);
+  FillChassis(70.0, &frame0);
   ExpectTrue(task.Execute(&frame0, &output), "monitor-count frame 0");
   ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
-             "first 50deg exceed should not alert");
+             "first 70deg exceed should not alert");
 
   auto frame1 = MakeFrame(3, 1.0);
-  FillChassis(-50.0, &frame1);
+  FillChassis(-70.0, &frame1);
   ExpectTrue(task.Execute(&frame1, &output), "monitor-count frame 1");
   ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
-             "first 50deg direction change should not alert");
+             "first 70deg direction change should not alert");
 
   auto frame2 = MakeFrame(4, 1.5);
-  FillChassis(50.0, &frame2);
+  FillChassis(70.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "monitor-count frame 2");
   ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
-             "second 50deg direction change should not alert at min_count 3");
+             "second 70deg direction change should not alert at min_count 4");
 
   auto frame3 = MakeFrame(5, 2.0);
-  FillChassis(-50.0, &frame3);
+  FillChassis(-70.0, &frame3);
   ExpectTrue(task.Execute(&frame3, &output), "monitor-count frame 3");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+  ExpectTrue(frame3.safety_codriver_model().risk_ledger.evidences().empty(),
+             "third 70deg direction change should not alert at min_count 4");
+
+  auto frame4 = MakeFrame(6, 2.5);
+  FillChassis(70.0, &frame4);
+  ExpectTrue(task.Execute(&frame4, &output), "monitor-count frame 4");
+  ExpectPlanningMonitorIssue(frame4, "PLANNER_SWAY");
+  ExpectTrue(!frame4.safety_codriver_model().alarms.ego_sway_brake.active,
+             "min_count 4 with brake_count 5 should stay at warn");
 }
 
 void TestPlannerSwayHoldsIssueForMinDuration() {
   auto config = MakePlanningMonitorConfig();
   config.risk.min_alarm_hold_sec = 1.0;
   config.planning_monitor.sway_pair_window_sec = 1.0;
-  config.planning_monitor.sway_total_window_sec = 0.8;
+  config.planning_monitor.sway_total_window_sec = 1.2;
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
 
   auto frame0 = MakeFrame(1, 0.0);
-  FillChassis(35.0, &frame0);
+  FillChassis(50.0, &frame0);
   ExpectTrue(task.Execute(&frame0, &output), "sway hold frame 0");
 
   auto frame1 = MakeFrame(2, 0.3);
-  FillChassis(-35.0, &frame1);
+  FillChassis(-50.0, &frame1);
   ExpectTrue(task.Execute(&frame1, &output), "sway hold frame 1");
 
   auto frame2 = MakeFrame(3, 0.6);
-  FillChassis(35.0, &frame2);
+  FillChassis(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway hold frame 2");
-  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
 
-  auto held = MakeFrame(4, 1.5);
+  auto frame3 = MakeFrame(4, 0.9);
+  FillChassis(-50.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "sway hold frame 3");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+
+  auto held = MakeFrame(5, 1.7);
   FillChassis(0.0, &held);
   ExpectTrue(task.Execute(&held, &output), "sway hold active");
   ExpectPlanningMonitorIssue(held, "PLANNER_SWAY");
 
-  auto expired = MakeFrame(5, 1.7);
+  auto expired = MakeFrame(6, 2.0);
   FillChassis(0.0, &expired);
   ExpectTrue(task.Execute(&expired, &output), "sway hold expired");
   ExpectTrue(expired.primary_driver_model().issues.empty(),
              "sway issue should drop after min_alarm_hold_sec");
+}
+
+void TestPlannerSwayIgnoresSmallLatAcc() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  const double angles[] = {50.0, -50.0, 50.0, -50.0};
+  for (int i = 0; i < 4; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis(angles[i], &frame);
+    FillLatAcc(0.02 * (angles[i] > 0.0 ? 1.0 : -1.0), &frame);
+    ExpectTrue(task.Execute(&frame, &output), "small-ay sway frame");
+    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+               "steer oscillation with tiny ay should not count as sway");
+    ExpectTrue(!frame.safety_codriver_model().alarms.ego_sway_warn.active,
+               "tiny ay should not set ego_sway_warn");
+  }
+}
+
+void TestPlannerSwayIgnoresCurveUnwind() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  const double angles[] = {50.0, -50.0, 50.0, -50.0};
+  for (int i = 0; i < 4; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis(angles[i], &frame);
+    FillLatAcc(0.5, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "curve-unwind sway frame");
+    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+               "same-sign ay with opposite steer should not count a pair");
+    ExpectTrue(!frame.safety_codriver_model().alarms.ego_sway_warn.active,
+               "curve unwind should not set ego_sway_warn");
+  }
+}
+
+void TestPlannerSwayRequiresMatchingLatAcc() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillChassis(50.0, &frame0);
+  FillLatAcc(0.5, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "matching-ay sway frame 0");
+
+  auto frame1 = MakeFrame(2, 0.5);
+  FillChassis(-50.0, &frame1);
+  FillLatAcc(-0.5, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "matching-ay sway frame 1");
+
+  auto frame2 = MakeFrame(3, 1.0);
+  FillChassis(50.0, &frame2);
+  FillLatAcc(0.5, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "matching-ay sway frame 2");
+
+  auto frame3 = MakeFrame(4, 1.5);
+  FillChassis(-50.0, &frame3);
+  FillLatAcc(-0.5, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "matching-ay sway frame 3");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
+             "matching ay reversals should set ego_sway_warn");
+}
+
+void FillTrajectoryFollowMode(Frame* frame) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_chassis = true;
+  ego_model->chassis.has_ipts_function_mode_req = true;
+  ego_model->chassis.ipts_function_mode_req = 2;  // TRAJ_FOLLOW
+}
+
+bool CrosslaneActive(const Frame& frame) {
+  return frame.safety_codriver_model().alarms.ego_crosslane_warn.active;
 }
 
 void TestPlannerCrosslaneRecordsModelIssue() {
@@ -298,6 +452,51 @@ void TestPlannerCrosslaneRecordsModelIssue() {
   ExpectPlanningMonitorIssue(frame1, "PLANNER_CROSSLANE");
 }
 
+void TestPlannerCrosslaneSkippedInTrajectoryFollow() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  AddLaneMark(1.2, &frame0);
+  FillTrajectoryFollowMode(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "follow crosslane frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "trajectory follow should skip crosslane frame 0");
+  ExpectTrue(!CrosslaneActive(frame0),
+             "trajectory follow should not set crosslane alarm frame 0");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  AddLaneMark(1.2, &frame1);
+  FillTrajectoryFollowMode(&frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "follow crosslane frame 1");
+  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
+             "trajectory follow should skip crosslane frame 1");
+  ExpectTrue(!CrosslaneActive(frame1),
+             "trajectory follow should not set crosslane alarm frame 1");
+}
+
+void TestPlannerCrosslaneFollowSkipCanBeDisabled() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.skip_crosslane_in_follow_mode = false;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  AddLaneMark(1.2, &frame0);
+  FillTrajectoryFollowMode(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output),
+             "follow skip disabled crosslane frame 0");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  AddLaneMark(1.2, &frame1);
+  FillTrajectoryFollowMode(&frame1);
+  ExpectTrue(task.Execute(&frame1, &output),
+             "follow skip disabled crosslane frame 1");
+  ExpectPlanningMonitorIssue(frame1, "PLANNER_CROSSLANE");
+  ExpectTrue(CrosslaneActive(frame1),
+             "disabling follow skip should still alert crosslane");
+}
+
 void TestPlanningMonitorCanBeDisabled() {
   auto config = MakePlanningMonitorConfig();
   config.planning_monitor.enabled = false;
@@ -313,6 +512,82 @@ void TestPlanningMonitorCanBeDisabled() {
              "disabled planning monitor should not add evidence");
   ExpectTrue(!RoadDepartureActive(frame),
              "disabled planning monitor should not set road departure alarm");
+}
+
+void FillHardSteering(double speed_mps, double yaw_rate,
+                      double steer_angle_deg, double steer_rate_dps,
+                      Frame* frame) {
+  auto* ego_model = frame->mutable_ego_model();
+  ego_model->has_state = true;
+  ego_model->state.valid = true;
+  ego_model->state.speed_mps = speed_mps;
+  ego_model->state.yaw_rate = yaw_rate;
+  ego_model->has_chassis = true;
+  ego_model->chassis.valid = true;
+  ego_model->chassis.steer_angle_valid = true;
+  ego_model->chassis.steer_angle_speed_valid = true;
+  ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
+  ego_model->chassis.steer_angle_speed_radps = steer_rate_dps;
+}
+
+SafetyGuardianConfig MakeHardSteeringConfig() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.planner_sway_enabled = false;
+  config.planning_monitor.planner_crosslane_enabled = false;
+  config.planning_monitor.road_departure_enabled = false;
+  config.planning_monitor.hard_steering_enabled = true;
+  config.planning_monitor.hard_steering_speed_threshold_kph = 5.0;
+  config.planning_monitor.hard_steering_timer_sec = 0.2;
+  config.planning_monitor.hard_steering_nominal_period_sec = 0.1;
+  return config;
+}
+
+bool HardSteeringActive(const Frame& frame) {
+  return frame.safety_codriver_model().alarms.ego_hard_steering_warn.active;
+}
+
+void TestPlannerHardSteeringRecordsModelIssue() {
+  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillHardSteering(20.0, 0.0, 80.0, 120.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "hard steering frame 0");
+  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
+             "first hard steering frame should not alert");
+  ExpectTrue(!HardSteeringActive(frame0),
+             "first hard steering frame should not set alarm");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  FillHardSteering(20.0, 0.0, 80.0, 120.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "hard steering frame 1");
+  ExpectTrue(HardSteeringActive(frame1),
+             "hard steering should set ego_hard_steering_warn");
+  ExpectPlanningMonitorIssue(frame1, "VEHICLE_HARD_STEERING");
+}
+
+void TestPlannerHardSteeringRequiresBothGates() {
+  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+  GuardianOutput output;
+
+  auto rate_only0 = MakeFrame(1, 0.0);
+  FillHardSteering(20.0, 0.0, 10.0, 120.0, &rate_only0);
+  ExpectTrue(task.Execute(&rate_only0, &output), "rate-only frame 0");
+  auto rate_only1 = MakeFrame(2, 0.1);
+  FillHardSteering(20.0, 0.0, 10.0, 120.0, &rate_only1);
+  ExpectTrue(task.Execute(&rate_only1, &output), "rate-only frame 1");
+  ExpectTrue(!HardSteeringActive(rate_only1),
+             "rate-only should not alarm without large steer angle");
+
+  task.Reset();
+  auto angle_only0 = MakeFrame(1, 0.0);
+  FillHardSteering(20.0, 0.0, 80.0, 10.0, &angle_only0);
+  ExpectTrue(task.Execute(&angle_only0, &output), "angle-only frame 0");
+  auto angle_only1 = MakeFrame(2, 0.1);
+  FillHardSteering(20.0, 0.0, 80.0, 10.0, &angle_only1);
+  ExpectTrue(task.Execute(&angle_only1, &output), "angle-only frame 1");
+  ExpectTrue(!HardSteeringActive(angle_only1),
+             "angle-only should not alarm without large steer rate");
 }
 
 void TestRoadDepartureLaneBoundaryLatches() {
@@ -336,6 +611,8 @@ void TestRoadDepartureLaneBoundaryLatches() {
   ExpectTrue(task.Execute(&frame2, &output), "road departure lane frame 2");
   ExpectTrue(RoadDepartureActive(frame2),
              "road departure should latch on frame 3");
+  ExpectTrue(!LeftOrRightWarnActive(frame2),
+             "road departure must not light left_warn or right_warn");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
 }
 
@@ -380,6 +657,8 @@ void TestRoadDepartureFreespaceLatches() {
   ExpectTrue(task.Execute(&frame2, &output), "road departure fs frame 2");
   ExpectTrue(RoadDepartureActive(frame2),
              "freespace road departure should latch");
+  ExpectTrue(!LeftOrRightWarnActive(frame2),
+             "freespace road departure must not light left_warn or right_warn");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
 }
 
@@ -450,6 +729,8 @@ void TestRoadDepartureCurbTypeLatches() {
   RunRoadDepartureThreeFrames(&task, 1, &frame);
   ExpectTrue(RoadDepartureActive(frame),
              "CURB road boundary should latch");
+  ExpectTrue(!LeftOrRightWarnActive(frame),
+             "CURB road departure must not light left_warn or right_warn");
   ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE");
 }
 
@@ -515,6 +796,8 @@ void TestRoadDepartureStillAlarmsFarFromToll() {
                                       &approach);
   ExpectTrue(RoadDepartureActive(approach),
              "toll APPROACH beyond buffer should still alarm");
+  ExpectTrue(!LeftOrRightWarnActive(approach),
+             "far-toll road departure must not light left_warn or right_warn");
   ExpectPlanningMonitorIssue(approach, "PLANNER_ROAD_DEPARTURE");
 
   task.Reset();
@@ -523,6 +806,8 @@ void TestRoadDepartureStillAlarmsFarFromToll() {
                                       &exit_frame);
   ExpectTrue(RoadDepartureActive(exit_frame),
              "toll EXIT beyond buffer should still alarm");
+  ExpectTrue(!LeftOrRightWarnActive(exit_frame),
+             "far-toll road departure must not light left_warn or right_warn");
   ExpectPlanningMonitorIssue(exit_frame, "PLANNER_ROAD_DEPARTURE");
 }
 
@@ -531,11 +816,19 @@ void TestRoadDepartureStillAlarmsFarFromToll() {
 
 int main() {
   deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerSwayBrakeRecordsImminentIssue();
   deepway::safety_guardian::TestPlannerSwayRecordsWithoutSpeedValidChassis();
   deepway::safety_guardian::TestPlannerSwayMatchesMonitorMinCount();
   deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
+  deepway::safety_guardian::TestPlannerSwayIgnoresSmallLatAcc();
+  deepway::safety_guardian::TestPlannerSwayIgnoresCurveUnwind();
+  deepway::safety_guardian::TestPlannerSwayRequiresMatchingLatAcc();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
+  deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
+  deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();
   deepway::safety_guardian::TestRoadDepartureFreespaceLatches();

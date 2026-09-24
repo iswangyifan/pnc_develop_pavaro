@@ -44,22 +44,20 @@ double LoadTransferRatio(const EgoState& ego_state,
          (config.rollover_track_width_m * config.gravity_mps2);
 }
 
-bool IsTurningWithLargeLatAccel(const EgoState& ego_state,
-                                const DynamicsMonitorConfig& config) {
-  if (!std::isfinite(ego_state.yaw_rate) ||
-      !std::isfinite(ego_state.speed_mps) ||
+bool PassesRolloverKinematicGates(const EgoState& ego_state,
+                                  const DynamicsMonitorConfig& config) {
+  if (!std::isfinite(ego_state.speed_mps) ||
+      !std::isfinite(ego_state.yaw_rate) ||
       !std::isfinite(ego_state.lateral_acceleration_mps2)) {
     return false;
   }
-  if (std::fabs(ego_state.speed_mps) < config.rollover_warning_min_speed_mps) {
+  if (std::fabs(ego_state.speed_mps) < config.rollover_min_speed_mps) {
     return false;
   }
-  if (std::fabs(ego_state.yaw_rate) <
-      config.rollover_warning_min_yaw_rate_radps) {
+  if (std::fabs(ego_state.yaw_rate) < config.rollover_min_yaw_rate_radps) {
     return false;
   }
-  return std::fabs(ego_state.lateral_acceleration_mps2) >
-         config.rollover_warning_lat_accel_mps2;
+  return true;
 }
 
 }  // namespace
@@ -68,7 +66,7 @@ void VehicleRolloverCheck::Reset() {
   continuous_risk_sec_ = 0.0;
   last_timestamp_sec_ = 0.0;
   has_last_timestamp_ = false;
-  consecutive_warning_frames_ = 0;
+  consecutive_hit_frames_ = 0;
 }
 
 DynamicsMonitorCheckResult VehicleRolloverCheck::Check(
@@ -79,53 +77,45 @@ DynamicsMonitorCheckResult VehicleRolloverCheck::Check(
   if (!ego_state.valid || !std::isfinite(ego_state.lateral_acceleration_mps2)) {
     result.info = "skip=invalid_ego";
     continuous_risk_sec_ = 0.0;
-    consecutive_warning_frames_ = 0;
+    consecutive_hit_frames_ = 0;
     return result;
   }
 
   const double ltr = LoadTransferRatio(ego_state, config);
-
-  if (config.rollover_warning_enabled) {
-    const bool raw_hit = IsTurningWithLargeLatAccel(ego_state, config);
-    const std::size_t required = std::max<std::size_t>(
-        1, config.rollover_warning_consecutive_frames);
-    if (raw_hit) {
-      ++consecutive_warning_frames_;
-    } else {
-      consecutive_warning_frames_ = 0;
-    }
-    result.warning_active = consecutive_warning_frames_ >= required;
-  } else {
-    consecutive_warning_frames_ = 0;
-  }
-
   if (!config.vehicle_rollover_enabled) {
     std::ostringstream info;
     info << "skip=ltr_disabled ay=" << ego_state.lateral_acceleration_mps2
-         << " ltr=" << ltr << " warning_frames=" << consecutive_warning_frames_;
+         << " ltr=" << ltr;
     result.info = info.str();
     continuous_risk_sec_ = 0.0;
+    consecutive_hit_frames_ = 0;
     return result;
   }
 
+  const bool raw_hit = PassesRolloverKinematicGates(ego_state, config) &&
+                       std::fabs(ltr) > config.vehicle_ltr_threshold;
   const double delta_time_sec =
       DeltaTime(timestamp_sec, config.dynamics_nominal_period_sec,
                 config.dynamics_max_delta_time_sec, &last_timestamp_sec_,
                 &has_last_timestamp_);
-  if (std::fabs(ltr) > config.vehicle_ltr_threshold) {
+  if (raw_hit) {
+    ++consecutive_hit_frames_;
     continuous_risk_sec_ += delta_time_sec;
   } else {
+    consecutive_hit_frames_ = 0;
     continuous_risk_sec_ = 0.0;
   }
 
+  const std::size_t required_frames =
+      std::max<std::size_t>(1, config.rollover_consecutive_frames);
   std::ostringstream info;
   info << "ltr=" << ltr << " ay=" << ego_state.lateral_acceleration_mps2
        << " yaw=" << ego_state.yaw_rate << " spd=" << ego_state.speed_mps
-       << " continuous_sec=" << continuous_risk_sec_
-       << " warning_frames=" << consecutive_warning_frames_;
+       << " hit_frames=" << consecutive_hit_frames_ << "/" << required_frames
+       << " continuous_sec=" << continuous_risk_sec_;
   result.info = info.str();
 
-  if (continuous_risk_sec_ > config.vehicle_rollover_timer_sec) {
+  if (consecutive_hit_frames_ >= required_frames) {
     result.triggered = true;
     result.code = "VEHICLE_ROLLOVER";
     result.metric_name = "load_transfer_ratio";

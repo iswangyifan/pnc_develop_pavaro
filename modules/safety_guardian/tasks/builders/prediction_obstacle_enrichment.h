@@ -30,23 +30,39 @@ struct PredictionObstacleEnrichmentOptions {
   // Only treat an object as longitudinally relevant for TTC/THW when its
   // Frenet |SL_l| is below this gate (roughly one lane + margin).
   double longitudinal_risk_lat_gate_m = 4.0;
+  // Soft TTC uses (gap − this) / closing; remaining ≤ 0 ⇒ TTC = 0.
+  // Corridor membership and THW still use the raw bumper gap.
+  double ttc_safety_margin_m = 0.8;
 
   // Temporary fixed confidence written onto every enriched obstacle.
   double default_confidence = 80.0;
 
   // Crossing second gate: lateral closing toward ego.
-  double crossing_min_lat_closing_mps = 0.5;
+  double crossing_min_lat_closing_mps = 0.3;
 
   // Cut-in second gate: lateral closing toward ego, same-direction traffic.
   double cut_in_min_lat_closing_mps = 0.3;
   // Obstacle velocity along ego +x (absolute, not relative) must exceed this.
   double cut_in_min_forward_speed_mps = 1.0;
 
-  // When perception acceleration is missing/zero: estimate from velocity.
-  // filtered = alpha * raw_dv_dt + (1 - alpha) * filtered_prev
-  double accel_filter_alpha = 0.3;
-  double accel_estimate_max_dt_sec = 0.5;
-  double accel_estimate_min_dt_sec = 1.0e-3;
+  // Ego-frame constant-acceleration Kalman (p, v, a) per axis.
+  // Position is the trusted measurement; radar velocity is gated + down-weighted.
+  double kinematic_min_dt_sec = 1.0e-3;
+  double kinematic_max_dt_sec = 0.5;
+  double kinematic_lon_jerk_std = 2.5;
+  double kinematic_lat_jerk_std = 2.0;
+  double kinematic_lon_pos_std_m = 0.6;
+  double kinematic_lat_pos_std_m = 0.4;
+  double kinematic_lon_vel_std_mps = 1.5;
+  double kinematic_lat_vel_std_mps = 5.0;
+  double kinematic_lon_vel_gate_mps = 8.0;
+  double kinematic_lat_vel_gate_mps = 4.0;
+  double kinematic_lon_accel_limit_mps2 = 6.0;
+  double kinematic_lat_accel_limit_mps2 = 4.0;
+  // World-frame ay is zeroed when |SL_l| (fallback |y|) exceeds this, or when
+  // the obstacle sits in ego_left_area / ego_right_area. Kalman accel_y_rel is
+  // kept. <=0 disables the |l| gate; side-region still zeros ay.
+  double kinematic_zero_ay_abs_l_m = 2.5;
 
   // Frenet projection: local window around previous SL_s, with |Δs| validation
   // and full-path fallback when the warm start looks wrong (id jump / cut-across).
@@ -54,14 +70,21 @@ struct PredictionObstacleEnrichmentOptions {
   double frenet_max_s_jump_m = 8.0;
 };
 
-// Cross-frame state for velocity-based acceleration estimation.
+// Cross-frame 1D CA Kalman state for one ego-frame axis (p, v, a).
+struct ObstacleAxisKalmanState {
+  bool initialized = false;
+  double p = 0.0;
+  double v = 0.0;
+  double a = 0.0;
+  double P[3][3] = {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+};
+
+// Cross-frame kinematic filter: ego-frame lon/lat relative p-v-a.
 struct ObstacleAccelFilterState {
   bool has_prev = false;
   double prev_time_sec = 0.0;
-  double prev_vx = 0.0;
-  double prev_vy = 0.0;
-  double filtered_ax = 0.0;
-  double filtered_ay = 0.0;
+  ObstacleAxisKalmanState lon;
+  ObstacleAxisKalmanState lat;
 };
 
 using ObstacleAccelFilterMap =
@@ -80,8 +103,11 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // Fills geometry, ego-frame kinematics, Frenet (s,l) on the ego history +
 // predicted-path reference, SL-based TTC/THW, and EgoRegionMap overlap flags
 // on |obstacle|.
-// When acceleration is unavailable, estimates world ax/ay from filtered
-// velocity derivatives and writes relative acceleration from that estimate.
+// Relative lon/lat (p,v,a) are always estimated by a CA Kalman that trusts
+// position more than radar velocity. Perception ax/ay are ignored.
+// has_acceleration is set true after the internal estimate is written.
+// World-frame ay is then zeroed for adjacent-lane / large-|SL_l| objects so
+// kinematic collision cannot pull a neighbor into ego; accel_y_rel is kept.
 // |prev_sl_s| may be null (no warm start); when non-null it is the last frame
 // SL_s for this obstacle id and is used only as a local-window hint.
 // When |frenet_projected| is non-null, it is set true iff Frenet projection

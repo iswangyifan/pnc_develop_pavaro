@@ -21,7 +21,8 @@ class PlannerSwayCheck {
   void Reset();
   PlanningMonitorCheckResult Check(double timestamp_sec,
                                    const ChassisState& chassis_state,
-                                   const PlanningMonitorConfig& config);
+                                   const PlanningMonitorConfig& config,
+                                   const EgoState* ego_state = nullptr);
 
  private:
   struct SwayEvent {

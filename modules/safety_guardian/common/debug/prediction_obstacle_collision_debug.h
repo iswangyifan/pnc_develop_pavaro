@@ -13,8 +13,8 @@ namespace safety_guardian {
 // Per-frame counters / timings for PredictionObstacleCollisionTask.
 struct PredictionObstacleCollisionDebug {
   bool evaluated = false;
-  // Mirrors config.use_constant_velocity_trajectory for this frame.
-  bool use_constant_velocity_trajectory = true;
+  // Mirrors config.use_kinematic_trajectory for this frame.
+  bool use_kinematic_trajectory = true;
 
   uint64_t obstacle_count = 0;
   uint64_t static_obstacle_count = 0;

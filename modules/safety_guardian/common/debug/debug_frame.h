@@ -134,6 +134,11 @@ struct DebugObstacle {
   double heading = 0.0;
   double vx = 0.0;
   double vy = 0.0;
+  bool has_acceleration = false;
+  double ax = 0.0;
+  double ay = 0.0;
+  double accel_x_rel = 0.0;
+  double accel_y_rel = 0.0;
   double s = 0.0;
   double l = 0.0;
   double s_dot = 0.0;
@@ -575,6 +580,14 @@ struct DebugAlarms {
   bool left_warn = false;
   bool right_warn = false;
   bool rear_warn = false;
+  bool ego_inssufficient_braking_warn = false;
+  bool ego_drifting_warn = false;
+  bool ego_sway_warn = false;
+  bool ego_sway_brake = false;
+  bool ego_crosslane_warn = false;
+  bool ego_hard_steering_warn = false;
+  bool road_slippery_warn = false;
+  bool trajectory_sanity_warn = false;
   bool reserved_1 = false;
   bool reserved_2 = false;
   bool reserved_3 = false;
@@ -587,8 +600,12 @@ struct DebugAlarms {
            side_vru_warn || rear_fast_approach_veh_warn || multiple_vru_warn ||
            vru_abnormal_behavior_warn || potential_cut_in_warn ||
            wrong_way_veh_warn || road_departure_warn || ego_rollover_warn ||
-           front_warn || left_warn || right_warn || rear_warn || reserved_1 ||
-           reserved_2 || reserved_3 || reserved_4 || reserved_5;
+           front_warn || left_warn || right_warn || rear_warn ||
+           ego_inssufficient_braking_warn || ego_drifting_warn ||
+           ego_sway_warn || ego_sway_brake || ego_crosslane_warn ||
+           ego_hard_steering_warn || road_slippery_warn ||
+           trajectory_sanity_warn || reserved_1 || reserved_2 || reserved_3 ||
+           reserved_4 || reserved_5;
   }
 };
 

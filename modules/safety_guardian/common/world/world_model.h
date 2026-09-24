@@ -138,7 +138,10 @@ struct WorldModelObstacle {
     double SL_s = 0.0;
     double SL_l = 0.0;
     double SL_s_dot = 0.0;
+    // Left-positive Frenet dl/dt: obstacle velocity along the path normal.
     double SL_l_dot = 0.0;
+    // Path tangent heading at the projection, same frame as obstacle.heading.
+    double path_heading = 0.0;
   };
 
   struct TrajectoryPoint {
@@ -221,7 +224,8 @@ struct WorldModelObstacle {
   double vy = 0.0;
   double ax = 0.0;
   double ay = 0.0;
-  // False when perception did not provide acceleration (or it was empty).
+  // True after PredictionObstacleProcessTask writes the internal CA-Kalman
+  // estimate. Perception acceleration is not used.
   bool has_acceleration = false;
   double vel_x_rel = 0.0;
   double vel_y_rel = 0.0;

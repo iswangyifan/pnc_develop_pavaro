@@ -17,8 +17,9 @@ namespace deepway {
 namespace safety_guardian {
 
 // Oncoming vehicle in the front corridor. HMI latches on intercept (speed +
-// opposite heading + collision/soft TTC). Ledger IMMINENT / CRITICAL use the
-// same TTC AND required-decel AND hard-brake-distance gate as platoon lead FCW.
+// opposite heading + body-overlap collision TTC). Ledger IMMINENT / CRITICAL
+// use the same TTC AND required-decel AND hard-brake-distance gate as platoon
+// lead FCW. Soft TTC (obstacle.ttc_sec) is unused.
 class WrongWayVehicleAlarmTask : public Task {
  public:
   explicit WrongWayVehicleAlarmTask(
@@ -31,8 +32,7 @@ class WrongWayVehicleAlarmTask : public Task {
 
  private:
   bool EvaluateWrongWay(const WorldModelObstacle& obstacle, const EgoState& ego,
-                        const WrongWayVehicleAlarmConfig& config,
-                        double ego_half_width_m) const;
+                        const WrongWayVehicleAlarmConfig& config) const;
 
   std::size_t consecutive_hit_frames_ = 0;
 };

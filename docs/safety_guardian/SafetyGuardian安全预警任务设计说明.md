@@ -237,7 +237,7 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 11 个 HMI Task 都遵循：
 
 1. 每帧先将对应 `alarm.active` 置为 `false`；
-2. 读取 `classified_risk.<name>`；关闭则清零连续计数；
+2. 读取 `classified_risk.<name>`；关闭则清零连续计数；前车 / 前 VRU 另须 `v_ego > min_ego_speed_mps`（默认 0.2），否则同样清零；
 3. 遍历 processed 目标得本帧 `raw_hit`；
 4. `raw_hit` 连续达门限（默认 3）→ `active=true`；未命中立即清零（无解除滞回）；
 5. **闩锁成功时**写 `CLASSIFIED` 证据（及方向灯）；**前盲区不写账本**，只置 `front_blind_zone_warn` / `front_warn`；`is_debug==1` 消失边沿也不走 3 帧；
@@ -249,20 +249,20 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 
 | Task / 告警通道 | 目标与区域 | 单帧原始命中条件 | 默认参数 / 账本要点 |
 |---|---|---|---|
-| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；前方行驶区或左右横穿区 | **行驶区静止**：`0 < TTC < ttc_sec`，或同向 + 近距 + 所需减速度；**行驶区运动 / 横穿区**：碰 TTC，或 soft TTC + 横向到达（`\|SL_l + SL_l_dot·ttc\| <` 半宽）。**横穿有领航时碰撞点须 ≤ 领航车尾** | 同向航向差 `<=60°`，3 帧；`front_warn`；账本 IMM/CRIT=`GradeTtcAndDecelProximity`（TTC **AND** 减速度 **AND** 近距 40 m） |
-| `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死） | **先同向** `<=60°`，再路径碰撞：`ego_predicted_trajectory` × lead 车身在 `warning_ttc_sec` 内重叠；无自车时域轨迹不报 | 同向门控覆盖 WARNING/IMM/CRIT；WARNING=路径命中；IMM/CRIT 与前车共用 `GradeTtcAndDecelProximity`；`require_follow_ipts_mode`；3 帧；OR HMI；`CLASSIFIED/FRONT_VEHICLE` |
-| `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；行驶区或横穿区 | **行驶区静止**：`0 < TTC < ttc_sec`，或同向急刹；**行驶区运动 / 横穿区**：碰 TTC，或 soft TTC + 横向到达。**横穿有领航时碰撞点须 ≤ 领航车尾** | 同向 `<=90°`，3 帧；`front_warn`；账本同上（近距 25 m，减速度 2/4） |
+| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；前方行驶区或左右横穿区；**须 `v_ego > 0.2 m/s`** | **行驶区**：碰撞 TTC `< ttc_sec`，**或** bumper 间隙 `[0, warning_longitudinal_distance_m)`（默认 2 m）；静止另可同向急刹。**横穿区**：仅碰撞 TTC。**不用软 TTC**。**横穿有领航时碰撞点须 ≤ 领航车尾** | 同向航向差 `<=60°`，3 帧；`front_warn`；账本 IMM/CRIT=`GradeTtcAndDecelProximity`（TTC **AND** 减速度 **AND** 近距 40 m） |
+| `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死）；**须 `v_ego > 0.2 m/s`** | **先同向** `<=60°`，再路径碰撞：`ego_predicted_trajectory` × lead 车身在 `warning_ttc_sec` 内重叠；无自车时域轨迹不报 | 同向门控覆盖 WARNING/IMM/CRIT；WARNING=路径命中；IMM/CRIT 与前车共用 `GradeTtcAndDecelProximity`；`require_follow_ipts_mode`；3 帧；OR HMI；`CLASSIFIED/FRONT_VEHICLE` |
+| `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；行驶区或横穿区；**须 `v_ego > 0.2 m/s`** | **行驶区静止**：碰撞 TTC `< ttc_sec`，或同向急刹；**行驶区运动 / 横穿区**：仅碰撞 TTC。**不用软 TTC**。**横穿有领航时碰撞点须 ≤ 领航车尾** | 同向 `<=90°`，3 帧；`front_warn`；账本同上（近距 25 m，减速度 2/4） |
 | `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | processed **仅 VRU**；`v_ego∈[0,15) km/h` | 直接用 `region.front_blind_area`：① `is_debug==1` 或 `==2` 连续 3 帧；② 上一帧盲区内 `is_debug==1`，本帧 processed 找不到该 id 则边沿 1 帧。同 id 已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | `front_warn`；**不写 Ledger**；对外 2 s 靠帧末 hold |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 横穿 `45°<\|Δh\|<135°` 不报；车头/车尾间隙张开 `>0.5 m/s` 不报（前方 `vel_x_rel>+0.5`，后方 `vel_x_rel<-0.5`，并排重叠不跳过）。两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC** | 3 帧；左/右灯；禁被挤侧；可刹 |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 横穿 `45°<\|Δh\|<135°` 不报；车头/车尾间隙张开 `>0.5 m/s` 不报（前方 `vel_x_rel>+0.5`，后方 `vel_x_rel<-0.5`，并排重叠不跳过）。两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`，同向还要朝路径内收 `≥8°`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC**。默认 `use_frenet_lat_ttc`：TTC 的 v_close 用 `SL_l_dot` | 3 帧；左/右灯；禁被挤侧；可刹 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 车辆；切入区∪左右侧带 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s`；WARNING 仅横向 TTC；IMMINENT/CRITICAL **碰 TTC AND 横向 TTC** `1.5/0.8`；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；**高危侧区**（非广域带） | 类型 + 高危侧区 | 3 帧；左/右灯；禁侧；可刹 |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（仅 `ego_rear_area`）；**须变道中** | `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不看车身碰撞接触区 | 同向 `<=60°`，3 帧；`rear_warn` + 变道侧灯；禁刹 + **只禁变道侧**；永远 WARNING |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（仅 `ego_rear_area`）；**须变道中** | `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不看车身碰撞接触区 | 同向 `<=60°`，3 帧；`rear_warn` + **目标左右灯**（正后方回退变道侧）；禁刹 + **只禁变道侧**；永远 WARNING |
 | `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入）；非后碰也可顶邻域。`contact=REAR/RL/RR` 不进范围 | 范围内 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一；账本 TTC `≤1.5/0.8` 才 IMM/CRIT，有碰撞不自动升档 |
 | `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上范围 | `abs(vel_y_rel)>=1.5` 且横向朝自车收敛（往外离开中心线不报）；或行驶区对向 `>=120°`。**同 ID 本帧已有 `FRONT_VRU` 则不参与任何判断** | 3 帧；方向灯按区域三选一；账本同上；`suppress_when_front_vru` 默认开 |
-| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | **仅**左右切入区车辆（不含前方行驶区） | 同向+横逼运动学；WARNING=横向 TTC **AND** 到达时刻纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC AND 横向 TTC；**汇入已报则仅抑制同侧** | 3 帧；**只点 `front_warn`** |
-| `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区车辆 | 速度 `>=1m/s` 且航向差 `>=150°`；另须碰 TTC 或 soft TTC + 横向到达（同横穿）。`is_static` 不跳过拦截 | 3 帧；HMI=拦截闩锁；账本与前车/编队共用 `GradeTtcAndDecelProximity` |
+| `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | **仅**左右切入区车辆（不含前方行驶区） | 同向+横逼运动学（还要朝路径内收 `≥4°`，车头或速度矢量）；WARNING=横向 TTC **AND** 到达时刻纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC AND 横向 TTC；**汇入已报则仅抑制同侧**。默认 `use_frenet_lat_ttc`：横逼和 TTC 用 `SL_l_dot` | 3 帧；**只点 `front_warn`** |
+| `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 前方行驶区车辆 | 速度 `>=1m/s` 且航向差 `>=150°`；另须碰撞 TTC。**不用软 TTC**。`is_static` 不跳过拦截 | 3 帧；HMI=拦截闩锁；账本与前车/编队共用 `GradeTtcAndDecelProximity` |
 
-侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 CRITICAL 再 IMM 再 WARN）。**汇入 / 切入的 IMMINENT、CRITICAL 必须碰 TTC 与横向 TTC 同时到档**。汇入 WARNING 仍只看横向 TTC；切入 WARNING 还要过到达时刻纵向窗（滤掉远距超车）。
+侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 CRITICAL 再 IMM 再 WARN）。**汇入 / 切入的 IMMINENT、CRITICAL 必须碰 TTC 与横向 TTC 同时到档**。汇入 WARNING 仍只看横向 TTC；切入 WARNING 还要过到达时刻纵向窗（滤掉远距超车）。横向 TTC = `(gap − 0.1 m) / v_close`（挤压间距路径仍用原始 gap）。`gap = |SL_l| − 自车半宽 − 目标路径法向半宽`（`0.5(|L sin θ|+|W cos θ|)`，θ 相对规划路径）。挤压 / 切入默认 `use_frenet_lat_ttc=true`（v_close=`SL_l_dot`）；关则回退车体 `vel_y_rel`。挤压同向横向 TTC 还要车头朝路径内收 `≥8°`。切入运动学取车头与速度矢量较大者 `≥4°`（`min_inward_heading_deg`，挡住弯道内侧平行车、放过变道航向滞后）。汇入仍用 `vel_y_rel`。
 
 | 档 | 碰撞 TTC（汇入 / 切入） | 横向 TTC（要 `v≥0.3`） | 关系（汇入 / 切入） | 已经贴着（仅挤压） |
 |---|---|---|---|---|
@@ -321,7 +321,7 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 7. **OCC 刹停廊道未实质接入**。  
 8. **侧向汇入强依赖 `scene_context.ramp`**，非匝道语境会漏报。  
 9. **wrong-way 产品映射仍待确认**（配置注释）。  
-10. **后向快速接近**：变道中才评；碰 TTC 或间隙 TTC（无裸相对速度）；点 `rear_warn` + 变道侧灯；禁刹且只禁变道侧。
+10. **后向快速接近**：变道中才评；碰 TTC 或间隙 TTC（无裸相对速度）；点 `rear_warn` + **目标左右灯**（正后方回退变道侧）；禁刹且只禁变道侧。
 
 ---
 

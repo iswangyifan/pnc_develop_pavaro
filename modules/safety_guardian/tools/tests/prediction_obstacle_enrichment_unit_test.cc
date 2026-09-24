@@ -196,6 +196,49 @@ void TestFrenetRearOnEgoHistory() {
              "faster rear SL_s_dot is relative along history");
 }
 
+std::vector<WorldModelTrajectoryPoint> MakeStraightPath(double v_mps) {
+  WorldModelTrajectoryPoint start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.v = v_mps;
+  WorldModelTrajectoryPoint end;
+  end.x = 50.0;
+  end.y = 0.0;
+  end.theta = 0.0;
+  end.s = 50.0;
+  end.v = v_mps;
+  return {start, end};
+}
+
+void TestSoftTtcSubtractsSafetyMargin() {
+  PredictionObstacleEnrichmentOptions options;
+  options.ttc_safety_margin_m = 0.8;
+  WorldModelObstacle obstacle = MakeBoxObstacle(20, 20.0, 0.0, 4.0, 2.0);
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  EnrichPredictionObstacle(MakeEgo(), 4.0, 1.0, MakeStraightPath(10.0), nullptr,
+                           options, nullptr, nullptr, &obstacle);
+  // gap = 20 - 6.521 - 2 = 11.479; remaining = 10.679; closing = 10 m/s
+  const double expected = (20.0 - 6.521 - 2.0 - 0.8) / 10.0;
+  ExpectTrue(std::fabs(obstacle.ttc_sec - expected) < 1.0e-6,
+             "soft TTC must use gap minus 0.8 m safety margin");
+}
+
+void TestSoftTtcZeroWhenInsideSafetyMargin() {
+  PredictionObstacleEnrichmentOptions options;
+  options.ttc_safety_margin_m = 0.8;
+  // gap = 9.021 - 6.521 - 2 = 0.5 < 0.8 ⇒ TTC = 0
+  WorldModelObstacle obstacle = MakeBoxObstacle(21, 9.021, 0.0, 4.0, 2.0);
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  EnrichPredictionObstacle(MakeEgo(), 4.0, 1.0, MakeStraightPath(10.0), nullptr,
+                           options, nullptr, nullptr, &obstacle);
+  ExpectTrue(obstacle.ttc_sec == 0.0,
+             "soft TTC must be 0 when remaining gap after 0.8 m is not positive");
+}
+
 void TestHitchGapIsNotEgoBody() {
   // Artificial split so a gap exists. Production tractor/trailer boxes overlap
   // at the fifth wheel; this only checks the "gap is not body" rule.
@@ -214,10 +257,137 @@ void TestHitchGapIsNotEgoBody() {
              "hitch-gap obstacle may still sit in rear corridor");
 }
 
+void TestInternalKalmanIgnoresPerceptionAccel() {
+  ObstacleAccelFilterState filter;
+  WorldModelObstacle obstacle = MakeBoxObstacle(30, 20.0, 0.0, 4.0, 2.0);
+  obstacle.vx = 8.0;
+  obstacle.vy = 0.0;
+  obstacle.has_acceleration = true;
+  obstacle.ax = -9.0;
+  obstacle.ay = 4.0;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), nullptr,
+                           PredictionObstacleEnrichmentOptions{}, &filter,
+                           nullptr, &obstacle);
+  ExpectTrue(obstacle.has_acceleration,
+             "internal kinematic estimate always sets has_acceleration");
+  ExpectTrue(std::fabs(obstacle.ax) < 1.0,
+             "perception ax must not be copied into the estimate");
+  ExpectTrue(std::fabs(obstacle.ay) < 1.0,
+             "perception ay must not be copied into the estimate");
+}
+
+void TestKalmanPrefersPositionOverRadarLateralSpeed() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(31, 15.0, 2.0, 4.0, 2.0);
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+
+  obstacle.x = 15.0;
+  obstacle.y = 1.8;  // Δy = -0.2 m / 0.1 s ⇒ about -2 m/s
+  obstacle.vx = 0.0;
+  obstacle.vy = -20.0;  // radar spike
+  obstacle.has_acceleration = true;
+  obstacle.ax = 0.0;
+  obstacle.ay = 0.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.1, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+  ExpectTrue(obstacle.vy < 0.0, "closing lateral motion should stay negative");
+  ExpectTrue(std::fabs(obstacle.vy) < 8.0,
+             "radar lateral-speed spike must not pass through the Kalman");
+  ExpectTrue(std::fabs(obstacle.vel_y_rel + 2.0) < 3.0,
+             "lateral velocity should track position history more than radar");
+}
+
+void TestKalmanConstantSpeedAccelStaysSmall() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(32, 10.0, 0.0, 4.0, 2.0);
+  for (int i = 0; i < 10; ++i) {
+    const double t = 1.0 + 0.1 * static_cast<double>(i);
+    obstacle.x = 10.0 + 8.0 * 0.1 * static_cast<double>(i);
+    obstacle.y = 0.0;
+    obstacle.vx = 8.0;
+    obstacle.vy = 0.0;
+    obstacle.has_acceleration = true;
+    obstacle.ax = -5.0;
+    EnrichPredictionObstacle(ego, 0.0, t, MakeStraightPath(0.0), nullptr,
+                             options, &filter, nullptr, &obstacle);
+  }
+  ExpectTrue(obstacle.has_acceleration, "constant-speed track has accel flag");
+  ExpectTrue(std::fabs(obstacle.vx - 8.0) < 1.5,
+             "longitudinal speed should stay near the position rate");
+  ExpectTrue(std::fabs(obstacle.ax) < 1.5,
+             "constant-speed track should not keep a large accel");
+}
+
+void TestZeroAyWhenAbsLLarge() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  ego.lateral_acceleration_mps2 = 0.8;
+  WorldModelObstacle obstacle = MakeBoxObstacle(40, 10.0, -4.5, 4.0, 2.0);
+  obstacle.vx = 8.0;
+  obstacle.vy = 0.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+  ExpectTrue(std::fabs(obstacle.sl_coordinate.SL_l + 4.5) < 0.2,
+             "adjacent obstacle stays at large |l|");
+  ExpectNear(obstacle.ay, 0.0, 1.0e-9,
+             "large |l| must zero world-frame ay for kinematic collision");
+}
+
+void TestKeepsAyWhenInEgoLane() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  ego.lateral_acceleration_mps2 = 0.8;
+  WorldModelObstacle obstacle = MakeBoxObstacle(41, 10.0, 0.3, 4.0, 2.0);
+  obstacle.vx = 8.0;
+  obstacle.vy = 0.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+  ExpectTrue(std::fabs(obstacle.sl_coordinate.SL_l) < 0.5,
+             "in-lane obstacle has small |l|");
+  ExpectTrue(std::fabs(obstacle.ay - 0.8) < 0.15,
+             "in-lane world ay should keep ego/Kalman lateral accel");
+}
+
+void TestZeroAyWhenSideRegion() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.kinematic_zero_ay_abs_l_m = 10.0;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  ego.lateral_acceleration_mps2 = 0.8;
+  WorldModelObstacle obstacle = MakeBoxObstacle(42, 3.0, -2.3, 2.0, 1.0);
+  obstacle.vx = 8.0;
+  obstacle.vy = 0.0;
+  const EgoRegionMap region_map = MakeRegionMap();
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), &region_map,
+                           options, &filter, nullptr, &obstacle);
+  ExpectTrue(obstacle.region.ego_right_area,
+             "fixture must sit in ego_right_area");
+  ExpectNear(obstacle.ay, 0.0, 1.0e-9,
+             "side-region obstacle must zero ay even if |l| gate is loose");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
+  deepway::safety_guardian::TestSoftTtcSubtractsSafetyMargin();
+  deepway::safety_guardian::TestSoftTtcZeroWhenInsideSafetyMargin();
   deepway::safety_guardian::TestTractorOverlapIsExclusiveEgoBody();
   deepway::safety_guardian::TestTrailerOverlapIsExclusiveEgoBody();
   deepway::safety_guardian::TestHitchGapIsNotEgoBody();
@@ -225,6 +395,12 @@ int main() {
   deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
   deepway::safety_guardian::TestFrenetOnPredictedPath();
   deepway::safety_guardian::TestFrenetRearOnEgoHistory();
+  deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
+  deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
+  deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();
+  deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
+  deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
+  deepway::safety_guardian::TestZeroAyWhenSideRegion();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"
               << std::endl;

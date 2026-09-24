@@ -118,6 +118,10 @@ void SafetyOutputConversion(
     case SafetyOutput::AES_LON_RISK:
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::AES_LON_RISK);
       break;
+    case SafetyOutput::VEHICLE_HARD_STEERING_RISK:
+      msg->set_risk_type(
+          safety_msgs::msg::SafetyOutput::VEHICLE_HARD_STEERING_RISK);
+      break;
     case SafetyOutput::RESERVE_1:
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_1);
       break;
@@ -244,6 +248,19 @@ void SafetyOutputConversion(
 
   msg->mutable_safety_monitor_debug()->set_is_overlap_occ_timer(
       proto.safety_monitor_debug().is_overlap_occ_timer());
+
+  msg->mutable_safety_monitor_debug()->set_is_sway(
+      proto.safety_monitor_debug().is_sway());
+  msg->mutable_safety_monitor_debug()->set_is_sway_warn(
+      proto.safety_monitor_debug().is_sway_warn());
+  msg->mutable_safety_monitor_debug()->set_is_sway_brake(
+      proto.safety_monitor_debug().is_sway_brake());
+  msg->mutable_safety_monitor_debug()->set_sway_count(
+      proto.safety_monitor_debug().sway_count());
+  msg->mutable_safety_monitor_debug()->set_sway_state(
+      proto.safety_monitor_debug().sway_state());
+  msg->mutable_safety_monitor_debug()->set_sway_steer_angle_deg(
+      proto.safety_monitor_debug().sway_steer_angle_deg());
 
   msg->mutable_safety_monitor_debug()->set_front_left_slip_rate(
       proto.safety_monitor_debug().front_left_slip_rate());

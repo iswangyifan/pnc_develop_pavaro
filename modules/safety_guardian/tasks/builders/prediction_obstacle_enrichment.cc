@@ -36,6 +36,13 @@ geom::Point2D WorldVectorToEgo(double world_x, double world_y,
           -world_x * axes.sin_h + world_y * axes.cos_h};
 }
 
+// Ego-frame vector -> world / localization axes.
+geom::Point2D EgoVectorToWorld(double ego_x, double ego_y,
+                               const EgoFrameAxes& axes) {
+  return {ego_x * axes.cos_h - ego_y * axes.sin_h,
+          ego_x * axes.sin_h + ego_y * axes.cos_h};
+}
+
 // World point -> ego frame relative to ego pose.
 geom::Point2D WorldPointToEgo(double world_x, double world_y, double ego_x,
                               double ego_y, const EgoFrameAxes& axes) {
@@ -404,66 +411,300 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
                               options);
 }
 
-}  // namespace
+struct AxisKalmanOptions {
+  double jerk_std = 2.5;
+  double pos_std = 0.5;
+  double vel_std = 2.0;
+  double vel_gate = 6.0;
+  double accel_limit = 5.0;
+};
 
-bool NeedsVelocityBasedAcceleration(const WorldModelObstacle& obstacle) {
-  if (!obstacle.has_acceleration) {
-    return true;
+void ZeroMat3(double m[3][3]) {
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      m[i][j] = 0.0;
+    }
   }
-  // Treat near-zero reported acceleration as "no useful accel".
-  return std::abs(obstacle.ax) <= kEps && std::abs(obstacle.ay) <= kEps;
 }
 
-void UpdateVelocityBasedAcceleration(
-    double timestamp_sec, double vx, double vy,
+void CopyMat3(const double src[3][3], double dst[3][3]) {
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      dst[i][j] = src[i][j];
+    }
+  }
+}
+
+void MulMat3(const double a[3][3], const double b[3][3], double c[3][3]) {
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      c[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+    }
+  }
+}
+
+void TransposeMat3(const double a[3][3], double at[3][3]) {
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      at[j][i] = a[i][j];
+    }
+  }
+}
+
+void SymmetrizeMat3(double m[3][3]) {
+  m[0][1] = m[1][0] = 0.5 * (m[0][1] + m[1][0]);
+  m[0][2] = m[2][0] = 0.5 * (m[0][2] + m[2][0]);
+  m[1][2] = m[2][1] = 0.5 * (m[1][2] + m[2][1]);
+}
+
+void InitAxisKalman(ObstacleAxisKalmanState* state, double p, double v,
+                    const AxisKalmanOptions& options) {
+  if (state == nullptr) {
+    return;
+  }
+  state->initialized = true;
+  state->p = p;
+  state->v = v;
+  state->a = 0.0;
+  ZeroMat3(state->P);
+  const double pos_var = options.pos_std * options.pos_std;
+  const double vel_var = options.vel_std * options.vel_std;
+  const double acc_var =
+      options.accel_limit * options.accel_limit * 0.25;
+  state->P[0][0] = std::max(pos_var, 0.01);
+  state->P[1][1] = std::max(vel_var, 0.25);
+  state->P[2][2] = std::max(acc_var, 1.0);
+}
+
+void PredictAxisKalman(ObstacleAxisKalmanState* state, double dt,
+                       const AxisKalmanOptions& options) {
+  if (state == nullptr || !state->initialized || dt <= kEps) {
+    return;
+  }
+  const double dt2 = dt * dt;
+  const double dt3 = dt2 * dt;
+  const double dt4 = dt2 * dt2;
+  const double dt5 = dt4 * dt;
+  double F[3][3] = {{1.0, dt, 0.5 * dt2}, {0.0, 1.0, dt}, {0.0, 0.0, 1.0}};
+  const double p = state->p + state->v * dt + 0.5 * state->a * dt2;
+  const double v = state->v + state->a * dt;
+  state->p = p;
+  state->v = v;
+
+  double FP[3][3];
+  double Ft[3][3];
+  double FPFt[3][3];
+  MulMat3(F, state->P, FP);
+  TransposeMat3(F, Ft);
+  MulMat3(FP, Ft, FPFt);
+
+  const double q = options.jerk_std * options.jerk_std;
+  FPFt[0][0] += q * dt5 / 20.0;
+  FPFt[0][1] += q * dt4 / 8.0;
+  FPFt[0][2] += q * dt3 / 6.0;
+  FPFt[1][0] += q * dt4 / 8.0;
+  FPFt[1][1] += q * dt3 / 3.0;
+  FPFt[1][2] += q * dt2 / 2.0;
+  FPFt[2][0] += q * dt3 / 6.0;
+  FPFt[2][1] += q * dt2 / 2.0;
+  FPFt[2][2] += q * dt;
+  SymmetrizeMat3(FPFt);
+  CopyMat3(FPFt, state->P);
+}
+
+// Scalar measurement with H selecting state index 0 (position) or 1 (velocity).
+void UpdateAxisScalar(ObstacleAxisKalmanState* state, int index, double z,
+                      double r) {
+  if (state == nullptr || !state->initialized || index < 0 || index > 1 ||
+      !std::isfinite(z) || r <= kEps) {
+    return;
+  }
+  const double x[3] = {state->p, state->v, state->a};
+  const double y = z - x[index];
+  const double s = state->P[index][index] + r;
+  if (s <= kEps) {
+    return;
+  }
+  const double k0 = state->P[0][index] / s;
+  const double k1 = state->P[1][index] / s;
+  const double k2 = state->P[2][index] / s;
+  state->p += k0 * y;
+  state->v += k1 * y;
+  state->a += k2 * y;
+
+  double IKH[3][3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+  IKH[0][index] -= k0;
+  IKH[1][index] -= k1;
+  IKH[2][index] -= k2;
+  double Pnew[3][3];
+  MulMat3(IKH, state->P, Pnew);
+  // Joseph: P = (I-KH)P(I-KH)' + K R K'
+  double IKHt[3][3];
+  double tmp[3][3];
+  TransposeMat3(IKH, IKHt);
+  MulMat3(Pnew, IKHt, tmp);
+  tmp[0][0] += k0 * k0 * r;
+  tmp[0][1] += k0 * k1 * r;
+  tmp[0][2] += k0 * k2 * r;
+  tmp[1][0] += k1 * k0 * r;
+  tmp[1][1] += k1 * k1 * r;
+  tmp[1][2] += k1 * k2 * r;
+  tmp[2][0] += k2 * k0 * r;
+  tmp[2][1] += k2 * k1 * r;
+  tmp[2][2] += k2 * k2 * r;
+  SymmetrizeMat3(tmp);
+  CopyMat3(tmp, state->P);
+}
+
+void SuppressAdjacentLaneLateralAccel(
+    bool has_frenet, const PredictionObstacleEnrichmentOptions& options,
+    WorldModelObstacle* obstacle) {
+  if (obstacle == nullptr) {
+    return;
+  }
+  double abs_l = 0.0;
+  bool has_lat = false;
+  if (has_frenet && std::isfinite(obstacle->sl_coordinate.SL_l)) {
+    abs_l = std::fabs(obstacle->sl_coordinate.SL_l);
+    has_lat = true;
+  } else if (std::isfinite(obstacle->y)) {
+    abs_l = std::fabs(obstacle->y);
+    has_lat = true;
+  }
+  const bool far_laterally =
+      has_lat && options.kinematic_zero_ay_abs_l_m > kEps &&
+      abs_l >= options.kinematic_zero_ay_abs_l_m;
+  const bool adjacent_lane =
+      obstacle->region.ego_left_area || obstacle->region.ego_right_area;
+  if (far_laterally || adjacent_lane) {
+    obstacle->ay = 0.0;
+  }
+}
+
+void ClampAxisAccel(ObstacleAxisKalmanState* state, double limit) {
+  if (state == nullptr || !state->initialized || limit <= kEps) {
+    return;
+  }
+  state->a = std::max(-limit, std::min(limit, state->a));
+}
+
+void UpdateAxisKalman(ObstacleAxisKalmanState* state, double dt, double z_p,
+                      double z_v, const AxisKalmanOptions& options) {
+  if (state == nullptr) {
+    return;
+  }
+  const double v_init =
+      (std::isfinite(z_v) && std::fabs(z_v) <= options.vel_gate) ? z_v : 0.0;
+  if (!state->initialized) {
+    InitAxisKalman(state, std::isfinite(z_p) ? z_p : 0.0, v_init, options);
+    return;
+  }
+  if (std::isfinite(dt) && dt > kEps) {
+    PredictAxisKalman(state, dt, options);
+  }
+  if (std::isfinite(z_p)) {
+    UpdateAxisScalar(state, 0, z_p, options.pos_std * options.pos_std);
+  }
+  if (std::isfinite(z_v) &&
+      std::fabs(z_v - state->v) <= options.vel_gate) {
+    UpdateAxisScalar(state, 1, z_v, options.vel_std * options.vel_std);
+  }
+  ClampAxisAccel(state, options.accel_limit);
+}
+
+void UpdateObstacleKinematicFilter(
+    const EgoState& ego, double timestamp_sec,
     const PredictionObstacleEnrichmentOptions& options,
-    ObstacleAccelFilterState* filter, double* ax, double* ay) {
-  if (filter == nullptr || ax == nullptr || ay == nullptr) {
-    return;
-  }
-  if (!std::isfinite(timestamp_sec) || !std::isfinite(vx) ||
-      !std::isfinite(vy)) {
-    *ax = filter->filtered_ax;
-    *ay = filter->filtered_ay;
+    ObstacleAccelFilterState* filter, WorldModelObstacle* obstacle) {
+  if (filter == nullptr || obstacle == nullptr) {
+    if (obstacle != nullptr) {
+      obstacle->has_acceleration = true;
+      obstacle->ax = 0.0;
+      obstacle->ay = 0.0;
+    }
     return;
   }
 
-  if (!filter->has_prev) {
-    filter->has_prev = true;
+  const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
+  const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
+  const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
+  const geom::Point2D rel_v_world = {obstacle->vx - ego_v_world.x,
+                                     obstacle->vy - ego_v_world.y};
+  const geom::Point2D z_v =
+      WorldVectorToEgo(rel_v_world.x, rel_v_world.y, axes);
+  const double z_p_lon = obstacle->x;
+  const double z_p_lat = obstacle->y;
+
+  AxisKalmanOptions lon_opt;
+  lon_opt.jerk_std = options.kinematic_lon_jerk_std;
+  lon_opt.pos_std = options.kinematic_lon_pos_std_m;
+  lon_opt.vel_std = options.kinematic_lon_vel_std_mps;
+  lon_opt.vel_gate = options.kinematic_lon_vel_gate_mps;
+  lon_opt.accel_limit = options.kinematic_lon_accel_limit_mps2;
+  AxisKalmanOptions lat_opt;
+  lat_opt.jerk_std = options.kinematic_lat_jerk_std;
+  lat_opt.pos_std = options.kinematic_lat_pos_std_m;
+  lat_opt.vel_std = options.kinematic_lat_vel_std_mps;
+  lat_opt.vel_gate = options.kinematic_lat_vel_gate_mps;
+  lat_opt.accel_limit = options.kinematic_lat_accel_limit_mps2;
+
+  double dt = 0.0;
+  bool reinit = !filter->has_prev || !std::isfinite(timestamp_sec);
+  if (filter->has_prev && std::isfinite(timestamp_sec)) {
+    dt = timestamp_sec - filter->prev_time_sec;
+    if (dt < 0.0 || dt > options.kinematic_max_dt_sec) {
+      reinit = true;
+    } else if (dt < options.kinematic_min_dt_sec) {
+      dt = 0.0;
+    }
+  }
+  if (reinit) {
+    dt = 0.0;
+    filter->lon.initialized = false;
+    filter->lat.initialized = false;
+  }
+
+  UpdateAxisKalman(&filter->lon, dt, z_p_lon, z_v.x, lon_opt);
+  UpdateAxisKalman(&filter->lat, dt, z_p_lat, z_v.y, lat_opt);
+  filter->has_prev = true;
+  if (std::isfinite(timestamp_sec)) {
     filter->prev_time_sec = timestamp_sec;
-    filter->prev_vx = vx;
-    filter->prev_vy = vy;
-    filter->filtered_ax = 0.0;
-    filter->filtered_ay = 0.0;
-    *ax = 0.0;
-    *ay = 0.0;
-    return;
   }
 
-  const double dt = timestamp_sec - filter->prev_time_sec;
-  filter->prev_time_sec = timestamp_sec;
-  const double prev_vx = filter->prev_vx;
-  const double prev_vy = filter->prev_vy;
-  filter->prev_vx = vx;
-  filter->prev_vy = vy;
+  const geom::Point2D v_abs_ego = {filter->lon.v + ego.speed_mps,
+                                   filter->lat.v + ego.lateral_speed_mps};
+  const geom::Point2D a_abs_ego = {filter->lon.a + ego.acceleration_mps2,
+                                   filter->lat.a +
+                                       ego.lateral_acceleration_mps2};
+  const geom::Point2D v_world =
+      EgoVectorToWorld(v_abs_ego.x, v_abs_ego.y, axes);
+  const geom::Point2D a_world =
+      EgoVectorToWorld(a_abs_ego.x, a_abs_ego.y, axes);
+  obstacle->vx = v_world.x;
+  obstacle->vy = v_world.y;
+  obstacle->ax = a_world.x;
+  obstacle->ay = a_world.y;
+  obstacle->has_acceleration = true;
+}
 
-  if (dt < options.accel_estimate_min_dt_sec ||
-      dt > options.accel_estimate_max_dt_sec) {
-    *ax = filter->filtered_ax;
-    *ay = filter->filtered_ay;
-    return;
+}  // namespace
+
+std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
+    const EgoState& ego, const WorldModelHistoryTrajectory& ego_history,
+    const std::vector<WorldModelTrajectoryPoint>& predicted_path) {
+  std::vector<WorldModelTrajectoryPoint> path;
+  path.reserve((ego_history.HasPath() ? ego_history.points.size() : 0U) +
+               predicted_path.size());
+  if (ego_history.HasPath() && IsFiniteWorldPose(ego)) {
+    for (const auto& point : ego_history.points) {
+      AppendFrenetPathPoint(HistoryPointToVehicle(point, ego), &path);
+    }
   }
-
-  const double raw_ax = (vx - prev_vx) / dt;
-  const double raw_ay = (vy - prev_vy) / dt;
-  const double alpha =
-      std::max(0.0, std::min(1.0, options.accel_filter_alpha));
-  filter->filtered_ax =
-      alpha * raw_ax + (1.0 - alpha) * filter->filtered_ax;
-  filter->filtered_ay =
-      alpha * raw_ay + (1.0 - alpha) * filter->filtered_ay;
-  *ax = filter->filtered_ax;
-  *ay = filter->filtered_ay;
+  for (const auto& point : predicted_path) {
+    AppendFrenetPathPoint(point, &path);
+  }
+  RecomputeFrenetPathS(&path);
+  return path;
 }
 
 std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
@@ -502,32 +743,12 @@ void EnrichPredictionObstacle(
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
 
-  // ----- 2) Ego-frame relative kinematics -----
+  // ----- 2) Ego-frame relative kinematics (CA Kalman; ignore perception a) -----
+  UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
+                                obstacle);
   const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
   const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
-
-  // No / empty perception acceleration: differentiate velocity + LPF, then
-  // form relative accel. Otherwise use reported ax/ay.
-  if (NeedsVelocityBasedAcceleration(*obstacle)) {
-    double estimated_ax = 0.0;
-    double estimated_ay = 0.0;
-    UpdateVelocityBasedAcceleration(timestamp_sec, obstacle->vx, obstacle->vy,
-                                    options, accel_filter, &estimated_ax,
-                                    &estimated_ay);
-    obstacle->ax = estimated_ax;
-    obstacle->ay = estimated_ay;
-    // Keep has_acceleration false so downstream knows this is estimated.
-  } else if (accel_filter != nullptr) {
-    // Seed filter from reported accel so a later dropout stays continuous.
-    accel_filter->has_prev = true;
-    accel_filter->prev_time_sec = timestamp_sec;
-    accel_filter->prev_vx = obstacle->vx;
-    accel_filter->prev_vy = obstacle->vy;
-    accel_filter->filtered_ax = obstacle->ax;
-    accel_filter->filtered_ay = obstacle->ay;
-  }
-
   const geom::Point2D rel_v_world = {obstacle->vx - ego_v_world.x,
                                      obstacle->vy - ego_v_world.y};
   const geom::Point2D rel_a_world = {obstacle->ax - ego_a_world.x,
@@ -552,11 +773,15 @@ void EnrichPredictionObstacle(
     obstacle->sl_coordinate.SL_l = projection.l;
     // Path is in the current vehicle frame, so use ego-relative velocity.
     obstacle->sl_coordinate.SL_s_dot =
-        obstacle->vel_x_rel * projection.tangent_x +
-        obstacle->vel_y_rel * projection.tangent_y;
+        obstacle->vx * projection.tangent_x +
+        obstacle->vy * projection.tangent_y - projection.path_speed;
+    // Left-positive dl/dt: obstacle velocity along the path normal.
+    // Squeeze / cut-in lat TTC may use this instead of body-frame vel_y_rel.
     obstacle->sl_coordinate.SL_l_dot =
-        obstacle->vel_x_rel * (-projection.tangent_y) +
-        obstacle->vel_y_rel * projection.tangent_x;
+        obstacle->vx * (-projection.tangent_y) +
+        obstacle->vy * projection.tangent_x;
+    obstacle->sl_coordinate.path_heading =
+        std::atan2(projection.tangent_y, projection.tangent_x);
     has_frenet = true;
     if (frenet_projected != nullptr) {
       *frenet_projected = true;
@@ -571,8 +796,7 @@ void EnrichPredictionObstacle(
     obstacle->ttc_sec = options.no_risk_time_sec;
     obstacle->thw_sec = options.no_risk_time_sec;
   } else {
-    const double path_heading =
-        std::atan2(projection.tangent_y, projection.tangent_x);
+    const double path_heading = obstacle->sl_coordinate.path_heading;
     const double heading_rel =
         geom::NormalizeAngle(obstacle->heading - path_heading);
     const double obs_half_extent = ObstacleLongitudinalHalfExtent(
@@ -601,9 +825,15 @@ void EnrichPredictionObstacle(
           ego_a_world.x * projection.tangent_x +
           ego_a_world.y * projection.tangent_y;
       const double closing_accel = -(obs_a_along - ego_a_along);
-      obstacle->ttc_sec =
-          SolveClosingTime(gap_m, closing_speed, closing_accel,
-                           options.no_risk_time_sec);
+      const double remaining_gap_m =
+          gap_m - std::max(0.0, options.ttc_safety_margin_m);
+      if (remaining_gap_m <= kEps) {
+        obstacle->ttc_sec = 0.0;
+      } else {
+        obstacle->ttc_sec =
+            SolveClosingTime(remaining_gap_m, closing_speed, closing_accel,
+                             options.no_risk_time_sec);
+      }
       // Classical headway uses ego speed, not relative speed.
       const double speed = std::max(0.0, ego_speed_mps);
       obstacle->thw_sec =
@@ -621,6 +851,7 @@ void EnrichPredictionObstacle(
   } else {
     obstacle->region = WorldModelObstacle::Region{};
   }
+  SuppressAdjacentLaneLateralAccel(has_frenet, options, obstacle);
 
   // ----- 6) Temporary fixed confidence -----
   obstacle->confidence = options.default_confidence;

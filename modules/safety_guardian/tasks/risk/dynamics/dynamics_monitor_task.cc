@@ -13,21 +13,8 @@ namespace {
 
 const char* Yn(bool value) { return value ? "Y" : "N"; }
 
-void LogDynamics(const char* name, const DynamicsMonitorCheckResult& held,
-                 bool include_warning = false) {
-  const bool noteworthy =
-      held.triggered || (include_warning && held.warning_active);
-  if (include_warning) {
-    if (noteworthy) {
-      AINFO << name << ": active=" << Yn(held.triggered)
-            << " warning=" << Yn(held.warning_active) << " " << held.info;
-    } else {
-      ADEBUG << name << ": active=" << Yn(held.triggered)
-             << " warning=" << Yn(held.warning_active) << " " << held.info;
-    }
-    return;
-  }
-  if (noteworthy) {
+void LogDynamics(const char* name, const DynamicsMonitorCheckResult& held) {
+  if (held.triggered) {
     AINFO << name << ": active=" << Yn(held.triggered) << " " << held.info;
   } else {
     ADEBUG << name << ": active=" << Yn(held.triggered) << " " << held.info;
@@ -103,9 +90,11 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     return false;
   }
   const auto& config = injector_->internal()->config().dynamics_monitor;
-  auto* alarm =
-      &frame->mutable_safety_codriver_model()->alarms.ego_rollover_warn;
-  alarm->active = false;
+  auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+  alarms->ego_rollover_warn.active = false;
+  alarms->ego_drifting_warn.active = false;
+  alarms->ego_inssufficient_braking_warn.active = false;
+  alarms->road_slippery_warn.active = false;
   if (!config.enabled) {
     slippery_hold_.Reset();
     rollover_hold_.Reset();
@@ -124,6 +113,7 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const auto held_slippery =
       HoldIssue(&slippery_hold_, slippery, timestamp_sec);
+  alarms->road_slippery_warn.active = slippery.triggered;
   LogDynamics("slippery road", held_slippery);
   RecordIssue(held_slippery, frame);
 
@@ -135,8 +125,8 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const auto held_rollover =
       HoldIssue(&rollover_hold_, rollover, timestamp_sec);
-  alarm->active = rollover.warning_active;
-  LogDynamics("vehicle rollover", held_rollover, true);
+  alarms->ego_rollover_warn.active = rollover.triggered;
+  LogDynamics("vehicle rollover", held_rollover);
   RecordIssue(held_rollover, frame);
 
   DynamicsMonitorCheckResult drifting;
@@ -148,17 +138,18 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const auto held_drifting =
       HoldIssue(&drifting_hold_, drifting, timestamp_sec);
+  alarms->ego_drifting_warn.active = drifting.triggered;
   LogDynamics("vehicle drifting", held_drifting);
   RecordIssue(held_drifting, frame);
 
   const auto& control = frame->input_snapshot().control_snapshot;
   const ChassisState chassis_state =
       ego_model.HasChassis() ? ego_model.Chassis() : ChassisState{};
-  const auto held_braking = HoldIssue(
-      &insufficient_braking_hold_,
-      insufficient_braking_check_.Check(chassis_state, control.vehicle_mass_kg,
-                                        control.has_message, config),
-      timestamp_sec);
+  const auto braking = insufficient_braking_check_.Check(
+      chassis_state, control.vehicle_mass_kg, control.has_message, config);
+  const auto held_braking =
+      HoldIssue(&insufficient_braking_hold_, braking, timestamp_sec);
+  alarms->ego_inssufficient_braking_warn.active = braking.triggered;
   LogDynamics("insufficient braking", held_braking);
   RecordIssue(held_braking, frame);
   return true;
