@@ -465,12 +465,13 @@ struct RearFastApproachingAlarmConfig {
   double ttc_sec = 4.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
-  // Deviation side (OR): path [5,60] m mean |y|>0.2, ego turn signal,
-  // lead LC (body turn or maneuver 3/5), or pressing a LANE_MARK.
+  // Deviation side (OR): path [5,60] m mean |y| > path_lateral_eps_m, ego
+  // turn signal, lead LC (body turn or maneuver 3/5), or pressing a LANE_MARK.
   // Then AND gap TTC < ttc_sec. Lane press uses planning_monitor half-width.
   // HMI left/right follows the hit obstacle's SL_l (fallback y; + = left).
   // |lateral| ≤ 0.2 m falls back to the deviation side. Ledger still forbids
   // the deviation side.
+  double path_lateral_eps_m = 0.3;
 };
 
 struct MultipleVruAlarmConfig {

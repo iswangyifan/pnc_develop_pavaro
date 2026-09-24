@@ -34,6 +34,8 @@ struct EgoRegionMap {
 
   geometry::Polygon2D front_blind_area;
   geometry::Polygon2D front_driving_area;
+  // Tractor-only: history corridor from the tractor pose. With trailer: near
+  // edge is the trailer tail (trailer heading), not the tractor origin.
   geometry::Polygon2D ego_rear_area;
   geometry::Polygon2D ego_left_area;
   geometry::Polygon2D ego_right_area;

@@ -486,6 +486,53 @@ std::vector<WorldModelHistoryPoint> HistoryPointsToLocFrame(
   return loc_points;
 }
 
+geom::Point2D BodyRearBumper(const VehicleBodyPose& body) {
+  return OffsetPoint(body.reference, body.heading,
+                     -std::max(0.0, body.rear_offset_m), 0.0);
+}
+
+double AlongHeading(const geom::Point2D& point, const geom::Point2D& origin,
+                    double heading) {
+  return (point.x - origin.x) * std::cos(heading) +
+         (point.y - origin.y) * std::sin(heading);
+}
+
+// Keep history that is already behind the bumper, then append the bumper so
+// the corridor's near edge sits on the trailer/tractor tail.
+std::vector<WorldModelHistoryPoint> ClipHistoryBehindBumper(
+    const std::vector<WorldModelHistoryPoint>& loc_history,
+    const geom::Point2D& bumper, double heading) {
+  std::vector<WorldModelHistoryPoint> clipped;
+  clipped.reserve(loc_history.size() + 1U);
+  for (const auto& point : loc_history) {
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+      continue;
+    }
+    if (AlongHeading({point.x, point.y}, bumper, heading) < -kEpsilon) {
+      clipped.push_back(point);
+    }
+  }
+  WorldModelHistoryPoint tail = {};
+  tail.x = bumper.x;
+  tail.y = bumper.y;
+  tail.theta = heading;
+  clipped.push_back(tail);
+  return clipped;
+}
+
+geom::Polygon2D BuildRearFallbackBox(const geom::Point2D& bumper, double heading,
+                                     double half_width_m, double length_m) {
+  const double length = std::max(0.0, length_m);
+  const double half_width = std::max(0.0, half_width_m);
+  if (length <= kEpsilon || half_width <= kEpsilon) {
+    return {};
+  }
+  return {OffsetPoint(bumper, heading, 0.0, half_width),
+          OffsetPoint(bumper, heading, 0.0, -half_width),
+          OffsetPoint(bumper, heading, -length, -half_width),
+          OffsetPoint(bumper, heading, -length, half_width)};
+}
+
 bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
   if (id == nullptr || text.empty() || text == "-1") {
     return false;
@@ -787,19 +834,44 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     }
   }
 
-  // 4) Rear corridor along ego history, width = ego+left+right lanes.
-  // History stays in world for debug; the corridor is paved in loc.
-  // Reverse freezes history (move-back samples are dropped), so the band is
-  // not a live "behind ego" ROI — leave it empty until forward motion resumes.
+  // 4) Rear corridor, width = ego+left+right lanes. History stays in world
+  // for debug; the corridor is paved in loc. Reverse freezes history, so the
+  // band is not a live "behind ego" ROI — leave it empty until forward
+  // motion resumes. Tractor-only: pave along tractor history from the
+  // current pose. With a trailer: start at the trailer tail (along trailer
+  // heading) so rear-fast ROI sits behind the combination, not the tractor.
   const double rear_half_width =
       0.5 * config.rear_lane_count * lane_width;
-  if (!IsEgoReversing(frame->ego_model()) &&
-      world_model->HasEgoHistoryPath()) {
-    const auto loc_history = HistoryPointsToLocFrame(
-        world_model->QueryEgoHistoryPath().points, ego);
-    regions->ego_rear_area = BuildPathCorridor(
-        loc_history, rear_half_width, std::numeric_limits<double>::infinity(),
-        0.0, false);
+  if (!IsEgoReversing(frame->ego_model())) {
+    if (regions->has_trailer) {
+      const geom::Point2D trailer_tail = BodyRearBumper(trailer);
+      std::vector<WorldModelHistoryPoint> rear_path;
+      if (world_model->HasEgoHistoryPath()) {
+        rear_path = ClipHistoryBehindBumper(
+            HistoryPointsToLocFrame(
+                world_model->QueryEgoHistoryPath().points, ego),
+            trailer_tail, trailer.heading);
+      }
+      if (rear_path.size() >= 2U) {
+        regions->ego_rear_area = BuildPathCorridor(
+            rear_path, rear_half_width,
+            std::numeric_limits<double>::infinity(), 0.0, false);
+      }
+      if (regions->ego_rear_area.size() < 4U) {
+        const double fallback_len = std::max(
+            0.0, injector_->internal()
+                     ->config()
+                     .world_model.history_retain_length_m);
+        regions->ego_rear_area = BuildRearFallbackBox(
+            trailer_tail, trailer.heading, rear_half_width, fallback_len);
+      }
+    } else if (world_model->HasEgoHistoryPath()) {
+      const auto loc_history = HistoryPointsToLocFrame(
+          world_model->QueryEgoHistoryPath().points, ego);
+      regions->ego_rear_area = BuildPathCorridor(
+          loc_history, rear_half_width,
+          std::numeric_limits<double>::infinity(), 0.0, false);
+    }
   }
 
   // 5/6) Wide side bands; 7/8) high-risk body strips. Trailer pose valid →

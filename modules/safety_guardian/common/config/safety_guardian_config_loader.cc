@@ -1430,6 +1430,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &rear_fast.consecutive_frames, line_num,
                      error_message);
   }
+  if (key == "classified_risk.rear_fast_approaching.path_lateral_eps_m") {
+    return ApplyDouble(key, value, &rear_fast.path_lateral_eps_m, line_num,
+                       error_message);
+  }
 
   auto &multiple_vru = config->classified_risk.multiple_vru;
   if (key == "classified_risk.multiple_vru.enabled") {
