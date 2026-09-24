@@ -88,7 +88,7 @@ bool ExpandPolygonX(const geometry::Polygon2D& polygon, double* min_x,
 }
 
 bool EgoLonExtent(const EgoRegionMap& regions,
-                  const EgoRegionMapConfig& region_cfg, double* rear_x,
+                  const EgoGeometryConfig& ego_geometry, double* rear_x,
                   double* front_x) {
   if (rear_x == nullptr || front_x == nullptr) {
     return false;
@@ -103,8 +103,8 @@ bool EgoLonExtent(const EgoRegionMap& regions,
     *front_x = max_x;
     return std::isfinite(min_x) && std::isfinite(max_x) && max_x >= min_x;
   }
-  *front_x = region_cfg.ego_front_offset_m;
-  *rear_x = -region_cfg.ego_rear_offset_m;
+  *front_x = ego_geometry.ego_front_offset_m;
+  *rear_x = -ego_geometry.ego_rear_offset_m;
   return std::isfinite(*rear_x) && std::isfinite(*front_x) &&
          *front_x >= *rear_x;
 }
@@ -380,13 +380,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   SideSqueezeAlarmConfig config;
-  EgoRegionMapConfig region_cfg;
+  EgoGeometryConfig ego_geometry;
   double ego_half_width_m = 1.3;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_squeeze;
-    region_cfg = root.ego_region_map;
-    ego_half_width_m = root.ego_region_map.ego_half_width_m;
+    ego_geometry = root.ego_geometry;
+    ego_half_width_m = ego_geometry.ego_half_width_m;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -409,9 +409,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   const EgoState& ego = frame->ego_model().State();
-  double ego_rear_x = -region_cfg.ego_rear_offset_m;
-  double ego_front_x = region_cfg.ego_front_offset_m;
-  EgoLonExtent(frame->world_model().QueryEgoRegionMap(), region_cfg,
+  double ego_rear_x = -ego_geometry.ego_rear_offset_m;
+  double ego_front_x = ego_geometry.ego_front_offset_m;
+  EgoLonExtent(frame->world_model().QueryEgoRegionMap(), ego_geometry,
                &ego_rear_x, &ego_front_x);
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();

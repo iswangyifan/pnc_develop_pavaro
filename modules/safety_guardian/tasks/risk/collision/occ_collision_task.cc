@@ -534,16 +534,6 @@ CollisionEventDebug BuildCollisionEvent(const OccCollisionCandidate &candidate,
   return event;
 }
 
-PredictionObstacleCollisionConfig BuildOccTractorQueryConfig(
-    const OccCollisionConfig &config) {
-  PredictionObstacleCollisionConfig tractor_query_config;
-  tractor_query_config.ego_half_width_m = config.ego_half_width_m;
-  tractor_query_config.ego_front_offset_m = config.ego_front_offset_m;
-  tractor_query_config.ego_rear_offset_m = config.ego_rear_offset_m;
-  tractor_query_config.lateral_buffer_m = config.lateral_buffer_m;
-  return tractor_query_config;
-}
-
 void RecordOccCandidate(
     OccCollisionCandidate candidate,
     std::unordered_map<std::size_t, OccCollisionCandidate> *candidates_by_index) {
@@ -585,7 +575,8 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     return true;
   }
 
-  const auto &trailer_config = guardian_config.trailer_collision;
+  const auto &trailer_config = guardian_config.ego_geometry.trailer;
+  const auto &ego_geometry = guardian_config.ego_geometry;
   auto *world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();
   const bool trailer_jointed =
@@ -632,8 +623,6 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     mark_evaluated(polygon.index);
   }
 
-  const PredictionObstacleCollisionConfig tractor_query_config =
-      BuildOccTractorQueryConfig(config);
   std::unordered_map<std::size_t, OccCollisionCandidate> candidates_by_index;
   const auto update_candidate =
       [&config, &candidates_by_index, debug](
@@ -682,13 +671,13 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
   CollisionQueryVehicleShape body_shape;
   body_shape.label = "body";
   body_shape.body = "TRACTOR";
-  body_shape.ego_half_width_m = config.ego_half_width_m;
-  body_shape.ego_front_offset_m = config.ego_front_offset_m;
-  body_shape.ego_rear_offset_m = config.ego_rear_offset_m;
+  body_shape.ego_half_width_m = ego_geometry.ego_half_width_m;
+  body_shape.ego_front_offset_m = ego_geometry.ego_front_offset_m;
+  body_shape.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
   body_shape.lateral_buffer_m = 0.0;
 
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer_jointed, trailer_config, config.ego_rear_offset_m);
+      trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
   const double ignore_behind_m = config.ignore_behind_trailer_rear_m;
 
   for (const auto &polygon : static_polygons) {
@@ -713,8 +702,8 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
 
     ++debug->checked_pair_count;
     const auto clearance = QueryStaticPredictionPathCollision(
-        predicted_path, objects, tractor_query_config, trailer_config,
-        trailer_jointed, horizon_sec, /*broad_phase_expansion_m=*/0.0);
+        predicted_path, objects, ego_geometry, trailer_jointed, horizon_sec,
+        /*broad_phase_expansion_m=*/0.0, config.lateral_buffer_m);
     if (!clearance.decision_stage.empty()) {
       SetOccDecisionStage(world_model, polygon.index,
                           clearance.decision_stage.c_str());
@@ -859,8 +848,8 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
         tractor_point.relative_time = time_sec;
         const Polygon2D buffered_tractor = geom::BuildVehicleBoxFromReference(
             ToPoint(tractor_point), tractor_point.theta,
-            config.ego_front_offset_m, config.ego_rear_offset_m,
-            config.ego_half_width_m + config.lateral_buffer_m);
+            ego_geometry.ego_front_offset_m, ego_geometry.ego_rear_offset_m,
+            ego_geometry.ego_half_width_m + config.lateral_buffer_m);
         if (evaluate_polygons(occ.tractor_polygon, buffered_tractor,
                               tractor_point, body_shape, false)) {
           body_overlap_found = true;

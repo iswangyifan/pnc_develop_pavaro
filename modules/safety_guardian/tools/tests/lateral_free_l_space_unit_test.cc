@@ -12,6 +12,7 @@
 #include "common/frame/frame.h"
 #include "common/guardian/guardian_output.h"
 #include "common/risk/risk_evidence.h"
+#include "common/ego/escape_predicted_trajectory.h"
 #include "tasks/action/lateral_free_l_space.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
@@ -348,6 +349,7 @@ void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
     sample.v = speed_mps;
     predicted->trajectory_samples.push_back(sample);
   }
+  ego->planning_ego_predicted_trajectory = *predicted;
 }
 
 void AddFrontCollisionEvidence(Frame* frame, RiskSeverity severity,
@@ -538,6 +540,11 @@ void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
   ExpectTrue(!frame.safety_codriver_model()
                   .lateral_escape_debug.candidates.empty(),
              "overlap<0.5 should search lat_search_space");
+  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
+      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
+    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
+               "feasible dodge with remaining critical risk should brake");
+  }
   if (selected.type == ResponseTrajectoryType::BRAKE) {
     ExpectTrue(selected.reason.find("no feasible offset") != std::string::npos,
                "brake after a wide-front search must be the no-offset fallback");
@@ -565,6 +572,13 @@ void TestTrajectorySearchAllowsLateralWhenImminentOnPath() {
   ExpectTrue(!frame.safety_codriver_model()
                   .lateral_escape_debug.candidates.empty(),
              "imminent on-path should search lat_search_space");
+  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
+      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
+    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
+               "imminent dodge should also command RSS lon brake");
+    ExpectTrue(selected.reason.find("lon brake") != std::string::npos,
+               "lateral selection should record the lon-brake coupling");
+  }
   if (selected.type == ResponseTrajectoryType::BRAKE) {
     ExpectTrue(selected.reason.find("no feasible offset") != std::string::npos,
                "brake after an imminent search must be the no-offset fallback");
@@ -634,6 +648,11 @@ void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
   ExpectTrue(!frame.safety_codriver_model()
                   .lateral_escape_debug.candidates.empty(),
              "overlap<0.5 should search lat_search_space");
+  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
+      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
+    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
+               "small-overlap dodge with remaining critical risk should brake");
+  }
 }
 
 void TestTrajectorySearchBrakesWhenWideObstacleOverlaps() {
@@ -660,6 +679,247 @@ void TestTrajectorySearchBrakesWhenWideObstacleOverlaps() {
              "wide overlapping front should skip lateral search");
 }
 
+SelectedTrajectory MakeStoredLeftEscape() {
+  SelectedTrajectory selected;
+  selected.valid = true;
+  selected.type = ResponseTrajectoryType::LATERAL_LEFT;
+  selected.direction = 1;
+  selected.lateral_shift_m = 1.5;
+  for (int i = 0; i <= 10; ++i) {
+    ResponseTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 1.5;
+    point.theta = 0.0;
+    point.s = static_cast<double>(i);
+    point.curvature = 0.0;
+    selected.points.emplace_back(point);
+  }
+  return selected;
+}
+
+void AddPlanningPathBox(Frame* frame, double x, double y) {
+  WorldModelObstacle obstacle;
+  obstacle.id = 7;
+  obstacle.x = x;
+  obstacle.y = y;
+  obstacle.heading = 0.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.is_static = true;
+  auto* world_model = frame->mutable_world_model();
+  world_model->valid = true;
+  world_model->has_processed_prediction_obstacles = true;
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+}
+
+void TestTrajectorySearchKeepsFollowedEscapeWhenPlanningStillHits() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  // Hits the planning path at y=0, misses the stored left escape at y=1.5.
+  AddPlanningPathBox(&frame, 8.0, -2.0);
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  CaptureFollowedEscapePath(injector->internal().get(), frame,
+                            MakeStoredLeftEscape());
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "search while following a still-colliding planning path");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  ExpectTrue(selected.valid &&
+                 selected.type == ResponseTrajectoryType::LATERAL_LEFT,
+             "planning-path collision should keep the stored left escape");
+  ExpectTrue(selected.reason.find("planning path still collides") !=
+                 std::string::npos,
+             "keep reason should mention planning-path collision");
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  ExpectTrue(debug.avoidance_mode == "HOLD",
+             "clear followed escape should stay in ACTIVE/HOLD");
+  ExpectTrue(debug.evaluated,
+             "follow should still expose the latched path for debug draw");
+  ExpectTrue(debug.candidates.size() == 1U,
+             "follow publishes the current path, not a new left/right search");
+  ExpectTrue(debug.candidates.front().selected &&
+                 debug.candidates.front().valid,
+             "followed path should be the selected debug candidate");
+  ExpectTrue(debug.selected_candidate_id.find("FOLLOWED") != std::string::npos,
+             "debug candidate id should mark the path as followed, not searched");
+  ExpectTrue(debug.candidates.front().avoidance_path.size() ==
+                 selected.points.size(),
+             "debug avoidance path should match the followed selected trajectory");
+}
+
+void TestTrajectorySearchHoldLonBrakeKeepsFollowedPathGeometry() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  auto* ego = frame.mutable_ego_model();
+  ego->state.speed_mps = 10.0;
+  ego->chassis.speed_mps = 10.0;
+  FillStraightPredictedTrajectory(ego, 10.0);
+  AddPlanningPathBox(&frame, 8.0, -2.0);
+
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = RiskSeverity::CRITICAL;
+  ObstacleCollisionDetails details;
+  details.obstacle_id = 91;
+  details.direction = RiskDirection::FRONT;
+  details.longitudinal_distance_m = 12.0;
+  details.lateral_distance_m = 2.5;
+  evidence.details = details;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+
+  SelectedTrajectory stored = MakeStoredLeftEscape();
+  for (auto& point : stored.points) {
+    point.v = 0.0;
+    point.relative_time = 0.0;
+  }
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  CaptureFollowedEscapePath(injector->internal().get(), frame, stored);
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "HOLD plus lon brake should still execute");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  ExpectTrue(selected.valid &&
+                 selected.type == ResponseTrajectoryType::LATERAL_LEFT,
+             "wide-front critical should keep the followed escape, not lon-only brake");
+  ExpectTrue(selected.reason.find("lon brake") != std::string::npos,
+             "imminent ledger should still couple lon brake onto the followed path");
+  ExpectTrue(selected.points.size() >= 3U,
+             "followed path after lon brake still needs geometry");
+  const auto& first = selected.points.front();
+  const auto& last = selected.points.back();
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  ExpectTrue(last.s > first.s + 0.5,
+             "lon-brake resampling must not collapse every sample to stitch s=0");
+  ExpectTrue(last.relative_time > first.relative_time + 0.05,
+             "lon-brake resampling must keep increasing time stamps");
+  const double span = std::hypot(last.x - first.x, last.y - first.y);
+  ExpectTrue(span > 0.5,
+             "HOLD followed avoidance_path must remain a drawable polyline");
+  ExpectTrue(debug.avoidance_mode == "HOLD",
+             "sticky follow with planning still colliding should stay HOLD");
+  ExpectTrue(debug.candidates.front().avoidance_path.size() ==
+                 selected.points.size(),
+             "debug draw path should match the braked followed trajectory");
+}
+
+void TestTrajectorySearchResearchesWhenFollowedEscapeStillHits() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  AddStraightLeadReferenceLine(frame.mutable_world_model());
+  auto* free_l = &frame.mutable_safety_codriver_model()
+                      ->action_workspace.mutable_search_space()
+                      ->lateral_free_l;
+  free_l->lat_search_space.clear();
+  free_l->lat_search_space.push_back(LateralLInterval{-4.5, 4.5});
+  // Hits the stored left escape at y=1.5, but sits ahead of the current bumper
+  // so newly generated quintics that start at ego can still clear it.
+  AddPlanningPathBox(&frame, 10.0, 1.5);
+  frame.mutable_world_model()->processed_prediction_obstacles.back().width =
+      0.8;
+  frame.mutable_world_model()->processed_prediction_obstacles.back().length =
+      2.0;
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  CaptureFollowedEscapePath(injector->internal().get(), frame,
+                            MakeStoredLeftEscape());
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "search should re-search when followed escape still collides");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  ExpectTrue(selected.valid, "re-search should still produce a lateral path");
+  ExpectTrue(selected.reason.find("first feasible") != std::string::npos,
+             "re-search should pick a new lat_search s_end l");
+  ExpectTrue(selected.sticky_target_valid, "new path should latch sticky l");
+  ExpectTrue(std::fabs(selected.sticky_target_l_m - 1.5) > 0.2,
+             "re-search must not keep the old s_end l");
+  ExpectTrue(debug.candidates.size() > 1U,
+             "re-search publishes lat_search candidates, not only FOLLOWED");
+  ExpectTrue(debug.selected_candidate_id.find("FOLLOWED") == std::string::npos,
+             "selected debug candidate should be a searched path");
+  ExpectTrue(debug.avoidance_mode == "HOLD",
+             "successful re-search latches HOLD in the same frame");
+  ExpectTrue(debug.avoidance_reason.find("re-search") != std::string::npos,
+             "FSM reason should record that s_end l was re-searched");
+}
+
+void TestTrajectorySearchCancelsWhenPlanningPathClear() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  AddPlanningPathBox(&frame, 8.0, 20.0);
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  SafetyGuardianConfig config;
+  config.lateral_escape.planning_clear_confirm_frames = 1;
+  injector->internal()->set_config(config);
+  CaptureFollowedEscapePath(injector->internal().get(), frame,
+                            MakeStoredLeftEscape());
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "search with a clear planning path should execute");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  ExpectTrue(!selected.valid,
+             "clear planning path should cancel lateral search");
+  ExpectTrue(selected.reason.find("planning path has no imminent collision") !=
+                 std::string::npos,
+             "cancel reason should mention planning-path clearance");
+}
+
+void TestTrajectorySearchWaitsConfiguredClearFramesBeforeCancel() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  AddPlanningPathBox(&frame, 8.0, 20.0);
+
+  SafetyGuardianConfig config;
+  config.lateral_escape.planning_clear_confirm_frames = 3;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  CaptureFollowedEscapePath(injector->internal().get(), frame,
+                            MakeStoredLeftEscape());
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  for (uint64_t seq = 1; seq <= 2; ++seq) {
+    frame.set_sequence_num(seq);
+    ExpectTrue(task.Execute(&frame, &output),
+               "search should keep executing during confirm frames");
+    const auto& selected =
+        frame.safety_codriver_model().action_workspace.selected_trajectory();
+    ExpectTrue(selected.valid &&
+                   selected.type == ResponseTrajectoryType::LATERAL_LEFT,
+               "clear frames 1-2 should still keep the followed escape");
+  }
+  frame.set_sequence_num(3);
+  ExpectTrue(task.Execute(&frame, &output),
+             "third clear frame should still execute");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  ExpectTrue(!selected.valid,
+             "third consecutive clear frame should cancel search");
+  ExpectTrue(selected.reason.find("planning path has no imminent collision") !=
+                 std::string::npos,
+             "confirmed cancel should mention planning-path clearance");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -683,6 +943,15 @@ int main() {
   deepway::safety_guardian::TestTrajectorySearchIdleWithoutImminentRisk();
   deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenOverlapSmall();
   deepway::safety_guardian::TestTrajectorySearchBrakesWhenWideObstacleOverlaps();
+  deepway::safety_guardian::
+      TestTrajectorySearchKeepsFollowedEscapeWhenPlanningStillHits();
+  deepway::safety_guardian::
+      TestTrajectorySearchHoldLonBrakeKeepsFollowedPathGeometry();
+  deepway::safety_guardian::
+      TestTrajectorySearchResearchesWhenFollowedEscapeStillHits();
+  deepway::safety_guardian::TestTrajectorySearchCancelsWhenPlanningPathClear();
+  deepway::safety_guardian::
+      TestTrajectorySearchWaitsConfiguredClearFramesBeforeCancel();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures << " failure(s)\n";
     return 1;

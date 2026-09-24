@@ -227,12 +227,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vehicle_collision;
-    ego_front_offset_m = root.ego_region_map.ego_front_offset_m;
+    ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
     lead_bound_margin_m = root.ego_region_map.front_driving_lead_bound_margin_m;
-    if (ego_front_offset_m <= 0.0) {
-      ego_front_offset_m =
-          root.prediction_obstacle_collision.ego_front_offset_m;
-    }
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;

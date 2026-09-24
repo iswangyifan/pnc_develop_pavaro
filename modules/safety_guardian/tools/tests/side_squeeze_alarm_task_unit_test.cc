@@ -48,7 +48,7 @@ SafetyGuardianConfig MakeConfig() {
   SafetyGuardianConfig config;
   config.classified_risk.side_squeeze.enabled = true;
   config.classified_risk.side_squeeze.consecutive_frames = 3;
-  config.ego_region_map.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
 

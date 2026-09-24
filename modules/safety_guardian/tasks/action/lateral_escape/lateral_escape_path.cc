@@ -317,19 +317,37 @@ LateralEscapePathPoint FrenetToPathPoint(const RefSample& ref, double path_s,
   return point;
 }
 
+void FillPathCurvature(std::vector<LateralEscapePathPoint>* points) {
+  if (points == nullptr || points->size() < 2U) {
+    return;
+  }
+  for (std::size_t i = 1; i < points->size(); ++i) {
+    auto& current = (*points)[i];
+    const auto& previous = (*points)[i - 1];
+    const double ds =
+        std::hypot(current.x - previous.x, current.y - previous.y);
+    if (ds <= geom::kEpsilon) {
+      current.curvature = previous.curvature;
+      continue;
+    }
+    current.curvature =
+        geom::NormalizeAngle(current.theta - previous.theta) / ds;
+  }
+  (*points)[0].curvature = (*points)[1].curvature;
+}
+
 }  // namespace
 
-LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
+LateralEscapePathPlan PlanLateralEscapePathToTargetL(
     const WorldModel& world_model,
     const EgoModel& ego_model,
     const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
-    int direction_sign,
-    double lateral_shift_m,
+    double target_l,
     const LateralEscapeConfig& escape_config,
     const LateralEscapeQuinticStitch& prev_stitch,
     double max_lateral_acceleration_mps2) {
   LateralEscapePathPlan plan;
-  if (direction_sign == 0 || lateral_shift_m <= geom::kEpsilon) {
+  if (!std::isfinite(target_l)) {
     plan.reject_reason = "ltcp avoidance path empty";
     return plan;
   }
@@ -359,6 +377,8 @@ LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
     return plan;
   }
 
+  double clamped_target_l = target_l;
+
   const double speed_mps = std::max(0.0, ego_model.SpeedMpsOr(0.0));
   const double vy =
       ego_model.HasState() ? ego_model.State().lateral_speed_mps : 0.0;
@@ -377,22 +397,20 @@ LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
                      escape_config.max_stitch_err_m, &start_l, &start_l_dot,
                      &start_l_ddot);
 
-  const double target_l =
-      ego_l + static_cast<double>(direction_sign) * lateral_shift_m;
-  if (std::fabs(target_l - start_l) < 1.0e-6) {
+  if (std::fabs(clamped_target_l - start_l) < 1.0e-6) {
     start_l_dot = 0.0;
     start_l_ddot = 0.0;
-  } else if ((target_l - start_l) * start_l_dot < 0.0) {
+  } else if ((clamped_target_l - start_l) * start_l_dot < 0.0) {
     start_l_dot = 0.0;
     start_l_ddot = 0.0;
   }
 
   const double ds =
-      ComputeLtcpDs(speed_mps, std::fabs(target_l - start_l),
+      ComputeLtcpDs(speed_mps, std::fabs(clamped_target_l - start_l),
                     escape_config.max_consider_path_s_m, remaining_s);
   std::array<double, 6> coeffs{};
-  if (!ComputeQuinticCoefficients(start_l, start_l_dot, start_l_ddot, target_l,
-                                  0.0, 0.0, ds, &coeffs)) {
+  if (!ComputeQuinticCoefficients(start_l, start_l_dot, start_l_ddot,
+                                  clamped_target_l, 0.0, 0.0, ds, &coeffs)) {
     plan.reject_reason = "ltcp avoidance path empty";
     return plan;
   }
@@ -400,6 +418,7 @@ LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
   plan.stitch.valid = true;
   plan.stitch.coeffs = coeffs;
   plan.stitch.total_s_m = ds;
+  plan.target_l_m = clamped_target_l;
   double ay_at_s = 0.0;
   plan.max_frenet_ay_mps2 =
       QuinticMaxFrenetAy(coeffs, ds, speed_mps, &ay_at_s);
@@ -433,16 +452,52 @@ LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
     const double eval_s = std::min(path_s, ds);
     const double l = path_s <= ds + geom::kEpsilon
                          ? EvaluateQuintic(coeffs, eval_s)
-                         : target_l;
+                         : clamped_target_l;
     const double dl = path_s <= ds + geom::kEpsilon
                           ? EvaluateQuinticDerivative(coeffs, eval_s)
                           : 0.0;
     plan.points.emplace_back(
         FrenetToPathPoint(ref, path_s, l, dl, speed_mps));
   }
+  FillPathCurvature(&plan.points);
   if (plan.points.size() < 2 && plan.reject_reason.empty()) {
     plan.reject_reason = "ltcp avoidance path empty";
   }
+  return plan;
+}
+
+LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    int direction_sign,
+    double lateral_shift_m,
+    const LateralEscapeConfig& escape_config,
+    const LateralEscapeQuinticStitch& prev_stitch,
+    double max_lateral_acceleration_mps2) {
+  LateralEscapePathPlan plan;
+  if (direction_sign == 0 || lateral_shift_m <= geom::kEpsilon) {
+    plan.reject_reason = "ltcp avoidance path empty";
+    return plan;
+  }
+  std::vector<RefSample> reference = BuildReferenceFromLead(world_model);
+  if (reference.size() < 2) {
+    reference = BuildReferenceFromTrajectory(fallback_trajectory);
+  }
+  double ego_s = 0.0;
+  double ego_l = 0.0;
+  double ego_theta = 0.0;
+  double ego_kappa = 0.0;
+  if (reference.size() >= 2 &&
+      ProjectToReference(reference, 0.0, 0.0, &ego_s, &ego_l, &ego_theta,
+                         &ego_kappa)) {
+    const double target_l =
+        ego_l + static_cast<double>(direction_sign) * lateral_shift_m;
+    return PlanLateralEscapePathToTargetL(
+        world_model, ego_model, fallback_trajectory, target_l, escape_config,
+        prev_stitch, max_lateral_acceleration_mps2);
+  }
+  plan.reject_reason = "ltcp avoidance path empty";
   return plan;
 }
 

@@ -43,7 +43,7 @@ FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     const std::string& force_include_source_id = std::string());
 
 }  // namespace safety_guardian

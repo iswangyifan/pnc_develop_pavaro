@@ -49,10 +49,10 @@ SafetyGuardianConfig MakeConfig() {
   config.platoon_safety.critical_ttc_sec = 0.8;
   config.platoon_safety.same_direction_heading_deg = 60.0;
   config.platoon_safety.consecutive_frames = 3;
-  config.ego_region_map.ego_front_offset_m = 6.0;
-  config.ego_region_map.ego_rear_offset_m = 1.0;
-  config.ego_region_map.ego_half_width_m = 1.3;
-  config.prediction_obstacle_collision.ego_front_offset_m = 6.0;
+  config.ego_geometry.ego_front_offset_m = 6.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_front_offset_m = 6.0;
   config.world_model.topic_timeout_sec = 1.0;
   return config;
 }

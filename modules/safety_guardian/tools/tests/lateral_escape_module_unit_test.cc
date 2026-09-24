@@ -21,11 +21,15 @@
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/ego/ego_model.h"
+#include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
 #include "common/guardian/guardian_state.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "common/world/world_model.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -224,10 +228,10 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
   world_model.processed_occ_polygons.emplace_back(moving_occ);
   world_model.processed_occ_polygons.emplace_back(far_occ);
 
-  PredictionObstacleCollisionConfig collision_config;
-  collision_config.ego_half_width_m = 1.0;
-  collision_config.ego_front_offset_m = 2.0;
-  collision_config.ego_rear_offset_m = 1.0;
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.0;
+  ego_geometry.ego_front_offset_m = 2.0;
+  ego_geometry.ego_rear_offset_m = 1.0;
   const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
   ExpectTrue(obstacles.size() == 4,
              "scene should collect prediction and OCC obstacles");
@@ -240,7 +244,7 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
       MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0),
       MakeTrajectoryPoint(10.0, 0.0, 10.0, 1.0)};
   const auto filtered = FilterLateralEscapeObstaclePolygonsForSearch(
-      obstacles, trajectory, escape_config, collision_config);
+      obstacles, trajectory, escape_config, ego_geometry);
   ExpectTrue(filtered.size() == 2,
              "scene should keep near and dynamic future-overlap obstacles");
   bool has_dynamic = false;
@@ -270,7 +274,7 @@ void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
   dynamic_occ.vy = 0.0;
   world_model.processed_occ_polygons.emplace_back(dynamic_occ);
 
-  PredictionObstacleCollisionConfig collision_config;
+  EgoGeometryConfig ego_geometry;
   const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
   ExpectTrue(obstacles.size() == 2,
              "classified OCC should replace raw OCC fallback");
@@ -302,7 +306,7 @@ void TestSceneUsesClassifiedPredictionObstaclesWhenAvailable() {
   dynamic_obstacle.vy = -0.5;
   world_model.processed_prediction_obstacles.emplace_back(dynamic_obstacle);
 
-  PredictionObstacleCollisionConfig collision_config;
+  EgoGeometryConfig ego_geometry;
   const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
   ExpectTrue(obstacles.size() == 2,
              "classified prediction should replace raw prediction fallback");
@@ -344,17 +348,17 @@ void TestSearchFindsLeftEscapeWhenRightSideBlocked() {
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.1;
   escape_config.lateral_buffer_m = 0.0;
-  PredictionObstacleCollisionConfig collision_config;
-  collision_config.ego_half_width_m = 1.0;
-  collision_config.ego_front_offset_m = 1.0;
-  collision_config.ego_rear_offset_m = 1.0;
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.0;
+  ego_geometry.ego_front_offset_m = 1.0;
+  ego_geometry.ego_rear_offset_m = 1.0;
 
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
   LateralEscapeSideDebug left_debug;
   std::vector<LateralEscapeSideDebug> candidates;
   const auto left = EvaluateBestLateralEscapeOption(
-      world_model, trajectory, obstacles, escape_config, collision_config, 1,
+      world_model, trajectory, obstacles, escape_config, ego_geometry, 1,
       deadline, &left_debug, &candidates);
   ExpectTrue(left.valid, "left escape should be valid");
   ExpectTrue(left.lateral_shift_m > 0.0 &&
@@ -367,7 +371,7 @@ void TestSearchFindsLeftEscapeWhenRightSideBlocked() {
 
   LateralEscapeSideDebug right_debug;
   const auto right = EvaluateBestLateralEscapeOption(
-      world_model, trajectory, obstacles, escape_config, collision_config, -1,
+      world_model, trajectory, obstacles, escape_config, ego_geometry, -1,
       deadline, &right_debug, nullptr);
   ExpectTrue(!right.valid, "right escape should be blocked");
 }
@@ -427,14 +431,14 @@ void TestLtcpQuinticAvoidancePathConnectsEgoToOffsetLead() {
              "after ds the path should hold target_l on the lead line");
 }
 
-WorldModel MakeStraightLeadWorld() {
+WorldModel MakeStraightLeadWorld(double y = 0.0) {
   WorldModel world_model;
   world_model.has_lead_reference_line = true;
   world_model.lead_reference_line.id = "lead";
   world_model.lead_reference_line.type = "REFERENCE_LINE_LEAD_VEHICLE";
   for (int x = -10; x <= 80; ++x) {
     world_model.lead_reference_line.points.push_back(
-        WorldModelLanePoint{static_cast<double>(x), 0.0});
+        WorldModelLanePoint{static_cast<double>(x), y});
   }
   return world_model;
 }
@@ -502,6 +506,111 @@ void TestLtcpAnalyticAyRejectsExcessiveAcceleration() {
                  std::string::npos,
              "analytic ay check should reject over-limit quintic");
   ExpectTrue(plan.max_frenet_ay_mps2 > 0.01, "recorded ay should exceed the cap");
+}
+
+void TestPlanToTargetLHoldsConstantOffsetOnLiveLead() {
+  EgoModel ego_model;
+  ego_model.has_chassis = true;
+  ego_model.chassis.valid = true;
+  ego_model.chassis.speed_mps = 10.0;
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 40.0;
+
+  const auto plan = PlanLateralEscapePathToTargetL(
+      MakeStraightLeadWorld(-1.5), ego_model, {}, 2.0, escape_config, {}, 3.0);
+  ExpectTrue(plan.points.size() >= 3,
+             "sticky target_l should still sample along the live lead");
+  ExpectNear(plan.target_l_m, 2.0, 1.0e-6,
+             "plan should keep the latched absolute target_l");
+  if (!plan.points.empty()) {
+    ExpectNear(plan.points.front().y, 0.0, 0.08,
+               "s=0 should start at current ego (lead at y=-1.5, ego_l=1.5)");
+  }
+  double y_tail = std::numeric_limits<double>::quiet_NaN();
+  for (const auto& point : plan.points) {
+    if (point.s >= 20.0) {
+      y_tail = point.y;
+    }
+  }
+  ExpectNear(y_tail, 0.5, 0.08,
+             "tail should hold sticky l=2 on the live lead, not restack 1.5+2");
+}
+
+void TestFollowedEscapeRegeneratesStickyTargetOnLiveLead() {
+  Frame frame;
+  *frame.mutable_world_model() = MakeStraightLeadWorld(-1.5);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
+  ego->state.world_x = 0.0;
+  ego->state.world_y = 0.0;
+  ego->state.world_heading = 0.0;
+  ego->state.speed_mps = 10.0;
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = 10.0;
+  ego->has_capability_limits = true;
+  ego->capability_limits.valid = true;
+  ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
+
+  SelectedTrajectory selected;
+  selected.valid = true;
+  selected.type = ResponseTrajectoryType::LATERAL_LEFT;
+  selected.direction = 1;
+  selected.lateral_shift_m = 2.0;
+  selected.sticky_target_valid = true;
+  selected.sticky_target_l_m = 2.0;
+  for (int i = 0; i <= 20; ++i) {
+    ResponseTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 2.0;
+    point.theta = 0.0;
+    point.s = static_cast<double>(i);
+    selected.points.emplace_back(point);
+  }
+
+  auto injector = MakeInjector();
+  CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+  ExpectTrue(injector->internal()->followed_escape_path().sticky_target_valid,
+             "capture should latch the sticky absolute target_l");
+  ExpectNear(injector->internal()->followed_escape_path().sticky_target_l_m, 2.0,
+             1.0e-9, "sticky target_l must not be recomputed from current ego_l");
+
+  SelectedTrajectory followed;
+  ExpectTrue(FillSelectedFromFollowedEscapePath(*injector->internal(), frame,
+                                               &followed),
+             "follow should regenerate the sticky offset on the live lead");
+  ExpectTrue(followed.sticky_target_valid, "regenerated selected keeps sticky l");
+  ExpectNear(followed.sticky_target_l_m, 2.0, 1.0e-9,
+             "follow must not restack shift onto current ego_l");
+  ExpectTrue(followed.points.size() >= 3U, "regenerated path needs geometry");
+  double y_tail = std::numeric_limits<double>::quiet_NaN();
+  for (const auto& point : followed.points) {
+    if (point.s >= 20.0) {
+      y_tail = point.y;
+    }
+  }
+  ExpectNear(y_tail, 0.5, 0.12,
+             "live-lead regen tail is lead_y+sticky_l, not frozen cartesian y=2");
+  ExpectTrue(followed.points.back().s > followed.points.front().s + 1.0,
+             "HOLD regen must keep advancing path s instead of collapsing to stitch");
+  ExpectTrue(followed.points.back().relative_time >
+                 followed.points.front().relative_time + 0.05,
+             "HOLD regen must keep relative_time so later lon-brake resampling can move");
+  const double regen_span = std::hypot(
+      followed.points.back().x - followed.points.front().x,
+      followed.points.back().y - followed.points.front().y);
+  ExpectTrue(regen_span > 1.0,
+             "HOLD regen cartesian path must not be a single stitch point");
+
+  selected.lateral_shift_m = 3.5;
+  selected.sticky_target_l_m = 3.5;
+  CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+  ExpectNear(injector->internal()->followed_escape_path().sticky_target_l_m, 3.5,
+             1.0e-9, "later capture with a new sticky target_l must update the latch");
 }
 
 std::vector<LateralEscapePathPoint> BuildDynamicsTestPath(
@@ -1179,10 +1288,10 @@ void TestFilterForceIncludesPrimaryTarget() {
   far_primary.is_static = true;
   world_model.processed_prediction_obstacles.push_back(far_primary);
 
-  PredictionObstacleCollisionConfig collision_config;
-  collision_config.ego_half_width_m = 1.0;
-  collision_config.ego_front_offset_m = 2.0;
-  collision_config.ego_rear_offset_m = 1.0;
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.0;
+  ego_geometry.ego_front_offset_m = 2.0;
+  ego_geometry.ego_rear_offset_m = 1.0;
   LateralEscapeConfig escape_config;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.8;
@@ -1191,11 +1300,11 @@ void TestFilterForceIncludesPrimaryTarget() {
       MakeTrajectoryPoint(10.0, 0.0, 10.0, 1.0)};
   const auto collected = CollectLateralEscapeObstaclePolygons(world_model);
   const auto without = FilterLateralEscapeObstaclePolygonsForSearch(
-      collected, trajectory, escape_config, collision_config);
+      collected, trajectory, escape_config, ego_geometry);
   ExpectTrue(without.empty(),
              "far primary should be filtered without force-include");
   const auto with = FilterLateralEscapeObstaclePolygonsForSearch(
-      collected, trajectory, escape_config, collision_config, "99");
+      collected, trajectory, escape_config, ego_geometry, "99");
   ExpectTrue(with.size() == 1 && with.front().source_id == "99",
              "force-include must keep MotionPlanner primary target");
 }
@@ -1359,6 +1468,104 @@ void TestTrackingTestModeRequiresHnpActive() {
   ExpectTrackingTestModeSkipped(&missing_frame, "missing HNP");
 }
 
+void FillPlanningPredictedForTracking(Frame* frame, double speed_mps) {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.enabled = true;
+  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
+  config.ego_predicted_trajectory.max_horizon_sec = 4.0;
+  auto* ego = frame->mutable_ego_model();
+  std::vector<WorldModelTrajectoryPoint> path;
+  for (int i = 0; i <= 40; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.kappa = 0.0;
+    point.s = static_cast<double>(i);
+    path.emplace_back(point);
+  }
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = speed_mps;
+  BuildEgoPredictedTrajectory(
+      *ego, path, motion, config.ego_predicted_trajectory,
+      config.ego_geometry, config.ego_geometry.trailer,
+      &ego->planning_ego_predicted_trajectory);
+}
+
+void AddTrackingPlanningBox(Frame* frame, double x, double y) {
+  WorldModelObstacle obstacle;
+  obstacle.id = 7;
+  obstacle.x = x;
+  obstacle.y = y;
+  obstacle.heading = 0.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.is_static = true;
+  auto* world_model = frame->mutable_world_model();
+  world_model->valid = true;
+  world_model->has_processed_prediction_obstacles = true;
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+}
+
+SelectedTrajectory MakeTrackingLeftEscape() {
+  auto plan = BuildTrackerTestTrajectory();
+  plan.type = ResponseTrajectoryType::LATERAL_LEFT;
+  plan.direction = 1;
+  return plan;
+}
+
+void TestTrajectoryTrackingKeepsFollowedEscapeWhenPlanningStillHits() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  FillPlanningPredictedForTracking(&frame, 2.0);
+  AddTrackingPlanningBox(&frame, 8.0, 0.0);
+  auto selected = MakeTrackingLeftEscape();
+  *frame.mutable_safety_codriver_model()
+       ->action_workspace.mutable_selected_trajectory() = selected;
+
+  auto injector = MakeInjector();
+  CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+  GuardianOutput output;
+  TrajectoryTrackingTask task(injector);
+  ExpectTrue(task.Execute(&frame, &output),
+             "tracking should execute while planning still collides");
+  ExpectTrue(injector->internal()->followed_escape_path().valid,
+             "planning-path collision should keep the followed escape");
+  ExpectTrue(output.steering_isvalid || output.decelerate_isvalid,
+             "held escape should still emit a tracking action");
+  ExpectTrue(output.reason.find("planning path has no imminent collision") ==
+                 std::string::npos,
+             "held escape must not use the planning-clear cancel reason");
+}
+
+void TestTrajectoryTrackingCancelsWhenPlanningPathClear() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  FillPlanningPredictedForTracking(&frame, 2.0);
+  AddTrackingPlanningBox(&frame, 8.0, 20.0);
+  auto selected = MakeTrackingLeftEscape();
+  *frame.mutable_safety_codriver_model()
+       ->action_workspace.mutable_selected_trajectory() = selected;
+
+  SafetyGuardianConfig config;
+  config.lateral_escape.planning_clear_confirm_frames = 1;
+  auto injector = MakeInjector(config);
+  CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+  GuardianOutput output;
+  output.emergency_steering_required = true;
+  output.steering_isvalid = true;
+  TrajectoryTrackingTask task(injector);
+  ExpectTrue(task.Execute(&frame, &output),
+             "tracking should execute when planning path is clear");
+  ExpectTrue(!injector->internal()->followed_escape_path().valid,
+             "clear planning path should drop the followed escape");
+  ExpectTrue(output.reason.find("planning path has no imminent collision") !=
+                 std::string::npos,
+             "cancel reason should mention planning-path clearance");
+  ExpectTrue(output.state == GuardianState::OBSERVE &&
+                 !output.steering_isvalid && !output.decelerate_isvalid,
+             "clear planning path must not keep lateral override");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -1379,6 +1586,10 @@ int main() {
   deepway::safety_guardian::TestLtcpStitchRejectsWhenErrorExceedsLimit();
   deepway::safety_guardian::
       TestLtcpAnalyticAyRejectsExcessiveAcceleration();
+  deepway::safety_guardian::
+      TestPlanToTargetLHoldsConstantOffsetOnLiveLead();
+  deepway::safety_guardian::
+      TestFollowedEscapeRegeneratesStickyTargetOnLiveLead();
   deepway::safety_guardian::
       TestDynamicsValidationAcceptsLowSpeedTractorPath();
   deepway::safety_guardian::
@@ -1424,6 +1635,9 @@ int main() {
       TestTrackingTestModeFollowsPlanningInsteadOfAvoidance();
   deepway::safety_guardian::TestTrackingTestModeRequiresRawPlanningPath();
   deepway::safety_guardian::TestTrackingTestModeRequiresHnpActive();
+  deepway::safety_guardian::
+      TestTrajectoryTrackingKeepsFollowedEscapeWhenPlanningStillHits();
+  deepway::safety_guardian::TestTrajectoryTrackingCancelsWhenPlanningPathClear();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

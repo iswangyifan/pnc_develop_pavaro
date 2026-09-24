@@ -21,7 +21,8 @@ class PlannerCrosslaneCheck {
   void Reset();
   PlanningMonitorCheckResult Check(double timestamp_sec,
                                    const WorldModel& world_model,
-                                   const PlanningMonitorConfig& config);
+                                   const PlanningMonitorConfig& config,
+                                   double ego_half_width_m);
 
  private:
   std::vector<double> cross_lane_history_sec_;

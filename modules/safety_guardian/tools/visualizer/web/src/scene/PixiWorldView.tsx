@@ -3906,9 +3906,10 @@ function drawLateralEscape(
       y: arrowBase.y + leftNormal.y * sign * arrowLength,
     };
     drawArrow(graphics, start, end, transform, color, isActive ? 4.8 : 4);
+    const isFollowed = id.startsWith("FOLLOWED:");
     addLabel(
       labels,
-      `${isFinal ? "FINAL PLAN" : "ESC CAND"} ${direction || "ESC"} ${formatMetric(
+      `${isFollowed ? "FOLLOWED" : isFinal ? "FINAL PLAN" : "ESC CAND"} ${direction || "ESC"} ${formatMetric(
         candidate.lateral_shift_m,
         2,
         "m",

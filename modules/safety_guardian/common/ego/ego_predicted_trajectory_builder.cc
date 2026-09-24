@@ -342,16 +342,9 @@ bool SamplePathAtS(const std::vector<EgoPredictedPathPoint>& path,
 
   *sample = path.back();
   const double extension_s = query_s - path.back().s;
-  const double kappa = path.back().kappa;
-  if (std::fabs(kappa) <= geom::kEpsilon) {
-    sample->x += extension_s * std::cos(sample->theta);
-    sample->y += extension_s * std::sin(sample->theta);
-  } else {
-    const double end_theta = sample->theta + kappa * extension_s;
-    sample->x += (std::sin(end_theta) - std::sin(sample->theta)) / kappa;
-    sample->y += (std::cos(sample->theta) - std::cos(end_theta)) / kappa;
-    sample->theta = geom::NormalizeAngle(end_theta);
-  }
+  sample->x += extension_s * std::cos(sample->theta);
+  sample->y += extension_s * std::sin(sample->theta);
+  sample->kappa = 0.0;
   sample->s = query_s;
   sample->theta_sub_valid = false;
   return true;
@@ -494,7 +487,7 @@ void BuildEgoPredictedTrajectory(
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     EgoPredictedTrajectory* predicted_trajectory) {
   if (predicted_trajectory == nullptr) {
@@ -533,11 +526,11 @@ void BuildEgoPredictedTrajectory(
           : 1.0;
 
   const double tractor_front =
-      std::max(0.0, tractor_shape_config.ego_front_offset_m);
+      std::max(0.0, ego_geometry.ego_front_offset_m);
   const double tractor_rear =
-      std::max(0.0, tractor_shape_config.ego_rear_offset_m);
+      std::max(0.0, ego_geometry.ego_rear_offset_m);
   const double tractor_half =
-      std::max(0.0, tractor_shape_config.ego_half_width_m);
+      std::max(0.0, ego_geometry.ego_half_width_m);
   const bool trailer_enabled = ego_model.HasChassis() &&
                                ego_model.Chassis().trailer_jointed &&
                                trailer_config.enabled;
@@ -633,13 +626,13 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double wheel_base_m,
     double steering_ratio,
     EgoPredictedTrajectory* predicted_trajectory) {
   BuildEgoPredictedTrajectoryFromVehicleMotion(
-      ego_model, motion, trajectory_config, tractor_shape_config,
+      ego_model, motion, trajectory_config, ego_geometry,
       trailer_config, wheel_base_m, steering_ratio,
       std::numeric_limits<double>::quiet_NaN(), predicted_trajectory);
 }
@@ -648,7 +641,7 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double wheel_base_m,
     double steering_ratio,
@@ -705,11 +698,11 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
           : 1.0;
 
   const double tractor_front =
-      std::max(0.0, tractor_shape_config.ego_front_offset_m);
+      std::max(0.0, ego_geometry.ego_front_offset_m);
   const double tractor_rear =
-      std::max(0.0, tractor_shape_config.ego_rear_offset_m);
+      std::max(0.0, ego_geometry.ego_rear_offset_m);
   const double tractor_half =
-      std::max(0.0, tractor_shape_config.ego_half_width_m);
+      std::max(0.0, ego_geometry.ego_half_width_m);
   const bool trailer_enabled = ego_model.HasChassis() &&
                                ego_model.Chassis().trailer_jointed &&
                                trailer_config.enabled;

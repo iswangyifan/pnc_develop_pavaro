@@ -58,7 +58,7 @@ double ComputeClearanceToPolygons(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     int direction_sign,
     double lateral_shift_m,
     const SteadyClock::time_point& deadline,
@@ -90,9 +90,9 @@ double ComputeClearanceToPolygons(
 
   CollisionQueryVehicleShape shape;
   shape.label = "escape_candidate";
-  shape.ego_half_width_m = collision_config.ego_half_width_m;
-  shape.ego_front_offset_m = collision_config.ego_front_offset_m;
-  shape.ego_rear_offset_m = collision_config.ego_rear_offset_m;
+  shape.ego_half_width_m = ego_geometry.ego_half_width_m;
+  shape.ego_front_offset_m = ego_geometry.ego_front_offset_m;
+  shape.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
   shape.lateral_buffer_m = escape_config.lateral_buffer_m;
 
   CollisionQueryPathOptions options;
@@ -131,7 +131,7 @@ LateralEscapeOption EvaluateEscapeOption(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     int direction_sign,
     double lateral_shift_m,
     const SteadyClock::time_point& deadline,
@@ -152,6 +152,7 @@ LateralEscapeOption EvaluateEscapeOption(
       option.lateral_shift_m, escape_config, prev_stitch,
       max_lateral_acceleration_mps2);
   option.avoidance_path = plan.points;
+  option.target_l_m = plan.target_l_m;
   if (selected_stitch != nullptr) {
     *selected_stitch = plan.stitch;
   }
@@ -175,7 +176,7 @@ LateralEscapeOption EvaluateEscapeOption(
 
   const auto clearance_start = SteadyClock::now();
   option.clearance_m = ComputeClearanceToPolygons(
-      planned_trajectory, obstacle_polygons, escape_config, collision_config, 0,
+      planned_trajectory, obstacle_polygons, escape_config, ego_geometry, 0,
       0.0, deadline, debug);
   if (debug != nullptr) {
     debug->obstacle_clearance_ms += ElapsedMs(clearance_start);
@@ -197,7 +198,7 @@ LateralEscapeOption SearchMinimumValidEscapeOption(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     const EgoCapabilityLimits& capability_limits,
     const TrailerCollisionConfig& trailer_config,
     int direction_sign,
@@ -224,7 +225,7 @@ LateralEscapeOption SearchMinimumValidEscapeOption(
     const double bounded_shift_m = std::min(shift_m, max_shift_m);
     LateralEscapeOption option = EvaluateEscapeOption(
         world_model, ego_model, trajectory_points, obstacle_polygons,
-        escape_config, collision_config, direction_sign, bounded_shift_m,
+        escape_config, ego_geometry, direction_sign, bounded_shift_m,
         deadline, debug, {},
         capability_limits.valid
             ? capability_limits.max_lateral_acceleration_mps2
@@ -282,7 +283,7 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     const EgoCapabilityLimits& capability_limits,
     const TrailerCollisionConfig& trailer_config,
     int direction_sign,
@@ -293,7 +294,7 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
     LateralEscapeQuinticStitch* selected_stitch) {
   auto option = EvaluateEscapeOption(
       world_model, ego_model, trajectory_points, obstacle_polygons,
-      escape_config, collision_config, direction_sign, lateral_shift_m,
+      escape_config, ego_geometry, direction_sign, lateral_shift_m,
       deadline, debug, prev_stitch,
       capability_limits.valid ? capability_limits.max_lateral_acceleration_mps2
                               : 0.0,
@@ -333,7 +334,7 @@ LateralEscapeOption EvaluateBestLateralEscapeOptionWithDynamics(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     const EgoCapabilityLimits& capability_limits,
     const TrailerCollisionConfig& trailer_config,
     int direction_sign,
@@ -342,7 +343,7 @@ LateralEscapeOption EvaluateBestLateralEscapeOptionWithDynamics(
     std::vector<LateralEscapeSideDebug>* candidates) {
   return SearchMinimumValidEscapeOption(
       world_model, ego_model, planning_trajectory, trajectory_points,
-      obstacle_polygons, escape_config, collision_config, capability_limits,
+      obstacle_polygons, escape_config, ego_geometry, capability_limits,
       trailer_config, direction_sign, deadline, debug, candidates);
 }
 
@@ -351,14 +352,14 @@ LateralEscapeOption EvaluateBestLateralEscapeOption(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     int direction_sign,
     const SteadyClock::time_point& deadline,
     LateralEscapeSideDebug* debug,
     std::vector<LateralEscapeSideDebug>* candidates) {
   return EvaluateBestLateralEscapeOptionWithDynamics(
       world_model, EgoModel{}, {}, trajectory_points, obstacle_polygons,
-      escape_config, collision_config, EgoCapabilityLimits{},
+      escape_config, ego_geometry, EgoCapabilityLimits{},
       TrailerCollisionConfig{}, direction_sign, deadline, debug, candidates);
 }
 

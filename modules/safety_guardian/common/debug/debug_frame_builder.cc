@@ -1348,6 +1348,11 @@ void FillLateralEscapeDebug(const Frame& frame,
   }
   const auto& source = frame.safety_codriver_model().lateral_escape_debug;
   auto* lateral_escape = &debug_frame->lateral_escape;
+  lateral_escape->avoidance_state = source.avoidance_state;
+  lateral_escape->avoidance_mode = source.avoidance_mode;
+  lateral_escape->avoidance_reason = source.avoidance_reason;
+  lateral_escape->planning_clear_exit_count =
+      source.planning_clear_exit_count;
   lateral_escape->enabled = source.enabled;
   lateral_escape->evaluated = source.evaluated;
   lateral_escape->selected_direction = source.selected_direction;
@@ -1923,13 +1928,13 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.ego.polygon = ToDebugPoints(
       geometry::BuildVehicleBoxFromReference(
           ego_center, frame.ego.heading,
-          config.prediction_obstacle_collision.ego_front_offset_m,
-          config.prediction_obstacle_collision.ego_rear_offset_m,
-          config.prediction_obstacle_collision.ego_half_width_m));
+          config.ego_geometry.ego_front_offset_m,
+          config.ego_geometry.ego_rear_offset_m,
+          config.ego_geometry.ego_half_width_m));
 
   const auto& trailer_detection = input.trailer_detection_snapshot;
   const auto& trailer_topic = input.trailer_detection;
-  const auto& trailer_config = config.trailer_collision;
+  const auto& trailer_config = config.ego_geometry.trailer;
   const bool trailer_fresh =
       trailer_config.enabled && trailer_detection.valid() &&
       trailer_topic.received && geometry::IsFinite(trailer_detection.theta()) &&

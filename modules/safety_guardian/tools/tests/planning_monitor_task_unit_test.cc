@@ -49,13 +49,8 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.sway_total_window_sec = 6.0;
   config.planning_monitor.sway_min_count = 3;
   config.planning_monitor.sway_brake_min_count = 4;
-  config.planning_monitor.crosslane_ego_half_width_m = 1.3;
+  config.ego_geometry.ego_half_width_m = 1.3;
   config.planning_monitor.crosslane_continuous_sec = 0.1;
-  config.planning_monitor.crosslane_duration_threshold_sec = 10.0;
-  config.planning_monitor.crosslane_nominal_period_sec = 0.1;
-  config.planning_monitor.crosslane_max_delta_time_sec = 1.0;
-  config.planning_monitor.road_departure_enabled = true;
-  config.planning_monitor.road_departure_ego_half_width_m = 1.3;
   config.planning_monitor.road_departure_consecutive_frames = 3;
   config.planning_monitor.road_departure_toll_buffer_m = 50.0;
   return config;

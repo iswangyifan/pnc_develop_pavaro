@@ -14,14 +14,18 @@
 #include <utility>
 #include <vector>
 
+#include "common/config/safety_guardian_config.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/geometry/collision_decision_stage.h"
+#include "common/ego/ego_predicted_trajectory.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
 #include "common/logger.h"
+#include "common/risk/risk_common.h"
 #include "common/world/prediction_obstacle_utils.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -47,7 +51,8 @@ void FillBodyCollisionInfo(WorldModelObstacle::CollisionInfo* collision,
   collision->evaluated = true;
   collision->has_collision = true;
   collision->contact_region = contact.region;
-  collision->ttc_sec = ttc_sec;
+  collision->ttc_sec =
+      geom::IsFinite(contact.time_sec) ? contact.time_sec : ttc_sec;
   collision->collision_x = contact.point.x;
   collision->collision_y = contact.point.y;
   collision->path_s = contact.path_s;
@@ -61,19 +66,20 @@ double NonNegative(double value) { return std::max(0.0, value); }
 
 double EstimateLongitudinalClearance(
     const WorldModelObstacle& obstacle,
-    const PredictionObstacleCollisionConfig& config) {
+    const EgoGeometryConfig& ego_geometry) {
   const double obstacle_half_length = NonNegative(obstacle.length) * 0.5;
-  return obstacle.x - obstacle_half_length - config.ego_front_offset_m;
+  return obstacle.x - obstacle_half_length - ego_geometry.ego_front_offset_m;
 }
 
 bool IsInEgoDrivingCorridor(
     const WorldModelObstacle& obstacle,
+    const EgoGeometryConfig& ego_geometry,
     const PredictionObstacleCollisionConfig& config) {
   if (obstacle.x > config.max_consider_distance_m) {
     return false;
   }
   const double obstacle_half_width = obstacle.width * 0.5;
-  const double lateral_limit = config.ego_half_width_m + obstacle_half_width +
+  const double lateral_limit = ego_geometry.ego_half_width_m + obstacle_half_width +
                                config.lateral_buffer_m;
   return std::fabs(obstacle.y) <= lateral_limit;
 }
@@ -105,15 +111,15 @@ struct PathCollisionClearance {
 };
 
 CollisionQueryVehicleShape BuildPredictionEgoShape(
-    const PredictionObstacleCollisionConfig& config,
+    const EgoGeometryConfig& ego_geometry,
     const std::string& label,
     double lateral_buffer_m) {
   CollisionQueryVehicleShape shape;
   shape.label = label;
   shape.body = "TRACTOR";
-  shape.ego_half_width_m = config.ego_half_width_m;
-  shape.ego_front_offset_m = config.ego_front_offset_m;
-  shape.ego_rear_offset_m = config.ego_rear_offset_m;
+  shape.ego_half_width_m = ego_geometry.ego_half_width_m;
+  shape.ego_front_offset_m = ego_geometry.ego_front_offset_m;
+  shape.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
   shape.lateral_buffer_m = lateral_buffer_m;
   return shape;
 }
@@ -165,8 +171,8 @@ RiskDirection ContactRegionToRiskDirection(CollisionContactRegion region) {
 PathCollisionClearance QueryPredictionPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const WorldModelObstacle& obstacle,
+    const EgoGeometryConfig& ego_geometry,
     const PredictionObstacleCollisionConfig& config,
-    const TrailerCollisionConfig& trailer_config,
     bool trailer_jointed) {
   PathCollisionClearance clearance;
   Polygon2D obstacle_polygon;
@@ -181,8 +187,9 @@ PathCollisionClearance QueryPredictionPathCollision(
   objects.emplace_back(BuildCollisionObject(obstacle, obstacle_polygon));
 
   const auto sample_clearance = QueryStaticPredictionPathCollision(
-      predicted_path, objects, config, trailer_config, trailer_jointed,
-      config.future_trajectory_horizon_sec, /*broad_phase_expansion_m=*/0.0);
+      predicted_path, objects, ego_geometry, trailer_jointed,
+      config.future_trajectory_horizon_sec, /*broad_phase_expansion_m=*/0.0,
+      config.lateral_buffer_m);
   clearance.valid = sample_clearance.valid;
   clearance.body_clearance_m = sample_clearance.body_clearance_m;
   clearance.buffered_clearance_m = sample_clearance.buffered_clearance_m;
@@ -393,6 +400,88 @@ RiskSeverity ClassifyBodyOverlapSeverity(
   return RiskSeverity::WARNING;
 }
 
+bool IsFrontContactRegion(CollisionContactRegion region) {
+  return region == CollisionContactRegion::FRONT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::FRONT_RIGHT;
+}
+
+RiskSeverity GradeForwardCollisionTtc(double ttc_sec, double imminent_ttc_sec,
+                                      double critical_ttc_sec) {
+  if (!std::isfinite(ttc_sec)) {
+    return RiskSeverity::WARNING;
+  }
+  if (ttc_sec <= critical_ttc_sec) {
+    return RiskSeverity::CRITICAL;
+  }
+  if (ttc_sec <= imminent_ttc_sec) {
+    return RiskSeverity::IMMINENT;
+  }
+  return RiskSeverity::WARNING;
+}
+
+void RefineFutureContactRegion(
+    const EgoPredictedTrajectorySample* clear_sample,
+    const geometry::Polygon2D& clear_obstacle_polygon,
+    const geometry::Polygon2D& hit_obstacle_polygon,
+    const CollisionQueryVehicleShape& hit_shape,
+    CollisionContactDetail* hit_detail) {
+  if (clear_sample == nullptr || hit_detail == nullptr ||
+      !hit_detail->valid || clear_obstacle_polygon.empty() ||
+      hit_obstacle_polygon.empty()) {
+    return;
+  }
+  const bool hit_trailer = hit_shape.body == "TRAILER";
+  if (hit_trailer && !clear_sample->trailer_valid) {
+    return;
+  }
+  const Point2D clear_reference =
+      hit_trailer ? Point2D{clear_sample->trailer_axle_x,
+                            clear_sample->trailer_axle_y}
+                  : Point2D{clear_sample->x, clear_sample->y};
+  const double clear_heading =
+      hit_trailer ? clear_sample->trailer_heading : clear_sample->theta;
+  const Polygon2D& clear_ego_polygon =
+      hit_trailer ? clear_sample->trailer_polygon
+                  : clear_sample->tractor_polygon;
+  const CollisionContactDetail clear_detail = DescribeCollisionContact(
+      clear_ego_polygon, clear_obstacle_polygon, clear_reference, clear_heading,
+      hit_shape, clear_sample->relative_time, clear_sample->path_s);
+  CollisionContactDetail annotated_detail;
+  RefineContactRegion(clear_detail, *hit_detail, clear_obstacle_polygon,
+                      hit_obstacle_polygon, hit_shape, &annotated_detail);
+  *hit_detail = annotated_detail;
+}
+
+void AppendForwardCollisionLedger(Frame* frame,
+                                  const WorldModelObstacle& obstacle,
+                                  double ttc_sec,
+                                  CollisionContactRegion region,
+                                  const SafetyGuardianConfig& guardian_config) {
+  if (frame == nullptr || !IsFrontContactRegion(region)) {
+    return;
+  }
+  const bool is_vru = classified_alarm::IsVru(obstacle);
+  const RiskType type =
+      is_vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
+  const double imminent_ttc_sec =
+      is_vru ? guardian_config.classified_risk.front_vru_collision
+                   .imminent_ttc_sec
+             : guardian_config.classified_risk.front_vehicle_collision
+                   .imminent_ttc_sec;
+  const double critical_ttc_sec =
+      is_vru ? guardian_config.classified_risk.front_vru_collision
+                   .critical_ttc_sec
+             : guardian_config.classified_risk.front_vehicle_collision
+                   .critical_ttc_sec;
+  const RiskSeverity severity =
+      GradeForwardCollisionTtc(ttc_sec, imminent_ttc_sec, critical_ttc_sec);
+  classified_alarm::AppendClassifiedEvidenceWithSeverity(
+      &frame->mutable_safety_codriver_model()->risk_ledger, type, severity,
+      "prediction_forward_collision", RiskDirection::FRONT, false, false, true,
+      &obstacle, &frame->ego_model().state);
+}
+
 struct FutureCollisionResult {
   bool valid = false;
   RiskSeverity severity = RiskSeverity::NONE;
@@ -440,6 +529,7 @@ void UpgradeDecisionStage(std::string* stage, const char* candidate) {
 FutureCollisionResult EvaluateFutureTrajectoryCollision(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& predicted_path,
+    const EgoGeometryConfig& ego_geometry,
     const PredictionObstacleCollisionConfig& config,
     const TrailerCollisionConfig& trailer_config,
     bool trailer_jointed,
@@ -516,6 +606,8 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
     }
 
     bool trajectory_body_overlap = false;
+    const EgoPredictedTrajectorySample* previous_clear_sample = nullptr;
+    Polygon2D previous_clear_obstacle_polygon;
     for (const auto& window : coarse_windows) {
       if (window.representative == nullptr || window.samples.empty()) {
         continue;
@@ -560,9 +652,9 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
           continue;
         }
         const Polygon2D buffered_tractor = geom::BuildVehicleBoxFromReference(
-            {occ.x, occ.y}, occ.theta, config.ego_front_offset_m,
-            config.ego_rear_offset_m,
-            config.ego_half_width_m + config.lateral_buffer_m);
+            {occ.x, occ.y}, occ.theta, ego_geometry.ego_front_offset_m,
+            ego_geometry.ego_rear_offset_m,
+            ego_geometry.ego_half_width_m + config.lateral_buffer_m);
         double body_clearance = QueryPolygonClearanceInline(
             occ.tractor_polygon, obstacle_polygon, broad_expand);
         double buffered_clearance = QueryPolygonClearanceInline(
@@ -578,7 +670,7 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
         collision_body_point.relative_time = time_sec;
         Polygon2D collision_body_polygon = occ.tractor_polygon;
         CollisionQueryVehicleShape collision_body_shape =
-            BuildPredictionEgoShape(config, "body", 0.0);
+            BuildPredictionEgoShape(ego_geometry, "body", 0.0);
 
         if (trailer_jointed && trailer_config.enabled && occ.trailer_valid) {
           const Polygon2D buffered_trailer =
@@ -665,12 +757,21 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
                 collision_body_point.articulation_angle_valid;
             best.contact_detail.articulation_angle_rad =
                 collision_body_point.articulation_angle_rad;
+            RefineFutureContactRegion(
+                previous_clear_sample, previous_clear_obstacle_polygon,
+                obstacle_polygon, collision_body_shape, &best.contact_detail);
+            if (best.contact_detail.valid &&
+                geom::IsFinite(best.contact_detail.time_sec)) {
+              best.time_sec = best.contact_detail.time_sec;
+            }
           }
         }
         if (body_overlap) {
           trajectory_body_overlap = true;
           break;
         }
+        previous_clear_sample = occ_ptr;
+        previous_clear_obstacle_polygon = obstacle_polygon;
       }
       if (trajectory_body_overlap) {
         break;
@@ -818,8 +919,8 @@ void AppendStaticCollisionEvidence(
     const CollisionContactDetail& geometry_contact_detail,
     bool has_geometry_collision_point,
     const PredictionObstacleCollisionConfig& config,
+    const SafetyGuardianConfig& guardian_config,
     std::vector<CollisionEventDebug>* collision_events) {
-  (void)frame;
   const RiskSeverity severity =
       ClassifyBodyOverlapSeverity(collision_time_sec, config);
   if (severity == RiskSeverity::NONE) {
@@ -837,13 +938,18 @@ void AppendStaticCollisionEvidence(
     event.buffered_contour_distance_m = buffered_clearance;
     collision_events->push_back(std::move(event));
   }
+  if (geometry_contact_detail.valid) {
+    AppendForwardCollisionLedger(frame, obstacle, collision_time_sec,
+                                 geometry_contact_detail.region,
+                                 guardian_config);
+  }
 }
 
 void AppendFutureCollisionEvidence(
     Frame* frame, const WorldModelObstacle& obstacle,
     const FutureCollisionResult& future_result,
+    const SafetyGuardianConfig& guardian_config,
     std::vector<CollisionEventDebug>* collision_events) {
-  (void)frame;
   if (future_result.severity == RiskSeverity::NONE) {
     return;
   }
@@ -851,6 +957,12 @@ void AppendFutureCollisionEvidence(
   if (future_result.contact_detail.valid && collision_events != nullptr) {
     collision_events->push_back(BuildFutureCollisionEvent(
         obstacle, future_result.severity, future_result, reason));
+  }
+  if (future_result.contact_detail.valid) {
+    AppendForwardCollisionLedger(frame, obstacle,
+                                 obstacle.collision_info.ttc_sec,
+                                 future_result.contact_detail.region,
+                                 guardian_config);
   }
 }
 
@@ -884,7 +996,8 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     ADEBUG << "prediction obstacle collision enabled=N miss=disabled";
     return true;
   }
-  const auto& trailer_config = guardian_config.trailer_collision;
+  const auto& ego_geometry = guardian_config.ego_geometry;
+  const auto& trailer_config = ego_geometry.trailer;
   auto* world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();
   const bool trailer_jointed =
@@ -897,7 +1010,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
   debug->evaluated = true;
   const auto& ego_trajectory = ego_model.PredictedTrajectory();
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer_jointed, trailer_config, config.ego_rear_offset_m);
+      trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
   const double ignore_behind_m = config.ignore_behind_trailer_rear_m;
 
   std::vector<CollisionEventDebug> collision_events;
@@ -939,9 +1052,9 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
     if (is_static) {
       const bool in_ego_driving_corridor =
-          IsInEgoDrivingCorridor(obstacle, config);
+          IsInEgoDrivingCorridor(obstacle, ego_geometry, config);
       const double longitudinal_clearance =
-          EstimateLongitudinalClearance(obstacle, config);
+          EstimateLongitudinalClearance(obstacle, ego_geometry);
       if (!use_sample_collision && !in_ego_driving_corridor) {
         obstacle.collision_info.decision_stage =
             collision_decision_stage::kSkipNotInCorridor;
@@ -957,8 +1070,8 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
         const auto path_start = SteadyClock::now();
         ++debug->static_path_query_count;
         const auto path_clearance =
-            QueryPredictionPathCollision(ego_trajectory, obstacle, config,
-                                         trailer_config, trailer_jointed);
+            QueryPredictionPathCollision(ego_trajectory, obstacle, ego_geometry,
+                                         config, trailer_jointed);
         debug->static_path_ms += ElapsedMs(path_start);
         obstacle.collision_info.decision_stage = path_clearance.decision_stage;
         if (path_clearance.valid) {
@@ -992,15 +1105,16 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
           frame, obstacle, body_clearance, buffered_clearance,
           longitudinal_clearance, collision_time_sec, relative_speed,
           geometry_collision_point, geometry_contact_detail,
-          has_geometry_collision_point, config, &collision_events);
+          has_geometry_collision_point, config, guardian_config,
+          &collision_events);
     }
 
     if (!is_static) {
       const auto future_start = SteadyClock::now();
       ++debug->dynamic_future_query_count;
       const auto future_result = EvaluateFutureTrajectoryCollision(
-          obstacle, ego_trajectory, config, trailer_config, trailer_jointed,
-          debug);
+          obstacle, ego_trajectory, ego_geometry, config, trailer_config,
+          trailer_jointed, debug);
       debug->dynamic_future_ms += ElapsedMs(future_start);
       obstacle.collision_info.decision_stage = future_result.decision_stage;
       const bool future_body_overlap =
@@ -1012,7 +1126,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
                               future_result.contact_detail,
                               future_result.time_sec);
         AppendFutureCollisionEvidence(frame, obstacle, future_result,
-                                      &collision_events);
+                                      guardian_config, &collision_events);
       }
     }
   }

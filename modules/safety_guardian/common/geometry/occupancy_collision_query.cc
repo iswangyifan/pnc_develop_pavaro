@@ -5,6 +5,7 @@
 #include "common/geometry/occupancy_collision_query.h"
 
 #include <algorithm>
+#include <limits>
 #include <cmath>
 
 #include "common/geometry/collision_decision_stage.h"
@@ -38,18 +39,18 @@ WorldModelTrajectoryPoint OccupancySampleToTrajectoryPoint(
 
 geom::Polygon2D BuildBufferedTractorPolygon(
     const EgoPredictedTrajectorySample& sample,
-    const PredictionObstacleCollisionConfig& config, double lateral_buffer_m) {
+    const EgoGeometryConfig& geom, double lateral_buffer_m) {
   return geom::BuildVehicleBoxFromReference(
       {sample.x, sample.y}, sample.theta,
-      std::max(0.0, config.ego_front_offset_m),
-      std::max(0.0, config.ego_rear_offset_m),
-      std::max(0.0, config.ego_half_width_m + lateral_buffer_m));
+      std::max(0.0, geom.ego_front_offset_m),
+      std::max(0.0, geom.ego_rear_offset_m),
+      std::max(0.0, geom.ego_half_width_m + lateral_buffer_m));
 }
 
 geom::Polygon2D BuildTractorBodyPolygon(
     const EgoPredictedTrajectorySample& sample,
-    const PredictionObstacleCollisionConfig& config) {
-  return BuildBufferedTractorPolygon(sample, config, 0.0);
+    const EgoGeometryConfig& geom) {
+  return BuildBufferedTractorPolygon(sample, geom, 0.0);
 }
 
 geom::Polygon2D BuildBufferedTrailerPolygon(
@@ -72,7 +73,7 @@ geom::Polygon2D BuildTrailerBodyPolygon(
 std::vector<CollisionQueryPolygonSample> BuildOccupancySamples(
     const std::vector<EgoPredictedTrajectorySample>& trajectory_samples,
     bool trailer, bool buffered,
-    const PredictionObstacleCollisionConfig& tractor_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double lateral_buffer_m) {
   std::vector<CollisionQueryPolygonSample> query_samples;
@@ -94,7 +95,7 @@ std::vector<CollisionQueryPolygonSample> BuildOccupancySamples(
     } else {
       query_sample.polygon =
           buffered
-              ? BuildBufferedTractorPolygon(occ, tractor_config, lateral_buffer_m)
+              ? BuildBufferedTractorPolygon(occ, ego_geometry, lateral_buffer_m)
               : occ.tractor_polygon;
     }
     if (query_sample.polygon.empty()) {
@@ -106,14 +107,14 @@ std::vector<CollisionQueryPolygonSample> BuildOccupancySamples(
 }
 
 CollisionQueryVehicleShape BuildTractorShape(
-    const PredictionObstacleCollisionConfig& config, const std::string& label,
+    const EgoGeometryConfig& geom, const std::string& label,
     double lateral_buffer_m) {
   CollisionQueryVehicleShape shape;
   shape.label = label;
   shape.body = "TRACTOR";
-  shape.ego_half_width_m = config.ego_half_width_m;
-  shape.ego_front_offset_m = config.ego_front_offset_m;
-  shape.ego_rear_offset_m = config.ego_rear_offset_m;
+  shape.ego_half_width_m = geom.ego_half_width_m;
+  shape.ego_front_offset_m = geom.ego_front_offset_m;
+  shape.ego_rear_offset_m = geom.ego_rear_offset_m;
   shape.lateral_buffer_m = lateral_buffer_m;
   return shape;
 }
@@ -150,6 +151,147 @@ void FillContactDetail(CollisionQueryContact& contact,
     contact.contact_detail.articulation_angle_valid = true;
     contact.contact_detail.articulation_angle_rad =
         geom::NormalizeAngle(sample.theta - sample.trailer_heading);
+  }
+}
+
+
+geom::Polygon2D BuildOccupancyQueryPolygon(
+    const EgoPredictedTrajectorySample& sample, bool trailer,
+    const CollisionQueryVehicleShape& shape) {
+  if (trailer && !sample.trailer_valid) {
+    return {};
+  }
+  const geom::Point2D reference =
+      trailer ? geom::Point2D{sample.trailer_axle_x, sample.trailer_axle_y}
+              : geom::Point2D{sample.x, sample.y};
+  const double heading = trailer ? sample.trailer_heading : sample.theta;
+  return geom::BuildVehicleBoxFromReference(
+      reference, heading, std::max(0.0, shape.ego_front_offset_m),
+      std::max(0.0, shape.ego_rear_offset_m),
+      std::max(0.0, shape.ego_half_width_m + shape.lateral_buffer_m));
+}
+
+std::size_t FindOccupancySampleIndex(
+    const std::vector<EgoPredictedTrajectorySample>& samples,
+    const CollisionQueryContact& contact, bool trailer) {
+  std::size_t best_index = samples.size();
+  double best_error = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    if (trailer && !samples[i].trailer_valid) {
+      continue;
+    }
+    const double time_error =
+        std::fabs(samples[i].relative_time - contact.time_begin);
+    const double path_error = std::fabs(samples[i].path_s - contact.path_s_begin);
+    const double error = time_error + 1.0e-3 * path_error;
+    if (error < best_error) {
+      best_error = error;
+      best_index = i;
+    }
+  }
+  return best_index;
+}
+
+const CollisionQueryObject* FindOccupancyContactObject(
+    const std::vector<CollisionQueryObject>& objects,
+    const CollisionQueryContact& contact) {
+  for (const auto& object : objects) {
+    if (object.index == contact.object_index &&
+        (contact.object_id.empty() || object.id == contact.object_id)) {
+      return &object;
+    }
+  }
+  return objects.size() == 1U ? &objects.front() : nullptr;
+}
+
+void CopyRefinedContactRegion(const CollisionContactDetail& source,
+                              CollisionContactDetail* destination) {
+  if (destination == nullptr) {
+    return;
+  }
+  destination->region = source.region;
+  destination->point = source.point;
+  destination->time_sec = source.time_sec;
+  destination->path_s = source.path_s;
+  destination->ego_reference = source.ego_reference;
+  destination->ego_heading = source.ego_heading;
+  destination->overlap_face_mask = source.overlap_face_mask;
+}
+
+void RefineSampledContactRegion(
+    CollisionQueryShapeResult* shape_result,
+    const std::vector<EgoPredictedTrajectorySample>& samples,
+    const std::vector<CollisionQueryObject>& objects, bool trailer,
+    const CollisionQueryVehicleShape& shape) {
+  if (shape_result == nullptr || !shape_result->closest.valid ||
+      !shape_result->first_overlap.valid || samples.empty()) {
+    return;
+  }
+  const auto& overlap = shape_result->first_overlap;
+  if (shape_result->closest.object_index != overlap.object_index ||
+      (!shape_result->closest.object_id.empty() &&
+       !overlap.object_id.empty() &&
+       shape_result->closest.object_id != overlap.object_id)) {
+    return;
+  }
+  const CollisionQueryObject* object =
+      FindOccupancyContactObject(objects, overlap);
+  if (object == nullptr) {
+    return;
+  }
+  const std::size_t hit_index = FindOccupancySampleIndex(samples, overlap, trailer);
+  if (hit_index >= samples.size() || hit_index == 0U) {
+    return;
+  }
+  const auto& hit_sample = samples[hit_index];
+  const geom::Point2D hit_reference =
+      trailer ? geom::Point2D{hit_sample.trailer_axle_x,
+                              hit_sample.trailer_axle_y}
+              : geom::Point2D{hit_sample.x, hit_sample.y};
+  const double hit_heading =
+      trailer ? hit_sample.trailer_heading : hit_sample.theta;
+  const CollisionContactDetail hit_detail = DescribeCollisionContact(
+      overlap.ego_polygon, overlap.object_polygon, hit_reference, hit_heading,
+      shape, hit_sample.relative_time, hit_sample.path_s);
+  if (!hit_detail.valid) {
+    return;
+  }
+
+  // The first sampled overlap should normally be preceded by the immediately
+  // previous clear sample. Walk backwards only to tolerate invalid trailer
+  // samples or duplicate timestamps.
+  for (std::size_t i = hit_index; i > 0U; --i) {
+    const auto& clear_sample = samples[i - 1U];
+    if (trailer && !clear_sample.trailer_valid) {
+      continue;
+    }
+    const geom::Polygon2D clear_ego_polygon =
+        BuildOccupancyQueryPolygon(clear_sample, trailer, shape);
+    const geom::Polygon2D clear_object_polygon =
+        ProjectCollisionObjectPolygon(*object, clear_sample.relative_time);
+    if (clear_ego_polygon.empty() || clear_object_polygon.empty() ||
+        geom::DistancePolygonToPolygon(clear_ego_polygon,
+                                       clear_object_polygon) <= geom::kEpsilon) {
+      continue;
+    }
+    const geom::Point2D clear_reference =
+        trailer ? geom::Point2D{clear_sample.trailer_axle_x,
+                                clear_sample.trailer_axle_y}
+                : geom::Point2D{clear_sample.x, clear_sample.y};
+    const double clear_heading =
+        trailer ? clear_sample.trailer_heading : clear_sample.theta;
+    const CollisionContactDetail clear_detail = DescribeCollisionContact(
+        clear_ego_polygon, clear_object_polygon, clear_reference, clear_heading,
+        shape, clear_sample.relative_time, clear_sample.path_s);
+    CollisionContactDetail annotated_detail;
+    if (!RefineContactRegion(clear_detail, hit_detail, clear_object_polygon,
+                             overlap.object_polygon, shape,
+                             &annotated_detail)) {
+      continue;
+    }
+    CopyRefinedContactRegion(annotated_detail,
+                             &shape_result->closest.contact_detail);
+    return;
   }
 }
 
@@ -219,18 +361,18 @@ void AccumulateOccupancyResult(
 CollisionQueryResult QueryOccupancyLayer(
     const std::vector<EgoPredictedTrajectorySample>& samples,
     const std::vector<CollisionQueryObject>& objects, bool trailer,
-    bool buffered, const PredictionObstacleCollisionConfig& tractor_config,
+    bool buffered, const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config, double lateral_buffer_m,
     const std::string& shape_label, double broad_phase_expansion_m) {
   const auto polygon_samples =
       BuildOccupancySamples(samples, trailer, buffered,
-                            tractor_config, trailer_config, lateral_buffer_m);
+                            ego_geometry, trailer_config, lateral_buffer_m);
   auto result =
       QueryPolygonSamplesCollision(polygon_samples, objects, shape_label,
                                    broad_phase_expansion_m, false);
   const CollisionQueryVehicleShape shape =
       trailer ? BuildTrailerShape(trailer_config, shape_label, lateral_buffer_m)
-              : BuildTractorShape(tractor_config, shape_label, lateral_buffer_m);
+              : BuildTractorShape(ego_geometry, shape_label, lateral_buffer_m);
   if (result.shapes.empty()) {
     return result;
   }
@@ -241,6 +383,8 @@ CollisionQueryResult QueryOccupancyLayer(
       if (std::fabs(samples[i].relative_time - t) <= 0.05) {
         const auto& occ = samples[i];
         FillContactDetail(shape_result.closest, occ, trailer, shape);
+        RefineSampledContactRegion(&shape_result, samples, objects, trailer,
+                                   shape);
         break;
       }
     }
@@ -401,6 +545,7 @@ bool RecordBodyOverlap(
     const geom::Polygon2D& ego_polygon,
     const geom::Polygon2D& obstacle_polygon,
     const CollisionQueryVehicleShape& shape,
+    const EgoPredictedTrajectorySample* clear_sample,
     OccupancyPathCollisionClearance* result) {
   if (result == nullptr) {
     return false;
@@ -411,6 +556,27 @@ bool RecordBodyOverlap(
               : geom::Point2D{sample.x, sample.y},
       trailer ? sample.trailer_heading : sample.theta, shape,
       sample.relative_time, sample.path_s);
+  if (clear_sample != nullptr &&
+      (!trailer || clear_sample->trailer_valid)) {
+    const geom::Point2D clear_reference =
+        trailer ? geom::Point2D{clear_sample->trailer_axle_x,
+                                clear_sample->trailer_axle_y}
+                : geom::Point2D{clear_sample->x, clear_sample->y};
+    const double clear_heading =
+        trailer ? clear_sample->trailer_heading : clear_sample->theta;
+    const geom::Polygon2D clear_ego_polygon =
+        geom::BuildVehicleBoxFromReference(
+            clear_reference, clear_heading, shape.ego_front_offset_m,
+            shape.ego_rear_offset_m,
+            shape.ego_half_width_m + shape.lateral_buffer_m);
+    const CollisionContactDetail clear_detail = DescribeCollisionContact(
+        clear_ego_polygon, obstacle_polygon, clear_reference, clear_heading,
+        shape, clear_sample->relative_time, clear_sample->path_s);
+    CollisionContactDetail annotated_detail;
+    RefineContactRegion(clear_detail, detail, obstacle_polygon,
+                        obstacle_polygon, shape, &annotated_detail);
+    detail = annotated_detail;
+  }
   if (trailer) {
     detail.articulation_angle_valid = true;
     detail.articulation_angle_rad =
@@ -429,15 +595,17 @@ bool RecordBodyOverlap(
 
 void RefineWindowSamples(
     const CoarseTimeWindow& window, const geom::Polygon2D& obstacle_polygon,
-    const PredictionObstacleCollisionConfig& tractor_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
-    double broad_phase_expansion_m,
+    double broad_phase_expansion_m, double lateral_buffer_m,
     const CollisionQueryVehicleShape& tractor_body_shape,
     const CollisionQueryVehicleShape& trailer_body_shape,
     OccupancyPathCollisionClearance* result) {
   if (result == nullptr) {
     return;
   }
+  const EgoPredictedTrajectorySample* previous_tractor_clear = nullptr;
+  const EgoPredictedTrajectorySample* previous_trailer_clear = nullptr;
   for (const auto* sample : window.samples) {
     if (sample == nullptr) {
       continue;
@@ -449,21 +617,23 @@ void RefineWindowSamples(
     }
 
     const geom::Polygon2D tractor_body_polygon =
-        BuildTractorBodyPolygon(*sample, tractor_config);
+        BuildTractorBodyPolygon(*sample, ego_geometry);
     const double tractor_body_clearance = PolygonClearanceWithBroadPhase(
         tractor_body_polygon, obstacle_polygon, broad_phase_expansion_m);
     UpdateMinClearance(tractor_body_clearance, result);
     const geom::Polygon2D buffered_tractor = BuildBufferedTractorPolygon(
-        *sample, tractor_config, tractor_config.lateral_buffer_m);
+        *sample, ego_geometry, lateral_buffer_m);
     UpdateMinBufferedClearance(
         PolygonClearanceWithBroadPhase(buffered_tractor, obstacle_polygon,
                                        broad_phase_expansion_m),
         result);
     if (tractor_body_clearance <= geom::kEpsilon) {
       RecordBodyOverlap(*sample, false, tractor_body_polygon,
-                        obstacle_polygon, tractor_body_shape, result);
+                        obstacle_polygon, tractor_body_shape,
+                        previous_tractor_clear, result);
       return;
     }
+    previous_tractor_clear = sample;
 
     if (trailer_jointed && trailer_config.enabled && sample->trailer_valid) {
       const geom::Polygon2D trailer_body_polygon =
@@ -472,16 +642,18 @@ void RefineWindowSamples(
           trailer_body_polygon, obstacle_polygon, broad_phase_expansion_m);
       UpdateMinClearance(trailer_body_clearance, result);
       const geom::Polygon2D buffered_trailer = BuildBufferedTrailerPolygon(
-          *sample, trailer_config, tractor_config.lateral_buffer_m);
+          *sample, trailer_config, lateral_buffer_m);
       UpdateMinBufferedClearance(
           PolygonClearanceWithBroadPhase(buffered_trailer, obstacle_polygon,
                                          broad_phase_expansion_m),
           result);
       if (trailer_body_clearance <= geom::kEpsilon) {
         RecordBodyOverlap(*sample, true, trailer_body_polygon,
-                          obstacle_polygon, trailer_body_shape, result);
+                          obstacle_polygon, trailer_body_shape,
+                          previous_trailer_clear, result);
         return;
       }
+      previous_trailer_clear = sample;
     }
   }
 }
@@ -491,50 +663,47 @@ void RefineWindowSamples(
 OccupancyPathCollisionClearance QueryOccupancyPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const std::vector<CollisionQueryObject>& objects,
-    const PredictionObstacleCollisionConfig& tractor_config,
-    const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
-    double broad_phase_expansion_m) {
+    const EgoGeometryConfig& ego_geometry, bool trailer_jointed,
+    double broad_phase_expansion_m, double lateral_buffer_m) {
   OccupancyPathCollisionClearance clearance;
   if (!predicted_path.HasTimeTrajectory() || objects.empty()) {
     return clearance;
   }
+  const auto& trailer_config = ego_geometry.trailer;
   const auto& samples = predicted_path.trajectory_samples;
   const CollisionQueryVehicleShape tractor_body_shape =
-      BuildTractorShape(tractor_config, "body", 0.0);
+      BuildTractorShape(ego_geometry, "body", 0.0);
   const CollisionQueryVehicleShape tractor_buffered_shape =
-      BuildTractorShape(tractor_config, "buffered",
-                        tractor_config.lateral_buffer_m);
+      BuildTractorShape(ego_geometry, "buffered", lateral_buffer_m);
   AccumulateOccupancyResult(
-      QueryOccupancyLayer(samples, objects, false, false,
-                          tractor_config, trailer_config, 0.0, "body",
+      QueryOccupancyLayer(samples, objects, false, false, ego_geometry,
+                          trailer_config, 0.0, "body",
                           broad_phase_expansion_m),
-      samples, false, tractor_body_shape, tractor_buffered_shape,
-      "body", "buffered", &clearance);
+      samples, false, tractor_body_shape, tractor_buffered_shape, "body",
+      "buffered", &clearance);
   AccumulateOccupancyResult(
-      QueryOccupancyLayer(samples, objects, false, true,
-                          tractor_config, trailer_config,
-                          tractor_config.lateral_buffer_m, "buffered",
+      QueryOccupancyLayer(samples, objects, false, true, ego_geometry,
+                          trailer_config, lateral_buffer_m, "buffered",
                           broad_phase_expansion_m),
-      samples, false, tractor_body_shape, tractor_buffered_shape,
-      "body", "buffered", &clearance);
+      samples, false, tractor_body_shape, tractor_buffered_shape, "body",
+      "buffered", &clearance);
 
   if (trailer_jointed && trailer_config.enabled) {
     const CollisionQueryVehicleShape trailer_body_shape =
         BuildTrailerShape(trailer_config, "trailer_body", 0.0);
     const CollisionQueryVehicleShape trailer_buffered_shape =
         BuildTrailerShape(trailer_config, "trailer_buffered",
-                          tractor_config.lateral_buffer_m);
+                          lateral_buffer_m);
     AccumulateOccupancyResult(
-        QueryOccupancyLayer(samples, objects, true, false,
-                            tractor_config, trailer_config, 0.0,
-                            "trailer_body", broad_phase_expansion_m),
+        QueryOccupancyLayer(samples, objects, true, false, ego_geometry,
+                            trailer_config, 0.0, "trailer_body",
+                            broad_phase_expansion_m),
         samples, true, trailer_body_shape, trailer_buffered_shape,
         "trailer_body", "trailer_buffered", &clearance);
     AccumulateOccupancyResult(
-        QueryOccupancyLayer(samples, objects, true, true,
-                            tractor_config, trailer_config,
-                            tractor_config.lateral_buffer_m, "trailer_buffered",
-                            broad_phase_expansion_m),
+        QueryOccupancyLayer(samples, objects, true, true, ego_geometry,
+                            trailer_config, lateral_buffer_m,
+                            "trailer_buffered", broad_phase_expansion_m),
         samples, true, trailer_body_shape, trailer_buffered_shape,
         "trailer_body", "trailer_buffered", &clearance);
   }
@@ -544,13 +713,14 @@ OccupancyPathCollisionClearance QueryOccupancyPathCollision(
 OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const std::vector<CollisionQueryObject>& objects,
-    const PredictionObstacleCollisionConfig& tractor_config,
-    const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
-    double horizon_sec, double broad_phase_expansion_m) {
+    const EgoGeometryConfig& ego_geometry, bool trailer_jointed,
+    double horizon_sec, double broad_phase_expansion_m,
+    double lateral_buffer_m) {
   OccupancyPathCollisionClearance result;
   if (!predicted_path.HasTimeTrajectory() || objects.empty()) {
     return result;
   }
+  const auto& trailer_config = ego_geometry.trailer;
   const geom::Polygon2D& obstacle_polygon = objects.front().polygon;
   if (obstacle_polygon.size() < 3U) {
     return result;
@@ -575,7 +745,7 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
   }
 
   const CollisionQueryVehicleShape tractor_body_shape =
-      BuildTractorShape(tractor_config, "body", 0.0);
+      BuildTractorShape(ego_geometry, "body", 0.0);
   const CollisionQueryVehicleShape trailer_body_shape =
       BuildTrailerShape(trailer_config, "trailer_body", 0.0);
 
@@ -608,10 +778,10 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
 
     if (!coarse_ready) {
       entered_precise = true;
-      RefineWindowSamples(window, obstacle_polygon, tractor_config,
+      RefineWindowSamples(window, obstacle_polygon, ego_geometry,
                           trailer_config, trailer_jointed,
-                          broad_phase_expansion_m, tractor_body_shape,
-                          trailer_body_shape, &result);
+                          broad_phase_expansion_m, lateral_buffer_m,
+                          tractor_body_shape, trailer_body_shape, &result);
       if (result.contact_detail.valid) {
         result.decision_stage = collision_decision_stage::kPrecise;
         return result;
@@ -625,9 +795,9 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     }
 
     entered_precise = true;
-    RefineWindowSamples(window, obstacle_polygon, tractor_config,
-                        trailer_config, trailer_jointed,
-                        broad_phase_expansion_m, tractor_body_shape,
+    RefineWindowSamples(window, obstacle_polygon, ego_geometry, trailer_config,
+                        trailer_jointed, broad_phase_expansion_m,
+                        lateral_buffer_m, tractor_body_shape,
                         trailer_body_shape, &result);
     if (result.contact_detail.valid) {
       result.decision_stage = collision_decision_stage::kPrecise;

@@ -271,7 +271,7 @@ FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     const std::string& force_include_source_id) {
   if (obstacle_polygons.empty() || trajectory_points.empty()) {
     return {};
@@ -286,9 +286,9 @@ FilterLateralEscapeObstaclePolygonsForSearch(
       std::max(0.0, escape_config.lateral_shift_m) +
       std::max(0.0, escape_config.required_clearance_m) +
       std::max(0.0, escape_config.lateral_buffer_m) +
-      std::max(std::max(0.0, collision_config.ego_half_width_m),
-               std::max(std::max(0.0, collision_config.ego_front_offset_m),
-                        std::max(0.0, collision_config.ego_rear_offset_m)));
+      std::max(std::max(0.0, ego_geometry.ego_half_width_m),
+               std::max(std::max(0.0, ego_geometry.ego_front_offset_m),
+                        std::max(0.0, ego_geometry.ego_rear_offset_m)));
 
   const double horizon_sec = trajectory_points.empty()
                                  ? 0.0

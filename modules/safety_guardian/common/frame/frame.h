@@ -27,6 +27,7 @@ class Frame {
             const InputSnapshot& input_snapshot);
 
   uint64_t sequence_num() const { return sequence_num_; }
+  void set_sequence_num(uint64_t sequence_num) { sequence_num_ = sequence_num; }
   double timestamp_sec() const { return timestamp_sec_; }
 
   const InputHealth& input_health() const { return input_health_; }
