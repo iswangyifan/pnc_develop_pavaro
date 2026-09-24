@@ -10,13 +10,13 @@
         "do_artifacts":[
           {
             "base":"guard",
-            "version":"0.1.11.*",
+            "version":"0.1.13.*",
             "dest":"guard",
             "maturity":"{{artMat}}"
           },
           {
             "base":"interface",
-            "version":"0.1.21.*",
+            "version":"0.1.22.*",
             "dest":"interface",
             "maturity":"{{artMat}}"
           },
@@ -58,13 +58,13 @@
         "do_artifacts":[
           {
             "base":"guard",
-            "version":"0.1.11.*",
+            "version":"0.1.13.*",
             "dest":"guard",
             "maturity":"{{artMat}}"
           },
           {
             "base":"interface",
-            "version":"0.1.21.*",
+            "version":"0.1.22.*",
             "dest":"interface",
             "maturity":"{{artMat}}"
           },
