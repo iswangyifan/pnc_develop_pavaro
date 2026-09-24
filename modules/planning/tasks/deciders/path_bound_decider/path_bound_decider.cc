@@ -4891,11 +4891,18 @@ bool PathBoundDecider::CheckBlocking(
   ADEBUG << "lane bound size: " << lane_bound->size() 
          << ", obstacle bound size: " << obstacles_bound->size();
 
+  const bool ignore_kappa_expansion_for_block_check =
+      internal_->planning_status().scenario_status().scenario_type() ==
+      pnc::ScenarioType::PLATOON_TOLL_GATE;
   for (size_t i = 0; i < lane_bound->size(); ++i) {
-    double lane_width_limited_by_kappa = GetWidthAccordingKappa(
-        adc_length_base, adc_width_, GetFilteredKappa(i), 0.0);
-    double obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
-        adc_length, adc_width_, GetFilteredKappa(i), 0.0);
+    double lane_width_limited_by_kappa = adc_width_;
+    double obtacle_width_limited_by_kappa = adc_width_;
+    if (!ignore_kappa_expansion_for_block_check) {
+      lane_width_limited_by_kappa = GetWidthAccordingKappa(
+          adc_length_base, adc_width_, GetFilteredKappa(i), 0.0);
+      obtacle_width_limited_by_kappa = GetWidthAccordingKappa(
+          adc_length, adc_width_, GetFilteredKappa(i), 0.0);
+    }
 
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             lane_width_limited_by_kappa) {
