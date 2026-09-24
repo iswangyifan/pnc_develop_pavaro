@@ -30,8 +30,7 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
 }
 
 void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
-                                    bool is_virtual, double lateral_buffer_m,
-                                    WorldModel* world_model) {
+                                    bool is_virtual, WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
@@ -60,7 +59,6 @@ void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
       world_polygon.points.emplace_back(world_point);
     }
     if (!world_polygon.points.empty()) {
-      ApplyTargetLateralBuffer(lateral_buffer_m, &world_polygon);
       world_model->occ_polygons.emplace_back(std::move(world_polygon));
     }
   }
@@ -818,7 +816,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   if (input_snapshot.has_virtual_prediction) {
     AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
-                              lateral_buffer_m, world_model);
+                              0.0, world_model);
   }
 
   const auto& occ_config = root_config.occ_collision;
@@ -827,7 +825,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                            occ_config.topic_timeout_sec);
   if (occ_obstacles_fresh) {
     AppendOccObstaclesToWorldModel(input_snapshot.occ_obstacle_snapshot, false,
-                                   lateral_buffer_m, world_model);
+                                   world_model);
   }
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();
 

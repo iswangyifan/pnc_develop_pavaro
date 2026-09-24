@@ -256,7 +256,7 @@ SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断�
 | `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；**左右侧带** `ego_left/right_area` | 横穿 `45°<\|Δh\|<135°` 不报；车头/车尾间隙张开 `>0.5 m/s` 不报（前方 `vel_x_rel>+0.5`，后方 `vel_x_rel<-0.5`，并排重叠不跳过）。两把尺取严：横向 TTC `3/1.5/0.8`（`v≥0.3`，同向还要朝路径内收 `≥8°`）/ 间隙 `0.70`（远离过快 `>1.0` 不报）`/0.30/0.10`；**不用碰 TTC**。默认 `use_frenet_lat_ttc`：TTC 的 v_close 用 `SL_l_dot` | 3 帧；左/右灯；禁被挤侧；可刹 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 车辆；切入区∪左右侧带 | 同向 `>=1m/s` + 横向收敛 `>=0.3m/s`；WARNING 仅横向 TTC；IMMINENT/CRITICAL **碰 TTC AND 横向 TTC** `1.5/0.8`；**须** `scene_context.ramp` APPROACH/ON | 同向 `<=60°`，3 帧；左/右灯；禁汇入侧；可刹 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；**高危侧区**（非广域带） | 类型 + 高危侧区 | 3 帧；左/右灯；禁侧；可刹 |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（仅 `ego_rear_area`）；**须变道中** | `vel_x_rel ≥ min_closing` 且 `(-SL_s)/vel_x_rel < ttc_sec`。不看车身碰撞接触区 | 同向 `<=60°`，3 帧；`rear_warn` + **目标左右灯**（正后方回退变道侧）；禁刹 + **只禁变道侧**；永远 WARNING |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车（仅 `ego_rear_area`）；**须偏离中**，且目标侧=偏离侧 | `vel_x_rel ≥ min_closing` 且间隙 TTC `< ttc_sec`。不看车身碰撞接触区。正后方或对侧不报 | 同向 `<=60°`，3 帧；`rear_warn` + **目标左右灯**（与偏离侧相同）；禁刹 + **只禁变道侧**；永远 WARNING |
 | `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | VRU 邻域（行驶/盲区/侧向/高危/横穿/切入）；非后碰也可顶邻域。`contact=REAR/RL/RR` 不进范围 | 范围内 VRU 数 ≥ min_count（默认 3） | 3 帧；方向灯按区域三选一；账本 TTC `≤1.5/0.8` 才 IMM/CRIT，有碰撞不自动升档 |
 | `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 同上范围 | `abs(vel_y_rel)>=1.5` 且横向朝自车收敛（往外离开中心线不报）；或行驶区对向 `>=120°`。**同 ID 本帧已有 `FRONT_VRU` 则不参与任何判断** | 3 帧；方向灯按区域三选一；账本同上；`suppress_when_front_vru` 默认开 |
 | `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | **仅**左右切入区车辆（不含前方行驶区） | 同向+横逼运动学（还要朝路径内收 `≥4°`，车头或速度矢量）；WARNING=横向 TTC **AND** 到达时刻纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC AND 横向 TTC；**汇入已报则仅抑制同侧**。默认 `use_frenet_lat_ttc`：横逼和 TTC 用 `SL_l_dot` | 3 帧；**只点 `front_warn`** |
@@ -321,7 +321,7 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 7. **OCC 刹停廊道未实质接入**。  
 8. **侧向汇入强依赖 `scene_context.ramp`**，非匝道语境会漏报。  
 9. **wrong-way 产品映射仍待确认**（配置注释）。  
-10. **后向快速接近**：变道中才评；碰 TTC 或间隙 TTC（无裸相对速度）；点 `rear_warn` + **目标左右灯**（正后方回退变道侧）；禁刹且只禁变道侧。
+10. **后向快速接近**：偏离中才评，且目标横向侧必须等于偏离侧（正后方、对侧不报）；仅间隙 TTC；点 `rear_warn` + **目标左右灯**；禁刹且只禁变道侧。
 
 ---
 

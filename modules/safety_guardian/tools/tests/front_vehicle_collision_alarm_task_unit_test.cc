@@ -263,8 +263,8 @@ void TestTtcAndDecelRaisesImminent() {
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT &&
                  SuggestsBrake(evidence->suggested_action.lon_action) &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE,
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE,
              "ttc=1.2 AND high decel AND proximity grades IMMINENT");
   const auto* collision =
       evidence == nullptr

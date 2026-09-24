@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -81,6 +82,18 @@ void ClearLaneMergeContext(Frame* frame) {
   frame->mutable_primary_driver_model()->planning.scenario_type = 0;
 }
 
+void SetInwardHeading(WorldModelObstacle* obstacle, bool left_side) {
+  constexpr double kRad = 10.0 * M_PI / 180.0;
+  const double path_h = std::isfinite(obstacle->sl_coordinate.path_heading)
+                            ? obstacle->sl_coordinate.path_heading
+                            : 0.0;
+  obstacle->heading = left_side ? path_h - kRad : path_h + kRad;
+  const double speed = std::hypot(obstacle->vx, obstacle->vy);
+  const double v = speed > 0.5 ? speed : 10.0;
+  obstacle->vx = v * std::cos(obstacle->heading);
+  obstacle->vy = v * std::sin(obstacle->heading);
+}
+
 // Cut-in corridor vehicle with kinematics (ttc_lat ≈ 0.7 s).
 WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
   WorldModelObstacle obstacle;
@@ -93,11 +106,13 @@ WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
   obstacle.vel_y_rel = left ? -0.5 : 0.5;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = left ? 2.0 : -2.0;
+  obstacle.sl_coordinate.SL_l_dot = obstacle.vel_y_rel;
   if (left) {
     obstacle.region.left_front_cut_in_area = true;
   } else {
     obstacle.region.right_front_cut_in_area = true;
   }
+  SetInwardHeading(&obstacle, left);
   return obstacle;
 }
 
@@ -151,8 +166,8 @@ void TestLeftMergingLatchesAfterThreeFrames() {
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "cut_in+kin+ttc_lat=0.7 without collision is WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
@@ -177,6 +192,7 @@ void TestNoClosingIgnored() {
   Frame frame = MakeFrame();
   auto obstacle = MakeMergingVehicle(53, true);
   obstacle.vel_y_rel = 0.5;
+  obstacle.sl_coordinate.SL_l_dot = 0.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "no closing execute");
@@ -242,6 +258,7 @@ void TestCutInKinPlusCollisionIsCritical() {
   auto obstacle = MakeMergingVehicle(58, true);
   // gap ≈ 0.45 m; vel_y_rel=-1.0 → ttc_lat=(0.45-0.1)/1.0=0.35 AND ttc_coll=0.7 → CRITICAL
   obstacle.vel_y_rel = -1.0;
+  obstacle.sl_coordinate.SL_l_dot = -1.0;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
@@ -289,6 +306,7 @@ WorldModelObstacle MakeFarMergingVehicle(uint32_t id, double vel_y_rel) {
   auto obstacle = MakeMergingVehicle(id, true);
   obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.vel_y_rel = vel_y_rel;
+  obstacle.sl_coordinate.SL_l_dot = vel_y_rel;
   return obstacle;
 }
 
@@ -403,6 +421,71 @@ void TestOtherIdCutInDoesNotSuppressMerging() {
              "other-id POTENTIAL_CUT_IN must not suppress merging");
 }
 
+void TestFrenetLatTtcIgnoresBodyVy() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarMergingVehicle(67, -0.8);
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "merge frenet-on body-vy execute");
+  ExpectTrue(!AlarmActive(frame),
+             "default Frenet merge TTC must ignore body-frame vy when dl/dt is 0");
+}
+
+void TestFrenetLatTtcUsesSlLDot() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarMergingVehicle(68, 0.0);
+  obstacle.sl_coordinate.SL_l_dot = -0.8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "merge frenet-on sl-l-dot execute");
+  ExpectTrue(AlarmActive(frame),
+             "default Frenet merge TTC should latch on SL_l_dot closing");
+}
+
+void TestParallelHeadingDoesNotMerge() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(70, true);
+  obstacle.heading = 0.0;
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "parallel heading merge execute");
+  ExpectTrue(!AlarmActive(frame),
+             "parallel body and velocity must not side-merge");
+}
+
+void TestBodyOnlyInwardDoesNotMerge() {
+  SideMergingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeMergingVehicle(71, true);
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "body-only inward merge execute");
+  ExpectTrue(!AlarmActive(frame),
+             "merging needs body AND velocity inward");
+}
+
+void TestBodyLatTtcWhenFrenetOff() {
+  auto config = MakeConfig();
+  config.classified_risk.side_merging.use_frenet_lat_ttc = false;
+  SideMergingAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarMergingVehicle(69, -0.8);
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "merge frenet-off body-vy execute");
+  ExpectTrue(AlarmActive(frame),
+             "body-frame merge TTC should latch when Frenet switch is off");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -426,6 +509,11 @@ int main() {
   deepway::safety_guardian::TestCollCriticalLatWarningStaysWarning();
   deepway::safety_guardian::TestSameIdCutInSuppressesMerging();
   deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressMerging();
+  deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
+  deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
+  deepway::safety_guardian::TestParallelHeadingDoesNotMerge();
+  deepway::safety_guardian::TestBodyOnlyInwardDoesNotMerge();
+  deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
