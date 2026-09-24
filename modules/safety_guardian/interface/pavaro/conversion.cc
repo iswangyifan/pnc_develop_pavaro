@@ -71,7 +71,7 @@ void FillSuggestedAction(
   }
   dst->set_lateral_not_action(
       static_cast<safety_guardian_msgs::msg::LateralNotAction>(
-          src.lateral_action));
+          src.lateral_not_action));
   dst->set_lon_not_action(
       static_cast<safety_guardian_msgs::msg::LonNotAction>(src.lon_action));
   if (src.min_lateral_offset_m.has_value()) {
@@ -534,31 +534,6 @@ bool SafetyGuardianConversion(
   output_guard->set_output_guard_applied(
       frame.safety_codriver_model().output_guard_applied);
   output_guard->set_reason(frame.safety_codriver_model().reason);
-
-  auto* planner_sway = debug->mutable_planner_sway();
-  planner_sway->set_warn(alarms.ego_sway_warn.active);
-  planner_sway->set_brake(alarms.ego_sway_brake.active);
-  if (frame.ego_model().chassis.steer_angle_valid &&
-      std::isfinite(frame.ego_model().chassis.steer_angle_rad)) {
-    planner_sway->set_steer_angle_deg(
-        frame.ego_model().chassis.steer_angle_rad *
-        (180.0 / 3.14159265358979323846));
-  }
-  for (const auto& evidence : ledger.evidences()) {
-    if (evidence.type != RiskType::EGO_SWAY) {
-      continue;
-    }
-    if (const auto* planning =
-            std::get_if<EgoPlanningDetails>(&evidence.details)) {
-      const int count = planning->oscillation_count > 0
-                            ? planning->oscillation_count
-                            : static_cast<int>(std::lround(planning->metric_value));
-      if (count > 0 && count < 1000) {
-        planner_sway->set_sway_count(static_cast<uint32_t>(count));
-      }
-    }
-    break;
-  }
 
   return true;
 }

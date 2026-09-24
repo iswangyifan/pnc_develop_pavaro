@@ -346,12 +346,12 @@ function suggestedActionFields(
 ): EvidenceFieldEntry[] {
   return [
     {
-      label: "lateral_action",
+      label: "lateral_not_action",
       value: formatText(
-        action?.lateral_action ??
-          action?.lateral_not_action ??
-          evidence.lateral_action ??
-          evidence.lateral_not_action,
+        action?.lateral_not_action ??
+          action?.lateral_action ??
+          evidence.lateral_not_action ??
+          evidence.lateral_action,
       ),
     },
     {

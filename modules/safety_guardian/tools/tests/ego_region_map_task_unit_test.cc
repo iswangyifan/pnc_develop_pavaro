@@ -492,6 +492,48 @@ void TestFrontBlindKeepsLengthWhenLeadFartherThan7m() {
              "far lead should leave the 7 m blind length unchanged");
 }
 
+void TestFrontBlindKeepsLengthWhenPathStopsEarly() {
+  SafetyGuardianConfig config;
+  config.ego_region_map.enabled = true;
+  config.ego_region_map.ego_front_offset_m = 6.521;
+  config.ego_region_map.ego_rear_offset_m = 1.454;
+  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_region_map.front_blind_length_m = 7.0;
+  config.trailer_collision.enabled = false;
+
+  EgoRegionMapTask task(MakeInjector(config));
+  ExpectTrue(task.Init(), "front-blind stop-length init");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillEgo(&frame, 2.0);
+  // Path ends 2.5 m past the bumper, inside the 7 m blind length.
+  auto* predicted = &frame.mutable_ego_model()->ego_predicted_trajectory;
+  predicted->path_valid = true;
+  predicted->source = EgoPredictedTrajectorySource::PLANNING;
+  const double path_end_s = 9.0;
+  for (double s = 0.0; s <= path_end_s + 1.0e-6; s += 1.0) {
+    EgoPredictedPathPoint point;
+    point.x = s;
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = s;
+    predicted->path_points.push_back(point);
+  }
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "front-blind stop-length execute");
+
+  const auto& blind =
+      frame.world_model().QueryEgoRegionMap().front_blind_area;
+  ExpectNear(PolygonMinX(blind), 6.521, 1.0e-3,
+             "blind strip still starts at the bumper");
+  ExpectNear(PolygonMaxX(blind), 6.521 + 7.0, 1.0e-3,
+             "a short stopping path must not shrink the 7 m blind length");
+  ExpectTrue(PolygonMaxX(blind) > path_end_s + 1.0,
+             "blind far edge must extend past the path end");
+}
+
 void TestCutInSharesDrivingClampOff() {
   EgoRegionMapTask task(MakeInjector(MakeCutInConfig(false)));
   ExpectTrue(task.Init(), "cut-in clamp-off init");
@@ -636,6 +678,52 @@ void TestFrontDrivingClampedToLeadRearAlongPath() {
              "path-following front driving far edge should sit at the lead rear");
   ExpectNear(PolygonMaxX(regions.left_crossing_area), 80.0, 1.0e-3,
              "path-following crossing should keep max_s, not the lead rear");
+}
+
+void TestLeadClampFollowsTrajectoryOnUTurn() {
+  EgoRegionMapTask task(MakeInjector(MakeRegionMapConfig(true)));
+  ExpectTrue(task.Init(), "u-turn lead clamp init");
+
+  // Left circular path. The lead box sits on the arc, but one corner's ego-x
+  // is behind the bumper. Heading-min-x would collapse the strip to the
+  // bumper; the path itself meets the box much later.
+  const double radius = 12.0;
+  const double lead_s = 28.0;
+  const double lead_length = 14.0;
+  const double heading = lead_s / radius;
+  InputSnapshot input;
+  AddLead(&input, 99990, radius * std::sin(heading),
+          radius * (1.0 - std::cos(heading)), lead_length, heading);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 5.0);
+  FillLeftCircularPath(&frame, radius, 40.0, 1.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "u-turn lead clamp execute");
+
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  const double blind_y = PolygonMaxY(regions.front_blind_area);
+  const double driving_y = PolygonMaxY(regions.front_driving_area);
+  const double cut_in_y = PolygonMaxY(regions.left_front_cut_in_area);
+  const double crossing_y = PolygonMaxY(regions.left_crossing_area);
+  ExpectTrue(regions.front_blind_area.size() >= 4U,
+             "u-turn blind polygon should stay a strip");
+  ExpectTrue(blind_y > 5.0 && blind_y < 10.0,
+             "u-turn blind keeps the 7 m length instead of collapsing at the bumper, y=" +
+                 std::to_string(blind_y));
+  ExpectTrue(driving_y > 12.0 && driving_y < 18.0,
+             "u-turn driving far edge follows the along-path lead entry, y=" +
+                 std::to_string(driving_y));
+  ExpectTrue(cut_in_y > 12.0 && cut_in_y < 20.0,
+             "u-turn cut-in shares the along-path lead entry, y=" +
+                 std::to_string(cut_in_y));
+  ExpectTrue(driving_y > blind_y + 3.0,
+             "u-turn lead is beyond 7 m, so driving extends past the blind strip, driving_y=" +
+                 std::to_string(driving_y) + " blind_y=" + std::to_string(blind_y));
+  ExpectTrue(crossing_y > 20.0,
+             "u-turn crossing stays on max_s / path end and is not lead-clamped, y=" +
+                 std::to_string(crossing_y));
 }
 
 void TestFrontDrivingClampDisabledKeepsMaxS() {
@@ -849,6 +937,66 @@ void TestRearAreaAnchoredAtTrailerTailWhenPoseValid() {
              "rear area should still extend backward along history");
 }
 
+void TestRearAreaNearEdgeStaysOnTrailerHeading() {
+  EgoRegionMapTask task(MakeInjector(MakeTrailerRegionConfig()));
+  ExpectTrue(task.Init(), "yawed rear-edge init");
+
+  InputSnapshot input;
+  FillValidTrailer(&input, 0.0);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 10.0);
+  FillTractorWorldPose(&frame);
+
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_ego_history_path = true;
+  world_model->ego_history_path.valid = true;
+  // Loc (-40, 0) then (-20, 4): the chord into the trailer tail is not the
+  // trailer heading. World heading PI maps loc (x, y) to world
+  // (ego_x - x, ego_y - y).
+  world_model->ego_history_path.points.push_back(
+      MakeHistoryPoint(-1681.5, -286.84, M_PI, 0.0));
+  world_model->ego_history_path.points.push_back(
+      MakeHistoryPoint(-1701.5, -290.84, M_PI, 20.0));
+  world_model->ego_history_path.points.push_back(
+      MakeHistoryPoint(-1721.5, -286.84, M_PI, 40.0));
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "yawed rear-edge execute");
+
+  const auto& rear = frame.world_model().QueryEgoRegionMap().ego_rear_area;
+  ExpectTrue(rear.size() >= 4U, "yawed history should still pave a rear area");
+  const double trailer_tail = -(0.3 + 9.0 + 3.07);
+  const double half_w = 0.5 * 3.0 * 3.75;
+  double best_x = -1.0e9;
+  double second_x = -1.0e9;
+  double best_y = 0.0;
+  double second_y = 0.0;
+  for (const auto& point : rear) {
+    if (point.x > best_x) {
+      second_x = best_x;
+      second_y = best_y;
+      best_x = point.x;
+      best_y = point.y;
+    } else if (point.x > second_x) {
+      second_x = point.x;
+      second_y = point.y;
+    }
+  }
+  ExpectNear(best_x, trailer_tail, 1.0e-3,
+             "near-edge corner must stay on the trailer tail");
+  ExpectNear(second_x, trailer_tail, 1.0e-3,
+             "near edge must stay perpendicular to the trailer heading");
+  ExpectNear(std::fabs(best_y - second_y), 2.0 * half_w, 1.0e-3,
+             "near edge should span the rear corridor width");
+  ExpectNear(PolygonMinX(rear), trailer_tail - 50.0, 1.0e-3,
+             "yawed history must not bend the rear box");
+  ExpectNear(PolygonMaxY(rear), half_w, 1.0e-3,
+             "rear box stays on the trailer heading, not the history chord");
+  ExpectNear(PolygonMinY(rear), -half_w, 1.0e-3,
+             "rear box stays on the trailer heading, not the history chord");
+}
+
 void TestRearAreaFallbackBehindTrailerWithoutHistory() {
   EgoRegionMapTask task(MakeInjector(MakeTrailerRegionConfig()));
   ExpectTrue(task.Init(), "trailer rear fallback init");
@@ -1018,17 +1166,20 @@ int main() {
   deepway::safety_guardian::TestFrontBlindFollowsCurvedPath();
   deepway::safety_guardian::TestFrontBlindClampedToLeadRear();
   deepway::safety_guardian::TestFrontBlindKeepsLengthWhenLeadFartherThan7m();
+  deepway::safety_guardian::TestFrontBlindKeepsLengthWhenPathStopsEarly();
   deepway::safety_guardian::TestCutInSharesDrivingClampOff();
   deepway::safety_guardian::TestCutInAlongStraightPathSharesDrivingMaxS();
   deepway::safety_guardian::TestCutInAndDrivingStopBeforeLead();
   deepway::safety_guardian::TestFrontDrivingWithoutLeadKeepsMaxS();
   deepway::safety_guardian::TestFrontDrivingClampedToLeadRear();
   deepway::safety_guardian::TestFrontDrivingClampedToLeadRearAlongPath();
+  deepway::safety_guardian::TestLeadClampFollowsTrajectoryOnUTurn();
   deepway::safety_guardian::TestFrontDrivingClampDisabledKeepsMaxS();
   deepway::safety_guardian::TestCutInFollowsCurvedPath();
   deepway::safety_guardian::TestSideBandsIncludeTrailerWhenPoseValid();
   deepway::safety_guardian::TestSideBandsTractorOnlyExtendRear();
   deepway::safety_guardian::TestRearAreaAnchoredAtTrailerTailWhenPoseValid();
+  deepway::safety_guardian::TestRearAreaNearEdgeStaysOnTrailerHeading();
   deepway::safety_guardian::TestRearAreaFallbackBehindTrailerWithoutHistory();
   deepway::safety_guardian::TestRearAreaFollowsArticulatedTrailerTail();
   deepway::safety_guardian::TestHighRiskFrontFollowsCurvedPath();

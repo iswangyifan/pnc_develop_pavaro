@@ -210,11 +210,8 @@ inline double InwardMotionHeadingDeg(bool left_side,
   return std::max(body, InwardVelocityHeadingDeg(left_side, obstacle));
 }
 
-// Same-direction TTC / cut-in: a few degrees of heading * speed looks like
-// lateral closing (inner-curve parallel traffic). Occupancy / oncoming skip
-// this. min_inward_heading_deg <= 0 disables the gate.
-// allow_velocity_heading: pass if body *or* Cartesian velocity points inward
-// (cut-in heading lag). Squeeze keeps body-only.
+// Legacy body-or-velocity inward gate (45° skip). Squeeze TTC uses
+// PassesInwardHeadingBoth / PassesOncomingHeadingBoth instead.
 inline bool PassesInwardHeading(bool left_side,
                                 const WorldModelObstacle& obstacle,
                                 double min_inward_heading_deg,
@@ -236,6 +233,68 @@ inline bool PassesInwardHeading(bool left_side,
   }
   return InwardMotionHeadingDeg(left_side, obstacle, allow_velocity_heading) >=
          min_inward_heading_deg;
+}
+
+// Cut-in TTC path (gap > occupancy band): body AND velocity must both point
+// inward by at least the threshold (same inward sign). Occupancy skips this.
+inline bool PassesInwardHeadingBoth(bool left_side,
+                                    const WorldModelObstacle& obstacle,
+                                    double min_inward_heading_deg) {
+  if (!(min_inward_heading_deg > 0.0)) {
+    return true;
+  }
+  const double body = InwardHeadingDeg(left_side, obstacle);
+  const double vel = InwardVelocityHeadingDeg(left_side, obstacle);
+  return body >= min_inward_heading_deg && vel >= min_inward_heading_deg;
+}
+
+// Path-relative heading in [0, 360). NormalizeAngle is (-180, 180].
+inline double HeadingDeg360(double heading_rel_rad) {
+  if (!std::isfinite(heading_rel_rad)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  double deg = heading_rel_rad / kDegToRad;
+  while (deg < 0.0) {
+    deg += 360.0;
+  }
+  while (deg >= 360.0) {
+    deg -= 360.0;
+  }
+  return deg;
+}
+
+inline bool HeadingDeg360InRange(double heading_rel_rad, double min_deg,
+                                 double max_deg) {
+  if (!(max_deg >= min_deg)) {
+    return false;
+  }
+  const double deg = HeadingDeg360(heading_rel_rad);
+  if (!std::isfinite(deg)) {
+    return false;
+  }
+  return deg >= min_deg && deg <= max_deg;
+}
+
+// Oncoming TTC: body AND velocity in a side-dependent 0-360 band.
+// Left  (180+tol)~(180+crossing_min) default 184°~225°.
+// Right crossing_min~(180-tol)         default 45°~176°.
+// Occupancy skips this. min_inward <= 0 disables.
+inline bool PassesOncomingHeadingBoth(bool left_side,
+                                      const WorldModelObstacle& obstacle,
+                                      double min_inward_heading_deg,
+                                      double crossing_min_deg) {
+  if (!(min_inward_heading_deg > 0.0)) {
+    return true;
+  }
+  const double lo = left_side ? 180.0 + min_inward_heading_deg
+                              : crossing_min_deg;
+  const double hi = left_side ? 180.0 + crossing_min_deg
+                              : 180.0 - min_inward_heading_deg;
+  if (!(hi >= lo)) {
+    return false;
+  }
+  return HeadingDeg360InRange(PathRelativeHeading(obstacle), lo, hi) &&
+         HeadingDeg360InRange(VelocityPathRelativeHeading(obstacle), lo, hi);
 }
 
 // Lateral body-to-body gap in Frenet: |SL_l| minus ego half-width minus the
@@ -769,6 +828,45 @@ inline const WorldModelObstacle* FindProcessedObstacle(
 
 inline bool HasMeaningfulTtc(double ttc_sec) {
   return std::isfinite(ttc_sec) && ttc_sec >= 0.0 && ttc_sec < 1.0e8;
+}
+
+// Time for a closing gap to reach 0 under constant relative accel.
+// s(t) = gap - v t - 0.5 a t^2. closing_speed > 0 shrinks the gap.
+// Non-finite accel falls back to constant-velocity gap / v.
+inline double SolveClosingTtcSec(double gap_m, double closing_speed_mps,
+                                 double closing_accel_mps2) {
+  constexpr double kEps = 1.0e-6;
+  constexpr double kAccelEps = 1.0e-3;
+  if (!(gap_m > kEps) || !(closing_speed_mps > kEps) ||
+      !std::isfinite(gap_m) || !std::isfinite(closing_speed_mps)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double accel =
+      std::isfinite(closing_accel_mps2) ? closing_accel_mps2 : 0.0;
+  if (std::fabs(accel) < kAccelEps) {
+    return gap_m / closing_speed_mps;
+  }
+  const double a = 0.5 * accel;
+  const double b = closing_speed_mps;
+  const double c = -gap_m;
+  const double disc = b * b - 4.0 * a * c;
+  if (disc < 0.0) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double root = std::sqrt(disc);
+  if (std::fabs(a) <= kEps) {
+    return gap_m / closing_speed_mps;
+  }
+  const double t1 = (-b - root) / (2.0 * a);
+  const double t2 = (-b + root) / (2.0 * a);
+  double ttc = std::numeric_limits<double>::infinity();
+  if (t1 > kEps) {
+    ttc = t1;
+  }
+  if (t2 > kEps) {
+    ttc = std::min(ttc, t2);
+  }
+  return ttc;
 }
 
 // Time to the lateral safety margin, not time to geometric touch.

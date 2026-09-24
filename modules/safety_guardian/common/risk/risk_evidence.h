@@ -17,7 +17,8 @@ namespace deepway {
 namespace safety_guardian {
 
 struct SuggestedAction {
-  LateralAction lateral_action = LateralAction::NONE;
+  // Side to suppress. NOT_LEFT / NOT_RIGHT / NOT_BOTH forbid that side.
+  LateralNotAction lateral_not_action = LateralNotAction::NONE;
   LonAction lon_action = LonAction::NONE;
   // Lateral dodge floor; sign: +right / -left. nullopt = Action uses config.
   std::optional<double> min_lateral_offset_m;
@@ -113,12 +114,14 @@ inline bool IsSideDodgeFirstType(RiskType type) {
          type == RiskType::SIDE_VRU;
 }
 
-inline bool SuggestsLeft(LateralAction action) {
-  return action == LateralAction::LEFT || action == LateralAction::BOTH;
+inline bool ForbidsLeft(LateralNotAction action) {
+  return action == LateralNotAction::NOT_LEFT ||
+         action == LateralNotAction::NOT_BOTH;
 }
 
-inline bool SuggestsRight(LateralAction action) {
-  return action == LateralAction::RIGHT || action == LateralAction::BOTH;
+inline bool ForbidsRight(LateralNotAction action) {
+  return action == LateralNotAction::NOT_RIGHT ||
+         action == LateralNotAction::NOT_BOTH;
 }
 
 inline bool SuggestsBrake(LonAction action) {
@@ -191,22 +194,23 @@ inline double ComputeLongitudinalRssDistanceM(double ego_speed_mps,
   return std::fmax(0.0, term1 + term2 - term3 + term4 + buffer_m);
 }
 
-inline LateralAction MakeLateralAction(bool left, bool right) {
+// left/right are the sides to suppress, not the dodge direction.
+inline LateralNotAction MakeLateralNotAction(bool left, bool right) {
   if (left && right) {
-    return LateralAction::BOTH;
+    return LateralNotAction::NOT_BOTH;
   }
   if (left) {
-    return LateralAction::LEFT;
+    return LateralNotAction::NOT_LEFT;
   }
   if (right) {
-    return LateralAction::RIGHT;
+    return LateralNotAction::NOT_RIGHT;
   }
-  return LateralAction::NONE;
+  return LateralNotAction::NONE;
 }
 
 inline SuggestedAction MakeSuggestedAction(bool left, bool right, bool brake) {
   SuggestedAction action;
-  action.lateral_action = MakeLateralAction(left, right);
+  action.lateral_not_action = MakeLateralNotAction(left, right);
   action.lon_action = brake ? LonAction::BRAKE : LonAction::NONE;
   return action;
 }
@@ -215,11 +219,14 @@ inline void FillSuggestedAction(RiskEvidence* evidence) {
   if (evidence == nullptr) {
     return;
   }
+  const LateralNotAction lateral_not_action =
+      evidence->suggested_action.lateral_not_action;
   const std::optional<double> min_lateral_offset_m =
       evidence->suggested_action.min_lateral_offset_m;
   const std::optional<double> target_deceleration_mps2 =
       evidence->suggested_action.target_deceleration_mps2;
   evidence->suggested_action = SuggestedAction{};
+  evidence->suggested_action.lateral_not_action = lateral_not_action;
   evidence->suggested_action.min_lateral_offset_m = min_lateral_offset_m;
   evidence->suggested_action.target_deceleration_mps2 =
       target_deceleration_mps2;

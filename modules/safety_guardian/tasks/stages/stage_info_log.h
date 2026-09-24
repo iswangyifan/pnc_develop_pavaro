@@ -121,15 +121,18 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
       }
       hazards << RiskTypeIdToken(evidence.type) << "/"
               << SeverityShort(evidence.severity);
-      if (SuggestsLeft(evidence.suggested_action.lateral_action) ||
-          SuggestsRight(evidence.suggested_action.lateral_action) ||
+      if (ForbidsLeft(evidence.suggested_action.lateral_not_action) ||
+          ForbidsRight(evidence.suggested_action.lateral_not_action) ||
           SuggestsBrake(evidence.suggested_action.lon_action)) {
-        hazards << "(A";
-        if (SuggestsLeft(evidence.suggested_action.lateral_action)) {
-          hazards << "L";
-        }
-        if (SuggestsRight(evidence.suggested_action.lateral_action)) {
-          hazards << "R";
+        hazards << "(";
+        if (ForbidsLeft(evidence.suggested_action.lateral_not_action) &&
+            ForbidsRight(evidence.suggested_action.lateral_not_action)) {
+          hazards << "notLR";
+        } else if (ForbidsLeft(evidence.suggested_action.lateral_not_action)) {
+          hazards << "notL";
+        } else if (ForbidsRight(
+                       evidence.suggested_action.lateral_not_action)) {
+          hazards << "notR";
         }
         if (SuggestsBrake(evidence.suggested_action.lon_action)) {
           hazards << "B";
