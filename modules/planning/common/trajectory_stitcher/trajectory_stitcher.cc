@@ -27,14 +27,10 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const PublishableTrajectory* prev_trajectory,
     bool* const replan,
     std::string* const replan_reason) {
-  if (safety_output != nullptr &&
+  const bool emergency_steering =
+      safety_output != nullptr &&
       safety_output->has_emergency_steering_required() &&
-      safety_output->emergency_steering_required()) {
-    AINFO << "Safety emergency steering is required, force replan.";
-    *replan = true;
-    *replan_reason = "safety_emergency_steering_required";
-    return ComputeReinitStitchingTrajectory(truck_state);
-  }
+      safety_output->emergency_steering_required();
 
   if (!FLAGS_enable_trajectory_stitcher) {
     AINFO << "stitch is disabled by gflags.";
@@ -120,6 +116,16 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
 
   AINFO << "Control lateral diff: " << lat_diff
         << ", longitudinal diff: " << lon_diff;
+
+  // 安全紧急转向只重置横向，纵向沿用上一帧的 v/a；纵向偏差超限仍全量重规划。
+  if (emergency_steering &&
+      std::fabs(lon_diff) <= FLAGS_replan_longitudinal_distance_threshold) {
+    AINFO << "replan laterally for safety emergency steering.";
+    *replan = true;
+    *replan_reason = "laterally_for_safety_emergency_steering";
+    return ComputeLateralReinitStitchingTrajectory(truck_state,
+                                                   time_matched_point);
+  }
 
   (void)global_loc_state;
   // if ((!FLAGS_enable_trajectory_stitcher_for_vehicle_follow &&
