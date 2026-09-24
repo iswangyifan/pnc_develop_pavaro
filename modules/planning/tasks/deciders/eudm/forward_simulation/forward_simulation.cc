@@ -1193,6 +1193,99 @@ void ForwardSimulation::ApplyGapBasedPlanning(
     constexpr double kEnteredLaneOffset = 0.2;
     const bool ego_entered_target_lane =
         lane_half_width - std::fabs(ego_sl.l()) > kEnteredLaneOffset;
+
+    // Check if rear obstacle's predicted trajectory drifts away from ego's side
+    auto rear_obst_drifting_away = [&]() -> bool {
+      if (rear_obst == nullptr || target_lane_ref_line == nullptr ||
+          rear_obst->prediction_traj.empty()) {
+        return false;
+      }
+
+      auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+      if (platoon_ref_line == nullptr) {
+        return false;
+      }
+
+      const auto& ref_points = platoon_ref_line->reference_line().reference_points();
+      const double lane_hw = target_lane_ref_line->reference_line().lane_width() * 0.5;
+
+      // Find first point on platoon ref line that projects into target lane
+      pnc::SLPoint cross_sl;
+      auto cross_it = std::find_if(ref_points.begin(), ref_points.end(),
+          [&](const pnc::PathPoint& pt) {
+            pnc::SLPoint sl;
+            if (target_lane_ref_line->reference_line().XYToSL(
+                       pnc::Vec2d(pt.x(), pt.y()), &sl) &&
+                   sl.s() > ego_s && std::fabs(sl.l()) <= lane_hw) {
+              cross_sl = sl;
+              return true;
+            }
+            return false;
+          });
+      
+      // Find obstacle's future position: use cross_time if available, else last point
+      const auto& pred_traj = rear_obst->prediction_traj;
+      auto obst_it = pred_traj.end();
+      double dist_to_cross = -1.0;
+      double cross_time = -1.0;
+      
+      if (cross_it != ref_points.end() && ego_v > 1) {
+        // cross_sl.s() > ego_s is guaranteed by find_if condition
+        dist_to_cross = cross_sl.s() - ego_s;
+        cross_time = dist_to_cross / ego_v;
+        const double target_time = pred_traj.front().relative_time() + cross_time;
+        obst_it = std::lower_bound(pred_traj.begin(), pred_traj.end(),
+            target_time,
+            [](const CandidateTrajectoryPoint& pt, double t) {
+              return pt.relative_time() < t;
+            });
+      }
+      if (obst_it == pred_traj.end()) {
+        obst_it = std::prev(pred_traj.end());
+      }
+
+      pnc::SLPoint future_sl;
+      if (!target_lane_ref_line->reference_line().XYToSL(
+              pnc::Vec2d(obst_it->path_point().x(), obst_it->path_point().y()),
+              &future_sl)) {
+        return false;
+      }
+
+      const double init_l = rear_obst_on_different_lane
+          ? (rear_obst_sl_on_target.start_l() + rear_obst_sl_on_target.end_l()) / 2.0
+          : (rear_obst->sl_boundary.start_l() + rear_obst->sl_boundary.end_l()) / 2.0;
+      const double future_l = future_sl.l();
+      const double drift = future_l - init_l;
+
+      // ego_side: +1 if ego on right (ego_sl.l()<0), -1 if on left
+      const double ego_side = (ego_sl.l() < 0) ? 1.0 : -1.0;
+
+      // Dual check: future_l and drift both point away from ego
+      constexpr double kLateralOffsetThreshold = 3.0;  // m
+      constexpr double kLateralDriftThreshold = 2.0;   // m
+
+      const bool future_l_away = future_l * ego_side > kLateralOffsetThreshold;
+      const bool drifting_away = drift * ego_side > kLateralDriftThreshold;
+      const bool result = future_l_away && drifting_away;
+
+      if (FLAGS_enable_eudm_debug_print) {
+        const int obst_idx = static_cast<int>(std::distance(pred_traj.begin(), obst_it));
+        AINFO << "[EUDM/ForwardSim] ApplyGap: rear obstacle trajectory"
+              << " ego_l=" << ego_sl.l()
+              << " dist_to_cross=" << dist_to_cross
+              << " cross_time=" << cross_time
+              << " pred_traj_idx=" << obst_idx
+              << " divergence check: init_l=" << init_l
+              << " future_l=" << future_l
+              << " drift=" << drift
+              << " ego_side=" << ego_side
+              << " future_l_away=" << future_l_away
+              << " drifting_away=" << drifting_away
+              << " result=" << result;
+      }
+      return result;
+    };
+
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: ego_start_s=" << ego_start_s
       << " s_r=" << s_r
@@ -1206,10 +1299,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(
       << ego_sl_boundary.end_l() << "]";
     }
 
-    if (!ego_entered_target_lane &&
+    if (!ego_entered_target_lane && rear_obst != nullptr && !rear_obst_drifting_away() &&
         (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf || 
-            (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init) &&
-        rear_obst != nullptr) {
+            (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init)) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start";
       }
