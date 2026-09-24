@@ -276,6 +276,14 @@ void TestOppositeHeadingDoesNotAlarm() {
              "opposite heading must not write FRONT_VEHICLE");
 }
 
+void TestSkipsWhenEgoSpeedNotAboveMin() {
+  PlatoonSafetyTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFollowFrame(0.2, 42, 21.0, 10.0, 0.0, 0.0);
+  ExpectTrue(RunTimes(&task, &frame, 3), "stopped ego execute");
+  ExpectTrue(!AlarmActive(frame),
+             "ego speed at min_ego_speed_mps should not latch lead FCW");
+}
+
 void TestPathCollisionLatchesAfterThreeFrames() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0);
@@ -293,8 +301,8 @@ void TestPathCollisionLatchesAfterThreeFrames() {
                "type is PLATOON_LEAD_FCW");
     ExpectTrue(EvidenceDirection(*evidence) == RiskDirection::FRONT,
                "direction FRONT");
-    ExpectTrue(!ForbidsBrake(evidence->suggested_action.lon_not_action),
-               "allow_brake true like FCW");
+    ExpectTrue(SuggestsBrake(evidence->suggested_action.lon_action),
+               "FRONT IMMINENT+ fills LonAction BRAKE");
     ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
                "early path overlap should grade CRITICAL");
     ExpectTrue(evidence->reason.find("platoon_lead_path_collision") !=
@@ -438,6 +446,7 @@ int main() {
   deepway::safety_guardian::TestFarSameSpeedNoHit();
   deepway::safety_guardian::TestNoPlanningTrajectoryNoHit();
   deepway::safety_guardian::TestOppositeHeadingDoesNotAlarm();
+  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
   deepway::safety_guardian::TestPathCollisionLatchesAfterThreeFrames();
   deepway::safety_guardian::TestOverlapAtT0Critical();
   deepway::safety_guardian::TestDivertedPathDoesNotHitDespiteCloseGap();

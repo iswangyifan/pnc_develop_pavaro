@@ -156,6 +156,9 @@ message SafetyConfig {
   optional bool enable_locp_ltcp_envelope_collision = 188 [default = false];
   optional double locp_ltcp_envelope_collision_horizon_sec = 189 [default = 3.0];
 
+  // Frenet trajectory planner debug log.
+  optional bool enable_frenet_debug_log = 190 [default = false];
+
   // EnableEvaluation 相关
   optional double kaes_main_tgt_big_width = 200 [default = 2.65];
   optional double kaes_lat_bias_offset = 201 [default = 0.2];

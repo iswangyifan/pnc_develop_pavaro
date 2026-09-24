@@ -273,6 +273,9 @@ class TruckModelOptimizer {
 
   bool UpdateTurnAroundState(const bool raw_is_turn_around);
 
+  bool UpdateEmergencyStopRecenterLRateHoldState(
+      const double l_convergence_rate);
+
   double CalculateCurrentKappaRate();
 
   double EstimateTurnAroundRecoveryTimeByKappaRate(
@@ -489,6 +492,7 @@ class TruckModelOptimizer {
   double turn_around_keep_until_time_ = 0.0;
   double last_turn_around_kappa_ = 0.0;
   double last_turn_around_kappa_time_ = 0.0;
+  bool emergency_stop_recenter_l_rate_hold_active_ = false;
 
   // target info
   bool has_pass_through_target_ = false;

@@ -538,6 +538,9 @@ default_task_config: {
     constraint_config {
       lon_safety_margin: 2.0
       lat_safety_margin: 1.0
+      rear_far_pred_time: 3.0
+      normal_pred_time: 5.0
+      use_eudm_prediction: true
     }
     idm_configs {
       acceleration_exponent: 4.0
@@ -547,6 +550,8 @@ default_task_config: {
       lookahead_dist_ratio: 1.0
       min_lookahead_dist: 5.0
     }
+    evaluator_use_eudm_prediction: true
+    optimization_mode: EUDM_CANDIDATE_OPT
   }
 }
 

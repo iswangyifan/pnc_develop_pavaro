@@ -572,6 +572,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     wheel_torque_cmd = wheel_torque_cmd_standstill_;
   }
 
+  if (is_bosch_ebs && is_in_lane_break_hold_mode_) {
+    cmd->set_ebs_tmp_stop_req(true);
+  } else {
+    cmd->set_ebs_tmp_stop_req(false);
+  }
+
   // // 扭矩补偿
   // if (pnc::TruckStateProvider::speed() <= 2.0) {
   //   wheel_torque_cmd = 1.0 * wheel_torque_cmd;

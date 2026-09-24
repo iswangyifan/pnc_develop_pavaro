@@ -354,60 +354,135 @@ void TestCutInClampedToLeadRear() {
   const auto& regions = frame.world_model().QueryEgoRegionMap();
   ExpectNear(PolygonMaxX(regions.left_front_cut_in_area), lead_rear_x, 1.0e-4,
              "cut-in far edge should sit at the lead rear with driving");
-  ExpectNear(PolygonMaxX(regions.left_crossing_area), lead_rear_x, 1.0e-4,
-             "crossing far edge should sit at the lead rear with driving");
+  ExpectNear(PolygonMaxX(regions.left_crossing_area), 6.521 + 80.0, 1.0e-4,
+             "crossing far edge should keep max_s, not the lead rear");
   ExpectNear(PolygonMaxX(regions.front_driving_area), lead_rear_x, 1.0e-4,
              "front driving far edge should match cut-in at the lead rear");
 }
 
-void TestFrontBlindIsFullCircleAtBumper() {
+void TestFrontBlindIsEgoWidthStripAheadOfBumper() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
   config.ego_region_map.ego_front_offset_m = 6.521;
   config.ego_region_map.ego_rear_offset_m = 1.454;
   config.ego_region_map.ego_half_width_m = 1.275;
-  config.ego_region_map.front_blind_radius_m = 3.5;
-  config.ego_region_map.front_blind_arc_samples = 20;
+  config.ego_region_map.front_blind_length_m = 7.0;
   config.trailer_collision.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
-  ExpectTrue(task.Init(), "front-blind circle init");
+  ExpectTrue(task.Init(), "front-blind strip init");
 
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   FillEgo(&frame, 2.0);
 
   GuardianOutput output;
-  ExpectTrue(task.Execute(&frame, &output), "front-blind circle execute");
+  ExpectTrue(task.Execute(&frame, &output), "front-blind strip execute");
 
   const auto& blind =
       frame.world_model().QueryEgoRegionMap().front_blind_area;
-  ExpectTrue(blind.size() >= 8U, "blind circle should have arc samples");
+  ExpectTrue(blind.size() >= 4U, "blind strip should be a corridor polygon");
 
   const double bumper_x = 6.521;
-  const double radius = 3.5;
-  double min_x = 1.0e9;
-  double max_x = -1.0e9;
-  double min_y = 1.0e9;
-  double max_y = -1.0e9;
-  bool on_circle = !blind.empty();
-  for (const auto& point : blind) {
-    min_x = std::min(min_x, point.x);
-    max_x = std::max(max_x, point.x);
-    min_y = std::min(min_y, point.y);
-    max_y = std::max(max_y, point.y);
-    const double dist = std::hypot(point.x - bumper_x, point.y);
-    if (std::fabs(dist - radius) > 1.0e-6) {
-      on_circle = false;
-    }
-  }
+  const double half_w = 1.275;
+  const double length = 7.0;
+  ExpectNear(PolygonMinX(blind), bumper_x, 1.0e-3,
+             "blind strip starts at the bumper");
+  ExpectNear(PolygonMaxX(blind), bumper_x + length, 1.0e-3,
+             "blind strip extends 7 m ahead of the bumper");
+  ExpectNear(PolygonMinY(blind), -half_w, 1.0e-3,
+             "blind strip right edge is ego half-width");
+  ExpectNear(PolygonMaxY(blind), half_w, 1.0e-3,
+             "blind strip left edge is ego half-width");
+}
 
-  ExpectTrue(on_circle, "blind vertices should lie on the bumper-centered circle");
-  ExpectTrue(min_x < bumper_x - 1.0,
-             "full circle must extend behind the bumper, not a forward sector");
-  ExpectNear(min_x, bumper_x - radius, 0.2, "circle rear reach");
-  ExpectNear(max_x, bumper_x + radius, 0.2, "circle forward reach");
-  ExpectTrue(min_y < -3.0 && max_y > 3.0, "circle should cover both sides");
+void TestFrontBlindFollowsCurvedPath() {
+  SafetyGuardianConfig config;
+  config.ego_region_map.enabled = true;
+  config.ego_region_map.ego_front_offset_m = 6.521;
+  config.ego_region_map.ego_rear_offset_m = 1.454;
+  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_region_map.front_blind_length_m = 7.0;
+  config.trailer_collision.enabled = false;
+
+  EgoRegionMapTask task(MakeInjector(config));
+  ExpectTrue(task.Init(), "front-blind curved-path init");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillEgo(&frame, 2.0);
+  FillLeftCircularPath(&frame, 80.0, 80.0, 1.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "front-blind curved-path execute");
+
+  const auto& blind =
+      frame.world_model().QueryEgoRegionMap().front_blind_area;
+  ExpectTrue(blind.size() > 4U, "blind strip should pave along the path");
+  ExpectTrue(PolygonMaxY(blind) > 1.275 + 0.5,
+             "blind strip must follow the left-curving path, not a heading box");
+  ExpectTrue(PolygonMinX(blind) > 6.0,
+             "blind strip should stay ahead of the bumper on a left curve");
+}
+
+void TestFrontBlindClampedToLeadRear() {
+  SafetyGuardianConfig config;
+  config.ego_region_map.enabled = true;
+  config.ego_region_map.ego_front_offset_m = 6.521;
+  config.ego_region_map.ego_rear_offset_m = 1.454;
+  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_region_map.front_blind_length_m = 7.0;
+  config.ego_region_map.front_driving_lead_bound_margin_m = 0.0;
+  config.trailer_collision.enabled = false;
+
+  EgoRegionMapTask task(MakeInjector(config));
+  ExpectTrue(task.Init(), "front-blind lead clamp init");
+
+  InputSnapshot input;
+  const double lead_length = 10.0;
+  const double lead_rear_x = 10.0;
+  AddLead(&input, 99990, lead_rear_x + 0.5 * lead_length, 0.0, lead_length);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 2.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "front-blind lead clamp execute");
+
+  const auto& blind =
+      frame.world_model().QueryEgoRegionMap().front_blind_area;
+  ExpectNear(PolygonMinX(blind), 6.521, 1.0e-3,
+             "blind strip still starts at the bumper");
+  ExpectNear(PolygonMaxX(blind), lead_rear_x, 1.0e-3,
+             "blind far edge should sit at the nearer lead rear, not 7 m");
+}
+
+void TestFrontBlindKeepsLengthWhenLeadFartherThan7m() {
+  SafetyGuardianConfig config;
+  config.ego_region_map.enabled = true;
+  config.ego_region_map.ego_front_offset_m = 6.521;
+  config.ego_region_map.ego_rear_offset_m = 1.454;
+  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_region_map.front_blind_length_m = 7.0;
+  config.ego_region_map.front_driving_lead_bound_margin_m = 0.0;
+  config.trailer_collision.enabled = false;
+
+  EgoRegionMapTask task(MakeInjector(config));
+  ExpectTrue(task.Init(), "front-blind far-lead init");
+
+  InputSnapshot input;
+  AddLead(&input, 99990, 42.632258, -0.254606, 13.025147);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 2.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "front-blind far-lead execute");
+
+  const auto& blind =
+      frame.world_model().QueryEgoRegionMap().front_blind_area;
+  ExpectNear(PolygonMaxX(blind), 6.521 + 7.0, 1.0e-3,
+             "far lead should leave the 7 m blind length unchanged");
 }
 
 void TestCutInSharesDrivingClampOff() {
@@ -428,7 +503,7 @@ void TestCutInSharesDrivingClampOff() {
   ExpectNear(PolygonMaxX(regions.left_front_cut_in_area), expected_far_x,
              1.0e-6, "disabling driving clamp restores the 80 m cut-in length");
   ExpectNear(PolygonMaxX(regions.left_crossing_area), expected_far_x, 1.0e-6,
-             "disabling driving clamp restores the 80 m crossing length");
+             "crossing far edge is max_s / stop even when driving clamp is on");
   ExpectNear(PolygonMaxX(regions.front_driving_area), expected_far_x, 1.0e-6,
              "front driving far edge matches cut-in when clamp is off");
 }
@@ -454,7 +529,7 @@ void TestCutInAlongStraightPathSharesDrivingMaxS() {
   ExpectNear(PolygonMaxX(regions.front_driving_area), 80.0, 1.0e-3,
              "front driving far edge matches cut-in along the path");
   ExpectNear(PolygonMaxX(regions.left_crossing_area), 80.0, 1.0e-3,
-             "straight path crossing far edge follows driving max_s");
+             "straight path crossing far edge follows max_s / stop");
   ExpectNear(PolygonMinY(left), 1.275, 1.0e-3,
              "straight path left cut-in inner edge stays at half width");
   ExpectNear(PolygonMaxY(left), 1.275 + 3.75, 1.0e-3,
@@ -489,7 +564,7 @@ void TestCutInAndDrivingStopBeforeLead() {
   ExpectNear(PolygonMaxX(regions.left_front_cut_in_area), stop_s, 1.0e-3,
              "cut-in should share the driving stop s, not the lead rear");
   ExpectNear(PolygonMaxX(regions.left_crossing_area), stop_s, 1.0e-3,
-             "crossing should share the driving stop s, not the lead rear");
+             "crossing should still follow the planning stop, not max_s");
   ExpectTrue(PolygonMaxX(regions.left_front_cut_in_area) + 1.0 < lead_rear_x,
              "planning stop must beat the lead-rear clamp");
 }
@@ -548,10 +623,12 @@ void TestFrontDrivingClampedToLeadRearAlongPath() {
   ExpectTrue(task.Execute(&frame, &output), "front-driving path clamp execute");
 
   const double lead_rear_x = 40.156158 - 0.5 * 13.120241;
-  const double far_x = PolygonMaxX(
-      frame.world_model().QueryEgoRegionMap().front_driving_area);
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  const double far_x = PolygonMaxX(regions.front_driving_area);
   ExpectNear(far_x, lead_rear_x, 1.0e-3,
              "path-following front driving far edge should sit at the lead rear");
+  ExpectNear(PolygonMaxX(regions.left_crossing_area), 80.0, 1.0e-3,
+             "path-following crossing should keep max_s, not the lead rear");
 }
 
 void TestFrontDrivingClampDisabledKeepsMaxS() {
@@ -832,7 +909,10 @@ int main() {
   deepway::safety_guardian::TestRearAreaKeptWhenStandstillLocSpeedNegative();
   deepway::safety_guardian::TestCutInSharesDrivingFarWithoutLead();
   deepway::safety_guardian::TestCutInClampedToLeadRear();
-  deepway::safety_guardian::TestFrontBlindIsFullCircleAtBumper();
+  deepway::safety_guardian::TestFrontBlindIsEgoWidthStripAheadOfBumper();
+  deepway::safety_guardian::TestFrontBlindFollowsCurvedPath();
+  deepway::safety_guardian::TestFrontBlindClampedToLeadRear();
+  deepway::safety_guardian::TestFrontBlindKeepsLengthWhenLeadFartherThan7m();
   deepway::safety_guardian::TestCutInSharesDrivingClampOff();
   deepway::safety_guardian::TestCutInAlongStraightPathSharesDrivingMaxS();
   deepway::safety_guardian::TestCutInAndDrivingStopBeforeLead();

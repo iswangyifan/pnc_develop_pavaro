@@ -108,6 +108,7 @@ locp_planner_collision_horizon_sec: 3.0
 locp_sharp_curve_radius_threshold: 50.0
 enable_locp_trailer_rear_circle: true
 enable_locp_ltcp_envelope_collision: true
+enable_frenet_debug_log: false
 locp_ltcp_envelope_collision_horizon_sec: 3.0
 
 

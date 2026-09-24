@@ -134,6 +134,15 @@ struct DebugObstacle {
   double heading = 0.0;
   double vx = 0.0;
   double vy = 0.0;
+  bool has_acceleration = false;
+  double ax = 0.0;
+  double ay = 0.0;
+  double accel_x_rel = 0.0;
+  double accel_y_rel = 0.0;
+  double s = 0.0;
+  double l = 0.0;
+  double s_dot = 0.0;
+  double l_dot = 0.0;
   double length = 0.0;
   double width = 0.0;
   uint32_t type = 0;
@@ -236,24 +245,50 @@ struct DebugRiskTrigger {
   double y = 0.0;
 };
 
+struct DebugSuggestedAction {
+  LateralAction lateral_action = LateralAction::NONE;
+  LonAction lon_action = LonAction::NONE;
+  bool has_min_lateral_offset_m = false;
+  double min_lateral_offset_m = 1.0e9;
+  bool has_target_deceleration_mps2 = false;
+  double target_deceleration_mps2 = 1.0e9;
+};
+
+// Mirrors RiskDetails variant fields; `kind` selects which subset is meaningful.
+struct DebugRiskDetails {
+  std::string kind;
+  uint32_t obstacle_id = 0;
+  std::string target_id;
+  uint32_t obstacle_type = 0;
+  RiskDirection direction = RiskDirection::NONE;
+  double ttc_sec = 1.0e9;
+  double time_to_overlap_sec = 1.0e9;
+  double longitudinal_distance_m = 1.0e9;
+  double lateral_distance_m = 1.0e9;
+  double center_distance_m = 1.0e9;
+  double d_rss_m = 1.0e9;
+  double confidence = 0.0;
+  bool hit_left = false;
+  bool hit_right = false;
+  double gap_m = 1.0e9;
+  double ttc_lat_sec = 1.0e9;
+  double v_close_mps = 0.0;
+  std::string side;
+  std::string metric_name;
+  double metric_value = 1.0e9;
+  std::string metric_unit;
+  double duration_sec = 0.0;
+  int oscillation_count = 0;
+};
+
+// Mirrors RiskEvidence { id, key, type, severity, details, suggested_action, reason }.
 struct DebugRiskEvidence {
   std::string evidence_id;
   std::string evidence_key;
   RiskType type = RiskType::UNKNOWN;
   RiskSeverity severity = RiskSeverity::NONE;
-  RiskDirection direction = RiskDirection::NONE;
-  std::string target_id;
-  double ttc_sec = 1.0e9;
-  double center_distance_m = 1.0e9;
-  double longitudinal_distance_m = 1.0e9;
-  double lateral_distance_m = 1.0e9;
-  double time_to_overlap_sec = 1.0e9;
-  double gap_m = 1.0e9;
-  double confidence = 0.0;
-  LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonNotAction lon_not_action = LonNotAction::NONE;
-  double min_lateral_offset_m = 1.0e9;
-  double target_deceleration_mps2 = 1.0e9;
+  DebugRiskDetails details;
+  DebugSuggestedAction suggested_action;
   std::string reason;
 };
 
@@ -545,6 +580,14 @@ struct DebugAlarms {
   bool left_warn = false;
   bool right_warn = false;
   bool rear_warn = false;
+  bool ego_inssufficient_braking_warn = false;
+  bool ego_drifting_warn = false;
+  bool ego_sway_warn = false;
+  bool ego_sway_brake = false;
+  bool ego_crosslane_warn = false;
+  bool ego_hard_steering_warn = false;
+  bool road_slippery_warn = false;
+  bool trajectory_sanity_warn = false;
   bool reserved_1 = false;
   bool reserved_2 = false;
   bool reserved_3 = false;
@@ -557,8 +600,12 @@ struct DebugAlarms {
            side_vru_warn || rear_fast_approach_veh_warn || multiple_vru_warn ||
            vru_abnormal_behavior_warn || potential_cut_in_warn ||
            wrong_way_veh_warn || road_departure_warn || ego_rollover_warn ||
-           front_warn || left_warn || right_warn || rear_warn || reserved_1 ||
-           reserved_2 || reserved_3 || reserved_4 || reserved_5;
+           front_warn || left_warn || right_warn || rear_warn ||
+           ego_inssufficient_braking_warn || ego_drifting_warn ||
+           ego_sway_warn || ego_sway_brake || ego_crosslane_warn ||
+           ego_hard_steering_warn || road_slippery_warn ||
+           trajectory_sanity_warn || reserved_1 || reserved_2 || reserved_3 ||
+           reserved_4 || reserved_5;
   }
 };
 
@@ -574,7 +621,9 @@ struct DebugSafetyCoDriver {
   DebugAction final_output_snapshot;
   bool final_output_released = false;
   bool output_guard_applied = false;
+  bool hnp_output_suppressed = false;
   DebugAlarms alarms;
+  DebugAlarms published_alarms;
   std::string reason;
 };
 
@@ -649,6 +698,9 @@ struct SafetyGuardianDebugFrame {
 
   uint64_t frame_index = 0;
   double timestamp_sec = 0.0;
+  // Outer RunOnce wall clock (BuildFrame through diagnosis). Same value as
+  // topic latency_stats.total_time_ms. Does not include JSONL I/O.
+  double process_time_ms = 0.0;
   DebugEgo ego;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
@@ -685,6 +737,8 @@ struct SafetyGuardianDebugFrame {
   DebugWorldModelStats world_model;
   DebugFreeSpace freespace;
   DebugLateralEscape lateral_escape;
+  TrajectorySearchSpace search_space;
+  LateralFreeLSpace lateral_free_l;
   TaskTraceDebugList task_trace;
   DebugCapabilityLimitsDecision capability_limits_decision;
   DebugSafetyCoDriver safety_codriver;

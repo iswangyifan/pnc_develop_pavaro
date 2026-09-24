@@ -4,6 +4,11 @@
 
 #include "safety_monitor.h"
 
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <vector>
+
 #include "common/file/file.h"
 #include "common/logger.h"
 #include "common/math/box2d.h"
@@ -15,6 +20,96 @@
 
 namespace deepway {
 namespace safety {
+
+namespace {
+
+constexpr double kHardSteeringRadToDeg = 180.0 / 3.14159265358979323846;
+constexpr double kDefaultSteerRatio = 24.85;
+constexpr double kDefaultWheelBaseM = 5.9;
+constexpr double kDefaultMaxSteerAngleDeg = 900.0;
+constexpr double kDefaultMaxSteerRateDps = 200.0;
+constexpr double kKappaMinSpeedMps = 0.5;
+constexpr double kAngleKinematicMargin = 1.35;
+constexpr double kAngleStraightDeadbandDeg = 40.0;
+
+double InterpolateLookup(const google::protobuf::RepeatedField<double>& xs,
+                         const google::protobuf::RepeatedField<double>& ys,
+                         const int table_size, const double x,
+                         const double fallback) {
+  int n = std::min(xs.size(), ys.size());
+  if (table_size > 0) {
+    n = std::min(n, table_size);
+  }
+  std::vector<std::pair<double, double>> pts;
+  pts.reserve(static_cast<size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    if (std::isfinite(xs.Get(i)) && std::isfinite(ys.Get(i))) {
+      pts.emplace_back(xs.Get(i), ys.Get(i));
+    }
+  }
+  if (pts.empty()) {
+    return fallback;
+  }
+  std::sort(pts.begin(), pts.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  if (x <= pts.front().first) {
+    return pts.front().second;
+  }
+  if (x >= pts.back().first) {
+    return pts.back().second;
+  }
+  for (size_t i = 1; i < pts.size(); ++i) {
+    if (x <= pts[i].first) {
+      const double x0 = pts[i - 1].first;
+      const double y0 = pts[i - 1].second;
+      const double x1 = pts[i].first;
+      const double y1 = pts[i].second;
+      const double dx = x1 - x0;
+      const double t = dx > 1.0e-9 ? (x - x0) / dx : 0.0;
+      return y0 + t * (y1 - y0);
+    }
+  }
+  return pts.back().second;
+}
+
+double DefaultSteerRateLimitDps(const double speed_kph,
+                                const double max_rate_dps) {
+  // Designed vs control steer_rate_bound (9-20kph:200, 30-40kph:100, 50kph:60).
+  const std::vector<std::pair<double, double>> table = {
+      {0.0, 1.00},  {10.0, 1.00}, {20.0, 1.00}, {30.0, 0.75},
+      {40.0, 0.70}, {50.0, 0.45}, {70.0, 0.35}, {90.0, 0.275},
+      {110.0, 0.225}};
+  if (speed_kph <= table.front().first) {
+    return max_rate_dps * table.front().second;
+  }
+  if (speed_kph >= table.back().first) {
+    return max_rate_dps * table.back().second;
+  }
+  for (size_t i = 1; i < table.size(); ++i) {
+    if (speed_kph <= table[i].first) {
+      const double x0 = table[i - 1].first;
+      const double y0 = table[i - 1].second;
+      const double x1 = table[i].first;
+      const double y1 = table[i].second;
+      const double t = (x1 - x0) > 1.0e-9 ? (speed_kph - x0) / (x1 - x0) : 0.0;
+      return max_rate_dps * (y0 + t * (y1 - y0));
+    }
+  }
+  return max_rate_dps * table.back().second;
+}
+
+double DefaultSteerAngleLimitDeg(const double abs_kappa,
+                                 const double wheel_base_m,
+                                 const double steer_ratio,
+                                 const double max_steer_deg) {
+  const double kinematic_sw_deg =
+      std::atan(wheel_base_m * abs_kappa) * steer_ratio * kHardSteeringRadToDeg;
+  return std::min(max_steer_deg,
+                  kinematic_sw_deg * kAngleKinematicMargin +
+                      kAngleStraightDeadbandDeg);
+}
+
+}  // namespace
 
 bool SafetyMonitor::Init(const std::string& proto_config_file_path) {
   if (!pnc::File::GetProtoConfig<SafetyMonitorConfig>(proto_config_file_path,
@@ -129,6 +224,17 @@ bool SafetyMonitor::Process(const LocalView& local_view, pnc::SafetyOutput* cons
     safety->set_error_code(pnc::SafetyOutput::CHECK_VEHICLE_ROLLOVER_ERROR);
   }
 
+  // 10. check hard steering 急打方向盘
+  if (!CheckVehicleHardSteeringCondition(safety)) {
+    AERROR << "CheckVehicleHardSteeringCondition Failed.";
+  }
+
+  if (safety->safety_monitor_debug().is_sway_brake() &&
+      safety->risk_level() < pnc::SafetyOutput::IMMINENT_BRAKE) {
+    safety->set_risk_type(pnc::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
+    safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
+  }
+
   AWARN << "safety_monitor process finished. risk_type=" << safety->risk_type()
          << ", risk_level=" << safety->risk_level();
   //
@@ -164,10 +270,17 @@ void SafetyMonitor::InformationStatistics(pnc::SafetyOutput* const safety) {
       check_planning_planner_crosslane_error_count_++;
     } else if (risk_type == pnc::SafetyOutput::TRAJECTORY_DEVIATE_RISK) {
       check_planning_trajectory_deviate_count_++;
+    } else if (risk_type == pnc::SafetyOutput::VEHICLE_HARD_STEERING_RISK) {
+      check_vehicle_hard_steering_warning_count_++;
     } else {
       check_unknown_type_count_++;
       AERROR << "detecte unknown risk_type. ";
     }
+  }
+  if (risk_level == pnc::SafetyOutput::IMMINENT_BRAKE &&
+      last_risk_level_ != pnc::SafetyOutput::IMMINENT_BRAKE &&
+      risk_type == pnc::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR) {
+    check_planning_planner_sway_brake_count_++;
   }
   last_risk_level_ = risk_level;
   AINFO << "check_planning_trajectory_warning_count: "
@@ -176,6 +289,8 @@ void SafetyMonitor::InformationStatistics(pnc::SafetyOutput* const safety) {
         << check_occ_planning_trajectory_warning_count_;
   AINFO << "check_planning_planner_sway_error_count: "
         << check_planning_planner_sway_error_count_
+        << " , check_planning_planner_sway_brake_count: "
+        << check_planning_planner_sway_brake_count_
         << " , check_planning_planner_crosslane_error_count: "
         << check_planning_planner_crosslane_error_count_;
   AINFO << "check_vehicle_rollover_warning_count: "
@@ -188,7 +303,9 @@ void SafetyMonitor::InformationStatistics(pnc::SafetyOutput* const safety) {
         << check_slippery_warning_count_;
   AINFO << "check_planning_trajectory_deviate_count: "
         << check_planning_trajectory_deviate_count_
-        << " , check_unknown_type_count: " 
+        << " , check_vehicle_hard_steering_warning_count: "
+        << check_vehicle_hard_steering_warning_count_
+        << " , check_unknown_type_count: "
         << check_unknown_type_count_;
 }
 
@@ -705,6 +822,12 @@ bool SafetyMonitor::CheckInsufficientBrakingCapacity( pnc::SafetyOutput* const s
 }
 
 bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
+  auto debug = safety->mutable_safety_monitor_debug();
+  debug->set_is_sway(false);
+  debug->set_is_sway_warn(false);
+  debug->set_is_sway_brake(false);
+  debug->set_sway_count(0);
+  debug->set_sway_state(0);
   if (!config_.enable_check_planning_planner_sway()) {
     AINFO << "skip CheckPlanningPlannerSway by config.";
     return true;
@@ -722,8 +845,31 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
   }
 
   double steer_angle = steer_info.steer_angle_actual() * (180.0 / 3.14159265358979323846);   // 单位：度，左正右负
-  AINFO << "CheckPlanningPlannerSway steer angle: " << steer_angle;
+  double lat_acc = 0.0;
+  bool lat_acc_valid = false;
+  if (local_view_.localization != nullptr &&
+      local_view_.localization->has_header()) {
+    lat_acc = local_view_.localization->linear_acceleration().y();
+    lat_acc_valid = std::isfinite(lat_acc);
+  }
+  AINFO << "CheckPlanningPlannerSway steer angle: " << steer_angle
+        << " lat_acc: " << lat_acc << " lat_acc_valid: " << lat_acc_valid;
   double now = pnc::Time::NowInSeconds();
+
+  const double lat_acc_th = config_.kswaylataccth();
+  const auto lat_acc_confirms_side = [&](double steer_deg) {
+    if (lat_acc_th <= 0.0 || !lat_acc_valid) {
+      return true;
+    }
+    if (std::fabs(lat_acc) < lat_acc_th) {
+      return false;
+    }
+    return (steer_deg > 0.0) == (lat_acc > 0.0);
+  };
+  const bool left_exceed =
+      steer_angle > config_.kswayangleth() && lat_acc_confirms_side(steer_angle);
+  const bool right_exceed =
+      steer_angle < -config_.kswayangleth() && lat_acc_confirms_side(steer_angle);
 
   // 清理超过总时间窗口的摆动事件
   auto it = sway_events_.begin();
@@ -735,13 +881,14 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
     }
   }
 
-  // 当前方向盘角度超过阈值，进行状态机处理
-  if (steer_angle > config_.kswayangleth()) {   // 左转超阈值
+  // 转角超阈且侧向加速度同侧超阈，才进入左右状态；弯道回正过冲（转角反号、Ay 仍同侧）不计对侧。
+  if (left_exceed) {   // 左转超阈值
     if (current_sway_state_ == 2 &&   // 上一次是右转超阈值
         (now - last_right_exceed_time_) <= config_.kswaytimewindow()) {
-      // 3秒内从右转超阈值变为左转超阈值，计为一次摆动
+      // 成对窗口内从右转超阈值变为左转超阈值，计为一次摆动
       AINFO << "CheckPlanningPlannerSway detected: right -> left, time diff: "
-            << now - last_right_exceed_time_;
+            << now - last_right_exceed_time_
+            << " pair_window_sec=" << config_.kswaytimewindow();
       sway_events_.push_back({now});
       // 重置状态，记录当前左转状态
       current_sway_state_ = 1;
@@ -754,12 +901,13 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
         last_left_exceed_time_ = now;
       }
     }
-  } else if (steer_angle < -config_.kswayangleth()) {  // 右转超阈值
+  } else if (right_exceed) {  // 右转超阈值
     if (current_sway_state_ == 1 &&   // 上一次是左转超阈值
         (now - last_left_exceed_time_) <= config_.kswaytimewindow()) {
-      // 3秒内从左转超阈值变为右转超阈值，计为一次摆动
+      // 成对窗口内从左转超阈值变为右转超阈值，计为一次摆动
       AINFO << "CheckPlanningPlannerSway detected: left -> right, time diff: "
-            << now - last_left_exceed_time_;
+            << now - last_left_exceed_time_
+            << " pair_window_sec=" << config_.kswaytimewindow();
       sway_events_.push_back({now});
       current_sway_state_ = 2;
       last_right_exceed_time_ = now;
@@ -770,7 +918,7 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
         last_right_exceed_time_ = now;
       }
     }
-  } else {
+  } else if (std::fabs(steer_angle) <= config_.kswayangleth()) {
     // 角度小于阈值，重置状态机
     if (now - last_left_exceed_time_ > config_.kswaytotalwindow() &&
     now - last_right_exceed_time_ > config_.kswaytotalwindow()) {
@@ -779,31 +927,63 @@ bool SafetyMonitor::CheckPlanningPlannerSway(pnc::SafetyOutput* const safety) {
       last_right_exceed_time_ = 0.0;
     }
   }
+  const int warn_count = static_cast<int>(config_.kswayminswaycount()) > 0
+                             ? static_cast<int>(config_.kswayminswaycount())
+                             : 3;
+  int brake_count = static_cast<int>(config_.kswaybrakecount()) > 0
+                        ? static_cast<int>(config_.kswaybrakecount())
+                        : 4;
+  if (brake_count < warn_count) {
+    brake_count = warn_count;
+  }
   AINFO << "CheckPlanningPlannerSway current_sway_state_= " << current_sway_state_
         << " , last_left_exceed_time_= " << last_left_exceed_time_
         << " , last_right_exceed_time_= " << last_right_exceed_time_
         << " , now= " << now
         << " , rightswaytimewindow=" << now - last_right_exceed_time_
         << " , leftswaytimewindow=" << now - last_left_exceed_time_
-        << " , sway_events_.size()= " << sway_events_.size();
-  // 判断摆动次数是否达到风险阈值
-  bool is_sway_flg = false;
-  if (sway_events_.size() >= static_cast<int>(config_.kswayminswaycount())) {
-    AINFO << "CheckPlanningPlannerSway Planning trajectory causes vehicle sway, count = "
-          << sway_events_.size() ;
+        << " , sway_events_.size()= " << sway_events_.size()
+        << " , warn_count=" << warn_count
+        << " , brake_count=" << brake_count
+        << " , lat_acc=" << lat_acc
+        << " , lat_acc_th=" << lat_acc_th
+        << " , left_exceed=" << left_exceed
+        << " , right_exceed=" << right_exceed;
+  const int sway_count = static_cast<int>(sway_events_.size());
+  const bool is_sway_warn = sway_count >= warn_count;
+  const bool is_sway_brake = sway_count >= brake_count;
+  if (is_sway_brake) {
+    AINFO << "CheckPlanningPlannerSway Planning trajectory causes vehicle sway, "
+          << "count = " << sway_count << " level=2 IMMINENT_BRAKE";
+    AWARN << "CheckPlanningPlannerSway PlanningPlannerSwayBrake.";
+  } else if (is_sway_warn) {
+    AINFO << "CheckPlanningPlannerSway Planning trajectory causes vehicle sway, "
+          << "count = " << sway_count << " level=1 WARNING";
     AWARN << "CheckPlanningPlannerSway PlanningPlannerSwayError.";
-    is_sway_flg = true;
   }
 
-  bool active_sway = KeepActiveWithHold(is_sway_flg, &active_sway_start_time_ms_);
+  bool active_sway =
+      KeepActiveWithHold(is_sway_warn, &active_sway_start_time_ms_);
+  bool active_sway_brake =
+      KeepActiveWithHold(is_sway_brake, &active_sway_brake_start_time_ms_);
+  if (active_sway_brake) {
+    active_sway = true;
+  }
 
-  if (active_sway) {
+  if (active_sway_brake) {
+    safety->set_risk_type(pnc::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
+    safety->set_risk_level(pnc::SafetyOutput::IMMINENT_BRAKE);
+  } else if (active_sway) {
     safety->set_risk_type(pnc::SafetyOutput::PLANNING_PLANNER_SWAY_ERROR);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 
-  auto debug = safety->mutable_safety_monitor_debug();
   debug->set_is_sway(active_sway);
+  debug->set_is_sway_warn(active_sway);
+  debug->set_is_sway_brake(active_sway_brake);
+  debug->set_sway_count(static_cast<uint32_t>(std::max(0, sway_count)));
+  debug->set_sway_state(current_sway_state_);
+  debug->set_sway_steer_angle_deg(steer_angle);
   return true;
 }
 
@@ -1275,6 +1455,124 @@ bool SafetyMonitor::CheckVehicleDriftingCondition( pnc::SafetyOutput* const safe
       KeepActiveWithHold(is_drifting_flg, &active_drifting_start_time_ms_);
   if (active_drifting) {
     safety->set_risk_type(pnc::SafetyOutput::VEHICLE_DRIFTING_RISK);
+    safety->set_risk_level(pnc::SafetyOutput::WARNING);
+  }
+
+  return true;
+}
+
+bool SafetyMonitor::CheckVehicleHardSteeringCondition(
+    pnc::SafetyOutput* const safety) {
+  if (!config_.enable_check_vehicle_hard_steering()) {
+    AINFO << "skip CheckVehicleHardSteeringCondition by config. ";
+    vehicle_hard_steering_timer_ = 0;
+    return true;
+  }
+
+  auto debug = safety->mutable_safety_monitor_debug();
+
+  if (!local_view_.localization || !local_view_.localization->has_header()) {
+    vehicle_hard_steering_timer_ = 0;
+    AINFO << "CheckVehicleHardSteeringCondition skip: no localization.";
+    return true;
+  }
+  if (!local_view_.chassis_info ||
+      !local_view_.chassis_info->has_steer_info()) {
+    vehicle_hard_steering_timer_ = 0;
+    AINFO << "CheckVehicleHardSteeringCondition skip: no steer_info.";
+    return true;
+  }
+
+  const auto& steer_info = local_view_.chassis_info->steer_info();
+  if (!steer_info.steer_angle_isvalid() ||
+      !steer_info.steer_angle_speed_isvalid()) {
+    vehicle_hard_steering_timer_ = 0;
+    AINFO << "CheckVehicleHardSteeringCondition skip: invalid steer.";
+    return true;
+  }
+
+  const double vehicle_speed = local_view_.localization->linear_velocity().x();
+  const double speed_kph = vehicle_speed * 3.6;
+  if (speed_kph < config_.hard_steering_speed_threshold()) {
+    vehicle_hard_steering_timer_ = 0;
+    return true;
+  }
+
+  // steer_angle_actual is rad; steer_angle_speed is treated as deg/s
+  // (same as EAES / drifting monitor).
+  const double steer_angle_deg =
+      steer_info.steer_angle_actual() * kHardSteeringRadToDeg;
+  const double steer_rate_dps = steer_info.steer_angle_speed();
+  const double yaw_rate = local_view_.localization->angular_velocity().z();
+  const double abs_speed =
+      std::max(std::fabs(vehicle_speed), kKappaMinSpeedMps);
+  const double abs_kappa = std::fabs(yaw_rate) / abs_speed;
+
+  const auto& tractor = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  const double steer_ratio =
+      tractor.steer_ratio() > 1.0 ? tractor.steer_ratio() : kDefaultSteerRatio;
+  const double wheel_base = tractor.wheel_base() > 1.0
+                                ? tractor.wheel_base()
+                                : kDefaultWheelBaseM;
+  const double max_steer_deg = tractor.max_steer_angle() > 0.0
+                                   ? tractor.max_steer_angle()
+                                   : kDefaultMaxSteerAngleDeg;
+  const double max_rate_dps = tractor.max_steer_angle_rate() > 0.0
+                                  ? tractor.max_steer_angle_rate()
+                                  : kDefaultMaxSteerRateDps;
+
+  const double rate_fallback =
+      DefaultSteerRateLimitDps(speed_kph, max_rate_dps);
+  const double angle_fallback = DefaultSteerAngleLimitDeg(
+      abs_kappa, wheel_base, steer_ratio, max_steer_deg);
+  const double rate_limit_dps = InterpolateLookup(
+      config_.hard_steering_speed_steer_rate_limit_x(),
+      config_.hard_steering_speed_steer_rate_limit_y(),
+      static_cast<int>(config_.hard_steering_speed_steer_rate_limit_size()),
+      speed_kph, rate_fallback);
+  const double angle_limit_deg = InterpolateLookup(
+      config_.hard_steering_kappa_steer_angle_limit_x(),
+      config_.hard_steering_kappa_steer_angle_limit_y(),
+      static_cast<int>(config_.hard_steering_kappa_steer_angle_limit_size()),
+      abs_kappa, angle_fallback);
+
+  const bool rate_exceeded = std::fabs(steer_rate_dps) > rate_limit_dps;
+  const bool angle_exceeded = std::fabs(steer_angle_deg) > angle_limit_deg;
+  const bool raw_hit = rate_exceeded && angle_exceeded;
+  if (raw_hit) {
+    vehicle_hard_steering_timer_++;
+  } else {
+    vehicle_hard_steering_timer_ = 0;
+  }
+
+  debug->set_hard_steering_steer_angle_deg(steer_angle_deg);
+  debug->set_hard_steering_steer_rate_dps(steer_rate_dps);
+  debug->set_hard_steering_kappa(abs_kappa);
+  debug->set_hard_steering_steer_rate_limit_dps(rate_limit_dps);
+  debug->set_hard_steering_steer_angle_limit_deg(angle_limit_deg);
+  debug->set_hard_steering_rate_exceeded(rate_exceeded);
+  debug->set_hard_steering_angle_exceeded(angle_exceeded);
+  debug->set_vehicle_hard_steering_timer(vehicle_hard_steering_timer_);
+
+  AINFO << "CheckVehicleHardSteeringCondition:"
+        << " spd_kph=" << speed_kph << " kappa=" << abs_kappa
+        << " steer_deg=" << steer_angle_deg
+        << " steer_rate_dps=" << steer_rate_dps
+        << " rate_lim=" << rate_limit_dps << " angle_lim=" << angle_limit_deg
+        << " rate_ex=" << rate_exceeded << " angle_ex=" << angle_exceeded
+        << " timer=" << vehicle_hard_steering_timer_;
+
+  bool is_hard_steering = false;
+  if (vehicle_hard_steering_timer_ * 1.0 / FLAGS_safety_monitor_loop_rate >=
+      config_.hard_steering_timer()) {
+    AWARN << "CheckVehicleHardSteeringCondition vehicle hard steering risk";
+    is_hard_steering = true;
+  }
+
+  const bool active_hard_steering = KeepActiveWithHold(
+      is_hard_steering, &active_hard_steering_start_time_ms_);
+  if (active_hard_steering) {
+    safety->set_risk_type(pnc::SafetyOutput::VEHICLE_HARD_STEERING_RISK);
     safety->set_risk_level(pnc::SafetyOutput::WARNING);
   }
 

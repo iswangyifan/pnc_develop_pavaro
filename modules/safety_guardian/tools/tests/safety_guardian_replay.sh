@@ -128,7 +128,6 @@ function build_replay() {
     "${guardian_root}/common/risk/risk_ordering.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_dynamics.cc" \
     "${guardian_root}/tasks/action/control/lateral_tracker.cc" \
-    "${guardian_root}/tasks/action/lateral_escape/lateral_escape_lane.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_path.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_scene.cc" \
     "${guardian_root}/tasks/action/lateral_escape/lateral_escape_search.cc" \

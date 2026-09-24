@@ -449,8 +449,8 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
     return best;
   }
   std::vector<WorldModelObstacle::PredictionTrajectory> trajectories;
-  if (config.use_constant_velocity_trajectory) {
-    trajectories.emplace_back(BuildConstantVelocityTrajectory(
+  if (config.use_kinematic_trajectory) {
+    trajectories.emplace_back(BuildKinematicTrajectory(
         obstacle, config.future_trajectory_horizon_sec,
         /*maneuver_type=*/0));
   } else {
@@ -469,24 +469,9 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
       trajectory.points.insert(trajectory.points.begin(), current);
     }
     if (trajectories.empty()) {
-      WorldModelObstacle::PredictionTrajectory fallback;
-      fallback.probability = 1.0;
-      WorldModelObstacle::TrajectoryPoint start;
-      start.x = obstacle.x;
-      start.y = obstacle.y;
-      start.theta = obstacle.heading;
-      start.v = std::hypot(obstacle.vx, obstacle.vy);
-      start.relative_time = 0.0;
-      fallback.points.emplace_back(start);
-      auto end = start;
-      end.x += obstacle.vx * config.future_trajectory_horizon_sec;
-      end.y += obstacle.vy * config.future_trajectory_horizon_sec;
-      if (std::hypot(obstacle.vx, obstacle.vy) > geom::kEpsilon) {
-        end.theta = std::atan2(obstacle.vy, obstacle.vx);
-      }
-      end.relative_time = config.future_trajectory_horizon_sec;
-      fallback.points.emplace_back(end);
-      trajectories.emplace_back(std::move(fallback));
+      trajectories.emplace_back(BuildKinematicTrajectory(
+          obstacle, config.future_trajectory_horizon_sec,
+          /*maneuver_type=*/0));
     }
   }
 
@@ -708,7 +693,7 @@ CollisionEventDebug BuildCurrentCollisionEvent(
   event.source = CollisionEventSource::PREDICTION;
   event.severity = severity;
   event.target_id = std::to_string(obstacle.id);
-  event.time_sec =
+  event.ttc_sec =
       ego_collision_point != nullptr ? ego_collision_point->relative_time : 0.0;
   if (contact_detail != nullptr && contact_detail->valid) {
     event.contact_valid = true;
@@ -750,7 +735,7 @@ CollisionEventDebug BuildFutureCollisionEvent(
   event.source = CollisionEventSource::PREDICTION;
   event.severity = severity;
   event.target_id = std::to_string(obstacle.id);
-  event.time_sec = result.time_sec;
+  event.ttc_sec = result.time_sec;
   if (result.contact_detail.valid) {
     event.contact_valid = true;
     event.contact_x = result.contact_detail.point.x;
@@ -894,8 +879,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   const auto& guardian_config = injector_->internal()->config();
   const auto& config = guardian_config.prediction_obstacle_collision;
-  debug->use_constant_velocity_trajectory =
-      config.use_constant_velocity_trajectory;
+  debug->use_kinematic_trajectory = config.use_kinematic_trajectory;
   if (!config.collision_enabled) {
     ADEBUG << "prediction obstacle collision enabled=N miss=disabled";
     return true;
@@ -1035,7 +1019,6 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   const std::size_t hit_n = collision_events.size();
   for (auto& event : collision_events) {
-    event.absolute_time_sec = frame->timestamp_sec() + event.time_sec;
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(event));
   }

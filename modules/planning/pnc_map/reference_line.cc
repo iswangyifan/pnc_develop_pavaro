@@ -308,7 +308,7 @@ bool ReferenceLine::GetLaneType(
     return true;
   } else {
     auto func = [](const LaneTypeSection& ac, const double s) {
-      return ac.first.first + pnc::kMathEpsilon < s < ac.first.second - pnc::kMathEpsilon;
+      return ac.first.first < s;
     };
     auto it_lower = std::lower_bound(
         lane_type_section_.begin(), 

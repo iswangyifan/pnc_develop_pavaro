@@ -187,14 +187,42 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   }
   const Obstacle* leader_obstacle = nullptr;
   double leader_s = 200.0;
-  auto ego_ref_line = frame->GetCurrentReferenceLineInfo();
+  auto ego_ref_line = frame->FindReferenceLineInfoById(frame->ego_lane_id());
+  if (ego_ref_line != nullptr) {
+    // 将自车前边缘两个角点投影到参考线，若最近距离超出车道则回退
+    const auto& ego_pp = frame->planning_start_point().path_point();
+    pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+        ? pnc::TruckHelper::TractorTrailerBox(ego_pp)
+        : pnc::TruckHelper::TractorBox(ego_pp);
+    const auto& corners = ego_box.corners();
+    // corner[0] = front-left, corner[3] = front-right
+    const pnc::Vec2d& front_left = corners[0];
+    const pnc::Vec2d& front_right = corners[3];
+    pnc::SLPoint sl_fl, sl_fr;
+    double min_l = std::numeric_limits<double>::max();
+    if (ego_ref_line->reference_line().XYToSL(front_left, &sl_fl)) {
+      min_l = std::min(min_l, std::abs(sl_fl.l()));
+    }
+    if (ego_ref_line->reference_line().XYToSL(front_right, &sl_fr)) {
+      min_l = std::min(min_l, std::abs(sl_fr.l()));
+    }
+    if (min_l > ego_ref_line->reference_line().lane_width()) {
+      ego_ref_line = nullptr;
+    }
+  }
+  if (ego_ref_line == nullptr) {
+    const auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) {
+      ego_ref_line = platoon_ref_line;
+    }
+  }
 
   // Get lead vehicle info from LeadVehicle singleton (V2V), not from frame->obstacles()
   if (LeadVehicle::Instance()->is_valided()) {
     leader_obstacle = LeadVehicle::Instance()->obstacle_ptr().get();
     // current_path_point().s() is invalid, convert x,y to s on ego lane
     if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/KeyScenarios] FilterObstacles GetCurrentReferenceLineInfo: "
+      AINFO << "[EUDM/KeyScenarios] FilterObstacles ego_ref_line by ego_lane_id: "
       << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
     }
     if (ego_ref_line != nullptr && leader_obstacle != nullptr) {
@@ -322,7 +350,8 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     if (LeadVehicle::Instance()->is_valided() && obs_rel_s > leader_s + 4.0) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
-        << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s;
+        << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s
+        << " ego_ref_line_id=" << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
       }
       continue;
     }
@@ -504,17 +533,19 @@ bool LaneFollowKeyScenarios::IsOnAttentionLanes(
       const auto& leader_ref_line = platoon_ref_line->reference_line();
       const auto& traj = obstacle->trajectory();
       for (const auto& tp : traj.trajectory_point()) {
-        pnc::Vec2d tp_xy(tp.path_point().x(), tp.path_point().y());
-        pnc::SLPoint tp_sl;
-        if (leader_ref_line.XYToSL(tp_xy, &tp_sl) &&
-            std::fabs(tp_sl.l()) < 3.0) {
+        pnc::Box2d obs_box(tp.path_point().x(), tp.path_point().y(),
+                           tp.path_point().theta(),
+                           obstacle->perception_obstacle().length(),
+                           obstacle->perception_obstacle().width());
+        SLBoundary obs_sl;
+        if (leader_ref_line.GetSLBoundary(obs_box, &obs_sl) &&
+            (std::abs(obs_sl.start_l()) < 3.0 ||
+             std::abs(obs_sl.end_l()) < 3.0)) {
           return true;
         }
       }
     }
   }
-
-  //AINFO << "[EUDM/KeyScenarios] IsOnAttentionLanes_finish ";     
   return false;
 }
 
@@ -1144,8 +1175,12 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
     } else {
       AERROR << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: abnormal, obs="
              << obs_id << " acc=" << acc;
-      estimated_a = pnc::Clamp(acc, FLAGS_longitudinal_acceleration_lower_bound,
-                          FLAGS_longitudinal_acceleration_upper_bound);
+      if (est.acc_mean_filter_.values_size() >=
+          est.acc_mean_filter_.window_size()) {
+        estimated_a = est.acc_mean_filter_.GetFilteredValue();
+      } else {
+        estimated_a = obs_a;
+      }
     }
   } else {
     est = ObstacleAccEstimator();
@@ -1276,6 +1311,19 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
     if (ref_line_info->reference_line().id() == platoon_lane_id) continue;
     pnc::SLPoint sl;
     if (!ref_line_info->reference_line().XYToSL(obs_xy, &sl)) continue;
+    constexpr double kLongiOffsetThres = 0.0;
+    constexpr double kLongiTailExtendThres = 30.0;
+    if (sl.s() < ref_line_info->reference_line().reference_points().front().s() -
+                     kLongiOffsetThres ||
+        sl.s() > ref_line_info->reference_line().reference_points().back().s() +
+                     kLongiTailExtendThres) {
+      continue;
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID ref_line="
+            << ref_line_info->reference_line().id()
+            << " sl.l=" << sl.l();
+    }
     if (std::fabs(sl.l()) < min_l && std::fabs(sl.l()) < 3.0) {
       min_l = std::fabs(sl.l());
       nearest_lane_id = ref_line_info->reference_line().id();

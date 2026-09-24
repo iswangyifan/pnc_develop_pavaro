@@ -27,6 +27,28 @@ function formatMetric(
   return unit === "" ? rendered : `${rendered}${unit}`;
 }
 
+function formatMetricPair(
+  first: number | null | undefined,
+  second: number | null | undefined,
+  digits = 2,
+  unit = "",
+): string {
+  return formatMetricTuple([first, second], digits, unit);
+}
+
+function formatMetricTuple(
+  values: Array<number | null | undefined>,
+  digits = 2,
+  unit = "",
+): string {
+  const rendered = values.map((value) => formatMetric(value, digits));
+  if (rendered.every((value) => value === "-")) {
+    return "-";
+  }
+  const pair = `(${rendered.join(", ")})`;
+  return unit === "" ? pair : `${pair} ${unit}`;
+}
+
 function formatValue(value: unknown): string {
   if (value == null || value === "") {
     return "-";
@@ -144,9 +166,14 @@ function collisionInfoFields(
         value: formatValue(collision.contact_region),
       },
       { label: "coll_body", value: formatValue(collision.contact_body) },
-      { label: "coll_x", value: formatMetric(collision.collision_x, 2, "m") },
-      { label: "coll_y", value: formatMetric(collision.collision_y, 2, "m") },
-      { label: "coll_s", value: formatMetric(collision.path_s, 2, "m") },
+      {
+        label: "(coll_x,coll_y,coll_s)",
+        value: formatMetricTuple(
+          [collision.collision_x, collision.collision_y, collision.path_s],
+          2,
+          "m",
+        ),
+      },
     );
   }
   return fields;
@@ -204,30 +231,30 @@ export function occPolygonInfoFields(
 
 function obstacleTrajectorySourceLabel(
   obstacle: ObstacleDebug,
-  useConstantVelocityTrajectory?: boolean | null,
+  useKinematicTrajectory?: boolean | null,
 ): string {
-  if (useConstantVelocityTrajectory === true) {
-    return "cv(vx,vy)";
+  if (useKinematicTrajectory === true) {
+    return "kinematic(v,a)";
   }
   const trajs = obstacle.prediction_trajectories ?? [];
   if (trajs.length === 0) {
-    return useConstantVelocityTrajectory === false
-      ? "cv(vx,vy) fallback"
+    return useKinematicTrajectory === false
+      ? "kinematic(v,a) fallback"
       : "-";
   }
   const usesPrediction = trajs.some((trajectory) => {
     const man = Number(trajectory.maneuver_type ?? 0);
     return man !== 0 && man !== 1;
   });
-  const usesCv = trajs.some((trajectory) => {
+  const usesKinematic = trajs.some((trajectory) => {
     const man = Number(trajectory.maneuver_type ?? 0);
     return man === 0 || man === 1;
   });
-  if (usesPrediction && usesCv) {
-    return "pred+cv";
+  if (usesPrediction && usesKinematic) {
+    return "pred+kinematic";
   }
-  if (usesCv) {
-    return "cv(vx,vy)";
+  if (usesKinematic) {
+    return "kinematic(v,a)";
   }
   return "prediction";
 }
@@ -235,7 +262,7 @@ function obstacleTrajectorySourceLabel(
 export function obstacleInfoFields(
   obstacle: ObstacleDebug,
   extras: InspectionField[] = [],
-  options: { useConstantVelocityTrajectory?: boolean | null } = {},
+  options: { useKinematicTrajectory?: boolean | null } = {},
 ): InspectionField[] {
   return [
     ...extras,
@@ -256,8 +283,12 @@ export function obstacleInfoFields(
     },
     { label: "type", value: formatValue(obstacle.type) },
     { label: "sub_type", value: formatValue(obstacle.sub_type) },
-    { label: "x", value: formatMetric(obstacle.x, 2, "m") },
-    { label: "y", value: formatMetric(obstacle.y, 2, "m") },
+    { label: "(x,y)", value: formatMetricPair(obstacle.x, obstacle.y, 2, "m") },
+    { label: "(s,l)", value: formatMetricPair(obstacle.s, obstacle.l, 2, "m") },
+    {
+      label: "(s_dot,l_dot)",
+      value: formatMetricPair(obstacle.s_dot, obstacle.l_dot, 2, "m/s"),
+    },
     { label: "heading", value: formatMetric(obstacle.heading, 3, "rad") },
     {
       label: "speed",
@@ -267,10 +298,34 @@ export function obstacleInfoFields(
         "m/s",
       ),
     },
-    { label: "vx", value: formatMetric(obstacle.vx, 2, "m/s") },
-    { label: "vy", value: formatMetric(obstacle.vy, 2, "m/s") },
-    { label: "length", value: formatMetric(obstacle.length, 2, "m") },
-    { label: "width", value: formatMetric(obstacle.width, 2, "m") },
+    {
+      label: "(vx,vy)",
+      value: formatMetricPair(obstacle.vx, obstacle.vy, 2, "m/s"),
+    },
+    {
+      label: "has_acceleration",
+      value:
+        obstacle.has_acceleration == null
+          ? "-"
+          : String(obstacle.has_acceleration),
+    },
+    {
+      label: "(ax,ay)",
+      value: formatMetricPair(obstacle.ax, obstacle.ay, 2, "m/s2"),
+    },
+    {
+      label: "(ax_rel,ay_rel)",
+      value: formatMetricPair(
+        obstacle.accel_x_rel,
+        obstacle.accel_y_rel,
+        2,
+        "m/s2",
+      ),
+    },
+    {
+      label: "(length,width)",
+      value: formatMetricPair(obstacle.length, obstacle.width, 2, "m"),
+    },
     {
       label: "trajectories",
       value: String((obstacle.prediction_trajectories ?? []).length),
@@ -279,7 +334,7 @@ export function obstacleInfoFields(
       label: "traj_src",
       value: obstacleTrajectorySourceLabel(
         obstacle,
-        options.useConstantVelocityTrajectory,
+        options.useKinematicTrajectory,
       ),
     },
     {

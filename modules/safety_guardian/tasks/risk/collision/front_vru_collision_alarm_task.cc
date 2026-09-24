@@ -61,19 +61,6 @@ bool CollisionValueSet(double value) {
   return std::isfinite(value) && value < kCollisionUnsetSentinel;
 }
 
-double EffectiveTtcSec(const WorldModelObstacle& obstacle) {
-  const auto& collision = obstacle.collision_info;
-  if (collision.has_collision && CollisionValueSet(collision.ttc_sec)) {
-    return collision.ttc_sec;
-  }
-  return obstacle.ttc_sec;
-}
-
-bool PassesTtc(const WorldModelObstacle& obstacle, double ttc_sec) {
-  const double ttc = EffectiveTtcSec(obstacle);
-  return std::isfinite(ttc) && ttc >= 0.0 && ttc < ttc_sec;
-}
-
 bool PassesCollisionTtc(const WorldModelObstacle& obstacle, double ttc_sec) {
   const auto& collision = obstacle.collision_info;
   if (!collision.has_collision || !CollisionValueSet(collision.ttc_sec)) {
@@ -164,28 +151,18 @@ void FrontVruCollisionAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
 bool FrontVruCollisionAlarmTask::EvaluateDrivingCorridor(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const FrontVruCollisionAlarmConfig& config,
-    double ego_front_offset_m, double ego_half_width_m) const {
+    double ego_front_offset_m) const {
   if (!obstacle.is_static) {
-    // Moving corridor targets need a predicted intercept, same as crossing.
-    return EvaluateCrossing(obstacle, config, ego_half_width_m);
+    return EvaluateCrossing(obstacle, config);
   }
-  return PassesTtc(obstacle, config.ttc_sec) ||
+  return PassesCollisionTtc(obstacle, config.ttc_sec) ||
          PassesHardBrake(obstacle, ego, config, ego_front_offset_m, nullptr);
 }
 
 bool FrontVruCollisionAlarmTask::EvaluateCrossing(
     const WorldModelObstacle& obstacle,
-    const FrontVruCollisionAlarmConfig& config,
-    double ego_half_width_m) const {
-  // Body-overlap TTC already encodes collision risk; no soft gates.
-  if (PassesCollisionTtc(obstacle, config.ttc_sec)) {
-    return true;
-  }
-  // Soft path: obstacle.ttc_sec AND predicted lateral arrival inside ego width.
-  // (Sector occupancy is required by the caller via InCrossingArea.)
-  return classified_alarm::PassesObstacleSoftTtc(obstacle, config.ttc_sec) &&
-         classified_alarm::PassesCrossingLateralArrival(obstacle,
-                                                        ego_half_width_m);
+    const FrontVruCollisionAlarmConfig& config) const {
+  return PassesCollisionTtc(obstacle, config.ttc_sec);
 }
 
 bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -195,13 +172,13 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   FrontVruCollisionAlarmConfig config;
-  double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
+  double lead_bound_margin_m = 0.0;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vru_collision;
-    ego_half_width_m = root.ego_region_map.ego_half_width_m;
     ego_front_offset_m = root.ego_region_map.ego_front_offset_m;
+    lead_bound_margin_m = root.ego_region_map.front_driving_lead_bound_margin_m;
     if (ego_front_offset_m <= 0.0) {
       ego_front_offset_m =
           root.prediction_obstacle_collision.ego_front_offset_m;
@@ -215,6 +192,15 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   if (!config.enabled) {
     consecutive_hit_frames_ = 0;
     ADEBUG << "front vru collision enabled=N miss=disabled";
+    return true;
+  }
+
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "front vru collision miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
     return true;
   }
 
@@ -243,14 +229,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       continue;
     }
 
-    const bool ttc_ok = PassesTtc(obstacle, config.ttc_sec);
     const bool collision_ttc_ok =
         PassesCollisionTtc(obstacle, config.ttc_sec);
-    const bool soft_ttc_ok =
-        classified_alarm::PassesObstacleSoftTtc(obstacle, config.ttc_sec);
-    const bool lat_arrival_ok =
-        classified_alarm::PassesCrossingLateralArrival(obstacle,
-                                                       ego_half_width_m);
     const bool same_dir = classified_alarm::IsSameDirection(
         obstacle, ego, config.same_direction_heading_deg);
     const bool proximity_ok = PassesHardBrakeProximity(obstacle, config);
@@ -262,31 +242,24 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         PassesHardBrake(obstacle, ego, config, ego_front_offset_m, nullptr);
     const bool driving_hit =
         in_corridor && EvaluateDrivingCorridor(obstacle, ego, config,
-                                               ego_front_offset_m,
-                                               ego_half_width_m);
+                                               ego_front_offset_m);
+    const bool crossing_lead_ok =
+        !in_crossing || classified_alarm::CrossingCollisionWithinLeadRear(
+                            obstacle, ego, frame->input_snapshot(),
+                            ego_front_offset_m, lead_bound_margin_m);
     const bool crossing_hit =
-        in_crossing && EvaluateCrossing(obstacle, config, ego_half_width_m);
+        in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
     const bool hit = driving_hit || crossing_hit;
 
     const char* gate = "none";
     if (driving_hit) {
-      if (!obstacle.is_static) {
-        gate = collision_ttc_ok ? "corridor_coll_ttc" : "corridor_soft";
-      } else {
-        gate = ttc_ok ? "corridor_ttc" : "corridor_brake";
-      }
+      gate = collision_ttc_ok ? "corridor_coll_ttc" : "corridor_brake";
     } else if (crossing_hit) {
-      gate = collision_ttc_ok ? "crossing_coll_ttc" : "crossing_soft";
-    } else if (in_corridor && !obstacle.is_static && !collision_ttc_ok &&
-               !soft_ttc_ok) {
-      gate = "corridor_soft_ttc";
-    } else if (in_corridor && !obstacle.is_static && !collision_ttc_ok &&
-               !lat_arrival_ok) {
-      gate = "corridor_lat_miss";
-    } else if (in_crossing && !collision_ttc_ok && !soft_ttc_ok) {
-      gate = "cross_soft_ttc";
-    } else if (in_crossing && !collision_ttc_ok && !lat_arrival_ok) {
-      gate = "cross_lat_miss";
+      gate = "crossing_coll_ttc";
+    } else if (in_crossing && !crossing_lead_ok) {
+      gate = "cross_past_lead";
+    } else if (!collision_ttc_ok && (!in_corridor || !obstacle.is_static)) {
+      gate = "coll_ttc";
     } else if (!same_dir) {
       gate = "not_same_dir";
     } else if (!proximity_ok) {
@@ -311,12 +284,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " contact="
           << classified_alarm::ContactRegionName(
                  obstacle.collision_info.contact_region)
-          << " body=" << obstacle.collision_info.contact_body
-          << " ttc=" << EffectiveTtcSec(obstacle) << "/" << config.ttc_sec
-          << " soft_ttc=" << obstacle.ttc_sec
-          << " soft_ok=" << Yn(soft_ttc_ok)
-          << " lat_ok=" << Yn(lat_arrival_ok)
-          << " ttc_ok=" << Yn(ttc_ok)
+          << " coll_ttc=" << obstacle.collision_info.ttc_sec << "/"
+          << config.ttc_sec << " coll_ttc_ok=" << Yn(collision_ttc_ok)
           << " path_s=" << obstacle.collision_info.path_s
           << " gap=" << classified_alarm::FrontHardBrakeGapM(
                  obstacle, ego_front_offset_m)
@@ -330,6 +299,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " hard_brake=" << Yn(hard_brake_ok)
           << " driving_hit=" << Yn(driving_hit)
           << " crossing_hit=" << Yn(crossing_hit)
+          << " lead_ok=" << Yn(crossing_lead_ok)
           << " gate=" << gate << " hit=" << Yn(hit);
     if (hit && !raw_hit) {
       raw_hit = true;
@@ -359,7 +329,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::FRONT_VRU, severity, "front_vru_collision",
-        RiskDirection::FRONT, false, false, true, hit_obs,
+        RiskDirection::FRONT, false, false, true, hit_obs, &ego,
         hit_obs == nullptr
             ? std::nullopt
             : classified_alarm::OptionalRequiredEgoDecel(

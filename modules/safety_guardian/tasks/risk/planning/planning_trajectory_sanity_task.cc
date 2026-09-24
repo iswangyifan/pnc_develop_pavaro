@@ -77,8 +77,11 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       injector_->internal()->config().planning_trajectory_sanity;
   auto* primary_driver = frame->mutable_primary_driver_model();
   auto* summary = &primary_driver->planning.trajectory_summary;
+  auto* alarm =
+      &frame->mutable_safety_codriver_model()->alarms.trajectory_sanity_warn;
   *summary = PlanningTrajectorySummary{};
   summary->checked = true;
+  alarm->active = false;
 
   const bool planning_fresh =
       primary_driver->planning_input_received &&
@@ -91,6 +94,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
                 "topic_age", frame->timestamp_sec() -
                     primary_driver->planning_last_receive_time_sec,
                 "s", true, frame, primary_driver, summary);
+    alarm->active = !summary->valid;
     return true;
   }
 
@@ -99,6 +103,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     summary->reason = "planning message is not available";
     RecordIssue("PLANNING_MESSAGE_UNAVAILABLE", summary->reason, "", 0.0,
                 "", true, frame, primary_driver, summary);
+    alarm->active = !summary->valid;
     return true;
   }
 
@@ -107,6 +112,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     summary->reason = "planning behavior is not available";
     RecordIssue("PLANNING_BEHAVIOR_UNAVAILABLE", summary->reason, "", 0.0,
                 "", true, frame, primary_driver, summary);
+    alarm->active = !summary->valid;
     return true;
   }
   const auto& planning = primary_driver->Planning();
@@ -231,6 +237,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     }
   }
 
+  alarm->active = !summary->valid;
   return true;
 }
 

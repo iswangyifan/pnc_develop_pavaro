@@ -7,6 +7,7 @@ enable_check_slippery_road: true
 enable_check_planning_planner_sway: true
 enable_check_planning_planner_crosslane: true
 enable_check_trajectory_deviation: false
+enable_check_vehicle_hard_steering: true
 
 vehicle_mass_diff_threshold: 60000.0
 vehicle_mass_estimated_skip_timer: 600.0
@@ -36,9 +37,19 @@ drifting_max_steer_rate: 200.0
 drifting_yaw_rate_threshold: 0.4
 drifting_timer: 0.8
 kswayangleth: 45.0
-kswaytimewindow: 3.5
-kswaytotalwindow: 9.0
+kswaytimewindow: 3.0
+kswaytotalwindow: 6.0
 kswayminswaycount: 3
+kswaybrakecount: 4
+kswaylataccth: 0.3
 kcrosslane_continuous: 2.0
 kcrosslane_window_du: 5.0
 kcrosslane_du_thresh: 3.0
+hard_steering_speed_threshold: 5.0
+hard_steering_timer: 0.2
+hard_steering_speed_steer_rate_limit_x: [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 70.0, 90.0, 110.0]
+hard_steering_speed_steer_rate_limit_y: [200.0, 200.0, 200.0, 150.0, 140.0, 90.0, 70.0, 55.0, 45.0]
+hard_steering_speed_steer_rate_limit_size: 9
+hard_steering_kappa_steer_angle_limit_x: [0.0, 0.005, 0.01, 0.02, 0.04, 0.06, 0.08, 0.10]
+hard_steering_kappa_steer_angle_limit_y: [40.0, 97.0, 153.0, 266.0, 486.0, 694.0, 888.0, 900.0]
+hard_steering_kappa_steer_angle_limit_size: 8

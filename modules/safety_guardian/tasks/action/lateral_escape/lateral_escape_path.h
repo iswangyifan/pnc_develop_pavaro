@@ -5,28 +5,60 @@
 #ifndef SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_PATH_H_
 #define SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_PATH_H_
 
+#include <array>
+#include <string>
 #include <vector>
 
-#include "common/geometry/geometry2d.h"
 #include "common/debug/lateral_escape_debug.h"
 #include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_model.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
 namespace safety_guardian {
+
+// Previous-frame quintic, used only for the selected path (LTCP stitch).
+struct LateralEscapeQuinticStitch {
+  bool valid = false;
+  std::array<double, 6> coeffs{};
+  double total_s_m = 0.0;
+};
+
+struct LateralEscapePathPlan {
+  std::vector<LateralEscapePathPoint> points;
+  LateralEscapeQuinticStitch stitch;
+  bool stitch_used = false;
+  double max_frenet_ay_mps2 = 0.0;
+  std::string reject_reason;
+};
+
+// LTCP-style quintic l(s) on the LEAD reference (fallback: predicted path).
+// s=0 uses ego Frenet (l, l', l''=0) or a stitched previous state;
+// s=ds uses (ego_l+sign*shift, 0, 0). Analytic |ay|=v^2|l''| is checked at
+// l'''=0 roots. max_lateral_acceleration_mps2<=0 uses 3.0 (SG capability default).
+LateralEscapePathPlan PlanLateralEscapeAvoidancePath(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    int direction_sign,
+    double lateral_shift_m,
+    const LateralEscapeConfig& escape_config,
+    const LateralEscapeQuinticStitch& prev_stitch = {},
+    double max_lateral_acceleration_mps2 = 0.0);
+
+std::vector<LateralEscapePathPoint> BuildLateralEscapeAvoidancePath(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    int direction_sign,
+    double lateral_shift_m,
+    const LateralEscapeConfig& escape_config);
 
 std::vector<LateralEscapePathPoint> BuildLateralEscapeAvoidancePath(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     int direction_sign,
     double lateral_shift_m,
     const LateralEscapeConfig& escape_config);
-
-std::vector<geometry::Polygon2D> BuildLateralEscapeShiftedSweptPolygons(
-    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
-    const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
-    int direction_sign,
-    double lateral_shift_m);
 
 }  // namespace safety_guardian
 }  // namespace deepway

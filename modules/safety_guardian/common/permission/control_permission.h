@@ -54,6 +54,20 @@ inline bool AllowsLateralControl(ControlPermissionLevel level) {
          static_cast<int>(ControlPermissionLevel::LONGITUDINAL_LATERAL);
 }
 
+inline bool SuppressPublishedControl(ControlPermissionLevel configured_level,
+                                     bool hnp_output_suppressed) {
+  return configured_level == ControlPermissionLevel::MONITOR_ONLY ||
+         hnp_output_suppressed;
+}
+
+inline bool SuppressPublishedAlarms(ControlPermissionLevel configured_level,
+                                    ControlPermissionLevel released_level,
+                                    bool hnp_output_suppressed) {
+  return SuppressPublishedControl(configured_level, hnp_output_suppressed) ||
+         released_level == ControlPermissionLevel::MONITOR_ONLY ||
+         !AllowsAlarmEmission(released_level);
+}
+
 class ControlPermissionStateMachine {
  public:
   void Init(ControlPermissionLevel configured_level,

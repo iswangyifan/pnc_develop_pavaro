@@ -224,6 +224,10 @@ class FrenetTrajectoryPlanner {
       const std::vector<pnc::Point2D>& ref_points,
       std::vector<pnc::PathPoint>& path_points);
 
+  // Enable/disable verbose debug log for generated trajectory points.
+  // Default: false.  Set from SafetyConfig::enable_frenet_debug_log.
+  void set_enable_debug_log(bool enable) { enable_debug_log_ = enable; }
+
  private:
   // Reference path (centerline).
   std::vector<pnc::PathPoint> reference_path_;
@@ -251,6 +255,9 @@ class FrenetTrajectoryPlanner {
 
   // Last error code from trajectory generation.
   ErrorCode last_error_ = ErrorCode::kSuccess;
+
+  // Enable verbose debug logs for generated trajectory points.
+  bool enable_debug_log_ = false;
 
   // Reference path arc-length s at the start of the current trajectory [m].
   // Used by GetReference to interpolate reference path curvature.

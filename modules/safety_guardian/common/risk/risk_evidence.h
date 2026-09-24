@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_INTERFACES_RISK_EVIDENCE_H_
 #define SAFETY_GUARDIAN_INTERFACES_RISK_EVIDENCE_H_
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -16,8 +17,8 @@ namespace deepway {
 namespace safety_guardian {
 
 struct SuggestedAction {
-  LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonNotAction lon_not_action = LonNotAction::NONE;
+  LateralAction lateral_action = LateralAction::NONE;
+  LonAction lon_action = LonAction::NONE;
   // Lateral dodge floor; sign: +right / -left. nullopt = Action uses config.
   std::optional<double> min_lateral_offset_m;
   // Brake target deceleration (positive m/s^2). nullopt = Action uses box max.
@@ -34,6 +35,8 @@ struct ObstacleCollisionDetails {
   double longitudinal_distance_m = 1.0e9;
   double lateral_distance_m = 1.0e9;
   double center_distance_m = 1.0e9;
+  // Longitudinal RSS required gap (m). FRONT only; otherwise 1e9.
+  double d_rss_m = 1.0e9;
   double confidence = 0.0;
 };
 
@@ -110,39 +113,125 @@ inline bool IsSideDodgeFirstType(RiskType type) {
          type == RiskType::SIDE_VRU;
 }
 
-inline bool ForbidsLeft(LateralNotAction action) {
-  return action == LateralNotAction::LEFT || action == LateralNotAction::BOTH;
+inline bool SuggestsLeft(LateralAction action) {
+  return action == LateralAction::LEFT || action == LateralAction::BOTH;
 }
 
-inline bool ForbidsRight(LateralNotAction action) {
-  return action == LateralNotAction::RIGHT || action == LateralNotAction::BOTH;
+inline bool SuggestsRight(LateralAction action) {
+  return action == LateralAction::RIGHT || action == LateralAction::BOTH;
 }
 
-inline bool ForbidsBrake(LonNotAction action) {
-  return action == LonNotAction::BRAKE;
+inline bool SuggestsBrake(LonAction action) {
+  return action == LonAction::BRAKE;
 }
 
-inline LateralNotAction MakeLateralNotAction(bool forbid_left,
-                                             bool forbid_right) {
-  if (forbid_left && forbid_right) {
-    return LateralNotAction::BOTH;
+inline bool RequiresSuggestedAction(RiskSeverity severity) {
+  return static_cast<int>(severity) >=
+         static_cast<int>(RiskSeverity::IMMINENT);
+}
+
+inline double PiecewiseClampLookup(const double* xs, const double* ys, int n,
+                                   double x) {
+  if (xs == nullptr || ys == nullptr || n <= 0) {
+    return 0.0;
   }
-  if (forbid_left) {
-    return LateralNotAction::LEFT;
+  if (x <= xs[0]) {
+    return ys[0];
   }
-  if (forbid_right) {
-    return LateralNotAction::RIGHT;
+  if (x >= xs[n - 1]) {
+    return ys[n - 1];
   }
-  return LateralNotAction::NONE;
+  for (int i = 1; i < n; ++i) {
+    if (x <= xs[i]) {
+      const double span = xs[i] - xs[i - 1];
+      const double t = span > 1.0e-9 ? (x - xs[i - 1]) / span : 0.0;
+      return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+    }
+  }
+  return ys[n - 1];
 }
 
-inline SuggestedAction MakeSuggestedAction(bool forbid_left, bool forbid_right,
-                                           bool allow_brake) {
+// Matches lon_safety max_ego_brake_decel_table_ (negative m/s^2).
+inline double RssEgoMaxBrakeDecelMps2(double ego_speed_mps) {
+  static const double kSpeedMps[] = {
+      0.0,        10.0 / 3.6, 20.0 / 3.6, 30.0 / 3.6, 40.0 / 3.6,
+      50.0 / 3.6, 60.0 / 3.6, 70.0 / 3.6, 80.0 / 3.6, 90.0 / 3.6};
+  static const double kDecelMps2[] = {-5.0, -5.0, -5.0, -5.0, -5.0,
+                                      -5.0, -5.5, -5.6, -5.8, -5.9};
+  return PiecewiseClampLookup(kSpeedMps, kDecelMps2, 10, ego_speed_mps);
+}
+
+// Matches lon_safety safe_dist_buffer_table_ (relative speed in km/h).
+inline double RssSafeDistanceBufferM(double relative_speed_kph) {
+  static const double kSpeedKph[] = {0.0, 10.0, 20.0, 40.0, 60.0, 80.0};
+  static const double kBufferM[] = {1.0, 1.0, 1.0, 2.0, 2.5, 3.0};
+  return PiecewiseClampLookup(kSpeedKph, kBufferM, 6, relative_speed_kph);
+}
+
+// lon_safety CheckObsSafety d_min. Speeds in m/s, result in meters.
+inline double ComputeLongitudinalRssDistanceM(double ego_speed_mps,
+                                              double lead_speed_mps) {
+  constexpr double kResponseTimeSec = 0.4;
+  constexpr double kEgoMaxAccMps2 = 2.0;
+  constexpr double kLeadBrakeDecelMps2 = -6.0;
+  const double ego_speed = std::fmax(0.0, ego_speed_mps);
+  const double lead_speed = std::fmax(0.0, lead_speed_mps);
+  const double term1 = ego_speed * kResponseTimeSec;
+  const double term2 =
+      0.5 * kEgoMaxAccMps2 * kResponseTimeSec * kResponseTimeSec;
+  const double speed_after_reaction =
+      ego_speed + kResponseTimeSec * kEgoMaxAccMps2;
+  const double ego_brake = RssEgoMaxBrakeDecelMps2(ego_speed);
+  const double term3 =
+      (speed_after_reaction * speed_after_reaction) / (ego_brake * 2.0);
+  const double term4 =
+      (lead_speed * lead_speed) / (2.0 * kLeadBrakeDecelMps2);
+  const double relative_speed_kph = std::fabs(ego_speed - lead_speed) * 3.6;
+  const double buffer_m = RssSafeDistanceBufferM(relative_speed_kph);
+  return std::fmax(0.0, term1 + term2 - term3 + term4 + buffer_m);
+}
+
+inline LateralAction MakeLateralAction(bool left, bool right) {
+  if (left && right) {
+    return LateralAction::BOTH;
+  }
+  if (left) {
+    return LateralAction::LEFT;
+  }
+  if (right) {
+    return LateralAction::RIGHT;
+  }
+  return LateralAction::NONE;
+}
+
+inline SuggestedAction MakeSuggestedAction(bool left, bool right, bool brake) {
   SuggestedAction action;
-  action.lateral_not_action = MakeLateralNotAction(forbid_left, forbid_right);
-  action.lon_not_action =
-      allow_brake ? LonNotAction::NONE : LonNotAction::BRAKE;
+  action.lateral_action = MakeLateralAction(left, right);
+  action.lon_action = brake ? LonAction::BRAKE : LonAction::NONE;
   return action;
+}
+
+inline void FillSuggestedAction(RiskEvidence* evidence) {
+  if (evidence == nullptr) {
+    return;
+  }
+  const std::optional<double> min_lateral_offset_m =
+      evidence->suggested_action.min_lateral_offset_m;
+  const std::optional<double> target_deceleration_mps2 =
+      evidence->suggested_action.target_deceleration_mps2;
+  evidence->suggested_action = SuggestedAction{};
+  evidence->suggested_action.min_lateral_offset_m = min_lateral_offset_m;
+  evidence->suggested_action.target_deceleration_mps2 =
+      target_deceleration_mps2;
+  if (!RequiresSuggestedAction(evidence->severity)) {
+    return;
+  }
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence->details)) {
+    if (collision->direction == RiskDirection::FRONT) {
+      evidence->suggested_action.lon_action = LonAction::BRAKE;
+    }
+  }
 }
 
 inline RiskDirection DirectionFromSides(bool left, bool right) {

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string>
@@ -17,6 +18,7 @@
 
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/input/input_snapshot.h"
 #include "common/logger.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_evidence_builder.h"
@@ -133,26 +135,271 @@ inline double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }
 
-// Soft crossing TTC uses obstacle.ttc_sec only (not collision body-overlap TTC).
-inline bool PassesObstacleSoftTtc(const WorldModelObstacle& obstacle,
-                                  double ttc_sec) {
-  const double ttc = obstacle.ttc_sec;
-  return std::isfinite(ttc) && ttc >= 0.0 && ttc < ttc_sec;
+// Squeeze / cut-in lateral TTC rate. Both frames are left-positive, so
+// LateralClosingTowardEgo applies unchanged. Frenet uses planning-path
+// SL_l_dot (v · n); body frame uses vel_y_rel.
+inline double LateralRateForLatTtc(const WorldModelObstacle& obstacle,
+                                   bool use_frenet_lat_ttc) {
+  if (use_frenet_lat_ttc) {
+    return obstacle.sl_coordinate.SL_l_dot;
+  }
+  return obstacle.vel_y_rel;
 }
 
-// At soft TTC, predicted |SL_l + SL_l_dot * ttc| must fall inside ego half-width.
-// Matches: ttc * v_lat + d_lat < ego_half_width with signed Frenet (l, l_dot).
-inline bool PassesCrossingLateralArrival(const WorldModelObstacle& obstacle,
-                                         double ego_half_width_m) {
-  const double ttc = obstacle.ttc_sec;
-  const double lat = obstacle.sl_coordinate.SL_l;
-  const double lat_dot = obstacle.sl_coordinate.SL_l_dot;
-  if (!std::isfinite(ttc) || ttc < 0.0 || !std::isfinite(lat) ||
-      !std::isfinite(lat_dot) || !std::isfinite(ego_half_width_m) ||
-      ego_half_width_m <= 0.0) {
+// AABB half-size along the path normal. Parallel to the path → width/2.
+inline double ObstacleLateralHalfExtent(double heading_rel_rad, double length,
+                                        double width) {
+  const double half_l =
+      0.5 * std::max(0.0, std::isfinite(length) ? length : 0.0);
+  const double half_w =
+      0.5 * std::max(0.0, std::isfinite(width) ? width : 0.0);
+  if (!std::isfinite(heading_rel_rad)) {
+    return half_w;
+  }
+  return std::fabs(half_l * std::sin(heading_rel_rad)) +
+         std::fabs(half_w * std::cos(heading_rel_rad));
+}
+
+inline double PathRelativeHeading(const WorldModelObstacle& obstacle) {
+  if (!std::isfinite(obstacle.heading) ||
+      !std::isfinite(obstacle.sl_coordinate.path_heading)) {
+    return 0.0;
+  }
+  return geometry::NormalizeAngle(obstacle.heading -
+                                  obstacle.sl_coordinate.path_heading);
+}
+
+// Velocity heading vs path tangent. Lane-change targets often yaw-lag: body
+// still ~parallel while vx/vy already point inward. Inner-curve parallel
+// traffic stays near 0 because Cartesian velocity follows the lane.
+inline double VelocityPathRelativeHeading(const WorldModelObstacle& obstacle) {
+  if (!std::isfinite(obstacle.vx) || !std::isfinite(obstacle.vy) ||
+      !std::isfinite(obstacle.sl_coordinate.path_heading)) {
+    return PathRelativeHeading(obstacle);
+  }
+  if (std::hypot(obstacle.vx, obstacle.vy) < 0.5) {
+    return PathRelativeHeading(obstacle);
+  }
+  return geometry::NormalizeAngle(std::atan2(obstacle.vy, obstacle.vx) -
+                                  obstacle.sl_coordinate.path_heading);
+}
+
+inline double SignedInwardDeg(bool left_side, double heading_rel_rad) {
+  return (left_side ? -heading_rel_rad : heading_rel_rad) / kDegToRad;
+}
+
+// Positive when the obstacle's heading points toward the path from that side.
+// Left: clockwise (negative yaw). Right: counterclockwise (positive yaw).
+inline double InwardHeadingDeg(bool left_side, const WorldModelObstacle& obstacle) {
+  return SignedInwardDeg(left_side, PathRelativeHeading(obstacle));
+}
+
+inline double InwardVelocityHeadingDeg(bool left_side,
+                                       const WorldModelObstacle& obstacle) {
+  return SignedInwardDeg(left_side, VelocityPathRelativeHeading(obstacle));
+}
+
+// Body inward, or velocity inward when allow_velocity_heading is set.
+inline double InwardMotionHeadingDeg(bool left_side,
+                                     const WorldModelObstacle& obstacle,
+                                     bool allow_velocity_heading) {
+  const double body = InwardHeadingDeg(left_side, obstacle);
+  if (!allow_velocity_heading) {
+    return body;
+  }
+  return std::max(body, InwardVelocityHeadingDeg(left_side, obstacle));
+}
+
+// Same-direction TTC / cut-in: a few degrees of heading * speed looks like
+// lateral closing (inner-curve parallel traffic). Occupancy / oncoming skip
+// this. min_inward_heading_deg <= 0 disables the gate.
+// allow_velocity_heading: pass if body *or* Cartesian velocity points inward
+// (cut-in heading lag). Squeeze keeps body-only.
+inline bool PassesInwardHeading(bool left_side,
+                                const WorldModelObstacle& obstacle,
+                                double min_inward_heading_deg,
+                                bool allow_velocity_heading = false) {
+  if (!(min_inward_heading_deg > 0.0)) {
+    return true;
+  }
+  const double abs_body_deg =
+      std::fabs(PathRelativeHeading(obstacle)) / kDegToRad;
+  if (abs_body_deg > 45.0) {
+    return true;
+  }
+  if (allow_velocity_heading) {
+    const double abs_vel_deg =
+        std::fabs(VelocityPathRelativeHeading(obstacle)) / kDegToRad;
+    if (abs_vel_deg > 45.0) {
+      return true;
+    }
+  }
+  return InwardMotionHeadingDeg(left_side, obstacle, allow_velocity_heading) >=
+         min_inward_heading_deg;
+}
+
+// Lateral body-to-body gap in Frenet: |SL_l| minus ego half-width minus the
+// obstacle's path-normal half-extent. Unset SL_l must not invent a zero gap.
+inline double SideGapM(const WorldModelObstacle& obstacle,
+                       double ego_half_width_m) {
+  constexpr double kGapEps = 1.0e-3;
+  if (obstacle.region.ego_body_area) {
+    return 0.0;
+  }
+  const double abs_l = std::fabs(obstacle.sl_coordinate.SL_l);
+  if (!std::isfinite(abs_l) || abs_l < kGapEps) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double obs_half = ObstacleLateralHalfExtent(
+      PathRelativeHeading(obstacle), obstacle.length, obstacle.width);
+  return abs_l - std::max(0.0, ego_half_width_m) - obs_half;
+}
+
+inline double LongitudinalSFromEgo(double x, double y, const EgoState& ego) {
+  const double dx = x - ego.loc_x;
+  const double dy = y - ego.loc_y;
+  return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
+}
+
+inline bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
+  if (id == nullptr || text.empty() || text == "-1") {
     return false;
   }
-  return std::fabs(lat + lat_dot * ttc) < ego_half_width_m;
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || end == nullptr || *end != '\0') {
+    return false;
+  }
+  *id = static_cast<int32_t>(parsed);
+  return true;
+}
+
+inline const pnc::LeadVehicle* SelectLeadVehicle(
+    const InputSnapshot& input) {
+  if (!input.lead_vehicles.received ||
+      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+    return nullptr;
+  }
+  const auto& lead_vehicles = input.lead_vehicles_snapshot.lead_vehicles();
+  const auto& planning = input.planning_snapshot;
+  if (!planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1") {
+    for (const auto& vehicle : lead_vehicles) {
+      if (std::to_string(vehicle.id()) == planning.follow_vehicle_id) {
+        return &vehicle;
+      }
+    }
+    int32_t follow_id = 0;
+    if (ParseFollowVehicleId(planning.follow_vehicle_id, &follow_id)) {
+      for (const auto& vehicle : lead_vehicles) {
+        if (vehicle.id() == follow_id) {
+          return &vehicle;
+        }
+      }
+    }
+  }
+  if (lead_vehicles.size() == 1) {
+    return &lead_vehicles.Get(0);
+  }
+  const pnc::LeadVehicle* best = nullptr;
+  double best_score = std::numeric_limits<double>::infinity();
+  for (const auto& vehicle : lead_vehicles) {
+    if (!vehicle.has_position() || !geometry::IsFinite(vehicle.position().x()) ||
+        !geometry::IsFinite(vehicle.position().y())) {
+      continue;
+    }
+    const double x = vehicle.position().x();
+    const double y = vehicle.position().y();
+    if (x <= 0.0) {
+      continue;
+    }
+    const double score = x * x + y * y;
+    if (score < best_score) {
+      best_score = score;
+      best = &vehicle;
+    }
+  }
+  return best;
+}
+
+// Lead rear-most point along ego heading, measured from loc origin.
+inline bool LeadRearLongitudinalS(const InputSnapshot& input,
+                                  const EgoState& ego, double margin_m,
+                                  double* lead_rear_s) {
+  if (lead_rear_s == nullptr) {
+    return false;
+  }
+  const pnc::LeadVehicle* lead = SelectLeadVehicle(input);
+  if (lead == nullptr || !lead->has_position() ||
+      !geometry::IsFinite(lead->position().x()) ||
+      !geometry::IsFinite(lead->position().y())) {
+    return false;
+  }
+  const geometry::Point2D center{lead->position().x(), lead->position().y()};
+  double min_s = LongitudinalSFromEgo(center.x, center.y, ego);
+  const double heading =
+      lead->position().has_theta() && geometry::IsFinite(lead->position().theta())
+          ? lead->position().theta()
+          : ego.loc_heading;
+  if (lead->has_length() && lead->length() > 1.0e-6) {
+    const double half_length = 0.5 * lead->length();
+    const double half_width =
+        lead->has_width() && lead->width() > 1.0e-6 ? 0.5 * lead->width()
+                                                    : 0.0;
+    const auto box =
+        geometry::BuildOrientedBox(center, heading, half_length, half_width);
+    for (const auto& point : box) {
+      min_s = std::min(min_s, LongitudinalSFromEgo(point.x, point.y, ego));
+    }
+  }
+  *lead_rear_s = min_s - std::max(0.0, margin_m);
+  return true;
+}
+
+// Predicted intercept along ego heading from loc origin. Body-overlap
+// collision only; no soft-TTC (obstacle.ttc_sec) intercept.
+inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
+                                        const EgoState& ego,
+                                        double ego_front_offset_m,
+                                        double* collision_s) {
+  if (collision_s == nullptr) {
+    return false;
+  }
+  constexpr double kUnsetSentinel = 1.0e8;
+  const auto& collision = obstacle.collision_info;
+  if (collision.has_collision) {
+    if (std::isfinite(collision.collision_x) &&
+        std::isfinite(collision.collision_y) &&
+        collision.collision_x < kUnsetSentinel &&
+        collision.collision_y < kUnsetSentinel) {
+      *collision_s = LongitudinalSFromEgo(collision.collision_x,
+                                          collision.collision_y, ego);
+      return true;
+    }
+    if (std::isfinite(collision.path_s) && collision.path_s >= 0.0 &&
+        collision.path_s < kUnsetSentinel) {
+      *collision_s = collision.path_s + std::max(0.0, ego_front_offset_m);
+      return true;
+    }
+  }
+  return false;
+}
+
+// No lead → pass. With lead, the predicted crossing intercept must sit at or
+// before the lead rear. Unknown intercept with a lead present → fail closed.
+inline bool CrossingCollisionWithinLeadRear(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input, double ego_front_offset_m, double margin_m) {
+  double lead_rear_s = 0.0;
+  if (!LeadRearLongitudinalS(input, ego, margin_m, &lead_rear_s)) {
+    return true;
+  }
+  double collision_s = 0.0;
+  if (!PredictedCrossingCollisionS(obstacle, ego, ego_front_offset_m,
+                                   &collision_s)) {
+    return false;
+  }
+  return collision_s <= lead_rear_s + 1.0e-6;
 }
 
 // Port of eAES IsAEBDecelSufficient to positive required ego deceleration.
@@ -524,6 +771,22 @@ inline bool HasMeaningfulTtc(double ttc_sec) {
   return std::isfinite(ttc_sec) && ttc_sec >= 0.0 && ttc_sec < 1.0e8;
 }
 
+// Time to the lateral safety margin, not time to geometric touch.
+// remaining = gap - margin; already inside the margin → 0; not closing → inf.
+inline double LatTtcFromGap(double gap_m, double v_close,
+                            double safety_margin_m) {
+  constexpr double kCloseEps = 1.0e-3;
+  if (!(v_close > kCloseEps) || !std::isfinite(v_close) ||
+      !std::isfinite(gap_m)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double remaining = gap_m - std::max(0.0, safety_margin_m);
+  if (remaining <= 0.0) {
+    return 0.0;
+  }
+  return remaining / v_close;
+}
+
 // Lateral TTC ladder (squeeze / merging / cut-in). Needs min closing speed.
 inline bool PassesLatTtc(double v_close, double ttc_lat,
                           double min_closing_mps, double ttc_limit_sec) {
@@ -638,12 +901,13 @@ inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
 inline void AppendClassifiedEvidence(
     RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
-    bool allow_brake, const WorldModelObstacle* obstacle) {
+    bool allow_brake, const WorldModelObstacle* obstacle,
+    const EgoState* ego = nullptr) {
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action =
-      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  (void)allow_brake;
+  const SuggestedAction action;
   const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -652,7 +916,7 @@ inline void AppendClassifiedEvidence(
     return;
   }
   ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle));
+      type, severity, reason, direction, action, obstacle, ego));
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(
@@ -661,12 +925,12 @@ inline void AppendClassifiedEvidenceWithSeverity(
     bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
-    double v_close_mps = 0.0) {
+    double v_close_mps = 0.0, const EgoState* ego = nullptr) {
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action =
-      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  (void)allow_brake;
+  SuggestedAction action;
   action.target_deceleration_mps2 = target_deceleration_mps2;
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -675,7 +939,18 @@ inline void AppendClassifiedEvidenceWithSeverity(
     return;
   }
   ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle));
+      type, severity, reason, direction, action, obstacle, ego));
+}
+
+inline void AppendClassifiedEvidenceWithSeverity(
+    RiskLedger* ledger, RiskType type, RiskSeverity severity,
+    const char* reason, RiskDirection direction, bool forbid_left,
+    bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
+    const EgoState* ego,
+    std::optional<double> target_deceleration_mps2 = std::nullopt) {
+  AppendClassifiedEvidenceWithSeverity(
+      ledger, type, severity, reason, direction, forbid_left, forbid_right,
+      allow_brake, obstacle, target_deceleration_mps2, 1.0e9, 1.0e9, 0.0, ego);
 }
 
 }  // namespace classified_alarm

@@ -12,7 +12,6 @@ namespace safety_guardian {
 
 struct DynamicsMonitorCheckResult {
   bool triggered = false;
-  bool warning_active = false;
   std::string code;
   std::string target_id;
   std::string reason;

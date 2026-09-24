@@ -69,6 +69,7 @@ class ForwardSimulation {
     int sub_type = 0;
     bool is_truck_trailer_pair = false;
     std::string truck_trailer_leading_id;
+    bool is_static = false;
     double length;
     double width;
     double wheel_base;
@@ -287,6 +288,10 @@ class ForwardSimulation {
   static thread_local bool cut_in_active_;
   static thread_local double cut_in_duration_;
   static thread_local bool braking_comfort_;
+  // Whether a pedestrian was detected as the ego's leading vehicle at any step
+  // of the current future.  Once true, the ego must not accelerate for all
+  // remaining steps of this future.
+  static thread_local bool pedestrian_ahead_;
   
   // Dedicated state / timer for a cut-in detected at the very first state
   // (lay1 first step) of the previous forward simulation, keyed by the
@@ -317,6 +322,7 @@ class ForwardSimulation {
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
       obstacle_groups_;
   static thread_local std::vector<pnc::PathPoint> shifted_path_;
+  static std::unordered_map<std::string, bool> obs_is_static_;
 
   // Lightweight lead-vehicle precomputation step, holding only the fields
   // needed when the precomputed data is used.

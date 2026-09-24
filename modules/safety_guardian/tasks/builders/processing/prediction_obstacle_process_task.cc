@@ -155,6 +155,26 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
     options.ego_half_width_m =
         config.prediction_obstacle_collision.ego_half_width_m;
   }
+  options.crossing_min_lat_closing_mps =
+      config.prediction_obstacle_processing.crossing_min_lat_closing_mps;
+  options.ttc_safety_margin_m =
+      config.prediction_obstacle_processing.ttc_safety_margin_m;
+  const auto& processing = config.prediction_obstacle_processing;
+  options.kinematic_min_dt_sec = processing.kinematic_min_dt_sec;
+  options.kinematic_max_dt_sec = processing.kinematic_max_dt_sec;
+  options.kinematic_lon_jerk_std = processing.kinematic_lon_jerk_std;
+  options.kinematic_lat_jerk_std = processing.kinematic_lat_jerk_std;
+  options.kinematic_lon_pos_std_m = processing.kinematic_lon_pos_std_m;
+  options.kinematic_lat_pos_std_m = processing.kinematic_lat_pos_std_m;
+  options.kinematic_lon_vel_std_mps = processing.kinematic_lon_vel_std_mps;
+  options.kinematic_lat_vel_std_mps = processing.kinematic_lat_vel_std_mps;
+  options.kinematic_lon_vel_gate_mps = processing.kinematic_lon_vel_gate_mps;
+  options.kinematic_lat_vel_gate_mps = processing.kinematic_lat_vel_gate_mps;
+  options.kinematic_lon_accel_limit_mps2 =
+      processing.kinematic_lon_accel_limit_mps2;
+  options.kinematic_lat_accel_limit_mps2 =
+      processing.kinematic_lat_accel_limit_mps2;
+  options.kinematic_zero_ay_abs_l_m = processing.kinematic_zero_ay_abs_l_m;
   return options;
 }
 
@@ -253,8 +273,10 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
 
   if (frame->ego_model().HasState() && frame->ego_model().State().valid) {
     const EgoState& ego = frame->ego_model().State();
-    const auto planning_path =
+    const auto predicted_path =
         frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
+    const auto frenet_path = BuildEgoFrenetReferencePath(
+        ego, world_model->QueryEgoHistoryPath(), predicted_path);
     const EgoRegionMap* region_map =
         world_model->HasEgoRegionMap() ? &world_model->QueryEgoRegionMap()
                                        : nullptr;
@@ -265,7 +287,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       const double* prev_sl_s =
           warm_it != sl_warm_starts_.end() ? &warm_it->second : nullptr;
       bool frenet_projected = false;
-      EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, planning_path,
+      EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, frenet_path,
                                region_map, enrichment_options,
                                &accel_filters_[obstacle.id], prev_sl_s,
                                &obstacle, &frenet_projected);

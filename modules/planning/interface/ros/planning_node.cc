@@ -167,6 +167,15 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::control_callback, this,
                     std::placeholders::_1));
 
+  // 从板额外订阅主板的 /pnc/control，用来判断主板是否还在控车
+  if (IsSlave()) {
+    sub_master_control_ =
+        _node->CreateSubscriber<control_msgs::msg::Control>(
+            "/pnc/control",
+            std::bind(&PlanningNode::master_control_callback, this,
+                      std::placeholders::_1));
+  }
+
   std::string safety_control_topic = SubTopic("/pnc/safety_control");
   sub_safety_control_ =
       _node->CreateSubscriber<safety_msgs::msg::SafetyOutput>(
@@ -380,6 +389,14 @@ void PlanningNode::control_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::control_mutex);
   deepway::pnc::ControlConversion(msg, local_view_.control_command.get());
+}
+
+void PlanningNode::master_control_callback(
+    const std::shared_ptr<control_msgs::msg::Control>& msg) {
+  (void)msg;
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::master_control_mutex);
+  local_view_.master_control_time = deepway::pnc::Time::NowInSeconds();
 }
 
 void PlanningNode::safety_control_callback(

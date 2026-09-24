@@ -10,6 +10,7 @@
 #include "vehicle_signal.pb.h"
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_model.h"
+#include "common/interface/ros/slave_topic.h"
 
 namespace deepway {
 namespace planning {
@@ -21,6 +22,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
     const double current_timestamp,
+    const double master_control_time,
     const double planning_cycle_time, 
     const PublishableTrajectory* prev_trajectory,
     bool* const replan,
@@ -54,6 +56,16 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
        hnp_status->status() == pnc::HNPStatus::HNP_FAILURE)) {
     AINFO << "replan for HNP Status is not in Control status.";
     *replan = true;
+    return ComputeReinitStitchingTrajectory(truck_state);
+  }
+
+  // 从板热备时车由主板控制，每帧从实际车状态起步，避免轨迹漂离实际车。
+  if (IsSlaveStandby(hnp_status, current_timestamp, master_control_time)) {
+    AINFO << "replan for slave board standby, hnp: " << hnp_status->status()
+          << ", master control age: "
+          << current_timestamp - master_control_time;
+    *replan = true;
+    *replan_reason = "slave_standby";
     return ComputeReinitStitchingTrajectory(truck_state);
   }
   // if (truck_state.driving_mode() != pnc::DrivingMode::COMPLETE_AUTO_DRIVE) {
@@ -147,17 +159,24 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     *replan = true;
     return ComputeReinitStitchingTrajectory(truck_state);
   }
-  ADEBUG << "Position matched index:\t" << position_matched_index;
-  ADEBUG << "Time matched index:\t" << time_matched_index;
-
-  auto matched_index = std::min(time_matched_index, position_matched_index);
+  // 自车停住后位置匹配点不再前进、时间匹配点一直后移，只按时间匹配，否则拼接段会无限变长
+  constexpr double kStandstillSpeed = 0.1;
+  const bool is_standstill =
+      std::fabs(truck_state.tractor_state().linear_velocity()) < kStandstillSpeed;
+  auto matched_index =
+      is_standstill ? time_matched_index
+                    : std::min(time_matched_index, position_matched_index);
 
   std::vector<pnc::TrajectoryPoint> stitching_trajectory(
       prev_trajectory->begin() +
           std::max(0, std::min(static_cast<int>(matched_index - FLAGS_trajectory_stitching_preserved_length),
                                static_cast<int>(forward_time_index - FLAGS_max_stitcher_trajectory_size))),
       prev_trajectory->begin() + forward_time_index + 1);
-  ADEBUG << "stitching_trajectory size: " << stitching_trajectory.size();
+  AINFO << "stitching size: " << stitching_trajectory.size()
+        << ", prev size: " << prev_trajectory->size()
+        << ", time matched: " << time_matched_index
+        << ", position matched: " << position_matched_index
+        << ", standstill: " << is_standstill;
 
   const double zero_s = stitching_trajectory.back().path_point().s();
   for (auto& tp : stitching_trajectory) {
@@ -173,6 +192,25 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   }
   *replan = false;
   return stitching_trajectory;
+}
+
+bool TrajectoryStitcher::IsSlaveStandby(const pnc::HNPStatus* const hnp_status,
+                                        const double current_timestamp,
+                                        const double master_control_time) {
+  if (!pnc::IsSlaveBoard() || !hnp_status->has_status()) {
+    return false;
+  }
+  const auto status = hnp_status->status();
+  if (status == pnc::HNPStatus::HNP_CONTROL) {
+    return true;
+  }
+  // MRM 时主板可能还在控车，以主板 /pnc/control 没断为准。
+  constexpr double kMasterControlTimeout = 0.3;
+  const bool is_mrm = status == pnc::HNPStatus::HNP_MRM_1 ||
+                      status == pnc::HNPStatus::HNP_MRM_2 ||
+                      status == pnc::HNPStatus::HNP_MRM_3;
+  return is_mrm && master_control_time > 0.0 &&
+         current_timestamp - master_control_time < kMasterControlTimeout;
 }
 
 std::vector<pnc::TrajectoryPoint> 

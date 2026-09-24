@@ -41,9 +41,12 @@ thread_local double ForwardSimulation::last_leading_s_ =
     std::numeric_limits<double>::max();
 thread_local bool ForwardSimulation::cut_in_active_ = false;
 thread_local bool ForwardSimulation::braking_comfort_ = false;
+thread_local bool ForwardSimulation::pedestrian_ahead_ = false;
 thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
 thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
 thread_local std::string ForwardSimulation::last_leading_id_;
+std::unordered_map<std::string, bool>
+    ForwardSimulation::obs_is_static_;
 std::string ForwardSimulation::lead_vehicle_target_lane_id_;
 std::unordered_map<int, bool> ForwardSimulation::first_step_cut_in_active_;
 std::unordered_map<int, double> ForwardSimulation::first_step_cut_in_duration_;
@@ -103,6 +106,14 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   // }
   const double t_init = pnc::Time::WallNowInSeconds();
+
+  // Build obstacle id -> is_static flag map from frame obstacles, shared
+  // across all futures and scenarios in this planning cycle.
+  obs_is_static_.clear();
+  obs_is_static_.reserve(frame->obstacles().size());
+  for (const auto* frame_obst : frame->obstacles()) {
+    obs_is_static_[frame_obst->id()] = frame_obst->is_static();
+  }
 
   if (!ConstructFutures(frame)) {
     AERROR << "Construct Futures Failed.";
@@ -166,6 +177,7 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
   cut_in_active_ = false;
   cut_in_duration_ = 0.0;
   leading_vehicle_faster_ = false;
+  pedestrian_ahead_ = false;
   // Reset the per-lateral-behavior first-step processed flags so that each
   // lateral behavior runs the if (ego_trajectory_size() == 1) logic at most
   // once in this planning cycle.
@@ -352,6 +364,8 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
       obstacle_groups_[obst->target_lane_id()].back().init_sl_boundary =
           sl_boundary;
       obstacle_groups_[obst->target_lane_id()].back().init_box = bounding_box;
+      obstacle_groups_[obst->target_lane_id()].back().is_static =
+          obs_is_static_[obst->id()] && ct.v() < 0.5;
       break;
     }
   }
@@ -490,6 +504,17 @@ void ForwardSimulation::FindGapVehicles(
 
   gap_front_id->clear();
   gap_rear_id->clear();
+
+  // 大曲率弯道下 gap 查找不可靠，直接返回
+  {
+    const double kappa = plannig_start_point_.path_point().kappa();
+    const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon
+                                   ? 1.0 / std::abs(kappa)
+                                   : std::numeric_limits<double>::max();
+    if (turn_radius < 50.0) {
+      return;
+    }
+  }
 
   // Only lane change / follow mode actions need a gap.
   if (action.lat_action() != EudmLatAction::LANE_CHANGE_LEFT &&
@@ -720,6 +745,8 @@ void ForwardSimulation::FindGapVehicles(
 
 bool ForwardSimulation::SimulateOneFuture(Frame* const frame,
                                           Future* const future) {
+  // Reset per-future pedestrian ahead flag at the start of each future.
+  pedestrian_ahead_ = false;
   // AINFO << "[EUDM/ForwardSim] SimulateOneFuture start, scenarios="
 //       << future->realized_scenarios_size()
 //       << " actions=" << future->action_sequence().dcp_actions_size();
@@ -1273,14 +1300,30 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   // 状态会原样进 IDM，所以先置成“无前车”的状态。
   std::pair<std::string, LonState> leading_vehicle;
   leading_vehicle.second = LonState(1e6, 0.0, 0.0);
-  if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line,
-                              action, &leading_vehicle, scenario)) {
-    if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: false";                           
-    }
-    if(!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
+  // 大曲率弯道（半径 < 50m）下 GetSLBoundary 投影误差大，只依赖领航参考线找前车
+  const double kappa = plannig_start_point_.path_point().kappa();
+  const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon
+                                 ? 1.0 / std::abs(kappa)
+                                 : std::numeric_limits<double>::max();
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] EgoAgentForwardSimOneStep: turn_radius="
+          << turn_radius << " kappa=" << kappa;
+  }
+  if (turn_radius < 50.0 && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+    if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
       leading_vehicle.first.clear();
       leading_vehicle.second = LonState(1e6, 0.0, 0.0);
+    }
+  } else {
+    if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line,
+                                action, &leading_vehicle, scenario)) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: false";
+      }
+      if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
+        leading_vehicle.first.clear();
+        leading_vehicle.second = LonState(1e6, 0.0, 0.0);
+      }
     }
   }
 
@@ -1294,6 +1337,22 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
     << " s=" << leading_vehicle.second(0)
     << " v=" << leading_vehicle.second(1)
     << " a=" << leading_vehicle.second(2);
+  }
+  // 若当前 leading_vehicle 是行人，标记 pedestrian_ahead_，后续该 future 不允许加速
+  if (!leading_vehicle.first.empty()) {
+    for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
+      if (scenario->key_obstacles(i).id() == leading_vehicle.first) {
+        if (scenario->key_obstacles(i).obstacle().sub_type() ==
+            pnc::PerceptionObstacle::ST_PEDESTRIAN) {
+          pedestrian_ahead_ = true;
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] pedestrian_ahead_=true, leading_id="
+                  << leading_vehicle.first;
+          }
+        }
+        break;
+      }
+    }
   }
 
   if (scenario->ego_trajectory_size() == 1) {
@@ -1561,6 +1620,24 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       size_t i = obst_vec.size() - 1 - ri;
       ObstacleInfo& obst_info = obst_vec[i];
       if (obst_info.is_ego) {
+        continue;
+      }
+
+      // If the obstacle is static, keep it at its initial position without
+      // any forward simulation.
+      if (obst_info.is_static) {
+        obst_info.bounding_box = obst_info.init_box;
+        obst_info.sl_boundary = obst_info.init_sl_boundary;
+
+        CandidateTrajectoryPoint static_point = obst_info.pt;
+        static_point.set_relative_time(obst_info.pt.relative_time() + sim_dt);
+        obst_info.pt = static_point;
+
+        auto map_it = obstacle_key_index_map.find(obst_info.obst_id);
+        if (map_it != obstacle_key_index_map.end()) {
+          scenario->mutable_key_obstacles(map_it->second)
+              ->add_trajectory()->Swap(&static_point);
+        }
         continue;
       }
 
@@ -2281,6 +2358,10 @@ bool ForwardSimulation::PropagateOneStep(
     }
     safe_distance = PlatoonInstruction::Instance()->command().min_safe_following_distance() * safe_dist_factor;
     double s_desired = safe_distance + std::fmax(0.0, v * thw);
+    // 前方有行人时额外增加 1.5m 期望跟车距离，保证安全余量
+    if (pedestrian_ahead_) {
+      s_desired += 1.5;
+    }
     desired_acc = cacc.ComputeAcceleration(
         v, leading_state(1), 0.0,
         leading_state(0), s_desired, leading_state(2), cacc_params.desired_velocity);
@@ -2323,6 +2404,13 @@ bool ForwardSimulation::PropagateOneStep(
       << " leading_a=" << leading_state(2)
       << " desired_vel=" << cacc_params.desired_velocity
       << " desired_acc=" << desired_acc;
+    }
+    // 若 pedestrian_ahead_ 置位（该 future 前方有行人），禁止加速
+    if (pedestrian_ahead_ && desired_acc > 0.0) {
+      desired_acc = 0.0;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] PropagateOneStep: pedestrian_ahead_, cap desired_acc to 0";
+      }
     }
   } else if (is_rear) {
     CACCController cacc;
@@ -2914,7 +3002,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         SLBoundary obs_sl_on_lane;
         if (kv.first == lane_ref_line->reference_line().id()) {
           obs_sl_on_lane = obs.sl_boundary;
-        } else if (!lane_ref_line->reference_line().GetSLBoundaryFast(
+        } else if (!lane_ref_line->reference_line().GetSLBoundary(
                        obs.bounding_box, &obs_sl_on_lane)) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=GetSLBoundary_failed";
@@ -2981,10 +3069,20 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
           //      centerline, judged by which side of the lane center the
           //      obstacle is on (a drifting-away vehicle is not counted).
           if (No_inlane) {
-            if (FLAGS_enable_eudm_debug_print) {
-              AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=not_intruding_lane";
+            // 若自车仍在车道边缘内且当前道路曲率半径 > 50m，则滤过该目标；
+            // 大曲率弯道（半径 ≤ 50m）下 GetSLBoundary 投影误差大，不滤过。
+            const double kappa = plannig_start_point_.path_point().kappa();
+            const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon
+                                           ? 1.0 / std::abs(kappa)
+                                           : std::numeric_limits<double>::max();
+            if (turn_radius > 80.0 &&
+                ego_sl_boundary.start_l() > -lane_half_width &&
+                ego_sl_boundary.end_l() < lane_half_width) {
+              if (FLAGS_enable_eudm_debug_print) {
+                AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=not_intruding_lane";
+              }
+              continue;
             }
-            continue;
           }
 
           // Obstacle's lateral center relative to the lane centerline.
@@ -3220,7 +3318,17 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
       if (longi_dist < min_longi_dist) {
         min_longi_dist = longi_dist;
         leading_vehicle->first = obs.obst_id;
-        leading_vehicle->second = LonState(longi_dist, obs.pt.v(), obs.pt.a());
+        // 若障碍物航向与自车航向差 > 80°，将其速度投影到领航参考线切线方向
+        double leading_v = obs.pt.v();
+        const double heading_diff = std::fabs(pnc::NormalizeAngle(
+            obs.pt.path_point().theta() - initial_point.path_point().theta()));
+        if (heading_diff > 80.0 * M_PI / 180.0) {
+          const double lane_heading = leader_ref_line->reference_line()
+              .GetReferencePoint(obs_sl_on_leader.start_s()).theta();
+          leading_v = obs.pt.v() * std::cos(
+              pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading));
+        }
+        leading_vehicle->second = LonState(longi_dist, leading_v, obs.pt.a());
         found = true;
       }
     }
@@ -3307,9 +3415,9 @@ void ForwardSimulation::FindObstsLeadingVehicle(
       }
 
       // Check if the obstacle is ahead of the current obstacle.
-      const double longi_dist = obs_sl_on_current.start_s() - cur_end_s;
-      if (longi_dist <= -1.0) continue;
-
+      // const double longi_dist = obs_sl_on_current.start_s() - cur_end_s;
+      // if (longi_dist <= -1.0) continue;
+      if (obs_sl_on_current.end_s() < cur_end_s - 1.0) continue;
       // Check lateral overlap: the obstacle's edge must intrude into the
       // current lane (i.e. its lateral extent overlaps with the lane
       // boundaries [-half_width, +half_width]).
@@ -3335,9 +3443,14 @@ void ForwardSimulation::FindObstsLeadingVehicle(
               << IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0)
               << " obst_id=" << obs.obst_id;
       }
-      if (obs.obst_id == "ego" &&
-          !IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0)) {
-        continue;
+      if (obs.obst_id == "ego") {
+        double lon_dist, lat_dist;
+        pnc::Box2d::ComputeLonLatGap(obs.init_box, current_obst.init_box,
+                                     &lon_dist, &lat_dist);
+        if (IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0) &&
+            lat_dist < 1.4 && !IsObstacleInFront(current_obst.init_box, obs.init_box, 0.05)) {
+          continue;
+        }
       }
 
       // Compare absolute start_s (consistent with the same-lane path).

@@ -30,7 +30,9 @@ const frame: SafetyGuardianDebugFrame = {
     { id: "ref", type: "solid", source: "pnc_ref_lines.reference_line", points: [{ x: 101, y: 202 }] },
   ],
   prediction_obstacles: [{
-    id: 1, x: 3, y: 4, heading: 0, vx: 2, vy: 1, length: 4, width: 2,
+    id: 1, x: 3, y: 4, heading: 0, vx: 2, vy: 1,
+    has_acceleration: true, ax: 0.4, ay: 0.2, accel_x_rel: 0.1, accel_y_rel: -0.3,
+    length: 4, width: 2,
     polygon: [{ x: 3, y: 4 }],
     prediction_trajectories: [{ maneuver_type: 0, probability: 1, points: [{ x: 5, y: 6, theta: 0, v: 0, relative_time: 0 }] }],
   }],
@@ -50,6 +52,10 @@ assert.equal(result.frame.prediction_obstacles[0].y, 203);
 assert.equal(result.frame.prediction_obstacles[0].heading, Math.PI / 2);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].vx) + 1) < 1.0e-12);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].vy) - 2) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].ax) + 0.2) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].ay) - 0.4) < 1.0e-12);
+assert.equal(result.frame.prediction_obstacles[0].accel_x_rel, 0.1);
+assert.equal(result.frame.prediction_obstacles[0].accel_y_rel, -0.3);
 assert.deepEqual(result.frame.occ_polygons[0].points[0], { x: 92, y: 207 });
 assert.deepEqual(result.frame.lane_lines?.[1].points[0], { x: 101, y: 202 });
 // Collision markers share the vehicle frame with EM/prediction inputs.

@@ -243,7 +243,7 @@ class LatController : public Task {
   KalmanFilter heading_angle_kalman_filter_;
   bool is_observer_initialized_ = false;
 
-  double lateral_error_raw_ = 0.0;
+  double lateral_error_before_ = 0.0;
   double heading_error_before_ = 0.0;
   double theta_bias_ = 0.0;
 
@@ -261,6 +261,7 @@ class LatController : public Task {
   double prev_yaw_rate_error_ = 0.0;
 
   double prev_lateral_error_ = 0.0;
+  double prev_heading_error_ = 0.0;
 
   double kappa_lateral_gain_ = 0.0;
   bool is_first_lane_change_ = true;

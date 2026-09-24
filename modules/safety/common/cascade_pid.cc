@@ -60,6 +60,15 @@ void CascadePid::SetGains(double kp_y, double kp_psi, double kd_psi) {
 
 double CascadePid::Compute(double y_ref, double ay_ref, double y_act,
                            double psi_act, double v_mps) {
+  // Guard against NaN inputs to prevent steering output corruption.
+  // Holds the previous valid command when non-finite inputs are detected.
+  if (!std::isfinite(y_ref) || !std::isfinite(ay_ref) ||
+      !std::isfinite(y_act) || !std::isfinite(psi_act) ||
+      !std::isfinite(v_mps)) {
+    AWARN << "CascadePid: non-finite input detected, holding previous command";
+    return prev_delta_cmd_;
+  }
+
   const bool enable_debug = FLAGS_enable_cascade_pid_debug_log;
   const double min_speed = 0.5;  // m/s
   const double v = std::max(v_mps, min_speed);

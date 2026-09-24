@@ -482,9 +482,9 @@ CollisionEventDebug BuildCollisionEvent(const OccCollisionCandidate &candidate,
   event.source = CollisionEventSource::OCC;
   event.severity = candidate.severity;
   event.target_id = BuildOccTargetId(candidate.occ_polygon_index);
-  event.time_sec = candidate.contact_detail.valid
-                       ? candidate.contact_detail.time_sec
-                       : 0.5 * (candidate.time_begin + candidate.time_end);
+  event.ttc_sec = candidate.contact_detail.valid
+                      ? candidate.contact_detail.time_sec
+                      : 0.5 * (candidate.time_begin + candidate.time_end);
   if (candidate.contact_detail.valid) {
     event.contact_valid = true;
     event.contact_x = candidate.contact_detail.point.x;
@@ -940,8 +940,6 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       continue;
     }
     auto collision_event = BuildCollisionEvent(candidate, BuildReason(candidate));
-    collision_event.absolute_time_sec =
-        frame->timestamp_sec() + collision_event.time_sec;
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(collision_event));
   }

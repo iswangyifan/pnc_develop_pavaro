@@ -27,7 +27,7 @@ class VehicleRolloverCheck {
   double continuous_risk_sec_ = 0.0;
   double last_timestamp_sec_ = 0.0;
   bool has_last_timestamp_ = false;
-  std::size_t consecutive_warning_frames_ = 0;
+  std::size_t consecutive_hit_frames_ = 0;
 };
 
 }  // namespace safety_guardian

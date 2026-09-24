@@ -103,6 +103,7 @@ bool Planning::Process(const LocalView& local_view,
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
     return false;
   }
 
@@ -135,7 +136,8 @@ bool Planning::Process(const LocalView& local_view,
           local_view_.safety_output.get(),
           internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(), start_timestamp,
-          planning_cycle_time, internal_->mutable_publishable_trajectory(),
+          local_view_.master_control_time, planning_cycle_time,
+          internal_->mutable_publishable_trajectory(),
           &is_replan, &replan_reason);
 
   // To enter platoon mode at any time, it is necessary to compute at all times.
@@ -167,6 +169,7 @@ bool Planning::Process(const LocalView& local_view,
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
     return false;
   }
   // debug
@@ -195,6 +198,8 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
+  // 本帧错误码收齐后再判断恢复，每个出口都要调
+  AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
   auto t7 = apollo::os::computing::time::NowRealMs();
   AERROR << "LOG ERROR: " << Alarm::Instance()->GetErrorString();
   if (t7 - t0 > 100) {
@@ -479,7 +484,6 @@ bool Planning::Plan(
 void Planning::FillPlanningPb(const bool replan,
                               const std::string& replan_reason,
                               ADCTrajectory* const ptr_trajectory_pb) {
-  AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
   double start_time = ptr_trajectory_pb->header().timestamp_sec();
   FillHeader(ptr_trajectory_pb);
   // modify trajectory relative time due to the timestamp change in header

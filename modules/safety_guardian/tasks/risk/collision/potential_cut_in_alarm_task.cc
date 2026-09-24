@@ -19,7 +19,6 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-constexpr double kEps = 1.0e-3;
 constexpr double kDegToRad = M_PI / 180.0;
 constexpr double kNearbySideAbsLM = 6.0;
 constexpr double kNearbySideSMinM = -15.0;
@@ -27,6 +26,7 @@ constexpr double kNearbySideSMaxM = 20.0;
 
 using classified_alarm::MetricStr;
 using classified_alarm::SeverityName;
+using classified_alarm::SideGapM;
 using classified_alarm::SideLabel;
 
 const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
@@ -87,26 +87,17 @@ bool PassesCutInKinematics(bool left_side, const WorldModelObstacle& obstacle,
     return false;
   }
   const double speed = std::hypot(obstacle.vx, obstacle.vy);
-  if (!std::isfinite(obstacle.vel_y_rel) ||
-      !std::isfinite(speed) || speed < config.min_speed_mps) {
+  const double lat_rate = classified_alarm::LateralRateForLatTtc(
+      obstacle, config.use_frenet_lat_ttc);
+  if (!std::isfinite(lat_rate) || !std::isfinite(speed) ||
+      speed < config.min_speed_mps) {
     return false;
   }
-  return LateralClosingTowardEgo(left_side, obstacle.vel_y_rel) >=
-         config.min_lat_closing_mps;
-}
-
-double SideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
-  if (obstacle.region.ego_body_area) {
-    return 0.0;
-  }
-  const double abs_l = std::fabs(obstacle.sl_coordinate.SL_l);
-  if (!std::isfinite(abs_l) || abs_l < kEps) {
-    return std::numeric_limits<double>::infinity();
-  }
-  const double obs_half =
-      std::max(0.0, 0.5 * (std::isfinite(obstacle.width) ? obstacle.width
-                                                         : 0.0));
-  return abs_l - std::max(0.0, ego_half_width_m) - obs_half;
+  return LateralClosingTowardEgo(left_side, lat_rate) >=
+             config.min_lat_closing_mps &&
+         classified_alarm::PassesInwardHeading(left_side, obstacle,
+                                               config.min_inward_heading_deg,
+                                               /*allow_velocity_heading=*/true);
 }
 
 bool NearbySide(const WorldModelObstacle& obstacle) {
@@ -139,27 +130,21 @@ RiskSeverity GradeCutIn(const WorldModelObstacle& obstacle, bool left,
     gap_m = std::numeric_limits<double>::infinity();
   }
 
+  const double lat_rate = classified_alarm::LateralRateForLatTtc(
+      obstacle, config.use_frenet_lat_ttc);
   double v_close = 0.0;
   if (left) {
-    v_close = std::max(
-        v_close, LateralClosingTowardEgo(true, obstacle.vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(true, lat_rate));
   }
   if (right) {
-    v_close = std::max(
-        v_close, LateralClosingTowardEgo(false, obstacle.vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(false, lat_rate));
   }
   if (!std::isfinite(v_close)) {
     v_close = 0.0;
   }
 
-  double ttc_lat = std::numeric_limits<double>::infinity();
-  if (v_close > kEps) {
-    if (gap_m <= 0.0) {
-      ttc_lat = 0.0;
-    } else if (std::isfinite(gap_m)) {
-      ttc_lat = gap_m / v_close;
-    }
-  }
+  const double ttc_lat = classified_alarm::LatTtcFromGap(
+      gap_m, v_close, config.lat_ttc_safety_margin_m);
 
   if (gap_m_out != nullptr) {
     *gap_m_out = gap_m;
@@ -368,7 +353,15 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
              << " type=" << ObstacleTypeName(obstacle.type)
              << " cut_in=" << SideLabel(left_cut_in, right_cut_in)
              << " fd=" << classified_alarm::Yn(in_front_driving)
-             << " kin=N hit=N";
+             << " kin=N hit=N"
+             << " inward_body_L="
+             << classified_alarm::InwardHeadingDeg(true, obstacle)
+             << " inward_vel_L="
+             << classified_alarm::InwardVelocityHeadingDeg(true, obstacle)
+             << " inward_body_R="
+             << classified_alarm::InwardHeadingDeg(false, obstacle)
+             << " inward_vel_R="
+             << classified_alarm::InwardVelocityHeadingDeg(false, obstacle);
       continue;
     }
 
@@ -394,14 +387,8 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool lat_ok = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
     const bool soft_ttc = lat_ok && lon_ok;
-    const bool left_soft =
-        soft_ttc && left_roi && kin_L &&
-        LateralClosingTowardEgo(true, obstacle.vel_y_rel) >=
-            config.min_lat_closing_mps;
-    const bool right_soft =
-        soft_ttc && right_roi && kin_R &&
-        LateralClosingTowardEgo(false, obstacle.vel_y_rel) >=
-            config.min_lat_closing_mps;
+    const bool left_soft = soft_ttc && left_roi && kin_L;
+    const bool right_soft = soft_ttc && right_roi && kin_R;
     const bool coll_action =
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);

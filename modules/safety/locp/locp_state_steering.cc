@@ -32,44 +32,29 @@ void LocpController::RunStateMachine(const LocpSensorData& sensor,
   // can wait for recovery completion before exiting ACTIVE.
   input_.recovery_completed = frenet_recovery_completed_;
 
+  // Save the previous intervention direction before the state machine
+  // update.  When lat_dist ≈ 0 the state machine re-derives direction
+  // from lat_dist's sign and will flip it (e.g. 1 → -1), which triggers
+  // intervention_direction_changed in the Frenet planner → resets
+  // frenet_recovery_completed_ → ShouldExitActive deadlocks and the
+  // system is stuck in ACTIVE forever.
+  const double prev_intervention_dir = output_.intervention_direction;
+
   state_machine_.Update(input_, output_);
+
+  // When lat_dist ≈ 0 (no clear obstacle on either side) and the
+  // vehicle is still in ACTIVE, preserve the direction from before
+  // the update.  This allows the Frenet RECOVERY trajectory to
+  // continue steering back to centerline and eventually complete,
+  // after which ShouldExitActive will naturally exit ACTIVE.
+  if (std::fabs(input_.lat_dist) < 1e-3 &&
+      output_.state == LocpState::ACTIVE &&
+      std::fabs(prev_intervention_dir) > 0.0) {
+    output_.intervention_direction = prev_intervention_dir;
+  }
 
   const bool steering_speed_available =
       UpdateSteeringSpeedAvailability(input_.v_kph);
-
-  // Negative lat_dist means obstacle on right side; positive means left side.
-  // When lat_dist is near zero, there is no clear obstacle on either side.
-  // Preserve the existing intervention direction so an active avoid->recovery
-  // cycle isn't interrupted by a random tiebreaker picking the wrong side.
-  const bool no_clear_obstacle = (std::fabs(input_.lat_dist) < 1e-3);
-  double expected_intervention_direction;
-  if (no_clear_obstacle && output_.state == LocpState::ACTIVE &&
-      std::fabs(output_.intervention_direction) > 0.0) {
-    expected_intervention_direction = output_.intervention_direction;
-  } else {
-    expected_intervention_direction = (input_.lat_dist < 0.0) ? 1.0 : -1.0;
-  }
-
-  if (output_.state == LocpState::ACTIVE) {
-    if (std::fabs(output_.intervention_direction -
-                  expected_intervention_direction) > 1e-6) {
-      AWARN << "intervention_direction mismatch: state=ACTIVE"
-            // input_.lat_dist is signed obstacle y from ego centerline.
-            << " lat_dist=" << input_.lat_dist
-            << " expected_direction=" << expected_intervention_direction
-            << " actual_direction=" << output_.intervention_direction;
-    } else {
-      AINFO << "intervention_direction check passed: state=ACTIVE"
-             << " obstacle_side=" << (input_.lat_dist < 0.0 ? "right" : "left")
-             << " direction=" << output_.intervention_direction;
-    }
-  } else if (std::fabs(output_.intervention_direction) > 1e-6) {
-    AWARN << "unexpected nonzero intervention_direction outside ACTIVE"
-          << " state=" << static_cast<int>(output_.state)
-          // input_.lat_dist is signed obstacle y from ego centerline.
-          << " lat_dist=" << input_.lat_dist
-          << " direction=" << output_.intervention_direction;
-  }
 
   const bool entering_active =
       last_state_ != LocpState::ACTIVE && output_.state == LocpState::ACTIVE;
@@ -288,8 +273,23 @@ void LocpController::GenerateSteeringCommand(const LocpSensorData& sensor,
         (output_.intervention_direction < 0 &&
          (left_risk >= RiskLevel::ATTENTION ||
           risk.input >= RiskLevel::ATTENTION));
-    const bool effective_evasion_completed =
+    bool effective_evasion_completed =
         frenet_evasion_completed_ && !risk_on_origin_side;
+
+    // Force-complete evasion when all risk is gone.  Without this the
+    // system can stay stuck in AVOID mode forever: the frozen sticky_target
+    // keeps the evasion ratio below 0.8, the grid blocks further steering
+    // in the avoidance direction, and nothing ever transitions to RECOVERY.
+    // The only exit would be the active_time_limit_ timeout.
+    if (!effective_evasion_completed &&
+        input_.risk <= RiskLevel::CAUTION &&
+        !risk_on_origin_side) {
+      AWARN << "locp evasion force-completed: risk="
+            << RiskLevelName(input_.risk)
+            << " risk_on_origin_side=" << risk_on_origin_side;
+      frenet_evasion_completed_ = true;
+      effective_evasion_completed = true;
+    }
 
     const bool should_avoid =
         active_steering_control && !effective_evasion_completed;
@@ -1186,9 +1186,24 @@ bool LocpController::GetReferencePath(
   if (local_view_.adc_trajectory &&
       local_view_.adc_trajectory->path_point_size() > 1) {
     const auto& adc_path = local_view_.adc_trajectory->path_point();
-    path_points.reserve(adc_path.size());
-    for (int i = 0; i < adc_path.size(); ++i) {
+    // Keep at most kMaxPoints and subsample if the path is too long.
+    constexpr int kMaxPoints = 120;
+    const int step = std::max(1, adc_path.size() / kMaxPoints);
+    path_points.reserve(std::min(adc_path.size(), kMaxPoints));
+    for (int i = 0; i < adc_path.size(); i += step) {
       path_points.push_back(adc_path.Get(i));
+    }
+    // Validate that all path points have finite coordinates to prevent
+    // NaN propagation from degenerate planning trajectories.
+    for (const auto& pt : path_points) {
+      if (!std::isfinite(pt.x()) || !std::isfinite(pt.y()) ||
+          !std::isfinite(pt.s()) || !std::isfinite(pt.theta()) ||
+          !std::isfinite(pt.kappa())) {
+        AWARN << "GetReferencePath: non-finite path point from "
+              << "adc_trajectory, rejecting plan trajectory as reference";
+        path_points.clear();
+        return false;
+      }
     }
     return true;
   }

@@ -24,6 +24,7 @@ void ControlConversion(const control_msgs::msg::Control& msg,
   proto->set_wheel_torque_isvalid(msg.wheel_torque_isvalid());
   proto->set_decelerate_isvalid(msg.decelerate_isvalid());
   proto->set_steering_isvalid(msg.steering_isvalid());
+  proto->set_ebs_tmp_stop_req(msg.ebs_tmp_stop_req());
 
   switch (msg.parking_brake()) {
     case 1:
@@ -107,6 +108,7 @@ void ControlConversion(const control::ControlCommand& proto,
   msg->set_wheel_torque_isvalid(proto.wheel_torque_isvalid());
   msg->set_decelerate_isvalid(proto.decelerate_isvalid());
   msg->set_steering_isvalid(proto.steering_isvalid());
+  msg->set_ebs_tmp_stop_req(proto.ebs_tmp_stop_req());
 
   msg->set_turn_signal(
       static_cast<uint8_t>(proto.vehicle_body_control().turn_signal()));

@@ -42,6 +42,9 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
 
  private:
   void LoadConfig();
+#ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
+  void EnsureDebugFrameJsonlOpen();
+#endif
   int Run();
   std::string SubTopic(const std::string& master_topic) const;
   std::string PubTopic(const std::string& master_topic) const;
@@ -112,6 +115,7 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
   // Timer
   uint64_t timer_id_{0};
   uint64_t last_run_sim_time_ns_{0};
+  bool has_last_run_sim_time_{false};
   uint64_t injection_epoch_ns_{0};
   uint64_t last_injection_sim_time_ns_{0};
   uint64_t last_injection_log_ns_{0};

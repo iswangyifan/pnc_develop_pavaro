@@ -13,6 +13,11 @@
 
 namespace deepway {
 namespace planning {
+namespace {
+// 估算曲率时前后点至少跨这么长
+constexpr double kMinCurvatureSpan = 2.0;  // m
+}  // namespace
+
 bool PurePursuitController::Init(double wheelbase, double lookahead_dist_ratio,
                                  double min_lookahead_dist) {
   wheelbase_ = wheelbase;
@@ -74,7 +79,8 @@ bool PurePursuitController::ComputeControlCommandWithShift(
   double kappa_ref = 0.0;
   double alpha_ref = 0.0;
   if (!extrapolated) {
-    ComputeReferenceBaseline(path, closest_index, lookahead_dist, &kappa_ref,
+    ComputeReferenceBaseline(path, closest_index, vehicle_state(0),
+                             vehicle_state(1), lookahead_dist, &kappa_ref,
                              &alpha_ref);
   }
   *steer = std::atan(wheelbase_ * kappa_ref) +
@@ -85,8 +91,8 @@ bool PurePursuitController::ComputeControlCommandWithShift(
 
 bool PurePursuitController::ComputeReferenceBaseline(
     const std::vector<pnc::PathPoint>& path, const int closest_index,
-    const double lookahead_dist, double* const kappa_ref,
-    double* const alpha_ref) const {
+    const double x, const double y, const double lookahead_dist,
+    double* const kappa_ref, double* const alpha_ref) const {
   *kappa_ref = 0.0;
   *alpha_ref = 0.0;
   if (closest_index < 0 || closest_index >= static_cast<int>(path.size())) {
@@ -94,10 +100,6 @@ bool PurePursuitController::ComputeReferenceBaseline(
   }
 
   const pnc::PathPoint& anchor = path[closest_index];
-  if (!anchor.has_kappa()) {
-    return false;  // 路径不带曲率，无从前馈，保持原行为
-  }
-
   pnc::PathPoint ref_target;
   bool extrapolated = false;
   if (!SearchTargetPoint(path, anchor.x(), anchor.y(), closest_index,
@@ -106,8 +108,67 @@ bool PurePursuitController::ComputeReferenceBaseline(
     return false;
   }
 
-  *kappa_ref = anchor.kappa();
+  // 不读 kappa 字段（障碍物预测轨迹全填 0），和 alpha_ref 一样按几何算
+  double kappa = 0.0;
+  if (!InterpolateCurvature(path, closest_index, x, y, &kappa)) {
+    return false;
+  }
+  *kappa_ref = kappa;
   *alpha_ref = SightAngle(anchor.x(), anchor.y(), anchor.theta(), ref_target);
+  return true;
+}
+
+bool PurePursuitController::InterpolateCurvature(
+    const std::vector<pnc::PathPoint>& path, const int closest_index,
+    const double x, const double y, double* const kappa) {
+  const int n = static_cast<int>(path.size());
+  if (n < 2 || closest_index < 0) {
+    return false;
+  }
+  auto projection_ratio = [&path, x, y](const int i) {
+    const double dx = path[i + 1].x() - path[i].x();
+    const double dy = path[i + 1].y() - path[i].y();
+    const double len_sq = dx * dx + dy * dy;
+    if (len_sq < 1e-9) {
+      return 0.0;
+    }
+    return ((x - path[i].x()) * dx + (y - path[i].y()) * dy) / len_sq;
+  };
+
+  int i = std::min(closest_index, n - 2);
+  double t = projection_ratio(i);
+  if (t < 0.0 && i > 0) {
+    --i;
+    t = projection_ratio(i);
+  }
+  t = pnc::Clamp(t, 0.0, 1.0);
+
+  double kappa_begin = 0.0;
+  double kappa_end = 0.0;
+  if (!PointCurvature(path, i, &kappa_begin) ||
+      !PointCurvature(path, i + 1, &kappa_end)) {
+    return false;
+  }
+  *kappa = kappa_begin + t * (kappa_end - kappa_begin);
+  return true;
+}
+
+bool PurePursuitController::PointCurvature(
+    const std::vector<pnc::PathPoint>& path, const int index,
+    double* const kappa) {
+  const int last = static_cast<int>(path.size()) - 1;
+  int lo = index;
+  int hi = index;
+  // 跨度不够就往两边扩，免得重复点、过密点把 heading 噪声放大
+  while (path[hi].s() - path[lo].s() < kMinCurvatureSpan) {
+    if (lo == 0 && hi == last) {
+      return false;
+    }
+    lo = std::max(lo - 1, 0);
+    hi = std::min(hi + 1, last);
+  }
+  *kappa = pnc::AngleDiff(path[lo].theta(), path[hi].theta()) /
+           (path[hi].s() - path[lo].s());
   return true;
 }
 

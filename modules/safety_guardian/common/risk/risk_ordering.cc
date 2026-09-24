@@ -60,6 +60,7 @@ int RiskTypePriority(RiskType type) {
     case RiskType::EGO_TRAJECTORY_SANITY:
     case RiskType::EGO_SWAY:
     case RiskType::EGO_CROSSLANE:
+    case RiskType::EGO_HARD_STEERING:
     case RiskType::EGO_ROAD_DEPARTURE:
       return 55;
     case RiskType::UNKNOWN:

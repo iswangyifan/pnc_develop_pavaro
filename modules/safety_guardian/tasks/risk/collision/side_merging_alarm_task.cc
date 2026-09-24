@@ -20,7 +20,6 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-constexpr double kEps = 1.0e-3;
 constexpr double kDegToRad = M_PI / 180.0;
 constexpr double kNearbySideAbsLM = 6.0;
 constexpr double kNearbySideSMinM = -15.0;
@@ -28,6 +27,7 @@ constexpr double kNearbySideSMaxM = 20.0;
 
 using classified_alarm::MetricStr;
 using classified_alarm::SeverityName;
+using classified_alarm::SideGapM;
 using classified_alarm::SideLabel;
 
 const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
@@ -96,20 +96,6 @@ bool PassesMergingKinematics(bool left_side, const WorldModelObstacle& obstacle,
          config.min_lat_closing_mps;
 }
 
-double SideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
-  if (obstacle.region.ego_body_area) {
-    return 0.0;
-  }
-  const double abs_l = std::fabs(obstacle.sl_coordinate.SL_l);
-  if (!std::isfinite(abs_l) || abs_l < kEps) {
-    return std::numeric_limits<double>::infinity();
-  }
-  const double obs_half =
-      std::max(0.0, 0.5 * (std::isfinite(obstacle.width) ? obstacle.width
-                                                         : 0.0));
-  return abs_l - std::max(0.0, ego_half_width_m) - obs_half;
-}
-
 bool NearbySide(const WorldModelObstacle& obstacle) {
   const double s = obstacle.sl_coordinate.SL_s;
   const double l = obstacle.sl_coordinate.SL_l;
@@ -169,14 +155,8 @@ RiskSeverity GradeSideMerging(const WorldModelObstacle& obstacle, bool left,
     v_close = 0.0;
   }
 
-  double ttc_lat = std::numeric_limits<double>::infinity();
-  if (v_close > kEps) {
-    if (gap_m <= 0.0) {
-      ttc_lat = 0.0;
-    } else if (std::isfinite(gap_m)) {
-      ttc_lat = gap_m / v_close;
-    }
-  }
+  const double ttc_lat = classified_alarm::LatTtcFromGap(
+      gap_m, v_close, config.lat_ttc_safety_margin_m);
 
   if (gap_m_out != nullptr) {
     *gap_m_out = gap_m;

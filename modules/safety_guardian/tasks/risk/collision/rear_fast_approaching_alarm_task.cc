@@ -97,6 +97,29 @@ LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary) {
   return LaneChangeSide::kNone;
 }
 
+LaneChangeSide SideFromLateralM(double lateral_m) {
+  if (!std::isfinite(lateral_m)) {
+    return LaneChangeSide::kNone;
+  }
+  if (lateral_m > kLaneChangeLateralEpsM) {
+    return LaneChangeSide::kLeft;
+  }
+  if (lateral_m < -kLaneChangeLateralEpsM) {
+    return LaneChangeSide::kRight;
+  }
+  return LaneChangeSide::kNone;
+}
+
+// HMI azimuth: Planning +y / +SL_l = left. Prefer Frenet l; fall back to y.
+// Near-zero stays unknown so the caller can use the deviation side.
+LaneChangeSide InferObstacleHmiSide(const WorldModelObstacle& obstacle) {
+  const LaneChangeSide from_l = SideFromLateralM(obstacle.sl_coordinate.SL_l);
+  if (from_l != LaneChangeSide::kNone) {
+    return from_l;
+  }
+  return SideFromLateralM(obstacle.y);
+}
+
 LaneChangeSide SideFromExclusiveTurnLights(bool left_on, bool right_on) {
   if (left_on && !right_on) {
     return LaneChangeSide::kLeft;
@@ -487,9 +510,17 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
       classified_alarm::RequiredFrames(config.consecutive_frames);
   alarm->active = classified_alarm::UpdateConsecutive(
       raw_hit, required_frames, &consecutive_hit_frames_);
+  const WorldModelObstacle* hit_obstacle =
+      classified_alarm::FindProcessedObstacle(processed, hit_id);
+  const LaneChangeSide hmi_side =
+      hit_obstacle != nullptr ? InferObstacleHmiSide(*hit_obstacle)
+                              : LaneChangeSide::kNone;
+  const bool light_left =
+      hmi_side == LaneChangeSide::kLeft ||
+      (hmi_side == LaneChangeSide::kNone && change_left);
   if (alarm->active) {
     alarms->rear_warn.active = true;
-    if (change_left) {
+    if (light_left) {
       alarms->left_warn.active = true;
     } else {
       alarms->right_warn.active = true;
@@ -498,14 +529,14 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::REAR_FAST_APPROACH, "rear_fast_approach",
         RiskDirection::REAR, change_left /*forbid_left*/,
-        !change_left /*forbid_right*/, false /*allow_brake*/,
-        classified_alarm::FindProcessedObstacle(processed, hit_id));
+        !change_left /*forbid_right*/, false /*allow_brake*/, hit_obstacle);
   }
 
   {
     std::ostringstream info;
     info << "rear approaching: active=" << classified_alarm::Yn(alarm->active)
          << " lc=" << (change_left ? "L" : "R")
+         << " hmi=" << (light_left ? "L" : "R")
          << " lc_src=" << lc_source
          << " lc_status=" << planning.lane_change_status
          << " raw_pred=" << raw_pred_n << " processed=" << processed_n

@@ -73,18 +73,35 @@ class PurePursuitController {
    * path's own heading, so a vehicle already on the path gets zero feedback.
    * @param path The sequence of path points to follow.
    * @param closest_index Index returned by FindClosestIndex.
+   * @param x X of the vehicle's rear axle.
+   * @param y Y of the vehicle's rear axle.
    * @param lookahead_dist The lookahead distance.
    * @param kappa_ref Curvature at the projection point, 0 on failure.
    * @param alpha_ref Baseline sight angle, 0 on failure.
-   * @return False when the path carries no curvature or the baseline target
-   * would have to be extrapolated; both outputs are then 0, which degrades to
-   * plain pure pursuit.
+   * @return False when the curvature cannot be estimated or the baseline
+   * target would have to be extrapolated; both outputs are then 0, which
+   * degrades to plain pure pursuit.
    */
   bool ComputeReferenceBaseline(const std::vector<pnc::PathPoint>& path,
-                                const int closest_index,
-                                const double lookahead_dist,
+                                const int closest_index, const double x,
+                                const double y, const double lookahead_dist,
                                 double* const kappa_ref,
                                 double* const alpha_ref) const;
+
+  /**
+   * @brief Path curvature at the vehicle's projection, interpolated between
+   * the two ends of the segment it falls on so it stays continuous.
+   */
+  static bool InterpolateCurvature(const std::vector<pnc::PathPoint>& path,
+                                   const int closest_index, const double x,
+                                   const double y, double* const kappa);
+
+  /**
+   * @brief Curvature at a path point from the heading change between its
+   * neighbours over their s span.
+   */
+  static bool PointCurvature(const std::vector<pnc::PathPoint>& path,
+                             const int index, double* const kappa);
 
   /**
    * @brief Search for the lookahead point on the path.

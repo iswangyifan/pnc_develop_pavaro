@@ -4,6 +4,7 @@
 
 #include "tasks/stages/risk_assessment_task.h"
 
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/collision_risk_task.h"
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
 #include "tasks/risk/planning/planning_risk_task.h"
@@ -35,6 +36,11 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     return false;
   }
   if (frame != nullptr && injector_ != nullptr) {
+    auto* ledger =
+        &frame->mutable_safety_codriver_model()->risk_ledger;
+    for (auto& evidence : *ledger->mutable_evidences()) {
+      FillSuggestedAction(&evidence);
+    }
     alarm_hold_.Apply(
         &frame->mutable_safety_codriver_model()->alarms,
         frame->timestamp_sec(),

@@ -20,7 +20,7 @@ class PredictionObstacleProcessTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
-  // Per-obstacle velocity→acceleration LPF state across frames.
+  // Per-obstacle ego-frame CA Kalman (p, v, a) across frames.
   ObstacleAccelFilterMap accel_filters_;
   // Per-obstacle previous Frenet s for local-window projection.
   ObstacleSlWarmStartMap sl_warm_starts_;

@@ -1,19 +1,29 @@
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   ALARM_CHANNEL_LABELS,
+  ActionDebug,
+  CollisionEventDebug,
   LateralEscapeSideDebug,
+  RiskDetailsDebug,
   RiskEvidenceDebug,
   RiskSeverity,
   SafetyGuardianDebugFrame,
+  SuggestedActionDebug,
+  activeAlarmChannels,
   detectedRiskSeverity,
   detectedRiskSource,
+  evidenceTargetId,
+  evidenceTtcSec,
+  collisionEventTtcSec,
   evidenceType,
   severityColor,
+  suppressedAlarmChannels,
 } from "../data/debugFrame";
 import {
   buildTaskTraceGroups,
+  frameProcessTimeMs,
   taskTraceChildName,
   taskTraceGroupDurationMs,
   taskTraceGroupMeta,
@@ -35,10 +45,10 @@ const hiddenTopicNames = new Set<string>([
 ]);
 
 const tabLabels: Record<InspectorTab, string> = {
-  model: "MODEL",
-  risk: "RISK",
-  action: "ACTION",
-  other: "other",
+  model: "Model",
+  risk: "Risk",
+  action: "Action",
+  other: "Other",
 };
 
 const tabHints: Record<InspectorTab, string> = {
@@ -114,6 +124,19 @@ function sideStateText(
   return valid === true ? "valid" : "blocked";
 }
 
+function candidateBlockedReason(
+  candidate: LateralEscapeSideDebug,
+): string {
+  const reason = formatText(candidate.blocked_reason);
+  if (candidate.valid === true) {
+    return "valid";
+  }
+  if (reason === "-") {
+    return "blocked";
+  }
+  return reason.length > 48 ? `${reason.slice(0, 48)}…` : reason;
+}
+
 function candidateLabel(candidate: LateralEscapeSideDebug): string {
   return (
     candidate.candidate_id ||
@@ -179,13 +202,453 @@ function isMeaningfulMetric(value: number | null | undefined): boolean {
 function evidenceCollisionTimeSec(
   evidence: RiskEvidenceDebug,
 ): number | null {
-  if (isMeaningfulMetric(evidence.ttc_sec)) {
-    return evidence.ttc_sec ?? null;
+  const nested = evidenceTtcSec(evidence);
+  if (isMeaningfulMetric(nested)) {
+    return nested;
   }
   if (isMeaningfulMetric(evidence.time_to_overlap_sec)) {
     return evidence.time_to_overlap_sec ?? null;
   }
+  if (isMeaningfulMetric(evidence.details?.time_to_overlap_sec)) {
+    return evidence.details?.time_to_overlap_sec ?? null;
+  }
   return null;
+}
+
+function formatEvidenceMetric(
+  value: number | null | undefined,
+  digits = 2,
+  unit = "",
+): string {
+  if (!isMeaningfulMetric(value)) {
+    return "-";
+  }
+  const text = Number(value).toFixed(digits);
+  return unit ? `${text} ${unit}` : text;
+}
+
+type EvidenceFieldEntry = {
+  label: string;
+  value: string;
+};
+
+function detailKindFields(details: RiskDetailsDebug | null | undefined): EvidenceFieldEntry[] {
+  if (details == null) {
+    return [];
+  }
+  const kind = String(details.kind ?? "");
+  if (kind === "ObstacleCollisionDetails") {
+    return [
+      { label: "obstacle_id", value: formatText(details.obstacle_id?.toString()) },
+      { label: "target_id", value: formatText(details.target_id) },
+      { label: "obstacle_type", value: formatText(details.obstacle_type?.toString()) },
+      { label: "direction", value: formatText(details.direction) },
+      { label: "ttc_sec", value: formatEvidenceMetric(details.ttc_sec, 3, "s") },
+      {
+        label: "time_to_overlap_sec",
+        value: formatEvidenceMetric(details.time_to_overlap_sec, 3, "s"),
+      },
+      {
+        label: "longitudinal_distance_m",
+        value: formatEvidenceMetric(details.longitudinal_distance_m, 3, "m"),
+      },
+      {
+        label: "lateral_distance_m",
+        value: formatEvidenceMetric(details.lateral_distance_m, 3, "m"),
+      },
+      {
+        label: "center_distance_m",
+        value: formatEvidenceMetric(details.center_distance_m, 3, "m"),
+      },
+      {
+        label: "d_rss_m",
+        value: formatEvidenceMetric(details.d_rss_m, 3, "m"),
+      },
+      { label: "confidence", value: formatEvidenceMetric(details.confidence, 3) },
+    ];
+  }
+  if (kind === "ObstacleNearDetails") {
+    return [
+      { label: "obstacle_id", value: formatText(details.obstacle_id?.toString()) },
+      { label: "target_id", value: formatText(details.target_id) },
+      { label: "obstacle_type", value: formatText(details.obstacle_type?.toString()) },
+      { label: "hit_left", value: formatBoolean(details.hit_left) },
+      { label: "hit_right", value: formatBoolean(details.hit_right) },
+      { label: "gap_m", value: formatEvidenceMetric(details.gap_m, 3, "m") },
+      { label: "ttc_lat_sec", value: formatEvidenceMetric(details.ttc_lat_sec, 3, "s") },
+      { label: "v_close_mps", value: formatEvidenceMetric(details.v_close_mps, 3, "m/s") },
+      {
+        label: "longitudinal_distance_m",
+        value: formatEvidenceMetric(details.longitudinal_distance_m, 3, "m"),
+      },
+      {
+        label: "lateral_distance_m",
+        value: formatEvidenceMetric(details.lateral_distance_m, 3, "m"),
+      },
+      { label: "confidence", value: formatEvidenceMetric(details.confidence, 3) },
+    ];
+  }
+  if (kind === "EgoPlanningDetails") {
+    return [
+      { label: "side", value: formatText(details.side) },
+      { label: "metric_name", value: formatText(details.metric_name) },
+      {
+        label: "metric_value",
+        value: formatEvidenceMetric(
+          details.metric_value,
+          3,
+          details.metric_unit ?? "",
+        ),
+      },
+      { label: "metric_unit", value: formatText(details.metric_unit) },
+      {
+        label: "duration_sec",
+        value: formatEvidenceMetric(details.duration_sec, 3, "s"),
+      },
+      {
+        label: "oscillation_count",
+        value: formatText(details.oscillation_count?.toString()),
+      },
+    ];
+  }
+  if (kind === "EgoDynamicsDetails") {
+    return [
+      { label: "metric_name", value: formatText(details.metric_name) },
+      {
+        label: "metric_value",
+        value: formatEvidenceMetric(
+          details.metric_value,
+          3,
+          details.metric_unit ?? "",
+        ),
+      },
+      { label: "metric_unit", value: formatText(details.metric_unit) },
+      {
+        label: "duration_sec",
+        value: formatEvidenceMetric(details.duration_sec, 3, "s"),
+      },
+    ];
+  }
+  return Object.entries(details)
+    .filter(([key]) => key !== "kind")
+    .map(([label, value]) => ({
+      label,
+      value:
+        typeof value === "number"
+          ? formatEvidenceMetric(value, 3)
+          : formatText(value == null ? null : String(value)),
+    }));
+}
+
+function suggestedActionFields(
+  action: SuggestedActionDebug | null | undefined,
+  evidence: RiskEvidenceDebug,
+): EvidenceFieldEntry[] {
+  return [
+    {
+      label: "lateral_action",
+      value: formatText(
+        action?.lateral_action ??
+          action?.lateral_not_action ??
+          evidence.lateral_action ??
+          evidence.lateral_not_action,
+      ),
+    },
+    {
+      label: "lon_action",
+      value: formatText(
+        action?.lon_action ??
+          action?.lon_not_action ??
+          evidence.lon_action ??
+          evidence.lon_not_action,
+      ),
+    },
+    {
+      label: "min_lateral_offset_m",
+      value: formatEvidenceMetric(
+        action?.min_lateral_offset_m ?? evidence.min_lateral_offset_m,
+        3,
+        "m",
+      ),
+    },
+    {
+      label: "target_deceleration_mps2",
+      value: formatEvidenceMetric(
+        action?.target_deceleration_mps2 ?? evidence.target_deceleration_mps2,
+        3,
+        "m/s²",
+      ),
+    },
+  ];
+}
+
+function evidenceStableKey(evidence: RiskEvidenceDebug, index: number): string {
+  const key = String(evidence.evidence_key ?? "").trim();
+  if (key.length > 0) {
+    return key;
+  }
+  const type = evidenceType(evidence);
+  const target = evidenceTargetId(evidence);
+  return `${type}:${target || index}`;
+}
+
+function EvidenceNestedSection({
+  title,
+  subtitle,
+  fields,
+  open,
+  onToggle,
+}: {
+  title: string;
+  subtitle?: string;
+  fields: EvidenceFieldEntry[];
+  open: boolean;
+  onToggle: (open: boolean) => void;
+}): JSX.Element {
+  return (
+    <details
+      className="evidence-nested"
+      open={open}
+      onToggle={(event) => {
+        event.stopPropagation();
+        onToggle((event.currentTarget as HTMLDetailsElement).open);
+      }}
+    >
+      <summary>
+        <span className="evidence-nested-title">{title}</span>
+        {subtitle ? <span className="evidence-nested-sub">{subtitle}</span> : null}
+      </summary>
+      <div className="key-evidence-grid">
+        {fields.map((field) => (
+          <div className="key-evidence-field" key={field.label}>
+            <span>{field.label}</span>
+            <strong>{field.value}</strong>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function EvidenceItem({
+  evidence,
+  open,
+  detailsOpen,
+  actionOpen,
+  onOpenChange,
+  onDetailsOpenChange,
+  onActionOpenChange,
+}: {
+  evidence: RiskEvidenceDebug;
+  open: boolean;
+  detailsOpen: boolean;
+  actionOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDetailsOpenChange: (open: boolean) => void;
+  onActionOpenChange: (open: boolean) => void;
+}): JSX.Element {
+  const metric = evidencePrimaryMetric(evidence);
+  const collisionTimeSec = evidenceCollisionTimeSec(evidence);
+  const severity = (evidence.severity ?? "NONE") as RiskSeverity;
+  const targetId = evidenceTargetId(evidence);
+  const details = evidence.details;
+  const detailsKind = String(details?.kind ?? "Unknown");
+  const detailFields = detailKindFields(details);
+  const actionFields = suggestedActionFields(evidence.suggested_action, evidence);
+
+  return (
+    <details
+      className="evidence-item expandable"
+      open={open}
+      onToggle={(event) => {
+        onOpenChange((event.currentTarget as HTMLDetailsElement).open);
+      }}
+    >
+      <summary className="evidence-head">
+        <span className="evidence-head-main">
+          <span className="evidence-head-type">{evidenceType(evidence)}</span>
+          <span className="evidence-head-meta">
+            {formatText(targetId || evidence.evidence_key)} · {metric.label}{" "}
+            {formatEvidenceMetric(metric.value, 2, metric.unit)} · TTC{" "}
+            {formatEvidenceMetric(collisionTimeSec, 2, "s")}
+          </span>
+        </span>
+        <span style={{ color: severityColor(severity) }}>{evidence.severity}</span>
+      </summary>
+      <div className="evidence-detail">
+        <div className="key-evidence-grid">
+          <div className="key-evidence-field">
+            <span>evidence_id</span>
+            <strong>{formatText(evidence.evidence_id)}</strong>
+          </div>
+          <div className="key-evidence-field">
+            <span>evidence_key</span>
+            <strong>{formatText(evidence.evidence_key)}</strong>
+          </div>
+          <div className="key-evidence-field">
+            <span>type</span>
+            <strong>{formatText(evidenceType(evidence))}</strong>
+          </div>
+          <div className="key-evidence-field">
+            <span>severity</span>
+            <strong style={{ color: severityColor(severity) }}>
+              {formatText(evidence.severity)}
+            </strong>
+          </div>
+        </div>
+        <EvidenceNestedSection
+          title="details"
+          subtitle={detailsKind}
+          fields={detailFields}
+          open={detailsOpen}
+          onToggle={onDetailsOpenChange}
+        />
+        <EvidenceNestedSection
+          title="suggested_action"
+          fields={actionFields}
+          open={actionOpen}
+          onToggle={onActionOpenChange}
+        />
+        <pre className="evidence-reason">{formatText(evidence.reason)}</pre>
+      </div>
+    </details>
+  );
+}
+
+function collisionEventStableKey(
+  event: CollisionEventDebug,
+  index: number,
+): string {
+  const source = String(event.source ?? "NONE").trim() || "NONE";
+  const target = String(event.target_id ?? "").trim();
+  const trigger = String(event.trigger_type ?? "").trim();
+  if (target.length > 0) {
+    return `${source}:${target}:${trigger}`;
+  }
+  return `${source}:${index}:${trigger}`;
+}
+
+function collisionEventFields(event: CollisionEventDebug): EvidenceFieldEntry[] {
+  return [
+    { label: "valid", value: formatBoolean(event.valid) },
+    { label: "source", value: formatText(event.source) },
+    { label: "severity", value: formatText(event.severity) },
+    { label: "target_id", value: formatText(event.target_id) },
+    { label: "ttc_sec", value: formatEvidenceMetric(collisionEventTtcSec(event), 3, "s") },
+    {
+      label: "track_duration_sec",
+      value: formatEvidenceMetric(event.track_duration_sec, 2, "s"),
+    },
+    { label: "contact_valid", value: formatBoolean(event.contact_valid) },
+    { label: "contact_region", value: formatText(event.contact_region) },
+    { label: "contact_body", value: formatText(event.contact_body) },
+    { label: "contact_x", value: formatEvidenceMetric(event.contact_x, 2, "m") },
+    { label: "contact_y", value: formatEvidenceMetric(event.contact_y, 2, "m") },
+    { label: "ego_s", value: formatEvidenceMetric(event.ego_s, 2, "m") },
+    {
+      label: "path_s_begin",
+      value: formatEvidenceMetric(event.path_s_begin, 2, "m"),
+    },
+    {
+      label: "path_s_end",
+      value: formatEvidenceMetric(event.path_s_end, 2, "m"),
+    },
+    {
+      label: "obstacle_x",
+      value: formatEvidenceMetric(event.obstacle_x, 2, "m"),
+    },
+    {
+      label: "obstacle_y",
+      value: formatEvidenceMetric(event.obstacle_y, 2, "m"),
+    },
+    {
+      label: "obstacle_heading",
+      value: formatEvidenceMetric(event.obstacle_heading, 3, "rad"),
+    },
+    { label: "overlap", value: formatBoolean(event.overlap) },
+    { label: "trigger_type", value: formatText(event.trigger_type) },
+    {
+      label: "contour_distance_m",
+      value: formatEvidenceMetric(event.contour_distance_m, 2, "m"),
+    },
+    {
+      label: "buffered_contour_distance_m",
+      value: formatEvidenceMetric(event.buffered_contour_distance_m, 2, "m"),
+    },
+    {
+      label: "risk_distance_m",
+      value: formatEvidenceMetric(event.risk_distance_m, 2, "m"),
+    },
+  ];
+}
+
+function CollisionEventItem({
+  event,
+  open,
+  onOpenChange,
+}: {
+  event: CollisionEventDebug;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}): JSX.Element {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const severity = (event.severity ?? "NONE") as RiskSeverity;
+  const source = String(event.source ?? "NONE");
+  const targetId = String(event.target_id ?? "").trim();
+  const region = String(event.contact_region ?? "").trim();
+  const fields = collisionEventFields(event);
+
+  useLayoutEffect(() => {
+    const node = detailsRef.current;
+    if (node != null && node.open !== open) {
+      node.open = open;
+    }
+  });
+
+  return (
+    <details ref={detailsRef} className="evidence-item expandable" open={open}>
+      <summary
+        className="evidence-head"
+        onClick={(clickEvent) => {
+          clickEvent.preventDefault();
+          onOpenChange(!open);
+        }}
+      >
+        <span className="evidence-head-main">
+          <span className="evidence-head-type">{source}</span>
+          <span className="evidence-head-meta">
+            {formatText(targetId)} · TTC{" "}
+            {formatEvidenceMetric(collisionEventTtcSec(event), 2, "s")} · track{" "}
+            {formatEvidenceMetric(event.track_duration_sec, 2, "s")}
+            {region ? ` · ${region}` : ""}
+            {event.overlap ? " · overlap" : ""}
+          </span>
+        </span>
+        <span style={{ color: severityColor(severity) }}>
+          {event.severity ?? "NONE"}
+        </span>
+      </summary>
+      <div className="evidence-detail">
+        <div className="key-evidence-grid">
+          {fields.map((field) => (
+            <div className="key-evidence-field" key={field.label}>
+              <span>{field.label}</span>
+              <strong
+                style={
+                  field.label === "severity"
+                    ? { color: severityColor(severity) }
+                    : undefined
+                }
+              >
+                {field.value}
+              </strong>
+            </div>
+          ))}
+        </div>
+        <pre className="evidence-reason">{formatText(event.reason)}</pre>
+      </div>
+    </details>
+  );
 }
 
 function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
@@ -193,6 +656,31 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
   value: number | null;
   unit: string;
 } {
+  const details = evidence.details;
+  if (details?.kind === "EgoPlanningDetails" || details?.kind === "EgoDynamicsDetails") {
+    return {
+      label: details.metric_name || "metric",
+      value: details.metric_value ?? null,
+      unit: details.metric_unit || "",
+    };
+  }
+  if (details?.kind === "ObstacleNearDetails") {
+    return {
+      label: "gap",
+      value: firstFiniteMetric(details.gap_m, details.lateral_distance_m),
+      unit: "m",
+    };
+  }
+  if (details?.kind === "ObstacleCollisionDetails") {
+    return {
+      label: "center distance",
+      value: firstFiniteMetric(
+        details.center_distance_m,
+        details.longitudinal_distance_m,
+      ),
+      unit: "m",
+    };
+  }
   switch (evidenceType(evidence)) {
     case "COLLISION":
       return {
@@ -324,7 +812,9 @@ function RiskTab({
   frame: SafetyGuardianDebugFrame | null;
 }): JSX.Element {
   const evidences = frame?.risk_evidences ?? [];
+  const collisionEvents = frame?.collision_events ?? [];
   const alarms = frame?.safety_codriver?.alarms;
+  const publishedAlarms = frame?.safety_codriver?.published_alarms;
   const detectedSeverity = frame != null ? detectedRiskSeverity(frame) : "NONE";
   const detectedSource = frame != null ? detectedRiskSource(frame) : "NONE";
   const outputSeverity = frame?.risk?.severity ?? "NONE";
@@ -333,10 +823,51 @@ function RiskTab({
     detectedSeverity !== "NONE" &&
     detectedSeverity !== outputSeverity;
 
+  const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [expandedDetailsKeys, setExpandedDetailsKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [expandedActionKeys, setExpandedActionKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [expandedCollisionKeys, setExpandedCollisionKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [showAllAlarms, setShowAllAlarms] = useState(false);
+
+  const computedAlarmChannels = useMemo(
+    () => activeAlarmChannels(alarms),
+    [alarms],
+  );
+  const publishedAlarmChannels = useMemo(
+    () => activeAlarmChannels(publishedAlarms),
+    [publishedAlarms],
+  );
+  const suppressedChannels = useMemo(
+    () => suppressedAlarmChannels(alarms, publishedAlarms),
+    [alarms, publishedAlarms],
+  );
+  const hasPublishedAlarms = publishedAlarms != null;
+
+  const setEvidenceOpen = (key: string, open: boolean) => {
+    setExpandedEvidenceKeys((previous) => ({ ...previous, [key]: open }));
+  };
+  const setDetailsOpen = (key: string, open: boolean) => {
+    setExpandedDetailsKeys((previous) => ({ ...previous, [key]: open }));
+  };
+  const setActionOpen = (key: string, open: boolean) => {
+    setExpandedActionKeys((previous) => ({ ...previous, [key]: open }));
+  };
+  const setCollisionOpen = (key: string, open: boolean) => {
+    setExpandedCollisionKeys((previous) => ({ ...previous, [key]: open }));
+  };
+
   return (
-    <>
-      <div className="panel-block">
-        <div className="panel-title">Risk summary</div>
+    <div className="risk-tab-layout">
+      <div className="panel-block risk-tab-top">
+        <div className="panel-title">Risk Summary</div>
         <details className="evidence-item expandable risk-summary-item">
           <summary className="evidence-head risk-summary-head">
             <span
@@ -367,6 +898,10 @@ function RiskTab({
               <dt>evidences</dt>
               <dd>{evidences.length}</dd>
             </div>
+            <div>
+              <dt>collision events</dt>
+              <dd>{collisionEvents.length}</dd>
+            </div>
           </dl>
           {outputDiffers ? (
             <div className="risk-readable-summary risk-summary-note">
@@ -377,52 +912,86 @@ function RiskTab({
         </details>
       </div>
 
-      <div className="panel-block">
-        <div className="panel-title">Alarms</div>
+      <div className="panel-block risk-tab-alarms">
+        <div className="panel-title">
+          Alarms
+          <span className="panel-count">
+            计算 {computedAlarmChannels.length}
+            {hasPublishedAlarms
+              ? ` · 输出 ${publishedAlarmChannels.length}`
+              : ""}
+          </span>
+        </div>
         {alarms == null ? (
           <div className="risk-readable-summary alarm-idle">
             No alarms field in this log (re-run logsim to refresh JSONL)
           </div>
         ) : (
-          <div className="alarm-channel-list">
-            {ALARM_CHANNEL_LABELS.map((channel) => {
-              const active = alarms[channel.key] === true;
-              return (
-                <details
-                  className={`alarm-channel ${active ? "active" : "idle"}`}
-                  key={channel.key}
-                >
-                  <summary>
-                    <span className="alarm-status-dot" aria-hidden />
-                    <span className="alarm-channel-label">{channel.label}</span>
-                    <span className="alarm-channel-state">
-                      {active ? "报警" : "正常"}
+          <>
+            <div className="alarm-chip-row">
+              {computedAlarmChannels.length === 0 ? (
+                <span className="alarm-idle-label">无报警</span>
+              ) : (
+                computedAlarmChannels.map((channel) => {
+                  const publishedOff =
+                    hasPublishedAlarms &&
+                    suppressedChannels.some((item) => item.key === channel.key);
+                  return (
+                    <span
+                      className={`alarm-chip${publishedOff ? " suppressed" : ""}`}
+                      key={channel.key}
+                    >
+                      {channel.label}
+                      {publishedOff ? " · 输出被裁" : ""}
                     </span>
-                  </summary>
-                  <div className="alarm-channel-detail">
-                    <dl className="kv compact">
-                      <div>
-                        <dt>channel</dt>
-                        <dd>{channel.key}</dd>
+                  );
+                })
+              )}
+            </div>
+            <details
+              className="alarm-all-channels"
+              open={showAllAlarms}
+              onToggle={(event) =>
+                setShowAllAlarms((event.currentTarget as HTMLDetailsElement).open)
+              }
+            >
+              <summary>
+                {showAllAlarms ? "收起全部通道" : "展开全部通道"}
+              </summary>
+              <div className="alarm-channel-list">
+                {ALARM_CHANNEL_LABELS.map((channel) => {
+                  const computed = alarms[channel.key] === true;
+                  const published = hasPublishedAlarms
+                    ? publishedAlarms[channel.key] === true
+                    : null;
+                  const suppressed = computed && published === false;
+                  return (
+                    <div
+                      className={`alarm-channel ${
+                        computed ? "active" : "idle"
+                      }${suppressed ? " suppressed" : ""}`}
+                      key={channel.key}
+                    >
+                      <div className="alarm-channel-row">
+                        <span className="alarm-status-dot" aria-hidden />
+                        <span className="alarm-channel-label">{channel.label}</span>
+                        <span className="alarm-channel-state">
+                          计算 {computed ? "on" : "off"}
+                          {published == null
+                            ? ""
+                            : ` / 输出 ${published ? "on" : "off"}`}
+                        </span>
                       </div>
-                      <div>
-                        <dt>active</dt>
-                        <dd>{formatBoolean(active)}</dd>
-                      </div>
-                      <div>
-                        <dt>severity hint</dt>
-                        <dd>{active ? "WARNING+" : "NONE"}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                </details>
-              );
-            })}
-          </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
+          </>
         )}
       </div>
 
-      <div className="panel-block">
+      <div className="panel-block risk-tab-evidence">
         <div className="panel-title">
           Evidence <span className="panel-count">{evidences.length}</span>
         </div>
@@ -431,52 +1000,76 @@ function RiskTab({
             <div className="empty-state">none</div>
           ) : (
             evidences.map((evidence, index) => {
-              const metric = evidencePrimaryMetric(evidence);
-              const collisionTimeSec = evidenceCollisionTimeSec(evidence);
-              const severity = (evidence.severity ?? "NONE") as RiskSeverity;
+              const stableKey = evidenceStableKey(evidence, index);
               return (
-                <details
-                  className="evidence-item expandable"
-                  key={`${index}-${evidenceType(evidence)}`}
-                >
-                  <summary className="evidence-head">
-                    <span>{evidenceType(evidence)}</span>
-                    <span style={{ color: severityColor(severity) }}>
-                      {evidence.severity}
-                    </span>
-                  </summary>
-                  <div className="evidence-summary">
-                    {evidenceType(evidence)} · {metric.label}{" "}
-                    {formatNumber(metric.value)} {metric.unit} · TTC{" "}
-                    {formatNumber(collisionTimeSec)} s
-                  </div>
-                  <div className="key-evidence-grid compact-grid">
-                    <div className="key-evidence-field">
-                      <span>target</span>
-                      <strong>{formatText(evidence.target_id)}</strong>
-                    </div>
-                    <div className="key-evidence-field">
-                      <span>{metric.label}</span>
-                      <strong>
-                        {formatNumber(metric.value)} {metric.unit}
-                      </strong>
-                    </div>
-                    <div className="key-evidence-field">
-                      <span>TTC</span>
-                      <strong>{formatNumber(collisionTimeSec)} s</strong>
-                    </div>
-                  </div>
-                  <pre className="evidence-reason">
-                    {formatText(evidence.reason)}
-                  </pre>
-                </details>
+                <EvidenceItem
+                  evidence={evidence}
+                  key={stableKey}
+                  open={expandedEvidenceKeys[stableKey] === true}
+                  detailsOpen={expandedDetailsKeys[stableKey] === true}
+                  actionOpen={expandedActionKeys[stableKey] === true}
+                  onOpenChange={(open) => setEvidenceOpen(stableKey, open)}
+                  onDetailsOpenChange={(open) => setDetailsOpen(stableKey, open)}
+                  onActionOpenChange={(open) => setActionOpen(stableKey, open)}
+                />
               );
             })
           )}
         </div>
       </div>
-    </>
+
+      <div className="panel-block risk-tab-collision-events">
+        <div className="panel-title">
+          Collision Events{" "}
+          <span className="panel-count">{collisionEvents.length}</span>
+        </div>
+        <div className="evidence-list">
+          {collisionEvents.length === 0 ? (
+            <div className="empty-state">none</div>
+          ) : (
+            collisionEvents.map((event, index) => {
+              const stableKey = collisionEventStableKey(event, index);
+              return (
+                <CollisionEventItem
+                  event={event}
+                  key={stableKey}
+                  open={expandedCollisionKeys[stableKey] === true}
+                  onOpenChange={(open) => setCollisionOpen(stableKey, open)}
+                />
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
   );
+}
+
+function formatIntervals(
+  intervals: Array<{ l_min?: number | null; l_max?: number | null }> | null | undefined,
+): string {
+  if (intervals == null || intervals.length === 0) {
+    return "-";
+  }
+  return intervals
+    .map(
+      (interval) =>
+        `[${formatNumber(interval.l_min)}, ${formatNumber(interval.l_max)}]`,
+    )
+    .join(" ");
+}
+
+function hasIntervals(
+  intervals: Array<{ l_min?: number | null; l_max?: number | null }> | null | undefined,
+): boolean {
+  return intervals != null && intervals.length > 0;
+}
+
+function actionFlag(
+  snapshot: Partial<ActionDebug> | null | undefined,
+  key: "emergency_brake" | "emergency_steering" | "decelerate_isvalid" | "steering_isvalid",
+): string {
+  return formatBoolean(snapshot?.[key]);
 }
 
 function ActionTab({
@@ -493,9 +1086,81 @@ function ActionTab({
   const evaluatedSides = (["left", "right"] as const).filter(
     (side) => frame?.lateral_escape?.[side]?.evaluated === true,
   );
+  const space = frame?.search_space;
+  const freeL = space?.lateral_free_l;
+  const computedAction = frame?.safety_codriver?.action_snapshot;
+  const publishedAction = frame?.safety_codriver?.final_output_snapshot ?? frame?.action;
 
   return (
     <>
+      <div className="panel-block">
+        <div className="panel-title">控制 · 计算 / 输出</div>
+        <div className="alarm-legend">
+          <span>计算 = action_snapshot</span>
+          <span>输出 = final_output_snapshot</span>
+        </div>
+        <dl className="kv compact">
+          <div>
+            <dt>brake</dt>
+            <dd>
+              计算 {actionFlag(computedAction, "emergency_brake")} / 输出{" "}
+              {actionFlag(publishedAction, "emergency_brake")}
+            </dd>
+          </div>
+          <div>
+            <dt>steer</dt>
+            <dd>
+              计算 {actionFlag(computedAction, "emergency_steering")} / 输出{" "}
+              {actionFlag(publishedAction, "emergency_steering")}
+            </dd>
+          </div>
+          <div>
+            <dt>decelerate</dt>
+            <dd>
+              计算 {formatNumber(computedAction?.decelerate)} / 输出{" "}
+              {formatNumber(publishedAction?.decelerate)}
+            </dd>
+          </div>
+          <div>
+            <dt>steering</dt>
+            <dd>
+              计算 {formatNumber(computedAction?.steering)} / 输出{" "}
+              {formatNumber(publishedAction?.steering)}
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <div className="panel-block">
+        <div className="panel-title">搜索空间</div>
+        {freeL?.valid === true ? (
+          <div className="search-space-free-l">
+            <div className="escape-head">
+              <span>可通行 l</span>
+              <span>{freeL.passable?.length ?? 0} gaps</span>
+            </div>
+            <dl className="kv compact">
+              {hasIntervals(freeL.passable) ? (
+                <div>
+                  <dt>passable</dt>
+                  <dd>{formatIntervals(freeL.passable)}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>lat_search</dt>
+                <dd>{formatIntervals(freeL.lat_search_space)}</dd>
+              </div>
+              {hasIntervals(freeL.occupied) ? (
+                <div>
+                  <dt>occupied</dt>
+                  <dd>{formatIntervals(freeL.occupied)}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </div>
+        ) : (
+          <div className="empty-row">no free-l</div>
+        )}
+      </div>
       <div className="panel-block">
         <div className="panel-title">候选轨迹</div>
         <dl className="kv">
@@ -590,7 +1255,7 @@ function ActionTab({
                       <span>
                         {candidate.selected === true
                           ? "FINAL"
-                          : sideStateText(candidate.evaluated, candidate.valid)}
+                          : candidateBlockedReason(candidate)}
                       </span>
                     </button>
                   );
@@ -626,10 +1291,7 @@ function OtherTab({
     }));
   };
 
-  const totalMs = taskTraceGroups.reduce((sum, group) => {
-    const duration = taskTraceGroupDurationMs(group);
-    return sum + (duration ?? 0);
-  }, 0);
+  const totalMs = frameProcessTimeMs(frame) ?? 0;
   const failedCount = taskTraceGroups.filter(
     (group) => !taskTraceGroupSuccess(group),
   ).length;

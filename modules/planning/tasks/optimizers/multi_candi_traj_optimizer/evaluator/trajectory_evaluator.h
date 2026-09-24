@@ -49,9 +49,11 @@ class TrajectoryEvaluator {
       double best_eudm_cost, double target_speed,
       EvaluatorCandidate* const candidate);
 
+  // ref_line_info 是候选所在参考线，用来判哪些目标只算前一段预测，可为空。
   double ComputeSafetyCost(const std::vector<State>& states,
                            const std::vector<const Obstacle*>& obstacles,
-                           const EudmScenario* scenario);
+                           const EudmScenario* scenario,
+                           const ReferenceLineInfo* ref_line_info);
 
   double ComputeProgressCost(const std::vector<State>& states,
                              double target_speed);
@@ -90,7 +92,9 @@ class TrajectoryEvaluator {
                       const std::vector<const Obstacle*>& obstacles,
                       const EudmScenario* scenario);
 
-  bool CheckTrajectoryValid(const std::vector<State>& states);
+  // ref_line 为空时退回按起点航向判朝后。
+  bool CheckTrajectoryValid(const std::vector<State>& states,
+                            const ReferenceLine* ref_line);
 
   // 按候选筛选：后方障碍物只有该候选拿得到 EUDM 推演时才保留。
   std::vector<const Obstacle*> FilterObstacles(

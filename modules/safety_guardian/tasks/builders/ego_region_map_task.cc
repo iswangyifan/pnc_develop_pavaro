@@ -81,22 +81,6 @@ geom::Polygon2D MergeTwoPolygons(const geom::Polygon2D& lhs,
   return MergePolygons(std::move(points));
 }
 
-geom::Polygon2D BuildCircle(const geom::Point2D& center, double heading,
-                            double radius_m, int arc_samples) {
-  const int samples = std::max(8, arc_samples);
-  const double radius = std::max(0.0, radius_m);
-  geom::Polygon2D polygon;
-  polygon.reserve(static_cast<std::size_t>(samples));
-  for (int i = 0; i < samples; ++i) {
-    const double local_angle =
-        2.0 * M_PI * static_cast<double>(i) / static_cast<double>(samples);
-    const double lon = radius * std::cos(local_angle);
-    const double lat = radius * std::sin(local_angle);
-    polygon.push_back(OffsetPoint(center, heading, lon, lat));
-  }
-  return polygon;
-}
-
 template <typename PointT>
 double PathSampleHeading(const std::vector<PointT>& points, std::size_t i) {
   double heading = points[i].theta;
@@ -718,22 +702,17 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       ClampLaneWidth(config.default_lane_width_m, config);
   const double half_w = tractor.half_width_m;
 
-  // 2) Front blind circle at bumper. Overlap with tractor/trailer is not
-  // subtracted here; ClassifyRegions drops ego_body hits before tagging blind.
-  regions->front_blind_area = BuildCircle(
-      bumper, tractor.heading, config.front_blind_radius_m,
-      config.front_blind_arc_samples);
-
   // 3) Front driving along planning path (stop early if trajectory stops).
   // When a lead is present, cap at the lead rear so vehicles already past
-  // the lead stay outside this ROI. Cut-in and crossing reuse the same
-  // corridor_end_s.
+  // the lead stay outside this ROI. Cut-in reuses the same corridor_end_s.
   const double driving_half_width =
       half_w + std::max(0.0, config.front_driving_lateral_offset_m);
   const auto& predicted_trajectory =
       frame->ego_model().PredictedTrajectory();
-  double driving_max_s = std::max(0.0, config.front_driving_max_s_m);
-  double driving_fallback_length = driving_max_s;
+  const double unclamped_driving_max_s =
+      std::max(0.0, config.front_driving_max_s_m);
+  double driving_max_s = unclamped_driving_max_s;
+  double driving_fallback_length = unclamped_driving_max_s;
   if (config.front_driving_clamp_to_lead) {
     double lead_bound_m = 0.0;
     if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
@@ -772,6 +751,40 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
         OffsetPoint(bumper, tractor.heading, 0.0, -driving_half_width),
         OffsetPoint(bumper, tractor.heading, length, -driving_half_width),
         OffsetPoint(bumper, tractor.heading, length, driving_half_width)};
+  }
+
+  // 2) Front blind: ego-width strip from bumper, along path attitude.
+  // Far-s is min(configured 7 m, bumper-to-lead-rear). Overlap with
+  // tractor/trailer is not subtracted here; ClassifyRegions drops ego_body
+  // hits before tagging blind. Does not inherit driving stop clip.
+  {
+    std::vector<WorldModelTrajectoryPoint> blind_path;
+    if (predicted_trajectory.HasPathGeometry()) {
+      blind_path = predicted_trajectory.PathPointsAsTrajectory();
+    } else {
+      blind_path = driving_path;
+    }
+    double blind_length = std::max(0.0, config.front_blind_length_m);
+    double lead_bound_m = 0.0;
+    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
+                                   tractor.front_offset_m,
+                                   config.front_driving_lead_bound_margin_m,
+                                   &lead_bound_m)) {
+      blind_length = std::min(blind_length, std::max(0.0, lead_bound_m));
+    }
+    if (blind_path.size() >= 2U) {
+      regions->front_blind_area = BuildPathCorridor(
+          SlicePathByS(blind_path, tractor.front_offset_m,
+                       tractor.front_offset_m + blind_length),
+          half_w, std::numeric_limits<double>::infinity(), 0.0, false);
+    }
+    if (regions->front_blind_area.size() < 4U) {
+      regions->front_blind_area = {
+          OffsetPoint(bumper, tractor.heading, 0.0, half_w),
+          OffsetPoint(bumper, tractor.heading, 0.0, -half_w),
+          OffsetPoint(bumper, tractor.heading, blind_length, -half_w),
+          OffsetPoint(bumper, tractor.heading, blind_length, half_w)};
+    }
   }
 
   // 4) Rear corridor along ego history, width = ego+left+right lanes.
@@ -833,12 +846,24 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   BuildSide(false, 0.0, high_risk_rear, 0.0, high_risk_rear, high_risk_outer,
             &right_high_risk_body);
 
-  // 9–12) Crossing + cut-in share the driving far-s (max_s / lead rear /
-  // planning stop) and the same path attitude. Crossing keeps the spreading
-  // funnel (centerline → outer); cut-in is a constant-width adjacent band.
+  // 9–12) Cut-in shares the driving far-s (max_s / lead rear / planning
+  // stop). Crossing keeps the same path attitude and planning stop, but
+  // does not clamp to the lead rear (max_s / planning stop only).
+  // Crossing is a spreading funnel (centerline → outer); cut-in is a
+  // constant-width adjacent band.
   const double side_start_s = tractor.front_offset_m;
-  const double side_end_s = corridor_end_s;
-  const double side_length = std::max(0.0, side_end_s - side_start_s);
+  const double cut_in_end_s = corridor_end_s;
+  const double cut_in_length = std::max(0.0, cut_in_end_s - side_start_s);
+
+  double crossing_end_s = unclamped_driving_max_s;
+  if (driving_path.size() >= 2U) {
+    crossing_end_s = EffectivePathEndS(driving_path, unclamped_driving_max_s,
+                                       stop_speed_mps, stop_on_low_speed);
+  } else {
+    crossing_end_s = tractor.front_offset_m + unclamped_driving_max_s;
+  }
+  const double crossing_length =
+      std::max(0.0, crossing_end_s - side_start_s);
 
   std::vector<WorldModelTrajectoryPoint> side_path;
   if (predicted_trajectory.HasPathGeometry()) {
@@ -855,35 +880,38 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   const double cut_in_outer =
       half_w + config.cut_in_adjacent_lane_count * lane_width;
 
-  if (side_length > kEpsilon) {
+  if (crossing_length > kEpsilon) {
     regions->left_crossing_area = BuildSpreadingPathHalfCrossing(
-        side_path, side_start_s, side_end_s, crossing_base, crossing_far,
+        side_path, side_start_s, crossing_end_s, crossing_base, crossing_far,
         true);
     regions->right_crossing_area = BuildSpreadingPathHalfCrossing(
-        side_path, side_start_s, side_end_s, crossing_base, crossing_far,
+        side_path, side_start_s, crossing_end_s, crossing_base, crossing_far,
         false);
     if (regions->left_crossing_area.size() < 4U) {
       regions->left_crossing_area = BuildSpreadingHalfCrossing(
-          bumper, tractor.heading, side_length, crossing_base, crossing_far,
-          true);
+          bumper, tractor.heading, crossing_length, crossing_base,
+          crossing_far, true);
     }
     if (regions->right_crossing_area.size() < 4U) {
       regions->right_crossing_area = BuildSpreadingHalfCrossing(
-          bumper, tractor.heading, side_length, crossing_base, crossing_far,
-          false);
+          bumper, tractor.heading, crossing_length, crossing_base,
+          crossing_far, false);
     }
+  }
 
+  if (cut_in_length > kEpsilon) {
     regions->left_front_cut_in_area = BuildPathSideCorridor(
-        side_path, half_w, cut_in_outer, side_start_s, side_end_s, true);
+        side_path, half_w, cut_in_outer, side_start_s, cut_in_end_s, true);
     regions->right_front_cut_in_area = BuildPathSideCorridor(
-        side_path, half_w, cut_in_outer, side_start_s, side_end_s, false);
+        side_path, half_w, cut_in_outer, side_start_s, cut_in_end_s, false);
     if (regions->left_front_cut_in_area.size() < 4U) {
       regions->left_front_cut_in_area = BuildSideCutIn(
-          bumper, tractor.heading, side_length, half_w, cut_in_outer, true);
+          bumper, tractor.heading, cut_in_length, half_w, cut_in_outer, true);
     }
     if (regions->right_front_cut_in_area.size() < 4U) {
       regions->right_front_cut_in_area = BuildSideCutIn(
-          bumper, tractor.heading, side_length, half_w, cut_in_outer, false);
+          bumper, tractor.heading, cut_in_length, half_w, cut_in_outer,
+          false);
     }
   }
 

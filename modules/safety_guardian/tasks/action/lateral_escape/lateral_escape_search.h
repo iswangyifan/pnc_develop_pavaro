@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "tasks/action/lateral_escape/lateral_escape_option.h"
+#include "tasks/action/lateral_escape/lateral_escape_path.h"
 #include "tasks/action/lateral_escape/lateral_escape_scene.h"
 #include "common/debug/lateral_escape_debug.h"
 #include "common/ego/ego_capability_limits.h"
@@ -32,7 +33,9 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
     int direction_sign,
     double lateral_shift_m,
     const std::chrono::steady_clock::time_point& deadline,
-    LateralEscapeSideDebug* debug);
+    LateralEscapeSideDebug* debug,
+    const LateralEscapeQuinticStitch& prev_stitch = {},
+    LateralEscapeQuinticStitch* selected_stitch = nullptr);
 
 LateralEscapeOption EvaluateBestLateralEscapeOptionWithDynamics(
     const WorldModel& world_model,

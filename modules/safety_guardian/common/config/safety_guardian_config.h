@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "common/permission/control_permission.h"
 
@@ -33,6 +34,14 @@ struct ControlPermissionConfig {
 struct RiskConfig {
   // Hold after raw trigger drops (alarms + model issues).
   double min_alarm_hold_sec = 2.0;
+};
+
+// Test-only ingest shift. Applied to every prediction obstacle and OCC
+// polygon in the vehicle frame after WorldModel ingest. Does not move ego,
+// lanes, or the platoon lead.
+struct DebugConfig {
+  // +left / -right (Planning). 0 disables.
+  double target_lateral_buffer_m = 0.0;
 };
 
 // ---------------------------------------------------------------------------
@@ -90,18 +99,18 @@ struct EgoRegionMapConfig {
   double ego_rear_offset_m = 1.454;
   double trailer_freshness_sec = 1.0;
 
-  // Front blind circle centered at the bumper. Body overlap is excluded later
-  // by ClassifyRegions (ego_body_area is exclusive).
-  double front_blind_radius_m = 3.5;
-  int front_blind_arc_samples = 20;
+  // Front blind strip from the bumper: ego width, along path attitude.
+  // Far-s is min(front_blind_length_m, bumper-to-lead-rear). Body overlap is
+  // excluded later by ClassifyRegions (ego_body exclusive).
+  double front_blind_length_m = 7.0;
 
   // Front driving corridor along planning path.
   double front_driving_lateral_offset_m = 0.5;
   double front_driving_max_s_m = 80.0;
   double front_driving_stop_speed_mps = 0.2;
   // When a valid lead is present, cap the front driving corridor at the lead
-  // rear. Cut-in and crossing use this same far-s, so objects already past
-  // the lead stay outside front_driving, cut-in, and crossing ROIs.
+  // rear. Cut-in uses this same far-s. Crossing does not: its far-s is
+  // max_s / planning stop only.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
 
@@ -120,7 +129,8 @@ struct EgoRegionMapConfig {
   double high_risk_front_extend_m = 8.0;
   double high_risk_rear_extend_m = 3.0;
 
-  // Crossing funnel / cut-in corridor. Far-s follows front_driving.
+  // Crossing funnel / cut-in corridor. Cut-in far-s follows front_driving
+  // (including lead clamp). Crossing far-s is max_s / planning stop only.
   double crossing_ttc_sec = 2.5;
   double crossing_max_speed_kph = 25.0;
   double cut_in_adjacent_lane_count = 1.0;
@@ -133,6 +143,27 @@ struct PredictionObstacleProcessingConfig {
   // Primary tracks (is_debug_obstacle==1) stay in processed even if radar-only
   // or unset.
   bool drop_radar_only = true;
+  // Crossing ROI second gate: lateral closing toward ego (m/s).
+  double crossing_min_lat_closing_mps = 0.3;
+  // Soft (longitudinal) TTC safety buffer subtracted from bumper gap (m).
+  double ttc_safety_margin_m = 0.8;
+  // Ego-frame CA Kalman for obstacle lon/lat (p, v, a). Position is trusted;
+  // radar velocity is down-weighted and innovation-gated.
+  double kinematic_min_dt_sec = 1.0e-3;
+  double kinematic_max_dt_sec = 0.5;
+  double kinematic_lon_jerk_std = 2.5;
+  double kinematic_lat_jerk_std = 2.0;
+  double kinematic_lon_pos_std_m = 0.6;
+  double kinematic_lat_pos_std_m = 0.4;
+  double kinematic_lon_vel_std_mps = 1.5;
+  double kinematic_lat_vel_std_mps = 5.0;
+  double kinematic_lon_vel_gate_mps = 8.0;
+  double kinematic_lat_vel_gate_mps = 4.0;
+  double kinematic_lon_accel_limit_mps2 = 6.0;
+  double kinematic_lat_accel_limit_mps2 = 4.0;
+  // Zero world-frame ay when |SL_l| (or |y|) >= this, or in left/right side
+  // regions. <=0 disables the |l| gate; side-region still zeros ay.
+  double kinematic_zero_ay_abs_l_m = 2.5;
 };
 
 struct FreeSpaceConfig {
@@ -182,10 +213,15 @@ struct PlanningMonitorConfig {
   bool enabled = true;
   bool planner_sway_enabled = true;
   bool planner_crosslane_enabled = true;
+  // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
+  // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
+  bool skip_crosslane_in_follow_mode = true;
   double sway_angle_threshold_deg = 45.0;
-  double sway_pair_window_sec = 3.5;
-  double sway_total_window_sec = 9.0;
+  double sway_lat_acc_threshold_mps2 = 0.3;
+  double sway_pair_window_sec = 3.0;
+  double sway_total_window_sec = 6.0;
   std::size_t sway_min_count = 3;
+  std::size_t sway_brake_min_count = 4;
   double crosslane_ego_half_width_m = 1.3;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
@@ -204,6 +240,19 @@ struct PlanningMonitorConfig {
   double road_departure_max_freespace_s_m = 2.0;
   // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
+  bool hard_steering_enabled = true;
+  double hard_steering_speed_threshold_kph = 5.0;
+  double hard_steering_timer_sec = 0.2;
+  double hard_steering_nominal_period_sec = 0.1;
+  double hard_steering_max_delta_time_sec = 1.0;
+  std::vector<double> hard_steering_speed_steer_rate_limit_x = {
+      0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 70.0, 90.0, 110.0};
+  std::vector<double> hard_steering_speed_steer_rate_limit_y = {
+      200.0, 200.0, 200.0, 150.0, 140.0, 90.0, 70.0, 55.0, 45.0};
+  std::vector<double> hard_steering_kappa_steer_angle_limit_x = {
+      0.0, 0.005, 0.01, 0.02, 0.04, 0.06, 0.08, 0.10};
+  std::vector<double> hard_steering_kappa_steer_angle_limit_y = {
+      40.0, 97.0, 153.0, 266.0, 486.0, 694.0, 888.0, 900.0};
 };
 
 struct DynamicsMonitorConfig {
@@ -228,16 +277,14 @@ struct DynamicsMonitorConfig {
   std::size_t front_right_slip_count_threshold = 5;
   std::size_t rear_left_slip_count_threshold = 5;
   std::size_t rear_right_slip_count_threshold = 5;
-  double vehicle_ltr_threshold = 0.8;
+  double vehicle_ltr_threshold = 0.5;
   double vehicle_rollover_timer_sec = 0.2;
   double rollover_center_of_mass_height_m = 1.878;
   double rollover_track_width_m = 1.97;
   double gravity_mps2 = 9.8;
-  bool rollover_warning_enabled = true;
-  double rollover_warning_lat_accel_mps2 = 3.0;
-  double rollover_warning_min_yaw_rate_radps = 0.05;
-  double rollover_warning_min_speed_mps = 1.0;
-  std::size_t rollover_warning_consecutive_frames = 3;
+  double rollover_min_speed_mps = 1.0;
+  double rollover_min_yaw_rate_radps = 0.05;
+  std::size_t rollover_consecutive_frames = 2;
   double drifting_speed_threshold_kph = 15.0;
   double drifting_lat_accel_gate_mps2 = 3.0;
   double drifting_max_steer_rate_degps = 200.0;
@@ -262,9 +309,9 @@ struct PredictionObstacleCollisionConfig {
   double future_trajectory_horizon_sec = 5.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
-  // true  = constant-velocity from (vx, vy)
-  // false = prediction_trajectories, CV fallback if empty
-  bool use_constant_velocity_trajectory = true;
+  // true  = kinematic (v, a) from the current state
+  // false = prediction_trajectories, kinematic fallback if empty
+  bool use_kinematic_trajectory = true;
 };
 
 struct OccCollisionConfig {
@@ -283,7 +330,12 @@ struct OccCollisionConfig {
 
 struct FrontVehicleCollisionAlarmConfig {
   bool enabled = true;
-  double ttc_sec = 3.0;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
+  // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
+  double ttc_sec = 4.0;
+  // Corridor WARNING OR: bumper gap in [0, this) meters. 0 disables.
+  double warning_longitudinal_distance_m = 2.0;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
   // floor; ledger IMM/CRIT also need TTC and hard_brake_distance.
   double hard_brake_decel_mps2 = 3.0;
@@ -297,7 +349,10 @@ struct FrontVehicleCollisionAlarmConfig {
 
 struct FrontVruCollisionAlarmConfig {
   bool enabled = true;
-  double ttc_sec = 3.0;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
+  // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
+  double ttc_sec = 4.0;
   double hard_brake_decel_mps2 = 2.0;
   double critical_decel_mps2 = 4.0;
   double hard_brake_distance_m = 25.0;
@@ -312,7 +367,7 @@ struct FrontBlindZoneAlarmConfig {
   std::size_t consecutive_frames = 3;
   // Presence alert only in [0, max) kph; above this, FCW covers front risk.
   double max_ego_speed_kph = 15.0;
-  // Only VEHICLE / VRU are considered. true also accepts UNKNOWN types.
+  // Only VRU are considered. true also accepts UNKNOWN types.
   bool allow_unknown = false;
   // Same-target FRONT_VEHICLE / FRONT_VRU this frame → no HMI / no ledger.
   bool suppress_when_front_collision = true;
@@ -331,6 +386,15 @@ struct SideSqueezeAlarmConfig {
   // closing so residual vy cannot make TTC. Suppress occupancy when lateral
   // departing speed is too high (not a squeeze).
   double min_lat_closing_mps = 0.4;
+  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
+  double lat_ttc_safety_margin_m = 0.1;
+  // true: v_close from Frenet SL_l_dot (dl/dt). false: body-frame vel_y_rel.
+  // Occupancy gap / departing still use vel_y_rel.
+  bool use_frenet_lat_ttc = true;
+  // Same-direction TTC: heading must point toward the path by at least this
+  // (deg). Blocks inner-curve parallel traffic where |θ|·speed looks like
+  // v_close. Occupancy and oncoming (|Δh|>45°) skip this. 0 disables.
+  double min_inward_heading_deg = 8.0;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
   double imminent_ttc_lat_sec = 1.5;
@@ -365,6 +429,8 @@ struct SideMergingAlarmConfig {
   bool require_lane_merge_context = true;
   // Kinematics gate (required for WARNING / IMMINENT / CRITICAL).
   double min_lat_closing_mps = 0.4;
+  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
+  double lat_ttc_safety_margin_m = 0.1;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
   // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
@@ -396,12 +462,15 @@ struct RearFastApproachingAlarmConfig {
   bool enabled = true;
   // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.
   double min_closing_speed_mps = 0.5;
-  double ttc_sec = 3.0;
+  double ttc_sec = 4.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
   // Deviation side (OR): path [5,60] m mean |y|>0.2, ego turn signal,
   // lead LC (body turn or maneuver 3/5), or pressing a LANE_MARK.
   // Then AND gap TTC < ttc_sec. Lane press uses planning_monitor half-width.
+  // HMI left/right follows the hit obstacle's SL_l (fallback y; + = left).
+  // |lateral| ≤ 0.2 m falls back to the deviation side. Ledger still forbids
+  // the deviation side.
 };
 
 struct MultipleVruAlarmConfig {
@@ -426,6 +495,15 @@ struct PotentialCutInAlarmConfig {
   // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
   double min_lat_closing_mps = 0.4;
+  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
+  double lat_ttc_safety_margin_m = 0.1;
+  // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
+  // false: body-frame vel_y_rel.
+  bool use_frenet_lat_ttc = true;
+  // Body or Cartesian velocity must point toward the path by at least this
+  // (deg). Velocity covers lane-change yaw lag; inner-curve parallel traffic
+  // still fails because its velocity follows the lane. 0 disables.
+  double min_inward_heading_deg = 4.0;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
   // WARNING = lateral TTC AND longitudinal relevance at that arrival time.
@@ -444,7 +522,7 @@ struct WrongWayVehicleAlarmConfig {
   bool enabled = true;
   double min_heading_diff_deg = 150.0;
   double min_speed_mps = 1.0;
-  // Corridor intercept horizon (collision TTC / soft TTC + lateral arrival).
+  // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   // Required for every candidate that already passed speed + heading; is_static
   // does not skip intercept.
   double ttc_sec = 3.0;
@@ -480,12 +558,14 @@ struct ClassifiedRiskConfig {
 // crossing, no gap ladder). Does not use ego_predicted_trajectory coasting.
 struct PlatoonSafetyConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
   double same_direction_heading_deg = 60.0;
   // Path-collision search horizon / WARNING hit gate (s). Sweep is along the
-  // control-adjusted planning trajectory (planning v/relative_time), not the
-  // coasting ego_predicted_trajectory.
-  double warning_ttc_sec = 3.0;
+  // control-adjusted planning trajectory (planning v/relative_time) at 0.2 s
+  // steps, not the coasting ego_predicted_trajectory.
+  double warning_ttc_sec = 4.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
   // CRITICAL required-decel floor (m/s^2).
@@ -532,8 +612,6 @@ struct LateralEscapeConfig {
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;
-  bool require_lane_boundary = true;
-  double min_restricted_line_clearance_m = 0.05;
   double lateral_buffer_m = 0.2;
   double steering_cmd_deg = 60.0;
   double steering_rate_degps = 120.0;
@@ -562,6 +640,14 @@ struct LateralEscapeConfig {
   bool require_dashed_marking = true;
   // In-lane dodge cap, LOCP-style remaining width clamp.
   double in_lane_max_offset_m = 0.5;
+  // Extra lateral margin when shrinking a selected passable gap to
+  // vehicle-center lat_search_space:
+  // [l_min + half_w + buffer, l_max - half_w - buffer].
+  double lat_search_buffer_m = 0.2;
+  // LTCP stitch: max |stitch_l - ego_l| to accept previous quintic start.
+  double max_stitch_err_m = 1.2;
+  // Drop lat_search intervals narrower than this (m).
+  double lat_search_min_width_m = 0.2;
   double neighbor_min_abs_l_m = 3.0;
   double coverage_min_m = 10.0;
   double coverage_decel_mps2 = 2.0;
@@ -604,8 +690,11 @@ struct VirtualSceneRuntimeConfig {
 // ---------------------------------------------------------------------------
 
 struct SafetyGuardianConfig {
-  // Skip full pipeline when HNP not ready (mirrors safety.cc). Default: always run.
+  // When true, still run the full pipeline; suppress published control/alarms
+  // until IsHnpStatusReady (CONTROL / MRM). Default: always publish.
   bool require_hnp_ready_to_run = false;
+
+  DebugConfig debug;
 
   // Runtime / gate
   StagePipelineConfig stage;

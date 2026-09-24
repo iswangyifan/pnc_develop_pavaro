@@ -10,6 +10,7 @@
 #include <string>
 
 #include "common/risk/risk_evidence.h"
+#include "common/types/ego_state.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
@@ -25,7 +26,8 @@ inline double ObstacleConfidence(const WorldModelObstacle& obstacle) {
 
 inline void FillObstacleCollisionDetails(const WorldModelObstacle& obstacle,
                                          RiskDirection direction,
-                                         ObstacleCollisionDetails* details) {
+                                         ObstacleCollisionDetails* details,
+                                         const EgoState* ego = nullptr) {
   if (details == nullptr) {
     return;
   }
@@ -44,6 +46,13 @@ inline void FillObstacleCollisionDetails(const WorldModelObstacle& obstacle,
   details->lateral_distance_m = std::fabs(obstacle.sl_coordinate.SL_l);
   details->center_distance_m = std::hypot(obstacle.x, obstacle.y);
   details->confidence = ObstacleConfidence(obstacle);
+  if (direction == RiskDirection::FRONT && ego != nullptr && ego->valid) {
+    const double lead_speed = std::fmax(
+        0.0, obstacle.vx * std::cos(ego->loc_heading) +
+                 obstacle.vy * std::sin(ego->loc_heading));
+    details->d_rss_m = ComputeLongitudinalRssDistanceM(
+        std::fmax(0.0, ego->speed_mps), lead_speed);
+  }
 }
 
 inline void FillObstacleNearDetails(const WorldModelObstacle& obstacle,
@@ -65,7 +74,7 @@ inline void FillObstacleNearDetails(const WorldModelObstacle& obstacle,
 inline RiskEvidence BuildObstacleCollisionEvidence(
     RiskType type, RiskSeverity severity, const char* reason,
     RiskDirection direction, const SuggestedAction& suggested_action,
-    const WorldModelObstacle* obstacle) {
+    const WorldModelObstacle* obstacle, const EgoState* ego = nullptr) {
   RiskEvidence evidence;
   evidence.type = type;
   evidence.severity = severity;
@@ -74,9 +83,10 @@ inline RiskEvidence BuildObstacleCollisionEvidence(
   ObstacleCollisionDetails details;
   details.direction = direction;
   if (obstacle != nullptr) {
-    FillObstacleCollisionDetails(*obstacle, direction, &details);
+    FillObstacleCollisionDetails(*obstacle, direction, &details, ego);
   }
   evidence.details = details;
+  FillSuggestedAction(&evidence);
   return evidence;
 }
 
@@ -103,6 +113,7 @@ inline RiskEvidence BuildObstacleNearEvidence(
     details.v_close_mps = v_close_mps;
   }
   evidence.details = details;
+  FillSuggestedAction(&evidence);
   return evidence;
 }
 
@@ -110,10 +121,11 @@ inline RiskEvidence BuildEgoPlanningEvidence(
     RiskType type, const std::string& reason, const std::string& side,
     const std::string& metric_name, double metric_value,
     const std::string& metric_unit, double duration_sec,
-    int oscillation_count = 0) {
+    int oscillation_count = 0,
+    RiskSeverity severity = RiskSeverity::WARNING) {
   RiskEvidence evidence;
   evidence.type = type;
-  evidence.severity = RiskSeverity::WARNING;
+  evidence.severity = severity;
   evidence.reason = reason;
   EgoPlanningDetails details;
   details.side = side;

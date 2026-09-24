@@ -10,6 +10,7 @@
 #include "common/types/ego_state.h"
 #include "common/util/coordinate.h"
 #include "common/world/lane_topology_calculator.h"
+#include "common/world/target_lateral_buffer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +30,8 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
 }
 
 void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
-                                    bool is_virtual, WorldModel* world_model) {
+                                    bool is_virtual, double lateral_buffer_m,
+                                    WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
@@ -58,6 +60,7 @@ void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
       world_polygon.points.emplace_back(world_point);
     }
     if (!world_polygon.points.empty()) {
+      ApplyTargetLateralBuffer(lateral_buffer_m, &world_polygon);
       world_model->occ_polygons.emplace_back(std::move(world_polygon));
     }
   }
@@ -130,7 +133,8 @@ WorldModelObstacle ToWorldModelObstacle(
 }
 
 void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
-                               bool is_virtual, WorldModel* world_model) {
+                               bool is_virtual, double lateral_buffer_m,
+                               WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
@@ -138,8 +142,10 @@ void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
       world_model->prediction_obstacles.size() +
       snapshot.prediction_obstacle_size());
   for (const auto& prediction_obstacle : snapshot.prediction_obstacle()) {
-    world_model->prediction_obstacles.emplace_back(
-        ToWorldModelObstacle(prediction_obstacle, is_virtual));
+    WorldModelObstacle world_obstacle =
+        ToWorldModelObstacle(prediction_obstacle, is_virtual);
+    ApplyTargetLateralBuffer(lateral_buffer_m, &world_obstacle);
+    world_model->prediction_obstacles.emplace_back(std::move(world_obstacle));
   }
   world_model->has_prediction_obstacles =
       !world_model->prediction_obstacles.empty();
@@ -240,6 +246,40 @@ void AppendCubicLane(const std::string& id, const std::string& type,
   }
   if (world_line.points.size() >= 2) {
     world_model->lane_lines.emplace_back(std::move(world_line));
+  }
+}
+
+void AppendLeadReferenceLine(const LaneSnapshot& reference_lines,
+                             WorldModel* world_model) {
+  if (world_model == nullptr) {
+    return;
+  }
+  world_model->has_lead_reference_line = false;
+  world_model->lead_reference_line = WorldModelLaneLine{};
+  if (!reference_lines.has_message) {
+    return;
+  }
+  for (const auto& line : reference_lines.lines) {
+    if (line.type != "REFERENCE_LINE_LEAD_VEHICLE" || line.points.size() < 2) {
+      continue;
+    }
+    WorldModelLaneLine lead_line;
+    lead_line.id = line.id;
+    lead_line.type = line.type;
+    lead_line.source = line.source;
+    lead_line.points.reserve(line.points.size());
+    for (const auto& point : line.points) {
+      if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+        continue;
+      }
+      lead_line.points.push_back({point.x, point.y});
+    }
+    if (lead_line.points.size() < 2) {
+      continue;
+    }
+    world_model->lead_reference_line = std::move(lead_line);
+    world_model->has_lead_reference_line = true;
+    return;
   }
 }
 
@@ -644,7 +684,9 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   const auto& input_snapshot = frame->input_snapshot();
-  const auto& config = injector_->internal()->config().world_model;
+  const auto& root_config = injector_->internal()->config();
+  const auto& config = root_config.world_model;
+  const double lateral_buffer_m = root_config.debug.target_lateral_buffer_m;
   auto* world_model = frame->mutable_world_model();
   *world_model = WorldModel{};
   auto* ego_model = frame->mutable_ego_model();
@@ -716,6 +758,14 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
         chassis.vehicle_body_info().is_trailer_jointed();
     chassis_state->ebs_vehicle_mass_kg =
         chassis.vehicle_body_info().vehicle_mass_kg();
+    chassis_state->has_ipts_function_mode_req = false;
+    chassis_state->ipts_function_mode_req = 0;
+    if (chassis.has_vehicle_body_info() &&
+        chassis.vehicle_body_info().has_ipts_function_mode_req()) {
+      chassis_state->has_ipts_function_mode_req = true;
+      chassis_state->ipts_function_mode_req = static_cast<uint32_t>(
+          chassis.vehicle_body_info().ipts_function_mode_req());
+    }
     chassis_state->valid =
         vehicle_speed.isvalid() && IsFiniteChassisState(*chassis_state);
     // Keep the copied chassis even when speed is invalid so steer-only checks
@@ -764,20 +814,20 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
               config.topic_timeout_sec);
   if (prediction_fresh) {
     AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
-                              world_model);
+                              lateral_buffer_m, world_model);
   }
   if (input_snapshot.has_virtual_prediction) {
     AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
-                              world_model);
+                              lateral_buffer_m, world_model);
   }
 
-  const auto& occ_config = injector_->internal()->config().occ_collision;
+  const auto& occ_config = root_config.occ_collision;
   const bool occ_obstacles_fresh = IsFresh(input_snapshot.occ_obstacles,
                                            frame->timestamp_sec(),
                                            occ_config.topic_timeout_sec);
   if (occ_obstacles_fresh) {
     AppendOccObstaclesToWorldModel(input_snapshot.occ_obstacle_snapshot, false,
-                                   world_model);
+                                   lateral_buffer_m, world_model);
   }
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();
 
@@ -794,6 +844,14 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     lane_topology_history_.clear();
     world_model->has_lane_topology = false;
     world_model->lane_topology = WorldModelLaneTopologySet{};
+  }
+
+  const bool reference_lines_fresh =
+      IsFresh(input_snapshot.reference_lines, frame->timestamp_sec(),
+              config.topic_timeout_sec);
+  if (reference_lines_fresh) {
+    AppendLeadReferenceLine(input_snapshot.reference_line_snapshot,
+                            world_model);
   }
 
   UpdateEgoHistoryPath(frame, world_model);

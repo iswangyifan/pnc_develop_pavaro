@@ -128,6 +128,23 @@ function finiteOrNull(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) ? value : null;
 }
 
+export function frameProcessTimeMs(
+  frame: SafetyGuardianDebugFrame,
+): number | null {
+  const recorded = finiteOrNull(frame.process_time_ms);
+  if (recorded != null) {
+    return recorded;
+  }
+  const groups = buildTaskTraceGroups(frame.task_trace ?? []);
+  const stageDurations = groups.map((group) =>
+    finiteOrNull(taskTraceGroupDurationMs(group)),
+  );
+  if (!stageDurations.some((value) => value != null)) {
+    return null;
+  }
+  return stageDurations.reduce((sum, duration) => sum + (duration ?? 0), 0);
+}
+
 export function buildTaskTimingSeries(
   frames: SafetyGuardianDebugFrame[],
 ): TaskTimingSeries {
@@ -182,23 +199,15 @@ export function buildTaskTimingSeries(
 
   frames.forEach((frame, index) => {
     const groups = buildTaskTraceGroups(frame.task_trace ?? []);
-    const stageDurations = groups.map((group) =>
-      finiteOrNull(taskTraceGroupDurationMs(group)),
-    );
-    const hasStageDuration = stageDurations.some((value) => value != null);
-    const stageTotal = stageDurations.reduce(
-      (sum, duration) => sum + (duration ?? 0),
-      0,
-    );
-    const totalDuration = hasStageDuration ? stageTotal : null;
+    const totalDuration = frameProcessTimeMs(frame);
     durationById.get(TOTAL_TIME_ITEM_ID)![index] = totalDuration;
     percentById.get(TOTAL_TIME_ITEM_ID)![index] =
-      totalDuration != null && stageTotal > 0 ? 100 : null;
+      totalDuration != null && totalDuration > 0 ? 100 : null;
     const percentOf = (duration: number | null): number | null => {
-      if (duration == null || stageTotal <= 0) {
+      if (duration == null || totalDuration == null || totalDuration <= 0) {
         return null;
       }
-      return (100 * duration) / stageTotal;
+      return (100 * duration) / totalDuration;
     };
     groups.forEach((group) => {
       const stageId = taskTimingItemId("stage", group.name);

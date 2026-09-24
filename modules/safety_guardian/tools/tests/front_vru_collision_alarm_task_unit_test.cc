@@ -59,13 +59,44 @@ SafetyGuardianConfig MakeConfig() {
   return config;
 }
 
-Frame MakeFrame() {
+Frame MakeFrame(double ego_speed_mps = 20.0) {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
+  ego->state.speed_mps = ego_speed_mps;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
+  return frame;
+}
+
+void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
+             double length) {
+  input->lead_vehicles.received = true;
+  input->lead_vehicles.last_receive_time_sec = 1.0;
+  auto* lead = input->lead_vehicles_snapshot.add_lead_vehicles();
+  lead->set_id(id);
+  lead->mutable_position()->set_x(center_x);
+  lead->mutable_position()->set_y(center_y);
+  lead->mutable_position()->set_theta(0.0);
+  lead->set_length(length);
+  lead->set_width(2.55);
+}
+
+Frame MakeFrameWithLead(double lead_center_x, double lead_length) {
+  InputSnapshot input;
+  AddLead(&input, 99990, lead_center_x, 0.0, lead_length);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
   ego->state.speed_mps = 20.0;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
   return frame;
 }
 
@@ -118,9 +149,10 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
       MakeVru(21, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = false;
-  obstacle.ttc_sec = 3.5;
+  obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = 0.4;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 3.5);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pedestrian ttc execute 2");
@@ -133,34 +165,52 @@ void TestPedestrianTtcLatchesAfterThreeFrames() {
              "pedestrian ttc should write classified evidence");
 }
 
-void TestBicycleCrossingSoftNeedsLateralArrival() {
+void TestSkipsWhenEgoSpeedNotAboveMin() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(0.2);
+  auto obstacle =
+      MakeVru(21, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_l = 0.4;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 3.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "stopped ego execute");
+  ExpectTrue(!AlarmActive(frame),
+             "ego speed at min_ego_speed_mps should not latch VRU FCW");
+}
+
+void TestBicycleCrossingSoftTtcDoesNotAlarm() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(22, WorldModelObstacle::ObstacleType::BICYCLE);
   obstacle.region.right_crossing_area = true;
   obstacle.ttc_sec = 2.0;
   obstacle.sl_coordinate.SL_l = -4.0;
-  obstacle.sl_coordinate.SL_l_dot = 0.5;  // pred |l|=3.0 > half_width 1.3
+  obstacle.sl_coordinate.SL_l_dot = 0.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing soft without lat");
   ExpectTrue(!AlarmActive(frame),
-             "crossing soft TTC without lateral arrival must not alarm");
+             "crossing soft TTC without body collision must not alarm");
 }
 
-void TestBicycleCrossingSoftWithLateralArrivalLatches() {
+void TestBicycleCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(29, WorldModelObstacle::ObstacleType::BICYCLE);
   obstacle.region.right_crossing_area = true;
   obstacle.ttc_sec = 2.0;
   obstacle.sl_coordinate.SL_l = -3.0;
-  obstacle.sl_coordinate.SL_l_dot = 1.0;  // pred |l|=1.0 < half_width 1.3
+  obstacle.sl_coordinate.SL_l_dot = 1.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing soft+lat execute");
-  ExpectTrue(AlarmActive(frame),
-             "bicycle crossing soft TTC with lateral arrival should latch");
+  ExpectTrue(!AlarmActive(frame),
+             "bicycle crossing soft TTC with lateral arrival must not alarm");
 }
 
 void TestBicycleCrossingCollisionTtcLatches() {
@@ -177,6 +227,36 @@ void TestBicycleCrossingCollisionTtcLatches() {
   ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing coll ttc execute");
   ExpectTrue(AlarmActive(frame),
              "bicycle crossing collision_info.ttc should latch");
+}
+
+void TestVruCrossingCollisionPastLeadDoesNotAlarm() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVru(40, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.right_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::RIGHT, 1.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru crossing past lead execute");
+  ExpectTrue(!AlarmActive(frame),
+             "VRU crossing collision past the lead rear must not alarm");
+}
+
+void TestVruCrossingCollisionWithinLeadStillFires() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVru(41, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.right_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::RIGHT, 1.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru crossing within lead execute");
+  ExpectTrue(AlarmActive(frame),
+             "VRU crossing collision in front of the lead rear should fire");
 }
 
 void TestVehicleIgnored() {
@@ -262,7 +342,7 @@ void TestVruCollisionTtcPreferredOverGapTtc() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru collision ttc execute");
-  ExpectTrue(AlarmActive(frame), "vru body-overlap ttc should override gap ttc");
+  ExpectTrue(AlarmActive(frame), "vru body-overlap ttc should latch");
 }
 
 void TestVruFrontCollisionWithoutRegion() {
@@ -277,7 +357,7 @@ void TestVruFrontCollisionWithoutRegion() {
   ExpectTrue(AlarmActive(frame), "FRONT_LEFT contact should classify as corridor");
 }
 
-void TestMovingCorridorLateralMissDoesNotAlarm() {
+void TestMovingCorridorWithoutCollisionTtcDoesNotAlarm() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(31, WorldModelObstacle::ObstacleType::PEDESTRIAN);
@@ -288,12 +368,12 @@ void TestMovingCorridorLateralMissDoesNotAlarm() {
   obstacle.sl_coordinate.SL_l_dot = 4.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "moving vru corridor lat miss");
+  ExpectTrue(RunTimes(&task, &frame, 3), "moving vru corridor no coll ttc");
   ExpectTrue(!AlarmActive(frame),
-             "moving corridor VRU that misses laterally must not alarm");
+             "moving corridor VRU without body-overlap TTC must not alarm");
 }
 
-void TestStaticCorridorTtcWithoutLatArrivalLatches() {
+void TestStaticCorridorSoftTtcDoesNotLatch() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(32, WorldModelObstacle::ObstacleType::PEDESTRIAN);
@@ -304,9 +384,9 @@ void TestStaticCorridorTtcWithoutLatArrivalLatches() {
   obstacle.sl_coordinate.SL_l_dot = 0.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "static vru corridor ttc");
-  ExpectTrue(AlarmActive(frame),
-             "static corridor VRU still uses 1D TTC without intercept");
+  ExpectTrue(RunTimes(&task, &frame, 3), "static vru corridor soft ttc");
+  ExpectTrue(!AlarmActive(frame),
+             "static corridor VRU must not latch on soft TTC without collision");
 }
 
 }  // namespace
@@ -315,17 +395,20 @@ void TestStaticCorridorTtcWithoutLatArrivalLatches() {
 
 int main() {
   deepway::safety_guardian::TestPedestrianTtcLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestBicycleCrossingSoftNeedsLateralArrival();
-  deepway::safety_guardian::TestBicycleCrossingSoftWithLateralArrivalLatches();
+  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
+  deepway::safety_guardian::TestBicycleCrossingSoftTtcDoesNotAlarm();
+  deepway::safety_guardian::TestBicycleCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
   deepway::safety_guardian::TestBicycleCrossingCollisionTtcLatches();
+  deepway::safety_guardian::TestVruCrossingCollisionPastLeadDoesNotAlarm();
+  deepway::safety_guardian::TestVruCrossingCollisionWithinLeadStillFires();
   deepway::safety_guardian::TestVehicleIgnored();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithDistanceGate();
   deepway::safety_guardian::TestHardBrakeNeedsClosing();
   deepway::safety_guardian::TestVruCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestVruFrontCollisionWithoutRegion();
-  deepway::safety_guardian::TestMovingCorridorLateralMissDoesNotAlarm();
-  deepway::safety_guardian::TestStaticCorridorTtcWithoutLatArrivalLatches();
+  deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
+  deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
