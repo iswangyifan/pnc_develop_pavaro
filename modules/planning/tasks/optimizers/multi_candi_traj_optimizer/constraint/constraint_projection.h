@@ -131,6 +131,11 @@ class ConstraintProjection {
                                 const std::vector<State>& X_ref,
                                 double direction, WallStyle style);
 
+  // 参考轨迹没碰到的障碍物：种子从侧面经过它的那几步，按种子所在那侧加一道
+  // 不许再靠近的墙。种子本身满足它，只拦被别的障碍物推过来的横移。
+  void AppendSideGuardHalfPlanes(const ConstraintObstacle& obs,
+                                 const std::vector<State>& X_ref);
+
   // 某步交集为空时，把障碍物半平面从"含舒适余量"逐级退向"车身 + 硬间距"。
   void RelaxInfeasibleSteps(const std::vector<State>& X_ref);
 

@@ -832,6 +832,7 @@ void ConstraintProjection::BuildStepConstraints(
     const PassDecision decision = DetermineObstaclePassDirection(
         frame, reference_line_info, obs, X_ref, tx_ref, ty_ref, &style);
     if (decision == PassDecision::kNoConflict) {
+      AppendSideGuardHalfPlanes(obs, X_ref);
       continue;
     }
     const double direction = decision == PassDecision::kEvadeLeft    ?  1.0
@@ -947,6 +948,41 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     }
 
     append(n, support);
+  }
+}
+
+void ConstraintProjection::AppendSideGuardHalfPlanes(
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref) {
+  int guarded_steps = 0;
+  for (int i = 1; i <= horizon_; ++i) {
+    const ConvexCollisionPoly& full = obs.collision_polys[i];
+    if (!full.valid) {
+      continue;
+    }
+    const Position p_ref = X_ref[i].head<2>();
+    if (SignedDistance(full, p_ref) > kConflictRange) {
+      continue;
+    }
+    const Position n_ego(-std::sin(X_ref[i](2)), std::cos(X_ref[i](2)));
+    const ConvexCollisionPoly& geo =
+        obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
+    // 种子整个在它左边或右边、余量也够时才建；前后错开的步不管，纵向归 EUDM。
+    for (const double side : {1.0, -1.0}) {
+      const Position n = side * n_ego;
+      const double b = SupportValue(full, n);
+      if (n.dot(p_ref) < b) {
+        continue;
+      }
+      step_half_planes_[i].push_back({n, b});
+      step_relaxed_b_[i].push_back(
+          std::min(b, SupportValue(geo, n) + kRoadBoundsLimitBuffer));
+      ++guarded_steps;
+      break;
+    }
+  }
+  if (guarded_steps > 0) {
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " side guard on " << guarded_steps << " steps";
   }
 }
 
