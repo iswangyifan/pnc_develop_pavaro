@@ -1076,7 +1076,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260921.091555;
+    (*nv_ptr_)["lat_controller_version"] = 20260922.171555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
@@ -2470,7 +2470,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     lat_control_log_file_ << lat_csv_frame_id++ << ", "
                           << local_view.hnp_status->status() << ", "
                           << debug->mpc_l_error() << ", "
-                          << lateral_error_raw_ << ", "
+                          << lateral_error_before_ << ", "
                           << debug->heading_error() * kRadToDeg << ", "
                           << pnc::NormalizeAngle(0.0 - matched_position_point_.path_point().theta()) * kRadToDeg << ", "
                           << heading_error_before_ * kRadToDeg << ", "
@@ -2488,7 +2488,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
                           << (yaw_rate_error - prev_yaw_rate_error_) / 0.01 << ", "
                           << steer_angle_yaw_rate * kRadToSteerDeg << ", "
                           << steer_angle_e2_ss * kRadToSteerDeg << ", "
-                          << (debug->mpc_l_error() - prev_lateral_error_) / FLAGS_control_period << ", "
+                          << (debug->mpc_l_error() - lateral_error_before_) / FLAGS_control_period << ", "
                           << max_kappa << ", "
                           << steer_angle_raw * kRadToSteerDeg << ", "
                           << mpc_steer_blended_deg << ", "
@@ -2777,28 +2777,33 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
       std::sin(matched_position_point_.path_point().theta());
 
   double lateral_error = cos_matched_theta * dy - sin_matched_theta * dx;
-  lateral_error_raw_ = lateral_error;
   // lateral_error = lateral_error_mean_filter_.Update(lateral_error);
  
-  // 横向误差变化太大（单帧0.01m, 每秒超过0.5m）时做滤波，95%历史数据
+  // 横向误差变化太大（单帧0.02m, 每秒超过1.0m）时做滤波，95%历史数据
+  // zjc@20260922 Fix step_input judgment condition
+  // 判断阶跃应该使用原始值的变化率，而不是滤波后的变化率，否则误判阶跃
   double diff_lateral_error = 
-    (lateral_error - prev_lateral_error_) / FLAGS_control_period;
-  const double KDiffLateralERROR = 0.5;
+    (lateral_error - lateral_error_before_) / FLAGS_control_period;
+  lateral_error_before_ = lateral_error;
+  const double KDiffLateralERROR = 1.0;
   if (std::fabs(diff_lateral_error) >= KDiffLateralERROR) {
     AERROR << "Abnormal lateral error changes !!!";
     const double kAlpha = 0.05;
     lateral_error = kAlpha * lateral_error + (1 - kAlpha) * prev_lateral_error_;
+    ADEBUG << "kAlpha_laterr: " << kAlpha;
   } else {
     // 此处横向误差和航向误差要对齐，航向误差均值滤波有延迟，横向误差也要做滤波才能对齐
     lateral_error = 0.5 * lateral_error + 0.5 * prev_lateral_error_;
+    ADEBUG << "kAlpha_laterr: " << 0.5;
   }
   if(nv_ptr_ != nullptr) {
-    (*nv_ptr_)["lateral_error_raw"] = lateral_error_raw_;
+    (*nv_ptr_)["lateral_error_raw"] = lateral_error_before_;
     (*nv_ptr_)["diff_lateral_error"] = diff_lateral_error;
     (*nv_ptr_)["lateral_error_used"] = lateral_error;
   }
   debug->set_mpc_l_error(lateral_error);
-  ADEBUG << "lateral_error_raw: " << lateral_error_raw_;
+  ADEBUG << "lateral_error_raw: " << lateral_error_before_;
+  ADEBUG << "diff_lateral_error: " << diff_lateral_error;
   ADEBUG << "lateral_error_used: " << lateral_error;
  
   // 航向角误差
@@ -2851,26 +2856,27 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   }
 
   // zjc@20260720: Abnormal heading error changes
-  if(nv_ptr_ != nullptr) {
-    (*nv_ptr_)["heading_error_raw"] = heading_error;
-  }
+  // zjc@20260922 Fix step_input judgment condition
   double diff_heading_error = 
     (heading_error - heading_error_before_) / FLAGS_control_period;
+  heading_error_before_ = heading_error;
   const double KDiffHeadingERROR = 8.0 / kRadToDeg;
   if (std::fabs(diff_heading_error) >= KDiffHeadingERROR) {
     AERROR << "Abnormal heading error changes !!!";
     const double kAlpha = 0.05;
-    heading_error = kAlpha * heading_error + (1 - kAlpha) * heading_error_before_;
+    heading_error = kAlpha * heading_error + (1 - kAlpha) * prev_heading_error_;
   } else {
-    heading_error = 0.5 * heading_error + 0.5 * heading_error_before_;
+    heading_error = 0.5 * heading_error + 0.5 * prev_heading_error_;
   }
   if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["heading_error_raw"] = heading_error_before_;
     (*nv_ptr_)["diff_heading_error"] = diff_heading_error;
     (*nv_ptr_)["heading_error_filtered"] = heading_error;
     (*nv_ptr_)["theta_bias"] = theta_bias;
   }
-  heading_error_before_ = heading_error;
+  prev_heading_error_ = heading_error;
   ADEBUG << "old_heading_error_filtered: " << heading_error;
+  ADEBUG << "diff_heading_error: " << diff_heading_error;
   ADEBUG << "theta_bias: " << theta_bias;
   ADEBUG << "is_observer_initialized_, theta_bias_: " << is_observer_initialized_ << ", " << theta_bias_;
 
@@ -3227,6 +3233,22 @@ void LatController::UpdateStateBound(
         resample_trajectory[i].path_point().kappa();
     // double kappa = mean_kappa;
     // kappa = pnc::Clamp(kappa, -0.03, 0.03);
+    // zjc@20260921 Straight roads kappa dead zone limitation
+    constexpr double kKappaDeadzone    = 5e-4;
+    constexpr double kKappaTransition  = 1e-3;
+    double kappa_used = kappa;
+    const double abs_k = std::fabs(kappa);
+    if (abs_k < kKappaDeadzone) {
+      kappa_used = 0.0;
+    } else if (abs_k < kKappaTransition) {
+      double ratio = (abs_k - kKappaDeadzone) / (kKappaTransition - kKappaDeadzone);
+      double smooth_t = ratio * ratio * (3.0 - 2.0 * ratio);  // C1 连续的 smoothstep
+      kappa_used = kappa * smooth_t;
+      // kappa_used = kappa * ratio;  // = sign(κ)·(|κ|-deadzone)·ratio
+    } else {
+      kappa_used = kappa;
+    }
+    kappa = pnc::Clamp(kappa_used, -0.1, 0.1);
 
     reference_acceleration_sum_ += resample_trajectory[i].a();
 
