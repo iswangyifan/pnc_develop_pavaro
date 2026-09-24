@@ -25,6 +25,7 @@ constexpr double kNearbyRearSMinM = -80.0;
 constexpr double kNearbyRearAbsLM = 6.0;
 
 // Vehicle-frame lateral gate (Planning: +y = left). Ignore near-zero noise.
+// Path mean-|y| uses RearFastApproachingAlarmConfig.path_lateral_eps_m.
 constexpr double kLaneChangeLateralEpsM = 0.2;
 constexpr double kLaneChangeSampleSMinM = 5.0;
 constexpr double kLaneChangeSampleSMaxM = 60.0;
@@ -58,7 +59,9 @@ bool NearbyRear(const WorldModelObstacle& obstacle) {
 }
 
 // Infer LC side from planning path lateral offset.
-LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary) {
+LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary,
+                                       double path_lateral_eps_m) {
+  const double eps = std::max(0.0, path_lateral_eps_m);
   const auto& traj = primary.QueryPlanningTrajectory();
   double sum_y = 0.0;
   std::size_t count = 0;
@@ -88,10 +91,10 @@ LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary) {
   } else {
     return LaneChangeSide::kNone;
   }
-  if (lateral_m > kLaneChangeLateralEpsM) {
+  if (lateral_m > eps) {
     return LaneChangeSide::kLeft;
   }
-  if (lateral_m < -kLaneChangeLateralEpsM) {
+  if (lateral_m < -eps) {
     return LaneChangeSide::kRight;
   }
   return LaneChangeSide::kNone;
@@ -306,12 +309,15 @@ LaneChangeSide InferLanePressSide(const WorldModel& world_model,
 // Deviation = path offset OR lead LC OR turn signal OR pressing a lane line.
 // First non-none cue wins on conflict (path, signal, lead, lane).
 LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
+                                    double path_lateral_eps_m,
                                     const char** source_out) {
   const struct Cue {
     LaneChangeSide side;
     const char* name;
   } cues[] = {
-      {InferPathLaneChangeSide(frame.primary_driver_model()), "path"},
+      {InferPathLaneChangeSide(frame.primary_driver_model(),
+                               path_lateral_eps_m),
+       "path"},
       {InferTurnSignalSide(frame), "signal"},
       {InferLeadLaneChangeSide(frame), "lead"},
       {InferLanePressSide(frame.world_model(), ego_half_width_m), "lane"},
@@ -425,8 +431,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
                            .planning_monitor.crosslane_ego_half_width_m;
   }
   const char* lc_source = "none";
-  const LaneChangeSide lc_side =
-      ResolveDeviationSide(*frame, ego_half_width_m, &lc_source);
+  const LaneChangeSide lc_side = ResolveDeviationSide(
+      *frame, ego_half_width_m, config.path_lateral_eps_m, &lc_source);
   if (lc_side == LaneChangeSide::kNone) {
     consecutive_hit_frames_ = 0;
     ADEBUG << "rear approaching miss=no_deviation_side lc_status="

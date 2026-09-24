@@ -93,6 +93,13 @@ void FillEgo(Frame* frame, double speed_mps) {
   ego->state.speed_mps = speed_mps;
 }
 
+void FillTractorWorldPose(Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->state.world_x = -1721.5;
+  ego->state.world_y = -286.84;
+  ego->state.world_heading = M_PI;
+}
+
 void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
              double length, double heading = 0.0) {
   input->lead_vehicles.received = true;
@@ -796,6 +803,104 @@ void TestSideBandsTractorOnlyExtendRear() {
              "no-trailer right high-risk band should extend 8 m ahead of bumper");
 }
 
+SafetyGuardianConfig MakeTrailerRegionConfig() {
+  SafetyGuardianConfig config;
+  config.ego_region_map.enabled = true;
+  config.ego_region_map.ego_front_offset_m = 6.521;
+  config.ego_region_map.ego_rear_offset_m = 1.454;
+  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_region_map.rear_lane_count = 3.0;
+  config.ego_region_map.default_lane_width_m = 3.75;
+  config.world_model.history_retain_length_m = 50.0;
+  config.trailer_collision.enabled = true;
+  config.trailer_collision.tractor_rear_axle_to_hitch_m = 0.3;
+  config.trailer_collision.hitch_to_trailer_axle_m = 9.0;
+  config.trailer_collision.trailer_front_offset_m = 9.85;
+  config.trailer_collision.trailer_rear_offset_m = 3.07;
+  config.trailer_collision.trailer_half_width_m = 1.275;
+  return config;
+}
+
+void TestRearAreaAnchoredAtTrailerTailWhenPoseValid() {
+  EgoRegionMapTask task(MakeInjector(MakeTrailerRegionConfig()));
+  ExpectTrue(task.Init(), "trailer rear-area init");
+
+  InputSnapshot input;
+  FillValidTrailer(&input, 0.0);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 10.0);
+  FillTractorWorldPose(&frame);
+  FillLocHistoryBehindEgo(&frame);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "trailer rear-area execute");
+
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  ExpectTrue(regions.has_trailer, "valid trailer should populate body");
+  ExpectTrue(regions.ego_rear_area.size() >= 4U,
+             "trailer rear corridor should have a polygon");
+  const double trailer_tail = -(0.3 + 9.0 + 3.07);
+  ExpectNear(PolygonMaxX(regions.ego_rear_area), trailer_tail, 1.0e-3,
+             "rear area near edge should sit on the trailer tail");
+  ExpectTrue(PolygonMaxX(regions.ego_rear_area) < -1.0,
+             "rear area must not stay anchored at the tractor origin");
+  ExpectTrue(PolygonMinX(regions.ego_rear_area) < trailer_tail - 10.0,
+             "rear area should still extend backward along history");
+}
+
+void TestRearAreaFallbackBehindTrailerWithoutHistory() {
+  EgoRegionMapTask task(MakeInjector(MakeTrailerRegionConfig()));
+  ExpectTrue(task.Init(), "trailer rear fallback init");
+
+  InputSnapshot input;
+  FillValidTrailer(&input, 0.0);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 10.0);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "trailer rear fallback execute");
+
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  ExpectTrue(regions.ego_rear_area.size() >= 4U,
+             "no history should still place a rear box at the trailer");
+  const double trailer_tail = -(0.3 + 9.0 + 3.07);
+  ExpectNear(PolygonMaxX(regions.ego_rear_area), trailer_tail, 1.0e-6,
+             "fallback rear box near edge should be the trailer tail");
+  ExpectNear(PolygonMinX(regions.ego_rear_area), trailer_tail - 50.0, 1.0e-6,
+             "fallback rear box should use history retain length behind tail");
+}
+
+void TestRearAreaFollowsArticulatedTrailerTail() {
+  EgoRegionMapTask task(MakeInjector(MakeTrailerRegionConfig()));
+  ExpectTrue(task.Init(), "articulated rear-area init");
+
+  InputSnapshot input;
+  FillValidTrailer(&input, 0.5 * M_PI);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 10.0);
+  FillTractorWorldPose(&frame);
+  FillLocHistoryBehindEgo(&frame);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "articulated rear-area execute");
+
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  ExpectTrue(regions.has_trailer, "articulated trailer should populate body");
+  ExpectTrue(regions.ego_rear_area.size() >= 4U,
+             "articulated rear corridor should have a polygon");
+  const double hitch_x = -0.3;
+  const double trailer_tail_y = -(9.0 + 3.07);
+  ExpectNear(PolygonMaxY(regions.ego_rear_area), trailer_tail_y, 0.5,
+             "rear area near edge should follow the jackknifed trailer tail");
+  ExpectTrue(PolygonMinY(regions.ego_rear_area) < trailer_tail_y - 5.0,
+             "rear area should extend behind the trailer, not along the tractor");
+  ExpectTrue(std::fabs(PolygonMaxX(regions.ego_rear_area) - hitch_x) < 8.0,
+             "articulated rear area should stay near the trailer, not tractor x=0 history");
+}
+
 void TestHighRiskFrontFollowsCurvedPath() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
@@ -923,6 +1028,9 @@ int main() {
   deepway::safety_guardian::TestCutInFollowsCurvedPath();
   deepway::safety_guardian::TestSideBandsIncludeTrailerWhenPoseValid();
   deepway::safety_guardian::TestSideBandsTractorOnlyExtendRear();
+  deepway::safety_guardian::TestRearAreaAnchoredAtTrailerTailWhenPoseValid();
+  deepway::safety_guardian::TestRearAreaFallbackBehindTrailerWithoutHistory();
+  deepway::safety_guardian::TestRearAreaFollowsArticulatedTrailerTail();
   deepway::safety_guardian::TestHighRiskFrontFollowsCurvedPath();
   deepway::safety_guardian::TestHighRiskFrontShortensAtStop();
   deepway::safety_guardian::TestHighRiskFrontCappedAtExtendAlongPath();
