@@ -232,7 +232,9 @@ def analyze(frames):
             result["event_stop_corridor_clearance"][metric_key].append(
                 finite_metric(event.get("stop_corridor_clearance_m"))
             )
-            result["event_time"][metric_key].append(finite_metric(event.get("time_sec")))
+            result["event_time"][metric_key].append(
+                finite_metric(event.get("ttc_sec"))
+            )
             if event_severity == "CRITICAL":
                 result["critical_samples"].append(
                     {
@@ -243,7 +245,7 @@ def analyze(frames):
                         "body": finite_metric(event.get("body_clearance_m")),
                         "buffered": finite_metric(event.get("buffered_clearance_m")),
                         "stop": finite_metric(event.get("stop_corridor_clearance_m")),
-                        "time": finite_metric(event.get("time_sec")),
+                        "time": finite_metric(event.get("ttc_sec")),
                         "reason": str(event.get("reason") or risk.get("reason") or ""),
                     }
                 )

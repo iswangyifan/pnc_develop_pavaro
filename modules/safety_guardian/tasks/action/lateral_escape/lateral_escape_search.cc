@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "tasks/action/lateral_escape/lateral_escape_dynamics.h"
-#include "tasks/action/lateral_escape/lateral_escape_lane.h"
 #include "tasks/action/lateral_escape/lateral_escape_path.h"
 #include "tasks/action/lateral_escape/lateral_escape_selector.h"
 #include "common/geometry/collision_query_engine.h"
@@ -34,6 +33,25 @@ double ElapsedMs(const SteadyClock::time_point& start) {
   return std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(
              SteadyClock::now() - start)
       .count();
+}
+
+std::vector<WorldModelTrajectoryPoint> ToTrajectoryPoints(
+    const std::vector<LateralEscapePathPoint>& path) {
+  std::vector<WorldModelTrajectoryPoint> points;
+  points.reserve(path.size());
+  for (const auto& sample : path) {
+    WorldModelTrajectoryPoint point;
+    point.x = sample.x;
+    point.y = sample.y;
+    point.theta = sample.theta;
+    point.s = sample.s;
+    point.v = sample.v;
+    point.a = sample.acceleration;
+    point.relative_time = sample.relative_time;
+    point.kappa = sample.curvature;
+    points.push_back(point);
+  }
+  return points;
 }
 
 double ComputeClearanceToPolygons(
@@ -109,6 +127,7 @@ double ComputeClearanceToPolygons(
 
 LateralEscapeOption EvaluateEscapeOption(
     const WorldModel& world_model,
+    const EgoModel& ego_model,
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const LateralEscapeConfig& escape_config,
@@ -116,7 +135,10 @@ LateralEscapeOption EvaluateEscapeOption(
     int direction_sign,
     double lateral_shift_m,
     const SteadyClock::time_point& deadline,
-    LateralEscapeSideDebug* debug) {
+    LateralEscapeSideDebug* debug,
+    const LateralEscapeQuinticStitch& prev_stitch,
+    double max_lateral_acceleration_mps2,
+    LateralEscapeQuinticStitch* selected_stitch) {
   LateralEscapeOption option;
   if (debug != nullptr) {
     ++debug->evaluation_count;
@@ -124,33 +146,37 @@ LateralEscapeOption EvaluateEscapeOption(
   option.direction = direction_sign;
   option.lateral_shift_m = std::max(0.0, lateral_shift_m);
 
-  const auto swept_start = SteadyClock::now();
-  const auto shifted_swept_polygons = BuildLateralEscapeShiftedSweptPolygons(
-      trajectory_points, escape_config, collision_config, direction_sign,
-      option.lateral_shift_m);
-  if (debug != nullptr) {
-    debug->swept_polygon_build_ms += ElapsedMs(swept_start);
-    debug->swept_polygon_count += shifted_swept_polygons.size();
+  const auto path_start = SteadyClock::now();
+  const auto plan = PlanLateralEscapeAvoidancePath(
+      world_model, ego_model, trajectory_points, direction_sign,
+      option.lateral_shift_m, escape_config, prev_stitch,
+      max_lateral_acceleration_mps2);
+  option.avoidance_path = plan.points;
+  if (selected_stitch != nullptr) {
+    *selected_stitch = plan.stitch;
   }
-
-  const auto lane_start = SteadyClock::now();
-  const auto lane_check = CheckLateralEscapeLaneConstraints(
-      world_model, shifted_swept_polygons, escape_config, deadline, debug);
   if (debug != nullptr) {
-    debug->lane_check_ms += ElapsedMs(lane_start);
+    debug->avoidance_path_build_ms += ElapsedMs(path_start);
   }
-  option.drivable = lane_check.valid;
-  option.restricted_line_clearance_m = lane_check.min_clearance_m;
-  option.blocked_reason = lane_check.blocked_reason;
-  if (!option.drivable) {
+  if (option.avoidance_path.size() < 2) {
     option.valid = false;
+    option.blocked_reason = plan.reject_reason.empty()
+                                ? "ltcp avoidance path empty"
+                                : plan.reject_reason;
     return option;
   }
+  if (!plan.reject_reason.empty()) {
+    option.valid = false;
+    option.blocked_reason = plan.reject_reason;
+    return option;
+  }
+  const auto planned_trajectory = ToTrajectoryPoints(option.avoidance_path);
+  option.drivable = true;
 
   const auto clearance_start = SteadyClock::now();
   option.clearance_m = ComputeClearanceToPolygons(
-      trajectory_points, obstacle_polygons, escape_config, collision_config,
-      direction_sign, option.lateral_shift_m, deadline, debug);
+      planned_trajectory, obstacle_polygons, escape_config, collision_config, 0,
+      0.0, deadline, debug);
   if (debug != nullptr) {
     debug->obstacle_clearance_ms += ElapsedMs(clearance_start);
   }
@@ -159,8 +185,8 @@ LateralEscapeOption EvaluateEscapeOption(
     option.blocked_reason = "lateral escape search timeout";
     return option;
   }
-  option.valid = !std::isnan(option.clearance_m) &&
-                 option.clearance_m >= escape_config.required_clearance_m;
+  option.valid = !std::isfinite(option.clearance_m) ||
+                 option.clearance_m > geom::kEpsilon;
   return option;
 }
 
@@ -196,19 +222,15 @@ LateralEscapeOption SearchMinimumValidEscapeOption(
       return best_option;
     }
     const double bounded_shift_m = std::min(shift_m, max_shift_m);
-    LateralEscapeOption option =
-        EvaluateEscapeOption(world_model, trajectory_points, obstacle_polygons,
-                             escape_config, collision_config, direction_sign,
-                             bounded_shift_m, deadline, debug);
-
+    LateralEscapeOption option = EvaluateEscapeOption(
+        world_model, ego_model, trajectory_points, obstacle_polygons,
+        escape_config, collision_config, direction_sign, bounded_shift_m,
+        deadline, debug, {},
+        capability_limits.valid
+            ? capability_limits.max_lateral_acceleration_mps2
+            : 0.0,
+        nullptr);
     if (option.valid) {
-      const auto path_start = SteadyClock::now();
-      option.avoidance_path = BuildLateralEscapeAvoidancePath(
-          trajectory_points, direction_sign, option.lateral_shift_m,
-          escape_config);
-      if (debug != nullptr) {
-        debug->avoidance_path_build_ms += ElapsedMs(path_start);
-      }
       const auto dynamics = ValidateLateralEscapeDynamics(
           ego_model, planning_trajectory, world_model, capability_limits,
           escape_config, trailer_config, obstacle_polygons, deadline, debug,
@@ -266,16 +288,19 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
     int direction_sign,
     double lateral_shift_m,
     const SteadyClock::time_point& deadline,
-    LateralEscapeSideDebug* debug) {
+    LateralEscapeSideDebug* debug,
+    const LateralEscapeQuinticStitch& prev_stitch,
+    LateralEscapeQuinticStitch* selected_stitch) {
   auto option = EvaluateEscapeOption(
-      world_model, trajectory_points, obstacle_polygons, escape_config,
-      collision_config, direction_sign, lateral_shift_m, deadline, debug);
+      world_model, ego_model, trajectory_points, obstacle_polygons,
+      escape_config, collision_config, direction_sign, lateral_shift_m,
+      deadline, debug, prev_stitch,
+      capability_limits.valid ? capability_limits.max_lateral_acceleration_mps2
+                              : 0.0,
+      selected_stitch);
   if (!option.valid) {
     return option;
   }
-  option.avoidance_path = BuildLateralEscapeAvoidancePath(
-      trajectory_points, direction_sign, option.lateral_shift_m,
-      escape_config);
   const auto dynamics = ValidateLateralEscapeDynamics(
       ego_model, planning_trajectory, world_model, capability_limits,
       escape_config, trailer_config, obstacle_polygons, deadline, debug,

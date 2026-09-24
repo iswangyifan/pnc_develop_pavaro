@@ -5,6 +5,7 @@ import {
   buildTaskTraceGroups,
   defaultSelectedTaskIds,
   formatRankStat,
+  frameProcessTimeMs,
   taskTimingItemId,
   TOTAL_TIME_ITEM_ID,
 } from "../src/analysis/taskTimingAnalysis";
@@ -97,6 +98,21 @@ assert(defaultSelectedTaskIds(series).includes(TOTAL_TIME_ITEM_ID),
   "default selects total_time");
 assert(defaultSelectedTaskIds(series).includes(taskTimingItemId("stage", "Risk")),
   "default selects stages");
+
+const withProcessTime = frame(3, [
+  trace("WorldModel", 4),
+  trace("WorldModel/Lanes", 1),
+  trace("Risk", 6),
+]);
+withProcessTime.process_time_ms = 12.5;
+assert(frameProcessTimeMs(withProcessTime) === 12.5,
+  "recorded process_time_ms wins over stage sum");
+const processSeries = buildTaskTimingSeries([withProcessTime]);
+const processTotal = processSeries.items.find(
+  (item) => item.id === TOTAL_TIME_ITEM_ID,
+);
+assert(processTotal?.durationMs[0] === 12.5,
+  "timing curve total_time uses process_time_ms");
 
 const ranks = buildTaskTimingRanks(series);
 const totalRank = ranks.get(TOTAL_TIME_ITEM_ID);

@@ -15,6 +15,7 @@ void PerceptionObstacleConversion(
   proto_ptr->set_heading(msg.theta());
   Point3DConversion(msg.velocity(), proto_ptr->mutable_velocity());
   Point3DConversion(msg.acceleration(), proto_ptr->mutable_acceleration());
+  proto_ptr->set_v2v_chassis_acceleration(msg.v2v_chassis_acceleration());
   proto_ptr->set_length(msg.length());
   proto_ptr->set_width(msg.width());
   proto_ptr->set_height(msg.height());

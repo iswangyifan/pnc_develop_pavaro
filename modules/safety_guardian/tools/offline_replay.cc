@@ -14,6 +14,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "common/guardian/guardian_output.h"
@@ -290,27 +291,75 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.evidence_key = evidence.evidence_key;
   debug_evidence.type = evidence.type;
   debug_evidence.severity = evidence.severity;
-  debug_evidence.direction = EvidenceDirection(evidence);
-  debug_evidence.target_id = EvidenceTargetId(evidence);
-  debug_evidence.ttc_sec = EvidenceTtcSec(evidence);
-  debug_evidence.center_distance_m = EvidenceCenterDistanceM(evidence);
-  debug_evidence.longitudinal_distance_m =
-      EvidenceLongitudinalDistanceM(evidence);
-  debug_evidence.lateral_distance_m = EvidenceLateralDistanceM(evidence);
-  debug_evidence.gap_m = EvidenceGapM(evidence);
-  debug_evidence.confidence = EvidenceConfidence(evidence);
-  debug_evidence.lateral_not_action =
-      evidence.suggested_action.lateral_not_action;
-  debug_evidence.lon_not_action = evidence.suggested_action.lon_not_action;
+  debug_evidence.reason = evidence.reason;
+
+  debug_evidence.suggested_action.lateral_action =
+      evidence.suggested_action.lateral_action;
+  debug_evidence.suggested_action.lon_action =
+      evidence.suggested_action.lon_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
-    debug_evidence.min_lateral_offset_m =
+    debug_evidence.suggested_action.has_min_lateral_offset_m = true;
+    debug_evidence.suggested_action.min_lateral_offset_m =
         *evidence.suggested_action.min_lateral_offset_m;
   }
   if (evidence.suggested_action.target_deceleration_mps2.has_value()) {
-    debug_evidence.target_deceleration_mps2 =
+    debug_evidence.suggested_action.has_target_deceleration_mps2 = true;
+    debug_evidence.suggested_action.target_deceleration_mps2 =
         *evidence.suggested_action.target_deceleration_mps2;
   }
-  debug_evidence.reason = evidence.reason;
+
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    debug_evidence.details.kind = "ObstacleCollisionDetails";
+    debug_evidence.details.obstacle_id = collision->obstacle_id;
+    debug_evidence.details.target_id = collision->target_id;
+    debug_evidence.details.obstacle_type = collision->obstacle_type;
+    debug_evidence.details.direction = collision->direction;
+    debug_evidence.details.ttc_sec = collision->ttc_sec;
+    debug_evidence.details.time_to_overlap_sec = collision->time_to_overlap_sec;
+    debug_evidence.details.longitudinal_distance_m =
+        collision->longitudinal_distance_m;
+    debug_evidence.details.lateral_distance_m = collision->lateral_distance_m;
+    debug_evidence.details.center_distance_m = collision->center_distance_m;
+    debug_evidence.details.d_rss_m = collision->d_rss_m;
+    debug_evidence.details.confidence = collision->confidence;
+  } else if (const auto* near =
+                 std::get_if<ObstacleNearDetails>(&evidence.details)) {
+    debug_evidence.details.kind = "ObstacleNearDetails";
+    debug_evidence.details.obstacle_id = near->obstacle_id;
+    debug_evidence.details.target_id = near->target_id;
+    debug_evidence.details.obstacle_type = near->obstacle_type;
+    debug_evidence.details.hit_left = near->hit_left;
+    debug_evidence.details.hit_right = near->hit_right;
+    debug_evidence.details.gap_m = near->gap_m;
+    debug_evidence.details.ttc_lat_sec = near->ttc_lat_sec;
+    debug_evidence.details.v_close_mps = near->v_close_mps;
+    debug_evidence.details.longitudinal_distance_m =
+        near->longitudinal_distance_m;
+    debug_evidence.details.lateral_distance_m = near->lateral_distance_m;
+    debug_evidence.details.confidence = near->confidence;
+    debug_evidence.details.direction =
+        DirectionFromSides(near->hit_left, near->hit_right);
+    debug_evidence.details.ttc_sec = near->ttc_lat_sec;
+  } else if (const auto* planning =
+                 std::get_if<EgoPlanningDetails>(&evidence.details)) {
+    debug_evidence.details.kind = "EgoPlanningDetails";
+    debug_evidence.details.side = planning->side;
+    debug_evidence.details.metric_name = planning->metric_name;
+    debug_evidence.details.metric_value = planning->metric_value;
+    debug_evidence.details.metric_unit = planning->metric_unit;
+    debug_evidence.details.duration_sec = planning->duration_sec;
+    debug_evidence.details.oscillation_count = planning->oscillation_count;
+  } else if (const auto* dynamics =
+                 std::get_if<EgoDynamicsDetails>(&evidence.details)) {
+    debug_evidence.details.kind = "EgoDynamicsDetails";
+    debug_evidence.details.metric_name = dynamics->metric_name;
+    debug_evidence.details.metric_value = dynamics->metric_value;
+    debug_evidence.details.metric_unit = dynamics->metric_unit;
+    debug_evidence.details.duration_sec = dynamics->duration_sec;
+  } else {
+    debug_evidence.details.kind = "Unknown";
+  }
   return debug_evidence;
 }
 
@@ -511,6 +560,14 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.heading = obstacle.heading;
   debug_obstacle.vx = obstacle.vx;
   debug_obstacle.vy = obstacle.vy;
+  const WorldModelObstacle* processed =
+      FindProcessedPredictionObstacle(world_model, obstacle.id);
+  const auto& sl =
+      processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
+  debug_obstacle.s = sl.SL_s;
+  debug_obstacle.l = sl.SL_l;
+  debug_obstacle.s_dot = sl.SL_s_dot;
+  debug_obstacle.l_dot = sl.SL_l_dot;
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
   debug_obstacle.tracking_time = obstacle.tracking_time;
@@ -519,8 +576,6 @@ DebugObstacle BuildDebugPredictionObstacle(
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;
-  const WorldModelObstacle* processed =
-      FindProcessedPredictionObstacle(world_model, obstacle.id);
   if (processed != nullptr) {
     debug_obstacle.is_static = processed->is_static;
     debug_obstacle.used_by_freespace = processed->is_static;
@@ -921,9 +976,14 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   frame.safety_codriver.final_output_released =
       codriver.final_output_released;
   frame.safety_codriver.output_guard_applied = codriver.output_guard_applied;
+  frame.safety_codriver.hnp_output_suppressed = codriver.hnp_output_suppressed;
   frame.safety_codriver.reason = codriver.reason;
   FillDebugLateralEscape(processing_frame, &frame);
+  frame.search_space = processing_frame.safety_codriver_model()
+                           .action_workspace.search_space();
+  frame.lateral_free_l = frame.search_space.lateral_free_l;
   frame.task_trace = processing_frame.task_trace_debug();
+  frame.process_time_ms = processing_frame.process_time_ms();
   const auto& limits = ego_model.CapabilityLimitsOr(
       processing_frame.ego_model().capability_limits);
   auto& capability_debug = frame.capability_limits_decision;
@@ -943,9 +1003,9 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
       ? -selected.deceleration_mps2
       : 0.0;
   if (lateral_requested && !tracking.tracking_valid) {
+    const auto& limits = processing_frame.ego_model().CapabilityLimits();
     capability_debug.requested_decelerate =
-        -processing_frame.safety_codriver_model().action_workspace.search_space()
-             .deceleration_max_mps2;
+        limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
   }
   capability_debug.final_decelerate = output.decelerate;
   capability_debug.min_allowed_decelerate = limits.min_allowed_decelerate_mps2;

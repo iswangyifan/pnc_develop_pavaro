@@ -105,18 +105,9 @@ void FillLateralEscapeSideDebug(const LateralEscapeOption& option,
       option.trailer_restricted_line_clearance_m;
   debug->blocked_reason = option.blocked_reason;
   debug->avoidance_path = option.avoidance_path;
-  if (debug->blocked_reason.empty() && !option.valid) {
-    if (!option.drivable) {
-      debug->blocked_reason = "not drivable";
-    } else if (std::isnan(option.clearance_m)) {
-      debug->blocked_reason = "obstacle/OCC clearance unavailable";
-    } else if (option.clearance_m <= kEpsilon) {
-      debug->blocked_reason = "obstacle/OCC overlap";
-    } else if (!IsFinite(option.clearance_m)) {
-      debug->blocked_reason = "obstacle/OCC clearance unavailable";
-    } else {
-      debug->blocked_reason = "obstacle/OCC clearance too small";
-    }
+  if (debug->blocked_reason.empty() && !option.valid &&
+      IsFinite(option.clearance_m) && option.clearance_m <= kEpsilon) {
+    debug->blocked_reason = "obstacle/OCC overlap";
   }
 }
 

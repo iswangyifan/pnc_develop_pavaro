@@ -178,6 +178,7 @@ class LateralShiftDecider : public Task {
   LateralShiftStatus::Type last_lane_shift_direction_ = LateralShiftStatus::NONE;
   double last_lane_shift_distance_ = 0.0;
   bool is_need_road_boundary_ = false;
+  bool is_unsafe_on_shift_direction_ = false;
 };
 
 }  // namespace planning

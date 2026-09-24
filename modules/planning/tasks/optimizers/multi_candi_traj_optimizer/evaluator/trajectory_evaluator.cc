@@ -9,6 +9,7 @@
 #include "common/time/time.h"
 #include "common/math/math_utils.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/obstacle_selector.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/box2d.h"
 #include "common/planning_gflags/planning_gflags.h"
@@ -53,7 +54,12 @@ int TrajectoryEvaluator::Evaluate(
   }
 
   for (size_t i = 0; i < candidates->size(); ++i) {
-    if (!CheckTrajectoryValid(candidates->at(i).states)) {
+    const auto candi_ref_line =
+        frame->FindReferenceLineInfoById(candidates->at(i).lane_id);
+    if (!CheckTrajectoryValid(
+            candidates->at(i).states,
+            candi_ref_line == nullptr ? nullptr
+                                      : &candi_ref_line->reference_line())) {
       ADEBUG << "Candidate " << i << " (" << candidates->at(i).lane_id
              << ") trajectory invalid.";
       continue;
@@ -114,7 +120,8 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   }
 
   double safety_cost =
-      ComputeSafetyCost(candidate->states, obstacles, scenario) *
+      ComputeSafetyCost(candidate->states, obstacles, scenario,
+                        candi_ref_line_info.get()) *
       weights_.safety();
 
   double progress_cost =
@@ -273,7 +280,7 @@ bool TrajectoryEvaluator::CheckCollision(
 }
 
 bool TrajectoryEvaluator::CheckTrajectoryValid(
-    const std::vector<State>& states) {
+    const std::vector<State>& states, const ReferenceLine* const ref_line) {
   if (states.empty()) {
     return false;
   }
@@ -282,9 +289,24 @@ bool TrajectoryEvaluator::CheckTrajectoryValid(
   constexpr double kRearFacingLimit = 3.0 * M_PI / 4.0;
   constexpr double kMinSpeed = -1.0;
 
-  const double ref_heading = pnc::NormalizeAngle(states.front()(2));
+  // 朝后是相对要走的路说的。拿起点航向比，掉头转过 135° 就被误杀。
+  // 带 hint 沿弧长往前投，U 形两条腿挨得近也不会吸到另一条上。
+  double ref_heading = pnc::NormalizeAngle(states.front()(2));
+  double s_hint = 0.0;
+  bool has_hint = false;
   for (size_t i = 0; i < states.size(); ++i) {
     const double theta = pnc::NormalizeAngle(states[i](2));
+    if (ref_line != nullptr) {
+      const pnc::Vec2d xy(states[i](0), states[i](1));
+      pnc::SLPoint sl;
+      const bool ok = has_hint ? ref_line->XYToSLWithHint(xy, s_hint, &sl)
+                               : ref_line->XYToSL(xy, &sl);
+      if (ok) {
+        s_hint = sl.s();
+        has_hint = true;
+        ref_heading = ref_line->GetReferencePoint(sl.s()).theta();
+      }
+    }
     if (std::abs(pnc::AngleDiff(ref_heading, theta)) > kRearFacingLimit) {
       ADEBUG << "Trajectory invalid due to rear-facing at index " << i
              << ", heading: " << theta << ", ref_heading: " << ref_heading;
@@ -440,7 +462,8 @@ std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
 double TrajectoryEvaluator::ComputeSafetyCost(
     const std::vector<State>& states,
     const std::vector<const Obstacle*>& obstacles,
-    const EudmScenario* const scenario) {
+    const EudmScenario* const scenario,
+    const ReferenceLineInfo* const ref_line_info) {
   double cost = 0.0;
   double lon_thres = weights_.lon_safe_distance_thres();
   double lat_thres = weights_.lat_safe_distance_thres();
@@ -451,11 +474,26 @@ double TrajectoryEvaluator::ComputeSafetyCost(
   EudmTimeOrigin(scenario, &eudm_t0);
   const std::vector<const EudmTrajectory*> eudm_trajs =
       ResolvePredictions(obstacles, scenario);
+  // 预测只算前一段，后方或横向很远的目标更短，和约束同一口径
+  const auto& cc = task_config_.constraint_config();
+  std::vector<double> t_last(obstacles.size(), cc.normal_pred_time());
+  if (ref_line_info != nullptr && !states.empty()) {
+    for (size_t j = 0; j < obstacles.size(); ++j) {
+      const Obstacle* const on_ref =
+          ref_line_info->path_decision().Find(obstacles[j]->id());
+      if (on_ref != nullptr &&
+          ObstacleSelector::UseShortPrediction(*ref_line_info, *on_ref,
+                                               states.front())) {
+        t_last[j] = cc.rear_far_pred_time();
+      }
+    }
+  }
+  const double t_max =
+      std::max(cc.normal_pred_time(), cc.rear_far_pred_time());
 
   for (int i = 0; i < states.size(); ++i) {
     double time = i * task_config_.time_step();
-    if (time > task_config_.horizon() * task_config_.time_step() * 0.7) {
-      // trick for prediction uncertainty
+    if (time > t_max + 1e-6) {
       break;
     }
     double x = states[i](0);
@@ -469,7 +507,7 @@ double TrajectoryEvaluator::ComputeSafetyCost(
 
     for (size_t j = 0; j < obstacles.size(); ++j) {
       const auto* obstacle = obstacles[j];
-      if (obstacle->is_occ()) {
+      if (obstacle->is_occ() || time > t_last[j] + 1e-6) {
         continue;
       }
       pnc::Box2d obst_box =

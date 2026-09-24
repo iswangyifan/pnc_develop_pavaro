@@ -55,6 +55,11 @@ DECLARE_double(emergency_stop_brake);
 
 // zjc@20260728: Add pointy_tractor parameters switch
 DECLARE_bool(use_pointy_tractor_parameters);
+// zjc@20260920 Add the switch for the compensation items
+DECLARE_bool(use_mpc_dead);
+DECLARE_bool(use_laterr_comp);
+DECLARE_bool(use_phierr_comp);
+DECLARE_bool(use_yawrate_comp);
 
 }  // namespace control
 }  // namespace deepway

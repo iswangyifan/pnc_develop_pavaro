@@ -25,6 +25,7 @@
 #include "common/risk/risk_common.h"
 #include "common/risk/risk_evidence.h"
 #include "common/debug/collision_event_debug.h"
+#include "common/debug/collision_event_track_hold.h"
 #include "interface/pavaro/conversion.h"
 #include "safety_guardian.h"
 #include "tasks/builders/ego_capability_limits_task.h"
@@ -69,10 +70,9 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
          lhs.severity == rhs.severity &&
          EvidenceTargetId(lhs) == EvidenceTargetId(rhs) &&
          EvidenceTtcSec(lhs) == EvidenceTtcSec(rhs) &&
-         lhs.suggested_action.lateral_not_action ==
-             rhs.suggested_action.lateral_not_action &&
-         lhs.suggested_action.lon_not_action ==
-             rhs.suggested_action.lon_not_action &&
+         lhs.suggested_action.lateral_action ==
+             rhs.suggested_action.lateral_action &&
+         lhs.suggested_action.lon_action == rhs.suggested_action.lon_action &&
          lhs.reason == rhs.reason;
 }
 
@@ -435,6 +435,59 @@ void TestCollisionQueryClassifiesLeftContact() {
     ExpectNear(contact.point.y, 1.0, 1.0e-9, "left contact world y");
     ExpectTrue(contact.region == CollisionContactRegion::LEFT,
                "left contact region");
+  }
+}
+
+void TestCollisionQueryClassifiesFrontLeftBySharedEdges() {
+  CollisionQueryVehicleShape body;
+  body.label = "body";
+  body.ego_front_offset_m = 6.521;
+  body.ego_rear_offset_m = 1.454;
+  body.ego_half_width_m = 1.275;
+
+  const geom::Point2D ego_ref{5.874, 0.006};
+  const double heading = 0.002;
+  const auto ego_polygon = geom::BuildVehicleBoxFromReference(
+      ego_ref, heading, body.ego_front_offset_m, body.ego_rear_offset_m,
+      body.ego_half_width_m);
+  const geom::Polygon2D object = {
+      {10.918, 0.85}, {18.918, 0.85}, {18.918, 3.35}, {10.918, 3.35}};
+
+  ExpectTrue(geom::DistancePolygonToPolygon(ego_polygon, object) <=
+                 geom::kEpsilon,
+             "front-left fixtures should overlap");
+  const auto contact = DescribeCollisionContact(
+      ego_polygon, object, ego_ref, heading, body, 0.8, 5.874);
+  ExpectTrue(contact.valid, "front-left contact should be valid");
+  ExpectTrue(contact.region == CollisionContactRegion::FRONT_LEFT,
+             "front+left shared edges should classify FRONT_LEFT");
+
+  WorldModelTrajectoryPoint point;
+  point.x = 0.0;
+  point.y = 0.0;
+  point.theta = 0.0;
+  point.s = 0.0;
+  point.relative_time = 0.0;
+  CollisionQueryObject query_object;
+  query_object.id = "front_left";
+  query_object.polygon = geom::BuildOrientedBox({2.5, 1.5}, 0.0, 1.0, 0.75);
+  CollisionQueryVehicleShape query_body;
+  query_body.label = "body";
+  query_body.ego_front_offset_m = 2.0;
+  query_body.ego_rear_offset_m = 1.0;
+  query_body.ego_half_width_m = 1.0;
+  const auto result = QueryPathCollision(
+      std::vector<WorldModelTrajectoryPoint>{point},
+      std::vector<CollisionQueryObject>{query_object},
+      std::vector<CollisionQueryVehicleShape>{query_body},
+      CollisionQueryPathOptions{});
+  const auto *shape = result.FindShape("body");
+  ExpectTrue(shape != nullptr && shape->has_overlap,
+             "front-left query should overlap");
+  if (shape != nullptr) {
+    ExpectTrue(shape->closest.contact_detail.region ==
+                   CollisionContactRegion::FRONT_LEFT,
+               "front-left query contact region");
   }
 }
 
@@ -1717,6 +1770,89 @@ void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
   }
 }
 
+void TestWorldModelTaskMixesVirtualIntoProcessTasks() {
+  InputSnapshot input;
+  input.prediction.received = true;
+  input.prediction.last_receive_time_sec = 10.0;
+  input.prediction_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  auto* real_obs =
+      input.prediction_snapshot.add_prediction_obstacle()
+          ->mutable_perception_obstacle();
+  real_obs->set_id(17);
+  real_obs->set_length(4.0);
+  real_obs->set_width(2.0);
+  real_obs->mutable_position()->set_x(12.0);
+  real_obs->set_fusion_state(32);
+  real_obs->set_is_debug_obstacle(1);
+
+  input.has_virtual_prediction = true;
+  auto* virtual_obs =
+      input.virtual_prediction_snapshot.add_prediction_obstacle()
+          ->mutable_perception_obstacle();
+  virtual_obs->set_id(900001);
+  virtual_obs->set_length(4.5);
+  virtual_obs->set_width(1.8);
+  virtual_obs->mutable_position()->set_x(40.0);
+  virtual_obs->set_fusion_state(32);
+  virtual_obs->set_is_debug_obstacle(1);
+
+  input.occ_obstacles.received = true;
+  input.occ_obstacles.last_receive_time_sec = 10.0;
+  input.occ_obstacle_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  auto* real_occ = input.occ_obstacle_snapshot.add_occ_obstacles();
+  real_occ->set_id(42);
+  const auto add_real_occ_point = [real_occ](double x, double y) {
+    auto* point = real_occ->add_points();
+    point->set_x(x);
+    point->set_y(y);
+  };
+  add_real_occ_point(1.0, -1.0);
+  add_real_occ_point(2.0, -1.0);
+  add_real_occ_point(2.0, 1.0);
+  add_real_occ_point(1.0, 1.0);
+
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  WorldModelTask world_task(MakeInjector());
+  ExpectTrue(world_task.Execute(&frame, &output),
+             "WorldModelTask virtual mix Execute");
+  ExpectTrue(frame.world_model().prediction_obstacles.size() == 2,
+             "real and virtual prediction should mix in world model");
+  ExpectTrue(frame.world_model().occ_polygons.size() == 1,
+             "only real OCC should enter world model");
+  bool saw_virtual_obs = false;
+  bool saw_real_obs = false;
+  for (const auto& obstacle : frame.world_model().prediction_obstacles) {
+    if (obstacle.id == 900001) {
+      saw_virtual_obs = obstacle.is_virtual;
+    }
+    if (obstacle.id == 17) {
+      saw_real_obs = !obstacle.is_virtual;
+    }
+  }
+  ExpectTrue(saw_virtual_obs && saw_real_obs,
+             "virtual flag should mark only injected prediction");
+  ExpectTrue(frame.world_model().occ_polygons.front().id == 42 &&
+                 !frame.world_model().occ_polygons.front().is_virtual,
+             "real OCC should stay unmarked");
+
+  ProcessObstacleInputs(&frame, SafetyGuardianConfig{});
+  ExpectTrue(frame.world_model().processed_prediction_obstacles.size() == 2,
+             "PredictionObstacleProcessTask should keep mixed obstacles");
+  ExpectTrue(frame.world_model().processed_occ_polygons.size() == 1,
+             "OccProcessTask should keep real OCC only");
+  bool processed_virtual_obs = false;
+  for (const auto& obstacle :
+       frame.world_model().processed_prediction_obstacles) {
+    if (obstacle.id == 900001) {
+      processed_virtual_obs = obstacle.is_virtual;
+    }
+  }
+  ExpectTrue(processed_virtual_obs,
+             "processed prediction should keep virtual flag");
+}
+
 SafetyGuardianConfig MakePredictionFutureFootprintTestConfig() {
   SafetyGuardianConfig config;
   auto *collision = &config.prediction_obstacle_collision;
@@ -1882,7 +2018,7 @@ void TestPredictionFutureTrajectoryCollisionCritical() {
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
     ExpectTrue(event.target_id == "42", "future collision target id");
-    ExpectNear(event.time_sec, 1.6, 1.0e-9, "future collision event time");
+    ExpectNear(event.ttc_sec, 1.6, 1.0e-9, "future collision event ttc");
     ExpectNear(event.ego_x, 8.0, 1.0e-9, "future collision event ego x");
     ExpectNear(event.obstacle_x, 14.0, 1.0e-9,
                "future collision event obstacle x");
@@ -2193,6 +2329,36 @@ void ExpectOccDistanceThresholdSeverity(double body_clearance_m,
   }
   ExpectTrue(frame.collision_event_debug().events.empty(),
              case_name + " proximity must not emit body collision event");
+}
+
+void TestCollisionEventTrackHoldAccumulatesDurationAndResetsOnMiss() {
+  CollisionEventTrackHold hold;
+  CollisionEventDebug event;
+  event.valid = true;
+  event.source = CollisionEventSource::PREDICTION;
+  event.target_id = "99991";
+  std::vector<CollisionEventDebug> events = {event};
+
+  hold.Update(10.0, &events);
+  ExpectNear(events.front().track_duration_sec, 0.0, 1.0e-9,
+             "first hit duration is 0");
+
+  events = {event};
+  hold.Update(10.2, &events);
+  ExpectNear(events.front().track_duration_sec, 0.2, 1.0e-9,
+             "second hit duration is 0.2s");
+
+  events = {event};
+  hold.Update(10.5, &events);
+  ExpectNear(events.front().track_duration_sec, 0.5, 1.0e-9,
+             "third hit duration is 0.5s");
+
+  events.clear();
+  hold.Update(10.6, &events);
+  events = {event};
+  hold.Update(10.7, &events);
+  ExpectNear(events.front().track_duration_sec, 0.0, 1.0e-9,
+             "miss resets duration");
 }
 
 void TestCollisionRiskTaskAggregatesOccDetection() {
@@ -2523,8 +2689,6 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
     ExpectTrue(event.contact_body == "TRACTOR",
                "OCC contact body should be tractor");
     ExpectNear(event.contact_y, 1.0, 0.2, "OCC left debug contact y");
-    ExpectNear(event.absolute_time_sec, 100.0, 1.0e-9,
-               "OCC left absolute collision time");
   }
 }
 
@@ -2599,8 +2763,6 @@ void TestPredictionTrailerSideCollisionUsesBodyAndAngle() {
                "prediction trailer contact region");
     ExpectNear(event.articulation_angle_rad, -trailer_heading, 1.0e-9,
                "prediction trailer contact articulation angle");
-    ExpectNear(event.absolute_time_sec, 50.0, 1.0e-9,
-               "prediction trailer absolute collision time");
   }
 }
 
@@ -2675,8 +2837,6 @@ void TestOccTrailerSideCollisionRequiresJointedTrailer() {
     ExpectTrue(event.contact_region == "LEFT", "OCC trailer contact region");
     ExpectNear(event.articulation_angle_rad, -0.2, 1.0e-9,
                "OCC trailer contact articulation angle");
-    ExpectNear(event.absolute_time_sec, 75.0, 1.0e-9,
-               "OCC trailer absolute collision time");
   }
 
   Frame detached_frame;
@@ -2851,10 +3011,8 @@ void TestDynamicOccSynchronizedCollision() {
              "synchronized dynamic OCC should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
-    ExpectNear(event.time_sec, 0.6, 1.0e-9,
+    ExpectNear(event.ttc_sec, 0.6, 1.0e-9,
                "dynamic OCC collision should use ego trajectory samples");
-    ExpectNear(event.absolute_time_sec, 20.6, 1.0e-9,
-               "dynamic OCC absolute collision time");
   }
 }
 
@@ -3068,9 +3226,13 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
              "HNP_OFF Process returns true");
   ExpectTrue(off_output.risk_severity == RiskSeverity::NONE,
              "HNP_OFF keeps NONE risk");
-  ExpectTrue(off_output.reason == "skipped:hnp_not_ready",
-             "HNP_OFF sets skip reason");
-  ExpectTrue(!gated.has_last_frame(), "HNP_OFF skip does not build frame");
+  ExpectTrue(off_output.reason.find("hnp_not_ready") != std::string::npos,
+             "HNP_OFF marks output suppressed");
+  ExpectTrue(!off_output.emergency_brake_required &&
+                 !off_output.emergency_steering_required,
+             "HNP_OFF does not release control");
+  ExpectTrue(gated.has_last_frame(),
+             "HNP_OFF still builds a frame");
 
   InputSnapshot ready_input;
   ready_input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
@@ -3078,15 +3240,15 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
   GuardianOutput ready_output;
   ExpectTrue(gated.Process(ready_input, &ready_output),
              "HNP_READY Process returns true");
-  ExpectTrue(ready_output.reason == "skipped:hnp_not_ready",
-             "HNP_READY skips like safety.cc");
+  ExpectTrue(ready_output.reason.find("hnp_not_ready") != std::string::npos,
+             "HNP_READY suppresses output");
 
   InputSnapshot missing_input;
   GuardianOutput missing_output;
   ExpectTrue(gated.Process(missing_input, &missing_output),
              "missing HNP field Process returns true");
-  ExpectTrue(missing_output.reason == "skipped:hnp_not_ready",
-             "missing HNP field skips when gate enabled");
+  ExpectTrue(missing_output.reason.find("hnp_not_ready") != std::string::npos,
+             "missing HNP field suppresses output when gate enabled");
 
   InputSnapshot active_input;
   active_input.chassis.received = true;
@@ -3096,8 +3258,8 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
   GuardianOutput active_output;
   ExpectTrue(gated.Process(active_input, &active_output),
              "HNP_CONTROL Process returns true");
-  ExpectTrue(active_output.reason != "skipped:hnp_not_ready",
-             "HNP_CONTROL does not skip");
+  ExpectTrue(active_output.reason.find("hnp_not_ready") == std::string::npos,
+             "HNP_CONTROL does not suppress by HNP");
   ExpectTrue(gated.has_last_frame(), "HNP_CONTROL builds a frame");
 
   SafetyGuardian ungated;
@@ -3108,8 +3270,8 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
   GuardianOutput ungated_output;
   ExpectTrue(ungated.Process(ungated_off, &ungated_output),
              "gate off Process returns true");
-  ExpectTrue(ungated_output.reason != "skipped:hnp_not_ready",
-             "gate off does not skip when HNP_OFF");
+  ExpectTrue(ungated_output.reason.find("hnp_not_ready") == std::string::npos,
+             "gate off does not suppress when HNP_OFF");
   ExpectTrue(ungated.has_last_frame(), "gate off still builds a frame");
 }
 
@@ -3128,6 +3290,29 @@ void TestConversionCopiesPerTaskDirectionBits() {
                  !msg.alarms().front_warn() && msg.alarms().left_warn() &&
                  !msg.alarms().right_warn() && !msg.alarms().rear_warn(),
              "conversion copies direction bits without synthesizing them");
+}
+
+void TestConversionUsesOuterProcessTimeForTotalLatency() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  TaskTraceDebug stage;
+  stage.name = "ContextBuildTask";
+  stage.duration_ms = 4.0;
+  TaskTraceDebug child;
+  child.name = "ContextBuildTask/WorldModelTask";
+  child.duration_ms = 3.0;
+  frame.mutable_task_trace_debug()->push_back(stage);
+  frame.mutable_task_trace_debug()->push_back(child);
+  frame.set_process_time_ms(5.5);
+
+  safety_guardian_msgs::msg::SafetyGuardian msg;
+  ExpectTrue(SafetyGuardianConversion(frame, GuardianOutput{}, &msg),
+             "conversion succeeds for outer process time");
+  const auto& latency = msg.debug().latency_stats();
+  ExpectTrue(latency.build_context_time_ms() == 4.0,
+             "stage duration still maps to build_context_time_ms");
+  ExpectTrue(latency.total_time_ms() == 5.5,
+             "total_time_ms uses outer RunOnce time, not stage+child sum");
 }
 
 void TestMonitorOnlySuppressesPublishedAlarmsAndControl() {
@@ -3164,6 +3349,52 @@ void TestMonitorOnlySuppressesPublishedAlarmsAndControl() {
       "MONITOR_ONLY keeps computed alarms inside the frame for debug");
 }
 
+void TestHnpSuppressesPublishedAlarmsAndControl() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* model = frame.mutable_safety_codriver_model();
+  model->alarms.front_veh_collision_warn.active = true;
+  model->hnp_output_suppressed = true;
+  model->control_permission.configured_level =
+      ControlPermissionLevel::LONGITUDINAL_LATERAL;
+  model->control_permission.released_level =
+      ControlPermissionLevel::LONGITUDINAL_LATERAL;
+
+  GuardianOutput output;
+  output.emergency_brake_required = true;
+  output.decelerate_isvalid = true;
+  output.decelerate = -3.0;
+
+  safety_guardian_msgs::msg::SafetyGuardian msg;
+  ExpectTrue(SafetyGuardianConversion(frame, output, &msg),
+             "HNP suppressed conversion succeeds");
+  ExpectTrue(!msg.alarms().front_veh_collision_warn(),
+             "HNP gate publishes alarms as false");
+  ExpectTrue(!msg.control().emergency_brake_required() &&
+                 !msg.control().decelerate_isvalid(),
+             "HNP gate publishes control as inactive");
+  ExpectTrue(model->alarms.front_veh_collision_warn.active,
+             "HNP gate keeps computed alarms inside the frame");
+}
+
+void TestDebugFrameSplitsComputedAndPublishedAlarms() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* model = frame.mutable_safety_codriver_model();
+  model->alarms.front_veh_collision_warn.active = true;
+  model->control_permission.configured_level =
+      ControlPermissionLevel::MONITOR_ONLY;
+  model->control_permission.released_level =
+      ControlPermissionLevel::MONITOR_ONLY;
+
+  const auto debug = BuildSafetyGuardianDebugFrame(
+      1, frame, SafetyGuardianConfig{}, GuardianOutput{});
+  ExpectTrue(debug.safety_codriver.alarms.front_veh_collision_warn,
+             "JSONL alarms keep the computed channel");
+  ExpectTrue(!debug.safety_codriver.published_alarms.front_veh_collision_warn,
+             "JSONL published_alarms follow MONITOR_ONLY");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -3174,6 +3405,7 @@ int main() {
   deepway::safety_guardian::TestGeometryPolygonOverlap();
   deepway::safety_guardian::TestCollisionQueryRefinesFirstFrontContact();
   deepway::safety_guardian::TestCollisionQueryClassifiesLeftContact();
+  deepway::safety_guardian::TestCollisionQueryClassifiesFrontLeftBySharedEdges();
   deepway::safety_guardian::TestCollisionQueryBuildsArticulatedTrailerTrajectory();
   deepway::safety_guardian::TestDefaultTractorGeometryAcrossRiskAndDebug();
   deepway::safety_guardian::TestEgoCapabilityLimitsTask();
@@ -3195,6 +3427,7 @@ int main() {
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
   deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingTime();
+  deepway::safety_guardian::TestWorldModelTaskMixesVirtualIntoProcessTasks();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureBufferOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureFootprintUsesRearOffset();
@@ -3205,6 +3438,7 @@ int main() {
   deepway::safety_guardian::
       TestPredictionBodyOverlapAfterWarningTtcDoesNotWriteLedger();
   deepway::safety_guardian::TestPredictionSelectionPrefersTargetLeadWhenEquivalent();
+  deepway::safety_guardian::TestCollisionEventTrackHoldAccumulatesDurationAndResetsOnMiss();
   deepway::safety_guardian::TestCollisionRiskTaskAggregatesOccDetection();
   deepway::safety_guardian::TestOccCriticalDistanceThreshold();
   deepway::safety_guardian::TestOccImminentDistanceThreshold();
@@ -3224,7 +3458,10 @@ int main() {
   deepway::safety_guardian::TestLeadVehicleArticulatedDebugGeometry();
   deepway::safety_guardian::TestRequireHnpReadyGateSkipsWhenNotReady();
   deepway::safety_guardian::TestConversionCopiesPerTaskDirectionBits();
+  deepway::safety_guardian::TestConversionUsesOuterProcessTimeForTotalLatency();
   deepway::safety_guardian::TestMonitorOnlySuppressesPublishedAlarmsAndControl();
+  deepway::safety_guardian::TestHnpSuppressesPublishedAlarmsAndControl();
+  deepway::safety_guardian::TestDebugFrameSplitsComputedAndPublishedAlarms();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

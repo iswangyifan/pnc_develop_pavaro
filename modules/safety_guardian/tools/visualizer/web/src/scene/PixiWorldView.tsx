@@ -32,6 +32,8 @@ import {
   RiskSeverity,
   SafetyGuardianDebugFrame,
   evidenceType,
+  evidenceTargetId,
+  collisionEventTtcSec,
   severityColor,
 } from "../data/debugFrame";
 import {
@@ -184,6 +186,8 @@ const maxZoom = 12;
 const defaultZoomScale = 2;
 const neutralObjectColor = 0x94a3b8;
 const neutralObjectStroke = 0x64748b;
+const virtualObjectFill = 0xfef08a;
+const virtualObjectStroke = 0xeab308;
 const leadNormalColor = 0x0f766e;
 const trailerFillColor = 0xb0b8c0;
 const trailerStrokeColor = 0x6b7280;
@@ -719,7 +723,7 @@ function riskSeverityForTarget(
     if (evidenceType(evidence) !== source) {
       continue;
     }
-    if (targetId !== "" && String(evidence.target_id) !== targetId) {
+    if (targetId !== "" && evidenceTargetId(evidence) !== targetId) {
       continue;
     }
     return String(evidence.severity);
@@ -1011,10 +1015,26 @@ function drawObstacleTypeIconInBox(
   graphics.stroke({ color, width: strokeW * 0.85, alpha: 0.98 });
 }
 
+function isVirtualSceneObject(value: { is_virtual?: boolean | null } | null | undefined): boolean {
+  return value?.is_virtual === true;
+}
+
+function virtualSceneStyle(): {
+  fill: number;
+  stroke: number;
+  alpha: number;
+  width: number;
+} {
+  return { fill: virtualObjectFill, stroke: virtualObjectStroke, alpha: 0.34, width: 2.4 };
+}
+
 function predictionObstacleColor(
   frame: SafetyGuardianDebugFrame,
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
 ): { fill: number; stroke: number; alpha: number; width: number } {
+  if (isVirtualSceneObject(obstacle)) {
+    return virtualSceneStyle();
+  }
   const severity = riskSeverityForTarget(frame, "COLLISION", String(obstacle.id));
   if (severity != null) {
     const color = severityColorNumber(severity);
@@ -1042,8 +1062,12 @@ function predictionObstacleColor(
 
 function occPolygonColor(
   frame: SafetyGuardianDebugFrame,
+  polygon: SafetyGuardianDebugFrame["occ_polygons"][number] | undefined,
   index: number,
 ): { fill: number; stroke: number; alpha: number; width: number } {
+  if (isVirtualSceneObject(polygon)) {
+    return virtualSceneStyle();
+  }
   const targetId = occTargetIdForIndex(index);
   let severity = riskSeverityForTarget(frame, "OCC_COLLISION", targetId);
   if (severity == null && frame.occ_polygons.length === 1) {
@@ -1091,7 +1115,10 @@ function occSourceLayerKey(
   if (source === "/perception/em/inner/occ_polygons") {
     return "occInner";
   }
-  if (source === "/perception/em/occ_polygons") {
+  if (
+    source === "/perception/em/occ_polygons" ||
+    source === "/pnc/virtual_scene/occ"
+  ) {
     return "occObstacle";
   }
   if (source === "/perception/em/occ_polygons_target") {
@@ -1284,6 +1311,296 @@ function laneTopologyLabel(
     return { text: "OVERLAP", color: 0x7c3aed };
   }
   return null;
+}
+
+const kRssUnsetDistanceM = 1.0e8;
+const kRssMarkerWidthM = 0.2;
+const kRssMarkerHalfLengthM = 2.0;
+const kRssMarkerFill = 0xef4444;
+const kRssMarkerStroke = 0xb91c1c;
+
+function finiteRssDistanceM(value: number | null | undefined): number | null {
+  const distance = finiteNumber(value);
+  if (distance == null || distance <= 0 || distance >= kRssUnsetDistanceM) {
+    return null;
+  }
+  return distance;
+}
+
+function frontCollisionRssDistanceM(
+  frame: SafetyGuardianDebugFrame,
+): number | null {
+  let best: number | null = null;
+  const considerEvidence = (
+    evidence:
+      | Pick<RiskEvidenceDebug, "details" | "direction">
+      | Partial<RiskEvidenceDebug>
+      | null
+      | undefined,
+  ) => {
+    if (evidence == null) {
+      return;
+    }
+    const direction = String(
+      evidence.details?.direction ?? evidence.direction ?? "",
+    );
+    if (direction !== "" && direction !== "FRONT") {
+      return;
+    }
+    const distance = finiteRssDistanceM(evidence.details?.d_rss_m);
+    if (distance == null) {
+      return;
+    }
+    if (best == null || distance < best) {
+      best = distance;
+    }
+  };
+  considerEvidence(frame.safety_codriver?.highest_risk);
+  for (const evidence of frame.risk_evidences ?? []) {
+    considerEvidence(evidence);
+  }
+  return best;
+}
+
+function leadReferenceLinePoints(frame: SafetyGuardianDebugFrame): Point2D[] {
+  const line = (frame.lane_lines ?? []).find(
+    (laneLine) => String(laneLine.type ?? "") === "REFERENCE_LINE_LEAD_VEHICLE",
+  );
+  return line == null ? [] : validPoints(line.points);
+}
+
+interface PolylinePose {
+  x: number;
+  y: number;
+  heading: number;
+}
+
+interface EgoViewPointWithS {
+  x: number;
+  y: number;
+  s: number | null;
+}
+
+function leadHistoryEgoPointsWithS(
+  points:
+    | Array<{ x?: number | null; y?: number | null; s?: number | null }>
+    | null
+    | undefined,
+  egoWorldPose: ReturnType<typeof resolveEgoWorldPoseFromDebugFrame>,
+): EgoViewPointWithS[] {
+  if (points == null || points.length === 0) {
+    return [];
+  }
+  const mapped: EgoViewPointWithS[] = [];
+  for (const point of points) {
+    const x = finiteNumber(point.x);
+    const y = finiteNumber(point.y);
+    if (x == null || y == null) {
+      continue;
+    }
+    const local =
+      egoWorldPose == null
+        ? { x, y }
+        : worldToEgoLocalCoordinates({ x, y }, egoWorldPose);
+    mapped.push({ ...local, s: finiteNumber(point.s) });
+  }
+  return mapped;
+}
+
+function polylinePoseAtArcLength(
+  points: Point2D[],
+  arcLengthM: number,
+): PolylinePose | null {
+  const drawable: NumericPoint2D[] = validPoints(points).map((point) => ({
+    x: finiteOr(point.x, 0),
+    y: finiteOr(point.y, 0),
+  }));
+  if (drawable.length === 0 || !Number.isFinite(arcLengthM)) {
+    return null;
+  }
+  if (drawable.length === 1) {
+    return { x: drawable[0].x, y: drawable[0].y, heading: 0 };
+  }
+  let remaining = Math.max(0, arcLengthM);
+  let heading = 0;
+  for (let index = 1; index < drawable.length; ++index) {
+    const start = drawable[index - 1];
+    const end = drawable[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const segmentLength = Math.hypot(dx, dy);
+    if (segmentLength <= 1.0e-6) {
+      continue;
+    }
+    heading = Math.atan2(dy, dx);
+    if (remaining <= segmentLength) {
+      const ratio = remaining / segmentLength;
+      return {
+        x: start.x + ratio * dx,
+        y: start.y + ratio * dy,
+        heading,
+      };
+    }
+    remaining -= segmentLength;
+  }
+  const last = drawable[drawable.length - 1];
+  return { x: last.x, y: last.y, heading };
+}
+
+function polylinePoseAtS(
+  points: EgoViewPointWithS[],
+  targetS: number,
+): PolylinePose | null {
+  const drawable = points.filter(
+    (point): point is { x: number; y: number; s: number } =>
+      Number.isFinite(point.s),
+  );
+  if (drawable.length < 2 || !Number.isFinite(targetS)) {
+    return null;
+  }
+  for (let index = 1; index < drawable.length; ++index) {
+    const start = drawable[index - 1];
+    const end = drawable[index];
+    const minS = Math.min(start.s, end.s);
+    const maxS = Math.max(start.s, end.s);
+    const onLastSegment = index === drawable.length - 1;
+    if (targetS > maxS && !onLastSegment) {
+      continue;
+    }
+    if (targetS < minS && index !== 1) {
+      continue;
+    }
+    const ds = end.s - start.s;
+    const ratio =
+      Math.abs(ds) <= 1.0e-9
+        ? 0
+        : clamp((targetS - start.s) / ds, 0, 1);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    return {
+      x: start.x + ratio * dx,
+      y: start.y + ratio * dy,
+      heading: Math.atan2(dy, dx),
+    };
+  }
+  return null;
+}
+
+function egoArcLengthOnPolyline(points: Point2D[]): number | null {
+  const drawable: NumericPoint2D[] = validPoints(points).map((point) => ({
+    x: finiteOr(point.x, 0),
+    y: finiteOr(point.y, 0),
+  }));
+  if (drawable.length < 2) {
+    return null;
+  }
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestArc = 0;
+  let arcFromStart = 0;
+  for (let index = 1; index < drawable.length; ++index) {
+    const start = drawable[index - 1];
+    const end = drawable[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSq = dx * dx + dy * dy;
+    if (lengthSq <= 1.0e-12) {
+      continue;
+    }
+    const segmentLength = Math.sqrt(lengthSq);
+    const t = clamp((-start.x * dx - start.y * dy) / lengthSq, 0, 1);
+    const closestX = start.x + t * dx;
+    const closestY = start.y + t * dy;
+    const distance = Math.hypot(closestX, closestY);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestArc = arcFromStart + t * segmentLength;
+    }
+    arcFromStart += segmentLength;
+  }
+  return Number.isFinite(bestArc) ? bestArc : null;
+}
+
+function rssMarkerPoseOnPolyline(
+  points: Point2D[],
+  dRssM: number,
+): PolylinePose | null {
+  const egoArc = egoArcLengthOnPolyline(points);
+  if (egoArc == null) {
+    return null;
+  }
+  return polylinePoseAtArcLength(points, egoArc + dRssM);
+}
+
+function resolveRssMarker(
+  frame: SafetyGuardianDebugFrame,
+  egoWorldPose: ReturnType<typeof resolveEgoWorldPoseFromDebugFrame>,
+  dRssM: number,
+): { pose: PolylinePose; source: "lead_history_path" | "lead_reference_line" } | null {
+  const history = leadHistoryEgoPointsWithS(
+    frame.lead_history_path?.points,
+    egoWorldPose,
+  );
+  if (history.some((point) => point.s != null) && history.length >= 2) {
+    const pose = polylinePoseAtS(history, dRssM);
+    if (pose != null) {
+      return { pose, source: "lead_history_path" };
+    }
+  }
+  if (history.length >= 2) {
+    const pose = rssMarkerPoseOnPolyline(history, dRssM);
+    if (pose != null) {
+      return { pose, source: "lead_history_path" };
+    }
+  }
+  const leadRef = leadReferenceLinePoints(frame);
+  if (leadRef.length >= 2) {
+    const pose = rssMarkerPoseOnPolyline(leadRef, dRssM);
+    if (pose != null) {
+      return { pose, source: "lead_reference_line" };
+    }
+  }
+  return null;
+}
+
+function rssMarkerPolygon(pose: PolylinePose): Point2D[] {
+  const halfAlong = kRssMarkerWidthM * 0.5;
+  const tx = Math.cos(pose.heading);
+  const ty = Math.sin(pose.heading);
+  const nx = -ty;
+  const ny = tx;
+  return [
+    {
+      x: pose.x - halfAlong * tx - kRssMarkerHalfLengthM * nx,
+      y: pose.y - halfAlong * ty - kRssMarkerHalfLengthM * ny,
+    },
+    {
+      x: pose.x + halfAlong * tx - kRssMarkerHalfLengthM * nx,
+      y: pose.y + halfAlong * ty - kRssMarkerHalfLengthM * ny,
+    },
+    {
+      x: pose.x + halfAlong * tx + kRssMarkerHalfLengthM * nx,
+      y: pose.y + halfAlong * ty + kRssMarkerHalfLengthM * ny,
+    },
+    {
+      x: pose.x - halfAlong * tx + kRssMarkerHalfLengthM * nx,
+      y: pose.y - halfAlong * ty + kRssMarkerHalfLengthM * ny,
+    },
+  ];
+}
+
+function rssMarkerCrossbar(pose: PolylinePose): Point2D[] {
+  const nx = -Math.sin(pose.heading);
+  const ny = Math.cos(pose.heading);
+  return [
+    {
+      x: pose.x - kRssMarkerHalfLengthM * nx,
+      y: pose.y - kRssMarkerHalfLengthM * ny,
+    },
+    {
+      x: pose.x + kRssMarkerHalfLengthM * nx,
+      y: pose.y + kRssMarkerHalfLengthM * ny,
+    },
+  ];
 }
 
 function laneLinePointAtDistance(
@@ -3141,6 +3458,104 @@ function egoTrailerPolygonForView(frame: SafetyGuardianDebugFrame): Point2D[] {
   return frame.ego.trailer_polygon ?? [];
 }
 
+function egoFrontBumperDistanceM(
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+): number {
+  const center = egoCenterForView(transform);
+  const heading = finiteOr(frame.ego.heading, 0);
+  const cosHeading = Math.cos(heading);
+  const sinHeading = Math.sin(heading);
+  let maxLongitudinal = 0;
+  for (const point of egoPolygonForView(frame)) {
+    if (!isFinitePoint(point)) {
+      continue;
+    }
+    const dx = finiteOr(point.x, 0) - finiteOr(center.x, 0);
+    const dy = finiteOr(point.y, 0) - finiteOr(center.y, 0);
+    maxLongitudinal = Math.max(
+      maxLongitudinal,
+      dx * cosHeading + dy * sinHeading,
+    );
+  }
+  return maxLongitudinal > 0.1 ? maxLongitudinal : 4.0;
+}
+
+/** Light green = passable debug (incl. farther same-side leftovers). Dark green = lat_search. */
+function drawSearchSpacePassable(
+  graphics: Graphics,
+  frame: SafetyGuardianDebugFrame,
+  transform: ViewTransform,
+): void {
+  const freeL =
+    frame.search_space?.lateral_free_l ?? frame.lateral_free_l ?? null;
+  if (freeL?.valid !== true) {
+    return;
+  }
+  const passable = freeL.passable;
+  const latSearch = freeL.lat_search_space;
+  if (
+    (passable == null || passable.length === 0) &&
+    (latSearch == null || latSearch.length === 0)
+  ) {
+    return;
+  }
+
+  const center = egoCenterForView(transform);
+  const heading = finiteOr(frame.ego.heading, 0);
+  const cosHeading = Math.cos(heading);
+  const sinHeading = Math.sin(heading);
+  // Vehicle frame: x forward, y left (matches free-l signed l).
+  const forwardX = cosHeading;
+  const forwardY = sinHeading;
+  const leftX = -sinHeading;
+  const leftY = cosHeading;
+  const stripCenterS = egoFrontBumperDistanceM(frame, transform) + 5.0;
+  const halfThickness = 0.5;
+
+  const drawIntervals = (
+    intervals: typeof passable,
+    fillColor: number,
+    strokeColor: number,
+    alpha: number,
+  ) => {
+    if (intervals == null) {
+      return;
+    }
+    for (const interval of intervals) {
+      const lMin = finiteNumber(interval.l_min);
+      const lMax = finiteNumber(interval.l_max);
+      if (lMin == null || lMax == null || lMax <= lMin) {
+        continue;
+      }
+      const s0 = stripCenterS - halfThickness;
+      const s1 = stripCenterS + halfThickness;
+      const polygon: Point2D[] = [
+        {
+          x: finiteOr(center.x, 0) + s0 * forwardX + lMax * leftX,
+          y: finiteOr(center.y, 0) + s0 * forwardY + lMax * leftY,
+        },
+        {
+          x: finiteOr(center.x, 0) + s1 * forwardX + lMax * leftX,
+          y: finiteOr(center.y, 0) + s1 * forwardY + lMax * leftY,
+        },
+        {
+          x: finiteOr(center.x, 0) + s1 * forwardX + lMin * leftX,
+          y: finiteOr(center.y, 0) + s1 * forwardY + lMin * leftY,
+        },
+        {
+          x: finiteOr(center.x, 0) + s0 * forwardX + lMin * leftX,
+          y: finiteOr(center.y, 0) + s0 * forwardY + lMin * leftY,
+        },
+      ];
+      drawPolygon(graphics, polygon, transform, fillColor, strokeColor, alpha, 2.5);
+    }
+  };
+
+  drawIntervals(passable, 0x86efac, 0x4ade80, 0.4);
+  drawIntervals(latSearch, 0x166534, 0x14532d, 0.7);
+}
+
 function drawGrid(
   layer: Graphics,
   width: number,
@@ -3321,14 +3736,6 @@ function drawPlatoonObjects(
       );
     }
 
-    drawPolyline(
-      graphics,
-      [egoCenter, objectCenter],
-      transform,
-      objectColor,
-      3,
-      0.8,
-    );
     drawDot(graphics, objectCenter, transform, objectColor, 4);
 
     const geometricDistance = Math.hypot(
@@ -3454,9 +3861,7 @@ function drawLateralEscape(
     y: finiteOr(egoCenter.y, 0) + forward.y * 3.4,
   };
   candidates.forEach((candidate) => {
-    if (candidate.valid !== true) {
-      return;
-    }
+    const valid = candidate.valid === true;
     const id = candidateIdForDraw(candidate);
     const direction = candidate.direction ?? "";
     const sign = direction === "RIGHT" ? -1 : 1;
@@ -3466,22 +3871,26 @@ function drawLateralEscape(
       isFinal && selectedSteerAction !== ""
         ? selectedSteerAction
         : "STEER";
-    const color = actionColor(actionType);
-    const alpha = isFinal ? 0.94 : isActive ? 0.72 : 0.3;
-    const width = isFinal ? 5.2 : isActive ? 3.2 : 1.35;
-    const avoidancePath = candidate.avoidance_path ?? [];
+    const color = valid ? actionColor(actionType) : 0x94a3b8;
+    const alpha = isFinal ? 0.94 : isActive ? 0.82 : valid ? 0.3 : 0.55;
+    const width = isFinal ? 5.2 : isActive ? 3.2 : valid ? 1.35 : 2.0;
+    const avoidancePath = (candidate.avoidance_path ?? []).map((point) => ({
+      x: finiteOr(point.x, 0),
+      y: finiteOr(point.y, 0),
+    }));
     if (avoidancePath.length >= 2) {
-      drawPolyline(
-        graphics,
-        avoidancePath.map((point) => ({
-          x: finiteOr(point.x, 0),
-          y: finiteOr(point.y, 0),
-        })),
-        transform,
-        color,
-        width,
-        alpha,
-      );
+      if (valid) {
+        drawPolyline(graphics, avoidancePath, transform, color, width, alpha);
+      } else {
+        drawDashedPolyline(
+          graphics,
+          avoidancePath,
+          transform,
+          isActive ? 0xdc2626 : 0x94a3b8,
+          width,
+          alpha,
+        );
+      }
     }
     if (!isActive && !isFinal) {
       return;
@@ -3511,7 +3920,7 @@ function drawLateralEscape(
     );
   });
   if (
-    activeCandidate?.valid === true &&
+    activeCandidate != null &&
     !isPlaying &&
     predictionTimeSec > 0.0
   ) {
@@ -3611,9 +4020,9 @@ function drawCollisionEvents(
         ? `${risk} ${occTriggerShort(event.trigger_type)}`
         : event.overlap === true
           ? `${risk} COLL ${
-              finiteOr(event.time_sec, 0) <= 0.05
+              finiteOr(collisionEventTtcSec(event), 0) <= 0.05
                 ? "NOW"
-                : `+${formatMetric(event.time_sec, 1, "s")}`
+                : `+${formatMetric(collisionEventTtcSec(event), 1, "s")}`
             }`
           : `${risk} NEAR distance=${formatMetric(event.risk_distance_m, 1, "m")}`;
     addLabel(labels, label, contactPoint, transform, color, 10, -12);
@@ -4160,6 +4569,37 @@ function drawFrame(
     });
   }
 
+  if (visibility.leadHistoryPath || visibility.refLines) {
+    const rssDistanceM = frontCollisionRssDistanceM(frame);
+    const rssMarker =
+      rssDistanceM == null
+        ? null
+        : resolveRssMarker(frame, egoWorldPose, rssDistanceM);
+    if (rssDistanceM != null && rssMarker != null) {
+      const rssLayer = visibility.leadHistoryPath
+        ? layers.leadHistoryPath
+        : layers.refLines;
+      drawPolygon(
+        rssLayer,
+        rssMarkerPolygon(rssMarker.pose),
+        transform,
+        kRssMarkerFill,
+        kRssMarkerStroke,
+        0.9,
+        1,
+      );
+      addLabel(
+        layers.labels,
+        `d_rss ${rssDistanceM.toFixed(1)}m`,
+        rssMarker.pose,
+        transform,
+        kRssMarkerFill,
+        8,
+        -16,
+      );
+    }
+  }
+
   if (visibility.egoPredictedTrajectory.enabled) {
     const predictedPoints = egoPredictionTrajectory(frame);
     if (predictedPoints.length >= 2) {
@@ -4245,7 +4685,9 @@ function drawFrame(
         : key === "occObstacle"
           ? layers.occObstacle
           : layers.occTarget;
-    const occStyle = rawOccSourceStyle(polygon.source);
+    const occStyle = isVirtualSceneObject(polygon)
+      ? virtualSceneStyle()
+      : rawOccSourceStyle(polygon.source);
     const futurePolygon = futureSnapshotMode
       ? predictedOccPolygon(polygon, predictionTimeSec)
       : null;
@@ -4279,8 +4721,9 @@ function drawFrame(
     kind: "static" | "dynamic",
     layer: Graphics,
   ) => {
-    const occStyle = classifiedOccStyle(kind);
     polygons.forEach((polygon, index) => {
+      const isVirtual = isVirtualSceneObject(polygon);
+      const occStyle = isVirtual ? virtualSceneStyle() : classifiedOccStyle(kind);
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -4310,12 +4753,14 @@ function drawFrame(
           timeDomainHorizonSec,
         );
       }
-      if (center != null && kind === "dynamic") {
+      if (center != null && (isVirtual || kind === "dynamic")) {
+        const idText =
+          polygon.has_id && polygon.id != null
+            ? String(polygon.id)
+            : String(index);
         addLabel(
           layers.labels,
-          polygon.has_id && polygon.id != null
-            ? `dynamic occ ${polygon.id}`
-            : `dynamic occ ${index}`,
+          isVirtual ? `虚拟 occ ${idText}` : `dynamic occ ${idText}`,
           center,
           transform,
           occStyle.stroke,
@@ -4394,11 +4839,20 @@ function drawFrame(
         timeDomainHorizonSec,
         forceCv,
       );
-      const predictionClass = String(obstacle.classification ?? "");
-      if (!isPlaying && predictionClass.length > 0) {
+      const predictionClass = String(obstacle.classification ?? "").replace(
+        "_fallback",
+        "",
+      );
+      const isVirtual = isVirtualSceneObject(obstacle);
+      if (isVirtual || (!isPlaying && predictionClass.length > 0)) {
+        const labelParts = [
+          isVirtual ? "虚拟" : "",
+          predictionClass,
+          String(obstacle.id),
+        ].filter((part) => part.length > 0);
         addLabel(
           layers.labels,
-          `${predictionClass.replace("_fallback", "")} ${obstacle.id}`,
+          labelParts.join(" "),
           displayCenter,
           transform,
           obstacleStyle.stroke,
@@ -4419,6 +4873,12 @@ function drawFrame(
       predictionTimeSec,
     );
   }
+
+  drawSearchSpacePassable(
+    layers.lateralEscape,
+    frame,
+    transform,
+  );
 
   if (visibility.lateralEscape) {
     drawLateralEscape(
@@ -4503,7 +4963,7 @@ function drawFrame(
       futureEvidenceEgoPose ?? egoCenterForView(transform);
     (frame.risk_evidences ?? []).forEach((evidence) => {
       const color = colorToNumber(severityColor(evidence.severity));
-      const targetId = Number.parseInt(evidence.target_id, 10);
+      const targetId = Number.parseInt(evidenceTargetId(evidence), 10);
       if (Number.isFinite(targetId)) {
         frame.prediction_obstacles
           .filter((obstacle) => obstacle.id === targetId)
@@ -4562,7 +5022,7 @@ function drawFrame(
         isOccCollisionSource(evidenceType(evidence)) &&
         !occCollisionEventVisible
       ) {
-        const occIndex = occIndexFromTargetId(evidence.target_id);
+        const occIndex = occIndexFromTargetId(evidenceTargetId(evidence));
         const occEvidencePolygons = frame.occ_polygons;
         const fallbackSingleOcc =
           occIndex == null && occEvidencePolygons.length === 1 ? 0 : null;
@@ -4858,8 +5318,10 @@ function inspectFrameAt(
         displayPolygon.length >= 3 &&
         isScreenPointInPolygon(pointer, displayPolygon, transform);
       consider(inside ? 0 : distance2D(pointer, center), 8, 26, {
-        kind: "Prediction",
-        title: `obstacle ${obstacle.id}`,
+        kind: isVirtualSceneObject(obstacle) ? "Virtual" : "Prediction",
+        title: isVirtualSceneObject(obstacle)
+          ? `虚拟 obstacle ${obstacle.id}`
+          : `obstacle ${obstacle.id}`,
         color: colorNumberToCss(obstacleStyle.stroke),
         screenX: center.x,
         screenY: center.y,
@@ -5083,6 +5545,38 @@ function inspectFrameAt(
     }
   }
 
+  if (visibility.leadHistoryPath || visibility.refLines) {
+    const rssDistanceM = frontCollisionRssDistanceM(frame);
+    const rssMarker =
+      rssDistanceM == null
+        ? null
+        : resolveRssMarker(
+            frame,
+            resolveEgoWorldPoseFromDebugFrame(frame),
+            rssDistanceM,
+          );
+    if (rssDistanceM != null && rssMarker != null) {
+      const closest = closestPolylinePoint(
+        rssMarkerCrossbar(rssMarker.pose),
+        transform,
+        pointer,
+      );
+      if (closest != null) {
+        consider(closest.distance, 3, 18, {
+          kind: "RSS Distance",
+          title: "d_rss_m",
+          color: "#ef4444",
+          screenX: closest.closest.x,
+          screenY: closest.closest.y,
+          fields: [
+            { label: "d_rss_m", value: formatMetric(rssDistanceM, 3, "m") },
+            { label: "path", value: rssMarker.source },
+          ],
+        });
+      }
+    }
+  }
+
   if (visibility.egoPredictedTrajectory.enabled) {
     const predictedPoints = egoPredictionTrajectory(frame).map((point) => ({
       x: point.x ?? 0,
@@ -5240,7 +5734,9 @@ function inspectFrameAt(
         : layerKey === "occObstacle"
           ? "OCC Obstacle"
           : "OCC Inner";
-    const occStyle = rawOccSourceStyle(polygon.source);
+    const occStyle = isVirtualSceneObject(polygon)
+      ? virtualSceneStyle()
+      : rawOccSourceStyle(polygon.source);
     const rawPolygon =
       rawOccPolygonAtIndex(infoFrame, "occ_polygons", index) ?? polygon;
     const occFields = occPolygonInfoFields(rawPolygon, [
@@ -5281,8 +5777,9 @@ function inspectFrameAt(
     if (!visible) {
       return;
     }
-    const occStyle = classifiedOccStyle(kind);
     classifiedOccEntries(frame, kind).forEach(({ polygon, index, list }) => {
+      const isVirtual = isVirtualSceneObject(polygon);
+      const occStyle = isVirtual ? virtualSceneStyle() : classifiedOccStyle(kind);
       const futurePolygon =
         futureSnapshotMode && kind === "dynamic"
           ? predictedOccPolygon(polygon, predictionTimeSec)
@@ -5303,11 +5800,15 @@ function inspectFrameAt(
       ]);
       if (currentHit) {
         consider(inside ? 0 : finiteOr(edgeDistance, 8), priority, 8, {
-          kind: kind === "dynamic" ? "Dynamic OCC" : "Static OCC",
+          kind: isVirtual
+            ? "Virtual OCC"
+            : kind === "dynamic"
+              ? "Dynamic OCC"
+              : "Static OCC",
           title:
             polygon.has_id && polygon.id != null
-              ? `${kind} occ ${polygon.id}`
-              : `${kind} occ ${index}`,
+              ? `${isVirtual ? "虚拟" : kind} occ ${polygon.id}`
+              : `${isVirtual ? "虚拟" : kind} occ ${index}`,
           color: colorNumberToCss(occStyle.stroke),
           screenX,
           screenY,
@@ -5490,8 +5991,26 @@ function PixiWorldView(
         style: "thick-dots",
       });
     }
+    const freeL =
+      frame?.search_space?.lateral_free_l ?? frame?.lateral_free_l ?? null;
+    if (freeL?.valid === true) {
+      if ((freeL.passable?.length ?? 0) > 0) {
+        items.push({
+          color: "#86efac",
+          label: "可通行 l",
+          style: "thick-line",
+        });
+      }
+      if ((freeL.lat_search_space?.length ?? 0) > 0) {
+        items.push({
+          color: "#166534",
+          label: "lat_search l",
+          style: "thick-line",
+        });
+      }
+    }
     return items;
-  }, [layers, takeoverPathOverlay, kinematicPredictOverlay]);
+  }, [frame, layers, takeoverPathOverlay, kinematicPredictOverlay]);
 
   latestFrameRef.current = frame;
   latestInfoFrameRef.current = infoFrame ?? frame;

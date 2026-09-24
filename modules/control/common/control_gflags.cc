@@ -65,6 +65,11 @@ DEFINE_double(emergency_stop_brake, -3.5, "emergency stop brake");
 
 // zjc@20260728: Add pointy_tractor parameters switch
 DEFINE_bool(use_pointy_tractor_parameters, false, "enable use_pointy_tractor_parameters");
+// zjc@20260920 Add the switch for the compensation items
+DEFINE_bool(use_mpc_dead, false, "enable use_mpc_dead");
+DEFINE_bool(use_laterr_comp, false, "enable use_laterr_comp");
+DEFINE_bool(use_phierr_comp, false, "enable use_phierr_comp");
+DEFINE_bool(use_yawrate_comp, false, "enable use_yawrate_comp");
 
 }  // namespace control
 }  // namespace deepway

@@ -115,6 +115,28 @@ bool ParseControlPermissionLevel(const std::string &text,
   return false;
 }
 
+bool ParseVirtualSceneTrigger(const std::string &text,
+                              VirtualSceneRuntimeConfig::Trigger *trigger) {
+  if (trigger == nullptr) {
+    return false;
+  }
+  std::string upper;
+  upper.reserve(text.size());
+  for (char ch : text) {
+    upper.push_back(
+        static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+  }
+  if (upper == "HAZARD_RISING") {
+    *trigger = VirtualSceneRuntimeConfig::Trigger::HAZARD_RISING;
+    return true;
+  }
+  if (upper == "ON_TIME") {
+    *trigger = VirtualSceneRuntimeConfig::Trigger::ON_TIME;
+    return true;
+  }
+  return false;
+}
+
 void SetError(std::size_t line_num, const std::string &message,
               std::string *error_message) {
   if (error_message == nullptr) {
@@ -219,6 +241,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "world_model.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
                        line_num, error_message);
+  }
+  if (key == "world_model.enable_lane_topology") {
+    return ApplyBool(key, value, &config->world_model.enable_lane_topology,
+                     line_num, error_message);
   }
   if (key == "world_model.lane_topology_hold_sec") {
     return ApplyDouble(key, value,
@@ -349,21 +375,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.trailer_freshness_sec,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.large_articulation_angle_deg") {
-    return ApplyDouble(key, value, &ego_region_map.large_articulation_angle_deg,
+  if (key == "ego_region_map.front_blind_length_m") {
+    return ApplyDouble(key, value, &ego_region_map.front_blind_length_m,
                        line_num, error_message);
-  }
-  if (key == "ego_region_map.front_blind_radius_m") {
-    return ApplyDouble(key, value, &ego_region_map.front_blind_radius_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.front_blind_arc_samples") {
-    std::size_t samples = 0;
-    if (!ApplySize(key, value, &samples, line_num, error_message)) {
-      return false;
-    }
-    ego_region_map.front_blind_arc_samples = static_cast<int>(samples);
-    return true;
   }
   if (key == "ego_region_map.front_driving_lateral_offset_m") {
     return ApplyDouble(key, value,
@@ -376,6 +390,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "ego_region_map.front_driving_stop_speed_mps") {
     return ApplyDouble(key, value, &ego_region_map.front_driving_stop_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_driving_clamp_to_lead") {
+    return ApplyBool(key, value, &ego_region_map.front_driving_clamp_to_lead,
+                     line_num, error_message);
+  }
+  if (key == "ego_region_map.front_driving_lead_bound_margin_m") {
+    return ApplyDouble(key, value,
+                       &ego_region_map.front_driving_lead_bound_margin_m,
                        line_num, error_message);
   }
   if (key == "ego_region_map.default_lane_width_m") {
@@ -402,6 +425,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.high_risk_lateral_m, line_num,
                        error_message);
   }
+  if (key == "ego_region_map.high_risk_front_extend_m") {
+    return ApplyDouble(key, value, &ego_region_map.high_risk_front_extend_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.high_risk_rear_extend_m") {
+    return ApplyDouble(key, value, &ego_region_map.high_risk_rear_extend_m,
+                       line_num, error_message);
+  }
   if (key == "ego_region_map.crossing_ttc_sec") {
     return ApplyDouble(key, value, &ego_region_map.crossing_ttc_sec, line_num,
                        error_message);
@@ -410,36 +441,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.crossing_max_speed_kph,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.crossing_length_cap_m") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_length_cap_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.crossing_length_min_m") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_length_min_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_min_length_m") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_min_length_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_time_sec") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_time_sec, line_num,
-                       error_message);
-  }
   if (key == "ego_region_map.cut_in_adjacent_lane_count") {
     return ApplyDouble(key, value, &ego_region_map.cut_in_adjacent_lane_count,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_max_length_m") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_max_length_m, line_num,
-                       error_message);
-  }
-  if (key == "ego_region_map.cut_in_clamp_to_lead") {
-    return ApplyBool(key, value, &ego_region_map.cut_in_clamp_to_lead, line_num,
-                     error_message);
-  }
-  if (key == "ego_region_map.cut_in_lead_bound_margin_m") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_lead_bound_margin_m,
                        line_num, error_message);
   }
 
@@ -681,6 +684,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning_monitor.road_departure_max_freespace_s_m") {
     return ApplyDouble(key, value,
                        &planning_monitor.road_departure_max_freespace_s_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_toll_buffer_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
   }
 
@@ -1059,9 +1067,17 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &side_squeeze.enabled, line_num,
                      error_message);
   }
+  if (key == "classified_risk.side_squeeze.suppress_when_potential_cut_in") {
+    return ApplyBool(key, value, &side_squeeze.suppress_when_potential_cut_in,
+                     line_num, error_message);
+  }
   if (key == "classified_risk.side_squeeze.consecutive_frames") {
     return ApplySize(key, value, &side_squeeze.consecutive_frames, line_num,
                      error_message);
+  }
+  if (key == "classified_risk.side_squeeze.min_ego_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.min_ego_speed_mps, line_num,
+                       error_message);
   }
   if (key == "classified_risk.side_squeeze.min_lat_closing_mps") {
     return ApplyDouble(key, value, &side_squeeze.min_lat_closing_mps, line_num,
@@ -1123,6 +1139,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &side_merging.enabled, line_num,
                      error_message);
   }
+  if (key == "classified_risk.side_merging.suppress_when_potential_cut_in") {
+    return ApplyBool(key, value, &side_merging.suppress_when_potential_cut_in,
+                     line_num, error_message);
+  }
   if (key == "classified_risk.side_merging.require_lane_merge_context") {
     return ApplyBool(key, value, &side_merging.require_lane_merge_context,
                      line_num, error_message);
@@ -1171,6 +1191,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_vru.consecutive_frames") {
     return ApplySize(key, value, &side_vru.consecutive_frames, line_num,
                      error_message);
+  }
+  if (key == "classified_risk.side_vru.min_ego_speed_mps") {
+    return ApplyDouble(key, value, &side_vru.min_ego_speed_mps, line_num,
+                       error_message);
   }
   if (key == "classified_risk.side_vru.weak_closing_mps") {
     return ApplyDouble(key, value, &side_vru.weak_closing_mps, line_num,
@@ -1245,14 +1269,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &vru_abnormal.consecutive_frames, line_num,
                      error_message);
   }
+  if (key == "classified_risk.vru_abnormal_behavior.suppress_when_front_vru") {
+    return ApplyBool(key, value, &vru_abnormal.suppress_when_front_vru,
+                     line_num, error_message);
+  }
 
   auto &cut_in = config->classified_risk.potential_cut_in;
   if (key == "classified_risk.potential_cut_in.enabled") {
     return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.suppress_when_side_merging") {
-    return ApplyBool(key, value, &cut_in.suppress_when_side_merging, line_num,
-                     error_message);
   }
   if (key == "classified_risk.potential_cut_in.min_lat_closing_mps") {
     return ApplyDouble(key, value, &cut_in.min_lat_closing_mps, line_num,
@@ -1401,15 +1425,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.minimum_side_clearance_delta_m, line_num,
                        error_message);
   }
-  if (key == "lateral_escape.require_lane_boundary") {
-    return ApplyBool(key, value, &lateral_escape.require_lane_boundary,
-                     line_num, error_message);
-  }
-  if (key == "lateral_escape.min_restricted_line_clearance_m") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.min_restricted_line_clearance_m,
-                       line_num, error_message);
-  }
   if (key == "lateral_escape.lateral_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.lateral_buffer_m, line_num,
                        error_message);
@@ -1492,6 +1507,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.require_dashed_marking") {
     return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
                      line_num, error_message);
+  }
+  if (key == "lateral_escape.max_stitch_err_m") {
+    return ApplyDouble(key, value, &lateral_escape.max_stitch_err_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.lat_search_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.lat_search_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.lat_search_min_width_m") {
+    return ApplyDouble(key, value, &lateral_escape.lat_search_min_width_m,
+                       line_num, error_message);
   }
   if (key == "lateral_escape.in_lane_max_offset_m") {
     return ApplyDouble(key, value, &lateral_escape.in_lane_max_offset_m,
@@ -1590,6 +1617,66 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.lateral_close_frames") {
     return ApplySize(key, value, &lateral_escape.lateral_close_frames, line_num,
                      error_message);
+  }
+  if (key == "virtual_scene.enabled") {
+    return ApplyBool(key, value, &config->virtual_scene.enabled, line_num,
+                     error_message);
+  }
+  if (key == "virtual_scene.active_scenario_id") {
+    std::size_t scenario_id = 0;
+    if (!ApplySize(key, value, &scenario_id, line_num, error_message)) {
+      return false;
+    }
+    config->virtual_scene.active_scenario_id = static_cast<int32_t>(scenario_id);
+    return true;
+  }
+  if (key == "virtual_scene.trigger") {
+    if (!ParseVirtualSceneTrigger(value, &config->virtual_scene.trigger)) {
+      SetError(line_num, "invalid virtual scene trigger for " + key,
+               error_message);
+      return false;
+    }
+    return true;
+  }
+  if (key == "virtual_scene.on_time_delay_sec") {
+    if (!ApplyDouble(key, value, &config->virtual_scene.on_time_delay_sec,
+                     line_num, error_message)) {
+      return false;
+    }
+    if (config->virtual_scene.on_time_delay_sec < 0.0) {
+      SetError(line_num, "virtual_scene.on_time_delay_sec must be >= 0",
+               error_message);
+      return false;
+    }
+    return true;
+  }
+  if (key == "virtual_scene.library_file") {
+    return ApplyString(key, value, &config->virtual_scene.library_file,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.offset.enabled") {
+    return ApplyBool(key, value, &config->virtual_scene.offset.enabled,
+                     line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.x_min") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.x_min,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.x_max") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.x_max,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.y_min") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.y_min,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.roi_offset.y_max") {
+    return ApplyDouble(key, value, &config->virtual_scene.roi_offset.y_max,
+                       line_num, error_message);
+  }
+  if (key == "virtual_scene.offset.y_offset") {
+    return ApplyDouble(key, value, &config->virtual_scene.offset.y_offset,
+                       line_num, error_message);
   }
   SetError(line_num, "unknown config key " + key, error_message);
   return false;
@@ -1847,6 +1934,59 @@ bool LoadStanleyControllerConf(
   if (!pnc::File::GetProtoConfig(path, conf)) {
     if (error_message != nullptr) {
       *error_message = "failed to load stanley controller conf: " + path;
+    }
+    return false;
+  }
+  return true;
+}
+
+namespace {
+
+std::string ResolveGuardianSiblingFile(const std::string& guardian_conf_path,
+                                       const std::string& file_name) {
+  std::string path = file_name;
+  if (path.empty()) {
+    return path;
+  }
+  const bool absolute = path.front() == '/';
+  if (absolute) {
+    return path;
+  }
+  std::string dir;
+  if (!guardian_conf_path.empty()) {
+    const auto slash = guardian_conf_path.find_last_of('/');
+    if (slash != std::string::npos) {
+      dir = guardian_conf_path.substr(0, slash + 1);
+    }
+  }
+#ifdef SAFETY_GUARDIAN_STANLEY_CONF_DIR
+  if (dir.empty()) {
+    dir = std::string(SAFETY_GUARDIAN_STANLEY_CONF_DIR) + "/";
+  }
+#endif
+  return dir + path;
+}
+
+}  // namespace
+
+bool LoadVirtualSceneLibrary(const std::string& guardian_conf_path,
+                             const std::string& library_file,
+                             VirtualSceneLibrary* library,
+                             std::string* error_message) {
+  if (library == nullptr) {
+    if (error_message != nullptr) {
+      *error_message = "virtual scene library is null";
+    }
+    return false;
+  }
+  std::string path = library_file;
+  if (path.empty()) {
+    path = "virtual_scene_library.pb.txt";
+  }
+  path = ResolveGuardianSiblingFile(guardian_conf_path, path);
+  if (!pnc::File::GetProtoConfig(path, library)) {
+    if (error_message != nullptr) {
+      *error_message = "failed to load virtual scene library: " + path;
     }
     return false;
   }

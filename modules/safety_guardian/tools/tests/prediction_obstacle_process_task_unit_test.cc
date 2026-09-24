@@ -258,6 +258,40 @@ void TestRadarOnlyPassThroughWhenDropDisabled() {
              "drop_radar_only=false should keep fusion_state==2 in processed");
 }
 
+void TestKeepsVirtualObstacleMixedWithReal() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+  auto real = MakeObstacle(17, 4.0, 2.0, false);
+  real.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(real);
+  auto virtual_obs = MakeObstacle(900001, 4.5, 1.8, false);
+  virtual_obs.is_virtual = true;
+  virtual_obs.is_debug_obstacle = 1;
+  virtual_obs.x = 40.0;
+  world_model->prediction_obstacles.emplace_back(virtual_obs);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask virtual mix execute");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 2,
+             "virtual obstacle should enter processed with real tracks");
+  bool kept_virtual = false;
+  bool kept_real = false;
+  for (const auto& obstacle : world_model->processed_prediction_obstacles) {
+    if (obstacle.id == 900001) {
+      kept_virtual = obstacle.is_virtual;
+    }
+    if (obstacle.id == 17) {
+      kept_real = !obstacle.is_virtual;
+    }
+  }
+  ExpectTrue(kept_virtual && kept_real,
+             "processed list should keep virtual flag and real track");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -273,6 +307,7 @@ int main() {
   deepway::safety_guardian::
       TestDropsRadarOnlyFromProcessedAndKeepsRaw();
   deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
+  deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

@@ -145,6 +145,7 @@ bool SafetyGuardian::Init(const std::string& config_file_path) {
   SafetyGuardianConfig config;
   std::string config_error;
   if (!LoadSafetyGuardianConfig(config_file_path, &config, &config_error)) {
+    AERROR << "LoadSafetyGuardianConfig failed: " << config_error;
     return false;
   }
   injector_->internal()->set_config(config);
@@ -386,8 +387,9 @@ void SafetyGuardian::UpdateGuardianState(const Frame& frame,
   }
   const auto configured =
       frame.safety_codriver_model().control_permission.configured_level;
-  if (configured == ControlPermissionLevel::MONITOR_ONLY) {
-    // Monitor mode: keep OBSERVE on the wire even if internal risks fired.
+  if (configured == ControlPermissionLevel::MONITOR_ONLY ||
+      frame.safety_codriver_model().hnp_output_suppressed) {
+    // Output caps: keep OBSERVE on the wire even if internal risks fired.
     output->state = GuardianState::OBSERVE;
     injector_->internal()->set_guardian_state(output->state);
     return;
@@ -413,39 +415,56 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
                                output->decelerate_isvalid;
   const bool requested_steer = output->emergency_steering_required ||
                                output->steering_isvalid;
-  bool brake_blocked = false;
-  bool steer_blocked = false;
   const auto& permission = frame.safety_codriver_model().control_permission;
   const auto configured_level = permission.configured_level;
   const bool monitor_only =
       configured_level == ControlPermissionLevel::MONITOR_ONLY;
-  if (!AllowsLongitudinalBrake(configured_level) || monitor_only) {
-    brake_blocked = requested_brake;
+  const bool hnp_blocked =
+      frame.safety_codriver_model().hnp_output_suppressed;
+  const bool permission_blocks_brake =
+      monitor_only || !AllowsLongitudinalBrake(configured_level);
+  const bool permission_blocks_steer =
+      monitor_only || !AllowsLateralControl(configured_level);
+
+  if (hnp_blocked || permission_blocks_brake) {
     output->emergency_brake_required = false;
     output->decelerate_isvalid = false;
     output->decelerate = 0.0;
   }
-  if (!AllowsLateralControl(configured_level) || monitor_only) {
-    steer_blocked = requested_steer;
+  if (hnp_blocked || permission_blocks_steer) {
     output->emergency_steering_required = false;
     output->steering_isvalid = false;
     output->steering = 0.0;
     output->steering_rate = 0.0;
   }
-  if (brake_blocked || steer_blocked || monitor_only) {
+
+  const bool permission_brake_blocked =
+      permission_blocks_brake && requested_brake;
+  const bool permission_steer_blocked =
+      permission_blocks_steer && requested_steer;
+  if (hnp_blocked || monitor_only || permission_brake_blocked ||
+      permission_steer_blocked) {
     if (!output->reason.empty()) {
       output->reason += " | ";
     }
+    if (hnp_blocked) {
+      output->reason += "hnp_not_ready";
+    }
     if (monitor_only) {
-      output->reason += "control_permission_monitor_only";
-      output->reason += " configured_level=";
+      if (hnp_blocked) {
+        output->reason += " | ";
+      }
+      output->reason += "control_permission_monitor_only configured_level=";
       output->reason += ControlPermissionLevelName(configured_level);
-    } else {
+    } else if (permission_brake_blocked || permission_steer_blocked) {
+      if (hnp_blocked) {
+        output->reason += " | ";
+      }
       output->reason += "control_permission_blocked:";
-      if (brake_blocked) {
+      if (permission_brake_blocked) {
         output->reason += " longitudinal";
       }
-      if (steer_blocked) {
+      if (permission_steer_blocked) {
         output->reason += " lateral";
       }
       output->reason += " configured_level=";
@@ -509,15 +528,13 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
   }
   *output = GuardianOutput{};
 
-  if (injector_ != nullptr && injector_->internal() != nullptr &&
+  const bool hnp_not_ready =
+      injector_ != nullptr && injector_->internal() != nullptr &&
       injector_->internal()->config().require_hnp_ready_to_run &&
-      !IsHnpStatusReady(input_snapshot)) {
-    output->reason = "skipped:hnp_not_ready";
-    AINFO << "HNP status not ready, skip safety_guardian";
-    return true;
-  }
+      !IsHnpStatusReady(input_snapshot);
 
   Frame frame;
+  const auto process_begin = std::chrono::steady_clock::now();
   if (!BuildFrame(input_snapshot, &frame)) {
     return false;
   }
@@ -541,21 +558,36 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
       FinishTaskTrace(frame, *output, success, duration_ms, &trace);
       frame.mutable_task_trace_debug()->emplace_back(std::move(trace));
       if (!success) {
+        last_frame_ = frame;
+        has_last_frame_ = true;
         return false;
       }
     }
     if (stage_index == 0 && !UpdateControlPermission(&frame)) {
+      last_frame_ = frame;
+      has_last_frame_ = true;
       return false;
     }
   }
 
+  if (hnp_not_ready) {
+    frame.mutable_safety_codriver_model()->hnp_output_suppressed = true;
+    AINFO << "HNP status not ready, suppress safety_guardian output";
+  }
   UpdateSafetyCoDriverActionSnapshot(&frame, *output);
   if (!ApplyOutputGuards(frame, output)) {
+    last_frame_ = frame;
+    has_last_frame_ = true;
     return false;
   }
   UpdateGuardianState(frame, output);
   UpdateSafetyCoDriverFinalOutput(*output, &frame);
   diagnosis_.Proc(frame, *output);
+  const double process_time_ms =
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - process_begin)
+          .count();
+  frame.set_process_time_ms(process_time_ms);
   last_frame_ = frame;
   has_last_frame_ = true;
   return true;

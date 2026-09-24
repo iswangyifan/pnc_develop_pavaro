@@ -20,12 +20,8 @@ namespace {
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
 
-// 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。低速要的是灵活（窄路、收费站、
-// 路口），高速同样的 jerk 明显更晃，挂车还会放大，所以按车速在两者之间过渡。
-constexpr double kLatJerkLow = 1.0;    // m/s^3，5 m/s 及以下
-constexpr double kLatJerkHigh = 0.5;   // m/s^3，10 m/s 及以上
-constexpr double kLatJerkVLow = 5.0;   // m/s
-constexpr double kLatJerkVHigh = 10.0;  // m/s
+// 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
+constexpr double kLatJerkLimit = 1.0;  // m/s^3
 
 // 车身到边界的最小硬间距
 constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
@@ -116,18 +112,12 @@ void ConstraintProjection::Init(
   u_max_ << acc_max, steer_limit;
 }
 
-double ConstraintProjection::LatJerkLimit(const double v) const {
-  const double r = pnc::Clamp(
-      (v - kLatJerkVLow) / (kLatJerkVHigh - kLatJerkVLow), 0.0, 1.0);
-  return kLatJerkLow + r * (kLatJerkHigh - kLatJerkLow);
-}
-
 Control ConstraintProjection::ClampControl(const Control& u,
                                            const Control& u_prev,
                                            const double v) const {
   Control out = u.cwiseMax(u_min_).cwiseMin(u_max_);
   // 车速下限只为防除零，低速本来就不靠它限转向。
-  const double max_step = LatJerkLimit(v) *
+  const double max_step = kLatJerkLimit *
                           truck_config_.tractor_config().wheel_base() * dt_ /
                           std::max(v * v, 1.0);
   out(1) = pnc::Clamp(out(1), u_prev(1) - max_step, u_prev(1) + max_step);
@@ -302,6 +292,11 @@ bool ConstraintProjection::ComputeLateralBounds(
   }
   double delta_min = -std::numeric_limits<double>::infinity();
   double delta_max = std::numeric_limits<double>::infinity();
+  // 右转车道的右路沿常画得偏外，右侧改认车道线，不留硬间距。单独收一份，最后
+  // 不收得比种子更紧：种子压线时照原逻辑这一步会整个停用边界。
+  double turn_min = delta_min;
+  double turn_max = delta_max;
+  bool tightened = false;
   for (const auto& corner : samples) {
     pnc::SLPoint corner_sl;
     if (!road_line.XYToSL(pnc::Vec2d(corner.x(), corner.y()), &corner_sl)) {
@@ -322,15 +317,36 @@ bool ConstraintProjection::ComputeLateralBounds(
     if (std::abs(scale) < kLaneYieldNormalDot) {
       return false;
     }
-    double lo = (-right_width + kRoadBoundsLimitBuffer - corner_sl.l()) /
-                scale;
-    double hi = (left_width - kRoadBoundsLimitBuffer - corner_sl.l()) /
-                scale;
-    if (lo > hi) {
-      std::swap(lo, hi);
-    }
+    const auto shift_range = [&](double right_w, double right_buffer,
+                                 double* lo, double* hi) {
+      *lo = (-right_w + right_buffer - corner_sl.l()) / scale;
+      *hi = (left_width - kRoadBoundsLimitBuffer - corner_sl.l()) / scale;
+      if (*lo > *hi) {
+        std::swap(*lo, *hi);
+      }
+    };
+    double lo = 0.0;
+    double hi = 0.0;
+    shift_range(right_width, kRoadBoundsLimitBuffer, &lo, &hi);
     delta_min = std::max(delta_min, lo);
     delta_max = std::min(delta_max, hi);
+
+    pnc::LaneType lane_type;
+    double lane_left = 0.0;
+    double lane_right = 0.0;
+    if (road_from_map && road_line.GetLaneType(corner_sl.s(), &lane_type) &&
+        lane_type == pnc::LaneType::LAT_RIGHT_TURN_LANE &&
+        road_line.GetLaneWidth(corner_sl.s(), &lane_left, &lane_right) &&
+        lane_right < right_width) {
+      tightened = true;
+      shift_range(lane_right, 0.0, &lo, &hi);
+    }
+    turn_min = std::max(turn_min, lo);
+    turn_max = std::min(turn_max, hi);
+  }
+  if (tightened) {
+    delta_min = std::max(delta_min, std::min(turn_min, 0.0));
+    delta_max = std::min(delta_max, std::max(turn_max, 0.0));
   }
   bounds->road_min = ref_l + delta_min;
   bounds->road_max = ref_l + delta_max;
@@ -428,7 +444,8 @@ bool ConstraintProjection::IsCutInAhead(
   pnc::PathPoint pose;
   double s = 0.0;
   double edge_l = 0.0;
-  for (int i = 1; i <= horizon_; ++i) {
+  const int last = std::min(horizon_, obs.last_step);
+  for (int i = 1; i <= last; ++i) {
     if (!RawEdgeL(ref_line, obs, i, &pose, &s, &edge_l) ||
         edge_l >= half_width) {
       continue;
@@ -456,7 +473,8 @@ int ConstraintProjection::CrossingStep(
   double s = 0.0;
   double edge_l = 0.0;
   // 已压在走廊里的也算：锥桶靠速度排除，同车道前车靠夹角排除。
-  for (int i = 0; i <= horizon_; ++i) {
+  const int last = std::min(horizon_, obs.last_step);
+  for (int i = 0; i <= last; ++i) {
     if (!RawEdgeL(ref_line, obs, i, &pose, &s, &edge_l) ||
         edge_l >= half_width) {
       continue;
@@ -654,18 +672,17 @@ ConstraintProjection::DetermineObstaclePassDirection(
     }
     if (wall != WallStyle::kPushOut) {
       *style = wall;
-    } else {
+    } else if (conflict_steps < kMinConflictSteps) {
       // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
-      if (conflict_steps < kMinConflictSteps) {
-        ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-               << " crowds the margin by " << crowding << "m from step "
-               << first_idx << " (" << conflict_steps << " steps), dropped";
-        return PassDecision::kNoConflict;
-      }
-      // 要切进自车这条路的目标，横向让不掉，交给纵向减速。
-      if (IsCutInAhead(reference_line_info, obs, X_ref)) {
-        return PassDecision::kNoConflict;
-      }
+      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+             << " crowds the margin by " << crowding << "m from step "
+             << first_idx << " (" << conflict_steps << " steps), dropped";
+      return PassDecision::kNoConflict;
+    }
+    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。并排墙也走这一遍：
+    // 从侧面并进来的车比自车快，会被判成并行，这时横向躲是错的。
+    if (IsCutInAhead(reference_line_info, obs, X_ref)) {
+      return PassDecision::kNoConflict;
     }
   }
 
@@ -1196,7 +1213,8 @@ void ConstraintProjection::BuildCollisionPolygons(
 
     // 上一个真正建过的步，用于静止障碍物的复用。
     int cached = -1;
-    for (int i = 0; i <= horizon_; ++i) {
+    const int last = std::min(horizon_, obs.last_step);
+    for (int i = 0; i <= last; ++i) {
       if ((obs.prediction[i].head<2>() - X_ref[i].head<2>()).squaredNorm() >
           prune_r_sq) {
         continue;
@@ -1257,7 +1275,8 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
     const double reach = (is_occ ? occ_reach_ : ego_reach_) + obs.circumradius;
     const double reach_sq = reach * reach;
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
-    for (int i = 1; i <= horizon_; ++i) {
+    const int last = std::min(horizon_, obs.last_step);
+    for (int i = 1; i <= last; ++i) {
       if (!obs.collision_polys[i].valid) {
         // 这一步被剪枝跳过了。剪枝按 X_ref 判，这里查的是优化解 X_，两者偏差够
         // 大时仍可能撞上，所以要补一次判定，够得着就把多边形补建出来。
@@ -1342,7 +1361,8 @@ ConstraintProjection::CheckOutputPenetration(
     // 无穿透。与 MaxPenetration 的补建判据同源。
     const double reach = (is_occ ? occ_reach : ego_reach) + obs.circumradius;
     const double reach_sq = reach * reach;
-    for (int i = 1; i <= horizon_; ++i) {
+    const int last = std::min(horizon_, obs.last_step);
+    for (int i = 1; i <= last; ++i) {
       if (!obs.prediction[i].allFinite()) {
         continue;
       }

@@ -214,6 +214,59 @@ bool ProjectPointToPathWithWarmStart(
   return ProjectPointToPath(px, py, path, projection);
 }
 
+constexpr double kFrenetPathDedupM = 0.2;
+
+bool IsFiniteWorldPose(const EgoState& ego) {
+  return std::isfinite(ego.world_x) && std::isfinite(ego.world_y) &&
+         std::isfinite(ego.world_heading);
+}
+
+WorldModelTrajectoryPoint HistoryPointToVehicle(
+    const WorldModelHistoryPoint& point, const EgoState& ego) {
+  WorldModelTrajectoryPoint converted;
+  const EgoFrameAxes axes = MakeAxes(ego.world_heading);
+  const geom::Point2D local =
+      WorldPointToEgo(point.x, point.y, ego.world_x, ego.world_y, axes);
+  converted.x = local.x;
+  converted.y = local.y;
+  converted.theta = geom::NormalizeAngle(point.theta - ego.world_heading);
+  converted.v = point.v;
+  converted.a = point.a;
+  return converted;
+}
+
+void AppendFrenetPathPoint(const WorldModelTrajectoryPoint& point,
+                           std::vector<WorldModelTrajectoryPoint>* path) {
+  if (path == nullptr || !std::isfinite(point.x) || !std::isfinite(point.y)) {
+    return;
+  }
+  if (!path->empty()) {
+    const auto& last = path->back();
+    if (std::hypot(point.x - last.x, point.y - last.y) <= kFrenetPathDedupM) {
+      return;
+    }
+  }
+  path->push_back(point);
+}
+
+void RecomputeFrenetPathS(std::vector<WorldModelTrajectoryPoint>* path) {
+  if (path == nullptr || path->empty()) {
+    return;
+  }
+  (*path)[0].s = 0.0;
+  for (std::size_t i = 1; i < path->size(); ++i) {
+    (*path)[i].s = (*path)[i - 1].s + std::hypot((*path)[i].x - (*path)[i - 1].x,
+                                                 (*path)[i].y - (*path)[i - 1].y);
+  }
+  PathProjection ego_proj;
+  if (!ProjectPointToPath(0.0, 0.0, *path, &ego_proj) || !ego_proj.valid) {
+    return;
+  }
+  for (auto& point : *path) {
+    point.s -= ego_proj.s;
+  }
+}
+
 double SolveClosingTime(double gap_m, double closing_speed_mps,
                         double closing_accel_mps2,
                         double no_risk_time_sec) {
@@ -268,17 +321,11 @@ double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }
 
-bool PassesCrossingVelocityGate(bool left_side, double vel_x_rel,
-                                double vel_y_rel,
+bool PassesCrossingVelocityGate(bool left_side, double vel_y_rel,
                                 const PredictionObstacleEnrichmentOptions&
                                     options) {
   const double lat_closing = LateralClosingTowardEgo(left_side, vel_y_rel);
-  if (lat_closing < options.crossing_min_lat_closing_mps) {
-    return false;
-  }
-  // Lateral motion should dominate longitudinal relative motion.
-  return lat_closing >=
-         options.crossing_lat_over_lon_ratio * std::abs(vel_x_rel);
+  return lat_closing >= options.crossing_min_lat_closing_mps;
 }
 
 bool PassesCutInVelocityGate(bool left_side, double vel_y_rel,
@@ -294,8 +341,8 @@ bool PassesCutInVelocityGate(bool left_side, double vel_y_rel,
 }
 
 void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
-                     const EgoRegionMap& region_map, double vel_x_rel,
-                     double vel_y_rel, double obstacle_forward_speed_mps,
+                     const EgoRegionMap& region_map, double vel_y_rel,
+                     double obstacle_forward_speed_mps,
                      const PredictionObstacleEnrichmentOptions& options,
                      WorldModelObstacle::Region* region) {
   if (region == nullptr) {
@@ -343,10 +390,10 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
 
   region->left_crossing_area =
       left_crossing_geom &&
-      PassesCrossingVelocityGate(true, vel_x_rel, vel_y_rel, options);
+      PassesCrossingVelocityGate(true, vel_y_rel, options);
   region->right_crossing_area =
       right_crossing_geom &&
-      PassesCrossingVelocityGate(false, vel_x_rel, vel_y_rel, options);
+      PassesCrossingVelocityGate(false, vel_y_rel, options);
   region->left_front_cut_in_area =
       left_cut_in_geom &&
       PassesCutInVelocityGate(true, vel_y_rel, obstacle_forward_speed_mps,
@@ -419,9 +466,27 @@ void UpdateVelocityBasedAcceleration(
   *ay = filter->filtered_ay;
 }
 
+std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
+    const EgoState& ego, const WorldModelHistoryTrajectory& ego_history,
+    const std::vector<WorldModelTrajectoryPoint>& predicted_path) {
+  std::vector<WorldModelTrajectoryPoint> path;
+  path.reserve((ego_history.HasPath() ? ego_history.points.size() : 0U) +
+               predicted_path.size());
+  if (ego_history.HasPath() && IsFiniteWorldPose(ego)) {
+    for (const auto& point : ego_history.points) {
+      AppendFrenetPathPoint(HistoryPointToVehicle(point, ego), &path);
+    }
+  }
+  for (const auto& point : predicted_path) {
+    AppendFrenetPathPoint(point, &path);
+  }
+  RecomputeFrenetPathS(&path);
+  return path;
+}
+
 void EnrichPredictionObstacle(
     const EgoState& ego, double ego_speed_mps, double timestamp_sec,
-    const std::vector<WorldModelTrajectoryPoint>& planning_path,
+    const std::vector<WorldModelTrajectoryPoint>& frenet_path,
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
     ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
@@ -476,23 +541,22 @@ void EnrichPredictionObstacle(
   obstacle->accel_x_rel = rel_a_ego.x;
   obstacle->accel_y_rel = rel_a_ego.y;
 
-  // ----- 3) Frenet (s, l) on planning path -----
-  // Local window around previous SL_s when available; validate residual and
-  // |Δs|, otherwise fall back to a full-path projection.
+  // ----- 3) Frenet (s, l) on ego_history + predicted path -----
+  // Local window around previous SL_s when available; validate |Δs|,
+  // otherwise fall back to a full-path projection.
   PathProjection projection;
   bool has_frenet = false;
-  if (ProjectPointToPathWithWarmStart(obstacle->x, obstacle->y, planning_path,
+  if (ProjectPointToPathWithWarmStart(obstacle->x, obstacle->y, frenet_path,
                                       options, prev_sl_s, &projection)) {
     obstacle->sl_coordinate.SL_s = projection.s;
     obstacle->sl_coordinate.SL_l = projection.l;
-    // ds/dt relative to the path sample: obstacle velocity along tangent
-    // minus the ego planned speed at the projection.
+    // Path is in the current vehicle frame, so use ego-relative velocity.
     obstacle->sl_coordinate.SL_s_dot =
-        obstacle->vx * projection.tangent_x +
-        obstacle->vy * projection.tangent_y - projection.path_speed;
+        obstacle->vel_x_rel * projection.tangent_x +
+        obstacle->vel_y_rel * projection.tangent_y;
     obstacle->sl_coordinate.SL_l_dot =
-        obstacle->vx * (-projection.tangent_y) +
-        obstacle->vy * projection.tangent_x;
+        obstacle->vel_x_rel * (-projection.tangent_y) +
+        obstacle->vel_y_rel * projection.tangent_x;
     has_frenet = true;
     if (frenet_projected != nullptr) {
       *frenet_projected = true;
@@ -500,7 +564,7 @@ void EnrichPredictionObstacle(
   }
 
   // ----- 4) SL longitudinal risk (TTC / THW) -----
-  // Gap / closing use planning-path Frenet (SL_s, SL_l, SL_s_dot).
+  // Gap / closing use the stitched-path Frenet (SL_s, SL_l, SL_s_dot).
   if (!has_frenet || !std::isfinite(obstacle->sl_coordinate.SL_s) ||
       !std::isfinite(obstacle->sl_coordinate.SL_l) ||
       !std::isfinite(obstacle->sl_coordinate.SL_s_dot)) {
@@ -552,9 +616,8 @@ void EnrichPredictionObstacle(
   const geom::Point2D obs_v_ego =
       WorldVectorToEgo(obstacle->vx, obstacle->vy, axes);
   if (region_map != nullptr) {
-    ClassifyRegions(obstacle_polygon, *region_map, obstacle->vel_x_rel,
-                    obstacle->vel_y_rel, obs_v_ego.x, options,
-                    &obstacle->region);
+    ClassifyRegions(obstacle_polygon, *region_map, obstacle->vel_y_rel,
+                    obs_v_ego.x, options, &obstacle->region);
   } else {
     obstacle->region = WorldModelObstacle::Region{};
   }

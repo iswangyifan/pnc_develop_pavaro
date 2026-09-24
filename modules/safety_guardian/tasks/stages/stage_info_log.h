@@ -120,17 +120,17 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
       }
       hazards << RiskTypeIdToken(evidence.type) << "/"
               << SeverityShort(evidence.severity);
-      if (ForbidsLeft(evidence.suggested_action.lateral_not_action) ||
-          ForbidsRight(evidence.suggested_action.lateral_not_action) ||
-          ForbidsBrake(evidence.suggested_action.lon_not_action)) {
-        hazards << "(F";
-        if (ForbidsLeft(evidence.suggested_action.lateral_not_action)) {
+      if (SuggestsLeft(evidence.suggested_action.lateral_action) ||
+          SuggestsRight(evidence.suggested_action.lateral_action) ||
+          SuggestsBrake(evidence.suggested_action.lon_action)) {
+        hazards << "(A";
+        if (SuggestsLeft(evidence.suggested_action.lateral_action)) {
           hazards << "L";
         }
-        if (ForbidsRight(evidence.suggested_action.lateral_not_action)) {
+        if (SuggestsRight(evidence.suggested_action.lateral_action)) {
           hazards << "R";
         }
-        if (ForbidsBrake(evidence.suggested_action.lon_not_action)) {
+        if (SuggestsBrake(evidence.suggested_action.lon_action)) {
           hazards << "B";
         }
         hazards << ")";
@@ -156,36 +156,23 @@ inline void LogResponseActionSummary(const SafetyCoDriverModel& model,
                                      const GuardianOutput& output) {
   const auto& space = model.action_workspace.search_space();
   const auto& selected = model.action_workspace.selected_trajectory();
+  const auto& free_l = space.lateral_free_l;
   std::ostringstream line;
   line << "response action: state=" << GuardianStateName(output.state)
-       << " search=" << Yn(space.search_required)
-       << " warn_only=" << Yn(space.warning_only) << " axes=B"
-       << Yn(space.allow_brake) << "/S" << Yn(space.allow_small_brake)
-       << "/IL" << Yn(space.allow_in_lane_left) << "/IR"
-       << Yn(space.allow_in_lane_right) << "/NL"
-       << Yn(space.allow_neighbor_left) << "/NR"
-       << Yn(space.allow_neighbor_right);
-  if (!space.left_deny_code.empty() || !space.right_deny_code.empty()) {
-    line << " deny=L" << (space.left_deny_code.empty() ? "-" : space.left_deny_code)
-         << "/R"
-         << (space.right_deny_code.empty() ? "-" : space.right_deny_code);
-  }
-  line << " traj=" << TrajTypeName(selected.type)
+       << " free_l=" << Yn(free_l.valid)
+       << " passable=" << free_l.passable.size()
+       << " lat_search=" << free_l.lat_search_space.size()
+       << " traj=" << TrajTypeName(selected.type)
        << " band=" << LateralBandName(selected.lateral_band)
        << " avoid=" << Yn(selected.collision_avoidable)
        << " decel=" << selected.deceleration_mps2
        << " shift=" << selected.lateral_shift_m
        << " brake_cmd=" << Yn(output.decelerate_isvalid) << "/"
        << output.decelerate << " steer_cmd=" << Yn(output.steering_isvalid)
-       << "/" << output.steering << " primary="
-       << (space.primary_evidence_id.empty() ? "-" : space.primary_evidence_id)
-       << " reason="
-       << (selected.reason.empty()
-               ? (space.reason.empty() ? "-" : space.reason)
-               : selected.reason);
-  if (output.state != GuardianState::OBSERVE || space.search_required ||
-      space.warning_only || selected.valid ||
-      selected.type != ResponseTrajectoryType::NONE) {
+       << "/" << output.steering << " reason="
+       << (selected.reason.empty() ? "-" : selected.reason);
+  if (output.state != GuardianState::OBSERVE || free_l.valid ||
+      selected.valid || selected.type != ResponseTrajectoryType::NONE) {
     AINFO << line.str();
   } else {
     ADEBUG << line.str();

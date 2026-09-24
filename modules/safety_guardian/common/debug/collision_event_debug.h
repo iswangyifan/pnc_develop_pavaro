@@ -24,9 +24,10 @@ struct CollisionEventDebug {
   CollisionEventSource source = CollisionEventSource::NONE;
   RiskSeverity severity = RiskSeverity::NONE;
   std::string target_id;
-  // Relative to the current processing frame.
-  double time_sec = 1.0e9;
-  double absolute_time_sec = 1.0e9;
+  // First body-overlap TTC relative to the current processing frame.
+  double ttc_sec = 1.0e9;
+  // Consecutive presence of this source+target collision event.
+  double track_duration_sec = 0.0;
   bool contact_valid = false;
   double contact_x = 0.0;
   double contact_y = 0.0;

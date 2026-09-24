@@ -9,6 +9,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
 
 namespace deepway {
@@ -59,13 +60,31 @@ SafetyGuardianConfig MakeConfig() {
   return config;
 }
 
-Frame MakeFrame() {
+void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
+             double length) {
+  input->lead_vehicles.received = true;
+  input->lead_vehicles.last_receive_time_sec = 1.0;
+  auto* lead = input->lead_vehicles_snapshot.add_lead_vehicles();
+  lead->set_id(id);
+  lead->mutable_position()->set_x(center_x);
+  lead->mutable_position()->set_y(center_y);
+  lead->mutable_position()->set_theta(0.0);
+  lead->set_length(length);
+  lead->set_width(2.55);
+}
+
+Frame MakeFrameWithLead(double lead_center_x, double lead_length) {
+  InputSnapshot input;
+  AddLead(&input, 99990, lead_center_x, 0.0, lead_length);
   Frame frame;
-  frame.Init(1, 1.0, InputSnapshot{});
+  frame.Init(1, 1.0, input);
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.speed_mps = 20.0;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
   return frame;
 }
 
@@ -214,8 +233,18 @@ void TestTtcAndDecelRaisesImminent() {
   const auto* evidence =
       FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
+                 evidence->severity == RiskSeverity::IMMINENT &&
+                 SuggestsBrake(evidence->suggested_action.lon_action) &&
+                 evidence->suggested_action.lateral_action ==
+                     LateralAction::NONE,
              "ttc=1.2 AND high decel AND proximity grades IMMINENT");
+  const auto* collision =
+      evidence == nullptr
+          ? nullptr
+          : std::get_if<ObstacleCollisionDetails>(&evidence->details);
+  ExpectTrue(collision != nullptr && collision->d_rss_m > 0.0 &&
+                 collision->d_rss_m < 1.0e8,
+             "FRONT collision fills finite d_rss_m");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -368,6 +397,40 @@ void TestRearOriginFrontContactDoesNotPullIntoCorridor() {
              "rear-origin target must not enter FCW via future FRONT_* contact");
 }
 
+void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(33);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.front_blind_area = true;
+  obstacle.region.front_driving_area = false;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side-origin FRONT_RIGHT execute");
+  ExpectTrue(!AlarmActive(frame),
+             "adjacent-lane graze must not enter FCW via future FRONT_* contact");
+}
+
+void TestSideOriginStillFiresWhenAlreadyInCorridor() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(34);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "side+front FRONT_RIGHT execute");
+  ExpectTrue(AlarmActive(frame),
+             "FRONT_* contact still classifies corridor if already in front");
+}
+
 void TestFrontContactStillFiresWhenAlreadyInCorridor() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -425,6 +488,38 @@ void TestLateralCollisionInCrossingAreaStillFires() {
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing lateral execute");
   ExpectTrue(AlarmActive(frame),
              "LEFT contact in crossing funnel should still fire");
+}
+
+void TestCrossingCollisionPastLeadDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear at x=2. Collision at x=8 is past the lead.
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(40);
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing past lead execute");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing collision past the lead rear must not alarm");
+}
+
+void TestCrossingCollisionWithinLeadStillFires() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear at x=20. Collision at x=8 is still in the gap.
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(41);
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing within lead execute");
+  ExpectTrue(AlarmActive(frame),
+             "crossing collision in front of the lead rear should still fire");
 }
 
 void TestAlreadyOverlappingFrontCollision() {
@@ -515,10 +610,14 @@ int main() {
   deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestFrontCollisionWithoutRegion();
   deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
+  deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
+  deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
+  deepway::safety_guardian::TestCrossingCollisionPastLeadDoesNotAlarm();
+  deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
   deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
   deepway::safety_guardian::TestMovingCorridorLateralMissDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorTtcWithoutLatArrivalLatches();

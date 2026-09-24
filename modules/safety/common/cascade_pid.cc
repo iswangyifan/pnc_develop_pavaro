@@ -8,12 +8,13 @@ namespace deepway {
 namespace safety {
 
 namespace {
-constexpr double kRadToDeg = 57.29577951308232;
+constexpr double kRadToDeg = 180.0 / M_PI;
 }  // namespace
 
 CascadePid::CascadePid(double wheelbase, double dt, double kp_y, double kp_psi,
                        double kd_psi, double max_yaw_des, double max_yaw_rate,
-                       double max_delta, double max_delta_rate)
+                       double max_delta, double max_delta_rate,
+                       double max_delta_ff)
     : wheelbase_(wheelbase),
       dt_(dt),
       kp_y_(kp_y),
@@ -22,6 +23,7 @@ CascadePid::CascadePid(double wheelbase, double dt, double kp_y, double kp_psi,
       max_yaw_rate_(max_yaw_rate),
       max_delta_(max_delta),
       max_delta_rate_(max_delta_rate),
+      max_delta_ff_(max_delta_ff),
       prev_delta_cmd_(0.0),
       prev_time_(0.0) {
   if (FLAGS_enable_cascade_pid_debug_log) {
@@ -33,7 +35,8 @@ CascadePid::CascadePid(double wheelbase, double dt, double kp_y, double kp_psi,
           << " max_yaw_des=" << max_yaw_des_
           << " max_yaw_rate=" << max_yaw_rate_
           << " max_delta=" << max_delta_
-          << " max_delta_rate=" << max_delta_rate_;
+          << " max_delta_rate=" << max_delta_rate_
+          << " max_delta_ff=" << max_delta_ff_;
   }
   Reset();
 }
@@ -57,6 +60,15 @@ void CascadePid::SetGains(double kp_y, double kp_psi, double kd_psi) {
 
 double CascadePid::Compute(double y_ref, double ay_ref, double y_act,
                            double psi_act, double v_mps) {
+  // Guard against NaN inputs to prevent steering output corruption.
+  // Holds the previous valid command when non-finite inputs are detected.
+  if (!std::isfinite(y_ref) || !std::isfinite(ay_ref) ||
+      !std::isfinite(y_act) || !std::isfinite(psi_act) ||
+      !std::isfinite(v_mps)) {
+    AWARN << "CascadePid: non-finite input detected, holding previous command";
+    return prev_delta_cmd_;
+  }
+
   const bool enable_debug = FLAGS_enable_cascade_pid_debug_log;
   const double min_speed = 0.5;  // m/s
   const double v = std::max(v_mps, min_speed);
@@ -82,10 +94,11 @@ double CascadePid::Compute(double y_ref, double ay_ref, double y_act,
     ff_applied = true;
     // AINFO << "DEBUG: wheelbase_=" << wheelbase_ << ", v=" << v << ", v*v=" << v*v;
   }
-  const double delta_ff = pnc::Clamp(delta_ff_raw, -max_delta_, max_delta_);
+  const double delta_ff = pnc::Clamp(delta_ff_raw, -max_delta_ff_, max_delta_ff_);
   if (enable_debug) {
     AINFO << "CascadePid FF: ay_ref=" << ay_ref
           << " threshold_hit=" << ff_applied
+          << " max_delta_ff=" << max_delta_ff_
           << " delta_ff_raw(rad)=" << delta_ff_raw
           << " delta_ff_raw(deg)=" << delta_ff_raw * kRadToDeg
           << " delta_ff_clamped(rad)=" << delta_ff

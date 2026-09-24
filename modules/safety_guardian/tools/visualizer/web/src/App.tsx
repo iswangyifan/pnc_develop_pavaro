@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Box,
   Copy,
   Gauge,
   Home,
@@ -50,6 +51,10 @@ import {
   createControlAnalysisChannel,
 } from "./analysis/controlAnalysisChannel";
 import { controlAnalysisPopupFeatures } from "./analysis/controlAnalysisSettings";
+import {
+  virtualScenePopupFeatures,
+  virtualSceneUrl,
+} from "./analysis/virtualSceneChannel";
 import {
   TaskTimingChannelMessage,
   createTaskTimingChannel,
@@ -347,39 +352,6 @@ function buildPlaybackTimeline(
   return timeline;
 }
 
-function isPlaybackReadyFrame(frame: SafetyGuardianDebugFrame): boolean {
-  if (frame.ego?.valid !== true) {
-    return false;
-  }
-  const planningCount = Math.max(
-    frame.planning_trajectory?.length ?? 0,
-    frame.control_adjusted_planning_trajectory?.length ?? 0,
-    frame.ego_predicted_trajectory?.trajectory_samples?.length ?? 0,
-    frame.ego_predicted_trajectory?.path_points?.length ?? 0,
-  );
-  const hasWorldModelGeometry =
-    (frame.prediction_obstacles?.length ?? 0) > 0 ||
-    (frame.occ_polygons?.length ?? 0) > 0 ||
-    (frame.processed_occ_polygons?.length ?? 0) > 0 ||
-    (frame.static_occ_polygons?.length ?? 0) > 0 ||
-    (frame.dynamic_occ_polygons?.length ?? 0) > 0 ||
-    (frame.lane_lines?.length ?? 0) > 0;
-  return (
-    planningCount >= 2 &&
-    hasWorldModelGeometry
-  );
-}
-
-function trimLeadingWarmupFrames(
-  frames: SafetyGuardianDebugFrame[],
-): { frames: SafetyGuardianDebugFrame[]; skipped: number } {
-  const firstReadyIndex = frames.findIndex(isPlaybackReadyFrame);
-  if (firstReadyIndex <= 0) {
-    return { frames, skipped: 0 };
-  }
-  return { frames: frames.slice(firstReadyIndex), skipped: firstReadyIndex };
-}
-
 function findTimelineTime(
   timeline: TimelinePoint[],
   frameIndex: number,
@@ -606,16 +578,10 @@ export function App(): JSX.Element {
   });
 
   const timeline = useMemo(() => buildTimeline(frames), [frames]);
-  const monotonicPlaybackTimeline = useMemo(
+  const playbackTimeline = useMemo(
     () => buildPlaybackTimeline(frames),
     [frames],
   );
-  const playbackTimeline = useMemo(() => {
-    const ready = monotonicPlaybackTimeline.filter((point) =>
-      isPlaybackReadyFrame(frames[point.index]),
-    );
-    return ready.length > 1 ? ready : monotonicPlaybackTimeline;
-  }, [frames, monotonicPlaybackTimeline]);
   const takeoverEvents = useMemo(() => detectTakeoverEvents(frames), [frames]);
   const takeoverSeries = useMemo(() => buildTakeoverSeries(frames), [frames]);
   const takeoverPathOverlay = useMemo(() => {
@@ -1041,18 +1007,12 @@ export function App(): JSX.Element {
   useEffect(() => {
     void loadDefaultDebugLog()
       .then((loadedLog) => {
-        const prepared = trimLeadingWarmupFrames(loadedLog.frames);
-        setFrames(prepared.frames);
+        setFrames(loadedLog.frames);
         setDebugLogMetadata(loadedLog.metadata);
         currentIndexRef.current = 0;
         setCurrentIndex(0);
         setIsPlaying(false);
-        setStatus(
-          `debug frames loaded: ${prepared.frames.length} frames` +
-            (prepared.skipped > 0
-              ? ` / skipped ${prepared.skipped} warmup`
-              : ""),
-        );
+        setStatus(`debug frames loaded: ${loadedLog.frames.length} frames`);
       })
       .catch((error: unknown) => {
         setStatus(error instanceof Error ? error.message : String(error));
@@ -1192,20 +1152,14 @@ export function App(): JSX.Element {
     metadata: DebugLogMetadata,
     statusPrefix?: string,
   ) => {
-    const prepared = trimLeadingWarmupFrames(framesToApply);
-    setFrames(prepared.frames);
+    setFrames(framesToApply);
     setDebugLogMetadata(metadata);
     currentIndexRef.current = 0;
     setCurrentIndex(0);
     setIsPlaying(false);
     setPredictionTimeResetToken((token) => token + 1);
     const prefix = statusPrefix ?? "debug frames loaded";
-    setStatus(
-      `${prefix}: ${prepared.frames.length} frames` +
-        (prepared.skipped > 0
-          ? ` / skipped ${prepared.skipped} warmup`
-          : ""),
-    );
+    setStatus(`${prefix}: ${framesToApply.length} frames`);
   };
 
   const reloadDebugLog = async () => {
@@ -1456,6 +1410,19 @@ export function App(): JSX.Element {
     window.setTimeout(() => {
       controlAnalysisChannelRef.current?.postMessage(bootstrap);
     }, 300);
+  };
+
+  const openVirtualScene = () => {
+    const popup = window.open(
+      virtualSceneUrl(),
+      "sg-virtual-scene",
+      virtualScenePopupFeatures(),
+    );
+    if (popup == null) {
+      setStatus("无法打开独立窗口，请允许浏览器弹窗后重试");
+    } else {
+      popup.focus();
+    }
   };
 
   const stepFrame = (direction: number) => {
@@ -1734,6 +1701,14 @@ export function App(): JSX.Element {
           >
             <Gauge size={18} />
             <span>控制分析</span>
+          </button>
+          <button
+            onClick={openVirtualScene}
+            title="打开虚拟场景库：配置场景号、触发条件和自车系障碍"
+            type="button"
+          >
+            <Box size={18} />
+            <span>虚拟场景</span>
           </button>
           <button
             aria-pressed={showDebugInfo}

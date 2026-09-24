@@ -297,6 +297,12 @@ message ConstraintConfig {
   optional double lon_safety_margin = 1;
   optional double lat_safety_margin = 2;
   reserved 3;  
+  // 后方或横向很远的目标，预测只用前这么多秒，后面的不信
+  optional double rear_far_pred_time = 4 [default = 3.0];
+  // 其余目标的预测用前这么多秒
+  optional double normal_pred_time = 5 [default = 4.0];
+  // 关掉就用感知的原始预测，不用 EUDM 的交互推演
+  optional bool use_eudm_prediction = 6 [default = true];
 }
 
 message AdmmIlqrSovlerConfig {

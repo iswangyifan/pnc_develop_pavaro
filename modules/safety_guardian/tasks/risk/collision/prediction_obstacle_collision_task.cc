@@ -708,7 +708,7 @@ CollisionEventDebug BuildCurrentCollisionEvent(
   event.source = CollisionEventSource::PREDICTION;
   event.severity = severity;
   event.target_id = std::to_string(obstacle.id);
-  event.time_sec =
+  event.ttc_sec =
       ego_collision_point != nullptr ? ego_collision_point->relative_time : 0.0;
   if (contact_detail != nullptr && contact_detail->valid) {
     event.contact_valid = true;
@@ -750,7 +750,7 @@ CollisionEventDebug BuildFutureCollisionEvent(
   event.source = CollisionEventSource::PREDICTION;
   event.severity = severity;
   event.target_id = std::to_string(obstacle.id);
-  event.time_sec = result.time_sec;
+  event.ttc_sec = result.time_sec;
   if (result.contact_detail.valid) {
     event.contact_valid = true;
     event.contact_x = result.contact_detail.point.x;
@@ -1035,7 +1035,6 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
 
   const std::size_t hit_n = collision_events.size();
   for (auto& event : collision_events) {
-    event.absolute_time_sec = frame->timestamp_sec() + event.time_sec;
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(event));
   }

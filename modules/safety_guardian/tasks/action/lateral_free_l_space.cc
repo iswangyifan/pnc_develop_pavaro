@@ -1,0 +1,616 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include "tasks/action/lateral_free_l_space.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "common/geometry/geometry2d.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+namespace geom = ::deepway::safety_guardian::geometry;
+
+constexpr double kRearWindowM = 5.0;
+constexpr double kFrontWindowMinM = 5.0;
+constexpr double kFrontWindowTimeSec = 0.5;
+constexpr double kHorizonSec = 2.0;
+constexpr double kSampleDtSec = 0.2;
+constexpr double kBoundarySampleStepM = 2.0;
+constexpr double kRefSampleStepM = 2.0;
+constexpr double kLateralDomainM = 12.0;
+constexpr double kMinIntervalM = 1.0e-3;
+constexpr int kMaxBoundarySamplesPerLine = 400;
+// Local segment window for projection (ref is ~2 m spaced).
+constexpr std::size_t kProjectNeighborSegments = 3;
+constexpr double kBoundaryXPadM = 4.0;
+
+struct RefVertex {
+  double x = 0.0;
+  double y = 0.0;
+  double s = 0.0;
+};
+
+struct SamplePose {
+  double x = 0.0;
+  double y = 0.0;
+  double heading = 0.0;
+};
+
+bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
+  if (line.source.find("road_boundary") != std::string::npos) {
+    return true;
+  }
+  return line.type.find("ROAD_BOUNDARY") != std::string::npos ||
+         line.type.find("CURB") != std::string::npos ||
+         line.type.find("GUARDRAIL") != std::string::npos;
+}
+
+bool KeepBoundaryPoint(const WorldModelLanePoint& point, bool line_is_boundary) {
+  if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+    return false;
+  }
+  if (point.has_boundary_type) {
+    return IsHardRoadBoundaryPoint(point);
+  }
+  return line_is_boundary;
+}
+
+std::vector<RefVertex> BuildReferenceFromPolyline(
+    const WorldModelLaneLine& line) {
+  std::vector<RefVertex> reference;
+  reference.reserve((line.points.size() / 4) + 2);
+  for (std::size_t index = 0; index < line.points.size(); ++index) {
+    const auto& point = line.points[index];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+      continue;
+    }
+    if (reference.empty()) {
+      RefVertex vertex;
+      vertex.x = point.x;
+      vertex.y = point.y;
+      vertex.s = 0.0;
+      reference.push_back(vertex);
+      continue;
+    }
+    const double ds =
+        std::hypot(point.x - reference.back().x, point.y - reference.back().y);
+    if (ds < kMinIntervalM) {
+      continue;
+    }
+    const bool is_last = index + 1 == line.points.size();
+    if (!is_last && ds < kRefSampleStepM) {
+      continue;
+    }
+    RefVertex vertex;
+    vertex.x = point.x;
+    vertex.y = point.y;
+    vertex.s = reference.back().s + ds;
+    reference.push_back(vertex);
+  }
+  return reference;
+}
+
+bool ProjectOntoSegment(const RefVertex& a, const RefVertex& b, double x,
+                        double y, double* distance_sq, double* s, double* l) {
+  const double dx = b.x - a.x;
+  const double dy = b.y - a.y;
+  const double length_sq = dx * dx + dy * dy;
+  if (length_sq < kMinIntervalM * kMinIntervalM) {
+    return false;
+  }
+  double ratio = ((x - a.x) * dx + (y - a.y) * dy) / length_sq;
+  ratio = std::max(0.0, std::min(1.0, ratio));
+  const double px = a.x + ratio * dx;
+  const double py = a.y + ratio * dy;
+  const double offset_x = x - px;
+  const double offset_y = y - py;
+  *distance_sq = offset_x * offset_x + offset_y * offset_y;
+  const double length = std::sqrt(length_sq);
+  *s = a.s + ratio * length;
+  *l = (dx * offset_y - dy * offset_x) / length;
+  return std::isfinite(*s) && std::isfinite(*l);
+}
+
+bool ProjectToReference(const std::vector<RefVertex>& reference, double x,
+                        double y, double* s, double* l) {
+  if (s == nullptr || l == nullptr || reference.size() < 2) {
+    return false;
+  }
+  // Seed near the point using monotonic-ish vehicle-frame x, then only scan a
+  // few neighboring segments (O(1) instead of O(n) on dense lead refs).
+  auto it = std::lower_bound(
+      reference.begin(), reference.end(), x,
+      [](const RefVertex& vertex, double value) { return vertex.x < value; });
+  std::size_t seed = 1;
+  if (it == reference.begin()) {
+    seed = 1;
+  } else if (it == reference.end()) {
+    seed = reference.size() - 1;
+  } else {
+    seed = static_cast<std::size_t>(it - reference.begin());
+  }
+  const std::size_t begin_i =
+      seed > kProjectNeighborSegments ? seed - kProjectNeighborSegments : 1;
+  const std::size_t end_i =
+      std::min(reference.size(), seed + kProjectNeighborSegments + 1);
+
+  double best_distance_sq = std::numeric_limits<double>::infinity();
+  bool found = false;
+  for (std::size_t i = begin_i; i < end_i; ++i) {
+    double distance_sq = 0.0;
+    double candidate_s = 0.0;
+    double candidate_l = 0.0;
+    if (!ProjectOntoSegment(reference[i - 1], reference[i], x, y, &distance_sq,
+                            &candidate_s, &candidate_l)) {
+      continue;
+    }
+    if (distance_sq < best_distance_sq) {
+      best_distance_sq = distance_sq;
+      *s = candidate_s;
+      *l = candidate_l;
+      found = true;
+    }
+  }
+  return found;
+}
+
+void AddOccupied(double l_min, double l_max,
+                 std::vector<LateralLInterval>* occupied) {
+  if (occupied == nullptr || !std::isfinite(l_min) || !std::isfinite(l_max)) {
+    return;
+  }
+  if (l_max < l_min) {
+    std::swap(l_min, l_max);
+  }
+  l_min = std::max(l_min, -kLateralDomainM);
+  l_max = std::min(l_max, kLateralDomainM);
+  if (l_max - l_min < kMinIntervalM) {
+    return;
+  }
+  occupied->push_back(LateralLInterval{l_min, l_max});
+}
+
+std::vector<LateralLInterval> MergeOccupied(
+    std::vector<LateralLInterval> occupied) {
+  if (occupied.empty()) {
+    return occupied;
+  }
+  std::sort(occupied.begin(), occupied.end(),
+            [](const LateralLInterval& lhs, const LateralLInterval& rhs) {
+              return lhs.l_min < rhs.l_min;
+            });
+  std::vector<LateralLInterval> merged;
+  merged.push_back(occupied.front());
+  for (std::size_t i = 1; i < occupied.size(); ++i) {
+    if (occupied[i].l_min <= merged.back().l_max + kMinIntervalM) {
+      merged.back().l_max = std::max(merged.back().l_max, occupied[i].l_max);
+    } else {
+      merged.push_back(occupied[i]);
+    }
+  }
+  return merged;
+}
+
+std::vector<LateralLInterval> ComplementPassable(
+    const std::vector<LateralLInterval>& occupied) {
+  std::vector<LateralLInterval> passable;
+  double cursor = -kLateralDomainM;
+  for (const auto& interval : occupied) {
+    if (interval.l_min > cursor + kMinIntervalM) {
+      passable.push_back(LateralLInterval{cursor, interval.l_min});
+    }
+    cursor = std::max(cursor, interval.l_max);
+  }
+  if (cursor < kLateralDomainM - kMinIntervalM) {
+    passable.push_back(LateralLInterval{cursor, kLateralDomainM});
+  }
+  return passable;
+}
+
+// Nearest passable gap on each side of l = 0. Used when no gap crosses 0.
+std::vector<LateralLInterval> SelectNearestLeftRightPassable(
+    const std::vector<LateralLInterval>& passable) {
+  const LateralLInterval* left = nullptr;
+  const LateralLInterval* right = nullptr;
+  for (const auto& interval : passable) {
+    if (interval.l_min >= 0.0) {
+      if (left == nullptr || interval.l_min < left->l_min) {
+        left = &interval;
+      }
+    } else if (interval.l_max <= 0.0) {
+      if (right == nullptr || interval.l_max > right->l_max) {
+        right = &interval;
+      }
+    }
+  }
+  std::vector<LateralLInterval> selected;
+  if (right != nullptr) {
+    selected.push_back(*right);
+  }
+  if (left != nullptr) {
+    selected.push_back(*left);
+  }
+  return selected;
+}
+
+const LateralLInterval* FindPassableCrossingZero(
+    const std::vector<LateralLInterval>& passable) {
+  for (const auto& interval : passable) {
+    if (interval.l_min < 0.0 && interval.l_max > 0.0) {
+      return &interval;
+    }
+  }
+  return nullptr;
+}
+
+std::vector<LateralLInterval> SplitIntervalsAtZero(
+    const std::vector<LateralLInterval>& intervals) {
+  std::vector<LateralLInterval> split;
+  split.reserve(intervals.size() + 1);
+  for (const auto& interval : intervals) {
+    if (interval.l_min < 0.0 && interval.l_max > 0.0) {
+      if (0.0 - interval.l_min >= kMinIntervalM) {
+        split.push_back(LateralLInterval{interval.l_min, 0.0});
+      }
+      if (interval.l_max - 0.0 >= kMinIntervalM) {
+        split.push_back(LateralLInterval{0.0, interval.l_max});
+      }
+      continue;
+    }
+    split.push_back(interval);
+  }
+  return split;
+}
+
+std::vector<LateralLInterval> ShrinkToLatSearchSpace(
+    const std::vector<LateralLInterval>& passable, double half_width_m,
+    double buffer_m, double min_width_m) {
+  std::vector<LateralLInterval> search;
+  const double inset = std::max(0.0, half_width_m) + std::max(0.0, buffer_m);
+  const double min_width = std::max(kMinIntervalM, min_width_m);
+  search.reserve(passable.size());
+  for (const auto& interval : passable) {
+    const double l_min = interval.l_min + inset;
+    const double l_max = interval.l_max - inset;
+    if (l_max - l_min < min_width) {
+      continue;
+    }
+    search.push_back(LateralLInterval{l_min, l_max});
+  }
+  return search;
+}
+
+std::vector<LateralLInterval> BuildLatSearchSpace(
+    const std::vector<LateralLInterval>& passable, double half_width_m,
+    double buffer_m, double min_width_m) {
+  const LateralLInterval* spanning = FindPassableCrossingZero(passable);
+  if (spanning != nullptr) {
+    // Shrink the full crossing gap first so the vehicle center can stay near
+    // l = 0, then split into one interval per side.
+    return SplitIntervalsAtZero(ShrinkToLatSearchSpace(
+        {*spanning}, half_width_m, buffer_m, min_width_m));
+  }
+  return ShrinkToLatSearchSpace(SelectNearestLeftRightPassable(passable),
+                                half_width_m, buffer_m, min_width_m);
+}
+
+// Downsample hard road-boundary points, keeping only samples inside the
+// longitudinal free-l window [x_min, x_max].
+void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
+                               double x_max,
+                               std::vector<geom::Point2D>* samples) {
+  if (samples == nullptr || x_max < x_min) {
+    return;
+  }
+  std::vector<geom::Point2D> hard_points;
+  hard_points.reserve(line.points.size());
+  const bool line_is_boundary = IsRoadBoundaryLine(line);
+  for (const auto& point : line.points) {
+    if (!KeepBoundaryPoint(point, line_is_boundary)) {
+      continue;
+    }
+    hard_points.push_back(geom::Point2D{point.x, point.y});
+  }
+  if (hard_points.empty()) {
+    return;
+  }
+
+  geom::Point2D last_emitted{};
+  bool has_emitted = false;
+  auto emit = [&](const geom::Point2D& point) {
+    if (point.x < x_min || point.x > x_max) {
+      return;
+    }
+    if (has_emitted &&
+        geom::Distance(last_emitted, point) + 1.0e-9 < kBoundarySampleStepM) {
+      return;
+    }
+    if (static_cast<int>(samples->size()) >= kMaxBoundarySamplesPerLine) {
+      return;
+    }
+    if (!samples->empty() &&
+        geom::Distance(samples->back(), point) < kMinIntervalM) {
+      return;
+    }
+    samples->push_back(point);
+    last_emitted = point;
+    has_emitted = true;
+  };
+
+  for (std::size_t i = 1; i < hard_points.size(); ++i) {
+    const geom::Point2D& start = hard_points[i - 1];
+    const geom::Point2D& end = hard_points[i];
+    const double seg_x_min = std::min(start.x, end.x);
+    const double seg_x_max = std::max(start.x, end.x);
+    if (seg_x_max < x_min || seg_x_min > x_max) {
+      continue;
+    }
+    const double segment_m = geom::Distance(start, end);
+    if (segment_m < kMinIntervalM) {
+      emit(start);
+      continue;
+    }
+    emit(start);
+    const int steps =
+        static_cast<int>(std::floor(segment_m / kBoundarySampleStepM));
+    for (int step = 1; step <= steps; ++step) {
+      const double ratio =
+          (static_cast<double>(step) * kBoundarySampleStepM) / segment_m;
+      if (ratio >= 1.0) {
+        break;
+      }
+      emit(geom::Point2D{start.x + ratio * (end.x - start.x),
+                         start.y + ratio * (end.y - start.y)});
+    }
+  }
+  emit(hard_points.back());
+}
+
+bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
+                      SamplePose* pose) {
+  if (pose == nullptr) {
+    return false;
+  }
+  const WorldModelObstacle::PredictionTrajectory* best = nullptr;
+  for (const auto& trajectory : obstacle.prediction_trajectories) {
+    if (trajectory.points.empty()) {
+      continue;
+    }
+    if (best == nullptr || trajectory.probability > best->probability) {
+      best = &trajectory;
+    }
+  }
+  if (best != nullptr) {
+    const auto& points = best->points;
+    if (time_sec <= points.front().relative_time) {
+      pose->x = points.front().x;
+      pose->y = points.front().y;
+      pose->heading = points.front().theta;
+      return std::isfinite(pose->x) && std::isfinite(pose->y);
+    }
+    if (time_sec >= points.back().relative_time) {
+      const auto& last = points.back();
+      const double dt = time_sec - last.relative_time;
+      const double speed = std::isfinite(last.v) ? last.v : 0.0;
+      pose->x = last.x + speed * std::cos(last.theta) * dt;
+      pose->y = last.y + speed * std::sin(last.theta) * dt;
+      pose->heading = last.theta;
+      return std::isfinite(pose->x) && std::isfinite(pose->y);
+    }
+    for (std::size_t i = 1; i < points.size(); ++i) {
+      const auto& prev = points[i - 1];
+      const auto& next = points[i];
+      if (time_sec > next.relative_time) {
+        continue;
+      }
+      const double span = next.relative_time - prev.relative_time;
+      const double ratio =
+          span > kMinIntervalM ? (time_sec - prev.relative_time) / span : 0.0;
+      pose->x = prev.x + ratio * (next.x - prev.x);
+      pose->y = prev.y + ratio * (next.y - prev.y);
+      pose->heading = prev.theta + ratio * geom::NormalizeAngle(next.theta - prev.theta);
+      return std::isfinite(pose->x) && std::isfinite(pose->y);
+    }
+  }
+  const double ax = obstacle.has_acceleration ? obstacle.ax : 0.0;
+  const double ay = obstacle.has_acceleration ? obstacle.ay : 0.0;
+  pose->x = obstacle.x + obstacle.vx * time_sec + 0.5 * ax * time_sec * time_sec;
+  pose->y = obstacle.y + obstacle.vy * time_sec + 0.5 * ay * time_sec * time_sec;
+  pose->heading = obstacle.heading;
+  return std::isfinite(pose->x) && std::isfinite(pose->y) &&
+         std::isfinite(pose->heading);
+}
+
+void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
+                          const std::vector<RefVertex>& reference,
+                          double time_sec, double ego_speed_mps, double s_min,
+                          double s_max, std::vector<LateralLInterval>* occupied) {
+  SamplePose pose;
+  if (!SampleMovingPose(obstacle, time_sec, &pose)) {
+    return;
+  }
+  // Predictions are in the current vehicle axes with absolute motion; remove
+  // ego travel so the pose is relative to the ego at time t.
+  pose.x -= ego_speed_mps * time_sec;
+  const double half_length = std::max(0.0, obstacle.length) * 0.5;
+  const double half_width = std::max(0.0, obstacle.width) * 0.5;
+  const geom::Polygon2D corners = geom::BuildOrientedBox(
+      {pose.x, pose.y}, pose.heading, half_length, half_width);
+  if (corners.empty()) {
+    return;
+  }
+  double l_min = std::numeric_limits<double>::infinity();
+  double l_max = -std::numeric_limits<double>::infinity();
+  bool in_window = false;
+  for (const auto& corner : corners) {
+    double s = 0.0;
+    double l = 0.0;
+    if (!ProjectToReference(reference, corner.x, corner.y, &s, &l)) {
+      continue;
+    }
+    if (s < s_min || s > s_max) {
+      continue;
+    }
+    in_window = true;
+    l_min = std::min(l_min, l);
+    l_max = std::max(l_max, l);
+  }
+  if (in_window) {
+    AddOccupied(l_min, l_max, occupied);
+  }
+}
+
+void OccupyBoundaries(const WorldModel& world_model,
+                      const std::vector<RefVertex>& reference, double s_min,
+                      double s_max, double x_min, double x_max,
+                      LateralFreeLSpace* result,
+                      std::vector<LateralLInterval>* occupied) {
+  std::vector<geom::Point2D> samples;
+  samples.reserve(32);
+  for (const auto& line : world_model.QueryLaneLines()) {
+    if (!IsRoadBoundaryLine(line)) {
+      continue;
+    }
+    AppendDownsampledBoundary(line, x_min, x_max, &samples);
+  }
+  if (result != nullptr) {
+    result->boundary_sample_count = static_cast<int>(samples.size());
+  }
+  double left_l = std::numeric_limits<double>::infinity();
+  double right_l = -std::numeric_limits<double>::infinity();
+  bool has_left = false;
+  bool has_right = false;
+  for (const auto& sample : samples) {
+    double s = 0.0;
+    double l = 0.0;
+    if (!ProjectToReference(reference, sample.x, sample.y, &s, &l)) {
+      continue;
+    }
+    if (s < s_min || s > s_max) {
+      continue;
+    }
+    if (l >= 0.0) {
+      has_left = true;
+      left_l = std::min(left_l, l);
+    } else {
+      has_right = true;
+      right_l = std::max(right_l, l);
+    }
+  }
+  if (has_left) {
+    AddOccupied(left_l, kLateralDomainM, occupied);
+  }
+  if (has_right) {
+    AddOccupied(-kLateralDomainM, right_l, occupied);
+  }
+}
+
+const std::vector<WorldModelObstacle>& ObstaclesForFreeL(
+    const WorldModel& world_model) {
+  if (world_model.HasProcessedPredictionObstacles()) {
+    return world_model.QueryProcessedPredictionObstacles();
+  }
+  return world_model.QueryPredictionObstacles();
+}
+
+}  // namespace
+
+LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
+                                         const EgoModel& ego_model,
+                                         double ego_front_x_m,
+                                         double ego_rear_x_m,
+                                         double ego_half_width_m,
+                                         double lat_search_buffer_m,
+                                         double lat_search_min_width_m) {
+  LateralFreeLSpace result;
+  result.horizon_sec = kHorizonSec;
+  result.sample_dt_sec = kSampleDtSec;
+  result.window_back_m = kRearWindowM;
+  result.ego_half_width_m = std::max(0.0, ego_half_width_m);
+  result.lat_search_buffer_m = std::max(0.0, lat_search_buffer_m);
+  result.lat_search_min_width_m = std::max(0.0, lat_search_min_width_m);
+  if (!world_model.HasLeadReferenceLine()) {
+    result.invalid_reason = "no lead reference line";
+    return result;
+  }
+  const std::vector<RefVertex> reference =
+      BuildReferenceFromPolyline(world_model.QueryLeadReferenceLine());
+  result.ref_point_count = static_cast<int>(reference.size());
+  if (reference.size() < 2) {
+    result.invalid_reason = "lead reference line too short";
+    return result;
+  }
+  double ego_s = 0.0;
+  double ego_l = 0.0;
+  if (!ProjectToReference(reference, 0.0, 0.0, &ego_s, &ego_l)) {
+    result.invalid_reason = "ego projection failed";
+    return result;
+  }
+  double front_s = ego_s;
+  double front_l = 0.0;
+  double rear_s = ego_s;
+  double rear_l = 0.0;
+  if (!ProjectToReference(reference, ego_front_x_m, 0.0, &front_s, &front_l) ||
+      !ProjectToReference(reference, ego_rear_x_m, 0.0, &rear_s, &rear_l)) {
+    result.invalid_reason = "ego bumper projection failed";
+    return result;
+  }
+  if (rear_s > front_s) {
+    std::swap(rear_s, front_s);
+  }
+  const double speed_mps = std::fabs(ego_model.SpeedMpsOr(0.0));
+  result.ego_s_m = ego_s;
+  result.ego_l_m = ego_l;
+  result.window_front_m =
+      std::max(kFrontWindowMinM, speed_mps * kFrontWindowTimeSec);
+  const double s_min = rear_s - result.window_back_m;
+  const double s_max = front_s + result.window_front_m;
+  const double x_min =
+      std::min(ego_rear_x_m, ego_front_x_m) - result.window_back_m - kBoundaryXPadM;
+  const double x_max =
+      std::max(ego_rear_x_m, ego_front_x_m) + result.window_front_m + kBoundaryXPadM;
+
+  std::vector<const WorldModelObstacle*> moving;
+  for (const auto& obstacle : ObstaclesForFreeL(world_model)) {
+    if (obstacle.is_static) {
+      continue;
+    }
+    moving.push_back(&obstacle);
+  }
+  result.moving_obstacle_count = static_cast<int>(moving.size());
+
+  std::vector<LateralLInterval> occupied;
+  occupied.reserve(moving.size() * 11 + 4);
+  OccupyBoundaries(world_model, reference, s_min, s_max, x_min, x_max, &result,
+                   &occupied);
+  const int sample_count =
+      static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
+  result.sample_count = sample_count;
+  for (int index = 0; index < sample_count; ++index) {
+    const double time_sec = index * kSampleDtSec;
+    for (const auto* obstacle : moving) {
+      OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
+                           s_max, &occupied);
+    }
+  }
+  result.occupied = MergeOccupied(std::move(occupied));
+  // Full complement stays in passable for debug. lat_search (dark green) is
+  // at most one gap left of l = 0 and one gap right of l = 0.
+  result.passable = ComplementPassable(result.occupied);
+  result.lat_search_space = BuildLatSearchSpace(
+      result.passable, result.ego_half_width_m, result.lat_search_buffer_m,
+      result.lat_search_min_width_m);
+  result.valid = true;
+  return result;
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway

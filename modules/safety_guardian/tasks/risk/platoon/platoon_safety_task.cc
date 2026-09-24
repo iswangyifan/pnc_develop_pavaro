@@ -14,13 +14,16 @@
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
-#include "common/ego/ego_predicted_trajectory.h"
+#include "common/ego/ego_model.h"
 #include "common/geometry/geometry2d.h"
+#include "common/geometry/trailer_kinematics.h"
 #include "common/input/input_snapshot.h"
 #include "common/logger.h"
+#include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_common.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "common/world/world_model.h"
 #include "lead_vehicle.pb.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
@@ -39,6 +42,9 @@ constexpr double kDefaultLeadWidthM = 2.5;
 constexpr double kLongitudinalLatGateM = 2.5;
 constexpr double kMinLeadLengthM = 0.1;
 constexpr double kMinLeadWidthM = 0.1;
+// Body-overlap samples along the planning trajectory. Same interval as
+// ego_predicted_trajectory.sample_dt_sec.
+constexpr double kPathCollisionSampleDtSec = 0.2;
 
 bool IsFresh(const TopicState& topic_state, double now_sec,
              double timeout_sec) {
@@ -261,33 +267,126 @@ struct PathCollisionHit {
   double lead_y = 0.0;
 };
 
-// Body-overlap along ego predicted trajectory vs lead (prediction or CV).
-// Planning lateral diversion that clears the lead ⇒ no hit.
-PathCollisionHit EvaluateLeadPathCollision(
-    const pnc::LeadVehicle& lead, const EgoState& ego,
-    const EgoPredictedTrajectory& ego_traj, double horizon_sec) {
-  PathCollisionHit hit;
-  if (!ego_traj.HasTimeTrajectory() || horizon_sec <= 0.0) {
-    return hit;
-  }
-  const double length = LeadLengthM(lead);
-  const double width = LeadWidthM(lead);
+geom::Polygon2D BuildTractorBoxAt(const WorldModelTrajectoryPoint& point,
+                                  double front_m, double rear_m,
+                                  double half_width_m) {
+  return geom::BuildVehicleBoxFromReference(
+      {point.x, point.y}, point.theta, std::max(0.0, front_m),
+      std::max(0.0, rear_m), std::max(0.0, half_width_m));
+}
 
-  for (const auto& sample : ego_traj.trajectory_samples) {
-    if (!IsFinite(sample.relative_time) || sample.relative_time < 0.0) {
+geom::Polygon2D BuildTrailerBoxAt(const WorldModelTrajectoryPoint& point,
+                                 const TrailerCollisionConfig& trailer_config) {
+  if (!point.theta_sub_valid) {
+    return {};
+  }
+  const double rear_axle_to_hitch =
+      std::max(0.0, trailer_config.tractor_rear_axle_to_hitch_m);
+  const double hitch_to_axle =
+      trailer_config.hitch_to_trailer_axle_m > geom::kEpsilon
+          ? trailer_config.hitch_to_trailer_axle_m
+          : 9.0;
+  const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
+      point.x, point.y, point.theta, rear_axle_to_hitch);
+  const geom::Point2D axle{
+      hitch.x - hitch_to_axle * std::cos(point.theta_sub),
+      hitch.y - hitch_to_axle * std::sin(point.theta_sub)};
+  return geom::BuildVehicleBoxFromReference(
+      axle, point.theta_sub,
+      std::max(0.0, trailer_config.trailer_front_offset_m),
+      std::max(0.0, trailer_config.trailer_rear_offset_m),
+      std::max(0.0, trailer_config.trailer_half_width_m));
+}
+
+double LerpAngle(double from, double to, double ratio) {
+  const double dtheta = std::atan2(std::sin(to - from), std::cos(to - from));
+  return from + dtheta * ratio;
+}
+
+// Pose on the annotated planning trajectory at time_sec. No extrapolation
+// past the last finite sample.
+bool PlanningPoseAtTime(const std::vector<WorldModelTrajectoryPoint>& traj,
+                        double time_sec, WorldModelTrajectoryPoint* sample) {
+  if (sample == nullptr || traj.empty() || !IsFinite(time_sec)) {
+    return false;
+  }
+  const WorldModelTrajectoryPoint* prev = nullptr;
+  for (const auto& point : traj) {
+    if (!IsFinite(point.relative_time) || !IsFinite(point.x) ||
+        !IsFinite(point.y) || !IsFinite(point.theta)) {
       continue;
     }
-    if (sample.relative_time > horizon_sec + geom::kEpsilon) {
+    if (point.relative_time + geom::kEpsilon < time_sec) {
+      prev = &point;
+      continue;
+    }
+    if (prev == nullptr ||
+        std::fabs(point.relative_time - time_sec) <= geom::kEpsilon ||
+        std::fabs(point.relative_time - prev->relative_time) <=
+            geom::kEpsilon) {
+      *sample = point;
+      sample->relative_time = time_sec;
+      return true;
+    }
+    const double span = point.relative_time - prev->relative_time;
+    const double ratio = (time_sec - prev->relative_time) / span;
+    *sample = *prev;
+    sample->relative_time = time_sec;
+    sample->x = prev->x + (point.x - prev->x) * ratio;
+    sample->y = prev->y + (point.y - prev->y) * ratio;
+    sample->s = prev->s + (point.s - prev->s) * ratio;
+    sample->v = prev->v + (point.v - prev->v) * ratio;
+    sample->theta = LerpAngle(prev->theta, point.theta, ratio);
+    if (prev->theta_sub_valid && point.theta_sub_valid) {
+      sample->theta_sub = LerpAngle(prev->theta_sub, point.theta_sub, ratio);
+      sample->theta_sub_valid = true;
+      sample->articulation_angle_rad =
+          geom::NormalizeAngle(sample->theta - sample->theta_sub);
+      sample->articulation_angle_valid = true;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Body-overlap along the control-adjusted planning trajectory (planning
+// x/y/theta and v/relative_time) vs lead (prediction or CV), sampled every
+// kPathCollisionSampleDtSec. Coasting ego_predicted_trajectory is not used.
+// Lateral diversion that clears the lead ⇒ no hit; planning that stops short
+// of the lead ⇒ no hit.
+PathCollisionHit EvaluateLeadPathCollision(
+    const pnc::LeadVehicle& lead, const EgoState& ego,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& planning_traj,
+    double tractor_front_m, double tractor_rear_m, double tractor_half_m,
+    const TrailerCollisionConfig& trailer_config, double horizon_sec) {
+  PathCollisionHit hit;
+  if (planning_traj.empty() || horizon_sec <= 0.0) {
+    return hit;
+  }
+  std::vector<WorldModelTrajectoryPoint> annotated = planning_traj;
+  geom::AnnotateTrajectoryTrailerFromEgo(ego_model, trailer_config, &annotated);
+
+  const double length = LeadLengthM(lead);
+  const double width = LeadWidthM(lead);
+  const double sample_dt = kPathCollisionSampleDtSec;
+  const int sample_count = static_cast<int>(
+      std::floor((horizon_sec + 1.0e-6) / sample_dt));
+
+  for (int i = 0; i <= sample_count; ++i) {
+    const double time_sec = std::min(horizon_sec, i * sample_dt);
+    WorldModelTrajectoryPoint point;
+    if (!PlanningPoseAtTime(annotated, time_sec, &point)) {
       break;
     }
     LeadPoseSample lead_pose;
-    if (!LeadPoseAtTime(lead, ego, sample.relative_time, &lead_pose)) {
+    if (!LeadPoseAtTime(lead, ego, time_sec, &lead_pose)) {
       continue;
     }
     const geom::Polygon2D lead_poly =
         BuildLeadPolygon(lead_pose, length, width);
 
-    auto overlaps = [&](const std::vector<geom::Point2D>& poly) {
+    auto overlaps = [&](const geom::Polygon2D& poly) {
       if (poly.size() < 3) {
         return false;
       }
@@ -295,16 +394,18 @@ PathCollisionHit EvaluateLeadPathCollision(
                                                          0.0) <= geom::kEpsilon;
     };
 
-    bool body_hit = overlaps(sample.tractor_polygon);
-    if (!body_hit && sample.trailer_valid) {
-      body_hit = overlaps(sample.trailer_polygon);
+    bool body_hit =
+        overlaps(BuildTractorBoxAt(point, tractor_front_m, tractor_rear_m,
+                                   tractor_half_m));
+    if (!body_hit && trailer_config.enabled && point.theta_sub_valid) {
+      body_hit = overlaps(BuildTrailerBoxAt(point, trailer_config));
     }
     if (!body_hit) {
       continue;
     }
     hit.valid = true;
-    hit.ttc_sec = sample.relative_time;
-    hit.path_s = sample.path_s;
+    hit.ttc_sec = time_sec;
+    hit.path_s = point.s;
     hit.lead_x = lead_pose.x;
     hit.lead_y = lead_pose.y;
     return hit;
@@ -449,6 +550,14 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     ego_front_offset_m =
         config.prediction_obstacle_collision.ego_front_offset_m;
   }
+  double tractor_rear_m = config.ego_region_map.ego_rear_offset_m;
+  if (tractor_rear_m <= 0.0) {
+    tractor_rear_m = config.prediction_obstacle_collision.ego_rear_offset_m;
+  }
+  double tractor_half_m = config.ego_region_map.ego_half_width_m;
+  if (tractor_half_m <= 0.0) {
+    tractor_half_m = config.prediction_obstacle_collision.ego_half_width_m;
+  }
 
   double gap_m = std::numeric_limits<double>::quiet_NaN();
   bool lead_ahead = false;
@@ -458,10 +567,11 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const EgoPredictedTrajectory& ego_traj =
-      frame->ego_model().PredictedTrajectory();
+  const auto& planning_traj = primary.QueryPlanningTrajectory();
   const PathCollisionHit path_hit = EvaluateLeadPathCollision(
-      *lead, ego, ego_traj, platoon_config.warning_ttc_sec);
+      *lead, ego, frame->ego_model(), planning_traj, ego_front_offset_m,
+      tractor_rear_m, tractor_half_m, config.trailer_collision,
+      platoon_config.warning_ttc_sec);
   const bool raw_hit = path_hit.valid;
 
   if (raw_hit) {
@@ -502,7 +612,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
            << "s path_s=" << path_hit.path_s << "m";
     RiskEvidence evidence = BuildObstacleCollisionEvidence(
         RiskType::PLATOON_LEAD_FCW, severity, reason.str().c_str(),
-        RiskDirection::FRONT, action, &proxy);
+        RiskDirection::FRONT, action, &proxy, &ego);
     auto* collision =
         std::get_if<ObstacleCollisionDetails>(&evidence.details);
     if (collision != nullptr) {
@@ -530,7 +640,9 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
          << " path_ttc="
          << (path_hit.valid ? path_hit.ttc_sec
                             : std::numeric_limits<double>::infinity())
-         << " ego_traj=" << classified_alarm::Yn(ego_traj.HasTimeTrajectory())
+         << " planning_traj="
+         << classified_alarm::Yn(!planning_traj.empty())
+         << " n=" << planning_traj.size()
          << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames
          << " raw_hit=" << classified_alarm::Yn(raw_hit);
     classified_alarm::LogClassifiedStatus(platoon_alarm_active, info.str());

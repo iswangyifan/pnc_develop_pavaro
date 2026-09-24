@@ -6,6 +6,7 @@
 #define PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_TYPES_H_
 
 #include <Eigen/Dense>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -81,6 +82,8 @@ struct ConstraintObstacle {
   // body_local 的外接半径，预筛用
   double circumradius = 0.0;
   std::vector<State> prediction;  // 逐步预测位姿，size == horizon + 1
+  // 预测只用到这一步，之后当它不存在
+  int last_step = std::numeric_limits<int>::max();
   // 该步 EUDM 是否把它当自车前车（纵向已被它接管），size 同 prediction。
   std::vector<char> is_lead;
   // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。

@@ -1,0 +1,1876 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  DEBUG_OBSTACLE_OPTIONS,
+  FUSION_STATE_BITS,
+  FUSION_STATE_MAX,
+  MOTION_OPTIONS,
+  VirtualSceneActionConfig,
+  VirtualSceneConfig,
+  VirtualSceneLibraryConfig,
+  VirtualSceneObjectConfig,
+  VirtualStaticMode,
+  addLibraryCategory,
+  casesInCategory,
+  clampFusionState,
+  createNextAction,
+  createVirtualScene,
+  createVirtualSceneObject,
+  duplicateCaseIdGroups,
+  formatDuplicateCaseIdMessage,
+  caseSceneLabel,
+  libraryCategories,
+  nextVirtualSceneId,
+  loadVirtualSceneLibrary,
+  moveCaseToCategory,
+  acceptPbTxtDraft,
+  isPbTxtToken,
+  normalizePbTxtToken,
+  objectActions,
+  objectDefaults,
+  patchForKind,
+  patchForPerceptionSubType,
+  patchForPerceptionType,
+  removeLibraryCategory,
+  saveVirtualSceneLibrary,
+  sceneCategory,
+  sceneDurationSec,
+  simulateVirtualScene,
+  subTypeOptionsForKind,
+  typeOptionsForKind,
+  virtualObjectPathInVehicle,
+  VIRTUAL_SCENE_LIBRARY_RELATIVE_PATH,
+  fetchVirtualSceneLibraryPath,
+  virtualSceneLibraryToPbTxt,
+  virtualSceneToPbTxt,
+  withActions,
+  withNamedOption,
+} from "./virtualSceneLibrary";
+import { fusionStateLabel } from "./rawObjectFields";
+import {
+  buildRoadLayout,
+  clampPreviewZoom,
+  padViewExtentToAspect,
+  previewSceneryInVehicle,
+  roadDefaults,
+  viewExtentCenter,
+  zoomViewExtent,
+} from "./virtualSceneScenery";
+
+const EGO_SPEED_STORAGE_KEY = "sg-virtual-scene-ego-speed";
+const EGO_LENGTH_M = 8;
+const EGO_WIDTH_M = 2.55;
+const EGO_REAR_OVERHANG_M = 1.2;
+const NEW_CATEGORY_VALUE = "__new_category__";
+
+function loadEgoSpeed(): number {
+  if (typeof window === "undefined") {
+    return 10;
+  }
+  const raw = window.localStorage.getItem(EGO_SPEED_STORAGE_KEY);
+  const value = raw == null ? 10 : Number(raw);
+  return Number.isFinite(value) ? Math.max(0, value) : 10;
+}
+
+function saveEgoSpeed(value: number): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.localStorage.setItem(EGO_SPEED_STORAGE_KEY, String(value));
+}
+
+function updateScenario(
+  library: VirtualSceneLibraryConfig,
+  scenarioId: number,
+  next: VirtualSceneConfig,
+): VirtualSceneLibraryConfig {
+  return {
+    ...library,
+    scenarios: library.scenarios.map((scene) =>
+      scene.id === scenarioId ? next : scene,
+    ),
+  };
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string | number;
+  options: Array<{ value: string | number; label: string }>;
+  onChange: (value: string) => void;
+}): JSX.Element {
+  return (
+    <label className="virtual-scene-field">
+      <span>{label}</span>
+      <select value={String(value)} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => (
+          <option key={String(option.value)} value={String(option.value)}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function headingDeg(rad: number): number {
+  return Number(((rad * 180) / Math.PI).toFixed(2));
+}
+
+function parseNumberDraft(text: string): number | null {
+  const trimmed = text.trim();
+  if (
+    trimmed === "" ||
+    trimmed === "-" ||
+    trimmed === "+" ||
+    trimmed === "." ||
+    trimmed === "-." ||
+    trimmed === "+."
+  ) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function DraftNumberInput({
+  value,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  value: number;
+  step?: number;
+  min?: number;
+  max?: number;
+  onChange: (value: number) => void;
+}): JSX.Element {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const display = editing
+    ? draft
+    : Number.isFinite(value)
+      ? String(value)
+      : "";
+  return (
+    <input
+      type="text"
+      size={1}
+      inputMode="decimal"
+      step={step}
+      min={min}
+      max={max}
+      autoComplete="off"
+      spellCheck={false}
+      value={display}
+      onFocus={(event) => {
+        const text = Number.isFinite(value) ? String(value) : "";
+        setEditing(true);
+        setDraft(text);
+        event.target.select();
+      }}
+      onChange={(event) => {
+        const text = event.target.value;
+        const parsed = parseNumberDraft(text);
+        if (parsed == null) {
+          setDraft(text);
+          return;
+        }
+        onChange(parsed);
+        const collapsed =
+          /^-?0\d/.test(text) && !text.includes(".") ? String(parsed) : text;
+        setDraft(collapsed);
+      }}
+      onBlur={() => {
+        setEditing(false);
+        setDraft("");
+      }}
+    />
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  step?: number;
+  min?: number;
+  max?: number;
+  onChange: (value: number) => void;
+}): JSX.Element {
+  return (
+    <label className="virtual-scene-field">
+      <span>{label}</span>
+      <DraftNumberInput
+        value={value}
+        step={step}
+        min={min}
+        max={max}
+        onChange={onChange}
+      />
+    </label>
+  );
+}
+
+function FusionStateField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}): JSX.Element {
+  const fusion = clampFusionState(value);
+  return (
+    <div className="virtual-scene-field virtual-scene-fusion">
+      <span>
+        fusion_state {fusion} · {fusionStateLabel(fusion)}
+      </span>
+      <DraftNumberInput
+        value={fusion}
+        min={0}
+        max={FUSION_STATE_MAX}
+        step={1}
+        onChange={(next) => onChange(clampFusionState(next))}
+      />
+      <div className="virtual-scene-fusion-bits">
+        {FUSION_STATE_BITS.map((item) => {
+          const checked = (fusion & item.bit) !== 0;
+          return (
+            <label key={item.bit} className="virtual-scene-fusion-bit">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() =>
+                  onChange(
+                    clampFusionState(
+                      checked ? fusion & ~item.bit : fusion | item.bit,
+                    ),
+                  )
+                }
+              />
+              {item.bit} {item.label}
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function orientedBoxPoints(
+  x: number,
+  y: number,
+  heading: number,
+  length: number,
+  width: number,
+): string {
+  const hx = 0.5 * length;
+  const hy = 0.5 * width;
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  const corners = [
+    { dx: hx, dy: hy },
+    { dx: hx, dy: -hy },
+    { dx: -hx, dy: -hy },
+    { dx: -hx, dy: hy },
+  ].map((corner) => ({
+    x: x + corner.dx * cos - corner.dy * sin,
+    y: y + corner.dx * sin + corner.dy * cos,
+  }));
+  return corners.map((point) => `${point.x},${-point.y}`).join(" ");
+}
+
+function VirtualSceneObjectCard({
+  object,
+  index,
+  onPatch,
+  onRemove,
+  onPatchAction,
+  onAddAction,
+  onRemoveAction,
+}: {
+  object: VirtualSceneObjectConfig;
+  index: number;
+  onPatch: (index: number, patch: Partial<VirtualSceneObjectConfig>) => void;
+  onRemove: (index: number) => void;
+  onPatchAction: (
+    objectIndex: number,
+    actionIndex: number,
+    patch: Partial<VirtualSceneActionConfig>,
+  ) => void;
+  onAddAction: (objectIndex: number) => void;
+  onRemoveAction: (objectIndex: number, actionIndex: number) => void;
+}): JSX.Element {
+  return (
+    <div className="virtual-scene-object">
+      <div className="virtual-scene-object-head">
+        <h3>
+          目标 {index + 1} · id {object.id} ({object.kind})
+        </h3>
+        <button type="button" onClick={() => onRemove(index)}>
+          删除
+        </button>
+      </div>
+      <div className="virtual-scene-pair-row">
+        <SelectField
+          label="来源"
+          value={object.kind}
+          options={[
+            { value: "PREDICTION", label: "障碍物 Prediction" },
+            ...(object.kind === "OCC"
+              ? [{ value: "OCC", label: "OCC" }]
+              : []),
+          ]}
+          onChange={(value) =>
+            onPatch(
+              index,
+              patchForKind(value as VirtualSceneObjectConfig["kind"]),
+            )
+          }
+        />
+        <NumberField
+          label="id"
+          value={object.id}
+          step={1}
+          onChange={(value) =>
+            onPatch(index, {
+              id: Number.isFinite(value) ? Math.trunc(value) : 0,
+            })
+          }
+        />
+      </div>
+      <section className="virtual-scene-block virtual-scene-block-perception">
+        <p className="virtual-scene-section-label">感知属性</p>
+        <div className="virtual-scene-block-grid">
+          <div className="virtual-scene-pair-row virtual-scene-type-row">
+            <SelectField
+              label="type"
+              value={object.type}
+              options={withNamedOption(typeOptionsForKind(object.kind), object.type)}
+              onChange={(value) =>
+                onPatch(index, patchForPerceptionType(Number(value)))
+              }
+            />
+            <SelectField
+              label="sub_type"
+              value={object.sub_type}
+              options={withNamedOption(
+                subTypeOptionsForKind(object.kind),
+                object.sub_type,
+              )}
+              onChange={(value) =>
+                onPatch(index, patchForPerceptionSubType(Number(value)))
+              }
+            />
+          </div>
+          <div className="virtual-scene-size-row">
+            <NumberField
+              label="长 (m)"
+              value={object.length}
+              step={0.1}
+              onChange={(value) => onPatch(index, { length: value })}
+            />
+            <NumberField
+              label="宽 (m)"
+              value={object.width}
+              step={0.1}
+              onChange={(value) => onPatch(index, { width: value })}
+            />
+            <NumberField
+              label="高 (m)"
+              value={object.height}
+              step={0.1}
+              onChange={(value) => onPatch(index, { height: value })}
+            />
+          </div>
+          {object.kind === "PREDICTION" && (
+            <>
+              <FusionStateField
+                value={object.fusion_state}
+                onChange={(value) => onPatch(index, { fusion_state: value })}
+              />
+              <div className="virtual-scene-pair-row">
+                <SelectField
+                  label="is_debug_obstacle"
+                  value={object.is_debug_obstacle}
+                  options={DEBUG_OBSTACLE_OPTIONS}
+                  onChange={(value) =>
+                    onPatch(index, { is_debug_obstacle: Number(value) })
+                  }
+                />
+                <SelectField
+                  label="is_static"
+                  value={object.is_static_mode}
+                  options={[
+                    { value: "auto", label: "按速度自动（<0.2 m/s）" },
+                    { value: "static", label: "强制静止" },
+                    { value: "dynamic", label: "强制动态" },
+                  ]}
+                  onChange={(value) =>
+                    onPatch(index, {
+                      is_static_mode: value as VirtualStaticMode,
+                    })
+                  }
+                />
+              </div>
+            </>
+          )}
+          {object.kind === "OCC" && (
+            <FusionStateField
+              value={object.fusion_state}
+              onChange={(value) => onPatch(index, { fusion_state: value })}
+            />
+          )}
+        </div>
+      </section>
+      <section className="virtual-scene-block virtual-scene-block-spawn">
+        <p className="virtual-scene-section-label">出生点（相对自车）</p>
+        <div className="virtual-scene-size-row">
+          <NumberField
+            label="x 前 (m)"
+            value={object.x_m}
+            onChange={(value) => onPatch(index, { x_m: value })}
+          />
+          <NumberField
+            label="y 左 (m)"
+            value={object.y_m}
+            onChange={(value) => onPatch(index, { y_m: value })}
+          />
+          <NumberField
+            label="航向 (deg)"
+            value={headingDeg(object.heading_offset_rad)}
+            step={1}
+            onChange={(value) =>
+              onPatch(index, {
+                heading_offset_rad: (value * Math.PI) / 180,
+              })
+            }
+          />
+        </div>
+      </section>
+      <section className="virtual-scene-block virtual-scene-block-motion">
+        <p className="virtual-scene-section-label">动作线</p>
+        <div className="virtual-scene-actions">
+          {objectActions(object).map((action, actionIndex) => (
+            <div className="virtual-scene-action-card" key={actionIndex}>
+              <div className="virtual-scene-action-head">
+                <span>动作 {actionIndex + 1}</span>
+                {objectActions(object).length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAction(index, actionIndex)}
+                  >
+                    删除
+                  </button>
+                )}
+              </div>
+              <div className="virtual-scene-object-grid">
+                <SelectField
+                  label="类型"
+                  value={action.motion}
+                  options={MOTION_OPTIONS}
+                  onChange={(value) =>
+                    onPatchAction(index, actionIndex, {
+                      motion: value as VirtualSceneActionConfig["motion"],
+                    })
+                  }
+                />
+                {action.motion === "MOVE_TO" ? (
+                  <div className="virtual-scene-size-row">
+                    <NumberField
+                      label="目标 x 前 (m)"
+                      value={action.target_x_m}
+                      onChange={(value) =>
+                        onPatchAction(index, actionIndex, {
+                          target_x_m: value,
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="目标 y 左 (m)"
+                      value={action.target_y_m}
+                      onChange={(value) =>
+                        onPatchAction(index, actionIndex, {
+                          target_y_m: value,
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="时长 (s)"
+                      value={action.duration_sec}
+                      step={0.1}
+                      onChange={(value) =>
+                        onPatchAction(index, actionIndex, {
+                          duration_sec: value,
+                        })
+                      }
+                    />
+                  </div>
+                ) : (
+                  <NumberField
+                    label="时长 (s)"
+                    value={action.duration_sec}
+                    step={0.1}
+                    onChange={(value) =>
+                      onPatchAction(index, actionIndex, {
+                        duration_sec: value,
+                      })
+                    }
+                  />
+                )}
+              </div>
+            </div>
+          ))}
+          <button type="button" onClick={() => onAddAction(index)}>
+            添加动作
+          </button>
+        </div>
+        <p className="virtual-scene-hint">
+          移动到：目标 (x,y) 是当前自车系，按时长插值。(40,0)→(70,0) 用时 10s
+          即比自车快 3 m/s。世界坐标系静止：钉在该动作开始时的世界位置。最后一段做完后障碍物消失。播放时长取本 case 所有动作最晚结束时间再加 2s。
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function TreeMark({
+  x,
+  y,
+  kind,
+  worldS,
+}: {
+  x: number;
+  y: number;
+  kind: "round" | "pine";
+  worldS: number;
+}): JSX.Element {
+  const side = y >= 0 ? 1 : -1;
+  const canopyY = -y - side * 1.15;
+  return (
+    <g data-tree="1" data-world-s={worldS.toFixed(1)} data-x={x.toFixed(2)}>
+      <rect
+        x={x - 0.14}
+        y={-y - (side > 0 ? 0.9 : 0)}
+        width={0.28}
+        height={0.9}
+        fill="#7c4a1e"
+      />
+      {kind === "pine" ? (
+        <polygon
+          points={`${x - 0.95},${canopyY + side * 0.35} ${x},${canopyY - side * 1.7} ${x + 0.95},${canopyY + side * 0.35}`}
+          fill="#2f6b2c"
+        />
+      ) : (
+        <circle cx={x} cy={canopyY} r={1.05} fill="#3f8a3a" />
+      )}
+    </g>
+  );
+}
+
+export function VirtualSceneWindow(): JSX.Element {
+  const [library, setLibrary] = useState<VirtualSceneLibraryConfig>(
+    () => loadVirtualSceneLibrary(),
+  );
+  const [egoSpeedMps, setEgoSpeedMps] = useState(() => loadEgoSpeed());
+  const [simTimeSec, setSimTimeSec] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [viewportPx, setViewportPx] = useState({ width: 1200, height: 380 });
+  const [viewZoom, setViewZoom] = useState(1);
+  const [viewCenter, setViewCenter] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  const [panning, setPanning] = useState(false);
+  const [sceneTextOpen, setSceneTextOpen] = useState(false);
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
+  const [savingLibrary, setSavingLibrary] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [caseIdError, setCaseIdError] = useState("");
+  const compiledLibraryPath =
+    typeof __SG_VIRTUAL_SCENE_LIBRARY_PATH__ === "string" &&
+    __SG_VIRTUAL_SCENE_LIBRARY_PATH__.startsWith("/")
+      ? __SG_VIRTUAL_SCENE_LIBRARY_PATH__
+      : VIRTUAL_SCENE_LIBRARY_RELATIVE_PATH;
+  const [librarySavePath, setLibrarySavePath] = useState(compiledLibraryPath);
+  const [addSceneOpen, setAddSceneOpen] = useState(false);
+  const [addCategoryChoice, setAddCategoryChoice] = useState("");
+  const [addCategoryName, setAddCategoryName] = useState("");
+  const [addCaseName, setAddCaseName] = useState("");
+  const [addCaseId, setAddCaseId] = useState(1);
+  const [focusedCategory, setFocusedCategory] = useState("");
+  const [addCategoryOpen, setAddCategoryOpen] = useState(false);
+  const [addCategoryDialogName, setAddCategoryDialogName] = useState("");
+  const [deleteCategoryOpen, setDeleteCategoryOpen] = useState(false);
+  const categories = useMemo(() => libraryCategories(library), [library]);
+  const derivedCategory = sceneCategory(
+    library.scenarios.find((item) => item.id === library.active_scenario_id) ??
+      library.scenarios[0],
+  );
+  const currentCategory =
+    focusedCategory !== "" && categories.includes(focusedCategory)
+      ? focusedCategory
+      : derivedCategory || categories[0] || "";
+  const currentCases = useMemo(
+    () => casesInCategory(library, currentCategory),
+    [library, currentCategory],
+  );
+  const scene =
+    currentCases.find((item) => item.id === library.active_scenario_id) ??
+    currentCases[0];
+  const durationSec = sceneDurationSec(scene);
+  const duplicateIdGroups = useMemo(
+    () => duplicateCaseIdGroups(library.scenarios),
+    [library.scenarios],
+  );
+  const duplicateIdMessage = useMemo(
+    () => formatDuplicateCaseIdMessage(duplicateIdGroups),
+    [duplicateIdGroups],
+  );
+  const addCaseIdOwner = library.scenarios.find((item) => item.id === addCaseId);
+  const canDeleteCategory =
+    categories.length > 1 &&
+    library.scenarios.length - currentCases.length > 0;
+  const canConfirmAddCategory =
+    isPbTxtToken(addCategoryDialogName) &&
+    !categories.includes(addCategoryDialogName.trim());
+  const resolvedAddCategory =
+    addCategoryChoice === NEW_CATEGORY_VALUE
+      ? addCategoryName.trim()
+      : addCategoryChoice.trim();
+  const canConfirmAddScene =
+    isPbTxtToken(resolvedAddCategory) &&
+    isPbTxtToken(addCaseName) &&
+    addCaseId > 0 &&
+    !library.scenarios.some((item) => item.id === addCaseId);
+
+  const preview = useMemo(() => {
+    if (scene == null) {
+      return { objects: [], paths: [] as Array<Array<{ x: number; y: number }>> };
+    }
+    const simulated = simulateVirtualScene(scene, egoSpeedMps, simTimeSec);
+    return {
+      objects: simulated.objects,
+      paths: scene.objects.map((object) =>
+        virtualObjectPathInVehicle(object, egoSpeedMps),
+      ),
+    };
+  }, [scene, egoSpeedMps, simTimeSec]);
+
+  const libraryPbTxt = useMemo(
+    () => virtualSceneLibraryToPbTxt(library),
+    [library],
+  );
+  const scenePbTxt = useMemo(
+    () => (scene == null ? "" : virtualSceneToPbTxt(scene)),
+    [scene],
+  );
+  const road = roadDefaults(library.road);
+  const roadLayout = useMemo(() => buildRoadLayout(road), [
+    road.left_lane_count,
+    road.right_lane_count,
+    road.has_non_motor_lane,
+  ]);
+
+  const contentExtent = useMemo(() => {
+    const nearby = preview.objects.filter(
+      (object) =>
+        object.alive && object.x > -25 && object.x < 80 && Math.abs(object.y) < 20,
+    );
+    const xs = [-EGO_REAR_OVERHANG_M - 8, EGO_LENGTH_M + 28];
+    const ys = [roadLayout.treeRightY - 3.2, roadLayout.treeLeftY + 3.2];
+    nearby.forEach((object) => {
+      xs.push(object.x - 0.5 * object.length, object.x + 0.5 * object.length);
+      ys.push(object.y - 0.5 * object.width, object.y + 0.5 * object.width);
+    });
+    preview.paths.forEach((path) => {
+      path.forEach((point) => {
+        xs.push(point.x);
+        ys.push(point.y);
+      });
+    });
+    return {
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  }, [preview, roadLayout]);
+
+  const fittedExtent = useMemo(
+    () =>
+      padViewExtentToAspect(
+        contentExtent,
+        viewportPx.width,
+        viewportPx.height,
+      ),
+    [contentExtent, viewportPx.height, viewportPx.width],
+  );
+  const viewExtent = useMemo(() => {
+    const center = viewCenter ?? viewExtentCenter(fittedExtent);
+    return zoomViewExtent(fittedExtent, viewZoom, center.x, center.y);
+  }, [fittedExtent, viewCenter, viewZoom]);
+  const viewRef = useRef({
+    viewExtent,
+    zoom: viewZoom,
+  });
+  viewRef.current = {
+    viewExtent,
+    zoom: viewZoom,
+  };
+
+  const scenery = useMemo(
+    () =>
+      previewSceneryInVehicle(
+        egoSpeedMps,
+        simTimeSec,
+        viewExtent.minX,
+        viewExtent.maxX,
+        road,
+      ),
+    [
+      egoSpeedMps,
+      simTimeSec,
+      viewExtent.maxX,
+      viewExtent.minX,
+      road.left_lane_count,
+      road.right_lane_count,
+      road.has_non_motor_lane,
+    ],
+  );
+
+  const viewBox = `${viewExtent.minX} ${-viewExtent.maxY} ${
+    viewExtent.maxX - viewExtent.minX
+  } ${viewExtent.maxY - viewExtent.minY}`;
+
+  useEffect(() => {
+    void fetchVirtualSceneLibraryPath().then((path) => {
+      setLibrarySavePath(path.startsWith("/") ? path : compiledLibraryPath);
+    });
+  }, [compiledLibraryPath]);
+
+  useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (el == null) {
+      return;
+    }
+    const syncSize = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      setViewportPx((prev) =>
+        prev.width === width && prev.height === height
+          ? prev
+          : { width, height },
+      );
+    };
+    syncSize();
+    const observer = new ResizeObserver(syncSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (el == null) {
+      return;
+    }
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+      const nx = (event.clientX - rect.left) / rect.width;
+      const ny = (event.clientY - rect.top) / rect.height;
+      const current = viewRef.current.viewExtent;
+      const zoom = viewRef.current.zoom;
+      const cursorX =
+        current.minX + nx * (current.maxX - current.minX);
+      const cursorY =
+        current.maxY - ny * (current.maxY - current.minY);
+      const nextZoom = clampPreviewZoom(zoom * Math.exp(-event.deltaY * 0.0018));
+      if (Math.abs(nextZoom - zoom) < 1e-6) {
+        return;
+      }
+      const scale = zoom / nextZoom;
+      const center = viewExtentCenter(current);
+      setViewZoom(nextZoom);
+      setViewCenter({
+        x: cursorX - (cursorX - center.x) * scale,
+        y: cursorY - (cursorY - center.y) * scale,
+      });
+    };
+    const pan = { current: null as null | {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      originX: number;
+      originY: number;
+      metersPerPxX: number;
+      metersPerPxY: number;
+    } };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+      const current = viewRef.current.viewExtent;
+      const origin = viewExtentCenter(current);
+      pan.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: origin.x,
+        originY: origin.y,
+        metersPerPxX: (current.maxX - current.minX) / rect.width,
+        metersPerPxY: (current.maxY - current.minY) / rect.height,
+      };
+      el.setPointerCapture(event.pointerId);
+      setPanning(true);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = pan.current;
+      if (drag == null || drag.pointerId !== event.pointerId) {
+        return;
+      }
+      event.preventDefault();
+      setViewCenter({
+        x: drag.originX - (event.clientX - drag.startX) * drag.metersPerPxX,
+        y: drag.originY + (event.clientY - drag.startY) * drag.metersPerPxY,
+      });
+    };
+    const endPan = (event: PointerEvent) => {
+      if (pan.current == null || pan.current.pointerId !== event.pointerId) {
+        return;
+      }
+      pan.current = null;
+      setPanning(false);
+      if (el.hasPointerCapture(event.pointerId)) {
+        el.releasePointerCapture(event.pointerId);
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", endPan);
+    el.addEventListener("pointercancel", endPan);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointermove", onPointerMove);
+      el.removeEventListener("pointerup", endPan);
+      el.removeEventListener("pointercancel", endPan);
+    };
+  }, []);
+
+  useEffect(() => {
+    setPlaying(false);
+    setSimTimeSec(0);
+    setViewZoom(1);
+    setViewCenter(null);
+    setPanning(false);
+    setCaseIdError("");
+  }, [library.active_scenario_id]);
+
+  useEffect(() => {
+    setSimTimeSec((current) => Math.min(current, durationSec));
+  }, [durationSec]);
+
+  useEffect(() => {
+    if (!playing) {
+      return;
+    }
+    let frameId = 0;
+    let lastMs = performance.now();
+    const tick = (nowMs: number) => {
+      const dtSec = Math.min(0.1, (nowMs - lastMs) / 1000);
+      lastMs = nowMs;
+      setSimTimeSec((current) => {
+        const next = current + dtSec;
+        if (next >= durationSec) {
+          playingRef.current = false;
+          setPlaying(false);
+          return durationSec;
+        }
+        return next;
+      });
+      if (playingRef.current) {
+        frameId = window.requestAnimationFrame(tick);
+      }
+    };
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [playing, durationSec]);
+
+  const commit = (next: VirtualSceneLibraryConfig) => {
+    const scenarios = next.scenarios.map((scene) => ({
+      ...scene,
+      category: sceneCategory(scene),
+      name: normalizePbTxtToken(scene.name, `case_${scene.id}`),
+    }));
+    const normalized = {
+      ...next,
+      scenarios,
+      categories: libraryCategories({ ...next, scenarios }),
+    };
+    setLibrary(normalized);
+    saveVirtualSceneLibrary(normalized);
+  };
+
+  const commitScene = (next: VirtualSceneConfig) => {
+    commit(updateScenario(library, next.id, next));
+  };
+
+  const patchObject = (
+    index: number,
+    patch: Partial<VirtualSceneObjectConfig>,
+  ) => {
+    if (scene == null) {
+      return;
+    }
+    const objects = scene.objects.map((object, objectIndex) =>
+      objectIndex === index ? objectDefaults({ ...object, ...patch }) : object,
+    );
+    commitScene({ ...scene, objects });
+  };
+
+  const addObject = (kind: VirtualSceneObjectConfig["kind"]) => {
+    if (scene == null) {
+      return;
+    }
+    commitScene({
+      ...scene,
+      objects: [...scene.objects, createVirtualSceneObject(kind, scene.objects)],
+    });
+  };
+
+  const removeObject = (index: number) => {
+    if (scene == null) {
+      return;
+    }
+    commitScene({
+      ...scene,
+      objects: scene.objects.filter((_, objectIndex) => objectIndex !== index),
+    });
+  };
+
+  const openAddScene = () => {
+    setAddCategoryChoice(
+      currentCategory || categories[0] || NEW_CATEGORY_VALUE,
+    );
+    setAddCategoryName("");
+    setAddCaseName("");
+    setAddCaseId(nextVirtualSceneId(library.scenarios));
+    setAddSceneOpen(true);
+  };
+
+  const confirmAddScene = () => {
+    if (!canConfirmAddScene) {
+      return;
+    }
+    const next = createVirtualScene(library.scenarios, {
+      category: resolvedAddCategory,
+      name: addCaseName.trim(),
+      id: addCaseId,
+    });
+    const withCategory = addLibraryCategory(library, resolvedAddCategory);
+    commit({
+      ...withCategory,
+      scenarios: [...withCategory.scenarios, next],
+      active_scenario_id: next.id,
+    });
+    setFocusedCategory(resolvedAddCategory);
+    setAddSceneOpen(false);
+  };
+
+  const changeSceneId = (nextId: number) => {
+    if (scene == null) {
+      return;
+    }
+    const id = Math.trunc(nextId);
+    if (!Number.isFinite(id) || id <= 0 || id === scene.id) {
+      if (id === scene.id) {
+        setCaseIdError("");
+      }
+      return;
+    }
+    const taken = library.scenarios.filter((item) => item.id === id);
+    if (taken.length > 0) {
+      setCaseIdError(
+        `case id ${id} 重复：${caseSceneLabel(scene)} 与 ${taken
+          .map((item) => caseSceneLabel(item))
+          .join("、")}`,
+      );
+      return;
+    }
+    setCaseIdError("");
+    commit({
+      ...library,
+      active_scenario_id: library.active_scenario_id === scene.id ? id : library.active_scenario_id,
+      scenarios: library.scenarios.map((item) =>
+        item.id === scene.id ? { ...item, id } : item,
+      ),
+    });
+  };
+
+  const selectCategory = (category: string) => {
+    setFocusedCategory(category);
+    const cases = casesInCategory(library, category);
+    if (cases.length === 0) {
+      return;
+    }
+    const keep = cases.find((item) => item.id === library.active_scenario_id);
+    commit({
+      ...library,
+      active_scenario_id: (keep ?? cases[0]).id,
+    });
+  };
+
+  const transferCase = (category: string) => {
+    if (scene == null || category === sceneCategory(scene)) {
+      return;
+    }
+    setFocusedCategory(category);
+    commit(moveCaseToCategory(library, scene.id, category));
+  };
+
+  const openAddCategory = () => {
+    setAddCategoryDialogName("");
+    setAddCategoryOpen(true);
+  };
+
+  const confirmAddCategory = () => {
+    if (!canConfirmAddCategory) {
+      return;
+    }
+    const name = addCategoryDialogName.trim();
+    commit(addLibraryCategory(library, name));
+    setFocusedCategory(name);
+    setAddCategoryOpen(false);
+  };
+
+  const confirmDeleteCategory = () => {
+    const next = removeLibraryCategory(library, currentCategory);
+    if (next == null) {
+      return;
+    }
+    const fallback =
+      next.scenarios.find((item) => item.id === next.active_scenario_id) ??
+      next.scenarios[0];
+    setFocusedCategory(sceneCategory(fallback));
+    commit(next);
+    setDeleteCategoryOpen(false);
+  };
+
+  const removeScene = () => {
+    if (library.scenarios.length <= 1 || scene == null) {
+      return;
+    }
+    const index = library.scenarios.findIndex((item) => item.id === scene.id);
+    const remaining = library.scenarios.filter((item) => item.id !== scene.id);
+    const sameCategory = casesInCategory(
+      { scenarios: remaining },
+      sceneCategory(scene),
+    );
+    const fallback =
+      sameCategory[Math.max(0, sameCategory.length - 1)] ??
+      remaining[Math.max(0, index - 1)] ??
+      remaining[0];
+    commit({
+      ...library,
+      scenarios: remaining,
+      active_scenario_id: fallback?.id ?? 1,
+    });
+    setFocusedCategory(sceneCategory(scene));
+  };
+
+  const patchAction = (
+    objectIndex: number,
+    actionIndex: number,
+    patch: Partial<VirtualSceneActionConfig>,
+  ) => {
+    if (scene == null) {
+      return;
+    }
+    const object = scene.objects[objectIndex];
+    if (object == null) {
+      return;
+    }
+    patchObject(
+      objectIndex,
+      withActions(
+        object,
+        objectActions(object).map((action, index) =>
+          index === actionIndex ? { ...action, ...patch } : action,
+        ),
+      ),
+    );
+  };
+
+  const addAction = (objectIndex: number) => {
+    if (scene == null) {
+      return;
+    }
+    const object = scene.objects[objectIndex];
+    if (object == null) {
+      return;
+    }
+    const actions = objectActions(object);
+    patchObject(
+      objectIndex,
+      withActions(object, [
+        ...actions,
+        createNextAction(actions[actions.length - 1], object),
+      ]),
+    );
+  };
+
+  const removeAction = (objectIndex: number, actionIndex: number) => {
+    if (scene == null) {
+      return;
+    }
+    const object = scene.objects[objectIndex];
+    if (object == null) {
+      return;
+    }
+    const actions = objectActions(object).filter(
+      (_, index) => index !== actionIndex,
+    );
+    if (actions.length === 0) {
+      return;
+    }
+    patchObject(objectIndex, withActions(object, actions));
+  };
+
+  const setSpeed = (value: number) => {
+    const next = Number.isFinite(value) ? Math.max(0, value) : 0;
+    setEgoSpeedMps(next);
+    saveEgoSpeed(next);
+  };
+
+  const togglePlay = () => {
+    if (!playing && simTimeSec >= durationSec) {
+      setSimTimeSec(0);
+    }
+    setPlaying((current) => !current);
+  };
+
+  const saveFullLibrary = async () => {
+    if (savingLibrary) {
+      return;
+    }
+    if (duplicateIdMessage !== "") {
+      setSaveError(duplicateIdMessage);
+      return;
+    }
+    setSavingLibrary(true);
+    setSaveError("");
+    try {
+      const response = await fetch("/virtual-scene-library", {
+        method: "PUT",
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+        body: libraryPbTxt,
+      });
+      if (!response.ok) {
+        throw new Error(`保存失败 (${response.status})`);
+      }
+      const savedPath = response.headers.get("X-SG-Library-Path")?.trim();
+      if (savedPath) {
+        setLibrarySavePath(savedPath);
+      }
+      setSaveConfirmOpen(false);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setSavingLibrary(false);
+    }
+  };
+
+  return (
+    <div className="virtual-scene-page">
+      <header className="virtual-scene-header">
+        <div>
+          <h1>虚拟场景库</h1>
+          <p>
+            右边折叠栏是当前场景的 pb.txt。点保存会把完整库写回
+            <code className="virtual-scene-header-path"> {librarySavePath} </code>
+            。
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setSaveError(duplicateIdMessage);
+            void fetchVirtualSceneLibraryPath().then((path) => {
+              setLibrarySavePath(
+                path.startsWith("/") ? path : compiledLibraryPath,
+              );
+              setSaveConfirmOpen(true);
+            });
+          }}
+        >
+          保存 pb.txt
+        </button>
+      </header>
+      {saveConfirmOpen && (
+        <div
+          className="virtual-scene-confirm-mask"
+          onClick={() => {
+            if (!savingLibrary) {
+              setSaveConfirmOpen(false);
+            }
+          }}
+        >
+          <div
+            className="virtual-scene-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="virtual-scene-save-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="virtual-scene-save-title">保存 pb.txt</h2>
+            <p>
+              将覆盖
+              <code className="virtual-scene-save-path">{librarySavePath}</code>
+            </p>
+            <p>确认保存吗？</p>
+            {duplicateIdMessage !== "" && (
+              <p className="virtual-scene-confirm-error">{duplicateIdMessage}</p>
+            )}
+            {saveError !== "" && saveError !== duplicateIdMessage && (
+              <p className="virtual-scene-confirm-error">{saveError}</p>
+            )}
+            <div className="virtual-scene-confirm-actions">
+              <button
+                type="button"
+                disabled={savingLibrary}
+                onClick={() => setSaveConfirmOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={savingLibrary || duplicateIdMessage !== ""}
+                onClick={() => {
+                  void saveFullLibrary();
+                }}
+              >
+                {savingLibrary ? "保存中…" : "确认保存"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {addSceneOpen && (
+        <div
+          className="virtual-scene-confirm-mask"
+          onClick={() => setAddSceneOpen(false)}
+        >
+          <div
+            className="virtual-scene-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="virtual-scene-add-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="virtual-scene-add-title">添加 case</h2>
+            <p>先选场景大类，再填这个大类下的具体 case 名称。名称只能用英文（字母开头，可含数字和下划线）。</p>
+            <div className="virtual-scene-confirm-form">
+              <label className="virtual-scene-field">
+                <span>场景大类</span>
+                <select
+                  value={addCategoryChoice}
+                  onChange={(event) =>
+                    setAddCategoryChoice(event.target.value)
+                  }
+                >
+                  {categories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                  <option value={NEW_CATEGORY_VALUE}>新建大类…</option>
+                </select>
+              </label>
+              {addCategoryChoice === NEW_CATEGORY_VALUE && (
+                <label className="virtual-scene-field">
+                  <span>新大类名称</span>
+                  <input
+                    value={addCategoryName}
+                    placeholder="e.g. cut_in"
+                    onChange={(event) => {
+                      if (acceptPbTxtDraft(event.target.value)) {
+                        setAddCategoryName(event.target.value);
+                      }
+                    }}
+                  />
+                </label>
+              )}
+              <NumberField
+                label="case id"
+                value={addCaseId}
+                step={1}
+                min={1}
+                onChange={(value) =>
+                  setAddCaseId(Number.isFinite(value) ? Math.trunc(value) : 0)
+                }
+              />
+              {addCaseIdOwner != null && (
+                <p className="virtual-scene-confirm-error">
+                  {`case id ${addCaseId} 重复：新建 case 与 ${caseSceneLabel(addCaseIdOwner)}`}
+                </p>
+              )}
+              <label className="virtual-scene-field">
+                <span>具体 case</span>
+                <input
+                  value={addCaseName}
+                  placeholder="e.g. left_cut_in"
+                  onChange={(event) => {
+                    if (acceptPbTxtDraft(event.target.value)) {
+                      setAddCaseName(event.target.value);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            <div className="virtual-scene-confirm-actions">
+              <button type="button" onClick={() => setAddSceneOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={!canConfirmAddScene}
+                onClick={confirmAddScene}
+              >
+                确认添加
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {addCategoryOpen && (
+        <div
+          className="virtual-scene-confirm-mask"
+          onClick={() => setAddCategoryOpen(false)}
+        >
+          <div
+            className="virtual-scene-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="virtual-scene-add-category-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="virtual-scene-add-category-title">添加大类</h2>
+            <p>
+              新大类可以先空着，之后再往里面加 case，或把已有 case
+              转移过来。名称只能用英文，例如 front、cut_in。
+            </p>
+            <div className="virtual-scene-confirm-form">
+              <label className="virtual-scene-field">
+                <span>大类名称</span>
+                <input
+                  value={addCategoryDialogName}
+                  placeholder="e.g. lateral"
+                  onChange={(event) => {
+                    if (acceptPbTxtDraft(event.target.value)) {
+                      setAddCategoryDialogName(event.target.value);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            <div className="virtual-scene-confirm-actions">
+              <button type="button" onClick={() => setAddCategoryOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={!canConfirmAddCategory}
+                onClick={confirmAddCategory}
+              >
+                确认添加
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteCategoryOpen && (
+        <div
+          className="virtual-scene-confirm-mask"
+          onClick={() => setDeleteCategoryOpen(false)}
+        >
+          <div
+            className="virtual-scene-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="virtual-scene-delete-category-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="virtual-scene-delete-category-title">删除大类</h2>
+            {currentCases.length === 0 ? (
+              <p>确定删除大类「{currentCategory}」吗？</p>
+            ) : (
+              <p>
+                大类「{currentCategory}」下还有 {currentCases.length} 个
+                case。删除大类会同时删掉这些 case。若只想改归属，请先转移到其他大类。
+              </p>
+            )}
+            <div className="virtual-scene-confirm-actions">
+              <button
+                type="button"
+                onClick={() => setDeleteCategoryOpen(false)}
+              >
+                取消
+              </button>
+              <button type="button" onClick={confirmDeleteCategory}>
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div
+        className={
+          sceneTextOpen
+            ? "virtual-scene-layout"
+            : "virtual-scene-layout is-scene-text-collapsed"
+        }
+      >
+        <aside>
+          <label className="virtual-scene-field">
+            <span>场景大类</span>
+            <select
+              value={currentCategory}
+              onChange={(event) => selectCategory(event.target.value)}
+            >
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="virtual-scene-scene-actions">
+            <button type="button" onClick={openAddCategory}>
+              添加大类
+            </button>
+            <button
+              type="button"
+              disabled={!canDeleteCategory}
+              onClick={() => setDeleteCategoryOpen(true)}
+            >
+              删除大类
+            </button>
+          </div>
+          {scene != null && (
+            <>
+              <NumberField
+                label="case id"
+                value={scene.id}
+                step={1}
+                min={1}
+                onChange={changeSceneId}
+              />
+              {(caseIdError !== "" || duplicateIdMessage !== "") && (
+                <p className="virtual-scene-id-error">
+                  {caseIdError !== "" ? caseIdError : duplicateIdMessage}
+                </p>
+              )}
+            </>
+          )}
+          <label className="virtual-scene-field">
+            <span>具体 case</span>
+            <select
+              value={scene?.id ?? ""}
+              disabled={currentCases.length === 0}
+              onChange={(event) =>
+                commit({
+                  ...library,
+                  active_scenario_id: Number(event.target.value),
+                })
+              }
+            >
+              {currentCases.length === 0 ? (
+                <option value="">该大类还没有 case</option>
+              ) : (
+                currentCases.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <div className="virtual-scene-scene-actions">
+            <button type="button" onClick={openAddScene}>
+              添加 case
+            </button>
+            <button
+              type="button"
+              disabled={library.scenarios.length <= 1 || scene == null}
+              onClick={removeScene}
+            >
+              删除 case
+            </button>
+          </div>
+          {scene != null && (
+            <>
+              <label className="virtual-scene-field">
+                <span>转移到大类</span>
+                <select
+                  value={sceneCategory(scene)}
+                  onChange={(event) => transferCase(event.target.value)}
+                >
+                  {categories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="virtual-scene-field">
+                <span>case 名称</span>
+                <input
+                  value={scene.name}
+                  onChange={(event) => {
+                    if (acceptPbTxtDraft(event.target.value)) {
+                      commitScene({ ...scene, name: event.target.value });
+                    }
+                  }}
+                />
+              </label>
+            </>
+          )}
+          <p className="virtual-scene-section-label">路面参照</p>
+          <NumberField
+            label="左侧车道数（对向）"
+            value={road.left_lane_count}
+            step={1}
+            min={0}
+            max={6}
+            onChange={(value) =>
+              commit({
+                ...library,
+                road: roadDefaults({
+                  ...road,
+                  left_lane_count: value,
+                }),
+              })
+            }
+          />
+          <NumberField
+            label="右侧车道数（同向，含自车）"
+            value={road.right_lane_count}
+            step={1}
+            min={1}
+            max={6}
+            onChange={(value) =>
+              commit({
+                ...library,
+                road: roadDefaults({
+                  ...road,
+                  right_lane_count: value,
+                }),
+              })
+            }
+          />
+          <label className="virtual-scene-check">
+            <input
+              type="checkbox"
+              checked={road.has_non_motor_lane}
+              onChange={(event) =>
+                commit({
+                  ...library,
+                  road: roadDefaults({
+                    ...road,
+                    has_non_motor_lane: event.target.checked,
+                  }),
+                })
+              }
+            />
+            非机动车道
+          </label>
+        </aside>
+        <section className="virtual-scene-preview">
+          <div className="virtual-scene-sim-bar">
+            <NumberField
+              label="自车速度 (m/s)"
+              value={egoSpeedMps}
+              step={0.5}
+              onChange={setSpeed}
+            />
+            <label className="virtual-scene-field virtual-scene-time">
+              <span>
+                时间 {simTimeSec.toFixed(1)} / {durationSec.toFixed(1)} s
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={durationSec}
+                step={0.05}
+                value={Math.min(simTimeSec, durationSec)}
+                onChange={(event) => {
+                  setPlaying(false);
+                  setSimTimeSec(Number(event.target.value));
+                }}
+              />
+            </label>
+            <div className="virtual-scene-sim-actions">
+              <button type="button" onClick={togglePlay}>
+                {playing ? "暂停" : "播放"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
+                  setSimTimeSec(0);
+                }}
+              >
+                复位
+              </button>
+            </div>
+          </div>
+          <svg
+            ref={svgRef}
+            viewBox={viewBox}
+            preserveAspectRatio="xMidYMid meet"
+            className={
+              panning ? "virtual-scene-svg is-panning" : "virtual-scene-svg"
+            }
+          >
+            <rect
+              x={viewExtent.minX}
+              y={-viewExtent.maxY}
+              width={viewExtent.maxX - viewExtent.minX}
+              height={viewExtent.maxY - viewExtent.minY}
+              fill="#5d7a45"
+            />
+            {scenery.layout.motorRects.map((rect, index) => (
+              <rect
+                key={`motor-${index}`}
+                x={viewExtent.minX}
+                y={-rect.y - rect.height}
+                width={viewExtent.maxX - viewExtent.minX}
+                height={rect.height}
+                fill={rect.fill}
+              />
+            ))}
+            {scenery.layout.nonMotorRects.map((rect, index) => (
+              <rect
+                key={`nm-${index}`}
+                x={viewExtent.minX}
+                y={-rect.y - rect.height}
+                width={viewExtent.maxX - viewExtent.minX}
+                height={rect.height}
+                fill={rect.fill}
+              />
+            ))}
+            {scenery.layout.solidLines.map((line, index) => (
+              <line
+                key={`solid-${index}`}
+                x1={viewExtent.minX}
+                y1={-line.y}
+                x2={viewExtent.maxX}
+                y2={-line.y}
+                stroke={line.color}
+                strokeWidth={line.width}
+              />
+            ))}
+            {scenery.layout.yellowLines.map((line, index) => (
+              <line
+                key={`yellow-${index}`}
+                x1={viewExtent.minX}
+                y1={-line.y}
+                x2={viewExtent.maxX}
+                y2={-line.y}
+                stroke={line.color}
+                strokeWidth={line.width}
+              />
+            ))}
+            {scenery.dashes.map((dash, index) => (
+              <line
+                key={`dash-${index}`}
+                x1={dash.x1}
+                y1={-dash.y}
+                x2={dash.x2}
+                y2={-dash.y}
+                stroke="#f8fafc"
+                strokeWidth="0.16"
+              />
+            ))}
+            {scenery.layout.labels.map((label) => (
+              <text
+                key={label.text}
+                x={Math.min(-6, viewExtent.minX + 1.2)}
+                y={-label.y - 0.25}
+                fontSize="0.95"
+                fill="#f8fafc"
+              >
+                {label.text}
+              </text>
+            ))}
+            {scenery.posts.map((post, index) => (
+              <rect
+                key={`post-${index}`}
+                x={post.x - 0.08}
+                y={-post.y - 0.35}
+                width={0.16}
+                height={0.7}
+                fill="#475569"
+              />
+            ))}
+            {scenery.trees.map((tree, index) => (
+              <TreeMark
+                key={`tree-${index}`}
+                x={tree.x}
+                y={tree.y}
+                kind={tree.kind}
+                worldS={tree.worldS}
+              />
+            ))}
+            <rect
+              x={-EGO_REAR_OVERHANG_M}
+              y={-EGO_WIDTH_M / 2}
+              width={EGO_LENGTH_M}
+              height={EGO_WIDTH_M}
+              fill="#2563eb"
+              opacity="0.95"
+            />
+            <text
+              x={EGO_LENGTH_M / 2 - EGO_REAR_OVERHANG_M}
+              y={-EGO_WIDTH_M / 2 - 0.4}
+              fontSize="1.1"
+              fill="#f8fafc"
+              textAnchor="middle"
+            >
+              自车 {egoSpeedMps.toFixed(1)} m/s
+            </text>
+            {preview.paths.map((path, index) => (
+              <polyline
+                key={`path-${index}`}
+                fill="none"
+                stroke={
+                  scene?.objects[index]?.kind === "OCC" ? "#ca8a04" : "#eab308"
+                }
+                strokeWidth="0.25"
+                opacity="0.7"
+                points={path.map((point) => `${point.x},${-point.y}`).join(" ")}
+              />
+            ))}
+            {preview.objects.map((object, index) =>
+              object.alive ? (
+                <g key={`${object.kind}-${index}`}>
+                  <polygon
+                    points={orientedBoxPoints(
+                      object.x,
+                      object.y,
+                      object.heading,
+                      object.length,
+                      object.width,
+                    )}
+                    fill="#fef08a"
+                    stroke="#eab308"
+                    strokeWidth="0.2"
+                    opacity="0.9"
+                  />
+                  <text
+                    x={object.x}
+                    y={-object.y - object.width / 2 - 0.35}
+                    fontSize="1.05"
+                    fill="#a16207"
+                    textAnchor="middle"
+                  >
+                    {object.kind === "OCC" ? "虚拟 OCC" : "虚拟"} {object.id}
+                  </text>
+                </g>
+              ) : null,
+            )}
+          </svg>
+          <p className="virtual-scene-hint">
+            自车系预览：右为前方，上为左侧。滚轮放大缩小，按住左键拖动平移。左侧=对向条数，右侧=同向条数（含自车）。默认对向 1 + 同向 2，即双向三车道。填 3 和 3 是双向六车道。标线画在路面上，树距 20 m。车道中心 y 可填到出生点。
+          </p>
+        </section>
+        <section
+          className={
+            sceneTextOpen
+              ? "virtual-scene-export"
+              : "virtual-scene-export is-collapsed"
+          }
+        >
+          <div className="virtual-scene-export-bar">
+            <h2>当前场景</h2>
+            <div className="virtual-scene-export-actions">
+              {sceneTextOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(scenePbTxt);
+                  }}
+                >
+                  复制
+                </button>
+              )}
+              <button
+                type="button"
+                aria-expanded={sceneTextOpen}
+                onClick={() => setSceneTextOpen((open) => !open)}
+              >
+                {sceneTextOpen ? "折叠" : "展开"}
+              </button>
+            </div>
+          </div>
+          {sceneTextOpen && <textarea readOnly value={scenePbTxt} />}
+        </section>
+      </div>
+      <section className="virtual-scene-objects">
+        <div className="virtual-scene-add-column">
+          <button
+            type="button"
+            disabled={scene == null}
+            onClick={() => addObject("PREDICTION")}
+          >
+            添加障碍物
+          </button>
+        </div>
+        {scene == null && (
+          <p className="virtual-scene-hint">该大类还没有 case，先添加 case。</p>
+        )}
+        {scene?.objects.length === 0 && (
+          <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
+        )}
+        {scene?.objects.map((object, index) => (
+          <VirtualSceneObjectCard
+            key={`${object.id}-${index}`}
+            object={object}
+            index={index}
+            onPatch={patchObject}
+            onRemove={removeObject}
+            onPatchAction={patchAction}
+            onAddAction={addAction}
+            onRemoveAction={removeAction}
+          />
+        ))}
+      </section>
+    </div>
+  );
+}

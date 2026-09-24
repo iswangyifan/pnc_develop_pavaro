@@ -79,6 +79,13 @@ class Frame {
   TaskTraceDebugList* mutable_task_trace_debug() { return &task_trace_debug_; }
   const TaskTraceDebugList& task_trace_debug() const { return task_trace_debug_; }
 
+  // Wall-clock of SafetyGuardian::RunOnce from BuildFrame through diagnosis.
+  // This is the outer compute duration published as latency_stats.total_time_ms.
+  void set_process_time_ms(double process_time_ms) {
+    process_time_ms_ = process_time_ms;
+  }
+  double process_time_ms() const { return process_time_ms_; }
+
  private:
   uint64_t sequence_num_ = 0;
   double timestamp_sec_ = 0.0;
@@ -92,6 +99,7 @@ class Frame {
   PredictionObstacleCollisionDebug prediction_obstacle_collision_debug_;
   CollisionEventDebugList collision_event_debug_;
   TaskTraceDebugList task_trace_debug_;
+  double process_time_ms_ = 0.0;
 };
 
 }  // namespace safety_guardian

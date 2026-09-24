@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -14,7 +15,6 @@
 
 namespace deepway {
 namespace safety_guardian {
-namespace {
 
 int g_failures = 0;
 
@@ -46,7 +46,7 @@ EgoRegionMap MakeRegionMap() {
   region_map.has_trailer = true;
   region_map.tractor_polygon = MakeBox(-1.454, 6.521, -1.3, 1.3);
   region_map.trailer_polygon = MakeBox(-12.37, 0.55, -1.275, 1.275);
-  region_map.front_blind_area = MakeBox(6.521, 9.521, -3.0, 3.0);
+  region_map.front_blind_area = MakeBox(6.521, 13.521, -1.3, 1.3);
   region_map.front_driving_area = MakeBox(0.0, 14.0, -1.8, 1.8);
   region_map.ego_rear_area = MakeBox(-20.0, 0.0, -5.0, 5.0);
   region_map.ego_right_area = MakeBox(-1.454, 9.521, -8.8, -1.3);
@@ -125,6 +125,77 @@ void TestFrontBlindWithoutBodyStillClassifies() {
              "ahead-of-bumper obstacle should keep front blind");
 }
 
+WorldModelTrajectoryPoint PathPt(double x, double y, double s) {
+  WorldModelTrajectoryPoint point;
+  point.x = x;
+  point.y = y;
+  point.s = s;
+  point.theta = 0.0;
+  return point;
+}
+
+WorldModelHistoryPoint HistoryPt(double world_x, double world_y) {
+  WorldModelHistoryPoint point;
+  point.x = world_x;
+  point.y = world_y;
+  point.theta = 0.0;
+  point.v = 4.0;
+  return point;
+}
+
+void ExpectNear(double value, double expected, double tol,
+                const std::string& message) {
+  ExpectTrue(std::abs(value - expected) <= tol, message);
+}
+
+void TestFrenetOnPredictedPath() {
+  std::vector<WorldModelTrajectoryPoint> predicted = {
+      PathPt(0.0, 0.0, 0.0), PathPt(10.0, 0.0, 10.0), PathPt(30.0, 0.0, 30.0)};
+  WorldModelHistoryTrajectory history;
+  EgoState ego = MakeEgo();
+  ego.world_x = 100.0;
+  ego.world_y = 50.0;
+  ego.world_heading = 0.0;
+  const auto path = BuildEgoFrenetReferencePath(ego, history, predicted);
+
+  WorldModelObstacle front = MakeBoxObstacle(1, 20.0, 0.4, 4.0, 2.0);
+  front.vx = 4.0;
+  front.vy = 0.0;
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr,
+                           PredictionObstacleEnrichmentOptions{}, nullptr,
+                           nullptr, &front);
+  ExpectNear(front.sl_coordinate.SL_s, 20.0, 0.15, "front SL_s on predicted");
+  ExpectNear(front.sl_coordinate.SL_l, 0.4, 0.15, "front SL_l on predicted");
+  ExpectNear(front.sl_coordinate.SL_s_dot, 0.0, 0.15,
+             "matched-speed SL_s_dot should be ~0");
+  ExpectNear(front.sl_coordinate.SL_l_dot, 0.0, 0.15, "SL_l_dot should be ~0");
+}
+
+void TestFrenetRearOnEgoHistory() {
+  EgoState ego = MakeEgo();
+  ego.world_x = 100.0;
+  ego.world_y = 50.0;
+  ego.world_heading = 0.0;
+  WorldModelHistoryTrajectory history;
+  history.valid = true;
+  history.points = {HistoryPt(70.0, 50.0), HistoryPt(85.0, 50.0),
+                    HistoryPt(100.0, 50.0)};
+  std::vector<WorldModelTrajectoryPoint> predicted = {
+      PathPt(0.0, 0.0, 0.0), PathPt(20.0, 0.0, 20.0)};
+  const auto path = BuildEgoFrenetReferencePath(ego, history, predicted);
+
+  WorldModelObstacle rear = MakeBoxObstacle(2, -15.0, 0.0, 4.0, 2.0);
+  rear.vx = 6.0;
+  rear.vy = 0.0;
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr,
+                           PredictionObstacleEnrichmentOptions{}, nullptr,
+                           nullptr, &rear);
+  ExpectNear(rear.sl_coordinate.SL_s, -15.0, 0.3, "rear SL_s on ego history");
+  ExpectNear(rear.sl_coordinate.SL_l, 0.0, 0.2, "rear SL_l on ego history");
+  ExpectNear(rear.sl_coordinate.SL_s_dot, 2.0, 0.3,
+             "faster rear SL_s_dot is relative along history");
+}
+
 void TestHitchGapIsNotEgoBody() {
   // Artificial split so a gap exists. Production tractor/trailer boxes overlap
   // at the fifth wheel; this only checks the "gap is not body" rule.
@@ -143,7 +214,6 @@ void TestHitchGapIsNotEgoBody() {
              "hitch-gap obstacle may still sit in rear corridor");
 }
 
-}  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -153,6 +223,8 @@ int main() {
   deepway::safety_guardian::TestHitchGapIsNotEgoBody();
   deepway::safety_guardian::TestSideHighRiskWithoutBodyStillClassifies();
   deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
+  deepway::safety_guardian::TestFrenetOnPredictedPath();
+  deepway::safety_guardian::TestFrenetRearOnEgoHistory();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"
               << std::endl;

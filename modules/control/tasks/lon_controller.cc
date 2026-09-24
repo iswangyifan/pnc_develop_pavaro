@@ -146,7 +146,7 @@ bool LonController::ComputeControlCommand(
   double station_dead_threshold;
   if (local_view.trajectory->scenario_status().scenario_type() ==
         pnc::ScenarioType::PLATOON_TOLL_GATE) {
-    station_dead_threshold = 0.1;
+    station_dead_threshold = 0.25;
   } else {
     station_dead_threshold = 1.0;
   }
@@ -162,10 +162,10 @@ bool LonController::ComputeControlCommand(
 
   // const double kStation = 0.2;
   double kStation = 0.2;
-  if(fabs(pnc::TruckStateProvider::speed()) < 0.5 && 
+  if(fabs(pnc::TruckStateProvider::speed()) < 0.3 && 
     local_view.trajectory->scenario_status().scenario_type() ==
         pnc::ScenarioType::PLATOON_TOLL_GATE && FLAGS_ctrl_enable_dec_closed_loop) {
-    kStation = 0.5;
+    kStation = 0.45;
   }
 
   double a_staion_comp = kStation * station_error;
@@ -197,10 +197,10 @@ bool LonController::ComputeControlCommand(
   double kSpeed =
       (pnc::TruckStateProvider::speed() <= 40.0 / 3.6) ? 0.2 : 0.4;
   
-  if (fabs(pnc::TruckStateProvider::speed()) < 1.0 && 
+  if (fabs(pnc::TruckStateProvider::speed()) < 0.7 && 
       local_view.trajectory->scenario_status().scenario_type() ==
         pnc::ScenarioType::PLATOON_TOLL_GATE && FLAGS_ctrl_enable_dec_closed_loop) {
-    kSpeed = 0.4;
+    kSpeed = 0.3;
   }
 
   double a_speed_comp = kSpeed * speed_error;

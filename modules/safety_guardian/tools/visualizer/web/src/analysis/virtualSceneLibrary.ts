@@ -1,0 +1,1271 @@
+import { DEFAULT_ROAD, roadDefaults, type VirtualSceneRoadConfig } from "./virtualSceneScenery";
+
+export type VirtualKind = "PREDICTION" | "OCC";
+export type VirtualMotion =
+  | "MOVE_TO"
+  | "ACCELERATE"
+  | "BRAKE"
+  | "CRUISE"
+  | "CONSTANT_VELOCITY"
+  | "CUT_IN"
+  | "CUT_OUT"
+  | "DECELERATE"
+  | "REAR_APPROACH"
+  | "STATIC_WORLD";
+export type VirtualSpeedMode = "EGO_PLUS_DELTA" | "ABSOLUTE";
+export type VirtualStaticMode = "auto" | "static" | "dynamic";
+
+export interface NamedOption {
+  value: number;
+  label: string;
+}
+
+export const OBJECT_TYPE_OPTIONS: NamedOption[] = [
+  { value: 0, label: "UNKNOWN (0)" },
+  { value: 1, label: "车辆 VEHICLE (1)" },
+  { value: 2, label: "两轮 BICYCLE (2)" },
+  { value: 3, label: "隔离物 BARRIER (3)" },
+  { value: 4, label: "标志牌 SIGN (4)" },
+  { value: 5, label: "行人 PEDESTRIAN (5)" },
+  { value: 6, label: "动物 ANIMAL (6)" },
+  { value: 7, label: "地面 GROUND (7)" },
+  { value: 8, label: "路沿 CURB (8)" },
+  { value: 9, label: "植被 VEGETATION (9)" },
+  { value: 10, label: "地形 TERRAIN (10)" },
+  { value: 11, label: "抬杆 GATE (11)" },
+  { value: 12, label: "静态障碍 GENERAL_STATIC (12)" },
+  { value: 13, label: "建筑 BUILDING (13)" },
+  { value: 14, label: "坑洞 POTHOLE (14)" },
+  { value: 15, label: "减速带 SPEED_BUMP (15)" },
+  { value: 16, label: "杆子 POLE (16)" },
+  { value: 17, label: "未知可动 UNKNOWN_MOVABLE (17)" },
+  { value: 18, label: "未知静止 UNKNOWN_UNMOVABLE (18)" },
+];
+
+export const PREDICTION_TYPE_OPTIONS = OBJECT_TYPE_OPTIONS;
+export const OCC_TYPE_OPTIONS = OBJECT_TYPE_OPTIONS;
+
+export const PREDICTION_SUB_TYPE_OPTIONS: NamedOption[] = [
+  { value: 0, label: "ST_UNKNOWN (0)" },
+  { value: 1, label: "小汽车 ST_CAR (1)" },
+  { value: 2, label: "轻卡 ST_LIGHT_TRUCK (2)" },
+  { value: 3, label: "拖车 ST_TOW_TRUCK (3)" },
+  { value: 4, label: "挂车头 ST_TRAILER (4)" },
+  { value: 5, label: "货运挂车 ST_FREIGHT_HAULER (5)" },
+  { value: 6, label: "工程车 ST_ENGINEERING_TRUCK (6)" },
+  { value: 7, label: "大巴 ST_BUS (7)" },
+  { value: 8, label: "消防车 ST_FIRE_ENGINE (8)" },
+  { value: 9, label: "摩托 ST_MOTORCYCLE (9)" },
+  { value: 10, label: "三轮 ST_TRICYCLE (10)" },
+  { value: 11, label: "锥桶 ST_TRAFFIC_CONE (11)" },
+  { value: 12, label: "水马 ST_WATER_BARRIER (12)" },
+  { value: 13, label: "防撞桶 ST_CRASH_BARREL (13)" },
+  { value: 14, label: "石墩 ST_STONE_BOLLARD (14)" },
+  { value: 15, label: "变道杆 ST_LANE_DIVIDER_POST (15)" },
+  { value: 16, label: "其他锥桶 ST_OTHER_CONE (16)" },
+  { value: 17, label: "指示牌 ST_SIGN (17)" },
+  { value: 18, label: "三角牌 ST_WARNING_TRIANGLE (18)" },
+  { value: 19, label: "行人 ST_PEDESTRIAN (19)" },
+  { value: 20, label: "手推车 ST_CART (20)" },
+  { value: 21, label: "大型动物 ST_LARGE_ANIMAL (21)" },
+  { value: 22, label: "小型动物 ST_SMALL_ANIMAL (22)" },
+  { value: 23, label: "异形车 ST_NONSTANDARD_VEHICLE (23)" },
+];
+
+export const OCC_SUB_TYPE_OPTIONS: NamedOption[] = [
+  { value: 0, label: "ST_UNKNOWN (0)" },
+  { value: 24, label: "地面 ST_GROUND (24)" },
+  { value: 25, label: "路沿 ST_CURB (25)" },
+  { value: 26, label: "植被 ST_VEGETATION (26)" },
+  { value: 27, label: "地形 ST_TERRAIN (27)" },
+  { value: 28, label: "护栏 ST_BARRIER (28)" },
+  { value: 29, label: "抬杆 ST_GATE (29)" },
+  { value: 30, label: "静态通用 ST_GENERAL_STATIC (30)" },
+  { value: 31, label: "建筑 ST_BUILDING (31)" },
+  { value: 32, label: "坑洞 ST_POTHOLE (32)" },
+  { value: 33, label: "减速带 ST_SPEED_BUMP (33)" },
+  { value: 34, label: "杆子 ST_POLE (34)" },
+];
+
+export const FUSION_STATE_BITS: Array<{ bit: number; label: string }> = [
+  { bit: 1, label: "fuod" },
+  { bit: 2, label: "radar" },
+  { bit: 4, label: "lod" },
+  { bit: 8, label: "occ" },
+  { bit: 16, label: "v2v" },
+  { bit: 32, label: "camera" },
+];
+
+export const FUSION_STATE_MAX = 63;
+export const DEFAULT_PREDICTION_FUSION_STATE = 1 | 4;
+export const DEFAULT_OCC_FUSION_STATE = 8;
+
+export function clampFusionState(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(FUSION_STATE_MAX, Math.trunc(value)));
+}
+
+export const DEBUG_OBSTACLE_OPTIONS: NamedOption[] = [
+  { value: 1, label: "1 主功能目标" },
+  { value: 0, label: "0 reserve" },
+  { value: 2, label: "2 被过滤目标" },
+];
+
+const DEFAULT_SUB_TYPE_BY_TYPE: Record<number, number> = {
+  0: 0,
+  1: 1,
+  2: 9,
+  3: 11,
+  4: 17,
+  5: 19,
+  6: 21,
+  7: 24,
+  8: 25,
+  9: 26,
+  10: 27,
+  11: 29,
+  12: 30,
+  13: 31,
+  14: 32,
+  15: 33,
+  16: 34,
+  17: 0,
+  18: 0,
+};
+
+const TYPE_BY_SUB_TYPE: Record<number, number> = {
+  1: 1,
+  2: 1,
+  3: 1,
+  4: 1,
+  5: 1,
+  6: 1,
+  7: 1,
+  8: 1,
+  9: 2,
+  10: 2,
+  11: 3,
+  12: 3,
+  13: 3,
+  14: 3,
+  15: 3,
+  16: 3,
+  17: 4,
+  18: 4,
+  19: 5,
+  20: 5,
+  21: 6,
+  22: 6,
+  23: 1,
+  24: 7,
+  25: 8,
+  26: 9,
+  27: 10,
+  28: 3,
+  29: 11,
+  30: 12,
+  31: 13,
+  32: 14,
+  33: 15,
+  34: 16,
+};
+
+const SIZE_BY_SUB_TYPE: Record<number, { length: number; width: number; height: number }> =
+  {
+    1: { length: 4.5, width: 1.8, height: 1.5 },
+    2: { length: 6.0, width: 2.2, height: 2.2 },
+    3: { length: 8.0, width: 2.4, height: 2.4 },
+    4: { length: 8.0, width: 2.5, height: 3.5 },
+    5: { length: 12.0, width: 2.5, height: 3.8 },
+    6: { length: 8.0, width: 2.5, height: 3.0 },
+    7: { length: 12.0, width: 2.5, height: 3.2 },
+    8: { length: 8.0, width: 2.5, height: 3.0 },
+    9: { length: 2.0, width: 0.7, height: 1.5 },
+    10: { length: 2.4, width: 1.1, height: 1.5 },
+    11: { length: 0.4, width: 0.4, height: 0.8 },
+    12: { length: 1.0, width: 0.5, height: 1.0 },
+    13: { length: 0.6, width: 0.6, height: 1.0 },
+    14: { length: 0.5, width: 0.5, height: 0.8 },
+    15: { length: 0.3, width: 0.3, height: 1.0 },
+    16: { length: 0.4, width: 0.4, height: 0.8 },
+    17: { length: 0.3, width: 0.8, height: 1.2 },
+    18: { length: 0.4, width: 0.5, height: 0.5 },
+    19: { length: 0.6, width: 0.6, height: 1.7 },
+    20: { length: 1.2, width: 0.7, height: 1.2 },
+    21: { length: 1.6, width: 0.6, height: 1.2 },
+    22: { length: 0.5, width: 0.3, height: 0.4 },
+    23: { length: 5.0, width: 2.0, height: 2.0 },
+    24: { length: 4.0, width: 3.0, height: 0.1 },
+    25: { length: 4.0, width: 0.4, height: 0.3 },
+    26: { length: 2.0, width: 1.5, height: 1.5 },
+    27: { length: 3.0, width: 2.0, height: 0.4 },
+    28: { length: 6.0, width: 0.3, height: 0.9 },
+    29: { length: 4.0, width: 0.3, height: 1.0 },
+    30: { length: 3.0, width: 1.5, height: 1.0 },
+    31: { length: 6.0, width: 2.0, height: 4.0 },
+    32: { length: 1.5, width: 1.0, height: 0.2 },
+    33: { length: 3.5, width: 0.4, height: 0.1 },
+    34: { length: 0.4, width: 0.4, height: 2.0 },
+  };
+
+export function typeOptionsForKind(_kind: VirtualKind): NamedOption[] {
+  return OBJECT_TYPE_OPTIONS;
+}
+
+export function subTypeOptionsForKind(kind: VirtualKind): NamedOption[] {
+  return kind === "OCC" ? OCC_SUB_TYPE_OPTIONS : PREDICTION_SUB_TYPE_OPTIONS;
+}
+
+export function withNamedOption(
+  options: NamedOption[],
+  value: number,
+): NamedOption[] {
+  if (options.some((option) => option.value === value)) {
+    return options;
+  }
+  return [...options, { value, label: `自定义 (${value})` }];
+}
+
+export function patchForKind(
+  kind: VirtualKind,
+): Partial<VirtualSceneObjectConfig> {
+  if (kind === "OCC") {
+    return {
+      kind,
+      type: 12,
+      sub_type: 30,
+      length: 3,
+      width: 1.5,
+      height: 1,
+      fusion_state: DEFAULT_OCC_FUSION_STATE,
+      is_debug_obstacle: 1,
+      speed_mode: "ABSOLUTE",
+      motion: "STATIC_WORLD",
+    };
+  }
+  return {
+    kind,
+    type: 1,
+    sub_type: 1,
+    length: 4.5,
+    width: 1.8,
+    height: 1.5,
+    fusion_state: DEFAULT_PREDICTION_FUSION_STATE,
+    is_debug_obstacle: 1,
+  };
+}
+
+export function patchForPerceptionType(
+  type: number,
+): Partial<VirtualSceneObjectConfig> {
+  const sub_type = DEFAULT_SUB_TYPE_BY_TYPE[type] ?? 0;
+  return {
+    type,
+    sub_type,
+    ...(SIZE_BY_SUB_TYPE[sub_type] ?? {}),
+  };
+}
+
+export function patchForPerceptionSubType(
+  sub_type: number,
+): Partial<VirtualSceneObjectConfig> {
+  return {
+    sub_type,
+    type: TYPE_BY_SUB_TYPE[sub_type] ?? 0,
+    ...(SIZE_BY_SUB_TYPE[sub_type] ?? {}),
+  };
+}
+
+export interface VirtualSceneActionConfig {
+  motion: VirtualMotion;
+  speed_mode: VirtualSpeedMode;
+  delta_mps: number;
+  absolute_mps: number;
+  target_x_m: number;
+  target_y_m: number;
+  duration_sec: number;
+  accel_mps2: number;
+  decelerate_mps2: number;
+  target_speed_mps: number;
+  has_target_speed: boolean;
+}
+
+export interface VirtualSceneActionLineConfig {
+  name: string;
+  actions: VirtualSceneActionConfig[];
+}
+
+export interface VirtualSceneObjectConfig {
+  id: number;
+  kind: VirtualKind;
+  type: number;
+  sub_type: number;
+  length: number;
+  width: number;
+  height: number;
+  fusion_state: number;
+  is_debug_obstacle: number;
+  is_static_mode: VirtualStaticMode;
+  x_m: number;
+  y_m: number;
+  heading_offset_rad: number;
+  speed_mode: VirtualSpeedMode;
+  delta_mps: number;
+  absolute_mps: number;
+  motion: VirtualMotion;
+  target_y_m: number;
+  duration_sec: number;
+  decelerate_mps2: number;
+  lifetime_sec: number;
+  actions: VirtualSceneActionConfig[];
+  action_lines: VirtualSceneActionLineConfig[];
+}
+
+export interface VirtualSceneConfig {
+  id: number;
+  name: string;
+  category: string;
+  objects: VirtualSceneObjectConfig[];
+}
+
+export interface VirtualSceneLibraryConfig {
+  scenarios: VirtualSceneConfig[];
+  active_scenario_id: number;
+  road?: VirtualSceneRoadConfig;
+  categories?: string[];
+}
+
+export const VIRTUAL_SCENE_STORAGE_KEY = "sg-virtual-scene-library";
+export const VIRTUAL_OBJECT_ID_BASE = 99991;
+export const DEFAULT_SCENE_CATEGORY = "uncategorized";
+
+const KNOWN_SCENE_CATEGORIES: Record<string, string> = {
+  front_slow_car: "front",
+  front_static_car: "front",
+  left_cut_in: "cut_in",
+  rear_fast_approach: "rear",
+  occ_box_on_path: "occupancy",
+};
+
+const LEGACY_CATEGORY_ALIASES: Record<string, string> = {
+  前车: "front",
+  切入: "cut_in",
+  后车: "rear",
+  占道: "occupancy",
+  未分类: "uncategorized",
+  侧向: "lateral",
+};
+
+export function isPbTxtToken(text: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9_]*$/.test(text.trim());
+}
+
+export function acceptPbTxtDraft(text: string): boolean {
+  return text === "" || isPbTxtToken(text);
+}
+
+export function normalizePbTxtToken(
+  text: string,
+  fallback = DEFAULT_SCENE_CATEGORY,
+): string {
+  const trimmed = text.trim();
+  const aliased = LEGACY_CATEGORY_ALIASES[trimmed] ?? trimmed;
+  return isPbTxtToken(aliased) ? aliased : fallback;
+}
+
+export function sceneCategory(scene: {
+  category?: string;
+  name?: string;
+}): string {
+  const raw = scene.category?.trim();
+  if (raw) {
+    return normalizePbTxtToken(raw);
+  }
+  return KNOWN_SCENE_CATEGORIES[scene.name ?? ""] ?? DEFAULT_SCENE_CATEGORY;
+}
+
+export function libraryCategories(
+  library: Pick<VirtualSceneLibraryConfig, "scenarios" | "categories">,
+): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  const add = (raw?: string) => {
+    const category = normalizePbTxtToken(raw ?? "", "");
+    if (!category || seen.has(category)) {
+      return;
+    }
+    seen.add(category);
+    names.push(category);
+  };
+  for (const category of library.categories ?? []) {
+    add(category);
+  }
+  for (const scene of library.scenarios) {
+    add(sceneCategory(scene));
+  }
+  return names;
+}
+
+export function addLibraryCategory(
+  library: VirtualSceneLibraryConfig,
+  name: string,
+): VirtualSceneLibraryConfig {
+  const category = normalizePbTxtToken(name, "");
+  const categories = libraryCategories(library);
+  if (!category || categories.includes(category)) {
+    return { ...library, categories };
+  }
+  return { ...library, categories: [...categories, category] };
+}
+
+export function removeLibraryCategory(
+  library: VirtualSceneLibraryConfig,
+  category: string,
+): VirtualSceneLibraryConfig | null {
+  const categories = libraryCategories(library);
+  if (categories.length <= 1 || !categories.includes(category)) {
+    return null;
+  }
+  const remainingScenes = library.scenarios.filter(
+    (scene) => sceneCategory(scene) !== category,
+  );
+  if (remainingScenes.length === 0) {
+    return null;
+  }
+  const fallback =
+    remainingScenes.find((scene) => scene.id === library.active_scenario_id) ??
+    remainingScenes[0];
+  return {
+    ...library,
+    categories: categories.filter((item) => item !== category),
+    scenarios: remainingScenes,
+    active_scenario_id: fallback?.id ?? library.active_scenario_id,
+  };
+}
+
+export function moveCaseToCategory(
+  library: VirtualSceneLibraryConfig,
+  scenarioId: number,
+  category: string,
+): VirtualSceneLibraryConfig {
+  const nextCategory = normalizePbTxtToken(category, "");
+  if (!nextCategory) {
+    return library;
+  }
+  const categories = libraryCategories(library);
+  return {
+    ...library,
+    categories: categories.includes(nextCategory)
+      ? categories
+      : [...categories, nextCategory],
+    scenarios: library.scenarios.map((scene) =>
+      scene.id === scenarioId ? { ...scene, category: nextCategory } : scene,
+    ),
+  };
+}
+
+export function casesInCategory(
+  library: Pick<VirtualSceneLibraryConfig, "scenarios">,
+  category: string,
+): VirtualSceneConfig[] {
+  return library.scenarios.filter(
+    (scene) => sceneCategory(scene) === category,
+  );
+}
+
+export function nextVirtualObjectId(
+  existing: Array<{ id?: number }> = [],
+): number {
+  let next = VIRTUAL_OBJECT_ID_BASE;
+  for (const object of existing) {
+    const id = object.id ?? 0;
+    if (Number.isFinite(id) && id >= next) {
+      next = Math.trunc(id) + 1;
+    }
+  }
+  return next;
+}
+
+export function nextVirtualSceneId(
+  existing: Array<{ id?: number }> = [],
+): number {
+  let next = 1;
+  for (const scene of existing) {
+    const id = scene.id ?? 0;
+    if (Number.isFinite(id) && id >= next) {
+      next = Math.trunc(id) + 1;
+    }
+  }
+  return next;
+}
+
+export function createVirtualScene(
+  existing: Array<{ id?: number }> = [],
+  options: { category: string; name: string; id?: number },
+): VirtualSceneConfig {
+  const requested = options.id != null ? Math.trunc(options.id) : 0;
+  const taken = new Set(existing.map((scene) => scene.id ?? 0));
+  const id =
+    requested > 0 && !taken.has(requested)
+      ? requested
+      : nextVirtualSceneId(existing);
+  return {
+    id,
+    name: normalizePbTxtToken(options.name, `case_${id}`),
+    category: normalizePbTxtToken(options.category),
+    objects: [],
+  };
+}
+
+export function caseSceneLabel(
+  scene: { id?: number; name?: string; category?: string },
+): string {
+  const id = scene.id ?? 0;
+  const name = normalizePbTxtToken(scene.name, `case_${id}`);
+  const category = sceneCategory(scene);
+  return `${category}/${name}`;
+}
+
+export function duplicateCaseIdGroups(
+  scenes: Array<{ id?: number; name?: string; category?: string }> = [],
+): Array<{ id: number; labels: string[] }> {
+  const byId = new Map<number, string[]>();
+  for (const scene of scenes) {
+    const id = scene.id ?? 0;
+    const labels = byId.get(id) ?? [];
+    labels.push(caseSceneLabel(scene));
+    byId.set(id, labels);
+  }
+  return [...byId.entries()]
+    .filter(([, labels]) => labels.length > 1)
+    .sort((left, right) => left[0] - right[0])
+    .map(([id, labels]) => ({ id, labels }));
+}
+
+function joinDuplicateCaseLabels(labels: string[]): string {
+  if (labels.length <= 2) {
+    return labels.join(" 与 ");
+  }
+  return `${labels.slice(0, -1).join("、")} 与 ${labels[labels.length - 1]}`;
+}
+
+export function formatDuplicateCaseIdMessage(
+  groups: Array<{ id: number; labels: string[] }>,
+): string {
+  if (groups.length === 0) {
+    return "";
+  }
+  return groups
+    .map(
+      (group) =>
+        `case id ${group.id} 重复：${joinDuplicateCaseLabels(group.labels)}`,
+    )
+    .join("；");
+}
+
+export function withAssignedObjectIds<T extends { id: number }>(
+  objects: T[],
+): T[] {
+  const used = new Set<number>();
+  for (const object of objects) {
+    if (object.id > 0) {
+      used.add(object.id);
+    }
+  }
+  let next = VIRTUAL_OBJECT_ID_BASE;
+  const takeNext = (): number => {
+    while (used.has(next)) {
+      next += 1;
+    }
+    const id = next;
+    next += 1;
+    used.add(id);
+    return id;
+  };
+  return objects.map((object) =>
+    object.id > 0 ? object : { ...object, id: takeNext() },
+  );
+}
+
+export const MOTION_OPTIONS: Array<{ value: VirtualMotion; label: string }> = [
+  { value: "MOVE_TO", label: "移动到（自车系）" },
+  { value: "STATIC_WORLD", label: "世界坐标系静止" },
+];
+
+function canonicalizeMotion(motion?: VirtualMotion): VirtualMotion {
+  return motion === "STATIC_WORLD" ? "STATIC_WORLD" : "MOVE_TO";
+}
+
+export function actionDefaults(
+  partial: Partial<VirtualSceneActionConfig> = {},
+): VirtualSceneActionConfig {
+  const motion = canonicalizeMotion(partial.motion);
+  const { motion: _ignoredMotion, ...rest } = partial;
+  return {
+    speed_mode: "EGO_PLUS_DELTA",
+    delta_mps: 0,
+    absolute_mps: 0,
+    target_x_m: 40,
+    target_y_m: 0,
+    duration_sec: 3,
+    accel_mps2: 1.5,
+    decelerate_mps2: 1.5,
+    target_speed_mps: 0,
+    has_target_speed: false,
+    ...rest,
+    motion,
+  };
+}
+
+export function createNextAction(
+  previous?: VirtualSceneActionConfig,
+  spawn?: { x_m: number; y_m: number },
+): VirtualSceneActionConfig {
+  return actionDefaults({
+    motion: "MOVE_TO",
+    speed_mode: previous?.speed_mode,
+    delta_mps: previous?.delta_mps,
+    absolute_mps: previous?.absolute_mps,
+    target_x_m: previous?.target_x_m ?? spawn?.x_m ?? 40,
+    target_y_m: previous?.target_y_m ?? spawn?.y_m ?? 0,
+    duration_sec: 3,
+    has_target_speed: false,
+  });
+}
+
+function actionFromLegacy(
+  object: Partial<VirtualSceneObjectConfig>,
+): VirtualSceneActionConfig {
+  const motion = canonicalizeMotion(object.motion);
+  return actionDefaults({
+    motion,
+    target_x_m: object.x_m ?? 40,
+    target_y_m: object.target_y_m ?? object.y_m ?? 0,
+    duration_sec: object.duration_sec,
+  });
+}
+
+export function objectActions(
+  object: VirtualSceneObjectConfig,
+): VirtualSceneActionConfig[] {
+  if (object.actions && object.actions.length > 0) {
+    return object.actions.map((action) => actionDefaults(action));
+  }
+  if (object.action_lines && object.action_lines.length > 0) {
+    return object.action_lines.flatMap((line) =>
+      (line.actions ?? []).map((action) => actionDefaults(action)),
+    );
+  }
+  return [actionFromLegacy(object)];
+}
+
+export function usesSpeedOverride(motion: VirtualMotion): boolean {
+  return (
+    motion !== "MOVE_TO" &&
+    motion !== "ACCELERATE" &&
+    motion !== "BRAKE" &&
+    motion !== "STATIC_WORLD"
+  );
+}
+
+function syncLegacyFromActions(
+  object: VirtualSceneObjectConfig,
+): VirtualSceneObjectConfig {
+  const first = objectActions(object)[0] ?? actionFromLegacy(object);
+  return {
+    ...object,
+    motion: first.motion,
+    speed_mode: first.speed_mode,
+    delta_mps: first.delta_mps,
+    absolute_mps: first.absolute_mps,
+    target_y_m: first.target_y_m,
+    duration_sec: first.duration_sec,
+    decelerate_mps2: first.decelerate_mps2,
+  };
+}
+
+export function withActions(
+  object: VirtualSceneObjectConfig,
+  actions: VirtualSceneActionConfig[],
+): VirtualSceneObjectConfig {
+  const next_actions =
+    actions.length > 0
+      ? actions.map((action) => actionDefaults(action))
+      : [actionFromLegacy(object)];
+  return syncLegacyFromActions({
+    ...object,
+    actions: next_actions,
+    action_lines: [],
+  });
+}
+
+export function objectDefaults(
+  partial: Partial<VirtualSceneObjectConfig>,
+): VirtualSceneObjectConfig {
+  const kind = partial.kind ?? "PREDICTION";
+  const next: VirtualSceneObjectConfig = {
+    id: 0,
+    kind: "PREDICTION",
+    type: kind === "OCC" ? 12 : 1,
+    sub_type: kind === "OCC" ? 30 : 1,
+    length: kind === "OCC" ? 3 : 4.5,
+    width: kind === "OCC" ? 1.5 : 1.8,
+    height: kind === "OCC" ? 1 : 1.5,
+    fusion_state: kind === "OCC" ? DEFAULT_OCC_FUSION_STATE : DEFAULT_PREDICTION_FUSION_STATE,
+    is_debug_obstacle: 1,
+    is_static_mode: "auto",
+    x_m: 40,
+    y_m: 0,
+    heading_offset_rad: 0,
+    speed_mode: "EGO_PLUS_DELTA",
+    delta_mps: 0,
+    absolute_mps: 0,
+    motion: "MOVE_TO",
+    target_y_m: 0,
+    duration_sec: 3,
+    decelerate_mps2: 1.5,
+    lifetime_sec: 12,
+    actions: [],
+    action_lines: [],
+    ...partial,
+  };
+  next.fusion_state = clampFusionState(next.fusion_state);
+  return withActions(next, objectActions(next));
+}
+
+export function defaultVirtualSceneLibrary(): VirtualSceneLibraryConfig {
+  return {
+    active_scenario_id: 1,
+    road: { ...DEFAULT_ROAD },
+    categories: ["front", "cut_in", "rear", "occupancy"],
+    scenarios: [
+      {
+        id: 1,
+        name: "front_slow_car",
+        category: "front",
+        objects: withAssignedObjectIds([
+          objectDefaults({
+            id: 99991,
+            x_m: 40,
+            lifetime_sec: 15,
+            actions: [
+              actionDefaults({
+                motion: "MOVE_TO",
+                target_x_m: 70,
+                target_y_m: 0,
+                duration_sec: 10,
+              }),
+            ],
+          }),
+        ]),
+      },
+      {
+        id: 2,
+        name: "left_cut_in",
+        category: "cut_in",
+        objects: withAssignedObjectIds([
+          objectDefaults({
+            x_m: 35,
+            y_m: 3.75,
+            actions: [
+              actionDefaults({
+                motion: "MOVE_TO",
+                target_x_m: 65,
+                target_y_m: 0,
+                duration_sec: 3,
+              }),
+            ],
+          }),
+        ]),
+      },
+      {
+        id: 3,
+        name: "rear_fast_approach",
+        category: "rear",
+        objects: withAssignedObjectIds([
+          objectDefaults({
+            x_m: -25,
+            actions: [
+              actionDefaults({
+                motion: "MOVE_TO",
+                target_x_m: 20,
+                target_y_m: 0,
+                duration_sec: 3,
+              }),
+            ],
+          }),
+        ]),
+      },
+      {
+        id: 4,
+        name: "front_static_car",
+        category: "front",
+        objects: withAssignedObjectIds([
+          objectDefaults({
+            x_m: 30,
+            lifetime_sec: 10,
+            motion: "STATIC_WORLD",
+            actions: [
+              actionDefaults({
+                motion: "STATIC_WORLD",
+                duration_sec: 10,
+              }),
+            ],
+          }),
+        ]),
+      },
+      {
+        id: 5,
+        name: "occ_box_on_path",
+        category: "occupancy",
+        objects: withAssignedObjectIds([
+          objectDefaults({
+            x_m: 25,
+            speed_mode: "ABSOLUTE",
+            motion: "STATIC_WORLD",
+            lifetime_sec: 20,
+          }),
+        ]),
+      },
+    ],
+  };
+}
+
+export function loadVirtualSceneLibrary(): VirtualSceneLibraryConfig {
+  const fallback = defaultVirtualSceneLibrary();
+  if (typeof window === "undefined") {
+    return fallback;
+  }
+  try {
+    const raw = window.localStorage.getItem(VIRTUAL_SCENE_STORAGE_KEY);
+    if (!raw) {
+      return fallback;
+    }
+    const parsed = JSON.parse(raw) as VirtualSceneLibraryConfig;
+    if (!Array.isArray(parsed.scenarios) || parsed.scenarios.length === 0) {
+      return fallback;
+    }
+    return {
+      active_scenario_id:
+        parsed.active_scenario_id ?? fallback.active_scenario_id,
+      road: roadDefaults(parsed.road),
+      categories: libraryCategories({
+        categories: parsed.categories,
+        scenarios: parsed.scenarios,
+      }),
+      scenarios: parsed.scenarios.map((scene) => ({
+        ...scene,
+        category: sceneCategory(scene),
+        name: normalizePbTxtToken(
+          scene.name ?? "",
+          `case_${scene.id ?? 0}`,
+        ),
+        objects: withAssignedObjectIds(
+          (scene.objects ?? [])
+            .filter((object) => object.kind !== "OCC")
+            .map((object) => objectDefaults(object)),
+        ),
+      })),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveVirtualSceneLibrary(library: VirtualSceneLibraryConfig): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.localStorage.setItem(VIRTUAL_SCENE_STORAGE_KEY, JSON.stringify(library));
+}
+
+function kindToken(kind: VirtualKind): string {
+  return kind;
+}
+
+function motionToken(motion: VirtualMotion): string {
+  return motion;
+}
+
+function speedModeToken(mode: VirtualSpeedMode): string {
+  return mode;
+}
+
+function pbQuote(text: string): string {
+  return `"${String(text).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+function speedPb(mode: VirtualSpeedMode, delta: number, absolute: number): string {
+  return `speed { mode: ${speedModeToken(mode)} delta_mps: ${delta} absolute_mps: ${absolute} }`;
+}
+
+function actionPb(action: VirtualSceneActionConfig): string {
+  const parts = [
+    `type: ${motionToken(action.motion)}`,
+    `duration_sec: ${action.duration_sec}`,
+  ];
+  if (action.motion === "MOVE_TO") {
+    parts.push(`target_x_m: ${action.target_x_m}`);
+    parts.push(`target_y_m: ${action.target_y_m}`);
+  }
+  return `    action { ${parts.join(" ")} }`;
+}
+
+export function virtualSceneToPbTxt(scene: VirtualSceneConfig): string {
+  const objects = scene.objects
+    .filter((object) => object.kind !== "OCC")
+    .map((object) => {
+      const actions = objectActions(object);
+      const first = actions[0];
+      return `  object {
+    id: ${object.id}
+    shape { kind: ${kindToken(object.kind)} type: ${object.type} sub_type: ${object.sub_type} length: ${object.length} width: ${object.width} height: ${object.height} fusion_state: ${clampFusionState(object.fusion_state)} is_debug_obstacle: ${object.is_debug_obstacle} }
+    spawn { x_m: ${object.x_m} y_m: ${object.y_m} heading_offset_rad: ${object.heading_offset_rad} }
+    ${speedPb(first.speed_mode, first.delta_mps, first.absolute_mps)}
+${actions.map(actionPb).join("\n")}
+    lifetime_sec: ${object.lifetime_sec}${
+        object.is_static_mode === "auto"
+          ? ""
+          : `
+    is_static: ${object.is_static_mode === "static"}`
+      }
+  }`;
+    })
+    .join("\n");
+  return `scenario {
+  id: ${scene.id}
+  name: ${pbQuote(normalizePbTxtToken(scene.name, `case_${scene.id}`))}
+  category: ${pbQuote(sceneCategory(scene))}
+${objects}
+}`;
+}
+
+export function virtualSceneLibraryToPbTxt(
+  library: VirtualSceneLibraryConfig,
+): string {
+  const categories = libraryCategories(library)
+    .map((category) => `category: ${pbQuote(category)}`)
+    .join("\n");
+  return `# Safety Guardian virtual scene library.
+# Set virtual_scene.active_scenario_id and virtual_scene.trigger in
+# safety_guardian.conf. Suggested active_scenario_id: ${library.active_scenario_id}
+
+${categories}
+
+${library.scenarios.map(virtualSceneToPbTxt).join("\n\n")}
+`;
+}
+
+export const VIRTUAL_SCENE_LIBRARY_PB_FILENAME = "virtual_scene_library.pb.txt";
+export const VIRTUAL_SCENE_LIBRARY_RELATIVE_PATH =
+  "modules/configs/safety_guardian/virtual_scene_library.pb.txt";
+
+function absoluteLibraryPath(value: string | null | undefined): string | null {
+  const path = value?.trim() ?? "";
+  return path.startsWith("/") ? path : null;
+}
+
+export async function fetchVirtualSceneLibraryPath(): Promise<string> {
+  try {
+    const response = await fetch("/virtual-scene-library-path", {
+      cache: "no-store",
+    });
+    const path = absoluteLibraryPath(await response.text());
+    if (path) {
+      return path;
+    }
+  } catch {
+    // continue to header fallback
+  }
+  try {
+    const response = await fetch("/virtual-scene-library", { cache: "no-store" });
+    const path = absoluteLibraryPath(
+      response.headers.get("X-SG-Library-Path"),
+    );
+    if (path) {
+      return path;
+    }
+  } catch {
+    // fall through to the known source-tree relative path
+  }
+  return VIRTUAL_SCENE_LIBRARY_RELATIVE_PATH;
+}
+
+export function createVirtualSceneObject(
+  _kind: VirtualKind = "PREDICTION",
+  existing: VirtualSceneObjectConfig[] = [],
+): VirtualSceneObjectConfig {
+  const sameKind = existing.filter((item) => item.kind === "PREDICTION").length;
+  const lane = sameKind === 0 ? 0 : sameKind % 2 === 0 ? 3.75 : -3.75;
+  return objectDefaults({
+    id: nextVirtualObjectId(existing),
+    x_m: 40 + 8 * sameKind,
+    y_m: lane,
+    actions: [
+      actionDefaults({
+        motion: "MOVE_TO",
+        target_x_m: 70 + 8 * sameKind,
+        target_y_m: lane,
+        duration_sec: 3,
+      }),
+    ],
+  });
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function smoothstep(ratio: number): number {
+  const x = clamp01(ratio);
+  return x * x * (3 - 2 * x);
+}
+
+export function resolveVirtualSpeed(
+  config: Pick<
+    VirtualSceneActionConfig,
+    "speed_mode" | "delta_mps" | "absolute_mps"
+  >,
+  egoSpeedMps: number,
+): number {
+  if (config.speed_mode === "ABSOLUTE") {
+    return Math.max(0, config.absolute_mps);
+  }
+  return Math.max(0, egoSpeedMps + config.delta_mps);
+}
+
+export interface VirtualSimPose {
+  id: number;
+  kind: VirtualKind;
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  length: number;
+  width: number;
+  alive: boolean;
+}
+
+type SpawnPose = { x: number; y: number; heading: number; speed: number };
+
+function translateAlongHeading(pose: SpawnPose, distance: number): SpawnPose {
+  return {
+    ...pose,
+    x: pose.x + distance * Math.cos(pose.heading),
+    y: pose.y + distance * Math.sin(pose.heading),
+  };
+}
+
+function advanceLonSpeed(
+  start: SpawnPose,
+  accel: number,
+  vEnd: number,
+  dt: number,
+): SpawnPose {
+  if (Math.abs(accel) < 1e-6 || dt <= 0) {
+    return translateAlongHeading(start, start.speed * dt);
+  }
+  const tHit = (vEnd - start.speed) / accel;
+  if (tHit < 0 || tHit > dt) {
+    return {
+      ...translateAlongHeading(
+        start,
+        start.speed * dt + 0.5 * accel * dt * dt,
+      ),
+      speed: Math.max(0, start.speed + accel * dt),
+    };
+  }
+  const distAccel = start.speed * tHit + 0.5 * accel * tHit * tHit;
+  const distHold = vEnd * (dt - tHit);
+  return {
+    ...translateAlongHeading(start, distAccel + distHold),
+    speed: Math.max(0, vEnd),
+  };
+}
+
+function usesLiveVehicleFrame(object: VirtualSceneObjectConfig): boolean {
+  const actions = objectActions(object);
+  return (
+    actions.length > 0 &&
+    actions.every(
+      (action) => action.motion === "MOVE_TO" || action.motion === "STATIC_WORLD",
+    )
+  );
+}
+
+function advanceAction(
+  start: SpawnPose,
+  action: VirtualSceneActionConfig,
+  duration: number,
+  dt: number,
+  egoSpeedMps: number,
+): SpawnPose {
+  if (action.motion === "STATIC_WORLD") {
+    return {
+      x: start.x - Math.max(0, egoSpeedMps) * dt,
+      y: start.y,
+      heading: start.heading,
+      speed: 0,
+    };
+  }
+  if (action.motion === "MOVE_TO") {
+    const dx = action.target_x_m - start.x;
+    const dy = action.target_y_m - start.y;
+    const dist = Math.hypot(dx, dy);
+    const heading = dist > 1e-6 ? Math.atan2(dy, dx) : start.heading;
+    const speed = dist / duration;
+    const clamped = Math.min(dt, duration);
+    const ratio = clamped / duration;
+    const pose: SpawnPose = {
+      x: start.x + ratio * dx,
+      y: start.y + ratio * dy,
+      heading,
+      speed,
+    };
+    if (dt > duration) {
+      return translateAlongHeading(pose, speed * (dt - duration));
+    }
+    return pose;
+  }
+  if (action.motion === "ACCELERATE") {
+    const target = action.has_target_speed ? Math.max(0, action.target_speed_mps) : 50;
+    return advanceLonSpeed(
+      start,
+      Math.max(0, action.accel_mps2),
+      Math.max(start.speed, target),
+      dt,
+    );
+  }
+  if (action.motion === "BRAKE" || action.motion === "DECELERATE") {
+    const target = action.has_target_speed ? Math.max(0, action.target_speed_mps) : 0;
+    return advanceLonSpeed(
+      start,
+      -Math.max(0, action.decelerate_mps2),
+      Math.min(start.speed, target),
+      dt,
+    );
+  }
+  if (action.motion === "CUT_IN" || action.motion === "CUT_OUT") {
+    const ratio = smoothstep(dt / duration);
+    return {
+      x: start.x + start.speed * dt,
+      y: start.y + ratio * (action.target_y_m - start.y),
+      heading: start.heading * (1 - ratio),
+      speed: start.speed,
+    };
+  }
+  return translateAlongHeading(start, start.speed * dt);
+}
+
+function spawnFramePose(
+  object: VirtualSceneObjectConfig,
+  egoSpeedMps: number,
+  ageSec: number,
+): SpawnPose {
+  const actions = objectActions(object);
+  let pose: SpawnPose = {
+    x: object.x_m,
+    y: object.y_m,
+    heading: object.heading_offset_rad,
+    speed: resolveVirtualSpeed(actions[0] ?? object, egoSpeedMps),
+  };
+  let t = Math.max(0, ageSec);
+  for (let i = 0; i < actions.length; ++i) {
+    const action = actions[i];
+    if (usesSpeedOverride(action.motion)) {
+      pose = { ...pose, speed: resolveVirtualSpeed(action, egoSpeedMps) };
+    }
+    const duration = Math.max(1e-3, action.duration_sec);
+    const slice = Math.min(t, duration);
+    pose = advanceAction(pose, action, duration, slice, egoSpeedMps);
+    if (t <= duration) {
+      break;
+    }
+    t -= duration;
+  }
+  return pose;
+}
+
+export function objectActionEndSec(object: VirtualSceneObjectConfig): number {
+  return objectActions(object).reduce(
+    (sum, action) => sum + Math.max(0, action.duration_sec),
+    0,
+  );
+}
+
+export function virtualObjectPoseInVehicle(
+  object: VirtualSceneObjectConfig,
+  egoSpeedMps: number,
+  ageSec: number,
+): VirtualSimPose {
+  const pose = spawnFramePose(object, egoSpeedMps, ageSec);
+  const live = usesLiveVehicleFrame(object);
+  const egoX = Math.max(0, egoSpeedMps) * ageSec;
+  return {
+    id: object.id,
+    kind: object.kind,
+    x: live ? pose.x : pose.x - egoX,
+    y: pose.y,
+    heading: pose.heading,
+    speed: pose.speed,
+    length: object.length,
+    width: object.width,
+    alive: ageSec <= objectActionEndSec(object),
+  };
+}
+
+export function simulateVirtualScene(
+  scene: VirtualSceneConfig,
+  egoSpeedMps: number,
+  timeSec: number,
+): { egoSpeedMps: number; timeSec: number; objects: VirtualSimPose[] } {
+  const age = Math.max(0, timeSec);
+  return {
+    egoSpeedMps: Math.max(0, egoSpeedMps),
+    timeSec: age,
+    objects: scene.objects.map((object) =>
+      virtualObjectPoseInVehicle(object, egoSpeedMps, age),
+    ),
+  };
+}
+
+export function virtualObjectPathInVehicle(
+  object: VirtualSceneObjectConfig,
+  egoSpeedMps: number,
+  samples = 24,
+): Array<{ x: number; y: number }> {
+  const endSec = Math.max(1e-3, objectActionEndSec(object));
+  const points: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= samples; ++i) {
+    const pose = virtualObjectPoseInVehicle(
+      object,
+      egoSpeedMps,
+      (i / samples) * endSec,
+    );
+    points.push({ x: pose.x, y: pose.y });
+  }
+  return points;
+}
+
+export function previewObjectPath(
+  object: VirtualSceneObjectConfig,
+  egoSpeedMps = 10,
+  samples = 12,
+): Array<{ x: number; y: number }> {
+  return virtualObjectPathInVehicle(object, egoSpeedMps, samples);
+}
+
+export const SCENE_PLAYBACK_TAIL_SEC = 2;
+
+export function sceneDurationSec(scene: VirtualSceneConfig | undefined): number {
+  if (scene == null || scene.objects.length === 0) {
+    return SCENE_PLAYBACK_TAIL_SEC;
+  }
+  const latestActionEnd = Math.max(
+    0,
+    ...scene.objects.map((object) => objectActionEndSec(object)),
+  );
+  return latestActionEnd + SCENE_PLAYBACK_TAIL_SEC;
+}

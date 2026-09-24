@@ -197,11 +197,13 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   FrontVruCollisionAlarmConfig config;
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
+  double lead_bound_margin_m = 0.0;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vru_collision;
     ego_half_width_m = root.ego_region_map.ego_half_width_m;
     ego_front_offset_m = root.ego_region_map.ego_front_offset_m;
+    lead_bound_margin_m = root.ego_region_map.front_driving_lead_bound_margin_m;
     if (ego_front_offset_m <= 0.0) {
       ego_front_offset_m =
           root.prediction_obstacle_collision.ego_front_offset_m;
@@ -264,8 +266,13 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         in_corridor && EvaluateDrivingCorridor(obstacle, ego, config,
                                                ego_front_offset_m,
                                                ego_half_width_m);
+    const bool crossing_lead_ok =
+        !in_crossing || classified_alarm::CrossingCollisionWithinLeadRear(
+                            obstacle, ego, frame->input_snapshot(),
+                            ego_front_offset_m, lead_bound_margin_m);
     const bool crossing_hit =
-        in_crossing && EvaluateCrossing(obstacle, config, ego_half_width_m);
+        in_crossing && EvaluateCrossing(obstacle, config, ego_half_width_m) &&
+        crossing_lead_ok;
     const bool hit = driving_hit || crossing_hit;
 
     const char* gate = "none";
@@ -287,6 +294,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       gate = "cross_soft_ttc";
     } else if (in_crossing && !collision_ttc_ok && !lat_arrival_ok) {
       gate = "cross_lat_miss";
+    } else if (in_crossing && !crossing_lead_ok) {
+      gate = "cross_past_lead";
     } else if (!same_dir) {
       gate = "not_same_dir";
     } else if (!proximity_ok) {
@@ -330,6 +339,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " hard_brake=" << Yn(hard_brake_ok)
           << " driving_hit=" << Yn(driving_hit)
           << " crossing_hit=" << Yn(crossing_hit)
+          << " lead_ok=" << Yn(crossing_lead_ok)
           << " gate=" << gate << " hit=" << Yn(hit);
     if (hit && !raw_hit) {
       raw_hit = true;
@@ -359,7 +369,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::FRONT_VRU, severity, "front_vru_collision",
-        RiskDirection::FRONT, false, false, true, hit_obs,
+        RiskDirection::FRONT, false, false, true, hit_obs, &ego,
         hit_obs == nullptr
             ? std::nullopt
             : classified_alarm::OptionalRequiredEgoDecel(

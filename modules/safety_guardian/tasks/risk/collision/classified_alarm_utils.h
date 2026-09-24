@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string>
@@ -16,6 +18,7 @@
 
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/input/input_snapshot.h"
 #include "common/logger.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_evidence_builder.h"
@@ -152,6 +155,160 @@ inline bool PassesCrossingLateralArrival(const WorldModelObstacle& obstacle,
     return false;
   }
   return std::fabs(lat + lat_dot * ttc) < ego_half_width_m;
+}
+
+inline double LongitudinalSFromEgo(double x, double y, const EgoState& ego) {
+  const double dx = x - ego.loc_x;
+  const double dy = y - ego.loc_y;
+  return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
+}
+
+inline bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
+  if (id == nullptr || text.empty() || text == "-1") {
+    return false;
+  }
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || end == nullptr || *end != '\0') {
+    return false;
+  }
+  *id = static_cast<int32_t>(parsed);
+  return true;
+}
+
+inline const pnc::LeadVehicle* SelectLeadVehicle(
+    const InputSnapshot& input) {
+  if (!input.lead_vehicles.received ||
+      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+    return nullptr;
+  }
+  const auto& lead_vehicles = input.lead_vehicles_snapshot.lead_vehicles();
+  const auto& planning = input.planning_snapshot;
+  if (!planning.follow_vehicle_id.empty() &&
+      planning.follow_vehicle_id != "-1") {
+    for (const auto& vehicle : lead_vehicles) {
+      if (std::to_string(vehicle.id()) == planning.follow_vehicle_id) {
+        return &vehicle;
+      }
+    }
+    int32_t follow_id = 0;
+    if (ParseFollowVehicleId(planning.follow_vehicle_id, &follow_id)) {
+      for (const auto& vehicle : lead_vehicles) {
+        if (vehicle.id() == follow_id) {
+          return &vehicle;
+        }
+      }
+    }
+  }
+  if (lead_vehicles.size() == 1) {
+    return &lead_vehicles.Get(0);
+  }
+  const pnc::LeadVehicle* best = nullptr;
+  double best_score = std::numeric_limits<double>::infinity();
+  for (const auto& vehicle : lead_vehicles) {
+    if (!vehicle.has_position() || !geometry::IsFinite(vehicle.position().x()) ||
+        !geometry::IsFinite(vehicle.position().y())) {
+      continue;
+    }
+    const double x = vehicle.position().x();
+    const double y = vehicle.position().y();
+    if (x <= 0.0) {
+      continue;
+    }
+    const double score = x * x + y * y;
+    if (score < best_score) {
+      best_score = score;
+      best = &vehicle;
+    }
+  }
+  return best;
+}
+
+// Lead rear-most point along ego heading, measured from loc origin.
+inline bool LeadRearLongitudinalS(const InputSnapshot& input,
+                                  const EgoState& ego, double margin_m,
+                                  double* lead_rear_s) {
+  if (lead_rear_s == nullptr) {
+    return false;
+  }
+  const pnc::LeadVehicle* lead = SelectLeadVehicle(input);
+  if (lead == nullptr || !lead->has_position() ||
+      !geometry::IsFinite(lead->position().x()) ||
+      !geometry::IsFinite(lead->position().y())) {
+    return false;
+  }
+  const geometry::Point2D center{lead->position().x(), lead->position().y()};
+  double min_s = LongitudinalSFromEgo(center.x, center.y, ego);
+  const double heading =
+      lead->position().has_theta() && geometry::IsFinite(lead->position().theta())
+          ? lead->position().theta()
+          : ego.loc_heading;
+  if (lead->has_length() && lead->length() > 1.0e-6) {
+    const double half_length = 0.5 * lead->length();
+    const double half_width =
+        lead->has_width() && lead->width() > 1.0e-6 ? 0.5 * lead->width()
+                                                    : 0.0;
+    const auto box =
+        geometry::BuildOrientedBox(center, heading, half_length, half_width);
+    for (const auto& point : box) {
+      min_s = std::min(min_s, LongitudinalSFromEgo(point.x, point.y, ego));
+    }
+  }
+  *lead_rear_s = min_s - std::max(0.0, margin_m);
+  return true;
+}
+
+// Predicted intercept along ego heading from loc origin.
+inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
+                                        const EgoState& ego,
+                                        double ego_front_offset_m,
+                                        double* collision_s) {
+  if (collision_s == nullptr) {
+    return false;
+  }
+  constexpr double kUnsetSentinel = 1.0e8;
+  const auto& collision = obstacle.collision_info;
+  if (collision.has_collision) {
+    if (std::isfinite(collision.collision_x) &&
+        std::isfinite(collision.collision_y) &&
+        collision.collision_x < kUnsetSentinel &&
+        collision.collision_y < kUnsetSentinel) {
+      *collision_s = LongitudinalSFromEgo(collision.collision_x,
+                                          collision.collision_y, ego);
+      return true;
+    }
+    if (std::isfinite(collision.path_s) && collision.path_s >= 0.0 &&
+        collision.path_s < kUnsetSentinel) {
+      *collision_s = collision.path_s + std::max(0.0, ego_front_offset_m);
+      return true;
+    }
+  }
+  if (std::isfinite(obstacle.ttc_sec) && obstacle.ttc_sec >= 0.0 &&
+      std::isfinite(obstacle.sl_coordinate.SL_s)) {
+    const double s_dot = std::isfinite(obstacle.sl_coordinate.SL_s_dot)
+                             ? obstacle.sl_coordinate.SL_s_dot
+                             : 0.0;
+    *collision_s = obstacle.sl_coordinate.SL_s + s_dot * obstacle.ttc_sec;
+    return true;
+  }
+  return false;
+}
+
+// No lead → pass. With lead, the predicted crossing intercept must sit at or
+// before the lead rear. Unknown intercept with a lead present → fail closed.
+inline bool CrossingCollisionWithinLeadRear(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input, double ego_front_offset_m, double margin_m) {
+  double lead_rear_s = 0.0;
+  if (!LeadRearLongitudinalS(input, ego, margin_m, &lead_rear_s)) {
+    return true;
+  }
+  double collision_s = 0.0;
+  if (!PredictedCrossingCollisionS(obstacle, ego, ego_front_offset_m,
+                                   &collision_s)) {
+    return false;
+  }
+  return collision_s <= lead_rear_s + 1.0e-6;
 }
 
 // Port of eAES IsAEBDecelSufficient to positive required ego deceleration.
@@ -584,6 +741,7 @@ inline RiskSeverity ClassifiedActionSeverity(
   if (IsSideDodgeFirstType(type)) {
     return RiskSeverity::WARNING;
   }
+  // Collision overlap alone does not raise IMMINENT; only TTC does.
   constexpr double kImminentTtcSec = 1.5;
   constexpr double kCriticalTtcSec = 0.8;
   const double ttc_sec = ClassifiedTtcSec(obstacle);
@@ -591,9 +749,6 @@ inline RiskSeverity ClassifiedActionSeverity(
     return RiskSeverity::CRITICAL;
   }
   if (HasMeaningfulTtc(ttc_sec) && ttc_sec <= kImminentTtcSec) {
-    return RiskSeverity::IMMINENT;
-  }
-  if (obstacle != nullptr && obstacle->collision_info.has_collision) {
     return RiskSeverity::IMMINENT;
   }
   return RiskSeverity::WARNING;
@@ -625,15 +780,27 @@ inline bool IsNearRiskType(RiskType type) {
          type == RiskType::SIDE_VRU || type == RiskType::POTENTIAL_CUT_IN;
 }
 
+inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
+                                   uint32_t obstacle_id) {
+  const std::string target_id = std::to_string(obstacle_id);
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == type && EvidenceTargetId(evidence) == target_id) {
+      return true;
+    }
+  }
+  return false;
+}
+
 inline void AppendClassifiedEvidence(
     RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
-    bool allow_brake, const WorldModelObstacle* obstacle) {
+    bool allow_brake, const WorldModelObstacle* obstacle,
+    const EgoState* ego = nullptr) {
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action =
-      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  (void)allow_brake;
+  const SuggestedAction action;
   const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -642,7 +809,7 @@ inline void AppendClassifiedEvidence(
     return;
   }
   ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle));
+      type, severity, reason, direction, action, obstacle, ego));
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(
@@ -651,12 +818,12 @@ inline void AppendClassifiedEvidenceWithSeverity(
     bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
-    double v_close_mps = 0.0) {
+    double v_close_mps = 0.0, const EgoState* ego = nullptr) {
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action =
-      MakeSuggestedAction(forbid_left, forbid_right, allow_brake);
+  (void)allow_brake;
+  SuggestedAction action;
   action.target_deceleration_mps2 = target_deceleration_mps2;
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -665,7 +832,18 @@ inline void AppendClassifiedEvidenceWithSeverity(
     return;
   }
   ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle));
+      type, severity, reason, direction, action, obstacle, ego));
+}
+
+inline void AppendClassifiedEvidenceWithSeverity(
+    RiskLedger* ledger, RiskType type, RiskSeverity severity,
+    const char* reason, RiskDirection direction, bool forbid_left,
+    bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
+    const EgoState* ego,
+    std::optional<double> target_deceleration_mps2 = std::nullopt) {
+  AppendClassifiedEvidenceWithSeverity(
+      ledger, type, severity, reason, direction, forbid_left, forbid_right,
+      allow_brake, obstacle, target_deceleration_mps2, 1.0e9, 1.0e9, 0.0, ego);
 }
 
 }  // namespace classified_alarm

@@ -48,49 +48,51 @@ struct ResponseTrajectoryPoint {
   double articulation_angle = 0.0;
 };
 
-struct TrajectorySearchSpace {
+// Closed lateral interval on the /pnc/ref_lines LEAD_VEHICLE reference. l > 0
+// is left.
+struct LateralLInterval {
+  double l_min = 0.0;
+  double l_max = 0.0;
+};
+
+// Passable lateral gaps on the lead reference line. Occupied l is the union
+// over t = 0..2s (dt = 0.2s). At each t, predicted obstacle poses are brought
+// into the current ego frame and tested against [rear_bumper - 5m,
+// front_bumper + max(5m, v * 0.5s)]. window_back_m / window_front_m store the
+// rear pad and front margin.
+struct LateralFreeLSpace {
   bool valid = false;
-  bool search_required = false;
-  bool warning_only = false;
-  bool allow_brake = false;
-  bool allow_small_brake = false;
-  bool allow_in_lane_left = false;
-  bool allow_in_lane_right = false;
-  bool allow_neighbor_left = false;
-  bool allow_neighbor_right = false;
-  // Compat aliases: in-lane OR neighbor on that side.
-  bool allow_left = false;
-  bool allow_right = false;
-  std::string primary_evidence_id;
-  RiskSeverity severity = RiskSeverity::NONE;
-  RiskType source = RiskType::UNKNOWN;
-  std::string target_id;
-  // +1 try left first, -1 try right first, 0 no preference.
-  int prefer_direction = 0;
-  double in_lane_shift_min_m = 0.2;
-  double in_lane_shift_max_m = 0.0;
-  double neighbor_shift_min_m = 0.2;
-  double neighbor_shift_max_m = 0.0;
-  double lateral_shift_min_m = 0.2;
-  double lateral_shift_max_m = 0.0;
-  double lateral_shift_step_m = 0.2;
-  double small_deceleration_mps2 = 2.0;
-  double deceleration_min_mps2 = 0.5;
-  double deceleration_max_mps2 = 0.0;
-  double deceleration_step_mps2 = 0.5;
-  double action_start_time_sec = 0.0;
-  double action_complete_time_sec = 0.0;
-  double horizon_sec = 0.0;
-  double required_clearance_m = 0.0;
-  double search_time_budget_ms = 40.0;
-  std::string in_lane_left_deny_code;
-  std::string in_lane_right_deny_code;
-  std::string neighbor_left_deny_code;
-  std::string neighbor_right_deny_code;
-  std::string left_deny_code;
-  std::string right_deny_code;
-  std::string freespace_status;
-  std::string reason;
+  std::string invalid_reason;
+  double ego_s_m = 0.0;
+  double window_back_m = 5.0;
+  double window_front_m = 5.0;
+  double horizon_sec = 2.0;
+  double sample_dt_sec = 0.2;
+  int sample_count = 0;
+  int ref_point_count = 0;
+  int moving_obstacle_count = 0;
+  int boundary_sample_count = 0;
+  double ego_half_width_m = 0.0;
+  double lat_search_buffer_m = 0.2;
+  double lat_search_min_width_m = 0.2;
+  double ego_l_m = 0.0;
+  std::vector<LateralLInterval> occupied;
+  std::vector<LateralLInterval> passable;
+  // Vehicle-center search intervals. At most one continuous interval on
+  // each side of l = 0. A passable gap that crosses 0 is split into
+  // [l_min, 0] and [0, l_max]; otherwise the nearest left gap and nearest
+  // right gap are kept. Farther same-side leftovers stay in passable for
+  // debug. Each selected gap is then shrunk to
+  // [a + half_width + buffer, b - half_width - buffer] and dropped when
+  // (l_max - l_min) < lat_search_min_width_m. A gap that originally crossed
+  // 0 is shrunk as a whole before the split, so the vehicle can still sit
+  // near l = 0. TrajectorySearchTask samples offsets as
+  // (target_l - ego_l_m) inside these intervals.
+  std::vector<LateralLInterval> lat_search_space;
+};
+
+struct TrajectorySearchSpace {
+  LateralFreeLSpace lateral_free_l;
 };
 
 struct TrajectoryCheckResult {

@@ -260,7 +260,6 @@ MCTO 的约束包括：
 - 非线性运动学等式约束：$x_{k+1}=f(x_k,u_k)$。
 - 加速度边界：$[FLAGS\_longitudinal\_acceleration\_lower\_bound-0.5,\ TruckStateProvider::GetMaxAcceleration()+0.5]$。
 - 前轮转角边界：$\pm950^\circ/steer\_ratio$。
-- 相邻步前轮转角变化：$|\Delta\delta|\le J_{lat}L\Delta t/\max(v^2,1)$，即把横向 jerk 限在 $J_{lat}$ 以内。$J_{lat}$ 按车速调度：$v\le5$ m/s 取 $1.0$ m/s³，$v\ge10$ m/s 取 $0.5$ m/s³，中间线性过渡。低速要的是灵活，高速同样的 jerk 更晃且被挂车放大。
 - 速度边界：$0\le v\le30\ \mathrm{m/s}$。
 - 相对参考航向误差：$|\Delta\theta|\le\pi/10$。
 - 相邻步航向变化：不超过运动学转向极限与参考航向变化 $1.2$ 倍的较大值。

@@ -76,6 +76,9 @@ class ReferenceLineProvider {
   void CalculateRoadWidth(
       ReferenceLine* const reference_line);
 
+  std::shared_ptr<const TollGateAvmRoadBoundaryData>
+  BuildTollGateAvmRoadBoundaryData(const pnc::EmLanes& em_lanes);
+
   bool ConstructPathPoints(
       const google::protobuf::RepeatedPtrField<Point3D>& line,
       std::vector<PathPoint>* const path_points);
@@ -151,7 +154,7 @@ class ReferenceLineProvider {
   PncMapConfig config_;
   LocalizePose pnc_localize_;
   LocalizePose em_localize_;
-  LaneMark left_lane_mark_; 
+  LaneMark left_lane_mark_;
   LaneMark right_lane_mark_;
 
   std::vector<LineSegment2d> left_road_boudary_;

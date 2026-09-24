@@ -16,14 +16,18 @@ occ_control_seq: 0
 enable_check_obs_safety: true
 enable_check_occ_safety: false
 emergency_brake_required: true
-imminent_brake_cmd: -2.5
+imminent_brake_cmd: -4.0
 decelerate_isvalid: true
 enable_locp_function: true
 emergency_steering_required: false
 steering: 25
 steering_isvalid: false
 steering_rate: 250
-active_max_base_sec: 3.0
+locp_max_steering_angle_deg: 60
+locp_ltcp_return_danger_lat_m: 3.5
+locp_ltcp_return_danger_long_m: 15.0
+locp_steering_return_max_delta_deg: 15.0
+active_max_base_sec: 8.0
 locp_steering_return_duration_factor: 1.0
 locp_steering_overlay_enabled: true
 locp_steering_overlay_ramp_in_sec: 0.5
@@ -35,7 +39,6 @@ locp_min_vehicle_speed: 10
 locp_max_vehicle_speed: 80
 hold_duration_sec: 1.1
 recover_max_sec: 1.2
-max_offset_with_boundary: 0.5
 max_offset_no_boundary: 0.5
 duration_base: 2.5
 duration_speed_factor: 0.005
@@ -61,9 +64,9 @@ locp_envelope_longitudinal_margin_m: 0.3
 locp_envelope_lateral_margin_m: 0.5
 locp_collision_ttc_threshold_sec: 1.8
 locp_no_collision_ttc_sec: 5.0
-locp_cascade_kp_y: 1.0
-locp_cascade_kp_psi: 0.8
-locp_cascade_kd_psi: 0.08
+locp_cascade_kp_y: 0.3
+locp_cascade_kp_psi: 0.4
+locp_cascade_kd_psi: 0.12
 locp_pid_engage_time_ratio: 0.2
 locp_steering_soft_ramp_out_duration_sec: 2.0
 locp_trajectory_duration_speed_bp: [20.0, 40.0, 60.0, 80.0, 100.0, 120.0]
@@ -103,6 +106,10 @@ locp_exit_active_confirm_cycles: 3
 locp_planner_collision_ttc_threshold_sec: 1.8
 locp_planner_collision_horizon_sec: 3.0
 locp_sharp_curve_radius_threshold: 50.0
+enable_locp_trailer_rear_circle: true
+enable_locp_ltcp_envelope_collision: true
+enable_frenet_debug_log: false
+locp_ltcp_envelope_collision_horizon_sec: 3.0
 
 
 # ---------- EaesConfig ----------

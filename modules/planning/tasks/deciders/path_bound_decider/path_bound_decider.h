@@ -136,6 +136,23 @@ class PathBoundDecider : public Task {
     std::string obstacle_id;
   };
 
+  struct TollGateAvmBoundarySample {
+    double s = 0.0;
+    bool left_valid = false;
+    bool right_valid = false;
+    bool left_observed = false;
+    bool right_observed = false;
+    bool left_constrained = false;
+    bool right_constrained = false;
+    double left_l = 0.0;
+    double right_l = 0.0;
+  };
+
+  struct TollGatePassThroughTarget {
+    double s = 0.0;
+    double l = 0.0;
+  };
+
   void InitPathBoundDecider(const Frame& frame,
                             const ReferenceLineInfo& reference_line_info);
   void TrimPathBounds(const int path_blocked_idx,
@@ -196,9 +213,31 @@ class PathBoundDecider : public Task {
       PathBound* const lane_bound, PathBound* const obstacles_bound) const;
 
   bool FindTollGateOccPassThroughPoint(
-      const ReferenceLineInfo& reference_line_info,
       const PathBoundary& regular_boundary,
-      pnc::PathPoint* const pass_through_point) const;
+      TollGatePassThroughTarget* const target) const;
+
+  void PrepareTollGateAvmRoadBoundaryConstraint(
+      const ReferenceLineInfo& reference_line_info,
+      const PathBound& lane_bound);
+
+  void ApplyPreparedTollGateAvmRoadBoundaryConstraint(
+      PathBound* const lane_bound, PathBound* const obstacles_bound);
+
+  bool FindTollGateAvmPassThroughPoint(
+      const ReferenceLineInfo& reference_line_info,
+      TollGatePassThroughTarget* const target) const;
+
+  void SetTollGateAvmOccPassThroughPoint(
+      const ReferenceLineInfo& reference_line_info,
+      PathBoundary* const regular_boundary) const;
+
+  void ResetTollGateAvmCenterRamp() const;
+
+  double UpdateTollGateAvmCenterRampGain(double ego_s) const;
+
+  void ResetTollGateAvmCenterLEma() const;
+
+  double FilterTollGateAvmCenterL(double raw_center_l) const;
 
   void ResetTollGateOccBoundaryStabilization();
 
@@ -424,6 +463,28 @@ class PathBoundDecider : public Task {
   double CalculateStaticObstacleLatBufferByDynamicLUT(
       const Obstacle& obstacle, const double default_buffer) const;
 
+  void PrepareEmergencyPullOverSweepBufferTracking();
+
+  double ApplyEmergencyPullOverSweepSafetyBuffer(
+      const Obstacle& obstacle, const double base_buffer);
+
+  double GetEmergencyPullOverSweepEndSExtraBuffer() const;
+
+  double GetObstaclePerceptionSpeed(const Obstacle& obstacle) const;
+
+  bool IsSweepStaticHysteresisEnabledForObstacle(
+      const Obstacle& obstacle) const;
+
+  double GetStaticObstacleSpeedThresholdWithSweepHysteresis(
+      const Obstacle& obstacle, const double obstacle_speed) const;
+
+  void PrepareSweepStaticHysteresisFrame();
+
+  void RecordSweptObstacleForStaticHysteresis(
+      const Obstacle& obstacle, const double obstacle_speed);
+
+  void FinishSweepStaticHysteresisFrame();
+
   OccPathPlanningSpeedBand GetOccPathPlanningSpeedBand(
       const double speed) const;
 
@@ -437,6 +498,28 @@ class PathBoundDecider : public Task {
 
   bool ShouldSkipNonOccObstacleSweepInTollGate(
       const Obstacle& obstacle) const;
+
+  void PrepareTollGateInteriorOccConfirmation(const size_t candidate_count);
+
+  void FinalizeTollGateInteriorOccConfirmation();
+
+  void ResetTollGateInteriorOccConfirmation();
+
+  bool IsTollGateInteriorOccConfirmationActive() const;
+
+  double GetTollGateInteriorOccNearestAbsL(
+      const Obstacle& obstacle) const;
+
+  int TollGateInteriorOccConfirmFrames(const double nearest_abs_l) const;
+
+  bool IsTollGateNearBoundaryOccInwardIntrusion(
+      const Obstacle& obstacle) const;
+
+  bool MatchTollGateInteriorOccConfirmationState(
+      const Obstacle& obstacle, size_t* const matched_index) const;
+
+  bool ShouldUseTollGateOccAfterInteriorConfirmation(
+      const Obstacle& obstacle);
 
   bool ShouldUseNonTollGateOccInPathPlanning(const Obstacle& obstacle);
 
@@ -569,6 +652,33 @@ class PathBoundDecider : public Task {
     bool confirmed = false;
   };
 
+  struct TollGateInteriorOccConfirmationState {
+    enum class Mode {
+      kInterior,
+      kNearBoundaryInwardIntrusion,
+      kReturnAfterInwardIntrusion,
+    };
+
+    double start_s = 0.0;
+    double end_s = 0.0;
+    double start_l = 0.0;
+    double end_l = 0.0;
+    int confirmed_frames = 0;
+    Mode mode = Mode::kInterior;
+  };
+
+  struct SweepStaticHysteresisState {
+    std::string id;
+    int swept_frames = 0;
+    int exit_frames = 0;
+    bool active = false;
+  };
+
+  struct EmergencyPullOverSweepBufferState {
+    std::string id;
+    double initial_buffer = 0.0;
+  };
+
   double adc_frenet_s_ = 0.0;
   double adc_frenet_sd_ = 0.0;
   double adc_frenet_l_ = 0.0;
@@ -606,6 +716,14 @@ class PathBoundDecider : public Task {
   double nudge_obstacle_l_buffer_additional_ = 0.0;
   bool limit_nudge_additional_buffer_by_borrow_side_dynamic_obstacle_ = false;
 
+  std::vector<SweepStaticHysteresisState> sweep_static_hysteresis_states_;
+  std::vector<SweepStaticHysteresisState> sweep_static_hysteresis_next_states_;
+  bool enable_sweep_static_hysteresis_this_frame_ = false;
+  bool has_active_sweep_static_hysteresis_state_ = false;
+  std::vector<EmergencyPullOverSweepBufferState>
+      emergency_pull_over_sweep_buffer_states_;
+  bool emergency_pull_over_sweep_buffer_active_ = false;
+
   // Reuse cross-frame state and source storage to avoid hot-path allocations.
   std::vector<TollGateOccBoundStatePoint> toll_gate_occ_bound_state_;
   std::vector<TollGateOccBoundStatePoint> toll_gate_occ_next_bound_state_;
@@ -617,8 +735,24 @@ class PathBoundDecider : public Task {
   bool toll_gate_occ_freespace_context_active_ = false;
   double toll_gate_occ_freespace_context_lost_start_s_ =
       std::numeric_limits<double>::quiet_NaN();
+  std::vector<TollGateInteriorOccConfirmationState>
+      toll_gate_interior_occ_states_;
+  std::vector<TollGateInteriorOccConfirmationState>
+      toll_gate_interior_occ_next_states_;
+  std::vector<bool> toll_gate_interior_occ_state_matched_;
+  size_t toll_gate_occ_skip_count_ = 0U;
   mutable double toll_gate_occ_target_l_ema_ = 0.0;
   mutable bool toll_gate_occ_target_l_ema_valid_ = false;
+  std::vector<TollGateAvmBoundarySample> toll_gate_avm_boundary_samples_;
+  std::vector<std::pair<double, double>>
+      toll_gate_occ_recenter_boundary_;
+  double toll_gate_avm_ego_s_ = 0.0;
+  bool toll_gate_avm_constraint_valid_ = false;
+  mutable bool toll_gate_avm_center_ramp_valid_ = false;
+  mutable double toll_gate_avm_center_ramp_previous_ego_s_ = 0.0;
+  mutable double toll_gate_avm_center_ramp_distance_ = 0.0;
+  mutable bool toll_gate_avm_center_l_ema_valid_ = false;
+  mutable double toll_gate_avm_center_l_ema_ = 0.0;
 
   std::vector<NonTollOccObservationState> non_toll_occ_states_;
   std::vector<NonTollOccObservationState> non_toll_occ_next_states_;
