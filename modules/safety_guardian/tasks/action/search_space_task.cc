@@ -25,22 +25,18 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
   }
   double ego_front_x_m = 6.521;
   double ego_rear_offset_m = 1.454;
-  if (config.ego_region_map.ego_front_offset_m > 0.0) {
-    ego_front_x_m = config.ego_region_map.ego_front_offset_m;
-  } else if (config.prediction_obstacle_collision.ego_front_offset_m > 0.0) {
-    ego_front_x_m = config.prediction_obstacle_collision.ego_front_offset_m;
+  if (config.ego_geometry.ego_front_offset_m > 0.0) {
+    ego_front_x_m = config.ego_geometry.ego_front_offset_m;
   }
-  if (config.ego_region_map.ego_rear_offset_m > 0.0) {
-    ego_rear_offset_m = config.ego_region_map.ego_rear_offset_m;
-  } else if (config.prediction_obstacle_collision.ego_rear_offset_m > 0.0) {
-    ego_rear_offset_m = config.prediction_obstacle_collision.ego_rear_offset_m;
+  if (config.ego_geometry.ego_rear_offset_m > 0.0) {
+    ego_rear_offset_m = config.ego_geometry.ego_rear_offset_m;
   }
   const bool trailer_jointed = frame.ego_model().HasChassis() &&
                                frame.ego_model().Chassis().trailer_jointed;
   const double ego_rear_x_m = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer_jointed, config.trailer_collision, ego_rear_offset_m);
+      trailer_jointed, config.ego_geometry.trailer, ego_rear_offset_m);
   const double ego_half_width_m =
-      PositiveOr(config.ego_region_map.ego_half_width_m, 1.3);
+      PositiveOr(config.ego_geometry.ego_half_width_m, 1.3);
   const double lat_search_buffer_m =
       std::max(0.0, config.lateral_escape.lat_search_buffer_m);
   const double lat_search_min_width_m =

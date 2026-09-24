@@ -743,6 +743,10 @@ export interface LateralEscapeSideDebug {
 }
 
 export interface LateralEscapeDebug {
+  avoidance_state?: string | null;
+  avoidance_mode?: string | null;
+  avoidance_reason?: string | null;
+  planning_clear_exit_count?: number | null;
   enabled?: boolean | null;
   evaluated?: boolean | null;
   selected_direction?: string | null;

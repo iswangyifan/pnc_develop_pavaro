@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_COMMON_ACTION_TRAJECTORY_RESPONSE_H_
 #define SAFETY_GUARDIAN_COMMON_ACTION_TRAJECTORY_RESPONSE_H_
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -95,6 +96,13 @@ struct TrajectorySearchSpace {
   LateralFreeLSpace lateral_free_l;
 };
 
+// Previous-frame quintic, used only for the selected path (LTCP stitch).
+struct LateralEscapeQuinticStitch {
+  bool valid = false;
+  std::array<double, 6> coeffs{};
+  double total_s_m = 0.0;
+};
+
 struct TrajectoryCheckResult {
   bool valid = false;
   bool collision_free = false;
@@ -125,6 +133,9 @@ struct SelectedTrajectory {
   LateralBand lateral_band = LateralBand::NONE;
   double lateral_shift_m = 0.0;
   double deceleration_mps2 = 0.0;
+  bool sticky_target_valid = false;
+  double sticky_target_l_m = 0.0;
+  LateralEscapeQuinticStitch stitch;
   std::vector<ResponseTrajectoryPoint> points;
   TrajectoryCheckResult check;
   std::string reason;

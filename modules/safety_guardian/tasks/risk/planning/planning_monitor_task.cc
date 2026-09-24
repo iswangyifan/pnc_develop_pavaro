@@ -96,7 +96,9 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   if (frame == nullptr || injector_ == nullptr) {
     return false;
   }
-  const auto& config = injector_->internal()->config().planning_monitor;
+  const auto& guardian_config = injector_->internal()->config();
+  const auto& config = guardian_config.planning_monitor;
+  const double ego_half_width_m = guardian_config.ego_geometry.ego_half_width_m;
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
   auto* alarm = &alarms->road_departure_warn;
   alarm->active = false;
@@ -122,7 +124,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   RecordIssue(HoldIssue(&crosslane_hold_,
                         crosslane_check_.Check(timestamp_sec, world_model,
-                                               config),
+                                               config, ego_half_width_m),
                         timestamp_sec),
               frame);
   PlanningMonitorCheckResult road_departure;
@@ -130,7 +132,8 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     road_departure_check_.Reset();
     road_departure_hold_.Reset();
   } else {
-    road_departure = road_departure_check_.Check(*frame, config);
+    road_departure =
+        road_departure_check_.Check(*frame, config, ego_half_width_m);
   }
   alarm->active = road_departure.triggered;
   if (alarm->active) {

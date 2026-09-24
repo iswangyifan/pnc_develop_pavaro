@@ -545,19 +545,9 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  double ego_front_offset_m = config.ego_region_map.ego_front_offset_m;
-  if (ego_front_offset_m <= 0.0) {
-    ego_front_offset_m =
-        config.prediction_obstacle_collision.ego_front_offset_m;
-  }
-  double tractor_rear_m = config.ego_region_map.ego_rear_offset_m;
-  if (tractor_rear_m <= 0.0) {
-    tractor_rear_m = config.prediction_obstacle_collision.ego_rear_offset_m;
-  }
-  double tractor_half_m = config.ego_region_map.ego_half_width_m;
-  if (tractor_half_m <= 0.0) {
-    tractor_half_m = config.prediction_obstacle_collision.ego_half_width_m;
-  }
+  double ego_front_offset_m = config.ego_geometry.ego_front_offset_m;
+  const double tractor_rear_m = config.ego_geometry.ego_rear_offset_m;
+  const double tractor_half_m = config.ego_geometry.ego_half_width_m;
 
   double gap_m = std::numeric_limits<double>::quiet_NaN();
   bool lead_ahead = false;
@@ -570,7 +560,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   const auto& planning_traj = primary.QueryPlanningTrajectory();
   const PathCollisionHit path_hit = EvaluateLeadPathCollision(
       *lead, ego, frame->ego_model(), planning_traj, ego_front_offset_m,
-      tractor_rear_m, tractor_half_m, config.trailer_collision,
+      tractor_rear_m, tractor_half_m, config.ego_geometry.trailer,
       platoon_config.warning_ttc_sec);
   const bool raw_hit = path_hit.valid;
 

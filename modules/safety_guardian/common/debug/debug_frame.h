@@ -517,6 +517,10 @@ struct DebugLateralEscapeSide {
 };
 
 struct DebugLateralEscape {
+  std::string avoidance_state;
+  std::string avoidance_mode;
+  std::string avoidance_reason;
+  uint32_t planning_clear_exit_count = 0;
   bool enabled = false;
   bool evaluated = false;
   std::string selected_direction;

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
 #include "common/geometry/geometry2d.h"
 namespace deepway {
 namespace safety_guardian {
@@ -182,7 +183,7 @@ void ApplyTrackingErrorToTrajectory(
   }
 }
 
-std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
+std::vector<WorldModelTrajectoryPoint> BuildPlanningPathGeometry(
     const PrimaryDriverModel& primary_driver) {
   std::vector<WorldModelTrajectoryPoint> path;
   path.reserve(primary_driver.Planning().reference_path.size());
@@ -198,6 +199,12 @@ std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
     geometry.s = point.s;
     path.emplace_back(geometry);
   }
+  return path;
+}
+
+std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
+    const PrimaryDriverModel& primary_driver) {
+  auto path = BuildPlanningPathGeometry(primary_driver);
   if (!primary_driver.HasTrackingError()) {
     return path;
   }
@@ -449,6 +456,8 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
         ego_model->State().yaw_rate,
         guardian_config.ego_predicted_trajectory);
   }
+  const auto unadjusted_planning_path =
+      BuildPlanningPathGeometry(*primary_driver);
   const auto adjusted_planning_path =
       BuildTrackingAdjustedPlanningPath(*primary_driver);
   const auto& body = input.chassis_snapshot.vehicle_body_info();
@@ -457,25 +466,53 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool is_autonomous =
       chassis_fresh && body.has_hnp_work_status() &&
       body.hnp_work_status() == 3;  // HNP_CONTROL
-  const std::size_t usable_planning_point_count = std::count_if(
-      adjusted_planning_path.begin(), adjusted_planning_path.end(),
-      [](const WorldModelTrajectoryPoint& point) {
-        return IsUsablePathPoint(point);
-      });
-  const bool has_planning_path = usable_planning_point_count >= 2U;
+  const auto CountUsablePathPoints =
+      [](const std::vector<WorldModelTrajectoryPoint>& path) {
+        return std::count_if(path.begin(), path.end(),
+                             [](const WorldModelTrajectoryPoint& point) {
+                               return IsUsablePathPoint(point);
+                             });
+      };
+  const bool has_unadjusted_planning_path =
+      CountUsablePathPoints(unadjusted_planning_path) >= 2U;
+  const bool has_planning_path =
+      CountUsablePathPoints(adjusted_planning_path) >= 2U;
+
+  ego_model->planning_ego_predicted_trajectory.Clear();
+  if (has_unadjusted_planning_path) {
+    BuildEgoPredictedTrajectory(
+        *ego_model, unadjusted_planning_path, motion,
+        guardian_config.ego_predicted_trajectory,
+        guardian_config.ego_geometry,
+        guardian_config.ego_geometry.trailer,
+        &ego_model->planning_ego_predicted_trajectory);
+    ego_model->planning_ego_predicted_trajectory.source =
+        EgoPredictedTrajectorySource::PLANNING;
+  }
+
+  std::vector<WorldModelTrajectoryPoint> followed_escape_path;
+  const bool has_followed_escape = LoadFollowedEscapePathInCurrentFrame(
+      *injector_->internal(), *frame, &followed_escape_path);
+  if (has_followed_escape &&
+      BuildEgoPredictedFromTrackedEscapePath(
+          *ego_model, followed_escape_path, motion, guardian_config,
+          &ego_model->ego_predicted_trajectory,
+          injector_->internal()->followed_escape_path().deceleration_mps2)) {
+    return true;
+  }
 
   if (is_autonomous && has_planning_path) {
     BuildEgoPredictedTrajectory(
         *ego_model, adjusted_planning_path, motion,
         guardian_config.ego_predicted_trajectory,
-        guardian_config.prediction_obstacle_collision,
-        guardian_config.trailer_collision,
+        guardian_config.ego_geometry,
+        guardian_config.ego_geometry.trailer,
         &ego_model->ego_predicted_trajectory);
   } else {
     BuildEgoPredictedTrajectoryFromVehicleMotion(
         *ego_model, motion, guardian_config.ego_predicted_trajectory,
-        guardian_config.prediction_obstacle_collision,
-        guardian_config.trailer_collision,
+        guardian_config.ego_geometry,
+        guardian_config.ego_geometry.trailer,
         guardian_config.lateral_escape.tractor_wheel_base_m,
         guardian_config.lateral_escape.steering_ratio,
         filtered_yaw_rate_radps,

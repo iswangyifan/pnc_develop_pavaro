@@ -108,7 +108,7 @@ flowchart LR
 |---|---|
 | 参考点 | 车头中点（保险杠）起向前 |
 | 形状 | 沿 planning 姿态铺的等宽廊道（无轨迹时：沿航向矩形） |
-| 宽度 | 自车宽度（`2 * ego_half_width_m`） |
+| 宽度 | 自车宽度（`2 * ego_geometry.ego_half_width_m`） |
 | 长度 | `min(7.0 m, 保险杠→领航车尾)`（`ego_region_map.front_blind_length_m`；无领航车则 7 m） |
 | 车身 | 廊道从保险杠起，不往后盖车身；若仍与牵引/挂车盒子相交，只标 `ego_body_area`，不再标盲区 |
 | 用途 | 车头近距不可见区。`FrontBlindZoneAlarmTask` 读 `region.front_blind_area`：`is_debug==1` 或 `==2` 三帧闩锁；`is_debug==1` 消失边沿报 1 帧 |
@@ -248,14 +248,13 @@ flowchart LR
 
 ---
 
-## 5. 参数汇总（`EgoRegionMapConfig`）
+## 5. 参数汇总
+
+车身盒（半宽 / 前悬 / 后悬 / 挂车）只来自 `ego_geometry`，见 `safety_guardian.conf` 的「自车几何」。区域地图只描述廊道形状。
 
 | 配置键前缀 `ego_region_map.` | 默认 | 含义 |
 |---|---|---|
 | `enabled` | true | 总开关 |
-| `ego_half_width_m` | 1.3 | 车半宽 |
-| `ego_front_offset_m` | 6.521 | 前悬 |
-| `ego_rear_offset_m` | 1.454 | 后悬 |
 | `front_blind_length_m` | 7.0 | 盲区纵向上限：车头起、自车宽度、沿规划姿态；有领航则与车尾取小 |
 | `front_driving_lateral_offset_m` | 0.5 | 行驶区相对半宽的外扩 |
 | `front_driving_max_s_m` | 80 | 行驶区最大弧长 |

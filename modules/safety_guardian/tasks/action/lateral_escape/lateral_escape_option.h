@@ -18,6 +18,7 @@ struct LateralEscapeOption {
   bool valid = false;
   int direction = 0;  // left: +1, right: -1
   double lateral_shift_m = 0.0;
+  double target_l_m = 0.0;
   double clearance_m = std::numeric_limits<double>::infinity();
   double restricted_line_clearance_m = std::numeric_limits<double>::infinity();
   bool drivable = false;

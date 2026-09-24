@@ -56,6 +56,7 @@ struct CollisionQueryPathOptions {
   double max_duration_ms = 0.0;
   bool stop_on_first_overlap = false;
   int max_refine_iterations = 0;
+  int contact_region_refine_iterations = 2;
 };
 
 struct CollisionQueryPolygonSample {
@@ -66,6 +67,11 @@ struct CollisionQueryPolygonSample {
   double time_end = 0.0;
 };
 
+constexpr uint8_t kEgoOverlapFaceFront = 1u << 0;
+constexpr uint8_t kEgoOverlapFaceRear = 1u << 1;
+constexpr uint8_t kEgoOverlapFaceLeft = 1u << 2;
+constexpr uint8_t kEgoOverlapFaceRight = 1u << 3;
+
 struct CollisionContactDetail {
   bool valid = false;
   double time_sec = std::numeric_limits<double>::infinity();
@@ -75,6 +81,7 @@ struct CollisionContactDetail {
   double ego_heading = 0.0;
   geometry::Point2D object_center;
   CollisionContactRegion region = CollisionContactRegion::UNKNOWN;
+  uint8_t overlap_face_mask = 0;
   std::string body = "TRACTOR";
   bool articulation_angle_valid = false;
   double articulation_angle_rad = 0.0;
@@ -109,6 +116,9 @@ struct CollisionQueryShapeResult {
   double min_clearance_m = std::numeric_limits<double>::infinity();
   uint64_t precise_distance_count = 0;
   double precise_distance_ms = 0.0;
+  // Earliest sampled overlap. Polygon-sample queries use this to bracket the
+  // first contact without changing the existing closest-contact semantics.
+  CollisionQueryContact first_overlap;
   CollisionQueryContact closest;
 };
 
@@ -188,6 +198,20 @@ CollisionContactDetail DescribeCollisionContact(
     const CollisionQueryVehicleShape& shape,
     double time_sec,
     double path_s);
+
+// Classify contact_region from a clear-to-overlap bracket.  Two bisections
+// tighten the hit pose.  No left/right contact at the hit pose means FRONT or
+// REAR.  If a side is touched, the obstacle edges that touch that side at the
+// hit pose are projected onto the same ego side at the last clear pose: on
+// the segment → that side; ahead → FRONT; behind → REAR.
+bool RefineContactRegion(
+    const CollisionContactDetail& clear_contact,
+    const CollisionContactDetail& hit_contact,
+    const geometry::Polygon2D& clear_object_polygon,
+    const geometry::Polygon2D& hit_object_polygon,
+    const CollisionQueryVehicleShape& shape,
+    CollisionContactDetail* annotated_hit_contact,
+    int refine_iterations = 2);
 
 CollisionQueryResult QueryPathCollision(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,

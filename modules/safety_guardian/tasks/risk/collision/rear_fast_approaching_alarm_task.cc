@@ -399,7 +399,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     ego_half_width_m = injector_->internal()
                            ->config()
-                           .planning_monitor.crosslane_ego_half_width_m;
+                           .ego_geometry.ego_half_width_m;
   }
   const char* lc_source = "none";
   const LaneChangeSide lc_side =

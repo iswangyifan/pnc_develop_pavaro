@@ -52,7 +52,7 @@ void BuildEgoPredictedTrajectory(
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     EgoPredictedTrajectory* predicted_path);
 
@@ -63,7 +63,7 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double wheel_base_m,
     double steering_ratio,
@@ -73,7 +73,7 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double wheel_base_m,
     double steering_ratio,

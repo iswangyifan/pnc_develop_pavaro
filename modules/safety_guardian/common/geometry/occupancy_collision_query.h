@@ -30,21 +30,21 @@ struct OccupancyPathCollisionClearance {
 OccupancyPathCollisionClearance QueryOccupancyPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const std::vector<CollisionQueryObject>& objects,
-    const PredictionObstacleCollisionConfig& tractor_config,
-    const TrailerCollisionConfig& trailer_config,
+    const EgoGeometryConfig& ego_geometry,
     bool trailer_jointed,
-    double broad_phase_expansion_m);
+    double broad_phase_expansion_m,
+    double lateral_buffer_m);
 
 // Static prediction obstacles: coarse time-window envelopes on samples, then
 // per-sample polygon refine inside hit windows.
 OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const std::vector<CollisionQueryObject>& objects,
-    const PredictionObstacleCollisionConfig& tractor_config,
-    const TrailerCollisionConfig& trailer_config,
+    const EgoGeometryConfig& ego_geometry,
     bool trailer_jointed,
     double horizon_sec,
-    double broad_phase_expansion_m);
+    double broad_phase_expansion_m,
+    double lateral_buffer_m);
 
 }  // namespace safety_guardian
 }  // namespace deepway

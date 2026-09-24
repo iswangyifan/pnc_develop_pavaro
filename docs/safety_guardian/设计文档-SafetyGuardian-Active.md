@@ -21,10 +21,12 @@ Active 把本帧账本收成**一个**统一动作盒（本车道 / 旁车道 ×
 ```text
 RiskLedger + WorldModel
   → SearchSpaceTask        开不开盒、各档能不能走
-  → TrajectorySearchTask   本车道 → 本车道+小刹 → 刹得住才仅刹车 → 刹不住才旁车道 → 紧急刹
-  → TrajectoryTrackingTask 填 GuardianOutput
+  → TrajectorySearchTask   横向避让 FSM（IDLE/ACTIVE）→ 搜或锁存跟随
+  → TrajectoryTrackingTask 同一套 FSM → 填 GuardianOutput
   → ApplyOutputGuards      权限不够则剥掉命令
 ```
+
+横向避让进退见 [设计文档-SafetyGuardian-状态机.md](./设计文档-SafetyGuardian-状态机.md)。
 
 | 档 | 谁决定开 | 谁真正用 |
 |---|---|---|
@@ -128,7 +130,7 @@ allow_right = in_lane_right || neighbor_right
 search_required = allow_brake || allow_left || allow_right
 ```
 
-本车道不要求虚线、不要求邻道；路沿当硬边界，剩余宽度对标 LOCP `max_offset`。旁车道沿用原 `EvaluateLaneDeny` + 邻道占用 + 场景 hold。实线 / 无邻道 / `neighbor_occupied` **只关旁车道**。
+本车道不要求虚线、不要求邻道；路沿当硬边界，剩余宽度对标 LOCP `max_offset`。旁车道沿用原 `EvaluateLaneDeny` + 场景 hold。实线 / 无邻道 **只关旁车道**。
 
 `side=+1` 为左（车体 y>0），`-1` 为右。**旁车道**场景侧左右各算一遍：
 
@@ -138,10 +140,6 @@ search_required = allow_brake || allow_left || allow_right
 4. 车道类型允许跨（仿 EAES）
 5. freespace 认为这一侧有空隙（无数据则放行）
 6. **侧向开合滞回**：只对旁车道 raw 场景做 `UpdateHold`（默认 `open_frames=1`，`close_frames=3`）
-
-**邻道目标物抑制（`lateral_escape.neighbor.*`，仿 eAES `CheckNeighbor_obj/occ`）**
-
-对 `processed_prediction_obstacles` + `processed_occ_polygons` 做旁车道占用判定，关 **旁车道** 该侧，deny code = `neighbor_occupied`。本车道占用用更窄的「标线内侧」条带，deny = `in_lane_occupied`。**不写账本、不亮 HMI**。逃逸主体排除用 primary 的 `target_id`。
 
 **车道 `EvaluateLaneDeny`（仅旁车道）**
 
@@ -172,9 +170,11 @@ search_required = allow_brake || allow_left || allow_right
 
 产出只有 `ActionWorkspace.selected_trajectory`。`lateral_escape/` 是内部几何与动力学，**没有选择权**：Task 决定试哪条、何时停。
 
+横向搜不搜、跟不跟，先过 [状态机](./设计文档-SafetyGuardian-状态机.md)；非 `ACTIVE` 本步直接返回。
+
 ### 4.1 入口
 
-每帧先把 `SelectedTrajectory` 清空。然后：
+每帧先把 `SelectedTrajectory` 和 `lateral_escape_debug` 清空，再跑状态机。非 `ACTIVE` 把 FSM reason 写进 `selected.reason` 后返回。`ACTIVE` 且已锁存逃逸路径则填回选定轨迹（可叠刹车）。其余才开搜：
 
 | 条件 | 结果 |
 |---|---|
@@ -272,7 +272,7 @@ for shift = lateral_shift_min … max  step 0.2 m     // 默认 0.2 … 3.5
 2. **障碍清距**：路径查询（可带目标恒速）相对车身（半宽 + `lateral_buffer` 0.2 m）。须 ≥ `required_clearance_m`（0.8 m）。超时当 0。无障碍 → 无穷大，过。
 3. **造路径**：沿参考线法向横移。横移用 smoothstep 爬升，爬升长度 `clamp(4·shift, 8, 18)` m。航向按相邻点重算。
 4. **牵引车动力学**（`dynamics_validation_enabled`）：曲率 → 前馈转角 `atan(L·κ)·ratio`（轴距 5 m、传动比 18）。横加 `v²κ`、转角、转速不得超过能力上限（默认 3 m/s²、540°、495 °/s）。用的是原预测速度。
-5. **挂车**（底盘已挂且 `trailer_collision.enabled`）：铰接初值来自 TrailerDetection；积分挂车航向；铰接角/角速度不得超过 45° / 25 °/s；挂车扫掠对障碍清距 ≥ 0.5 m，且挂车也不得压限制线。铰接初值没有 → 整条候选失败。
+5. **挂车**（底盘已挂且 `ego_geometry.trailer.enabled`）：铰接初值来自 TrailerDetection；积分挂车航向；铰接角/角速度不得超过 45° / 25 °/s；挂车扫掠对障碍清距 ≥ 0.5 m，且挂车也不得压限制线。铰接初值没有 → 整条候选失败。
 
 过关后再按 AES 减速度（默认 2.0 m/s²）把路径纵向积分刹停，与最小刹车同一套 `s(t)`。Tracking 跟的是这条已减速的点列。
 
@@ -326,7 +326,9 @@ reason：`first feasible minimum-action lateral trajectory`。
 
 先清空制动 / 转向有效位和数值，并把 `state` 设为 `OBSERVE`，同时清空 `trajectory_tracking_control`。
 
-无 `selected.valid` → 控制量保持空，跟踪器 Reset，返回。有有效轨迹则抄追溯：
+生产路径（非跟踪测试）先跑与 Search **同一套** [状态机](./设计文档-SafetyGuardian-状态机.md)。非 `ACTIVE`：跟踪器 Reset，reason 用 FSM 的 `lateral_avoidance_reason`，不发转角/刹车。`ACTIVE` 但本帧 `selected` 无效、且锁存路径仍在：从 `followed_escape_path` 填回再跟。
+
+无 `selected.valid` → 控制量保持空，跟踪器 Reset，只清锁存路径（**保持 ACTIVE**，让下一帧 Search 再搜），返回。有有效轨迹则抄追溯：
 
 | `GuardianOutput` | 来自 |
 |---|---|
@@ -391,9 +393,9 @@ reason：`first feasible minimum-action lateral trajectory`。
 
 ### 5.6 明确不在这里做
 
-- 不读 Ledger，不换轨迹。
-- 不按 `valid_until` 丢弃过期轨迹（每帧 Search 都会重选）。
-- 不根据横偏回退到「换一条让」；失败只满刹。
+- 不自己判进退避让：进退只走 [状态机](./设计文档-SafetyGuardian-状态机.md)（Search 已算过则本序列号不再转）。
+- 不按 `valid_until` 丢弃过期轨迹。
+- 不根据横偏回退到「换一条让」；失败只满刹并清锁存路径，FSM 仍保持 ACTIVE。
 - 不发布 topic；权限剥命令在组件出口。
 
 ---
@@ -439,6 +441,12 @@ Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 **H. 实线挡旁车道 + 前方 IMMINENT**  
 旁车道关、本车道开 → 先本车道微让，不成再刹。
 
+**I. 账本 IMMINENT → 进入 ACTIVE，规划轨迹仍撞障碍**  
+Search 搜或锁存跟随；账本清空后只要规划轨迹还撞，保持 ACTIVE，不退出。
+
+**J. ACTIVE 且规划轨迹连续 3 帧无碰撞**  
+退出 IDLE，清锁存路径。之后规划轨迹再撞也不会重入，必须重新看到 ≥IMMINENT 证据。
+
 ---
 
 ## 8. 明确不做
@@ -449,7 +457,8 @@ Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 - 横向搜索不取多候选最优，取第一条可行；不用 `SelectLateralEscapeOption` 比左右。
 - 最小刹车不再查碰撞；紧急刹不保证避撞。
 - Search 横向档默认 decel=0；叠小刹才用 `small_deceleration_mps2`。所需减速度只用于仅刹车档。
-- Tracking 不读账本、不换轨迹；跟丢只满刹。
+- Tracking 不自己换轨迹；进退避让只走 [状态机](./设计文档-SafetyGuardian-状态机.md)。跟丢满刹并清锁存路径，保持 ACTIVE。
+- 退出避让只看规划轨迹连续无碰撞，不看账本是否已空；重入必须证据 ≥IMMINENT。
 - SearchSpace **会**把门控刹车权限写进 `allow_brake`；出口 `ApplyOutputGuards` 再剥一次。
 - 不在 Active 里写 HMI。
 
@@ -462,6 +471,8 @@ Tracking 失败 → `FAILSAFE`，发盒上最大减速度，不发转角。
 | 流水线 + 摘要 | `tasks/stages/response_action_task.cc`、`stage_info_log.h` |
 | 开盒 | `tasks/action/search_space_task.cc` |
 | 搜轨迹 | `tasks/action/trajectory_search_task.cc` |
+| 横向避让 FSM | `common/ego/planning_path_collision.{h,cc}` `UpdateLateralAvoidanceState` |
+| FSM 状态 / 锁存路径 | `common/foundation/safety_internal.h` |
 | 横向几何 / 清距 | `tasks/action/lateral_escape/lateral_escape_search.cc`、`*_path.cc`、`*_lane.cc`、`*_scene.cc` |
 | 动力学 / 挂车 | `tasks/action/lateral_escape/lateral_escape_dynamics.cc` |
 | 跟踪 | `tasks/action/control/trajectory_tracking_task.cc` |

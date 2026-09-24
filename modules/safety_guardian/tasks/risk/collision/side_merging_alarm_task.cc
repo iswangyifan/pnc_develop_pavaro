@@ -285,7 +285,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_merging;
-    ego_half_width_m = root.ego_region_map.ego_half_width_m;
+    ego_half_width_m = root.ego_geometry.ego_half_width_m;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;

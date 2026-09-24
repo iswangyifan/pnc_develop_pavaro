@@ -5,7 +5,6 @@
 #ifndef SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_PATH_H_
 #define SAFETY_GUARDIAN_ACTION_LATERAL_ESCAPE_LATERAL_ESCAPE_PATH_H_
 
-#include <array>
 #include <string>
 #include <vector>
 
@@ -17,20 +16,27 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Previous-frame quintic, used only for the selected path (LTCP stitch).
-struct LateralEscapeQuinticStitch {
-  bool valid = false;
-  std::array<double, 6> coeffs{};
-  double total_s_m = 0.0;
-};
-
 struct LateralEscapePathPlan {
   std::vector<LateralEscapePathPoint> points;
   LateralEscapeQuinticStitch stitch;
   bool stitch_used = false;
+  double target_l_m = 0.0;
   double max_frenet_ay_mps2 = 0.0;
   std::string reject_reason;
 };
+
+// Absolute Frenet target_l on the LEAD reference (fallback: predicted path).
+// Used while following so the sticky offset is not stacked on current ego_l.
+// If already at target_l, samples a constant-l hold along the remaining
+// reference instead of rejecting.
+LateralEscapePathPlan PlanLateralEscapePathToTargetL(
+    const WorldModel& world_model,
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    double target_l,
+    const LateralEscapeConfig& escape_config,
+    const LateralEscapeQuinticStitch& prev_stitch = {},
+    double max_lateral_acceleration_mps2 = 0.0);
 
 // LTCP-style quintic l(s) on the LEAD reference (fallback: predicted path).
 // s=0 uses ego Frenet (l, l', l''=0) or a stitched previous state;

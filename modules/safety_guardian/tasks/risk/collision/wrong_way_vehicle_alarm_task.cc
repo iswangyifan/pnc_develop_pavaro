@@ -176,12 +176,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.wrong_way_vehicle;
-    ego_half_width_m = root.ego_region_map.ego_half_width_m;
-    ego_front_offset_m = root.ego_region_map.ego_front_offset_m;
-    if (ego_front_offset_m <= 0.0) {
-      ego_front_offset_m =
-          root.prediction_obstacle_collision.ego_front_offset_m;
-    }
+    ego_half_width_m = root.ego_geometry.ego_half_width_m;
+    ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
