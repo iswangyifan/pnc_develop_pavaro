@@ -288,6 +288,10 @@ class ForwardSimulation {
   static thread_local bool cut_in_active_;
   static thread_local double cut_in_duration_;
   static thread_local bool braking_comfort_;
+  // Whether a pedestrian was detected as the ego's leading vehicle at any step
+  // of the current future.  Once true, the ego must not accelerate for all
+  // remaining steps of this future.
+  static thread_local bool pedestrian_ahead_;
   
   // Dedicated state / timer for a cut-in detected at the very first state
   // (lay1 first step) of the previous forward simulation, keyed by the
