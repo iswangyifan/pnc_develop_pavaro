@@ -707,24 +707,6 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
   return path;
 }
 
-std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
-    const EgoState& ego, const WorldModelHistoryTrajectory& ego_history,
-    const std::vector<WorldModelTrajectoryPoint>& predicted_path) {
-  std::vector<WorldModelTrajectoryPoint> path;
-  path.reserve((ego_history.HasPath() ? ego_history.points.size() : 0U) +
-               predicted_path.size());
-  if (ego_history.HasPath() && IsFiniteWorldPose(ego)) {
-    for (const auto& point : ego_history.points) {
-      AppendFrenetPathPoint(HistoryPointToVehicle(point, ego), &path);
-    }
-  }
-  for (const auto& point : predicted_path) {
-    AppendFrenetPathPoint(point, &path);
-  }
-  RecomputeFrenetPathS(&path);
-  return path;
-}
-
 void EnrichPredictionObstacle(
     const EgoState& ego, double ego_speed_mps, double timestamp_sec,
     const std::vector<WorldModelTrajectoryPoint>& frenet_path,

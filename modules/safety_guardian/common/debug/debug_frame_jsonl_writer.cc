@@ -59,10 +59,6 @@ void WriteNumber(double value, std::ostream* output) {
 void WriteStringList(const std::vector<std::string>& values,
                      std::ostream* output);
 
-
-void WriteStringList(const std::vector<std::string>& values,
-                     std::ostream* output);
-
 void WritePoint(const DebugPoint2D& point, std::ostream* output) {
   *output << "{\"x\":";
   WriteNumber(point.x, output);
