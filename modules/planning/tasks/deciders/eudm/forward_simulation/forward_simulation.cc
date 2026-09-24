@@ -696,6 +696,8 @@ void ForwardSimulation::FindGapVehicles(
       for (const auto& obs : kv.second) {
         if (obs.is_ego) continue;
         if (skip_gap_ids.count(obs.obst_id)) continue;
+        // The lead vehicle cannot be its own gap rear.
+        if (obs.obst_id == lead_id) continue;
         // Only consider obstacles that are before the split point.
         // Those already past the split have diverged from the target lane.
         {
