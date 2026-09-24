@@ -2165,14 +2165,6 @@ type RawTimedPoint = {
   relative_time: number | null;
 };
 
-/** UNKNOWN(0) / STATIONARY(1) use kinematic (v, a); else keep prediction. */
-function usePredictionTrajectoryByManeuver(
-  maneuverType: number | null | undefined,
-): boolean {
-  const maneuver = Number(maneuverType ?? 0);
-  return maneuver !== 0 && maneuver !== 1;
-}
-
 function buildConstantVelocityTrajectoryPoints(
   x: number,
   y: number,
@@ -2204,6 +2196,38 @@ function buildConstantVelocityTrajectoryPoints(
   return points;
 }
 
+const kPauseMotionSpeedEpsMps = 0.1;
+
+function frozenObstacleHeading(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+): number {
+  return finiteOr(obstacle.heading, 0);
+}
+
+/** Pause-scrub kinematic pose: p + (vx,vy)*t. Heading stays published so boxes do not spin. */
+function constantVelocityObstaclePoseAtTime(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  timeSec: number,
+): TimedPose {
+  const t = Math.max(0, timeSec);
+  const x = finiteOr(obstacle.x, 0);
+  const y = finiteOr(obstacle.y, 0);
+  const vx = finiteOr(obstacle.vx, 0);
+  const vy = finiteOr(obstacle.vy, 0);
+  const speed = Math.hypot(vx, vy);
+  const heading = frozenObstacleHeading(obstacle);
+  if (obstacle.is_static === true || speed < kPauseMotionSpeedEpsMps) {
+    return { x, y, theta: heading, v: speed, relative_time: t };
+  }
+  return {
+    x: x + vx * t,
+    y: y + vy * t,
+    theta: heading,
+    v: speed,
+    relative_time: t,
+  };
+}
+
 function obstacleTrajectoryPointsForViz(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   trajectory: {
@@ -2211,57 +2235,50 @@ function obstacleTrajectoryPointsForViz(
     points: RawTimedPoint[];
   },
   horizonSec: number,
-  forceKinematicTrajectory = false,
 ): RawTimedPoint[] {
-  if (
-    !forceKinematicTrajectory &&
-    usePredictionTrajectoryByManeuver(trajectory.maneuver_type)
-  ) {
-    const timed = normalizeTimedPoses(trajectory.points ?? []);
-    if (timed.length === 0) {
-      return [];
-    }
-    const clipped = timed.filter(
-      (point) => point.relative_time <= horizonSec + 1.0e-6,
+  const timed = normalizeTimedPoses(trajectory.points ?? []);
+  if (timed.length === 0) {
+    return buildConstantVelocityTrajectoryPoints(
+      finiteOr(obstacle.x, 0),
+      finiteOr(obstacle.y, 0),
+      finiteOr(obstacle.heading, 0),
+      finiteOr(obstacle.vx, 0),
+      finiteOr(obstacle.vy, 0),
+      horizonSec,
     );
-    if (clipped.length === 0) {
-      return [];
-    }
-    const last = clipped[clipped.length - 1];
-    if (
-      last.relative_time < horizonSec - 1.0e-6 &&
-      timed.some((point) => point.relative_time > horizonSec + 1.0e-6)
-    ) {
-      const next = timed.find((point) => point.relative_time > horizonSec);
-      if (next != null) {
-        const dt = next.relative_time - last.relative_time;
-        const ratio =
-          dt > 1.0e-6 ? (horizonSec - last.relative_time) / dt : 0.0;
-        clipped.push({
-          x: last.x + (next.x - last.x) * ratio,
-          y: last.y + (next.y - last.y) * ratio,
-          theta: last.theta,
-          v: last.v,
-          relative_time: horizonSec,
-        });
-      }
-    }
-    return clipped.map((point) => ({
-      x: point.x,
-      y: point.y,
-      theta: point.theta,
-      v: point.v,
-      relative_time: point.relative_time,
-    }));
   }
-  return buildConstantVelocityTrajectoryPoints(
-    finiteOr(obstacle.x, 0),
-    finiteOr(obstacle.y, 0),
-    finiteOr(obstacle.heading, 0),
-    finiteOr(obstacle.vx, 0),
-    finiteOr(obstacle.vy, 0),
-    horizonSec,
+  const clipped = timed.filter(
+    (point) => point.relative_time <= horizonSec + 1.0e-6,
   );
+  if (clipped.length === 0) {
+    return [];
+  }
+  const last = clipped[clipped.length - 1];
+  if (
+    last.relative_time < horizonSec - 1.0e-6 &&
+    timed.some((point) => point.relative_time > horizonSec + 1.0e-6)
+  ) {
+    const next = timed.find((point) => point.relative_time > horizonSec);
+    if (next != null) {
+      const dt = next.relative_time - last.relative_time;
+      const ratio =
+        dt > 1.0e-6 ? (horizonSec - last.relative_time) / dt : 0.0;
+      clipped.push({
+        x: last.x + (next.x - last.x) * ratio,
+        y: last.y + (next.y - last.y) * ratio,
+        theta: last.theta,
+        v: last.v,
+        relative_time: horizonSec,
+      });
+    }
+  }
+  return clipped.map((point) => ({
+    x: point.x,
+    y: point.y,
+    theta: point.theta,
+    v: point.v,
+    relative_time: point.relative_time,
+  }));
 }
 
 function normalizeTimedPoses(
@@ -2644,15 +2661,9 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
       finiteOr(obstacle.vy, 0),
     );
     const horizonSec = predictionHorizonSec(frame);
-    const forceKinematic = useKinematicTrajectoryForCollision(frame);
     (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
       normalizeTimedPoses(
-        obstacleTrajectoryPointsForViz(
-          obstacle,
-          trajectory,
-          horizonSec,
-          forceKinematic,
-        ),
+        obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
         obstacleSpeed,
       ).forEach((point) => {
         maxTime = Math.max(maxTime, point.relative_time);
@@ -2722,31 +2733,16 @@ function hasControlAdjustedTrajectory(frame: SafetyGuardianDebugFrame): boolean 
 function bestObstaclePredictionTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   horizonSec: number,
-  forceKinematicTrajectory = false,
 ): Point2D[] {
   let bestProbability = -Infinity;
   let bestPoints: Point2D[] = [];
   const trajectories = obstacle.prediction_trajectories ?? [];
-  if (forceKinematicTrajectory || trajectories.length === 0) {
-    return validPoints(
-      buildConstantVelocityTrajectoryPoints(
-        finiteOr(obstacle.x, 0),
-        finiteOr(obstacle.y, 0),
-        finiteOr(obstacle.heading, 0),
-        finiteOr(obstacle.vx, 0),
-        finiteOr(obstacle.vy, 0),
-        horizonSec,
-      ),
-    );
-  }
   trajectories.forEach((trajectory) => {
+    if ((trajectory.points ?? []).length === 0) {
+      return;
+    }
     const points = validPoints(
-      obstacleTrajectoryPointsForViz(
-        obstacle,
-        trajectory,
-        horizonSec,
-        forceKinematicTrajectory,
-      ),
+      obstacleTrajectoryPointsForViz(obstacle, trajectory, horizonSec),
     );
     if (points.length < 2) {
       return;
@@ -2763,77 +2759,70 @@ function bestObstaclePredictionTrajectory(
 function bestObstaclePredictionPose(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   predictionTimeSec: number,
-  horizonSec: number,
-  forceKinematicTrajectory = false,
+  _horizonSec: number,
+  useKinematicTrajectory = false,
 ): ObstaclePredictionPose | null {
-  let best: ObstaclePredictionPose | null = null;
-  let bestProbability = 0;
-  let bestManeuver = 0;
-  const vx = finiteOr(obstacle.vx, 0);
-  const vy = finiteOr(obstacle.vy, 0);
-  const speed = Math.hypot(vx, vy);
-  const trajectories = obstacle.prediction_trajectories ?? [];
-  if (!forceKinematicTrajectory) {
-    trajectories.forEach((trajectory) => {
-      const points = obstacleTrajectoryPointsForViz(
-        obstacle,
-        trajectory,
-        horizonSec,
-        forceKinematicTrajectory,
-      );
-      const pose = interpolateTimedPose(points, predictionTimeSec, speed);
-      const probability = finiteOr(trajectory.probability, 0);
-      if (pose != null && (best == null || probability > best.probability)) {
-        bestProbability = probability;
-        bestManeuver = trajectory.maneuver_type;
-        best = {
-          pose,
-          probability: bestProbability,
-          maneuver: bestManeuver,
-          extrapolated: !usePredictionTrajectoryByManeuver(
-            trajectory.maneuver_type,
-          ),
-        };
-      }
-    });
-    const trajectoryCoversTime = trajectories.some((trajectory) =>
-      normalizeTimedPoses(
-        obstacleTrajectoryPointsForViz(
-          obstacle,
-          trajectory,
-          horizonSec,
-          forceKinematicTrajectory,
-        ),
-        speed,
-      ).some((point) => point.relative_time >= predictionTimeSec),
-    );
-    if (best != null && trajectoryCoversTime) {
-      return best;
-    }
+  if (!Number.isFinite(obstacle.x) || !Number.isFinite(obstacle.y)) {
+    return null;
   }
-  if (
-    predictionTimeSec > 0.0 &&
-    speed > 0.1 &&
-    Number.isFinite(obstacle.x) &&
-    Number.isFinite(obstacle.y)
-  ) {
-    const heading = Number.isFinite(obstacle.heading)
-      ? finiteOr(obstacle.heading, 0)
-      : Math.atan2(vy, vx);
+  const heading = frozenObstacleHeading(obstacle);
+  const trajectories = obstacle.prediction_trajectories ?? [];
+  const hasPredictionPoints = trajectories.some(
+    (trajectory) => (trajectory.points ?? []).length > 0,
+  );
+  const useKinematic = useKinematicTrajectory || !hasPredictionPoints;
+  if (useKinematic) {
     return {
-      pose: {
-        x: finiteOr(obstacle.x, 0) + vx * predictionTimeSec,
-        y: finiteOr(obstacle.y, 0) + vy * predictionTimeSec,
-        theta: heading,
-        v: speed,
-        relative_time: predictionTimeSec,
-      },
-      probability: bestProbability,
-      maneuver: bestManeuver,
+      pose: constantVelocityObstaclePoseAtTime(obstacle, predictionTimeSec),
+      probability: 1,
+      maneuver: 0,
       extrapolated: true,
     };
   }
-  return null;
+
+  let best: ObstaclePredictionPose | null = null;
+  const speed = Math.hypot(finiteOr(obstacle.vx, 0), finiteOr(obstacle.vy, 0));
+  trajectories.forEach((trajectory) => {
+    const points = normalizeTimedPoses(trajectory.points ?? [], speed).map(
+      (point) => ({
+        x: point.x,
+        y: point.y,
+        theta: heading,
+        v: point.v,
+        relative_time: point.relative_time,
+      }),
+    );
+    if (points.length === 0) {
+      return;
+    }
+    if (finiteOr(points[0].relative_time, 0) > 1.0e-6) {
+      points.unshift({
+        x: finiteOr(obstacle.x, 0),
+        y: finiteOr(obstacle.y, 0),
+        theta: heading,
+        v: speed,
+        relative_time: 0,
+      });
+    }
+    const pose = interpolateTimedPose(points, predictionTimeSec, speed);
+    const probability = finiteOr(trajectory.probability, 0);
+    if (pose != null && (best == null || probability > best.probability)) {
+      best = {
+        pose: { ...pose, theta: heading },
+        probability,
+        maneuver: trajectory.maneuver_type,
+        extrapolated: false,
+      };
+    }
+  });
+  return (
+    best ?? {
+      pose: constantVelocityObstaclePoseAtTime(obstacle, predictionTimeSec),
+      probability: 1,
+      maneuver: 0,
+      extrapolated: true,
+    }
+  );
 }
 
 function bestPlatoonObjectPredictionTrajectory(
@@ -3123,76 +3112,6 @@ function constantVelocitySegment(
   ];
 }
 
-/** Clip or extend polyline so spatial length equals targetLength (= v×t). */
-function reshapePolylineToLength(
-  points: Point2D[],
-  targetLength: number,
-  extendDirX: number,
-  extendDirY: number,
-): Point2D[] {
-  const valid = validPoints(points);
-  if (targetLength <= 0.0) {
-    return [];
-  }
-  if (valid.length < 2) {
-    return [];
-  }
-
-  const clipped: Point2D[] = [valid[0]];
-  let accumulated = 0.0;
-  for (let index = 1; index < valid.length; ++index) {
-    const previous = valid[index - 1];
-    const current = valid[index];
-    const px = Number(previous.x);
-    const py = Number(previous.y);
-    const cx = Number(current.x);
-    const cy = Number(current.y);
-    const segmentLength = Math.hypot(cx - px, cy - py);
-    if (accumulated + segmentLength >= targetLength - 1.0e-6) {
-      const remaining = targetLength - accumulated;
-      const ratio =
-        segmentLength > 1.0e-6 ? remaining / segmentLength : 0.0;
-      clipped.push({
-        x: px + (cx - px) * ratio,
-        y: py + (cy - py) * ratio,
-      });
-      return clipped;
-    }
-    accumulated += segmentLength;
-    clipped.push(current);
-  }
-
-  const remaining = targetLength - accumulated;
-  if (remaining <= 1.0e-6) {
-    return clipped;
-  }
-  const last = clipped[clipped.length - 1];
-  const prev =
-    clipped.length >= 2 ? clipped[clipped.length - 2] : null;
-  let dirX = extendDirX;
-  let dirY = extendDirY;
-  if (prev != null) {
-    const dx = Number(last.x) - Number(prev.x);
-    const dy = Number(last.y) - Number(prev.y);
-    const dirLen = Math.hypot(dx, dy);
-    if (dirLen > 1.0e-6) {
-      dirX = dx / dirLen;
-      dirY = dy / dirLen;
-    }
-  }
-  const extendLen = Math.hypot(dirX, dirY);
-  if (extendLen < 1.0e-6) {
-    return clipped;
-  }
-  clipped.push({
-    x: Number(last.x) + (dirX / extendLen) * remaining,
-    y: Number(last.y) + (dirY / extendLen) * remaining,
-  });
-  return clipped;
-}
-
-const PREDICTION_SHAPE_HORIZON_SEC = 8.0;
-
 /** Sample polyline at ~spacingMeters (densify CV 2-point paths; thin dense predictions). */
 function densifyPolyline(
   points: Point2D[],
@@ -3279,26 +3198,13 @@ function obstacleMotionGreenTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   origin: Point2D,
   tHorizonSec: number,
-  forceKinematicTrajectory = false,
 ): Point2D[] {
-  const vx = finiteOr(obstacle.vx, 0);
-  const vy = finiteOr(obstacle.vy, 0);
-  const speed = Math.hypot(vx, vy);
-  const targetLength = speed * Math.max(0, tHorizonSec);
-  if (targetLength <= 1.0e-3) {
+  const predicted = validPoints(
+    bestObstaclePredictionTrajectory(obstacle, tHorizonSec),
+  );
+  if (predicted.length < 2) {
     return [];
   }
-  if (forceKinematicTrajectory) {
-    return constantVelocitySegment(origin, vx, vy, tHorizonSec);
-  }
-
-  const predicted = validPoints(
-    bestObstaclePredictionTrajectory(
-      obstacle,
-      PREDICTION_SHAPE_HORIZON_SEC,
-      forceKinematicTrajectory,
-    ),
-  );
   const path: Point2D[] = [origin];
   predicted.forEach((point) => {
     const last = path[path.length - 1];
@@ -3311,10 +3217,7 @@ function obstacleMotionGreenTrajectory(
       path.push(point);
     }
   });
-  if (path.length >= 2) {
-    return reshapePolylineToLength(path, targetLength, vx, vy);
-  }
-  return constantVelocitySegment(origin, vx, vy, tHorizonSec);
+  return path.length >= 2 ? path : [];
 }
 
 function drawObstacleMotionOverlay(
@@ -3323,7 +3226,6 @@ function drawObstacleMotionOverlay(
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
-  forceKinematicTrajectory = false,
 ): void {
   const vx = finiteOr(obstacle.vx, 0);
   const vy = finiteOr(obstacle.vy, 0);
@@ -3331,7 +3233,6 @@ function drawObstacleMotionOverlay(
     obstacle,
     origin,
     tHorizonSec,
-    forceKinematicTrajectory,
   );
   if (greenTrajectory.length >= 2) {
     drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
@@ -3347,7 +3248,7 @@ function predictionHorizonSec(frame: SafetyGuardianDebugFrame): number {
   return Number.isFinite(horizon) && horizon > 0 ? horizon : DEFAULT_TIME_DOMAIN_SEC;
 }
 
-/** Align viz / hover with collision.use_kinematic_trajectory. */
+/** Collision config; pause-time obstacle pose follows this source, not the drawn polyline. */
 function useKinematicTrajectoryForCollision(
   frame: SafetyGuardianDebugFrame | null | undefined,
 ): boolean {
@@ -3355,7 +3256,10 @@ function useKinematicTrajectoryForCollision(
   if (collision?.use_kinematic_trajectory != null) {
     return collision.use_kinematic_trajectory === true;
   }
-  return collision?.use_constant_velocity_trajectory === true;
+  if (collision?.use_constant_velocity_trajectory != null) {
+    return collision.use_constant_velocity_trajectory === true;
+  }
+  return true;
 }
 
 function severityShort(severity: string | null | undefined): string {
@@ -3482,7 +3386,7 @@ function egoFrontBumperDistanceM(
   return maxLongitudinal > 0.1 ? maxLongitudinal : 4.0;
 }
 
-/** Light green = passable debug (incl. farther same-side leftovers). Dark green = lat_search. */
+/** Light green = passable, dark green = lat_search. Narrow strip at rear-axle s on the lead. */
 function drawSearchSpacePassable(
   graphics: Graphics,
   frame: SafetyGuardianDebugFrame,
@@ -3502,17 +3406,25 @@ function drawSearchSpacePassable(
     return;
   }
 
-  const center = egoCenterForView(transform);
-  const heading = finiteOr(frame.ego.heading, 0);
-  const cosHeading = Math.cos(heading);
-  const sinHeading = Math.sin(heading);
-  // Vehicle frame: x forward, y left (matches free-l signed l).
-  const forwardX = cosHeading;
-  const forwardY = sinHeading;
-  const leftX = -sinHeading;
-  const leftY = cosHeading;
-  const stripCenterS = egoFrontBumperDistanceM(frame, transform) + 5.0;
+  const leadPoints = leadReferenceLinePoints(frame);
+  const leadEgoS =
+    finiteNumber(freeL.ego_s_m) ?? egoArcLengthOnPolyline(leadPoints);
+  const leadPose =
+    leadPoints.length >= 2 && leadEgoS != null
+      ? polylinePoseAtArcLength(leadPoints, leadEgoS)
+      : null;
   const halfThickness = 0.5;
+  const heading =
+    leadPose != null ? leadPose.heading : finiteOr(frame.ego.heading, 0);
+  const origin =
+    leadPose != null
+      ? { x: leadPose.x, y: leadPose.y }
+      : egoCenterForView(transform);
+  const forwardX = Math.cos(heading);
+  const forwardY = Math.sin(heading);
+  const leftX = -Math.sin(heading);
+  const leftY = Math.cos(heading);
+  const lOrigin = leadPose != null ? 0 : finiteOr(freeL.ego_l_m, 0);
 
   const drawIntervals = (
     intervals: typeof passable,
@@ -3529,24 +3441,24 @@ function drawSearchSpacePassable(
       if (lMin == null || lMax == null || lMax <= lMin) {
         continue;
       }
-      const s0 = stripCenterS - halfThickness;
-      const s1 = stripCenterS + halfThickness;
+      const y0 = lMin - lOrigin;
+      const y1 = lMax - lOrigin;
       const polygon: Point2D[] = [
         {
-          x: finiteOr(center.x, 0) + s0 * forwardX + lMax * leftX,
-          y: finiteOr(center.y, 0) + s0 * forwardY + lMax * leftY,
+          x: origin.x - halfThickness * forwardX + y1 * leftX,
+          y: origin.y - halfThickness * forwardY + y1 * leftY,
         },
         {
-          x: finiteOr(center.x, 0) + s1 * forwardX + lMax * leftX,
-          y: finiteOr(center.y, 0) + s1 * forwardY + lMax * leftY,
+          x: origin.x + halfThickness * forwardX + y1 * leftX,
+          y: origin.y + halfThickness * forwardY + y1 * leftY,
         },
         {
-          x: finiteOr(center.x, 0) + s1 * forwardX + lMin * leftX,
-          y: finiteOr(center.y, 0) + s1 * forwardY + lMin * leftY,
+          x: origin.x + halfThickness * forwardX + y0 * leftX,
+          y: origin.y + halfThickness * forwardY + y0 * leftY,
         },
         {
-          x: finiteOr(center.x, 0) + s0 * forwardX + lMin * leftX,
-          y: finiteOr(center.y, 0) + s0 * forwardY + lMin * leftY,
+          x: origin.x - halfThickness * forwardX + y0 * leftX,
+          y: origin.y - halfThickness * forwardY + y0 * leftY,
         },
       ];
       drawPolygon(graphics, polygon, transform, fillColor, strokeColor, alpha, 2.5);
@@ -3907,13 +3819,10 @@ function drawLateralEscape(
     };
     drawArrow(graphics, start, end, transform, color, isActive ? 4.8 : 4);
     const isFollowed = id.startsWith("FOLLOWED:");
+    const idBody = isFollowed ? id.slice("FOLLOWED:".length) : id;
     addLabel(
       labels,
-      `${isFollowed ? "FOLLOWED" : isFinal ? "FINAL PLAN" : "ESC CAND"} ${direction || "ESC"} ${formatMetric(
-        candidate.lateral_shift_m,
-        2,
-        "m",
-      )}`,
+      `${isFollowed ? "FOLLOWED" : isFinal ? "FINAL PLAN" : "ESC CAND"} ${idBody}`,
       end,
       transform,
       color,
@@ -4704,11 +4613,11 @@ function drawFrame(
       occStyle.width,
     );
     if (polygon.has_velocity === true) {
-      const center = centerOfPoints(displayPoints);
-      if (center != null) {
+      const motionOrigin = centerOfPoints(polygon.points);
+      if (motionOrigin != null) {
         drawConstantVelocityMotion(
           targetLayer,
-          center,
+          motionOrigin,
           finiteOr(polygon.vx, 0),
           finiteOr(polygon.vy, 0),
           transform,
@@ -4740,22 +4649,23 @@ function drawFrame(
         occStyle.alpha,
         occStyle.width,
       );
-      const center = centerOfPoints(displayPolygon);
+      const displayCenter = centerOfPoints(displayPolygon);
+      const motionOrigin = centerOfPoints(polygon.points);
       if (
-        center != null &&
+        motionOrigin != null &&
         kind === "dynamic" &&
         polygon.has_velocity === true
       ) {
         drawConstantVelocityMotion(
           layer,
-          center,
+          motionOrigin,
           finiteOr(polygon.vx, 0),
           finiteOr(polygon.vy, 0),
           transform,
           timeDomainHorizonSec,
         );
       }
-      if (center != null && (isVirtual || kind === "dynamic")) {
+      if (displayCenter != null && (isVirtual || kind === "dynamic")) {
         const idText =
           polygon.has_id && polygon.id != null
             ? String(polygon.id)
@@ -4763,7 +4673,7 @@ function drawFrame(
         addLabel(
           layers.labels,
           isVirtual ? `虚拟 occ ${idText}` : `dynamic occ ${idText}`,
-          center,
+          displayCenter,
           transform,
           occStyle.stroke,
           8,
@@ -4790,7 +4700,6 @@ function drawFrame(
 
   if (visibility.prediction) {
     const snapshotHorizonSec = predictionHorizonSec(frame);
-    const forceKinematic = useKinematicTrajectoryForCollision(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const futurePrediction = futureSnapshotMode
@@ -4798,7 +4707,7 @@ function drawFrame(
             obstacle,
             predictionTimeSec,
             snapshotHorizonSec,
-            forceKinematic,
+            useKinematicTrajectoryForCollision(frame),
           )
         : null;
       const displayPose = futurePrediction?.pose ?? null;
@@ -4809,10 +4718,11 @@ function drawFrame(
         displayPose != null && hasValidDimensions
           ? buildFootprint(displayPose, halfLength, halfWidth)
           : obstacle.polygon;
-      const displayCenter = displayPose ?? {
+      const currentCenter = {
         x: finiteOr(obstacle.x, 0),
         y: finiteOr(obstacle.y, 0),
       };
+      const displayCenter = displayPose ?? currentCenter;
       drawPolygon(
         layers.prediction,
         displayPolygon,
@@ -4836,10 +4746,9 @@ function drawFrame(
       drawObstacleMotionOverlay(
         layers.prediction,
         obstacle,
-        displayCenter,
+        currentCenter,
         transform,
         timeDomainHorizonSec,
-        forceKinematic,
       );
       const predictionClass = String(obstacle.classification ?? "").replace(
         "_fallback",
@@ -5279,14 +5188,13 @@ function inspectFrameAt(
 
   if (visibility.prediction) {
     const horizonSec = predictionHorizonSec(frame);
-    const forceKinematic = useKinematicTrajectoryForCollision(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const futurePrediction = futureSnapshotMode
         ? bestObstaclePredictionPose(
             obstacle,
             predictionTimeSec,
             horizonSec,
-            forceKinematic,
+            useKinematicTrajectoryForCollision(frame),
           )
         : null;
       const displayPose = futurePrediction?.pose ?? null;
@@ -5688,11 +5596,7 @@ function inspectFrameAt(
       ];
       consider(closest.distance, selected ? 2 : 4, 14, {
         kind: "Lateral Escape Candidate",
-        title: `${selected ? "final " : ""}${candidate.direction ?? "escape"} ${formatMetric(
-          candidate.lateral_shift_m,
-          2,
-          "m",
-        )}`,
+        title: `${selected ? "final " : ""}${id}`,
         color: colorNumberToCss(color),
         screenX: closest.closest.x,
         screenY: closest.closest.y,
@@ -5700,11 +5604,7 @@ function inspectFrameAt(
         selection: {
           kind: "lateral_escape_candidate",
           id,
-          title: `${selected ? "final " : ""}${candidate.direction ?? "escape"} ${formatMetric(
-            candidate.lateral_shift_m,
-            2,
-            "m",
-          )}`,
+          title: `${selected ? "final " : ""}${id}`,
           candidateId: id,
           index,
           fields,

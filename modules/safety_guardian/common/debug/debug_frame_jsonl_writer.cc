@@ -548,6 +548,8 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
   WriteNumber(space.lat_search_buffer_m, output);
   *output << ",\"lat_search_min_width_m\":";
   WriteNumber(space.lat_search_min_width_m, output);
+  *output << ",\"obstacle_buffer_m\":";
+  WriteNumber(space.obstacle_buffer_m, output);
   *output << ",\"ego_l_m\":";
   WriteNumber(space.ego_l_m, output);
   *output << ",\"occupied\":";

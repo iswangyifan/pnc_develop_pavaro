@@ -15,11 +15,10 @@ std::string LateralEscapeDirectionName(int direction_sign) {
   return direction_sign > 0 ? "LEFT" : "RIGHT";
 }
 
-std::string LateralEscapeCandidateId(int direction_sign,
-                                     double lateral_shift_m) {
+std::string LateralEscapeCandidateId(int direction_sign, double target_l_m) {
   std::ostringstream oss;
   oss << LateralEscapeDirectionName(direction_sign) << ":" << std::fixed
-      << std::setprecision(2) << std::max(0.0, lateral_shift_m);
+      << std::setprecision(2) << target_l_m;
   return oss.str();
 }
 

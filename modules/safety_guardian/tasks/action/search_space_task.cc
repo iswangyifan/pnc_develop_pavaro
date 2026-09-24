@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_rear_filter.h"
 #include "tasks/action/lateral_free_l_space.h"
 
@@ -41,9 +42,12 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
       std::max(0.0, config.lateral_escape.lat_search_buffer_m);
   const double lat_search_min_width_m =
       std::max(0.0, config.lateral_escape.lat_search_min_width_m);
+  const double obstacle_buffer_m = CollisionBufferOrZero(
+      config.lateral_escape.occupied_obstacle_buffer_m);
   space->lateral_free_l = BuildLateralFreeLSpace(
       frame.world_model(), frame.ego_model(), ego_front_x_m, ego_rear_x_m,
-      ego_half_width_m, lat_search_buffer_m, lat_search_min_width_m);
+      ego_half_width_m, lat_search_buffer_m, lat_search_min_width_m,
+      obstacle_buffer_m);
 }
 
 }  // namespace

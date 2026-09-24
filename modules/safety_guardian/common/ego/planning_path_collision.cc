@@ -14,6 +14,7 @@
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/foundation/safety_internal.h"
 #include "common/frame/frame.h"
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
@@ -78,7 +79,7 @@ bool QueryObjectOnPredictedPath(
   const auto clearance = QueryStaticPredictionPathCollision(
       predicted, objects, ego_geometry, trailer_jointed,
       kPlanningCollisionTtcSec,
-      /*broad_phase_expansion_m=*/0.0, /*lateral_buffer_m=*/0.0);
+      /*broad_phase_expansion_m=*/0.0);
   return IsImminentBodyOverlap(clearance);
 }
 
@@ -109,7 +110,12 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
     object.id = std::to_string(obstacle.id);
     object.index = obstacle.id;
     if (!BuildObstacleBoxPolygon(obstacle.x, obstacle.y, obstacle.heading,
-                                 obstacle.length, obstacle.width,
+                                 obstacle.length +
+                                     2.0 * CollisionBufferOrZero(
+                                               tractor_config.obstacle_buffer_m),
+                                 obstacle.width +
+                                     2.0 * CollisionBufferOrZero(
+                                               tractor_config.obstacle_buffer_m),
                                  &object.polygon)) {
       continue;
     }
@@ -132,7 +138,9 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
     CollisionQueryObject object;
     object.id = "occ/" + std::to_string(i);
     object.index = i;
-    object.polygon = OccPolygonToQueryPolygon(occ_polygons[i]);
+    object.polygon = geom::InflatePolygon(
+        OccPolygonToQueryPolygon(occ_polygons[i]),
+        CollisionBufferOrZero(occ_config.collision_buffer_m));
     if (object.polygon.size() < 3U) {
       continue;
     }

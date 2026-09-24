@@ -18,6 +18,7 @@
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
+#include "common/config/safety_guardian_config.h"
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/ego/ego_model.h"
@@ -232,14 +233,13 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
   ego_geometry.ego_half_width_m = 1.0;
   ego_geometry.ego_front_offset_m = 2.0;
   ego_geometry.ego_rear_offset_m = 1.0;
-  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
+  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
   ExpectTrue(obstacles.size() == 4,
              "scene should collect prediction and OCC obstacles");
 
   LateralEscapeConfig escape_config;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.8;
-  escape_config.lateral_buffer_m = 0.0;
   const std::vector<WorldModelTrajectoryPoint> trajectory = {
       MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0),
       MakeTrajectoryPoint(10.0, 0.0, 10.0, 1.0)};
@@ -275,7 +275,7 @@ void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
   world_model.processed_occ_polygons.emplace_back(dynamic_occ);
 
   EgoGeometryConfig ego_geometry;
-  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
+  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
   ExpectTrue(obstacles.size() == 2,
              "classified OCC should replace raw OCC fallback");
 
@@ -307,7 +307,7 @@ void TestSceneUsesClassifiedPredictionObstaclesWhenAvailable() {
   world_model.processed_prediction_obstacles.emplace_back(dynamic_obstacle);
 
   EgoGeometryConfig ego_geometry;
-  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model);
+  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
   ExpectTrue(obstacles.size() == 2,
              "classified prediction should replace raw prediction fallback");
 
@@ -347,7 +347,6 @@ void TestSearchFindsLeftEscapeWhenRightSideBlocked() {
   escape_config.max_consider_path_s_m = 30.0;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.1;
-  escape_config.lateral_buffer_m = 0.0;
   EgoGeometryConfig ego_geometry;
   ego_geometry.ego_half_width_m = 1.0;
   ego_geometry.ego_front_offset_m = 1.0;
@@ -429,6 +428,35 @@ void TestLtcpQuinticAvoidancePathConnectsEgoToOffsetLead() {
   ExpectNear(theta_at_ds, 0.0, 0.05, "s=ds heading should be parallel to lead");
   ExpectNear(y_tail, shift_m, 0.08,
              "after ds the path should hold target_l on the lead line");
+}
+
+void TestLtcpQuinticStartsWithEgoHeading() {
+  WorldModel world_model;
+  world_model.has_lead_reference_line = true;
+  world_model.lead_reference_line.id = "lead";
+  world_model.lead_reference_line.type = "REFERENCE_LINE_LEAD_VEHICLE";
+  const double lead_heading = 10.0 * M_PI / 180.0;
+  for (int i = -10; i <= 80; ++i) {
+    const double s = static_cast<double>(i);
+    world_model.lead_reference_line.points.push_back(WorldModelLanePoint{
+        s * std::cos(lead_heading), s * std::sin(lead_heading)});
+  }
+
+  EgoModel ego_model;
+  ego_model.has_chassis = true;
+  ego_model.chassis.valid = true;
+  ego_model.chassis.speed_mps = 10.0;
+
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 40.0;
+  const auto path = BuildLateralEscapeAvoidancePath(
+      world_model, ego_model, {}, 1, 2.0, escape_config);
+  ExpectTrue(path.size() >= 2, "yawed-lead quintic should still sample");
+  if (path.empty()) {
+    return;
+  }
+  ExpectNear(path.front().theta, 0.0, 0.05,
+             "s=0 heading must match current ego heading, not the lead tangent");
 }
 
 WorldModel MakeStraightLeadWorld(double y = 0.0) {
@@ -1298,7 +1326,7 @@ void TestFilterForceIncludesPrimaryTarget() {
   const std::vector<WorldModelTrajectoryPoint> trajectory = {
       MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0),
       MakeTrajectoryPoint(10.0, 0.0, 10.0, 1.0)};
-  const auto collected = CollectLateralEscapeObstaclePolygons(world_model);
+  const auto collected = CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
   const auto without = FilterLateralEscapeObstaclePolygonsForSearch(
       collected, trajectory, escape_config, ego_geometry);
   ExpectTrue(without.empty(),
@@ -1307,6 +1335,171 @@ void TestFilterForceIncludesPrimaryTarget() {
       collected, trajectory, escape_config, ego_geometry, "99");
   ExpectTrue(with.size() == 1 && with.front().source_id == "99",
              "force-include must keep MotionPlanner primary target");
+}
+
+void TestFilterDropsAlreadyOverlappingCurrentEgo() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle squeezer = MakeObstacle(99991, 0.2, -2.8, 8.0, 2.5);
+  squeezer.is_static = false;
+  squeezer.vx = 12.0;
+  world_model.processed_prediction_obstacles.push_back(squeezer);
+  WorldModelObstacle ahead = MakeObstacle(7, 20.0, 0.0, 4.0, 2.0);
+  ahead.is_static = true;
+  world_model.processed_prediction_obstacles.push_back(ahead);
+
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.275;
+  ego_geometry.ego_front_offset_m = 6.521;
+  ego_geometry.ego_rear_offset_m = 1.454;
+  ego_geometry.collision_buffer_m = 0.2;
+  LateralEscapeConfig escape_config;
+  escape_config.lateral_shift_m = 3.5;
+  escape_config.required_clearance_m = 0.8;
+  const std::vector<WorldModelTrajectoryPoint> trajectory = {
+      MakeTrajectoryPoint(0.0, 0.0, 0.0, 0.0),
+      MakeTrajectoryPoint(10.0, 0.0, 10.0, 1.0)};
+  const auto collected =
+      CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
+  ExpectTrue(collected.size() == 2,
+             "scene should collect overlapping squeezer and ahead obstacle");
+  const auto filtered = FilterLateralEscapeObstaclePolygonsForSearch(
+      collected, trajectory, escape_config, ego_geometry);
+  ExpectTrue(filtered.size() == 1 && filtered.front().source_id == "7",
+             "t=0 overlapping squeezer should be dropped from search");
+  const auto force_kept = FilterLateralEscapeObstaclePolygonsForSearch(
+      collected, trajectory, escape_config, ego_geometry, "99991");
+  ExpectTrue(force_kept.size() == 1 && force_kept.front().source_id == "7",
+             "force-include must not keep a t=0 overlapping peel-away target");
+}
+
+void TestSearchPeelsAwayFromAlreadyOverlappingSqueezer() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle squeezer = MakeObstacle(99991, 0.2, -2.8, 8.0, 2.5);
+  squeezer.is_static = false;
+  squeezer.vx = 12.0;
+  world_model.processed_prediction_obstacles.push_back(squeezer);
+
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.275;
+  ego_geometry.ego_front_offset_m = 6.521;
+  ego_geometry.ego_rear_offset_m = 1.454;
+  ego_geometry.collision_buffer_m = 0.2;
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 30.0;
+  escape_config.lateral_shift_m = 3.5;
+  escape_config.required_clearance_m = 0.1;
+  const auto trajectory = BuildStraightTrajectory();
+  const auto collected =
+      CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+  const auto filtered = FilterLateralEscapeObstaclePolygonsForSearch(
+      collected, trajectory, escape_config, ego_geometry);
+  ExpectTrue(filtered.empty(),
+             "overlapping squeezer should be excluded before search");
+  LateralEscapeSideDebug left_debug;
+  const auto left = EvaluateBestLateralEscapeOption(
+      world_model, trajectory, filtered, escape_config, ego_geometry, 1,
+      deadline, &left_debug, nullptr);
+  ExpectTrue(left.valid,
+             "left peel-away should succeed after dropping t=0 overlap");
+  ExpectTrue(left.lateral_shift_m > 0.0,
+             "left peel-away should pick a positive offset");
+}
+
+void TestCollectDropsT0CollisionInfoSqueezer() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle squeezer = MakeObstacle(99991, 1.28, -3.08, 8.0, 2.5);
+  squeezer.is_static = false;
+  squeezer.vx = 11.56;
+  squeezer.collision_info.has_collision = true;
+  squeezer.collision_info.ttc_sec = 0.0;
+  squeezer.collision_info.path_s = 0.0;
+  world_model.processed_prediction_obstacles.push_back(squeezer);
+  WorldModelObstacle ahead = MakeObstacle(14309, 16.08, 3.69, 4.93, 1.89);
+  ahead.is_static = false;
+  ahead.vx = 15.12;
+  world_model.processed_prediction_obstacles.push_back(ahead);
+
+  const auto collected =
+      CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
+  ExpectTrue(collected.size() == 1 && collected.front().source_id == "14309",
+             "t=0 collision_info squeezer should not enter escape search");
+}
+
+void TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle squeezer = MakeObstacle(99991, 1.28, -3.08, 8.0, 2.5);
+  squeezer.is_static = false;
+  squeezer.vx = 11.56;
+  squeezer.collision_info.has_collision = true;
+  squeezer.collision_info.ttc_sec = 0.0;
+  squeezer.collision_info.path_s = 0.0;
+  world_model.processed_prediction_obstacles.push_back(squeezer);
+
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.275;
+  ego_geometry.ego_front_offset_m = 6.521;
+  ego_geometry.ego_rear_offset_m = 1.454;
+  ego_geometry.collision_buffer_m = 0.3;
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 30.0;
+  escape_config.lateral_shift_m = 3.5;
+  escape_config.required_clearance_m = 0.1;
+  const auto trajectory = BuildStraightTrajectory();
+  SafetyGuardianConfig config;
+  config.ego_geometry = ego_geometry;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.2;
+  const auto collected =
+      CollectLateralEscapeObstaclePolygons(world_model, config);
+  ExpectTrue(collected.empty(),
+             "near-miss t=0 collision_info squeezer should be dropped in collect");
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+  LateralEscapeSideDebug left_debug;
+  const auto left = EvaluateBestLateralEscapeOption(
+      world_model, trajectory, collected, escape_config, ego_geometry, 1,
+      deadline, &left_debug, nullptr);
+  ExpectTrue(left.valid,
+             "left peel-away should succeed once the t=0 squeezer is ignored");
+  ExpectTrue(left.lateral_shift_m > 0.0 && left.lateral_shift_m < 1.0,
+             "left peel-away should take a small offset, not a 3.6m lane jump");
+}
+
+void TestSearchSkipsT0OverlappingSqueezerWithoutFilter() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle squeezer = MakeObstacle(99991, 0.2, -2.8, 8.0, 2.5);
+  squeezer.is_static = false;
+  squeezer.vx = 12.0;
+  world_model.processed_prediction_obstacles.push_back(squeezer);
+
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.275;
+  ego_geometry.ego_front_offset_m = 6.521;
+  ego_geometry.ego_rear_offset_m = 1.454;
+  ego_geometry.collision_buffer_m = 0.2;
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 30.0;
+  escape_config.lateral_shift_m = 3.5;
+  escape_config.required_clearance_m = 0.1;
+  const auto trajectory = BuildStraightTrajectory();
+  const auto collected =
+      CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+  LateralEscapeSideDebug left_debug;
+  const auto left = EvaluateBestLateralEscapeOption(
+      world_model, trajectory, collected, escape_config, ego_geometry, 1,
+      deadline, &left_debug, nullptr);
+  ExpectTrue(left.valid,
+             "left search should skip an obstacle that already overlaps at t=0");
+  ExpectTrue(left.lateral_shift_m > 0.0,
+             "left search should still pick a positive offset");
 }
 
 void TestTrackingFailsafeOnLateralTrackingError() {
@@ -1582,6 +1775,7 @@ int main() {
   deepway::safety_guardian::TestSearchFindsLeftEscapeWhenRightSideBlocked();
   deepway::safety_guardian::
       TestLtcpQuinticAvoidancePathConnectsEgoToOffsetLead();
+  deepway::safety_guardian::TestLtcpQuinticStartsWithEgoHeading();
   deepway::safety_guardian::TestLtcpStitchStartsFromPreviousQuintic();
   deepway::safety_guardian::TestLtcpStitchRejectsWhenErrorExceedsLimit();
   deepway::safety_guardian::
@@ -1630,6 +1824,14 @@ int main() {
   deepway::safety_guardian::
       TestTrajectoryTrackingClearsCandidateWithoutAction();
   deepway::safety_guardian::TestFilterForceIncludesPrimaryTarget();
+  deepway::safety_guardian::TestFilterDropsAlreadyOverlappingCurrentEgo();
+  deepway::safety_guardian::
+      TestSearchPeelsAwayFromAlreadyOverlappingSqueezer();
+  deepway::safety_guardian::TestCollectDropsT0CollisionInfoSqueezer();
+  deepway::safety_guardian::
+      TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer();
+  deepway::safety_guardian::
+      TestSearchSkipsT0OverlappingSqueezerWithoutFilter();
   deepway::safety_guardian::TestTrackingFailsafeOnLateralTrackingError();
   deepway::safety_guardian::
       TestTrackingTestModeFollowsPlanningInsteadOfAvoidance();

@@ -18,6 +18,7 @@
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/geometry/collision_decision_stage.h"
 #include "common/ego/ego_predicted_trajectory.h"
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
@@ -79,19 +80,22 @@ bool IsInEgoDrivingCorridor(
     return false;
   }
   const double obstacle_half_width = obstacle.width * 0.5;
-  const double lateral_limit = ego_geometry.ego_half_width_m + obstacle_half_width +
-                               config.lateral_buffer_m;
+  const double lateral_limit =
+      ego_geometry.ego_half_width_m +
+      CollisionBufferOrZero(ego_geometry.collision_buffer_m) +
+      obstacle_half_width + CollisionBufferOrZero(config.obstacle_buffer_m);
   return std::fabs(obstacle.y) <= lateral_limit;
 }
 
 bool BuildObstaclePolygon(const WorldModelObstacle& obstacle,
-                          Polygon2D* polygon) {
+                          double obstacle_buffer_m, Polygon2D* polygon) {
   if (polygon == nullptr || !geom::IsFinite(obstacle.x) ||
       !geom::IsFinite(obstacle.y)) {
     return false;
   }
-  const double half_length = obstacle.length * 0.5;
-  const double half_width = obstacle.width * 0.5;
+  const double buffer = CollisionBufferOrZero(obstacle_buffer_m);
+  const double half_length = obstacle.length * 0.5 + buffer;
+  const double half_width = obstacle.width * 0.5 + buffer;
   const double heading =
       geom::IsFinite(obstacle.heading) ? obstacle.heading : 0.0;
   Point2D center;
@@ -109,34 +113,6 @@ struct PathCollisionClearance {
   CollisionContactDetail contact_detail;
   std::string decision_stage;
 };
-
-CollisionQueryVehicleShape BuildPredictionEgoShape(
-    const EgoGeometryConfig& ego_geometry,
-    const std::string& label,
-    double lateral_buffer_m) {
-  CollisionQueryVehicleShape shape;
-  shape.label = label;
-  shape.body = "TRACTOR";
-  shape.ego_half_width_m = ego_geometry.ego_half_width_m;
-  shape.ego_front_offset_m = ego_geometry.ego_front_offset_m;
-  shape.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
-  shape.lateral_buffer_m = lateral_buffer_m;
-  return shape;
-}
-
-CollisionQueryVehicleShape BuildPredictionTrailerShape(
-    const TrailerCollisionConfig& config,
-    const std::string& label,
-    double lateral_buffer_m) {
-  CollisionQueryVehicleShape shape;
-  shape.label = label;
-  shape.body = "TRAILER";
-  shape.ego_half_width_m = config.trailer_half_width_m;
-  shape.ego_front_offset_m = config.trailer_front_offset_m;
-  shape.ego_rear_offset_m = config.trailer_rear_offset_m;
-  shape.lateral_buffer_m = lateral_buffer_m;
-  return shape;
-}
 
 CollisionQueryObject BuildCollisionObject(const WorldModelObstacle& obstacle,
                                           const Polygon2D& polygon) {
@@ -176,7 +152,8 @@ PathCollisionClearance QueryPredictionPathCollision(
     bool trailer_jointed) {
   PathCollisionClearance clearance;
   Polygon2D obstacle_polygon;
-  if (!BuildObstaclePolygon(obstacle, &obstacle_polygon)) {
+  if (!BuildObstaclePolygon(obstacle, config.obstacle_buffer_m,
+                            &obstacle_polygon)) {
     return clearance;
   }
   if (!predicted_path.HasTimeTrajectory()) {
@@ -188,8 +165,7 @@ PathCollisionClearance QueryPredictionPathCollision(
 
   const auto sample_clearance = QueryStaticPredictionPathCollision(
       predicted_path, objects, ego_geometry, trailer_jointed,
-      config.future_trajectory_horizon_sec, /*broad_phase_expansion_m=*/0.0,
-      config.lateral_buffer_m);
+      config.future_trajectory_horizon_sec, /*broad_phase_expansion_m=*/0.0);
   clearance.valid = sample_clearance.valid;
   clearance.body_clearance_m = sample_clearance.body_clearance_m;
   clearance.buffered_clearance_m = sample_clearance.buffered_clearance_m;
@@ -202,13 +178,14 @@ PathCollisionClearance QueryPredictionPathCollision(
 bool BuildObstacleFuturePolygon(
     const WorldModelObstacle& obstacle,
     const WorldModelObstacle::TrajectoryPoint& point,
-    Polygon2D* polygon) {
+    double obstacle_buffer_m, Polygon2D* polygon) {
   if (polygon == nullptr || !geom::IsFinite(point.x) ||
       !geom::IsFinite(point.y)) {
     return false;
   }
-  const double half_length = obstacle.length * 0.5;
-  const double half_width = obstacle.width * 0.5;
+  const double buffer = CollisionBufferOrZero(obstacle_buffer_m);
+  const double half_length = obstacle.length * 0.5 + buffer;
+  const double half_width = obstacle.width * 0.5 + buffer;
   const double heading =
       geom::IsFinite(point.theta) ? point.theta : obstacle.heading;
   Point2D center;
@@ -304,13 +281,14 @@ std::vector<FutureCoarseWindow> BuildFutureCoarseWindows(
 bool ExpandObstacleAabbAtTime(
     const WorldModelObstacle& obstacle,
     const WorldModelObstacle::PredictionTrajectory& trajectory,
-    double time_sec, geom::Aabb2D* bounds) {
+    double time_sec, double obstacle_buffer_m, geom::Aabb2D* bounds) {
   WorldModelObstacle::TrajectoryPoint point;
   if (!SamplePredictionTrajectory(trajectory, time_sec, &point)) {
     return false;
   }
   Polygon2D obstacle_polygon;
-  if (!BuildObstacleFuturePolygon(obstacle, point, &obstacle_polygon)) {
+  if (!BuildObstacleFuturePolygon(obstacle, point, obstacle_buffer_m,
+                                  &obstacle_polygon)) {
     return false;
   }
   geom::ExpandAabb(obstacle_polygon, bounds);
@@ -590,6 +568,7 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
     geom::Aabb2D obstacle_horizon_bounds;
     for (const auto* sample : horizon_samples) {
       ExpandObstacleAabbAtTime(obstacle, trajectory, sample->relative_time,
+                               config.obstacle_buffer_m,
                                &obstacle_horizon_bounds);
     }
     if (!EgoHorizonMayOverlap(predicted_path, trailer_jointed, trailer_config,
@@ -616,6 +595,7 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
       geom::Aabb2D obstacle_window_bounds;
       for (const auto* sample : window.samples) {
         ExpandObstacleAabbAtTime(obstacle, trajectory, sample->relative_time,
+                                 config.obstacle_buffer_m,
                                  &obstacle_window_bounds);
       }
       if (!EgoCoarseEnvelopeMayOverlap(*window.representative, trailer_jointed,
@@ -648,19 +628,16 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
           continue;
         }
         Polygon2D obstacle_polygon;
-        if (!BuildObstacleFuturePolygon(obstacle, point, &obstacle_polygon)) {
+        if (!BuildObstacleFuturePolygon(obstacle, point,
+                                        config.obstacle_buffer_m,
+                                        &obstacle_polygon)) {
           continue;
         }
-        const Polygon2D buffered_tractor = geom::BuildVehicleBoxFromReference(
-            {occ.x, occ.y}, occ.theta, ego_geometry.ego_front_offset_m,
-            ego_geometry.ego_rear_offset_m,
-            ego_geometry.ego_half_width_m + config.lateral_buffer_m);
         double body_clearance = QueryPolygonClearanceInline(
             occ.tractor_polygon, obstacle_polygon, broad_expand);
-        double buffered_clearance = QueryPolygonClearanceInline(
-            buffered_tractor, obstacle_polygon, broad_expand);
+        double buffered_clearance = body_clearance;
         if (debug != nullptr) {
-          debug->dynamic_precise_distance_count += 2;
+          ++debug->dynamic_precise_distance_count;
         }
         WorldModelTrajectoryPoint collision_body_point;
         collision_body_point.x = occ.x;
@@ -670,22 +647,13 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
         collision_body_point.relative_time = time_sec;
         Polygon2D collision_body_polygon = occ.tractor_polygon;
         CollisionQueryVehicleShape collision_body_shape =
-            BuildPredictionEgoShape(ego_geometry, "body", 0.0);
+            MakeCollisionTractorShape(ego_geometry, "body");
 
         if (trailer_jointed && trailer_config.enabled && occ.trailer_valid) {
-          const Polygon2D buffered_trailer =
-              geom::BuildVehicleBoxFromReference(
-                  {occ.trailer_axle_x, occ.trailer_axle_y}, occ.trailer_heading,
-                  trailer_config.trailer_front_offset_m,
-                  trailer_config.trailer_rear_offset_m,
-                  trailer_config.trailer_half_width_m +
-                      config.lateral_buffer_m);
           const double trailer_body_clearance = QueryPolygonClearanceInline(
               occ.trailer_polygon, obstacle_polygon, broad_expand);
-          const double trailer_buffered_clearance = QueryPolygonClearanceInline(
-              buffered_trailer, obstacle_polygon, broad_expand);
           if (debug != nullptr) {
-            debug->dynamic_precise_distance_count += 2;
+            ++debug->dynamic_precise_distance_count;
           }
           if (trailer_body_clearance < body_clearance) {
             body_clearance = trailer_body_clearance;
@@ -696,11 +664,10 @@ FutureCollisionResult EvaluateFutureTrajectoryCollision(
             collision_body_point.articulation_angle_rad =
                 geom::NormalizeAngle(occ.theta - occ.trailer_heading);
             collision_body_polygon = occ.trailer_polygon;
-            collision_body_shape =
-                BuildPredictionTrailerShape(trailer_config, "trailer_body", 0.0);
+            collision_body_shape = MakeCollisionTrailerShape(
+                trailer_config, ego_geometry, "trailer_body");
           }
-          buffered_clearance =
-              std::min(buffered_clearance, trailer_buffered_clearance);
+          buffered_clearance = body_clearance;
         }
 
         const bool body_overlap = body_clearance <= geom::kEpsilon;
@@ -1033,7 +1000,8 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       continue;
     }
     Polygon2D obstacle_polygon;
-    if (BuildObstaclePolygon(obstacle, &obstacle_polygon) &&
+    if (BuildObstaclePolygon(obstacle, config.obstacle_buffer_m,
+                             &obstacle_polygon) &&
         collision_rear_filter::IsEntirelyBehindIgnoreZone(
             collision_rear_filter::MaxPolygonX(obstacle_polygon), rear_x,
             ignore_behind_m)) {

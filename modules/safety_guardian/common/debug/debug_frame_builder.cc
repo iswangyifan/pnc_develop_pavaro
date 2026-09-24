@@ -1587,11 +1587,11 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.id = obstacle.id;
   debug_obstacle.x = obstacle.x;
   debug_obstacle.y = obstacle.y;
-  debug_obstacle.heading = obstacle.heading;
   const WorldModelObstacle* processed =
       FindProcessedPredictionObstacle(world_model, obstacle.id);
   const WorldModelObstacle& kinematics =
       processed != nullptr ? *processed : obstacle;
+  debug_obstacle.heading = kinematics.heading;
   debug_obstacle.vx = kinematics.vx;
   debug_obstacle.vy = kinematics.vy;
   debug_obstacle.has_acceleration = kinematics.has_acceleration;

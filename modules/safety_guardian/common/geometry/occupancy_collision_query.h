@@ -32,8 +32,7 @@ OccupancyPathCollisionClearance QueryOccupancyPathCollision(
     const std::vector<CollisionQueryObject>& objects,
     const EgoGeometryConfig& ego_geometry,
     bool trailer_jointed,
-    double broad_phase_expansion_m,
-    double lateral_buffer_m);
+    double broad_phase_expansion_m);
 
 // Static prediction obstacles: coarse time-window envelopes on samples, then
 // per-sample polygon refine inside hit windows.
@@ -43,8 +42,7 @@ OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     const EgoGeometryConfig& ego_geometry,
     bool trailer_jointed,
     double horizon_sec,
-    double broad_phase_expansion_m,
-    double lateral_buffer_m);
+    double broad_phase_expansion_m);
 
 }  // namespace safety_guardian
 }  // namespace deepway

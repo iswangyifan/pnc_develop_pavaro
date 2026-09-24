@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/geometry2d.h"
 
 namespace deepway {
@@ -432,21 +433,25 @@ bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
 void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
                           const std::vector<RefVertex>& reference,
                           double time_sec, double ego_speed_mps, double s_min,
-                          double s_max, std::vector<LateralLInterval>* occupied) {
+                          double s_max, double obstacle_buffer_m,
+                          std::vector<LateralLInterval>* occupied) {
   SamplePose pose;
   if (!SampleMovingPose(obstacle, time_sec, &pose)) {
     return;
   }
-  // Predictions are in the current vehicle axes with absolute motion; remove
-  // ego travel so the pose is relative to the ego at time t.
-  pose.x -= ego_speed_mps * time_sec;
-  const double half_length = std::max(0.0, obstacle.length) * 0.5;
-  const double half_width = std::max(0.0, obstacle.width) * 0.5;
+  // Predictions are in the current vehicle frame with absolute motion. Rewind
+  // along the lead (s -= v * t) so a co-moving object stays in the current
+  // bumper window. Do not subtract from vehicle x: after AES the lead is
+  // yawed relative to ego, and an x-shift leaks v*t*sin(heading) into l.
+  const double buffer = CollisionBufferOrZero(obstacle_buffer_m);
+  const double half_length = std::max(0.0, obstacle.length) * 0.5 + buffer;
+  const double half_width = std::max(0.0, obstacle.width) * 0.5 + buffer;
   const geom::Polygon2D corners = geom::BuildOrientedBox(
       {pose.x, pose.y}, pose.heading, half_length, half_width);
   if (corners.empty()) {
     return;
   }
+  const double s_rewind = ego_speed_mps * time_sec;
   double l_min = std::numeric_limits<double>::infinity();
   double l_max = -std::numeric_limits<double>::infinity();
   bool in_window = false;
@@ -456,7 +461,8 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
     if (!ProjectToReference(reference, corner.x, corner.y, &s, &l)) {
       continue;
     }
-    if (s < s_min || s > s_max) {
+    const double s_rel = s - s_rewind;
+    if (s_rel < s_min || s_rel > s_max) {
       continue;
     }
     in_window = true;
@@ -529,7 +535,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double ego_rear_x_m,
                                          double ego_half_width_m,
                                          double lat_search_buffer_m,
-                                         double lat_search_min_width_m) {
+                                         double lat_search_min_width_m,
+                                         double obstacle_buffer_m) {
   LateralFreeLSpace result;
   result.horizon_sec = kHorizonSec;
   result.sample_dt_sec = kSampleDtSec;
@@ -537,6 +544,7 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   result.ego_half_width_m = std::max(0.0, ego_half_width_m);
   result.lat_search_buffer_m = std::max(0.0, lat_search_buffer_m);
   result.lat_search_min_width_m = std::max(0.0, lat_search_min_width_m);
+  result.obstacle_buffer_m = CollisionBufferOrZero(obstacle_buffer_m);
   if (!world_model.HasLeadReferenceLine()) {
     result.invalid_reason = "no lead reference line";
     return result;
@@ -598,7 +606,7 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     const double time_sec = index * kSampleDtSec;
     for (const auto* obstacle : moving) {
       OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
-                           s_max, &occupied);
+                           s_max, result.obstacle_buffer_m, &occupied);
     }
   }
   result.occupied = MergeOccupied(std::move(occupied));

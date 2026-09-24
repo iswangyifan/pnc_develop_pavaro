@@ -456,8 +456,6 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
         ego_model->State().yaw_rate,
         guardian_config.ego_predicted_trajectory);
   }
-  const auto unadjusted_planning_path =
-      BuildPlanningPathGeometry(*primary_driver);
   const auto adjusted_planning_path =
       BuildTrackingAdjustedPlanningPath(*primary_driver);
   const auto& body = input.chassis_snapshot.vehicle_body_info();
@@ -473,22 +471,16 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                return IsUsablePathPoint(point);
                              });
       };
-  const bool has_unadjusted_planning_path =
-      CountUsablePathPoints(unadjusted_planning_path) >= 2U;
   const bool has_planning_path =
       CountUsablePathPoints(adjusted_planning_path) >= 2U;
 
-  ego_model->planning_ego_predicted_trajectory.Clear();
-  if (has_unadjusted_planning_path) {
-    BuildEgoPredictedTrajectory(
-        *ego_model, unadjusted_planning_path, motion,
-        guardian_config.ego_predicted_trajectory,
-        guardian_config.ego_geometry,
-        guardian_config.ego_geometry.trailer,
-        &ego_model->planning_ego_predicted_trajectory);
-    ego_model->planning_ego_predicted_trajectory.source =
-        EgoPredictedTrajectorySource::PLANNING;
-  }
+  // FSM IDLE check: occupancy at planning.trajectory timed poses (LTCP Mode A).
+  BuildEgoPredictedFromTimedTrajectory(
+      *ego_model, primary_driver->planning.trajectory,
+      guardian_config.ego_predicted_trajectory,
+      guardian_config.ego_geometry,
+      guardian_config.ego_geometry.trailer,
+      &ego_model->planning_ego_predicted_trajectory);
 
   std::vector<WorldModelTrajectoryPoint> followed_escape_path;
   const bool has_followed_escape = LoadFollowedEscapePathInCurrentFrame(

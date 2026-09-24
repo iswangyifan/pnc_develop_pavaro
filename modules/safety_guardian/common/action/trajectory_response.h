@@ -76,6 +76,7 @@ struct LateralFreeLSpace {
   double ego_half_width_m = 0.0;
   double lat_search_buffer_m = 0.2;
   double lat_search_min_width_m = 0.2;
+  double obstacle_buffer_m = 0.0;
   double ego_l_m = 0.0;
   std::vector<LateralLInterval> occupied;
   std::vector<LateralLInterval> passable;

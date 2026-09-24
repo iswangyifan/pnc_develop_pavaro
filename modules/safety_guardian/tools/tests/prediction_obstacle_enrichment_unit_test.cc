@@ -257,6 +257,30 @@ void TestHitchGapIsNotEgoBody() {
              "hitch-gap obstacle may still sit in rear corridor");
 }
 
+void TestVirtualObstacleKeepsPublishedVelocity() {
+  ObstacleAccelFilterState filter;
+  WorldModelObstacle obstacle = MakeBoxObstacle(99991, 10.0, -3.0, 8.0, 2.5);
+  obstacle.is_virtual = true;
+  obstacle.vx = 10.83;
+  obstacle.vy = -1.91;
+  obstacle.heading = std::atan2(obstacle.vy, obstacle.vx);
+  EgoState ego = MakeEgo();
+  // Close-loop loc.linear_velocity is world-frame; after a 10° yaw it is not
+  // (v_forward, v_left). The Kalman must not rewrite virtual (vx, vy).
+  ego.speed_mps = 9.85;
+  ego.lateral_speed_mps = 1.74;
+  ego.world_heading = 10.0 * M_PI / 180.0;
+  EnrichPredictionObstacle(ego, 10.0, 1.2, MakeStraightPath(10.0), nullptr,
+                           PredictionObstacleEnrichmentOptions{}, &filter,
+                           nullptr, &obstacle);
+  ExpectNear(obstacle.vx, 10.83, 1.0e-9,
+             "virtual vx must stay at the scene-engine value");
+  ExpectNear(obstacle.vy, -1.91, 1.0e-9,
+             "virtual vy must stay at the scene-engine value");
+  ExpectNear(obstacle.heading, std::atan2(-1.91, 10.83), 1.0e-9,
+             "virtual heading must stay aligned with (vx, vy)");
+}
+
 void TestInternalKalmanIgnoresPerceptionAccel() {
   ObstacleAccelFilterState filter;
   WorldModelObstacle obstacle = MakeBoxObstacle(30, 20.0, 0.0, 4.0, 2.0);
@@ -395,6 +419,7 @@ int main() {
   deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
   deepway::safety_guardian::TestFrenetOnPredictedPath();
   deepway::safety_guardian::TestFrenetRearOnEgoHistory();
+  deepway::safety_guardian::TestVirtualObstacleKeepsPublishedVelocity();
   deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
   deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
   deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();

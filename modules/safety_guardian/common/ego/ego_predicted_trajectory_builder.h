@@ -45,12 +45,24 @@ class EgoYawRateEstimator {
   double filtered_yaw_rate_radps_ = 0.0;
 };
 
-// Build projected path geometry and time samples. Planning contributes only
-// path-point geometry. Longitudinal motion comes from the ego estimator.
+// Build projected path geometry and time samples. Path-point geometry only;
+// longitudinal motion comes from the ego estimator. Used for live occupancy
+// (tracking-adjusted planning path or vehicle-motion fallback).
 void BuildEgoPredictedTrajectory(
     const EgoModel& ego_model,
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
     const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    EgoPredictedTrajectory* predicted_path);
+
+// LTCP Mode A analog: occupancy boxes at planning.trajectory poses
+// (x/y/theta + relative_time), not ego-speed resampled along reference_path.
+// Points with 0 <= relative_time <= max_horizon_sec are kept in given order.
+void BuildEgoPredictedFromTimedTrajectory(
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& timed_trajectory,
     const EgoPredictedTrajectoryConfig& trajectory_config,
     const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,

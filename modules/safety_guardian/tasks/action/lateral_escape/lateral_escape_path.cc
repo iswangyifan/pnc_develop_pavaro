@@ -24,6 +24,7 @@ constexpr double kSpeedToHorizonFactor = 3.0;
 constexpr double kMinHorizonM = 8.0;
 constexpr double kMaxHorizonM = 50.0;
 constexpr double kSampleStepM = 1.0;
+constexpr double kMaxAbsStartLDot = 2.0;
 
 struct RefSample {
   double x = 0.0;
@@ -215,6 +216,24 @@ double EvaluateQuinticSecondDerivative(const std::array<double, 6>& coeffs,
          s * (6.0 * coeffs[3] + s * (12.0 * coeffs[4] + s * 20.0 * coeffs[5]));
 }
 
+// dl/ds that makes the first path heading match the ego heading in vehicle
+// frame (ego heading is 0). vy=0 reduces to (1-kappa*l)*tan(heading_error).
+double StartLDotFromEgoHeading(double speed_mps, double vy,
+                               double heading_error, double denom) {
+  const double s_dot_num = speed_mps * std::cos(heading_error) -
+                           vy * std::sin(heading_error);
+  if (std::fabs(denom) <= 1.0e-6 || std::fabs(s_dot_num) <= 1.0e-6) {
+    return 0.0;
+  }
+  const double l_dot =
+      (speed_mps * std::sin(heading_error) + vy * std::cos(heading_error)) *
+      denom / s_dot_num;
+  if (!std::isfinite(l_dot)) {
+    return 0.0;
+  }
+  return geom::Clamp(l_dot, -kMaxAbsStartLDot, kMaxAbsStartLDot);
+}
+
 bool TryApplyStitch(const LateralEscapeQuinticStitch& prev_stitch,
                     double speed_mps, double vehicle_l, double max_stitch_err_m,
                     double* start_l, double* start_l_dot,
@@ -381,28 +400,30 @@ LateralEscapePathPlan PlanLateralEscapePathToTargetL(
 
   const double speed_mps = std::max(0.0, ego_model.SpeedMpsOr(0.0));
   const double vy =
-      ego_model.HasState() ? ego_model.State().lateral_speed_mps : 0.0;
+      ego_model.HasState() && std::isfinite(ego_model.State().lateral_speed_mps)
+          ? ego_model.State().lateral_speed_mps
+          : 0.0;
   const double heading_error = geom::NormalizeAngle(0.0 - ego_theta);
   const double denom = 1.0 - ego_kappa * ego_l;
   double start_l = ego_l;
-  double start_l_dot = 0.0;
+  double start_l_dot =
+      StartLDotFromEgoHeading(speed_mps, vy, heading_error, denom);
   double start_l_ddot = 0.0;
-  if (std::fabs(denom) > 1.0e-6) {
-    start_l_dot =
-        (speed_mps * std::sin(heading_error) + vy * std::cos(heading_error)) /
-        denom;
-  }
   plan.stitch_used =
       TryApplyStitch(prev_stitch, speed_mps, ego_l,
                      escape_config.max_stitch_err_m, &start_l, &start_l_dot,
                      &start_l_ddot);
 
-  if (std::fabs(clamped_target_l - start_l) < 1.0e-6) {
-    start_l_dot = 0.0;
-    start_l_ddot = 0.0;
-  } else if ((clamped_target_l - start_l) * start_l_dot < 0.0) {
-    start_l_dot = 0.0;
-    start_l_ddot = 0.0;
+  // Stitch/HOLD may still zero a slope that cannot stop at the same l.
+  // Fresh SEARCH keeps the current-heading l' so s=0 matches ego yaw.
+  if (plan.stitch_used) {
+    if (std::fabs(clamped_target_l - start_l) < 1.0e-6) {
+      start_l_dot = 0.0;
+      start_l_ddot = 0.0;
+    } else if ((clamped_target_l - start_l) * start_l_dot < 0.0) {
+      start_l_dot = 0.0;
+      start_l_ddot = 0.0;
+    }
   }
 
   const double ds =

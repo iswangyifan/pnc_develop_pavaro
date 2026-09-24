@@ -404,6 +404,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_geometry.ego_rear_offset_m, line_num,
                        error_message);
   }
+  if (key == "ego_geometry.collision_buffer_m") {
+    return ApplyDouble(key, value, &ego_geometry.collision_buffer_m, line_num,
+                       error_message);
+  }
   auto &trailer = ego_geometry.trailer;
   if (key == "ego_geometry.trailer.enabled") {
     return ApplyBool(key, value, &trailer.enabled, line_num, error_message);
@@ -1032,8 +1036,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &collision.collision_enabled, line_num,
                      error_message);
   }
-  if (key == "collision.lateral_buffer_m") {
-    return ApplyDouble(key, value, &collision.lateral_buffer_m, line_num,
+  if (key == "collision.obstacle_buffer_m") {
+    return ApplyDouble(key, value, &collision.obstacle_buffer_m, line_num,
                        error_message);
   }
   if (key == "collision.max_consider_distance_m") {
@@ -1088,8 +1092,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &occ_collision.ignore_behind_trailer_rear_m, line_num,
                        error_message);
   }
-  if (key == "occ.lateral_buffer_m") {
-    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
+  if (key == "occ.collision_buffer_m") {
+    return ApplyDouble(key, value, &occ_collision.collision_buffer_m, line_num,
                        error_message);
   }
 
@@ -1254,6 +1258,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_squeeze.critical_ttc_lat_sec") {
     return ApplyDouble(key, value, &side_squeeze.critical_ttc_lat_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.side_coll_ttc_sec") {
+    return ApplyDouble(key, value, &side_squeeze.side_coll_ttc_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.warning_gap_m") {
@@ -1606,10 +1614,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.minimum_side_clearance_delta_m, line_num,
                        error_message);
   }
-  if (key == "lateral_escape.lateral_buffer_m") {
-    return ApplyDouble(key, value, &lateral_escape.lateral_buffer_m, line_num,
-                       error_message);
-  }
   if (key == "lateral_escape.dynamics_validation_enabled") {
     return ApplyBool(key, value, &lateral_escape.dynamics_validation_enabled,
                      line_num, error_message);
@@ -1641,6 +1645,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "lateral_escape.lat_search_min_width_m") {
     return ApplyDouble(key, value, &lateral_escape.lat_search_min_width_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.occupied_obstacle_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
   }
   if (key == "lateral_escape.planning_clear_confirm_frames") {

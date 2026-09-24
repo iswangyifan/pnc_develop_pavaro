@@ -40,8 +40,9 @@ struct LateralEscapeOption {
 
 std::string LateralEscapeDirectionName(int direction_sign);
 
-std::string LateralEscapeCandidateId(int direction_sign,
-                                     double lateral_shift_m);
+// "LEFT:0.35" / "RIGHT:-1.20": signed Frenet l on the lead, not ego-relative
+// shift. Matches lat_search_space [l_min, l_max].
+std::string LateralEscapeCandidateId(int direction_sign, double target_l_m);
 
 }  // namespace safety_guardian
 }  // namespace deepway

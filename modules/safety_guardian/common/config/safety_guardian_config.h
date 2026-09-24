@@ -195,6 +195,9 @@ struct EgoGeometryConfig {
   double ego_half_width_m = 1.3;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
+  // Four-side inflate of predicted occupancy (tractor + trailer) used by
+  // collision queries and occupancy visualization. Not region-map geometry.
+  double collision_buffer_m = 0.2;
   TrailerCollisionConfig trailer;
 };
 
@@ -302,7 +305,8 @@ struct DynamicsMonitorConfig {
 
 struct PredictionObstacleCollisionConfig {
   bool collision_enabled = true;
-  double lateral_buffer_m = 0.5;
+  // Four-side inflate of prediction-obstacle boxes at collision query.
+  double obstacle_buffer_m = 0.2;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -324,7 +328,8 @@ struct OccCollisionConfig {
   double warning_ttc_sec = 3.0;
   double future_trajectory_horizon_sec = 5.0;
   double ignore_behind_trailer_rear_m = 10.0;
-  double lateral_buffer_m = 0.2;
+  // Four-side inflate of OCC polygons at collision query.
+  double collision_buffer_m = 0.2;
 };
 
 struct FrontVehicleCollisionAlarmConfig {
@@ -378,12 +383,13 @@ struct SideSqueezeAlarmConfig {
   // Ego speed must be strictly above this to fire. Parked / creeping ego
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
-  // Lateral TTC (needs min_lat_closing): WARNING / IMMINENT / CRITICAL.
-  // Gap bands cover already-close cases where TTC is undefined or slow.
-  // WARNING gap still fires for stationary / slow occupancy in [0, warning_gap];
-  // negative SideGapM (SL overlap) is not occupancy. is_static zeros lateral
-  // closing so residual vy cannot make TTC. Suppress occupancy when lateral
-  // departing speed is too high (not a squeeze).
+  // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
+  // (imminent_gap, warning_gap]. IMMINENT: occupancy in [0, imminent_gap]
+  // or a side-body CollisionInfo hit with ttc_sec < side_coll_ttc_sec.
+  // CRITICAL: occupancy in [0, critical_gap] AND that same side-collision TTC.
+  // Negative SideGapM is not occupancy.
+  // is_static zeros lateral closing so residual vy cannot make TTC.
+  // Suppress occupancy when lateral departing speed is too high (not a squeeze).
   double min_lat_closing_mps = 0.4;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
@@ -396,12 +402,16 @@ struct SideSqueezeAlarmConfig {
   double min_inward_heading_deg = 8.0;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
+  // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
-  double warning_gap_m = 0.70;
+  // Side-body CollisionInfo ttc_sec must be strictly below this for
+  // IMMINENT / CRITICAL collision upgrade.
+  double side_coll_ttc_sec = 2.0;
+  double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
-  double imminent_gap_m = 0.30;
-  double critical_gap_m = 0.10;
+  double imminent_gap_m = 0.70;
+  double critical_gap_m = 0.40;
   // Occupancy gap (stationary / slow) is "already hugging the body" with a
   // non-negative SideGapM. The wide ego_left/right_area includes 2 adjacent
   // lanes and 3 m past tractor+trailer, and at large articulation the convex
@@ -590,7 +600,6 @@ struct LateralEscapeConfig {
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;
-  double lateral_buffer_m = 0.2;
   bool dynamics_validation_enabled = true;
   double tractor_wheel_base_m = 5.0;
   double steering_ratio = 18.0;
@@ -610,6 +619,9 @@ struct LateralEscapeConfig {
   double max_stitch_err_m = 1.2;
   // Drop lat_search intervals narrower than this (m).
   double lat_search_min_width_m = 0.2;
+  // Four-side inflate of moving-obstacle boxes when building occupied l.
+  // Independent of collision.obstacle_buffer_m (prediction body-overlap).
+  double occupied_obstacle_buffer_m = 0.6;
   // Consecutive planning-path-clear frames before dropping a followed escape.
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).

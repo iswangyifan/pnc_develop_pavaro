@@ -14,9 +14,9 @@ namespace safety_guardian {
 
 class Frame;
 
-// LTCP Mode A analog: ego body boxes along the unadjusted planning predicted
-// trajectory vs current prediction / occupancy polygons. Body overlap with
-// TTC <= 2.0s is treated as imminent collision risk.
+// LTCP Mode A analog: ego body boxes along planning.trajectory (timed poses)
+// vs current prediction / occupancy polygons. Body overlap with TTC <= 2.0s
+// is treated as imminent collision risk.
 bool PlanningPathHasImminentCollision(const Frame& frame,
                                       const SafetyGuardianConfig& config);
 
@@ -35,7 +35,8 @@ bool HasRiskAtLeastImminent(const Frame& frame);
 // Lateral avoidance FSM, once per frame.sequence_num():
 //   IDLE   -- evidence >= IMMINENT --> ACTIVE (mode SEARCH)
 //   ACTIVE -- planning path clear for planning_clear_confirm_frames --> IDLE
-// SEARCH/HOLD inside ACTIVE is decided by TrajectorySearchTask.
+// SEARCH/HOLD inside ACTIVE is decided by TrajectorySearchTask:
+// search frames stay SEARCH; the next frame HOLDs the followed path.
 LateralAvoidanceState UpdateLateralAvoidanceState(const Frame& frame,
                                                   SafetyInternal* internal);
 

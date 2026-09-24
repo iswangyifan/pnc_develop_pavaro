@@ -76,7 +76,7 @@ void FillLateralEscapeSideDebug(const LateralEscapeOption& option,
     return;
   }
   debug->candidate_id =
-      LateralEscapeCandidateId(option.direction, option.lateral_shift_m);
+      LateralEscapeCandidateId(option.direction, option.target_l_m);
   debug->direction = LateralEscapeDirectionName(option.direction);
   debug->selected = false;
   debug->evaluated = true;

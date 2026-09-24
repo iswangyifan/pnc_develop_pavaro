@@ -36,8 +36,11 @@ std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
     const LateralEscapeConfig& escape_config);
 
 std::vector<LateralEscapeObstaclePolygon>
-CollectLateralEscapeObstaclePolygons(const WorldModel& world_model);
+CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
+                                     const SafetyGuardianConfig& config);
 
+// Corridor-overlap keep, plus drop objects that already overlap the current
+// buffered tractor box so peel-away search is not rejected at s=0.
 std::vector<LateralEscapeObstaclePolygon>
 FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,

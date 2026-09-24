@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <vector>
 
 #include "common/geometry/geometry2d.h"
@@ -118,6 +119,8 @@ struct SpawnFramePose {
   double y = 0.0;
   double heading = 0.0;
   double speed = 0.0;
+  double vx = 0.0;
+  double vy = 0.0;
 };
 
 std::vector<const VirtualSceneMotion*> CollectActions(
@@ -158,44 +161,25 @@ bool UsesSpeedOverride(const VirtualSceneMotion& action) {
   return true;
 }
 
-bool UsesLiveVehicleFrame(
-    const std::vector<const VirtualSceneMotion*>& actions) {
-  if (actions.empty()) {
-    return false;
-  }
-  for (const auto* action : actions) {
-    const auto type = action->type();
-    if (type != VirtualSceneMotion::MOVE_TO &&
-        type != VirtualSceneMotion::STATIC_WORLD) {
-      return false;
-    }
-  }
-  return true;
-}
-
-void InterpolateEgoPose(double spawn_x, double spawn_y, double spawn_heading,
-                        const VirtualSceneEgoInput& now, double tau,
-                        double age, double* x, double* y, double* heading) {
-  const double u = age > 1.0e-9 ? std::max(0.0, std::min(1.0, tau / age)) : 0.0;
-  *x = spawn_x + u * (now.world_x - spawn_x);
-  *y = spawn_y + u * (now.world_y - spawn_y);
-  const double dh = std::atan2(std::sin(now.world_heading - spawn_heading),
-                               std::cos(now.world_heading - spawn_heading));
-  *heading = spawn_heading + u * dh;
-}
-
 void TranslateAlongHeading(SpawnFramePose* pose, double distance) {
   pose->x += distance * std::cos(pose->heading);
   pose->y += distance * std::sin(pose->heading);
 }
 
+void SetRelativeVelocityAlongHeading(SpawnFramePose* pose, double ref_speed) {
+  const double rel_v = pose->speed - ref_speed;
+  pose->vx = rel_v * std::cos(pose->heading);
+  pose->vy = rel_v * std::sin(pose->heading);
+}
+
 SpawnFramePose AdvanceLonSpeed(const SpawnFramePose& start, double accel,
-                               double v_end, double dt) {
+                               double v_end, double dt, double ref_speed) {
   SpawnFramePose out = start;
   const double v0 = start.speed;
   const double a = accel;
   if (std::fabs(a) < 1.0e-6 || dt <= 0.0) {
-    TranslateAlongHeading(&out, v0 * dt);
+    TranslateAlongHeading(&out, (v0 - ref_speed) * dt);
+    SetRelativeVelocityAlongHeading(&out, ref_speed);
     return out;
   }
   const double dv = v_end - v0;
@@ -205,24 +189,28 @@ SpawnFramePose AdvanceLonSpeed(const SpawnFramePose& start, double accel,
   }
   if (t_hit < 0.0 || t_hit > dt) {
     const double v1 = v0 + a * dt;
-    TranslateAlongHeading(&out, v0 * dt + 0.5 * a * dt * dt);
+    TranslateAlongHeading(&out, (v0 - ref_speed) * dt + 0.5 * a * dt * dt);
     out.speed = std::max(0.0, v1);
+    SetRelativeVelocityAlongHeading(&out, ref_speed);
     return out;
   }
   const double dist_accel = v0 * t_hit + 0.5 * a * t_hit * t_hit;
   const double dist_hold = v_end * (dt - t_hit);
-  TranslateAlongHeading(&out, dist_accel + dist_hold);
+  TranslateAlongHeading(&out, dist_accel + dist_hold - ref_speed * dt);
   out.speed = std::max(0.0, v_end);
+  SetRelativeVelocityAlongHeading(&out, ref_speed);
   return out;
 }
 
 SpawnFramePose AdvanceAction(const SpawnFramePose& start,
                              const VirtualSceneMotion& action, double duration,
-                             double dt) {
+                             double dt, double ref_speed) {
   SpawnFramePose out = start;
   const auto type = action.type();
   if (type == VirtualSceneMotion::STATIC_WORLD) {
     out.speed = 0.0;
+    out.vx = 0.0;
+    out.vy = 0.0;
     return out;
   }
   if (type == VirtualSceneMotion::MOVE_TO) {
@@ -240,6 +228,8 @@ SpawnFramePose AdvanceAction(const SpawnFramePose& start,
     out.y = start.y + ratio * dy;
     out.heading = heading;
     out.speed = speed;
+    out.vx = dx / duration;
+    out.vy = dy / duration;
     if (dt > duration) {
       out.x += speed * std::cos(heading) * (dt - duration);
       out.y += speed * std::sin(heading) * (dt - duration);
@@ -251,7 +241,8 @@ SpawnFramePose AdvanceAction(const SpawnFramePose& start,
     const double v_end = action.has_target_speed_mps()
                              ? std::max(0.0, action.target_speed_mps())
                              : 50.0;
-    return AdvanceLonSpeed(start, a, std::max(start.speed, v_end), dt);
+    return AdvanceLonSpeed(start, a, std::max(start.speed, v_end), dt,
+                           ref_speed);
   }
   if (type == VirtualSceneMotion::BRAKE ||
       type == VirtualSceneMotion::DECELERATE) {
@@ -259,17 +250,27 @@ SpawnFramePose AdvanceAction(const SpawnFramePose& start,
     const double v_end = action.has_target_speed_mps()
                              ? std::max(0.0, action.target_speed_mps())
                              : 0.0;
-    return AdvanceLonSpeed(start, -a, std::min(start.speed, v_end), dt);
+    return AdvanceLonSpeed(start, -a, std::min(start.speed, v_end), dt,
+                           ref_speed);
   }
   if (type == VirtualSceneMotion::CUT_IN ||
       type == VirtualSceneMotion::CUT_OUT) {
     const double ratio = Smoothstep(dt / duration);
-    out.x = start.x + start.speed * dt;
+    const double rel_v = start.speed - ref_speed;
+    out.x = start.x + rel_v * dt;
     out.y = start.y + ratio * (action.target_y_m() - start.y);
     out.heading = start.heading * (1.0 - ratio);
+    out.vx = rel_v;
+    out.vy = 0.0;
+    if (duration > 1.0e-6) {
+      const double x = Clamp01(dt / duration);
+      const double d_smooth = 6.0 * x * (1.0 - x) / duration;
+      out.vy = d_smooth * (action.target_y_m() - start.y);
+    }
     return out;
   }
-  TranslateAlongHeading(&out, start.speed * dt);
+  TranslateAlongHeading(&out, (start.speed - ref_speed) * dt);
+  SetRelativeVelocityAlongHeading(&out, ref_speed);
   return out;
 }
 
@@ -282,6 +283,7 @@ SpawnFramePose PoseAlongActions(const VirtualSceneObject& object,
   pose.y = spawn_y;
   pose.heading = spawn_heading;
   pose.speed = start_speed;
+  SetRelativeVelocityAlongHeading(&pose, ego_speed);
   double t = std::max(0.0, age_sec);
   const auto actions = CollectActions(object);
   const int n = static_cast<int>(actions.size());
@@ -292,13 +294,48 @@ SpawnFramePose PoseAlongActions(const VirtualSceneObject& object,
     }
     const double duration = std::max(1.0e-3, action.duration_sec());
     const double slice = std::min(t, duration);
-    pose = AdvanceAction(pose, action, duration, slice);
+    pose = AdvanceAction(pose, action, duration, slice, ego_speed);
     if (t <= duration) {
       break;
     }
     t -= duration;
   }
   return pose;
+}
+
+const VirtualSceneMotion* ActionAtAge(const VirtualSceneObject& object,
+                                      double age_sec, double* start_age) {
+  double t = std::max(0.0, age_sec);
+  double start = 0.0;
+  const auto actions = CollectActions(object);
+  if (actions.empty()) {
+    if (start_age != nullptr) {
+      *start_age = 0.0;
+    }
+    return nullptr;
+  }
+  for (std::size_t i = 0; i < actions.size(); ++i) {
+    const double duration = std::max(1.0e-3, actions[i]->duration_sec());
+    if (t <= duration || i + 1U == actions.size()) {
+      if (start_age != nullptr) {
+        *start_age = start;
+      }
+      return actions[i];
+    }
+    t -= duration;
+    start += duration;
+  }
+  return nullptr;
+}
+
+void VirtualEgoWorldPose(double spawn_x, double spawn_y, double spawn_heading,
+                         double spawn_speed, double age_sec, double* x,
+                         double* y, double* heading) {
+  const double t = std::max(0.0, age_sec);
+  const double v = std::max(0.0, spawn_speed);
+  *x = spawn_x + v * t * std::cos(spawn_heading);
+  *y = spawn_y + v * t * std::sin(spawn_heading);
+  *heading = spawn_heading;
 }
 
 }  // namespace
@@ -426,10 +463,11 @@ void VirtualSceneEngine::Spawn(const VirtualSceneEgoInput& ego) {
     agent.spawn_ego_x = ego.world_x;
     agent.spawn_ego_y = ego.world_y;
     agent.spawn_ego_heading = ego.world_heading;
+    agent.spawn_ego_speed_mps = std::max(0.0, ego.speed_mps);
     agent.spawn_veh_x = object.spawn().x_m();
     agent.spawn_veh_y = object.spawn().y_m();
     agent.spawn_heading_offset_rad = object.spawn().heading_offset_rad();
-    agent.speed_mps = ResolveSpeed(object, ego.speed_mps);
+    agent.speed_mps = ResolveSpeed(object, agent.spawn_ego_speed_mps);
     agents_.push_back(agent);
   }
 }
@@ -438,93 +476,41 @@ void VirtualSceneEngine::AgentPoseInVehicle(
     const LiveAgent& agent, const VirtualSceneEgoInput& ego, double age_sec,
     double* veh_x, double* veh_y, double* veh_heading, double* veh_vx,
     double* veh_vy) const {
-  const auto actions = CollectActions(agent.config);
-  if (UsesLiveVehicleFrame(actions)) {
-    double frame_x = agent.spawn_veh_x;
-    double frame_y = agent.spawn_veh_y;
-    double veh_h = agent.spawn_heading_offset_rad;
-    double rel_speed = 0.0;
-    bool static_world = false;
-    double t = std::max(0.0, age_sec);
-    double elapsed = 0.0;
-    const int n = static_cast<int>(actions.size());
-    for (int i = 0; i < n; ++i) {
-      const VirtualSceneMotion& action = *actions[static_cast<size_t>(i)];
-      const double duration = std::max(1.0e-3, action.duration_sec());
-      const double slice = std::min(t, duration);
-      if (action.type() == VirtualSceneMotion::STATIC_WORLD) {
-        double ego_x0 = 0.0;
-        double ego_y0 = 0.0;
-        double ego_h0 = 0.0;
-        double ego_x1 = 0.0;
-        double ego_y1 = 0.0;
-        double ego_h1 = 0.0;
-        InterpolateEgoPose(agent.spawn_ego_x, agent.spawn_ego_y,
-                           agent.spawn_ego_heading, ego, elapsed, age_sec,
-                           &ego_x0, &ego_y0, &ego_h0);
-        InterpolateEgoPose(agent.spawn_ego_x, agent.spawn_ego_y,
-                           agent.spawn_ego_heading, ego, elapsed + slice,
-                           age_sec, &ego_x1, &ego_y1, &ego_h1);
-        double world_x = frame_x;
-        double world_y = frame_y;
-        double world_h = veh_h;
-        pnc::TransformVehicleToLocalCoord(ego_x0, ego_y0, ego_h0, &world_x,
-                                          &world_y, &world_h);
-        pnc::TransformLocalToVehicleCoord(ego_x1, ego_y1, ego_h1, &world_x,
-                                          &world_y, &world_h);
-        frame_x = world_x;
-        frame_y = world_y;
-        veh_h = world_h;
-        rel_speed = 0.0;
-        static_world = true;
-      } else {
-        SpawnFramePose start;
-        start.x = frame_x;
-        start.y = frame_y;
-        start.heading = veh_h;
-        start.speed = rel_speed;
-        const SpawnFramePose pose = AdvanceAction(start, action, duration, slice);
-        frame_x = pose.x;
-        frame_y = pose.y;
-        veh_h = pose.heading;
-        rel_speed = pose.speed;
-        static_world = false;
-      }
-      elapsed += slice;
-      if (t <= duration) {
-        break;
-      }
-      t -= duration;
-    }
-    *veh_x = frame_x;
-    *veh_y = frame_y;
-    *veh_heading = veh_h;
-    if (static_world) {
-      *veh_vx = 0.0;
-      *veh_vy = 0.0;
-    } else {
-      *veh_vx = ego.speed_mps + rel_speed * std::cos(veh_h);
-      *veh_vy = rel_speed * std::sin(veh_h);
-    }
-    return;
-  }
+  double action_start_age = 0.0;
+  const VirtualSceneMotion* action =
+      ActionAtAge(agent.config, age_sec, &action_start_age);
+  const bool static_world =
+      action != nullptr &&
+      action->type() == VirtualSceneMotion::STATIC_WORLD;
+  const double pose_age = static_world ? action_start_age : age_sec;
 
-  const SpawnFramePose pose =
-      PoseAlongActions(agent.config, agent.spawn_veh_x, agent.spawn_veh_y,
-                       agent.spawn_heading_offset_rad, agent.speed_mps,
-                       ego.speed_mps, age_sec);
-  const double heading_offset = pose.heading;
-  const double speed = pose.speed;
+  const SpawnFramePose pose = PoseAlongActions(
+      agent.config, agent.spawn_veh_x, agent.spawn_veh_y,
+      agent.spawn_heading_offset_rad, agent.speed_mps,
+      agent.spawn_ego_speed_mps, pose_age);
+
+  double frame_x = 0.0;
+  double frame_y = 0.0;
+  double frame_heading = 0.0;
+  VirtualEgoWorldPose(agent.spawn_ego_x, agent.spawn_ego_y,
+                      agent.spawn_ego_heading, agent.spawn_ego_speed_mps,
+                      pose_age, &frame_x, &frame_y, &frame_heading);
 
   double world_x = pose.x;
   double world_y = pose.y;
-  double world_heading = heading_offset;
-  pnc::TransformVehicleToLocalCoord(agent.spawn_ego_x, agent.spawn_ego_y,
-                                    agent.spawn_ego_heading, &world_x, &world_y,
-                                    &world_heading);
+  double world_heading = pose.heading;
+  pnc::TransformVehicleToLocalCoord(frame_x, frame_y, frame_heading, &world_x,
+                                    &world_y, &world_heading);
 
-  const double world_vx = speed * std::cos(world_heading);
-  const double world_vy = speed * std::sin(world_heading);
+  double world_vx = 0.0;
+  double world_vy = 0.0;
+  if (!static_world) {
+    const double v_ego = std::max(0.0, agent.spawn_ego_speed_mps);
+    const double cos_f = std::cos(frame_heading);
+    const double sin_f = std::sin(frame_heading);
+    world_vx = v_ego * cos_f + pose.vx * cos_f - pose.vy * sin_f;
+    world_vy = v_ego * sin_f + pose.vx * sin_f + pose.vy * cos_f;
+  }
 
   double x = world_x;
   double y = world_y;
@@ -535,9 +521,10 @@ void VirtualSceneEngine::AgentPoseInVehicle(
   const double sin_h = std::sin(ego.world_heading);
   *veh_x = x;
   *veh_y = y;
-  *veh_heading = heading;
   *veh_vx = world_vx * cos_h + world_vy * sin_h;
   *veh_vy = -world_vx * sin_h + world_vy * cos_h;
+  const double speed = std::hypot(*veh_vx, *veh_vy);
+  *veh_heading = speed > 1.0e-6 ? std::atan2(*veh_vy, *veh_vx) : heading;
 }
 
 void VirtualSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {

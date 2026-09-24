@@ -246,6 +246,24 @@ void ProcessObstacleInputs(Frame *frame, const SafetyGuardianConfig &config) {
   OccProcessTask occ_task(MakeInjector(process_config));
   prediction_task.Execute(frame, &ignored_output);
   occ_task.Execute(frame, &ignored_output);
+  if (frame == nullptr) {
+    return;
+  }
+  auto *world_model = frame->mutable_world_model();
+  for (auto &processed : world_model->processed_prediction_obstacles) {
+    for (const auto &raw : world_model->prediction_obstacles) {
+      if (raw.id != processed.id) {
+        continue;
+      }
+      processed.vx = raw.vx;
+      processed.vy = raw.vy;
+      processed.ax = raw.ax;
+      processed.ay = raw.ay;
+      processed.has_acceleration = raw.has_acceleration;
+      processed.is_static = raw.is_static;
+      break;
+    }
+  }
 }
 
 void TestInputConversionsPreserveGuardianFields() {
@@ -1178,9 +1196,12 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
 
     const auto expected_tractor = geom::BuildVehicleBoxFromReference(
         {0.0, 0.0}, 0.0,
-        config.ego_geometry.ego_front_offset_m,
-        config.ego_geometry.ego_rear_offset_m,
-        config.ego_geometry.ego_half_width_m);
+        config.ego_geometry.ego_front_offset_m +
+            config.ego_geometry.collision_buffer_m,
+        config.ego_geometry.ego_rear_offset_m +
+            config.ego_geometry.collision_buffer_m,
+        config.ego_geometry.ego_half_width_m +
+            config.ego_geometry.collision_buffer_m);
     ExpectTrue(first_sample.tractor_polygon.size() == expected_tractor.size(),
                "t=0 tractor polygon should match the current tractor");
     if (first_sample.tractor_polygon.size() == expected_tractor.size()) {
@@ -1202,9 +1223,12 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
                       std::sin(trailer_heading)};
     const auto expected_trailer = geom::BuildVehicleBoxFromReference(
         trailer_axle, trailer_heading,
-        config.ego_geometry.trailer.trailer_front_offset_m,
-        config.ego_geometry.trailer.trailer_rear_offset_m,
-        config.ego_geometry.trailer.trailer_half_width_m);
+        config.ego_geometry.trailer.trailer_front_offset_m +
+            config.ego_geometry.collision_buffer_m,
+        config.ego_geometry.trailer.trailer_rear_offset_m +
+            config.ego_geometry.collision_buffer_m,
+        config.ego_geometry.trailer.trailer_half_width_m +
+            config.ego_geometry.collision_buffer_m);
     ExpectTrue(first_sample.trailer_valid,
                "t=0 sample should contain the current trailer");
     ExpectNear(first_sample.trailer_heading, trailer_heading, 1.0e-9,
@@ -1334,7 +1358,8 @@ void FillPlanningPredictedStraight(Frame* frame, double speed_mps) {
   ego->has_state = true;
   ego->state.valid = true;
   ego->state.speed_mps = speed_mps;
-  std::vector<WorldModelTrajectoryPoint> path;
+  const double speed = std::max(speed_mps, geom::kEpsilon);
+  std::vector<WorldModelTrajectoryPoint> trajectory;
   for (int i = 0; i <= 40; ++i) {
     WorldModelTrajectoryPoint point;
     point.x = static_cast<double>(i);
@@ -1342,16 +1367,14 @@ void FillPlanningPredictedStraight(Frame* frame, double speed_mps) {
     point.theta = 0.0;
     point.kappa = 0.0;
     point.s = static_cast<double>(i);
-    path.emplace_back(point);
+    point.v = speed_mps;
+    point.a = 0.0;
+    point.relative_time = static_cast<double>(i) / speed;
+    trajectory.emplace_back(point);
   }
-  EgoLongitudinalMotionEstimate motion;
-  motion.valid = true;
-  motion.speed_mps = speed_mps;
-  motion.acceleration_mps2 = 0.0;
-  BuildEgoPredictedTrajectory(
-      *ego, path, motion, config.ego_predicted_trajectory,
-      config.ego_geometry, config.ego_geometry.trailer,
-      &ego->planning_ego_predicted_trajectory);
+  BuildEgoPredictedFromTimedTrajectory(
+      *ego, trajectory, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, &ego->planning_ego_predicted_trajectory);
 }
 
 void AddProcessedOnPathBox(Frame* frame, double x, double y) {
@@ -1381,6 +1404,105 @@ void TestPlanningPathHasImminentCollisionAlongUnadjustedPath() {
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
              "far lateral obstacle on the planning path is not imminent");
+}
+
+void TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.enabled = true;
+  config.ego_predicted_trajectory.max_horizon_sec = 4.0;
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 1.0;
+
+  std::vector<WorldModelTrajectoryPoint> trajectory(2);
+  trajectory[0].x = 0.0;
+  trajectory[0].y = 0.0;
+  trajectory[0].theta = 0.0;
+  trajectory[0].s = 0.0;
+  trajectory[0].v = 20.0;
+  trajectory[0].relative_time = 0.0;
+  trajectory[1].x = 20.0;
+  trajectory[1].y = 0.0;
+  trajectory[1].theta = 0.0;
+  trajectory[1].s = 20.0;
+  trajectory[1].v = 20.0;
+  trajectory[1].relative_time = 1.0;
+  BuildEgoPredictedFromTimedTrajectory(
+      *ego, trajectory, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, &ego->planning_ego_predicted_trajectory);
+
+  ExpectTrue(ego->planning_ego_predicted_trajectory.HasTimeTrajectory(),
+             "timed planning trajectory should produce occupancy samples");
+  ExpectTrue(ego->planning_ego_predicted_trajectory.trajectory_samples.size() ==
+                 2U,
+             "occupancy should keep planning timestamps, not ego-speed resample");
+  if (ego->planning_ego_predicted_trajectory.HasTimeTrajectory()) {
+    ExpectNear(ego->planning_ego_predicted_trajectory.trajectory_samples.back().x,
+               20.0, 1.0e-6,
+               "t=1 occupancy pose should be planning x=20, not ego-speed x=1");
+    ExpectNear(
+        ego->planning_ego_predicted_trajectory.trajectory_samples.back()
+            .relative_time,
+        1.0, 1.0e-6, "occupancy time should be planning relative_time");
+  }
+
+  AddProcessedOnPathBox(&frame, 20.0, 0.0);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "obstacle on the timed planning pose at t=1s is imminent");
+}
+
+void TestPrimaryDriverModelTaskBuildsPlanningOccupancyFromTimedTrajectory() {
+  SafetyGuardianConfig config;
+  InputSnapshot input;
+  input.planning.received = true;
+  input.planning.last_receive_time_sec = 10.0;
+  input.planning_snapshot.has_message = true;
+  input.planning_snapshot.timestamp_sec = 10.0;
+  PlanningTrajectoryPointSnapshot start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.v = 20.0;
+  start.relative_time = 0.0;
+  input.planning_snapshot.trajectory_points.emplace_back(start);
+  auto end = start;
+  end.x = 20.0;
+  end.s = 20.0;
+  end.relative_time = 1.0;
+  input.planning_snapshot.trajectory_points.emplace_back(end);
+
+  input.localization.received = true;
+  input.localization.last_receive_time_sec = 10.0;
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  input.localization_snapshot.mutable_linear_velocity()->set_x(1.0);
+
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  auto injector = MakeInjector(config);
+  WorldModelTask world_model_task(injector);
+  PrimaryDriverModelTask primary_driver_task(injector);
+  ExpectTrue(world_model_task.Execute(&frame, &output),
+             "WorldModelTask for timed planning occupancy");
+  ExpectTrue(primary_driver_task.Execute(&frame, &output),
+             "PrimaryDriverModelTask for timed planning occupancy");
+
+  const auto& planning_occ =
+      frame.ego_model().planning_ego_predicted_trajectory;
+  ExpectTrue(planning_occ.source == EgoPredictedTrajectorySource::PLANNING,
+             "planning occupancy source should be PLANNING");
+  ExpectTrue(planning_occ.HasTimeTrajectory(),
+             "empty reference_path should still build occupancy from trajectory");
+  if (planning_occ.HasTimeTrajectory()) {
+    ExpectNear(planning_occ.trajectory_samples.back().x, 20.0, 1.0e-6,
+               "planning occupancy should follow trajectory_point, not ego speed");
+    ExpectNear(planning_occ.trajectory_samples.back().relative_time, 1.0, 1.0e-6,
+               "planning occupancy should keep trajectory relative_time");
+  }
 }
 
 void AddImminentFrontEvidence(Frame* frame) {
@@ -2336,7 +2458,8 @@ SafetyGuardianConfig MakePredictionFutureFootprintTestConfig() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  collision->lateral_buffer_m = 0.5;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  collision->obstacle_buffer_m = 0.5;
   collision->warning_ttc_sec = 3.0;
   collision->future_trajectory_horizon_sec = 4.0;
   collision->min_future_trajectory_probability = 0.1;
@@ -2408,22 +2531,27 @@ void TestPredictionFutureBodyOverlapIsImminent() {
 void TestPredictionFutureBufferOverlapIsImminent() {
   const auto config = MakePredictionFutureFootprintTestConfig();
   Frame frame;
-  BuildPredictionFutureFootprintFrame(10.0, 1.3, config, &frame);
+  // True occupancy half-width is 1.0; 0.4m obstacle at y=1.6 has 0.4m gap.
+  // obstacle_buffer_m=0.5 inflates the obstacle into occupancy, which is now
+  // the collision box (no separate silent buffer layer). x=0 keeps contact on
+  // the side so FRONT_VEHICLE ledger does not fire.
+  BuildPredictionFutureFootprintFrame(0.0, 1.6, config, &frame);
 
   ProcessObstacleInputs(&frame, config);
   GuardianOutput output;
   PredictionObstacleCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
-             "Prediction future buffer-overlap Execute");
+             "Prediction future obstacle-buffer overlap Execute");
 
+  ExpectTrue(!frame.collision_event_debug().events.empty(),
+             "inflated obstacle overlapping occupancy should emit collision");
   ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "buffer-only overlap should not produce evidence");
-  ExpectTrue(frame.collision_event_debug().events.empty(),
-             "buffer-only overlap should not emit collision event");
+             "side obstacle-buffer overlap should not write front ledger");
 }
 
 void TestPredictionFutureFootprintUsesRearOffset() {
   auto config = MakePredictionFutureFootprintTestConfig();
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.0;
   Frame frame;
   BuildPredictionFutureFootprintFrame(-1.5, 0.0, config, &frame);
   auto* obstacle = &frame.mutable_world_model()->prediction_obstacles.front();
@@ -2531,7 +2659,8 @@ void TestPredictionFutureNearNoOverlapIsNotCritical() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.prediction_obstacle_collision.lateral_buffer_m = 0.5;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.5;
   config.prediction_obstacle_collision.warning_ttc_sec = 3.0;
   config.prediction_obstacle_collision.future_trajectory_horizon_sec = 4.0;
   config.prediction_obstacle_collision.min_future_trajectory_probability = 0.1;
@@ -2641,7 +2770,8 @@ SafetyGuardianConfig BuildPredictionSelectionConfig() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.prediction_obstacle_collision.lateral_buffer_m = 0.5;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.5;
   config.prediction_obstacle_collision.warning_ttc_sec = 3.0;
   config.prediction_obstacle_collision.future_trajectory_horizon_sec = 4.0;
   config.prediction_obstacle_collision.min_future_trajectory_probability = 0.1;
@@ -2866,7 +2996,8 @@ SafetyGuardianConfig MakeOccDistanceThresholdTestConfig() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  collision->lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  collision->collision_buffer_m = 0.0;
   return config;
 }
 
@@ -3013,7 +3144,8 @@ void TestOccCollisionEmitsCollisionEvent() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -3093,7 +3225,8 @@ void TestOccCollisionDisabledDoesNotEmit() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -3146,7 +3279,8 @@ void TestOccHorizonClipsBeyondTwoPointFiveSeconds() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
   config.occ_collision.future_trajectory_horizon_sec = 2.5;
   config.ego_predicted_trajectory.max_horizon_sec = 8.0;
 
@@ -3197,7 +3331,8 @@ void TestOccBodyOverlapAfterWarningTtcDoesNotEmitEvent() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
   config.occ_collision.warning_ttc_sec = 3.0;
   config.occ_collision.future_trajectory_horizon_sec = 5.0;
   config.ego_predicted_trajectory.max_horizon_sec = 8.0;
@@ -3259,7 +3394,8 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
 
   Frame frame;
   frame.Init(1, 100.0, InputSnapshot{});
@@ -3308,7 +3444,8 @@ void TestPredictionTrailerSideCollisionUsesBodyAndAngle() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.prediction_obstacle_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.0;
   config.prediction_obstacle_collision.max_consider_distance_m = 30.0;
   config.ego_geometry.trailer.enabled = true;
 
@@ -3383,7 +3520,8 @@ void TestOccTrailerSideCollisionRequiresJointedTrailer() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
   config.ego_geometry.trailer.enabled = true;
 
   const auto build_frame = [&config](bool trailer_jointed, Frame *frame) {
@@ -3469,7 +3607,8 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.5;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.5;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -3511,10 +3650,10 @@ void TestOccBufferOverlapIsImminentNotCritical() {
   ExpectTrue(task.Execute(&frame, &output),
              "OccCollisionTask buffer overlap Execute");
 
+  ExpectTrue(!frame.collision_event_debug().events.empty(),
+             "inflated OCC overlapping occupancy should emit collision");
   ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "buffer-only overlap must not write ledger");
-  ExpectTrue(frame.collision_event_debug().events.empty(),
-             "buffer-only overlap should not emit body collision event");
+             "OCC collision must not write ledger");
 }
 
 void TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap() {
@@ -3523,7 +3662,8 @@ void TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -3577,7 +3717,8 @@ void TestDynamicOccSynchronizedCollision() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
 
   Frame frame;
   frame.Init(1, 20.0, InputSnapshot{});
@@ -3633,7 +3774,8 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   config.ego_geometry.ego_half_width_m = 1.0;
   config.ego_geometry.ego_front_offset_m = 2.0;
   config.ego_geometry.ego_rear_offset_m = 1.0;
-  config.occ_collision.lateral_buffer_m = 0.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
 
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -4030,6 +4172,10 @@ int main() {
   deepway::safety_guardian::TestEgoPredictedTrajectoryUsesFollowedEscapePath();
   deepway::safety_guardian::
       TestPlanningPathHasImminentCollisionAlongUnadjustedPath();
+  deepway::safety_guardian::
+      TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed();
+  deepway::safety_guardian::
+      TestPrimaryDriverModelTaskBuildsPlanningOccupancyFromTimedTrajectory();
   deepway::safety_guardian::
       TestShouldHoldLateralAvoidanceUsesPlanningPathWhileFollowing();
   deepway::safety_guardian::TestPredictionObstacleProcessTaskClassifiesObstacles();

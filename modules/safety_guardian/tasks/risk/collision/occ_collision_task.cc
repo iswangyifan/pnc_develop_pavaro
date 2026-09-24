@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
@@ -668,13 +669,8 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
         RecordOccCandidate(std::move(candidate), &candidates_by_index);
       };
 
-  CollisionQueryVehicleShape body_shape;
-  body_shape.label = "body";
-  body_shape.body = "TRACTOR";
-  body_shape.ego_half_width_m = ego_geometry.ego_half_width_m;
-  body_shape.ego_front_offset_m = ego_geometry.ego_front_offset_m;
-  body_shape.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
-  body_shape.lateral_buffer_m = 0.0;
+  CollisionQueryVehicleShape body_shape =
+      MakeCollisionTractorShape(ego_geometry, "body");
 
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
       trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
@@ -694,7 +690,8 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     CollisionQueryObject object;
     object.id = BuildOccTargetId(polygon.index);
     object.index = polygon.index;
-    object.polygon = polygon.polygon;
+    object.polygon = geom::InflatePolygon(
+        polygon.polygon, CollisionBufferOrZero(config.collision_buffer_m));
     object.has_velocity = polygon.has_velocity;
     object.vx = polygon.vx;
     object.vy = polygon.vy;
@@ -703,7 +700,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     ++debug->checked_pair_count;
     const auto clearance = QueryStaticPredictionPathCollision(
         predicted_path, objects, ego_geometry, trailer_jointed, horizon_sec,
-        /*broad_phase_expansion_m=*/0.0, config.lateral_buffer_m);
+        /*broad_phase_expansion_m=*/0.0);
     if (!clearance.decision_stage.empty()) {
       SetOccDecisionStage(world_model, polygon.index,
                           clearance.decision_stage.c_str());
@@ -793,7 +790,9 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
         const auto &occ = *occ_ptr;
         const double time_sec = occ.relative_time;
         const auto projection_start = SteadyClock::now();
-        const Polygon2D occ_polygon = OccPolygonAtTime(polygon, time_sec);
+        const Polygon2D occ_polygon = geom::InflatePolygon(
+            OccPolygonAtTime(polygon, time_sec),
+            CollisionBufferOrZero(config.collision_buffer_m));
         debug->occ_projection_ms += ElapsedMs(projection_start);
         const Point2D occ_center = PolygonCenter(occ_polygon);
 
@@ -846,11 +845,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
         tractor_point.theta = occ.theta;
         tractor_point.s = occ.path_s;
         tractor_point.relative_time = time_sec;
-        const Polygon2D buffered_tractor = geom::BuildVehicleBoxFromReference(
-            ToPoint(tractor_point), tractor_point.theta,
-            ego_geometry.ego_front_offset_m, ego_geometry.ego_rear_offset_m,
-            ego_geometry.ego_half_width_m + config.lateral_buffer_m);
-        if (evaluate_polygons(occ.tractor_polygon, buffered_tractor,
+        if (evaluate_polygons(occ.tractor_polygon, occ.tractor_polygon,
                               tractor_point, body_shape, false)) {
           body_overlap_found = true;
         }
@@ -865,25 +860,11 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
           trailer_point.articulation_angle_valid = true;
           trailer_point.articulation_angle_rad =
               geom::NormalizeAngle(occ.theta - occ.trailer_heading);
-          CollisionQueryVehicleShape trailer_body_shape;
-          trailer_body_shape.label = "trailer_body";
-          trailer_body_shape.body = "TRAILER";
-          trailer_body_shape.ego_half_width_m =
-              trailer_config.trailer_half_width_m;
-          trailer_body_shape.ego_front_offset_m =
-              trailer_config.trailer_front_offset_m;
-          trailer_body_shape.ego_rear_offset_m =
-              trailer_config.trailer_rear_offset_m;
-          trailer_body_shape.lateral_buffer_m = 0.0;
-          const Polygon2D buffered_trailer =
-              geom::BuildVehicleBoxFromReference(
-                  ToPoint(trailer_point), trailer_point.theta,
-                  trailer_config.trailer_front_offset_m,
-                  trailer_config.trailer_rear_offset_m,
-                  trailer_config.trailer_half_width_m +
-                      config.lateral_buffer_m);
+          const CollisionQueryVehicleShape trailer_body_shape =
+              MakeCollisionTrailerShape(trailer_config, ego_geometry,
+                                        "trailer_body");
           body_overlap_found =
-              evaluate_polygons(occ.trailer_polygon, buffered_trailer,
+              evaluate_polygons(occ.trailer_polygon, occ.trailer_polygon,
                                 trailer_point, trailer_body_shape, true);
         }
         if (body_overlap_found) {

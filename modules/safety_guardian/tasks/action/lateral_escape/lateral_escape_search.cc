@@ -15,6 +15,7 @@
 #include "tasks/action/lateral_escape/lateral_escape_dynamics.h"
 #include "tasks/action/lateral_escape/lateral_escape_path.h"
 #include "tasks/action/lateral_escape/lateral_escape_selector.h"
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
 
@@ -88,12 +89,9 @@ double ComputeClearanceToPolygons(
     objects.emplace_back(std::move(object));
   }
 
-  CollisionQueryVehicleShape shape;
-  shape.label = "escape_candidate";
-  shape.ego_half_width_m = ego_geometry.ego_half_width_m;
-  shape.ego_front_offset_m = ego_geometry.ego_front_offset_m;
-  shape.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
-  shape.lateral_buffer_m = escape_config.lateral_buffer_m;
+  CollisionQueryVehicleShape shape =
+      MakeCollisionTractorShape(ego_geometry, "escape_candidate");
+  const std::vector<CollisionQueryVehicleShape> shapes = {shape};
 
   CollisionQueryPathOptions options;
   options.max_consider_path_s_m = escape_config.max_consider_path_s_m;
@@ -108,7 +106,49 @@ double ComputeClearanceToPolygons(
           .count();
   options.max_duration_ms = std::max(0.0, remaining_ms);
 
-  const std::vector<CollisionQueryVehicleShape> shapes = {shape};
+  std::vector<WorldModelTrajectoryPoint> t0_points;
+  for (const auto& point : trajectory_points) {
+    if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y)) {
+      continue;
+    }
+    t0_points.push_back(point);
+    if (t0_points.size() >= 2) {
+      break;
+    }
+  }
+  if (!t0_points.empty()) {
+    CollisionQueryPathOptions t0_options = options;
+    t0_options.stop_on_first_overlap = false;
+    const auto t0_result =
+        QueryPathCollision(t0_points, objects, shapes, t0_options);
+    if (t0_result.timed_out) {
+      return 0.0;
+    }
+    std::vector<char> skip_t0(objects.size(), 0);
+    for (const auto& pair : t0_result.pairs) {
+      if (pair.object_index >= objects.size()) {
+        continue;
+      }
+      for (const auto& distance : pair.shape_distances) {
+        if (distance.clearance_m <= geom::kEpsilon) {
+          skip_t0[pair.object_index] = 1;
+          break;
+        }
+      }
+    }
+    std::vector<CollisionQueryObject> remaining;
+    remaining.reserve(objects.size());
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+      if (skip_t0[i] == 0) {
+        remaining.emplace_back(std::move(objects[i]));
+      }
+    }
+    objects = std::move(remaining);
+  }
+  if (objects.empty()) {
+    return std::numeric_limits<double>::infinity();
+  }
+
   const auto query_result =
       QueryPathCollision(trajectory_points, objects, shapes, options);
   const auto* shape_result = query_result.FindShape("escape_candidate");
@@ -176,8 +216,8 @@ LateralEscapeOption EvaluateEscapeOption(
 
   const auto clearance_start = SteadyClock::now();
   option.clearance_m = ComputeClearanceToPolygons(
-      planned_trajectory, obstacle_polygons, escape_config, ego_geometry, 0,
-      0.0, deadline, debug);
+      planned_trajectory, obstacle_polygons, escape_config, ego_geometry,
+      direction_sign, 0.0, deadline, debug);
   if (debug != nullptr) {
     debug->obstacle_clearance_ms += ElapsedMs(clearance_start);
   }

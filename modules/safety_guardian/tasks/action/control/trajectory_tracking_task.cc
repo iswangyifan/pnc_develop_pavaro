@@ -230,7 +230,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   // Test mode tracks planning path with steer only (no forced brake).
-  if (!test_mode || selected->deceleration_mps2 > 1.0e-6) {
+  if (selected->deceleration_mps2 > 1.0e-6) {
     output->decelerate_isvalid = true;
     output->decelerate = -selected->deceleration_mps2;
   }
