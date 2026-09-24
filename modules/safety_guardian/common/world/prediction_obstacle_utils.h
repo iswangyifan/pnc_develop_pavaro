@@ -16,11 +16,13 @@ bool IsStaticPredictionObstacle(const WorldModelObstacle& obstacle,
                                 double static_speed_threshold_mps,
                                 double static_displacement_threshold_m);
 
-// UNKNOWN(0) / STATIONARY(1) use constant-velocity from (vx, vy); other
-// maneuver types keep the prediction polyline.
+// UNKNOWN(0) / STATIONARY(1) use kinematic (v, a) from the current state;
+// other maneuver types keep the prediction polyline.
 bool UsePredictionTrajectoryByManeuver(uint32_t maneuver_type);
 
-WorldModelObstacle::PredictionTrajectory BuildConstantVelocityTrajectory(
+// Samples p(t)=p+v t+0.5 a t^2 using Kalman ax/ay when has_acceleration.
+// If the velocity would reverse along its initial direction, the object stops.
+WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
     const WorldModelObstacle& obstacle, double horizon_sec,
     uint32_t maneuver_type, double sample_dt_sec = 0.5);
 

@@ -12,61 +12,76 @@ message SafetyMonitorConfig {
   optional bool enable_check_planning_planner_sway = 7;
   optional bool enable_check_planning_planner_crosslane = 8;
   optional bool enable_check_trajectory_deviation = 9;
+  optional bool enable_check_vehicle_hard_steering = 10;
 
-  optional double vehicle_mass_diff_threshold = 10;
-  optional double vehicle_mass_estimated_skip_timer = 11;
-  optional double insufficient_braking_skip_timer = 12;
-  optional double high_speed_wiper_timer = 13;
-  optional double vehicle_ltr_threshold = 14;
-  optional double vehicle_rollover_timer = 15;
+  optional double vehicle_mass_diff_threshold = 11;
+  optional double vehicle_mass_estimated_skip_timer = 12;
+  optional double insufficient_braking_skip_timer = 13;
+  optional double high_speed_wiper_timer = 14;
+  optional double vehicle_ltr_threshold = 15;
+  optional double vehicle_rollover_timer = 16;
 
-  optional double occ_speed_threshold = 16;
+  optional double occ_speed_threshold = 17;
 
-  optional double slip_rate_speed_threshold = 17;
-  optional double front_left_slip_rate_threshold = 18;
-  optional double front_right_slip_rate_threshold = 19;
-  optional double rear_left_slip_rate_threshold = 20;
-  optional double rear_right_slip_rate_threshold = 21;
+  optional double slip_rate_speed_threshold = 18;
+  optional double front_left_slip_rate_threshold = 19;
+  optional double front_right_slip_rate_threshold = 20;
+  optional double rear_left_slip_rate_threshold = 21;
+  optional double rear_right_slip_rate_threshold = 22;
 
-  optional double front_left_slip_rate_timer_threshold = 22;
-  optional double front_right_slip_rate_timer_threshold = 23;
-  optional double rear_left_slip_rate_timer_threshold = 24;
-  optional double rear_right_slip_rate_timer_threshold = 25;
+  optional double front_left_slip_rate_timer_threshold = 23;
+  optional double front_right_slip_rate_timer_threshold = 24;
+  optional double rear_left_slip_rate_timer_threshold = 25;
+  optional double rear_right_slip_rate_timer_threshold = 26;
 
-  optional double is_overlap_timer = 26;
-  optional double is_overlap_occ_timer = 27;
-  optional double kobj_relative_time = 28;
-  optional double kocc_relative_time = 29;
+  optional double is_overlap_timer = 27;
+  optional double is_overlap_occ_timer = 28;
+  optional double kobj_relative_time = 29;
+  optional double kocc_relative_time = 30;
 
-  optional double occ_point_x_threshold = 30;
-  optional double occ_point_y_threshold = 31;
+  optional double occ_point_x_threshold = 31;
+  optional double occ_point_y_threshold = 32;
 
-  optional double drifting_speed_threshold = 32;
-  optional double drifting_lat_accel_gate = 33 [default = 3.0];  // m/s^2
-  optional double drifting_max_steer_rate = 34 [default = 200.0];  // deg/s
-  optional double drifting_yaw_rate_threshold = 35;
-  optional double drifting_timer = 36;
+  optional double drifting_speed_threshold = 33;
+  optional double drifting_lat_accel_gate = 34 [default = 3.0];  // m/s^2
+  optional double drifting_max_steer_rate = 35 [default = 200.0];  // deg/s
+  optional double drifting_yaw_rate_threshold = 36;
+  optional double drifting_timer = 37;
 
-  optional double kswayangleth = 37;
-  optional double kswaytimewindow = 38;
-  optional double kswaytotalwindow = 39;
-  optional double kswayminswaycount = 40;
-  optional double kcrosslane_continuous = 41;
-  optional double kcrosslane_window_du = 42;
-  optional double kcrosslane_du_thresh = 43;
+  optional double kswayangleth = 38 [default = 45.0];  // 方向盘转角阈值(deg)
+  optional double kswaytimewindow = 39 [default = 3.0];  // 左右切换成对窗口(s)
+  optional double kswaytotalwindow = 40 [default = 6.0];  // 摆动事件总窗口(s)
+  optional double kswayminswaycount = 41 [default = 3];  // 一级预警最少摆动次数
+  optional double kswaybrakecount = 42 [default = 4];  // 二级制动最少摆动次数
+  optional double kcrosslane_continuous = 43;
+  optional double kcrosslane_window_du = 44;
+  optional double kcrosslane_du_thresh = 45;
 
   // 轨迹偏差监控配置
-  optional double trajectory_deviation_lat_threshold = 44 [default = 0.5];  // 横向误差阈值(m)
-  optional double trajectory_deviation_heading_threshold = 45 [default = 5.0];  // 航向角误差阈值(deg)
-  optional double trajectory_deviation_current_lon_threshold = 46 [default = 1.0];  // 当前点纵向误差阈值(m)(未使用)
-  optional double trajectory_deviation_future_lon_threshold = 47 [default = 3.0];  // 未来点纵向误差阈值(m)
-  optional double trajectory_deviation_history_lon_threshold = 48 [default = 3.0];  // 历史点纵向误差阈值(m)
-  optional double trajectory_deviation_current_frame_window = 49 [default = 3.0];  // 当前点连续超限帧数窗口
-  optional double trajectory_deviation_future_frame_window = 50 [default = 15.0];   // 未来点连续超限帧数窗口
-  optional double trajectory_deviation_history_frame_window = 51 [default = 15.0]; // 历史点连续超限帧数窗口
-  optional double trajectory_deviation_lookahead_time = 52 [default = 2.0];  // 未来点预瞄时间(s)
-  optional double trajectory_deviation_lag_time = 53 [default = 2.0];  // 历史点滞后时间(s)
-  optional double trajectory_deviation_accel_exemption_threshold = 54 [default = 0.5];  // 加/减速度豁免阈值(m/s²)，绝对值超过此值时豁免检查
-  optional double trajectory_deviation_steering_angle_exemption_threshold = 55 [default = 120.0];  // 方向盘转角豁免阈值(度)，绝对值超过此值时豁免检查
-  optional double trajectory_deviation_steering_angle_speed_exemption_threshold = 56 [default = 150.0];  // 方向盘转角速度豁免阈值(度/s)，超过此值时豁免检查
+  optional double trajectory_deviation_lat_threshold = 46 [default = 0.5];  // 横向误差阈值(m)
+  optional double trajectory_deviation_heading_threshold = 47 [default = 5.0];  // 航向角误差阈值(deg)
+  optional double trajectory_deviation_current_lon_threshold = 48 [default = 1.0];  // 当前点纵向误差阈值(m)(未使用)
+  optional double trajectory_deviation_future_lon_threshold = 49 [default = 3.0];  // 未来点纵向误差阈值(m)
+  optional double trajectory_deviation_history_lon_threshold = 50 [default = 3.0];  // 历史点纵向误差阈值(m)
+  optional double trajectory_deviation_current_frame_window = 51 [default = 3.0];  // 当前点连续超限帧数窗口
+  optional double trajectory_deviation_future_frame_window = 52 [default = 15.0];   // 未来点连续超限帧数窗口
+  optional double trajectory_deviation_history_frame_window = 53 [default = 15.0]; // 历史点连续超限帧数窗口
+  optional double trajectory_deviation_lookahead_time = 54 [default = 2.0];  // 未来点预瞄时间(s)
+  optional double trajectory_deviation_lag_time = 55 [default = 2.0];  // 历史点滞后时间(s)
+  optional double trajectory_deviation_accel_exemption_threshold = 56 [default = 0.5];  // 加/减速度豁免阈值(m/s²)，绝对值超过此值时豁免检查
+  optional double trajectory_deviation_steering_angle_exemption_threshold = 57 [default = 120.0];  // 方向盘转角豁免阈值(度)，绝对值超过此值时豁免检查
+  optional double trajectory_deviation_steering_angle_speed_exemption_threshold = 58 [default = 150.0];  // 方向盘转角速度豁免阈值(度/s)，超过此值时豁免检查
+
+  // 急打方向盘监控配置
+  optional double hard_steering_speed_threshold = 59 [default = 5.0];  // 最低车速(kph)
+  optional double hard_steering_timer = 60 [default = 0.2];  // 连续超限时间(s)
+  repeated double hard_steering_speed_steer_rate_limit_x = 61;
+  repeated double hard_steering_speed_steer_rate_limit_y = 62;
+  optional uint32 hard_steering_speed_steer_rate_limit_size = 63 [default = 9];
+  repeated double hard_steering_kappa_steer_angle_limit_x = 64;
+  repeated double hard_steering_kappa_steer_angle_limit_y = 65;
+  optional uint32 hard_steering_kappa_steer_angle_limit_size = 66 [default = 8];
+
+  // 画龙侧向加速度阈值(m/s^2)，与转角同侧且超阈才计左右超阈；<=0 关闭该门限
+  optional double kswaylataccth = 67 [default = 0.3];
 }

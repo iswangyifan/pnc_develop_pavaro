@@ -294,6 +294,8 @@ std::string RiskTypeName(RiskType type) {
       return "EGO_SWAY";
     case RiskType::EGO_CROSSLANE:
       return "EGO_CROSSLANE";
+    case RiskType::EGO_HARD_STEERING:
+      return "EGO_HARD_STEERING";
     case RiskType::EGO_ROAD_DEPARTURE:
       return "EGO_ROAD_DEPARTURE";
     case RiskType::EGO_SLIPPERY_ROAD:
@@ -1023,6 +1025,15 @@ DebugAlarms BuildDebugAlarms(const AlarmOutput& alarms, bool emit) {
   debug.left_warn = emit && alarms.left_warn.active;
   debug.right_warn = emit && alarms.right_warn.active;
   debug.rear_warn = emit && alarms.rear_warn.active;
+  debug.ego_inssufficient_braking_warn =
+      emit && alarms.ego_inssufficient_braking_warn.active;
+  debug.ego_drifting_warn = emit && alarms.ego_drifting_warn.active;
+  debug.ego_sway_warn = emit && alarms.ego_sway_warn.active;
+  debug.ego_sway_brake = emit && alarms.ego_sway_brake.active;
+  debug.ego_crosslane_warn = emit && alarms.ego_crosslane_warn.active;
+  debug.ego_hard_steering_warn = emit && alarms.ego_hard_steering_warn.active;
+  debug.road_slippery_warn = emit && alarms.road_slippery_warn.active;
+  debug.trajectory_sanity_warn = emit && alarms.trajectory_sanity_warn.active;
   debug.reserved_1 = emit && alarms.reserved_1.active;
   debug.reserved_2 = emit && alarms.reserved_2.active;
   debug.reserved_3 = emit && alarms.reserved_3.active;
@@ -1572,10 +1583,17 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.x = obstacle.x;
   debug_obstacle.y = obstacle.y;
   debug_obstacle.heading = obstacle.heading;
-  debug_obstacle.vx = obstacle.vx;
-  debug_obstacle.vy = obstacle.vy;
   const WorldModelObstacle* processed =
       FindProcessedPredictionObstacle(world_model, obstacle.id);
+  const WorldModelObstacle& kinematics =
+      processed != nullptr ? *processed : obstacle;
+  debug_obstacle.vx = kinematics.vx;
+  debug_obstacle.vy = kinematics.vy;
+  debug_obstacle.has_acceleration = kinematics.has_acceleration;
+  debug_obstacle.ax = kinematics.ax;
+  debug_obstacle.ay = kinematics.ay;
+  debug_obstacle.accel_x_rel = kinematics.accel_x_rel;
+  debug_obstacle.accel_y_rel = kinematics.accel_y_rel;
   const auto& sl =
       processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
   debug_obstacle.s = sl.SL_s;

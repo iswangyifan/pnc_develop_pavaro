@@ -555,8 +555,8 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default collision warning TTC");
   ExpectNear(collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
              "default collision trajectory horizon");
-  ExpectTrue(collision.use_constant_velocity_trajectory,
-             "prediction CV trajectory enabled by default");
+  ExpectTrue(collision.use_kinematic_trajectory,
+             "prediction kinematic trajectory enabled by default");
   ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
              "default OCC warning TTC");
   ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,

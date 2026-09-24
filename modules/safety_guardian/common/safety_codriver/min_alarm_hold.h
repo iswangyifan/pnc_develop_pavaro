@@ -32,12 +32,12 @@ class AlarmOutputHold {
   void Apply(AlarmOutput* alarms, double timestamp_sec, double hold_sec);
 
  private:
-  static constexpr int kChannelCount = 22;
+  static constexpr int kChannelCount = 30;
   MinAlarmHold channels_[kChannelCount];
 };
 
 // Keeps a check result's triggered payload for hold_sec after the last raw hit.
-// Extra fields on Result (info, warning_active, ...) stay from the current frame.
+// Extra fields on Result (info, ...) stay from the current frame.
 template <typename Result>
 class TriggeredIssueHold {
  public:

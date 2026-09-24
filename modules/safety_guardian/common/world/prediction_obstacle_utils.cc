@@ -47,7 +47,7 @@ bool UsePredictionTrajectoryByManeuver(uint32_t maneuver_type) {
          maneuver_type != kManeuverStationary;
 }
 
-WorldModelObstacle::PredictionTrajectory BuildConstantVelocityTrajectory(
+WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
     const WorldModelObstacle& obstacle, double horizon_sec,
     uint32_t maneuver_type, double sample_dt_sec) {
   WorldModelObstacle::PredictionTrajectory trajectory;
@@ -56,9 +56,23 @@ WorldModelObstacle::PredictionTrajectory BuildConstantVelocityTrajectory(
 
   const double horizon = std::max(0.0, horizon_sec);
   const double dt = sample_dt_sec > kEps ? sample_dt_sec : horizon;
-  const double speed = std::hypot(obstacle.vx, obstacle.vy);
-  const double theta =
-      speed > kEps ? std::atan2(obstacle.vy, obstacle.vx) : obstacle.heading;
+  const double vx = std::isfinite(obstacle.vx) ? obstacle.vx : 0.0;
+  const double vy = std::isfinite(obstacle.vy) ? obstacle.vy : 0.0;
+  const double ax = (obstacle.has_acceleration && std::isfinite(obstacle.ax))
+                        ? obstacle.ax
+                        : 0.0;
+  const double ay = (obstacle.has_acceleration && std::isfinite(obstacle.ay))
+                        ? obstacle.ay
+                        : 0.0;
+  const double speed0 = std::hypot(vx, vy);
+  const double theta0 =
+      speed0 > kEps ? std::atan2(vy, vx) : obstacle.heading;
+  const double v2 = vx * vx + vy * vy;
+  const double a_dot_v = ax * vx + ay * vy;
+  double t_stop = horizon;
+  if (v2 > kEps && a_dot_v < -kEps) {
+    t_stop = std::min(horizon, -v2 / a_dot_v);
+  }
 
   const int sample_count =
       horizon <= kEps ? 1
@@ -67,12 +81,19 @@ WorldModelObstacle::PredictionTrajectory BuildConstantVelocityTrajectory(
   for (int i = 0; i < sample_count; ++i) {
     const double t =
         (i + 1 >= sample_count) ? horizon : static_cast<double>(i) * dt;
+    const double te = std::min(t, t_stop);
+    const double vtx = vx + ax * te;
+    const double vty = vy + ay * te;
     WorldModelObstacle::TrajectoryPoint point;
-    point.x = obstacle.x + obstacle.vx * t;
-    point.y = obstacle.y + obstacle.vy * t;
-    point.theta = theta;
-    point.v = speed;
-    point.a = 0.0;
+    point.x = obstacle.x + vx * te + 0.5 * ax * te * te;
+    point.y = obstacle.y + vy * te + 0.5 * ay * te * te;
+    point.v = (t <= t_stop + kEps) ? std::hypot(vtx, vty) : 0.0;
+    point.a = (t <= t_stop + kEps) ? std::hypot(ax, ay) : 0.0;
+    if (point.v > kEps) {
+      point.theta = std::atan2(vty, vtx);
+    } else {
+      point.theta = theta0;
+    }
     point.relative_time = t;
     trajectory.points.emplace_back(point);
     if (t >= horizon - kEps) {
@@ -83,8 +104,9 @@ WorldModelObstacle::PredictionTrajectory BuildConstantVelocityTrajectory(
     WorldModelObstacle::TrajectoryPoint point;
     point.x = obstacle.x;
     point.y = obstacle.y;
-    point.theta = theta;
-    point.v = speed;
+    point.theta = theta0;
+    point.v = speed0;
+    point.a = std::hypot(ax, ay);
     point.relative_time = 0.0;
     trajectory.points.emplace_back(point);
   }
@@ -106,7 +128,7 @@ void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,
     if (UsePredictionTrajectoryByManeuver(trajectory.maneuver_type)) {
       rewritten.push_back(trajectory);
     } else {
-      rewritten.push_back(BuildConstantVelocityTrajectory(
+      rewritten.push_back(BuildKinematicTrajectory(
           *obstacle, horizon_sec, trajectory.maneuver_type));
     }
   }

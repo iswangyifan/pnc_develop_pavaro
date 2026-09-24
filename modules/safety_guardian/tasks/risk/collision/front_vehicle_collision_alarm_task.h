@@ -30,10 +30,9 @@ class FrontVehicleCollisionAlarmTask : public Task {
   bool EvaluateDrivingCorridor(
       const WorldModelObstacle& obstacle, const EgoState& ego,
       const FrontVehicleCollisionAlarmConfig& config,
-      double ego_front_offset_m, double ego_half_width_m) const;
+      double ego_front_offset_m) const;
   bool EvaluateCrossing(const WorldModelObstacle& obstacle,
-                        const FrontVehicleCollisionAlarmConfig& config,
-                        double ego_half_width_m) const;
+                        const FrontVehicleCollisionAlarmConfig& config) const;
 
   std::size_t consecutive_hit_frames_ = 0;
 };

@@ -171,6 +171,16 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.vx, output);
     *output << ",\"vy\":";
     WriteNumber(obstacle.vy, output);
+    *output << ",\"has_acceleration\":"
+            << (obstacle.has_acceleration ? "true" : "false");
+    *output << ",\"ax\":";
+    WriteNumber(obstacle.ax, output);
+    *output << ",\"ay\":";
+    WriteNumber(obstacle.ay, output);
+    *output << ",\"accel_x_rel\":";
+    WriteNumber(obstacle.accel_x_rel, output);
+    *output << ",\"accel_y_rel\":";
+    WriteNumber(obstacle.accel_y_rel, output);
     *output << ",\"s\":";
     WriteNumber(obstacle.s, output);
     *output << ",\"l\":";
@@ -472,8 +482,8 @@ void WriteOccCollisionDebug(const OccCollisionDebug& debug,
 void WritePredictionObstacleCollisionDebug(
     const PredictionObstacleCollisionDebug& debug, std::ostream* output) {
   *output << "{\"evaluated\":" << (debug.evaluated ? "true" : "false")
-          << ",\"use_constant_velocity_trajectory\":"
-          << (debug.use_constant_velocity_trajectory ? "true" : "false")
+          << ",\"use_kinematic_trajectory\":"
+          << (debug.use_kinematic_trajectory ? "true" : "false")
           << ",\"obstacle_count\":" << debug.obstacle_count
           << ",\"static_obstacle_count\":" << debug.static_obstacle_count
           << ",\"dynamic_obstacle_count\":" << debug.dynamic_obstacle_count
@@ -1263,6 +1273,8 @@ std::string RiskTypeToString(RiskType type) {
       return "EGO_SWAY";
     case RiskType::EGO_CROSSLANE:
       return "EGO_CROSSLANE";
+    case RiskType::EGO_HARD_STEERING:
+      return "EGO_HARD_STEERING";
     case RiskType::EGO_ROAD_DEPARTURE:
       return "EGO_ROAD_DEPARTURE";
     case RiskType::EGO_SLIPPERY_ROAD:
@@ -1627,6 +1639,20 @@ void WriteAlarmsObject(const DebugAlarms& alarms, std::ostream* output) {
           << ",\"left_warn\":" << (alarms.left_warn ? "true" : "false")
           << ",\"right_warn\":" << (alarms.right_warn ? "true" : "false")
           << ",\"rear_warn\":" << (alarms.rear_warn ? "true" : "false")
+          << ",\"ego_inssufficient_braking_warn\":"
+          << (alarms.ego_inssufficient_braking_warn ? "true" : "false")
+          << ",\"ego_drifting_warn\":"
+          << (alarms.ego_drifting_warn ? "true" : "false")
+          << ",\"ego_sway_warn\":" << (alarms.ego_sway_warn ? "true" : "false")
+          << ",\"ego_sway_brake\":" << (alarms.ego_sway_brake ? "true" : "false")
+          << ",\"ego_crosslane_warn\":"
+          << (alarms.ego_crosslane_warn ? "true" : "false")
+          << ",\"ego_hard_steering_warn\":"
+          << (alarms.ego_hard_steering_warn ? "true" : "false")
+          << ",\"road_slippery_warn\":"
+          << (alarms.road_slippery_warn ? "true" : "false")
+          << ",\"trajectory_sanity_warn\":"
+          << (alarms.trajectory_sanity_warn ? "true" : "false")
           << ",\"reserved_1\":" << (alarms.reserved_1 ? "true" : "false")
           << ",\"reserved_2\":" << (alarms.reserved_2 ? "true" : "false")
           << ",\"reserved_3\":" << (alarms.reserved_3 ? "true" : "false")

@@ -106,6 +106,7 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
     } else if (evidence.type == RiskType::EGO_TRAJECTORY_SANITY ||
                evidence.type == RiskType::EGO_SWAY ||
                evidence.type == RiskType::EGO_CROSSLANE ||
+               evidence.type == RiskType::EGO_HARD_STEERING ||
                evidence.type == RiskType::EGO_ROAD_DEPARTURE) {
       ++planning_n;
     } else if (evidence.type == RiskType::EGO_SLIPPERY_ROAD ||

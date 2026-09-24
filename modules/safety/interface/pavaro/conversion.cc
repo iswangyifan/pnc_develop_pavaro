@@ -138,6 +138,10 @@ void SafetyOutputConversion(
     case SafetyOutput::AES_LON_RISK:
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::AES_LON_RISK);
       break;
+    case SafetyOutput::VEHICLE_HARD_STEERING_RISK:
+      msg->set_risk_type(
+          safety_msgs::msg::SafetyOutput::VEHICLE_HARD_STEERING_RISK);
+      break;
     case SafetyOutput::RESERVE_1:
       msg->set_risk_type(safety_msgs::msg::SafetyOutput::RESERVE_1);
       break;

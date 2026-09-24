@@ -9,6 +9,7 @@
 
 #include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/planning/planner_crosslane_check.h"
+#include "tasks/risk/planning/planner_hard_steering_check.h"
 #include "tasks/risk/planning/planner_road_departure_check.h"
 #include "tasks/risk/planning/planner_sway_check.h"
 #include "tasks/task.h"
@@ -35,9 +36,12 @@ class PlanningMonitorTask : public Task {
 
   PlannerSwayCheck sway_check_;
   PlannerCrosslaneCheck crosslane_check_;
+  PlannerHardSteeringCheck hard_steering_check_;
   PlannerRoadDepartureCheck road_departure_check_;
   TriggeredIssueHold<PlanningMonitorCheckResult> sway_hold_;
+  TriggeredIssueHold<PlanningMonitorCheckResult> sway_brake_hold_;
   TriggeredIssueHold<PlanningMonitorCheckResult> crosslane_hold_;
+  TriggeredIssueHold<PlanningMonitorCheckResult> hard_steering_hold_;
   TriggeredIssueHold<PlanningMonitorCheckResult> road_departure_hold_;
 };
 

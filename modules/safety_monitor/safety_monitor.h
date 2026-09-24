@@ -38,7 +38,8 @@ class SafetyMonitor {
   bool CheckSlipperyRoadCondition(pnc::SafetyOutput* const safety);
   bool CheckVehicleRolloverCondition(pnc::SafetyOutput* const safety);
   bool CheckVehicleDriftingCondition(pnc::SafetyOutput* const safety);
-  
+  bool CheckVehicleHardSteeringCondition(pnc::SafetyOutput* const safety);
+
   // 轨迹偏差监控
   bool CheckTrajectoryDeviation(pnc::SafetyOutput* const safety);
   bool CheckCurrentPointDeviation(pnc::SafetyOutput* const safety);  // 当前点检查
@@ -68,11 +69,13 @@ class SafetyMonitor {
   double active_start_time_ms_ = 0.0;
   double active_occ_start_time_ms_ = 0.0;
   double active_sway_start_time_ms_ = 0.0;
+  double active_sway_brake_start_time_ms_ = 0.0;
   double active_crosslane_start_time_ms_ = 0.0;
   double active_slippery_start_time_ms_ = 0.0;
   double active_braking_start_time_ms_ = 0.0;
   double active_rollover_start_time_ms_ = 0.0;
   double active_drifting_start_time_ms_ = 0.0;
+  double active_hard_steering_start_time_ms_ = 0.0;
   double active_deviation_start_time_ms_ = 0.0;
 
   bool is_first_hit_ = true;
@@ -90,6 +93,7 @@ class SafetyMonitor {
   uint32_t rear_right_slip_rate_timer_ = 0;
 
   uint32_t vehicle_drifting_timer_ = 0;
+  uint32_t vehicle_hard_steering_timer_ = 0;
 
   double last_occ_x_ = 0.0;
   double last_occ_y_ = 0.0;
@@ -107,8 +111,10 @@ class SafetyMonitor {
   uint32_t check_insufficient_braking_warning_count_ = 0;
   uint32_t check_slippery_warning_count_ = 0;
   uint32_t check_planning_planner_sway_error_count_ = 0;
+  uint32_t check_planning_planner_sway_brake_count_ = 0;
   uint32_t check_planning_planner_crosslane_error_count_ = 0;
   uint32_t check_planning_trajectory_deviate_count_ = 0;
+  uint32_t check_vehicle_hard_steering_warning_count_ = 0;
   uint32_t check_unknown_type_count_ = 0;
 
   bool vehicle_in_toll_station_ = false;

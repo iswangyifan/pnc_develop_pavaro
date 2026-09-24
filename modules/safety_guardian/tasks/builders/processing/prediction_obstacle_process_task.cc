@@ -155,6 +155,26 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
     options.ego_half_width_m =
         config.prediction_obstacle_collision.ego_half_width_m;
   }
+  options.crossing_min_lat_closing_mps =
+      config.prediction_obstacle_processing.crossing_min_lat_closing_mps;
+  options.ttc_safety_margin_m =
+      config.prediction_obstacle_processing.ttc_safety_margin_m;
+  const auto& processing = config.prediction_obstacle_processing;
+  options.kinematic_min_dt_sec = processing.kinematic_min_dt_sec;
+  options.kinematic_max_dt_sec = processing.kinematic_max_dt_sec;
+  options.kinematic_lon_jerk_std = processing.kinematic_lon_jerk_std;
+  options.kinematic_lat_jerk_std = processing.kinematic_lat_jerk_std;
+  options.kinematic_lon_pos_std_m = processing.kinematic_lon_pos_std_m;
+  options.kinematic_lat_pos_std_m = processing.kinematic_lat_pos_std_m;
+  options.kinematic_lon_vel_std_mps = processing.kinematic_lon_vel_std_mps;
+  options.kinematic_lat_vel_std_mps = processing.kinematic_lat_vel_std_mps;
+  options.kinematic_lon_vel_gate_mps = processing.kinematic_lon_vel_gate_mps;
+  options.kinematic_lat_vel_gate_mps = processing.kinematic_lat_vel_gate_mps;
+  options.kinematic_lon_accel_limit_mps2 =
+      processing.kinematic_lon_accel_limit_mps2;
+  options.kinematic_lat_accel_limit_mps2 =
+      processing.kinematic_lat_accel_limit_mps2;
+  options.kinematic_zero_ay_abs_l_m = processing.kinematic_zero_ay_abs_l_m;
   return options;
 }
 

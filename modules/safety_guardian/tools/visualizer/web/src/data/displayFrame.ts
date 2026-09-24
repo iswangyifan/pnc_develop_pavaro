@@ -261,11 +261,16 @@ function egoPredictedTrajectoryToDisplayWorld(
 
 function obstacleToWorld(obstacle: ObstacleDebug, pose: EgoPose): ObstacleDebug {
   const center = pointToWorld(obstacle, pose);
+  const velocity = velocityToWorld(obstacle.vx, obstacle.vy, pose);
+  const acceleration = velocityToWorld(obstacle.ax, obstacle.ay, pose);
   return {
     ...obstacle,
     ...center,
     heading: headingToWorld(obstacle.heading, pose),
-    ...velocityToWorld(obstacle.vx, obstacle.vy, pose),
+    vx: velocity.vx,
+    vy: velocity.vy,
+    ax: acceleration.vx,
+    ay: acceleration.vy,
     polygon: pointsToWorld(obstacle.polygon, pose),
     prediction_trajectories: obstacle.prediction_trajectories?.map((trajectory) =>
       trajectoryToWorld(trajectory, pose),

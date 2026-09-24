@@ -30,6 +30,7 @@ enum class RiskType {
   POTENTIAL_CUT_IN = 18,
   WRONG_WAY = 19,
   PLATOON_LEAD_FCW = 20,
+  EGO_HARD_STEERING = 21,
 };
 
 enum class RiskSeverity {

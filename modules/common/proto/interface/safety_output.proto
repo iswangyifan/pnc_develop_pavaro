@@ -79,9 +79,10 @@ message SafetyOutput {
     PLANNING_PLANNER_CROSSLANE_ERROR =15; //new
     TRAJECTORY_DEVIATE_RISK = 16; //new
     AES_LON_RISK = 17; //new
-    RESERVE_1 = 18; //new
-    RESERVE_2 = 19; //new
-    RESERVE_3 = 20; //new
+    VEHICLE_HARD_STEERING_RISK = 18; //new0922
+    RESERVE_1 = 19; //new
+    RESERVE_2 = 20; //new
+    RESERVE_3 = 21; //new
   }
   optional RiskType risk_type = 17;
 
@@ -213,7 +214,7 @@ message SafetyOutput {
     optional double total_crossing_duration_in_window = 30;
     optional bool is_overlap = 31;
     optional bool is_overlap_occ = 32;
-    optional bool is_sway = 33;
+    optional bool is_sway = 33;  // 画龙（一级或二级，兼容旧诊断）
     optional bool is_crosslane = 34;
 
     // 轨迹偏差监控调试信息
@@ -228,5 +229,22 @@ message SafetyOutput {
     optional double trajectory_history_lat_error = 43;  // 历史点横向误差(m)
     optional double trajectory_history_heading_error = 44;  // 历史点航向误差(deg)
     optional bool trajectory_history_deviation = 45;  // 历史点是否超限
+
+    // VEHICLE_HARD_STEERING_RISK
+    optional double hard_steering_steer_angle_deg = 46;
+    optional double hard_steering_steer_rate_dps = 47;
+    optional double hard_steering_kappa = 48;
+    optional double hard_steering_steer_rate_limit_dps = 49;
+    optional double hard_steering_steer_angle_limit_deg = 50;
+    optional bool hard_steering_rate_exceeded = 51;
+    optional bool hard_steering_angle_exceeded = 52;
+    optional uint64 vehicle_hard_steering_timer = 53;
+
+    // PLANNING_PLANNER_SWAY_ERROR
+    optional bool is_sway_warn = 54;   // 一级 WARNING
+    optional bool is_sway_brake = 55;  // 二级 IMMINENT_BRAKE
+    optional uint32 sway_count = 56;
+    optional int32 sway_state = 57;
+    optional double sway_steer_angle_deg = 58;
   }
 }

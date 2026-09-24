@@ -121,10 +121,11 @@ inline RiskEvidence BuildEgoPlanningEvidence(
     RiskType type, const std::string& reason, const std::string& side,
     const std::string& metric_name, double metric_value,
     const std::string& metric_unit, double duration_sec,
-    int oscillation_count = 0) {
+    int oscillation_count = 0,
+    RiskSeverity severity = RiskSeverity::WARNING) {
   RiskEvidence evidence;
   evidence.type = type;
-  evidence.severity = RiskSeverity::WARNING;
+  evidence.severity = severity;
   evidence.reason = reason;
   EgoPlanningDetails details;
   details.side = side;

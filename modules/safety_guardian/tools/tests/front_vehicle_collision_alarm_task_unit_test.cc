@@ -48,6 +48,7 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vehicle_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 3.0;
+  alarm->warning_longitudinal_distance_m = 2.0;
   alarm->hard_brake_decel_mps2 = 3.0;
   alarm->critical_decel_mps2 = 5.0;
   alarm->hard_brake_distance_m = 40.0;
@@ -58,6 +59,19 @@ SafetyGuardianConfig MakeConfig() {
   config.ego_region_map.ego_front_offset_m = 6.0;
   config.ego_region_map.ego_half_width_m = 1.3;
   return config;
+}
+
+Frame MakeFrame(double ego_speed_mps = 20.0) {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = ego_speed_mps;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
+  return frame;
 }
 
 void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
@@ -138,9 +152,10 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
   auto obstacle = MakeVehicle(11);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = false;
-  obstacle.ttc_sec = 2.5;
+  obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = 0.4;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.5);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
@@ -155,25 +170,42 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
       FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
-             "3s-gate latch at ttc=2.5s is HMI warning, not action");
+             "collision ttc=2.5s without required decel stays WARNING");
 }
 
-void TestCrossingSoftNeedsLateralArrival() {
+void TestSkipsWhenEgoSpeedNotAboveMin() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(0.2);
+  auto obstacle = MakeVehicle(11);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_l = 0.4;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "stopped ego execute");
+  ExpectTrue(!AlarmActive(frame),
+             "ego speed at min_ego_speed_mps should not latch FCW");
+}
+
+void TestCrossingSoftTtcDoesNotAlarm() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(12);
   obstacle.region.left_crossing_area = true;
   obstacle.ttc_sec = 1.0;
   obstacle.sl_coordinate.SL_l = 4.0;
-  obstacle.sl_coordinate.SL_l_dot = -0.5;  // pred |l|=3.5 > half_width 1.3
+  obstacle.sl_coordinate.SL_l_dot = -0.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing soft without lat execute");
   ExpectTrue(!AlarmActive(frame),
-             "crossing soft TTC without lateral arrival must not alarm");
+             "crossing soft TTC without body collision must not alarm");
 }
 
-void TestCrossingSoftWithLateralArrivalLatches() {
+void TestCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(25);
@@ -181,17 +213,12 @@ void TestCrossingSoftWithLateralArrivalLatches() {
   obstacle.ttc_sec = 1.0;
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.sl_coordinate.SL_l = 2.0;
-  obstacle.sl_coordinate.SL_l_dot = -1.0;  // pred |l|=1.0 < half_width 1.3
+  obstacle.sl_coordinate.SL_l_dot = -1.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing soft+lat execute");
-  ExpectTrue(AlarmActive(frame),
-             "crossing soft TTC with lateral arrival should latch");
-  const auto* evidence =
-      FindClassified(frame, RiskType::FRONT_VEHICLE);
-  ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "soft ttc=1.0s without required decel stays WARNING");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing soft TTC with lateral arrival must not alarm");
 }
 
 void TestCrossingCollisionTtcLatches() {
@@ -201,7 +228,7 @@ void TestCrossingCollisionTtcLatches() {
   obstacle.region.left_crossing_area = true;
   obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = 5.0;
-  obstacle.sl_coordinate.SL_l_dot = 0.0;  // soft lat would fail; coll path skips
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
   SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 15.0);
   AddProcessed(&frame, obstacle);
 
@@ -220,13 +247,14 @@ void TestTtcAndDecelRaisesImminent() {
   auto obstacle = MakeVehicle(30);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = true;
-  obstacle.ttc_sec = 1.2;
+  obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.sl_coordinate.SL_l = 0.0;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
   obstacle.vel_x_rel = -18.0;
   obstacle.vx = 0.0;
   obstacle.vy = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc+decel execute");
@@ -253,7 +281,7 @@ void TestHardBrakeNeedsProximityGate() {
   auto obstacle = MakeVehicle(13);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = true;
-  obstacle.ttc_sec = 3.0;  // not below TTC gate; hard-brake path only
+  obstacle.ttc_sec = 25.0;  // no collision TTC; hard-brake path only
   obstacle.sl_coordinate.SL_s = 80.0;
   obstacle.vel_x_rel = -30.0;
   obstacle.vx = 5.0;
@@ -272,7 +300,7 @@ void TestHardBrakeWithDistanceGate() {
   auto obstacle = MakeVehicle(14);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = true;
-  obstacle.ttc_sec = 3.0;  // == threshold => PassesTtc false
+  obstacle.ttc_sec = 25.0;  // no collision TTC; hard-brake path only
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.vel_x_rel = -18.0;
   obstacle.vx = 5.0;
@@ -339,9 +367,10 @@ void TestMissedFrameResetsCount() {
   auto obstacle = MakeVehicle(17);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = false;
-  obstacle.ttc_sec = 1.0;
+  obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = 0.0;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "pre-drop execute");
@@ -366,7 +395,7 @@ void TestCollisionTtcPreferredOverGapTtc() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "collision ttc execute");
-  ExpectTrue(AlarmActive(frame), "body-overlap ttc should override gap ttc");
+  ExpectTrue(AlarmActive(frame), "body-overlap ttc should latch");
 }
 
 void TestFrontCollisionWithoutRegion() {
@@ -533,7 +562,7 @@ void TestAlreadyOverlappingFrontCollision() {
   ExpectTrue(AlarmActive(frame), "ttc=0 body overlap should latch");
 }
 
-void TestMovingCorridorLateralMissDoesNotAlarm() {
+void TestMovingCorridorWithoutCollisionTtcDoesNotAlarm() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(27);
@@ -542,18 +571,18 @@ void TestMovingCorridorLateralMissDoesNotAlarm() {
   obstacle.ttc_sec = 1.3;
   obstacle.sl_coordinate.SL_s = 17.0;
   obstacle.sl_coordinate.SL_l = 0.9;
-  obstacle.sl_coordinate.SL_l_dot = 10.0;  // pred |l| >> half_width
+  obstacle.sl_coordinate.SL_l_dot = 10.0;
   obstacle.vel_x_rel = -18.0;
   obstacle.vx = -13.0;
   obstacle.vy = 2.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "moving corridor lat miss execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "moving corridor no coll ttc execute");
   ExpectTrue(!AlarmActive(frame),
-             "moving corridor target that misses laterally must not alarm");
+             "moving corridor without body-overlap TTC must not alarm");
 }
 
-void TestStaticCorridorTtcWithoutLatArrivalLatches() {
+void TestStaticCorridorSoftTtcDoesNotLatch() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(28);
@@ -564,9 +593,9 @@ void TestStaticCorridorTtcWithoutLatArrivalLatches() {
   obstacle.sl_coordinate.SL_l_dot = 0.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "static corridor ttc execute");
-  ExpectTrue(AlarmActive(frame),
-             "static corridor target still uses 1D TTC without intercept");
+  ExpectTrue(RunTimes(&task, &frame, 3), "static corridor soft ttc execute");
+  ExpectTrue(!AlarmActive(frame),
+             "static corridor must not latch on soft TTC without collision");
 }
 
 void TestMovingHardBrakeWithoutInterceptDoesNotAlarm() {
@@ -591,14 +620,67 @@ void TestMovingHardBrakeWithoutInterceptDoesNotAlarm() {
              "moving corridor cannot use hard-brake without intercept");
 }
 
+void TestCorridorCloseLongitudinalLatches() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(50);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 7.5;  // bumper gap 1.5 m with offset 6.0
+  obstacle.sl_coordinate.SL_l = 0.2;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "corridor near execute");
+  ExpectTrue(AlarmActive(frame),
+             "corridor bumper gap < 2 m should latch WARNING");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "close longitudinal without collision TTC stays WARNING");
+}
+
+void TestCorridorCloseLongitudinalAtThresholdDoesNotLatch() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(51);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 8.0;  // bumper gap 2.0 m == threshold
+  obstacle.sl_coordinate.SL_l = 0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "corridor gap==2 execute");
+  ExpectTrue(!AlarmActive(frame),
+             "corridor bumper gap == 2 m must not latch");
+}
+
+void TestCrossingCloseLongitudinalDoesNotLatch() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(52);
+  obstacle.region.left_crossing_area = true;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 7.5;
+  obstacle.sl_coordinate.SL_l = 4.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing near execute");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing must not use corridor close-longitudinal WARNING");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestCrossingSoftNeedsLateralArrival();
-  deepway::safety_guardian::TestCrossingSoftWithLateralArrivalLatches();
+  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
+  deepway::safety_guardian::TestCrossingSoftTtcDoesNotAlarm();
+  deepway::safety_guardian::TestCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
   deepway::safety_guardian::TestCrossingCollisionTtcLatches();
   deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
@@ -619,9 +701,12 @@ int main() {
   deepway::safety_guardian::TestCrossingCollisionPastLeadDoesNotAlarm();
   deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
   deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
-  deepway::safety_guardian::TestMovingCorridorLateralMissDoesNotAlarm();
-  deepway::safety_guardian::TestStaticCorridorTtcWithoutLatArrivalLatches();
+  deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
+  deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
   deepway::safety_guardian::TestMovingHardBrakeWithoutInterceptDoesNotAlarm();
+  deepway::safety_guardian::TestCorridorCloseLongitudinalLatches();
+  deepway::safety_guardian::TestCorridorCloseLongitudinalAtThresholdDoesNotLatch();
+  deepway::safety_guardian::TestCrossingCloseLongitudinalDoesNotLatch();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

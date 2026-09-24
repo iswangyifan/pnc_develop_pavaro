@@ -135,26 +135,124 @@ inline double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }
 
-// Soft crossing TTC uses obstacle.ttc_sec only (not collision body-overlap TTC).
-inline bool PassesObstacleSoftTtc(const WorldModelObstacle& obstacle,
-                                  double ttc_sec) {
-  const double ttc = obstacle.ttc_sec;
-  return std::isfinite(ttc) && ttc >= 0.0 && ttc < ttc_sec;
+// Squeeze / cut-in lateral TTC rate. Both frames are left-positive, so
+// LateralClosingTowardEgo applies unchanged. Frenet uses planning-path
+// SL_l_dot (v · n); body frame uses vel_y_rel.
+inline double LateralRateForLatTtc(const WorldModelObstacle& obstacle,
+                                   bool use_frenet_lat_ttc) {
+  if (use_frenet_lat_ttc) {
+    return obstacle.sl_coordinate.SL_l_dot;
+  }
+  return obstacle.vel_y_rel;
 }
 
-// At soft TTC, predicted |SL_l + SL_l_dot * ttc| must fall inside ego half-width.
-// Matches: ttc * v_lat + d_lat < ego_half_width with signed Frenet (l, l_dot).
-inline bool PassesCrossingLateralArrival(const WorldModelObstacle& obstacle,
-                                         double ego_half_width_m) {
-  const double ttc = obstacle.ttc_sec;
-  const double lat = obstacle.sl_coordinate.SL_l;
-  const double lat_dot = obstacle.sl_coordinate.SL_l_dot;
-  if (!std::isfinite(ttc) || ttc < 0.0 || !std::isfinite(lat) ||
-      !std::isfinite(lat_dot) || !std::isfinite(ego_half_width_m) ||
-      ego_half_width_m <= 0.0) {
-    return false;
+// AABB half-size along the path normal. Parallel to the path → width/2.
+inline double ObstacleLateralHalfExtent(double heading_rel_rad, double length,
+                                        double width) {
+  const double half_l =
+      0.5 * std::max(0.0, std::isfinite(length) ? length : 0.0);
+  const double half_w =
+      0.5 * std::max(0.0, std::isfinite(width) ? width : 0.0);
+  if (!std::isfinite(heading_rel_rad)) {
+    return half_w;
   }
-  return std::fabs(lat + lat_dot * ttc) < ego_half_width_m;
+  return std::fabs(half_l * std::sin(heading_rel_rad)) +
+         std::fabs(half_w * std::cos(heading_rel_rad));
+}
+
+inline double PathRelativeHeading(const WorldModelObstacle& obstacle) {
+  if (!std::isfinite(obstacle.heading) ||
+      !std::isfinite(obstacle.sl_coordinate.path_heading)) {
+    return 0.0;
+  }
+  return geometry::NormalizeAngle(obstacle.heading -
+                                  obstacle.sl_coordinate.path_heading);
+}
+
+// Velocity heading vs path tangent. Lane-change targets often yaw-lag: body
+// still ~parallel while vx/vy already point inward. Inner-curve parallel
+// traffic stays near 0 because Cartesian velocity follows the lane.
+inline double VelocityPathRelativeHeading(const WorldModelObstacle& obstacle) {
+  if (!std::isfinite(obstacle.vx) || !std::isfinite(obstacle.vy) ||
+      !std::isfinite(obstacle.sl_coordinate.path_heading)) {
+    return PathRelativeHeading(obstacle);
+  }
+  if (std::hypot(obstacle.vx, obstacle.vy) < 0.5) {
+    return PathRelativeHeading(obstacle);
+  }
+  return geometry::NormalizeAngle(std::atan2(obstacle.vy, obstacle.vx) -
+                                  obstacle.sl_coordinate.path_heading);
+}
+
+inline double SignedInwardDeg(bool left_side, double heading_rel_rad) {
+  return (left_side ? -heading_rel_rad : heading_rel_rad) / kDegToRad;
+}
+
+// Positive when the obstacle's heading points toward the path from that side.
+// Left: clockwise (negative yaw). Right: counterclockwise (positive yaw).
+inline double InwardHeadingDeg(bool left_side, const WorldModelObstacle& obstacle) {
+  return SignedInwardDeg(left_side, PathRelativeHeading(obstacle));
+}
+
+inline double InwardVelocityHeadingDeg(bool left_side,
+                                       const WorldModelObstacle& obstacle) {
+  return SignedInwardDeg(left_side, VelocityPathRelativeHeading(obstacle));
+}
+
+// Body inward, or velocity inward when allow_velocity_heading is set.
+inline double InwardMotionHeadingDeg(bool left_side,
+                                     const WorldModelObstacle& obstacle,
+                                     bool allow_velocity_heading) {
+  const double body = InwardHeadingDeg(left_side, obstacle);
+  if (!allow_velocity_heading) {
+    return body;
+  }
+  return std::max(body, InwardVelocityHeadingDeg(left_side, obstacle));
+}
+
+// Same-direction TTC / cut-in: a few degrees of heading * speed looks like
+// lateral closing (inner-curve parallel traffic). Occupancy / oncoming skip
+// this. min_inward_heading_deg <= 0 disables the gate.
+// allow_velocity_heading: pass if body *or* Cartesian velocity points inward
+// (cut-in heading lag). Squeeze keeps body-only.
+inline bool PassesInwardHeading(bool left_side,
+                                const WorldModelObstacle& obstacle,
+                                double min_inward_heading_deg,
+                                bool allow_velocity_heading = false) {
+  if (!(min_inward_heading_deg > 0.0)) {
+    return true;
+  }
+  const double abs_body_deg =
+      std::fabs(PathRelativeHeading(obstacle)) / kDegToRad;
+  if (abs_body_deg > 45.0) {
+    return true;
+  }
+  if (allow_velocity_heading) {
+    const double abs_vel_deg =
+        std::fabs(VelocityPathRelativeHeading(obstacle)) / kDegToRad;
+    if (abs_vel_deg > 45.0) {
+      return true;
+    }
+  }
+  return InwardMotionHeadingDeg(left_side, obstacle, allow_velocity_heading) >=
+         min_inward_heading_deg;
+}
+
+// Lateral body-to-body gap in Frenet: |SL_l| minus ego half-width minus the
+// obstacle's path-normal half-extent. Unset SL_l must not invent a zero gap.
+inline double SideGapM(const WorldModelObstacle& obstacle,
+                       double ego_half_width_m) {
+  constexpr double kGapEps = 1.0e-3;
+  if (obstacle.region.ego_body_area) {
+    return 0.0;
+  }
+  const double abs_l = std::fabs(obstacle.sl_coordinate.SL_l);
+  if (!std::isfinite(abs_l) || abs_l < kGapEps) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double obs_half = ObstacleLateralHalfExtent(
+      PathRelativeHeading(obstacle), obstacle.length, obstacle.width);
+  return abs_l - std::max(0.0, ego_half_width_m) - obs_half;
 }
 
 inline double LongitudinalSFromEgo(double x, double y, const EgoState& ego) {
@@ -258,7 +356,8 @@ inline bool LeadRearLongitudinalS(const InputSnapshot& input,
   return true;
 }
 
-// Predicted intercept along ego heading from loc origin.
+// Predicted intercept along ego heading from loc origin. Body-overlap
+// collision only; no soft-TTC (obstacle.ttc_sec) intercept.
 inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
                                         const EgoState& ego,
                                         double ego_front_offset_m,
@@ -282,14 +381,6 @@ inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
       *collision_s = collision.path_s + std::max(0.0, ego_front_offset_m);
       return true;
     }
-  }
-  if (std::isfinite(obstacle.ttc_sec) && obstacle.ttc_sec >= 0.0 &&
-      std::isfinite(obstacle.sl_coordinate.SL_s)) {
-    const double s_dot = std::isfinite(obstacle.sl_coordinate.SL_s_dot)
-                             ? obstacle.sl_coordinate.SL_s_dot
-                             : 0.0;
-    *collision_s = obstacle.sl_coordinate.SL_s + s_dot * obstacle.ttc_sec;
-    return true;
   }
   return false;
 }
@@ -678,6 +769,22 @@ inline const WorldModelObstacle* FindProcessedObstacle(
 
 inline bool HasMeaningfulTtc(double ttc_sec) {
   return std::isfinite(ttc_sec) && ttc_sec >= 0.0 && ttc_sec < 1.0e8;
+}
+
+// Time to the lateral safety margin, not time to geometric touch.
+// remaining = gap - margin; already inside the margin → 0; not closing → inf.
+inline double LatTtcFromGap(double gap_m, double v_close,
+                            double safety_margin_m) {
+  constexpr double kCloseEps = 1.0e-3;
+  if (!(v_close > kCloseEps) || !std::isfinite(v_close) ||
+      !std::isfinite(gap_m)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double remaining = gap_m - std::max(0.0, safety_margin_m);
+  if (remaining <= 0.0) {
+    return 0.0;
+  }
+  return remaining / v_close;
 }
 
 // Lateral TTC ladder (squeeze / merging / cut-in). Needs min closing speed.

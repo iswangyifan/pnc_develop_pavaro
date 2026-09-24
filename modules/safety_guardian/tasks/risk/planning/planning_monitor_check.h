@@ -12,6 +12,7 @@ namespace safety_guardian {
 
 struct PlanningMonitorCheckResult {
   bool triggered = false;
+  bool brake_triggered = false;
   std::string code;
   std::string side;
   std::string target_id;

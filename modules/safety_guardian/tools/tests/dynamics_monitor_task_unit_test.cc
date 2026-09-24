@@ -41,7 +41,6 @@ SafetyGuardianConfig MakeDynamicsConfig() {
   config.dynamics_monitor.enabled = true;
   config.dynamics_monitor.slippery_road_enabled = false;
   config.dynamics_monitor.vehicle_rollover_enabled = false;
-  config.dynamics_monitor.rollover_warning_enabled = false;
   config.dynamics_monitor.vehicle_drifting_enabled = false;
   config.dynamics_monitor.insufficient_braking_enabled = false;
   config.dynamics_monitor.dynamics_nominal_period_sec = 0.1;
@@ -100,12 +99,15 @@ void FillChassisForSlip(Frame* frame) {
   chassis->front_right_wheel_speed_kph = 20.0;
 }
 
-void FillEgoForRollover(Frame* frame) {
+void FillEgoForRollover(Frame* frame, double lat_accel_mps2 = 5.0,
+                        double yaw_rate = 0.2, double speed_mps = 10.0) {
   auto* ego_model = frame->mutable_ego_model();
   ego_model->has_state = true;
   auto* ego = &ego_model->state;
   ego->valid = true;
-  ego->lateral_acceleration_mps2 = 5.0;
+  ego->lateral_acceleration_mps2 = lat_accel_mps2;
+  ego->yaw_rate = yaw_rate;
+  ego->speed_mps = speed_mps;
 }
 
 void FillEgoAndChassisForDrifting(Frame* frame, double speed_mps = 20.0,
@@ -156,18 +158,7 @@ void TestSlipperyRoadRecordsModelIssue() {
   ExpectDynamicsIssue(frame1, "SLIPPERY_ROAD");
 }
 
-void FillEgoForRolloverWarning(Frame* frame, double lat_accel_mps2,
-                               double yaw_rate, double speed_mps) {
-  auto* ego_model = frame->mutable_ego_model();
-  ego_model->has_state = true;
-  auto* ego = &ego_model->state;
-  ego->valid = true;
-  ego->speed_mps = speed_mps;
-  ego->yaw_rate = yaw_rate;
-  ego->lateral_acceleration_mps2 = lat_accel_mps2;
-}
-
-bool RolloverWarningActive(const Frame& frame) {
+bool RolloverHmiActive(const Frame& frame) {
   return frame.safety_codriver_model().alarms.ego_rollover_warn.active;
 }
 
@@ -175,7 +166,9 @@ void TestRolloverRecordsModelIssue() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.vehicle_rollover_enabled = true;
   config.dynamics_monitor.vehicle_ltr_threshold = 0.1;
-  config.dynamics_monitor.vehicle_rollover_timer_sec = 0.1;
+  config.dynamics_monitor.rollover_min_speed_mps = 1.0;
+  config.dynamics_monitor.rollover_min_yaw_rate_radps = 0.05;
+  config.dynamics_monitor.rollover_consecutive_frames = 3;
 
   DynamicsMonitorTask task(MakeInjector(config));
   GuardianOutput output;
@@ -185,11 +178,65 @@ void TestRolloverRecordsModelIssue() {
   ExpectTrue(task.Execute(&frame0, &output), "rollover frame 0");
   ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
              "first rollover frame should not alert");
+  ExpectTrue(!RolloverHmiActive(frame0),
+             "first rollover frame should not light HMI");
 
   auto frame1 = MakeFrame(2, 0.1);
   FillEgoForRollover(&frame1);
   ExpectTrue(task.Execute(&frame1, &output), "rollover frame 1");
-  ExpectDynamicsIssue(frame1, "VEHICLE_ROLLOVER");
+  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
+             "second rollover frame should still wait");
+  ExpectTrue(!RolloverHmiActive(frame1),
+             "second rollover frame should not light HMI");
+
+  auto frame2 = MakeFrame(3, 0.2);
+  FillEgoForRollover(&frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "rollover frame 2");
+  ExpectDynamicsIssue(frame2, "VEHICLE_ROLLOVER");
+  ExpectTrue(RolloverHmiActive(frame2),
+             "LTR hit after 3 frames should light ego_rollover_warn");
+}
+
+void TestRolloverRequiresTurning() {
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.vehicle_rollover_enabled = true;
+  config.dynamics_monitor.vehicle_ltr_threshold = 0.1;
+  config.dynamics_monitor.rollover_consecutive_frames = 3;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  auto frame = MakeFrame(1, 0.0);
+  FillEgoForRollover(&frame, 5.0, 0.0, 10.0);
+  ExpectTrue(task.Execute(&frame, &output), "straight high ltr 1");
+  frame = MakeFrame(2, 0.1);
+  FillEgoForRollover(&frame, 5.0, 0.0, 10.0);
+  ExpectTrue(task.Execute(&frame, &output), "straight high ltr 2");
+  frame = MakeFrame(3, 0.2);
+  FillEgoForRollover(&frame, 5.0, 0.0, 10.0);
+  ExpectTrue(task.Execute(&frame, &output), "straight high ltr 3");
+  ExpectTrue(!RolloverHmiActive(frame),
+             "high LTR without yaw should not warn");
+}
+
+void TestRolloverRequiresSpeed() {
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.vehicle_rollover_enabled = true;
+  config.dynamics_monitor.vehicle_ltr_threshold = 0.1;
+  config.dynamics_monitor.rollover_min_speed_mps = 1.0;
+  config.dynamics_monitor.rollover_consecutive_frames = 3;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  auto frame = MakeFrame(1, 0.0);
+  FillEgoForRollover(&frame, 5.0, 0.2, 0.5);
+  ExpectTrue(task.Execute(&frame, &output), "low speed 1");
+  frame = MakeFrame(2, 0.1);
+  FillEgoForRollover(&frame, 5.0, 0.2, 0.5);
+  ExpectTrue(task.Execute(&frame, &output), "low speed 2");
+  frame = MakeFrame(3, 0.2);
+  FillEgoForRollover(&frame, 5.0, 0.2, 0.5);
+  ExpectTrue(task.Execute(&frame, &output), "low speed 3");
+  ExpectTrue(!RolloverHmiActive(frame), "below min speed should not warn");
 }
 
 SafetyGuardianConfig MakeDriftingTestConfig() {
@@ -279,66 +326,6 @@ void TestDriftingRequiresSpeedEveryFrame() {
   ExpectTrue(task.Execute(&frame2, &output), "speed drop frame 2");
   ExpectTrue(frame2.ego_model().issues.empty(),
              "one recovered frame is not enough after reset");
-}
-
-void TestRolloverWarningLatchesAfterThreeFrames() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.rollover_warning_enabled = true;
-  config.dynamics_monitor.rollover_warning_lat_accel_mps2 = 3.0;
-  config.dynamics_monitor.rollover_warning_min_yaw_rate_radps = 0.05;
-  config.dynamics_monitor.rollover_warning_min_speed_mps = 1.0;
-  config.dynamics_monitor.rollover_warning_consecutive_frames = 3;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-
-  auto frame0 = MakeFrame(1, 0.0);
-  FillEgoForRolloverWarning(&frame0, 3.5, 0.2, 10.0);
-  ExpectTrue(task.Execute(&frame0, &output), "rollover warning frame 0");
-  ExpectTrue(!RolloverWarningActive(frame0),
-             "rollover warning should wait for 3 frames");
-
-  auto frame1 = MakeFrame(2, 0.1);
-  FillEgoForRolloverWarning(&frame1, 3.5, 0.2, 10.0);
-  ExpectTrue(task.Execute(&frame1, &output), "rollover warning frame 1");
-  ExpectTrue(!RolloverWarningActive(frame1),
-             "rollover warning should still wait on frame 2");
-
-  auto frame2 = MakeFrame(3, 0.2);
-  FillEgoForRolloverWarning(&frame2, 3.5, 0.2, 10.0);
-  ExpectTrue(task.Execute(&frame2, &output), "rollover warning frame 2");
-  ExpectTrue(RolloverWarningActive(frame2),
-             "turning with ay>3 should latch rollover warning");
-  ExpectTrue(frame2.ego_model().issues.empty(),
-             "ay=3.5 warning should not raise LTR diagnostic issue");
-  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
-             "rollover warning must not create risk evidence");
-
-  auto cleared = MakeFrame(4, 0.3);
-  FillEgoForRolloverWarning(&cleared, 0.0, 0.0, 10.0);
-  ExpectTrue(task.Execute(&cleared, &output), "rollover warning cleared");
-  ExpectTrue(!RolloverWarningActive(cleared),
-             "rollover warning hold is applied in RiskAssessment, not here");
-}
-
-void TestRolloverWarningRequiresTurning() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.rollover_warning_enabled = true;
-  config.dynamics_monitor.rollover_warning_consecutive_frames = 3;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  auto frame = MakeFrame(1, 0.0);
-  FillEgoForRolloverWarning(&frame, 3.5, 0.0, 10.0);
-  ExpectTrue(task.Execute(&frame, &output), "straight high ay 1");
-  frame = MakeFrame(2, 0.1);
-  FillEgoForRolloverWarning(&frame, 3.5, 0.0, 10.0);
-  ExpectTrue(task.Execute(&frame, &output), "straight high ay 2");
-  frame = MakeFrame(3, 0.2);
-  FillEgoForRolloverWarning(&frame, 3.5, 0.0, 10.0);
-  ExpectTrue(task.Execute(&frame, &output), "straight high ay 3");
-  ExpectTrue(!RolloverWarningActive(frame),
-             "high ay without yaw should not warn");
 }
 
 void FillChassisForInsufficientBraking(Frame* frame, double ebs_mass_kg) {
@@ -452,32 +439,14 @@ void TestMinAlarmHoldAndAlarmOutputHold() {
   ExpectTrue(!alarms.ego_rollover_warn.active, "rollover expires at hold_sec");
 }
 
-void TestRolloverWarningIgnoresLowLatAccel() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.rollover_warning_enabled = true;
-  config.dynamics_monitor.rollover_warning_consecutive_frames = 3;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  auto frame = MakeFrame(1, 0.0);
-  FillEgoForRolloverWarning(&frame, 2.5, 0.2, 10.0);
-  ExpectTrue(task.Execute(&frame, &output), "low ay 1");
-  frame = MakeFrame(2, 0.1);
-  FillEgoForRolloverWarning(&frame, 2.5, 0.2, 10.0);
-  ExpectTrue(task.Execute(&frame, &output), "low ay 2");
-  frame = MakeFrame(3, 0.2);
-  FillEgoForRolloverWarning(&frame, 2.5, 0.2, 10.0);
-  ExpectTrue(task.Execute(&frame, &output), "low ay 3");
-  ExpectTrue(!RolloverWarningActive(frame),
-             "turning with ay<=3 should not warn");
-}
-
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestSlipperyRoadRecordsModelIssue();
   deepway::safety_guardian::TestRolloverRecordsModelIssue();
+  deepway::safety_guardian::TestRolloverRequiresTurning();
+  deepway::safety_guardian::TestRolloverRequiresSpeed();
   deepway::safety_guardian::TestDriftingRecordsModelIssue();
   deepway::safety_guardian::TestDriftingIgnoresLowLatAccel();
   deepway::safety_guardian::TestDriftingIgnoresFastSteerRate();
@@ -486,9 +455,6 @@ int main() {
   deepway::safety_guardian::TestInsufficientBrakingRecordsModelIssue();
   deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
   deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
-  deepway::safety_guardian::TestRolloverWarningLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestRolloverWarningRequiresTurning();
-  deepway::safety_guardian::TestRolloverWarningIgnoresLowLatAccel();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

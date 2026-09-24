@@ -638,7 +638,7 @@ uint8 VEHICLE_ROLLOVER_RISK=10             # 车辆侧倾风险
 uint8 LON_LAT_RISK=11                      # 纵横向耦合风险
 uint8 OCC_TRAJECTORY_OVERLAP_RISK=12       # OCC 轨迹重叠风险
 uint8 VEHICLE_DRIFTING_RISK=13             # 车辆侧滑(漂移)风险
-uint8 PLANNING_PLANNER_SWAY_ERROR = 14;    # 车辆轨迹画龙风险
+uint8 PLANNING_PLANNER_SWAY_ERROR = 14;    # 车辆轨迹画龙风险(一级 WARNING / 二级 IMMINENT_BRAKE)
 uint8 PLANNING_PLANNER_CROSSLANE_ERROR=15; # 车辆轨迹压线风险
 uint8 TRAJECTORY_DEVIATE_RISK = 16;        # 轨迹偏离风险
 uint8 AES_LON_RISK = 17;                   # AES-纵向风险
@@ -736,7 +736,7 @@ float64 reserved_9                       # 预留 9
 float64 reserved_10                      # 预留 10
 ```
 
-**`safety_msgs/SafetyMonitorDebug`** — 安全监控调试：质量辨识/制动能力/侧倾(LTR)/各轮侧滑率及其计时器、轨迹重叠标志等。
+**`safety_msgs/SafetyMonitorDebug`** — 安全监控调试：质量辨识/制动能力/侧倾(LTR)/各轮侧滑率及其计时器、轨迹重叠标志、画龙状态等。
 ```
 uint64 vehicle_mass_estimated_timer      # 质量辨识计时器
 uint64 insufficient_braking_timer        # 制动能力不足计时器
@@ -770,6 +770,13 @@ float64 reserved_7                       # 预留 7
 float64 reserved_8                       # 预留 8
 float64 reserved_9                       # 预留 9
 float64 reserved_10                      # 预留 10
+
+bool is_sway                             # 画龙（一级或二级，兼容旧字段）
+bool is_sway_warn                        # 画龙一级(WARNING)
+bool is_sway_brake                       # 画龙二级(IMMINENT_BRAKE)
+uint32 sway_count                        # 总窗口内摆动次数
+int32 sway_state                         # 0无方向 1左转超阈 2右转超阈
+float64 sway_steer_angle_deg             # 当前方向盘转角, deg
 ```
 
 ---

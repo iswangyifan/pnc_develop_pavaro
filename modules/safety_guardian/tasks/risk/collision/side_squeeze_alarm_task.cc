@@ -22,6 +22,7 @@ constexpr double kEps = 1.0e-3;
 
 using classified_alarm::MetricStr;
 using classified_alarm::SeverityName;
+using classified_alarm::SideGapM;
 using classified_alarm::SideLabel;
 
 double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
@@ -32,10 +33,19 @@ double LateralDepartingFromEgo(bool left_side, double vel_y_rel) {
   return -LateralClosingTowardEgo(left_side, vel_y_rel);
 }
 
-// Static prediction objects keep residual vy; TTC must not treat that as
-// a squeeze. Occupancy still uses the parked-car gap path.
+// Static prediction objects keep residual vy / SL_l_dot; TTC must not treat
+// that as a squeeze. Occupancy still uses the parked-car gap path.
 double EffectiveVelYRel(const WorldModelObstacle& obstacle) {
   return obstacle.is_static ? 0.0 : obstacle.vel_y_rel;
+}
+
+double EffectiveLatTtcRate(const WorldModelObstacle& obstacle,
+                           const SideSqueezeAlarmConfig& config) {
+  if (obstacle.is_static) {
+    return 0.0;
+  }
+  return classified_alarm::LateralRateForLatTtc(obstacle,
+                                                config.use_frenet_lat_ttc);
 }
 
 // Occupancy is a positive hug band. Negative SideGapM means the SL+half-width
@@ -216,21 +226,6 @@ bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
   return gap_rate > min_departing_mps;
 }
 
-double SideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
-  if (obstacle.region.ego_body_area) {
-    return 0.0;
-  }
-  const double abs_l = std::fabs(obstacle.sl_coordinate.SL_l);
-  // Default / unset SL_l must not invent a zero-gap CRITICAL/WARNING.
-  if (!std::isfinite(abs_l) || abs_l < kEps) {
-    return std::numeric_limits<double>::infinity();
-  }
-  const double obs_half =
-      std::max(0.0, 0.5 * (std::isfinite(obstacle.width) ? obstacle.width
-                                                         : 0.0));
-  return abs_l - std::max(0.0, ego_half_width_m) - obs_half;
-}
-
 RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                               bool right, const SideSqueezeAlarmConfig& config,
                               double ego_half_width_m, double* gap_m_out,
@@ -240,32 +235,35 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     gap_m = std::numeric_limits<double>::infinity();
   }
 
-  const double vel_y_rel = EffectiveVelYRel(obstacle);
+  const double ttc_rate = EffectiveLatTtcRate(obstacle, config);
+  const double body_rate = EffectiveVelYRel(obstacle);
   double v_close = 0.0;
+  double occ_v_close = 0.0;
   double v_depart = 0.0;
   if (left) {
-    v_close = std::max(v_close, LateralClosingTowardEgo(true, vel_y_rel));
-    v_depart = std::max(v_depart, LateralDepartingFromEgo(true, vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(true, ttc_rate));
+    occ_v_close =
+        std::max(occ_v_close, LateralClosingTowardEgo(true, body_rate));
+    v_depart = std::max(v_depart, LateralDepartingFromEgo(true, body_rate));
   }
   if (right) {
-    v_close = std::max(v_close, LateralClosingTowardEgo(false, vel_y_rel));
-    v_depart = std::max(v_depart, LateralDepartingFromEgo(false, vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(false, ttc_rate));
+    occ_v_close =
+        std::max(occ_v_close, LateralClosingTowardEgo(false, body_rate));
+    v_depart = std::max(v_depart, LateralDepartingFromEgo(false, body_rate));
   }
   if (!std::isfinite(v_close)) {
     v_close = 0.0;
+  }
+  if (!std::isfinite(occ_v_close)) {
+    occ_v_close = 0.0;
   }
   if (!std::isfinite(v_depart) || v_depart < 0.0) {
     v_depart = 0.0;
   }
 
-  double ttc_lat = std::numeric_limits<double>::infinity();
-  if (v_close > kEps) {
-    if (gap_m <= 0.0) {
-      ttc_lat = 0.0;
-    } else if (std::isfinite(gap_m)) {
-      ttc_lat = gap_m / v_close;
-    }
-  }
+  const double ttc_lat = classified_alarm::LatTtcFromGap(
+      gap_m, v_close, config.lat_ttc_safety_margin_m);
 
   if (gap_m_out != nullptr) {
     *gap_m_out = gap_m;
@@ -282,7 +280,8 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                                         config.critical_ttc_lat_sec)) {
     return RiskSeverity::CRITICAL;
   }
-  if (OccupancyGapEligible(gap_m, config.critical_gap_m) && v_close >= 0.2) {
+  if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
+      occ_v_close >= 0.2) {
     return RiskSeverity::CRITICAL;
   }
 
@@ -292,7 +291,7 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     return RiskSeverity::IMMINENT;
   }
   if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
-      v_close >= config.weak_closing_mps) {
+      occ_v_close >= config.weak_closing_mps) {
     return RiskSeverity::IMMINENT;
   }
 
@@ -482,16 +481,21 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         &v_close, &ttc_lat);
 
     const double vel_y_rel = EffectiveVelYRel(obstacle);
+    const double ttc_rate = EffectiveLatTtcRate(obstacle, config);
     const bool soft_ttc = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
     const bool left_soft =
         soft_ttc && left_area &&
-        LateralClosingTowardEgo(true, vel_y_rel) >=
-            config.min_lat_closing_mps;
+        LateralClosingTowardEgo(true, ttc_rate) >=
+            config.min_lat_closing_mps &&
+        classified_alarm::PassesInwardHeading(true, obstacle,
+                                              config.min_inward_heading_deg);
     const bool right_soft =
         soft_ttc && right_area &&
-        LateralClosingTowardEgo(false, vel_y_rel) >=
-            config.min_lat_closing_mps;
+        LateralClosingTowardEgo(false, ttc_rate) >=
+            config.min_lat_closing_mps &&
+        classified_alarm::PassesInwardHeading(false, obstacle,
+                                               config.min_inward_heading_deg);
     const bool gap_hit =
         severity != RiskSeverity::NONE &&
         OccupancyGapEligible(gap_m, config.warning_gap_m);

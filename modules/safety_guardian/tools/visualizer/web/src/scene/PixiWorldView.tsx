@@ -2165,7 +2165,7 @@ type RawTimedPoint = {
   relative_time: number | null;
 };
 
-/** UNKNOWN(0) / STATIONARY(1) use CV from (vx, vy); else keep prediction. */
+/** UNKNOWN(0) / STATIONARY(1) use kinematic (v, a); else keep prediction. */
 function usePredictionTrajectoryByManeuver(
   maneuverType: number | null | undefined,
 ): boolean {
@@ -2211,10 +2211,10 @@ function obstacleTrajectoryPointsForViz(
     points: RawTimedPoint[];
   },
   horizonSec: number,
-  forceConstantVelocity = false,
+  forceKinematicTrajectory = false,
 ): RawTimedPoint[] {
   if (
-    !forceConstantVelocity &&
+    !forceKinematicTrajectory &&
     usePredictionTrajectoryByManeuver(trajectory.maneuver_type)
   ) {
     const timed = normalizeTimedPoses(trajectory.points ?? []);
@@ -2644,14 +2644,14 @@ function predictionTimeMax(frame: SafetyGuardianDebugFrame | null): number {
       finiteOr(obstacle.vy, 0),
     );
     const horizonSec = predictionHorizonSec(frame);
-    const forceCv = useConstantVelocityForCollision(frame);
+    const forceKinematic = useKinematicTrajectoryForCollision(frame);
     (obstacle.prediction_trajectories ?? []).forEach((trajectory) => {
       normalizeTimedPoses(
         obstacleTrajectoryPointsForViz(
           obstacle,
           trajectory,
           horizonSec,
-          forceCv,
+          forceKinematic,
         ),
         obstacleSpeed,
       ).forEach((point) => {
@@ -2722,12 +2722,12 @@ function hasControlAdjustedTrajectory(frame: SafetyGuardianDebugFrame): boolean 
 function bestObstaclePredictionTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   horizonSec: number,
-  forceConstantVelocity = false,
+  forceKinematicTrajectory = false,
 ): Point2D[] {
   let bestProbability = -Infinity;
   let bestPoints: Point2D[] = [];
   const trajectories = obstacle.prediction_trajectories ?? [];
-  if (forceConstantVelocity || trajectories.length === 0) {
+  if (forceKinematicTrajectory || trajectories.length === 0) {
     return validPoints(
       buildConstantVelocityTrajectoryPoints(
         finiteOr(obstacle.x, 0),
@@ -2745,7 +2745,7 @@ function bestObstaclePredictionTrajectory(
         obstacle,
         trajectory,
         horizonSec,
-        forceConstantVelocity,
+        forceKinematicTrajectory,
       ),
     );
     if (points.length < 2) {
@@ -2764,7 +2764,7 @@ function bestObstaclePredictionPose(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   predictionTimeSec: number,
   horizonSec: number,
-  forceConstantVelocity = false,
+  forceKinematicTrajectory = false,
 ): ObstaclePredictionPose | null {
   let best: ObstaclePredictionPose | null = null;
   let bestProbability = 0;
@@ -2773,13 +2773,13 @@ function bestObstaclePredictionPose(
   const vy = finiteOr(obstacle.vy, 0);
   const speed = Math.hypot(vx, vy);
   const trajectories = obstacle.prediction_trajectories ?? [];
-  if (!forceConstantVelocity) {
+  if (!forceKinematicTrajectory) {
     trajectories.forEach((trajectory) => {
       const points = obstacleTrajectoryPointsForViz(
         obstacle,
         trajectory,
         horizonSec,
-        forceConstantVelocity,
+        forceKinematicTrajectory,
       );
       const pose = interpolateTimedPose(points, predictionTimeSec, speed);
       const probability = finiteOr(trajectory.probability, 0);
@@ -2802,7 +2802,7 @@ function bestObstaclePredictionPose(
           obstacle,
           trajectory,
           horizonSec,
-          forceConstantVelocity,
+          forceKinematicTrajectory,
         ),
         speed,
       ).some((point) => point.relative_time >= predictionTimeSec),
@@ -3279,7 +3279,7 @@ function obstacleMotionGreenTrajectory(
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   origin: Point2D,
   tHorizonSec: number,
-  forceConstantVelocity = false,
+  forceKinematicTrajectory = false,
 ): Point2D[] {
   const vx = finiteOr(obstacle.vx, 0);
   const vy = finiteOr(obstacle.vy, 0);
@@ -3288,7 +3288,7 @@ function obstacleMotionGreenTrajectory(
   if (targetLength <= 1.0e-3) {
     return [];
   }
-  if (forceConstantVelocity) {
+  if (forceKinematicTrajectory) {
     return constantVelocitySegment(origin, vx, vy, tHorizonSec);
   }
 
@@ -3296,7 +3296,7 @@ function obstacleMotionGreenTrajectory(
     bestObstaclePredictionTrajectory(
       obstacle,
       PREDICTION_SHAPE_HORIZON_SEC,
-      forceConstantVelocity,
+      forceKinematicTrajectory,
     ),
   );
   const path: Point2D[] = [origin];
@@ -3323,7 +3323,7 @@ function drawObstacleMotionOverlay(
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
-  forceConstantVelocity = false,
+  forceKinematicTrajectory = false,
 ): void {
   const vx = finiteOr(obstacle.vx, 0);
   const vy = finiteOr(obstacle.vy, 0);
@@ -3331,7 +3331,7 @@ function drawObstacleMotionOverlay(
     obstacle,
     origin,
     tHorizonSec,
-    forceConstantVelocity,
+    forceKinematicTrajectory,
   );
   if (greenTrajectory.length >= 2) {
     drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
@@ -3347,14 +3347,15 @@ function predictionHorizonSec(frame: SafetyGuardianDebugFrame): number {
   return Number.isFinite(horizon) && horizon > 0 ? horizon : DEFAULT_TIME_DOMAIN_SEC;
 }
 
-/** Align viz / hover with collision.use_constant_velocity_trajectory. */
-function useConstantVelocityForCollision(
+/** Align viz / hover with collision.use_kinematic_trajectory. */
+function useKinematicTrajectoryForCollision(
   frame: SafetyGuardianDebugFrame | null | undefined,
 ): boolean {
-  return (
-    frame?.prediction_obstacle_collision?.use_constant_velocity_trajectory ===
-    true
-  );
+  const collision = frame?.prediction_obstacle_collision;
+  if (collision?.use_kinematic_trajectory != null) {
+    return collision.use_kinematic_trajectory === true;
+  }
+  return collision?.use_constant_velocity_trajectory === true;
 }
 
 function severityShort(severity: string | null | undefined): string {
@@ -3629,7 +3630,7 @@ function drawPlatoonObjects(
             fallbackPrediction,
             predictionTimeSec,
             predictionHorizonSec(frame),
-            useConstantVelocityForCollision(frame),
+            useKinematicTrajectoryForCollision(frame),
           ));
     const displayPose = futurePrediction?.pose ?? null;
     const objectCenter = displayPose ?? currentCenter;
@@ -4788,7 +4789,7 @@ function drawFrame(
 
   if (visibility.prediction) {
     const snapshotHorizonSec = predictionHorizonSec(frame);
-    const forceCv = useConstantVelocityForCollision(frame);
+    const forceKinematic = useKinematicTrajectoryForCollision(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const futurePrediction = futureSnapshotMode
@@ -4796,7 +4797,7 @@ function drawFrame(
             obstacle,
             predictionTimeSec,
             snapshotHorizonSec,
-            forceCv,
+            forceKinematic,
           )
         : null;
       const displayPose = futurePrediction?.pose ?? null;
@@ -4837,7 +4838,7 @@ function drawFrame(
         displayCenter,
         transform,
         timeDomainHorizonSec,
-        forceCv,
+        forceKinematic,
       );
       const predictionClass = String(obstacle.classification ?? "").replace(
         "_fallback",
@@ -4978,7 +4979,7 @@ function drawFrame(
                   obstacle,
                   predictionTimeSec,
                   predictionHorizonSec(frame),
-                  useConstantVelocityForCollision(frame),
+                  useKinematicTrajectoryForCollision(frame),
                 )
               : null;
             const evidencePolygon =
@@ -5134,7 +5135,7 @@ function inspectFrameAt(
               fallbackObstacle,
               predictionTimeSec,
               predictionHorizonSec(frame),
-              useConstantVelocityForCollision(frame),
+              useKinematicTrajectoryForCollision(frame),
             ));
       const displayPose = futurePrediction?.pose ?? null;
       const displayCenter = displayPose ?? currentCenter;
@@ -5277,14 +5278,14 @@ function inspectFrameAt(
 
   if (visibility.prediction) {
     const horizonSec = predictionHorizonSec(frame);
-    const forceCv = useConstantVelocityForCollision(frame);
+    const forceKinematic = useKinematicTrajectoryForCollision(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
       const futurePrediction = futureSnapshotMode
         ? bestObstaclePredictionPose(
             obstacle,
             predictionTimeSec,
             horizonSec,
-            forceCv,
+            forceKinematic,
           )
         : null;
       const displayPose = futurePrediction?.pose ?? null;
@@ -5302,9 +5303,7 @@ function inspectFrameAt(
       const obstacleStyle = predictionObstacleColor(frame, obstacle);
       const rawObstacle = rawObstacleById(infoFrame, obstacle.id) ?? obstacle;
       const obstacleFields = obstacleInfoFields(rawObstacle, [], {
-        useConstantVelocityTrajectory:
-          frame.prediction_obstacle_collision
-            ?.use_constant_velocity_trajectory,
+        useKinematicTrajectory: useKinematicTrajectoryForCollision(frame),
       }).map((field) => {
         if (field.label === "type") {
           return { ...field, value: obsTypeLabel(rawObstacle.type) };

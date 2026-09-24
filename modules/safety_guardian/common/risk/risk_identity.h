@@ -23,6 +23,8 @@ inline const char* RiskTypeIdToken(RiskType type) {
       return "ego_sway";
     case RiskType::EGO_CROSSLANE:
       return "ego_crosslane";
+    case RiskType::EGO_HARD_STEERING:
+      return "ego_hard_steering";
     case RiskType::EGO_ROAD_DEPARTURE:
       return "ego_road_departure";
     case RiskType::EGO_SLIPPERY_ROAD:

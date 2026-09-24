@@ -341,10 +341,10 @@ RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issu
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：根据转向/横摆相关轨迹特征进行连续帧判定，过滤单帧噪声；
-- 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。
+- 规划画龙：方向盘转角超 **45°** 且侧向加速度 |Ay| ≥ **0.3 m/s²** 与转角同侧后，**3.0s** 内左右切换计一次摆动，总窗口 **6.0s**。≥3 次一级预警（`ego_sway_warn` / Ledger `WARNING`），≥4 次二级（`ego_sway_brake` / Ledger `IMMINENT`，对应 safety_monitor `risk_level=2`）。弯道回正过冲不计对侧；过滤低速小幅修正；不开盒。
+- 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
-当前这些检查主要写入 `PrimaryDriverModel.issues`，用于诊断和可视化，不直接启动安全动作。
+当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。
 
 ### 7.3 DynamicsMonitorTask：自车动力学诊断
 
@@ -391,6 +391,7 @@ OCC 检查基于多边形占用与规划轨迹扫掠区域：
 
 **选车与门控**
 
+- 自车车速须 **> `platoon.min_ego_speed_mps`**（默认 0.2 m/s），停车 / 蠕行不报；
 - lead topic 超时则退出；
 - 同向航向差 ≤ `platoon.same_direction_heading_deg`（默认 60°），对向不报；
 - 有位置：`x>0` 且 `|y|≤2.5m` 才评估；
@@ -815,7 +816,7 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 - 后向：`rear_fast_approach_veh_warn`；
 - 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；
 - 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
-- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和变道侧灯。`reserved_1`～`reserved_5` 为预留，算法不写。
+- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和目标左右灯（正后方回退变道侧）。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskType + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 
