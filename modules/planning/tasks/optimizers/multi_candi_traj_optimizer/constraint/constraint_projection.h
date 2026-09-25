@@ -78,6 +78,8 @@ class ConstraintProjection {
     double road = 0.0;
     double excess = 0.0;
     double lane = 0.0;
+    // 超出避让上限的量，只报不拒。
+    double avoid = 0.0;
     // 车身按输出航向摆放还会多伸出多少。约束按种子航向线性化，只报不判。
     double heading_extra = 0.0;
     bool rejected = false;
@@ -116,7 +118,10 @@ class ConstraintProjection {
     kNoConflict,  // 参考轨迹与它时空上不冲突，本候选不约束它
     kEvadeLeft,
     kEvadeRight,
-    kBlocked,     // 横穿目标，或两侧都绕不过去：交给纵向半平面
+    // 避让上限内留不出舒适余量：守在这一侧，同时减速退到它后面
+    kYieldLeft,
+    kYieldRight,
+    kBlocked,     // 横穿目标，或取不到几何信息：交给纵向半平面
   };
 
   // 墙建在哪。自车在超的目标按完整余量让；从后面超上来或长时间并行的车只保
@@ -127,9 +132,10 @@ class ConstraintProjection {
   };
 
   // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
+  // yield 时横向墙之外再加纵向跟车墙，退得到它后面的步只留纵向墙。
   void AppendObstacleHalfPlanes(const ConstraintObstacle& obs,
                                 const std::vector<State>& X_ref,
-                                double direction, WallStyle style);
+                                double direction, WallStyle style, bool yield);
 
   // 参考轨迹没碰到的障碍物：种子从侧面经过它的那几步，按种子所在那侧加一道
   // 不许再靠近的墙。种子本身满足它，只拦被别的障碍物推过来的横移。
@@ -207,6 +213,10 @@ class ConstraintProjection {
     double road_max = 0.0;
     double motion_min = 0.0;
     double motion_max = 0.0;
+    // 避让上限：车身外缘最多出车道线 0.5m；本参考线的车身已出车道或没有车道
+    // 时，两侧各取车道与虚拟车道外扩后更宽的那个。不比查询点更紧。
+    double avoid_min = 0.0;
+    double avoid_max = 0.0;
     // 查询点的 l 及其投影脚点、左法向，省掉调用方再投影一次。
     double ref_l = 0.0;
     Position proj_point = Position::Zero();
@@ -252,6 +262,8 @@ class ConstraintProjection {
     double hi = 0.0;                // n·x 的上界
     double road_lo = 0.0;
     double road_hi = 0.0;
+    double avoid_lo = 0.0;
+    double avoid_hi = 0.0;
     // 这一步到底建没建横向边界。种子已经出界的步会整个停用。
     bool has_bound = false;
     // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
@@ -269,6 +281,9 @@ class ConstraintProjection {
   // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的补建共用。
   void BuildPolyAt(ConstraintObstacle* const obs, int i,
                    const EgoFootprints& fp, std::vector<PolyPoint>* const body);
+  // 让行时换回原始预测并重建碰撞多边形。EUDM 推演假设对方给自车让路，自车
+  // 真让了，这个前提就不成立。
+  void UseRawPrediction(ConstraintObstacle* const obs);
 
   std::vector<ConstraintObstacle> obstacles_;
 
