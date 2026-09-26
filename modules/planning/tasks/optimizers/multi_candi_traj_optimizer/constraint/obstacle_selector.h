@@ -43,6 +43,11 @@ class ObstacleSelector {
   static bool UseShortPrediction(const ReferenceLineInfo& ref_line_info,
                                  const Obstacle& obs, const State& ego);
 
+  // 原始预测第 t 秒的位姿。超过预测末点 pred_end 后，从上一步 prev 按它的速度
+  // 匀速外推 dt。
+  static State RawPredictionAt(const Obstacle& obs, double t, double dt,
+                               double pred_end, const State* prev);
+
  private:
   // path_decision 的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 比。
   static bool IsPlatoonLeader(const Obstacle* obs_ptr);
