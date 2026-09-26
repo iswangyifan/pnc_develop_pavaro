@@ -816,7 +816,7 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 - 后向：`rear_fast_approach_veh_warn`；
 - 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；
 - 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
-- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和目标左右灯（正后方回退变道侧）。`reserved_1`～`reserved_5` 为预留，算法不写。
+- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和目标左右灯（目标侧必须与偏离侧相同，正后方或对侧不报）。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskType + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 

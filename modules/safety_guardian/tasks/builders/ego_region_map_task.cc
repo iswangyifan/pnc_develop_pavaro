@@ -146,10 +146,37 @@ std::vector<PointT> SlicePathByS(const std::vector<PointT>& points, double min_s
   return sliced;
 }
 
+// Continue a path sample to target_s along its attitude. A braking stop ends
+// the predicted path early; the front blind strip still needs its full length.
+template <typename PointT>
+void ExtendPathPointToS(PointT* point, double target_s) {
+  if (point == nullptr || !std::isfinite(point->s) ||
+      !std::isfinite(target_s)) {
+    return;
+  }
+  const double ds = target_s - point->s;
+  if (ds <= kEpsilon || !std::isfinite(point->x) || !std::isfinite(point->y) ||
+      !std::isfinite(point->theta)) {
+    return;
+  }
+  const double kappa = std::isfinite(point->kappa) ? point->kappa : 0.0;
+  if (std::fabs(kappa) <= kEpsilon) {
+    point->x += ds * std::cos(point->theta);
+    point->y += ds * std::sin(point->theta);
+  } else {
+    const double end_theta = point->theta + kappa * ds;
+    point->x += (std::sin(end_theta) - std::sin(point->theta)) / kappa;
+    point->y += (std::cos(point->theta) - std::cos(end_theta)) / kappa;
+    point->theta = geom::NormalizeAngle(end_theta);
+  }
+  point->s = target_s;
+}
+
 template <typename PointT>
 geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
                                   double half_width_m, double max_s_m,
-                                  double stop_speed_mps, bool stop_on_low_speed) {
+                                  double stop_speed_mps, bool stop_on_low_speed,
+                                  bool terminal_uses_point_heading = false) {
   if (points.size() < 2U || half_width_m <= kEpsilon) {
     return {};
   }
@@ -193,7 +220,14 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
     }
 
     const geom::Point2D origin{point.x, point.y};
-    const double heading = PathSampleHeading(points, i);
+    // The rear corridor's last sample is the bumper, whose theta is the body
+    // heading. A chord from the previous history point yaws that cap whenever
+    // the tractor track is off the trailer axis.
+    const bool use_point_heading =
+        terminal_uses_point_heading && (i + 1U == points.size()) &&
+        std::isfinite(point.theta);
+    const double heading =
+        use_point_heading ? point.theta : PathSampleHeading(points, i);
     left.push_back(OffsetPoint(origin, heading, 0.0, half_width));
     right.push_back(OffsetPoint(origin, heading, 0.0, -half_width));
   }
@@ -448,42 +482,25 @@ double ClampLaneWidth(double lane_width_m, const EgoRegionMapConfig& config) {
   return std::min(std::max(0.1, width), config.max_lane_width_m);
 }
 
-// History is stored in world / UTM. Region polygons overlap obstacles in loc.
-// Convert each history point into the current loc frame before paving the rear
-// corridor.
-std::vector<WorldModelHistoryPoint> HistoryPointsToLocFrame(
-    const std::vector<WorldModelHistoryPoint>& world_points,
-    const EgoState& ego) {
-  std::vector<WorldModelHistoryPoint> loc_points;
-  if (!geom::IsFinite(ego.world_x) || !geom::IsFinite(ego.world_y) ||
-      !geom::IsFinite(ego.world_heading) || !geom::IsFinite(ego.loc_x) ||
-      !geom::IsFinite(ego.loc_y) || !geom::IsFinite(ego.loc_heading)) {
-    return loc_points;
-  }
+geom::Point2D BodyRearBumper(const VehicleBodyPose& body) {
+  return OffsetPoint(body.reference, body.heading,
+                     -std::max(0.0, body.rear_offset_m), 0.0);
+}
 
-  const double cos_w = std::cos(ego.world_heading);
-  const double sin_w = std::sin(ego.world_heading);
-  const double cos_l = std::cos(ego.loc_heading);
-  const double sin_l = std::sin(ego.loc_heading);
-  loc_points.reserve(world_points.size());
-  for (const auto& world_point : world_points) {
-    if (!std::isfinite(world_point.x) || !std::isfinite(world_point.y) ||
-        !std::isfinite(world_point.theta)) {
-      continue;
-    }
-    const double dx = world_point.x - ego.world_x;
-    const double dy = world_point.y - ego.world_y;
-    const double veh_x = dx * cos_w + dy * sin_w;
-    const double veh_y = -dx * sin_w + dy * cos_w;
-    WorldModelHistoryPoint loc_point = world_point;
-    loc_point.x = ego.loc_x + veh_x * cos_l - veh_y * sin_l;
-    loc_point.y = ego.loc_y + veh_x * sin_l + veh_y * cos_l;
-    loc_point.theta =
-        geom::NormalizeAngle(world_point.theta - ego.world_heading +
-                             ego.loc_heading);
-    loc_points.push_back(loc_point);
+// Straight box behind the tail, along the body heading. History is not used:
+// a U-turn leaves the driven path beside the vehicle, and paving it sweeps a
+// wedge that is no longer behind the combination.
+geom::Polygon2D BuildRearBox(const geom::Point2D& bumper, double heading,
+                                     double half_width_m, double length_m) {
+  const double length = std::max(0.0, length_m);
+  const double half_width = std::max(0.0, half_width_m);
+  if (length <= kEpsilon || half_width <= kEpsilon) {
+    return {};
   }
-  return loc_points;
+  return {OffsetPoint(bumper, heading, 0.0, half_width),
+          OffsetPoint(bumper, heading, 0.0, -half_width),
+          OffsetPoint(bumper, heading, -length, -half_width),
+          OffsetPoint(bumper, heading, -length, half_width)};
 }
 
 bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
@@ -497,12 +514,6 @@ bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
   }
   *id = static_cast<int32_t>(parsed);
   return true;
-}
-
-double LongitudinalS(const geom::Point2D& point, const EgoState& ego) {
-  const double dx = point.x - ego.loc_x;
-  const double dy = point.y - ego.loc_y;
-  return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
 }
 
 const pnc::LeadVehicle* SelectLeadVehicleForCutIn(
@@ -556,41 +567,143 @@ const pnc::LeadVehicle* SelectLeadVehicleForCutIn(
   return best;
 }
 
-// Distance from ego bumper to the rear-most point of the lead box along ego
-// heading. Lead pose is the loc-frame EM position used by debug overlay.
-bool LeadRearDistanceFromBumper(const InputSnapshot& input, const EgoState& ego,
-                                double ego_front_offset_m, double margin_m,
-                                double* distance_m) {
+// Clip t from [*t0, *t1] into the slab |coordinate| <= limit.
+bool ClipToSlab(double start, double end, double limit, double* t0,
+                double* t1) {
+  const double delta = end - start;
+  if (std::fabs(delta) <= kEpsilon) {
+    return start >= -limit - kEpsilon && start <= limit + kEpsilon;
+  }
+  double enter = (-limit - start) / delta;
+  double exit = (limit - start) / delta;
+  if (enter > exit) {
+    std::swap(enter, exit);
+  }
+  *t0 = std::max(*t0, enter);
+  *t1 = std::min(*t1, exit);
+  return *t0 <= *t1 + kEpsilon;
+}
+
+// First t in [0, 1] at which the segment enters the axis-aligned box.
+bool SegmentEntersAabb(double x0, double y0, double x1, double y1,
+                       double half_length, double half_width, double* t_enter) {
+  double t0 = 0.0;
+  double t1 = 1.0;
+  if (!ClipToSlab(x0, x1, half_length, &t0, &t1) ||
+      !ClipToSlab(y0, y1, half_width, &t0, &t1)) {
+    return false;
+  }
+  if (t1 < -kEpsilon || t0 > 1.0 + kEpsilon) {
+    return false;
+  }
+  *t_enter = std::min(1.0, std::max(0.0, t0));
+  return true;
+}
+
+// Polyline the lead clip is measured on. A missing path becomes a heading ray
+// so the no-path rectangle still stops at a lead the ray actually meets.
+// query_end_s past the last sample is filled along the terminal attitude, the
+// same continuation the front blind strip uses when a stop ends the path early.
+std::vector<WorldModelTrajectoryPoint> BuildLeadQueryPath(
+    const std::vector<WorldModelTrajectoryPoint>& path, const EgoState& ego,
+    double query_end_s) {
+  std::vector<WorldModelTrajectoryPoint> query;
+  if (path.size() >= 2U) {
+    query = path;
+  } else {
+    WorldModelTrajectoryPoint start;
+    start.x = ego.loc_x;
+    start.y = ego.loc_y;
+    start.theta = ego.loc_heading;
+    start.s = 0.0;
+    WorldModelTrajectoryPoint end = start;
+    ExtendPathPointToS(&end, std::max(query_end_s, start.s + 1.0));
+    query.push_back(start);
+    query.push_back(end);
+    return query;
+  }
+  if (std::isfinite(query_end_s) && query.back().s + kEpsilon < query_end_s) {
+    auto extended = query.back();
+    ExtendPathPointToS(&extended, query_end_s);
+    if (extended.s > query.back().s + kEpsilon) {
+      query.push_back(extended);
+    }
+  }
+  return query;
+}
+
+// First path-s at which the centerline enters the lead oriented box.
+bool FirstPathSEnteringLeadBox(const std::vector<WorldModelTrajectoryPoint>& path,
+                               const geom::Point2D& center, double heading,
+                               double half_length, double half_width,
+                               double* entry_s) {
+  if (entry_s == nullptr || path.size() < 2U || half_length <= kEpsilon) {
+    return false;
+  }
+  const double cos_h = std::cos(heading);
+  const double sin_h = std::sin(heading);
+  for (std::size_t i = 0; i + 1U < path.size(); ++i) {
+    const auto& a = path[i];
+    const auto& b = path[i + 1U];
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.s) ||
+        !std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.s)) {
+      continue;
+    }
+    const double dx0 = a.x - center.x;
+    const double dy0 = a.y - center.y;
+    const double dx1 = b.x - center.x;
+    const double dy1 = b.y - center.y;
+    const double lx0 = dx0 * cos_h + dy0 * sin_h;
+    const double ly0 = -dx0 * sin_h + dy0 * cos_h;
+    const double lx1 = dx1 * cos_h + dy1 * sin_h;
+    const double ly1 = -dx1 * sin_h + dy1 * cos_h;
+    double t = 0.0;
+    if (!SegmentEntersAabb(lx0, ly0, lx1, ly1, half_length, half_width, &t)) {
+      continue;
+    }
+    *entry_s = a.s + t * (b.s - a.s);
+    return true;
+  }
+  return false;
+}
+
+// Bumper-to-lead gap along the trajectory this area is paved on. The gap is
+// the centerline's first entry into the lead box, minus bumper s and margin.
+// No entry (a U-turn lead whose box hangs behind the bumper in ego x, but
+// which the path has not met) does not clamp. Lead pose is the loc-frame EM
+// position used by the debug overlay.
+bool LeadRearDistanceAlongTrajectory(
+    const InputSnapshot& input, const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& path, double bumper_s,
+    double margin_m, double query_end_s, double* distance_m) {
   if (distance_m == nullptr) {
     return false;
   }
   const pnc::LeadVehicle* lead = SelectLeadVehicleForCutIn(input);
   if (lead == nullptr || !lead->has_position() ||
       !geom::IsFinite(lead->position().x()) ||
-      !geom::IsFinite(lead->position().y())) {
+      !geom::IsFinite(lead->position().y()) || !lead->has_length() ||
+      lead->length() <= kEpsilon) {
     return false;
   }
 
   const geom::Point2D center{lead->position().x(), lead->position().y()};
-  double min_s = LongitudinalS(center, ego);
   const double heading =
       lead->position().has_theta() && geom::IsFinite(lead->position().theta())
           ? lead->position().theta()
           : ego.loc_heading;
-  if (lead->has_length() && lead->length() > kEpsilon) {
-    const double half_length = 0.5 * lead->length();
-    const double half_width =
-        lead->has_width() && lead->width() > kEpsilon ? 0.5 * lead->width()
-                                                      : 0.0;
-    const auto box =
-        geom::BuildOrientedBox(center, heading, half_length, half_width);
-    for (const auto& point : box) {
-      min_s = std::min(min_s, LongitudinalS(point, ego));
-    }
+  const double half_length = 0.5 * lead->length();
+  const double half_width =
+      lead->has_width() && lead->width() > kEpsilon ? 0.5 * lead->width()
+                                                    : 0.0;
+  const auto query = BuildLeadQueryPath(path, ego, query_end_s);
+  double entry_s = 0.0;
+  if (!FirstPathSEnteringLeadBox(query, center, heading, half_length,
+                                 half_width, &entry_s)) {
+    return false;
   }
-
-  *distance_m = min_s - std::max(0.0, ego_front_offset_m) -
-                std::max(0.0, margin_m);
+  *distance_m =
+      entry_s - std::max(0.0, bumper_s) - std::max(0.0, margin_m);
   return true;
 }
 
@@ -703,29 +816,14 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   const double half_w = tractor.half_width_m;
 
   // 3) Front driving along planning path (stop early if trajectory stops).
-  // When a lead is present, cap at the lead rear so vehicles already past
-  // the lead stay outside this ROI. Cut-in reuses the same corridor_end_s.
+  // Lead clamp is the path-s where this trajectory first enters the lead box.
+  // Ego-heading min-x is not used: on a U-turn the box can hang behind the
+  // bumper in x while the path still meets it further along. Cut-in and the
+  // high-risk forward cap reuse corridor_end_s. Crossing does not.
   const double driving_half_width =
       half_w + std::max(0.0, config.front_driving_lateral_offset_m);
   const auto& predicted_trajectory =
       frame->ego_model().PredictedTrajectory();
-  const double unclamped_driving_max_s =
-      std::max(0.0, config.front_driving_max_s_m);
-  double driving_max_s = unclamped_driving_max_s;
-  double driving_fallback_length = unclamped_driving_max_s;
-  if (config.front_driving_clamp_to_lead) {
-    double lead_bound_m = 0.0;
-    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
-                                   tractor.front_offset_m,
-                                   config.front_driving_lead_bound_margin_m,
-                                   &lead_bound_m)) {
-      const double bound = std::max(0.0, lead_bound_m);
-      driving_max_s =
-          std::min(driving_max_s, tractor.front_offset_m + bound);
-      driving_fallback_length = std::min(driving_fallback_length, bound);
-    }
-  }
-
   std::vector<WorldModelTrajectoryPoint> driving_path;
   bool stop_on_low_speed = false;
   double stop_speed_mps = 0.0;
@@ -735,6 +833,26 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     stop_speed_mps = config.front_driving_stop_speed_mps;
   } else if (predicted_trajectory.HasPathGeometry()) {
     driving_path = predicted_trajectory.PathPointsAsTrajectory();
+  }
+
+  const double unclamped_driving_max_s =
+      std::max(0.0, config.front_driving_max_s_m);
+  double driving_max_s = unclamped_driving_max_s;
+  double driving_fallback_length = unclamped_driving_max_s;
+  const double bumper_s = std::max(0.0, tractor.front_offset_m);
+  const double lead_margin_m = config.front_driving_lead_bound_margin_m;
+  const double driving_query_end_s =
+      driving_path.size() >= 2U ? std::max(driving_path.back().s, bumper_s)
+                                : bumper_s + unclamped_driving_max_s;
+  if (config.front_driving_clamp_to_lead) {
+    double lead_bound_m = 0.0;
+    if (LeadRearDistanceAlongTrajectory(
+            frame->input_snapshot(), ego, driving_path, bumper_s, lead_margin_m,
+            driving_query_end_s, &lead_bound_m)) {
+      const double bound = std::max(0.0, lead_bound_m);
+      driving_max_s = std::min(driving_max_s, bumper_s + bound);
+      driving_fallback_length = std::min(driving_fallback_length, bound);
+    }
   }
 
   double corridor_end_s = driving_max_s;
@@ -754,9 +872,11 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   // 2) Front blind: ego-width strip from bumper, along path attitude.
-  // Far-s is min(configured 7 m, bumper-to-lead-rear). Overlap with
-  // tractor/trailer is not subtracted here; ClassifyRegions drops ego_body
-  // hits before tagging blind. Does not inherit driving stop clip.
+  // Far-s is min(configured 7 m, along-trajectory gap to the lead box). A
+  // braking stop does not shorten that length: when the path ends early,
+  // extend along the last attitude, and search that continuation for the
+  // lead. Overlap with tractor/trailer is not subtracted here;
+  // ClassifyRegions drops ego_body hits before tagging blind.
   {
     std::vector<WorldModelTrajectoryPoint> blind_path;
     if (predicted_trajectory.HasPathGeometry()) {
@@ -765,18 +885,29 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       blind_path = driving_path;
     }
     double blind_length = std::max(0.0, config.front_blind_length_m);
+    const double blind_query_end_s =
+        blind_path.size() >= 2U
+            ? std::max(blind_path.back().s, bumper_s + blind_length)
+            : bumper_s + std::max(blind_length, unclamped_driving_max_s);
     double lead_bound_m = 0.0;
-    if (LeadRearDistanceFromBumper(frame->input_snapshot(), ego,
-                                   tractor.front_offset_m,
-                                   config.front_driving_lead_bound_margin_m,
-                                   &lead_bound_m)) {
+    if (LeadRearDistanceAlongTrajectory(
+            frame->input_snapshot(), ego, blind_path, bumper_s, lead_margin_m,
+            blind_query_end_s, &lead_bound_m)) {
       blind_length = std::min(blind_length, std::max(0.0, lead_bound_m));
     }
+    const double blind_end_s = tractor.front_offset_m + blind_length;
     if (blind_path.size() >= 2U) {
+      auto blind_slice =
+          SlicePathByS(blind_path, tractor.front_offset_m, blind_end_s);
+      if (!blind_slice.empty() &&
+          blind_slice.back().s + kEpsilon < blind_end_s) {
+        auto extended = blind_slice.back();
+        ExtendPathPointToS(&extended, blind_end_s);
+        blind_slice.push_back(extended);
+      }
       regions->front_blind_area = BuildPathCorridor(
-          SlicePathByS(blind_path, tractor.front_offset_m,
-                       tractor.front_offset_m + blind_length),
-          half_w, std::numeric_limits<double>::infinity(), 0.0, false);
+          blind_slice, half_w, std::numeric_limits<double>::infinity(), 0.0,
+          false);
     }
     if (regions->front_blind_area.size() < 4U) {
       regions->front_blind_area = {
@@ -787,19 +918,25 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     }
   }
 
-  // 4) Rear corridor along ego history, width = ego+left+right lanes.
-  // History stays in world for debug; the corridor is paved in loc.
-  // Reverse freezes history (move-back samples are dropped), so the band is
-  // not a live "behind ego" ROI — leave it empty until forward motion resumes.
+  // 4) Rear box: straight back from the tail along the body heading, width
+  // = ego + left + right lanes, length = history_retain_length_m. Not paved
+  // on history — a U-turn would swing that corridor out to the side. With a
+  // trailer the tail and heading are the trailer's, so the box stays behind
+  // the combination. Reverse is not a live "behind ego" ROI.
   const double rear_half_width =
       0.5 * config.rear_lane_count * lane_width;
-  if (!IsEgoReversing(frame->ego_model()) &&
-      world_model->HasEgoHistoryPath()) {
-    const auto loc_history = HistoryPointsToLocFrame(
-        world_model->QueryEgoHistoryPath().points, ego);
-    regions->ego_rear_area = BuildPathCorridor(
-        loc_history, rear_half_width, std::numeric_limits<double>::infinity(),
-        0.0, false);
+  const double rear_length = std::max(
+      0.0, injector_->internal()->config().world_model.history_retain_length_m);
+  if (!IsEgoReversing(frame->ego_model())) {
+    if (regions->has_trailer) {
+      regions->ego_rear_area = BuildRearBox(BodyRearBumper(trailer),
+                                            trailer.heading, rear_half_width,
+                                            rear_length);
+    } else {
+      regions->ego_rear_area = BuildRearBox(BodyRearBumper(tractor),
+                                            tractor.heading, rear_half_width,
+                                            rear_length);
+    }
   }
 
   // 5/6) Wide side bands; 7/8) high-risk body strips. Trailer pose valid →
@@ -846,9 +983,9 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   BuildSide(false, 0.0, high_risk_rear, 0.0, high_risk_rear, high_risk_outer,
             &right_high_risk_body);
 
-  // 9–12) Cut-in shares the driving far-s (max_s / lead rear / planning
-  // stop). Crossing keeps the same path attitude and planning stop, but
-  // does not clamp to the lead rear (max_s / planning stop only).
+  // 9–12) Cut-in shares the driving far-s (max_s / along-trajectory lead
+  // entry / planning stop). Crossing keeps the same path attitude and
+  // planning stop, but does not clamp to the lead (max_s / planning stop).
   // Crossing is a spreading funnel (centerline → outer); cut-in is a
   // constant-width adjacent band.
   const double side_start_s = tractor.front_offset_m;
@@ -917,7 +1054,7 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
 
   // High-risk forward cap: follow the same path attitude as driving/cut-in,
   // but only up to high_risk_front_extend_m past the bumper, and never past
-  // corridor_end_s (planning stop / lead clamp / max_s).
+  // corridor_end_s (planning stop / along-trajectory lead entry / max_s).
   const double high_risk_start_s = tractor.front_offset_m;
   const double high_risk_end_s =
       std::min(high_risk_start_s + high_risk_front, corridor_end_s);

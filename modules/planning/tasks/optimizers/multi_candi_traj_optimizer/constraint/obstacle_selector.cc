@@ -79,6 +79,25 @@ bool ObstacleSelector::OccBodyOutline(const Obstacle& obs,
   return true;
 }
 
+State ObstacleSelector::RawPredictionAt(const Obstacle& obs, const double t,
+                                        const double dt, const double pred_end,
+                                        const State* const prev) {
+  State state;
+  if (t > pred_end && prev != nullptr) {
+    // 预测比 horizon 短：末点之后按末点速度匀速外推。直接用 GetPointAtTime
+    // 会把车钉在末点，自车得去追一辆早就开走的车，尾段凭空多一堵墙。
+    // 静态障碍物 v=0，外推即原地不动，行为不变。
+    state = *prev;
+    state(0) += state(3) * std::cos(state(2)) * dt;
+    state(1) += state(3) * std::sin(state(2)) * dt;
+    return state;
+  }
+  const pnc::TrajectoryPoint point = obs.GetPointAtTime(t);
+  state << point.path_point().x(), point.path_point().y(),
+      point.path_point().theta(), point.v();
+  return state;
+}
+
 bool ObstacleSelector::UseShortPrediction(
     const ReferenceLineInfo& ref_line_info, const Obstacle& obs,
     const State& ego) {
@@ -313,20 +332,9 @@ bool ObstacleSelector::Select(
         obs.prediction.emplace_back(pred_state);
         continue;
       }
-      if (t > pred_end && !obs.prediction.empty()) {
-        // 预测比 horizon 短：末点之后按末点速度匀速外推。直接用 GetPointAtTime
-        // 会把车钉在末点，自车得去追一辆早就开走的车，尾段凭空多一堵墙。
-        // 静态障碍物 v=0，外推即原地不动，行为不变。
-        pred_state = obs.prediction.back();
-        pred_state(0) += pred_state(3) * std::cos(pred_state(2)) * dt_;
-        pred_state(1) += pred_state(3) * std::sin(pred_state(2)) * dt_;
-        obs.prediction.emplace_back(pred_state);
-        continue;
-      }
-      const pnc::TrajectoryPoint point = obs_ptr->GetPointAtTime(t);
-      pred_state << point.path_point().x(), point.path_point().y(),
-          point.path_point().theta(), point.v();
-      obs.prediction.emplace_back(pred_state);
+      obs.prediction.emplace_back(RawPredictionAt(
+          *obs_ptr, t, dt_, pred_end,
+          obs.prediction.empty() ? nullptr : &obs.prediction.back()));
     }
 
     // EUDM 推演与原始预测的偏差

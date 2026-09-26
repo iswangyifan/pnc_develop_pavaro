@@ -75,8 +75,11 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   bool control_success = false;
 
   if (!injector_->estop()) {
+    // 只横向重规划时纵向是连续的，不复位，否则加速度滤波每帧清零、减速度下发不出去。
     if (local_view.trajectory->is_replan() &&
-        local_view.trajectory->replan_reason() != "lane_break") {
+        local_view.trajectory->replan_reason() != "lane_break" &&
+        local_view.trajectory->replan_reason() !=
+            "laterally_for_safety_emergency_steering") {
       AINFO << "Reset reason: trajectory is replan.";
       scenario_manager_.Update(local_view);
       scenario_ = scenario_manager_.scenario();

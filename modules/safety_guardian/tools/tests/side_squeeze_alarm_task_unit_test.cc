@@ -88,7 +88,21 @@ void SetInwardHeading(WorldModelObstacle* obstacle, bool left_side) {
                             ? obstacle->sl_coordinate.path_heading
                             : 0.0;
   obstacle->heading = left_side ? path_h - kRad : path_h + kRad;
+  const double speed = std::hypot(obstacle->vx, obstacle->vy);
+  const double v = speed > 0.5 ? speed : 10.0;
+  obstacle->vx = v * std::cos(obstacle->heading);
+  obstacle->vy = v * std::sin(obstacle->heading);
 }
+
+void SetHeadingDeg360(WorldModelObstacle* obstacle, double deg_360) {
+  obstacle->heading = deg_360 * M_PI / 180.0;
+  obstacle->sl_coordinate.path_heading = 0.0;
+  obstacle->vx = 10.0 * std::cos(obstacle->heading);
+  obstacle->vy = 10.0 * std::sin(obstacle->heading);
+}
+
+WorldModelObstacle MakeSoftTtcLeftVehicle();
+WorldModelObstacle MakeSoftTtcRightVehicle();
 
 void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
@@ -187,8 +201,8 @@ void TestSoftTtcWarningRequiresSideArea() {
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "soft TTC is WARNING");
   ExpectTrue(evidence != nullptr &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "WARNING squeeze does not fill SuggestedAction");
 }
@@ -554,8 +568,8 @@ void TestBothSidesSqueezeSetsBothNotAction() {
              "both sides should light left_warn and right_warn");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "WARNING both-side squeeze does not fill SuggestedAction");
 }
@@ -643,11 +657,106 @@ void TestOncomingOverlapStillSqueezes() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SeedEgo(&frame);
-  AddProcessed(&frame, MakeSoftLeftCloser(15880, 2.0, -1.0, std::acos(-1.0)));
+  const double heading = 190.0 * M_PI / 180.0;
+  auto obstacle = MakeSoftLeftCloser(15880, 2.0, -1.0, heading);
+  obstacle.vx = 10.0 * std::cos(heading);
+  obstacle.vy = 10.0 * std::sin(heading);
+  AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "oncoming overlap squeeze execute");
   ExpectTrue(AlarmActive(frame),
              "oncoming alongside vehicle should still squeeze");
+}
+
+void TestOncomingTtcNear180Ignored() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  SetHeadingDeg360(&obstacle, 178.0);
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming 178deg ttc execute");
+  ExpectTrue(!AlarmActive(frame),
+             "left oncoming TTC near 180 deg must not latch");
+}
+
+void TestOncomingTtcLeftBandLatches() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  SetHeadingDeg360(&obstacle, 190.0);
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming left 190deg ttc execute");
+  ExpectTrue(AlarmActive(frame),
+             "left oncoming TTC in 184~225 deg should latch");
+}
+
+void TestOncomingTtcLeftWrongSideIgnored() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  SetHeadingDeg360(&obstacle, 170.0);
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming left 170deg ttc execute");
+  ExpectTrue(!AlarmActive(frame),
+             "left oncoming TTC in the right-side 45~176 band must not latch");
+}
+
+void TestOncomingTtcRightBandLatches() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcRightVehicle();
+  SetHeadingDeg360(&obstacle, 170.0);
+  SetLatRates(&obstacle, 0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming right 170deg ttc execute");
+  ExpectTrue(AlarmActive(frame),
+             "right oncoming TTC in 45~176 deg should latch");
+}
+
+void TestOncomingTtcNeedsBothHeadings() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  SetHeadingDeg360(&obstacle, 180.0);
+  const double vel_h = 190.0 * M_PI / 180.0;
+  obstacle.vx = 10.0 * std::cos(vel_h);
+  obstacle.vy = 10.0 * std::sin(vel_h);
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming body-only 180 execute");
+  ExpectTrue(!AlarmActive(frame),
+             "oncoming TTC needs body AND velocity in the side band");
+}
+
+void TestOncomingOccupancyIgnoresHeading() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 262;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.heading = 178.0 * M_PI / 180.0;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  obstacle.vx = 10.0 * std::cos(obstacle.heading);
+  obstacle.vy = 10.0 * std::sin(obstacle.heading);
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;  // gap ≈ 0.5 ≤ warning_gap
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "oncoming occupancy no-heading execute");
+  ExpectTrue(AlarmActive(frame),
+             "oncoming occupancy must WARNING even near 180 deg");
 }
 
 void TestLongitudinalDepartingDoesNotSqueeze() {
@@ -849,6 +958,18 @@ WorldModelObstacle MakeSoftTtcLeftVehicle() {
   return obstacle;
 }
 
+WorldModelObstacle MakeSoftTtcRightVehicle() {
+  WorldModelObstacle obstacle;
+  obstacle.id = 261;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_right_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = -3.5;
+  SetInwardHeading(&obstacle, false);
+  return obstacle;
+}
+
 void TestFrenetLatTtcIgnoresBodyVy() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -944,6 +1065,42 @@ void TestInnerCurveParallelHeadingDoesNotSqueeze() {
              "2deg inner-curve parallel traffic must not TTC-squeeze");
 }
 
+void TestOccupancyIgnoresShallowHeading() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 261;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.heading = -2.0 * M_PI / 180.0;
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;  // gap ≈ 0.5 ≤ warning_gap
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "occupancy no-heading squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "occupancy must WARNING without inward heading");
+}
+
+void TestTtcFarRequiresBothInwardHeadings() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeSoftTtcLeftVehicle();
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;  // velocity along path, body still 10°
+  SetLatRates(&obstacle, -0.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "ttc body-only heading squeeze execute");
+  ExpectTrue(!AlarmActive(frame),
+             "TTC path outside occupancy needs body AND velocity inward");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -975,6 +1132,12 @@ int main() {
       TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
   deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
   deepway::safety_guardian::TestOncomingOverlapStillSqueezes();
+  deepway::safety_guardian::TestOncomingTtcNear180Ignored();
+  deepway::safety_guardian::TestOncomingTtcLeftBandLatches();
+  deepway::safety_guardian::TestOncomingTtcLeftWrongSideIgnored();
+  deepway::safety_guardian::TestOncomingTtcRightBandLatches();
+  deepway::safety_guardian::TestOncomingTtcNeedsBothHeadings();
+  deepway::safety_guardian::TestOncomingOccupancyIgnoresHeading();
   deepway::safety_guardian::TestLongitudinalDepartingDoesNotSqueeze();
   deepway::safety_guardian::TestAheadApproachingStillSqueezes();
   deepway::safety_guardian::TestAheadDepartingDoesNotSqueeze();
@@ -992,6 +1155,8 @@ int main() {
   deepway::safety_guardian::TestHeadingAwareLatGapRaisesCritical();
   deepway::safety_guardian::TestParallelLengthStillUsesWidthHalf();
   deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
+  deepway::safety_guardian::TestOccupancyIgnoresShallowHeading();
+  deepway::safety_guardian::TestTtcFarRequiresBothInwardHeadings();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

@@ -24,6 +24,11 @@ constexpr double kNearbySideAbsLM = 6.0;
 constexpr double kNearbySideSMinM = -15.0;
 constexpr double kNearbySideSMaxM = 20.0;
 
+// Squeeze-style occupancy band: already hugging, not SL-overlap (negative).
+bool OccupancyGapEligible(double gap_m, double max_gap_m) {
+  return std::isfinite(gap_m) && gap_m >= 0.0 && gap_m <= max_gap_m;
+}
+
 using classified_alarm::MetricStr;
 using classified_alarm::SeverityName;
 using classified_alarm::SideGapM;
@@ -94,10 +99,7 @@ bool PassesCutInKinematics(bool left_side, const WorldModelObstacle& obstacle,
     return false;
   }
   return LateralClosingTowardEgo(left_side, lat_rate) >=
-             config.min_lat_closing_mps &&
-         classified_alarm::PassesInwardHeading(left_side, obstacle,
-                                               config.min_inward_heading_deg,
-                                               /*allow_velocity_heading=*/true);
+         config.min_lat_closing_mps;
 }
 
 bool NearbySide(const WorldModelObstacle& obstacle) {
@@ -159,8 +161,13 @@ RiskSeverity GradeCutIn(const WorldModelObstacle& obstacle, bool left,
     *ttc_coll_out = ttc_coll;
   }
 
-  return classified_alarm::GradeMergeCutInSeverity(side_coll, ttc_coll, v_close,
-                                                   ttc_lat, config);
+  RiskSeverity severity = classified_alarm::GradeMergeCutInSeverity(
+      side_coll, ttc_coll, v_close, ttc_lat, config);
+  if (severity == RiskSeverity::NONE &&
+      OccupancyGapEligible(gap_m, config.warning_gap_m)) {
+    return RiskSeverity::WARNING;
+  }
+  return severity;
 }
 
 double CurrentPathS(const WorldModelObstacle& obstacle) {
@@ -386,21 +393,38 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         config.warning_arrival_thw_sec, &s_at_lat, &s_limit);
     const bool lat_ok = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
-    const bool soft_ttc = lat_ok && lon_ok;
-    const bool left_soft = soft_ttc && left_roi && kin_L;
-    const bool right_soft = soft_ttc && right_roi && kin_R;
+    const bool gap_ok = OccupancyGapEligible(gap_m, config.warning_gap_m);
+    const bool inward_L = classified_alarm::PassesInwardHeadingBoth(
+        true, obstacle, config.min_inward_heading_deg);
+    const bool inward_R = classified_alarm::PassesInwardHeadingBoth(
+        false, obstacle, config.min_inward_heading_deg);
+    const bool heading_L = gap_ok || inward_L;
+    const bool heading_R = gap_ok || inward_R;
+    const bool ttc_warn = lat_ok && lon_ok;
+    const bool left_soft =
+        left_roi && kin_L && heading_L && (ttc_warn || gap_ok);
+    const bool right_soft =
+        right_roi && kin_R && heading_R && (ttc_warn || gap_ok);
     const bool coll_action =
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);
     const bool left_hit =
-        left_roi && kin_L &&
+        left_roi && kin_L && heading_L &&
         ((left_coll && coll_action) || left_soft);
     const bool right_hit =
-        right_roi && kin_R &&
+        right_roi && kin_R && heading_R &&
         ((right_coll && coll_action) || right_soft);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
-      if (lat_ok && !lon_ok) {
+      if (lat_ok && lon_ok && !gap_ok && !(inward_L || inward_R)) {
+        ADEBUG << "cut-in cand id=" << obstacle.id
+               << " miss=inward_both"
+               << " inward_body_L="
+               << classified_alarm::InwardHeadingDeg(true, obstacle)
+               << " inward_vel_L="
+               << classified_alarm::InwardVelocityHeadingDeg(true, obstacle);
+      }
+      if (lat_ok && !lon_ok && !gap_ok) {
         ADEBUG << "cut-in cand id=" << obstacle.id
                << " miss=lon_window"
                << " s_at=" << MetricStr(s_at_lat)
@@ -421,8 +445,10 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       gate = "coll_and_ttc_lat_crit";
     } else if (severity == RiskSeverity::IMMINENT) {
       gate = "coll_and_ttc_lat_imm";
-    } else if (soft_ttc) {
+    } else if (ttc_warn && !gap_ok) {
       gate = "ttc_lat_and_s";
+    } else if (gap_ok) {
+      gate = "warning_gap";
     }
 
     const char* contact = classified_alarm::ContactRegionName(
