@@ -18,6 +18,12 @@ namespace {
 // 航向误差按它在这段时间里带出的横向偏移计价，见 ScheduleWeights。
 constexpr double kHeadingPreviewTime = 1.5;  // s
 
+// 横穿让行找刹停减速度：扫描步长、下限、二分精度，及余量穿透容差。
+constexpr double kYieldDecelScanStep = 0.5;  // m/s^2
+constexpr double kMinYieldDecel = 0.5;       // m/s^2
+constexpr double kYieldDecelTol = 0.05;      // m/s^2
+constexpr double kYieldPenTol = 1e-3;        // m
+
 }  // namespace
 
 void AdmmIlqrSolver::Init(const std::shared_ptr<PlanningInternal>& internal,
@@ -125,6 +131,17 @@ bool AdmmIlqrSolver::Solve(
   // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
   // 会产生极限环。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
+
+  if (!constraints_.crossing_yield_ids().empty()) {
+    SolveCrossingYield(x0, U_init, reference_line_info->path_id());
+    if (opt_X) {
+      *opt_X = X_;
+    }
+    if (opt_U) {
+      *opt_U = U_;
+    }
+    return true;
+  }
 
   int max_admm_iter = config_.admm_ilqr_solver_config().max_admm_iter();
   int max_ilqr_iter = config_.admm_ilqr_solver_config().max_ilqr_iter();
@@ -384,6 +401,107 @@ bool AdmmIlqrSolver::Solve(
   }
 
   return true;
+}
+
+void AdmmIlqrSolver::SolveCrossingYield(const State& x0,
+                                        const std::vector<Control>& U_init,
+                                        const std::string& lane_id) {
+  // 可行：车身不撞，且离横穿目标留足余量。停住以后的步验收不查。
+  const auto feasible = [this]() {
+    const ConstraintProjection::PenetrationCheck pen =
+        constraints_.CheckOutputPenetration(X_);
+    return !pen.rejected && pen.crossing_full <= kYieldPenTol;
+  };
+  std::string ids;
+  for (const auto& id : constraints_.crossing_yield_ids()) {
+    ids += (ids.empty() ? "" : ",") + id;
+  }
+
+  if (static_cast<int>(U_init.size()) == horizon_) {
+    X_[0] = x0;
+    for (int k = 0; k < horizon_; ++k) {
+      U_[k] = ClampStep(k, U_init[k], U_, X_[k](3));
+      X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
+    }
+    if (feasible()) {
+      ADEBUG << "Lane " << lane_id << ", crossing obst " << ids
+             << ": eudm seed is clear, taken";
+      return;
+    }
+  }
+
+  // 找刚好停在它前面的最小减速度。减速度大停得早，从最大往下扫，某档不行
+  // 就停：再往下可能是抢在它前面过去，那不是让行。
+  const double decel_max = -constraints_.acc_min();
+  double decel = decel_max;
+  BrakeAlongSeed(x0, U_init, decel_max);
+  if (feasible()) {
+    double fail = -1.0;
+    for (double a = decel_max - kYieldDecelScanStep; a >= kMinYieldDecel;
+         a -= kYieldDecelScanStep) {
+      BrakeAlongSeed(x0, U_init, a);
+      if (!feasible()) {
+        fail = a;
+        break;
+      }
+      decel = a;
+    }
+    if (fail > 0.0) {
+      double lo = fail;
+      while (decel - lo > kYieldDecelTol) {
+        const double mid = 0.5 * (lo + decel);
+        BrakeAlongSeed(x0, U_init, mid);
+        if (feasible()) {
+          decel = mid;
+        } else {
+          lo = mid;
+        }
+      }
+    }
+  }
+  BrakeAlongSeed(x0, U_init, decel);
+  const ConstraintProjection::PenetrationCheck pen =
+      constraints_.CheckOutputPenetration(X_);
+  const double travel = (X_[horizon_].head<2>() - x0.head<2>()).norm();
+  if (pen.rejected || pen.crossing_full > kYieldPenTol) {
+    AWARN << "Lane " << lane_id << ", crossing obst " << ids
+          << ": eudm seed collides, even max braking " << decel
+          << "m/s2 still hits (hard " << pen.body << "m, margin "
+          << pen.crossing_full << "m), output it anyway, travel=" << travel
+          << "m";
+    return;
+  }
+  ADEBUG << "Lane " << lane_id << ", crossing obst " << ids
+         << ": eudm seed collides, brake at " << decel
+         << "m/s2, travel=" << travel << "m, v_end=" << X_[horizon_](3);
+}
+
+void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
+                                    const std::vector<Control>& U_seed,
+                                    const double decel) {
+  // 转角按弧长取种子走到同一位置时的，车速变了路径形状不变。
+  std::vector<double> seed_s(horizon_ + 1, 0.0);
+  for (int j = 1; j <= horizon_; ++j) {
+    seed_s[j] = seed_s[j - 1] +
+                (X_ref_[j].head<2>() - X_ref_[j - 1].head<2>()).norm();
+  }
+  const bool has_seed = static_cast<int>(U_seed.size()) == horizon_;
+  const double dt = config_.time_step();
+  X_[0] = x0;
+  double s = 0.0;
+  int j = 0;
+  for (int k = 0; k < horizon_; ++k) {
+    while (j + 1 < horizon_ && seed_s[j + 1] <= s) {
+      ++j;
+    }
+    const double v = X_[k](3);
+    Control u;
+    // 最后一步只减到 0，发布的加速度不比实际速度变化大。
+    u << -std::min(decel, v / dt), has_seed ? U_seed[j](1) : u_prev_init_(1);
+    U_[k] = ClampStep(k, u, U_, v);
+    X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
+    s += (X_[k + 1].head<2>() - X_[k].head<2>()).norm();
+  }
 }
 
 bool AdmmIlqrSolver::BackwardPass() {
