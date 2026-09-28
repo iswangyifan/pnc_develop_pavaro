@@ -621,8 +621,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   double acceleration_cmd_for_stop_point = acceleration_cmd;
   if (FLAGS_ctrl_enable_point_stop_logic &&
       trajectory_message_->scenario_status().scenario_type() ==
-          pnc::ScenarioType::PLATOON_TOLL_GATE) {
-    stop_point_distance = trajectory_message_->min_stop_distance() - 1.38; // 收费站偏移距离，需根据实车数据修改
+          pnc::ScenarioType::PLATOON_TOLL_GATE && 
+      is_bosch_ebs) {
+    stop_point_distance = trajectory_message_->min_stop_distance() - 1.43; // 收费站偏移距离，需根据实车数据修改
     double planning_latency = pnc::Time::NowInMilliSeconds() -
                               trajectory_message_->header().timestamp_sec() * 1000.0;
     stop_point_distance -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
@@ -669,13 +670,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           ADEBUG << "Stop Point Logic: stopped, dist=" << stop_point_distance
                 << ", speed=" << ego_speed << ", apply hold brake";
         } else {
-          acceleration_cmd_for_stop_point += -0.7;
+          acceleration_cmd_for_stop_point += -0.75;
         }
       }
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_stop_point);
     } 
-    if (trajectory_message_->min_stop_distance() <= 1.38 && 
+    if (trajectory_message_->min_stop_distance() <= 1.43 && 
       pnc::TruckStateProvider::speed() < 0.3) {
       acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, -2.8);
     }
