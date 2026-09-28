@@ -626,6 +626,8 @@ class LeadVehicle {
   PathPoint fist_time_lane_change_start_point_;
   TurnSignal lane_change_direction_ = TurnSignal::TURN_NONE;
   TurnSignal last_lane_change_direction_ = TurnSignal::TURN_NONE;
+  // 上一次变道判定结束的时刻。起点不晚于它的打灯段属于那次变道，不再重判。
+  double lane_change_end_time_ = -1.0;
 
   ReferenceLine reference_line_;
 
