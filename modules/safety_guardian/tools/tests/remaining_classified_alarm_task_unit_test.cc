@@ -81,8 +81,8 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.potential_cut_in.critical_ttc_lat_sec = 0.8;
   config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 1.5;
   config.classified_risk.potential_cut_in.critical_ttc_coll_sec = 0.8;
-  config.ego_region_map.ego_half_width_m = 1.3;
-  config.ego_region_map.ego_front_offset_m = 6.0;
+  config.ego_geometry.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_front_offset_m = 6.0;
   config.classified_risk.wrong_way_vehicle.enabled = true;
   config.classified_risk.wrong_way_vehicle.min_heading_diff_deg = 150.0;
   config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;

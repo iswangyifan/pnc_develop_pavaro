@@ -33,6 +33,42 @@ double LateralDepartingFromEgo(bool left_side, double vel_y_rel) {
   return -LateralClosingTowardEgo(left_side, vel_y_rel);
 }
 
+bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::LEFT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::REAR_LEFT;
+}
+
+bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
+  if (!obstacle.collision_info.has_collision) {
+    return false;
+  }
+  const CollisionContactRegion region =
+      obstacle.collision_info.contact_region;
+  return region == CollisionContactRegion::RIGHT ||
+         region == CollisionContactRegion::FRONT_RIGHT ||
+         region == CollisionContactRegion::REAR_RIGHT;
+}
+
+bool PassesSideCollisionTtc(const WorldModelObstacle& obstacle,
+                            double ttc_limit_sec) {
+  const double ttc = obstacle.collision_info.ttc_sec;
+  return classified_alarm::HasMeaningfulTtc(ttc) && ttc < ttc_limit_sec;
+}
+
+bool HasSideCollisionTtc(const WorldModelObstacle& obstacle, bool left,
+                         bool right, double ttc_limit_sec) {
+  const bool side_hit =
+      (left && HasLeftBodyCollision(obstacle)) ||
+      (right && HasRightBodyCollision(obstacle));
+  return side_hit && PassesSideCollisionTtc(obstacle, ttc_limit_sec);
+}
+
 // Static prediction objects keep residual vy / SL_l_dot; TTC must not treat
 // that as a squeeze. Occupancy still uses the parked-car gap path.
 double EffectiveVelYRel(const WorldModelObstacle& obstacle) {
@@ -88,7 +124,7 @@ bool ExpandPolygonX(const geometry::Polygon2D& polygon, double* min_x,
 }
 
 bool EgoLonExtent(const EgoRegionMap& regions,
-                  const EgoRegionMapConfig& region_cfg, double* rear_x,
+                  const EgoGeometryConfig& ego_geometry, double* rear_x,
                   double* front_x) {
   if (rear_x == nullptr || front_x == nullptr) {
     return false;
@@ -103,8 +139,8 @@ bool EgoLonExtent(const EgoRegionMap& regions,
     *front_x = max_x;
     return std::isfinite(min_x) && std::isfinite(max_x) && max_x >= min_x;
   }
-  *front_x = region_cfg.ego_front_offset_m;
-  *rear_x = -region_cfg.ego_rear_offset_m;
+  *front_x = ego_geometry.ego_front_offset_m;
+  *rear_x = -ego_geometry.ego_rear_offset_m;
   return std::isfinite(*rear_x) && std::isfinite(*front_x) &&
          *front_x >= *rear_x;
 }
@@ -238,25 +274,17 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
   const double ttc_rate = EffectiveLatTtcRate(obstacle, config);
   const double body_rate = EffectiveVelYRel(obstacle);
   double v_close = 0.0;
-  double occ_v_close = 0.0;
   double v_depart = 0.0;
   if (left) {
     v_close = std::max(v_close, LateralClosingTowardEgo(true, ttc_rate));
-    occ_v_close =
-        std::max(occ_v_close, LateralClosingTowardEgo(true, body_rate));
     v_depart = std::max(v_depart, LateralDepartingFromEgo(true, body_rate));
   }
   if (right) {
     v_close = std::max(v_close, LateralClosingTowardEgo(false, ttc_rate));
-    occ_v_close =
-        std::max(occ_v_close, LateralClosingTowardEgo(false, body_rate));
     v_depart = std::max(v_depart, LateralDepartingFromEgo(false, body_rate));
   }
   if (!std::isfinite(v_close)) {
     v_close = 0.0;
-  }
-  if (!std::isfinite(occ_v_close)) {
-    occ_v_close = 0.0;
   }
   if (!std::isfinite(v_depart) || v_depart < 0.0) {
     v_depart = 0.0;
@@ -275,23 +303,12 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     *ttc_lat_out = ttc_lat;
   }
 
-  if (classified_alarm::PassesLatTtc(v_close, ttc_lat,
-                                        config.min_lat_closing_mps,
-                                        config.critical_ttc_lat_sec)) {
+  const bool side_coll =
+      HasSideCollisionTtc(obstacle, left, right, config.side_coll_ttc_sec);
+  if (OccupancyGapEligible(gap_m, config.critical_gap_m) && side_coll) {
     return RiskSeverity::CRITICAL;
   }
-  if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
-      occ_v_close >= 0.2) {
-    return RiskSeverity::CRITICAL;
-  }
-
-  if (classified_alarm::PassesLatTtc(v_close, ttc_lat,
-                                        config.min_lat_closing_mps,
-                                        config.imminent_ttc_lat_sec)) {
-    return RiskSeverity::IMMINENT;
-  }
-  if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
-      occ_v_close >= config.weak_closing_mps) {
+  if (OccupancyGapEligible(gap_m, config.imminent_gap_m) || side_coll) {
     return RiskSeverity::IMMINENT;
   }
 
@@ -380,13 +397,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   SideSqueezeAlarmConfig config;
-  EgoRegionMapConfig region_cfg;
+  EgoGeometryConfig ego_geometry;
   double ego_half_width_m = 1.3;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_squeeze;
-    region_cfg = root.ego_region_map;
-    ego_half_width_m = root.ego_region_map.ego_half_width_m;
+    ego_geometry = root.ego_geometry;
+    ego_half_width_m = ego_geometry.ego_half_width_m;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -409,9 +426,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   const EgoState& ego = frame->ego_model().State();
-  double ego_rear_x = -region_cfg.ego_rear_offset_m;
-  double ego_front_x = region_cfg.ego_front_offset_m;
-  EgoLonExtent(frame->world_model().QueryEgoRegionMap(), region_cfg,
+  double ego_rear_x = -ego_geometry.ego_rear_offset_m;
+  double ego_front_x = ego_geometry.ego_front_offset_m;
+  EgoLonExtent(frame->world_model().QueryEgoRegionMap(), ego_geometry,
                &ego_rear_x, &ego_front_x);
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
@@ -534,28 +551,27 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         gap_hit && right_occupancy_area && on_right &&
         LateralDepartingFromEgo(false, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
-    const bool left_hit = left_area && (left_soft || left_gap);
-    const bool right_hit = right_area && (right_soft || right_gap);
+    const bool left_coll =
+        HasLeftBodyCollision(obstacle) &&
+        PassesSideCollisionTtc(obstacle, config.side_coll_ttc_sec);
+    const bool right_coll =
+        HasRightBodyCollision(obstacle) &&
+        PassesSideCollisionTtc(obstacle, config.side_coll_ttc_sec);
+    const bool left_hit = left_area && (left_soft || left_gap || left_coll);
+    const bool right_hit = right_area && (right_soft || right_gap || right_coll);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       continue;
     }
 
     const char* gate = "none";
-    if (classified_alarm::PassesLatTtc(v_close, ttc_lat,
-                                       config.min_lat_closing_mps,
-                                       config.critical_ttc_lat_sec)) {
-      gate = "ttc_lat_crit";
-    } else if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
-               v_close >= 0.2) {
-      gate = "critical_gap";
-    } else if (classified_alarm::PassesLatTtc(
-                   v_close, ttc_lat, config.min_lat_closing_mps,
-                   config.imminent_ttc_lat_sec)) {
-      gate = "ttc_lat_imm";
-    } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
-               v_close >= config.weak_closing_mps) {
+    if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
+        (left_coll || right_coll)) {
+      gate = "critical_gap_coll";
+    } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m)) {
       gate = "imminent_gap";
+    } else if (left_coll || right_coll) {
+      gate = "side_coll_ttc";
     } else if (soft_ttc) {
       gate = "ttc_lat";
     } else if (gap_hit) {
@@ -617,7 +633,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         std::nullopt, best_gap, best_ttc_lat, best_v_close);
   }
 
-  // Compact frame summary. TTC_lat 3/1.5/0.8 or gap 0.70/0.30/0.10.
+  // Compact frame summary. WARNING TTC_lat 3s; gap 0.90/0.70/0.40.
   std::string info;
   info.reserve(160);
   info += "side squeeze: active=";

@@ -1,9 +1,9 @@
 # SafetyGuardian 设计文档
 
-> **行为细节以拆分为准（本文为总览；§8 等响应细节可能滞后，以 Active / Risk 为准）：**  
+> **行为细节以拆分为准（本文为总览；§8 等响应细节可能滞后，以 Risk 与 Action 算法文档为准）：**  
 > - Context：[设计文档-SafetyGuardian-Context.md](./设计文档-SafetyGuardian-Context.md)  
 > - Risk：[设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)  
-> - Active：[设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md)  
+> - Action：[tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)、[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)  
 > - 分类预警 / Prediction / OCC：[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)
 
 > 文档状态：评审稿  

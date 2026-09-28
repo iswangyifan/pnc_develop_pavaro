@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/trailer_kinematics.h"
 
@@ -146,7 +147,7 @@ double InterpolateAngle(double start, double end, double ratio) {
 
 bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
   return geom::IsFinite(point.x) && geom::IsFinite(point.y) &&
-         geom::IsFinite(point.theta) && geom::IsFinite(point.kappa);
+         geom::IsFinite(point.theta);
 }
 
 bool ResolveEgoPositionForPath(const EgoModel& ego_model, double* ego_x,
@@ -342,16 +343,9 @@ bool SamplePathAtS(const std::vector<EgoPredictedPathPoint>& path,
 
   *sample = path.back();
   const double extension_s = query_s - path.back().s;
-  const double kappa = path.back().kappa;
-  if (std::fabs(kappa) <= geom::kEpsilon) {
-    sample->x += extension_s * std::cos(sample->theta);
-    sample->y += extension_s * std::sin(sample->theta);
-  } else {
-    const double end_theta = sample->theta + kappa * extension_s;
-    sample->x += (std::sin(end_theta) - std::sin(sample->theta)) / kappa;
-    sample->y += (std::cos(sample->theta) - std::cos(end_theta)) / kappa;
-    sample->theta = geom::NormalizeAngle(end_theta);
-  }
+  sample->x += extension_s * std::cos(sample->theta);
+  sample->y += extension_s * std::sin(sample->theta);
+  sample->kappa = 0.0;
   sample->s = query_s;
   sample->theta_sub_valid = false;
   return true;
@@ -494,7 +488,7 @@ void BuildEgoPredictedTrajectory(
     const std::vector<WorldModelTrajectoryPoint>& planning_path,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     EgoPredictedTrajectory* predicted_trajectory) {
   if (predicted_trajectory == nullptr) {
@@ -532,12 +526,11 @@ void BuildEgoPredictedTrajectory(
           ? trajectory_config.coarse_window_sec
           : 1.0;
 
-  const double tractor_front =
-      std::max(0.0, tractor_shape_config.ego_front_offset_m);
-  const double tractor_rear =
-      std::max(0.0, tractor_shape_config.ego_rear_offset_m);
-  const double tractor_half =
-      std::max(0.0, tractor_shape_config.ego_half_width_m);
+  double tractor_front = std::max(0.0, ego_geometry.ego_front_offset_m);
+  double tractor_rear = std::max(0.0, ego_geometry.ego_rear_offset_m);
+  double tractor_half = std::max(0.0, ego_geometry.ego_half_width_m);
+  AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &tractor_front,
+                              &tractor_rear, &tractor_half);
   const bool trailer_enabled = ego_model.HasChassis() &&
                                ego_model.Chassis().trailer_jointed &&
                                trailer_config.enabled;
@@ -554,12 +547,14 @@ void BuildEgoPredictedTrajectory(
       trailer_config.hitch_to_trailer_axle_m > geom::kEpsilon
           ? trailer_config.hitch_to_trailer_axle_m
           : 9.0;
-  const double trailer_front =
+  double trailer_front =
       std::max(0.0, trailer_config.trailer_front_offset_m);
-  const double trailer_rear =
+  double trailer_rear =
       std::max(0.0, trailer_config.trailer_rear_offset_m);
-  const double trailer_half =
+  double trailer_half =
       std::max(0.0, trailer_config.trailer_half_width_m);
+  AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &trailer_front,
+                              &trailer_rear, &trailer_half);
 
   const double prediction_acceleration = EffectivePredictionAcceleration(
       motion.acceleration_mps2,
@@ -629,17 +624,156 @@ void BuildEgoPredictedTrajectory(
       !predicted_trajectory->trajectory_samples.empty();
 }
 
+void BuildEgoPredictedFromTimedTrajectory(
+    const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& timed_trajectory,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    EgoPredictedTrajectory* predicted_trajectory) {
+  if (predicted_trajectory == nullptr) {
+    return;
+  }
+  predicted_trajectory->Clear();
+  predicted_trajectory->source = EgoPredictedTrajectorySource::PLANNING;
+  predicted_trajectory->sample_dt_sec = trajectory_config.sample_dt_sec;
+  if (!trajectory_config.enabled) {
+    return;
+  }
+
+  const double horizon = std::max(0.0, trajectory_config.max_horizon_sec);
+  predicted_trajectory->horizon_sec = horizon;
+  predicted_trajectory->coarse_window_sec =
+      trajectory_config.coarse_window_sec > geom::kEpsilon
+          ? trajectory_config.coarse_window_sec
+          : 1.0;
+
+  double tractor_front = std::max(0.0, ego_geometry.ego_front_offset_m);
+  double tractor_rear = std::max(0.0, ego_geometry.ego_rear_offset_m);
+  double tractor_half = std::max(0.0, ego_geometry.ego_half_width_m);
+  AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &tractor_front,
+                              &tractor_rear, &tractor_half);
+  const bool trailer_enabled = ego_model.HasChassis() &&
+                               ego_model.Chassis().trailer_jointed &&
+                               trailer_config.enabled;
+
+  double trailer_heading = 0.0;
+  bool trailer_heading_ready = false;
+  const double rear_axle_to_hitch =
+      std::max(0.0, trailer_config.tractor_rear_axle_to_hitch_m);
+  const double hitch_to_axle =
+      trailer_config.hitch_to_trailer_axle_m > geom::kEpsilon
+          ? trailer_config.hitch_to_trailer_axle_m
+          : 9.0;
+  double trailer_front = std::max(0.0, trailer_config.trailer_front_offset_m);
+  double trailer_rear = std::max(0.0, trailer_config.trailer_rear_offset_m);
+  double trailer_half = std::max(0.0, trailer_config.trailer_half_width_m);
+  AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &trailer_front,
+                              &trailer_rear, &trailer_half);
+
+  geom::Point2D previous_hitch;
+  bool has_previous_hitch = false;
+  double previous_x = 0.0;
+  double previous_y = 0.0;
+  bool has_previous_pose = false;
+  double accumulated_s = 0.0;
+
+  for (const auto& point : timed_trajectory) {
+    if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y) ||
+        !geom::IsFinite(point.theta) || !geom::IsFinite(point.relative_time)) {
+      continue;
+    }
+    if (point.relative_time < -geom::kEpsilon) {
+      continue;
+    }
+    if (point.relative_time > horizon + geom::kEpsilon) {
+      break;
+    }
+
+    if (has_previous_pose) {
+      accumulated_s += std::hypot(point.x - previous_x, point.y - previous_y);
+    }
+    previous_x = point.x;
+    previous_y = point.y;
+    has_previous_pose = true;
+
+    const double path_s =
+        geom::IsFinite(point.s) ? point.s : accumulated_s;
+    const double kappa = geom::IsFinite(point.kappa) ? point.kappa : 0.0;
+
+    EgoPredictedPathPoint path_point;
+    path_point.x = point.x;
+    path_point.y = point.y;
+    path_point.theta = point.theta;
+    path_point.kappa = kappa;
+    path_point.s = path_s;
+    predicted_trajectory->path_points.emplace_back(path_point);
+
+    if (!trailer_heading_ready && trailer_enabled) {
+      trailer_heading_ready = geom::ResolveInitialTrailerHeading(
+          ego_model, point.theta, &trailer_heading);
+    }
+
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = point.relative_time;
+    sample.path_s = path_s;
+    sample.x = point.x;
+    sample.y = point.y;
+    sample.theta = point.theta;
+    sample.kappa = kappa;
+    sample.v = geom::IsFinite(point.v) ? point.v : 0.0;
+    sample.a = geom::IsFinite(point.a) ? point.a : 0.0;
+    sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
+        {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
+        tractor_half);
+
+    if (trailer_heading_ready) {
+      const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
+          sample.x, sample.y, sample.theta, rear_axle_to_hitch);
+      if (has_previous_hitch) {
+        geom::IntegrateTrailerHeading(previous_hitch, hitch, hitch_to_axle,
+                                      &trailer_heading);
+      }
+      sample.trailer_valid = true;
+      sample.trailer_heading = trailer_heading;
+      sample.trailer_axle_x =
+          hitch.x - hitch_to_axle * std::cos(trailer_heading);
+      sample.trailer_axle_y =
+          hitch.y - hitch_to_axle * std::sin(trailer_heading);
+      sample.trailer_polygon = geom::BuildVehicleBoxFromReference(
+          {sample.trailer_axle_x, sample.trailer_axle_y}, trailer_heading,
+          trailer_front, trailer_rear, trailer_half);
+      previous_hitch = hitch;
+      has_previous_hitch = true;
+    }
+    predicted_trajectory->trajectory_samples.emplace_back(std::move(sample));
+  }
+
+  predicted_trajectory->path_valid =
+      !predicted_trajectory->path_points.empty();
+  if (predicted_trajectory->trajectory_samples.empty()) {
+    return;
+  }
+  FillSampleCoarseEnvelopes(predicted_trajectory->coarse_window_sec,
+                            predicted_trajectory->horizon_sec,
+                            &predicted_trajectory->trajectory_samples);
+  FillHorizonBounds(predicted_trajectory->trajectory_samples,
+                    &predicted_trajectory->horizon_tractor_bounds,
+                    &predicted_trajectory->horizon_trailer_bounds);
+  predicted_trajectory->trajectory_valid = true;
+}
+
 void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double wheel_base_m,
     double steering_ratio,
     EgoPredictedTrajectory* predicted_trajectory) {
   BuildEgoPredictedTrajectoryFromVehicleMotion(
-      ego_model, motion, trajectory_config, tractor_shape_config,
+      ego_model, motion, trajectory_config, ego_geometry,
       trailer_config, wheel_base_m, steering_ratio,
       std::numeric_limits<double>::quiet_NaN(), predicted_trajectory);
 }
@@ -648,7 +782,7 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
     const EgoPredictedTrajectoryConfig& trajectory_config,
-    const PredictionObstacleCollisionConfig& tractor_shape_config,
+    const EgoGeometryConfig& ego_geometry,
     const TrailerCollisionConfig& trailer_config,
     double wheel_base_m,
     double steering_ratio,
@@ -704,12 +838,11 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
           ? trajectory_config.coarse_window_sec
           : 1.0;
 
-  const double tractor_front =
-      std::max(0.0, tractor_shape_config.ego_front_offset_m);
-  const double tractor_rear =
-      std::max(0.0, tractor_shape_config.ego_rear_offset_m);
-  const double tractor_half =
-      std::max(0.0, tractor_shape_config.ego_half_width_m);
+  double tractor_front = std::max(0.0, ego_geometry.ego_front_offset_m);
+  double tractor_rear = std::max(0.0, ego_geometry.ego_rear_offset_m);
+  double tractor_half = std::max(0.0, ego_geometry.ego_half_width_m);
+  AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &tractor_front,
+                              &tractor_rear, &tractor_half);
   const bool trailer_enabled = ego_model.HasChassis() &&
                                ego_model.Chassis().trailer_jointed &&
                                trailer_config.enabled;
@@ -728,12 +861,14 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
       trailer_config.hitch_to_trailer_axle_m > geom::kEpsilon
           ? trailer_config.hitch_to_trailer_axle_m
           : 9.0;
-  const double trailer_front =
+  double trailer_front =
       std::max(0.0, trailer_config.trailer_front_offset_m);
-  const double trailer_rear =
+  double trailer_rear =
       std::max(0.0, trailer_config.trailer_rear_offset_m);
-  const double trailer_half =
+  double trailer_half =
       std::max(0.0, trailer_config.trailer_half_width_m);
+  AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &trailer_front,
+                              &trailer_rear, &trailer_half);
 
   geom::Point2D position{ego.loc_x, ego.loc_y};
   double heading = ego.loc_heading;

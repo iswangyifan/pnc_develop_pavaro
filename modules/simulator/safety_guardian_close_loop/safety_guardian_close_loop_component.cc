@@ -148,7 +148,7 @@ class SafetyClosedLoopSwitchComponent
     switch_on_warning_ = EnvEnabled("SAFETY_CLOSE_SWITCH_ON_WARNING");
     hold_hnp_ = EnvEnabled("SAFETY_CLOSE_HOLD_HNP");
     trigger_debounce_sec_ =
-        std::max(0.0, EnvDouble("SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC", 0.8));
+        std::max(0.0, EnvDouble("SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC", 0.0));
     localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(
         kClosedLocalization);
     chassis_pub_ = _node->CreatePublisher<chassis_msgs::msg::ChassisInfo>(
@@ -229,7 +229,8 @@ class SafetyClosedLoopSwitchComponent
         safety_guardian_msgs::msg::SafetyGuardian>(
         kGuardianTopic, [this](const auto& msg) { OnGuardian(msg); });
     AINFO << "Safety closed-loop switch initialized topic=" << kGuardianTopic
-          << " hold_hnp=" << hold_hnp_;
+          << " hold_hnp=" << hold_hnp_
+          << " trigger_debounce_sec=" << trigger_debounce_sec_;
     return true;
   }
 
@@ -264,10 +265,8 @@ class SafetyClosedLoopSwitchComponent
   void OnGuardian(
       const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
     const GuardianCommand command = ExtractGuardianCommand(*msg);
-    const bool brake =
-        command.emergency_brake_required && command.decelerate_isvalid;
-    const bool steer =
-        command.emergency_steering_required && command.steering_isvalid;
+    const bool brake = command.decelerate_isvalid;
+    const bool steer = command.steering_isvalid;
     const bool warning =
         switch_on_warning_ &&
         command.risk_severity >=
@@ -281,15 +280,17 @@ class SafetyClosedLoopSwitchComponent
       return;
     }
     const double now = pnc::Time::NowInSeconds();
-    if (!trigger_candidate_active_) {
-      trigger_candidate_active_ = true;
-      trigger_candidate_start_sec_ = now;
-      AWARN << "Safety intervention candidate started; waiting debounce_sec="
-            << trigger_debounce_sec_;
-      return;
-    }
-    if (now - trigger_candidate_start_sec_ < trigger_debounce_sec_) {
-      return;
+    if (trigger_debounce_sec_ > 0.0) {
+      if (!trigger_candidate_active_) {
+        trigger_candidate_active_ = true;
+        trigger_candidate_start_sec_ = now;
+        AWARN << "Safety intervention candidate started; waiting debounce_sec="
+              << trigger_debounce_sec_;
+        return;
+      }
+      if (now - trigger_candidate_start_sec_ < trigger_debounce_sec_) {
+        return;
+      }
     }
     auto reset = std::make_shared<localization_msgs::msg::LocalizeOutput>(
         latest_replay_localization_);
@@ -305,7 +306,7 @@ class SafetyClosedLoopSwitchComponent
   bool has_replay_localization_ = false;
   bool trigger_candidate_active_ = false;
   double trigger_candidate_start_sec_ = 0.0;
-  double trigger_debounce_sec_ = 0.8;
+  double trigger_debounce_sec_ = 0.0;
   std::mutex mutex_;
   localization_msgs::msg::LocalizeOutput latest_replay_localization_;
   std::shared_ptr<apollo::os::computing::Publisher<localization_msgs::msg::LocalizeOutput>> localization_pub_;
@@ -328,31 +329,40 @@ class SafetyControlArbitratorComponent
         kFinalControlTopic);
     guardian_sub_ = _node->CreateSubscriber<
         safety_guardian_msgs::msg::SafetyGuardian>(
-        kGuardianTopic, [this](const auto& msg) {
-          std::lock_guard<std::mutex> lock(mutex_);
-          guardian_ = ExtractGuardianCommand(*msg);
-          guardian_time_sec_ = pnc::Time::NowInSeconds();
-          has_guardian_ = true;
-        });
+        kGuardianTopic, [this](const auto& msg) { OnGuardian(msg); });
     control_sub_ = _node->CreateSubscriber<control_msgs::msg::Control>(
         kBaseControlTopic, [this](const auto& msg) { OnControl(msg); });
     return true;
   }
 
  private:
-  void OnControl(const std::shared_ptr<control_msgs::msg::Control>& msg) {
-    auto output = std::make_shared<control_msgs::msg::Control>(*msg);
+  void OnGuardian(
+      const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
     std::lock_guard<std::mutex> lock(mutex_);
+    guardian_ = ExtractGuardianCommand(*msg);
+    guardian_time_sec_ = pnc::Time::NowInSeconds();
+    has_guardian_ = true;
+    if (has_control_) {
+      PublishOverriddenLocked(last_control_);
+    } else if (guardian_.steering_isvalid || guardian_.decelerate_isvalid) {
+      control_msgs::msg::Control stub;
+      PublishOverriddenLocked(stub);
+    }
+  }
+
+  void OnControl(const std::shared_ptr<control_msgs::msg::Control>& msg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    last_control_ = *msg;
+    has_control_ = true;
+    PublishOverriddenLocked(*msg);
+  }
+
+  void PublishOverriddenLocked(const control_msgs::msg::Control& base) {
+    auto output = std::make_shared<control_msgs::msg::Control>(base);
     const double now = pnc::Time::NowInSeconds();
     const bool fresh = has_guardian_ && now - guardian_time_sec_ <= 0.3;
-    const bool brake_overridden =
-        fresh && guardian_.decelerate_isvalid &&
-        (guardian_.emergency_brake_required ||
-         guardian_.risk_severity >=
-             safety_guardian_msgs::msg::RISK_SEVERITY_IMMINENT);
-    const bool steer_overridden =
-        fresh && guardian_.emergency_steering_required &&
-        guardian_.steering_isvalid;
+    const bool brake_overridden = fresh && guardian_.decelerate_isvalid;
+    const bool steer_overridden = fresh && guardian_.steering_isvalid;
     if (brake_overridden) {
       output->set_acceleration(guardian_.decelerate);
       output->set_decelerate(guardian_.decelerate);
@@ -370,18 +380,18 @@ class SafetyControlArbitratorComponent
     if (guardian_selected != last_guardian_selected_ ||
         now - last_log_time_sec_ >= 1.0) {
       AINFO << "Safety arbitrator source="
-                << (guardian_selected ? "guardian" : "control")
-                << " guardian_fresh=" << fresh
-                << " brake_overridden=" << brake_overridden
-                << " steer_overridden=" << steer_overridden
-                << " raw_brake=" << msg->emergency_brake_flag()
-                << " raw_decelerate=" << msg->decelerate()
-                << " raw_steer=" << msg->steering()
-                << " guardian_decelerate=" << guardian_.decelerate
-                << " guardian_steer=" << guardian_.steering
-                << " final_brake=" << output->emergency_brake_flag()
-                << " final_decelerate=" << output->decelerate()
-                << " final_steer=" << output->steering();
+            << (guardian_selected ? "guardian" : "control")
+            << " guardian_fresh=" << fresh
+            << " brake_overridden=" << brake_overridden
+            << " steer_overridden=" << steer_overridden
+            << " raw_brake=" << base.emergency_brake_flag()
+            << " raw_decelerate=" << base.decelerate()
+            << " raw_steer=" << base.steering()
+            << " guardian_decelerate=" << guardian_.decelerate
+            << " guardian_steer=" << guardian_.steering
+            << " final_brake=" << output->emergency_brake_flag()
+            << " final_decelerate=" << output->decelerate()
+            << " final_steer=" << output->steering();
       last_guardian_selected_ = guardian_selected;
       last_log_time_sec_ = now;
     }
@@ -390,10 +400,12 @@ class SafetyControlArbitratorComponent
 
   std::mutex mutex_;
   bool has_guardian_ = false;
+  bool has_control_ = false;
   double guardian_time_sec_ = 0.0;
   bool last_guardian_selected_ = false;
   double last_log_time_sec_ = -1.0;
   GuardianCommand guardian_;
+  control_msgs::msg::Control last_control_;
   std::shared_ptr<apollo::os::computing::Publisher<control_msgs::msg::Control>> output_pub_;
   std::shared_ptr<apollo::os::computing::Subscriber<control_msgs::msg::Control>> control_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<safety_guardian_msgs::msg::SafetyGuardian>> guardian_sub_;
@@ -444,7 +456,11 @@ class SafetyDynamicModelComponent
       guardian_deceleration_cmd_ = msg->decelerate();
       guardian_brake_active_ =
           msg->emergency_brake_flag() && msg->decelerate_isvalid();
-      steering_wheel_deg_ = msg->steering_isvalid() ? msg->steering() : steering_wheel_deg_;
+      if (msg->steering_isvalid()) {
+        has_final_steering_cmd_ = true;
+        final_steering_cmd_deg_ = msg->steering();
+        steering_wheel_deg_ = final_steering_cmd_deg_;
+      }
       steering_rate_degps_ = msg->steering_rate();
       if (IsValidGear(msg->gear_position())) {
         gear_command_ = msg->gear_position();
@@ -494,6 +510,11 @@ class SafetyDynamicModelComponent
       }
     } else {
       has_last_published_steering_ = false;
+    }
+    if (has_final_steering_cmd_) {
+      steering_wheel_deg_ = final_steering_cmd_deg_;
+      last_published_steering_deg_ = steering_wheel_deg_;
+      has_last_published_steering_ = true;
     }
     UpdateGearStateLocked();
     trailer_heading_ = heading_;
@@ -721,6 +742,8 @@ class SafetyDynamicModelComponent
   double last_published_steering_deg_ = 0.0, steering_angle_speed_radps_ = 0.0;
   bool has_last_published_steering_ = false;
   bool guardian_brake_active_ = false;
+  bool has_final_steering_cmd_ = false;
+  double final_steering_cmd_deg_ = 0.0;
   double last_deceleration_command_ = 0.0, motion_sign_ = 1.0;
   int32_t last_hnp_work_status_ = -1;
   std::string last_acceleration_source_;

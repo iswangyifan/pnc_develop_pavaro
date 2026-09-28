@@ -42,7 +42,7 @@ message VirtualSceneMotion {
     DECELERATE = 3;
     REAR_APPROACH = 4;
     STATIC_WORLD = 5;
-    MOVE_TO = 6;       // 当前自车系插值到 (target_x_m, target_y_m)
+    MOVE_TO = 6;       // 触发时刻自车系插值到 (target_x_m, target_y_m)，再转到世界系
     ACCELERATE = 7;    // 遗留：沿当前航向加速
     BRAKE = 8;         // 遗留：沿当前航向刹车
     CRUISE = 9;        // 遗留：沿当前航向匀速

@@ -122,7 +122,7 @@ void PlannerCrosslaneCheck::Reset() {
 
 PlanningMonitorCheckResult PlannerCrosslaneCheck::Check(
     double timestamp_sec, const WorldModel& world_model,
-    const PlanningMonitorConfig& config) {
+    const PlanningMonitorConfig& config, double ego_half_width_m) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_crosslane";
   if (!config.planner_crosslane_enabled) {
@@ -137,7 +137,7 @@ PlanningMonitorCheckResult PlannerCrosslaneCheck::Check(
   SideLine left_line;
   SideLine right_line;
   FindNearestSideLines(world_model, config, &left_line, &right_line);
-  const double half_width = config.crosslane_ego_half_width_m;
+  const double half_width = ego_half_width_m;
   const double margin = config.crosslane_boundary_margin_m;
   const bool left_crossing =
       left_line.valid && left_line.y_at_ego_m <= half_width + margin;

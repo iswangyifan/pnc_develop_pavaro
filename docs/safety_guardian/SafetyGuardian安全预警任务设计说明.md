@@ -1,7 +1,10 @@
 # SafetyGuardian 安全预警任务设计说明
 
 > **账本与动作合同**以 [设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md) 为准；  
-> **开盒 / 搜轨迹**以 [设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md) 为准。  
+> **开盒 / 搜轨迹**以
+> [SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、
+> [TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、
+> [TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md) 为准。  
 > 本文写 Prediction / OCC 几何，以及 **11 路 HMI 分类** 的判据、顺序与闩锁。
 
 | 项 | 内容 |
@@ -20,15 +23,15 @@
 
 | 类别 | Task | 当前输出 | 能否进入 Action |
 |---|---|---|---|
-| 轨迹碰撞风险 | `PredictionObstacleCollisionTask` | `collision_info` + 碰撞 debug（**不写账本**） | 否（SearchSpace 不读） |
+| 轨迹碰撞风险 | `PredictionObstacleCollisionTask` | `collision_info` + 碰撞 debug；**前向** body 重叠写 `FRONT_VEHICLE` / `FRONT_VRU` | 是（经账本；IMM+ 开盒） |
 | OCC 碰撞风险 | `OccCollisionTask` | `collision_info` + OCC/碰撞 debug（**不写账本**） | 否 |
 | 11 路 HMI 分类告警 | 各 `*AlarmTask`（§6） | `alarms.*.active` **且** 闩锁后写 `CLASSIFIED` | 是（经账本；Action **不读** `alarms.active`） |
 
 要点：
 
-- Prediction **只报 body 重叠**；**不写账本**，不分 IMMINENT / CRITICAL。`t ≤ warning_ttc` 写 debug 事件。  
+- Prediction **只报 body 重叠**。debug 事件仍是 WARNING；**前向**重叠同帧写账本，severity 按碰撞 TTC（`≤0.8` CRITICAL / `≤1.5` IMMINENT / 否则 WARNING）。侧向 / 后向不写账本。  
 - OCC：**只报 body 重叠**；**不写账本**，不分 IMMINENT / CRITICAL。`t ≤ warning_ttc` 写 debug 事件。  
-- SearchSpace 开盒只看分类 / 编队。  
+- SearchSpace 开盒看账本（含预测前向 IMM+、分类 / 编队）。  
 - HMI 经 `SafetyOutputConversion` 进 `SafetyOutput`（`MONITOR_ONLY` / 未达告警权限时不发）。  
 - 帧末 `alarm_hold_`（默认 2 s）与 Task 内 `consecutive_frames` 是两层。
 
@@ -52,6 +55,7 @@ flowchart LR
   CR --> PC
   CR --> OC
   CR --> CA
+  PC --> RL
   CA --> RL
   CA --> AO
   RL --> ACT --> PUB
@@ -138,7 +142,7 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 1. 将目标中心、长宽和航向构造成方向包围盒；
 2. 将自车规划路径转成扫掠查询轨迹；
 3. 分别查询牵引车实体、牵引车 buffer，以及可选的挂车实体和挂车 buffer；
-4. 只有实体多边形重叠，且碰撞点时间不超过 `future_trajectory_horizon_sec`，才进入碰撞搜窗；账本 WARNING 上沿是 `warning_ttc_sec`。
+4. 只有实体多边形重叠，且碰撞点时间不超过 `future_trajectory_horizon_sec`，才进入碰撞搜窗；debug 事件上沿是 `warning_ttc_sec`。前向接触才写账本。
 
 无有效路径几何时，代码会计算目标是否在简化直行廊道内，但因无法得到实体几何重叠，当前不会由此产生证据。
 
@@ -152,14 +156,15 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 
 ### 4.4 候选选择与输出
 
-**不写账本。** 每个命中障碍物可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`），并填 `collision_info`。不分 IMMINENT / CRITICAL。
+每个命中障碍物可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`，事件 severity=WARNING），并填 `collision_info`。`CollisionInfo.ttc_sec` 是碰撞 TTC 的唯一来源（初次侵入时刻，由无碰/有碰采样二分）。接触区为前向时再写一条账本（`FRONT_VEHICLE` 或 `FRONT_VRU`，severity 按这个 TTC）。侧向 / 后向只留 debug 事件。
 
 | 条件 | 产出 |
 |---|---|
-| `t ≤ warning_ttc_sec`（默认 3.0 s） | debug 事件（WARNING）+ `collision_info` |
+| `t ≤ warning_ttc_sec` 且前向接触 | debug 事件（WARNING）+ `collision_info` + 账本 |
+| `t ≤ warning_ttc_sec` 且侧向 / 后向 | debug 事件（WARNING）+ `collision_info` |
 | `warning < t ≤ horizon` | 只填 `collision_info` |
 
-SearchSpace 不读这些结果。分类告警仍可用 `collision_info` 判断拦截。
+SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警仍可用 `collision_info` 判断拦截；闩锁成功后可能再写一条同 type 证据。
 
 ### 4.5 当前实际生效的核心配置
 

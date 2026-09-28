@@ -18,93 +18,93 @@ minimum_speed_protection: 3.0
     scheduler {
       speed: 0
       error: 0.1
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 0
       error: 0.2
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 0
       error: 0.5
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 5
       error: 0.1
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 5
       error: 0.2
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 5
       error: 0.5
-      ratio: 0.3
+      ratio: 0.45
     }
 
     scheduler {
       speed: 20
       error: 0.1
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 20
       error: 0.2
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 20
       error: 0.5
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 40
       error: 0.1
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 40
       error: 0.2
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 40
       error: 0.5
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 60
       error: 0.1
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 60
       error: 0.2
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 60
       error: 0.5
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 80
       error: 0.1
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 80
       error: 0.2
-      ratio: 0.3
+      ratio: 0.45
     }
     scheduler {
       speed: 80
       error: 0.5
-      ratio: 0.3
+      ratio: 0.45
     }
   }
   heading_err_gain_scheduler {

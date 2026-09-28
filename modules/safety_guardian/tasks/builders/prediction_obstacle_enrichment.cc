@@ -726,8 +726,18 @@ void EnrichPredictionObstacle(
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
 
   // ----- 2) Ego-frame relative kinematics (CA Kalman; ignore perception a) -----
-  UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
-                                obstacle);
+  // Virtual-scene objects already publish vehicle-frame (vx, vy) with heading
+  // = atan2(vy, vx). The filter treats those as inertial world velocity and
+  // subtracts loc.linear_velocity; after AES those frames diverge and the
+  // drawn arrow jitters away from the box heading.
+  if (!obstacle->is_virtual) {
+    UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
+                                  obstacle);
+  } else {
+    obstacle->has_acceleration = false;
+    obstacle->ax = 0.0;
+    obstacle->ay = 0.0;
+  }
   const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
   const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);

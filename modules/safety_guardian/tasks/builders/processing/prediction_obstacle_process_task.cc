@@ -144,17 +144,8 @@ void AppendInvalidDimensionIssue(const WorldModelObstacle& obstacle,
 PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
     const SafetyGuardianConfig& config) {
   PredictionObstacleEnrichmentOptions options;
-  // Prefer region-map body geometry when present; fall back to collision shape.
-  options.ego_front_offset_m = config.ego_region_map.ego_front_offset_m;
-  options.ego_half_width_m = config.ego_region_map.ego_half_width_m;
-  if (options.ego_front_offset_m <= 0.0) {
-    options.ego_front_offset_m =
-        config.prediction_obstacle_collision.ego_front_offset_m;
-  }
-  if (options.ego_half_width_m <= 0.0) {
-    options.ego_half_width_m =
-        config.prediction_obstacle_collision.ego_half_width_m;
-  }
+  options.ego_front_offset_m = config.ego_geometry.ego_front_offset_m;
+  options.ego_half_width_m = config.ego_geometry.ego_half_width_m;
   options.crossing_min_lat_closing_mps =
       config.prediction_obstacle_processing.crossing_min_lat_closing_mps;
   options.ttc_safety_margin_m =

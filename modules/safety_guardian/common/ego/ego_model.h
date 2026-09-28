@@ -70,6 +70,10 @@ struct EgoModel {
   double trailer_articulation_rad = 0.0;
   // Planning supplies geometry only; time samples use ego localization motion.
   EgoPredictedTrajectory ego_predicted_trajectory;
+  // Always built from the unadjusted planning path. Collision along this
+  // trajectory is the LTCP-style gate for starting/keeping lateral avoidance,
+  // even while ego_predicted_trajectory follows a stored escape path.
+  EgoPredictedTrajectory planning_ego_predicted_trajectory;
 };
 
 }  // namespace safety_guardian

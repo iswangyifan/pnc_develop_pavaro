@@ -10,6 +10,8 @@
 #include <string>
 #include <utility>
 
+#include "common/geometry/collision_buffer.h"
+
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -32,13 +34,14 @@ bool IsUsableTrajectoryPoint(const WorldModelTrajectoryPoint& point) {
 }
 
 bool BuildObstaclePolygon(const WorldModelObstacle& obstacle,
-                          Polygon2D* polygon) {
+                          double obstacle_buffer_m, Polygon2D* polygon) {
   if (polygon == nullptr || !geom::IsFinite(obstacle.x) ||
       !geom::IsFinite(obstacle.y)) {
     return false;
   }
-  const double half_length = obstacle.length * 0.5;
-  const double half_width = obstacle.width * 0.5;
+  const double buffer = CollisionBufferOrZero(obstacle_buffer_m);
+  const double half_length = obstacle.length * 0.5 + buffer;
+  const double half_width = obstacle.width * 0.5 + buffer;
   const double heading =
       geom::IsFinite(obstacle.heading) ? obstacle.heading : 0.0;
   *polygon = geom::BuildOrientedBox(Point2D{obstacle.x, obstacle.y}, heading,
@@ -63,15 +66,22 @@ bool BuildOccPolygon(const WorldModelOccPolygon& occ_polygon,
 }
 
 void AppendOccPolygonsForLateralEscape(
-    const std::vector<WorldModelOccPolygon>& occ_polygons,
+    const std::vector<WorldModelOccPolygon>& occ_polygons, double occ_buffer_m,
     std::vector<LateralEscapeObstaclePolygon>* polygons) {
   if (polygons == nullptr) {
     return;
   }
   for (std::size_t pi = 0; pi < occ_polygons.size(); ++pi) {
     const auto& occ_polygon = occ_polygons[pi];
+    if (occ_polygon.collision_info.has_collision &&
+        geom::IsFinite(occ_polygon.collision_info.ttc_sec) &&
+        occ_polygon.collision_info.ttc_sec <= geom::kEpsilon) {
+      continue;
+    }
     LateralEscapeObstaclePolygon debug_obstacle;
     if (BuildOccPolygon(occ_polygon, &debug_obstacle.polygon)) {
+      debug_obstacle.polygon = geom::InflatePolygon(
+          debug_obstacle.polygon, CollisionBufferOrZero(occ_buffer_m));
       debug_obstacle.source_id =
           occ_polygon.has_occ_source_index
               ? ("occ_polygon:" + std::to_string(occ_polygon.occ_source_index))
@@ -185,6 +195,34 @@ bool BoundsOverlapWithExpansion(const Bounds2D& lhs, const Bounds2D& rhs,
          lhs.max_y + expansion >= rhs.min_y;
 }
 
+Polygon2D BuildCurrentEgoCollisionPolygon(
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const EgoGeometryConfig& ego_geometry) {
+  for (const auto& point : trajectory_points) {
+    if (!IsUsableTrajectoryPoint(point)) {
+      continue;
+    }
+    double front_m = ego_geometry.ego_front_offset_m;
+    double rear_m = ego_geometry.ego_rear_offset_m;
+    double half_width_m = ego_geometry.ego_half_width_m;
+    AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &front_m,
+                                &rear_m, &half_width_m);
+    const double heading = geom::IsFinite(point.theta) ? point.theta : 0.0;
+    return geom::BuildVehicleBoxFromReference(ToPoint(point), heading, front_m,
+                                              rear_m, half_width_m);
+  }
+  return {};
+}
+
+bool ObstacleOverlapsCurrentEgo(const LateralEscapeObstaclePolygon& obstacle,
+                                const Polygon2D& ego_polygon) {
+  if (ego_polygon.size() < 3 || obstacle.polygon.size() < 3) {
+    return false;
+  }
+  return geom::DistancePolygonToPolygon(ego_polygon, obstacle.polygon) <=
+         geom::kEpsilon;
+}
+
 }  // namespace
 
 std::vector<WorldModelTrajectoryPoint> CollectLateralEscapeTrajectoryPoints(
@@ -240,12 +278,20 @@ std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
 }
 
 std::vector<LateralEscapeObstaclePolygon>
-CollectLateralEscapeObstaclePolygons(const WorldModel& world_model) {
+CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
+                                     const SafetyGuardianConfig& config) {
   std::vector<LateralEscapeObstaclePolygon> polygons;
   for (const auto& obstacle :
        world_model.QueryProcessedPredictionObstacles()) {
     LateralEscapeObstaclePolygon debug_obstacle;
-    if (!BuildObstaclePolygon(obstacle, &debug_obstacle.polygon)) {
+    if (obstacle.collision_info.has_collision &&
+        geom::IsFinite(obstacle.collision_info.ttc_sec) &&
+        obstacle.collision_info.ttc_sec <= geom::kEpsilon) {
+      continue;
+    }
+    if (!BuildObstaclePolygon(obstacle, config.prediction_obstacle_collision
+                                            .obstacle_buffer_m,
+                              &debug_obstacle.polygon)) {
       continue;
     }
     debug_obstacle.source_id = std::to_string(obstacle.id);
@@ -262,6 +308,7 @@ CollectLateralEscapeObstaclePolygons(const WorldModel& world_model) {
     polygons.emplace_back(std::move(debug_obstacle));
   }
   AppendOccPolygonsForLateralEscape(world_model.QueryProcessedOccPolygons(),
+                                    config.occ_collision.collision_buffer_m,
                                     &polygons);
   return polygons;
 }
@@ -271,7 +318,7 @@ FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config,
-    const PredictionObstacleCollisionConfig& collision_config,
+    const EgoGeometryConfig& ego_geometry,
     const std::string& force_include_source_id) {
   if (obstacle_polygons.empty() || trajectory_points.empty()) {
     return {};
@@ -285,18 +332,23 @@ FilterLateralEscapeObstaclePolygonsForSearch(
   const double expansion_m =
       std::max(0.0, escape_config.lateral_shift_m) +
       std::max(0.0, escape_config.required_clearance_m) +
-      std::max(0.0, escape_config.lateral_buffer_m) +
-      std::max(std::max(0.0, collision_config.ego_half_width_m),
-               std::max(std::max(0.0, collision_config.ego_front_offset_m),
-                        std::max(0.0, collision_config.ego_rear_offset_m)));
+      CollisionBufferOrZero(ego_geometry.collision_buffer_m) +
+      std::max(std::max(0.0, ego_geometry.ego_half_width_m),
+               std::max(std::max(0.0, ego_geometry.ego_front_offset_m),
+                        std::max(0.0, ego_geometry.ego_rear_offset_m)));
 
   const double horizon_sec = trajectory_points.empty()
                                  ? 0.0
                                  : std::max(0.0, trajectory_points.back()
                                                       .relative_time);
+  const Polygon2D current_ego =
+      BuildCurrentEgoCollisionPolygon(trajectory_points, ego_geometry);
   std::vector<LateralEscapeObstaclePolygon> filtered;
   filtered.reserve(obstacle_polygons.size());
   for (const auto& obstacle : obstacle_polygons) {
+    if (ObstacleOverlapsCurrentEgo(obstacle, current_ego)) {
+      continue;
+    }
     const bool force_include =
         !force_include_source_id.empty() &&
         obstacle.source_id == force_include_source_id;

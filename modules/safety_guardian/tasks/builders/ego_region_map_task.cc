@@ -782,15 +782,16 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const EgoState& ego = frame->ego_model().State();
 
-  const auto& trailer_config = injector_->internal()->config().trailer_collision;
+  const auto& ego_geometry = injector_->internal()->config().ego_geometry;
+  const auto& trailer_config = ego_geometry.trailer;
   EgoRegionMap* regions = &world_model->ego_region_map;
 
   VehicleBodyPose tractor;
   tractor.reference = {ego.loc_x, ego.loc_y};
   tractor.heading = ego.loc_heading;
-  tractor.front_offset_m = config.ego_front_offset_m;
-  tractor.rear_offset_m = config.ego_rear_offset_m;
-  tractor.half_width_m = config.ego_half_width_m;
+  tractor.front_offset_m = ego_geometry.ego_front_offset_m;
+  tractor.rear_offset_m = ego_geometry.ego_rear_offset_m;
+  tractor.half_width_m = ego_geometry.ego_half_width_m;
 
   regions->tractor_polygon = geom::BuildVehicleBoxFromReference(
       tractor.reference, tractor.heading, tractor.front_offset_m,

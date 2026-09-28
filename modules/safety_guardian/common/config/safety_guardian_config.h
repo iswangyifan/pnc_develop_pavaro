@@ -93,10 +93,6 @@ using SafetyEnvelopeConfig = EgoCapabilityLimitsConfig;
 
 struct EgoRegionMapConfig {
   bool enabled = true;
-  // Fallback only. LoadSafetyGuardianConfig overwrites from TruckConfigProvider.
-  double ego_half_width_m = 1.3;
-  double ego_front_offset_m = 6.521;
-  double ego_rear_offset_m = 1.454;
   double trailer_freshness_sec = 1.0;
 
   // Front blind strip from the bumper: ego width, along path attitude.
@@ -197,6 +193,20 @@ struct TrailerCollisionConfig {
   double trailer_half_width_m = 1.275;
 };
 
+// Tractor + trailer body box. Unique geometry source for region map,
+// collision, OCC, planning monitor, and lateral escape.
+struct EgoGeometryConfig {
+  // Tractor box about the drive-axle origin. Fallback; overwritten from
+  // TruckConfigProvider when truck_config.pb.txt is present.
+  double ego_half_width_m = 1.3;
+  double ego_front_offset_m = 6.521;
+  double ego_rear_offset_m = 1.454;
+  // Four-side inflate of predicted occupancy (tractor + trailer) used by
+  // collision queries and occupancy visualization. Not region-map geometry.
+  double collision_buffer_m = 0.2;
+  TrailerCollisionConfig trailer;
+};
+
 // ---------------------------------------------------------------------------
 // Risk assessment
 // ---------------------------------------------------------------------------
@@ -228,7 +238,6 @@ struct PlanningMonitorConfig {
   double sway_total_window_sec = 6.0;
   std::size_t sway_min_count = 3;
   std::size_t sway_brake_min_count = 4;
-  double crosslane_ego_half_width_m = 1.3;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
   double crosslane_window_sec = 5.0;
@@ -238,7 +247,6 @@ struct PlanningMonitorConfig {
   double crosslane_max_abs_sample_x_m = 2.0;
   double crosslane_max_abs_lane_l_m = 5.0;
   bool road_departure_enabled = true;
-  double road_departure_ego_half_width_m = 1.3;
   double road_departure_margin_m = 0.15;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
@@ -303,10 +311,11 @@ struct DynamicsMonitorConfig {
 
 struct PredictionObstacleCollisionConfig {
   bool collision_enabled = true;
-  double ego_half_width_m = 1.3;
-  double ego_front_offset_m = 6.521;
-  double ego_rear_offset_m = 1.454;
-  double lateral_buffer_m = 0.5;
+  // Four-side inflate of prediction-obstacle boxes at collision query.
+  double obstacle_buffer_m = 0.2;
+  // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
+  // < 0 means disabled (always obstacle_buffer_m). Risk path leaves it < 0.
+  double vru_obstacle_buffer_m = -1.0;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -327,11 +336,9 @@ struct OccCollisionConfig {
   // Body-overlap debug event cutoff; later overlap only fills collision_info.
   double warning_ttc_sec = 3.0;
   double future_trajectory_horizon_sec = 5.0;
-  double ego_half_width_m = 1.3;
-  double ego_front_offset_m = 6.521;
-  double ego_rear_offset_m = 1.454;
   double ignore_behind_trailer_rear_m = 10.0;
-  double lateral_buffer_m = 0.2;
+  // Four-side inflate of OCC polygons at collision query.
+  double collision_buffer_m = 0.2;
 };
 
 struct FrontVehicleCollisionAlarmConfig {
@@ -385,12 +392,13 @@ struct SideSqueezeAlarmConfig {
   // Ego speed must be strictly above this to fire. Parked / creeping ego
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
-  // Lateral TTC (needs min_lat_closing): WARNING / IMMINENT / CRITICAL.
-  // Gap bands cover already-close cases where TTC is undefined or slow.
-  // WARNING gap still fires for stationary / slow occupancy in [0, warning_gap];
-  // negative SideGapM (SL overlap) is not occupancy. is_static zeros lateral
-  // closing so residual vy cannot make TTC. Suppress occupancy when lateral
-  // departing speed is too high (not a squeeze).
+  // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
+  // (imminent_gap, warning_gap]. IMMINENT: occupancy in [0, imminent_gap]
+  // or a side-body CollisionInfo hit with ttc_sec < side_coll_ttc_sec.
+  // CRITICAL: occupancy in [0, critical_gap] AND that same side-collision TTC.
+  // Negative SideGapM is not occupancy.
+  // is_static zeros lateral closing so residual vy cannot make TTC.
+  // Suppress occupancy when lateral departing speed is too high (not a squeeze).
   double min_lat_closing_mps = 0.4;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
@@ -404,12 +412,16 @@ struct SideSqueezeAlarmConfig {
   double min_inward_heading_deg = 4.0;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
+  // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
-  double warning_gap_m = 0.70;
+  // Side-body CollisionInfo ttc_sec must be strictly below this for
+  // IMMINENT / CRITICAL collision upgrade.
+  double side_coll_ttc_sec = 2.0;
+  double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
-  double imminent_gap_m = 0.30;
-  double critical_gap_m = 0.10;
+  double imminent_gap_m = 0.70;
+  double critical_gap_m = 0.40;
   // Occupancy gap (stationary / slow) is "already hugging the body" with a
   // non-negative SideGapM. The wide ego_left/right_area includes 2 adjacent
   // lanes and 3 m past tractor+trailer, and at large articulation the convex
@@ -481,10 +493,12 @@ struct RearFastApproachingAlarmConfig {
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
   // Deviation side is the first enabled cue that has a side. Priority:
-  // path, turn signal, lead LC, lane press. Then AND gap TTC < ttc_sec,
-  // and the target SL_l/y side must equal that deviation side.
-  // Lane press uses planning_monitor half-width. Ledger forbids the
-  // deviation side.
+  // path [5,60] m mean |y| > path_lateral_eps_m, ego turn signal, lead LC
+  // (body turn or maneuver 3/5), pressing a LANE_MARK. Then AND gap TTC
+  // < ttc_sec, and the target SL_l/y side must equal that deviation side.
+  // Lane press uses ego_geometry half-width. HMI left/right follows the
+  // hit obstacle's SL_l (fallback y; + = left). |lateral| ≤ 0.2 m falls
+  // back to the deviation side. Ledger forbids the deviation side.
   double path_lateral_eps_m = 0.3;
   // Bitmask. Clear a bit to drop that cue.
   // bit0 (1) path [5,60] m mean |y| > path_lateral_eps_m
@@ -609,50 +623,15 @@ struct PlatoonSafetyConfig {
 // Response action
 // ---------------------------------------------------------------------------
 
-// Adjacent-lane OD/OCC suppress for SearchSpace (eAES CheckNeighbor_*).
-// Applied as deny codes only; does not write RiskLedger / HMI alarms.
-struct LateralNeighborSuppressConfig {
-  bool enabled = true;
-  bool obj_enable = true;
-  double obj_ttc_thr_sec = 5.0;
-  double obj_approach_vel_thr_mps = 4.16;
-  double obj_long_front_m = 60.0;
-  double obj_long_rear_m = 60.0;
-  double obj_lat_thr_m = 4.8;
-  // Far-front / far-rear gates mirror eAES hard-coded 40 / -30.
-  double obj_far_front_m = 40.0;
-  double obj_far_rear_m = 30.0;
-  bool occ_enable = true;
-  double occ_long_front_m = 20.0;
-  double occ_long_rear_m = 30.0;
-  double occ_lat_range_m = 4.0;
-  double occ_preview_time_sec = 4.0;
-  double occ_preview_dt_sec = 0.5;
-  double occ_point_min_dist_m = 0.5;
-};
-
 struct LateralEscapeConfig {
   bool enabled = true;
   double max_consider_path_s_m = 40.0;
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;
-  double lateral_buffer_m = 0.2;
-  double steering_cmd_deg = 60.0;
-  double steering_rate_degps = 120.0;
-  double decelerate_mps2 = -2.0;
   bool dynamics_validation_enabled = true;
   double tractor_wheel_base_m = 5.0;
   double steering_ratio = 18.0;
-  double max_abs_articulation_angle_deg = 45.0;
-  double max_abs_articulation_rate_degps = 25.0;
-  double trailer_required_clearance_m = 0.5;
-  double controller_lookahead_time_sec = 0.6;
-  double controller_min_lookahead_m = 4.0;
-  double controller_max_lookahead_m = 12.0;
-  double controller_tracking_feedback_gain = 0.7;
-  double controller_max_cross_track_error_m = 2.0;
-  double controller_max_heading_error_deg = 25.0;
   // Debug/test: when true, TrajectoryTrackingTask follows upstream planning
   // (ego predicted path) instead of TrajectorySearchTask avoidance geometry.
   // Compute and output only while IsHnpStatusReady (function active).
@@ -661,10 +640,6 @@ struct LateralEscapeConfig {
   // Stanley controller pb.txt. Relative paths are resolved against the
   // safety_guardian.conf directory.
   std::string stanley_controller_conf_file = "stanley_controller_conf.pb.txt";
-  // Search-space lane gate.
-  bool require_dashed_marking = true;
-  // In-lane dodge cap, LOCP-style remaining width clamp.
-  double in_lane_max_offset_m = 0.5;
   // Extra lateral margin when shrinking a selected passable gap to
   // vehicle-center lat_search_space:
   // [l_min + half_w + buffer, l_max - half_w - buffer].
@@ -673,15 +648,31 @@ struct LateralEscapeConfig {
   double max_stitch_err_m = 1.2;
   // Drop lat_search intervals narrower than this (m).
   double lat_search_min_width_m = 0.2;
-  double neighbor_min_abs_l_m = 3.0;
-  double coverage_min_m = 10.0;
-  double coverage_decel_mps2 = 2.0;
-  double coverage_v_min_kph = 10.0;
-  double coverage_v_max_kph = 90.0;
-  double coverage_start_max_m = 2.0;
-  std::size_t lateral_open_frames = 1;
-  std::size_t lateral_close_frames = 3;
-  LateralNeighborSuppressConfig neighbor;
+  // SearchSpaceTask free-l domain half-width (m): occupied/passable are
+  // clipped to [-lateral_domain_m, +lateral_domain_m]. <=0 falls back to 12.
+  double lateral_domain_m = 12.0;
+  // Four-side inflate of moving-obstacle boxes when building occupied l.
+  // Independent of collision.obstacle_buffer_m (prediction body-overlap).
+  double occupied_obstacle_buffer_m = 0.6;
+  // Consecutive planning-path-clear frames before dropping a followed escape.
+  // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
+  // are treated as 1 (cancel on the first clear frame).
+  std::size_t planning_clear_confirm_frames = 3;
+  // PlanningPathHasImminentCollision only (TrajectorySearchTask / FSM clear
+  // check). Independent of ego_geometry.collision_buffer_m and
+  // collision.obstacle_buffer_m used by risk tasks.
+  double planning_collision_ttc_sec = 4.0;
+  double planning_ego_collision_buffer_m = 0.4;
+  double planning_obstacle_buffer_m = 0.4;
+  // PEDESTRIAN / BICYCLE only in PlanningPathHasImminentCollision.
+  double planning_vru_obstacle_buffer_m = 0.8;
+  // TrajectorySearchTask: ego speed <= this (kph) and ledger has
+  // severity>=IMMINENT with EvidenceDirection==FRONT → lon brake only
+  // (no lateral search / HOLD). Negative disables the gate.
+  double low_speed_front_brake_only_kph = 15.0;
+  // FRONT + severity>=IMMINENT: lateral body overlap >= this (m)
+  // → lon brake only, skip lat search. Negative disables the gate.
+  double front_critical_overlap_brake_m = 0.5;
 };
 
 struct VirtualSceneRuntimeConfig {
@@ -732,10 +723,10 @@ struct SafetyGuardianConfig {
   SceneRecognitionConfig scene_recognition;
   EgoPredictedTrajectoryConfig ego_predicted_trajectory;
   EgoCapabilityLimitsConfig ego_capability_limits;
+  EgoGeometryConfig ego_geometry;
   EgoRegionMapConfig ego_region_map;
   PredictionObstacleProcessingConfig prediction_obstacle_processing;
   FreeSpaceConfig free_space;
-  TrailerCollisionConfig trailer_collision;
 
   // Risk assessment
   PlanningTrajectorySanityConfig planning_trajectory_sanity;

@@ -57,6 +57,7 @@ class VirtualSceneEngine {
     double spawn_ego_x = 0.0;
     double spawn_ego_y = 0.0;
     double spawn_ego_heading = 0.0;
+    double spawn_ego_speed_mps = 0.0;
     double spawn_veh_x = 0.0;
     double spawn_veh_y = 0.0;
     double spawn_heading_offset_rad = 0.0;

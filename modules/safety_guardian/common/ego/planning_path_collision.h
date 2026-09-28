@@ -1,0 +1,46 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_COMMON_EGO_PLANNING_PATH_COLLISION_H_
+#define SAFETY_GUARDIAN_COMMON_EGO_PLANNING_PATH_COLLISION_H_
+
+#include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_predicted_trajectory.h"
+#include "common/foundation/safety_internal.h"
+
+namespace deepway {
+namespace safety_guardian {
+
+class Frame;
+
+// Ego body along planning.trajectory (timed poses) vs prediction obstacles
+// (static path + dynamic future) and OCC polygons. Uses
+// lateral_escape.planning_collision_ttc_sec / planning_*_buffer_m only; does
+// not write obstacle.collision_info and does not change risk-task buffers.
+bool PlanningPathHasImminentCollision(const Frame& frame,
+                                      const SafetyGuardianConfig& config);
+
+// Same geometric imminent check on a predicted trajectory with the caller's
+// config buffers and a fixed 2.0s TTC (escape / non-planning callers).
+bool PredictedTrajectoryHasImminentCollision(
+    const EgoPredictedTrajectory& predicted, const Frame& frame,
+    const SafetyGuardianConfig& config);
+
+// Followed/regenerated escape path still has geometric imminent collision.
+bool EscapePathHasImminentCollision(const Frame& frame,
+                                    const SafetyInternal& internal);
+
+bool HasRiskAtLeastImminent(const Frame& frame);
+
+// Search FSM outer IDLE/ACTIVE, once per frame.sequence_num() (C1/C2).
+// SEARCH/HOLD/BRAKE_ONLY inside ACTIVE is decided by TrajectorySearchTask.
+SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal);
+
+// True while the FSM is ACTIVE. Same once-per-sequence transition as Update.
+bool IsSearchFsmActive(const Frame& frame, SafetyInternal* internal);
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_COMMON_EGO_PLANNING_PATH_COLLISION_H_

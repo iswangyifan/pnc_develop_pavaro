@@ -89,9 +89,9 @@ scenario {
   object {
     id: 99991
     shape { kind: PREDICTION type: 1 sub_type: 4 length: 8 width: 2.5 height: 3.5 fusion_state: 5 is_debug_obstacle: 1 }
-    spawn { x_m: 40 y_m: 2.1 heading_offset_rad: 0 }
+    spawn { x_m: 30 y_m: 1.8 heading_offset_rad: 0 }
     speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
-    action { type: MOVE_TO duration_sec: 3 target_x_m: 10 target_y_m: 2.1 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: 5 target_y_m: 1.8 }
     lifetime_sec: 12
   }
 }

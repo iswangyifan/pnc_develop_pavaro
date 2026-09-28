@@ -88,7 +88,7 @@ void AppendPolygonVertices(const geom::Polygon2D& polygon, const EgoState& ego,
 }
 
 std::vector<VehiclePoint> CollectEgoEdges(const Frame& frame,
-                                          const PlanningMonitorConfig& config) {
+                                          double ego_half_width_m) {
   std::vector<VehiclePoint> vertices;
   const bool has_ego = frame.ego_model().HasState();
   const auto& world_model = frame.world_model();
@@ -102,7 +102,7 @@ std::vector<VehiclePoint> CollectEgoEdges(const Frame& frame,
     AppendPolygonVertices(regions.trailer_polygon, ego, true, true, &vertices);
   }
   if (vertices.empty()) {
-    const double half_width = std::max(0.0, config.road_departure_ego_half_width_m);
+    const double half_width = std::max(0.0, ego_half_width_m);
     vertices.push_back(VehiclePoint{0.0, half_width});
     vertices.push_back(VehiclePoint{0.0, -half_width});
   }
@@ -237,15 +237,15 @@ const FreeSpaceSample* NearestFreespaceSample(const FreeSpace& freespace,
 void PlannerRoadDepartureCheck::Reset() { consecutive_hit_frames_ = 0; }
 
 bool PlannerRoadDepartureCheck::EvaluateLaneBoundary(
-    const Frame& frame, const PlanningMonitorConfig& config, std::string* side,
-    double* exceed_m) const {
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double ego_half_width_m, std::string* side, double* exceed_m) const {
   const auto& world_model = frame.world_model();
   if (!world_model.HasLaneLines()) {
     return false;
   }
   const double margin = config.road_departure_margin_m;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
-  for (const auto& vertex : CollectEgoEdges(frame, config)) {
+  for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
     // Trailer vertices: only allow boundary crossing on the side matching
     // lateral movement direction. During lane changes, incorrect trailer
     // articulation can falsely place vertices on the opposite side, causing
@@ -286,8 +286,8 @@ bool PlannerRoadDepartureCheck::EvaluateLaneBoundary(
 }
 
 bool PlannerRoadDepartureCheck::EvaluateFreespace(
-    const Frame& frame, const PlanningMonitorConfig& config, std::string* side,
-    double* exceed_m) const {
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double ego_half_width_m, std::string* side, double* exceed_m) const {
   const auto& freespace = frame.world_model().freespace;
   if (!freespace.valid || freespace.used_default_road_boundary) {
     return false;
@@ -303,7 +303,7 @@ bool PlannerRoadDepartureCheck::EvaluateFreespace(
   double tractor_right_edge = std::numeric_limits<double>::infinity();
   double trailer_left_edge = -std::numeric_limits<double>::infinity();
   double trailer_right_edge = std::numeric_limits<double>::infinity();
-  for (const auto& vertex : CollectEgoEdges(frame, config)) {
+  for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
     if (vertex.from_trailer) {
       trailer_left_edge = std::max(trailer_left_edge, vertex.y);
       trailer_right_edge = std::min(trailer_right_edge, vertex.y);
@@ -344,7 +344,8 @@ bool PlannerRoadDepartureCheck::EvaluateFreespace(
 }
 
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
-    const Frame& frame, const PlanningMonitorConfig& config) {
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double ego_half_width_m) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_road_departure";
   if (!config.road_departure_enabled) {
@@ -354,11 +355,12 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
 
   std::string side;
   double exceed_m = 0.0;
-  const bool lane_hit = EvaluateLaneBoundary(frame, config, &side, &exceed_m);
+  const bool lane_hit =
+      EvaluateLaneBoundary(frame, config, ego_half_width_m, &side, &exceed_m);
   std::string freespace_side;
   double freespace_exceed_m = 0.0;
-  const bool freespace_hit =
-      EvaluateFreespace(frame, config, &freespace_side, &freespace_exceed_m);
+  const bool freespace_hit = EvaluateFreespace(
+      frame, config, ego_half_width_m, &freespace_side, &freespace_exceed_m);
   const bool raw_hit = lane_hit || freespace_hit;
   if (!lane_hit && freespace_hit) {
     side = freespace_side;

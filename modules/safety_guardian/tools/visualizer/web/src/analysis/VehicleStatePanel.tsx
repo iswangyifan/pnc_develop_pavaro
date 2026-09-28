@@ -1,7 +1,35 @@
+import { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+
 import { SafetyGuardianDebugFrame } from "../data/debugFrame";
 
 interface VehicleStatePanelProps {
   frame: SafetyGuardianDebugFrame | null;
+}
+
+const PANEL_COLLAPSED_KEY = "sg-visualizer.vehicle-state-collapsed";
+
+function readStoredBool(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "1" || raw === "true") {
+      return true;
+    }
+    if (raw === "0" || raw === "false") {
+      return false;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return fallback;
+}
+
+function writeStoredBool(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // ignore storage failures
+  }
 }
 
 function formatNumber(value: number | null | undefined, digits = 2): string {
@@ -32,6 +60,14 @@ function formatCodeName(
 export function VehicleStatePanel({
   frame,
 }: VehicleStatePanelProps): JSX.Element {
+  const [collapsed, setCollapsed] = useState(() =>
+    readStoredBool(PANEL_COLLAPSED_KEY, false),
+  );
+
+  useEffect(() => {
+    writeStoredBool(PANEL_COLLAPSED_KEY, collapsed);
+  }, [collapsed]);
+
   const speedMps = frame?.ego?.speed_mps;
   const steeringDeg =
     frame?.control_status?.steering_actual_deg ??
@@ -48,61 +84,89 @@ export function VehicleStatePanel({
     frame?.ego?.ipts_function_mode_req,
     frame?.ego?.ipts_function_mode_req_name,
   );
+  const speedKph =
+    speedMps == null || !Number.isFinite(speedMps)
+      ? "-"
+      : `${formatNumber(speedMps * 3.6, 1)} km/h`;
+  const summary = [
+    speedMps != null && Number.isFinite(speedMps)
+      ? `${formatNumber(speedMps, 1)}m/s`
+      : null,
+    steeringDeg != null && Number.isFinite(steeringDeg)
+      ? `${formatNumber(steeringDeg, 0)}°`
+      : null,
+    accelerationMps2 != null && Number.isFinite(accelerationMps2)
+      ? `${formatNumber(accelerationMps2, 2)}m/s²`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <div className="panel-block vehicle-state-panel" aria-label="vehicle state">
-      <div className="panel-title">车辆状态</div>
-      <div className="vehicle-state-grid">
-        <div className="vehicle-state-card">
-          <span>车速</span>
-          <strong>
-            {formatNumber(speedMps)} <small>m/s</small>
-          </strong>
-          <small>
-            {speedMps == null || !Number.isFinite(speedMps)
-              ? "-"
-              : `${formatNumber(speedMps * 3.6, 1)} km/h`}
-          </small>
+    <div
+      className={`vehicle-state-panel${collapsed ? " is-collapsed" : ""}`}
+      aria-label="vehicle state"
+    >
+      <button
+        className="vehicle-state-toggle"
+        onClick={() => setCollapsed((value) => !value)}
+        type="button"
+        title={collapsed ? "展开车辆状态" : "折叠车辆状态"}
+      >
+        <span className="vehicle-state-toggle-label">车辆状态</span>
+        {collapsed ? (
+          <span className="vehicle-state-summary">{summary || "-"}</span>
+        ) : null}
+        {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {collapsed ? null : (
+        <div className="vehicle-state-rows">
+          <div className="vehicle-state-row">
+            <span>车速</span>
+            <strong>
+              {formatNumber(speedMps)} m/s
+              <small>{speedKph}</small>
+            </strong>
+          </div>
+          <div className="vehicle-state-row">
+            <span>转角</span>
+            <strong>
+              {formatNumber(steeringDeg)} deg
+              <small>
+                cmd {formatNumber(frame?.control_status?.steering_cmd_deg)}
+              </small>
+            </strong>
+          </div>
+          <div className="vehicle-state-row">
+            <span>加速度</span>
+            <strong>
+              {formatNumber(accelerationMps2)} m/s²
+              <small>
+                cmd{" "}
+                {formatNumber(frame?.control_status?.acceleration_cmd_mps2)}
+              </small>
+            </strong>
+          </div>
+          <div
+            className={`vehicle-state-row ${
+              globalState == null ? "" : globalOk ? "status-ok" : "status-bad"
+            }`}
+          >
+            <span>定位</span>
+            <strong>
+              {formatCodeName(globalState, frame?.ego?.global_state_name)}
+            </strong>
+          </div>
+          <div className="vehicle-state-row">
+            <span>HNP</span>
+            <strong>{hnpText}</strong>
+          </div>
+          <div className="vehicle-state-row">
+            <span>Ipts</span>
+            <strong>{iptsText}</strong>
+          </div>
         </div>
-        <div className="vehicle-state-card">
-          <span>方向盘转角</span>
-          <strong>
-            {formatNumber(steeringDeg)} <small>deg</small>
-          </strong>
-          <small>
-            cmd {formatNumber(frame?.control_status?.steering_cmd_deg)} deg
-          </small>
-        </div>
-        <div className="vehicle-state-card">
-          <span>车辆加速度</span>
-          <strong>
-            {formatNumber(accelerationMps2)} <small>m/s²</small>
-          </strong>
-          <small>
-            cmd {formatNumber(frame?.control_status?.acceleration_cmd_mps2)}{" "}
-            m/s²
-          </small>
-        </div>
-        <div
-          className={`vehicle-state-card ${
-            globalState == null ? "" : globalOk ? "status-ok" : "status-bad"
-          }`}
-        >
-          <span>定位状态 · global state</span>
-          <strong>
-            {formatCodeName(globalState, frame?.ego?.global_state_name)}
-          </strong>
-          <small>10 = AHRS_FUSE_ALL_GOOD</small>
-        </div>
-        <div className="vehicle-state-card">
-          <span>编队状态</span>
-          <strong className="vehicle-state-multiline">
-            <span>HNP {hnpText}</span>
-            <span>IptsFuncModeReq {iptsText}</span>
-          </strong>
-          <small>chassis vehicle_body_info</small>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

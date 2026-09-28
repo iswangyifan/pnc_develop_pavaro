@@ -54,8 +54,8 @@ SafetyGuardianConfig MakeConfig() {
   alarm->critical_ttc_sec = 0.8;
   alarm->same_direction_heading_deg = 90.0;
   alarm->consecutive_frames = 3;
-  config.ego_region_map.ego_front_offset_m = 6.0;
-  config.ego_region_map.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_front_offset_m = 6.0;
+  config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
 

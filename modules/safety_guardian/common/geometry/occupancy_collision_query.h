@@ -30,8 +30,7 @@ struct OccupancyPathCollisionClearance {
 OccupancyPathCollisionClearance QueryOccupancyPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const std::vector<CollisionQueryObject>& objects,
-    const PredictionObstacleCollisionConfig& tractor_config,
-    const TrailerCollisionConfig& trailer_config,
+    const EgoGeometryConfig& ego_geometry,
     bool trailer_jointed,
     double broad_phase_expansion_m);
 
@@ -40,8 +39,7 @@ OccupancyPathCollisionClearance QueryOccupancyPathCollision(
 OccupancyPathCollisionClearance QueryStaticPredictionPathCollision(
     const EgoPredictedTrajectory& predicted_path,
     const std::vector<CollisionQueryObject>& objects,
-    const PredictionObstacleCollisionConfig& tractor_config,
-    const TrailerCollisionConfig& trailer_config,
+    const EgoGeometryConfig& ego_geometry,
     bool trailer_jointed,
     double horizon_sec,
     double broad_phase_expansion_m);
