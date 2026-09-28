@@ -70,8 +70,8 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
          lhs.severity == rhs.severity &&
          EvidenceTargetId(lhs) == EvidenceTargetId(rhs) &&
          EvidenceTtcSec(lhs) == EvidenceTtcSec(rhs) &&
-         lhs.suggested_action.lateral_action ==
-             rhs.suggested_action.lateral_action &&
+         lhs.suggested_action.lateral_not_action ==
+             rhs.suggested_action.lateral_not_action &&
          lhs.suggested_action.lon_action == rhs.suggested_action.lon_action &&
          lhs.reason == rhs.reason;
 }

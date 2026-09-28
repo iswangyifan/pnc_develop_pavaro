@@ -911,8 +911,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.severity = evidence.severity;
   debug_evidence.reason = evidence.reason;
 
-  debug_evidence.suggested_action.lateral_action =
-      evidence.suggested_action.lateral_action;
+  debug_evidence.suggested_action.lateral_not_action =
+      evidence.suggested_action.lateral_not_action;
   debug_evidence.suggested_action.lon_action =
       evidence.suggested_action.lon_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {

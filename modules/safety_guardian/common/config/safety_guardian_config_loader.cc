@@ -1344,6 +1344,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_merging.lat_ttc_safety_margin_m,
                        line_num, error_message);
   }
+  if (key == "classified_risk.side_merging.min_inward_heading_deg") {
+    return ApplyDouble(key, value, &side_merging.min_inward_heading_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_merging.use_frenet_lat_ttc") {
+    return ApplyBool(key, value, &side_merging.use_frenet_lat_ttc, line_num,
+                     error_message);
+  }
   if (key == "classified_risk.side_merging.min_speed_mps") {
     return ApplyDouble(key, value, &side_merging.min_speed_mps, line_num,
                        error_message);
@@ -1434,6 +1442,19 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &rear_fast.path_lateral_eps_m, line_num,
                        error_message);
   }
+  if (key == "classified_risk.rear_fast_approaching.deviation_source_mask") {
+    std::size_t parsed = 0;
+    if (!ApplySize(key, value, &parsed, line_num, error_message)) {
+      return false;
+    }
+    if (parsed > 0xffffffffu) {
+      SetError(line_num, "deviation_source_mask out of uint32 range",
+               error_message);
+      return false;
+    }
+    rear_fast.deviation_source_mask = static_cast<uint32_t>(parsed);
+    return true;
+  }
 
   auto &multiple_vru = config->classified_risk.multiple_vru;
   if (key == "classified_risk.multiple_vru.enabled") {
@@ -1509,6 +1530,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.potential_cut_in.warning_arrival_thw_sec") {
     return ApplyDouble(key, value, &cut_in.warning_arrival_thw_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.potential_cut_in.warning_gap_m") {
+    return ApplyDouble(key, value, &cut_in.warning_gap_m, line_num,
                        error_message);
   }
   if (key == "classified_risk.potential_cut_in.imminent_ttc_lat_sec") {

@@ -783,8 +783,8 @@ void WriteStringList(const std::vector<std::string>& values,
 
 void WriteSuggestedAction(const DebugSuggestedAction& action,
                           std::ostream* output) {
-  *output << "{\"lateral_action\":\""
-          << LateralActionToString(action.lateral_action)
+  *output << "{\"lateral_not_action\":\""
+          << LateralNotActionToString(action.lateral_not_action)
           << "\",\"lon_action\":\""
           << LonActionToString(action.lon_action)
           << "\",\"min_lateral_offset_m\":";
@@ -1323,15 +1323,15 @@ std::string CollisionEventSourceToString(CollisionEventSource source) {
   }
 }
 
-std::string LateralActionToString(LateralAction action) {
+std::string LateralNotActionToString(LateralNotAction action) {
   switch (action) {
-    case LateralAction::LEFT:
-      return "LEFT";
-    case LateralAction::RIGHT:
-      return "RIGHT";
-    case LateralAction::BOTH:
-      return "BOTH";
-    case LateralAction::NONE:
+    case LateralNotAction::NOT_LEFT:
+      return "NOT_LEFT";
+    case LateralNotAction::NOT_RIGHT:
+      return "NOT_RIGHT";
+    case LateralNotAction::NOT_BOTH:
+      return "NOT_BOTH";
+    case LateralNotAction::NONE:
     default:
       return "NONE";
   }

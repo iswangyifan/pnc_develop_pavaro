@@ -328,7 +328,7 @@ bool AdmmIlqrSolver::Solve(
   if (road.rejected || road.lane_exceeded) {
     AWARN << "Lane " << reference_line_info->path_id()
           << ", road=" << road.road << "m, excess=" << road.excess
-          << "m, lane=" << road.lane
+          << "m, lane=" << road.lane << "m, avoid=" << road.avoid
           << "m (heading_extra=" << road.heading_extra << "m, narrow_steps="
           << constraints_.road_too_narrow_steps() << ", dropped lane@"
           << constraints_.lane_dropped_step() << " road@"

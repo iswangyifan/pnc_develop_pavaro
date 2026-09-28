@@ -88,11 +88,13 @@ bool PassesMergingKinematics(bool left_side, const WorldModelObstacle& obstacle,
     return false;
   }
   const double speed = std::hypot(obstacle.vx, obstacle.vy);
-  if (!std::isfinite(obstacle.vel_y_rel) ||
-      !std::isfinite(speed) || speed < config.min_speed_mps) {
+  const double lat_rate = classified_alarm::LateralRateForLatTtc(
+      obstacle, config.use_frenet_lat_ttc);
+  if (!std::isfinite(lat_rate) || !std::isfinite(speed) ||
+      speed < config.min_speed_mps) {
     return false;
   }
-  return LateralClosingTowardEgo(left_side, obstacle.vel_y_rel) >=
+  return LateralClosingTowardEgo(left_side, lat_rate) >=
          config.min_lat_closing_mps;
 }
 
@@ -142,14 +144,14 @@ RiskSeverity GradeSideMerging(const WorldModelObstacle& obstacle, bool left,
     gap_m = std::numeric_limits<double>::infinity();
   }
 
+  const double lat_rate = classified_alarm::LateralRateForLatTtc(
+      obstacle, config.use_frenet_lat_ttc);
   double v_close = 0.0;
   if (left) {
-    v_close = std::max(
-        v_close, LateralClosingTowardEgo(true, obstacle.vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(true, lat_rate));
   }
   if (right) {
-    v_close = std::max(
-        v_close, LateralClosingTowardEgo(false, obstacle.vel_y_rel));
+    v_close = std::max(v_close, LateralClosingTowardEgo(false, lat_rate));
   }
   if (!std::isfinite(v_close)) {
     v_close = 0.0;
@@ -362,24 +364,38 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
     const bool soft_ttc = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
+    const double lat_rate = classified_alarm::LateralRateForLatTtc(
+        obstacle, config.use_frenet_lat_ttc);
+    const bool heading_L = classified_alarm::PassesInwardHeadingBoth(
+        true, obstacle, config.min_inward_heading_deg);
+    const bool heading_R = classified_alarm::PassesInwardHeadingBoth(
+        false, obstacle, config.min_inward_heading_deg);
     const bool left_soft =
-        soft_ttc && left_roi && kin_L &&
-        LateralClosingTowardEgo(true, obstacle.vel_y_rel) >=
-            config.min_lat_closing_mps;
+        soft_ttc && left_roi && kin_L && heading_L &&
+        LateralClosingTowardEgo(true, lat_rate) >= config.min_lat_closing_mps;
     const bool right_soft =
-        soft_ttc && right_roi && kin_R &&
-        LateralClosingTowardEgo(false, obstacle.vel_y_rel) >=
-            config.min_lat_closing_mps;
+        soft_ttc && right_roi && kin_R && heading_R &&
+        LateralClosingTowardEgo(false, lat_rate) >= config.min_lat_closing_mps;
     const bool coll_action =
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);
-    // ROI + kinematics required on every severity path.
+    // ROI + kinematics + inward heading on every severity. No occupancy skip.
     const bool left_hit =
-        left_roi && kin_L && ((left_coll && coll_action) || left_soft);
+        left_roi && kin_L && heading_L &&
+        ((left_coll && coll_action) || left_soft);
     const bool right_hit =
-        right_roi && kin_R && ((right_coll && coll_action) || right_soft);
+        right_roi && kin_R && heading_R &&
+        ((right_coll && coll_action) || right_soft);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
+      if (soft_ttc && !(heading_L || heading_R)) {
+        ADEBUG << "side merging cand id=" << obstacle.id
+               << " miss=inward_both"
+               << " inward_body_L="
+               << classified_alarm::InwardHeadingDeg(true, obstacle)
+               << " inward_vel_L="
+               << classified_alarm::InwardVelocityHeadingDeg(true, obstacle);
+      }
       ADEBUG << "side merging cand id=" << obstacle.id
              << " cut_in=" << SideLabel(left_cut_in, right_cut_in)
              << " side=" << SideLabel(left_side, right_side)
