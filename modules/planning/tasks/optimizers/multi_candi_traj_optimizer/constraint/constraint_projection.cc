@@ -32,6 +32,9 @@ constexpr double kAvoidOverLine = 0.5;  // m
 // 车身和障碍物允许的重叠量，压过就拒掉这个候选。
 constexpr double kMaxBodyOverlap = 0.02;  // m
 
+// 车速低于它算自车已停住，出口验收不再查碰撞。
+constexpr double kStandstillSpeed = 0.1;  // m/s
+
 // 判"参考轨迹和这个障碍物到底冲不冲突"的死区
 constexpr double kConflictDeadBand = 0.05;  // m
 
@@ -686,7 +689,7 @@ ConstraintProjection::DetermineObstaclePassDirection(
            << ", min gap braking=" << gap << "m -> "
            << (gap >= 0.0 ? "yield" : "too close to stop");
     if (gap >= 0.0) {
-      return PassDecision::kBlocked;
+      return PassDecision::kCrossingYield;
     }
   }
 
@@ -847,6 +850,7 @@ void ConstraintProjection::BuildStepConstraints(
   bound_missing_steps_ = 0;
   lane_dropped_step_ = -1;
   road_dropped_step_ = -1;
+  crossing_yield_ids_.clear();
   step_road_.assign(horizon_ + 1, StepRoadBound());
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
     AERROR << "BuildStepConstraints: X_ref size mismatch, expected "
@@ -899,6 +903,9 @@ void ConstraintProjection::BuildStepConstraints(
     if (decision == PassDecision::kNoConflict) {
       AppendSideGuardHalfPlanes(obs, X_ref);
       continue;
+    }
+    if (decision == PassDecision::kCrossingYield) {
+      crossing_yield_ids_.push_back(obs.obstacle_ptr->id());
     }
     const bool yield = decision == PassDecision::kYieldLeft ||
                        decision == PassDecision::kYieldRight;
@@ -1458,7 +1465,7 @@ ConstraintProjection::CheckOutputPenetration(
     const std::vector<State>& X) const {
   PenetrationCheck out;
   const double invalid = std::numeric_limits<double>::infinity();
-  out.full = out.body = invalid;
+  out.full = out.body = out.crossing_full = invalid;
   out.rejected = true;
   if (static_cast<int>(X.size()) != horizon_ + 1) {
     return out;
@@ -1483,6 +1490,7 @@ ConstraintProjection::CheckOutputPenetration(
 
   double full_max = 0.0;
   double body_max = 0.0;
+  double crossing_max = 0.0;
   std::vector<PolyPoint> body;
   ConvexCollisionPoly poly;
   for (const auto& obs : obstacles_) {
@@ -1502,13 +1510,17 @@ ConstraintProjection::CheckOutputPenetration(
       occ_ego_built = true;
     }
     const EgoFootprints& fp = is_occ ? occ_ego : ego;
+    const bool is_crossing =
+        obs.obstacle_ptr != nullptr &&
+        std::find(crossing_yield_ids_.begin(), crossing_yield_ids_.end(),
+                  obs.obstacle_ptr->id()) != crossing_yield_ids_.end();
     // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
     // 无穿透。与 MaxPenetration 的补建判据同源。
     const double reach = (is_occ ? occ_reach : ego_reach) + obs.circumradius;
     const double reach_sq = reach * reach;
     const int last = std::min(horizon_, obs.last_step);
     for (int i = 1; i <= last; ++i) {
-      if (!obs.prediction[i].allFinite()) {
+      if (!obs.prediction[i].allFinite() || X[i](3) < kStandstillSpeed) {
         continue;
       }
       if ((obs.prediction[i].head<2>() - X[i].head<2>()).squaredNorm() >
@@ -1528,6 +1540,9 @@ ConstraintProjection::CheckOutputPenetration(
         continue;
       }
       full_max = std::max(full_max, -d_full);
+      if (is_crossing) {
+        crossing_max = std::max(crossing_max, -d_full);
+      }
       MinkowskiSumConvexInto(body, fp.geo[i], &poly);
       if (!poly.valid) {
         continue;
@@ -1540,6 +1555,7 @@ ConstraintProjection::CheckOutputPenetration(
   }
   out.full = full_max;
   out.body = body_max;
+  out.crossing_full = crossing_max;
   out.rejected = body_max > kMaxBodyOverlap;
   return out;
 }

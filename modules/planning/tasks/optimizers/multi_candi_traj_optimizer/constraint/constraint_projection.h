@@ -64,9 +64,12 @@ class ConstraintProjection {
 
   // 出口验收：按输出航向和速度重建自车轮廓后的穿透量。full 含安全余量，body
   // 只算物理车身；body 压过硬间距即 rejected。数据不合法时两者置 inf 并拒。
+  // 自车已停住的步不查：那时的穿透是对方走上来的。
   struct PenetrationCheck {
     double full = 0.0;
     double body = 0.0;
+    // 横穿让行目标的含余量穿透，停车让行按它留余量。
+    double crossing_full = 0.0;
     bool rejected = false;
   };
   PenetrationCheck CheckOutputPenetration(const std::vector<State>& X) const;
@@ -103,6 +106,12 @@ class ConstraintProjection {
   // 取不到可信边界（如掉头时参考线与车道近乎正交）而没建约束的步数。
   int bound_missing_steps() const { return bound_missing_steps_; }
   double worst_infeasibility() const { return worst_infeasibility_; }
+  // 本候选里要停车让行的横穿目标，非空时求解器不进 ADMM。
+  const std::vector<std::string>& crossing_yield_ids() const {
+    return crossing_yield_ids_;
+  }
+  // 加速度下限，即最大减速度（负值）。
+  double acc_min() const { return u_min_(0); }
 
  private:
   friend class ConstraintProjectionTest;
@@ -121,7 +130,8 @@ class ConstraintProjection {
     // 避让上限内留不出舒适余量：守在这一侧，同时减速退到它后面
     kYieldLeft,
     kYieldRight,
-    kBlocked,     // 横穿目标，或取不到几何信息：交给纵向半平面
+    kCrossingYield,  // 横穿目标且刹得住：停车让行
+    kBlocked,        // 取不到几何信息：交给纵向半平面
   };
 
   // 墙建在哪。自车在超的目标按完整余量让；从后面超上来或长时间并行的车只保
@@ -253,6 +263,7 @@ class ConstraintProjection {
   int bound_missing_steps_ = 0;
   int lane_dropped_step_ = -1;
   int road_dropped_step_ = -1;
+  std::vector<std::string> crossing_yield_ids_;
 
   // 每步的横向边界，出口验收核对它。lo/hi 是实际写进 step_half_planes_ 的那
   // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。

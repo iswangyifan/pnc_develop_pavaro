@@ -827,6 +827,11 @@ double TrajectoryEvaluator::ComputePlatoonFollowCost(
   const std::vector<double> lateral =
       LateralProfile(leader_ref_line_info->reference_line(), states);
 
+  constexpr double kOffPathL = 1.5;
+  if (std::isnan(lateral[0]) || std::abs(lateral[0]) > kOffPathL) {
+    return 0.0;
+  }
+
   // 死区放过车道保持的正常抖动；上限留够一个车道宽，领航车变道时才有梯度。
   constexpr double kDeadZone = 0.3;
   constexpr double kMaxErr = 3.0;

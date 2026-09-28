@@ -63,6 +63,15 @@ private:
     void ScheduleWeights(
         double v, std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
+    // 横穿目标让行，不进 ADMM：EUDM 种子不撞就用它；否则沿种子路径，用刚好
+    // 停在目标前面的最小减速度刹停，最大减速度也停不住就照样用最大的。
+    void SolveCrossingYield(const State& x0, const std::vector<Control>& U_init,
+                            const std::string& lane_id);
+
+    // 沿种子路径以 decel 刹停，结果写进 X_/U_。
+    void BrakeAlongSeed(const State& x0, const std::vector<Control>& U_seed,
+                        double decel);
+
    private:
     std::shared_ptr<PlanningInternal> internal_;
     MultiCandiTrajOptimizerConfig config_;
