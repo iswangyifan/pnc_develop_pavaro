@@ -166,6 +166,8 @@ bool MpcSolver::Solve(std::vector<double> *const predicted_state,
   osqp_obj_value_ = osqp_workspace->info->obj_val;
   osqp_run_time_s_ = osqp_workspace->info->run_time;
   osqp_rho_estimate_ = osqp_workspace->info->rho_estimate;
+  osqp_pri_res_ = osqp_workspace->info->pri_res;
+  osqp_dua_res_ = osqp_workspace->info->dua_res;
 
   bool succeed =
       (solve_status_ == 1 || solve_status_ == 2 || solve_status_ == -2);

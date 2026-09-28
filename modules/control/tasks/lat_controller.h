@@ -314,6 +314,10 @@ class LatController : public Task {
   double error_comp_factor_ = 1.0;
   // zjc@20260915 Fallback: using fixed mpc_ts values, mpc_xy_ts_ = 0.1, mpc_ts_ = 0.06
   const double mpc_xy_ts_ = 0.1;
+  // zjc@20260927 Add log: Analyze localization input
+  double prev_vehicle_x_ = 0.0;
+  double prev_vehicle_y_ = 0.0;
+  double prev_vehicle_heading_ = 0.0;
 };
 
 }  // namespace control

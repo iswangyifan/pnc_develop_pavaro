@@ -1068,6 +1068,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // time
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
+  // zjc@20260927 Add log: Analyze localization input
+  const double vehicle_x = pnc::TruckStateProvider::localize_pose().x;
+  const double vehicle_y = pnc::TruckStateProvider::localize_pose().y;
+  const double vehicle_heading = pnc::TruckStateProvider::localize_pose().heading;
+  const double vehicle_x_diff = vehicle_x - prev_vehicle_x_;
+  const double vehicle_y_diff = vehicle_y - prev_vehicle_y_;
+  const double vehicle_heading_diff = vehicle_heading - prev_vehicle_heading_;
+  prev_vehicle_x_ = vehicle_x;
+  prev_vehicle_y_ = vehicle_y;
+  prev_vehicle_heading_ = vehicle_heading;
+
   // zjc@20260720: Add debug info 
   // visualization_debug
   auto* vis_debug = cmd->mutable_visualization_debug();
@@ -1079,14 +1090,20 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lat_controller_version"] = 20260922.171555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
-    (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
-    (*nv_ptr_)["vehicle_y"] = pnc::TruckStateProvider::localize_pose().y;
-    (*nv_ptr_)["vehicle_heading"] = pnc::TruckStateProvider::localize_pose().heading;
+    (*nv_ptr_)["vehicle_x"] = vehicle_x;
+    (*nv_ptr_)["vehicle_y"] = vehicle_y;
+    (*nv_ptr_)["vehicle_heading"] = vehicle_heading;
+    (*nv_ptr_)["vehicle_x_diff"] = vehicle_x_diff;
+    (*nv_ptr_)["vehicle_y_diff"] = vehicle_y_diff;
+    (*nv_ptr_)["vehicle_heading_diff"] = vehicle_heading_diff;
   }
   ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
-  ADEBUG << "vehicle_x: " << pnc::TruckStateProvider::localize_pose().x;
-  ADEBUG << "vehicle_y: " << pnc::TruckStateProvider::localize_pose().y;
-  ADEBUG << "vehicle_heading: " << pnc::TruckStateProvider::localize_pose().heading;
+  ADEBUG << "vehicle_x: " << vehicle_x;
+  ADEBUG << "vehicle_y: " << vehicle_y;
+  ADEBUG << "vehicle_heading: " << vehicle_heading;
+  ADEBUG << "vehicle_x_diff: " << vehicle_x_diff;
+  ADEBUG << "vehicle_y_diff: " << vehicle_y_diff;
+  ADEBUG << "vehicle_heading_diff: " << vehicle_heading_diff;
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
@@ -1678,6 +1695,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["mpc_smooth_transition_cnt"] = mpc_smooth_transition_cnt_;
     (*nv_ptr_)["mpc_error_trend"] = mpc_error_trend_;
     (*nv_ptr_)["mpc_cartesian_trend"] = mpc_cartesian_trend_;
+
+    (*nv_ptr_)["mpc_cartesian_obj"] = mpc_xy_solver_->OsqpObjectiveValue();
+    (*nv_ptr_)["mpc_cartesian_pri_res"] = mpc_xy_solver_->OsqpPriRes();
+    (*nv_ptr_)["mpc_cartesian_dua_res"] = mpc_xy_solver_->OsqpDuaRes();
+    (*nv_ptr_)["mpc_error_obj"] = mpc_solver_->OsqpObjectiveValue();
+    (*nv_ptr_)["mpc_error_pri_res"] = mpc_solver_->OsqpPriRes();
+    (*nv_ptr_)["mpc_error_dua_res"] = mpc_solver_->OsqpDuaRes();
   }
   ADEBUG << "run_both_mpc_flag: " << run_both_mpc;
   ADEBUG << "run_error_only: " << run_error_only;
@@ -1698,6 +1722,25 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "is_steer_cmd_cartesian_available: " << std::isfinite(steer_cmd_cartesian);
   ADEBUG << "mpc_error_trend: " << mpc_error_trend_;
   ADEBUG << "mpc_cartesian_trend: " << mpc_cartesian_trend_;
+  /**
+   * OsqpObjectiveValue():
+   *  MPC 优化最终代价函数值，MPC 代价 = 跟踪误差权重项 + 控制量权重项 + 控制增量权重项；
+   *  数值变大：代价升高，跟踪变差 / 控制动作变大; 数值变小：跟踪更优;
+   *  只看 obj 不能判断收敛**，obj 很小但残差大，说明解不可信
+   * OsqpPriRes():
+   *  OSQP 优化过程中，原残差 (Primal residual)（误差）的值
+   *  残差越小，说明解越可信; 残差越大解超出约束，是不可行解
+   * OsqpDuaRes():
+   *  OSQP 优化过程中，对偶残差 (Dual residual)
+   *  对偶残差，衡量**最优性（KKT 条件）
+   *  越小越满足最优条件,说明解越可信; 越大虽然约束满足，但解不是最优，MPC 控制效果容易抖动
+   */
+  ADEBUG << "mpc_cartesian_obj: " << mpc_xy_solver_->OsqpObjectiveValue();
+  ADEBUG << "mpc_cartesian_pri_res: " << mpc_xy_solver_->OsqpPriRes();
+  ADEBUG << "mpc_cartesian_dua_res: " << mpc_xy_solver_->OsqpDuaRes();
+  ADEBUG << "mpc_error_obj: " << mpc_solver_->OsqpObjectiveValue();
+  ADEBUG << "mpc_error_pri_res: " << mpc_solver_->OsqpPriRes();
+  ADEBUG << "mpc_error_dua_res: " << mpc_solver_->OsqpDuaRes();
 
   // 限制方向盘转角
   const double current_steer_bound =
