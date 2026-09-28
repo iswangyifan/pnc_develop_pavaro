@@ -108,6 +108,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/planning_msgs
   ${ROS2_PROTO_MSG}/routing_msgs
   ${ROS2_PROTO_MSG}/safety_msgs
+  ${ROS2_PROTO_MSG}/safety_guardian_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
   ${GUARD_DIR}/lib
 )
@@ -149,6 +150,7 @@ set(dependencies
         planning_msgs
         routing_msgs
         safety_msgs
+        safety_guardian_msgs
         pnc_common
         guard_alarm_reporter
 )

@@ -52,6 +52,7 @@ struct LocalView {
   static inline std::shared_mutex platoon_state_mutex = {};
   static inline std::shared_mutex control_mutex = {};
   static inline std::shared_mutex safety_output_mutex = {};
+  static inline std::shared_mutex safety_guardian_mutex = {};
   static inline std::shared_mutex occ_obstacles_mutex = {};
   static inline std::shared_mutex master_control_mutex = {};
 
@@ -71,6 +72,7 @@ struct LocalView {
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<pnc::SafetyOutput> safety_output;
+  bool safety_guardian_emergency_steering_required = false;
   std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   // 从板最近一次收到主板 /pnc/control 的时刻，0 表示没收到过
   double master_control_time = 0.0;
@@ -220,6 +222,12 @@ struct LocalView {
         this->safety_output =
             std::make_shared<pnc::SafetyOutput>(*(local_view.safety_output));
       }
+    }
+
+    {
+      std::shared_lock<std::shared_mutex> lock(safety_guardian_mutex);
+      this->safety_guardian_emergency_steering_required =
+          local_view.safety_guardian_emergency_steering_required;
     }
 
     if (local_view.occ_obstacles) {

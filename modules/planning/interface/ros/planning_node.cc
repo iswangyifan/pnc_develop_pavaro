@@ -183,6 +183,13 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::safety_control_callback, this,
                     std::placeholders::_1));
 
+  const std::string safety_guardian_topic = SubTopic("/pnc/safety_guardian");
+  sub_safety_guardian_ =
+      _node->CreateSubscriber<safety_guardian_msgs::msg::SafetyGuardian>(
+          safety_guardian_topic,
+          std::bind(&PlanningNode::safety_guardian_callback, this,
+                    std::placeholders::_1));
+
   std::string occ_topic = SubTopic("/perception/em/occ_polygons");
   sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
           occ_topic,
@@ -404,6 +411,17 @@ void PlanningNode::safety_control_callback(
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::safety_output_mutex);
   deepway::pnc::SafetyOutputConversion(msg, local_view_.safety_output.get());
+}
+
+void PlanningNode::safety_guardian_callback(
+    const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
+  const bool emergency_steering =
+      msg && msg->has_control() &&
+      msg->control().has_emergency_steering_required() &&
+      msg->control().emergency_steering_required();
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::safety_guardian_mutex);
+  local_view_.safety_guardian_emergency_steering_required = emergency_steering;
 }
 
 void PlanningNode::trailer_detection_callback(
