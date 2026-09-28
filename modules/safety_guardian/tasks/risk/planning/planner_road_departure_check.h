@@ -20,14 +20,17 @@ class PlannerRoadDepartureCheck {
 
   void Reset();
   PlanningMonitorCheckResult Check(const Frame& frame,
-                                   const PlanningMonitorConfig& config);
+                                   const PlanningMonitorConfig& config,
+                                   double ego_half_width_m);
 
  private:
   bool EvaluateLaneBoundary(const Frame& frame,
                             const PlanningMonitorConfig& config,
-                            std::string* side, double* exceed_m) const;
+                            double ego_half_width_m, std::string* side,
+                            double* exceed_m) const;
   bool EvaluateFreespace(const Frame& frame,
-                         const PlanningMonitorConfig& config, std::string* side,
+                         const PlanningMonitorConfig& config,
+                         double ego_half_width_m, std::string* side,
                          double* exceed_m) const;
 
   std::size_t consecutive_hit_frames_ = 0;

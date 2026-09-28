@@ -40,8 +40,9 @@ struct PrimaryPlanningBehavior {
   // 0=TURN_NONE, 1=TURN_LEFT, 2=TURN_RIGHT.
   uint32_t turn_signal = 0;
   PlanningTrajectorySummary trajectory_summary;
+  // Geometry + timed samples from planning.trajectory_point only.
+  // planning.path_point is no longer consumed.
   std::vector<WorldModelTrajectoryPoint> trajectory;
-  std::vector<WorldModelTrajectoryPoint> reference_path;
 };
 
 struct PrimaryControlBehavior {

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/input/hnp_status.h"
 #include "common/risk/risk_common.h"
 #include "common/types/trajectory_point.h"
@@ -35,12 +37,6 @@ void ClearCandidateAction(GuardianOutput* output) {
   output->decelerate = 0.0;
   output->steering = 0.0;
   output->steering_rate = 0.0;
-}
-
-bool HasRiskAtLeastImminent(const Frame& frame) {
-  return static_cast<int>(
-             frame.safety_codriver_model().risk_ledger.MaxSeverity()) >=
-         static_cast<int>(RiskSeverity::IMMINENT);
 }
 
 void LimitCandidateAction(const Frame& frame, GuardianOutput* output) {
@@ -143,7 +139,12 @@ TrajectoryTrackingTask::TrajectoryTrackingTask(
 
 bool TrajectoryTrackingTask::Init() { return true; }
 
-void TrajectoryTrackingTask::Reset() { lateral_tracker_.Reset(); }
+void TrajectoryTrackingTask::Reset() {
+  lateral_tracker_.Reset();
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    injector_->internal()->reset_search_fsm();
+  }
+}
 
 bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   if (frame == nullptr || output == nullptr || injector_ == nullptr) {
@@ -163,6 +164,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   // primary function is active; otherwise skip compute and output.
   if (test_mode && !IsHnpStatusReady(frame->input_snapshot())) {
     lateral_tracker_.Reset();
+    injector_->internal()->reset_search_fsm();
     output->reason = "tracking test mode: skipped, hnp not ready";
     return true;
   }
@@ -182,14 +184,28 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
         &frame->safety_codriver_model().action_workspace.selected_trajectory();
   }
 
-  if (!test_mode && !HasRiskAtLeastImminent(*frame)) {
-    lateral_tracker_.Reset();
-    output->reason = "no risk at or above imminent";
-    return true;
+  if (!test_mode) {
+    auto* internal = injector_->internal().get();
+    const auto avoidance_state = UpdateSearchFsm(*frame, internal);
+    if (avoidance_state != SearchFsmState::ACTIVE) {
+      lateral_tracker_.Reset();
+      output->reason = internal->search_fsm_reason();
+      return true;
+    }
+    if (internal->followed_escape_path().valid &&
+        (selected == nullptr || !selected->valid) &&
+        FillSelectedFromFollowedEscapePath(*internal, *frame,
+                                           &planning_test_trajectory)) {
+      selected = &planning_test_trajectory;
+      *frame->mutable_safety_codriver_model()
+           ->action_workspace.mutable_selected_trajectory() =
+          planning_test_trajectory;
+    }
   }
 
   if (selected == nullptr || !selected->valid) {
     lateral_tracker_.Reset();
+    ClearFollowedEscapePath(injector_->internal().get());
     if (test_mode && selected != nullptr) {
       output->reason = selected->reason;
     }
@@ -208,12 +224,13 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
 
   if (selected->type == ResponseTrajectoryType::WARNING) {
     lateral_tracker_.Reset();
+    ClearFollowedEscapePath(injector_->internal().get());
     output->state = GuardianState::WARN;
     return true;
   }
 
   // Test mode tracks planning path with steer only (no forced brake).
-  if (!test_mode || selected->deceleration_mps2 > 1.0e-6) {
+  if (selected->deceleration_mps2 > 1.0e-6) {
     output->decelerate_isvalid = true;
     output->decelerate = -selected->deceleration_mps2;
   }
@@ -234,7 +251,16 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
       output->steering_isvalid = true;
       output->steering = control.limited_steering_deg;
       output->steering_rate = control.steering_rate_degps;
+      if (!test_mode) {
+        CaptureFollowedEscapePath(injector_->internal().get(), *frame,
+                                  *selected);
+        RebuildEgoPredictedFromSelectedEscape(frame, *selected,
+                                              config);
+      } else {
+        ClearFollowedEscapePath(injector_->internal().get());
+      }
     } else {
+      ClearFollowedEscapePath(injector_->internal().get());
       output->decelerate_isvalid = true;
       const auto& limits = frame->ego_model().CapabilityLimits();
       output->decelerate =
@@ -248,6 +274,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
       output->reason += control.rejection_reason;
     }
   } else {
+    ClearFollowedEscapePath(injector_->internal().get());
     lateral_tracker_.Reset();
   }
   LimitCandidateAction(*frame, output);

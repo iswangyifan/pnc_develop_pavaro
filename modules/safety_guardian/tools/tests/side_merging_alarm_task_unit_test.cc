@@ -58,7 +58,7 @@ SafetyGuardianConfig MakeConfig() {
   alarm->critical_ttc_lat_sec = 0.8;
   alarm->imminent_ttc_coll_sec = 1.5;
   alarm->critical_ttc_coll_sec = 0.8;
-  config.ego_region_map.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
 

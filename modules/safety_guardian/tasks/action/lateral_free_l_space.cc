@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/geometry2d.h"
 
 namespace deepway {
@@ -25,7 +26,7 @@ constexpr double kHorizonSec = 2.0;
 constexpr double kSampleDtSec = 0.2;
 constexpr double kBoundarySampleStepM = 2.0;
 constexpr double kRefSampleStepM = 2.0;
-constexpr double kLateralDomainM = 12.0;
+constexpr double kDefaultLateralDomainM = 12.0;
 constexpr double kMinIntervalM = 1.0e-3;
 constexpr int kMaxBoundarySamplesPerLine = 400;
 // Local segment window for projection (ref is ~2 m spaced).
@@ -162,7 +163,7 @@ bool ProjectToReference(const std::vector<RefVertex>& reference, double x,
   return found;
 }
 
-void AddOccupied(double l_min, double l_max,
+void AddOccupied(double l_min, double l_max, double lateral_domain_m,
                  std::vector<LateralLInterval>* occupied) {
   if (occupied == nullptr || !std::isfinite(l_min) || !std::isfinite(l_max)) {
     return;
@@ -170,8 +171,8 @@ void AddOccupied(double l_min, double l_max,
   if (l_max < l_min) {
     std::swap(l_min, l_max);
   }
-  l_min = std::max(l_min, -kLateralDomainM);
-  l_max = std::min(l_max, kLateralDomainM);
+  l_min = std::max(l_min, -lateral_domain_m);
+  l_max = std::min(l_max, lateral_domain_m);
   if (l_max - l_min < kMinIntervalM) {
     return;
   }
@@ -200,17 +201,17 @@ std::vector<LateralLInterval> MergeOccupied(
 }
 
 std::vector<LateralLInterval> ComplementPassable(
-    const std::vector<LateralLInterval>& occupied) {
+    const std::vector<LateralLInterval>& occupied, double lateral_domain_m) {
   std::vector<LateralLInterval> passable;
-  double cursor = -kLateralDomainM;
+  double cursor = -lateral_domain_m;
   for (const auto& interval : occupied) {
     if (interval.l_min > cursor + kMinIntervalM) {
       passable.push_back(LateralLInterval{cursor, interval.l_min});
     }
     cursor = std::max(cursor, interval.l_max);
   }
-  if (cursor < kLateralDomainM - kMinIntervalM) {
-    passable.push_back(LateralLInterval{cursor, kLateralDomainM});
+  if (cursor < lateral_domain_m - kMinIntervalM) {
+    passable.push_back(LateralLInterval{cursor, lateral_domain_m});
   }
   return passable;
 }
@@ -432,21 +433,26 @@ bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
 void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
                           const std::vector<RefVertex>& reference,
                           double time_sec, double ego_speed_mps, double s_min,
-                          double s_max, std::vector<LateralLInterval>* occupied) {
+                          double s_max, double obstacle_buffer_m,
+                          double lateral_domain_m,
+                          std::vector<LateralLInterval>* occupied) {
   SamplePose pose;
   if (!SampleMovingPose(obstacle, time_sec, &pose)) {
     return;
   }
-  // Predictions are in the current vehicle axes with absolute motion; remove
-  // ego travel so the pose is relative to the ego at time t.
-  pose.x -= ego_speed_mps * time_sec;
-  const double half_length = std::max(0.0, obstacle.length) * 0.5;
-  const double half_width = std::max(0.0, obstacle.width) * 0.5;
+  // Predictions are in the current vehicle frame with absolute motion. Rewind
+  // along the lead (s -= v * t) so a co-moving object stays in the current
+  // bumper window. Do not subtract from vehicle x: after AES the lead is
+  // yawed relative to ego, and an x-shift leaks v*t*sin(heading) into l.
+  const double buffer = CollisionBufferOrZero(obstacle_buffer_m);
+  const double half_length = std::max(0.0, obstacle.length) * 0.5 + buffer;
+  const double half_width = std::max(0.0, obstacle.width) * 0.5 + buffer;
   const geom::Polygon2D corners = geom::BuildOrientedBox(
       {pose.x, pose.y}, pose.heading, half_length, half_width);
   if (corners.empty()) {
     return;
   }
+  const double s_rewind = ego_speed_mps * time_sec;
   double l_min = std::numeric_limits<double>::infinity();
   double l_max = -std::numeric_limits<double>::infinity();
   bool in_window = false;
@@ -456,7 +462,8 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
     if (!ProjectToReference(reference, corner.x, corner.y, &s, &l)) {
       continue;
     }
-    if (s < s_min || s > s_max) {
+    const double s_rel = s - s_rewind;
+    if (s_rel < s_min || s_rel > s_max) {
       continue;
     }
     in_window = true;
@@ -464,14 +471,14 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
     l_max = std::max(l_max, l);
   }
   if (in_window) {
-    AddOccupied(l_min, l_max, occupied);
+    AddOccupied(l_min, l_max, lateral_domain_m, occupied);
   }
 }
 
 void OccupyBoundaries(const WorldModel& world_model,
                       const std::vector<RefVertex>& reference, double s_min,
                       double s_max, double x_min, double x_max,
-                      LateralFreeLSpace* result,
+                      double lateral_domain_m, LateralFreeLSpace* result,
                       std::vector<LateralLInterval>* occupied) {
   std::vector<geom::Point2D> samples;
   samples.reserve(32);
@@ -506,10 +513,10 @@ void OccupyBoundaries(const WorldModel& world_model,
     }
   }
   if (has_left) {
-    AddOccupied(left_l, kLateralDomainM, occupied);
+    AddOccupied(left_l, lateral_domain_m, lateral_domain_m, occupied);
   }
   if (has_right) {
-    AddOccupied(-kLateralDomainM, right_l, occupied);
+    AddOccupied(-lateral_domain_m, right_l, lateral_domain_m, occupied);
   }
 }
 
@@ -518,7 +525,8 @@ const std::vector<WorldModelObstacle>& ObstaclesForFreeL(
   if (world_model.HasProcessedPredictionObstacles()) {
     return world_model.QueryProcessedPredictionObstacles();
   }
-  return world_model.QueryPredictionObstacles();
+  static const std::vector<WorldModelObstacle> kEmpty;
+  return kEmpty;
 }
 
 }  // namespace
@@ -529,7 +537,9 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double ego_rear_x_m,
                                          double ego_half_width_m,
                                          double lat_search_buffer_m,
-                                         double lat_search_min_width_m) {
+                                         double lat_search_min_width_m,
+                                         double obstacle_buffer_m,
+                                         double lateral_domain_m) {
   LateralFreeLSpace result;
   result.horizon_sec = kHorizonSec;
   result.sample_dt_sec = kSampleDtSec;
@@ -537,6 +547,11 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   result.ego_half_width_m = std::max(0.0, ego_half_width_m);
   result.lat_search_buffer_m = std::max(0.0, lat_search_buffer_m);
   result.lat_search_min_width_m = std::max(0.0, lat_search_min_width_m);
+  result.obstacle_buffer_m = CollisionBufferOrZero(obstacle_buffer_m);
+  result.lateral_domain_m =
+      (std::isfinite(lateral_domain_m) && lateral_domain_m > 0.0)
+          ? lateral_domain_m
+          : kDefaultLateralDomainM;
   if (!world_model.HasLeadReferenceLine()) {
     result.invalid_reason = "no lead reference line";
     return result;
@@ -579,18 +594,26 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
       std::max(ego_rear_x_m, ego_front_x_m) + result.window_front_m + kBoundaryXPadM;
 
   std::vector<const WorldModelObstacle*> moving;
+  std::vector<const WorldModelObstacle*> static_obstacles;
   for (const auto& obstacle : ObstaclesForFreeL(world_model)) {
     if (obstacle.is_static) {
-      continue;
+      static_obstacles.push_back(&obstacle);
+    } else {
+      moving.push_back(&obstacle);
     }
-    moving.push_back(&obstacle);
   }
   result.moving_obstacle_count = static_cast<int>(moving.size());
 
   std::vector<LateralLInterval> occupied;
-  occupied.reserve(moving.size() * 11 + 4);
-  OccupyBoundaries(world_model, reference, s_min, s_max, x_min, x_max, &result,
-                   &occupied);
+  occupied.reserve(moving.size() * 11 + static_obstacles.size() + 4);
+  OccupyBoundaries(world_model, reference, s_min, s_max, x_min, x_max,
+                   result.lateral_domain_m, &result, &occupied);
+  // Static obstacles: current pose only (t = 0), no future sampling.
+  for (const auto* obstacle : static_obstacles) {
+    OccupyObstacleAtTime(*obstacle, reference, /*time_sec=*/0.0, speed_mps,
+                         s_min, s_max, result.obstacle_buffer_m,
+                         result.lateral_domain_m, &occupied);
+  }
   const int sample_count =
       static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
   result.sample_count = sample_count;
@@ -598,13 +621,15 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     const double time_sec = index * kSampleDtSec;
     for (const auto* obstacle : moving) {
       OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
-                           s_max, &occupied);
+                           s_max, result.obstacle_buffer_m,
+                           result.lateral_domain_m, &occupied);
     }
   }
   result.occupied = MergeOccupied(std::move(occupied));
   // Full complement stays in passable for debug. lat_search (dark green) is
   // at most one gap left of l = 0 and one gap right of l = 0.
-  result.passable = ComplementPassable(result.occupied);
+  result.passable =
+      ComplementPassable(result.occupied, result.lateral_domain_m);
   result.lat_search_space = BuildLatSearchSpace(
       result.passable, result.ego_half_width_m, result.lat_search_buffer_m,
       result.lat_search_min_width_m);

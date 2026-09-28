@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
 #include "common/geometry/geometry2d.h"
 namespace deepway {
 namespace safety_guardian {
@@ -34,7 +35,7 @@ bool IsUsableTrajectoryPoint(const WorldModelTrajectoryPoint& point) {
 
 bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
   return geom::IsFinite(point.x) && geom::IsFinite(point.y) &&
-         geom::IsFinite(point.theta) && geom::IsFinite(point.kappa);
+         geom::IsFinite(point.theta);
 }
 
 bool IsReasonableControlError(double value, double max_abs_value) {
@@ -159,11 +160,12 @@ bool ComputePlanningTrackingError(
   return true;
 }
 
+// Lateral parallel shift only. Keep planning theta (path tangent); do not bake
+// heading tracking error into the adjusted trajectory / occupancy boxes.
 void ApplyTrackingErrorToTrajectory(
-    double lateral_error_m, double heading_error_rad,
+    double lateral_error_m,
     std::vector<WorldModelTrajectoryPoint>* trajectory) {
-  if (trajectory == nullptr || !geom::IsFinite(lateral_error_m) ||
-      !geom::IsFinite(heading_error_rad)) {
+  if (trajectory == nullptr || !geom::IsFinite(lateral_error_m)) {
     return;
   }
   for (auto& point : *trajectory) {
@@ -174,7 +176,6 @@ void ApplyTrackingErrorToTrajectory(
     const double normal_y = std::cos(point.theta);
     point.x += lateral_error_m * normal_x;
     point.y += lateral_error_m * normal_y;
-    point.theta = geom::NormalizeAngle(point.theta + heading_error_rad);
     // Do not propagate planning theta_sub; trailer heading is annotated from
     // TrailerDetection after the tractor path is finalized.
     point.theta_sub_valid = false;
@@ -182,11 +183,11 @@ void ApplyTrackingErrorToTrajectory(
   }
 }
 
-std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
+std::vector<WorldModelTrajectoryPoint> BuildPlanningPathGeometry(
     const PrimaryDriverModel& primary_driver) {
   std::vector<WorldModelTrajectoryPoint> path;
-  path.reserve(primary_driver.Planning().reference_path.size());
-  for (const auto& point : primary_driver.Planning().reference_path) {
+  path.reserve(primary_driver.Planning().trajectory.size());
+  for (const auto& point : primary_driver.Planning().trajectory) {
     if (!IsUsablePathPoint(point)) {
       continue;
     }
@@ -194,17 +195,21 @@ std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
     geometry.x = point.x;
     geometry.y = point.y;
     geometry.theta = point.theta;
-    geometry.kappa = point.kappa;
+    geometry.kappa = geom::IsFinite(point.kappa) ? point.kappa : 0.0;
     geometry.s = point.s;
     path.emplace_back(geometry);
   }
+  return path;
+}
+
+std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
+    const PrimaryDriverModel& primary_driver) {
+  auto path = BuildPlanningPathGeometry(primary_driver);
   if (!primary_driver.HasTrackingError()) {
     return path;
   }
   const double lateral_error_m = primary_driver.tracking_lateral_error_m;
-  const double heading_error_rad = primary_driver.tracking_heading_error_rad;
-  if (!geom::IsFinite(lateral_error_m) ||
-      !geom::IsFinite(heading_error_rad)) {
+  if (!geom::IsFinite(lateral_error_m)) {
     return path;
   }
   for (auto& point : path) {
@@ -212,7 +217,6 @@ std::vector<WorldModelTrajectoryPoint> BuildTrackingAdjustedPlanningPath(
     const double normal_y = std::cos(point.theta);
     point.x += lateral_error_m * normal_x;
     point.y += lateral_error_m * normal_y;
-    point.theta = geom::NormalizeAngle(point.theta + heading_error_rad);
   }
   return path;
 }
@@ -228,33 +232,36 @@ void FillControlAdjustedPlanningTrajectory(
   primary_driver->tracking_lateral_error_m = 0.0;
   primary_driver->tracking_heading_error_rad = 0.0;
 
-  std::vector<WorldModelTrajectoryPoint> trajectory;
-  trajectory.reserve(primary_driver->planning.trajectory.size());
+  // Tracking uses path geometry (x/y/theta); control-adjusted keeps only
+  // timed samples (finite relative_time) from the same trajectory_point stream.
+  std::vector<WorldModelTrajectoryPoint> path_geometry;
+  std::vector<WorldModelTrajectoryPoint> timed_trajectory;
+  path_geometry.reserve(primary_driver->planning.trajectory.size());
+  timed_trajectory.reserve(primary_driver->planning.trajectory.size());
   for (const auto& point : primary_driver->planning.trajectory) {
+    if (IsUsablePathPoint(point)) {
+      path_geometry.emplace_back(point);
+    }
     if (IsUsableTrajectoryPoint(point)) {
-      trajectory.emplace_back(point);
+      timed_trajectory.emplace_back(point);
     }
   }
   double lateral_error_m = 0.0;
   double heading_error_rad = 0.0;
-  const auto& tracking_geometry =
-      primary_driver->planning.reference_path.empty()
-          ? trajectory
-          : primary_driver->planning.reference_path;
-  if (!ComputePlanningTrackingError(ego_model, tracking_geometry,
-                                    &lateral_error_m, &heading_error_rad)) {
+  if (!ComputePlanningTrackingError(ego_model, path_geometry, &lateral_error_m,
+                                    &heading_error_rad)) {
     return;
   }
   primary_driver->tracking_lateral_error_m = lateral_error_m;
   primary_driver->tracking_heading_error_rad = heading_error_rad;
   primary_driver->has_tracking_error = true;
 
-  if (trajectory.empty()) {
+  if (timed_trajectory.empty()) {
     return;
   }
-  ApplyTrackingErrorToTrajectory(lateral_error_m, heading_error_rad,
-                                 &trajectory);
-  primary_driver->control_adjusted_planning_trajectory = std::move(trajectory);
+  ApplyTrackingErrorToTrajectory(lateral_error_m, &timed_trajectory);
+  primary_driver->control_adjusted_planning_trajectory =
+      std::move(timed_trajectory);
   primary_driver->has_control_adjusted_planning_trajectory =
       !primary_driver->control_adjusted_planning_trajectory.empty();
 }
@@ -273,7 +280,7 @@ WorldModelTrajectoryPoint ToTrajectoryPoint(
                    std::cos(point.theta - point.theta_sub));
     output.articulation_angle_valid = true;
   }
-  output.kappa = point.kappa;
+  output.kappa = geom::IsFinite(point.kappa) ? point.kappa : 0.0;
   output.s = point.s;
   output.v = point.v;
   output.a = point.a;
@@ -317,7 +324,6 @@ void FillPlanningBehavior(const PlanningSnapshot& snapshot,
   behavior->lane_change_status = snapshot.lane_change_status;
   behavior->turn_signal = snapshot.turn_signal;
   behavior->trajectory = ToTrajectory(snapshot.trajectory_points);
-  behavior->reference_path = ToTrajectory(snapshot.reference_path_points);
 }
 
 void FillControlBehavior(const ControlSnapshot& snapshot,
@@ -457,25 +463,52 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool is_autonomous =
       chassis_fresh && body.has_hnp_work_status() &&
       body.hnp_work_status() == 3;  // HNP_CONTROL
-  const std::size_t usable_planning_point_count = std::count_if(
-      adjusted_planning_path.begin(), adjusted_planning_path.end(),
-      [](const WorldModelTrajectoryPoint& point) {
-        return IsUsablePathPoint(point);
-      });
-  const bool has_planning_path = usable_planning_point_count >= 2U;
+  const auto CountUsablePathPoints =
+      [](const std::vector<WorldModelTrajectoryPoint>& path) {
+        return std::count_if(path.begin(), path.end(),
+                             [](const WorldModelTrajectoryPoint& point) {
+                               return IsUsablePathPoint(point);
+                             });
+      };
+  const bool has_planning_path =
+      CountUsablePathPoints(adjusted_planning_path) >= 2U;
+
+  // FSM IDLE check: occupancy at planning.trajectory timed poses (LTCP Mode A).
+  // Bake planning_ego_collision_buffer_m into tractor/trailer polygons so
+  // PlanningPathHasImminentCollision uses the planning-clear ego inflate
+  // (independent of risk ego_geometry.collision_buffer_m).
+  EgoGeometryConfig planning_ego_geometry = guardian_config.ego_geometry;
+  planning_ego_geometry.collision_buffer_m =
+      guardian_config.lateral_escape.planning_ego_collision_buffer_m;
+  BuildEgoPredictedFromTimedTrajectory(
+      *ego_model, primary_driver->planning.trajectory,
+      guardian_config.ego_predicted_trajectory, planning_ego_geometry,
+      planning_ego_geometry.trailer,
+      &ego_model->planning_ego_predicted_trajectory);
+
+  std::vector<WorldModelTrajectoryPoint> followed_escape_path;
+  const bool has_followed_escape = LoadFollowedEscapePathInCurrentFrame(
+      *injector_->internal(), *frame, &followed_escape_path);
+  if (has_followed_escape &&
+      BuildEgoPredictedFromTrackedEscapePath(
+          *ego_model, followed_escape_path, motion, guardian_config,
+          &ego_model->ego_predicted_trajectory,
+          injector_->internal()->followed_escape_path().deceleration_mps2)) {
+    return true;
+  }
 
   if (is_autonomous && has_planning_path) {
     BuildEgoPredictedTrajectory(
         *ego_model, adjusted_planning_path, motion,
         guardian_config.ego_predicted_trajectory,
-        guardian_config.prediction_obstacle_collision,
-        guardian_config.trailer_collision,
+        guardian_config.ego_geometry,
+        guardian_config.ego_geometry.trailer,
         &ego_model->ego_predicted_trajectory);
   } else {
     BuildEgoPredictedTrajectoryFromVehicleMotion(
         *ego_model, motion, guardian_config.ego_predicted_trajectory,
-        guardian_config.prediction_obstacle_collision,
-        guardian_config.trailer_collision,
+        guardian_config.ego_geometry,
+        guardian_config.ego_geometry.trailer,
         guardian_config.lateral_escape.tractor_wheel_base_m,
         guardian_config.lateral_escape.steering_ratio,
         filtered_yaw_rate_radps,

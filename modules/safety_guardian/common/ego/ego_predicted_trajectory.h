@@ -33,7 +33,7 @@ inline const char* EgoPredictedTrajectorySourceToString(
   }
 }
 
-// Geometry copied from planning.path_point after projection and s rebasing.
+// Geometry from planning.trajectory_point after projection and s rebasing.
 // Deliberately contains no planning speed, acceleration, or relative time.
 struct EgoPredictedPathPoint {
   double x = 0.0;

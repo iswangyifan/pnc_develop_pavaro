@@ -391,22 +391,52 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
 
+  auto &ego_geometry = config->ego_geometry;
+  if (key == "ego_geometry.ego_half_width_m") {
+    return ApplyDouble(key, value, &ego_geometry.ego_half_width_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.ego_front_offset_m") {
+    return ApplyDouble(key, value, &ego_geometry.ego_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.ego_rear_offset_m") {
+    return ApplyDouble(key, value, &ego_geometry.ego_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.collision_buffer_m") {
+    return ApplyDouble(key, value, &ego_geometry.collision_buffer_m, line_num,
+                       error_message);
+  }
+  auto &trailer = ego_geometry.trailer;
+  if (key == "ego_geometry.trailer.enabled") {
+    return ApplyBool(key, value, &trailer.enabled, line_num, error_message);
+  }
+  if (key == "ego_geometry.trailer.tractor_rear_axle_to_hitch_m") {
+    return ApplyDouble(key, value, &trailer.tractor_rear_axle_to_hitch_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_geometry.trailer.hitch_to_trailer_axle_m") {
+    return ApplyDouble(key, value, &trailer.hitch_to_trailer_axle_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.trailer.trailer_front_offset_m") {
+    return ApplyDouble(key, value, &trailer.trailer_front_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.trailer.trailer_rear_offset_m") {
+    return ApplyDouble(key, value, &trailer.trailer_rear_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.trailer.trailer_half_width_m") {
+    return ApplyDouble(key, value, &trailer.trailer_half_width_m, line_num,
+                       error_message);
+  }
+
   auto &ego_region_map = config->ego_region_map;
   if (key == "ego_region_map.enabled") {
     return ApplyBool(key, value, &ego_region_map.enabled, line_num,
                      error_message);
-  }
-  if (key == "ego_region_map.ego_half_width_m") {
-    return ApplyDouble(key, value, &ego_region_map.ego_half_width_m, line_num,
-                       error_message);
-  }
-  if (key == "ego_region_map.ego_front_offset_m") {
-    return ApplyDouble(key, value, &ego_region_map.ego_front_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "ego_region_map.ego_rear_offset_m") {
-    return ApplyDouble(key, value, &ego_region_map.ego_rear_offset_m, line_num,
-                       error_message);
   }
   if (key == "ego_region_map.trailer_freshness_sec") {
     return ApplyDouble(key, value, &ego_region_map.trailer_freshness_sec,
@@ -621,31 +651,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        line_num, error_message);
   }
 
-  auto &trailer = config->trailer_collision;
-  if (key == "trailer.enabled") {
-    return ApplyBool(key, value, &trailer.enabled, line_num, error_message);
-  }
-  if (key == "trailer.tractor_rear_axle_to_hitch_m") {
-    return ApplyDouble(key, value, &trailer.tractor_rear_axle_to_hitch_m,
-                       line_num, error_message);
-  }
-  if (key == "trailer.hitch_to_trailer_axle_m") {
-    return ApplyDouble(key, value, &trailer.hitch_to_trailer_axle_m, line_num,
-                       error_message);
-  }
-  if (key == "trailer.trailer_front_offset_m") {
-    return ApplyDouble(key, value, &trailer.trailer_front_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "trailer.trailer_rear_offset_m") {
-    return ApplyDouble(key, value, &trailer.trailer_rear_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "trailer.trailer_half_width_m") {
-    return ApplyDouble(key, value, &trailer.trailer_half_width_m, line_num,
-                       error_message);
-  }
-
   // Risk assessment
   auto &planning = config->planning_trajectory_sanity;
   if (key == "planning.topic_timeout_sec") {
@@ -735,10 +740,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &planning_monitor.sway_brake_min_count,
                      line_num, error_message);
   }
-  if (key == "planning_monitor.crosslane_ego_half_width_m") {
-    return ApplyDouble(key, value, &planning_monitor.crosslane_ego_half_width_m,
-                       line_num, error_message);
-  }
   if (key == "planning_monitor.crosslane_boundary_margin_m") {
     return ApplyDouble(key, value,
                        &planning_monitor.crosslane_boundary_margin_m, line_num,
@@ -779,11 +780,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning_monitor.road_departure_enabled") {
     return ApplyBool(key, value, &planning_monitor.road_departure_enabled,
                      line_num, error_message);
-  }
-  if (key == "planning_monitor.road_departure_ego_half_width_m") {
-    return ApplyDouble(key, value,
-                       &planning_monitor.road_departure_ego_half_width_m,
-                       line_num, error_message);
   }
   if (key == "planning_monitor.road_departure_margin_m") {
     return ApplyDouble(key, value, &planning_monitor.road_departure_margin_m,
@@ -1040,20 +1036,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &collision.collision_enabled, line_num,
                      error_message);
   }
-  if (key == "collision.ego_half_width_m") {
-    return ApplyDouble(key, value, &collision.ego_half_width_m, line_num,
-                       error_message);
-  }
-  if (key == "collision.ego_front_offset_m") {
-    return ApplyDouble(key, value, &collision.ego_front_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "collision.ego_rear_offset_m") {
-    return ApplyDouble(key, value, &collision.ego_rear_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "collision.lateral_buffer_m") {
-    return ApplyDouble(key, value, &collision.lateral_buffer_m, line_num,
+  if (key == "collision.obstacle_buffer_m") {
+    return ApplyDouble(key, value, &collision.obstacle_buffer_m, line_num,
                        error_message);
   }
   if (key == "collision.max_consider_distance_m") {
@@ -1108,20 +1092,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &occ_collision.ignore_behind_trailer_rear_m, line_num,
                        error_message);
   }
-  if (key == "occ.ego_half_width_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_half_width_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_front_offset_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_front_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.ego_rear_offset_m") {
-    return ApplyDouble(key, value, &occ_collision.ego_rear_offset_m, line_num,
-                       error_message);
-  }
-  if (key == "occ.lateral_buffer_m") {
-    return ApplyDouble(key, value, &occ_collision.lateral_buffer_m, line_num,
+  if (key == "occ.collision_buffer_m") {
+    return ApplyDouble(key, value, &occ_collision.collision_buffer_m, line_num,
                        error_message);
   }
 
@@ -1286,6 +1258,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_squeeze.critical_ttc_lat_sec") {
     return ApplyDouble(key, value, &side_squeeze.critical_ttc_lat_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.side_coll_ttc_sec") {
+    return ApplyDouble(key, value, &side_squeeze.side_coll_ttc_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.warning_gap_m") {
@@ -1663,22 +1639,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.minimum_side_clearance_delta_m, line_num,
                        error_message);
   }
-  if (key == "lateral_escape.lateral_buffer_m") {
-    return ApplyDouble(key, value, &lateral_escape.lateral_buffer_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.steering_cmd_deg") {
-    return ApplyDouble(key, value, &lateral_escape.steering_cmd_deg, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.steering_rate_degps") {
-    return ApplyDouble(key, value, &lateral_escape.steering_rate_degps,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.decelerate_mps2") {
-    return ApplyDouble(key, value, &lateral_escape.decelerate_mps2, line_num,
-                       error_message);
-  }
   if (key == "lateral_escape.dynamics_validation_enabled") {
     return ApplyBool(key, value, &lateral_escape.dynamics_validation_enabled,
                      line_num, error_message);
@@ -1691,48 +1651,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.steering_ratio, line_num,
                        error_message);
   }
-  if (key == "lateral_escape.max_abs_articulation_angle_deg") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.max_abs_articulation_angle_deg, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.max_abs_articulation_rate_degps") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.max_abs_articulation_rate_degps,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.trailer_required_clearance_m") {
-    return ApplyDouble(key, value, &lateral_escape.trailer_required_clearance_m,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.controller_lookahead_time_sec") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.controller_lookahead_time_sec, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.controller_min_lookahead_m") {
-    return ApplyDouble(key, value, &lateral_escape.controller_min_lookahead_m,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.controller_max_lookahead_m") {
-    return ApplyDouble(key, value, &lateral_escape.controller_max_lookahead_m,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.controller_tracking_feedback_gain") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.controller_tracking_feedback_gain,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.controller_max_cross_track_error_m") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.controller_max_cross_track_error_m,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.controller_max_heading_error_deg") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.controller_max_heading_error_deg,
-                       line_num, error_message);
-  }
   if (key == "lateral_escape.tracking_test_use_planning_path") {
     return ApplyBool(key, value,
                      &lateral_escape.tracking_test_use_planning_path, line_num,
@@ -1741,10 +1659,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.stanley_controller_conf_file") {
     return ApplyString(key, value, &lateral_escape.stanley_controller_conf_file,
                        line_num, error_message);
-  }
-  if (key == "lateral_escape.require_dashed_marking") {
-    return ApplyBool(key, value, &lateral_escape.require_dashed_marking,
-                     line_num, error_message);
   }
   if (key == "lateral_escape.max_stitch_err_m") {
     return ApplyDouble(key, value, &lateral_escape.max_stitch_err_m, line_num,
@@ -1758,103 +1672,46 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.lat_search_min_width_m,
                        line_num, error_message);
   }
-  if (key == "lateral_escape.in_lane_max_offset_m") {
-    return ApplyDouble(key, value, &lateral_escape.in_lane_max_offset_m,
+  if (key == "lateral_escape.lateral_domain_m") {
+    return ApplyDouble(key, value, &lateral_escape.lateral_domain_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.occupied_obstacle_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
   }
-  if (key == "lateral_escape.neighbor_min_abs_l_m") {
-    return ApplyDouble(key, value, &lateral_escape.neighbor_min_abs_l_m,
-                       line_num, error_message);
-  }
-  auto& neighbor = lateral_escape.neighbor;
-  if (key == "lateral_escape.neighbor.enabled") {
-    return ApplyBool(key, value, &neighbor.enabled, line_num, error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_enable") {
-    return ApplyBool(key, value, &neighbor.obj_enable, line_num, error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_ttc_thr_sec") {
-    return ApplyDouble(key, value, &neighbor.obj_ttc_thr_sec, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_approach_vel_thr_mps") {
-    return ApplyDouble(key, value, &neighbor.obj_approach_vel_thr_mps, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_long_front_m") {
-    return ApplyDouble(key, value, &neighbor.obj_long_front_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_long_rear_m") {
-    return ApplyDouble(key, value, &neighbor.obj_long_rear_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_lat_thr_m") {
-    return ApplyDouble(key, value, &neighbor.obj_lat_thr_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_far_front_m") {
-    return ApplyDouble(key, value, &neighbor.obj_far_front_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.obj_far_rear_m") {
-    return ApplyDouble(key, value, &neighbor.obj_far_rear_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_enable") {
-    return ApplyBool(key, value, &neighbor.occ_enable, line_num, error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_long_front_m") {
-    return ApplyDouble(key, value, &neighbor.occ_long_front_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_long_rear_m") {
-    return ApplyDouble(key, value, &neighbor.occ_long_rear_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_lat_range_m") {
-    return ApplyDouble(key, value, &neighbor.occ_lat_range_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_preview_time_sec") {
-    return ApplyDouble(key, value, &neighbor.occ_preview_time_sec, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_preview_dt_sec") {
-    return ApplyDouble(key, value, &neighbor.occ_preview_dt_sec, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.neighbor.occ_point_min_dist_m") {
-    return ApplyDouble(key, value, &neighbor.occ_point_min_dist_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.coverage_min_m") {
-    return ApplyDouble(key, value, &lateral_escape.coverage_min_m, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.coverage_decel_mps2") {
-    return ApplyDouble(key, value, &lateral_escape.coverage_decel_mps2,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.coverage_v_min_kph") {
-    return ApplyDouble(key, value, &lateral_escape.coverage_v_min_kph, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.coverage_v_max_kph") {
-    return ApplyDouble(key, value, &lateral_escape.coverage_v_max_kph, line_num,
-                       error_message);
-  }
-  if (key == "lateral_escape.coverage_start_max_m") {
-    return ApplyDouble(key, value, &lateral_escape.coverage_start_max_m,
-                       line_num, error_message);
-  }
-  if (key == "lateral_escape.lateral_open_frames") {
-    return ApplySize(key, value, &lateral_escape.lateral_open_frames, line_num,
+  if (key == "lateral_escape.planning_clear_confirm_frames") {
+    return ApplySize(key, value,
+                     &lateral_escape.planning_clear_confirm_frames, line_num,
                      error_message);
   }
-  if (key == "lateral_escape.lateral_close_frames") {
-    return ApplySize(key, value, &lateral_escape.lateral_close_frames, line_num,
-                     error_message);
+  if (key == "lateral_escape.planning_collision_ttc_sec") {
+    return ApplyDouble(key, value, &lateral_escape.planning_collision_ttc_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_ego_collision_buffer_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.planning_ego_collision_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_obstacle_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.planning_obstacle_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_vru_obstacle_buffer_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.planning_vru_obstacle_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.low_speed_front_brake_only_kph") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.low_speed_front_brake_only_kph, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.front_critical_overlap_brake_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.front_critical_overlap_brake_m, line_num,
+                       error_message);
   }
   if (key == "virtual_scene.enabled") {
     return ApplyBool(key, value, &config->virtual_scene.enabled, line_num,
@@ -2006,33 +1863,25 @@ void ApplyTruckConfigGeometry(SafetyGuardianConfig* config) {
   double rear_m = 0.0;
   double half_width_m = 0.0;
   if (TractorBodyFromTruckConfig(&front_m, &rear_m, &half_width_m)) {
-    config->ego_region_map.ego_front_offset_m = front_m;
-    config->ego_region_map.ego_rear_offset_m = rear_m;
-    config->ego_region_map.ego_half_width_m = half_width_m;
-    config->prediction_obstacle_collision.ego_front_offset_m = front_m;
-    config->prediction_obstacle_collision.ego_rear_offset_m = rear_m;
-    config->prediction_obstacle_collision.ego_half_width_m = half_width_m;
-    config->occ_collision.ego_front_offset_m = front_m;
-    config->occ_collision.ego_rear_offset_m = rear_m;
-    config->occ_collision.ego_half_width_m = half_width_m;
-    config->planning_monitor.crosslane_ego_half_width_m = half_width_m;
-    config->planning_monitor.road_departure_ego_half_width_m = half_width_m;
+    config->ego_geometry.ego_front_offset_m = front_m;
+    config->ego_geometry.ego_rear_offset_m = rear_m;
+    config->ego_geometry.ego_half_width_m = half_width_m;
   } else {
     AWARN << "truck_config tractor geometry unavailable, using conf fallback";
   }
 
   const auto& truck = pnc::TruckConfigProvider::GetConfig();
+  auto& trailer = config->ego_geometry.trailer;
   if (truck.has_tractor_rear_axle_to_hitch()) {
-    config->trailer_collision.tractor_rear_axle_to_hitch_m =
-        truck.tractor_rear_axle_to_hitch();
+    trailer.tractor_rear_axle_to_hitch_m = truck.tractor_rear_axle_to_hitch();
   }
   double hitch_to_axle_m = 0.0;
   if (TrailerBodyFromTruckConfig(&hitch_to_axle_m, &front_m, &rear_m,
                                  &half_width_m)) {
-    config->trailer_collision.hitch_to_trailer_axle_m = hitch_to_axle_m;
-    config->trailer_collision.trailer_front_offset_m = front_m;
-    config->trailer_collision.trailer_rear_offset_m = rear_m;
-    config->trailer_collision.trailer_half_width_m = half_width_m;
+    trailer.hitch_to_trailer_axle_m = hitch_to_axle_m;
+    trailer.trailer_front_offset_m = front_m;
+    trailer.trailer_rear_offset_m = rear_m;
+    trailer.trailer_half_width_m = half_width_m;
   } else {
     AWARN << "truck_config trailer geometry unavailable, using conf fallback";
   }
@@ -2043,15 +1892,14 @@ void ApplyTruckConfigGeometry(SafetyGuardianConfig* config) {
   }
 
   AINFO << "truck_config geometry tractor front="
-        << config->ego_region_map.ego_front_offset_m
-        << " rear=" << config->ego_region_map.ego_rear_offset_m
-        << " half_w=" << config->ego_region_map.ego_half_width_m
-        << " trailer hitch="
-        << config->trailer_collision.tractor_rear_axle_to_hitch_m
-        << " axle=" << config->trailer_collision.hitch_to_trailer_axle_m
-        << " front=" << config->trailer_collision.trailer_front_offset_m
-        << " rear=" << config->trailer_collision.trailer_rear_offset_m
-        << " half_w=" << config->trailer_collision.trailer_half_width_m;
+        << config->ego_geometry.ego_front_offset_m
+        << " rear=" << config->ego_geometry.ego_rear_offset_m
+        << " half_w=" << config->ego_geometry.ego_half_width_m
+        << " trailer hitch=" << trailer.tractor_rear_axle_to_hitch_m
+        << " axle=" << trailer.hitch_to_trailer_axle_m
+        << " front=" << trailer.trailer_front_offset_m
+        << " rear=" << trailer.trailer_rear_offset_m
+        << " half_w=" << trailer.trailer_half_width_m;
 }
 
 bool LoadSafetyGuardianConfig(const std::string &file_path,

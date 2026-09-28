@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace deepway {
 namespace safety_guardian {
@@ -362,12 +364,256 @@ CollisionContactRegion CombineContactFaces(
   return fallback;
 }
 
+
+enum class EgoContactFace { kFront, kRear, kLeft, kRight };
+
+struct LocalPolygonBounds {
+  bool valid = false;
+  double min_x = std::numeric_limits<double>::infinity();
+  double max_x = -std::numeric_limits<double>::infinity();
+  double min_y = std::numeric_limits<double>::infinity();
+  double max_y = -std::numeric_limits<double>::infinity();
+};
+
+LocalPolygonBounds ComputeLocalPolygonBounds(
+    const geom::Polygon2D& polygon, const geom::Point2D& ego_reference,
+    double ego_heading) {
+  LocalPolygonBounds bounds;
+  const double cosine = std::cos(ego_heading);
+  const double sine = std::sin(ego_heading);
+  for (const auto& point : polygon) {
+    if (!geom::IsFinitePoint(point)) {
+      continue;
+    }
+    const double dx = point.x - ego_reference.x;
+    const double dy = point.y - ego_reference.y;
+    const double local_x = dx * cosine + dy * sine;
+    const double local_y = -dx * sine + dy * cosine;
+    bounds.valid = true;
+    bounds.min_x = std::min(bounds.min_x, local_x);
+    bounds.max_x = std::max(bounds.max_x, local_x);
+    bounds.min_y = std::min(bounds.min_y, local_y);
+    bounds.max_y = std::max(bounds.max_y, local_y);
+  }
+  return bounds;
+}
+
+geom::Point2D LocalToWorld(const geom::Point2D& reference, double heading,
+                           const geom::Point2D& local_point) {
+  const double cosine = std::cos(heading);
+  const double sine = std::sin(heading);
+  return geom::Point2D{reference.x + cosine * local_point.x -
+                           sine * local_point.y,
+                       reference.y + sine * local_point.x +
+                           cosine * local_point.y};
+}
+
+geom::Point2D ContactPointOnFace(EgoContactFace face,
+                                 const LocalPolygonBounds& bounds,
+                                 const CollisionQueryVehicleShape& shape) {
+  const double front = std::max(0.0, shape.ego_front_offset_m);
+  const double rear = std::max(0.0, shape.ego_rear_offset_m);
+  const double half_width =
+      std::max(0.0, shape.ego_half_width_m + shape.lateral_buffer_m);
+  geom::Point2D point;
+  if (face == EgoContactFace::kFront || face == EgoContactFace::kRear) {
+    point.x = face == EgoContactFace::kFront ? front : -rear;
+    const double lower = std::max(-half_width, bounds.min_y);
+    const double upper = std::min(half_width, bounds.max_y);
+    point.y = lower <= upper
+                  ? 0.5 * (lower + upper)
+                  : geom::Clamp(0.5 * (bounds.min_y + bounds.max_y),
+                                -half_width, half_width);
+  } else {
+    point.y = face == EgoContactFace::kLeft ? half_width : -half_width;
+    const double lower = std::max(-rear, bounds.min_x);
+    const double upper = std::min(front, bounds.max_x);
+    point.x = lower <= upper
+                  ? 0.5 * (lower + upper)
+                  : geom::Clamp(0.5 * (bounds.min_x + bounds.max_x),
+                                -rear, front);
+  }
+  return point;
+}
+
+geom::Point2D WorldToLocal(const geom::Point2D& reference, double heading,
+                           const geom::Point2D& world_point) {
+  const double dx = world_point.x - reference.x;
+  const double dy = world_point.y - reference.y;
+  const double cosine = std::cos(heading);
+  const double sine = std::sin(heading);
+  return geom::Point2D{dx * cosine + dy * sine, -dx * sine + dy * cosine};
+}
+
+geom::Polygon2D InterpolatePolygon(const geom::Polygon2D& start,
+                                   const geom::Polygon2D& end, double ratio) {
+  geom::Polygon2D result;
+  if (start.size() != end.size() || start.empty()) {
+    return ratio < 0.5 ? start : end;
+  }
+  result.reserve(start.size());
+  const double t = geom::Clamp(ratio, 0.0, 1.0);
+  for (std::size_t i = 0; i < start.size(); ++i) {
+    result.push_back(InterpolatePoint(start[i], end[i], t));
+  }
+  return result;
+}
+
+geom::Polygon2D BuildEgoBox(const geom::Point2D& reference, double heading,
+                            const CollisionQueryVehicleShape& shape) {
+  return geom::BuildVehicleBoxFromReference(
+      reference, heading, std::max(0.0, shape.ego_front_offset_m),
+      std::max(0.0, shape.ego_rear_offset_m),
+      std::max(0.0, shape.ego_half_width_m + shape.lateral_buffer_m));
+}
+
+struct EgoFaceHits {
+  bool front = false;
+  bool rear = false;
+  bool left = false;
+  bool right = false;
+};
+
+EgoFaceHits ComputeEgoFaceHits(const geom::Polygon2D& object_polygon,
+                               const geom::Polygon2D& ego_box) {
+  EgoFaceHits hits;
+  if (ego_box.size() != 4 || object_polygon.empty()) {
+    return hits;
+  }
+  hits.front = PolygonTouchesSegment(object_polygon, ego_box[0], ego_box[1]);
+  hits.right = PolygonTouchesSegment(object_polygon, ego_box[1], ego_box[2]);
+  hits.rear = PolygonTouchesSegment(object_polygon, ego_box[2], ego_box[3]);
+  hits.left = PolygonTouchesSegment(object_polygon, ego_box[3], ego_box[0]);
+  return hits;
+}
+
+std::vector<std::size_t> TouchingObstacleEdgeIndices(
+    const geom::Polygon2D& object_polygon, const geom::Point2D& side_begin,
+    const geom::Point2D& side_end) {
+  std::vector<std::size_t> edges;
+  if (object_polygon.size() < 2U) {
+    return edges;
+  }
+  const std::size_t edge_count =
+      object_polygon.size() == 2U ? 1U : object_polygon.size();
+  for (std::size_t i = 0; i < edge_count; ++i) {
+    const geom::Point2D& a = object_polygon[i];
+    const geom::Point2D& b = object_polygon[(i + 1U) % object_polygon.size()];
+    if (geom::DistanceSegmentToSegment(a, b, side_begin, side_end) <=
+        geom::kEpsilon) {
+      edges.push_back(i);
+    }
+  }
+  return edges;
+}
+
+void IncludeLocalX(const geom::Point2D& world_point,
+                   const geom::Point2D& reference, double heading, double* min_x,
+                   double* max_x) {
+  if (min_x == nullptr || max_x == nullptr || !geom::IsFinitePoint(world_point)) {
+    return;
+  }
+  const geom::Point2D local = WorldToLocal(reference, heading, world_point);
+  *min_x = std::min(*min_x, local.x);
+  *max_x = std::max(*max_x, local.x);
+}
+
+bool ProjectObstacleOntoSideX(const geom::Polygon2D& clear_object_polygon,
+                              const geom::Polygon2D& hit_object_polygon,
+                              const std::vector<std::size_t>& hit_edges,
+                              const CollisionContactDetail& clear_contact,
+                              double* min_x, double* max_x) {
+  if (min_x == nullptr || max_x == nullptr || clear_object_polygon.empty()) {
+    return false;
+  }
+  *min_x = std::numeric_limits<double>::infinity();
+  *max_x = -std::numeric_limits<double>::infinity();
+  const bool same_topology =
+      !hit_edges.empty() &&
+      clear_object_polygon.size() == hit_object_polygon.size();
+  if (same_topology) {
+    for (const std::size_t edge : hit_edges) {
+      const std::size_t a = edge % clear_object_polygon.size();
+      const std::size_t b = (edge + 1U) % clear_object_polygon.size();
+      IncludeLocalX(clear_object_polygon[a], clear_contact.ego_reference,
+                    clear_contact.ego_heading, min_x, max_x);
+      IncludeLocalX(clear_object_polygon[b], clear_contact.ego_reference,
+                    clear_contact.ego_heading, min_x, max_x);
+    }
+  } else {
+    for (const auto& point : clear_object_polygon) {
+      IncludeLocalX(point, clear_contact.ego_reference, clear_contact.ego_heading,
+                    min_x, max_x);
+    }
+  }
+  return std::isfinite(*min_x) && std::isfinite(*max_x);
+}
+
+CollisionContactRegion LongitudinalRegionFromHits(const EgoFaceHits& hits) {
+  if (hits.front && !hits.rear) {
+    return CollisionContactRegion::FRONT;
+  }
+  if (hits.rear && !hits.front) {
+    return CollisionContactRegion::REAR;
+  }
+  return CollisionContactRegion::UNKNOWN;
+}
+
+EgoContactFace FaceFromRegion(CollisionContactRegion region) {
+  switch (region) {
+    case CollisionContactRegion::FRONT:
+    case CollisionContactRegion::FRONT_LEFT:
+    case CollisionContactRegion::FRONT_RIGHT:
+      return EgoContactFace::kFront;
+    case CollisionContactRegion::REAR:
+    case CollisionContactRegion::REAR_LEFT:
+    case CollisionContactRegion::REAR_RIGHT:
+      return EgoContactFace::kRear;
+    case CollisionContactRegion::LEFT:
+      return EgoContactFace::kLeft;
+    case CollisionContactRegion::RIGHT:
+      return EgoContactFace::kRight;
+    case CollisionContactRegion::UNKNOWN:
+    default:
+      return EgoContactFace::kFront;
+  }
+}
+
+CollisionContactRegion ClassifySideProjection(
+    bool hit_left, const EgoFaceHits& hit_faces, double proj_min_x,
+    double proj_max_x, const CollisionQueryVehicleShape& shape) {
+  const double front = std::max(0.0, shape.ego_front_offset_m);
+  const double rear = std::max(0.0, shape.ego_rear_offset_m);
+  constexpr double kOnSegmentTolM = 1.0e-3;
+  constexpr double kCornerTolM = 0.15;
+  if (proj_min_x > front + kOnSegmentTolM) {
+    return CollisionContactRegion::FRONT;
+  }
+  if (proj_max_x < -rear - kOnSegmentTolM) {
+    return CollisionContactRegion::REAR;
+  }
+  const double overlap_min = std::max(proj_min_x, -rear);
+  const double overlap_max = std::min(proj_max_x, front);
+  const bool near_front = overlap_min >= front - kCornerTolM;
+  const bool near_rear = overlap_max <= -rear + kCornerTolM;
+  if (hit_faces.front && near_front && !near_rear) {
+    return hit_left ? CollisionContactRegion::FRONT_LEFT
+                    : CollisionContactRegion::FRONT_RIGHT;
+  }
+  if (hit_faces.rear && near_rear && !near_front) {
+    return hit_left ? CollisionContactRegion::REAR_LEFT
+                    : CollisionContactRegion::REAR_RIGHT;
+  }
+  return hit_left ? CollisionContactRegion::LEFT : CollisionContactRegion::RIGHT;
+}
+
 CollisionContactRegion ClassifyContactRegion(
     const geom::Polygon2D& object_polygon,
     const geom::Point2D& contact_point,
     const geom::Point2D& ego_reference,
     double ego_heading,
-    const CollisionQueryVehicleShape& shape) {
+    const CollisionQueryVehicleShape& shape,
+    uint8_t* overlap_face_mask) {
   const CollisionContactRegion fallback = ClassifyContactRegionByNearestFace(
       contact_point, ego_reference, ego_heading, shape);
   const auto ego_box = geom::BuildVehicleBoxFromReference(
@@ -386,6 +632,21 @@ CollisionContactRegion ClassifyContactRegion(
       PolygonTouchesSegment(object_polygon, ego_box[2], ego_box[3]);
   const bool hit_left =
       PolygonTouchesSegment(object_polygon, ego_box[3], ego_box[0]);
+  if (overlap_face_mask != nullptr) {
+    *overlap_face_mask = 0;
+    if (hit_front) {
+      *overlap_face_mask |= kEgoOverlapFaceFront;
+    }
+    if (hit_rear) {
+      *overlap_face_mask |= kEgoOverlapFaceRear;
+    }
+    if (hit_left) {
+      *overlap_face_mask |= kEgoOverlapFaceLeft;
+    }
+    if (hit_right) {
+      *overlap_face_mask |= kEgoOverlapFaceRight;
+    }
+  }
   if (!hit_front && !hit_rear && !hit_left && !hit_right) {
     return fallback;
   }
@@ -484,6 +745,8 @@ CollisionContactDetail RefineFirstOverlap(
                             0.05))));
   double lower_ratio = 0.0;
   double upper_ratio = 0.0;
+  CollisionContactDetail lower_detail = start_detail;
+  CollisionContactDetail previous_detail = start_detail;
   CollisionContactDetail upper_detail;
   bool bracketed = false;
   for (int i = 1; i <= sample_count; ++i) {
@@ -495,10 +758,12 @@ CollisionContactDetail RefineFirstOverlap(
       lower_ratio =
           static_cast<double>(i - 1) / static_cast<double>(sample_count);
       upper_ratio = ratio;
+      lower_detail = previous_detail;
       upper_detail = detail;
       bracketed = true;
       break;
     }
+    previous_detail = detail;
   }
   if (!bracketed) {
     return result;
@@ -513,9 +778,17 @@ CollisionContactDetail RefineFirstOverlap(
       upper_detail = detail;
     } else {
       lower_ratio = middle_ratio;
+      lower_detail = detail;
     }
   }
-  return upper_detail;
+
+  CollisionContactDetail annotated_detail = upper_detail;
+  RefineContactRegion(
+      lower_detail, upper_detail,
+      ProjectCollisionObjectPolygon(object, lower_detail.time_sec),
+      ProjectCollisionObjectPolygon(object, upper_detail.time_sec), shape,
+      &annotated_detail, options.contact_region_refine_iterations);
+  return annotated_detail;
 }
 
 void UpdateShapeResult(const CollisionQueryObject& object,
@@ -573,6 +846,27 @@ void UpdatePolygonSampleResult(const CollisionQueryObject& object,
   ++shape_result->precise_distance_count;
   if (distance_m <= geom::kEpsilon) {
     shape_result->has_overlap = true;
+    CollisionQueryContact first_contact;
+    first_contact.valid = true;
+    first_contact.overlap = true;
+    first_contact.object_id = object.id;
+    first_contact.object_index = object.index;
+    first_contact.clearance_m = distance_m;
+    first_contact.path_s_begin = sample.path_s_begin;
+    first_contact.path_s_end = sample.path_s_end;
+    first_contact.time_begin = sample.time_begin;
+    first_contact.time_end = sample.time_end;
+    first_contact.object_center = CollisionPolygonCenter(object_polygon);
+    first_contact.object_dynamic = IsDynamicObject(object);
+    first_contact.object_has_velocity = object.has_velocity;
+    first_contact.object_vx = object.vx;
+    first_contact.object_vy = object.vy;
+    first_contact.ego_polygon = sample.polygon;
+    first_contact.object_polygon = object_polygon;
+    if (!shape_result->first_overlap.valid ||
+        sample.time_begin < shape_result->first_overlap.time_begin) {
+      shape_result->first_overlap = std::move(first_contact);
+    }
   }
   if (!IsBetterContact(distance_m, *shape_result)) {
     return;
@@ -767,10 +1061,151 @@ CollisionContactDetail DescribeCollisionContact(
   detail.ego_heading = ego_heading;
   detail.object_center = CollisionPolygonCenter(object_polygon);
   detail.point = RepresentativeContactPoint(ego_polygon, object_polygon);
-  detail.region = ClassifyContactRegion(object_polygon, detail.point,
-                                        ego_reference, ego_heading, shape);
+  detail.region = ClassifyContactRegion(
+      object_polygon, detail.point, ego_reference, ego_heading, shape,
+      &detail.overlap_face_mask);
   detail.body = shape.body;
   return detail;
+}
+
+
+bool RefineContactRegion(
+    const CollisionContactDetail& clear_contact,
+    const CollisionContactDetail& hit_contact,
+    const geometry::Polygon2D& clear_object_polygon,
+    const geometry::Polygon2D& hit_object_polygon,
+    const CollisionQueryVehicleShape& shape,
+    CollisionContactDetail* annotated_hit_contact,
+    int refine_iterations) {
+  if (annotated_hit_contact == nullptr) {
+    return false;
+  }
+  *annotated_hit_contact = hit_contact;
+  if (!clear_contact.valid || !hit_contact.valid ||
+      clear_object_polygon.empty() || hit_object_polygon.empty() ||
+      !geom::IsFinitePoint(clear_contact.ego_reference) ||
+      !geom::IsFinitePoint(hit_contact.ego_reference) ||
+      !geom::IsFinite(clear_contact.ego_heading) ||
+      !geom::IsFinite(hit_contact.ego_heading)) {
+    return false;
+  }
+
+  double lower_ratio = 0.0;
+  double upper_ratio = 1.0;
+  CollisionContactDetail lower_contact = clear_contact;
+  CollisionContactDetail upper_contact = hit_contact;
+  geom::Polygon2D lower_object = clear_object_polygon;
+  geom::Polygon2D upper_object = hit_object_polygon;
+  const int bisections = std::max(0, refine_iterations);
+  const bool can_interpolate =
+      clear_object_polygon.size() == hit_object_polygon.size();
+  for (int iteration = 0; iteration < bisections && can_interpolate;
+       ++iteration) {
+    const double middle_ratio = 0.5 * (lower_ratio + upper_ratio);
+    const geom::Point2D reference = InterpolatePoint(
+        clear_contact.ego_reference, hit_contact.ego_reference, middle_ratio);
+    const double heading = InterpolateHeading(
+        clear_contact.ego_heading, hit_contact.ego_heading, middle_ratio);
+    const geom::Polygon2D middle_object = InterpolatePolygon(
+        clear_object_polygon, hit_object_polygon, middle_ratio);
+    const geom::Polygon2D ego_polygon = BuildEgoBox(reference, heading, shape);
+    const bool overlap =
+        geom::DistancePolygonToPolygon(ego_polygon, middle_object) <=
+        geom::kEpsilon;
+    CollisionContactDetail middle_contact = DescribeCollisionContact(
+        ego_polygon, middle_object, reference, heading, shape,
+        clear_contact.time_sec +
+            (hit_contact.time_sec - clear_contact.time_sec) * middle_ratio,
+        clear_contact.path_s +
+            (hit_contact.path_s - clear_contact.path_s) * middle_ratio);
+    if (clear_contact.articulation_angle_valid &&
+        hit_contact.articulation_angle_valid) {
+      middle_contact.articulation_angle_valid = true;
+      middle_contact.articulation_angle_rad = InterpolateHeading(
+          clear_contact.articulation_angle_rad,
+          hit_contact.articulation_angle_rad, middle_ratio);
+    }
+    if (overlap) {
+      upper_ratio = middle_ratio;
+      upper_contact = middle_contact;
+      upper_object = middle_object;
+    } else {
+      lower_ratio = middle_ratio;
+      lower_contact = middle_contact;
+      lower_object = middle_object;
+    }
+  }
+
+  const geom::Polygon2D hit_ego =
+      BuildEgoBox(upper_contact.ego_reference, upper_contact.ego_heading, shape);
+  const EgoFaceHits hits = ComputeEgoFaceHits(upper_object, hit_ego);
+  CollisionContactRegion first_region = LongitudinalRegionFromHits(hits);
+  if (hits.left && hits.right) {
+    if (first_region == CollisionContactRegion::UNKNOWN) {
+      first_region = ClassifyContactRegionByNearestFace(
+          upper_contact.point, upper_contact.ego_reference,
+          upper_contact.ego_heading, shape);
+    }
+  } else if (hits.left || hits.right) {
+    const bool hit_left = hits.left;
+    const geom::Point2D side_begin =
+        hit_left ? hit_ego[3] : hit_ego[1];
+    const geom::Point2D side_end = hit_left ? hit_ego[0] : hit_ego[2];
+    const auto touching_edges =
+        TouchingObstacleEdgeIndices(upper_object, side_begin, side_end);
+    double proj_min_x = 0.0;
+    double proj_max_x = 0.0;
+    if (ProjectObstacleOntoSideX(lower_object, upper_object, touching_edges,
+                                 lower_contact, &proj_min_x, &proj_max_x)) {
+      first_region = ClassifySideProjection(hit_left, hits, proj_min_x,
+                                            proj_max_x, shape);
+    } else {
+      first_region =
+          hit_left ? CollisionContactRegion::LEFT : CollisionContactRegion::RIGHT;
+    }
+  } else if (first_region == CollisionContactRegion::UNKNOWN) {
+    first_region = ClassifyContactRegionByNearestFace(
+        upper_contact.point, upper_contact.ego_reference,
+        upper_contact.ego_heading, shape);
+  }
+
+  if (first_region == CollisionContactRegion::UNKNOWN) {
+    return false;
+  }
+
+  const LocalPolygonBounds contact_bounds = ComputeLocalPolygonBounds(
+      upper_object, upper_contact.ego_reference, upper_contact.ego_heading);
+  geom::Point2D local_point =
+      ContactPointOnFace(FaceFromRegion(first_region), contact_bounds, shape);
+  if (first_region == CollisionContactRegion::FRONT_LEFT ||
+      first_region == CollisionContactRegion::FRONT_RIGHT ||
+      first_region == CollisionContactRegion::REAR_LEFT ||
+      first_region == CollisionContactRegion::REAR_RIGHT) {
+    const double front = std::max(0.0, shape.ego_front_offset_m);
+    const double rear = std::max(0.0, shape.ego_rear_offset_m);
+    const double half_width =
+        std::max(0.0, shape.ego_half_width_m + shape.lateral_buffer_m);
+    local_point.x =
+        (first_region == CollisionContactRegion::FRONT_LEFT ||
+         first_region == CollisionContactRegion::FRONT_RIGHT)
+            ? front
+            : -rear;
+    local_point.y =
+        (first_region == CollisionContactRegion::FRONT_LEFT ||
+         first_region == CollisionContactRegion::REAR_LEFT)
+            ? half_width
+            : -half_width;
+  }
+
+  annotated_hit_contact->region = first_region;
+  annotated_hit_contact->point = LocalToWorld(
+      upper_contact.ego_reference, upper_contact.ego_heading, local_point);
+  annotated_hit_contact->time_sec = upper_contact.time_sec;
+  annotated_hit_contact->path_s = upper_contact.path_s;
+  annotated_hit_contact->ego_reference = upper_contact.ego_reference;
+  annotated_hit_contact->ego_heading = upper_contact.ego_heading;
+  annotated_hit_contact->overlap_face_mask = upper_contact.overlap_face_mask;
+  return true;
 }
 
 CollisionQueryResult QueryPathCollision(

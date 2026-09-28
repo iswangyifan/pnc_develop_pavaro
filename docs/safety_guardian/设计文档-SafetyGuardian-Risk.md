@@ -9,11 +9,14 @@
 | 配置 | `modules/configs/safety_guardian/safety_guardian.conf` |
 | 代码 | `modules/safety_guardian/tasks/risk/`、`common/risk/` |
 | 事实基线 | 以当前分支代码为准 |
-| 不在本文 | SearchSpace / 轨迹搜索的完整算法（只写 Risk 必须兑现的下游合同；Active 见 [设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md)） |
+| 不在本文 | SearchSpace / 轨迹搜索的完整算法（只写 Risk 必须兑现的下游合同；Action 见 [tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)） |
 
 分类预警的 HMI 几何门槛、连续帧闩锁与 ROI 细节见
 [SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)。
-本文管账本合同、severity 尺子与约束票；Action 算法见 Active。
+本文管账本合同、severity 尺子与约束票；Action 算法见
+[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、
+[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、
+[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)。
 
 ---
 
@@ -25,7 +28,7 @@ Risk **只识别、记账、告警**，不选轨迹、不发控制。
 
 | 出口 | 类型 | 谁读 | 谁写 |
 |---|---|---|---|
-| `RiskLedger` / `RiskEvidence` | 动作合同 | `SearchSpaceTask` → 搜轨迹 | 11 路分类 + 编队 + 规划/动力学（WARNING 记账） |
+| `RiskLedger` / `RiskEvidence` | 动作合同 | `SearchSpaceTask` → 搜轨迹 | 预测前向重叠 + 11 路分类 + 编队 + 规划/动力学（WARNING 记账） |
 | `alarms.*` | HMI | 对外 `SafetyOutput`（帧末 hold + 权限门控） | 11 路分类 + 道路偏离 + 侧翻 |
 | `ModelIssue` | 诊断 / debug | 日志与可视化 | 规划监控、轨迹合法性、动力学监控（与账本双写） |
 
@@ -103,7 +106,7 @@ Builders（世界模型 / 自车 / 规划）
 | `min_lateral_offset_m` | **否**，只读 primary | 横向避让下限；符号 +右 / -左；`nullopt` 用配置 `lateral_shift_m` |
 | `target_deceleration_mps2` | **否**，只读 primary | 刹车目标减速度（正值）；`nullopt` 用盒内最大减速度；禁刹时忽略 |
 
-预测碰撞、OCC **不写账本**（只写 `CollisionEventDebug`，`source` 为 `PREDICTION` / `OCC`）。HMI 仍走 `alarms.*`，与账本独立。
+OCC **不写账本**（只写 `CollisionEventDebug`，`source` 为 `OCC`）。预测障碍的 **前向** 车身重叠（`FRONT` / `FRONT_LEFT` / `FRONT_RIGHT`）同帧写入 `FRONT_VEHICLE` / `FRONT_VRU` 账本；侧向 / 后向重叠仍只写 debug 事件。HMI 仍走 `alarms.*`，与账本独立。
 
 ### 3.2 Ledger 行为
 
@@ -123,7 +126,7 @@ SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门�
 
 只检测 **预测时域内的车身多边形重叠**。缓冲带 / 近失不报。
 
-`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（severity=WARNING）；`warning_ttc < t ≤ horizon` 只填 `collision_info`，供分类告警拦截判断。SearchSpace **不读** 这两路几何结果。
+`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（事件 severity 仍是 WARNING）。接触区为前向（`FRONT` / `FRONT_LEFT` / `FRONT_RIGHT`）时，**同帧**再写一条账本：VRU → `FRONT_VRU`，其余（含 UNKNOWN）→ `FRONT_VEHICLE`。碰撞 TTC 只写 `CollisionInfo.ttc_sec`（初次侵入时刻，由无碰/有碰采样二分，不是 0.2 s 网格），账本 severity 用这个值对照分类前车 / 前 VRU 阈值：`≤ critical_ttc`（默认 0.8 s）CRITICAL，`≤ imminent_ttc`（默认 1.5 s）IMMINENT，否则 WARNING。不要求连续帧、同向或所需减速度。侧向 / 后向重叠不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。SearchSpace **不读** debug 事件 / `collision_info`，只读账本。
 
 ### 4.2 OCC `OCC_COLLISION`
 
@@ -174,10 +177,10 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 ### 5.1 预测障碍碰撞 `PredictionObstacleCollisionTask`
 
-- **不写账本**。
+- **前向** 车身重叠写账本：`FRONT_VEHICLE` / `FRONT_VRU`，severity 按碰撞 TTC 分档（见 4.1）；侧向 / 后向不写。
 - 填障碍物 `collision_info`（分类告警可用来判断拦截）。
-- `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，不分 IMMINENT / CRITICAL。
-- **不写 HMI**，不输出建议减速度。
+- `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，事件本身不分 IMMINENT / CRITICAL。
+- **不写 HMI**，不输出建议减速度。分类告警仍可在连续帧闩锁后再写一条同 type 证据。
 
 ### 5.2 OCC `OccCollisionTask`
 
@@ -300,7 +303,9 @@ WARNING、后向接近、前盲区、规划、动力学 **不当 primary**。没
 
 ### 8.2 合约束（关轴）
 
-有 primary 之后，把账本按 type/severity 分档打开/关闭统一动作盒（本车道 / 旁车道 / 仅刹车 / 小刹）。后向只关旁车道变道侧，前方 IMM+ 时不否决仅刹车。细节见 Active。
+有 primary 之后，把账本按 type/severity 分档打开/关闭统一动作盒（本车道 / 旁车道 / 仅刹车 / 小刹）。后向只关旁车道变道侧，前方 IMM+ 时不否决仅刹车。细节见
+[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md) 与
+[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)（现行已不再用五档开盒）。
 
 ### 8.3 搜轨迹顺序
 
@@ -316,7 +321,7 @@ Search **只认盒子**：本车道 → 本车道+小刹 → 刹得住才仅刹�
 - 不根据 `alarms.active` 开动作盒。
 - 规划 / 动力学进 Ledger（WARNING），**不**驱动 SearchSpace 开盒。
 - `InputHealthTask` 当前不产出。
-- 预测 / OCC **不写账本**，只写 `CollisionEventDebug`。
+- OCC **不写账本**，只写 `CollisionEventDebug`。预测只把 **前向** 车身重叠写入账本。
 - Risk 不实现多边形距离、不画可视化、不发 `GuardianOutput` 控制量。
 
 ---

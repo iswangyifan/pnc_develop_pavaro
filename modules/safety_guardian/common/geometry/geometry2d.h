@@ -429,6 +429,56 @@ inline Polygon2D BuildVehicleBoxFromReference(const Point2D& reference,
   return polygon;
 }
 
+// Outward offset of a closed polygon by buffer_m on every side. 0 is a no-op.
+inline Polygon2D InflatePolygon(const Polygon2D& src, double buffer_m) {
+  const double buffer = std::max(0.0, buffer_m);
+  if (buffer <= kEpsilon || src.size() < 3U) {
+    return src;
+  }
+  const std::size_t n = src.size();
+  double area2 = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const Point2D& a = src[i];
+    const Point2D& b = src[(i + 1U) % n];
+    area2 += a.x * b.y - b.x * a.y;
+  }
+  const double sign = area2 >= 0.0 ? 1.0 : -1.0;
+  Polygon2D out;
+  out.reserve(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    const Point2D& prev = src[(i + n - 1U) % n];
+    const Point2D& cur = src[i];
+    const Point2D& next = src[(i + 1U) % n];
+    Point2D e0{cur.x - prev.x, cur.y - prev.y};
+    Point2D e1{next.x - cur.x, next.y - cur.y};
+    const double l0 = std::hypot(e0.x, e0.y);
+    const double l1 = std::hypot(e1.x, e1.y);
+    if (l0 <= kEpsilon || l1 <= kEpsilon) {
+      out.push_back(cur);
+      continue;
+    }
+    e0.x /= l0;
+    e0.y /= l0;
+    e1.x /= l1;
+    e1.y /= l1;
+    const Point2D n0{-sign * e0.y, sign * e0.x};
+    const Point2D n1{-sign * e1.y, sign * e1.x};
+    Point2D bisector{n0.x + n1.x, n0.y + n1.y};
+    const double bl = std::hypot(bisector.x, bisector.y);
+    if (bl <= kEpsilon) {
+      out.push_back({cur.x + n0.x * buffer, cur.y + n0.y * buffer});
+      continue;
+    }
+    bisector.x /= bl;
+    bisector.y /= bl;
+    const double d = n0.x * bisector.x + n0.y * bisector.y;
+    const double miter = std::fabs(d) > 1.0e-3 ? buffer / d : buffer;
+    const double scale = std::min(miter, buffer * 4.0);
+    out.push_back({cur.x + bisector.x * scale, cur.y + bisector.y * scale});
+  }
+  return out;
+}
+
 inline Polygon2D ConvexHull(std::vector<Point2D> points) {
   points.erase(std::remove_if(points.begin(), points.end(),
                               [](const Point2D& point) {

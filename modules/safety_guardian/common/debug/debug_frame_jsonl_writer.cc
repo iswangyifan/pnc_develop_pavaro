@@ -548,6 +548,10 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
   WriteNumber(space.lat_search_buffer_m, output);
   *output << ",\"lat_search_min_width_m\":";
   WriteNumber(space.lat_search_min_width_m, output);
+  *output << ",\"lateral_domain_m\":";
+  WriteNumber(space.lateral_domain_m, output);
+  *output << ",\"obstacle_buffer_m\":";
+  WriteNumber(space.obstacle_buffer_m, output);
   *output << ",\"ego_l_m\":";
   WriteNumber(space.ego_l_m, output);
   *output << ",\"occupied\":";
@@ -567,7 +571,15 @@ void WriteSearchSpace(const TrajectorySearchSpace& space, std::ostream* output) 
 
 void WriteLateralEscape(const DebugLateralEscape& lateral_escape,
                         std::ostream* output) {
-  *output << "{\"enabled\":" << (lateral_escape.enabled ? "true" : "false")
+  *output << "{\"avoidance_state\":\""
+          << JsonEscape(lateral_escape.avoidance_state)
+          << "\",\"avoidance_mode\":\""
+          << JsonEscape(lateral_escape.avoidance_mode)
+          << "\",\"avoidance_reason\":\""
+          << JsonEscape(lateral_escape.avoidance_reason)
+          << "\",\"planning_clear_exit_count\":"
+          << lateral_escape.planning_clear_exit_count
+          << ",\"enabled\":" << (lateral_escape.enabled ? "true" : "false")
           << ",\"evaluated\":"
           << (lateral_escape.evaluated ? "true" : "false")
           << ",\"selected_direction\":\""

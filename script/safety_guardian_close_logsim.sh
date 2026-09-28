@@ -95,6 +95,7 @@ usage() {
   echo "  --input-frame vehicle|world   default: vehicle"
   echo "  --switch-on-warning"
   echo "  --hold-hnp                    after SG activation, keep HNP_CONTROL"
+  echo "  (steer/brake execute on first valid Guardian command; debounce default 0)"
   echo "  --inject-guardian-brake <m/s2>  Guardian deceleration injection"
   echo "  --inject-guardian-steer <deg>   Guardian instantaneous steering injection"
   echo "  --inject-start <seconds>     default: 5"
@@ -447,6 +448,7 @@ export SAFETY_CLOSE_MODE="$MODE"
 export SAFETY_CLOSE_INPUT_FRAME="$INPUT_FRAME"
 export SAFETY_CLOSE_SWITCH_ON_WARNING="$SWITCH_ON_WARNING"
 export SAFETY_CLOSE_HOLD_HNP="$HOLD_HNP"
+export SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC="${SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC:-0}"
 if [ -n "$INJECT_GUARDIAN_BRAKE" ]; then export SAFETY_CLOSE_INJECT_GUARDIAN_BRAKE="$INJECT_GUARDIAN_BRAKE"; fi
 if [ -n "$INJECT_GUARDIAN_STEER" ]; then export SAFETY_CLOSE_INJECT_GUARDIAN_STEER="$INJECT_GUARDIAN_STEER"; fi
 export SAFETY_CLOSE_INJECT_START_SEC="$INJECT_START_SEC"

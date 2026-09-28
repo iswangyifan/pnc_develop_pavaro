@@ -62,16 +62,16 @@ WorldModelHistoryPoint MakeHistoryPoint(double x, double y, double theta,
 SafetyGuardianConfig MakeRegionMapConfig(bool clamp_to_lead) {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.front_driving_lateral_offset_m = 0.5;
   config.ego_region_map.front_driving_max_s_m = 80.0;
   config.ego_region_map.front_driving_stop_speed_mps = 0.2;
   config.ego_region_map.front_driving_clamp_to_lead = clamp_to_lead;
   config.ego_region_map.front_driving_lead_bound_margin_m = 0.0;
   config.ego_region_map.cut_in_adjacent_lane_count = 1.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
   return config;
 }
 
@@ -370,11 +370,11 @@ void TestCutInClampedToLeadRear() {
 void TestFrontBlindIsEgoWidthStripAheadOfBumper() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.front_blind_length_m = 7.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "front-blind strip init");
@@ -406,11 +406,11 @@ void TestFrontBlindIsEgoWidthStripAheadOfBumper() {
 void TestFrontBlindFollowsCurvedPath() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.front_blind_length_m = 7.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "front-blind curved-path init");
@@ -435,12 +435,12 @@ void TestFrontBlindFollowsCurvedPath() {
 void TestFrontBlindClampedToLeadRear() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.front_blind_length_m = 7.0;
   config.ego_region_map.front_driving_lead_bound_margin_m = 0.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "front-blind lead clamp init");
@@ -467,12 +467,12 @@ void TestFrontBlindClampedToLeadRear() {
 void TestFrontBlindKeepsLengthWhenLeadFartherThan7m() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.front_blind_length_m = 7.0;
   config.ego_region_map.front_driving_lead_bound_margin_m = 0.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "front-blind far-lead init");
@@ -797,18 +797,18 @@ void FillValidTrailer(InputSnapshot* input, double articulation_rad) {
 void TestSideBandsIncludeTrailerWhenPoseValid() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.side_longitudinal_extend_m = 3.0;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
   config.ego_region_map.high_risk_rear_extend_m = 3.0;
-  config.trailer_collision.enabled = true;
-  config.trailer_collision.tractor_rear_axle_to_hitch_m = 0.3;
-  config.trailer_collision.hitch_to_trailer_axle_m = 9.0;
-  config.trailer_collision.trailer_front_offset_m = 9.85;
-  config.trailer_collision.trailer_rear_offset_m = 3.07;
-  config.trailer_collision.trailer_half_width_m = 1.275;
+  config.ego_geometry.trailer.enabled = true;
+  config.ego_geometry.trailer.tractor_rear_axle_to_hitch_m = 0.3;
+  config.ego_geometry.trailer.hitch_to_trailer_axle_m = 9.0;
+  config.ego_geometry.trailer.trailer_front_offset_m = 9.85;
+  config.ego_geometry.trailer.trailer_rear_offset_m = 3.07;
+  config.ego_geometry.trailer.trailer_half_width_m = 1.275;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "trailer side-band init");
@@ -850,13 +850,13 @@ void TestSideBandsIncludeTrailerWhenPoseValid() {
 void TestSideBandsTractorOnlyExtendRear() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.side_longitudinal_extend_m = 3.0;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
   config.ego_region_map.high_risk_rear_extend_m = 3.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "tractor-only side-band init");
@@ -894,18 +894,18 @@ void TestSideBandsTractorOnlyExtendRear() {
 SafetyGuardianConfig MakeTrailerRegionConfig() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.rear_lane_count = 3.0;
   config.ego_region_map.default_lane_width_m = 3.75;
   config.world_model.history_retain_length_m = 50.0;
-  config.trailer_collision.enabled = true;
-  config.trailer_collision.tractor_rear_axle_to_hitch_m = 0.3;
-  config.trailer_collision.hitch_to_trailer_axle_m = 9.0;
-  config.trailer_collision.trailer_front_offset_m = 9.85;
-  config.trailer_collision.trailer_rear_offset_m = 3.07;
-  config.trailer_collision.trailer_half_width_m = 1.275;
+  config.ego_geometry.trailer.enabled = true;
+  config.ego_geometry.trailer.tractor_rear_axle_to_hitch_m = 0.3;
+  config.ego_geometry.trailer.hitch_to_trailer_axle_m = 9.0;
+  config.ego_geometry.trailer.trailer_front_offset_m = 9.85;
+  config.ego_geometry.trailer.trailer_rear_offset_m = 3.07;
+  config.ego_geometry.trailer.trailer_half_width_m = 1.275;
   return config;
 }
 
@@ -1052,14 +1052,14 @@ void TestRearAreaFollowsArticulatedTrailerTail() {
 void TestHighRiskFrontFollowsCurvedPath() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.high_risk_lateral_m = 1.0;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
   config.ego_region_map.high_risk_rear_extend_m = 3.0;
   config.ego_region_map.front_driving_max_s_m = 80.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "high-risk curve init");
@@ -1087,13 +1087,13 @@ void TestHighRiskFrontFollowsCurvedPath() {
 void TestHighRiskFrontShortensAtStop() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
   config.ego_region_map.high_risk_rear_extend_m = 3.0;
   config.ego_region_map.front_driving_stop_speed_mps = 0.2;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "high-risk stop init");
@@ -1123,12 +1123,12 @@ void TestHighRiskFrontShortensAtStop() {
 void TestHighRiskFrontCappedAtExtendAlongPath() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
   config.ego_region_map.front_driving_max_s_m = 80.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "high-risk 8 m cap init");

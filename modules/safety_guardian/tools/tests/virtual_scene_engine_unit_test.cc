@@ -309,14 +309,17 @@ void TestMoveToActionLine() {
   engine.Tick(MakeMovingEgo(0.0, 10.0));
   const auto mid = engine.Tick(MakeMovingEgo(1.0, 10.0));
   ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
-             45.0, 1.0e-2, "MOVE_TO mid s");
+             45.0, 1.0e-2, "MOVE_TO mid x is relative to spawn-frozen virtual ego");
   ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().position().y(),
              1.75, 1.0e-2, "MOVE_TO mid l");
   ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().velocity().x(),
-             15.0, 1.0e-2, "MOVE_TO mid vx = ego + 5");
+             15.0, 1.0e-2, "MOVE_TO mid vx is ghost speed plus relative");
+  ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().heading(),
+             std::atan2(-1.75, 15.0), 1.0e-3,
+             "heading follows (vx, vy)");
   const auto end = engine.Tick(MakeMovingEgo(2.0, 10.0));
   ExpectNear(end.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
-             50.0, 1.0e-2, "MOVE_TO end s");
+             50.0, 1.0e-2, "MOVE_TO end x is relative to spawn-frozen virtual ego");
   ExpectNear(end.prediction.prediction_obstacle(0).perception_obstacle().position().y(),
              0.0, 1.0e-2, "MOVE_TO end l");
 }
@@ -412,6 +415,39 @@ void TestOnTimeDoesNotRespawnAfterLastAction() {
              "ON_TIME must not respawn after the scene ends");
 }
 
+void TestMoveToDoesNotChaseWhenEgoYaws() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("no_chase");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(20.0);
+  object->mutable_spawn()->set_y_m(3.0);
+  object->set_lifetime_sec(20.0);
+  auto* move = object->add_action();
+  move->set_type(VirtualSceneMotion::MOVE_TO);
+  move->set_target_x_m(20.0);
+  move->set_target_y_m(3.0);
+  move->set_duration_sec(5.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init yaw MOVE_TO: " + error);
+  engine.Tick(MakeEgo(0.0, 0.0, false));
+  VirtualSceneEgoInput yawed = MakeEgo(1.0, 0.0, false);
+  yawed.world_heading = 30.0 * std::acos(-1.0) / 180.0;
+  const auto tick = engine.Tick(yawed);
+  ExpectTrue(tick.prediction.prediction_obstacle_size() == 1,
+             "yawed MOVE_TO still visible");
+  const double y =
+      tick.prediction.prediction_obstacle(0).perception_obstacle().position().y();
+  ExpectTrue(std::fabs(y - 3.0) > 1.0,
+             "MOVE_TO must not keep live-frame y when ego yaws");
+}
+
 void TestOnTimeWaitsDelay() {
   VirtualSceneEngine engine;
   std::string error;
@@ -420,6 +456,7 @@ void TestOnTimeWaitsDelay() {
                                      0.0),
                          1, VirtualSceneTrigger::ON_TIME, 2.0, &error),
              "init ON_TIME delay: " + error);
+  // First loc-valid tick latches origin at t=1; spawn at origin+delay.
   const auto too_early = engine.Tick(MakeEgo(1.0, 10.0, false));
   ExpectTrue(!too_early.running &&
                  too_early.prediction.prediction_obstacle_size() == 0,
@@ -432,6 +469,145 @@ void TestOnTimeWaitsDelay() {
   ExpectTrue(on_time.running &&
                  on_time.prediction.prediction_obstacle_size() == 1,
              "spawn at origin+delay");
+}
+
+void TestOnTimeDelayRestartsAfterTimestampRewind() {
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(MakeLibrary(VirtualSceneMotion::CONSTANT_VELOCITY,
+                                     VirtualSceneShape::PREDICTION, 40.0, 0.0,
+                                     0.0),
+                         1, VirtualSceneTrigger::ON_TIME, 2.0, &error),
+             "init ON_TIME rewind: " + error);
+  // Wall/pre-clock stamp, then bag time jumps backward — must re-anchor delay.
+  ExpectTrue(!engine.Tick(MakeEgo(1.0e9, 10.0, false)).running,
+             "no spawn at first origin");
+  ExpectTrue(engine.Tick(MakeEgo(1.0e9 + 3.0, 10.0, false)).running,
+             "spawn after first delay");
+  // Bag starts earlier: rewind clears agents and restarts delay.
+  ExpectTrue(!engine.Tick(MakeEgo(100.0, 10.0, false)).running,
+             "rewind clears and re-latches origin without immediate spawn");
+  ExpectTrue(!engine.Tick(MakeEgo(101.5, 10.0, false)).running,
+             "still waiting after rewind");
+  ExpectTrue(engine.Tick(MakeEgo(102.0, 10.0, false)).running,
+             "spawn after delay from rewound origin");
+}
+
+void TestOnTimeIgnoresInvalidLocBeforeOrigin() {
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(MakeLibrary(VirtualSceneMotion::CONSTANT_VELOCITY,
+                                     VirtualSceneShape::PREDICTION, 40.0, 0.0,
+                                     0.0),
+                         1, VirtualSceneTrigger::ON_TIME, 2.0, &error),
+             "init ON_TIME invalid-loc: " + error);
+  VirtualSceneEgoInput invalid = MakeEgo(0.0, 10.0, false);
+  invalid.loc_valid = false;
+  invalid.timestamp_sec = 0.0;
+  ExpectTrue(!engine.Tick(invalid).running, "no origin without loc");
+  // First valid loc latches origin; must still wait delay (not treat 0-origin).
+  ExpectTrue(!engine.Tick(MakeEgo(10.0, 10.0, false)).running,
+             "first valid loc only latches origin");
+  ExpectTrue(!engine.Tick(MakeEgo(11.9, 10.0, false)).running,
+             "waiting after late loc attach");
+  ExpectTrue(engine.Tick(MakeEgo(12.0, 10.0, false)).running,
+             "spawn origin+delay after loc attach");
+}
+
+void TestLiveYawDoesNotKeepRelativeY() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("ghost_yaw");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(20.0);
+  object->mutable_spawn()->set_y_m(3.0);
+  object->mutable_speed()->set_mode(VirtualSceneSpeed::EGO_PLUS_DELTA);
+  object->mutable_speed()->set_delta_mps(0.0);
+  object->set_lifetime_sec(20.0);
+  auto* cruise = object->add_action();
+  cruise->set_type(VirtualSceneMotion::CONSTANT_VELOCITY);
+  cruise->set_duration_sec(5.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init ghost yaw: " + error);
+  engine.Tick(MakeMovingEgo(0.0, 10.0));
+  VirtualSceneEgoInput yawed = MakeMovingEgo(1.0, 10.0);
+  yawed.world_heading = 30.0 * std::acos(-1.0) / 180.0;
+  const auto tick = engine.Tick(yawed);
+  ExpectTrue(tick.prediction.prediction_obstacle_size() == 1,
+             "ghost-relative object still visible");
+  const double y =
+      tick.prediction.prediction_obstacle(0).perception_obstacle().position().y();
+  ExpectTrue(std::fabs(y - 3.0) > 1.0,
+             "relative y must follow spawn-frozen virtual ego, not live yaw");
+}
+
+void TestYawedVelocityMatchesHeading() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("vel_heading");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(20.0);
+  object->mutable_spawn()->set_y_m(-3.0);
+  object->mutable_speed()->set_mode(VirtualSceneSpeed::EGO_PLUS_DELTA);
+  object->mutable_speed()->set_delta_mps(0.0);
+  auto* cruise = object->add_action();
+  cruise->set_type(VirtualSceneMotion::CONSTANT_VELOCITY);
+  cruise->set_duration_sec(5.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init vel/heading: " + error);
+  engine.Tick(MakeMovingEgo(0.0, 10.0));
+  VirtualSceneEgoInput yawed = MakeMovingEgo(1.0, 10.0);
+  yawed.world_heading = 20.0 * std::acos(-1.0) / 180.0;
+  const auto tick = engine.Tick(yawed);
+  ExpectTrue(tick.prediction.prediction_obstacle_size() == 1,
+             "yawed cruise still visible");
+  const auto& obstacle = tick.prediction.prediction_obstacle(0).perception_obstacle();
+  const double vx = obstacle.velocity().x();
+  const double vy = obstacle.velocity().y();
+  const double speed = std::hypot(vx, vy);
+  ExpectNear(speed, 10.0, 1.0e-2, "ground speed stays spawn ego speed");
+  ExpectNear(obstacle.heading(), std::atan2(vy, vx), 1.0e-6,
+             "heading must follow (vx, vy) after live yaw");
+  const double world_vx =
+      vx * std::cos(yawed.world_heading) - vy * std::sin(yawed.world_heading);
+  const double world_vy =
+      vx * std::sin(yawed.world_heading) + vy * std::cos(yawed.world_heading);
+  ExpectNear(std::atan2(world_vy, world_vx), 0.0, 1.0e-3,
+             "world velocity must stay along spawn heading");
+}
+
+void TestLiveBrakeDoesNotSlowSpawnMotion() {
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(MakeLibrary(VirtualSceneMotion::CONSTANT_VELOCITY,
+                                     VirtualSceneShape::PREDICTION, 40.0, 0.0,
+                                     0.0),
+                         1, VirtualSceneTrigger::ON_TIME, &error),
+             "init freeze speed: " + error);
+  engine.Tick(MakeEgo(0.0, 10.0, false));
+  VirtualSceneEgoInput braked = MakeEgo(1.0, 0.0, false);
+  const auto tick = engine.Tick(braked);
+  ExpectNear(tick.prediction.prediction_obstacle(0).perception_obstacle()
+                 .position()
+                 .x(),
+             50.0, 1.0e-2,
+             "virtual ego keeps spawn speed so relative 40m becomes x=50 vs stopped live ego");
+  ExpectNear(tick.prediction.prediction_obstacle(0).perception_obstacle()
+                 .velocity()
+                 .x(),
+             10.0, 1.0e-2, "obstacle world speed stays at spawn ego speed");
 }
 
 }  // namespace safety_guardian
@@ -450,7 +626,13 @@ int main() {
   deepway::safety_guardian::TestStaticWorldRecedesWithMovingEgo();
   deepway::safety_guardian::TestBrakeActionLine();
   deepway::safety_guardian::TestOnTimeDoesNotRespawnAfterLastAction();
+  deepway::safety_guardian::TestMoveToDoesNotChaseWhenEgoYaws();
   deepway::safety_guardian::TestOnTimeWaitsDelay();
+  deepway::safety_guardian::TestOnTimeDelayRestartsAfterTimestampRewind();
+  deepway::safety_guardian::TestOnTimeIgnoresInvalidLocBeforeOrigin();
+  deepway::safety_guardian::TestLiveYawDoesNotKeepRelativeY();
+  deepway::safety_guardian::TestYawedVelocityMatchesHeading();
+  deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures
               << " virtual scene tests failed." << std::endl;

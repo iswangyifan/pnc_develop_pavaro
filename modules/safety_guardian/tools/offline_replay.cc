@@ -457,6 +457,10 @@ void FillDebugLateralEscape(const Frame& processing_frame,
   }
   const auto& source = processing_frame.safety_codriver_model().lateral_escape_debug;
   auto* target = &debug_frame->lateral_escape;
+  target->avoidance_state = source.avoidance_state;
+  target->avoidance_mode = source.avoidance_mode;
+  target->avoidance_reason = source.avoidance_reason;
+  target->planning_clear_exit_count = source.planning_clear_exit_count;
   target->enabled = source.enabled;
   target->evaluated = source.evaluated;
   target->selected_direction = source.selected_direction;
@@ -731,9 +735,9 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   frame.ego.polygon = ToDebugPoints(
       geometry::BuildVehicleBoxFromReference(
           ego_center, frame.ego.heading,
-          config.prediction_obstacle_collision.ego_front_offset_m,
-          config.prediction_obstacle_collision.ego_rear_offset_m,
-          config.prediction_obstacle_collision.ego_half_width_m));
+          config.ego_geometry.ego_front_offset_m,
+          config.ego_geometry.ego_rear_offset_m,
+          config.ego_geometry.ego_half_width_m));
 
   frame.planning_trajectory.reserve(
       primary_driver.planning.trajectory.size());

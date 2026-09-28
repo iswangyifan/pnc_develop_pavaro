@@ -18,6 +18,7 @@ struct LateralEscapeOption {
   bool valid = false;
   int direction = 0;  // left: +1, right: -1
   double lateral_shift_m = 0.0;
+  double target_l_m = 0.0;
   double clearance_m = std::numeric_limits<double>::infinity();
   double restricted_line_clearance_m = std::numeric_limits<double>::infinity();
   bool drivable = false;
@@ -39,8 +40,9 @@ struct LateralEscapeOption {
 
 std::string LateralEscapeDirectionName(int direction_sign);
 
-std::string LateralEscapeCandidateId(int direction_sign,
-                                     double lateral_shift_m);
+// "LEFT:0.35" / "RIGHT:-1.20": signed Frenet l on the lead, not ego-relative
+// shift. Matches lat_search_space [l_min, l_max].
+std::string LateralEscapeCandidateId(int direction_sign, double target_l_m);
 
 }  // namespace safety_guardian
 }  // namespace deepway

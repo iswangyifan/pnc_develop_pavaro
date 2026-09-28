@@ -138,11 +138,170 @@ function candidateBlockedReason(
 }
 
 function candidateLabel(candidate: LateralEscapeSideDebug): string {
+  const id = (candidate.candidate_id || candidate.direction || "candidate").toString();
+  if (id.startsWith("FOLLOWED:")) {
+    return id;
+  }
+  return id;
+}
+
+function isFollowedCandidate(candidate: LateralEscapeSideDebug): boolean {
+  return String(candidate.candidate_id ?? "").startsWith("FOLLOWED:");
+}
+
+function avoidanceFsmState(
+  frame: SafetyGuardianDebugFrame | null,
+): "IDLE" | "ACTIVE" | "" {
+  const raw = String(frame?.lateral_escape?.avoidance_state ?? "")
+    .trim()
+    .toUpperCase();
+  if (raw === "ACTIVE" || raw.startsWith("ACTIVE/")) {
+    return "ACTIVE";
+  }
+  if (raw === "IDLE") {
+    return "IDLE";
+  }
+  return "";
+}
+
+function avoidanceFsmMode(
+  frame: SafetyGuardianDebugFrame | null,
+): "SEARCH" | "HOLD" | "BRAKE_ONLY" | "" {
+  if (avoidanceFsmState(frame) !== "ACTIVE") {
+    return "";
+  }
+  const raw = String(frame?.lateral_escape?.avoidance_mode ?? "")
+    .trim()
+    .toUpperCase();
+  if (raw === "HOLD") {
+    return "HOLD";
+  }
+  if (raw === "SEARCH") {
+    return "SEARCH";
+  }
+  if (raw === "BRAKE_ONLY") {
+    return "BRAKE_ONLY";
+  }
+  return "";
+}
+
+function AvoidanceFsmBlock({
+  frame,
+}: {
+  frame: SafetyGuardianDebugFrame | null;
+}): JSX.Element {
+  const state = avoidanceFsmState(frame);
+  const mode = avoidanceFsmMode(frame);
+  const reason = formatText(frame?.lateral_escape?.avoidance_reason);
+  const confirmCount = frame?.lateral_escape?.planning_clear_exit_count;
+
   return (
-    candidate.candidate_id ||
-    candidate.direction ||
-    "candidate"
-  ).toString();
+    <div className="panel-block">
+      <div className="panel-title">横向避让状态机</div>
+      <div className="avoidance-fsm" aria-label="lateral avoidance state machine">
+        <div
+          className={[
+            "avoidance-fsm-node",
+            "idle",
+            state === "IDLE" ? "current" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <strong>IDLE</strong>
+          <span>不搜不跟</span>
+        </div>
+        <div className="avoidance-fsm-edges">
+          <div
+            className={[
+              "avoidance-fsm-edge",
+              "enter",
+              state === "ACTIVE" ? "hot" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            ≥IMM →
+          </div>
+          <div
+            className={[
+              "avoidance-fsm-edge",
+              "exit",
+              state === "IDLE" ? "hot" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            ← 规划清 N 帧
+          </div>
+        </div>
+        <div
+          className={[
+            "avoidance-fsm-node",
+            "active",
+            state === "ACTIVE" ? "current" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <strong>ACTIVE</strong>
+          <div className="avoidance-fsm-sub">
+            <div
+              className={[
+                "avoidance-fsm-subnode",
+                mode === "BRAKE_ONLY" ? "current" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <strong>BRAKE_ONLY</strong>
+              <span>只纵向</span>
+            </div>
+            <div
+              className={[
+                "avoidance-fsm-subnode",
+                mode === "SEARCH" ? "current" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <strong>SEARCH</strong>
+              <span>搜横向</span>
+            </div>
+            <div
+              className={[
+                "avoidance-fsm-subnode",
+                mode === "HOLD" ? "current" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <strong>HOLD</strong>
+              <span>跟逃逸</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <dl className="kv compact avoidance-fsm-meta">
+        <div>
+          <dt>mode</dt>
+          <dd>{mode || "-"}</dd>
+        </div>
+        <div>
+          <dt>reason</dt>
+          <dd>{reason}</dd>
+        </div>
+        <div>
+          <dt>confirm</dt>
+          <dd>
+            {confirmCount != null && Number.isFinite(confirmCount)
+              ? `${confirmCount}`
+              : "-"}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
 }
 
 function candidateId(candidate: LateralEscapeSideDebug, index: number): string {
@@ -1161,6 +1320,7 @@ function ActionTab({
           <div className="empty-row">no free-l</div>
         )}
       </div>
+      <AvoidanceFsmBlock frame={frame} />
       <div className="panel-block">
         <div className="panel-title">候选轨迹</div>
         <dl className="kv">
@@ -1253,7 +1413,9 @@ function ActionTab({
                     >
                       <span>{candidateLabel(candidate)}</span>
                       <span>
-                        {candidate.selected === true
+                        {isFollowedCandidate(candidate)
+                          ? "FOLLOWED"
+                          : candidate.selected === true
                           ? "FINAL"
                           : candidateBlockedReason(candidate)}
                       </span>

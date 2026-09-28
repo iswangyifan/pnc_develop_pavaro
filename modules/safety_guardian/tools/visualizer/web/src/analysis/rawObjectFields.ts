@@ -229,6 +229,14 @@ export function occPolygonInfoFields(
   ];
 }
 
+function drawnTrajectorySourceLabel(obstacle: ObstacleDebug): string {
+  const trajs = obstacle.prediction_trajectories ?? [];
+  if (trajs.some((trajectory) => (trajectory.points ?? []).length > 0)) {
+    return "prediction";
+  }
+  return "kinematic fallback";
+}
+
 function obstacleTrajectorySourceLabel(
   obstacle: ObstacleDebug,
   useKinematicTrajectory?: boolean | null,
@@ -236,27 +244,11 @@ function obstacleTrajectorySourceLabel(
   if (useKinematicTrajectory === true) {
     return "kinematic(v,a)";
   }
-  const trajs = obstacle.prediction_trajectories ?? [];
-  if (trajs.length === 0) {
-    return useKinematicTrajectory === false
-      ? "kinematic(v,a) fallback"
-      : "-";
+  if (useKinematicTrajectory === false) {
+    const trajs = obstacle.prediction_trajectories ?? [];
+    return trajs.length === 0 ? "kinematic(v,a) fallback" : "prediction";
   }
-  const usesPrediction = trajs.some((trajectory) => {
-    const man = Number(trajectory.maneuver_type ?? 0);
-    return man !== 0 && man !== 1;
-  });
-  const usesKinematic = trajs.some((trajectory) => {
-    const man = Number(trajectory.maneuver_type ?? 0);
-    return man === 0 || man === 1;
-  });
-  if (usesPrediction && usesKinematic) {
-    return "pred+kinematic";
-  }
-  if (usesKinematic) {
-    return "kinematic(v,a)";
-  }
-  return "prediction";
+  return drawnTrajectorySourceLabel(obstacle);
 }
 
 export function obstacleInfoFields(
@@ -331,11 +323,15 @@ export function obstacleInfoFields(
       value: String((obstacle.prediction_trajectories ?? []).length),
     },
     {
-      label: "traj_src",
+      label: "collision_traj",
       value: obstacleTrajectorySourceLabel(
         obstacle,
         options.useKinematicTrajectory,
       ),
+    },
+    {
+      label: "drawn_traj",
+      value: drawnTrajectorySourceLabel(obstacle),
     },
     {
       label: "tracking",
