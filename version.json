@@ -1,5 +1,5 @@
 {
-"version":"0.1.19",
+"version":"0.1.20",
   "project_type":"application",
   "app_name":"pnc",
   "default_feature":"acu-linux-x86_64",
