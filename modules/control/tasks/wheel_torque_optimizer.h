@@ -109,6 +109,9 @@ class WheelTorqueOptimizer : public Task {
   std::deque<double> accel_cmd_history_;
 
   uint16_t theshold_switching_stop_point_ = 5;
+
+  // 停车点距离
+  double stop_point_distance = 0.0;
 };
 
 }  // namespace control

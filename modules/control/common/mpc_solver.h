@@ -61,6 +61,8 @@ class MpcSolver {
   double OsqpObjectiveValue() const { return osqp_obj_value_; }
   double OsqpRunTimeSec() const { return osqp_run_time_s_; }
   double OsqpRhoEstimate() const { return osqp_rho_estimate_; }
+  double OsqpPriRes() const { return osqp_pri_res_; }
+  double OsqpDuaRes() const { return osqp_dua_res_; }
   double WarmStartFirstControl() const {
     if (control_dim_ == 0 || start_x_.size() != total_param_num_ ||
         start_x_.size() <= state_num_) {
@@ -158,6 +160,8 @@ class MpcSolver {
   double osqp_obj_value_ = std::numeric_limits<double>::quiet_NaN();
   double osqp_run_time_s_ = std::numeric_limits<double>::quiet_NaN();
   double osqp_rho_estimate_ = std::numeric_limits<double>::quiet_NaN();
+  double osqp_pri_res_ = std::numeric_limits<double>::quiet_NaN();
+  double osqp_dua_res_ = std::numeric_limits<double>::quiet_NaN();
 
   Eigen::VectorXd matrix_first_u_lower_;
   Eigen::VectorXd matrix_first_u_upper_;
