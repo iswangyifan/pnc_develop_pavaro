@@ -259,6 +259,12 @@ class ForwardSimulation {
   // along the platoon leader's reference line with max jerk and deceleration.
   void GenerateBackupFuture(Frame* const frame);
 
+  // Update sharp/U-turn scenario state: lock on detection conditions
+  // (heading diff vs lead > 80 deg at low speed OR curvature radius < 100 m
+  // at low speed), unlock after recovery conditions (heading error < threshold
+  // AND lateral dist to leader ref line < 0.4 m) hold for 10 consecutive frames.
+  void UpdateSharpTurnState(Frame* const frame);
+
   bool PrecomputeLeadVehicle(Frame* const frame, EudmScenario* const scenario);
 
   bool IsObstacleOnLane(
@@ -308,6 +314,13 @@ class ForwardSimulation {
   // to detect cut-in when the leading vehicle id changes (a different vehicle
   // became the leader, e.g. a car merged into the lane ahead of ego).
   static thread_local std::string last_leading_id_;
+
+  // Sharp/U-turn scenario detection: once locked (heading diff > 80 deg at
+  // low speed or curvature radius < 100 m at low speed), remains active
+  // until ego heading vs lead vehicle error is below threshold for 10
+  // consecutive frames AND lateral dist to leader reference line < 0.4 m.
+  static thread_local bool sharp_turn_active_;
+  static thread_local int sharp_turn_recovery_counter_;
 
   static std::string lead_vehicle_target_lane_id_;
 
