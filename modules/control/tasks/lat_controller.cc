@@ -1068,6 +1068,17 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   // time
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
+  // zjc@20260927 Add log: Analyze localization input
+  const double vehicle_x = pnc::TruckStateProvider::localize_pose().x;
+  const double vehicle_y = pnc::TruckStateProvider::localize_pose().y;
+  const double vehicle_heading = pnc::TruckStateProvider::localize_pose().heading;
+  const double vehicle_x_diff = vehicle_x - prev_vehicle_x_;
+  const double vehicle_y_diff = vehicle_y - prev_vehicle_y_;
+  const double vehicle_heading_diff = vehicle_heading - prev_vehicle_heading_;
+  prev_vehicle_x_ = vehicle_x;
+  prev_vehicle_y_ = vehicle_y;
+  prev_vehicle_heading_ = vehicle_heading;
+
   // zjc@20260720: Add debug info 
   // visualization_debug
   auto* vis_debug = cmd->mutable_visualization_debug();
@@ -1079,14 +1090,20 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["lat_controller_version"] = 20260922.171555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
-    (*nv_ptr_)["vehicle_x"] = pnc::TruckStateProvider::localize_pose().x;
-    (*nv_ptr_)["vehicle_y"] = pnc::TruckStateProvider::localize_pose().y;
-    (*nv_ptr_)["vehicle_heading"] = pnc::TruckStateProvider::localize_pose().heading;
+    (*nv_ptr_)["vehicle_x"] = vehicle_x;
+    (*nv_ptr_)["vehicle_y"] = vehicle_y;
+    (*nv_ptr_)["vehicle_heading"] = vehicle_heading;
+    (*nv_ptr_)["vehicle_x_diff"] = vehicle_x_diff;
+    (*nv_ptr_)["vehicle_y_diff"] = vehicle_y_diff;
+    (*nv_ptr_)["vehicle_heading_diff"] = vehicle_heading_diff;
   }
   ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
-  ADEBUG << "vehicle_x: " << pnc::TruckStateProvider::localize_pose().x;
-  ADEBUG << "vehicle_y: " << pnc::TruckStateProvider::localize_pose().y;
-  ADEBUG << "vehicle_heading: " << pnc::TruckStateProvider::localize_pose().heading;
+  ADEBUG << "vehicle_x: " << vehicle_x;
+  ADEBUG << "vehicle_y: " << vehicle_y;
+  ADEBUG << "vehicle_heading: " << vehicle_heading;
+  ADEBUG << "vehicle_x_diff: " << vehicle_x_diff;
+  ADEBUG << "vehicle_y_diff: " << vehicle_y_diff;
+  ADEBUG << "vehicle_heading_diff: " << vehicle_heading_diff;
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
