@@ -246,7 +246,7 @@ struct DebugRiskTrigger {
 };
 
 struct DebugSuggestedAction {
-  LateralAction lateral_action = LateralAction::NONE;
+  LateralNotAction lateral_not_action = LateralNotAction::NONE;
   LonAction lon_action = LonAction::NONE;
   bool has_min_lateral_offset_m = false;
   double min_lateral_offset_m = 1.0e9;

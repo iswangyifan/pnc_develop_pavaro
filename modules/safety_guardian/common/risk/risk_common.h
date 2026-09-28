@@ -48,11 +48,12 @@ enum class RiskDirection {
   RIGHT = 4,
 };
 
-enum class LateralAction {
+// Side to suppress. NOT_LEFT forbids the left side; it is not a steer-left command.
+enum class LateralNotAction {
   NONE = 0,
-  LEFT = 1,
-  RIGHT = 2,
-  BOTH = 3,
+  NOT_LEFT = 1,
+  NOT_RIGHT = 2,
+  NOT_BOTH = 3,
 };
 
 enum class LonAction {

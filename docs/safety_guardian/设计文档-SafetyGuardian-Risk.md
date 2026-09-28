@@ -98,7 +98,7 @@ Builders（世界模型 / 自车 / 规划）
 
 | 字段 | 合票？ | 含义 |
 |---|---|---|
-| `lateral_not_action` | 全账本 OR（`BOTH` = 两侧都禁） | `NONE` / `LEFT` / `RIGHT` / `BOTH` |
+| `lateral_not_action` | 全账本 OR（`NOT_BOTH` = 两侧都禁） | `NONE` / `NOT_LEFT` / `NOT_RIGHT` / `NOT_BOTH`。取值是要抑制的一侧，不是躲避方向 |
 | `lon_not_action` | 全账本 AND（任一 `BRAKE` 即禁刹） | `NONE` / `BRAKE` |
 | `min_lateral_offset_m` | **否**，只读 primary | 横向避让下限；符号 +右 / -左；`nullopt` 用配置 `lateral_shift_m` |
 | `target_deceleration_mps2` | **否**，只读 primary | 刹车目标减速度（正值）；`nullopt` 用盒内最大减速度；禁刹时忽略 |
@@ -214,13 +214,13 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 前车碰撞 | `front_veh_collision_warn` + `front_warn` | FRONT_VEHICLE | 默认 `NONE`；可填目标减速度 |
 | 前方 VRU | `front_vru_collision_warn` + `front_warn` | FRONT_VRU | 默认 `NONE`；可填目标减速度 |
 | 前盲区 | `front_blind_zone_warn` + `front_warn` | FRONT_BLIND_ZONE | WARNING + 默认禁轴；不当 primary |
-| 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧；两侧都命中 → `BOTH`（一条 Evidence，灯仍可左右都亮） |
-| 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON**；禁汇入侧；两侧 → `BOTH` |
-| 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧；两侧 → `BOTH` |
-| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（正后方回退变道侧） | REAR_FAST_APPROACH | **禁刹**；只禁变道侧；永远 WARNING；仅间隙 TTC（须 `ego_rear_area`） |
+| 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧：`NOT_LEFT` / `NOT_RIGHT`；两侧都命中 → `NOT_BOTH`（一条 Evidence，灯仍可左右都亮） |
+| 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON**；禁汇入侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
+| 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
+| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **禁刹**；只禁变道侧；永远 WARNING；仅间隙 TTC（须 `ego_rear_area`，目标侧=偏离侧）。偏离来源 `deviation_source_mask`：1 轨迹 / 2 转向灯 / 4 领航 / 8 压线 |
 | 多 VRU | `multiple_vru_warn` | MULTIPLE_VRU | 默认 `NONE` |
 | VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认 `NONE`；同 ID 已报 `FRONT_VRU` 则不参与判断 |
-| 潜在加塞 | `potential_cut_in_warn` + **仅** `front_warn` | POTENTIAL_CUT_IN | 可禁加塞侧；**汇入已报则仅抑制同侧** |
+| 潜在加塞 | `potential_cut_in_warn` + **仅** `front_warn` | POTENTIAL_CUT_IN | 禁加塞侧 `NOT_LEFT` / `NOT_RIGHT`；**汇入已报则仅抑制同侧** |
 | 逆行 | `wrong_way_veh_warn` | WRONG_WAY | 默认 `NONE`；可填目标减速度 |
 
 ### 5.5 规划诊断 `PlanningRiskTask`（进 Ledger，默认 WARNING，不开盒）

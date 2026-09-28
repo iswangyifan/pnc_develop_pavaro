@@ -317,10 +317,11 @@ export interface RiskDebug {
 export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
 
 export interface SuggestedActionDebug {
-  lateral_action?: string | null;
-  lon_action?: string | null;
-  /** @deprecated Prefer lateral_action. */
+  /** Suppress this side: NONE / NOT_LEFT / NOT_RIGHT / NOT_BOTH. */
   lateral_not_action?: string | null;
+  lon_action?: string | null;
+  /** @deprecated Prefer lateral_not_action. */
+  lateral_action?: string | null;
   /** @deprecated Prefer lon_action. */
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;
@@ -378,10 +379,11 @@ export interface RiskEvidenceDebug {
   stop_margin_m?: number | null;
   gap_m?: number | null;
   confidence?: number | null;
-  lateral_action?: string | null;
-  lon_action?: string | null;
-  /** @deprecated Prefer lateral_action. */
+  /** Suppress this side: NONE / NOT_LEFT / NOT_RIGHT / NOT_BOTH. */
   lateral_not_action?: string | null;
+  lon_action?: string | null;
+  /** @deprecated Prefer lateral_not_action. */
+  lateral_action?: string | null;
   /** @deprecated Prefer lon_action. */
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;

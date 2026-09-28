@@ -428,8 +428,13 @@ void LateralShiftDecider::GetDistanceBetweenObstacleToBoundary(
     } else if (obj_sl_boundary.end_s() > adc_frenet_start_s_ &&
                obj_sl_boundary.start_s() < adc_frenet_end_s_ &&
                obstacle->speed() > adc_speed_ + 20.0 / 3.6) {
-      ADEBUG << "obstacle (id: " << obstacle->id() << ") is overlap with Ego, but speed is greater than ego 20kph, ingore.";
-      continue;
+      ADEBUG << "obstacle (id: " << obstacle->id() << ") is overlap with Ego, but speed is greater than ego 20kph.";
+      // If this is the current target, keep the shift status instead of ignoring
+      if (obstacle->id() == target_id_) {
+        ADEBUG << "Keep lateral shift for current target obstacle (id: " << obstacle->id() << ").";
+      } else {
+        continue;
+      }
     }
 
     // if ((obstacle->is_static() || obstacle->speed() < pnc::kMathEpsilon) &&
@@ -1491,10 +1496,15 @@ void LateralShiftDecider::ShiftArbitration(
       ADEBUG << "IsSafeOnShiftDirection judged unsafe, reduce cancel threshold to " << cancel_threshold;
     }
     
+    int gradual_cancel_threshold = std::max(5, cancel_threshold * 2 / 3);
     if (hold_on_direction_count_ + 1 > cancel_threshold) {
       UpdateLateralShiftStatus("", LateralShiftStatus::NONE, 0.0);
       ADEBUG << "Disable lateral shift.";
       hold_on_direction_count_ = 0;
+    } else if (cancel_threshold > gradual_cancel_threshold && hold_on_direction_count_ > gradual_cancel_threshold) {
+      // Gradual cancel: reduce shift distance by at most 0.05m per frame
+      double gradual_distance = std::max(0.0, last_lane_shift_distance_ - 0.05);
+      UpdateLateralShiftStatus(target_id_, last_lane_shift_direction_, gradual_distance);
     }
     return;
   } else {
@@ -1518,13 +1528,15 @@ void LateralShiftDecider::ShiftArbitration(
       return;
     }
 
-    if (std::fabs(candidate_shift_distance - last_lane_shift_distance_) > 0.01) {
+    double delta = candidate_shift_distance - last_lane_shift_distance_;
+    if (std::fabs(delta) > 0.02) {
       hold_on_direction_count_ = 0;
       ++hold_on_distance_count_;
       ADEBUG << "Shift distance changes from "
              << last_lane_shift_distance_ << " to "
              << candidate_shift_distance << ", counting ... "
-             << hold_on_distance_count_;
+             << hold_on_distance_count_ << ", count threshold: " 
+             << hold_on_distance_count_thr;
 
       if (is_emergency_shift_ && candidate_shift_distance > last_lane_shift_distance_ - 1e-5) {
         hold_on_distance_count_thr = 1;
@@ -1536,15 +1548,26 @@ void LateralShiftDecider::ShiftArbitration(
         ADEBUG << "Need Road Boundary, Emergency Shift Immediately, Reset count thr to 1.";
       }
 
-      if (hold_on_distance_count_ >= hold_on_distance_count_thr) {
-        ADEBUG << "Change shift distance(" << candidate_shift_distance << ")";
+      int gradual_shift_threshold = std::max(5, hold_on_distance_count_thr / 2);     
+      if (hold_on_distance_count_ > gradual_shift_threshold ||
+                 hold_on_distance_count_ > hold_on_distance_count_thr) {
+        double step = std::clamp(delta, -0.05, 0.05);
+        double gradual_distance = last_lane_shift_distance_ + step;
         UpdateLateralShiftStatus(target_id_, last_lane_shift_direction_,
-                                 candidate_shift_distance);
-        hold_on_distance_count_ = 0;
-      }
+                                 gradual_distance);
+      } 
+      // if (hold_on_distance_count_ >= hold_on_distance_count_thr) {
+      //   ADEBUG << "Change shift distance(" << candidate_shift_distance << ")";
+      //   UpdateLateralShiftStatus(target_id_, last_lane_shift_direction_,
+      //                            candidate_shift_distance);
+      //   hold_on_distance_count_ = 0;
+      // }      
       return;
+    } else {
+      ADEBUG << "Keep current shift distance(" << last_lane_shift_distance_ << "), delta=" << delta;
+      hold_on_distance_count_ = 0;
     }
-    ADEBUG << "Maintain the result of the previous frame.";
+    // ADEBUG << "Maintain the result of the previous frame.";
   }
 }
 

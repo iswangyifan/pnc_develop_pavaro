@@ -58,7 +58,7 @@
      左侧带(2邻道,+前后3m) │    ★牵引车 | 绞盘空隙 | 挂车★     右侧带
               高危(2m,不前后伸)                              高危(2m)
                          │
-                    后方区 = 历史轨迹 × (本车道+左右邻道)
+                    后方区 = 车尾朝向直线矩形 × (本车道+左右邻道)
                          │
                          ▼ 后
 ```
@@ -109,13 +109,13 @@ flowchart LR
 | 参考点 | 车头中点（保险杠）起向前 |
 | 形状 | 沿 planning 姿态铺的等宽廊道（无轨迹时：沿航向矩形） |
 | 宽度 | 自车宽度（`2 * ego_half_width_m`） |
-| 长度 | `min(7.0 m, 保险杠→领航车尾)`（`ego_region_map.front_blind_length_m`；无领航车则 7 m） |
+| 长度 | `min(7.0 m, 沿轨迹从保险杠到进入领航车包络的弧长)`（`ego_region_map.front_blind_length_m`；轨迹碰不到包络则 7 m）。弧长是该区域所铺轨迹中心线第一次进入领航车有向包络的 path-s，减去保险杠 s 与 margin。不用自车航向的最小纵向投影：掉头跟车时包络的最小 x 可以落到保险杠后面，按航向会裁成零长度。规划/运动学刹停把路径截短时**不缩短**，沿末端姿态补到该长度 |
 | 车身 | 廊道从保险杠起，不往后盖车身；若仍与牵引/挂车盒子相交，只标 `ego_body_area`，不再标盲区 |
 | 用途 | 车头近距不可见区。`FrontBlindZoneAlarmTask` 读 `region.front_blind_area`：`is_debug==1` 或 `==2` 三帧闩锁；`is_debug==1` 消失边沿报 1 帧 |
 
 ```text
           ┌─────────────┐
-          │ min(7m,领航车尾) │    宽度 = 自车宽，沿规划姿态弯曲
+          │ min(7m,沿轨迹到包络) │    宽度 = 自车宽，沿规划姿态弯曲
           └──────┬──────┘
                车头边
 ```
@@ -130,7 +130,7 @@ flowchart LR
 | 半宽 | `half_w + 0.5 m` |
 | 最大长度 | 沿 path s 截断 **80 m** |
 | 刹停 | 规划轨迹已减速到接近 0 时**提前截断**，不硬拉到 80 m |
-| 领航车 | `front_driving_clamp_to_lead`：远界再钳到领航车尾；**切入**共用该远 s；**横穿不钳领航车尾** |
+| 领航车 | `front_driving_clamp_to_lead`：远界钳到轨迹中心线进入领航车包络的 path-s（沿轨迹，不是航向投影；碰不到包络则不裁）。**切入**与**高危前向帽**共用该远 s；**横穿不钳领航车尾** |
 | Fallback | 无 planning 时：车头起直行矩形 |
 
 ```text
@@ -148,7 +148,8 @@ flowchart LR
 
 | 项 | 说明 |
 |---|---|
-| 路径 | `ego_history_path` |
+| 形状 | 车尾起、沿车身朝向的直线矩形。有挂车时锚在挂车尾、朝向用挂车航向；无挂车时锚在牵引车尾 |
+| 长度 | `world_model.history_retain_length_m`（默认 50 m）。**不跟历史轨迹**：掉头后历史路径已经转到侧面，再沿历史铺会扫成一块不在正后方的楔形 |
 | 宽度 | 本车道 + 左邻道 + 右邻道 |
 | 车道宽 | 默认 `3.75 m`，单道上限 `5.0 m` |
 | 半宽 | `0.5 × 3 × lane_width`（默认约 `5.625 m`） |
@@ -157,7 +158,7 @@ flowchart LR
 ```text
   ★ 自车
   │
-  │████████████████│  ← 历史轨迹扫掠（约三车道宽）
+  │████████████████│  ← 车尾朝向直线矩形（约三车道宽，长度 = history_retain）
   │████████████████│
 ```
 
@@ -234,7 +235,7 @@ flowchart LR
 | 项 | 说明 |
 |---|---|
 | 起点 | **仅从车头往前**（不含车身平行段） |
-| 远点 | **与 `front_driving_area` 同一段轨迹 s**（`max_s` / 领航车尾 / 规划刹停），不再用独立的 `v×2.5` |
+| 远点 | **与 `front_driving_area` 同一段轨迹 s**（`max_s` / 轨迹进入领航车包络的 s / 规划刹停），不再用独立的 `v×2.5` |
 | 侧向 | **1 条邻道** `3.75 m` |
 | 用途 | 同向邻道加塞；匝道并线观察主要靠 left/right 侧带 |
 
@@ -256,14 +257,15 @@ flowchart LR
 | `ego_half_width_m` | 1.3 | 车半宽 |
 | `ego_front_offset_m` | 6.521 | 前悬 |
 | `ego_rear_offset_m` | 1.454 | 后悬 |
-| `front_blind_length_m` | 7.0 | 盲区纵向上限：车头起、自车宽度、沿规划姿态；有领航则与车尾取小 |
+| `front_blind_length_m` | 7.0 | 盲区纵向上限：车头起、自车宽度、沿规划姿态；有领航则与「轨迹进入包络的弧长」取小；刹停不缩短 |
 | `front_driving_lateral_offset_m` | 0.5 | 行驶区相对半宽的外扩 |
 | `front_driving_max_s_m` | 80 | 行驶区最大弧长 |
 | `front_driving_stop_speed_mps` | 0.2 | 视为刹停的速度 |
-| `front_driving_clamp_to_lead` | true | 行驶区/切入远界钳到领航车尾；横穿不钳 |
-| `front_driving_lead_bound_margin_m` | 0 | 相对领航车尾再内收 |
+| `front_driving_clamp_to_lead` | true | 行驶区/切入/高危前向帽远界钳到轨迹进入领航车包络的 s；横穿不钳；碰不到包络则不裁 |
+| `front_driving_lead_bound_margin_m` | 0 | 相对该进入点再沿轨迹内收 |
 | `default_lane_width_m` | 3.75 | 默认车道宽 |
 | `max_lane_width_m` | 5.0 | 车道宽上限 |
+| `rear_lane_count` | 3.0 | 后方矩形车道数（自车+左右）；沿车尾朝向直线后伸，不跟历史 |
 | `side_longitudinal_extend_m` | 3.0 | 宽区/高危共用。无挂：前后伸出；有挂：挂车尾贴齐 |
 | `side_adjacent_lane_count` | 2.0 | 侧带邻道数 |
 | `high_risk_lateral_m` | 2.0 | 高危侧向厚度 |

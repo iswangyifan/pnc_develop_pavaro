@@ -484,18 +484,35 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const double ttc_rate = EffectiveLatTtcRate(obstacle, config);
     const bool soft_ttc = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
+    const bool gap_ok = OccupancyGapEligible(gap_m, config.warning_gap_m);
+    const double abs_body_deg =
+        std::fabs(classified_alarm::PathRelativeHeading(obstacle)) /
+        classified_alarm::kDegToRad;
+    const bool same_dir_heading = abs_body_deg <= 90.0;
+    const bool inward_L =
+        gap_ok ||
+        (same_dir_heading
+             ? classified_alarm::PassesInwardHeadingBoth(
+                   true, obstacle, config.min_inward_heading_deg)
+             : classified_alarm::PassesOncomingHeadingBoth(
+                   true, obstacle, config.min_inward_heading_deg,
+                   config.crossing_heading_min_deg));
+    const bool inward_R =
+        gap_ok ||
+        (same_dir_heading
+             ? classified_alarm::PassesInwardHeadingBoth(
+                   false, obstacle, config.min_inward_heading_deg)
+             : classified_alarm::PassesOncomingHeadingBoth(
+                   false, obstacle, config.min_inward_heading_deg,
+                   config.crossing_heading_min_deg));
     const bool left_soft =
-        soft_ttc && left_area &&
+        soft_ttc && left_area && inward_L &&
         LateralClosingTowardEgo(true, ttc_rate) >=
-            config.min_lat_closing_mps &&
-        classified_alarm::PassesInwardHeading(true, obstacle,
-                                              config.min_inward_heading_deg);
+            config.min_lat_closing_mps;
     const bool right_soft =
-        soft_ttc && right_area &&
+        soft_ttc && right_area && inward_R &&
         LateralClosingTowardEgo(false, ttc_rate) >=
-            config.min_lat_closing_mps &&
-        classified_alarm::PassesInwardHeading(false, obstacle,
-                                               config.min_inward_heading_deg);
+            config.min_lat_closing_mps;
     const bool gap_hit =
         severity != RiskSeverity::NONE &&
         OccupancyGapEligible(gap_m, config.warning_gap_m);

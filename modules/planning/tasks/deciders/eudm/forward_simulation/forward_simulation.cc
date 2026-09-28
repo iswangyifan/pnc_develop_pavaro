@@ -365,7 +365,9 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
           sl_boundary;
       obstacle_groups_[obst->target_lane_id()].back().init_box = bounding_box;
       obstacle_groups_[obst->target_lane_id()].back().is_static =
-          obs_is_static_[obst->id()] && ct.v() < 0.5;
+          (obs_is_static_[obst->id()] && ct.v() < 0.5) ||
+          perception_obst.sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+          perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;
       break;
     }
   }
@@ -694,6 +696,8 @@ void ForwardSimulation::FindGapVehicles(
       for (const auto& obs : kv.second) {
         if (obs.is_ego) continue;
         if (skip_gap_ids.count(obs.obst_id)) continue;
+        // The lead vehicle cannot be its own gap rear.
+        if (obs.obst_id == lead_id) continue;
         // Only consider obstacles that are before the split point.
         // Those already past the split have diverged from the target lane.
         {
@@ -1096,6 +1100,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(
 
   constexpr double s_min = 5.0;
   constexpr double Tr_safe = 0.5;
+  // Rear gap headway on the rear vehicle's own speed, so the gap grows with speed.
+  constexpr double Tr_headway = 0.3;
   constexpr double Tf_safe = 0.8;
   constexpr double T_ttc = 0.8;
   constexpr double eps = 2;
@@ -1144,17 +1150,21 @@ void ForwardSimulation::ApplyGapBasedPlanning(
       }
     }
     double s_safe_init = 0.0;
+    const double s_safe_base =
+        s_min + Tr_headway * rear_init_v + Tr_safe * init_speed_error;
     if (rear_init_v <= 0.1) {
-      s_safe_init = std::max(s_min + Tr_safe * init_speed_error, s_min / 2);
+      s_safe_init = std::max(s_safe_base, s_min / 2);
     } else {
-      s_safe_init = std::max(s_min + Tr_safe * init_speed_error, s_min * 0.8);
+      s_safe_init = std::max(s_safe_base, s_min * 0.8);
     }
 
     double s_tr = 0.0;
+    const double s_tr_base =
+        s_r + s_min + Tr_headway * s_dot_r + Tr_safe * v_rel;
     if (s_dot_r <= 0.1) {
-      s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min / 2);
+      s_tr = std::max(s_tr_base, s_r + s_min / 2);
     } else {
-      s_tr = std::max(s_r + s_min + Tr_safe * v_rel, s_r + s_min * 0.8);
+      s_tr = std::max(s_tr_base, s_r + s_min * 0.8);
     }
     double s_tf = s_f - Tf_safe * ego_v;
 

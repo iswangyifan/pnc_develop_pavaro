@@ -76,6 +76,7 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.potential_cut_in.consecutive_frames = 3;
   config.classified_risk.potential_cut_in.warning_ttc_lat_sec = 3.0;
   config.classified_risk.potential_cut_in.warning_arrival_thw_sec = 3.0;
+  config.classified_risk.potential_cut_in.warning_gap_m = 0.5;
   config.classified_risk.potential_cut_in.imminent_ttc_lat_sec = 1.5;
   config.classified_risk.potential_cut_in.critical_ttc_lat_sec = 0.8;
   config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 1.5;
@@ -242,6 +243,10 @@ void SetInwardHeading(WorldModelObstacle* obstacle, bool left_side) {
                             ? obstacle->sl_coordinate.path_heading
                             : 0.0;
   obstacle->heading = left_side ? path_h - kRad : path_h + kRad;
+  const double speed = std::hypot(obstacle->vx, obstacle->vy);
+  const double v = speed > 0.5 ? speed : 10.0;
+  obstacle->vx = v * std::cos(obstacle->heading);
+  obstacle->vy = v * std::sin(obstacle->heading);
 }
 
 WorldModelObstacle MakeClosingRearVehicle(uint32_t id) {
@@ -250,6 +255,12 @@ WorldModelObstacle MakeClosingRearVehicle(uint32_t id) {
   obstacle.vel_x_rel = 8.0;
   obstacle.sl_coordinate.SL_s = -10.0;
   return obstacle;
+}
+
+void PlaceRearSide(WorldModelObstacle* obstacle, bool left) {
+  const double lateral_m = left ? 2.0 : -2.0;
+  obstacle->y = lateral_m;
+  obstacle->sl_coordinate.SL_l = lateral_m;
 }
 
 void TestSideVruLatches() {
@@ -272,8 +283,8 @@ void TestSideVruLatches() {
   ExpectTrue(evidence != nullptr, "side vru should write classified evidence");
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "high-risk presence is WARNING without SuggestedAction");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
@@ -331,6 +342,7 @@ void TestRearFastApproachingByGapTtc() {
   obstacle.region.ego_rear_area = true;
   obstacle.vel_x_rel = 8.0;
   obstacle.sl_coordinate.SL_s = -10.0;
+  PlaceRearSide(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "rear gap ttc execute 2");
@@ -354,8 +366,8 @@ void TestRearFastApproachingByGapTtc() {
              "rear gap ttc should write classified evidence");
   ExpectTrue(evidence != nullptr &&
                  EvidenceDirection(*evidence) == RiskDirection::REAR &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "left LC rear approach is REAR and does not fill FRONT brake");
 }
@@ -368,6 +380,7 @@ void TestRearFastApproachingByTtc() {
   obstacle.region.ego_rear_area = true;
   obstacle.vel_x_rel = 2.0;
   obstacle.sl_coordinate.SL_s = -4.0;
+  PlaceRearSide(&obstacle, false);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear ttc execute");
@@ -381,8 +394,8 @@ void TestRearFastApproachingByTtc() {
   const auto* evidence =
       FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "right LC rear approach does not fill FRONT brake");
 }
@@ -395,6 +408,7 @@ void TestRearFastApproachingPathSideWithoutStatusLatches() {
   obstacle.region.ego_rear_area = true;
   obstacle.vel_x_rel = 8.0;
   obstacle.sl_coordinate.SL_s = -10.0;
+  PlaceRearSide(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear path-side no-status execute");
@@ -431,7 +445,9 @@ void TestRearFastApproachingByTurnSignal() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame(MakeChassisTurnInput(true, false));
   SetLaneChange(&frame, TestLaneChangeSide::kNone);
-  AddProcessed(&frame, MakeClosingRearVehicle(77));
+  auto obstacle = MakeClosingRearVehicle(77);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear turn-signal execute");
   ExpectTrue(frame.safety_codriver_model()
@@ -448,7 +464,9 @@ void TestRearFastApproachingByPlanningTurnSignal() {
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kNone);
   frame.mutable_primary_driver_model()->planning.turn_signal = 2;
-  AddProcessed(&frame, MakeClosingRearVehicle(78));
+  auto obstacle = MakeClosingRearVehicle(78);
+  PlaceRearSide(&obstacle, false);
+  AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear planning turn-signal execute");
   ExpectTrue(frame.safety_codriver_model()
@@ -465,7 +483,9 @@ void TestRearFastApproachingByLeadLaneChange() {
   Frame frame = MakeFrame(MakeLeadInput(42, 3 /*LEFT_CHANGE*/, false, false));
   SetLaneChange(&frame, TestLaneChangeSide::kNone);
   frame.mutable_primary_driver_model()->planning.follow_vehicle_id = "42";
-  AddProcessed(&frame, MakeClosingRearVehicle(79));
+  auto obstacle = MakeClosingRearVehicle(79);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear lead LC execute");
   ExpectTrue(frame.safety_codriver_model()
@@ -482,7 +502,9 @@ void TestRearFastApproachingByLeadTurnSignal() {
   Frame frame = MakeFrame(MakeLeadInput(42, 0, false, true));
   SetLaneChange(&frame, TestLaneChangeSide::kNone);
   frame.mutable_primary_driver_model()->planning.follow_vehicle_id = "42";
-  AddProcessed(&frame, MakeClosingRearVehicle(80));
+  auto obstacle = MakeClosingRearVehicle(80);
+  PlaceRearSide(&obstacle, false);
+  AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear lead signal execute");
   ExpectTrue(frame.safety_codriver_model()
@@ -500,7 +522,9 @@ void TestRearFastApproachingByLanePress() {
   SetLaneChange(&frame, TestLaneChangeSide::kNone);
   AddLaneMarkLine(&frame, "left_mark", 1.0);
   AddLaneMarkLine(&frame, "right_mark", -1.8);
-  AddProcessed(&frame, MakeClosingRearVehicle(81));
+  auto obstacle = MakeClosingRearVehicle(81);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear lane-press execute");
   ExpectTrue(frame.safety_codriver_model()
@@ -528,23 +552,58 @@ void TestRearFastApproachingDeviationWithoutTtcIgnored() {
              "turn signal without TTC < 3s must not alarm");
 }
 
-void TestRearFastApproachingLightsObstacleSideNotLaneChange() {
+void TestRearFastApproachingOppositeSideIgnored() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kRight);
   auto obstacle = MakeClosingRearVehicle(83);
-  obstacle.y = 3.58;
-  obstacle.sl_coordinate.SL_l = 3.58;
+  PlaceRearSide(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "rear obstacle-side light execute");
-  ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approach_veh_warn.active,
-             "right path + left rear target should still latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
-                 frame.safety_codriver_model().alarms.left_warn.active &&
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear opposite-side execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "right deviation + left rear target must not latch");
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
+                 !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "left-side rear target must light left_warn, not path-right");
+             "side mismatch must light no HMI");
+  ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) == nullptr,
+             "side mismatch must not write classified evidence");
+}
+
+void TestRearFastApproachingDeviationMask() {
+  auto config = MakeConfig();
+  // bit3 lane press off: 1|2|4 = 7
+  config.classified_risk.rear_fast_approaching.deviation_source_mask = 7;
+  RearFastApproachingAlarmTask masked(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kNone);
+  AddLaneMarkLine(&frame, "left_mark", 1.0);
+  AddLaneMarkLine(&frame, "right_mark", -1.8);
+  auto obstacle = MakeClosingRearVehicle(84);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&masked, &frame, 3), "rear mask lane-off execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "lane press with bit3 cleared must not alarm");
+
+  config.classified_risk.rear_fast_approaching.deviation_source_mask = 8;
+  RearFastApproachingAlarmTask lane_only(MakeInjector(config));
+  Frame lane_frame = MakeFrame();
+  SetLaneChange(&lane_frame, TestLaneChangeSide::kNone);
+  AddLaneMarkLine(&lane_frame, "left_mark", 1.0);
+  AddLaneMarkLine(&lane_frame, "right_mark", -1.8);
+  auto lane_obstacle = MakeClosingRearVehicle(85);
+  PlaceRearSide(&lane_obstacle, true);
+  AddProcessed(&lane_frame, lane_obstacle);
+
+  ExpectTrue(RunTimes(&lane_only, &lane_frame, 3), "rear mask lane-only execute");
+  ExpectTrue(lane_frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "lane press with only bit3 set should latch");
 }
 
 void TestRearFastFarIgnored() {
@@ -561,6 +620,40 @@ void TestRearFastFarIgnored() {
   ExpectTrue(!frame.safety_codriver_model()
                   .alarms.rear_fast_approach_veh_warn.active,
              "fast but far rear vehicle (gap TTC >= 3s) should not alarm");
+}
+
+void TestRearAccelClosingLatches() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kLeft);
+  auto obstacle = MakeVehicle(76);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.accel_x_rel = 2.0;  // CA TTC ≈ 2.78s vs CV 3.75s
+  obstacle.sl_coordinate.SL_s = -30.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear accel closing execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "far rear with positive accel_x_rel should CA-TTC latch");
+}
+
+void TestRearAccelBrakingIgnored() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kLeft);
+  auto obstacle = MakeVehicle(77);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.accel_x_rel = -4.0;  // stops before closing; disc < 0
+  obstacle.sl_coordinate.SL_s = -10.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear accel braking execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "rear braking that never catches up must not alarm");
 }
 
 void TestRearSlowFarIgnored() {
@@ -893,8 +986,8 @@ void TestPotentialCutInLatches() {
   ExpectTrue(evidence != nullptr, "cut-in should write classified evidence");
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "left cut-in without collision is WARNING without SuggestedAction");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
@@ -903,7 +996,8 @@ void TestPotentialCutInLatches() {
              "cut-in only lights front_warn");
 }
 
-// Far cut-in vehicle; TTC_lat only.
+// Adjacent-lane cut-in far enough that occupancy is out of the 0.5 m band;
+// TTC-only WARNING path. gap ≈ 3.5-1.3-0.25 = 1.95.
 WorldModelObstacle MakeFarCutInVehicle(uint32_t id, double vel_y_rel) {
   auto obstacle = MakeVehicle(id);
   obstacle.region.left_front_cut_in_area = true;
@@ -925,7 +1019,46 @@ void TestCutInTtcLatWarning() {
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "TTC_lat 2.31s should be WARNING");
+             "TTC_lat 2.31s without close occupancy should still WARNING");
+}
+
+void TestCutInWarningLatchesOnTtcWithoutCloseGap() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeFarCutInVehicle(226, -0.8));  // gap ≈ 1.95 > 0.5
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "wide-gap TTC cut-in execute");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "WARNING cut-in on lat TTC must not require the 0.5 m occupancy band");
+  const auto* evidence =
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "wide-gap TTC-only candidate should write cut-in WARNING");
+}
+
+void TestCutInWarningLatchesOnGapWithoutLonWindow() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_ego_model()->state.speed_mps = 5.2;
+  auto obstacle = MakeVehicle(227);
+  obstacle.region.left_front_cut_in_area = true;
+  obstacle.width = 0.5;
+  obstacle.vel_y_rel = -0.8;
+  obstacle.sl_coordinate.SL_l_dot = -0.8;
+  obstacle.sl_coordinate.SL_s = 30.0;  // beyond bumper + THW
+  obstacle.sl_coordinate.SL_l = 2.0;   // gap ≈ 0.45 ≤ 0.5
+  SetInwardHeading(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "gap-only cut-in execute");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "0.5 m occupancy should WARNING even when the lon window fails");
+  const auto* evidence =
+      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "gap-only occupancy candidate should write cut-in WARNING");
 }
 
 void TestCutInTtcLatRaisesImminent() {
@@ -1257,8 +1390,8 @@ void TestRightCutInLightsFrontOnly() {
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
-                 evidence->suggested_action.lateral_action ==
-                     LateralAction::NONE &&
+                 evidence->suggested_action.lateral_not_action ==
+                     LateralNotAction::NONE &&
                  evidence->suggested_action.lon_action == LonAction::NONE,
              "right cut-in does not fill SuggestedAction at WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
@@ -1361,7 +1494,7 @@ void TestCutInCloseSideStillWarns() {
   obstacle.vel_y_rel = 0.45;
   obstacle.sl_coordinate.SL_l_dot = 0.45;
   obstacle.sl_coordinate.SL_s = 4.8;
-  obstacle.sl_coordinate.SL_l = -2.2;
+  obstacle.sl_coordinate.SL_l = -2.0;
   SetInwardHeading(&obstacle, false);
   AddProcessed(&frame, obstacle);
 
@@ -1427,7 +1560,7 @@ void TestCutInAngledExtentTightensLatTtc() {
   obstacle.vel_y_rel = -0.8;
   obstacle.sl_coordinate.SL_l_dot = -0.8;
   obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in angled extent execute");
@@ -1470,14 +1603,72 @@ void TestCutInHeadingLagUsesVelocityHeading() {
   obstacle.vel_x_rel = 3.40;
   obstacle.vel_y_rel = -1.40;
   obstacle.sl_coordinate.SL_s = 14.05;
-  obstacle.sl_coordinate.SL_l = 2.96;
+  obstacle.sl_coordinate.SL_l = 2.75;
   obstacle.sl_coordinate.SL_l_dot = -1.39;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in heading-lag execute");
   ExpectTrue(
       frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
-      "yaw-lag cut-in with ~6deg velocity heading must warn");
+      "yaw-lag cut-in inside 0.5 m occupancy must warn without heading");
+}
+
+void TestCutInOccupancyIgnoresShallowHeading() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(146);
+  obstacle.region.left_front_cut_in_area = true;
+  obstacle.width = 0.5;
+  obstacle.heading = -2.0 * M_PI / 180.0;
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;
+  obstacle.vel_y_rel = -0.8;
+  obstacle.sl_coordinate.SL_l_dot = -0.8;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.0;  // gap ≈ 0.45
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in occupancy no-heading execute");
+  ExpectTrue(
+      frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "0.5 m occupancy must WARNING without inward heading");
+}
+
+void TestCutInFarRequiresBothInwardHeadings() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarCutInVehicle(147, -0.8);
+  obstacle.vx = 10.0;
+  obstacle.vy = 0.0;  // velocity heading ~0, body still 10°
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in far body-only heading execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "TTC path outside 0.5 m needs body AND velocity inward");
+}
+
+void TestCutInFarYawLagBodyShallowIgnored() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 10.7);
+  auto obstacle = MakeVehicle(148);
+  obstacle.region.left_front_cut_in_area = true;
+  obstacle.width = 0.5;
+  obstacle.heading = -2.2 * M_PI / 180.0;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  obstacle.vx = 14.10;
+  obstacle.vy = -1.40;  // vel ~5.7°, body 2.2°
+  obstacle.vel_y_rel = -0.8;
+  obstacle.sl_coordinate.SL_l_dot = -0.8;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;  // gap ≈ 1.95
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in far yaw-lag execute");
+  ExpectTrue(
+      !frame.safety_codriver_model().alarms.potential_cut_in_warn.active,
+      "far TTC path must not pass on velocity heading alone");
 }
 
 void TestWrongWayUsesFrontCollision() {
@@ -1644,8 +1835,11 @@ int main() {
   deepway::safety_guardian::TestRearFastApproachingByLeadTurnSignal();
   deepway::safety_guardian::TestRearFastApproachingByLanePress();
   deepway::safety_guardian::TestRearFastApproachingDeviationWithoutTtcIgnored();
-  deepway::safety_guardian::TestRearFastApproachingLightsObstacleSideNotLaneChange();
+  deepway::safety_guardian::TestRearFastApproachingOppositeSideIgnored();
+  deepway::safety_guardian::TestRearFastApproachingDeviationMask();
   deepway::safety_guardian::TestRearFastFarIgnored();
+  deepway::safety_guardian::TestRearAccelClosingLatches();
+  deepway::safety_guardian::TestRearAccelBrakingIgnored();
   deepway::safety_guardian::TestRearSlowFarIgnored();
   deepway::safety_guardian::TestRearOppositeIgnored();
   deepway::safety_guardian::TestRearFastApproachingIgnoresRearBodyCollision();
@@ -1665,6 +1859,8 @@ int main() {
   deepway::safety_guardian::TestVruAbnormalOtherIdStillLatchesWithFrontVru();
   deepway::safety_guardian::TestPotentialCutInLatches();
   deepway::safety_guardian::TestCutInTtcLatWarning();
+  deepway::safety_guardian::TestCutInWarningLatchesOnTtcWithoutCloseGap();
+  deepway::safety_guardian::TestCutInWarningLatchesOnGapWithoutLonWindow();
   deepway::safety_guardian::TestCutInTtcLatRaisesImminent();
   deepway::safety_guardian::TestCutInTtcLatRaisesCritical();
   deepway::safety_guardian::TestCutInTtcLatAndCollRaisesImminent();
@@ -1694,6 +1890,9 @@ int main() {
   deepway::safety_guardian::TestCutInAngledExtentTightensLatTtc();
   deepway::safety_guardian::TestCutInInnerCurveParallelHeadingIgnored();
   deepway::safety_guardian::TestCutInHeadingLagUsesVelocityHeading();
+  deepway::safety_guardian::TestCutInOccupancyIgnoresShallowHeading();
+  deepway::safety_guardian::TestCutInFarRequiresBothInwardHeadings();
+  deepway::safety_guardian::TestCutInFarYawLagBodyShallowIgnored();
   deepway::safety_guardian::TestWrongWayUsesFrontCollision();
   deepway::safety_guardian::TestWrongWaySoftTtcDoesNotAlarm();
   deepway::safety_guardian::TestWrongWayStaticDoesNotSkipIntercept();

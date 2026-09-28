@@ -17,7 +17,7 @@ std::string RiskSeverityToString(RiskSeverity severity);
 std::string RiskTypeToString(RiskType type);
 std::string CollisionEventSourceToString(CollisionEventSource source);
 std::string RiskDirectionToString(RiskDirection direction);
-std::string LateralActionToString(LateralAction action);
+std::string LateralNotActionToString(LateralNotAction action);
 std::string LonActionToString(LonAction action);
 std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame);
 void WriteDebugFrameJsonl(const SafetyGuardianDebugFrame& frame,

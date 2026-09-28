@@ -41,7 +41,7 @@ struct PredictionObstacleEnrichmentOptions {
   double crossing_min_lat_closing_mps = 0.3;
 
   // Cut-in second gate: lateral closing toward ego, same-direction traffic.
-  double cut_in_min_lat_closing_mps = 0.3;
+  double cut_in_min_lat_closing_mps = 0.1;
   // Obstacle velocity along ego +x (absolute, not relative) must exceed this.
   double cut_in_min_forward_speed_mps = 1.0;
 

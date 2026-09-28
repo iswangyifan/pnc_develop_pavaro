@@ -36,9 +36,9 @@ struct RiskConfig {
   double min_alarm_hold_sec = 2.0;
 };
 
-// Test-only ingest shift. Applied to every prediction obstacle and OCC
-// polygon in the vehicle frame after WorldModel ingest. Does not move ego,
-// lanes, or the platoon lead.
+// Test-only ingest shift. Applied only to live prediction obstacles in the
+// vehicle frame. Does not move OCC, virtual-scene injections, ego, lanes,
+// or the platoon lead.
 struct DebugConfig {
   // +left / -right (Planning). 0 disables.
   double target_lateral_buffer_m = 0.0;
@@ -100,21 +100,25 @@ struct EgoRegionMapConfig {
   double trailer_freshness_sec = 1.0;
 
   // Front blind strip from the bumper: ego width, along path attitude.
-  // Far-s is min(front_blind_length_m, bumper-to-lead-rear). Body overlap is
-  // excluded later by ClassifyRegions (ego_body exclusive).
+  // Far-s is min(front_blind_length_m, along-trajectory gap from the bumper
+  // to the first centerline entry into the lead box). Ego-heading min-x is
+  // not used. A braking stop does not shorten it. Body overlap is excluded
+  // later by ClassifyRegions (ego_body exclusive).
   double front_blind_length_m = 7.0;
 
   // Front driving corridor along planning path.
   double front_driving_lateral_offset_m = 0.5;
   double front_driving_max_s_m = 80.0;
   double front_driving_stop_speed_mps = 0.2;
-  // When a valid lead is present, cap the front driving corridor at the lead
-  // rear. Cut-in uses this same far-s. Crossing does not: its far-s is
-  // max_s / planning stop only.
+  // When the paved trajectory enters the lead box, cap the front driving
+  // corridor at that path-s. Cut-in and the high-risk forward cap use this
+  // same far-s. Crossing does not: its far-s is max_s / planning stop only.
+  // No intersection means no clamp.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
 
-  // Rear history corridor / lane width.
+  // Rear box lane width. The box is straight back from the tail along the
+  // body heading for history_retain_length_m; it does not follow history.
   double default_lane_width_m = 3.75;
   double max_lane_width_m = 5.0;
   double rear_lane_count = 3.0;
@@ -125,12 +129,14 @@ struct EgoRegionMapConfig {
   double side_adjacent_lane_count = 2.0;
   double high_risk_lateral_m = 1.0;
   // High-risk strip: body is bumper-flush; forward cap follows planning
-  // path up to this length, shortened by driving stop / corridor_end_s.
+  // path up to this length, shortened by driving stop / along-trajectory
+  // lead entry / corridor_end_s.
   double high_risk_front_extend_m = 8.0;
   double high_risk_rear_extend_m = 3.0;
 
   // Crossing funnel / cut-in corridor. Cut-in far-s follows front_driving
-  // (including lead clamp). Crossing far-s is max_s / planning stop only.
+  // (including the along-trajectory lead entry). Crossing far-s is max_s /
+  // planning stop only.
   double crossing_ttc_sec = 2.5;
   double crossing_max_speed_kph = 25.0;
   double cut_in_adjacent_lane_count = 1.0;
@@ -391,10 +397,11 @@ struct SideSqueezeAlarmConfig {
   // true: v_close from Frenet SL_l_dot (dl/dt). false: body-frame vel_y_rel.
   // Occupancy gap / departing still use vel_y_rel.
   bool use_frenet_lat_ttc = true;
-  // Same-direction TTC: heading must point toward the path by at least this
-  // (deg). Blocks inner-curve parallel traffic where |θ|·speed looks like
-  // v_close. Occupancy and oncoming (|Δh|>45°) skip this. 0 disables.
-  double min_inward_heading_deg = 8.0;
+  // TTC path (gap > warning_gap): same-direction body AND velocity inward
+  // by at least this (deg). Oncoming: left  (180+this)~(180+crossing_min)
+  // default 184°~225°; right crossing_min~(180-this) default 45°~176°.
+  // Occupancy skips heading. 0 disables.
+  double min_inward_heading_deg = 4.0;
   double weak_closing_mps = 0.15;
   double warning_ttc_lat_sec = 3.0;
   double imminent_ttc_lat_sec = 1.5;
@@ -431,6 +438,12 @@ struct SideMergingAlarmConfig {
   double min_lat_closing_mps = 0.4;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
+  // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
+  // false: body-frame vel_y_rel. Same switch as squeeze / cut-in.
+  bool use_frenet_lat_ttc = true;
+  // Body AND velocity must both point toward the path by at least this (deg)
+  // on every severity. No occupancy skip (merging has no gap band). 0 disables.
+  double min_inward_heading_deg = 4.0;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
   // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
@@ -462,16 +475,24 @@ struct RearFastApproachingAlarmConfig {
   bool enabled = true;
   // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.
   double min_closing_speed_mps = 0.5;
+  // Gap TTC under constant relative accel: s(t)=gap - v t - 0.5 a t^2,
+  // v=vel_x_rel, a=accel_x_rel. Non-finite a falls back to gap / v.
   double ttc_sec = 4.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
-  // Deviation side (OR): path [5,60] m mean |y| > path_lateral_eps_m, ego
-  // turn signal, lead LC (body turn or maneuver 3/5), or pressing a LANE_MARK.
-  // Then AND gap TTC < ttc_sec. Lane press uses planning_monitor half-width.
-  // HMI left/right follows the hit obstacle's SL_l (fallback y; + = left).
-  // |lateral| ≤ 0.2 m falls back to the deviation side. Ledger still forbids
-  // the deviation side.
+  // Deviation side is the first enabled cue that has a side. Priority:
+  // path, turn signal, lead LC, lane press. Then AND gap TTC < ttc_sec,
+  // and the target SL_l/y side must equal that deviation side.
+  // Lane press uses planning_monitor half-width. Ledger forbids the
+  // deviation side.
   double path_lateral_eps_m = 0.3;
+  // Bitmask. Clear a bit to drop that cue.
+  // bit0 (1) path [5,60] m mean |y| > path_lateral_eps_m
+  // bit1 (2) ego chassis turn signal, else planning turn_signal
+  // bit2 (4) lead turn signal or maneuver 3/5
+  // bit3 (8) pressing a LANE_MARK
+  // 15 enables all four.
+  uint32_t deviation_source_mask = 15;
 };
 
 struct MultipleVruAlarmConfig {
@@ -501,18 +522,21 @@ struct PotentialCutInAlarmConfig {
   // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
   // false: body-frame vel_y_rel.
   bool use_frenet_lat_ttc = true;
-  // Body or Cartesian velocity must point toward the path by at least this
-  // (deg). Velocity covers lane-change yaw lag; inner-curve parallel traffic
-  // still fails because its velocity follows the lane. 0 disables.
+  // Body AND velocity must point toward the path by at least this (deg) on
+  // the TTC path (gap > warning_gap_m). Occupancy in [0, warning_gap] skips
+  // heading. Same inward sign is implied by both signed-inward ≥ threshold.
+  // 0 disables.
   double min_inward_heading_deg = 4.0;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  // WARNING = lateral TTC AND longitudinal relevance at that arrival time.
+  // WARNING = (lateral TTC AND arrival-time longitudinal window)
+  //          OR squeeze-style occupancy: 0 ≤ SideGapM ≤ warning_gap_m.
   // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
   // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
   // IMMINENT / CRITICAL = collision TTC AND lateral TTC (no absolute gap bands).
   double warning_ttc_lat_sec = 3.0;
   double warning_arrival_thw_sec = 3.0;
+  double warning_gap_m = 0.5;
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
   double imminent_ttc_coll_sec = 1.5;
