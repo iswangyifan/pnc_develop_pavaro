@@ -317,6 +317,7 @@ void LeadVehicle::reset() {
   is_lane_change_ = false;
   lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
   last_lane_change_direction_ = TurnSignal::TURN_NONE;
+  lane_change_end_time_ = -1.0;
   reference_line_ = ReferenceLine();
 }
 
@@ -2505,6 +2506,14 @@ void LeadVehicle::CalculateLaneChangeProperty(
       const TurnSignal seg_signal = history_datas_[i].turn_signal;
       const int seg_end = TurnSignalSegmentEnd(i);
 
+      // 刚结束的那次变道，自车还没开过段末时会被重扫出来，跳过。
+      if (history_datas_[i].timestamp <= lane_change_end_time_) {
+        ADEBUG << "skip signal segment of the finished lane change, begin="
+               << i << " seg_end=" << seg_end;
+        i = seg_end + 1;
+        continue;
+      }
+
       // 整段都已被自车驶过说明该次变道已经结束，跳过。
       HistoryDate end_data = history_datas_[seg_end];
       if (!FLAGS_use_utm_coordinate) {
@@ -2555,6 +2564,7 @@ void LeadVehicle::CalculateLaneChangeProperty(
         is_lane_change_ = false;
         lane_change_start_point_ = PathPoint();
         lane_change_direction_ = TurnSignal::TURN_NONE;
+        lane_change_end_time_ = history_datas_.back().timestamp;
       }
     }
     TransLaneChangePointToCurrent();
@@ -2664,6 +2674,10 @@ bool LeadVehicle::CalculateLaneChangeProperty(
   SLPoint pt_sl;
   const int scan_begin = *start_turn_index;
   double max_dl = 0.0;   // 朝打灯方向的最大横移，仅用于日志
+  // 同向变道刚结束时，领航车还会往新车道中心靠，这段横移不算新变道：要越过
+  // 车道中心往打灯一侧偏出才算。
+  constexpr double kOutwardL = 0.5;
+  const bool need_outward = last_lane_change_direction_ == turn_direction;
   for (int i = *start_turn_index + 1; i <= seg_end; ++i) {
     // 段内的短暂灯灭（V2V 灯态会闪断）跳过即可，不清掉已累积的横移。
     if (history_datas_[i].turn_signal != turn_direction) {
@@ -2686,7 +2700,8 @@ bool LeadVehicle::CalculateLaneChangeProperty(
                                    : start_sl.l() - pt_sl.l());
 
     if (turn_direction == TurnSignal::TURN_LEFT &&
-        pt_sl.l() - start_sl.l() > 0.5) {
+        pt_sl.l() - start_sl.l() > 0.5 &&
+        (!need_outward || pt_sl.l() > kOutwardL)) {
       for (int j = *start_turn_index + 1; j <= i; ++j) {
         HistoryDate ddata = history_datas_[j];
         if (!FLAGS_use_utm_coordinate) {
@@ -2719,7 +2734,8 @@ bool LeadVehicle::CalculateLaneChangeProperty(
       }
       
     } else if (turn_direction == TurnSignal::TURN_RIGHT &&
-               pt_sl.l() - start_sl.l() < -0.5) {
+               pt_sl.l() - start_sl.l() < -0.5 &&
+               (!need_outward || pt_sl.l() < -kOutwardL)) {
       for (int j = *start_turn_index + 1; j <= i; ++j) {
         HistoryDate ddata = history_datas_[j];
         if (!FLAGS_use_utm_coordinate) {
@@ -2757,6 +2773,7 @@ bool LeadVehicle::CalculateLaneChangeProperty(
          << history_datas_[seg_end].timestamp -
                 history_datas_[scan_begin].timestamp
          << "s start_l=" << start_sl.l() << " max_dl=" << max_dl
+         << " end_l=" << pt_sl.l() << " need_outward=" << need_outward
          << " lane=" << lane_id_;
   *start_turn_index = seg_end + 1;
   return false;
