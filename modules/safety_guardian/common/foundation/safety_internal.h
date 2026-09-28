@@ -16,29 +16,34 @@
 namespace deepway {
 namespace safety_guardian {
 
-enum class LateralAvoidanceState {
+enum class SearchFsmState {
   IDLE = 0,
   ACTIVE = 1,
 };
 
-enum class LateralAvoidanceMode {
+// ACTIVE 子模式：BRAKE_ONLY=只纵向；SEARCH/HOLD=横向逃逸。
+enum class SearchFsmMode {
   NONE = 0,
   SEARCH = 1,
   HOLD = 2,
+  BRAKE_ONLY = 3,
 };
 
-inline const char* LateralAvoidanceStateName(LateralAvoidanceState state) {
-  return state == LateralAvoidanceState::ACTIVE ? "ACTIVE" : "IDLE";
+inline const char* SearchFsmStateName(SearchFsmState state) {
+  return state == SearchFsmState::ACTIVE ? "ACTIVE" : "IDLE";
 }
 
-inline const char* LateralAvoidanceModeName(LateralAvoidanceMode mode) {
-  if (mode == LateralAvoidanceMode::SEARCH) {
+inline const char* SearchFsmModeName(SearchFsmMode mode) {
+  if (mode == SearchFsmMode::SEARCH) {
     return "SEARCH";
   }
-  if (mode == LateralAvoidanceMode::HOLD) {
+  if (mode == SearchFsmMode::HOLD) {
     return "HOLD";
   }
-  return "";
+  if (mode == SearchFsmMode::BRAKE_ONLY) {
+    return "BRAKE_ONLY";
+  }
+  return "NONE";
 }
 
 class SafetyInternal {
@@ -77,41 +82,33 @@ class SafetyInternal {
     followed_escape_path_ = FollowedEscapePath{};
   }
 
-  LateralAvoidanceState lateral_avoidance_state() const {
-    return lateral_avoidance_state_;
+  SearchFsmState search_fsm_state() const { return search_fsm_state_; }
+  void set_search_fsm_state(SearchFsmState state) {
+    search_fsm_state_ = state;
   }
-  void set_lateral_avoidance_state(LateralAvoidanceState state) {
-    lateral_avoidance_state_ = state;
+  SearchFsmMode search_fsm_mode() const { return search_fsm_mode_; }
+  void set_search_fsm_mode(SearchFsmMode mode) { search_fsm_mode_ = mode; }
+  const std::string& search_fsm_reason() const { return search_fsm_reason_; }
+  void set_search_fsm_reason(std::string reason) {
+    search_fsm_reason_ = std::move(reason);
   }
-  LateralAvoidanceMode lateral_avoidance_mode() const {
-    return lateral_avoidance_mode_;
-  }
-  void set_lateral_avoidance_mode(LateralAvoidanceMode mode) {
-    lateral_avoidance_mode_ = mode;
-  }
-  const std::string& lateral_avoidance_reason() const {
-    return lateral_avoidance_reason_;
-  }
-  void set_lateral_avoidance_reason(std::string reason) {
-    lateral_avoidance_reason_ = std::move(reason);
-  }
-  void reset_lateral_avoidance() {
+  void reset_search_fsm() {
     followed_escape_path_ = FollowedEscapePath{};
-    lateral_avoidance_state_ = LateralAvoidanceState::IDLE;
-    lateral_avoidance_mode_ = LateralAvoidanceMode::NONE;
-    lateral_avoidance_reason_.clear();
+    search_fsm_state_ = SearchFsmState::IDLE;
+    search_fsm_mode_ = SearchFsmMode::NONE;
+    search_fsm_reason_.clear();
     reset_planning_clear_exit_count();
-    has_lateral_avoidance_update_sequence_ = false;
-    lateral_avoidance_update_last_sequence_ = 0;
+    has_search_fsm_update_sequence_ = false;
+    search_fsm_update_last_sequence_ = 0;
   }
-  // Returns false if this sequence already ran the avoidance FSM.
-  bool begin_lateral_avoidance_update(uint64_t sequence_num) {
-    if (has_lateral_avoidance_update_sequence_ &&
-        lateral_avoidance_update_last_sequence_ == sequence_num) {
+  // Returns false if this sequence already ran the search FSM.
+  bool begin_search_fsm_update(uint64_t sequence_num) {
+    if (has_search_fsm_update_sequence_ &&
+        search_fsm_update_last_sequence_ == sequence_num) {
       return false;
     }
-    has_lateral_avoidance_update_sequence_ = true;
-    lateral_avoidance_update_last_sequence_ = sequence_num;
+    has_search_fsm_update_sequence_ = true;
+    search_fsm_update_last_sequence_ = sequence_num;
     return true;
   }
 
@@ -141,11 +138,11 @@ class SafetyInternal {
   deepway::control::StanleyControllerConf stanley_controller_conf_;
   bool has_stanley_controller_conf_ = false;
   FollowedEscapePath followed_escape_path_;
-  LateralAvoidanceState lateral_avoidance_state_ = LateralAvoidanceState::IDLE;
-  LateralAvoidanceMode lateral_avoidance_mode_ = LateralAvoidanceMode::NONE;
-  std::string lateral_avoidance_reason_;
-  bool has_lateral_avoidance_update_sequence_ = false;
-  uint64_t lateral_avoidance_update_last_sequence_ = 0;
+  SearchFsmState search_fsm_state_ = SearchFsmState::IDLE;
+  SearchFsmMode search_fsm_mode_ = SearchFsmMode::NONE;
+  std::string search_fsm_reason_;
+  bool has_search_fsm_update_sequence_ = false;
+  uint64_t search_fsm_update_last_sequence_ = 0;
   uint32_t planning_clear_exit_count_ = 0;
   bool has_planning_clear_exit_sequence_ = false;
   uint64_t planning_clear_exit_last_sequence_ = 0;

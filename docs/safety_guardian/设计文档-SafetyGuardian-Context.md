@@ -7,7 +7,7 @@
 | 入口 | `ContextBuildTask`（整机三阶段的第一段） |
 | 配置 | `world_model.*`、`scene_recognition.*`、`ego_region_map.*`、`prediction_obstacle_processing.*`、`free_space.*`、`ego_predicted_trajectory.*`、`ego_capability_limits.*` |
 | 代码 | `modules/safety_guardian/tasks/builders/`、`tasks/stages/context_build_task.cc` |
-| 下游 | [Risk](./设计文档-SafetyGuardian-Risk.md) → [Active](./设计文档-SafetyGuardian-Active.md) |
+| 下游 | [Risk](./设计文档-SafetyGuardian-Risk.md) → [Action](../../modules/safety_guardian/tasks/action/README.md) |
 | 事实基线 | 以当前分支代码为准 |
 
 代码里没有名为 contest 的模块。整机顺序是 **Context → Risk → Active**；本文写 Context。区域多边形几何细则见

@@ -202,18 +202,8 @@ void PlanningConversion(
     snapshot->turn_signal = msg->turn_signal();
   }
 
-  snapshot->reference_path_points.reserve(msg->path_point_size());
-  for (const auto& path_point : msg->path_point()) {
-    PlanningTrajectoryPointSnapshot point;
-    point.x = path_point.x();
-    point.y = path_point.y();
-    point.theta = path_point.theta();
-    point.theta_sub = path_point.theta_sub();
-    point.theta_sub_valid = std::isfinite(path_point.theta_sub());
-    point.kappa = path_point.kappa();
-    point.s = path_point.s();
-    snapshot->reference_path_points.emplace_back(point);
-  }
+  // Path geometry comes only from trajectory_point; ADCTrajectory.path_point
+  // is ignored (planning no longer fills it).
   snapshot->trajectory_points.reserve(msg->trajectory_point_size());
   for (const auto& trajectory_point : msg->trajectory_point()) {
     PlanningTrajectoryPointSnapshot point;
@@ -223,7 +213,8 @@ void PlanningConversion(
     point.theta_sub = trajectory_point.path_point().theta_sub();
     point.theta_sub_valid =
         std::isfinite(trajectory_point.path_point().theta_sub());
-    point.kappa = trajectory_point.path_point().kappa();
+    const double kappa = trajectory_point.path_point().kappa();
+    point.kappa = std::isfinite(kappa) ? kappa : 0.0;
     point.s = trajectory_point.path_point().s();
     point.v = trajectory_point.v();
     point.a = trajectory_point.a();

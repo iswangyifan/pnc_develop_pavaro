@@ -99,6 +99,12 @@ WorldModelObstacle MakeMovingBox(uint32_t id, double x, double y, double vx) {
   return obstacle;
 }
 
+void AddProcessedObstacle(WorldModel* world_model,
+                          const WorldModelObstacle& obstacle) {
+  world_model->has_processed_prediction_obstacles = true;
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+}
+
 EgoModel MakeEgo(double speed_mps) {
   EgoModel ego;
   ego.has_state = true;
@@ -115,9 +121,8 @@ void TestFreeLSplitsAroundTwoObstaclesInsideBoundaries() {
   AddStraightLeadReferenceLine(&world_model);
   AddRoadBoundary(&world_model, "left_boundary", 6.0);
   AddRoadBoundary(&world_model, "right_boundary", -6.0);
-  world_model.has_prediction_obstacles = true;
-  world_model.prediction_obstacles.push_back(MakeMovingBox(1, 0.0, 3.0, 1.0));
-  world_model.prediction_obstacles.push_back(MakeMovingBox(2, 0.0, -3.0, 1.0));
+  AddProcessedObstacle(&world_model, MakeMovingBox(1, 0.0, 3.0, 1.0));
+  AddProcessedObstacle(&world_model, MakeMovingBox(2, 0.0, -3.0, 1.0));
 
   const LateralFreeLSpace space =
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
@@ -163,6 +168,7 @@ void TestLatSearchUsesConfiguredHalfWidthAndBuffer() {
              "crossing empty corridor splits into one lat_search per side");
   ExpectNear(space.ego_half_width_m, 1.0, 1.0e-9, "store half width");
   ExpectNear(space.lat_search_buffer_m, 0.2, 1.0e-9, "store buffer");
+  ExpectNear(space.lateral_domain_m, 12.0, 1.0e-9, "default lateral domain");
 }
 
 void TestLatSearchKeepsNearestGapEachSide() {
@@ -171,7 +177,6 @@ void TestLatSearchKeepsNearestGapEachSide() {
   // Occupied bands create two right gaps and one wide left gap. No passable
   // crosses l = 0, so lat_search keeps the nearest left gap and nearest right
   // gap, then drops farther same-side leftovers.
-  world_model.has_prediction_obstacles = true;
   WorldModelObstacle far_right = MakeMovingBox(10, 0.0, -5.0, 0.0);
   far_right.width = 1.0;
   far_right.length = 2.0;
@@ -179,9 +184,9 @@ void TestLatSearchKeepsNearestGapEachSide() {
   near_right.width = 1.0;
   WorldModelObstacle near_left = MakeMovingBox(12, 0.0, 2.0, 0.0);
   near_left.width = 1.0;
-  world_model.prediction_obstacles.push_back(far_right);
-  world_model.prediction_obstacles.push_back(near_right);
-  world_model.prediction_obstacles.push_back(near_left);
+  AddProcessedObstacle(&world_model, far_right);
+  AddProcessedObstacle(&world_model, near_right);
+  AddProcessedObstacle(&world_model, near_left);
   AddRoadBoundary(&world_model, "left_boundary", 8.0);
   AddRoadBoundary(&world_model, "right_boundary", -8.0);
 
@@ -205,14 +210,13 @@ void TestLatSearchKeepsNearestGapEachSide() {
 void TestLatSearchPicksNearestWhenEgoInsideOccupied() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
-  world_model.has_prediction_obstacles = true;
-  world_model.prediction_obstacles.push_back(MakeMovingBox(20, 0.0, 0.0, 0.0));
+  AddProcessedObstacle(&world_model, MakeMovingBox(20, 0.0, 0.0, 0.0));
   WorldModelObstacle far_left = MakeMovingBox(21, 0.0, 6.0, 0.0);
   far_left.width = 1.0;
-  world_model.prediction_obstacles.push_back(far_left);
+  AddProcessedObstacle(&world_model, far_left);
   WorldModelObstacle far_right = MakeMovingBox(22, 0.0, -6.0, 0.0);
   far_right.width = 1.0;
-  world_model.prediction_obstacles.push_back(far_right);
+  AddProcessedObstacle(&world_model, far_right);
   AddRoadBoundary(&world_model, "left_boundary", 8.0);
   AddRoadBoundary(&world_model, "right_boundary", -8.0);
 
@@ -247,11 +251,31 @@ void TestLatSearchDropsNarrowIntervals() {
              "lat_search narrower than min_width must be dropped");
 }
 
+void TestFreeLRespectsConfiguredLateralDomain() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+
+  const LateralFreeLSpace space = BuildLateralFreeLSpace(
+      world_model, MakeEgo(10.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0,
+      /*lateral_domain_m=*/8.0);
+  ExpectTrue(space.valid, "custom domain scene should be valid");
+  ExpectNear(space.lateral_domain_m, 8.0, 1.0e-9, "store configured domain");
+  ExpectTrue(HasInterval(space.passable, -8.0, 8.0, 0.05),
+             "empty occupancy should span the configured domain");
+
+  const LateralFreeLSpace fallback = BuildLateralFreeLSpace(
+      world_model, MakeEgo(10.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0,
+      /*lateral_domain_m=*/0.0);
+  ExpectNear(fallback.lateral_domain_m, 12.0, 1.0e-9,
+             "non-positive domain falls back to 12");
+  ExpectTrue(HasInterval(fallback.passable, -12.0, 12.0, 0.05),
+             "fallback domain should span ±12");
+}
+
 void TestFreeLExpandsWhenObstacleEntersLater() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
-  world_model.has_prediction_obstacles = true;
-  world_model.prediction_obstacles.push_back(MakeMovingBox(3, 8.0, 0.0, -10.0));
+  AddProcessedObstacle(&world_model, MakeMovingBox(3, 8.0, 0.0, -10.0));
 
   const LateralFreeLSpace space =
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
@@ -264,22 +288,58 @@ void TestFreeLExpandsWhenObstacleEntersLater() {
              "right of the entering obstacle should stay open");
 }
 
-void TestFreeLIgnoresStaticObstacles() {
+void TestFreeLOccupiesStaticAtT0Only() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
-  WorldModelObstacle obstacle = MakeMovingBox(4, 0.0, 3.0, 0.0);
+  // Static box in-window at y=3. Even with closing-in velocity / would-be
+  // future entry, free-l only uses t = 0.
+  WorldModelObstacle obstacle = MakeMovingBox(4, 0.0, 3.0, -10.0);
   obstacle.is_static = true;
-  world_model.has_prediction_obstacles = true;
-  world_model.prediction_obstacles.push_back(obstacle);
+  AddProcessedObstacle(&world_model, obstacle);
 
   const LateralFreeLSpace space =
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
-  ExpectTrue(space.valid, "static-only scene should still be valid");
-  ExpectTrue(space.moving_obstacle_count == 0, "static obstacle is not moving");
-  ExpectTrue(space.occupied.empty(), "static obstacle should not occupy l");
-  ExpectTrue(space.passable.size() == 1, "no occupancy should leave one gap");
+  ExpectTrue(space.valid, "static-in-window scene should be valid");
+  ExpectTrue(space.moving_obstacle_count == 0, "static is not counted as moving");
+  ExpectTrue(HasInterval(space.occupied, 2.0, 4.0, 0.05),
+             "static at t=0 occupies the current box width about y=3");
+  ExpectTrue(space.passable.size() == 2,
+             "one static box should leave two passable gaps");
+}
+
+void TestFreeLStaticOutsideWindowDoesNotOccupy() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  // Far ahead of the bumper window at t = 0; static must not use future poses.
+  WorldModelObstacle obstacle = MakeMovingBox(8, 40.0, 3.0, -20.0);
+  obstacle.is_static = true;
+  AddProcessedObstacle(&world_model, obstacle);
+
+  const LateralFreeLSpace space =
+      BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
+  ExpectTrue(space.valid, "static-out-of-window scene should be valid");
+  ExpectTrue(space.occupied.empty(),
+             "static outside bumper window at t=0 must not occupy");
   ExpectTrue(HasInterval(space.passable, -12.0, 12.0, 0.05),
-             "empty occupancy should span the lateral domain");
+             "no static occupancy should leave the full domain passable");
+}
+
+void TestFreeLIgnoresRawPredictionObstacles() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  world_model.has_prediction_obstacles = true;
+  world_model.prediction_obstacles.push_back(MakeMovingBox(7, 0.0, 3.0, 1.0));
+  // No processed list: free-l must not fall back to raw prediction.
+
+  const LateralFreeLSpace space =
+      BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
+  ExpectTrue(space.valid, "raw-only scene should still be valid");
+  ExpectTrue(space.moving_obstacle_count == 0,
+             "raw prediction must not count as moving for free-l");
+  ExpectTrue(space.occupied.empty(),
+             "raw prediction must not occupy free-l");
+  ExpectTrue(HasInterval(space.passable, -12.0, 12.0, 0.05),
+             "without processed obstacles passable spans the domain");
 }
 
 void TestFreeLRequiresLeadReferenceLine() {
@@ -302,14 +362,13 @@ void TestFreeLDoesNotLeakLWhenLeadIsAngled() {
   const double sin_h = std::sin(heading);
   WorldModel world_model;
   AddAngledLeadReferenceLine(&world_model, heading);
-  world_model.has_prediction_obstacles = true;
   WorldModelObstacle obstacle = MakeMovingBox(
       99, s * cos_h - l * sin_h, s * sin_h + l * cos_h, speed * cos_h);
   obstacle.vy = speed * sin_h;
   obstacle.heading = heading;
   obstacle.length = 8.0;
   obstacle.width = 2.5;
-  world_model.prediction_obstacles.push_back(obstacle);
+  AddProcessedObstacle(&world_model, obstacle);
 
   const LateralFreeLSpace space = BuildLateralFreeLSpace(
       world_model, MakeEgo(speed), 6.521, -1.454, 1.3, 0.2, 0.2, 0.6);
@@ -328,9 +387,7 @@ void TestFreeLOccupiesApproachingObstacleInFuture() {
   // within 2s and expands occupied l.
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
-  world_model.has_prediction_obstacles = true;
-  world_model.prediction_obstacles.push_back(
-      MakeMovingBox(6, 20.0, 3.0, 5.0));
+  AddProcessedObstacle(&world_model, MakeMovingBox(6, 20.0, 3.0, 5.0));
 
   const LateralFreeLSpace space =
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
@@ -351,13 +408,13 @@ void TestSearchSpaceTaskStoresFreeL() {
   auto* world_model = frame.mutable_world_model();
   world_model->valid = true;
   AddStraightLeadReferenceLine(world_model);
-  world_model->has_prediction_obstacles = true;
-  world_model->prediction_obstacles.push_back(MakeMovingBox(5, 0.0, 2.5, 1.0));
+  AddProcessedObstacle(world_model, MakeMovingBox(5, 0.0, 2.5, 1.0));
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   SafetyGuardianConfig config;
   config.lateral_escape.occupied_obstacle_buffer_m = 0.6;
+  config.lateral_escape.lateral_domain_m = 10.0;
   injector->internal()->set_config(config);
   SearchSpaceTask task(injector);
   ExpectTrue(task.Init(), "search space task should init");
@@ -372,6 +429,8 @@ void TestSearchSpaceTaskStoresFreeL() {
              "one in-window obstacle should leave two passable intervals");
   ExpectNear(space.lateral_free_l.obstacle_buffer_m, 0.6, 1.0e-9,
              "search space should store occupied obstacle buffer");
+  ExpectNear(space.lateral_free_l.lateral_domain_m, 10.0, 1.0e-9,
+             "search space should pass configured lateral domain");
   ExpectTrue(HasInterval(space.lateral_free_l.occupied, 0.9, 4.1, 0.05),
              "occupied should inflate the 2m-wide box at y=2.5 by 0.6m");
 }
@@ -381,8 +440,7 @@ void TestOccupiedUsesObstacleBuffer() {
   AddStraightLeadReferenceLine(&world_model);
   AddRoadBoundary(&world_model, "left_boundary", 6.0);
   AddRoadBoundary(&world_model, "right_boundary", -6.0);
-  world_model.has_prediction_obstacles = true;
-  world_model.prediction_obstacles.push_back(MakeMovingBox(1, 0.0, 3.0, 0.0));
+  AddProcessedObstacle(&world_model, MakeMovingBox(1, 0.0, 3.0, 0.0));
 
   const LateralFreeLSpace raw = BuildLateralFreeLSpace(
       world_model, MakeEgo(10.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0);
@@ -446,21 +504,39 @@ void AddSideSqueezeEvidence(Frame* frame, RiskSeverity severity) {
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
+void AddSideCollisionEvidence(Frame* frame, RiskDirection direction,
+                              RiskSeverity severity,
+                              uint32_t obstacle_id = 88) {
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = severity;
+  ObstacleCollisionDetails details;
+  details.obstacle_id = obstacle_id;
+  details.direction = direction;
+  details.longitudinal_distance_m = 2.0;
+  details.lateral_distance_m = 1.8;
+  evidence.details = details;
+  evidence.reason = "side_collision";
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
 void TestTrajectorySearchSamplesOnlyLatSearchSpace() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
+  // Stay above low_speed_front_brake_only_kph so this test hits lat search.
+  constexpr double kSpeedMps = 6.0;
   auto* ego = frame.mutable_ego_model();
-  *ego = MakeEgo(2.0);
+  *ego = MakeEgo(kSpeedMps);
   ego->has_chassis = true;
   ego->chassis.valid = true;
-  ego->chassis.speed_mps = 2.0;
+  ego->chassis.speed_mps = kSpeedMps;
   ego->has_capability_limits = true;
   ego->capability_limits.valid = true;
-  ego->capability_limits.speed_mps = 2.0;
+  ego->capability_limits.speed_mps = kSpeedMps;
   ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
   ego->capability_limits.max_abs_steering_deg = 540.0;
   ego->capability_limits.max_abs_steering_rate_degps = 495.0;
-  FillStraightPredictedTrajectory(ego, 2.0);
+  FillStraightPredictedTrajectory(ego, kSpeedMps);
   frame.mutable_world_model()->valid = true;
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
 
@@ -509,9 +585,13 @@ void TestTrajectorySearchSamplesOnlyLatSearchSpace() {
 void TestTrajectorySearchSkipsEmptyLatSearch() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
+  constexpr double kSpeedMps = 6.0;
   auto* ego = frame.mutable_ego_model();
-  *ego = MakeEgo(2.0);
-  FillStraightPredictedTrajectory(ego, 2.0);
+  *ego = MakeEgo(kSpeedMps);
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = kSpeedMps;
+  FillStraightPredictedTrajectory(ego, kSpeedMps);
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
   auto* free_l = &frame.mutable_safety_codriver_model()
                       ->action_workspace.mutable_search_space()
@@ -535,20 +615,23 @@ void TestTrajectorySearchSkipsEmptyLatSearch() {
              "empty lat_search brake should report why search stopped");
 }
 
-void AddLatSearchReadyFrame(Frame* frame) {
+void AddLatSearchReadyFrame(Frame* frame, double speed_mps = 6.0) {
+  // Default speed stays above low_speed_front_brake_only_kph (15) so FRONT
+  // IMMINENT tests exercise lateral search unless they pass a lower speed.
+  const double speed = std::max(0.0, speed_mps);
   auto* ego = frame->mutable_ego_model();
-  *ego = MakeEgo(2.0);
+  *ego = MakeEgo(speed);
   ego->has_chassis = true;
   ego->chassis.valid = true;
-  ego->chassis.speed_mps = 2.0;
+  ego->chassis.speed_mps = speed;
   ego->has_capability_limits = true;
   ego->capability_limits.valid = true;
-  ego->capability_limits.speed_mps = 2.0;
+  ego->capability_limits.speed_mps = speed;
   ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
   ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
   ego->capability_limits.max_abs_steering_deg = 540.0;
   ego->capability_limits.max_abs_steering_rate_degps = 495.0;
-  FillStraightPredictedTrajectory(ego, 2.0);
+  FillStraightPredictedTrajectory(ego, speed);
   frame->mutable_world_model()->valid = true;
 
   auto* free_l = &frame->mutable_safety_codriver_model()
@@ -600,13 +683,18 @@ void TestTrajectorySearchBrakesFrontCriticalOnPath() {
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.valid, "front critical heavy overlap should select brake");
   ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE,
-             "overlap>=0.5 should be intelligent lon brake");
+             "heavy-overlap should be intelligent lon brake");
   ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
              "intelligent brake should command deceleration");
-  ExpectTrue(selected.reason.find("overlap>=0.5") != std::string::npos,
-             "brake reason should mention overlap gate");
+  ExpectTrue(selected.deceleration_mps2 <= 4.0 + 1.0e-6,
+             "lon_safety-style brake command is capped at 4 m/s^2");
+  ExpectTrue(selected.reason.find("heavy-overlap") != std::string::npos,
+             "brake reason should mention heavy-overlap gate");
   ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
              "heavy-overlap critical front should skip lateral search");
+  ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
+                 "BRAKE_ONLY",
+             "heavy-overlap critical front should report BRAKE_ONLY mode");
 }
 
 void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
@@ -625,11 +713,11 @@ void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
              "wide front critical should still search lateral");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
-  ExpectTrue(selected.reason.find("overlap>=0.5") == std::string::npos,
+  ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "small overlap should not take the heavy-overlap brake gate");
   ExpectTrue(!frame.safety_codriver_model()
                   .lateral_escape_debug.candidates.empty(),
-             "overlap<0.5 should search lat_search_space");
+             "overlap below brake threshold should search lat_search_space");
   if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
       selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
     ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
@@ -641,11 +729,44 @@ void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
   }
 }
 
-void TestTrajectorySearchAllowsLateralWhenImminentOnPath() {
+void TestTrajectorySearchBrakesFrontImminentOnPath() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
   AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 0.5);
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(SafetyGuardianConfig{});
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "front imminent on-path should execute");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  ExpectTrue(selected.valid, "front imminent heavy overlap should select brake");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE,
+             "heavy-overlap imminent should be intelligent lon brake");
+  ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
+             "intelligent brake should command deceleration");
+  ExpectTrue(selected.deceleration_mps2 <= 4.0 + 1.0e-6,
+             "lon_safety-style brake command is capped at 4 m/s^2");
+  ExpectTrue(selected.reason.find("heavy-overlap") != std::string::npos,
+             "brake reason should mention heavy-overlap gate");
+  ExpectTrue(selected.reason.find("low-speed front") == std::string::npos,
+             "speed above low-speed gate should not use low-speed reason");
+  ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+             "heavy-overlap imminent front should skip lateral search");
+  ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
+                 "BRAKE_ONLY",
+             "heavy-overlap imminent front should report BRAKE_ONLY mode");
+}
+
+void TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 2.5);
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
@@ -654,28 +775,169 @@ void TestTrajectorySearchAllowsLateralWhenImminentOnPath() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "imminent on-path should still search lateral");
+             "wide front imminent should still search lateral");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
-  ExpectTrue(selected.reason.find("overlap>=0.5") == std::string::npos,
-             "severity==IMMINENT should not take the heavy-overlap brake gate");
+  ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
+             "small overlap should not take the heavy-overlap brake gate");
+  ExpectTrue(selected.reason.find("low-speed front") == std::string::npos,
+             "speed above low-speed gate should not brake-only");
   ExpectTrue(!frame.safety_codriver_model()
                   .lateral_escape_debug.candidates.empty(),
-             "imminent on-path should search lat_search_space");
+             "overlap below brake threshold should search lat_search_space");
   if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
       selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
     ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
                "imminent dodge should also command RSS lon brake");
     ExpectTrue(selected.reason.find("lon brake") != std::string::npos,
                "lateral selection should record the lon-brake coupling");
-    ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
-                   "SEARCH",
-               "first ACTIVE dodge should report SEARCH, not HOLD");
   }
-  if (selected.type == ResponseTrajectoryType::BRAKE) {
-    ExpectTrue(selected.reason.find("no feasible offset") != std::string::npos,
-               "brake after an imminent search must be the no-offset fallback");
-  }
+}
+
+void TestTrajectorySearchLowSpeedFrontImminentBrakeOnly() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  // 2 m/s ≈ 7.2 kph < default 15 kph gate.
+  constexpr double kLowSpeedMps = 2.0;
+  auto* ego = frame.mutable_ego_model();
+  *ego = MakeEgo(kLowSpeedMps);
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = kLowSpeedMps;
+  ego->has_capability_limits = true;
+  ego->capability_limits.valid = true;
+  ego->capability_limits.speed_mps = kLowSpeedMps;
+  ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  FillStraightPredictedTrajectory(ego, kLowSpeedMps);
+  AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 2.5);
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  SafetyGuardianConfig config;
+  injector->internal()->set_config(config);
+  // Pre-seed a followed escape; low-speed front gate must drop it.
+  FollowedEscapePath followed;
+  followed.valid = true;
+  followed.sticky_target_valid = true;
+  followed.sticky_target_l_m = 0.5;
+  injector->internal()->set_followed_escape_path(followed);
+
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "low-speed front imminent should execute");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  ExpectTrue(selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
+             "low-speed front imminent must select lon brake only");
+  ExpectTrue(selected.reason.find("low-speed front") != std::string::npos,
+             "brake reason should mention low-speed front gate");
+  ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+             "low-speed front imminent must skip lateral search");
+  ExpectTrue(!injector->internal()->followed_escape_path().valid,
+             "low-speed front gate must clear followed escape (no HOLD)");
+  ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
+                 "BRAKE_ONLY",
+             "low-speed front brake-only should report BRAKE_ONLY mode");
+}
+
+void TestTrajectorySearchBrakeOnlyStaysWhenFrontDropsToWarning() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(SafetyGuardianConfig{});
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+
+  Frame frame1;
+  frame1.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame1);
+  AddFrontCollisionEvidence(&frame1, RiskSeverity::CRITICAL, 42, 0.5);
+  ExpectTrue(task.Execute(&frame1, &output),
+             "frame1 heavy-overlap should execute");
+  ExpectTrue(frame1.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
+                 "BRAKE_ONLY",
+             "frame1 should enter BRAKE_ONLY");
+
+  Frame frame2;
+  frame2.Init(2, 1.1, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame2);
+  AddFrontCollisionEvidence(&frame2, RiskSeverity::WARNING, 42, 0.5);
+  ExpectTrue(task.Execute(&frame2, &output),
+             "frame2 warning while ACTIVE should execute");
+  ExpectTrue(frame2.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
+                 "BRAKE_ONLY",
+             "BRAKE_ONLY must stick when front drops to WARNING");
+  ExpectTrue(frame2.safety_codriver_model().action_workspace.selected_trajectory()
+                     .type == ResponseTrajectoryType::BRAKE,
+             "sticky BRAKE_ONLY should keep lon brake");
+  ExpectTrue(frame2.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+             "sticky BRAKE_ONLY must not start lat_search");
+  ExpectTrue(frame2.safety_codriver_model()
+                     .lateral_escape_debug.avoidance_reason.find("keep brake-only") !=
+                 std::string::npos,
+             "sticky BRAKE_ONLY should report keep reason");
+}
+
+void TestTrajectorySearchBrakeOnlySearchesOnSideSqueeze() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(SafetyGuardianConfig{});
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+
+  Frame frame1;
+  frame1.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame1);
+  AddFrontCollisionEvidence(&frame1, RiskSeverity::CRITICAL, 42, 0.5);
+  ExpectTrue(task.Execute(&frame1, &output),
+             "frame1 heavy-overlap should execute");
+  ExpectTrue(frame1.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
+                 "BRAKE_ONLY",
+             "frame1 should enter BRAKE_ONLY");
+
+  Frame frame2;
+  frame2.Init(2, 1.1, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame2);
+  AddSideSqueezeEvidence(&frame2, RiskSeverity::IMMINENT);
+  ExpectTrue(task.Execute(&frame2, &output),
+             "frame2 side squeeze should execute");
+  ExpectTrue(frame2.safety_codriver_model().lateral_escape_debug.avoidance_mode !=
+                 "BRAKE_ONLY",
+             "SIDE_SQUEEZE ≥ IMMINENT should leave BRAKE_ONLY");
+  ExpectTrue(!frame2.safety_codriver_model().lateral_escape_debug.candidates.empty() ||
+                 frame2.safety_codriver_model()
+                         .action_workspace.selected_trajectory()
+                         .type == ResponseTrajectoryType::LATERAL_LEFT ||
+                 frame2.safety_codriver_model()
+                         .action_workspace.selected_trajectory()
+                         .type == ResponseTrajectoryType::LATERAL_RIGHT,
+             "C9 side squeeze should enter lateral SEARCH");
+}
+
+void TestTrajectorySearchBrakeOnlySearchesOnSideCollision() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(SafetyGuardianConfig{});
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+
+  Frame frame1;
+  frame1.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame1);
+  AddFrontCollisionEvidence(&frame1, RiskSeverity::CRITICAL, 42, 0.5);
+  ExpectTrue(task.Execute(&frame1, &output),
+             "frame1 heavy-overlap should execute");
+
+  Frame frame2;
+  frame2.Init(2, 1.1, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame2);
+  AddSideCollisionEvidence(&frame2, RiskDirection::LEFT, RiskSeverity::IMMINENT);
+  ExpectTrue(task.Execute(&frame2, &output),
+             "frame2 left collision should execute");
+  ExpectTrue(frame2.safety_codriver_model().lateral_escape_debug.avoidance_mode !=
+                 "BRAKE_ONLY",
+             "LEFT collision ≥ IMMINENT should leave BRAKE_ONLY");
 }
 
 void TestTrajectorySearchIdleWhenWarningOnPath() {
@@ -792,11 +1054,11 @@ void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
              "small overlap should still search lateral");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
-  ExpectTrue(selected.reason.find("overlap>=0.5") == std::string::npos,
-             "overlap<0.5 should not force brake");
+  ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
+             "overlap below brake threshold should not force brake");
   ExpectTrue(!frame.safety_codriver_model()
                   .lateral_escape_debug.candidates.empty(),
-             "overlap<0.5 should search lat_search_space");
+             "overlap below brake threshold should search lat_search_space");
   if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
       selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
     ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
@@ -821,9 +1083,9 @@ void TestTrajectorySearchBrakesWhenWideObstacleOverlaps() {
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE,
-             "wide obstacle with overlap>=0.5 should brake");
-  ExpectTrue(selected.reason.find("overlap>=0.5") != std::string::npos,
-             "wide-overlap brake should mention overlap gate");
+             "wide obstacle with heavy overlap should brake");
+  ExpectTrue(selected.reason.find("heavy-overlap") != std::string::npos,
+             "wide-overlap brake should mention heavy-overlap gate");
   ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
              "wide overlapping front should skip lateral search");
 }
@@ -980,7 +1242,8 @@ void TestTrajectorySearchHoldLonBrakeKeepsFollowedPathGeometry() {
 void TestTrajectorySearchResearchesWhenFollowedEscapeStillHits() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
-  AddLatSearchReadyFrame(&frame);
+  // Geometry timing of this fixture is calibrated at ~2 m/s.
+  AddLatSearchReadyFrame(&frame, /*speed_mps=*/2.0);
   AddStraightLeadReferenceLine(frame.mutable_world_model());
   auto* free_l = &frame.mutable_safety_codriver_model()
                       ->action_workspace.mutable_search_space()
@@ -1135,8 +1398,11 @@ int main() {
   deepway::safety_guardian::TestLatSearchKeepsNearestGapEachSide();
   deepway::safety_guardian::TestLatSearchPicksNearestWhenEgoInsideOccupied();
   deepway::safety_guardian::TestLatSearchDropsNarrowIntervals();
+  deepway::safety_guardian::TestFreeLRespectsConfiguredLateralDomain();
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
-  deepway::safety_guardian::TestFreeLIgnoresStaticObstacles();
+  deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
+  deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();
+  deepway::safety_guardian::TestFreeLIgnoresRawPredictionObstacles();
   deepway::safety_guardian::TestFreeLRequiresLeadReferenceLine();
   deepway::safety_guardian::TestFreeLDoesNotLeakLWhenLeadIsAngled();
   deepway::safety_guardian::TestFreeLOccupiesApproachingObstacleInFuture();
@@ -1146,7 +1412,16 @@ int main() {
   deepway::safety_guardian::TestTrajectorySearchSkipsEmptyLatSearch();
   deepway::safety_guardian::TestTrajectorySearchBrakesFrontCriticalOnPath();
   deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenFrontAbsLWide();
-  deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenImminentOnPath();
+  deepway::safety_guardian::TestTrajectorySearchBrakesFrontImminentOnPath();
+  deepway::safety_guardian::
+      TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide();
+  deepway::safety_guardian::TestTrajectorySearchLowSpeedFrontImminentBrakeOnly();
+  deepway::safety_guardian::
+      TestTrajectorySearchBrakeOnlyStaysWhenFrontDropsToWarning();
+  deepway::safety_guardian::
+      TestTrajectorySearchBrakeOnlySearchesOnSideSqueeze();
+  deepway::safety_guardian::
+      TestTrajectorySearchBrakeOnlySearchesOnSideCollision();
   deepway::safety_guardian::TestTrajectorySearchIdleWhenWarningOnPath();
   deepway::safety_guardian::TestTrajectorySearchIdleWithoutImminentRisk();
   deepway::safety_guardian::

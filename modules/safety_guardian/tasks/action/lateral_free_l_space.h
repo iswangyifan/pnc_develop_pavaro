@@ -12,7 +12,8 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Project moving-obstacle corners and downsampled road boundaries onto the
+// Project moving-obstacle corners (over t = 0..horizon) and static-obstacle
+// corners (t = 0 only), plus downsampled road boundaries, onto the
 // /pnc/ref_lines LEAD_VEHICLE reference, then return the complement of the
 // occupied l union.
 // ego_front_x_m / ego_rear_x_m are vehicle-frame longitudinal bumper positions
@@ -21,9 +22,11 @@ namespace safety_guardian {
 // travel is subtracted from lead-Frenet s (not vehicle x) so a heading offset
 // between ego and the lead does not leak into occupied l. The compensated s is
 // tested against [rear - 5m, front + max(5m, v * 0.5s)]. Occupied l is the
-// union over t. Moving-obstacle boxes are four-side inflated by
-// obstacle_buffer_m (SearchSpaceTask passes
-// lateral_escape.occupied_obstacle_buffer_m).
+// union over t (static contributes only t = 0). Obstacle boxes are four-side
+// inflated by obstacle_buffer_m (SearchSpaceTask passes
+// lateral_escape.occupied_obstacle_buffer_m). lateral_domain_m clips
+// occupied/passable to [-domain, +domain] (SearchSpaceTask passes
+// lateral_escape.lateral_domain_m; <=0 falls back to 12).
 LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          const EgoModel& ego_model,
                                          double ego_front_x_m = 6.521,
@@ -31,7 +34,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double ego_half_width_m = 1.3,
                                          double lat_search_buffer_m = 0.2,
                                          double lat_search_min_width_m = 0.2,
-                                         double obstacle_buffer_m = 0.0);
+                                         double obstacle_buffer_m = 0.0,
+                                         double lateral_domain_m = 12.0);
 
 }  // namespace safety_guardian
 }  // namespace deepway

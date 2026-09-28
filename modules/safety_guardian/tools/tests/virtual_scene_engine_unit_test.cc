@@ -456,6 +456,7 @@ void TestOnTimeWaitsDelay() {
                                      0.0),
                          1, VirtualSceneTrigger::ON_TIME, 2.0, &error),
              "init ON_TIME delay: " + error);
+  // First loc-valid tick latches origin at t=1; spawn at origin+delay.
   const auto too_early = engine.Tick(MakeEgo(1.0, 10.0, false));
   ExpectTrue(!too_early.running &&
                  too_early.prediction.prediction_obstacle_size() == 0,
@@ -468,6 +469,49 @@ void TestOnTimeWaitsDelay() {
   ExpectTrue(on_time.running &&
                  on_time.prediction.prediction_obstacle_size() == 1,
              "spawn at origin+delay");
+}
+
+void TestOnTimeDelayRestartsAfterTimestampRewind() {
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(MakeLibrary(VirtualSceneMotion::CONSTANT_VELOCITY,
+                                     VirtualSceneShape::PREDICTION, 40.0, 0.0,
+                                     0.0),
+                         1, VirtualSceneTrigger::ON_TIME, 2.0, &error),
+             "init ON_TIME rewind: " + error);
+  // Wall/pre-clock stamp, then bag time jumps backward — must re-anchor delay.
+  ExpectTrue(!engine.Tick(MakeEgo(1.0e9, 10.0, false)).running,
+             "no spawn at first origin");
+  ExpectTrue(engine.Tick(MakeEgo(1.0e9 + 3.0, 10.0, false)).running,
+             "spawn after first delay");
+  // Bag starts earlier: rewind clears agents and restarts delay.
+  ExpectTrue(!engine.Tick(MakeEgo(100.0, 10.0, false)).running,
+             "rewind clears and re-latches origin without immediate spawn");
+  ExpectTrue(!engine.Tick(MakeEgo(101.5, 10.0, false)).running,
+             "still waiting after rewind");
+  ExpectTrue(engine.Tick(MakeEgo(102.0, 10.0, false)).running,
+             "spawn after delay from rewound origin");
+}
+
+void TestOnTimeIgnoresInvalidLocBeforeOrigin() {
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(MakeLibrary(VirtualSceneMotion::CONSTANT_VELOCITY,
+                                     VirtualSceneShape::PREDICTION, 40.0, 0.0,
+                                     0.0),
+                         1, VirtualSceneTrigger::ON_TIME, 2.0, &error),
+             "init ON_TIME invalid-loc: " + error);
+  VirtualSceneEgoInput invalid = MakeEgo(0.0, 10.0, false);
+  invalid.loc_valid = false;
+  invalid.timestamp_sec = 0.0;
+  ExpectTrue(!engine.Tick(invalid).running, "no origin without loc");
+  // First valid loc latches origin; must still wait delay (not treat 0-origin).
+  ExpectTrue(!engine.Tick(MakeEgo(10.0, 10.0, false)).running,
+             "first valid loc only latches origin");
+  ExpectTrue(!engine.Tick(MakeEgo(11.9, 10.0, false)).running,
+             "waiting after late loc attach");
+  ExpectTrue(engine.Tick(MakeEgo(12.0, 10.0, false)).running,
+             "spawn origin+delay after loc attach");
 }
 
 void TestLiveYawDoesNotKeepRelativeY() {
@@ -584,6 +628,8 @@ int main() {
   deepway::safety_guardian::TestOnTimeDoesNotRespawnAfterLastAction();
   deepway::safety_guardian::TestMoveToDoesNotChaseWhenEgoYaws();
   deepway::safety_guardian::TestOnTimeWaitsDelay();
+  deepway::safety_guardian::TestOnTimeDelayRestartsAfterTimestampRewind();
+  deepway::safety_guardian::TestOnTimeIgnoresInvalidLocBeforeOrigin();
   deepway::safety_guardian::TestLiveYawDoesNotKeepRelativeY();
   deepway::safety_guardian::TestYawedVelocityMatchesHeading();
   deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();

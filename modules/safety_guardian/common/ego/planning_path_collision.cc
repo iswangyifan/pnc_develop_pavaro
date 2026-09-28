@@ -19,6 +19,7 @@
 #include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/occupancy_collision_query.h"
+#include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/risk/risk_common.h"
 #include "common/world/world_model.h"
 
@@ -28,10 +29,11 @@ namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
 
-// Matches locp_controller collision_ttc_threshold_sec_ default (2.0s).
-constexpr double kPlanningCollisionTtcSec = 2.0;
+// Escape / non-planning callers (matches previous planning-clear default).
+constexpr double kDefaultImminentCollisionTtcSec = 2.0;
 
-bool IsImminentBodyOverlap(const OccupancyPathCollisionClearance& clearance) {
+bool IsImminentBodyOverlap(const OccupancyPathCollisionClearance& clearance,
+                           double imminent_ttc_sec) {
   if (!clearance.valid ||
       !(clearance.body_clearance_m <= geom::kEpsilon)) {
     return false;
@@ -40,21 +42,9 @@ bool IsImminentBodyOverlap(const OccupancyPathCollisionClearance& clearance) {
       clearance.contact_detail.valid ? clearance.contact_detail.time_sec
                                      : clearance.closest_point.relative_time;
   return std::isfinite(time_sec) && time_sec >= 0.0 &&
-         time_sec <= kPlanningCollisionTtcSec + geom::kEpsilon;
+         time_sec <= imminent_ttc_sec + geom::kEpsilon;
 }
 
-bool BuildObstacleBoxPolygon(double x, double y, double heading, double length,
-                             double width, geom::Polygon2D* polygon) {
-  if (polygon == nullptr || !geom::IsFinite(x) || !geom::IsFinite(y) ||
-      !geom::IsFinite(length) || !geom::IsFinite(width) || length <= 0.0 ||
-      width <= 0.0) {
-    return false;
-  }
-  *polygon = geom::BuildOrientedBox({x, y},
-                                    geom::IsFinite(heading) ? heading : 0.0,
-                                    length * 0.5, width * 0.5);
-  return polygon->size() >= 3U;
-}
 
 geom::Polygon2D OccPolygonToQueryPolygon(const WorldModelOccPolygon& occ) {
   geom::Polygon2D polygon;
@@ -70,66 +60,48 @@ geom::Polygon2D OccPolygonToQueryPolygon(const WorldModelOccPolygon& occ) {
 
 bool QueryObjectOnPredictedPath(
     const EgoPredictedTrajectory& predicted, const CollisionQueryObject& object,
-    const EgoGeometryConfig& ego_geometry, bool trailer_jointed) {
+    const EgoGeometryConfig& ego_geometry, bool trailer_jointed,
+    double imminent_ttc_sec) {
   if (object.polygon.size() < 3U) {
     return false;
   }
   std::vector<CollisionQueryObject> objects;
   objects.push_back(object);
   const auto clearance = QueryStaticPredictionPathCollision(
-      predicted, objects, ego_geometry, trailer_jointed,
-      kPlanningCollisionTtcSec,
+      predicted, objects, ego_geometry, trailer_jointed, imminent_ttc_sec,
       /*broad_phase_expansion_m=*/0.0);
-  return IsImminentBodyOverlap(clearance);
+  return IsImminentBodyOverlap(clearance, imminent_ttc_sec);
 }
 
 bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
                                    const Frame& frame,
-                                   const SafetyGuardianConfig& config) {
+                                   const SafetyGuardianConfig& config,
+                                   double imminent_ttc_sec) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
 
-  const auto& tractor_config = config.prediction_obstacle_collision;
-  const auto& occ_config = config.occ_collision;
   const auto& ego_geometry = config.ego_geometry;
   const auto& trailer_config = ego_geometry.trailer;
   const bool trailer_jointed = frame.ego_model().HasChassis() &&
                                frame.ego_model().Chassis().trailer_jointed;
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
       trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
-  const double ignore_behind_m = tractor_config.ignore_behind_trailer_rear_m;
 
   const auto& world_model = frame.world_model();
   const auto& prediction_obstacles =
       world_model.HasProcessedPredictionObstacles()
           ? world_model.QueryProcessedPredictionObstacles()
           : world_model.QueryPredictionObstacles();
-  for (const auto& obstacle : prediction_obstacles) {
-    CollisionQueryObject object;
-    object.id = std::to_string(obstacle.id);
-    object.index = obstacle.id;
-    if (!BuildObstacleBoxPolygon(obstacle.x, obstacle.y, obstacle.heading,
-                                 obstacle.length +
-                                     2.0 * CollisionBufferOrZero(
-                                               tractor_config.obstacle_buffer_m),
-                                 obstacle.width +
-                                     2.0 * CollisionBufferOrZero(
-                                               tractor_config.obstacle_buffer_m),
-                                 &object.polygon)) {
-      continue;
-    }
-    if (collision_rear_filter::IsEntirelyBehindIgnoreZone(
-            collision_rear_filter::MaxPolygonX(object.polygon), rear_x,
-            ignore_behind_m)) {
-      continue;
-    }
-    if (QueryObjectOnPredictedPath(predicted, object, ego_geometry,
-                                   trailer_jointed)) {
-      return true;
-    }
+  // Same static/dynamic geometry as PredictionObstacleCollisionTask; does not
+  // write obstacle.collision_info.
+  if (HasImminentPredictionObstacleCollision(
+          predicted, prediction_obstacles, trailer_jointed, config,
+          imminent_ttc_sec)) {
+    return true;
   }
 
+  const auto& occ_config = config.occ_collision;
   const auto& occ_polygons = world_model.HasProcessedOccPolygons()
                                  ? world_model.QueryProcessedOccPolygons()
                                  : world_model.QueryOccPolygons();
@@ -150,11 +122,32 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
       continue;
     }
     if (QueryObjectOnPredictedPath(predicted, object, ego_geometry,
-                                   trailer_jointed)) {
+                                   trailer_jointed, imminent_ttc_sec)) {
       return true;
     }
   }
   return false;
+}
+
+SafetyGuardianConfig MakePlanningClearCollisionConfig(
+    const SafetyGuardianConfig& config) {
+  SafetyGuardianConfig planning_config = config;
+  const auto& escape = config.lateral_escape;
+  planning_config.ego_geometry.collision_buffer_m =
+      escape.planning_ego_collision_buffer_m;
+  planning_config.prediction_obstacle_collision.obstacle_buffer_m =
+      escape.planning_obstacle_buffer_m;
+  planning_config.prediction_obstacle_collision.vru_obstacle_buffer_m =
+      escape.planning_vru_obstacle_buffer_m;
+  return planning_config;
+}
+
+double PlanningCollisionTtcSec(const SafetyGuardianConfig& config) {
+  const double ttc = config.lateral_escape.planning_collision_ttc_sec;
+  if (!std::isfinite(ttc) || ttc < 0.0) {
+    return kDefaultImminentCollisionTtcSec;
+  }
+  return ttc;
 }
 
 }  // namespace
@@ -162,13 +155,16 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
 bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
     const SafetyGuardianConfig& config) {
-  return PredictedHasImminentCollision(predicted, frame, config);
+  return PredictedHasImminentCollision(predicted, frame, config,
+                                       kDefaultImminentCollisionTtcSec);
 }
 
 bool PlanningPathHasImminentCollision(const Frame& frame,
                                       const SafetyGuardianConfig& config) {
   return PredictedHasImminentCollision(
-      frame.ego_model().planning_ego_predicted_trajectory, frame, config);
+      frame.ego_model().planning_ego_predicted_trajectory, frame,
+      MakePlanningClearCollisionConfig(config),
+      PlanningCollisionTtcSec(config));
 }
 
 bool EscapePathHasImminentCollision(const Frame& frame,
@@ -190,14 +186,16 @@ bool EscapePathHasImminentCollision(const Frame& frame,
       if (BuildEgoPredictedFromTrackedEscapePath(
               frame.ego_model(), path, motion, config, &predicted,
               stored.deceleration_mps2, /*apply_tracking_offset=*/false)) {
-        return PredictedHasImminentCollision(predicted, frame, config);
+        return PredictedHasImminentCollision(predicted, frame, config,
+                                             kDefaultImminentCollisionTtcSec);
       }
     }
     return true;
   }
   const auto& predicted = frame.ego_model().PredictedTrajectory();
   if (predicted.source == EgoPredictedTrajectorySource::SAFETY_GUARDIAN) {
-    return PredictedHasImminentCollision(predicted, frame, config);
+    return PredictedHasImminentCollision(predicted, frame, config,
+                                         kDefaultImminentCollisionTtcSec);
   }
   return false;
 }
@@ -208,71 +206,69 @@ bool HasRiskAtLeastImminent(const Frame& frame) {
          static_cast<int>(RiskSeverity::IMMINENT);
 }
 
-LateralAvoidanceState UpdateLateralAvoidanceState(const Frame& frame,
-                                                  SafetyInternal* internal) {
+SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
   if (internal == nullptr) {
-    return LateralAvoidanceState::IDLE;
+    return SearchFsmState::IDLE;
   }
-  if (!internal->begin_lateral_avoidance_update(frame.sequence_num())) {
-    return internal->lateral_avoidance_state();
+  if (!internal->begin_search_fsm_update(frame.sequence_num())) {
+    return internal->search_fsm_state();
   }
 
-  LateralAvoidanceState state = internal->lateral_avoidance_state();
-  if (state == LateralAvoidanceState::IDLE &&
+  SearchFsmState state = internal->search_fsm_state();
+  if (state == SearchFsmState::IDLE &&
       internal->followed_escape_path().valid) {
-    state = LateralAvoidanceState::ACTIVE;
-    internal->set_lateral_avoidance_state(state);
-    internal->set_lateral_avoidance_mode(LateralAvoidanceMode::SEARCH);
+    state = SearchFsmState::ACTIVE;
+    internal->set_search_fsm_state(state);
+    internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
   }
 
-  if (state == LateralAvoidanceState::IDLE) {
+  if (state == SearchFsmState::IDLE) {
     internal->reset_planning_clear_exit_count();
-    internal->set_lateral_avoidance_mode(LateralAvoidanceMode::NONE);
+    internal->set_search_fsm_mode(SearchFsmMode::NONE);
     if (HasRiskAtLeastImminent(frame)) {
-      internal->set_lateral_avoidance_state(LateralAvoidanceState::ACTIVE);
-      internal->set_lateral_avoidance_mode(LateralAvoidanceMode::SEARCH);
-      internal->set_lateral_avoidance_reason(
+      internal->set_search_fsm_state(SearchFsmState::ACTIVE);
+      internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
+      internal->set_search_fsm_reason(
           "enter avoidance: evidence at or above imminent");
-      return LateralAvoidanceState::ACTIVE;
+      return SearchFsmState::ACTIVE;
     }
-    internal->set_lateral_avoidance_reason("no risk at or above imminent");
-    return LateralAvoidanceState::IDLE;
+    internal->set_search_fsm_reason("no risk at or above imminent");
+    return SearchFsmState::IDLE;
   }
 
   const auto& config = internal->config();
   if (!frame.ego_model()
            .planning_ego_predicted_trajectory.HasTimeTrajectory()) {
     internal->reset_planning_clear_exit_count();
-    internal->set_lateral_avoidance_reason(
+    internal->set_search_fsm_reason(
         "keep avoidance: planning predicted trajectory unavailable");
-    return LateralAvoidanceState::ACTIVE;
+    return SearchFsmState::ACTIVE;
   }
   if (PlanningPathHasImminentCollision(frame, config)) {
     internal->reset_planning_clear_exit_count();
-    internal->set_lateral_avoidance_reason(
+    internal->set_search_fsm_reason(
         "keep followed escape while planning path still collides");
-    return LateralAvoidanceState::ACTIVE;
+    return SearchFsmState::ACTIVE;
   }
   internal->note_planning_clear_exit_frame(frame.sequence_num());
   const std::size_t required = std::max<std::size_t>(
       1U, config.lateral_escape.planning_clear_confirm_frames);
   if (internal->planning_clear_exit_count() < required) {
-    internal->set_lateral_avoidance_reason(
+    internal->set_search_fsm_reason(
         "keep avoidance: waiting planning-clear confirm frames");
-    return LateralAvoidanceState::ACTIVE;
+    return SearchFsmState::ACTIVE;
   }
   internal->clear_followed_escape_path();
-  internal->set_lateral_avoidance_state(LateralAvoidanceState::IDLE);
-  internal->set_lateral_avoidance_mode(LateralAvoidanceMode::NONE);
+  internal->set_search_fsm_state(SearchFsmState::IDLE);
+  internal->set_search_fsm_mode(SearchFsmMode::NONE);
   internal->reset_planning_clear_exit_count();
-  internal->set_lateral_avoidance_reason(
+  internal->set_search_fsm_reason(
       "planning path has no imminent collision");
-  return LateralAvoidanceState::IDLE;
+  return SearchFsmState::IDLE;
 }
 
-bool ShouldHoldLateralAvoidance(const Frame& frame, SafetyInternal* internal) {
-  return UpdateLateralAvoidanceState(frame, internal) ==
-         LateralAvoidanceState::ACTIVE;
+bool IsSearchFsmActive(const Frame& frame, SafetyInternal* internal) {
+  return UpdateSearchFsm(frame, internal) == SearchFsmState::ACTIVE;
 }
 
 }  // namespace safety_guardian

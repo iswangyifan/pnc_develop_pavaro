@@ -44,10 +44,12 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
       std::max(0.0, config.lateral_escape.lat_search_min_width_m);
   const double obstacle_buffer_m = CollisionBufferOrZero(
       config.lateral_escape.occupied_obstacle_buffer_m);
+  const double lateral_domain_m =
+      PositiveOr(config.lateral_escape.lateral_domain_m, 12.0);
   space->lateral_free_l = BuildLateralFreeLSpace(
       frame.world_model(), frame.ego_model(), ego_front_x_m, ego_rear_x_m,
       ego_half_width_m, lat_search_buffer_m, lat_search_min_width_m,
-      obstacle_buffer_m);
+      obstacle_buffer_m, lateral_domain_m);
 }
 
 }  // namespace

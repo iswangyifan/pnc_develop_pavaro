@@ -142,7 +142,7 @@ bool TrajectoryTrackingTask::Init() { return true; }
 void TrajectoryTrackingTask::Reset() {
   lateral_tracker_.Reset();
   if (injector_ != nullptr && injector_->internal() != nullptr) {
-    injector_->internal()->reset_lateral_avoidance();
+    injector_->internal()->reset_search_fsm();
   }
 }
 
@@ -164,7 +164,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   // primary function is active; otherwise skip compute and output.
   if (test_mode && !IsHnpStatusReady(frame->input_snapshot())) {
     lateral_tracker_.Reset();
-    injector_->internal()->reset_lateral_avoidance();
+    injector_->internal()->reset_search_fsm();
     output->reason = "tracking test mode: skipped, hnp not ready";
     return true;
   }
@@ -186,10 +186,10 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
 
   if (!test_mode) {
     auto* internal = injector_->internal().get();
-    const auto avoidance_state = UpdateLateralAvoidanceState(*frame, internal);
-    if (avoidance_state != LateralAvoidanceState::ACTIVE) {
+    const auto avoidance_state = UpdateSearchFsm(*frame, internal);
+    if (avoidance_state != SearchFsmState::ACTIVE) {
       lateral_tracker_.Reset();
-      output->reason = internal->lateral_avoidance_reason();
+      output->reason = internal->search_fsm_reason();
       return true;
     }
     if (internal->followed_escape_path().valid &&

@@ -307,6 +307,9 @@ struct PredictionObstacleCollisionConfig {
   bool collision_enabled = true;
   // Four-side inflate of prediction-obstacle boxes at collision query.
   double obstacle_buffer_m = 0.2;
+  // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
+  // < 0 means disabled (always obstacle_buffer_m). Risk path leaves it < 0.
+  double vru_obstacle_buffer_m = -1.0;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -619,6 +622,9 @@ struct LateralEscapeConfig {
   double max_stitch_err_m = 1.2;
   // Drop lat_search intervals narrower than this (m).
   double lat_search_min_width_m = 0.2;
+  // SearchSpaceTask free-l domain half-width (m): occupied/passable are
+  // clipped to [-lateral_domain_m, +lateral_domain_m]. <=0 falls back to 12.
+  double lateral_domain_m = 12.0;
   // Four-side inflate of moving-obstacle boxes when building occupied l.
   // Independent of collision.obstacle_buffer_m (prediction body-overlap).
   double occupied_obstacle_buffer_m = 0.6;
@@ -626,6 +632,21 @@ struct LateralEscapeConfig {
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
   std::size_t planning_clear_confirm_frames = 3;
+  // PlanningPathHasImminentCollision only (TrajectorySearchTask / FSM clear
+  // check). Independent of ego_geometry.collision_buffer_m and
+  // collision.obstacle_buffer_m used by risk tasks.
+  double planning_collision_ttc_sec = 4.0;
+  double planning_ego_collision_buffer_m = 0.4;
+  double planning_obstacle_buffer_m = 0.4;
+  // PEDESTRIAN / BICYCLE only in PlanningPathHasImminentCollision.
+  double planning_vru_obstacle_buffer_m = 0.8;
+  // TrajectorySearchTask: ego speed <= this (kph) and ledger has
+  // severity>=IMMINENT with EvidenceDirection==FRONT → lon brake only
+  // (no lateral search / HOLD). Negative disables the gate.
+  double low_speed_front_brake_only_kph = 15.0;
+  // FRONT + severity>=IMMINENT: lateral body overlap >= this (m)
+  // → lon brake only, skip lat search. Negative disables the gate.
+  double front_critical_overlap_brake_m = 0.5;
 };
 
 struct VirtualSceneRuntimeConfig {

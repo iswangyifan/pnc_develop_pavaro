@@ -147,7 +147,7 @@ double InterpolateAngle(double start, double end, double ratio) {
 
 bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
   return geom::IsFinite(point.x) && geom::IsFinite(point.y) &&
-         geom::IsFinite(point.theta) && geom::IsFinite(point.kappa);
+         geom::IsFinite(point.theta);
 }
 
 bool ResolveEgoPositionForPath(const EgoModel& ego_model, double* ego_x,

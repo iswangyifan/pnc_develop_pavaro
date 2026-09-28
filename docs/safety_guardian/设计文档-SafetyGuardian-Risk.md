@@ -9,11 +9,14 @@
 | 配置 | `modules/configs/safety_guardian/safety_guardian.conf` |
 | 代码 | `modules/safety_guardian/tasks/risk/`、`common/risk/` |
 | 事实基线 | 以当前分支代码为准 |
-| 不在本文 | SearchSpace / 轨迹搜索的完整算法（只写 Risk 必须兑现的下游合同；Active 见 [设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md)） |
+| 不在本文 | SearchSpace / 轨迹搜索的完整算法（只写 Risk 必须兑现的下游合同；Action 见 [tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)） |
 
 分类预警的 HMI 几何门槛、连续帧闩锁与 ROI 细节见
 [SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)。
-本文管账本合同、severity 尺子与约束票；Action 算法见 Active。
+本文管账本合同、severity 尺子与约束票；Action 算法见
+[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、
+[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、
+[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)。
 
 ---
 
@@ -300,7 +303,9 @@ WARNING、后向接近、前盲区、规划、动力学 **不当 primary**。没
 
 ### 8.2 合约束（关轴）
 
-有 primary 之后，把账本按 type/severity 分档打开/关闭统一动作盒（本车道 / 旁车道 / 仅刹车 / 小刹）。后向只关旁车道变道侧，前方 IMM+ 时不否决仅刹车。细节见 Active。
+有 primary 之后，把账本按 type/severity 分档打开/关闭统一动作盒（本车道 / 旁车道 / 仅刹车 / 小刹）。后向只关旁车道变道侧，前方 IMM+ 时不否决仅刹车。细节见
+[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md) 与
+[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)（现行已不再用五档开盒）。
 
 ### 8.3 搜轨迹顺序
 

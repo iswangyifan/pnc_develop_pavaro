@@ -1547,7 +1547,6 @@ void FillPlanningFollowTestScene(Frame* frame) {
   auto* planning = &frame->mutable_primary_driver_model()->planning;
   planning->valid = true;
   planning->trajectory.clear();
-  planning->reference_path.clear();
   for (int i = 0; i < 5; ++i) {
     WorldModelTrajectoryPoint trajectory_point;
     trajectory_point.x = 2.0 * i;
@@ -1558,10 +1557,6 @@ void FillPlanningFollowTestScene(Frame* frame) {
     trajectory_point.v = 2.0;
     trajectory_point.relative_time = 0.1 * i;
     planning->trajectory.emplace_back(trajectory_point);
-
-    WorldModelTrajectoryPoint path_point = trajectory_point;
-    path_point.y = 2.0;
-    planning->reference_path.emplace_back(path_point);
   }
 
   // Offset predicted path must not be the tracking target.
@@ -1604,7 +1599,7 @@ void TestTrackingTestModeFollowsPlanningInsteadOfAvoidance() {
   ExpectTrue(followed.valid && followed.points.size() == 5,
              "test mode should overwrite selected with planning path");
   ExpectNear(followed.points.front().y, 0.0, 1.0e-9,
-             "followed path should be trajectory_point y=0, not path_point y=2, predicted y=1, or avoidance y=3.5");
+             "followed path should be trajectory_point y=0, not predicted y=1 or avoidance y=3.5");
 }
 
 void TestTrackingTestModeRequiresRawPlanningPath() {
@@ -1619,9 +1614,9 @@ void TestTrackingTestModeRequiresRawPlanningPath() {
   ExpectTrue(task.Execute(&frame, &output),
              "tracking test mode should execute without raw planning");
   ExpectTrue(output.reason.find("planning path unavailable") != std::string::npos,
-             "missing trajectory_point should not fall back to path_point or offset predicted");
+             "missing trajectory_point should not fall back to offset predicted");
   ExpectTrue(!output.steering_isvalid,
-             "path_point / offset predicted should not produce tracking steer");
+             "offset predicted should not produce tracking steer");
 }
 
 void ExpectTrackingTestModeSkipped(Frame* frame, const std::string& label) {

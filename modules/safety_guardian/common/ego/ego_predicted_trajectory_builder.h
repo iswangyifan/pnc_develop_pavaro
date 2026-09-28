@@ -58,7 +58,7 @@ void BuildEgoPredictedTrajectory(
     EgoPredictedTrajectory* predicted_path);
 
 // LTCP Mode A analog: occupancy boxes at planning.trajectory poses
-// (x/y/theta + relative_time), not ego-speed resampled along reference_path.
+// (x/y/theta + relative_time), not ego-speed resampled along path geometry.
 // Points with 0 <= relative_time <= max_horizon_sec are kept in given order.
 void BuildEgoPredictedFromTimedTrajectory(
     const EgoModel& ego_model,

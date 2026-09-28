@@ -72,7 +72,7 @@ struct PlanningSnapshot {
   // Planning turn_signal / blinker (0=NONE,1=LEFT,2=RIGHT). Rear-fast
   // deviation side uses this as a fallback after chassis body lights.
   uint32_t turn_signal = 0;
-  std::vector<PlanningTrajectoryPointSnapshot> reference_path_points;
+  // From ADCTrajectory.trajectory_point only (path_point unused).
   std::vector<PlanningTrajectoryPointSnapshot> trajectory_points;
 };
 

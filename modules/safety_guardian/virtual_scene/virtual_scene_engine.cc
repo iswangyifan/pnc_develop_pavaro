@@ -424,6 +424,7 @@ bool VirtualSceneEngine::ShouldStart(const VirtualSceneEgoInput& ego) const {
     return false;
   }
   if (trigger_ == VirtualSceneTrigger::ON_TIME) {
+    // run_origin_ is the first loc-valid frame timestamp; wait delay after that.
     return has_run_origin_ &&
            ego.timestamp_sec + 1.0e-9 >=
                run_origin_sec_ + on_time_delay_sec_;
@@ -606,12 +607,19 @@ VirtualSceneTick VirtualSceneEngine::Tick(const VirtualSceneEgoInput& ego) {
     tick.scenario_name = active_scene_->name();
   }
 
+  // Localization/bag time went backward (seek or clock handoff). Restart.
   if (has_prev_time_ && ego.timestamp_sec + 1.0e-3 < prev_time_sec_) {
-    Reset();
-  }
-  if (!has_run_origin_) {
-    run_origin_sec_ = ego.timestamp_sec;
-    has_run_origin_ = true;
+    if (trigger_ == VirtualSceneTrigger::ON_TIME) {
+      running_ = false;
+      finished_ = false;
+      agents_.clear();
+      start_time_sec_ = 0.0;
+      // Re-anchor delay to the new first loc-valid frame after the jump.
+      has_run_origin_ = false;
+      run_origin_sec_ = 0.0;
+    } else {
+      Reset();
+    }
   }
   has_prev_time_ = true;
   prev_time_sec_ = ego.timestamp_sec;
@@ -620,6 +628,13 @@ VirtualSceneTick VirtualSceneEngine::Tick(const VirtualSceneEgoInput& ego) {
     prev_hazard_on_ = ego.hazard_on;
     tick.running = false;
     return tick;
+  }
+
+  // Latch origin only after localization is valid — never on pre-loc / Now()==0
+  // ticks, otherwise a later bag-time jump looks like delay already elapsed.
+  if (!has_run_origin_ && std::isfinite(ego.timestamp_sec)) {
+    run_origin_sec_ = ego.timestamp_sec;
+    has_run_origin_ = true;
   }
 
   if (!running_ && ShouldStart(ego)) {

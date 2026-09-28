@@ -10,7 +10,7 @@ namespace safety_guardian {
 void SafetyInternal::Init() {
   sequence_num_ = 0;
   guardian_state_ = GuardianState::OBSERVE;
-  reset_lateral_avoidance();
+  reset_search_fsm();
 }
 
 void SafetyInternal::ClearCycleDebug() {}

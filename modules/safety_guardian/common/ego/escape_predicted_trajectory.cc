@@ -25,7 +25,7 @@ constexpr double kMaxAbsHeadingErrorRad = 1.5;
 
 bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
   return geom::IsFinite(point.x) && geom::IsFinite(point.y) &&
-         geom::IsFinite(point.theta) && geom::IsFinite(point.kappa);
+         geom::IsFinite(point.theta);
 }
 
 bool ResolveEgoPose(const EgoModel& ego_model, double* ego_x, double* ego_y,
@@ -106,10 +106,10 @@ bool ComputePathTrackingError(const EgoModel& ego_model,
   return true;
 }
 
-void ApplyPathTrackingOffset(double lateral_error_m, double heading_error_rad,
+// Lateral parallel shift only; keep path theta unchanged.
+void ApplyPathTrackingOffset(double lateral_error_m,
                              std::vector<WorldModelTrajectoryPoint>* path) {
-  if (path == nullptr || !geom::IsFinite(lateral_error_m) ||
-      !geom::IsFinite(heading_error_rad)) {
+  if (path == nullptr || !geom::IsFinite(lateral_error_m)) {
     return;
   }
   for (auto& point : *path) {
@@ -120,7 +120,6 @@ void ApplyPathTrackingOffset(double lateral_error_m, double heading_error_rad,
     const double normal_y = std::cos(point.theta);
     point.x += lateral_error_m * normal_x;
     point.y += lateral_error_m * normal_y;
-    point.theta = geom::NormalizeAngle(point.theta + heading_error_rad);
   }
 }
 
@@ -347,7 +346,7 @@ bool BuildEgoPredictedFromTrackedEscapePath(
   if (apply_tracking_offset &&
       ComputePathTrackingError(ego_model, adjusted, &lateral_error_m,
                                &heading_error_rad)) {
-    ApplyPathTrackingOffset(lateral_error_m, heading_error_rad, &adjusted);
+    ApplyPathTrackingOffset(lateral_error_m, &adjusted);
   }
   BuildEgoPredictedTrajectory(
       ego_model, adjusted,

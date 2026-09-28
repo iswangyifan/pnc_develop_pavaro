@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -152,10 +153,7 @@ void SyncEgoPredictedTrajectoryFromPrimary(
   }
   const auto &primary = frame->primary_driver_model();
   auto *ego = frame->mutable_ego_model();
-  std::vector<WorldModelTrajectoryPoint> path =
-      primary.Planning().reference_path.empty()
-          ? primary.Planning().trajectory
-          : primary.Planning().reference_path;
+  std::vector<WorldModelTrajectoryPoint> path = primary.Planning().trajectory;
   if (path.empty()) {
     ego->ego_predicted_trajectory.Clear();
     return;
@@ -198,7 +196,6 @@ void SetPrimaryPlanningTrajectory(Frame *frame,
   primary->planning.valid = true;
   primary->planning.trajectory.clear();
   primary->planning.trajectory.emplace_back(point);
-  primary->planning.reference_path = primary->planning.trajectory;
   SyncEgoPredictedTrajectoryFromPrimary(frame);
 }
 
@@ -211,7 +208,6 @@ void SetPrimaryPlanningTrajectory(
   primary->has_planning_behavior = !points.empty();
   primary->planning.valid = !points.empty();
   primary->planning.trajectory = points;
-  primary->planning.reference_path = points;
   SyncEgoPredictedTrajectoryFromPrimary(frame);
 }
 
@@ -952,11 +948,11 @@ void TestPrimaryDriverModelTaskRecordsMainFunctionBehavior() {
   point.s = 0.0;
   point.relative_time = 0.1;
   input.planning_snapshot.trajectory_points.emplace_back(point);
-  input.planning_snapshot.reference_path_points.emplace_back(point);
   auto path_end = point;
   path_end.x = 20.0;
   path_end.s = 20.0;
-  input.planning_snapshot.reference_path_points.emplace_back(path_end);
+  path_end.relative_time = 1.0;
+  input.planning_snapshot.trajectory_points.emplace_back(path_end);
 
   input.localization.received = true;
   input.localization.last_receive_time_sec = 10.0;
@@ -1004,7 +1000,7 @@ void TestPrimaryDriverModelTaskRecordsMainFunctionBehavior() {
              "primary driver should record platoon behavior");
   ExpectNear(primary_driver.Planning().target_speed_mps, 13.0, 1.0e-9,
              "primary planning target speed");
-  ExpectTrue(primary_driver.Planning().trajectory.size() == 1,
+  ExpectTrue(primary_driver.Planning().trajectory.size() == 2,
              "primary planning trajectory should be copied");
   ExpectNear(primary_driver.Control().decelerate, -1.5, 1.0e-9,
              "primary control decelerate");
@@ -1023,7 +1019,7 @@ void TestPrimaryDriverModelTaskRecordsMainFunctionBehavior() {
              "self-computed heading tracking error");
   ExpectTrue(primary_driver.HasControlAdjustedPlanningTrajectory(),
              "primary should build control-adjusted planning trajectory");
-  ExpectTrue(primary_driver.control_adjusted_planning_trajectory.size() == 1,
+  ExpectTrue(primary_driver.control_adjusted_planning_trajectory.size() == 2,
              "control-adjusted trajectory size");
   // Lateral -0.5 along +y normal shifts y from 0.5 to 0 (onto ego).
   ExpectNear(primary_driver.control_adjusted_planning_trajectory.front().x, 0.0,
@@ -1109,6 +1105,8 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
   input.chassis_snapshot.mutable_vehicle_speed_info()->set_isvalid(true);
   input.chassis_snapshot.mutable_vehicle_body_info()->set_is_trailer_jointed(
       true);
+  // HNP_CONTROL so ego_predicted uses laterally-shifted planning path.
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
   input.trailer_detection.received = true;
   input.trailer_detection.last_receive_time_sec = 10.0;
   input.trailer_detection_snapshot.set_valid(true);
@@ -1131,16 +1129,17 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
   start.s = 0.0;
   start.v = -1000.0;
   start.a = 1000.0;
-  start.relative_time = 1000.0;
-  input.planning_snapshot.reference_path_points.emplace_back(start);
+  // NaN relative_time: path geometry / tracking only; no timed control-adjusted.
+  start.relative_time = std::numeric_limits<double>::quiet_NaN();
+  input.planning_snapshot.trajectory_points.emplace_back(start);
   auto end = start;
   end.x = 10.0 * tangent_x + normal_x;
   end.y = 10.0 * tangent_y + normal_y;
   end.s = 8.0;
   end.v = 1000.0;
   end.a = -1000.0;
-  end.relative_time = -1000.0;
-  input.planning_snapshot.reference_path_points.emplace_back(end);
+  end.relative_time = std::numeric_limits<double>::quiet_NaN();
+  input.planning_snapshot.trajectory_points.emplace_back(end);
 
   input.localization.received = true;
   input.localization.last_receive_time_sec = 10.0;
@@ -1160,13 +1159,13 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
 
   const auto &primary_driver = frame.primary_driver_model();
   ExpectTrue(primary_driver.HasTrackingError(),
-             "tracking error should be computed from planning.path_point");
+             "tracking error should be computed from planning.trajectory_point");
   ExpectNear(primary_driver.tracking_lateral_error_m, -1.0, 1.0e-9,
              "path tracking lateral error");
   ExpectNear(primary_driver.tracking_heading_error_rad, -raw_path_heading,
              1.0e-9, "path tracking heading error");
   ExpectTrue(!primary_driver.HasControlAdjustedPlanningTrajectory(),
-             "missing planning trajectory should only disable its diagnostic");
+             "untimed trajectory_point should only disable control-adjusted");
 
   const auto &predicted = frame.ego_model().PredictedTrajectory();
   ExpectTrue(predicted.HasPathGeometry(),
@@ -1180,8 +1179,16 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
                "planning path should be shifted along its normal");
     ExpectNear(predicted.path_points.front().s, 0.0, 1.0e-9,
                "adjusted projected path should restart at s zero");
-    ExpectNear(predicted.path_points.front().theta, 0.0, 1.0e-9,
-               "t=0 path heading should align with the current tractor");
+    // Lateral-only offset keeps planning path theta (no heading-error bake-in).
+    ExpectNear(predicted.path_points.front().theta, raw_path_heading, 1.0e-9,
+               "t=0 path heading should keep planning theta");
+    if (predicted.path_points.size() >= 2U) {
+      const auto &a = predicted.path_points[0];
+      const auto &b = predicted.path_points[1];
+      const double geom_heading = std::atan2(b.y - a.y, b.x - a.x);
+      ExpectNear(geom::NormalizeAngle(a.theta - geom_heading), 0.0, 1.0e-6,
+                 "adjusted path theta should match path tangent");
+    }
   }
   if (predicted.HasTimeTrajectory()) {
     const auto &first_sample = predicted.trajectory_samples.front();
@@ -1189,13 +1196,13 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
                "t=0 sample x should align with the current tractor");
     ExpectNear(first_sample.y, 0.0, 1.0e-9,
                "t=0 sample y should align with the current tractor");
-    ExpectNear(first_sample.theta, 0.0, 1.0e-9,
-               "t=0 sample heading should align with the current tractor");
+    ExpectNear(first_sample.theta, raw_path_heading, 1.0e-9,
+               "t=0 sample heading should keep planning theta");
     ExpectNear(first_sample.v, 4.0, 1.0e-9,
                "sample speed should come from localization");
 
     const auto expected_tractor = geom::BuildVehicleBoxFromReference(
-        {0.0, 0.0}, 0.0,
+        {0.0, 0.0}, raw_path_heading,
         config.ego_geometry.ego_front_offset_m +
             config.ego_geometry.collision_buffer_m,
         config.ego_geometry.ego_rear_offset_m +
@@ -1213,9 +1220,18 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
       }
     }
 
-    const double trailer_heading = 0.35;
-    const geom::Point2D hitch{
-        -config.ego_geometry.trailer.tractor_rear_axle_to_hitch_m, 0.0};
+    // TrailerDetection.theta is articulation vs tractor; world trailer heading
+    // follows the (laterally shifted) planning tractor theta.
+    const double articulation_rad = 0.35;
+    const double trailer_heading =
+        geom::NormalizeAngle(raw_path_heading + articulation_rad);
+    const double hitch_x =
+        -config.ego_geometry.trailer.tractor_rear_axle_to_hitch_m *
+        std::cos(raw_path_heading);
+    const double hitch_y =
+        -config.ego_geometry.trailer.tractor_rear_axle_to_hitch_m *
+        std::sin(raw_path_heading);
+    const geom::Point2D hitch{hitch_x, hitch_y};
     const geom::Point2D trailer_axle{
         hitch.x - config.ego_geometry.trailer.hitch_to_trailer_axle_m *
                       std::cos(trailer_heading),
@@ -1232,7 +1248,7 @@ void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
     ExpectTrue(first_sample.trailer_valid,
                "t=0 sample should contain the current trailer");
     ExpectNear(first_sample.trailer_heading, trailer_heading, 1.0e-9,
-               "t=0 trailer heading should match the current trailer");
+               "t=0 trailer heading should follow planning tractor + articulation");
     ExpectTrue(first_sample.trailer_polygon.size() == expected_trailer.size(),
                "t=0 trailer polygon should match the current trailer");
     if (first_sample.trailer_polygon.size() == expected_trailer.size()) {
@@ -1349,11 +1365,14 @@ void TestEgoPredictedTrajectoryUsesFollowedEscapePath() {
   }
 }
 
-void FillPlanningPredictedStraight(Frame* frame, double speed_mps) {
+void FillPlanningPredictedStraight(Frame* frame, double speed_mps,
+                                   double ego_collision_buffer_m = 0.0) {
   SafetyGuardianConfig config;
   config.ego_predicted_trajectory.enabled = true;
   config.ego_predicted_trajectory.sample_dt_sec = 0.2;
   config.ego_predicted_trajectory.max_horizon_sec = 4.0;
+  // Match primary_driver_model_task: planning clear bakes planning ego buffer.
+  config.ego_geometry.collision_buffer_m = ego_collision_buffer_m;
   auto* ego = frame->mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
@@ -1392,18 +1411,146 @@ void AddProcessedOnPathBox(Frame* frame, double x, double y) {
   world_model->processed_prediction_obstacles.push_back(obstacle);
 }
 
+void AddProcessedOnPathVru(Frame* frame, double x, double y,
+                           WorldModelObstacle::ObstacleType type) {
+  WorldModelObstacle obstacle;
+  obstacle.id = 17;
+  obstacle.type = type;
+  obstacle.x = x;
+  obstacle.y = y;
+  obstacle.heading = 0.0;
+  obstacle.length = 0.8;
+  obstacle.width = 0.8;
+  obstacle.is_static = true;
+  auto* world_model = frame->mutable_world_model();
+  world_model->valid = true;
+  world_model->has_processed_prediction_obstacles = true;
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+}
+
 void TestPlanningPathHasImminentCollisionAlongUnadjustedPath() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   FillPlanningPredictedStraight(&frame, 10.0);
   AddProcessedOnPathBox(&frame, 8.0, 0.0);
   ExpectTrue(PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
-             "body overlap on the planning path within 2s is imminent");
+             "body overlap on the planning path within planning TTC is imminent");
 
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
              "far lateral obstacle on the planning path is not imminent");
+}
+
+void AddProcessedDynamicCrossingBox(Frame* frame, double x, double y,
+                                    double vy) {
+  WorldModelObstacle obstacle;
+  obstacle.id = 8;
+  obstacle.x = x;
+  obstacle.y = y;
+  obstacle.heading = 0.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.vx = 0.0;
+  obstacle.vy = vy;
+  obstacle.is_static = false;
+  auto* world_model = frame->mutable_world_model();
+  world_model->valid = true;
+  world_model->has_processed_prediction_obstacles = true;
+  world_model->processed_prediction_obstacles.push_back(obstacle);
+}
+
+void TestPlanningPathHasImminentCollisionDetectsDynamicObstacle() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillPlanningPredictedStraight(&frame, 10.0);
+  // Current pose is far lateral (static path query would miss); kinematic
+  // motion crosses the planning path within planning TTC.
+  AddProcessedDynamicCrossingBox(&frame, 15.0, 5.0, -5.0);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
+             "dynamic obstacle that reaches the path within planning TTC is imminent");
+
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  AddProcessedDynamicCrossingBox(&frame, 15.0, 5.0, 0.0);
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
+             "dynamic obstacle that stays far lateral is not imminent");
+}
+
+void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
+  SafetyGuardianConfig config;
+  ExpectNear(config.lateral_escape.planning_collision_ttc_sec, 4.0, 1.0e-9,
+             "default planning clear TTC");
+  ExpectNear(config.lateral_escape.planning_ego_collision_buffer_m, 0.4, 1.0e-9,
+             "default planning clear ego buffer");
+  ExpectNear(config.lateral_escape.planning_obstacle_buffer_m, 0.4, 1.0e-9,
+             "default planning clear obstacle buffer");
+  ExpectNear(config.lateral_escape.planning_vru_obstacle_buffer_m, 0.8, 1.0e-9,
+             "default planning clear VRU obstacle buffer");
+  ExpectNear(config.lateral_escape.lateral_domain_m, 12.0, 1.0e-9,
+             "default free-l lateral domain");
+  ExpectNear(config.ego_geometry.collision_buffer_m, 0.2, 1.0e-9,
+             "risk ego buffer stays independent of planning clear");
+  ExpectNear(config.prediction_obstacle_collision.obstacle_buffer_m, 0.2, 1.0e-9,
+             "risk obstacle buffer stays independent of planning clear");
+  ExpectTrue(config.prediction_obstacle_collision.vru_obstacle_buffer_m < 0.0,
+             "risk path leaves VRU buffer disabled by default");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillPlanningPredictedStraight(&frame, 10.0);
+  // On-path box at x=30 → relative_time=3.0s with v=10.
+  AddProcessedOnPathBox(&frame, 30.0, 0.0);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "default planning TTC=4s should see collision at t=3s");
+
+  config.lateral_escape.planning_collision_ttc_sec = 2.0;
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
+             "planning TTC=2s should miss collision at t=3s");
+
+  // Near-miss laterally: gap ~0.55m between body edges with zero buffers
+  // (ego half_width default + obs half_width=1.0). Planning buffers 0.4/0.4
+  // close the gap; risk buffers left at 0 so EscapePath path is unaffected.
+  // Rebuild occupancy so planning_ego_collision_buffer_m is baked into boxes.
+  config.lateral_escape.planning_collision_ttc_sec = 4.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.0;
+  config.lateral_escape.planning_ego_collision_buffer_m = 0.4;
+  config.lateral_escape.planning_obstacle_buffer_m = 0.4;
+  FillPlanningPredictedStraight(&frame, 10.0, /*ego_collision_buffer_m=*/0.4);
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  const double ego_hw = config.ego_geometry.ego_half_width_m;
+  AddProcessedOnPathBox(&frame, 8.0, ego_hw + 1.0 + 0.55);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "planning 0.4/0.4 buffers should treat near-miss as collision");
+
+  FillPlanningPredictedStraight(&frame, 10.0, /*ego_collision_buffer_m=*/0.0);
+  config.lateral_escape.planning_ego_collision_buffer_m = 0.0;
+  config.lateral_escape.planning_obstacle_buffer_m = 0.0;
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
+             "zero planning buffers should keep the near-miss clear");
+
+  // VRU near-miss: gap 0.55m with ego buffer 0 / general buffer 0.4 stays clear;
+  // planning_vru 0.8 closes it. Vehicle at same pose stays clear.
+  config.lateral_escape.planning_ego_collision_buffer_m = 0.0;
+  config.lateral_escape.planning_obstacle_buffer_m = 0.4;
+  config.lateral_escape.planning_vru_obstacle_buffer_m = 0.8;
+  const double vru_half = 0.4;
+  const double vru_gap = 0.55;
+  const double vru_y = ego_hw + vru_half + vru_gap;
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  AddProcessedOnPathVru(&frame, 8.0, vru_y,
+                        WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "planning VRU buffer 0.8 should hit pedestrian near-miss");
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  AddProcessedOnPathVru(&frame, 8.0, vru_y,
+                        WorldModelObstacle::ObstacleType::BICYCLE);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "planning VRU buffer 0.8 should hit bicycle near-miss");
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  AddProcessedOnPathBox(&frame, 8.0, ego_hw + 1.0 + vru_gap);
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
+             "vehicle near-miss should still use planning_obstacle_buffer 0.4");
 }
 
 void TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed() {
@@ -1496,7 +1643,7 @@ void TestPrimaryDriverModelTaskBuildsPlanningOccupancyFromTimedTrajectory() {
   ExpectTrue(planning_occ.source == EgoPredictedTrajectorySource::PLANNING,
              "planning occupancy source should be PLANNING");
   ExpectTrue(planning_occ.HasTimeTrajectory(),
-             "empty reference_path should still build occupancy from trajectory");
+             "planning occupancy should build from trajectory_point");
   if (planning_occ.HasTimeTrajectory()) {
     ExpectNear(planning_occ.trajectory_samples.back().x, 20.0, 1.0e-6,
                "planning occupancy should follow trajectory_point, not ego speed");
@@ -1515,7 +1662,7 @@ void AddImminentFrontEvidence(Frame* frame) {
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
-void TestShouldHoldLateralAvoidanceUsesPlanningPathWhileFollowing() {
+void TestIsSearchFsmActiveUsesPlanningPathWhileFollowing() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   FillPlanningPredictedStraight(&frame, 10.0);
@@ -1536,46 +1683,46 @@ void TestShouldHoldLateralAvoidanceUsesPlanningPathWhileFollowing() {
 
   auto injector = MakeInjector();
   AddImminentFrontEvidence(&frame);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "IDLE + evidence>=IMMINENT should enter ACTIVE");
-  ExpectTrue(injector->internal()->lateral_avoidance_state() ==
-                 LateralAvoidanceState::ACTIVE,
+  ExpectTrue(injector->internal()->search_fsm_state() ==
+                 SearchFsmState::ACTIVE,
              "enter should latch ACTIVE even before a followed path exists");
 
   CaptureFollowedEscapePath(injector->internal().get(), frame, escape);
   frame.mutable_safety_codriver_model()->risk_ledger.Clear();
   frame.set_sequence_num(2);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "ACTIVE should stay while planning still collides even if ledger is empty");
 
   auto idle = MakeInjector();
-  ExpectTrue(!ShouldHoldLateralAvoidance(frame, idle->internal().get()),
+  ExpectTrue(!IsSearchFsmActive(frame, idle->internal().get()),
              "IDLE without evidence must not enter from planning collision alone");
 
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   frame.set_sequence_num(3);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "first clear frame should not cancel (default 3-frame confirm)");
   frame.set_sequence_num(4);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "second clear frame should not cancel");
   frame.set_sequence_num(5);
-  ExpectTrue(!ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(!IsSearchFsmActive(frame, injector->internal().get()),
              "third consecutive clear frame should cancel avoidance");
-  ExpectTrue(injector->internal()->lateral_avoidance_state() ==
-                 LateralAvoidanceState::IDLE,
+  ExpectTrue(injector->internal()->search_fsm_state() ==
+                 SearchFsmState::IDLE,
              "confirmed planning-clear should return the FSM to IDLE");
   ExpectTrue(!injector->internal()->followed_escape_path().valid,
              "exit should drop the followed escape path");
 
   AddProcessedOnPathBox(&frame, 8.0, 0.0);
   frame.set_sequence_num(6);
-  ExpectTrue(!ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(!IsSearchFsmActive(frame, injector->internal().get()),
              "after exit, planning collision alone must not re-enter");
   AddImminentFrontEvidence(&frame);
   frame.set_sequence_num(7);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "after exit, evidence>=IMMINENT should re-enter ACTIVE");
 
   CaptureFollowedEscapePath(injector->internal().get(), frame, escape);
@@ -1583,16 +1730,16 @@ void TestShouldHoldLateralAvoidanceUsesPlanningPathWhileFollowing() {
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   frame.set_sequence_num(8);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "first clear frame after re-enter should still hold");
   AddProcessedOnPathBox(&frame, 8.0, 0.0);
   frame.set_sequence_num(9);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "a new planning collision should reset the clear-frame count");
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   frame.set_sequence_num(10);
-  ExpectTrue(ShouldHoldLateralAvoidance(frame, injector->internal().get()),
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "clear count should restart after a collision interrupt");
 
   SafetyGuardianConfig one_frame;
@@ -1602,7 +1749,7 @@ void TestShouldHoldLateralAvoidanceUsesPlanningPathWhileFollowing() {
                             escape);
   frame.set_sequence_num(11);
   ExpectTrue(
-      !ShouldHoldLateralAvoidance(frame, one_frame_injector->internal().get()),
+      !IsSearchFsmActive(frame, one_frame_injector->internal().get()),
       "planning_clear_confirm_frames=1 should cancel on the first clear frame");
 }
 
@@ -1707,12 +1854,12 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
   point.s = 4.0;
   point.relative_time = 0.5;
   input.planning_snapshot.trajectory_points.emplace_back(point);
-  input.planning_snapshot.reference_path_points.emplace_back(point);
   auto path_end = point;
   path_end.x += 20.0 * std::cos(point.theta);
   path_end.y += 20.0 * std::sin(point.theta);
   path_end.s += 20.0;
-  input.planning_snapshot.reference_path_points.emplace_back(path_end);
+  path_end.relative_time = 1.0;
+  input.planning_snapshot.trajectory_points.emplace_back(path_end);
     input.localization.received = true;
   input.localization.last_receive_time_sec = 10.0;
   input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
@@ -2037,7 +2184,7 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
                               config.ego_geometry.trailer, &predicted);
 
   ExpectTrue(predicted.HasPathGeometry(),
-             "planning path_point geometry should create projected path");
+             "planning trajectory geometry should create projected path");
   ExpectTrue(predicted.HasTimeTrajectory(),
              "valid ego motion should create time samples");
   ExpectTrue(predicted.path_points.size() == 2U,
@@ -2097,7 +2244,7 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
                               config.ego_geometry.trailer, &missing_path);
   ExpectTrue(
       !missing_path.HasPathGeometry() && !missing_path.HasTimeTrajectory(),
-      "missing planning.path_point should invalidate prediction");
+      "missing planning trajectory geometry should invalidate prediction");
 }
 
 void TestEgoLongitudinalMotionEstimatorFilteringAndReset() {
@@ -4173,11 +4320,15 @@ int main() {
   deepway::safety_guardian::
       TestPlanningPathHasImminentCollisionAlongUnadjustedPath();
   deepway::safety_guardian::
+      TestPlanningPathHasImminentCollisionDetectsDynamicObstacle();
+  deepway::safety_guardian::
+      TestPlanningPathClearUsesConfigurableTtcAndBuffers();
+  deepway::safety_guardian::
       TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed();
   deepway::safety_guardian::
       TestPrimaryDriverModelTaskBuildsPlanningOccupancyFromTimedTrajectory();
   deepway::safety_guardian::
-      TestShouldHoldLateralAvoidanceUsesPlanningPathWhileFollowing();
+      TestIsSearchFsmActiveUsesPlanningPathWhileFollowing();
   deepway::safety_guardian::TestPredictionObstacleProcessTaskClassifiesObstacles();
   deepway::safety_guardian::TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle();
   deepway::safety_guardian::TestEgoPredictedTrajectorySampling();

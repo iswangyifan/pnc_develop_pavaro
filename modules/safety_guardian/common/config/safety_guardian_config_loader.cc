@@ -1647,6 +1647,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.lat_search_min_width_m,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.lateral_domain_m") {
+    return ApplyDouble(key, value, &lateral_escape.lateral_domain_m, line_num,
+                       error_message);
+  }
   if (key == "lateral_escape.occupied_obstacle_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
@@ -1655,6 +1659,34 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value,
                      &lateral_escape.planning_clear_confirm_frames, line_num,
                      error_message);
+  }
+  if (key == "lateral_escape.planning_collision_ttc_sec") {
+    return ApplyDouble(key, value, &lateral_escape.planning_collision_ttc_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_ego_collision_buffer_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.planning_ego_collision_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_obstacle_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.planning_obstacle_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_vru_obstacle_buffer_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.planning_vru_obstacle_buffer_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.low_speed_front_brake_only_kph") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.low_speed_front_brake_only_kph, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.front_critical_overlap_brake_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.front_critical_overlap_brake_m, line_num,
+                       error_message);
   }
   if (key == "virtual_scene.enabled") {
     return ApplyBool(key, value, &config->virtual_scene.enabled, line_num,

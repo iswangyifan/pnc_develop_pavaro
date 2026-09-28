@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Crosshair,
@@ -5807,7 +5808,28 @@ function PixiWorldView(
   const [measurement, setMeasurement] = useState<MeasurementState>(
     measurementRef.current,
   );
+  const [legendCollapsed, setLegendCollapsed] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem(
+        "sg-visualizer.world-legend-collapsed",
+      );
+      return raw === "1" || raw === "true";
+    } catch {
+      return false;
+    }
+  });
   const timeDomainHorizonRef = useRef(timeDomainHorizonSec);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "sg-visualizer.world-legend-collapsed",
+        legendCollapsed ? "1" : "0",
+      );
+    } catch {
+      // ignore storage failures
+    }
+  }, [legendCollapsed]);
 
   const legendItems = useMemo(() => {
     type LegendStyle =
@@ -6579,102 +6601,122 @@ function PixiWorldView(
         </div>
       ) : null}
       {legendItems.length > 0 ? (
-        <div className="world-legend" aria-label="scene legend">
-          <div className="world-legend-title">轨迹图例</div>
-          <ul className="world-legend-list">
-            {legendItems.map((item) => (
-              <li key={item.label}>
-                <svg
-                  aria-hidden
-                  className="world-legend-sample"
-                  height="14"
-                  viewBox="0 0 56 14"
-                  width="56"
-                >
-                  {item.style === "dots" ? (
-                    [8, 20, 32, 44].map((x) => (
-                      <circle
-                        cx={x}
-                        cy={7}
-                        fill={item.color}
-                        key={x}
-                        r={2.4}
-                      />
-                    ))
-                  ) : null}
-                  {item.style === "thick-dots" ? (
-                    [8, 22, 36, 50].map((x) => (
-                      <circle
-                        cx={x}
-                        cy={7}
-                        fill={item.color}
-                        key={x}
-                        r={3.6}
-                      />
-                    ))
-                  ) : null}
-                  {item.style === "line" ? (
-                    <line
-                      stroke={item.color}
-                      strokeLinecap="round"
-                      strokeWidth={4}
-                      x1={4}
-                      x2={52}
-                      y1={7}
-                      y2={7}
-                    />
-                  ) : null}
-                  {item.style === "thin-line" ? (
-                    <line
-                      stroke={item.color}
-                      strokeLinecap="round"
-                      strokeWidth={2.2}
-                      x1={4}
-                      x2={52}
-                      y1={7}
-                      y2={7}
-                    />
-                  ) : null}
-                  {item.style === "thick-line" ? (
-                    <line
-                      stroke={item.color}
-                      strokeLinecap="round"
-                      strokeWidth={5.5}
-                      x1={4}
-                      x2={52}
-                      y1={7}
-                      y2={7}
-                    />
-                  ) : null}
-                  {item.style === "thick-line-dots" ? (
-                    <>
+        <div
+          className={`world-legend${legendCollapsed ? " is-collapsed" : ""}`}
+          aria-label="scene legend"
+        >
+          <button
+            className="world-legend-toggle"
+            onClick={() => setLegendCollapsed((value) => !value)}
+            title={legendCollapsed ? "展开轨迹图例" : "折叠轨迹图例"}
+            type="button"
+          >
+            <span className="world-legend-title">轨迹图例</span>
+            {legendCollapsed ? (
+              <span className="world-legend-count">{legendItems.length}</span>
+            ) : null}
+            {legendCollapsed ? (
+              <ChevronRight size={12} />
+            ) : (
+              <ChevronDown size={12} />
+            )}
+          </button>
+          {legendCollapsed ? null : (
+            <ul className="world-legend-list">
+              {legendItems.map((item) => (
+                <li key={item.label} title={item.label}>
+                  <svg
+                    aria-hidden
+                    className="world-legend-sample"
+                    height="10"
+                    viewBox="0 0 36 10"
+                    width="36"
+                  >
+                    {item.style === "dots" ? (
+                      [5, 13, 21, 29].map((x) => (
+                        <circle
+                          cx={x}
+                          cy={5}
+                          fill={item.color}
+                          key={x}
+                          r={1.7}
+                        />
+                      ))
+                    ) : null}
+                    {item.style === "thick-dots" ? (
+                      [5, 14, 23, 32].map((x) => (
+                        <circle
+                          cx={x}
+                          cy={5}
+                          fill={item.color}
+                          key={x}
+                          r={2.4}
+                        />
+                      ))
+                    ) : null}
+                    {item.style === "line" ? (
                       <line
                         stroke={item.color}
                         strokeLinecap="round"
-                        strokeWidth={6}
-                        x1={4}
-                        x2={52}
-                        y1={7}
-                        y2={7}
+                        strokeWidth={3}
+                        x1={2}
+                        x2={34}
+                        y1={5}
+                        y2={5}
                       />
-                      {[8, 28, 48].map((x) => (
-                        <circle
-                          cx={x}
-                          cy={7}
-                          fill={item.color}
-                          key={x}
-                          r={x === 48 ? 3.4 : 2.6}
-                          stroke="#fff"
-                          strokeWidth={0.8}
+                    ) : null}
+                    {item.style === "thin-line" ? (
+                      <line
+                        stroke={item.color}
+                        strokeLinecap="round"
+                        strokeWidth={1.8}
+                        x1={2}
+                        x2={34}
+                        y1={5}
+                        y2={5}
+                      />
+                    ) : null}
+                    {item.style === "thick-line" ? (
+                      <line
+                        stroke={item.color}
+                        strokeLinecap="round"
+                        strokeWidth={4}
+                        x1={2}
+                        x2={34}
+                        y1={5}
+                        y2={5}
+                      />
+                    ) : null}
+                    {item.style === "thick-line-dots" ? (
+                      <>
+                        <line
+                          stroke={item.color}
+                          strokeLinecap="round"
+                          strokeWidth={4.2}
+                          x1={2}
+                          x2={34}
+                          y1={5}
+                          y2={5}
                         />
-                      ))}
-                    </>
-                  ) : null}
-                </svg>
-                <span>{item.label}</span>
-              </li>
-            ))}
-          </ul>
+                        {[5, 18, 31].map((x) => (
+                          <circle
+                            cx={x}
+                            cy={5}
+                            fill={item.color}
+                            key={x}
+                            r={x === 31 ? 2.3 : 1.8}
+                            stroke="#fff"
+                            strokeWidth={0.6}
+                          />
+                        ))}
+                      </>
+                    ) : null}
+                  </svg>
+                  <span>{item.label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
     </div>

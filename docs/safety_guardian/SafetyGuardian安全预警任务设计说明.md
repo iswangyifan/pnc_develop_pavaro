@@ -1,7 +1,10 @@
 # SafetyGuardian 安全预警任务设计说明
 
 > **账本与动作合同**以 [设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md) 为准；  
-> **开盒 / 搜轨迹**以 [设计文档-SafetyGuardian-Active.md](./设计文档-SafetyGuardian-Active.md) 为准。  
+> **开盒 / 搜轨迹**以
+> [SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、
+> [TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、
+> [TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md) 为准。  
 > 本文写 Prediction / OCC 几何，以及 **11 路 HMI 分类** 的判据、顺序与闩锁。
 
 | 项 | 内容 |

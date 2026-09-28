@@ -57,8 +57,9 @@ struct LateralLInterval {
 };
 
 // Passable lateral gaps on the lead reference line. Occupied l is the union
-// over t = 0..2s (dt = 0.2s). At each t, predicted obstacle poses are brought
-// into the current ego frame and tested against [rear_bumper - 5m,
+// over t = 0..2s (dt = 0.2s) for moving obstacles, plus static obstacles at
+// t = 0 only. At each t, predicted obstacle poses are brought into the
+// current ego frame and tested against [rear_bumper - 5m,
 // front_bumper + max(5m, v * 0.5s)]. window_back_m / window_front_m store the
 // rear pad and front margin.
 struct LateralFreeLSpace {
@@ -76,6 +77,8 @@ struct LateralFreeLSpace {
   double ego_half_width_m = 0.0;
   double lat_search_buffer_m = 0.2;
   double lat_search_min_width_m = 0.2;
+  // Half-width of the free-l domain: occupied/passable in [-domain, +domain].
+  double lateral_domain_m = 12.0;
   double obstacle_buffer_m = 0.0;
   double ego_l_m = 0.0;
   std::vector<LateralLInterval> occupied;

@@ -14,14 +14,15 @@ namespace safety_guardian {
 
 class Frame;
 
-// LTCP Mode A analog: ego body boxes along planning.trajectory (timed poses)
-// vs current prediction / occupancy polygons. Body overlap with TTC <= 2.0s
-// is treated as imminent collision risk.
+// Ego body along planning.trajectory (timed poses) vs prediction obstacles
+// (static path + dynamic future) and OCC polygons. Uses
+// lateral_escape.planning_collision_ttc_sec / planning_*_buffer_m only; does
+// not write obstacle.collision_info and does not change risk-task buffers.
 bool PlanningPathHasImminentCollision(const Frame& frame,
                                       const SafetyGuardianConfig& config);
 
-// Same geometric imminent check on a predicted trajectory (body overlap,
-// TTC <= 2s). Used for the unadjusted planning path and the followed escape.
+// Same geometric imminent check on a predicted trajectory with the caller's
+// config buffers and a fixed 2.0s TTC (escape / non-planning callers).
 bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
     const SafetyGuardianConfig& config);
@@ -32,16 +33,12 @@ bool EscapePathHasImminentCollision(const Frame& frame,
 
 bool HasRiskAtLeastImminent(const Frame& frame);
 
-// Lateral avoidance FSM, once per frame.sequence_num():
-//   IDLE   -- evidence >= IMMINENT --> ACTIVE (mode SEARCH)
-//   ACTIVE -- planning path clear for planning_clear_confirm_frames --> IDLE
-// SEARCH/HOLD inside ACTIVE is decided by TrajectorySearchTask:
-// search frames stay SEARCH; the next frame HOLDs the followed path.
-LateralAvoidanceState UpdateLateralAvoidanceState(const Frame& frame,
-                                                  SafetyInternal* internal);
+// Search FSM outer IDLE/ACTIVE, once per frame.sequence_num() (C1/C2).
+// SEARCH/HOLD/BRAKE_ONLY inside ACTIVE is decided by TrajectorySearchTask.
+SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal);
 
 // True while the FSM is ACTIVE. Same once-per-sequence transition as Update.
-bool ShouldHoldLateralAvoidance(const Frame& frame, SafetyInternal* internal);
+bool IsSearchFsmActive(const Frame& frame, SafetyInternal* internal);
 
 }  // namespace safety_guardian
 }  // namespace deepway

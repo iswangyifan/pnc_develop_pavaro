@@ -166,7 +166,7 @@ function avoidanceFsmState(
 
 function avoidanceFsmMode(
   frame: SafetyGuardianDebugFrame | null,
-): "SEARCH" | "HOLD" | "" {
+): "SEARCH" | "HOLD" | "BRAKE_ONLY" | "" {
   if (avoidanceFsmState(frame) !== "ACTIVE") {
     return "";
   }
@@ -178,6 +178,9 @@ function avoidanceFsmMode(
   }
   if (raw === "SEARCH") {
     return "SEARCH";
+  }
+  if (raw === "BRAKE_ONLY") {
+    return "BRAKE_ONLY";
   }
   return "";
 }
@@ -246,13 +249,24 @@ function AvoidanceFsmBlock({
             <div
               className={[
                 "avoidance-fsm-subnode",
+                mode === "BRAKE_ONLY" ? "current" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <strong>BRAKE_ONLY</strong>
+              <span>只纵向</span>
+            </div>
+            <div
+              className={[
+                "avoidance-fsm-subnode",
                 mode === "SEARCH" ? "current" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
             >
-              SEARCH
-              <span>搜 s_end l</span>
+              <strong>SEARCH</strong>
+              <span>搜横向</span>
             </div>
             <div
               className={[
@@ -262,8 +276,8 @@ function AvoidanceFsmBlock({
                 .filter(Boolean)
                 .join(" ")}
             >
-              HOLD
-              <span>跟拼接点</span>
+              <strong>HOLD</strong>
+              <span>跟逃逸</span>
             </div>
           </div>
         </div>
