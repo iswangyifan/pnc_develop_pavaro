@@ -56,9 +56,10 @@ enum class LateralNotAction {
   NOT_BOTH = 3,
 };
 
-enum class LonAction {
+// NOT_BRAKE forbids braking. It is not a brake request.
+enum class LonNotAction {
   NONE = 0,
-  BRAKE = 1,
+  NOT_BRAKE = 1,
 };
 
 }  // namespace safety_guardian

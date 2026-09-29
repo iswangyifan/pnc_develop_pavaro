@@ -123,7 +123,7 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
               << SeverityShort(evidence.severity);
       if (ForbidsLeft(evidence.suggested_action.lateral_not_action) ||
           ForbidsRight(evidence.suggested_action.lateral_not_action) ||
-          SuggestsBrake(evidence.suggested_action.lon_action)) {
+          ForbidsBrake(evidence.suggested_action.lon_not_action)) {
         hazards << "(";
         if (ForbidsLeft(evidence.suggested_action.lateral_not_action) &&
             ForbidsRight(evidence.suggested_action.lateral_not_action)) {
@@ -134,7 +134,7 @@ inline void LogRiskAssessmentSummary(const SafetyCoDriverModel& model) {
                        evidence.suggested_action.lateral_not_action)) {
           hazards << "notR";
         }
-        if (SuggestsBrake(evidence.suggested_action.lon_action)) {
+        if (ForbidsBrake(evidence.suggested_action.lon_not_action)) {
           hazards << "B";
         }
         hazards << ")";

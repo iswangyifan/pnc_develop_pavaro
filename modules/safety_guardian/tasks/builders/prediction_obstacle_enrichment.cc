@@ -476,8 +476,8 @@ void InitAxisKalman(ObstacleAxisKalmanState* state, double p, double v,
   state->P[2][2] = std::max(acc_var, 1.0);
 }
 
-void PredictAxisKalman(ObstacleAxisKalmanState* state, double dt,
-                       const AxisKalmanOptions& options) {
+void PropagateAxisCovariance(ObstacleAxisKalmanState* state, double dt,
+                             const AxisKalmanOptions& options) {
   if (state == nullptr || !state->initialized || dt <= kEps) {
     return;
   }
@@ -486,11 +486,6 @@ void PredictAxisKalman(ObstacleAxisKalmanState* state, double dt,
   const double dt4 = dt2 * dt2;
   const double dt5 = dt4 * dt;
   double F[3][3] = {{1.0, dt, 0.5 * dt2}, {0.0, 1.0, dt}, {0.0, 0.0, 1.0}};
-  const double p = state->p + state->v * dt + 0.5 * state->a * dt2;
-  const double v = state->v + state->a * dt;
-  state->p = p;
-  state->v = v;
-
   double FP[3][3];
   double Ft[3][3];
   double FPFt[3][3];
@@ -510,6 +505,17 @@ void PredictAxisKalman(ObstacleAxisKalmanState* state, double dt,
   FPFt[2][2] += q * dt;
   SymmetrizeMat3(FPFt);
   CopyMat3(FPFt, state->P);
+}
+
+void PredictAxisKalman(ObstacleAxisKalmanState* state, double dt,
+                       const AxisKalmanOptions& options) {
+  if (state == nullptr || !state->initialized || dt <= kEps) {
+    return;
+  }
+  const double dt2 = dt * dt;
+  state->p += state->v * dt + 0.5 * state->a * dt2;
+  state->v += state->a * dt;
+  PropagateAxisCovariance(state, dt, options);
 }
 
 // Scalar measurement with H selecting state index 0 (position) or 1 (velocity).
@@ -612,6 +618,75 @@ void UpdateAxisKalman(ObstacleAxisKalmanState* state, double dt, double z_p,
   ClampAxisAccel(state, options.accel_limit);
 }
 
+bool EgoPoseFinite(const EgoState& ego) {
+  return std::isfinite(ego.world_x) && std::isfinite(ego.world_y) &&
+         std::isfinite(ego.world_heading) && std::isfinite(ego.speed_mps) &&
+         std::isfinite(ego.lateral_speed_mps) &&
+         std::isfinite(ego.acceleration_mps2) &&
+         std::isfinite(ego.lateral_acceleration_mps2);
+}
+
+void RememberEgoPose(const EgoState& ego, ObstacleAccelFilterState* filter) {
+  if (filter == nullptr || !EgoPoseFinite(ego)) {
+    return;
+  }
+  filter->has_ego_pose = true;
+  filter->prev_world_x = ego.world_x;
+  filter->prev_world_y = ego.world_y;
+  filter->prev_world_heading = ego.world_heading;
+  filter->prev_speed_mps = ego.speed_mps;
+  filter->prev_lateral_speed_mps = ego.lateral_speed_mps;
+  filter->prev_acceleration_mps2 = ego.acceleration_mps2;
+  filter->prev_lateral_acceleration_mps2 = ego.lateral_acceleration_mps2;
+}
+
+// Move the previous vehicle-frame state through ego motion into the current
+// vehicle frame. Absolute motion is integrated in the old frame, then position
+// and velocity are re-expressed at the new ego pose. Relative velocity is
+// recovered by subtracting the current ego velocity.
+bool PredictFilterIntoCurrentVehicleFrame(ObstacleAccelFilterState* filter,
+                                          const EgoState& ego, double dt) {
+  if (filter == nullptr || !filter->has_ego_pose || !EgoPoseFinite(ego) ||
+      !filter->lon.initialized || !filter->lat.initialized || dt <= kEps) {
+    return false;
+  }
+  const double c0 = std::cos(filter->prev_world_heading);
+  const double s0 = std::sin(filter->prev_world_heading);
+  const double c1 = std::cos(ego.world_heading);
+  const double s1 = std::sin(ego.world_heading);
+  const double dt2 = dt * dt;
+
+  const double vax0 = filter->lon.v + filter->prev_speed_mps;
+  const double vay0 = filter->lat.v + filter->prev_lateral_speed_mps;
+  const double aax0 = filter->lon.a + filter->prev_acceleration_mps2;
+  const double aay0 = filter->lat.a + filter->prev_lateral_acceleration_mps2;
+  const double px = filter->lon.p + vax0 * dt + 0.5 * aax0 * dt2;
+  const double py = filter->lat.p + vay0 * dt + 0.5 * aay0 * dt2;
+  const double vax = vax0 + aax0 * dt;
+  const double vay = vay0 + aay0 * dt;
+
+  const double world_x = filter->prev_world_x + px * c0 - py * s0;
+  const double world_y = filter->prev_world_y + px * s0 + py * c0;
+  const double world_vx = vax * c0 - vay * s0;
+  const double world_vy = vax * s0 + vay * c0;
+  const double world_ax = aax0 * c0 - aay0 * s0;
+  const double world_ay = aax0 * s0 + aay0 * c0;
+
+  const double dx = world_x - ego.world_x;
+  const double dy = world_y - ego.world_y;
+  filter->lon.p = dx * c1 + dy * s1;
+  filter->lat.p = -dx * s1 + dy * c1;
+  const double v_body_x = world_vx * c1 + world_vy * s1;
+  const double v_body_y = -world_vx * s1 + world_vy * c1;
+  const double a_body_x = world_ax * c1 + world_ay * s1;
+  const double a_body_y = -world_ax * s1 + world_ay * c1;
+  filter->lon.v = v_body_x - ego.speed_mps;
+  filter->lat.v = v_body_y - ego.lateral_speed_mps;
+  filter->lon.a = a_body_x - ego.acceleration_mps2;
+  filter->lat.a = a_body_y - ego.lateral_acceleration_mps2;
+  return true;
+}
+
 void UpdateObstacleKinematicFilter(
     const EgoState& ego, double timestamp_sec,
     const PredictionObstacleEnrichmentOptions& options,
@@ -662,10 +737,21 @@ void UpdateObstacleKinematicFilter(
     dt = 0.0;
     filter->lon.initialized = false;
     filter->lat.initialized = false;
+    filter->has_ego_pose = false;
   }
 
-  UpdateAxisKalman(&filter->lon, dt, z_p_lon, z_v.x, lon_opt);
-  UpdateAxisKalman(&filter->lat, dt, z_p_lat, z_v.y, lat_opt);
+  const bool transported =
+      PredictFilterIntoCurrentVehicleFrame(filter, ego, dt);
+  if (transported) {
+    PropagateAxisCovariance(&filter->lon, dt, lon_opt);
+    PropagateAxisCovariance(&filter->lat, dt, lat_opt);
+    UpdateAxisKalman(&filter->lon, 0.0, z_p_lon, z_v.x, lon_opt);
+    UpdateAxisKalman(&filter->lat, 0.0, z_p_lat, z_v.y, lat_opt);
+  } else {
+    UpdateAxisKalman(&filter->lon, dt, z_p_lon, z_v.x, lon_opt);
+    UpdateAxisKalman(&filter->lat, dt, z_p_lat, z_v.y, lat_opt);
+  }
+  RememberEgoPose(ego, filter);
   filter->has_prev = true;
   if (std::isfinite(timestamp_sec)) {
     filter->prev_time_sec = timestamp_sec;

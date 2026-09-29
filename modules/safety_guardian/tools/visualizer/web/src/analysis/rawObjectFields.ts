@@ -315,6 +315,35 @@ export function obstacleInfoFields(
       ),
     },
     {
+      label: "raw_speed",
+      value:
+        obstacle.raw_vx == null && obstacle.raw_vy == null
+          ? "-"
+          : formatMetric(
+              Math.hypot(finite(obstacle.raw_vx) ?? 0, finite(obstacle.raw_vy) ?? 0),
+              2,
+              "m/s",
+            ),
+    },
+    {
+      label: "(raw_vx,raw_vy)",
+      value: formatMetricPair(obstacle.raw_vx, obstacle.raw_vy, 2, "m/s"),
+    },
+    {
+      label: "raw_has_acceleration",
+      value:
+        obstacle.raw_has_acceleration == null
+          ? "-"
+          : String(obstacle.raw_has_acceleration),
+    },
+    {
+      label: "(raw_ax,raw_ay)",
+      value:
+        obstacle.raw_has_acceleration === true
+          ? formatMetricPair(obstacle.raw_ax, obstacle.raw_ay, 2, "m/s2")
+          : "-",
+    },
+    {
       label: "(length,width)",
       value: formatMetricPair(obstacle.length, obstacle.width, 2, "m"),
     },

@@ -301,8 +301,9 @@ void TestPathCollisionLatchesAfterThreeFrames() {
                "type is PLATOON_LEAD_FCW");
     ExpectTrue(EvidenceDirection(*evidence) == RiskDirection::FRONT,
                "direction FRONT");
-    ExpectTrue(SuggestsBrake(evidence->suggested_action.lon_action),
-               "FRONT IMMINENT+ fills LonAction BRAKE");
+    ExpectTrue(evidence->suggested_action.lon_not_action ==
+                   LonNotAction::NONE,
+               "lead FCW does not forbid braking");
     ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
                "early path overlap should grade CRITICAL");
     ExpectTrue(evidence->reason.find("platoon_lead_path_collision") !=

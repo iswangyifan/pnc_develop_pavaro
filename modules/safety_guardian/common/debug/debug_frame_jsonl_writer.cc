@@ -177,6 +177,18 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.accel_x_rel, output);
     *output << ",\"accel_y_rel\":";
     WriteNumber(obstacle.accel_y_rel, output);
+    if (obstacle.has_raw_kinematics) {
+      *output << ",\"raw_vx\":";
+      WriteNumber(obstacle.raw_vx, output);
+      *output << ",\"raw_vy\":";
+      WriteNumber(obstacle.raw_vy, output);
+      *output << ",\"raw_has_acceleration\":"
+              << (obstacle.raw_has_acceleration ? "true" : "false");
+      *output << ",\"raw_ax\":";
+      WriteNumber(obstacle.raw_ax, output);
+      *output << ",\"raw_ay\":";
+      WriteNumber(obstacle.raw_ay, output);
+    }
     *output << ",\"s\":";
     WriteNumber(obstacle.s, output);
     *output << ",\"l\":";
@@ -797,8 +809,8 @@ void WriteSuggestedAction(const DebugSuggestedAction& action,
                           std::ostream* output) {
   *output << "{\"lateral_not_action\":\""
           << LateralNotActionToString(action.lateral_not_action)
-          << "\",\"lon_action\":\""
-          << LonActionToString(action.lon_action)
+          << "\",\"lon_not_action\":\""
+          << LonNotActionToString(action.lon_not_action)
           << "\",\"min_lateral_offset_m\":";
   if (action.has_min_lateral_offset_m) {
     WriteNumber(action.min_lateral_offset_m, output);
@@ -1349,11 +1361,11 @@ std::string LateralNotActionToString(LateralNotAction action) {
   }
 }
 
-std::string LonActionToString(LonAction action) {
+std::string LonNotActionToString(LonNotAction action) {
   switch (action) {
-    case LonAction::BRAKE:
-      return "BRAKE";
-    case LonAction::NONE:
+    case LonNotAction::NOT_BRAKE:
+      return "NOT_BRAKE";
+    case LonNotAction::NONE:
     default:
       return "NONE";
   }

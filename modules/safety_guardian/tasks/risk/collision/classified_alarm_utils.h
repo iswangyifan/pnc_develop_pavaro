@@ -14,6 +14,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/geometry/collision_query_engine.h"
@@ -996,6 +997,21 @@ inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
   return false;
 }
 
+// Rear-fast is always WARNING, so FillSuggestedAction does not fill it.
+// The lane-change side is forbidden, and NOT_BRAKE here is 禁刹 (lon_not_action),
+// not a brake request. Other classified types keep an empty vote.
+inline void ApplyRearFastAxisForbid(RiskEvidence* evidence, bool forbid_left,
+                                    bool forbid_right, bool allow_brake) {
+  if (evidence == nullptr || evidence->type != RiskType::REAR_FAST_APPROACH) {
+    return;
+  }
+  evidence->suggested_action.lateral_not_action =
+      MakeLateralNotAction(forbid_left, forbid_right);
+  if (!allow_brake) {
+    evidence->suggested_action.lon_not_action = LonNotAction::NOT_BRAKE;
+  }
+}
+
 inline void AppendClassifiedEvidence(
     RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
@@ -1004,7 +1020,6 @@ inline void AppendClassifiedEvidence(
   if (ledger == nullptr) {
     return;
   }
-  (void)allow_brake;
   const SuggestedAction action;
   const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
   if (IsNearRiskType(type)) {
@@ -1013,8 +1028,10 @@ inline void AppendClassifiedEvidence(
         1.0e9, 1.0e9, 0.0));
     return;
   }
-  ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego));
+  RiskEvidence evidence = BuildObstacleCollisionEvidence(
+      type, severity, reason, direction, action, obstacle, ego);
+  ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
+  ledger->AddEvidence(std::move(evidence));
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(
@@ -1027,7 +1044,6 @@ inline void AppendClassifiedEvidenceWithSeverity(
   if (ledger == nullptr) {
     return;
   }
-  (void)allow_brake;
   SuggestedAction action;
   action.target_deceleration_mps2 = target_deceleration_mps2;
   if (IsNearRiskType(type)) {
@@ -1036,8 +1052,10 @@ inline void AppendClassifiedEvidenceWithSeverity(
         gap_m, ttc_lat_sec, v_close_mps));
     return;
   }
-  ledger->AddEvidence(BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego));
+  RiskEvidence evidence = BuildObstacleCollisionEvidence(
+      type, severity, reason, direction, action, obstacle, ego);
+  ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
+  ledger->AddEvidence(std::move(evidence));
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(

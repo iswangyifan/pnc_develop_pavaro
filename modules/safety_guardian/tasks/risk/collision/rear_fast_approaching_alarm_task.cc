@@ -482,6 +482,14 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     if (!(is_vehicle && (in_rear || nearby))) {
       continue;
     }
+    // Same target already latched side squeeze this frame. Squeeze runs
+    // first and writes the ledger; do not also raise rear-fast-approach.
+    if (classified_alarm::HasLedgerTypeForTarget(
+            frame->safety_codriver_model().risk_ledger, RiskType::SIDE_SQUEEZE,
+            obstacle.id)) {
+      ADEBUG << "rear approaching skip id=" << obstacle.id << " side_squeeze";
+      continue;
+    }
 
     const bool same_dir = classified_alarm::IsSameDirection(
         obstacle, ego, config.same_direction_heading_deg);

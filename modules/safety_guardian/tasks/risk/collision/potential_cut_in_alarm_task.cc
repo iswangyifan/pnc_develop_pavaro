@@ -84,18 +84,27 @@ bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
          region == CollisionContactRegion::FRONT;
 }
 
-bool PassesCutInKinematics(bool left_side, const WorldModelObstacle& obstacle,
-                           const EgoState& ego,
-                           const PotentialCutInAlarmConfig& config) {
+// Same direction and a moving vehicle. Shared by the occupancy and TTC paths.
+bool PassesCutInBase(const WorldModelObstacle& obstacle, const EgoState& ego,
+                     const PotentialCutInAlarmConfig& config) {
   if (!classified_alarm::IsVehicle(obstacle) ||
       !IsSameDirection(obstacle, ego, config.same_direction_heading_deg)) {
     return false;
   }
   const double speed = std::hypot(obstacle.vx, obstacle.vy);
+  return std::isfinite(speed) && speed >= config.min_speed_mps;
+}
+
+// TTC / collision only. Occupancy (warning gap) does not use this gate.
+bool PassesCutInKinematics(bool left_side, const WorldModelObstacle& obstacle,
+                           const EgoState& ego,
+                           const PotentialCutInAlarmConfig& config) {
+  if (!PassesCutInBase(obstacle, ego, config)) {
+    return false;
+  }
   const double lat_rate = classified_alarm::LateralRateForLatTtc(
       obstacle, config.use_frenet_lat_ttc);
-  if (!std::isfinite(lat_rate) || !std::isfinite(speed) ||
-      speed < config.min_speed_mps) {
+  if (!std::isfinite(lat_rate)) {
     return false;
   }
   return LateralClosingTowardEgo(left_side, lat_rate) >=
@@ -353,14 +362,23 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     ++side_n;
 
+    const double gap_preview =
+        classified_alarm::SideGapM(obstacle, ego_half_width_m);
+    const bool gap_preview_ok =
+        OccupancyGapEligible(gap_preview, config.warning_gap_m);
+    const bool base = PassesCutInBase(obstacle, ego, config);
     const bool kin_L = PassesCutInKinematics(true, obstacle, ego, config);
     const bool kin_R = PassesCutInKinematics(false, obstacle, ego, config);
-    if (!(kin_L || kin_R)) {
+    // min_lat_closing drops only the TTC / collision path. A vehicle already
+    // inside the warning gap still continues.
+    if (!base || (!(kin_L || kin_R) && !gap_preview_ok)) {
       ADEBUG << "cut-in cand id=" << obstacle.id
              << " type=" << ObstacleTypeName(obstacle.type)
              << " cut_in=" << SideLabel(left_cut_in, right_cut_in)
              << " fd=" << classified_alarm::Yn(in_front_driving)
-             << " kin=N hit=N"
+             << " base=" << classified_alarm::Yn(base)
+             << " gap=" << MetricStr(gap_preview)
+             << " kin=" << SideLabel(kin_L, kin_R) << " hit=N"
              << " inward_body_L="
              << classified_alarm::InwardHeadingDeg(true, obstacle)
              << " inward_vel_L="
@@ -372,8 +390,10 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       continue;
     }
 
-    const bool probe_left = (left_roi && kin_L) || left_coll;
-    const bool probe_right = (right_roi && kin_R) || right_coll;
+    const bool probe_left =
+        (left_roi && (kin_L || gap_preview_ok)) || left_coll;
+    const bool probe_right =
+        (right_roi && (kin_R || gap_preview_ok)) || right_coll;
     if (!probe_left && !probe_right) {
       continue;
     }
@@ -398,22 +418,21 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         true, obstacle, config.min_inward_heading_deg);
     const bool inward_R = classified_alarm::PassesInwardHeadingBoth(
         false, obstacle, config.min_inward_heading_deg);
-    const bool heading_L = gap_ok || inward_L;
-    const bool heading_R = gap_ok || inward_R;
     const bool ttc_warn = lat_ok && lon_ok;
+    // TTC needs lateral closing and inward heading. Occupancy is the gap alone.
     const bool left_soft =
-        left_roi && kin_L && heading_L && (ttc_warn || gap_ok);
+        left_roi && ((kin_L && inward_L && ttc_warn) || gap_ok);
     const bool right_soft =
-        right_roi && kin_R && heading_R && (ttc_warn || gap_ok);
+        right_roi && ((kin_R && inward_R && ttc_warn) || gap_ok);
     const bool coll_action =
         RiskSeverityPriority(severity) >=
         RiskSeverityPriority(RiskSeverity::IMMINENT);
     const bool left_hit =
-        left_roi && kin_L && heading_L &&
-        ((left_coll && coll_action) || left_soft);
+        (left_roi && kin_L && inward_L && left_coll && coll_action) ||
+        left_soft;
     const bool right_hit =
-        right_roi && kin_R && heading_R &&
-        ((right_coll && coll_action) || right_soft);
+        (right_roi && kin_R && inward_R && right_coll && coll_action) ||
+        right_soft;
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       if (lat_ok && lon_ok && !gap_ok && !(inward_L || inward_R)) {

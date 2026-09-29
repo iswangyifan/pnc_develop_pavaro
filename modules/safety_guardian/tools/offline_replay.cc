@@ -295,8 +295,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
 
   debug_evidence.suggested_action.lateral_not_action =
       evidence.suggested_action.lateral_not_action;
-  debug_evidence.suggested_action.lon_action =
-      evidence.suggested_action.lon_action;
+  debug_evidence.suggested_action.lon_not_action =
+      evidence.suggested_action.lon_not_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
     debug_evidence.suggested_action.has_min_lateral_offset_m = true;
     debug_evidence.suggested_action.min_lateral_offset_m =
@@ -573,6 +573,12 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.ay = kinematics.ay;
   debug_obstacle.accel_x_rel = kinematics.accel_x_rel;
   debug_obstacle.accel_y_rel = kinematics.accel_y_rel;
+  debug_obstacle.has_raw_kinematics = true;
+  debug_obstacle.raw_vx = obstacle.vx;
+  debug_obstacle.raw_vy = obstacle.vy;
+  debug_obstacle.raw_has_acceleration = obstacle.has_acceleration;
+  debug_obstacle.raw_ax = obstacle.ax;
+  debug_obstacle.raw_ay = obstacle.ay;
   const auto& sl =
       processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
   debug_obstacle.s = sl.SL_s;
