@@ -94,6 +94,7 @@ class WheelTorqueOptimizer : public Task {
 
   bool flag_use_ebs_brake_ = false;
   bool is_in_lane_break_hold_mode_ = false;
+  bool speed_exit_hold_condition_ = false;
 
   pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
 

@@ -560,8 +560,17 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
     // 0.1 是观测器收敛时原扭矩阈值的等价值。
     const double kExitHoldModeAcc = 0.1;
+    // 预瞄点速度滞回：上升沿需超过上阈值，下降沿需低于下阈值，避免速度在阈值附近抖动导致频繁切换
+    const double kSpeedExitHoldUpper = 0.10;
+    const double kSpeedExitHoldLower = 0.05;
+    if (preview_speed_reference_ > kSpeedExitHoldUpper) {
+      speed_exit_hold_condition_ = true;
+    } else if (preview_speed_reference_ < kSpeedExitHoldLower) {
+      speed_exit_hold_condition_ = false;
+    }
     if (is_in_lane_break_hold_mode_ &&
-        acceleration_cmd_for_torque > kExitHoldModeAcc) {
+        acceleration_cmd_for_torque > kExitHoldModeAcc &&
+        speed_exit_hold_condition_) {
       if (trajectory_message_->replan_reason() == "lane_break" &&
           trajectory_message_->is_replan()) {
         ADEBUG << "LaneBreak Logic: keep hold mode.";
@@ -1262,6 +1271,7 @@ void WheelTorqueOptimizer::Reset() {
   decel_error_integral_ = 0.0;
   filtered_acc_initialized_ = false;
   filtered_acc_ = 0.0;
+  speed_exit_hold_condition_ = false;
   accel_cmd_history_.clear();
   full_stop_ = false;
   InitKalmanFilter();
