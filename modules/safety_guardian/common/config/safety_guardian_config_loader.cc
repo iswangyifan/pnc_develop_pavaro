@@ -1048,6 +1048,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.obstacle_buffer_m, line_num,
                        error_message);
   }
+  if (key == "collision.vru_obstacle_buffer_m") {
+    return ApplyDouble(key, value, &collision.vru_obstacle_buffer_m, line_num,
+                       error_message);
+  }
   if (key == "collision.max_consider_distance_m") {
     return ApplyDouble(key, value, &collision.max_consider_distance_m, line_num,
                        error_message);
@@ -1078,10 +1082,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "occ.collision_enabled") {
     return ApplyBool(key, value, &occ_collision.collision_enabled, line_num,
                      error_message);
-  }
-  if (key == "occ.ledger_imminent_critical") {
-    return ApplyBool(key, value, &occ_collision.ledger_imminent_critical,
-                     line_num, error_message);
   }
   if (key == "occ.topic_timeout_sec") {
     return ApplyDouble(key, value, &occ_collision.topic_timeout_sec, line_num,
@@ -1234,8 +1234,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.min_inward_heading_deg,
                        line_num, error_message);
   }
-  if (key == "classified_risk.side_squeeze.weak_closing_mps") {
-    return ApplyDouble(key, value, &side_squeeze.weak_closing_mps, line_num,
+  if (key == "classified_risk.side_squeeze.imminent_closing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.imminent_closing_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.critical_closing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.critical_closing_mps, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.warning_ttc_lat_sec") {
@@ -1250,8 +1254,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.critical_ttc_lat_sec, line_num,
                        error_message);
   }
-  if (key == "classified_risk.side_squeeze.side_coll_ttc_sec") {
-    return ApplyDouble(key, value, &side_squeeze.side_coll_ttc_sec, line_num,
+  if (key == "classified_risk.side_squeeze.imminent_ttc_coll_sec" ||
+      key == "classified_risk.side_squeeze.side_coll_ttc_sec") {
+    return ApplyDouble(key, value, &side_squeeze.imminent_ttc_coll_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.critical_ttc_coll_sec") {
+    return ApplyDouble(key, value, &side_squeeze.critical_ttc_coll_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.warning_gap_m") {
@@ -1359,8 +1368,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_vru.min_ego_speed_mps, line_num,
                        error_message);
   }
-  if (key == "classified_risk.side_vru.weak_closing_mps") {
-    return ApplyDouble(key, value, &side_vru.weak_closing_mps, line_num,
+  if (key == "classified_risk.side_vru.imminent_closing_mps") {
+    return ApplyDouble(key, value, &side_vru.imminent_closing_mps, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_vru.critical_closing_mps") {
+    return ApplyDouble(key, value, &side_vru.critical_closing_mps, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_vru.imminent_gap_m") {
@@ -1394,6 +1407,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.rear_fast_approaching.ttc_sec") {
     return ApplyDouble(key, value, &rear_fast.ttc_sec, line_num, error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.imminent_ttc_coll_sec") {
+    return ApplyDouble(key, value, &rear_fast.imminent_ttc_coll_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.critical_ttc_coll_sec") {
+    return ApplyDouble(key, value, &rear_fast.critical_ttc_coll_sec, line_num,
+                       error_message);
   }
   if (key ==
       "classified_risk.rear_fast_approaching.same_direction_heading_deg") {

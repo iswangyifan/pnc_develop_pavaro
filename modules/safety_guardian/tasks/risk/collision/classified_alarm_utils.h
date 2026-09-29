@@ -924,8 +924,7 @@ inline bool IsSideDodgeFirstHazard(RiskType type) {
 
 inline RiskSeverity ClassifiedActionSeverity(
     RiskType type, const WorldModelObstacle* obstacle) {
-  if (type == RiskType::FRONT_BLIND_ZONE ||
-      type == RiskType::REAR_FAST_APPROACH) {
+  if (type == RiskType::FRONT_BLIND_ZONE) {
     return RiskSeverity::WARNING;
   }
   if (IsSideDodgeFirstType(type)) {
@@ -978,9 +977,8 @@ inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
   return false;
 }
 
-// Rear-fast is always WARNING, so FillSuggestedAction does not fill it.
-// The lane-change side is forbidden, and NOT_BRAKE here is 禁刹 (lon_not_action),
-// not a brake request. Other classified types keep an empty vote.
+// Rear-fast forbids the lane-change side. allow_brake=false would set
+// NOT_BRAKE (禁刹); current rear-fast passes allow_brake=true.
 inline void ApplyRearFastAxisForbid(RiskEvidence* evidence, bool forbid_left,
                                     bool forbid_right, bool allow_brake) {
   if (evidence == nullptr || evidence->type != RiskType::REAR_FAST_APPROACH) {
@@ -993,6 +991,14 @@ inline void ApplyRearFastAxisForbid(RiskEvidence* evidence, bool forbid_left,
   }
 }
 
+// Near risks (squeeze / merge / side VRU / cut-in): forbid the ledgered
+// side(s). Both sides → NOT_BOTH. allow_brake=false → NOT_BRAKE.
+inline SuggestedAction MakeClassifiedSuggestedAction(bool forbid_left,
+                                                     bool forbid_right,
+                                                     bool allow_brake) {
+  return MakeSuggestedAction(forbid_left, forbid_right, !allow_brake);
+}
+
 inline void AppendClassifiedEvidence(
     RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
@@ -1001,7 +1007,8 @@ inline void AppendClassifiedEvidence(
   if (ledger == nullptr) {
     return;
   }
-  const SuggestedAction action;
+  const SuggestedAction action =
+      MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -1025,7 +1032,8 @@ inline void AppendClassifiedEvidenceWithSeverity(
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action;
+  SuggestedAction action =
+      MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
@@ -1071,7 +1079,8 @@ inline void AppendClassifiedEvidenceWithSeverity(
   if (ledger == nullptr) {
     return;
   }
-  SuggestedAction action;
+  SuggestedAction action =
+      MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(

@@ -166,9 +166,9 @@ void TestLeftMergingLatchesAfterThreeFrames() {
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
                  evidence->suggested_action.lateral_not_action ==
-                     LateralNotAction::NONE &&
+                     LateralNotAction::NOT_LEFT &&
                  evidence->suggested_action.lon_not_action == LonNotAction::NONE,
-             "cut_in+kin+ttc_lat=0.7 without collision is WARNING");
+             "left merge WARNING forbids ledgered left side; braking allowed");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "left merge must light left_warn only");

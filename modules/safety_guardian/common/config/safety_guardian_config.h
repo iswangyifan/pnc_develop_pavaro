@@ -33,7 +33,7 @@ struct ControlPermissionConfig {
 
 struct RiskConfig {
   // Hold after raw trigger drops (alarms + model issues).
-  double min_alarm_hold_sec = 2.0;
+  double min_alarm_hold_sec = 1.5;
 };
 
 // Test-only ingest shift. Applied only to live prediction obstacles in the
@@ -121,9 +121,9 @@ struct EgoRegionMapConfig {
 
   // Wide side bands. Tractor-only: front and rear. With trailer: still used
   // on tractor and trailer front; trailer tail is flush (rear extend 0).
-  double side_longitudinal_extend_m = 3.0;
+  double side_longitudinal_extend_m = 2.0;
   double side_adjacent_lane_count = 2.0;
-  double high_risk_lateral_m = 1.0;
+  double high_risk_lateral_m = 2.0;
   // High-risk strip: body is bumper-flush; forward cap follows planning
   // path up to this length, shortened by driving stop / along-trajectory
   // lead entry / corridor_end_s.
@@ -169,7 +169,7 @@ struct PredictionObstacleProcessingConfig {
 };
 
 struct FreeSpaceConfig {
-  bool enabled = true;
+  bool enabled = false;
   double max_consider_path_s_m = 80.0;
   double sample_step_m = 1.0;
   double road_boundary_search_s_window_m = 5.0;
@@ -190,7 +190,7 @@ struct TrailerCollisionConfig {
   double hitch_to_trailer_axle_m = 9.0;
   double trailer_front_offset_m = 9.85;
   double trailer_rear_offset_m = 3.07;
-  double trailer_half_width_m = 1.275;
+  double trailer_half_width_m = 1.3;
 };
 
 // Tractor + trailer body box. Unique geometry source for region map,
@@ -203,7 +203,7 @@ struct EgoGeometryConfig {
   double ego_rear_offset_m = 1.454;
   // Four-side inflate of predicted occupancy (tractor + trailer) used by
   // collision queries and occupancy visualization. Not region-map geometry.
-  double collision_buffer_m = 0.2;
+  double collision_buffer_m = 0.3;
   TrailerCollisionConfig trailer;
 };
 
@@ -327,7 +327,7 @@ struct PredictionObstacleCollisionConfig {
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
   // Body-overlap debug event cutoff; later overlap only fills collision_info.
-  double warning_ttc_sec = 3.0;
+  double warning_ttc_sec = 3.5;
   double future_trajectory_horizon_sec = 5.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
@@ -337,16 +337,11 @@ struct PredictionObstacleCollisionConfig {
 };
 
 struct OccCollisionConfig {
-  bool collision_enabled = true;
-  // When false, an IMMINENT / CRITICAL grade caused by this OCC collision
-  // is not written to the risk ledger. Other features still write their own
-  // IMMINENT / CRITICAL. Detection still fills collision_info and debug.
-  // WARNING caused by OCC is still written.
-  bool ledger_imminent_critical = false;
+  bool collision_enabled = false;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
   // Body-overlap debug event cutoff; later overlap only fills collision_info.
-  double warning_ttc_sec = 3.0;
+  double warning_ttc_sec = 3.5;
   double future_trajectory_horizon_sec = 5.0;
   double ignore_behind_trailer_rear_m = 10.0;
   // Four-side inflate of OCC polygons at collision query.
@@ -358,7 +353,7 @@ struct FrontVehicleCollisionAlarmConfig {
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
-  double ttc_sec = 4.0;
+  double ttc_sec = 3.5;
   // Corridor WARNING OR: bumper gap in [0, this) meters. 0 disables.
   double warning_longitudinal_distance_m = 2.0;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
@@ -374,7 +369,7 @@ struct FrontVruCollisionAlarmConfig {
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
-  double ttc_sec = 4.0;
+  double ttc_sec = 3.5;
   // Corridor hit OR: bumper gap in [0, this) meters. 0 disables.
   double warning_longitudinal_distance_m = 2.0;
   // Unused by the hit path. Ledger grading uses lon_safety distances.
@@ -402,13 +397,13 @@ struct SideSqueezeAlarmConfig {
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
   // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
-  // (imminent_gap, warning_gap]. IMMINENT: occupancy in [0, imminent_gap]
-  // or a side-body CollisionInfo hit with ttc_sec < side_coll_ttc_sec.
-  // CRITICAL: occupancy in [0, critical_gap] AND that same side-collision TTC.
+  // [0, warning_gap] with slow departing. IMMINENT / CRITICAL:
+  //   side-body CollisionInfo TTC ≤ imminent/critical_ttc_coll_sec, OR
+  //   gap in [0, imminent/critical_gap] with v_close ≥ closing floor.
   // Negative SideGapM is not occupancy.
   // is_static zeros lateral closing so residual vy cannot make TTC.
   // Suppress occupancy when lateral departing speed is too high (not a squeeze).
-  double min_lat_closing_mps = 0.4;
+  double min_lat_closing_mps = 0.35;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
   // true: v_close from Frenet SL_l_dot (dl/dt). false: body-frame vel_y_rel.
@@ -419,18 +414,21 @@ struct SideSqueezeAlarmConfig {
   // default 184°~225°; right crossing_min~(180-this) default 45°~176°.
   // Occupancy skips heading. 0 disables.
   double min_inward_heading_deg = 4.0;
-  double weak_closing_mps = 0.15;
+  // Gap IMMINENT needs v_close >= imminent_closing_mps.
+  double imminent_closing_mps = 0.05;
+  // Gap CRITICAL needs v_close >= critical_closing_mps.
+  double critical_closing_mps = 0.1;
   double warning_ttc_lat_sec = 3.0;
   // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
-  // Side-body CollisionInfo ttc_sec must be strictly below this for
-  // IMMINENT / CRITICAL collision upgrade.
-  double side_coll_ttc_sec = 2.0;
+  // Side-body CollisionInfo TTC ceilings for IMMINENT / CRITICAL (OR with gap).
+  double imminent_ttc_coll_sec = 2.0;
+  double critical_ttc_coll_sec = 1.5;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
-  double imminent_gap_m = 0.70;
-  double critical_gap_m = 0.40;
+  double imminent_gap_m = 0.50;
+  double critical_gap_m = 0.30;
   // Occupancy gap (stationary / slow) is "already hugging the body" with a
   // non-negative SideGapM. The wide ego_left/right_area includes 2 adjacent
   // lanes and 3 m past tractor+trailer, and at large articulation the convex
@@ -451,14 +449,14 @@ struct SideSqueezeAlarmConfig {
 };
 
 struct SideMergingAlarmConfig {
-  bool enabled = true;
+  bool enabled = false;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   std::size_t consecutive_frames = 3;
   // Only alarm when SceneRecognition ramp is APPROACH/ON.
   bool require_lane_merge_context = true;
   // Kinematics gate (required for WARNING / IMMINENT / CRITICAL).
-  double min_lat_closing_mps = 0.4;
+  double min_lat_closing_mps = 0.35;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
   // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
@@ -486,11 +484,14 @@ struct SideVruAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT / CRITICAL upgrade
   // via gap+closing or side/corner CollisionInfo TTC.
-  double weak_closing_mps = 0.15;
-  double imminent_gap_m = 0.30;
-  double critical_gap_m = 0.10;
-  double imminent_ttc_coll_sec = 1.5;
-  double critical_ttc_coll_sec = 0.8;
+  // Gap IMMINENT needs v_close >= imminent_closing_mps.
+  double imminent_closing_mps = 0.05;
+  // Gap CRITICAL needs v_close >= critical_closing_mps.
+  double critical_closing_mps = 0.1;
+  double imminent_gap_m = 0.50;
+  double critical_gap_m = 0.30;
+  double imminent_ttc_coll_sec = 2.0;
+  double critical_ttc_coll_sec = 1.5;
 };
 
 struct RearFastApproachingAlarmConfig {
@@ -501,36 +502,42 @@ struct RearFastApproachingAlarmConfig {
   double min_closing_speed_mps = 0.5;
   // Gap TTC under constant relative accel: s(t)=gap - v t - 0.5 a t^2,
   // v=vel_x_rel, a=accel_x_rel. Non-finite a falls back to gap / v.
+  // WARNING latch requires gap TTC < ttc_sec (plus deviation + same side).
   double ttc_sec = 4.0;
+  // Under WARNING premise: CollisionInfo TTC selects ledger severity.
+  // CRITICAL ≤ critical_ttc_coll_sec; IMMINENT ≤ imminent_ttc_coll_sec;
+  // otherwise WARNING. IMM+ can be Action primary; braking allowed.
+  double imminent_ttc_coll_sec = 2.0;
+  double critical_ttc_coll_sec = 1.5;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
   // Deviation side is the first enabled cue that has a side. Priority:
-  // path [5,60] m mean |y| > path_lateral_eps_m, ego turn signal, lead LC
-  // (body turn or maneuver 3/5), pressing a LANE_MARK. Then AND gap TTC
+  // ego turn signal, lead LC (body turn or maneuver 3/5), path [5,60] m
+  // mean |y| > path_lateral_eps_m, pressing a LANE_MARK. Then AND gap TTC
   // < ttc_sec, and the target SL_l/y side must equal that deviation side.
   // Lane press uses ego_geometry half-width. HMI left/right follows the
   // hit obstacle's SL_l (fallback y; + = left). |lateral| ≤ 0.2 m falls
   // back to the deviation side. Ledger forbids the deviation side.
   double path_lateral_eps_m = 0.3;
   // Bitmask. Clear a bit to drop that cue.
-  // bit0 (1) path [5,60] m mean |y| > path_lateral_eps_m
-  // bit1 (2) ego chassis turn signal, else planning turn_signal
-  // bit2 (4) lead turn signal or maneuver 3/5
+  // bit0 (1) ego chassis turn signal, else planning turn_signal
+  // bit1 (2) lead turn signal or maneuver 3/5
+  // bit2 (4) path [5,60] m mean |y| > path_lateral_eps_m
   // bit3 (8) pressing a LANE_MARK
   // 15 enables all four.
   uint32_t deviation_source_mask = 15;
 };
 
 struct MultipleVruAlarmConfig {
-  bool enabled = true;
+  bool enabled = false;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
-  std::size_t min_count = 3;
+  std::size_t min_count = 2;
   std::size_t consecutive_frames = 3;
 };
 
 struct VruAbnormalBehaviorAlarmConfig {
-  bool enabled = true;
+  bool enabled = false;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Lateral darting gate. Only closing-toward-ego counts; outward motion
@@ -550,7 +557,7 @@ struct PotentialCutInAlarmConfig {
   std::size_t consecutive_frames = 3;
   // Lateral closing toward ego. TTC and collision only.
   // Occupancy (0 ≤ SideGapM ≤ warning_gap_m) does not use this gate.
-  double min_lat_closing_mps = 0.4;
+  double min_lat_closing_mps = 0.35;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
   // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
@@ -579,7 +586,7 @@ struct PotentialCutInAlarmConfig {
 };
 
 struct WrongWayVehicleAlarmConfig {
-  bool enabled = true;
+  bool enabled = false;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   double min_heading_diff_deg = 150.0;
@@ -624,7 +631,7 @@ struct PlatoonSafetyConfig {
   // Path-collision search horizon / WARNING hit gate (s). Sweep is along the
   // control-adjusted planning trajectory (planning v/relative_time) at 0.2 s
   // steps, not the coasting ego_predicted_trajectory.
-  double warning_ttc_sec = 4.0;
+  double warning_ttc_sec = 3.5;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
   // CRITICAL required-decel floor (m/s^2).
@@ -634,7 +641,7 @@ struct PlatoonSafetyConfig {
   std::size_t consecutive_frames = 3;
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.
-  bool require_follow_ipts_mode = true;
+  bool require_follow_ipts_mode = false;
 };
 
 // ---------------------------------------------------------------------------
