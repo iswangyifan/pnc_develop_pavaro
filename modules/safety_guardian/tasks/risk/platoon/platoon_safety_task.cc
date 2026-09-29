@@ -592,9 +592,10 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
 
     const WorldModelObstacle proxy =
         BuildLeadProxy(*lead, ego, gap_m, ego_front_offset_m, path_hit);
+    const auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
+        platoon_config, platoon_config.warning_ttc_sec);
     const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
-        proxy, ego, ego_front_offset_m,
-        classified_alarm::MakeTtcAndDecelProximityParams(platoon_config));
+        proxy, ego, ego_front_offset_m, grade_params);
 
     SuggestedAction action;
     action.target_deceleration_mps2 =
@@ -619,6 +620,8 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
       collision->ttc_sec = path_hit.ttc_sec;
       collision->time_to_overlap_sec = path_hit.ttc_sec;
       collision->longitudinal_distance_m = gap_m;
+      classified_alarm::StampForwardCollisionGrade(
+          collision, proxy, ego, ego_front_offset_m, grade_params);
       collision->center_distance_m =
           lead->has_position()
               ? std::hypot(lead->position().x(), lead->position().y())

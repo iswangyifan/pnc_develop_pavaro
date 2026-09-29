@@ -56,6 +56,7 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.side_vru.consecutive_frames = 3;
   config.classified_risk.side_vru.min_ego_speed_mps = 0.2;
   config.classified_risk.rear_fast_approaching.enabled = true;
+  config.classified_risk.rear_fast_approaching.min_ego_speed_mps = 0.2;
   config.classified_risk.rear_fast_approaching.min_closing_speed_mps = 0.5;
   config.classified_risk.rear_fast_approaching.ttc_sec = 3.0;
   config.classified_risk.rear_fast_approaching.same_direction_heading_deg =
@@ -77,10 +78,8 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.potential_cut_in.warning_ttc_lat_sec = 3.0;
   config.classified_risk.potential_cut_in.warning_arrival_thw_sec = 3.0;
   config.classified_risk.potential_cut_in.warning_gap_m = 0.5;
-  config.classified_risk.potential_cut_in.imminent_ttc_lat_sec = 1.5;
-  config.classified_risk.potential_cut_in.critical_ttc_lat_sec = 0.8;
-  config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 1.5;
-  config.classified_risk.potential_cut_in.critical_ttc_coll_sec = 0.8;
+  config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 2.0;
+  config.classified_risk.potential_cut_in.critical_ttc_coll_sec = 1.5;
   config.ego_geometry.ego_half_width_m = 1.3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.classified_risk.wrong_way_vehicle.enabled = true;
@@ -90,8 +89,6 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.wrong_way_vehicle.hard_brake_decel_mps2 = 3.0;
   config.classified_risk.wrong_way_vehicle.critical_decel_mps2 = 5.0;
   config.classified_risk.wrong_way_vehicle.hard_brake_distance_m = 40.0;
-  config.classified_risk.wrong_way_vehicle.imminent_ttc_sec = 1.5;
-  config.classified_risk.wrong_way_vehicle.critical_ttc_sec = 0.8;
   config.classified_risk.wrong_way_vehicle.consecutive_frames = 3;
   return config;
 }
@@ -102,6 +99,7 @@ Frame MakeFrame(const InputSnapshot& input = InputSnapshot{}) {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
+  ego->state.speed_mps = 0.21;
   return frame;
 }
 
@@ -116,6 +114,7 @@ enum class TestLaneChangeSide { kNone = 0, kLeft = 1, kRight = 2 };
 
 void SetLaneChange(Frame* frame, TestLaneChangeSide side,
                    uint32_t status = 3 /*LANE_CHANGE*/) {
+  SetEgoSpeed(frame, 5.0);
   auto* primary = frame->mutable_primary_driver_model();
   primary->has_planning_behavior = true;
   primary->planning.valid = true;
@@ -383,6 +382,32 @@ void TestOtherIdSqueezeDoesNotSuppressRearFastApproach() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "SIDE_SQUEEZE on another id must not suppress rear fast approach");
+}
+
+void TestRearFastApproachingStoppedEgoIgnored() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kLeft);
+  SetEgoSpeed(&frame, 0.2);
+  auto obstacle = MakeVehicle(73);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.sl_coordinate.SL_s = -10.0;
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "stopped ego rear execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "ego speed <= 0.2 m/s should not raise rear fast approach");
+  ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) == nullptr,
+             "stopped ego should not write REAR_FAST_APPROACH");
+
+  SetEgoSpeed(&frame, 0.0);
+  ExpectTrue(RunTimes(&task, &frame, 1), "zero speed rear execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "stationary ego should keep rear fast approach off");
 }
 
 void TestRearFastApproachingByGapTtc() {
@@ -682,6 +707,7 @@ void TestRearAccelClosingLatches() {
   obstacle.vel_x_rel = 8.0;
   obstacle.accel_x_rel = 2.0;  // CA TTC ≈ 2.78s vs CV 3.75s
   obstacle.sl_coordinate.SL_s = -30.0;
+  PlaceRearSide(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear accel closing execute");
@@ -1140,7 +1166,7 @@ void TestCutInTtcLatAndCollRaisesImminent() {
   PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeFarCutInVehicle(131, -1.5);  // ttc_lat ≈ 1.23
-  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.2);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.8);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll imm cut-in execute");
@@ -1148,7 +1174,7 @@ void TestCutInTtcLatAndCollRaisesImminent() {
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "ttc_coll=1.2 AND ttc_lat=1.23 is IMMINENT");
+             "lat TTC within 3s and ttc_coll=1.8 is IMMINENT");
 }
 
 void TestCutInTtcLatAndCollRaisesCritical() {
@@ -1251,9 +1277,9 @@ void TestRearCollisionTtcWithoutRearArea() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear collision ttc execute");
-  ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approach_veh_warn.active,
-             "REAR body-overlap ttc should latch");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "REAR body-overlap without ego_rear_area should not latch");
 }
 
 void TestSideVruUsesLeftCollision() {
@@ -1852,8 +1878,8 @@ void TestWrongWayTtcAndDecelRaisesImminent() {
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way ttc+decel execute");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "ttc=1.2 AND high decel AND proximity grades IMMINENT");
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "ttc below warning and required decel >= 5 grades CRITICAL");
 }
 
 void TestWrongWayFarProximityStaysWarning() {
@@ -1877,8 +1903,9 @@ void TestWrongWayFarProximityStaysWarning() {
   ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
              "intercept still latches");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "decel outside hard_brake_distance must not raise IMM/CRIT");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "beyond hard_brake_distance stays WARNING");
 }
 
 void TestWrongWayStaticWithInterceptStillLatches() {
@@ -1911,6 +1938,7 @@ int main() {
   deepway::safety_guardian::TestSideVruDoesNotFilterDebugObstacle();
   deepway::safety_guardian::TestSameIdSqueezeSuppressesRearFastApproach();
   deepway::safety_guardian::TestOtherIdSqueezeDoesNotSuppressRearFastApproach();
+  deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();

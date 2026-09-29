@@ -29,30 +29,46 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
          now_sec - topic_state.last_receive_time_sec <= timeout_sec;
 }
 
-void AppendOccObstaclesToWorldModel(const pnc::EmOccObstacles& obstacles,
-                                    bool is_virtual, WorldModel* world_model) {
+// PerceptionObstacle.fusion_state bitmask: 8 = occ only.
+constexpr int32_t kOccOnlyFusionState = 8;
+
+void AppendOccPolygonsFromPrediction(
+    const pnc::PredictionObstacles& predictions, bool is_virtual,
+    WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
-  for (const auto& polygon : obstacles.occ_obstacles()) {
+  for (const auto& prediction : predictions.prediction_obstacle()) {
+    const auto& obstacle = prediction.perception_obstacle();
+    if (!obstacle.has_fusion_state() ||
+        obstacle.fusion_state() != kOccOnlyFusionState) {
+      continue;
+    }
     WorldModelOccPolygon world_polygon;
-    world_polygon.id = polygon.id();
-    world_polygon.has_id = polygon.has_id();
-    world_polygon.vx = polygon.velocity().x();
-    world_polygon.vy = polygon.velocity().y();
-    world_polygon.has_velocity = polygon.has_velocity();
-    world_polygon.ax = polygon.acceleration().x();
-    world_polygon.ay = polygon.acceleration().y();
-    world_polygon.has_acceleration = polygon.has_acceleration();
-    world_polygon.type = polygon.type();
-    world_polygon.sub_type = polygon.sub_type();
-    world_polygon.tracking_time = polygon.tracking_time();
-    world_polygon.platoon_veh_order = polygon.platoon_veh_order();
+    world_polygon.has_id = obstacle.has_id();
+    if (world_polygon.has_id) {
+      world_polygon.id = obstacle.id();
+    }
+    world_polygon.has_velocity = obstacle.has_velocity();
+    if (world_polygon.has_velocity) {
+      world_polygon.vx = obstacle.velocity().x();
+      world_polygon.vy = obstacle.velocity().y();
+    }
+    world_polygon.has_acceleration = obstacle.has_acceleration();
+    if (world_polygon.has_acceleration) {
+      world_polygon.ax = obstacle.acceleration().x();
+      world_polygon.ay = obstacle.acceleration().y();
+    }
+    world_polygon.type = static_cast<uint32_t>(obstacle.type());
+    world_polygon.sub_type = static_cast<uint32_t>(obstacle.sub_type());
+    if (obstacle.has_tracking_time()) {
+      world_polygon.tracking_time = obstacle.tracking_time();
+    }
     world_polygon.is_virtual = is_virtual;
-    world_polygon.source = is_virtual ? "/pnc/virtual_scene/occ"
-                                      : "/perception/em/occ_polygons";
-    world_polygon.points.reserve(polygon.points_size());
-    for (const auto& point : polygon.points()) {
+    world_polygon.source = is_virtual ? "/pnc/virtual_scene/prediction"
+                                      : "/perception/em/prediction";
+    world_polygon.points.reserve(obstacle.polygon_point_size());
+    for (const auto& point : obstacle.polygon_point()) {
       WorldModelOccPoint world_point;
       world_point.x = point.x();
       world_point.y = point.y();
@@ -819,13 +835,9 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
                               0.0, world_model);
   }
 
-  const auto& occ_config = root_config.occ_collision;
-  const bool occ_obstacles_fresh = IsFresh(input_snapshot.occ_obstacles,
-                                           frame->timestamp_sec(),
-                                           occ_config.topic_timeout_sec);
-  if (occ_obstacles_fresh) {
-    AppendOccObstaclesToWorldModel(input_snapshot.occ_obstacle_snapshot, false,
-                                   world_model);
+  if (prediction_fresh) {
+    AppendOccPolygonsFromPrediction(input_snapshot.prediction_snapshot, false,
+                                    world_model);
   }
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();
 

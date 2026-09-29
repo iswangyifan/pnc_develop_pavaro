@@ -247,6 +247,8 @@ struct PlanningMonitorConfig {
   double crosslane_max_abs_sample_x_m = 2.0;
   double crosslane_max_abs_lane_l_m = 5.0;
   bool road_departure_enabled = true;
+  // Road departure, sway, and crosslane require ego speed strictly above this.
+  double min_ego_speed_mps = 1.0;
   double road_departure_margin_m = 0.15;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
@@ -255,7 +257,8 @@ struct PlanningMonitorConfig {
   // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
   bool hard_steering_enabled = true;
-  double hard_steering_speed_threshold_kph = 5.0;
+  // Ego speed must be strictly above this to fire.
+  double hard_steering_min_ego_speed_mps = 1.0;
   double hard_steering_timer_sec = 0.2;
   double hard_steering_nominal_period_sec = 0.1;
   double hard_steering_max_delta_time_sec = 1.0;
@@ -275,6 +278,8 @@ struct DynamicsMonitorConfig {
   bool vehicle_rollover_enabled = true;
   bool vehicle_drifting_enabled = true;
   bool insufficient_braking_enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double insufficient_braking_min_speed_mps = 1.0;
   double vehicle_mass_diff_threshold_kg = 60000.0;
   double vehicle_mass_estimated_skip_timer_sec = 600.0;
   double insufficient_braking_skip_timer_sec = 300.0;
@@ -282,7 +287,8 @@ struct DynamicsMonitorConfig {
   double control_mass_max_kg = 50000.0;
   double dynamics_nominal_period_sec = 0.1;
   double dynamics_max_delta_time_sec = 1.0;
-  double slip_rate_speed_threshold_kph = 5.0;
+  // Ego speed must be strictly above this to fire.
+  double slip_rate_min_speed_mps = 1.0;
   double front_left_slip_rate_threshold = 0.15;
   double front_right_slip_rate_threshold = 0.15;
   double rear_left_slip_rate_threshold = 0.15;
@@ -296,6 +302,7 @@ struct DynamicsMonitorConfig {
   double rollover_center_of_mass_height_m = 1.878;
   double rollover_track_width_m = 1.97;
   double gravity_mps2 = 9.8;
+  // Ego speed must be strictly above this to fire.
   double rollover_min_speed_mps = 1.0;
   double rollover_min_yaw_rate_radps = 0.05;
   std::size_t rollover_consecutive_frames = 2;
@@ -331,6 +338,11 @@ struct PredictionObstacleCollisionConfig {
 
 struct OccCollisionConfig {
   bool collision_enabled = true;
+  // When false, an IMMINENT / CRITICAL grade caused by this OCC collision
+  // is not written to the risk ledger. Other features still write their own
+  // IMMINENT / CRITICAL. Detection still fills collision_info and debug.
+  // WARNING caused by OCC is still written.
+  bool ledger_imminent_critical = false;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
   // Body-overlap debug event cutoff; later overlap only fills collision_info.
@@ -354,9 +366,6 @@ struct FrontVehicleCollisionAlarmConfig {
   double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 5.0;
   double hard_brake_distance_m = 40.0;
-  double imminent_ttc_sec = 1.5;
-  double critical_ttc_sec = 0.8;
-  double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
 };
 
@@ -366,12 +375,12 @@ struct FrontVruCollisionAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 4.0;
+  // Corridor hit OR: bumper gap in [0, this) meters. 0 disables.
+  double warning_longitudinal_distance_m = 2.0;
+  // Unused by the hit path. Ledger grading uses lon_safety distances.
   double hard_brake_decel_mps2 = 2.0;
   double critical_decel_mps2 = 4.0;
   double hard_brake_distance_m = 25.0;
-  double imminent_ttc_sec = 1.5;
-  double critical_ttc_sec = 0.8;
-  double same_direction_heading_deg = 90.0;
   std::size_t consecutive_frames = 3;
 };
 
@@ -443,6 +452,8 @@ struct SideSqueezeAlarmConfig {
 
 struct SideMergingAlarmConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   std::size_t consecutive_frames = 3;
   // Only alarm when SceneRecognition ramp is APPROACH/ON.
   bool require_lane_merge_context = true;
@@ -458,13 +469,12 @@ struct SideMergingAlarmConfig {
   double min_inward_heading_deg = 4.0;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  // WARNING = lateral TTC only. IMMINENT / CRITICAL = collision TTC AND
-  // lateral TTC (no absolute gap bands).
+  // Lateral TTC must be within warning_ttc_lat_sec. Under that,
+  // collision TTC ≤ critical_ttc_coll_sec is CRITICAL, and
+  // collision TTC ≤ imminent_ttc_coll_sec is IMMINENT. Otherwise WARNING.
   double warning_ttc_lat_sec = 3.0;
-  double imminent_ttc_lat_sec = 1.5;
-  double critical_ttc_lat_sec = 0.8;
-  double imminent_ttc_coll_sec = 1.5;
-  double critical_ttc_coll_sec = 0.8;
+  double imminent_ttc_coll_sec = 2.0;
+  double critical_ttc_coll_sec = 1.5;
   // Same-target POTENTIAL_CUT_IN this frame → skip merging HMI / ledger.
   bool suppress_when_potential_cut_in = true;
 };
@@ -485,6 +495,8 @@ struct SideVruAlarmConfig {
 
 struct RearFastApproachingAlarmConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.
   double min_closing_speed_mps = 0.5;
   // Gap TTC under constant relative accel: s(t)=gap - v t - 0.5 a t^2,
@@ -511,12 +523,16 @@ struct RearFastApproachingAlarmConfig {
 
 struct MultipleVruAlarmConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   std::size_t min_count = 3;
   std::size_t consecutive_frames = 3;
 };
 
 struct VruAbnormalBehaviorAlarmConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   // Lateral darting gate. Only closing-toward-ego counts; outward motion
   // (leaving the ego centerline) is ignored even above this speed.
   double min_lat_speed_mps = 1.5;
@@ -528,6 +544,8 @@ struct VruAbnormalBehaviorAlarmConfig {
 
 struct PotentialCutInAlarmConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
   // Lateral closing toward ego. TTC and collision only.
@@ -551,18 +569,19 @@ struct PotentialCutInAlarmConfig {
   //          OR occupancy: 0 ≤ SideGapM ≤ warning_gap_m (no lat-closing gate).
   // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
   // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
-  // IMMINENT / CRITICAL = collision TTC AND lateral TTC (no absolute gap bands).
+  // IMMINENT / CRITICAL also require lateral TTC within warning_ttc_lat_sec,
+  // then collision TTC selects the grade.
   double warning_ttc_lat_sec = 3.0;
   double warning_arrival_thw_sec = 3.0;
   double warning_gap_m = 0.5;
-  double imminent_ttc_lat_sec = 1.5;
-  double critical_ttc_lat_sec = 0.8;
-  double imminent_ttc_coll_sec = 1.5;
-  double critical_ttc_coll_sec = 0.8;
+  double imminent_ttc_coll_sec = 2.0;
+  double critical_ttc_coll_sec = 1.5;
 };
 
 struct WrongWayVehicleAlarmConfig {
   bool enabled = true;
+  // Ego speed must be strictly above this to fire.
+  double min_ego_speed_mps = 0.2;
   double min_heading_diff_deg = 150.0;
   double min_speed_mps = 1.0;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
@@ -575,8 +594,6 @@ struct WrongWayVehicleAlarmConfig {
   double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 5.0;
   double hard_brake_distance_m = 40.0;
-  double imminent_ttc_sec = 1.5;
-  double critical_ttc_sec = 0.8;
   std::size_t consecutive_frames = 3;
 };
 
@@ -596,9 +613,8 @@ struct ClassifiedRiskConfig {
 
 // Lead FCW via control-adjusted planning-trajectory body overlap vs lead
 // (prediction or CV). Same-direction first (all severities). Hit horizon =
-// warning_ttc_sec. WARNING = path hit only. IMMINENT / CRITICAL = path TTC
-// AND required ego decel AND hard-brake proximity (driving-corridor FCW, no
-// crossing, no gap ladder). Does not use ego_predicted_trajectory coasting.
+// warning_ttc_sec. WARNING = path hit. IMMINENT / CRITICAL require
+// path TTC < warning_ttc_sec, then only required ego deceleration.
 struct PlatoonSafetyConfig {
   bool enabled = true;
   // Ego speed must be strictly above this to fire.
@@ -615,8 +631,6 @@ struct PlatoonSafetyConfig {
   double critical_decel_mps2 = 5.0;
   // Near-distance gate for the IMM/CRIT decel branch (same as FCW).
   double hard_brake_distance_m = 40.0;
-  double imminent_ttc_sec = 1.5;
-  double critical_ttc_sec = 0.8;
   std::size_t consecutive_frames = 3;
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.

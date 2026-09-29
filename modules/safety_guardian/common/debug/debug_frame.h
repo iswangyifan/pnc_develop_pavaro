@@ -186,7 +186,7 @@ struct DebugObstacle {
 };
 
 struct DebugOccPolygon {
-  uint32_t id = 0;
+  int32_t id = 0;
   bool has_id = false;
   double vx = 0.0;
   double vy = 0.0;
@@ -290,6 +290,7 @@ struct DebugRiskDetails {
   double lateral_distance_m = 1.0e9;
   double center_distance_m = 1.0e9;
   double d_rss_m = 1.0e9;
+  double req_decel_mps2 = 1.0e9;
   double confidence = 0.0;
   bool hit_left = false;
   bool hit_right = false;

@@ -156,6 +156,50 @@ void TestFiltersInvalidOccGeometry() {
                   "invalid OCC polygons should create model issues");
 }
 
+void TestKeepsOccGuardrailWithSentinelId() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_occ_polygons = true;
+
+  WorldModelOccPolygon guardrail;
+  guardrail.id = -1;
+  guardrail.has_id = true;
+  guardrail.type = 3;
+  guardrail.sub_type = 28;
+  guardrail.points.push_back(WorldModelOccPoint{-5.0, 1.2});
+  guardrail.points.push_back(WorldModelOccPoint{5.0, 1.2});
+  world_model->occ_polygons.emplace_back(guardrail);
+
+  WorldModelOccPolygon collinear_guardrail = guardrail;
+  collinear_guardrail.points.push_back(WorldModelOccPoint{0.0, 1.2});
+  world_model->occ_polygons.emplace_back(collinear_guardrail);
+
+  WorldModelOccPolygon short_guardrail = guardrail;
+  short_guardrail.points.clear();
+  short_guardrail.points.push_back(WorldModelOccPoint{0.0, 1.2});
+  world_model->occ_polygons.emplace_back(short_guardrail);
+
+  WorldModelOccPolygon non_guardrail_line = guardrail;
+  non_guardrail_line.id = 7;
+  non_guardrail_line.type = 0;
+  non_guardrail_line.sub_type = 0;
+  world_model->occ_polygons.emplace_back(non_guardrail_line);
+
+  GuardianOutput output;
+  OccProcessTask task(MakeInjector(0.2));
+  ExpectTrue(task.Execute(&frame, &output),
+             "OccProcessTask execute with guardrail");
+  ExpectEqualSize(world_model->QueryProcessedOccPolygons().size(), 2,
+                  "guardrail polylines should survive the area filter");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[0].id == -1 &&
+                 world_model->QueryProcessedOccPolygons()[0].type == 3 &&
+                 world_model->QueryProcessedOccPolygons()[0].sub_type == 28,
+             "processed guardrail should keep id -1 and barrier type");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[1].id == -1,
+             "degenerate-area guardrail should also be kept");
+}
+
 void TestKeepsVirtualOccMixedWithReal() {
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -196,6 +240,7 @@ int main() {
   deepway::safety_guardian::TestClassifiesStaticAndDynamicOccPolygons();
   deepway::safety_guardian::TestClearsClassificationWhenNoOccInput();
   deepway::safety_guardian::TestFiltersInvalidOccGeometry();
+  deepway::safety_guardian::TestKeepsOccGuardrailWithSentinelId();
   deepway::safety_guardian::TestKeepsVirtualOccMixedWithReal();
 
   if (deepway::safety_guardian::g_failures != 0) {

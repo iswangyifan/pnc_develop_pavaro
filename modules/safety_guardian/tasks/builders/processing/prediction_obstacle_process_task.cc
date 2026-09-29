@@ -27,6 +27,9 @@ constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // 0 is unset / reserve fusion (no sensor bit).
 constexpr int32_t kRadarOnlyFusionState = 2;
 constexpr int32_t kUnsetFusionState = 0;
+// Equality to 8 means OCC is the only associated sensor. Those tracks are
+// consumed as OCC polygons and are not prediction obstacles.
+constexpr int32_t kOccOnlyFusionState = 8;
 // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
 constexpr uint32_t kPrimaryDebugObstacle = 1;
 constexpr double kTtcGateEps = 1.0e-6;
@@ -242,6 +245,11 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                                   world_model);
     }
     if (!valid_length || !valid_width) {
+      continue;
+    }
+    if (obstacle.fusion_state == kOccOnlyFusionState) {
+      ADEBUG << "processed obs skip occ_only id=" << obstacle.id
+             << " fusion_state=" << obstacle.fusion_state;
       continue;
     }
     if (ShouldDropRadarOnly(drop_radar_only, obstacle)) {

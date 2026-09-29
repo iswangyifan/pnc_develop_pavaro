@@ -899,6 +899,8 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     WriteNumber(details.center_distance_m, output);
     *output << ",\"d_rss_m\":";
     WriteNumber(details.d_rss_m, output);
+    *output << ",\"req_decel_mps2\":";
+    WriteNumber(details.req_decel_mps2, output);
     *output << ",\"confidence\":";
     WriteNumber(details.confidence, output);
   } else if (details.kind == "ObstacleNearDetails") {

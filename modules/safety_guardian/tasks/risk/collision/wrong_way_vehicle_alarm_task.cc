@@ -176,6 +176,15 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "wrong-way miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
+    return true;
+  }
+
   const EgoState& ego = frame->ego_model().State();
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
@@ -263,16 +272,18 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit, required_frames, &consecutive_hit_frames_);
   if (alarm->active && hit_obstacle != nullptr) {
     SetOneDirectionFromRegion(alarms, *hit_obstacle);
+    const auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
+        config, config.ttc_sec);
     const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
-        *hit_obstacle, ego, ego_front_offset_m,
-        classified_alarm::MakeTtcAndDecelProximityParams(config));
+        *hit_obstacle, ego, ego_front_offset_m, grade_params);
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::WRONG_WAY, severity, "wrong_way",
         classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
         true, hit_obstacle, &ego,
         classified_alarm::OptionalRequiredEgoDecel(
-            *hit_obstacle, ego, ego_front_offset_m));
+            *hit_obstacle, ego, ego_front_offset_m),
+        ego_front_offset_m, &grade_params);
   }
 
   {

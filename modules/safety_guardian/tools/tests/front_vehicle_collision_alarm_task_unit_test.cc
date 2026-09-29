@@ -52,9 +52,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->hard_brake_decel_mps2 = 3.0;
   alarm->critical_decel_mps2 = 5.0;
   alarm->hard_brake_distance_m = 40.0;
-  alarm->imminent_ttc_sec = 1.5;
-  alarm->critical_ttc_sec = 0.8;
-  alarm->same_direction_heading_deg = 60.0;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.ego_geometry.ego_half_width_m = 1.3;
@@ -161,7 +158,7 @@ void TestDrivingTtcLatchesAfterThreeFrames() {
   ExpectTrue(RunTimes(&task, &frame, 2), "driving ttc execute 2");
   ExpectTrue(!AlarmActive(frame), "driving ttc should wait for 3 frames");
   ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
-             "driving ttc should not write ledger before latch");
+             "driving ttc should not write ledger before the warning latches");
   ExpectTrue(RunTimes(&task, &frame, 1), "driving ttc execute 3");
   ExpectTrue(AlarmActive(frame), "driving ttc should latch on frame 3");
   ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) != nullptr,
@@ -229,11 +226,11 @@ void TestCrossingCollisionTtcLatches() {
   obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = 5.0;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
-  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 15.0);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 15.0);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing coll ttc execute");
-  ExpectTrue(AlarmActive(frame), "crossing collision_info.ttc should latch");
+  ExpectTrue(AlarmActive(frame), "FRONT contact in crossing area should latch");
   const auto* evidence =
       FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
@@ -261,12 +258,12 @@ void TestTtcAndDecelRaisesImminent() {
   const auto* evidence =
       FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT &&
+                 evidence->severity == RiskSeverity::CRITICAL &&
                  evidence->suggested_action.lon_not_action ==
                      LonNotAction::NONE &&
                  evidence->suggested_action.lateral_not_action ==
                      LateralNotAction::NONE,
-             "ttc=1.2 AND high decel AND proximity grades IMMINENT");
+             "ttc below warning and required decel >= 5 grades CRITICAL");
   const auto* collision =
       evidence == nullptr
           ? nullptr
@@ -311,7 +308,8 @@ void TestHardBrakeWithDistanceGate() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "near hard brake execute");
-  ExpectTrue(AlarmActive(frame), "near hard brake should latch");
+  ExpectTrue(!AlarmActive(frame),
+             "static hard brake must not latch without collision TTC or gap");
 }
 
 void TestHardBrakeNeedsClosing() {
@@ -408,7 +406,8 @@ void TestFrontCollisionWithoutRegion() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "front collision no region execute");
-  ExpectTrue(AlarmActive(frame), "FRONT contact should classify as corridor");
+  ExpectTrue(!AlarmActive(frame),
+             "FRONT contact without front_driving_area must not enter corridor");
 }
 
 void TestRearOriginFrontContactDoesNotPullIntoCorridor() {
@@ -445,7 +444,7 @@ void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
              "adjacent-lane graze must not enter FCW via future FRONT_* contact");
 }
 
-void TestCutInOriginFrontContactEntersCorridor() {
+void TestCutInOriginFrontContactRequiresDrivingArea() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(35);
@@ -457,8 +456,8 @@ void TestCutInOriginFrontContactEntersCorridor() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-in FRONT_RIGHT execute");
-  ExpectTrue(AlarmActive(frame),
-             "cut-in FRONT_* contact should enter front vehicle collision");
+  ExpectTrue(!AlarmActive(frame),
+             "FRONT_* contact outside front_driving_area must not enter FCW");
 }
 
 void TestSideOriginStillFiresWhenAlreadyInCorridor() {
@@ -532,8 +531,8 @@ void TestLateralCollisionInCrossingAreaStillFires() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing lateral execute");
-  ExpectTrue(AlarmActive(frame),
-             "LEFT contact in crossing funnel should still fire");
+  ExpectTrue(!AlarmActive(frame),
+             "LEFT contact in crossing area must not enter crossing FCW");
 }
 
 void TestCrossingCollisionPastLeadDoesNotAlarm() {
@@ -542,7 +541,7 @@ void TestCrossingCollisionPastLeadDoesNotAlarm() {
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
   auto obstacle = MakeVehicle(40);
   obstacle.region.left_crossing_area = true;
-  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 8.0);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
   obstacle.collision_info.collision_x = 8.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
@@ -558,7 +557,7 @@ void TestCrossingCollisionWithinLeadStillFires() {
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
   auto obstacle = MakeVehicle(41);
   obstacle.region.left_crossing_area = true;
-  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.0, 8.0);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
   obstacle.collision_info.collision_x = 8.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
@@ -568,10 +567,63 @@ void TestCrossingCollisionWithinLeadStillFires() {
              "crossing collision in front of the lead rear should still fire");
 }
 
+void TestCorridorCollisionPastLeadDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear at x=2. Collision at x=8 is past the lead.
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(42);
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "corridor past lead execute");
+  ExpectTrue(!AlarmActive(frame),
+             "corridor collision past the lead rear must not alarm");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
+             "corridor past the lead rear must not write the ledger");
+}
+
+void TestCorridorCollisionWithinLeadStillFires() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear at x=20. Collision at x=8 is still in the gap.
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(43);
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "corridor within lead execute");
+  ExpectTrue(AlarmActive(frame),
+             "corridor collision in front of the lead rear should still fire");
+}
+
+void TestCorridorGapWithoutInterceptFailsWhenLeadPresent() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(44);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 7.5;
+  obstacle.sl_coordinate.SL_l = 0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "corridor gap with lead execute");
+  ExpectTrue(!AlarmActive(frame),
+             "corridor gap with a lead but no intercept must fail closed");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
+             "corridor gap with a lead but no intercept must not write ledger");
+}
+
 void TestAlreadyOverlappingFrontCollision() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(22);
+  obstacle.region.front_driving_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 0.0, 0.0);
   AddProcessed(&frame, obstacle);
 
@@ -710,7 +762,7 @@ int main() {
   deepway::safety_guardian::TestFrontCollisionWithoutRegion();
   deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
   deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
-  deepway::safety_guardian::TestCutInOriginFrontContactEntersCorridor();
+  deepway::safety_guardian::TestCutInOriginFrontContactRequiresDrivingArea();
   deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
@@ -718,6 +770,9 @@ int main() {
   deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
   deepway::safety_guardian::TestCrossingCollisionPastLeadDoesNotAlarm();
   deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
+  deepway::safety_guardian::TestCorridorCollisionPastLeadDoesNotAlarm();
+  deepway::safety_guardian::TestCorridorCollisionWithinLeadStillFires();
+  deepway::safety_guardian::TestCorridorGapWithoutInterceptFailsWhenLeadPresent();
   deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
   deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();

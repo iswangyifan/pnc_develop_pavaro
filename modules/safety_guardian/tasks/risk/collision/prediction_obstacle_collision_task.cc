@@ -124,47 +124,40 @@ bool IsFrontContactRegion(CollisionContactRegion region) {
          region == CollisionContactRegion::FRONT_RIGHT;
 }
 
-RiskSeverity GradeForwardCollisionTtc(double ttc_sec, double imminent_ttc_sec,
-                                      double critical_ttc_sec) {
-  if (!std::isfinite(ttc_sec)) {
-    return RiskSeverity::WARNING;
-  }
-  if (ttc_sec <= critical_ttc_sec) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (ttc_sec <= imminent_ttc_sec) {
-    return RiskSeverity::IMMINENT;
-  }
-  return RiskSeverity::WARNING;
-}
-
 void AppendForwardCollisionLedger(Frame* frame,
                                   const WorldModelObstacle& obstacle,
                                   double ttc_sec,
                                   CollisionContactRegion region,
                                   const SafetyGuardianConfig& guardian_config) {
+  (void)ttc_sec;
   if (frame == nullptr || !IsFrontContactRegion(region)) {
     return;
   }
   const bool is_vru = classified_alarm::IsVru(obstacle);
   const RiskType type =
       is_vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
-  const double imminent_ttc_sec =
-      is_vru ? guardian_config.classified_risk.front_vru_collision
-                   .imminent_ttc_sec
-             : guardian_config.classified_risk.front_vehicle_collision
-                   .imminent_ttc_sec;
-  const double critical_ttc_sec =
-      is_vru ? guardian_config.classified_risk.front_vru_collision
-                   .critical_ttc_sec
-             : guardian_config.classified_risk.front_vehicle_collision
-                   .critical_ttc_sec;
-  const RiskSeverity severity =
-      GradeForwardCollisionTtc(ttc_sec, imminent_ttc_sec, critical_ttc_sec);
+  const auto& ego = frame->ego_model().State();
+  const double ego_front_offset_m =
+      guardian_config.ego_geometry.ego_front_offset_m;
+  const auto grade_params =
+      is_vru ? classified_alarm::MakeTtcAndDecelProximityParams(
+                   guardian_config.classified_risk.front_vru_collision,
+                   guardian_config.classified_risk.front_vru_collision.ttc_sec)
+             : classified_alarm::MakeTtcAndDecelProximityParams(
+                   guardian_config.classified_risk.front_vehicle_collision,
+                   guardian_config.classified_risk.front_vehicle_collision
+                       .ttc_sec);
+  const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
+      obstacle, ego, ego_front_offset_m, grade_params);
+  const RiskDirection contact_direction = ContactRegionToRiskDirection(region);
+  const RiskDirection ledger_direction =
+      IsFrontContactRegion(region) ? RiskDirection::FRONT : contact_direction;
   classified_alarm::AppendClassifiedEvidenceWithSeverity(
       &frame->mutable_safety_codriver_model()->risk_ledger, type, severity,
-      "prediction_forward_collision", RiskDirection::FRONT, false, false, true,
-      &obstacle, &frame->ego_model().state);
+      "prediction_forward_collision", ledger_direction, false, false, true,
+      &obstacle, &ego, classified_alarm::OptionalRequiredEgoDecel(
+                           obstacle, ego, ego_front_offset_m),
+      ego_front_offset_m, &grade_params);
 }
 
 CollisionEventDebug BuildCurrentCollisionEvent(

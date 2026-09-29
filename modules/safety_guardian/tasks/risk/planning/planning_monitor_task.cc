@@ -146,10 +146,13 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   const auto& world_model = frame->world_model();
   const auto& ego_model = frame->ego_model();
   const double timestamp_sec = frame->timestamp_sec();
+  const double ego_speed_mps = ego_model.SpeedMpsOr(0.0);
+  const bool ego_speed_ok = std::isfinite(ego_speed_mps) &&
+                            ego_speed_mps > config.min_ego_speed_mps;
   // Steer-only when loc ay is missing; matching lat acc is applied inside
   // PlannerSwayCheck when EgoState is valid.
   const auto& chassis = ego_model.chassis;
-  if (chassis.steer_angle_valid) {
+  if (chassis.steer_angle_valid && ego_speed_ok) {
     const EgoState* ego_state =
         ego_model.HasState() ? &ego_model.State() : nullptr;
     const auto sway =
@@ -174,12 +177,16 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     } else {
       RecordIssue(held_warn, frame);
     }
+  } else if (chassis.steer_angle_valid) {
+    sway_check_.Reset();
   }
   if (ShouldSkipCrosslaneInFollow(ego_model, config)) {
     crosslane_check_.Reset();
     crosslane_hold_.Reset();
     AINFO << "CheckPlanningPlannerCrosslane leader_vehicle_mode is "
              "TRAJECTORY_FOLLOW";
+  } else if (!ego_speed_ok) {
+    crosslane_check_.Reset();
   } else {
     const auto crosslane = crosslane_check_.Check(
         timestamp_sec, world_model, config, ego_half_width_m);
@@ -200,6 +207,8 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   if (ShouldSuppressRoadDepartureForToll(world_model.scene_context, config)) {
     road_departure_check_.Reset();
     road_departure_hold_.Reset();
+  } else if (!ego_speed_ok) {
+    road_departure_check_.Reset();
   } else {
     road_departure =
         road_departure_check_.Check(*frame, config, ego_half_width_m);

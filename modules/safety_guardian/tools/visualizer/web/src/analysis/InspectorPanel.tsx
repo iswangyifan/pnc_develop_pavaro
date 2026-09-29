@@ -423,6 +423,10 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
         label: "d_rss_m",
         value: formatEvidenceMetric(details.d_rss_m, 3, "m"),
       },
+      {
+        label: "req_decel_mps2",
+        value: formatEvidenceMetric(details.req_decel_mps2, 3, "m/s²"),
+      },
       { label: "confidence", value: formatEvidenceMetric(details.confidence, 3) },
     ];
   }
