@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <sstream>
+#include <vector>
 
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
@@ -43,6 +44,14 @@ LateralDir DetermineLateralDir(const Frame& frame) {
 
 bool Contains(const std::string& value, const std::string& pattern) {
   return value.find(pattern) != std::string::npos;
+}
+
+constexpr uint32_t kOccGuardrailType = 3;
+constexpr uint32_t kOccGuardrailSubType = 28;
+
+bool IsOccGuardrail(const WorldModelOccPolygon& polygon) {
+  return polygon.type == kOccGuardrailType &&
+         polygon.sub_type == kOccGuardrailSubType;
 }
 
 bool IsRoadBoundaryType(const std::string& type) {
@@ -212,6 +221,92 @@ bool FindLaneBoundaryY(const WorldModel& world_model, double target_x,
   return true;
 }
 
+void AppendGuardrailYsAtX(const std::vector<WorldModelOccPoint>& points,
+                          double target_x, double max_abs_x_m,
+                          std::vector<double>* ys) {
+  if (ys == nullptr || points.size() < 2) {
+    return;
+  }
+  double best_abs_x = std::numeric_limits<double>::infinity();
+  double nearest_y = 0.0;
+  bool found_nearest = false;
+  const auto consider_segment = [&](const WorldModelOccPoint& previous,
+                                     const WorldModelOccPoint& current) {
+    if (!std::isfinite(previous.x) || !std::isfinite(previous.y) ||
+        !std::isfinite(current.x) || !std::isfinite(current.y)) {
+      return;
+    }
+    const auto consider_point = [&](const WorldModelOccPoint& point) {
+      const double abs_x = std::fabs(point.x - target_x);
+      if (abs_x < best_abs_x) {
+        best_abs_x = abs_x;
+        nearest_y = point.y;
+        found_nearest = true;
+      }
+    };
+    consider_point(previous);
+    consider_point(current);
+    const double min_x = std::min(previous.x, current.x);
+    const double max_x = std::max(previous.x, current.x);
+    if (target_x < min_x || target_x > max_x ||
+        std::fabs(current.x - previous.x) <= 1.0e-6) {
+      return;
+    }
+    const double ratio = (target_x - previous.x) / (current.x - previous.x);
+    ys->push_back(previous.y + ratio * (current.y - previous.y));
+  };
+  for (std::size_t i = 1; i < points.size(); ++i) {
+    consider_segment(points[i - 1], points[i]);
+  }
+  if (points.size() >= 3) {
+    consider_segment(points.back(), points.front());
+  }
+  if (ys->empty() && found_nearest && best_abs_x <= max_abs_x_m) {
+    ys->push_back(nearest_y);
+  }
+}
+
+bool FindOccGuardrailY(const WorldModel& world_model, double target_x,
+                       const PlanningMonitorConfig& config, int side,
+                       double* y_at_x) {
+  if (y_at_x == nullptr || side == 0 ||
+      !world_model.HasProcessedOccPolygons()) {
+    return false;
+  }
+  bool found = false;
+  double best_y = side > 0 ? std::numeric_limits<double>::infinity()
+                           : -std::numeric_limits<double>::infinity();
+  for (const auto& polygon : world_model.QueryProcessedOccPolygons()) {
+    if (!IsOccGuardrail(polygon)) {
+      continue;
+    }
+    std::vector<double> ys;
+    AppendGuardrailYsAtX(polygon.points, target_x,
+                         config.road_departure_max_abs_sample_x_m, &ys);
+    for (const double y : ys) {
+      if (std::fabs(y) > config.road_departure_max_abs_boundary_l_m) {
+        continue;
+      }
+      const int inferred_side = y >= 0.0 ? 1 : -1;
+      if (inferred_side != side) {
+        continue;
+      }
+      if (side > 0 && y < best_y) {
+        found = true;
+        best_y = y;
+      } else if (side < 0 && y > best_y) {
+        found = true;
+        best_y = y;
+      }
+    }
+  }
+  if (!found) {
+    return false;
+  }
+  *y_at_x = best_y;
+  return true;
+}
+
 const FreeSpaceSample* NearestFreespaceSample(const FreeSpace& freespace,
                                               double max_abs_s_m) {
   const FreeSpaceSample* best = nullptr;
@@ -343,6 +438,51 @@ bool PlannerRoadDepartureCheck::EvaluateFreespace(
   return false;
 }
 
+bool PlannerRoadDepartureCheck::EvaluateOccGuardrail(
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double ego_half_width_m, std::string* side, double* exceed_m) const {
+  const auto& world_model = frame.world_model();
+  if (!world_model.HasProcessedOccPolygons()) {
+    return false;
+  }
+  const double margin = config.road_departure_margin_m;
+  const LateralDir lateral_dir = DetermineLateralDir(frame);
+  for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
+    const bool allow_left =
+        !vertex.from_trailer || lateral_dir == LateralDir::kLeft;
+    const bool allow_right =
+        !vertex.from_trailer || lateral_dir == LateralDir::kRight;
+
+    if (allow_left) {
+      double left_y = 0.0;
+      if (FindOccGuardrailY(world_model, vertex.x, config, 1, &left_y) &&
+          vertex.y >= left_y - margin) {
+        if (side != nullptr) {
+          *side = "left";
+        }
+        if (exceed_m != nullptr) {
+          *exceed_m = vertex.y - left_y;
+        }
+        return true;
+      }
+    }
+    if (allow_right) {
+      double right_y = 0.0;
+      if (FindOccGuardrailY(world_model, vertex.x, config, -1, &right_y) &&
+          vertex.y <= right_y + margin) {
+        if (side != nullptr) {
+          *side = "right";
+        }
+        if (exceed_m != nullptr) {
+          *exceed_m = right_y - vertex.y;
+        }
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     const Frame& frame, const PlanningMonitorConfig& config,
     double ego_half_width_m) {
@@ -361,10 +501,23 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   double freespace_exceed_m = 0.0;
   const bool freespace_hit = EvaluateFreespace(
       frame, config, ego_half_width_m, &freespace_side, &freespace_exceed_m);
-  const bool raw_hit = lane_hit || freespace_hit;
+  std::string guardrail_side;
+  double guardrail_exceed_m = 0.0;
+  const bool guardrail_hit = EvaluateOccGuardrail(
+      frame, config, ego_half_width_m, &guardrail_side, &guardrail_exceed_m);
+  const bool raw_hit = lane_hit || freespace_hit || guardrail_hit;
   if (!lane_hit && freespace_hit) {
     side = freespace_side;
     exceed_m = freespace_exceed_m;
+  } else if (!lane_hit && !freespace_hit && guardrail_hit) {
+    side = guardrail_side;
+    exceed_m = guardrail_exceed_m;
+  }
+  const char* source = "lane_boundary";
+  if (!lane_hit && freespace_hit) {
+    source = "freespace";
+  } else if (!lane_hit && guardrail_hit) {
+    source = "occ_guardrail";
   }
 
   const std::size_t required =
@@ -387,7 +540,7 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   result.duration_sec = static_cast<double>(consecutive_hit_frames_);
   std::ostringstream stream;
   stream << "planning monitor road departure: side=" << side
-         << " source=" << (lane_hit ? "lane_boundary" : "freespace")
+         << " source=" << source
          << " exceed_m=" << exceed_m
          << " consecutive_frames=" << consecutive_hit_frames_;
   result.reason = stream.str();

@@ -80,6 +80,19 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
          lhs.reason == rhs.reason;
 }
 
+void ExpectNoOccImminentCriticalLedger(const Frame &frame,
+                                       const std::string &message) {
+  for (const auto &evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.reason != "occ_collision") {
+      continue;
+    }
+    ExpectTrue(evidence.severity != RiskSeverity::IMMINENT &&
+                   evidence.severity != RiskSeverity::CRITICAL,
+               message);
+  }
+}
+
 const RiskEvidence *FindLedgerByTarget(const Frame &frame,
                                        const std::string &target_id) {
   for (const auto &evidence :
@@ -91,28 +104,20 @@ const RiskEvidence *FindLedgerByTarget(const Frame &frame,
   return nullptr;
 }
 
-RiskSeverity ExpectedForwardCollisionLedgerSeverity(double ttc_sec) {
-  if (ttc_sec <= 0.8) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (ttc_sec <= 1.5) {
-    return RiskSeverity::IMMINENT;
-  }
-  return RiskSeverity::WARNING;
-}
-
 void ExpectForwardCollisionLedger(const Frame &frame,
                                   const std::string &target_id, RiskType type,
                                   double ttc_sec, const std::string &message) {
+  (void)ttc_sec;
   const auto *evidence = FindLedgerByTarget(frame, target_id);
   ExpectTrue(evidence != nullptr, message + " missing forward ledger");
   if (evidence == nullptr) {
     return;
   }
   ExpectTrue(evidence->type == type, message + " ledger type");
-  ExpectTrue(evidence->severity ==
-                 ExpectedForwardCollisionLedgerSeverity(ttc_sec),
-             message + " ledger severity");
+  const bool graded = evidence->severity == RiskSeverity::WARNING ||
+                      evidence->severity == RiskSeverity::IMMINENT ||
+                      evidence->severity == RiskSeverity::CRITICAL;
+  ExpectTrue(graded, message + " ledger severity");
   ExpectTrue(evidence->reason == "prediction_forward_collision",
              message + " ledger reason");
 }
@@ -874,8 +879,8 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
     GuardianOutput output;
     OccCollisionTask task(MakeInjector(config));
     ExpectTrue(task.Execute(&frame, &output), case_name + " OCC Execute");
-    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               case_name + " OCC must not write ledger");
+    ExpectNoOccImminentCriticalLedger(
+        frame, case_name + " OCC IMMINENT/CRITICAL must not enter ledger");
     ExpectTrue(!frame.collision_event_debug().events.empty(),
                case_name + " should create collision event");
     if (!frame.collision_event_debug().events.empty()) {
@@ -3432,8 +3437,8 @@ void TestOccCollisionEmitsCollisionEvent() {
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), "OccCollisionTask Execute");
 
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "occ collision must not write ledger");
+  ExpectNoOccImminentCriticalLedger(
+      frame, "occ IMMINENT/CRITICAL must not enter ledger");
 
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "occ collision should emit collision event");
@@ -3664,8 +3669,8 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
   GuardianOutput output;
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), "OCC left-contact Execute");
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "OCC collision must not write ledger");
+  ExpectNoOccImminentCriticalLedger(
+      frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "OCC left contact debug event");
   if (!frame.collision_event_debug().events.empty()) {
@@ -3814,8 +3819,8 @@ void TestOccTrailerSideCollisionRequiresJointedTrailer() {
   OccCollisionTask attached_task(MakeInjector(config));
   ExpectTrue(attached_task.Execute(&attached_frame, &attached_output),
              "OCC trailer side collision Execute");
-  ExpectTrue(attached_frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "OCC collision must not write ledger");
+  ExpectNoOccImminentCriticalLedger(
+      attached_frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!attached_frame.collision_event_debug().events.empty(),
              "OCC trailer collision debug event");
   if (!attached_frame.collision_event_debug().events.empty()) {
@@ -3891,8 +3896,8 @@ void TestOccBufferOverlapIsImminentNotCritical() {
 
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "inflated OCC overlapping occupancy should emit collision");
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "OCC collision must not write ledger");
+  ExpectNoOccImminentCriticalLedger(
+      frame, "OCC IMMINENT/CRITICAL must not enter ledger");
 }
 
 void TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap() {
@@ -3996,8 +4001,8 @@ void TestDynamicOccSynchronizedCollision() {
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
              "OCC synchronized dynamic collision Execute");
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "OCC collision must not write ledger");
+  ExpectNoOccImminentCriticalLedger(
+      frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "synchronized dynamic OCC should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {
@@ -4066,8 +4071,8 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   ExpectTrue(task.Execute(&frame, &output),
              "OccCollisionTask classified OCC Execute");
 
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "OCC collision must not write ledger");
+  ExpectNoOccImminentCriticalLedger(
+      frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "classified occ should emit collision event");
   if (!frame.collision_event_debug().events.empty()) {

@@ -47,12 +47,10 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vru_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 4.0;
+  alarm->warning_longitudinal_distance_m = 2.0;
   alarm->hard_brake_decel_mps2 = 2.0;
   alarm->critical_decel_mps2 = 4.0;
   alarm->hard_brake_distance_m = 25.0;
-  alarm->imminent_ttc_sec = 1.5;
-  alarm->critical_ttc_sec = 0.8;
-  alarm->same_direction_heading_deg = 90.0;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.ego_geometry.ego_half_width_m = 1.3;
@@ -221,12 +219,12 @@ void TestBicycleCrossingCollisionTtcLatches() {
   obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = -5.0;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
-  SetBodyCollision(&obstacle, CollisionContactRegion::RIGHT, 2.0);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.0);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "bicycle crossing coll ttc execute");
   ExpectTrue(AlarmActive(frame),
-             "bicycle crossing collision_info.ttc should latch");
+             "FRONT contact in crossing area should latch");
 }
 
 void TestVruCrossingCollisionPastLeadDoesNotAlarm() {
@@ -234,7 +232,7 @@ void TestVruCrossingCollisionPastLeadDoesNotAlarm() {
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
   auto obstacle = MakeVru(40, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.right_crossing_area = true;
-  SetBodyCollision(&obstacle, CollisionContactRegion::RIGHT, 1.0);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
   obstacle.collision_info.collision_x = 8.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
@@ -249,7 +247,7 @@ void TestVruCrossingCollisionWithinLeadStillFires() {
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
   auto obstacle = MakeVru(41, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.right_crossing_area = true;
-  SetBodyCollision(&obstacle, CollisionContactRegion::RIGHT, 1.0);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
   obstacle.collision_info.collision_x = 8.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
@@ -310,7 +308,8 @@ void TestHardBrakeWithDistanceGate() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "near vru hard brake execute");
-  ExpectTrue(AlarmActive(frame), "near vru hard brake should latch");
+  ExpectTrue(!AlarmActive(frame),
+             "static hard brake must not latch without collision TTC or gap");
 }
 
 void TestHardBrakeNeedsClosing() {
@@ -354,7 +353,8 @@ void TestVruFrontCollisionWithoutRegion() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru front collision execute");
-  ExpectTrue(AlarmActive(frame), "FRONT_LEFT contact should classify as corridor");
+  ExpectTrue(!AlarmActive(frame),
+             "FRONT contact without front_driving_area must not enter corridor");
 }
 
 void TestMovingCorridorWithoutCollisionTtcDoesNotAlarm() {

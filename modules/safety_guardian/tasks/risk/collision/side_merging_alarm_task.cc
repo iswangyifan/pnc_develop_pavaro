@@ -280,6 +280,15 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "side merging miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
+    return true;
+  }
+
   if (config.require_lane_merge_context && !HasLaneMergeContext(*frame)) {
     consecutive_hit_frames_ = 0;
     ADEBUG << "side merging: active=N miss=no_lane_merge_context";

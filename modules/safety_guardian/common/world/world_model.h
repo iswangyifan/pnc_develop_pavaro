@@ -242,7 +242,8 @@ struct WorldModelObstacle {
   // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
   // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) or 0
   // (unset) from processed when drop_radar_only is on, unless
-  // is_debug_obstacle==1. Raw prediction_obstacles keep them.
+  // is_debug_obstacle==1. fusion_state==8 (OCC only) is also dropped and
+  // shown as invalid_geometry. Raw prediction_obstacles keep them.
   int32_t fusion_state = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
@@ -264,7 +265,8 @@ struct WorldModelOccPolygon {
   // Body-overlap collision result (same schema as WorldModelObstacle::CollisionInfo).
   using CollisionInfo = WorldModelObstacle::CollisionInfo;
 
-  uint32_t id = 0;
+  // Signed: OCC guardrails use id -1 and must not be dropped for that.
+  int32_t id = 0;
   bool has_id = false;
   double vx = 0.0;
   double vy = 0.0;

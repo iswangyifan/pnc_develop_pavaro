@@ -32,6 +32,10 @@ class PlannerRoadDepartureCheck {
                          const PlanningMonitorConfig& config,
                          double ego_half_width_m, std::string* side,
                          double* exceed_m) const;
+  bool EvaluateOccGuardrail(const Frame& frame,
+                            const PlanningMonitorConfig& config,
+                            double ego_half_width_m, std::string* side,
+                            double* exceed_m) const;
 
   std::size_t consecutive_hit_frames_ = 0;
 };

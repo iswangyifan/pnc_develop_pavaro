@@ -439,6 +439,15 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     return true;
   }
 
+  const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
+  if (!std::isfinite(ego_speed_mps) ||
+      ego_speed_mps <= config.min_ego_speed_mps) {
+    consecutive_hit_frames_ = 0;
+    ADEBUG << "rear approaching miss=ego_speed " << ego_speed_mps << "/"
+           << config.min_ego_speed_mps;
+    return true;
+  }
+
   const auto& planning = frame->primary_driver_model().Planning();
   double ego_half_width_m = 1.3;
   if (injector_ != nullptr && injector_->internal() != nullptr) {

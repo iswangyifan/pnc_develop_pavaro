@@ -62,6 +62,7 @@ void FillChassis(double steer_angle_deg, Frame* frame) {
   ego_model->chassis.valid = true;
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
+  ego_model->chassis.speed_mps = 5.0;
 }
 
 void FillSteerOnly(double steer_angle_deg, Frame* frame) {
@@ -70,6 +71,7 @@ void FillSteerOnly(double steer_angle_deg, Frame* frame) {
   ego_model->chassis.valid = false;
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
+  ego_model->chassis.speed_mps = 5.0;
 }
 
 void FillLatAcc(double lat_acc_mps2, Frame* frame) {
@@ -115,6 +117,20 @@ void AddRoadBoundary(double y_m, Frame* frame, int boundary_type = -1) {
   world_model->lane_lines.emplace_back(line);
 }
 
+void AddOccGuardrail(double y_m, Frame* frame, uint32_t type = 3,
+                     uint32_t sub_type = 28) {
+  WorldModelOccPolygon polygon;
+  polygon.id = -1;
+  polygon.has_id = true;
+  polygon.type = type;
+  polygon.sub_type = sub_type;
+  polygon.points.push_back(WorldModelOccPoint{-5.0, y_m});
+  polygon.points.push_back(WorldModelOccPoint{5.0, y_m});
+  auto* world_model = frame->mutable_world_model();
+  world_model->processed_occ_polygons.emplace_back(polygon);
+  world_model->has_processed_occ_polygons = true;
+}
+
 void AddFreespaceRoad(double left_l, double right_l, Frame* frame) {
   auto* world_model = frame->mutable_world_model();
   world_model->freespace.valid = true;
@@ -140,6 +156,10 @@ bool LeftOrRightWarnActive(const Frame& frame) {
 Frame MakeFrame(uint64_t sequence_num, double timestamp_sec) {
   Frame frame;
   frame.Init(sequence_num, timestamp_sec, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
   return frame;
 }
 
@@ -531,7 +551,7 @@ SafetyGuardianConfig MakeHardSteeringConfig() {
   config.planning_monitor.planner_crosslane_enabled = false;
   config.planning_monitor.road_departure_enabled = false;
   config.planning_monitor.hard_steering_enabled = true;
-  config.planning_monitor.hard_steering_speed_threshold_kph = 5.0;
+  config.planning_monitor.hard_steering_min_ego_speed_mps = 1.0;
   config.planning_monitor.hard_steering_timer_sec = 0.2;
   config.planning_monitor.hard_steering_nominal_period_sec = 0.1;
   return config;
@@ -609,6 +629,46 @@ void TestRoadDepartureLaneBoundaryLatches() {
   ExpectTrue(!LeftOrRightWarnActive(frame2),
              "road departure must not light left_warn or right_warn");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureOccGuardrailLatches() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  AddOccGuardrail(1.2, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "occ guardrail frame 0");
+  ExpectTrue(!RoadDepartureActive(frame0),
+             "occ guardrail departure should wait for 3 frames");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  AddOccGuardrail(1.2, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "occ guardrail frame 1");
+  ExpectTrue(!RoadDepartureActive(frame1),
+             "occ guardrail departure should still wait on frame 2");
+
+  auto frame2 = MakeFrame(3, 0.2);
+  AddOccGuardrail(1.2, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "occ guardrail frame 2");
+  ExpectTrue(RoadDepartureActive(frame2),
+             "occ guardrail departure should latch on frame 3");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureNonGuardrailOccIgnored() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  auto frame = MakeFrame(1, 0.0);
+  AddOccGuardrail(1.2, &frame, 3, 0);
+  ExpectTrue(task.Execute(&frame, &output), "non-guardrail occ 1");
+  frame = MakeFrame(2, 0.1);
+  AddOccGuardrail(1.2, &frame, 3, 0);
+  ExpectTrue(task.Execute(&frame, &output), "non-guardrail occ 2");
+  frame = MakeFrame(3, 0.2);
+  AddOccGuardrail(1.2, &frame, 3, 0);
+  ExpectTrue(task.Execute(&frame, &output), "non-guardrail occ 3");
+  ExpectTrue(!RoadDepartureActive(frame),
+             "OCC type 3 without subtype 28 should not alarm");
 }
 
 void TestRoadDepartureInsideLaneIgnored() {
@@ -825,6 +885,8 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
   deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
+  deepway::safety_guardian::TestRoadDepartureOccGuardrailLatches();
+  deepway::safety_guardian::TestRoadDepartureNonGuardrailOccIgnored();
   deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();
   deepway::safety_guardian::TestRoadDepartureFreespaceLatches();
   deepway::safety_guardian::TestRoadDepartureDefaultFreespaceIgnored();

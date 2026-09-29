@@ -356,6 +356,7 @@ export interface RiskDetailsDebug {
   lateral_distance_m?: number | null;
   center_distance_m?: number | null;
   d_rss_m?: number | null;
+  req_decel_mps2?: number | null;
   confidence?: number | null;
   hit_left?: boolean | null;
   hit_right?: boolean | null;

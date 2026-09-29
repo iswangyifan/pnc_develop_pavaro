@@ -240,6 +240,37 @@ void TestDropsRadarOnlyFromProcessedAndKeepsRaw() {
              "radar-only skip is a policy drop, not a model issue");
 }
 
+void TestDropsOccOnlyFusionAsUnprocessed() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+
+  auto occ_only = MakeObstacle(80, 4.0, 1.6, true);
+  occ_only.fusion_state = 8;
+  occ_only.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(occ_only);
+
+  auto occ_and_camera = MakeObstacle(81, 4.0, 1.6, false);
+  occ_and_camera.fusion_state = 8 | 32;
+  world_model->prediction_obstacles.emplace_back(occ_and_camera);
+
+  auto tiny = MakeObstacle(82, 0.001, 2.0, true);
+  world_model->prediction_obstacles.emplace_back(tiny);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask occ-only drop");
+  ExpectTrue(world_model->prediction_obstacles.size() == 3,
+             "raw prediction obstacles should keep occ-only tracks");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
+                 world_model->processed_prediction_obstacles[0].id == 81,
+             "fusion_state exactly 8 should leave processed; 8|32 should stay");
+  ExpectTrue(world_model->issues.size() == 1,
+             "length 0.001 m should record one invalid-dimension issue");
+}
+
 void TestRadarOnlyPassThroughWhenDropDisabled() {
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -306,6 +337,7 @@ int main() {
       TestInvalidRawObstacleDoesNotReachCollisionRisk();
   deepway::safety_guardian::
       TestDropsRadarOnlyFromProcessedAndKeepsRaw();
+  deepway::safety_guardian::TestDropsOccOnlyFusionAsUnprocessed();
   deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
   deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
   if (deepway::safety_guardian::g_failures != 0) {

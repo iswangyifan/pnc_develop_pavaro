@@ -40,6 +40,8 @@ struct ObstacleCollisionDetails {
   // Longitudinal RSS required gap (m). FRONT only; otherwise 1e9.
   double d_rss_m = 1.0e9;
   double confidence = 0.0;
+  // Computed required ego deceleration (m/s^2). 1e9 = unset.
+  double req_decel_mps2 = 1.0e9;
 };
 
 struct ObstacleNearDetails {

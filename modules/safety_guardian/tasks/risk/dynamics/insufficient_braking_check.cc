@@ -5,6 +5,7 @@
 #include "tasks/risk/dynamics/insufficient_braking_check.h"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 
 namespace deepway {
@@ -58,6 +59,12 @@ DynamicsMonitorCheckResult InsufficientBrakingCheck::Check(
 
   if (!control_valid || !chassis_state.valid) {
     result.info = !control_valid ? "skip=no_control" : "skip=invalid_chassis";
+    return result;
+  }
+  if (!std::isfinite(chassis_state.speed_mps) ||
+      chassis_state.speed_mps <= config.insufficient_braking_min_speed_mps) {
+    risk_count_ = 0;
+    result.info = "skip=low_speed";
     return result;
   }
 

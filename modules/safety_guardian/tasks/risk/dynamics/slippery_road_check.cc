@@ -45,14 +45,14 @@ DynamicsMonitorCheckResult SlipperyRoadCheck::Check(
     return result;
   }
 
-  const double vehicle_speed_kph = chassis_state.speed_mps * 3.6;
-  if (vehicle_speed_kph < config.slip_rate_speed_threshold_kph) {
+  if (chassis_state.speed_mps <= config.slip_rate_min_speed_mps) {
     std::ostringstream stream;
-    stream << "skip=low_speed vehicle_speed_kph=" << vehicle_speed_kph;
+    stream << "skip=low_speed vehicle_speed_mps=" << chassis_state.speed_mps;
     result.info = stream.str();
     Reset();
     return result;
   }
+  const double vehicle_speed_kph = chassis_state.speed_mps * 3.6;
   const double denominator = std::max(vehicle_speed_kph, 1.0e-3);
   const double front_left_slip =
       (vehicle_speed_kph - chassis_state.front_left_wheel_speed_kph) /
