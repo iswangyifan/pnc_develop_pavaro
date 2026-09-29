@@ -33,22 +33,26 @@ bool CostFunction::ComputeTotalCost(const std::vector<State>& X,
                                     const std::vector<Control>& U,
                                     const Control& u_prev_init,
                                     const AdmmData& admm_data, int horizon,
+                                    const std::vector<LateralAnchor>& anchors,
                                     double* const cost) {
   if (X.size() != horizon + 1 || X_ref.size() != horizon + 1 ||
       U.size() != horizon || admm_data.z_x.size() != horizon + 1 ||
       admm_data.z_u.size() != horizon ||
       admm_data.lambda_x.size() != horizon + 1 ||
-      admm_data.lambda_u.size() != horizon) {
+      admm_data.lambda_u.size() != horizon ||
+      (!anchors.empty() && anchors.size() != horizon + 1)) {
     return false;
   }
   *cost = 0.0;
 
+  const LateralAnchor no_anchor;
   for (int i = 0; i < horizon; ++i) {
     StepAdmmData step_admm_data(admm_data.sigma, admm_data.z_x[i],
                                 admm_data.z_u[i], admm_data.lambda_x[i],
                                 admm_data.lambda_u[i]);
     Control u_prev = (i == 0) ? u_prev_init : U[i - 1];
-    *cost += ComputeStageCost(X[i], X_ref[i], U[i], u_prev, step_admm_data);
+    *cost += ComputeStageCost(X[i], X_ref[i], U[i], u_prev, step_admm_data,
+                              anchors.empty() ? no_anchor : anchors[i]);
   }
 
   StepAdmmData step_admm_data(admm_data.sigma, admm_data.z_x[horizon],
@@ -64,15 +68,33 @@ State CostFunction::TrackingError(const State& x, const State& x_ref) const {
   return e;
 }
 
+double CostFunction::AnchorDistance(const State& x,
+                                    const LateralAnchor& anchor) const {
+  return anchor.nx * (x(0) - anchor.x) + anchor.ny * (x(1) - anchor.y);
+}
+
+double CostFunction::AnchorWeight(const LateralAnchor& anchor) const {
+  return anchor.ratio * Q_(1, 1);
+}
+
+double CostFunction::AnchorSteerWeight(const LateralAnchor& anchor) const {
+  return anchor.ratio * R_(1, 1);
+}
+
 double CostFunction::ComputeStageCost(const State& x, const State& x_ref,
                                       const Control& u, const Control& u_prev,
-                                      const StepAdmmData& step_admm_data) {
+                                      const StepAdmmData& step_admm_data,
+                                      const LateralAnchor& anchor) {
   // 1. Tracking Cost
   State x_diff = TrackingError(x, x_ref);
   double cost_tracking = 0.5 * x_diff.transpose() * Q_ * x_diff;
+  const double d = AnchorDistance(x, anchor);
+  cost_tracking += 0.5 * AnchorWeight(anchor) * d * d;
 
   // 2. Control Cost
   double cost_control = 0.5 * u.transpose() * R_ * u;
+  const double d_steer = u(1) - anchor.steer;
+  cost_control += 0.5 * AnchorSteerWeight(anchor) * d_steer * d_steer;
 
   // 3. Control Rate Cost
   Control delta_u = u - u_prev;
@@ -111,12 +133,25 @@ double CostFunction::ComputeTerminalCost(const State& x, const State& x_ref,
 void CostFunction::ComputeDerivatives(const State& x, const State& x_ref,
                                       const Control& u, const Control& u_prev,
                                       const StepAdmmData& step_admm_data,
+                                      const LateralAnchor& anchor,
                                       GradientX* const lx, GradientU* const lu,
                                       HessianXX* const lxx,
                                       HessianUU* const luu,
                                       HessianUX* const lux) {
   CalculateGradients(x, x_ref, u, u_prev, step_admm_data, lx, lu);
   CalculateHessians(step_admm_data.sigma, lxx, luu, lux);
+
+  const double w = AnchorWeight(anchor);
+  if (w > 0.0) {
+    const Eigen::Vector2d n(anchor.nx, anchor.ny);
+    lx->head<2>() += w * AnchorDistance(x, anchor) * n;
+    lxx->topLeftCorner<2, 2>() += w * n * n.transpose();
+  }
+  const double w_steer = AnchorSteerWeight(anchor);
+  if (w_steer > 0.0) {
+    (*lu)(1) += w_steer * (u(1) - anchor.steer);
+    (*luu)(1, 1) += w_steer;
+  }
 }
 
 void CostFunction::CalculateGradients(const State& x, const State& x_ref,

@@ -271,6 +271,10 @@ message TrajectoryWeights {
   optional double vel_terminal = 10 [default = 1.0];
   optional double delta_acc = 11 [default = 1.0];
   optional double delta_steer = 12 [default = 1.0];
+  // 帧间一致性：贴住上一帧轨迹的横向位置和转角，权重分别按 y 跟踪权重、转角
+  // 权重的倍数给，起点处为 consistency，到 consistency_time 线性降到 0。0 为关闭。
+  optional double consistency = 13 [default = 0.0];
+  optional double consistency_time = 14 [default = 2.0];  // s
 }
 
 message EvaluateWeights {
