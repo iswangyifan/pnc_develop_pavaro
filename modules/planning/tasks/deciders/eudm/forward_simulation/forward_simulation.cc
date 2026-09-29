@@ -1917,6 +1917,13 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           if (!obst_info.cached_path.empty()) {
             follow_acc = obst_info.pt.a();
             follow_path = obst_info.cached_path;
+            // If the obstacle was (nearly) stationary at the start of the
+            // simulation, it must not be accelerated in the forward
+            // simulation: clamp the acceleration at 0 while still allowing
+            // deceleration.
+            if (obst_info.init_v < 0.1) {
+              follow_acc = std::min(follow_acc, 0.0);
+            }
           }
         }
         if (!follow_path.empty()) {
@@ -3910,12 +3917,17 @@ bool ForwardSimulation::PrecomputeLeadVehicle(
       follow_path.push_back(prediction_point.path_point());
     }
 
-    // Uniform acceleration bounded by target speed.
+    // Uniform acceleration bounded by target speed.  A (nearly) stationary
+    // lead vehicle must not be accelerated in the forward simulation, i.e.
+    // its acceleration is clamped at 0 while deceleration is still allowed.
     const double lead_acceleration =
         LeadVehicle::Instance()->acceleration();
     double follow_acc = std::min(
         lead_acceleration,
         std::max(0.0, (target_speed - current_state(3)) / dt));
+    if (lead_obs->init_v < 0.1) {
+      follow_acc = std::min(follow_acc, 0.0);
+    }
 
     // PurePursuit lateral control.
     State init_state = current_state;
