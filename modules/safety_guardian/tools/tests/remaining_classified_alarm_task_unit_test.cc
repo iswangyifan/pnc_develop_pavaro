@@ -283,9 +283,9 @@ void TestSideVruLatches() {
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
                  evidence->suggested_action.lateral_not_action ==
-                     LateralNotAction::NONE &&
+                     LateralNotAction::NOT_LEFT &&
                  evidence->suggested_action.lon_not_action == LonNotAction::NONE,
-             "high-risk presence is WARNING without SuggestedAction");
+             "high-risk presence forbids ledgered left side; braking allowed");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "left high-risk vru must light left_warn only");
@@ -444,8 +444,52 @@ void TestRearFastApproachingByGapTtc() {
                  EvidenceDirection(*evidence) == RiskDirection::REAR &&
                  evidence->suggested_action.lateral_not_action ==
                      LateralNotAction::NOT_LEFT &&
-                 evidence->suggested_action.lon_not_action == LonNotAction::NOT_BRAKE,
-             "left LC rear approach forbids the left side and braking");
+                 evidence->suggested_action.lon_not_action == LonNotAction::NONE,
+             "left LC rear approach forbids the left side; braking allowed");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "gap TTC without collision TTC stays WARNING");
+}
+
+void TestRearFastApproachingCollTtcRaisesImminent() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kLeft);
+  auto obstacle = MakeVehicle(711);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.sl_coordinate.SL_s = -10.0;
+  PlaceRearSide(&obstacle, true);
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::REAR;
+  obstacle.collision_info.ttc_sec = 1.8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll imm execute");
+  const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "WARNING premise + coll TTC 1.8s ≤2.0 should be IMMINENT");
+}
+
+void TestRearFastApproachingCollTtcRaisesCritical() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kLeft);
+  auto obstacle = MakeVehicle(712);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 8.0;
+  obstacle.sl_coordinate.SL_s = -10.0;
+  PlaceRearSide(&obstacle, true);
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::REAR_LEFT;
+  obstacle.collision_info.ttc_sec = 1.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll crit execute");
+  const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
+             "WARNING premise + coll TTC 1.2s ≤1.5 should be CRITICAL");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -472,8 +516,8 @@ void TestRearFastApproachingByTtc() {
   ExpectTrue(evidence != nullptr &&
                  evidence->suggested_action.lateral_not_action ==
                      LateralNotAction::NOT_RIGHT &&
-                 evidence->suggested_action.lon_not_action == LonNotAction::NOT_BRAKE,
-             "right LC rear approach forbids the right side and braking");
+                 evidence->suggested_action.lon_not_action == LonNotAction::NONE,
+             "right LC rear approach forbids the right side; braking allowed");
 }
 
 void TestRearFastApproachingPathSideWithoutStatusLatches() {
@@ -650,7 +694,7 @@ void TestRearFastApproachingOppositeSideIgnored() {
 
 void TestRearFastApproachingDeviationMask() {
   auto config = MakeConfig();
-  // bit3 lane press off: 1|2|4 = 7
+  // bit3 lane press off: signal|lead|path = 1|2|4 = 7
   config.classified_risk.rear_fast_approaching.deviation_source_mask = 7;
   RearFastApproachingAlarmTask masked(MakeInjector(config));
   Frame frame = MakeFrame();
@@ -1064,9 +1108,9 @@ void TestPotentialCutInLatches() {
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
                  evidence->suggested_action.lateral_not_action ==
-                     LateralNotAction::NONE &&
+                     LateralNotAction::NOT_LEFT &&
                  evidence->suggested_action.lon_not_action == LonNotAction::NONE,
-             "left cut-in without collision is WARNING without SuggestedAction");
+             "left cut-in forbids ledgered left side; braking allowed");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
@@ -1323,7 +1367,8 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
   SetEgoSpeed(&frame, 5.0);
   auto obstacle = MakeVru(122);
   PlaceLeftHighRisk(&obstacle);
-  SetBodyCollision(&obstacle, CollisionContactRegion::REAR_LEFT, 1.0);
+  // Between critical_ttc_coll (1.5) and imminent_ttc_coll (2.0).
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR_LEFT, 1.8);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru rear-left execute");
@@ -1332,7 +1377,7 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
   const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "ttc_coll=1.0 side contact is IMMINENT");
+             "ttc_coll=1.8 side contact is IMMINENT");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
              "REAR_LEFT with left high-risk lights left_warn");
 }
@@ -1468,9 +1513,9 @@ void TestRightCutInLightsFrontOnly() {
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
                  evidence->suggested_action.lateral_not_action ==
-                     LateralNotAction::NONE &&
+                     LateralNotAction::NOT_RIGHT &&
                  evidence->suggested_action.lon_not_action == LonNotAction::NONE,
-             "right cut-in does not fill SuggestedAction at WARNING");
+             "right cut-in forbids ledgered right side; braking allowed");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
@@ -1940,6 +1985,8 @@ int main() {
   deepway::safety_guardian::TestOtherIdSqueezeDoesNotSuppressRearFastApproach();
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
+  deepway::safety_guardian::TestRearFastApproachingCollTtcRaisesImminent();
+  deepway::safety_guardian::TestRearFastApproachingCollTtcRaisesCritical();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();
   deepway::safety_guardian::TestRearFastApproachingWithoutPathSideIgnored();

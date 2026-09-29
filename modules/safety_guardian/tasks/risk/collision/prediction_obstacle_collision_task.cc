@@ -27,7 +27,6 @@
 #include "common/logger.h"
 #include "common/risk/risk_common.h"
 #include "common/world/prediction_obstacle_utils.h"
-#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -118,48 +117,6 @@ RiskSeverity ClassifyBodyOverlapSeverity(
   return RiskSeverity::WARNING;
 }
 
-bool IsFrontContactRegion(CollisionContactRegion region) {
-  return region == CollisionContactRegion::FRONT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
-         region == CollisionContactRegion::FRONT_RIGHT;
-}
-
-void AppendForwardCollisionLedger(Frame* frame,
-                                  const WorldModelObstacle& obstacle,
-                                  double ttc_sec,
-                                  CollisionContactRegion region,
-                                  const SafetyGuardianConfig& guardian_config) {
-  (void)ttc_sec;
-  if (frame == nullptr || !IsFrontContactRegion(region)) {
-    return;
-  }
-  const bool is_vru = classified_alarm::IsVru(obstacle);
-  const RiskType type =
-      is_vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
-  const auto& ego = frame->ego_model().State();
-  const double ego_front_offset_m =
-      guardian_config.ego_geometry.ego_front_offset_m;
-  const auto grade_params =
-      is_vru ? classified_alarm::MakeTtcAndDecelProximityParams(
-                   guardian_config.classified_risk.front_vru_collision,
-                   guardian_config.classified_risk.front_vru_collision.ttc_sec)
-             : classified_alarm::MakeTtcAndDecelProximityParams(
-                   guardian_config.classified_risk.front_vehicle_collision,
-                   guardian_config.classified_risk.front_vehicle_collision
-                       .ttc_sec);
-  const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
-      obstacle, ego, ego_front_offset_m, grade_params);
-  const RiskDirection contact_direction = ContactRegionToRiskDirection(region);
-  const RiskDirection ledger_direction =
-      IsFrontContactRegion(region) ? RiskDirection::FRONT : contact_direction;
-  classified_alarm::AppendClassifiedEvidenceWithSeverity(
-      &frame->mutable_safety_codriver_model()->risk_ledger, type, severity,
-      "prediction_forward_collision", ledger_direction, false, false, true,
-      &obstacle, &ego, classified_alarm::OptionalRequiredEgoDecel(
-                           obstacle, ego, ego_front_offset_m),
-      ego_front_offset_m, &grade_params);
-}
-
 CollisionEventDebug BuildCurrentCollisionEvent(
     const WorldModelObstacle& obstacle,
     RiskSeverity severity,
@@ -181,6 +138,8 @@ CollisionEventDebug BuildCurrentCollisionEvent(
     event.contact_y = contact_detail->point.y;
     event.contact_region =
         CollisionContactRegionToString(contact_detail->region);
+    // Kept for side/rear contact mapping. This task only emits WARNING events.
+    (void)ContactRegionToRiskDirection(contact_detail->region);
     event.contact_body = contact_detail->body;
     if (contact_detail->articulation_angle_valid) {
       event.articulation_angle_rad =
@@ -298,8 +257,8 @@ void AppendStaticCollisionEvidence(
     const CollisionContactDetail& geometry_contact_detail,
     bool has_geometry_collision_point,
     const PredictionObstacleCollisionConfig& config,
-    const SafetyGuardianConfig& guardian_config,
     std::vector<CollisionEventDebug>* collision_events) {
+  (void)frame;
   const RiskSeverity severity =
       ClassifyBodyOverlapSeverity(collision_time_sec, config);
   if (severity == RiskSeverity::NONE) {
@@ -317,18 +276,13 @@ void AppendStaticCollisionEvidence(
     event.buffered_contour_distance_m = buffered_clearance;
     collision_events->push_back(std::move(event));
   }
-  if (geometry_contact_detail.valid) {
-    AppendForwardCollisionLedger(frame, obstacle, collision_time_sec,
-                                 geometry_contact_detail.region,
-                                 guardian_config);
-  }
 }
 
 void AppendFutureCollisionEvidence(
     Frame* frame, const WorldModelObstacle& obstacle,
     const PredictionObstacleFutureCollision& future_result,
-    const SafetyGuardianConfig& guardian_config,
     std::vector<CollisionEventDebug>* collision_events) {
+  (void)frame;
   if (future_result.severity == RiskSeverity::NONE) {
     return;
   }
@@ -336,12 +290,6 @@ void AppendFutureCollisionEvidence(
   if (future_result.contact_detail.valid && collision_events != nullptr) {
     collision_events->push_back(BuildFutureCollisionEvent(
         obstacle, future_result.severity, future_result, reason));
-  }
-  if (future_result.contact_detail.valid) {
-    AppendForwardCollisionLedger(frame, obstacle,
-                                 obstacle.collision_info.ttc_sec,
-                                 future_result.contact_detail.region,
-                                 guardian_config);
   }
 }
 
@@ -485,8 +433,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
           frame, obstacle, body_clearance, buffered_clearance,
           longitudinal_clearance, collision_time_sec, relative_speed,
           geometry_collision_point, geometry_contact_detail,
-          has_geometry_collision_point, config, guardian_config,
-          &collision_events);
+          has_geometry_collision_point, config, &collision_events);
     }
 
     if (!is_static) {
@@ -506,7 +453,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
                               future_result.contact_detail,
                               future_result.time_sec);
         AppendFutureCollisionEvidence(frame, obstacle, future_result,
-                                      guardian_config, &collision_events);
+                                      &collision_events);
       }
     }
   }

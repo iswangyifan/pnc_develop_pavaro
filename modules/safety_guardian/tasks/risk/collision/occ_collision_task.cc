@@ -15,9 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "common/config/safety_guardian_config.h"
 #include "common/geometry/collision_buffer.h"
-#include "tasks/risk/collision/classified_alarm_utils.h"
 #include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
@@ -40,62 +38,6 @@ WorldModelOccPolygon* FindProcessedOccPolygonBySourceIndex(
     WorldModel* world_model, std::size_t source_index);
 
 RiskDirection ContactRegionToRiskDirection(CollisionContactRegion region);
-
-WorldModelObstacle ObstacleFromOccPolygon(const WorldModelOccPolygon& polygon,
-                                          const EgoState& ego) {
-  WorldModelObstacle obstacle;
-  if (polygon.has_id && polygon.id >= 0) {
-    obstacle.id = static_cast<uint32_t>(polygon.id);
-  }
-  obstacle.vx = polygon.vx;
-  obstacle.vy = polygon.vy;
-  obstacle.ax = polygon.ax;
-  obstacle.ay = polygon.ay;
-  obstacle.has_acceleration = polygon.has_acceleration;
-  obstacle.is_static = polygon.is_static;
-  obstacle.collision_info = polygon.collision_info;
-  if (ego.valid && polygon.has_velocity && std::isfinite(ego.loc_heading) &&
-      std::isfinite(ego.speed_mps)) {
-    const double rel_vx = polygon.vx - ego.speed_mps * std::cos(ego.loc_heading);
-    const double rel_vy = polygon.vy - ego.speed_mps * std::sin(ego.loc_heading);
-    obstacle.vel_x_rel = rel_vx * std::cos(ego.loc_heading) +
-                         rel_vy * std::sin(ego.loc_heading);
-  }
-  return obstacle;
-}
-
-void AppendOccCollisionLedger(Frame* frame, const WorldModelOccPolygon& polygon,
-                              const OccCollisionConfig& config,
-                              const SafetyGuardianConfig& guardian_config) {
-  if (frame == nullptr || !polygon.collision_info.has_collision) {
-    return;
-  }
-  const EgoState& ego = frame->ego_model().State();
-  const WorldModelObstacle obstacle = ObstacleFromOccPolygon(polygon, ego);
-  const double ego_front_offset_m =
-      guardian_config.ego_geometry.ego_front_offset_m;
-  const auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
-      guardian_config.classified_risk.front_vehicle_collision,
-      guardian_config.classified_risk.front_vehicle_collision.ttc_sec);
-  const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
-      obstacle, ego, ego_front_offset_m, grade_params);
-  // Only the grade produced by this OCC collision is withheld. Front
-  // vehicle / VRU / wrong-way / platoon keep their own IMMINENT / CRITICAL.
-  if (!config.ledger_imminent_critical &&
-      (severity == RiskSeverity::IMMINENT ||
-       severity == RiskSeverity::CRITICAL)) {
-    return;
-  }
-  classified_alarm::AppendClassifiedEvidenceWithSeverity(
-      &frame->mutable_safety_codriver_model()->risk_ledger,
-      RiskType::FRONT_VEHICLE, severity, "occ_collision",
-      ContactRegionToRiskDirection(polygon.collision_info.contact_region),
-      false, false,
-      true, &obstacle, &ego,
-      classified_alarm::OptionalRequiredEgoDecel(obstacle, ego,
-                                                 ego_front_offset_m),
-      ego_front_offset_m, &grade_params);
-}
 
 void FillBodyCollisionInfo(WorldModelOccPolygon::CollisionInfo* collision,
                            const CollisionContactDetail& contact,
@@ -552,6 +494,8 @@ CollisionEventDebug BuildCollisionEvent(const OccCollisionCandidate &candidate,
     event.contact_y = candidate.contact_detail.point.y;
     event.contact_region =
         CollisionContactRegionToString(candidate.contact_detail.region);
+    // Kept for side/rear contact mapping. This task only emits WARNING events.
+    (void)ContactRegionToRiskDirection(candidate.contact_detail.region);
     event.contact_body = candidate.contact_detail.body;
     if (candidate.contact_detail.articulation_angle_valid) {
       event.articulation_angle_rad =
@@ -965,18 +909,15 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       FillBodyCollisionInfo(&polygon->collision_info, candidate.contact_detail,
                             ttc_sec);
     }
-    // collision_info is filled for the search window. Debug events and the
-    // ledger use warning_ttc_sec. An IMMINENT / CRITICAL caused by this OCC
-    // collision stays out of the ledger unless occ.ledger_imminent_critical.
+    // collision_info is filled for the search window. Debug events use
+    // warning_ttc_sec and stay WARNING. Ledger writes belong to classified
+    // alarms.
     if (ClassifyOccDebugSeverity(ttc_sec, config) == RiskSeverity::NONE) {
       continue;
     }
     auto collision_event = BuildCollisionEvent(candidate, BuildReason(candidate));
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(collision_event));
-    if (polygon != nullptr) {
-      AppendOccCollisionLedger(frame, *polygon, config, guardian_config);
-    }
   }
   if (hit_n > 0) {
     ADEBUG << "occ collision: hits=" << hit_n

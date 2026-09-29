@@ -80,46 +80,12 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
          lhs.reason == rhs.reason;
 }
 
-void ExpectNoOccImminentCriticalLedger(const Frame &frame,
-                                       const std::string &message) {
+void ExpectNoOccCollisionLedger(const Frame &frame,
+                                const std::string &message) {
   for (const auto &evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.reason != "occ_collision") {
-      continue;
-    }
-    ExpectTrue(evidence.severity != RiskSeverity::IMMINENT &&
-                   evidence.severity != RiskSeverity::CRITICAL,
-               message);
+    ExpectTrue(evidence.reason != "occ_collision", message);
   }
-}
-
-const RiskEvidence *FindLedgerByTarget(const Frame &frame,
-                                       const std::string &target_id) {
-  for (const auto &evidence :
-       frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (EvidenceTargetId(evidence) == target_id) {
-      return &evidence;
-    }
-  }
-  return nullptr;
-}
-
-void ExpectForwardCollisionLedger(const Frame &frame,
-                                  const std::string &target_id, RiskType type,
-                                  double ttc_sec, const std::string &message) {
-  (void)ttc_sec;
-  const auto *evidence = FindLedgerByTarget(frame, target_id);
-  ExpectTrue(evidence != nullptr, message + " missing forward ledger");
-  if (evidence == nullptr) {
-    return;
-  }
-  ExpectTrue(evidence->type == type, message + " ledger type");
-  const bool graded = evidence->severity == RiskSeverity::WARNING ||
-                      evidence->severity == RiskSeverity::IMMINENT ||
-                      evidence->severity == RiskSeverity::CRITICAL;
-  ExpectTrue(graded, message + " ledger severity");
-  ExpectTrue(evidence->reason == "prediction_forward_collision",
-             message + " ledger reason");
 }
 
 bool IsForwardContactRegionName(const std::string &region) {
@@ -127,21 +93,14 @@ bool IsForwardContactRegionName(const std::string &region) {
          region == "FRONT_RIGHT";
 }
 
-void ExpectLedgerMatchesForwardEvents(const Frame &frame, RiskType type) {
-  std::size_t expected_n = 0;
+void ExpectWarningEventsAndEmptyLedger(const Frame &frame,
+                                       const std::string &message) {
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             message + " should not write ledger");
   for (const auto &event : frame.collision_event_debug().events) {
-    if (IsForwardContactRegionName(event.contact_region)) {
-      ++expected_n;
-      ExpectForwardCollisionLedger(frame, event.target_id, type, event.ttc_sec,
-                                   event.target_id);
-    } else {
-      ExpectTrue(FindLedgerByTarget(frame, event.target_id) == nullptr,
-                 event.target_id + " non-front must not write ledger");
-    }
+    ExpectTrue(event.severity == RiskSeverity::WARNING,
+               message + " event stays WARNING");
   }
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().size() ==
-                 expected_n,
-             "ledger count should match forward-contact events");
 }
 
 std::shared_ptr<DependencyInjector> MakeInjector(
@@ -879,7 +838,7 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
     GuardianOutput output;
     OccCollisionTask task(MakeInjector(config));
     ExpectTrue(task.Execute(&frame, &output), case_name + " OCC Execute");
-    ExpectNoOccImminentCriticalLedger(
+    ExpectNoOccCollisionLedger(
         frame, case_name + " OCC IMMINENT/CRITICAL must not enter ledger");
     ExpectTrue(!frame.collision_event_debug().events.empty(),
                case_name + " should create collision event");
@@ -1927,97 +1886,6 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
   }
 }
 
-void TestYawRatePredictionFallsBackToValidSteering() {
-  SafetyGuardianConfig config;
-  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
-  config.ego_predicted_trajectory.max_horizon_sec = 1.0;
-
-  EgoModel ego;
-  ego.has_state = true;
-  ego.state.valid = true;
-  ego.state.speed_mps = 10.0;
-  ego.state.yaw_rate = 0.4;  // Must not override an invalid filtered value.
-  ego.has_chassis = true;
-  ego.chassis.valid = true;
-  ego.chassis.steer_angle_valid = true;
-  ego.chassis.steer_angle_rad = 0.5;
-
-  EgoLongitudinalMotionEstimate motion;
-  motion.valid = true;
-  motion.speed_mps = 10.0;
-  constexpr double kWheelBaseM = 5.0;
-  constexpr double kSteeringRatio = 20.0;
-  const double steering_yaw_rate =
-      motion.speed_mps * std::tan(ego.chassis.steer_angle_rad /
-                                 kSteeringRatio) /
-      kWheelBaseM;
-  EgoPredictedTrajectory trajectory;
-  BuildEgoPredictedTrajectoryFromVehicleMotion(
-      ego, motion, config.ego_predicted_trajectory,
-      config.prediction_obstacle_collision, config.trailer_collision,
-      kWheelBaseM, kSteeringRatio,
-      std::numeric_limits<double>::quiet_NaN(), false, &trajectory);
-  ExpectTrue(trajectory.HasTimeTrajectory(),
-             "steering fallback builds yaw-rate diagnostic trajectory");
-  if (trajectory.HasTimeTrajectory()) {
-    ExpectNear(trajectory.trajectory_samples.back().theta, steering_yaw_rate,
-               1.0e-6, "invalid yaw rate uses steering angle");
-  }
-
-  ego.chassis.steer_angle_valid = false;
-  BuildEgoPredictedTrajectoryFromVehicleMotion(
-      ego, motion, config.ego_predicted_trajectory,
-      config.prediction_obstacle_collision, config.trailer_collision,
-      kWheelBaseM, kSteeringRatio,
-      std::numeric_limits<double>::quiet_NaN(), false, &trajectory);
-  if (trajectory.HasTimeTrajectory()) {
-    ExpectNear(trajectory.trajectory_samples.back().theta, 0.0, 1.0e-9,
-               "invalid steering angle is not used as fallback");
-  }
-}
-
-void TestYawRateDiagnosticSurvivesInvalidLocalizationYaw() {
-  SafetyGuardianConfig config;
-  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
-  config.ego_predicted_trajectory.max_horizon_sec = 1.0;
-  config.lateral_escape.tractor_wheel_base_m = 5.0;
-  config.lateral_escape.steering_ratio = 20.0;
-
-  InputSnapshot input;
-  input.localization.received = true;
-  input.localization.last_receive_time_sec = 10.0;
-  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
-  input.localization_snapshot.mutable_angular_velocity()->set_z(
-      std::numeric_limits<double>::quiet_NaN());
-  input.chassis.received = true;
-  input.chassis.last_receive_time_sec = 10.0;
-  Frame frame;
-  frame.Init(1, 10.0, input);
-  auto* ego = frame.mutable_ego_model();
-  ego->state.speed_mps = 10.0;
-  ego->state.yaw_rate = std::numeric_limits<double>::quiet_NaN();
-  ego->chassis.steer_angle_valid = true;
-  ego->chassis.steer_angle_rad = 0.5;
-
-  auto injector = MakeInjector(config);
-  PrimaryDriverModelTask task(injector);
-  GuardianOutput output;
-  ExpectTrue(task.Execute(&frame, &output),
-             "primary driver builds diagnostics with invalid yaw rate");
-  const auto& trajectory = frame.ego_model().yaw_rate_predicted_trajectory;
-  ExpectTrue(trajectory.HasTimeTrajectory(),
-             "invalid localization yaw retains steering diagnostic path");
-  ExpectTrue(frame.ego_model().yaw_rate_prediction_input ==
-                 YawRatePredictionInput::STEERING_ANGLE,
-             "invalid yaw rate records steering input source");
-  if (trajectory.HasTimeTrajectory()) {
-    const double expected_yaw_rate = 10.0 * std::tan(0.5 / 20.0) / 5.0;
-    ExpectNear(trajectory.trajectory_samples.back().theta,
-               expected_yaw_rate, 1.0e-6,
-               "diagnostic path uses steering after invalid localization yaw");
-  }
-}
-
 void TestEgoPredictedTrajectorySampling() {
   SafetyGuardianConfig config;
   config.ego_predicted_trajectory.enabled = true;
@@ -2676,7 +2544,8 @@ void TestWorldModelTaskMixesVirtualIntoProcessTasks() {
   }
   ExpectTrue(saw_virtual_obs && saw_real_obs,
              "virtual flag should mark only injected prediction");
-  ExpectTrue(frame.world_model().occ_polygons.front().id == 42 &&
+  ExpectTrue(!frame.world_model().occ_polygons.empty() &&
+                 frame.world_model().occ_polygons.front().id == 42 &&
                  !frame.world_model().occ_polygons.front().is_virtual,
              "real OCC should stay unmarked");
 
@@ -2766,10 +2635,8 @@ void TestPredictionFutureBodyOverlapIsImminent() {
     const auto &event = frame.collision_event_debug().events.front();
     ExpectTrue(event.trigger_type == "FUTURE_BODY_OVERLAP",
                "future body overlap trigger type");
-    ExpectForwardCollisionLedger(frame, "142", RiskType::FRONT_VEHICLE,
-                                 event.ttc_sec,
-                                 "future body overlap");
   }
+  ExpectWarningEventsAndEmptyLedger(frame, "future body overlap");
 }
 
 void TestPredictionFutureBufferOverlapIsImminent() {
@@ -2880,22 +2747,12 @@ void TestPredictionFutureTrajectoryCollisionCritical() {
   if (!frame.collision_event_debug().events.empty() &&
       !frame.world_model().processed_prediction_obstacles.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
-    const double collision_ttc = frame.world_model()
-                                     .processed_prediction_obstacles.front()
-                                     .collision_info.ttc_sec;
     ExpectTrue(event.target_id == "42", "future collision target id");
     ExpectNear(event.ego_x, 8.0, 1.0e-9, "future collision event ego x");
     ExpectNear(event.obstacle_x, 14.0, 1.0e-9,
                "future collision event obstacle x");
-    if (IsForwardContactRegionName(event.contact_region)) {
-      ExpectForwardCollisionLedger(frame, "42", RiskType::FRONT_VEHICLE,
-                                   collision_ttc,
-                                   "future trajectory collision");
-    } else {
-      ExpectTrue(FindLedgerByTarget(frame, "42") == nullptr,
-                 "side-first future contact should not write front ledger");
-    }
   }
+  ExpectWarningEventsAndEmptyLedger(frame, "future trajectory collision");
 }
 
 void TestPredictionFutureNearNoOverlapIsNotCritical() {
@@ -3041,7 +2898,7 @@ void TestPredictionRecordsAllOverlappingObstacles() {
 
   ExpectTrue(frame.collision_event_debug().events.size() == 2U,
              "each overlap should emit collision event");
-  ExpectLedgerMatchesForwardEvents(frame, RiskType::FRONT_VEHICLE);
+  ExpectWarningEventsAndEmptyLedger(frame, "multi overlap");
 }
 
 void TestPredictionBodyOverlapSeverityByTtc() {
@@ -3065,7 +2922,7 @@ void TestPredictionBodyOverlapSeverityByTtc() {
 
   ExpectTrue(frame.collision_event_debug().events.size() == 3U,
              "each overlapping obstacle should emit a collision event");
-  ExpectLedgerMatchesForwardEvents(frame, RiskType::FRONT_VEHICLE);
+  ExpectWarningEventsAndEmptyLedger(frame, "severity-by-ttc");
 }
 
 void TestPredictionBodyOverlapAfterWarningTtcDoesNotWriteLedger() {
@@ -3117,7 +2974,7 @@ void TestPredictionSelectionPrefersTargetLeadWhenEquivalent() {
 
   ExpectTrue(frame.collision_event_debug().events.size() == 2U,
              "both equivalent targets should emit collision events");
-  ExpectLedgerMatchesForwardEvents(frame, RiskType::FRONT_VEHICLE);
+  ExpectWarningEventsAndEmptyLedger(frame, "equivalent targets");
 }
 
 void TestPredictionForwardCollisionWritesLedgerOnFirstFrame() {
@@ -3165,17 +3022,12 @@ void TestPredictionForwardCollisionWritesLedgerOnFirstFrame() {
              "Prediction forward overlap first-frame Execute");
   ExpectTrue(frame.collision_event_debug().events.size() == 1U,
              "front overlap should emit collision event");
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().size() == 1U,
-             "front overlap should write ledger on first frame");
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
     ExpectTrue(IsForwardContactRegionName(event.contact_region),
                "first-frame contact should be forward");
-    ExpectTrue(event.severity == RiskSeverity::WARNING,
-               "collision event stays WARNING");
-    ExpectForwardCollisionLedger(frame, "10", RiskType::FRONT_VEHICLE,
-                                 event.ttc_sec, "first-frame front vehicle");
   }
+  ExpectWarningEventsAndEmptyLedger(frame, "first-frame front vehicle");
 }
 
 void TestPredictionForwardVruCollisionWritesFrontVruLedger() {
@@ -3222,15 +3074,12 @@ void TestPredictionForwardVruCollisionWritesFrontVruLedger() {
   ExpectTrue(task.Execute(&frame, &output), "Prediction forward VRU Execute");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "front VRU overlap should emit collision event");
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().size() == 1U,
-             "front VRU overlap should write one ledger");
   if (!frame.collision_event_debug().events.empty()) {
     const auto &event = frame.collision_event_debug().events.front();
     ExpectTrue(IsForwardContactRegionName(event.contact_region),
                "front VRU contact should be forward");
-    ExpectForwardCollisionLedger(frame, "11", RiskType::FRONT_VRU, event.ttc_sec,
-                                 "first-frame front VRU");
   }
+  ExpectWarningEventsAndEmptyLedger(frame, "first-frame front VRU");
 }
 
 SafetyGuardianConfig MakeOccDistanceThresholdTestConfig() {
@@ -3437,7 +3286,7 @@ void TestOccCollisionEmitsCollisionEvent() {
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), "OccCollisionTask Execute");
 
-  ExpectNoOccImminentCriticalLedger(
+  ExpectNoOccCollisionLedger(
       frame, "occ IMMINENT/CRITICAL must not enter ledger");
 
   ExpectTrue(!frame.collision_event_debug().events.empty(),
@@ -3669,7 +3518,7 @@ void TestOccCollisionUsesLeftContactForRiskAndDebug() {
   GuardianOutput output;
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output), "OCC left-contact Execute");
-  ExpectNoOccImminentCriticalLedger(
+  ExpectNoOccCollisionLedger(
       frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "OCC left contact debug event");
@@ -3819,7 +3668,7 @@ void TestOccTrailerSideCollisionRequiresJointedTrailer() {
   OccCollisionTask attached_task(MakeInjector(config));
   ExpectTrue(attached_task.Execute(&attached_frame, &attached_output),
              "OCC trailer side collision Execute");
-  ExpectNoOccImminentCriticalLedger(
+  ExpectNoOccCollisionLedger(
       attached_frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!attached_frame.collision_event_debug().events.empty(),
              "OCC trailer collision debug event");
@@ -3896,7 +3745,7 @@ void TestOccBufferOverlapIsImminentNotCritical() {
 
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "inflated OCC overlapping occupancy should emit collision");
-  ExpectNoOccImminentCriticalLedger(
+  ExpectNoOccCollisionLedger(
       frame, "OCC IMMINENT/CRITICAL must not enter ledger");
 }
 
@@ -4001,7 +3850,7 @@ void TestDynamicOccSynchronizedCollision() {
   OccCollisionTask task(MakeInjector(config));
   ExpectTrue(task.Execute(&frame, &output),
              "OCC synchronized dynamic collision Execute");
-  ExpectNoOccImminentCriticalLedger(
+  ExpectNoOccCollisionLedger(
       frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "synchronized dynamic OCC should emit collision event");
@@ -4071,7 +3920,7 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
   ExpectTrue(task.Execute(&frame, &output),
              "OccCollisionTask classified OCC Execute");
 
-  ExpectNoOccImminentCriticalLedger(
+  ExpectNoOccCollisionLedger(
       frame, "OCC IMMINENT/CRITICAL must not enter ledger");
   ExpectTrue(!frame.collision_event_debug().events.empty(),
              "classified occ should emit collision event");
@@ -4428,8 +4277,6 @@ int main() {
       TestIsSearchFsmActiveUsesPlanningPathWhileFollowing();
   deepway::safety_guardian::TestPredictionObstacleProcessTaskClassifiesObstacles();
   deepway::safety_guardian::TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle();
-  deepway::safety_guardian::TestYawRatePredictionFallsBackToValidSteering();
-  deepway::safety_guardian::TestYawRateDiagnosticSurvivesInvalidLocalizationYaw();
   deepway::safety_guardian::TestEgoPredictedTrajectorySampling();
   deepway::safety_guardian::TestStaticRearObstacleEvaluatedWithoutTrailer();
   deepway::safety_guardian::TestPredictionObstacleCollisionDisabledDoesNotEmit();

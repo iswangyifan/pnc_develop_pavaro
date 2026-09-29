@@ -19,7 +19,7 @@ namespace safety_guardian {
 struct SuggestedAction {
   // Side to suppress. NOT_LEFT / NOT_RIGHT / NOT_BOTH forbid that side.
   LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  // NOT_BRAKE forbids braking. Rear-fast WARNING sets this; it is not a brake request.
+  // NOT_BRAKE forbids braking. Optional; rear-fast leaves this NONE.
   LonNotAction lon_not_action = LonNotAction::NONE;
   // Lateral dodge floor; sign: +right / -left. nullopt = Action uses config.
   std::optional<double> min_lateral_offset_m;
@@ -108,8 +108,7 @@ inline bool IsObstacleRiskType(RiskType type) {
 }
 
 inline bool IsPrimarySearchRiskType(RiskType type) {
-  return IsObstacleRiskType(type) && type != RiskType::REAR_FAST_APPROACH &&
-         type != RiskType::FRONT_BLIND_ZONE;
+  return IsObstacleRiskType(type) && type != RiskType::FRONT_BLIND_ZONE;
 }
 
 inline bool IsSideDodgeFirstType(RiskType type) {
