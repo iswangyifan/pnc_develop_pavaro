@@ -788,6 +788,42 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     double steering_ratio,
     double filtered_yaw_rate_radps,
     EgoPredictedTrajectory* predicted_trajectory) {
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego_model, motion, trajectory_config, ego_geometry, trailer_config,
+      wheel_base_m, steering_ratio, filtered_yaw_rate_radps, true, true,
+      predicted_trajectory);
+}
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    bool build_collision_geometry,
+    EgoPredictedTrajectory* predicted_trajectory) {
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego_model, motion, trajectory_config, ego_geometry, trailer_config,
+      wheel_base_m, steering_ratio, filtered_yaw_rate_radps,
+      build_collision_geometry, build_collision_geometry,
+      predicted_trajectory);
+}
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    bool build_collision_geometry,
+    bool build_coarse_envelopes,
+    EgoPredictedTrajectory* predicted_trajectory) {
   if (predicted_trajectory == nullptr) {
     return;
   }
@@ -818,9 +854,8 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
   double yaw_rate = std::numeric_limits<double>::quiet_NaN();
   if (geom::IsFinite(filtered_yaw_rate_radps)) {
     yaw_rate = filtered_yaw_rate_radps;
-  } else if (geom::IsFinite(ego.yaw_rate)) {
-    yaw_rate = ego.yaw_rate;
   } else if (ego_model.HasChassis() &&
+             ego_model.Chassis().steer_angle_valid &&
              geom::IsFinite(ego_model.Chassis().steer_angle_rad) &&
              wheel_base_m > geom::kEpsilon && steering_ratio > geom::kEpsilon) {
     const double front_wheel_angle =
@@ -843,7 +878,8 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
   double tractor_half = std::max(0.0, ego_geometry.ego_half_width_m);
   AddCollisionBufferToExtents(ego_geometry.collision_buffer_m, &tractor_front,
                               &tractor_rear, &tractor_half);
-  const bool trailer_enabled = ego_model.HasChassis() &&
+  const bool trailer_enabled = build_collision_geometry &&
+                               ego_model.HasChassis() &&
                                ego_model.Chassis().trailer_jointed &&
                                trailer_config.enabled;
   double trailer_heading = ego.loc_heading;
@@ -916,9 +952,11 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
                        : 0.0;
     sample.v = speed_at_time;
     sample.a = speed_at_time > geom::kEpsilon ? acceleration_mps2 : 0.0;
-    sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
-        {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
-        tractor_half);
+    if (build_collision_geometry) {
+      sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
+          {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
+          tractor_half);
+    }
 
     if (trailer_enabled) {
       const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
@@ -953,23 +991,27 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     append_sample(horizon);
   }
 
-  for (const auto& sample : predicted_trajectory->trajectory_samples) {
-    EgoPredictedPathPoint path_point;
-    path_point.x = sample.x;
-    path_point.y = sample.y;
-    path_point.theta = sample.theta;
-    path_point.kappa = sample.kappa;
-    path_point.s = sample.path_s;
-    predicted_trajectory->path_points.emplace_back(path_point);
+  if (build_collision_geometry) {
+    for (const auto& sample : predicted_trajectory->trajectory_samples) {
+      EgoPredictedPathPoint path_point;
+      path_point.x = sample.x;
+      path_point.y = sample.y;
+      path_point.theta = sample.theta;
+      path_point.kappa = sample.kappa;
+      path_point.s = sample.path_s;
+      predicted_trajectory->path_points.emplace_back(path_point);
+    }
   }
   predicted_trajectory->path_valid =
       !predicted_trajectory->path_points.empty();
-  FillSampleCoarseEnvelopes(predicted_trajectory->coarse_window_sec,
-                            predicted_trajectory->horizon_sec,
-                            &predicted_trajectory->trajectory_samples);
-  FillHorizonBounds(predicted_trajectory->trajectory_samples,
-                    &predicted_trajectory->horizon_tractor_bounds,
-                    &predicted_trajectory->horizon_trailer_bounds);
+  if (build_collision_geometry && build_coarse_envelopes) {
+    FillSampleCoarseEnvelopes(predicted_trajectory->coarse_window_sec,
+                              predicted_trajectory->horizon_sec,
+                              &predicted_trajectory->trajectory_samples);
+    FillHorizonBounds(predicted_trajectory->trajectory_samples,
+                      &predicted_trajectory->horizon_tractor_bounds,
+                      &predicted_trajectory->horizon_trailer_bounds);
+  }
   predicted_trajectory->trajectory_valid =
       !predicted_trajectory->trajectory_samples.empty();
 }

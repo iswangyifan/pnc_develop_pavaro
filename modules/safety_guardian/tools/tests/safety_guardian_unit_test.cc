@@ -1922,6 +1922,97 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
   }
 }
 
+void TestYawRatePredictionFallsBackToValidSteering() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
+  config.ego_predicted_trajectory.max_horizon_sec = 1.0;
+
+  EgoModel ego;
+  ego.has_state = true;
+  ego.state.valid = true;
+  ego.state.speed_mps = 10.0;
+  ego.state.yaw_rate = 0.4;  // Must not override an invalid filtered value.
+  ego.has_chassis = true;
+  ego.chassis.valid = true;
+  ego.chassis.steer_angle_valid = true;
+  ego.chassis.steer_angle_rad = 0.5;
+
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = 10.0;
+  constexpr double kWheelBaseM = 5.0;
+  constexpr double kSteeringRatio = 20.0;
+  const double steering_yaw_rate =
+      motion.speed_mps * std::tan(ego.chassis.steer_angle_rad /
+                                 kSteeringRatio) /
+      kWheelBaseM;
+  EgoPredictedTrajectory trajectory;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego, motion, config.ego_predicted_trajectory,
+      config.prediction_obstacle_collision, config.trailer_collision,
+      kWheelBaseM, kSteeringRatio,
+      std::numeric_limits<double>::quiet_NaN(), false, &trajectory);
+  ExpectTrue(trajectory.HasTimeTrajectory(),
+             "steering fallback builds yaw-rate diagnostic trajectory");
+  if (trajectory.HasTimeTrajectory()) {
+    ExpectNear(trajectory.trajectory_samples.back().theta, steering_yaw_rate,
+               1.0e-6, "invalid yaw rate uses steering angle");
+  }
+
+  ego.chassis.steer_angle_valid = false;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego, motion, config.ego_predicted_trajectory,
+      config.prediction_obstacle_collision, config.trailer_collision,
+      kWheelBaseM, kSteeringRatio,
+      std::numeric_limits<double>::quiet_NaN(), false, &trajectory);
+  if (trajectory.HasTimeTrajectory()) {
+    ExpectNear(trajectory.trajectory_samples.back().theta, 0.0, 1.0e-9,
+               "invalid steering angle is not used as fallback");
+  }
+}
+
+void TestYawRateDiagnosticSurvivesInvalidLocalizationYaw() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
+  config.ego_predicted_trajectory.max_horizon_sec = 1.0;
+  config.lateral_escape.tractor_wheel_base_m = 5.0;
+  config.lateral_escape.steering_ratio = 20.0;
+
+  InputSnapshot input;
+  input.localization.received = true;
+  input.localization.last_receive_time_sec = 10.0;
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  input.localization_snapshot.mutable_angular_velocity()->set_z(
+      std::numeric_limits<double>::quiet_NaN());
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  auto* ego = frame.mutable_ego_model();
+  ego->state.speed_mps = 10.0;
+  ego->state.yaw_rate = std::numeric_limits<double>::quiet_NaN();
+  ego->chassis.steer_angle_valid = true;
+  ego->chassis.steer_angle_rad = 0.5;
+
+  auto injector = MakeInjector(config);
+  PrimaryDriverModelTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "primary driver builds diagnostics with invalid yaw rate");
+  const auto& trajectory = frame.ego_model().yaw_rate_predicted_trajectory;
+  ExpectTrue(trajectory.HasTimeTrajectory(),
+             "invalid localization yaw retains steering diagnostic path");
+  ExpectTrue(frame.ego_model().yaw_rate_prediction_input ==
+                 YawRatePredictionInput::STEERING_ANGLE,
+             "invalid yaw rate records steering input source");
+  if (trajectory.HasTimeTrajectory()) {
+    const double expected_yaw_rate = 10.0 * std::tan(0.5 / 20.0) / 5.0;
+    ExpectNear(trajectory.trajectory_samples.back().theta,
+               expected_yaw_rate, 1.0e-6,
+               "diagnostic path uses steering after invalid localization yaw");
+  }
+}
+
 void TestEgoPredictedTrajectorySampling() {
   SafetyGuardianConfig config;
   config.ego_predicted_trajectory.enabled = true;
@@ -4332,6 +4423,8 @@ int main() {
       TestIsSearchFsmActiveUsesPlanningPathWhileFollowing();
   deepway::safety_guardian::TestPredictionObstacleProcessTaskClassifiesObstacles();
   deepway::safety_guardian::TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle();
+  deepway::safety_guardian::TestYawRatePredictionFallsBackToValidSteering();
+  deepway::safety_guardian::TestYawRateDiagnosticSurvivesInvalidLocalizationYaw();
   deepway::safety_guardian::TestEgoPredictedTrajectorySampling();
   deepway::safety_guardian::TestStaticRearObstacleEvaluatedWithoutTrailer();
   deepway::safety_guardian::TestPredictionObstacleCollisionDisabledDoesNotEmit();

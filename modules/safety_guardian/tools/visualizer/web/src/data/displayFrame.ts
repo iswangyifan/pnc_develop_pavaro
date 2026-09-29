@@ -6,6 +6,7 @@ import type {
   PredictionTrajectoryDebug,
   SafetyGuardianDebugFrame,
   TrajectoryPointDebug,
+  TrajectorySeriesDebug,
 } from "./debugFrame";
 
 export type DisplayFrameStatus =
@@ -159,6 +160,38 @@ function planningTrajectoryToWorldUnwrapped(
     ...point,
     theta: unwrappedThetas[index] ?? point.theta,
   }));
+}
+
+function trajectorySeriesToDisplayWorld(
+  trajectory: TrajectorySeriesDebug | undefined,
+  pose: EgoPose,
+): TrajectorySeriesDebug | undefined {
+  if (
+    trajectory == null ||
+    trajectory.coordinate_frame !== "EGO_VEHICLE" ||
+    trajectory.points == null
+  ) {
+    return trajectory;
+  }
+  const worldPoints = planningTrajectoryToWorldUnwrapped(
+    trajectory.points,
+    pose,
+  ) ?? trajectory.points;
+  return {
+    ...trajectory,
+    coordinate_frame: "WORLD",
+    points: worldPoints.map((point, index) => ({
+      ...point,
+      tractor_polygon: pointsToWorld(
+        trajectory.points?.[index]?.tractor_polygon,
+        pose,
+      ),
+      trailer_polygon: pointsToWorld(
+        trajectory.points?.[index]?.trailer_polygon,
+        pose,
+      ),
+    })),
+  };
 }
 
 function finitePoints(points: Point2D[]): Point2D[] {
@@ -432,6 +465,7 @@ export function classifiedOccEntries(
 function hasVehicleFrameGeometry(frame: SafetyGuardianDebugFrame): boolean {
   return (
     (frame.lane_lines?.some((line) => isVehicleFrameEmLane(line.source)) ?? false) ||
+    frame.ego_lane_centerline_trajectory?.coordinate_frame === "EGO_VEHICLE" ||
     frame.prediction_obstacles.length > 0 ||
     frame.occ_polygons.length > 0 ||
     (frame.processed_occ_polygons?.length ?? 0) > 0 ||
@@ -476,11 +510,21 @@ export function adaptDisplayFrame(
       rawFrame.ego_predicted_trajectory,
       pose,
     );
+    const yawRatePredictedTrajectory = trajectorySeriesToDisplayWorld(
+      rawFrame.yaw_rate_predicted_trajectory,
+      pose,
+    );
+    const egoLaneCenterlineTrajectory = trajectorySeriesToDisplayWorld(
+      rawFrame.ego_lane_centerline_trajectory,
+      pose,
+    );
     const planningConverted =
       planningTrajectory !== rawFrame.planning_trajectory ||
       controlAdjustedPlanningTrajectory !==
         rawFrame.control_adjusted_planning_trajectory ||
-      egoPredictedTrajectory !== rawFrame.ego_predicted_trajectory;
+      egoPredictedTrajectory !== rawFrame.ego_predicted_trajectory ||
+      yawRatePredictedTrajectory !== rawFrame.yaw_rate_predicted_trajectory ||
+      egoLaneCenterlineTrajectory !== rawFrame.ego_lane_centerline_trajectory;
     if (!planningConverted) {
       return {
         frame: rawFrame,
@@ -494,6 +538,8 @@ export function adaptDisplayFrame(
         planning_trajectory: planningTrajectory ?? rawFrame.planning_trajectory,
         control_adjusted_planning_trajectory: controlAdjustedPlanningTrajectory,
         ego_predicted_trajectory: egoPredictedTrajectory,
+        yaw_rate_predicted_trajectory: yawRatePredictedTrajectory,
+        ego_lane_centerline_trajectory: egoLaneCenterlineTrajectory,
         // Collision markers are produced in the same frame as planning.
         ...collisionGeometryToWorld(rawFrame, pose),
       },
@@ -514,6 +560,14 @@ export function adaptDisplayFrame(
       ),
       ego_predicted_trajectory: egoPredictedTrajectoryToDisplayWorld(
         rawFrame.ego_predicted_trajectory,
+        pose,
+      ),
+      yaw_rate_predicted_trajectory: trajectorySeriesToDisplayWorld(
+        rawFrame.yaw_rate_predicted_trajectory,
+        pose,
+      ),
+      ego_lane_centerline_trajectory: trajectorySeriesToDisplayWorld(
+        rawFrame.ego_lane_centerline_trajectory,
         pose,
       ),
       lane_lines: rawFrame.lane_lines?.map((line) => ({

@@ -98,11 +98,65 @@ void WritePlanningTrajectory(
     WriteNumber(point.s, output);
     *output << ",\"v\":";
     WriteNumber(point.v, output);
+    *output << ",\"a\":";
+    WriteNumber(point.a, output);
     *output << ",\"relative_time\":";
     WriteNumber(point.relative_time, output);
     *output << "}";
   }
   *output << "]";
+}
+
+void WriteTrajectorySeries(const DebugTrajectorySeries& trajectory,
+                           std::ostream* output) {
+  *output << "{\"valid\":"
+          << (trajectory.valid ? "true" : "false")
+          << ",\"source\":\"" << JsonEscape(trajectory.source)
+          << "\",\"coordinate_frame\":\""
+          << JsonEscape(trajectory.coordinate_frame)
+          << "\",\"lane_id\":";
+  if (trajectory.has_lane_id) {
+    *output << trajectory.lane_id;
+  } else {
+    *output << "null";
+  }
+  *output << ",\"sample_dt_sec\":";
+  WriteNumber(trajectory.sample_dt_sec, output);
+  *output << ",\"horizon_sec\":";
+  WriteNumber(trajectory.horizon_sec, output);
+  *output << ",\"points\":[";
+  for (std::size_t i = 0; i < trajectory.points.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    const auto& point = trajectory.points[i];
+    *output << "{\"x\":";
+    WriteNumber(point.x, output);
+    *output << ",\"y\":";
+    WriteNumber(point.y, output);
+    *output << ",\"theta\":";
+    WriteNumber(point.theta, output);
+    *output << ",\"s\":";
+    WriteNumber(point.s, output);
+    *output << ",\"v\":";
+    WriteNumber(point.v, output);
+    *output << ",\"a\":";
+    WriteNumber(point.a, output);
+    *output << ",\"relative_time\":";
+    WriteNumber(point.relative_time, output);
+    if (!point.tractor_polygon.empty() || point.trailer_valid ||
+        !point.trailer_polygon.empty()) {
+      *output << ",\"tractor_polygon\":";
+      WritePointList(point.tractor_polygon, output);
+      *output << ",\"trailer_valid\":"
+              << (point.trailer_valid ? "true" : "false")
+              << ",\"trailer_polygon\":";
+      WritePointList(point.trailer_polygon, output);
+    }
+    *output << "}";
+  }
+  *output << "]";
+  *output << "}";
 }
 
 void WriteCollisionInfo(const DebugCollisionInfo& collision,
@@ -1949,6 +2003,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"control_adjusted_planning_trajectory\":";
   WritePlanningTrajectory(frame.control_adjusted_planning_trajectory, &stream);
+
+  stream << ",\"yaw_rate_predicted_trajectory\":";
+  WriteTrajectorySeries(frame.yaw_rate_predicted_trajectory, &stream);
+
+  stream << ",\"ego_lane_centerline_trajectory\":";
+  WriteTrajectorySeries(frame.ego_lane_centerline_trajectory, &stream);
 
   stream << ",\"ego_predicted_trajectory\":";
   WriteEgoPredictedTrajectory(frame.ego_predicted_trajectory, &stream);

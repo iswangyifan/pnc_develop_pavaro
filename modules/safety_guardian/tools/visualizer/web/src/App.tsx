@@ -66,6 +66,7 @@ import { CustomPlotPanel } from "./charts/CustomPlotPanel";
 import {
   createDefaultCoarseEnvelopeLayers,
   createDefaultEgoPredictedTrajectoryLayers,
+  createDefaultYawRatePredictedTrajectoryLayers,
   effectiveRiskSeverity,
   LateralEscapeSideDebug,
   LayerVisibility,
@@ -95,6 +96,8 @@ const defaultLayers: LayerVisibility = {
   lateralEscape: true,
   platoon: true,
   planning: true,
+  yawRatePredictedTrajectory: createDefaultYawRatePredictedTrajectoryLayers(),
+  egoLaneCenterlineTrajectory: true,
   egoPredictedTrajectory: createDefaultEgoPredictedTrajectoryLayers(),
   egoHistoryPath: true,
   leadHistoryPath: true,
@@ -114,7 +117,10 @@ const defaultLayers: LayerVisibility = {
 
 type FlatLayerKey = Exclude<
   keyof LayerVisibility,
-  "egoRegionMap" | "coarseEnvelope" | "egoPredictedTrajectory"
+  | "egoRegionMap"
+  | "coarseEnvelope"
+  | "egoPredictedTrajectory"
+  | "yawRatePredictedTrajectory"
 >;
 
 const rawTopicLayers: Array<FlatLayerKey> = [
@@ -133,6 +139,7 @@ const derivedLayers: Array<FlatLayerKey> = [
   "occDynamic",
   "egoHistoryPath",
   "leadHistoryPath",
+  "egoLaneCenterlineTrajectory",
   "lateralEscape",
   "freespace",
 ];
@@ -145,6 +152,7 @@ const layerLabels: Record<FlatLayerKey, string> = {
   lateralEscape: "trajectory search + tracking",
   platoon: "/perception/em/predictionleadervehicle",
   planning: "/pnc/planning",
+  egoLaneCenterlineTrajectory: "ego lane centerline trajectory",
   egoHistoryPath: "ego history path",
   leadHistoryPath: "lead history path",
   prediction: "/perception/em/prediction",
@@ -1223,6 +1231,26 @@ export function App(): JSX.Element {
     }));
   };
 
+  const updateYawRatePredictedTrajectoryEnabled = (value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      yawRatePredictedTrajectory: {
+        ...previous.yawRatePredictedTrajectory,
+        enabled: value,
+      },
+    }));
+  };
+
+  const updateYawRatePredictedTrajectoryOccupancyBox = (value: boolean) => {
+    setLayers((previous) => ({
+      ...previous,
+      yawRatePredictedTrajectory: {
+        ...previous.yawRatePredictedTrajectory,
+        occupancyBox: value,
+      },
+    }));
+  };
+
   const updateEgoRegionMapEnabled = (value: boolean) => {
     setLayers((previous) => ({
       ...previous,
@@ -1851,6 +1879,36 @@ export function App(): JSX.Element {
                 <span>{renderLayerLabel(layerLabels[key])}</span>
               </label>
             ))}
+            <label
+              className="layer-toggle"
+              title="yaw_rate_predicted_trajectory (yawRatePredictedTrajectory)"
+            >
+              <input
+                checked={layers.yawRatePredictedTrajectory.enabled}
+                onChange={(event) =>
+                  updateYawRatePredictedTrajectoryEnabled(event.target.checked)
+                }
+                type="checkbox"
+              />
+              <span>{renderLayerLabel("yaw rate + speed prediction")}</span>
+            </label>
+            {layers.yawRatePredictedTrajectory.enabled ? (
+              <label
+                className="layer-toggle layer-toggle-nested"
+                title="yaw_rate_predicted_trajectory.points occupancy boxes"
+              >
+                <input
+                  checked={layers.yawRatePredictedTrajectory.occupancyBox}
+                  onChange={(event) =>
+                    updateYawRatePredictedTrajectoryOccupancyBox(
+                      event.target.checked,
+                    )
+                  }
+                  type="checkbox"
+                />
+                <span>{renderLayerLabel("occupancy box")}</span>
+              </label>
+            ) : null}
             <label
               className="layer-toggle"
               title="ego_predicted_trajectory (egoPredictedTrajectory)"

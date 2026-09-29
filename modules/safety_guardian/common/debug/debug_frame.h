@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_COMMON_DEBUG_DEBUG_FRAME_H_
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -83,7 +84,22 @@ struct DebugTrajectoryPoint {
   double theta = 0.0;
   double s = 0.0;
   double v = 0.0;
+  double a = std::numeric_limits<double>::quiet_NaN();
   double relative_time = 0.0;
+  std::vector<DebugPoint2D> tractor_polygon;
+  bool trailer_valid = false;
+  std::vector<DebugPoint2D> trailer_polygon;
+};
+
+struct DebugTrajectorySeries {
+  bool valid = false;
+  std::string source;
+  std::string coordinate_frame;
+  bool has_lane_id = false;
+  int32_t lane_id = 0;
+  double sample_dt_sec = 0.0;
+  double horizon_sec = 0.0;
+  std::vector<DebugTrajectoryPoint> points;
 };
 
 struct DebugCollisionInfo {
@@ -715,6 +731,8 @@ struct SafetyGuardianDebugFrame {
   DebugEgo ego;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
+  DebugTrajectorySeries yaw_rate_predicted_trajectory;
+  DebugTrajectorySeries ego_lane_centerline_trajectory;
   DebugEgoPredictedTrajectory ego_predicted_trajectory;
   DebugHistoryTrajectory ego_history_path;
   DebugHistoryTrajectory lead_history_path;
