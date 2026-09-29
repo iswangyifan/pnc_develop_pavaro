@@ -257,6 +257,25 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
   ExpectTrue(has_static, "filtered scene should keep near static obstacle");
 }
 
+void TestSceneSkipsOccWhenCollisionDisabled() {
+  WorldModel world_model;
+  world_model.has_processed_prediction_obstacles = true;
+  WorldModelObstacle prediction = MakeObstacle(19, 23.0, -2.4, 4.3, 1.8);
+  prediction.is_static = false;
+  prediction.vx = 7.7;
+  world_model.processed_prediction_obstacles.emplace_back(prediction);
+  world_model.has_processed_occ_polygons = true;
+  world_model.processed_occ_polygons.emplace_back(
+      MakeOccBox(23.0, -2.4, 2.0, 1.0));
+
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = false;
+  const auto obstacles =
+      CollectLateralEscapeObstaclePolygons(world_model, config);
+  ExpectTrue(obstacles.size() == 1 && obstacles.front().source_id == "19",
+             "disabled OCC collision must not enter lateral-escape clearance");
+}
+
 void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
   WorldModel world_model;
   world_model.has_occ_polygons = true;
@@ -345,6 +364,7 @@ void TestSearchFindsLeftEscapeWhenRightSideBlocked() {
 
   LateralEscapeConfig escape_config;
   escape_config.max_consider_path_s_m = 30.0;
+  escape_config.candidate_collision_horizon_sec = -1.0;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.1;
   EgoGeometryConfig ego_geometry;
@@ -373,6 +393,61 @@ void TestSearchFindsLeftEscapeWhenRightSideBlocked() {
       world_model, trajectory, obstacles, escape_config, ego_geometry, -1,
       deadline, &right_debug, nullptr);
   ExpectTrue(!right.valid, "right escape should be blocked");
+}
+
+void TestCandidateCollisionHorizonIgnoresLaterOnPathObstacle() {
+  WorldModel world_model;
+  world_model.has_lead_reference_line = true;
+  world_model.lead_reference_line.id = "lead";
+  world_model.lead_reference_line.type = "REFERENCE_LINE_LEAD_VEHICLE";
+  for (int x = -10; x <= 80; ++x) {
+    world_model.lead_reference_line.points.push_back(
+        WorldModelLanePoint{static_cast<double>(x), 0.0});
+  }
+
+  EgoModel ego_model;
+  ego_model.has_chassis = true;
+  ego_model.chassis.valid = true;
+  ego_model.chassis.speed_mps = 10.0;
+
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 40.0;
+  escape_config.candidate_collision_horizon_sec = 2.0;
+  escape_config.lateral_shift_m = 0.2;
+  escape_config.required_clearance_m = 0.1;
+  escape_config.dynamics_validation_enabled = false;
+
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.0;
+  ego_geometry.ego_front_offset_m = 1.0;
+  ego_geometry.ego_rear_offset_m = 1.0;
+
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+
+  std::vector<LateralEscapeObstaclePolygon> near_obstacles;
+  LateralEscapeObstaclePolygon near;
+  near.polygon = geom::BuildOrientedBox({12.0, 0.0}, 0.0, 1.0, 1.0);
+  near_obstacles.emplace_back(near);
+  LateralEscapeSideDebug near_debug;
+  const auto near_option = EvaluateLateralEscapeOptionWithDynamics(
+      world_model, ego_model, {}, {}, near_obstacles, escape_config,
+      ego_geometry, EgoCapabilityLimits{}, TrailerCollisionConfig{}, 1, 0.2,
+      deadline, &near_debug);
+  ExpectTrue(!near_option.valid,
+             "obstacle inside 2s candidate horizon should block");
+
+  std::vector<LateralEscapeObstaclePolygon> far_obstacles;
+  LateralEscapeObstaclePolygon far;
+  far.polygon = geom::BuildOrientedBox({35.0, 0.0}, 0.0, 1.0, 1.0);
+  far_obstacles.emplace_back(far);
+  LateralEscapeSideDebug far_debug;
+  const auto far_option = EvaluateLateralEscapeOptionWithDynamics(
+      world_model, ego_model, {}, {}, far_obstacles, escape_config,
+      ego_geometry, EgoCapabilityLimits{}, TrailerCollisionConfig{}, 1, 0.2,
+      deadline, &far_debug);
+  ExpectTrue(far_option.valid,
+             "obstacle after 2s candidate horizon should not block");
 }
 
 void TestLtcpQuinticAvoidancePathConnectsEgoToOffsetLead() {
@@ -1388,6 +1463,7 @@ void TestSearchPeelsAwayFromAlreadyOverlappingSqueezer() {
   ego_geometry.collision_buffer_m = 0.2;
   LateralEscapeConfig escape_config;
   escape_config.max_consider_path_s_m = 30.0;
+  escape_config.candidate_collision_horizon_sec = -1.0;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.1;
   const auto trajectory = BuildStraightTrajectory();
@@ -1448,6 +1524,7 @@ void TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer() {
   ego_geometry.collision_buffer_m = 0.3;
   LateralEscapeConfig escape_config;
   escape_config.max_consider_path_s_m = 30.0;
+  escape_config.candidate_collision_horizon_sec = -1.0;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.1;
   const auto trajectory = BuildStraightTrajectory();
@@ -1485,6 +1562,7 @@ void TestSearchSkipsT0OverlappingSqueezerWithoutFilter() {
   ego_geometry.collision_buffer_m = 0.2;
   LateralEscapeConfig escape_config;
   escape_config.max_consider_path_s_m = 30.0;
+  escape_config.candidate_collision_horizon_sec = -1.0;
   escape_config.lateral_shift_m = 3.5;
   escape_config.required_clearance_m = 0.1;
   const auto trajectory = BuildStraightTrajectory();
@@ -1763,11 +1841,14 @@ int main() {
       TestScenePrefersControlAdjustedTrajectoryAndSamplesWindow();
   deepway::safety_guardian::
       TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap();
+  deepway::safety_guardian::TestSceneSkipsOccWhenCollisionDisabled();
   deepway::safety_guardian::
       TestSceneUsesClassifiedOccPolygonsWhenAvailable();
   deepway::safety_guardian::
       TestSceneUsesClassifiedPredictionObstaclesWhenAvailable();
   deepway::safety_guardian::TestSearchFindsLeftEscapeWhenRightSideBlocked();
+  deepway::safety_guardian::
+      TestCandidateCollisionHorizonIgnoresLaterOnPathObstacle();
   deepway::safety_guardian::
       TestLtcpQuinticAvoidancePathConnectsEgoToOffsetLead();
   deepway::safety_guardian::TestLtcpQuinticStartsWithEgoHeading();

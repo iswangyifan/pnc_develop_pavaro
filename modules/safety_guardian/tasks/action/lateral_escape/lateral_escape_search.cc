@@ -95,6 +95,11 @@ double ComputeClearanceToPolygons(
 
   CollisionQueryPathOptions options;
   options.max_consider_path_s_m = escape_config.max_consider_path_s_m;
+  if (std::isfinite(escape_config.candidate_collision_horizon_sec) &&
+      escape_config.candidate_collision_horizon_sec >= 0.0) {
+    options.max_consider_time_sec =
+        escape_config.candidate_collision_horizon_sec;
+  }
   options.lateral_shift_direction = direction_sign;
   options.lateral_shift_m = lateral_shift_m;
   options.lateral_shift_ramp_s =

@@ -330,6 +330,7 @@ struct PredictionObstacleCollisionConfig {
 };
 
 struct OccCollisionConfig {
+  // Also gates OCC in lat-search clearance and planning/escape path checks.
   bool collision_enabled = true;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
@@ -626,6 +627,10 @@ struct PlatoonSafetyConfig {
 struct LateralEscapeConfig {
   bool enabled = true;
   double max_consider_path_s_m = 40.0;
+  // Candidate-path collision horizon (s). Independent of
+  // planning_collision_ttc_sec and ego_predicted_trajectory.max_horizon_sec.
+  // < 0 disables the time cap (path still clipped by max_consider_path_s_m).
+  double candidate_collision_horizon_sec = 2.0;
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;

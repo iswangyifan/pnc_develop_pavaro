@@ -65,6 +65,11 @@ flowchart TD
 | 低速前向仅刹 | `lateral_escape.low_speed_front_brake_only_kph` | 15 | C4 一支；`<0` 关闭 |
 | 前向重合时仅刹车 | `lateral_escape.front_critical_overlap_brake_m` | 0.1 m | C4 一支；`<0` 关闭 |
 | 规划清确认帧 | `lateral_escape.planning_clear_confirm_frames` | 3 | 外层 C2 |
+| 规划路径即将碰撞 TTC | `lateral_escape.planning_collision_ttc_sec` | 4.0 s | C2 `PlanningPathHasImminentCollision` |
+| 逃逸路径即将碰撞 TTC | 代码 `kDefaultImminentCollisionTtcSec` | 2.0 s | C5 `EscapePathHasImminentCollision` |
+| 候选路径碰撞时域 | `lateral_escape.candidate_collision_horizon_sec` | 2.0 s | SEARCH 评价 LTCP 候选；`<0` 关闭时域帽 |
+| 搜索/LTCP 路程帽 | `lateral_escape.max_consider_path_s_m` | 40 m | 搜索轨迹与候选采样上限 |
+| OCC 碰撞开关 | `occ.collision_enabled` | **false** | false 时横搜清障、C2/C5 路径碰撞都不吃 OCC（OCC 风险任务、FreeSpace 静态 OCC 同一开关） |
 | Stanley | `lateral_escape.stanley_controller_conf_file` | Tracking 用 | 本 Task 不读 |
 
 智能刹命令减速度夹在 `[1, 4] m/s²`（再受能力上限），反应时间 `0.4 s`，`s_brake` 夹在 `[0.1, 100] m`。
@@ -78,6 +83,8 @@ flowchart TD
 3. 非 `ACTIVE`：把 `search_fsm_reason` 写入 `selected.reason`，返回（不写有效轨迹）。
 
 `ACTIVE` 进入后，内层 mode 默认会先被外层置成 `SEARCH`（含刚从 IDLE 进入时）；随后本 Task 再按下面分支改写。
+
+C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction** 做即将重叠（TTC = `planning_collision_ttc_sec`，当前 4 s）。**仅当 `occ.collision_enabled` 为 true** 才再扫 OCC。与风险任务 buffer 独立（用 `planning_*_buffer_m`）。
 
 ## 2. ACTIVE 内分支（与 Cn 对应）
 
@@ -119,7 +126,7 @@ overlap = ego_half_width + obstacle_half_width - |obstacle.l|
 同时满足：
 
 - `followed_escape.valid`
-- `¬ EscapePathHasImminentCollision`（逃逸路径相对规划碰撞尺仍无 imminent）
+- `¬ EscapePathHasImminentCollision`（逃逸路径相对规划碰撞尺仍无 imminent；固定 2 s TTC。OCC 同样受 `occ.collision_enabled`）
 - `target_l ∈ lat_search_space`（`TargetLInLatSearchSpace`）
 
 则 `FillSelectedFromFollowedEscapePath`，`mode = HOLD`，可 `ApplyLonBrakeIfNeeded`。
@@ -162,16 +169,38 @@ overlap = ego_half_width + obstacle_half_width - |obstacle.l|
 
 `SearchFirstFeasibleLatSearch`：
 
-1. 自车预测路径 → 搜索用轨迹点（`Collect` + `BuildLateralEscapeSearchTrajectoryPoints`，受 `max_consider_path_s_m` 等配置约束）。
-2. 障碍多边形：`Collect` + 相对搜索轨迹过滤（processed 预测 + OCC 等，见 `lateral_escape_scene`）。
+1. 自车预测路径 → 搜索用轨迹点（`Collect` + `BuildLateralEscapeSearchTrajectoryPoints`，路程受 `max_consider_path_s_m`）。
+2. 障碍多边形：`CollectLateralEscapeObstaclePolygons` 始终收 processed prediction；**仅当 `occ.collision_enabled` 为 true** 才追加 processed OCC。再 `FilterLateralEscapeObstaclePolygonsForSearch`（走廊重叠；动态目标外推时域与下面候选碰撞时域对齐）。
 3. 截止时刻 = now + 40 ms。
 4. 按 `samples` 顺序调用 `EvaluateLateralEscapeOptionWithDynamics`：
    - 几何：LEAD 参考（或预测路径回退）上的 LTCP 式五次 `l(s)` 逃逸 + 清距 / 路沿 / 实线等（`EvaluateEscapeOption`）
+   - 候选碰撞：沿 LTCP 路径 `QueryPathCollision`，时域 `relative_time ≤ candidate_collision_horizon_sec`（当前 **2 s**），路程仍受 40 m 帽。窗口内净空 ≤ 0 即否掉该候选，**没有**再加一层 TTC。`<0` 时只受路程帽。
    - 动力学：曲率、横加、转角/转速、挂车铰接与挂车清距（`ValidateLateralEscapeDynamics`）
    - 超时候选失败，继续下一个
 5. **第一条 `option.valid`** 即采用：写 `selected`（点列、direction、shift、`sticky_target_l_m = option.target_l_m`、`stitch`），`collision_avoidable = true`。不再评价后续样本。
 
+实际碰撞时长还被自车预测轨迹 `ego_predicted_trajectory.max_horizon_sec`（当前 4 s）卡住：`min(2 s, 40 m / v, 4 s)`。`lat_search` / `lateral_free_l` **不占 OCC**（见 SearchSpaceTask）。
+
 当前实现传入的 `prev_stitch` 恒为空结构；连续避让的 stitch 状态主要经 `selected.stitch` → Tracking → `followed.stitch` 跨帧。
+
+### 4.1 碰撞对象与时域
+
+本 Task（含外层 C2）用到的路径碰撞有三处，对象和时域不同。`occ.collision_enabled = false` 时三处都不吃 OCC；prediction 始终参与。`lat_search` / `lateral_free_l` 另算，不占 OCC（见 SearchSpaceTask）。
+
+| 检查 | 入口 | 对象 | 时域 | 否决方式 |
+|---|---|---|---|---|
+| 规划即将碰撞（C2） | `PlanningPathHasImminentCollision` | 规划时间轨迹 vs processed prediction；OCC 受开关 | `planning_collision_ttc_sec` = **4 s**（`<0` 退回 2 s） | TTC 内即将重叠即规划不清 |
+| 逃逸即将碰撞（C5） | `EscapePathHasImminentCollision` | followed（或本帧 guardian 预测）vs 同上 | 代码 `kDefaultImminentCollisionTtcSec` = **2 s** | TTC 内即将重叠则不能 HOLD |
+| SEARCH 候选清障 | `ComputeClearanceToPolygons` → `QueryPathCollision` | LTCP 候选路径 vs Collect 多边形（prediction 必收；OCC 受开关） | `candidate_collision_horizon_sec` = **2 s**（`relative_time` 帽；`<0` 关闭） | 窗口内净空 ≤ 0 即该候选失败，**不再套一层 TTC** |
+
+SEARCH 有效时长还被路程帽和自车预测轨迹长度卡住：
+
+```text
+有效时域 ≈ min(candidate_collision_horizon_sec, max_consider_path_s_m / v, ego_predicted_trajectory.max_horizon_sec)
+         = min(2 s, 40 m / v, 4 s)
+```
+
+同一 `occ.collision_enabled` 还关 OCC 风险任务和 FreeSpace 静态 OCC，不在本 Task 内。
 
 ## 5. 纵向智能刹
 

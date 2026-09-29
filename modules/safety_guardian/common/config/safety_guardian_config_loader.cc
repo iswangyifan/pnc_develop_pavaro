@@ -1626,6 +1626,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.max_consider_path_s_m,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.candidate_collision_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.candidate_collision_horizon_sec,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.lateral_shift_m") {
     return ApplyDouble(key, value, &lateral_escape.lateral_shift_m, line_num,
                        error_message);
