@@ -437,14 +437,24 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   for (size_t i = 0; i < num; ++i) {
     tasks.push_back(pool->submit([&, i]() {
       const auto& candidate = (*candidates)[i];
-      AdmmIlqrSolver solver;
-      solver.Init(internal_, task_config_);
-      solver.SetEudmDecision(candidate.eudm_scenario,
-                             candidate.eudm_allow_cross_lane);
-      success[i] = static_cast<uint8_t>(
-          solver.Solve(init_state_, u_prev_init, candidate.controls,
-                       candidate.reference, frame, candidate.ref_line_info,
-                       &states[i], &controls[i]));
+      // 帧间一致性只是偏好：带着它解出来被拒，就去掉它重解，不能让候选因此
+      // 变得不可行（比如要中止变道时，备选被拉回旧轨迹后出了路沿）。
+      for (const bool use_consistency : {true, false}) {
+        AdmmIlqrSolver solver;
+        solver.Init(internal_, task_config_);
+        solver.SetEudmDecision(candidate.eudm_scenario,
+                               candidate.eudm_allow_cross_lane);
+        solver.set_use_consistency(use_consistency);
+        success[i] = static_cast<uint8_t>(
+            solver.Solve(init_state_, u_prev_init, candidate.controls,
+                         candidate.reference, frame, candidate.ref_line_info,
+                         &states[i], &controls[i]));
+        if (success[i] || !solver.used_consistency()) {
+          break;
+        }
+        ADEBUG << "[MultiCandiOpt] " << candidate.label
+               << " rejected with consistency, retry without";
+      }
     }));
   }
   for (auto& task : tasks) {
