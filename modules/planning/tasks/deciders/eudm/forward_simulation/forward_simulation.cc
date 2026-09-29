@@ -44,6 +44,8 @@ thread_local bool ForwardSimulation::braking_comfort_ = false;
 thread_local bool ForwardSimulation::pedestrian_ahead_ = false;
 thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
 thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
+thread_local bool ForwardSimulation::sharp_turn_active_ = false;
+thread_local int ForwardSimulation::sharp_turn_recovery_counter_ = 0;
 thread_local std::string ForwardSimulation::last_leading_id_;
 std::unordered_map<std::string, bool>
     ForwardSimulation::obs_is_static_;
@@ -185,8 +187,90 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
   return true;
 }
 
+void ForwardSimulation::UpdateSharpTurnState(Frame* const frame) {
+  // === Locking (detection) ===
+  if (!sharp_turn_active_) {
+    bool should_lock = false;
+    const double ego_v = frame->planning_start_point().v();
+    const double ego_heading =
+        frame->planning_start_point().path_point().theta();
+
+    // Condition 1: lead vehicle heading diff > 80 deg AND speed < 5 m/s
+    if (LeadVehicle::Instance()->is_valided() && ego_v < 5.0) {
+      const double lead_heading =
+          LeadVehicle::Instance()->current_path_point().theta();
+      const double heading_diff =
+          std::fabs(pnc::NormalizeAngle(ego_heading - lead_heading));
+      if (heading_diff > 70.0 * M_PI / 180.0) {
+        should_lock = true;
+      }
+    }
+
+    // Condition 2: curvature radius < 100 m AND speed < 5 m/s
+    if (!should_lock && ego_v < 5.0) {
+      const double kappa =
+          frame->planning_start_point().path_point().kappa();
+      const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon
+                                     ? 1.0 / std::abs(kappa)
+                                     : std::numeric_limits<double>::max();
+      if (turn_radius < 50.0) {
+        should_lock = true;
+      }
+    }
+
+    if (should_lock) {
+      sharp_turn_active_ = true;
+      sharp_turn_recovery_counter_ = 0;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] SharpTurn: LOCKED";
+      }
+    }
+    return;
+  }
+
+  // === Recovery ===
+  constexpr double kRecoveryHeadingThreshold = 10.0 * M_PI / 180.0;  // 15 deg
+  constexpr double kRecoveryLateralDist = 0.4;                         // m
+  constexpr int kRecoveryFrames = 10;
+
+  double heading_error = std::numeric_limits<double>::max();
+  if (LeadVehicle::Instance()->is_valided()) {
+    const double ego_heading =
+        frame->planning_start_point().path_point().theta();
+    const double lead_heading =
+        LeadVehicle::Instance()->current_path_point().theta();
+    heading_error = std::fabs(pnc::NormalizeAngle(ego_heading - lead_heading));
+  }
+
+  double ego_l_dist = std::numeric_limits<double>::max();
+  auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+  if (platoon_ref_line != nullptr) {
+    pnc::SLPoint ego_sl;
+    pnc::Vec2d ego_xy(frame->planning_start_point().path_point().x(),
+                      frame->planning_start_point().path_point().y());
+    if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_sl)) {
+      ego_l_dist = std::fabs(ego_sl.l());
+    }
+  }
+
+  if (heading_error < kRecoveryHeadingThreshold &&
+      ego_l_dist < kRecoveryLateralDist) {
+    ++sharp_turn_recovery_counter_;
+  } else {
+    sharp_turn_recovery_counter_ = 0;
+  }
+
+  if (sharp_turn_recovery_counter_ >= kRecoveryFrames) {
+    sharp_turn_active_ = false;
+    sharp_turn_recovery_counter_ = 0;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] SharpTurn: UNLOCKED";
+    }
+  }
+}
+
 bool ForwardSimulation::ConstructFutures(Frame* const frame) {
-  (void)frame;
+  UpdateSharpTurnState(frame);
   futures_.clear();
   int id = 0;
   for (const auto& action_sequence : frame->eudm_data()->action_sequences()) {
@@ -367,7 +451,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
       obstacle_groups_[obst->target_lane_id()].back().is_static =
           (obs_is_static_[obst->id()] && ct.v() < 0.5) ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
-          perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;
+          perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;          
       break;
     }
   }
@@ -1411,6 +1495,15 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
     AINFO << "[EUDM/ForwardSim] EgoAgentForwardSimOneStep: turn_radius="
           << turn_radius << " kappa=" << kappa;
   }
+  // if (sharp_turn_active_ && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+  //   if (FLAGS_enable_eudm_debug_print) {
+  //     AINFO << "[EUDM/ForwardSim] sharp_turn_active_, skip FindEgosLeadingVehicle";
+  //   }
+  //   if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
+  //     leading_vehicle.first.clear();
+  //     leading_vehicle.second = LonState(1e6, 0.0, 0.0);
+  //   }
+  // } else 
   if (turn_radius < 50.0 && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
       leading_vehicle.first.clear();
@@ -2463,6 +2556,10 @@ bool ForwardSimulation::PropagateOneStep(
     // 前方有行人时额外增加 1.5m 期望跟车距离，保证安全余量
     if (pedestrian_ahead_) {
       s_desired += 1.5;
+      // 若实际跟车间距小于期望间距，强化 CACC 位置误差增益，使跟车响应更积极
+      if (leading_state(0) < s_desired) {
+        cacc_params.kP = 0.25;
+      }
     }
     desired_acc = cacc.ComputeAcceleration(
         v, leading_state(1), 0.0,
@@ -2479,7 +2576,7 @@ bool ForwardSimulation::PropagateOneStep(
     }
     //Optimize follow-to-stop braking comfort
     if (v < 1 && leading_state(1) <= 0.01 && leading_state(2) <= 0.001 &&
-        desired_acc < 0.0)
+        desired_acc < 0.0 && !pedestrian_ahead_)
     {
       if (leading_state(0) > 4.0 || braking_comfort_) {
         braking_comfort_ = true;
@@ -2541,6 +2638,15 @@ bool ForwardSimulation::PropagateOneStep(
             << " s_desired=" << s_desired
             << " desired_acc=" << desired_acc;
     }
+    // CaccForward 用于社会车辆：若 CACC 计算出的期望加速度 > 0，
+    // 则根据 obs 自身感知加速度限制，避免不合理加速。
+    if (desired_acc > 0.0) {
+      if (perception_acc < 0.0) {
+        desired_acc = 0.0;
+      } else {
+        desired_acc = std::min(desired_acc, perception_acc);
+      }
+    }
   } else if (is_cacc_forward) {
     CACCController cacc;
     CACCParameters cacc_params;
@@ -2560,7 +2666,16 @@ bool ForwardSimulation::PropagateOneStep(
             << " s_desired=" << s_desired
             << " desired_acc=" << desired_acc;
     }
-  } else {
+    // CaccForward 用于社会车辆：若 CACC 计算出的期望加速度 > 0，
+    // 则根据 obs 自身感知加速度限制，避免不合理加速。
+    if (desired_acc > 0.0) {
+      if (perception_acc < 0.0) {
+        desired_acc = 0.0;
+      } else {
+        desired_acc = std::min(desired_acc, perception_acc);
+      }
+    }
+    } else {
     desired_acc = compute_idm_acc(leading_state);
    
     if (FLAGS_enable_eudm_debug_print) {
@@ -3090,6 +3205,9 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         } else if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
                    obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
           in_front_tol = -0.2;
+        } else if (obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN) {
+          // 行人：放宽“在前方”判定
+          in_front_tol = 0.4;
         }
         if (!IsObstacleInFront(ego_box, obs.bounding_box, in_front_tol)) {
           if (FLAGS_enable_eudm_debug_print) {

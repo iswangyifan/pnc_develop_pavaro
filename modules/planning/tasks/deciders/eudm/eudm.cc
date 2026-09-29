@@ -226,6 +226,13 @@ bool EUDM::Process(
         for (int oi = 0; oi < scen.key_obstacles_size(); ++oi)
         {
           const auto &obst = scen.key_obstacles(oi);
+          // Perception geometry of this obstacle, so that the replay tool
+          // (plot_eudm_mcto_compare.py) draws its box with the real size
+          // instead of a default car size. The trajectory point below is the
+          // box centre (PerceptionObstacle.position), length is along theta.
+          AINFO << "EUDM_OBS_SIZE " << obst.id()
+                << " " << obst.obstacle().length()
+                << " " << obst.obstacle().width();
           for (int pi = 0; pi < obst.trajectory_size(); ++pi)
           {
             const auto &tp = obst.trajectory(pi);

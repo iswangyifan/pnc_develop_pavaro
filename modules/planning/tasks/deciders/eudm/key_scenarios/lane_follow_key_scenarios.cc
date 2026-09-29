@@ -260,6 +260,14 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     if (obstacle->is_occ()) {
       continue;
     }
+    // Skip obstacles already in filtered_obstcles_ (e.g. lead vehicle from V2V)
+    if (filtered_obstcles_.find(obstacle->id()) != filtered_obstcles_.end()) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id()
+              << " reason: already_in_filtered_obstcles";
+      }
+      continue;
+    }
     
     if (!IsHandledSubType(obstacle->perception_obstacle().sub_type())) {
       if (FLAGS_enable_eudm_debug_print) {
@@ -355,7 +363,7 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
       }
       continue;
     }
-
+   
     filtered_obstcles_[obstacle->id()] = obstacle;
   }
 
