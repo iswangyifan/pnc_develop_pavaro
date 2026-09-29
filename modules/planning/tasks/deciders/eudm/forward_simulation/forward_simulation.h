@@ -303,6 +303,11 @@ class ForwardSimulation {
   // of the current future.  Once true, the ego must not accelerate for all
   // remaining steps of this future.
   static thread_local bool pedestrian_ahead_;
+  // Lateral track offset for gap-based planning: once a non-zero value is
+  // computed during the simulation steps of an action, all subsequent steps
+  // reuse it without recomputation.  Reset to 0 in SimulationInit each
+  // planning cycle.
+  static thread_local double lat_track_offset_;
   
   // Dedicated state / timer for a cut-in detected at the very first state
   // (lay1 first step) of the previous forward simulation, keyed by the
