@@ -41,6 +41,7 @@ int TrajectoryEvaluator::Evaluate(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<const Obstacle*>& obstacles,
     const std::string& last_best_lane_id, double target_speed,
+    const DiscretizedTrajectory* prev_trajectory,
     std::vector<EvaluatorCandidate>* const candidates) {
   int best_index = -1;
   double min_cost = std::numeric_limits<double>::max();
@@ -83,7 +84,8 @@ int TrajectoryEvaluator::Evaluate(
 
     double cost = EvaluateSingleTrajectory(
         frame, reference_line_info, filtered_obstacles, scenario,
-        last_best_lane_id, best_eudm_cost, target_speed, &candidates->at(i));
+        last_best_lane_id, best_eudm_cost, target_speed, prev_trajectory,
+        &candidates->at(i));
 
     if (cost < min_cost) {
       min_cost = cost;
@@ -109,15 +111,10 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
     const std::vector<const Obstacle*>& obstacles,
     const EudmScenario* const scenario, const std::string& last_best_lane_id,
     double best_eudm_cost, double target_speed,
+    const DiscretizedTrajectory* prev_trajectory,
     EvaluatorCandidate* const candidate) {
-  // 横向序列算一次，贴线代价和横向一致性代价共用。
-  std::vector<double> lateral;
   const auto& candi_ref_line_info =
       frame->FindReferenceLineInfoById(candidate->lane_id);
-  if (candi_ref_line_info != nullptr) {
-    lateral = LateralProfile(candi_ref_line_info->reference_line(),
-                             candidate->states);
-  }
 
   double safety_cost =
       ComputeSafetyCost(candidate->states, obstacles, scenario,
@@ -129,10 +126,9 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
 
   double comfort_cost = ComputeComfortCost(candidate->controls);
 
-  // double lat_consistency_cost =
-  //     ComputeLateralConsistencyCost(frame, candidate->lane_id,
-  //                                   candidate->states, lateral) *
-  //     weights_.lateral_consistency();
+  double lat_consistency_cost =
+      ComputeLateralConsistencyCost(candidate->states, prev_trajectory) *
+      weights_.lateral_consistency();
 
   // double consistency_cost =
   //     ComputeConsistencyCost(frame, candidate->lane_id, last_best_lane_id) *
@@ -161,7 +157,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   //     weights_.illegal_lane_change();
 
   double total_cost = safety_cost + progress_cost + comfort_cost + eudm_cost +
-                      platoon_follow_cost;
+                      platoon_follow_cost + lat_consistency_cost;
 
   candidate->cost = total_cost;
 
@@ -175,6 +171,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
             //  << ", Reference: " << reference_cost
             //  << ", TrajDeviation: " << traj_deviation_cost
              << ", PlatoonFollow: " << platoon_follow_cost
+             << ", LatConsist: " << lat_consistency_cost
             //  << ", Illegal LC: " << illegal_lane_change_cost
              << ", Eudm: " << eudm_cost;
   ADEBUG << cost_debug.str();
@@ -713,46 +710,43 @@ std::vector<double> TrajectoryEvaluator::LateralProfile(
 }
 
 double TrajectoryEvaluator::ComputeLateralConsistencyCost(
-    Frame* const frame, const std::string& candi_lane_id,
-    const std::vector<State>& states, const std::vector<double>& lateral) {
-  if (last_lateral_lane_id_.empty() || last_lateral_.empty()) {
+    const std::vector<State>& states,
+    const DiscretizedTrajectory* prev_trajectory) {
+  // 死区放过正常的帧间抖动；上限让这项只当切换门槛，决策真要变时压得过。
+  constexpr double kDeadZone = 0.2;  // m
+  constexpr double kMaxDev = 1.0;    // m
+  if (prev_trajectory == nullptr || prev_trajectory->size() < 2) {
     return 0.0;
   }
-
-  // 基准是上一帧最优的那条参考线
-  std::vector<double> reprojected;
-  const std::vector<double>* cur = &lateral;
-  if (candi_lane_id != last_lateral_lane_id_) {
-    const auto& last_ref_line_info =
-        frame->FindReferenceLineInfoById(last_lateral_lane_id_);
-    if (last_ref_line_info == nullptr) {
-      return 0.0;
+  const auto& prev = *prev_trajectory;
+  // 两条轨迹都朝前走，线段下标单调推进；只量上一帧轨迹覆盖到的那段。
+  double max_dev = 0.0;
+  size_t seg = 0;
+  for (const auto& state : states) {
+    double dev = 0.0;
+    while (seg + 1 < prev.size()) {
+      const auto& a = prev[seg].path_point();
+      const auto& b = prev[seg + 1].path_point();
+      const Position ab(b.x() - a.x(), b.y() - a.y());
+      const Position ap(state(0) - a.x(), state(1) - a.y());
+      const double len_sq = ab.squaredNorm();
+      const double t = len_sq > 1e-6 ? ap.dot(ab) / len_sq : 2.0;
+      if (t > 1.0) {
+        ++seg;
+        continue;
+      }
+      // 落在上一帧轨迹起点之前的不算
+      if (t >= 0.0 || seg > 0) {
+        dev = (ap - pnc::Clamp(t, 0.0, 1.0) * ab).norm();
+      }
+      break;
     }
-    reprojected = LateralProfile(last_ref_line_info->reference_line(), states);
-    cur = &reprojected;
-  }
-  if (cur->empty()) {
-    return 0.0;
-  }
-
-  constexpr int kShift = 1;
-  constexpr double kDeadZone = 0.2;
-  constexpr double kMaxDiff = 2.0;
-
-  double cost = 0.0;
-  int valid_count = 0;
-  for (size_t i = 0; i + kShift < last_lateral_.size() && i < cur->size();
-       ++i) {
-    if (std::isnan((*cur)[i]) || std::isnan(last_lateral_[i + kShift])) {
-      continue;
+    if (seg + 1 >= prev.size()) {
+      break;
     }
-    const double d = pnc::Clamp(
-        std::abs((*cur)[i] - last_lateral_[i + kShift]) - kDeadZone, 0.0,
-        kMaxDiff);
-    cost += d * d;
-    ++valid_count;
+    max_dev = std::max(max_dev, dev);
   }
-  return valid_count > 0 ? cost / static_cast<double>(valid_count) : 0.0;
+  return pnc::Clamp(max_dev - kDeadZone, 0.0, kMaxDev - kDeadZone);
 }
 
 double TrajectoryEvaluator::ComputeEudmPreferenceCost(double eudm_cost,
