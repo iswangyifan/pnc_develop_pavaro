@@ -80,7 +80,21 @@ export interface TrajectoryPointDebug {
   theta: number | null;
   s: number | null;
   v: number | null;
+  a?: number | null;
   relative_time: number | null;
+  tractor_polygon?: Point2D[];
+  trailer_valid?: boolean | null;
+  trailer_polygon?: Point2D[];
+}
+
+export interface TrajectorySeriesDebug {
+  valid?: boolean | null;
+  source?: string | null;
+  coordinate_frame?: string | null;
+  lane_id?: number | null;
+  sample_dt_sec?: number | null;
+  horizon_sec?: number | null;
+  points?: TrajectoryPointDebug[];
 }
 
 export interface CollisionInfoDebug {
@@ -969,7 +983,19 @@ export interface EgoPredictedTrajectoryLayerVisibility {
   occupancyBox: boolean;
 }
 
+export interface YawRatePredictedTrajectoryLayerVisibility {
+  enabled: boolean;
+  occupancyBox: boolean;
+}
+
 export function createDefaultEgoPredictedTrajectoryLayers(): EgoPredictedTrajectoryLayerVisibility {
+  return {
+    enabled: true,
+    occupancyBox: true,
+  };
+}
+
+export function createDefaultYawRatePredictedTrajectoryLayers(): YawRatePredictedTrajectoryLayerVisibility {
   return {
     enabled: true,
     occupancyBox: true,
@@ -1030,6 +1056,8 @@ export interface SafetyGuardianDebugFrame {
   ego: EgoDebug;
   planning_trajectory: TrajectoryPointDebug[];
   control_adjusted_planning_trajectory?: TrajectoryPointDebug[];
+  yaw_rate_predicted_trajectory?: TrajectorySeriesDebug;
+  ego_lane_centerline_trajectory?: TrajectorySeriesDebug;
   ego_predicted_trajectory?: EgoPredictedTrajectoryDebug;
   ego_history_path?: HistoryTrajectoryDebug;
   lead_history_path?: HistoryTrajectoryDebug;
@@ -1077,6 +1105,8 @@ export interface LayerVisibility {
   lateralEscape: boolean;
   platoon: boolean;
   planning: boolean;
+  yawRatePredictedTrajectory: YawRatePredictedTrajectoryLayerVisibility;
+  egoLaneCenterlineTrajectory: boolean;
   egoPredictedTrajectory: EgoPredictedTrajectoryLayerVisibility;
   egoHistoryPath: boolean;
   leadHistoryPath: boolean;

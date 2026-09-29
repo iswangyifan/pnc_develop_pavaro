@@ -84,3 +84,4 @@ planning/.claude/
 bags/*
 *.zip
 CLAUDE.md
+check_deps.sh

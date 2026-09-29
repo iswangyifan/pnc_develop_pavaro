@@ -5,15 +5,23 @@
 #ifndef SAFETY_GUARDIAN_COMMON_EGO_EGO_MODEL_H_
 #define SAFETY_GUARDIAN_COMMON_EGO_EGO_MODEL_H_
 
+#include <cstdint>
 #include <vector>
 
 #include "common/ego/ego_capability_limits.h"
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/model/model_issue.h"
+#include "common/types/trajectory_point.h"
 #include "common/types/ego_state.h"
 
 namespace deepway {
 namespace safety_guardian {
+
+enum class YawRatePredictionInput {
+  FILTERED_YAW_RATE,
+  STEERING_ANGLE,
+  ZERO_YAW_RATE,
+};
 
 struct EgoModel {
   bool HasState() const { return has_state && state.valid; }
@@ -27,6 +35,13 @@ struct EgoModel {
   bool HasTimeTrajectory() const {
     return ego_predicted_trajectory.HasTimeTrajectory();
   }
+  bool HasYawRatePredictedTrajectory() const {
+    return yaw_rate_predicted_trajectory.HasTimeTrajectory();
+  }
+  bool HasEgoLaneCenterlineTrajectory() const {
+    return ego_lane_centerline_trajectory_valid &&
+           !ego_lane_centerline_trajectory.empty();
+  }
   bool HasTrailerHeading() const { return has_trailer_heading; }
   bool HasTrailerArticulation() const { return has_trailer_articulation; }
 
@@ -38,6 +53,15 @@ struct EgoModel {
   const EgoPredictedTrajectory& PredictedTrajectory() const {
     return ego_predicted_trajectory;
   }
+  const EgoPredictedTrajectory& YawRatePredictedTrajectory() const {
+    return yaw_rate_predicted_trajectory;
+  }
+  const std::vector<WorldModelTrajectoryPoint>&
+  EgoLaneCenterlineTrajectory() const {
+    return ego_lane_centerline_trajectory;
+  }
+  bool HasEgoLaneId() const { return has_ego_lane_id; }
+  int32_t EgoLaneId() const { return ego_lane_id; }
   double TrailerHeading() const { return trailer_heading; }
   double TrailerArticulationRad() const { return trailer_articulation_rad; }
   double SpeedMpsOr(double fallback) const {
@@ -74,6 +98,17 @@ struct EgoModel {
   // trajectory is the LTCP-style gate for starting/keeping lateral avoidance,
   // even while ego_predicted_trajectory follows a stored escape path.
   EgoPredictedTrajectory planning_ego_predicted_trajectory;
+  // Diagnostic yaw-rate prediction remains independent of the active safety
+  // trajectory, which may use planning geometry while autonomous.
+  EgoPredictedTrajectory yaw_rate_predicted_trajectory;
+  YawRatePredictionInput yaw_rate_prediction_input =
+      YawRatePredictionInput::FILTERED_YAW_RATE;
+  // Current ego-lane centerline in the EM vehicle frame. Longitudinal motion
+  // fields are associated with yaw_rate_predicted_trajectory by path distance.
+  bool ego_lane_centerline_trajectory_valid = false;
+  bool has_ego_lane_id = false;
+  int32_t ego_lane_id = 0;
+  std::vector<WorldModelTrajectoryPoint> ego_lane_centerline_trajectory;
 };
 
 }  // namespace safety_guardian

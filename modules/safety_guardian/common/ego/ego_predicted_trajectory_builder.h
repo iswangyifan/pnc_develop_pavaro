@@ -92,6 +92,33 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     double filtered_yaw_rate_radps,
     EgoPredictedTrajectory* predicted_path);
 
+// Diagnostic callers can keep sample polygons while skipping swept
+// envelopes, or skip collision geometry entirely.
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    bool build_collision_geometry,
+    EgoPredictedTrajectory* predicted_path);
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    bool build_collision_geometry,
+    bool build_coarse_envelopes,
+    EgoPredictedTrajectory* predicted_path);
+
 }  // namespace safety_guardian
 }  // namespace deepway
 

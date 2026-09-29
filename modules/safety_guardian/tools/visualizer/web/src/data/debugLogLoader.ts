@@ -140,6 +140,8 @@ export function parseSgControlLogLine(
       polygon: [],
     },
     planning_trajectory: [],
+    yaw_rate_predicted_trajectory: { valid: false, points: [] },
+    ego_lane_centerline_trajectory: { valid: false, points: [] },
     prediction_obstacles: [],
     occ_polygons: [],
     risk: { severity: "NONE", source: "NONE", reason: "" },
