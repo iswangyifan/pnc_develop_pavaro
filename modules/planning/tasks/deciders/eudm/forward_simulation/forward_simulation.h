@@ -74,6 +74,10 @@ class ForwardSimulation {
     double width;
     double wheel_base;
     CandidateTrajectoryPoint pt;
+    // Speed of the obstacle at the start of the simulation (the speed it has
+    // when the obstacle group is built), kept unchanged during the forward
+    // simulation.
+    double init_v = 0.0;
     std::vector<CandidateTrajectoryPoint> prediction_traj;
     // Pre-converted from prediction_traj at construction to avoid repeated
     // reserve+push_back(path_point()) loops on every simulation step.
@@ -95,6 +99,7 @@ class ForwardSimulation {
           width(_width),
           wheel_base(_wheel_base),
           pt(_pt),
+          init_v(_pt.v()),
           prediction_traj(_prediction_traj) {
       cached_path.reserve(prediction_traj.size());
       for (const auto& tp : prediction_traj) {
