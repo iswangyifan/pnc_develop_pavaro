@@ -139,6 +139,13 @@ struct DebugObstacle {
   double ay = 0.0;
   double accel_x_rel = 0.0;
   double accel_y_rel = 0.0;
+  // Perception velocity / acceleration before the CA-Kalman overwrite.
+  bool has_raw_kinematics = false;
+  double raw_vx = 0.0;
+  double raw_vy = 0.0;
+  bool raw_has_acceleration = false;
+  double raw_ax = 0.0;
+  double raw_ay = 0.0;
   double s = 0.0;
   double l = 0.0;
   double s_dot = 0.0;
@@ -247,7 +254,7 @@ struct DebugRiskTrigger {
 
 struct DebugSuggestedAction {
   LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonAction lon_action = LonAction::NONE;
+  LonNotAction lon_not_action = LonNotAction::NONE;
   bool has_min_lateral_offset_m = false;
   double min_lateral_offset_m = 1.0e9;
   bool has_target_deceleration_mps2 = false;

@@ -168,7 +168,7 @@ void TestLeftMergingLatchesAfterThreeFrames() {
                  evidence->severity == RiskSeverity::WARNING &&
                  evidence->suggested_action.lateral_not_action ==
                      LateralNotAction::NONE &&
-                 evidence->suggested_action.lon_action == LonAction::NONE,
+                 evidence->suggested_action.lon_not_action == LonNotAction::NONE,
              "cut_in+kin+ttc_lat=0.7 without collision is WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,

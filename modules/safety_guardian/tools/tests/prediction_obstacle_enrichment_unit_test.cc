@@ -387,6 +387,50 @@ void TestKeepsAyWhenInEgoLane() {
              "in-lane world ay should keep ego/Kalman lateral accel");
 }
 
+void TestParkedCarVelocitySurvivesEgoYaw() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  const double world_x = 17.5;
+  const double world_y = -11.15;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 3.11;
+  ego.lateral_speed_mps = 0.0;
+  ego.world_x = 0.0;
+  ego.world_y = 0.0;
+  ego.world_heading = 0.0;
+  ego.yaw_rate = -0.099;
+
+  WorldModelObstacle obstacle = MakeBoxObstacle(886, world_x, world_y, 6.4, 2.6);
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.14;
+  const double dt = 0.1;
+  for (int i = 0; i < 20; ++i) {
+    if (i > 0) {
+      const double heading = ego.world_heading;
+      ego.world_x += ego.speed_mps * std::cos(heading) * dt;
+      ego.world_y += ego.speed_mps * std::sin(heading) * dt;
+      ego.world_heading += ego.yaw_rate * dt;
+    }
+    const double c = std::cos(ego.world_heading);
+    const double s = std::sin(ego.world_heading);
+    const double dx = world_x - ego.world_x;
+    const double dy = world_y - ego.world_y;
+    obstacle.x = dx * c + dy * s;
+    obstacle.y = -dx * s + dy * c;
+    // Parked in the world: inertial velocity is only the small raw lateral
+    // component, expressed in the current vehicle frame.
+    obstacle.vx = -0.14 * s;
+    obstacle.vy = 0.14 * c;
+    EnrichPredictionObstacle(ego, ego.speed_mps, 1.0 + dt * i,
+                             MakeStraightPath(0.0), nullptr, options, &filter,
+                             nullptr, &obstacle);
+  }
+  ExpectTrue(std::fabs(obstacle.vy) < 0.6,
+             "ego yaw must not turn a parked car into a fast lateral mover");
+  ExpectTrue(std::fabs(obstacle.vx) < 0.6,
+             "parked car longitudinal speed stays near the raw velocity");
+}
+
 void TestZeroAyWhenSideRegion() {
   ObstacleAccelFilterState filter;
   PredictionObstacleEnrichmentOptions options;
@@ -423,6 +467,7 @@ int main() {
   deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
   deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
   deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();
+  deepway::safety_guardian::TestParkedCarVelocitySurvivesEgoYaw();
   deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
   deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
   deepway::safety_guardian::TestZeroAyWhenSideRegion();

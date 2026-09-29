@@ -19,7 +19,8 @@ namespace safety_guardian {
 struct SuggestedAction {
   // Side to suppress. NOT_LEFT / NOT_RIGHT / NOT_BOTH forbid that side.
   LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonAction lon_action = LonAction::NONE;
+  // NOT_BRAKE forbids braking. Rear-fast WARNING sets this; it is not a brake request.
+  LonNotAction lon_not_action = LonNotAction::NONE;
   // Lateral dodge floor; sign: +right / -left. nullopt = Action uses config.
   std::optional<double> min_lateral_offset_m;
   // Brake target deceleration (positive m/s^2). nullopt = Action uses box max.
@@ -124,8 +125,8 @@ inline bool ForbidsRight(LateralNotAction action) {
          action == LateralNotAction::NOT_BOTH;
 }
 
-inline bool SuggestsBrake(LonAction action) {
-  return action == LonAction::BRAKE;
+inline bool ForbidsBrake(LonNotAction action) {
+  return action == LonNotAction::NOT_BRAKE;
 }
 
 inline bool RequiresSuggestedAction(RiskSeverity severity) {
@@ -208,10 +209,12 @@ inline LateralNotAction MakeLateralNotAction(bool left, bool right) {
   return LateralNotAction::NONE;
 }
 
-inline SuggestedAction MakeSuggestedAction(bool left, bool right, bool brake) {
+inline SuggestedAction MakeSuggestedAction(bool left, bool right,
+                                          bool forbid_brake) {
   SuggestedAction action;
   action.lateral_not_action = MakeLateralNotAction(left, right);
-  action.lon_action = brake ? LonAction::BRAKE : LonAction::NONE;
+  action.lon_not_action =
+      forbid_brake ? LonNotAction::NOT_BRAKE : LonNotAction::NONE;
   return action;
 }
 
@@ -221,24 +224,17 @@ inline void FillSuggestedAction(RiskEvidence* evidence) {
   }
   const LateralNotAction lateral_not_action =
       evidence->suggested_action.lateral_not_action;
+  const LonNotAction lon_not_action = evidence->suggested_action.lon_not_action;
   const std::optional<double> min_lateral_offset_m =
       evidence->suggested_action.min_lateral_offset_m;
   const std::optional<double> target_deceleration_mps2 =
       evidence->suggested_action.target_deceleration_mps2;
   evidence->suggested_action = SuggestedAction{};
   evidence->suggested_action.lateral_not_action = lateral_not_action;
+  evidence->suggested_action.lon_not_action = lon_not_action;
   evidence->suggested_action.min_lateral_offset_m = min_lateral_offset_m;
   evidence->suggested_action.target_deceleration_mps2 =
       target_deceleration_mps2;
-  if (!RequiresSuggestedAction(evidence->severity)) {
-    return;
-  }
-  if (const auto* collision =
-          std::get_if<ObstacleCollisionDetails>(&evidence->details)) {
-    if (collision->direction == RiskDirection::FRONT) {
-      evidence->suggested_action.lon_action = LonAction::BRAKE;
-    }
-  }
 }
 
 inline RiskDirection DirectionFromSides(bool left, bool right) {

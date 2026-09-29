@@ -80,9 +80,8 @@ bool CurrentlySideOrigin(const WorldModelObstacle& obstacle) {
   if (obstacle.region.front_driving_area) {
     return false;
   }
-  return obstacle.region.ego_left_area || obstacle.region.ego_right_area ||
-         obstacle.region.left_front_cut_in_area ||
-         obstacle.region.right_front_cut_in_area;
+  // Cut-in polygons do not block FRONT_* from FCW.
+  return obstacle.region.ego_left_area || obstacle.region.ego_right_area;
 }
 
 bool CurrentlyNonCorridorOrigin(const WorldModelObstacle& obstacle) {
@@ -100,10 +99,8 @@ bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
     const CollisionContactRegion region =
         obstacle.collision_info.contact_region;
     if (IsFrontContactRegion(region)) {
-      // Future FRONT_* overlap is not enough: a rear overtake or adjacent-lane
-      // graze can still contact the tractor nose. FCW needs a currently-front
-      // origin. Side / cut-in objects stay with side-squeeze and potential
-      // cut-in. Unknown-region FRONT contact still classifies as corridor.
+      // FRONT_* contact enters the corridor unless the target is currently
+      // behind or beside the body. Cut-in area does not exclude it.
       if (CurrentlyNonCorridorOrigin(obstacle)) {
         return false;
       }

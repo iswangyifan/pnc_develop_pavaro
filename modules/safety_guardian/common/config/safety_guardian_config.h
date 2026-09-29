@@ -530,6 +530,8 @@ struct PotentialCutInAlarmConfig {
   bool enabled = true;
   // ROI is left/right_front_cut_in_area only (not front_driving_area).
   std::size_t consecutive_frames = 3;
+  // Lateral closing toward ego. TTC and collision only.
+  // Occupancy (0 ≤ SideGapM ≤ warning_gap_m) does not use this gate.
   double min_lat_closing_mps = 0.4;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
@@ -538,13 +540,15 @@ struct PotentialCutInAlarmConfig {
   bool use_frenet_lat_ttc = true;
   // Body AND velocity must point toward the path by at least this (deg) on
   // the TTC path (gap > warning_gap_m). Occupancy in [0, warning_gap] skips
-  // heading. Same inward sign is implied by both signed-inward ≥ threshold.
+  // heading and min_lat_closing_mps. Same inward sign is implied by both
+  // signed-inward ≥ threshold.
   // 0 disables.
   double min_inward_heading_deg = 4.0;
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
-  // WARNING = (lateral TTC AND arrival-time longitudinal window)
-  //          OR squeeze-style occupancy: 0 ≤ SideGapM ≤ warning_gap_m.
+  // WARNING = (lateral TTC AND arrival-time longitudinal window; needs
+  //            min_lat_closing_mps)
+  //          OR occupancy: 0 ≤ SideGapM ≤ warning_gap_m (no lat-closing gate).
   // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
   // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
   // IMMINENT / CRITICAL = collision TTC AND lateral TTC (no absolute gap bands).

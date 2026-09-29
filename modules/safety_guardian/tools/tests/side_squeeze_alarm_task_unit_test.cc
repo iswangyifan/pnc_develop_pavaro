@@ -203,7 +203,7 @@ void TestSoftTtcWarningRequiresSideArea() {
   ExpectTrue(evidence != nullptr &&
                  evidence->suggested_action.lateral_not_action ==
                      LateralNotAction::NONE &&
-                 evidence->suggested_action.lon_action == LonAction::NONE,
+                 evidence->suggested_action.lon_not_action == LonNotAction::NONE,
              "WARNING squeeze does not fill SuggestedAction");
 }
 
@@ -618,7 +618,7 @@ void TestBothSidesSqueezeSetsBothNotAction() {
   ExpectTrue(evidence != nullptr &&
                  evidence->suggested_action.lateral_not_action ==
                      LateralNotAction::NONE &&
-                 evidence->suggested_action.lon_action == LonAction::NONE,
+                 evidence->suggested_action.lon_not_action == LonNotAction::NONE,
              "WARNING both-side squeeze does not fill SuggestedAction");
 }
 

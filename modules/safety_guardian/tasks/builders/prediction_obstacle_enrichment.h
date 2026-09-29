@@ -41,7 +41,7 @@ struct PredictionObstacleEnrichmentOptions {
   double crossing_min_lat_closing_mps = 0.3;
 
   // Cut-in second gate: lateral closing toward ego, same-direction traffic.
-  double cut_in_min_lat_closing_mps = 0.1;
+  double cut_in_min_lat_closing_mps = 0.01;
   // Obstacle velocity along ego +x (absolute, not relative) must exceed this.
   double cut_in_min_forward_speed_mps = 1.0;
 
@@ -80,9 +80,19 @@ struct ObstacleAxisKalmanState {
 };
 
 // Cross-frame kinematic filter: ego-frame lon/lat relative p-v-a.
+// prev_world_* is the ego pose of the frame that owns lon/lat, so the next
+// update can move that state into the new vehicle frame before predicting.
 struct ObstacleAccelFilterState {
   bool has_prev = false;
   double prev_time_sec = 0.0;
+  bool has_ego_pose = false;
+  double prev_world_x = 0.0;
+  double prev_world_y = 0.0;
+  double prev_world_heading = 0.0;
+  double prev_speed_mps = 0.0;
+  double prev_lateral_speed_mps = 0.0;
+  double prev_acceleration_mps2 = 0.0;
+  double prev_lateral_acceleration_mps2 = 0.0;
   ObstacleAxisKalmanState lon;
   ObstacleAxisKalmanState lat;
 };
@@ -104,7 +114,10 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // predicted-path reference, SL-based TTC/THW, and EgoRegionMap overlap flags
 // on |obstacle|.
 // Relative lon/lat (p,v,a) are always estimated by a CA Kalman that trusts
-// position more than radar velocity. Perception ax/ay are ignored.
+// position more than radar velocity. The state lives in the vehicle frame, so
+// each update first carries it through ego motion into the current vehicle
+// frame; ego yaw is not treated as obstacle lateral speed. Perception ax/ay
+// are ignored.
 // has_acceleration is set true after the internal estimate is written.
 // World-frame ay is then zeroed for adjacent-lane / large-|SL_l| objects so
 // kinematic collision cannot pull a neighbor into ego; accel_y_rel is kept.

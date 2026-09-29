@@ -507,19 +507,13 @@ function suggestedActionFields(
     {
       label: "lateral_not_action",
       value: formatText(
-        action?.lateral_not_action ??
-          action?.lateral_action ??
-          evidence.lateral_not_action ??
-          evidence.lateral_action,
+        action?.lateral_not_action ?? evidence.lateral_not_action,
       ),
     },
     {
-      label: "lon_action",
+      label: "lon_not_action",
       value: formatText(
-        action?.lon_action ??
-          action?.lon_not_action ??
-          evidence.lon_action ??
-          evidence.lon_not_action,
+        action?.lon_not_action ?? evidence.lon_not_action,
       ),
     },
     {
