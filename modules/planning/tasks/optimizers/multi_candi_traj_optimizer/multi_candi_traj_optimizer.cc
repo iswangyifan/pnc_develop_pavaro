@@ -131,7 +131,6 @@ bool MultiCandiTrajOptimizer::ProcessPathSpeedPostOptimization(
   last_states_ = std::move(optimized_states);
   last_controls_ = std::move(optimized_controls);
   consecutive_fallback_count_ = 0;
-  evaluator_.SetLastLateralProfile("", {});
   ADEBUG << "[MultiCandiOpt] path-speed post optimization accepted, lane_id="
          << last_best_lane_id_;
   return true;
@@ -501,9 +500,10 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
   }
   ADEBUG << "[MultiCandiOpt] target_speed=" << target_speed
          << " cruise=" << reference_line_info->cruise_speed();
-  int best_idx =
-      evaluator_.Evaluate(frame, reference_line_info, obstacles,
-                          last_best_lane_id_, target_speed, &eval_candidates);
+  int best_idx = evaluator_.Evaluate(
+      frame, reference_line_info, obstacles, last_best_lane_id_, target_speed,
+      internal_ ? &internal_->publishable_trajectory() : nullptr,
+      &eval_candidates);
 
   if (best_idx < 0 || best_idx >= static_cast<int>(candidates_.size())) {
     AERROR << "Evaluator failed to select a valid trajectory. Generating "
@@ -513,7 +513,6 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = reference_line_info->path_id();
-    evaluator_.SetLastLateralProfile("", {});
     ADEBUG << "Generated emergency stop trajectory, set last_best_lane_id_: "
            << last_best_lane_id_;
   } else {
@@ -525,13 +524,6 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = candidates_[target_index].lane_id;
-    if (candidates_[target_index].ref_line_info != nullptr) {
-      evaluator_.SetLastLateralProfile(
-          last_best_lane_id_,
-          TrajectoryEvaluator::LateralProfile(
-              candidates_[target_index].ref_line_info->reference_line(),
-              all_optimized_states[target_index]));
-    }
     // 留作 EUDM 断供时的兜底素材。
     last_states_ = all_optimized_states[target_index];
     last_controls_ = all_optimized_controls[target_index];
@@ -578,7 +570,6 @@ bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
 
   AWARN << "[MultiCandiOpt] reuse last trajectory, consecutive="
         << consecutive_fallback_count_;
-  evaluator_.SetLastLateralProfile("", {});
   if (!GetOptimizedTrajectory(states, controls, reference_line_info)) {
     return GenerateEmergencyStopTrajectory(reference_line_info);
   }
