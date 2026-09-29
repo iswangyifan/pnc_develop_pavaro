@@ -347,7 +347,6 @@ bool SpeedDecider::MakeObjectsDecision(const SpeedData* speed_data) {
           mutable_obstacle->mutable_longitudinal_decision();
       UpdateObjectStopDecision(st_boundary, stop_decision);
     } else {
-      // 优先沿用 path_decider 已设置的 STOP 决策（领航车停止时）
       if (mutable_obstacle->longitudinal_decision().has_stop()) {
         ADEBUG << "leading vehicle keep path_decider stop decision";
       } else if (IsFollowTooClose(*mutable_obstacle)) {
@@ -1027,7 +1026,11 @@ bool SpeedDecider::FindTargetObstacle() {
     ADEBUG << "find stop obstacle, id: " << stop_obstacle_->id();
   }
 
-  if (stop_obstacle_ && LeadVehicle::Instance()->is_valided()) {
+  const bool is_stop_obstacle_path_end_wall =
+      stop_obstacle_ != nullptr &&
+      stop_obstacle_->id().compare(0, 7, "8000000") == 0;
+  if (stop_obstacle_ && LeadVehicle::Instance()->is_valided() &&
+      !is_stop_obstacle_path_end_wall) {
     SLBoundary stop_sl_boundary;
     if (reference_line_info_->reference_line().GetSLBoundary(
             stop_obstacle_->bounding_box(), &stop_sl_boundary)) {
@@ -1041,6 +1044,10 @@ bool SpeedDecider::FindTargetObstacle() {
         has_stop_obstacle_ = true;
       }
     }
+  } else if (is_stop_obstacle_path_end_wall) {
+    ADEBUG << "ignore path end stop wall for target obstacle, stop_obstacle_id: "
+           << stop_obstacle_->id() << ", keep target_obstacle id: "
+           << (target_obstacle_ != nullptr ? target_obstacle_->id() : "null");
   }
 
   if (target_obstacle_) {
@@ -1948,11 +1955,19 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
       if (!stop_obstacle_->is_virtual()) {
         stop_s_obs_actural = std::max(stop_s_obs_actural - safe_distance, 0.0);
       }
-      reference_line_info_->set_min_stop_distance(stop_s_obs_actural);
-      ADEBUG << "[min stop distance]stop-s_obs: " << stop_s_obs_actural;
+      const std::string& stop_obstacle_id = stop_obstacle_->id();
+      const bool is_path_end_stop_wall =
+          stop_obstacle_id.compare(0, 7, "8000000") == 0;
+      if (is_path_end_stop_wall) {
+        ADEBUG << "[min stop distance] skip path end stop wall, "
+                  "stop_obstacle_id: "
+               << stop_obstacle_id << ", stop-s_obs: " << stop_s_obs_actural;
+      } else {
+        reference_line_info_->set_min_stop_distance(stop_s_obs_actural);
+        ADEBUG << "[min stop distance]stop-s_obs: " << stop_s_obs_actural;
+      }
     }
 
-    // 后备：如果领航车 ST 边界为 STOP 但 FindTargetObstacle 未捕获，直接计算距离
     if (!(has_stop_obstacle_ && stop_obstacle_) &&
         LeadVehicle::Instance()->is_valided()) {
       const auto& lv_st = LeadVehicle::Instance()->obstacle_ptr()->st_boundary();
