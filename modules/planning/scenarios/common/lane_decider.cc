@@ -2387,6 +2387,16 @@ pnc::LaneOrder LaneDecider::EstimateLeaderLaneOrder(
 }
 
 bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
+  // // 非正常控制情况下，强制不跟车
+  // if (hnp_work_status_ != pnc::HNPStatus::HNP_CONTROL && 
+  //     hnp_work_status_ != pnc::HNPStatus::HNP_MRM_1 &&
+  //     hnp_work_status_ != pnc::HNPStatus::HNP_MRM_2 &&
+  //     hnp_work_status_ != pnc::HNPStatus::HNP_MRM_3) {
+  //   prioritize_follow_leader_ = false;
+  //   ADEBUG << "HNP not working, force prioritize_follow_leader_ = false";
+  //   return false;
+  // }
+
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
@@ -2548,14 +2558,48 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     }
   }
 
+  // 安全校验双向迟滞逻辑：
+  // - 降级触发：连续 5 帧不安全 → prioritize_follow_leader_ = false
+  // - 恢复触发：连续 5 帧安全 → prioritize_follow_leader_ = true
   if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
       prioritize_follow_leader_ && !is_platoon_in_same_lane_) {
-    if (!CheckFollowLeaderTrajSafety(frame)) {
-      ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
-                "false";
-      prioritize_follow_leader_ = false;
+    if (CheckFollowLeaderTrajSafety(frame)) {
+      follow_leader_safe_counter_++;
+      follow_leader_unsafe_counter_ = 0;
+      ADEBUG << "safety check passed, safe_counter: " << follow_leader_safe_counter_;
+      if (follow_leader_safety_ || follow_leader_safe_counter_ >= 5) {
+        // prioritize_follow_leader_ = true;
+        follow_leader_safety_ = true;
+        follow_leader_safe_counter_ = 0;
+        ADEBUG << "set follow_leader_safety_ to true";
+      } else {
+        prioritize_follow_leader_ = false;
+      }
+    } else {
+      follow_leader_unsafe_counter_++;
+      follow_leader_safe_counter_ = 0;
+      ADEBUG << "safety check failed, unsafe_counter: " << follow_leader_unsafe_counter_;
+      if (!follow_leader_safety_ || follow_leader_unsafe_counter_ >= 5) {
+        prioritize_follow_leader_ = false;
+        follow_leader_safety_ = false;
+        follow_leader_unsafe_counter_ = 0;
+        ADEBUG << "degrade prioritize_follow_leader_ to false";
+      }
     }
+  } else {
+    follow_leader_unsafe_counter_ = 0;
+    follow_leader_safe_counter_ = 0;
+    follow_leader_safety_ = false;
   }
+
+  // if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
+  //     prioritize_follow_leader_ && !is_platoon_in_same_lane_) {
+  //   if (!CheckFollowLeaderTrajSafety(frame)) {
+  //     ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
+  //               "false";
+  //     prioritize_follow_leader_ = false;
+  //   }
+  // }
   return true;
 }
 

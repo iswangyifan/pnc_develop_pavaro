@@ -284,6 +284,11 @@ class LaneDecider {
 
   bool lane_change_for_traffic_light_ = false;
   bool is_platoon_in_same_lane_ = true;
+
+  // 参考线切换时间迟滞
+  int follow_leader_unsafe_counter_ = 0;  // 连续不安全帧计数
+  int follow_leader_safe_counter_ = 0;    // 连续安全帧计数
+  bool follow_leader_safety_ = false;  // 安全校验降级标志
 };
 
 }  // namespace planning
