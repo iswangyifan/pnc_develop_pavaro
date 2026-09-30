@@ -1075,6 +1075,9 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   const double vehicle_x_diff = vehicle_x - prev_vehicle_x_;
   const double vehicle_y_diff = vehicle_y - prev_vehicle_y_;
   const double vehicle_heading_diff = vehicle_heading - prev_vehicle_heading_;
+  const double position_diff_speed = pnc::TruckStateProvider::speed() * FLAGS_control_period;
+  const double position_diff_local = sqrt(vehicle_x_diff * vehicle_x_diff + 
+                                          vehicle_y_diff * vehicle_y_diff);
   prev_vehicle_x_ = vehicle_x;
   prev_vehicle_y_ = vehicle_y;
   prev_vehicle_heading_ = vehicle_heading;
@@ -1096,6 +1099,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     (*nv_ptr_)["vehicle_x_diff"] = vehicle_x_diff;
     (*nv_ptr_)["vehicle_y_diff"] = vehicle_y_diff;
     (*nv_ptr_)["vehicle_heading_diff"] = vehicle_heading_diff;
+    (*nv_ptr_)["position_diff_local"] = position_diff_local;
+    (*nv_ptr_)["position_diff_speed"] = position_diff_speed;
+    (*nv_ptr_)["x_diff_speed"] = position_diff_speed * cos(vehicle_heading);
+    (*nv_ptr_)["y_diff_speed"] = position_diff_speed * sin(vehicle_heading);
   }
   ADEBUG << "vehicle_speed: " << pnc::TruckStateProvider::speed();
   ADEBUG << "vehicle_x: " << vehicle_x;
@@ -1104,6 +1111,10 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   ADEBUG << "vehicle_x_diff: " << vehicle_x_diff;
   ADEBUG << "vehicle_y_diff: " << vehicle_y_diff;
   ADEBUG << "vehicle_heading_diff: " << vehicle_heading_diff;
+  ADEBUG << "position_diff_local: " << position_diff_local;
+  ADEBUG << "position_diff_speed: " << position_diff_speed;
+  ADEBUG << "x_diff_speed: " << position_diff_speed * cos(vehicle_heading);
+  ADEBUG << "y_diff_speed: " << position_diff_speed * sin(vehicle_heading);
 
   // trajectory analyzer
   trajectory_analyzer_.Update(local_view.trajectory.get());
