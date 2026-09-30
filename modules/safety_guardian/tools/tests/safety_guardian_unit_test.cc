@@ -794,6 +794,9 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default collision trajectory horizon");
   ExpectTrue(config.prediction_obstacle_collision.use_kinematic_trajectory,
              "prediction kinematic trajectory enabled by default");
+  ExpectTrue(config.prediction_obstacle_collision.obstacle_velocity_source ==
+                 ObstacleVelocitySource::kKalman,
+             "prediction obstacle velocity source defaults to kalman");
   ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
              "default OCC warning TTC");
   ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,

@@ -314,6 +314,14 @@ LateralEscapeOption SearchMinimumValidEscapeOption(
     if (IsBetterLateralEscapeOption(option, best_option)) {
       best_option = option;
     }
+    if (OptionRejectedForLateralAcceleration(option)) {
+      if (debug != nullptr && debug->blocked_reason.find("side pruned") ==
+                                  std::string::npos) {
+        debug->blocked_reason =
+            option.blocked_reason + "; side pruned: excessive lateral acceleration";
+      }
+      break;
+    }
   }
 
   return best_option;

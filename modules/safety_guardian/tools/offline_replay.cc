@@ -465,6 +465,10 @@ void FillDebugLateralEscape(const Frame& processing_frame,
   target->evaluated = source.evaluated;
   target->selected_direction = source.selected_direction;
   target->selected_candidate_id = source.selected_candidate_id;
+  target->current_target_valid = source.current_target_valid;
+  target->sticky_target_l_m = source.sticky_target_l_m;
+  target->current_target_l_m = source.current_target_l_m;
+  target->current_target_dl_m = source.current_target_dl_m;
   target->trajectory_point_count = source.trajectory_point_count;
   target->search_trajectory_point_count = source.search_trajectory_point_count;
   target->obstacle_polygon_count = source.obstacle_polygon_count;
@@ -568,6 +572,22 @@ DebugObstacle BuildDebugPredictionObstacle(
       processed != nullptr ? *processed : obstacle;
   debug_obstacle.vx = kinematics.vx;
   debug_obstacle.vy = kinematics.vy;
+  debug_obstacle.native_vx = kinematics.native_vx;
+  debug_obstacle.native_vy = kinematics.native_vy;
+  debug_obstacle.kalman_vx = kinematics.kalman_vx;
+  debug_obstacle.kalman_vy = kinematics.kalman_vy;
+  debug_obstacle.fitted_vx = kinematics.fitted_vx;
+  debug_obstacle.fitted_vy = kinematics.fitted_vy;
+  debug_obstacle.fitted_heading = kinematics.fitted_heading;
+  debug_obstacle.has_fitted_velocity = kinematics.has_fitted_velocity;
+  debug_obstacle.velocity_source = kinematics.velocity_source;
+  debug_obstacle.history_ego_frame.reserve(kinematics.history_ego_frame.size());
+  for (const auto& point : kinematics.history_ego_frame) {
+    DebugPoint2D debug_point;
+    debug_point.x = point.x;
+    debug_point.y = point.y;
+    debug_obstacle.history_ego_frame.emplace_back(debug_point);
+  }
   debug_obstacle.has_acceleration = kinematics.has_acceleration;
   debug_obstacle.ax = kinematics.ax;
   debug_obstacle.ay = kinematics.ay;
@@ -636,6 +656,17 @@ DebugObstacle BuildDebugPredictionObstacle(
     if (!debug_trajectory.points.empty()) {
       debug_obstacle.prediction_trajectories.emplace_back(debug_trajectory);
     }
+  }
+
+  debug_obstacle.polygon_points.reserve(obstacle.polygon_points.size());
+  for (const auto& point : obstacle.polygon_points) {
+    if (!geometry::IsFinite(point.x) || !geometry::IsFinite(point.y)) {
+      continue;
+    }
+    DebugPoint2D debug_point;
+    debug_point.x = point.x;
+    debug_point.y = point.y;
+    debug_obstacle.polygon_points.emplace_back(debug_point);
   }
 
   if (obstacle.length > 1.0e-3 && obstacle.width > 1.0e-3 &&

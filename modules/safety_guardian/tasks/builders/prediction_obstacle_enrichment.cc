@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <unordered_map>
 #include <utility>
@@ -687,6 +688,130 @@ void UpdateObstacleKinematicFilter(
   obstacle->has_acceleration = true;
 }
 
+void AppendObstacleHistorySample(double timestamp_sec, const EgoState& ego,
+                                 const WorldModelObstacle& obstacle,
+                                 double window_sec,
+                                 ObstacleHistoryBuffer* history) {
+  if (history == nullptr || !std::isfinite(timestamp_sec) ||
+      !IsFiniteWorldPose(ego) || !std::isfinite(obstacle.x) ||
+      !std::isfinite(obstacle.y)) {
+    return;
+  }
+  ObstacleHistorySample sample;
+  sample.t = timestamp_sec;
+  sample.ego_world_x = ego.world_x;
+  sample.ego_world_y = ego.world_y;
+  sample.ego_world_heading = ego.world_heading;
+  sample.obstacle_x = obstacle.x;
+  sample.obstacle_y = obstacle.y;
+  history->samples.push_back(sample);
+
+  const double window = std::max(0.0, window_sec);
+  while (!history->samples.empty() &&
+         timestamp_sec - history->samples.front().t > window) {
+    history->samples.erase(history->samples.begin());
+  }
+}
+
+geom::Point2D HistorySampleToCurrentEgo(const ObstacleHistorySample& sample,
+                                        const EgoState& ego_now) {
+  const EgoFrameAxes prev_axes = MakeAxes(sample.ego_world_heading);
+  const geom::Point2D p_ego = {sample.obstacle_x, sample.obstacle_y};
+  const geom::Point2D p_world_offset =
+      EgoVectorToWorld(p_ego.x, p_ego.y, prev_axes);
+  return WorldPointToEgo(sample.ego_world_x + p_world_offset.x,
+                         sample.ego_world_y + p_world_offset.y,
+                         ego_now.world_x, ego_now.world_y,
+                         MakeAxes(ego_now.world_heading));
+}
+
+void FitObstacleVelocityFromHistory(
+    const EgoState& ego, const ObstacleHistoryBuffer& history,
+    const PredictionObstacleEnrichmentOptions& options,
+    WorldModelObstacle* obstacle) {
+  obstacle->has_fitted_velocity = false;
+  obstacle->fitted_vx = 0.0;
+  obstacle->fitted_vy = 0.0;
+  obstacle->fitted_heading = 0.0;
+  obstacle->history_ego_frame.clear();
+  if (history.samples.empty() || !IsFiniteWorldPose(ego)) {
+    return;
+  }
+
+  std::vector<geom::Point2D> points;
+  points.reserve(history.samples.size());
+  obstacle->history_ego_frame.reserve(history.samples.size());
+  for (const auto& sample : history.samples) {
+    const geom::Point2D p = HistorySampleToCurrentEgo(sample, ego);
+    points.push_back(p);
+    WorldModelObstacle::HistoryEgoPoint debug_point;
+    debug_point.x = p.x;
+    debug_point.y = p.y;
+    obstacle->history_ego_frame.push_back(debug_point);
+  }
+
+  const std::size_t min_points = std::max<std::size_t>(2, options.fitted_min_points);
+  if (points.size() < min_points) {
+    return;
+  }
+  const double dt = history.samples.back().t - history.samples.front().t;
+  if (!std::isfinite(dt) || dt < std::max(0.0, options.fitted_min_dt_sec)) {
+    return;
+  }
+  const double dx = points.back().x - points.front().x;
+  const double dy = points.back().y - points.front().y;
+  if (!std::isfinite(dx) || !std::isfinite(dy)) {
+    return;
+  }
+  const double displacement = std::hypot(dx, dy);
+  if (displacement < std::max(0.0, options.fitted_min_displacement_m)) {
+    return;
+  }
+
+  const double heading = std::atan2(dy, dx);
+  const double speed = displacement / dt;
+  obstacle->fitted_heading = heading;
+  obstacle->fitted_vx = speed * std::cos(heading);
+  obstacle->fitted_vy = speed * std::sin(heading);
+  obstacle->has_fitted_velocity = true;
+}
+
+void ApplySelectedObstacleVelocity(
+    const PredictionObstacleEnrichmentOptions& options, bool is_virtual,
+    WorldModelObstacle* obstacle) {
+  const char* source_name = ObstacleVelocitySourceName(options.velocity_source);
+  if (is_virtual) {
+    obstacle->vx = obstacle->native_vx;
+    obstacle->vy = obstacle->native_vy;
+    obstacle->velocity_source = "native";
+    return;
+  }
+  switch (options.velocity_source) {
+    case ObstacleVelocitySource::kNative:
+      obstacle->vx = obstacle->native_vx;
+      obstacle->vy = obstacle->native_vy;
+      obstacle->velocity_source = source_name;
+      break;
+    case ObstacleVelocitySource::kFitted:
+      if (obstacle->has_fitted_velocity) {
+        obstacle->vx = obstacle->fitted_vx;
+        obstacle->vy = obstacle->fitted_vy;
+        obstacle->velocity_source = source_name;
+      } else {
+        obstacle->vx = obstacle->kalman_vx;
+        obstacle->vy = obstacle->kalman_vy;
+        obstacle->velocity_source = "kalman";
+      }
+      break;
+    case ObstacleVelocitySource::kKalman:
+    default:
+      obstacle->vx = obstacle->kalman_vx;
+      obstacle->vy = obstacle->kalman_vy;
+      obstacle->velocity_source = "kalman";
+      break;
+  }
+}
+
 }  // namespace
 
 std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
@@ -713,7 +838,8 @@ void EnrichPredictionObstacle(
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
     ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
-    WorldModelObstacle* obstacle, bool* frenet_projected) {
+    WorldModelObstacle* obstacle, bool* frenet_projected,
+    ObstacleHistoryBuffer* history) {
   if (frenet_projected != nullptr) {
     *frenet_projected = false;
   }
@@ -721,23 +847,41 @@ void EnrichPredictionObstacle(
     return;
   }
 
+  obstacle->native_vx = obstacle->vx;
+  obstacle->native_vy = obstacle->vy;
+  obstacle->kalman_vx = 0.0;
+  obstacle->kalman_vy = 0.0;
+  obstacle->has_fitted_velocity = false;
+  obstacle->fitted_vx = 0.0;
+  obstacle->fitted_vy = 0.0;
+  obstacle->fitted_heading = 0.0;
+  obstacle->history_ego_frame.clear();
+  obstacle->velocity_source.clear();
+
   // ----- 1) Geometry: oriented box + named corners -----
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
 
-  // ----- 2) Ego-frame relative kinematics (CA Kalman; ignore perception a) -----
-  // Virtual-scene objects already publish vehicle-frame (vx, vy) with heading
-  // = atan2(vy, vx). The filter treats those as inertial world velocity and
-  // subtracts loc.linear_velocity; after AES those frames diverge and the
-  // drawn arrow jitters away from the box heading.
+  // ----- 2) Velocity: native snapshot, 1 s history fit, CA Kalman, then switch
   if (!obstacle->is_virtual) {
+    AppendObstacleHistorySample(timestamp_sec, ego, *obstacle,
+                                options.history_window_sec, history);
+    if (history != nullptr) {
+      FitObstacleVelocityFromHistory(ego, *history, options, obstacle);
+    }
     UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
                                   obstacle);
+    obstacle->kalman_vx = obstacle->vx;
+    obstacle->kalman_vy = obstacle->vy;
   } else {
+    if (history != nullptr) {
+      history->samples.clear();
+    }
     obstacle->has_acceleration = false;
     obstacle->ax = 0.0;
     obstacle->ay = 0.0;
   }
+  ApplySelectedObstacleVelocity(options, obstacle->is_virtual, obstacle);
   const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
   const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
@@ -883,6 +1027,25 @@ void PruneObstacleSlWarmStarts(
   for (auto it = warm_starts->begin(); it != warm_starts->end();) {
     if (alive.find(it->first) == alive.end()) {
       it = warm_starts->erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void PruneObstacleHistories(const std::vector<WorldModelObstacle>& obstacles,
+                            ObstacleHistoryMap* histories) {
+  if (histories == nullptr || histories->empty()) {
+    return;
+  }
+  std::unordered_map<uint32_t, bool> alive;
+  alive.reserve(obstacles.size());
+  for (const auto& obstacle : obstacles) {
+    alive[obstacle.id] = true;
+  }
+  for (auto it = histories->begin(); it != histories->end();) {
+    if (alive.find(it->first) == alive.end()) {
+      it = histories->erase(it);
     } else {
       ++it;
     }

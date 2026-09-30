@@ -132,8 +132,19 @@ struct DebugObstacle {
   double x = 0.0;
   double y = 0.0;
   double heading = 0.0;
+  // 自车系速度：vx/vy 是选用结果；native 感知原值；kalman 滤波后；fitted 1 s 位置拟合。
   double vx = 0.0;
   double vy = 0.0;
+  double native_vx = 0.0;
+  double native_vy = 0.0;
+  double kalman_vx = 0.0;
+  double kalman_vy = 0.0;
+  double fitted_vx = 0.0;
+  double fitted_vy = 0.0;
+  double fitted_heading = 0.0;
+  bool has_fitted_velocity = false;
+  std::string velocity_source;
+  std::vector<DebugPoint2D> history_ego_frame;
   bool has_acceleration = false;
   double ax = 0.0;
   double ay = 0.0;
@@ -157,6 +168,7 @@ struct DebugObstacle {
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
   std::vector<DebugPoint2D> polygon;
+  std::vector<DebugPoint2D> polygon_points;
   std::vector<PredictionTrajectory> prediction_trajectories;
   DebugCollisionInfo collision_info;
   DebugObstacleRegion region;
@@ -530,6 +542,10 @@ struct DebugLateralEscape {
   bool evaluated = false;
   std::string selected_direction;
   std::string selected_candidate_id;
+  bool current_target_valid = false;
+  double sticky_target_l_m = 0.0;
+  double current_target_l_m = 0.0;
+  double current_target_dl_m = 0.0;
   uint64_t trajectory_point_count = 0;
   uint64_t search_trajectory_point_count = 0;
   uint64_t obstacle_polygon_count = 0;

@@ -13,7 +13,9 @@
 #include "tasks/action/lateral_escape/lateral_escape_dynamics.h"
 #include "tasks/action/lateral_escape/lateral_escape_scene.h"
 #include "tasks/action/lateral_escape/lateral_escape_search.h"
+#include "tasks/action/lateral_escape/lateral_escape_option.h"
 #include "tasks/action/lateral_escape/lateral_escape_path.h"
+#include "tasks/action/lateral_escape/target_l_slew.h"
 #include "tasks/action/control/lateral_tracker.h"
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/search_space_task.h"
@@ -609,6 +611,61 @@ void TestLtcpAnalyticAyRejectsExcessiveAcceleration() {
                  std::string::npos,
              "analytic ay check should reject over-limit quintic");
   ExpectTrue(plan.max_frenet_ay_mps2 > 0.01, "recorded ay should exceed the cap");
+}
+
+void TestOptionRejectedForLateralAccelerationReasons() {
+  LateralEscapeOption option;
+  option.blocked_reason = "ltcp excessive lateral acceleration";
+  ExpectTrue(OptionRejectedForLateralAcceleration(option),
+             "LTCP analytic ay reject should prune the side");
+  option.blocked_reason = "lateral acceleration exceeds capability limit";
+  ExpectTrue(OptionRejectedForLateralAcceleration(option),
+             "dynamics ay reject should prune the side");
+  option.blocked_reason = "obstacle/OCC overlap";
+  ExpectTrue(!OptionRejectedForLateralAcceleration(option),
+             "collision reject must not prune the side");
+  option.valid = true;
+  option.blocked_reason = "ltcp excessive lateral acceleration";
+  ExpectTrue(!OptionRejectedForLateralAcceleration(option),
+             "a valid option is never an ay prune");
+}
+
+void TestSearchStopsSideAfterAnalyticAyReject() {
+  EgoModel ego_model;
+  ego_model.has_chassis = true;
+  ego_model.chassis.valid = true;
+  ego_model.chassis.speed_mps = 10.0;
+  EgoCapabilityLimits limits;
+  limits.valid = true;
+  limits.max_lateral_acceleration_mps2 = 0.01;
+  LateralEscapeConfig escape_config;
+  escape_config.max_consider_path_s_m = 40.0;
+  escape_config.lateral_shift_m = 1.0;
+  escape_config.dynamics_validation_enabled = false;
+  EgoGeometryConfig ego_geometry;
+  ego_geometry.ego_half_width_m = 1.0;
+  ego_geometry.ego_front_offset_m = 1.0;
+  ego_geometry.ego_rear_offset_m = 1.0;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+  LateralEscapeSideDebug side_debug;
+  std::vector<LateralEscapeSideDebug> candidates;
+  const auto left = EvaluateBestLateralEscapeOptionWithDynamics(
+      MakeStraightLeadWorld(), ego_model, {}, BuildStraightTrajectory(), {},
+      escape_config, ego_geometry, limits, TrailerCollisionConfig{}, 1,
+      deadline, &side_debug, &candidates);
+  ExpectTrue(!left.valid, "0.2 m at 10 m/s should exceed 0.01 m/s^2 ay");
+  ExpectTrue(candidates.size() == 1U,
+             "ay reject must stop that side instead of sampling 0.4..1.0");
+  if (!candidates.empty()) {
+    ExpectNear(candidates.front().lateral_shift_m, 0.2, 1.0e-6,
+               "only the first 0.2 m sample on that side is evaluated");
+    ExpectTrue(candidates.front().blocked_reason.find(
+                   "excessive lateral acceleration") != std::string::npos,
+               "the evaluated sample should carry the ay reject reason");
+  }
+  ExpectTrue(side_debug.blocked_reason.find("side pruned") != std::string::npos,
+             "side debug should record that larger shifts were pruned");
 }
 
 void TestPlanToTargetLHoldsConstantOffsetOnLiveLead() {
@@ -1832,6 +1889,76 @@ void TestTrajectoryTrackingCancelsWhenPlanningPathClear() {
              "clear planning path must not keep lateral override");
 }
 
+void TestTargetLSlewRateLimitsExpandingOffset() {
+  const double current = SlewCurrentTargetL(
+      /*target_l=*/2.0, /*prev_current_l=*/0.0, /*prev_valid=*/true,
+      /*ego_l=*/0.0, /*dt_sec=*/0.1, /*slew_mps=*/0.6,
+      /*critical_risk=*/false, /*escape_mps=*/1.5);
+  ExpectNear(current, 0.06, 1.0e-9,
+             "0.6 m/s * 0.1 s should move current_target_l by 0.06 m");
+}
+
+void TestTargetLSlewNonPositiveSnapsToTarget() {
+  const double current = SlewCurrentTargetL(
+      1.5, 0.2, true, 0.0, 0.1, /*slew_mps=*/0.0, false, 0.0);
+  ExpectNear(current, 1.5, 1.0e-9,
+             "slew_mps<=0 should snap current_target_l to target_l");
+}
+
+void TestTargetLSlewRetractsTowardTargetAtRate() {
+  const double current = SlewCurrentTargetL(
+      0.4, 1.2, true, 0.0, 0.1, 0.6, false, 1.5);
+  ExpectNear(current, 1.14, 1.0e-9,
+             "retract toward target_l is rate-limited, not a same-frame snap");
+}
+
+void TestTargetLSlewIgnoresLatSearch() {
+  const double current = SlewCurrentTargetL(
+      1.5, 0.7, true, 0.0, 0.1, 0.6, false, 1.5);
+  ExpectNear(current, 0.76, 1.0e-9,
+             "current follows target_l at 0.6 m/s even if that leaves lat_search");
+}
+
+void TestTargetLSlewUsesEscapeRateWhenCritical() {
+  ExpectTrue(UseEscapeTargetLSlewMps(RiskSeverity::CRITICAL),
+             "CRITICAL should select the escape slew rate");
+  ExpectTrue(!UseEscapeTargetLSlewMps(RiskSeverity::IMMINENT),
+             "IMMINENT should keep the comfort slew rate");
+  ExpectTrue(!UseEscapeTargetLSlewMps(RiskSeverity::WARNING),
+             "WARNING should keep the comfort slew rate");
+  ExpectTrue(!UseEscapeTargetLSlewMps(RiskSeverity::NONE),
+             "no risk should keep the comfort slew rate");
+  const double current = SlewCurrentTargetL(
+      2.0, 0.0, true, 0.0, 0.1, 0.6, /*critical_risk=*/true, 1.5);
+  ExpectNear(current, 0.15, 1.0e-9,
+             "CRITICAL should use 1.5 m/s * 0.1 s");
+}
+
+void TestTargetLSlewKeepsComfortRateWhenImminent() {
+  const double current = SlewCurrentTargetL(
+      2.0, 0.0, true, 0.0, 0.1, 0.6, /*critical_risk=*/false, 1.5);
+  ExpectNear(current, 0.06, 1.0e-9,
+             "IMMINENT should use 0.6 m/s * 0.1 s");
+}
+
+void TestTargetLSlewDoesNotSnapOutsideLatSearch() {
+  const double current = SlewCurrentTargetL(
+      1.00, 1.18, true, 0.04, 0.1, 0.6, false, 1.5);
+  ExpectNear(current, 1.12, 1.0e-9,
+             "current outside lat_search still steps toward sticky target_l");
+}
+
+void TestC5LatSearchUsesStickyNotCurrent() {
+  LateralFreeLSpace free_l;
+  free_l.valid = true;
+  free_l.ego_l_m = 0.0;
+  free_l.lat_search_space.push_back(LateralLInterval{-0.5, 0.8});
+  ExpectTrue(!TargetLInLatSearchSpace(1.6, free_l),
+             "sticky 1.6 m already left the seam");
+  ExpectTrue(TargetLInLatSearchSpace(0.4, free_l),
+             "current 0.4 m may still be inside; C5 must not use it");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -1856,6 +1983,8 @@ int main() {
   deepway::safety_guardian::TestLtcpStitchRejectsWhenErrorExceedsLimit();
   deepway::safety_guardian::
       TestLtcpAnalyticAyRejectsExcessiveAcceleration();
+  deepway::safety_guardian::TestOptionRejectedForLateralAccelerationReasons();
+  deepway::safety_guardian::TestSearchStopsSideAfterAnalyticAyReject();
   deepway::safety_guardian::
       TestPlanToTargetLHoldsConstantOffsetOnLiveLead();
   deepway::safety_guardian::
@@ -1915,7 +2044,15 @@ int main() {
   deepway::safety_guardian::TestTrackingTestModeRequiresHnpActive();
   deepway::safety_guardian::
       TestTrajectoryTrackingKeepsFollowedEscapeWhenPlanningStillHits();
-  deepway::safety_guardian::TestTrajectoryTrackingCancelsWhenPlanningPathClear();
+  deepway::safety_guardian::      TestTrajectoryTrackingCancelsWhenPlanningPathClear();
+  deepway::safety_guardian::TestTargetLSlewRateLimitsExpandingOffset();
+  deepway::safety_guardian::TestTargetLSlewNonPositiveSnapsToTarget();
+  deepway::safety_guardian::TestTargetLSlewRetractsTowardTargetAtRate();
+  deepway::safety_guardian::TestTargetLSlewIgnoresLatSearch();
+  deepway::safety_guardian::TestTargetLSlewUsesEscapeRateWhenCritical();
+  deepway::safety_guardian::TestTargetLSlewKeepsComfortRateWhenImminent();
+  deepway::safety_guardian::TestTargetLSlewDoesNotSnapOutsideLatSearch();
+  deepway::safety_guardian::TestC5LatSearchUsesStickyNotCurrent();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

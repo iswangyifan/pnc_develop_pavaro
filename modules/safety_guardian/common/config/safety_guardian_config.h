@@ -138,6 +138,24 @@ struct EgoRegionMapConfig {
   double cut_in_adjacent_lane_count = 1.0;
 };
 
+enum class ObstacleVelocitySource : uint8_t {
+  kNative = 0,
+  kKalman = 1,
+  kFitted = 2,
+};
+
+inline const char* ObstacleVelocitySourceName(ObstacleVelocitySource source) {
+  switch (source) {
+    case ObstacleVelocitySource::kNative:
+      return "native";
+    case ObstacleVelocitySource::kKalman:
+      return "kalman";
+    case ObstacleVelocitySource::kFitted:
+      return "fitted";
+  }
+  return "kalman";
+}
+
 struct PredictionObstacleProcessingConfig {
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
@@ -149,6 +167,11 @@ struct PredictionObstacleProcessingConfig {
   double crossing_min_lat_closing_mps = 0.3;
   // Soft (longitudinal) TTC safety buffer subtracted from bumper gap (m).
   double ttc_safety_margin_m = 0.8;
+  // 1 s ego-frame history used to fit vx/vy from positions (not radar speed).
+  double history_window_sec = 1.0;
+  std::size_t fitted_min_points = 4;
+  double fitted_min_dt_sec = 0.3;
+  double fitted_min_displacement_m = 0.5;
   // Ego-frame CA Kalman for obstacle lon/lat (p, v, a). Position is trusted;
   // radar velocity is down-weighted and innovation-gated.
   double kinematic_min_dt_sec = 1.0e-3;
@@ -327,6 +350,9 @@ struct PredictionObstacleCollisionConfig {
   // true  = kinematic (v, a) from the current state
   // false = prediction_trajectories, kinematic fallback if empty
   bool use_kinematic_trajectory = true;
+  // Who writes processed obstacle.vx/vy after ingest. Kalman remains default.
+  ObstacleVelocitySource obstacle_velocity_source =
+      ObstacleVelocitySource::kKalman;
 };
 
 struct OccCollisionConfig {
@@ -663,6 +689,12 @@ struct LateralEscapeConfig {
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
   std::size_t planning_clear_confirm_frames = 3;
+  // |dl/dt| of current_target_l toward searched sticky target_l when the
+  // driving evidence is not CRITICAL. <=0 snaps current to target (legacy).
+  double target_l_slew_mps = 0.6;
+  // Used instead of target_l_slew_mps when evidence.severity is CRITICAL.
+  // <=0 keeps target_l_slew_mps even on CRITICAL.
+  double target_l_slew_escape_mps = 1.5;
   // PlanningPathHasImminentCollision only (TrajectorySearchTask / FSM clear
   // check). Independent of ego_geometry.collision_buffer_m and
   // collision.obstacle_buffer_m used by risk tasks.

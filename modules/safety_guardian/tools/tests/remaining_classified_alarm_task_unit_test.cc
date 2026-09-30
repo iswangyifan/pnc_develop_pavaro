@@ -174,10 +174,17 @@ void AddLaneMarkLine(Frame* frame, const std::string& id, double y_m) {
   world_model->lane_lines.emplace_back(line);
 }
 
-void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+void AddProcessedRaw(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void AddProcessed(Frame* frame, WorldModelObstacle obstacle) {
+  if (obstacle.is_debug_obstacle == 0) {
+    obstacle.is_debug_obstacle = 1;
+  }
+  AddProcessedRaw(frame, obstacle);
 }
 
 void SetBodyCollision(WorldModelObstacle* obstacle,
@@ -1095,9 +1102,41 @@ void TestCutInTtcLatAndCollRaisesImminent() {
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll imm cut-in execute");
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
-  ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
              "ttc_coll=1.2 AND ttc_lat=1.23 is IMMINENT");
+}
+
+void TestNonPrimaryDebugObstacleCapsCutInImminent() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeFarCutInVehicle(140 + debug_flag, -1.5);
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.2);
+    obstacle.is_debug_obstacle = debug_flag;
+    AddProcessedRaw(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug cut-in execute");
+    const auto* evidence =
+        FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               "is_debug_obstacle 0/2 cannot enter cut-in IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionCapsCutInImminent() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarCutInVehicle(148, -1.5);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.2);
+  obstacle.fusion_state = 8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion cut-in execute");
+  const auto* evidence = FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "fusion_state==8 cannot enter cut-in IMMINENT even if debug==1");
 }
 
 void TestCutInTtcLatAndCollRaisesCritical() {
@@ -1864,6 +1903,8 @@ int main() {
   deepway::safety_guardian::TestCutInTtcLatRaisesImminent();
   deepway::safety_guardian::TestCutInTtcLatRaisesCritical();
   deepway::safety_guardian::TestCutInTtcLatAndCollRaisesImminent();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCapsCutInImminent();
+  deepway::safety_guardian::TestOccOnlyFusionCapsCutInImminent();
   deepway::safety_guardian::TestCutInTtcLatAndCollRaisesCritical();
   deepway::safety_guardian::TestPotentialCutInIgnoresVru();
   deepway::safety_guardian::TestWrongWayVehicleLatches();

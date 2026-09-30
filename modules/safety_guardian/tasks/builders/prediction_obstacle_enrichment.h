@@ -64,6 +64,13 @@ struct PredictionObstacleEnrichmentOptions {
   // kept. <=0 disables the |l| gate; side-region still zeros ay.
   double kinematic_zero_ay_abs_l_m = 2.5;
 
+  // Who writes obstacle.vx/vy after ingest. Kalman is the production default.
+  ObstacleVelocitySource velocity_source = ObstacleVelocitySource::kKalman;
+  double history_window_sec = 1.0;
+  std::size_t fitted_min_points = 4;
+  double fitted_min_dt_sec = 0.3;
+  double fitted_min_displacement_m = 0.5;
+
   // Frenet projection: local window around previous SL_s, with |Δs| validation
   // and full-path fallback when the warm start looks wrong (id jump / cut-across).
   double frenet_local_window_m = 10.0;
@@ -93,6 +100,23 @@ using ObstacleAccelFilterMap =
 // Per-obstacle previous Frenet s for local-window projection warm start.
 using ObstacleSlWarmStartMap = std::unordered_map<uint32_t, double>;
 
+// Cross-frame obstacle positions in the then-current ego frame, plus the ego
+// world pose needed to transform those points into the latest ego frame.
+struct ObstacleHistorySample {
+  double t = 0.0;
+  double ego_world_x = 0.0;
+  double ego_world_y = 0.0;
+  double ego_world_heading = 0.0;
+  double obstacle_x = 0.0;
+  double obstacle_y = 0.0;
+};
+
+struct ObstacleHistoryBuffer {
+  std::vector<ObstacleHistorySample> samples;
+};
+
+using ObstacleHistoryMap = std::unordered_map<uint32_t, ObstacleHistoryBuffer>;
+
 // Vehicle-frame Frenet reference: ego_history (world→vehicle) stitched to
 // ego_predicted_trajectory.path_points. s=0 at current ego (0,0); history is
 // negative s, predicted is positive. Near-duplicate stitch points are dropped.
@@ -103,13 +127,14 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // Fills geometry, ego-frame kinematics, Frenet (s,l) on the ego history +
 // predicted-path reference, SL-based TTC/THW, and EgoRegionMap overlap flags
 // on |obstacle|.
-// Relative lon/lat (p,v,a) are always estimated by a CA Kalman that trusts
-// position more than radar velocity. Perception ax/ay are ignored.
-// has_acceleration is set true after the internal estimate is written.
+// Native vx/vy are snapshotted first. Non-virtual tracks also get a 1 s
+// world-transformed history fit and a CA Kalman (perception ax/ay ignored).
+// obstacle.vx/vy are then selected by options.velocity_source.
+// has_acceleration is set true after the internal Kalman estimate is written.
 // World-frame ay is then zeroed for adjacent-lane / large-|SL_l| objects so
 // kinematic collision cannot pull a neighbor into ego; accel_y_rel is kept.
-// |prev_sl_s| may be null (no warm start); when non-null it is the last frame
-// SL_s for this obstacle id and is used only as a local-window hint.
+// |history| may be null (no fit). |prev_sl_s| may be null (no warm start);
+// when non-null it is the last frame SL_s for this obstacle id.
 // When |frenet_projected| is non-null, it is set true iff Frenet projection
 // succeeded this call (callers should only refresh warm-start s then).
 void EnrichPredictionObstacle(
@@ -118,13 +143,16 @@ void EnrichPredictionObstacle(
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
     ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
-    WorldModelObstacle* obstacle, bool* frenet_projected = nullptr);
+    WorldModelObstacle* obstacle, bool* frenet_projected = nullptr,
+    ObstacleHistoryBuffer* history = nullptr);
 
 // Drop filter / warm-start entries for ids that are no longer present.
 void PruneObstacleAccelFilters(const std::vector<WorldModelObstacle>& obstacles,
                                ObstacleAccelFilterMap* filters);
 void PruneObstacleSlWarmStarts(const std::vector<WorldModelObstacle>& obstacles,
                                ObstacleSlWarmStartMap* warm_starts);
+void PruneObstacleHistories(const std::vector<WorldModelObstacle>& obstacles,
+                            ObstacleHistoryMap* histories);
 
 }  // namespace safety_guardian
 }  // namespace deepway

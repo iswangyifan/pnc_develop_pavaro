@@ -24,6 +24,8 @@ class PredictionObstacleProcessTask : public Task {
   ObstacleAccelFilterMap accel_filters_;
   // Per-obstacle previous Frenet s for local-window projection.
   ObstacleSlWarmStartMap sl_warm_starts_;
+  // Per-obstacle 1 s position history in each frame's ego coordinates.
+  ObstacleHistoryMap histories_;
 };
 
 }  // namespace safety_guardian

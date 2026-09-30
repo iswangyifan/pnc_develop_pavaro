@@ -112,10 +112,17 @@ WorldModelObstacle MakeVehicle(uint32_t id) {
   return obstacle;
 }
 
-void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+void AddProcessedRaw(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void AddProcessed(Frame* frame, WorldModelObstacle obstacle) {
+  if (obstacle.is_debug_obstacle == 0) {
+    obstacle.is_debug_obstacle = 1;
+  }
+  AddProcessedRaw(frame, obstacle);
 }
 
 void SetBodyCollision(WorldModelObstacle* obstacle,
@@ -273,6 +280,57 @@ void TestTtcAndDecelRaisesImminent() {
   ExpectTrue(collision != nullptr && collision->d_rss_m > 0.0 &&
                  collision->d_rss_m < 1.0e8,
              "FRONT collision fills finite d_rss_m");
+}
+
+void TestNonPrimaryDebugObstacleCapsFrontImminent() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeVehicle(300 + debug_flag);
+    obstacle.region.front_driving_area = true;
+    obstacle.is_static = true;
+    obstacle.ttc_sec = 25.0;
+    obstacle.sl_coordinate.SL_s = 20.0;
+    obstacle.sl_coordinate.SL_l = 0.0;
+    obstacle.sl_coordinate.SL_l_dot = 0.0;
+    obstacle.vel_x_rel = -18.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 0.0;
+    obstacle.is_debug_obstacle = debug_flag;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+    AddProcessedRaw(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug front execute");
+    const auto* evidence =
+        FindClassified(frame, RiskType::FRONT_VEHICLE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               "is_debug_obstacle 0/2 cannot enter front IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionCapsFrontImminent() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(308);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = 0.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  obstacle.fusion_state = 8;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion front execute");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "fusion_state==8 cannot enter front IMMINENT even if debug==1");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -683,6 +741,8 @@ int main() {
   deepway::safety_guardian::TestCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
   deepway::safety_guardian::TestCrossingCollisionTtcLatches();
   deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCapsFrontImminent();
+  deepway::safety_guardian::TestOccOnlyFusionCapsFrontImminent();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithDistanceGate();
   deepway::safety_guardian::TestHardBrakeNeedsClosing();

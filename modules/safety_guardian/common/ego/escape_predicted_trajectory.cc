@@ -152,15 +152,19 @@ std::vector<WorldModelTrajectoryPoint> FollowRegenFallbackPath(
 }
 
 bool TryRegenerateFollowedEscapePath(
-    const SafetyInternal& internal, const Frame& frame,
+    const SafetyInternal& internal, const Frame& frame, double plan_target_l,
     std::vector<WorldModelTrajectoryPoint>* path,
     LateralEscapeQuinticStitch* stitch) {
   if (path == nullptr) {
     return false;
   }
   const auto& stored = internal.followed_escape_path();
-  if (!stored.sticky_target_valid || !std::isfinite(stored.sticky_target_l_m)) {
-    return false;
+  double target_l = plan_target_l;
+  if (!std::isfinite(target_l)) {
+    if (!stored.sticky_target_valid || !std::isfinite(stored.sticky_target_l_m)) {
+      return false;
+    }
+    target_l = stored.sticky_target_l_m;
   }
   const double ay_limit =
       frame.ego_model().HasCapabilityLimits()
@@ -168,8 +172,7 @@ bool TryRegenerateFollowedEscapePath(
           : 0.0;
   const auto plan = PlanLateralEscapePathToTargetL(
       frame.world_model(), frame.ego_model(), FollowRegenFallbackPath(frame),
-      stored.sticky_target_l_m, internal.config().lateral_escape, stored.stitch,
-      ay_limit);
+      target_l, internal.config().lateral_escape, stored.stitch, ay_limit);
   if (plan.points.size() < 2U) {
     return false;
   }
@@ -258,6 +261,13 @@ void CaptureFollowedEscapePath(SafetyInternal* internal, const Frame& frame,
     stored.sticky_target_valid = true;
     stored.sticky_target_l_m = prev.sticky_target_l_m;
   }
+  if (selected.current_target_valid) {
+    stored.current_target_valid = true;
+    stored.current_target_l_m = selected.current_target_l_m;
+  } else if (prev.valid && prev.current_target_valid) {
+    stored.current_target_valid = true;
+    stored.current_target_l_m = prev.current_target_l_m;
+  }
   internal->set_followed_escape_path(stored);
 }
 
@@ -268,7 +278,9 @@ bool LoadFollowedEscapePathInCurrentFrame(
     return false;
   }
   path->clear();
-  if (TryRegenerateFollowedEscapePath(internal, frame, path, nullptr)) {
+  if (TryRegenerateFollowedEscapePath(
+          internal, frame, std::numeric_limits<double>::quiet_NaN(), path,
+          nullptr)) {
     return true;
   }
   const auto& stored = internal.followed_escape_path();
@@ -374,6 +386,19 @@ bool RebuildEgoPredictedFromSelectedEscape(
 bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
                                         const Frame& frame,
                                         SelectedTrajectory* selected) {
+  const auto& stored = internal.followed_escape_path();
+  const double path_target_l =
+      stored.sticky_target_valid && std::isfinite(stored.sticky_target_l_m)
+          ? stored.sticky_target_l_m
+          : std::numeric_limits<double>::quiet_NaN();
+  return FillSelectedFromFollowedEscapePath(internal, frame, path_target_l,
+                                            selected);
+}
+
+bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
+                                        const Frame& frame,
+                                        double path_target_l,
+                                        SelectedTrajectory* selected) {
   if (selected == nullptr) {
     return false;
   }
@@ -384,7 +409,7 @@ bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
   std::vector<WorldModelTrajectoryPoint> path;
   LateralEscapeQuinticStitch regenerated_stitch = stored.stitch;
   const bool regenerated =
-      TryRegenerateFollowedEscapePath(internal, frame, &path,
+      TryRegenerateFollowedEscapePath(internal, frame, path_target_l, &path,
                                       &regenerated_stitch);
   if (!regenerated &&
       !LoadFollowedEscapePathInCurrentFrame(internal, frame, &path)) {
@@ -401,6 +426,13 @@ bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
   selected->lateral_shift_m = stored.lateral_shift_m;
   selected->sticky_target_valid = stored.sticky_target_valid;
   selected->sticky_target_l_m = stored.sticky_target_l_m;
+  if (std::isfinite(path_target_l)) {
+    selected->current_target_valid = true;
+    selected->current_target_l_m = path_target_l;
+  } else if (stored.current_target_valid) {
+    selected->current_target_valid = true;
+    selected->current_target_l_m = stored.current_target_l_m;
+  }
   selected->stitch = regenerated_stitch;
   selected->dynamics_valid = true;
   selected->trailer_jointed = frame.ego_model().HasChassis() &&

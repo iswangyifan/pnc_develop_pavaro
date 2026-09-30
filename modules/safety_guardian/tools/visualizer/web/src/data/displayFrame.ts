@@ -262,6 +262,9 @@ function egoPredictedTrajectoryToDisplayWorld(
 function obstacleToWorld(obstacle: ObstacleDebug, pose: EgoPose): ObstacleDebug {
   const center = pointToWorld(obstacle, pose);
   const velocity = velocityToWorld(obstacle.vx, obstacle.vy, pose);
+  const nativeVelocity = velocityToWorld(obstacle.native_vx, obstacle.native_vy, pose);
+  const kalmanVelocity = velocityToWorld(obstacle.kalman_vx, obstacle.kalman_vy, pose);
+  const fittedVelocity = velocityToWorld(obstacle.fitted_vx, obstacle.fitted_vy, pose);
   const acceleration = velocityToWorld(obstacle.ax, obstacle.ay, pose);
   return {
     ...obstacle,
@@ -269,9 +272,18 @@ function obstacleToWorld(obstacle: ObstacleDebug, pose: EgoPose): ObstacleDebug 
     heading: headingToWorld(obstacle.heading, pose),
     vx: velocity.vx,
     vy: velocity.vy,
+    native_vx: nativeVelocity.vx,
+    native_vy: nativeVelocity.vy,
+    kalman_vx: kalmanVelocity.vx,
+    kalman_vy: kalmanVelocity.vy,
+    fitted_vx: fittedVelocity.vx,
+    fitted_vy: fittedVelocity.vy,
+    fitted_heading: headingToWorld(obstacle.fitted_heading, pose),
     ax: acceleration.vx,
     ay: acceleration.vy,
     polygon: pointsToWorld(obstacle.polygon, pose),
+    polygon_points: pointsToWorld(obstacle.polygon_points, pose),
+    history_ego_frame: pointsToWorld(obstacle.history_ego_frame, pose),
     prediction_trajectories: obstacle.prediction_trajectories?.map((trajectory) =>
       trajectoryToWorld(trajectory, pose),
     ),

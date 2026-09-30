@@ -1337,6 +1337,18 @@ function ActionTab({
             <dd>{formatText(frame?.lateral_escape?.selected_direction)}</dd>
           </div>
           <div>
+            <dt>target_l</dt>
+            <dd>{formatNumber(frame?.lateral_escape?.sticky_target_l_m)} m</dd>
+          </div>
+          <div>
+            <dt>current_target_l</dt>
+            <dd>{formatNumber(frame?.lateral_escape?.current_target_l_m)} m</dd>
+          </div>
+          <div>
+            <dt>dl</dt>
+            <dd>{formatNumber(frame?.lateral_escape?.current_target_dl_m)} m</dd>
+          </div>
+          <div>
             <dt>trajectory id</dt>
             <dd>
               {formatNumber(frame?.action_trace?.selected_trajectory_id, 0)}

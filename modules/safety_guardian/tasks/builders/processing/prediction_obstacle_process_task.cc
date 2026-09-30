@@ -111,6 +111,11 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
         << " vel_x_rel=" << obstacle.vel_x_rel
         << " closing=" << closing_speed
         << " vx=" << obstacle.vx << " vy=" << obstacle.vy
+        << " src=" << obstacle.velocity_source
+        << " native=(" << obstacle.native_vx << "," << obstacle.native_vy << ")"
+        << " kalman=(" << obstacle.kalman_vx << "," << obstacle.kalman_vy << ")"
+        << " fitted=(" << obstacle.fitted_vx << "," << obstacle.fitted_vy << ")"
+        << " has_fit=" << Yn(obstacle.has_fitted_velocity)
         << " heading=" << obstacle.heading << " hdiff=" << heading_diff_deg
         << " ax=" << obstacle.ax << " ay=" << obstacle.ay
         << " lw=(" << obstacle.length << "," << obstacle.width << ")"
@@ -166,6 +171,12 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.kinematic_lat_accel_limit_mps2 =
       processing.kinematic_lat_accel_limit_mps2;
   options.kinematic_zero_ay_abs_l_m = processing.kinematic_zero_ay_abs_l_m;
+  options.velocity_source =
+      config.prediction_obstacle_collision.obstacle_velocity_source;
+  options.history_window_sec = processing.history_window_sec;
+  options.fitted_min_points = processing.fitted_min_points;
+  options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
+  options.fitted_min_displacement_m = processing.fitted_min_displacement_m;
   return options;
 }
 
@@ -195,6 +206,7 @@ bool PredictionObstacleProcessTask::Init() { return true; }
 void PredictionObstacleProcessTask::Reset() {
   accel_filters_.clear();
   sl_warm_starts_.clear();
+  histories_.clear();
 }
 
 bool PredictionObstacleProcessTask::Execute(Frame* frame,
@@ -210,6 +222,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   if (!world_model->HasPredictionObstacles()) {
     accel_filters_.clear();
     sl_warm_starts_.clear();
+    histories_.clear();
     return true;
   }
 
@@ -259,6 +272,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   if (!world_model->has_processed_prediction_obstacles) {
     accel_filters_.clear();
     sl_warm_starts_.clear();
+    histories_.clear();
     return true;
   }
 
@@ -281,7 +295,10 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, frenet_path,
                                region_map, enrichment_options,
                                &accel_filters_[obstacle.id], prev_sl_s,
-                               &obstacle, &frenet_projected);
+                               &obstacle, &frenet_projected,
+                               obstacle.is_virtual
+                                   ? nullptr
+                                   : &histories_[obstacle.id]);
       if (frenet_projected) {
         sl_warm_starts_[obstacle.id] = obstacle.sl_coordinate.SL_s;
       } else {
@@ -294,6 +311,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                               &accel_filters_);
     PruneObstacleSlWarmStarts(world_model->processed_prediction_obstacles,
                               &sl_warm_starts_);
+    PruneObstacleHistories(world_model->processed_prediction_obstacles,
+                           &histories_);
   }
 
   double trajectory_horizon_sec = 8.0;

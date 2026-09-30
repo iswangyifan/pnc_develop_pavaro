@@ -487,6 +487,7 @@ void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
 void AddFrontCollisionEvidence(Frame* frame, RiskSeverity severity,
                                uint32_t obstacle_id, double sl_l,
                                double width = 2.0);
+void AddLatSearchReadyFrame(Frame* frame, double speed_mps = 6.0);
 
 void AddSideSqueezeEvidence(Frame* frame, RiskSeverity severity) {
   RiskEvidence evidence;
@@ -582,6 +583,49 @@ void TestTrajectorySearchSamplesOnlyLatSearchSpace() {
   }
 }
 
+void TestTrajectorySearchStopsSideAfterLateralAccelReject() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame, /*speed_mps=*/10.0);
+  AddStraightLeadReferenceLine(frame.mutable_world_model());
+  AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  frame.mutable_ego_model()->capability_limits.max_lateral_acceleration_mps2 =
+      0.01;
+  auto* free_l = &frame.mutable_safety_codriver_model()
+                      ->action_workspace.mutable_search_space()
+                      ->lateral_free_l;
+  free_l->lat_search_space.clear();
+  free_l->lat_search_space.push_back(LateralLInterval{-1.2, 1.2});
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(SafetyGuardianConfig{});
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "search with a tiny ay cap should still execute");
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  ExpectTrue(debug.candidates.size() == 2U,
+             "left 0.2 m and right 0.2 m are evaluated, then both sides prune");
+  int left_n = 0;
+  int right_n = 0;
+  for (const auto& candidate : debug.candidates) {
+    ExpectTrue(candidate.lateral_shift_m <= 0.2 + 1.0e-6,
+               "larger shifts on a side that already exceeded ay must not run");
+    if (candidate.direction == "LEFT") {
+      ++left_n;
+    } else if (candidate.direction == "RIGHT") {
+      ++right_n;
+    }
+  }
+  ExpectTrue(left_n == 1 && right_n == 1,
+             "each side keeps only the first ay-failing sample");
+  ExpectTrue(debug.left.blocked_reason.find("side pruned") != std::string::npos,
+             "left side debug should record ay prune");
+  ExpectTrue(debug.right.blocked_reason.find("side pruned") != std::string::npos,
+             "right side debug should record ay prune");
+}
+
 void TestTrajectorySearchSkipsEmptyLatSearch() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
@@ -615,7 +659,7 @@ void TestTrajectorySearchSkipsEmptyLatSearch() {
              "empty lat_search brake should report why search stopped");
 }
 
-void AddLatSearchReadyFrame(Frame* frame, double speed_mps = 6.0) {
+void AddLatSearchReadyFrame(Frame* frame, double speed_mps) {
   // Default speed stays above low_speed_front_brake_only_kph (15) so FRONT
   // IMMINENT tests exercise lateral search unless they pass a lower speed.
   const double speed = std::max(0.0, speed_mps);
@@ -840,6 +884,63 @@ void TestTrajectorySearchLowSpeedFrontImminentBrakeOnly() {
   ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.avoidance_mode ==
                  "BRAKE_ONLY",
              "low-speed front brake-only should report BRAKE_ONLY mode");
+}
+
+double RunLowSpeedFrontIntelligentBrakeDecel(double ax, bool has_acceleration) {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame);
+  constexpr double kLowSpeedMps = 2.0;
+  auto* ego = frame.mutable_ego_model();
+  *ego = MakeEgo(kLowSpeedMps);
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = kLowSpeedMps;
+  ego->has_capability_limits = true;
+  ego->capability_limits.valid = true;
+  ego->capability_limits.speed_mps = kLowSpeedMps;
+  ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  FillStraightPredictedTrajectory(ego, kLowSpeedMps);
+  AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 2.5);
+  auto& obstacle =
+      frame.mutable_world_model()->processed_prediction_obstacles.back();
+  obstacle.has_acceleration = has_acceleration;
+  obstacle.ax = ax;
+  obstacle.ay = 0.0;
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(SafetyGuardianConfig{});
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  if (!task.Execute(&frame, &output)) {
+    ++g_failures;
+    std::cerr << "[FAILED] low-speed front brake with lead accel should execute"
+              << std::endl;
+    return 0.0;
+  }
+  return frame.safety_codriver_model()
+      .action_workspace.selected_trajectory()
+      .deceleration_mps2;
+}
+
+void TestTrajectorySearchLeadBrakeAccelIncreasesDecel() {
+  const double no_accel =
+      RunLowSpeedFrontIntelligentBrakeDecel(0.0, /*has_acceleration=*/false);
+  const double lead_braking =
+      RunLowSpeedFrontIntelligentBrakeDecel(-3.0, /*has_acceleration=*/true);
+  const double lead_accel =
+      RunLowSpeedFrontIntelligentBrakeDecel(2.0, /*has_acceleration=*/true);
+  ExpectTrue(no_accel > 1.0e-3 && no_accel <= 4.0 + 1.0e-6,
+             "baseline intelligent brake should stay in [1, 4]");
+  ExpectNear(lead_accel, no_accel, 1.0e-3,
+             "positive lead accel must not reduce the brake command");
+  ExpectTrue(lead_braking > no_accel + 1.5,
+             "lead braking of 3 m/s^2 should raise the command");
+  ExpectTrue(lead_braking <= 4.0 + 1.0e-6,
+             "lead-braking command must stay within the 4 m/s^2 cap");
+  ExpectTrue(lead_braking > 3.0 && lead_braking < 3.6,
+             "a_kin is ~0.24 then plus 3 m/s^2 lead braking before [1,4] clamp");
 }
 
 void TestTrajectorySearchBrakeOnlyStaysWhenFrontDropsToWarning() {
@@ -1260,8 +1361,10 @@ void TestTrajectorySearchResearchesWhenFollowedEscapeStillHits() {
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
-  CaptureFollowedEscapePath(injector->internal().get(), frame,
-                            MakeStoredLeftEscape());
+  SelectedTrajectory stored_hits = MakeStoredLeftEscape();
+  stored_hits.sticky_target_valid = true;
+  stored_hits.sticky_target_l_m = 1.5;
+  CaptureFollowedEscapePath(injector->internal().get(), frame, stored_hits);
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
@@ -1273,8 +1376,13 @@ void TestTrajectorySearchResearchesWhenFollowedEscapeStillHits() {
   ExpectTrue(selected.reason.find("first feasible") != std::string::npos,
              "re-search should pick a new lat_search s_end l");
   ExpectTrue(selected.sticky_target_valid, "new path should latch sticky l");
-  ExpectTrue(std::fabs(selected.sticky_target_l_m - 1.5) > 0.2,
-             "re-search must not keep the old s_end l");
+  ExpectTrue(std::fabs(selected.sticky_target_l_m - 1.5) > 1.0e-3,
+             "re-search must not keep the old colliding s_end l");
+  ExpectTrue(!debug.candidates.empty(),
+             "re-search should evaluate the previous sticky first");
+  ExpectTrue(debug.candidates.front().candidate_id.find("1.50") !=
+                 std::string::npos,
+             "first evaluated sample should be the previous sticky 1.5");
   ExpectTrue(debug.candidates.size() > 1U,
              "re-search publishes lat_search candidates, not only FOLLOWED");
   ExpectTrue(debug.selected_candidate_id.find("FOLLOWED") == std::string::npos,
@@ -1301,8 +1409,12 @@ void TestTrajectorySearchResearchesWhenHoldLLeavesLatSearch() {
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
-  CaptureFollowedEscapePath(injector->internal().get(), frame,
-                            MakeStoredLeftEscape());
+  SelectedTrajectory stored = MakeStoredLeftEscape();
+  stored.sticky_target_valid = true;
+  stored.sticky_target_l_m = 1.5;
+  stored.current_target_valid = true;
+  stored.current_target_l_m = 0.4;
+  CaptureFollowedEscapePath(injector->internal().get(), frame, stored);
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
@@ -1317,12 +1429,72 @@ void TestTrajectorySearchResearchesWhenHoldLLeavesLatSearch() {
              "new s_end l must land inside the current lat_search");
   ExpectTrue(std::fabs(selected.sticky_target_l_m - 1.5) > 0.2,
              "re-search must not keep the old s_end l outside lat_search");
+  ExpectTrue(std::fabs(selected.sticky_target_l_m - 0.8) < 0.15,
+             "out-of-space sticky should expand toward the nearest in-seam l");
   ExpectTrue(debug.selected_candidate_id.find("FOLLOWED") == std::string::npos,
              "selected debug candidate should be a searched path");
   ExpectTrue(debug.avoidance_mode == "SEARCH",
              "the frame that re-searches should stay SEARCH");
   ExpectTrue(debug.avoidance_reason.find("lat_search") != std::string::npos,
              "FSM reason should record that hold l left lat_search");
+}
+
+void TestTrajectorySearchKeepsPreviousStickyInsteadOfSeamZero() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  AddLatSearchReadyFrame(&frame, /*speed_mps=*/2.0);
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_lead_reference_line = true;
+  world_model->lead_reference_line.id = "reference_line_9999";
+  world_model->lead_reference_line.type = "REFERENCE_LINE_LEAD_VEHICLE";
+  world_model->lead_reference_line.source = "pnc_ref_lines.reference_points";
+  for (double x = -30.0; x <= 60.0; x += 1.0) {
+    world_model->lead_reference_line.points.push_back(
+        WorldModelLanePoint{x, -0.20});
+  }
+  auto* free_l = &frame.mutable_safety_codriver_model()
+                      ->action_workspace.mutable_search_space()
+                      ->lateral_free_l;
+  free_l->ego_l_m = 0.20;
+  free_l->lat_search_space.clear();
+  free_l->lat_search_space.push_back(LateralLInterval{-0.546, 0.0});
+  free_l->lat_search_space.push_back(LateralLInterval{0.0, 4.525});
+  // Hits the followed polyline at y=1.5 so C7 re-searches. 0.41 is evaluated
+  // first even if this box also rejects that LTCP.
+  AddPlanningPathBox(&frame, 10.0, 1.5);
+  frame.mutable_world_model()->processed_prediction_obstacles.back().width =
+      0.8;
+  frame.mutable_world_model()->processed_prediction_obstacles.back().length =
+      2.0;
+
+  SelectedTrajectory stored = MakeStoredLeftEscape();
+  stored.sticky_target_valid = true;
+  stored.sticky_target_l_m = 0.41;
+  stored.current_target_valid = true;
+  stored.current_target_l_m = 0.41;
+
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  CaptureFollowedEscapePath(injector->internal().get(), frame, stored);
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "re-search with a previous non-zero sticky should execute");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  ExpectTrue(selected.valid, "should still produce a lateral path");
+  ExpectTrue(!debug.candidates.empty(), "should evaluate the previous sticky");
+  ExpectTrue(debug.candidates.front().candidate_id.find("0.41") !=
+                 std::string::npos,
+             "first evaluated sample should be previous sticky 0.41");
+  ExpectTrue(debug.selected_candidate_id.find("RIGHT:0.00") ==
+                 std::string::npos,
+             "must not adopt the lat_search seam at 0 as the first feasible");
+  ExpectTrue(std::fabs(selected.sticky_target_l_m) > 0.15,
+             "selected sticky should stay near the previous left target, not 0");
+  ExpectTrue(debug.avoidance_mode == "SEARCH",
+             "the frame that re-searches should stay SEARCH");
 }
 
 void TestTrajectorySearchCancelsWhenPlanningPathClear() {
@@ -1409,6 +1581,8 @@ int main() {
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
   deepway::safety_guardian::TestTrajectorySearchSamplesOnlyLatSearchSpace();
+  deepway::safety_guardian::
+      TestTrajectorySearchStopsSideAfterLateralAccelReject();
   deepway::safety_guardian::TestTrajectorySearchSkipsEmptyLatSearch();
   deepway::safety_guardian::TestTrajectorySearchBrakesFrontCriticalOnPath();
   deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenFrontAbsLWide();
@@ -1416,6 +1590,8 @@ int main() {
   deepway::safety_guardian::
       TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide();
   deepway::safety_guardian::TestTrajectorySearchLowSpeedFrontImminentBrakeOnly();
+  deepway::safety_guardian::
+      TestTrajectorySearchLeadBrakeAccelIncreasesDecel();
   deepway::safety_guardian::
       TestTrajectorySearchBrakeOnlyStaysWhenFrontDropsToWarning();
   deepway::safety_guardian::
@@ -1438,6 +1614,8 @@ int main() {
       TestTrajectorySearchResearchesWhenFollowedEscapeStillHits();
   deepway::safety_guardian::
       TestTrajectorySearchResearchesWhenHoldLLeavesLatSearch();
+  deepway::safety_guardian::
+      TestTrajectorySearchKeepsPreviousStickyInsteadOfSeamZero();
   deepway::safety_guardian::TestTrajectorySearchCancelsWhenPlanningPathClear();
   deepway::safety_guardian::
       TestTrajectorySearchWaitsConfiguredClearFramesBeforeCancel();
