@@ -1040,6 +1040,19 @@ const char* CollisionContactRegionToString(CollisionContactRegion region) {
   }
 }
 
+const char* EgoCollisionTrajectorySourceToString(
+    EgoCollisionTrajectorySource source) {
+  switch (source) {
+    case EgoCollisionTrajectorySource::PREDICTED:
+      return "PREDICTED";
+    case EgoCollisionTrajectorySource::YAW_RATE:
+      return "YAW_RATE";
+    case EgoCollisionTrajectorySource::UNKNOWN:
+    default:
+      return "UNKNOWN";
+  }
+}
+
 CollisionContactDetail DescribeCollisionContact(
     const geom::Polygon2D& ego_polygon,
     const geom::Polygon2D& object_polygon,

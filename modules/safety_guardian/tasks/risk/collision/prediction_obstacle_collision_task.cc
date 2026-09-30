@@ -63,6 +63,12 @@ void FillBodyCollisionInfo(WorldModelObstacle::CollisionInfo* collision,
   }
 }
 
+void TagObstacleFusionSource(WorldModelObstacle* obstacle) {
+  if (obstacle != nullptr) {
+    obstacle->source = TargetSource::FUSION;
+  }
+}
+
 double NonNegative(double value) { return std::max(0.0, value); }
 
 double EstimateLongitudinalClearance(
@@ -293,6 +299,133 @@ void AppendFutureCollisionEvidence(
   }
 }
 
+struct ObstacleBodyEval {
+  WorldModelObstacle::CollisionInfo info;
+  bool is_static = false;
+  // Static evidence intermediates.
+  double body_clearance = std::numeric_limits<double>::infinity();
+  double buffered_clearance = std::numeric_limits<double>::infinity();
+  double longitudinal_clearance = 0.0;
+  double collision_time_sec = 0.0;
+  WorldModelTrajectoryPoint geometry_collision_point;
+  CollisionContactDetail geometry_contact_detail;
+  bool has_geometry_collision_point = false;
+  // Dynamic evidence intermediate.
+  PredictionObstacleFutureCollision future_result;
+};
+
+PredictionObstacleCollisionConfig ConfigWithHorizon(
+    const PredictionObstacleCollisionConfig& base, double horizon_sec) {
+  PredictionObstacleCollisionConfig config = base;
+  config.future_trajectory_horizon_sec = std::max(0.0, horizon_sec);
+  return config;
+}
+
+ObstacleBodyEval EvaluateObstacleAgainstEgoTrajectory(
+    const WorldModelObstacle& obstacle, const EgoPredictedTrajectory& ego_trajectory,
+    const EgoGeometryConfig& ego_geometry,
+    const PredictionObstacleCollisionConfig& config,
+    const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
+    PredictionObstacleCollisionDebug* debug) {
+  ObstacleBodyEval eval;
+  eval.is_static = obstacle.is_static;
+  eval.info.evaluated = true;
+  const double evidence_horizon_sec = config.future_trajectory_horizon_sec;
+  const bool use_sample_collision = ego_trajectory.HasTimeTrajectory();
+
+  if (obstacle.is_static) {
+    const bool in_ego_driving_corridor =
+        IsInEgoDrivingCorridor(obstacle, ego_geometry, config);
+    eval.longitudinal_clearance =
+        EstimateLongitudinalClearance(obstacle, ego_geometry);
+    if (!use_sample_collision && !in_ego_driving_corridor) {
+      eval.info.decision_stage = collision_decision_stage::kSkipNotInCorridor;
+      return eval;
+    }
+
+    if (use_sample_collision) {
+      const auto path_start = SteadyClock::now();
+      if (debug != nullptr) {
+        ++debug->static_path_query_count;
+      }
+      const auto path_clearance = QueryPredictionObstaclePathCollision(
+          ego_trajectory, obstacle, ego_geometry, config, trailer_jointed);
+      if (debug != nullptr) {
+        debug->static_path_ms += ElapsedMs(path_start);
+      }
+      eval.info.decision_stage = path_clearance.decision_stage;
+      if (path_clearance.valid) {
+        eval.body_clearance = path_clearance.body_clearance_m;
+        eval.buffered_clearance = path_clearance.buffered_clearance_m;
+        if (std::isfinite(eval.body_clearance)) {
+          eval.geometry_collision_point = path_clearance.closest_point;
+          eval.geometry_contact_detail = path_clearance.contact_detail;
+          eval.has_geometry_collision_point = true;
+        }
+      }
+    }
+
+    const bool body_overlap = std::isfinite(eval.body_clearance) &&
+                              eval.body_clearance <= geom::kEpsilon;
+    eval.collision_time_sec =
+        eval.geometry_contact_detail.valid
+            ? eval.geometry_contact_detail.time_sec
+            : (eval.has_geometry_collision_point
+                   ? eval.geometry_collision_point.relative_time
+                   : 0.0);
+    if (!body_overlap || eval.collision_time_sec > evidence_horizon_sec) {
+      return eval;
+    }
+    FillBodyCollisionInfo(&eval.info, eval.geometry_contact_detail,
+                          eval.collision_time_sec);
+    return eval;
+  }
+
+  const auto future_start = SteadyClock::now();
+  if (debug != nullptr) {
+    ++debug->dynamic_future_query_count;
+  }
+  eval.future_result = EvaluatePredictionObstacleFutureCollision(
+      obstacle, ego_trajectory, ego_geometry, config, trailer_config,
+      trailer_jointed, debug);
+  if (debug != nullptr) {
+    debug->dynamic_future_ms += ElapsedMs(future_start);
+  }
+  eval.info.decision_stage = eval.future_result.decision_stage;
+  const bool future_body_overlap =
+      eval.future_result.valid &&
+      eval.future_result.body_clearance_m <= geom::kEpsilon &&
+      eval.future_result.time_sec <= evidence_horizon_sec;
+  if (future_body_overlap) {
+    FillBodyCollisionInfo(&eval.info, eval.future_result.contact_detail,
+                          eval.future_result.time_sec);
+  }
+  return eval;
+}
+
+void MergeEarlierBodyEval(const ObstacleBodyEval& candidate,
+                          EgoCollisionTrajectorySource traj_source,
+                          ObstacleBodyEval* best) {
+  if (best == nullptr) {
+    return;
+  }
+  if (!candidate.info.has_collision) {
+    if (!best->info.evaluated) {
+      *best = candidate;
+      best->info.evaluated = true;
+    } else if (best->info.decision_stage.empty() &&
+               !candidate.info.decision_stage.empty()) {
+      best->info.decision_stage = candidate.info.decision_stage;
+    }
+    return;
+  }
+  if (!best->info.has_collision ||
+      candidate.info.ttc_sec < best->info.ttc_sec) {
+    *best = candidate;
+    best->info.ego_trajectory_source = traj_source;
+  }
+}
+
 }  // namespace
 
 PredictionObstacleCollisionTask::PredictionObstacleCollisionTask(
@@ -335,16 +468,28 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     return true;
   }
   debug->evaluated = true;
-  const auto& ego_trajectory = ego_model.PredictedTrajectory();
+  const auto& predicted_trajectory = ego_model.PredictedTrajectory();
+  const auto& yaw_rate_trajectory = ego_model.YawRatePredictedTrajectory();
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
       trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
   const double ignore_behind_m = config.ignore_behind_trailer_rear_m;
+  const double yaw_rate_horizon_sec =
+      config.yaw_rate_collision_horizon_sec > 0.0
+          ? std::min(config.future_trajectory_horizon_sec,
+                     config.yaw_rate_collision_horizon_sec)
+          : 0.0;
+  const bool run_yaw_rate_pass =
+      yaw_rate_horizon_sec > 0.0 && yaw_rate_trajectory.HasTimeTrajectory();
+  const auto predicted_config =
+      ConfigWithHorizon(config, config.future_trajectory_horizon_sec);
+  const auto yaw_rate_config =
+      ConfigWithHorizon(config, yaw_rate_horizon_sec);
 
   std::vector<CollisionEventDebug> collision_events;
-  const bool use_sample_collision = ego_trajectory.HasTimeTrajectory();
 
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
+    TagObstacleFusionSource(&obstacle);
     ++debug->obstacle_count;
     const bool is_static = obstacle.is_static;
     if (is_static) {
@@ -372,89 +517,41 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       continue;
     }
 
-    // Body-polygon collisions within the prediction horizon. Collision_info
-    // is filled for classified intercept; debug events use warning_ttc_sec.
-    // These tasks do not write the risk ledger.
-    const double evidence_horizon_sec = config.future_trajectory_horizon_sec;
-    obstacle.collision_info.evaluated = true;
+    // Body-polygon collisions on PredictedTrajectory and (optional)
+    // YawRatePredictedTrajectory; keep the earlier TTC in collision_info.
+    ObstacleBodyEval best;
+    best.info.evaluated = true;
 
-    if (is_static) {
-      const bool in_ego_driving_corridor =
-          IsInEgoDrivingCorridor(obstacle, ego_geometry, config);
-      const double longitudinal_clearance =
-          EstimateLongitudinalClearance(obstacle, ego_geometry);
-      if (!use_sample_collision && !in_ego_driving_corridor) {
-        obstacle.collision_info.decision_stage =
-            collision_decision_stage::kSkipNotInCorridor;
-        continue;
-      }
+    const ObstacleBodyEval predicted_eval = EvaluateObstacleAgainstEgoTrajectory(
+        obstacle, predicted_trajectory, ego_geometry, predicted_config,
+        trailer_config, trailer_jointed, debug);
+    MergeEarlierBodyEval(predicted_eval, EgoCollisionTrajectorySource::PREDICTED,
+                         &best);
 
-      double body_clearance = std::numeric_limits<double>::infinity();
-      double buffered_clearance = std::numeric_limits<double>::infinity();
-      WorldModelTrajectoryPoint geometry_collision_point;
-      CollisionContactDetail geometry_contact_detail;
-      bool has_geometry_collision_point = false;
-      if (use_sample_collision) {
-        const auto path_start = SteadyClock::now();
-        ++debug->static_path_query_count;
-        const auto path_clearance =
-            QueryPredictionObstaclePathCollision(ego_trajectory, obstacle, ego_geometry,
-                                         config, trailer_jointed);
-        debug->static_path_ms += ElapsedMs(path_start);
-        obstacle.collision_info.decision_stage = path_clearance.decision_stage;
-        if (path_clearance.valid) {
-          body_clearance = path_clearance.body_clearance_m;
-          buffered_clearance = path_clearance.buffered_clearance_m;
-          if (std::isfinite(body_clearance)) {
-            geometry_collision_point = path_clearance.closest_point;
-            geometry_contact_detail = path_clearance.contact_detail;
-            has_geometry_collision_point = true;
-          }
-        }
-      }
+    if (run_yaw_rate_pass) {
+      const ObstacleBodyEval yaw_eval = EvaluateObstacleAgainstEgoTrajectory(
+          obstacle, yaw_rate_trajectory, ego_geometry, yaw_rate_config,
+          trailer_config, trailer_jointed, /*debug=*/nullptr);
+      MergeEarlierBodyEval(yaw_eval, EgoCollisionTrajectorySource::YAW_RATE,
+                           &best);
+    }
 
-      const bool body_overlap =
-          std::isfinite(body_clearance) && body_clearance <= geom::kEpsilon;
-      const double collision_time_sec =
-          geometry_contact_detail.valid
-              ? geometry_contact_detail.time_sec
-              : (has_geometry_collision_point
-                     ? geometry_collision_point.relative_time
-                     : 0.0);
-      if (!body_overlap || collision_time_sec > evidence_horizon_sec) {
-        continue;
-      }
+    obstacle.collision_info = best.info;
+    if (!best.info.has_collision) {
+      continue;
+    }
 
-      FillBodyCollisionInfo(&obstacle.collision_info, geometry_contact_detail,
-                            collision_time_sec);
+    if (best.is_static) {
       const double relative_speed =
           frame->ego_model().SpeedMpsOr(0.0) - obstacle.vx;
       AppendStaticCollisionEvidence(
-          frame, obstacle, body_clearance, buffered_clearance,
-          longitudinal_clearance, collision_time_sec, relative_speed,
-          geometry_collision_point, geometry_contact_detail,
-          has_geometry_collision_point, config, &collision_events);
-    }
-
-    if (!is_static) {
-      const auto future_start = SteadyClock::now();
-      ++debug->dynamic_future_query_count;
-      const auto future_result = EvaluatePredictionObstacleFutureCollision(
-          obstacle, ego_trajectory, ego_geometry, config, trailer_config,
-          trailer_jointed, debug);
-      debug->dynamic_future_ms += ElapsedMs(future_start);
-      obstacle.collision_info.decision_stage = future_result.decision_stage;
-      const bool future_body_overlap =
-          future_result.valid &&
-          future_result.body_clearance_m <= geom::kEpsilon &&
-          future_result.time_sec <= evidence_horizon_sec;
-      if (future_body_overlap) {
-        FillBodyCollisionInfo(&obstacle.collision_info,
-                              future_result.contact_detail,
-                              future_result.time_sec);
-        AppendFutureCollisionEvidence(frame, obstacle, future_result,
-                                      &collision_events);
-      }
+          frame, obstacle, best.body_clearance, best.buffered_clearance,
+          best.longitudinal_clearance, best.collision_time_sec, relative_speed,
+          best.geometry_collision_point, best.geometry_contact_detail,
+          best.has_geometry_collision_point, config, &collision_events);
+    } else {
+      AppendFutureCollisionEvidence(frame, obstacle, best.future_result,
+                                    &collision_events);
     }
   }
 

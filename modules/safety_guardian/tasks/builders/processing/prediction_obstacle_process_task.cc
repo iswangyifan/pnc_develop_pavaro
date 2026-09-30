@@ -27,11 +27,11 @@ constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
 // 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
 // 0 is unset / reserve fusion (no sensor bit).
+// Exact 8 (OCC only) / 10 (OCC|radar) are consumed as OCC polygons via
+// WorldModelTask::AppendOccPolygonsFromPrediction (see
+// IsPredictionOccConsumedFusionState).
 constexpr int32_t kRadarOnlyFusionState = 2;
 constexpr int32_t kUnsetFusionState = 0;
-// Equality to 8 means OCC is the only associated sensor. Those tracks are
-// consumed as OCC polygons and are not prediction obstacles.
-constexpr int32_t kOccOnlyFusionState = 8;
 // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
 constexpr uint32_t kPrimaryDebugObstacle = 1;
 constexpr double kTtcGateEps = 1.0e-6;
@@ -337,9 +337,14 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     if (!valid_length || !valid_width) {
       continue;
     }
-    if (obstacle.fusion_state == kOccOnlyFusionState) {
-      ADEBUG << "processed obs skip occ_only id=" << obstacle.id
+    if (IsPredictionOccConsumedFusionState(obstacle.fusion_state)) {
+      ADEBUG << "processed obs skip occ_consumed id=" << obstacle.id
              << " fusion_state=" << obstacle.fusion_state;
+      continue;
+    }
+    if (IsLeadVehicleMessageSource(obstacle.message_source)) {
+      ADEBUG << "processed obs skip lead_message_source id=" << obstacle.id
+             << " message_source=" << obstacle.message_source;
       continue;
     }
     if (ShouldDropRadarOnly(drop_radar_only, obstacle)) {

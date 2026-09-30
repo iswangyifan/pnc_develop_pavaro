@@ -156,14 +156,14 @@ void TestFiltersInvalidOccGeometry() {
                   "invalid OCC polygons should create model issues");
 }
 
-void TestKeepsOccGuardrailWithSentinelId() {
+void TestKeepsOccGuardrailPolyline() {
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
   auto* world_model = frame.mutable_world_model();
   world_model->has_occ_polygons = true;
 
   WorldModelOccPolygon guardrail;
-  guardrail.id = -1;
+  guardrail.id = 100;
   guardrail.has_id = true;
   guardrail.type = 3;
   guardrail.sub_type = 28;
@@ -192,11 +192,11 @@ void TestKeepsOccGuardrailWithSentinelId() {
              "OccProcessTask execute with guardrail");
   ExpectEqualSize(world_model->QueryProcessedOccPolygons().size(), 2,
                   "guardrail polylines should survive the area filter");
-  ExpectTrue(world_model->QueryProcessedOccPolygons()[0].id == -1 &&
-                 world_model->QueryProcessedOccPolygons()[0].type == 3 &&
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[0].type == 3 &&
                  world_model->QueryProcessedOccPolygons()[0].sub_type == 28,
-             "processed guardrail should keep id -1 and barrier type");
-  ExpectTrue(world_model->QueryProcessedOccPolygons()[1].id == -1,
+             "processed guardrail should keep barrier type/subtype");
+  ExpectTrue(world_model->QueryProcessedOccPolygons()[1].type == 3 &&
+                 world_model->QueryProcessedOccPolygons()[1].sub_type == 28,
              "degenerate-area guardrail should also be kept");
 }
 
@@ -240,7 +240,7 @@ int main() {
   deepway::safety_guardian::TestClassifiesStaticAndDynamicOccPolygons();
   deepway::safety_guardian::TestClearsClassificationWhenNoOccInput();
   deepway::safety_guardian::TestFiltersInvalidOccGeometry();
-  deepway::safety_guardian::TestKeepsOccGuardrailWithSentinelId();
+  deepway::safety_guardian::TestKeepsOccGuardrailPolyline();
   deepway::safety_guardian::TestKeepsVirtualOccMixedWithReal();
 
   if (deepway::safety_guardian::g_failures != 0) {

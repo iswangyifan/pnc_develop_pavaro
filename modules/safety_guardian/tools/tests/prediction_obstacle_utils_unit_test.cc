@@ -96,6 +96,22 @@ void TestIgnoresAccelWhenFlagFalse() {
   ExpectNear(p1->x, 10.0, 1.0e-6, "without has_acceleration keep CV");
 }
 
+void TestPredictionOccConsumedFusionStates() {
+  ExpectTrue(IsPredictionOccConsumedFusionState(8), "OCC only (8)");
+  ExpectTrue(IsPredictionOccConsumedFusionState(10), "OCC|radar (10)");
+  ExpectTrue(!IsPredictionOccConsumedFusionState(2), "radar-only is not OCC");
+  ExpectTrue(!IsPredictionOccConsumedFusionState(8 | 32),
+             "OCC|camera stays prediction");
+  ExpectTrue(!IsPredictionOccConsumedFusionState(0), "unset is not OCC");
+}
+
+void TestLeadVehicleMessageSources() {
+  ExpectTrue(!IsLeadVehicleMessageSource(0), "social obstacle stays");
+  ExpectTrue(IsLeadVehicleMessageSource(1), "lead v2v/hold dropped");
+  ExpectTrue(IsLeadVehicleMessageSource(2), "lead both dropped");
+  ExpectTrue(!IsLeadVehicleMessageSource(3), "unknown source stays");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -104,6 +120,8 @@ int main() {
   deepway::safety_guardian::TestUsesKalmanAcceleration();
   deepway::safety_guardian::TestBrakeDoesNotReverse();
   deepway::safety_guardian::TestIgnoresAccelWhenFlagFalse();
+  deepway::safety_guardian::TestPredictionOccConsumedFusionStates();
+  deepway::safety_guardian::TestLeadVehicleMessageSources();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

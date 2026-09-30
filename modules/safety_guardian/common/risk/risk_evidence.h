@@ -101,6 +101,7 @@ inline bool IsObstacleRiskType(RiskType type) {
     case RiskType::POTENTIAL_CUT_IN:
     case RiskType::WRONG_WAY:
     case RiskType::PLATOON_LEAD_FCW:
+    case RiskType::OCC_BODY_COLLISION:
       return true;
     default:
       return false;
@@ -108,7 +109,8 @@ inline bool IsObstacleRiskType(RiskType type) {
 }
 
 inline bool IsPrimarySearchRiskType(RiskType type) {
-  return IsObstacleRiskType(type) && type != RiskType::FRONT_BLIND_ZONE;
+  return IsObstacleRiskType(type) && type != RiskType::FRONT_BLIND_ZONE &&
+         type != RiskType::OCC_BODY_COLLISION;
 }
 
 inline bool IsSideDodgeFirstType(RiskType type) {

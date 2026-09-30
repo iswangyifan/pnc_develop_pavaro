@@ -15,8 +15,23 @@ namespace {
 constexpr double kEps = 1.0e-6;
 constexpr uint32_t kManeuverUnknown = 0;
 constexpr uint32_t kManeuverStationary = 1;
+// Exact fusion_state values consumed as OCC polygons from prediction.
+constexpr int32_t kOccOnlyFusionState = 8;
+constexpr int32_t kOccRadarFusionState = 8 | 2;  // 10
+constexpr uint32_t kLeadV2vOrHoldMessageSource = 1;
+constexpr uint32_t kLeadBothMessageSource = 2;
 
 }  // namespace
+
+bool IsPredictionOccConsumedFusionState(int32_t fusion_state) {
+  return fusion_state == kOccOnlyFusionState ||
+         fusion_state == kOccRadarFusionState;
+}
+
+bool IsLeadVehicleMessageSource(uint32_t message_source) {
+  return message_source == kLeadV2vOrHoldMessageSource ||
+         message_source == kLeadBothMessageSource;
+}
 
 bool IsStaticPredictionObstacle(const WorldModelObstacle& obstacle,
                                 double static_speed_threshold_mps,

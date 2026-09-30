@@ -329,6 +329,9 @@ struct PredictionObstacleCollisionConfig {
   // Body-overlap debug event cutoff; later overlap only fills collision_info.
   double warning_ttc_sec = 3.5;
   double future_trajectory_horizon_sec = 5.0;
+  // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
+  // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
+  double yaw_rate_collision_horizon_sec = 2.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
   // true  = kinematic (v, a) from the current state
@@ -340,12 +343,18 @@ struct OccCollisionConfig {
   bool collision_enabled = false;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
-  // Body-overlap debug event cutoff; later overlap only fills collision_info.
+  // Body-overlap debug event cutoff and OCC warning latch TTC gate.
   double warning_ttc_sec = 3.5;
   double future_trajectory_horizon_sec = 5.0;
+  // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
+  // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
+  double yaw_rate_collision_horizon_sec = 2.0;
   double ignore_behind_trailer_rear_m = 10.0;
   // Four-side inflate of OCC polygons at collision query.
   double collision_buffer_m = 0.2;
+  // Ego speed must be strictly above this to latch the OCC warning.
+  double min_ego_speed_mps = 0.2;
+  std::size_t consecutive_frames = 3;
 };
 
 struct FrontVehicleCollisionAlarmConfig {

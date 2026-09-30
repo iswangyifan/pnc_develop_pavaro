@@ -5,10 +5,23 @@
 #ifndef SAFETY_GUARDIAN_COMMON_WORLD_PREDICTION_OBSTACLE_UTILS_H_
 #define SAFETY_GUARDIAN_COMMON_WORLD_PREDICTION_OBSTACLE_UTILS_H_
 
+#include <cstdint>
+
 #include "common/world/world_model.h"
 
 namespace deepway {
 namespace safety_guardian {
+
+// PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
+// 16=v2v, 32=camera.
+// Exact 8 (OCC only) and 10 (OCC|radar) are ingested as OCC polygons from
+// prediction and skipped as prediction obstacles.
+bool IsPredictionOccConsumedFusionState(int32_t fusion_state);
+
+// PerceptionObstacle.message_source: 0=社会障碍物, 1=领航车(v2v)/感知保持,
+// 2=领航车(both). Values 1 and 2 are dropped from processed prediction and
+// from prediction->OCC polygon ingest.
+bool IsLeadVehicleMessageSource(uint32_t message_source);
 
 // True when the obstacle is labeled static, or both current speed and predicted
 // displacement stay within the given thresholds.
