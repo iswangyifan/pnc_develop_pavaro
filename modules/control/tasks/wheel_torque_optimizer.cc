@@ -1256,8 +1256,9 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
       trajectory != nullptr ? trajectory->gear_request()
                             : pnc::GearPosition::GEAR_UNKNOWN;
   cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
-  if(!is_estop && speed < 0.01) {
-    if (gear_request == 1) {
+  // 停稳才换挡；estop 下只允许 N，不允许 D
+  if (speed < 0.01) {
+    if (gear_request == 1 && !is_estop) {
       cmd->set_gear(pnc::GearPosition::GEAR_D);
     } else if (gear_request == 3) {
       cmd->set_gear(pnc::GearPosition::GEAR_N);

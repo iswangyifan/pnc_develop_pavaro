@@ -782,6 +782,17 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         PlatoonInstruction::Instance()->command().gear_request());
   }
 
+  // 急停停稳后挂 N
+  if (stage_type == pnc::StageType::EMERGENCY_STOP_STANDBY &&
+      local_view_.chassis_info->vehicle_speed_info().speed() <
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .max_abs_speed_when_stopped()) {
+    ptr_trajectory_pb->set_gear_request(pnc::GearPosition::GEAR_N);
+  }
+  ADEBUG << "gear_request: " << ptr_trajectory_pb->gear_request()
+         << ", stage: " << pnc::StageType_Name(stage_type);
+
   // emergency signal
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
   if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
@@ -985,8 +996,7 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         pnc::EpbRequest::RELEASE);
   }
 
-  if (scenario_type == pnc::ScenarioType::PLATOON &&
-      PlatoonInstruction::Instance()->command().manual_emergency_brake()) {
+  if (PlatoonInstruction::Instance()->command().manual_emergency_brake()) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("LEADER_MANUAL_EMERGENCY_BRAKE");
