@@ -76,7 +76,7 @@ bool QueryObjectOnPredictedPath(
 bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
                                    const Frame& frame,
                                    const SafetyGuardianConfig& config,
-                                   double imminent_ttc_sec) {
+                                   double imminent_ttc_sec, bool include_occ) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
@@ -102,7 +102,7 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
   }
 
   const auto& occ_config = config.occ_collision;
-  if (!occ_config.collision_enabled) {
+  if (!include_occ) {
     return false;
   }
   const auto& occ_polygons = world_model.HasProcessedOccPolygons()
@@ -158,8 +158,9 @@ double PlanningCollisionTtcSec(const SafetyGuardianConfig& config) {
 bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
     const SafetyGuardianConfig& config) {
-  return PredictedHasImminentCollision(predicted, frame, config,
-                                       kDefaultImminentCollisionTtcSec);
+  return PredictedHasImminentCollision(
+      predicted, frame, config, kDefaultImminentCollisionTtcSec,
+      config.lateral_escape.current_escape_occ_enabled);
 }
 
 bool PlanningPathHasImminentCollision(const Frame& frame,
@@ -167,7 +168,8 @@ bool PlanningPathHasImminentCollision(const Frame& frame,
   return PredictedHasImminentCollision(
       frame.ego_model().planning_ego_predicted_trajectory, frame,
       MakePlanningClearCollisionConfig(config),
-      PlanningCollisionTtcSec(config));
+      PlanningCollisionTtcSec(config),
+      config.lateral_escape.planning_path_occ_enabled);
 }
 
 bool EscapePathHasImminentCollision(const Frame& frame,
@@ -189,16 +191,18 @@ bool EscapePathHasImminentCollision(const Frame& frame,
       if (BuildEgoPredictedFromTrackedEscapePath(
               frame.ego_model(), path, motion, config, &predicted,
               stored.deceleration_mps2, /*apply_tracking_offset=*/false)) {
-        return PredictedHasImminentCollision(predicted, frame, config,
-                                             kDefaultImminentCollisionTtcSec);
+        return PredictedHasImminentCollision(
+            predicted, frame, config, kDefaultImminentCollisionTtcSec,
+            config.lateral_escape.current_escape_occ_enabled);
       }
     }
     return true;
   }
   const auto& predicted = frame.ego_model().PredictedTrajectory();
   if (predicted.source == EgoPredictedTrajectorySource::SAFETY_GUARDIAN) {
-    return PredictedHasImminentCollision(predicted, frame, config,
-                                         kDefaultImminentCollisionTtcSec);
+    return PredictedHasImminentCollision(
+        predicted, frame, config, kDefaultImminentCollisionTtcSec,
+        config.lateral_escape.current_escape_occ_enabled);
   }
   return false;
 }

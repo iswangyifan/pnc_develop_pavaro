@@ -752,7 +752,16 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default tractor rear offset");
   ExpectNear(geom.ego_half_width_m, 1.30, 1.0e-9,
              "default tractor half width");
-  ExpectTrue(config.occ_collision.collision_enabled, "OCC collision enabled by default");
+  ExpectTrue(!config.occ_collision.collision_enabled,
+             "OCC risk collision disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.planning_path_occ_enabled,
+             "C2 OCC scan disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.current_escape_occ_enabled,
+             "C5 OCC scan disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.search_candidate_occ_enabled,
+             "SEARCH candidate OCC disabled by default until conf");
+  ExpectTrue(!config.free_space.occ_enabled,
+             "FreeSpace OCC occupancy disabled by default until conf");
   ExpectTrue(config.prediction_obstacle_collision.collision_enabled,
              "prediction obstacle collision enabled by default");
   ExpectNear(config.prediction_obstacle_collision.warning_ttc_sec, 3.0, 1.0e-9,
@@ -1451,13 +1460,16 @@ void TestPlanningPathSkipsOccWhenCollisionDisabled() {
   AddProcessedOnPathOccBox(&frame, 8.0, 0.0);
 
   SafetyGuardianConfig enabled;
+  enabled.lateral_escape.planning_path_occ_enabled = true;
+  enabled.occ_collision.collision_enabled = false;
   ExpectTrue(PlanningPathHasImminentCollision(frame, enabled),
-             "OCC on the planning path is imminent when OCC collision is on");
+             "OCC on the planning path is imminent when C2 OCC scan is on");
 
   SafetyGuardianConfig disabled;
-  disabled.occ_collision.collision_enabled = false;
+  disabled.occ_collision.planning_path_collision_enabled = false;
+  disabled.occ_collision.collision_enabled = true;
   ExpectTrue(!PlanningPathHasImminentCollision(frame, disabled),
-             "disabled OCC collision must not make planning path imminent");
+             "C2 OCC scan off must not make planning path imminent");
 }
 
 void AddProcessedDynamicCrossingBox(Frame* frame, double x, double y,

@@ -193,6 +193,8 @@ struct PredictionObstacleProcessingConfig {
 
 struct FreeSpaceConfig {
   bool enabled = false;
+  // Static OCC polygons in SL occupancy. Independent of occ.collision_enabled.
+  bool occ_enabled = false;
   double max_consider_path_s_m = 80.0;
   double sample_step_m = 1.0;
   double road_boundary_search_s_window_m = 5.0;
@@ -366,7 +368,7 @@ struct PredictionObstacleCollisionConfig {
 };
 
 struct OccCollisionConfig {
-  // Also gates OCC in lat-search clearance and planning/escape path checks.
+  // OccCollisionTask only (ledger / lamps).
   bool collision_enabled = false;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
@@ -691,6 +693,8 @@ struct LateralEscapeConfig {
   // planning_collision_ttc_sec and ego_predicted_trajectory.max_horizon_sec.
   // < 0 disables the time cap (path still clipped by max_consider_path_s_m).
   double candidate_collision_horizon_sec = 2.0;
+  // SEARCH candidate LTCP vs OCC. lat_search occupancy never uses OCC.
+  bool search_candidate_occ_enabled = false;
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;
@@ -733,6 +737,10 @@ struct LateralEscapeConfig {
   // check). Independent of ego_geometry.collision_buffer_m and
   // collision.obstacle_buffer_m used by risk tasks.
   double planning_collision_ttc_sec = 4.0;
+  // C2 PlanningPathHasImminentCollision OCC scan.
+  bool planning_path_occ_enabled = false;
+  // C5: current followed escape path vs OCC.
+  bool current_escape_occ_enabled = false;
   double planning_ego_collision_buffer_m = 0.4;
   double planning_obstacle_buffer_m = 0.4;
   // PEDESTRIAN / BICYCLE only in PlanningPathHasImminentCollision.

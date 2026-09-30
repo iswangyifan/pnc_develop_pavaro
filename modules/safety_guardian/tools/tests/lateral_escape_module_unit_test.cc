@@ -235,7 +235,10 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
   ego_geometry.ego_half_width_m = 1.0;
   ego_geometry.ego_front_offset_m = 2.0;
   ego_geometry.ego_rear_offset_m = 1.0;
-  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
+  SafetyGuardianConfig scene_config;
+  scene_config.occ_collision.search_candidate_occ_enabled = true;
+  const auto obstacles =
+      CollectLateralEscapeObstaclePolygons(world_model, scene_config);
   ExpectTrue(obstacles.size() == 4,
              "scene should collect prediction and OCC obstacles");
 
@@ -271,11 +274,20 @@ void TestSceneSkipsOccWhenCollisionDisabled() {
       MakeOccBox(23.0, -2.4, 2.0, 1.0));
 
   SafetyGuardianConfig config;
-  config.occ_collision.collision_enabled = false;
+  config.occ_collision.search_candidate_occ_enabled = false;
+  config.occ_collision.collision_enabled = true;
   const auto obstacles =
       CollectLateralEscapeObstaclePolygons(world_model, config);
   ExpectTrue(obstacles.size() == 1 && obstacles.front().source_id == "19",
-             "disabled OCC collision must not enter lateral-escape clearance");
+             "disabled OCC search polygons must not enter lateral-escape clearance");
+
+  SafetyGuardianConfig independent;
+  independent.occ_collision.search_candidate_occ_enabled = true;
+  independent.occ_collision.collision_enabled = false;
+  const auto with_occ =
+      CollectLateralEscapeObstaclePolygons(world_model, independent);
+  ExpectTrue(with_occ.size() == 2,
+             "search OCC polygons stay on when only OccCollisionTask is off");
 }
 
 void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
@@ -296,7 +308,10 @@ void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
   world_model.processed_occ_polygons.emplace_back(dynamic_occ);
 
   EgoGeometryConfig ego_geometry;
-  const auto obstacles = CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
+  SafetyGuardianConfig scene_config;
+  scene_config.occ_collision.search_candidate_occ_enabled = true;
+  const auto obstacles =
+      CollectLateralEscapeObstaclePolygons(world_model, scene_config);
   ExpectTrue(obstacles.size() == 2,
              "classified OCC should replace raw OCC fallback");
 

@@ -652,6 +652,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "freespace.enabled") {
     return ApplyBool(key, value, &free_space.enabled, line_num, error_message);
   }
+  if (key == "freespace.occ_enabled") {
+    return ApplyBool(key, value, &free_space.occ_enabled, line_num,
+                     error_message);
+  }
   if (key == "freespace.max_consider_path_s_m") {
     return ApplyDouble(key, value, &free_space.max_consider_path_s_m, line_num,
                        error_message);
@@ -1703,6 +1707,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.candidate_collision_horizon_sec,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.search_candidate_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.search_candidate_occ_enabled,
+                     line_num, error_message);
+  }
   if (key == "lateral_escape.lateral_shift_m") {
     return ApplyDouble(key, value, &lateral_escape.lateral_shift_m, line_num,
                        error_message);
@@ -1773,6 +1781,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.planning_collision_ttc_sec") {
     return ApplyDouble(key, value, &lateral_escape.planning_collision_ttc_sec,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_path_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.planning_path_occ_enabled,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.current_escape_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.current_escape_occ_enabled,
+                     line_num, error_message);
   }
   if (key == "lateral_escape.planning_ego_collision_buffer_m") {
     return ApplyDouble(key, value,

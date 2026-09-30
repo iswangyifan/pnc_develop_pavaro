@@ -307,7 +307,7 @@ CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
     }
     polygons.emplace_back(std::move(debug_obstacle));
   }
-  if (config.occ_collision.collision_enabled) {
+  if (config.lateral_escape.search_candidate_occ_enabled) {
     AppendOccPolygonsForLateralEscape(world_model.QueryProcessedOccPolygons(),
                                       config.occ_collision.collision_buffer_m,
                                       &polygons);

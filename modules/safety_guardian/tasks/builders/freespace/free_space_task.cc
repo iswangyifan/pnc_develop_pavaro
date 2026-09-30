@@ -567,7 +567,7 @@ bool FreeSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
 
   const auto obstacle_ranges = CollectStaticObstacleSlRanges(
       *world_model, free_space_config, trajectory,
-      config.occ_collision.collision_enabled);
+      config.free_space.occ_enabled);
   freespace->sample_step_m = step_m;
   freespace->max_s_m = max_s;
   freespace->static_obstacle_count = obstacle_ranges.size();
