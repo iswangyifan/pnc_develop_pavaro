@@ -5,6 +5,7 @@
 #include "interface/pavaro/conversion.h"
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <variant>
@@ -12,6 +13,7 @@
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_evidence.h"
+#include "common/risk/risk_ordering.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -496,12 +498,24 @@ bool SafetyGuardianConversion(
 
   auto* risk_assessment = debug->mutable_risk_assessment();
   const auto& ledger = frame.safety_codriver_model().risk_ledger;
-  risk_assessment->set_total_evidence_count(
-      static_cast<uint32_t>(ledger.evidences().size()));
+  uint32_t published_n = 0;
   for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == RiskType::OCC_BODY_COLLISION) {
+      continue;
+    }
     FillRiskEvidence(evidence, risk_assessment->add_evidences());
+    ++published_n;
   }
-  const auto* primary = ledger.HighestSeverityEvidence();
+  risk_assessment->set_total_evidence_count(published_n);
+  const RiskEvidence* primary = nullptr;
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == RiskType::OCC_BODY_COLLISION) {
+      continue;
+    }
+    if (primary == nullptr || BetterRiskEvidence(evidence, *primary)) {
+      primary = &evidence;
+    }
+  }
   if (primary != nullptr) {
     FillRiskEvidence(*primary, risk_assessment->mutable_primary_evidence());
   }

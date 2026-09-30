@@ -175,7 +175,8 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   WriteNumber(collision.path_s, output);
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
           << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
-          << "\"}";
+          << "\",\"ego_trajectory_source\":\""
+          << JsonEscape(collision.ego_trajectory_source) << "\"}";
 }
 
 void WriteObstacleRegion(const DebugObstacleRegion& region,
@@ -271,6 +272,7 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << ",\"tracking_time\":";
     WriteNumber(obstacle.tracking_time, output);
     *output << ",\"fusion_state\":" << obstacle.fusion_state;
+    *output << ",\"message_source\":" << obstacle.message_source;
     *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
     *output << ",\"is_virtual\":" << (obstacle.is_virtual ? "true" : "false");
     *output << ",\"polygon\":";
@@ -1385,6 +1387,8 @@ std::string RiskTypeToString(RiskType type) {
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
       return "PLATOON_LEAD_FCW";
+    case RiskType::OCC_BODY_COLLISION:
+      return "OCC_BODY_COLLISION";
     case RiskType::UNKNOWN:
     default:
       return "UNKNOWN";

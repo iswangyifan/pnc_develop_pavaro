@@ -1068,6 +1068,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.future_trajectory_horizon_sec,
                        line_num, error_message);
   }
+  if (key == "collision.yaw_rate_collision_horizon_sec") {
+    return ApplyDouble(key, value, &collision.yaw_rate_collision_horizon_sec,
+                       line_num, error_message);
+  }
   if (key == "collision.min_future_trajectory_probability") {
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
                        line_num, error_message);
@@ -1099,6 +1103,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &occ_collision.future_trajectory_horizon_sec,
                        line_num, error_message);
   }
+  if (key == "occ.yaw_rate_collision_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &occ_collision.yaw_rate_collision_horizon_sec, line_num,
+                       error_message);
+  }
   if (key == "occ.ignore_behind_trailer_rear_m") {
     return ApplyDouble(key, value,
                        &occ_collision.ignore_behind_trailer_rear_m, line_num,
@@ -1107,6 +1116,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "occ.collision_buffer_m") {
     return ApplyDouble(key, value, &occ_collision.collision_buffer_m, line_num,
                        error_message);
+  }
+  if (key == "occ.min_ego_speed_mps") {
+    return ApplyDouble(key, value, &occ_collision.min_ego_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "occ.consecutive_frames") {
+    return ApplySize(key, value, &occ_collision.consecutive_frames, line_num,
+                     error_message);
   }
 
   auto &front_vehicle =

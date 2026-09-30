@@ -59,6 +59,8 @@ inline const char* RiskTypeIdToken(RiskType type) {
       return "wrong_way";
     case RiskType::PLATOON_LEAD_FCW:
       return "platoon_lead_fcw";
+    case RiskType::OCC_BODY_COLLISION:
+      return "occ_body_collision";
     case RiskType::UNKNOWN:
     default:
       return "unknown";

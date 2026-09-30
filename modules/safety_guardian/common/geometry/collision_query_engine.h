@@ -190,6 +190,9 @@ geometry::Point2D CollisionPolygonCenter(
 
 const char* CollisionContactRegionToString(CollisionContactRegion region);
 
+const char* EgoCollisionTrajectorySourceToString(
+    EgoCollisionTrajectorySource source);
+
 CollisionContactDetail DescribeCollisionContact(
     const geometry::Polygon2D& ego_polygon,
     const geometry::Polygon2D& object_polygon,

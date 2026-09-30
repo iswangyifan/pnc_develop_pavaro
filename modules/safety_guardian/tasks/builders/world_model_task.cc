@@ -10,6 +10,7 @@
 #include "common/types/ego_state.h"
 #include "common/util/coordinate.h"
 #include "common/world/lane_topology_calculator.h"
+#include "common/world/prediction_obstacle_utils.h"
 #include "common/world/target_lateral_buffer.h"
 
 #include <algorithm>
@@ -29,9 +30,6 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
          now_sec - topic_state.last_receive_time_sec <= timeout_sec;
 }
 
-// PerceptionObstacle.fusion_state bitmask: 8 = occ only.
-constexpr int32_t kOccOnlyFusionState = 8;
-
 void AppendOccPolygonsFromPrediction(
     const pnc::PredictionObstacles& predictions, bool is_virtual,
     WorldModel* world_model) {
@@ -40,8 +38,14 @@ void AppendOccPolygonsFromPrediction(
   }
   for (const auto& prediction : predictions.prediction_obstacle()) {
     const auto& obstacle = prediction.perception_obstacle();
+    // fusion_state 8 (OCC only) or 10 (OCC|radar) -> OCC polygons.
+    // Lead-vehicle message_source (1/2) is never ingested as OCC.
     if (!obstacle.has_fusion_state() ||
-        obstacle.fusion_state() != kOccOnlyFusionState) {
+        !IsPredictionOccConsumedFusionState(obstacle.fusion_state())) {
+      continue;
+    }
+    if (obstacle.has_message_source() &&
+        IsLeadVehicleMessageSource(obstacle.message_source())) {
       continue;
     }
     WorldModelOccPolygon world_polygon;
@@ -65,6 +69,7 @@ void AppendOccPolygonsFromPrediction(
       world_polygon.tracking_time = obstacle.tracking_time();
     }
     world_polygon.is_virtual = is_virtual;
+    world_polygon.target_source = TargetSource::OCC;
     world_polygon.source = is_virtual ? "/pnc/virtual_scene/prediction"
                                       : "/perception/em/prediction";
     world_polygon.points.reserve(obstacle.polygon_point_size());
@@ -85,6 +90,7 @@ WorldModelObstacle ToWorldModelObstacle(
   const auto& obstacle = prediction_obstacle.perception_obstacle();
   WorldModelObstacle world_obstacle;
   world_obstacle.id = obstacle.id();
+  world_obstacle.source = TargetSource::FUSION;
   world_obstacle.type =
       static_cast<WorldModelObstacle::ObstacleType>(obstacle.type());
   world_obstacle.sub_type =
@@ -118,6 +124,9 @@ WorldModelObstacle ToWorldModelObstacle(
     world_obstacle.tracking_time = obstacle.tracking_time();
   }
   world_obstacle.fusion_state = obstacle.fusion_state();
+  if (obstacle.has_message_source()) {
+    world_obstacle.message_source = obstacle.message_source();
+  }
   world_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle();
   world_obstacle.is_virtual = is_virtual;
   world_obstacle.prediction_trajectories.reserve(

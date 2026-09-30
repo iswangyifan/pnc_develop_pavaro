@@ -24,6 +24,7 @@
 #include "common/risk/risk_common.h"
 #include "common/risk/risk_evidence.h"
 #include "common/config/safety_guardian_config_loader.h"
+#include "common/world/prediction_obstacle_utils.h"
 #include "safety_guardian.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
 
@@ -534,6 +535,8 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.path_s = collision.path_s;
   debug_collision.contact_body = collision.contact_body;
   debug_collision.decision_stage = collision.decision_stage;
+  debug_collision.ego_trajectory_source =
+      EgoCollisionTrajectorySourceToString(collision.ego_trajectory_source);
   return debug_collision;
 }
 
@@ -590,6 +593,7 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.width = obstacle.width;
   debug_obstacle.tracking_time = obstacle.tracking_time;
   debug_obstacle.fusion_state = obstacle.fusion_state;
+  debug_obstacle.message_source = obstacle.message_source;
   debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
 
   const double static_speed_threshold_mps =
@@ -618,10 +622,18 @@ DebugObstacle BuildDebugPredictionObstacle(
         std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
     const bool valid_width =
         std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
-    const bool occ_only = obstacle.fusion_state == 8;
-    if (valid_length && valid_width && !occ_only &&
-        (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
-        obstacle.is_debug_obstacle != 1) {
+    const bool occ_consumed =
+        IsPredictionOccConsumedFusionState(obstacle.fusion_state);
+    const bool lead_message_source =
+        IsLeadVehicleMessageSource(obstacle.message_source);
+    if (valid_length && valid_width && !occ_consumed && lead_message_source) {
+      debug_obstacle.classification = "filtered_lead_message_source";
+      debug_obstacle.classification_reason =
+          "filtered by PredictionObstacleProcessTask: lead vehicle "
+          "message_source";
+    } else if (valid_length && valid_width && !occ_consumed &&
+               (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
+               obstacle.is_debug_obstacle != 1) {
       debug_obstacle.classification = "filtered_radar_only";
       debug_obstacle.classification_reason =
           "filtered by PredictionObstacleProcessTask: radar-only or unset "
@@ -629,8 +641,8 @@ DebugObstacle BuildDebugPredictionObstacle(
     } else {
       debug_obstacle.classification = "invalid_geometry";
       debug_obstacle.classification_reason =
-          valid_length && valid_width && occ_only
-              ? "filtered by PredictionObstacleProcessTask: occ-only "
+          valid_length && valid_width && occ_consumed
+              ? "filtered by PredictionObstacleProcessTask: occ-consumed "
                 "fusion_state"
               : "filtered by PredictionObstacleProcessTask: invalid "
                 "dimensions";
@@ -1128,6 +1140,8 @@ std::string RiskTypeName(RiskType type) {
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
       return "PLATOON_LEAD_FCW";
+    case RiskType::OCC_BODY_COLLISION:
+      return "OCC_BODY_COLLISION";
     case RiskType::UNKNOWN:
     default:
       return "UNKNOWN";

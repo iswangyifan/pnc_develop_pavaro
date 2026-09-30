@@ -112,6 +112,7 @@ struct DebugCollisionInfo {
   double path_s = 1.0e9;
   std::string contact_body = "TRACTOR";
   std::string decision_stage;
+  std::string ego_trajectory_source = "UNKNOWN";
 };
 
 struct DebugObstacleRegion {
@@ -177,6 +178,7 @@ struct DebugObstacle {
   bool used_by_lateral_escape = false;
   double tracking_time = 0.0;
   int32_t fusion_state = 0;
+  uint32_t message_source = 0;
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
   std::vector<DebugPoint2D> polygon;

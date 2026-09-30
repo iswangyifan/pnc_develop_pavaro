@@ -40,6 +40,13 @@ enum class CollisionContactRegion {
   REAR_RIGHT = 8,
 };
 
+// Which ego motion extrapolation produced a CollisionInfo hit.
+enum class EgoCollisionTrajectorySource : uint8_t {
+  UNKNOWN = 0,
+  PREDICTED = 1,  // ego_model.PredictedTrajectory()
+  YAW_RATE = 2,   // ego_model.YawRatePredictedTrajectory()
+};
+
 struct WorldModelObstacle {
   // 与 PerceptionObstacle.Type 数值一一对应，world_model_task 里直接 cast。
   enum class ObstacleType : uint32_t {
@@ -191,10 +198,15 @@ struct WorldModelObstacle {
     // Where the conclusion was reached: skip_* / coarse_aabb / coarse_window /
     // precise (see collision_decision_stage.h).
     std::string decision_stage;
+    // Dual-ego-trajectory merge: which ego traj produced this hit.
+    EgoCollisionTrajectorySource ego_trajectory_source =
+        EgoCollisionTrajectorySource::UNKNOWN;
   };
 
   // Basic identity and source.
   uint32_t id = 0;
+  // Collision-monitor kind: FUSION for prediction/OD obstacles.
+  // OCC polygons use WorldModelOccPolygon::target_source instead.
   TargetSource source = TargetSource::UNKNOWN;
 
   // Classification and state.
@@ -242,9 +254,14 @@ struct WorldModelObstacle {
   // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
   // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) or 0
   // (unset) from processed when drop_radar_only is on, unless
-  // is_debug_obstacle==1. fusion_state==8 (OCC only) is also dropped and
-  // shown as invalid_geometry. Raw prediction_obstacles keep them.
+  // is_debug_obstacle==1. fusion_state==8 (OCC only) and ==10 (OCC|radar) are
+  // also dropped (consumed as OCC polygons) and shown as invalid_geometry.
+  // Raw prediction_obstacles keep them.
   int32_t fusion_state = 0;
+  // PerceptionObstacle.message_source: 0=社会障碍物, 1=领航车(v2v)/感知保持,
+  // 2=领航车(both). Values 1 and 2 are dropped from processed prediction and
+  // from prediction->OCC ingest; raw prediction_obstacles keep them.
+  uint32_t message_source = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
   uint32_t is_debug_obstacle = 0;
@@ -265,7 +282,6 @@ struct WorldModelOccPolygon {
   // Body-overlap collision result (same schema as WorldModelObstacle::CollisionInfo).
   using CollisionInfo = WorldModelObstacle::CollisionInfo;
 
-  // Signed: OCC guardrails use id -1 and must not be dropped for that.
   int32_t id = 0;
   bool has_id = false;
   double vx = 0.0;
@@ -280,7 +296,10 @@ struct WorldModelOccPolygon {
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
+  // Topic / ingest path string (debug). Not TargetSource.
   std::string source;
+  // Collision-monitor kind for this OCC polygon.
+  TargetSource target_source = TargetSource::OCC;
   bool is_virtual = false;
   uint64_t occ_source_index = 0;
   bool has_occ_source_index = false;
