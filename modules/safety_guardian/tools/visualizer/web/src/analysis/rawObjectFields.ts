@@ -263,6 +263,10 @@ export function obstacleInfoFields(
       label: "virtual",
       value: obstacle.is_virtual === true ? "yes" : "no",
     },
+    {
+      label: "自车车道内",
+      value: obstacle.is_in_ego_lane === true ? "是" : "否",
+    },
     { label: "class", value: formatValue(obstacle.classification) },
     { label: "region", value: obstacleRegionLabel(obstacle.region) },
     {

@@ -264,7 +264,9 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << JsonEscape(obstacle.classification)
             << "\",\"classification_reason\":\""
             << JsonEscape(obstacle.classification_reason)
-            << "\",\"used_by_freespace\":"
+            << "\",\"is_in_ego_lane\":"
+            << (obstacle.is_in_ego_lane ? "true" : "false")
+            << ",\"used_by_freespace\":"
             << (obstacle.used_by_freespace ? "true" : "false")
             << ",\"used_by_lateral_escape\":"
             << (obstacle.used_by_lateral_escape ? "true" : "false")

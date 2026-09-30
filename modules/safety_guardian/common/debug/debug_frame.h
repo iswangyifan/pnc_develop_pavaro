@@ -171,6 +171,7 @@ struct DebugObstacle {
   uint32_t type = 0;
   uint32_t sub_type = 0;
   bool is_static = false;
+  bool is_in_ego_lane = false;
   std::string classification;
   std::string classification_reason;
   bool used_by_freespace = false;

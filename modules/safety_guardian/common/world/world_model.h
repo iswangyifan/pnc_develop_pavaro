@@ -202,6 +202,8 @@ struct WorldModelObstacle {
   ObstacleSubType sub_type = ObstacleSubType::ST_UNKNOWN;
   bool is_static = false;
   bool is_caution = false;
+  // True when a forward social vehicle footprint overlaps the current ego lane.
+  bool is_in_ego_lane = false;
 
   // Pose in the world frame.
   double x = 0.0;

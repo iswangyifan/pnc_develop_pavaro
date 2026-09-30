@@ -591,6 +591,8 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.tracking_time = obstacle.tracking_time;
   debug_obstacle.fusion_state = obstacle.fusion_state;
   debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
+  debug_obstacle.is_in_ego_lane =
+      processed != nullptr && processed->is_in_ego_lane;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;
