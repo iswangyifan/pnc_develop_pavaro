@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Crosshair,
+  Pin,
   RotateCcw,
   Ruler,
   X,
@@ -164,6 +165,17 @@ interface InspectionTarget {
   screenY: number;
   fields: InspectionField[];
   selection?: DebugSelectionTarget;
+  pinKey?: string;
+}
+
+function resolveInspectionPinKey(target: InspectionTarget): string {
+  if (target.pinKey != null && target.pinKey !== "") {
+    return target.pinKey;
+  }
+  if (target.selection != null) {
+    return `${target.selection.kind}:${target.selection.id}`;
+  }
+  return `${target.kind}:${target.title}`;
 }
 
 interface MeasurementSegment {
@@ -547,6 +559,53 @@ function drawPolygonCorners(
     graphics.circle(finiteOr(screen.x, 0), finiteOr(screen.y, 0), radius);
     graphics.fill({ color, alpha: 0.95 });
     graphics.stroke({ color: 0xffffff, width: 1.0, alpha: 0.7 });
+  }
+}
+
+function obstacleContourAtPose(
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  displayPose: { x: number; y: number; theta?: number | null } | null,
+): Point2D[] {
+  const contour = validPoints(obstacle.polygon_points ?? []);
+  if (contour.length < 3) {
+    return [];
+  }
+  if (displayPose == null) {
+    return contour;
+  }
+  const fromX = finiteOr(obstacle.x, 0);
+  const fromY = finiteOr(obstacle.y, 0);
+  const fromHeading = finiteOr(obstacle.heading, 0);
+  const toHeading = finiteOr(displayPose.theta, fromHeading);
+  const deltaHeading = toHeading - fromHeading;
+  const cosH = Math.cos(deltaHeading);
+  const sinH = Math.sin(deltaHeading);
+  return contour.map((point) => {
+    const dx = finiteOr(point.x, fromX) - fromX;
+    const dy = finiteOr(point.y, fromY) - fromY;
+    return {
+      x: displayPose.x + dx * cosH - dy * sinH,
+      y: displayPose.y + dx * sinH + dy * cosH,
+    };
+  });
+}
+
+function drawObstacleContour(
+  graphics: Graphics,
+  contour: Point2D[],
+  transform: ViewTransform,
+  color: number,
+): void {
+  const drawable = validPoints(contour);
+  if (drawable.length < 3) {
+    return;
+  }
+  graphics.poly(polygonToScreenPoints(drawable, transform), true);
+  graphics.stroke({ color, width: 1.8, alpha: 0.95 });
+  for (const point of drawable) {
+    const screen = toScreen(point, transform);
+    graphics.circle(finiteOr(screen.x, 0), finiteOr(screen.y, 0), 2.4);
+    graphics.fill({ color, alpha: 0.95 });
   }
 }
 
@@ -2147,6 +2206,28 @@ function objectScreenCenter(
   return { x: finiteOr(screen.x, 0), y: finiteOr(screen.y, 0) };
 }
 
+function polygonScreenCentroid(
+  points: Point2D[],
+  transform: ViewTransform,
+): NumericPoint2D | null {
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+  for (const point of points) {
+    if (!isFinitePoint(point)) {
+      continue;
+    }
+    const screen = objectScreenCenter(point, transform);
+    sumX += screen.x;
+    sumY += screen.y;
+    count += 1;
+  }
+  if (count === 0) {
+    return null;
+  }
+  return { x: sumX / count, y: sumY / count };
+}
+
 interface TimedPose {
   x: number;
   y: number;
@@ -3232,8 +3313,6 @@ function drawObstacleMotionOverlay(
   transform: ViewTransform,
   tHorizonSec: number,
 ): void {
-  const vx = finiteOr(obstacle.vx, 0);
-  const vy = finiteOr(obstacle.vy, 0);
   const greenTrajectory = obstacleMotionGreenTrajectory(
     obstacle,
     origin,
@@ -3242,7 +3321,104 @@ function drawObstacleMotionOverlay(
   if (greenTrajectory.length >= 2) {
     drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
   }
-  drawVelocityArrow(graphics, origin, vx, vy, transform, tHorizonSec);
+  drawVelocityArrow(
+    graphics,
+    origin,
+    finiteOr(obstacle.kalman_vx, 0),
+    finiteOr(obstacle.kalman_vy, 0),
+    transform,
+    tHorizonSec,
+    0xeab308,
+    2.0,
+  );
+}
+
+const NATIVE_VELOCITY_COLOR = 0x38bdf8;
+const KALMAN_VELOCITY_COLOR = 0xeab308;
+const FITTED_HISTORY_COLOR = 0xa855f7;
+const SELECTED_VELOCITY_WIDTH = 3.4;
+
+function selectedVelocityColor(
+  source: string | null | undefined,
+): number {
+  switch (String(source ?? "")) {
+    case "native":
+      return NATIVE_VELOCITY_COLOR;
+    case "fitted":
+      return FITTED_HISTORY_COLOR;
+    default:
+      return KALMAN_VELOCITY_COLOR;
+  }
+}
+
+/** Thicker arrow for the switch-selected vx/vy actually used by collision. */
+function drawObstacleSelectedVelocityOverlay(
+  graphics: Graphics,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  drawVelocityArrow(
+    graphics,
+    origin,
+    finiteOr(obstacle.vx, 0),
+    finiteOr(obstacle.vy, 0),
+    transform,
+    tHorizonSec,
+    selectedVelocityColor(obstacle.velocity_source),
+    SELECTED_VELOCITY_WIDTH,
+  );
+}
+
+/** Cyan arrow for perception native (vx, vy). */
+function drawObstacleNativeVelocityOverlay(
+  graphics: Graphics,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  drawVelocityArrow(
+    graphics,
+    origin,
+    finiteOr(obstacle.native_vx, 0),
+    finiteOr(obstacle.native_vy, 0),
+    transform,
+    tHorizonSec,
+    NATIVE_VELOCITY_COLOR,
+    2.0,
+  );
+}
+
+/** Purple history samples in the current ego frame, plus fitted (vx, vy) arrow. */
+function drawObstacleFittedHistoryOverlay(
+  graphics: Graphics,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  const history = validPoints(obstacle.history_ego_frame ?? []);
+  if (history.length >= 2) {
+    drawPolyline(graphics, history, transform, FITTED_HISTORY_COLOR, 1.6, 0.7);
+  }
+  history.forEach((point) => {
+    drawDot(graphics, point, transform, FITTED_HISTORY_COLOR, 3.2);
+  });
+  if (obstacle.has_fitted_velocity !== true) {
+    return;
+  }
+  drawVelocityArrow(
+    graphics,
+    origin,
+    finiteOr(obstacle.fitted_vx, 0),
+    finiteOr(obstacle.fitted_vy, 0),
+    transform,
+    tHorizonSec,
+    FITTED_HISTORY_COLOR,
+    2.0,
+  );
 }
 
 const DEFAULT_TIME_DOMAIN_SEC = 4.0;
@@ -4837,6 +5013,12 @@ function drawFrame(
         obstacleStyle.alpha,
         obstacleStyle.width,
       );
+      drawObstacleContour(
+        layers.prediction,
+        obstacleContourAtPose(obstacle, displayPose),
+        transform,
+        obstacleStyle.stroke,
+      );
       const iconKind = obstacleIconKind(obstacle);
       if (iconKind != null) {
         drawObstacleTypeIconInBox(
@@ -4848,7 +5030,28 @@ function drawFrame(
           obstacleStyle.stroke,
         );
       }
+      drawObstacleNativeVelocityOverlay(
+        layers.prediction,
+        obstacle,
+        currentCenter,
+        transform,
+        timeDomainHorizonSec,
+      );
+      drawObstacleFittedHistoryOverlay(
+        layers.prediction,
+        obstacle,
+        currentCenter,
+        transform,
+        timeDomainHorizonSec,
+      );
       drawObstacleMotionOverlay(
+        layers.prediction,
+        obstacle,
+        currentCenter,
+        transform,
+        timeDomainHorizonSec,
+      );
+      drawObstacleSelectedVelocityOverlay(
         layers.prediction,
         obstacle,
         currentCenter,
@@ -5074,6 +5277,7 @@ function inspectFrameAt(
   predictionTimeSec: number,
   screenX: number,
   screenY: number,
+  matchPinKey: string | null = null,
 ): InspectionTarget | null {
   if (frame == null) {
     return null;
@@ -5083,6 +5287,7 @@ function inspectFrameAt(
   const pointer = { x: screenX, y: screenY };
   let bestScore = Number.POSITIVE_INFINITY;
   let bestTarget: InspectionTarget | null = null;
+  let pinnedMatch: InspectionTarget | null = null;
 
   const consider = (
     distance: number,
@@ -5090,13 +5295,23 @@ function inspectFrameAt(
     maxDistance: number,
     target: InspectionTarget,
   ) => {
+    const resolved: InspectionTarget = {
+      ...target,
+      pinKey: resolveInspectionPinKey(target),
+    };
+    if (matchPinKey != null) {
+      if (resolved.pinKey === matchPinKey) {
+        pinnedMatch = resolved;
+      }
+      return;
+    }
     if (!Number.isFinite(distance) || distance > maxDistance) {
       return;
     }
     const score = distance + priority;
     if (score < bestScore) {
       bestScore = score;
-      bestTarget = target;
+      bestTarget = resolved;
     }
   };
 
@@ -5117,6 +5332,7 @@ function inspectFrameAt(
         color: colorNumberToCss(color),
         screenX: center.x,
         screenY: center.y,
+        pinKey: `risk:${formatValue(trigger.source)}:${formatValue(trigger.target_id)}:${trigger.label ?? ""}`,
         fields: [
           { label: "source", value: formatValue(trigger.source) },
           { label: "severity", value: formatValue(trigger.severity) },
@@ -5199,6 +5415,7 @@ function inspectFrameAt(
         color: "#0891b2",
         screenX: center.x,
         screenY: center.y,
+        pinKey: `platoon:${object.id || object.role || "target"}`,
         fields: [
           { label: "id", value: formatValue(object.id) },
           { label: "role", value: formatValue(object.role) },
@@ -5254,6 +5471,7 @@ function inspectFrameAt(
       color: severityColor(effectiveRiskSeverity(frame)),
       screenX: egoCenter.x,
       screenY: egoCenter.y,
+      pinKey: "ego",
       fields: [
         { label: "speed", value: formatMetric(frame.ego.speed_mps, 2, "m/s") },
         {
@@ -5327,9 +5545,14 @@ function inspectFrameAt(
         }
         return field;
       });
-      const inside =
+      const displayContour = obstacleContourAtPose(obstacle, displayPose);
+      const insideBox =
         displayPolygon.length >= 3 &&
         isScreenPointInPolygon(pointer, displayPolygon, transform);
+      const insideContour =
+        displayContour.length >= 3 &&
+        isScreenPointInPolygon(pointer, displayContour, transform);
+      const inside = insideBox || insideContour;
       consider(inside ? 0 : distance2D(pointer, center), 8, 26, {
         kind: isVirtualSceneObject(obstacle) ? "Virtual" : "Prediction",
         title: isVirtualSceneObject(obstacle)
@@ -5452,6 +5675,7 @@ function inspectFrameAt(
         color: swatchColor,
         screenX: closest.closest.x,
         screenY: closest.closest.y,
+        pinKey: `lane:${isRefLine ? "ref" : "lane"}:${laneLine.id || laneLine.type}:${laneLine.source ?? ""}`,
         fields,
       });
     });
@@ -5475,6 +5699,7 @@ function inspectFrameAt(
         color: "#1f6feb",
         screenX: closest.closest.x,
         screenY: closest.closest.y,
+        pinKey: "planning",
         fields: [
           { label: "points", value: String(frame.planning_trajectory.length) },
           { label: "horizon", value: formatMetric(horizon, 2, "m") },
@@ -5506,6 +5731,7 @@ function inspectFrameAt(
         color: "#9ca3af",
         screenX: closest.closest.x,
         screenY: closest.closest.y,
+        pinKey: "ego_history",
         fields: [
           {
             label: "path points",
@@ -5539,6 +5765,7 @@ function inspectFrameAt(
         color: "#ef4444",
         screenX: closest.closest.x,
         screenY: closest.closest.y,
+        pinKey: `lead_history:${formatValue(frame.lead_history_path?.id)}`,
         fields: [
           {
             label: "points",
@@ -5581,6 +5808,7 @@ function inspectFrameAt(
           color: "#ef4444",
           screenX: closest.closest.x,
           screenY: closest.closest.y,
+          pinKey: "rss",
           fields: [
             { label: "d_rss_m", value: formatMetric(rssDistanceM, 3, "m") },
             { label: "path", value: rssMarker.source },
@@ -5610,6 +5838,7 @@ function inspectFrameAt(
         color: "#22c55e",
         screenX: closest.closest.x,
         screenY: closest.closest.y,
+        pinKey: "ego_predicted",
         fields: [
           {
             label: "trajectory_samples",
@@ -5660,6 +5889,30 @@ function inspectFrameAt(
           label: "shift",
           value: formatMetric(candidate.lateral_shift_m, 2, "m"),
         },
+        ...(selected
+          ? [
+              {
+                label: "target_l",
+                value: formatMetric(frame.lateral_escape?.sticky_target_l_m, 2, "m"),
+              },
+              {
+                label: "current_target_l",
+                value: formatMetric(
+                  frame.lateral_escape?.current_target_l_m,
+                  2,
+                  "m",
+                ),
+              },
+              {
+                label: "dl",
+                value: formatMetric(
+                  frame.lateral_escape?.current_target_dl_m,
+                  2,
+                  "m",
+                ),
+              },
+            ]
+          : []),
         {
           label: "obstacle clearance",
           value: formatMetric(candidate.obstacle_clearance_m, 2, "m"),
@@ -5747,7 +6000,12 @@ function inspectFrameAt(
     const occFields = occPolygonInfoFields(rawPolygon, [
       { label: "index", value: String(index) },
     ]);
-    if (currentHit) {
+    const occAnchor = polygonScreenCentroid(displayPolygon, transform);
+    const occLabel =
+      matchPinKey != null && occAnchor != null
+        ? occAnchor
+        : { x: screenX, y: screenY };
+    if (currentHit || matchPinKey != null) {
       consider(inside ? 0 : finiteOr(edgeDistance, 8), inspectionPriority, 8, {
         kind: inspectionKind,
         title:
@@ -5755,8 +6013,8 @@ function inspectFrameAt(
             ? `${inspectionKind.toLowerCase()} ${polygon.id}`
             : `${inspectionKind.toLowerCase()} polygon ${index}`,
         color: colorNumberToCss(occStyle.stroke),
-        screenX,
-        screenY,
+        screenX: occLabel.x,
+        screenY: occLabel.y,
         fields: occFields,
         selection: {
           kind: "occ_polygon",
@@ -5803,7 +6061,12 @@ function inspectFrameAt(
         { label: "class", value: kind },
         { label: "index", value: String(index) },
       ]);
-      if (currentHit) {
+      const occAnchor = polygonScreenCentroid(displayPolygon, transform);
+      const occLabel =
+        matchPinKey != null && occAnchor != null
+          ? occAnchor
+          : { x: screenX, y: screenY };
+      if (currentHit || matchPinKey != null) {
         consider(inside ? 0 : finiteOr(edgeDistance, 8), priority, 8, {
           kind: isVirtual
             ? "Virtual OCC"
@@ -5815,8 +6078,8 @@ function inspectFrameAt(
               ? `${isVirtual ? "虚拟" : kind} occ ${polygon.id}`
               : `${isVirtual ? "虚拟" : kind} occ ${index}`,
           color: colorNumberToCss(occStyle.stroke),
-          screenX,
-          screenY,
+          screenX: occLabel.x,
+          screenY: occLabel.y,
           fields,
           selection: {
             kind: kind === "dynamic" ? "dynamic_occ_polygon" : "static_occ_polygon",
@@ -5838,7 +6101,7 @@ function inspectFrameAt(
   inspectClassifiedOccGroup("static", visibility.occStatic, 4.4);
   inspectClassifiedOccGroup("dynamic", visibility.occDynamic, 4.0);
 
-  return bestTarget;
+  return matchPinKey != null ? pinnedMatch : bestTarget;
 }
 
 export const PixiWorldView = forwardRef<PixiWorldViewHandle, Props>(
@@ -5879,6 +6142,9 @@ function PixiWorldView(
   >(onSelectDebugTarget);
   const predictionTimeRef = useRef(0);
   const pinnedInspectionRef = useRef(false);
+  const pinnedInspectionKeyRef = useRef<string | null>(null);
+  const inspectionRef = useRef<InspectionTarget | null>(null);
+  const [inspectionPinned, setInspectionPinned] = useState(false);
   const measurementRef = useRef<MeasurementState>({
     enabled: false,
     segments: [],
@@ -5903,6 +6169,7 @@ function PixiWorldView(
   const [viewZoom, setViewZoom] = useState(1);
   const [inspection, setInspection] = useState<InspectionTarget | null>(null);
   const inspectorRef = useRef<HTMLDivElement | null>(null);
+  inspectionRef.current = inspection;
   const [inspectorPos, setInspectorPos] = useState({ left: 8, top: 8 });
   const [predictionTimeSec, setPredictionTimeSec] = useState(0);
   const [predictionStepSec, setPredictionStepSec] = useState(0.2);
@@ -6118,6 +6385,65 @@ function PixiWorldView(
     };
   }, [inspection]);
 
+  const applyPinnedInspection = (
+    target: InspectionTarget | null,
+    pinned: boolean,
+  ) => {
+    const nextPinned = pinned && target != null;
+    pinnedInspectionRef.current = nextPinned;
+    pinnedInspectionKeyRef.current =
+      nextPinned && target != null ? resolveInspectionPinKey(target) : null;
+    setInspectionPinned(nextPinned);
+    inspectionRef.current = target;
+    setInspection(target);
+    if (nextPinned && target != null) {
+      onSelectDebugTargetRef.current?.(target.selection ?? null);
+    } else if (target == null) {
+      onSelectDebugTargetRef.current?.(null);
+    }
+  };
+
+  const refreshPinnedInspection = () => {
+    if (!pinnedInspectionRef.current || pinnedInspectionKeyRef.current == null) {
+      return;
+    }
+    const host = hostRef.current;
+    const app = appRef.current;
+    if (host == null || app == null) {
+      return;
+    }
+    const prev = inspectionRef.current;
+    const next = inspectFrameAt(
+      app,
+      latestFrameRef.current,
+      latestInfoFrameRef.current,
+      latestLayersRef.current,
+      viewStateRef.current,
+      latestIsPlayingRef.current,
+      predictionTimeRef.current,
+      prev?.screenX ?? host.clientWidth * 0.5,
+      prev?.screenY ?? host.clientHeight * 0.5,
+      pinnedInspectionKeyRef.current,
+    );
+    if (next != null) {
+      inspectionRef.current = next;
+      setInspection(next);
+      onSelectDebugTargetRef.current?.(next.selection ?? null);
+    }
+  };
+
+  const togglePinnedInspection = (
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const current = inspectionRef.current;
+    if (current == null) {
+      return;
+    }
+    applyPinnedInspection(current, !pinnedInspectionRef.current);
+  };
+
   const redraw = () => {
     if (appRef.current && layersRef.current) {
       drawFrame(
@@ -6140,6 +6466,7 @@ function PixiWorldView(
         buildTransform(appRef.current, latestFrameRef.current, viewStateRef.current),
       );
     }
+    refreshPinnedInspection();
   };
 
   const updateMeasurement = (nextMeasurement: MeasurementState) => {
@@ -6229,12 +6556,11 @@ function PixiWorldView(
       screenY,
     );
     if (pin) {
-      pinnedInspectionRef.current = target != null;
-      setInspection(target);
-      onSelectDebugTargetRef.current?.(target?.selection ?? null);
+      applyPinnedInspection(target, target != null);
       return;
     }
     if (!pinnedInspectionRef.current) {
+      inspectionRef.current = target;
       setInspection(target);
     }
   };
@@ -6355,7 +6681,7 @@ function PixiWorldView(
     const handlePointerDown = (event: PointerEvent) => {
       if (
         (event.target as Element | null)?.closest(
-          ".world-zoom-controls, .world-prediction-controls, .world-measure-controls",
+          ".world-zoom-controls, .world-prediction-controls, .world-measure-controls, .world-inspector",
         )
       ) {
         return;
@@ -6382,8 +6708,7 @@ function PixiWorldView(
                 preview: null,
               };
         updateMeasurement(nextMeasurement);
-        setInspection(null);
-        pinnedInspectionRef.current = false;
+        applyPinnedInspection(null, false);
         return;
       }
       dragRef.current = {
@@ -6400,6 +6725,9 @@ function PixiWorldView(
     };
 
     const handlePointerMove = (event: PointerEvent) => {
+      if ((event.target as Element | null)?.closest(".world-inspector")) {
+        return;
+      }
       const drag = dragRef.current;
       if (measurementRef.current.enabled) {
         if (measurementRef.current.start != null) {
@@ -6454,38 +6782,19 @@ function PixiWorldView(
       }
     };
 
-    const handlePointerLeave = () => {
-      if (!pinnedInspectionRef.current) {
-        setInspection(null);
+    const handlePointerLeave = (event: PointerEvent) => {
+      if (pinnedInspectionRef.current) {
+        return;
       }
+      const related = event.relatedTarget as Node | null;
+      if (related != null && inspectorRef.current?.contains(related)) {
+        return;
+      }
+      setInspection(null);
     };
 
     const handleResize = () => {
-      if (appRef.current && layersRef.current) {
-        drawFrame(
-          appRef.current,
-          layersRef.current,
-          latestFrameRef.current,
-          latestIsPlayingRef.current,
-          latestLayersRef.current,
-          viewStateRef.current,
-          predictionTimeRef.current,
-          selectedLateralEscapeCandidateIdRef.current,
-          timeDomainHorizonRef.current,
-          latestTakeoverPathOverlayRef.current,
-          latestKinematicPredictOverlayRef.current,
-        );
-        drawMeasurement(
-          layersRef.current.measure,
-          layersRef.current.labels,
-          measurementRef.current,
-          buildTransform(
-            appRef.current,
-            latestFrameRef.current,
-            viewStateRef.current,
-          ),
-        );
-      }
+      redraw();
     };
     host.addEventListener("wheel", handleWheel, { passive: false });
     host.addEventListener("pointerdown", handlePointerDown);
@@ -6513,36 +6822,10 @@ function PixiWorldView(
   useEffect(() => {
     predictionTimeRef.current = 0;
     setPredictionTimeSec(0);
-    if (appRef.current && layersRef.current) {
-      drawFrame(
-        appRef.current,
-        layersRef.current,
-        latestFrameRef.current,
-        latestIsPlayingRef.current,
-        latestLayersRef.current,
-        viewStateRef.current,
-        0,
-        selectedLateralEscapeCandidateIdRef.current,
-        timeDomainHorizonRef.current,
-        latestTakeoverPathOverlayRef.current,
-        latestKinematicPredictOverlayRef.current,
-      );
-      drawMeasurement(
-        layersRef.current.measure,
-        layersRef.current.labels,
-        measurementRef.current,
-        buildTransform(
-          appRef.current,
-          latestFrameRef.current,
-          viewStateRef.current,
-        ),
-      );
-    }
+    redraw();
   }, [predictionTimeResetToken]);
 
   useEffect(() => {
-    pinnedInspectionRef.current = false;
-    setInspection(null);
     if (isPlaying) {
       predictionTimeRef.current = 0;
       setPredictionTimeSec(0);
@@ -6553,27 +6836,7 @@ function PixiWorldView(
         setPredictionTimeSec(maxTime);
       }
     }
-    if (appRef.current && layersRef.current) {
-      drawFrame(
-        appRef.current,
-        layersRef.current,
-        frame,
-        isPlaying,
-        layers,
-        viewStateRef.current,
-        predictionTimeRef.current,
-        selectedLateralEscapeCandidateIdRef.current,
-        timeDomainHorizonRef.current,
-        takeoverPathOverlay ?? null,
-        kinematicPredictOverlay ?? null,
-      );
-      drawMeasurement(
-        layersRef.current.measure,
-        layersRef.current.labels,
-        measurementRef.current,
-        buildTransform(appRef.current, frame, viewStateRef.current),
-      );
-    }
+    redraw();
   }, [
     frame,
     isPlaying,
@@ -6703,12 +6966,13 @@ function PixiWorldView(
       ) : null}
       {inspection != null ? (
         <div
-          className="world-inspector"
+          className={`world-inspector${inspectionPinned ? " is-pinned" : ""}`}
           ref={inspectorRef}
           style={{
             left: `${inspectorPos.left}px`,
             top: `${inspectorPos.top}px`,
           }}
+          onPointerDown={(event) => event.stopPropagation()}
         >
           <div className="world-inspector-head">
             <span
@@ -6719,6 +6983,17 @@ function PixiWorldView(
               <div className="world-inspector-kind">{inspection.kind}</div>
               <div className="world-inspector-title">{inspection.title}</div>
             </div>
+            <button
+              className={`world-inspector-pin${inspectionPinned ? " is-pinned" : ""}`}
+              onClick={togglePinnedInspection}
+              title={inspectionPinned ? "取消钉住" : "钉住常显"}
+              type="button"
+            >
+              <Pin
+                size={14}
+                fill={inspectionPinned ? "currentColor" : "none"}
+              />
+            </button>
           </div>
           <dl className="world-inspector-kv">
             {inspection.fields.map((field) => (

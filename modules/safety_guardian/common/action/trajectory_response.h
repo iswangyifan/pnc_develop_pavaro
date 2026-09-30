@@ -139,6 +139,9 @@ struct SelectedTrajectory {
   double deceleration_mps2 = 0.0;
   bool sticky_target_valid = false;
   double sticky_target_l_m = 0.0;
+  bool current_target_valid = false;
+  double current_target_l_m = 0.0;
+  double current_target_dl_m = 0.0;
   LateralEscapeQuinticStitch stitch;
   std::vector<ResponseTrajectoryPoint> points;
   TrajectoryCheckResult check;

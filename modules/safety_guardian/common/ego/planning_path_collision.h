@@ -15,14 +15,16 @@ namespace safety_guardian {
 class Frame;
 
 // Ego body along planning.trajectory (timed poses) vs prediction obstacles
-// (static path + dynamic future) and OCC polygons. Uses
-// lateral_escape.planning_collision_ttc_sec / planning_*_buffer_m only; does
-// not write obstacle.collision_info and does not change risk-task buffers.
+// (static path + dynamic future) and OCC polygons when
+// lateral_escape.planning_path_occ_enabled. Uses lateral_escape.planning_collision_ttc_sec /
+// planning_*_buffer_m only; does not write obstacle.collision_info and does
+// not change risk-task buffers.
 bool PlanningPathHasImminentCollision(const Frame& frame,
                                       const SafetyGuardianConfig& config);
 
 // Same geometric imminent check on a predicted trajectory with the caller's
 // config buffers and a fixed 2.0s TTC (escape / non-planning callers).
+// OCC scan follows lateral_escape.current_escape_occ_enabled.
 bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
     const SafetyGuardianConfig& config);

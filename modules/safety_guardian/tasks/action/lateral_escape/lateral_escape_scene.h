@@ -35,6 +35,7 @@ std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config);
 
+// Prediction obstacles always; OCC only if lateral_escape.search_candidate_occ_enabled.
 std::vector<LateralEscapeObstaclePolygon>
 CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
                                      const SafetyGuardianConfig& config);

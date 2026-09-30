@@ -1,6 +1,6 @@
 # Safety Guardian virtual scene library.
 # Set virtual_scene.active_scenario_id and virtual_scene.trigger in
-# safety_guardian.conf. Suggested active_scenario_id: 6
+# safety_guardian.conf. Suggested active_scenario_id: 8
 
 category: "front"
 category: "cut_in"
@@ -107,6 +107,20 @@ scenario {
     speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
     action { type: MOVE_TO duration_sec: 3 target_x_m: 40 target_y_m: 1 }
     action { type: MOVE_TO duration_sec: 8 target_x_m: 70 target_y_m: 0 }
+    lifetime_sec: 12
+  }
+}
+
+scenario {
+  id: 8
+  name: "left_near_always"
+  category: "LTCP"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 0 y_m: 2.7 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: MOVE_TO duration_sec: 3 target_x_m: 70 target_y_m: 0 }
     lifetime_sec: 12
   }
 }

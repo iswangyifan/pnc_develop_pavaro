@@ -443,6 +443,16 @@ void TestCollisionQueryRefinesFirstFrontContact() {
     ExpectTrue(contact.region == CollisionContactRegion::FRONT,
                "front contact region");
   }
+
+  CollisionQueryPathOptions time_capped;
+  time_capped.max_consider_time_sec = 0.2;
+  const auto capped = QueryPathCollision(
+      std::vector<WorldModelTrajectoryPoint>{start, end},
+      std::vector<CollisionQueryObject>{object},
+      std::vector<CollisionQueryVehicleShape>{body}, time_capped);
+  const auto *capped_shape = capped.FindShape("body");
+  ExpectTrue(capped_shape == nullptr || !capped_shape->has_overlap,
+             "contact after the time window must not count as overlap");
 }
 
 void TestCollisionQueryClassifiesLeftContact() {
@@ -742,7 +752,16 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default tractor rear offset");
   ExpectNear(geom.ego_half_width_m, 1.30, 1.0e-9,
              "default tractor half width");
-  ExpectTrue(config.occ_collision.collision_enabled, "OCC collision enabled by default");
+  ExpectTrue(!config.occ_collision.collision_enabled,
+             "OCC risk collision disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.planning_path_occ_enabled,
+             "C2 OCC scan disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.current_escape_occ_enabled,
+             "C5 OCC scan disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.search_candidate_occ_enabled,
+             "SEARCH candidate OCC disabled by default until conf");
+  ExpectTrue(!config.free_space.occ_enabled,
+             "FreeSpace OCC occupancy disabled by default until conf");
   ExpectTrue(config.prediction_obstacle_collision.collision_enabled,
              "prediction obstacle collision enabled by default");
   ExpectNear(config.prediction_obstacle_collision.warning_ttc_sec, 3.0, 1.0e-9,
@@ -751,6 +770,9 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default collision trajectory horizon");
   ExpectTrue(config.prediction_obstacle_collision.use_kinematic_trajectory,
              "prediction kinematic trajectory enabled by default");
+  ExpectTrue(config.prediction_obstacle_collision.obstacle_velocity_source ==
+                 ObstacleVelocitySource::kKalman,
+             "prediction obstacle velocity source defaults to kalman");
   ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
              "default OCC warning TTC");
   ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
@@ -1399,6 +1421,24 @@ void AddProcessedOnPathVru(Frame* frame, double x, double y,
   world_model->processed_prediction_obstacles.push_back(obstacle);
 }
 
+void AddProcessedOnPathOccBox(Frame* frame, double x, double y) {
+  WorldModelOccPolygon polygon;
+  const double half_length = 2.0;
+  const double half_width = 1.0;
+  polygon.points.push_back(
+      WorldModelOccPoint{x - half_length, y - half_width});
+  polygon.points.push_back(
+      WorldModelOccPoint{x + half_length, y - half_width});
+  polygon.points.push_back(
+      WorldModelOccPoint{x + half_length, y + half_width});
+  polygon.points.push_back(
+      WorldModelOccPoint{x - half_length, y + half_width});
+  auto* world_model = frame->mutable_world_model();
+  world_model->valid = true;
+  world_model->has_processed_occ_polygons = true;
+  world_model->processed_occ_polygons.push_back(polygon);
+}
+
 void TestPlanningPathHasImminentCollisionAlongUnadjustedPath() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
@@ -1411,6 +1451,25 @@ void TestPlanningPathHasImminentCollisionAlongUnadjustedPath() {
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
              "far lateral obstacle on the planning path is not imminent");
+}
+
+void TestPlanningPathSkipsOccWhenCollisionDisabled() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillPlanningPredictedStraight(&frame, 10.0);
+  AddProcessedOnPathOccBox(&frame, 8.0, 0.0);
+
+  SafetyGuardianConfig enabled;
+  enabled.lateral_escape.planning_path_occ_enabled = true;
+  enabled.occ_collision.collision_enabled = false;
+  ExpectTrue(PlanningPathHasImminentCollision(frame, enabled),
+             "OCC on the planning path is imminent when C2 OCC scan is on");
+
+  SafetyGuardianConfig disabled;
+  disabled.occ_collision.planning_path_collision_enabled = false;
+  disabled.occ_collision.collision_enabled = true;
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, disabled),
+             "C2 OCC scan off must not make planning path imminent");
 }
 
 void AddProcessedDynamicCrossingBox(Frame* frame, double x, double y,
@@ -1451,6 +1510,8 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
   SafetyGuardianConfig config;
   ExpectNear(config.lateral_escape.planning_collision_ttc_sec, 4.0, 1.0e-9,
              "default planning clear TTC");
+  ExpectNear(config.lateral_escape.candidate_collision_horizon_sec, 2.0, 1.0e-9,
+             "default candidate collision horizon");
   ExpectNear(config.lateral_escape.planning_ego_collision_buffer_m, 0.4, 1.0e-9,
              "default planning clear ego buffer");
   ExpectNear(config.lateral_escape.planning_obstacle_buffer_m, 0.4, 1.0e-9,
@@ -4693,6 +4754,7 @@ int main() {
   deepway::safety_guardian::TestEgoPredictedTrajectoryUsesFollowedEscapePath();
   deepway::safety_guardian::
       TestPlanningPathHasImminentCollisionAlongUnadjustedPath();
+  deepway::safety_guardian::TestPlanningPathSkipsOccWhenCollisionDisabled();
   deepway::safety_guardian::
       TestPlanningPathHasImminentCollisionDetectsDynamicObstacle();
   deepway::safety_guardian::

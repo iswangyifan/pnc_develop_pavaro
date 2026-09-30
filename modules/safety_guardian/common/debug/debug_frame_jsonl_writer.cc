@@ -222,6 +222,25 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.vx, output);
     *output << ",\"vy\":";
     WriteNumber(obstacle.vy, output);
+    *output << ",\"native_vx\":";
+    WriteNumber(obstacle.native_vx, output);
+    *output << ",\"native_vy\":";
+    WriteNumber(obstacle.native_vy, output);
+    *output << ",\"kalman_vx\":";
+    WriteNumber(obstacle.kalman_vx, output);
+    *output << ",\"kalman_vy\":";
+    WriteNumber(obstacle.kalman_vy, output);
+    *output << ",\"fitted_vx\":";
+    WriteNumber(obstacle.fitted_vx, output);
+    *output << ",\"fitted_vy\":";
+    WriteNumber(obstacle.fitted_vy, output);
+    *output << ",\"fitted_heading\":";
+    WriteNumber(obstacle.fitted_heading, output);
+    *output << ",\"has_fitted_velocity\":"
+            << (obstacle.has_fitted_velocity ? "true" : "false");
+    *output << ",\"velocity_source\":\"" << JsonEscape(obstacle.velocity_source)
+            << "\",\"history_ego_frame\":";
+    WritePointList(obstacle.history_ego_frame, output);
     *output << ",\"has_acceleration\":"
             << (obstacle.has_acceleration ? "true" : "false");
     *output << ",\"ax\":";
@@ -279,6 +298,8 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     *output << ",\"is_virtual\":" << (obstacle.is_virtual ? "true" : "false");
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
+    *output << ",\"polygon_points\":";
+    WritePointList(obstacle.polygon_points, output);
     *output << ",\"prediction_trajectories\":[";
     for (std::size_t trajectory_index = 0;
          trajectory_index < obstacle.prediction_trajectories.size();
@@ -656,7 +677,15 @@ void WriteLateralEscape(const DebugLateralEscape& lateral_escape,
           << JsonEscape(lateral_escape.selected_direction)
           << "\",\"selected_candidate_id\":\""
           << JsonEscape(lateral_escape.selected_candidate_id)
-          << "\",\"trajectory_point_count\":"
+          << "\",\"current_target_valid\":"
+          << (lateral_escape.current_target_valid ? "true" : "false")
+          << ",\"sticky_target_l_m\":";
+  WriteNumber(lateral_escape.sticky_target_l_m, output);
+  *output << ",\"current_target_l_m\":";
+  WriteNumber(lateral_escape.current_target_l_m, output);
+  *output << ",\"current_target_dl_m\":";
+  WriteNumber(lateral_escape.current_target_dl_m, output);
+  *output << ",\"trajectory_point_count\":"
           << lateral_escape.trajectory_point_count
           << ",\"search_trajectory_point_count\":"
           << lateral_escape.search_trajectory_point_count
@@ -1488,6 +1517,16 @@ void WriteSelectedTrajectory(const SelectedTrajectory& trajectory,
           << "\",\"direction\":" << trajectory.direction
           << ",\"lateral_shift_m\":";
   WriteNumber(trajectory.lateral_shift_m, output);
+  *output << ",\"sticky_target_valid\":"
+          << (trajectory.sticky_target_valid ? "true" : "false")
+          << ",\"sticky_target_l_m\":";
+  WriteNumber(trajectory.sticky_target_l_m, output);
+  *output << ",\"current_target_valid\":"
+          << (trajectory.current_target_valid ? "true" : "false")
+          << ",\"current_target_l_m\":";
+  WriteNumber(trajectory.current_target_l_m, output);
+  *output << ",\"current_target_dl_m\":";
+  WriteNumber(trajectory.current_target_dl_m, output);
   *output << ",\"deceleration_mps2\":";
   WriteNumber(trajectory.deceleration_mps2, output);
   *output << ",\"reason\":\"" << JsonEscape(trajectory.reason)

@@ -64,9 +64,9 @@ stateDiagram-v2
 | C1 | IDLE → ACTIVE | `MaxSeverity ≥ IMMINENT` **或** `followed_escape.valid` |
 | C2 | ACTIVE → IDLE | 规划路径连续 N 帧无 imminent 碰撞。`N = planning_clear_confirm_frames`（当前 3）。规划轨迹缺失、`PlanningPathHasImminentCollision`、或 `clear_count < N` 时保持 ACTIVE。 |
 | C4 | ○/HOLD → BRAKE_ONLY | FRONT `severity ≥ IMMINENT` **且**（`v ≤ low_speed_front_brake_only_kph`（当前 15）**或** 车身横向 overlap `≥ front_critical_overlap_brake_m`（当前 0.1 m）） |
-| C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填 |
+| C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填。这里的 `target_l` 是搜索 sticky，**不是**限速后的 `current_target_l` |
 | C6 | SEARCH → BRAKE_ONLY | 搜索失败 **且** followed 不可填（lat_search 无效/空、无 ego 时间轨迹、无可行偏移） |
-| C7 | HOLD → SEARCH | followed 仍撞 **或** `target_l ∉ lat_search` |
+| C7 | HOLD → SEARCH | followed 仍撞 **或** `target_l ∉ lat_search`（同样看 sticky）。进 SEARCH 后的试探顺序见算法 §3（先评上一拍非 0 sticky，再从其 l 向左右扩），转移条件本身不变 |
 | C8 | BRAKE_ONLY → SEARCH | ¬C4 **且**（LEFT/RIGHT 碰撞 `≥ IMMINENT` **或** `SIDE_SQUEEZE ≥ IMMINENT`）。否则保持 BRAKE_ONLY。 |
 
 `SIDE_MERGING` / `SIDE_VRU` 不计入 C8。

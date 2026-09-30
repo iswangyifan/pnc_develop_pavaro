@@ -110,6 +110,10 @@ SearchSpace 的 `HasTimeTrajectory()`、预测碰撞扫掠、freespace 采样，
 
 ### 2.5 `PredictionObstacleProcessTask` — 障碍物可被 Risk 使用
 
+步骤、门控、卡尔曼、轨迹改写和静动分类以
+[PredictionObstacleProcessTask算法.md](../../modules/safety_guardian/docs/PredictionObstacleProcessTask算法.md)
+为准。本节只列产出：
+
 从原始 Prediction 生成 `processed_prediction_obstacles`：
 
 1. 丢掉长或宽非法（写 `WorldModel.issues`）

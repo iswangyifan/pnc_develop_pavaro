@@ -109,7 +109,10 @@ WorldModelObstacle MakeVru(uint32_t id,
   return obstacle;
 }
 
-void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+void AddProcessed(Frame* frame, WorldModelObstacle obstacle) {
+  if (obstacle.is_debug_obstacle == 0) {
+    obstacle.is_debug_obstacle = 1;
+  }
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;

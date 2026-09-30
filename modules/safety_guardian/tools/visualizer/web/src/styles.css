@@ -2731,17 +2731,22 @@ input[type="range"] {
   max-height: calc(100vh - 16px);
   overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid #c9d2df;
+  border: 1px solid rgba(201, 210, 223, 0.55);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 12px 30px rgba(32, 48, 64, 0.18);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 12px 30px rgba(32, 48, 64, 0.1);
   padding: 10px;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.world-inspector.is-pinned {
+  border-color: #1f6feb;
+  box-shadow: 0 12px 30px rgba(31, 111, 235, 0.18);
 }
 
 .world-inspector-head {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
   margin-bottom: 8px;
@@ -2752,6 +2757,29 @@ input[type="range"] {
   height: 10px;
   margin-top: 4px;
   border-radius: 50%;
+}
+
+.world-inspector-pin {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #667085;
+  cursor: pointer;
+}
+
+.world-inspector-pin:hover {
+  background: #f2f6fb;
+  color: #24324a;
+}
+
+.world-inspector-pin.is-pinned {
+  color: #1f6feb;
 }
 
 .world-inspector-kind {

@@ -115,6 +115,32 @@ bool ParseControlPermissionLevel(const std::string &text,
   return false;
 }
 
+bool ParseObstacleVelocitySource(const std::string &text,
+                                 ObstacleVelocitySource *source) {
+  if (source == nullptr) {
+    return false;
+  }
+  std::string lower;
+  lower.reserve(text.size());
+  for (char ch : text) {
+    lower.push_back(
+        static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+  }
+  if (lower == "native") {
+    *source = ObstacleVelocitySource::kNative;
+    return true;
+  }
+  if (lower == "kalman") {
+    *source = ObstacleVelocitySource::kKalman;
+    return true;
+  }
+  if (lower == "fitted") {
+    *source = ObstacleVelocitySource::kFitted;
+    return true;
+  }
+  return false;
+}
+
 bool ParseVirtualSceneTrigger(const std::string &text,
                               VirtualSceneRuntimeConfig::Trigger *trigger) {
   if (trigger == nullptr) {
@@ -604,10 +630,31 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &prediction_processing.kinematic_zero_ay_abs_l_m,
                        line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.history_window_sec") {
+    return ApplyDouble(key, value, &prediction_processing.history_window_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_points") {
+    return ApplySize(key, value, &prediction_processing.fitted_min_points,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_dt_sec") {
+    return ApplyDouble(key, value, &prediction_processing.fitted_min_dt_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_displacement_m") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.fitted_min_displacement_m,
+                       line_num, error_message);
+  }
 
   auto &free_space = config->free_space;
   if (key == "freespace.enabled") {
     return ApplyBool(key, value, &free_space.enabled, line_num, error_message);
+  }
+  if (key == "freespace.occ_enabled") {
+    return ApplyBool(key, value, &free_space.occ_enabled, line_num,
+                     error_message);
   }
   if (key == "freespace.max_consider_path_s_m") {
     return ApplyDouble(key, value, &free_space.max_consider_path_s_m, line_num,
@@ -1080,6 +1127,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       key == "collision.use_constant_velocity_trajectory") {
     return ApplyBool(key, value, &collision.use_kinematic_trajectory,
                      line_num, error_message);
+  }
+  if (key == "collision.obstacle_velocity_source") {
+    if (!ParseObstacleVelocitySource(value,
+                                     &collision.obstacle_velocity_source)) {
+      SetError(line_num, "invalid obstacle velocity source for " + key,
+               error_message);
+      return false;
+    }
+    return true;
   }
 
   auto &occ_collision = config->occ_collision;
@@ -1646,6 +1702,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.max_consider_path_s_m,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.candidate_collision_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.candidate_collision_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.search_candidate_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.search_candidate_occ_enabled,
+                     line_num, error_message);
+  }
   if (key == "lateral_escape.lateral_shift_m") {
     return ApplyDouble(key, value, &lateral_escape.lateral_shift_m, line_num,
                        error_message);
@@ -1705,9 +1770,25 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      &lateral_escape.planning_clear_confirm_frames, line_num,
                      error_message);
   }
+  if (key == "lateral_escape.target_l_slew_mps") {
+    return ApplyDouble(key, value, &lateral_escape.target_l_slew_mps, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.target_l_slew_escape_mps") {
+    return ApplyDouble(key, value, &lateral_escape.target_l_slew_escape_mps,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.planning_collision_ttc_sec") {
     return ApplyDouble(key, value, &lateral_escape.planning_collision_ttc_sec,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_path_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.planning_path_occ_enabled,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.current_escape_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.current_escape_occ_enabled,
+                     line_num, error_message);
   }
   if (key == "lateral_escape.planning_ego_collision_buffer_m") {
     return ApplyDouble(key, value,

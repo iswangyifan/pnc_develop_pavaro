@@ -58,6 +58,10 @@ struct LateralEscapeDebug {
   bool evaluated = false;
   std::string selected_direction;
   std::string selected_candidate_id;
+  bool current_target_valid = false;
+  double sticky_target_l_m = 0.0;
+  double current_target_l_m = 0.0;
+  double current_target_dl_m = 0.0;
   uint64_t trajectory_point_count = 0;
   uint64_t search_trajectory_point_count = 0;
   uint64_t obstacle_polygon_count = 0;
