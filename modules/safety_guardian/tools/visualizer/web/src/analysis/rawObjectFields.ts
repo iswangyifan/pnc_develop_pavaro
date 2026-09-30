@@ -299,6 +299,37 @@ export function obstacleInfoFields(
       value: formatMetricPair(obstacle.vx, obstacle.vy, 2, "m/s"),
     },
     {
+      label: "v_source",
+      value: formatValue(obstacle.velocity_source),
+    },
+    {
+      label: "(native_vx,vy)",
+      value: formatMetricPair(obstacle.native_vx, obstacle.native_vy, 2, "m/s"),
+    },
+    {
+      label: "(kalman_vx,vy)",
+      value: formatMetricPair(obstacle.kalman_vx, obstacle.kalman_vy, 2, "m/s"),
+    },
+    {
+      label: "(fitted_vx,vy)",
+      value: formatMetricPair(obstacle.fitted_vx, obstacle.fitted_vy, 2, "m/s"),
+    },
+    {
+      label: "fitted_heading",
+      value: formatMetric(obstacle.fitted_heading, 3, "rad"),
+    },
+    {
+      label: "has_fitted",
+      value:
+        obstacle.has_fitted_velocity == null
+          ? "-"
+          : String(obstacle.has_fitted_velocity),
+    },
+    {
+      label: "history_n",
+      value: String((obstacle.history_ego_frame ?? []).length),
+    },
+    {
       label: "has_acceleration",
       value:
         obstacle.has_acceleration == null
@@ -350,6 +381,10 @@ export function obstacleInfoFields(
     {
       label: "(length,width)",
       value: formatMetricPair(obstacle.length, obstacle.width, 2, "m"),
+    },
+    {
+      label: "polygon_points",
+      value: String((obstacle.polygon_points ?? []).length),
     },
     {
       label: "trajectories",

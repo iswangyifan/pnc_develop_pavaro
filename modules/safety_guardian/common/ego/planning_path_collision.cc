@@ -102,6 +102,9 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
   }
 
   const auto& occ_config = config.occ_collision;
+  if (!occ_config.collision_enabled) {
+    return false;
+  }
   const auto& occ_polygons = world_model.HasProcessedOccPolygons()
                                  ? world_model.QueryProcessedOccPolygons()
                                  : world_model.QueryOccPolygons();

@@ -95,6 +95,11 @@ double ComputeClearanceToPolygons(
 
   CollisionQueryPathOptions options;
   options.max_consider_path_s_m = escape_config.max_consider_path_s_m;
+  if (std::isfinite(escape_config.candidate_collision_horizon_sec) &&
+      escape_config.candidate_collision_horizon_sec >= 0.0) {
+    options.max_consider_time_sec =
+        escape_config.candidate_collision_horizon_sec;
+  }
   options.lateral_shift_direction = direction_sign;
   options.lateral_shift_m = lateral_shift_m;
   options.lateral_shift_ramp_s =
@@ -308,6 +313,14 @@ LateralEscapeOption SearchMinimumValidEscapeOption(
 
     if (IsBetterLateralEscapeOption(option, best_option)) {
       best_option = option;
+    }
+    if (OptionRejectedForLateralAcceleration(option)) {
+      if (debug != nullptr && debug->blocked_reason.find("side pruned") ==
+                                  std::string::npos) {
+        debug->blocked_reason =
+            option.blocked_reason + "; side pruned: excessive lateral acceleration";
+      }
+      break;
     }
   }
 

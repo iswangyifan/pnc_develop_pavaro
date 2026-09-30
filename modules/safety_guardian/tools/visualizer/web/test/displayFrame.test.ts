@@ -31,9 +31,14 @@ const frame: SafetyGuardianDebugFrame = {
   ],
   prediction_obstacles: [{
     id: 1, x: 3, y: 4, heading: 0, vx: 2, vy: 1,
+    native_vx: 2, native_vy: 1,
+    kalman_vx: 2, kalman_vy: 1,
+    fitted_vx: 2, fitted_vy: 1, fitted_heading: 0, has_fitted_velocity: true,
+    history_ego_frame: [{ x: 3, y: 4 }, { x: 4, y: 5 }],
     has_acceleration: true, ax: 0.4, ay: 0.2, accel_x_rel: 0.1, accel_y_rel: -0.3,
     length: 4, width: 2,
     polygon: [{ x: 3, y: 4 }],
+    polygon_points: [{ x: 3.5, y: 4.5 }],
     prediction_trajectories: [{ maneuver_type: 0, probability: 1, points: [{ x: 5, y: 6, theta: 0, v: 0, relative_time: 0 }] }],
   }],
   occ_polygons: [{ points: [{ x: 7, y: 8 }], vx: 1, vy: 0 }],
@@ -52,6 +57,14 @@ assert.equal(result.frame.prediction_obstacles[0].y, 203);
 assert.equal(result.frame.prediction_obstacles[0].heading, Math.PI / 2);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].vx) + 1) < 1.0e-12);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].vy) - 2) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].kalman_vx) + 1) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].kalman_vy) - 2) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].fitted_vx) + 1) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].fitted_vy) - 2) < 1.0e-12);
+assert.equal(result.frame.prediction_obstacles[0].fitted_heading, Math.PI / 2);
+assert.deepEqual(result.frame.prediction_obstacles[0].history_ego_frame?.[0], { x: 96, y: 203 });
+assert.deepEqual(result.frame.prediction_obstacles[0].history_ego_frame?.[1], { x: 95, y: 204 });
+assert.deepEqual(result.frame.prediction_obstacles[0].polygon_points?.[0], { x: 95.5, y: 203.5 });
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].ax) + 0.2) < 1.0e-12);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].ay) - 0.4) < 1.0e-12);
 assert.equal(result.frame.prediction_obstacles[0].accel_x_rel, 0.1);

@@ -37,6 +37,8 @@ class PredictionObstacleProcessTask : public Task {
   ObstacleSlWarmStartMap sl_warm_starts_;
   // Per-obstacle ego-lane state for spatial hysteresis across frames.
   std::unordered_map<uint32_t, EgoLaneMembershipState> ego_lane_membership_;
+  // Per-obstacle 1 s position history in each frame's ego coordinates.
+  ObstacleHistoryMap histories_;
 };
 
 }  // namespace safety_guardian

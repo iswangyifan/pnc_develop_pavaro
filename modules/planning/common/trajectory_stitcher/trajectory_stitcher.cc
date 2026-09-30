@@ -19,6 +19,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const pnc::TruckState& truck_state,
     const pnc::HNPStatus* const hnp_status,
     const pnc::SafetyOutput* const safety_output,
+    const bool safety_guardian_emergency_steering_required,
     const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
     const double current_timestamp,
@@ -28,9 +29,10 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     bool* const replan,
     std::string* const replan_reason) {
   const bool emergency_steering =
-      safety_output != nullptr &&
-      safety_output->has_emergency_steering_required() &&
-      safety_output->emergency_steering_required();
+      safety_guardian_emergency_steering_required ||
+      (safety_output != nullptr &&
+       safety_output->has_emergency_steering_required() &&
+       safety_output->emergency_steering_required());
 
   if (!FLAGS_enable_trajectory_stitcher) {
     AINFO << "stitch is disabled by gflags.";

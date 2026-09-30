@@ -30,6 +30,8 @@ struct FollowedEscapePath {
   double lateral_shift_m = 0.0;
   bool sticky_target_valid = false;
   double sticky_target_l_m = 0.0;
+  bool current_target_valid = false;
+  double current_target_l_m = 0.0;
   LateralEscapeQuinticStitch stitch;
   std::vector<WorldModelTrajectoryPoint> points;
 };
@@ -62,6 +64,10 @@ bool RebuildEgoPredictedFromSelectedEscape(Frame* frame,
 
 bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
                                         const Frame& frame,
+                                        SelectedTrajectory* selected);
+bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
+                                        const Frame& frame,
+                                        double path_target_l,
                                         SelectedTrajectory* selected);
 
 }  // namespace safety_guardian

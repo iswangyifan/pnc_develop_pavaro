@@ -115,6 +115,53 @@ void TestHazardRisingEdge() {
              "rising edge should spawn");
 }
 
+void TestHazardRisingResetsAndRespawns() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("hazard_repeat");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(40.0);
+  object->mutable_spawn()->set_y_m(0.0);
+  auto* move = object->add_action();
+  move->set_type(VirtualSceneMotion::MOVE_TO);
+  move->set_target_x_m(50.0);
+  move->set_target_y_m(0.0);
+  move->set_duration_sec(1.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::HAZARD_RISING, &error),
+             "init hazard repeat: " + error);
+  ExpectTrue(engine.Tick(MakeEgo(1.0, 8.0, true)).running,
+             "first rising edge starts the scene");
+  const auto gone = engine.Tick(MakeEgo(2.1, 8.0, true));
+  ExpectTrue(!gone.running && gone.prediction.prediction_obstacle_size() == 0,
+             "scene ends after the last action");
+  ExpectTrue(!engine.Tick(MakeEgo(2.2, 8.0, false)).running,
+             "hazard off after finish");
+  const auto again = engine.Tick(MakeEgo(2.3, 8.0, true));
+  ExpectTrue(again.running && again.prediction.prediction_obstacle_size() == 1,
+             "next rising edge respawns after finish");
+  ExpectNear(again.prediction.prediction_obstacle(0)
+                 .perception_obstacle()
+                 .position()
+                 .x(),
+             40.0, 1.0e-2, "respawn returns to the spawn pose");
+  ExpectTrue(engine.Tick(MakeEgo(2.4, 8.0, false)).running,
+             "scene keeps running after hazard drops");
+  const auto restart = engine.Tick(MakeEgo(2.5, 8.0, true));
+  ExpectTrue(restart.running && restart.prediction.prediction_obstacle_size() == 1,
+             "rising edge during a live scene resets it");
+  ExpectNear(restart.prediction.prediction_obstacle(0)
+                 .perception_obstacle()
+                 .position()
+                 .x(),
+             40.0, 1.0e-2, "in-scene rising edge also returns to spawn");
+}
+
 void TestCutInMovesTowardLane() {
   VirtualSceneEngine engine;
   std::string error;
@@ -616,6 +663,7 @@ void TestLiveBrakeDoesNotSlowSpawnMotion() {
 int main() {
   deepway::safety_guardian::TestOnTimeSpawnsConstantVelocity();
   deepway::safety_guardian::TestHazardRisingEdge();
+  deepway::safety_guardian::TestHazardRisingResetsAndRespawns();
   deepway::safety_guardian::TestCutInMovesTowardLane();
   deepway::safety_guardian::TestPerceptionAttributesPassThrough();
   deepway::safety_guardian::TestOccKindIsSkipped();

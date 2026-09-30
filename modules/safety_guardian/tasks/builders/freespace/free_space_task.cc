@@ -372,7 +372,8 @@ bool BuildObstacleSlRange(
 std::vector<StaticObstacleSlRange> CollectStaticObstacleSlRanges(
     const WorldModel& world_model,
     const FreeSpaceConfig& config,
-    const std::vector<WorldModelTrajectoryPoint>& trajectory) {
+    const std::vector<WorldModelTrajectoryPoint>& trajectory,
+    bool include_occ_polygons) {
   std::vector<StaticObstacleSlRange> ranges;
   for (const auto& obstacle :
        world_model.QueryProcessedPredictionObstacles()) {
@@ -390,6 +391,9 @@ std::vector<StaticObstacleSlRange> CollectStaticObstacleSlRanges(
     }
   }
 
+  if (!include_occ_polygons) {
+    return ranges;
+  }
   const auto& occ_polygons = world_model.QueryProcessedOccPolygons();
   for (std::size_t i = 0; i < occ_polygons.size(); ++i) {
     const auto& occ_polygon = occ_polygons[i];
@@ -562,7 +566,8 @@ bool FreeSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   const auto obstacle_ranges = CollectStaticObstacleSlRanges(
-      *world_model, free_space_config, trajectory);
+      *world_model, free_space_config, trajectory,
+      config.occ_collision.collision_enabled);
   freespace->sample_step_m = step_m;
   freespace->max_s_m = max_s;
   freespace->static_obstacle_count = obstacle_ranges.size();

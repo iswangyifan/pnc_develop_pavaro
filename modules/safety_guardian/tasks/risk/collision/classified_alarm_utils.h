@@ -32,6 +32,10 @@ namespace safety_guardian {
 namespace classified_alarm {
 
 constexpr double kDegToRad = M_PI / 180.0;
+// EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
+constexpr uint32_t kPrimaryDebugObstacle = 1;
+// PerceptionObstacle.fusion_state bitmask: 8=occ. Equality means OCC-only.
+constexpr int32_t kOccOnlyFusionState = 8;
 // Pedestrian / bicycle / cart / motorcycle typical extent. Car and truck
 // boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
 constexpr double kMaxVruLengthM = 3.0;
@@ -966,6 +970,24 @@ inline bool IsNearRiskType(RiskType type) {
          type == RiskType::SIDE_VRU || type == RiskType::POTENTIAL_CUT_IN;
 }
 
+inline bool AllowsImminentObstacleEvidence(
+    const WorldModelObstacle* obstacle) {
+  return obstacle != nullptr &&
+         obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
+         obstacle->fusion_state != kOccOnlyFusionState;
+}
+
+inline RiskSeverity CapObstacleEvidenceSeverity(
+    RiskSeverity severity, const WorldModelObstacle* obstacle) {
+  if (AllowsImminentObstacleEvidence(obstacle)) {
+    return severity;
+  }
+  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {
+    return RiskSeverity::WARNING;
+  }
+  return severity;
+}
+
 inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
                                    uint32_t obstacle_id) {
   const std::string target_id = std::to_string(obstacle_id);
@@ -1009,7 +1031,8 @@ inline void AppendClassifiedEvidence(
   }
   const SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
-  const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
+  const RiskSeverity severity = CapObstacleEvidenceSeverity(
+      ClassifiedActionSeverity(type, obstacle), obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
         type, severity, reason, forbid_left, forbid_right, action, obstacle,
@@ -1035,14 +1058,16 @@ inline void AppendClassifiedEvidenceWithSeverity(
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
+  const RiskSeverity stored =
+      CapObstacleEvidenceSeverity(severity, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, severity, reason, forbid_left, forbid_right, action, obstacle,
+        type, stored, reason, forbid_left, forbid_right, action, obstacle,
         gap_m, ttc_lat_sec, v_close_mps));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego);
+      type, stored, reason, direction, action, obstacle, ego);
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -1082,14 +1107,16 @@ inline void AppendClassifiedEvidenceWithSeverity(
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
+  const RiskSeverity stored =
+      CapObstacleEvidenceSeverity(severity, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, severity, reason, forbid_left, forbid_right, action, obstacle,
+        type, stored, reason, forbid_left, forbid_right, action, obstacle,
         1.0e9, 1.0e9, 0.0));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego);
+      type, stored, reason, direction, action, obstacle, ego);
   if (grade_params != nullptr && obstacle != nullptr && ego != nullptr) {
     if (auto* collision =
             std::get_if<ObstacleCollisionDetails>(&evidence.details)) {

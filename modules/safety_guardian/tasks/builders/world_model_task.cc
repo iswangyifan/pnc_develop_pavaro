@@ -120,6 +120,17 @@ WorldModelObstacle ToWorldModelObstacle(
   world_obstacle.length = obstacle.length();
   world_obstacle.width = obstacle.width();
   world_obstacle.height = obstacle.height();
+  world_obstacle.polygon_points.reserve(
+      static_cast<std::size_t>(obstacle.polygon_point_size()));
+  for (const auto& point : obstacle.polygon_point()) {
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+      continue;
+    }
+    WorldModelObstacle::PolygonPoint world_point;
+    world_point.x = point.x();
+    world_point.y = point.y();
+    world_obstacle.polygon_points.emplace_back(world_point);
+  }
   if (obstacle.has_tracking_time()) {
     world_obstacle.tracking_time = obstacle.tracking_time();
   }

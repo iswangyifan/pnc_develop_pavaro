@@ -83,7 +83,7 @@ INJECT_GUARDIAN_STEER=""
 INJECT_START_SEC="5"
 INJECT_END_SEC="10"
 REINSTALL_ASSETS="false"
-MANAGE_NGINX="true"
+MANAGE_NGINX="false"
 STOP_NGINX_ON_EXIT="false"
 WEB_PORT="8082"
 WS_PORT="8765"
@@ -103,8 +103,8 @@ usage() {
   echo "  -s <seconds>                  jump from start"
   echo "  -r <speed>                    playback speed"
   echo "  -l                            loop playback"
-  echo "  --reinstall                   reinstall web assets"
-  echo "  --no-nginx                    do not manage nginx"
+  echo "  --reinstall                   reinstall local web assets (optional)"
+  echo "  --no-nginx                    do not manage nginx (default)"
   echo "  --stop-nginx-on-exit          stop nginx on exit"
   echo "  --web-port <port>             default: 8081"
   echo "  --ws-port <port>              default: 8765"
@@ -190,7 +190,6 @@ HTML_ZIP="html.zip"
 MIDDLEWARE_ROOT="/middleware"
 NGINX_CONF="$MIDDLEWARE_ROOT/nginx/nginx.conf"
 FOXGLOVE_DIR="$MIDDLEWARE_ROOT/nginx/foxglove"
-CLOSE_WEB_DIR="$FOXGLOVE_DIR/safety-close"
 DAG_NAME="safety_guardian_close_guardian.dag"
 [ "$MODE" = "full" ] && DAG_NAME="safety_guardian_close_full.dag"
 
@@ -299,6 +298,7 @@ check_stale_runtime() {
 }
 
 ensure_web_assets() {
+  [ "$MANAGE_NGINX" = "true" ] || [ "$REINSTALL_ASSETS" = "true" ] || return 0
   local need_install="false"
   if [ "$REINSTALL_ASSETS" = "true" ] || [ ! -f "$NGINX_CONF" ] || \
      [ ! -f "$FOXGLOVE_DIR/index.html" ]; then
@@ -318,24 +318,6 @@ ensure_web_assets() {
     sudo mkdir -p "$FOXGLOVE_DIR"
     sudo unzip -o -q "$HTML_ZIP" -d "$FOXGLOVE_DIR" || exit 1
   fi
-
-  # Keep the normal web layout untouched.  The closed-loop page has its own
-  # compiled topic mapping because DViz's ego extensions use literal topics.
-  if [ "$REINSTALL_ASSETS" != "true" ] && [ -f "$CLOSE_WEB_DIR/index.html" ] &&
-     grep -q 'Safety Guardian Closed Loop' "$CLOSE_WEB_DIR/index.html"; then
-    return 0
-  fi
-  sudo rm -rf "$CLOSE_WEB_DIR"
-  sudo mkdir -p "$CLOSE_WEB_DIR"
-  sudo unzip -o -q "$HTML_ZIP" -d "$CLOSE_WEB_DIR" || exit 1
-  while IFS= read -r js_file; do
-    sudo sed -i \
-      -e 's|"/pnc/control"|"/safety_close/control_final"|g' "$js_file"
-  done < <(find "$CLOSE_WEB_DIR" -maxdepth 1 -type f -name '*.js' -print)
-  sudo sed -i 's|<title>DViz</title>|<title>DViz - Safety Guardian Closed Loop</title>|' \
-    "$CLOSE_WEB_DIR/index.html"
-  sudo sed -i 's|<body>|<body><div style="position:fixed;z-index:9999;right:10px;top:8px;padding:6px 10px;background:#18212b;color:#fff;font:12px monospace;border-radius:4px;opacity:.88">STANDARD CLOSED: /localization/output &nbsp; CHASSIS: /data_interface/chassis/chassis_info &nbsp; CONTROL: /safety_close/control_final<br>REPLAY: /safety_replay/... &nbsp; MODEL: /safety_sim/localization/output</div>|' \
-    "$CLOSE_WEB_DIR/index.html"
 }
 
 ensure_nginx() {
@@ -436,7 +418,10 @@ sed -i -E "s/^([[:space:]]*play_speed[[:space:]]*:).*/\\1 $PLAY_SPEED/" "$PLAYER
 sed -i -E "s/^([[:space:]]*looping[[:space:]]*:).*/\\1 $LOOPING/" "$PLAYER_CONFIG"
 
 # The live Guardian output must never be mixed with the recorded output.
-sed -i -E 's|^([[:space:]]*)#[[:space:]]*("/pnc/safety_control",?)|\1\2|' "$PLAYER_CONFIG"
+for topic in /pnc/safety_control /pnc/safety_guardian; do
+  escaped_topic=$(printf '%s' "$topic" | sed 's|/|\\/|g')
+  sed -i -E "s|^([[:space:]]*)#[[:space:]]*(\"$escaped_topic\",?)|\\1\\2|" "$PLAYER_CONFIG"
+done
 if [ "$MODE" = "full" ]; then
   for topic in /pnc/planning /pnc/ref_lines /pnc/control /pnc/control_debug; do
     escaped_topic=$(printf '%s' "$topic" | sed 's|/|\\/|g')
@@ -454,7 +439,7 @@ if [ -n "$INJECT_GUARDIAN_STEER" ]; then export SAFETY_CLOSE_INJECT_GUARDIAN_STE
 export SAFETY_CLOSE_INJECT_START_SEC="$INJECT_START_SEC"
 export SAFETY_CLOSE_INJECT_END_SEC="$INJECT_END_SEC"
 
-WEB_URL="http://127.0.0.1:$WEB_PORT/safety-close/"
+WEB_URL="https://traffic-viewer.deepway-inc.com/?ds=foxglove-websocket&ds.url=ws://localhost:${WS_PORT}"
 echo "Safety closed-loop mode=$MODE input_frame=$INPUT_FRAME hold_hnp=$HOLD_HNP ebag=$EBAG_PATH replay=$REMAPPED_EBAG inject_brake=${INJECT_GUARDIAN_BRAKE:-off} inject_steer=${INJECT_GUARDIAN_STEER:-off} window=${INJECT_START_SEC}-${INJECT_END_SEC}s"
 printf 'Closed-loop web visualization: \033]8;;%s\033\\%s\033]8;;\033\\\n' \
   "$WEB_URL" "$WEB_URL"

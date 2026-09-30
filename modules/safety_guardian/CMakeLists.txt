@@ -77,6 +77,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/perception_em_msgs
   ${ROS2_PROTO_MSG}/planning_msgs
   ${ROS2_PROTO_MSG}/safety_guardian_msgs
+  ${ROS2_PROTO_MSG}/safety_msgs
   ${ROS2_PROTO_MSG}/common_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
 )
@@ -126,6 +127,7 @@ set(dependencies
     perception_em_msgs
     planning_msgs
     safety_guardian_msgs
+    safety_msgs
     pnc_common
 )
 
