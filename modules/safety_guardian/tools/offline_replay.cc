@@ -295,8 +295,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
 
   debug_evidence.suggested_action.lateral_not_action =
       evidence.suggested_action.lateral_not_action;
-  debug_evidence.suggested_action.lon_action =
-      evidence.suggested_action.lon_action;
+  debug_evidence.suggested_action.lon_not_action =
+      evidence.suggested_action.lon_not_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
     debug_evidence.suggested_action.has_min_lateral_offset_m = true;
     debug_evidence.suggested_action.min_lateral_offset_m =
@@ -322,6 +322,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.lateral_distance_m = collision->lateral_distance_m;
     debug_evidence.details.center_distance_m = collision->center_distance_m;
     debug_evidence.details.d_rss_m = collision->d_rss_m;
+    debug_evidence.details.req_decel_mps2 = collision->req_decel_mps2;
     debug_evidence.details.confidence = collision->confidence;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
@@ -573,6 +574,12 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.ay = kinematics.ay;
   debug_obstacle.accel_x_rel = kinematics.accel_x_rel;
   debug_obstacle.accel_y_rel = kinematics.accel_y_rel;
+  debug_obstacle.has_raw_kinematics = true;
+  debug_obstacle.raw_vx = obstacle.vx;
+  debug_obstacle.raw_vy = obstacle.vy;
+  debug_obstacle.raw_has_acceleration = obstacle.has_acceleration;
+  debug_obstacle.raw_ax = obstacle.ax;
+  debug_obstacle.raw_ay = obstacle.ay;
   const auto& sl =
       processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
   debug_obstacle.s = sl.SL_s;
@@ -607,9 +614,27 @@ DebugObstacle BuildDebugPredictionObstacle(
     }
   } else {
     debug_obstacle.is_static = obstacle.is_static;
-    debug_obstacle.classification = "invalid_geometry";
-    debug_obstacle.classification_reason =
-        "filtered by PredictionObstacleProcessTask: invalid dimensions";
+    const bool valid_length =
+        std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
+    const bool valid_width =
+        std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
+    const bool occ_only = obstacle.fusion_state == 8;
+    if (valid_length && valid_width && !occ_only &&
+        (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
+        obstacle.is_debug_obstacle != 1) {
+      debug_obstacle.classification = "filtered_radar_only";
+      debug_obstacle.classification_reason =
+          "filtered by PredictionObstacleProcessTask: radar-only or unset "
+          "fusion";
+    } else {
+      debug_obstacle.classification = "invalid_geometry";
+      debug_obstacle.classification_reason =
+          valid_length && valid_width && occ_only
+              ? "filtered by PredictionObstacleProcessTask: occ-only "
+                "fusion_state"
+              : "filtered by PredictionObstacleProcessTask: invalid "
+                "dimensions";
+    }
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(obstacle.collision_info);
     debug_obstacle.region = BuildDebugObstacleRegion(obstacle.region);

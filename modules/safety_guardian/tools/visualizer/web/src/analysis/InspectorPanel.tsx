@@ -423,6 +423,10 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
         label: "d_rss_m",
         value: formatEvidenceMetric(details.d_rss_m, 3, "m"),
       },
+      {
+        label: "req_decel_mps2",
+        value: formatEvidenceMetric(details.req_decel_mps2, 3, "m/s²"),
+      },
       { label: "confidence", value: formatEvidenceMetric(details.confidence, 3) },
     ];
   }
@@ -507,19 +511,13 @@ function suggestedActionFields(
     {
       label: "lateral_not_action",
       value: formatText(
-        action?.lateral_not_action ??
-          action?.lateral_action ??
-          evidence.lateral_not_action ??
-          evidence.lateral_action,
+        action?.lateral_not_action ?? evidence.lateral_not_action,
       ),
     },
     {
-      label: "lon_action",
+      label: "lon_not_action",
       value: formatText(
-        action?.lon_action ??
-          action?.lon_not_action ??
-          evidence.lon_action ??
-          evidence.lon_not_action,
+        action?.lon_not_action ?? evidence.lon_not_action,
       ),
     },
     {

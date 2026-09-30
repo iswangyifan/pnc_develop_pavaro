@@ -92,6 +92,8 @@ interface PixiLayers {
   platoon: Graphics;
   freespace: Graphics;
   planning: Graphics;
+  yawRatePredictedTrajectory: Graphics;
+  egoLaneCenterlineTrajectory: Graphics;
   egoHistoryPath: Graphics;
   leadHistoryPath: Graphics;
   egoPredictedTrajectory: Graphics;
@@ -190,6 +192,8 @@ const neutralObjectStroke = 0x64748b;
 const virtualObjectFill = 0xfef08a;
 const virtualObjectStroke = 0xeab308;
 const leadNormalColor = 0x0f766e;
+const yawRateTrajectoryColor = 0xbe123c;
+const egoLaneCenterlineTrajectoryColor = 0xb45309;
 const trailerFillColor = 0xb0b8c0;
 const trailerStrokeColor = 0x6b7280;
 const trailerFillAlpha = 0.4;
@@ -4285,6 +4289,8 @@ function drawFrame(
   clearLayer(layers.platoon);
   clearLayer(layers.freespace);
   clearLayer(layers.planning);
+  clearLayer(layers.yawRatePredictedTrajectory);
+  clearLayer(layers.egoLaneCenterlineTrajectory);
   clearLayer(layers.egoHistoryPath);
   clearLayer(layers.leadHistoryPath);
   clearLayer(layers.egoPredictedTrajectory);
@@ -4396,6 +4402,104 @@ function drawFrame(
         0.9,
       );
     }
+  }
+
+  if (
+    visibility.yawRatePredictedTrajectory.enabled &&
+    frame.yaw_rate_predicted_trajectory?.valid === true
+  ) {
+    const yawTrajectory = frame.yaw_rate_predicted_trajectory;
+    const yawSamples = yawTrajectory.points ?? [];
+    if (visibility.yawRatePredictedTrajectory.occupancyBox) {
+      const horizonSec = finiteOr(
+        yawTrajectory.horizon_sec,
+        yawSamples[yawSamples.length - 1]?.relative_time ?? 0,
+      );
+      const stride =
+        isPlaying && yawSamples.length > 60
+          ? Math.ceil(yawSamples.length / 60)
+          : 1;
+      yawSamples.forEach((sample, index) => {
+        if (index % stride !== 0) {
+          return;
+        }
+        const timeSec = finiteOr(sample.relative_time, 0);
+        const fade =
+          horizonSec > 0 ? 1 - Math.min(1, timeSec / horizonSec) * 0.55 : 0.45;
+        const alpha = 0.08 + fade * 0.12;
+        if ((sample.tractor_polygon?.length ?? 0) >= 3) {
+          drawPolygon(
+            layers.yawRatePredictedTrajectory,
+            sample.tractor_polygon ?? [],
+            transform,
+            yawRateTrajectoryColor,
+            yawRateTrajectoryColor,
+            alpha,
+            1.2,
+          );
+        }
+        if (sample.trailer_valid && (sample.trailer_polygon?.length ?? 0) >= 3) {
+          drawPolygon(
+            layers.yawRatePredictedTrajectory,
+            sample.trailer_polygon ?? [],
+            transform,
+            0xa78bfa,
+            0xa78bfa,
+            alpha * 0.9,
+            1.0,
+          );
+        }
+      });
+    }
+    const yawPoints = yawSamples.map((point) => ({
+      x: finiteOr(point.x, 0),
+      y: finiteOr(point.y, 0),
+    }));
+    drawDashedPolyline(
+      layers.yawRatePredictedTrajectory,
+      yawPoints,
+      transform,
+      0xffffff,
+      8,
+      1,
+      18,
+      10,
+    );
+    drawDashedPolyline(
+      layers.yawRatePredictedTrajectory,
+      yawPoints,
+      transform,
+      yawRateTrajectoryColor,
+      4.5,
+      1,
+      18,
+      10,
+    );
+  }
+
+  if (
+    visibility.egoLaneCenterlineTrajectory &&
+    frame.ego_lane_centerline_trajectory?.valid === true
+  ) {
+    const centerlinePoints = (
+      frame.ego_lane_centerline_trajectory.points ?? []
+    ).map((point) => ({ x: finiteOr(point.x, 0), y: finiteOr(point.y, 0) }));
+    drawPolyline(
+      layers.egoLaneCenterlineTrajectory,
+      centerlinePoints,
+      transform,
+      0x111827,
+      8,
+      1,
+    );
+    drawPolyline(
+      layers.egoLaneCenterlineTrajectory,
+      centerlinePoints,
+      transform,
+      egoLaneCenterlineTrajectoryColor,
+      4.5,
+      1,
+    );
   }
 
   const egoWorldPose = resolveEgoWorldPoseFromDebugFrame(frame);
@@ -5834,6 +5938,7 @@ function PixiWorldView(
   const legendItems = useMemo(() => {
     type LegendStyle =
       | "line"
+      | "dashed-line"
       | "thin-line"
       | "thick-line"
       | "thick-line-dots"
@@ -5870,6 +5975,27 @@ function PixiWorldView(
         label: "控制调整轨迹",
         style: "thin-line",
       });
+    }
+    if (layers.egoLaneCenterlineTrajectory) {
+      items.push({
+        color: colorNumberToCss(egoLaneCenterlineTrajectoryColor),
+        label: "自车道中心线轨迹",
+        style: "thick-line",
+      });
+    }
+    if (layers.yawRatePredictedTrajectory.enabled) {
+      items.push({
+        color: colorNumberToCss(yawRateTrajectoryColor),
+        label: "横摆角速度预测轨迹",
+        style: "dashed-line",
+      });
+      if (layers.yawRatePredictedTrajectory.occupancyBox) {
+        items.push({
+          color: colorNumberToCss(yawRateTrajectoryColor),
+          label: "横摆预测占位框",
+          style: "thin-line",
+        });
+      }
     }
     if (layers.egoPredictedTrajectory.enabled) {
       items.push({
@@ -6142,6 +6268,8 @@ function PixiWorldView(
           platoon: new Graphics(),
           freespace: new Graphics(),
           planning: new Graphics(),
+          yawRatePredictedTrajectory: new Graphics(),
+          egoLaneCenterlineTrajectory: new Graphics(),
           egoHistoryPath: new Graphics(),
           leadHistoryPath: new Graphics(),
           egoPredictedTrajectory: new Graphics(),
@@ -6181,6 +6309,8 @@ function PixiWorldView(
           nextLayers.occDynamic,
           nextLayers.prediction,
           nextLayers.predictionStep,
+          nextLayers.egoLaneCenterlineTrajectory,
+          nextLayers.yawRatePredictedTrajectory,
           nextLayers.platoon,
           nextLayers.lateralEscape,
           nextLayers.evidence,
@@ -6659,6 +6789,18 @@ function PixiWorldView(
                         stroke={item.color}
                         strokeLinecap="round"
                         strokeWidth={3}
+                        x1={2}
+                        x2={34}
+                        y1={5}
+                        y2={5}
+                      />
+                    ) : null}
+                    {item.style === "dashed-line" ? (
+                      <line
+                        stroke={item.color}
+                        strokeDasharray="8 4"
+                        strokeLinecap="round"
+                        strokeWidth={3.5}
                         x1={2}
                         x2={34}
                         y1={5}

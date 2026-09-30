@@ -913,8 +913,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
 
   debug_evidence.suggested_action.lateral_not_action =
       evidence.suggested_action.lateral_not_action;
-  debug_evidence.suggested_action.lon_action =
-      evidence.suggested_action.lon_action;
+  debug_evidence.suggested_action.lon_not_action =
+      evidence.suggested_action.lon_not_action;
   if (evidence.suggested_action.min_lateral_offset_m.has_value()) {
     debug_evidence.suggested_action.has_min_lateral_offset_m = true;
     debug_evidence.suggested_action.min_lateral_offset_m =
@@ -940,6 +940,7 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.lateral_distance_m = collision->lateral_distance_m;
     debug_evidence.details.center_distance_m = collision->center_distance_m;
     debug_evidence.details.d_rss_m = collision->d_rss_m;
+    debug_evidence.details.req_decel_mps2 = collision->req_decel_mps2;
     debug_evidence.details.confidence = collision->confidence;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
@@ -1503,6 +1504,7 @@ DebugTrajectoryPoint BuildDebugTrajectoryPoint(
   debug_point.theta = point.theta;
   debug_point.s = point.s;
   debug_point.v = point.v;
+  debug_point.a = point.a;
   debug_point.relative_time = point.relative_time;
   return debug_point;
 }
@@ -1599,6 +1601,12 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.ay = kinematics.ay;
   debug_obstacle.accel_x_rel = kinematics.accel_x_rel;
   debug_obstacle.accel_y_rel = kinematics.accel_y_rel;
+  debug_obstacle.has_raw_kinematics = true;
+  debug_obstacle.raw_vx = obstacle.vx;
+  debug_obstacle.raw_vy = obstacle.vy;
+  debug_obstacle.raw_has_acceleration = obstacle.has_acceleration;
+  debug_obstacle.raw_ax = obstacle.ax;
+  debug_obstacle.raw_ay = obstacle.ay;
   const auto& sl =
       processed != nullptr ? processed->sl_coordinate : obstacle.sl_coordinate;
   debug_obstacle.s = sl.SL_s;
@@ -1644,7 +1652,8 @@ DebugObstacle BuildDebugPredictionObstacle(
         std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
     const bool valid_width =
         std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
-    if (valid_length && valid_width &&
+    const bool occ_only = obstacle.fusion_state == 8;
+    if (valid_length && valid_width && !occ_only &&
         (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
         obstacle.is_debug_obstacle != 1) {
       debug_obstacle.classification = "filtered_radar_only";
@@ -1654,7 +1663,11 @@ DebugObstacle BuildDebugPredictionObstacle(
     } else {
       debug_obstacle.classification = "invalid_geometry";
       debug_obstacle.classification_reason =
-          "filtered by PredictionObstacleProcessTask: invalid dimensions";
+          valid_length && valid_width && occ_only
+              ? "filtered by PredictionObstacleProcessTask: occ-only "
+                "fusion_state"
+              : "filtered by PredictionObstacleProcessTask: invalid "
+                "dimensions";
     }
     debug_obstacle.collision_info =
         BuildDebugCollisionInfo(obstacle.collision_info);
@@ -1982,6 +1995,70 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       primary_driver.control_adjusted_planning_trajectory.size());
   for (const auto& point : primary_driver.control_adjusted_planning_trajectory) {
     frame.control_adjusted_planning_trajectory.emplace_back(
+        BuildDebugTrajectoryPoint(point));
+  }
+
+  const auto& yaw_rate_path = ego_model.yaw_rate_predicted_trajectory;
+  frame.yaw_rate_predicted_trajectory.valid =
+      yaw_rate_path.HasTimeTrajectory();
+  switch (ego_model.yaw_rate_prediction_input) {
+    case YawRatePredictionInput::STEERING_ANGLE:
+      frame.yaw_rate_predicted_trajectory.source =
+          "VEHICLE_MOTION_STEERING_ANGLE";
+      break;
+    case YawRatePredictionInput::ZERO_YAW_RATE:
+      frame.yaw_rate_predicted_trajectory.source =
+          "VEHICLE_MOTION_ZERO_YAW_RATE";
+      break;
+    case YawRatePredictionInput::FILTERED_YAW_RATE:
+    default:
+      frame.yaw_rate_predicted_trajectory.source =
+          "VEHICLE_MOTION_YAW_RATE";
+      break;
+  }
+  frame.yaw_rate_predicted_trajectory.coordinate_frame = "EGO_VEHICLE";
+  frame.yaw_rate_predicted_trajectory.sample_dt_sec =
+      yaw_rate_path.sample_dt_sec;
+  frame.yaw_rate_predicted_trajectory.horizon_sec = yaw_rate_path.horizon_sec;
+  frame.yaw_rate_predicted_trajectory.points.reserve(
+      yaw_rate_path.trajectory_samples.size());
+  for (const auto& sample : yaw_rate_path.trajectory_samples) {
+    DebugTrajectoryPoint point;
+    point.x = sample.x;
+    point.y = sample.y;
+    point.theta = sample.theta;
+    point.s = sample.path_s;
+    point.v = sample.v;
+    point.a = sample.a;
+    point.relative_time = sample.relative_time;
+    point.tractor_polygon = ToDebugPoints(sample.tractor_polygon);
+    point.trailer_valid = sample.trailer_valid;
+    point.trailer_polygon = ToDebugPoints(sample.trailer_polygon);
+    frame.yaw_rate_predicted_trajectory.points.emplace_back(point);
+  }
+
+  const auto& centerline = ego_model.ego_lane_centerline_trajectory;
+  frame.ego_lane_centerline_trajectory.valid =
+      ego_model.ego_lane_centerline_trajectory_valid;
+  frame.ego_lane_centerline_trajectory.source =
+      "EM_LANES_CURRENT_EGO_LANE";
+  frame.ego_lane_centerline_trajectory.coordinate_frame = "EGO_VEHICLE";
+  frame.ego_lane_centerline_trajectory.has_lane_id = ego_model.has_ego_lane_id;
+  frame.ego_lane_centerline_trajectory.lane_id = ego_model.ego_lane_id;
+  frame.ego_lane_centerline_trajectory.sample_dt_sec =
+      yaw_rate_path.sample_dt_sec;
+  frame.ego_lane_centerline_trajectory.horizon_sec =
+      yaw_rate_path.horizon_sec;
+  for (const auto& point : centerline) {
+    if (std::isfinite(point.relative_time)) {
+      frame.ego_lane_centerline_trajectory.horizon_sec =
+          std::max(frame.ego_lane_centerline_trajectory.horizon_sec,
+                   point.relative_time);
+    }
+  }
+  frame.ego_lane_centerline_trajectory.points.reserve(centerline.size());
+  for (const auto& point : centerline) {
+    frame.ego_lane_centerline_trajectory.points.emplace_back(
         BuildDebugTrajectoryPoint(point));
   }
 

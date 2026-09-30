@@ -42,6 +42,7 @@ thread_local double ForwardSimulation::last_leading_s_ =
 thread_local bool ForwardSimulation::cut_in_active_ = false;
 thread_local bool ForwardSimulation::braking_comfort_ = false;
 thread_local bool ForwardSimulation::pedestrian_ahead_ = false;
+thread_local double ForwardSimulation::lat_track_offset_ = 0.0;
 thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
 thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
 thread_local bool ForwardSimulation::sharp_turn_active_ = false;
@@ -180,6 +181,7 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
   cut_in_duration_ = 0.0;
   leading_vehicle_faster_ = false;
   pedestrian_ahead_ = false;
+  lat_track_offset_ = 0.0;
   // Reset the per-lateral-behavior first-step processed flags so that each
   // lateral behavior runs the if (ego_trajectory_size() == 1) logic at most
   // once in this planning cycle.
@@ -833,8 +835,9 @@ void ForwardSimulation::FindGapVehicles(
 
 bool ForwardSimulation::SimulateOneFuture(Frame* const frame,
                                           Future* const future) {
-  // Reset per-future pedestrian ahead flag at the start of each future.
+  // Reset per-future state at the start of each future.
   pedestrian_ahead_ = false;
+  lat_track_offset_ = 0.0;
   // AINFO << "[EUDM/ForwardSim] SimulateOneFuture start, scenarios="
 //       << future->realized_scenarios_size()
 //       << " actions=" << future->action_sequence().dcp_actions_size();
@@ -1040,6 +1043,21 @@ void ForwardSimulation::ApplyGapBasedPlanning(
 //       << (gap_front_id.empty() ? "none" : gap_front_id)
 //       << " rear=" << (gap_rear_id.empty() ? "none" : gap_rear_id);
   *path_ptr = &target_path;
+
+  // If a non-zero offset was computed in a previous step, reuse it directly.
+  if (lat_track_offset_ != 0.0) {
+    *lat_track_offset = lat_track_offset_;
+    const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
+    auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
+    if (target_lane_ref_line != nullptr) {
+      *path_ptr = &target_lane_ref_line->reference_line().reference_points();
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: using persisted lat_track_offset_="
+            << lat_track_offset_;
+    }
+    return;
+  }
 
   if (gap_front_id.empty() && gap_rear_id.empty()) {
     // AINFO << "[EUDM/ForwardSim] ApplyGap: no gap vehicles, return";
@@ -1389,11 +1407,23 @@ void ForwardSimulation::ApplyGapBasedPlanning(
       << ego_sl_boundary.end_l() << "]";
     }
 
+    // Determine whether rear_obst is longitudinally ahead of ego.
+    const bool rear_obst_ahead = rear_obst != nullptr &&
+        (rear_obst_on_different_lane ? rear_obst_sl_on_target.end_s()
+                                     : rear_obst->sl_boundary.end_s()) > ego_start_s;
+    const double lat_offset_large = rear_obst_ahead
+            ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2)
+            : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.1);
+    const double lat_offset_small = rear_obst_ahead
+            ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width)
+            : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+
     if (!ego_entered_target_lane && rear_obst != nullptr && !rear_obst_drifting_away() &&
         (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf || 
             (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init)) {
       if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start";
+        AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start"
+              << " rear_obst_ahead=" << rear_obst_ahead;
       }
       if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.start_l() : rear_obst->sl_boundary.start_l()) - eps_l > ego_sl_boundary.end_l() &&
           ego_sl_boundary.end_l() < 0 && ego_start_s > s_r) {
@@ -1401,13 +1431,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(
         const double lateral_gap =
             rear_obst_start_l - ego_sl_boundary.end_l();
         if (lateral_gap > 0.7) {
-           // *lat_track_offset =
-           //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2);
-          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.1);              
+          *lat_track_offset = lat_offset_large;
         } else {
-          // *lat_track_offset =
-          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
-          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+          *lat_track_offset = lat_offset_small;
         }
       } else if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.end_l() : rear_obst->sl_boundary.end_l()) + eps_l <
                      ego_sl_boundary.start_l() &&
@@ -1416,26 +1442,20 @@ void ForwardSimulation::ApplyGapBasedPlanning(
         const double lateral_gap =
             ego_sl_boundary.start_l() - rear_obst_end_l;
         if (lateral_gap > 0.7) {
-          // *lat_track_offset =
-          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2);
-          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.1);     
+          *lat_track_offset = lat_offset_large;
         } else {
-          // *lat_track_offset =
-          //     (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
-          *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+          *lat_track_offset = lat_offset_small;
         }
       } else if (ego_start_s <= s_tr) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 2";
         }
-        // *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
-        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+        *lat_track_offset = lat_offset_small;
       } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] ApplyGap:lat_track_offset = start 3";
         }
-        // *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width);
-        *lat_track_offset = (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+        *lat_track_offset = lat_offset_small;
       } else {
         *lat_track_offset = 0.0;
       }
@@ -1651,10 +1671,9 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   const std::vector<pnc::PathPoint>* path_ptr = nullptr;
   IdmConfigs local_idm_params = idm_params;
   PurePursuitConfigs local_pp_params = pp_params;
-  double lat_track_offset = 0.0;
-  ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state,
-                        target_ref_line, action, scenario, frame,
-                        &path_ptr, &lat_track_offset,
+  ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path,
+                        init_state, target_ref_line, action, scenario, frame,
+                        &path_ptr, &lat_track_offset_,
                         leading_vehicle);
 
   // // PLATOON_FOLLOWING+CONSERVATIVE at low speed: if leader is lane-changing
@@ -1703,7 +1722,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   if (!PropagateOneStep(dt, local_idm_params, local_pp_params, wheel_base_,
                         init_state, *path_ptr, leading_vehicle.second,
                         &last_control, &next_state, use_cacc,
-                        lat_track_offset,
+                        lat_track_offset_,
                         leading_vehicle.first,
                         /*protection_collision=*/false,
                         /*is_rear=*/false,
@@ -1917,6 +1936,13 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           if (!obst_info.cached_path.empty()) {
             follow_acc = obst_info.pt.a();
             follow_path = obst_info.cached_path;
+            // If the obstacle was (nearly) stationary at the start of the
+            // simulation, it must not be accelerated in the forward
+            // simulation: clamp the acceleration at 0 while still allowing
+            // deceleration.
+            if (obst_info.init_v < 0.1) {
+              follow_acc = std::min(follow_acc, 0.0);
+            }
           }
         }
         if (!follow_path.empty()) {
@@ -3910,12 +3936,17 @@ bool ForwardSimulation::PrecomputeLeadVehicle(
       follow_path.push_back(prediction_point.path_point());
     }
 
-    // Uniform acceleration bounded by target speed.
+    // Uniform acceleration bounded by target speed.  A (nearly) stationary
+    // lead vehicle must not be accelerated in the forward simulation, i.e.
+    // its acceleration is clamped at 0 while deceleration is still allowed.
     const double lead_acceleration =
         LeadVehicle::Instance()->acceleration();
     double follow_acc = std::min(
         lead_acceleration,
         std::max(0.0, (target_speed - current_state(3)) / dt));
+    if (lead_obs->init_v < 0.1) {
+      follow_acc = std::min(follow_acc, 0.0);
+    }
 
     // PurePursuit lateral control.
     State init_state = current_state;

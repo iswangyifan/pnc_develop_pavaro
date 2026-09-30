@@ -5,6 +5,7 @@
 #include "tasks/builders/primary_driver_model_task.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -21,6 +22,38 @@ namespace geom = ::deepway::safety_guardian::geometry;
 
 constexpr double kMaxAbsLateralErrorM = 20.0;
 constexpr double kMaxAbsHeadingErrorRad = 1.5;  // ~86 deg
+// Keep the centerline extent aligned with Planning's 8 s trajectory horizon.
+constexpr double kLaneCenterlinePredictionHorizonSec = 8.0;
+// Preserve the previously requested hard output limit.
+constexpr double kMaxCenterlineDistanceM = 150.0;
+
+struct LaneCenterlinePerf {
+  std::size_t candidate_lane_count = 0U;
+  std::size_t geometry_point_count = 0U;
+  std::size_t projection_segment_count = 0U;
+  std::size_t selected_point_count = 0U;
+  double geometry_build_ms = 0.0;
+  double projection_ms = 0.0;
+};
+
+double ElapsedMs(const std::chrono::steady_clock::time_point& start) {
+  return std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now() - start)
+      .count();
+}
+
+void AddPerfTrace(Frame* frame, const std::string& name, double duration_ms,
+                  const std::string& summary = std::string()) {
+  if (frame == nullptr) {
+    return;
+  }
+  TaskTraceDebug trace;
+  trace.name = "PrimaryDriverModelTask/" + name;
+  trace.success = true;
+  trace.duration_ms = duration_ms;
+  trace.summary = summary;
+  frame->mutable_task_trace_debug()->emplace_back(std::move(trace));
+}
 
 bool IsFresh(const TopicState& topic_state, double now_sec,
              double timeout_sec) {
@@ -36,6 +69,391 @@ bool IsUsableTrajectoryPoint(const WorldModelTrajectoryPoint& point) {
 bool IsUsablePathPoint(const WorldModelTrajectoryPoint& point) {
   return geom::IsFinite(point.x) && geom::IsFinite(point.y) &&
          geom::IsFinite(point.theta);
+}
+
+double PredictLongitudinalDistance(double speed_mps, double acceleration_mps2,
+                                   double horizon_sec,
+                                   double acceleration_deadband_mps2) {
+  const double speed =
+      std::max(0.0, geom::IsFinite(speed_mps) ? speed_mps : 0.0);
+  double acceleration = geom::IsFinite(acceleration_mps2)
+                            ? acceleration_mps2
+                            : 0.0;
+  if (acceleration_deadband_mps2 > geom::kEpsilon &&
+      std::fabs(acceleration) <= acceleration_deadband_mps2) {
+    acceleration = 0.0;
+  }
+
+  double integration_time = horizon_sec;
+  if (acceleration < -geom::kEpsilon) {
+    integration_time = std::min(integration_time, speed / -acceleration);
+  }
+  return std::max(0.0, speed * integration_time +
+                           0.5 * acceleration * integration_time *
+                               integration_time);
+}
+
+template <typename LaneInfo>
+std::vector<WorldModelTrajectoryPoint> BuildLaneCenterlineGeometry(
+    const LaneInfo& lane_info, LaneCenterlinePerf* perf) {
+  std::vector<WorldModelTrajectoryPoint> points;
+  points.reserve(static_cast<std::size_t>(lane_info.pts_center_size()));
+  for (const auto& point : lane_info.pts_center()) {
+    if (!geom::IsFinite(point.x()) || !geom::IsFinite(point.y())) {
+      continue;
+    }
+    WorldModelTrajectoryPoint converted;
+    converted.x = point.x();
+    converted.y = point.y();
+    if (points.empty() ||
+        geom::SquaredDistance({points.back().x, points.back().y},
+                              {converted.x, converted.y}) >
+            geom::kEpsilon * geom::kEpsilon) {
+      points.emplace_back(converted);
+      if (perf != nullptr) {
+        ++perf->geometry_point_count;
+      }
+    }
+  }
+
+  if (points.size() < 2U && lane_info.has_curve_center()) {
+    points.clear();
+    const auto& curve = lane_info.curve_center();
+    if (geom::IsFinite(curve.start()) && geom::IsFinite(curve.end()) &&
+        curve.end() > curve.start()) {
+      constexpr double kSampleStepM = 1.0;
+      const std::size_t sample_count = static_cast<std::size_t>(
+          std::ceil((curve.end() - curve.start()) / kSampleStepM)) + 1U;
+      points.reserve(sample_count);
+      for (std::size_t i = 0; i < sample_count; ++i) {
+        const double x = std::min(
+            static_cast<double>(curve.end()),
+            static_cast<double>(curve.start()) + i * kSampleStepM);
+        const double y = curve.c0() + curve.c1() * x + curve.c2() * x * x +
+                         curve.c3() * x * x * x;
+        if (geom::IsFinite(x) && geom::IsFinite(y)) {
+          WorldModelTrajectoryPoint converted;
+          converted.x = x;
+          converted.y = y;
+          points.emplace_back(converted);
+          if (perf != nullptr) {
+            ++perf->geometry_point_count;
+          }
+        }
+      }
+    }
+  }
+  return points;
+}
+
+bool ProjectLaneCenterlineFromEgo(
+    const std::vector<WorldModelTrajectoryPoint>& geometry,
+    std::vector<WorldModelTrajectoryPoint>* projected,
+    double max_distance_m,
+    LaneCenterlinePerf* perf,
+    bool allow_reverse = true) {
+  if (projected == nullptr || geometry.size() < 2U) {
+    return false;
+  }
+  projected->clear();
+
+  std::size_t best_segment = 0U;
+  double best_ratio = 0.0;
+  double best_dist_sq = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i + 1U < geometry.size(); ++i) {
+    if (perf != nullptr) {
+      ++perf->projection_segment_count;
+    }
+    const auto& start = geometry[i];
+    const auto& end = geometry[i + 1U];
+    const double dx = end.x - start.x;
+    const double dy = end.y - start.y;
+    const double length_sq = dx * dx + dy * dy;
+    if (length_sq <= geom::kEpsilon * geom::kEpsilon) {
+      continue;
+    }
+    const double ratio = geom::Clamp(
+        -(start.x * dx + start.y * dy) / length_sq, 0.0, 1.0);
+    const double x = start.x + ratio * dx;
+    const double y = start.y + ratio * dy;
+    const double dist_sq = x * x + y * y;
+    if (dist_sq < best_dist_sq) {
+      best_dist_sq = dist_sq;
+      best_segment = i;
+      best_ratio = ratio;
+    }
+  }
+  if (!geom::IsFinite(best_dist_sq)) {
+    return false;
+  }
+
+  // EM center points are ordered along the lane. Ensure the emitted trajectory
+  // follows the ego vehicle's forward x direction when input order is reversed.
+  if (allow_reverse &&
+      geometry[best_segment + 1U].x < geometry[best_segment].x) {
+    std::vector<WorldModelTrajectoryPoint> reversed(geometry.rbegin(),
+                                                    geometry.rend());
+    return ProjectLaneCenterlineFromEgo(reversed, projected, max_distance_m,
+                                        perf, false);
+  }
+
+  const auto& start = geometry[best_segment];
+  const auto& end = geometry[best_segment + 1U];
+  const double dx = end.x - start.x;
+  const double dy = end.y - start.y;
+  WorldModelTrajectoryPoint origin;
+  origin.x = start.x + best_ratio * dx;
+  origin.y = start.y + best_ratio * dy;
+  origin.theta = std::atan2(dy, dx);
+  projected->emplace_back(origin);
+
+  auto append_point = [&](const WorldModelTrajectoryPoint& source,
+                          double theta) {
+    WorldModelTrajectoryPoint point = source;
+    point.theta = theta;
+    const auto& previous = projected->back();
+    const double distance = std::hypot(point.x - previous.x,
+                                        point.y - previous.y);
+    if (distance <= geom::kEpsilon) {
+      return;
+    }
+    point.s = previous.s + distance;
+    projected->emplace_back(point);
+  };
+
+  if (best_ratio < 1.0 - geom::kEpsilon) {
+    append_point(end, std::atan2(dy, dx));
+  }
+  for (std::size_t i = best_segment + 2U; i < geometry.size(); ++i) {
+    const auto& previous = geometry[i - 1U];
+    const auto& current = geometry[i];
+    append_point(current,
+                 std::atan2(current.y - previous.y, current.x - previous.x));
+  }
+  // End at the distance predicted for the 8 s motion horizon, with the
+  // existing 150 m ceiling. Interpolate the endpoint when it falls inside a
+  // centerline segment.
+  max_distance_m = geom::Clamp(max_distance_m, 0.0,
+                               kMaxCenterlineDistanceM);
+  for (std::size_t i = 1U; i < projected->size(); ++i) {
+    if ((*projected)[i].s <= max_distance_m) {
+      continue;
+    }
+    const auto& previous = (*projected)[i - 1U];
+    if (previous.s >= max_distance_m - geom::kEpsilon) {
+      projected->resize(i);
+      break;
+    }
+    auto& last = (*projected)[i];
+    const double ratio = (max_distance_m - previous.s) /
+                         (last.s - previous.s);
+    last.x = previous.x + ratio * (last.x - previous.x);
+    last.y = previous.y + ratio * (last.y - previous.y);
+    last.s = max_distance_m;
+    projected->resize(i + 1U);
+    break;
+  }
+  return projected->size() >= 2U;
+}
+
+// EM lane center points are in the ego-vehicle frame. Select the lane whose
+// center is closest to the vehicle origin at its current longitudinal position.
+// Keep the selection independent of Planning so it also runs in manual driving.
+template <typename EmLanes>
+bool SelectEgoLaneCenterline(
+    const EmLanes& em_lanes, int32_t* lane_id,
+    std::vector<WorldModelTrajectoryPoint>* centerline,
+    double max_distance_m, LaneCenterlinePerf* perf) {
+  if (lane_id == nullptr || centerline == nullptr) {
+    return false;
+  }
+  constexpr double kDefaultLaneWidthM = 3.75;
+  constexpr double kMaxLongitudinalOffsetM = 2.0;
+  constexpr double kMaxHeadingDifferenceRad = 1.3;
+  double best_distance_sq = std::numeric_limits<double>::infinity();
+  bool found = false;
+  for (const auto& lane_info : em_lanes.lane_info()) {
+    if (!lane_info.has_lane_id()) {
+      continue;
+    }
+    if (perf != nullptr) {
+      ++perf->candidate_lane_count;
+    }
+    const auto geometry_begin = std::chrono::steady_clock::now();
+    auto geometry = BuildLaneCenterlineGeometry(lane_info, perf);
+    if (perf != nullptr) {
+      perf->geometry_build_ms += ElapsedMs(geometry_begin);
+    }
+    std::vector<WorldModelTrajectoryPoint> candidate;
+    const auto projection_begin = std::chrono::steady_clock::now();
+    if (!ProjectLaneCenterlineFromEgo(geometry, &candidate, max_distance_m,
+                                      perf)) {
+      if (perf != nullptr) {
+        perf->projection_ms += ElapsedMs(projection_begin);
+      }
+      continue;
+    }
+    if (perf != nullptr) {
+      perf->projection_ms += ElapsedMs(projection_begin);
+    }
+    const auto& projected = candidate.front();
+    const double width = lane_info.has_width() &&
+                                 geom::IsFinite(lane_info.width()) &&
+                                 lane_info.width() > 0.0
+                             ? lane_info.width()
+                             : kDefaultLaneWidthM;
+    const double distance_sq = projected.x * projected.x +
+                               projected.y * projected.y;
+    if (std::fabs(projected.x) > kMaxLongitudinalOffsetM ||
+        std::fabs(projected.theta) > kMaxHeadingDifferenceRad ||
+        distance_sq > 0.25 * width * width ||
+        distance_sq >= best_distance_sq) {
+      continue;
+    }
+    best_distance_sq = distance_sq;
+    *lane_id = lane_info.lane_id();
+    if (perf != nullptr) {
+      perf->selected_point_count = candidate.size();
+    }
+    *centerline = std::move(candidate);
+    found = true;
+  }
+  return found;
+}
+
+bool InterpolateMotionAtPathS(const EgoPredictedTrajectory& trajectory,
+                              double path_s, double* relative_time,
+                              double* speed_mps, double* acceleration_mps2) {
+  if (!trajectory.HasTimeTrajectory() || !geom::IsFinite(path_s) ||
+      relative_time == nullptr || speed_mps == nullptr ||
+      acceleration_mps2 == nullptr) {
+    return false;
+  }
+  const auto& samples = trajectory.trajectory_samples;
+  if (path_s < samples.front().path_s - geom::kEpsilon ||
+      path_s > samples.back().path_s + geom::kEpsilon) {
+    return false;
+  }
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    if (std::fabs(path_s - samples[i].path_s) <= geom::kEpsilon) {
+      *relative_time = samples[i].relative_time;
+      *speed_mps = samples[i].v;
+      *acceleration_mps2 = samples[i].a;
+      return true;
+    }
+    if (i == 0U || path_s > samples[i].path_s) {
+      continue;
+    }
+    const auto& start = samples[i - 1U];
+    const auto& end = samples[i];
+    const double span = end.path_s - start.path_s;
+    if (span <= geom::kEpsilon) {
+      continue;
+    }
+    const double ratio =
+        geom::Clamp((path_s - start.path_s) / span, 0.0, 1.0);
+    *relative_time = start.relative_time +
+                     ratio * (end.relative_time - start.relative_time);
+    *speed_mps = start.v + ratio * (end.v - start.v);
+    *acceleration_mps2 = start.a + ratio * (end.a - start.a);
+    return true;
+  }
+  return false;
+}
+
+bool ExtrapolateMotionAtPathS(const EgoPredictedTrajectory& trajectory,
+                              double path_s, double* relative_time,
+                              double* speed_mps,
+                              double* acceleration_mps2) {
+  if (!trajectory.HasTimeTrajectory() || !geom::IsFinite(path_s) ||
+      relative_time == nullptr || speed_mps == nullptr ||
+      acceleration_mps2 == nullptr) {
+    return false;
+  }
+  const auto& last = trajectory.trajectory_samples.back();
+  const double extra_distance = path_s - last.path_s;
+  if (extra_distance < -geom::kEpsilon ||
+      !geom::IsFinite(last.relative_time) || !geom::IsFinite(last.v) ||
+      !geom::IsFinite(last.a)) {
+    return false;
+  }
+  if (extra_distance <= geom::kEpsilon) {
+    *relative_time = last.relative_time;
+    *speed_mps = std::max(0.0, last.v);
+    *acceleration_mps2 = last.a;
+    return true;
+  }
+
+  const double initial_speed = std::max(0.0, last.v);
+  const double acceleration = last.a;
+  if (acceleration < -geom::kEpsilon) {
+    const double stopping_distance =
+        initial_speed * initial_speed / (-2.0 * acceleration);
+    if (extra_distance > stopping_distance + geom::kEpsilon) {
+      // The constant-acceleration profile stops before reaching this point.
+      // Preserve the lane geometry and zero speed, but do not invent an arrival
+      // time for a point that is unreachable under this motion estimate.
+      *speed_mps = 0.0;
+      *acceleration_mps2 = 0.0;
+      return true;
+    }
+  }
+
+  const double final_speed_sq = std::max(
+      0.0, initial_speed * initial_speed + 2.0 * acceleration * extra_distance);
+  const double final_speed = std::sqrt(final_speed_sq);
+  double extra_time = 0.0;
+  if (std::fabs(acceleration) <= geom::kEpsilon) {
+    constexpr double kMinimumSpeedForTimeMps = 0.1;
+    if (initial_speed <= kMinimumSpeedForTimeMps) {
+      // A nearly stationary vehicle cannot provide a useful arrival-time
+      // estimate for distant lane points.
+      *speed_mps = initial_speed;
+      *acceleration_mps2 = 0.0;
+      return true;
+    }
+    extra_time = extra_distance / initial_speed;
+    *acceleration_mps2 = 0.0;
+  } else {
+    const double speed_sum = initial_speed + final_speed;
+    if (speed_sum <= geom::kEpsilon) {
+      *speed_mps = 0.0;
+      *acceleration_mps2 = 0.0;
+      return true;
+    }
+    extra_time = 2.0 * extra_distance / speed_sum;
+    *acceleration_mps2 = acceleration;
+  }
+  const double extended_relative_time = last.relative_time + extra_time;
+  const double annotation_horizon =
+      std::max(trajectory.horizon_sec, last.relative_time);
+  if (extended_relative_time <= annotation_horizon + geom::kEpsilon) {
+    *relative_time = extended_relative_time;
+  }
+  *speed_mps = final_speed;
+  return geom::IsFinite(*speed_mps) &&
+         geom::IsFinite(*acceleration_mps2) &&
+         (std::isnan(*relative_time) || geom::IsFinite(*relative_time));
+}
+
+void AddMotionToLaneCenterline(
+    const EgoPredictedTrajectory& motion_trajectory,
+    std::vector<WorldModelTrajectoryPoint>* centerline) {
+  if (centerline == nullptr) {
+    return;
+  }
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (auto& point : *centerline) {
+    point.v = nan;
+    point.a = nan;
+    point.relative_time = nan;
+    if (!InterpolateMotionAtPathS(motion_trajectory, point.s,
+                                  &point.relative_time, &point.v,
+                                  &point.a)) {
+      ExtrapolateMotionAtPathS(motion_trajectory, point.s,
+                               &point.relative_time, &point.v, &point.a);
+    }
+  }
 }
 
 bool IsReasonableControlError(double value, double max_abs_value) {
@@ -399,6 +817,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
     return false;
   }
 
+  const auto input_model_begin = std::chrono::steady_clock::now();
   const auto& input = frame->input_snapshot();
   const auto& config = injector_->internal()->config().world_model;
   auto* primary_driver = frame->mutable_primary_driver_model();
@@ -434,6 +853,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
 
   auto* ego_model = frame->mutable_ego_model();
   FillControlAdjustedPlanningTrajectory(*ego_model, primary_driver);
+  AddPerfTrace(frame, "InputModelPreparation", ElapsedMs(input_model_begin));
 
   const auto& guardian_config = injector_->internal()->config();
   EgoLongitudinalMotionEstimate motion;
@@ -448,18 +868,54 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   double filtered_yaw_rate_radps =
       std::numeric_limits<double>::quiet_NaN();
-  if (localization_fresh && ego_model->HasState() &&
-      std::isfinite(ego_model->State().yaw_rate)) {
+  const bool yaw_measurement_valid =
+      localization_fresh &&
+      input.localization_snapshot.has_angular_velocity() &&
+      input.localization_snapshot.angular_velocity().has_z() &&
+      geom::IsFinite(input.localization_snapshot.angular_velocity().z());
+  if (yaw_measurement_valid) {
     filtered_yaw_rate_radps = yaw_rate_estimator_.Update(
         input.localization_snapshot.header().timestamp_sec(),
-        ego_model->State().yaw_rate,
+        input.localization_snapshot.angular_velocity().z(),
         guardian_config.ego_predicted_trajectory);
+  } else {
+    yaw_rate_estimator_.Reset();
   }
+  const auto planning_path_begin = std::chrono::steady_clock::now();
   const auto adjusted_planning_path =
       BuildTrackingAdjustedPlanningPath(*primary_driver);
+  const double planning_path_ms = ElapsedMs(planning_path_begin);
   const auto& body = input.chassis_snapshot.vehicle_body_info();
   const bool chassis_fresh =
       IsFresh(input.chassis, frame->timestamp_sec(), config.topic_timeout_sec);
+  // Keep diagnostics available when the yaw-rate field alone makes the full
+  // safety ego state invalid. This copy never enters safety decision tasks.
+  EgoModel diagnostic_ego;
+  diagnostic_ego.state = ego_model->state;
+  diagnostic_ego.has_state =
+      localization_fresh && geom::IsFinite(diagnostic_ego.state.loc_x) &&
+      geom::IsFinite(diagnostic_ego.state.loc_y) &&
+      geom::IsFinite(diagnostic_ego.state.loc_heading) &&
+      geom::IsFinite(diagnostic_ego.state.speed_mps);
+  diagnostic_ego.state.valid = diagnostic_ego.has_state;
+  diagnostic_ego.chassis = ego_model->chassis;
+  diagnostic_ego.has_chassis =
+      chassis_fresh && diagnostic_ego.chassis.steer_angle_valid &&
+      geom::IsFinite(diagnostic_ego.chassis.steer_angle_rad);
+  diagnostic_ego.chassis.valid = diagnostic_ego.has_chassis;
+  if (geom::IsFinite(filtered_yaw_rate_radps)) {
+    ego_model->yaw_rate_prediction_input =
+        YawRatePredictionInput::FILTERED_YAW_RATE;
+  } else if (diagnostic_ego.HasChassis() &&
+             guardian_config.lateral_escape.tractor_wheel_base_m >
+                 geom::kEpsilon &&
+             guardian_config.lateral_escape.steering_ratio > geom::kEpsilon) {
+    ego_model->yaw_rate_prediction_input =
+        YawRatePredictionInput::STEERING_ANGLE;
+  } else {
+    ego_model->yaw_rate_prediction_input =
+        YawRatePredictionInput::ZERO_YAW_RATE;
+  }
   const bool is_autonomous =
       chassis_fresh && body.has_hnp_work_status() &&
       body.hnp_work_status() == 3;  // HNP_CONTROL
@@ -470,8 +926,9 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                return IsUsablePathPoint(point);
                              });
       };
-  const bool has_planning_path =
-      CountUsablePathPoints(adjusted_planning_path) >= 2U;
+  const std::size_t usable_planning_point_count =
+      CountUsablePathPoints(adjusted_planning_path);
+  const bool has_planning_path = usable_planning_point_count >= 2U;
 
   // FSM IDLE check: occupancy at planning.trajectory timed poses (LTCP Mode A).
   // Bake planning_ego_collision_buffer_m into tractor/trailer polygons so
@@ -497,6 +954,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const auto ego_trajectory_begin = std::chrono::steady_clock::now();
   if (is_autonomous && has_planning_path) {
     BuildEgoPredictedTrajectory(
         *ego_model, adjusted_planning_path, motion,
@@ -513,6 +971,129 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
         guardian_config.lateral_escape.steering_ratio,
         filtered_yaw_rate_radps,
         &ego_model->ego_predicted_trajectory);
+  }
+  AddPerfTrace(frame, "ActiveEgoTrajectoryBuild",
+               ElapsedMs(ego_trajectory_begin),
+               "planning_points=" + std::to_string(adjusted_planning_path.size()) +
+                   ";usable_points=" +
+                   std::to_string(usable_planning_point_count) +
+                   ";autonomous=" + (is_autonomous ? "true" : "false"));
+  AddPerfTrace(frame, "TrackingAdjustedPlanningPath", planning_path_ms,
+               "planning_points=" +
+                   std::to_string(primary_driver->planning.trajectory.size()) +
+                   ";adjusted_points=" +
+                   std::to_string(adjusted_planning_path.size()));
+
+  // Keep the yaw-rate trajectory available in autonomous mode too, even when
+  // the active safety trajectory uses planning geometry. If the motion
+  // estimator is not initialized, use the ego state's current speed.
+  EgoLongitudinalMotionEstimate yaw_rate_motion = motion;
+  if (!yaw_rate_motion.valid ||
+      !geom::IsFinite(yaw_rate_motion.speed_mps)) {
+    yaw_rate_motion.speed_mps = diagnostic_ego.HasState()
+                                    ? diagnostic_ego.State().speed_mps
+                                    : 0.0;
+  }
+  if (!yaw_rate_motion.valid ||
+      !geom::IsFinite(yaw_rate_motion.acceleration_mps2)) {
+    yaw_rate_motion.acceleration_mps2 =
+        diagnostic_ego.HasState() &&
+                geom::IsFinite(diagnostic_ego.State().acceleration_mps2)
+            ? diagnostic_ego.State().acceleration_mps2
+            : 0.0;
+  }
+  const auto yaw_trajectory_begin = std::chrono::steady_clock::now();
+  const bool can_reuse_motion_prediction =
+      geom::IsFinite(filtered_yaw_rate_radps) && motion.valid &&
+      geom::IsFinite(motion.speed_mps) &&
+      geom::IsFinite(motion.acceleration_mps2) &&
+      ego_model->ego_predicted_trajectory.source ==
+          EgoPredictedTrajectorySource::SAFETY_GUARDIAN;
+  if (can_reuse_motion_prediction) {
+    ego_model->yaw_rate_predicted_trajectory =
+        ego_model->ego_predicted_trajectory;
+  } else {
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        diagnostic_ego, yaw_rate_motion,
+        guardian_config.ego_predicted_trajectory,
+        guardian_config.ego_geometry,
+        guardian_config.ego_geometry.trailer,
+        guardian_config.lateral_escape.tractor_wheel_base_m,
+        guardian_config.lateral_escape.steering_ratio,
+        filtered_yaw_rate_radps,
+        true,
+        false,
+        &ego_model->yaw_rate_predicted_trajectory);
+  }
+  AddPerfTrace(frame, "YawRateTrajectoryBuild",
+               ElapsedMs(yaw_trajectory_begin),
+               "reused_active_trajectory=" +
+                   std::string(can_reuse_motion_prediction ? "true" : "false") +
+                   ";sample_count=" + std::to_string(
+                       ego_model->yaw_rate_predicted_trajectory
+                           .trajectory_samples.size()));
+
+  ego_model->ego_lane_centerline_trajectory.clear();
+  ego_model->ego_lane_centerline_trajectory_valid = false;
+  ego_model->has_ego_lane_id = false;
+  ego_model->ego_lane_id = 0;
+  const double centerline_speed_mps =
+      motion.valid && geom::IsFinite(motion.speed_mps)
+          ? motion.speed_mps
+          : (diagnostic_ego.HasState() ? diagnostic_ego.State().speed_mps
+                                       : 0.0);
+  const double centerline_acceleration_mps2 =
+      motion.valid && geom::IsFinite(motion.acceleration_mps2)
+          ? motion.acceleration_mps2
+          : (diagnostic_ego.HasState() &&
+                     geom::IsFinite(diagnostic_ego.State().acceleration_mps2)
+                 ? diagnostic_ego.State().acceleration_mps2
+                 : 0.0);
+  const double centerline_prediction_distance_m =
+      PredictLongitudinalDistance(
+          centerline_speed_mps, centerline_acceleration_mps2,
+          kLaneCenterlinePredictionHorizonSec,
+          guardian_config.ego_predicted_trajectory
+              .acceleration_deadband_mps2);
+  LaneCenterlinePerf lane_perf;
+  const auto lane_select_begin = std::chrono::steady_clock::now();
+  const bool lane_selected = diagnostic_ego.HasState() &&
+      IsFresh(input.em_lanes, frame->timestamp_sec(),
+              guardian_config.world_model.topic_timeout_sec) &&
+      SelectEgoLaneCenterline(input.em_lane_snapshot,
+                              &ego_model->ego_lane_id,
+                              &ego_model->ego_lane_centerline_trajectory,
+                              centerline_prediction_distance_m, &lane_perf);
+  AddPerfTrace(frame, "LaneCenterlineSelectAndProject",
+               ElapsedMs(lane_select_begin),
+               "candidate_lanes=" +
+                   std::to_string(lane_perf.candidate_lane_count) +
+                   ";geometry_points=" +
+                   std::to_string(lane_perf.geometry_point_count) +
+                   ";projection_segments=" +
+                   std::to_string(lane_perf.projection_segment_count) +
+                   ";geometry_build_ms=" +
+                   std::to_string(lane_perf.geometry_build_ms) +
+                   ";projection_ms=" +
+                   std::to_string(lane_perf.projection_ms) +
+                   ";selected_points=" +
+                   std::to_string(lane_perf.selected_point_count) +
+                   ";em_lanes=" +
+                   std::to_string(input.em_lane_snapshot.lane_info_size()));
+  if (lane_selected) {
+    ego_model->has_ego_lane_id = true;
+    const auto lane_annotation_begin = std::chrono::steady_clock::now();
+    AddMotionToLaneCenterline(
+        ego_model->yaw_rate_predicted_trajectory,
+        &ego_model->ego_lane_centerline_trajectory);
+    AddPerfTrace(frame, "LaneCenterlineMotionAnnotation",
+                 ElapsedMs(lane_annotation_begin),
+                 "centerline_points=" + std::to_string(
+                     ego_model->ego_lane_centerline_trajectory.size()) +
+                     ";motion_samples=" + std::to_string(
+                         ego_model->yaw_rate_predicted_trajectory
+                             .trajectory_samples.size()));
+    ego_model->ego_lane_centerline_trajectory_valid = true;
   }
 
   return true;

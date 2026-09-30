@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_COMMON_DEBUG_DEBUG_FRAME_H_
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -83,7 +84,22 @@ struct DebugTrajectoryPoint {
   double theta = 0.0;
   double s = 0.0;
   double v = 0.0;
+  double a = std::numeric_limits<double>::quiet_NaN();
   double relative_time = 0.0;
+  std::vector<DebugPoint2D> tractor_polygon;
+  bool trailer_valid = false;
+  std::vector<DebugPoint2D> trailer_polygon;
+};
+
+struct DebugTrajectorySeries {
+  bool valid = false;
+  std::string source;
+  std::string coordinate_frame;
+  bool has_lane_id = false;
+  int32_t lane_id = 0;
+  double sample_dt_sec = 0.0;
+  double horizon_sec = 0.0;
+  std::vector<DebugTrajectoryPoint> points;
 };
 
 struct DebugCollisionInfo {
@@ -139,6 +155,13 @@ struct DebugObstacle {
   double ay = 0.0;
   double accel_x_rel = 0.0;
   double accel_y_rel = 0.0;
+  // Perception velocity / acceleration before the CA-Kalman overwrite.
+  bool has_raw_kinematics = false;
+  double raw_vx = 0.0;
+  double raw_vy = 0.0;
+  bool raw_has_acceleration = false;
+  double raw_ax = 0.0;
+  double raw_ay = 0.0;
   double s = 0.0;
   double l = 0.0;
   double s_dot = 0.0;
@@ -163,7 +186,7 @@ struct DebugObstacle {
 };
 
 struct DebugOccPolygon {
-  uint32_t id = 0;
+  int32_t id = 0;
   bool has_id = false;
   double vx = 0.0;
   double vy = 0.0;
@@ -247,7 +270,7 @@ struct DebugRiskTrigger {
 
 struct DebugSuggestedAction {
   LateralNotAction lateral_not_action = LateralNotAction::NONE;
-  LonAction lon_action = LonAction::NONE;
+  LonNotAction lon_not_action = LonNotAction::NONE;
   bool has_min_lateral_offset_m = false;
   double min_lateral_offset_m = 1.0e9;
   bool has_target_deceleration_mps2 = false;
@@ -267,6 +290,7 @@ struct DebugRiskDetails {
   double lateral_distance_m = 1.0e9;
   double center_distance_m = 1.0e9;
   double d_rss_m = 1.0e9;
+  double req_decel_mps2 = 1.0e9;
   double confidence = 0.0;
   bool hit_left = false;
   bool hit_right = false;
@@ -708,6 +732,8 @@ struct SafetyGuardianDebugFrame {
   DebugEgo ego;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
+  DebugTrajectorySeries yaw_rate_predicted_trajectory;
+  DebugTrajectorySeries ego_lane_centerline_trajectory;
   DebugEgoPredictedTrajectory ego_predicted_trajectory;
   DebugHistoryTrajectory ego_history_path;
   DebugHistoryTrajectory lead_history_path;

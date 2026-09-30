@@ -74,6 +74,10 @@ class ForwardSimulation {
     double width;
     double wheel_base;
     CandidateTrajectoryPoint pt;
+    // Speed of the obstacle at the start of the simulation (the speed it has
+    // when the obstacle group is built), kept unchanged during the forward
+    // simulation.
+    double init_v = 0.0;
     std::vector<CandidateTrajectoryPoint> prediction_traj;
     // Pre-converted from prediction_traj at construction to avoid repeated
     // reserve+push_back(path_point()) loops on every simulation step.
@@ -95,6 +99,7 @@ class ForwardSimulation {
           width(_width),
           wheel_base(_wheel_base),
           pt(_pt),
+          init_v(_pt.v()),
           prediction_traj(_prediction_traj) {
       cached_path.reserve(prediction_traj.size());
       for (const auto& tp : prediction_traj) {
@@ -298,6 +303,11 @@ class ForwardSimulation {
   // of the current future.  Once true, the ego must not accelerate for all
   // remaining steps of this future.
   static thread_local bool pedestrian_ahead_;
+  // Lateral track offset for gap-based planning: once a non-zero value is
+  // computed during the simulation steps of an action, all subsequent steps
+  // reuse it without recomputation.  Reset to 0 in SimulationInit each
+  // planning cycle.
+  static thread_local double lat_track_offset_;
   
   // Dedicated state / timer for a cut-in detected at the very first state
   // (lay1 first step) of the previous forward simulation, keyed by the

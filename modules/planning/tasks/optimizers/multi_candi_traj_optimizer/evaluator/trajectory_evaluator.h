@@ -11,6 +11,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/eudm_adapter.h"
 #include "common/obstacle/obstacle.h"
+#include "common/trajectory/discretized_trajectory.h"
 #include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
@@ -24,18 +25,13 @@ class TrajectoryEvaluator {
   void Init(const MultiCandiTrajOptimizerConfig& task_config);
 
   // Returns the index of the best trajectory. Returns -1 if no valid trajectory
-  // found.
+  // found. prev_trajectory 是上一帧发布、已变换到本帧坐标的轨迹，可为空。
   int Evaluate(Frame* const frame,
                std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                const std::vector<const Obstacle*>& obstacles,
                const std::string& last_best_lane_id, double target_speed,
+               const DiscretizedTrajectory* prev_trajectory,
                std::vector<EvaluatorCandidate>* const candidates);
-
-  void SetLastLateralProfile(const std::string& lane_id,
-                             std::vector<double> lateral) {
-    last_lateral_lane_id_ = lane_id;
-    last_lateral_ = std::move(lateral);
-  }
 
   static std::vector<double> LateralProfile(const ReferenceLine& ref_line,
                                             const std::vector<State>& states);
@@ -47,6 +43,7 @@ class TrajectoryEvaluator {
       const std::vector<const Obstacle*>& obstacles,
       const EudmScenario* scenario, const std::string& last_best_lane_id,
       double best_eudm_cost, double target_speed,
+      const DiscretizedTrajectory* prev_trajectory,
       EvaluatorCandidate* const candidate);
 
   // ref_line_info 是候选所在参考线，用来判哪些目标只算前一段预测，可为空。
@@ -66,10 +63,11 @@ class TrajectoryEvaluator {
                                 const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
 
-  double ComputeLateralConsistencyCost(Frame* frame,
-                                       const std::string& candi_lane_id,
-                                       const std::vector<State>& states,
-                                       const std::vector<double>& lateral);
+  // 相对上一帧发布轨迹的最大横向偏离（米），扣掉死区、到上限封顶。只当切换
+  // 门槛压来回切，不拦真正的变道和避让。
+  static double ComputeLateralConsistencyCost(
+      const std::vector<State>& states,
+      const DiscretizedTrajectory* prev_trajectory);
 
   double ComputePlatoonFollowCost(Frame* const frame,
                                   const std::vector<State>& states);
@@ -121,9 +119,6 @@ class TrajectoryEvaluator {
 
   double truck_length_ = 0.0;
   double truck_width_ = 0.0;
-
-  std::string last_lateral_lane_id_;
-  std::vector<double> last_lateral_;
 };
 
 }  // namespace planning

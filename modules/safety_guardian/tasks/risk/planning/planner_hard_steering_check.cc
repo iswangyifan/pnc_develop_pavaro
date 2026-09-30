@@ -144,11 +144,12 @@ PlanningMonitorCheckResult PlannerHardSteeringCheck::Check(
     return result;
   }
 
-  const double speed_kph = ego_state.speed_mps * 3.6;
-  if (speed_kph < config.hard_steering_speed_threshold_kph) {
+  if (ego_state.speed_mps <= config.hard_steering_min_ego_speed_mps) {
     continuous_risk_sec_ = 0.0;
     return result;
   }
+
+  const double speed_kph = ego_state.speed_mps * 3.6;
 
   const double steer_angle_deg = chassis_state.steer_angle_rad * kRadToDeg;
   // Chassis steer_angle_speed is treated as deg/s by EAES / old monitor.

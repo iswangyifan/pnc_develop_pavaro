@@ -6,6 +6,7 @@
 #include "planning_task_config.pb.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/time/time.h"
+#include "common/math/math_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -124,8 +125,15 @@ bool AdmmIlqrSolver::Solve(
   for (auto& l : admm_data_.lambda_x) l.setZero();
   for (auto& l : admm_data_.lambda_u) l.setZero();
 
+  PreparePrevPath(frame, x0);
+  UpdateAnchors();
+  ADEBUG << "Lane " << reference_line_info->path_id()
+         << ", consistency anchors: "
+         << std::count_if(anchors_.begin(), anchors_.end(),
+                          [](const LateralAnchor& a) { return a.ratio > 0.0; });
+
   cost_func_.ComputeTotalCost(X_, X_ref_, U_, u_prev_init_, admm_data_,
-                              horizon_, &current_cost_);
+                              horizon_, anchors_, &current_cost_);
 
   constraints_.CollectObstacles(frame, reference_line_info, X_ref_);
   // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
@@ -167,6 +175,7 @@ bool AdmmIlqrSolver::Solve(
       std::vector<Control> prev_U = U_;
 
       // 在当前 X, U 处线性化动力学并做代价二次近似
+      UpdateAnchors();
       for (int k = 0; k < horizon_; ++k) {
         dynamics_.GetLinearization(X_[k], U_[k], &A_vec_[k], &B_vec_[k]);
         Control u_prev = (k == 0) ? u_prev_init_ : U_[k - 1];
@@ -174,8 +183,8 @@ bool AdmmIlqrSolver::Solve(
                                     admm_data_.z_u[k], admm_data_.lambda_x[k],
                                     admm_data_.lambda_u[k]);
         cost_func_.ComputeDerivatives(X_[k], X_ref_[k], U_[k], u_prev,
-                                      step_admm_data, &lx_[k], &lu_[k],
-                                      &lxx_[k], &luu_[k], &lux_[k]);
+                                      step_admm_data, AnchorAt(k), &lx_[k],
+                                      &lu_[k], &lxx_[k], &luu_[k], &lux_[k]);
       }
       StepAdmmData step_admm_data(
           admm_data_.sigma, admm_data_.z_x[horizon_], Control::Zero(),
@@ -504,6 +513,98 @@ void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
   }
 }
 
+void AdmmIlqrSolver::PreparePrevPath(Frame* const frame, const State& x0) {
+  // 正常拼接时起点就在上一帧轨迹上；离得远说明车没在跟它，贴上去反而拉偏。
+  constexpr double kMaxStartOffset = 0.5;  // m
+  prev_path_.clear();
+  prev_kappa_.clear();
+  anchors_.clear();
+  const auto& weights = config_.trajectory_weights();
+  if (!use_consistency_ || weights.consistency() <= 0.0 ||
+      weights.consistency_time() <= 0.0 || frame == nullptr ||
+      frame->is_replan() || internal_ == nullptr) {
+    return;
+  }
+  const auto& prev = internal_->publishable_trajectory();
+  if (prev.size() < 2) {
+    return;
+  }
+  const pnc::Vec2d start(x0(0), x0(1));
+  size_t start_seg = 0;
+  double start_dist = std::numeric_limits<double>::infinity();
+  for (size_t i = 0; i + 1 < prev.size(); ++i) {
+    const pnc::Vec2d a(prev[i].path_point().x(), prev[i].path_point().y());
+    const pnc::Vec2d ab =
+        pnc::Vec2d(prev[i + 1].path_point().x(), prev[i + 1].path_point().y()) -
+        a;
+    const double len_sq = ab.LengthSquare();
+    const double t =
+        len_sq > 1e-6 ? pnc::Clamp((start - a).InnerProd(ab) / len_sq, 0.0, 1.0)
+                      : 0.0;
+    const double dist = (start - (a + ab * t)).Length();
+    if (dist < start_dist) {
+      start_dist = dist;
+      start_seg = i;
+    }
+  }
+  if (start_dist > kMaxStartOffset) {
+    return;
+  }
+  for (size_t i = start_seg; i < prev.size(); ++i) {
+    prev_path_.emplace_back(prev[i].path_point().x(), prev[i].path_point().y());
+    prev_kappa_.push_back(prev[i].path_point().kappa());
+  }
+}
+
+void AdmmIlqrSolver::UpdateAnchors() {
+  if (prev_path_.size() < 2) {
+    anchors_.clear();
+    return;
+  }
+  anchors_.assign(horizon_ + 1, LateralAnchor());
+  const auto& weights = config_.trajectory_weights();
+  const double dt = config_.time_step();
+  const double wheel_base =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  // 两条轨迹都朝前走，线段下标单调推进；走出上一帧轨迹末端的步不管。
+  size_t seg = 0;
+  for (int k = 1; k <= horizon_; ++k) {
+    const double ratio =
+        weights.consistency() * (1.0 - k * dt / weights.consistency_time());
+    if (ratio <= 0.0) {
+      break;
+    }
+    const pnc::Vec2d p(X_[k](0), X_[k](1));
+    bool found = false;
+    while (seg + 1 < prev_path_.size()) {
+      const pnc::Vec2d& a = prev_path_[seg];
+      const pnc::Vec2d ab = prev_path_[seg + 1] - a;
+      const double len_sq = ab.LengthSquare();
+      const double proj = (p - a).InnerProd(ab);
+      if (len_sq < 1e-6 || proj > len_sq) {
+        ++seg;
+        continue;
+      }
+      const double len = std::sqrt(len_sq);
+      const double t = std::max(proj / len_sq, 0.0);
+      const double kappa =
+          prev_kappa_[seg] + t * (prev_kappa_[seg + 1] - prev_kappa_[seg]);
+      LateralAnchor& anchor = anchors_[k];
+      anchor.x = a.x();
+      anchor.y = a.y();
+      anchor.nx = -ab.y() / len;
+      anchor.ny = ab.x() / len;
+      anchor.steer = std::atan(kappa * wheel_base);
+      anchor.ratio = ratio;
+      found = true;
+      break;
+    }
+    if (!found) {
+      break;
+    }
+  }
+}
+
 bool AdmmIlqrSolver::BackwardPass() {
   // Initialize Value Function derivatives at terminal step
   GradientX Vx = lx_[horizon_];
@@ -558,7 +659,7 @@ bool AdmmIlqrSolver::ForwardPass() {
 
   double cost_old = 0.0;
   if (!cost_func_.ComputeTotalCost(X_, X_ref_, U_, u_prev_init_, admm_data_,
-                                   horizon_, &cost_old)) {
+                                   horizon_, anchors_, &cost_old)) {
     return false;
   }
 
@@ -577,7 +678,8 @@ bool AdmmIlqrSolver::ForwardPass() {
       X_new[k + 1] = dynamics_.Step(X_new[k], U_new[k]);
     }
     if (!cost_func_.ComputeTotalCost(X_new, X_ref_, U_new, u_prev_init_,
-                                     admm_data_, horizon_, &cost_new)) {
+                                     admm_data_, horizon_, anchors_,
+                                     &cost_new)) {
       return false;
     }
     if (cost_new < cost_old * 1.05) {

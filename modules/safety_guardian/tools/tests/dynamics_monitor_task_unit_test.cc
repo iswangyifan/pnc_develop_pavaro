@@ -137,7 +137,7 @@ void FillEgoAndChassisForDrifting(Frame* frame, double speed_mps = 20.0,
 void TestSlipperyRoadRecordsModelIssue() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.slippery_road_enabled = true;
-  config.dynamics_monitor.slip_rate_speed_threshold_kph = 5.0;
+  config.dynamics_monitor.slip_rate_min_speed_mps = 1.0;
   config.dynamics_monitor.front_left_slip_rate_threshold = 0.15;
   config.dynamics_monitor.front_right_slip_rate_threshold = 0.15;
   config.dynamics_monitor.front_left_slip_count_threshold = 1;
@@ -333,6 +333,7 @@ void FillChassisForInsufficientBraking(Frame* frame, double ebs_mass_kg) {
   ego_model->has_chassis = true;
   auto* chassis = &ego_model->chassis;
   chassis->valid = true;
+  chassis->speed_mps = 5.0;
   chassis->ebs_vehicle_mass_kg = ebs_mass_kg;
 }
 
@@ -379,7 +380,7 @@ void FillChassisClearSlip(Frame* frame) {
 void TestDynamicsIssueHoldKeepsIssueForTwoSeconds() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.slippery_road_enabled = true;
-  config.dynamics_monitor.slip_rate_speed_threshold_kph = 5.0;
+  config.dynamics_monitor.slip_rate_min_speed_mps = 1.0;
   config.dynamics_monitor.front_left_slip_rate_threshold = 0.15;
   config.dynamics_monitor.front_right_slip_rate_threshold = 0.15;
   config.dynamics_monitor.front_left_slip_count_threshold = 1;

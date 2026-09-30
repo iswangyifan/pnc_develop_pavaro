@@ -72,6 +72,18 @@ struct StepAdmmData {
         lambda_u(_lambda_u) {}
 };
 
+// 帧间一致性：某一步在上一帧轨迹上的投影。罚法向距离（不管纵向快慢）和转角差，
+// 控制看的是近处曲率，光贴位置压不住它。ratio 是相对 y 跟踪权重、转角权重的
+// 倍数，0 表示这一步不管。
+struct LateralAnchor {
+  double x = 0.0;   // 线段上一点
+  double y = 0.0;
+  double nx = 0.0;  // 单位法向
+  double ny = 0.0;
+  double steer = 0.0;  // 上一帧在投影点的转角
+  double ratio = 0.0;
+};
+
 // 障碍物在约束层的表示：本体轮廓 + 逐步预测 + 逐步碰撞多边形。
 // 约束层只认凸多边形：感知给多边形的直接用，给盒子的在 ObstacleSelector
 // 里转成四个角，往下不再区分。

@@ -73,7 +73,7 @@ void FillSuggestedAction(
       static_cast<safety_guardian_msgs::msg::LateralNotAction>(
           src.lateral_not_action));
   dst->set_lon_not_action(
-      static_cast<safety_guardian_msgs::msg::LonNotAction>(src.lon_action));
+      static_cast<safety_guardian_msgs::msg::LonNotAction>(src.lon_not_action));
   if (src.min_lateral_offset_m.has_value()) {
     dst->set_min_lateral_offset_m(*src.min_lateral_offset_m);
   }

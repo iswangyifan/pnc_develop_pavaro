@@ -37,7 +37,7 @@ Severity 三档对 Action 的含义：
 | Severity | 含义 | 会不会开动作盒 |
 |---|---|---|
 | WARNING | 记下，可带约束 | 否 |
-| IMMINENT | 该动手了 | 是（后向快速接近永远 WARNING，除外） |
+| IMMINENT | 该动手了 | 是（`FRONT_BLIND_ZONE` 不当 primary，除外） |
 | CRITICAL | 同一条链上更紧，排序优先 | 是 |
 
 禁轴（`SuggestedAction.lateral_not_action` / `lon_not_action`）与「开不开盒」独立：WARNING 当不成 primary，但仍可关轴。正向 `min_lateral_offset_m` / `target_deceleration_mps2` 只读 primary，不合票。
@@ -106,7 +106,7 @@ Builders（世界模型 / 自车 / 规划）
 | `min_lateral_offset_m` | **否**，只读 primary | 横向避让下限；符号 +右 / -左；`nullopt` 用配置 `lateral_shift_m` |
 | `target_deceleration_mps2` | **否**，只读 primary | 刹车目标减速度（正值）；`nullopt` 用盒内最大减速度；禁刹时忽略 |
 
-OCC **不写账本**（只写 `CollisionEventDebug`，`source` 为 `OCC`）。预测障碍的 **前向** 车身重叠（`FRONT` / `FRONT_LEFT` / `FRONT_RIGHT`）同帧写入 `FRONT_VEHICLE` / `FRONT_VRU` 账本；侧向 / 后向重叠仍只写 debug 事件。HMI 仍走 `alarms.*`，与账本独立。
+预测碰撞和 OCC 碰撞只写 WARNING 的 `CollisionEventDebug` 与 `collision_info`，不写账本。账本由后面的分类预警写入。前车、VRU、逆行、编队自己的 WARNING / IMMINENT / CRITICAL 照常进账本。HMI 仍走 `alarms.*`，与账本独立。
 
 ### 3.2 Ledger 行为
 
@@ -126,13 +126,13 @@ SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门�
 
 只检测 **预测时域内的车身多边形重叠**。缓冲带 / 近失不报。
 
-`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（事件 severity 仍是 WARNING）。接触区为前向（`FRONT` / `FRONT_LEFT` / `FRONT_RIGHT`）时，**同帧**再写一条账本：VRU → `FRONT_VRU`，其余（含 UNKNOWN）→ `FRONT_VEHICLE`。碰撞 TTC 只写 `CollisionInfo.ttc_sec`（初次侵入时刻，由无碰/有碰采样二分，不是 0.2 s 网格），账本 severity 用这个值对照分类前车 / 前 VRU 阈值：`≤ critical_ttc`（默认 0.8 s）CRITICAL，`≤ imminent_ttc`（默认 1.5 s）IMMINENT，否则 WARNING。不要求连续帧、同向或所需减速度。侧向 / 后向重叠不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。SearchSpace **不读** debug 事件 / `collision_info`，只读账本。
+`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（事件 severity 是 WARNING），并填 `collision_info`。不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。SearchSpace **不读** debug 事件 / `collision_info`，只读账本。
 
 ### 4.2 OCC `OCC_COLLISION`
 
 只检测 **预测时域内的车身多边形重叠**。缓冲带 / 近失不报。
 
-`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（severity=WARNING）；`warning_ttc < t ≤ horizon` 只填 `collision_info`。SearchSpace **不读** 这两路几何结果。分类告警不读 OCC `collision_info`。
+`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（事件 severity 是 WARNING），并填 `collision_info`。不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。
 
 ### 4.3 编队 lead 前碰（走分类前车通道）
 
@@ -147,12 +147,12 @@ SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门�
 | 自车车速 | 须 **> `platoon.min_ego_speed_mps`**（默认 0.2 m/s）；停车 / 蠕行清零连续帧且不报 |
 | 闩锁 | `platoon.consecutive_frames`（默认 3） |
 | HMI | `front_veh_collision_warn` + `front_warn`（只置位，不清 OD-FCW） |
-| 账本 | `PLATOON_LEAD_FCW`；WARNING=路径命中；IMMINENT/CRITICAL = **path_ttc AND 所需减速度 AND 近距**（行驶区前车，不含横穿；不用 gap 进档）；可填 `target_deceleration_mps2` |
+| 账本 | `PLATOON_LEAD_FCW`；WARNING=路径命中。path TTC `< warning_ttc_sec` 且在 `hard_brake_distance_m` 内后只看所需减速度：≥ `critical_decel` 为 CRITICAL，≥ `hard_brake_decel` 为 IMMINENT。可填 `target_deceleration_mps2` |
 
 规划已横向绕开 lead → 路径无重叠 → 不告警（即使纵向 gap/TTC 仍紧）。无自车时域轨迹 → 不评估。  
 `platoon.require_follow_ipts_mode`：`true` 时要求 IPTS∈{2,3} 且 follow id 精确匹配；`false` 时关闭二者，ID 对不上且仅 1 台 lead 时单车兜底。
 
-Action 只对障碍 `RiskType` 且 `severity ≥ IMMINENT` 开盒；`PLATOON_LEAD_FCW` 可当 primary，`REAR_FAST_APPROACH` / `FRONT_BLIND_ZONE` / 四个规划 / 四个动力学不当 primary。
+Action 只对障碍 `RiskType` 且 `severity ≥ IMMINENT` 开盒；`PLATOON_LEAD_FCW` / `REAR_FAST_APPROACH` 可当 primary，`FRONT_BLIND_ZONE` / 四个规划 / 四个动力学不当 primary。
 
 ### 4.4 分类 `CLASSIFIED`（账本，不是 HMI）
 
@@ -160,15 +160,15 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 | 类型 | 账本 severity | 说明 |
 |---|---|---|
-| 后向快速接近 | **永远 WARNING** | 不当 primary；仍可投约束票 |
+| 后向快速接近 | WARNING 前提（偏离+同侧+间隙 TTC）；CollisionInfo TTC ≤2.0/≤1.5 → IMM/CRIT | IMM+ 可当 primary；不禁刹；只禁变道侧；仍可投约束票 |
 | 前盲区 | **WARNING + 默认禁轴** | 写账本但不当 primary；Action 开盒看不到它 |
-| 侧向挤压 | Task 内自分级（对向 `>=120°` / 纵向 `vel_x_rel < -0.5` 不报；横向 TTC `(gap−0.1)/v` `3/1.5/0.8`、间隙 `0.70` 远离过快不报 / `0.30/0.10`；gap 用路径法向半宽；同向 TTC 须内收航向 `≥8°`；**不用碰 TTC**；默认 Frenet `SL_l_dot`） | 经 `AppendClassifiedEvidenceWithSeverity` 写入；禁命中侧本车道+旁车道；IMM+ 把 `prefer_direction` 指到远离侧 |
-| 侧向汇入 | Task 内自分级（WARNING 仅横向 TTC=`(gap−0.1)/v`；IMM/CRIT 碰 TTC **AND** 横向 TTC `1.5/0.8`） | 同上 |
-| 潜在切入 | Task 内自分级（WARNING=横向 TTC=`(gap−0.1)/v` **AND** 到达纵向窗 `s+vx_rel·ttc_lat ≤ 车头+v_ego·THW`；IMM/CRIT 碰 TTC **AND** 横向 TTC `1.5/0.8`；同向须内收航向 `≥4°`（车头或速度矢量）；默认 Frenet `SL_l_dot`） | 同上 |
+| 侧向挤压 | Task 内自分级（对向 `>=120°` / 纵向间隙张开不报；WARNING：横向 TTC ≤3s 或 gap∈[0,0.90] 且远离≤1.0；IMM/CRIT：侧碰 TTC ≤2.0/≤1.5 **或** gap∈[0,0.50]/[0,0.30] 且 v_close≥0.05/≥0.1；gap 用路径法向半宽；同向 WARNING TTC 须内收航向 `≥4°`；默认 Frenet `SL_l_dot`） | 经 `AppendClassifiedEvidenceWithSeverity` 写入；禁命中侧本车道+旁车道；IMM+ 把 `prefer_direction` 指到远离侧 |
+| 侧向汇入 | Task 内自分级（先横向 TTC ≤ 3 s；其下侧碰 TTC ≤ 2.0 为 IMMINENT，≤ 1.5 为 CRITICAL） | 同上 |
+| 潜在切入 | Task 内自分级（WARNING=横向 TTC ≤ 3 s **AND** 到达纵向窗，或 0.5 m 占位；IMM/CRIT 在横向 TTC ≤ 3 s 下按侧碰 TTC ≤ 2.0 / ≤ 1.5；同向须内收航向 `≥4°`；默认 Frenet `SL_l_dot`） | 同上 |
 | 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM/CRIT 走间隙或碰 TTC） | 同上 |
-| 前车 / 前 VRU | `GradeTtcAndDecelProximity` | TTC **AND** 所需减速度 **AND** 近距（不用 gap；有碰撞不自动 IMM） |
-| **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再路径；WARNING=路径命中；IMM/CRIT 与前车共用（不含横穿、不用 gap） |
-| **逆行** | `GradeTtcAndDecelProximity` | HMI 仍靠拦截闩锁；IMM/CRIT 与前车/编队共用（不含 gap） |
+| 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 3 帧后写账本。TTC `< ttc_sec` 且在 `hard_brake_distance_m`（前车 40 m，前 VRU 25 m）内后只看所需减速度升 IMM/CRIT |
+| **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再路径；WARNING=路径命中；path TTC `< warning_ttc_sec` 且在 40 m 内后只看所需减速度 |
+| **逆行** | `GradeTtcAndDecelProximity` | HMI 仍靠拦截闩锁；碰撞 TTC `< ttc_sec` 且在 40 m 内后只看所需减速度 |
 | 其余（多 VRU、VRU 异常等） | 默认尺子 | TTC ≤ 0.8 → CRITICAL；≤ 1.5 → IMMINENT；否则 WARNING。有碰撞不自动升 IMM |
 
 ---
@@ -177,29 +177,27 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 ### 5.1 预测障碍碰撞 `PredictionObstacleCollisionTask`
 
-- **前向** 车身重叠写账本：`FRONT_VEHICLE` / `FRONT_VRU`，severity 按碰撞 TTC 分档（见 4.1）；侧向 / 后向不写。
 - 填障碍物 `collision_info`（分类告警可用来判断拦截）。
-- `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，事件本身不分 IMMINENT / CRITICAL。
-- **不写 HMI**，不输出建议减速度。分类告警仍可在连续帧闩锁后再写一条同 type 证据。
+- `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，事件 severity 是 WARNING。
+- **不写账本**，不写 HMI，不输出建议减速度。分类告警在连续帧闩锁后再写账本。
 
 ### 5.2 OCC `OccCollisionTask`
 
-- **不写账本**。
 - 填 OCC 多边形 `collision_info`。
-- `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，不分 IMMINENT / CRITICAL。
+- `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，事件 severity 是 WARNING。
 - 缓冲 / 近路径不报。
-- **不写 HMI**，不输出建议减速度。
+- **不写账本**，不写 HMI，不输出建议减速度。
 
 ### 5.3 编队 `PlatoonSafetyTask`（lead → 前车 FCW 通道）
 
 - **HMI**：与前车碰撞相同 → `front_veh_collision_warn` + `front_warn`。
-- **账本**：`type=PLATOON_LEAD_FCW`，默认禁轴 `NONE`（可刹、不禁左右）。WARNING=路径命中；IMM/CRIT = path_ttc **AND** 所需减速度 **AND** `hard_brake_distance_m`（不含横穿；不用 gap 进档）。已算出所需减速度时填 `target_deceleration_mps2`。
+- **账本**：`type=PLATOON_LEAD_FCW`，默认禁轴 `NONE`（可刹、不禁左右）。WARNING=路径命中。path TTC `< warning_ttc_sec` 后只看所需减速度升 IMMINENT / CRITICAL。已算出所需减速度时填 `target_deceleration_mps2`。
 - **同向**：`platoon.same_direction_heading_deg` 对 WARNING/IMM/CRIT 都生效，且排在路径碰撞之前；对向不报。
 - **命中**：`ego_model.PredictedTrajectory()` 采样点车身多边形 vs lead 多边形（有 `prediction_trajectory` 则插值，否则位姿+速度/加速度外推）；时域 ≤ `platoon.warning_ttc_sec`。
 - **门控几何**：仍要求 lead 大致在正前（`x>0` 且 `|y|≤2.5`，或 `front_bumper_distance`）才评估；告警与否取决于路径是否仍会撞上。
 - **车速**：须 **> `platoon.min_ego_speed_mps`**（默认 0.2 m/s），否则清零连续帧且不报。
 - **不做**：region / OD type、横穿拦截、gap 抬档；无自车时域轨迹则不报。
-- **配置**：`platoon.enabled`、`platoon.min_ego_speed_mps`、`platoon.require_follow_ipts_mode`、`platoon.same_direction_heading_deg`、`platoon.warning_ttc_sec`（搜索时域）、`imminent_ttc_sec` / `critical_ttc_sec`、`hard_brake_decel_mps2` / `critical_decel_mps2`、`hard_brake_distance_m`、`consecutive_frames`。
+- **配置**：`platoon.enabled`、`platoon.min_ego_speed_mps`、`platoon.require_follow_ipts_mode`、`platoon.same_direction_heading_deg`、`platoon.warning_ttc_sec`（搜索时域）、`hard_brake_decel_mps2` / `critical_decel_mps2`、`warning_ttc_sec`、`consecutive_frames`。
 - **日志**：`LogClassifiedStatus` → 激活时 `AINFO "platoon lead FCW: ..."`，空闲 `ADEBUG`。
 
 ### 5.4 分类 `ClassifiedRiskTask`（11 路 HMI）
@@ -207,7 +205,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 - **11 路 HMI**：闩锁成功 → `alarms.*`；11 路都写一条 Evidence。`FrontBlindZoneAlarmTask` 写 **WARNING + 默认禁轴**，Action 仍看不到它当 primary。  
 - 子任务顺序（抑制依赖先后）见预警文档 §2。
 - 编队 lead FCW 在 `RiskAssessmentTask` 流水线中位于 `CollisionRiskTask` **之后**（`PlatoonSafetyTask`），与 OD 前车告警共用 HMI 位（OR 置位）。
-- 前车 / 前 VRU / 编队 lead：自车车速须严格大于 `min_ego_speed_mps`（默认 0.2 m/s），否则清零连续帧且不报。
+- 前车 / 前 VRU / 侧向挤压 / 侧向 VRU / 侧向汇入 / 后向快速接近 / 多 VRU / VRU 异常 / 潜在加塞 / 逆行 / 编队 lead：自车车速须严格大于 `min_ego_speed_mps`（默认 0.2 m/s），否则清零连续帧且不报。
 - 前车的 `front_driving_area`：碰撞 TTC，**或** bumper 间隙 `[0, warning_longitudinal_distance_m)`（默认 2 m）；静止另可同向急刹。横穿仍只认碰撞 TTC。**不用软 TTC**。
 - 前 VRU 的 `front_driving_area`：**运动目标**与横穿一样须碰撞 TTC（body-overlap）；**静止**走碰撞 TTC 或同向急刹。**不用软 TTC**。
 - 逆行同样：`front_driving_area` 内须碰撞 TTC。过速度门后不因 `is_static` 跳过拦截。**不用软 TTC**。
@@ -218,23 +216,23 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 前方 VRU | `front_vru_collision_warn` + `front_warn` | FRONT_VRU | 默认 `NONE`；可填目标减速度 |
 | 前盲区 | `front_blind_zone_warn` + `front_warn` | FRONT_BLIND_ZONE | WARNING + 默认禁轴；不当 primary |
 | 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧：`NOT_LEFT` / `NOT_RIGHT`；两侧都命中 → `NOT_BOTH`（一条 Evidence，灯仍可左右都亮） |
-| 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON**；禁汇入侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
+| 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON** 且 `v_ego > 0.2 m/s`；禁汇入侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
 | 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
-| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **禁刹**；只禁变道侧；永远 WARNING；仅间隙 TTC（须 `ego_rear_area`，目标侧=偏离侧）。偏离来源 `deviation_source_mask`：1 轨迹 / 2 转向灯 / 4 领航 / 8 压线 |
-| 多 VRU | `multiple_vru_warn` | MULTIPLE_VRU | 默认 `NONE` |
-| VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认 `NONE`；同 ID 已报 `FRONT_VRU` 则不参与判断 |
-| 潜在加塞 | `potential_cut_in_warn` + **仅** `front_warn` | POTENTIAL_CUT_IN | 禁加塞侧 `NOT_LEFT` / `NOT_RIGHT`；**汇入已报则仅抑制同侧** |
-| 逆行 | `wrong_way_veh_warn` | WRONG_WAY | 默认 `NONE`；可填目标减速度 |
+| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **不禁刹**；只禁变道侧；HMI 靠间隙 TTC；账本在 WARNING 前提下按碰撞 TTC ≤2.0/≤1.5 升 IMM/CRIT（须 `ego_rear_area`，目标侧=偏离侧，且 `v_ego > 0.2 m/s`）。偏离来源 `deviation_source_mask`：1 转向灯 / 2 领航 / 4 轨迹 / 8 压线 |
+| 多 VRU | `multiple_vru_warn` | MULTIPLE_VRU | 默认 `NONE`；须 `v_ego > 0.2 m/s` |
+| VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认 `NONE`；须 `v_ego > 0.2 m/s`；同 ID 已报 `FRONT_VRU` 则不参与判断 |
+| 潜在加塞 | `potential_cut_in_warn` + **仅** `front_warn` | POTENTIAL_CUT_IN | 须 `v_ego > 0.2 m/s`；禁加塞侧 `NOT_LEFT` / `NOT_RIGHT`；**汇入已报则仅抑制同侧** |
+| 逆行 | `wrong_way_veh_warn` | WRONG_WAY | 须 `v_ego > 0.2 m/s`；默认 `NONE`；可填目标减速度 |
 
 ### 5.5 规划诊断 `PlanningRiskTask`（进 Ledger，默认 WARNING，不开盒）
 
 | 子功能 | 写到哪 |
 |---|---|
 | 轨迹合法性 | `PrimaryDriverModel.issues` + `trajectory_summary` + `EGO_TRAJECTORY_SANITY` |
-| 画龙 | issues `PLANNER_SWAY` + `EGO_SWAY` + **`ego_sway_warn`**；二级 **`ego_sway_brake`**（Ledger `IMMINENT`） |
-| 压线 | issues `PLANNER_CROSSLANE` + `EGO_CROSSLANE`；底盘 `ipts_function_mode_req=TRAJ_FOLLOW(2)` 时跳过（`skip_crosslane_in_follow_mode`，对齐 safety_monitor） |
-| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯） |
-| 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`** |
+| 画龙 | issues `PLANNER_SWAY` + `EGO_SWAY` + **`ego_sway_warn`**；二级 **`ego_sway_brake`**（Ledger `IMMINENT`）。须 `v_ego > 1 m/s` |
+| 压线 | issues `PLANNER_CROSSLANE` + `EGO_CROSSLANE`；底盘 `ipts_function_mode_req=TRAJ_FOLLOW(2)` 时跳过（`skip_crosslane_in_follow_mode`，对齐 safety_monitor）。须 `v_ego > 1 m/s` |
+| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏（id 可为 -1） |
+| 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`**。须 `v_ego > 1 m/s` |
 
 画龙两档（与 safety_monitor 对齐）：方向盘 |angle| > **45°**，且侧向加速度 |Ay| ≥ **0.3 m/s²** 与转角同侧，才计一次左右超阈（Ay 无效时回退为只看转角）。左右切换落在 **3.0s** 成对窗口内计 1 次，总窗口 **6.0s**。次数 ≥ **3** → 一级 `WARNING` / `ego_sway_warn`；次数 ≥ **4** → 二级 `IMMINENT` / `ego_sway_brake`。弯道回正过冲（转角反号、Ay 仍同侧）不计对侧。二级仍不开盒，只出信号。
 
@@ -242,10 +240,10 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 | 子功能 | 写到哪 |
 |---|---|
-| 湿滑 | `EgoModel.issues` `SLIPPERY_ROAD` + `EGO_SLIPPERY_ROAD` |
-| 侧翻 | issues `VEHICLE_ROLLOVER` + `EGO_ROLLOVER` + **`ego_rollover_warn`** |
+| 湿滑 | `EgoModel.issues` `SLIPPERY_ROAD` + `EGO_SLIPPERY_ROAD`。须 `v_ego > 1 m/s` |
+| 侧翻 | issues `VEHICLE_ROLLOVER` + `EGO_ROLLOVER` + **`ego_rollover_warn`**。须 `v_ego > 1 m/s` |
 | 漂移 | issues `VEHICLE_DRIFTING` + `EGO_DRIFTING` |
-| 制动能力不足 | issues `INSUFFICIENT_BRAKING_CAPACITY` + `EGO_INSUFFICIENT_BRAKING` |
+| 制动能力不足 | issues `INSUFFICIENT_BRAKING_CAPACITY` + `EGO_INSUFFICIENT_BRAKING`。须 `v_ego > 1 m/s` |
 
 帧末 `alarm_hold_` 对 **全部** `alarms.*` 做最短保持（默认 2 s），与各检测器内部连续帧闩锁是两层。
 
@@ -279,7 +277,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 | 票 | 谁 |
 |---|---|
-| 禁刹 + 禁变道侧 | 后向快速接近 |
+| 禁变道侧（不禁刹） | 后向快速接近 |
 | 禁被挤/汇入/VRU 一侧，可刹 | 挤压、汇入、侧向 VRU；两侧命中 → `BOTH` |
 | 可禁加塞一侧 | 潜在加塞 |
 | 默认 `NONE`（不否决他票） | 前车 / 前 VRU / 逆行 / 编队 / 前盲区 / 多 VRU / VRU 异常 / 规划 / 动力学 |
@@ -294,12 +292,12 @@ SearchSpace 对 Ledger 做两件事，互不替代：
 
 必须同时：
 
-- `IsPrimarySearchRiskType(type)`：障碍类，且不是 `REAR_FAST_APPROACH` / `FRONT_BLIND_ZONE`
+- `IsPrimarySearchRiskType(type)`：障碍类，且不是 `FRONT_BLIND_ZONE`
 - `severity ≥ IMMINENT`
 
 多条合格时用 `BetterRiskEvidence`。盒上的 `primary_evidence_id` / `source`（现为 `RiskType`）/ `target_id` / `severity` 抄这一条。primary 若带 `min_lateral_offset_m` / `target_deceleration_mps2`，Search 用它们当地板，仍受配置横移上限 / 盒内最大减速度封顶。
 
-WARNING、后向接近、前盲区、规划、动力学 **不当 primary**。没有合格证据则 `valid=false`，不开盒。
+WARNING、前盲区、规划、动力学 **不当 primary**。`REAR_FAST_APPROACH` 在 IMM+ 时可当 primary。没有合格证据则 `valid=false`，不开盒。
 
 ### 8.2 合约束（关轴）
 
@@ -321,7 +319,7 @@ Search **只认盒子**：本车道 → 本车道+小刹 → 刹得住才仅刹�
 - 不根据 `alarms.active` 开动作盒。
 - 规划 / 动力学进 Ledger（WARNING），**不**驱动 SearchSpace 开盒。
 - `InputHealthTask` 当前不产出。
-- OCC **不写账本**，只写 `CollisionEventDebug`。预测只把 **前向** 车身重叠写入账本。
+- 预测碰撞和 OCC 碰撞只判断 WARNING，不写账本。账本由分类预警写入。
 - Risk 不实现多边形距离、不画可视化、不发 `GuardianOutput` 控制量。
 
 ---

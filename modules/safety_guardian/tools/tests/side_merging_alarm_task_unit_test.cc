@@ -54,10 +54,8 @@ SafetyGuardianConfig MakeConfig() {
   alarm->same_direction_heading_deg = 60.0;
   alarm->consecutive_frames = 3;
   alarm->warning_ttc_lat_sec = 3.0;
-  alarm->imminent_ttc_lat_sec = 1.5;
-  alarm->critical_ttc_lat_sec = 0.8;
-  alarm->imminent_ttc_coll_sec = 1.5;
-  alarm->critical_ttc_coll_sec = 0.8;
+  alarm->imminent_ttc_coll_sec = 2.0;
+  alarm->critical_ttc_coll_sec = 1.5;
   config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
@@ -68,6 +66,7 @@ Frame MakeFrame() {
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
   // Default: lane-merge context so kinematics tests exercise the alarm path.
   auto* scene = &frame.mutable_world_model()->scene_context;
   scene->valid = true;
@@ -167,9 +166,9 @@ void TestLeftMergingLatchesAfterThreeFrames() {
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING &&
                  evidence->suggested_action.lateral_not_action ==
-                     LateralNotAction::NONE &&
-                 evidence->suggested_action.lon_action == LonAction::NONE,
-             "cut_in+kin+ttc_lat=0.7 without collision is WARNING");
+                     LateralNotAction::NOT_LEFT &&
+                 evidence->suggested_action.lon_not_action == LonNotAction::NONE,
+             "left merge WARNING forbids ledgered left side; braking allowed");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "left merge must light left_warn only");
@@ -354,14 +353,14 @@ void TestTtcLatAndCollRaisesImminent() {
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
-  obstacle.collision_info.ttc_sec = 1.2;
+  obstacle.collision_info.ttc_sec = 1.8;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll imm merge execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "ttc_coll=1.2 AND ttc_lat=1.23 is IMMINENT");
+             "lat TTC within 3s and ttc_coll=1.8 is IMMINENT");
 }
 
 void TestTtcLatAndCollRaisesCritical() {
@@ -393,8 +392,9 @@ void TestCollCriticalLatWarningStaysWarning() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "coll-crit lat-warn merge execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "ttc_coll=0.7 without matching lat TTC stays WARNING");
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "lat TTC within 3s and ttc_coll=0.7 is CRITICAL");
 }
 
 void TestSameIdCutInSuppressesMerging() {

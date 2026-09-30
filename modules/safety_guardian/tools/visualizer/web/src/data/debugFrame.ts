@@ -80,7 +80,21 @@ export interface TrajectoryPointDebug {
   theta: number | null;
   s: number | null;
   v: number | null;
+  a?: number | null;
   relative_time: number | null;
+  tractor_polygon?: Point2D[];
+  trailer_valid?: boolean | null;
+  trailer_polygon?: Point2D[];
+}
+
+export interface TrajectorySeriesDebug {
+  valid?: boolean | null;
+  source?: string | null;
+  coordinate_frame?: string | null;
+  lane_id?: number | null;
+  sample_dt_sec?: number | null;
+  horizon_sec?: number | null;
+  points?: TrajectoryPointDebug[];
 }
 
 export interface CollisionInfoDebug {
@@ -133,6 +147,11 @@ export interface ObstacleDebug {
   ay?: number | null;
   accel_x_rel?: number | null;
   accel_y_rel?: number | null;
+  raw_vx?: number | null;
+  raw_vy?: number | null;
+  raw_has_acceleration?: boolean | null;
+  raw_ax?: number | null;
+  raw_ay?: number | null;
   s?: number | null;
   l?: number | null;
   s_dot?: number | null;
@@ -319,10 +338,7 @@ export type RiskDirection = "NONE" | "FRONT" | "REAR" | "LEFT" | "RIGHT";
 export interface SuggestedActionDebug {
   /** Suppress this side: NONE / NOT_LEFT / NOT_RIGHT / NOT_BOTH. */
   lateral_not_action?: string | null;
-  lon_action?: string | null;
-  /** @deprecated Prefer lateral_not_action. */
-  lateral_action?: string | null;
-  /** @deprecated Prefer lon_action. */
+  /** 禁刹: NONE, or NOT_BRAKE to forbid braking. */
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;
   target_deceleration_mps2?: number | null;
@@ -340,6 +356,7 @@ export interface RiskDetailsDebug {
   lateral_distance_m?: number | null;
   center_distance_m?: number | null;
   d_rss_m?: number | null;
+  req_decel_mps2?: number | null;
   confidence?: number | null;
   hit_left?: boolean | null;
   hit_right?: boolean | null;
@@ -381,10 +398,7 @@ export interface RiskEvidenceDebug {
   confidence?: number | null;
   /** Suppress this side: NONE / NOT_LEFT / NOT_RIGHT / NOT_BOTH. */
   lateral_not_action?: string | null;
-  lon_action?: string | null;
-  /** @deprecated Prefer lateral_not_action. */
-  lateral_action?: string | null;
-  /** @deprecated Prefer lon_action. */
+  /** 禁刹: NONE, or NOT_BRAKE to forbid braking. */
   lon_not_action?: string | null;
   min_lateral_offset_m?: number | null;
   target_deceleration_mps2?: number | null;
@@ -970,7 +984,19 @@ export interface EgoPredictedTrajectoryLayerVisibility {
   occupancyBox: boolean;
 }
 
+export interface YawRatePredictedTrajectoryLayerVisibility {
+  enabled: boolean;
+  occupancyBox: boolean;
+}
+
 export function createDefaultEgoPredictedTrajectoryLayers(): EgoPredictedTrajectoryLayerVisibility {
+  return {
+    enabled: true,
+    occupancyBox: true,
+  };
+}
+
+export function createDefaultYawRatePredictedTrajectoryLayers(): YawRatePredictedTrajectoryLayerVisibility {
   return {
     enabled: true,
     occupancyBox: true,
@@ -1031,6 +1057,8 @@ export interface SafetyGuardianDebugFrame {
   ego: EgoDebug;
   planning_trajectory: TrajectoryPointDebug[];
   control_adjusted_planning_trajectory?: TrajectoryPointDebug[];
+  yaw_rate_predicted_trajectory?: TrajectorySeriesDebug;
+  ego_lane_centerline_trajectory?: TrajectorySeriesDebug;
   ego_predicted_trajectory?: EgoPredictedTrajectoryDebug;
   ego_history_path?: HistoryTrajectoryDebug;
   lead_history_path?: HistoryTrajectoryDebug;
@@ -1078,6 +1106,8 @@ export interface LayerVisibility {
   lateralEscape: boolean;
   platoon: boolean;
   planning: boolean;
+  yawRatePredictedTrajectory: YawRatePredictedTrajectoryLayerVisibility;
+  egoLaneCenterlineTrajectory: boolean;
   egoPredictedTrajectory: EgoPredictedTrajectoryLayerVisibility;
   egoHistoryPath: boolean;
   leadHistoryPath: boolean;

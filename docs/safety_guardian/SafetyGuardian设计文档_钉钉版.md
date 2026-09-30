@@ -387,7 +387,7 @@ OCC 检查基于多边形占用与规划轨迹扫掠区域：
 
 ### 7.5 PlatoonSafetyTask：编队 lead → 前车 FCW
 
-与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **自车预测路径 × lead 车身重叠**。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING 只看路径命中；IMMINENT / CRITICAL 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：**path_ttc AND 所需减速度 AND 近距**（不含横穿、不用 gap 进档）。
+与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **自车预测路径 × lead 车身重叠**。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING 只看路径命中。IMMINENT / CRITICAL 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：TTC 小于 warning 门槛之后，只看所需减速度。
 
 **选车与门控**
 
@@ -406,12 +406,9 @@ raw_hit = same_dir AND ego_predicted_trajectory 在 platoon.warning_ttc_sec 内
           与 lead 多边形 body-overlap
           （lead 有 prediction_trajectory 则插值，否则 CV/CA 外推）
 连续 consecutive_frames 帧 → latch
-WARNING  = 路径命中
-IMMINENT = path_ttc ≤ imminent_ttc AND req_decel ≥ hard_brake_decel
-           AND proximity ≤ hard_brake_distance
-CRITICAL = path_ttc ≤ critical_ttc AND req_decel ≥ critical_decel
-           AND proximity ≤ hard_brake_distance
-           （已重叠 / gap≤0 视为减速度过门）
+WARNING  = 路径命中，或 TTC 不小于 warning_ttc_sec，或所需减速度未到 IMMINENT
+IMMINENT = path_ttc < warning_ttc_sec AND req_decel ≥ hard_brake_decel
+CRITICAL = path_ttc < warning_ttc_sec AND req_decel ≥ critical_decel
 ```
 
 - HMI：`front_veh_collision_warn` + `front_warn`（OR 置位，不清本帧 OD-FCW）；
@@ -419,7 +416,7 @@ CRITICAL = path_ttc ≤ critical_ttc AND req_decel ≥ critical_decel
 - 规划已横向绕开 lead → 无重叠 → 不告警；无自车时域轨迹 → 不评估；
 - 日志：激活 `AINFO platoon lead FCW: ...`，空闲 DEBUG。
 
-`source=PLATOON` 产出已下线。IMM/CRIT 与前车 / 前 VRU 共用 `GradeTtcAndDecelProximity`（`ComputeRequiredEgoDecel` + 近距）；近距门与 FCW 同阈值，不用 gap 进档。
+`source=PLATOON` 产出已下线。IMM/CRIT 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：TTC 小于各自 warning 门槛后，只比较所需减速度和 `hard_brake_decel` / `critical_decel`。
 
 ## 8. ResponseAction：风险响应
 

@@ -45,8 +45,6 @@ SafetyGuardianConfig MakeConfig() {
   config.platoon_safety.hard_brake_decel_mps2 = 3.0;
   config.platoon_safety.critical_decel_mps2 = 5.0;
   config.platoon_safety.hard_brake_distance_m = 40.0;
-  config.platoon_safety.imminent_ttc_sec = 1.5;
-  config.platoon_safety.critical_ttc_sec = 0.8;
   config.platoon_safety.same_direction_heading_deg = 60.0;
   config.platoon_safety.consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
@@ -301,8 +299,9 @@ void TestPathCollisionLatchesAfterThreeFrames() {
                "type is PLATOON_LEAD_FCW");
     ExpectTrue(EvidenceDirection(*evidence) == RiskDirection::FRONT,
                "direction FRONT");
-    ExpectTrue(SuggestsBrake(evidence->suggested_action.lon_action),
-               "FRONT IMMINENT+ fills LonAction BRAKE");
+    ExpectTrue(evidence->suggested_action.lon_not_action ==
+                   LonNotAction::NONE,
+               "lead FCW does not forbid braking");
     ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
                "early path overlap should grade CRITICAL");
     ExpectTrue(evidence->reason.find("platoon_lead_path_collision") !=
@@ -318,8 +317,8 @@ void TestOverlapAtT0Critical() {
   ExpectTrue(AlarmActive(frame), "t0 body overlap should latch");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "t0 overlap grades CRITICAL");
+                 evidence->severity == RiskSeverity::WARNING,
+             "t0 overlap without closing stays WARNING");
 }
 
 void TestDivertedPathDoesNotHitDespiteCloseGap() {
@@ -380,8 +379,8 @@ void TestImminentWhenTtcAndDecel() {
   ExpectTrue(AlarmActive(frame), "path hit should latch");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "path_ttc in (0.8,1.5] AND high decel AND proximity grades IMMINENT");
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "ttc below warning and required decel >= 5 grades CRITICAL");
 }
 
 void TestHardBrakeDistanceGatesDecel() {
@@ -393,7 +392,7 @@ void TestHardBrakeDistanceGatesDecel() {
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
-             "decel outside hard_brake_distance must not raise IMM/CRIT");
+             "path beyond hard_brake_distance stays WARNING");
 }
 
 void TestMismatchedFollowIdDoesNotFallbackWhenStrict() {

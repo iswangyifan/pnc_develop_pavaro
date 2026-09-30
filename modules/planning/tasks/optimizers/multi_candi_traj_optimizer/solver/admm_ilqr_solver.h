@@ -10,6 +10,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/solver/cost_function.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/constraint/constraint_projection.h"
 #include "common/frame/frame.h"
+#include "common/math/vec2d.h"
 
 namespace deepway {
 namespace planning {
@@ -27,6 +28,10 @@ public:
     void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
       constraints_.SetEudmDecision(scenario, allow_cross_lane);
     }
+
+    // 帧间一致性开关，Solve 前设。used_consistency 表示这次求解真的用上了。
+    void set_use_consistency(bool use) { use_consistency_ = use; }
+    bool used_consistency() const { return !prev_path_.empty(); }
 
     bool Solve(const State& x0, const Control& u_prev_init,
                const std::vector<Control>& U_init,
@@ -72,6 +77,18 @@ private:
     void BrakeAlongSeed(const State& x0, const std::vector<Control>& U_seed,
                         double decel);
 
+    // 帧间一致性：取上一帧发布轨迹从起点往后的部分。功能关闭、重规划、起点
+    // 离它太远时留空，这一项就不起作用。
+    void PreparePrevPath(Frame* const frame, const State& x0);
+
+    // 把当前 X_ 在 consistency_time 内的每一步投到上一帧轨迹上。投影随 X_
+    // 变，每轮 iLQR 线性化前重算。
+    void UpdateAnchors();
+
+    LateralAnchor AnchorAt(int k) const {
+      return anchors_.empty() ? LateralAnchor() : anchors_[k];
+    }
+
    private:
     std::shared_ptr<PlanningInternal> internal_;
     MultiCandiTrajOptimizerConfig config_;
@@ -111,6 +128,12 @@ private:
     // planning_start_point). Used in delta_u (control-rate) cost so that the
     // first step is not pulled toward zero.
     Control u_prev_init_ = Control::Zero();
+
+    bool use_consistency_ = true;
+    // 上一帧发布轨迹（当前车体系），从起点所在线段开始
+    std::vector<pnc::Vec2d> prev_path_;
+    std::vector<double> prev_kappa_;
+    std::vector<LateralAnchor> anchors_;  // 空表示不做帧间一致性
 
     double current_cost_;
 };

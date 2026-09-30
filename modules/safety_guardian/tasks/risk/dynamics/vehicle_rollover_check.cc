@@ -51,7 +51,7 @@ bool PassesRolloverKinematicGates(const EgoState& ego_state,
       !std::isfinite(ego_state.lateral_acceleration_mps2)) {
     return false;
   }
-  if (std::fabs(ego_state.speed_mps) < config.rollover_min_speed_mps) {
+  if (std::fabs(ego_state.speed_mps) <= config.rollover_min_speed_mps) {
     return false;
   }
   if (std::fabs(ego_state.yaw_rate) < config.rollover_min_yaw_rate_radps) {

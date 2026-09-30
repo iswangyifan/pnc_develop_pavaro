@@ -37,6 +37,8 @@ constexpr double kDefaultDynamicOccSpeedThresholdMps = 0.2;
 WorldModelOccPolygon* FindProcessedOccPolygonBySourceIndex(
     WorldModel* world_model, std::size_t source_index);
 
+RiskDirection ContactRegionToRiskDirection(CollisionContactRegion region);
+
 void FillBodyCollisionInfo(WorldModelOccPolygon::CollisionInfo* collision,
                            const CollisionContactDetail& contact,
                            double ttc_sec) {
@@ -492,6 +494,8 @@ CollisionEventDebug BuildCollisionEvent(const OccCollisionCandidate &candidate,
     event.contact_y = candidate.contact_detail.point.y;
     event.contact_region =
         CollisionContactRegionToString(candidate.contact_detail.region);
+    // Kept for side/rear contact mapping. This task only emits WARNING events.
+    (void)ContactRegionToRiskDirection(candidate.contact_detail.region);
     event.contact_body = candidate.contact_detail.body;
     if (candidate.contact_detail.articulation_angle_valid) {
       event.articulation_angle_rad =
@@ -899,13 +903,15 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       continue;
     }
     ++hit_n;
-    if (auto *polygon = FindProcessedOccPolygonBySourceIndex(
-            world_model, candidate.occ_polygon_index)) {
+    WorldModelOccPolygon* polygon = FindProcessedOccPolygonBySourceIndex(
+        world_model, candidate.occ_polygon_index);
+    if (polygon != nullptr) {
       FillBodyCollisionInfo(&polygon->collision_info, candidate.contact_detail,
                             ttc_sec);
     }
-    // collision_info is filled for the search window; debug events use
-    // warning_ttc_sec. This task does not write the risk ledger.
+    // collision_info is filled for the search window. Debug events use
+    // warning_ttc_sec and stay WARNING. Ledger writes belong to classified
+    // alarms.
     if (ClassifyOccDebugSeverity(ttc_sec, config) == RiskSeverity::NONE) {
       continue;
     }
