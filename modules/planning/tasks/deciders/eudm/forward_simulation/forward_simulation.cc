@@ -561,12 +561,14 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
   if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     // Follow mode: if ego is changing lanes, use the lane in the direction of
     // the lead vehicle's lane change.
+    const pnc::Vec2d start_xy(plannig_start_point_.path_point().x(),
+                              plannig_start_point_.path_point().y());
     pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
     if (lc_dir == pnc::TurnSignal::TURN_LEFT) {
-      return frame->GetLeftReferenceLineInfo();
+      return ReachableGapLane(frame->GetLeftReferenceLineInfo(), start_xy);
     }
     if (lc_dir == pnc::TurnSignal::TURN_RIGHT) {
-      return frame->GetRightReferenceLineInfo();
+      return ReachableGapLane(frame->GetRightReferenceLineInfo(), start_xy);
     }
     // Lead and ego not on the same lane → use the lead vehicle's lane.
     std::string lead_lane_id = lead_vehicle_target_lane_id_;
@@ -574,7 +576,9 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
       std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
       if (ego_lane_id.empty() || lead_lane_id != ego_lane_id) {
         auto lead_ref_line = frame->FindReferenceLineInfoById(lead_lane_id);
-        if (lead_ref_line != nullptr) return lead_ref_line;
+        if (lead_ref_line != nullptr) {
+          return ReachableGapLane(lead_ref_line, start_xy);
+        }
       }
     }
     // Follow mode without lane change and lead/ego on the same lane:
@@ -582,6 +586,31 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
     return nullptr;
   }
   return nullptr;
+}
+
+std::shared_ptr<ReferenceLineInfo> ForwardSimulation::ReachableGapLane(
+    const std::shared_ptr<ReferenceLineInfo>& ref_line,
+    const pnc::Vec2d& start_xy) {
+  // 紧邻车道这个距离不超过本车道宽（2~3m），隔了一整条车道就超过 5m。
+  constexpr double kMaxDistToLaneEdge = 4.0;  // m
+  if (ref_line == nullptr) {
+    return nullptr;
+  }
+  pnc::SLPoint start_sl;
+  if (!ref_line->reference_line().XYToSL(start_xy, &start_sl)) {
+    return ref_line;
+  }
+  const double dist_to_edge =
+      std::fabs(start_sl.l()) - ref_line->reference_line().lane_width() * 0.5;
+  if (dist_to_edge > kMaxDistToLaneEdge) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindGap: lane "
+            << ref_line->reference_line().id() << " is " << dist_to_edge
+            << "m away, not a gap lane";
+    }
+    return nullptr;
+  }
+  return ref_line;
 }
 
 void ForwardSimulation::FindGapVehicles(

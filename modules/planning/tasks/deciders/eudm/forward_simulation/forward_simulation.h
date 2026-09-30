@@ -153,6 +153,14 @@ class ForwardSimulation {
   std::shared_ptr<ReferenceLineInfo> GetGapReferenceLine(
       Frame* const frame, const DcpAction& action, const pnc::Vec2d& ego_xy);
 
+  // 拓扑上相邻的车道实际可能隔得很远（分流、地图缺车道），等空档的偏移按
+  // 紧邻算，会把跟踪线放到两条车道中间。规划起点离它的车道线超过一个车道宽
+  // 就不当空档车道，返回空。按起点判，整帧各步结论一致，不会推演到一半才
+  // 因车道汇拢触发。
+  static std::shared_ptr<ReferenceLineInfo> ReachableGapLane(
+      const std::shared_ptr<ReferenceLineInfo>& ref_line,
+      const pnc::Vec2d& start_xy);
+
   // Lane id of the lead vehicle from obstacle_groups_ (empty if not found).
   std::string FindLeadVehicleLaneId();
 
