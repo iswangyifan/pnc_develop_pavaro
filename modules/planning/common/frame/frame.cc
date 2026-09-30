@@ -51,7 +51,6 @@ bool Frame::Init(const double current_timestamp,
   truck_state_ = truck_state;
   local_view_ = local_view;
   internal_ = internal;
-  polygon_decomposer_.Init(FLAGS_occ_config_file);
 
   Reset();
   if (!InitFrameData()) {
@@ -88,27 +87,6 @@ bool Frame::InitFrameData() {
   for (auto& ptr :
        Obstacle::CreateObstacles(*local_view_.prediction_obstacles)) {
     AddObstacle(*ptr);
-  }
-
-  if (local_view_.occ_obstacles && local_view_.occ_obstacles->has_header()) {
-    // for (const auto& occ_obstacle : local_view_.occ->occ_obstacles()) {
-    //   ADEBUG << "em occ id: " << occ_obstacle.id()
-    //          << " , v: " << occ_obstacle.velocity().x()
-    //          << " , a: " << occ_obstacle.acceleration().x()
-    //          << " , is_lead: " << (occ_obstacle.platoon_veh_order() == 0);
-    // }
-    
-    std::vector<pnc::occ::OBB> boxes;
-    polygon_decomposer_.Process(*local_view_.occ_obstacles, &boxes);
-    for (auto& ptr : Obstacle::CreateObstacles(boxes)) {
-      AddObstacle(*ptr);
-      // ADEBUG << "occ id: " << ptr->id()
-      //        << " , x: " << ptr->perception_obstacle().position().x()
-      //        << " , y: " << ptr->perception_obstacle().position().y()
-      //        << " , v: " << ptr->speed() << " , a: " << ptr->acceleration()
-      //        << " , is_lead: " << ptr->is_lead_vehicle();
-    }
-    DataPool::Instance()->set_occ_boxes(boxes);
   }
 
   AlignFollowVehicleTime();
@@ -1765,8 +1743,15 @@ void Frame::AssignObstaclesToLane() {
     double nearest_s = std::numeric_limits<double>::max();
     for (const auto& reference_line_info : reference_line_infos_) {
       SLBoundary perception_sl;
-      if (!reference_line_info->reference_line().GetSLBoundary(
-               obstacle_pair.second.bounding_box(), &perception_sl)) {
+      const auto& obstacle = obstacle_pair.second;
+      const auto& ref_line = reference_line_info->reference_line();
+      const bool sl_ok =
+          obstacle.use_polygon_geometry()
+              ? ref_line.GetSLBoundary(obstacle.polygon().corners(),
+                                       &perception_sl)
+              : ref_line.GetSLBoundary(obstacle.bounding_box(),
+                                       &perception_sl);
+      if (!sl_ok) {
         continue;
       }
       std::string id = reference_line_info->reference_line().id();

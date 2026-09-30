@@ -52,12 +52,14 @@ class ObstacleSelector {
   // path_decision 的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 比。
   static bool IsPlatoonLeader(const Obstacle* obs_ptr);
 
-  static std::vector<pnc::Vec2d> ToVec2d(const std::vector<PolyPoint>& pts);
-
-  // occ 的本体轮廓，取感知原始多边形。原点取轮廓重心，pose 航向取 0。
+  // occ 的本体轮廓，取融合多边形。原点取轮廓重心，pose 航向取 0。
   static bool OccBodyOutline(const Obstacle& obs,
                              std::vector<PolyPoint>* const local,
                              State* const pose);
+
+  // 融合多边形转到障碍物自身位姿（position/heading）的局部系
+  static bool PolygonBodyLocal(const Obstacle& obs,
+                               std::vector<PolyPoint>* const local);
 
   // 该障碍物在 eudm_scenario_ 里的推演轨迹。OCC 不读 prediction，直接挡掉。
   const EudmTrajectory* FindEudmPrediction(const Obstacle* obs_ptr) const;

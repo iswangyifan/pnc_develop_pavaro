@@ -19,7 +19,6 @@
 #include "object_decision.pb.h"
 #include "localization.pb.h"
 #include "sl_boundary.pb.h"
-#include "common/occ/type.h"
 
 namespace deepway {
 namespace planning {
@@ -55,22 +54,25 @@ class Obstacle {
            const pnc::PerceptionObstacle& perception_obstacle,
            const bool is_static,
            const bool is_lead_vehicle = false,
-           const bool is_occ = false,
-           const pnc::occ::OBB& occ_obb = pnc::occ::OBB());
-  
+           const bool is_occ = false);
+
   Obstacle(const std::string& id,
            const pnc::PerceptionObstacle& perception_obstacle,
            const pnc::Trajectory& tajectory,
            const bool is_static,
            const uint32_t maneuver_type,
-           const bool is_lead_vehicle = false);
+           const bool is_lead_vehicle = false,
+           const bool is_occ = false);
 
   const std::string& id() const { return id_; }
   void set_id(const std::string id) { id_ = id; }
   double speed() const { return speed_; }
   double acceleration() const { return acceleration_; }
   bool is_static() const { return is_static_; }
+  // 仅多边形目标（长宽为 0），没有 box
   bool is_occ() const { return is_occ_; }
+  // 几何用多边形：仅多边形目标恒为真，有长宽的目标看 FLAG
+  bool use_polygon_geometry() const { return use_polygon_geometry_; }
   bool is_virtual() const { return is_virtual_; }
   bool is_caution() const { return is_caution_; }
   ManeuverType maneuver_type() const { return maneuver_type_; }
@@ -81,18 +83,13 @@ class Obstacle {
   pnc::Box2d GetBoundingBoxAtS(const double s) const;
   pnc::Box2d GetBoundingBox(const pnc::TrajectoryPoint& point) const;
   pnc::Box2d GetBoundingBox(const pnc::PathPoint& point) const;
-
-  const pnc::occ::OBB& occ_obb() const {
-    return occ_obb_;
-  }
-
-  const pnc::occ::OccPolygon& original_occ_polygon() const {
-    return occ_obb_.original_polygon;
-  }
+  // 把多边形从当前位姿刚体搬到 point 处
+  pnc::Polygon2d GetPolygon(const pnc::PathPoint& point) const;
 
   pnc::TrajectoryPoint GetPointAtTime(const double relative_time) const;
 
-  pnc::Polygon2d polygon() const { return polygon_; }
+  // 融合多边形，已补偿到当前定位；非空时保证是凸的
+  const pnc::Polygon2d& polygon() const { return polygon_; }
 
   const pnc::Trajectory trajectory() const { return trajectory_; }
   bool HasTrajectory() const {
@@ -109,9 +106,6 @@ class Obstacle {
 
   static std::unique_ptr<Obstacle> CreateStaticVirtualObstacles(
       const std::string& id, const pnc::Box2d& obstacle_box);
-  
-  static std::list<std::unique_ptr<Obstacle>> CreateObstacles(
-      const std::vector<pnc::occ::OBB>& boxes);
 
   static std::unique_ptr<Obstacle> CreateObstacle(
       const std::string& id, 
@@ -123,7 +117,11 @@ class Obstacle {
 
   static bool IsValidPerceptionObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
-  
+
+  // 长宽都为 0 且多边形点数不少于 3
+  static bool IsPolygonOnlyObstacle(
+      const pnc::PerceptionObstacle& perception_obstacle);
+
 
   static bool IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point);
 
@@ -185,9 +183,9 @@ class Obstacle {
 
 
  private:
-  static void TransformOccBoxToPerceptionObstacle(
-      const pnc::occ::OBB& occ_box,
-      pnc::PerceptionObstacle* const perception_obstacle);
+  // 多边形非凸时报 warn 再取凸包
+  static pnc::Polygon2d BuildConvexPolygon(
+      const pnc::PerceptionObstacle& perception_obstacle);
 
  private:
   std::string id_ = "";
@@ -196,6 +194,7 @@ class Obstacle {
   bool is_virtual_ = false;
   bool is_caution_ = false;
   bool is_occ_ = false;
+  bool use_polygon_geometry_ = false;
   double speed_ = 0.0;
   double acceleration_ = 0.0;
 
@@ -214,9 +213,7 @@ class Obstacle {
   ManeuverType maneuver_type_ = ManeuverType::UNKNOWN;
 
   bool is_lead_vehicle_ = false;
-  
-  pnc::occ::OBB occ_obb_;
-  
+
   ProjectInfo nearest_project_info_;
   std::vector<ProjectInfo> project_infos_;
 };

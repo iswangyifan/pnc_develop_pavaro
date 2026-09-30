@@ -21,6 +21,7 @@ namespace {
 const double kStBoundaryDeltaS = 0.2;        // meters
 const double kStBoundarySparseDeltaS = 1.0;  // meters
 const double kStBoundaryDeltaT = 0.05;       // seconds
+const double kOccStaticSpeed = 0.5;          // m/s
 }  // namespace
 
 
@@ -28,56 +29,41 @@ Obstacle::Obstacle(const std::string& id,
                    const pnc::PerceptionObstacle& perception_obstacle,
                    const bool is_static,
                    const bool is_lead_vehicle,
-                   const bool is_occ,
-                   const pnc::occ::OBB& occ_obb)
+                   const bool is_occ)
     : id_(id),
       perception_id_(perception_obstacle.id()),
       perception_obstacle_(perception_obstacle),
       is_lead_vehicle_(is_lead_vehicle),
       is_occ_(is_occ),
-      occ_obb_(occ_obb),
       bounding_box_(perception_obstacle_.position().x(),
                     perception_obstacle_.position().y(),
                     perception_obstacle_.heading(),
                     perception_obstacle_.length(),
                     perception_obstacle_.width()) {
-  std::vector<pnc::Vec2d> polygon_points;
-  for (const auto& point : perception_obstacle.polygon_point()) {
-    polygon_points.emplace_back(point.x(), point.y());
-  }
-  polygon_ = pnc::Polygon2d(polygon_points);
+  polygon_ = BuildConvexPolygon(perception_obstacle);
+  use_polygon_geometry_ = is_occ_;
   is_static_ = is_static;
   is_virtual_ = (perception_obstacle.id() < 0);
-  
-  if (is_occ_) {
-    // occ obstacle
-    speed_ = std::hypot(perception_obstacle.velocity().x(),
-                        perception_obstacle.velocity().y()) *
-             (perception_obstacle.velocity().x() >= 0 ? 1.0 : -1.0);
-    acceleration_ = std::hypot(perception_obstacle.acceleration().x(),
-                               perception_obstacle.acceleration().y()) *
-                    (perception_obstacle.acceleration().x() >= 0 ? 1.0 : -1.0);
+
+  if (is_lead_vehicle) {
+    // platoon
+    speed_ = perception_obstacle.velocity().x() *
+                 std::cos(perception_obstacle.heading()) +
+             perception_obstacle.velocity().y() *
+                 std::sin(perception_obstacle.heading());
+    acceleration_ = perception_obstacle.acceleration().x() *
+                        std::cos(perception_obstacle.heading()) +
+                    perception_obstacle.acceleration().y() *
+                        std::sin(perception_obstacle.heading());
   } else {
-    if (is_lead_vehicle) {
-      // platoon
-      speed_ = perception_obstacle.velocity().x() *
-                   std::cos(perception_obstacle.heading()) +
-               perception_obstacle.velocity().y() *
-                   std::sin(perception_obstacle.heading());
-      acceleration_ = perception_obstacle.acceleration().x() *
-                          std::cos(perception_obstacle.heading()) +
-                      perception_obstacle.acceleration().y() *
-                          std::sin(perception_obstacle.heading());
-    } else {
-      // em obstacle
-      double heading = std::atan2(perception_obstacle.velocity().y(),
-                                  perception_obstacle.velocity().x());
-      speed_ = perception_obstacle.velocity().x() * std::cos(heading) +
-               perception_obstacle.velocity().y() * std::sin(heading);
-      acceleration_ =
-          perception_obstacle.acceleration().x() * std::cos(heading) +
-          perception_obstacle.acceleration().y() * std::sin(heading);
-    }
+    // em obstacle
+    double heading = std::atan2(perception_obstacle.velocity().y(),
+                                perception_obstacle.velocity().x());
+    speed_ = perception_obstacle.velocity().x() * std::cos(heading) +
+             perception_obstacle.velocity().y() * std::sin(heading);
+    acceleration_ =
+        perception_obstacle.acceleration().x() * std::cos(heading) +
+        perception_obstacle.acceleration().y() * std::sin(heading);
   }
 }
 
@@ -86,8 +72,9 @@ Obstacle::Obstacle(const std::string& id,
                    const pnc::Trajectory& trajectory,
                    const bool is_static,
                    const uint32_t maneuver_type,
-                   const bool is_lead_vehicle)
-    : Obstacle(id, perception_obstacle, is_static, is_lead_vehicle) {
+                   const bool is_lead_vehicle,
+                   const bool is_occ)
+    : Obstacle(id, perception_obstacle, is_static, is_lead_vehicle, is_occ) {
   maneuver_type_ = static_cast<ManeuverType>(maneuver_type);
   trajectory_ = trajectory;
   auto& trajectory_points = *trajectory_.mutable_trajectory_point();
@@ -193,6 +180,48 @@ pnc::Box2d Obstacle::GetBoundingBox(
                     perception_obstacle_.width());
 }
 
+pnc::Polygon2d Obstacle::GetPolygon(const pnc::PathPoint& point) const {
+  if (!polygon_.is_convex()) {
+    return polygon_;
+  }
+  const double x0 = perception_obstacle_.position().x();
+  const double y0 = perception_obstacle_.position().y();
+  const double d_theta = point.theta() - perception_obstacle_.heading();
+  const double cos_d = std::cos(d_theta);
+  const double sin_d = std::sin(d_theta);
+  std::vector<pnc::Vec2d> points;
+  points.reserve(polygon_.corners().size());
+  for (const auto& c : polygon_.corners()) {
+    const double dx = c.x() - x0;
+    const double dy = c.y() - y0;
+    points.emplace_back(dx * cos_d - dy * sin_d + point.x(),
+                        dx * sin_d + dy * cos_d + point.y());
+  }
+  return pnc::Polygon2d(points);
+}
+
+pnc::Polygon2d Obstacle::BuildConvexPolygon(
+    const pnc::PerceptionObstacle& perception_obstacle) {
+  if (perception_obstacle.polygon_point_size() < 3) {
+    return pnc::Polygon2d();
+  }
+  std::vector<pnc::Vec2d> points;
+  points.reserve(perception_obstacle.polygon_point_size());
+  for (const auto& pt : perception_obstacle.polygon_point()) {
+    points.emplace_back(pt.x(), pt.y());
+  }
+  pnc::Polygon2d polygon(points);
+  if (!polygon.is_convex()) {
+    AWARN << "obstacle " << perception_obstacle.id()
+          << " polygon is not convex, use convex hull. points: "
+          << perception_obstacle.polygon_point_size();
+    if (!polygon.ComputeConvexHull()) {
+      return pnc::Polygon2d();
+    }
+  }
+  return polygon;
+}
+
 std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     const pnc::PredictionObstacles& predictions) {
   std::list<std::unique_ptr<Obstacle>> obstacles;
@@ -208,7 +237,8 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
   to.x = localize_pose.x;
   to.y = localize_pose.y;
   to.heading = localize_pose.heading;
-  
+  int occ_count = 0;
+
   for (const auto& prediction_obstacle : predictions.prediction_obstacle()) {
     pnc::PredictionObstacle temp_prediction_obstacle;
     temp_prediction_obstacle.CopyFrom(prediction_obstacle);
@@ -234,11 +264,57 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
     temp_prediction_obstacle.mutable_perception_obstacle()->mutable_position()->set_x(point.x()),
     temp_prediction_obstacle.mutable_perception_obstacle()->mutable_position()->set_y(point.y()),
     temp_prediction_obstacle.mutable_perception_obstacle()->set_heading(point.theta());
-    
+
+    auto* perception_obstacle =
+        temp_prediction_obstacle.mutable_perception_obstacle();
+    if (!FLAGS_use_utm_coordinate) {
+      for (auto& pt : *perception_obstacle->mutable_polygon_point()) {
+        double x = pt.x();
+        double y = pt.y();
+        pnc::PathPointPropagate(from, to, &x, &y);
+        pt.set_x(x);
+        pt.set_y(y);
+      }
+    }
+    // 先判类型再整理多边形：凸包写回 polygon_point，无效就清空，构造时不再重复报 warn
+    const bool is_occ = IsPolygonOnlyObstacle(*perception_obstacle);
+    const pnc::Polygon2d polygon = BuildConvexPolygon(*perception_obstacle);
+    perception_obstacle->clear_polygon_point();
+    if (polygon.is_convex()) {
+      for (const auto& c : polygon.corners()) {
+        auto* pt = perception_obstacle->add_polygon_point();
+        pt->set_x(c.x());
+        pt->set_y(c.y());
+      }
+    }
+    if (is_occ && !polygon.is_convex()) {
+      AWARN << "polygon-only obstacle " << perception_id
+            << " has no valid polygon, skip.";
+      continue;
+    }
+    // 仅多边形目标按速度判静止，其余沿用上游
+    const bool is_static =
+        is_occ ? std::hypot(perception_obstacle->velocity().x(),
+                            perception_obstacle->velocity().y()) <
+                     kOccStaticSpeed
+               : temp_prediction_obstacle.is_static();
+    // 上游护栏这类目标 id 全是 -1：按帧内序号另起 id，也不算虚拟障碍物
+    const std::string obstacle_id =
+        is_occ ? "occ_" + std::to_string(occ_count++) : perception_id;
+    auto add_obstacle = [&](Obstacle* const obstacle) {
+      if (is_occ) {
+        obstacle->is_virtual_ = false;
+      } else {
+        obstacle->use_polygon_geometry_ =
+            FLAGS_use_polygon_for_sized_obstacle &&
+            obstacle->polygon_.is_convex();
+      }
+      obstacles.emplace_back(obstacle);
+    };
+
     if (temp_prediction_obstacle.prediction_trajectory().empty()) {
-      obstacles.emplace_back(
-          new Obstacle(perception_id, temp_prediction_obstacle.perception_obstacle(),
-                       temp_prediction_obstacle.is_static()));
+      add_obstacle(new Obstacle(obstacle_id, *perception_obstacle, is_static,
+                                false, is_occ));
       continue;
     }
 
@@ -270,98 +346,15 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
         continue;
       }
       //TODO,imagine obstacle has one trajectory.
-      const std::string obstacle_id = perception_id;
-
-      obstacles.emplace_back(new Obstacle(
-          obstacle_id, temp_prediction_obstacle.perception_obstacle(),
-          prediction_trajectory->trajectory(),
-          temp_prediction_obstacle.is_static(),
-          prediction_trajectory->maneuver_type()));
+      add_obstacle(new Obstacle(
+          obstacle_id, *perception_obstacle,
+          prediction_trajectory->trajectory(), is_static,
+          prediction_trajectory->maneuver_type(), false, is_occ));
       ++trajectory_index;
     }
   }
+  ADEBUG << "polygon-only obstacle size: " << occ_count;
   return obstacles;
-}
-
-std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
-    const std::vector<pnc::occ::OBB>& boxes) {
-  std::list<std::unique_ptr<Obstacle>> obstacles;
-  for (const auto& occ_box : boxes) {
-
-    pnc::PerceptionObstacle perception_obstacle;
-    TransformOccBoxToPerceptionObstacle(occ_box, &perception_obstacle);
-    
-    std::string id = "occ_" + std::to_string(occ_box.id);
-    double occ_speed = std::hypot(occ_box.velocity.x(), occ_box.velocity.y());
-    bool is_static = occ_speed < 0.5;
-
-    bool is_lead_vehicle = occ_box.platoon_veh_order == 0;
-    obstacles.emplace_back(
-        new Obstacle(id, perception_obstacle, true, is_lead_vehicle, true,
-                     occ_box));
-  }
-  return obstacles;
-}
-
-void Obstacle::TransformOccBoxToPerceptionObstacle(
-    const pnc::occ::OBB& occ_box,
-    pnc::PerceptionObstacle* const perception_obstacle) {
-  double length = occ_box.half_u * 2.0;
-  double width = occ_box.half_v * 2.0;
-  double half_length = occ_box.half_u;
-  double half_width = occ_box.half_v;
-
-  perception_obstacle->set_id(occ_box.id);
-
-  perception_obstacle->mutable_position()->set_x(occ_box.center[0]);
-  perception_obstacle->mutable_position()->set_y(occ_box.center[1]);
-  perception_obstacle->mutable_position()->set_z(0);
-
-  perception_obstacle->set_heading(occ_box.heading);
-
-  perception_obstacle->mutable_velocity()->set_x(occ_box.velocity.x());
-  perception_obstacle->mutable_velocity()->set_y(occ_box.velocity.y());
-  perception_obstacle->mutable_velocity()->set_z(occ_box.velocity.z());
-
-  perception_obstacle->mutable_acceleration()->set_x(occ_box.acceleration.x());
-  perception_obstacle->mutable_acceleration()->set_y(occ_box.acceleration.y());
-  perception_obstacle->mutable_acceleration()->set_z(occ_box.acceleration.z());
-  
-  perception_obstacle->set_length(length);
-  perception_obstacle->set_width(width);
-  perception_obstacle->set_height(0.0);
-  
-  double cos_heading = std::cos(occ_box.heading);
-  double sin_heading = std::sin(occ_box.heading);
-  const double dx1 = cos_heading * half_length;
-  const double dy1 = sin_heading * half_length;
-  const double dx2 = sin_heading * half_width;
-  const double dy2 = -cos_heading* half_width;
-  perception_obstacle->clear_polygon_point();
-  auto* corner_pt = perception_obstacle->add_polygon_point();
-  corner_pt->set_x(occ_box.center[0] + dx1 - dx2);
-  corner_pt->set_y(occ_box.center[1] + dy1 - dy2);
-  corner_pt->set_z(0.0);
-
-  corner_pt = perception_obstacle->add_polygon_point();
-  corner_pt->set_x(occ_box.center[0] - dx1 - dx2);
-  corner_pt->set_y(occ_box.center[1] - dy1 - dy2);
-  corner_pt->set_z(0.0);
-
-  corner_pt = perception_obstacle->add_polygon_point();
-  corner_pt->set_x(occ_box.center[0] - dx1 + dx2);
-  corner_pt->set_y(occ_box.center[1] - dy1 + dy2);
-  corner_pt->set_z(0.0);
-
-  corner_pt = perception_obstacle->add_polygon_point();
-  corner_pt->set_x(occ_box.center[0] + dx1 + dx2);
-  corner_pt->set_y(occ_box.center[1] + dy1 + dy2);
-  corner_pt->set_z(0.0);
-
-  perception_obstacle->set_type(occ_box.type);
-  perception_obstacle->set_sub_type(occ_box.sub_type);
-  perception_obstacle->set_height_above_ground(0.5);
-  perception_obstacle->set_message_source(0);
 }
 
 std::unique_ptr<Obstacle> Obstacle::CreateObstacle(
@@ -437,17 +430,19 @@ bool Obstacle::IsValidPerceptionObstacle(
            << obstacle.whole_ass_status() << ", id: " << obstacle.id();
     return false;
   }
-  if (obstacle.length() <= 0.0) {
+  // 仅多边形目标没有长宽高，这几项不查
+  const bool is_polygon_only = IsPolygonOnlyObstacle(obstacle);
+  if (!is_polygon_only && obstacle.length() <= 0.0) {
     AERROR << "invalid obstacle length:" << obstacle.length()
            << ", id: " << obstacle.id();
     return false;
   }
-  if (obstacle.width() <= 0.0) {
+  if (!is_polygon_only && obstacle.width() <= 0.0) {
     AERROR << "invalid obstacle width:" << obstacle.width()
            << ", id: " << obstacle.id();
     return false;
   }
-  if (obstacle.height() <= 0.0) {
+  if (!is_polygon_only && obstacle.height() <= 0.0) {
     AERROR << "invalid obstacle height:" << obstacle.height()
            << ", id: " << obstacle.id();
     return false;
@@ -459,7 +454,8 @@ bool Obstacle::IsValidPerceptionObstacle(
              << obstacle.velocity().DebugString() << ", id: " << obstacle.id();
       return false;
     }
-    if (obstacle.length() <= 1.0 && obstacle.width() <= 1.0 &&
+    if (!is_polygon_only && obstacle.length() <= 1.0 &&
+        obstacle.width() <= 1.0 &&
         std::hypot(obstacle.velocity().x(), obstacle.velocity().y()) > 10.0) {
       AERROR << "invalid obstacle velocity:"
              << obstacle.velocity().DebugString() << ", id: " << obstacle.id();
@@ -474,6 +470,12 @@ bool Obstacle::IsValidPerceptionObstacle(
     }
   }
   return true;
+}
+
+bool Obstacle::IsPolygonOnlyObstacle(
+    const pnc::PerceptionObstacle& obstacle) {
+  return obstacle.length() <= 0.0 && obstacle.width() <= 0.0 &&
+         obstacle.polygon_point_size() >= 3;
 }
 
 std::unique_ptr<Obstacle> Obstacle::CreateStaticVirtualObstacles(

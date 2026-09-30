@@ -183,12 +183,6 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::safety_control_callback, this,
                     std::placeholders::_1));
 
-  std::string occ_topic = SubTopic("/perception/em/occ_polygons");
-  sub_occ_ = _node->CreateSubscriber<perception_em_msgs::msg::OccObstacles>(
-          occ_topic,
-          std::bind(&PlanningNode::occ_callback, this,
-                    std::placeholders::_1));           
-
   // 12. Susbcribe toll gate barrier arm status
   std::string toll_access_topic = SubTopic("/perception/nn/tan");
   sub_toll_access_ =
@@ -245,7 +239,6 @@ void PlanningNode::InitLocalView() {
   local_view_.platoon_state = std::make_shared<deepway::pnc::PlatoonState>();
   local_view_.control_command = std::make_shared<deepway::control::ControlCommand>();
   local_view_.safety_output = std::make_shared<deepway::pnc::SafetyOutput>();
-  local_view_.occ_obstacles = std::make_shared<deepway::pnc::EmOccObstacles>();
 }
 
 void PlanningNode::DeclareParameter() {
@@ -538,13 +531,6 @@ void PlanningNode::toll_access_callback(
   deepway::pnc::TollAccessConversion(msg, local_view_.toll_access.get());
   // ADEBUG << "Receive toll access message: "
   //        << local_view_.toll_access->ShortDebugString();
-}
-
-void PlanningNode::occ_callback(
-   const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg) {
-  std::unique_lock<std::shared_mutex> lock(
-      deepway::planning::LocalView::occ_obstacles_mutex);
-  deepway::pnc::EmOccObstaclesConversion(msg, local_view_.occ_obstacles.get());
 }
 
 void PlanningNode::PublishReferenceLins() {

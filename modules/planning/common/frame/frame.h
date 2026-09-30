@@ -22,7 +22,6 @@
 #include "em_lane.pb.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/follow_vehicle.h"
-#include "common/occ/polygon_decomposer.h"
 #include "eudm.pb.h"
 namespace deepway {
 namespace planning {
@@ -305,7 +304,6 @@ class Frame {
   static pnc::GlobalLocalizeState last_global_localization_state_;
 
   IndexedFollowVehicles follow_vehicles_;
-  pnc::occ::PolygonDecomposer polygon_decomposer_;
 
   planning::EudmData eudm_data_;
 };

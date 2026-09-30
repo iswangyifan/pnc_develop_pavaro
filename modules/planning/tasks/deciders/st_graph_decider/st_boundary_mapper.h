@@ -57,10 +57,6 @@ class StBoundaryMapper {
   bool CheckOccOverlap(const pnc::PathPoint& path_point,
                        pnc::Polygon2d& occ_polygon);
 
-  pnc::Polygon2d GetOccPolygon(
-      const Obstacle& obstacle,
-      const pnc::TrajectoryPoint& traj_point) const;
-
   pnc::Box2d GenerateTractorBox(
     const pnc::PathPoint& path_point, const double l_buffer);
   

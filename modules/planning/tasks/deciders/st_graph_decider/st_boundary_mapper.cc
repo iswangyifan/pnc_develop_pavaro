@@ -506,9 +506,9 @@ bool StBoundaryMapper::GetOverlapBoundaryPoints(
              << ", " << obs_trajectory_point.path_point().theta() * 57.3;
       // ADEBUG << "match_point: " << match_point.x() << ", " << match_point.y();
       // ADEBUG << "obs_box: " << obs_box.DebugString();
-      if (obstacle.is_occ() &&
-          !obstacle.original_occ_polygon().outer().empty()) {
-        pnc::Polygon2d occ_polygon = GetOccPolygon(obstacle, obs_trajectory_point);
+      if (obstacle.is_occ()) {
+        pnc::Polygon2d occ_polygon =
+            obstacle.GetPolygon(obs_trajectory_point.path_point());
         if (!CheckOccOverlap(match_point, occ_polygon)) {
           ADEBUG << "obstacle trajectory point is out of range";
           continue;
@@ -687,41 +687,6 @@ bool StBoundaryMapper::CheckOverlap(const pnc::PathPoint& path_point,
   //   }
   // }
   return  is_overlap;
-}
-
-pnc::Polygon2d StBoundaryMapper::GetOccPolygon(
-    const Obstacle& obstacle,
-    const pnc::TrajectoryPoint& traj_point) const {
-  const auto& original_polygon = obstacle.original_occ_polygon();
-  const auto& perception_obstacle = obstacle.perception_obstacle();
-
-  // Compute the transform from original perception position to trajectory point position
-  double origin_x = perception_obstacle.position().x();
-  double origin_y = perception_obstacle.position().y();
-  double origin_theta = perception_obstacle.heading();
-
-  double traj_x = traj_point.path_point().x();
-  double traj_y = traj_point.path_point().y();
-  double traj_theta = traj_point.path_point().theta();
-
-  double d_theta = traj_theta - origin_theta;
-  double cos_d_theta = std::cos(d_theta);
-  double sin_d_theta = std::sin(d_theta);
-
-  // Transform each point of the original polygon:
-  // 1. Translate to origin-relative coordinates
-  // 2. Rotate by heading difference
-  // 3. Translate to trajectory point position
-  std::vector<pnc::Vec2d> transformed_points;
-  for (const auto& pt : original_polygon.outer()) {
-    double rel_x = pt.x() - origin_x;
-    double rel_y = pt.y() - origin_y;
-    double new_x = rel_x * cos_d_theta - rel_y * sin_d_theta + traj_x;
-    double new_y = rel_x * sin_d_theta + rel_y * cos_d_theta + traj_y;
-    transformed_points.emplace_back(new_x, new_y);
-  }
-
-  return pnc::Polygon2d(transformed_points);
 }
 
 bool StBoundaryMapper::CheckOccOverlap(

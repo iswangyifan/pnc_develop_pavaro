@@ -201,26 +201,32 @@ std::vector<const EudmTrajectory*> TrajectoryEvaluator::ResolvePredictions(
   return trajs;
 }
 
-pnc::Box2d TrajectoryEvaluator::ObstacleBoxAt(const Obstacle* const obs,
-                                              const EudmTrajectory* const traj,
-                                              const double eudm_t0,
-                                              const int step,
-                                              const double time) const {
+pnc::PathPoint TrajectoryEvaluator::ObstaclePointAt(
+    const Obstacle* const obs, const EudmTrajectory* const traj,
+    const double eudm_t0, const int step, const double time) const {
   if (traj != nullptr) {
     const int k = std::min(
         step, static_cast<int>(task_config_.horizon() * 0.7));
     State s;
     if (InterpolateEudmState(*traj, eudm_t0 + k * task_config_.time_step(),
                              &s)) {
-      // 复用 Obstacle::GetBoundingBox，中心/朝向/长宽口径与原始预测路径一致。
       pnc::PathPoint pt;
       pt.set_x(s(0));
       pt.set_y(s(1));
       pt.set_theta(s(2));
-      return obs->GetBoundingBox(pt);
+      return pt;
     }
   }
-  return obs->GetBoundingBoxAtTime(time);
+  return obs->GetPointAtTime(time).path_point();
+}
+
+pnc::Box2d TrajectoryEvaluator::ObstacleBoxAt(const Obstacle* const obs,
+                                              const EudmTrajectory* const traj,
+                                              const double eudm_t0,
+                                              const int step,
+                                              const double time) const {
+  // 复用 Obstacle::GetBoundingBox，中心/朝向/长宽口径与原始预测路径一致。
+  return obs->GetBoundingBox(ObstaclePointAt(obs, traj, eudm_t0, step, time));
 }
 
 bool TrajectoryEvaluator::CheckCollision(
@@ -507,11 +513,18 @@ double TrajectoryEvaluator::ComputeSafetyCost(
       if (obstacle->is_occ() || time > t_last[j] + 1e-6) {
         continue;
       }
-      pnc::Box2d obst_box =
-          ObstacleBoxAt(obstacle, eudm_trajs[j], eudm_t0, i, time);
+      const pnc::PathPoint obst_pt =
+          ObstaclePointAt(obstacle, eudm_trajs[j], eudm_t0, i, time);
       double lon_distance, lat_distance;
-      pnc::Box2d::ComputeLonLatGap(ego_box, obst_box, &lon_distance,
-                                   &lat_distance); 
+      if (obstacle->use_polygon_geometry()) {
+        pnc::Box2d::ComputeLonLatGap(ego_box,
+                                     obstacle->GetPolygon(obst_pt).corners(),
+                                     &lon_distance, &lat_distance);
+      } else {
+        pnc::Box2d::ComputeLonLatGap(ego_box,
+                                     obstacle->GetBoundingBox(obst_pt),
+                                     &lon_distance, &lat_distance);
+      }
       if (lon_distance < lon_thres && lat_distance < lat_thres) {
         cost += ((lon_thres - lon_distance) / lon_thres) * 
                 ((lat_thres - lat_distance) / lat_thres) * discount;

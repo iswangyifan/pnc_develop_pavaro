@@ -147,7 +147,9 @@ void TargetVehicle::FindTargetVehicleByPosition() {
     ADEBUG << "obs[" << obstacle->id()
            << "], type: " << obstacle->perception_obstacle().type()
            << ", sub_type: " << obstacle->perception_obstacle().sub_type();
-    if (obstacle->perception_obstacle().type() !=
+    // 仅多边形目标没有 box，不当跟随目标
+    if (obstacle->is_occ() ||
+        obstacle->perception_obstacle().type() !=
             pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
       continue;
     }
@@ -206,8 +208,9 @@ void TargetVehicle::FindTargetVehicleByLane() {
   pnc::SLPoint ego_sl, obs_sl;
   ego_ref_line_->XYToSL(ego_pos_, &ego_sl);
   for (const auto& obstacle : obstacles_) {
-    if (obstacle->perception_obstacle().type() !=
-        pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
+    if (obstacle->is_occ() ||
+        obstacle->perception_obstacle().type() !=
+            pnc::PerceptionObstacle::Type::PerceptionObstacle_Type_VEHICLE) {
       continue;
     }
     double obs_x = obstacle->perception_obstacle().position().x();

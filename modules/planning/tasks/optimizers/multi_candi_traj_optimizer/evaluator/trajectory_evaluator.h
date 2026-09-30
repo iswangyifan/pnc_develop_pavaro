@@ -108,7 +108,11 @@ class TrajectoryEvaluator {
       const std::vector<const Obstacle*>& obstacles,
       const EudmScenario* scenario) const;
 
-  // 第 step 步的障碍物包围盒：有 EUDM 推演就用推演位姿，否则回退原始预测。
+  // 第 step 步的障碍物位姿：有 EUDM 推演就用推演位姿，否则回退原始预测。
+  pnc::PathPoint ObstaclePointAt(const Obstacle* obs, const EudmTrajectory* traj,
+                                 double eudm_t0, int step, double time) const;
+
+  // 第 step 步的障碍物包围盒，位姿同 ObstaclePointAt。
   pnc::Box2d ObstacleBoxAt(const Obstacle* obs, const EudmTrajectory* traj,
                            double eudm_t0, int step, double time) const;
 

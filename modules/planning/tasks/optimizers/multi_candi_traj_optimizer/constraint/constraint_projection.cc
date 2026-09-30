@@ -54,7 +54,7 @@ constexpr double kConflictRange = 3.0;  // m
 
 // OCC 的安全余量。它静止且轮廓来自感知多边形，不需要跟车距离。
 constexpr double kLonSafetyMarginOcc = 1.0;  // m
-constexpr double kLatSafetyMarginOcc = 0.2;  // m
+constexpr double kLatSafetyMarginOcc = 0.4;  // m
 
 // 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。
 constexpr double kStepPruneDriftMargin = 5.0;  // m

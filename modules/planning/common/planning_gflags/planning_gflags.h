@@ -115,8 +115,6 @@ DECLARE_bool(ignore_trailer_message_delay);
 DECLARE_double(trailer_msg_delay_threshold);
 DECLARE_bool(ignore_routing_message_delay);
 DECLARE_double(routing_msg_delay_threshold);
-DECLARE_bool(ignore_occ_message_delay);
-DECLARE_double(occ_msg_delay_threshold);
 DECLARE_double(v2v_localize_msg_delay_threshold);
 
 DECLARE_double(fallback_counter_threshold);
@@ -183,6 +181,9 @@ DECLARE_bool(enable_direct_use_v2v_acceleration);
 
 // 是否要在非收费站场景下使用occ进行路径规划
 DECLARE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario);
+
+// 有长宽的目标是否改用融合多边形做几何
+DECLARE_bool(use_polygon_for_sized_obstacle);
 
 // 是否打开eudm打印
 DECLARE_bool(enable_eudm_debug_print);

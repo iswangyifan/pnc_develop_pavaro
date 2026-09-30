@@ -24,7 +24,6 @@
 #include "control.pb.h"
 #include "safety_output.pb.h"
 #include "occpnc_detection.pb.h"
-#include "em_occ_obstacle.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -52,7 +51,6 @@ struct LocalView {
   static inline std::shared_mutex platoon_state_mutex = {};
   static inline std::shared_mutex control_mutex = {};
   static inline std::shared_mutex safety_output_mutex = {};
-  static inline std::shared_mutex occ_obstacles_mutex = {};
   static inline std::shared_mutex master_control_mutex = {};
 
   std::shared_ptr<pnc::PredictionObstacles> prediction_obstacles;
@@ -71,7 +69,6 @@ struct LocalView {
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<pnc::SafetyOutput> safety_output;
-  std::shared_ptr<pnc::EmOccObstacles> occ_obstacles;
   // 从板最近一次收到主板 /pnc/control 的时刻，0 表示没收到过
   double master_control_time = 0.0;
   
@@ -219,16 +216,6 @@ struct LocalView {
       } else {
         this->safety_output =
             std::make_shared<pnc::SafetyOutput>(*(local_view.safety_output));
-      }
-    }
-
-    if (local_view.occ_obstacles) {
-      std::shared_lock<std::shared_mutex> lock(occ_obstacles_mutex);
-      if (this->occ_obstacles) {
-        *(this->occ_obstacles) = *(local_view.occ_obstacles);
-      } else {
-        this->occ_obstacles =
-            std::make_shared<pnc::EmOccObstacles>(*(local_view.occ_obstacles));
       }
     }
 

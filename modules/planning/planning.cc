@@ -279,12 +279,6 @@ bool Planning::CheckInput() {
     is_input_ok = false;
   }
 
-  if (!local_view_.occ_obstacles->has_header()) {
-    AERROR << "Input occ is not ready!";
-    Alarm::Instance()->AddErrorType(ErrorType::kOccLost);
-    // is_input_ok = false;
-  }
-
   const double now = pnc::Time::NowInSeconds();
 
   if (std::fabs(now - local_view_.localization->header().timestamp_sec()) >
@@ -404,16 +398,6 @@ bool Planning::CheckInput() {
     }
   }
 
-  if (std::fabs(now - local_view_.occ_obstacles->header().timestamp_sec()) > 
-          FLAGS_occ_msg_delay_threshold) {
-    AERROR << "Input occ is delay! delay time: "
-           << now - local_view_.occ_obstacles->header().timestamp_sec();
-    Alarm::Instance()->AddErrorType(ErrorType::kOccDelay);
-    if (!FLAGS_ignore_occ_message_delay) {
-      is_input_ok = false;
-    }
-  }
-  
   if (std::fabs(now - local_view_.routing->header().timestamp_sec()) > 
           FLAGS_routing_msg_delay_threshold) {
     AERROR << "Input routing is delay! delay time: "

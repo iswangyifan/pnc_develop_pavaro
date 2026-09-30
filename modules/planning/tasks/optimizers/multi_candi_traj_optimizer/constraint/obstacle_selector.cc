@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_set>
 #include <utility>
 
 namespace deepway {
@@ -33,49 +32,45 @@ bool ObstacleSelector::IsPlatoonLeader(const Obstacle* const obs_ptr) {
          obs_ptr->id() == lead->obstacle_ptr()->id();
 }
 
-std::vector<pnc::Vec2d> ObstacleSelector::ToVec2d(
-    const std::vector<PolyPoint>& pts) {
-  std::vector<pnc::Vec2d> out;
-  out.reserve(pts.size());
-  for (const auto& p : pts) {
-    out.emplace_back(p.x(), p.y());
-  }
-  return out;
-}
-
-// occ 的本体轮廓：直接取感知发来的原始多边形，不用分解出的叶子 OBB——叶子只
-// 覆盖物体的一部分，而且是对多边形的有损拟合。上游保证凸，这里仍走一遍
-// is_convex/ComputeConvexHull：不花钱，既是守卫，又顺手抹掉近共线点。
-// 原点取轮廓重心，pose 的航向取 0，与"轮廓已在世界系"自洽。
+// occ 的本体轮廓：Obstacle 里的多边形已是凸包。原点取轮廓重心，pose 的航向
+// 取 0，与"轮廓已在世界系"自洽。
 bool ObstacleSelector::OccBodyOutline(const Obstacle& obs,
                                       std::vector<PolyPoint>* const local,
                                       State* const pose) {
-  std::vector<pnc::Vec2d> pts;
-  const auto& ring = obs.original_occ_polygon().outer();
-  pts.reserve(ring.size());
-  for (const auto& p : ring) {
-    pts.emplace_back(p.x(), p.y());
-  }
-  // boost 的环是闭合的，末点与首点重合，去掉免得算出零面积边
-  if (pts.size() >= 2 && pts.front().DistanceTo(pts.back()) < 1e-9) {
-    pts.pop_back();
-  }
-  pnc::Polygon2d poly(pts);
-  if (poly.num_of_corners() < 3 ||
-      (!poly.is_convex() && !poly.ComputeConvexHull())) {
+  const auto& corners = obs.polygon().corners();
+  if (!obs.polygon().is_convex() || corners.size() < 3) {
     return false;
   }
   PolyPoint center(0.0, 0.0);
-  for (const auto& c : poly.corners()) {
+  for (const auto& c : corners) {
     center += PolyPoint(c.x(), c.y());
   }
-  center /= static_cast<double>(poly.num_of_corners());
+  center /= static_cast<double>(corners.size());
   local->clear();
-  local->reserve(poly.num_of_corners());
-  for (const auto& c : poly.corners()) {
+  local->reserve(corners.size());
+  for (const auto& c : corners) {
     local->emplace_back(c.x() - center.x(), c.y() - center.y());
   }
   *pose = State(center.x(), center.y(), 0.0, 0.0);
+  return true;
+}
+
+bool ObstacleSelector::PolygonBodyLocal(const Obstacle& obs,
+                                        std::vector<PolyPoint>* const local) {
+  const auto& corners = obs.polygon().corners();
+  if (!obs.polygon().is_convex() || corners.size() < 3) {
+    return false;
+  }
+  const auto& po = obs.perception_obstacle();
+  const double cos_h = std::cos(po.heading());
+  const double sin_h = std::sin(po.heading());
+  local->clear();
+  local->reserve(corners.size());
+  for (const auto& c : corners) {
+    const double dx = c.x() - po.position().x();
+    const double dy = c.y() - po.position().y();
+    local->emplace_back(dx * cos_h + dy * sin_h, -dx * sin_h + dy * cos_h);
+  }
   return true;
 }
 
@@ -154,9 +149,6 @@ bool ObstacleSelector::Select(
     has_leader_sl = reference_line_info->reference_line().GetSLBoundary(
         lead_vehicle->obstacle_ptr()->bounding_box(), &leader_sl);
   }
-  // 同一个 occ 切出的每个叶子 OBB 都是一个独立障碍物，且各带一份完整原始
-  // 多边形。约束用原始多边形，所以每个 occ 只取一次。
-  std::unordered_set<int> seen_occ;
   for (const auto& obs_ptr : obstacles) {
     if (obs_ptr == nullptr || obs_ptr->is_virtual()) {
       continue;
@@ -176,27 +168,19 @@ bool ObstacleSelector::Select(
       //   continue;
       // }
 
-      if (frame->planning_start_point().v() > 30.0 / 3.6) {
+      if (frame->planning_start_point().v() > 36.0 / 3.6) {
         continue;
       }
-      
-      // 取哪个叶子都一样：属性全部继承自同一个父 occ
-      if (!seen_occ.insert(obs_ptr->occ_obb().occ_obstacle_id).second) {
-        continue;
-      }
+
+      // occ 没有 box，轮廓取不到就不进约束
       use_occ_polygon = OccBodyOutline(*obs_ptr, &occ_local, &occ_pose);
-      // ADEBUG << "obstacle[" << obs_ptr->id() << "] is occ, use_occ_polygon: "
-      //        << use_occ_polygon << ", pose: " << occ_pose.transpose();
+      if (!use_occ_polygon) {
+        continue;
+      }
     }
 
-    SLBoundary sl_boundary = obs_ptr->sl_boundary();
-    // 叶子 OBB 的 SL 只是物体的一部分，下面几道基于 SL 的过滤会按错的范围判
-    if (use_occ_polygon &&
-        !reference_line_info->reference_line().GetSLBoundary(
-            ToVec2d(PlaceOutline(occ_local, occ_pose(0), occ_pose(1), 0.0)),
-            &sl_boundary)) {
-      continue;
-    }
+    // 用多边形几何的目标，SL 已按多边形算好
+    const SLBoundary& sl_boundary = obs_ptr->sl_boundary();
 
     // 后方障碍物只有拿得到 EUDM 交互推演时才进约束
     const EudmTrajectory* eudm_traj = FindEudmPrediction(obs_ptr);
@@ -275,9 +259,11 @@ bool ObstacleSelector::Select(
     obs.obstacle_ptr = obs_ptr;
     FillLeadFlags(frame, obs_ptr->id(), &obs.is_lead);
 
+    // FLAG 打开的有长宽目标：多边形挂在自身位姿上，随预测位姿摆放
     if (use_occ_polygon) {
       obs.body_local = std::move(occ_local);
-    } else {
+    } else if (!obs_ptr->use_polygon_geometry() ||
+               !PolygonBodyLocal(*obs_ptr, &obs.body_local)) {
       double obst_length = obs_ptr->perception_obstacle().length();
       double obst_width = obs_ptr->perception_obstacle().width();
       if (obs_ptr->perception_obstacle().type() ==
@@ -305,7 +291,7 @@ bool ObstacleSelector::Select(
       if (!IsRelevant(obs, X_ref, conflict_range)) {
         continue;
       }
-      selected->push_back(std::move(obs));
+    selected->push_back(std::move(obs));
       continue;
     }
     const bool short_pred =
@@ -405,7 +391,7 @@ bool ObstacleSelector::IsRelevant(const ConstraintObstacle& obs,
                                   const double conflict_range) const {
   // 碰撞多边形含在以障碍物位姿原点为心、两者外接半径之和为半径的圆内。√2 是
   // SignedDistance 作为真实距离下界的最坏比值（最近特征为顶点）。
-  // occ 用的余量（1.0/0.2）恒小于这里的速度相关余量，所以对 occ 也是保守的。
+  // occ 用的余量（1.0/0.4）恒小于这里的速度相关余量，所以对 occ 也是保守的。
   const double v = X_ref[0](3);
   const double reach =
       EgoCollisionReach(truck_config_,

@@ -183,8 +183,6 @@ DEFINE_bool(ignore_trailer_message_delay, true, "ignore trailer angle message de
 DEFINE_double(trailer_msg_delay_threshold, 0.5, "trailer msg delay threshold, unit: s.");
 DEFINE_bool(ignore_routing_message_delay, true, "ignore routing message delay.");
 DEFINE_double(routing_msg_delay_threshold, 1.0, "trailer msg delay threshold, unit: s.");
-DEFINE_bool(ignore_occ_message_delay, true, "ignore occ message delay.");
-DEFINE_double(occ_msg_delay_threshold, 1.0, "occ msg delay threshold, unit: s.");
 DEFINE_double(v2v_localize_msg_delay_threshold, 0.5, "v2v localize msg delay threshold, unit: s.");
 
 DEFINE_double(fallback_counter_threshold, 10, "fallback counter threshold");
@@ -257,6 +255,9 @@ DEFINE_bool(enable_direct_use_v2v_acceleration, false, "Enable direct use of V2V
 
 // 是否要在非收费站场景下使用occ进行路径规划
 DEFINE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario, false, "Enable use of OCC in path planning in non-toll gate scenario flag");
+
+// 有长宽的目标是否改用融合多边形做几何（SL 边界、MCTO 约束和评价）
+DEFINE_bool(use_polygon_for_sized_obstacle, false, "use fused polygon instead of box for obstacles with length and width");
 
 }  // namespace planning
 } // namesapce deepway
