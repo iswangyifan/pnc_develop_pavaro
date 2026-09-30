@@ -632,14 +632,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       trajectory_message_->scenario_status().scenario_type() ==
           pnc::ScenarioType::PLATOON_TOLL_GATE && 
       is_bosch_ebs) {
-    stop_point_distance = trajectory_message_->min_stop_distance() - 1.43; // 收费站偏移距离，需根据实车数据修改
+    min_stop_distance_ = trajectory_message_->min_stop_distance();
+    stop_point_distance = trajectory_message_->min_stop_distance() - 1.50; // 收费站偏移距离，需根据实车数据修改，停止墙距收费站窗口偏移距离
     double planning_latency = pnc::Time::NowInMilliSeconds() -
                               trajectory_message_->header().timestamp_sec() * 1000.0;
     stop_point_distance -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
     double tar_speed = 0.0;
     
     bool is_stop_point_valid = false;
-    if (stop_point_distance >= -0.5) {
+    if (min_stop_distance_ >= 0.0) {  // 规划发过来的信号>=0.0，-1为无效值
       theshold_switching_stop_point_++;
       if (theshold_switching_stop_point_ > 101) {
         theshold_switching_stop_point_ = 101;
@@ -685,8 +686,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_stop_point);
     } 
-    if (trajectory_message_->min_stop_distance() <= 1.43 && 
-      pnc::TruckStateProvider::speed() < 0.3) {
+    if (min_stop_distance_ <= 1.50 && 
+      pnc::TruckStateProvider::speed() < 0.3 &&
+      is_stop_point_valid) {
       acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, -2.8);
     }
     acceleration_cmd =  acceleration_cmd_for_stop_point;
