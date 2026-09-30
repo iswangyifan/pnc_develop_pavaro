@@ -161,6 +161,7 @@ export interface ObstacleDebug {
   type?: number | null;
   sub_type?: number | null;
   is_static?: boolean | null;
+  is_in_ego_lane?: boolean | null;
   classification?: string | null;
   classification_reason?: string | null;
   used_by_freespace?: boolean | null;
