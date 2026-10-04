@@ -501,7 +501,13 @@ void LaneFollowDcpTree::CalculateMainIntention(
     Frame* const frame) {
   for (auto iter = action_sequences_.begin(); iter != action_sequences_.end(); ++iter) {
     bool lane_change = false;
-    for (int i = 0; i < iter->dcp_actions_size(); ++i) {
+    // Layer 0 is the ongoing action and is never simulated by the forward
+    // simulation (which starts from layer 1), so the main intention of a
+    // sequence is defined by the second layer (index 1) and the layers after
+    // it.  Scanning from layer 0 would let the ongoing action override the
+    // sequence identity (e.g. a sequence that switches to LANE_KEEPING at
+    // layer 1 would still be labelled PLATOON_FOLLOWING).
+    for (int i = 1; i < iter->dcp_actions_size(); ++i) {
       if (iter->dcp_actions(i).lat_action() == EudmLatAction::LANE_CHANGE_LEFT) {
         iter->set_target_lane_id(frame->GetLeftReferenceLineInfo()->reference_line().id());
         iter->set_main_lon_action(iter->dcp_actions(i).lon_action());
@@ -526,8 +532,11 @@ void LaneFollowDcpTree::CalculateMainIntention(
       }
     }
     if (!lane_change) {
+      // Keep main_lat_action / main_lon_action consistent with the second
+      // layer (index 1); fall back to layer 0 only if it does not exist.
+      const int main_idx = iter->dcp_actions_size() > 1 ? 1 : 0;
       iter->set_target_lane_id(frame->ego_lane_id());
-      iter->set_main_lon_action(iter->dcp_actions(0).lon_action());
+      iter->set_main_lon_action(iter->dcp_actions(main_idx).lon_action());
       iter->set_main_lat_action(EudmLatAction::LANE_KEEPING);
     }
   }
