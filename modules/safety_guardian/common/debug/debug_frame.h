@@ -211,6 +211,7 @@ struct DebugOccPolygon {
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
+  int32_t fusion_state = 0;
   std::string source;
   bool is_virtual = false;
   std::vector<DebugPoint2D> points;

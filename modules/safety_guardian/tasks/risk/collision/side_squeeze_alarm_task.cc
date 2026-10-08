@@ -473,10 +473,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       ADEBUG << "side squeeze skip id=" << obstacle.id << " cut_in";
       continue;
     }
-    // Side alarms/actions require ego_left_area or ego_right_area.
+    // Soft TTC / side-collision need ego_left/right_area. Occupancy (when
+    // occupancy_require_high_risk_area) needs only the 2 m high-risk hug band.
     const bool left_area = classified_alarm::InSideArea(obstacle, true);
     const bool right_area = classified_alarm::InSideArea(obstacle, false);
-    if (!left_area && !right_area) {
+    const bool left_high_risk =
+        classified_alarm::InHighRiskSideArea(obstacle, true);
+    const bool right_high_risk =
+        classified_alarm::InHighRiskSideArea(obstacle, false);
+    if (!left_area && !right_area && !left_high_risk && !right_high_risk) {
       continue;
     }
 
@@ -502,18 +507,22 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     // Side occupancy: prefer region map; SL as fallback for soft/gap metrics.
     const double sl_l = obstacle.sl_coordinate.SL_l;
     const bool on_left =
-        left_area ||
+        left_area || left_high_risk ||
         (std::isfinite(sl_l) && sl_l > kEps) ||
         ((!std::isfinite(sl_l) || std::fabs(sl_l) < kEps) &&
          std::isfinite(obstacle.y) && obstacle.y > kEps);
     const bool on_right =
-        right_area ||
+        right_area || right_high_risk ||
         (std::isfinite(sl_l) && sl_l < -kEps) ||
         ((!std::isfinite(sl_l) || std::fabs(sl_l) < kEps) &&
          std::isfinite(obstacle.y) && obstacle.y < -kEps);
 
+    // Grade needs the active side so v_depart works for high-risk-only
+    // occupancy (left_area/right_area may both be false).
+    const bool grade_left = left_area || left_high_risk;
+    const bool grade_right = right_area || right_high_risk;
     RiskSeverity severity = GradeSideSqueeze(
-        obstacle, left_area, right_area, config, ego_half_width_m, &gap_m,
+        obstacle, grade_left, grade_right, config, ego_half_width_m, &gap_m,
         &v_close, &ttc_lat);
 
     const double vel_y_rel = EffectiveVelYRel(obstacle);
@@ -552,16 +561,11 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool gap_hit =
         severity != RiskSeverity::NONE &&
         OccupancyGapEligible(gap_m, config.warning_gap_m);
-    const bool left_high_risk =
-        classified_alarm::InHighRiskSideArea(obstacle, true);
-    const bool right_high_risk =
-        classified_alarm::InHighRiskSideArea(obstacle, false);
+    // Occupancy region: high-risk only when required; else wide side band.
     const bool left_occupancy_area =
-        left_area &&
-        (!config.occupancy_require_high_risk_area || left_high_risk);
+        config.occupancy_require_high_risk_area ? left_high_risk : left_area;
     const bool right_occupancy_area =
-        right_area &&
-        (!config.occupancy_require_high_risk_area || right_high_risk);
+        config.occupancy_require_high_risk_area ? right_high_risk : right_area;
     const bool left_gap =
         gap_hit && left_occupancy_area && on_left &&
         LateralDepartingFromEgo(true, vel_y_rel) <=
@@ -576,8 +580,10 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool right_coll =
         HasRightBodyCollision(obstacle) &&
         PassesSideCollisionTtc(obstacle, config.imminent_ttc_coll_sec);
-    const bool left_hit = left_area && (left_soft || left_gap || left_coll);
-    const bool right_hit = right_area && (right_soft || right_gap || right_coll);
+    // A/C still require wide side area; B (left_gap/right_gap) does not.
+    const bool left_hit = (left_area && (left_soft || left_coll)) || left_gap;
+    const bool right_hit =
+        (right_area && (right_soft || right_coll)) || right_gap;
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       continue;

@@ -331,6 +331,10 @@ struct WorldModelOccPolygon {
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
+  // Same bitmask as WorldModelObstacle::fusion_state (1=fuod, 2=radar, 4=lod,
+  // 8=occ, 16=v2v, 32=camera). Set when ingested from prediction (typically
+  // 8 or 10); native OCC topic leaves default 0.
+  int32_t fusion_state = 0;
   // Topic / ingest path string (debug). Not TargetSource.
   std::string source;
   // Collision-monitor kind for this OCC polygon.

@@ -836,6 +836,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.road_departure_margin_m,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_occ_guardrail_margin_m") {
+    return ApplyDouble(
+        key, value, &planning_monitor.road_departure_occ_guardrail_margin_m,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_consecutive_frames") {
     return ApplySize(key, value,
                      &planning_monitor.road_departure_consecutive_frames,
@@ -1500,6 +1505,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.rear_fast_approaching.path_lateral_eps_m") {
     return ApplyDouble(key, value, &rear_fast.path_lateral_eps_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.path_sample_s_min_m") {
+    return ApplyDouble(key, value, &rear_fast.path_sample_s_min_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.path_sample_s_max_m") {
+    return ApplyDouble(key, value, &rear_fast.path_sample_s_max_m, line_num,
                        error_message);
   }
   if (key == "classified_risk.rear_fast_approaching.deviation_source_mask") {

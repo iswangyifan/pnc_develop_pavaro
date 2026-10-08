@@ -366,6 +366,7 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
     WriteNumber(polygons[i].tracking_time, output);
     *output << ",\"platoon_veh_order\":"
             << polygons[i].platoon_veh_order
+            << ",\"fusion_state\":" << polygons[i].fusion_state
             << ",\"source\":\"" << JsonEscape(polygons[i].source)
             << "\",\"is_virtual\":"
             << (polygons[i].is_virtual ? "true" : "false")

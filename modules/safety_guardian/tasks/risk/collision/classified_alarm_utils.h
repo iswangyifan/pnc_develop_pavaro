@@ -25,6 +25,7 @@
 #include "common/risk/risk_evidence_builder.h"
 #include "common/risk/risk_ledger.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
@@ -38,7 +39,7 @@ constexpr uint32_t kPrimaryDebugObstacle = 1;
 constexpr int32_t kOccOnlyFusionState = 8;
 // Pedestrian / bicycle / cart / motorcycle typical extent. Car and truck
 // boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
-constexpr double kMaxVruLengthM = 3.0;
+constexpr double kMaxVruLengthM = 4.0;
 constexpr double kMaxVruWidthM = 2.0;
 
 inline bool IsVehicleSubType(
@@ -325,6 +326,124 @@ inline double LongitudinalSFromEgo(double x, double y, const EgoState& ego) {
   return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
 }
 
+constexpr double kLeadPathQueryEps = 1.0e-6;
+
+inline void ExtendPathPointToS(WorldModelTrajectoryPoint* point, double s) {
+  if (point == nullptr || !std::isfinite(s)) {
+    return;
+  }
+  const double ds = s - point->s;
+  if (!(std::fabs(ds) > kLeadPathQueryEps)) {
+    point->s = s;
+    return;
+  }
+  point->x += ds * std::cos(point->theta);
+  point->y += ds * std::sin(point->theta);
+  point->s = s;
+}
+
+// Clip t from [*t0, *t1] into the slab |coordinate| <= limit.
+inline bool ClipLeadPathToSlab(double start, double end, double limit,
+                               double* t0, double* t1) {
+  const double delta = end - start;
+  if (std::fabs(delta) <= kLeadPathQueryEps) {
+    return start >= -limit - kLeadPathQueryEps &&
+           start <= limit + kLeadPathQueryEps;
+  }
+  double enter = (-limit - start) / delta;
+  double exit = (limit - start) / delta;
+  if (enter > exit) {
+    std::swap(enter, exit);
+  }
+  *t0 = std::max(*t0, enter);
+  *t1 = std::min(*t1, exit);
+  return *t0 <= *t1 + kLeadPathQueryEps;
+}
+
+inline bool SegmentEntersLeadAabb(double x0, double y0, double x1, double y1,
+                                  double half_length, double half_width,
+                                  double* t_enter) {
+  double t0 = 0.0;
+  double t1 = 1.0;
+  if (!ClipLeadPathToSlab(x0, x1, half_length, &t0, &t1) ||
+      !ClipLeadPathToSlab(y0, y1, half_width, &t0, &t1)) {
+    return false;
+  }
+  if (t1 < -kLeadPathQueryEps || t0 > 1.0 + kLeadPathQueryEps) {
+    return false;
+  }
+  *t_enter = std::min(1.0, std::max(0.0, t0));
+  return true;
+}
+
+// First path-s at which the centerline enters the lead oriented box.
+inline bool FirstPathSEnteringLeadBox(
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const geometry::Point2D& center, double heading, double half_length,
+    double half_width, double* entry_s) {
+  if (entry_s == nullptr || path.size() < 2U ||
+      half_length <= kLeadPathQueryEps) {
+    return false;
+  }
+  const double cos_h = std::cos(heading);
+  const double sin_h = std::sin(heading);
+  for (std::size_t i = 0; i + 1U < path.size(); ++i) {
+    const auto& a = path[i];
+    const auto& b = path[i + 1U];
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.s) ||
+        !std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.s)) {
+      continue;
+    }
+    const double dx0 = a.x - center.x;
+    const double dy0 = a.y - center.y;
+    const double dx1 = b.x - center.x;
+    const double dy1 = b.y - center.y;
+    const double lx0 = dx0 * cos_h + dy0 * sin_h;
+    const double ly0 = -dx0 * sin_h + dy0 * cos_h;
+    const double lx1 = dx1 * cos_h + dy1 * sin_h;
+    const double ly1 = -dx1 * sin_h + dy1 * cos_h;
+    double t = 0.0;
+    if (!SegmentEntersLeadAabb(lx0, ly0, lx1, ly1, half_length, half_width,
+                               &t)) {
+      continue;
+    }
+    *entry_s = a.s + t * (b.s - a.s);
+    return true;
+  }
+  return false;
+}
+
+// Path for lead entry. Missing geometry becomes a heading ray so straight-line
+// unit tests without a paved trajectory still clamp at the lead box.
+inline std::vector<WorldModelTrajectoryPoint> BuildLeadQueryPath(
+    const std::vector<WorldModelTrajectoryPoint>& path, const EgoState& ego,
+    double query_end_s) {
+  std::vector<WorldModelTrajectoryPoint> query;
+  if (path.size() >= 2U) {
+    query = path;
+  } else {
+    WorldModelTrajectoryPoint start;
+    start.x = ego.loc_x;
+    start.y = ego.loc_y;
+    start.theta = ego.loc_heading;
+    start.s = 0.0;
+    WorldModelTrajectoryPoint end = start;
+    ExtendPathPointToS(&end, std::max(query_end_s, start.s + 1.0));
+    query.push_back(start);
+    query.push_back(end);
+    return query;
+  }
+  if (std::isfinite(query_end_s) &&
+      query.back().s + kLeadPathQueryEps < query_end_s) {
+    auto extended = query.back();
+    ExtendPathPointToS(&extended, query_end_s);
+    if (extended.s > query.back().s + kLeadPathQueryEps) {
+      query.push_back(extended);
+    }
+  }
+  return query;
+}
+
 inline bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
   if (id == nullptr || text.empty() || text == "-1") {
     return false;
@@ -386,13 +505,34 @@ inline const pnc::LeadVehicle* SelectLeadVehicle(
   return best;
 }
 
-// Lead rear-most point along ego heading, measured from loc origin.
-inline bool LeadRearLongitudinalS(const InputSnapshot& input,
-                                  const EgoState& ego, double margin_m,
-                                  double* lead_rear_s) {
-  if (lead_rear_s == nullptr) {
+// Lead bound: first path-s where the ego trajectory enters the lead oriented
+// box, minus margin. No entry → false (caller treats as no clamp).
+inline bool LeadRearPathSFromPose(
+    const geometry::Point2D& center, double heading, double length_m,
+    double width_m, const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m,
+    double* lead_rear_s) {
+  if (lead_rear_s == nullptr || !(length_m > kLeadPathQueryEps)) {
     return false;
   }
+  const double half_length = 0.5 * length_m;
+  const double half_width = width_m > kLeadPathQueryEps ? 0.5 * width_m : 0.0;
+  const double query_end_s = std::max(
+      100.0, LongitudinalSFromEgo(center.x, center.y, ego) + half_length + 20.0);
+  const auto query = BuildLeadQueryPath(path, ego, query_end_s);
+  double entry_s = 0.0;
+  if (!FirstPathSEnteringLeadBox(query, center, heading, half_length,
+                                 half_width, &entry_s)) {
+    return false;
+  }
+  *lead_rear_s = entry_s - std::max(0.0, margin_m);
+  return true;
+}
+
+// Current-pose lead entry along the ego trajectory (no motion).
+inline bool LeadRearPathS(const InputSnapshot& input, const EgoState& ego,
+                          const std::vector<WorldModelTrajectoryPoint>& path,
+                          double margin_m, double* lead_rear_s) {
   const pnc::LeadVehicle* lead = SelectLeadVehicle(input);
   if (lead == nullptr || !lead->has_position() ||
       !geometry::IsFinite(lead->position().x()) ||
@@ -400,68 +540,114 @@ inline bool LeadRearLongitudinalS(const InputSnapshot& input,
     return false;
   }
   const geometry::Point2D center{lead->position().x(), lead->position().y()};
-  double min_s = LongitudinalSFromEgo(center.x, center.y, ego);
   const double heading =
       lead->position().has_theta() && geometry::IsFinite(lead->position().theta())
           ? lead->position().theta()
           : ego.loc_heading;
-  if (lead->has_length() && lead->length() > 1.0e-6) {
-    const double half_length = 0.5 * lead->length();
-    const double half_width =
-        lead->has_width() && lead->width() > 1.0e-6 ? 0.5 * lead->width()
-                                                    : 0.0;
-    const auto box =
-        geometry::BuildOrientedBox(center, heading, half_length, half_width);
-    for (const auto& point : box) {
-      min_s = std::min(min_s, LongitudinalSFromEgo(point.x, point.y, ego));
-    }
-  }
-  *lead_rear_s = min_s - std::max(0.0, margin_m);
-  return true;
+  const double length =
+      lead->has_length() && lead->length() > 1.0e-6 ? lead->length() : 0.0;
+  const double width =
+      lead->has_width() && lead->width() > 1.0e-6 ? lead->width() : 0.0;
+  return LeadRearPathSFromPose(center, heading, length, width, ego, path,
+                               margin_m, lead_rear_s);
 }
 
-// Predicted intercept along ego heading from loc origin. Body-overlap
-// collision only; no soft-TTC (obstacle.ttc_sec) intercept.
+// CV-propagate lead center by speed * t along lead heading, then path-s entry
+// into that pose. t<=0 or missing/non-finite speed → current pose.
+inline bool LeadRearPathSAtTime(
+    const InputSnapshot& input, const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& path, double time_sec,
+    double margin_m, double* lead_rear_s) {
+  const pnc::LeadVehicle* lead = SelectLeadVehicle(input);
+  if (lead == nullptr || !lead->has_position() ||
+      !geometry::IsFinite(lead->position().x()) ||
+      !geometry::IsFinite(lead->position().y())) {
+    return false;
+  }
+  const double heading =
+      lead->position().has_theta() && geometry::IsFinite(lead->position().theta())
+          ? lead->position().theta()
+          : ego.loc_heading;
+  geometry::Point2D center{lead->position().x(), lead->position().y()};
+  const double t = std::isfinite(time_sec) ? time_sec : 0.0;
+  if (t > 0.0 && lead->has_speed() && std::isfinite(lead->speed()) &&
+      lead->speed() > 0.0) {
+    const double dist = lead->speed() * t;
+    center.x += dist * std::cos(heading);
+    center.y += dist * std::sin(heading);
+  }
+  const double length =
+      lead->has_length() && lead->length() > 1.0e-6 ? lead->length() : 0.0;
+  const double width =
+      lead->has_width() && lead->width() > 1.0e-6 ? lead->width() : 0.0;
+  return LeadRearPathSFromPose(center, heading, length, width, ego, path,
+                               margin_m, lead_rear_s);
+}
+
+// Body-overlap intercept along the ego trajectory. Prefer collision.path_s
+// (same frame as lead path entry). Fallback: heading projection of xy when
+// path_s is unset. No soft-TTC intercept.
 inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
                                         const EgoState& ego,
-                                        double ego_front_offset_m,
                                         double* collision_s) {
   if (collision_s == nullptr) {
     return false;
   }
   constexpr double kUnsetSentinel = 1.0e8;
   const auto& collision = obstacle.collision_info;
-  if (collision.has_collision) {
-    if (std::isfinite(collision.collision_x) &&
-        std::isfinite(collision.collision_y) &&
-        collision.collision_x < kUnsetSentinel &&
-        collision.collision_y < kUnsetSentinel) {
-      *collision_s = LongitudinalSFromEgo(collision.collision_x,
-                                          collision.collision_y, ego);
-      return true;
-    }
-    if (std::isfinite(collision.path_s) && collision.path_s >= 0.0 &&
-        collision.path_s < kUnsetSentinel) {
-      *collision_s = collision.path_s + std::max(0.0, ego_front_offset_m);
-      return true;
-    }
+  if (!collision.has_collision) {
+    return false;
+  }
+  if (std::isfinite(collision.path_s) && collision.path_s >= 0.0 &&
+      collision.path_s < kUnsetSentinel) {
+    *collision_s = collision.path_s;
+    return true;
+  }
+  if (std::isfinite(collision.collision_x) &&
+      std::isfinite(collision.collision_y) &&
+      collision.collision_x < kUnsetSentinel &&
+      collision.collision_y < kUnsetSentinel) {
+    *collision_s = LongitudinalSFromEgo(collision.collision_x,
+                                        collision.collision_y, ego);
+    return true;
   }
   return false;
 }
 
-// No lead → pass. With a lead, the predicted body-overlap intercept must sit
-// at or before the lead rear. Corridor and crossing both use this gate.
-// Unknown intercept with a lead present → fail closed.
+// Corridor gate: no lead / path never meets lead → pass. With a lead, body
+// intercept path_s must sit at or before the *current* lead path entry.
+// Unknown intercept → fail closed.
 inline bool CrossingCollisionWithinLeadRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
-    const InputSnapshot& input, double ego_front_offset_m, double margin_m) {
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m) {
   double lead_rear_s = 0.0;
-  if (!LeadRearLongitudinalS(input, ego, margin_m, &lead_rear_s)) {
+  if (!LeadRearPathS(input, ego, path, margin_m, &lead_rear_s)) {
     return true;
   }
   double collision_s = 0.0;
-  if (!PredictedCrossingCollisionS(obstacle, ego, ego_front_offset_m,
-                                   &collision_s)) {
+  if (!PredictedCrossingCollisionS(obstacle, ego, &collision_s)) {
+    return false;
+  }
+  return collision_s <= lead_rear_s + 1.0e-6;
+}
+
+// Crossing gate: same as above but lead pose after CV prop by collision TTC.
+// Non-finite / unset collision TTC → t=0 (static rear).
+inline bool CrossingCollisionWithinLeadRearAtTtc(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m) {
+  constexpr double kUnsetSentinel = 1.0e8;
+  double lead_rear_s = 0.0;
+  const double ttc = obstacle.collision_info.ttc_sec;
+  const double prop_t =
+      (std::isfinite(ttc) && ttc >= 0.0 && ttc < kUnsetSentinel) ? ttc : 0.0;
+  if (!LeadRearPathSAtTime(input, ego, path, prop_t, margin_m, &lead_rear_s)) {
+    return true;
+  }
+  double collision_s = 0.0;
+  if (!PredictedCrossingCollisionS(obstacle, ego, &collision_s)) {
     return false;
   }
   return collision_s <= lead_rear_s + 1.0e-6;

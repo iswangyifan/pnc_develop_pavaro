@@ -209,6 +209,7 @@ export interface OccPolygonDebug {
   sub_type?: number | null;
   tracking_time?: number | null;
   platoon_veh_order?: number | null;
+  fusion_state?: number | null;
   source?: string | null;
   is_virtual?: boolean | null;
   points: Point2D[];

@@ -2633,9 +2633,13 @@ void TestWorldModelTaskConsumesPredictionOccFusionStates() {
                "prediction-OCC target_source");
     if (polygon.id == 101) {
       saw_8 = true;
+      ExpectTrue(polygon.fusion_state == 8,
+                 "OCC-only polygon keeps fusion_state 8");
     }
     if (polygon.id == 102) {
       saw_10 = true;
+      ExpectTrue(polygon.fusion_state == 10,
+                 "OCC|radar polygon keeps fusion_state 10");
     }
     ExpectTrue(polygon.id != 104 && polygon.id != 105,
                "lead message_source must not enter occ_polygons");

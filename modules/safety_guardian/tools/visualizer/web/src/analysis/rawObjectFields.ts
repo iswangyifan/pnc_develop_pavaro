@@ -1,8 +1,10 @@
 import type {
   CollisionInfoDebug,
+  EgoRegionMapDebug,
   OccPolygonDebug,
   ObstacleDebug,
   ObstacleRegionDebug,
+  Point2D,
 } from "../data/debugFrame";
 
 export interface InspectionField {
@@ -135,6 +137,161 @@ export function obstacleRegionLabel(
   return active.length > 0 ? active.join("+") : "-";
 }
 
+export interface EgoGuardrailVertex {
+  x: number;
+  y: number;
+  from_trailer: boolean;
+}
+
+export interface OccGuardrailClearance {
+  clearance_m: number;
+  side: "left" | "right";
+  ego_x: number;
+  ego_y: number;
+  from_trailer: boolean;
+  occ_y: number;
+}
+
+/** Mirror planner_road_departure_check AppendGuardrailYsAtX (vehicle frame). */
+export function guardrailYsAtX(
+  points: Point2D[] | null | undefined,
+  targetX: number,
+  maxAbsSampleX = 5.0,
+): number[] {
+  const pts = points ?? [];
+  if (pts.length < 2) {
+    return [];
+  }
+  const ys: number[] = [];
+  let bestAbsX = Number.POSITIVE_INFINITY;
+  let nearestY = 0;
+  let foundNearest = false;
+  const considerSegment = (previous: Point2D, current: Point2D) => {
+    const px = finite(previous.x);
+    const py = finite(previous.y);
+    const cx = finite(current.x);
+    const cy = finite(current.y);
+    if (px == null || py == null || cx == null || cy == null) {
+      return;
+    }
+    const considerPoint = (x: number, y: number) => {
+      const absX = Math.abs(x - targetX);
+      if (absX < bestAbsX) {
+        bestAbsX = absX;
+        nearestY = y;
+        foundNearest = true;
+      }
+    };
+    considerPoint(px, py);
+    considerPoint(cx, cy);
+    const minX = Math.min(px, cx);
+    const maxX = Math.max(px, cx);
+    if (targetX < minX || targetX > maxX || Math.abs(cx - px) <= 1.0e-6) {
+      return;
+    }
+    const ratio = (targetX - px) / (cx - px);
+    ys.push(py + ratio * (cy - py));
+  };
+  for (let i = 1; i < pts.length; ++i) {
+    considerSegment(pts[i - 1], pts[i]);
+  }
+  if (pts.length >= 3) {
+    considerSegment(pts[pts.length - 1], pts[0]);
+  }
+  if (ys.length === 0 && foundNearest && bestAbsX <= maxAbsSampleX) {
+    ys.push(nearestY);
+  }
+  return ys;
+}
+
+/** Tractor + trailer vertices from EgoRegionMap (vehicle frame). */
+export function collectEgoRegionVertices(
+  egoRegionMap: EgoRegionMapDebug | null | undefined,
+  fallbackPolygon: Point2D[] | null | undefined = null,
+): EgoGuardrailVertex[] {
+  const vertices: EgoGuardrailVertex[] = [];
+  const pushNamed = (name: string, fromTrailer: boolean) => {
+    const named = (egoRegionMap?.polygons ?? []).find(
+      (polygon) => polygon.name === name,
+    );
+    for (const point of named?.points ?? []) {
+      const x = finite(point.x);
+      const y = finite(point.y);
+      if (x == null || y == null) {
+        continue;
+      }
+      vertices.push({ x, y, from_trailer: fromTrailer });
+    }
+  };
+  if (egoRegionMap?.valid === true) {
+    pushNamed("tractor_polygon", false);
+    pushNamed("trailer_polygon", true);
+  }
+  if (vertices.length === 0) {
+    for (const point of fallbackPolygon ?? []) {
+      const x = finite(point.x);
+      const y = finite(point.y);
+      if (x == null || y == null) {
+        continue;
+      }
+      vertices.push({ x, y, from_trailer: false });
+    }
+  }
+  return vertices;
+}
+
+/**
+ * Min lateral clearance between EgoRegionMap/trailer vertices and one OCC
+ * polygon, same geometry as EvaluateOccGuardrail (vehicle frame).
+ * Right: clearance = ego_y - occ_y; left: clearance = occ_y - ego_y.
+ */
+export function occGuardrailClearanceToEgo(
+  polygon: OccPolygonDebug,
+  egoRegionMap: EgoRegionMapDebug | null | undefined,
+  fallbackPolygon: Point2D[] | null | undefined = null,
+  maxAbsSampleX = 5.0,
+): OccGuardrailClearance | null {
+  const vertices = collectEgoRegionVertices(egoRegionMap, fallbackPolygon);
+  if (vertices.length === 0 || (polygon.points?.length ?? 0) < 2) {
+    return null;
+  }
+  let best: OccGuardrailClearance | null = null;
+  for (const vertex of vertices) {
+    const ys = guardrailYsAtX(polygon.points, vertex.x, maxAbsSampleX);
+    for (const occY of ys) {
+      if (!Number.isFinite(occY)) {
+        continue;
+      }
+      if (occY < 0) {
+        const clearance_m = vertex.y - occY;
+        if (best == null || clearance_m < best.clearance_m) {
+          best = {
+            clearance_m,
+            side: "right",
+            ego_x: vertex.x,
+            ego_y: vertex.y,
+            from_trailer: vertex.from_trailer,
+            occ_y: occY,
+          };
+        }
+      } else if (occY > 0) {
+        const clearance_m = occY - vertex.y;
+        if (best == null || clearance_m < best.clearance_m) {
+          best = {
+            clearance_m,
+            side: "left",
+            ego_x: vertex.x,
+            ego_y: vertex.y,
+            from_trailer: vertex.from_trailer,
+            occ_y: occY,
+          };
+        }
+      }
+    }
+  }
+  return best;
+}
+
 function collisionInfoFields(
   collision: CollisionInfoDebug | null | undefined,
 ): InspectionField[] {
@@ -182,7 +339,48 @@ function collisionInfoFields(
 export function occPolygonInfoFields(
   polygon: OccPolygonDebug,
   extras: InspectionField[] = [],
+  options: {
+    includeGuardrailClearance?: boolean;
+    egoRegionMap?: EgoRegionMapDebug | null;
+    egoPolygon?: Point2D[] | null;
+  } = {},
 ): InspectionField[] {
+  const isStatic = polygon.is_static === true;
+  const includeGuardrailClearance =
+    options.includeGuardrailClearance === true ||
+    (options.includeGuardrailClearance !== false && isStatic);
+  const clearance = includeGuardrailClearance
+    ? occGuardrailClearanceToEgo(
+        polygon,
+        options.egoRegionMap,
+        options.egoPolygon,
+      )
+    : null;
+  const clearanceFields: InspectionField[] = includeGuardrailClearance
+    ? [
+        {
+          label: "guardrail_clearance_m",
+          value: formatMetric(clearance?.clearance_m, 3, "m"),
+        },
+        {
+          label: "guardrail_side",
+          value: clearance?.side ?? "-",
+        },
+        {
+          label: "guardrail_ego_vertex",
+          value:
+            clearance == null
+              ? "-"
+              : `${formatMetricPair(clearance.ego_x, clearance.ego_y, 3, "m")}${
+                  clearance.from_trailer ? " trailer" : " tractor"
+                }`,
+        },
+        {
+          label: "guardrail_occ_y",
+          value: formatMetric(clearance?.occ_y, 3, "m"),
+        },
+      ]
+    : [];
   return [
     ...extras,
     { label: "source", value: formatValue(polygon.source) },
@@ -200,6 +398,7 @@ export function occPolygonInfoFields(
             ? "static"
             : "dynamic",
     },
+    ...clearanceFields,
     {
       label: "speed",
       value: polygon.has_velocity
@@ -220,6 +419,10 @@ export function occPolygonInfoFields(
     },
     { label: "type", value: formatValue(polygon.type) },
     { label: "sub_type", value: formatValue(polygon.sub_type) },
+    {
+      label: "fusion_state",
+      value: fusionStateLabel(polygon.fusion_state),
+    },
     {
       label: "tracking",
       value: formatMetric(polygon.tracking_time, 2, "s"),

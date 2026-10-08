@@ -65,6 +65,7 @@ void AppendOccPolygonsFromPrediction(
     }
     world_polygon.type = static_cast<uint32_t>(obstacle.type());
     world_polygon.sub_type = static_cast<uint32_t>(obstacle.sub_type());
+    world_polygon.fusion_state = obstacle.fusion_state();
     if (obstacle.has_tracking_time()) {
       world_polygon.tracking_time = obstacle.tracking_time();
     }

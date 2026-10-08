@@ -2,11 +2,13 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_predicted_trajectory.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/risk/risk_evidence.h"
@@ -72,7 +74,7 @@ Frame MakeFrame(double ego_speed_mps = 20.0) {
 }
 
 void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
-             double length) {
+             double length, double speed_mps = -1.0) {
   input->lead_vehicles.received = true;
   input->lead_vehicles.last_receive_time_sec = 1.0;
   auto* lead = input->lead_vehicles_snapshot.add_lead_vehicles();
@@ -82,11 +84,15 @@ void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
   lead->mutable_position()->set_theta(0.0);
   lead->set_length(length);
   lead->set_width(2.55);
+  if (speed_mps >= 0.0) {
+    lead->set_speed(speed_mps);
+  }
 }
 
-Frame MakeFrameWithLead(double lead_center_x, double lead_length) {
+Frame MakeFrameWithLead(double lead_center_x, double lead_length,
+                        double lead_speed_mps = -1.0) {
   InputSnapshot input;
-  AddLead(&input, 99990, lead_center_x, 0.0, lead_length);
+  AddLead(&input, 99990, lead_center_x, 0.0, lead_length, lead_speed_mps);
   Frame frame;
   frame.Init(1, 1.0, input);
   auto* ego = frame.mutable_ego_model();
@@ -593,25 +599,28 @@ void TestLateralCollisionInCrossingAreaStillFires() {
              "LEFT contact in crossing area must not enter crossing FCW");
 }
 
-void TestCrossingCollisionPastLeadDoesNotAlarm() {
+void TestCrossingCollisionPastLeadAtTtcDoesNotAlarm() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
-  // Lead rear at x=2. Collision at x=8 is past the lead.
-  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  // Lead rear now at x=2; speed=10, ttc=1 → rear at ttc at x=12.
+  // Collision at x=14 is past the TTC rear.
+  Frame frame =
+      MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
+                        /*lead_speed_mps=*/10.0);
   auto obstacle = MakeVehicle(40);
   obstacle.region.left_crossing_area = true;
-  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
-  obstacle.collision_info.collision_x = 8.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 14.0);
+  obstacle.collision_info.collision_x = 14.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "crossing past lead execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing past lead ttc execute");
   ExpectTrue(!AlarmActive(frame),
-             "crossing collision past the lead rear must not alarm");
+             "crossing collision past lead rear at TTC must not alarm");
 }
 
 void TestCrossingCollisionWithinLeadStillFires() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
-  // Lead rear at x=20. Collision at x=8 is still in the gap.
+  // Lead rear now at x=20. Collision at x=8 is still before the rear.
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
   auto obstacle = MakeVehicle(41);
   obstacle.region.left_crossing_area = true;
@@ -622,13 +631,51 @@ void TestCrossingCollisionWithinLeadStillFires() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing within lead execute");
   ExpectTrue(AlarmActive(frame),
-             "crossing collision in front of the lead rear should still fire");
+             "crossing collision before lead rear should still fire");
+}
+
+void TestCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear now at x=2; speed=10, ttc=1 → rear at ttc at x=12.
+  // Collision at x=8 is past current rear but before TTC rear.
+  Frame frame =
+      MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
+                        /*lead_speed_mps=*/10.0);
+  auto obstacle = MakeVehicle(45);
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing before ttc rear execute");
+  ExpectTrue(AlarmActive(frame),
+             "crossing past current rear but before TTC rear should fire");
+}
+
+void TestCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // No lead speed → crossing gate degenerates to current rear (x=2).
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVehicle(46);
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing no lead speed execute");
+  ExpectTrue(!AlarmActive(frame),
+             "crossing past current rear with no lead speed must not alarm");
 }
 
 void TestCorridorCollisionPastLeadDoesNotAlarm() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
-  // Lead rear at x=2. Collision at x=8 is past the lead.
-  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  // Corridor uses current rear only (x=2). Collision at x=8 is past it.
+  // Lead speed must not relax the corridor gate.
+  Frame frame =
+      MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
+                        /*lead_speed_mps=*/10.0);
   auto obstacle = MakeVehicle(42);
   obstacle.region.front_driving_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
@@ -645,7 +692,7 @@ void TestCorridorCollisionPastLeadDoesNotAlarm() {
 
 void TestCorridorCollisionWithinLeadStillFires() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
-  // Lead rear at x=20. Collision at x=8 is still in the gap.
+  // Lead rear at x=20. Collision at x=8 is still before the rear.
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
   auto obstacle = MakeVehicle(43);
   obstacle.region.front_driving_area = true;
@@ -656,7 +703,7 @@ void TestCorridorCollisionWithinLeadStillFires() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "corridor within lead execute");
   ExpectTrue(AlarmActive(frame),
-             "corridor collision in front of the lead rear should still fire");
+             "corridor collision before lead rear should still fire");
 }
 
 void TestCorridorGapWithoutInterceptFailsWhenLeadPresent() {
@@ -799,6 +846,57 @@ void TestCrossingCloseLongitudinalDoesNotLatch() {
              "crossing must not use corridor close-longitudinal WARNING");
 }
 
+void FillLShapedPath(Frame* frame) {
+  auto* traj = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  traj->path_valid = true;
+  traj->path_points.clear();
+  auto Add = [&](double x, double y, double theta, double s) {
+    EgoPredictedPathPoint point;
+    point.x = x;
+    point.y = y;
+    point.theta = theta;
+    point.s = s;
+    traj->path_points.push_back(point);
+  };
+  Add(0.0, 0.0, 0.0, 0.0);
+  Add(10.0, 0.0, 0.0, 10.0);
+  Add(10.0, 20.0, M_PI_2, 30.0);
+}
+
+void TestCurvePathLeadGateUsesPathSNotHeading() {
+  // L-shaped path: +x then +y. Lead sits on the vertical leg. Collision is
+  // before the lead along path_s, but its XY projects past the lead rear on
+  // ego heading — the old heading gate would false-reject.
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  InputSnapshot input;
+  AddLead(&input, 99990, /*center_x=*/10.0, /*center_y=*/12.0,
+          /*length=*/8.0);
+  input.lead_vehicles_snapshot.mutable_lead_vehicles(0)
+      ->mutable_position()
+      ->set_theta(M_PI_2);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 20.0;
+  ego->state.loc_x = 0.0;
+  ego->state.loc_y = 0.0;
+  ego->state.loc_heading = 0.0;
+  FillLShapedPath(&frame);
+
+  auto obstacle = MakeVehicle(60);
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 14.0);
+  obstacle.collision_info.collision_x = 10.0;
+  obstacle.collision_info.collision_y = 4.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "curve path-s lead execute");
+  ExpectTrue(AlarmActive(frame),
+             "path_s before lead entry must fire even if XY past heading rear");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -828,8 +926,12 @@ int main() {
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
-  deepway::safety_guardian::TestCrossingCollisionPastLeadDoesNotAlarm();
+  deepway::safety_guardian::TestCrossingCollisionPastLeadAtTtcDoesNotAlarm();
   deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
+  deepway::safety_guardian::
+      TestCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires();
+  deepway::safety_guardian::
+      TestCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm();
   deepway::safety_guardian::TestCorridorCollisionPastLeadDoesNotAlarm();
   deepway::safety_guardian::TestCorridorCollisionWithinLeadStillFires();
   deepway::safety_guardian::TestCorridorGapWithoutInterceptFailsWhenLeadPresent();
@@ -840,6 +942,7 @@ int main() {
   deepway::safety_guardian::TestCorridorCloseLongitudinalLatches();
   deepway::safety_guardian::TestCorridorCloseLongitudinalAtThresholdDoesNotLatch();
   deepway::safety_guardian::TestCrossingCloseLongitudinalDoesNotLatch();
+  deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

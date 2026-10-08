@@ -275,6 +275,8 @@ struct PlanningMonitorConfig {
   // Road departure, sway, and crosslane require ego speed strictly above this.
   double min_ego_speed_mps = 1.0;
   double road_departure_margin_m = 0.15;
+  // OCC guardrail (type=3/sub_type=28) uses a separate margin from lane/freespace.
+  double road_departure_occ_guardrail_margin_m = 0.6;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
@@ -468,12 +470,11 @@ struct SideSqueezeAlarmConfig {
   double imminent_gap_m = 0.50;
   double critical_gap_m = 0.30;
   // Occupancy gap (stationary / slow) is "already hugging the body" with a
-  // non-negative SideGapM. The wide ego_left/right_area includes 2 adjacent
-  // lanes and 3 m past tractor+trailer, and at large articulation the convex
-  // hull of those strips can swallow parked cars behind the combination. Gap
-  // hits therefore also require the 2 m high-risk side band (no longitudinal
-  // extend). Lateral TTC still uses the wide side band so approaching traffic
-  // remains covered; is_static targets do not use TTC.
+  // non-negative SideGapM. When true, occupancy uses only the 2 m high-risk
+  // side band (no longitudinal extend) and does not require the wide
+  // ego_left/right_area. Soft lateral TTC still requires the wide side band
+  // so approaching traffic remains covered; is_static targets do not use TTC.
+  // When false, occupancy falls back to the wide side band only.
   bool occupancy_require_high_risk_area = true;
   // Crossing / perpendicular traffic is not a squeeze partner. Skip when
   // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
@@ -550,17 +551,22 @@ struct RearFastApproachingAlarmConfig {
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 3;
   // Deviation side is the first enabled cue that has a side. Priority:
-  // ego turn signal, lead LC (body turn or maneuver 3/5), path [5,60] m
-  // mean |y| > path_lateral_eps_m, pressing a LANE_MARK. Then AND gap TTC
-  // < ttc_sec, and the target SL_l/y side must equal that deviation side.
+  // ego turn signal, lead LC (body turn or maneuver 3/5), path
+  // [path_sample_s_min_m, path_sample_s_max_m] mean |y| >
+  // path_lateral_eps_m, pressing a LANE_MARK. Then AND gap TTC < ttc_sec,
+  // and the target SL_l/y side must equal that deviation side.
   // Lane press uses ego_geometry half-width. HMI left/right follows the
   // hit obstacle's SL_l (fallback y; + = left). |lateral| ≤ 0.2 m falls
   // back to the deviation side. Ledger forbids the deviation side.
-  double path_lateral_eps_m = 0.3;
+  double path_lateral_eps_m = 0.6;
+  // Planning-path sample window for mean |y| (ego-frame +y = left).
+  // If max < min after load, the path cue returns no side.
+  double path_sample_s_min_m = 5.0;
+  double path_sample_s_max_m = 40.0;
   // Bitmask. Clear a bit to drop that cue.
   // bit0 (1) ego chassis turn signal, else planning turn_signal
   // bit1 (2) lead turn signal or maneuver 3/5
-  // bit2 (4) path [5,60] m mean |y| > path_lateral_eps_m
+  // bit2 (4) path sample-window mean |y| > path_lateral_eps_m
   // bit3 (8) pressing a LANE_MARK
   // 15 enables all four.
   uint32_t deviation_source_mask = 15;
