@@ -12,6 +12,8 @@
 #include "common/frame/frame.h"
 #include "common/thread_pool/thread_pool.h"
 #include "common/time/time.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/util/coordinate.h"
 #include "platoon/lead_vehicle.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
@@ -40,6 +42,7 @@ void MultiCandiTrajOptimizer::Reset() {
   candidates_.clear();
   last_states_.clear();
   last_controls_.clear();
+  last_pose_ = pnc::LocalizePose();
   consecutive_fallback_count_ = 0;
   last_best_lane_id_.clear();
   path_speed_post_optimizer_.Reset();
@@ -130,6 +133,7 @@ bool MultiCandiTrajOptimizer::ProcessPathSpeedPostOptimization(
   last_best_lane_id_ = reference_line_info->path_id();
   last_states_ = std::move(optimized_states);
   last_controls_ = std::move(optimized_controls);
+  last_pose_ = pnc::TruckStateProvider::localize_pose();
   consecutive_fallback_count_ = 0;
   ADEBUG << "[MultiCandiOpt] path-speed post optimization accepted, lane_id="
          << last_best_lane_id_;
@@ -537,6 +541,7 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     // 留作 EUDM 断供时的兜底素材。
     last_states_ = all_optimized_states[target_index];
     last_controls_ = all_optimized_controls[target_index];
+    last_pose_ = pnc::TruckStateProvider::localize_pose();
     consecutive_fallback_count_ = 0;
     ADEBUG << "last_best_lane_id_: " << last_best_lane_id_;
   }
@@ -559,6 +564,18 @@ bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
     last_controls_.clear();
     return GenerateEmergencyStopTrajectory(reference_line_info);
   }
+
+  // 上一帧的轨迹在上一帧车体系里，不换过来就会粘着车头一起转，弯道里每帧
+  // 甩出去一截。
+  const pnc::LocalizePose pose = pnc::TruckStateProvider::localize_pose();
+  if (!FLAGS_use_utm_coordinate && last_pose_.is_valid && pose.is_valid) {
+    const double dpsi = pnc::NormalizeAngle(pose.heading - last_pose_.heading);
+    for (auto& s : last_states_) {
+      pnc::PathPointPropagate(last_pose_, pose, &s(0), &s(1));
+      s(2) -= dpsi;
+    }
+  }
+  last_pose_ = pose;
 
   // 丢掉已经走过的头部，尾部按最后一个控制量匀速外推补齐，保持尺寸契约。
   std::vector<State> states(last_states_.begin() + shift, last_states_.end());
