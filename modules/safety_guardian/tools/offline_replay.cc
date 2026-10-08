@@ -507,8 +507,16 @@ double PredictionObstacleSpeed(const WorldModelObstacle& obstacle) {
   return std::hypot(obstacle.vx, obstacle.vy);
 }
 
-std::string PredictionClassificationReason(
-    const WorldModelObstacle& obstacle, double static_speed_threshold_mps) {
+std::string PredictionClassificationReason(const WorldModelObstacle& obstacle,
+                                           double static_speed_threshold_mps) {
+  if (obstacle.legacy_is_static) {
+    return "static: legacy logic refreshes target state";
+  }
+  if (obstacle.history_is_static) {
+    return "static: retained target state; last confirmation=" +
+           obstacle.history_motion_state_source;
+  }
+
   const double speed = PredictionObstacleSpeed(obstacle);
   const double speed_threshold = std::max(0.0, static_speed_threshold_mps);
   if (speed <= speed_threshold) {
@@ -585,6 +593,20 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.fitted_heading = kinematics.fitted_heading;
   debug_obstacle.has_fitted_velocity = kinematics.has_fitted_velocity;
   debug_obstacle.velocity_source = kinematics.velocity_source;
+  debug_obstacle.history_timestamp_sec = kinematics.history_timestamp_sec;
+  debug_obstacle.history_span_sec = kinematics.history_span_sec;
+  debug_obstacle.history_motion_valid = kinematics.history_motion_valid;
+  debug_obstacle.history_dimensions_stable =
+      kinematics.history_dimensions_stable;
+  debug_obstacle.history_speed_mps = kinematics.history_speed_mps;
+  debug_obstacle.history_displacement_m = kinematics.history_displacement_m;
+  debug_obstacle.history_fit_residual_m = kinematics.history_fit_residual_m;
+  debug_obstacle.history_motion_state = kinematics.history_motion_state;
+  debug_obstacle.history_motion_state_source =
+      kinematics.history_motion_state_source;
+  debug_obstacle.history_is_static = kinematics.history_is_static;
+  debug_obstacle.legacy_is_static = kinematics.legacy_is_static;
+
   debug_obstacle.history_ego_frame.reserve(kinematics.history_ego_frame.size());
   for (const auto& point : kinematics.history_ego_frame) {
     DebugPoint2D debug_point;
@@ -1087,7 +1109,7 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   if (lateral_requested && !tracking.tracking_valid) {
     const auto& limits = processing_frame.ego_model().CapabilityLimits();
     capability_debug.requested_decelerate =
-        limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
+        limits.valid ? SignedMaxBrakeDecelMps2(limits) : -5.0;
   }
   capability_debug.final_decelerate = output.decelerate;
   capability_debug.min_allowed_decelerate = limits.min_allowed_decelerate_mps2;

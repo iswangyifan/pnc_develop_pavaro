@@ -24,6 +24,7 @@ import {
   simulateVirtualScene,
   sceneDurationSec,
   virtualObjectPoseInVehicle,
+  parseVirtualSceneLibraryPbTxt,
   virtualSceneLibraryToPbTxt,
   virtualSceneToPbTxt,
   withActions,
@@ -100,6 +101,7 @@ assert.match(pb, /id: 99991/);
 assert.doesNotMatch(pb, /action_line \{/);
 assert.match(pb, /type: MOVE_TO/);
 assert.match(pb, /type: STATIC_WORLD/);
+assert.doesNotMatch(pb, /action \{[^}\n]*frame: WORLD/);
 assert.match(pb, /target_x_m: 65/);
 assert.doesNotMatch(pb, /type: CRUISE/);
 assert.doesNotMatch(pb, /type: BRAKE/);
@@ -239,11 +241,94 @@ const moveEnd = virtualObjectPoseInVehicle(mover, 10, 2);
 assert.ok(Math.abs(moveEnd.x - 50) < 1e-6, `MOVE_TO end x ${moveEnd.x}`);
 assert.ok(Math.abs(moveEnd.y) < 1e-6, `MOVE_TO end y ${moveEnd.y}`);
 
-const staticCar = objectDefaults({
+const worldMover = objectDefaults({
+  x_m: 40,
+  y_m: 0,
+  actions: [
+    actionDefaults({
+      motion: "MOVE_TO",
+      frame: "WORLD",
+      target_x_m: 50,
+      target_y_m: 0,
+      duration_sec: 2,
+    }),
+  ],
+});
+const worldMid = virtualObjectPoseInVehicle(worldMover, 10, 1);
+assert.ok(Math.abs(worldMid.x - 35) < 1e-6, `WORLD MOVE_TO mid x ${worldMid.x}`);
+assert.ok(Math.abs(worldMid.speed - 5) < 1e-6, `WORLD MOVE_TO speed ${worldMid.speed}`);
+const worldEnd = virtualObjectPoseInVehicle(worldMover, 10, 2);
+assert.ok(Math.abs(worldEnd.x - 30) < 1e-6, `WORLD MOVE_TO end x ${worldEnd.x}`);
+const worldPb = virtualSceneToPbTxt({
+  id: 10,
+  name: "world_move",
+  category: "front",
+  objects: [worldMover],
+});
+assert.match(worldPb, /frame: WORLD/);
+assert.match(worldPb, /target_x_m: 50/);
+const parsedWorld = parseVirtualSceneLibraryPbTxt(worldPb);
+assert.equal(parsedWorld.scenarios[0]?.id, 10);
+assert.equal(objectActions(parsedWorld.scenarios[0]?.objects[0] ?? objectDefaults({}))[0]?.frame, "WORLD");
+assert.ok(
+  Math.abs((parsedWorld.scenarios[0]?.objects[0]?.y_m ?? 0)) < 1e-6,
+  "WORLD spawn y",
+);
+
+const parsedDefault = parseVirtualSceneLibraryPbTxt(pb);
+assert.equal(parsedDefault.scenarios.length, library.scenarios.length);
+assert.equal(parsedDefault.scenarios[0]?.name, "front_slow_car");
+assert.equal(parsedDefault.active_scenario_id, 1);
+assert.equal(
+  objectActions(parsedDefault.scenarios[0]?.objects[0] ?? objectDefaults({}))[0]?.motion,
+  "MOVE_TO",
+);
+assert.equal(
+  objectActions(parsedDefault.scenarios[3]?.objects[0] ?? objectDefaults({}))[0]?.motion,
+  "STATIC_WORLD",
+);
+
+const parsedDiskLike = parseVirtualSceneLibraryPbTxt(`# Suggested active_scenario_id: 9
+category: "VRU"
+scenario {
+  id: 9
+  name: "vru_hengchuan"
+  category: "VRU"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 5 sub_type: 19 length: 0.6 width: 0.6 height: 1.7 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 30 y_m: -4 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: MOVE_TO duration_sec: 4 target_x_m: 30 target_y_m: 0 }
+    lifetime_sec: 12
+  }
+}
+scenario {
+  id: 10
+  name: "vru_hengchuan_world"
+  category: "VRU"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 5 sub_type: 19 length: 0.6 width: 0.6 height: 1.7 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 30 y_m: -4 heading_offset_rad: 0 }
+    speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 1.5 }
+    action { type: MOVE_TO duration_sec: 4 target_x_m: 30 target_y_m: 4 frame: WORLD }
+    lifetime_sec: 12
+  }
+}
+`);
+assert.equal(parsedDiskLike.active_scenario_id, 9);
+assert.equal(parsedDiskLike.scenarios.length, 2);
+assert.equal(parsedDiskLike.scenarios[1]?.name, "vru_hengchuan_world");
+assert.equal(parsedDiskLike.scenarios[1]?.objects[0]?.speed_mode, "ABSOLUTE");
+assert.equal(objectActions(parsedDiskLike.scenarios[1]?.objects[0] ?? objectDefaults({}))[0]?.frame, "WORLD");
+assert.equal(objectActions(parsedDiskLike.scenarios[1]?.objects[0] ?? objectDefaults({}))[0]?.target_y_m, 4);
+
+const staticObject = objectDefaults({
   x_m: 30,
   actions: [actionDefaults({ motion: "STATIC_WORLD", duration_sec: 10 })],
 });
-const staticCar1 = virtualObjectPoseInVehicle(staticCar, 10, 1);
+const staticCar1 = virtualObjectPoseInVehicle(staticObject, 10, 1);
 assert.ok(Math.abs(staticCar1.x - 20) < 1e-6, `STATIC_WORLD x ${staticCar1.x}`);
 assert.ok(Math.abs(staticCar1.speed) < 1e-9);
 

@@ -11,6 +11,7 @@
 #include <variant>
 
 #include "common/ego/ego_predicted_trajectory.h"
+#include "common/logger.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
@@ -235,6 +236,13 @@ void ReferenceLinesConversion(
   snapshot->has_message = true;
   snapshot->timestamp_sec = msg->common_header().timestamp_sec();
   for (const auto& reference_line : msg->reference_lines()) {
+    const auto before = snapshot->lines.size();
+    int invalid_points = 0;
+    for (const auto& point : reference_line.reference_points()) {
+      if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+        ++invalid_points;
+      }
+    }
     const std::string id =
         "reference_line_" + std::to_string(reference_line.id());
     AppendPointLineProto(id, ReferenceLineTypeToString(reference_line.type()),
@@ -243,6 +251,16 @@ void ReferenceLinesConversion(
     AppendPointLineProto(id + "_overlap", "REFERENCE_LINE_OVERLAP",
                          "pnc_ref_lines.overlape_points",
                          reference_line.overlape_points(), &snapshot->lines);
+    AINFO << "REF_LINE_CONVERT seq=" << msg->common_header().sequence_num()
+          << " id=" << reference_line.id() << " type=" << reference_line.type()
+          << " raw_points=" << reference_line.reference_points_size()
+          << " invalid_points=" << invalid_points
+          << " valid_points=" << reference_line.reference_points_size() - invalid_points
+          << " overlap_points=" << reference_line.overlape_points_size()
+          << " converted_lines=" << snapshot->lines.size() - before
+          << " reference_reason="
+          << (reference_line.reference_points_size() - invalid_points >= 2
+                  ? "ok" : "insufficient_valid_points");
   }
 }
 

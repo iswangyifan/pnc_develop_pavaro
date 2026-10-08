@@ -93,6 +93,7 @@ class SafetyInternal {
     search_fsm_reason_ = std::move(reason);
   }
   void reset_search_fsm() {
+    search_active_confirm_count_ = 0;
     followed_escape_path_ = FollowedEscapePath{};
     search_fsm_state_ = SearchFsmState::IDLE;
     search_fsm_mode_ = SearchFsmMode::NONE;
@@ -101,6 +102,9 @@ class SafetyInternal {
     has_search_fsm_update_sequence_ = false;
     search_fsm_update_last_sequence_ = 0;
   }
+  void reset_search_active_confirm_count() { search_active_confirm_count_ = 0; }
+  std::size_t note_search_active_confirm_frame() { return ++search_active_confirm_count_; }
+
   // Returns false if this sequence already ran the search FSM.
   bool begin_search_fsm_update(uint64_t sequence_num) {
     if (has_search_fsm_update_sequence_ &&
@@ -139,6 +143,7 @@ class SafetyInternal {
   bool has_stanley_controller_conf_ = false;
   FollowedEscapePath followed_escape_path_;
   SearchFsmState search_fsm_state_ = SearchFsmState::IDLE;
+  std::size_t search_active_confirm_count_ = 0;
   SearchFsmMode search_fsm_mode_ = SearchFsmMode::NONE;
   std::string search_fsm_reason_;
   bool has_search_fsm_update_sequence_ = false;

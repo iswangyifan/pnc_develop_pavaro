@@ -86,9 +86,12 @@ void AppendOccPolygonsForLateralEscape(
           occ_polygon.has_occ_source_index
               ? ("occ_polygon:" + std::to_string(occ_polygon.occ_source_index))
               : ("occ_polygon:" + std::to_string(pi));
-      debug_obstacle.has_velocity = occ_polygon.has_velocity;
-      debug_obstacle.vx = occ_polygon.vx;
-      debug_obstacle.vy = occ_polygon.vy;
+      debug_obstacle.has_velocity =
+          !occ_polygon.is_static && occ_polygon.has_velocity;
+      if (debug_obstacle.has_velocity) {
+        debug_obstacle.vx = occ_polygon.vx;
+        debug_obstacle.vy = occ_polygon.vy;
+      }
       debug_obstacle.has_acceleration = occ_polygon.has_acceleration;
       debug_obstacle.ax = occ_polygon.ax;
       debug_obstacle.ay = occ_polygon.ay;
@@ -343,10 +346,16 @@ FilterLateralEscapeObstaclePolygonsForSearch(
                                  ? 0.0
                                  : std::max(0.0, trajectory_points.back()
                                                       .relative_time);
-  const double collision_horizon_sec =
-      (std::isfinite(escape_config.candidate_collision_horizon_sec) &&
-       escape_config.candidate_collision_horizon_sec >= 0.0)
+  const bool time_cap_enabled =
+      std::isfinite(escape_config.candidate_collision_horizon_sec) &&
+      escape_config.candidate_collision_horizon_sec >= 0.0;
+  const double moving_horizon_sec =
+      time_cap_enabled
           ? std::min(horizon_sec, escape_config.candidate_collision_horizon_sec)
+          : horizon_sec;
+  const double static_horizon_sec =
+      time_cap_enabled
+          ? std::min(horizon_sec, kCandidateStaticCollisionHorizonSec)
           : horizon_sec;
   const Polygon2D current_ego =
       BuildCurrentEgoCollisionPolygon(trajectory_points, ego_geometry);
@@ -359,6 +368,8 @@ FilterLateralEscapeObstaclePolygonsForSearch(
     const bool force_include =
         !force_include_source_id.empty() &&
         obstacle.source_id == force_include_source_id;
+    const double collision_horizon_sec =
+        obstacle.has_velocity ? moving_horizon_sec : static_horizon_sec;
     const Bounds2D polygon_bounds =
         ComputeObstacleSearchBounds(obstacle, collision_horizon_sec);
     if (force_include ||

@@ -5,6 +5,7 @@
 #include "virtual_scene/virtual_scene_offset.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace deepway {
 namespace safety_guardian {
@@ -62,7 +63,8 @@ bool InVehicleRoi(const VirtualSceneRuntimeConfig::RoiOffsetConfig& roi,
 
 void AppendLateralOffsetObstacles(
     const VirtualSceneRuntimeConfig& config, const VirtualSceneEgoInput& ego,
-    const pnc::PredictionObstacles& input, pnc::PredictionObstacles* dest) {
+    const pnc::PredictionObstacles& input, pnc::PredictionObstacles* dest,
+    std::unordered_map<uint32_t, double>* measurement_times) {
   (void)ego;
   if (!config.offset.enabled || dest == nullptr) {
     return;
@@ -80,6 +82,11 @@ void AppendLateralOffsetObstacles(
     OffsetObstacleGeometry(config.offset.y_offset, copy);
     auto* perception = copy->mutable_perception_obstacle();
     perception->set_id(perception->id() + kLateralOffsetIdBase);
+    if (measurement_times != nullptr) {
+      (*measurement_times)[perception->id()] = input.header().has_timestamp_sec()
+          ? input.header().timestamp_sec()
+          : std::numeric_limits<double>::quiet_NaN();
+    }
   }
   if (dest_was_empty && dest->prediction_obstacle_size() > 0) {
     dest->mutable_header()->CopyFrom(input.header());

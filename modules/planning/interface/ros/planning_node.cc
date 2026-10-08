@@ -626,6 +626,19 @@ void PlanningNode::PublishReferenceLins() {
     //reference_lines.reference_lines.emplace_back(std::move(reference_line));
   }
 
+  AINFO << "REF_LINE_PUBLISH seq="
+        << reference_lines->common_header().sequence_num()
+        << " timestamp=" << std::setprecision(17)
+        << reference_lines->common_header().timestamp_sec()
+        << " lines=" << reference_lines->reference_lines_size()
+        << " pool_lines=" << reflines.size();
+  for (const auto& line : reference_lines->reference_lines()) {
+    AINFO << "REF_LINE_PUBLISH_LINE seq="
+          << reference_lines->common_header().sequence_num()
+          << " id=" << line.id() << " type=" << line.type()
+          << " points=" << line.reference_points_size()
+          << " overlap_points=" << line.overlape_points_size();
+  }
   pub_ref_lines_->Publish(reference_lines);
   deepway::planning::DataPool::Instance()->clear();
 }

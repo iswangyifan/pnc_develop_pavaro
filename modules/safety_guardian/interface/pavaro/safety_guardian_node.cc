@@ -11,6 +11,7 @@
 #include <filesystem>
 #endif
 #include <functional>
+#include <iomanip>
 #include <string>
 #include <utility>
 
@@ -465,6 +466,14 @@ void SafetyGuardianNode::reference_lines_callback(
     const std::shared_ptr<planning_msgs::msg::ReferenceLines>& msg) {
   deepway::safety_guardian::LaneSnapshot snapshot;
   deepway::safety_guardian::ReferenceLinesConversion(msg, &snapshot);
+  if (msg != nullptr) {
+    AINFO << "REF_LINE_RECEIVE seq=" << msg->common_header().sequence_num()
+          << " timestamp=" << std::setprecision(17)
+          << msg->common_header().timestamp_sec()
+          << " module=" << msg->common_header().module_name()
+          << " raw_lines=" << msg->reference_lines_size()
+          << " converted_lines=" << snapshot.lines.size();
+  }
   std::lock_guard<std::mutex> lock(input_mutex_);
   input_snapshot_.reference_line_snapshot = std::move(snapshot);
   MarkReceived(&input_snapshot_.reference_lines,
@@ -506,6 +515,9 @@ void SafetyGuardianNode::TickVirtualScene(
   if (!virtual_scene_enabled_ || snapshot == nullptr) {
     return;
   }
+  snapshot->virtual_prediction_snapshot.Clear();
+  snapshot->virtual_prediction_measurement_times.clear();
+  snapshot->has_virtual_prediction = false;
   deepway::safety_guardian::VirtualSceneEgoInput ego;
   const auto& loc = snapshot->localization_snapshot;
   ego.loc_valid = snapshot->localization.received && loc.has_position();
@@ -530,6 +542,10 @@ void SafetyGuardianNode::TickVirtualScene(
   if (virtual_scene_spawn_enabled_) {
     const auto tick = virtual_scene_engine_.Tick(ego);
     snapshot->virtual_prediction_snapshot = tick.prediction;
+    for (const auto& obstacle : tick.prediction.prediction_obstacle()) {
+      snapshot->virtual_prediction_measurement_times[
+          obstacle.perception_obstacle().id()] = tick.prediction.header().timestamp_sec();
+    }
   }
   if (virtual_scene_offset_enabled_ && guardian_.config() != nullptr) {
     const int before =
@@ -537,7 +553,8 @@ void SafetyGuardianNode::TickVirtualScene(
     deepway::safety_guardian::AppendLateralOffsetObstacles(
         guardian_.config()->virtual_scene, ego,
         snapshot->prediction_snapshot,
-        &snapshot->virtual_prediction_snapshot);
+        &snapshot->virtual_prediction_snapshot,
+        &snapshot->virtual_prediction_measurement_times);
     if (virtual_scene_seq_ % 20 == 0) {
       AINFO << "virtual scene offset copies="
             << (snapshot->virtual_prediction_snapshot.prediction_obstacle_size() -

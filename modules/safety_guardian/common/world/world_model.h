@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "common/world/history_fit_prediction.h"
+
 #include "common/freespace/free_space.h"
 #include "common/model/model_issue.h"
 #include "common/scene/scene_context.h"
@@ -248,16 +250,25 @@ struct WorldModelObstacle {
   // 感知原始速度（Kalman、拟合改写之前的快照）。
   double native_vx = 0.0;
   double native_vy = 0.0;
-  // 车体系 CA Kalman 写回后的速度。虚拟目标不跑滤波，保持 0。
+  // 车体系 CA Kalman 写回后的速度。虚拟目标和真实目标同一套滤波。
   // ax/ay 也是这套 Kalman 的加速度（与 vx/vy 选用无关）。
   double kalman_vx = 0.0;
   double kalman_vy = 0.0;
-  // 约 1 s 历史位置变到本帧自车系后，用首尾位移拟合出的速度。
+  // 整段历史变到本帧自车系后，用稳健回归拟合出的速度。
   double fitted_vx = 0.0;
   double fitted_vy = 0.0;
-  // 拟合航向，自车系 atan2(dy, dx)，与 (fitted_vx, fitted_vy) 同向。
+  // 拟合运动方向，自车系 atan2(fitted_vy, fitted_vx)，不是车框航向。
   double fitted_heading = 0.0;
-  // 本帧拟合是否有效（点数/时长/位移门都过）。false 时 fitted_* 不可用。
+  HistoryFitPrediction frenet_fit;
+  std::string collision_prediction_source;
+  std::string collision_prediction_reason;
+  std::vector<PredictionTrajectory> collision_prediction_trajectories;
+  bool collision_prediction_cached = false;
+  bool history_fit_skipped = false;
+  std::string collision_prediction_config_source;
+  bool collision_prediction_config_kinematic = true;
+  double collision_prediction_horizon_sec = 0.0;
+  // 本帧速度拟合是否有效（点数/时长/位移/一致性门都过）。
   bool has_fitted_velocity = false;
   // 本帧实际写进 vx/vy 的来源："native" | "kalman" | "fitted"。
   std::string velocity_source;
@@ -267,6 +278,18 @@ struct WorldModelObstacle {
   };
   // 1 s 历史点已变到本帧自车系，仅调试可视化。
   std::vector<HistoryEgoPoint> history_ego_frame;
+  double history_timestamp_sec = 0.0;
+  double history_span_sec = 0.0;
+  bool history_motion_valid = false;
+  bool history_dimensions_stable = false;
+  double history_speed_mps = 0.0;
+  double history_displacement_m = 0.0;
+  double history_fit_residual_m = 0.0;
+  std::string history_motion_state = "unknown";
+  // Last confirmation source for the retained target state: history or legacy.
+  std::string history_motion_state_source = "unknown";
+  bool history_is_static = false;
+  bool legacy_is_static = false;
   double ax = 0.0;
   double ay = 0.0;
   // True after PredictionObstacleProcessTask writes the internal CA-Kalman
@@ -301,6 +324,8 @@ struct WorldModelObstacle {
   // 0, 2, and fusion_state==8 are capped to WARNING.
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
+  bool has_measurement_timestamp = false;
+  double measurement_timestamp_sec = 0.0;
 
   // Predicted trajectories.
   std::vector<PredictionTrajectory> prediction_trajectories;
@@ -345,6 +370,17 @@ struct WorldModelOccPolygon {
   std::vector<WorldModelOccPoint> points;
   CollisionInfo collision_info;
 };
+
+// Perception OCC BARRIER / ST_BARRIER polyline (iron railing). Kept by
+// OccProcessTask even with degenerate area; SearchSpace occupies it like a
+// hard road boundary. Other OCC polygons are not used by SearchSpace.
+constexpr uint32_t kOccGuardrailType = 3;
+constexpr uint32_t kOccGuardrailSubType = 28;
+
+inline bool IsOccGuardrail(const WorldModelOccPolygon& polygon) {
+  return polygon.type == kOccGuardrailType &&
+         polygon.sub_type == kOccGuardrailSubType;
+}
 
 struct WorldModelLanePoint {
   double x = 0.0;

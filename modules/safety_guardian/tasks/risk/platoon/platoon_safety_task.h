@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <memory>
 
+#include "common/risk/target_risk_confirmation.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -31,6 +32,7 @@ class PlatoonSafetyTask : public Task {
 
  private:
   std::size_t consecutive_hit_frames_ = 0;
+  TargetRiskConfirmation confirmation_;
 };
 
 }  // namespace safety_guardian

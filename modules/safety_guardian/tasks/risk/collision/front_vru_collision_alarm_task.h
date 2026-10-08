@@ -11,6 +11,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/types/ego_state.h"
 #include "common/world/world_model.h"
+#include "common/risk/target_risk_confirmation.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -35,6 +36,7 @@ class FrontVruCollisionAlarmTask : public Task {
                         const FrontVruCollisionAlarmConfig& config) const;
 
   std::size_t consecutive_hit_frames_ = 0;
+  TargetRiskConfirmation confirmation_;
 };
 
 }  // namespace safety_guardian

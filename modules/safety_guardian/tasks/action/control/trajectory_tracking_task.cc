@@ -264,7 +264,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
       output->decelerate_isvalid = true;
       const auto& limits = frame->ego_model().CapabilityLimits();
       output->decelerate =
-          limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
+          limits.valid ? SignedMaxBrakeDecelMps2(limits) : -5.0;
       output->steering_isvalid = false;
       output->state = GuardianState::FAILSAFE;
       if (!output->reason.empty()) {

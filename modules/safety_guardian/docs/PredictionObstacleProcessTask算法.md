@@ -27,7 +27,7 @@
 - 不判车身碰撞。`collision_info` 留给 `PredictionObstacleCollisionTask`。
 - 不画 `EgoRegionMap`。没有有效区域图时 `region` 全假。
 - 不处理 OCC。
-- 虚拟目标不单独开通道：同一套尺寸门和融合门。虚拟只跳过卡尔曼和历史拟合。
+- 虚拟目标不单独开通道：同一套尺寸门、融合门、卡尔曼、历史拟合、速度开关和本车道判定。`is_virtual` 只作来源标记。
 
 `frame == nullptr` 时 `Execute` 返回 `false`。其余情况返回 `true`，包括没有原始预测、筛完为空、自车状态无效。
 
@@ -55,8 +55,8 @@ flowchart TD
 ```text
 盒子四角
   → 记下 native_vx/vy
-  → 更新 1 s 历史并拟合 fitted_vx/vy（虚拟跳过）
-  → 卡尔曼覆盖内部估计并记下 kalman_vx/vy（虚拟跳过）
+  → 更新 1 s 历史并拟合 fitted_vx/vy
+  → 卡尔曼覆盖内部估计并记下 kalman_vx/vy
   → 按 obstacle_velocity_source 写 vx/vy
   → vel_*_rel / accel_*_rel
   → Frenet SL
@@ -95,9 +95,9 @@ flowchart TD
 | 卡尔曼量 | 纵向 | 横向 |
 |---|---|---|
 | `kinematic_min_dt_sec` / `max_dt_sec` | 0.001 s / 0.5 s（两轴共用） | 同左 |
-| `jerk_std` | 2.5 m/s³ | 2.0 m/s³ |
+| `jerk_std` | 5.0 m/s³ | 2.0 m/s³ |
 | `pos_std` | 0.6 m | 0.4 m |
-| `vel_std` | 1.5 m/s | 5.0 m/s |
+| `vel_std` | 1.0 m/s | 5.0 m/s |
 | `vel_gate` | 8 m/s | 4 m/s |
 | `accel_limit` | 6 m/s² | 4 m/s² |
 
@@ -160,7 +160,7 @@ issue：
 
 ## 2. 富化门槛
 
-`ego_model` 有状态且 `EgoState.valid` 才富化。否则跳过盒子、卡尔曼、Frenet、TTC、区域，**也不修剪**跨帧状态；轨迹改写和静动分类仍然做。
+`ego_model` 有状态且 `EgoState.valid` 才富化。否则跳过盒子、卡尔曼、Frenet、TTC、区域，并清空运动历史、滤波和投影状态；轨迹改写和原逻辑静动分类仍然做。
 
 富化读：
 
@@ -180,15 +180,13 @@ Frenet 折线：丢掉非有限点；与上一点距离 `≤ 0.2 m` 丢掉。`s`
 
 ## 4. 速度：native / 历史拟合 / 卡尔曼
 
-盒子之后、相对速度之前。感知 `vx/vy` 先存成 `native_vx/native_vy`。非虚拟目标再更新 1 s 位置历史并拟合 `fitted_*`，然后跑卡尔曼（覆盖内部 `vx/vy/ax/ay`）。最后按 `collision.obstacle_velocity_source` 把真正给下游的 `vx/vy` 写回去。`vel_*_rel`、Frenet 点速、TTC、静动、运动学折线都用开关之后的值。
-
-虚拟目标：不跑历史、不跑滤波器，`has_acceleration = false`，`ax = ay = 0`，`vx/vy` 保持场景输入，`velocity_source = native`。
+盒子之后、相对速度之前。感知 `vx/vy` 先存成 `native_vx/native_vy`。每个目标（含虚拟）更新 1 s 位置历史并拟合 `fitted_*`，然后跑卡尔曼（覆盖内部 `vx/vy/ax/ay`）。最后按 `collision.obstacle_velocity_source` 把真正给下游的 `vx/vy` 写回去。`vel_*_rel`、Frenet 点速、TTC、静动、运动学折线都用开关之后的值。
 
 OCC 不拟合。下游碰撞/横搜继续只读 `vx/vy`。
 
 ### 4.0 历史拟合
 
-按 id 挂在 Task 上（与卡尔曼同生命周期）。每帧存：`t`、当时自车 `world_x/y/heading`、当时障碍物在**那一帧自车系**下的 `(x, y)`。窗口 `history_window_sec`（当前 1 s），超时丢掉。不复用 `HistoryTrajectoryTracker`。
+按 id 挂在 Task 上（与卡尔曼同生命周期）。使用预测消息时间采样并去重，存储匹配时刻的自车 `world_x/y/heading`、障碍物观测 `(x, y)` 和长宽。自车位姿优先插值，边界最多外推 0.1 s；无法匹配时不积累位置证据。窗口 `history_window_sec`（当前 1 s），超出窗口的点丢掉。不复用 `HistoryTrajectoryTracker`。
 
 历史点变到本帧自车系：
 
@@ -197,15 +195,19 @@ p_w    = R(θ_prev) p_prev + t_prev
 p_curr = R(θ_now)^T (p_w − t_now)
 ```
 
-`θ` / `t` 用 `EgoState.world_*`（`loc_*` 是本帧原点，不能拿来做跨帧变换）。本帧观测直接用当前 `(x, y)`。
+`θ` / `t` 用观测时间匹配的 `EgoState.world_*`（`loc_*` 是本帧原点，不能拿来做跨帧变换）。最新观测也使用匹配位姿变换到当前自车系。
 
-heading：本帧车系下首尾位移 `atan2(dy, dx)`（位移方向即航向，不再用原生速度消歧）。speed：这段位移 / 时长。`vx = speed · cos(heading)`，`vy = speed · sin(heading)`（自车系，x 前 y 左）。
+速度通过整段历史的稳健回归估计：先用两两速度中位数确定初值，按残差剔除异常点，再对一致点按真实采样时间做最小二乘。`fitted_heading = atan2(fitted_vy, fitted_vx)` 表示运动方向，不改变车框航向。
 
 同时满足才采用拟合，否则 `has_fitted_velocity = false`：
 
 - 点数 ≥ `fitted_min_points`（4）
 - 首尾 Δt ≥ `fitted_min_dt_sec`（0.3 s）
-- 本帧车系下首尾位移 ≥ `fitted_min_displacement_m`（0.5 m）
+- 回归速度 × 窗口时长 ≥ `fitted_min_displacement_m`（0.5 m）
+- 至少 75% 且不少于 `fitted_min_points` 个一致点，回归残差不超过 0.3 m
+- 长宽质量门通过：窗口内尺寸变化不超过 `max(history_max_dimension_change_m, history_max_dimension_change_ratio × 最小尺寸)`（当前 0.5 m / 10%）
+
+最新点必须是一致点，才可作为动静态确认的证据。历史静止估计不受速度拟合的最小位移门限制。速度拟合失败时，`fitted` 来源回退 raw `native_vx/vy`。
 
 拟合只信位置历史，不信雷达 `vx/vy`。卡尔曼把本帧 `(x, y)` 当同一轴量测，并用雷达速度当观测；两套并行，由开关选用。
 
@@ -213,7 +215,7 @@ Debug：本帧车系历史折线 `history_ego_frame`、`fitted_heading`、`veloc
 
 ### 4.1 车体系常加速卡尔曼
 
-非虚拟目标：忽略感知 `ax/ay`。滤波器状态是自车系相对量 `(p, v, a)`，纵向、横向各一条。位置量测直接用 `obstacle.x` / `obstacle.y`（当纵向 / 横向），**不再旋转**。速度量测是 `(障碍速度 − 自车速度)` 再按 `loc_heading` 转到自车系。卡尔曼速度量测仍用**本帧感知 native**（拟合尚未覆盖 `vx/vy`）。
+忽略感知 `ax/ay`（含虚拟目标）。滤波器状态是自车系相对量 `(p, v, a)`，纵向、横向各一条。位置量测直接用 `obstacle.x` / `obstacle.y`（当纵向 / 横向），**不再旋转**。速度量测是 `(障碍速度 − 自车速度)` 再按 `loc_heading` 转到自车系。卡尔曼速度量测仍用**本帧感知 native**（拟合尚未覆盖 `vx/vy`）。
 
 `loc_heading == 0` 时位置和速度在同一套车体系里。`loc_heading != 0` 时只有速度旋转、位置不旋转；不要改成两边都转，除非本文件同时改。
 
@@ -236,7 +238,7 @@ P22 = max(0.25 * accel_limit², 1)
 
 ### 4.3 预测
 
-常加速：`p += v dt + ½ a dt²`，`v += a dt`，`a` 保持。过程噪声是白加加速度，`q = jerk_std²`：
+常加速：`p += v dt + ½ a dt²`，`v += a dt`，`a` 保持。过程噪声是白加加速度，`q = jerk_std²`。纵向 `jerk_std=5`、`vel_std=1.0`，让 `a` 更快跟上前车减速（感知几乎不给 `ax`）；横向仍用 2.0 / 5.0，避免邻道抖动。
 
 ```text
 Q00 = q dt⁵ / 20    Q01 = q dt⁴ / 8    Q02 = q dt³ / 6
@@ -255,7 +257,7 @@ Q11 = q dt³ / 3     Q12 = q dt² / 2    Q22 = q dt
 
 ### 4.5 写回
 
-滤波器里的 `v/a` 是相对自车的。写回障碍前加回自车纵向速度 / 横向速度、纵向加速度 / 横向加速度，再按 `loc_heading` 转回定位系，覆盖 `vx/vy/ax/ay`。`has_acceleration = true`。`ax/ay` 始终来自卡尔曼（虚拟除外）；`vx/vy` 下一小节可能再改。
+滤波器里的 `v/a` 是相对自车的。写回障碍前加回自车纵向速度 / 横向速度、纵向加速度 / 横向加速度，再按 `loc_heading` 转回定位系，覆盖 `vx/vy/ax/ay`。`has_acceleration = true`。`ax/ay` 始终来自卡尔曼；`vx/vy` 下一小节可能再改。
 
 ### 4.6 开关写回 `vx/vy`
 
@@ -265,9 +267,9 @@ Q11 = q dt³ / 3     Q12 = q dt² / 2    Q22 = q dt
 |---|---|
 | `native` | `native_vx/vy`（感知原值） |
 | `kalman` | `kalman_vx/vy`（CA 滤波写回，**默认**） |
-| `fitted` | `fitted_vx/vy`；本帧未拟合成功则退回 `kalman_vx/vy` |
+| `fitted` | `fitted_vx/vy`；本帧未拟合成功则退回 raw 原始速度 `native_vx/vy`，`velocity_source` 标记为 `native` |
 
-三套都保留在障碍物上，互不覆盖。虚拟目标强制 `native`。`velocity_source` 记下实际采用的来源。`ax/ay` 始终来自 Kalman（虚拟除外）。
+三套都保留在障碍物上，互不覆盖。`velocity_source` 记下实际采用的来源。`ax/ay` 始终来自 Kalman。虚拟目标走同一套开关，不强制 `native`。
 
 然后才算相对量：
 
@@ -276,7 +278,7 @@ vel_x_rel, vel_y_rel = 自车系(障碍速度 − 自车速度)
 accel_x_rel, accel_y_rel = 自车系(障碍加速度 − 自车加速度)
 ```
 
-虚拟目标也写这四项，只是加速度为 0，所以 `accel_*_rel` 等于自车加速度取反。
+每个目标都写这四项，包括虚拟。
 
 ## 5. Frenet
 
@@ -384,7 +386,7 @@ x = x0 + vx te + ½ ax te²
 y 同理
 ```
 
-`has_acceleration` 为假或 `ax/ay` 非有限时，该轴加速度当 0。因此虚拟目标（加速度被清掉）是恒速。
+`has_acceleration` 为假或 `ax/ay` 非有限时，该轴加速度当 0。自车无效、富化没跑时才会落到这条。
 
 初速方向上的制动不倒车：`v² > 1e-6` 且 `a·v < −1e-6` 时
 
@@ -398,7 +400,7 @@ t_stop = min(horizon, −v² / (a·v))
 
 ## 10. 静动分类
 
-改写轨迹之后，对每个 processed 目标：
+改写轨迹之后，先计算每个 processed 目标的原逻辑静止判定 `legacy_is_static`：
 
 1. 输入时 `is_static == true`（感知 `PredictionObstacle.is_static`）：保持 `true`。不再看速度和位移。
 2. 否则同时满足才标静：
@@ -409,7 +411,15 @@ t_stop = min(horizon, −v² / (a·v))
 
 速度是开关写回后的 `vx/vy`。位移看的是第 9 节之后的折线。`UNKNOWN` / `STATIONARY` 的位移是运动学折线在时域内走了多远，不是感知原始折线。慢目标若 `vx × horizon > 0.5 m`，即使速率 `< 0.2 m/s` 也会标成动。`STRAIGHT` 等保留原折线的，位移只看那些点：5 s 外推再远也不算，只要折线点本身都在 0.5 m 内。
 
-两条都要满足。速度小但有一条折线点超出 0.5 m，标动。
+以上两条数值条件都要满足，才由原逻辑判静止。最终分类还使用每个目标的持久状态：
+
+- 原逻辑判静止，立即将目标状态刷新为 `static`，清空运动切换计数。
+- 历史满足质量门、速度 ≤0.2 m/s、位置跨度 ≤0.5 m，连续 3 个新采样确认静止。
+- 历史满足质量门且速度 ≥0.5 m/s，连续 3 个新采样确认运动；原逻辑仍判静止时优先保持静止。
+- 中间速度区间、异常位置、尺寸变化或位姿无法匹配，清空切换计数并保持已确认状态。持续的新观测不会因证据超过 0.5 s 未刷新而重置。
+- 目标消失、采样中断、消息过期、时间回退或显式 `Reset()`，重置状态；旧静止状态不能跨这些事件继承。
+
+最终 `is_static = legacy_is_static OR history_is_static`。这里 `history_is_static` 表示目标记忆状态为静止，可以由历史或原逻辑静止确认；`history_motion_state_source` 记录最近确认来源。
 
 ## 11. 跨帧状态
 
@@ -417,9 +427,9 @@ t_stop = min(horizon, −v² / (a·v))
 
 - `accel_filters_`：每个 id 的纵、横卡尔曼
 - `sl_warm_starts_`：每个 id 上一帧 `SL_s`
-- `histories_`：每个 id 的 1 s 位置历史（当时自车 world 位姿 + 当时自车系障碍位置）
+- `histories_`：每个 id 的 1 s 位置/尺寸历史、最后观测时间、动静态状态、切换计数和确认来源
 
-`Reset()` 三者都清。
+`Reset()` 三者都清。虚拟目标和真实目标共用这三张表，按各自 id 建轨（横向偏移拷贝是 `800000 + 原 id`）。
 
 本帧富化成功之后：processed 里没有的 id 删掉。尺寸门或融合门丢掉的 id 因此被修剪。
 
@@ -439,7 +449,7 @@ t_stop = min(horizon, −v² / (a·v))
 | 分类预警 | 只遍历 processed。类型、`region.*`、`SL_s/l`、`vel_*_rel`、`ttc_sec`/`thw_sec`、姿态和 `v/a` 都用本 Task 写好的，现场不重算 |
 | `PredictionObstacleCollisionTask` | 只扫 processed，不回退原始列表。外推用当前 `vx/vy`（由 `obstacle_velocity_source` 选定）。`collision.use_kinematic_trajectory == true`（当前默认）时碰撞自己再用当前 `v/a` 建一条运动学轨迹，不读这里改写后的折线。`false` 时才读 `prediction_trajectories`，空则同样兜底 |
 | `FreeSpaceTask` | 只扣 `is_static == true` 的 processed。动态留给碰撞按时间处理 |
-| `SearchSpaceTask` | 只占 processed，不回退原始列表。`is_static` 只投 `t = 0`；运动目标在 `t = 0..2 s` 上取样**概率最高的非空**预测折线。`UNKNOWN`/`STATIONARY` 因此走本 Task 的运动学折线（概率被写成 1） |
+| `SearchSpaceTask` | 只占 processed 且 `is_debug_obstacle == 1`，不回退原始列表。`is_static` 只投 `t = 0`，前向路程 `v×3 s`；运动目标在 `t = 0..2 s` 上取样**概率最高的非空**预测折线，前向仍 `v×0.5 s`。另占 OCC 铁栏杆（`type=3`/`sub_type=28`），其它 OCC 不占。`UNKNOWN`/`STATIONARY` 因此走本 Task 的运动学折线（概率被写成 1） |
 
 `FindWorldObstacleById`（轨迹搜索里按 id 找领航）在没有 processed 时会回退原始列表。那是搜索的回退，不是本 Task 的回退。不要在本 Task 里为了搜索去填原始障碍。
 

@@ -6,8 +6,10 @@
 #define SAFETY_GUARDIAN_TASKS_BUILDERS_PREDICTION_OBSTACLE_ENRICHMENT_H_
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
+#include <optional>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/types/ego_state.h"
@@ -22,6 +24,8 @@ namespace safety_guardian {
 // region-map geometry so bumper-aware gaps stay consistent with the rest of
 // safety_guardian.
 struct PredictionObstacleEnrichmentOptions {
+  std::optional<double> fit_lead_s;
+  double fit_lead_heading = 0.0;
   double ego_front_offset_m = 6.521;
   double ego_half_width_m = 1.3;
   // Soft upper bound written into obstacle.ttc_sec / thw_sec when there is no
@@ -49,11 +53,11 @@ struct PredictionObstacleEnrichmentOptions {
   // Position is the trusted measurement; radar velocity is gated + down-weighted.
   double kinematic_min_dt_sec = 1.0e-3;
   double kinematic_max_dt_sec = 0.5;
-  double kinematic_lon_jerk_std = 2.5;
+  double kinematic_lon_jerk_std = 5.0;
   double kinematic_lat_jerk_std = 2.0;
   double kinematic_lon_pos_std_m = 0.6;
   double kinematic_lat_pos_std_m = 0.4;
-  double kinematic_lon_vel_std_mps = 1.5;
+  double kinematic_lon_vel_std_mps = 1.0;
   double kinematic_lat_vel_std_mps = 5.0;
   double kinematic_lon_vel_gate_mps = 8.0;
   double kinematic_lat_vel_gate_mps = 4.0;
@@ -70,6 +74,15 @@ struct PredictionObstacleEnrichmentOptions {
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.3;
   double fitted_min_displacement_m = 0.5;
+  double history_static_speed_mps = 0.2;
+  double history_moving_speed_mps = 0.5;
+  double history_static_max_displacement_m = 0.5;
+  double history_fit_residual_gate_m = 0.3;
+  double history_max_sample_gap_sec = 0.5;
+  double history_max_dimension_change_m = 0.5;
+  double history_max_dimension_change_ratio = 0.1;
+  std::size_t history_static_confirm_samples = 3;
+  std::size_t history_moving_confirm_samples = 3;
 
   // Frenet projection: local window around previous SL_s, with |Δs| validation
   // and full-path fallback when the warm start looks wrong (id jump / cut-across).
@@ -119,10 +132,19 @@ struct ObstacleHistorySample {
   double ego_world_heading = 0.0;
   double obstacle_x = 0.0;
   double obstacle_y = 0.0;
+  double length = 0.0;
+  double width = 0.0;
 };
 
 struct ObstacleHistoryBuffer {
+  enum class MotionState { kUnknown, kStatic, kMoving };
   std::vector<ObstacleHistorySample> samples;
+  MotionState motion_state = MotionState::kUnknown;
+  std::size_t static_streak = 0;
+  std::size_t moving_streak = 0;
+  bool has_last_sample = false;
+  double last_sample_time_sec = 0.0;
+  std::string motion_state_source = "unknown";
 };
 
 using ObstacleHistoryMap = std::unordered_map<uint32_t, ObstacleHistoryBuffer>;
@@ -141,8 +163,11 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // that trusts position more than radar velocity. The state lives in the
 // vehicle frame, so each update first carries it through ego motion; ego yaw
 // is not treated as obstacle lateral speed. Perception ax/ay are ignored.
-// Non-virtual tracks also get a 1 s world-transformed history fit.
+// Tracks also get a whole-window world-transformed history fit and an
+// persistent unknown/static/moving state, including virtual targets. The caller
+// also refreshes this state from legacy static evidence after classification.
 // obstacle.vx/vy are then selected by options.velocity_source.
+// Fitted velocity falls back to the raw native snapshot when unavailable.
 // has_acceleration is set true after the internal Kalman estimate is written.
 // World-frame ay is then zeroed for adjacent-lane / large-|SL_l| objects so
 // kinematic collision cannot pull a neighbor into ego; accel_y_rel is kept.
@@ -150,6 +175,13 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // when non-null it is the last frame SL_s for this obstacle id.
 // When |frenet_projected| is non-null, it is set true iff Frenet projection
 // succeeded this call (callers should only refresh warm-start s then).
+// measurement_ego is the pose at the prediction message timestamp, matched by
+// the caller. timestamp_sec still belongs to the kinematic filter. Omitted
+// measurement arguments use ego/timestamp_sec; NaN measurement time invalidates
+// history. Repeated measurement times never advance motion confirmation.
+bool ProjectHistoryFitLead(const std::vector<WorldModelTrajectoryPoint>& path,
+                           double x, double y, double* s);
+
 void EnrichPredictionObstacle(
     const EgoState& ego, double ego_speed_mps, double timestamp_sec,
     const std::vector<WorldModelTrajectoryPoint>& frenet_path,
@@ -157,7 +189,14 @@ void EnrichPredictionObstacle(
     const PredictionObstacleEnrichmentOptions& options,
     ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
     WorldModelObstacle* obstacle, bool* frenet_projected = nullptr,
-    ObstacleHistoryBuffer* history = nullptr);
+    ObstacleHistoryBuffer* history = nullptr,
+    const EgoState* measurement_ego = nullptr,
+    double measurement_timestamp_sec = -1.0);
+
+// Legacy static evidence immediately refreshes the same target state. A fresh
+// but uncertain history retains it until consecutive valid movement confirms.
+void ApplyLegacyStaticEvidence(bool legacy_static, ObstacleHistoryBuffer* history,
+                               WorldModelObstacle* obstacle);
 
 // Drop filter / warm-start entries for ids that are no longer present.
 void PruneObstacleAccelFilters(const std::vector<WorldModelObstacle>& obstacles,

@@ -317,6 +317,15 @@ function obstacleToWorld(obstacle: ObstacleDebug, pose: EgoPose): ObstacleDebug 
     polygon: pointsToWorld(obstacle.polygon, pose),
     polygon_points: pointsToWorld(obstacle.polygon_points, pose),
     history_ego_frame: pointsToWorld(obstacle.history_ego_frame, pose),
+    collision_prediction_trajectories: obstacle.collision_prediction_trajectories?.map((trajectory) =>
+      trajectoryToWorld(trajectory, pose),
+    ),
+    frenet_fit: obstacle.frenet_fit == null ? undefined : {
+      ...obstacle.frenet_fit,
+      history: obstacle.frenet_fit.history.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+      reference: obstacle.frenet_fit.reference.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+      prediction: obstacle.frenet_fit.prediction.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+    },
     prediction_trajectories: obstacle.prediction_trajectories?.map((trajectory) =>
       trajectoryToWorld(trajectory, pose),
     ),

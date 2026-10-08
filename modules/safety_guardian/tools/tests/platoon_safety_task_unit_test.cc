@@ -52,6 +52,7 @@ SafetyGuardianConfig MakeConfig() {
   config.ego_geometry.ego_half_width_m = 1.3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.world_model.topic_timeout_sec = 1.0;
+  config.lon_brake.decel_gain = 1.0;
   return config;
 }
 
@@ -283,7 +284,9 @@ void TestSkipsWhenEgoSpeedNotAboveMin() {
 }
 
 void TestPathCollisionLatchesAfterThreeFrames() {
-  PlatoonSafetyTask task(MakeInjector(MakeConfig()));
+  auto config = MakeConfig();
+  config.risk.critical_confirm_frames = 3;
+  PlatoonSafetyTask task(MakeInjector(config));
   Frame frame = MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0);
   ExpectTrue(Run(&task, &frame), "path frame1");
   ExpectTrue(!AlarmActive(frame), "needs 3 consecutive frames");
@@ -313,12 +316,12 @@ void TestPathCollisionLatchesAfterThreeFrames() {
 void TestOverlapAtT0Critical() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFollowFrame(10.0, 42, 5.0, 10.0, 10.0, 0.0);
-  ExpectTrue(RunTimes(&task, &frame, 3), "overlap execute");
+  ExpectTrue(RunTimes(&task, &frame, 1), "overlap execute");
   ExpectTrue(AlarmActive(frame), "t0 body overlap should latch");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "t0 overlap without closing stays WARNING");
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "zero path TTC meets the CRITICAL TTC threshold without closing");
 }
 
 void TestDivertedPathDoesNotHitDespiteCloseGap() {
@@ -347,33 +350,33 @@ void TestPlanningStopBehindStoppedLeadDoesNotHit() {
              "planning stop-behind-lead must not write PLATOON_LEAD_FCW");
 }
 
-void TestCloseGapDoesNotEscalate() {
+void TestLowDecelTtcRaisesImminent() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // path_ttc≈2s (>1.5), path_s≈10m; without gap ladder must stay WARNING.
+  // path_ttc≈2s, stopped lead, gap≈10 m → a_req with d_s(v_rel) stays below 3.
   Frame frame = MakeFollowFrame(5.0, 42, 21.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "close-gap execute");
   ExpectTrue(AlarmActive(frame), "late path overlap within horizon should hit");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "close gap must not raise IMM/CRIT");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "TTC near 2s raises IMMINENT even with small required deceleration");
 }
 
-void TestLateTtcLowDecelStaysWarning() {
+void TestLaterTtcLowDecelRaisesImminent() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // path_ttc≈2.4s > 1.5s, closing 10m/s → low decel.
+  // path_ttc≈2.4s, closing 10 m/s. Avoidance a_req with speed-based d_s stays below 3.
   Frame frame = MakeFollowFrame(20.0, 42, 35.0, 10.0, 10.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "late-ttc execute");
-  ExpectTrue(AlarmActive(frame), "path hit within horizon still WARNING-latches");
+  ExpectTrue(AlarmActive(frame), "path hit within horizon still latches");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "TTC>1.5 without hard-brake stays WARNING");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "TTC below imminent threshold raises IMMINENT with modest deceleration");
 }
 
 void TestImminentWhenTtcAndDecel() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // path_ttc≈1.2s and stopped lead → high required decel, not yet critical TTC.
+  // path_ttc≈1.2s and stopped lead: both critical TTC and decel can trigger.
   Frame frame = MakeFollowFrame(20.0, 42, 35.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "imm-and-decel execute");
   ExpectTrue(AlarmActive(frame), "path hit should latch");
@@ -383,16 +386,16 @@ void TestImminentWhenTtcAndDecel() {
              "ttc below warning and required decel >= 5 grades CRITICAL");
 }
 
-void TestHardBrakeDistanceGatesDecel() {
+void TestUrgentCollisionBypassesDistanceGate() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
   // path_ttc≈1.4s, high decel, but path_s≈42 > hard_brake_distance 40.
   Frame frame = MakeFollowFrame(30.0, 42, 53.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "far-hard-brake execute");
-  ExpectTrue(AlarmActive(frame), "path hit still latches WARNING");
+  ExpectTrue(AlarmActive(frame), "evaluated urgent path hit still latches");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "path beyond hard_brake_distance stays WARNING");
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "evaluated urgent collision bypasses the fixed distance gate");
 }
 
 void TestMismatchedFollowIdDoesNotFallbackWhenStrict() {
@@ -450,10 +453,10 @@ int main() {
   deepway::safety_guardian::TestOverlapAtT0Critical();
   deepway::safety_guardian::TestDivertedPathDoesNotHitDespiteCloseGap();
   deepway::safety_guardian::TestPlanningStopBehindStoppedLeadDoesNotHit();
-  deepway::safety_guardian::TestCloseGapDoesNotEscalate();
-  deepway::safety_guardian::TestLateTtcLowDecelStaysWarning();
+  deepway::safety_guardian::TestLowDecelTtcRaisesImminent();
+  deepway::safety_guardian::TestLaterTtcLowDecelRaisesImminent();
   deepway::safety_guardian::TestImminentWhenTtcAndDecel();
-  deepway::safety_guardian::TestHardBrakeDistanceGatesDecel();
+  deepway::safety_guardian::TestUrgentCollisionBypassesDistanceGate();
   deepway::safety_guardian::TestMismatchedFollowIdDoesNotFallbackWhenStrict();
   deepway::safety_guardian::TestLatGateRejectsAdjacentLaneLead();
   deepway::safety_guardian::TestLatGateAllowsLeadInsideHalfWidthBand();

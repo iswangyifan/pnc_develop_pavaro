@@ -35,7 +35,7 @@
 
 ## 2. 虚拟场景不进真实感知 topic
 
-**原则**：虚拟障碍只发 `/pnc/safety/virtual_scene/prediction`，禁止发到 `/perception/em/prediction`、`/perception/em/occ_polygons`。不生成、不发布虚拟 OCC。默认 `virtual_scene.enabled = false`。开了之后叠进 SG world model，与真实障碍一起进 `PredictionObstacleProcessTask`，不替换真感知。触发条件由 `virtual_scene.trigger` 在 `safety_guardian.conf` 设置（`HAZARD_RISING` / `ON_TIME`）。`ON_TIME` 用 `virtual_scene.on_time_delay_sec` 指定 Safety Guardian 启动后再过几秒开始。不按 case 写在场景库 pb.txt。`virtual_scene.offset.enabled` 可同时打开：按 `virtual_scene.roi_offset` 自车系关注框复制输入 prediction 障碍物并只平移 y，原障碍物不动，复制体同样只进虚拟 topic。
+**原则**：虚拟障碍只发 `/pnc/safety/virtual_scene/prediction`，禁止发到 `/perception/em/prediction`、`/perception/em/occ_polygons`。不生成、不发布虚拟 OCC。默认 `virtual_scene.enabled = false`。开了之后叠进 SG world model，与真实障碍一起进 `PredictionObstacleProcessTask`，不替换真感知。进 ProcessTask 之后运动学处理与真实障碍相同（历史拟合、卡尔曼、速度开关、本车道判定）；`is_virtual` 只作来源标记。触发条件由 `virtual_scene.trigger` 在 `safety_guardian.conf` 设置（`HAZARD_RISING` / `ON_TIME`）。`ON_TIME` 用 `virtual_scene.on_time_delay_sec` 指定 Safety Guardian 启动后再过几秒开始。不按 case 写在场景库 pb.txt。`virtual_scene.offset.enabled` 可同时打开：按 `virtual_scene.roi_offset` 自车系关注框复制输入 prediction 障碍物并只平移 y，原障碍物不动，复制体同样只进虚拟 topic。`VirtualSceneMotion.frame` 默认 `VEHICLE`：spawn / `MOVE_TO` 写触发时刻自车系，并随触发时速滑移（相对运动）。`frame=WORLD`：仍用触发时刻自车系写 spawn/target，触发后一次转到世界系再绝对积分，自车之后刹停或转弯不再带动障碍。同一 object 的 action 建议用同一 `frame`。
 
 ### 反例（禁止）
 

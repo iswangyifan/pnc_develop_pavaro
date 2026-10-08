@@ -96,6 +96,7 @@ WorldModelObstacle MakeMovingBox(uint32_t id, double x, double y, double vx) {
   obstacle.width = 2.0;
   obstacle.vx = vx;
   obstacle.vy = 0.0;
+  obstacle.is_debug_obstacle = 1;
   return obstacle;
 }
 
@@ -307,11 +308,29 @@ void TestFreeLOccupiesStaticAtT0Only() {
              "one static box should leave two passable gaps");
 }
 
+void TestFreeLOccupiesStaticInside3sWindow() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  // 25 m ahead at 10 m/s is inside v*3s but outside the 0.5s mover window.
+  WorldModelObstacle obstacle = MakeMovingBox(8, 25.0, 3.0, -20.0);
+  obstacle.is_static = true;
+  AddProcessedObstacle(&world_model, obstacle);
+
+  const LateralFreeLSpace space =
+      BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
+  ExpectTrue(space.valid, "static-in-3s-window scene should be valid");
+  ExpectNear(space.window_front_m, 5.0, 1.0e-6,
+             "moving/boundary window stays 0.5s");
+  ExpectTrue(HasInterval(space.occupied, 2.0, 4.0, 0.05),
+             "static 25m ahead at 10 m/s should occupy under the 3s window");
+}
+
 void TestFreeLStaticOutsideWindowDoesNotOccupy() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
-  // Far ahead of the bumper window at t = 0; static must not use future poses.
-  WorldModelObstacle obstacle = MakeMovingBox(8, 40.0, 3.0, -20.0);
+  // ~33.5 m ahead of the bumper: outside v*3s = 30 m at 10 m/s, and static
+  // must not use future poses.
+  WorldModelObstacle obstacle = MakeMovingBox(9, 40.0, 3.0, -20.0);
   obstacle.is_static = true;
   AddProcessedObstacle(&world_model, obstacle);
 
@@ -319,7 +338,7 @@ void TestFreeLStaticOutsideWindowDoesNotOccupy() {
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
   ExpectTrue(space.valid, "static-out-of-window scene should be valid");
   ExpectTrue(space.occupied.empty(),
-             "static outside bumper window at t=0 must not occupy");
+             "static outside 3s bumper window at t=0 must not occupy");
   ExpectTrue(HasInterval(space.passable, -12.0, 12.0, 0.05),
              "no static occupancy should leave the full domain passable");
 }
@@ -340,6 +359,73 @@ void TestFreeLIgnoresRawPredictionObstacles() {
              "raw prediction must not occupy free-l");
   ExpectTrue(HasInterval(space.passable, -12.0, 12.0, 0.05),
              "without processed obstacles passable spans the domain");
+}
+
+void TestFreeLIgnoresNonPrimaryDebugObstacles() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  WorldModelObstacle reserved = MakeMovingBox(1, 0.0, 3.0, 0.0);
+  reserved.is_debug_obstacle = 0;
+  reserved.is_static = true;
+  AddProcessedObstacle(&world_model, reserved);
+  WorldModelObstacle filtered = MakeMovingBox(2, 0.0, -3.0, 0.0);
+  filtered.is_debug_obstacle = 2;
+  filtered.is_static = true;
+  AddProcessedObstacle(&world_model, filtered);
+
+  const LateralFreeLSpace space =
+      BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
+  ExpectTrue(space.valid, "non-primary debug scene should be valid");
+  ExpectTrue(space.moving_obstacle_count == 0,
+             "debug 0/2 must not count as moving occupancy");
+  ExpectTrue(space.occupied.empty(),
+             "is_debug_obstacle 0/2 must not occupy free-l");
+}
+
+void TestFreeLOccupiesOccGuardrailLikeBoundary() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  WorldModelOccPolygon guardrail;
+  guardrail.id = 100;
+  guardrail.has_id = true;
+  guardrail.type = kOccGuardrailType;
+  guardrail.sub_type = kOccGuardrailSubType;
+  guardrail.is_static = true;
+  guardrail.points.push_back(WorldModelOccPoint{-5.0, 3.0});
+  guardrail.points.push_back(WorldModelOccPoint{5.0, 3.0});
+  world_model.has_processed_occ_polygons = true;
+  world_model.processed_occ_polygons.push_back(guardrail);
+
+  const LateralFreeLSpace space =
+      BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
+  ExpectTrue(space.valid, "occ guardrail scene should be valid");
+  ExpectTrue(HasInterval(space.occupied, 3.0, 12.0, 0.05),
+             "occ guardrail should occupy from nearest l to +domain");
+  ExpectTrue(HasInterval(space.passable, -12.0, 3.0, 0.05),
+             "inside of the occ guardrail should stay passable");
+}
+
+void TestFreeLIgnoresNonGuardrailOcc() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  WorldModelOccPolygon blob;
+  blob.id = 7;
+  blob.has_id = true;
+  blob.type = 0;
+  blob.sub_type = 0;
+  blob.is_static = true;
+  blob.points.push_back(WorldModelOccPoint{-1.0, 2.0});
+  blob.points.push_back(WorldModelOccPoint{1.0, 2.0});
+  blob.points.push_back(WorldModelOccPoint{1.0, 4.0});
+  blob.points.push_back(WorldModelOccPoint{-1.0, 4.0});
+  world_model.has_processed_occ_polygons = true;
+  world_model.processed_occ_polygons.push_back(blob);
+
+  const LateralFreeLSpace space =
+      BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
+  ExpectTrue(space.valid, "non-guardrail occ scene should be valid");
+  ExpectTrue(space.occupied.empty(),
+             "ordinary OCC polygons must not occupy free-l");
 }
 
 void TestFreeLRequiresLeadReferenceLine() {
@@ -671,7 +757,8 @@ void AddLatSearchReadyFrame(Frame* frame, double speed_mps) {
   ego->has_capability_limits = true;
   ego->capability_limits.valid = true;
   ego->capability_limits.speed_mps = speed;
-  ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  ego->capability_limits.max_brake_deceleration_mps2 = -5.0;
+  ego->capability_limits.min_allowed_decelerate_mps2 = -5.0;
   ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
   ego->capability_limits.max_abs_steering_deg = 540.0;
   ego->capability_limits.max_abs_steering_rate_degps = 495.0;
@@ -703,8 +790,12 @@ void AddFrontCollisionEvidence(Frame* frame, RiskSeverity severity,
 
   WorldModelObstacle obstacle = MakeMovingBox(obstacle_id, 12.0, sl_l, 0.0);
   obstacle.width = width;
-  obstacle.sl_coordinate.SL_s = 12.0;
+  // Bumper gap = SL_s − ego_front − L/2. Keep 12 m with default ego_front
+  // 6.521 m so intelligent-brake kinematics stay a_kin ≈ v_rel² / (2·9.2).
+  obstacle.sl_coordinate.SL_s = 12.0 + 6.521 + 0.5 * obstacle.length;
   obstacle.sl_coordinate.SL_l = sl_l;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.path_s = 12.0;
   auto* world_model = frame->mutable_world_model();
   world_model->has_processed_prediction_obstacles = true;
   world_model->processed_prediction_obstacles.push_back(obstacle);
@@ -730,8 +821,8 @@ void TestTrajectorySearchBrakesFrontCriticalOnPath() {
              "heavy-overlap should be intelligent lon brake");
   ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
              "intelligent brake should command deceleration");
-  ExpectTrue(selected.deceleration_mps2 <= 4.0 + 1.0e-6,
-             "lon_safety-style brake command is capped at 4 m/s^2");
+  ExpectTrue(selected.deceleration_mps2 <= 5.0 + 1.0e-6,
+             "brake command is capped by capability max_brake magnitude");
   ExpectTrue(selected.reason.find("heavy-overlap") != std::string::npos,
              "brake reason should mention heavy-overlap gate");
   ExpectTrue(frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
@@ -793,8 +884,8 @@ void TestTrajectorySearchBrakesFrontImminentOnPath() {
              "heavy-overlap imminent should be intelligent lon brake");
   ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
              "intelligent brake should command deceleration");
-  ExpectTrue(selected.deceleration_mps2 <= 4.0 + 1.0e-6,
-             "lon_safety-style brake command is capped at 4 m/s^2");
+  ExpectTrue(selected.deceleration_mps2 <= 5.0 + 1.0e-6,
+             "brake command is capped by capability max_brake magnitude");
   ExpectTrue(selected.reason.find("heavy-overlap") != std::string::npos,
              "brake reason should mention heavy-overlap gate");
   ExpectTrue(selected.reason.find("low-speed front") == std::string::npos,
@@ -852,7 +943,7 @@ void TestTrajectorySearchLowSpeedFrontImminentBrakeOnly() {
   ego->has_capability_limits = true;
   ego->capability_limits.valid = true;
   ego->capability_limits.speed_mps = kLowSpeedMps;
-  ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  ego->capability_limits.max_brake_deceleration_mps2 = -5.0;
   FillStraightPredictedTrajectory(ego, kLowSpeedMps);
   AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 2.5);
 
@@ -899,7 +990,7 @@ double RunLowSpeedFrontIntelligentBrakeDecel(double ax, bool has_acceleration) {
   ego->has_capability_limits = true;
   ego->capability_limits.valid = true;
   ego->capability_limits.speed_mps = kLowSpeedMps;
-  ego->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  ego->capability_limits.max_brake_deceleration_mps2 = -5.0;
   FillStraightPredictedTrajectory(ego, kLowSpeedMps);
   AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 2.5);
   auto& obstacle =
@@ -910,7 +1001,9 @@ double RunLowSpeedFrontIntelligentBrakeDecel(double ax, bool has_acceleration) {
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
-  injector->internal()->set_config(SafetyGuardianConfig{});
+  SafetyGuardianConfig lon_brake_config;
+  lon_brake_config.lon_brake.decel_gain = 1.0;
+  injector->internal()->set_config(lon_brake_config);
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   if (!task.Execute(&frame, &output)) {
@@ -931,16 +1024,16 @@ void TestTrajectorySearchLeadBrakeAccelIncreasesDecel() {
       RunLowSpeedFrontIntelligentBrakeDecel(-3.0, /*has_acceleration=*/true);
   const double lead_accel =
       RunLowSpeedFrontIntelligentBrakeDecel(2.0, /*has_acceleration=*/true);
-  ExpectTrue(no_accel > 1.0e-3 && no_accel <= 4.0 + 1.0e-6,
-             "baseline intelligent brake should stay in [1, 4]");
+  ExpectTrue(no_accel > 1.0e-3 && no_accel <= 5.0 + 1.0e-6,
+             "baseline intelligent brake should stay within capability cap");
   ExpectNear(lead_accel, no_accel, 1.0e-3,
              "positive lead accel must not reduce the brake command");
   ExpectTrue(lead_braking > no_accel + 1.5,
              "lead braking of 3 m/s^2 should raise the command");
-  ExpectTrue(lead_braking <= 4.0 + 1.0e-6,
-             "lead-braking command must stay within the 4 m/s^2 cap");
+  ExpectTrue(lead_braking <= 5.0 + 1.0e-6,
+             "lead-braking command must stay within capability cap");
   ExpectTrue(lead_braking > 3.0 && lead_braking < 3.6,
-             "a_kin is ~0.24 then plus 3 m/s^2 lead braking before [1,4] clamp");
+             "a_req is a_kin plus 3 m/s^2 lead braking before capability clamp");
 }
 
 void TestTrajectorySearchBrakeOnlyStaysWhenFrontDropsToWarning() {
@@ -1573,8 +1666,12 @@ int main() {
   deepway::safety_guardian::TestFreeLRespectsConfiguredLateralDomain();
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
+  deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();
   deepway::safety_guardian::TestFreeLIgnoresRawPredictionObstacles();
+  deepway::safety_guardian::TestFreeLIgnoresNonPrimaryDebugObstacles();
+  deepway::safety_guardian::TestFreeLOccupiesOccGuardrailLikeBoundary();
+  deepway::safety_guardian::TestFreeLIgnoresNonGuardrailOcc();
   deepway::safety_guardian::TestFreeLRequiresLeadReferenceLine();
   deepway::safety_guardian::TestFreeLDoesNotLeakLWhenLeadIsAngled();
   deepway::safety_guardian::TestFreeLOccupiesApproachingObstacleInFuture();

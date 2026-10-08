@@ -81,12 +81,116 @@ void TestLegacyCompatibilityAndNewKeyPrecedence() {
          "ALERT_ONLY allows alarm emission");
 }
 
+void TestRiskConfirmationConfiguration() {
+  const auto config = LoadConfigText(
+      "risk.critical_confirm_frames = 2\n"
+      "risk.confirmation_max_gap_sec = 0.5\n"
+      "risk.oncoming_imminent_ttc_sec = 2.0\n"
+      "risk.oncoming_critical_ttc_sec = 1.0\n"
+      "risk.imminent_safety_distance_ratio = 0.8\n"
+      "risk.critical_safety_distance_ratio = 0.4\n"
+      "classified_risk.front_vehicle_collision.critical_ttc_sec = 1.2\n"
+      "classified_risk.front_vru_collision.critical_ttc_sec = 1.1\n"
+      "classified_risk.wrong_way_vehicle.imminent_ttc_sec = 2.2\n"
+      "classified_risk.wrong_way_vehicle.critical_ttc_sec = 1.0\n"
+      "platoon.imminent_ttc_sec = 2.1\n"
+      "platoon.critical_ttc_sec = 0.9\n",
+      "risk.conf");
+  Expect(config.risk.critical_confirm_frames == 2 &&
+             config.risk.confirmation_max_gap_sec == 0.5 &&
+             config.risk.oncoming_imminent_ttc_sec == 2.0 &&
+             config.risk.oncoming_critical_ttc_sec == 1.0 &&
+             config.risk.imminent_safety_distance_ratio == 0.8 &&
+             config.risk.critical_safety_distance_ratio == 0.4 &&
+             config.classified_risk.front_vehicle_collision.critical_ttc_sec == 1.2 &&
+             config.classified_risk.front_vru_collision.critical_ttc_sec == 1.1 &&
+             config.classified_risk.wrong_way_vehicle.imminent_ttc_sec == 2.2 &&
+             config.classified_risk.wrong_way_vehicle.critical_ttc_sec == 1.0 &&
+             config.platoon_safety.imminent_ttc_sec == 2.1 &&
+             config.platoon_safety.critical_ttc_sec == 0.9,
+         "risk escalation configuration is loaded");
+  const std::string path = "/tmp/control_permission_config_invalid_risk.conf";
+  for (const auto& text : {"risk.critical_confirm_frames = 0\n",
+                           "risk.confirmation_max_gap_sec = 0\n",
+                           "risk.oncoming_critical_ttc_sec = 3.0\n",
+                           "risk.critical_safety_distance_ratio = 1.1\n",
+                           "risk.critical_safety_distance_ratio = 0\n",
+                           "classified_risk.front_vehicle_collision.critical_ttc_sec = 3\n",
+                           "classified_risk.front_vru_collision.critical_decel_mps2 = 2\n",
+                           "platoon.imminent_ttc_sec = 1\n",
+                           "classified_risk.wrong_way_vehicle.critical_ttc_sec = 3\n"}) {
+    {
+      std::ofstream output(path);
+      output << text;
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "invalid risk confirmation/TTC configuration is rejected");
+  }
+  std::remove(path.c_str());
+}
+
+void TestObstacleHistoryConfiguration() {
+  const auto config = LoadConfigText(
+      "prediction_obstacle_processing.history_static_speed_mps = 0.1\n"
+      "prediction_obstacle_processing.history_moving_speed_mps = 0.4\n"
+      "prediction_obstacle_processing.history_static_max_displacement_m = 0.4\n"
+      "prediction_obstacle_processing.history_fit_residual_gate_m = 0.25\n"
+      "prediction_obstacle_processing.history_max_sample_gap_sec = 0.4\n"
+      "prediction_obstacle_processing.history_max_dimension_change_m = 0.4\n"
+      "prediction_obstacle_processing.history_max_dimension_change_ratio = "
+      "0.08\n"
+      "prediction_obstacle_processing.history_pose_max_extrapolation_sec = "
+      "0.08\n"
+      "prediction_obstacle_processing.history_static_confirm_samples = 4\n"
+      "prediction_obstacle_processing.history_moving_confirm_samples = 2\n",
+      "history.conf");
+  const auto& p = config.prediction_obstacle_processing;
+  Expect(p.history_static_speed_mps == 0.1 &&
+             p.history_moving_speed_mps == 0.4 &&
+             p.history_static_confirm_samples == 4 &&
+             p.history_moving_confirm_samples == 2 &&
+             p.history_fit_residual_gate_m == 0.25 &&
+             p.history_max_sample_gap_sec == 0.4 &&
+             p.history_static_max_displacement_m == 0.4 &&
+             p.history_pose_max_extrapolation_sec == 0.08,
+         "history motion parameters load from conf");
+  Expect(p.history_max_dimension_change_m == 0.4 &&
+             p.history_max_dimension_change_ratio == 0.08,
+         "dimension quality parameters load from conf");
+  const std::string path = "/tmp/control_permission_config_bad_history.conf";
+  for (const auto& text :
+       {"prediction_obstacle_processing.history_static_confirm_samples = 0\n",
+        "prediction_obstacle_processing.history_moving_speed_mps = 0.1\n",
+        "prediction_obstacle_processing.history_fit_residual_gate_m = 0\n",
+        "prediction_obstacle_processing.history_window_sec = 0.1\n",
+        "prediction_obstacle_processing.history_max_dimension_change_m = "
+        "-0.1\n",
+        "prediction_obstacle_processing.history_max_dimension_change_ratio = "
+        "-0.1\n",
+        "prediction_obstacle_processing.history_pose_max_extrapolation_sec = "
+        "1\n"}) {
+    {
+      std::ofstream output(path);
+      output << text;
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "invalid motion thresholds and history timing are rejected");
+  }
+  std::remove(path.c_str());
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestLegacyCompatibilityAndNewKeyPrecedence();
+  deepway::safety_guardian::TestRiskConfirmationConfiguration();
+  deepway::safety_guardian::TestObstacleHistoryConfiguration();
   if (deepway::safety_guardian::failures != 0) {
     return 1;
   }

@@ -61,7 +61,7 @@ stateDiagram-v2
 
 | ID | 转移 | 条件 |
 |---|---|---|
-| C1 | IDLE → ACTIVE | `MaxSeverity ≥ IMMINENT` **或** `followed_escape.valid` |
+| C1 | IDLE → ACTIVE | `MaxSeverity ≥ IMMINENT` **或** `followed_escape.valid` 连续满足2帧；条件消失清零，同一帧重复调用只计一次 |
 | C2 | ACTIVE → IDLE | 规划路径连续 N 帧无 imminent 碰撞。`N = planning_clear_confirm_frames`（当前 3）。规划轨迹缺失、`PlanningPathHasImminentCollision`、或 `clear_count < N` 时保持 ACTIVE。 |
 | C4 | ○/HOLD → BRAKE_ONLY | FRONT `severity ≥ IMMINENT` **且**（`v ≤ low_speed_front_brake_only_kph`（当前 15）**或** 车身横向 overlap `≥ front_critical_overlap_brake_m`（当前 0.1 m）） |
 | C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填。这里的 `target_l` 是搜索 sticky，**不是**限速后的 `current_target_l` |

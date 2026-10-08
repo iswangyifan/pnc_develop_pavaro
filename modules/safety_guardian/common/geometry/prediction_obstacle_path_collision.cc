@@ -372,32 +372,17 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
   if (!predicted_path.HasTimeTrajectory()) {
     return best;
   }
-  std::vector<WorldModelObstacle::PredictionTrajectory> trajectories;
-  if (config.use_kinematic_trajectory) {
-    trajectories.emplace_back(BuildKinematicTrajectory(
-        obstacle, config.future_trajectory_horizon_sec,
-        /*maneuver_type=*/0));
-  } else {
-    trajectories = obstacle.prediction_trajectories;
-    for (auto& trajectory : trajectories) {
-      if (trajectory.points.empty() ||
-          trajectory.points.front().relative_time <= geom::kEpsilon) {
-        continue;
-      }
-      WorldModelObstacle::TrajectoryPoint current;
-      current.x = obstacle.x;
-      current.y = obstacle.y;
-      current.theta = obstacle.heading;
-      current.v = std::hypot(obstacle.vx, obstacle.vy);
-      current.relative_time = 0.0;
-      trajectory.points.insert(trajectory.points.begin(), current);
-    }
-    if (trajectories.empty()) {
-      trajectories.emplace_back(BuildKinematicTrajectory(
-          obstacle, config.future_trajectory_horizon_sec,
-          /*maneuver_type=*/0));
-    }
+  std::string source, reason;
+  const bool use_cached = obstacle.collision_prediction_cached &&
+      obstacle.collision_prediction_config_source == config.obstacle_trajectory_source &&
+      obstacle.collision_prediction_config_kinematic == config.use_kinematic_trajectory &&
+      obstacle.collision_prediction_horizon_sec == config.future_trajectory_horizon_sec;
+  std::vector<WorldModelObstacle::PredictionTrajectory> fallback_trajectories;
+  if (!use_cached) {
+    fallback_trajectories = SelectCollisionTrajectories(obstacle, config, &source, &reason);
   }
+  const auto& trajectories = use_cached ? obstacle.collision_prediction_trajectories
+                                        : fallback_trajectories;
 
   std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
   horizon_samples.reserve(predicted_path.trajectory_samples.size());

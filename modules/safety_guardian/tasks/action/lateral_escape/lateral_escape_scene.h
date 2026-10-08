@@ -28,6 +28,10 @@ struct LateralEscapeObstaclePolygon {
   double ay = 0.0;
 };
 
+// SEARCH candidate collision time cap for !has_velocity polygons. Moving
+// polygons keep LateralEscapeConfig::candidate_collision_horizon_sec.
+constexpr double kCandidateStaticCollisionHorizonSec = 3.0;
+
 std::vector<WorldModelTrajectoryPoint> CollectLateralEscapeTrajectoryPoints(
     const EgoPredictedTrajectory& ego_predicted_trajectory);
 

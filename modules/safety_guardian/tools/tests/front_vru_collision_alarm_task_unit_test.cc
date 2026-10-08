@@ -9,6 +9,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/front_vru_collision_alarm_task.h"
 
 namespace deepway {
@@ -48,12 +49,16 @@ SafetyGuardianConfig MakeConfig() {
   alarm->enabled = true;
   alarm->ttc_sec = 4.0;
   alarm->warning_longitudinal_distance_m = 2.0;
-  alarm->hard_brake_decel_mps2 = 2.0;
+  alarm->hard_brake_decel_mps2 = 3.0;
   alarm->critical_decel_mps2 = 4.0;
   alarm->hard_brake_distance_m = 25.0;
+  alarm->imminent_ttc_sec = 2.5;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.ego_geometry.ego_half_width_m = 1.3;
+  config.lon_brake.decel_gain = 1.0;
+  config.lon_brake.safety_dist_speed_kph = {0.0, 10.0, 20.0, 40.0, 60.0, 80.0};
+  config.lon_brake.safety_dist_m = {3.0, 3.0, 3.0, 3.0, 4.0, 4.5};
   return config;
 }
 
@@ -398,13 +403,32 @@ void TestVruFrontCollisionWithoutRegion() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVru(27, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.front_blind_area = true;
   obstacle.ttc_sec = 25.0;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 2.0);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru front collision execute");
+  ExpectTrue(AlarmActive(frame),
+             "FRONT overlap TTC should latch without corridor/crossing");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "blind-zone FRONT overlap ttc=2.0s should grade IMMINENT");
+}
+
+void TestVruFrontCollisionWithoutRegionTtcAboveGate() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(28, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_blind_area = true;
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 4.5);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru overlap ttc above gate execute");
   ExpectTrue(!AlarmActive(frame),
-             "FRONT contact without front_driving_area must not enter corridor");
+             "FRONT overlap TTC at/above ttc_sec must not latch without region");
 }
 
 void TestMovingCorridorWithoutCollisionTtcDoesNotAlarm() {
@@ -439,6 +463,25 @@ void TestStaticCorridorSoftTtcDoesNotLatch() {
              "static corridor VRU must not latch on soft TTC without collision");
 }
 
+void TestVruBumperGapInsideSafetyDistWithoutCorridorLatches() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(5.0);  // 18 kph → d_s = 3.0 m
+  auto obstacle = MakeVru(33, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m
+  obstacle.sl_coordinate.SL_l = 0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru no-corridor 2.5m execute");
+  ExpectTrue(AlarmActive(frame),
+             "VRU 2.5 m bumper gap < d_s should latch without corridor or TTC");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "VRU 2.5 m gap inside d_s with large req grades CRITICAL");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -461,8 +504,10 @@ int main() {
   deepway::safety_guardian::TestHardBrakeNeedsClosing();
   deepway::safety_guardian::TestVruCollisionTtcPreferredOverGapTtc();
   deepway::safety_guardian::TestVruFrontCollisionWithoutRegion();
+  deepway::safety_guardian::TestVruFrontCollisionWithoutRegionTtcAboveGate();
   deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
+  deepway::safety_guardian::TestVruBumperGapInsideSafetyDistWithoutCorridorLatches();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

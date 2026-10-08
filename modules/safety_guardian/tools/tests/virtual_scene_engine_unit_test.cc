@@ -657,6 +657,69 @@ void TestLiveBrakeDoesNotSlowSpawnMotion() {
              10.0, 1.0e-2, "obstacle world speed stays at spawn ego speed");
 }
 
+void TestWorldMoveToIndependentOfEgoCoast() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("world_move_to");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(40.0);
+  object->mutable_spawn()->set_y_m(0.0);
+  object->set_lifetime_sec(20.0);
+  auto* move = object->add_action();
+  move->set_type(VirtualSceneMotion::MOVE_TO);
+  move->set_frame(VirtualSceneMotion::WORLD);
+  move->set_target_x_m(50.0);
+  move->set_target_y_m(0.0);
+  move->set_duration_sec(2.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init WORLD MOVE_TO: " + error);
+  engine.Tick(MakeMovingEgo(0.0, 10.0));
+  const auto mid = engine.Tick(MakeMovingEgo(1.0, 10.0));
+  ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
+             35.0, 1.0e-2, "WORLD MOVE_TO mid recedes vs moving ego");
+  ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().velocity().x(),
+             5.0, 1.0e-2, "WORLD MOVE_TO vx is world speed only");
+  const auto end = engine.Tick(MakeMovingEgo(2.0, 10.0));
+  ExpectNear(end.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
+             30.0, 1.0e-2, "WORLD MOVE_TO end stays on world line");
+}
+
+void TestWorldConstantVelocityAbsolute() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("world_cv");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(40.0);
+  object->mutable_spawn()->set_y_m(0.0);
+  object->mutable_speed()->set_mode(VirtualSceneSpeed::ABSOLUTE);
+  object->mutable_speed()->set_absolute_mps(5.0);
+  object->set_lifetime_sec(20.0);
+  auto* cruise = object->add_action();
+  cruise->set_type(VirtualSceneMotion::CONSTANT_VELOCITY);
+  cruise->set_frame(VirtualSceneMotion::WORLD);
+  cruise->set_duration_sec(5.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init WORLD CV: " + error);
+  engine.Tick(MakeMovingEgo(0.0, 10.0));
+  const auto tick = engine.Tick(MakeMovingEgo(1.0, 10.0));
+  ExpectNear(tick.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
+             35.0, 1.0e-2, "WORLD CV at 5 m/s vs ego 10 m/s");
+  ExpectNear(tick.prediction.prediction_obstacle(0).perception_obstacle().velocity().x(),
+             5.0, 1.0e-2, "WORLD CV vx is absolute 5");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -681,6 +744,8 @@ int main() {
   deepway::safety_guardian::TestLiveYawDoesNotKeepRelativeY();
   deepway::safety_guardian::TestYawedVelocityMatchesHeading();
   deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();
+  deepway::safety_guardian::TestWorldMoveToIndependentOfEgoCoast();
+  deepway::safety_guardian::TestWorldConstantVelocityAbsolute();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures
               << " virtual scene tests failed." << std::endl;

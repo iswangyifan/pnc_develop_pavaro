@@ -222,23 +222,22 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
   }
 
   SearchFsmState state = internal->search_fsm_state();
-  if (state == SearchFsmState::IDLE &&
-      internal->followed_escape_path().valid) {
-    state = SearchFsmState::ACTIVE;
-    internal->set_search_fsm_state(state);
-    internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
-  }
-
   if (state == SearchFsmState::IDLE) {
     internal->reset_planning_clear_exit_count();
     internal->set_search_fsm_mode(SearchFsmMode::NONE);
-    if (HasRiskAtLeastImminent(frame)) {
+    if (HasRiskAtLeastImminent(frame) || internal->followed_escape_path().valid) {
+      if (internal->note_search_active_confirm_frame() < 2) {
+        internal->set_search_fsm_reason("waiting active-entry confirm: 1/2");
+        return SearchFsmState::IDLE;
+      }
+      internal->reset_search_active_confirm_count();
       internal->set_search_fsm_state(SearchFsmState::ACTIVE);
       internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
       internal->set_search_fsm_reason(
           "enter avoidance: evidence at or above imminent");
       return SearchFsmState::ACTIVE;
     }
+    internal->reset_search_active_confirm_count();
     internal->set_search_fsm_reason("no risk at or above imminent");
     return SearchFsmState::IDLE;
   }
