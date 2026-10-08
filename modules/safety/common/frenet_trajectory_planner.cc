@@ -46,9 +46,10 @@ constexpr double kEpsilon = 1.0e-9;
 //   |d²l/ds²| ≤ kMaxLateralAccelMps2 / (v_mps² + ε)
 // This ensures the actual lateral acceleration |ay| = v²·|d²l/ds²| stays
 // bounded regardless of speed, providing a consistent ride quality.
-// Increased from 0.5 to 1.0 to allow faster recovery steering when returning
-// from large lateral offsets (e.g. l ~ -1.4m at 14 kph → ay ~ 0.87 m/s²).
-constexpr double kMaxLateralAccelMps2 = 1.0;  // m/s²
+// Increased from 1.0 to 2.0 to reduce trajectory rejection rate in emergency
+// avoidance scenarios.  At ~22 kph, ay=1.0 m/s² was too conservative for
+// LOCP emergency steering (logs show 1.01-1.43 m/s² at ~6 m/s).
+constexpr double kMaxLateralAccelMps2 = 2.0;  // m/s²
 
 }  // namespace
 
@@ -186,6 +187,25 @@ bool FrenetTrajectoryPlanner::GenerateTrajectory(
       start_l = stitch_l;
       start_l_dot = stitch_dl;
       start_l_ddot = stitch_ddl;
+
+      // ---- Clamp stitched ddl0 to avoid trajectory "dip" ----
+      // The stitching inherits ddl0 (d²l/ds²) from the previous trajectory
+      // at ~0.1s ahead.  When this ddl0 points opposite to the target
+      // direction (i.e. ddl0 * Δl < 0), the quintic polynomial must
+      // initially curve in the wrong direction before reversing toward
+      // the target.  This creates a "dip-and-return" shape where the
+      // preview point falls in the negative-curvature region, producing
+      // a negative ay_ref that causes the CascadePID feedforward to
+      // steer opposite to the intended avoidance direction.
+      const double delta_l = clamped_target_l - start_l;
+      if (std::fabs(delta_l) > 1e-6 &&
+          start_l_ddot * delta_l < 0.0) {
+        AINFO << "FrenetTrajectoryPlanner: clamping stitch ddl0 from "
+              << start_l_ddot << " to 0 (points away from target,"
+              << " delta_l=" << delta_l << ")";
+        start_l_ddot = 0.0;
+      }
+
       AINFO << "FrenetTrajectoryPlanner::GenerateTrajectory: stitch success"
             << " start_l=" << start_l << " start_l_dot=" << start_l_dot
             << " stick_l_ddl=" << start_l_ddot;
@@ -225,6 +245,16 @@ bool FrenetTrajectoryPlanner::GenerateTrajectory(
           << start_l_dot << " to 0 (points away from target_l="
           << clamped_target_l << ")";
     start_l_dot = 0.0;
+    start_l_ddot = 0.0;
+  }
+
+  // ──── Clamp excessive initial Frenet lateral velocity ────
+  constexpr double kMaxStartLDot = 0.02;
+  if (std::fabs(start_l_dot) > kMaxStartLDot) {
+    AINFO << "FrenetTrajectoryPlanner: clamping excessive start_l_dot from "
+          << start_l_dot << " to "
+          << std::copysign(kMaxStartLDot, start_l_dot);
+    start_l_dot = std::copysign(kMaxStartLDot, start_l_dot);
     start_l_ddot = 0.0;
   }
 
