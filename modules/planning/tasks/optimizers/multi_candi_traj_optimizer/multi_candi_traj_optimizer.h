@@ -132,6 +132,8 @@ class MultiCandiTrajOptimizer : public Task {
   State init_state_;
   pnc::SLPoint truck_sl_;
   std::string last_best_lane_id_;
+  // 找不到自车车道（无车道线），Prepare 里刷新。
+  bool no_lane_ = false;
 
   // 上一帧被采纳的轨迹，EUDM 断供时向前平移一个周期顶上。
   std::vector<State> last_states_;

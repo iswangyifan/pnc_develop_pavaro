@@ -47,10 +47,12 @@ class TrajectoryEvaluator {
       EvaluatorCandidate* const candidate);
 
   // ref_line_info 是候选所在参考线，用来判哪些目标只算前一段预测，可为空。
+  // no_lane 是找不到自车车道（无车道线），判法同约束。
   double ComputeSafetyCost(const std::vector<State>& states,
                            const std::vector<const Obstacle*>& obstacles,
                            const EudmScenario* scenario,
-                           const ReferenceLineInfo* ref_line_info);
+                           const ReferenceLineInfo* ref_line_info,
+                           bool no_lane);
 
   double ComputeProgressCost(const std::vector<State>& states,
                              double target_speed);

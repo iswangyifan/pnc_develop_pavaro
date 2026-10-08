@@ -77,6 +77,10 @@ private:
     void BrakeAlongSeed(const State& x0, const std::vector<Control>& U_seed,
                         double decel);
 
+    // 种子被挪过后重做热启动：朝新种子前方 2s 的点打方向前推，加速度沿用
+    // 原控制。原控制前推会回到原种子上，iLQR 从那里拉不回来。
+    void RolloutTowardReference(const std::vector<Control>& U_seed);
+
     // 帧间一致性：取上一帧发布轨迹从起点往后的部分。功能关闭、重规划、起点
     // 离它太远时留空，这一项就不起作用。
     void PreparePrevPath(Frame* const frame, const State& x0);

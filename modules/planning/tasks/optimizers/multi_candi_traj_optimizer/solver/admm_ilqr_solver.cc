@@ -139,6 +139,17 @@ bool AdmmIlqrSolver::Solve(
   // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
   // 会产生极限环。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
+  // 种子穿过无车道线的并排车时先挪回原侧再跟踪，热启动和代价按新种子重做。
+  if (constraints_.ShapeReference(&X_ref_)) {
+    RolloutTowardReference(U_init);
+    admm_data_.z_u = U_;
+    for (int i = 0; i <= horizon_; ++i) {
+      admm_data_.z_x[i] = X_[i];
+    }
+    UpdateAnchors();
+    cost_func_.ComputeTotalCost(X_, X_ref_, U_, u_prev_init_, admm_data_,
+                                horizon_, anchors_, &current_cost_);
+  }
 
   if (!constraints_.crossing_yield_ids().empty()) {
     SolveCrossingYield(x0, U_init, reference_line_info->path_id());
@@ -163,9 +174,9 @@ bool AdmmIlqrSolver::Solve(
   }
   std::vector<State> X_hat(horizon_ + 1);
   std::vector<Control> U_hat(horizon_);
-  std::vector<double> step_pen;
-  std::vector<double> prev_step_pen;
-  int pen_stall = 0;
+  std::vector<double> step_wall;
+  std::vector<double> prev_step_wall;
+  int wall_stall = 0;
   double prev_road = std::numeric_limits<double>::infinity();
   int road_stall = 0;
   for (int iter_admm = 0; iter_admm < max_admm_iter; ++iter_admm) {
@@ -275,37 +286,40 @@ bool AdmmIlqrSolver::Solve(
     }
 
     total_admm_iter = iter_admm + 1;
-    // 均值残差只说明迭代停住了，可行性要直接查穿透；穿透连续多轮无进展同样停，
-    // 再迭代是空转。详见设计文档 §4.5。
-    constexpr double kPenTol = 1e-3;
+    // 均值残差只说明迭代停住了，可行性要直接查越墙量；连续多轮无进展同样停，
+    // 再迭代是空转。详见设计文档 §4.5。穿透按含完整余量的多边形量，并排墙
+    // 只要 1m 净距，它降不到 0，只留作诊断。
+    constexpr double kWallTol = 0.01;  // m
     constexpr double kPenProgressTol = 0.01;
     constexpr int kPenStallIters = 3;
-    const double pen = constraints_.MaxPenetration(X_, false, &step_pen);
-    double pen_progress = std::numeric_limits<double>::infinity();
-    if (prev_step_pen.size() == step_pen.size()) {
-      pen_progress = 0.0;
-      for (size_t k = 0; k < step_pen.size(); ++k) {
-        pen_progress = std::max(pen_progress, prev_step_pen[k] - step_pen[k]);
+    const double pen = constraints_.MaxPenetration(X_);
+    const double wall = constraints_.MaxWallViolation(X_, &step_wall);
+    double wall_progress = std::numeric_limits<double>::infinity();
+    if (prev_step_wall.size() == step_wall.size()) {
+      wall_progress = 0.0;
+      for (size_t k = 0; k < step_wall.size(); ++k) {
+        wall_progress =
+            std::max(wall_progress, prev_step_wall[k] - step_wall[k]);
       }
     }
-    pen_stall = pen_progress < kPenProgressTol ? pen_stall + 1 : 0;
-    prev_step_pen.swap(step_pen);
+    wall_stall = wall_progress < kPenProgressTol ? wall_stall + 1 : 0;
+    prev_step_wall.swap(step_wall);
 
-    // 穿透卡住就加大罚参数，λ 是缩放形式须同比例放大。上限受约束线性化的有效
+    // 越墙卡住就加大罚参数，λ 是缩放形式须同比例放大。上限受约束线性化的有效
     // 范围限制，默认关闭，详见设计文档 §5.3。
     constexpr double kSigmaGrowth = 2.0;
     constexpr double kSigmaMax = 200.0;
     if (config_.admm_ilqr_solver_config().enable_adjust_sigma() &&
-        pen > kPenTol && pen_stall >= 1 && admm_data_.sigma < kSigmaMax) {
+        wall > kWallTol && wall_stall >= 1 && admm_data_.sigma < kSigmaMax) {
       const double grow =
           std::min(kSigmaGrowth, kSigmaMax / admm_data_.sigma);
       admm_data_.sigma *= grow;
       for (auto& l : admm_data_.lambda_x) l *= grow;
       for (auto& l : admm_data_.lambda_u) l *= grow;
-      pen_stall = 0;  // 给新的 σ 重新计停滞
+      wall_stall = 0;  // 给新的 σ 重新计停滞
     }
 
-    const bool pen_ok = pen <= kPenTol || pen_stall >= kPenStallIters;
+    const bool wall_ok = wall <= kWallTol || wall_stall >= kPenStallIters;
 
     constexpr double kRoadExcessTol = 0.1;  // m
     const double road = constraints_.CheckRoadViolation(X_).excess;
@@ -314,13 +328,13 @@ bool AdmmIlqrSolver::Solve(
     const bool road_ok = !std::isfinite(road) || road <= kRoadExcessTol ||
                          road_stall >= kPenStallIters;
 
-    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && pen_ok &&
+    if (primal_res < config_.admm_ilqr_solver_config().tol_admm() && wall_ok &&
         road_ok) {
       ADEBUG << "Lane " << reference_line_info->path_id()
              << ", ADMM converged in " << total_admm_iter
              << " iterations, Primal Residual: " << primal_res
              << ", max xy: " << max_xy_res << "@" << max_xy_k
-             << ", pen: " << pen << ", road: " << road
+             << ", pen: " << pen << ", wall: " << wall << ", road: " << road
              << ", sigma: " << admm_data_.sigma
              << ", Final Cost: " << current_cost_ << ", Solve Time: "
              << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
@@ -332,7 +346,7 @@ bool AdmmIlqrSolver::Solve(
             << ", ADMM reached maximum iterations: " << max_admm_iter
             << ", Primal Residual: " << primal_res
             << ", max xy: " << max_xy_res << "@" << max_xy_k
-            << ", pen: " << pen << ", road: " << road
+            << ", pen: " << pen << ", wall: " << wall << ", road: " << road
             << ", sigma: " << admm_data_.sigma
             << ", Final Cost: " << current_cost_ << ", Solve Time: "
             << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
@@ -510,6 +524,28 @@ void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
     U_[k] = ClampStep(k, u, U_, v);
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
     s += (X_[k + 1].head<2>() - X_[k].head<2>()).norm();
+  }
+}
+
+void AdmmIlqrSolver::RolloutTowardReference(
+    const std::vector<Control>& U_seed) {
+  constexpr int kPreviewSteps = 20;
+  const double dt = config_.time_step();
+  const double wheel_base =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  const bool has_seed = static_cast<int>(U_seed.size()) == horizon_;
+  for (int k = 0; k < horizon_; ++k) {
+    const int j = std::min(k + kPreviewSteps, horizon_);
+    const Position d = X_ref_[j].head<2>() - X_[k].head<2>();
+    // 在预瞄时间内把航向转向预瞄点。
+    const double yaw_rate =
+        pnc::AngleDiff(X_[k](2), std::atan2(d(1), d(0))) /
+        (std::max(1, j - k) * dt);
+    const double v = std::max(X_[k](3), 1.0);
+    Control u;
+    u << (has_seed ? U_seed[k](0) : 0.0), std::atan(yaw_rate * wheel_base / v);
+    U_[k] = ClampStep(k, u, U_, X_[k](3));
+    X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
 }
 

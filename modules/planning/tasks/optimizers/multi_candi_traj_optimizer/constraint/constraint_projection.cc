@@ -693,6 +693,21 @@ ConstraintProjection::DetermineObstaclePassDirection(
     }
   }
 
+  // 无车道线时的并排车：参考线跟着领航车变道挪进它的车道，看着像它切进来、
+  // 像让不开，其实自车待在原侧就行。守在自车现在这一侧，只留并排净距；不当
+  // 切入，也不退到它后面，它就在旁边，退不过去。
+  if (obs.alongside) {
+    const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
+    const Position r0 = obs.prediction[0].head<2>() - X_ref[0].head<2>();
+    const bool on_left = t0(0) * r0(1) - t0(1) * r0(0) > 0.0;
+    *style = WallStyle::kParallel;
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " alongside without lanes, "
+           << (body_conflict ? "conflicts" : "crowds the margin")
+           << " -> hold on the " << (on_left ? "right" : "left");
+    return on_left ? PassDecision::kEvadeRight : PassDecision::kEvadeLeft;
+  }
+
   if (!body_conflict) {
     // 冲突开始那一步它不在自车前面：谁在超谁，谁负责横向。判据与上面 skip
     // 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
@@ -843,6 +858,8 @@ void ConstraintProjection::BuildStepConstraints(
     const std::vector<State>& X_ref) {
   step_half_planes_.assign(horizon_ + 1, {});
   step_relaxed_b_.assign(horizon_ + 1, {});
+  step_obstacle_planes_.assign(horizon_ + 1, 0);
+  step_alongside_planes_.assign(horizon_ + 1, {});
   infeasible_steps_ = 0;
   worst_infeasibility_ = 0.0;
   initial_road_violation_.setZero();
@@ -923,8 +940,92 @@ void ConstraintProjection::BuildStepConstraints(
     AppendObstacleHalfPlanes(obs, X_ref, direction, style, yield);
   }
 
+  // 路沿两条追加在最后，前面这些都是障碍物的墙。
+  for (int i = 0; i <= horizon_; ++i) {
+    step_obstacle_planes_[i] = static_cast<int>(step_half_planes_[i].size());
+  }
   AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
   RelaxInfeasibleSteps(X_ref);
+}
+
+double ConstraintProjection::MaxWallViolation(
+    const std::vector<State>& X, std::vector<double>* const step_viol) const {
+  double max_viol = 0.0;
+  if (step_viol != nullptr) {
+    step_viol->assign(X.size(), 0.0);
+  }
+  if (static_cast<int>(X.size()) != horizon_ + 1 ||
+      static_cast<int>(step_obstacle_planes_.size()) != horizon_ + 1) {
+    return max_viol;
+  }
+  for (int i = 1; i <= horizon_; ++i) {
+    const auto& hs = step_half_planes_[i];
+    const int n =
+        std::min(step_obstacle_planes_[i], static_cast<int>(hs.size()));
+    for (int j = 0; j < n; ++j) {
+      const double v = hs[j].b - hs[j].n.dot(X[i].head<2>());
+      if (v > 0.0) {
+        max_viol = std::max(max_viol, v);
+        if (step_viol != nullptr) {
+          (*step_viol)[i] = std::max((*step_viol)[i], v);
+        }
+      }
+    }
+  }
+  return max_viol;
+}
+
+bool ConstraintProjection::ShapeReference(
+    std::vector<State>* const X_ref) const {
+  if (X_ref == nullptr || static_cast<int>(X_ref->size()) != horizon_ + 1 ||
+      static_cast<int>(step_alongside_planes_.size()) != horizon_ + 1) {
+    return false;
+  }
+  constexpr int kSweeps = 8;
+  constexpr double kMinShift = 1e-3;  // m
+  std::vector<HalfPlane> hs;
+  int first = -1;
+  int worst = -1;
+  double max_shift = 0.0;
+  for (int i = 1; i <= horizon_; ++i) {
+    hs.clear();
+    for (const int j : step_alongside_planes_[i]) {
+      hs.push_back(step_half_planes_[i][j]);
+    }
+    if (hs.empty()) {
+      continue;
+    }
+    Position p = (*X_ref)[i].head<2>();
+    ProjectOntoHalfPlanes(hs, kSweeps, &p);
+    const double shift = (p - (*X_ref)[i].head<2>()).norm();
+    if (shift < kMinShift) {
+      continue;
+    }
+    (*X_ref)[i](0) = p(0);
+    (*X_ref)[i](1) = p(1);
+    if (first < 0) {
+      first = i;
+    }
+    if (shift > max_shift) {
+      max_shift = shift;
+      worst = i;
+    }
+  }
+  if (first < 0) {
+    return false;
+  }
+  // 航向按挪过的点重算，速度不动。
+  for (int i = std::max(1, first - 1); i <= horizon_; ++i) {
+    const Position d = (*X_ref)[std::min(i + 1, horizon_)].head<2>() -
+                       (*X_ref)[i - 1].head<2>();
+    if (d.norm() > 1e-6) {
+      (*X_ref)[i](2) = std::atan2(d(1), d(0));
+    }
+  }
+  ADEBUG << "[MultiCandiOpt] reference shaped off alongside obstacles from "
+         << "step " << first << ", max shift " << max_shift << "m at step "
+         << worst;
+  return true;
 }
 
 void ConstraintProjection::AppendObstacleHalfPlanes(
@@ -953,6 +1054,17 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const double brake_s = v0 * tb - 0.5 * kLonDecelLimit * tb * tb;
     retreat[i] = std::max(0.0, seed_s - brake_s);
   }
+  // 并排净距。无车道线时没有车道线把两车隔开，按随车速的完整横向余量留。
+  const double parallel_margin =
+      obs.alongside
+          ? SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3))
+          : kParallelLatMargin;
+  // 并排车此刻的车身净距，封顶到并排净距。
+  const double hold_clear =
+      obs.alongside && obs.geo_polys[0].valid
+          ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
+                       0.0, parallel_margin)
+          : 0.0;
 
   for (int i = 1; i <= horizon_; ++i) {
     const ConvexCollisionPoly& full = obs.collision_polys[i];
@@ -1031,10 +1143,19 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     // 后方来车和并行车不按完整余量推，只保车身间的并排净距。
     double support = SupportValue(full, n);
     if (style == WallStyle::kParallel) {
-      support = std::min(support, SupportValue(geo, n) + kParallelLatMargin);
+      support = std::min(support, SupportValue(geo, n) + parallel_margin);
     }
 
     append(n, support);
+    if (obs.alongside) {
+      // 并排车不能比现在更近。可达量从种子算，种子往它那边走时近端的墙也跟
+      // 着让，这里按当前净距托住。
+      HalfPlane& h = step_half_planes_[i].back();
+      h.b = std::max(h.b,
+                     std::min(support, SupportValue(geo, n) + hold_clear));
+      step_alongside_planes_[i].push_back(
+          static_cast<int>(step_half_planes_[i].size()) - 1);
+    }
   }
 }
 
@@ -1176,8 +1297,12 @@ void ConstraintProjection::AppendRoadHalfPlanes(
       }
     }
     // 让也只让到避让上限。它和判绕行侧别用的是同一份，方向定了走廊就建得出。
-    min_l = std::max(min_l, bounds.avoid_min);
-    max_l = std::min(max_l, bounds.avoid_max);
+    // 没有地图车道时上限是按领航车线拍的虚拟车道，领航车变道它就挪进旁边车
+    // 道，不能拿它把自车往障碍物身上挤：墙要多少让多少。
+    if (bounds.road_from_map) {
+      min_l = std::max(min_l, bounds.avoid_min);
+      max_l = std::min(max_l, bounds.avoid_max);
+    }
     // 区间为空：折到中点，让这一步仍然有解。留空集只会让 z-update 每轮都投不
     // 进去，而路沿的退让下界等于原值，RelaxInfeasibleSteps 退不动。
     if (max_l < min_l) {

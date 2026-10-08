@@ -62,6 +62,17 @@ class ConstraintProjection {
   double MaxPenetration(const std::vector<State>& X, bool geo = false,
                         std::vector<double>* const step_depth = nullptr);
 
+  // 把种子投到无车道线并排车的墙内，速度不动、航向按新位置重算。领航车变道
+  // 时种子会横移几米穿过并排车，ADMM 从种子拉不了这么远，得先让种子守住原侧。
+  // BuildStepConstraints 之后调用；种子没压墙返回 false、不改动。
+  bool ShapeReference(std::vector<State>* X_ref) const;
+
+  // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：并排
+  // 墙只留 1m 净距，拿含完整余量的多边形量穿透永远降不到 0，判不了收敛。
+  // step_viol 非空时回传每步的越界量。
+  double MaxWallViolation(const std::vector<State>& X,
+                          std::vector<double>* const step_viol = nullptr) const;
+
   // 出口验收：按输出航向和速度重建自车轮廓后的穿透量。full 含安全余量，body
   // 只算物理车身；body 压过硬间距即 rejected。数据不合法时两者置 inf 并拒。
   // 自车已停住的步不查：那时的穿透是对方走上来的。
@@ -308,6 +319,10 @@ class ConstraintProjection {
   std::vector<std::vector<HalfPlane>> step_half_planes_;
   // 与 step_half_planes_ 对应的退让下界：障碍物取车身 + 硬间距，路沿等于原值。
   std::vector<std::vector<double>> step_relaxed_b_;
+  // step_half_planes_[i] 里前多少条是障碍物的墙，其余是路沿。
+  std::vector<int> step_obstacle_planes_;
+  // step_half_planes_[i] 里属于无车道线并排车的墙的下标。
+  std::vector<std::vector<int>> step_alongside_planes_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
 };
