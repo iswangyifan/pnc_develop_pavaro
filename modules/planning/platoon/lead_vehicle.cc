@@ -36,6 +36,8 @@ namespace {
   constexpr double kMaxTurnSignalGap = 1.0;
   // Source-calibrated upper bound for lead-vehicle history knot spacing.
   constexpr double kMaxHistorySampleIntervalM = 11.0;
+  // Reject normalized heading changes strictly greater than 90 degrees (rad).
+  constexpr double kMaxHistoryHeadingDiff = M_PI / 2.0;
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
@@ -49,6 +51,15 @@ namespace {
   constexpr double kNormalFitSegmentLength = 5.0;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
+
+  bool IsHistoryHeadingJump(const double previous_theta,
+                           const double current_theta) {
+    if (!std::isfinite(previous_theta) || !std::isfinite(current_theta)) {
+      return true;
+    }
+    return std::fabs(pnc::NormalizeAngle(current_theta - previous_theta)) >
+           kMaxHistoryHeadingDiff;
+  }
 
   void ApplyLowSpeedFitParamsPostProcess(
       const double ego_speed, double* const weight,
@@ -867,6 +878,12 @@ void LeadVehicle::set_history_trajectory() {
     current_data.s = 0.0;
   } else {
     current_data.s = history_datas_.back().s + Distance(current_localize_, histroy_trajectory_.back());
+  }
+
+  if (!history_datas_.empty() &&
+      IsHistoryHeadingJump(history_datas_.back().theta, current_data.theta)) {
+    // Keep the last accepted history point; reject both position and heading.
+    return;
   }
 
   if (IsMoveBack(current_data)) {
