@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/geometry/geometry2d.h"
@@ -25,15 +27,20 @@ constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
 // 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
 // 0 is unset / reserve fusion (no sensor bit).
+// Exact 8 (OCC only) / 10 (OCC|radar) are consumed as OCC polygons via
+// WorldModelTask::AppendOccPolygonsFromPrediction (see
+// IsPredictionOccConsumedFusionState).
 constexpr int32_t kRadarOnlyFusionState = 2;
 constexpr int32_t kUnsetFusionState = 0;
-// Equality to 8 means OCC is the only associated sensor. Those tracks are
-// consumed as OCC polygons and are not prediction obstacles.
-constexpr int32_t kOccOnlyFusionState = 8;
 // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
 constexpr uint32_t kPrimaryDebugObstacle = 1;
 constexpr double kTtcGateEps = 1.0e-6;
 constexpr double kDegToRad = M_PI / 180.0;
+// A vehicle already inside the lane keeps its flag until it clears the
+// geometric overlap boundary by this additional lateral distance.
+constexpr double kEgoLaneExitHysteresisM = 0.30;
+// Keep a track's hysteresis state briefly across missed prediction frames.
+constexpr uint64_t kEgoLaneMembershipRetentionFrames = 3;
 
 const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
   switch (type) {
@@ -49,6 +56,73 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
 }
 
 const char* Yn(bool value) { return value ? "Y" : "N"; }
+
+bool IsForwardVehicleInEgoLane(const EgoState& ego,
+                               const std::vector<WorldModelTrajectoryPoint>& centerline,
+                               double lane_width_m,
+                               const WorldModelObstacle& obstacle,
+                               bool was_in_ego_lane) {
+  if (!ego.valid || obstacle.type != WorldModelObstacle::ObstacleType::VEHICLE ||
+      obstacle.is_virtual || centerline.size() < 2U ||
+      !std::isfinite(lane_width_m) || lane_width_m <= 0.0) {
+    return false;
+  }
+  const double dx = obstacle.x - ego.loc_x;
+  const double dy = obstacle.y - ego.loc_y;
+  const double cos_h = std::cos(ego.loc_heading);
+  const double sin_h = std::sin(ego.loc_heading);
+  const double obs_x = dx * cos_h + dy * sin_h;
+  const double obs_y = -dx * sin_h + dy * cos_h;
+  const double heading = geometry::NormalizeAngle(obstacle.heading - ego.loc_heading);
+  const double obstacle_half_width =
+      0.5 * (std::abs(obstacle.length * std::sin(heading)) +
+             std::abs(obstacle.width * std::cos(heading)));
+  double best_distance_sq = std::numeric_limits<double>::infinity();
+  double best_s = 0.0;
+  double best_l = 0.0;
+  for (std::size_t i = 1; i < centerline.size(); ++i) {
+    const auto& a = centerline[i - 1];
+    const auto& b = centerline[i];
+    const double vx = b.x - a.x;
+    const double vy = b.y - a.y;
+    const double length_sq = vx * vx + vy * vy;
+    if (length_sq <= 1.0e-8) continue;
+    const double ratio = std::clamp(((obs_x - a.x) * vx + (obs_y - a.y) * vy) /
+                                        length_sq,
+                                    0.0, 1.0);
+    const double px = a.x + ratio * vx;
+    const double py = a.y + ratio * vy;
+    const double ex = obs_x - px;
+    const double ey = obs_y - py;
+    const double distance_sq = ex * ex + ey * ey;
+    if (distance_sq >= best_distance_sq) continue;
+    const double segment_heading = std::atan2(vy, vx);
+    best_distance_sq = distance_sq;
+    best_s = a.s + ratio * (b.s - a.s);
+    best_l = -std::sin(segment_heading) * ex + std::cos(segment_heading) * ey;
+  }
+  const double longitudinal_half_extent =
+      0.5 * (std::abs(obstacle.length * std::cos(heading)) +
+             std::abs(obstacle.width * std::sin(heading)));
+  const double lateral_limit_m =
+      0.5 * lane_width_m + obstacle_half_width +
+      (was_in_ego_lane ? kEgoLaneExitHysteresisM : 0.0);
+  return best_s > 0.0 && best_s + longitudinal_half_extent > 0.0 &&
+         std::abs(best_l) <= lateral_limit_m;
+}
+
+double EgoLaneWidthM(const Frame& frame) {
+  constexpr double kDefaultLaneWidthM = 3.75;
+  const auto& ego_model = frame.ego_model();
+  if (!ego_model.HasEgoLaneId()) return kDefaultLaneWidthM;
+  for (const auto& lane : frame.input_snapshot().em_lane_snapshot.lane_info()) {
+    if (lane.has_lane_id() && lane.lane_id() == ego_model.EgoLaneId() &&
+        lane.has_width() && std::isfinite(lane.width()) && lane.width() > 0.0) {
+      return lane.width();
+    }
+  }
+  return kDefaultLaneWidthM;
+}
 
 double ObstacleLongitudinalHalfExtent(double heading_rel_rad, double length,
                                       double width) {
@@ -114,6 +188,11 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
         << " vel_x_rel=" << obstacle.vel_x_rel
         << " closing=" << closing_speed
         << " vx=" << obstacle.vx << " vy=" << obstacle.vy
+        << " src=" << obstacle.velocity_source
+        << " native=(" << obstacle.native_vx << "," << obstacle.native_vy << ")"
+        << " kalman=(" << obstacle.kalman_vx << "," << obstacle.kalman_vy << ")"
+        << " fitted=(" << obstacle.fitted_vx << "," << obstacle.fitted_vy << ")"
+        << " has_fit=" << Yn(obstacle.has_fitted_velocity)
         << " heading=" << obstacle.heading << " hdiff=" << heading_diff_deg
         << " ax=" << obstacle.ax << " ay=" << obstacle.ay
         << " lw=(" << obstacle.length << "," << obstacle.width << ")"
@@ -169,6 +248,12 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.kinematic_lat_accel_limit_mps2 =
       processing.kinematic_lat_accel_limit_mps2;
   options.kinematic_zero_ay_abs_l_m = processing.kinematic_zero_ay_abs_l_m;
+  options.velocity_source =
+      config.prediction_obstacle_collision.obstacle_velocity_source;
+  options.history_window_sec = processing.history_window_sec;
+  options.fitted_min_points = processing.fitted_min_points;
+  options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
+  options.fitted_min_displacement_m = processing.fitted_min_displacement_m;
   return options;
 }
 
@@ -198,6 +283,22 @@ bool PredictionObstacleProcessTask::Init() { return true; }
 void PredictionObstacleProcessTask::Reset() {
   accel_filters_.clear();
   sl_warm_starts_.clear();
+  ego_lane_membership_.clear();
+  histories_.clear();
+}
+
+void PredictionObstacleProcessTask::PruneEgoLaneMembership(
+    uint64_t sequence_num) {
+  for (auto it = ego_lane_membership_.begin();
+       it != ego_lane_membership_.end();) {
+    const uint64_t last_seen = it->second.last_seen_sequence_num;
+    if (sequence_num > last_seen &&
+        sequence_num - last_seen > kEgoLaneMembershipRetentionFrames) {
+      it = ego_lane_membership_.erase(it);
+    } else {
+      ++it;
+    }
+  }
 }
 
 bool PredictionObstacleProcessTask::Execute(Frame* frame,
@@ -213,6 +314,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   if (!world_model->HasPredictionObstacles()) {
     accel_filters_.clear();
     sl_warm_starts_.clear();
+    histories_.clear();
+    PruneEgoLaneMembership(frame->sequence_num());
     return true;
   }
 
@@ -247,9 +350,14 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     if (!valid_length || !valid_width) {
       continue;
     }
-    if (obstacle.fusion_state == kOccOnlyFusionState) {
-      ADEBUG << "processed obs skip occ_only id=" << obstacle.id
+    if (IsPredictionOccConsumedFusionState(obstacle.fusion_state)) {
+      ADEBUG << "processed obs skip occ_consumed id=" << obstacle.id
              << " fusion_state=" << obstacle.fusion_state;
+      continue;
+    }
+    if (IsLeadVehicleMessageSource(obstacle.message_source)) {
+      ADEBUG << "processed obs skip lead_message_source id=" << obstacle.id
+             << " message_source=" << obstacle.message_source;
       continue;
     }
     if (ShouldDropRadarOnly(drop_radar_only, obstacle)) {
@@ -267,6 +375,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   if (!world_model->has_processed_prediction_obstacles) {
     accel_filters_.clear();
     sl_warm_starts_.clear();
+    histories_.clear();
+    PruneEgoLaneMembership(frame->sequence_num());
     return true;
   }
 
@@ -281,7 +391,29 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                                        : nullptr;
     const double ego_speed_mps = frame->ego_model().SpeedMpsOr(ego.speed_mps);
     const double timestamp_sec = frame->timestamp_sec();
+    const auto& ego_model = frame->ego_model();
+    const auto& lane_centerline = ego_model.EgoLaneCenterlineTrajectory();
+    const double lane_width_m = EgoLaneWidthM(*frame);
+    const bool has_ego_lane = ego_model.HasEgoLaneId() &&
+                              lane_centerline.size() >= 2U;
+    if (!has_ego_lane) {
+      // Do not carry a positive classification across a lane-data outage.
+      ego_lane_membership_.clear();
+    }
     for (auto& obstacle : world_model->processed_prediction_obstacles) {
+      if (has_ego_lane) {
+        auto& membership = ego_lane_membership_[obstacle.id];
+        const bool was_in_ego_lane =
+            membership.is_in_ego_lane &&
+            membership.lane_id == ego_model.EgoLaneId();
+        obstacle.is_in_ego_lane = IsForwardVehicleInEgoLane(
+            ego, lane_centerline, lane_width_m, obstacle, was_in_ego_lane);
+        membership.is_in_ego_lane = obstacle.is_in_ego_lane;
+        membership.lane_id = ego_model.EgoLaneId();
+        membership.last_seen_sequence_num = frame->sequence_num();
+      } else {
+        obstacle.is_in_ego_lane = false;
+      }
       const auto warm_it = sl_warm_starts_.find(obstacle.id);
       const double* prev_sl_s =
           warm_it != sl_warm_starts_.end() ? &warm_it->second : nullptr;
@@ -289,7 +421,10 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, frenet_path,
                                region_map, enrichment_options,
                                &accel_filters_[obstacle.id], prev_sl_s,
-                               &obstacle, &frenet_projected);
+                               &obstacle, &frenet_projected,
+                               obstacle.is_virtual
+                                   ? nullptr
+                                   : &histories_[obstacle.id]);
       if (frenet_projected) {
         sl_warm_starts_[obstacle.id] = obstacle.sl_coordinate.SL_s;
       } else {
@@ -302,6 +437,11 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                               &accel_filters_);
     PruneObstacleSlWarmStarts(world_model->processed_prediction_obstacles,
                               &sl_warm_starts_);
+    PruneObstacleHistories(world_model->processed_prediction_obstacles,
+                           &histories_);
+    PruneEgoLaneMembership(frame->sequence_num());
+  } else {
+    ego_lane_membership_.clear();
   }
 
   double trajectory_horizon_sec = 8.0;

@@ -24,7 +24,8 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                       const int end_index,
                                       EudmScenario* const scenario,
                                       const std::string& gap_rear_id,
-                                      std::vector<std::string>* front_continue_skip_ids) {
+                                      std::vector<std::string>* front_continue_skip_ids,
+                                      std::vector<SafetyCollisionHit>* collision_hits) {
   const auto& ego_traj = scenario->ego_trajectory();
   if (ego_traj.empty()) {
     return false;
@@ -81,6 +82,11 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
     int trailor_crash_num = 0;
     bool continue_flag = false;
     bool front_continue_flag = false;
+    // First trajectory index at which this obstacle actually overlaps the ego
+    // (after all the false-positive filters), plus whether the ego is the one
+    // running into the obstacle (obstacle ahead of ego).
+    int first_overlap_index = -1;
+    bool first_overlap_ego_hits_obs = false;
     for (int j = check_start; j <= check_end; ++j) {
       const CandidateTrajectoryPoint& ego_pt = ego_traj[j];
       const CandidateTrajectoryPoint& obst_pt = obst_traj[j];
@@ -94,9 +100,6 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                           obst_pt.path_point().theta(),
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
-      if (FLAGS_enable_eudm_debug_print) {
-        ADEBUG << "StrictSafetyCheck notIsOverlap"<<"continue_flag" <<continue_flag;
-      }
       if (ego_box.IsOverlap(obst_box)) {
         // If this obstacle was previously skipped due to front_continue_flag,
         // skip the overlap check entirely for all subsequent time steps.
@@ -230,8 +233,21 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
           ADEBUG << "ego collides with obstacle[" << i << "] at index [" << j
           << "]";
         }
+        if (first_overlap_index < 0) {
+          first_overlap_index = j;
+          // Obstacle ahead of the ego along the ego heading => the ego runs
+          // into the obstacle (ego rear-ends / front-hits the social vehicle).
+          first_overlap_ego_hits_obs = IsObstacleAhead(ego_box, obst_box);
+        }
         num++;
         if (num >= 2) {
+          if (collision_hits != nullptr) {
+            SafetyCollisionHit hit;
+            hit.obst_index = i;
+            hit.first_overlap_index = first_overlap_index;
+            hit.ego_hits_obs = first_overlap_ego_hits_obs;
+            collision_hits->push_back(hit);
+          }
           return false;
         }
       }

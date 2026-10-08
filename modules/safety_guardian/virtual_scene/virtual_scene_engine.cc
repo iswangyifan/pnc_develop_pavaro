@@ -420,10 +420,13 @@ double VirtualSceneEngine::ResolveSpeed(const VirtualSceneObject& object,
 }
 
 bool VirtualSceneEngine::ShouldStart(const VirtualSceneEgoInput& ego) const {
-  if (finished_ || !ego.loc_valid || active_scene_ == nullptr) {
+  if (!ego.loc_valid || active_scene_ == nullptr) {
     return false;
   }
   if (trigger_ == VirtualSceneTrigger::ON_TIME) {
+    if (finished_) {
+      return false;
+    }
     // run_origin_ is the first loc-valid frame timestamp; wait delay after that.
     return has_run_origin_ &&
            ego.timestamp_sec + 1.0e-9 >=
@@ -637,7 +640,12 @@ VirtualSceneTick VirtualSceneEngine::Tick(const VirtualSceneEgoInput& ego) {
     has_run_origin_ = true;
   }
 
-  if (!running_ && ShouldStart(ego)) {
+  const bool hazard_rising =
+      trigger_ == VirtualSceneTrigger::HAZARD_RISING && ego.hazard_on &&
+      !prev_hazard_on_;
+  if (hazard_rising && ego.loc_valid && active_scene_ != nullptr) {
+    Spawn(ego);
+  } else if (!running_ && ShouldStart(ego)) {
     Spawn(ego);
   } else if (running_) {
     StepAgents(ego);

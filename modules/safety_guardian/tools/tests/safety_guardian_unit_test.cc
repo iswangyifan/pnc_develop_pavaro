@@ -84,7 +84,9 @@ void ExpectNoOccCollisionLedger(const Frame &frame,
                                 const std::string &message) {
   for (const auto &evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
+    ExpectTrue(evidence.type != RiskType::OCC_BODY_COLLISION, message);
     ExpectTrue(evidence.reason != "occ_collision", message);
+    ExpectTrue(evidence.reason != "occ_body_collision", message);
   }
 }
 
@@ -441,6 +443,16 @@ void TestCollisionQueryRefinesFirstFrontContact() {
     ExpectTrue(contact.region == CollisionContactRegion::FRONT,
                "front contact region");
   }
+
+  CollisionQueryPathOptions time_capped;
+  time_capped.max_consider_time_sec = 0.2;
+  const auto capped = QueryPathCollision(
+      std::vector<WorldModelTrajectoryPoint>{start, end},
+      std::vector<CollisionQueryObject>{object},
+      std::vector<CollisionQueryVehicleShape>{body}, time_capped);
+  const auto *capped_shape = capped.FindShape("body");
+  ExpectTrue(capped_shape == nullptr || !capped_shape->has_overlap,
+             "contact after the time window must not count as overlap");
 }
 
 void TestCollisionQueryClassifiesLeftContact() {
@@ -740,7 +752,16 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default tractor rear offset");
   ExpectNear(geom.ego_half_width_m, 1.30, 1.0e-9,
              "default tractor half width");
-  ExpectTrue(config.occ_collision.collision_enabled, "OCC collision enabled by default");
+  ExpectTrue(!config.occ_collision.collision_enabled,
+             "OCC risk collision disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.planning_path_occ_enabled,
+             "C2 OCC scan disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.current_escape_occ_enabled,
+             "C5 OCC scan disabled by default until conf");
+  ExpectTrue(!config.lateral_escape.search_candidate_occ_enabled,
+             "SEARCH candidate OCC disabled by default until conf");
+  ExpectTrue(!config.free_space.occ_enabled,
+             "FreeSpace OCC occupancy disabled by default until conf");
   ExpectTrue(config.prediction_obstacle_collision.collision_enabled,
              "prediction obstacle collision enabled by default");
   ExpectNear(config.prediction_obstacle_collision.warning_ttc_sec, 3.0, 1.0e-9,
@@ -749,10 +770,17 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default collision trajectory horizon");
   ExpectTrue(config.prediction_obstacle_collision.use_kinematic_trajectory,
              "prediction kinematic trajectory enabled by default");
+  ExpectTrue(config.prediction_obstacle_collision.obstacle_velocity_source ==
+                 ObstacleVelocitySource::kKalman,
+             "prediction obstacle velocity source defaults to kalman");
   ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
              "default OCC warning TTC");
   ExpectNear(config.occ_collision.future_trajectory_horizon_sec, 5.0, 1.0e-9,
              "default OCC trajectory horizon");
+  ExpectNear(config.occ_collision.min_ego_speed_mps, 0.2, 1.0e-9,
+             "default OCC alarm min ego speed");
+  ExpectTrue(config.occ_collision.consecutive_frames == 3,
+             "default OCC alarm consecutive frames");
 
   InputSnapshot debug_input;
   debug_input.trailer_detection.received = true;
@@ -1393,6 +1421,24 @@ void AddProcessedOnPathVru(Frame* frame, double x, double y,
   world_model->processed_prediction_obstacles.push_back(obstacle);
 }
 
+void AddProcessedOnPathOccBox(Frame* frame, double x, double y) {
+  WorldModelOccPolygon polygon;
+  const double half_length = 2.0;
+  const double half_width = 1.0;
+  polygon.points.push_back(
+      WorldModelOccPoint{x - half_length, y - half_width});
+  polygon.points.push_back(
+      WorldModelOccPoint{x + half_length, y - half_width});
+  polygon.points.push_back(
+      WorldModelOccPoint{x + half_length, y + half_width});
+  polygon.points.push_back(
+      WorldModelOccPoint{x - half_length, y + half_width});
+  auto* world_model = frame->mutable_world_model();
+  world_model->valid = true;
+  world_model->has_processed_occ_polygons = true;
+  world_model->processed_occ_polygons.push_back(polygon);
+}
+
 void TestPlanningPathHasImminentCollisionAlongUnadjustedPath() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
@@ -1405,6 +1451,25 @@ void TestPlanningPathHasImminentCollisionAlongUnadjustedPath() {
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, SafetyGuardianConfig{}),
              "far lateral obstacle on the planning path is not imminent");
+}
+
+void TestPlanningPathSkipsOccWhenCollisionDisabled() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillPlanningPredictedStraight(&frame, 10.0);
+  AddProcessedOnPathOccBox(&frame, 8.0, 0.0);
+
+  SafetyGuardianConfig enabled;
+  enabled.lateral_escape.planning_path_occ_enabled = true;
+  enabled.occ_collision.collision_enabled = false;
+  ExpectTrue(PlanningPathHasImminentCollision(frame, enabled),
+             "OCC on the planning path is imminent when C2 OCC scan is on");
+
+  SafetyGuardianConfig disabled;
+  disabled.occ_collision.planning_path_collision_enabled = false;
+  disabled.occ_collision.collision_enabled = true;
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, disabled),
+             "C2 OCC scan off must not make planning path imminent");
 }
 
 void AddProcessedDynamicCrossingBox(Frame* frame, double x, double y,
@@ -1445,6 +1510,8 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
   SafetyGuardianConfig config;
   ExpectNear(config.lateral_escape.planning_collision_ttc_sec, 4.0, 1.0e-9,
              "default planning clear TTC");
+  ExpectNear(config.lateral_escape.candidate_collision_horizon_sec, 2.0, 1.0e-9,
+             "default candidate collision horizon");
   ExpectNear(config.lateral_escape.planning_ego_collision_buffer_m, 0.4, 1.0e-9,
              "default planning clear ego buffer");
   ExpectNear(config.lateral_escape.planning_obstacle_buffer_m, 0.4, 1.0e-9,
@@ -2022,6 +2089,81 @@ void TestStaticRearObstacleEvaluatedWithoutTrailer() {
              "overlapping rear static obstacle should emit collision event");
 }
 
+void TestPredictionCollisionMergesEarlierYawRateTrajectory() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.enabled = true;
+  config.ego_predicted_trajectory.sample_dt_sec = 0.2;
+  config.ego_predicted_trajectory.max_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 5.0;
+  config.prediction_obstacle_collision.yaw_rate_collision_horizon_sec = 2.0;
+  config.prediction_obstacle_collision.warning_ttc_sec = 3.5;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  SetEgoChassis(&frame, 5.0, false);
+  auto* world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  world_model->has_prediction_obstacles = true;
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+
+  for (int i = 0; i <= 25; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = point.x;
+    point.v = 5.0;
+    point.relative_time = static_cast<double>(i) * 0.2;
+    frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(
+        point);
+  }
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+  auto* ego = frame.mutable_ego_model();
+  ego->yaw_rate_predicted_trajectory = ego->ego_predicted_trajectory;
+
+  WorldModelObstacle obstacle;
+  obstacle.id = 701;
+  obstacle.x = -0.8;
+  obstacle.y = 0.0;
+  obstacle.heading = 0.0;
+  obstacle.length = 1.5;
+  obstacle.width = 1.0;
+  obstacle.is_static = true;
+  world_model->prediction_obstacles.emplace_back(obstacle);
+  ProcessObstacleInputs(&frame, config);
+
+  GuardianOutput output;
+  PredictionObstacleCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "dual-traj prediction collision Execute");
+  const auto& processed = world_model->QueryProcessedPredictionObstacles();
+  ExpectTrue(!processed.empty(), "dual-traj processed obstacle");
+  ExpectTrue(processed.front().collision_info.has_collision,
+             "dual-traj should report body collision");
+  ExpectTrue(processed.front().collision_info.ego_trajectory_source ==
+                 EgoCollisionTrajectorySource::PREDICTED,
+             "equal/earlier predicted pass should win on first fill");
+
+  // Only YawRate remains valid: source must flip to YAW_RATE.
+  ego->ego_predicted_trajectory.Clear();
+  ExpectTrue(task.Execute(&frame, &output),
+             "yaw-only prediction collision Execute");
+  ExpectTrue(processed.front().collision_info.has_collision,
+             "yaw-only pass should still collide");
+  ExpectTrue(processed.front().collision_info.ego_trajectory_source ==
+                 EgoCollisionTrajectorySource::YAW_RATE,
+             "yaw-only pass tags YAW_RATE");
+
+  // YawRate horizon gate: disable yaw pass → no collision without Predicted.
+  config.prediction_obstacle_collision.yaw_rate_collision_horizon_sec = 0.0;
+  PredictionObstacleCollisionTask gated(MakeInjector(config));
+  ExpectTrue(gated.Execute(&frame, &output),
+             "yaw-disabled prediction collision Execute");
+  ExpectTrue(!processed.front().collision_info.has_collision,
+             "yaw-rate horizon<=0 with empty Predicted must not collide");
+}
+
 void TestPredictionObstacleCollisionDisabledDoesNotEmit() {
   SafetyGuardianConfig config;
   config.prediction_obstacle_collision.collision_enabled = false;
@@ -2437,6 +2579,68 @@ void TestWorldModelTaskMergesOccObstacleVelocity() {
     ExpectTrue(polygon.source == "/perception/em/occ_polygons",
                "OCC obstacle source");
   }
+}
+
+void TestWorldModelTaskConsumesPredictionOccFusionStates() {
+  InputSnapshot input;
+  input.prediction.received = true;
+  input.prediction.last_receive_time_sec = 10.0;
+  input.prediction_snapshot.mutable_header()->set_timestamp_sec(10.0);
+
+  const auto add_occ_like = [&input](int32_t id, int32_t fusion_state,
+                                     double x0, uint32_t message_source = 0) {
+    auto* obstacle = input.prediction_snapshot.add_prediction_obstacle()
+                         ->mutable_perception_obstacle();
+    obstacle->set_id(id);
+    obstacle->set_fusion_state(fusion_state);
+    obstacle->set_message_source(message_source);
+    obstacle->set_length(4.0);
+    obstacle->set_width(1.6);
+    obstacle->mutable_position()->set_x(x0);
+    obstacle->mutable_position()->set_y(2.0);
+    const auto add_point = [obstacle](double x, double y) {
+      auto* point = obstacle->add_polygon_point();
+      point->set_x(x);
+      point->set_y(y);
+    };
+    add_point(x0, 1.5);
+    add_point(x0 + 2.0, 1.5);
+    add_point(x0 + 2.0, 2.5);
+    add_point(x0, 2.5);
+  };
+  add_occ_like(101, 8, 10.0);           // OCC only
+  add_occ_like(102, 8 | 2, 20.0);       // OCC|radar = 10
+  add_occ_like(103, 8 | 32, 30.0);      // OCC|camera stays prediction
+  add_occ_like(104, 8, 40.0, 1);        // OCC + lead message_source dropped
+  add_occ_like(105, 8 | 2, 50.0, 2);    // OCC|radar + lead both dropped
+
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  WorldModelTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "WorldModelTask prediction OCC fusion Execute");
+  ExpectTrue(frame.world_model().occ_polygons.size() == 2,
+             "fusion_state 8/10 become OCC; message_source 1/2 skipped");
+  ExpectTrue(frame.world_model().prediction_obstacles.size() == 5,
+             "raw prediction keeps all five tracks");
+  bool saw_8 = false;
+  bool saw_10 = false;
+  for (const auto& polygon : frame.world_model().occ_polygons) {
+    ExpectTrue(polygon.source == "/perception/em/prediction",
+               "prediction-OCC source");
+    ExpectTrue(polygon.target_source == TargetSource::OCC,
+               "prediction-OCC target_source");
+    if (polygon.id == 101) {
+      saw_8 = true;
+    }
+    if (polygon.id == 102) {
+      saw_10 = true;
+    }
+    ExpectTrue(polygon.id != 104 && polygon.id != 105,
+               "lead message_source must not enter occ_polygons");
+  }
+  ExpectTrue(saw_8 && saw_10, "both OCC-consumed fusion states ingested");
 }
 
 void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
@@ -3935,6 +4139,291 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
              "classified static occ should not count as dynamic");
 }
 
+const RiskEvidence* FindOccBodyCollision(const Frame& frame) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type == RiskType::OCC_BODY_COLLISION) {
+      return &evidence;
+    }
+  }
+  return nullptr;
+}
+
+void ExpectOccWarningLatch(const Frame& frame, bool want_front, bool want_left,
+                           bool want_right, const std::string& message) {
+  const auto* evidence = FindOccBodyCollision(frame);
+  ExpectTrue(evidence != nullptr, message + " should write OCC ledger");
+  if (evidence != nullptr) {
+    ExpectTrue(evidence->severity == RiskSeverity::WARNING,
+               message + " severity is WARNING");
+    ExpectTrue(evidence->severity != RiskSeverity::IMMINENT &&
+                   evidence->severity != RiskSeverity::CRITICAL,
+               message + " must not be IMM/CRIT");
+    ExpectTrue(evidence->reason == "occ_body_collision",
+               message + " reason");
+  }
+  const auto& alarms = frame.safety_codriver_model().alarms;
+  ExpectTrue(alarms.front_warn.active == want_front,
+             message + " front_warn");
+  ExpectTrue(alarms.left_warn.active == want_left, message + " left_warn");
+  ExpectTrue(alarms.right_warn.active == want_right,
+             message + " right_warn");
+}
+
+void TestOccWarningLatchWritesLedgerAndFrontLight() {
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = true;
+  config.occ_collision.consecutive_frames = 1;
+  config.occ_collision.max_consider_path_s_m = 30.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.ego_front_offset_m = 2.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+
+  WorldModelTrajectoryPoint start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(start);
+  WorldModelTrajectoryPoint end;
+  end.x = 10.0;
+  end.y = 0.0;
+  end.theta = 0.0;
+  end.s = 10.0;
+  end.relative_time = 1.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(end);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelOccPolygon occ_polygon;
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 0.5});
+  world_model->occ_polygons.emplace_back(occ_polygon);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output), "OCC front latch Execute");
+  ExpectOccWarningLatch(frame, true, false, false, "OCC front latch");
+}
+
+void TestOccWarningLatchLightsLeft() {
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = true;
+  config.occ_collision.consecutive_frames = 1;
+  config.occ_collision.max_consider_path_s_m = 10.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.ego_front_offset_m = 2.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
+
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+
+  WorldModelTrajectoryPoint point;
+  point.x = 0.0;
+  point.y = 0.0;
+  point.theta = 0.0;
+  point.s = 0.0;
+  point.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(point);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelOccPolygon polygon;
+  polygon.points.push_back(WorldModelOccPoint{-0.5, 1.0});
+  polygon.points.push_back(WorldModelOccPoint{0.5, 1.0});
+  polygon.points.push_back(WorldModelOccPoint{0.5, 2.0});
+  polygon.points.push_back(WorldModelOccPoint{-0.5, 2.0});
+  world_model->occ_polygons.emplace_back(polygon);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output), "OCC left latch Execute");
+  ExpectOccWarningLatch(frame, false, true, false, "OCC left latch");
+}
+
+void TestOccWarningLatchCornerLightsFrontOnly() {
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = true;
+  config.occ_collision.consecutive_frames = 1;
+  config.occ_collision.max_consider_path_s_m = 10.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.ego_front_offset_m = 2.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
+
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+
+  WorldModelTrajectoryPoint point;
+  point.x = 0.0;
+  point.y = 0.0;
+  point.theta = 0.0;
+  point.s = 0.0;
+  point.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(point);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelOccPolygon polygon;
+  polygon.points.push_back(WorldModelOccPoint{1.7, -1.4});
+  polygon.points.push_back(WorldModelOccPoint{2.4, -1.4});
+  polygon.points.push_back(WorldModelOccPoint{2.4, -0.7});
+  polygon.points.push_back(WorldModelOccPoint{1.7, -0.7});
+  world_model->occ_polygons.emplace_back(polygon);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output), "OCC front-right latch Execute");
+  if (!world_model->processed_occ_polygons.empty()) {
+    ExpectTrue(world_model->processed_occ_polygons.front()
+                       .collision_info.contact_region ==
+                   CollisionContactRegion::FRONT_RIGHT,
+               "OCC corner fixture should be FRONT_RIGHT");
+  }
+  ExpectOccWarningLatch(frame, true, false, false,
+                        "OCC front-right latch lights front only");
+}
+
+void TestOccWarningLatchNeedsConsecutiveFrames() {
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = true;
+  config.occ_collision.consecutive_frames = 3;
+  config.occ_collision.max_consider_path_s_m = 30.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.ego_front_offset_m = 2.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+
+  WorldModelTrajectoryPoint start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(start);
+  WorldModelTrajectoryPoint end;
+  end.x = 10.0;
+  end.y = 0.0;
+  end.theta = 0.0;
+  end.s = 10.0;
+  end.relative_time = 1.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(end);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelOccPolygon occ_polygon;
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 0.5});
+  world_model->occ_polygons.emplace_back(occ_polygon);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output), "OCC consecutive frame 1");
+  ExpectTrue(FindOccBodyCollision(frame) == nullptr,
+             "OCC must not latch before consecutive_frames");
+  ExpectTrue(!frame.safety_codriver_model().alarms.front_warn.active,
+             "OCC must not light front_warn before latch");
+  ExpectTrue(task.Execute(&frame, &output), "OCC consecutive frame 2");
+  ExpectTrue(FindOccBodyCollision(frame) == nullptr,
+             "OCC must not latch on second frame of 3");
+  ExpectTrue(task.Execute(&frame, &output), "OCC consecutive frame 3");
+  ExpectOccWarningLatch(frame, true, false, false, "OCC third-frame latch");
+}
+
+void TestOccWarningLatchIgnoresLowEgoSpeed() {
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = true;
+  config.occ_collision.consecutive_frames = 1;
+  config.occ_collision.min_ego_speed_mps = 0.2;
+  config.occ_collision.max_consider_path_s_m = 30.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.ego_front_offset_m = 2.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 0.1);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+
+  WorldModelTrajectoryPoint start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(start);
+  WorldModelTrajectoryPoint end;
+  end.x = 10.0;
+  end.y = 0.0;
+  end.theta = 0.0;
+  end.s = 10.0;
+  end.relative_time = 1.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(end);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelOccPolygon occ_polygon;
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, -0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{6.0, 0.5});
+  occ_polygon.points.push_back(WorldModelOccPoint{4.0, 0.5});
+  world_model->occ_polygons.emplace_back(occ_polygon);
+
+  ProcessObstacleInputs(&frame, config);
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output), "OCC low-speed Execute");
+  ExpectNoOccCollisionLedger(frame, "OCC low ego speed must not latch");
+  ExpectTrue(!frame.safety_codriver_model().alarms.front_warn.active,
+             "OCC low ego speed must not light front_warn");
+}
+
 void TestLeadVehicleArticulatedDebugGeometry() {
   const auto build_frame = [](double tractor_heading, double articulation_angle,
                               bool trailer_valid, double length = 19.741) {
@@ -4265,6 +4754,7 @@ int main() {
   deepway::safety_guardian::TestEgoPredictedTrajectoryUsesFollowedEscapePath();
   deepway::safety_guardian::
       TestPlanningPathHasImminentCollisionAlongUnadjustedPath();
+  deepway::safety_guardian::TestPlanningPathSkipsOccWhenCollisionDisabled();
   deepway::safety_guardian::
       TestPlanningPathHasImminentCollisionDetectsDynamicObstacle();
   deepway::safety_guardian::
@@ -4279,6 +4769,7 @@ int main() {
   deepway::safety_guardian::TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle();
   deepway::safety_guardian::TestEgoPredictedTrajectorySampling();
   deepway::safety_guardian::TestStaticRearObstacleEvaluatedWithoutTrailer();
+  deepway::safety_guardian::TestPredictionCollisionMergesEarlierYawRateTrajectory();
   deepway::safety_guardian::TestPredictionObstacleCollisionDisabledDoesNotEmit();
   deepway::safety_guardian::TestStaticFarLateralObstacleRejectedByHorizonBounds();
   deepway::safety_guardian::
@@ -4289,6 +4780,7 @@ int main() {
   deepway::safety_guardian::TestEgoPredictedTrajectoryAccelerationDeadband();
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
+  deepway::safety_guardian::TestWorldModelTaskConsumesPredictionOccFusionStates();
   deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingTime();
   deepway::safety_guardian::TestWorldModelTaskMixesVirtualIntoProcessTasks();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();
@@ -4322,6 +4814,11 @@ int main() {
   deepway::safety_guardian::TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap();
   deepway::safety_guardian::TestDynamicOccSynchronizedCollision();
   deepway::safety_guardian::TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable();
+  deepway::safety_guardian::TestOccWarningLatchWritesLedgerAndFrontLight();
+  deepway::safety_guardian::TestOccWarningLatchLightsLeft();
+  deepway::safety_guardian::TestOccWarningLatchCornerLightsFrontOnly();
+  deepway::safety_guardian::TestOccWarningLatchNeedsConsecutiveFrames();
+  deepway::safety_guardian::TestOccWarningLatchIgnoresLowEgoSpeed();
   deepway::safety_guardian::TestLeadVehicleArticulatedDebugGeometry();
   deepway::safety_guardian::TestRequireHnpReadyGateSkipsWhenNotReady();
   deepway::safety_guardian::TestConversionCopiesPerTaskDirectionBits();

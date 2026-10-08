@@ -9,8 +9,21 @@
 #include "eudm.pb.h"
 #include "planning_task_config.pb.h"
 
+#include <string>
+#include <vector>
+
 namespace deepway {
 namespace planning {
+
+// Description of a collision detected by StrictSafetyCheck.  Used to record
+// the colliding social vehicle while forward-simulating a platoon-moderate
+// action sequence, so that a virtual obstacle can be built for the platoon
+// conservative forward simulation.
+struct SafetyCollisionHit {
+  int obst_index = -1;           // index into scenario->key_obstacles()
+  int first_overlap_index = -1;  // first trajectory index where boxes overlap
+  bool ego_hits_obs = false;     // true if the obstacle is ahead of the ego
+};
 
 class SafetyChecker {
  public:
@@ -24,7 +37,8 @@ class SafetyChecker {
   bool StrictSafetyCheck(const int start_index, const int end_index,
                          EudmScenario* const scenario,
                          const std::string& gap_rear_id = "",
-                         std::vector<std::string>* front_continue_skip_ids = nullptr);
+                         std::vector<std::string>* front_continue_skip_ids = nullptr,
+                         std::vector<SafetyCollisionHit>* collision_hits = nullptr);
 
   bool CollisionCheckUsingState();
 

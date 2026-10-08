@@ -120,7 +120,7 @@ void AddRoadBoundary(double y_m, Frame* frame, int boundary_type = -1) {
 void AddOccGuardrail(double y_m, Frame* frame, uint32_t type = 3,
                      uint32_t sub_type = 28) {
   WorldModelOccPolygon polygon;
-  polygon.id = -1;
+  polygon.id = 100;
   polygon.has_id = true;
   polygon.type = type;
   polygon.sub_type = sub_type;

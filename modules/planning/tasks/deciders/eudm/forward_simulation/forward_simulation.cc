@@ -34,6 +34,15 @@ constexpr double kSteerRateSpeed[] = {2.0, 5.0, 10.0, 15.0};          // m/s
 constexpr double kSteerRateAtWheel[] = {900.0, 600.0, 300.0, 200.0};  // deg/s
 constexpr int kSteerRateSize = 4;
 
+// Platoon moderate -> conservative virtual obstacle: when enabled, a collision
+// detected while forward-simulating the platoon-moderate action sequence
+// (layers 1..N-1 all PLATOON_FOLLOWING/MODERATE) is recorded and turned into
+// an extra, ego-only virtual obstacle for the platoon conservative forward
+// simulation.  Defined here (inside eudm) so the change stays local to this
+// module.
+DEFINE_bool(enable_platoon_collision_virtual_obstacle, true,
+            "enable platoon moderate collision virtual obstacle");
+
 thread_local std::unordered_map<std::string, std::vector<ForwardSimulation::ObstacleInfo>>
     ForwardSimulation::obstacle_groups_;
 thread_local std::vector<pnc::PathPoint> ForwardSimulation::shifted_path_;
@@ -124,17 +133,43 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
   }
   const double t_construct = pnc::Time::WallNowInSeconds();
 
-  // Forward simulation with for loop
-  for (auto& future : futures_) {
+  auto simulate_future = [&](Future* const future) {
     const double t_future_start = pnc::Time::WallNowInSeconds();
-    if (!SimulateOneFuture(frame, &future)) {
-      future.set_cost(std::numeric_limits<double>::infinity());
+    if (!SimulateOneFuture(frame, future)) {
+      future->set_cost(std::numeric_limits<double>::infinity());
     }
     const double t_future_end = pnc::Time::WallNowInSeconds();
-    AINFO << "[EUDM/ForwardSim] SimulateOneFuture id=" << future.id()
-          << " cost=" << future.cost()
+    AINFO << "[EUDM/ForwardSim] SimulateOneFuture id=" << future->id()
+          << " cost=" << future->cost()
           << " time=" << (t_future_end - t_future_start) * 1000.0
           << "ms";
+  };
+
+  if (FLAGS_enable_platoon_collision_virtual_obstacle) {
+    // Phase 1: simulate the platoon-moderate action sequence first so a
+    // collision it hits can be recorded.
+    for (auto& future : futures_) {
+      if (IsPlatoonSequence(future.action_sequence(),
+                            EudmLonAction::MODERATE)) {
+        simulate_future(&future);
+      }
+    }
+    // Turn the recorded collision into an extra, ego-only virtual obstacle.
+    BuildVirtualObstacle();
+    // Phase 2: simulate the remaining futures in the original order.  The
+    // platoon-conservative action sequences use the virtual obstacle.
+    for (auto& future : futures_) {
+      if (IsPlatoonSequence(future.action_sequence(),
+                            EudmLonAction::MODERATE)) {
+        continue;
+      }
+      simulate_future(&future);
+    }
+  } else {
+    // Forward simulation with for loop
+    for (auto& future : futures_) {
+      simulate_future(&future);
+    }
   }
   const double t_simulate = pnc::Time::WallNowInSeconds();
 
@@ -186,6 +221,9 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
   // lateral behavior runs the if (ego_trajectory_size() == 1) logic at most
   // once in this planning cycle.
   first_step_processed_.clear();
+  // Clear the platoon moderate -> conservative virtual obstacle state.
+  platoon_moderate_collision_ = PlatoonCollisionRecord();
+  active_virtual_obstacle_ = VirtualObstacle();
   return true;
 }
 
@@ -561,12 +599,14 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
   if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     // Follow mode: if ego is changing lanes, use the lane in the direction of
     // the lead vehicle's lane change.
+    const pnc::Vec2d start_xy(plannig_start_point_.path_point().x(),
+                              plannig_start_point_.path_point().y());
     pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
     if (lc_dir == pnc::TurnSignal::TURN_LEFT) {
-      return frame->GetLeftReferenceLineInfo();
+      return ReachableGapLane(frame->GetLeftReferenceLineInfo(), start_xy);
     }
     if (lc_dir == pnc::TurnSignal::TURN_RIGHT) {
-      return frame->GetRightReferenceLineInfo();
+      return ReachableGapLane(frame->GetRightReferenceLineInfo(), start_xy);
     }
     // Lead and ego not on the same lane → use the lead vehicle's lane.
     std::string lead_lane_id = lead_vehicle_target_lane_id_;
@@ -574,7 +614,9 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
       std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
       if (ego_lane_id.empty() || lead_lane_id != ego_lane_id) {
         auto lead_ref_line = frame->FindReferenceLineInfoById(lead_lane_id);
-        if (lead_ref_line != nullptr) return lead_ref_line;
+        if (lead_ref_line != nullptr) {
+          return ReachableGapLane(lead_ref_line, start_xy);
+        }
       }
     }
     // Follow mode without lane change and lead/ego on the same lane:
@@ -582,6 +624,31 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(
     return nullptr;
   }
   return nullptr;
+}
+
+std::shared_ptr<ReferenceLineInfo> ForwardSimulation::ReachableGapLane(
+    const std::shared_ptr<ReferenceLineInfo>& ref_line,
+    const pnc::Vec2d& start_xy) {
+  // 紧邻车道这个距离不超过本车道宽（2~3m），隔了一整条车道就超过 5m。
+  constexpr double kMaxDistToLaneEdge = 4.0;  // m
+  if (ref_line == nullptr) {
+    return nullptr;
+  }
+  pnc::SLPoint start_sl;
+  if (!ref_line->reference_line().XYToSL(start_xy, &start_sl)) {
+    return ref_line;
+  }
+  const double dist_to_edge =
+      std::fabs(start_sl.l()) - ref_line->reference_line().lane_width() * 0.5;
+  if (dist_to_edge > kMaxDistToLaneEdge) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindGap: lane "
+            << ref_line->reference_line().id() << " is " << dist_to_edge
+            << "m away, not a gap lane";
+    }
+    return nullptr;
+  }
+  return ref_line;
 }
 
 void ForwardSimulation::FindGapVehicles(
@@ -630,17 +697,82 @@ void ForwardSimulation::FindGapVehicles(
     *gap_lane_id = target_lane_id_val;
   }
 
-  // If the target lane is the platoon follow reference line, gap lookup is
-  // not needed.
+  // If the target lane is the platoon follow reference line, the gap lookup is
+  // normally not needed.  Exception: the leader lane-change scenario, where the
+  // ego still needs the gap lookup so that `ApplyGapBasedPlanning` can hold /
+  // adjust the ego laterally while following the leader's reference line.
+  //
+  // The exception is only taken when the platoon follow reference line is
+  // entirely inside the leader's lane, which is judged by:
+  //   1. the ego's projection point on the platoon follow reference line
+  //      projects onto the ego lane farther laterally than the leader does
+  //      (l_ego_proj > l_leader - 0.25);
+  //   2. the leader is clearly out of the ego lane (l_leader > half of the
+  //      ego lane width), so that a leader moving back into the ego lane does
+  //      not trigger the exception by mistake.
   {
     auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
     if (platoon_ref_line != nullptr &&
         target_lane_id_val == platoon_ref_line->reference_line().id()) {
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/ForwardSim] FindGap: target_lane=" << target_lane_id_val
-        << " is platoon follow ref line, return";
+      bool keep_gap_lookup = false;
+      const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+      if (!ego_lane_id.empty()) {
+        auto ego_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
+        if (ego_ref_line != nullptr) {
+          // Leader lateral distance on the ego lane.
+          double l_leader = std::numeric_limits<double>::max();
+          if (LeadVehicle::Instance()->is_valided()) {
+            const auto& lv_pt = LeadVehicle::Instance()->current_path_point();
+            pnc::SLPoint lv_sl;
+            if (ego_ref_line->reference_line().XYToSL(
+                    pnc::Vec2d(lv_pt.x(), lv_pt.y()), &lv_sl)) {
+              l_leader = std::fabs(lv_sl.l());
+            }
+          }
+          // The ego's projection point on the platoon follow reference line,
+          // projected onto the ego lane.
+          double l_ego_proj = -std::numeric_limits<double>::max();
+          const auto& platoon_ref_line_geometry =
+              platoon_ref_line->reference_line();
+          pnc::SLPoint ego_sl_on_platoon;
+          if (platoon_ref_line_geometry.length() > pnc::kMathEpsilon &&
+              platoon_ref_line_geometry.XYToSL(ego_xy, &ego_sl_on_platoon)) {
+            const pnc::PathPoint ego_proj_pt =
+                platoon_ref_line_geometry.GetReferencePoint(
+                    ego_sl_on_platoon.s());
+            pnc::SLPoint ego_proj_sl;
+            if (ego_ref_line->reference_line().XYToSL(
+                    pnc::Vec2d(ego_proj_pt.x(), ego_proj_pt.y()),
+                    &ego_proj_sl)) {
+              l_ego_proj = std::fabs(ego_proj_sl.l());
+            }
+          }
+          // Half width of the ego's own lane: the leader must be more than
+          // half a lane away from the ego lane centerline, so that a leader
+          // moving back into the ego lane does not trigger the exception.
+          const double ego_lane_half_width =
+              ego_ref_line->reference_line().lane_width() * 0.5;
+          // 0.25 m tolerance: the platoon follow reference line only needs to
+          // be laterally at least as far as the leader.
+          keep_gap_lookup =
+              (l_ego_proj > l_leader - 0.25) && (l_leader > ego_lane_half_width);
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] FindGap: platoon follow ref line check"
+                  << " ego_lane=" << ego_lane_id
+                  << " l_ego_proj=" << l_ego_proj
+                  << " l_leader=" << l_leader
+                  << " ego_lane_half_width=" << ego_lane_half_width
+                  << " keep_gap_lookup=" << keep_gap_lookup;
+          }
+        }
       }
-      return;
+      if (!keep_gap_lookup) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindGap: target_lane=" << target_lane_id_val
+          << " is platoon follow ref line, return";
+        }
+        return;
+      }
     }
   }
 
@@ -876,12 +1008,18 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame,
     }
 
     std::vector<std::string> front_continue_skip_ids;
+    // For the platoon-moderate action sequence, record any collision so that a
+    // virtual obstacle can be built for the platoon-conservative sequences.
+    const bool record_platoon_collision =
+        FLAGS_enable_platoon_collision_virtual_obstacle &&
+        IsPlatoonSequence(future->action_sequence(), EudmLonAction::MODERATE);
     for (int ai = 1; ai < future->action_sequence().dcp_actions_size(); ++ai) {
       const auto& action = future->action_sequence().dcp_actions(ai);
       std::vector<double> dt_steps;
       GetSimTimeSteps(action, &dt_steps);
       if (!PropagateOneAction(dt_steps, frame, action, scenario,
-                              &front_continue_skip_ids)) {
+                              &front_continue_skip_ids,
+                              record_platoon_collision)) {
         return false;
       }
     }
@@ -907,7 +1045,8 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
                                            Frame* const frame,
                                            const DcpAction& action,
                                            EudmScenario* const scenario,
-                                           std::vector<std::string>* front_continue_skip_ids) {
+                                           std::vector<std::string>* front_continue_skip_ids,
+                                           bool record_platoon_collision) {
   const bool is_lane_change =
       (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT ||
        action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT);
@@ -968,10 +1107,22 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
     ADEBUG << "StrictSafetyCheck start" << "gap_rear_id = " << gap_rear_id;
   }
   int end_index = scenario->ego_trajectory_size() - 1;
+  std::vector<SafetyCollisionHit> collision_hits;
   if (!safety_checker_ptr_->StrictSafetyCheck(start_index, end_index,
                                               scenario,
                                               gap_rear_id,
-                                              front_continue_skip_ids)) {
+                                              front_continue_skip_ids,
+                                              &collision_hits)) {
+    if (record_platoon_collision) {
+      for (const auto& hit : collision_hits) {
+        // Only record collisions where the ego runs into the social vehicle.
+        if (!hit.ego_hits_obs) {
+          continue;
+        }
+        RecordPlatoonCollision(hit.obst_index, hit.first_overlap_index,
+                               scenario);
+      }
+    }
     if (FLAGS_enable_eudm_debug_print) {
       ADEBUG << "strict safety check after one action failed";
     }
@@ -1026,6 +1177,150 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
     ADEBUG << "StrictSafetyCheck end";
   }
   return true;
+}
+
+bool ForwardSimulation::IsPlatoonSequence(
+    const ActionSequence& action_sequence, EudmLonAction lon_action) {
+  const int num_actions = action_sequence.dcp_actions_size();
+  if (num_actions < 2) {
+    return false;
+  }
+  // Layer 0 is the ongoing action; layers 1..N-1 define the sequence.
+  for (int i = 1; i < num_actions; ++i) {
+    const auto& action = action_sequence.dcp_actions(i);
+    if (action.lat_action() != EudmLatAction::PLATOON_FOLLOWING ||
+        action.lon_action() != lon_action) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void ForwardSimulation::RecordPlatoonCollision(const int obst_index,
+                                               const int step_index,
+                                               EudmScenario* const scenario) {
+  if (scenario == nullptr || obst_index < 0 ||
+      obst_index >= scenario->key_obstacles_size()) {
+    return;
+  }
+  const auto& key_obstacle = scenario->key_obstacles(obst_index);
+  const auto& obst_traj = key_obstacle.trajectory();
+  if (obst_traj.empty()) {
+    return;
+  }
+  int obst_j = step_index;
+  if (obst_j < 0 || obst_j >= static_cast<int>(obst_traj.size())) {
+    obst_j = static_cast<int>(obst_traj.size()) - 1;
+  }
+  const auto& ego_traj = scenario->ego_trajectory();
+  int ego_j = step_index;
+  if (ego_j < 0 || ego_j >= static_cast<int>(ego_traj.size())) {
+    ego_j = static_cast<int>(ego_traj.size()) - 1;
+  }
+  const double t_collision =
+      ego_j >= 0 ? ego_traj[ego_j].relative_time() : 0.0;
+  // Keep only the earliest collision.
+  if (platoon_moderate_collision_.valid &&
+      platoon_moderate_collision_.t_collision <= t_collision) {
+    return;
+  }
+
+  PlatoonCollisionRecord record;
+  record.valid = true;
+  record.obst_id = key_obstacle.id();
+  record.collision_idx = obst_j;
+  record.t_collision = t_collision;
+  const auto& obst_pt = obst_traj[obst_j];
+  record.x = obst_pt.path_point().x();
+  record.y = obst_pt.path_point().y();
+  record.theta = obst_pt.path_point().theta();
+  record.length = key_obstacle.obstacle().length();
+  record.width = key_obstacle.obstacle().width();
+  record.v = obst_pt.v();
+  record.a = obst_pt.a();
+  record.obs_traj.assign(obst_traj.begin(), obst_traj.end());
+  platoon_moderate_collision_ = record;
+
+  AINFO << "[EUDM/VirtualObs] record obst_id=" << record.obst_id
+        << " t_collision=" << record.t_collision
+        << " idx=" << record.collision_idx
+        << " x=" << record.x << " y=" << record.y
+        << " theta=" << record.theta
+        << " v=" << record.v << " a=" << record.a
+        << " length=" << record.length << " width=" << record.width;
+}
+
+void ForwardSimulation::BuildVirtualObstacle() {
+  active_virtual_obstacle_ = VirtualObstacle();
+  if (!platoon_moderate_collision_.valid) {
+    return;
+  }
+  const auto& record = platoon_moderate_collision_;
+  VirtualObstacle& virtual_obstacle = active_virtual_obstacle_;
+  virtual_obstacle.valid = true;
+  virtual_obstacle.obst_id = record.obst_id;
+  virtual_obstacle.x = record.x;
+  virtual_obstacle.y = record.y;
+  virtual_obstacle.theta = record.theta;
+  virtual_obstacle.length = record.length;
+  virtual_obstacle.width = record.width;
+  // Keep the speed of the recorded trajectory point: the virtual obstacle is
+  // not static.
+  virtual_obstacle.v = record.v;
+  virtual_obstacle.a = record.a;
+  virtual_obstacle.t_active_until = record.t_collision;
+
+  AINFO << "[EUDM/VirtualObs] build obst_id=" << virtual_obstacle.obst_id
+        << " t_active_until=" << virtual_obstacle.t_active_until
+        << " x=" << virtual_obstacle.x << " y=" << virtual_obstacle.y
+        << " v=" << virtual_obstacle.v << " a=" << virtual_obstacle.a;
+}
+
+void ForwardSimulation::ApplyVirtualObstacle(
+    const DcpAction& action, const CandidateTrajectoryPoint& ego_pt,
+    std::pair<std::string, LonState>* leading_vehicle) {
+  // The virtual obstacle only affects the ego, only under PLATOON_FOLLOWING
+  // and only while the longitudinal behavior is CONSERVATIVE.
+  if (leading_vehicle == nullptr || !active_virtual_obstacle_.valid ||
+      action.lat_action() != EudmLatAction::PLATOON_FOLLOWING ||
+      action.lon_action() != EudmLonAction::CONSERVATIVE) {
+    return;
+  }
+  const VirtualObstacle& virtual_obstacle = active_virtual_obstacle_;
+  const double t_now = ego_pt.relative_time();
+  // The virtual obstacle is considered only before the recorded collision
+  // time; afterwards it is dropped.
+  if (t_now >= virtual_obstacle.t_active_until) {
+    return;
+  }
+  // Measure the gap from the ego's front bumper (tractor box).
+  const pnc::Box2d ego_box =
+      pnc::TruckHelper::TractorBox(ego_pt.path_point());
+  const pnc::Box2d vobs_box(virtual_obstacle.x, virtual_obstacle.y,
+                            virtual_obstacle.theta, virtual_obstacle.length,
+                            virtual_obstacle.width);
+  if (!IsObstacleInFront(ego_box, vobs_box, 1.0)) {
+    return;
+  }
+  const double gap = FrontDistanceAlongHeading(ego_box, vobs_box);
+  if (!std::isfinite(gap)) {
+    return;
+  }
+  // Take the more restrictive leading vehicle (smaller gap).
+  if (gap >= (*leading_vehicle).second(0)) {
+    return;
+  }
+  leading_vehicle->first =
+      "vobs_" + virtual_obstacle.obst_id;
+  leading_vehicle->second =
+      LonState(gap, virtual_obstacle.v, virtual_obstacle.a);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/VirtualObs] apply ego leading <- vobs_"
+          << virtual_obstacle.obst_id << " t_now=" << t_now
+          << " t_active_until=" << virtual_obstacle.t_active_until
+          << " gap=" << gap << " v=" << virtual_obstacle.v
+          << " a=" << virtual_obstacle.a;
+  }
 }
 
 void ForwardSimulation::ApplyGapBasedPlanning(
@@ -1654,6 +1949,15 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
 
   }
 
+  // Platoon conservative forward simulation: merge the virtual obstacle
+  // recorded from the platoon-moderate forward simulation as the ego's
+  // (possibly new) leading vehicle.  It only affects the ego - it is never
+  // added to obstacle_groups_/key_obstacles - and is active only before the
+  // recorded collision time.  It is applied after the cut-in judgement and the
+  // per-lateral-behavior first-step memory above, so the virtual obstacle is
+  // never seen by the cut-in logic.
+  ApplyVirtualObstacle(action, initial_point, &leading_vehicle);
+
   // Check if ego is following the lead vehicle → use CACC instead of IDM
   bool use_cacc = true;
 
@@ -1719,6 +2023,10 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
     << " s0=" << local_idm_params.min_safe_distance()
     << " delta=" << local_idm_params.acceleration_exponent();
   }
+  // The ego's path is a reference line (target ref line or the gap lane's
+  // reference line), whose theta is the tangent of the smoothed reference
+  // line, i.e. a trustworthy heading: let the lateral controller use it
+  // directly instead of estimating it from the point positions.
   if (!PropagateOneStep(dt, local_idm_params, local_pp_params, wheel_base_,
                         init_state, *path_ptr, leading_vehicle.second,
                         &last_control, &next_state, use_cacc,
@@ -1726,7 +2034,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
                         leading_vehicle.first,
                         /*protection_collision=*/false,
                         /*is_rear=*/false,
-                        /*is_cacc_forward=*/false)) {
+                        /*is_cacc_forward=*/false,
+                        /*use_path_theta=*/true)) {
     if (FLAGS_enable_eudm_debug_print) {
       ADEBUG << "Ego propagate one step failed";
     }
@@ -2477,7 +2786,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
                             perception_acc,
                             protection_collision,
                             obst_info.obst_id == gap_rear_id,
-                            is_cacc_forward)) {
+                            is_cacc_forward,
+                            /*use_path_theta=*/false)) {
         if (FLAGS_enable_eudm_debug_print) {
           ADEBUG << "obst[" << obst_info.obst_id << "] propagate one step failed";
         }
@@ -2537,7 +2847,7 @@ bool ForwardSimulation::PropagateOneStep(
     State* const next_state, bool use_cacc,
     double lat_track_offset, const std::string& leading_id,
     double perception_acc, bool protection_collision, bool is_rear,
-    bool is_cacc_forward) {
+    bool is_cacc_forward, bool use_path_theta) {
 
   double desired_acc = 0.0;
   // Cache ego speed to avoid repeated Eigen element access.
@@ -2720,7 +3030,7 @@ bool ForwardSimulation::PropagateOneStep(
 
   PurePursuitController pure_pursuit;
   pure_pursuit.Init(wheel_base, pp_params.lookahead_dist_ratio(),
-                    pp_params.min_lookahead_dist());
+                    pp_params.min_lookahead_dist(), use_path_theta);
   double steer_angle = 0.0;
   pure_pursuit.ComputeControlCommandWithShift(target_path, init_state, lat_track_offset, &steer_angle);
   if (use_cacc) {
@@ -2778,12 +3088,20 @@ void ForwardSimulation::ApplyCutInAdaptation(
   *min_jerk = FLAGS_longitudinal_jerk_lower_bound;
   *min_acc = FLAGS_longitudinal_acceleration_lower_bound;
 
+  // A virtual obstacle (id prefixed with "vobs_") is not a
+  // real leading vehicle: it must not take part in the cut-in judgement nor be
+  // stored into the cross-frame cut-in memory.
+  const bool is_virtual_obstacle =
+      leading_id.rfind("vobs_", 0) == 0;
+  const std::string cut_in_leading_id =
+      is_virtual_obstacle ? std::string() : leading_id;
+
   // Detect cut-in: leading vehicle distance drops by more than 5 m, or the
   // leading vehicle id changes (a different vehicle became the leader, e.g. a
   // car merged into the lane ahead of ego).
   const bool leading_id_changed = !cut_in_active_ &&
-      !leading_id.empty() && !last_leading_id_.empty() &&
-      leading_id != last_leading_id_;
+      !cut_in_leading_id.empty() && !last_leading_id_.empty() &&
+      cut_in_leading_id != last_leading_id_;
   if ((leading_state(0) < 1e5 && last_leading_s_ < 1e5 &&
        last_leading_s_ - leading_state(0) > kCutInThreshold) &&
       leading_id_changed) {
@@ -2799,7 +3117,8 @@ void ForwardSimulation::ApplyCutInAdaptation(
     }
   }
 
-  if (cut_in_active_ && !leading_id.empty() && !last_leading_id_.empty() &&
+  if (cut_in_active_ && !cut_in_leading_id.empty() &&
+                  !last_leading_id_.empty() &&
                   leading_id != last_leading_id_ && 
                   last_leading_s_ - leading_state(0) < 0.0) {
         cut_in_active_ = false;
@@ -2807,9 +3126,13 @@ void ForwardSimulation::ApplyCutInAdaptation(
         cut_in_duration_ = 0.0;
   }
 
-  last_leading_s_ = leading_state(0);
-  if (!leading_id.empty()) {
-    last_leading_id_ = leading_id;
+  // The virtual obstacle's distance / id are not stored, so that the cut-in
+  // memory only ever reflects real leading vehicles.
+  if (!is_virtual_obstacle) {
+    last_leading_s_ = leading_state(0);
+    if (!cut_in_leading_id.empty()) {
+      last_leading_id_ = cut_in_leading_id;
+    }
   }
 
   // If no leading vehicle, reset cut-in state
@@ -3046,8 +3369,9 @@ void ForwardSimulation::SetEgoSimulationParams(
     idm_params->set_desired_velocity(scenario->desired_speed() * 1.1);
   } else if (action.lon_action() == EudmLonAction::CONSERVATIVE) {
     *idm_params = config_.conservative_idm_params();
-    idm_params->set_desired_velocity(
-        scenario->ego_trajectory(scenario->ego_trajectory_size() - 1).v() * 0.7);
+    // idm_params->set_desired_velocity(
+    //     scenario->ego_trajectory(scenario->ego_trajectory_size() - 1).v() * 0.7);
+    idm_params->set_desired_velocity(scenario->desired_speed() * 0.9);
   }
   *pp_params = config_.pp_params();
 }
@@ -3803,10 +4127,12 @@ void ForwardSimulation::GenerateBackupFuture(Frame* const frame) {
     current_s = start_sl.s();
   }
 
-  // Initialize lateral controller (PurePursuit) and vehicle model
+  // Initialize lateral controller (PurePursuit) and vehicle model.
+  // The backup trajectory follows a reference line, whose theta is a
+  // trustworthy heading, so the controller uses it directly.
   PurePursuitController pp;
   pp.Init(wheel_base, /*lookahead_dist_ratio=*/1.0,
-          /*min_lookahead_dist=*/5.0);
+          /*min_lookahead_dist=*/5.0, /*use_path_theta=*/true);
   VehicleModel vehicle_model;
   vehicle_model.Init(wheel_base);
 

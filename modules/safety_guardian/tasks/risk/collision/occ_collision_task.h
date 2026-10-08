@@ -5,8 +5,10 @@
 #ifndef SAFETY_GUARDIAN_TASKS_EVALUATORS_COLLISION_OCC_COLLISION_TASK_H_
 #define SAFETY_GUARDIAN_TASKS_EVALUATORS_COLLISION_OCC_COLLISION_TASK_H_
 
+#include <cstddef>
 #include <memory>
 
+#include "common/config/safety_guardian_config.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -21,6 +23,11 @@ class OccCollisionTask : public Task {
   bool Init() override;
   void Reset() override;
   bool Execute(Frame* frame, GuardianOutput* output) override;
+
+ private:
+  void ApplyWarningLatch(Frame* frame, const OccCollisionConfig& config);
+
+  std::size_t consecutive_hit_frames_ = 0;
 };
 
 }  // namespace safety_guardian

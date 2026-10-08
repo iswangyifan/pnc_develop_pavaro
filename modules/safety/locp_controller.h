@@ -507,6 +507,8 @@ class LocpController {
   double frenet_heading_error_ = 0.0;    // Heading error vs reference path
   bool frenet_evasion_completed_ = false;    // Avoidance offset reached
   bool frenet_recovery_completed_ = false;   // Return-to-center completed
+  double avoid_start_ego_l_ = 0.0;           // Ego l at AVOID entry (for ratio calc)
+  bool avoid_start_ego_l_initialized_ = false;
   double frenet_recovery_start_time_ = 0.0;
   double frenet_recovery_completion_l_threshold_ = 0.05;  // [m]
   double frenet_recovery_timeout_sec_ = 5.0;

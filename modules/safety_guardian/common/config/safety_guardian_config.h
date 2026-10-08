@@ -138,6 +138,24 @@ struct EgoRegionMapConfig {
   double cut_in_adjacent_lane_count = 1.0;
 };
 
+enum class ObstacleVelocitySource : uint8_t {
+  kNative = 0,
+  kKalman = 1,
+  kFitted = 2,
+};
+
+inline const char* ObstacleVelocitySourceName(ObstacleVelocitySource source) {
+  switch (source) {
+    case ObstacleVelocitySource::kNative:
+      return "native";
+    case ObstacleVelocitySource::kKalman:
+      return "kalman";
+    case ObstacleVelocitySource::kFitted:
+      return "fitted";
+  }
+  return "kalman";
+}
+
 struct PredictionObstacleProcessingConfig {
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
@@ -149,6 +167,11 @@ struct PredictionObstacleProcessingConfig {
   double crossing_min_lat_closing_mps = 0.3;
   // Soft (longitudinal) TTC safety buffer subtracted from bumper gap (m).
   double ttc_safety_margin_m = 0.8;
+  // 1 s ego-frame history used to fit vx/vy from positions (not radar speed).
+  double history_window_sec = 1.0;
+  std::size_t fitted_min_points = 4;
+  double fitted_min_dt_sec = 0.3;
+  double fitted_min_displacement_m = 0.5;
   // Ego-frame CA Kalman for obstacle lon/lat (p, v, a). Position is trusted;
   // radar velocity is down-weighted and innovation-gated.
   double kinematic_min_dt_sec = 1.0e-3;
@@ -170,6 +193,8 @@ struct PredictionObstacleProcessingConfig {
 
 struct FreeSpaceConfig {
   bool enabled = false;
+  // Static OCC polygons in SL occupancy. Independent of occ.collision_enabled.
+  bool occ_enabled = false;
   double max_consider_path_s_m = 80.0;
   double sample_step_m = 1.0;
   double road_boundary_search_s_window_m = 5.0;
@@ -329,23 +354,36 @@ struct PredictionObstacleCollisionConfig {
   // Body-overlap debug event cutoff; later overlap only fills collision_info.
   double warning_ttc_sec = 3.5;
   double future_trajectory_horizon_sec = 5.0;
+  // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
+  // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
+  double yaw_rate_collision_horizon_sec = 2.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
   // true  = kinematic (v, a) from the current state
   // false = prediction_trajectories, kinematic fallback if empty
   bool use_kinematic_trajectory = true;
+  // Who writes processed obstacle.vx/vy after ingest. Kalman remains default.
+  ObstacleVelocitySource obstacle_velocity_source =
+      ObstacleVelocitySource::kKalman;
 };
 
 struct OccCollisionConfig {
+  // OccCollisionTask only (ledger / lamps).
   bool collision_enabled = false;
   double topic_timeout_sec = 1.0;
   double max_consider_path_s_m = 50.0;
-  // Body-overlap debug event cutoff; later overlap only fills collision_info.
+  // Body-overlap debug event cutoff and OCC warning latch TTC gate.
   double warning_ttc_sec = 3.5;
   double future_trajectory_horizon_sec = 5.0;
+  // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
+  // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
+  double yaw_rate_collision_horizon_sec = 2.0;
   double ignore_behind_trailer_rear_m = 10.0;
   // Four-side inflate of OCC polygons at collision query.
   double collision_buffer_m = 0.2;
+  // Ego speed must be strictly above this to latch the OCC warning.
+  double min_ego_speed_mps = 0.2;
+  std::size_t consecutive_frames = 3;
 };
 
 struct FrontVehicleCollisionAlarmConfig {
@@ -651,6 +689,12 @@ struct PlatoonSafetyConfig {
 struct LateralEscapeConfig {
   bool enabled = true;
   double max_consider_path_s_m = 40.0;
+  // Candidate-path collision horizon (s). Independent of
+  // planning_collision_ttc_sec and ego_predicted_trajectory.max_horizon_sec.
+  // < 0 disables the time cap (path still clipped by max_consider_path_s_m).
+  double candidate_collision_horizon_sec = 2.0;
+  // SEARCH candidate LTCP vs OCC. lat_search occupancy never uses OCC.
+  bool search_candidate_occ_enabled = false;
   double lateral_shift_m = 3.5;
   double required_clearance_m = 0.8;
   double minimum_side_clearance_delta_m = 0.2;
@@ -683,10 +727,20 @@ struct LateralEscapeConfig {
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
   std::size_t planning_clear_confirm_frames = 3;
+  // |dl/dt| of current_target_l toward searched sticky target_l when the
+  // driving evidence is not CRITICAL. <=0 snaps current to target (legacy).
+  double target_l_slew_mps = 0.6;
+  // Used instead of target_l_slew_mps when evidence.severity is CRITICAL.
+  // <=0 keeps target_l_slew_mps even on CRITICAL.
+  double target_l_slew_escape_mps = 1.5;
   // PlanningPathHasImminentCollision only (TrajectorySearchTask / FSM clear
   // check). Independent of ego_geometry.collision_buffer_m and
   // collision.obstacle_buffer_m used by risk tasks.
   double planning_collision_ttc_sec = 4.0;
+  // C2 PlanningPathHasImminentCollision OCC scan.
+  bool planning_path_occ_enabled = false;
+  // C5: current followed escape path vs OCC.
+  bool current_escape_occ_enabled = false;
   double planning_ego_collision_buffer_m = 0.4;
   double planning_obstacle_buffer_m = 0.4;
   // PEDESTRIAN / BICYCLE only in PlanningPathHasImminentCollision.

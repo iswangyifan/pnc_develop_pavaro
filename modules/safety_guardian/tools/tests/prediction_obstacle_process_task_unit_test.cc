@@ -2,6 +2,9 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -251,6 +254,11 @@ void TestDropsOccOnlyFusionAsUnprocessed() {
   occ_only.is_debug_obstacle = 1;
   world_model->prediction_obstacles.emplace_back(occ_only);
 
+  auto occ_radar = MakeObstacle(83, 4.0, 1.6, true);
+  occ_radar.fusion_state = 8 | 2;  // 10
+  occ_radar.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(occ_radar);
+
   auto occ_and_camera = MakeObstacle(81, 4.0, 1.6, false);
   occ_and_camera.fusion_state = 8 | 32;
   world_model->prediction_obstacles.emplace_back(occ_and_camera);
@@ -261,14 +269,49 @@ void TestDropsOccOnlyFusionAsUnprocessed() {
   GuardianOutput output;
   PredictionObstacleProcessTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
-             "PredictionObstacleProcessTask occ-only drop");
-  ExpectTrue(world_model->prediction_obstacles.size() == 3,
-             "raw prediction obstacles should keep occ-only tracks");
+             "PredictionObstacleProcessTask occ-consumed drop");
+  ExpectTrue(world_model->prediction_obstacles.size() == 4,
+             "raw prediction obstacles should keep occ-consumed tracks");
   ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
                  world_model->processed_prediction_obstacles[0].id == 81,
-             "fusion_state exactly 8 should leave processed; 8|32 should stay");
+             "fusion_state 8 and 10 should leave processed; 8|32 should stay");
   ExpectTrue(world_model->issues.size() == 1,
              "length 0.001 m should record one invalid-dimension issue");
+}
+
+void TestDropsLeadMessageSourceFromProcessed() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+
+  auto social = MakeObstacle(90, 4.0, 1.6, false);
+  social.message_source = 0;
+  social.fusion_state = 32;
+  social.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(social);
+
+  auto lead_v2v = MakeObstacle(91, 4.0, 1.6, false);
+  lead_v2v.message_source = 1;
+  lead_v2v.fusion_state = 32;
+  lead_v2v.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(lead_v2v);
+
+  auto lead_both = MakeObstacle(92, 4.0, 1.6, false);
+  lead_both.message_source = 2;
+  lead_both.fusion_state = 32;
+  lead_both.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(lead_both);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask lead message_source drop");
+  ExpectTrue(world_model->prediction_obstacles.size() == 3,
+             "raw prediction keeps lead message_source tracks");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
+                 world_model->processed_prediction_obstacles[0].id == 90,
+             "message_source 1/2 leave processed; 0 stays");
 }
 
 void TestRadarOnlyPassThroughWhenDropDisabled() {
@@ -323,6 +366,50 @@ void TestKeepsVirtualObstacleMixedWithReal() {
              "processed list should keep virtual flag and real track");
 }
 
+void ExpectNear(double value, double expected, double tol,
+                const std::string& message) {
+  ExpectTrue(std::abs(value - expected) <= tol, message);
+}
+
+void TestProcessTaskFittedVelocityFollowsWorldMotion() {
+  SafetyGuardianConfig config;
+  config.prediction_obstacle_processing.drop_radar_only = false;
+  config.prediction_obstacle_collision.obstacle_velocity_source =
+      ObstacleVelocitySource::kFitted;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  PredictionObstacleProcessTask task(injector);
+
+  WorldModelObstacle last;
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    Frame frame;
+    frame.Init(static_cast<uint64_t>(i + 1), t, InputSnapshot{});
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    ego->state.world_x = 10.0 * t;
+    ego->state.speed_mps = 10.0;
+    auto* world_model = frame.mutable_world_model();
+    world_model->has_prediction_obstacles = true;
+    auto obstacle = MakeObstacle(80, 4.0, 2.0, false);
+    obstacle.x = 20.0;
+    obstacle.y = 0.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 4.0;
+    world_model->prediction_obstacles.emplace_back(obstacle);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output),
+               "fitted velocity process-task execute");
+    last = world_model->processed_prediction_obstacles.front();
+  }
+  ExpectTrue(last.has_fitted_velocity, "process task should expose fitted v");
+  ExpectNear(last.vx, 10.0, 0.3, "process-task fitted vx");
+  ExpectNear(last.vy, 0.0, 0.3, "process-task fitted vy");
+  ExpectTrue(last.velocity_source == "fitted", "process-task source fitted");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -338,8 +425,10 @@ int main() {
   deepway::safety_guardian::
       TestDropsRadarOnlyFromProcessedAndKeepsRaw();
   deepway::safety_guardian::TestDropsOccOnlyFusionAsUnprocessed();
+  deepway::safety_guardian::TestDropsLeadMessageSourceFromProcessed();
   deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
   deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
+  deepway::safety_guardian::TestProcessTaskFittedVelocityFollowsWorldMotion();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

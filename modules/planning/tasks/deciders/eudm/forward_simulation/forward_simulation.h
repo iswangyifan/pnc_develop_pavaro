@@ -108,6 +108,41 @@ class ForwardSimulation {
     }
   };
 
+  // A collision recorded while forward-simulating a platoon action sequence
+  // whose layers 1..N-1 are all PLATOON_FOLLOWING / MODERATE.  Reused in the
+  // platoon conservative forward simulation as an extra, ego-only virtual
+  // obstacle.
+  struct PlatoonCollisionRecord {
+    bool valid = false;
+    std::string obst_id;
+    int collision_idx = -1;         // trajectory index of the collision
+    double t_collision = 0.0;       // simulation time of the collision
+    double x = 0.0;                 // obstacle pose at the collision
+    double y = 0.0;
+    double theta = 0.0;
+    double length = 0.0;
+    double width = 0.0;
+    double v = 0.0;                 // obstacle speed at the collision
+    double a = 0.0;                 // obstacle accel at the collision
+    std::vector<CandidateTrajectoryPoint> obs_traj;  // simulated obst traj
+  };
+
+  // Virtual obstacle derived from the collision record.  It keeps the speed of
+  // the recorded trajectory point (not static) and is active only for
+  // t < t_active_until, and only for the ego.
+  struct VirtualObstacle {
+    bool valid = false;
+    std::string obst_id;
+    double x = 0.0;
+    double y = 0.0;
+    double theta = 0.0;
+    double length = 0.0;
+    double width = 0.0;
+    double v = 0.0;
+    double a = 0.0;
+    double t_active_until = 0.0;
+  };
+
   ForwardSimulation(
       const ForwardSimulationConfig& config,
       const std::shared_ptr<PlanningInternal>& internal);
@@ -153,6 +188,14 @@ class ForwardSimulation {
   std::shared_ptr<ReferenceLineInfo> GetGapReferenceLine(
       Frame* const frame, const DcpAction& action, const pnc::Vec2d& ego_xy);
 
+  // 拓扑上相邻的车道实际可能隔得很远（分流、地图缺车道），等空档的偏移按
+  // 紧邻算，会把跟踪线放到两条车道中间。规划起点离它的车道线超过一个车道宽
+  // 就不当空档车道，返回空。按起点判，整帧各步结论一致，不会推演到一半才
+  // 因车道汇拢触发。
+  static std::shared_ptr<ReferenceLineInfo> ReachableGapLane(
+      const std::shared_ptr<ReferenceLineInfo>& ref_line,
+      const pnc::Vec2d& start_xy);
+
   // Lane id of the lead vehicle from obstacle_groups_ (empty if not found).
   std::string FindLeadVehicleLaneId();
 
@@ -175,7 +218,33 @@ class ForwardSimulation {
   bool PropagateOneAction(
       std::vector<double>& dt_steps, Frame* const frame, 
       const DcpAction& action, EudmScenario* const scenario,
-      std::vector<std::string>* front_continue_skip_ids = nullptr);
+      std::vector<std::string>* front_continue_skip_ids = nullptr,
+      bool record_platoon_collision = false);
+
+  // True if every layer 1..N-1 of the action sequence is PLATOON_FOLLOWING
+  // with the given longitudinal action.  Layer 0 is the ongoing action and
+  // is ignored.
+  static bool IsPlatoonSequence(const ActionSequence& action_sequence,
+                                EudmLonAction lon_action);
+
+  // Record a collision detected while forward-simulating a platoon-moderate
+  // action sequence.  Only the earliest collision is kept.
+  void RecordPlatoonCollision(int obst_index, int step_index,
+                              EudmScenario* const scenario);
+
+  // Build the virtual obstacle from the recorded platoon-moderate collision.
+  // Called once, after the platoon-moderate forward simulations and before
+  // the platoon-conservative ones.
+  void BuildVirtualObstacle();
+
+  // Merge the active virtual obstacle into the ego's leading vehicle.  The
+  // virtual obstacle only affects the ego (it is never added to
+  // obstacle_groups_ / key_obstacles), is applied only for PLATOON_FOLLOWING
+  // with a CONSERVATIVE longitudinal action, and is active only for
+  // t < t_active_until.
+  void ApplyVirtualObstacle(const DcpAction& action,
+                            const CandidateTrajectoryPoint& ego_pt,
+                            std::pair<std::string, LonState>* leading_vehicle);
 
   // EgoAgentForwardSimOneStep outputs the ego's current leading vehicle id
   // via ego_leading_id (may be empty when no leading vehicle is found).
@@ -195,6 +264,10 @@ class ForwardSimulation {
                                     const std::string& ego_leading_id,
                                     const std::string& gap_rear_id = "");
 
+  // use_path_theta: pass true only when target_path stores a trustworthy
+  // heading in its points (the ego's reference-line path). Obstacles keep the
+  // geometric tangent, because their prediction trajectories carry the box
+  // yaw, which can be 180 deg off the motion direction.
   bool PropagateOneStep(double sim_dt, IdmConfigs& idm_params,
                         const PurePursuitConfigs& pp_params,
                         double wheel_base,
@@ -208,7 +281,8 @@ class ForwardSimulation {
                         double perception_acc = 0.0,
                         bool protection_collision = false,
                         bool is_rear = false,
-                        bool is_cacc_forward = false);
+                        bool is_cacc_forward = false,
+                        bool use_path_theta = false);
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,
@@ -288,6 +362,13 @@ class ForwardSimulation {
   std::shared_ptr<PlanningInternal> internal_;
   std::vector<Future> futures_;
   std::unique_ptr<SafetyChecker> safety_checker_ptr_;
+
+  // Platoon moderate -> conservative virtual obstacle: the earliest collision
+  // recorded during the platoon-moderate forward simulation, and the single
+  // virtual obstacle derived from it (used during the platoon-conservative
+  // simulation).
+  PlatoonCollisionRecord platoon_moderate_collision_;
+  VirtualObstacle active_virtual_obstacle_;
 
   CandidateTrajectoryPoint plannig_start_point_;
   double wheel_base_ = 0.0;

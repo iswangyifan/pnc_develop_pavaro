@@ -32,7 +32,7 @@ DebugFrame 应尽量记录算法真实使用的中间量，而不是让前端重
 
 WorldModel / obstacle 相关字段：
 
-- `prediction_obstacles[].classification`：processing 后的分类。常见值为 `static`、`dynamic`；多边形压到牵引车/挂车车身（区域互斥后只剩 `ego_body_area`）为 `filtered_ego_body`；仅雷达或 fusion 未置位且 `is_debug!=1` 被 policy 丢掉为 `filtered_radar_only`；尺寸无效（长或宽非有限数，或 ≤ 0.001 m），或 `fusion_state` 正好为 8（仅 OCC）且仅保留在 raw 输入中的目标为 `invalid_geometry`。
+- `prediction_obstacles[].classification`：processing 后的分类。常见值为 `static`、`dynamic`；多边形压到牵引车/挂车车身（区域互斥后只剩 `ego_body_area`）为 `filtered_ego_body`；仅雷达或 fusion 未置位且 `is_debug!=1` 被 policy 丢掉为 `filtered_radar_only`；`message_source` 为 1/2（领航车）丢掉为 `filtered_lead_message_source`；尺寸无效（长或宽非有限数，或 ≤ 0.001 m），或 `fusion_state` 正好为 8（仅 OCC）/10（OCC|radar）且仅保留在 raw 输入中的目标为 `invalid_geometry`。
 - `prediction_obstacles[].classification_reason`：为什么被判成该分类，例如 prediction `is_static` 标志、速度阈值、或车身重叠导致其它区域标志被抑制。
 - `prediction_obstacles[].used_by_freespace`：是否被 `FreeSpaceTask` 当作静态占用扣除。
 - `prediction_obstacles[].used_by_lateral_escape`：是否进入横向避让障碍物集合。

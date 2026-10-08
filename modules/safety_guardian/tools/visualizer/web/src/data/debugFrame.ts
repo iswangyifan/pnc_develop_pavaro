@@ -142,6 +142,16 @@ export interface ObstacleDebug {
   heading: number | null;
   vx: number | null;
   vy: number | null;
+  native_vx?: number | null;
+  native_vy?: number | null;
+  kalman_vx?: number | null;
+  kalman_vy?: number | null;
+  fitted_vx?: number | null;
+  fitted_vy?: number | null;
+  fitted_heading?: number | null;
+  has_fitted_velocity?: boolean | null;
+  velocity_source?: string | null;
+  history_ego_frame?: Point2D[];
   has_acceleration?: boolean | null;
   ax?: number | null;
   ay?: number | null;
@@ -161,6 +171,7 @@ export interface ObstacleDebug {
   type?: number | null;
   sub_type?: number | null;
   is_static?: boolean | null;
+  is_in_ego_lane?: boolean | null;
   classification?: string | null;
   classification_reason?: string | null;
   used_by_freespace?: boolean | null;
@@ -170,6 +181,7 @@ export interface ObstacleDebug {
   is_debug_obstacle?: number | null;
   is_virtual?: boolean | null;
   polygon: Point2D[];
+  polygon_points?: Point2D[];
   collision_info?: CollisionInfoDebug | null;
   region?: ObstacleRegionDebug | null;
 }
@@ -773,6 +785,10 @@ export interface LateralEscapeDebug {
   evaluated?: boolean | null;
   selected_direction?: string | null;
   selected_candidate_id?: string | null;
+  current_target_valid?: boolean | null;
+  sticky_target_l_m?: number | null;
+  current_target_l_m?: number | null;
+  current_target_dl_m?: number | null;
   left?: LateralEscapeSideDebug;
   right?: LateralEscapeSideDebug;
   candidates?: LateralEscapeSideDebug[];

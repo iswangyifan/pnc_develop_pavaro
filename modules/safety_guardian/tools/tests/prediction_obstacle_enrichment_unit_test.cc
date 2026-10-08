@@ -353,6 +353,120 @@ void TestKalmanConstantSpeedAccelStaysSmall() {
              "constant-speed track should not keep a large accel");
 }
 
+void TestNativeVelocitySourceKeepsPerception() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kNative;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(51, 15.0, 2.0, 4.0, 2.0);
+  obstacle.vx = 7.0;
+  obstacle.vy = -2.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+  ExpectNear(obstacle.native_vx, 7.0, 1.0e-9, "native_vx snapshot");
+  ExpectNear(obstacle.native_vy, -2.0, 1.0e-9, "native_vy snapshot");
+  ExpectNear(obstacle.vx, 7.0, 1.0e-9,
+             "native source must keep perception vx after Kalman");
+  ExpectNear(obstacle.vy, -2.0, 1.0e-9,
+             "native source must keep perception vy after Kalman");
+  ExpectTrue(obstacle.velocity_source == "native", "velocity_source native");
+  ExpectTrue(std::isfinite(obstacle.kalman_vx) && std::isfinite(obstacle.kalman_vy),
+             "kalman_vx/vy snapshot after CA filter");
+}
+
+void TestFittedVelocityUsesWorldTransformedHistory() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  options.fitted_min_points = 4;
+  options.fitted_min_dt_sec = 0.3;
+  options.fitted_min_displacement_m = 0.5;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 10.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(52, 20.0, 0.0, 4.0, 2.0);
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    ego.world_x = 10.0 * t;
+    obstacle.x = 20.0;
+    obstacle.y = 0.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 3.0;
+    EnrichPredictionObstacle(ego, 10.0, t, MakeStraightPath(10.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(obstacle.has_fitted_velocity,
+             "matching-speed lead should produce a fitted velocity");
+  ExpectNear(obstacle.fitted_vx, 10.0, 0.25, "fitted vx is world speed");
+  ExpectNear(obstacle.fitted_vy, 0.0, 0.25, "fitted vy stays ~0");
+  ExpectNear(obstacle.vx, 10.0, 0.25, "selected vx is fitted");
+  ExpectNear(obstacle.vy, 0.0, 0.25, "selected vy is fitted");
+  ExpectTrue(obstacle.velocity_source == "fitted", "velocity_source fitted");
+  ExpectNear(obstacle.native_vx, 0.0, 1.0e-9, "native snapshot stays wrong");
+}
+
+void TestFittedParkedHistoryIsStationaryInCurrentEgo() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  options.fitted_min_points = 4;
+  options.fitted_min_dt_sec = 0.3;
+  options.fitted_min_displacement_m = 0.5;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 10.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(53, 40.0, 0.0, 4.0, 2.0);
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    ego.world_x = 10.0 * t;
+    obstacle.x = 40.0 - ego.world_x;
+    obstacle.y = 0.0;
+    obstacle.vx = -10.0;
+    obstacle.vy = 0.0;
+    EnrichPredictionObstacle(ego, 10.0, t, MakeStraightPath(10.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(!obstacle.has_fitted_velocity,
+             "world-stationary obstacle must not pass min displacement");
+  ExpectTrue(obstacle.history_ego_frame.size() >= 4U,
+             "parked track still records transformed history");
+  double min_x = obstacle.history_ego_frame.front().x;
+  double max_x = min_x;
+  for (const auto& point : obstacle.history_ego_frame) {
+    min_x = std::min(min_x, point.x);
+    max_x = std::max(max_x, point.x);
+  }
+  ExpectTrue(max_x - min_x < 0.2,
+             "transformed parked history must sit still in current ego frame");
+  ExpectTrue(obstacle.velocity_source == "kalman",
+             "fitted fallback is kalman when history does not move");
+}
+
+void TestVirtualIgnoresFittedVelocitySource() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  WorldModelObstacle obstacle = MakeBoxObstacle(54, 10.0, -3.0, 8.0, 2.5);
+  obstacle.is_virtual = true;
+  obstacle.vx = 10.83;
+  obstacle.vy = -1.91;
+  EgoState ego = MakeEgo();
+  ego.world_x = 5.0;
+  EnrichPredictionObstacle(ego, 4.0, 1.0, MakeStraightPath(10.0), nullptr,
+                           options, &filter, nullptr, &obstacle, nullptr,
+                           &history);
+  ExpectNear(obstacle.vx, 10.83, 1.0e-9, "virtual vx stays scene-engine");
+  ExpectNear(obstacle.vy, -1.91, 1.0e-9, "virtual vy stays scene-engine");
+  ExpectTrue(!obstacle.has_fitted_velocity, "virtual must not fit history");
+  ExpectTrue(obstacle.velocity_source == "native",
+             "virtual velocity_source is native even if fitted is selected");
+  ExpectTrue(history.samples.empty(), "virtual must not fill the history buffer");
+}
+
 void TestZeroAyWhenAbsLLarge() {
   ObstacleAccelFilterState filter;
   PredictionObstacleEnrichmentOptions options;
@@ -468,6 +582,10 @@ int main() {
   deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
   deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();
   deepway::safety_guardian::TestParkedCarVelocitySurvivesEgoYaw();
+  deepway::safety_guardian::TestNativeVelocitySourceKeepsPerception();
+  deepway::safety_guardian::TestFittedVelocityUsesWorldTransformedHistory();
+  deepway::safety_guardian::TestFittedParkedHistoryIsStationaryInCurrentEgo();
+  deepway::safety_guardian::TestVirtualIgnoresFittedVelocitySource();
   deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
   deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
   deepway::safety_guardian::TestZeroAyWhenSideRegion();

@@ -40,6 +40,13 @@ enum class CollisionContactRegion {
   REAR_RIGHT = 8,
 };
 
+// Which ego motion extrapolation produced a CollisionInfo hit.
+enum class EgoCollisionTrajectorySource : uint8_t {
+  UNKNOWN = 0,
+  PREDICTED = 1,  // ego_model.PredictedTrajectory()
+  YAW_RATE = 2,   // ego_model.YawRatePredictedTrajectory()
+};
+
 struct WorldModelObstacle {
   // 与 PerceptionObstacle.Type 数值一一对应，world_model_task 里直接 cast。
   enum class ObstacleType : uint32_t {
@@ -191,10 +198,15 @@ struct WorldModelObstacle {
     // Where the conclusion was reached: skip_* / coarse_aabb / coarse_window /
     // precise (see collision_decision_stage.h).
     std::string decision_stage;
+    // Dual-ego-trajectory merge: which ego traj produced this hit.
+    EgoCollisionTrajectorySource ego_trajectory_source =
+        EgoCollisionTrajectorySource::UNKNOWN;
   };
 
   // Basic identity and source.
   uint32_t id = 0;
+  // Collision-monitor kind: FUSION for prediction/OD obstacles.
+  // OCC polygons use WorldModelOccPolygon::target_source instead.
   TargetSource source = TargetSource::UNKNOWN;
 
   // Classification and state.
@@ -202,6 +214,8 @@ struct WorldModelObstacle {
   ObstacleSubType sub_type = ObstacleSubType::ST_UNKNOWN;
   bool is_static = false;
   bool is_caution = false;
+  // True when a forward social vehicle footprint overlaps the current ego lane.
+  bool is_in_ego_lane = false;
 
   // Pose in the world frame.
   double x = 0.0;
@@ -214,14 +228,45 @@ struct WorldModelObstacle {
   double width = 0.0;
   double height = 0.0;
 
+  // PerceptionObstacle.polygon_point contour. Empty if upstream omitted it.
+  struct PolygonPoint {
+    double x = 0.0;
+    double y = 0.0;
+  };
+  std::vector<PolygonPoint> polygon_points;
+
   // Geometric features.
   BoxCorners box_corners;
   SL_Coordinate sl_coordinate;
   Region region;
 
-  // kinematics in the world frame.
+  // 速度/加速度，自车系（x 前、y 左；loc 原点在车上时与 loc 同一套）。
+  // vx/vy：本帧真正给碰撞、横搜、Frenet、静动分类用的速度，由
+  // collision.obstacle_velocity_source 从 native / kalman / fitted 里选一套。
   double vx = 0.0;
   double vy = 0.0;
+  // 感知原始速度（Kalman、拟合改写之前的快照）。
+  double native_vx = 0.0;
+  double native_vy = 0.0;
+  // 车体系 CA Kalman 写回后的速度。虚拟目标不跑滤波，保持 0。
+  // ax/ay 也是这套 Kalman 的加速度（与 vx/vy 选用无关）。
+  double kalman_vx = 0.0;
+  double kalman_vy = 0.0;
+  // 约 1 s 历史位置变到本帧自车系后，用首尾位移拟合出的速度。
+  double fitted_vx = 0.0;
+  double fitted_vy = 0.0;
+  // 拟合航向，自车系 atan2(dy, dx)，与 (fitted_vx, fitted_vy) 同向。
+  double fitted_heading = 0.0;
+  // 本帧拟合是否有效（点数/时长/位移门都过）。false 时 fitted_* 不可用。
+  bool has_fitted_velocity = false;
+  // 本帧实际写进 vx/vy 的来源："native" | "kalman" | "fitted"。
+  std::string velocity_source;
+  struct HistoryEgoPoint {
+    double x = 0.0;
+    double y = 0.0;
+  };
+  // 1 s 历史点已变到本帧自车系，仅调试可视化。
+  std::vector<HistoryEgoPoint> history_ego_frame;
   double ax = 0.0;
   double ay = 0.0;
   // True after PredictionObstacleProcessTask writes the internal CA-Kalman
@@ -242,11 +287,18 @@ struct WorldModelObstacle {
   // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
   // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) or 0
   // (unset) from processed when drop_radar_only is on, unless
-  // is_debug_obstacle==1. fusion_state==8 (OCC only) is also dropped and
-  // shown as invalid_geometry. Raw prediction_obstacles keep them.
+  // is_debug_obstacle==1. fusion_state==8 (OCC only) and ==10 (OCC|radar) are
+  // also dropped (consumed as OCC polygons) and shown as invalid_geometry.
+  // Raw prediction_obstacles keep them.
   int32_t fusion_state = 0;
+  // PerceptionObstacle.message_source: 0=社会障碍物, 1=领航车(v2v)/感知保持,
+  // 2=领航车(both). Values 1 and 2 are dropped from processed prediction and
+  // from prediction->OCC ingest; raw prediction_obstacles keep them.
+  uint32_t message_source = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
+  // Ledger ≥IMMINENT requires ==1 and fusion_state!=8 (OCC-only);
+  // 0, 2, and fusion_state==8 are capped to WARNING.
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
 
@@ -265,7 +317,6 @@ struct WorldModelOccPolygon {
   // Body-overlap collision result (same schema as WorldModelObstacle::CollisionInfo).
   using CollisionInfo = WorldModelObstacle::CollisionInfo;
 
-  // Signed: OCC guardrails use id -1 and must not be dropped for that.
   int32_t id = 0;
   bool has_id = false;
   double vx = 0.0;
@@ -280,7 +331,10 @@ struct WorldModelOccPolygon {
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
+  // Topic / ingest path string (debug). Not TargetSource.
   std::string source;
+  // Collision-monitor kind for this OCC polygon.
+  TargetSource target_source = TargetSource::OCC;
   bool is_virtual = false;
   uint64_t occ_source_index = 0;
   bool has_occ_source_index = false;

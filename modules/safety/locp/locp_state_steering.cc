@@ -257,6 +257,8 @@ void LocpController::GenerateSteeringCommand(const LocpSensorData& sensor,
       frenet_trajectory_start_time_ms_ = 0.0;
       frenet_evasion_completed_ = false;
       frenet_recovery_completed_ = false;
+      avoid_start_ego_l_ = 0.0;
+      avoid_start_ego_l_initialized_ = false;
       prev_traj_mode_ = -1;  // force start_time reset on next trajectory
       AINFO << "locp frenet: intervention direction changed, "
                "resetting planner for new evasion side";
@@ -300,7 +302,7 @@ void LocpController::GenerateSteeringCommand(const LocpSensorData& sensor,
     double raw_target_l = 0.0;
     if (should_avoid) {
       traj_mode = FrenetTrajectoryPlanner::TrajectoryMode::AVOID;
-      raw_target_l = desired_d;
+      raw_target_l = desired_d;  // signed offset (+left/-right), not Frenet-absolute
     } else if (should_recover) {
       traj_mode = FrenetTrajectoryPlanner::TrajectoryMode::RECOVERY;
       raw_target_l = 0.0;
@@ -362,15 +364,36 @@ void LocpController::GenerateSteeringCommand(const LocpSensorData& sensor,
     if (frenet_state_valid && has_reference_path && active_steering_control) {
       frenet_current_l_ = ego_l;
       frenet_current_l_dot_ = ego_l_dot;
-      // ---- Overshoot correction for AVOID mode ----
+      // ---- Convert desired_d (signed offset) to Frenet absolute target ----
+      // desired_d is the signed lateral offset (+left/-right) from the
+      // vehicle's current position.  Convert to Frenet-absolute:
+      //   absolute_target = ego_l + desired_d
+      // This ensures the trajectory moves the vehicle sideways by the intended
+      // amount regardless of where the reference path sits relative to the
+      // vehicle (e.g. LEADVEHICLE path may be 1-2m offset).  The old code set
+      // raw_target_l = desired_d (treating it as an absolute Frenet l), which
+      // failed when ego_l != 0 because desired_d ~ 0.38m was interpreted as
+      // "move toward center" instead of "move rightward from current position".
       if (traj_mode == FrenetTrajectoryPlanner::TrajectoryMode::AVOID &&
-          std::fabs(ego_l) > 1e-6 &&
-          ego_l * sticky_target_l >= 0.0 &&
-          std::fabs(ego_l) > std::fabs(sticky_target_l)) {
-        AINFO << "LOCP overshoot correction: advancing sticky_target from "
-              << sticky_target_l << " to ego_l=" << ego_l;
-        frenet_planner_.set_sticky_target_l(ego_l);
-        sticky_target_l = ego_l;
+          std::fabs(desired_d) > 1e-6) {
+        // Record the start position for correct evasion ratio calculation.
+        // The ratio later uses |ego_l - avoid_start_ego_l_| / |desired_d|
+        // instead of the buggy 1 - |ego_l - sticky_target| / |sticky_target|
+        // which was inflated when sticky_target was overwritten from ~-0.273
+        // to ~-0.527 (ego_l + desired_d).
+        if (!avoid_start_ego_l_initialized_) {
+          avoid_start_ego_l_ = ego_l;
+          avoid_start_ego_l_initialized_ = true;
+        }
+        const double absolute_target = ego_l + desired_d;
+        if (std::fabs(absolute_target - sticky_target_l) > 1e-4) {
+          AINFO << "LOCP frenet absolute target: ego_l=" << ego_l
+                << " offset=" << desired_d
+                << " absolute_target=" << absolute_target
+                << " prev_sticky=" << sticky_target_l;
+          frenet_planner_.set_sticky_target_l(absolute_target);
+          sticky_target_l = absolute_target;
+        }
       }
 
       frenet_desired_l_ = sticky_target_l;
@@ -489,23 +512,33 @@ void LocpController::GenerateSteeringCommand(const LocpSensorData& sensor,
 
           // ---- Evasion / recovery completion detection ----
           if (traj_mode == FrenetTrajectoryPlanner::TrajectoryMode::AVOID) {
-            // Use rear-axle lateral offset (ego_l) for evasion completion
-            const double l_error = std::fabs(ego_l - sticky_target_l);
-            const double target_abs = std::max(1e-3, std::fabs(sticky_target_l));
-            const double evasion_ratio = 1.0 - l_error / target_abs;
+            // Evasion ratio based on actual lateral movement from the start
+            // of AVOID mode, NOT from sticky_target_l.  Using sticky_target_l
+            // is broken because the target is overwritten from desired_d
+            // (~-0.273) to absolute_target = ego_l + desired_d (~-0.527) in
+            // the same frame, so l_error = |ego_l - (-0.527)| gives a ratio
+            // of ~48% when the vehicle hasn't moved at all.
+            const double lateral_moved =
+                std::fabs(ego_l - avoid_start_ego_l_);
+            const double desired_offset = std::fabs(desired_d);
+            const double evasion_ratio =
+                desired_offset > 1e-6
+                    ? std::min(lateral_moved / desired_offset, 1.5)
+                    : 0.0;
             AINFO << "locp evasion progress: ego_l=" << ego_l
-                  << " l_error=" << l_error
-                  << " sticky_target_l=" << sticky_target_l
+                  << " start_l=" << avoid_start_ego_l_
+                  << " moved=" << lateral_moved
+                  << " desired_offset=" << desired_offset
                   << " ratio=" << evasion_ratio
                   << " risk_on_origin_side=" << risk_on_origin_side;
 
             const bool exceeded_target =
-                (ego_l * sticky_target_l > 0.0) &&   // same sign
-                (std::fabs(ego_l) >= std::fabs(sticky_target_l));
+                std::fabs(ego_l - avoid_start_ego_l_) > desired_offset * 1.05;
             if ((evasion_ratio > 0.80 || exceeded_target) &&
                 !risk_on_origin_side) {
               AWARN << "locp evasion target reached (ego_l=" << ego_l
-                    << " l_error=" << l_error
+                    << " start_l=" << avoid_start_ego_l_
+                    << " moved=" << lateral_moved
                     << " ratio=" << evasion_ratio
                     << "), switching to RECOVERY mode";
               frenet_evasion_completed_ = true;
@@ -1109,6 +1142,8 @@ void LocpController::ResetTrajectoryState() {
   frenet_heading_error_ = 0.0;
   frenet_evasion_completed_ = false;
   frenet_recovery_completed_ = false;
+  avoid_start_ego_l_ = 0.0;
+  avoid_start_ego_l_initialized_ = false;
   frenet_recovery_start_time_ = 0.0;
   frenet_planner_.Reset();
   frenet_trajectory_failure_count_ = 0;

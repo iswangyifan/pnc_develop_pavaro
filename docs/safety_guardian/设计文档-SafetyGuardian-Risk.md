@@ -106,7 +106,7 @@ Builders（世界模型 / 自车 / 规划）
 | `min_lateral_offset_m` | **否**，只读 primary | 横向避让下限；符号 +右 / -左；`nullopt` 用配置 `lateral_shift_m` |
 | `target_deceleration_mps2` | **否**，只读 primary | 刹车目标减速度（正值）；`nullopt` 用盒内最大减速度；禁刹时忽略 |
 
-预测碰撞和 OCC 碰撞只写 WARNING 的 `CollisionEventDebug` 与 `collision_info`，不写账本。账本由后面的分类预警写入。前车、VRU、逆行、编队自己的 WARNING / IMMINENT / CRITICAL 照常进账本。HMI 仍走 `alarms.*`，与账本独立。
+预测碰撞只写 WARNING 的 `CollisionEventDebug` 与 `collision_info`，不写账本（由后面的分类预警写入）。OCC 碰撞同样写 debug 与 `collision_info`；连续帧后写内部 `OCC_BODY_COLLISION`（WARNING）并点方向灯（前/左前/右前只点 `front_warn`），不升 IMM/CRIT，不映射对外分类 alarm 通道。前车、VRU、逆行、编队自己的 WARNING / IMMINENT / CRITICAL 照常进账本。HMI 方向灯走 `alarms.front_warn` / `left_warn` / `right_warn`。
 
 ### 3.2 Ledger 行为
 
@@ -124,15 +124,15 @@ SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门�
 
 ### 4.1 预测障碍碰撞 `COLLISION`
 
-只检测 **预测时域内的车身多边形重叠**。缓冲带 / 近失不报。
+只检测 **自车轨迹时域内的车身多边形重叠**。对 `PredictedTrajectory` 与 `YawRatePredictedTrajectory` 各算一次，写入**同一份** `collision_info`：取更早的有效 TTC（相等时优先 Predicted）。`CollisionInfo.ego_trajectory_source` 标明命中来自哪条自车轨迹。YawRate 搜窗为 `min(future_trajectory_horizon_sec, yaw_rate_collision_horizon_sec)`（默认 2.0 s；`<=0` 禁用）。监控来源由宿主对象区分（预测障碍物 vs OCC 多边形 / `TargetSource`），不另开字段。
 
-`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（事件 severity 是 WARNING），并填 `collision_info`。不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。SearchSpace **不读** debug 事件 / `collision_info`，只读账本。
+`t ≤ warning_ttc_sec`（默认 3.5 s）时写 `CollisionEventDebug`（事件 severity 是 WARNING），并填 `collision_info`。不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。SearchSpace **不读** debug 事件 / `collision_info`，只读账本。
 
 ### 4.2 OCC `OCC_COLLISION`
 
-只检测 **预测时域内的车身多边形重叠**。缓冲带 / 近失不报。
+只检测 **自车轨迹时域内的车身多边形重叠**。同样对 Predicted / YawRate 双轨评估后按更早 TTC 合并写入 OCC 多边形自己的 `collision_info`（含 `ego_trajectory_source`）。YawRate 搜窗用 `occ.yaw_rate_collision_horizon_sec`（默认 2.0）。
 
-`t ≤ warning_ttc_sec`（默认 3.0 s）时写 `CollisionEventDebug`（事件 severity 是 WARNING），并填 `collision_info`。不写账本。`warning_ttc < t ≤ horizon` 只填 `collision_info`。
+`t ≤ warning_ttc_sec`（默认 3.5 s）时写 `CollisionEventDebug`（事件 severity 是 WARNING），并填 `collision_info`。`warning_ttc < t ≤ horizon` 只填 `collision_info`。连续帧闩锁后写内部 `OCC_BODY_COLLISION`（WARNING）并点方向灯；不升 IMM/CRIT。SearchSpace **不读** 该 `RiskType`。
 
 ### 4.3 编队 lead 前碰（走分类前车通道）
 
@@ -186,7 +186,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 - 填 OCC 多边形 `collision_info`。
 - `t ≤ warning_ttc_sec` 写 `CollisionEventDebug`，事件 severity 是 WARNING。
 - 缓冲 / 近路径不报。
-- **不写账本**，不写 HMI，不输出建议减速度。
+- 连续帧闩锁后：内部账本 `OCC_BODY_COLLISION`（WARNING）+ 方向灯（前/左前/右前只点 `front_warn`；左/右点侧灯）。不升 IMM/CRIT，不映射对外分类 alarm msg。
 
 ### 5.3 编队 `PlatoonSafetyTask`（lead → 前车 FCW 通道）
 
@@ -231,7 +231,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 轨迹合法性 | `PrimaryDriverModel.issues` + `trajectory_summary` + `EGO_TRAJECTORY_SANITY` |
 | 画龙 | issues `PLANNER_SWAY` + `EGO_SWAY` + **`ego_sway_warn`**；二级 **`ego_sway_brake`**（Ledger `IMMINENT`）。须 `v_ego > 1 m/s` |
 | 压线 | issues `PLANNER_CROSSLANE` + `EGO_CROSSLANE`；底盘 `ipts_function_mode_req=TRAJ_FOLLOW(2)` 时跳过（`skip_crosslane_in_follow_mode`，对齐 safety_monitor）。须 `v_ego > 1 m/s` |
-| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏（id 可为 -1） |
+| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏 |
 | 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`**。须 `v_ego > 1 m/s` |
 
 画龙两档（与 safety_monitor 对齐）：方向盘 |angle| > **45°**，且侧向加速度 |Ay| ≥ **0.3 m/s²** 与转角同侧，才计一次左右超阈（Ay 无效时回退为只看转角）。左右切换落在 **3.0s** 成对窗口内计 1 次，总窗口 **6.0s**。次数 ≥ **3** → 一级 `WARNING` / `ego_sway_warn`；次数 ≥ **4** → 二级 `IMMINENT` / `ego_sway_brake`。弯道回正过冲（转角反号、Ay 仍同侧）不计对侧。二级仍不开盒，只出信号。
@@ -319,7 +319,7 @@ Search **只认盒子**：本车道 → 本车道+小刹 → 刹得住才仅刹�
 - 不根据 `alarms.active` 开动作盒。
 - 规划 / 动力学进 Ledger（WARNING），**不**驱动 SearchSpace 开盒。
 - `InputHealthTask` 当前不产出。
-- 预测碰撞和 OCC 碰撞只判断 WARNING，不写账本。账本由分类预警写入。
+- 预测碰撞只判断 WARNING，不写账本。OCC 碰撞 debug 同样 WARNING；闩锁后写内部 `OCC_BODY_COLLISION`（WARNING）+ 方向灯。账本里的分类预警仍由前车/VRU 等写入。
 - Risk 不实现多边形距离、不画可视化、不发 `GuardianOutput` 控制量。
 
 ---

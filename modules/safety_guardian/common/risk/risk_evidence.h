@@ -101,6 +101,7 @@ inline bool IsObstacleRiskType(RiskType type) {
     case RiskType::POTENTIAL_CUT_IN:
     case RiskType::WRONG_WAY:
     case RiskType::PLATOON_LEAD_FCW:
+    case RiskType::OCC_BODY_COLLISION:
       return true;
     default:
       return false;
@@ -108,7 +109,8 @@ inline bool IsObstacleRiskType(RiskType type) {
 }
 
 inline bool IsPrimarySearchRiskType(RiskType type) {
-  return IsObstacleRiskType(type) && type != RiskType::FRONT_BLIND_ZONE;
+  return IsObstacleRiskType(type) && type != RiskType::FRONT_BLIND_ZONE &&
+         type != RiskType::OCC_BODY_COLLISION;
 }
 
 inline bool IsSideDodgeFirstType(RiskType type) {
@@ -169,7 +171,7 @@ inline double RssEgoMaxBrakeDecelMps2(double ego_speed_mps) {
 // Matches lon_safety safe_dist_buffer_table_ (relative speed in km/h).
 inline double RssSafeDistanceBufferM(double relative_speed_kph) {
   static const double kSpeedKph[] = {0.0, 10.0, 20.0, 40.0, 60.0, 80.0};
-  static const double kBufferM[] = {1.0, 1.0, 1.0, 2.0, 2.5, 3.0};
+  static const double kBufferM[] = {2.0, 2.0, 2.0, 2.0, 3.5, 3.5};
   return PiecewiseClampLookup(kSpeedKph, kBufferM, 6, relative_speed_kph);
 }
 
