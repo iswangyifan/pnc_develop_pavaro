@@ -70,7 +70,8 @@ WorldModelObstacle MakeObstacle(uint32_t id, bool left_high_risk,
   obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = right_high_risk;
-  // No ego_left/right_area → must not squeeze even with high-risk.
+  // No ego_left/right_area; gap ≈ |3|-1.3-1.0 = 0.7 ≤ warning_gap →
+  // occupancy can fire on high-risk alone.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = left_high_risk ? 3.0 : -3.0;
   obstacle.vel_y_rel = 0.0;
@@ -167,24 +168,46 @@ void TestEgoSpeedAtOrBelowGateDoesNotLatch() {
   ExpectTrue(!AlarmActive(frame), "stopped ego must not latch squeeze");
 }
 
-void TestHighRiskAloneDoesNotLatch() {
+void TestHighRiskOnlyOccupancyLatches() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(41, true, false));
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk-only squeeze execute");
-  ExpectTrue(!AlarmActive(frame),
-             "high-risk band alone must not latch WARNING");
+  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk-only occupancy execute");
+  ExpectTrue(AlarmActive(frame),
+             "high-risk band + gap≤warning without wide side must latch");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "high-risk-only occupancy is WARNING");
 }
 
-void TestRightHighRiskAloneDoesNotLatch() {
+void TestRightHighRiskOnlyOccupancyLatches() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(42, false, true));
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "right high-risk-only execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "right high-risk-only occupancy execute");
+  ExpectTrue(AlarmActive(frame),
+             "right high-risk + gap≤warning without wide side must latch");
+}
+
+void TestHighRiskOnlyLargeGapDoesNotLatch() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 411;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_high_risk_area = true;
+  // gap ≈ 4.0-1.3-1.0 = 1.7 > warning_gap(0.90); no soft closing.
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 4.0;
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk large-gap execute");
   ExpectTrue(!AlarmActive(frame),
-             "right high-risk band alone must not latch");
+             "high-risk alone with gap > warning_gap must not latch");
 }
 
 void TestSoftTtcWarningRequiresSideArea() {
@@ -221,9 +244,13 @@ void TestSoftTtcWithoutSideAreaIgnored() {
   obstacle.id = 511;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  // High-risk alone is not enough for soft TTC; wide side area still required.
+  // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap → occupancy also ineligible.
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   SetLatRates(&obstacle, -0.5);
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc no-area execute");
@@ -231,14 +258,14 @@ void TestSoftTtcWithoutSideAreaIgnored() {
              "soft TTC without ego_left/right_area must not latch");
 }
 
-void TestWarningGapRequiresSideArea() {
+void TestWarningGapRequiresHighRisk() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 53;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
-  obstacle.region.ego_left_area = true;
+  // Occupancy no longer needs wide side area; high-risk + gap is enough.
   obstacle.region.ego_left_high_risk_area = true;
   // gap ≈ 2.8-1.3-1.0 = 0.5 ≤ imminent_gap(0.50), but v_close=0 → WARNING.
   obstacle.sl_coordinate.SL_s = 5.0;
@@ -1257,11 +1284,12 @@ void TestTtcFarRequiresBothInwardHeadings() {
 
 int main() {
   deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
-  deepway::safety_guardian::TestHighRiskAloneDoesNotLatch();
-  deepway::safety_guardian::TestRightHighRiskAloneDoesNotLatch();
+  deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();
+  deepway::safety_guardian::TestRightHighRiskOnlyOccupancyLatches();
+  deepway::safety_guardian::TestHighRiskOnlyLargeGapDoesNotLatch();
   deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
   deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
-  deepway::safety_guardian::TestWarningGapRequiresSideArea();
+  deepway::safety_guardian::TestWarningGapRequiresHighRisk();
   deepway::safety_guardian::TestNonPrimaryDebugObstacleCannotReachImminent();
   deepway::safety_guardian::TestOccOnlyFusionCannotReachImminent();
   deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();

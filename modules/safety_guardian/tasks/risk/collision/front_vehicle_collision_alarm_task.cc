@@ -8,8 +8,10 @@
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "common/logger.h"
+#include "common/types/trajectory_point.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
@@ -197,6 +199,10 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   }
 
   const EgoState& ego = frame->ego_model().State();
+  const std::vector<WorldModelTrajectoryPoint> ego_path =
+      frame->ego_model().HasPathGeometry()
+          ? frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory()
+          : std::vector<WorldModelTrajectoryPoint>{};
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -245,15 +251,20 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
         PassesCollisionTtc(obstacle, config.ttc_sec);
     const bool close_ok =
         PassesCloseLongitudinal(obstacle, ego_front_offset_m, config);
-    const bool lead_ok = classified_alarm::CrossingCollisionWithinLeadRear(
-        obstacle, ego, frame->input_snapshot(), ego_front_offset_m,
-        lead_bound_margin_m);
+    const bool corridor_lead_ok =
+        classified_alarm::CrossingCollisionWithinLeadRear(
+            obstacle, ego, frame->input_snapshot(), ego_path,
+            lead_bound_margin_m);
+    const bool crossing_lead_ok =
+        classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
+            obstacle, ego, frame->input_snapshot(), ego_path,
+            lead_bound_margin_m);
     const bool driving_hit =
         in_corridor &&
         EvaluateDrivingCorridor(obstacle, config, ego_front_offset_m) &&
-        lead_ok;
+        corridor_lead_ok;
     const bool crossing_hit =
-        in_crossing && EvaluateCrossing(obstacle, config) && lead_ok;
+        in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
     const bool hit = driving_hit || crossing_hit;
 
     const char* gate = "none";
@@ -261,8 +272,10 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       gate = collision_ttc_ok ? "corridor_coll_ttc" : "corridor_near";
     } else if (crossing_hit) {
       gate = "crossing_coll_ttc";
-    } else if (!lead_ok) {
+    } else if (in_corridor && !corridor_lead_ok) {
       gate = "past_lead";
+    } else if (in_crossing && !crossing_lead_ok) {
+      gate = "past_lead_ttc";
     } else if (!collision_ttc_ok) {
       gate = "coll_ttc";
     } else {
@@ -293,7 +306,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
           << " vx_rel=" << obstacle.vel_x_rel
           << " driving_hit=" << Yn(driving_hit)
           << " crossing_hit=" << Yn(crossing_hit)
-          << " lead_ok=" << Yn(lead_ok)
+          << " corridor_lead_ok=" << Yn(corridor_lead_ok)
+          << " crossing_lead_ok=" << Yn(crossing_lead_ok)
           << " gate=" << gate << " hit=" << Yn(hit);
     if (hit && !raw_hit) {
       raw_hit = true;

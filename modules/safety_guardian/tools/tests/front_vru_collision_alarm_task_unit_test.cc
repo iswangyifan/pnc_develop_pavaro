@@ -71,7 +71,7 @@ Frame MakeFrame(double ego_speed_mps = 20.0) {
 }
 
 void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
-             double length) {
+             double length, double speed_mps = -1.0) {
   input->lead_vehicles.received = true;
   input->lead_vehicles.last_receive_time_sec = 1.0;
   auto* lead = input->lead_vehicles_snapshot.add_lead_vehicles();
@@ -81,11 +81,15 @@ void AddLead(InputSnapshot* input, int32_t id, double center_x, double center_y,
   lead->mutable_position()->set_theta(0.0);
   lead->set_length(length);
   lead->set_width(2.55);
+  if (speed_mps >= 0.0) {
+    lead->set_speed(speed_mps);
+  }
 }
 
-Frame MakeFrameWithLead(double lead_center_x, double lead_length) {
+Frame MakeFrameWithLead(double lead_center_x, double lead_length,
+                        double lead_speed_mps = -1.0) {
   InputSnapshot input;
-  AddLead(&input, 99990, lead_center_x, 0.0, lead_length);
+  AddLead(&input, 99990, lead_center_x, 0.0, lead_length, lead_speed_mps);
   Frame frame;
   frame.Init(1, 1.0, input);
   auto* ego = frame.mutable_ego_model();
@@ -230,34 +234,77 @@ void TestBicycleCrossingCollisionTtcLatches() {
              "FRONT contact in crossing area should latch");
 }
 
-void TestVruCrossingCollisionPastLeadDoesNotAlarm() {
+void TestVruCrossingCollisionPastLeadAtTtcDoesNotAlarm() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
-  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  // Lead rear now at x=2; speed=10, ttc=1 → rear at ttc at x=12.
+  Frame frame =
+      MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
+                        /*lead_speed_mps=*/10.0);
   auto obstacle = MakeVru(40, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.right_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
-  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.path_s = 14.0;
+  obstacle.collision_info.collision_x = 14.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "vru crossing past lead execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru crossing past lead ttc execute");
   ExpectTrue(!AlarmActive(frame),
-             "VRU crossing collision past the lead rear must not alarm");
+             "VRU crossing collision past lead rear at TTC must not alarm");
 }
 
 void TestVruCrossingCollisionWithinLeadStillFires() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear now at x=20. Collision at x=8 is still before the rear.
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
   auto obstacle = MakeVru(41, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.region.right_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
+  obstacle.collision_info.path_s = 8.0;
   obstacle.collision_info.collision_x = 8.0;
   obstacle.collision_info.collision_y = 0.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru crossing within lead execute");
   ExpectTrue(AlarmActive(frame),
-             "VRU crossing collision in front of the lead rear should fire");
+             "VRU crossing collision before lead rear should fire");
+}
+
+void TestVruCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  // Lead rear now at x=2; speed=10, ttc=1 → rear at ttc at x=12.
+  Frame frame =
+      MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
+                        /*lead_speed_mps=*/10.0);
+  auto obstacle = MakeVru(45, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.right_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
+  obstacle.collision_info.path_s = 8.0;
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "vru crossing before ttc rear execute");
+  ExpectTrue(AlarmActive(frame),
+             "VRU crossing past current rear but before TTC rear should fire");
+}
+
+void TestVruCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
+  auto obstacle = MakeVru(46, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.right_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0);
+  obstacle.collision_info.path_s = 8.0;
+  obstacle.collision_info.collision_x = 8.0;
+  obstacle.collision_info.collision_y = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru crossing no lead speed execute");
+  ExpectTrue(
+      !AlarmActive(frame),
+      "VRU crossing past current rear with no lead speed must not alarm");
 }
 
 void TestVehicleIgnored() {
@@ -402,8 +449,12 @@ int main() {
   deepway::safety_guardian::TestBicycleCrossingSoftTtcDoesNotAlarm();
   deepway::safety_guardian::TestBicycleCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
   deepway::safety_guardian::TestBicycleCrossingCollisionTtcLatches();
-  deepway::safety_guardian::TestVruCrossingCollisionPastLeadDoesNotAlarm();
+  deepway::safety_guardian::TestVruCrossingCollisionPastLeadAtTtcDoesNotAlarm();
   deepway::safety_guardian::TestVruCrossingCollisionWithinLeadStillFires();
+  deepway::safety_guardian::
+      TestVruCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires();
+  deepway::safety_guardian::
+      TestVruCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm();
   deepway::safety_guardian::TestVehicleIgnored();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithDistanceGate();

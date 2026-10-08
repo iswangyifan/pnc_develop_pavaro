@@ -25,10 +25,9 @@ constexpr double kNearbyRearSMinM = -80.0;
 constexpr double kNearbyRearAbsLM = 6.0;
 
 // Vehicle-frame lateral gate (Planning: +y = left). Ignore near-zero noise.
-// Path mean-|y| uses RearFastApproachingAlarmConfig.path_lateral_eps_m.
+// Path mean-|y| uses RearFastApproachingAlarmConfig.path_lateral_eps_m and
+// path_sample_s_{min,max}_m.
 constexpr double kLaneChangeLateralEpsM = 0.2;
-constexpr double kLaneChangeSampleSMinM = 5.0;
-constexpr double kLaneChangeSampleSMaxM = 60.0;
 constexpr double kLanePressMaxAbsXM = 5.0;
 constexpr double kLanePressMaxAbsLM = 5.0;
 constexpr uint32_t kTurnSignalLeft = 1;
@@ -92,37 +91,30 @@ RiskSeverity GradeRearFastSeverity(const WorldModelObstacle* obstacle,
 
 // Infer LC side from planning path lateral offset.
 LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary,
-                                       double path_lateral_eps_m) {
+                                       double path_lateral_eps_m,
+                                       double path_sample_s_min_m,
+                                       double path_sample_s_max_m) {
   const double eps = std::max(0.0, path_lateral_eps_m);
+  if (!std::isfinite(path_sample_s_min_m) ||
+      !std::isfinite(path_sample_s_max_m) ||
+      path_sample_s_max_m < path_sample_s_min_m) {
+    return LaneChangeSide::kNone;
+  }
   const auto& traj = primary.QueryPlanningTrajectory();
   double sum_y = 0.0;
   std::size_t count = 0;
-  double farthest_abs_y = 0.0;
-  double farthest_y = 0.0;
   for (const auto& point : traj) {
-    if (!std::isfinite(point.y)) {
+    if (!std::isfinite(point.y) || !std::isfinite(point.s) ||
+        point.s < path_sample_s_min_m || point.s > path_sample_s_max_m) {
       continue;
     }
-    const bool in_window =
-        std::isfinite(point.s) && point.s >= kLaneChangeSampleSMinM &&
-        point.s <= kLaneChangeSampleSMaxM;
-    if (in_window) {
-      sum_y += point.y;
-      ++count;
-    }
-    if (std::fabs(point.y) > farthest_abs_y) {
-      farthest_abs_y = std::fabs(point.y);
-      farthest_y = point.y;
-    }
+    sum_y += point.y;
+    ++count;
   }
-  double lateral_m = 0.0;
-  if (count > 0) {
-    lateral_m = sum_y / static_cast<double>(count);
-  } else if (farthest_abs_y > 0.0) {
-    lateral_m = farthest_y;
-  } else {
+  if (count == 0) {
     return LaneChangeSide::kNone;
   }
+  const double lateral_m = sum_y / static_cast<double>(count);
   if (lateral_m > eps) {
     return LaneChangeSide::kLeft;
   }
@@ -342,6 +334,8 @@ LaneChangeSide InferLanePressSide(const WorldModel& world_model,
 // (signal, lead, path, lane). Bits cleared in source_mask are skipped.
 LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
                                     double path_lateral_eps_m,
+                                    double path_sample_s_min_m,
+                                    double path_sample_s_max_m,
                                     uint32_t source_mask,
                                     const char** source_out) {
   const struct Cue {
@@ -353,7 +347,8 @@ LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
       {kDeviationSourceLead, InferLeadLaneChangeSide(frame), "lead"},
       {kDeviationSourcePath,
        InferPathLaneChangeSide(frame.primary_driver_model(),
-                               path_lateral_eps_m),
+                               path_lateral_eps_m, path_sample_s_min_m,
+                               path_sample_s_max_m),
        "path"},
       {kDeviationSourceLane,
        InferLanePressSide(frame.world_model(), ego_half_width_m), "lane"},
@@ -479,6 +474,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const char* lc_source = "none";
   const LaneChangeSide lc_side = ResolveDeviationSide(
       *frame, ego_half_width_m, config.path_lateral_eps_m,
+      config.path_sample_s_min_m, config.path_sample_s_max_m,
       config.deviation_source_mask, &lc_source);
   if (lc_side == LaneChangeSide::kNone) {
     consecutive_hit_frames_ = 0;

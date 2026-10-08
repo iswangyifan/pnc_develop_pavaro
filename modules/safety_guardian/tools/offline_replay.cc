@@ -931,6 +931,7 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
     debug_polygon.sub_type = polygon.sub_type;
     debug_polygon.tracking_time = polygon.tracking_time;
     debug_polygon.platoon_veh_order = polygon.platoon_veh_order;
+    debug_polygon.fusion_state = polygon.fusion_state;
     debug_polygon.source = polygon.source;
     debug_polygon.collision_info =
         BuildDebugCollisionInfo(polygon.collision_info);
