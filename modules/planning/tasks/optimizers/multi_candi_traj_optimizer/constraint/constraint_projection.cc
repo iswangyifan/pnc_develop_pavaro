@@ -1085,6 +1085,10 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const Position n_ego(-t_ego(1), t_ego(0));
     const ConvexCollisionPoly& geo =
         obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
+    // 无车道线并排车只在并排时守侧：它车尾过了自车车头就是前车，交给纵向。
+    if (obs.alongside && -SupportValue(geo, -t_ego) > t_ego.dot(p_ref)) {
+      continue;
+    }
 
     // 半平面与退让下界成对写入，下标要对得上。沿法向外扩 r 等价于支撑值加 r。
     // 斜墙的可达距离按横纵分量摊。
