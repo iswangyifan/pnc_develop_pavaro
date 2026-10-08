@@ -118,7 +118,8 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
 
   double safety_cost =
       ComputeSafetyCost(candidate->states, obstacles, scenario,
-                        candi_ref_line_info.get()) *
+                        candi_ref_line_info.get(),
+                        frame->ego_lane_id().empty()) *
       weights_.safety();
 
   double progress_cost =
@@ -460,7 +461,7 @@ double TrajectoryEvaluator::ComputeSafetyCost(
     const std::vector<State>& states,
     const std::vector<const Obstacle*>& obstacles,
     const EudmScenario* const scenario,
-    const ReferenceLineInfo* const ref_line_info) {
+    const ReferenceLineInfo* const ref_line_info, const bool no_lane) {
   double cost = 0.0;
   double lon_thres = weights_.lon_safe_distance_thres();
   double lat_thres = weights_.lat_safe_distance_thres();
@@ -480,7 +481,7 @@ double TrajectoryEvaluator::ComputeSafetyCost(
           ref_line_info->path_decision().Find(obstacles[j]->id());
       if (on_ref != nullptr &&
           ObstacleSelector::UseShortPrediction(*ref_line_info, *on_ref,
-                                               states.front())) {
+                                               states.front(), no_lane)) {
         t_last[j] = cc.rear_far_pred_time();
       }
     }

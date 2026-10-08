@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "tasks/task.h"
+#include "common/data_manager/data_manager.h"
 #include "truck_config.pb.h"
 #include "eudm.pb.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/types.h"
@@ -132,10 +133,14 @@ class MultiCandiTrajOptimizer : public Task {
   State init_state_;
   pnc::SLPoint truck_sl_;
   std::string last_best_lane_id_;
+  // 找不到自车车道（无车道线），Prepare 里刷新。
+  bool no_lane_ = false;
 
   // 上一帧被采纳的轨迹，EUDM 断供时向前平移一个周期顶上。
   std::vector<State> last_states_;
   std::vector<Control> last_controls_;
+  // last_states_ 所在帧的定位。规划坐标是当帧车体系，复用前按它换到当帧。
+  pnc::LocalizePose last_pose_;
   int consecutive_fallback_count_ = 0;
 };
 

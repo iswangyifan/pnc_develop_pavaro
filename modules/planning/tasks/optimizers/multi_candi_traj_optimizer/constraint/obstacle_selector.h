@@ -38,10 +38,12 @@ class ObstacleSelector {
               const std::vector<State>& X_ref, double conflict_range,
               std::vector<ConstraintObstacle>* const selected);
 
-  // 车头在自车后轴之后，或起始横向离自车超过 9 m 的目标，预测只信前一段。
-  // obs 须取自 ref_line_info 的 path_decision；约束和评价都按这个判。
+  // 车头在自车后轴之后（no_lane 时改为挂车尾之后），或起始横向离自车超过 9 m
+  // 的目标，预测只信前一段。obs 须取自 ref_line_info 的 path_decision；约束和
+  // 评价都按这个判。
   static bool UseShortPrediction(const ReferenceLineInfo& ref_line_info,
-                                 const Obstacle& obs, const State& ego);
+                                 const Obstacle& obs, const State& ego,
+                                 bool no_lane);
 
   // 原始预测第 t 秒的位姿。超过预测末点 pred_end 后，从上一步 prev 按它的速度
   // 匀速外推 dt。

@@ -28,6 +28,8 @@ constexpr double kHornDurationSec      = 3.0;         // 单次鸣笛持续时�
 constexpr double kHornTrackExpireSec   = 10.0;        // 目标轨迹状态超时清理阈值，单位 s
 constexpr double kHornMinSpeedForCutin   = 10.0 / 3.6;   // 切入鸣笛触发最低车速，单位 m/s
 constexpr double kHornBufferExtendForParallel = 0.2; // 并行状态下额外增加的侧向缓冲距离，单位 m
+constexpr double kHornLeaderHornWindowSec  = 20.0;  // 领航车开始鸣笛后的放宽时长，单位 s
+constexpr double kHornLeaderHornExtraBuffer = 1.0;  // 放宽期内 cut-in 横向阈值增量，单位 m
 }  // namespace
 
 pnc::HornType PlatoonInstruction::MergeHorn(pnc::HornType leader,
@@ -228,23 +230,20 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
 void PlatoonInstruction::UpdateHornRequest(
     Frame* const frame, const PlanningStatus& planning_status) {
   if (!is_valid_) {
-    active_horns_.clear();
-    track_states_.clear();
+    ResetHornState();
     return;
   }
   if (!frame) return;
 
   if (planning_status.scenario_status().scenario_type() !=
       pnc::ScenarioType::PLATOON) {
-    active_horns_.clear();
-    track_states_.clear();
+    ResetHornState();
     return;
   }
 
   const double v_ego = pnc::TruckStateProvider::speed();
   if (v_ego < kHornMinSpeedForCutin) {
-    active_horns_.clear();
-    track_states_.clear();
+    ResetHornState();
     return;
   }
 
@@ -267,8 +266,7 @@ void PlatoonInstruction::UpdateHornRequest(
   //     reference_line_info->path_decision()->Find(leader_obstacle_id);
   // if (!leader_obstacle) return;
   if (!LeadVehicle::Instance()->is_valided()) {
-    active_horns_.clear();
-    track_states_.clear();
+    ResetHornState();
     return;
   }
 
@@ -292,6 +290,19 @@ void PlatoonInstruction::UpdateHornRequest(
 
   const double ego_half_width =
       pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+
+  // 领航车开始鸣笛起 20s 内，cut-in 横向阈值加 1m
+  const bool leader_horn_on = command_.horn() != pnc::HORN_OFF;
+  if (leader_horn_on && !leader_horn_on_) leader_horn_start_ts_ = now;
+  leader_horn_on_ = leader_horn_on;
+  const double cutin_extra_buffer =
+      (leader_horn_start_ts_ >= 0.0 &&
+       now - leader_horn_start_ts_ < kHornLeaderHornWindowSec)
+          ? kHornLeaderHornExtraBuffer
+          : 0.0;
+  ADEBUG << "UpdateHornRequest, leader_horn: " << command_.horn()
+         << ", leader_horn_start_ts: " << leader_horn_start_ts_
+         << ", cutin_extra_buffer: " << cutin_extra_buffer;
 
   for (const auto* obstacle :
        reference_line_info->path_decision()->obstacles().Items()) {
@@ -331,7 +342,7 @@ void PlatoonInstruction::UpdateHornRequest(
     }
 
     const double threshold = ego_half_width + GetBufferByType(tgt_type);
-    const bool lateral_in_cutin = lateral_dist < threshold;
+    const bool lateral_in_cutin = lateral_dist < threshold + cutin_extra_buffer;
     const bool lateral_in_parallel = lateral_dist < (threshold + kHornBufferExtendForParallel);
 
     const bool is_cutin = s_in_gap && lateral_in_cutin;
@@ -340,6 +351,7 @@ void PlatoonInstruction::UpdateHornRequest(
     ADEBUG << "Obstacle " << obs_pid << ": s_in_gap=" << s_in_gap
            << ", s_in_parallel=" << s_in_parallel
            << ", lateral_dist=" << lateral_dist << ", threshold=" << threshold
+           << ", cutin_extra_buffer=" << cutin_extra_buffer
            << ", is_cutin=" << is_cutin << ", is_parallel=" << is_parallel;
 
     auto& state = track_states_[obs_pid];
@@ -396,6 +408,13 @@ void PlatoonInstruction::UpdateHornRequest(
   ADEBUG << "UpdateHornRequest, cutin_horn: " << cutin_horn;
 
   CleanupExpired(now);
+}
+
+void PlatoonInstruction::ResetHornState() {
+  active_horns_.clear();
+  track_states_.clear();
+  leader_horn_on_ = false;
+  leader_horn_start_ts_ = -1.0;
 }
 
 void PlatoonInstruction::CleanupExpired(double now) {
