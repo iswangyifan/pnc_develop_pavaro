@@ -100,6 +100,9 @@ struct ConstraintObstacle {
   std::vector<char> is_lead;
   // 无车道线时和自车车身（含挂车）纵向有重叠的并排车。
   bool alongside = false;
+  // 有车道线时贴着自车车身、净距已不到并排净距的车。它离开车身前自车不再往
+  // 它那边靠。
+  bool squeeze = false;
   // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
   std::vector<ConvexCollisionPoly> collision_polys;
   // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。

@@ -876,6 +876,7 @@ void ConstraintProjection::BuildStepConstraints(
   }
 
   BuildCollisionPolygons(X_ref);
+  MarkSqueezing(frame, X_ref);
 
   ego_l_ = 0.0;
   if (reference_line_info != nullptr) {
@@ -926,7 +927,8 @@ void ConstraintProjection::BuildStepConstraints(
     }
     const bool yield = decision == PassDecision::kYieldLeft ||
                        decision == PassDecision::kYieldRight;
-    if (yield) {
+    // 挤压车已经换过原始预测
+    if (yield && !obs.squeeze) {
       UseRawPrediction(&obs);
     }
     const double direction =
@@ -1060,8 +1062,9 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
           ? SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3))
           : kParallelLatMargin;
   // 并排车此刻的车身净距，封顶到并排净距。
+  const bool hold = obs.alongside || obs.squeeze;
   const double hold_clear =
-      obs.alongside && obs.geo_polys[0].valid
+      hold && obs.geo_polys[0].valid
           ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
                        0.0, parallel_margin)
           : 0.0;
@@ -1102,7 +1105,8 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
 
     // 纵向让行：刹得住就停在碰撞多边形近端之前，刹不住就不再往前扎。只在它
     // 横向挡着种子的步建墙，横穿过去后不再要求停。贴边让行时，退不到它后面
-    // 的步还并排着，横向墙照加。
+    // 的步还并排着，横向墙照加。挤压车退得到也照加：真退到它后面之前它还贴
+    // 在旁边，不能先往它那边回。
     if (direction == 0.0 || yield) {
       const double side = n_ego.dot(p_ref);
       if (side <= SupportValue(full, n_ego) &&
@@ -1111,7 +1115,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
         const double seed = t_ego.dot(p_ref);
         const bool behind = rear >= seed - retreat[i];
         append(-t_ego, -(behind ? rear : seed));
-        if (behind) {
+        if (behind && !obs.squeeze) {
           continue;
         }
       }
@@ -1147,7 +1151,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     }
 
     append(n, support);
-    if (obs.alongside) {
+    if (hold) {
       // 并排车不能比现在更近。可达量从种子算，种子往它那边走时近端的墙也跟
       // 着让，这里按当前净距托住。
       HalfPlane& h = step_half_planes_[i].back();
@@ -1525,6 +1529,38 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
     if (i <= last) {
       BuildPolyAt(obs, i, fp, &body);
     }
+  }
+}
+
+void ConstraintProjection::MarkSqueezing(Frame* const frame,
+                                         const std::vector<State>& X_ref) {
+  // 没有车道线时并排车走 alongside 那套
+  if (frame == nullptr || frame->ego_lane_id().empty()) {
+    return;
+  }
+  const Position p0 = X_ref[0].head<2>();
+  const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
+  const double along = t0.dot(p0);
+  for (auto& obs : obstacles_) {
+    if (obs.alongside || obs.obstacle_ptr == nullptr ||
+        obs.obstacle_ptr->is_occ() || obs.geo_polys.empty() ||
+        !obs.geo_polys[0].valid) {
+      continue;
+    }
+    // 自车参考点落在 Minkowski 多边形的纵向跨度内，就是两车身纵向有重叠。
+    const ConvexCollisionPoly& geo = obs.geo_polys[0];
+    if (along > SupportValue(geo, t0) || along < -SupportValue(geo, -t0)) {
+      continue;
+    }
+    const double clear = SignedDistance(geo, p0);
+    if (clear >= kParallelLatMargin) {
+      continue;
+    }
+    obs.squeeze = true;
+    obs.last_step = horizon_;
+    UseRawPrediction(&obs);
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " squeezes ego, clear=" << clear << "m, use raw prediction";
   }
 }
 
