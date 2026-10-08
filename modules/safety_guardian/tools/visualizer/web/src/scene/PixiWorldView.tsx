@@ -2852,6 +2852,21 @@ function bestObstaclePredictionPose(
     return null;
   }
   const heading = frozenObstacleHeading(obstacle);
+  if (obstacle.collision_prediction_source === "static") {
+    return { pose: { x: obstacle.x!, y: obstacle.y!, theta: heading, relative_time: predictionTimeSec }, probability: 1, maneuver: 0, extrapolated: false };
+  }
+  if (obstacle.collision_prediction_trajectories?.length) {
+    let selected: ObstaclePredictionPose | null = null;
+    for (const trajectory of obstacle.collision_prediction_trajectories) {
+      const points = normalizeTimedPoses(trajectory.points, 0);
+      const pose = interpolateTimedPose(points, predictionTimeSec, 0);
+      const probability = finiteOr(trajectory.probability, 0);
+      if (pose && (!selected || probability > selected.probability)) {
+        selected = { pose, probability, maneuver: trajectory.maneuver_type, extrapolated: false };
+      }
+    }
+    return selected;
+  }
   const trajectories = obstacle.prediction_trajectories ?? [];
   const hasPredictionPoints = trajectories.some(
     (trajectory) => (trajectory.points ?? []).length > 0,
@@ -3312,16 +3327,21 @@ function drawObstacleMotionOverlay(
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
+  showPrediction = true,
+  showKalman = true,
+  selectedKinematic = false,
+  selectedPrediction = false,
 ): void {
   const greenTrajectory = obstacleMotionGreenTrajectory(
     obstacle,
     origin,
     tHorizonSec,
   );
-  if (greenTrajectory.length >= 2) {
-    drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e, 2.2, 0.9);
+  if (showPrediction && greenTrajectory.length >= 2) {
+    drawTrajectoryDots(graphics, greenTrajectory, transform, 0x22c55e,
+      selectedPrediction ? 3.8 : 2.2, 0.9);
   }
-  drawVelocityArrow(
+  if (showKalman) drawVelocityArrow(
     graphics,
     origin,
     finiteOr(obstacle.kalman_vx, 0),
@@ -3329,47 +3349,13 @@ function drawObstacleMotionOverlay(
     transform,
     tHorizonSec,
     0xeab308,
-    2.0,
+    selectedKinematic && obstacle.velocity_source === "kalman" ? 3.4 : 2.0,
   );
 }
 
 const NATIVE_VELOCITY_COLOR = 0x38bdf8;
 const KALMAN_VELOCITY_COLOR = 0xeab308;
 const FITTED_HISTORY_COLOR = 0xa855f7;
-const SELECTED_VELOCITY_WIDTH = 3.4;
-
-function selectedVelocityColor(
-  source: string | null | undefined,
-): number {
-  switch (String(source ?? "")) {
-    case "native":
-      return NATIVE_VELOCITY_COLOR;
-    case "fitted":
-      return FITTED_HISTORY_COLOR;
-    default:
-      return KALMAN_VELOCITY_COLOR;
-  }
-}
-
-/** Thicker arrow for the switch-selected vx/vy actually used by collision. */
-function drawObstacleSelectedVelocityOverlay(
-  graphics: Graphics,
-  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
-  origin: Point2D,
-  transform: ViewTransform,
-  tHorizonSec: number,
-): void {
-  drawVelocityArrow(
-    graphics,
-    origin,
-    finiteOr(obstacle.vx, 0),
-    finiteOr(obstacle.vy, 0),
-    transform,
-    tHorizonSec,
-    selectedVelocityColor(obstacle.velocity_source),
-    SELECTED_VELOCITY_WIDTH,
-  );
-}
 
 /** Cyan arrow for perception native (vx, vy). */
 function drawObstacleNativeVelocityOverlay(
@@ -3378,6 +3364,7 @@ function drawObstacleNativeVelocityOverlay(
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
+  selectedKinematic = false,
 ): void {
   drawVelocityArrow(
     graphics,
@@ -3387,7 +3374,7 @@ function drawObstacleNativeVelocityOverlay(
     transform,
     tHorizonSec,
     NATIVE_VELOCITY_COLOR,
-    2.0,
+    selectedKinematic && obstacle.velocity_source === "native" ? 3.4 : 2.0,
   );
 }
 
@@ -3398,15 +3385,17 @@ function drawObstacleFittedHistoryOverlay(
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
+  showHistory = true,
+  showVelocity = true,
 ): void {
   const history = validPoints(obstacle.history_ego_frame ?? []);
-  if (history.length >= 2) {
+  if (showHistory && history.length >= 2) {
     drawPolyline(graphics, history, transform, FITTED_HISTORY_COLOR, 1.6, 0.7);
   }
-  history.forEach((point) => {
+  if (showHistory) history.forEach((point) => {
     drawDot(graphics, point, transform, FITTED_HISTORY_COLOR, 3.2);
   });
-  if (obstacle.has_fitted_velocity !== true) {
+  if (!showVelocity || obstacle.has_fitted_velocity !== true) {
     return;
   }
   drawVelocityArrow(
@@ -3441,6 +3430,15 @@ function useKinematicTrajectoryForCollision(
     return collision.use_constant_velocity_trajectory === true;
   }
   return true;
+}
+
+function obstacleUsesKinematicPrediction(
+  frame: SafetyGuardianDebugFrame,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+): boolean {
+  if (obstacle.collision_prediction_source) return obstacle.collision_prediction_source === "kinematic";
+  return useKinematicTrajectoryForCollision(frame) ||
+    !(obstacle.prediction_trajectories ?? []).some((trajectory) => trajectory.points.length > 0);
 }
 
 function severityShort(severity: string | null | undefined): string {
@@ -4445,6 +4443,39 @@ function drawEgoRegionMap(
   }
 }
 
+function isSelectedPredictionSource(
+  frame: SafetyGuardianDebugFrame,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+): boolean {
+  if (obstacle.collision_prediction_source) {
+    return obstacle.collision_prediction_source === "prediction";
+  }
+  return !obstacleUsesKinematicPrediction(frame, obstacle);
+}
+
+function isSelectedKinematicSource(
+  frame: SafetyGuardianDebugFrame,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+): boolean {
+  return obstacleUsesKinematicPrediction(frame, obstacle);
+}
+
+function isSelectedHistoryFitSource(
+  frame: SafetyGuardianDebugFrame,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+): boolean {
+  if (obstacle.collision_prediction_source) {
+    return obstacle.collision_prediction_source.startsWith("history_");
+  }
+  const fit = obstacle.frenet_fit;
+  const frenet = fit?.valid === true && fit.mode === "FRENET";
+  return (
+    !frenet &&
+    obstacle.velocity_source === "fitted" &&
+    obstacleUsesKinematicPrediction(frame, obstacle)
+  );
+}
+
 function drawFrame(
   app: Application,
   layers: PixiLayers,
@@ -4979,6 +5010,43 @@ function drawFrame(
     );
   }
 
+  if (visibility.obstacleOverlays !== false) {
+    frame.prediction_obstacles.forEach((obstacle) => {
+      const fit = obstacle.frenet_fit;
+      if (fit == null || fit.prediction.length < 2) return;
+      const selected = isSelectedHistoryFitSource(frame, obstacle);
+      if (visibility.historyFit !== true && !selected) {
+        return;
+      }
+      const frenet = fit.valid && fit.mode === "FRENET";
+      const color = 0xeab308;
+      const points = fit.prediction.filter((p) =>
+        isFinitePoint(p) && p.t <= timeDomainHorizonSec + 1e-6);
+      drawTrajectoryDots(layers.prediction, points, transform, color, selected ? 4 : 2.5, 0.95);
+      if (frenet) {
+        const source = fit.reference_type === "REFERENCE_LINE_LANE" ? "车道" : "领航车";
+        addLabel(layers.labels,
+          `${obstacle.id} Frenet Fit · ${source} ${fit.reference_id}`,
+          fit.prediction[0], transform, color, 8, 12);
+      } else {
+        addLabel(layers.labels, `${obstacle.id} XY Fit`,
+          fit.prediction[0], transform, color, 8, 12);
+      }
+      if (fit.truncated && frenet && points.length > 0) {
+        drawDot(layers.prediction, points[points.length - 1], transform, 0xef4444, 4);
+      }
+      if (futureSnapshotMode) {
+        const next = fit.prediction.findIndex((p) => p.t >= predictionTimeSec);
+        if (next < 0) return; // Never extend beyond the emitted trajectory.
+        const b = fit.prediction[next];
+        const a = fit.prediction[Math.max(0, next - 1)];
+        const ratio = b.t > a.t ? (predictionTimeSec - a.t) / (b.t - a.t) : 0;
+        const center = { x: finiteOr(a.x, 0) + ratio * (finiteOr(b.x, 0) - finiteOr(a.x, 0)),
+          y: finiteOr(a.y, 0) + ratio * (finiteOr(b.y, 0) - finiteOr(a.y, 0)) };
+        drawDot(layers.prediction, center, transform, color, 5);
+      }
+    });
+  }
   if (visibility.prediction) {
     const snapshotHorizonSec = predictionHorizonSec(frame);
     frame.prediction_obstacles.forEach((obstacle) => {
@@ -5030,19 +5098,39 @@ function drawFrame(
           obstacleStyle.stroke,
         );
       }
-      drawObstacleNativeVelocityOverlay(
-        layers.prediction,
-        obstacle,
-        currentCenter,
-        transform,
-        timeDomainHorizonSec,
-      );
+      if (visibility.obstacleOverlays !== false) {
+      const selectedKinematic = isSelectedKinematicSource(frame, obstacle);
+      const selectedPrediction = isSelectedPredictionSource(frame, obstacle);
+      const selectedFittedDirection =
+        selectedKinematic && obstacle.velocity_source === "fitted";
+      const showNative =
+        visibility.obstacleNativeVelocity === true ||
+        (selectedKinematic && obstacle.velocity_source === "native");
+      const showKalman =
+        visibility.obstacleKalmanVelocity === true ||
+        (selectedKinematic && obstacle.velocity_source === "kalman");
+      const showPrediction =
+        visibility.obstaclePrediction === true || selectedPrediction;
+      const showHistory =
+        visibility.obstacleHistory === true;
+      if (showNative) {
+        drawObstacleNativeVelocityOverlay(
+          layers.prediction,
+          obstacle,
+          currentCenter,
+          transform,
+          timeDomainHorizonSec,
+          selectedKinematic,
+        );
+      }
       drawObstacleFittedHistoryOverlay(
         layers.prediction,
         obstacle,
         currentCenter,
         transform,
         timeDomainHorizonSec,
+        showHistory,
+        selectedFittedDirection,
       );
       drawObstacleMotionOverlay(
         layers.prediction,
@@ -5050,14 +5138,12 @@ function drawFrame(
         currentCenter,
         transform,
         timeDomainHorizonSec,
+        showPrediction,
+        showKalman,
+        selectedKinematic,
+        selectedPrediction,
       );
-      drawObstacleSelectedVelocityOverlay(
-        layers.prediction,
-        obstacle,
-        currentCenter,
-        transform,
-        timeDomainHorizonSec,
-      );
+      }
       const predictionClass = String(obstacle.classification ?? "").replace(
         "_fallback",
         "",
@@ -6202,7 +6288,8 @@ function PixiWorldView(
     }
   }, [legendCollapsed]);
 
-  const legendItems = useMemo(() => {
+  const [obstacleLegendCollapsed, setObstacleLegendCollapsed] = useState(false);
+  const legendGroups = useMemo(() => {
     type LegendStyle =
       | "line"
       | "dashed-line"
@@ -6216,6 +6303,7 @@ function PixiWorldView(
       label: string;
       style: LegendStyle;
     }> = [];
+    const obstacleItems: typeof items = [];
     if (layers.lane) {
       items.push({
         color: "#dc2626",
@@ -6292,6 +6380,41 @@ function PixiWorldView(
         style: "dots",
       });
     }
+    {
+    const items = obstacleItems;
+    if (layers.obstacleOverlays !== false) {
+    items.push({ color: "#64748b", label: "自动显示碰撞检测选用的预测或方向（加粗 / 加大点）", style: "thick-line" });
+    if (layers.prediction) {
+      if (layers.obstacleNativeVelocity === true) items.push({
+        color: colorNumberToCss(NATIVE_VELOCITY_COLOR),
+        label: "障碍物原始速度方向（细箭头）",
+        style: "thin-line",
+      });
+      if (layers.obstacleKalmanVelocity === true) items.push({
+        color: colorNumberToCss(KALMAN_VELOCITY_COLOR),
+        label: "障碍物 Kalman 速度方向（细箭头）",
+        style: "thin-line",
+      });
+      if (layers.obstacleHistory === true) items.push({
+        color: colorNumberToCss(FITTED_HISTORY_COLOR),
+        label: "障碍物历史位置",
+        style: "dots",
+      });
+      if (layers.obstaclePrediction === true) items.push({
+        color: "#22c55e",
+        label: "障碍物现有预测轨迹",
+        style: "dots",
+      });
+    }
+    if (layers.historyFit) {
+      items.push({ color: "#eab308", label: "History Fit（标注 Frenet Fit / XY Fit）", style: "dots" });
+      items.push({ color: "#ef4444", label: "History Fit 参考线截断点", style: "dots" });
+    }
+    if (layers.prediction || layers.historyFit) {
+      items.push({ color: "#64748b", label: "碰撞检测实际选用项加粗 / 加大点", style: "thick-line" });
+    }
+    }
+    }
     if (takeoverPathOverlay != null && takeoverPathOverlay.length > 0) {
       items.push({
         color: "#dc2626",
@@ -6324,7 +6447,10 @@ function PixiWorldView(
         });
       }
     }
-    return items;
+    return [
+      { id: "scene", title: "自车与道路图例", items },
+      { id: "obstacle", title: "障碍物预测与方向图例", items: obstacleItems },
+    ];
   }, [frame, layers, takeoverPathOverlay, kinematicPredictOverlay]);
 
   latestFrameRef.current = frame;
@@ -7005,28 +7131,35 @@ function PixiWorldView(
           </dl>
         </div>
       ) : null}
-      {legendItems.length > 0 ? (
+      <div className="world-legend-stack">
+      {legendGroups.map((group) => {
+        const legendItems = group.items;
+        const collapsed = group.id === "obstacle" ? obstacleLegendCollapsed : legendCollapsed;
+        const toggle = group.id === "obstacle" ? setObstacleLegendCollapsed : setLegendCollapsed;
+        return legendItems.length > 0 ? (
         <div
-          className={`world-legend${legendCollapsed ? " is-collapsed" : ""}`}
-          aria-label="scene legend"
+          key={group.id}
+          className={`world-legend${collapsed ? " is-collapsed" : ""}`}
+          aria-label={group.title}
         >
           <button
             className="world-legend-toggle"
-            onClick={() => setLegendCollapsed((value) => !value)}
-            title={legendCollapsed ? "展开轨迹图例" : "折叠轨迹图例"}
+            onClick={() => toggle((value) => !value)}
+            title={`${collapsed ? "展开" : "折叠"}${group.title}`}
+            aria-expanded={!collapsed}
             type="button"
           >
-            <span className="world-legend-title">轨迹图例</span>
-            {legendCollapsed ? (
+            <span className="world-legend-title">{group.title}</span>
+            {collapsed ? (
               <span className="world-legend-count">{legendItems.length}</span>
             ) : null}
-            {legendCollapsed ? (
+            {collapsed ? (
               <ChevronRight size={12} />
             ) : (
               <ChevronDown size={12} />
             )}
           </button>
-          {legendCollapsed ? null : (
+          {collapsed ? null : (
             <ul className="world-legend-list">
               {legendItems.map((item) => (
                 <li key={item.label} title={item.label}>
@@ -7135,7 +7268,9 @@ function PixiWorldView(
             </ul>
           )}
         </div>
-      ) : null}
+      ) : null;
+      })}
+      </div>
     </div>
   );
 });

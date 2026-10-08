@@ -5,6 +5,7 @@
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -20,6 +21,19 @@
 namespace deepway {
 namespace safety_guardian {
 namespace {
+
+double ProcessElapsedMs(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - start).count();
+}
+
+void AddProcessPerfTrace(Frame* frame, const char* name, double duration_ms) {
+  TaskTraceDebug trace;
+  trace.name = std::string("PredictionObstacleProcessTask/") + name;
+  trace.success = true;
+  trace.duration_ms = duration_ms;
+  frame->mutable_task_trace_debug()->push_back(std::move(trace));
+}
 
 constexpr double kMinimumObstacleDimensionM = 1.0e-3;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
@@ -63,7 +77,7 @@ bool IsForwardVehicleInEgoLane(const EgoState& ego,
                                const WorldModelObstacle& obstacle,
                                bool was_in_ego_lane) {
   if (!ego.valid || obstacle.type != WorldModelObstacle::ObstacleType::VEHICLE ||
-      obstacle.is_virtual || centerline.size() < 2U ||
+      centerline.size() < 2U ||
       !std::isfinite(lane_width_m) || lane_width_m <= 0.0) {
     return false;
   }
@@ -254,19 +268,40 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.fitted_min_points = processing.fitted_min_points;
   options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
   options.fitted_min_displacement_m = processing.fitted_min_displacement_m;
+  options.history_static_speed_mps = processing.history_static_speed_mps;
+  options.history_moving_speed_mps = processing.history_moving_speed_mps;
+  options.history_static_max_displacement_m =
+      processing.history_static_max_displacement_m;
+  options.history_fit_residual_gate_m = processing.history_fit_residual_gate_m;
+  options.history_max_sample_gap_sec = processing.history_max_sample_gap_sec;
+  options.history_max_dimension_change_m =
+      processing.history_max_dimension_change_m;
+  options.history_max_dimension_change_ratio =
+      processing.history_max_dimension_change_ratio;
+  options.history_static_confirm_samples =
+      processing.history_static_confirm_samples;
+  options.history_moving_confirm_samples =
+      processing.history_moving_confirm_samples;
   return options;
 }
 
 void ClassifyProcessedObstacles(WorldModel* world_model,
                                 double static_speed_threshold_mps,
-                                double static_displacement_threshold_m) {
+                                double static_displacement_threshold_m,
+                                ObstacleHistoryMap* histories) {
   if (world_model == nullptr) {
     return;
   }
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
-    obstacle.is_static = IsStaticPredictionObstacle(
-        obstacle, static_speed_threshold_mps,
-        static_displacement_threshold_m);
+    obstacle.legacy_is_static = IsStaticPredictionObstacle(
+        obstacle, static_speed_threshold_mps, static_displacement_threshold_m);
+    const auto history_it = histories->find(obstacle.id);
+    if (history_it != histories->end() && !obstacle.history_fit_skipped) {
+      ApplyLegacyStaticEvidence(obstacle.legacy_is_static, &history_it->second,
+                                &obstacle);
+    }
+    obstacle.is_static =
+        obstacle.legacy_is_static || obstacle.history_is_static;
   }
 }
 
@@ -281,10 +316,108 @@ PredictionObstacleProcessTask::PredictionObstacleProcessTask(
 bool PredictionObstacleProcessTask::Init() { return true; }
 
 void PredictionObstacleProcessTask::Reset() {
+  frenet_fit_shadow_.Reset();
   accel_filters_.clear();
   sl_warm_starts_.clear();
   ego_lane_membership_.clear();
   histories_.clear();
+  ego_pose_history_.clear();
+}
+
+void PredictionObstacleProcessTask::UpdateEgoPoseHistory(const Frame& frame) {
+  const auto& input = frame.input_snapshot();
+  if (!frame.ego_model().HasState() || !frame.ego_model().State().valid) {
+    ego_pose_history_.clear();
+    return;
+  }
+  double t = frame.timestamp_sec();
+  const bool has_localization =
+      input.localization.received || input.localization_snapshot.has_header();
+  if (has_localization) {
+    t = input.localization_snapshot.header().timestamp_sec();
+    if (!input.localization_snapshot.header().has_timestamp_sec() ||
+        !std::isfinite(t) || t <= 0.0) {
+      ego_pose_history_.clear();
+      return;
+    }
+  } else if (input.prediction.received ||
+             input.prediction_snapshot.has_header()) {
+    // A real prediction without a timestamped localization cannot be aligned.
+    ego_pose_history_.clear();
+    return;
+  }
+  const auto& ego = frame.ego_model().State();
+  if (!std::isfinite(t) || !std::isfinite(ego.world_x) ||
+      !std::isfinite(ego.world_y) || !std::isfinite(ego.world_heading)) {
+    ego_pose_history_.clear();
+    return;
+  }
+  if (!ego_pose_history_.empty()) {
+    const double dt = t - ego_pose_history_.back().timestamp_sec;
+    if (std::abs(dt) <= 1.0e-6) return;
+    if (dt < 0.0) Reset();
+  }
+  TimedEgoPose sample;
+  sample.timestamp_sec = t;
+  sample.ego = ego;
+  ego_pose_history_.push_back(sample);
+  while (ego_pose_history_.size() > 2 &&
+         (t - ego_pose_history_.front().timestamp_sec > 2.0 ||
+          ego_pose_history_.size() > 256U)) {
+    ego_pose_history_.pop_front();
+  }
+}
+
+bool PredictionObstacleProcessTask::MatchMeasurementPose(
+    double timestamp_sec, double max_extrapolation_sec, EgoState* pose) const {
+  if (!std::isfinite(timestamp_sec) || ego_pose_history_.empty()) return false;
+  for (std::size_t i = 0; i < ego_pose_history_.size(); ++i) {
+    const auto& b = ego_pose_history_[i];
+    if (std::abs(timestamp_sec - b.timestamp_sec) <= 1.0e-6) {
+      *pose = b.ego;
+      return true;
+    }
+    if (i == 0 || timestamp_sec < ego_pose_history_[i - 1].timestamp_sec ||
+        timestamp_sec > b.timestamp_sec)
+      continue;
+    const auto& a = ego_pose_history_[i - 1];
+    const double dt = b.timestamp_sec - a.timestamp_sec;
+    if (dt > 0.5) break;
+    const double ratio = (timestamp_sec - a.timestamp_sec) / dt;
+    *pose = b.ego;
+    pose->world_x = a.ego.world_x + ratio * (b.ego.world_x - a.ego.world_x);
+    pose->world_y = a.ego.world_y + ratio * (b.ego.world_y - a.ego.world_y);
+    pose->world_heading = geometry::NormalizeAngle(
+        a.ego.world_heading +
+        ratio * geometry::NormalizeAngle(b.ego.world_heading -
+                                         a.ego.world_heading));
+    return true;
+  }
+  const auto& nearest = timestamp_sec < ego_pose_history_.front().timestamp_sec
+                            ? ego_pose_history_.front()
+                            : ego_pose_history_.back();
+  const double dt = timestamp_sec - nearest.timestamp_sec;
+  if (std::abs(dt) > max_extrapolation_sec + 1.0e-6) return false;
+  *pose = nearest.ego;
+  // Bounded constant-turn-rate extrapolation, including ego lateral velocity.
+  const double h = pose->world_heading;
+  const double yaw = pose->yaw_rate;
+  if (!std::isfinite(yaw) || !std::isfinite(pose->speed_mps) ||
+      !std::isfinite(pose->lateral_speed_mps))
+    return false;
+  const double next_h = h + yaw * dt;
+  const double integral_cos = std::abs(yaw) > 1.0e-6
+                                  ? (std::sin(next_h) - std::sin(h)) / yaw
+                                  : std::cos(h) * dt;
+  const double integral_sin = std::abs(yaw) > 1.0e-6
+                                  ? (std::cos(h) - std::cos(next_h)) / yaw
+                                  : std::sin(h) * dt;
+  pose->world_x +=
+      pose->speed_mps * integral_cos - pose->lateral_speed_mps * integral_sin;
+  pose->world_y +=
+      pose->speed_mps * integral_sin + pose->lateral_speed_mps * integral_cos;
+  pose->world_heading = geometry::NormalizeAngle(next_h);
+  return true;
 }
 
 void PredictionObstacleProcessTask::PruneEgoLaneMembership(
@@ -307,14 +440,26 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   if (frame == nullptr) {
     return false;
   }
+  double reference_ms = 0.0, enrich_ms = 0.0, fit_ms = 0.0, log_ms = 0.0;
+  UpdateEgoPoseHistory(*frame);
 
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.clear();
   world_model->has_processed_prediction_obstacles = false;
   if (!world_model->HasPredictionObstacles()) {
-    accel_filters_.clear();
-    sl_warm_starts_.clear();
-    histories_.clear();
+    const double timeout = injector_ != nullptr && injector_->internal() != nullptr
+        ? injector_->internal()->config().world_model.topic_timeout_sec : 1.0;
+    for (auto it = histories_.begin(); it != histories_.end();) {
+      const auto& history = it->second;
+      if (!history.has_last_sample ||
+          frame->timestamp_sec() - history.last_sample_time_sec > timeout) {
+        accel_filters_.erase(it->first);
+        sl_warm_starts_.erase(it->first);
+        it = histories_.erase(it);
+      } else {
+        ++it;
+      }
+    }
     PruneEgoLaneMembership(frame->sequence_num());
     return true;
   }
@@ -373,6 +518,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   world_model->has_processed_prediction_obstacles =
       !world_model->processed_prediction_obstacles.empty();
   if (!world_model->has_processed_prediction_obstacles) {
+    frenet_fit_shadow_.Reset();
     accel_filters_.clear();
     sl_warm_starts_.clear();
     histories_.clear();
@@ -391,16 +537,100 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                                        : nullptr;
     const double ego_speed_mps = frame->ego_model().SpeedMpsOr(ego.speed_mps);
     const double timestamp_sec = frame->timestamp_sec();
+    const auto& input = frame->input_snapshot();
+    const auto& planning = input.planning_snapshot;
+    const double lead_timeout = config != nullptr ? config->world_model.topic_timeout_sec : 0.5;
+    double lead_s = 0.0;
+    if (planning.has_message && planning.find_valid_leading_vehicle &&
+        std::isfinite(planning.timestamp_sec) &&
+        timestamp_sec - planning.timestamp_sec <= lead_timeout &&
+        planning.timestamp_sec <= timestamp_sec + 0.1 &&
+        std::isfinite(planning.heading_difference_deg) &&
+        ProjectHistoryFitLead(frenet_path, planning.leading_vehicle_x,
+                              planning.leading_vehicle_y, &lead_s)) {
+      enrichment_options.fit_lead_s = lead_s;
+      enrichment_options.fit_lead_heading = -planning.heading_difference_deg * M_PI / 180.0;
+    }
+    double batch_measurement_time = timestamp_sec;
+    if (input.prediction.received || input.prediction_snapshot.has_header()) {
+      batch_measurement_time = input.prediction_snapshot.header().timestamp_sec();
+      if (!input.prediction_snapshot.header().has_timestamp_sec() ||
+          !std::isfinite(batch_measurement_time) || batch_measurement_time <= 0.0) {
+        batch_measurement_time = std::numeric_limits<double>::quiet_NaN();
+      }
+    }
+    const double max_extrapolation =
+        config != nullptr ? config->prediction_obstacle_processing
+                                .history_pose_max_extrapolation_sec
+                          : 0.1;
     const auto& ego_model = frame->ego_model();
     const auto& lane_centerline = ego_model.EgoLaneCenterlineTrajectory();
     const double lane_width_m = EgoLaneWidthM(*frame);
-    const bool has_ego_lane = ego_model.HasEgoLaneId() &&
-                              lane_centerline.size() >= 2U;
+    const bool has_ego_lane =
+        ego_model.HasEgoLaneId() && lane_centerline.size() >= 2U;
+    const bool shadow_enabled = config != nullptr &&
+        (config->prediction_obstacle_processing.frenet_fit_debug_enabled ||
+         config->prediction_obstacle_collision.obstacle_trajectory_source == "history_fit");
+    const auto reference_begin = std::chrono::steady_clock::now();
+    if (shadow_enabled && std::isfinite(ego_speed_mps) &&
+        ego_speed_mps >= 10.0 / 3.6) {
+      std::vector<FrenetFitReference> references;
+      const auto& snapshot = input.reference_line_snapshot;
+      references.reserve(snapshot.lines.size());
+      if (snapshot.has_message) {
+        for (const auto& line : snapshot.lines) {
+          FrenetFitReference reference;
+          reference.id = line.id;
+          reference.type = line.type;
+          reference.timestamp_sec = snapshot.timestamp_sec;
+          const auto& trailer = config->ego_geometry.trailer;
+          const bool jointed = ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
+          const double rear = jointed && trailer.enabled
+              ? trailer.tractor_rear_axle_to_hitch_m + trailer.hitch_to_trailer_axle_m +
+                    trailer.trailer_rear_offset_m
+              : config->ego_geometry.ego_rear_offset_m;
+          double target_speed = ego_speed_mps;
+          for (const auto& obstacle : world_model->processed_prediction_obstacles) {
+            if (std::isfinite(obstacle.vx) && std::isfinite(obstacle.vy)) {
+              target_speed = std::max(target_speed, std::hypot(obstacle.vx, obstacle.vy));
+            }
+          }
+          reference.crop_rear_m = rear + 20.0 + target_speed *
+              config->prediction_obstacle_processing.history_window_sec;
+          reference.crop_front_m = config->ego_geometry.ego_front_offset_m +
+              ego_speed_mps * 4.0;
+          reference.points.reserve(line.points.size());
+          for (const auto& p : line.points) {
+            FrenetFitPoint point;
+            point.x = p.x; point.y = p.y;
+            reference.points.push_back(point);
+          }
+          references.push_back(std::move(reference));
+        }
+      }
+      frenet_fit_shadow_.SelectReference(references, ego, timestamp_sec,
+          config->world_model.topic_timeout_sec, lane_width_m);
+    } else {
+      frenet_fit_shadow_.Reset();
+    }
+    reference_ms = ProcessElapsedMs(reference_begin);
     if (!has_ego_lane) {
       // Do not carry a positive classification across a lane-data outage.
       ego_lane_membership_.clear();
     }
     for (auto& obstacle : world_model->processed_prediction_obstacles) {
+      double measurement_time = obstacle.has_measurement_timestamp
+          ? obstacle.measurement_timestamp_sec : batch_measurement_time;
+      EgoState measurement_ego;
+      bool pose_valid = std::isfinite(measurement_time) &&
+          MatchMeasurementPose(measurement_time, max_extrapolation, &measurement_ego);
+      if (!ego_pose_history_.empty() &&
+          std::max(timestamp_sec, ego_pose_history_.back().timestamp_sec) -
+              measurement_time > enrichment_options.history_max_sample_gap_sec) {
+        pose_valid = false;
+        measurement_time = std::numeric_limits<double>::quiet_NaN();
+      }
+      measurement_ego.valid = pose_valid;
       if (has_ego_lane) {
         auto& membership = ego_lane_membership_[obstacle.id];
         const bool was_in_ego_lane =
@@ -418,20 +648,94 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       const double* prev_sl_s =
           warm_it != sl_warm_starts_.end() ? &warm_it->second : nullptr;
       bool frenet_projected = false;
-      EnrichPredictionObstacle(ego, ego_speed_mps, timestamp_sec, frenet_path,
-                               region_map, enrichment_options,
-                               &accel_filters_[obstacle.id], prev_sl_s,
-                               &obstacle, &frenet_projected,
-                               obstacle.is_virtual
-                                   ? nullptr
-                                   : &histories_[obstacle.id]);
+      const auto enrich_begin = std::chrono::steady_clock::now();
+      EnrichPredictionObstacle(
+          ego, ego_speed_mps, timestamp_sec, frenet_path, region_map,
+          enrichment_options, &accel_filters_[obstacle.id], prev_sl_s,
+          &obstacle, &frenet_projected, &histories_[obstacle.id],
+          &measurement_ego, measurement_time);
+      enrich_ms += ProcessElapsedMs(enrich_begin);
       if (frenet_projected) {
         sl_warm_starts_[obstacle.id] = obstacle.sl_coordinate.SL_s;
       } else {
         sl_warm_starts_.erase(obstacle.id);
       }
+      const auto fit_begin = std::chrono::steady_clock::now();
+      if (obstacle.history_fit_skipped) {
+        obstacle.frenet_fit = HistoryFitPrediction{};
+        obstacle.frenet_fit.reason = "ahead_of_lead_20m_same_direction";
+      } else if (shadow_enabled) {
+        obstacle.frenet_fit = HistoryFitPrediction{};
+        obstacle.frenet_fit.reason = "ego_speed_below_10_kph";
+        if (std::isfinite(ego_speed_mps) && ego_speed_mps >= 10.0 / 3.6) {
+          std::vector<FrenetFitPoint> history;
+          history.reserve(histories_[obstacle.id].samples.size());
+          const double c = std::cos(ego.world_heading);
+          const double sn = std::sin(ego.world_heading);
+          const bool reuse_history = obstacle.history_ego_frame.size() ==
+              histories_[obstacle.id].samples.size();
+          std::size_t history_index = 0;
+          for (const auto& sample : histories_[obstacle.id].samples) {
+            FrenetFitPoint point;
+            if (reuse_history) {
+              point.x = obstacle.history_ego_frame[history_index].x;
+              point.y = obstacle.history_ego_frame[history_index].y;
+            } else {
+              const double cs = std::cos(sample.ego_world_heading);
+              const double ss = std::sin(sample.ego_world_heading);
+              const double dx = sample.ego_world_x + cs * sample.obstacle_x -
+                  ss * sample.obstacle_y - ego.world_x;
+              const double dy = sample.ego_world_y + ss * sample.obstacle_x +
+                  cs * sample.obstacle_y - ego.world_y;
+              point.x = c * dx + sn * dy;
+              point.y = -sn * dx + c * dy;
+            }
+            point.t = sample.t - timestamp_sec;
+            history.push_back(point);
+            ++history_index;
+          }
+          const auto& trailer = config->ego_geometry.trailer;
+          const bool jointed = ego_model.HasChassis() &&
+                               ego_model.Chassis().trailer_jointed;
+          const double rear = jointed
+              ? trailer.tractor_rear_axle_to_hitch_m +
+                trailer.hitch_to_trailer_axle_m + trailer.trailer_rear_offset_m
+              : config->ego_geometry.ego_rear_offset_m;
+          obstacle.frenet_fit = frenet_fit_shadow_.Calculate(obstacle.id,
+              obstacle.x, obstacle.y, obstacle.heading, obstacle.length,
+              obstacle.width, history, rear + 20.0,
+              config->ego_geometry.ego_front_offset_m +
+                  std::max(0.0, ego_speed_mps) * 4.0,
+              lane_width_m,
+              config->prediction_obstacle_collision.future_trajectory_horizon_sec,
+              enrichment_options.fitted_min_points,
+              enrichment_options.fitted_min_dt_sec,
+              enrichment_options.history_fit_residual_gate_m,
+              enrichment_options.history_max_sample_gap_sec, timestamp_sec);
+        }
+        if (!obstacle.frenet_fit.valid && obstacle.has_fitted_velocity) {
+          obstacle.frenet_fit.prediction.clear();
+          const double horizon = config->prediction_obstacle_collision.future_trajectory_horizon_sec;
+          for (int step = 0; step <= static_cast<int>(std::ceil(horizon / 0.2)); ++step) {
+            const double t = std::min(horizon, step * 0.2);
+            FrenetFitPoint p;
+            p.t = t;
+            p.x = obstacle.x + obstacle.fitted_vx * t;
+            p.y = obstacle.y + obstacle.fitted_vy * t;
+            obstacle.frenet_fit.prediction.push_back(p);
+          }
+        }
+      }
+      fit_ms += ProcessElapsedMs(fit_begin);
+      AINFO << "REF_LINE_FIT frame=" << frame->sequence_num()
+            << " obstacle=" << obstacle.id
+            << " reference=" << obstacle.frenet_fit.reference_id
+            << " valid=" << obstacle.frenet_fit.valid
+            << " reason=" << obstacle.frenet_fit.reason;
+      const auto log_begin = std::chrono::steady_clock::now();
       LogProcessedObstacle(frame->sequence_num(), ego, enrichment_options,
                            obstacle);
+      log_ms += ProcessElapsedMs(log_begin);
     }
     PruneObstacleAccelFilters(world_model->processed_prediction_obstacles,
                               &accel_filters_);
@@ -441,9 +745,14 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                            &histories_);
     PruneEgoLaneMembership(frame->sequence_num());
   } else {
+    frenet_fit_shadow_.Reset();
     ego_lane_membership_.clear();
+    histories_.clear();
+    accel_filters_.clear();
+    sl_warm_starts_.clear();
   }
 
+  const auto policy_begin = std::chrono::steady_clock::now();
   double trajectory_horizon_sec = 8.0;
   if (config != nullptr) {
     trajectory_horizon_sec =
@@ -453,8 +762,37 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     ApplyPredictionTrajectorySourcePolicy(&obstacle, trajectory_horizon_sec);
   }
 
+  const double policy_ms = ProcessElapsedMs(policy_begin);
+  const auto classification_begin = std::chrono::steady_clock::now();
   ClassifyProcessedObstacles(world_model, static_speed_threshold_mps,
-                             static_displacement_threshold_m);
+                             static_displacement_threshold_m, &histories_);
+  const double classification_ms = ProcessElapsedMs(classification_begin);
+  const auto collision_begin = std::chrono::steady_clock::now();
+  const PredictionObstacleCollisionConfig collision = config != nullptr
+        ? config->prediction_obstacle_collision : PredictionObstacleCollisionConfig{};
+  for (auto& obstacle : world_model->processed_prediction_obstacles) {
+    obstacle.collision_prediction_cached = true;
+    obstacle.collision_prediction_config_source = collision.obstacle_trajectory_source;
+    obstacle.collision_prediction_config_kinematic = collision.use_kinematic_trajectory;
+    obstacle.collision_prediction_horizon_sec = collision.future_trajectory_horizon_sec;
+    if (obstacle.is_static) {
+      obstacle.collision_prediction_trajectories.clear();
+      obstacle.collision_prediction_source = "static";
+      obstacle.collision_prediction_reason = "static_obstacle";
+      continue;
+    }
+    obstacle.collision_prediction_trajectories = SelectCollisionTrajectories(
+        obstacle, collision, &obstacle.collision_prediction_source,
+        &obstacle.collision_prediction_reason);
+  }
+  const double collision_ms = ProcessElapsedMs(collision_begin);
+  AddProcessPerfTrace(frame, "ReferencePreparation", reference_ms);
+  AddProcessPerfTrace(frame, "ObstacleEnrichment", enrich_ms);
+  AddProcessPerfTrace(frame, "HistoryFit", fit_ms);
+  AddProcessPerfTrace(frame, "ObstacleLogging", log_ms);
+  AddProcessPerfTrace(frame, "PredictionSourcePolicy", policy_ms);
+  AddProcessPerfTrace(frame, "MotionClassification", classification_ms);
+  AddProcessPerfTrace(frame, "CollisionTrajectoryBuild", collision_ms);
   return true;
 }
 

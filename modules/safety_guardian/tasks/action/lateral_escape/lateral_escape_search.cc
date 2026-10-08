@@ -55,6 +55,41 @@ std::vector<WorldModelTrajectoryPoint> ToTrajectoryPoints(
   return points;
 }
 
+double RemainingMs(const SteadyClock::time_point& deadline) {
+  return std::chrono::duration<double, std::milli>(deadline - SteadyClock::now())
+      .count();
+}
+
+double QueryMinClearance(
+    const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
+    const std::vector<CollisionQueryObject>& objects,
+    const std::vector<CollisionQueryVehicleShape>& shapes,
+    CollisionQueryPathOptions options,
+    const SteadyClock::time_point& deadline,
+    LateralEscapeSideDebug* debug) {
+  if (objects.empty()) {
+    return std::numeric_limits<double>::infinity();
+  }
+  if (SearchTimedOut(deadline)) {
+    return 0.0;
+  }
+  options.max_duration_ms = std::max(0.0, RemainingMs(deadline));
+  const auto query_result =
+      QueryPathCollision(trajectory_points, objects, shapes, options);
+  const auto* shape_result = query_result.FindShape("escape_candidate");
+  if (debug != nullptr && shape_result != nullptr) {
+    debug->obstacle_precise_distance_count +=
+        shape_result->precise_distance_count;
+  }
+  if (query_result.timed_out) {
+    return 0.0;
+  }
+  if (shape_result == nullptr || !shape_result->closest.valid) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return shape_result->min_clearance_m;
+}
+
 double ComputeClearanceToPolygons(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,
@@ -95,21 +130,21 @@ double ComputeClearanceToPolygons(
 
   CollisionQueryPathOptions options;
   options.max_consider_path_s_m = escape_config.max_consider_path_s_m;
-  if (std::isfinite(escape_config.candidate_collision_horizon_sec) &&
-      escape_config.candidate_collision_horizon_sec >= 0.0) {
-    options.max_consider_time_sec =
-        escape_config.candidate_collision_horizon_sec;
-  }
   options.lateral_shift_direction = direction_sign;
   options.lateral_shift_m = lateral_shift_m;
   options.lateral_shift_ramp_s =
       DefaultCollisionQueryShiftRampS(lateral_shift_m);
   options.broad_phase_expansion_m = escape_config.required_clearance_m;
   options.stop_on_first_overlap = true;
-  const double remaining_ms =
-      std::chrono::duration<double, std::milli>(deadline - SteadyClock::now())
-          .count();
-  options.max_duration_ms = std::max(0.0, remaining_ms);
+  options.max_duration_ms = std::max(0.0, RemainingMs(deadline));
+
+  const bool time_cap_enabled =
+      std::isfinite(escape_config.candidate_collision_horizon_sec) &&
+      escape_config.candidate_collision_horizon_sec >= 0.0;
+  if (time_cap_enabled) {
+    options.max_consider_time_sec =
+        escape_config.candidate_collision_horizon_sec;
+  }
 
   std::vector<WorldModelTrajectoryPoint> t0_points;
   for (const auto& point : trajectory_points) {
@@ -154,20 +189,31 @@ double ComputeClearanceToPolygons(
     return std::numeric_limits<double>::infinity();
   }
 
-  const auto query_result =
-      QueryPathCollision(trajectory_points, objects, shapes, options);
-  const auto* shape_result = query_result.FindShape("escape_candidate");
-  if (debug != nullptr && shape_result != nullptr) {
-    debug->obstacle_precise_distance_count +=
-        shape_result->precise_distance_count;
+  std::vector<CollisionQueryObject> moving_objects;
+  std::vector<CollisionQueryObject> static_objects;
+  moving_objects.reserve(objects.size());
+  static_objects.reserve(objects.size());
+  for (auto& object : objects) {
+    if (object.has_velocity) {
+      moving_objects.emplace_back(std::move(object));
+    } else {
+      static_objects.emplace_back(std::move(object));
+    }
   }
-  if (query_result.timed_out) {
-    return 0.0;
+
+  CollisionQueryPathOptions moving_options = options;
+  CollisionQueryPathOptions static_options = options;
+  if (time_cap_enabled) {
+    static_options.max_consider_time_sec = kCandidateStaticCollisionHorizonSec;
   }
-  if (shape_result == nullptr || !shape_result->closest.valid) {
-    return std::numeric_limits<double>::infinity();
-  }
-  return shape_result->min_clearance_m;
+
+  const double moving_clearance = QueryMinClearance(
+      trajectory_points, moving_objects, shapes, moving_options, deadline,
+      debug);
+  const double static_clearance = QueryMinClearance(
+      trajectory_points, static_objects, shapes, static_options, deadline,
+      debug);
+  return std::min(moving_clearance, static_clearance);
 }
 
 LateralEscapeOption EvaluateEscapeOption(

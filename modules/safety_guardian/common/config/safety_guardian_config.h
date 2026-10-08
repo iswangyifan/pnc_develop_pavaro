@@ -34,6 +34,15 @@ struct ControlPermissionConfig {
 struct RiskConfig {
   // Hold after raw trigger drops (alarms + model issues).
   double min_alarm_hold_sec = 1.5;
+  // Only source-qualified, evaluated collision evidence can use this fast path.
+  std::size_t critical_confirm_frames = 1;
+  double confirmation_max_gap_sec = 1.0;
+  // Forward gap thresholds relative to the speed-dependent safety distance.
+  double imminent_safety_distance_ratio = 1.0;
+  double critical_safety_distance_ratio = 0.5;
+  // Oncoming collision grading uses TTC instead of the following-car model.
+  double oncoming_imminent_ttc_sec = 2.5;
+  double oncoming_critical_ttc_sec = 1.5;
 };
 
 // Test-only ingest shift. Applied only to live prediction obstacles in the
@@ -54,6 +63,7 @@ struct InputConfig {
 
 struct WorldModelConfig {
   double topic_timeout_sec = 1.0;
+  double prediction_future_tolerance_sec = 0.5;
   // Temporarily disable lane topology calculation by default.
   bool enable_lane_topology = false;
   // Keep the last valid lane topology for debug visualization after the
@@ -81,7 +91,9 @@ struct EgoPredictedTrajectoryConfig {
 };
 
 struct EgoCapabilityLimitsConfig {
-  double max_brake_deceleration_mps2 = 5.0;
+  // Signed max brake accel (m/s^2), typically negative. Legacy positive
+  // magnitude is still accepted and negated in EgoCapabilityLimitsTask.
+  double max_brake_deceleration_mps2 = -5.0;
   double max_lateral_acceleration_mps2 = 3.0;
   double max_abs_steering_deg = 900.0;
   double max_abs_steering_rate_degps = 550.0;
@@ -157,6 +169,8 @@ inline const char* ObstacleVelocitySourceName(ObstacleVelocitySource source) {
 }
 
 struct PredictionObstacleProcessingConfig {
+  // Shadow-only fit; never selects collision/control kinematics.
+  bool frenet_fit_debug_enabled = false;
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
   // Drop fusion_state==2 (radar-only) or 0 (unset) when is_debug_obstacle!=1.
@@ -167,20 +181,31 @@ struct PredictionObstacleProcessingConfig {
   double crossing_min_lat_closing_mps = 0.3;
   // Soft (longitudinal) TTC safety buffer subtracted from bumper gap (m).
   double ttc_safety_margin_m = 0.8;
-  // 1 s ego-frame history used to fit vx/vy from positions (not radar speed).
+  // Timestamp-aligned, ego-motion-compensated history of observed positions.
   double history_window_sec = 1.0;
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.3;
   double fitted_min_displacement_m = 0.5;
+  // History classification is independent of fitted_min_displacement_m.
+  double history_static_speed_mps = 0.2;
+  double history_moving_speed_mps = 0.5;
+  double history_static_max_displacement_m = 0.5;
+  double history_fit_residual_gate_m = 0.3;
+  double history_max_sample_gap_sec = 0.5;
+  double history_max_dimension_change_m = 0.5;
+  double history_max_dimension_change_ratio = 0.1;
+  double history_pose_max_extrapolation_sec = 0.1;
+  std::size_t history_static_confirm_samples = 3;
+  std::size_t history_moving_confirm_samples = 3;
   // Ego-frame CA Kalman for obstacle lon/lat (p, v, a). Position is trusted;
   // radar velocity is down-weighted and innovation-gated.
   double kinematic_min_dt_sec = 1.0e-3;
   double kinematic_max_dt_sec = 0.5;
-  double kinematic_lon_jerk_std = 2.5;
+  double kinematic_lon_jerk_std = 5.0;
   double kinematic_lat_jerk_std = 2.0;
   double kinematic_lon_pos_std_m = 0.6;
   double kinematic_lat_pos_std_m = 0.4;
-  double kinematic_lon_vel_std_mps = 1.5;
+  double kinematic_lon_vel_std_mps = 1.0;
   double kinematic_lat_vel_std_mps = 5.0;
   double kinematic_lon_vel_gate_mps = 8.0;
   double kinematic_lat_vel_gate_mps = 4.0;
@@ -344,6 +369,9 @@ struct DynamicsMonitorConfig {
 };
 
 struct PredictionObstacleCollisionConfig {
+  // legacy preserves use_kinematic_trajectory behavior; history_fit uses the
+  // full history-fit XY trajectory with kinematic fallback.
+  std::string obstacle_trajectory_source = "legacy";
   bool collision_enabled = true;
   // Four-side inflate of prediction-obstacle boxes at collision query.
   double obstacle_buffer_m = 0.2;
@@ -397,10 +425,14 @@ struct FrontVehicleCollisionAlarmConfig {
   // Corridor WARNING OR: bumper gap in [0, this) meters. 0 disables.
   double warning_longitudinal_distance_m = 2.0;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
-  // floor; ledger IMM/CRIT also need TTC and hard_brake_distance.
+  // floor. Evaluated front collisions bypass the fixed distance gate.
   double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 5.0;
-  double hard_brake_distance_m = 40.0;
+  double hard_brake_distance_m = 60.0;
+  // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
+  // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
+  double imminent_ttc_sec = 2.5;
+  double critical_ttc_sec = 1.5;
   std::size_t consecutive_frames = 3;
 };
 
@@ -412,10 +444,14 @@ struct FrontVruCollisionAlarmConfig {
   double ttc_sec = 3.5;
   // Corridor hit OR: bumper gap in [0, this) meters. 0 disables.
   double warning_longitudinal_distance_m = 2.0;
-  // Unused by the hit path. Ledger grading uses lon_safety distances.
-  double hard_brake_decel_mps2 = 2.0;
+  // Both levels use gap OR required deceleration OR collision TTC.
+  double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 4.0;
   double hard_brake_distance_m = 25.0;
+  // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
+  // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
+  double imminent_ttc_sec = 2.5;
+  double critical_ttc_sec = 1.5;
   std::size_t consecutive_frames = 3;
 };
 
@@ -462,8 +498,8 @@ struct SideSqueezeAlarmConfig {
   // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
-  // Side-body CollisionInfo TTC ceilings for IMMINENT / CRITICAL (OR with gap).
-  double imminent_ttc_coll_sec = 2.0;
+  // Side-body collision requires gap < 1m and TTC strictly below the ceiling.
+  double imminent_ttc_coll_sec = 1.5;
   double critical_ttc_coll_sec = 1.5;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
@@ -639,11 +675,13 @@ struct WrongWayVehicleAlarmConfig {
   // Required for every candidate that already passed speed + heading; is_static
   // does not skip intercept.
   double ttc_sec = 3.0;
-  // IMMINENT / CRITICAL ledger (action) = TTC AND required ego decel AND
-  // hard-brake proximity, same as platoon lead FCW. HMI still latches on
-  // intercept alone (WARNING).
+  // Both levels use forward gap OR required decel OR collision TTC.
+  // Evaluated collisions bypass hard-brake proximity.
   double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 5.0;
+  // TTC branches use the same predicate with different level thresholds.
+  double imminent_ttc_sec = 2.5;
+  double critical_ttc_sec = 1.5;
   double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 3;
 };
@@ -664,8 +702,8 @@ struct ClassifiedRiskConfig {
 
 // Lead FCW via control-adjusted planning-trajectory body overlap vs lead
 // (prediction or CV). Same-direction first (all severities). Hit horizon =
-// warning_ttc_sec. WARNING = path hit. IMMINENT / CRITICAL require
-// path TTC < warning_ttc_sec, then only required ego deceleration.
+// warning_ttc_sec. WARNING = path hit. Both higher levels use the same
+// gap OR required decel OR collision TTC predicate with different thresholds.
 struct PlatoonSafetyConfig {
   bool enabled = true;
   // Ego speed must be strictly above this to fire.
@@ -680,7 +718,10 @@ struct PlatoonSafetyConfig {
   double hard_brake_decel_mps2 = 3.0;
   // CRITICAL required-decel floor (m/s^2).
   double critical_decel_mps2 = 5.0;
-  // Near-distance gate for the IMM/CRIT decel branch (same as FCW).
+  // TTC branches use the same predicate with different level thresholds.
+  double imminent_ttc_sec = 2.5;
+  double critical_ttc_sec = 1.5;
+  // Fixed distance for the soft-TTC fallback (same as FCW).
   double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 3;
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
@@ -692,12 +733,28 @@ struct PlatoonSafetyConfig {
 // Response action
 // ---------------------------------------------------------------------------
 
+// Intelligent lon brake and classified S-DECEL share this stop residual.
+// Piecewise-linear clamp on relative speed (km/h). Ledger d_rss still uses
+// the hardcoded RssSafeDistanceBufferM table.
+struct LonBrakeConfig {
+  std::vector<double> safety_dist_speed_kph = {0.0, 10.0, 20.0, 40.0, 60.0,
+                                               80.0};
+  std::vector<double> safety_dist_m = {2.0, 2.0, 2.0, 2.0, 3.5, 3.5};
+  // Multiplies a_req after a_kin - a_lead. Compensates actuator lag.
+  // <=0 or non-finite treated as 1.0 in ComputeLonBrakeKinematics.
+  double decel_gain = 1.2;
+  // Reaction delay in s_brake = gap - d_s - response_time * v_rel.
+  // <0 or non-finite falls back to 0.4 in ComputeLonBrakeKinematics.
+  double response_time_sec = 0.4;
+};
+
 struct LateralEscapeConfig {
   bool enabled = true;
   double max_consider_path_s_m = 40.0;
-  // Candidate-path collision horizon (s). Independent of
+  // Candidate-path collision horizon (s) for moving polygons. Independent of
   // planning_collision_ttc_sec and ego_predicted_trajectory.max_horizon_sec.
-  // < 0 disables the time cap (path still clipped by max_consider_path_s_m).
+  // Static polygons (!has_velocity) use a 3s code constant instead. < 0
+  // disables the time cap for both (path still clipped by max_consider_path_s_m).
   double candidate_collision_horizon_sec = 2.0;
   // SEARCH candidate LTCP vs OCC. lat_search occupancy never uses OCC.
   bool search_candidate_occ_enabled = false;
@@ -823,6 +880,7 @@ struct SafetyGuardianConfig {
   PlatoonSafetyConfig platoon_safety;
 
   // Response action
+  LonBrakeConfig lon_brake;
   LateralEscapeConfig lateral_escape;
 
   VirtualSceneRuntimeConfig virtual_scene;

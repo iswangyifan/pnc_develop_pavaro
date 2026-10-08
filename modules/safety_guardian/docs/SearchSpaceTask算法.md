@@ -15,14 +15,14 @@
 做：
 
 - 用 `/pnc/ref_lines` 的 `LEAD_VEHICLE` 参考线建 Frenet。
-- 在固定时域上，把**运动障碍**（`t=0..2s`）、**静态障碍**（仅 `t=0`）和**硬路沿**投到 `l`，取并集。
+- 把**运动障碍**（`t=0..2s` 预测）、**静态障碍**（仅 `t=0` 当前盒子，前向路程 `v×3s`）、**硬路沿**和 **OCC 铁栏杆**（前向仍 `v×0.5s`）投到 `l`，取并集。预测障碍必须 `is_debug_obstacle == 1`。
 - 在横向域 `[-lateral_domain_m, +lateral_domain_m]`（默认 ±12 m）上求补集，再收成左右各至多一段车身中心搜索区间。
 
 不做：
 
 - 不选 primary、不看风险账本、不开关刹车 / 转向权限。
 - 不生成轨迹、不判碰撞、不跟轨迹。
-- 不占 OCC。
+- 不占非铁栏杆 OCC（普通 OCC 多边形仍不进 `occupied`）。
 - 不跨帧记忆；每帧整份 `TrajectorySearchSpace` 先清零再填。
 
 不以旧「开盒 / 档位开关 / primary」稿为准；本 Task 只算自由 `l`。
@@ -37,9 +37,9 @@ flowchart TD
   B --> C{投影自车与前后保险杠}
   C -->|失败| Z[valid=false + invalid_reason]
   C -->|成功| D[纵向窗 s_min s_max]
-  D --> E[硬路沿占左右外侧]
-  D --> F["静态障碍仅 t=0 占 l"]
-  D --> G["运动障碍 t=0..2s 占 l"]
+  D --> E[硬路沿+OCC铁栏杆占左右外侧 0.5s 窗]
+  D --> F["静态障碍 debug=1 仅 t=0，3s 路程窗占 l"]
+  D --> G["运动障碍 debug=1 t=0..2s，0.5s 窗占 l"]
   E --> H[合并 occupied]
   F --> H
   G --> H
@@ -72,8 +72,9 @@ flowchart TD
 |---|---|
 | 后向窗 `kRearWindowM` | 5 m |
 | 前向窗下限 `kFrontWindowMinM` | 5 m |
-| 前向时间 `kFrontWindowTimeSec` | 0.5 s |
-| 时域 `kHorizonSec` | 2 s |
+| 运动/路沿前向时间 `kFrontWindowTimeSec` | 0.5 s |
+| 静物前向时间 `kStaticFrontWindowTimeSec` | 3 s |
+| 运动时域 `kHorizonSec` | 2 s（只采运动障碍；**不要**改成 4 s） |
 | 采样 `kSampleDtSec` | 0.2 s（含两端，共 11 个：0, 0.2, …, 2.0） |
 | 参考线抽稀 `kRefSampleStepM` | 2 m |
 | 路沿抽稀 `kBoundarySampleStepM` | 2 m |
@@ -100,17 +101,19 @@ flowchart TD
 
 ## 2. 纵向窗
 
-`v = |SpeedMpsOr(0)|`。
+`v = |SpeedMpsOr(0)|`。运动障碍和硬路沿共用短窗；静物单独用 3 s 路程窗。`occupied` 是 `l` 并集不是逐 `s` 走廊，路沿拉到 3 s 会在弯道上把整侧糊死。
 
 ```text
-window_front = max(5 m, v * 0.5 s)
-s_min = rear_s - 5 m
-s_max = front_s + window_front
+window_front        = max(5 m, v * 0.5 s)   # 运动 + 路沿；debug 的 window_front_m
+static_window_front = max(5 m, v * 3 s)     # 仅静物
+s_min               = rear_s - 5 m
+s_max               = front_s + window_front
+static_s_max        = front_s + static_window_front
 ```
 
-`window_back_m` 固定记 5。`v=10 m/s` 时前向仍是 5 m；`v>10 m/s` 才拉长前向窗。
+`window_back_m` 固定记 5。`v=10 m/s` 时运动/路沿前向仍是 5 m，静物前向 30 m。
 
-路沿先按车体 `x` 预滤，再按 `s` 过滤：
+路沿先按车体 `x` 预滤，再按 `s` 过滤（仍用短窗）：
 
 ```text
 x_min = min(rear_x, front_x) - 5 - 4
@@ -127,7 +130,7 @@ x_max = max(rear_x, front_x) + window_front + 4
 
 点：有 `has_boundary_type` 时只留硬边界（`1=CURB, 2=BARRIER, 3=NATURAL, 5=DITCH`；`0=NONE`、`4=VIRTUAL` 丢掉；缺类型当硬）。没有点类型时，整线已是路沿则保留。
 
-沿折线每 2 m 取一点，只发 `x ∈ [x_min, x_max]` 的点，每条线最多 400 点。再投影，只留 `s ∈ [s_min, s_max]`。
+沿折线每 2 m 取一点，只发 `x ∈ [x_min, x_max]` 的点，每条线最多 400 点。再投影，只留 `s ∈ [s_min, s_max]`（短窗，不是静物 3 s 窗）。
 
 整窗合成左右各一段，取离 `l=0` 最近的样本：
 
@@ -136,20 +139,26 @@ x_max = max(rear_x, front_x) + window_front + 4
 
 某一侧没有样本就不占该侧。路沿是「从最近边界直到横向域外沿」，不是一条窄带。
 
+OCC 铁栏杆走同一套左右外侧占用（同一短窗、同一最近 `l` 并集），不另开一段：
+
+- 只读 `processed_occ_polygons` 里 `IsOccGuardrail`（`type=3` 且 `sub_type=28`，感知 BARRIER / ST_BARRIER）。折线至少 2 个有限点。
+- 按路沿同样每 2 m 抽稀、`x` / `s` 短窗过滤。
+- 其它 OCC 多边形**不占**。
+
 ### 3.2 预测障碍（processed）
 
-障碍来源：只读 `processed_prediction_obstacles`。没有 processed（标志为假或列表为空）时不占预测障碍，**不回退**到原始 `prediction_obstacles`。盒子四边都加 `obstacle_buffer_m`。
+障碍来源：只读 `processed_prediction_obstacles`。没有 processed（标志为假或列表为空）时不占预测障碍，**不回退**到原始 `prediction_obstacles`。**只占 `is_debug_obstacle == 1`**（0 保留、2 被过滤都不占）。不另卡 `fusion_state`。盒子四边都加 `obstacle_buffer_m`。
 
 #### 静态（`is_static`）
 
-只算 **`t = 0` 当前帧**：
+只算 **`t = 0` 当前帧**，窗用 `static_s_max`：
 
 1. 位姿用当前 `x/y/heading`（等价于 `SampleMovingPose(..., 0)`）。
 2. 四角投影到参考线；**不做** `s -= v·t` 回绕（`t=0` 时回绕本就是 0）。
-3. 只统计 `s ∈ [s_min, s_max]` 的角。至少一个角在窗内，才占用 `[min l, max l]`。
+3. 只统计 `s ∈ [s_min, static_s_max]` 的角。至少一个角在窗内，才占用 `[min l, max l]`。
 4. 夹到 `[-domain, +domain]`，宽度 `< 1 mm` 丢掉。
 
-不在 `t > 0` 上采样，即使目标带速度/预测轨迹也不按未来位姿扩大占用。
+不在 `t > 0` 上采样，即使目标带速度/预测轨迹也不按未来位姿扩大占用。远处停着的车靠 3 s 路程窗进占用，不靠把 `kHorizonSec` 拉长。
 
 #### 运动（`!is_static`）
 
@@ -158,10 +167,10 @@ x_max = max(rear_x, front_x) + window_front + 4
 1. 位姿：取概率最高且非空的预测轨迹。`t` 在首点之前用首点；在末点之后用末速度沿末航向外推；中间线性插值位置，航向按 `NormalizeAngle` 插值。没有轨迹时用常加速度：`x + vx t + ½ ax t²`（`y` 同理），航向用当前 `heading`。
 2. 盒子：四边各加 `obstacle_buffer_m`。半长 `= length/2 + buffer`，半宽 `= width/2 + buffer`。
 3. 四角投影到参考线。**回绕加在 `s` 上，不加在车体 `x` 上**：`s_rel = s - v * t`。AES 之后参考线相对车头有偏航，减 `x` 会把 `v t sin(heading)` 漏进 `l`。
-4. 只统计 `s_rel ∈ [s_min, s_max]` 的角。至少一个角在窗内，才占用这些角的 `[min l, max l]`。窗内一个角都没有则本时刻不占。
+4. 只统计 `s_rel ∈ [s_min, s_max]` 的角（短窗）。至少一个角在窗内，才占用这些角的 `[min l, max l]`。窗内一个角都没有则本时刻不占。
 5. 夹到 `[-domain, +domain]`，宽度 `< 1 mm` 丢掉。
 
-时域内只要某一时刻进窗，该 `l` 就进入并集。`t=0` 在窗外、2 s 内会进来的运动障碍要占。
+时域内只要某一时刻进窗，该 `l` 就进入并集。`t=0` 在窗外、2 s 内会进来的运动障碍要占。不信 2 s 之后的切入口。
 
 ## 4. 合并与补集
 

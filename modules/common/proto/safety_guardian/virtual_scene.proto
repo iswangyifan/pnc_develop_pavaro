@@ -4,7 +4,10 @@ package deepway.safety_guardian;
 
 // Ego-relative virtual obstacle library for Safety Guardian debug.
 // Pose is vehicle-frame Cartesian, not Frenet: x forward, y left.
-// Do not publish these objects onto /perception/em/prediction.
+// Motion frame defaults to VEHICLE: actions stay in the spawn-time vehicle
+// frame and that frame coasts at spawn ego speed (relative motion).
+// frame=WORLD: spawn/targets are converted at trigger, then integrated in
+// world (absolute motion). Do not publish onto /perception/em/prediction.
 // Virtual OCC is not generated or published.
 
 // Runtime trigger lives in safety_guardian.conf (`virtual_scene.trigger`),
@@ -47,6 +50,10 @@ message VirtualSceneMotion {
     BRAKE = 8;         // 遗留：沿当前航向刹车
     CRUISE = 9;        // 遗留：沿当前航向匀速
   }
+  enum Frame {
+    VEHICLE = 0;  // 触发时刻自车系相对运动（默认）
+    WORLD = 1;    // 触发后世界系绝对运动
+  }
   optional Type type = 1 [default = CONSTANT_VELOCITY];
   optional double target_y_m = 2 [default = 0.0];
   optional double duration_sec = 3 [default = 3.0];
@@ -57,6 +64,7 @@ message VirtualSceneMotion {
   // End speed for ACCELERATE / BRAKE. Unset: ACCELERATE uncapped, BRAKE to 0.
   optional double target_speed_mps = 7;
   optional double accel_mps2 = 8 [default = 1.5];
+  optional Frame frame = 9 [default = VEHICLE];
 }
 
 message VirtualSceneActionLine {

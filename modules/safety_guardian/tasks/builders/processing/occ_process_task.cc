@@ -16,14 +16,6 @@ namespace {
 
 constexpr double kDefaultDynamicOccSpeedThresholdMps = 0.2;
 constexpr double kMinimumOccPolygonAreaM2 = 1.0e-6;
-// Perception type BARRIER + subtype ST_BARRIER.
-constexpr uint32_t kOccGuardrailType = 3;
-constexpr uint32_t kOccGuardrailSubType = 28;
-
-bool IsOccGuardrail(const WorldModelOccPolygon& polygon) {
-  return polygon.type == kOccGuardrailType &&
-         polygon.sub_type == kOccGuardrailSubType;
-}
 
 std::size_t FinitePointCount(const WorldModelOccPolygon& polygon) {
   return static_cast<std::size_t>(std::count_if(

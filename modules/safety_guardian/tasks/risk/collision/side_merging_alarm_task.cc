@@ -240,7 +240,10 @@ SideMergingAlarmTask::SideMergingAlarmTask(
 
 bool SideMergingAlarmTask::Init() { return true; }
 
-void SideMergingAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
+void SideMergingAlarmTask::Reset() {
+  consecutive_hit_frames_ = 0;
+  confirmation_.Reset();
+}
 
 bool SideMergingAlarmTask::EvaluateLeft(
     const WorldModelObstacle& obstacle, const EgoState& ego,
@@ -264,10 +267,12 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   SideMergingAlarmConfig config;
   double ego_half_width_m = 1.3;
+  EgoGeometryConfig ego_geometry;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_merging;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
+    ego_geometry = root.ego_geometry;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -275,7 +280,7 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   alarm->active = false;
 
   if (!config.enabled) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "side merging enabled=N miss=disabled";
     return true;
   }
@@ -283,14 +288,14 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
   if (!std::isfinite(ego_speed_mps) ||
       ego_speed_mps <= config.min_ego_speed_mps) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "side merging miss=ego_speed " << ego_speed_mps << "/"
            << config.min_ego_speed_mps;
     return true;
   }
 
   if (config.require_lane_merge_context && !HasLaneMergeContext(*frame)) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "side merging: active=N miss=no_lane_merge_context";
     return true;
   }
@@ -302,6 +307,14 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t raw_pred_n =
       frame->world_model().QueryPredictionObstacles().size();
 
+  const RiskConfig risk_config =
+      injector_ != nullptr && injector_->internal() != nullptr
+          ? injector_->internal()->config().risk
+          : RiskConfig{};
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
+  confirmation_.BeginFrame(frame->timestamp_sec(),
+                           risk_config.confirmation_max_gap_sec);
   bool raw_hit = false;
   bool hit_left = false;
   bool hit_right = false;
@@ -318,13 +331,6 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   for (const auto& obstacle : processed) {
     if (!classified_alarm::IsVehicle(obstacle)) {
-      continue;
-    }
-    if (config.suppress_when_potential_cut_in &&
-        classified_alarm::HasLedgerTypeForTarget(
-            frame->safety_codriver_model().risk_ledger,
-            RiskType::POTENTIAL_CUT_IN, obstacle.id)) {
-      ADEBUG << "side merging skip id=" << obstacle.id << " cut_in";
       continue;
     }
 
@@ -440,7 +446,21 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " ttc_coll=" << MetricStr(ttc_coll)
            << " contact=" << contact;
 
+    severity =
+        classified_alarm::CapLateralObstacleEvidenceSeverity(
+            severity, obstacle, ego_geometry,
+            frame->ego_model().HasChassis() &&
+                frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
+    const bool critical =
+        (left_coll || right_coll) &&
+        classified_alarm::IsCriticalCollision(
+            severity, obstacle, config.critical_ttc_coll_sec);
+    if (!confirmation_.Observe(
+            obstacle.id, required_frames, critical,
+            risk_config.critical_confirm_frames)) {
+      continue;
+    }
     if (left_hit) {
       hit_left = true;
     }
@@ -462,16 +482,17 @@ bool SideMergingAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
   }
 
-  if (raw_hit) {
-    ++consecutive_hit_frames_;
-  } else {
-    consecutive_hit_frames_ = 0;
-  }
-
-  const std::size_t required_frames =
-      std::max<std::size_t>(1, config.consecutive_frames);
-  alarm->active = consecutive_hit_frames_ >= required_frames;
+  confirmation_.EndFrame();
+  consecutive_hit_frames_ = confirmation_.Count(hit_id);
+  alarm->active = best_severity != RiskSeverity::NONE;
   if (alarm->active) {
+    // Suppress the duplicate class lamp only; always retain the risk evidence.
+    if (config.suppress_when_potential_cut_in &&
+        classified_alarm::HasEqualOrHigherLedgerTypeForTarget(
+            frame->safety_codriver_model().risk_ledger,
+            RiskType::POTENTIAL_CUT_IN, hit_id, best_severity)) {
+      alarm->active = false;
+    }
     if (hit_left) {
       alarms->left_warn.active = true;
     }

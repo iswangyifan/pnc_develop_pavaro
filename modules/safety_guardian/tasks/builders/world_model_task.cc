@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace deepway {
@@ -169,7 +170,9 @@ WorldModelObstacle ToWorldModelObstacle(
 
 void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
                                bool is_virtual, double lateral_buffer_m,
-                               WorldModel* world_model) {
+                               WorldModel* world_model, double now,
+                               double timeout, double future_tolerance,
+                               const std::unordered_map<uint32_t, double>& times) {
   if (world_model == nullptr) {
     return;
   }
@@ -179,6 +182,22 @@ void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
   for (const auto& prediction_obstacle : snapshot.prediction_obstacle()) {
     WorldModelObstacle world_obstacle =
         ToWorldModelObstacle(prediction_obstacle, is_virtual);
+    const auto time_it = times.find(world_obstacle.id);
+    world_obstacle.has_measurement_timestamp = true;
+    world_obstacle.measurement_timestamp_sec = time_it != times.end()
+        ? time_it->second
+        : snapshot.header().has_timestamp_sec()
+            ? snapshot.header().timestamp_sec()
+            : std::numeric_limits<double>::quiet_NaN();
+    const double measurement_time = world_obstacle.measurement_timestamp_sec;
+    // Apply the same gate to every timestamped target. Missing measurement
+    // time remains invalid for history/pose matching, never replaced by now.
+    if ((time_it != times.end() || snapshot.header().has_timestamp_sec()) &&
+        (!std::isfinite(measurement_time) || measurement_time <= 0.0 ||
+         now - measurement_time > timeout ||
+         measurement_time > now + std::max(0.0, future_tolerance))) {
+      continue;
+    }
     ApplyTargetLateralBuffer(lateral_buffer_m, &world_obstacle);
     world_model->prediction_obstacles.emplace_back(std::move(world_obstacle));
   }
@@ -847,13 +866,16 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool prediction_fresh =
       IsFresh(input_snapshot.prediction, frame->timestamp_sec(),
               config.topic_timeout_sec);
-  if (prediction_fresh) {
-    AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
-                              lateral_buffer_m, world_model);
-  }
+  AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
+                            lateral_buffer_m, world_model, frame->timestamp_sec(),
+                            config.topic_timeout_sec,
+                            config.prediction_future_tolerance_sec, {});
   if (input_snapshot.has_virtual_prediction) {
     AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
-                              0.0, world_model);
+                              lateral_buffer_m, world_model, frame->timestamp_sec(),
+                              config.topic_timeout_sec,
+                              config.prediction_future_tolerance_sec,
+                              input_snapshot.virtual_prediction_measurement_times);
   }
 
   if (prediction_fresh) {

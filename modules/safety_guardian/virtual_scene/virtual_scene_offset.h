@@ -5,6 +5,8 @@
 #ifndef SAFETY_GUARDIAN_VIRTUAL_SCENE_VIRTUAL_SCENE_OFFSET_H_
 #define SAFETY_GUARDIAN_VIRTUAL_SCENE_VIRTUAL_SCENE_OFFSET_H_
 
+#include <unordered_map>
+
 #include "common/config/safety_guardian_config.h"
 #include "prediction_obstacle.pb.h"
 #include "virtual_scene/virtual_scene_engine.h"
@@ -19,7 +21,8 @@ namespace safety_guardian {
 // objects can coexist).
 void AppendLateralOffsetObstacles(
     const VirtualSceneRuntimeConfig& config, const VirtualSceneEgoInput& ego,
-    const pnc::PredictionObstacles& input, pnc::PredictionObstacles* dest);
+    const pnc::PredictionObstacles& input, pnc::PredictionObstacles* dest,
+    std::unordered_map<uint32_t, double>* measurement_times = nullptr);
 
 }  // namespace safety_guardian
 }  // namespace deepway

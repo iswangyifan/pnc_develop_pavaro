@@ -22,6 +22,7 @@ namespace geom = ::deepway::safety_guardian::geometry;
 constexpr double kRearWindowM = 5.0;
 constexpr double kFrontWindowMinM = 5.0;
 constexpr double kFrontWindowTimeSec = 0.5;
+constexpr double kStaticFrontWindowTimeSec = 3.0;
 constexpr double kHorizonSec = 2.0;
 constexpr double kSampleDtSec = 0.2;
 constexpr double kBoundarySampleStepM = 2.0;
@@ -32,6 +33,7 @@ constexpr int kMaxBoundarySamplesPerLine = 400;
 // Local segment window for projection (ref is ~2 m spaced).
 constexpr std::size_t kProjectNeighborSegments = 3;
 constexpr double kBoundaryXPadM = 4.0;
+constexpr uint32_t kPrimaryDebugObstacle = 1;
 
 struct RefVertex {
   double x = 0.0;
@@ -375,6 +377,30 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
   emit(hard_points.back());
 }
 
+void AppendDownsampledOccGuardrail(const WorldModelOccPolygon& polygon,
+                                   double x_min, double x_max,
+                                   std::vector<geom::Point2D>* samples) {
+  if (!IsOccGuardrail(polygon) || samples == nullptr) {
+    return;
+  }
+  WorldModelLaneLine line;
+  line.type = "GUARDRAIL";
+  line.points.reserve(polygon.points.size());
+  for (const auto& point : polygon.points) {
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+      continue;
+    }
+    WorldModelLanePoint lane_point;
+    lane_point.x = point.x;
+    lane_point.y = point.y;
+    line.points.push_back(lane_point);
+  }
+  if (line.points.size() < 2) {
+    return;
+  }
+  AppendDownsampledBoundary(line, x_min, x_max, samples);
+}
+
 bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
                       SamplePose* pose) {
   if (pose == nullptr) {
@@ -488,6 +514,11 @@ void OccupyBoundaries(const WorldModel& world_model,
     }
     AppendDownsampledBoundary(line, x_min, x_max, &samples);
   }
+  if (world_model.HasProcessedOccPolygons()) {
+    for (const auto& polygon : world_model.QueryProcessedOccPolygons()) {
+      AppendDownsampledOccGuardrail(polygon, x_min, x_max, &samples);
+    }
+  }
   if (result != nullptr) {
     result->boundary_sample_count = static_cast<int>(samples.size());
   }
@@ -527,6 +558,10 @@ const std::vector<WorldModelObstacle>& ObstaclesForFreeL(
   }
   static const std::vector<WorldModelObstacle> kEmpty;
   return kEmpty;
+}
+
+bool IsPrimaryDebugObstacle(const WorldModelObstacle& obstacle) {
+  return obstacle.is_debug_obstacle == kPrimaryDebugObstacle;
 }
 
 }  // namespace
@@ -586,8 +621,11 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   result.ego_l_m = ego_l;
   result.window_front_m =
       std::max(kFrontWindowMinM, speed_mps * kFrontWindowTimeSec);
+  const double static_window_front_m =
+      std::max(kFrontWindowMinM, speed_mps * kStaticFrontWindowTimeSec);
   const double s_min = rear_s - result.window_back_m;
   const double s_max = front_s + result.window_front_m;
+  const double static_s_max = front_s + static_window_front_m;
   const double x_min =
       std::min(ego_rear_x_m, ego_front_x_m) - result.window_back_m - kBoundaryXPadM;
   const double x_max =
@@ -596,6 +634,9 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   std::vector<const WorldModelObstacle*> moving;
   std::vector<const WorldModelObstacle*> static_obstacles;
   for (const auto& obstacle : ObstaclesForFreeL(world_model)) {
+    if (!IsPrimaryDebugObstacle(obstacle)) {
+      continue;
+    }
     if (obstacle.is_static) {
       static_obstacles.push_back(&obstacle);
     } else {
@@ -608,10 +649,10 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   occupied.reserve(moving.size() * 11 + static_obstacles.size() + 4);
   OccupyBoundaries(world_model, reference, s_min, s_max, x_min, x_max,
                    result.lateral_domain_m, &result, &occupied);
-  // Static obstacles: current pose only (t = 0), no future sampling.
+  // Static obstacles: current pose only (t = 0), 3s spatial window.
   for (const auto* obstacle : static_obstacles) {
     OccupyObstacleAtTime(*obstacle, reference, /*time_sec=*/0.0, speed_mps,
-                         s_min, s_max, result.obstacle_buffer_m,
+                         s_min, static_s_max, result.obstacle_buffer_m,
                          result.lateral_domain_m, &occupied);
   }
   const int sample_count =

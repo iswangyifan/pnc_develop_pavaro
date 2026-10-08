@@ -46,14 +46,6 @@ bool Contains(const std::string& value, const std::string& pattern) {
   return value.find(pattern) != std::string::npos;
 }
 
-constexpr uint32_t kOccGuardrailType = 3;
-constexpr uint32_t kOccGuardrailSubType = 28;
-
-bool IsOccGuardrail(const WorldModelOccPolygon& polygon) {
-  return polygon.type == kOccGuardrailType &&
-         polygon.sub_type == kOccGuardrailSubType;
-}
-
 bool IsRoadBoundaryType(const std::string& type) {
   return Contains(type, "ROAD_BOUNDARY") || Contains(type, "CURB") ||
          Contains(type, "GUARDRAIL");

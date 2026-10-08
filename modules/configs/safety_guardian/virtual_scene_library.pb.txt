@@ -1,6 +1,9 @@
 # Safety Guardian virtual scene library.
 # Set virtual_scene.active_scenario_id and virtual_scene.trigger in
-# safety_guardian.conf. Suggested active_scenario_id: 8
+# safety_guardian.conf. Suggested active_scenario_id: 10
+#
+# action.frame defaults to VEHICLE (relative, spawn-time vehicle frame).
+# Use WORLD frame for absolute world-frame motion after trigger.
 
 category: "front"
 category: "cut_in"
@@ -8,6 +11,7 @@ category: "rear"
 category: "occupancy"
 category: "AEB"
 category: "LTCP"
+category: "VRU"
 
 scenario {
   id: 1
@@ -121,6 +125,34 @@ scenario {
     spawn { x_m: 0 y_m: 2.7 heading_offset_rad: 0 }
     speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
     action { type: MOVE_TO duration_sec: 3 target_x_m: 70 target_y_m: 0 }
+    lifetime_sec: 12
+  }
+}
+
+scenario {
+  id: 9
+  name: "vru_hengchuan"
+  category: "VRU"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 5 sub_type: 19 length: 0.6 width: 0.6 height: 1.7 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 30 y_m: -4 heading_offset_rad: 0 }
+    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }
+    action { type: MOVE_TO duration_sec: 4 target_x_m: 30 target_y_m: 0 }
+    lifetime_sec: 12
+  }
+}
+
+scenario {
+  id: 10
+  name: "vru_hengchuan_world"
+  category: "VRU"
+  object {
+    id: 99991
+    shape { kind: PREDICTION type: 5 sub_type: 19 length: 0.6 width: 0.6 height: 1.7 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 15 y_m: -4 heading_offset_rad: 0 }
+    speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 1.5 }
+    action { type: MOVE_TO duration_sec: 4 target_x_m: 15 target_y_m: 0 frame: WORLD }
     lifetime_sec: 12
   }
 }

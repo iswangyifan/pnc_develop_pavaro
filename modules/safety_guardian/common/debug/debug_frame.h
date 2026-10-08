@@ -13,6 +13,7 @@
 #include "common/action/trajectory_tracking_control.h"
 #include "common/action/trajectory_response.h"
 #include "common/debug/collision_event_debug.h"
+#include "common/debug/frenet_fit_debug.h"
 #include "common/guardian/guardian_output.h"
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
@@ -159,9 +160,22 @@ struct DebugObstacle {
   double fitted_vx = 0.0;
   double fitted_vy = 0.0;
   double fitted_heading = 0.0;
+  FrenetFitDebug frenet_fit;
   bool has_fitted_velocity = false;
   std::string velocity_source;
   std::vector<DebugPoint2D> history_ego_frame;
+  double history_timestamp_sec = 0.0;
+  double history_span_sec = 0.0;
+  bool history_motion_valid = false;
+  bool history_dimensions_stable = false;
+  double history_speed_mps = 0.0;
+  double history_displacement_m = 0.0;
+  double history_fit_residual_m = 0.0;
+  std::string history_motion_state = "unknown";
+  std::string history_motion_state_source = "unknown";
+  bool history_is_static = false;
+  bool legacy_is_static = false;
+
   bool has_acceleration = false;
   double ax = 0.0;
   double ay = 0.0;
@@ -193,9 +207,14 @@ struct DebugObstacle {
   uint32_t message_source = 0;
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
+  bool has_measurement_timestamp = false;
+  double measurement_timestamp_sec = 0.0;
   std::vector<DebugPoint2D> polygon;
   std::vector<DebugPoint2D> polygon_points;
   std::vector<PredictionTrajectory> prediction_trajectories;
+  std::string collision_prediction_source;
+  std::string collision_prediction_reason;
+  std::vector<PredictionTrajectory> collision_prediction_trajectories;
   DebugCollisionInfo collision_info;
   DebugObstacleRegion region;
 };

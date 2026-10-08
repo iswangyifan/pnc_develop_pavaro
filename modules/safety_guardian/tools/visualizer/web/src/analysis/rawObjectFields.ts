@@ -505,6 +505,8 @@ export function obstacleInfoFields(
       label: "v_source",
       value: formatValue(obstacle.velocity_source),
     },
+    { label: "Measurement Time", value: obstacle.has_measurement_timestamp
+        ? formatMetric(obstacle.measurement_timestamp_sec, 6, "s") : "-" },
     {
       label: "(native_vx,vy)",
       value: formatMetricPair(obstacle.native_vx, obstacle.native_vy, 2, "m/s"),
@@ -521,6 +523,18 @@ export function obstacleInfoFields(
       label: "fitted_heading",
       value: formatMetric(obstacle.fitted_heading, 3, "rad"),
     },
+    { label: "Frenet Fit", value: obstacle.frenet_fit == null ? "-" :
+        `${obstacle.frenet_fit.mode}: ${obstacle.frenet_fit.reason}` },
+    { label: "Fit Reference", value: obstacle.frenet_fit == null ? "-" :
+        `${obstacle.frenet_fit.reference_type} / ${obstacle.frenet_fit.reference_id}` },
+    { label: "Fit (s_dot,l_dot)", value: formatMetricPair(
+        obstacle.frenet_fit?.s_dot, obstacle.frenet_fit?.l_dot, 2, "m/s") },
+    { label: "Fit Residual (s,l)", value: formatMetricPair(
+        obstacle.frenet_fit?.s_residual_m, obstacle.frenet_fit?.l_residual_m, 3, "m") },
+    { label: "Fit Samples / Span", value: obstacle.frenet_fit == null ? "-" :
+        `${obstacle.frenet_fit.history.length} / ${formatMetric(obstacle.frenet_fit.span_sec, 2, "s")}` },
+    { label: "Fit ROI / Truncated", value: obstacle.frenet_fit == null ? "-" :
+        `${obstacle.frenet_fit.in_roi} / ${obstacle.frenet_fit.truncated}` },
     {
       label: "has_fitted",
       value:
@@ -562,6 +576,10 @@ export function obstacleInfoFields(
               2,
               "m/s",
             ),
+    },
+    {
+      label: "Collision trajectory",
+      value: `${obstacle.collision_prediction_source ?? "legacy"} · ${obstacle.collision_prediction_reason ?? "-"}`,
     },
     {
       label: "(raw_vx,raw_vy)",

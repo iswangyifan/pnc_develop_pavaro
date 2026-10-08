@@ -236,7 +236,7 @@ void TestSceneFiltersStaticFarObstacleButKeepsDynamicFutureOverlap() {
   ego_geometry.ego_front_offset_m = 2.0;
   ego_geometry.ego_rear_offset_m = 1.0;
   SafetyGuardianConfig scene_config;
-  scene_config.occ_collision.search_candidate_occ_enabled = true;
+  scene_config.lateral_escape.search_candidate_occ_enabled = true;
   const auto obstacles =
       CollectLateralEscapeObstaclePolygons(world_model, scene_config);
   ExpectTrue(obstacles.size() == 4,
@@ -274,7 +274,7 @@ void TestSceneSkipsOccWhenCollisionDisabled() {
       MakeOccBox(23.0, -2.4, 2.0, 1.0));
 
   SafetyGuardianConfig config;
-  config.occ_collision.search_candidate_occ_enabled = false;
+  config.lateral_escape.search_candidate_occ_enabled = false;
   config.occ_collision.collision_enabled = true;
   const auto obstacles =
       CollectLateralEscapeObstaclePolygons(world_model, config);
@@ -282,7 +282,7 @@ void TestSceneSkipsOccWhenCollisionDisabled() {
              "disabled OCC search polygons must not enter lateral-escape clearance");
 
   SafetyGuardianConfig independent;
-  independent.occ_collision.search_candidate_occ_enabled = true;
+  independent.lateral_escape.search_candidate_occ_enabled = true;
   independent.occ_collision.collision_enabled = false;
   const auto with_occ =
       CollectLateralEscapeObstaclePolygons(world_model, independent);
@@ -309,7 +309,7 @@ void TestSceneUsesClassifiedOccPolygonsWhenAvailable() {
 
   EgoGeometryConfig ego_geometry;
   SafetyGuardianConfig scene_config;
-  scene_config.occ_collision.search_candidate_occ_enabled = true;
+  scene_config.lateral_escape.search_candidate_occ_enabled = true;
   const auto obstacles =
       CollectLateralEscapeObstaclePolygons(world_model, scene_config);
   ExpectTrue(obstacles.size() == 2,
@@ -454,17 +454,42 @@ void TestCandidateCollisionHorizonIgnoresLaterOnPathObstacle() {
   ExpectTrue(!near_option.valid,
              "obstacle inside 2s candidate horizon should block");
 
-  std::vector<LateralEscapeObstaclePolygon> far_obstacles;
-  LateralEscapeObstaclePolygon far;
-  far.polygon = geom::BuildOrientedBox({35.0, 0.0}, 0.0, 1.0, 1.0);
-  far_obstacles.emplace_back(far);
-  LateralEscapeSideDebug far_debug;
-  const auto far_option = EvaluateLateralEscapeOptionWithDynamics(
-      world_model, ego_model, {}, {}, far_obstacles, escape_config,
+  std::vector<LateralEscapeObstaclePolygon> mid_static_obstacles;
+  LateralEscapeObstaclePolygon mid_static;
+  mid_static.polygon = geom::BuildOrientedBox({25.0, 0.0}, 0.0, 1.0, 1.0);
+  mid_static_obstacles.emplace_back(mid_static);
+  LateralEscapeSideDebug mid_static_debug;
+  const auto mid_static_option = EvaluateLateralEscapeOptionWithDynamics(
+      world_model, ego_model, {}, {}, mid_static_obstacles, escape_config,
       ego_geometry, EgoCapabilityLimits{}, TrailerCollisionConfig{}, 1, 0.2,
-      deadline, &far_debug);
-  ExpectTrue(far_option.valid,
-             "obstacle after 2s candidate horizon should not block");
+      deadline, &mid_static_debug);
+  ExpectTrue(!mid_static_option.valid,
+             "static obstacle inside 3s candidate horizon should block");
+
+  std::vector<LateralEscapeObstaclePolygon> far_static_obstacles;
+  LateralEscapeObstaclePolygon far_static;
+  far_static.polygon = geom::BuildOrientedBox({35.0, 0.0}, 0.0, 1.0, 1.0);
+  far_static_obstacles.emplace_back(far_static);
+  LateralEscapeSideDebug far_static_debug;
+  const auto far_static_option = EvaluateLateralEscapeOptionWithDynamics(
+      world_model, ego_model, {}, {}, far_static_obstacles, escape_config,
+      ego_geometry, EgoCapabilityLimits{}, TrailerCollisionConfig{}, 1, 0.2,
+      deadline, &far_static_debug);
+  ExpectTrue(far_static_option.valid,
+             "static obstacle after 3s candidate horizon should not block");
+
+  std::vector<LateralEscapeObstaclePolygon> far_moving_obstacles;
+  LateralEscapeObstaclePolygon far_moving;
+  far_moving.polygon = geom::BuildOrientedBox({35.0, 0.0}, 0.0, 1.0, 1.0);
+  far_moving.has_velocity = true;
+  far_moving_obstacles.emplace_back(far_moving);
+  LateralEscapeSideDebug far_moving_debug;
+  const auto far_moving_option = EvaluateLateralEscapeOptionWithDynamics(
+      world_model, ego_model, {}, {}, far_moving_obstacles, escape_config,
+      ego_geometry, EgoCapabilityLimits{}, TrailerCollisionConfig{}, 1, 0.2,
+      deadline, &far_moving_debug);
+  ExpectTrue(far_moving_option.valid,
+             "moving obstacle after 2s candidate horizon should not block");
 }
 
 void TestLtcpQuinticAvoidancePathConnectsEgoToOffsetLead() {
@@ -1657,7 +1682,7 @@ void TestTrackingFailsafeOnLateralTrackingError() {
   frame.mutable_ego_model()->has_state = false;
   frame.mutable_ego_model()->has_capability_limits = true;
   frame.mutable_ego_model()->capability_limits.valid = true;
-  frame.mutable_ego_model()->capability_limits.max_brake_deceleration_mps2 = 5.0;
+  frame.mutable_ego_model()->capability_limits.max_brake_deceleration_mps2 = -5.0;
   auto* selected = frame.mutable_safety_codriver_model()
                        ->action_workspace.mutable_selected_trajectory();
   *selected = BuildTrackerTestTrajectory();

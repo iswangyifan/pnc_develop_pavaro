@@ -885,7 +885,7 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
 
 void TestEgoCapabilityLimitsTask() {
   SafetyGuardianConfig config;
-  config.ego_capability_limits.max_brake_deceleration_mps2 = 5.0;
+  config.ego_capability_limits.max_brake_deceleration_mps2 = -5.0;
   config.ego_capability_limits.brake_reaction_time_sec = 0.3;
   config.ego_capability_limits.minimum_stop_distance_m = 1.0;
 
@@ -902,6 +902,8 @@ void TestEgoCapabilityLimitsTask() {
   ExpectTrue(envelope.valid, "safety envelope should be valid");
   ExpectNear(envelope.speed_mps, 10.0, 1.0e-9, "safety envelope speed");
   ExpectNear(envelope.hard_stop_distance_m, 14.0, 1.0e-9, "hard stop distance");
+  ExpectNear(envelope.max_brake_deceleration_mps2, -5.0, 1.0e-9,
+             "signed max brake decelerate");
   ExpectNear(envelope.min_allowed_decelerate_mps2, -5.0, 1.0e-9,
              "minimum allowed decelerate");
   const auto &ego_model = frame.ego_model();
@@ -1466,7 +1468,7 @@ void TestPlanningPathSkipsOccWhenCollisionDisabled() {
              "OCC on the planning path is imminent when C2 OCC scan is on");
 
   SafetyGuardianConfig disabled;
-  disabled.occ_collision.planning_path_collision_enabled = false;
+  disabled.lateral_escape.planning_path_occ_enabled = false;
   disabled.occ_collision.collision_enabled = true;
   ExpectTrue(!PlanningPathHasImminentCollision(frame, disabled),
              "C2 OCC scan off must not make planning path imminent");
@@ -1715,6 +1717,10 @@ void TestIsSearchFsmActiveUsesPlanningPathWhileFollowing() {
 
   auto injector = MakeInjector();
   AddImminentFrontEvidence(&frame);
+  frame.set_sequence_num(0);
+  ExpectTrue(!IsSearchFsmActive(frame, injector->internal().get()),
+             "first imminent frame should wait for entry confirmation");
+  frame.set_sequence_num(1);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "IDLE + evidence>=IMMINENT should enter ACTIVE");
   ExpectTrue(injector->internal()->search_fsm_state() ==
@@ -1754,6 +1760,9 @@ void TestIsSearchFsmActiveUsesPlanningPathWhileFollowing() {
              "after exit, planning collision alone must not re-enter");
   AddImminentFrontEvidence(&frame);
   frame.set_sequence_num(7);
+  ExpectTrue(!IsSearchFsmActive(frame, injector->internal().get()),
+             "re-entry requires a first confirmation frame");
+  frame.set_sequence_num(8);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "after exit, evidence>=IMMINENT should re-enter ACTIVE");
 
@@ -1761,25 +1770,26 @@ void TestIsSearchFsmActiveUsesPlanningPathWhileFollowing() {
   frame.mutable_safety_codriver_model()->risk_ledger.Clear();
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
-  frame.set_sequence_num(8);
+  frame.set_sequence_num(9);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "first clear frame after re-enter should still hold");
   AddProcessedOnPathBox(&frame, 8.0, 0.0);
-  frame.set_sequence_num(9);
+  frame.set_sequence_num(10);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "a new planning collision should reset the clear-frame count");
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   AddProcessedOnPathBox(&frame, 8.0, 20.0);
-  frame.set_sequence_num(10);
+  frame.set_sequence_num(11);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "clear count should restart after a collision interrupt");
 
   SafetyGuardianConfig one_frame;
   one_frame.lateral_escape.planning_clear_confirm_frames = 1;
   auto one_frame_injector = MakeInjector(one_frame);
+  one_frame_injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   CaptureFollowedEscapePath(one_frame_injector->internal().get(), frame,
                             escape);
-  frame.set_sequence_num(11);
+  frame.set_sequence_num(12);
   ExpectTrue(
       !IsSearchFsmActive(frame, one_frame_injector->internal().get()),
       "planning_clear_confirm_frames=1 should cancel on the first clear frame");

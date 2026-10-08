@@ -12,18 +12,21 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Project moving-obstacle corners (over t = 0..horizon) and static-obstacle
-// corners (t = 0 only), plus downsampled road boundaries, onto the
-// /pnc/ref_lines LEAD_VEHICLE reference, then return the complement of the
-// occupied l union.
+// Project moving-obstacle corners (over t = 0..2s) and static-obstacle
+// corners (t = 0 only, s window v*3s), plus downsampled road boundaries
+// and OCC guardrail polylines (v*0.5s window), onto the /pnc/ref_lines
+// LEAD_VEHICLE reference, then return the complement of the occupied l union.
+// Prediction obstacles occupy only when is_debug_obstacle == 1. Other OCC
+// polygons are ignored.
 // ego_front_x_m / ego_rear_x_m are vehicle-frame longitudinal bumper positions
 // at t = 0 (+x forward; rear is typically negative). At each sample
 // t = 0..horizon, predicted poses stay in the current vehicle frame; ego
 // travel is subtracted from lead-Frenet s (not vehicle x) so a heading offset
 // between ego and the lead does not leak into occupied l. The compensated s is
-// tested against [rear - 5m, front + max(5m, v * 0.5s)]. Occupied l is the
-// union over t (static contributes only t = 0). Obstacle boxes are four-side
-// inflated by obstacle_buffer_m (SearchSpaceTask passes
+// tested against [rear - 5m, front + max(5m, v * 0.5s)] for movers/boundaries
+// and [rear - 5m, front + max(5m, v * 3s)] for static obstacles. Occupied l is
+// the union over t (static contributes only t = 0). Obstacle boxes are
+// four-side inflated by obstacle_buffer_m (SearchSpaceTask passes
 // lateral_escape.occupied_obstacle_buffer_m). lateral_domain_m clips
 // occupied/passable to [-domain, +domain] (SearchSpaceTask passes
 // lateral_escape.lateral_domain_m; <=0 falls back to 12).

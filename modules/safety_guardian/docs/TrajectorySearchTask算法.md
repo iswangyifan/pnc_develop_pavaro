@@ -67,7 +67,8 @@ flowchart TD
 | 规划清确认帧 | `lateral_escape.planning_clear_confirm_frames` | 3 | 外层 C2 |
 | 规划路径即将碰撞 TTC | `lateral_escape.planning_collision_ttc_sec` | 4.0 s | C2 `PlanningPathHasImminentCollision` |
 | 逃逸路径即将碰撞 TTC | 代码 `kDefaultImminentCollisionTtcSec` | 2.0 s | C5 `EscapePathHasImminentCollision` |
-| 候选路径碰撞时域 | `lateral_escape.candidate_collision_horizon_sec` | 2.0 s | SEARCH 评价 LTCP 候选；`<0` 关闭时域帽 |
+| 候选路径碰撞时域（运动） | `lateral_escape.candidate_collision_horizon_sec` | 2.0 s | SEARCH 评价 LTCP 候选对**运动**多边形；`<0` 时运动/静物都关闭时域帽 |
+| 候选路径碰撞时域（静物） | 代码 `kCandidateStaticCollisionHorizonSec` | 3.0 s | SEARCH 对 `!has_velocity`（processed `is_static` / 静态 OCC）用 3 s；`<0` 的运动帽关闭时静物也不再单独加帽 |
 | 搜索/LTCP 路程帽 | `lateral_escape.max_consider_path_s_m` | 40 m | 搜索轨迹与候选采样上限 |
 | C2 规划路径 OCC | `lateral_escape.planning_path_occ_enabled` | **true** | false 时 C2 只查 prediction，不扫 OCC |
 | C5 当前逃逸路径 OCC | `lateral_escape.current_escape_occ_enabled` | **true** | false 时 C5 只查 prediction，不扫 OCC |
@@ -77,8 +78,11 @@ flowchart TD
 | Stanley | `lateral_escape.stanley_controller_conf_file` | Tracking 用 | 本 Task 不读 |
 | 目标 l 限速 | `lateral_escape.target_l_slew_mps` | 0.6 m/s | 触发证据 `severity` 不是 CRITICAL 时，`current_target_l` 向搜索 `target_l` 靠近的 `|dl/dt|`；`≤0` 则本帧贴到 `target_l`（旧行为） |
 | CRITICAL 时目标 l 限速 | `lateral_escape.target_l_slew_escape_mps` | 1.5 m/s | 触发证据 `evidence.severity == CRITICAL` 时用这个；`≤0` 则仍用 `target_l_slew_mps` |
+| 停稳余量 d_s 相对速度 | `lon_brake.safety_dist_speed_kph` | 0,10,20,40,60,80 km/h | 与 `safety_dist_m` 等长查表 |
+| 停稳余量 d_s | `lon_brake.safety_dist_m` | 2.0 / 3.5 m | 智能刹与 S-DECEL：`s_brake = gap − d_s − 0.4 v_rel`；两端外取端点，中间线性插值 |
+| 减速度增益 | `lon_brake.decel_gain` | 1.2 | `a_req` 算出后再乘；补偿执行器偏软。`≤0` 当 1.0 |
 
-智能刹命令减速度夹在 `[1, 4] m/s²`（再受能力上限），反应时间 `0.4 s`，`s_brake` 夹在 `[0.1, 100] m`。前车航向速度 `v_lead` 下限 `-2 m/s`（对向/倒车投影最多按 2 m/s 闭合计入 `v_rel`）；RSS `d_min` 仍按 `max(0, v_lead)`。前车纵向加速度取定位系 `ax/ay` 投到自车航向，只把刹车（夹到 `[-7, 0]`，死区 `0.3`）加进命令，不用 `accel_x_rel`。
+智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(s_{\mathrm{brake}} = gap - d_s - 0.4 v_{\mathrm{rel}}\)，\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（默认 0–40 km/h → 2.0 m，60–80 → 3.5 m），\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `decel_gain`。命令再夹 `[1, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为定位系 `ax/ay` 投到自车航向，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
 
 ## 1. 入口与外层
 
@@ -185,11 +189,11 @@ HOLD 回填铺路径用 `current_target_l`（见 §4.2），不是直接铺到 s
 `SearchFirstFeasibleLatSearch`：
 
 1. 自车预测路径 → 搜索用轨迹点（`Collect` + `BuildLateralEscapeSearchTrajectoryPoints`，路程受 `max_consider_path_s_m`）。
-2. 障碍多边形：`CollectLateralEscapeObstaclePolygons` 始终收 processed prediction；**仅当 `lateral_escape.search_candidate_occ_enabled` 为 true** 才追加 processed OCC。再 `FilterLateralEscapeObstaclePolygonsForSearch`（走廊重叠；动态目标外推时域与下面候选碰撞时域对齐）。
+2. 障碍多边形：`CollectLateralEscapeObstaclePolygons` 始终收 processed prediction；**仅当 `lateral_escape.search_candidate_occ_enabled` 为 true** 才追加 processed OCC。再 `FilterLateralEscapeObstaclePolygonsForSearch`（走廊重叠；动态目标外推 2 s、静物 3 s，与下面候选碰撞时域对齐）。
 3. 截止时刻 = now + 40 ms。
 4. 按 `samples` 顺序调用 `EvaluateLateralEscapeOptionWithDynamics`：
    - 几何：LEAD 参考（或预测路径回退）上的 LTCP 式五次 `l(s)` 逃逸 + 清距 / 路沿 / 实线等（`EvaluateEscapeOption`）
-   - 候选碰撞：沿 LTCP 路径 `QueryPathCollision`，时域 `relative_time ≤ candidate_collision_horizon_sec`（当前 **2 s**），路程仍受 40 m 帽。窗口内净空 ≤ 0 即否掉该候选，**没有**再加一层 TTC。`<0` 时只受路程帽。
+   - 候选碰撞：沿 LTCP 路径 `QueryPathCollision`。运动多边形时域 `relative_time ≤ candidate_collision_horizon_sec`（当前 **2 s**）；静物（`!has_velocity`）**3 s**。路程仍受 40 m 帽。窗口内净空 ≤ 0 即否掉该候选，**没有**再加一层 TTC。配置 `<0` 时运动/静物都只受路程帽。
    - 动力学：曲率、横加、转角/转速、挂车铰接与挂车清距（`ValidateLateralEscapeDynamics`）
    - 超时：该候选失败，继续下一个（不停侧）
 5. **横加超限则停该侧**：相对 **采样原点**（启用种子则为 `seed_l`，否则 `ego_l`）的 l 增大 / l 减小。该方向上横加失败后，**不再评价该方向上 `|l - 原点|` 更大的点**。另一方向照常。种子自身（`l ≈ 原点`）横加失败不停两侧。碰撞、路沿、实线、转角/转速、挂车、超时**不停侧**。无种子时原点是 `ego_l`，与「停更大 LEFT/RIGHT shift」一致。
@@ -197,7 +201,14 @@ HOLD 回填铺路径用 `current_target_l`（见 §4.2），不是直接铺到 s
    - 动力学滚出横加：`lateral acceleration exceeds capability limit`
 6. **第一条 `option.valid`** 即采用：写 `selected` 的 direction、`sticky_target_l_m = option.target_l_m`（搜索目标）、stitch、可行性标记。**候选评价仍按一步铺到 `option.target_l` 的完整 LTCP**（几何 / 碰撞 / 动力学）。发出去的点列再按 §4.2 限速到 `current_target_l` 重铺。不再评价后续样本。有上一拍 sticky 且该点仍可行时，第一条就是它，sticky 不跳到缝 `l=0`。
 
-实际碰撞时长还被自车预测轨迹 `ego_predicted_trajectory.max_horizon_sec`（当前 4 s）卡住：`min(2 s, 40 m / v, 4 s)`。`lat_search` / `lateral_free_l` **不占 OCC**（见 SearchSpaceTask）。
+实际碰撞时长还被自车预测轨迹 `ego_predicted_trajectory.max_horizon_sec`（当前 4 s）和路程帽卡住：
+
+```text
+运动有效时域 ≈ min(2 s, 40 m / v, 4 s)
+静物有效时域 ≈ min(3 s, 40 m / v, 4 s)
+```
+
+`lat_search` / `lateral_free_l` 只另占 OCC **铁栏杆**（见 SearchSpaceTask），普通 OCC 多边形不占。SEARCH 静物 3 s 与 SearchSpace 静物路程窗对齐，避免 `lat_search` 看见了、候选 2 s 又看不见。
 
 当前实现传入的 `prev_stitch` 恒为空结构；连续避让的 stitch 状态主要经 `selected.stitch` → Tracking → `followed.stitch` 跨帧。
 
@@ -228,19 +239,20 @@ current = start + clip(target_l - start, ± v_l·dt)
 
 ### 4.3 碰撞对象与时域
 
-本 Task（含外层 C2）用到的路径碰撞有三处，对象和时域不同。prediction 始终参与；OCC 各用自己的开关，互不影响。`lat_search` / `lateral_free_l` 另算，不占 OCC（见 SearchSpaceTask）。
+本 Task（含外层 C2）用到的路径碰撞有三处，对象和时域不同。prediction 始终参与；OCC 各用自己的开关，互不影响。`lat_search` / `lateral_free_l` 另算，只占 OCC 铁栏杆，不占普通 OCC（见 SearchSpaceTask）。
 
 | 检查 | 入口 | 对象 | 时域 | 否决方式 |
 |---|---|---|---|---|
 | 规划即将碰撞（C2） | `PlanningPathHasImminentCollision` | 规划时间轨迹 vs processed prediction；OCC 受 `lateral_escape.planning_path_occ_enabled` | `planning_collision_ttc_sec` = **4 s**（`<0` 退回 2 s） | TTC 内即将重叠即规划不清 |
 | 当前逃逸即将碰撞（C5） | `EscapePathHasImminentCollision` | 正在跟的逃逸路径（或本帧 guardian 预测）vs 同上；OCC 受 `lateral_escape.current_escape_occ_enabled` | 代码 `kDefaultImminentCollisionTtcSec` = **2 s** | TTC 内即将重叠则不能 HOLD |
-| SEARCH 候选清障 | `ComputeClearanceToPolygons` → `QueryPathCollision` | LTCP 候选路径 vs Collect 多边形（prediction 必收；OCC 受 `lateral_escape.search_candidate_occ_enabled`） | `candidate_collision_horizon_sec` = **2 s**（`relative_time` 帽；`<0` 关闭） | 窗口内净空 ≤ 0 即该候选失败，**不再套一层 TTC** |
+| SEARCH 候选清障 | `ComputeClearanceToPolygons` → `QueryPathCollision` | LTCP 候选路径 vs Collect 多边形（prediction 必收；OCC 受 `lateral_escape.search_candidate_occ_enabled`） | 运动：`candidate_collision_horizon_sec` = **2 s**；静物：代码 **3 s**（`relative_time` 帽；配置 `<0` 关闭） | 窗口内净空 ≤ 0 即该候选失败，**不再套一层 TTC** |
 
 SEARCH 有效时长还被路程帽和自车预测轨迹长度卡住：
 
 ```text
-有效时域 ≈ min(candidate_collision_horizon_sec, max_consider_path_s_m / v, ego_predicted_trajectory.max_horizon_sec)
-         = min(2 s, 40 m / v, 4 s)
+运动 ≈ min(candidate_collision_horizon_sec, max_consider_path_s_m / v, ego_predicted_trajectory.max_horizon_sec)
+     = min(2 s, 40 m / v, 4 s)
+静物 ≈ min(3 s, 40 m / v, 4 s)
 ```
 
 OCC 风险任务用 `occ.collision_enabled`，FreeSpace 静态 OCC 用 `freespace.occ_enabled`，都不在本 Task 内，也不和上表三处共用。
@@ -260,20 +272,27 @@ OCC 风险任务用 `occ.collision_enabled`，FreeSpace 静态 OCC 用 `freespac
 
 ### 5.2 减速度
 
-对齐 lon_safety 风格（正值 m/s²）：
+`a_req` 在 `common/risk/lon_brake_decel.h` 的 `ComputeLonBrakeKinematics`。分类告警 `GradeTtcAndDecelProximity` 用同一个 **未夹上限** 的 `a_req` 去比 3 / 5。
+
+避撞式（正值 m/s²），分母是安全距不是 RSS：
 
 ```text
-v_lead = max(-2, v_along_ego_heading)   # 对向投影最多 -2 m/s
+v_lead = max(-2, v_along_ego_heading)
 v_rel  = max(0, v_ego - v_lead)
-d_min  = RSS(v_ego, max(0, v_lead))     # RSS 仍把前车当非负同向
-s_brake = clamp(gap - d_min - 0.4 * v_rel, 0.1, 100)
-a_kin  = v_rel² / (2 * s_brake)         # 极端近距且车速>1 时直接用上限 4，不再加 a_lead
-a_lead = clamp(ax·cosθ + ay·sinθ, -7, 0)  # 无加速度/非有限/死区<0.3 → 0
-a = a_kin - a_lead                      # 前车在刹（a_lead<0）则命令更大
-a = clamp(a, max(1, min_decel), 4) 再夹能力上限
+d_s    = LonBrakeSafetyDistM(v_rel, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m)
+         # 默认 0–40 km/h → 2.0 m，60–80 → 3.5 m；表空/不等长则回退 RssSafeDistanceBufferM
+s_brake = clamp(gap - d_s - 0.4 * v_rel, 0.1, 100)
+a_kin  = v_rel² / (2 * s_brake)
+a_lead = clamp(ax·cosθ + ay·sinθ, -7, 0)  # 无加速度/非有限/死区<0.3 → 0；加速不减 req
+a_req  = (a_kin - a_lead) * decel_gain    # lon_brake.decel_gain，默认 1.2；≤0 当 1.0
+gap    = FrontHardBrakeGapM               # 当前保险杠间距：SL_s − 前杠 − 沿路径半长；无 Frenet 用 x − 半长 − 前杠。不用未来重叠 path_s
+
+# 仅智能刹命令
+a = 上限 4                                # 仅当 s_brake 已钉在 0.1 且车速>1
+a = clamp(a_req, max(1, min_decel), 4) 再夹能力上限
 ```
 
-证据无效或 gap 无效 → 用上限 4。`min_decel`：有前向 IMM+ 为 0，否则侧向仅刹为 2。
+证据无效或 gap 无效 → 命令用上限 4。`min_decel`：有前向 IMM+ 为 0，否则侧向仅刹为 2。`d_rss_m` 仍按 RSS 写入 FRONT 证据，不参与 `a_req`。
 
 ### 5.3 沿几何削速
 

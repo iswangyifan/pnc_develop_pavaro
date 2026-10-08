@@ -10,6 +10,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/world/world_model.h"
+#include "common/risk/target_risk_confirmation.h"
 #include "tasks/task.h"
 
 namespace deepway {
@@ -30,6 +31,7 @@ class SideSqueezeAlarmTask : public Task {
   bool EvaluateRight(const WorldModelObstacle& obstacle) const;
 
   std::size_t consecutive_hit_frames_ = 0;
+  TargetRiskConfirmation confirmation_;
 };
 
 }  // namespace safety_guardian

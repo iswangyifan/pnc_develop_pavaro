@@ -125,6 +125,9 @@ export interface ObstacleRegionDebug {
 }
 
 export interface ObstacleDebug {
+  collision_prediction_source?: string;
+  collision_prediction_reason?: string;
+  collision_prediction_trajectories?: PredictionTrajectoryDebug[];
   prediction_trajectories?: {
     maneuver_type: number;
     probability: number | null;
@@ -149,6 +152,29 @@ export interface ObstacleDebug {
   fitted_vx?: number | null;
   fitted_vy?: number | null;
   fitted_heading?: number | null;
+  has_measurement_timestamp?: boolean;
+  measurement_timestamp_sec?: number | null;
+  frenet_fit?: {
+    valid: boolean;
+    in_roi: boolean;
+    truncated: boolean;
+    mode: string;
+    reason: string;
+    reference_id: string;
+    reference_type: string;
+    reference_timestamp_sec: number;
+    s_dot: number;
+    l_dot: number;
+    s_residual_m: number;
+    l_residual_m: number;
+    span_sec: number;
+    roi_rear_s: number;
+    roi_front_s: number;
+    roi_half_width_m: number;
+    history: (Point2D & { t: number; s: number; l: number })[];
+    reference: (Point2D & { t: number; s: number; l: number })[];
+    prediction: (Point2D & { t: number; s: number; l: number })[];
+  };
   has_fitted_velocity?: boolean | null;
   velocity_source?: string | null;
   history_ego_frame?: Point2D[];
@@ -1129,6 +1155,12 @@ export interface LayerVisibility {
   egoHistoryPath: boolean;
   leadHistoryPath: boolean;
   prediction: boolean;
+  historyFit?: boolean;
+  obstacleOverlays?: boolean;
+  obstacleNativeVelocity?: boolean;
+  obstacleKalmanVelocity?: boolean;
+  obstacleHistory?: boolean;
+  obstaclePrediction?: boolean;
   occInner: boolean;
   occObstacle: boolean;
   occTarget: boolean;

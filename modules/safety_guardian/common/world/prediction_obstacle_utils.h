@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "common/world/world_model.h"
+#include "common/config/safety_guardian_config.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -42,6 +43,10 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
 // Rewrites prediction_trajectories in place per UsePredictionTrajectoryByManeuver.
 void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,
                                            double horizon_sec);
+// Shared by collision evaluation and debug/pause-time visualization.
+std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectories(
+    const WorldModelObstacle& obstacle, const PredictionObstacleCollisionConfig& config,
+    std::string* source, std::string* reason);
 
 }  // namespace safety_guardian
 }  // namespace deepway

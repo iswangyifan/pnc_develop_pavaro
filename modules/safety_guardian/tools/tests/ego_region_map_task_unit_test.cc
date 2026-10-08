@@ -495,11 +495,11 @@ void TestFrontBlindKeepsLengthWhenLeadFartherThan7m() {
 void TestFrontBlindKeepsLengthWhenPathStopsEarly() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
-  config.ego_region_map.ego_front_offset_m = 6.521;
-  config.ego_region_map.ego_rear_offset_m = 1.454;
-  config.ego_region_map.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.front_blind_length_m = 7.0;
-  config.trailer_collision.enabled = false;
+  config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
   ExpectTrue(task.Init(), "front-blind stop-length init");

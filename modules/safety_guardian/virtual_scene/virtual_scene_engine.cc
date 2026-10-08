@@ -161,6 +161,14 @@ bool UsesSpeedOverride(const VirtualSceneMotion& action) {
   return true;
 }
 
+bool IsWorldFrame(const VirtualSceneMotion& action) {
+  return action.frame() == VirtualSceneMotion::WORLD;
+}
+
+double ActionRefSpeed(const VirtualSceneMotion& action, double ego_speed) {
+  return IsWorldFrame(action) ? 0.0 : ego_speed;
+}
+
 void TranslateAlongHeading(SpawnFramePose* pose, double distance) {
   pose->x += distance * std::cos(pose->heading);
   pose->y += distance * std::sin(pose->heading);
@@ -283,9 +291,11 @@ SpawnFramePose PoseAlongActions(const VirtualSceneObject& object,
   pose.y = spawn_y;
   pose.heading = spawn_heading;
   pose.speed = start_speed;
-  SetRelativeVelocityAlongHeading(&pose, ego_speed);
-  double t = std::max(0.0, age_sec);
   const auto actions = CollectActions(object);
+  const double init_ref =
+      actions.empty() ? ego_speed : ActionRefSpeed(*actions.front(), ego_speed);
+  SetRelativeVelocityAlongHeading(&pose, init_ref);
+  double t = std::max(0.0, age_sec);
   const int n = static_cast<int>(actions.size());
   for (int i = 0; i < n; ++i) {
     const VirtualSceneMotion& action = *actions[static_cast<size_t>(i)];
@@ -294,7 +304,8 @@ SpawnFramePose PoseAlongActions(const VirtualSceneObject& object,
     }
     const double duration = std::max(1.0e-3, action.duration_sec());
     const double slice = std::min(t, duration);
-    pose = AdvanceAction(pose, action, duration, slice, ego_speed);
+    pose = AdvanceAction(pose, action, duration, slice,
+                         ActionRefSpeed(action, ego_speed));
     if (t <= duration) {
       break;
     }
@@ -486,7 +497,10 @@ void VirtualSceneEngine::AgentPoseInVehicle(
   const bool static_world =
       action != nullptr &&
       action->type() == VirtualSceneMotion::STATIC_WORLD;
+  const bool world_frame = action != nullptr && IsWorldFrame(*action);
   const double pose_age = static_world ? action_start_age : age_sec;
+  // WORLD: freeze the spawn ego pose so actions integrate in world.
+  const double frame_age = world_frame ? 0.0 : pose_age;
 
   const SpawnFramePose pose = PoseAlongActions(
       agent.config, agent.spawn_veh_x, agent.spawn_veh_y,
@@ -498,7 +512,7 @@ void VirtualSceneEngine::AgentPoseInVehicle(
   double frame_heading = 0.0;
   VirtualEgoWorldPose(agent.spawn_ego_x, agent.spawn_ego_y,
                       agent.spawn_ego_heading, agent.spawn_ego_speed_mps,
-                      pose_age, &frame_x, &frame_y, &frame_heading);
+                      frame_age, &frame_x, &frame_y, &frame_heading);
 
   double world_x = pose.x;
   double world_y = pose.y;
@@ -509,11 +523,15 @@ void VirtualSceneEngine::AgentPoseInVehicle(
   double world_vx = 0.0;
   double world_vy = 0.0;
   if (!static_world) {
-    const double v_ego = std::max(0.0, agent.spawn_ego_speed_mps);
     const double cos_f = std::cos(frame_heading);
     const double sin_f = std::sin(frame_heading);
-    world_vx = v_ego * cos_f + pose.vx * cos_f - pose.vy * sin_f;
-    world_vy = v_ego * sin_f + pose.vx * sin_f + pose.vy * cos_f;
+    world_vx = pose.vx * cos_f - pose.vy * sin_f;
+    world_vy = pose.vx * sin_f + pose.vy * cos_f;
+    if (!world_frame) {
+      const double v_ego = std::max(0.0, agent.spawn_ego_speed_mps);
+      world_vx += v_ego * cos_f;
+      world_vy += v_ego * sin_f;
+    }
   }
 
   double x = world_x;

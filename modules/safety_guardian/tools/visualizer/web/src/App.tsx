@@ -102,6 +102,12 @@ const defaultLayers: LayerVisibility = {
   egoHistoryPath: true,
   leadHistoryPath: true,
   prediction: true,
+  historyFit: false,
+  obstacleOverlays: true,
+  obstacleNativeVelocity: false,
+  obstacleKalmanVelocity: false,
+  obstacleHistory: false,
+  obstaclePrediction: false,
   occInner: false,
   occObstacle: false,
   occTarget: false,
@@ -144,6 +150,12 @@ const derivedLayers: Array<FlatLayerKey> = [
   "freespace",
 ];
 
+const obstacleOverlayLayers: Array<FlatLayerKey> = [
+  "obstacleNativeVelocity", "obstacleKalmanVelocity",
+  "obstacleHistory", "obstaclePrediction",
+  "historyFit",
+];
+
 const viewLayers: Array<FlatLayerKey> = ["grid"];
 
 const layerLabels: Record<FlatLayerKey, string> = {
@@ -156,6 +168,12 @@ const layerLabels: Record<FlatLayerKey, string> = {
   egoHistoryPath: "ego history path",
   leadHistoryPath: "lead history path",
   prediction: "/perception/em/prediction",
+  historyFit: "History Fit（黄点）",
+  obstacleOverlays: "障碍物预测与方向",
+  obstacleNativeVelocity: "原始速度箭头（蓝）",
+  obstacleKalmanVelocity: "Kalman 速度箭头（黄）",
+  obstacleHistory: "XY 历史轨迹（紫）",
+  obstaclePrediction: "现有预测轨迹（绿点）",
   occInner: "/perception/em/inner/occ_polygons",
   occObstacle: "/perception/em/occ_polygons",
   occTarget: "/perception/em/occ_polygons_target",
@@ -1869,6 +1887,18 @@ export function App(): JSX.Element {
               </label>
             ))}
             <div className="layer-section-title">Derived Analysis</div>
+            <label className="layer-toggle">
+              <input type="checkbox" checked={layers.obstacleOverlays !== false}
+                onChange={(event) => updateLayer("obstacleOverlays", event.target.checked)} />
+              <span>障碍物预测与方向</span>
+            </label>
+            {layers.obstacleOverlays !== false ? obstacleOverlayLayers.map((key) => (
+              <label className="layer-toggle" key={key} style={{ paddingLeft: 16 }}>
+                <input type="checkbox" checked={layers[key] === true}
+                  onChange={(event) => updateLayer(key, event.target.checked)} />
+                <span>{renderLayerLabel(layerLabels[key])}</span>
+              </label>
+            )) : null}
             {derivedLayers.map((key) => (
               <label className="layer-toggle" key={key} title={`${layerLabels[key]} (${key})`}>
                 <input

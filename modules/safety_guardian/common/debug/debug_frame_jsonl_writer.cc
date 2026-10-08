@@ -79,6 +79,42 @@ void WritePointList(const std::vector<DebugPoint2D>& points,
   *output << "]";
 }
 
+void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
+  *output << "{\"valid\":" << (fit.valid ? "true" : "false")
+          << ",\"in_roi\":" << (fit.in_roi ? "true" : "false")
+          << ",\"truncated\":" << (fit.truncated ? "true" : "false")
+          << ",\"mode\":\"" << JsonEscape(fit.mode)
+          << "\",\"reason\":\"" << JsonEscape(fit.reason)
+          << "\",\"reference_id\":\"" << JsonEscape(fit.reference_id)
+          << "\",\"reference_type\":\"" << JsonEscape(fit.reference_type) << "\"";
+  auto number = [&](const char* key, double value) {
+    *output << ",\"" << key << "\":";
+    WriteNumber(value, output);
+  };
+  number("reference_timestamp_sec", fit.reference_timestamp_sec);
+  number("s_dot", fit.s_dot); number("l_dot", fit.l_dot);
+  number("s_residual_m", fit.s_residual_m);
+  number("l_residual_m", fit.l_residual_m); number("span_sec", fit.span_sec);
+  number("roi_rear_s", fit.roi_rear_s); number("roi_front_s", fit.roi_front_s);
+  number("roi_half_width_m", fit.roi_half_width_m);
+  auto points = [&](const char* key, const std::vector<FrenetFitPoint>& values) {
+    *output << ",\"" << key << "\":[";
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      if (i != 0) *output << ",";
+      *output << "{\"x\":"; WriteNumber(values[i].x, output);
+      *output << ",\"y\":"; WriteNumber(values[i].y, output);
+      *output << ",\"t\":"; WriteNumber(values[i].t, output);
+      *output << ",\"s\":"; WriteNumber(values[i].s, output);
+      *output << ",\"l\":"; WriteNumber(values[i].l, output);
+      *output << "}";
+    }
+    *output << "]";
+  };
+  points("history", fit.history); points("reference", fit.reference);
+  points("prediction", fit.prediction);
+  *output << "}";
+}
+
 void WritePlanningTrajectory(
     const std::vector<DebugTrajectoryPoint>& trajectory,
     std::ostream* output) {
@@ -236,11 +272,36 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.fitted_vy, output);
     *output << ",\"fitted_heading\":";
     WriteNumber(obstacle.fitted_heading, output);
+    *output << ",\"frenet_fit\":";
+    WriteFrenetFit(obstacle.frenet_fit, output);
     *output << ",\"has_fitted_velocity\":"
             << (obstacle.has_fitted_velocity ? "true" : "false");
     *output << ",\"velocity_source\":\"" << JsonEscape(obstacle.velocity_source)
             << "\",\"history_ego_frame\":";
     WritePointList(obstacle.history_ego_frame, output);
+    *output << ",\"history_timestamp_sec\":";
+    WriteNumber(obstacle.history_timestamp_sec, output);
+    *output << ",\"history_span_sec\":";
+    WriteNumber(obstacle.history_span_sec, output);
+    *output << ",\"history_motion_valid\":";
+    *output << (obstacle.history_motion_valid ? "true" : "false");
+    *output << ",\"history_dimensions_stable\":";
+    *output << (obstacle.history_dimensions_stable ? "true" : "false");
+    *output << ",\"history_speed_mps\":";
+    WriteNumber(obstacle.history_speed_mps, output);
+    *output << ",\"history_displacement_m\":";
+    WriteNumber(obstacle.history_displacement_m, output);
+    *output << ",\"history_fit_residual_m\":";
+    WriteNumber(obstacle.history_fit_residual_m, output);
+    *output << ",\"history_motion_state\":";
+    *output << "\"" << JsonEscape(obstacle.history_motion_state) << "\"";
+    *output << ",\"history_motion_state_source\":\""
+            << JsonEscape(obstacle.history_motion_state_source) << "\"";
+    *output << ",\"history_is_static\":";
+    *output << (obstacle.history_is_static ? "true" : "false");
+    *output << ",\"legacy_is_static\":";
+    *output << (obstacle.legacy_is_static ? "true" : "false");
+
     *output << ",\"has_acceleration\":"
             << (obstacle.has_acceleration ? "true" : "false");
     *output << ",\"ax\":";
@@ -296,6 +357,10 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     *output << ",\"message_source\":" << obstacle.message_source;
     *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
     *output << ",\"is_virtual\":" << (obstacle.is_virtual ? "true" : "false");
+    *output << ",\"has_measurement_timestamp\":"
+            << (obstacle.has_measurement_timestamp ? "true" : "false")
+            << ",\"measurement_timestamp_sec\":";
+    WriteNumber(obstacle.measurement_timestamp_sec, output);
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
     *output << ",\"polygon_points\":";
@@ -306,6 +371,42 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
          ++trajectory_index) {
       const auto& trajectory =
           obstacle.prediction_trajectories[trajectory_index];
+      if (trajectory_index > 0) {
+        *output << ",";
+      }
+      *output << "{\"maneuver_type\":" << trajectory.maneuver_type
+              << ",\"probability\":";
+      WriteNumber(trajectory.probability, output);
+      *output << ",\"points\":[";
+      for (std::size_t point_index = 0; point_index < trajectory.points.size();
+           ++point_index) {
+        const auto& point = trajectory.points[point_index];
+        if (point_index > 0) {
+          *output << ",";
+        }
+        *output << "{\"x\":";
+        WriteNumber(point.x, output);
+        *output << ",\"y\":";
+        WriteNumber(point.y, output);
+        *output << ",\"theta\":";
+        WriteNumber(point.theta, output);
+        *output << ",\"v\":";
+        WriteNumber(point.v, output);
+        *output << ",\"relative_time\":";
+        WriteNumber(point.relative_time, output);
+        *output << "}";
+      }
+      *output << "]}";
+    }
+    *output << "]";
+    *output << ",\"collision_prediction_source\":\"" << JsonEscape(obstacle.collision_prediction_source)
+            << "\",\"collision_prediction_reason\":\"" << JsonEscape(obstacle.collision_prediction_reason) << "\"";
+    *output << ",\"collision_prediction_trajectories\":[";
+    for (std::size_t trajectory_index = 0;
+         trajectory_index < obstacle.collision_prediction_trajectories.size();
+         ++trajectory_index) {
+      const auto& trajectory =
+          obstacle.collision_prediction_trajectories[trajectory_index];
       if (trajectory_index > 0) {
         *output << ",";
       }
