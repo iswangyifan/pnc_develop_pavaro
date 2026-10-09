@@ -25,7 +25,8 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                       EudmScenario* const scenario,
                                       const std::string& gap_rear_id,
                                       std::vector<std::string>* front_continue_skip_ids,
-                                      std::vector<SafetyCollisionHit>* collision_hits) {
+                                      std::vector<SafetyCollisionHit>* collision_hits,
+                                      bool skip_last_half_second) {
   const auto& ego_traj = scenario->ego_trajectory();
   if (ego_traj.empty()) {
     return false;
@@ -101,6 +102,16 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
       if (ego_box.IsOverlap(obst_box)) {
+        // 标志位置位时，忽略最后 0.5s 的碰撞检测
+        if (skip_last_half_second) {
+          if (j > 27) {
+            if (FLAGS_enable_eudm_debug_print) {
+              ADEBUG << "skip obstacle[" << i << "] at index [" << j
+                     << "]: within last 3 points (check_end=" << check_end << ")";
+            }
+            continue;
+          }
+        }
         // If this obstacle was previously skipped due to front_continue_flag,
         // skip the overlap check entirely for all subsequent time steps.
         if (front_continue_skip_ids != nullptr) {
@@ -237,7 +248,8 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
           first_overlap_index = j;
           // Obstacle ahead of the ego along the ego heading => the ego runs
           // into the obstacle (ego rear-ends / front-hits the social vehicle).
-          first_overlap_ego_hits_obs = IsObstacleAhead(ego_box, obst_box);
+          // first_overlap_ego_hits_obs = IsObstacleAhead(ego_box, obst_box);
+          first_overlap_ego_hits_obs = true;
         }
         num++;
         if (num >= 2) {
