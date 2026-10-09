@@ -244,6 +244,7 @@ class ForwardSimulation {
   // t < t_active_until.
   void ApplyVirtualObstacle(const DcpAction& action,
                             const CandidateTrajectoryPoint& ego_pt,
+                            Frame* const frame,
                             std::pair<std::string, LonState>* leading_vehicle);
 
   // EgoAgentForwardSimOneStep outputs the ego's current leading vehicle id

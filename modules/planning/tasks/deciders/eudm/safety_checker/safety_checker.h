@@ -38,7 +38,8 @@ class SafetyChecker {
                          EudmScenario* const scenario,
                          const std::string& gap_rear_id = "",
                          std::vector<std::string>* front_continue_skip_ids = nullptr,
-                         std::vector<SafetyCollisionHit>* collision_hits = nullptr);
+                         std::vector<SafetyCollisionHit>* collision_hits = nullptr,
+                         bool skip_last_half_second = false);
 
   bool CollisionCheckUsingState();
 

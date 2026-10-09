@@ -93,30 +93,7 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
     AERROR << "Closed loop simulation init failed";
     return false;
   }
-  // {
-  //   auto localize_pose = pnc::TruckStateProvider::localize_pose();
-  //   double local_x = localize_pose.x;
-  //   double local_y = localize_pose.y;
-  //   double local_theta = localize_pose.heading;
-  //   if (!FLAGS_use_utm_coordinate) {
-  //     pnc::TransformVehicleToLocalCoord(
-  //         localize_pose.x, localize_pose.y, localize_pose.heading,
-  //         &local_x, &local_y, &local_theta);
-  //         AINFO << "[EUDM/ForwardSim] TransformVehicleToLocalCoord:true";
-  //   }
-  //     pnc::Vec2d truck_xy(pnc::TruckStateProvider::tractor_x(), 
-  //                     pnc::TruckStateProvider::tractor_y());
-  //   const auto& pp = plannig_start_point_.path_point();
-  //   AINFO << "[EUDM/ForwardSim] ClosedLoopSimulate: "
-  //         << "localize_pose x=" << local_x << " y=" << local_y
-  //         << " theta=" << local_theta
-  //         << " truck_xy x=" << truck_xy.x() << " y=" << truck_xy.y()
-  //         << " | pp x=" << pp.x() << " y=" << pp.y()
-  //         << " theta=" << pp.theta()
-  //         << " v=" << plannig_start_point_.v()
-  //         << " a=" << plannig_start_point_.a();
 
-  // }
   const double t_init = pnc::Time::WallNowInSeconds();
 
   // Build obstacle id -> is_static flag map from frame obstacles, shared
@@ -755,7 +732,7 @@ void ForwardSimulation::FindGapVehicles(
           // 0.25 m tolerance: the platoon follow reference line only needs to
           // be laterally at least as far as the leader.
           keep_gap_lookup =
-              (l_ego_proj > l_leader - 0.25) && (l_leader > ego_lane_half_width);
+              (l_ego_proj > l_leader - 0.25) && (l_leader > ego_lane_half_width) || l_ego_proj > ego_lane_half_width * 2;
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] FindGap: platoon follow ref line check"
                   << " ego_lane=" << ego_lane_id
@@ -1107,16 +1084,26 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
     ADEBUG << "StrictSafetyCheck start" << "gap_rear_id = " << gap_rear_id;
   }
   int end_index = scenario->ego_trajectory_size() - 1;
+  // DCP 树只有 2 个动作序列且当前横向行为是 PLATOON_FOLLOWING 时，
+  // 标记标志位，让 StrictSafetyCheck 内部忽略最后 0.5s 的碰撞。
+  bool skip_last_half_second = (frame->eudm_data()->action_sequences_size() <= 2 &&
+                                 action.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
   std::vector<SafetyCollisionHit> collision_hits;
   if (!safety_checker_ptr_->StrictSafetyCheck(start_index, end_index,
                                               scenario,
                                               gap_rear_id,
                                               front_continue_skip_ids,
-                                              &collision_hits)) {
+                                              &collision_hits,
+                                              skip_last_half_second)) {
     if (record_platoon_collision) {
       for (const auto& hit : collision_hits) {
         // Only record collisions where the ego runs into the social vehicle.
         if (!hit.ego_hits_obs) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/VirtualObs] RecordPlatoonCollision: skip obst="
+                  << scenario->key_obstacles(hit.obst_index).id()
+                  << " (obs hit ego, not ego hit obs)";
+          }
           continue;
         }
         RecordPlatoonCollision(hit.obst_index, hit.first_overlap_index,
@@ -1278,6 +1265,7 @@ void ForwardSimulation::BuildVirtualObstacle() {
 
 void ForwardSimulation::ApplyVirtualObstacle(
     const DcpAction& action, const CandidateTrajectoryPoint& ego_pt,
+    Frame* const frame,
     std::pair<std::string, LonState>* leading_vehicle) {
   // The virtual obstacle only affects the ego, only under PLATOON_FOLLOWING
   // and only while the longitudinal behavior is CONSERVATIVE.
@@ -1299,26 +1287,96 @@ void ForwardSimulation::ApplyVirtualObstacle(
   const pnc::Box2d vobs_box(virtual_obstacle.x, virtual_obstacle.y,
                             virtual_obstacle.theta, virtual_obstacle.length,
                             virtual_obstacle.width);
-  if (!IsObstacleInFront(ego_box, vobs_box, 1.0)) {
+  // if (!IsObstacleInFront(ego_box, vobs_box, 1.0)) {
+  //   if (FLAGS_enable_eudm_debug_print) {
+  //     AINFO << "[EUDM/VirtualObs] ApplyVirtualObstacle: skip, vobs not in front"
+  //           << " t_now=" << t_now
+  //           << " vobs_id=" << virtual_obstacle.obst_id;
+  //   }
+  //   return;
+  // }
+  // Project both boxes onto the platoon leader reference line to get the
+  // longitudinal gap there, which is more relevant than the ego-heading-based
+  // FrontDistanceAlongHeading when the ego and the obstacle follow different
+  // paths (e.g. the obstacle is on a lane the leader is changing into).
+  double gap = std::numeric_limits<double>::max();
+  auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+  if (platoon_ref_line != nullptr) {
+    planning::SLBoundary ego_sl, vobs_sl;
+    if (platoon_ref_line->reference_line().GetSLBoundary(ego_box, &ego_sl) &&
+        platoon_ref_line->reference_line().GetSLBoundary(vobs_box, &vobs_sl)) {
+      gap = vobs_sl.start_s() - ego_sl.end_s();
+    }
+  }
+  if (gap >= std::numeric_limits<double>::max() * 0.5) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/VirtualObs] ApplyVirtualObstacle: skip, gap=" << gap
+            << " vobs_id=" << virtual_obstacle.obst_id;
+    }
     return;
   }
-  const double gap = FrontDistanceAlongHeading(ego_box, vobs_box);
-  if (!std::isfinite(gap)) {
-    return;
+  gap = gap - 3;
+  // Compute the CACC-like desired acceleration for each leading-vehicle
+  // candidate.  The ego would need to decelerate (or accelerate) to follow
+  // each one; the candidate that demands smaller acceleration (more
+  // restrictive) wins and becomes the ego's effective leading vehicle.
+  const double ego_v = ego_pt.v();
+  // Project the virtual obstacle's recorded speed onto the ego's heading, so
+  // that the CACC-like desired-acceleration comparison uses only the component
+  // that actually influences the ego's longitudinal following (a side-slipping
+  // vehicle, for example, would have little effect).
+  const double ego_heading = ego_pt.path_point().theta();
+  const double vobs_proj_v = virtual_obstacle.v * std::cos(
+      pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
+  const double vobs_proj_a = virtual_obstacle.a < 0.0
+      ? virtual_obstacle.a
+      : virtual_obstacle.a * std::cos(
+          pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
+  double platoon_thw;
+  if (LeadVehicle::Instance()->is_valided() &&
+      !(*leading_vehicle).first.empty() &&
+      (*leading_vehicle).first == LeadVehicle::Instance()->obstacle_ptr()->id()) {
+    platoon_thw = PlatoonInstruction::Instance()->command().time_headway();
+  } else {
+    platoon_thw = 1.0;
   }
-  // Take the more restrictive leading vehicle (smaller gap).
-  if (gap >= (*leading_vehicle).second(0)) {
+  const double platoon_safe_dist =
+      PlatoonInstruction::Instance()->command().min_safe_following_distance();
+  auto compute_lead_desired_acc = [&](double gap, double lead_v, double lead_a,
+                                     double ego_v) -> double {
+    constexpr double kPGap = 0.1;          // position error gain (kP)
+    constexpr double kDVel = 0.4;          // speed-difference gain (kV)
+    constexpr double kFFAcc = 0.9;         // leader acceleration feed-forward (kA)
+    const double s_desired =
+        platoon_safe_dist + std::fmax(0.0, ego_v * platoon_thw);
+    return kPGap * (gap - s_desired) + kDVel * (lead_v - ego_v) +
+           kFFAcc * lead_a;
+  };
+  // Virtual obstacle: conditional gains for more conservative response
+  //   kDVel = 0.5 if ego faster than vobs, else 0.4
+  //   kPGap = 0.1 if gap > s_desired, else 0.2
+  const double vobs_s_desired =
+      platoon_safe_dist + std::fmax(0.0, ego_v * 1.0);
+  const double vobs_kP = (gap > vobs_s_desired) ? 0.1 : 0.2;
+  const double vobs_kV = (ego_v > vobs_proj_v) ? 0.5 : 0.4;
+  const double vobs_desired_acc =
+      vobs_kP * (gap - vobs_s_desired) + vobs_kV * (vobs_proj_v - ego_v) +
+      0.9 * vobs_proj_a;
+  const double lead_desired_acc = compute_lead_desired_acc(
+      (*leading_vehicle).second(0), (*leading_vehicle).second(1),
+      (*leading_vehicle).second(2), ego_v);
+  if (vobs_desired_acc >= lead_desired_acc) {
     return;
   }
   leading_vehicle->first =
       "vobs_" + virtual_obstacle.obst_id;
   leading_vehicle->second =
-      LonState(gap, virtual_obstacle.v, virtual_obstacle.a);
+      LonState(gap, vobs_proj_v, vobs_proj_a);
   if (FLAGS_enable_eudm_debug_print) {
-    AINFO << "[EUDM/VirtualObs] apply ego leading <- vobs_"
-          << virtual_obstacle.obst_id << " t_now=" << t_now
+    AINFO << "[EUDM/VirtualObs] apply ego leading <- "
+          << leading_vehicle->first << " t_now=" << t_now
           << " t_active_until=" << virtual_obstacle.t_active_until
-          << " gap=" << gap << " v=" << virtual_obstacle.v
+          << " gap=" << gap << " v_proj=" << vobs_proj_v
           << " a=" << virtual_obstacle.a;
   }
 }
@@ -1334,10 +1392,23 @@ void ForwardSimulation::ApplyGapBasedPlanning(
     const std::vector<pnc::PathPoint>** path_ptr,
     double* lat_track_offset,
     const std::pair<std::string, LonState>& ego_leading_vehicle) {
-  // AINFO << "[EUDM/ForwardSim] ApplyGapBasedPlanning start, front="
-//       << (gap_front_id.empty() ? "none" : gap_front_id)
-//       << " rear=" << (gap_rear_id.empty() ? "none" : gap_rear_id);
+
   *path_ptr = &target_path;
+
+  // 领航车所在车道为右转道时，清除 lat_track_offset，跳过 gap 横向偏移
+  if (!lead_vehicle_target_lane_id_.empty()) {
+    auto lead_lane_ref_line = frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
+    if (lead_lane_ref_line != nullptr &&
+        lead_lane_ref_line->reference_line().is_right_turn_lane()) {
+      lat_track_offset_ = 0.0;
+      *lat_track_offset = 0.0;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] ApplyGap: lead on right-turn lane ("
+              << lead_vehicle_target_lane_id_ << "), skip gap offset";
+      }
+      return;
+    }
+  }
 
   // If a non-zero offset was computed in a previous step, reuse it directly.
   if (lat_track_offset_ != 0.0) {
@@ -1355,7 +1426,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(
   }
 
   if (gap_front_id.empty() && gap_rear_id.empty()) {
-    // AINFO << "[EUDM/ForwardSim] ApplyGap: no gap vehicles, return";
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: no gap vehicles, return";
+    }
     return;
   }
 
@@ -1956,7 +2029,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   // recorded collision time.  It is applied after the cut-in judgement and the
   // per-lateral-behavior first-step memory above, so the virtual obstacle is
   // never seen by the cut-in logic.
-  ApplyVirtualObstacle(action, initial_point, &leading_vehicle);
+  ApplyVirtualObstacle(action, initial_point, frame, &leading_vehicle);
 
   // Check if ego is following the lead vehicle → use CACC instead of IDM
   bool use_cacc = true;
@@ -2879,6 +2952,18 @@ bool ForwardSimulation::PropagateOneStep(
     cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), leading_state(1));
     cacc_params.desired_time_gap = 1.0;
     cacc_params.min_safe_distance = idm_params.min_safe_distance();
+    // 虚拟前车时增强参数响应
+    if (leading_id.rfind("vobs_", 0) == 0) {
+      if (v > leading_state(1)) {
+        cacc_params.kV += 0.1;  // 自车比前车快时增强速度差增益
+      }
+      double vobs_safe_dist = PlatoonInstruction::Instance()->command().min_safe_following_distance() * safe_dist_factor;
+      double vobs_thw = cacc_params.desired_time_gap * thw_factor;
+      double vobs_s_desired = vobs_safe_dist + std::fmax(0.0, v * vobs_thw);
+      if (leading_state(0) < vobs_s_desired) {
+        cacc_params.kP += 0.1;  // 自车小于安全距离时增强位置增益
+      }
+    }
     cacc.Init(cacc_params);
     double thw = 0;
     double safe_distance = 0;
