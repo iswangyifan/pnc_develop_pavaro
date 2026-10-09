@@ -15,6 +15,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "platoon/lead_vehicle.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/obstacle_selector.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
 
@@ -615,7 +616,12 @@ void MultiCandiTrajOptimizer::Prepare(
 
   pnc::Vec2d truck_xy{init_state_(0), init_state_(1)};
   reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl_);
-  no_lane_ = frame->ego_lane_id().empty();
+  no_lane_ = ObstacleSelector::NoSeparatingLane(frame);
+  if (no_lane_ && !frame->ego_lane_id().empty()) {
+    ADEBUG << "[MultiCandiOpt] ego lane " << frame->ego_lane_id()
+           << " does not separate side vehicles, off leader line "
+           << frame->ego_lane_dist_to_leader_line() << "m";
+  }
 }
 
 void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt,

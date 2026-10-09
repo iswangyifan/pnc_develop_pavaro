@@ -47,10 +47,6 @@ class LaneFollowDcpTree : public DcpTree {
       Frame* const frame,
       bool* const allow_lanekeep);
 
-  // 沿本车道往前看推演时长能走到的距离，到领航车线的最大横向距离。
-  // 拿不到线返回 0。
-  static double MaxDistToLeaderLine(Frame* const frame);
-
   void SetLaneChangeStatus(
       EudmLaneChangeStatus::Status status,
       std::shared_ptr<ReferenceLineInfo> const pre_ref_line_info,

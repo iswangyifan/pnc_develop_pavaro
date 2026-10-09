@@ -19,6 +19,10 @@ namespace {
 // 航向误差按它在这段时间里带出的横向偏移计价，见 ScheduleWeights。
 constexpr double kHeadingPreviewTime = 1.5;  // s
 
+// 第 0 步的曲率权重超过这个（约 R50 m 的弯）才算急弯，后段才按自己的位置降。
+// 缓弯和变道里车身下和前视的曲率差只是参考线噪声，后段一降就少打方向。
+constexpr double kSharpCurveScale = 20.0;
+
 // 横穿让行找刹停减速度：扫描步长、下限、二分精度，及余量穿透容差。
 constexpr double kYieldDecelScanStep = 0.5;  // m/s^2
 constexpr double kMinYieldDecel = 0.5;       // m/s^2
@@ -193,7 +197,7 @@ bool AdmmIlqrSolver::Solve(
         StepAdmmData step_admm_data(admm_data_.sigma, admm_data_.z_x[k],
                                     admm_data_.z_u[k], admm_data_.lambda_x[k],
                                     admm_data_.lambda_u[k]);
-        cost_func_.ComputeDerivatives(X_[k], X_ref_[k], U_[k], u_prev,
+        cost_func_.ComputeDerivatives(k, X_[k], X_ref_[k], U_[k], u_prev,
                                       step_admm_data, AnchorAt(k), &lx_[k],
                                       &lu_[k], &lxx_[k], &luu_[k], &lux_[k]);
       }
@@ -795,35 +799,54 @@ void AdmmIlqrSolver::ScheduleWeights(
   weights.set_y(weights.y() * speed_scale / 2.0);
   weights.set_steer(weights.steer() * std::pow(speed_scale, 2) * 2);
   weights.set_delta_steer(weights.delta_steer() * std::pow(speed_scale, 2) * 2);
-
-  const double lookahead_s = std::max(0.0, std::abs(v)) * 2.0;
-  double base_s = reference_line_info->tractor_sl_boundary().start_s();
-  base_s = std::min(
-      base_s,
-      reference_line_info->reference_line().reference_points().back().s());
-  const double target_s = std::min(
-      reference_line_info->tractor_sl_boundary().end_s() + lookahead_s,
-      reference_line_info->reference_line().reference_points().back().s());
-  const double lookahead_kappa =
-      reference_line_info->reference_line().GetReferencePoint(target_s).kappa();
-  const double base_kappa =
-      reference_line_info->reference_line().GetReferencePoint(base_s).kappa();
-  const double kappa =
-      std::max(std::abs(lookahead_kappa), std::abs(base_kappa));
-
-  const double curvature_scale = 1.0 + 1000.0 * std::abs(kappa);
-
-  weights.set_x(weights.x() * 20.0 * curvature_scale);
-  weights.set_y(weights.y() * 20.0 * curvature_scale);
-  weights.set_steer(weights.steer() / curvature_scale);
-  weights.set_delta_steer(weights.delta_steer() / (20.0 * curvature_scale));
-
-  // 航向和 y 同一口径。不加的话转角幅值代价让轨迹在视野里不回正，回正一帧帧
-  // 往后推。
-  weights.set_theta(weights.theta() +
-                    weights.y() * std::pow(speed_scale * kHeadingPreviewTime, 2));
-
   cost_func_.Init(weights);
+
+  // 急弯里每步按种子走到的位置取车身下和前视两处曲率，取大的，夹在第 0 步的
+  // 前视值和第 0 步的值之间，即只有出急弯时后段才降。整条轨迹都按起点算，出
+  // 掉头弯后的直道也按弯道加大横向权重、放开转角变化，纠偏会甩过头。不低于
+  // 起点前视：绕行回正还要靠它打方向。
+  const auto& ref_line = reference_line_info->reference_line();
+  const double end_s = ref_line.reference_points().back().s();
+  const double base_s0 = reference_line_info->tractor_sl_boundary().start_s();
+  const double look_s0 =
+      reference_line_info->tractor_sl_boundary().end_s() + std::abs(v) * 2.0;
+  std::vector<TrajectoryWeights> step_weights(horizon_, weights);
+  std::vector<double> scales(horizon_, 1.0);
+  double tail_min = 1.0;
+  double travel = 0.0;
+  for (int k = 0; k < horizon_; ++k) {
+    if (k > 0) {
+      travel += (X_ref_[k].head<2>() - X_ref_[k - 1].head<2>()).norm();
+    }
+    const double base_kappa =
+        ref_line.GetReferencePoint(std::min(base_s0 + travel, end_s)).kappa();
+    const double look_kappa =
+        ref_line.GetReferencePoint(std::min(look_s0 + travel, end_s)).kappa();
+    scales[k] =
+        1.0 + 1000.0 * std::max(std::abs(base_kappa), std::abs(look_kappa));
+    if (k == 0) {
+      tail_min = scales[0] > kSharpCurveScale
+                     ? 1.0 + 1000.0 * std::abs(look_kappa)
+                     : scales[0];
+    } else {
+      scales[k] = pnc::Clamp(scales[k], tail_min, scales[0]);
+    }
+
+    auto& w = step_weights[k];
+    w.set_x(weights.x() * 20.0 * scales[k]);
+    w.set_y(weights.y() * 20.0 * scales[k]);
+    w.set_steer(weights.steer() / scales[k]);
+    w.set_delta_steer(weights.delta_steer() / (20.0 * scales[k]));
+    // 航向和 y 同一口径。不加的话转角幅值代价让轨迹在视野里不回正，回正一帧
+    // 帧往后推。
+    w.set_theta(weights.theta() +
+                w.y() * std::pow(speed_scale * kHeadingPreviewTime, 2));
+  }
+  cost_func_.SetStepWeights(step_weights);
+  ADEBUG << "Lane " << reference_line_info->path_id()
+         << ", curvature scale step 0/10/30/last: " << scales.front() << "/"
+         << scales[std::min(10, horizon_ - 1)] << "/"
+         << scales[std::min(30, horizon_ - 1)] << "/" << scales.back();
 }
 
 }  // namespace planning

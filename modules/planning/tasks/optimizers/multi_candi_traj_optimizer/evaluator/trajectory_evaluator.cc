@@ -13,6 +13,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/math/box2d.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "platoon/lead_vehicle.h"
 
 namespace deepway {
 namespace planning {
@@ -119,7 +120,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   double safety_cost =
       ComputeSafetyCost(candidate->states, obstacles, scenario,
                         candi_ref_line_info.get(),
-                        frame->ego_lane_id().empty()) *
+                        ObstacleSelector::NoSeparatingLane(frame)) *
       weights_.safety();
 
   double progress_cost =
@@ -157,8 +158,13 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   //                                  frame->GetCurrentReferenceLineInfo()) *
   //     weights_.illegal_lane_change();
 
+  // 同车道两类候选的种子速度一差，Progress 就能互相反超，轨迹在两条线间横跳
+  double leave_leader_cost =
+      LeaveLeaderCost(frame, candidate->lane_id, last_best_lane_id);
+
   double total_cost = safety_cost + progress_cost + comfort_cost + eudm_cost +
-                      platoon_follow_cost + lat_consistency_cost;
+                      platoon_follow_cost + lat_consistency_cost +
+                      leave_leader_cost;
 
   candidate->cost = total_cost;
 
@@ -174,7 +180,8 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
              << ", PlatoonFollow: " << platoon_follow_cost
              << ", LatConsist: " << lat_consistency_cost
             //  << ", Illegal LC: " << illegal_lane_change_cost
-             << ", Eudm: " << eudm_cost;
+             << ", Eudm: " << eudm_cost
+             << ", LeaveLeader: " << leave_leader_cost;
   ADEBUG << cost_debug.str();
 
   return total_cost;
@@ -810,6 +817,30 @@ double TrajectoryEvaluator::ComputeTrajectoryDeviationCost(
   //        << ", candi_lane_id: " << candi_lane_id
   //        << ", valid_count: " << valid_count;
   return cost;
+}
+
+bool TrajectoryEvaluator::FollowingLeaderInLane(Frame* const frame) {
+  const auto* lead = LeadVehicle::Instance();
+  return frame != nullptr &&
+         frame->GetPlatoonLeaderReferenceLineInfo() != nullptr &&
+         lead != nullptr && lead->is_valided() && !lead->is_lane_change() &&
+         !frame->ego_lane_id().empty() &&
+         lead->lane_id() == frame->ego_lane_id();
+}
+
+double TrajectoryEvaluator::LeaveLeaderCost(
+    Frame* const frame, const std::string& candi_lane_id,
+    const std::string& last_best_lane_id) {
+  // 约同车道两类候选 Progress 能差出的量：种子差 1 m/s，6 s 后终点差 4-5 m
+  constexpr double kMargin = 60.0;
+  if (!FollowingLeaderInLane(frame)) {
+    return 0.0;
+  }
+  const std::string leader_id =
+      frame->GetPlatoonLeaderReferenceLineInfo()->path_id();
+  return last_best_lane_id == leader_id && candi_lane_id != leader_id
+             ? kMargin
+             : 0.0;
 }
 
 double TrajectoryEvaluator::ComputePlatoonFollowCost(
