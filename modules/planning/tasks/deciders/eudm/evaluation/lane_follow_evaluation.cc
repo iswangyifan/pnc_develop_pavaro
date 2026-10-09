@@ -595,12 +595,13 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
                         ego_trajectory[0].path_point().y());
         bool ego_near_platoon_ref_line = false;
         pnc::SLPoint ego_sl;
-        if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_sl)) {
+        if (platoon_ref_line != nullptr &&
+            platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_sl)) {
           if (std::fabs(ego_sl.l()) < 0.5) {
             ego_near_platoon_ref_line = true;
           } else {
             ego_near_platoon_ref_line = false;
-          }      
+          }
         } else {
           ego_near_platoon_ref_line = true;
         }
