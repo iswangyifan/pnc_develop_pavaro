@@ -557,6 +557,15 @@ class LeadVehicle {
 
   void ChangeFitParams(double* const weight, double* const seg_length);
 
+  void ApplyTollGateFitWeight(double* const weight) const;
+
+  bool FindLowSpeedPredictionConnection(
+      const std::vector<double>& x_vec,
+      const std::vector<double>& y_vec, std::size_t history_begin,
+      std::size_t* const prediction_begin,
+      double* const prediction_s_origin,
+      double* const connection_distance) const;
+
   bool IsNeedUseHistoryData(const std::list<ReferenceLine>& reference_lines);
 
   void CheckIsOnHighway();
