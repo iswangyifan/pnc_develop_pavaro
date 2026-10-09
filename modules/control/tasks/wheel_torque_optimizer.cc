@@ -941,7 +941,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
                    config_.wheel_torque_min_limit());
     ADEBUG << "torque_cmd after physics limit: " << wheel_torque_cmd;
-  } else {
+  } else if (wheel_torque_cmd > 0.0) {
     wheel_torque_cmd = pnc::Clamp(
       wheel_torque_cmd,
       previous_wheel_torque_cmd_ -
@@ -951,6 +951,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
     wheel_torque_cmd =
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
+  } else {
+    wheel_torque_cmd = pnc::Clamp(
+      wheel_torque_cmd,
+      previous_wheel_torque_cmd_ -
+          config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period,
+      previous_wheel_torque_cmd_ +
+          config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period);   // wheel_torque_cmd <= 0.0 提高负扭矩退出速度
+    ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
+    wheel_torque_cmd =
+        std::max(wheel_torque_cmd, config_.wheel_torque_min_limit());
   }
 
   if (!flag_use_negative_torque_) {
@@ -1256,8 +1266,7 @@ void WheelTorqueOptimizer::CalculateGearPositionCommand(
       trajectory != nullptr ? trajectory->gear_request()
                             : pnc::GearPosition::GEAR_UNKNOWN;
   cmd->set_gear(pnc::GearPosition::GEAR_UNKNOWN);
-  // 停稳才换挡；estop 下只允许 N，不允许 D
-  if (speed < 0.01) {
+  if (speed < 0.01) {   // 停稳才换挡；estop 下只允许 N，不允许 D
     if (gear_request == 1 && !is_estop) {
       cmd->set_gear(pnc::GearPosition::GEAR_D);
     } else if (gear_request == 3) {
