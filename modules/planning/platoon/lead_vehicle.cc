@@ -228,6 +228,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   const std::string selected_leader_id = std::to_string(info_.id());
   if (!id_.empty() && id_ != selected_leader_id) {
     reference_fit_state_machine_.Reset();
+    v2v_speed_history_.clear();
   }
   id_ = selected_leader_id;
   lane_id_ = "";
@@ -252,7 +253,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   double current_acc = 0.0;
   if (FLAGS_enable_direct_use_v2v_acceleration && is_v2v_localization_valid &&
       info_.accelerate() != -99.0) {
-    current_acc = v2v_localization.linear_acceleration().x();
+    current_acc = FilterV2vAcceleration(v2v_localization);
   } else {
     current_acc = info_.accelerate();
   }
@@ -312,6 +313,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 
 void LeadVehicle::reset() {
   reference_fit_state_machine_.Reset();
+  v2v_speed_history_.clear();
   id_ = "";
   lane_id_ = "";
   last_lane_id_ = "";
@@ -3098,6 +3100,55 @@ void LeadVehicle::DrawDebugInfo() {
     chart_a->mutable_options()->mutable_y()->set_max(a_max);
     chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
   }  
+}
+
+double LeadVehicle::FilterV2vAcceleration(
+    const pnc::Localization& v2v_localization) {
+  constexpr double kWindow = 0.5;      // s
+  constexpr double kMinSpan = 0.3;     // s
+  constexpr double kHardBrake = -1.5;  // m/s^2
+  const double raw = v2v_localization.linear_acceleration().x();
+  const double t = v2v_localization.header().timestamp_sec();
+  // 回放循环等时间倒退就重来
+  if (!v2v_speed_history_.empty() && t < v2v_speed_history_.back().first) {
+    v2v_speed_history_.clear();
+  }
+  if (v2v_localization.has_linear_velocity() &&
+      (v2v_speed_history_.empty() || t > v2v_speed_history_.back().first)) {
+    v2v_speed_history_.emplace_back(t, v2v_localization.linear_velocity().x());
+  }
+  while (!v2v_speed_history_.empty() &&
+         t - v2v_speed_history_.front().first > kWindow) {
+    v2v_speed_history_.pop_front();
+  }
+  if (v2v_speed_history_.size() < 3 ||
+      v2v_speed_history_.back().first - v2v_speed_history_.front().first <
+          kMinSpan) {
+    return raw;
+  }
+  // 最小二乘斜率
+  const double n = static_cast<double>(v2v_speed_history_.size());
+  double mean_t = 0.0;
+  double mean_v = 0.0;
+  for (const auto& p : v2v_speed_history_) {
+    mean_t += p.first / n;
+    mean_v += p.second / n;
+  }
+  double num = 0.0;
+  double den = 0.0;
+  for (const auto& p : v2v_speed_history_) {
+    num += (p.first - mean_t) * (p.second - mean_v);
+    den += (p.first - mean_t) * (p.first - mean_t);
+  }
+  if (den < 1e-9) {
+    return raw;
+  }
+  const double fitted = num / den;
+  // 拟合有约 0.25 s 滞后，领航车急刹时不能等它
+  const double acc = raw <= kHardBrake && raw < fitted ? raw : fitted;
+  ADEBUG << "v2v acc raw: " << raw << ", fitted: " << fitted
+         << ", used: " << acc;
+  return acc;
 }
 
 void LeadVehicle::CheckIsOnHighway() {
