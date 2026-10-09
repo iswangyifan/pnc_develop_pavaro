@@ -1539,7 +1539,7 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
 void ConstraintProjection::MarkSqueezing(Frame* const frame,
                                          const std::vector<State>& X_ref) {
   // 没有车道线时并排车走 alongside 那套
-  if (frame == nullptr || frame->ego_lane_id().empty()) {
+  if (frame == nullptr || ObstacleSelector::NoSeparatingLane(frame)) {
     return;
   }
   const Position p0 = X_ref[0].head<2>();

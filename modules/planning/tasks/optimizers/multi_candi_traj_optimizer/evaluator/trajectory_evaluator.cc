@@ -119,7 +119,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   double safety_cost =
       ComputeSafetyCost(candidate->states, obstacles, scenario,
                         candi_ref_line_info.get(),
-                        frame->ego_lane_id().empty()) *
+                        ObstacleSelector::NoSeparatingLane(frame)) *
       weights_.safety();
 
   double progress_cost =
