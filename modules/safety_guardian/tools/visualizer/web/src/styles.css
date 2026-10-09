@@ -2470,7 +2470,7 @@ input[type="range"] {
   display: grid;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: minmax(0, 1fr) 300px;
+  grid-template-rows: minmax(0, 1fr) 150px;
   background: #eef2f6;
 }
 
@@ -2512,6 +2512,34 @@ input[type="range"] {
   cursor: default;
   pointer-events: auto;
   user-select: none;
+}
+
+.world-legend-stack {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(340px, calc(100% - 20px));
+  max-height: calc(100% - 110px);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.world-legend-stack > .world-legend {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  max-width: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.world-legend-stack .world-legend-list li span {
+  white-space: normal;
 }
 
 .world-legend {
@@ -2731,17 +2759,22 @@ input[type="range"] {
   max-height: calc(100vh - 16px);
   overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid #c9d2df;
+  border: 1px solid rgba(201, 210, 223, 0.55);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 12px 30px rgba(32, 48, 64, 0.18);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 12px 30px rgba(32, 48, 64, 0.1);
   padding: 10px;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.world-inspector.is-pinned {
+  border-color: #1f6feb;
+  box-shadow: 0 12px 30px rgba(31, 111, 235, 0.18);
 }
 
 .world-inspector-head {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
   margin-bottom: 8px;
@@ -2752,6 +2785,29 @@ input[type="range"] {
   height: 10px;
   margin-top: 4px;
   border-radius: 50%;
+}
+
+.world-inspector-pin {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #667085;
+  cursor: pointer;
+}
+
+.world-inspector-pin:hover {
+  background: #f2f6fb;
+  color: #24324a;
+}
+
+.world-inspector-pin.is-pinned {
+  color: #1f6feb;
 }
 
 .world-inspector-kind {
@@ -2797,11 +2853,11 @@ input[type="range"] {
 
 .risk-chart {
   display: grid;
-  gap: 8px;
+  gap: 2px;
   min-width: 0;
   border-top: 1px solid #d6dce5;
   background: #ffffff;
-  padding: 10px 18px 10px;
+  padding: 4px 18px;
 }
 
 .risk-chart-debug-toolbar {
@@ -4228,6 +4284,12 @@ input[type="range"] {
 .virtual-scene-header h1 {
   margin: 0 0 6px;
   font-size: 20px;
+}
+
+.virtual-scene-header-actions {
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 .virtual-scene-header button {

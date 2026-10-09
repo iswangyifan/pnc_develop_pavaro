@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -257,28 +258,37 @@ void TestHitchGapIsNotEgoBody() {
              "hitch-gap obstacle may still sit in rear corridor");
 }
 
-void TestVirtualObstacleKeepsPublishedVelocity() {
-  ObstacleAccelFilterState filter;
-  WorldModelObstacle obstacle = MakeBoxObstacle(99991, 10.0, -3.0, 8.0, 2.5);
-  obstacle.is_virtual = true;
-  obstacle.vx = 10.83;
-  obstacle.vy = -1.91;
-  obstacle.heading = std::atan2(obstacle.vy, obstacle.vx);
+void TestVirtualObstacleMatchesRealKinematics() {
+  ObstacleAccelFilterState real_filter;
+  ObstacleAccelFilterState virtual_filter;
+  WorldModelObstacle real = MakeBoxObstacle(11, 10.0, -3.0, 8.0, 2.5);
+  real.vx = 10.83;
+  real.vy = -1.91;
+  real.heading = std::atan2(real.vy, real.vx);
+  real.has_acceleration = true;
+  real.ax = -1.5;
+  real.ay = 0.0;
+  WorldModelObstacle virt = real;
+  virt.id = 800011;
+  virt.is_virtual = true;
   EgoState ego = MakeEgo();
-  // Close-loop loc.linear_velocity is world-frame; after a 10° yaw it is not
-  // (v_forward, v_left). The Kalman must not rewrite virtual (vx, vy).
   ego.speed_mps = 9.85;
   ego.lateral_speed_mps = 1.74;
   ego.world_heading = 10.0 * M_PI / 180.0;
   EnrichPredictionObstacle(ego, 10.0, 1.2, MakeStraightPath(10.0), nullptr,
-                           PredictionObstacleEnrichmentOptions{}, &filter,
-                           nullptr, &obstacle);
-  ExpectNear(obstacle.vx, 10.83, 1.0e-9,
-             "virtual vx must stay at the scene-engine value");
-  ExpectNear(obstacle.vy, -1.91, 1.0e-9,
-             "virtual vy must stay at the scene-engine value");
-  ExpectNear(obstacle.heading, std::atan2(-1.91, 10.83), 1.0e-9,
-             "virtual heading must stay aligned with (vx, vy)");
+                           PredictionObstacleEnrichmentOptions{}, &real_filter,
+                           nullptr, &real);
+  EnrichPredictionObstacle(ego, 10.0, 1.2, MakeStraightPath(10.0), nullptr,
+                           PredictionObstacleEnrichmentOptions{},
+                           &virtual_filter, nullptr, &virt);
+  ExpectTrue(real.has_acceleration, "real Kalman sets has_acceleration");
+  ExpectTrue(virt.has_acceleration, "virtual Kalman sets has_acceleration");
+  ExpectNear(virt.vx, real.vx, 1.0e-9, "virtual vx matches real");
+  ExpectNear(virt.vy, real.vy, 1.0e-9, "virtual vy matches real");
+  ExpectNear(virt.ax, real.ax, 1.0e-9, "virtual ax matches real");
+  ExpectNear(virt.ay, real.ay, 1.0e-9, "virtual ay matches real");
+  ExpectTrue(virt.velocity_source == real.velocity_source,
+             "virtual velocity_source matches real");
 }
 
 void TestInternalKalmanIgnoresPerceptionAccel() {
@@ -351,6 +361,135 @@ void TestKalmanConstantSpeedAccelStaysSmall() {
              "longitudinal speed should stay near the position rate");
   ExpectTrue(std::fabs(obstacle.ax) < 1.5,
              "constant-speed track should not keep a large accel");
+}
+
+void TestNativeVelocitySourceKeepsPerception() {
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kNative;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(51, 15.0, 2.0, 4.0, 2.0);
+  obstacle.vx = 7.0;
+  obstacle.vy = -2.0;
+  EnrichPredictionObstacle(ego, 0.0, 1.0, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+  ExpectNear(obstacle.native_vx, 7.0, 1.0e-9, "native_vx snapshot");
+  ExpectNear(obstacle.native_vy, -2.0, 1.0e-9, "native_vy snapshot");
+  ExpectNear(obstacle.vx, 7.0, 1.0e-9,
+             "native source must keep perception vx after Kalman");
+  ExpectNear(obstacle.vy, -2.0, 1.0e-9,
+             "native source must keep perception vy after Kalman");
+  ExpectTrue(obstacle.velocity_source == "native", "velocity_source native");
+  ExpectTrue(std::isfinite(obstacle.kalman_vx) && std::isfinite(obstacle.kalman_vy),
+             "kalman_vx/vy snapshot after CA filter");
+}
+
+void TestFittedVelocityUsesWorldTransformedHistory() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  options.fitted_min_points = 4;
+  options.fitted_min_dt_sec = 0.3;
+  options.fitted_min_displacement_m = 0.5;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 10.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(52, 20.0, 0.0, 4.0, 2.0);
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    ego.world_x = 10.0 * t;
+    obstacle.x = 20.0;
+    obstacle.y = 0.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 3.0;
+    EnrichPredictionObstacle(ego, 10.0, t, MakeStraightPath(10.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(obstacle.has_fitted_velocity,
+             "matching-speed lead should produce a fitted velocity");
+  ExpectNear(obstacle.fitted_vx, 10.0, 0.25, "fitted vx is world speed");
+  ExpectNear(obstacle.fitted_vy, 0.0, 0.25, "fitted vy stays ~0");
+  ExpectNear(obstacle.vx, 10.0, 0.25, "selected vx is fitted");
+  ExpectNear(obstacle.vy, 0.0, 0.25, "selected vy is fitted");
+  ExpectTrue(obstacle.velocity_source == "fitted", "velocity_source fitted");
+  ExpectNear(obstacle.native_vx, 0.0, 1.0e-9, "native snapshot stays wrong");
+}
+
+void TestFittedParkedHistoryIsStationaryInCurrentEgo() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  options.fitted_min_points = 4;
+  options.fitted_min_dt_sec = 0.3;
+  options.fitted_min_displacement_m = 0.5;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 10.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(53, 40.0, 0.0, 4.0, 2.0);
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    ego.world_x = 10.0 * t;
+    obstacle.x = 40.0 - ego.world_x;
+    obstacle.y = 0.0;
+    obstacle.vx = -10.0;
+    obstacle.vy = 0.0;
+    EnrichPredictionObstacle(ego, 10.0, t, MakeStraightPath(10.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(!obstacle.has_fitted_velocity,
+             "world-stationary obstacle must not pass min displacement");
+  ExpectTrue(obstacle.history_ego_frame.size() >= 4U,
+             "parked track still records transformed history");
+  double min_x = obstacle.history_ego_frame.front().x;
+  double max_x = min_x;
+  for (const auto& point : obstacle.history_ego_frame) {
+    min_x = std::min(min_x, point.x);
+    max_x = std::max(max_x, point.x);
+  }
+  ExpectTrue(max_x - min_x < 0.2,
+             "transformed parked history must sit still in current ego frame");
+  ExpectTrue(obstacle.velocity_source == "native",
+             "fitted fallback is raw when history does not move");
+  ExpectNear(obstacle.vx, -10.0, 1.0e-9, "fallback preserves raw vx");
+  ExpectNear(obstacle.vy, 0.0, 1.0e-9, "fallback preserves raw vy");
+}
+
+void TestVirtualUsesFittedVelocitySource() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  options.fitted_min_points = 4;
+  options.fitted_min_dt_sec = 0.3;
+  options.fitted_min_displacement_m = 0.5;
+  EgoState ego = MakeEgo();
+  ego.speed_mps = 10.0;
+  WorldModelObstacle obstacle = MakeBoxObstacle(800054, 20.0, 0.0, 4.0, 2.0);
+  obstacle.is_virtual = true;
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    ego.world_x = 10.0 * t;
+    obstacle.x = 20.0;
+    obstacle.y = 0.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 3.0;
+    EnrichPredictionObstacle(ego, 10.0, t, MakeStraightPath(10.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(obstacle.has_fitted_velocity,
+             "virtual matching-speed lead should produce a fitted velocity");
+  ExpectNear(obstacle.fitted_vx, 10.0, 0.25, "virtual fitted vx is world speed");
+  ExpectNear(obstacle.fitted_vy, 0.0, 0.25, "virtual fitted vy stays ~0");
+  ExpectNear(obstacle.vx, 10.0, 0.25, "virtual selected vx is fitted");
+  ExpectNear(obstacle.vy, 0.0, 0.25, "virtual selected vy is fitted");
+  ExpectTrue(obstacle.velocity_source == "fitted",
+             "virtual velocity_source is fitted");
+  ExpectTrue(!history.samples.empty(), "virtual fills the history buffer");
+  ExpectTrue(obstacle.has_acceleration, "virtual Kalman sets has_acceleration");
 }
 
 void TestZeroAyWhenAbsLLarge() {
@@ -450,6 +589,151 @@ void TestZeroAyWhenSideRegion() {
              "side-region obstacle must zero ay even if |l| gate is loose");
 }
 
+void TestWholeHistoryRejectsJumpingEndpoint() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  auto ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  auto obstacle = MakeBoxObstacle(95, 20.0, -6.0, 4.0, 2.0);
+  // Uneven sampling: an endpoint difference reports 3 m/s, while six
+  // consistent observations agree on 1 m/s and the newest one jumps.
+  const double times[] = {0.0, 0.09, 0.21, 0.38, 0.51, 0.74, 1.0};
+  for (const double t : times) {
+    obstacle.x = 20.0 + t + (t == 1.0 ? 2.0 : 0.0);
+    obstacle.vx = 8.0;
+    EnrichPredictionObstacle(ego, 0.0, t, MakeStraightPath(0.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(obstacle.has_fitted_velocity, "robust whole-history fit usable");
+  ExpectNear(obstacle.fitted_vx, 1.0, 1.0e-8,
+             "endpoint outlier cannot dictate fitted speed");
+  ExpectTrue(!obstacle.history_motion_valid,
+             "jumping newest sample cannot confirm a motion state");
+}
+
+void TestFittedUnavailableAndNoisyHistoryUseCurrentRawVelocity() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  auto ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  auto obstacle = MakeBoxObstacle(98, 20.0, -6.0, 4.0, 2.0);
+  obstacle.vx = 3.0;
+  obstacle.vy = -1.0;
+  EnrichPredictionObstacle(ego, 0.0, 0.0, MakeStraightPath(0.0), nullptr,
+                           options, &filter, nullptr, &obstacle);
+  ExpectTrue(!obstacle.has_fitted_velocity &&
+                 obstacle.velocity_source == "native",
+             "missing history falls back to raw velocity");
+  ExpectNear(obstacle.vx, 3.0, 1.0e-9, "missing-history raw vx");
+  ExpectNear(obstacle.vy, -1.0, 1.0e-9, "missing-history raw vy");
+
+  for (int i = 0; i < 7; ++i) {
+    // Inconsistent observed positions must not replace raw velocity with
+    // either a failed fit or the position-driven Kalman estimate.
+    obstacle.x = 20.0 + 2.0 * (i % 2);
+    const double raw_vx = 3.0 + 0.1 * i;
+    const double raw_vy = -1.0 - 0.1 * i;
+    obstacle.vx = raw_vx;
+    obstacle.vy = raw_vy;
+    EnrichPredictionObstacle(ego, 0.0, 0.1 * (i + 1), MakeStraightPath(0.0),
+                             nullptr, options, &filter, nullptr, &obstacle,
+                             nullptr, &history);
+    ExpectTrue(!obstacle.has_fitted_velocity &&
+                   obstacle.velocity_source == "native",
+               "short or inconsistent history selects native source");
+    ExpectNear(obstacle.vx, raw_vx, 1.0e-9,
+               "fallback takes the current sample raw vx");
+    ExpectNear(obstacle.vy, raw_vy, 1.0e-9,
+               "fallback takes the current sample raw vy");
+  }
+  ExpectTrue(!obstacle.history_motion_valid,
+             "noisy-history fallback does not fabricate valid motion evidence");
+}
+
+void TestDimensionQualityGateRejectsFitAndKeepsRawVelocity() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.velocity_source = ObstacleVelocitySource::kFitted;
+  auto ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  auto obstacle = MakeBoxObstacle(99, 20.0, -6.0, 4.0, 2.0);
+  for (int i = 0; i < 7; ++i) {
+    const double t = 0.1 * i;
+    obstacle.x = 20.0 + t;
+    obstacle.width = 2.0 + 0.2 * i;
+    obstacle.vx = 3.0;
+    obstacle.vy = -0.4;
+    EnrichPredictionObstacle(ego, 0.0, t, MakeStraightPath(0.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+    if (i == 0) ApplyLegacyStaticEvidence(true, &history, &obstacle);
+  }
+  ExpectTrue(!obstacle.history_dimensions_stable &&
+                 !obstacle.history_motion_valid &&
+                 !obstacle.has_fitted_velocity && obstacle.history_is_static,
+             "changing width invalidates fit and retains confirmed static");
+  ExpectTrue(obstacle.velocity_source == "native",
+             "dimension failure selects raw velocity");
+  ExpectNear(obstacle.vx, 3.0, 1.0e-9, "dimension failure raw vx");
+  ExpectNear(obstacle.vy, -0.4, 1.0e-9, "dimension failure raw vy");
+}
+
+void TestHistoryExcursionCannotLookStaticByReturningToStart() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.history_fit_residual_gate_m = 1.0;
+  auto ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  auto obstacle = MakeBoxObstacle(96, 20.0, -6.0, 4.0, 2.0);
+  const double offsets[] = {0.0, 0.4, 0.8, 0.8, 0.4, 0.0};
+  for (int i = 0; i < 6; ++i) {
+    obstacle.x = 20.0 + offsets[i];
+    obstacle.vx = 8.0;
+    EnrichPredictionObstacle(ego, 0.0, 0.1 * i, MakeStraightPath(0.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectNear(obstacle.history_speed_mps, 0.0, 1.0e-8,
+             "symmetric history has zero regression velocity");
+  ExpectTrue(obstacle.history_displacement_m >
+                     options.history_static_max_displacement_m &&
+                 !obstacle.history_is_static,
+             "whole-window excursion blocks static despite equal endpoints");
+}
+
+void TestHistorySamplingDedupRollbackAndInvalidTime() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  auto ego = MakeEgo();
+  auto obstacle = MakeBoxObstacle(97, 20.0, -6.0, 4.0, 2.0);
+  const auto sample = [&](double t) {
+    obstacle.x = 20.0;
+    obstacle.vx = 8.0;
+    EnrichPredictionObstacle(ego, 0.0, t, MakeStraightPath(0.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  };
+  for (int i = 0; i <= 5; ++i) sample(0.1 * i);
+  ExpectTrue(obstacle.history_is_static, "independent samples confirm static");
+  for (int i = 0; i < 5; ++i) sample(0.5);
+  ExpectTrue(history.samples.size() == 6,
+             "duplicate measurement adds no history");
+  sample(0.3);
+  ExpectTrue(history.samples.size() == 1 && !obstacle.history_is_static,
+             "prediction rollback clears history and state");
+  sample(std::numeric_limits<double>::quiet_NaN());
+  ExpectTrue(history.samples.empty() && !obstacle.history_is_static,
+             "invalid time clears history and static evidence");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -463,14 +747,24 @@ int main() {
   deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
   deepway::safety_guardian::TestFrenetOnPredictedPath();
   deepway::safety_guardian::TestFrenetRearOnEgoHistory();
-  deepway::safety_guardian::TestVirtualObstacleKeepsPublishedVelocity();
+  deepway::safety_guardian::TestVirtualObstacleMatchesRealKinematics();
   deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
   deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
   deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();
   deepway::safety_guardian::TestParkedCarVelocitySurvivesEgoYaw();
+  deepway::safety_guardian::TestNativeVelocitySourceKeepsPerception();
+  deepway::safety_guardian::TestFittedVelocityUsesWorldTransformedHistory();
+  deepway::safety_guardian::TestFittedParkedHistoryIsStationaryInCurrentEgo();
+  deepway::safety_guardian::TestVirtualUsesFittedVelocitySource();
   deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
   deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
   deepway::safety_guardian::TestZeroAyWhenSideRegion();
+  deepway::safety_guardian::TestWholeHistoryRejectsJumpingEndpoint();
+  deepway::safety_guardian::
+      TestFittedUnavailableAndNoisyHistoryUseCurrentRawVelocity();
+  deepway::safety_guardian::TestHistoryExcursionCannotLookStaticByReturningToStart();
+  deepway::safety_guardian::TestHistorySamplingDedupRollbackAndInvalidTime();
+  deepway::safety_guardian::TestDimensionQualityGateRejectsFitAndKeepsRawVelocity();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"
               << std::endl;

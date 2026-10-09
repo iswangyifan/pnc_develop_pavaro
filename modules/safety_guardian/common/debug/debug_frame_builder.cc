@@ -19,6 +19,7 @@
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
 #include "common/safety_codriver/alarm_output.h"
+#include "common/world/prediction_obstacle_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -330,6 +331,8 @@ std::string RiskTypeName(RiskType type) {
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
       return "PLATOON_LEAD_FCW";
+    case RiskType::OCC_BODY_COLLISION:
+      return "OCC_BODY_COLLISION";
     case RiskType::UNKNOWN:
     default:
       return "UNKNOWN";
@@ -1358,6 +1361,10 @@ void FillLateralEscapeDebug(const Frame& frame,
   lateral_escape->evaluated = source.evaluated;
   lateral_escape->selected_direction = source.selected_direction;
   lateral_escape->selected_candidate_id = source.selected_candidate_id;
+  lateral_escape->current_target_valid = source.current_target_valid;
+  lateral_escape->sticky_target_l_m = source.sticky_target_l_m;
+  lateral_escape->current_target_l_m = source.current_target_l_m;
+  lateral_escape->current_target_dl_m = source.current_target_dl_m;
   lateral_escape->trajectory_point_count = source.trajectory_point_count;
   lateral_escape->search_trajectory_point_count =
       source.search_trajectory_point_count;
@@ -1450,6 +1457,8 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.path_s = collision.path_s;
   debug_collision.contact_body = collision.contact_body;
   debug_collision.decision_stage = collision.decision_stage;
+  debug_collision.ego_trajectory_source =
+      EgoCollisionTrajectorySourceToString(collision.ego_trajectory_source);
   return debug_collision;
 }
 
@@ -1483,6 +1492,7 @@ DebugOccPolygon BuildDebugOccPolygon(const WorldModelOccPolygon& polygon) {
   debug_polygon.sub_type = polygon.sub_type;
   debug_polygon.tracking_time = polygon.tracking_time;
   debug_polygon.platoon_veh_order = polygon.platoon_veh_order;
+  debug_polygon.fusion_state = polygon.fusion_state;
   debug_polygon.source = polygon.source;
   debug_polygon.is_virtual = polygon.is_virtual;
   debug_polygon.collision_info = BuildDebugCollisionInfo(polygon.collision_info);
@@ -1540,6 +1550,14 @@ double PredictionObstacleSpeed(const WorldModelObstacle& obstacle) {
 std::string PredictionClassificationReason(
     const WorldModelObstacle& obstacle, double static_speed_threshold_mps,
     double static_displacement_threshold_m) {
+  if (obstacle.legacy_is_static) {
+    return "static: legacy logic refreshes target state";
+  }
+  if (obstacle.history_is_static) {
+    return "static: retained target state; last confirmation=" +
+           obstacle.history_motion_state_source;
+  }
+
   double max_displacement_m = 0.0;
   for (const auto& trajectory : obstacle.prediction_trajectories) {
     for (const auto& point : trajectory.points) {
@@ -1596,6 +1614,37 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.heading = kinematics.heading;
   debug_obstacle.vx = kinematics.vx;
   debug_obstacle.vy = kinematics.vy;
+  debug_obstacle.native_vx = kinematics.native_vx;
+  debug_obstacle.native_vy = kinematics.native_vy;
+  debug_obstacle.kalman_vx = kinematics.kalman_vx;
+  debug_obstacle.kalman_vy = kinematics.kalman_vy;
+  debug_obstacle.fitted_vx = kinematics.fitted_vx;
+  debug_obstacle.fitted_vy = kinematics.fitted_vy;
+  debug_obstacle.fitted_heading = kinematics.fitted_heading;
+  debug_obstacle.frenet_fit = kinematics.frenet_fit;
+  debug_obstacle.has_fitted_velocity = kinematics.has_fitted_velocity;
+  debug_obstacle.velocity_source = kinematics.velocity_source;
+  debug_obstacle.history_timestamp_sec = kinematics.history_timestamp_sec;
+  debug_obstacle.history_span_sec = kinematics.history_span_sec;
+  debug_obstacle.history_motion_valid = kinematics.history_motion_valid;
+  debug_obstacle.history_dimensions_stable =
+      kinematics.history_dimensions_stable;
+  debug_obstacle.history_speed_mps = kinematics.history_speed_mps;
+  debug_obstacle.history_displacement_m = kinematics.history_displacement_m;
+  debug_obstacle.history_fit_residual_m = kinematics.history_fit_residual_m;
+  debug_obstacle.history_motion_state = kinematics.history_motion_state;
+  debug_obstacle.history_motion_state_source =
+      kinematics.history_motion_state_source;
+  debug_obstacle.history_is_static = kinematics.history_is_static;
+  debug_obstacle.legacy_is_static = kinematics.legacy_is_static;
+
+  debug_obstacle.history_ego_frame.reserve(kinematics.history_ego_frame.size());
+  for (const auto& point : kinematics.history_ego_frame) {
+    DebugPoint2D debug_point;
+    debug_point.x = point.x;
+    debug_point.y = point.y;
+    debug_obstacle.history_ego_frame.emplace_back(debug_point);
+  }
   debug_obstacle.has_acceleration = kinematics.has_acceleration;
   debug_obstacle.ax = kinematics.ax;
   debug_obstacle.ay = kinematics.ay;
@@ -1619,8 +1668,13 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.sub_type = static_cast<uint32_t>(obstacle.sub_type);
   debug_obstacle.tracking_time = obstacle.tracking_time;
   debug_obstacle.fusion_state = obstacle.fusion_state;
+  debug_obstacle.message_source = obstacle.message_source;
   debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
   debug_obstacle.is_virtual = obstacle.is_virtual;
+  debug_obstacle.has_measurement_timestamp = kinematics.has_measurement_timestamp;
+  debug_obstacle.measurement_timestamp_sec = kinematics.measurement_timestamp_sec;
+  debug_obstacle.is_in_ego_lane =
+      processed != nullptr && processed->is_in_ego_lane;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;
@@ -1652,10 +1706,18 @@ DebugObstacle BuildDebugPredictionObstacle(
         std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
     const bool valid_width =
         std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
-    const bool occ_only = obstacle.fusion_state == 8;
-    if (valid_length && valid_width && !occ_only &&
-        (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
-        obstacle.is_debug_obstacle != 1) {
+    const bool occ_consumed =
+        IsPredictionOccConsumedFusionState(obstacle.fusion_state);
+    const bool lead_message_source =
+        IsLeadVehicleMessageSource(obstacle.message_source);
+    if (valid_length && valid_width && !occ_consumed && lead_message_source) {
+      debug_obstacle.classification = "filtered_lead_message_source";
+      debug_obstacle.classification_reason =
+          "filtered by PredictionObstacleProcessTask: lead vehicle "
+          "message_source";
+    } else if (valid_length && valid_width && !occ_consumed &&
+               (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
+               obstacle.is_debug_obstacle != 1) {
       debug_obstacle.classification = "filtered_radar_only";
       debug_obstacle.classification_reason =
           "filtered by PredictionObstacleProcessTask: radar-only or unset "
@@ -1663,8 +1725,8 @@ DebugObstacle BuildDebugPredictionObstacle(
     } else {
       debug_obstacle.classification = "invalid_geometry";
       debug_obstacle.classification_reason =
-          valid_length && valid_width && occ_only
-              ? "filtered by PredictionObstacleProcessTask: occ-only "
+          valid_length && valid_width && occ_consumed
+              ? "filtered by PredictionObstacleProcessTask: occ-consumed "
                 "fusion_state"
               : "filtered by PredictionObstacleProcessTask: invalid "
                 "dimensions";
@@ -1695,6 +1757,36 @@ DebugObstacle BuildDebugPredictionObstacle(
     if (!debug_trajectory.points.empty()) {
       debug_obstacle.prediction_trajectories.emplace_back(debug_trajectory);
     }
+  }
+
+  if (processed != nullptr) {
+    debug_obstacle.collision_prediction_source = processed->collision_prediction_source;
+    debug_obstacle.collision_prediction_reason = processed->collision_prediction_reason;
+    for (const auto& trajectory : processed->collision_prediction_trajectories) {
+      DebugObstacle::PredictionTrajectory converted;
+      converted.maneuver_type = trajectory.maneuver_type;
+      converted.probability = trajectory.probability;
+      for (const auto& point : trajectory.points) {
+        DebugObstacle::PredictionTrajectoryPoint item;
+        item.x = point.x;
+        item.y = point.y;
+        item.theta = point.theta;
+        item.v = point.v;
+        item.relative_time = point.relative_time;
+        converted.points.push_back(item);
+      }
+      debug_obstacle.collision_prediction_trajectories.push_back(std::move(converted));
+    }
+  }
+  debug_obstacle.polygon_points.reserve(obstacle.polygon_points.size());
+  for (const auto& point : obstacle.polygon_points) {
+    if (!geometry::IsFinite(point.x) || !geometry::IsFinite(point.y)) {
+      continue;
+    }
+    DebugPoint2D debug_point;
+    debug_point.x = point.x;
+    debug_point.y = point.y;
+    debug_obstacle.polygon_points.emplace_back(debug_point);
   }
 
   if (obstacle.length > 1.0e-3 && obstacle.width > 1.0e-3 &&
@@ -2247,7 +2339,7 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   if (lateral_requested && !tracking.tracking_valid) {
     const auto& limits = processing_frame.ego_model().CapabilityLimits();
     capability_debug.requested_decelerate =
-        limits.valid ? -limits.max_brake_deceleration_mps2 : -5.0;
+        limits.valid ? SignedMaxBrakeDecelMps2(limits) : -5.0;
   }
   capability_debug.final_decelerate = output.decelerate;
   capability_debug.min_allowed_decelerate = limits.min_allowed_decelerate_mps2;

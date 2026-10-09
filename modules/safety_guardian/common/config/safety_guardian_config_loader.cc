@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -110,6 +111,32 @@ bool ParseControlPermissionLevel(const std::string &text,
   }
   if (upper == "LONGITUDINAL_LATERAL") {
     *level = ControlPermissionLevel::LONGITUDINAL_LATERAL;
+    return true;
+  }
+  return false;
+}
+
+bool ParseObstacleVelocitySource(const std::string &text,
+                                 ObstacleVelocitySource *source) {
+  if (source == nullptr) {
+    return false;
+  }
+  std::string lower;
+  lower.reserve(text.size());
+  for (char ch : text) {
+    lower.push_back(
+        static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+  }
+  if (lower == "native") {
+    *source = ObstacleVelocitySource::kNative;
+    return true;
+  }
+  if (lower == "kalman") {
+    *source = ObstacleVelocitySource::kKalman;
+    return true;
+  }
+  if (lower == "fitted") {
+    *source = ObstacleVelocitySource::kFitted;
     return true;
   }
   return false;
@@ -269,6 +296,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &config->risk.min_alarm_hold_sec, line_num,
                        error_message);
   }
+  if (key == "risk.critical_confirm_frames") {
+    return ApplySize(key, value, &config->risk.critical_confirm_frames,
+                     line_num, error_message);
+  }
+  if (key == "risk.confirmation_max_gap_sec") {
+    return ApplyDouble(key, value, &config->risk.confirmation_max_gap_sec,
+                       line_num, error_message);
+  }
+  if (key == "risk.imminent_safety_distance_ratio") {
+    return ApplyDouble(key, value, &config->risk.imminent_safety_distance_ratio,
+                       line_num, error_message);
+  }
+  if (key == "risk.critical_safety_distance_ratio") {
+    return ApplyDouble(key, value, &config->risk.critical_safety_distance_ratio,
+                       line_num, error_message);
+  }
+  if (key == "risk.oncoming_imminent_ttc_sec") {
+    return ApplyDouble(key, value, &config->risk.oncoming_imminent_ttc_sec,
+                       line_num, error_message);
+  }
+  if (key == "risk.oncoming_critical_ttc_sec") {
+    return ApplyDouble(key, value, &config->risk.oncoming_critical_ttc_sec,
+                       line_num, error_message);
+  }
 
   // Context build
   if (key == "input.topic_timeout_sec") {
@@ -277,6 +328,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "world_model.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->world_model.topic_timeout_sec,
+                       line_num, error_message);
+  }
+  if (key == "world_model.prediction_future_tolerance_sec") {
+    return ApplyDouble(key, value,
+                       &config->world_model.prediction_future_tolerance_sec,
                        line_num, error_message);
   }
   if (key == "world_model.enable_lane_topology") {
@@ -604,10 +660,90 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &prediction_processing.kinematic_zero_ay_abs_l_m,
                        line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.history_window_sec") {
+    return ApplyDouble(key, value, &prediction_processing.history_window_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_fit_debug_enabled") {
+    return ApplyBool(key, value, &prediction_processing.frenet_fit_debug_enabled,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_points") {
+    return ApplySize(key, value, &prediction_processing.fitted_min_points,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_dt_sec") {
+    return ApplyDouble(key, value, &prediction_processing.fitted_min_dt_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_displacement_m") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.fitted_min_displacement_m,
+                       line_num, error_message);
+  }
+
+  if (key == "prediction_obstacle_processing.history_static_speed_mps") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.history_static_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.history_moving_speed_mps") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.history_moving_speed_mps,
+                       line_num, error_message);
+  }
+  if (key ==
+      "prediction_obstacle_processing.history_static_max_displacement_m") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.history_static_max_displacement_m,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.history_fit_residual_gate_m") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.history_fit_residual_gate_m,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.history_max_sample_gap_sec") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.history_max_sample_gap_sec,
+                       line_num, error_message);
+  }
+  if (key ==
+      "prediction_obstacle_processing.history_pose_max_extrapolation_sec") {
+    return ApplyDouble(
+        key, value, &prediction_processing.history_pose_max_extrapolation_sec,
+        line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.history_static_confirm_samples") {
+    return ApplySize(key, value,
+                     &prediction_processing.history_static_confirm_samples,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.history_moving_confirm_samples") {
+    return ApplySize(key, value,
+                     &prediction_processing.history_moving_confirm_samples,
+                     line_num, error_message);
+  }
+
+  if (key == "prediction_obstacle_processing.history_max_dimension_change_m") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.history_max_dimension_change_m,
+                       line_num, error_message);
+  }
+  if (key ==
+      "prediction_obstacle_processing.history_max_dimension_change_ratio") {
+    return ApplyDouble(
+        key, value, &prediction_processing.history_max_dimension_change_ratio,
+        line_num, error_message);
+  }
 
   auto &free_space = config->free_space;
   if (key == "freespace.enabled") {
     return ApplyBool(key, value, &free_space.enabled, line_num, error_message);
+  }
+  if (key == "freespace.occ_enabled") {
+    return ApplyBool(key, value, &free_space.occ_enabled, line_num,
+                     error_message);
   }
   if (key == "freespace.max_consider_path_s_m") {
     return ApplyDouble(key, value, &free_space.max_consider_path_s_m, line_num,
@@ -788,6 +924,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning_monitor.road_departure_margin_m") {
     return ApplyDouble(key, value, &planning_monitor.road_departure_margin_m,
                        line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_occ_guardrail_margin_m") {
+    return ApplyDouble(
+        key, value, &planning_monitor.road_departure_occ_guardrail_margin_m,
+        line_num, error_message);
   }
   if (key == "planning_monitor.road_departure_consecutive_frames") {
     return ApplySize(key, value,
@@ -1068,6 +1209,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.future_trajectory_horizon_sec,
                        line_num, error_message);
   }
+  if (key == "collision.yaw_rate_collision_horizon_sec") {
+    return ApplyDouble(key, value, &collision.yaw_rate_collision_horizon_sec,
+                       line_num, error_message);
+  }
   if (key == "collision.min_future_trajectory_probability") {
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
                        line_num, error_message);
@@ -1076,6 +1221,23 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       key == "collision.use_constant_velocity_trajectory") {
     return ApplyBool(key, value, &collision.use_kinematic_trajectory,
                      line_num, error_message);
+  }
+  if (key == "collision.obstacle_trajectory_source") {
+    if (value != "legacy" && value != "history_fit") {
+      if (error_message != nullptr) *error_message = "invalid collision.obstacle_trajectory_source";
+      return false;
+    }
+    collision.obstacle_trajectory_source = value;
+    return true;
+  }
+  if (key == "collision.obstacle_velocity_source") {
+    if (!ParseObstacleVelocitySource(value,
+                                     &collision.obstacle_velocity_source)) {
+      SetError(line_num, "invalid obstacle velocity source for " + key,
+               error_message);
+      return false;
+    }
+    return true;
   }
 
   auto &occ_collision = config->occ_collision;
@@ -1099,6 +1261,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &occ_collision.future_trajectory_horizon_sec,
                        line_num, error_message);
   }
+  if (key == "occ.yaw_rate_collision_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &occ_collision.yaw_rate_collision_horizon_sec, line_num,
+                       error_message);
+  }
   if (key == "occ.ignore_behind_trailer_rear_m") {
     return ApplyDouble(key, value,
                        &occ_collision.ignore_behind_trailer_rear_m, line_num,
@@ -1107,6 +1274,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "occ.collision_buffer_m") {
     return ApplyDouble(key, value, &occ_collision.collision_buffer_m, line_num,
                        error_message);
+  }
+  if (key == "occ.min_ego_speed_mps") {
+    return ApplyDouble(key, value, &occ_collision.min_ego_speed_mps, line_num,
+                       error_message);
+  }
+  if (key == "occ.consecutive_frames") {
+    return ApplySize(key, value, &occ_collision.consecutive_frames, line_num,
+                     error_message);
   }
 
   auto &front_vehicle =
@@ -1133,6 +1308,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       "classified_risk.front_vehicle_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vehicle.hard_brake_decel_mps2,
                        line_num, error_message);
+  }
+  if (key == "classified_risk.front_vehicle_collision.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &front_vehicle.imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.front_vehicle_collision.critical_ttc_sec") {
+    return ApplyDouble(key, value, &front_vehicle.critical_ttc_sec, line_num,
+                       error_message);
   }
   if (key == "classified_risk.front_vehicle_collision.critical_decel_mps2") {
     return ApplyDouble(key, value, &front_vehicle.critical_decel_mps2, line_num,
@@ -1167,12 +1350,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_vru.hard_brake_decel_mps2, line_num,
                        error_message);
   }
+  if (key == "classified_risk.front_vru_collision.critical_ttc_sec") {
+    return ApplyDouble(key, value, &front_vru.critical_ttc_sec, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.front_vru_collision.critical_decel_mps2") {
     return ApplyDouble(key, value, &front_vru.critical_decel_mps2, line_num,
                        error_message);
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
     return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &front_vru.imminent_ttc_sec, line_num,
                        error_message);
   }
   if (key == "classified_risk.front_vru_collision.consecutive_frames") {
@@ -1429,6 +1620,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &rear_fast.path_lateral_eps_m, line_num,
                        error_message);
   }
+  if (key == "classified_risk.rear_fast_approaching.path_sample_s_min_m") {
+    return ApplyDouble(key, value, &rear_fast.path_sample_s_min_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.path_sample_s_max_m") {
+    return ApplyDouble(key, value, &rear_fast.path_sample_s_max_m, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.rear_fast_approaching.deviation_source_mask") {
     std::size_t parsed = 0;
     if (!ApplySize(key, value, &parsed, line_num, error_message)) {
@@ -1568,6 +1767,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &wrong_way.hard_brake_decel_mps2, line_num,
                        error_message);
   }
+  if (key == "classified_risk.wrong_way_vehicle.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &wrong_way.imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.wrong_way_vehicle.critical_ttc_sec") {
+    return ApplyDouble(key, value, &wrong_way.critical_ttc_sec, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.wrong_way_vehicle.critical_decel_mps2") {
     return ApplyDouble(key, value, &wrong_way.critical_decel_mps2, line_num,
                        error_message);
@@ -1602,6 +1809,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &platoon_safety.hard_brake_decel_mps2,
                        line_num, error_message);
   }
+  if (key == "platoon.imminent_ttc_sec") {
+    return ApplyDouble(key, value, &platoon_safety.imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "platoon.critical_ttc_sec") {
+    return ApplyDouble(key, value, &platoon_safety.critical_ttc_sec, line_num,
+                       error_message);
+  }
   if (key == "platoon.critical_decel_mps2") {
     return ApplyDouble(key, value, &platoon_safety.critical_decel_mps2,
                        line_num, error_message);
@@ -1620,6 +1835,24 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
 
   // Response action
+  auto &lon_brake = config->lon_brake;
+  if (key == "lon_brake.safety_dist_speed_kph") {
+    return ApplyDoubleList(key, value, &lon_brake.safety_dist_speed_kph,
+                           line_num, error_message);
+  }
+  if (key == "lon_brake.safety_dist_m") {
+    return ApplyDoubleList(key, value, &lon_brake.safety_dist_m, line_num,
+                           error_message);
+  }
+  if (key == "lon_brake.decel_gain") {
+    return ApplyDouble(key, value, &lon_brake.decel_gain, line_num,
+                       error_message);
+  }
+  if (key == "lon_brake.response_time_sec") {
+    return ApplyDouble(key, value, &lon_brake.response_time_sec, line_num,
+                       error_message);
+  }
+
   auto &lateral_escape = config->lateral_escape;
   if (key == "lateral_escape.enabled") {
     return ApplyBool(key, value, &lateral_escape.enabled, line_num,
@@ -1628,6 +1861,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.max_consider_path_s_m") {
     return ApplyDouble(key, value, &lateral_escape.max_consider_path_s_m,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.candidate_collision_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.candidate_collision_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.search_candidate_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.search_candidate_occ_enabled,
+                     line_num, error_message);
   }
   if (key == "lateral_escape.lateral_shift_m") {
     return ApplyDouble(key, value, &lateral_escape.lateral_shift_m, line_num,
@@ -1688,9 +1930,25 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      &lateral_escape.planning_clear_confirm_frames, line_num,
                      error_message);
   }
+  if (key == "lateral_escape.target_l_slew_mps") {
+    return ApplyDouble(key, value, &lateral_escape.target_l_slew_mps, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.target_l_slew_escape_mps") {
+    return ApplyDouble(key, value, &lateral_escape.target_l_slew_escape_mps,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.planning_collision_ttc_sec") {
     return ApplyDouble(key, value, &lateral_escape.planning_collision_ttc_sec,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_path_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.planning_path_occ_enabled,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.current_escape_occ_enabled") {
+    return ApplyBool(key, value, &lateral_escape.current_escape_occ_enabled,
+                     line_num, error_message);
   }
   if (key == "lateral_escape.planning_ego_collision_buffer_m") {
     return ApplyDouble(key, value,
@@ -1914,7 +2172,65 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
     return false;
   }
+  const auto valid_history_config =
+      [](const PredictionObstacleProcessingConfig &p) {
+        return std::isfinite(p.history_window_sec) &&
+               p.history_window_sec > 0.0 && p.fitted_min_points >= 2 &&
+               p.fitted_min_points <= 128 &&
+               std::isfinite(p.fitted_min_dt_sec) &&
+               p.fitted_min_dt_sec > 0.0 &&
+               p.fitted_min_dt_sec <= p.history_window_sec &&
+               std::isfinite(p.fitted_min_displacement_m) &&
+               p.fitted_min_displacement_m >= 0.0 &&
+               std::isfinite(p.history_static_speed_mps) &&
+               p.history_static_speed_mps >= 0.0 &&
+               std::isfinite(p.history_moving_speed_mps) &&
+               p.history_moving_speed_mps > p.history_static_speed_mps &&
+               std::isfinite(p.history_static_max_displacement_m) &&
+               p.history_static_max_displacement_m > 0.0 &&
+               std::isfinite(p.history_fit_residual_gate_m) &&
+               p.history_fit_residual_gate_m > 0.0 &&
+               std::isfinite(p.history_max_sample_gap_sec) &&
+               p.history_max_sample_gap_sec > 0.0 &&
+               p.history_max_sample_gap_sec <= p.history_window_sec &&
+               std::isfinite(p.history_max_dimension_change_m) &&
+               p.history_max_dimension_change_m >= 0.0 &&
+               std::isfinite(p.history_max_dimension_change_ratio) &&
+               p.history_max_dimension_change_ratio >= 0.0 &&
+               (p.history_max_dimension_change_m > 0.0 ||
+                p.history_max_dimension_change_ratio > 0.0) &&
+               std::isfinite(p.history_pose_max_extrapolation_sec) &&
+               p.history_pose_max_extrapolation_sec >= 0.0 &&
+               p.history_pose_max_extrapolation_sec <= 0.5 &&
+               p.history_static_confirm_samples > 0 &&
+               p.history_moving_confirm_samples > 0;
+      };
   if (file_path.empty()) {
+    const auto valid_forward_thresholds = [](const auto &forward) {
+      return std::isfinite(forward.imminent_ttc_sec) &&
+             std::isfinite(forward.critical_ttc_sec) &&
+             (forward.critical_ttc_sec < 0.0 ||
+              forward.critical_ttc_sec <= forward.imminent_ttc_sec) &&
+             std::isfinite(forward.hard_brake_decel_mps2) &&
+             std::isfinite(forward.critical_decel_mps2) &&
+             forward.hard_brake_decel_mps2 > 0.0 &&
+             forward.critical_decel_mps2 >= forward.hard_brake_decel_mps2;
+    };
+    if (!valid_forward_thresholds(
+            config->classified_risk.front_vehicle_collision) ||
+        !valid_forward_thresholds(
+            config->classified_risk.front_vru_collision) ||
+        !valid_forward_thresholds(config->classified_risk.wrong_way_vehicle) ||
+        !valid_forward_thresholds(config->platoon_safety)) {
+      SetError(0, "CRITICAL forward thresholds must be stricter than IMMINENT",
+               error_message);
+      return false;
+    }
+    if (!valid_history_config(config->prediction_obstacle_processing)) {
+      SetError(0, "invalid obstacle history/motion configuration",
+               error_message);
+      return false;
+    }
     ApplyTruckConfigGeometry(config);
     return true;
   }
@@ -1986,6 +2302,43 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                           error_message)) {
       return false;
     }
+  }
+  const auto& risk = config->risk;
+  if (risk.critical_confirm_frames == 0 ||
+      !std::isfinite(risk.confirmation_max_gap_sec) ||
+      risk.confirmation_max_gap_sec <= 0.0 ||
+      !std::isfinite(risk.imminent_safety_distance_ratio) ||
+      !std::isfinite(risk.critical_safety_distance_ratio) ||
+      risk.critical_safety_distance_ratio <= 0.0 ||
+      risk.imminent_safety_distance_ratio < risk.critical_safety_distance_ratio ||
+      !std::isfinite(risk.oncoming_imminent_ttc_sec) ||
+      !std::isfinite(risk.oncoming_critical_ttc_sec) ||
+      risk.oncoming_critical_ttc_sec < 0.0 ||
+      risk.oncoming_imminent_ttc_sec < risk.oncoming_critical_ttc_sec) {
+    SetError(0, "invalid risk confirmation or grade thresholds", error_message);
+    return false;
+  }
+  const auto valid_forward_thresholds = [](const auto& forward) {
+    return std::isfinite(forward.imminent_ttc_sec) &&
+           std::isfinite(forward.critical_ttc_sec) &&
+           (forward.critical_ttc_sec < 0.0 ||
+            forward.critical_ttc_sec <= forward.imminent_ttc_sec) &&
+           std::isfinite(forward.hard_brake_decel_mps2) &&
+           std::isfinite(forward.critical_decel_mps2) &&
+           forward.hard_brake_decel_mps2 > 0.0 &&
+           forward.critical_decel_mps2 >= forward.hard_brake_decel_mps2;
+  };
+  if (!valid_forward_thresholds(config->classified_risk.front_vehicle_collision) ||
+      !valid_forward_thresholds(config->classified_risk.front_vru_collision) ||
+      !valid_forward_thresholds(config->classified_risk.wrong_way_vehicle) ||
+      !valid_forward_thresholds(config->platoon_safety)) {
+    SetError(0, "CRITICAL forward thresholds must be stricter than IMMINENT",
+             error_message);
+    return false;
+  }
+  if (!valid_history_config(config->prediction_obstacle_processing)) {
+    SetError(0, "invalid obstacle history/motion configuration", error_message);
+    return false;
   }
   ApplyTruckConfigGeometry(config);
   return true;

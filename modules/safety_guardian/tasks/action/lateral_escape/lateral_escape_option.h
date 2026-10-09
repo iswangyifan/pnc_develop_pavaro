@@ -44,6 +44,20 @@ std::string LateralEscapeDirectionName(int direction_sign);
 // shift. Matches lat_search_space [l_min, l_max].
 std::string LateralEscapeCandidateId(int direction_sign, double target_l_m);
 
+// True when this candidate was rejected for lateral acceleration (LTCP
+// analytic ay or dynamics rollout). Search stops the rest of that side.
+inline bool OptionRejectedForLateralAcceleration(
+    const LateralEscapeOption& option) {
+  if (option.valid) {
+    return false;
+  }
+  const std::string& reason = option.blocked_reason;
+  return reason.find("ltcp excessive lateral acceleration") !=
+             std::string::npos ||
+         reason.find("lateral acceleration exceeds capability limit") !=
+             std::string::npos;
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 

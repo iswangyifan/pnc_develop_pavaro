@@ -31,6 +31,8 @@ enum class RiskType {
   WRONG_WAY = 19,
   PLATOON_LEAD_FCW = 20,
   EGO_HARD_STEERING = 21,
+  // Internal OCC body-overlap alarm. Not a published classified alarm channel.
+  OCC_BODY_COLLISION = 22,
 };
 
 enum class RiskSeverity {

@@ -10,6 +10,7 @@
 #include "common/types/ego_state.h"
 #include "common/util/coordinate.h"
 #include "common/world/lane_topology_calculator.h"
+#include "common/world/prediction_obstacle_utils.h"
 #include "common/world/target_lateral_buffer.h"
 
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <cstdlib>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace deepway {
@@ -29,9 +31,6 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
          now_sec - topic_state.last_receive_time_sec <= timeout_sec;
 }
 
-// PerceptionObstacle.fusion_state bitmask: 8 = occ only.
-constexpr int32_t kOccOnlyFusionState = 8;
-
 void AppendOccPolygonsFromPrediction(
     const pnc::PredictionObstacles& predictions, bool is_virtual,
     WorldModel* world_model) {
@@ -40,8 +39,14 @@ void AppendOccPolygonsFromPrediction(
   }
   for (const auto& prediction : predictions.prediction_obstacle()) {
     const auto& obstacle = prediction.perception_obstacle();
+    // fusion_state 8 (OCC only) or 10 (OCC|radar) -> OCC polygons.
+    // Lead-vehicle message_source (1/2) is never ingested as OCC.
     if (!obstacle.has_fusion_state() ||
-        obstacle.fusion_state() != kOccOnlyFusionState) {
+        !IsPredictionOccConsumedFusionState(obstacle.fusion_state())) {
+      continue;
+    }
+    if (obstacle.has_message_source() &&
+        IsLeadVehicleMessageSource(obstacle.message_source())) {
       continue;
     }
     WorldModelOccPolygon world_polygon;
@@ -61,10 +66,12 @@ void AppendOccPolygonsFromPrediction(
     }
     world_polygon.type = static_cast<uint32_t>(obstacle.type());
     world_polygon.sub_type = static_cast<uint32_t>(obstacle.sub_type());
+    world_polygon.fusion_state = obstacle.fusion_state();
     if (obstacle.has_tracking_time()) {
       world_polygon.tracking_time = obstacle.tracking_time();
     }
     world_polygon.is_virtual = is_virtual;
+    world_polygon.target_source = TargetSource::OCC;
     world_polygon.source = is_virtual ? "/pnc/virtual_scene/prediction"
                                       : "/perception/em/prediction";
     world_polygon.points.reserve(obstacle.polygon_point_size());
@@ -85,6 +92,7 @@ WorldModelObstacle ToWorldModelObstacle(
   const auto& obstacle = prediction_obstacle.perception_obstacle();
   WorldModelObstacle world_obstacle;
   world_obstacle.id = obstacle.id();
+  world_obstacle.source = TargetSource::FUSION;
   world_obstacle.type =
       static_cast<WorldModelObstacle::ObstacleType>(obstacle.type());
   world_obstacle.sub_type =
@@ -114,10 +122,24 @@ WorldModelObstacle ToWorldModelObstacle(
   world_obstacle.length = obstacle.length();
   world_obstacle.width = obstacle.width();
   world_obstacle.height = obstacle.height();
+  world_obstacle.polygon_points.reserve(
+      static_cast<std::size_t>(obstacle.polygon_point_size()));
+  for (const auto& point : obstacle.polygon_point()) {
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+      continue;
+    }
+    WorldModelObstacle::PolygonPoint world_point;
+    world_point.x = point.x();
+    world_point.y = point.y();
+    world_obstacle.polygon_points.emplace_back(world_point);
+  }
   if (obstacle.has_tracking_time()) {
     world_obstacle.tracking_time = obstacle.tracking_time();
   }
   world_obstacle.fusion_state = obstacle.fusion_state();
+  if (obstacle.has_message_source()) {
+    world_obstacle.message_source = obstacle.message_source();
+  }
   world_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle();
   world_obstacle.is_virtual = is_virtual;
   world_obstacle.prediction_trajectories.reserve(
@@ -148,7 +170,9 @@ WorldModelObstacle ToWorldModelObstacle(
 
 void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
                                bool is_virtual, double lateral_buffer_m,
-                               WorldModel* world_model) {
+                               WorldModel* world_model, double now,
+                               double timeout, double future_tolerance,
+                               const std::unordered_map<uint32_t, double>& times) {
   if (world_model == nullptr) {
     return;
   }
@@ -158,6 +182,22 @@ void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
   for (const auto& prediction_obstacle : snapshot.prediction_obstacle()) {
     WorldModelObstacle world_obstacle =
         ToWorldModelObstacle(prediction_obstacle, is_virtual);
+    const auto time_it = times.find(world_obstacle.id);
+    world_obstacle.has_measurement_timestamp = true;
+    world_obstacle.measurement_timestamp_sec = time_it != times.end()
+        ? time_it->second
+        : snapshot.header().has_timestamp_sec()
+            ? snapshot.header().timestamp_sec()
+            : std::numeric_limits<double>::quiet_NaN();
+    const double measurement_time = world_obstacle.measurement_timestamp_sec;
+    // Apply the same gate to every timestamped target. Missing measurement
+    // time remains invalid for history/pose matching, never replaced by now.
+    if ((time_it != times.end() || snapshot.header().has_timestamp_sec()) &&
+        (!std::isfinite(measurement_time) || measurement_time <= 0.0 ||
+         now - measurement_time > timeout ||
+         measurement_time > now + std::max(0.0, future_tolerance))) {
+      continue;
+    }
     ApplyTargetLateralBuffer(lateral_buffer_m, &world_obstacle);
     world_model->prediction_obstacles.emplace_back(std::move(world_obstacle));
   }
@@ -826,13 +866,16 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool prediction_fresh =
       IsFresh(input_snapshot.prediction, frame->timestamp_sec(),
               config.topic_timeout_sec);
-  if (prediction_fresh) {
-    AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
-                              lateral_buffer_m, world_model);
-  }
+  AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
+                            lateral_buffer_m, world_model, frame->timestamp_sec(),
+                            config.topic_timeout_sec,
+                            config.prediction_future_tolerance_sec, {});
   if (input_snapshot.has_virtual_prediction) {
     AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
-                              0.0, world_model);
+                              lateral_buffer_m, world_model, frame->timestamp_sec(),
+                              config.topic_timeout_sec,
+                              config.prediction_future_tolerance_sec,
+                              input_snapshot.virtual_prediction_measurement_times);
   }
 
   if (prediction_fresh) {

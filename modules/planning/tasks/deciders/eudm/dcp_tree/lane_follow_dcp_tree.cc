@@ -4,6 +4,9 @@
 
 #include "tasks/deciders/eudm/dcp_tree/lane_follow_dcp_tree.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/math/vec2d.h"
@@ -432,10 +435,29 @@ void LaneFollowDcpTree::CheckAllowLaneKeep(
   if (frame->ego_lane_id().empty()) {
     *allow_lanekeep = false;
     AINFO << "[EUDM/DcpTree] CheckAllowLaneKeep: ego_lane_id empty";
-  } else {
-    *allow_lanekeep = true;
-    AINFO << "[EUDM/DcpTree] CheckAllowLaneKeep: use ego_lane_id="
-          << frame->ego_lane_id();
+    return;
+  }
+  *allow_lanekeep = true;
+  AINFO << "[EUDM/DcpTree] CheckAllowLaneKeep: use ego_lane_id="
+        << frame->ego_lane_id();
+
+  // 编队时本车道和领航车线分岔（路口转向道、分流），沿本车道走就离队了，
+  // 不给这个选项。领航车正常变道只差一个车道宽，不受影响。
+  // 没有跟领航车的动作时不删，否则一个序列都不剩。
+  const bool has_platoon_following =
+      std::find(lat_actions_.begin(), lat_actions_.end(),
+                EudmLatAction::PLATOON_FOLLOWING) != lat_actions_.end();
+  if (internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON ||
+      !has_platoon_following) {
+    return;
+  }
+  if (frame->ego_lane_departs_leader()) {
+    *allow_lanekeep = false;
+    AINFO << "[EUDM/DcpTree] CheckAllowLaneKeep: ego lane "
+          << frame->ego_lane_id() << " is "
+          << frame->ego_lane_dist_to_leader_line()
+          << "m off leader line, no lane keeping";
   }
 }
 
@@ -443,7 +465,13 @@ void LaneFollowDcpTree::CalculateMainIntention(
     Frame* const frame) {
   for (auto iter = action_sequences_.begin(); iter != action_sequences_.end(); ++iter) {
     bool lane_change = false;
-    for (int i = 0; i < iter->dcp_actions_size(); ++i) {
+    // Layer 0 is the ongoing action and is never simulated by the forward
+    // simulation (which starts from layer 1), so the main intention of a
+    // sequence is defined by the second layer (index 1) and the layers after
+    // it.  Scanning from layer 0 would let the ongoing action override the
+    // sequence identity (e.g. a sequence that switches to LANE_KEEPING at
+    // layer 1 would still be labelled PLATOON_FOLLOWING).
+    for (int i = 1; i < iter->dcp_actions_size(); ++i) {
       if (iter->dcp_actions(i).lat_action() == EudmLatAction::LANE_CHANGE_LEFT) {
         iter->set_target_lane_id(frame->GetLeftReferenceLineInfo()->reference_line().id());
         iter->set_main_lon_action(iter->dcp_actions(i).lon_action());
@@ -468,8 +496,11 @@ void LaneFollowDcpTree::CalculateMainIntention(
       }
     }
     if (!lane_change) {
+      // Keep main_lat_action / main_lon_action consistent with the second
+      // layer (index 1); fall back to layer 0 only if it does not exist.
+      const int main_idx = iter->dcp_actions_size() > 1 ? 1 : 0;
       iter->set_target_lane_id(frame->ego_lane_id());
-      iter->set_main_lon_action(iter->dcp_actions(0).lon_action());
+      iter->set_main_lon_action(iter->dcp_actions(main_idx).lon_action());
       iter->set_main_lat_action(EudmLatAction::LANE_KEEPING);
     }
   }

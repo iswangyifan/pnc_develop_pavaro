@@ -24,14 +24,14 @@
 | 类别 | Task | 当前输出 | 能否进入 Action |
 |---|---|---|---|
 | 轨迹碰撞风险 | `PredictionObstacleCollisionTask` | `collision_info` + 碰撞 debug（仅 WARNING，不写账本） | 否 |
-| OCC 碰撞风险 | `OccCollisionTask` | `collision_info` + debug（仅 WARNING，不写账本） | 否 |
+| OCC 碰撞风险 | `OccCollisionTask` | `collision_info` + debug（WARNING）；连续帧后内部账本 `OCC_BODY_COLLISION`（WARNING）+ `front/left/right_warn` | 否（内部类型不作为 SearchSpace primary） |
 | 11 路 HMI 分类告警 | 各 `*AlarmTask`（§6） | `alarms.*.active` **且** 闩锁后写 `CLASSIFIED` | 是（经账本；Action **不读** `alarms.active`） |
 
 要点：
 
 - Prediction **只报 body 重叠**。`t ≤ warning_ttc` 写 WARNING debug，不写账本。
-- OCC：**只报 body 重叠**。`t ≤ warning_ttc` 写 WARNING debug，不写账本。
-- SearchSpace 开盒看账本（分类预警 / 编队）。预测碰撞和 OCC 碰撞不进账本。  
+- OCC：**只报 body 重叠**。`t ≤ warning_ttc` 写 WARNING debug，并填 `collision_info`。连续帧闩锁后写内部 `OCC_BODY_COLLISION`（WARNING）并点方向灯（前/左前/右前只点 `front_warn`，左/右点侧灯）；不升 IMM/CRIT，不映射对外分类 alarm 通道。
+- SearchSpace 开盒看账本（分类预警 / 编队）。预测碰撞不进账本。OCC 内部 `OCC_BODY_COLLISION` 本阶段不作为 SearchSpace primary。  
 - HMI 经 `SafetyOutputConversion` 进 `SafetyOutput`（`MONITOR_ONLY` / 未达告警权限时不发）。  
 - 帧末 `alarm_hold_`（默认 2 s）与 Task 内 `consecutive_frames` 是两层。
 
@@ -155,7 +155,7 @@ Prediction 和 OCC 碰撞检查使用 `EgoModel.PredictedTrajectory()`。当底�
 
 ### 4.4 候选选择与输出
 
-每个命中障碍物可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`，事件 severity=WARNING），并填 `collision_info`。`CollisionInfo.ttc_sec` 是碰撞 TTC 的唯一来源（初次侵入时刻，由无碰/有碰采样二分）。不写账本。定级和记账在后面的前车 / 前 VRU 分类预警里完成。
+每个命中障碍物可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`，事件 severity=WARNING），并填 `collision_info`。`CollisionInfo.ttc_sec` 是碰撞 TTC 的唯一来源（初次侵入时刻，由无碰/有碰采样二分）。对 `PredictedTrajectory` 与 `YawRatePredictedTrajectory` 双轨评估后取更早 TTC；`ego_trajectory_source` 标明来源；YawRate 时域为 `collision.yaw_rate_collision_horizon_sec`（默认 2.0）。不写账本。定级和记账在后面的前车 / 前 VRU 分类预警里完成。
 
 | 条件 | 产出 |
 |---|---|
@@ -169,10 +169,11 @@ SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警
 | 配置 | 当前值 | 实际作用 |
 |---|---:|---|
 | `collision.max_consider_distance_m` | **50 m** | 前向目标粗筛和路径查询范围 |
-| `collision.future_trajectory_horizon_sec` | **5.0 s** | 未来碰撞搜窗 |
+| `collision.future_trajectory_horizon_sec` | **5.0 s** | Predicted 未来碰撞搜窗 |
+| `collision.yaw_rate_collision_horizon_sec` | **2.0 s** | YawRate 搜窗上限；`min` 到 future；`<=0` 禁用 |
 | `collision.min_future_trajectory_probability` | 0.05 | 动态目标轨迹概率下限 |
 | `collision.lateral_buffer_m` | 0.5 m | buffer 几何距离，**不单独**产生证据 |
-| `collision.warning_ttc_sec` | 3.0 s | debug 事件上沿；`t > warning` 不发事件 |
+| `collision.warning_ttc_sec` | 3.5 s | debug 事件上沿；`t > warning` 不发事件 |
 
 ---
 
@@ -202,7 +203,9 @@ SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警
 
 ### 5.4 候选分类与当前输出收口
 
-每个命中多边形可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`，事件 severity=WARNING），并填 `collision_info`。不写账本。
+每个命中多边形可写一条 `CollisionEventDebug`（`t ≤ warning_ttc_sec`，事件 severity=WARNING），并填 `collision_info`。对 Predicted / YawRate 双轨评估后按更早 TTC 合并；`ego_trajectory_source` 标明来源。
+
+连续 `occ.consecutive_frames`（默认 3）且 `v_ego > occ.min_ego_speed_mps`、`ttc < occ.warning_ttc_sec`、接触为前/左/右（含 `FRONT_LEFT`/`FRONT_RIGHT`）时，写内部账本 `RiskType::OCC_BODY_COLLISION`（severity 固定 WARNING），并按接触点点灯：`FRONT`/`FRONT_LEFT`/`FRONT_RIGHT` → 只 `front_warn`；`LEFT`/`RIGHT` → 对应侧灯。该类型不映射对外分类 alarm msg，SearchSpace 本阶段不读。
 
 | `trigger_type` | 内部语义 | 产出 |
 |---|---|---|
@@ -213,10 +216,10 @@ SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警
 
 | 条件 | 产出 |
 |---|---|
-| `t ≤ warning_ttc_sec`（默认 3.0 s） | debug 事件（WARNING）+ `collision_info` |
+| `t ≤ warning_ttc_sec`（默认 3.5 s） | debug 事件（WARNING）+ `collision_info` |
 | `warning < t ≤ horizon` | 只填 `collision_info` |
 
-当前查询传入的 `stop_corridor_distance_m` 一直为无穷大，尚未构造实际刹停廊道。SearchSpace 不读这些结果。分类告警不读 OCC `collision_info`。
+当前查询传入的 `stop_corridor_distance_m` 一直为无穷大，尚未构造实际刹停廊道。SearchSpace 不读 OCC `collision_info`，也不把 `OCC_BODY_COLLISION` 当作 primary。分类告警（前车/VRU 等）不读 OCC `collision_info`。
 
 ### 5.5 候选与调试
 
@@ -224,8 +227,11 @@ SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警
 
 | 配置 | 当前值 | 实际作用 |
 |---|---:|---|
-| `occ.future_trajectory_horizon_sec` | **5.0 s** | 未来碰撞搜窗 |
-| `occ.warning_ttc_sec` | 3.0 s | debug 事件上沿；`t > warning` 不发事件 |
+| `occ.future_trajectory_horizon_sec` | **5.0 s** | Predicted 未来碰撞搜窗 |
+| `occ.yaw_rate_collision_horizon_sec` | **2.0 s** | YawRate 搜窗上限；`min` 到 future；`<=0` 禁用 |
+| `occ.warning_ttc_sec` | 3.5 s | debug 事件上沿 **且** OCC 告警 TTC 门限 |
+| `occ.min_ego_speed_mps` | 0.2 | 告警最低车速（须严格大于） |
+| `occ.consecutive_frames` | 3 | 告警连续帧 |
 | `occ.max_consider_path_s_m` | 50 m | 动态查询路径长度上限 |
 | `occ.lateral_buffer_m` | 0.2 m | buffer 几何距离，**不单独**产生证据 |
 

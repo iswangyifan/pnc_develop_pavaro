@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "chassis.pb.h"
@@ -170,6 +171,9 @@ struct InputSnapshot {
 
   bool has_virtual_prediction = false;
   pnc::PredictionObstacles virtual_prediction_snapshot;
+  // Mixed batches retain each object's measurement time, independently of
+  // the common message header (spawned and offset-copy times may differ).
+  std::unordered_map<uint32_t, double> virtual_prediction_measurement_times;
 };
 
 }  // namespace safety_guardian

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <unordered_map>
 #include <utility>
@@ -412,7 +413,7 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
 }
 
 struct AxisKalmanOptions {
-  double jerk_std = 2.5;
+  double jerk_std = 5.0;
   double pos_std = 0.5;
   double vel_std = 2.0;
   double vel_gate = 6.0;
@@ -773,7 +774,295 @@ void UpdateObstacleKinematicFilter(
   obstacle->has_acceleration = true;
 }
 
+bool AppendObstacleHistorySample(
+    double timestamp_sec, const EgoState& ego,
+    const WorldModelObstacle& obstacle,
+    const PredictionObstacleEnrichmentOptions& options,
+    ObstacleHistoryBuffer* history) {
+  if (history == nullptr || !std::isfinite(timestamp_sec)) {
+    if (history != nullptr) *history = ObstacleHistoryBuffer{};
+    return false;
+  }
+  if (history->has_last_sample) {
+    const double dt = timestamp_sec - history->last_sample_time_sec;
+    if (std::abs(dt) <= kEps) return false;
+    if (dt < 0.0 || dt > options.history_max_sample_gap_sec) {
+      *history = ObstacleHistoryBuffer{};
+    }
+  }
+  history->has_last_sample = true;
+  history->last_sample_time_sec = timestamp_sec;
+  if (!ego.valid || !IsFiniteWorldPose(ego) || !std::isfinite(obstacle.x) ||
+      !std::isfinite(obstacle.y)) {
+    // Observation is fresh, but cannot provide position evidence. Keep the
+    // confirmed state; rebuild the fit after pose/position recovery.
+    history->samples.clear();
+    return true;
+  }
+  ObstacleHistorySample sample;
+  sample.t = timestamp_sec;
+  sample.ego_world_x = ego.world_x;
+  sample.ego_world_y = ego.world_y;
+  sample.ego_world_heading = ego.world_heading;
+  sample.obstacle_x = obstacle.x;
+  sample.obstacle_y = obstacle.y;
+  sample.length = obstacle.length;
+  sample.width = obstacle.width;
+  history->samples.push_back(sample);
+
+  const double window = std::max(0.0, options.history_window_sec);
+  while (!history->samples.empty() &&
+         (timestamp_sec - history->samples.front().t > window + kEps ||
+          history->samples.size() > 128U)) {
+    history->samples.erase(history->samples.begin());
+  }
+  return true;
+}
+
+geom::Point2D HistorySampleToCurrentEgo(const ObstacleHistorySample& sample,
+                                        const EgoState& ego_now) {
+  const EgoFrameAxes prev_axes = MakeAxes(sample.ego_world_heading);
+  const geom::Point2D p_ego = {sample.obstacle_x, sample.obstacle_y};
+  const geom::Point2D p_world_offset =
+      EgoVectorToWorld(p_ego.x, p_ego.y, prev_axes);
+  return WorldPointToEgo(sample.ego_world_x + p_world_offset.x,
+                         sample.ego_world_y + p_world_offset.y, ego_now.world_x,
+                         ego_now.world_y, MakeAxes(ego_now.world_heading));
+}
+
+void FitObstacleVelocityFromHistory(
+    const EgoState& ego, const ObstacleHistoryBuffer& history,
+    const PredictionObstacleEnrichmentOptions& options,
+    WorldModelObstacle* obstacle) {
+  obstacle->has_fitted_velocity = false;
+  obstacle->fitted_vx = 0.0;
+  obstacle->fitted_vy = 0.0;
+  obstacle->fitted_heading = 0.0;
+  obstacle->history_ego_frame.clear();
+  obstacle->history_motion_valid = false;
+  obstacle->history_dimensions_stable = false;
+  obstacle->history_speed_mps = 0.0;
+  obstacle->history_displacement_m = 0.0;
+  obstacle->history_fit_residual_m = 0.0;
+  obstacle->history_span_sec = 0.0;
+  obstacle->history_timestamp_sec =
+      history.has_last_sample ? history.last_sample_time_sec : 0.0;
+  if (history.samples.empty() || !IsFiniteWorldPose(ego)) {
+    return;
+  }
+  double min_length = std::numeric_limits<double>::infinity();
+  double max_length = 0.0;
+  double min_width = std::numeric_limits<double>::infinity();
+  double max_width = 0.0;
+  bool dimensions_valid = true;
+  for (const auto& sample : history.samples) {
+    dimensions_valid = dimensions_valid && std::isfinite(sample.length) &&
+                       sample.length > 0.0 && std::isfinite(sample.width) &&
+                       sample.width > 0.0;
+    min_length = std::min(min_length, sample.length);
+    max_length = std::max(max_length, sample.length);
+    min_width = std::min(min_width, sample.width);
+    max_width = std::max(max_width, sample.width);
+  }
+  const auto stable_dimension = [&options](double min_value, double max_value) {
+    return max_value - min_value <=
+           std::max(options.history_max_dimension_change_m,
+                    options.history_max_dimension_change_ratio * min_value);
+  };
+  obstacle->history_dimensions_stable =
+      dimensions_valid && stable_dimension(min_length, max_length) &&
+      stable_dimension(min_width, max_width);
+
+  std::vector<geom::Point2D> points;
+  points.reserve(history.samples.size());
+  obstacle->history_ego_frame.reserve(history.samples.size());
+  for (const auto& sample : history.samples) {
+    const geom::Point2D p = HistorySampleToCurrentEgo(sample, ego);
+    if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+      return;
+    }
+    points.push_back(p);
+    WorldModelObstacle::HistoryEgoPoint debug_point;
+    debug_point.x = p.x;
+    debug_point.y = p.y;
+    obstacle->history_ego_frame.push_back(debug_point);
+  }
+
+  const std::size_t min_points =
+      std::max<std::size_t>(2, options.fitted_min_points);
+  obstacle->history_timestamp_sec = history.samples.back().t;
+  obstacle->history_span_sec =
+      history.samples.back().t - history.samples.front().t;
+  if (points.size() < min_points) {
+    return;
+  }
+  const double dt = obstacle->history_span_sec;
+  if (!std::isfinite(dt) || dt <= kEps ||
+      dt + kEps < std::max(0.0, options.fitted_min_dt_sec)) {
+    return;
+  }
+  // Median pairwise slopes seed a robust fit, so one jumping endpoint cannot
+  // dictate velocity. Then regress all consistent samples with their actual t.
+  const auto median = [](std::vector<double> values) {
+    std::sort(values.begin(), values.end());
+    const std::size_t n = values.size();
+    return n % 2 ? values[n / 2] : 0.5 * (values[n / 2 - 1] + values[n / 2]);
+  };
+  std::vector<double> slopes_x, slopes_y;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    for (std::size_t j = i + 1; j < points.size(); ++j) {
+      const double delta_t = history.samples[j].t - history.samples[i].t;
+      if (delta_t <= kEps) continue;
+      slopes_x.push_back((points[j].x - points[i].x) / delta_t);
+      slopes_y.push_back((points[j].y - points[i].y) / delta_t);
+    }
+  }
+  if (slopes_x.empty()) return;
+  const double seed_vx = median(slopes_x), seed_vy = median(slopes_y);
+  std::vector<double> intercepts_x, intercepts_y, times;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const double t = history.samples[i].t - history.samples.front().t;
+    times.push_back(t);
+    intercepts_x.push_back(points[i].x - seed_vx * t);
+    intercepts_y.push_back(points[i].y - seed_vy * t);
+  }
+  const double seed_x = median(intercepts_x), seed_y = median(intercepts_y);
+  std::vector<std::size_t> inliers;
+  double mean_t = 0.0, mean_x = 0.0, mean_y = 0.0;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    if (std::hypot(points[i].x - seed_x - seed_vx * times[i],
+                   points[i].y - seed_y - seed_vy * times[i]) >
+        options.history_fit_residual_gate_m)
+      continue;
+    inliers.push_back(i);
+    mean_t += times[i];
+    mean_x += points[i].x;
+    mean_y += points[i].y;
+  }
+  if (inliers.size() < min_points || inliers.size() * 4 < points.size() * 3 ||
+      times[inliers.back()] - times[inliers.front()] + kEps <
+          options.fitted_min_dt_sec) {
+    return;
+  }
+  mean_t /= inliers.size();
+  mean_x /= inliers.size();
+  mean_y /= inliers.size();
+  double variance_t = 0.0, covariance_x = 0.0, covariance_y = 0.0;
+  for (const auto i : inliers) {
+    const double t = times[i] - mean_t;
+    variance_t += t * t;
+    covariance_x += t * (points[i].x - mean_x);
+    covariance_y += t * (points[i].y - mean_y);
+  }
+  if (variance_t <= kEps) return;
+  const double vx = covariance_x / variance_t, vy = covariance_y / variance_t;
+  double residual_sq = 0.0, displacement = 0.0;
+  for (const auto i : inliers) {
+    const double rx = points[i].x - mean_x - vx * (times[i] - mean_t);
+    const double ry = points[i].y - mean_y - vy * (times[i] - mean_t);
+    residual_sq += rx * rx + ry * ry;
+    for (const auto j : inliers) {
+      displacement = std::max(
+          displacement,
+          std::hypot(points[i].x - points[j].x, points[i].y - points[j].y));
+    }
+  }
+  obstacle->history_speed_mps = std::hypot(vx, vy);
+  obstacle->history_displacement_m = displacement;
+  obstacle->history_fit_residual_m = std::sqrt(residual_sq / inliers.size());
+  // A jumping newest observation cannot confirm a state transition.
+  obstacle->history_motion_valid =
+      obstacle->history_dimensions_stable &&
+      inliers.back() == points.size() - 1 &&
+      obstacle->history_fit_residual_m <= options.history_fit_residual_gate_m;
+  if (!obstacle->history_dimensions_stable ||
+      obstacle->history_speed_mps * dt < options.fitted_min_displacement_m ||
+      obstacle->history_fit_residual_m > options.history_fit_residual_gate_m)
+    return;
+  obstacle->fitted_heading = std::atan2(vy, vx);
+  obstacle->fitted_vx = vx;
+  obstacle->fitted_vy = vy;
+  obstacle->has_fitted_velocity = true;
+}
+
+void UpdateHistoryMotionState(
+    bool new_sample, const PredictionObstacleEnrichmentOptions& options,
+    ObstacleHistoryBuffer* history, WorldModelObstacle* obstacle) {
+  using State = ObstacleHistoryBuffer::MotionState;
+  if (new_sample) {
+    const bool stationary =
+        obstacle->history_motion_valid &&
+        obstacle->history_speed_mps <= options.history_static_speed_mps &&
+        obstacle->history_displacement_m <=
+            options.history_static_max_displacement_m;
+    const bool moving =
+        obstacle->history_motion_valid &&
+        obstacle->history_speed_mps >= options.history_moving_speed_mps;
+    history->static_streak = stationary ? history->static_streak + 1 : 0;
+    history->moving_streak = moving ? history->moving_streak + 1 : 0;
+    if (history->static_streak >= options.history_static_confirm_samples) {
+      history->motion_state = State::kStatic;
+      history->motion_state_source = "history";
+    } else if (history->moving_streak >=
+               options.history_moving_confirm_samples) {
+      history->motion_state = State::kMoving;
+      history->motion_state_source = "history";
+    }
+  }
+  obstacle->history_is_static = history->motion_state == State::kStatic;
+  obstacle->history_motion_state_source = history->motion_state_source;
+  obstacle->history_motion_state = obstacle->history_is_static ? "static"
+                                   : history->motion_state == State::kMoving
+                                       ? "moving"
+                                       : "unknown";
+}
+
+void ApplySelectedObstacleVelocity(
+    const PredictionObstacleEnrichmentOptions& options,
+    WorldModelObstacle* obstacle) {
+  const char* source_name = ObstacleVelocitySourceName(options.velocity_source);
+  switch (options.velocity_source) {
+    case ObstacleVelocitySource::kNative:
+      obstacle->vx = obstacle->native_vx;
+      obstacle->vy = obstacle->native_vy;
+      obstacle->velocity_source = source_name;
+      break;
+    case ObstacleVelocitySource::kFitted:
+      if (obstacle->has_fitted_velocity) {
+        obstacle->vx = obstacle->fitted_vx;
+        obstacle->vy = obstacle->fitted_vy;
+        obstacle->velocity_source = source_name;
+      } else {
+        obstacle->vx = obstacle->native_vx;
+        obstacle->vy = obstacle->native_vy;
+        obstacle->velocity_source = "native";
+      }
+      break;
+    case ObstacleVelocitySource::kKalman:
+    default:
+      obstacle->vx = obstacle->kalman_vx;
+      obstacle->vy = obstacle->kalman_vy;
+      obstacle->velocity_source = "kalman";
+      break;
+  }
+}
+
 }  // namespace
+
+void ApplyLegacyStaticEvidence(bool legacy_static,
+                               ObstacleHistoryBuffer* history,
+                               WorldModelObstacle* obstacle) {
+  if (history == nullptr || obstacle == nullptr || !legacy_static ||
+      !history->has_last_sample)
+    return;
+  history->motion_state = ObstacleHistoryBuffer::MotionState::kStatic;
+  history->motion_state_source = "legacy";
+  history->static_streak = 0;
+  history->moving_streak = 0;
+  obstacle->history_is_static = true;
+  obstacle->history_motion_state = "static";
+  obstacle->history_motion_state_source = "legacy";
+}
 
 std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
     const EgoState& ego, const WorldModelHistoryTrajectory& ego_history,
@@ -793,13 +1082,25 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
   return path;
 }
 
+bool ProjectHistoryFitLead(const std::vector<WorldModelTrajectoryPoint>& path,
+                           double x, double y, double* s) {
+  PathProjection projection;
+  if (s == nullptr || !std::isfinite(x) || !std::isfinite(y) ||
+      !ProjectPointToPath(x, y, path, &projection) || !projection.valid ||
+      projection.distance_m > 10.0) return false;
+  *s = projection.s;
+  return true;
+}
+
 void EnrichPredictionObstacle(
     const EgoState& ego, double ego_speed_mps, double timestamp_sec,
     const std::vector<WorldModelTrajectoryPoint>& frenet_path,
     const EgoRegionMap* region_map,
     const PredictionObstacleEnrichmentOptions& options,
     ObstacleAccelFilterState* accel_filter, const double* prev_sl_s,
-    WorldModelObstacle* obstacle, bool* frenet_projected) {
+    WorldModelObstacle* obstacle, bool* frenet_projected,
+    ObstacleHistoryBuffer* history, const EgoState* measurement_ego,
+    double measurement_timestamp_sec) {
   if (frenet_projected != nullptr) {
     *frenet_projected = false;
   }
@@ -807,22 +1108,48 @@ void EnrichPredictionObstacle(
     return;
   }
 
+  obstacle->native_vx = obstacle->vx;
+  obstacle->native_vy = obstacle->vy;
+  obstacle->kalman_vx = 0.0;
+  obstacle->kalman_vy = 0.0;
+  obstacle->has_fitted_velocity = false;
+  obstacle->fitted_vx = 0.0;
+  obstacle->fitted_vy = 0.0;
+  obstacle->fitted_heading = 0.0;
+  obstacle->history_ego_frame.clear();
+  obstacle->velocity_source.clear();
+
   // ----- 1) Geometry: oriented box + named corners -----
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
 
-  // ----- 2) Ego-frame relative kinematics (CA Kalman; ignore perception a) -----
-  // Virtual-scene objects already publish vehicle-frame (vx, vy) with heading
-  // = atan2(vy, vx). The filter treats those as inertial world velocity and
-  // subtracts loc.linear_velocity; after AES those frames diverge and the
-  // drawn arrow jitters away from the box heading.
-  if (!obstacle->is_virtual) {
-    UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
-                                  obstacle);
-  } else {
-    obstacle->has_acceleration = false;
-    obstacle->ax = 0.0;
-    obstacle->ay = 0.0;
+  // ----- 2) Velocity: native snapshot, whole-history fit, CA Kalman, switch
+  PathProjection projection;
+  const bool has_frenet = ProjectPointToPathWithWarmStart(
+      obstacle->x, obstacle->y, frenet_path, options, prev_sl_s, &projection);
+  obstacle->history_fit_skipped = options.fit_lead_s.has_value() && has_frenet &&
+      obstacle->type == WorldModelObstacle::ObstacleType::VEHICLE &&
+      std::isfinite(obstacle->heading) && std::isfinite(options.fit_lead_heading) &&
+      std::cos(obstacle->heading - options.fit_lead_heading) >= std::cos(M_PI / 6.0) &&
+      projection.s > *options.fit_lead_s + 20.0;
+  const bool new_sample = AppendObstacleHistorySample(
+      measurement_timestamp_sec == -1.0 ? timestamp_sec
+                                        : measurement_timestamp_sec,
+      measurement_ego != nullptr ? *measurement_ego : ego, *obstacle, options,
+      history);
+  if (history != nullptr && !obstacle->history_fit_skipped) {
+    FitObstacleVelocityFromHistory(ego, *history, options, obstacle);
+    UpdateHistoryMotionState(new_sample, options, history, obstacle);
+  }
+  UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
+                                obstacle);
+  obstacle->kalman_vx = obstacle->vx;
+  obstacle->kalman_vy = obstacle->vy;
+  ApplySelectedObstacleVelocity(options, obstacle);
+  if (obstacle->history_fit_skipped) {
+    obstacle->vx = obstacle->native_vx;
+    obstacle->vy = obstacle->native_vy;
+    obstacle->velocity_source = "native";
   }
   const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
@@ -843,10 +1170,7 @@ void EnrichPredictionObstacle(
   // ----- 3) Frenet (s, l) on ego_history + predicted path -----
   // Local window around previous SL_s when available; validate |Δs|,
   // otherwise fall back to a full-path projection.
-  PathProjection projection;
-  bool has_frenet = false;
-  if (ProjectPointToPathWithWarmStart(obstacle->x, obstacle->y, frenet_path,
-                                      options, prev_sl_s, &projection)) {
+  if (has_frenet) {
     obstacle->sl_coordinate.SL_s = projection.s;
     obstacle->sl_coordinate.SL_l = projection.l;
     // Path is in the current vehicle frame, so use ego-relative velocity.
@@ -860,7 +1184,6 @@ void EnrichPredictionObstacle(
         obstacle->vy * projection.tangent_x;
     obstacle->sl_coordinate.path_heading =
         std::atan2(projection.tangent_y, projection.tangent_x);
-    has_frenet = true;
     if (frenet_projected != nullptr) {
       *frenet_projected = true;
     }
@@ -969,6 +1292,25 @@ void PruneObstacleSlWarmStarts(
   for (auto it = warm_starts->begin(); it != warm_starts->end();) {
     if (alive.find(it->first) == alive.end()) {
       it = warm_starts->erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void PruneObstacleHistories(const std::vector<WorldModelObstacle>& obstacles,
+                            ObstacleHistoryMap* histories) {
+  if (histories == nullptr || histories->empty()) {
+    return;
+  }
+  std::unordered_map<uint32_t, bool> alive;
+  alive.reserve(obstacles.size());
+  for (const auto& obstacle : obstacles) {
+    alive[obstacle.id] = true;
+  }
+  for (auto it = histories->begin(); it != histories->end();) {
+    if (alive.find(it->first) == alive.end()) {
+      it = histories->erase(it);
     } else {
       ++it;
     }

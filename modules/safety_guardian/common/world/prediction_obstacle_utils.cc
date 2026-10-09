@@ -15,8 +15,23 @@ namespace {
 constexpr double kEps = 1.0e-6;
 constexpr uint32_t kManeuverUnknown = 0;
 constexpr uint32_t kManeuverStationary = 1;
+// Exact fusion_state values consumed as OCC polygons from prediction.
+constexpr int32_t kOccOnlyFusionState = 8;
+constexpr int32_t kOccRadarFusionState = 8 | 2;  // 10
+constexpr uint32_t kLeadV2vOrHoldMessageSource = 1;
+constexpr uint32_t kLeadBothMessageSource = 2;
 
 }  // namespace
+
+bool IsPredictionOccConsumedFusionState(int32_t fusion_state) {
+  return fusion_state == kOccOnlyFusionState ||
+         fusion_state == kOccRadarFusionState;
+}
+
+bool IsLeadVehicleMessageSource(uint32_t message_source) {
+  return message_source == kLeadV2vOrHoldMessageSource ||
+         message_source == kLeadBothMessageSource;
+}
 
 bool IsStaticPredictionObstacle(const WorldModelObstacle& obstacle,
                                 double static_speed_threshold_mps,
@@ -111,6 +126,74 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
     trajectory.points.emplace_back(point);
   }
   return trajectory;
+}
+
+std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectories(
+    const WorldModelObstacle& obstacle, const PredictionObstacleCollisionConfig& config,
+    std::string* source, std::string* reason) {
+  *source = "kinematic";
+  *reason = "configured";
+  if (obstacle.history_fit_skipped) {
+    *reason = "ahead_of_lead_20m_same_direction";
+    return {BuildKinematicTrajectory(obstacle, config.future_trajectory_horizon_sec, 0)};
+  }
+  if (config.obstacle_trajectory_source == "history_fit") {
+    const auto& fit = obstacle.frenet_fit;
+    const bool frenet = fit.valid && fit.mode == "FRENET";
+    bool usable = (frenet || (fit.mode == "XY" && obstacle.has_fitted_velocity)) &&
+        !fit.truncated && fit.prediction.size() >= 2 &&
+        std::abs(fit.prediction.front().t) < 1e-6 &&
+        fit.prediction.back().t + 1e-6 >= config.future_trajectory_horizon_sec;
+    for (std::size_t i = 0; i < fit.prediction.size(); ++i) {
+      const auto& p = fit.prediction[i];
+      usable = usable && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.t);
+      if (i > 0) usable = usable && p.t > fit.prediction[i - 1].t;
+    }
+    if (usable) {
+      WorldModelObstacle::PredictionTrajectory trajectory;
+      trajectory.probability = 1.0;
+      double initial_direction = obstacle.heading;
+      for (std::size_t i = 1; i < fit.prediction.size(); ++i) {
+        const auto& a = fit.prediction[i - 1];
+        const auto& b = fit.prediction[i];
+        if (std::hypot(b.x - a.x, b.y - a.y) > 1e-5) {
+          initial_direction = std::atan2(b.y - a.y, b.x - a.x);
+          break;
+        }
+      }
+      for (std::size_t i = 0; i < fit.prediction.size(); ++i) {
+        const auto& p = fit.prediction[i];
+        const auto& a = fit.prediction[i == 0 ? 0 : i - 1];
+        const auto& b = fit.prediction[i == 0 ? 1 : i];
+        WorldModelObstacle::TrajectoryPoint point;
+        point.x = p.x; point.y = p.y; point.relative_time = p.t;
+        point.v = std::hypot(b.x - a.x, b.y - a.y) / (b.t - a.t);
+        point.theta = obstacle.heading;
+        if (frenet && i > 0 && point.v > 1e-5) {
+          const double delta = std::atan2(b.y - a.y, b.x - a.x) - initial_direction;
+          point.theta += std::atan2(std::sin(delta), std::cos(delta));
+        }
+        trajectory.points.push_back(point);
+      }
+      *source = frenet ? "history_frenet" : "history_xy";
+      *reason = fit.reason;
+      return {trajectory};
+    }
+    *reason = fit.truncated ? "history_reference_end" :
+        "history_unavailable_or_incomplete:" + fit.reason;
+  } else if (!config.use_kinematic_trajectory && !obstacle.prediction_trajectories.empty()) {
+    *source = "prediction";
+    auto trajectories = obstacle.prediction_trajectories;
+    for (auto& trajectory : trajectories) {
+      if (trajectory.points.empty() || trajectory.points.front().relative_time <= 1e-6) continue;
+      WorldModelObstacle::TrajectoryPoint current;
+      current.x = obstacle.x; current.y = obstacle.y; current.theta = obstacle.heading;
+      current.v = std::hypot(obstacle.vx, obstacle.vy);
+      trajectory.points.insert(trajectory.points.begin(), current);
+    }
+    return trajectories;
+  }
+  return {BuildKinematicTrajectory(obstacle, config.future_trajectory_horizon_sec, 0)};
 }
 
 void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,

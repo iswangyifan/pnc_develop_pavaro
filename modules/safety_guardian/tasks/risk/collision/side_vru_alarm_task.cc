@@ -225,7 +225,10 @@ SideVruAlarmTask::SideVruAlarmTask(
 
 bool SideVruAlarmTask::Init() { return true; }
 
-void SideVruAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
+void SideVruAlarmTask::Reset() {
+  consecutive_hit_frames_ = 0;
+  confirmation_.Reset();
+}
 
 bool SideVruAlarmTask::EvaluateLeft(const WorldModelObstacle& obstacle) const {
   return classified_alarm::IsVru(obstacle) &&
@@ -246,17 +249,19 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   SideVruAlarmConfig config;
   double ego_half_width_m = 1.3;
+  EgoGeometryConfig ego_geometry;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_vru;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
+    ego_geometry = root.ego_geometry;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
   auto* alarm = &alarms->side_vru_warn;
   alarm->active = false;
   if (!config.enabled) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "side vru enabled=N miss=disabled";
     return true;
   }
@@ -264,7 +269,7 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
   if (!std::isfinite(ego_speed_mps) ||
       ego_speed_mps <= config.min_ego_speed_mps) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "side vru miss=ego_speed " << ego_speed_mps << "/"
            << config.min_ego_speed_mps;
     return true;
@@ -276,6 +281,14 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t raw_pred_n =
       frame->world_model().QueryPredictionObstacles().size();
 
+  const RiskConfig risk_config =
+      injector_ != nullptr && injector_->internal() != nullptr
+          ? injector_->internal()->config().risk
+          : RiskConfig{};
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
+  confirmation_.BeginFrame(frame->timestamp_sec(),
+                           risk_config.confirmation_max_gap_sec);
   bool raw_hit = false;
   bool hit_left = false;
   bool hit_right = false;
@@ -363,7 +376,21 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " ttc_lat=" << MetricStr(ttc_lat)
            << " ttc_coll=" << MetricStr(ttc_coll);
 
+    severity =
+        classified_alarm::CapLateralObstacleEvidenceSeverity(
+            severity, obstacle, ego_geometry,
+            frame->ego_model().HasChassis() &&
+                frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
+    const bool critical =
+        (left_coll || right_coll) &&
+        classified_alarm::IsCriticalCollision(
+            severity, obstacle, config.critical_ttc_coll_sec);
+    if (!confirmation_.Observe(
+            obstacle.id, required_frames, critical,
+            risk_config.critical_confirm_frames)) {
+      continue;
+    }
     if (left_hit) {
       hit_left = true;
     }
@@ -384,15 +411,9 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
   }
 
-  if (raw_hit) {
-    ++consecutive_hit_frames_;
-  } else {
-    consecutive_hit_frames_ = 0;
-  }
-
-  const std::size_t required_frames =
-      std::max<std::size_t>(1, config.consecutive_frames);
-  alarm->active = consecutive_hit_frames_ >= required_frames;
+  confirmation_.EndFrame();
+  consecutive_hit_frames_ = confirmation_.Count(hit_id);
+  alarm->active = best_severity != RiskSeverity::NONE;
   if (alarm->active) {
     if (hit_left) {
       alarms->left_warn.active = true;

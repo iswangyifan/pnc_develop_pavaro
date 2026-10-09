@@ -32,8 +32,9 @@ DebugFrame 应尽量记录算法真实使用的中间量，而不是让前端重
 
 WorldModel / obstacle 相关字段：
 
-- `prediction_obstacles[].classification`：processing 后的分类。常见值为 `static`、`dynamic`；多边形压到牵引车/挂车车身（区域互斥后只剩 `ego_body_area`）为 `filtered_ego_body`；仅雷达或 fusion 未置位且 `is_debug!=1` 被 policy 丢掉为 `filtered_radar_only`；尺寸无效（长或宽非有限数，或 ≤ 0.001 m），或 `fusion_state` 正好为 8（仅 OCC）且仅保留在 raw 输入中的目标为 `invalid_geometry`。
+- `prediction_obstacles[].classification`：processing 后的分类。常见值为 `static`、`dynamic`；多边形压到牵引车/挂车车身（区域互斥后只剩 `ego_body_area`）为 `filtered_ego_body`；仅雷达或 fusion 未置位且 `is_debug!=1` 被 policy 丢掉为 `filtered_radar_only`；`message_source` 为 1/2（领航车）丢掉为 `filtered_lead_message_source`；尺寸无效（长或宽非有限数，或 ≤ 0.001 m），或 `fusion_state` 正好为 8（仅 OCC）/10（OCC|radar）且仅保留在 raw 输入中的目标为 `invalid_geometry`。
 - `prediction_obstacles[].classification_reason`：为什么被判成该分类，例如 prediction `is_static` 标志、速度阈值、或车身重叠导致其它区域标志被抑制。
+- `prediction_obstacles[].history_motion_state`：每个目标的记忆状态 `unknown/static/moving`（历史或原逻辑静止均可确认）；持续的不确定观测保持已确认状态，连续可靠运动才能退出静止。`history_motion_state_source` 为最后确认来源 `history/legacy/unknown`，`history_dimensions_stable` 为尺寸质量门；最终静止取 `history_is_static OR legacy_is_static`。`history_timestamp_sec/history_span_sec` 是预测消息采样时间和窗口跨度；`history_motion_valid/history_speed_mps/history_displacement_m/history_fit_residual_m` 用于核查整段历史回归与静止证据。
 - `prediction_obstacles[].used_by_freespace`：是否被 `FreeSpaceTask` 当作静态占用扣除。
 - `prediction_obstacles[].used_by_lateral_escape`：是否进入横向避让障碍物集合。
 - `prediction_obstacles[].has_acceleration` / `ax` / `ay`：processed 障碍物上 Kalman 写出的世界系加速度（`use_kinematic_trajectory` 碰撞查询实际使用这组值）。邻道 / `|l|` 过大时 `ay` 会被置 0。无 processed 时回退 raw。

@@ -90,6 +90,7 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.wrong_way_vehicle.critical_decel_mps2 = 5.0;
   config.classified_risk.wrong_way_vehicle.hard_brake_distance_m = 40.0;
   config.classified_risk.wrong_way_vehicle.consecutive_frames = 3;
+  config.lon_brake.decel_gain = 1.0;
   return config;
 }
 
@@ -173,10 +174,17 @@ void AddLaneMarkLine(Frame* frame, const std::string& id, double y_m) {
   world_model->lane_lines.emplace_back(line);
 }
 
-void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+void AddProcessedRaw(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void AddProcessed(Frame* frame, WorldModelObstacle obstacle) {
+  if (obstacle.is_debug_obstacle == 0) {
+    obstacle.is_debug_obstacle = 1;
+  }
+  AddProcessedRaw(frame, obstacle);
 }
 
 void SetBodyCollision(WorldModelObstacle* obstacle,
@@ -362,8 +370,8 @@ void TestSameIdSqueezeSuppressesRearFastApproach() {
   ExpectTrue(!frame.safety_codriver_model()
                   .alarms.rear_fast_approach_veh_warn.active,
              "same-id SIDE_SQUEEZE must suppress rear fast approach");
-  ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) == nullptr,
-             "same-id squeeze must not write REAR_FAST_APPROACH");
+  ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) != nullptr,
+             "HMI suppression must retain REAR_FAST_APPROACH evidence");
 }
 
 void TestOtherIdSqueezeDoesNotSuppressRearFastApproach() {
@@ -450,7 +458,7 @@ void TestRearFastApproachingByGapTtc() {
              "gap TTC without collision TTC stays WARNING");
 }
 
-void TestRearFastApproachingCollTtcRaisesImminent() {
+void TestRearFastApproachingImminentTtcStaysWarning() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
@@ -467,11 +475,11 @@ void TestRearFastApproachingCollTtcRaisesImminent() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear coll imm execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "WARNING premise + coll TTC 1.8s ≤2.0 should be IMMINENT");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "rear approach stays WARNING with imminent collision TTC");
 }
 
-void TestRearFastApproachingCollTtcRaisesCritical() {
+void TestRearFastApproachingCriticalTtcStaysWarning() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
@@ -488,8 +496,8 @@ void TestRearFastApproachingCollTtcRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear coll crit execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "WARNING premise + coll TTC 1.2s ≤1.5 should be CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "rear approach stays WARNING with critical collision TTC");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -1221,6 +1229,39 @@ void TestCutInTtcLatAndCollRaisesImminent() {
              "lat TTC within 3s and ttc_coll=1.8 is IMMINENT");
 }
 
+void TestNonPrimaryDebugObstacleCapsCutInImminent() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeFarCutInVehicle(140 + debug_flag, -1.5);
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.2);
+    obstacle.is_debug_obstacle = debug_flag;
+    AddProcessedRaw(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug cut-in execute");
+    const auto* evidence =
+        FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               "is_debug_obstacle 0/2 cannot enter cut-in IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionCapsCutInImminent() {
+  PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeFarCutInVehicle(148, -1.5);
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 1.2);
+  obstacle.fusion_state = 8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion cut-in execute");
+  const auto* evidence = FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "fusion_state==8 cannot enter cut-in IMMINENT even if debug==1");
+}
+
 void TestCutInTtcLatAndCollRaisesCritical() {
   PotentialCutInAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -1275,8 +1316,8 @@ void TestWrongWayVehicleLatches() {
   ExpectTrue(FindClassified(frame, RiskType::WRONG_WAY) != nullptr,
              "wrong-way should write classified evidence");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "intercept with ttc=2s stays WARNING without TTC+decel+proximity");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "intercept with ttc=2s uses the same TTC branch without requiring decel");
 }
 
 void TestWrongWaySameDirectionIgnored() {
@@ -1887,7 +1928,7 @@ void TestWrongWayTtcWithoutDecelStaysWarning() {
   auto obstacle = MakeVehicle(132);
   obstacle.region.front_driving_area = true;
   obstacle.heading = M_PI;
-  obstacle.vx = -8.0;
+  obstacle.vx = 20.0;
   obstacle.vel_x_rel = 0.0;
   obstacle.sl_coordinate.SL_s = 20.0;
   obstacle.sl_coordinate.SL_l = 0.0;
@@ -1899,8 +1940,8 @@ void TestWrongWayTtcWithoutDecelStaysWarning() {
   ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
              "intercept still latches HMI");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "imminent TTC without required decel stays WARNING");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
+             "TTC at 1.2s meets CRITICAL threshold without requiring decel");
 }
 
 void TestWrongWayTtcAndDecelRaisesImminent() {
@@ -1949,8 +1990,8 @@ void TestWrongWayFarProximityStaysWarning() {
              "intercept still latches");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::WARNING,
-             "beyond hard_brake_distance stays WARNING");
+                 evidence->severity == RiskSeverity::CRITICAL,
+             "evaluated oncoming TTC 1.2 remains CRITICAL beyond distance gate");
 }
 
 void TestWrongWayStaticWithInterceptStillLatches() {
@@ -1985,8 +2026,8 @@ int main() {
   deepway::safety_guardian::TestOtherIdSqueezeDoesNotSuppressRearFastApproach();
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
-  deepway::safety_guardian::TestRearFastApproachingCollTtcRaisesImminent();
-  deepway::safety_guardian::TestRearFastApproachingCollTtcRaisesCritical();
+  deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();
+  deepway::safety_guardian::TestRearFastApproachingCriticalTtcStaysWarning();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();
   deepway::safety_guardian::TestRearFastApproachingWithoutPathSideIgnored();
@@ -2025,6 +2066,8 @@ int main() {
   deepway::safety_guardian::TestCutInTtcLatRaisesImminent();
   deepway::safety_guardian::TestCutInTtcLatRaisesCritical();
   deepway::safety_guardian::TestCutInTtcLatAndCollRaisesImminent();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCapsCutInImminent();
+  deepway::safety_guardian::TestOccOnlyFusionCapsCutInImminent();
   deepway::safety_guardian::TestCutInTtcLatAndCollRaisesCritical();
   deepway::safety_guardian::TestPotentialCutInIgnoresVru();
   deepway::safety_guardian::TestWrongWayVehicleLatches();

@@ -113,6 +113,7 @@ class WheelTorqueOptimizer : public Task {
 
   // 停车点距离
   double stop_point_distance = 0.0;
+  double min_stop_distance_ = 0.0;
 };
 
 }  // namespace control

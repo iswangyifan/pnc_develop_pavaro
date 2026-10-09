@@ -49,6 +49,9 @@ struct CollisionQueryObject {
 
 struct CollisionQueryPathOptions {
   double max_consider_path_s_m = std::numeric_limits<double>::infinity();
+  // Finite and >= 0 clips the query to relative_time <= this. NaN / inf / <0
+  // leaves the timed path uncapped (still subject to max_consider_path_s_m).
+  double max_consider_time_sec = std::numeric_limits<double>::infinity();
   int lateral_shift_direction = 0;
   double lateral_shift_m = 0.0;
   double lateral_shift_ramp_s = 0.0;
@@ -189,6 +192,9 @@ geometry::Point2D CollisionPolygonCenter(
     const geometry::Polygon2D& polygon);
 
 const char* CollisionContactRegionToString(CollisionContactRegion region);
+
+const char* EgoCollisionTrajectorySourceToString(
+    EgoCollisionTrajectorySource source);
 
 CollisionContactDetail DescribeCollisionContact(
     const geometry::Polygon2D& ego_polygon,

@@ -134,6 +134,7 @@ bool Planning::Process(const LocalView& local_view,
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
           local_view_.safety_output.get(),
+          local_view_.safety_guardian_emergency_steering_required,
           internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(), start_timestamp,
           local_view_.master_control_time, planning_cycle_time,
@@ -192,6 +193,7 @@ bool Planning::Process(const LocalView& local_view,
     CalFollowVehicleID();
 
     FillPlanningPb(is_replan, replan_reason, ptr_trajectory_pb);
+    HoldStillWhenEpbApply(ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
     internal_->set_fallback_counter(0);
@@ -766,6 +768,17 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         PlatoonInstruction::Instance()->command().gear_request());
   }
 
+  // 急停停稳后挂 N
+  if (stage_type == pnc::StageType::EMERGENCY_STOP_STANDBY &&
+      local_view_.chassis_info->vehicle_speed_info().speed() <
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .max_abs_speed_when_stopped()) {
+    ptr_trajectory_pb->set_gear_request(pnc::GearPosition::GEAR_N);
+  }
+  ADEBUG << "gear_request: " << ptr_trajectory_pb->gear_request()
+         << ", stage: " << pnc::StageType_Name(stage_type);
+
   // emergency signal
   ptr_trajectory_pb->mutable_vehicle_body_control()->set_emergency_light(false);
   if (stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY ||
@@ -969,8 +982,7 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         pnc::EpbRequest::RELEASE);
   }
 
-  if (scenario_type == pnc::ScenarioType::PLATOON &&
-      PlatoonInstruction::Instance()->command().manual_emergency_brake()) {
+  if (PlatoonInstruction::Instance()->command().manual_emergency_brake()) {
     pnc::EStop estop;
     estop.set_is_estop(true);
     estop.set_reason("LEADER_MANUAL_EMERGENCY_BRAKE");
@@ -1038,6 +1050,39 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
         pnc::HornType::HORN_AIR);
   }
+}
+
+// 停稳后要拉 EPB 时轨迹改成原地不动，否则控制会顶着 EPB 出驱动扭矩
+void Planning::HoldStillWhenEpbApply(ADCTrajectory* const ptr_trajectory_pb) {
+  if (ptr_trajectory_pb->vehicle_body_control().epb_request() !=
+          pnc::EpbRequest::APPLY ||
+      ptr_trajectory_pb->trajectory_point_size() == 0 ||
+      local_view_.chassis_info->vehicle_speed_info().speed() >=
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .max_abs_speed_when_stopped()) {
+    return;
+  }
+  // 取当前时刻对应的点作为停车位置
+  pnc::PathPoint hold_point =
+      ptr_trajectory_pb->trajectory_point(0).path_point();
+  for (const auto& p : ptr_trajectory_pb->trajectory_point()) {
+    if (p.relative_time() >= 0.0) {
+      hold_point = p.path_point();
+      break;
+    }
+  }
+  for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+    p.mutable_path_point()->CopyFrom(hold_point);
+    p.set_v(0.0);
+    p.set_a(0.0);
+    p.set_da(0.0);
+  }
+  ptr_trajectory_pb->set_total_path_length(hold_point.s());
+  // 同步内部轨迹，下一帧拼接也从静止开始
+  internal_->set_publishable_trajectory(
+      PublishableTrajectory(*ptr_trajectory_pb));
+  AINFO << "EPB apply, hold still trajectory, s: " << hold_point.s();
 }
 
 void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {

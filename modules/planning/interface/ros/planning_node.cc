@@ -183,6 +183,13 @@ bool PlanningNode::Init(const std::string& mode) {
           std::bind(&PlanningNode::safety_control_callback, this,
                     std::placeholders::_1));
 
+  const std::string safety_guardian_topic = SubTopic("/pnc/safety_guardian");
+  sub_safety_guardian_ =
+      _node->CreateSubscriber<safety_guardian_msgs::msg::SafetyGuardian>(
+          safety_guardian_topic,
+          std::bind(&PlanningNode::safety_guardian_callback, this,
+                    std::placeholders::_1));
+
   // 12. Susbcribe toll gate barrier arm status
   std::string toll_access_topic = SubTopic("/perception/nn/tan");
   sub_toll_access_ =
@@ -399,6 +406,17 @@ void PlanningNode::safety_control_callback(
   deepway::pnc::SafetyOutputConversion(msg, local_view_.safety_output.get());
 }
 
+void PlanningNode::safety_guardian_callback(
+    const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
+  const bool emergency_steering =
+      msg && msg->has_control() &&
+      msg->control().has_emergency_steering_required() &&
+      msg->control().emergency_steering_required();
+  std::unique_lock<std::shared_mutex> lock(
+      deepway::planning::LocalView::safety_guardian_mutex);
+  local_view_.safety_guardian_emergency_steering_required = emergency_steering;
+}
+
 void PlanningNode::trailer_detection_callback(
     const std::shared_ptr<perception_em_msgs::msg::TrailerDetection>& msg) {
   std::unique_lock<std::shared_mutex> lock(
@@ -594,6 +612,19 @@ void PlanningNode::PublishReferenceLins() {
     //reference_lines.reference_lines.emplace_back(std::move(reference_line));
   }
 
+  AINFO << "REF_LINE_PUBLISH seq="
+        << reference_lines->common_header().sequence_num()
+        << " timestamp=" << std::setprecision(17)
+        << reference_lines->common_header().timestamp_sec()
+        << " lines=" << reference_lines->reference_lines_size()
+        << " pool_lines=" << reflines.size();
+  for (const auto& line : reference_lines->reference_lines()) {
+    AINFO << "REF_LINE_PUBLISH_LINE seq="
+          << reference_lines->common_header().sequence_num()
+          << " id=" << line.id() << " type=" << line.type()
+          << " points=" << line.reference_points_size()
+          << " overlap_points=" << line.overlape_points_size();
+  }
   pub_ref_lines_->Publish(reference_lines);
   deepway::planning::DataPool::Instance()->clear();
 }

@@ -16,14 +16,6 @@ namespace {
 
 constexpr double kDefaultDynamicOccSpeedThresholdMps = 0.2;
 constexpr double kMinimumOccPolygonAreaM2 = 1.0e-6;
-// Perception type BARRIER + subtype ST_BARRIER. OCC guardrails use id -1.
-constexpr uint32_t kOccGuardrailType = 3;
-constexpr uint32_t kOccGuardrailSubType = 28;
-
-bool IsOccGuardrail(const WorldModelOccPolygon& polygon) {
-  return polygon.type == kOccGuardrailType &&
-         polygon.sub_type == kOccGuardrailSubType;
-}
 
 std::size_t FinitePointCount(const WorldModelOccPolygon& polygon) {
   return static_cast<std::size_t>(std::count_if(
@@ -101,8 +93,8 @@ void BuildProcessedOccPolygons(WorldModel* world_model,
   for (std::size_t index = 0; index < world_model->occ_polygons.size();
        ++index) {
     const auto& source_polygon = world_model->occ_polygons[index];
-    // Guardrail id is -1. Keep the polyline when it has at least two finite
-    // points; do not reject it for the sentinel id or a near-zero area.
+    // Guardrail is a polyline: keep when it has at least two finite points;
+    // do not reject for near-zero area (unlike closed OCC polygons).
     if (IsOccGuardrail(source_polygon)) {
       if (FinitePointCount(source_polygon) < 2U) {
         world_model->issues.emplace_back(ModelIssue{

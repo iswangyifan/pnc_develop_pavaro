@@ -32,7 +32,7 @@ interface Props {
 }
 
 const RISK_TICK_LABELS = ["NONE", "WARN", "IMMIN", "CRIT"] as const;
-const CHART_HEIGHT = 210;
+const CHART_HEIGHT = 94;
 
 function riskTickLabel(tick: number): string {
   const index = Math.round(tick);
@@ -415,7 +415,7 @@ export function RiskChart({
           },
         ],
       },
-      padding: [18, 10, 2, 4],
+      padding: [4, 10, 2, 4],
       scales: {
         x: { time: false },
         risk: { range: [0, riskScaleMax] },
@@ -423,7 +423,7 @@ export function RiskChart({
         decel: { auto: true },
       },
       axes: [
-        { label: "frame", size: 34, labelSize: 14 },
+        { label: "frame", size: 24, labelSize: 12 },
         {
           label: "risk",
           scale: "risk",

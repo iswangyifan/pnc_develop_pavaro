@@ -11,6 +11,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/risk/risk_evidence.h"
+#include "common/risk/risk_ordering.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 
 namespace deepway {
@@ -70,7 +71,8 @@ WorldModelObstacle MakeObstacle(uint32_t id, bool left_high_risk,
   obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = right_high_risk;
-  // No ego_left/right_area → must not squeeze even with high-risk.
+  // No ego_left/right_area; gap ≈ |3|-1.3-1.0 = 0.7 ≤ warning_gap →
+  // occupancy can fire on high-risk alone.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = left_high_risk ? 3.0 : -3.0;
   obstacle.vel_y_rel = 0.0;
@@ -104,10 +106,17 @@ void SetHeadingDeg360(WorldModelObstacle* obstacle, double deg_360) {
 WorldModelObstacle MakeSoftTtcLeftVehicle();
 WorldModelObstacle MakeSoftTtcRightVehicle();
 
-void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+void AddProcessedRaw(Frame* frame, const WorldModelObstacle& obstacle) {
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
+}
+
+void AddProcessed(Frame* frame, WorldModelObstacle obstacle) {
+  if (obstacle.is_debug_obstacle == 0) {
+    obstacle.is_debug_obstacle = 1;
+  }
+  AddProcessedRaw(frame, obstacle);
 }
 
 bool AlarmActive(const Frame& frame) {
@@ -160,24 +169,46 @@ void TestEgoSpeedAtOrBelowGateDoesNotLatch() {
   ExpectTrue(!AlarmActive(frame), "stopped ego must not latch squeeze");
 }
 
-void TestHighRiskAloneDoesNotLatch() {
+void TestHighRiskOnlyOccupancyLatches() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(41, true, false));
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk-only squeeze execute");
-  ExpectTrue(!AlarmActive(frame),
-             "high-risk band alone must not latch WARNING");
+  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk-only occupancy execute");
+  ExpectTrue(AlarmActive(frame),
+             "high-risk band + gap≤warning without wide side must latch");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "high-risk-only occupancy is WARNING");
 }
 
-void TestRightHighRiskAloneDoesNotLatch() {
+void TestRightHighRiskOnlyOccupancyLatches() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   AddProcessed(&frame, MakeObstacle(42, false, true));
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "right high-risk-only execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "right high-risk-only occupancy execute");
+  ExpectTrue(AlarmActive(frame),
+             "right high-risk + gap≤warning without wide side must latch");
+}
+
+void TestHighRiskOnlyLargeGapDoesNotLatch() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 411;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_high_risk_area = true;
+  // gap ≈ 4.0-1.3-1.0 = 1.7 > warning_gap(0.90); no soft closing.
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 4.0;
+  obstacle.vel_y_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "high-risk large-gap execute");
   ExpectTrue(!AlarmActive(frame),
-             "right high-risk band alone must not latch");
+             "high-risk alone with gap > warning_gap must not latch");
 }
 
 void TestSoftTtcWarningRequiresSideArea() {
@@ -214,9 +245,13 @@ void TestSoftTtcWithoutSideAreaIgnored() {
   obstacle.id = 511;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  // High-risk alone is not enough for soft TTC; wide side area still required.
+  // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap → occupancy also ineligible.
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   SetLatRates(&obstacle, -0.5);
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc no-area execute");
@@ -224,14 +259,14 @@ void TestSoftTtcWithoutSideAreaIgnored() {
              "soft TTC without ego_left/right_area must not latch");
 }
 
-void TestWarningGapRequiresSideArea() {
+void TestWarningGapRequiresHighRisk() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 53;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
-  obstacle.region.ego_left_area = true;
+  // Occupancy no longer needs wide side area; high-risk + gap is enough.
   obstacle.region.ego_left_high_risk_area = true;
   // gap ≈ 2.8-1.3-1.0 = 0.5 ≤ imminent_gap(0.50), but v_close=0 → WARNING.
   obstacle.sl_coordinate.SL_s = 5.0;
@@ -244,6 +279,78 @@ void TestWarningGapRequiresSideArea() {
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "gap 0.5m without closing stays WARNING");
+}
+
+void TestNonPrimaryDebugObstacleCannotReachImminent() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+    Frame frame = MakeFrame();
+    WorldModelObstacle obstacle;
+    obstacle.id = 540 + debug_flag;
+    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.width = 2.0;
+    obstacle.region.ego_left_area = true;
+    obstacle.region.ego_left_high_risk_area = true;
+    obstacle.sl_coordinate.SL_s = 5.0;
+    obstacle.sl_coordinate.SL_l = 2.8;
+    obstacle.vel_y_rel = 0.0;
+    obstacle.is_debug_obstacle = debug_flag;
+    AddProcessedRaw(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug squeeze execute");
+    ExpectTrue(AlarmActive(frame),
+               "is_debug_obstacle 0/2 still latches classified warning");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               "is_debug_obstacle 0/2 cannot enter >=IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionCannotReachImminent() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 548;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.fusion_state = 8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion squeeze execute");
+  ExpectTrue(AlarmActive(frame),
+             "fusion_state==8 still latches classified warning");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "fusion_state==8 cannot enter >=IMMINENT even if debug==1");
+}
+
+void TestOccPlusCameraFusionCanReachImminent() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 549;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.fusion_state = 8 | 32;
+  SetLatRates(&obstacle, -0.05);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "occ+camera fusion squeeze execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "fusion_state 8|32 with debug==1 can still be IMMINENT");
 }
 
 void TestWarningGapSlowDepartingStillLatches() {
@@ -339,7 +446,7 @@ void TestCriticalCollTtcRaisesCritical() {
   obstacle.region.ego_left_area = true;
   obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = 3.5;  // gap > imminent; coll path only
+  obstacle.sl_coordinate.SL_l = 3.0;  // gap 0.7m; collision path only
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
@@ -420,6 +527,7 @@ void TestSideCollisionRaisesCritical() {
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 44;
+  obstacle.sl_coordinate.SL_l = 3.0;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
@@ -458,6 +566,7 @@ void TestSideCollisionCriticalBandRaisesCritical() {
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 52;
+  obstacle.sl_coordinate.SL_l = -3.0;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_right_area = true;
@@ -474,43 +583,76 @@ void TestSideCollisionCriticalBandRaisesCritical() {
 }
 
 void TestSideCollisionImminentBandRaisesImminent() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.critical_ttc_coll_sec = 1.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 521;
+  obstacle.sl_coordinate.SL_l = 3.0;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
-  obstacle.collision_info.ttc_sec = 1.8;
+  obstacle.collision_info.ttc_sec = 1.2;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "coll imminent-band execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "side collision TTC 1.8s (≤2.0, >1.5) should be IMMINENT");
+             "side collision TTC below 1.5s and above critical is IMMINENT");
 }
 
-void TestSideCollisionTtcAtImminentLimitRaisesImminent() {
+void TestSideCollisionTtcAtImminentLimitDoesNotUpgrade() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 57;
+  obstacle.sl_coordinate.SL_l = 3.0;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
-  obstacle.collision_info.ttc_sec = 2.0;
+  obstacle.collision_info.ttc_sec = 1.5;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "coll ttc-at-limit execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "side collision TTC 2.0s ≤ imminent limit should be IMMINENT");
+  ExpectTrue(evidence == nullptr ||
+                 RiskSeverityPriority(evidence->severity) <
+                     RiskSeverityPriority(RiskSeverity::IMMINENT),
+             "TTC exactly 1.5s cannot upgrade via collision");
+}
+
+void TestSideCollisionRequiresGapBelowOneMeter() {
+  for (double gap : {0.99, 1.0, 1.89}) {
+    auto config = MakeConfig();
+    config.ego_geometry.ego_half_width_m = 1.0;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    WorldModelObstacle obstacle;
+    obstacle.id = 58;
+    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.width = 2.0;
+    obstacle.sl_coordinate.SL_l = 2.0 + gap;
+    obstacle.region.ego_left_area = true;
+    obstacle.collision_info.evaluated = true;
+    obstacle.collision_info.has_collision = true;
+    obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+    obstacle.collision_info.ttc_sec = 0.4;
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "collision gap gate executes");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    const bool upgraded = evidence != nullptr &&
+        RiskSeverityPriority(evidence->severity) >=
+            RiskSeverityPriority(RiskSeverity::IMMINENT);
+    ExpectTrue(upgraded == (gap < 1.0),
+               "collision upgrades only when side gap is below 1m");
+  }
 }
 
 void TestWideSideAreaIgnored() {
@@ -548,6 +690,7 @@ void TestFrontLeftCollisionRaisesCritical() {
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 48;
+  obstacle.sl_coordinate.SL_l = 3.0;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
@@ -568,6 +711,7 @@ void TestRearLeftCollisionRaisesCritical() {
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 56;
+  obstacle.sl_coordinate.SL_l = 3.0;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
@@ -993,8 +1137,8 @@ void TestSameIdCutInSuppressesSqueeze() {
   ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in squeeze execute");
   ExpectTrue(!AlarmActive(frame),
              "same-id POTENTIAL_CUT_IN must suppress side squeeze");
-  ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) == nullptr,
-             "same-id cut-in must not write SIDE_SQUEEZE");
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) != nullptr,
+             "HMI suppression must retain SIDE_SQUEEZE evidence");
 }
 
 void TestOtherIdCutInDoesNotSuppressSqueeze() {
@@ -1178,12 +1322,17 @@ void TestTtcFarRequiresBothInwardHeadings() {
 }  // namespace deepway
 
 int main() {
+  deepway::safety_guardian::TestSideCollisionRequiresGapBelowOneMeter();
   deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
-  deepway::safety_guardian::TestHighRiskAloneDoesNotLatch();
-  deepway::safety_guardian::TestRightHighRiskAloneDoesNotLatch();
+  deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();
+  deepway::safety_guardian::TestRightHighRiskOnlyOccupancyLatches();
+  deepway::safety_guardian::TestHighRiskOnlyLargeGapDoesNotLatch();
   deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
   deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
-  deepway::safety_guardian::TestWarningGapRequiresSideArea();
+  deepway::safety_guardian::TestWarningGapRequiresHighRisk();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCannotReachImminent();
+  deepway::safety_guardian::TestOccOnlyFusionCannotReachImminent();
+  deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();
   deepway::safety_guardian::TestWarningGapSlowDepartingStillLatches();
   deepway::safety_guardian::TestWarningGapFleeingDoesNotLatch();
   deepway::safety_guardian::TestImminentGapRaisesImminent();
@@ -1196,7 +1345,7 @@ int main() {
   deepway::safety_guardian::TestSideCollisionWithoutSideAreaIgnored();
   deepway::safety_guardian::TestSideCollisionCriticalBandRaisesCritical();
   deepway::safety_guardian::TestSideCollisionImminentBandRaisesImminent();
-  deepway::safety_guardian::TestSideCollisionTtcAtImminentLimitRaisesImminent();
+  deepway::safety_guardian::TestSideCollisionTtcAtImminentLimitDoesNotUpgrade();
   deepway::safety_guardian::TestWideSideAreaIgnored();
   deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
   deepway::safety_guardian::TestFrontLeftCollisionRaisesCritical();

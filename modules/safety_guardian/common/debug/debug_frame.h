@@ -13,6 +13,7 @@
 #include "common/action/trajectory_tracking_control.h"
 #include "common/action/trajectory_response.h"
 #include "common/debug/collision_event_debug.h"
+#include "common/debug/frenet_fit_debug.h"
 #include "common/guardian/guardian_output.h"
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
@@ -112,6 +113,7 @@ struct DebugCollisionInfo {
   double path_s = 1.0e9;
   std::string contact_body = "TRACTOR";
   std::string decision_stage;
+  std::string ego_trajectory_source = "UNKNOWN";
 };
 
 struct DebugObstacleRegion {
@@ -148,8 +150,32 @@ struct DebugObstacle {
   double x = 0.0;
   double y = 0.0;
   double heading = 0.0;
+  // 自车系速度：vx/vy 是选用结果；native 感知原值；kalman 滤波后；fitted 1 s 位置拟合。
   double vx = 0.0;
   double vy = 0.0;
+  double native_vx = 0.0;
+  double native_vy = 0.0;
+  double kalman_vx = 0.0;
+  double kalman_vy = 0.0;
+  double fitted_vx = 0.0;
+  double fitted_vy = 0.0;
+  double fitted_heading = 0.0;
+  FrenetFitDebug frenet_fit;
+  bool has_fitted_velocity = false;
+  std::string velocity_source;
+  std::vector<DebugPoint2D> history_ego_frame;
+  double history_timestamp_sec = 0.0;
+  double history_span_sec = 0.0;
+  bool history_motion_valid = false;
+  bool history_dimensions_stable = false;
+  double history_speed_mps = 0.0;
+  double history_displacement_m = 0.0;
+  double history_fit_residual_m = 0.0;
+  std::string history_motion_state = "unknown";
+  std::string history_motion_state_source = "unknown";
+  bool history_is_static = false;
+  bool legacy_is_static = false;
+
   bool has_acceleration = false;
   double ax = 0.0;
   double ay = 0.0;
@@ -171,16 +197,24 @@ struct DebugObstacle {
   uint32_t type = 0;
   uint32_t sub_type = 0;
   bool is_static = false;
+  bool is_in_ego_lane = false;
   std::string classification;
   std::string classification_reason;
   bool used_by_freespace = false;
   bool used_by_lateral_escape = false;
   double tracking_time = 0.0;
   int32_t fusion_state = 0;
+  uint32_t message_source = 0;
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
+  bool has_measurement_timestamp = false;
+  double measurement_timestamp_sec = 0.0;
   std::vector<DebugPoint2D> polygon;
+  std::vector<DebugPoint2D> polygon_points;
   std::vector<PredictionTrajectory> prediction_trajectories;
+  std::string collision_prediction_source;
+  std::string collision_prediction_reason;
+  std::vector<PredictionTrajectory> collision_prediction_trajectories;
   DebugCollisionInfo collision_info;
   DebugObstacleRegion region;
 };
@@ -196,6 +230,7 @@ struct DebugOccPolygon {
   uint32_t sub_type = 0;
   double tracking_time = 0.0;
   int32_t platoon_veh_order = -1;
+  int32_t fusion_state = 0;
   std::string source;
   bool is_virtual = false;
   std::vector<DebugPoint2D> points;
@@ -554,6 +589,10 @@ struct DebugLateralEscape {
   bool evaluated = false;
   std::string selected_direction;
   std::string selected_candidate_id;
+  bool current_target_valid = false;
+  double sticky_target_l_m = 0.0;
+  double current_target_l_m = 0.0;
+  double current_target_dl_m = 0.0;
   uint64_t trajectory_point_count = 0;
   uint64_t search_trajectory_point_count = 0;
   uint64_t obstacle_polygon_count = 0;

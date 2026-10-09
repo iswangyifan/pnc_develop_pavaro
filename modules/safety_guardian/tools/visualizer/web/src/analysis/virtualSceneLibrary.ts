@@ -13,6 +13,7 @@ export type VirtualMotion =
   | "REAR_APPROACH"
   | "STATIC_WORLD";
 export type VirtualSpeedMode = "EGO_PLUS_DELTA" | "ABSOLUTE";
+export type VirtualMotionFrame = "VEHICLE" | "WORLD";
 export type VirtualStaticMode = "auto" | "static" | "dynamic";
 
 export interface NamedOption {
@@ -280,6 +281,7 @@ export function patchForPerceptionSubType(
 
 export interface VirtualSceneActionConfig {
   motion: VirtualMotion;
+  frame: VirtualMotionFrame;
   speed_mode: VirtualSpeedMode;
   delta_mps: number;
   absolute_mps: number;
@@ -590,19 +592,29 @@ export function withAssignedObjectIds<T extends { id: number }>(
 }
 
 export const MOTION_OPTIONS: Array<{ value: VirtualMotion; label: string }> = [
-  { value: "MOVE_TO", label: "移动到（自车系）" },
+  { value: "MOVE_TO", label: "移动到" },
   { value: "STATIC_WORLD", label: "世界坐标系静止" },
+];
+
+export const FRAME_OPTIONS: Array<{ value: VirtualMotionFrame; label: string }> = [
+  { value: "VEHICLE", label: "自车系相对" },
+  { value: "WORLD", label: "世界系绝对" },
 ];
 
 function canonicalizeMotion(motion?: VirtualMotion): VirtualMotion {
   return motion === "STATIC_WORLD" ? "STATIC_WORLD" : "MOVE_TO";
 }
 
+function canonicalizeFrame(frame?: VirtualMotionFrame): VirtualMotionFrame {
+  return frame === "WORLD" ? "WORLD" : "VEHICLE";
+}
+
 export function actionDefaults(
   partial: Partial<VirtualSceneActionConfig> = {},
 ): VirtualSceneActionConfig {
   const motion = canonicalizeMotion(partial.motion);
-  const { motion: _ignoredMotion, ...rest } = partial;
+  const frame = canonicalizeFrame(partial.frame);
+  const { motion: _ignoredMotion, frame: _ignoredFrame, ...rest } = partial;
   return {
     speed_mode: "EGO_PLUS_DELTA",
     delta_mps: 0,
@@ -616,6 +628,7 @@ export function actionDefaults(
     has_target_speed: false,
     ...rest,
     motion,
+    frame,
   };
 }
 
@@ -625,6 +638,7 @@ export function createNextAction(
 ): VirtualSceneActionConfig {
   return actionDefaults({
     motion: "MOVE_TO",
+    frame: previous?.frame,
     speed_mode: previous?.speed_mode,
     delta_mps: previous?.delta_mps,
     absolute_mps: previous?.absolute_mps,
@@ -910,6 +924,9 @@ function actionPb(action: VirtualSceneActionConfig): string {
     parts.push(`target_x_m: ${action.target_x_m}`);
     parts.push(`target_y_m: ${action.target_y_m}`);
   }
+  if (action.frame === "WORLD") {
+    parts.push("frame: WORLD");
+  }
   return `    action { ${parts.join(" ")} }`;
 }
 
@@ -951,6 +968,9 @@ export function virtualSceneLibraryToPbTxt(
   return `# Safety Guardian virtual scene library.
 # Set virtual_scene.active_scenario_id and virtual_scene.trigger in
 # safety_guardian.conf. Suggested active_scenario_id: ${library.active_scenario_id}
+#
+# action.frame defaults to VEHICLE (relative, spawn-time vehicle frame).
+# Use WORLD frame for absolute world-frame motion after trigger.
 
 ${categories}
 
@@ -991,6 +1011,359 @@ export async function fetchVirtualSceneLibraryPath(): Promise<string> {
     // fall through to the known source-tree relative path
   }
   return VIRTUAL_SCENE_LIBRARY_RELATIVE_PATH;
+}
+
+export async function fetchVirtualSceneLibraryText(): Promise<string> {
+  const response = await fetch("/virtual-scene-library", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`读取 pb.txt 失败 (${response.status})`);
+  }
+  return response.text();
+}
+
+type PbScalar = string | number | boolean;
+type PbNode = PbScalar | PbMessage | PbNode[];
+type PbMessage = { [key: string]: PbNode };
+
+type PbToken =
+  | { kind: "ident"; value: string }
+  | { kind: "number"; value: number }
+  | { kind: "string"; value: string }
+  | { kind: "bool"; value: boolean }
+  | { kind: "punct"; value: "{" | "}" | ":" };
+
+function tokenizeProtoText(text: string): PbToken[] {
+  const tokens: PbToken[] = [];
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const ch = text[i];
+    if (ch === "#") {
+      while (i < n && text[i] !== "\n") {
+        i += 1;
+      }
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === "{" || ch === "}" || ch === ":") {
+      tokens.push({ kind: "punct", value: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      i += 1;
+      let value = "";
+      while (i < n && text[i] !== '"') {
+        if (text[i] === "\\" && i + 1 < n) {
+          i += 1;
+          value += text[i];
+        } else {
+          value += text[i];
+        }
+        i += 1;
+      }
+      if (i < n && text[i] === '"') {
+        i += 1;
+      }
+      tokens.push({ kind: "string", value });
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      const start = i;
+      i += 1;
+      while (i < n && /[A-Za-z0-9_]/.test(text[i])) {
+        i += 1;
+      }
+      const ident = text.slice(start, i);
+      if (ident === "true" || ident === "false") {
+        tokens.push({ kind: "bool", value: ident === "true" });
+      } else {
+        tokens.push({ kind: "ident", value: ident });
+      }
+      continue;
+    }
+    if (
+      ch === "+" ||
+      ch === "-" ||
+      /\d/.test(ch) ||
+      (ch === "." && i + 1 < n && /\d/.test(text[i + 1]))
+    ) {
+      const start = i;
+      if (ch === "+" || ch === "-") {
+        i += 1;
+      }
+      while (i < n && /\d/.test(text[i])) {
+        i += 1;
+      }
+      if (text[i] === ".") {
+        i += 1;
+        while (i < n && /\d/.test(text[i])) {
+          i += 1;
+        }
+      }
+      if (text[i] === "e" || text[i] === "E") {
+        i += 1;
+        if (text[i] === "+" || text[i] === "-") {
+          i += 1;
+        }
+        while (i < n && /\d/.test(text[i])) {
+          i += 1;
+        }
+      }
+      const raw = text.slice(start, i);
+      const value = Number(raw);
+      tokens.push({ kind: "number", value: Number.isFinite(value) ? value : 0 });
+      continue;
+    }
+    i += 1;
+  }
+  return tokens;
+}
+
+function appendPbField(message: PbMessage, name: string, value: PbNode): void {
+  if (!Object.prototype.hasOwnProperty.call(message, name)) {
+    message[name] = value;
+    return;
+  }
+  const current = message[name];
+  if (Array.isArray(current)) {
+    current.push(value);
+    return;
+  }
+  message[name] = [current, value];
+}
+
+function parsePbMessage(
+  tokens: PbToken[],
+  start: number,
+  stopAtBrace: boolean,
+): {
+  value: PbMessage;
+  next: number;
+} {
+  const message: PbMessage = {};
+  let i = start;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (token.kind === "punct" && token.value === "}") {
+      if (!stopAtBrace) {
+        i += 1;
+        continue;
+      }
+      return { value: message, next: i };
+    }
+    if (token.kind !== "ident") {
+      i += 1;
+      continue;
+    }
+    const name = token.value;
+    i += 1;
+    if (
+      i < tokens.length &&
+      tokens[i].kind === "punct" &&
+      tokens[i].value === ":"
+    ) {
+      i += 1;
+    }
+    if (i >= tokens.length) {
+      break;
+    }
+    const next = tokens[i];
+    if (next.kind === "punct" && next.value === "{") {
+      const nested = parsePbMessage(tokens, i + 1, true);
+      appendPbField(message, name, nested.value);
+      i = nested.next;
+      if (
+        i < tokens.length &&
+        tokens[i].kind === "punct" &&
+        tokens[i].value === "}"
+      ) {
+        i += 1;
+      }
+      continue;
+    }
+    if (next.kind === "string" || next.kind === "number" || next.kind === "bool") {
+      appendPbField(message, name, next.value);
+      i += 1;
+      continue;
+    }
+    if (next.kind === "ident") {
+      appendPbField(message, name, next.value);
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return { value: message, next: i };
+}
+
+function pbValues(value: PbNode | undefined): PbNode[] {
+  if (value == null) {
+    return [];
+  }
+  return Array.isArray(value) ? value : [value];
+}
+
+function pbMessages(value: PbNode | undefined): PbMessage[] {
+  return pbValues(value).filter(
+    (item): item is PbMessage =>
+      item != null && typeof item === "object" && !Array.isArray(item),
+  );
+}
+
+function pbNumber(value: PbNode | undefined, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
+function pbString(value: PbNode | undefined, fallback = ""): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return fallback;
+}
+
+function pbBool(value: PbNode | undefined): boolean | undefined {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (value === "true") {
+    return true;
+  }
+  if (value === "false") {
+    return false;
+  }
+  return undefined;
+}
+
+function parseSuggestedScenarioId(text: string): number | undefined {
+  const match = text.match(/Suggested active_scenario_id:\s*(-?\d+)/);
+  if (match == null) {
+    return undefined;
+  }
+  const id = Number(match[1]);
+  return Number.isFinite(id) ? id : undefined;
+}
+
+function speedFromPb(raw: PbMessage | undefined): Pick<
+  VirtualSceneActionConfig,
+  "speed_mode" | "delta_mps" | "absolute_mps"
+> {
+  return {
+    speed_mode:
+      pbString(raw?.mode) === "ABSOLUTE" ? "ABSOLUTE" : "EGO_PLUS_DELTA",
+    delta_mps: pbNumber(raw?.delta_mps, 0),
+    absolute_mps: pbNumber(raw?.absolute_mps, 0),
+  };
+}
+
+function actionFromPb(
+  raw: PbMessage,
+  fallbackSpeed?: Pick<
+    VirtualSceneActionConfig,
+    "speed_mode" | "delta_mps" | "absolute_mps"
+  >,
+): VirtualSceneActionConfig {
+  const speed = pbMessages(raw.speed)[0];
+  return actionDefaults({
+    motion: pbString(raw.type) === "STATIC_WORLD" ? "STATIC_WORLD" : "MOVE_TO",
+    frame: pbString(raw.frame) === "WORLD" ? "WORLD" : "VEHICLE",
+    ...(fallbackSpeed ?? {}),
+    ...(speed ? speedFromPb(speed) : {}),
+    target_x_m: pbNumber(raw.target_x_m, 40),
+    target_y_m: pbNumber(raw.target_y_m, 0),
+    duration_sec: pbNumber(raw.duration_sec, 3),
+    accel_mps2: pbNumber(raw.accel_mps2, 1.5),
+    decelerate_mps2: pbNumber(raw.decelerate_mps2, 1.5),
+    target_speed_mps: pbNumber(raw.target_speed_mps, 0),
+    has_target_speed: raw.target_speed_mps != null,
+  });
+}
+
+function objectFromPb(raw: PbMessage): VirtualSceneObjectConfig | null {
+  const shape = pbMessages(raw.shape)[0] ?? {};
+  const spawn = pbMessages(raw.spawn)[0] ?? {};
+  const speed = speedFromPb(pbMessages(raw.speed)[0]);
+  if (pbString(shape.kind) === "OCC") {
+    return null;
+  }
+  const actions = [
+    ...pbMessages(raw.action),
+    ...pbMessages(raw.action_line).flatMap((line) => pbMessages(line.action)),
+    ...pbMessages(raw.motion),
+  ].map((action) => actionFromPb(action, speed));
+  const isStatic = pbBool(raw.is_static);
+  return objectDefaults({
+    id: pbNumber(raw.id, 0),
+    kind: "PREDICTION",
+    type: pbNumber(shape.type, 1),
+    sub_type: pbNumber(shape.sub_type, 1),
+    length: pbNumber(shape.length, 4.5),
+    width: pbNumber(shape.width, 1.8),
+    height: pbNumber(shape.height, 1.5),
+    fusion_state: pbNumber(shape.fusion_state, DEFAULT_PREDICTION_FUSION_STATE),
+    is_debug_obstacle: pbNumber(shape.is_debug_obstacle, 1),
+    is_static_mode:
+      isStatic == null ? "auto" : isStatic ? "static" : "dynamic",
+    x_m: pbNumber(spawn.x_m, 40),
+    y_m: pbNumber(spawn.y_m, 0),
+    heading_offset_rad: pbNumber(spawn.heading_offset_rad, 0),
+    ...speed,
+    lifetime_sec: pbNumber(raw.lifetime_sec, 12),
+    actions,
+  });
+}
+
+function sceneFromPb(raw: PbMessage): VirtualSceneConfig {
+  const id = Math.trunc(pbNumber(raw.id, 0));
+  const objects = pbMessages(raw.object)
+    .map(objectFromPb)
+    .filter((object): object is VirtualSceneObjectConfig => object != null);
+  return {
+    id,
+    name: normalizePbTxtToken(pbString(raw.name), `case_${id}`),
+    category: normalizePbTxtToken(pbString(raw.category)),
+    objects: withAssignedObjectIds(objects),
+  };
+}
+
+export function parseVirtualSceneLibraryPbTxt(
+  text: string,
+): VirtualSceneLibraryConfig {
+  const tokens = tokenizeProtoText(text);
+  const root = parsePbMessage(tokens, 0, false).value;
+  const scenarios = pbMessages(root.scenario).map(sceneFromPb);
+  if (scenarios.length === 0) {
+    throw new Error("pb.txt 里没有 scenario");
+  }
+  const categories = pbValues(root.category).map((item) =>
+    normalizePbTxtToken(pbString(item), ""),
+  );
+  const suggested = parseSuggestedScenarioId(text);
+  const active =
+    suggested != null && scenarios.some((scene) => scene.id === suggested)
+      ? suggested
+      : scenarios[0]?.id ?? 1;
+  return {
+    active_scenario_id: active,
+    road: { ...DEFAULT_ROAD },
+    categories: libraryCategories({ categories, scenarios }),
+    scenarios,
+  };
 }
 
 export function createVirtualSceneObject(
@@ -1090,9 +1463,43 @@ function usesLiveVehicleFrame(object: VirtualSceneObjectConfig): boolean {
   return (
     actions.length > 0 &&
     actions.every(
-      (action) => action.motion === "MOVE_TO" || action.motion === "STATIC_WORLD",
+      (action) =>
+        action.frame !== "WORLD" &&
+        (action.motion === "MOVE_TO" || action.motion === "STATIC_WORLD"),
     )
   );
+}
+
+function actionAtAge(
+  object: VirtualSceneObjectConfig,
+  ageSec: number,
+): VirtualSceneActionConfig | undefined {
+  let t = Math.max(0, ageSec);
+  const actions = objectActions(object);
+  for (let i = 0; i < actions.length; ++i) {
+    const duration = Math.max(1e-3, actions[i].duration_sec);
+    if (t <= duration || i + 1 === actions.length) {
+      return actions[i];
+    }
+    t -= duration;
+  }
+  return actions[0];
+}
+
+function vehicleXFromSpawnPose(
+  object: VirtualSceneObjectConfig,
+  poseX: number,
+  egoSpeedMps: number,
+  ageSec: number,
+): number {
+  const action = actionAtAge(object, ageSec);
+  if (action?.motion === "STATIC_WORLD") {
+    return poseX;
+  }
+  if (action?.frame === "WORLD" || !usesLiveVehicleFrame(object)) {
+    return poseX - Math.max(0, egoSpeedMps) * Math.max(0, ageSec);
+  }
+  return poseX;
 }
 
 function advanceAction(
@@ -1201,12 +1608,10 @@ export function virtualObjectPoseInVehicle(
   ageSec: number,
 ): VirtualSimPose {
   const pose = spawnFramePose(object, egoSpeedMps, ageSec);
-  const live = usesLiveVehicleFrame(object);
-  const egoX = Math.max(0, egoSpeedMps) * ageSec;
   return {
     id: object.id,
     kind: object.kind,
-    x: live ? pose.x : pose.x - egoX,
+    x: vehicleXFromSpawnPose(object, pose.x, egoSpeedMps, ageSec),
     y: pose.y,
     heading: pose.heading,
     speed: pose.speed,

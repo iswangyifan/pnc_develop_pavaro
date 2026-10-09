@@ -37,6 +37,14 @@ class TrajectoryEvaluator {
                                             const std::vector<State>& states);
 
  private:
+  // 领航车没在变道、和自车同一条车道。这时车道中心线和领航车线只差领航车偏离
+  // 中心的那一点，选择偏向跟领航车。
+  static bool FollowingLeaderInLane(Frame* frame);
+
+  // 上一帧跟着领航车、本候选换到别的线时多付的门槛，条件见 FollowingLeaderInLane。
+  static double LeaveLeaderCost(Frame* frame, const std::string& candi_lane_id,
+                                const std::string& last_best_lane_id);
+
   double EvaluateSingleTrajectory(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -47,10 +55,12 @@ class TrajectoryEvaluator {
       EvaluatorCandidate* const candidate);
 
   // ref_line_info 是候选所在参考线，用来判哪些目标只算前一段预测，可为空。
+  // no_lane 是找不到自车车道（无车道线），判法同约束。
   double ComputeSafetyCost(const std::vector<State>& states,
                            const std::vector<const Obstacle*>& obstacles,
                            const EudmScenario* scenario,
-                           const ReferenceLineInfo* ref_line_info);
+                           const ReferenceLineInfo* ref_line_info,
+                           bool no_lane);
 
   double ComputeProgressCost(const std::vector<State>& states,
                              double target_speed);

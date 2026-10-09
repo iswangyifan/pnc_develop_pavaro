@@ -5,6 +5,7 @@
 #ifndef PLANNING_PLATOON_LEAD_VEHICLE_H_
 #define PLANNING_PLATOON_LEAD_VEHICLE_H_
 
+#include <deque>
 #include <vector>
 #include <string>
 #include <list>
@@ -345,6 +346,10 @@ class LeadVehicle {
       const pnc::PlatoonState& platoon_state,
       pnc::LeadVehicle* const lead_vehicle_ptr);
 
+  // V2V 报的加速度会在两种值之间跳（实测 -0.2/-0.9，按速度算只有 -0.27），
+  // 取最近一段 V2V 速度拟合的斜率；报得更狠的急刹照收。拟合不出来时返回报的值。
+  double FilterV2vAcceleration(const pnc::Localization& v2v_localization);
+
   void CreateObstacle();
 
   void CreateTractorTrailerObstacle();
@@ -557,6 +562,15 @@ class LeadVehicle {
 
   void ChangeFitParams(double* const weight, double* const seg_length);
 
+  void ApplyTollGateFitWeight(double* const weight) const;
+
+  bool FindLowSpeedPredictionConnection(
+      const std::vector<double>& x_vec,
+      const std::vector<double>& y_vec, std::size_t history_begin,
+      std::size_t* const prediction_begin,
+      double* const prediction_s_origin,
+      double* const connection_distance) const;
+
   bool IsNeedUseHistoryData(const std::list<ReferenceLine>& reference_lines);
 
   void CheckIsOnHighway();
@@ -582,6 +596,8 @@ class LeadVehicle {
   double speed_;
   double accelerate_;
   double prev_accelerate_ = 0.0;
+  // 最近一段 V2V 的 (时间戳, 速度)，给加速度做基准
+  std::deque<std::pair<double, double>> v2v_speed_history_;
   double steer_angle_;
   double planning_start_time_;
   bool is_valided_ = true;

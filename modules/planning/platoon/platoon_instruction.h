@@ -48,6 +48,8 @@ class PlatoonInstruction {
 
   void CleanupExpired(double now);
 
+  void ResetHornState();
+
   // 合并领队指令喇叭与切入检测喇叭，取优先级较高者（BOTH > AIR/ELECTRIC > OFF）
   static pnc::HornType MergeHorn(pnc::HornType leader, pnc::HornType cutin);
 
@@ -59,6 +61,8 @@ class PlatoonInstruction {
   bool is_valid_ = false;
   std::unordered_map<int32_t, HornTrackState> track_states_;
   std::vector<ActiveHorn> active_horns_;
+  bool leader_horn_on_ = false;         // 上一帧领航车是否在鸣笛
+  double leader_horn_start_ts_ = -1.0;  // 领航车本次开始鸣笛的时刻
  private:
   PlatoonInstruction() {}
   DECLARE_SINGLETON(PlatoonInstruction)

@@ -36,6 +36,8 @@ namespace {
   constexpr double kMaxTurnSignalGap = 1.0;
   // Source-calibrated upper bound for lead-vehicle history knot spacing.
   constexpr double kMaxHistorySampleIntervalM = 11.0;
+  // Reject normalized heading changes strictly greater than 90 degrees (rad).
+  constexpr double kMaxHistoryHeadingDiff = M_PI / 2.0;
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
@@ -49,6 +51,15 @@ namespace {
   constexpr double kNormalFitSegmentLength = 5.0;
   using SXYPoint = LeadVehicle::SXYPoint;
   using SLPoint = pnc::SLPoint;
+
+  bool IsHistoryHeadingJump(const double previous_theta,
+                           const double current_theta) {
+    if (!std::isfinite(previous_theta) || !std::isfinite(current_theta)) {
+      return true;
+    }
+    return std::fabs(pnc::NormalizeAngle(current_theta - previous_theta)) >
+           kMaxHistoryHeadingDiff;
+  }
 
   void ApplyLowSpeedFitParamsPostProcess(
       const double ego_speed, double* const weight,
@@ -217,6 +228,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   const std::string selected_leader_id = std::to_string(info_.id());
   if (!id_.empty() && id_ != selected_leader_id) {
     reference_fit_state_machine_.Reset();
+    v2v_speed_history_.clear();
   }
   id_ = selected_leader_id;
   lane_id_ = "";
@@ -241,7 +253,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   double current_acc = 0.0;
   if (FLAGS_enable_direct_use_v2v_acceleration && is_v2v_localization_valid &&
       info_.accelerate() != -99.0) {
-    current_acc = v2v_localization.linear_acceleration().x();
+    current_acc = FilterV2vAcceleration(v2v_localization);
   } else {
     current_acc = info_.accelerate();
   }
@@ -301,6 +313,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 
 void LeadVehicle::reset() {
   reference_fit_state_machine_.Reset();
+  v2v_speed_history_.clear();
   id_ = "";
   lane_id_ = "";
   last_lane_id_ = "";
@@ -867,6 +880,12 @@ void LeadVehicle::set_history_trajectory() {
     current_data.s = 0.0;
   } else {
     current_data.s = history_datas_.back().s + Distance(current_localize_, histroy_trajectory_.back());
+  }
+
+  if (!history_datas_.empty() &&
+      IsHistoryHeadingJump(history_datas_.back().theta, current_data.theta)) {
+    // Keep the last accepted history point; reject both position and heading.
+    return;
   }
 
   if (IsMoveBack(current_data)) {
@@ -1774,11 +1793,105 @@ void LeadVehicle::ChangeFitParams(
   } else {
     ApplyLowSpeedFitParamsPostProcess(v, weight, seg_length);
   }
+  ApplyTollGateFitWeight(weight);
   if (internal_ != nullptr) {
     auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
     (*name_value1)["lv.fit.weight"] = *weight;
     (*name_value1)["lv.fit.seg_m"] = *seg_length;
   }
+}
+
+void LeadVehicle::ApplyTollGateFitWeight(double* const weight) const {
+  constexpr double kTollGateFitWeight = 0.05;
+  if (internal_ != nullptr &&
+      internal_->planning_status().has_scenario_status() &&
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      TruckStateProvider::speed() < kLeaderNearStationarySpeed &&
+      speed_ < kLeaderNearStationarySpeed) {
+    *weight = kTollGateFitWeight;
+  }
+}
+
+bool LeadVehicle::FindLowSpeedPredictionConnection(
+    const std::vector<double>& x_vec, const std::vector<double>& y_vec,
+    const std::size_t history_begin,
+    std::size_t* const prediction_begin,
+    double* const prediction_s_origin,
+    double* const connection_distance) const {
+  constexpr double kBackwardDistanceM = 0.1;
+  constexpr double kMaxConnectionDistanceM = 0.5;
+  constexpr double kMinConnectionDirectionCos = 0.5;  // 60 degrees.
+  if (!use_history_data_ || prediction_trajectroy_.empty() ||
+      !(TruckStateProvider::speed() < kLeaderNearStationarySpeed &&
+        speed_ < kLeaderNearStationarySpeed) ||
+      x_vec.size() != y_vec.size() || x_vec.size() < 2 ||
+      history_begin >= x_vec.size() - 1) {
+    return true;
+  }
+
+  const double end_x = x_vec.back() + origin_.x();
+  const double end_y = y_vec.back() + origin_.y();
+  double direction_x = 0.0;
+  double direction_y = 0.0;
+  bool has_direction = false;
+  for (std::size_t i = x_vec.size() - 1; i > history_begin; --i) {
+    const double dx = x_vec[i] - x_vec[i - 1];
+    const double dy = y_vec[i] - y_vec[i - 1];
+    const double length = std::hypot(dx, dy);
+    if (std::isfinite(length) && length >= kMinFoldBackSegmentLength) {
+      direction_x = dx / length;
+      direction_y = dy / length;
+      has_direction = true;
+      break;
+    }
+  }
+  if (!has_direction) {
+    return true;
+  }
+  const auto& first = prediction_trajectroy_.front();
+  const double forward_distance =
+      (first.x() - end_x) * direction_x +
+      (first.y() - end_y) * direction_y;
+  if (!std::isfinite(forward_distance)) {
+    return false;
+  }
+  if (forward_distance >= -kBackwardDistanceM) {
+    return true;
+  }
+
+  double best_distance = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i + 1 < prediction_trajectroy_.size(); ++i) {
+    const auto& begin = prediction_trajectroy_[i];
+    const auto& end = prediction_trajectroy_[i + 1];
+    const double dx = end.x() - begin.x();
+    const double dy = end.y() - begin.y();
+    const double length = std::hypot(dx, dy);
+    if (!std::isfinite(length) || length < pnc::kMathEpsilon ||
+        (dx * direction_x + dy * direction_y) / length <
+            kMinConnectionDirectionCos) {
+      continue;
+    }
+    const double ratio =
+        ((end_x - begin.x()) * dx + (end_y - begin.y()) * dy) /
+        (length * length);
+    if (!std::isfinite(ratio) || ratio < 0.0 || ratio > 1.0) {
+      continue;
+    }
+    const double distance = std::hypot(
+        begin.x() + ratio * dx - end_x,
+        begin.y() + ratio * dy - end_y);
+    const double projected_s = begin.s() + ratio * (end.s() - begin.s());
+    if (!std::isfinite(distance) || !std::isfinite(projected_s) ||
+        distance > kMaxConnectionDistanceM || distance >= best_distance) {
+      continue;
+    }
+    best_distance = distance;
+    *prediction_begin = i + 1;
+    *prediction_s_origin = projected_s;
+    *connection_distance = distance;
+  }
+  return std::isfinite(best_distance);
 }
 
 bool LeadVehicle::GenerateReferencePoints(
@@ -1795,7 +1908,8 @@ bool LeadVehicle::GenerateReferencePoints(
   double weight_position = 0.01;
   ChangeFitParams(&weight_position, &seg_length);
   ADEBUG << "seg_length, weight_position: " << seg_length << ", " << weight_position;
-  SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec, &sampled_end_s);
+  SmoothPointsSample(seg_length, supplement_points_, &s_vec, &x_vec, &y_vec,
+                     &sampled_end_s);
   if (use_history_data_ && speed_ < kLeaderNearStationarySpeed) {
     TrimFoldBackSamplePoints(&s_vec, &x_vec, &y_vec);
     if (!s_vec.empty()) {
@@ -2016,6 +2130,7 @@ void LeadVehicle::SmoothPointsSample(
     // }
   }
   ADEBUG << (sampled_sum == 1 ? "sample supplement points" : "NOT sample supplement points");
+  const std::size_t history_begin = s_vec->size();
 
   double sampled_points_length = 0.0;
   if (!s_vec->empty()) {
@@ -2064,7 +2179,17 @@ void LeadVehicle::SmoothPointsSample(
   ADEBUG << (sampled_his == 1 ? "sample history points"
                               : "NOT sample history points");
 
-  if (!prediction_trajectroy_.empty() && !s_vec->empty() && !x_vec->empty() &&
+  std::size_t prediction_begin = 0;
+  double prediction_s_origin = 0.0;
+  double connection_distance = 0.0;
+  const bool allow_prediction = FindLowSpeedPredictionConnection(
+      *x_vec, *y_vec, history_begin, &prediction_begin,
+      &prediction_s_origin, &connection_distance);
+  if (allow_prediction && prediction_begin > 0) {
+    // Do not count the backward overlap in the forward reference-line s.
+    sampled_points_length =
+        s_vec->back() + connection_distance - prediction_s_origin;
+  } else if (!prediction_trajectroy_.empty() && !s_vec->empty() && !x_vec->empty() &&
       !y_vec->empty()) {
     sampled_points_length = s_vec->back() + std::hypot(
         prediction_trajectroy_.at(0).x() - origin_.x() - x_vec->back(),
@@ -2072,10 +2197,11 @@ void LeadVehicle::SmoothPointsSample(
   }
   ADEBUG << "Supplement + history path, sampled_points_length: " << sampled_points_length;
   int sampled_pre = 0;
-  int index = 0;
+  int index = static_cast<int>(prediction_begin);
   // int index_final = 0;
   int pre_num = static_cast<int>(prediction_trajectroy_.size());
-  for (const auto& pt : prediction_trajectroy_) {
+  for (; allow_prediction && index < pre_num; ++index) {
+    const auto& pt = prediction_trajectroy_[index];
     if (s_vec->empty()) {
       s = 0.0;
       s_vec->push_back(s);
@@ -2100,7 +2226,6 @@ void LeadVehicle::SmoothPointsSample(
       // index_final = index;
     }
     
-    ++index;
     // if (s_vec->back() > kReferenceLineMaxLength) {
     //   // *sampled_end_s = s_vec->back();
     //   return;
@@ -2111,7 +2236,7 @@ void LeadVehicle::SmoothPointsSample(
   //                                    prediction_trajectroy_[index_final].s();
   // }
   if (!s_vec->empty()) {
-    *sampled_end_s = s_vec->back() + 5.0;
+    *sampled_end_s = s_vec->back() + (allow_prediction ? 5.0 : 0.0);
   }
   ADEBUG << (sampled_pre == 1 ? "sample prediction points" : "NOT sample prediction points");
 }
@@ -3081,6 +3206,55 @@ void LeadVehicle::DrawDebugInfo() {
     chart_a->mutable_options()->mutable_y()->set_max(a_max);
     chart_a->mutable_options()->mutable_y()->set_label_string("acc(m/s2)");
   }  
+}
+
+double LeadVehicle::FilterV2vAcceleration(
+    const pnc::Localization& v2v_localization) {
+  constexpr double kWindow = 0.5;      // s
+  constexpr double kMinSpan = 0.3;     // s
+  constexpr double kHardBrake = -1.5;  // m/s^2
+  const double raw = v2v_localization.linear_acceleration().x();
+  const double t = v2v_localization.header().timestamp_sec();
+  // 回放循环等时间倒退就重来
+  if (!v2v_speed_history_.empty() && t < v2v_speed_history_.back().first) {
+    v2v_speed_history_.clear();
+  }
+  if (v2v_localization.has_linear_velocity() &&
+      (v2v_speed_history_.empty() || t > v2v_speed_history_.back().first)) {
+    v2v_speed_history_.emplace_back(t, v2v_localization.linear_velocity().x());
+  }
+  while (!v2v_speed_history_.empty() &&
+         t - v2v_speed_history_.front().first > kWindow) {
+    v2v_speed_history_.pop_front();
+  }
+  if (v2v_speed_history_.size() < 3 ||
+      v2v_speed_history_.back().first - v2v_speed_history_.front().first <
+          kMinSpan) {
+    return raw;
+  }
+  // 最小二乘斜率
+  const double n = static_cast<double>(v2v_speed_history_.size());
+  double mean_t = 0.0;
+  double mean_v = 0.0;
+  for (const auto& p : v2v_speed_history_) {
+    mean_t += p.first / n;
+    mean_v += p.second / n;
+  }
+  double num = 0.0;
+  double den = 0.0;
+  for (const auto& p : v2v_speed_history_) {
+    num += (p.first - mean_t) * (p.second - mean_v);
+    den += (p.first - mean_t) * (p.first - mean_t);
+  }
+  if (den < 1e-9) {
+    return raw;
+  }
+  const double fitted = num / den;
+  // 拟合有约 0.25 s 滞后，领航车急刹时不能等它
+  const double acc = raw <= kHardBrake && raw < fitted ? raw : fitted;
+  ADEBUG << "v2v acc raw: " << raw << ", fitted: " << fitted
+         << ", used: " << acc;
+  return acc;
 }
 
 void LeadVehicle::CheckIsOnHighway() {

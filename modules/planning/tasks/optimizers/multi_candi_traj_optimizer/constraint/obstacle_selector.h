@@ -38,10 +38,16 @@ class ObstacleSelector {
               const std::vector<State>& X_ref, double conflict_range,
               std::vector<ConstraintObstacle>* const selected);
 
-  // 车头在自车后轴之后，或起始横向离自车超过 9 m 的目标，预测只信前一段。
-  // obs 须取自 ref_line_info 的 path_decision；约束和评价都按这个判。
+  // 没有车道线把自车和旁车隔开：找不到自车车道、自车已驶出它、或它和领航车
+  // 线分岔（沿它走就离队）。约束、评价、急停的 no_lane 都按这个判。
+  static bool NoSeparatingLane(Frame* frame);
+
+  // 车头在自车后轴之后（no_lane 时改为挂车尾之后），或起始横向离自车超过 9 m
+  // 的目标，预测只信前一段。obs 须取自 ref_line_info 的 path_decision；约束和
+  // 评价都按这个判。
   static bool UseShortPrediction(const ReferenceLineInfo& ref_line_info,
-                                 const Obstacle& obs, const State& ego);
+                                 const Obstacle& obs, const State& ego,
+                                 bool no_lane);
 
   // 原始预测第 t 秒的位姿。超过预测末点 pred_end 后，从上一步 prev 按它的速度
   // 匀速外推 dt。
@@ -63,6 +69,12 @@ class ObstacleSelector {
 
   // 该障碍物在 eudm_scenario_ 里的推演轨迹。OCC 不读 prediction，直接挡掉。
   const EudmTrajectory* FindEudmPrediction(const Obstacle* obs_ptr) const;
+
+  // 前 kStraightTime 内，每步在预测和按当前航向、速度的直线外推里取横向离
+  // 种子近的那个。无车道线时预测靠车道形状推，往外拐得早会吃掉并排余量。
+  void PreferStraightNearTerm(const Obstacle& obs,
+                              const std::vector<State>& X_ref,
+                              std::vector<State>* const prediction) const;
 
   // 这个障碍物在整个 horizon 内是否可能约束到本候选。
   bool IsRelevant(const ConstraintObstacle& obs, const std::vector<State>& X_ref,

@@ -28,6 +28,10 @@ struct LateralEscapeObstaclePolygon {
   double ay = 0.0;
 };
 
+// SEARCH candidate collision time cap for !has_velocity polygons. Moving
+// polygons keep LateralEscapeConfig::candidate_collision_horizon_sec.
+constexpr double kCandidateStaticCollisionHorizonSec = 3.0;
+
 std::vector<WorldModelTrajectoryPoint> CollectLateralEscapeTrajectoryPoints(
     const EgoPredictedTrajectory& ego_predicted_trajectory);
 
@@ -35,6 +39,7 @@ std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
     const std::vector<WorldModelTrajectoryPoint>& trajectory_points,
     const LateralEscapeConfig& escape_config);
 
+// Prediction obstacles always; OCC only if lateral_escape.search_candidate_occ_enabled.
 std::vector<LateralEscapeObstaclePolygon>
 CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
                                      const SafetyGuardianConfig& config);

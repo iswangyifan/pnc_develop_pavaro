@@ -17,6 +17,15 @@ double PositiveOrDefault(double value, double default_value) {
   return value > 0.0 && std::isfinite(value) ? value : default_value;
 }
 
+// Signed max brake (m/s^2). Prefer negative; legacy positive magnitude is
+// negated. Non-finite / zero falls back to default_value.
+double SignedMaxBrakeDecelOrDefault(double value, double default_value) {
+  if (!std::isfinite(value) || value == 0.0) {
+    return default_value;
+  }
+  return value < 0.0 ? value : -std::fabs(value);
+}
+
 }  // namespace
 
 EgoCapabilityLimitsTask::EgoCapabilityLimitsTask(
@@ -49,11 +58,10 @@ bool EgoCapabilityLimitsTask::Execute(Frame* frame, GuardianOutput* output) {
   const double speed_mps = ego_model->SpeedMpsOr(fallback_speed_mps);
   limits->speed_mps =
       std::isfinite(speed_mps) ? NonNegative(speed_mps) : 0.0;
-  limits->max_brake_deceleration_mps2 =
-      PositiveOrDefault(config.max_brake_deceleration_mps2,
-                        limits->max_brake_deceleration_mps2);
-  limits->min_allowed_decelerate_mps2 =
-      -limits->max_brake_deceleration_mps2;
+  limits->max_brake_deceleration_mps2 = SignedMaxBrakeDecelOrDefault(
+      config.max_brake_deceleration_mps2,
+      limits->max_brake_deceleration_mps2);
+  limits->min_allowed_decelerate_mps2 = limits->max_brake_deceleration_mps2;
   limits->max_allowed_decelerate_mps2 = 0.0;
   limits->max_lateral_acceleration_mps2 =
       PositiveOrDefault(config.max_lateral_acceleration_mps2,
@@ -68,13 +76,13 @@ bool EgoCapabilityLimitsTask::Execute(Frame* frame, GuardianOutput* output) {
       NonNegative(config.brake_reaction_time_sec);
   limits->minimum_stop_distance_m =
       NonNegative(config.minimum_stop_distance_m);
+  const double brake_mag = MaxBrakeDecelMagnitudeMps2(*limits);
   limits->hard_stop_distance_m =
       limits->minimum_stop_distance_m +
       limits->speed_mps * limits->brake_reaction_time_sec +
-      limits->speed_mps * limits->speed_mps /
-          (2.0 * limits->max_brake_deceleration_mps2);
-  limits->valid = std::isfinite(limits->hard_stop_distance_m) &&
-                    limits->max_brake_deceleration_mps2 > 0.0;
+      limits->speed_mps * limits->speed_mps / (2.0 * brake_mag);
+  limits->valid =
+      std::isfinite(limits->hard_stop_distance_m) && brake_mag > 0.0;
   ego_model->has_capability_limits = limits->valid;
   return true;
 }

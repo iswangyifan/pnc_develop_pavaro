@@ -426,11 +426,12 @@ WorldModelObstacle BuildLeadProxy(const pnc::LeadVehicle& lead,
 
   const double heading = LeadHeading(lead, ego);
   obstacle.heading = heading;
+  const double half_length = 0.5 * obstacle.length;
   if (lead.has_position()) {
     obstacle.x = lead.position().x();
     obstacle.y = lead.position().y();
   } else {
-    obstacle.x = gap_m + std::max(0.0, ego_front_offset_m);
+    obstacle.x = gap_m + std::max(0.0, ego_front_offset_m) + half_length;
     obstacle.y = 0.0;
   }
 
@@ -448,13 +449,16 @@ WorldModelObstacle BuildLeadProxy(const pnc::LeadVehicle& lead,
 
   const double ego_speed = ego.valid ? std::max(0.0, ego.speed_mps) : 0.0;
   obstacle.vel_x_rel = lead_speed - ego_speed;
-  obstacle.sl_coordinate.SL_s = gap_m + std::max(0.0, ego_front_offset_m);
+  // Center along the path, same convention as prediction enrichment.
+  obstacle.sl_coordinate.SL_s =
+      gap_m + std::max(0.0, ego_front_offset_m) + half_length;
   obstacle.sl_coordinate.SL_l = obstacle.y;
 
   if (path_hit.valid) {
     obstacle.ttc_sec = path_hit.ttc_sec;
     obstacle.collision_info.evaluated = true;
     obstacle.collision_info.has_collision = true;
+    obstacle.collision_info.contact_region = CollisionContactRegion::FRONT;
     obstacle.collision_info.ttc_sec = path_hit.ttc_sec;
     obstacle.collision_info.path_s = path_hit.path_s;
   } else {
@@ -473,7 +477,10 @@ PlatoonSafetyTask::PlatoonSafetyTask(
 
 bool PlatoonSafetyTask::Init() { return true; }
 
-void PlatoonSafetyTask::Reset() { consecutive_hit_frames_ = 0; }
+void PlatoonSafetyTask::Reset() {
+  consecutive_hit_frames_ = 0;
+  confirmation_.Reset();
+}
 
 bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   (void)output;
@@ -485,14 +492,14 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   const auto& platoon_config = config.platoon_safety;
 
   if (!platoon_config.enabled) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     return true;
   }
 
   const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
   if (!std::isfinite(ego_speed_mps) ||
       ego_speed_mps <= platoon_config.min_ego_speed_mps) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "platoon lead FCW miss=ego_speed " << ego_speed_mps << "/"
            << platoon_config.min_ego_speed_mps;
     return true;
@@ -512,14 +519,14 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   if (platoon_config.require_follow_ipts_mode) {
     if (!HasFollowVehicleId(follow_vehicle_id) ||
         !InFollowContext(ipts_function_mode)) {
-      consecutive_hit_frames_ = 0;
+      Reset();
       return true;
     }
   }
 
   const double timeout_sec = config.world_model.topic_timeout_sec;
   if (!IsFresh(input.lead_vehicles, frame->timestamp_sec(), timeout_sec)) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     return true;
   }
 
@@ -533,7 +540,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     lead = &lead_vehicles.lead_vehicles(0);
   }
   if (lead == nullptr) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     return true;
   }
 
@@ -542,7 +549,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   heading_stub.heading = LeadHeading(*lead, ego);
   if (!classified_alarm::IsSameDirection(
           heading_stub, ego, platoon_config.same_direction_heading_deg)) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     std::ostringstream info;
     info.setf(std::ios::fixed);
     info.precision(1);
@@ -562,7 +569,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   bool lead_ahead = false;
   if (!ResolveLeadGap(*lead, planning, ego_front_offset_m, &gap_m,
                       &lead_ahead)) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     return true;
   }
 
@@ -573,15 +580,30 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
       platoon_config.warning_ttc_sec);
   const bool raw_hit = path_hit.valid;
 
-  if (raw_hit) {
-    ++consecutive_hit_frames_;
-  } else {
-    consecutive_hit_frames_ = 0;
-  }
-
+  const WorldModelObstacle proxy =
+      BuildLeadProxy(*lead, ego, gap_m, ego_front_offset_m, path_hit);
+  auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
+      platoon_config, platoon_config.warning_ttc_sec,
+      &config.lon_brake.safety_dist_speed_kph, &config.lon_brake.safety_dist_m,
+      config.lon_brake.decel_gain, config.lon_brake.response_time_sec);
+  classified_alarm::ConfigureForwardGrade(config, &grade_params);
+  const RiskSeverity severity =
+      raw_hit ? classified_alarm::GradeTtcAndDecelProximity(
+                    proxy, ego, ego_front_offset_m, grade_params)
+              : RiskSeverity::NONE;
+  const bool critical = severity == RiskSeverity::CRITICAL &&
+                        classified_alarm::HasEvaluatedFrontCollision(proxy);
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(platoon_config.consecutive_frames);
-  const bool platoon_alarm_active = consecutive_hit_frames_ >= required_frames;
+  confirmation_.BeginFrame(frame->timestamp_sec(),
+                           config.risk.confirmation_max_gap_sec);
+  const bool platoon_alarm_active =
+      raw_hit &&
+      confirmation_.Observe(
+          proxy.id, required_frames, critical,
+          config.risk.critical_confirm_frames);
+  confirmation_.EndFrame();
+  consecutive_hit_frames_ = confirmation_.Count(proxy.id);
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
   // OR into the same FCW HMI bits; never clear an alarm already set this frame
@@ -590,17 +612,11 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     alarms->front_veh_collision_warn.active = true;
     alarms->front_warn.active = true;
 
-    const WorldModelObstacle proxy =
-        BuildLeadProxy(*lead, ego, gap_m, ego_front_offset_m, path_hit);
-    const auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
-        platoon_config, platoon_config.warning_ttc_sec);
-    const RiskSeverity severity = classified_alarm::GradeTtcAndDecelProximity(
-        proxy, ego, ego_front_offset_m, grade_params);
-
     SuggestedAction action;
     action.target_deceleration_mps2 =
         classified_alarm::OptionalRequiredEgoDecel(proxy, ego,
-                                                   ego_front_offset_m);
+                                                   ego_front_offset_m,
+                                                   &grade_params);
     const std::string evidence_target_id =
         HasFollowVehicleId(follow_vehicle_id) ? follow_vehicle_id
                                               : std::to_string(lead->id());

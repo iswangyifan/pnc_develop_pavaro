@@ -46,14 +46,6 @@ bool Contains(const std::string& value, const std::string& pattern) {
   return value.find(pattern) != std::string::npos;
 }
 
-constexpr uint32_t kOccGuardrailType = 3;
-constexpr uint32_t kOccGuardrailSubType = 28;
-
-bool IsOccGuardrail(const WorldModelOccPolygon& polygon) {
-  return polygon.type == kOccGuardrailType &&
-         polygon.sub_type == kOccGuardrailSubType;
-}
-
 bool IsRoadBoundaryType(const std::string& type) {
   return Contains(type, "ROAD_BOUNDARY") || Contains(type, "CURB") ||
          Contains(type, "GUARDRAIL");
@@ -445,7 +437,7 @@ bool PlannerRoadDepartureCheck::EvaluateOccGuardrail(
   if (!world_model.HasProcessedOccPolygons()) {
     return false;
   }
-  const double margin = config.road_departure_margin_m;
+  const double margin = config.road_departure_occ_guardrail_margin_m;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
   for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
     const bool allow_left =

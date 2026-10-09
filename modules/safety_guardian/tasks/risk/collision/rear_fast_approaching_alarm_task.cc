@@ -25,10 +25,9 @@ constexpr double kNearbyRearSMinM = -80.0;
 constexpr double kNearbyRearAbsLM = 6.0;
 
 // Vehicle-frame lateral gate (Planning: +y = left). Ignore near-zero noise.
-// Path mean-|y| uses RearFastApproachingAlarmConfig.path_lateral_eps_m.
+// Path mean-|y| uses RearFastApproachingAlarmConfig.path_lateral_eps_m and
+// path_sample_s_{min,max}_m.
 constexpr double kLaneChangeLateralEpsM = 0.2;
-constexpr double kLaneChangeSampleSMinM = 5.0;
-constexpr double kLaneChangeSampleSMaxM = 60.0;
 constexpr double kLanePressMaxAbsXM = 5.0;
 constexpr double kLanePressMaxAbsLM = 5.0;
 constexpr uint32_t kTurnSignalLeft = 1;
@@ -70,59 +69,32 @@ double RearGapTtcSec(const WorldModelObstacle& obstacle) {
                                               obstacle.accel_x_rel);
 }
 
-// WARNING premise already passed (gap TTC + deviation + same side). Collision
-// body-overlap TTC upgrades ledger severity; no collision stays WARNING.
-RiskSeverity GradeRearFastSeverity(const WorldModelObstacle* obstacle,
-                                   const RearFastApproachingAlarmConfig& config) {
-  if (obstacle == nullptr || !obstacle->collision_info.has_collision) {
-    return RiskSeverity::WARNING;
-  }
-  const double ttc = obstacle->collision_info.ttc_sec;
-  if (!classified_alarm::HasMeaningfulTtc(ttc)) {
-    return RiskSeverity::WARNING;
-  }
-  if (ttc <= config.critical_ttc_coll_sec) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (ttc <= config.imminent_ttc_coll_sec) {
-    return RiskSeverity::IMMINENT;
-  }
-  return RiskSeverity::WARNING;
-}
-
 // Infer LC side from planning path lateral offset.
 LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary,
-                                       double path_lateral_eps_m) {
+                                       double path_lateral_eps_m,
+                                       double path_sample_s_min_m,
+                                       double path_sample_s_max_m) {
   const double eps = std::max(0.0, path_lateral_eps_m);
+  if (!std::isfinite(path_sample_s_min_m) ||
+      !std::isfinite(path_sample_s_max_m) ||
+      path_sample_s_max_m < path_sample_s_min_m) {
+    return LaneChangeSide::kNone;
+  }
   const auto& traj = primary.QueryPlanningTrajectory();
   double sum_y = 0.0;
   std::size_t count = 0;
-  double farthest_abs_y = 0.0;
-  double farthest_y = 0.0;
   for (const auto& point : traj) {
-    if (!std::isfinite(point.y)) {
+    if (!std::isfinite(point.y) || !std::isfinite(point.s) ||
+        point.s < path_sample_s_min_m || point.s > path_sample_s_max_m) {
       continue;
     }
-    const bool in_window =
-        std::isfinite(point.s) && point.s >= kLaneChangeSampleSMinM &&
-        point.s <= kLaneChangeSampleSMaxM;
-    if (in_window) {
-      sum_y += point.y;
-      ++count;
-    }
-    if (std::fabs(point.y) > farthest_abs_y) {
-      farthest_abs_y = std::fabs(point.y);
-      farthest_y = point.y;
-    }
+    sum_y += point.y;
+    ++count;
   }
-  double lateral_m = 0.0;
-  if (count > 0) {
-    lateral_m = sum_y / static_cast<double>(count);
-  } else if (farthest_abs_y > 0.0) {
-    lateral_m = farthest_y;
-  } else {
+  if (count == 0) {
     return LaneChangeSide::kNone;
   }
+  const double lateral_m = sum_y / static_cast<double>(count);
   if (lateral_m > eps) {
     return LaneChangeSide::kLeft;
   }
@@ -342,6 +314,8 @@ LaneChangeSide InferLanePressSide(const WorldModel& world_model,
 // (signal, lead, path, lane). Bits cleared in source_mask are skipped.
 LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
                                     double path_lateral_eps_m,
+                                    double path_sample_s_min_m,
+                                    double path_sample_s_max_m,
                                     uint32_t source_mask,
                                     const char** source_out) {
   const struct Cue {
@@ -353,7 +327,8 @@ LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
       {kDeviationSourceLead, InferLeadLaneChangeSide(frame), "lead"},
       {kDeviationSourcePath,
        InferPathLaneChangeSide(frame.primary_driver_model(),
-                               path_lateral_eps_m),
+                               path_lateral_eps_m, path_sample_s_min_m,
+                               path_sample_s_max_m),
        "path"},
       {kDeviationSourceLane,
        InferLanePressSide(frame.world_model(), ego_half_width_m), "lane"},
@@ -409,7 +384,10 @@ RearFastApproachingAlarmTask::RearFastApproachingAlarmTask(
 
 bool RearFastApproachingAlarmTask::Init() { return true; }
 
-void RearFastApproachingAlarmTask::Reset() { consecutive_hit_frames_ = 0; }
+void RearFastApproachingAlarmTask::Reset() {
+  consecutive_hit_frames_ = 0;
+  confirmation_.Reset();
+}
 
 bool RearFastApproachingAlarmTask::EvaluateRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
@@ -451,11 +429,16 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
         injector_->internal()->config().classified_risk.rear_fast_approaching;
   }
 
+  static const SafetyGuardianConfig default_root;
+  const auto& root_config =
+      injector_ != nullptr && injector_->internal() != nullptr
+          ? injector_->internal()->config()
+          : default_root;
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
   auto* alarm = &alarms->rear_fast_approach_veh_warn;
   alarm->active = false;
   if (!config.enabled) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "rear approaching enabled=N miss=disabled";
     return true;
   }
@@ -463,7 +446,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const double ego_speed_mps = frame->ego_model().SpeedMpsOr(0.0);
   if (!std::isfinite(ego_speed_mps) ||
       ego_speed_mps <= config.min_ego_speed_mps) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "rear approaching miss=ego_speed " << ego_speed_mps << "/"
            << config.min_ego_speed_mps;
     return true;
@@ -479,9 +462,10 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const char* lc_source = "none";
   const LaneChangeSide lc_side = ResolveDeviationSide(
       *frame, ego_half_width_m, config.path_lateral_eps_m,
+      config.path_sample_s_min_m, config.path_sample_s_max_m,
       config.deviation_source_mask, &lc_source);
   if (lc_side == LaneChangeSide::kNone) {
-    consecutive_hit_frames_ = 0;
+    Reset();
     ADEBUG << "rear approaching miss=no_deviation_side lc_status="
            << planning.lane_change_status;
     return true;
@@ -495,6 +479,12 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const std::size_t raw_pred_n =
       frame->world_model().QueryPredictionObstacles().size();
 
+  const std::size_t required_frames =
+      classified_alarm::RequiredFrames(config.consecutive_frames);
+  confirmation_.BeginFrame(frame->timestamp_sec(),
+                           root_config.risk.confirmation_max_gap_sec);
+  RiskSeverity best_severity = RiskSeverity::NONE;
+  const WorldModelObstacle* best_obstacle = nullptr;
   bool raw_hit = false;
   uint32_t hit_id = 0;
   std::size_t rear_n = 0;
@@ -512,15 +502,6 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     if (!(is_vehicle && (in_rear || nearby))) {
       continue;
     }
-    // Same target already latched side squeeze this frame. Squeeze runs
-    // first and writes the ledger; do not also raise rear-fast-approach.
-    if (classified_alarm::HasLedgerTypeForTarget(
-            frame->safety_codriver_model().risk_ledger, RiskType::SIDE_SQUEEZE,
-            obstacle.id)) {
-      ADEBUG << "rear approaching skip id=" << obstacle.id << " side_squeeze";
-      continue;
-    }
-
     const bool same_dir = classified_alarm::IsSameDirection(
         obstacle, ego, config.same_direction_heading_deg);
     const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
@@ -571,28 +552,47 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
            << " side_match=" << classified_alarm::Yn(side_match)
            << " gap_ttc=" << gap_ttc << "/" << config.ttc_sec
            << " gate=" << gate << " hit=" << classified_alarm::Yn(hit);
-    if (hit && !raw_hit) {
+    if (hit) {
       raw_hit = true;
-      hit_id = obstacle.id;
+      // Temporarily keep rear approach evidence warning-only, even when the
+      // predicted collision TTC falls in an imminent or critical band.
+      const RiskSeverity severity =
+          classified_alarm::CapLateralObstacleEvidenceSeverity(
+              RiskSeverity::WARNING, obstacle,
+              root_config.ego_geometry,
+              frame->ego_model().HasChassis() &&
+                  frame->ego_model().Chassis().trailer_jointed);
+      const bool critical =
+          classified_alarm::IsCriticalCollision(severity, obstacle, config.critical_ttc_coll_sec);
+      const bool confirmed = confirmation_.Observe(
+          obstacle.id, required_frames, critical,
+          root_config.risk.critical_confirm_frames);
+      if (confirmed && classified_alarm::BetterCollisionCandidate(
+                           severity, obstacle, best_severity, best_obstacle)) {
+        best_obstacle = &obstacle;
+        best_severity = severity;
+        hit_id = obstacle.id;
+      }
     }
   }
 
-  const std::size_t required_frames =
-      classified_alarm::RequiredFrames(config.consecutive_frames);
-  alarm->active = classified_alarm::UpdateConsecutive(
-      raw_hit, required_frames, &consecutive_hit_frames_);
-  const WorldModelObstacle* hit_obstacle =
-      classified_alarm::FindProcessedObstacle(processed, hit_id);
-  const LaneChangeSide hmi_side =
-      hit_obstacle != nullptr ? InferObstacleHmiSide(*hit_obstacle)
-                              : LaneChangeSide::kNone;
-  const bool light_left =
-      hmi_side == LaneChangeSide::kLeft ||
-      (hmi_side == LaneChangeSide::kNone && change_left);
+  confirmation_.EndFrame();
+  consecutive_hit_frames_ = confirmation_.Count(hit_id);
+  alarm->active = best_obstacle != nullptr;
+  const WorldModelObstacle* hit_obstacle = best_obstacle;
+  const LaneChangeSide hmi_side = hit_obstacle != nullptr
+                                      ? InferObstacleHmiSide(*hit_obstacle)
+                                      : LaneChangeSide::kNone;
+  const bool light_left = hmi_side == LaneChangeSide::kLeft ||
+                          (hmi_side == LaneChangeSide::kNone && change_left);
   const RiskSeverity severity =
-      alarm->active ? GradeRearFastSeverity(hit_obstacle, config)
-                    : RiskSeverity::NONE;
+      alarm->active ? best_severity : RiskSeverity::NONE;
   if (alarm->active) {
+    if (classified_alarm::HasEqualOrHigherLedgerTypeForTarget(
+            frame->safety_codriver_model().risk_ledger, RiskType::SIDE_SQUEEZE,
+            hit_id, severity)) {
+      alarm->active = false;
+    }
     alarms->rear_warn.active = true;
     if (light_left) {
       alarms->left_warn.active = true;

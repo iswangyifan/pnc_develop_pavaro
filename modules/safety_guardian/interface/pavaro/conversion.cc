@@ -5,13 +5,16 @@
 #include "interface/pavaro/conversion.h"
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <variant>
 
 #include "common/ego/ego_predicted_trajectory.h"
+#include "common/logger.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_evidence.h"
+#include "common/risk/risk_ordering.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -233,6 +236,13 @@ void ReferenceLinesConversion(
   snapshot->has_message = true;
   snapshot->timestamp_sec = msg->common_header().timestamp_sec();
   for (const auto& reference_line : msg->reference_lines()) {
+    const auto before = snapshot->lines.size();
+    int invalid_points = 0;
+    for (const auto& point : reference_line.reference_points()) {
+      if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+        ++invalid_points;
+      }
+    }
     const std::string id =
         "reference_line_" + std::to_string(reference_line.id());
     AppendPointLineProto(id, ReferenceLineTypeToString(reference_line.type()),
@@ -241,6 +251,16 @@ void ReferenceLinesConversion(
     AppendPointLineProto(id + "_overlap", "REFERENCE_LINE_OVERLAP",
                          "pnc_ref_lines.overlape_points",
                          reference_line.overlape_points(), &snapshot->lines);
+    AINFO << "REF_LINE_CONVERT seq=" << msg->common_header().sequence_num()
+          << " id=" << reference_line.id() << " type=" << reference_line.type()
+          << " raw_points=" << reference_line.reference_points_size()
+          << " invalid_points=" << invalid_points
+          << " valid_points=" << reference_line.reference_points_size() - invalid_points
+          << " overlap_points=" << reference_line.overlape_points_size()
+          << " converted_lines=" << snapshot->lines.size() - before
+          << " reference_reason="
+          << (reference_line.reference_points_size() - invalid_points >= 2
+                  ? "ok" : "insufficient_valid_points");
   }
 }
 
@@ -496,12 +516,24 @@ bool SafetyGuardianConversion(
 
   auto* risk_assessment = debug->mutable_risk_assessment();
   const auto& ledger = frame.safety_codriver_model().risk_ledger;
-  risk_assessment->set_total_evidence_count(
-      static_cast<uint32_t>(ledger.evidences().size()));
+  uint32_t published_n = 0;
   for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == RiskType::OCC_BODY_COLLISION) {
+      continue;
+    }
     FillRiskEvidence(evidence, risk_assessment->add_evidences());
+    ++published_n;
   }
-  const auto* primary = ledger.HighestSeverityEvidence();
+  risk_assessment->set_total_evidence_count(published_n);
+  const RiskEvidence* primary = nullptr;
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == RiskType::OCC_BODY_COLLISION) {
+      continue;
+    }
+    if (primary == nullptr || BetterRiskEvidence(evidence, *primary)) {
+      primary = &evidence;
+    }
+  }
   if (primary != nullptr) {
     FillRiskEvidence(*primary, risk_assessment->mutable_primary_evidence());
   }

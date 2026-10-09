@@ -57,11 +57,14 @@ struct LateralLInterval {
 };
 
 // Passable lateral gaps on the lead reference line. Occupied l is the union
-// over t = 0..2s (dt = 0.2s) for moving obstacles, plus static obstacles at
-// t = 0 only. At each t, predicted obstacle poses are brought into the
-// current ego frame and tested against [rear_bumper - 5m,
-// front_bumper + max(5m, v * 0.5s)]. window_back_m / window_front_m store the
-// rear pad and front margin.
+// over t = 0..2s (dt = 0.2s) for moving obstacles with is_debug_obstacle==1,
+// plus matching static obstacles at t = 0 only, plus hard road boundaries
+// and OCC guardrail polylines. Other OCC polygons are ignored. At each t,
+// predicted obstacle poses are brought into the current ego frame and tested
+// against [rear_bumper - 5m, front_bumper + max(5m, v * 0.5s)] for
+// movers/boundaries/guardrails; statics use front_bumper + max(5m, v * 3s).
+// window_back_m / window_front_m store the rear pad and the moving/boundary
+// front margin.
 struct LateralFreeLSpace {
   bool valid = false;
   std::string invalid_reason;
@@ -139,6 +142,9 @@ struct SelectedTrajectory {
   double deceleration_mps2 = 0.0;
   bool sticky_target_valid = false;
   double sticky_target_l_m = 0.0;
+  bool current_target_valid = false;
+  double current_target_l_m = 0.0;
+  double current_target_dl_m = 0.0;
   LateralEscapeQuinticStitch stitch;
   std::vector<ResponseTrajectoryPoint> points;
   TrajectoryCheckResult check;

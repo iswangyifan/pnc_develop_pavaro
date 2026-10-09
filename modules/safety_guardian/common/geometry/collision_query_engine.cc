@@ -74,6 +74,35 @@ bool SegmentTouchesPathWindow(const WorldModelTrajectoryPoint& start,
          std::min(start.s, end.s) <= max_consider_path_s_m;
 }
 
+bool TimeWindowEnabled(double max_consider_time_sec) {
+  return std::isfinite(max_consider_time_sec) && max_consider_time_sec >= 0.0;
+}
+
+bool PointInsideTimeWindow(const WorldModelTrajectoryPoint& point,
+                           double max_consider_time_sec) {
+  if (!TimeWindowEnabled(max_consider_time_sec)) {
+    return true;
+  }
+  if (!geom::IsFinite(point.relative_time)) {
+    return true;
+  }
+  return point.relative_time <= max_consider_time_sec + geom::kEpsilon;
+}
+
+bool SegmentTouchesTimeWindow(const WorldModelTrajectoryPoint& start,
+                              const WorldModelTrajectoryPoint& end,
+                              double max_consider_time_sec) {
+  if (!TimeWindowEnabled(max_consider_time_sec)) {
+    return true;
+  }
+  if (!geom::IsFinite(start.relative_time) ||
+      !geom::IsFinite(end.relative_time)) {
+    return true;
+  }
+  return std::min(start.relative_time, end.relative_time) <=
+         max_consider_time_sec + geom::kEpsilon;
+}
+
 bool BuildSegmentDirection(const WorldModelTrajectoryPoint& start,
                            const WorldModelTrajectoryPoint& end,
                            geom::Point2D* direction) {
@@ -165,6 +194,47 @@ double InterpolateHeading(double start, double end, double ratio) {
     return start;
   }
   return start + geom::NormalizeAngle(end - start) * ratio;
+}
+
+WorldModelTrajectoryPoint InterpolateTrajectoryPoint(
+    const WorldModelTrajectoryPoint& start,
+    const WorldModelTrajectoryPoint& end, double ratio) {
+  WorldModelTrajectoryPoint point = start;
+  point.x = start.x + (end.x - start.x) * ratio;
+  point.y = start.y + (end.y - start.y) * ratio;
+  point.s = start.s + (end.s - start.s) * ratio;
+  point.relative_time =
+      start.relative_time + (end.relative_time - start.relative_time) * ratio;
+  if (geom::IsFinite(start.theta) || geom::IsFinite(end.theta)) {
+    point.theta = InterpolateHeading(start.theta, end.theta, ratio);
+  }
+  if (geom::IsFinite(start.v) && geom::IsFinite(end.v)) {
+    point.v = start.v + (end.v - start.v) * ratio;
+  }
+  if (start.articulation_angle_valid && end.articulation_angle_valid) {
+    point.articulation_angle_rad = InterpolateHeading(
+        start.articulation_angle_rad, end.articulation_angle_rad, ratio);
+    point.articulation_angle_valid = true;
+  }
+  return point;
+}
+
+WorldModelTrajectoryPoint ClipSegmentEndToTime(
+    const WorldModelTrajectoryPoint& start,
+    const WorldModelTrajectoryPoint& end, double max_consider_time_sec) {
+  if (!TimeWindowEnabled(max_consider_time_sec) ||
+      !geom::IsFinite(start.relative_time) ||
+      !geom::IsFinite(end.relative_time) ||
+      end.relative_time <= max_consider_time_sec + geom::kEpsilon) {
+    return end;
+  }
+  const double dt = end.relative_time - start.relative_time;
+  if (std::fabs(dt) <= geom::kEpsilon) {
+    return start;
+  }
+  const double ratio =
+      geom::Clamp((max_consider_time_sec - start.relative_time) / dt, 0.0, 1.0);
+  return InterpolateTrajectoryPoint(start, end, ratio);
 }
 
 geom::Point2D ClosestPointOnSegment(const geom::Point2D& point,
@@ -1040,6 +1110,19 @@ const char* CollisionContactRegionToString(CollisionContactRegion region) {
   }
 }
 
+const char* EgoCollisionTrajectorySourceToString(
+    EgoCollisionTrajectorySource source) {
+  switch (source) {
+    case EgoCollisionTrajectorySource::PREDICTED:
+      return "PREDICTED";
+    case EgoCollisionTrajectorySource::YAW_RATE:
+      return "YAW_RATE";
+    case EgoCollisionTrajectorySource::UNKNOWN:
+    default:
+      return "UNKNOWN";
+  }
+}
+
 CollisionContactDetail DescribeCollisionContact(
     const geom::Polygon2D& ego_polygon,
     const geom::Polygon2D& object_polygon,
@@ -1330,7 +1413,8 @@ CollisionQueryResult QueryPathCollision(
   if (trajectory_points.size() == 1) {
     const auto& point = trajectory_points.front();
     if (IsUsableCollisionTrajectoryPoint(point) && point.s >= 0.0 &&
-        point.s <= options.max_consider_path_s_m) {
+        point.s <= options.max_consider_path_s_m &&
+        PointInsideTimeWindow(point, options.max_consider_time_sec)) {
       evaluate_segment(point, point);
     }
     return result;
@@ -1342,10 +1426,14 @@ CollisionQueryResult QueryPathCollision(
     if (!IsUsableCollisionTrajectoryPoint(start) ||
         !IsUsableCollisionTrajectoryPoint(end) ||
         !SegmentTouchesPathWindow(start, end,
-                                  options.max_consider_path_s_m)) {
+                                  options.max_consider_path_s_m) ||
+        !SegmentTouchesTimeWindow(start, end,
+                                  options.max_consider_time_sec)) {
       continue;
     }
-    if (!evaluate_segment(start, end)) {
+    const WorldModelTrajectoryPoint clipped_end =
+        ClipSegmentEndToTime(start, end, options.max_consider_time_sec);
+    if (!evaluate_segment(start, clipped_end)) {
       return result;
     }
   }

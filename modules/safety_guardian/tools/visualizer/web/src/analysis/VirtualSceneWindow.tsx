@@ -4,6 +4,7 @@ import {
   DEBUG_OBSTACLE_OPTIONS,
   FUSION_STATE_BITS,
   FUSION_STATE_MAX,
+  FRAME_OPTIONS,
   MOTION_OPTIONS,
   VirtualSceneActionConfig,
   VirtualSceneConfig,
@@ -41,6 +42,8 @@ import {
   virtualObjectPathInVehicle,
   VIRTUAL_SCENE_LIBRARY_RELATIVE_PATH,
   fetchVirtualSceneLibraryPath,
+  fetchVirtualSceneLibraryText,
+  parseVirtualSceneLibraryPbTxt,
   virtualSceneLibraryToPbTxt,
   virtualSceneToPbTxt,
   withActions,
@@ -486,6 +489,16 @@ function VirtualSceneObjectCard({
                     })
                   }
                 />
+                <SelectField
+                  label="坐标系"
+                  value={action.frame}
+                  options={FRAME_OPTIONS}
+                  onChange={(value) =>
+                    onPatchAction(index, actionIndex, {
+                      frame: value as VirtualSceneActionConfig["frame"],
+                    })
+                  }
+                />
                 {action.motion === "MOVE_TO" ? (
                   <div className="virtual-scene-size-row">
                     <NumberField
@@ -537,8 +550,7 @@ function VirtualSceneObjectCard({
           </button>
         </div>
         <p className="virtual-scene-hint">
-          移动到：目标 (x,y) 是当前自车系，按时长插值。(40,0)→(70,0) 用时 10s
-          即比自车快 3 m/s。世界坐标系静止：钉在该动作开始时的世界位置。最后一段做完后障碍物消失。播放时长取本 case 所有动作最晚结束时间再加 2s。
+          移动到：目标 (x,y) 写触发时刻自车系，按时长插值。坐标系选「自车系相对」时随触发时速滑移（(40,0)→(70,0) 用时 10s 即比自车快 3 m/s）；选「世界系绝对」时触发后一次转到世界系再走，自车刹停或转弯不再带动。世界坐标系静止：钉在该动作开始时的世界位置。同一物体建议整条动作线用同一坐标系。最后一段做完后障碍物消失。播放时长取本 case 所有动作最晚结束时间再加 2s。
         </p>
       </section>
     </div>
@@ -598,6 +610,9 @@ export function VirtualSceneWindow(): JSX.Element {
   const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
   const [savingLibrary, setSavingLibrary] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [reloadConfirmOpen, setReloadConfirmOpen] = useState(false);
+  const [reloadingLibrary, setReloadingLibrary] = useState(false);
+  const [reloadError, setReloadError] = useState("");
   const [caseIdError, setCaseIdError] = useState("");
   const compiledLibraryPath =
     typeof __SG_VIRTUAL_SCENE_LIBRARY_PATH__ === "string" &&
@@ -935,7 +950,72 @@ export function VirtualSceneWindow(): JSX.Element {
     };
     setLibrary(normalized);
     saveVirtualSceneLibrary(normalized);
+    return normalized;
   };
+
+  const loadLibraryFromPbTxt = async (preserveActiveId?: number) => {
+    const text = await fetchVirtualSceneLibraryText();
+    const parsed = parseVirtualSceneLibraryPbTxt(text);
+    const keepId =
+      preserveActiveId != null &&
+      parsed.scenarios.some((item) => item.id === preserveActiveId)
+        ? preserveActiveId
+        : parsed.active_scenario_id;
+    return commit({
+      ...parsed,
+      road: roadDefaults(library.road),
+      active_scenario_id: keepId,
+    });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const text = await fetchVirtualSceneLibraryText();
+        if (cancelled) {
+          return;
+        }
+        const parsed = parseVirtualSceneLibraryPbTxt(text);
+        if (cancelled) {
+          return;
+        }
+        const scenarios = parsed.scenarios.map((item) => ({
+          ...item,
+          category: sceneCategory(item),
+          name: normalizePbTxtToken(item.name, `case_${item.id}`),
+        }));
+        const normalized = {
+          ...parsed,
+          scenarios,
+          categories: libraryCategories({ ...parsed, scenarios }),
+        };
+        setLibrary((current) => {
+          const keepId = current.scenarios.some(
+            (item) => item.id === current.active_scenario_id,
+          )
+            ? current.active_scenario_id
+            : normalized.active_scenario_id;
+          const next = {
+            ...normalized,
+            road: roadDefaults(current.road),
+            active_scenario_id: normalized.scenarios.some(
+              (item) => item.id === keepId,
+            )
+              ? keepId
+              : normalized.active_scenario_id,
+          };
+          saveVirtualSceneLibrary(next);
+          return next;
+        });
+      } catch {
+        // Keep localStorage / built-in defaults if the disk file is unavailable.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const commitScene = (next: VirtualSceneConfig) => {
     commit(updateScenario(library, next.id, next));
@@ -1212,26 +1292,102 @@ export function VirtualSceneWindow(): JSX.Element {
         <div>
           <h1>虚拟场景库</h1>
           <p>
-            右边折叠栏是当前场景的 pb.txt。点保存会把完整库写回
+            打开时和点「重载 pb.txt」会读取磁盘上的完整库。点保存会把当前编辑写回
             <code className="virtual-scene-header-path"> {librarySavePath} </code>
             。
           </p>
         </div>
-        <button
-          type="button"
+        <div className="virtual-scene-header-actions">
+          <button
+            type="button"
+            disabled={reloadingLibrary}
+            onClick={() => {
+              setReloadError("");
+              void fetchVirtualSceneLibraryPath().then((path) => {
+                setLibrarySavePath(
+                  path.startsWith("/") ? path : compiledLibraryPath,
+                );
+                setReloadConfirmOpen(true);
+              });
+            }}
+          >
+            重载 pb.txt
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSaveError(duplicateIdMessage);
+              void fetchVirtualSceneLibraryPath().then((path) => {
+                setLibrarySavePath(
+                  path.startsWith("/") ? path : compiledLibraryPath,
+                );
+                setSaveConfirmOpen(true);
+              });
+            }}
+          >
+            保存 pb.txt
+          </button>
+        </div>
+      </header>
+      {reloadConfirmOpen && (
+        <div
+          className="virtual-scene-confirm-mask"
           onClick={() => {
-            setSaveError(duplicateIdMessage);
-            void fetchVirtualSceneLibraryPath().then((path) => {
-              setLibrarySavePath(
-                path.startsWith("/") ? path : compiledLibraryPath,
-              );
-              setSaveConfirmOpen(true);
-            });
+            if (!reloadingLibrary) {
+              setReloadConfirmOpen(false);
+            }
           }}
         >
-          保存 pb.txt
-        </button>
-      </header>
+          <div
+            className="virtual-scene-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="virtual-scene-reload-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="virtual-scene-reload-title">重载 pb.txt</h2>
+            <p>
+              将用磁盘文件覆盖当前编辑器内容
+              <code className="virtual-scene-save-path">{librarySavePath}</code>
+            </p>
+            <p>未保存的修改会丢失，确认重载吗？</p>
+            {reloadError !== "" && (
+              <p className="virtual-scene-confirm-error">{reloadError}</p>
+            )}
+            <div className="virtual-scene-confirm-actions">
+              <button
+                type="button"
+                disabled={reloadingLibrary}
+                onClick={() => setReloadConfirmOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={reloadingLibrary}
+                onClick={() => {
+                  void (async () => {
+                    setReloadingLibrary(true);
+                    setReloadError("");
+                    try {
+                      await loadLibraryFromPbTxt(library.active_scenario_id);
+                      setReloadConfirmOpen(false);
+                    } catch (error) {
+                      setReloadError(
+                        error instanceof Error ? error.message : "重载失败",
+                      );
+                    } finally {
+                      setReloadingLibrary(false);
+                    }
+                  })();
+                }}
+              >
+                {reloadingLibrary ? "重载中…" : "确认重载"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {saveConfirmOpen && (
         <div
           className="virtual-scene-confirm-mask"

@@ -531,6 +531,7 @@ std::string Frame::FindExactAdjacentLaneId(const std::string& lane_id,
 
 void Frame::CalculationReferenceLineInfo() {
   const double time_1 = pnc::Time::NowInSeconds();
+  ego_lane_dist_to_leader_line_ = 0.0;
 
   if (ego_lane_id_.empty()) {
     ADEBUG << "cannot find ego lane id";
@@ -628,10 +629,46 @@ void Frame::CalculationReferenceLineInfo() {
     }
   }
   ADEBUG << "has_emergency_lane_: " << has_emergency_lane_;
+  ego_lane_dist_to_leader_line_ = MaxDistToLeaderLine();
 
   const double time_2 = pnc::Time::NowInSeconds();
   ADEBUG << "cost time for CalculationReferenceLineInfo is: "
          << (time_2 - time_1) * 1e3 << " ms";
+}
+
+double Frame::MaxDistToLeaderLine() {
+  constexpr double kHorizon = 6.0;        // s，EUDM 推演时长
+  constexpr double kMinLookAhead = 30.0;  // m
+  constexpr double kStep = 2.0;           // m
+  const auto leader_ref = platoon_leader_reference_line_info_;
+  const auto ego_ref = FindReferenceLineInfoById(ego_lane_id_);
+  if (leader_ref == nullptr || ego_ref == nullptr) {
+    return 0.0;
+  }
+  const auto& leader_line = leader_ref->reference_line();
+  const auto& ego_line = ego_ref->reference_line();
+  const auto& start = planning_start_point_;
+  pnc::SLPoint start_sl;
+  if (!ego_line.XYToSL(
+          pnc::Vec2d(start.path_point().x(), start.path_point().y()),
+          &start_sl)) {
+    return 0.0;
+  }
+  const double end_s =
+      std::min(ego_line.length(),
+               start_sl.s() + std::max(kMinLookAhead, start.v() * kHorizon));
+  double max_dist = 0.0;
+  for (double s = std::max(0.0, start_sl.s()); s <= end_s; s += kStep) {
+    const auto pt = ego_line.GetReferencePoint(s);
+    pnc::SLPoint sl;
+    // 投到领航车线两端以外的点不算，那段没有线可比。
+    if (!leader_line.XYToSL(pnc::Vec2d(pt.x(), pt.y()), &sl) ||
+        sl.s() < 0.0 || sl.s() > leader_line.length()) {
+      continue;
+    }
+    max_dist = std::max(max_dist, std::fabs(sl.l()));
+  }
+  return max_dist;
 }
 
 const Obstacle* Frame::CreateStopObstacle(

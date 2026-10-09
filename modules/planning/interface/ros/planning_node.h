@@ -31,6 +31,7 @@
 #include "perception_em_msgs/proto/OccPolygons.pb.h"
 #include "perception_em_msgs/proto/OccObstacles.pb.h"
 #include "safety_msgs/proto/SafetyOutput.pb.h"
+#include "safety_guardian_msgs/proto/SafetyGuardian.pb.h"
 // #include "planning_msgs/proto/OccCluster.pb.h"
 
 #include "pavaro/component/component.h"
@@ -97,6 +98,9 @@ class PlanningNode : public apollo::os::computing::Component<> {
   void safety_control_callback(
       const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
 
+  void safety_guardian_callback(
+      const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg);
+
   void PublishReferenceLins();
 
 //   void PublishOccCluster();
@@ -138,6 +142,9 @@ class PlanningNode : public apollo::os::computing::Component<> {
 
   std::shared_ptr<::apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>>
       sub_safety_control_;
+
+  std::shared_ptr<::apollo::os::computing::Subscriber<
+      safety_guardian_msgs::msg::SafetyGuardian>> sub_safety_guardian_;
 
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::Planning>> pub_planning_;

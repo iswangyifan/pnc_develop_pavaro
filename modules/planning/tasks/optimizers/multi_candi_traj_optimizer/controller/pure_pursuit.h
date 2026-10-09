@@ -26,10 +26,19 @@ class PurePursuitController {
    * @param lookahead_dist_ratio The speed gain coefficient for the lookahead
    * distance.
    * @param min_lookahead_dist The minimum lookahead distance.
+   * @param use_path_theta Use the heading stored in the path points
+   * (path[index].theta()) as the path tangent instead of deriving it from the
+   * point positions. Set it only for paths whose theta is a trustworthy
+   * heading, i.e. the ego's own path (reference-line points, whose theta is
+   * the tangent of the smoothed reference line) and its laterally shifted
+   * copies: it is more accurate and immune to point spacing and spurious
+   * duplicate points. Keep it false for obstacle prediction trajectories,
+   * whose theta is the predicted box yaw and can be 180 deg off the motion
+   * direction (prediction stores the box yaw together with a negative speed).
    * @return Returns true if initialization is successful.
    */
   bool Init(double wheelbase, double lookahead_dist_ratio,
-            double min_lookahead_dist);
+            double min_lookahead_dist, bool use_path_theta = false);
 
   /**
    * @brief Compute the pure pursuit control command.
@@ -76,6 +85,10 @@ class PurePursuitController {
    * @param x X of the vehicle's rear axle.
    * @param y Y of the vehicle's rear axle.
    * @param lookahead_dist The lookahead distance.
+   * @param fallback_heading Trusted heading used when the path has no usable
+   * geometry (a single point, or all points coincident, e.g. the prediction of
+   * a stationary object). Must not be path[].theta(), which for prediction
+   * trajectories can be 180 deg off the motion direction.
    * @param kappa_ref Curvature at the projection point, 0 on failure.
    * @param alpha_ref Baseline sight angle, 0 on failure.
    * @return False when the curvature cannot be estimated or the baseline
@@ -85,6 +98,7 @@ class PurePursuitController {
   bool ComputeReferenceBaseline(const std::vector<pnc::PathPoint>& path,
                                 const int closest_index, const double x,
                                 const double y, const double lookahead_dist,
+                                const double fallback_heading,
                                 double* const kappa_ref,
                                 double* const alpha_ref) const;
 
@@ -92,16 +106,17 @@ class PurePursuitController {
    * @brief Path curvature at the vehicle's projection, interpolated between
    * the two ends of the segment it falls on so it stays continuous.
    */
-  static bool InterpolateCurvature(const std::vector<pnc::PathPoint>& path,
-                                   const int closest_index, const double x,
-                                   const double y, double* const kappa);
+  bool InterpolateCurvature(const std::vector<pnc::PathPoint>& path,
+                            const int closest_index, const double x,
+                            const double y, double* const kappa) const;
 
   /**
    * @brief Curvature at a path point from the heading change between its
-   * neighbours over their s span.
+   * neighbours over their arc span. The heading source follows
+   * use_path_theta_ (see Init).
    */
-  static bool PointCurvature(const std::vector<pnc::PathPoint>& path,
-                             const int index, double* const kappa);
+  bool PointCurvature(const std::vector<pnc::PathPoint>& path,
+                      const int index, double* const kappa) const;
 
   /**
    * @brief Search for the lookahead point on the path.
@@ -110,6 +125,12 @@ class PurePursuitController {
    * @param anchor_y Y of the point the lookahead distance is measured from.
    * @param closest_index Index returned by FindClosestIndex.
    * @param lookahead_dist The lookahead distance.
+   * @param fallback_heading Trusted heading used when the path end has no
+   * usable geometry (a single point, or all points coincident, e.g. the
+   * prediction of a stationary object). Must not be path[].theta(), which for
+   * prediction trajectories can be 180 deg off the motion direction. Unused
+   * when the controller trusts the path theta (see Init): path[].theta() is
+   * taken instead.
    * @param target_point The found target point.
    * @param extrapolated Set when the target had to be projected past the end
    * of the path, meaning it carries no reference geometry.
@@ -118,6 +139,7 @@ class PurePursuitController {
   bool SearchTargetPoint(const std::vector<pnc::PathPoint>& path,
                          const double anchor_x, const double anchor_y,
                          const int closest_index, const double lookahead_dist,
+                         const double fallback_heading,
                          pnc::PathPoint* const target_point,
                          bool* const extrapolated) const;
 
@@ -131,12 +153,21 @@ class PurePursuitController {
    * distance in front of the vehicle, so the controller drives straight out of
    * the path end.
    * @param last_point The last point of the path.
+   * @param last_heading Path tangent at the last point, computed geometrically
+   * from the point positions by the caller. For a degenerate path (a single
+   * point, or all points coincident) the caller falls back to a trusted
+   * heading such as the agent's own yaw. Must not be last_point.theta(), which
+   * for obstacle prediction trajectories can be 180 deg off the motion
+   * direction (prediction stores the box yaw together with a negative speed).
+   * When the controller trusts the path theta (see Init) the caller passes
+   * last_point.theta() instead, which is then a trustworthy heading.
    * @param anchor_x X of the point the lookahead distance is measured from.
    * @param anchor_y Y of the point the lookahead distance is measured from.
    * @param lookahead_dist The lookahead distance.
    * @return The extrapolated virtual target point.
    */
   pnc::PathPoint ExtrapolateTargetBeyondEnd(const pnc::PathPoint& last_point,
+                                            const double last_heading,
                                             const double anchor_x,
                                             const double anchor_y,
                                             double lookahead_dist) const;
@@ -144,6 +175,8 @@ class PurePursuitController {
   double wheelbase_ = 0.0;
   double lookahead_dist_ratio_ = 0.0;
   double min_lookahead_dist_ = 0.0;
+  // See Init: trust path[index].theta() instead of the geometric tangent.
+  bool use_path_theta_ = false;
   bool is_initialized_ = false;
 };
 

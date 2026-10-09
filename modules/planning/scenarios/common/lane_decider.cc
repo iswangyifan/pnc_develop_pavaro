@@ -764,10 +764,53 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
       continue;
     }
 
+    // Lambda: 判断静态障碍物是否可被跳过（基于横向运动时间和纵向位移）
+    auto skip_front_static = [&](const Obstacle* obs,
+                                 const SLBoundary& obs_sl_in_cur,
+                                 LaneChangeDirection direction) -> bool {
+      if (!obs->is_static()) return false;
+      if (obs_sl_in_cur.end_s() <= ego_start_s) return false;
+
+      constexpr double kLaneWidth = 3.8;
+      constexpr double kLaneChangeTime = 6.0;
+      constexpr double kLateralSpeed = kLaneWidth / kLaneChangeTime;  // ~0.633 m/s
+      constexpr double kLatSafeBuffer = 0.5;  // 横向安全缓冲（米）
+      constexpr double kLonSafeBuffer = 5.0;  // 纵向安全缓冲（米）
+
+      double ego_speed = cur_reference_line_info_->truck_state().tractor_state().linear_velocity();
+      double ego_start_l = cur_reference_line_info_->tractor_sl_boundary().start_l();
+      double ego_end_l = cur_reference_line_info_->tractor_sl_boundary().end_l();
+      if (cur_reference_line_info_->trailer_sl_boundary_vailed()) {
+        ego_start_l = std::min(ego_start_l, cur_reference_line_info_->trailer_sl_boundary().start_l());
+        ego_end_l = std::max(ego_end_l, cur_reference_line_info_->trailer_sl_boundary().end_l());
+      }
+
+      double lateral_gap = 0;
+      if (direction == LaneChangeDirection::LEFT) {
+        lateral_gap = obs_sl_in_cur.start_l() - ego_end_l - kLatSafeBuffer;
+      } else if (direction == LaneChangeDirection::RIGHT) {
+        lateral_gap = ego_start_l - obs_sl_in_cur.end_l() - kLatSafeBuffer;
+      }
+      if (lateral_gap <= 0) return false;
+      double collision_time = lateral_gap / kLateralSpeed;
+      double collision_distance = ego_speed * collision_time;
+      bool should_skip = obs_sl_in_cur.end_s() + kLonSafeBuffer < ego_start_s + collision_distance;
+      if (should_skip) {
+        ADEBUG << "skip static obst id: " << obs->id()
+               << ", lateral_gap: " << lateral_gap
+               << ", collision_time: " << collision_time
+               << ", collision_dist: " << collision_distance
+               << ", obs_end_s: " << obs_sl_in_cur.end_s()
+               << ", ego_start_s: " << ego_start_s;
+      }
+      return should_skip;
+    };
+
     const double lateral_buffer = is_on_highway_ ? 0.3 : 0.5;
     if (left_reference_line_info_ && obstacle_in_left_ref && obstacle_in_cur_ref &&
         left_reference_line_info_->reference_line().IsOnLane(
-            obstacle_sl_boundary_left, lateral_buffer)) {
+            obstacle_sl_boundary_left, lateral_buffer) &&
+        !skip_front_static(iter, obstacle_sl_boundary_cur, LaneChangeDirection::LEFT)) {
       left_lane_obs_indexes_.push_back(i - 1);
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
@@ -784,7 +827,8 @@ void LaneDecider::GetNearObstaclesInfo(Frame* const frame) {
 
     if (right_reference_line_info_ && obstacle_in_right_ref && obstacle_in_cur_ref &&
         right_reference_line_info_->reference_line().IsOnLane(
-            obstacle_sl_boundary_right, lateral_buffer)) {
+            obstacle_sl_boundary_right, lateral_buffer) &&
+        !skip_front_static(iter, obstacle_sl_boundary_cur, LaneChangeDirection::RIGHT)) {
       right_lane_obs_indexes_.push_back(i - 1);
       UpdateDecisionObsIndex(
           i, truck_sl_, obstacle_sl, ego_start_s, ego_end_s,
@@ -2045,8 +2089,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
       cur_reference_line_info_->tractor_sl_boundary().end_s() + lon_buffer;
   double ego_back_end_s =
       cur_reference_line_info_->tractor_sl_boundary().start_s() - lon_buffer;
-  double ego_start_l =
-      cur_reference_line_info_->tractor_sl_boundary().start_l();
+  double ego_start_l = cur_reference_line_info_->tractor_sl_boundary().start_l();
   double ego_end_l = cur_reference_line_info_->tractor_sl_boundary().end_l();
 
   if (cur_reference_line_info_->trailer_sl_boundary_vailed()) {
@@ -2054,11 +2097,10 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
         ego_start_l, cur_reference_line_info_->trailer_sl_boundary().start_l());
     ego_end_l = std::max(
         ego_end_l, cur_reference_line_info_->trailer_sl_boundary().end_l());
-    ego_back_end_s =
-        cur_reference_line_info_->trailer_sl_boundary().start_s();
+    ego_back_end_s = cur_reference_line_info_->trailer_sl_boundary().start_s();
   }
 
-  double lateral_buffer = 2.5;
+  double lateral_buffer = 2.0;
   bool is_safe = true;
   for (const auto obstacle : obstacles_on_cur_lane) {
     if (obstacle->is_occ()) {
@@ -2066,8 +2108,7 @@ bool LaneDecider::CheckLateralSpaceByCurRefLine() {
     }
     SLBoundary obst_sl_boundary = obstacle->sl_boundary();
     if (obstacle->is_static()) {
-      ego_back_end_s =
-          cur_reference_line_info_->tractor_sl_boundary().start_s();
+      ego_back_end_s = cur_reference_line_info_->tractor_sl_boundary().start_s();
     }
     if (obst_sl_boundary.start_s() > ego_front_end_s ||
         obst_sl_boundary.end_s() < ego_back_end_s) {
@@ -2387,6 +2428,16 @@ pnc::LaneOrder LaneDecider::EstimateLeaderLaneOrder(
 }
 
 bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
+  // // 非正常控制情况下，强制不跟车
+  // if (hnp_work_status_ != pnc::HNPStatus::HNP_CONTROL && 
+  //     hnp_work_status_ != pnc::HNPStatus::HNP_MRM_1 &&
+  //     hnp_work_status_ != pnc::HNPStatus::HNP_MRM_2 &&
+  //     hnp_work_status_ != pnc::HNPStatus::HNP_MRM_3) {
+  //   prioritize_follow_leader_ = false;
+  //   ADEBUG << "HNP not working, force prioritize_follow_leader_ = false";
+  //   return false;
+  // }
+
   pnc::StageType stage_type =
       internal_->planning_status().scenario_status().stage_type();
   if (stage_type == pnc::StageType::PLATOON_FOLLOW_STAGE ||
@@ -2548,14 +2599,48 @@ bool LaneDecider::PreLaneChangeDesisionPlatoon(Frame* const frame) {
     }
   }
 
+  // 安全校验双向迟滞逻辑：
+  // - 降级触发：连续 5 帧不安全 → prioritize_follow_leader_ = false
+  // - 恢复触发：连续 5 帧安全 → prioritize_follow_leader_ = true
   if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
       prioritize_follow_leader_ && !is_platoon_in_same_lane_) {
-    if (!CheckFollowLeaderTrajSafety(frame)) {
-      ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
-                "false";
-      prioritize_follow_leader_ = false;
+    if (CheckFollowLeaderTrajSafety(frame)) {
+      follow_leader_safe_counter_++;
+      follow_leader_unsafe_counter_ = 0;
+      ADEBUG << "safety check passed, safe_counter: " << follow_leader_safe_counter_;
+      if (follow_leader_safety_ || follow_leader_safe_counter_ >= 5) {
+        // prioritize_follow_leader_ = true;
+        follow_leader_safety_ = true;
+        follow_leader_safe_counter_ = 0;
+        ADEBUG << "set follow_leader_safety_ to true";
+      } else {
+        prioritize_follow_leader_ = false;
+      }
+    } else {
+      follow_leader_unsafe_counter_++;
+      follow_leader_safe_counter_ = 0;
+      ADEBUG << "safety check failed, unsafe_counter: " << follow_leader_unsafe_counter_;
+      if (!follow_leader_safety_ || follow_leader_unsafe_counter_ >= 5) {
+        prioritize_follow_leader_ = false;
+        follow_leader_safety_ = false;
+        follow_leader_unsafe_counter_ = 0;
+        ADEBUG << "degrade prioritize_follow_leader_ to false";
+      }
     }
+  } else {
+    follow_leader_unsafe_counter_ = 0;
+    follow_leader_safe_counter_ = 0;
+    follow_leader_safety_ = false;
   }
+
+  // if (pre_desision_direction_ == LaneChangeDirection::FORWARD &&
+  //     prioritize_follow_leader_ && !is_platoon_in_same_lane_) {
+  //   if (!CheckFollowLeaderTrajSafety(frame)) {
+  //     ADEBUG << "follow leader not safe, modify prioritize_follow_leader_ to "
+  //               "false";
+  //     prioritize_follow_leader_ = false;
+  //   }
+  // }
   return true;
 }
 

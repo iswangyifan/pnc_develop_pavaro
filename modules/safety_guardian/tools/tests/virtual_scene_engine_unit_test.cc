@@ -115,6 +115,53 @@ void TestHazardRisingEdge() {
              "rising edge should spawn");
 }
 
+void TestHazardRisingResetsAndRespawns() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("hazard_repeat");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(40.0);
+  object->mutable_spawn()->set_y_m(0.0);
+  auto* move = object->add_action();
+  move->set_type(VirtualSceneMotion::MOVE_TO);
+  move->set_target_x_m(50.0);
+  move->set_target_y_m(0.0);
+  move->set_duration_sec(1.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::HAZARD_RISING, &error),
+             "init hazard repeat: " + error);
+  ExpectTrue(engine.Tick(MakeEgo(1.0, 8.0, true)).running,
+             "first rising edge starts the scene");
+  const auto gone = engine.Tick(MakeEgo(2.1, 8.0, true));
+  ExpectTrue(!gone.running && gone.prediction.prediction_obstacle_size() == 0,
+             "scene ends after the last action");
+  ExpectTrue(!engine.Tick(MakeEgo(2.2, 8.0, false)).running,
+             "hazard off after finish");
+  const auto again = engine.Tick(MakeEgo(2.3, 8.0, true));
+  ExpectTrue(again.running && again.prediction.prediction_obstacle_size() == 1,
+             "next rising edge respawns after finish");
+  ExpectNear(again.prediction.prediction_obstacle(0)
+                 .perception_obstacle()
+                 .position()
+                 .x(),
+             40.0, 1.0e-2, "respawn returns to the spawn pose");
+  ExpectTrue(engine.Tick(MakeEgo(2.4, 8.0, false)).running,
+             "scene keeps running after hazard drops");
+  const auto restart = engine.Tick(MakeEgo(2.5, 8.0, true));
+  ExpectTrue(restart.running && restart.prediction.prediction_obstacle_size() == 1,
+             "rising edge during a live scene resets it");
+  ExpectNear(restart.prediction.prediction_obstacle(0)
+                 .perception_obstacle()
+                 .position()
+                 .x(),
+             40.0, 1.0e-2, "in-scene rising edge also returns to spawn");
+}
+
 void TestCutInMovesTowardLane() {
   VirtualSceneEngine engine;
   std::string error;
@@ -610,12 +657,76 @@ void TestLiveBrakeDoesNotSlowSpawnMotion() {
              10.0, 1.0e-2, "obstacle world speed stays at spawn ego speed");
 }
 
+void TestWorldMoveToIndependentOfEgoCoast() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("world_move_to");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(40.0);
+  object->mutable_spawn()->set_y_m(0.0);
+  object->set_lifetime_sec(20.0);
+  auto* move = object->add_action();
+  move->set_type(VirtualSceneMotion::MOVE_TO);
+  move->set_frame(VirtualSceneMotion::WORLD);
+  move->set_target_x_m(50.0);
+  move->set_target_y_m(0.0);
+  move->set_duration_sec(2.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init WORLD MOVE_TO: " + error);
+  engine.Tick(MakeMovingEgo(0.0, 10.0));
+  const auto mid = engine.Tick(MakeMovingEgo(1.0, 10.0));
+  ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
+             35.0, 1.0e-2, "WORLD MOVE_TO mid recedes vs moving ego");
+  ExpectNear(mid.prediction.prediction_obstacle(0).perception_obstacle().velocity().x(),
+             5.0, 1.0e-2, "WORLD MOVE_TO vx is world speed only");
+  const auto end = engine.Tick(MakeMovingEgo(2.0, 10.0));
+  ExpectNear(end.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
+             30.0, 1.0e-2, "WORLD MOVE_TO end stays on world line");
+}
+
+void TestWorldConstantVelocityAbsolute() {
+  VirtualSceneLibrary library;
+  auto* scene = library.add_scenario();
+  scene->set_id(1);
+  scene->set_name("world_cv");
+  auto* object = scene->add_object();
+  object->mutable_shape()->set_kind(VirtualSceneShape::PREDICTION);
+  object->mutable_shape()->set_type(1);
+  object->mutable_spawn()->set_x_m(40.0);
+  object->mutable_spawn()->set_y_m(0.0);
+  object->mutable_speed()->set_mode(VirtualSceneSpeed::ABSOLUTE);
+  object->mutable_speed()->set_absolute_mps(5.0);
+  object->set_lifetime_sec(20.0);
+  auto* cruise = object->add_action();
+  cruise->set_type(VirtualSceneMotion::CONSTANT_VELOCITY);
+  cruise->set_frame(VirtualSceneMotion::WORLD);
+  cruise->set_duration_sec(5.0);
+
+  VirtualSceneEngine engine;
+  std::string error;
+  ExpectTrue(engine.Init(library, 1, VirtualSceneTrigger::ON_TIME, &error),
+             "init WORLD CV: " + error);
+  engine.Tick(MakeMovingEgo(0.0, 10.0));
+  const auto tick = engine.Tick(MakeMovingEgo(1.0, 10.0));
+  ExpectNear(tick.prediction.prediction_obstacle(0).perception_obstacle().position().x(),
+             35.0, 1.0e-2, "WORLD CV at 5 m/s vs ego 10 m/s");
+  ExpectNear(tick.prediction.prediction_obstacle(0).perception_obstacle().velocity().x(),
+             5.0, 1.0e-2, "WORLD CV vx is absolute 5");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestOnTimeSpawnsConstantVelocity();
   deepway::safety_guardian::TestHazardRisingEdge();
+  deepway::safety_guardian::TestHazardRisingResetsAndRespawns();
   deepway::safety_guardian::TestCutInMovesTowardLane();
   deepway::safety_guardian::TestPerceptionAttributesPassThrough();
   deepway::safety_guardian::TestOccKindIsSkipped();
@@ -633,6 +744,8 @@ int main() {
   deepway::safety_guardian::TestLiveYawDoesNotKeepRelativeY();
   deepway::safety_guardian::TestYawedVelocityMatchesHeading();
   deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();
+  deepway::safety_guardian::TestWorldMoveToIndependentOfEgoCoast();
+  deepway::safety_guardian::TestWorldConstantVelocityAbsolute();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures
               << " virtual scene tests failed." << std::endl;

@@ -13,6 +13,7 @@
 #include "common/scene/scene_context.h"
 #include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/side_merging_alarm_task.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -115,7 +116,10 @@ WorldModelObstacle MakeMergingVehicle(uint32_t id, bool left) {
   return obstacle;
 }
 
-void AddProcessed(Frame* frame, const WorldModelObstacle& obstacle) {
+void AddProcessed(Frame* frame, WorldModelObstacle obstacle) {
+  if (obstacle.is_debug_obstacle == 0) {
+    obstacle.is_debug_obstacle = 1;
+  }
   auto* world_model = frame->mutable_world_model();
   world_model->processed_prediction_obstacles.push_back(obstacle);
   world_model->has_processed_prediction_obstacles = true;
@@ -406,8 +410,8 @@ void TestSameIdCutInSuppressesMerging() {
   ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in merge execute");
   ExpectTrue(!AlarmActive(frame),
              "same-id POTENTIAL_CUT_IN must suppress side merging");
-  ExpectTrue(FindClassified(frame, RiskType::SIDE_MERGING) == nullptr,
-             "same-id cut-in must not write SIDE_MERGING");
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_MERGING) != nullptr,
+             "HMI suppression must retain SIDE_MERGING evidence");
 }
 
 void TestOtherIdCutInDoesNotSuppressMerging() {
@@ -491,6 +495,40 @@ void TestBodyLatTtcWhenFrenetOff() {
 }  // namespace deepway
 
 int main() {
+  {
+    using namespace deepway::safety_guardian;
+    EgoGeometryConfig geometry;
+    geometry.ego_rear_offset_m = 2.0;
+    WorldModelObstacle obstacle;
+    obstacle.is_debug_obstacle = 1;
+    obstacle.fusion_state = 32;
+    obstacle.x = -12.01;
+    auto cap = [&](RiskSeverity severity, bool jointed) {
+      return classified_alarm::CapLateralObstacleEvidenceSeverity(
+          severity, obstacle, geometry, jointed);
+    };
+    ExpectTrue(cap(RiskSeverity::CRITICAL, false) == RiskSeverity::WARNING &&
+                   cap(RiskSeverity::IMMINENT, false) == RiskSeverity::WARNING,
+               "beyond rear 10m caps lateral upgrade at warning");
+    obstacle.x = -12.0;
+    ExpectTrue(cap(RiskSeverity::CRITICAL, false) == RiskSeverity::CRITICAL,
+               "rear 10m boundary permits original grade");
+    obstacle.x = 20.0;
+    ExpectTrue(cap(RiskSeverity::IMMINENT, false) == RiskSeverity::IMMINENT,
+               "forward target retains imminent eligibility");
+    geometry.trailer.enabled = true;
+    geometry.trailer.tractor_rear_axle_to_hitch_m = 1.0;
+    geometry.trailer.hitch_to_trailer_axle_m = 8.0;
+    geometry.trailer.trailer_rear_offset_m = 3.0;
+    obstacle.x = -22.0;
+    ExpectTrue(cap(RiskSeverity::CRITICAL, true) == RiskSeverity::CRITICAL,
+               "jointed vehicle uses trailer rear boundary");
+    obstacle.x = -22.01;
+    ExpectTrue(cap(RiskSeverity::CRITICAL, true) == RiskSeverity::WARNING,
+               "behind trailer boundary suppresses lateral upgrade");
+    ExpectTrue(cap(RiskSeverity::NONE, true) == RiskSeverity::NONE,
+               "gate never creates a warning from no risk");
+  }
   deepway::safety_guardian::TestLeftMergingLatchesAfterThreeFrames();
   deepway::safety_guardian::TestRightMergingLatches();
   deepway::safety_guardian::TestNoClosingIgnored();

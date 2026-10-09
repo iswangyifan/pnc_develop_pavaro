@@ -2,15 +2,20 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/debug/debug_frame_jsonl_writer.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
+#include "tasks/builders/prediction_obstacle_enrichment.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
 
 namespace deepway {
@@ -87,6 +92,9 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
              "small valid dimensions should not be enlarged");
   ExpectTrue(world_model->processed_prediction_obstacles[0].is_static,
              "valid static obstacle should keep is_static");
+  ExpectTrue(world_model->processed_prediction_obstacles[0].collision_prediction_cached &&
+                 world_model->processed_prediction_obstacles[0].collision_prediction_trajectories.empty(),
+             "static obstacle skips dynamic trajectory generation");
   ExpectTrue(!world_model->processed_prediction_obstacles[1].is_static,
              "valid dynamic obstacle should keep is_static false");
   ExpectTrue(world_model->issues.size() == 4,
@@ -251,6 +259,11 @@ void TestDropsOccOnlyFusionAsUnprocessed() {
   occ_only.is_debug_obstacle = 1;
   world_model->prediction_obstacles.emplace_back(occ_only);
 
+  auto occ_radar = MakeObstacle(83, 4.0, 1.6, true);
+  occ_radar.fusion_state = 8 | 2;  // 10
+  occ_radar.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(occ_radar);
+
   auto occ_and_camera = MakeObstacle(81, 4.0, 1.6, false);
   occ_and_camera.fusion_state = 8 | 32;
   world_model->prediction_obstacles.emplace_back(occ_and_camera);
@@ -261,14 +274,49 @@ void TestDropsOccOnlyFusionAsUnprocessed() {
   GuardianOutput output;
   PredictionObstacleProcessTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
-             "PredictionObstacleProcessTask occ-only drop");
-  ExpectTrue(world_model->prediction_obstacles.size() == 3,
-             "raw prediction obstacles should keep occ-only tracks");
+             "PredictionObstacleProcessTask occ-consumed drop");
+  ExpectTrue(world_model->prediction_obstacles.size() == 4,
+             "raw prediction obstacles should keep occ-consumed tracks");
   ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
                  world_model->processed_prediction_obstacles[0].id == 81,
-             "fusion_state exactly 8 should leave processed; 8|32 should stay");
+             "fusion_state 8 and 10 should leave processed; 8|32 should stay");
   ExpectTrue(world_model->issues.size() == 1,
              "length 0.001 m should record one invalid-dimension issue");
+}
+
+void TestDropsLeadMessageSourceFromProcessed() {
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+
+  auto social = MakeObstacle(90, 4.0, 1.6, false);
+  social.message_source = 0;
+  social.fusion_state = 32;
+  social.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(social);
+
+  auto lead_v2v = MakeObstacle(91, 4.0, 1.6, false);
+  lead_v2v.message_source = 1;
+  lead_v2v.fusion_state = 32;
+  lead_v2v.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(lead_v2v);
+
+  auto lead_both = MakeObstacle(92, 4.0, 1.6, false);
+  lead_both.message_source = 2;
+  lead_both.fusion_state = 32;
+  lead_both.is_debug_obstacle = 1;
+  world_model->prediction_obstacles.emplace_back(lead_both);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask lead message_source drop");
+  ExpectTrue(world_model->prediction_obstacles.size() == 3,
+             "raw prediction keeps lead message_source tracks");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
+                 world_model->processed_prediction_obstacles[0].id == 90,
+             "message_source 1/2 leave processed; 0 stays");
 }
 
 void TestRadarOnlyPassThroughWhenDropDisabled() {
@@ -323,23 +371,616 @@ void TestKeepsVirtualObstacleMixedWithReal() {
              "processed list should keep virtual flag and real track");
 }
 
+void ExpectNear(double value, double expected, double tol,
+                const std::string& message) {
+  ExpectTrue(std::abs(value - expected) <= tol, message);
+}
+
+void TestShadowFitDoesNotChangeProductionKinematics() {
+  auto enabled = MakeInjector(false);
+  auto disabled = MakeInjector(false);
+  auto config = enabled->internal()->config();
+  config.prediction_obstacle_processing.frenet_fit_debug_enabled = true;
+  enabled->internal()->set_config(config);
+  PredictionObstacleProcessTask shadow(enabled), baseline(disabled);
+  for (unsigned i = 0; i < 12; ++i) {
+    const double t = 10.0 + i * 0.1;
+    InputSnapshot input;
+    input.reference_line_snapshot.has_message = true;
+    input.reference_line_snapshot.timestamp_sec = t;
+    LaneLineSnapshot reference;
+    reference.id = "lane";
+    reference.type = "REFERENCE_LINE_LANE";
+    for (int x = -30; x <= 100; ++x) {
+      LanePointSnapshot p;
+      p.x = x; p.y = i * 0.02;
+      reference.points.push_back(p);
+    }
+    input.reference_line_snapshot.lines.push_back(reference);
+    Frame a, b;
+    a.Init(i + 1, t, input); b.Init(i + 1, t, input);
+    for (auto* f : {&a, &b}) {
+      auto* ego = f->mutable_ego_model();
+      ego->has_state = true;
+      ego->state.valid = true;
+      ego->state.world_x = i;
+      ego->state.speed_mps = 10;
+      auto obstacle = MakeObstacle(901, 6, 2.5, false);
+      obstacle.x = 20; obstacle.y = 3.75; obstacle.vx = 10;
+      f->mutable_world_model()->has_prediction_obstacles = true;
+      f->mutable_world_model()->prediction_obstacles.push_back(obstacle);
+    }
+    GuardianOutput oa, ob;
+    ExpectTrue(shadow.Execute(&a, &oa) && baseline.Execute(&b, &ob),
+               "shadow and baseline execute");
+    const auto& pa = a.world_model().processed_prediction_obstacles.front();
+    const auto& pb = b.world_model().processed_prediction_obstacles.front();
+    ExpectNear(pa.vx, pb.vx, 1e-12, "shadow preserves vx");
+    ExpectNear(pa.vy, pb.vy, 1e-12, "shadow preserves vy");
+    ExpectNear(pa.ax, pb.ax, 1e-12, "shadow preserves ax");
+    ExpectNear(pa.ay, pb.ay, 1e-12, "shadow preserves ay");
+    ExpectNear(pa.sl_coordinate.SL_l_dot, pb.sl_coordinate.SL_l_dot, 1e-12,
+               "shadow preserves production Frenet rate");
+    ExpectTrue(pa.is_static == pb.is_static &&
+               pa.velocity_source == pb.velocity_source &&
+               pa.prediction_trajectories.size() == pb.prediction_trajectories.size(),
+               "shadow preserves classification and prediction source");
+    if (i >= 5) {
+      ExpectTrue(pa.frenet_fit.valid, "shadow fit is exposed on processed track");
+      ExpectNear(pa.frenet_fit.l_dot, 0, 1e-8, "changing line creates no lateral motion");
+      SafetyGuardianDebugFrame debug;
+      DebugObstacle debug_obstacle;
+      debug_obstacle.frenet_fit = pa.frenet_fit;
+      debug.prediction_obstacles.push_back(debug_obstacle);
+      const auto json = DebugFrameToJson(debug);
+      ExpectTrue(json.find("\"frenet_fit\":{\"valid\":true") != std::string::npos &&
+                 json.find("\"reference_type\":\"REFERENCE_LINE_LANE\"") != std::string::npos,
+                 "JSONL contains independent shadow fit");
+    }
+  }
+}
+
+void TestFrenetRearRangeAndLowEgoSpeed() {
+  auto injector = MakeInjector(false);
+  auto config = injector->internal()->config();
+  config.prediction_obstacle_collision.obstacle_trajectory_source = "history_fit";
+  config.ego_geometry.ego_rear_offset_m = 2.0;
+  injector->internal()->set_config(config);
+  PredictionObstacleProcessTask task(injector);
+  for (unsigned i = 0; i < 12; ++i) {
+    const double t = 10.0 + i * 0.1;
+    InputSnapshot input;
+    input.reference_line_snapshot.has_message = true;
+    input.reference_line_snapshot.timestamp_sec = t;
+    LaneLineSnapshot reference;
+    reference.id = "lane";
+    reference.type = "REFERENCE_LINE_LANE";
+    for (int x = -80; x <= 100; ++x) {
+      LanePointSnapshot p;
+      p.x = x;
+      reference.points.push_back(p);
+    }
+    input.reference_line_snapshot.lines.push_back(reference);
+    Frame frame;
+    frame.Init(i + 1, t, input);
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    ego->state.world_x = i;
+    ego->state.speed_mps = i == 10 ? 2.0 : 10.0 / 3.6;
+    auto* world = frame.mutable_world_model();
+    world->has_prediction_obstacles = true;
+    for (int id = 1; id <= 2; ++id) {
+      auto obstacle = MakeObstacle(id, 4.0, 2.0, false);
+      obstacle.x = id == 1 ? -15.0 : -45.0;
+      obstacle.vx = 10.0;
+      world->prediction_obstacles.push_back(obstacle);
+    }
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "rear-range processing executes");
+    const auto& near = world->processed_prediction_obstacles[0];
+    const auto& far = world->processed_prediction_obstacles[1];
+    if (i < 5) continue;
+    if (i == 10) {
+      ExpectTrue(!near.frenet_fit.valid && near.frenet_fit.mode == "XY" &&
+                     near.frenet_fit.reason == "ego_speed_below_10_kph" &&
+                     near.collision_prediction_source == "history_xy",
+                 "low ego speed skips Frenet and retains XY fit");
+    } else {
+      ExpectTrue(near.frenet_fit.valid && near.frenet_fit.in_roi,
+                 "rear 20m is included at the 10kph boundary");
+      ExpectTrue(!far.frenet_fit.in_roi && !far.frenet_fit.valid,
+                 "beyond rear 20m remains outside Frenet ROI");
+    }
+  }
+}
+
+void TestProcessTaskFittedVelocityFollowsWorldMotion() {
+  SafetyGuardianConfig config;
+  config.prediction_obstacle_processing.drop_radar_only = false;
+  config.prediction_obstacle_collision.obstacle_velocity_source =
+      ObstacleVelocitySource::kFitted;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  PredictionObstacleProcessTask task(injector);
+
+  WorldModelObstacle last;
+  for (int i = 0; i < 5; ++i) {
+    const double t = 0.25 * static_cast<double>(i);
+    Frame frame;
+    frame.Init(static_cast<uint64_t>(i + 1), t, InputSnapshot{});
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    ego->state.world_x = 10.0 * t;
+    ego->state.speed_mps = 10.0;
+    auto* world_model = frame.mutable_world_model();
+    world_model->has_prediction_obstacles = true;
+    auto obstacle = MakeObstacle(80, 4.0, 2.0, false);
+    obstacle.x = 20.0;
+    obstacle.y = 0.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 4.0;
+    world_model->prediction_obstacles.emplace_back(obstacle);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output),
+               "fitted velocity process-task execute");
+    last = world_model->processed_prediction_obstacles.front();
+    if (i < 3) {
+      ExpectTrue(!last.has_fitted_velocity && last.velocity_source == "native",
+                 "insufficient history uses raw velocity in process task");
+      ExpectNear(last.vx, 0.0, 1.0e-9, "process-task fallback raw vx");
+      ExpectNear(last.vy, 4.0, 1.0e-9, "process-task fallback raw vy");
+      ExpectNear(world_model->prediction_obstacles.front().vy, 4.0, 1.0e-9,
+                 "processed fallback does not overwrite raw obstacle");
+    }
+  }
+  ExpectTrue(last.has_fitted_velocity, "process task should expose fitted v");
+  ExpectNear(last.vx, 10.0, 0.3, "process-task fitted vx");
+  ExpectNear(last.vy, 0.0, 0.3, "process-task fitted vy");
+  ExpectTrue(last.velocity_source == "fitted", "process-task source fitted");
+}
+
+// Exercise asynchronous input timestamps and ego compensation without relying
+// on the selected obstacle velocity to decide the legacy static branch.
+class MotionHistoryHarness {
+ public:
+  explicit MotionHistoryHarness(bool include_moving_target = false)
+      : injector_(MakeInjector(false)),
+        task_(injector_),
+        include_moving_target_(include_moving_target) {
+    auto config = injector_->internal()->config();
+    config.prediction_obstacle_collision.obstacle_velocity_source =
+        ObstacleVelocitySource::kNative;
+    injector_->internal()->set_config(config);
+  }
+
+  WorldModelObstacle Sample(double prediction_t, double localization_t,
+                            double target_world_x = 20.0,
+                            bool legacy_static = false, double yaw_rate = 0.0,
+                            bool include_target = true,
+                            double target_length = 4.0,
+                            double target_width = 2.0,
+                            bool localization_timestamp_valid = true) {
+    InputSnapshot input;
+    input.prediction.received = true;
+    input.localization.received = true;
+    input.prediction_snapshot.mutable_header()->set_timestamp_sec(100.0 +
+                                                                  prediction_t);
+    input.localization_snapshot.mutable_header()->set_timestamp_sec(
+        localization_timestamp_valid ? 100.0 + localization_t : 0.0);
+    Frame frame;
+    // Deliberately duplicate planning/frame timestamps: these are not samples.
+    frame.Init(++sequence_, 100.0, input);
+    auto pose_at = [yaw_rate](double t) {
+      EgoState pose;
+      pose.valid = true;
+      pose.speed_mps = 3.0;
+      pose.yaw_rate = yaw_rate;
+      pose.world_heading = yaw_rate * t;
+      pose.world_x = std::abs(yaw_rate) > 1.0e-8
+                         ? 3.0 * std::sin(yaw_rate * t) / yaw_rate
+                         : 3.0 * t;
+      pose.world_y = std::abs(yaw_rate) > 1.0e-8
+                         ? 3.0 * (1.0 - std::cos(yaw_rate * t)) / yaw_rate
+                         : 0.0;
+      return pose;
+    };
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state = pose_at(localization_t);
+    auto* world = frame.mutable_world_model();
+    world->has_prediction_obstacles = include_target;
+    if (include_target) {
+      auto obstacle =
+          MakeObstacle(901, target_length, target_width, legacy_static);
+      const auto measurement_pose = pose_at(prediction_t);
+      const double dx = target_world_x - measurement_pose.world_x;
+      const double dy = -6.0 - measurement_pose.world_y;
+      const double h = measurement_pose.world_heading;
+      obstacle.x = dx * std::cos(h) + dy * std::sin(h);
+      obstacle.y = -dx * std::sin(h) + dy * std::cos(h);
+      // Deliberately wrong radar/native velocity, with a moving prediction.
+      obstacle.vx = 4.0;
+      WorldModelObstacle::PredictionTrajectory trajectory;
+      WorldModelObstacle::TrajectoryPoint point;
+      point.x = obstacle.x + 4.0;
+      point.y = obstacle.y;
+      trajectory.points.push_back(point);
+      obstacle.prediction_trajectories.push_back(trajectory);
+      world->prediction_obstacles.push_back(obstacle);
+      if (include_moving_target_) {
+        auto moving = obstacle;
+        moving.id = 902;
+        moving.is_static = false;
+        moving.x += 2.0 * prediction_t * std::cos(h);
+        moving.y -= 2.0 * prediction_t * std::sin(h);
+        world->prediction_obstacles.push_back(moving);
+      }
+    }
+    GuardianOutput output;
+    ExpectTrue(task_.Execute(&frame, &output), "motion-history task execute");
+    if (include_target && include_moving_target_) {
+      moving_target_ = world->processed_prediction_obstacles.back();
+    }
+    return include_target ? world->processed_prediction_obstacles.front()
+                          : WorldModelObstacle{};
+  }
+
+  PredictionObstacleProcessTask& task() { return task_; }
+  const WorldModelObstacle& moving_target() const { return moving_target_; }
+
+ private:
+  std::shared_ptr<DependencyInjector> injector_;
+  PredictionObstacleProcessTask task_;
+  uint64_t sequence_ = 0;
+  bool include_moving_target_ = false;
+  WorldModelObstacle moving_target_;
+};
+
+void TestTargetsHaveIndependentMotionStates() {
+  MotionHistoryHarness harness(true);
+  WorldModelObstacle parked;
+  for (int i = 0; i <= 7; ++i) {
+    const double t = 0.1 * i;
+    parked = harness.Sample(t, t + 0.08);
+  }
+  ExpectTrue(parked.history_is_static && parked.is_static,
+             "first target independently confirms parked state");
+  const auto& moving = harness.moving_target();
+  ExpectTrue(moving.history_motion_state == "moving" && !moving.is_static,
+             "second target independently confirms moving state");
+  ExpectNear(moving.history_speed_mps, 2.0, 1.0e-8,
+             "second target history does not mix first target positions");
+}
+
+void TestHistoryStaticOverridesSpuriousNativeMotion() {
+  MotionHistoryHarness harness;
+  WorldModelObstacle last;
+  for (int i = 0; i <= 7; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08);
+    if (i < 5)
+      ExpectTrue(!last.history_is_static,
+                 "static requires three independent valid windows");
+  }
+  ExpectTrue(
+      last.history_motion_valid && last.history_is_static && last.is_static,
+      "parked world position overrides wrong moving radar and prediction");
+  ExpectTrue(!last.legacy_is_static,
+             "history static branch is independent of legacy branch");
+  ExpectNear(last.history_speed_mps, 0.0, 1.0e-8,
+             "matched ego pose cancels ego motion");
+  ExpectNear(last.history_timestamp_sec, 100.7, 1.0e-8,
+             "sample uses prediction timestamp");
+  ExpectNear(last.history_span_sec, 0.7, 1.0e-8,
+             "duplicate frame times do not shorten history");
+  ExpectTrue(!last.has_fitted_velocity,
+             "static estimate does not require fitted displacement gate");
+  // Original static classification must always win even after confirmed motion.
+  for (int i = 8; i <= 28; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0 + 2.0 * (t - 0.7), i == 28);
+    if (i == 8)
+      ExpectTrue(last.history_is_static,
+                 "one start-up sample cannot release static state");
+    if (i == 27)
+      ExpectTrue(!last.is_static && last.history_motion_state == "moving",
+                 "sustained real movement releases history static state");
+  }
+  ExpectTrue(
+      last.history_motion_state == "static" && last.legacy_is_static &&
+          last.is_static && last.history_motion_state_source == "legacy",
+      "legacy static evidence immediately refreshes confirmed target state");
+  for (int i = 29; i <= 50; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 24.2);
+  }
+  ExpectTrue(last.history_motion_state == "static" && last.is_static &&
+                 !last.legacy_is_static,
+             "a moving target can stop and re-enter confirmed history static");
+}
+
+void TestDuplicatePredictionsDoNotAdvanceMotionState() {
+  MotionHistoryHarness harness;
+  WorldModelObstacle last;
+  for (int i = 0; i <= 3; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
+  const auto count = last.history_ego_frame.size();
+  for (int i = 0; i < 10; ++i) last = harness.Sample(0.3, 0.39 + 0.01 * i);
+  ExpectTrue(!last.history_is_static && last.history_ego_frame.size() == count,
+             "reprocessing same prediction does not add history or "
+             "confirmation counts");
+  last = harness.Sample(0.4, 0.49);
+  ExpectTrue(!last.history_is_static,
+             "second independent evidence still unconfirmed");
+  last = harness.Sample(0.5, 0.58);
+  ExpectTrue(last.history_is_static,
+             "third independent evidence confirms static");
+  last = harness.Sample(0.5, 1.2);
+  ExpectTrue(
+      !last.history_is_static && last.history_motion_state == "unknown",
+      "stale prediction expires history state despite repeated execution");
+}
+
+void TestHistoryResetAndPoseAlignmentFailure() {
+  MotionHistoryHarness harness;
+  WorldModelObstacle last;
+  for (int i = 0; i <= 6; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
+  ExpectTrue(last.history_is_static, "setup has confirmed parked state");
+  last = harness.Sample(2.0, 2.08);
+  ExpectTrue(!last.history_is_static && last.history_ego_frame.size() == 1,
+             "measurement gap resets target state and samples");
+  for (int i = 1; i <= 6; ++i)
+    last = harness.Sample(2.0 + 0.1 * i, 2.08 + 0.1 * i);
+  ExpectTrue(last.history_is_static, "state can be re-established after a gap");
+  last = harness.Sample(2.7, 3.4);
+  ExpectTrue(!last.history_motion_valid && !last.history_is_static &&
+                 last.history_ego_frame.empty(),
+             "unmatched pose does not produce a false static estimate");
+  // A localization time rollback also clears all tracks.
+  last = harness.Sample(0.0, 0.08);
+  ExpectTrue(!last.history_is_static && last.history_ego_frame.size() == 1,
+             "time rollback resets state");
+  for (int i = 1; i <= 6; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
+  harness.Sample(0.7, 0.78, 20.0, false, 0.0, false);
+  last = harness.Sample(0.8, 0.88);
+  ExpectTrue(!last.history_is_static && last.history_ego_frame.size() == 1,
+             "disappeared track cannot inherit old static state");
+  harness.task().Reset();
+  last = harness.Sample(0.9, 0.98);
+  ExpectTrue(last.history_motion_state == "unknown",
+             "explicit reset clears motion state");
+}
+
+void TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion() {
+  MotionHistoryHarness harness;
+  auto last = harness.Sample(0.0, 0.08, 20.0, true);
+  ExpectTrue(last.history_is_static && last.is_static &&
+                 last.history_motion_state_source == "legacy",
+             "legacy static seeds target state before history is available");
+  for (int i = 1; i <= 15; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0 + 0.3 * t);
+    ExpectTrue(
+        last.is_static && last.history_is_static && !last.legacy_is_static,
+        "continuous uncertain speed cannot expire confirmed static");
+  }
+  ExpectTrue(last.history_motion_valid,
+             "middle speed remains valid position evidence");
+  ExpectNear(last.history_speed_mps, 0.3, 1.0e-8, "middle-band history speed");
+  for (int i = 16; i <= 35; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.45 + 2.0 * (t - 1.5));
+  }
+  ExpectTrue(!last.is_static && last.history_motion_state == "moving" &&
+                 last.history_motion_state_source == "history",
+             "sustained reliable motion releases legacy-seeded static state");
+}
+
+void TestFreshNoisyHistoryRetainsConfirmedStatic() {
+  MotionHistoryHarness harness;
+  WorldModelObstacle last;
+  for (int i = 0; i <= 6; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
+  for (int i = 7; i <= 25; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0 + 2.0 * (i % 2));
+    ExpectTrue(last.is_static && last.history_is_static,
+               "fresh position jumps retain the confirmed state beyond 0.5s");
+  }
+  ExpectTrue(!last.history_motion_valid,
+             "noisy newest sample is not reliable motion");
+}
+
+void TestGradualDimensionChangesBlockMotionConfirmation() {
+  MotionHistoryHarness harness;
+  auto last = harness.Sample(0.0, 0.08, 20.0, true, 0.0, true, 10.3);
+  for (int i = 1; i <= 15; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0 + t, false, 0.0, true,
+                          10.3 + 0.28 * i);
+    ExpectTrue(last.is_static,
+               "gradual box growth cannot release static state");
+    if (i >= 4) {
+      ExpectTrue(!last.history_dimensions_stable &&
+                     !last.history_motion_valid && !last.has_fitted_velocity,
+                 "whole-window dimension change rejects fit and confirmation");
+    }
+  }
+  for (int i = 16; i <= 35; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0 + t, false, 0.0, true, 14.5);
+  }
+  ExpectTrue(last.history_dimensions_stable && last.history_motion_valid &&
+                 last.history_motion_state == "moving" && !last.is_static,
+             "motion confirmation recovers when dimensions stabilize");
+}
+
+void TestFreshPoseMismatchRetainsStateButDoesNotAdvanceMotion() {
+  MotionHistoryHarness harness;
+  WorldModelObstacle last;
+  for (int i = 0; i <= 6; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
+  for (int i = 7; i <= 16; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0, false, 0.0, true, 4.0, 2.0, false);
+    ExpectTrue(last.is_static && last.history_is_static &&
+                   !last.history_motion_valid && last.history_ego_frame.empty(),
+               "fresh observations without a matched pose retain static state");
+  }
+  last = harness.Sample(2.5, 2.58);
+  ExpectTrue(!last.history_is_static && last.history_motion_state == "unknown",
+             "actual observation gap still resets held static state");
+}
+
+void Test4537ObservedHistoryRetainsLegacyStatic() {
+  SafetyGuardianConfig config;
+  config.prediction_obstacle_collision.obstacle_velocity_source =
+      ObstacleVelocitySource::kFitted;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  PredictionObstacleProcessTask task(injector);
+  // Frame 161 history already transformed to one common ego frame. Replaying
+  // it with a stationary ego preserves the measured inter-sample displacement.
+  const double samples[][7] = {
+      {0.000000, 7.533054, -6.923819, 11.778187, 2.858083, 0.557721, -0.168042},
+      {0.112716, 7.860401, -6.927229, 12.294070, 2.907225, 0.555619, -0.156597},
+      {0.188139, 7.774311, -6.924776, 12.683861, 2.943724, 0.753296, -0.152630},
+      {0.313768, 7.902800, -6.966428, 12.896298, 2.952432, 0.886034, -0.129447},
+      {0.402005, 8.047852, -6.956215, 13.032875, 2.949893, 1.007939, -0.125608},
+      {0.503452, 8.069558, -6.900297, 13.224737, 2.947057, 1.175377, -0.075621},
+      {0.608917, 7.888519, -6.919675, 13.379870, 2.950601, 1.221148, -0.054764},
+      {0.705957, 7.842734, -6.895961, 13.399356, 2.965607, 1.372115, -0.028148},
+      {0.801844, 7.420170, -6.834978, 13.181859, 2.981152, 1.385636, 0.026506},
+      {0.906335, 6.833907, -6.759747, 12.829183, 2.970677, 1.091538, 0.083598},
+  };
+  WorldModelObstacle last;
+  uint64_t sequence = 0;
+  for (const auto& sample : samples) {
+    InputSnapshot input;
+    input.prediction.received = true;
+    input.localization.received = true;
+    input.prediction_snapshot.mutable_header()->set_timestamp_sec(100.0 +
+                                                                  sample[0]);
+    input.localization_snapshot.mutable_header()->set_timestamp_sec(100.0 +
+                                                                    sample[0]);
+    Frame frame;
+    frame.Init(++sequence, 100.0, input);
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    auto* world = frame.mutable_world_model();
+    world->has_prediction_obstacles = true;
+    auto obstacle = MakeObstacle(4537, sample[3], sample[4], sequence <= 2);
+    obstacle.fusion_state = 3;
+    obstacle.x = sample[1];
+    obstacle.y = sample[2];
+    obstacle.vx = sample[5];
+    obstacle.vy = sample[6];
+    world->prediction_obstacles.push_back(obstacle);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output),
+               "4537 observed-history replay executes");
+    last = world->processed_prediction_obstacles.front();
+    ExpectTrue(
+        last.is_static && last.history_is_static,
+        "4537 stays static after legacy flag drops amid unreliable positions");
+  }
+  ExpectTrue(
+      !last.legacy_is_static && !last.history_motion_valid &&
+          !last.history_dimensions_stable &&
+          last.history_motion_state_source == "legacy",
+      "4537 static is retained state, not a fabricated valid history fit");
+  ExpectTrue(last.velocity_source == "native",
+             "4537 invalid fit falls back to raw");
+  ExpectNear(last.vx, 1.091538, 1.0e-9, "4537 raw fallback vx");
+  ExpectNear(last.vy, 0.083598, 1.0e-9, "4537 raw fallback vy");
+}
+
+void TestTurningEgoDoesNotInventObstacleMotion() {
+  MotionHistoryHarness harness;
+  WorldModelObstacle last;
+  for (int i = 0; i <= 10; ++i) {
+    const double t = 0.1 * i;
+    last = harness.Sample(t, t + 0.08, 20.0, false, 0.3);
+  }
+  ExpectTrue(
+      last.history_motion_valid && last.history_is_static && last.is_static,
+      "timestamped pose compensation handles a parked object on a curve");
+  ExpectNear(last.history_speed_mps, 0.0, 0.02,
+             "turning ego produces near-zero target speed");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
+  {
+    using namespace deepway::safety_guardian;
+    EgoState ego;
+    ego.valid = true;
+    std::vector<WorldModelTrajectoryPoint> path;
+    for (int x = 0; x <= 200; ++x) {
+      WorldModelTrajectoryPoint p;
+      p.x = p.s = x;
+      path.push_back(p);
+    }
+    PredictionObstacleEnrichmentOptions options;
+    options.fit_lead_s = 30.0;
+    ObstacleHistoryBuffer history;
+    for (int i = 0; i < 12; ++i) {
+      WorldModelObstacle obstacle;
+      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+      obstacle.x = 51.0;
+      obstacle.length = 4.0;
+      obstacle.width = 2.0;
+      obstacle.vx = 7.0;
+      EnrichPredictionObstacle(ego, 0, 10.0 + i * 0.1, path, nullptr,
+          options, nullptr, nullptr, &obstacle, nullptr, &history);
+      ExpectTrue(obstacle.history_fit_skipped && !obstacle.has_fitted_velocity &&
+                     obstacle.vx == 7.0 && obstacle.velocity_source == "native",
+                 "vehicle ahead of leader skips fit and keeps native velocity");
+    }
+    ExpectTrue(history.samples.size() >= 4, "skipped fit still retains history");
+    for (int variant = 0; variant < 3; ++variant) {
+      WorldModelObstacle obstacle;
+      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+      obstacle.x = variant == 0 ? 50.0 : 51.0;
+      obstacle.heading = variant == 1 ? M_PI : 0.0;
+      obstacle.length = 4.0;
+      obstacle.width = 2.0;
+      if (variant == 2) options.fit_lead_s.reset();
+      EnrichPredictionObstacle(ego, 0, 12.0, path, nullptr, options,
+          nullptr, nullptr, &obstacle);
+      ExpectTrue(!obstacle.history_fit_skipped,
+                 "20m boundary, opposing vehicle and missing leader retain fitting");
+    }
+  }
+  deepway::safety_guardian::TestFrenetRearRangeAndLowEgoSpeed();
+  deepway::safety_guardian::TestShadowFitDoesNotChangeProductionKinematics();
   deepway::safety_guardian::
       TestFiltersInvalidDimensionsAndPreservesActualSize();
   deepway::safety_guardian::TestClearsProcessedOutputWhenRawInputIsEmpty();
   deepway::safety_guardian::
       TestClassifiesPredictionMotionInsteadOfTrajectoryPresence();
-  deepway::safety_guardian::
-      TestInvalidRawObstacleDoesNotReachCollisionRisk();
-  deepway::safety_guardian::
-      TestDropsRadarOnlyFromProcessedAndKeepsRaw();
+  deepway::safety_guardian::TestInvalidRawObstacleDoesNotReachCollisionRisk();
+  deepway::safety_guardian::TestDropsRadarOnlyFromProcessedAndKeepsRaw();
   deepway::safety_guardian::TestDropsOccOnlyFusionAsUnprocessed();
+  deepway::safety_guardian::TestDropsLeadMessageSourceFromProcessed();
   deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
   deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
+  deepway::safety_guardian::TestProcessTaskFittedVelocityFollowsWorldMotion();
+  deepway::safety_guardian::TestHistoryStaticOverridesSpuriousNativeMotion();
+  deepway::safety_guardian::TestDuplicatePredictionsDoNotAdvanceMotionState();
+  deepway::safety_guardian::TestHistoryResetAndPoseAlignmentFailure();
+  deepway::safety_guardian::TestTurningEgoDoesNotInventObstacleMotion();
+  deepway::safety_guardian::TestTargetsHaveIndependentMotionStates();
+  deepway::safety_guardian::TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion();
+  deepway::safety_guardian::TestFreshNoisyHistoryRetainsConfirmedStatic();
+  deepway::safety_guardian::TestGradualDimensionChangesBlockMotionConfirmation();
+  deepway::safety_guardian::TestFreshPoseMismatchRetainsStateButDoesNotAdvanceMotion();
+  deepway::safety_guardian::Test4537ObservedHistoryRetainsLegacyStatic();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

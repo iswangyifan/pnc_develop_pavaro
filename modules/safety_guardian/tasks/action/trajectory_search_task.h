@@ -20,7 +20,23 @@ class TrajectorySearchTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
+  void ClearTargetLSlewState();
+  bool PrevCurrentTargetL(const SelectedTrajectory& selected,
+                          double* prev_l) const;
+  double ComputeSlewedCurrentTargetL(const Frame& frame, double target_l,
+                                     bool prev_valid, double prev_l) const;
+  void CommitCurrentTargetL(Frame* frame, SelectedTrajectory* selected,
+                            double prev_l, bool prev_valid, double current_l);
+  bool RebuildSelectedPathToCurrentL(Frame* frame, SelectedTrajectory* selected,
+                                     double current_l);
+  bool FillHoldFromFollowedWithSlew(Frame* frame, SelectedTrajectory* selected,
+                                    bool lat_search_available);
+
   LateralEscapeQuinticStitch stitch_;
+  bool current_target_valid_ = false;
+  double current_target_l_m_ = 0.0;
+  bool has_slew_timestamp_ = false;
+  double last_slew_timestamp_sec_ = 0.0;
 };
 
 }  // namespace safety_guardian

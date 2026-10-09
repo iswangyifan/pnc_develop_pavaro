@@ -1256,7 +1256,7 @@ stage_config: {
     lat_controller_config: {
       enable_mpc_sl_optimizer_task: true
       solver_config: {
-          mpc_ts: 0.06
+          mpc_ts: 0.1
           eps_abs: 0.001     
           eps_rel: 0.001     
           max_iteration: 5000
@@ -1312,7 +1312,7 @@ stage_config: {
       vehicle_jerk_limit: 3.0
       steering_input_delay:0.24
       acceleration_input_delay:0.2
-      steering_tau:0.2
+      steering_tau:0.3
       admissible_position_error:25
       admissible_yaw_error: 0.5
       enable_control_reference:false

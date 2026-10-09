@@ -17,14 +17,18 @@
 #include <utility>
 #include <vector>
 
+#include "common/config/safety_guardian_config.h"
 #include "common/geometry/collision_query_engine.h"
+#include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/input_snapshot.h"
 #include "common/logger.h"
+#include "common/risk/lon_brake_decel.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/risk/risk_ledger.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
@@ -32,9 +36,13 @@ namespace safety_guardian {
 namespace classified_alarm {
 
 constexpr double kDegToRad = M_PI / 180.0;
+// EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
+constexpr uint32_t kPrimaryDebugObstacle = 1;
+// PerceptionObstacle.fusion_state bitmask: 8=occ. Equality means OCC-only.
+constexpr int32_t kOccOnlyFusionState = 8;
 // Pedestrian / bicycle / cart / motorcycle typical extent. Car and truck
 // boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
-constexpr double kMaxVruLengthM = 3.0;
+constexpr double kMaxVruLengthM = 4.0;
 constexpr double kMaxVruWidthM = 2.0;
 
 inline bool IsVehicleSubType(
@@ -321,6 +329,124 @@ inline double LongitudinalSFromEgo(double x, double y, const EgoState& ego) {
   return dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
 }
 
+constexpr double kLeadPathQueryEps = 1.0e-6;
+
+inline void ExtendPathPointToS(WorldModelTrajectoryPoint* point, double s) {
+  if (point == nullptr || !std::isfinite(s)) {
+    return;
+  }
+  const double ds = s - point->s;
+  if (!(std::fabs(ds) > kLeadPathQueryEps)) {
+    point->s = s;
+    return;
+  }
+  point->x += ds * std::cos(point->theta);
+  point->y += ds * std::sin(point->theta);
+  point->s = s;
+}
+
+// Clip t from [*t0, *t1] into the slab |coordinate| <= limit.
+inline bool ClipLeadPathToSlab(double start, double end, double limit,
+                               double* t0, double* t1) {
+  const double delta = end - start;
+  if (std::fabs(delta) <= kLeadPathQueryEps) {
+    return start >= -limit - kLeadPathQueryEps &&
+           start <= limit + kLeadPathQueryEps;
+  }
+  double enter = (-limit - start) / delta;
+  double exit = (limit - start) / delta;
+  if (enter > exit) {
+    std::swap(enter, exit);
+  }
+  *t0 = std::max(*t0, enter);
+  *t1 = std::min(*t1, exit);
+  return *t0 <= *t1 + kLeadPathQueryEps;
+}
+
+inline bool SegmentEntersLeadAabb(double x0, double y0, double x1, double y1,
+                                  double half_length, double half_width,
+                                  double* t_enter) {
+  double t0 = 0.0;
+  double t1 = 1.0;
+  if (!ClipLeadPathToSlab(x0, x1, half_length, &t0, &t1) ||
+      !ClipLeadPathToSlab(y0, y1, half_width, &t0, &t1)) {
+    return false;
+  }
+  if (t1 < -kLeadPathQueryEps || t0 > 1.0 + kLeadPathQueryEps) {
+    return false;
+  }
+  *t_enter = std::min(1.0, std::max(0.0, t0));
+  return true;
+}
+
+// First path-s at which the centerline enters the lead oriented box.
+inline bool FirstPathSEnteringLeadBox(
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const geometry::Point2D& center, double heading, double half_length,
+    double half_width, double* entry_s) {
+  if (entry_s == nullptr || path.size() < 2U ||
+      half_length <= kLeadPathQueryEps) {
+    return false;
+  }
+  const double cos_h = std::cos(heading);
+  const double sin_h = std::sin(heading);
+  for (std::size_t i = 0; i + 1U < path.size(); ++i) {
+    const auto& a = path[i];
+    const auto& b = path[i + 1U];
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.s) ||
+        !std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.s)) {
+      continue;
+    }
+    const double dx0 = a.x - center.x;
+    const double dy0 = a.y - center.y;
+    const double dx1 = b.x - center.x;
+    const double dy1 = b.y - center.y;
+    const double lx0 = dx0 * cos_h + dy0 * sin_h;
+    const double ly0 = -dx0 * sin_h + dy0 * cos_h;
+    const double lx1 = dx1 * cos_h + dy1 * sin_h;
+    const double ly1 = -dx1 * sin_h + dy1 * cos_h;
+    double t = 0.0;
+    if (!SegmentEntersLeadAabb(lx0, ly0, lx1, ly1, half_length, half_width,
+                               &t)) {
+      continue;
+    }
+    *entry_s = a.s + t * (b.s - a.s);
+    return true;
+  }
+  return false;
+}
+
+// Path for lead entry. Missing geometry becomes a heading ray so straight-line
+// unit tests without a paved trajectory still clamp at the lead box.
+inline std::vector<WorldModelTrajectoryPoint> BuildLeadQueryPath(
+    const std::vector<WorldModelTrajectoryPoint>& path, const EgoState& ego,
+    double query_end_s) {
+  std::vector<WorldModelTrajectoryPoint> query;
+  if (path.size() >= 2U) {
+    query = path;
+  } else {
+    WorldModelTrajectoryPoint start;
+    start.x = ego.loc_x;
+    start.y = ego.loc_y;
+    start.theta = ego.loc_heading;
+    start.s = 0.0;
+    WorldModelTrajectoryPoint end = start;
+    ExtendPathPointToS(&end, std::max(query_end_s, start.s + 1.0));
+    query.push_back(start);
+    query.push_back(end);
+    return query;
+  }
+  if (std::isfinite(query_end_s) &&
+      query.back().s + kLeadPathQueryEps < query_end_s) {
+    auto extended = query.back();
+    ExtendPathPointToS(&extended, query_end_s);
+    if (extended.s > query.back().s + kLeadPathQueryEps) {
+      query.push_back(extended);
+    }
+  }
+  return query;
+}
+
 inline bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
   if (id == nullptr || text.empty() || text == "-1") {
     return false;
@@ -382,13 +508,34 @@ inline const pnc::LeadVehicle* SelectLeadVehicle(
   return best;
 }
 
-// Lead rear-most point along ego heading, measured from loc origin.
-inline bool LeadRearLongitudinalS(const InputSnapshot& input,
-                                  const EgoState& ego, double margin_m,
-                                  double* lead_rear_s) {
-  if (lead_rear_s == nullptr) {
+// Lead bound: first path-s where the ego trajectory enters the lead oriented
+// box, minus margin. No entry → false (caller treats as no clamp).
+inline bool LeadRearPathSFromPose(
+    const geometry::Point2D& center, double heading, double length_m,
+    double width_m, const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m,
+    double* lead_rear_s) {
+  if (lead_rear_s == nullptr || !(length_m > kLeadPathQueryEps)) {
     return false;
   }
+  const double half_length = 0.5 * length_m;
+  const double half_width = width_m > kLeadPathQueryEps ? 0.5 * width_m : 0.0;
+  const double query_end_s = std::max(
+      100.0, LongitudinalSFromEgo(center.x, center.y, ego) + half_length + 20.0);
+  const auto query = BuildLeadQueryPath(path, ego, query_end_s);
+  double entry_s = 0.0;
+  if (!FirstPathSEnteringLeadBox(query, center, heading, half_length,
+                                 half_width, &entry_s)) {
+    return false;
+  }
+  *lead_rear_s = entry_s - std::max(0.0, margin_m);
+  return true;
+}
+
+// Current-pose lead entry along the ego trajectory (no motion).
+inline bool LeadRearPathS(const InputSnapshot& input, const EgoState& ego,
+                          const std::vector<WorldModelTrajectoryPoint>& path,
+                          double margin_m, double* lead_rear_s) {
   const pnc::LeadVehicle* lead = SelectLeadVehicle(input);
   if (lead == nullptr || !lead->has_position() ||
       !geometry::IsFinite(lead->position().x()) ||
@@ -396,103 +543,209 @@ inline bool LeadRearLongitudinalS(const InputSnapshot& input,
     return false;
   }
   const geometry::Point2D center{lead->position().x(), lead->position().y()};
-  double min_s = LongitudinalSFromEgo(center.x, center.y, ego);
   const double heading =
       lead->position().has_theta() && geometry::IsFinite(lead->position().theta())
           ? lead->position().theta()
           : ego.loc_heading;
-  if (lead->has_length() && lead->length() > 1.0e-6) {
-    const double half_length = 0.5 * lead->length();
-    const double half_width =
-        lead->has_width() && lead->width() > 1.0e-6 ? 0.5 * lead->width()
-                                                    : 0.0;
-    const auto box =
-        geometry::BuildOrientedBox(center, heading, half_length, half_width);
-    for (const auto& point : box) {
-      min_s = std::min(min_s, LongitudinalSFromEgo(point.x, point.y, ego));
-    }
-  }
-  *lead_rear_s = min_s - std::max(0.0, margin_m);
-  return true;
+  const double length =
+      lead->has_length() && lead->length() > 1.0e-6 ? lead->length() : 0.0;
+  const double width =
+      lead->has_width() && lead->width() > 1.0e-6 ? lead->width() : 0.0;
+  return LeadRearPathSFromPose(center, heading, length, width, ego, path,
+                               margin_m, lead_rear_s);
 }
 
-// Predicted intercept along ego heading from loc origin. Body-overlap
-// collision only; no soft-TTC (obstacle.ttc_sec) intercept.
+// CV-propagate lead center by speed * t along lead heading, then path-s entry
+// into that pose. t<=0 or missing/non-finite speed → current pose.
+inline bool LeadRearPathSAtTime(
+    const InputSnapshot& input, const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& path, double time_sec,
+    double margin_m, double* lead_rear_s) {
+  const pnc::LeadVehicle* lead = SelectLeadVehicle(input);
+  if (lead == nullptr || !lead->has_position() ||
+      !geometry::IsFinite(lead->position().x()) ||
+      !geometry::IsFinite(lead->position().y())) {
+    return false;
+  }
+  const double heading =
+      lead->position().has_theta() && geometry::IsFinite(lead->position().theta())
+          ? lead->position().theta()
+          : ego.loc_heading;
+  geometry::Point2D center{lead->position().x(), lead->position().y()};
+  const double t = std::isfinite(time_sec) ? time_sec : 0.0;
+  if (t > 0.0 && lead->has_speed() && std::isfinite(lead->speed()) &&
+      lead->speed() > 0.0) {
+    const double dist = lead->speed() * t;
+    center.x += dist * std::cos(heading);
+    center.y += dist * std::sin(heading);
+  }
+  const double length =
+      lead->has_length() && lead->length() > 1.0e-6 ? lead->length() : 0.0;
+  const double width =
+      lead->has_width() && lead->width() > 1.0e-6 ? lead->width() : 0.0;
+  return LeadRearPathSFromPose(center, heading, length, width, ego, path,
+                               margin_m, lead_rear_s);
+}
+
+// Body-overlap intercept along the ego trajectory. Prefer collision.path_s
+// (same frame as lead path entry). Fallback: heading projection of xy when
+// path_s is unset. No soft-TTC intercept.
 inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
                                         const EgoState& ego,
-                                        double ego_front_offset_m,
                                         double* collision_s) {
   if (collision_s == nullptr) {
     return false;
   }
   constexpr double kUnsetSentinel = 1.0e8;
   const auto& collision = obstacle.collision_info;
-  if (collision.has_collision) {
-    if (std::isfinite(collision.collision_x) &&
-        std::isfinite(collision.collision_y) &&
-        collision.collision_x < kUnsetSentinel &&
-        collision.collision_y < kUnsetSentinel) {
-      *collision_s = LongitudinalSFromEgo(collision.collision_x,
-                                          collision.collision_y, ego);
-      return true;
-    }
-    if (std::isfinite(collision.path_s) && collision.path_s >= 0.0 &&
-        collision.path_s < kUnsetSentinel) {
-      *collision_s = collision.path_s + std::max(0.0, ego_front_offset_m);
-      return true;
-    }
+  if (!collision.has_collision) {
+    return false;
+  }
+  if (std::isfinite(collision.path_s) && collision.path_s >= 0.0 &&
+      collision.path_s < kUnsetSentinel) {
+    *collision_s = collision.path_s;
+    return true;
+  }
+  if (std::isfinite(collision.collision_x) &&
+      std::isfinite(collision.collision_y) &&
+      collision.collision_x < kUnsetSentinel &&
+      collision.collision_y < kUnsetSentinel) {
+    *collision_s = LongitudinalSFromEgo(collision.collision_x,
+                                        collision.collision_y, ego);
+    return true;
   }
   return false;
 }
 
-// No lead → pass. With a lead, the predicted body-overlap intercept must sit
-// at or before the lead rear. Corridor and crossing both use this gate.
-// Unknown intercept with a lead present → fail closed.
+// Corridor gate: no lead / path never meets lead → pass. With a lead, body
+// intercept path_s must sit at or before the *current* lead path entry.
+// Unknown intercept → fail closed.
 inline bool CrossingCollisionWithinLeadRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
-    const InputSnapshot& input, double ego_front_offset_m, double margin_m) {
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m) {
   double lead_rear_s = 0.0;
-  if (!LeadRearLongitudinalS(input, ego, margin_m, &lead_rear_s)) {
+  if (!LeadRearPathS(input, ego, path, margin_m, &lead_rear_s)) {
     return true;
   }
   double collision_s = 0.0;
-  if (!PredictedCrossingCollisionS(obstacle, ego, ego_front_offset_m,
-                                   &collision_s)) {
+  if (!PredictedCrossingCollisionS(obstacle, ego, &collision_s)) {
     return false;
   }
   return collision_s <= lead_rear_s + 1.0e-6;
 }
 
-// Port of eAES IsAEBDecelSufficient to positive required ego deceleration.
-// Signed eAES accel a_req maps to decel = -a_req; alarm when each applicable
-// method independently satisfies decel_i >= hard_brake_decel_mps2 (AND).
-struct RequiredEgoDecelDetail {
-  bool valid = false;
-  double distance_m = 0.0;
-  double effective_dist_m = 0.0;
-  double decel_dist_mps2 = 0.0;
-  double decel_stop_mps2 = 0.0;
-  bool stop_method_used = false;
-  // Primary output mirrors eAES req_ego_decel_out (distance method).
-  double primary_decel_mps2 = 0.0;
-};
-
-inline double ProjectOntoHeading(double vx, double vy, double heading) {
-  return vx * std::cos(heading) + vy * std::sin(heading);
+// Crossing gate: same as above but lead pose after CV prop by collision TTC.
+// Non-finite / unset collision TTC → t=0 (static rear).
+inline bool CrossingCollisionWithinLeadRearAtTtc(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m) {
+  constexpr double kUnsetSentinel = 1.0e8;
+  double lead_rear_s = 0.0;
+  const double ttc = obstacle.collision_info.ttc_sec;
+  const double prop_t =
+      (std::isfinite(ttc) && ttc >= 0.0 && ttc < kUnsetSentinel) ? ttc : 0.0;
+  if (!LeadRearPathSAtTime(input, ego, path, prop_t, margin_m, &lead_rear_s)) {
+    return true;
+  }
+  double collision_s = 0.0;
+  if (!PredictedCrossingCollisionS(obstacle, ego, &collision_s)) {
+    return false;
+  }
+  return collision_s <= lead_rear_s + 1.0e-6;
 }
 
-inline double FrontHardBrakeGapM(const WorldModelObstacle& obstacle,
-                                 double ego_front_offset_m) {
-  constexpr double kUnsetSentinel = 1.0e8;
+inline bool HasEvaluatedFrontCollision(const WorldModelObstacle& obstacle) {
   const auto& collision = obstacle.collision_info;
-  if (collision.has_collision && std::isfinite(collision.path_s) &&
-      collision.path_s >= 0.0 && collision.path_s < kUnsetSentinel) {
-    return collision.path_s;
+  const auto contact = collision.contact_region;
+  return collision.evaluated && collision.has_collision &&
+         std::isfinite(collision.ttc_sec) && collision.ttc_sec >= 0.0 &&
+         collision.ttc_sec < 1.0e8 &&
+         (contact == CollisionContactRegion::FRONT ||
+          contact == CollisionContactRegion::FRONT_LEFT ||
+          contact == CollisionContactRegion::FRONT_RIGHT);
+}
+
+inline bool HasCurrentLateralOverlap(const WorldModelObstacle& obstacle,
+                                     double ego_half_width_m) {
+  const double l = obstacle.sl_coordinate.SL_l;
+  const double heading = obstacle.heading - obstacle.sl_coordinate.path_heading;
+  if (!std::isfinite(l) || !std::isfinite(heading) ||
+      !std::isfinite(obstacle.length) || !std::isfinite(obstacle.width) ||
+      !std::isfinite(ego_half_width_m) || ego_half_width_m <= 0.0) {
+    return false;
   }
-  if (!std::isfinite(obstacle.sl_coordinate.SL_s)) {
-    return std::numeric_limits<double>::quiet_NaN();
+  const double half =
+      ObstacleLateralHalfExtent(heading, obstacle.length, obstacle.width);
+  return std::fabs(l) <= ego_half_width_m + half;
+}
+
+// Bumper gap already inside d_s at the current ego speed. gap < 0 (overlap /
+// unset SL_s=0) is excluded so default-zero Frenet does not false-trigger.
+inline bool BumperGapInsideSafetyDist(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, const std::vector<double>* safety_dist_speed_kph,
+    const std::vector<double>* safety_dist_m, double ego_half_width_m = 1.3,
+    double safety_distance_ratio = 1.0) {
+  if (!ego.valid) {
+    return false;
   }
-  return obstacle.sl_coordinate.SL_s - std::max(0.0, ego_front_offset_m);
+  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
+  if (!std::isfinite(gap) || gap < 0.0 || gap >= kLonBrakeUnsetGapSentinel) {
+    return false;
+  }
+  if (!HasCurrentLateralOverlap(obstacle, ego_half_width_m) &&
+      !HasEvaluatedFrontCollision(obstacle)) {
+    return false;
+  }
+  static const std::vector<double> kEmpty;
+  const double d_s = LonBrakeSafetyDistM(
+      std::max(0.0, ego.speed_mps),
+      safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
+      safety_dist_m != nullptr ? *safety_dist_m : kEmpty);
+  return std::isfinite(safety_distance_ratio) && safety_distance_ratio > 0.0 &&
+         gap < d_s * safety_distance_ratio;
+}
+
+inline bool IsOncomingObstacle(const WorldModelObstacle& obstacle,
+                               const EgoState& ego) {
+  if (!ego.valid || !std::isfinite(obstacle.vx) ||
+      !std::isfinite(obstacle.vy) || !std::isfinite(obstacle.heading) ||
+      !std::isfinite(ego.loc_heading)) {
+    return false;
+  }
+  const double speed = obstacle.vx * std::cos(ego.loc_heading) +
+                       obstacle.vy * std::sin(ego.loc_heading);
+  return speed < -0.2 && IsOppositeDirection(obstacle, ego, 150.0);
+}
+
+// Same a_req as TrajectorySearch intelligent brake (includes -a_lead, no cmd
+// clamp).
+inline bool ComputeGradeReqDecel(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, double* req_decel_mps2,
+    const std::vector<double>* safety_dist_speed_kph = nullptr,
+    const std::vector<double>* safety_dist_m = nullptr,
+    double decel_gain = 1.0,
+    double response_time_sec = kLonBrakeResponseTimeSec) {
+  if (req_decel_mps2 == nullptr || !ego.valid ||
+      IsOncomingObstacle(obstacle, ego)) {
+    return false;
+  }
+  static const std::vector<double> kEmpty;
+  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
+  const LonBrakeKinematics kin = ComputeLonBrakeKinematics(
+      ego.speed_mps, ego.loc_heading, obstacle.vx, obstacle.vy, obstacle.ax,
+      obstacle.ay, obstacle.has_acceleration, gap,
+      safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
+      safety_dist_m != nullptr ? *safety_dist_m : kEmpty, decel_gain,
+      response_time_sec);
+  if (!kin.valid || !std::isfinite(kin.a_req_mps2) || kin.a_req_mps2 <= 0.0) {
+    return false;
+  }
+  *req_decel_mps2 = kin.a_req_mps2;
+  return true;
 }
 
 // FCW / platoon hard-brake proximity: SL_s or collision path_s within the
@@ -513,155 +766,127 @@ inline bool PassesHardBrakeProximity(const WorldModelObstacle& obstacle,
   return distance_ok;
 }
 
-// Constants from eAES IsAEBDecelSufficient (not exposed in conf).
-// Fills positive required-decel methods; returns whether the kinematics are
-// valid (approaching with positive gap after response time).
-inline bool ComputeRequiredEgoDecel(const WorldModelObstacle& obstacle,
-                                    const EgoState& ego,
-                                    double ego_front_offset_m,
-                                    RequiredEgoDecelDetail* detail) {
-  constexpr double kSafetyDistM = 1.0;
-  constexpr double kSystemResponseTimeSec = 0.2;
-  constexpr double kStationaryAbsSpeedMps = 0.1;
-
-  RequiredEgoDecelDetail local;
-  RequiredEgoDecelDetail* out = detail != nullptr ? detail : &local;
-  *out = RequiredEgoDecelDetail{};
-
-  if (!ego.valid) {
-    return false;
-  }
-
-  const double distance = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
-  const double rel_vel = obstacle.vel_x_rel;
-  if (!std::isfinite(distance) || distance <= 0.0 || !std::isfinite(rel_vel) ||
-      rel_vel >= 0.0) {
-    return false;
-  }
-
-  const double remaining_gap = distance + rel_vel * kSystemResponseTimeSec;
-  if (remaining_gap <= 0.0) {
-    return false;
-  }
-  const double effective_dist = std::max(remaining_gap - kSafetyDistM, 0.01);
-  out->distance_m = distance;
-  out->effective_dist_m = effective_dist;
-
-  const double target_accel =
-      ProjectOntoHeading(obstacle.ax, obstacle.ay, ego.loc_heading);
-  const double target_abs_speed =
-      ProjectOntoHeading(obstacle.vx, obstacle.vy, ego.loc_heading);
-  if (!std::isfinite(target_accel) || !std::isfinite(target_abs_speed)) {
-    return false;
-  }
-
-  out->decel_dist_mps2 =
-      -target_accel + (rel_vel * rel_vel) / (2.0 * effective_dist);
-  out->primary_decel_mps2 = out->decel_dist_mps2;
-
-  if (std::fabs(target_abs_speed) < kStationaryAbsSpeedMps) {
-    const double host_speed = std::max(0.0, ego.speed_mps);
-    out->stop_method_used = true;
-    out->decel_stop_mps2 = (host_speed * host_speed) / (2.0 * effective_dist);
-  }
-
-  out->valid = true;
-  return true;
-}
-
 struct TtcAndDecelProximityParams {
-  // Hit / warning TTC. IMMINENT and CRITICAL require TTC strictly below this.
+  // Collision/soft-TTC eligibility horizon; the gap branch can hit without TTC.
   double warning_ttc_sec = 3.5;
   double hard_brake_decel_mps2 = 3.0;
   double critical_decel_mps2 = 5.0;
   double hard_brake_distance_m = 40.0;
+  // Intelligent-brake / S-DECEL d_s table. Null → RssSafeDistanceBufferM.
+  const std::vector<double>* safety_dist_speed_kph = nullptr;
+  const std::vector<double>* safety_dist_m = nullptr;
+  double decel_gain = 1.0;
+  double response_time_sec = kLonBrakeResponseTimeSec;
+  // Negative thresholds disable the corresponding TTC branch.
+  double imminent_ttc_sec = 2.5;
+  double critical_ttc_sec = 1.5;
+  double imminent_safety_distance_ratio = 1.0;
+  double critical_safety_distance_ratio = 0.5;
+  double ego_half_width_m = 1.3;
+  double oncoming_imminent_ttc_sec = 2.5;
+  double oncoming_critical_ttc_sec = 1.5;
 };
+
+inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
+                                  TtcAndDecelProximityParams* params) {
+  params->ego_half_width_m = config.ego_geometry.ego_half_width_m;
+  params->imminent_safety_distance_ratio =
+      config.risk.imminent_safety_distance_ratio;
+  params->critical_safety_distance_ratio =
+      config.risk.critical_safety_distance_ratio;
+  params->oncoming_imminent_ttc_sec = config.risk.oncoming_imminent_ttc_sec;
+  params->oncoming_critical_ttc_sec = config.risk.oncoming_critical_ttc_sec;
+}
 
 template <typename ConfigT>
 inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
-    const ConfigT& config, double warning_ttc_sec) {
+    const ConfigT& config, double warning_ttc_sec,
+    const std::vector<double>* safety_dist_speed_kph = nullptr,
+    const std::vector<double>* safety_dist_m = nullptr,
+    double decel_gain = 1.0,
+    double response_time_sec = kLonBrakeResponseTimeSec) {
   TtcAndDecelProximityParams params;
   params.warning_ttc_sec = warning_ttc_sec;
   params.hard_brake_decel_mps2 = config.hard_brake_decel_mps2;
   params.critical_decel_mps2 = config.critical_decel_mps2;
   params.hard_brake_distance_m = config.hard_brake_distance_m;
+  params.safety_dist_speed_kph = safety_dist_speed_kph;
+  params.safety_dist_m = safety_dist_m;
+  params.decel_gain = decel_gain;
+  params.response_time_sec = response_time_sec;
+  params.imminent_ttc_sec = config.imminent_ttc_sec;
+  params.critical_ttc_sec = config.critical_ttc_sec;
   return params;
 }
 
-// WARNING on a prior hit. Upgrade only when TTC < warning_ttc_sec and the
-// target is inside hard_brake_distance_m (SL_s or collision path_s).
-// Then IMMINENT / CRITICAL are required deceleration:
-//   req >= critical_decel → CRITICAL
-//   req >= hard_brake_decel → IMMINENT
-// Callers: FrontVehicleCollisionAlarmTask, FrontVruCollisionAlarmTask,
-// PlatoonSafetyTask, WrongWayVehicleAlarmTask.
+// Both levels share eligibility and the gap OR required-decel OR TTC predicate.
+// CRITICAL is checked first with stricter thresholds. Evaluated front collisions
+// bypass the fixed distance gate; soft TTC also requires lateral overlap.
 inline RiskSeverity GradeTtcAndDecelProximity(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
+  const bool inside_ds = BumperGapInsideSafetyDist(
+      obstacle, ego, ego_front_offset_m, params.safety_dist_speed_kph,
+      params.safety_dist_m, params.ego_half_width_m,
+      params.imminent_safety_distance_ratio);
+
   const double ttc = obstacle.collision_info.has_collision
                          ? obstacle.collision_info.ttc_sec
                          : obstacle.ttc_sec;
   const bool ttc_below_warning =
       std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
       std::isfinite(params.warning_ttc_sec) && ttc < params.warning_ttc_sec;
-  if (!ttc_below_warning) {
-    AINFO << "fcw grade id=" << obstacle.id << " ttc=" << ttc
-          << " warning_ttc=" << params.warning_ttc_sec
-          << " severity=WARNING reason=ttc_not_below_warning";
-    return RiskSeverity::WARNING;
-  }
-  if (!PassesHardBrakeProximity(obstacle, params.hard_brake_distance_m)) {
-    AINFO << "fcw grade id=" << obstacle.id << " ttc=" << ttc
-          << " hard_brake_distance=" << params.hard_brake_distance_m
-          << " severity=WARNING reason=beyond_hard_brake_distance";
+  const bool collision =
+      HasEvaluatedFrontCollision(obstacle) && ttc_below_warning;
+  const bool soft_near =
+      !obstacle.collision_info.has_collision && ttc_below_warning &&
+      PassesHardBrakeProximity(obstacle, params.hard_brake_distance_m) &&
+      HasCurrentLateralOverlap(obstacle, params.ego_half_width_m);
+  if (!inside_ds && !collision && !soft_near) {
     return RiskSeverity::WARNING;
   }
 
-  RequiredEgoDecelDetail decel;
-  if (!ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, &decel)) {
-    AINFO << "fcw grade id=" << obstacle.id << " ttc=" << ttc
-          << " warning_ttc=" << params.warning_ttc_sec
-          << " severity=WARNING reason=decel_unavailable";
-    return RiskSeverity::WARNING;
-  }
-  double req = decel.decel_dist_mps2;
-  if (decel.stop_method_used) {
-    req = std::max(req, decel.decel_stop_mps2);
-  }
+  double req = 0.0;
+  const bool has_req = ComputeGradeReqDecel(
+      obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
+      params.safety_dist_m, params.decel_gain, params.response_time_sec);
   const char* severity_name = "WARNING";
   RiskSeverity severity = RiskSeverity::WARNING;
-  if (req >= params.critical_decel_mps2) {
+  const bool oncoming = IsOncomingObstacle(obstacle, ego);
+  const auto meets_level = [&](double distance_ratio, double decel_threshold,
+                               double ttc_threshold) {
+    const bool gap_hit = BumperGapInsideSafetyDist(
+        obstacle, ego, ego_front_offset_m, params.safety_dist_speed_kph,
+        params.safety_dist_m, params.ego_half_width_m, distance_ratio);
+    const bool decel_hit = has_req && req >= decel_threshold;
+    const bool ttc_hit =
+        (collision || soft_near) && std::isfinite(ttc_threshold) &&
+        ttc_threshold >= 0.0 && ttc <= ttc_threshold;
+    return gap_hit || decel_hit || ttc_hit;
+  };
+  if (meets_level(params.critical_safety_distance_ratio,
+                  params.critical_decel_mps2,
+                  oncoming ? params.oncoming_critical_ttc_sec
+                           : params.critical_ttc_sec)) {
     severity = RiskSeverity::CRITICAL;
     severity_name = "CRITICAL";
-  } else if (req >= params.hard_brake_decel_mps2) {
+  } else if (meets_level(params.imminent_safety_distance_ratio,
+                         params.hard_brake_decel_mps2,
+                         oncoming ? params.oncoming_imminent_ttc_sec
+                                  : params.imminent_ttc_sec)) {
     severity = RiskSeverity::IMMINENT;
     severity_name = "IMMINENT";
   }
   AINFO << "fcw grade id=" << obstacle.id << " ttc=" << ttc
-        << " warning_ttc=" << params.warning_ttc_sec << " req_decel=" << req
+        << " warning_ttc=" << params.warning_ttc_sec
+        << " imminent_ttc=" << params.imminent_ttc_sec
+        << " critical_ttc=" << params.critical_ttc_sec
+        << " gap_inside_ds=" << (inside_ds ? "Y" : "N") << " req_decel=" << req
+        << " has_req=" << (has_req ? "Y" : "N")
         << " hard_brake_decel=" << params.hard_brake_decel_mps2
         << " critical_decel=" << params.critical_decel_mps2
         << " severity=" << severity_name;
   return severity;
-}
-
-inline bool PassesRequiredEgoDecel(const WorldModelObstacle& obstacle,
-                                   const EgoState& ego,
-                                   double ego_front_offset_m,
-                                   double hard_brake_decel_mps2,
-                                   RequiredEgoDecelDetail* detail = nullptr) {
-  RequiredEgoDecelDetail local;
-  RequiredEgoDecelDetail* out = detail != nullptr ? detail : &local;
-  if (!std::isfinite(hard_brake_decel_mps2) || hard_brake_decel_mps2 <= 0.0) {
-    return false;
-  }
-  if (!ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, out)) {
-    return false;
-  }
-  const bool dist_ok = out->decel_dist_mps2 >= hard_brake_decel_mps2;
-  const bool stop_ok =
-      !out->stop_method_used || out->decel_stop_mps2 >= hard_brake_decel_mps2;
-  return dist_ok && stop_ok;
 }
 
 inline const char* Yn(bool value) { return value ? "Y" : "N"; }
@@ -945,17 +1170,17 @@ inline RiskSeverity ClassifiedActionSeverity(
 
 inline std::optional<double> OptionalRequiredEgoDecel(
     const WorldModelObstacle& obstacle, const EgoState& ego,
-    double ego_front_offset_m) {
-  RequiredEgoDecelDetail decel;
-  if (!ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, &decel) ||
-      !decel.valid) {
-    return std::nullopt;
-  }
-  double req = decel.decel_dist_mps2;
-  if (decel.stop_method_used) {
-    req = std::max(req, decel.decel_stop_mps2);
-  }
-  if (!std::isfinite(req) || req <= 0.0) {
+    double ego_front_offset_m,
+    const TtcAndDecelProximityParams* grade_params = nullptr) {
+  double req = 0.0;
+  if (!ComputeGradeReqDecel(
+          obstacle, ego, ego_front_offset_m, &req,
+          grade_params != nullptr ? grade_params->safety_dist_speed_kph
+                                  : nullptr,
+          grade_params != nullptr ? grade_params->safety_dist_m : nullptr,
+          grade_params != nullptr ? grade_params->decel_gain : 1.0,
+          grade_params != nullptr ? grade_params->response_time_sec
+                                  : kLonBrakeResponseTimeSec)) {
     return std::nullopt;
   }
   return req;
@@ -966,11 +1191,84 @@ inline bool IsNearRiskType(RiskType type) {
          type == RiskType::SIDE_VRU || type == RiskType::POTENTIAL_CUT_IN;
 }
 
+inline bool AllowsImminentObstacleEvidence(
+    const WorldModelObstacle* obstacle) {
+  return obstacle != nullptr &&
+         obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
+         obstacle->fusion_state != kOccOnlyFusionState;
+}
+
+inline RiskSeverity CapObstacleEvidenceSeverity(
+    RiskSeverity severity, const WorldModelObstacle* obstacle) {
+  if (AllowsImminentObstacleEvidence(obstacle)) {
+    return severity;
+  }
+  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {
+    return RiskSeverity::WARNING;
+  }
+  return severity;
+}
+
+// Only targets centered within 10m behind the active rear bumper or ahead
+// may raise lateral-avoidance evidence above WARNING.
+inline RiskSeverity CapLateralObstacleEvidenceSeverity(
+    RiskSeverity severity, const WorldModelObstacle& obstacle,
+    const EgoGeometryConfig& geometry, bool trailer_jointed) {
+  severity = CapObstacleEvidenceSeverity(severity, &obstacle);
+  const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
+      trailer_jointed, geometry.trailer, geometry.ego_rear_offset_m);
+  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT) &&
+      (!std::isfinite(obstacle.x) || obstacle.x < rear_x - 10.0)) {
+    return RiskSeverity::WARNING;
+  }
+  return severity;
+}
+
+inline bool IsCriticalCollision(RiskSeverity severity,
+                                 const WorldModelObstacle& obstacle,
+                                 double max_ttc_sec) {
+  return severity == RiskSeverity::CRITICAL &&
+         AllowsImminentObstacleEvidence(&obstacle) &&
+         obstacle.collision_info.evaluated &&
+         obstacle.collision_info.has_collision &&
+         obstacle.collision_info.contact_region !=
+             CollisionContactRegion::UNKNOWN &&
+         HasMeaningfulTtc(obstacle.collision_info.ttc_sec) &&
+         obstacle.collision_info.ttc_sec <= max_ttc_sec;
+}
+
+inline bool BetterCollisionCandidate(RiskSeverity severity,
+                                     const WorldModelObstacle& obstacle,
+                                     RiskSeverity best_severity,
+                                     const WorldModelObstacle* best) {
+  if (best == nullptr || severity != best_severity) {
+    return best == nullptr ||
+           static_cast<int>(severity) > static_cast<int>(best_severity);
+  }
+  const double ttc = ClassifiedTtcSec(&obstacle);
+  const double best_ttc = ClassifiedTtcSec(best);
+  return ttc < best_ttc || (ttc == best_ttc && obstacle.id < best->id);
+}
+
 inline bool HasLedgerTypeForTarget(const RiskLedger& ledger, RiskType type,
                                    uint32_t obstacle_id) {
   const std::string target_id = std::to_string(obstacle_id);
   for (const auto& evidence : ledger.evidences()) {
     if (evidence.type == type && EvidenceTargetId(evidence) == target_id) {
+      return true;
+    }
+  }
+  return false;
+}
+
+inline bool HasEqualOrHigherLedgerTypeForTarget(const RiskLedger& ledger,
+                                                RiskType type,
+                                                uint32_t obstacle_id,
+                                                RiskSeverity severity) {
+  const std::string target_id = std::to_string(obstacle_id);
+  for (const auto& evidence : ledger.evidences()) {
+    if (evidence.type == type && EvidenceTargetId(evidence) == target_id &&
+        static_cast<int>(evidence.severity) >= static_cast<int>(severity)) {
       return true;
     }
   }
@@ -1009,7 +1307,8 @@ inline void AppendClassifiedEvidence(
   }
   const SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
-  const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
+  const RiskSeverity severity = CapObstacleEvidenceSeverity(
+      ClassifiedActionSeverity(type, obstacle), obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
         type, severity, reason, forbid_left, forbid_right, action, obstacle,
@@ -1035,14 +1334,16 @@ inline void AppendClassifiedEvidenceWithSeverity(
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
+  const RiskSeverity stored =
+      CapObstacleEvidenceSeverity(severity, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, severity, reason, forbid_left, forbid_right, action, obstacle,
+        type, stored, reason, forbid_left, forbid_right, action, obstacle,
         gap_m, ttc_lat_sec, v_close_mps));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego);
+      type, stored, reason, direction, action, obstacle, ego);
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -1054,18 +1355,14 @@ inline void StampForwardCollisionGrade(
   if (details == nullptr) {
     return;
   }
-  (void)params;
-  RequiredEgoDecelDetail decel;
-  if (!ComputeRequiredEgoDecel(obstacle, ego, ego_front_offset_m, &decel)) {
+  double req = 0.0;
+  if (!ComputeGradeReqDecel(obstacle, ego, ego_front_offset_m, &req,
+                            params.safety_dist_speed_kph,
+                            params.safety_dist_m, params.decel_gain,
+                            params.response_time_sec)) {
     return;
   }
-  double req = decel.decel_dist_mps2;
-  if (decel.stop_method_used) {
-    req = std::max(req, decel.decel_stop_mps2);
-  }
-  if (std::isfinite(req)) {
-    details->req_decel_mps2 = req;
-  }
+  details->req_decel_mps2 = req;
 }
 
 inline void AppendClassifiedEvidenceWithSeverity(
@@ -1082,14 +1379,16 @@ inline void AppendClassifiedEvidenceWithSeverity(
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
+  const RiskSeverity stored =
+      CapObstacleEvidenceSeverity(severity, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, severity, reason, forbid_left, forbid_right, action, obstacle,
+        type, stored, reason, forbid_left, forbid_right, action, obstacle,
         1.0e9, 1.0e9, 0.0));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego);
+      type, stored, reason, direction, action, obstacle, ego);
   if (grade_params != nullptr && obstacle != nullptr && ego != nullptr) {
     if (auto* collision =
             std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
