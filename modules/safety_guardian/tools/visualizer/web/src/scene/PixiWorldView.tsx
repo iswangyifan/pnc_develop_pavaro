@@ -6083,9 +6083,14 @@ function inspectFrameAt(
       : rawOccSourceStyle(polygon.source);
     const rawPolygon =
       rawOccPolygonAtIndex(infoFrame, "occ_polygons", index) ?? polygon;
-    const occFields = occPolygonInfoFields(rawPolygon, [
-      { label: "index", value: String(index) },
-    ]);
+    const occFields = occPolygonInfoFields(
+      rawPolygon,
+      [{ label: "index", value: String(index) }],
+      {
+        egoRegionMap: infoFrame?.ego_region_map,
+        egoPolygon: infoFrame?.ego?.polygon,
+      },
+    );
     const occAnchor = polygonScreenCentroid(displayPolygon, transform);
     const occLabel =
       matchPinKey != null && occAnchor != null
@@ -6143,10 +6148,18 @@ function inspectFrameAt(
       const currentHit = inside || (edgeDistance != null && edgeDistance <= 8);
       const rawPolygon =
         rawOccPolygonAtIndex(infoFrame, list, index) ?? polygon;
-      const fields = occPolygonInfoFields(rawPolygon, [
-        { label: "class", value: kind },
-        { label: "index", value: String(index) },
-      ]);
+      const fields = occPolygonInfoFields(
+        rawPolygon,
+        [
+          { label: "class", value: kind },
+          { label: "index", value: String(index) },
+        ],
+        {
+          includeGuardrailClearance: kind === "static",
+          egoRegionMap: infoFrame?.ego_region_map,
+          egoPolygon: infoFrame?.ego?.polygon,
+        },
+      );
       const occAnchor = polygonScreenCentroid(displayPolygon, transform);
       const occLabel =
         matchPinKey != null && occAnchor != null

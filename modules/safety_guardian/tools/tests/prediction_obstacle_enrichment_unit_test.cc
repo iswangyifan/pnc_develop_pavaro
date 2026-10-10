@@ -197,6 +197,50 @@ void TestFrenetRearOnEgoHistory() {
              "faster rear SL_s_dot is relative along history");
 }
 
+void TestFrenetBeyondPathEndUsesSentinelSlS() {
+  // Predicted path ends at s=30; obstacle far ahead projects past terminus.
+  std::vector<WorldModelTrajectoryPoint> predicted = {
+      PathPt(0.0, 0.0, 0.0), PathPt(10.0, 0.0, 10.0), PathPt(30.0, 0.0, 30.0)};
+  WorldModelHistoryTrajectory history;
+  EgoState ego = MakeEgo();
+  ego.world_x = 100.0;
+  ego.world_y = 50.0;
+  ego.world_heading = 0.0;
+  const auto path = BuildEgoFrenetReferencePath(ego, history, predicted);
+
+  WorldModelObstacle far = MakeBoxObstacle(3, 82.0, 1.9, 14.0, 3.0);
+  far.vx = 0.0;
+  far.vy = 0.0;
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr,
+                           PredictionObstacleEnrichmentOptions{}, nullptr,
+                           nullptr, &far);
+  ExpectNear(far.sl_coordinate.SL_s, 150.0, 1.0e-6,
+             "beyond-path-end SL_s must be sentinel 150");
+}
+
+void TestFrenetAtPathEndWithoutBeyondKeepsRealSlS() {
+  // Obstacle near the path terminus but still on-path (raw_t <= 1).
+  std::vector<WorldModelTrajectoryPoint> predicted = {
+      PathPt(0.0, 0.0, 0.0), PathPt(10.0, 0.0, 10.0), PathPt(30.0, 0.0, 30.0)};
+  WorldModelHistoryTrajectory history;
+  EgoState ego = MakeEgo();
+  ego.world_x = 100.0;
+  ego.world_y = 50.0;
+  ego.world_heading = 0.0;
+  const auto path = BuildEgoFrenetReferencePath(ego, history, predicted);
+
+  WorldModelObstacle near_end = MakeBoxObstacle(4, 29.5, 0.2, 4.0, 2.0);
+  near_end.vx = 4.0;
+  near_end.vy = 0.0;
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr,
+                           PredictionObstacleEnrichmentOptions{}, nullptr,
+                           nullptr, &near_end);
+  ExpectNear(near_end.sl_coordinate.SL_s, 29.5, 0.2,
+             "on-path near terminus must keep real SL_s");
+  ExpectTrue(std::abs(near_end.sl_coordinate.SL_s - 150.0) > 1.0,
+             "on-path near terminus must not use sentinel 150");
+}
+
 std::vector<WorldModelTrajectoryPoint> MakeStraightPath(double v_mps) {
   WorldModelTrajectoryPoint start;
   start.x = 0.0;
@@ -747,6 +791,8 @@ int main() {
   deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
   deepway::safety_guardian::TestFrenetOnPredictedPath();
   deepway::safety_guardian::TestFrenetRearOnEgoHistory();
+  deepway::safety_guardian::TestFrenetBeyondPathEndUsesSentinelSlS();
+  deepway::safety_guardian::TestFrenetAtPathEndWithoutBeyondKeepsRealSlS();
   deepway::safety_guardian::TestVirtualObstacleMatchesRealKinematics();
   deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
   deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
