@@ -870,8 +870,17 @@ void ForwardSimulation::FindGapVehicles(
   // lanes (e.g. merge lanes).  Use IsObstacleInFront to check if the lead
   // vehicle is ahead of the obstacle on the overlapping lane, qualifying as a
   // gap rear candidate.
+  // Also search the platoon ref line when the target lane is not the platoon
+  // ref line, so that obstacles on the platoon ref line (e.g. a social vehicle
+  // behind the leader) can be found as gap rear candidates.
   if (lead_rear_idx < 0 && lead_s >= 0.0) {
     AINFO << "[EUDM/ForwardSim] FindGap: overlap lane true";
+    // Determine the platoon ref line id for the extended search below.
+    std::string platoon_ref_line_id;
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) {
+      platoon_ref_line_id = platoon_ref_line->reference_line().id();
+    }
     for (const auto& kv : obstacle_groups_) {
       if (kv.first == target_lane_id_val) continue;
       const auto ot = RoadTopologyHelper::Instance()->OverlapType(
@@ -880,22 +889,22 @@ void ForwardSimulation::FindGapVehicles(
         AINFO << "[EUDM/ForwardSim] FindGap: ot(" << target_lane_id_val
               << ", " << kv.first << ")=" << static_cast<int>(ot);
       }
-      if (ot != OverlapInfo::kSplit) {
-        continue;
-      }
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/ForwardSim] FindGap: overlap lane=" << kv.first;
-      }
-      const auto overlap_range =
-          RoadTopologyHelper::Instance()->OverlapInfoRange(kv.first);
-      for (const auto& obs : kv.second) {
-        if (obs.is_ego) continue;
-        if (skip_gap_ids.count(obs.obst_id)) continue;
-        // The lead vehicle cannot be its own gap rear.
-        if (obs.obst_id == lead_id) continue;
-        // Only consider obstacles that are before the split point.
-        // Those already past the split have diverged from the target lane.
-        {
+      // Accept this lane if it has a split overlap with the target lane,
+      // OR if it is the platoon ref line (even without split overlap).
+      const bool is_platoon_ref = !platoon_ref_line_id.empty() && kv.first == platoon_ref_line_id;
+      
+      if (ot == OverlapInfo::kSplit) {
+        // Split overlap lane: search for gap rear among obstacles before the
+        // split point (those past the split have diverged from the target lane).
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindGap: overlap lane=" << kv.first
+                << " (split)";
+        }
+        const auto overlap_range = RoadTopologyHelper::Instance()->OverlapInfoRange(kv.first);
+        for (const auto& obs : kv.second) {
+          if (obs.is_ego) continue;
+          if (skip_gap_ids.count(obs.obst_id)) continue;
+          if (obs.obst_id == lead_id) continue;
           const double obs_init_end = obs.init_sl_boundary.end_s();
           const double split_end = overlap_range.empty()
               ? std::numeric_limits<double>::max()
@@ -913,18 +922,61 @@ void ForwardSimulation::FindGapVehicles(
                   << obs.obst_id << " init_s_end=" << obs_init_end
                   << " split_end=" << split_end << " -> before";
           }
-        }
-        // Check if the lead is ahead of this obstacle (obstacle behind lead).
-        if (IsObstacleInFront(obs.bounding_box, lead_bounding_box, 0.0)) {
-          *gap_rear_id = obs.obst_id;
-          if (FLAGS_enable_eudm_debug_print) {
-            AINFO << "[EUDM/ForwardSim] FindGap: overlap_lead_rear found="
-                  << obs.obst_id << " from_lane=" << kv.first;
+          if (IsObstacleInFront(obs.bounding_box, lead_bounding_box, 0.0)) {
+            *gap_rear_id = obs.obst_id;
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindGap: overlap_lead_rear found="
+                    << obs.obst_id << " from_lane=" << kv.first << " (split)";
+            }
+            break;
           }
-          break;
         }
+        if (!gap_rear_id->empty()) break;
+      } else if (is_platoon_ref) {
+        // Platoon ref line: no split boundary, search all obstacles.
+        // Additional check: the lead vehicle and the candidate obstacle must
+        // be on the same side of the ego (both left or both right).
+        const double ego_heading = plannig_start_point_.path_point().theta();
+        const pnc::Vec2d ego_center(plannig_start_point_.path_point().x(),
+                                    plannig_start_point_.path_point().y());
+        const pnc::Vec2d ego_lat_dir(-std::sin(ego_heading),
+                                      std::cos(ego_heading));
+        const pnc::Vec2d lead_rel = lead_bounding_box.center() - ego_center;
+        const double lead_lateral = lead_rel.x() * ego_lat_dir.x() +
+                                    lead_rel.y() * ego_lat_dir.y();
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindGap: platoon ref lane=" << kv.first
+                << " lead_lateral=" << lead_lateral;
+        }
+        for (const auto& obs : kv.second) {
+          if (obs.is_ego) continue;
+          if (skip_gap_ids.count(obs.obst_id)) continue;
+          if (obs.obst_id == lead_id) continue;
+          // Same-side check: obstacle must be on the same side as the lead
+          // vehicle relative to the ego's heading direction.
+          const pnc::Vec2d obs_rel = obs.bounding_box.center() - ego_center;
+          const double obs_lateral = obs_rel.x() * ego_lat_dir.x() +
+                                     obs_rel.y() * ego_lat_dir.y();
+          if (lead_lateral * obs_lateral < 0.0) {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindGap: platoon ref obs="
+                    << obs.obst_id << " obs_lateral=" << obs_lateral
+                    << " -> opposite side, skip";
+            }
+            continue;
+          }
+          if (IsObstacleInFront(obs.bounding_box, lead_bounding_box, 0.0)) {
+            *gap_rear_id = obs.obst_id;
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindGap: platoon ref rear found="
+                    << obs.obst_id << " from_lane=" << kv.first
+                    << " obs_lateral=" << obs_lateral;
+            }
+            break;
+          }
+        }
+        if (!gap_rear_id->empty()) break;
       }
-      if (!gap_rear_id->empty()) break;
     }
   }
 
@@ -939,7 +991,6 @@ void ForwardSimulation::FindGapVehicles(
       if (rear_idx >= 0) *gap_rear_id = obst_group[rear_idx].obst_id;
     }
   }
-
 }
 
 bool ForwardSimulation::SimulateOneFuture(Frame* const frame,
@@ -1412,7 +1463,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(
 
   // If a non-zero offset was computed in a previous step, reuse it directly.
   if (lat_track_offset_ != 0.0) {
-    *lat_track_offset = lat_track_offset_;
     const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
     auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
     if (target_lane_ref_line != nullptr) {
