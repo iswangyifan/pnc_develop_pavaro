@@ -4,6 +4,7 @@
 #ifndef PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_
 #define PLANNING_TASKS_DECIDERS_EUDM_FORWARD_SIMULATION_FORWARD_SIMULATION_H_
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -82,6 +83,9 @@ class ForwardSimulation {
     // Pre-converted from prediction_traj at construction to avoid repeated
     // reserve+push_back(path_point()) loops on every simulation step.
     std::vector<pnc::PathPoint> cached_path;
+    // Length of the predicted path (m); simulated motion beyond it is
+    // extrapolated.
+    double pred_path_length = 0.0;
     ObstacleInfo() = default;
     ObstacleInfo(const std::string& _obst_id, const SLBoundary& _sl_boundary,
                  pnc::Box2d& _bounding_box, bool _is_ego, double _length,
@@ -103,6 +107,11 @@ class ForwardSimulation {
           prediction_traj(_prediction_traj) {
       cached_path.reserve(prediction_traj.size());
       for (const auto& tp : prediction_traj) {
+        if (!cached_path.empty()) {
+          pred_path_length +=
+              std::hypot(tp.path_point().x() - cached_path.back().x(),
+                         tp.path_point().y() - cached_path.back().y());
+        }
         cached_path.push_back(tp.path_point());
       }
     }

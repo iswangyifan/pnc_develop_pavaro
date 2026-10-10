@@ -1140,12 +1140,24 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
   bool skip_last_half_second = (frame->eudm_data()->action_sequences_size() <= 2 &&
                                  action.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
   std::vector<SafetyCollisionHit> collision_hits;
+  // Overlaps beyond a social vehicle's predicted path (extrapolated part) are
+  // not hard collisions. The lead vehicle and obstacles without prediction are
+  // checked as before.
+  std::unordered_map<std::string, double> pred_path_lengths;
+  for (const auto& group : obstacle_groups_) {
+    for (const auto& obs : group.second) {
+      if (!obs.is_ego && !obs.is_lead_vehicle && obs.pred_path_length > 0.0) {
+        pred_path_lengths[obs.obst_id] = obs.pred_path_length;
+      }
+    }
+  }
   if (!safety_checker_ptr_->StrictSafetyCheck(start_index, end_index,
                                               scenario,
                                               gap_rear_id,
                                               front_continue_skip_ids,
                                               &collision_hits,
-                                              skip_last_half_second)) {
+                                              skip_last_half_second,
+                                              &pred_path_lengths)) {
     if (record_platoon_collision) {
       for (const auto& hit : collision_hits) {
         // Only record collisions where the ego runs into the social vehicle.

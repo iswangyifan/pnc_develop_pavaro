@@ -680,8 +680,27 @@ bool AdmmIlqrSolver::BackwardPass() {
     // d = -Quu^-1 * Qu
     d_vec_[k] = -lltOfQuu.solve(Qu);
 
-    Vx = Qx - K_vec_[k].transpose() * Quu * d_vec_[k];
-    Vxx = Qxx - K_vec_[k].transpose() * Quu * K_vec_[k];
+    // 转角超出这一步的界（速率上限按名义上一步算）就钉在界上、反馈清零，加速度
+    // 在转角钉住的条件下重解。不这样反推以为转角能随意改，前推一截断就降不了
+    // 代价，求解停在初值。加速度仍只在前推里截断，不动纵向结果。
+    Control lo;
+    Control hi;
+    StepBounds(k, U_, X_[k](3), &lo, &hi);
+    const double d_lo = std::min(lo(1) - U_[k](1), 0.0);
+    const double d_hi = std::max(hi(1) - U_[k](1), 0.0);
+    if (d_vec_[k](1) < d_lo || d_vec_[k](1) > d_hi) {
+      const double d_steer = d_vec_[k](1) > d_hi ? d_hi : d_lo;
+      d_vec_[k](1) = d_steer;
+      d_vec_[k](0) = -(Qu(0) + Quu(0, 1) * d_steer) / Quu(0, 0);
+      K_vec_[k].row(1).setZero();
+      K_vec_[k].row(0) = -Qux.row(0) / Quu(0, 0);
+    }
+
+    // K、d 不是无约束解时也成立的一般形式；无约束时化简为 Qx - K'Quu d。
+    Vx = Qx + K_vec_[k].transpose() * (Quu * d_vec_[k] + Qu) +
+         Qux.transpose() * d_vec_[k];
+    Vxx = Qxx + K_vec_[k].transpose() * (Quu * K_vec_[k] + Qux) +
+          Qux.transpose() * K_vec_[k];
 
     // Ensure symmetry
     Vxx = 0.5 * (Vxx + Vxx.transpose());
@@ -745,16 +764,27 @@ bool AdmmIlqrSolver::ForwardPass() {
   return true;
 }
 
-Control AdmmIlqrSolver::ClampStep(int k, Control u,
-                                  const std::vector<Control>& U,
-                                  double v) const {
+void AdmmIlqrSolver::StepBounds(int k, const std::vector<Control>& U, double v,
+                                Control* const lo, Control* const hi) const {
   // 发布轨迹第 0 点用的是规划起点曲率，第 0 步转角跟它保持一致，速率从第 1 步
   // 起限。否则第一个 0.1 s 里曲率会连跳两步。
   if (k == 0) {
-    u(1) = u_prev_init_(1);
-    return constraints_.ClampControl(u, u_prev_init_, v);
+    constraints_.ControlBounds(u_prev_init_, v, lo, hi);
+    const double steer = pnc::Clamp(u_prev_init_(1), (*lo)(1), (*hi)(1));
+    (*lo)(1) = steer;
+    (*hi)(1) = steer;
+    return;
   }
-  return constraints_.ClampControl(u, U[k - 1], v);
+  constraints_.ControlBounds(U[k - 1], v, lo, hi);
+}
+
+Control AdmmIlqrSolver::ClampStep(int k, Control u,
+                                  const std::vector<Control>& U,
+                                  double v) const {
+  Control lo;
+  Control hi;
+  StepBounds(k, U, v, &lo, &hi);
+  return u.cwiseMax(lo).cwiseMin(hi);
 }
 
 bool AdmmIlqrSolver::UpdateProjection(const std::vector<State>& X_hat,

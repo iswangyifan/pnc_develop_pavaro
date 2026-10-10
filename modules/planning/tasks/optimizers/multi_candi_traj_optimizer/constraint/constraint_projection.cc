@@ -118,17 +118,17 @@ void ConstraintProjection::Init(
   u_max_ << acc_max, steer_limit;
 }
 
-Control ConstraintProjection::ClampControl(const Control& u,
-                                           const Control& u_prev,
-                                           const double v) const {
-  Control out = u.cwiseMax(u_min_).cwiseMin(u_max_);
+void ConstraintProjection::ControlBounds(const Control& u_prev, const double v,
+                                         Control* const lo,
+                                         Control* const hi) const {
+  *lo = u_min_;
+  *hi = u_max_;
   // 车速下限只为防除零，低速本来就不靠它限转向。
   const double max_step = kLatJerkLimit *
                           truck_config_.tractor_config().wheel_base() * dt_ /
                           std::max(v * v, 1.0);
-  out(1) = pnc::Clamp(out(1), u_prev(1) - max_step, u_prev(1) + max_step);
-  out(1) = pnc::Clamp(out(1), u_min_(1), u_max_(1));
-  return out;
+  (*lo)(1) = pnc::Clamp(u_prev(1) - max_step, u_min_(1), u_max_(1));
+  (*hi)(1) = pnc::Clamp(u_prev(1) + max_step, u_min_(1), u_max_(1));
 }
 
 bool ConstraintProjection::ProjectControl(const std::vector<Control>& U_traj,
