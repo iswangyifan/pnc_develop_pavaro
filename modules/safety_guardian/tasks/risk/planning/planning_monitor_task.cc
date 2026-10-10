@@ -149,10 +149,11 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   const double ego_speed_mps = ego_model.SpeedMpsOr(0.0);
   const bool ego_speed_ok = std::isfinite(ego_speed_mps) &&
                             ego_speed_mps > config.min_ego_speed_mps;
-  // Steer-only when loc ay is missing; matching lat acc is applied inside
-  // PlannerSwayCheck when EgoState is valid.
+  const bool sway_speed_ok = std::isfinite(ego_speed_mps) &&
+                             ego_speed_mps > config.sway_min_ego_speed_mps;
+  // Soft ay veto inside PlannerSwayCheck (strong opposite ay only).
   const auto& chassis = ego_model.chassis;
-  if (chassis.steer_angle_valid && ego_speed_ok) {
+  if (chassis.steer_angle_valid && sway_speed_ok) {
     const EgoState* ego_state =
         ego_model.HasState() ? &ego_model.State() : nullptr;
     const auto sway =

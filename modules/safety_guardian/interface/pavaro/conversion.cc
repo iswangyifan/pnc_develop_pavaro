@@ -113,6 +113,8 @@ void FillRiskEvidence(const RiskEvidence& src,
     details->set_lateral_distance_m(collision->lateral_distance_m);
     details->set_center_distance_m(collision->center_distance_m);
     details->set_confidence(collision->confidence);
+    details->set_d_rss_m(collision->d_rss_m);
+    details->set_req_decel_mps2(collision->req_decel_mps2);
     return;
   }
   if (const auto* near = std::get_if<ObstacleNearDetails>(&src.details)) {
@@ -482,8 +484,17 @@ bool SafetyGuardianConversion(
       emit_alarms && alarms.ego_inssufficient_braking_warn.active);
   alarm_msg->set_ego_drifting_warn(emit_alarms &&
                                   alarms.ego_drifting_warn.active);
-  alarm_msg->set_ego_sway_warn(emit_alarms && alarms.ego_sway_warn.active);
-  alarm_msg->set_ego_sway_brake(emit_alarms && alarms.ego_sway_brake.active);
+  // Wire ego_sway_warn is uint32: 0=off, 1=level-1 warn, 2=level-2 brake.
+  // Corner lamps (front/rear_left/right_warn) are reserved for a later change.
+  uint32_t ego_sway_level = 0;
+  if (emit_alarms) {
+    if (alarms.ego_sway_brake.active) {
+      ego_sway_level = 2;
+    } else if (alarms.ego_sway_warn.active) {
+      ego_sway_level = 1;
+    }
+  }
+  alarm_msg->set_ego_sway_warn(ego_sway_level);
   alarm_msg->set_ego_crosslane_warn(emit_alarms &&
                                    alarms.ego_crosslane_warn.active);
   alarm_msg->set_ego_hard_steering_warn(

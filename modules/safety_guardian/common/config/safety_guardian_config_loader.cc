@@ -876,6 +876,22 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &planning_monitor.sway_brake_min_count,
                      line_num, error_message);
   }
+  if (key == "planning_monitor.sway_peak_to_peak_min_deg") {
+    return ApplyDouble(key, value, &planning_monitor.sway_peak_to_peak_min_deg,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_same_sign_max_ratio") {
+    return ApplyDouble(key, value, &planning_monitor.sway_same_sign_max_ratio,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_ay_filter_alpha") {
+    return ApplyDouble(key, value, &planning_monitor.sway_ay_filter_alpha,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_min_ego_speed_mps") {
+    return ApplyDouble(key, value, &planning_monitor.sway_min_ego_speed_mps,
+                       line_num, error_message);
+  }
   if (key == "planning_monitor.crosslane_boundary_margin_m") {
     return ApplyDouble(key, value,
                        &planning_monitor.crosslane_boundary_margin_m, line_num,

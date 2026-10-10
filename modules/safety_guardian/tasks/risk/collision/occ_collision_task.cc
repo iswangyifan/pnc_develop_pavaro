@@ -213,17 +213,21 @@ void ApplyOccDirectionLights(CollisionContactRegion region,
     return;
   }
   // FRONT / FRONT_LEFT / FRONT_RIGHT all light front only (no side dual-light).
+  // Also raise reserved_1 as the OCC collision function bit for HMI.
   switch (region) {
     case CollisionContactRegion::FRONT:
     case CollisionContactRegion::FRONT_LEFT:
     case CollisionContactRegion::FRONT_RIGHT:
       alarms->front_warn.active = true;
+      alarms->reserved_1.active = true;
       break;
     case CollisionContactRegion::LEFT:
       alarms->left_warn.active = true;
+      alarms->reserved_1.active = true;
       break;
     case CollisionContactRegion::RIGHT:
       alarms->right_warn.active = true;
+      alarms->reserved_1.active = true;
       break;
     default:
       break;

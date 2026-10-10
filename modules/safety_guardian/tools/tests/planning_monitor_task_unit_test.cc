@@ -43,12 +43,16 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.enabled = true;
   config.planning_monitor.planner_sway_enabled = true;
   config.planning_monitor.planner_crosslane_enabled = true;
-  config.planning_monitor.sway_angle_threshold_deg = 45.0;
-  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.3;
-  config.planning_monitor.sway_pair_window_sec = 3.0;
-  config.planning_monitor.sway_total_window_sec = 6.0;
+  config.planning_monitor.sway_angle_threshold_deg = 25.0;
+  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.15;
+  config.planning_monitor.sway_pair_window_sec = 8.0;
+  config.planning_monitor.sway_total_window_sec = 18.0;
   config.planning_monitor.sway_min_count = 3;
   config.planning_monitor.sway_brake_min_count = 4;
+  config.planning_monitor.sway_peak_to_peak_min_deg = 30.0;
+  config.planning_monitor.sway_same_sign_max_ratio = 0.75;
+  config.planning_monitor.sway_ay_filter_alpha = 0.7;
+  config.planning_monitor.sway_min_ego_speed_mps = 3.0;
   config.ego_geometry.ego_half_width_m = 1.3;
   config.planning_monitor.crosslane_continuous_sec = 0.1;
   config.planning_monitor.road_departure_consecutive_frames = 3;
@@ -378,21 +382,27 @@ void TestPlannerSwayHoldsIssueForMinDuration() {
              "sway issue should drop after min_alarm_hold_sec");
 }
 
-void TestPlannerSwayIgnoresSmallLatAcc() {
+void TestPlannerSwayTinyAyDoesNotBlockSteerOscillation() {
+  // Bag loc ay often sits in a noisy |ay|<thresh band; that must not veto.
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
 
   const double angles[] = {50.0, -50.0, 50.0, -50.0};
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 3; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
     FillChassis(angles[i], &frame);
     FillLatAcc(0.02 * (angles[i] > 0.0 ? 1.0 : -1.0), &frame);
-    ExpectTrue(task.Execute(&frame, &output), "small-ay sway frame");
+    ExpectTrue(task.Execute(&frame, &output), "tiny-ay sway pre-latch");
     ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "steer oscillation with tiny ay should not count as sway");
-    ExpectTrue(!frame.safety_codriver_model().alarms.ego_sway_warn.active,
-               "tiny ay should not set ego_sway_warn");
+               "tiny ay needs 3 pair events");
   }
+  auto frame3 = MakeFrame(4, 1.5);
+  FillChassis(angles[3], &frame3);
+  FillLatAcc(0.02 * (angles[3] > 0.0 ? 1.0 : -1.0), &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "tiny-ay sway latch");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
+             "tiny ay must not block bag-like steer oscillation");
 }
 
 void TestPlannerSwayIgnoresCurveUnwind() {
@@ -416,28 +426,92 @@ void TestPlannerSwayRequiresMatchingLatAcc() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
 
-  auto frame0 = MakeFrame(1, 0.0);
-  FillChassis(50.0, &frame0);
-  FillLatAcc(0.5, &frame0);
-  ExpectTrue(task.Execute(&frame0, &output), "matching-ay sway frame 0");
-
-  auto frame1 = MakeFrame(2, 0.5);
-  FillChassis(-50.0, &frame1);
-  FillLatAcc(-0.5, &frame1);
-  ExpectTrue(task.Execute(&frame1, &output), "matching-ay sway frame 1");
-
-  auto frame2 = MakeFrame(3, 1.0);
-  FillChassis(50.0, &frame2);
-  FillLatAcc(0.5, &frame2);
-  ExpectTrue(task.Execute(&frame2, &output), "matching-ay sway frame 2");
-
-  auto frame3 = MakeFrame(4, 1.5);
-  FillChassis(-50.0, &frame3);
-  FillLatAcc(-0.5, &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "matching-ay sway frame 3");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
-  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
+  // Two frames per half-cycle so EMA can track ay sign flips.
+  // Pair events form at the first frame of each opposite half-cycle:
+  // indices 2 and 4 → 2 events; index 6 → 3rd event latches warn.
+  const double angles[] = {50.0, 50.0, -50.0, -50.0, 50.0, 50.0, -50.0};
+  const double ays[] = {0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5};
+  for (int i = 0; i < 6; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis(angles[i], &frame);
+    FillLatAcc(ays[i], &frame);
+    ExpectTrue(task.Execute(&frame, &output), "matching-ay sway pre-latch");
+    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+               "matching ay needs 3 pair events");
+  }
+  auto frame6 = MakeFrame(7, 3.0);
+  FillChassis(angles[6], &frame6);
+  FillLatAcc(ays[6], &frame6);
+  ExpectTrue(task.Execute(&frame6, &output), "matching-ay sway latch");
+  ExpectPlanningMonitorIssue(frame6, "PLANNER_SWAY");
+  ExpectTrue(frame6.safety_codriver_model().alarms.ego_sway_warn.active,
              "matching ay reversals should set ego_sway_warn");
+}
+
+void TestPlannerSwayMildAmplitudeLatches() {
+  // Bag-like mild sway: ~30deg half-cycles (below old 45deg gate).
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  const double angles[] = {30.0, -30.0, 30.0, -30.0};
+  for (int i = 0; i < 3; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 2.0 * i);
+    FillChassis(angles[i], &frame);
+    ExpectTrue(task.Execute(&frame, &output), "mild sway pre-latch");
+    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+               "mild sway should need 3 reversals");
+  }
+  auto frame3 = MakeFrame(4, 6.0);
+  FillChassis(angles[3], &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "mild sway latch");
+  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+}
+
+void TestPlannerSwayBagLikeSegmentLatchesOnce() {
+  // Mimic PlotJuggler 60-80s: ~40°/-60° @ ~2.5s half-cycle, noisy |ay|~0.1
+  // with occasional same-sign peaks. Expect warn after 3 pairs, not before.
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  // Full cycles: L,R,L,R,L,R → pairs at R,L,R,L,R (5 events by last R).
+  const double angles[] = {40.0, -63.0, 40.0, -63.0, 40.0, -63.0, 40.0, -63.0};
+  bool saw_warn = false;
+  for (int i = 0; i < 8; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 2.5 * i);
+    FillChassis(angles[i], &frame);
+    // Noisy weak ay + brief same-sign spikes (not a hard veto).
+    const double ay =
+        (i % 3 == 0) ? 0.25 * (angles[i] > 0.0 ? 1.0 : -1.0) : 0.08;
+    FillLatAcc(ay, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "bag-like sway frame");
+    const bool warn = frame.safety_codriver_model().alarms.ego_sway_warn.active;
+    if (i < 3) {
+      ExpectTrue(!warn, "bag-like sway should not warn before 3 pairs");
+    }
+    if (warn) {
+      saw_warn = true;
+    }
+  }
+  ExpectTrue(saw_warn, "bag-like 60-80s segment must latch ego_sway_warn");
+}
+
+void TestPlannerSwayIgnoresSustainedCurve() {
+  auto config = MakePlanningMonitorConfig();
+  // Disable ay so steer-only half-cycles can form; same-sign guard suppresses.
+  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  // 9x +40deg with a single opposite blip → same-sign ratio ~0.9 > 0.75.
+  for (int i = 0; i < 10; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis(i == 5 ? -30.0 : 40.0, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "curve sway frame");
+  }
+  auto last = MakeFrame(11, 5.0);
+  FillChassis(40.0, &last);
+  ExpectTrue(task.Execute(&last, &output), "curve sway last");
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "sustained same-sign steer must not latch sway");
+  ExpectTrue(!last.safety_codriver_model().alarms.ego_sway_warn.active,
+             "sustained curve should not set ego_sway_warn");
 }
 
 void FillTrajectoryFollowMode(Frame* frame) {
@@ -875,9 +949,12 @@ int main() {
   deepway::safety_guardian::TestPlannerSwayRecordsWithoutSpeedValidChassis();
   deepway::safety_guardian::TestPlannerSwayMatchesMonitorMinCount();
   deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
-  deepway::safety_guardian::TestPlannerSwayIgnoresSmallLatAcc();
+  deepway::safety_guardian::TestPlannerSwayTinyAyDoesNotBlockSteerOscillation();
   deepway::safety_guardian::TestPlannerSwayIgnoresCurveUnwind();
   deepway::safety_guardian::TestPlannerSwayRequiresMatchingLatAcc();
+  deepway::safety_guardian::TestPlannerSwayMildAmplitudeLatches();
+  deepway::safety_guardian::TestPlannerSwayBagLikeSegmentLatchesOnce();
+  deepway::safety_guardian::TestPlannerSwayIgnoresSustainedCurve();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();

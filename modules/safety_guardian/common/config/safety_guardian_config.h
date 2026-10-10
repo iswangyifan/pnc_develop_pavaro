@@ -282,12 +282,27 @@ struct PlanningMonitorConfig {
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
   bool skip_crosslane_in_follow_mode = true;
-  double sway_angle_threshold_deg = 45.0;
-  double sway_lat_acc_threshold_mps2 = 0.3;
-  double sway_pair_window_sec = 3.0;
-  double sway_total_window_sec = 6.0;
+  // Handwheel angle half-cycle gate (deg). Mild truck sway is often 20-40°.
+  double sway_angle_threshold_deg = 25.0;
+  // Soft ay veto after EMA; <=0 disables. Strong opposite ay blocks a
+  // half-cycle (curve unwind); weak/noisy ay does not require same-sign.
+  double sway_lat_acc_threshold_mps2 = 0.15;
+  // Max time between opposite half-cycles to form one sway event.
+  double sway_pair_window_sec = 8.0;
+  // Event / sample retention window for counts and peak-to-peak.
+  double sway_total_window_sec = 18.0;
   std::size_t sway_min_count = 3;
   std::size_t sway_brake_min_count = 4;
+  // Require steer peak-to-peak in the total window before latching.
+  double sway_peak_to_peak_min_deg = 30.0;
+  // Suppress when most large-angle samples share one sign (sustained curve).
+  double sway_same_sign_max_ratio = 0.75;
+  // EMA alpha for ay (per frame). Higher = faster tracking; >=0.65 needed so
+  // a single-frame ay flip past threshold keeps the correct sign.
+  double sway_ay_filter_alpha = 0.7;
+  // Sway-only speed floor (m/s), strictly greater. Road-departure may use
+  // planning_monitor.min_ego_speed_mps separately.
+  double sway_min_ego_speed_mps = 3.0;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
   double crosslane_window_sec = 5.0;

@@ -20,6 +20,9 @@ namespace {
 namespace geom = geometry;
 
 constexpr double kEps = 1.0e-6;
+// Path-clamped projections beyond the predicted-path terminus use this
+// sentinel SL_s so FCW / nearby windows do not treat far obstacles as near.
+constexpr double kBeyondPathSlSentinelM = 150.0;
 
 struct EgoFrameAxes {
   double cos_h = 1.0;
@@ -112,6 +115,7 @@ double ObstacleLongitudinalHalfExtent(double heading_rel_rad, double length,
 
 struct PathProjection {
   bool valid = false;
+  bool beyond_path_end = false;
   double s = 0.0;
   double l = 0.0;
   double distance_m = std::numeric_limits<double>::infinity();
@@ -133,6 +137,7 @@ bool ProjectPointToPath(
   double best_distance_sq = std::numeric_limits<double>::infinity();
   const bool use_s_window =
       std::isfinite(s_min) && std::isfinite(s_max) && s_max >= s_min;
+  const std::size_t last_seg = path.size() - 1U;
 
   for (std::size_t i = 1; i < path.size(); ++i) {
     const auto& start = path[i - 1];
@@ -169,6 +174,9 @@ bool ProjectPointToPath(
 
     const double length = std::sqrt(length_sq);
     best.valid = true;
+    // Only the last segment with raw_t > 1 is path-end clamp (not a true
+    // on-path point that happens to sit near the terminus).
+    best.beyond_path_end = (i == last_seg) && (raw_t > 1.0 + kEps);
     best.s = start.s + t * (end.s - start.s);
     best.tangent_x = dx / length;
     best.tangent_y = dy / length;
@@ -1171,7 +1179,8 @@ void EnrichPredictionObstacle(
   // Local window around previous SL_s when available; validate |Δs|,
   // otherwise fall back to a full-path projection.
   if (has_frenet) {
-    obstacle->sl_coordinate.SL_s = projection.s;
+    obstacle->sl_coordinate.SL_s =
+        projection.beyond_path_end ? kBeyondPathSlSentinelM : projection.s;
     obstacle->sl_coordinate.SL_l = projection.l;
     // Path is in the current vehicle frame, so use ego-relative velocity.
     obstacle->sl_coordinate.SL_s_dot =

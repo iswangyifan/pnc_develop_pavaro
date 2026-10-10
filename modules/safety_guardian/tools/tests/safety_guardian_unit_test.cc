@@ -4182,6 +4182,8 @@ void ExpectOccWarningLatch(const Frame& frame, bool want_front, bool want_left,
   ExpectTrue(alarms.left_warn.active == want_left, message + " left_warn");
   ExpectTrue(alarms.right_warn.active == want_right,
              message + " right_warn");
+  ExpectTrue(alarms.reserved_1.active == (want_front || want_left || want_right),
+             message + " reserved_1 (OCC function bit)");
 }
 
 void TestOccWarningLatchWritesLedgerAndFrontLight() {
@@ -4378,6 +4380,8 @@ void TestOccWarningLatchNeedsConsecutiveFrames() {
              "OCC must not latch before consecutive_frames");
   ExpectTrue(!frame.safety_codriver_model().alarms.front_warn.active,
              "OCC must not light front_warn before latch");
+  ExpectTrue(!frame.safety_codriver_model().alarms.reserved_1.active,
+             "OCC must not light reserved_1 before latch");
   ExpectTrue(task.Execute(&frame, &output), "OCC consecutive frame 2");
   ExpectTrue(FindOccBodyCollision(frame) == nullptr,
              "OCC must not latch on second frame of 3");
@@ -4436,6 +4440,8 @@ void TestOccWarningLatchIgnoresLowEgoSpeed() {
   ExpectNoOccCollisionLedger(frame, "OCC low ego speed must not latch");
   ExpectTrue(!frame.safety_codriver_model().alarms.front_warn.active,
              "OCC low ego speed must not light front_warn");
+  ExpectTrue(!frame.safety_codriver_model().alarms.reserved_1.active,
+             "OCC low ego speed must not light reserved_1");
 }
 
 void TestLeadVehicleArticulatedDebugGeometry() {
