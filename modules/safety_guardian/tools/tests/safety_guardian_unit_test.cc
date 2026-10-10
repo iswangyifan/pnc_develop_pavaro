@@ -4153,6 +4153,67 @@ void TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable() {
              "classified static occ should not count as dynamic");
 }
 
+void TestOccCollisionSkipsGuardrailPolygons() {
+  SafetyGuardianConfig config;
+  config.occ_collision.collision_enabled = true;
+  config.occ_collision.max_consider_path_s_m = 30.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.ego_front_offset_m = 2.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.occ_collision.collision_buffer_m = 0.0;
+
+  Frame frame;
+  frame.Init(1, 0.0, InputSnapshot{});
+  auto *world_model = frame.mutable_world_model();
+  world_model->valid = true;
+  SetEgoStateSpeed(&frame, 5.0);
+  frame.mutable_primary_driver_model()->has_planning_behavior = true;
+  frame.mutable_primary_driver_model()->planning.valid = true;
+  world_model->has_occ_polygons = true;
+  world_model->has_processed_occ_polygons = true;
+
+  WorldModelTrajectoryPoint start;
+  start.x = 0.0;
+  start.y = 0.0;
+  start.theta = 0.0;
+  start.s = 0.0;
+  start.relative_time = 0.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(start);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  WorldModelTrajectoryPoint end;
+  end.x = 10.0;
+  end.y = 0.0;
+  end.theta = 0.0;
+  end.s = 10.0;
+  end.relative_time = 1.0;
+  frame.mutable_primary_driver_model()->planning.trajectory.emplace_back(end);
+  SyncEgoPredictedTrajectoryFromPrimary(&frame, config);
+
+  // Same footprint as the overlapping OCC in TestOccCollisionEmitsCollisionEvent,
+  // but tagged as BARRIER / ST_BARRIER (road-boundary guardrail).
+  WorldModelOccPolygon guardrail;
+  guardrail.type = kOccGuardrailType;
+  guardrail.sub_type = kOccGuardrailSubType;
+  guardrail.is_static = true;
+  guardrail.points.push_back(WorldModelOccPoint{4.0, -0.5});
+  guardrail.points.push_back(WorldModelOccPoint{6.0, -0.5});
+  guardrail.points.push_back(WorldModelOccPoint{6.0, 0.5});
+  guardrail.points.push_back(WorldModelOccPoint{4.0, 0.5});
+  world_model->processed_occ_polygons.emplace_back(guardrail);
+
+  GuardianOutput output;
+  OccCollisionTask task(MakeInjector(config));
+  ExpectTrue(task.Execute(&frame, &output),
+             "OccCollisionTask guardrail skip Execute");
+  ExpectTrue(frame.collision_event_debug().events.empty(),
+             "guardrail OCC must not emit collision event");
+  ExpectTrue(frame.occ_collision_debug().valid_occ_polygon_count == 0,
+             "guardrail OCC must not enter collision candidates");
+  ExpectNoOccCollisionLedger(frame, "guardrail OCC must not write ledger");
+}
+
 const RiskEvidence* FindOccBodyCollision(const Frame& frame) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
@@ -4834,6 +4895,7 @@ int main() {
   deepway::safety_guardian::TestDynamicOccMovingAwayDoesNotUseStaticFutureOverlap();
   deepway::safety_guardian::TestDynamicOccSynchronizedCollision();
   deepway::safety_guardian::TestOccCollisionUsesClassifiedOccPolygonsWhenAvailable();
+  deepway::safety_guardian::TestOccCollisionSkipsGuardrailPolygons();
   deepway::safety_guardian::TestOccWarningLatchWritesLedgerAndFrontLight();
   deepway::safety_guardian::TestOccWarningLatchLightsLeft();
   deepway::safety_guardian::TestOccWarningLatchCornerLightsFrontOnly();
