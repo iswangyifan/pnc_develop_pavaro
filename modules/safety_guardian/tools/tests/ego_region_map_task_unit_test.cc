@@ -802,7 +802,7 @@ void TestSideBandsIncludeTrailerWhenPoseValid() {
   config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.side_longitudinal_extend_m = 3.0;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
-  config.ego_region_map.high_risk_rear_extend_m = 3.0;
+  config.ego_region_map.high_risk_rear_extend_m = 0.0;
   config.ego_geometry.trailer.enabled = true;
   config.ego_geometry.trailer.tractor_rear_axle_to_hitch_m = 0.3;
   config.ego_geometry.trailer.hitch_to_trailer_axle_m = 9.0;
@@ -826,7 +826,7 @@ void TestSideBandsIncludeTrailerWhenPoseValid() {
   ExpectTrue(regions.has_trailer,
              "valid trailer pose should populate trailer body");
 
-  const double tractor_only_rear = -(1.454 + 3.0);
+  const double tractor_only_rear = -1.454;
   const double trailer_tail = -(0.3 + 9.0 + 3.07);
   ExpectNear(PolygonMinX(regions.ego_left_area), trailer_tail, 1.0e-6,
              "left wide band should be flush with trailer tail");
@@ -834,20 +834,19 @@ void TestSideBandsIncludeTrailerWhenPoseValid() {
              "right wide band should be flush with trailer tail");
   ExpectTrue(PolygonMinX(regions.ego_left_area) < tractor_only_rear - 1.0,
              "left wide band must extend behind tractor-only strip");
-  const double high_risk_rear = trailer_tail - 3.0;
   const double high_risk_front = 6.521 + 8.0;
-  ExpectNear(PolygonMinX(regions.ego_left_high_risk_area), high_risk_rear,
-             1.0e-6, "left high-risk band should extend 3 m behind trailer tail");
-  ExpectNear(PolygonMinX(regions.ego_right_high_risk_area), high_risk_rear,
+  ExpectNear(PolygonMinX(regions.ego_left_high_risk_area), trailer_tail,
+             1.0e-6, "left high-risk band should be flush with trailer tail");
+  ExpectNear(PolygonMinX(regions.ego_right_high_risk_area), trailer_tail,
              1.0e-6,
-             "right high-risk band should extend 3 m behind trailer tail");
+             "right high-risk band should be flush with trailer tail");
   ExpectNear(PolygonMaxX(regions.ego_left_high_risk_area), high_risk_front,
              1.0e-6, "left high-risk band should extend 8 m ahead of bumper");
   ExpectNear(PolygonMaxX(regions.ego_right_high_risk_area), high_risk_front,
              1.0e-6, "right high-risk band should extend 8 m ahead of bumper");
 }
 
-void TestSideBandsTractorOnlyExtendRear() {
+void TestSideBandsTractorOnlyFlushAtRear() {
   SafetyGuardianConfig config;
   config.ego_region_map.enabled = true;
   config.ego_geometry.ego_front_offset_m = 6.521;
@@ -855,7 +854,7 @@ void TestSideBandsTractorOnlyExtendRear() {
   config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.side_longitudinal_extend_m = 3.0;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
-  config.ego_region_map.high_risk_rear_extend_m = 3.0;
+  config.ego_region_map.high_risk_rear_extend_m = 0.0;
   config.ego_geometry.trailer.enabled = false;
 
   EgoRegionMapTask task(MakeInjector(config));
@@ -870,19 +869,19 @@ void TestSideBandsTractorOnlyExtendRear() {
 
   const auto& regions = frame.world_model().QueryEgoRegionMap();
   ExpectTrue(!regions.has_trailer, "trailer collision disabled");
-  const double tractor_rear = -(1.454 + 3.0);
+  const double tractor_rear = -1.454;
   const double wide_front = 6.521 + 3.0;
   const double high_risk_front = 6.521 + 8.0;
   ExpectNear(PolygonMinX(regions.ego_left_area), tractor_rear, 1.0e-6,
-             "no-trailer left wide band should extend 3 m behind tractor");
+             "no-trailer left wide band should be flush with tractor tail");
   ExpectNear(PolygonMinX(regions.ego_right_area), tractor_rear, 1.0e-6,
-             "no-trailer right wide band should extend 3 m behind tractor");
+             "no-trailer right wide band should be flush with tractor tail");
   ExpectNear(PolygonMaxX(regions.ego_left_area), wide_front, 1.0e-6,
              "no-trailer left wide band should extend 3 m ahead of tractor");
   ExpectNear(PolygonMinX(regions.ego_left_high_risk_area), tractor_rear, 1.0e-6,
-             "no-trailer left high-risk band should extend 3 m behind tractor");
+             "no-trailer left high-risk band should be flush with tractor tail");
   ExpectNear(PolygonMinX(regions.ego_right_high_risk_area), tractor_rear, 1.0e-6,
-             "no-trailer right high-risk band should extend 3 m behind tractor");
+             "no-trailer right high-risk band should be flush with tractor tail");
   ExpectNear(PolygonMaxX(regions.ego_left_high_risk_area), high_risk_front,
              1.0e-6,
              "no-trailer left high-risk band should extend 8 m ahead of bumper");
@@ -1057,7 +1056,7 @@ void TestHighRiskFrontFollowsCurvedPath() {
   config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.high_risk_lateral_m = 1.0;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
-  config.ego_region_map.high_risk_rear_extend_m = 3.0;
+  config.ego_region_map.high_risk_rear_extend_m = 0.0;
   config.ego_region_map.front_driving_max_s_m = 80.0;
   config.ego_geometry.trailer.enabled = false;
 
@@ -1091,7 +1090,7 @@ void TestHighRiskFrontShortensAtStop() {
   config.ego_geometry.ego_rear_offset_m = 1.454;
   config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_region_map.high_risk_front_extend_m = 8.0;
-  config.ego_region_map.high_risk_rear_extend_m = 3.0;
+  config.ego_region_map.high_risk_rear_extend_m = 0.0;
   config.ego_region_map.front_driving_stop_speed_mps = 0.2;
   config.ego_geometry.trailer.enabled = false;
 
@@ -1177,7 +1176,7 @@ int main() {
   deepway::safety_guardian::TestFrontDrivingClampDisabledKeepsMaxS();
   deepway::safety_guardian::TestCutInFollowsCurvedPath();
   deepway::safety_guardian::TestSideBandsIncludeTrailerWhenPoseValid();
-  deepway::safety_guardian::TestSideBandsTractorOnlyExtendRear();
+  deepway::safety_guardian::TestSideBandsTractorOnlyFlushAtRear();
   deepway::safety_guardian::TestRearAreaAnchoredAtTrailerTailWhenPoseValid();
   deepway::safety_guardian::TestRearAreaNearEdgeStaysOnTrailerHeading();
   deepway::safety_guardian::TestRearAreaFallbackBehindTrailerWithoutHistory();
