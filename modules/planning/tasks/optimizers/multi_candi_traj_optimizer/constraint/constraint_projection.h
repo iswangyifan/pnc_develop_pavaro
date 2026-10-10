@@ -48,9 +48,9 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
-  // 限幅一步控制：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
-  Control ClampControl(const Control& u, const Control& u_prev,
-                       double v) const;
+  // 一步控制的上下限：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
+  void ControlBounds(const Control& u_prev, double v, Control* const lo,
+                     Control* const hi) const;
 
   bool ProjectState(const std::vector<State>& X_traj,
                     const std::vector<State>& X_ref,
