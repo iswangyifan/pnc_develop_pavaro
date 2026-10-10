@@ -131,16 +131,16 @@ struct EgoRegionMapConfig {
   double max_lane_width_m = 5.0;
   double rear_lane_count = 3.0;
 
-  // Wide side bands. Tractor-only: front and rear. With trailer: still used
-  // on tractor and trailer front; trailer tail is flush (rear extend 0).
+  // Wide side bands: front extend past bumper only; rear is always flush
+  // with the tractor/trailer tail (no rearward stretch).
   double side_longitudinal_extend_m = 2.0;
   double side_adjacent_lane_count = 2.0;
   double high_risk_lateral_m = 2.0;
-  // High-risk strip: body is bumper-flush; forward cap follows planning
-  // path up to this length, shortened by driving stop / along-trajectory
-  // lead entry / corridor_end_s.
+  // High-risk strip: body rear is flush with the tail by default; forward
+  // cap follows planning path up to this length, shortened by driving stop /
+  // along-trajectory lead entry / corridor_end_s.
   double high_risk_front_extend_m = 8.0;
-  double high_risk_rear_extend_m = 3.0;
+  double high_risk_rear_extend_m = 0.0;
 
   // Crossing funnel / cut-in corridor. Cut-in far-s follows front_driving
   // (including the along-trajectory lead entry). Crossing far-s is max_s /
