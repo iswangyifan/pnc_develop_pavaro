@@ -292,7 +292,27 @@ class ForwardSimulation {
                         bool protection_collision = false,
                         bool is_rear = false,
                         bool is_cacc_forward = false,
-                        bool use_path_theta = false);
+                        bool use_path_theta = false,
+                        bool platoon_only = false,
+                        const std::string& lc_avoid_target_id = "");
+
+  // Closest social vehicle on the lane-change side (side_sign: +1 left,
+  // -1 right), judged from the obstacles' init_box.  Returns nullptr if none
+  // is found; the box-to-box distance is returned via best_dist.
+  const ObstacleInfo* FindNearestLcSideObstacle(
+      const pnc::Box2d& ego_box, double side_sign,
+      double* best_dist) const;
+
+  // Lane-change side avoidance: build a straight path along the social
+  // vehicle's heading and return the PurePursuit steer angle that steers least
+  // toward it (lateral offset = obstacle half width + ego half width + 1.0 m).
+  // lc_avoid_target_id is the obstacle id from EgoAgentForwardSimOneStep,
+  // looked up in obstacle_groups_; empty means no avoidance.
+  double ComputeLcObstacleAvoidanceSteerAndAcc(
+      const State& init_state,
+      double original_steer_angle, double wheel_base,
+      const PurePursuitConfigs& pp_params, double* desired_acc,
+      const std::string& lc_avoid_target_id = std::string()) const;
 
   void LimitLongitudinalControl(double dt, double velocity,
                                 double steer_angle, double wheel_base,
@@ -321,7 +341,9 @@ class ForwardSimulation {
 
   bool FindLeadVehicleOnLeaderRefLine(
       Frame* const frame, const CandidateTrajectoryPoint& initial_point,
-      std::pair<std::string, LonState>* const leading_vehicle);
+      std::pair<std::string, LonState>* const leading_vehicle,
+      const std::string& lc_avoid_target_id = std::string(),
+      bool platoon_only = false);
 
   void FindObstsLeadingVehicle(size_t index,
                                const std::vector<ObstacleInfo>& obst_vec,
@@ -436,6 +458,10 @@ class ForwardSimulation {
   static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
       obstacle_groups_;
   static thread_local std::vector<pnc::PathPoint> shifted_path_;
+  // Ego's lateral distance (l) on the platoon leader reference line, computed
+  // in EgoAgentForwardSimOneStep.  Used by ComputeLcObstacleAvoidanceSteer to
+  // infer lane-change direction when current_turn_signal() is TURN_NONE.
+  static thread_local double ego_platoon_l_;
   static std::unordered_map<std::string, bool> obs_is_static_;
 
   // Lightweight lead-vehicle precomputation step, holding only the fields

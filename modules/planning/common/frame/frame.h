@@ -130,16 +130,6 @@ class Frame {
   const std::string& ego_lane_id() const;
   const std::vector<std::string>& recommended_lane_ids() const;
   const bool has_emergency_lane() const;
-  // 沿自车车道往前看推演时长能走到的距离，到领航车线的最大横距；缺任一条线
-  // 时为 0。
-  double ego_lane_dist_to_leader_line() const {
-    return ego_lane_dist_to_leader_line_;
-  }
-  // 自车车道和领航车线分岔（路口转向道、分流），沿它走就离队了。领航车正常
-  // 变道只差一个车道宽，不算。
-  bool ego_lane_departs_leader() const {
-    return ego_lane_dist_to_leader_line_ > kLaneDepartsLeaderDist;
-  }
   const bool has_right_turn_lane() const;
   const std::tuple<bool, int, pnc::Vec2d> nearest_stop_line() const;
   const double nearest_stop_line_distance() const;
@@ -248,7 +238,6 @@ class Frame {
   void AddObstacle(const Obstacle& obstacle);
   void DestinationConvert();
   void CalculationReferenceLineInfo();
-  double MaxDistToLeaderLine();
   void BuildRoadChangeInfo();
   void CheckNearDestination();
 
@@ -301,8 +290,6 @@ class Frame {
 
   double refline_info_build_time_ = 0.0;
   bool has_emergency_lane_ = false;
-  static constexpr double kLaneDepartsLeaderDist = 7.0;  // m，约两个车道宽
-  double ego_lane_dist_to_leader_line_ = 0.0;
   static int traffic_light_red_counter_;
   static int traffic_light_yellow_blinking_counter_;
   std::tuple<bool, int, pnc::Vec2d> nearest_stop_line_; // <is_valid, id, center>
